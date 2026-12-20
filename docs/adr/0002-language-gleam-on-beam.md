@@ -1,6 +1,6 @@
 # ADR-0002: Hub language: Gleam on BEAM
 
-Status: proposed (December 2026)
+Status: proposed (December 2026); scope widened 20 December 2026
 
 ## Context
 The hub is a long-running, highly concurrent, stateful service: thousands of
@@ -15,12 +15,17 @@ Erlang ones (`opentelemetry` 1.7.0, `oidcc` 3.9.2, `jose` 1.11.13) are mature.
 ## Decision
 Write the hub in **Gleam on BEAM**. Use Erlang libraries through FFI for OIDC,
 JWT and OpenTelemetry, with typed wrappers and runtime decoders at the boundary.
-Do not use Gleam for the gateways, sandbox, installer CLI or the web frontend.
+The same language also covers the compute-plane runner (ADR-0013), the
+installer/preflight (a mode of the hub image, ADR-0011) and the web UI (Lustre,
+ADR-0010). Gleam is not used for the model and MCP gateways (off-the-shelf:
+LiteLLM, agentgateway) or for the agent runtime in v1 (Hermes, ADR-0014).
+Our own code is therefore Gleam plus a thin Python adapter; Go and TypeScript
+are dropped.
 Do not use BEAM hot code upgrades; deploy immutable images with rolling restarts.
 
-Start with a two-week spike on the risky parts: Hermes behind the runtime
-adapter, the pull-based turn lifecycle, actor ownership across hub replicas
-(lease epoch, `LISTEN/NOTIFY` via `pog`). OIDC and OTel through Erlang
+Start with a two-week spike on the risky parts: waking an agent pod and
+restoring its workspace snapshot, the turn lifecycle with checkpoints and job
+continuation, leader election with a fencing epoch via `pog`. OIDC and OTel through Erlang
 libraries get a smoke test only. If the spike fails, the hub is
 written in Elixir with the same architecture.
 
@@ -39,3 +44,7 @@ written in Elixir with the same architecture.
 - FFI boundaries lose compile-time guarantees; contract tests required.
 - Bus-factor risk of a small language core team is mitigated by the Elixir exit
   path on the same VM.
+- Gleam everywhere was checked component by component (architecture,
+  section 10): rewriting the model gateway or the MCP protocol layer in Gleam
+  is a false economy for a small team; the runtime rewrite is deferred
+  (ADR-0014).

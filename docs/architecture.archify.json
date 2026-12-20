@@ -21,7 +21,7 @@
    "id": "webui",
    "type": "frontend",
    "label": "Web UI",
-   "sublabel": "TypeScript + React"
+   "sublabel": "Lustre (Gleam)"
   },
   {
    "id": "channels",
@@ -40,7 +40,7 @@
    "id": "hub",
    "type": "backend",
    "label": "Hub core",
-   "sublabel": "session actor per agent",
+   "sublabel": "session actor per agent, job queue",
    "tag": "Gleam on BEAM"
   },
   {
@@ -60,9 +60,9 @@
   {
    "id": "runtime",
    "type": "backend",
-   "label": "Agent runtime pool",
-   "sublabel": "Hermes, stateless workers",
-   "tag": "Python"
+   "label": "Agent pods",
+   "sublabel": "Hermes, one per agent, sleep when idle",
+   "tag": "Python, workspace snapshots"
   },
   {
    "id": "evals",
@@ -88,9 +88,9 @@
   {
    "id": "sandbox",
    "type": "backend",
-   "label": "Code sandbox",
-   "sublabel": "shell, code, browser",
-   "tag": "off → no code tools"
+   "label": "Compute plane",
+   "sublabel": "runners: kubernetes / local; CPU, GPU",
+   "tag": "queue, quotas, artifacts"
   },
   {
    "id": "egress",
@@ -102,14 +102,14 @@
    "id": "pg",
    "type": "database",
    "label": "PostgreSQL",
-   "sublabel": "state, memory, queue, audit",
-   "tag": "memory: RLS by owner"
+   "sublabel": "state, queue, jobs, audit",
+   "tag": "RLS by owner"
   },
   {
    "id": "obj",
    "type": "database",
    "label": "Object store",
-   "sublabel": "S3 or filesystem"
+   "sublabel": "snapshots, job logs, artifacts"
   },
   {
    "id": "otel",
@@ -143,7 +143,7 @@
   },
   {
    "kind": "region",
-   "label": "Runtime — Python (Hermes)",
+   "label": "Agent runtime — Python (Hermes)",
    "wraps": [
     "runtime",
     "evals"
@@ -151,7 +151,7 @@
   },
   {
    "kind": "security-group",
-   "label": "Sandbox — default-deny egress",
+   "label": "Compute plane — default-deny egress",
    "wraps": [
     "sandbox",
     "egress"
@@ -216,7 +216,7 @@
    "id": "hub-rt",
    "from": "hub",
    "to": "runtime",
-   "label": "turn lease + JWT",
+   "label": "wake + turn JWT",
    "variant": "emphasis"
   },
   {
@@ -231,12 +231,6 @@
    "to": "mcphub",
    "label": "search/describe/call",
    "variant": "security"
-  },
-  {
-   "id": "rt-sb",
-   "from": "runtime",
-   "to": "sandbox",
-   "label": "run"
   },
   {
    "id": "sb-eg",
@@ -281,33 +275,53 @@
    "to": "otel",
    "label": "OTLP",
    "variant": "dashed"
+  },
+  {
+   "id": "hub-cp",
+   "from": "hub",
+   "to": "sandbox",
+   "label": "job lease",
+   "variant": "emphasis"
+  },
+  {
+   "id": "cp-obj",
+   "from": "sandbox",
+   "to": "obj",
+   "label": "logs, artifacts"
+  },
+  {
+   "id": "rt-obj",
+   "from": "runtime",
+   "to": "obj",
+   "label": "snapshots",
+   "variant": "dashed"
   }
  ],
  "cards": [
   {
    "dot": "emerald",
-   "title": "Gleam ↔ Python",
+   "title": "Control vs compute",
    "items": [
-    "Hub owns ordering, access, quotas, audit",
-    "Workers: no DB, no tool credentials",
-    "runtime_api v1: workers lease turns, stream events"
+    "Hub decides: access, skills, MCP, memory, queue",
+    "Agent pod directs; heavy work is a job",
+    "Agent waits on a job with a checkpoint, not a turn"
    ]
   },
   {
    "dot": "cyan",
    "title": "Two modes",
    "items": [
-    "Cluster: Helm, HPA workers, sandbox pods",
-    "Single node: docker compose, containers",
-    "Both: PostgreSQL; drivers differ only"
+    "Cluster: Helm, agent pods, kubernetes runner",
+    "Single node: compose, local runner (Podman)",
+    "Same job spec and API in both"
    ]
   },
   {
    "dot": "rose",
-   "title": "Not Gleam",
+   "title": "Not our Gleam",
    "items": [
-    "Gateways: Rust / Python off-the-shelf",
-    "UI: TypeScript; CLI: Go",
+    "Gateways: agentgateway (Rust), LiteLLM",
+    "Agent loop: Hermes (Python), thin adapter",
     "OIDC, JWT, OTel: Erlang libs via FFI"
    ]
   },

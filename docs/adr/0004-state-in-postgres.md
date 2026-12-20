@@ -1,6 +1,6 @@
 # ADR-0004: All platform state in one PostgreSQL
 
-Status: proposed (December 2026)
+Status: proposed (December 2026); amended 20 December 2026 for agent workspaces
 
 ## Context
 Per-user files and volumes made backups, migrations and node scheduling fragile;
@@ -21,3 +21,14 @@ when needed. Backups are verified by automatic restore.
 ## Consequences
 PostgreSQL is the scaling limit; tiered isolation (DB per team, dedicated DB) is
 an EE option behind the same `MemoryStore` and directory.
+
+## Amendment (20 December 2026)
+With an agent pod per user (ADR-0001), Hermes keeps its own working state
+(session database, memory files, skills cache, working files) in the agent's
+workspace. The workspace is not a volume but a snapshot chain in the object
+store, taken at turn ends when Hermes is idle, so backups are consistent by
+construction and there is no attach/detach. PostgreSQL stays the system of
+record for registry, access, conversation record shown in the UI, schedules,
+queue, jobs, usage, audit and credentials. Export and deletion of a user cover
+both the rows and the snapshot chain in one operation. `MemoryStore` in
+PostgreSQL remains the implementation for the stateless-pool alternative.

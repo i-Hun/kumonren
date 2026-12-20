@@ -6221,7 +6221,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <!-- Main Diagram -->
     <div class="diagram-container" data-detail-level="read"
          data-preset-badge-editorial-plate="ARCHIFY / PLATE 04">
-      <svg viewBox="0 0 1497 1272" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-node-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="7.5" data-reader-primary-text="14">
+      <svg viewBox="0 0 1372 1272" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-node-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="7.5" data-reader-primary-text="14">
         <title id="archify-diagram-title">Kumoren — modules and boundaries</title>
         <desc id="archify-diagram-description">Same code in cluster mode (Kubernetes) and single-node mode (docker compose). Every module sits behind an interface and can be replaced or switched off.</desc>
         <!-- Definitions -->
@@ -6268,125 +6268,133 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <rect width="100%" height="100%" fill="url(#grid)" />
 
         <!-- Boundaries (behind everything) -->
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="0" data-composition-frame-label="Hub — Gleam on BEAM" x="53.5" y="388" width="673" height="218" rx="12" class="c-region" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="0" data-composition-frame-label="Hub — Gleam on BEAM" x="249.5" y="316" width="547" height="290" rx="12" class="c-region" stroke-width="1"/>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="1" data-composition-frame-label="Runtime — Python (Hermes)" x="240" y="704" width="496" height="122" rx="12" class="c-region" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="1" data-composition-frame-label="Agent runtime — Python (Hermes)" x="235" y="704" width="575" height="122" rx="12" class="c-region" stroke-width="1"/>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="security-group" data-composition-frame-id="2" data-composition-frame-label="Sandbox — default-deny egress" x="638" y="924" width="422" height="122" rx="8" class="c-security-group" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="security-group" data-composition-frame-id="2" data-composition-frame-label="Compute plane — default-deny egress" x="863" y="620" width="468.5" height="206" rx="8" class="c-security-group" stroke-width="1"/>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="3" data-composition-frame-label="State" x="800" y="704" width="446" height="122" rx="12" class="c-region" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="3" data-composition-frame-label="State" x="668" y="924" width="505.5" height="122" rx="12" class="c-region" stroke-width="1"/>
 
         <!-- Connection paths (before components for correct z-order) -->
         <g data-graph-role="automatic-crossover" style="--step:0">
-          <path data-graph-role="automatic-crossover-underlay" d="M 488 108 L 488 182" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="users" data-edge-to="webui" data-edge-label="HTTPS" data-edge-key="0" data-edge-id="u-web" data-composition-points="488,108;488,182" data-composition-crossover="halo" data-composition-independent="true" d="M 488 108 L 488 182" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 523 108 L 523 182" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="users" data-edge-to="webui" data-edge-label="HTTPS" data-edge-key="0" data-edge-id="u-web" data-composition-points="523,108;523,182" data-composition-crossover="halo" data-composition-independent="true" d="M 523 108 L 523 182" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:1">
-          <path data-graph-role="automatic-crossover-underlay" d="M 580.5 92 L 621 92 Q 629 92 629 100 L 629 176" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="users" data-edge-to="channels" data-edge-label="chat" data-edge-key="1" data-edge-id="u-ch" data-composition-points="580.5,92;629,92;629,176" data-composition-crossover="halo" data-composition-independent="true" d="M 580.5 92 L 621 92 Q 629 92 629 100 L 629 176" class="a-default" data-animate="edge" style="--step:1" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 619 92 L 655 92 Q 663 92 663 100 L 663 176" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="users" data-edge-to="channels" data-edge-label="chat" data-edge-key="1" data-edge-id="u-ch" data-composition-points="619,92;663,92;663,176" data-composition-crossover="halo" data-composition-independent="true" d="M 619 92 L 655 92 Q 663 92 663 100 L 663 176" class="a-default" data-animate="edge" style="--step:1" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:2">
-          <path data-graph-role="automatic-crossover-underlay" d="M 427 226 L 349 226 Q 341 226 341 234 L 341 514" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="webui" data-edge-to="hub" data-edge-label="API + stream" data-edge-key="2" data-edge-id="web-hub" data-composition-points="427,226;341,226;341,514" data-composition-crossover="halo" data-composition-independent="true" d="M 427 226 L 349 226 Q 341 226 341 234 L 341 514" class="a-emphasis" data-animate="edge" style="--step:2" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 427 212 L 388 212 Q 380 212 380 220 L 380 514" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="webui" data-edge-to="hub" data-edge-label="API + stream" data-edge-key="2" data-edge-id="web-hub" data-composition-points="427,212;380,212;380,514" data-composition-crossover="halo" data-composition-independent="true" d="M 427 212 L 388 212 Q 380 212 380 220 L 380 514" class="a-emphasis" data-animate="edge" style="--step:2" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:3">
-          <path data-graph-role="automatic-crossover-underlay" d="M 695 248 L 695 368 Q 695 376 687 376 L 371 376 Q 363 376 363 384 L 363 514" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="channels" data-edge-to="hub" data-edge-label="events" data-edge-key="3" data-edge-id="ch-hub" data-composition-points="695,248;695,376;363,376;363,514" data-composition-crossover="halo" data-composition-independent="true" d="M 695 248 L 695 368 Q 695 376 687 376 L 371 376 Q 363 376 363 384 L 363 514" class="a-default" data-animate="edge" style="--step:3" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 729 248 L 729 335 Q 729 343 721 343 L 406 343 Q 398 343 398 351 L 398 514" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="channels" data-edge-to="hub" data-edge-label="events" data-edge-key="3" data-edge-id="ch-hub" data-composition-points="729,248;729,343;398,343;398,514" data-composition-crossover="halo" data-composition-independent="true" d="M 729 248 L 729 335 Q 729 343 721 343 L 406 343 Q 398 343 398 351 L 398 514" class="a-default" data-animate="edge" style="--step:3" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:4">
-          <path data-graph-role="automatic-crossover-underlay" d="M 279.5 570 L 168 570 Q 160 570 160 578 L 160 750" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="hub" data-edge-to="idp" data-edge-label="OIDC" data-edge-key="4" data-edge-id="hub-idp" data-composition-points="279.5,570;160,570;160,750" data-composition-crossover="halo" data-composition-independent="true" d="M 279.5 570 L 168 570 Q 160 570 160 578 L 160 750" class="a-security" data-animate="edge" style="--step:4" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 279.5 557 L 269.5 557 Q 261.5 557 261.5 565 L 261.5 772 Q 261.5 780 253.5 780 L 176 780" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="hub" data-edge-to="idp" data-edge-label="OIDC" data-edge-key="4" data-edge-id="hub-idp" data-composition-points="279.5,557;261.5,557;261.5,780;176,780" data-composition-crossover="halo" data-composition-independent="true" d="M 279.5 557 L 269.5 557 Q 261.5 557 261.5 565 L 261.5 772 Q 261.5 780 253.5 780 L 176 780" class="a-security" data-animate="edge" style="--step:4" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:5">
-          <path data-graph-role="automatic-crossover-underlay" d="M 279.5 530 L 247.5 530 Q 239.5 530 239.5 522 L 239.5 490" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="hub" data-edge-to="access" data-edge-label="authorize" data-edge-key="5" data-edge-id="hub-acc" data-composition-points="279.5,530;239.5,530;239.5,490" data-composition-crossover="halo" data-composition-independent="true" d="M 279.5 530 L 247.5 530 Q 239.5 530 239.5 522 L 239.5 490" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 416 514 L 416 410 Q 416 402 424 402 L 594.5 402" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="hub" data-edge-to="access" data-edge-label="authorize" data-edge-key="5" data-edge-id="hub-acc" data-composition-points="416,514;416,402;594.5,402" data-composition-crossover="halo" data-composition-independent="true" d="M 416 514 L 416 410 Q 416 402 424 402 L 594.5 402" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:6">
-          <path data-graph-role="automatic-crossover-underlay" d="M 432.5 530 L 524.5 530" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="hub" data-edge-to="skills" data-edge-label="resolve" data-edge-key="6" data-edge-id="hub-sk" data-composition-points="432.5,530;524.5,530" data-composition-crossover="halo" data-composition-independent="true" d="M 432.5 530 L 524.5 530" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 502.5 543.3333333333334 L 594.5 543.3333333333334" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="hub" data-edge-to="skills" data-edge-label="resolve" data-edge-key="6" data-edge-id="hub-sk" data-composition-points="502.5,543.3333333333334;594.5,543.3333333333334" data-composition-crossover="halo" data-composition-independent="true" d="M 502.5 543.3333333333334 L 594.5 543.3333333333334" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:7">
-          <path data-graph-role="automatic-crossover-underlay" d="M 356 586 L 356 652 Q 356 660 364 660 L 609 660 Q 617 660 617 668 L 617 734" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="hub" data-edge-to="runtime" data-edge-label="turn lease + JWT" data-edge-key="7" data-edge-id="hub-rt" data-composition-points="356,586;356,660;617,660;617,734" data-composition-crossover="halo" data-composition-independent="true" d="M 356 586 L 356 652 Q 356 660 364 660 L 609 660 Q 617 660 617 668 L 617 734" class="a-emphasis" data-animate="edge" style="--step:7" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 502.5 570 L 532 570 Q 540 570 540 578 L 540 734" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="hub" data-edge-to="runtime" data-edge-label="wake + turn JWT" data-edge-key="7" data-edge-id="hub-rt" data-composition-points="502.5,570;540,570;540,734" data-composition-crossover="halo" data-composition-independent="true" d="M 502.5 570 L 532 570 Q 540 570 540 578 L 540 734" class="a-emphasis" data-animate="edge" style="--step:7" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:8">
-          <path data-graph-role="automatic-crossover-underlay" d="M 603 806 L 603 810 Q 603 814 599 814 L 275 814 Q 267 814 267 822 L 267 964" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="runtime" data-edge-to="modelgw" data-edge-label="LLM calls" data-edge-key="8" data-edge-id="rt-mg" data-composition-points="603,806;603,814;267,814;267,964" data-composition-crossover="halo" data-composition-independent="true" d="M 603 806 L 603 810 Q 603 814 599 814 L 275 814 Q 267 814 267 822 L 267 964" class="a-default" data-animate="edge" style="--step:8" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 638 806 L 638 810 Q 638 814 634 814 L 310 814 Q 302 814 302 822 L 302 964" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="runtime" data-edge-to="modelgw" data-edge-label="LLM calls" data-edge-key="8" data-edge-id="rt-mg" data-composition-points="638,806;638,814;302,814;302,964" data-composition-crossover="halo" data-composition-independent="true" d="M 638 806 L 638 810 Q 638 814 634 814 L 310 814 Q 302 814 302 822 L 302 964" class="a-default" data-animate="edge" style="--step:8" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:9">
-          <path data-graph-role="automatic-crossover-underlay" d="M 617 806 L 617 972 Q 617 980 609 980 L 574 980" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="runtime" data-edge-to="mcphub" data-edge-label="search/describe/call" data-edge-key="9" data-edge-id="rt-mcp" data-composition-points="617,806;617,980;574,980" data-composition-crossover="halo" data-composition-independent="true" d="M 617 806 L 617 972 Q 617 980 609 980 L 574 980" class="a-security" data-animate="edge" style="--step:9" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 652 806 L 652 877 Q 652 885 644 885 L 531 885 Q 523 885 523 893 L 523 964" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="runtime" data-edge-to="mcphub" data-edge-label="search/describe/call" data-edge-key="9" data-edge-id="rt-mcp" data-composition-points="652,806;652,885;523,885;523,964" data-composition-crossover="halo" data-composition-independent="true" d="M 652 806 L 652 877 Q 652 885 644 885 L 531 885 Q 523 885 523 893 L 523 964" class="a-security" data-animate="edge" style="--step:9" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:10">
-          <path data-graph-role="automatic-crossover-underlay" d="M 684 806 L 684 954" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="runtime" data-edge-to="sandbox" data-edge-label="run" data-edge-key="10" data-edge-id="rt-sb" data-composition-points="684,806;684,954" data-composition-crossover="halo" data-composition-independent="true" d="M 684 806 L 684 954" class="a-default" data-animate="edge" style="--step:10" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1149 750 L 1173.5 750 Q 1181.5 750 1181.5 742 L 1181.5 710" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="sandbox" data-edge-to="egress" data-edge-label="egress" data-edge-key="10" data-edge-id="sb-eg" data-composition-points="1149,750;1181.5,750;1181.5,710" data-composition-crossover="halo" data-composition-independent="true" d="M 1149 750 L 1173.5 750 Q 1181.5 750 1181.5 742 L 1181.5 710" class="a-default" data-animate="edge" style="--step:10" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:11">
-          <path data-graph-role="automatic-crossover-underlay" d="M 803 990 L 895 990" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="sandbox" data-edge-to="egress" data-edge-label="egress" data-edge-key="11" data-edge-id="sb-eg" data-composition-points="803,990;895,990" data-composition-crossover="halo" data-composition-independent="true" d="M 803 990 L 895 990" class="a-default" data-animate="edge" style="--step:11" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 302 1036 L 302 1144" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="modelgw" data-edge-to="llms" data-edge-key="11" data-edge-id="mg-llm" data-composition-points="302,1036;302,1144" data-composition-crossover="halo" data-composition-independent="true" d="M 302 1036 L 302 1144" class="a-default" data-animate="edge" style="--step:11" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:12">
-          <path data-graph-role="automatic-crossover-underlay" d="M 267 1036 L 267 1144" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="modelgw" data-edge-to="llms" data-edge-key="12" data-edge-id="mg-llm" data-composition-points="267,1036;267,1144" data-composition-crossover="halo" data-composition-independent="true" d="M 267 1036 L 267 1144" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 523 1036 L 523 1144" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="mcphub" data-edge-to="tools" data-edge-label="injects creds" data-edge-key="12" data-edge-id="mcp-tools" data-composition-points="523,1036;523,1144" data-composition-crossover="halo" data-composition-independent="true" d="M 523 1036 L 523 1144" class="a-security" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:13">
-          <path data-graph-role="automatic-crossover-underlay" d="M 488 1036 L 488 1144" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="mcphub" data-edge-to="tools" data-edge-label="injects creds" data-edge-key="13" data-edge-id="mcp-tools" data-composition-points="488,1036;488,1144" data-composition-crossover="halo" data-composition-independent="true" d="M 488 1036 L 488 1144" class="a-security" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 391 586 L 391 722 Q 391 730 399 730 L 778 730 Q 786 730 786 738 L 786 954" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="hub" data-edge-to="pg" data-edge-label="SQL" data-edge-key="13" data-edge-id="hub-pg" data-composition-points="391,586;391,730;786,730;786,954" data-composition-crossover="halo" data-composition-independent="true" d="M 391 586 L 391 722 Q 391 730 399 730 L 778 730 Q 786 730 786 738 L 786 954" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:14">
-          <path data-graph-role="automatic-crossover-underlay" d="M 371.05 586 L 371.05 620 Q 371.05 628 379.05 628 L 911.5 628 Q 919.5 628 919.5 636 L 919.5 734" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="hub" data-edge-to="pg" data-edge-label="SQL" data-edge-key="14" data-edge-id="hub-pg" data-composition-points="371.05,586;371.05,628;919.5,628;919.5,734" data-composition-crossover="halo" data-composition-independent="true" d="M 371.05 586 L 371.05 620 Q 371.05 628 379.05 628 L 911.5 628 Q 919.5 628 919.5 636 L 919.5 734" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 766.5 570 L 875.5 570 Q 883.5 570 883.5 578 L 883.5 962 Q 883.5 970 891.5 970 L 935.5 970" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="skills" data-edge-to="obj" data-edge-label="bundles" data-edge-key="14" data-edge-id="sk-obj" data-composition-points="766.5,570;883.5,570;883.5,970;935.5,970" data-composition-crossover="halo" data-composition-independent="true" d="M 766.5 570 L 875.5 570 Q 883.5 570 883.5 578 L 883.5 962 Q 883.5 970 891.5 970 L 935.5 970" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:15">
-          <path data-graph-role="automatic-crossover-underlay" d="M 696.5 550 L 1140.5 550 Q 1148.5 550 1148.5 558 L 1148.5 734" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="skills" data-edge-to="obj" data-edge-label="bundles" data-edge-key="15" data-edge-id="sk-obj" data-composition-points="696.5,550;1148.5,550;1148.5,734" data-composition-crossover="halo" data-composition-independent="true" d="M 696.5 550 L 1140.5 550 Q 1148.5 550 1148.5 558 L 1148.5 734" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 441 778.05 L 524 778.05" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="evals" data-edge-to="runtime" data-edge-label="replay" data-edge-key="15" data-edge-id="ev-rt" data-composition-points="441,778.05;524,778.05" data-composition-crossover="halo" data-composition-independent="true" d="M 441 778.05 L 524 778.05" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:16">
-          <path data-graph-role="automatic-crossover-underlay" d="M 436 778.05 L 528 778.05" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="evals" data-edge-to="runtime" data-edge-label="replay" data-edge-key="16" data-edge-id="ev-rt" data-composition-points="436,778.05;528,778.05" data-composition-crossover="halo" data-composition-independent="true" d="M 436 778.05 L 528 778.05" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 279.5 539 L 234 539" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="hub" data-edge-to="otel" data-edge-label="OTLP" data-edge-key="16" data-edge-id="hub-otel" data-composition-points="279.5,539;234,539" data-composition-crossover="halo" data-composition-independent="true" d="M 279.5 539 L 234 539" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:17">
-          <path data-graph-role="automatic-crossover-underlay" d="M 377 514 L 377 498 Q 377 490 385 490 L 1375.5 490 Q 1383.5 490 1383.5 498 L 1383.5 744" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="hub" data-edge-to="otel" data-edge-label="OTLP" data-edge-key="17" data-edge-id="hub-otel" data-composition-points="377,514;377,490;1383.5,490;1383.5,744" data-composition-crossover="halo" data-composition-independent="true" d="M 377 514 L 377 498 Q 377 490 385 490 L 1375.5 490 Q 1383.5 490 1383.5 498 L 1383.5 744" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 486.5 514 L 486.5 498 Q 486.5 490 494.5 490 L 1013 490 Q 1021 490 1021 498 L 1021 734" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="hub" data-edge-to="sandbox" data-edge-label="job lease" data-edge-key="17" data-edge-id="hub-cp" data-composition-points="486.5,514;486.5,490;1021,490;1021,734" data-composition-crossover="halo" data-composition-independent="true" d="M 486.5 514 L 486.5 498 Q 486.5 490 494.5 490 L 1013 490 Q 1021 490 1021 498 L 1021 734" class="a-emphasis" data-animate="edge" style="--step:12" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:18">
+          <path data-graph-role="automatic-crossover-underlay" d="M 1053.5 806 L 1053.5 954" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="sandbox" data-edge-to="obj" data-edge-label="logs, artifacts" data-edge-key="18" data-edge-id="cp-obj" data-composition-points="1053.5,806;1053.5,954" data-composition-crossover="halo" data-composition-independent="true" d="M 1053.5 806 L 1053.5 954" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:19">
+          <path data-graph-role="automatic-crossover-underlay" d="M 680 806 L 680 1026 Q 680 1034 688 1034 L 1031.5 1034 Q 1039.5 1034 1039.5 1026 L 1039.5 1014" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="runtime" data-edge-to="obj" data-edge-label="snapshots" data-edge-key="19" data-edge-id="rt-obj" data-composition-points="680,806;680,1034;1039.5,1034;1039.5,1014" data-composition-crossover="halo" data-composition-independent="true" d="M 680 806 L 680 1026 Q 680 1034 688 1034 L 1031.5 1034 Q 1039.5 1034 1039.5 1026 L 1039.5 1014" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
 
         <!-- Components -->
         <g id="node-users" data-node-id="users" data-node-label="Employees and teams" tabindex="0" role="button" aria-label="Focus Employees and teams, browser, messenger, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="browser, messenger" data-node-context="Architecture component">
           <title>Employees and teams · browser, messenger · Architecture component</title>
-          <rect x="395.5" y="48" width="185" height="60" rx="8" class="c-mask"/>
-          <rect x="395.5" y="48" width="185" height="60" rx="8" class="c-external" data-animate="node" style="--step:0" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(401.5 54) scale(0.6875)">
+          <rect x="427" y="48" width="192" height="60" rx="8" class="c-mask"/>
+          <rect x="427" y="48" width="192" height="60" rx="8" class="c-external" data-animate="node" style="--step:0" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(433 54) scale(0.6875)">
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="488" y="76" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Employees and teams</text>
-        <text data-detail="context" x="488" y="92" class="t-muted" font-size="10.5" text-anchor="middle">browser, messenger</text>
+          <text data-node-label="" data-detail-anchor="" x="523" y="76" class="t-primary" font-size="12.6" font-weight="600" text-anchor="middle">Employees and teams</text>
+        <text data-detail="context" x="523" y="92" class="t-muted" font-size="10.5" text-anchor="middle">browser, messenger</text>
         </g>
 
-        <g id="node-webui" data-node-id="webui" data-node-label="Web UI" tabindex="0" role="button" aria-label="Focus Web UI, TypeScript + React, Architecture component" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="TypeScript + React" data-node-context="Architecture component">
-          <title>Web UI · TypeScript + React · Architecture component</title>
-          <rect x="427" y="182" width="122" height="60" rx="8" class="c-mask"/>
-          <rect x="427" y="182" width="122" height="60" rx="8" class="c-frontend" data-animate="node" style="--step:1" stroke-width="1.5"/>
+        <g id="node-webui" data-node-id="webui" data-node-label="Web UI" tabindex="0" role="button" aria-label="Focus Web UI, Lustre (Gleam), Architecture component" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Lustre (Gleam)" data-node-context="Architecture component">
+          <title>Web UI · Lustre (Gleam) · Architecture component</title>
+          <rect x="427" y="182" width="192" height="60" rx="8" class="c-mask"/>
+          <rect x="427" y="182" width="192" height="60" rx="8" class="c-frontend" data-animate="node" style="--step:1" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(433 188) scale(0.6875)">
             <rect x="2" y="3" width="12" height="10" rx="2"/>
             <path d="M2 6.5h12"/>
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="488" y="210" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Web UI</text>
-        <text data-detail="context" x="488" y="226" class="t-muted" font-size="10.5" text-anchor="middle">TypeScript + React</text>
+          <text data-node-label="" data-detail-anchor="" x="523" y="210" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Web UI</text>
+        <text data-detail="context" x="523" y="226" class="t-muted" font-size="10.5" text-anchor="middle">Lustre (Gleam)</text>
         </g>
 
         <g id="node-channels" data-node-id="channels" data-node-label="Channel adapters" tabindex="0" role="button" aria-label="Focus Channel adapters, one messenger first, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="one messenger first" data-node-tag="off → web only" data-node-context="Architecture component">
           <title>Channel adapters · one messenger first · Architecture component · off → web only</title>
-          <rect x="613" y="176" width="164" height="72" rx="8" class="c-mask"/>
-          <rect x="613" y="176" width="164" height="72" rx="8" class="c-backend" data-animate="node" style="--step:2" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(619 182) scale(0.6875)">
+          <rect x="647" y="176" width="164" height="72" rx="8" class="c-mask"/>
+          <rect x="647" y="176" width="164" height="72" rx="8" class="c-backend" data-animate="node" style="--step:2" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(653 182) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="695" y="210" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Channel adapters</text>
-        <text data-detail="context" x="695" y="226" class="t-muted" font-size="10.5" text-anchor="middle">one messenger first</text>
-        <text data-detail="fine" x="695" y="240" class="t-backend" font-size="7" text-anchor="middle">off → web only</text>
+          <text data-node-label="" data-detail-anchor="" x="729" y="210" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Channel adapters</text>
+        <text data-detail="context" x="729" y="226" class="t-muted" font-size="10.5" text-anchor="middle">one messenger first</text>
+        <text data-detail="fine" x="729" y="240" class="t-backend" font-size="7" text-anchor="middle">off → web only</text>
         </g>
 
         <g id="node-idp" data-node-id="idp" data-node-label="Company IdP" tabindex="0" role="button" aria-label="Focus Company IdP, OIDC SSO, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="OIDC SSO" data-node-context="Architecture component">
@@ -6401,60 +6409,60 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="context" x="112" y="794" class="t-muted" font-size="10.5" text-anchor="middle">OIDC SSO</text>
         </g>
 
-        <g id="node-hub" data-node-id="hub" data-node-label="Hub core" tabindex="0" role="button" aria-label="Focus Hub core, session actor per agent, Hub — Gleam on BEAM" aria-pressed="false" data-node-kind="backend" data-node-sublabel="session actor per agent" data-node-tag="Gleam on BEAM" data-node-context="Hub — Gleam on BEAM">
-          <title>Hub core · session actor per agent · Hub — Gleam on BEAM · Gleam on BEAM</title>
-          <rect x="279.5" y="514" width="153" height="72" rx="8" class="c-mask"/>
-          <rect x="279.5" y="514" width="153" height="72" rx="8" class="c-backend" data-animate="node" style="--step:3" stroke-width="1.5"/>
+        <g id="node-hub" data-node-id="hub" data-node-label="Hub core" tabindex="0" role="button" aria-label="Focus Hub core, session actor per agent, job queue, Hub — Gleam on BEAM" aria-pressed="false" data-node-kind="backend" data-node-sublabel="session actor per agent, job queue" data-node-tag="Gleam on BEAM" data-node-context="Hub — Gleam on BEAM">
+          <title>Hub core · session actor per agent, job queue · Hub — Gleam on BEAM · Gleam on BEAM</title>
+          <rect x="279.5" y="514" width="223" height="72" rx="8" class="c-mask"/>
+          <rect x="279.5" y="514" width="223" height="72" rx="8" class="c-backend" data-animate="node" style="--step:3" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(285.5 520) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="356" y="548" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Hub core</text>
-        <text data-detail="context" x="356" y="564" class="t-muted" font-size="10.5" text-anchor="middle">session actor per agent</text>
-        <text data-detail="fine" x="356" y="578" class="t-backend" font-size="7" text-anchor="middle">Gleam on BEAM</text>
+          <text data-node-label="" data-detail-anchor="" x="391" y="548" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Hub core</text>
+        <text data-detail="context" x="391" y="564" class="t-muted" font-size="10.5" text-anchor="middle">session actor per agent, job queue</text>
+        <text data-detail="fine" x="391" y="578" class="t-backend" font-size="7" text-anchor="middle">Gleam on BEAM</text>
         </g>
 
         <g id="node-access" data-node-id="access" data-node-label="Access module" tabindex="0" role="button" aria-label="Focus Access module, RBAC, delegation, turn JWT, Hub — Gleam on BEAM" aria-pressed="false" data-node-kind="security" data-node-sublabel="RBAC, delegation, turn JWT" data-node-tag="Authorizer: own → Cedar (EE)" data-node-context="Hub — Gleam on BEAM">
           <title>Access module · RBAC, delegation, turn JWT · Hub — Gleam on BEAM · Authorizer: own → Cedar (EE)</title>
-          <rect x="83.5" y="418" width="172" height="72" rx="8" class="c-mask"/>
-          <rect x="83.5" y="418" width="172" height="72" rx="8" class="c-security" data-animate="node" style="--step:6" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(89.5 424) scale(0.6875)">
+          <rect x="594.5" y="346" width="172" height="72" rx="8" class="c-mask"/>
+          <rect x="594.5" y="346" width="172" height="72" rx="8" class="c-security" data-animate="node" style="--step:6" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(600.5 352) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="169.5" y="452" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Access module</text>
-        <text data-detail="context" x="169.5" y="468" class="t-muted" font-size="10.5" text-anchor="middle">RBAC, delegation, turn JWT</text>
-        <text data-detail="fine" x="169.5" y="482" class="t-security" font-size="7" text-anchor="middle">Authorizer: own → Cedar (EE)</text>
+          <text data-node-label="" data-detail-anchor="" x="680.5" y="380" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Access module</text>
+        <text data-detail="context" x="680.5" y="396" class="t-muted" font-size="10.5" text-anchor="middle">RBAC, delegation, turn JWT</text>
+        <text data-detail="fine" x="680.5" y="410" class="t-security" font-size="7" text-anchor="middle">Authorizer: own → Cedar (EE)</text>
         </g>
 
         <g id="node-skills" data-node-id="skills" data-node-label="Skills hub" tabindex="0" role="button" aria-label="Focus Skills hub, platform → team → personal, Hub — Gleam on BEAM" aria-pressed="false" data-node-kind="backend" data-node-sublabel="platform → team → personal" data-node-tag="off → built-in skills" data-node-context="Hub — Gleam on BEAM">
           <title>Skills hub · platform → team → personal · Hub — Gleam on BEAM · off → built-in skills</title>
-          <rect x="524.5" y="514" width="172" height="72" rx="8" class="c-mask"/>
-          <rect x="524.5" y="514" width="172" height="72" rx="8" class="c-backend" data-animate="node" style="--step:7" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(530.5 520) scale(0.6875)">
+          <rect x="594.5" y="514" width="172" height="72" rx="8" class="c-mask"/>
+          <rect x="594.5" y="514" width="172" height="72" rx="8" class="c-backend" data-animate="node" style="--step:7" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(600.5 520) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="610.5" y="548" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Skills hub</text>
-        <text data-detail="context" x="610.5" y="564" class="t-muted" font-size="10.5" text-anchor="middle">platform → team → personal</text>
-        <text data-detail="fine" x="610.5" y="578" class="t-backend" font-size="7" text-anchor="middle">off → built-in skills</text>
+          <text data-node-label="" data-detail-anchor="" x="680.5" y="548" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Skills hub</text>
+        <text data-detail="context" x="680.5" y="564" class="t-muted" font-size="10.5" text-anchor="middle">platform → team → personal</text>
+        <text data-detail="fine" x="680.5" y="578" class="t-backend" font-size="7" text-anchor="middle">off → built-in skills</text>
         </g>
 
-        <g id="node-runtime" data-node-id="runtime" data-node-label="Agent runtime pool" tabindex="0" role="button" aria-label="Focus Agent runtime pool, Hermes, stateless workers, Runtime — Python (Hermes)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Hermes, stateless workers" data-node-tag="Python" data-node-context="Runtime — Python (Hermes)">
-          <title>Agent runtime pool · Hermes, stateless workers · Runtime — Python (Hermes) · Python</title>
-          <rect x="528" y="734" width="178" height="72" rx="8" class="c-mask"/>
-          <rect x="528" y="734" width="178" height="72" rx="8" class="c-backend" data-animate="node" style="--step:8" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(534 740) scale(0.6875)">
+        <g id="node-runtime" data-node-id="runtime" data-node-label="Agent pods" tabindex="0" role="button" aria-label="Focus Agent pods, Hermes, one per agent, sleep when idle, Agent runtime — Python (Hermes)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Hermes, one per agent, sleep when idle" data-node-tag="Python, workspace snapshots" data-node-context="Agent runtime — Python (Hermes)">
+          <title>Agent pods · Hermes, one per agent, sleep when idle · Agent runtime — Python (Hermes) · Python, workspace snapshots</title>
+          <rect x="524" y="734" width="256" height="72" rx="8" class="c-mask"/>
+          <rect x="524" y="734" width="256" height="72" rx="8" class="c-backend" data-animate="node" style="--step:8" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(530 740) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="617" y="768" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Agent runtime pool</text>
-        <text data-detail="context" x="617" y="784" class="t-muted" font-size="10.5" text-anchor="middle">Hermes, stateless workers</text>
-        <text data-detail="fine" x="617" y="798" class="t-backend" font-size="7" text-anchor="middle">Python</text>
+          <text data-node-label="" data-detail-anchor="" x="652" y="768" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Agent pods</text>
+        <text data-detail="context" x="652" y="784" class="t-muted" font-size="10.5" text-anchor="middle">Hermes, one per agent, sleep when idle</text>
+        <text data-detail="fine" x="652" y="798" class="t-backend" font-size="7" text-anchor="middle">Python, workspace snapshots</text>
         </g>
 
-        <g id="node-evals" data-node-id="evals" data-node-label="Evals" tabindex="0" role="button" aria-label="Focus Evals, datasets, regression gate, Runtime — Python (Hermes)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="datasets, regression gate" data-node-tag="off → no publish gate" data-node-context="Runtime — Python (Hermes)">
-          <title>Evals · datasets, regression gate · Runtime — Python (Hermes) · off → no publish gate</title>
-          <rect x="270" y="734" width="166" height="72" rx="8" class="c-mask"/>
-          <rect x="270" y="734" width="166" height="72" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(276 740) scale(0.6875)">
+        <g id="node-evals" data-node-id="evals" data-node-label="Evals" tabindex="0" role="button" aria-label="Focus Evals, datasets, regression gate, Agent runtime — Python (Hermes)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="datasets, regression gate" data-node-tag="off → no publish gate" data-node-context="Agent runtime — Python (Hermes)">
+          <title>Evals · datasets, regression gate · Agent runtime — Python (Hermes) · off → no publish gate</title>
+          <rect x="265" y="734" width="176" height="72" rx="8" class="c-mask"/>
+          <rect x="265" y="734" width="176" height="72" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(271 740) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="353" y="768" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Evals</text>
@@ -6464,204 +6472,212 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
         <g id="node-modelgw" data-node-id="modelgw" data-node-label="Model gateway" tabindex="0" role="button" aria-label="Focus Model gateway, quotas, actual model, Architecture component" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="quotas, actual model" data-node-tag="LiteLLM core" data-node-context="Architecture component">
           <title>Model gateway · quotas, actual model · Architecture component · LiteLLM core</title>
-          <rect x="196" y="964" width="142" height="72" rx="8" class="c-mask"/>
-          <rect x="196" y="964" width="142" height="72" rx="8" class="c-cloud" data-animate="node" style="--step:9" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(202 970) scale(0.6875)">
+          <rect x="226" y="964" width="152" height="72" rx="8" class="c-mask"/>
+          <rect x="226" y="964" width="152" height="72" rx="8" class="c-cloud" data-animate="node" style="--step:9" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(232 970) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="267" y="998" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Model gateway</text>
-        <text data-detail="context" x="267" y="1014" class="t-muted" font-size="10.5" text-anchor="middle">quotas, actual model</text>
-        <text data-detail="fine" x="267" y="1028" class="t-cloud" font-size="7" text-anchor="middle">LiteLLM core</text>
+          <text data-node-label="" data-detail-anchor="" x="302" y="998" class="t-primary" font-size="13.3" font-weight="600" text-anchor="middle">Model gateway</text>
+        <text data-detail="context" x="302" y="1014" class="t-muted" font-size="10.5" text-anchor="middle">quotas, actual model</text>
+        <text data-detail="fine" x="302" y="1028" class="t-cloud" font-size="7" text-anchor="middle">LiteLLM core</text>
         </g>
 
         <g id="node-mcphub" data-node-id="mcphub" data-node-label="MCP hub" tabindex="0" role="button" aria-label="Focus MCP hub, credential vault, profiles, Architecture component" aria-pressed="false" data-node-kind="security" data-node-sublabel="credential vault, profiles" data-node-tag="agentgateway" data-node-context="Architecture component">
           <title>MCP hub · credential vault, profiles · Architecture component · agentgateway</title>
-          <rect x="402" y="964" width="172" height="72" rx="8" class="c-mask"/>
-          <rect x="402" y="964" width="172" height="72" rx="8" class="c-security" data-animate="node" style="--step:10" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(408 970) scale(0.6875)">
+          <rect x="427" y="964" width="192" height="72" rx="8" class="c-mask"/>
+          <rect x="427" y="964" width="192" height="72" rx="8" class="c-security" data-animate="node" style="--step:10" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(433 970) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="488" y="998" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">MCP hub</text>
-        <text data-detail="context" x="488" y="1014" class="t-muted" font-size="10.5" text-anchor="middle">credential vault, profiles</text>
-        <text data-detail="fine" x="488" y="1028" class="t-security" font-size="7" text-anchor="middle">agentgateway</text>
+          <text data-node-label="" data-detail-anchor="" x="523" y="998" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">MCP hub</text>
+        <text data-detail="context" x="523" y="1014" class="t-muted" font-size="10.5" text-anchor="middle">credential vault, profiles</text>
+        <text data-detail="fine" x="523" y="1028" class="t-security" font-size="7" text-anchor="middle">agentgateway</text>
         </g>
 
-        <g id="node-sandbox" data-node-id="sandbox" data-node-label="Code sandbox" tabindex="0" role="button" aria-label="Focus Code sandbox, shell, code, browser, Sandbox — default-deny egress" aria-pressed="false" data-node-kind="backend" data-node-sublabel="shell, code, browser" data-node-tag="off → no code tools" data-node-context="Sandbox — default-deny egress">
-          <title>Code sandbox · shell, code, browser · Sandbox — default-deny egress · off → no code tools</title>
-          <rect x="668" y="954" width="135" height="72" rx="8" class="c-mask"/>
-          <rect x="668" y="954" width="135" height="72" rx="8" class="c-backend" data-animate="node" style="--step:11" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(674 960) scale(0.6875)">
+        <g id="node-sandbox" data-node-id="sandbox" data-node-label="Compute plane" tabindex="0" role="button" aria-label="Focus Compute plane, runners: kubernetes / local; CPU, GPU, Compute plane — default-deny egress" aria-pressed="false" data-node-kind="backend" data-node-sublabel="runners: kubernetes / local; CPU, GPU" data-node-tag="queue, quotas, artifacts" data-node-context="Compute plane — default-deny egress">
+          <title>Compute plane · runners: kubernetes / local; CPU, GPU · Compute plane — default-deny egress · queue, quotas, artifacts</title>
+          <rect x="893" y="734" width="256" height="72" rx="8" class="c-mask"/>
+          <rect x="893" y="734" width="256" height="72" rx="8" class="c-backend" data-animate="node" style="--step:10" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(899 740) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="735.5" y="988" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Code sandbox</text>
-        <text data-detail="context" x="735.5" y="1004" class="t-muted" font-size="10.5" text-anchor="middle">shell, code, browser</text>
-        <text data-detail="fine" x="735.5" y="1018" class="t-backend" font-size="7" text-anchor="middle">off → no code tools</text>
+          <text data-node-label="" data-detail-anchor="" x="1021" y="768" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Compute plane</text>
+        <text data-detail="context" x="1021" y="784" class="t-muted" font-size="10.5" text-anchor="middle">runners: kubernetes / local; CPU, GPU</text>
+        <text data-detail="fine" x="1021" y="798" class="t-backend" font-size="7" text-anchor="middle">queue, quotas, artifacts</text>
         </g>
 
-        <g id="node-egress" data-node-id="egress" data-node-label="Egress proxy" tabindex="0" role="button" aria-label="Focus Egress proxy, domain allow-list, Sandbox — default-deny egress" aria-pressed="false" data-node-kind="security" data-node-sublabel="domain allow-list" data-node-context="Sandbox — default-deny egress">
-          <title>Egress proxy · domain allow-list · Sandbox — default-deny egress</title>
-          <rect x="895" y="960" width="135" height="60" rx="8" class="c-mask"/>
-          <rect x="895" y="960" width="135" height="60" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(901 966) scale(0.6875)">
+        <g id="node-egress" data-node-id="egress" data-node-label="Egress proxy" tabindex="0" role="button" aria-label="Focus Egress proxy, domain allow-list, Compute plane — default-deny egress" aria-pressed="false" data-node-kind="security" data-node-sublabel="domain allow-list" data-node-context="Compute plane — default-deny egress">
+          <title>Egress proxy · domain allow-list · Compute plane — default-deny egress</title>
+          <rect x="1165.5" y="650" width="136" height="60" rx="8" class="c-mask"/>
+          <rect x="1165.5" y="650" width="136" height="60" rx="8" class="c-security" data-animate="node" style="--step:11" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(1171.5 656) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="962.5" y="988" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Egress proxy</text>
-        <text data-detail="context" x="962.5" y="1004" class="t-muted" font-size="10.5" text-anchor="middle">domain allow-list</text>
+          <text data-node-label="" data-detail-anchor="" x="1233.5" y="678" class="t-primary" font-size="12.2" font-weight="600" text-anchor="middle">Egress proxy</text>
+        <text data-detail="context" x="1233.5" y="694" class="t-muted" font-size="10.5" text-anchor="middle">domain allow-list</text>
         </g>
 
-        <g id="node-pg" data-node-id="pg" data-node-label="PostgreSQL" tabindex="0" role="button" aria-label="Focus PostgreSQL, state, memory, queue, audit, State" aria-pressed="false" data-node-kind="database" data-node-sublabel="state, memory, queue, audit" data-node-tag="memory: RLS by owner" data-node-context="State">
-          <title>PostgreSQL · state, memory, queue, audit · State · memory: RLS by owner</title>
-          <rect x="830" y="734" width="179" height="72" rx="8" class="c-mask"/>
-          <rect x="830" y="734" width="179" height="72" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(836 740) scale(0.6875)">
+        <g id="node-pg" data-node-id="pg" data-node-label="PostgreSQL" tabindex="0" role="button" aria-label="Focus PostgreSQL, state, queue, jobs, audit, State" aria-pressed="false" data-node-kind="database" data-node-sublabel="state, queue, jobs, audit" data-node-tag="RLS by owner" data-node-context="State">
+          <title>PostgreSQL · state, queue, jobs, audit · State · RLS by owner</title>
+          <rect x="698" y="954" width="176" height="72" rx="8" class="c-mask"/>
+          <rect x="698" y="954" width="176" height="72" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(704 960) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="919.5" y="768" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">PostgreSQL</text>
-        <text data-detail="context" x="919.5" y="784" class="t-muted" font-size="10.5" text-anchor="middle">state, memory, queue, audit</text>
-        <text data-detail="fine" x="919.5" y="798" class="t-database" font-size="7" text-anchor="middle">memory: RLS by owner</text>
+          <text data-node-label="" data-detail-anchor="" x="786" y="988" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">PostgreSQL</text>
+        <text data-detail="context" x="786" y="1004" class="t-muted" font-size="10.5" text-anchor="middle">state, queue, jobs, audit</text>
+        <text data-detail="fine" x="786" y="1018" class="t-database" font-size="7" text-anchor="middle">RLS by owner</text>
         </g>
 
-        <g id="node-obj" data-node-id="obj" data-node-label="Object store" tabindex="0" role="button" aria-label="Focus Object store, S3 or filesystem, State" aria-pressed="false" data-node-kind="database" data-node-sublabel="S3 or filesystem" data-node-context="State">
-          <title>Object store · S3 or filesystem · State</title>
-          <rect x="1081" y="734" width="135" height="60" rx="8" class="c-mask"/>
-          <rect x="1081" y="734" width="135" height="60" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(1087 740) scale(0.6875)">
+        <g id="node-obj" data-node-id="obj" data-node-label="Object store" tabindex="0" role="button" aria-label="Focus Object store, snapshots, job logs, artifacts, State" aria-pressed="false" data-node-kind="database" data-node-sublabel="snapshots, job logs, artifacts" data-node-context="State">
+          <title>Object store · snapshots, job logs, artifacts · State</title>
+          <rect x="935.5" y="954" width="208" height="60" rx="8" class="c-mask"/>
+          <rect x="935.5" y="954" width="208" height="60" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(941.5 960) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1148.5" y="762" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Object store</text>
-        <text data-detail="context" x="1148.5" y="778" class="t-muted" font-size="10.5" text-anchor="middle">S3 or filesystem</text>
+          <text data-node-label="" data-detail-anchor="" x="1039.5" y="982" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Object store</text>
+        <text data-detail="context" x="1039.5" y="998" class="t-muted" font-size="10.5" text-anchor="middle">snapshots, job logs, artifacts</text>
         </g>
 
         <g id="node-otel" data-node-id="otel" data-node-label="Observability" tabindex="0" role="button" aria-label="Focus Observability, OTLP, JSON logs, audit, Architecture component" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="OTLP, JSON logs, audit" data-node-tag="off → tables only" data-node-context="Architecture component">
           <title>Observability · OTLP, JSON logs, audit · Architecture component · off → tables only</title>
-          <rect x="1310" y="744" width="147" height="72" rx="8" class="c-mask"/>
-          <rect x="1310" y="744" width="147" height="72" rx="8" class="c-cloud" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(1316 750) scale(0.6875)">
+          <rect x="74" y="514" width="160" height="72" rx="8" class="c-mask"/>
+          <rect x="74" y="514" width="160" height="72" rx="8" class="c-cloud" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(80 520) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1383.5" y="778" class="t-primary" font-size="12.6" font-weight="600" text-anchor="middle">Observability</text>
-        <text data-detail="context" x="1383.5" y="794" class="t-muted" font-size="10.5" text-anchor="middle">OTLP, JSON logs, audit</text>
-        <text data-detail="fine" x="1383.5" y="808" class="t-cloud" font-size="7" text-anchor="middle">off → tables only</text>
+          <text data-node-label="" data-detail-anchor="" x="154" y="548" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Observability</text>
+        <text data-detail="context" x="154" y="564" class="t-muted" font-size="10.5" text-anchor="middle">OTLP, JSON logs, audit</text>
+        <text data-detail="fine" x="154" y="578" class="t-cloud" font-size="7" text-anchor="middle">off → tables only</text>
         </g>
 
         <g id="node-llms" data-node-id="llms" data-node-label="Models" tabindex="0" role="button" aria-label="Focus Models, local vLLM, providers, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="local vLLM, providers" data-node-context="Architecture component">
           <title>Models · local vLLM, providers · Architecture component</title>
-          <rect x="196.5" y="1144" width="141" height="60" rx="8" class="c-mask"/>
-          <rect x="196.5" y="1144" width="141" height="60" rx="8" class="c-external" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(202.5 1150) scale(0.6875)">
+          <rect x="226" y="1144" width="152" height="60" rx="8" class="c-mask"/>
+          <rect x="226" y="1144" width="152" height="60" rx="8" class="c-external" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(232 1150) scale(0.6875)">
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="267" y="1172" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Models</text>
-        <text data-detail="context" x="267" y="1188" class="t-muted" font-size="10.5" text-anchor="middle">local vLLM, providers</text>
+          <text data-node-label="" data-detail-anchor="" x="302" y="1172" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Models</text>
+        <text data-detail="context" x="302" y="1188" class="t-muted" font-size="10.5" text-anchor="middle">local vLLM, providers</text>
         </g>
 
         <g id="node-tools" data-node-id="tools" data-node-label="MCP servers" tabindex="0" role="button" aria-label="Focus MCP servers, company tools, SaaS, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="company tools, SaaS" data-node-context="Architecture component">
           <title>MCP servers · company tools, SaaS · Architecture component</title>
-          <rect x="424" y="1144" width="128" height="60" rx="8" class="c-mask"/>
-          <rect x="424" y="1144" width="128" height="60" rx="8" class="c-external" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(430 1150) scale(0.6875)">
+          <rect x="427" y="1144" width="192" height="60" rx="8" class="c-mask"/>
+          <rect x="427" y="1144" width="192" height="60" rx="8" class="c-external" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(433 1150) scale(0.6875)">
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="488" y="1172" class="t-primary" font-size="12.1" font-weight="600" text-anchor="middle">MCP servers</text>
-        <text data-detail="context" x="488" y="1188" class="t-muted" font-size="10.5" text-anchor="middle">company tools, SaaS</text>
+          <text data-node-label="" data-detail-anchor="" x="523" y="1172" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">MCP servers</text>
+        <text data-detail="context" x="523" y="1188" class="t-muted" font-size="10.5" text-anchor="middle">company tools, SaaS</text>
         </g>
 
         <!-- Connection labels -->
         <g data-detail="context" data-edge-from="users" data-edge-to="webui" data-edge-label="HTTPS" data-edge-key="0" data-edge-id="u-web">
-          <rect x="448" y="138" width="34" height="14" rx="3" class="c-mask"/>
-          <text x="465" y="148" class="t-edge-emphasis" font-size="10" font-weight="500" text-anchor="middle">HTTPS</text>
+          <rect x="483" y="138" width="34" height="14" rx="3" class="c-mask"/>
+          <text x="500" y="148" class="t-edge-emphasis" font-size="10" font-weight="500" text-anchor="middle">HTTPS</text>
         </g>
         <g data-detail="context" data-edge-from="users" data-edge-to="channels" data-edge-label="chat" data-edge-key="1" data-edge-id="u-ch">
-          <rect x="614" y="114" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="629" y="124" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">chat</text>
+          <rect x="663.9661016949203" y="105" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="678.9661016949203" y="115" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">chat</text>
         </g>
         <g data-detail="context" data-edge-from="webui" data-edge-to="hub" data-edge-label="API + stream" data-edge-key="2" data-edge-id="web-hub">
-          <rect x="350.2" y="206" width="67.6" height="14" rx="3" class="c-mask"/>
-          <text x="384" y="216" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="63.599999999999994" lengthAdjust="spacingAndGlyphs" text-anchor="middle">API + stream</text>
+          <rect x="306.4" y="356" width="67.6" height="14" rx="3" class="c-mask"/>
+          <text x="340.2" y="366" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="63.599999999999994" lengthAdjust="spacingAndGlyphs" text-anchor="middle">API + stream</text>
         </g>
         <g data-detail="context" data-edge-from="channels" data-edge-to="hub" data-edge-label="events" data-edge-key="3" data-edge-id="ch-hub">
-          <rect x="509.6" y="356" width="38.8" height="14" rx="3" class="c-mask"/>
-          <text x="529" y="366" class="t-edge-default" font-size="10" font-weight="500" textLength="34.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">events</text>
+          <rect x="544.1" y="323" width="38.8" height="14" rx="3" class="c-mask"/>
+          <text x="563.5" y="333" class="t-edge-default" font-size="10" font-weight="500" textLength="34.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">events</text>
         </g>
         <g data-detail="context" data-edge-from="hub" data-edge-to="idp" data-edge-label="OIDC" data-edge-key="4" data-edge-id="hub-idp">
-          <rect x="145" y="640" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="160" y="650" class="t-edge-security" font-size="10" font-weight="500" text-anchor="middle">OIDC</text>
+          <rect x="225.5" y="661.5" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="240.5" y="671.5" class="t-edge-security" font-size="10" font-weight="500" text-anchor="middle">OIDC</text>
         </g>
         <g data-detail="context" data-edge-from="hub" data-edge-to="access" data-edge-label="authorize" data-edge-key="5" data-edge-id="hub-acc">
-          <rect x="180.3" y="503" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
-          <text x="206.9" y="513" class="t-edge-default" font-size="10" font-weight="500" textLength="49.199999999999996" lengthAdjust="spacingAndGlyphs" text-anchor="middle">authorize</text>
+          <rect x="478.65" y="382" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
+          <text x="505.25" y="392" class="t-edge-default" font-size="10" font-weight="500" textLength="49.199999999999996" lengthAdjust="spacingAndGlyphs" text-anchor="middle">authorize</text>
         </g>
         <g data-detail="context" data-edge-from="hub" data-edge-to="skills" data-edge-label="resolve" data-edge-key="6" data-edge-id="hub-sk">
-          <rect x="456.7" y="510" width="43.6" height="14" rx="3" class="c-mask"/>
-          <text x="478.5" y="520" class="t-edge-default" font-size="10" font-weight="500" textLength="39.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">resolve</text>
+          <rect x="526.7" y="523.3333333333334" width="43.6" height="14" rx="3" class="c-mask"/>
+          <text x="548.5" y="533.3333333333334" class="t-edge-default" font-size="10" font-weight="500" textLength="39.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">resolve</text>
         </g>
-        <g data-detail="context" data-edge-from="hub" data-edge-to="runtime" data-edge-label="turn lease + JWT" data-edge-key="7" data-edge-id="hub-rt">
-          <rect x="443.1" y="640" width="86.8" height="14" rx="3" class="c-mask"/>
-          <text x="486.5" y="650" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="82.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">turn lease + JWT</text>
+        <g data-detail="context" data-edge-from="hub" data-edge-to="runtime" data-edge-label="wake + turn JWT" data-edge-key="7" data-edge-id="hub-rt">
+          <rect x="456.71698113207606" y="626.25" width="82" height="14" rx="3" class="c-mask"/>
+          <text x="497.71698113207606" y="636.25" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="78" lengthAdjust="spacingAndGlyphs" text-anchor="middle">wake + turn JWT</text>
         </g>
         <g data-detail="context" data-edge-from="runtime" data-edge-to="modelgw" data-edge-label="LLM calls" data-edge-key="8" data-edge-id="rt-mg">
-          <rect x="337.4" y="828.6511627906957" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
-          <text x="364" y="838.6511627906957" class="t-edge-default" font-size="10" font-weight="500" textLength="49.199999999999996" lengthAdjust="spacingAndGlyphs" text-anchor="middle">LLM calls</text>
+          <rect x="443.4" y="794" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
+          <text x="470" y="804" class="t-edge-default" font-size="10" font-weight="500" textLength="49.199999999999996" lengthAdjust="spacingAndGlyphs" text-anchor="middle">LLM calls</text>
         </g>
         <g data-detail="context" data-edge-from="runtime" data-edge-to="mcphub" data-edge-label="search/describe/call" data-edge-key="9" data-edge-id="rt-mcp">
-          <rect x="505" y="886" width="106" height="14" rx="3" class="c-mask"/>
-          <text x="558" y="896" class="t-edge-security" font-size="10" font-weight="500" textLength="102" lengthAdjust="spacingAndGlyphs" text-anchor="middle">search/describe/call</text>
+          <rect x="534.5" y="865" width="106" height="14" rx="3" class="c-mask"/>
+          <text x="587.5" y="875" class="t-edge-security" font-size="10" font-weight="500" textLength="102" lengthAdjust="spacingAndGlyphs" text-anchor="middle">search/describe/call</text>
         </g>
-        <g data-detail="context" data-edge-from="runtime" data-edge-to="sandbox" data-edge-label="run" data-edge-key="10" data-edge-id="rt-sb">
-          <rect x="648" y="873" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="663" y="883" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">run</text>
-        </g>
-        <g data-detail="context" data-edge-from="sandbox" data-edge-to="egress" data-edge-label="egress" data-edge-key="11" data-edge-id="sb-eg">
-          <rect x="829.6" y="970" width="38.8" height="14" rx="3" class="c-mask"/>
-          <text x="849" y="980" class="t-edge-default" font-size="10" font-weight="500" textLength="34.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">egress</text>
+        <g data-detail="context" data-edge-from="sandbox" data-edge-to="egress" data-edge-label="egress" data-edge-key="10" data-edge-id="sb-eg">
+          <rect x="1187.5" y="723" width="38.8" height="14" rx="3" class="c-mask"/>
+          <text x="1206.9" y="733" class="t-edge-default" font-size="10" font-weight="500" textLength="34.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">egress</text>
         </g>
 
-        <g data-detail="context" data-edge-from="mcphub" data-edge-to="tools" data-edge-label="injects creds" data-edge-key="13" data-edge-id="mcp-tools">
-          <rect x="409.6" y="1083" width="72.4" height="14" rx="3" class="c-mask"/>
-          <text x="445.8" y="1093" class="t-edge-security" font-size="10" font-weight="500" textLength="68.4" lengthAdjust="spacingAndGlyphs" text-anchor="middle">injects creds</text>
+        <g data-detail="context" data-edge-from="mcphub" data-edge-to="tools" data-edge-label="injects creds" data-edge-key="12" data-edge-id="mcp-tools">
+          <rect x="444.6" y="1083" width="72.4" height="14" rx="3" class="c-mask"/>
+          <text x="480.8" y="1093" class="t-edge-security" font-size="10" font-weight="500" textLength="68.4" lengthAdjust="spacingAndGlyphs" text-anchor="middle">injects creds</text>
         </g>
-        <g data-detail="context" data-edge-from="hub" data-edge-to="pg" data-edge-label="SQL" data-edge-key="14" data-edge-id="hub-pg">
-          <rect x="630.275" y="608" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="645.275" y="618" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">SQL</text>
+        <g data-detail="context" data-edge-from="hub" data-edge-to="pg" data-edge-label="SQL" data-edge-key="13" data-edge-id="hub-pg">
+          <rect x="573.5" y="710" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="588.5" y="720" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">SQL</text>
         </g>
-        <g data-detail="context" data-edge-from="skills" data-edge-to="obj" data-edge-label="bundles" data-edge-key="15" data-edge-id="sk-obj">
-          <rect x="1126.7" y="622" width="43.6" height="14" rx="3" class="c-mask"/>
-          <text x="1148.5" y="632" class="t-edge-default" font-size="10" font-weight="500" textLength="39.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">bundles</text>
+        <g data-detail="context" data-edge-from="skills" data-edge-to="obj" data-edge-label="bundles" data-edge-key="14" data-edge-id="sk-obj">
+          <rect x="803.2" y="550" width="43.6" height="14" rx="3" class="c-mask"/>
+          <text x="825" y="560" class="t-edge-default" font-size="10" font-weight="500" textLength="39.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">bundles</text>
         </g>
-        <g data-detail="context" data-edge-from="evals" data-edge-to="runtime" data-edge-label="replay" data-edge-key="16" data-edge-id="ev-rt">
-          <rect x="462.6" y="758.05" width="38.8" height="14" rx="3" class="c-mask"/>
-          <text x="482" y="768.05" class="t-edge-dashed" font-size="10" font-weight="500" textLength="34.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">replay</text>
+        <g data-detail="context" data-edge-from="evals" data-edge-to="runtime" data-edge-label="replay" data-edge-key="15" data-edge-id="ev-rt">
+          <rect x="463.1" y="758.05" width="38.8" height="14" rx="3" class="c-mask"/>
+          <text x="482.5" y="768.05" class="t-edge-dashed" font-size="10" font-weight="500" textLength="34.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">replay</text>
         </g>
-        <g data-detail="context" data-edge-from="hub" data-edge-to="otel" data-edge-label="OTLP" data-edge-key="17" data-edge-id="hub-otel">
-          <rect x="865.25" y="470" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="880.25" y="480" class="t-edge-dashed" font-size="10" font-weight="500" text-anchor="middle">OTLP</text>
+        <g data-detail="context" data-edge-from="hub" data-edge-to="otel" data-edge-label="OTLP" data-edge-key="16" data-edge-id="hub-otel">
+          <rect x="252" y="498" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="267" y="508" class="t-edge-dashed" font-size="10" font-weight="500" text-anchor="middle">OTLP</text>
+        </g>
+        <g data-detail="context" data-edge-from="hub" data-edge-to="sandbox" data-edge-label="job lease" data-edge-key="17" data-edge-id="hub-cp">
+          <rect x="727.15" y="470" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
+          <text x="753.75" y="480" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="49.199999999999996" lengthAdjust="spacingAndGlyphs" text-anchor="middle">job lease</text>
+        </g>
+        <g data-detail="context" data-edge-from="sandbox" data-edge-to="obj" data-edge-label="logs, artifacts" data-edge-key="18" data-edge-id="cp-obj">
+          <rect x="965.5" y="873" width="82" height="14" rx="3" class="c-mask"/>
+          <text x="1006.5" y="883" class="t-edge-default" font-size="10" font-weight="500" textLength="78" lengthAdjust="spacingAndGlyphs" text-anchor="middle">logs, artifacts</text>
+        </g>
+        <g data-detail="context" data-edge-from="runtime" data-edge-to="obj" data-edge-label="snapshots" data-edge-key="19" data-edge-id="rt-obj">
+          <rect x="729.15" y="1048.6511627906957" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
+          <text x="755.75" y="1058.6511627906957" class="t-edge-dashed" font-size="10" font-weight="500" textLength="49.199999999999996" lengthAdjust="spacingAndGlyphs" text-anchor="middle">snapshots</text>
         </g>
 
         <!-- Boundary labels (foreground masks keep routes out of titles) -->
         <g data-graph-role="structural-frame-label" data-composition-frame-id="0" data-composition-frame-kind="region" data-composition-frame-label="Hub — Gleam on BEAM">
-          <rect data-graph-role="structural-frame-label-mask" x="57.5" y="397" width="120.10194688387095" height="17" rx="3" class="c-mask"/>
-          <text data-boundary-label="" x="61.5" y="410.65806551612906" class="t-cloud" font-size="9.658065516129032" font-weight="600">Hub — Gleam on BEAM</text>
+          <rect data-graph-role="structural-frame-label-mask" x="253.5" y="326" width="112.6" height="16" rx="3" class="c-mask"/>
+          <text data-boundary-label="" x="257.5" y="339" class="t-cloud" font-size="9" font-weight="600">Hub — Gleam on BEAM</text>
         </g>
 
-        <g data-graph-role="structural-frame-label" data-composition-frame-id="1" data-composition-frame-kind="region" data-composition-frame-label="Runtime — Python (Hermes)">
-          <rect data-graph-role="structural-frame-label-mask" x="244" y="713" width="154.87098274193548" height="17" rx="3" class="c-mask"/>
-          <text data-boundary-label="" x="248" y="726.658065516129" class="t-cloud" font-size="9.658065516129032" font-weight="600">Runtime — Python (Hermes)</text>
+        <g data-graph-role="structural-frame-label" data-composition-frame-id="1" data-composition-frame-kind="region" data-composition-frame-label="Agent runtime — Python (Hermes)">
+          <rect data-graph-role="structural-frame-label-mask" x="239" y="714" width="177.4" height="16" rx="3" class="c-mask"/>
+          <text data-boundary-label="" x="243" y="727" class="t-cloud" font-size="9" font-weight="600">Agent runtime — Python (Hermes)</text>
         </g>
 
-        <g data-graph-role="structural-frame-label" data-composition-frame-id="2" data-composition-frame-kind="security-group" data-composition-frame-label="Sandbox — default-deny egress">
-          <rect data-graph-role="structural-frame-label-mask" x="692" y="933" width="178.05033998064513" height="17" rx="3" class="c-mask"/>
-          <text data-boundary-label="" x="696" y="946.658065516129" class="t-security" font-size="9.658065516129032" font-weight="600">Sandbox — default-deny egress</text>
+        <g data-graph-role="structural-frame-label" data-composition-frame-id="2" data-composition-frame-kind="security-group" data-composition-frame-label="Compute plane — default-deny egress">
+          <rect data-graph-role="structural-frame-label-mask" x="1029" y="630" width="199" height="16" rx="3" class="c-mask"/>
+          <text data-boundary-label="" x="1033" y="643" class="t-security" font-size="9" font-weight="600">Compute plane — default-deny egress</text>
         </g>
 
         <g data-graph-role="structural-frame-label" data-composition-frame-id="3" data-composition-frame-kind="region" data-composition-frame-label="State">
-          <rect data-graph-role="structural-frame-label-mask" x="804" y="713" width="38.97419654838709" height="17" rx="3" class="c-mask"/>
-          <text data-boundary-label="" x="808" y="726.658065516129" class="t-cloud" font-size="9.658065516129032" font-weight="600">State</text>
+          <rect data-graph-role="structural-frame-label-mask" x="688" y="934" width="37" height="16" rx="3" class="c-mask"/>
+          <text data-boundary-label="" x="692" y="947" class="t-cloud" font-size="9" font-weight="600">State</text>
         </g>
 
         <!-- Legend -->
@@ -6894,12 +6910,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       <div class="card">
         <div class="card-header">
           <div class="card-dot emerald"></div>
-          <h3>Gleam ↔ Python</h3>
+          <h3>Control vs compute</h3>
         </div>
         <ul>
-          <li>Hub owns ordering, access, quotas, audit</li>
-          <li>Workers: no DB, no tool credentials</li>
-          <li>runtime_api v1: workers lease turns, stream events</li>
+          <li>Hub decides: access, skills, MCP, memory, queue</li>
+          <li>Agent pod directs; heavy work is a job</li>
+          <li>Agent waits on a job with a checkpoint, not a turn</li>
         </ul>
       </div>
 
@@ -6909,20 +6925,20 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>Two modes</h3>
         </div>
         <ul>
-          <li>Cluster: Helm, HPA workers, sandbox pods</li>
-          <li>Single node: docker compose, containers</li>
-          <li>Both: PostgreSQL; drivers differ only</li>
+          <li>Cluster: Helm, agent pods, kubernetes runner</li>
+          <li>Single node: compose, local runner (Podman)</li>
+          <li>Same job spec and API in both</li>
         </ul>
       </div>
 
       <div class="card">
         <div class="card-header">
           <div class="card-dot rose"></div>
-          <h3>Not Gleam</h3>
+          <h3>Not our Gleam</h3>
         </div>
         <ul>
-          <li>Gateways: Rust / Python off-the-shelf</li>
-          <li>UI: TypeScript; CLI: Go</li>
+          <li>Gateways: agentgateway (Rust), LiteLLM</li>
+          <li>Agent loop: Hermes (Python), thin adapter</li>
           <li>OIDC, JWT, OTel: Erlang libs via FFI</li>
         </ul>
       </div>

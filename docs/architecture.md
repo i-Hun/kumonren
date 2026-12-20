@@ -15,8 +15,10 @@ infrastructure. The agent runtime is [Hermes Agent](https://github.com/NousResea
 The design targets three goals, in this order:
 
 1. **Scale on a cluster.** One install script puts the whole platform into an
-   existing Kubernetes cluster and serves ~1,000 users without one always-on
-   pod per user.
+   existing Kubernetes cluster and serves ~1,000 users. Every user has an agent
+   with a place of its own, but agents sleep when idle: pods follow the agents
+   that are awake, not the headcount. Heavy work runs on a separate compute
+   plane with a queue and quotas.
 2. **Run on one machine.** The same code and images run on a single host
    (`docker compose`) for trials, small teams and development.
 3. **Be enterprise-grade by construction.** SSO, delegated access for agents,
@@ -30,13 +32,23 @@ replaced by another implementation or switched off.
 ## 1. System elements
 
 ```
- channels ──► hub (control plane, Gleam/BEAM) ──► agent runtime pool (Hermes, Python)
- web, chat    sessions, access, skills,             │        │         │
- messengers   scheduler, quotas, audit              ▼        ▼         ▼
-                                                 model     MCP hub   code sandbox
-                                                 gateway   (tools)   (on demand)
-                     state: PostgreSQL + object store   telemetry: OpenTelemetry
+ CONTROL PLANE                                                       COMPUTE PLANE
+ channels ─► hub (Gleam/BEAM) ─► agent pod per awake agent ──job──► runners (Gleam)
+ web, chat   sessions, access,   agent: Hermes (Python)              executors:
+ messengers  skills, schedules,  terminal: light commands            kubernetes | local
+             job queue, quotas      │          │                     (slurm, ssh later)
+                                    ▼          ▼                     CPU / GPU pools
+                                  model      MCP hub
+                                  gateway    (tools)
+   state: PostgreSQL + object store (workspace snapshots, job logs, artifacts)
+   telemetry: OpenTelemetry
 ```
+
+The **control plane** decides: who the user is, which agent handles a message,
+which skills, tools, models and credentials it may use, what it remembers, what
+runs next. The **compute plane** executes heavy work it is given: builds, test
+suites, data processing, model training, long scripts. It knows nothing about
+conversations, skills or memory ([ADR-0013](adr/0013-control-and-compute-planes.md)).
 
 ### 1.1 Hub (control plane)
 
@@ -49,14 +61,19 @@ written in Gleam (see [ADR-0002](adr/0002-language-gleam-on-beam.md)).
   classic lost-update race where a scheduled job and a live message both read
   and rewrite the agent's memory. The actor hibernates after inactivity; its
   state lives in PostgreSQL, so a restart only costs a reload.
-- **Single owner per agent across hub replicas.** A row-level lease in
-  PostgreSQL (`agent_lease(agent_id, node, epoch, expires_at)`) decides which
-  hub replica hosts a session actor. The `epoch` is a fencing token: it grows on
-  every takeover, is carried in turn tokens, and every write (memory patch,
-  tool call, turn result) with a stale epoch is rejected, so a paused replica
-  cannot run the same turn twice. Messages that arrive at another replica go
-  to a per-agent inbox table and wake the owner with `LISTEN/NOTIFY`. No
-  distributed Erlang clustering is required.
+- **One active hub replica plus a standby** in the MVP. Leadership is a
+  PostgreSQL advisory lock; the leader's epoch is carried in turn tokens and
+  checked on writes, so a paused former leader cannot commit. Failover takes
+  seconds and turns in flight are retried. One BEAM node holds hundreds of
+  thousands of processes, so 1,000 agents fit on one node many times over.
+  Per-agent leases across several active replicas (lease table, inbox table,
+  `LISTEN/NOTIFY` wake-ups) are deferred until one node is CPU-bound or a
+  zero-downtime hub is required ([ADR-0001](adr/0001-control-plane-and-runtime-boundary.md)).
+- **Agent pods.** The hub starts an agent's pod when a turn arrives, stops it
+  after idle time and restores its workspace from the latest snapshot
+  (section 1.2).
+- **Job queue.** Jobs for the compute plane, their quotas and their events
+  (section 1.8).
 - **Scheduler.** Scheduled agent jobs and background work run from a
   PostgreSQL queue (`SELECT … FOR UPDATE SKIP LOCKED`). Nothing keeps a pod
   awake at night to run a cron.
@@ -64,27 +81,46 @@ written in Gleam (see [ADR-0002](adr/0002-language-gleam-on-beam.md)).
   enrollment, export and deletion of a user are single hub operations keyed by
   the stable identity `(issuer, subject)`, never by login name.
 - **Rollout of runtime versions.** The hub knows which runtime image and
-  protocol version every turn used, can route cohorts to a canary pool and
-  roll back without a GitOps round-trip.
+  protocol version every turn used, starts pods of a canary cohort with the new
+  image and rolls back without a GitOps round-trip.
 - **Admin API and UI backend.** Everything an admin does in the UI is an API
   call to the hub; the API is the product surface for automation.
 
-### 1.2 Agent runtime (Hermes core)
+### 1.2 Agent runtime: a sleeping pod per agent
 
-A pool of stateless Python workers. Each worker imports Hermes as a library
-through a thin adapter package, `kumoren-runtime`:
+Every personal or team agent gets an **agent pod** that runs Hermes unchanged
+against its own **workspace**: the Hermes home directory (sessions, memory
+files, skills cache, its own config) plus working files, installed user-space
+packages (`uv`, `npm`, `cargo` caches) and repositories.
+[ADR-0001](adr/0001-control-plane-and-runtime-boundary.md) records the choice,
+[ADR-0014](adr/0014-agent-runtime-hermes-python.md) why the runtime stays
+Python Hermes for now.
 
-- storage adapter: sessions, memory files and skills are read and written via
-  the hub internal API, not via local files;
-- model adapter: all model calls go to the model gateway;
-- tool adapter: built-in dangerous tools (shell, code, browser) are executed in
-  the sandbox; external tools are MCP calls through the MCP hub.
-
-A worker runs one turn of one agent at a time per async task (4–5 concurrent
-turns per process are typical because a turn mostly waits on the model). The
-worker keeps a per-turn scratch directory that is synced to the object store
-at turn boundaries through presigned URLs issued by the hub, and wiped
-afterwards; workers hold no storage credentials of their own.
+- Two containers: `agent` (Hermes plus the thin `kumoren-runtime` package;
+  holds the short-lived turn token) and `terminal` (a shell for light commands:
+  file edits, `git`, search, short scripts; no token; small CPU/RAM limit and a
+  per-command timeout). Both mount the workspace; egress goes through the
+  egress proxy.
+- **Scale to zero.** After 10–15 minutes with no turn, no interactive session
+  and no running foreground process, the hub stops the pod. The workspace is
+  saved to the object store as a content-addressed, deduplicated snapshot at
+  every turn end (when Hermes is idle, so the snapshot is consistent) and on
+  sleep. A message, a scheduled job or a finished compute job wakes the pod; the
+  hub restores the latest snapshot. Target: ≤10 s at p95 for workspaces under
+  2 GB; the web UI wakes the pod when the user opens a chat.
+- What does not survive sleep: running processes, open sockets, anything
+  outside the workspace (system packages belong in the image). A background
+  process keeps the pod awake for at most 2 hours without a turn; longer work
+  is a job (section 1.8).
+- `kumoren-runtime` is the only Python we write: a channel adapter that takes
+  turns from the hub, configuration that points models at the model gateway
+  and tools at the MCP hub, a terminal backend that runs commands in the
+  `terminal` container, and the `compute` tools for jobs.
+- Alternative behind the same runtime contract: a **stateless worker pool**
+  that imports Hermes as a library with its file model redirected to a storage
+  API. Four times cheaper in agent compute, but no working directory or
+  background processes, and the storage adapter is a rewrite of a large part
+  of Hermes (section 5 compares the variants).
 
 The Gleam ↔ Python boundary is described in section 6.
 
@@ -95,7 +131,8 @@ A versioned registry of `SKILL.md` bundles with three levels:
 name; a platform admin can pin or forbid skills.
 
 - Storage: metadata and versions in PostgreSQL, bundle files in the object
-  store, addressed by SHA-256 digest; workers cache bundles by digest.
+  store, addressed by SHA-256 digest; agent pods fetch bundles by digest into
+  the Hermes skills directory when they wake.
 - A skill can declare the MCP servers/tools it needs and ship an `evals/`
   folder (section 9). Publishing a new version of a shared skill runs its evals
   as a gate.
@@ -127,14 +164,18 @@ Identity, authorization and delegation; see section 7 and
 
 ### 1.6 Memory
 
-The agent's long-term memory (Hermes `MEMORY.md`/`USER.md` style records,
-session history, full-text and optional vector search) in the shared
-PostgreSQL with row-level security by owner. The server decides which memory a
-request may touch; a client never chooses a memory bank by id.
+The agent's long-term memory is what Hermes keeps in its workspace
+(`MEMORY.md`/`USER.md` style records, session database, skills it wrote). It
+travels with the workspace snapshot, so Hermes memory semantics are kept
+unchanged. The hub keeps what the platform itself needs in PostgreSQL with
+row-level security by owner: the conversation record shown in the UI, a search
+index over it, and the snapshot chain per agent. The server decides which
+workspace a pod gets; a client never chooses it by id.
 
 Interface `MemoryStore` (read snapshot, apply patch with base version, search,
-export, delete). Alternative implementations (an external memory service) plug
-in behind the same interface.
+export, delete) remains the contract for the stateless-pool alternative and for
+an external memory service. Export and deletion of a user cover rows and
+snapshots in one operation.
 
 ### 1.7 Model gateway
 
@@ -154,19 +195,90 @@ external providers.
 - Model availability is probed, not trusted from `/models` listings.
 - Sensitive teams or skills can be pinned to local models only.
 
-### 1.8 Code sandbox
+### 1.8 Compute plane (jobs and interactive sessions)
 
-Shell, code execution and headless browser run in short-lived sandboxes, not
-inside the agent worker and not in every agent's image.
+The agent pod only directs and runs light commands. Builds, test suites, data
+processing, model training and long scripts are **jobs** on a separate CPU/GPU
+pool with a queue, quotas and artifacts in the object store
+([ADR-0013](adr/0013-control-and-compute-planes.md)).
 
-- Cluster: hardened unprivileged pods (non-root, read-only root FS, all
-  capabilities dropped, seccomp `RuntimeDefault`, deadline, ephemeral storage),
-  default-deny egress through an egress proxy with a domain allow-list. If the
-  cluster already offers gVisor or Kata, a Helm value sets `runtimeClassName`.
-- Single node: the same image as a rootless container on an internal network
-  with the same egress proxy; `runsc` if installed.
-- No warm pools in v1: peak concurrency is tens of sandboxes, and idle warm
-  capacity is exactly the RAM waste the design avoids.
+**Job spec** (`kumoren.dev/job/v1`), submitted by the agent through the
+`compute` MCP server of the hub (`job.submit`, `job.status`, `job.logs`,
+`job.cancel`, `session.open`):
+
+```yaml
+image: registry.example/team/build@sha256:…   # digest, allowed registries only
+command: ["make", "test"]
+env: {CI: "1"}                                   # no secrets here
+inputs:
+  workspace: snap:sha256:…        # immutable snapshot of (part of) the workspace
+  git: {repo: ..., commit: 3f2c…}
+  artifacts: [sha256:…]
+outputs: [build/report.xml, dist/]
+resources: {cpu: 4, memory: 16Gi, gpu: {count: 1, class: a100}, disk: 50Gi}
+limits: {deadline: 3h, retries: 1, budget_usd: 20}
+grants: [s3:team-data/read, model-gateway, mcp:jira.read]   # names, not values
+egress: [pypi.org, files.pythonhosted.org]
+queue: default
+priority: normal
+idempotency_key: 2f1e…
+```
+
+- **Credentials for the job's lifetime.** At admission the hub checks each
+  grant against the user's or team's policy and mints scoped tokens that expire
+  at the deadline: object-store credentials for one prefix, a model gateway
+  token with its own budget, an MCP token for named tools. The runner mounts
+  them as files; they are revoked when the job ends and never appear in the
+  spec, logs or artifacts. The job acts as `job:<id>` on behalf of the agent's
+  principal and is audited as such.
+- **Results and logs** go to `jobs/<job_id>/` in the object store: `logs/`
+  (stdout and stderr in chunks, streamed live), `artifacts/` (by digest) and
+  `result.json` (exit status, resource usage, artifact digests, reported
+  metrics). The job row and its events are in PostgreSQL. The agent gets the
+  summary and a bounded log tail, never the whole log in its prompt.
+- **Waiting without holding a turn.** `job.submit` returns a job id and the
+  turn ends with a checkpoint, as with approvals (section 6). When the job
+  finishes, fails or hits its deadline, the hub puts `job.finished` into the
+  agent's mailbox, wakes the pod and runs a continuation turn with the result.
+  Only jobs expected to take under about a minute are awaited inside the turn
+  (`wait: inline`). The user sees running jobs and live logs in the UI.
+- **Interactive terminal versus batch.** Micro-commands run in the pod's
+  `terminal` container with millisecond latency and are never queued.
+  Heavy interactive work (debugging a training run, a GPU notebook, a shell on
+  a big machine) is an **interactive session**: a leased container on the
+  compute plane with an idle timeout and a maximum lifetime, reached through
+  the hub's proxy (the JupyterHub / Dask Gateway model). Everything else is a
+  batch job. Routing rule: GPU, more than the pod's limit, or longer than a few
+  minutes → compute plane.
+- **Runners pull work** like GitLab Runner: a runner registers with a token
+  and its capabilities (executor, architecture, GPU classes, tags) and leases
+  jobs from the hub queue, so it can live in another cluster, network zone or on
+  GPU servers outside Kubernetes. Executors: `kubernetes` (one Job pod per job
+  in the compute namespace; Kueue for GPU fair sharing if the cluster already
+  has it), `local` (rootless Podman/Docker on the same host, cgroup limits,
+  GPUs through CDI), later `slurm` (via `slurmrestd`) and `ssh`. The spec, API,
+  artifact layout and agent tools are the same for every executor, so
+  single-machine mode is the same contract with the `local` executor.
+- **Queue and quotas** are hub tables: per-team concurrent CPU and memory,
+  GPU-hours per period, priority classes; usage recorded per job for
+  chargeback, in the spirit of Slurm accounting.
+- **One-way exchange per phase.** A job reads immutable inputs and writes
+  artifacts; it never syncs back into a live workspace. The agent applies
+  results deliberately (unpack, apply a patch, read a report).
+- Isolation is the same everywhere code runs (`terminal` container, jobs,
+  sessions): non-root, read-only root file system except the workspace, all
+  capabilities dropped, seccomp `RuntimeDefault`, default-deny egress through
+  the egress proxy with a domain allow-list; `runtimeClassName` for gVisor/Kata
+  where the cluster offers it ([ADR-0008](adr/0008-code-sandbox.md)).
+
+What is taken from the reference systems and what is not: GitLab Runner — pull
+model, tags, pluggable executors; Argo Workflows / Kubeflow Pipelines /
+Airflow — container steps with artifacts in an object store, but not a DAG
+engine at the core (the agent decides the next step after each result; Argo
+and Kubeflow also need CRDs); Slurm — partitions, fair share, accounting, as a
+future executor; Ray — inside a job for distributed work, not as the scheduler;
+JupyterHub + Dask Gateway — per-user interactive servers behind a proxy with
+idle culling.
 
 ### 1.9 Channels
 
@@ -206,14 +318,14 @@ still starts and works with reduced capability.
 |---|---|---|---|---|
 | Hub core | REST/JSON admin API, internal turn API, usage events API | Gleam on BEAM | — (the core) | — |
 | Access | OIDC login; `Authorizer.check(principal, action, resource, context)`; turn tokens (JWT) | built-in OIDC client + Postgres RBAC | Cedar engine (EE), external IdP broker | — (required) |
-| Agent runtime | `POST /v1/turns` + event stream (sec. 6) | Hermes via `kumoren-runtime` | another runtime implementing the same contract | — (required) |
+| Agent runtime | turn intake + event stream + checkpoints (sec. 6) | Hermes in an agent pod per agent, via `kumoren-runtime` | stateless worker pool; a Gleam agent loop (ADR-0014) | — (required) |
 | Skills hub | `resolve(agent) → [bundle digest]`, bundle fetch by digest | Postgres + object store | Git/OCI source | agents use only built-in skills |
 | MCP hub | MCP Streamable HTTP; `search/describe/call`; credential API | agentgateway + our catalog/vault | any MCP gateway honoring turn tokens | only built-in tools |
-| Memory | `MemoryStore` (snapshot, patch-with-version, search, export, delete) | Postgres + RLS (+ pgvector later) | external memory service | stateless agents (session only) |
+| Workspace and memory | workspace snapshots (save, restore, export, delete); `MemoryStore` for the pool alternative | object-store snapshot chain + Postgres index with RLS | PVC per agent, external memory service | session-only agents |
 | Model gateway | OpenAI-compatible HTTP + usage events to the hub | LiteLLM (MIT core) + Kumoren auth/quota hook | Envoy-based AI gateway, own thin proxy | runtime calls one configured endpoint directly, no quotas |
-| Sandbox | `SandboxDriver.run(spec) → result stream` | k8s pod / docker container | gVisor/Kata via RuntimeClass, external sandbox service | shell/code/browser tools disabled |
+| Compute plane | job spec `kumoren.dev/job/v1`; runner protocol (register, lease, events, artifacts) | Gleam runner with `kubernetes` / `local` executors | `slurm`, `ssh` executors; external batch systems via MCP | heavy work refused; light commands only in the `terminal` container |
 | Observability | OTLP export, JSON logs on stdout, audit events | OTel SDKs + optional bundled collector | any OTLP backend | no export; usage and audit tables remain |
-| Evals | eval dataset format, `run(suite, target) → report` | Python runner in the runtime image | external eval tool via OTLP/SDK | publish gates disabled |
+| Evals | eval dataset format, `run(suite, target) → report` | eval suites run as compute jobs with the runtime image | external eval tool via OTLP/SDK | publish gates disabled |
 | Channels | `Channel` adapter (inbound event → hub message, outbound render) | web UI + one messenger | more adapters | web UI only |
 | Object store | `ObjectStore` (put/get/list by key) | S3 API | filesystem driver (single node) | — (required) |
 
@@ -236,16 +348,17 @@ are drivers (sandbox, object store, secret source) and operational defaults
 
 | Aspect | Cluster mode (Kubernetes) | Single-node mode |
 |---|---|---|
-| Install | `kumoren install` → preflight + umbrella Helm chart | `kumoren up` → `docker compose` (or all-in-one image for a trial) |
-| Hub | 2+ replicas, agent lease in Postgres | 1 instance |
-| Runtime | worker Deployment; the hub scales it by pending turns through `deployments/scale` in its namespace-scoped Role (4–20 replicas); KEDA optional | 1–2 worker containers |
-| Isolation of code execution | sandbox pods, NetworkPolicy default-deny + egress proxy, optional gVisor/Kata | a separate sandbox runner with rootless Podman starts containers on an internal network + egress proxy, optional `runsc`; the hub never gets the Docker socket |
+| Install | `kumoren install` (a mode of the hub image) → preflight + umbrella Helm chart | `kumoren up` → `docker compose` (or all-in-one image for a trial) |
+| Hub | 1 active + 1 standby (advisory lock) | 1 instance |
+| Runtime | agent pods created and stopped by the hub (pods for awake agents only) | agent containers on the host, same scale-to-zero |
+| Compute plane | runners with the `kubernetes` executor in a compute namespace (or other clusters, GPU hosts) | one runner with the `local` executor: rootless Podman, cgroup limits, GPUs through CDI; the hub never gets the Docker socket |
+| Isolation of code execution | hardened `terminal` containers and job pods, NetworkPolicy default-deny + egress proxy, optional gVisor/Kata | rootless containers on an internal network + egress proxy, optional `runsc` |
 | Isolation of data | Postgres RLS by owner; optional DB per team (EE) | Postgres RLS by owner |
 | Database | external HA PostgreSQL (recommended) or bundled CloudNativePG | bundled PostgreSQL in a container/volume |
-| Object store | customer S3-compatible storage (recommended) or bundled S3 server | filesystem driver on a local volume |
+| Object store | customer S3-compatible storage (recommended) or bundled S3 server; workspace snapshots, job logs, artifacts | filesystem driver on a local volume |
 | Secrets | Kubernetes Secrets or external secret store, master key from KMS/secret | file/env master key |
 | Telemetry | OTLP to the customer's backend; optional bundled collector + ClickHouse (EE) | JSON logs on stdout, usage/audit tables, optional OTLP |
-| HA / upgrades | rolling upgrade, canary runtime pool, drain | stop → migrate → start |
+| HA / upgrades | standby hub, canary cohort of agent pods, runners drain | stop → migrate → start |
 | Practical scale | ~1,000 users per install (tested target), more by scaling Postgres | ~50–100 users, limited by one host's CPU/RAM/IOPS |
 
 Why not SQLite or "one static binary" for single-node:
@@ -253,7 +366,7 @@ Why not SQLite or "one static binary" for single-node:
 - SQLite would mean two SQL dialects, two migration paths and write-lock
   contention once tens of users stream turns at the same time. The
   single-node mode is supposed to be the same product, so it uses PostgreSQL.
-- The platform is a BEAM release plus a Python runtime plus off-the-shelf
+- The platform is a BEAM release (hub and runner) plus a Python runtime plus off-the-shelf
   gateways; there is no honest way to make that one static binary. The
   equivalent user experience is one command (`kumoren up`) and, for a quick
   trial, one all-in-one container image that supervises the processes and an
@@ -267,7 +380,9 @@ in both modes, so single-node does not hide cluster bugs.
 
 ## 4. Install into somebody else's cluster
 
-One command: `kumoren install --values my-values.yaml`.
+One command: `kumoren install --values my-values.yaml`. `kumoren` is a mode of
+the hub image (`docker run … kumoren preflight|install`), not a separate
+binary ([ADR-0011](adr/0011-install-helm-without-operator.md)).
 
 What it does:
 
@@ -281,20 +396,21 @@ What it does:
    running image digest equal to the release.
 
 What it installs (one namespace by default, optional second namespace for
-sandboxes): hub, runtime workers, model gateway, MCP hub, egress proxy, web UI;
-optionally PostgreSQL (CloudNativePG), an S3 server, an OTel collector.
+the compute plane): hub, a runner, model gateway, MCP hub, egress proxy, web
+UI; agent pods appear on demand; optionally PostgreSQL (CloudNativePG), an S3
+server, an OTel collector.
 
 What it asks from the cluster admin **once**: namespace(s), a service account
-with a namespace-scoped Role (pods, jobs, secrets, configmaps, services,
-`deployments/scale`), a resource quota. No CRDs and no ClusterRole in the core. After that, adding
+with a namespace-scoped Role (pods, jobs, secrets, configmaps, services), a
+resource quota sized by the preset, the same for the compute namespace. No CRDs and no ClusterRole in the core. After that, adding
 users, teams, agents and tools never needs a cluster change.
 
 Minimal clusters (without GPU nodes for local models):
 
 | Size | Nodes | vCPU | RAM | Storage |
 |---|---|---|---|---|
-| Pilot (≤100 users) | 1–3 | 8–12 | 24–32 GB | 100 GB SSD |
-| Production (~1,000 users) | 3+ | 24–32 | 64–96 GB | external HA Postgres + S3 |
+| Pilot (≤100 users) | 1–3 | 12–16 | 48–64 GB | 100 GB SSD |
+| Production (~1,000 users) | 6–8 at peak, 3–4 at night (autoscaled), plus compute pool | 60–100 + compute | 150–230 GB + compute | external HA Postgres + S3 |
 
 Air-gapped: `kumoren bundle` packs the chart and all images; every subchart
 honours a global image registry and pull secret; no runtime calls to the
@@ -305,31 +421,58 @@ is **added** to the system trust store of every component, never replacing it.
 
 ## 5. Scale: 1,000 users
 
-The numbers below are an estimate from typical async LLM worker profiles and
-must be replaced by measurements in the first pilot.
+The numbers below are an estimate from typical agent profiles and must be
+replaced by measurements in the first pilot. Prices are **hypothetical** and
+only show proportions; replace them with the real price list.
 
 **Load model.** 1,000 registered users; 35–45 % daily active (350–450);
 10–30 turns per active user per day; a turn makes 3–8 model calls and spends
-85–90 % of its time waiting for the model. Peak concurrency: 20–40 turns in
-flight, plus 20–60 sandboxes at the busiest moments.
+85–90 % of its time waiting for the model. Peak: 20–40 turns in flight.
 
-**Active vs sleeping agents.** A sleeping agent costs a few rows in PostgreSQL
-and nothing else. An active agent costs a BEAM process in the hub (kilobytes)
-and a share of a worker while a turn is running. Scale-to-zero is the default
-state of every agent; there is nothing per user to scale.
+**Awake agents.** An agent is awake from its first turn until 10–15 minutes
+after its last one. In the busiest hour 25–40 % of daily active users are
+awake (100–160 pods); background processes and interactive sessions keep
+another ~10 awake: **100–170 agent pods at peak**, a few dozen at night.
+
+**Long tasks and background work** (not in the earlier model):
+
+| Kind | Assumption for 1,000 users | Where it runs | Load |
+|---|---|---|---|
+| Batch jobs (builds, tests, data, training) | 15 % of DAU (~60 users) submit 2–3 jobs a day; median 15 min, p95 3 h; 2–4 vCPU, 8–16 GB | compute plane; the agent pod sleeps meanwhile | 10–20 concurrent jobs at peak → 40–60 vCPU, 160–240 GB; 5–10 multi-hour jobs overnight |
+| GPU jobs and sessions | per customer; capped by team GPU-hour quotas | compute plane, GPU pool | sized by the GPU budget, not by users |
+| Background processes in the agent pod (dev server, watcher) | 5 % of DAU (~20 users) | `terminal` container; keeps the pod awake ≤2 h without a turn | +20 pods, included above |
+| Scheduled agent turns (agent cron) | 30 % of users, 2 runs a day, ~3 min each | agent pod woken by the hub scheduler, with jitter | ~600 wake-ups, ~30 pod-hours a day, mostly off-peak |
+| Waiting for a job or an approval | any | nothing: the turn ends with a checkpoint | 0 |
+
+**Variants for the agent runtime**, compute for agents only (control plane,
+PostgreSQL and gateways are the same for all variants, ~3 nodes). Pod request:
+`agent` 0.25 vCPU / 0.6 GB + `terminal` 0.25 vCPU / 0.5 GB. Hypothetical
+prices: node 8 vCPU / 32 GB = $200 a month, block storage $0.10 per GB-month,
+object storage $0.02 per GB-month.
+
+| Variant | Agent compute at peak | Workspace storage | Agents, $ per month | Keeps working directory and processes |
+|---|---|---|---|---|
+| Always-on pod per user | 1,000 pods: 500 vCPU, 1.1 TB → ~35 nodes | PVC 20 GB × 1,000 = 20 TB → $2,000 | ~$9,000 | yes, processes too |
+| **Sleeping pod + object-store snapshots (chosen)** | 100–170 pods: 50–85 vCPU, 110–190 GB → 4–6 nodes at peak, 1–2 at night | ~1 TB after dedup → ~$20 + requests | **~$800–1,300** | directory yes; processes until sleep |
+| Sleeping pod + PVC per user | as above | 20 TB block → $2,000 | ~$2,800–3,300 | directory yes; processes until sleep |
+| Stateless worker pool + sandbox per turn | 10–12 workers + sandboxes: ~20 vCPU, 24 GB → 1 node | object store only | ~$200 | no |
+
+Conclusions: the chosen variant needs about 6× less agent compute than
+always-on pods (7–9× less money with their volumes) and about 4× more than the
+stateless pool, but against tokens
+(below, ~$5,200 a month) the difference between the last three rows is small.
+The pool remains the alternative for chat-only agents at very large scale.
+Namespace quota is not a constraint in this comparison: it is sized by the
+install preset.
 
 | Component | Sizing for 1,000 users |
 |---|---|
-| Runtime workers | 10–12 processes × 0.5–0.8 GB RAM, 0.5–1 vCPU; autoscale 4–20 on queue depth → ~9–12 GB, 6–10 vCPU |
-| Hub | 2 replicas × 1 vCPU, 1–2 GB |
-| PostgreSQL + pooler | ~16 GB RAM; 50–70 GB of data per year (history, memory, indexes, audit) |
-| Object store | 100–200 GB per year (uploads, artifacts, skill bundles) |
+| Agent pods | 100–170 at peak × 0.5 vCPU / 1.1 GB → 50–85 vCPU, 110–190 GB (autoscaled nodes) |
+| Hub | 1 active + 1 standby × 1 vCPU, 1–2 GB |
+| PostgreSQL + pooler | ~16 GB RAM; 50–70 GB of data per year (history, index, audit, jobs) |
+| Object store | workspace snapshots ~1 TB (deduplicated) + 100–200 GB per year of uploads, artifacts, skill bundles + job logs with retention |
 | Gateways (model, MCP, egress) | ~4–8 GB in total |
-| Sandboxes | 12–16 GB of headroom for tens of concurrent short-lived pods |
-| Whole cluster | 3 nodes × 8 vCPU / 32 GB |
-
-For comparison, one always-on pod per user would need 400–800 GB of RAM just
-to keep idle Python processes alive.
+| Compute plane (CPU) | 40–60 vCPU, 160–240 GB at peak, autoscaled to near zero; GPU pool per customer |
 
 **Bottlenecks, in order:**
 
@@ -337,19 +480,18 @@ to keep idle Python processes alive.
    3–8 calls each with long prompts. Mitigation: prefix/prompt caching for the
    shared system prompt and tool descriptions, small curated tool profiles,
    quotas.
-2. **Database connections.** Every worker and sandbox talking to PostgreSQL
-   directly would exhaust connections. Mitigation: workers do not talk to the
-   database at all (they go through the hub API); the hub uses a pool; a
-   transaction-mode pooler in front of PostgreSQL.
-3. **Morning burst.** Hundreds of users start at 09:00. No pods are created per
-   user, so there is no scheduling storm; workers scale on pending turns.
-4. **Sandbox start latency.** Seconds per cold pod. Acceptable for tool calls;
-   warm pools are an option only if measurements require them.
+2. **Morning burst of wake-ups.** Hundreds of pods start around 09:00: image
+   pulls and snapshot restores. Mitigation: images pre-pulled on nodes,
+   snapshots restored lazily (Hermes home first, large directories on access),
+   wake-up when the chat opens, a cap on concurrent wake-ups per node.
+3. **Database connections.** Agent pods and runners never talk to PostgreSQL;
+   they go through the hub API; the hub uses a pool; a transaction-mode pooler
+   sits in front of PostgreSQL.
+4. **Compute queue.** Heavy jobs wait under quota instead of starving agents;
+   queue time is a metric and a reason to grow the pool.
 
-**Cost model.** Compute is 3 mid-size nodes at the customer's own rate (plus
-GPU nodes if models run locally; then GPUs dominate). With external models the
-dominant cost is tokens. Worked example with **hypothetical** prices; replace
-them with the real price list:
+**Cost model.** Compute is above. With external models the dominant cost is
+tokens. Worked example with hypothetical prices:
 
 ```
 calls/day    = DAU × turns/user × model calls/turn = 400 × 15 × 4 = 24,000
@@ -361,9 +503,8 @@ per month    ≈ 22 working days × $236                            ≈ $5,200
 ```
 
 Cache hits make input cheaper, not free, and do not apply to output. Prompt
-size (system prompt, memory, skills, tool schemas) is the biggest lever, so
-the design spends effort on prompt caching, tool-schema size and per-user/team
-budgets rather than on squeezing pods.
+size (system prompt, memory, skills, tool schemas) is the biggest lever. Jobs
+that call models use a token with their own budget from the job's grants.
 
 ---
 
@@ -371,54 +512,56 @@ budgets rather than on squeezing pods.
 
 **Gleam (BEAM) owns everything that must be correct under concurrency and
 must not crash together with an agent:** sessions and their ordering,
-scheduling, access decisions, quotas, credentials references, registry, audit.
+scheduling, access decisions, quotas, credential references, registry, the job
+queue and runners, audit.
 
 **Python (Hermes) owns the agent's reasoning loop:** prompts, tool-call
-parsing, skill execution logic, memory editing semantics. It is stateless
-between turns.
+parsing, skill execution logic, memory editing semantics, inside the agent's
+own pod and workspace.
 
-Contract (versioned, `runtime_api: v1`), pull-based:
+Contract (versioned, `runtime_api: v1`):
 
-1. **Lease.** Idle workers long-poll `POST /v1/turns:lease`. The hub hands out
-   the next pending turn: `turn_id`, agent id and profile version, lease epoch,
-   skill bundle digests, memory snapshot version, the new input (or the
-   continuation point), tool profile id, and a **turn token** (JWT, 1–5 min,
-   see sec. 7). The number of pending turns is the scaling signal for workers.
-2. **Heartbeat.** While the turn runs, the worker extends the lease every
-   ~30 s and receives a fresh turn token, so a long turn never outlives its
-   token; the turn of a lost worker is re-leased from the last checkpoint.
-3. **Work.** The worker pulls what it needs through the hub internal API with
-   the turn token (only this agent's data) and calls the model gateway and the
-   MCP hub with the same token.
+1. **Turn intake.** The hub wakes the agent pod if needed. The channel adapter
+   of `kumoren-runtime` in the pod long-polls `POST /v1/turns:next` for *its*
+   agent and gets: `turn_id`, profile version, hub epoch, skill bundle
+   digests, the new input (or the continuation point and its payload: an
+   approval or a job result), tool profile id and a **turn token** (JWT,
+   1–5 min, see sec. 7).
+2. **Heartbeat.** While the turn runs, the pod refreshes the turn token every
+   ~30 s, so a long turn never outlives its token.
+3. **Work.** Hermes calls the model gateway and the MCP hub with the token;
+   light commands go to the `terminal` container; jobs go to the `compute`
+   MCP server.
 4. **Events** stream back as newline-delimited JSON: `token`,
    `tool_call.started`, `tool_call.finished`, `checkpoint` (after every model
-   or tool step), `memory.patch{base_version}`, `artifact`, `final`, `error`.
-5. **Pause instead of waiting.** If the MCP hub answers a tool call with
-   "approval required", the worker emits `checkpoint` and ends the turn as
-   `pending_approval`. The hub asks the user; on approval it enqueues a
-   continuation turn whose token carries the approval id, and the MCP hub runs
-   the approved call. Nothing holds a worker or a token while a human decides.
-6. **Cancel.** The hub can cancel a turn (user pressed stop, agent deleted,
-   lease lost); the worker stops at the next step boundary.
-7. The hub applies memory patches with compare-and-set on the version, checks
-   the lease epoch on every write, writes audit events and forwards the stream
-   to the channel.
+   or tool step), `job.submitted`, `artifact`, `final`, `error`.
+5. **Pause instead of waiting.** If a tool needs approval, or the agent
+   submitted a job it is not awaiting inline, the turn ends with a
+   `checkpoint` as `pending_approval` or `pending_job`. The hub resumes the
+   agent with a continuation turn when the approval or `job.finished` arrives.
+   Nothing holds a pod, a turn or a token while a human decides or a job runs.
+6. **Turn end.** The pod snapshots the workspace (incremental, by content
+   hash) and reports the snapshot digest; the hub records it as the agent's
+   latest state.
+7. **Cancel.** The hub can cancel a turn (user pressed stop, agent deleted,
+   epoch changed); the pod stops at the next step boundary.
 
 Rules:
 
-- Workers never connect to PostgreSQL and never hold credentials for tools.
+- Agent pods and runners never connect to PostgreSQL and never hold
+  credentials for tools.
 - Contract changes are additive within a major version; the hub can talk to
-  N and N-1 workers during a rollout.
-- Python runs in separate processes/pods, never inside the BEAM VM (no
-  in-VM Python bridges): a Python crash, memory blow-up or GIL stall must not
-  take the hub down, and the two scale independently.
-- The `kumoren-runtime` adapter is the place where Hermes upgrades are
-  absorbed. Every Hermes bump runs the eval suites (sec. 9) before rollout.
-  Pluggable storage is something to upstream to Hermes rather than patch.
+  N and N-1 runtimes during a rollout.
+- Python runs in separate pods/containers, never inside the BEAM VM (no in-VM
+  Python bridges): a Python crash, memory blow-up or GIL stall must not take
+  the hub down.
+- `kumoren-runtime` is where Hermes upgrades are absorbed. Every Hermes bump
+  runs the eval suites (sec. 9) before rollout. Changes Hermes needs go
+  upstream first (section 17).
 
 **On hot code upgrades.** BEAM can swap code in a running node, but Kumoren
-does not use it: on Kubernetes immutable images with rolling restarts are
-simpler and safer, and session actors are cheap to recreate from PostgreSQL.
+does not use it: on Kubernetes immutable images with a standby are simpler and
+safer, and session actors are cheap to recreate from PostgreSQL.
 What we take from BEAM is the actor per agent, supervision trees and cheap
 concurrency, not hot upgrades.
 
@@ -547,8 +690,10 @@ resource, decision, rule id).
 | `kumoren_tool_call_duration_seconds` | histogram | mcp_server, tool |
 | `kumoren_policy_denials_total` | counter | action_category, rule |
 | `kumoren_approvals_total` | counter | outcome |
-| `kumoren_sandbox_runs_total` / duration | counter / histogram | driver, status |
-| `kumoren_queue_depth`, `kumoren_active_sessions` | gauge | pool |
+| `kumoren_agent_wakeups_total` / `kumoren_agent_wakeup_seconds` | counter / histogram | reason (message, schedule, job) |
+| `kumoren_jobs_total` / duration / queue wait | counter / histogram | executor, queue, resource class, status |
+| `kumoren_compute_quota_used` | gauge | resource (cpu, memory, gpu-hours), queue |
+| `kumoren_queue_depth`, `kumoren_awake_agents` | gauge | queue / kind |
 | `kumoren_eval_score` | gauge | suite, target_version |
 
 **Per user and per agent** (tokens, cost, turn latency, tool-call errors) are
@@ -566,12 +711,14 @@ One trace per turn:
 
 ```
 agent.turn (hub)
-├── runtime.turn (worker)
+├── agent.wakeup             pod start, snapshot restore
+├── runtime.turn (agent pod)
 │   ├── gen_ai.chat  ×N      model, tokens, actual model, cache hits
 │   ├── mcp.tools/call ×M    server, tool, policy decision, approval
 │   │   └── upstream call
-│   ├── sandbox.run          driver, exit status, duration
-│   └── memory.patch         base/new version
+│   ├── terminal.exec        command class, exit status, duration
+│   ├── job.submit           job id (the job is its own trace, linked)
+│   └── workspace.snapshot   digest, bytes uploaded
 └── channel.deliver
 ```
 
@@ -620,25 +767,51 @@ ClickHouse.
 | PostgreSQL access | `pog` + `squirrel` (typed SQL) | ORM |
 | OIDC / JWT | Erlang `oidcc`, `jose` via FFI | writing OIDC/JWT in Gleam |
 | Telemetry in hub | Erlang `opentelemetry` SDK via FFI | — (no Gleam-native SDK) |
-| Queue and scheduler | PostgreSQL `SKIP LOCKED` queue in the hub | Temporal, Redis/NATS (another stateful system on-prem), Oban (Elixir, awkward from Gleam) |
-| Agent runtime | Hermes (Python) via `kumoren-runtime` | hard fork |
+| Queue and scheduler | PostgreSQL `SKIP LOCKED` queue in the hub, also for compute jobs | Temporal, Redis/NATS (another stateful system on-prem), Oban (Elixir, awkward from Gleam) |
+| Compute runner | mode of the hub release (Gleam), `kubernetes` and `local` executors ([ADR-0013](adr/0013-control-and-compute-planes.md)) | Argo/Kubeflow as core (CRDs, DAG engine where the agent is the orchestrator), Ray as scheduler, Slurm as a requirement |
+| Agent runtime | Hermes (Python) in an agent pod via `kumoren-runtime` ([ADR-0014](adr/0014-agent-runtime-hermes-python.md)) | Gleam rewrite now, hard fork, Hermes as a library in a stateless pool |
 | Model gateway | LiteLLM MIT core behind own quota layer | LiteLLM enterprise (license conflict with our EE), SaaS-first gateways (no air-gap), own full gateway (provider streaming formats are a maintenance trap) |
-| MCP data plane | agentgateway (Rust) | own MCP proxy, desktop-oriented or cloud-tied gateways |
+| MCP data plane | agentgateway (Rust, Linux Foundation, third-party binary) ([ADR-0006](adr/0006-mcp-hub.md)) | own MCP proxy in Gleam, desktop-oriented or cloud-tied gateways |
 | Database | PostgreSQL 16+ (pgvector later), CloudNativePG when bundled | SQLite, DB per user, separate vector DB |
 | Object store | customer S3; bundled S3 server only for pilots | depending on a single community object-store distribution |
 | Kubernetes integration | Helm chart + reconcile loop inside the hub (namespace-scoped) | CRD operator in v1 (CRD and ClusterRole approvals block installs), operator in Gleam (no Kubernetes client) |
-| Installer CLI | Go, single static binary | BEAM/Python for a CLI |
-| Frontend | **TypeScript + React** ([ADR-0010](adr/0010-frontend-typescript.md)) | Lustre (Gleam), HTMX, SvelteKit |
+| Installer / preflight | mode of the hub image ([ADR-0011](adr/0011-install-helm-without-operator.md)) | Go single binary (a third language of our own for ~1 k lines) |
+| Frontend | **Lustre (Gleam)**, JavaScript web components for editor/diff/charts ([ADR-0010](adr/0010-frontend-lustre.md)) | TypeScript + React (exit option), HTMX, SvelteKit |
+
+### Everything in Gleam? Component by component
+
+The question was whether a mix of Gleam, Python, Rust, Go and TypeScript is
+justified when Gleam covers the server and the web. Line counts are estimates
+for our own code; "cost" is what we pay compared with the alternative.
+
+| Component | Choice | Our code | Gleam instead of ready-made: what we would lose | Cost / risk of the choice |
+|---|---|---|---|---|
+| Hub (control plane) | **Gleam** | 15–25 k lines | — | the core; nobody else provides it |
+| Compute runner | **Gleam** (mode of the hub release) | 3–5 k | — | Kubernetes and Podman APIs called over HTTP by hand (no Gleam client) |
+| Web UI | **Gleam (Lustre)** | 10–15 k | React ecosystem: editor, diff, charts come in as web components | dense admin screens; React stays the exit |
+| Installer / preflight | **Gleam** (hub image mode) | ~1 k | a single static Go binary | needs Docker or Helm on the admin machine, which an installer of a Helm chart needs anyway |
+| Model gateway | **ready: LiteLLM (MIT core)** + ~0.5–1 k auth/quota hook | 0.5–1 k | in Gleam: 8–15 k lines plus every provider's streaming format change | a Python process we operate but do not write |
+| MCP data plane | **ready: agentgateway** + catalog/vault/approvals in the hub (4–6 k Gleam) | 4–6 k | in Gleam: +3–5 k lines and MCP spec churn; `mcp_client` is 0.1.0 | second process, config churn per minor release (ADR-0006) |
+| Agent runtime | **ready: Hermes (Python)** + `kumoren-runtime` | 1–2 k Python | a Gleam loop of 5–10 k lines plus re-creating skill, tool and memory behaviour and proving parity on evals | inherit Hermes bugs and pace; Gleam loop later as a second runtime (ADR-0014) |
+| Policy engine (EE) | ready: Cedar as a port process | — | — | small Rust binary |
+
+Result: our own code is **Gleam plus a thin Python layer**. Go and TypeScript
+are gone. Rust and Python remain only inside third-party components we run
+but do not develop (agentgateway, LiteLLM, Hermes). Rewriting the gateways in
+Gleam is a false economy for a small team: it moves fast-moving protocol work
+from maintained projects onto us. Independent review (two Google AI Mode
+threads, one arguing for an all-Gleam stack) agreed on that and named the UI
+as the one part where Gleam is plausible.
 
 ### Where Gleam is the wrong tool (and what we use instead)
 
 | Need | Why not Gleam | What instead |
 |---|---|---|
-| Kubernetes API | no Gleam Kubernetes client | thin HTTP calls for the handful of verbs the hub needs; any future operator in Go |
+| Kubernetes API | no Gleam Kubernetes client | thin HTTP calls for the handful of verbs the hub and runner need |
 | OpenTelemetry, OIDC, JWT | no mature Gleam packages | Erlang libraries via FFI with typed wrappers and runtime decoders at the boundary |
 | MCP and model gateways | high-throughput protocol proxies, fast-moving specs | agentgateway (Rust), LiteLLM (Python) |
-| Sandbox, installer CLI | OS-level and single-binary work | container runtime features, Go |
-| Rich admin/chat UI | small UI component ecosystem | TypeScript + React |
+| Agent reasoning loop (v1) | an existing loop with skills ecosystem and evals | Hermes (Python) |
+| Rich widgets (editor, diff, charts) | small UI component ecosystem | JavaScript web components inside Lustre |
 | Hiring | niche talent pool, thinner AI-assistant support | hire BEAM/Elixir engineers; Gleam is learnable in weeks |
 
 Exit plan: Gleam compiles to ordinary BEAM modules. If Gleam stalls, new code is
@@ -649,16 +822,21 @@ images and charts do not change.
 
 ## 11. Data, encryption, backup
 
-- One PostgreSQL for all platform state: registry, sessions, memory, skills
-  metadata, schedules, queue, usage, audit, encrypted credentials.
-- Row-level security by owner; workers have no database access.
+- One PostgreSQL for all platform state: registry, conversation record,
+  skills metadata, schedules, queue and jobs, usage, audit, encrypted
+  credentials, the snapshot chain per agent.
+- One object store for workspace snapshots, job logs and artifacts, uploads and
+  skill bundles. Snapshots are content-addressed and deduplicated; retention
+  keeps the latest N per agent plus daily points.
+- Row-level security by owner; agent pods and runners have no database access.
 - Encryption: TLS in transit; disk/storage-class encryption at rest; secrets
   and tool credentials encrypted with a master key from a KMS or Kubernetes
   secret, loaded at start (no manual unseal). Per-user envelope encryption
   with crypto-shredding on offboarding is an enterprise feature.
 - Residency: data stays in the customer's database and object store; in our
   cloud, a deployment per region.
-- Backup: one database plus one bucket. Backups are verified by automatic
+- Backup: one database plus one bucket (snapshots and artifacts are already
+  immutable objects). Backups are verified by automatic
   restore into a scratch instance, not by the job exit code. Restore drills
   are a built-in admin operation. Restore always runs before the first new
   backup after an incident.
@@ -675,9 +853,10 @@ images and charts do not change.
 - Database migrations are a separate step with retries and follow
   expand → migrate → contract; readiness stays red until the schema is at the
   expected version.
-- Runtime rollout: canary worker pool, cohort routing by team, rollback by
-  switching routing; workers drain on SIGTERM after finishing the current
-  step; checkpoints after each model/tool step.
+- Runtime rollout: the next wake-up of an agent in the canary cohort (by team)
+  starts the new runtime image; rollback by switching the cohort back; a pod
+  drains on SIGTERM after finishing the current step and snapshots its
+  workspace. Runners drain the same way; running jobs finish on the old runner.
 - Eval gate (sec. 9) before a new runtime or default model reaches everyone.
 
 ---
@@ -688,14 +867,15 @@ Rule: **everything one team needs is open; what is needed for scale, control
 and procurement is paid.**
 
 - Open (Apache-2.0): hub, runtime adapter, skills hub, MCP hub integration with
-  vault and approvals, memory, model gateway integration with basic quotas,
-  sandbox drivers, OIDC login, built-in RBAC, JSON audit stream, OTLP, eval
+  vault and approvals, workspaces and memory, model gateway integration with
+  basic quotas, compute plane with `kubernetes` and `local` executors, OIDC login, built-in RBAC, JSON audit stream, OTLP, eval
   runner and gates, single-node and cluster install.
 - Enterprise (commercial): SCIM and offboarding automation, Cedar policies
   editable by customers, token exchange/OBO integrations, immutable audit and
   SIEM connectors, DLP/PII routing, per-user envelope encryption, chargeback,
   certified skill registry with approval, HA bundles and air-gap tooling,
-  tiered data isolation, support/SLA.
+  tiered data isolation, `slurm` executor and GPU reservation calendar,
+  support/SLA.
 
 Contributions under DCO. Hermes stays MIT upstream; its notice is kept.
 
@@ -706,20 +886,20 @@ Contributions under DCO. Hermes stays MIT upstream; its notice is kept.
 | MVP (first 3 months) | Later |
 |---|---|
 | Hub with session actors, scheduler, registry, rollout | multi-region, DB per team |
-| Hermes runtime pool via `kumoren-runtime` | second runtime behind the same contract |
+| Agent pod per agent with scale-to-zero and workspace snapshots; Hermes via `kumoren-runtime` | Gleam agent loop as a second runtime behind the same contract (ADR-0014) |
 | Web UI + one messenger | more messengers |
 | OIDC login, Postgres RBAC, turn tokens, OAuth tool connections, offline grant | SCIM, Cedar, token exchange |
 | MCP hub: agentgateway + vault + catalog + `search/describe/call` + approvals | semantic tool discovery, tool marketplace |
 | Model gateway: LiteLLM core + quotas + actual-model reporting | DLP routing, chargeback |
-| Memory in Postgres with full-text search | pgvector, envelope encryption |
-| Hardened sandbox pods/containers, egress proxy | warm pools, gVisor/Kata by default |
+| Conversation record and search in Postgres; Hermes memory inside the workspace snapshot | pgvector, envelope encryption |
+| Compute plane: job spec, queue, quotas, `kubernetes` and `local` runners, logs and artifacts in the object store; hardened `terminal` containers, egress proxy | interactive GPU sessions, `slurm`/`ssh` executors, Kueue integration, gVisor/Kata by default |
 | JSON logs, audit stream, OTLP traces and metrics, usage table | bundled ClickHouse/collector, dashboards |
 | Eval format, runner, gate for platform skills and runtime upgrades | online scoring, team eval dashboards |
 | Helm install with preflight; docker compose single-node | air-gap bundle, all-in-one image, managed cloud |
 
 Not in the MVP on purpose: custom LLM or MCP proxies, Temporal/Kafka/Redis,
-CRD operator, bundled IdP as a requirement, warm sandbox pools, envelope
-encryption, multi-messenger parity.
+CRD operator, bundled IdP as a requirement, warm pod pools, several active hub
+replicas, envelope encryption, multi-messenger parity.
 
 ---
 
@@ -730,13 +910,13 @@ anonymized. Each line: what hurt → where Kumoren addresses it.
 
 | # | What hurt | Kumoren answer |
 |---|---|---|
-| 1 | Quota counted in limits; a fixed per-app core plus always-on per-user agent pods exhausted CPU long before real usage | stateless runtime pool, no per-user pods, requests ≈ limits (sec. 5) |
+| 1 | Quota counted in limits; a fixed per-app core plus always-on per-user agent pods exhausted CPU long before real usage | agents sleep when idle, so only awake agents hold compute; requests ≈ limits; heavy work goes to the compute plane under its own quota (sec. 1.2, 1.8, 5) |
 | 2 | Every component needed its own Service; Service quota ran out first and a GitOps sync over quota rejected the whole batch | object count does not grow with apps or users (sec. 1.10, 4) |
-| 3 | One ReadWriteOnce volume for all state pinned every pod to one node and was a single point of failure | state in Postgres + object store; pods have no persistent volume (sec. 11) |
-| 4 | A headless browser in each agent pod caused OOM kills and forced every agent to the largest size | heavy tools in on-demand sandboxes (sec. 1.8) |
+| 3 | One ReadWriteOnce volume for all state pinned every pod to one node and was a single point of failure | state in Postgres + object store; workspaces are snapshots, not shared volumes (sec. 1.2, 11) |
+| 4 | A headless browser in each agent pod caused OOM kills and forced every agent to the largest size | heavy work is a job on the compute plane; the agent pod stays small (sec. 1.8) |
 | 5 | Memory server trusted a client-supplied bank id; per-user isolation impossible | server-side ownership with RLS (sec. 1.6) |
 | 6 | Deleting a user left memory and runtime flags behind; a new user with the same login could inherit state | lifecycle keyed by `(iss, sub)`, one verified operation (sec. 1.1) |
-| 7 | Agents wrote state outside the persistent directory; sessions lost while pod was Ready | runtime writes only through the storage API; readiness includes a test write (sec. 1.2, 4) |
+| 7 | Agents wrote state outside the persistent directory; sessions lost while pod was Ready | everything persistent lives in the workspace, which is snapshotted after every turn; anything outside it is declared lost on sleep (sec. 1.2) |
 | 8 | Migration ran once at start and swallowed errors; Ready pod answered 500 | migrations as a retried step; readiness checks schema version (sec. 12) |
 | 9 | Encryption key unsealed by hand after every restart; backup could overwrite good backups before restore | master key loaded at start; restore before backup (sec. 11) |
 | 10 | No write access to the shared secret store made the credential design unworkable | platform stores its own encrypted secrets; external store optional (sec. 11) |
@@ -766,21 +946,46 @@ anonymized. Each line: what hurt → where Kumoren addresses it.
 
 ## 16. Open questions
 
-1. **Spike (two weeks)** on the risky parts, not on mature libraries: Hermes as
-   a library behind the `kumoren-runtime` storage adapter; the pull-based turn
-   lifecycle (lease, heartbeat, checkpoint, pause/continue); actor ownership
-   across hub replicas (lease epoch, inbox, `LISTEN/NOTIFY` through `pog`);
-   the LiteLLM custom-auth hook in the MIT core. OIDC and OpenTelemetry via
+1. **Spike (two weeks)** on the risky parts, not on mature libraries: wake-up
+   time of an agent pod with snapshot restore (target: under 5 s to the first
+   token at p95); Hermes unchanged behind `kumoren-runtime` (turn intake,
+   checkpoint, pause/continue on a job); a runner with the `kubernetes` and
+   `local` executors running the same job spec; the LiteLLM custom-auth hook in
+   the MIT core. OIDC and OpenTelemetry via
    Erlang libraries get a smoke test only. If the Gleam side fails, the hub
    moves to Elixir on the same architecture.
 2. **First messenger and first design partner**, which decide the channel
    adapter and the first MCP integrations.
-3. **Measured numbers** for concurrency, worker memory and token volume from
+3. **Measured numbers** for awake agents, pod memory, job volume and tokens from
    the first pilot (prompt size above all), to replace the estimates in
    section 5.
 4. **Per-user metrics.** "Metrics per user and agent" are delivered as the
    `usage` table and span attributes, not as metric labels (sec. 8.2); to
    confirm with the product owner.
+
+## 17. Hermes upstream direction
+
+Kumoren depends on Hermes, so where upstream goes matters. State of the
+`NousResearch/hermes-agent` tracker, checked 20 December 2026:
+
+| Issue | State | What it says for us |
+|---|---|---|
+| [#99986](https://github.com/NousResearch/hermes-agent/issues/99986) Isolated agent runtimes behind gateway profile routing | open | upstream discusses the same split we use: a gateway routes to isolated runtimes |
+| [#34352](https://github.com/NousResearch/hermes-agent/issues/34352) Solving the multi-tenant Hermes problem | open | multi-tenancy inside one Hermes process is not solved upstream; we do not wait for it |
+| [#527](https://github.com/NousResearch/hermes-agent/issues/527) Gateway permission tiers (RBAC) | open | messenger-level roles only; platform RBAC stays in the hub |
+| [#78802](https://github.com/NousResearch/hermes-agent/issues/78802) Principal-to-profile authorization for multiplexed gateways | closed, not planned | upstream will not own identity-to-agent mapping; the hub owns it |
+| [#68559](https://github.com/NousResearch/hermes-agent/issues/68559) Multiplexed gateway ignores routed profile terminal backend | closed, fixed | per-profile backends inside one process leaked |
+| [#72348](https://github.com/NousResearch/hermes-agent/issues/72348) Discord allow/deny gates process-global under multiplexing | closed, fixed | same class of leak; another reason for one process per agent |
+
+Reading: upstream Hermes is a single-user agent growing a multi-profile
+gateway, not a multi-tenant platform. Isolation bugs in the multiplexed gateway
+were fixed one by one, and identity mapping was declined. Hermes's hosted
+offering is reported to give each user a separate machine (not verified from
+primary sources, not used as an argument). This supports the decisions above:
+one agent pod per agent (ADR-0001), Hermes unchanged behind `kumoren-runtime`
+(ADR-0014), identity, access and scheduling in the hub. If #99986 lands with a
+stable runtime-routing contract, `kumoren-runtime` implements it instead of our
+own channel adapter.
 
 ## Sources and confidence
 

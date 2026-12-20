@@ -3,10 +3,12 @@
 Status: proposed (December 2026)
 
 ## Decision
-Umbrella Helm chart driven by a `kumoren install` CLI (Go) with preflight. The
-hub reconciles the few Kubernetes objects it manages (sandbox pods, jobs) and
-scales the worker Deployment by pending turns through a namespace-scoped Role
-(`deployments/scale`); KEDA is optional, not required. No CRDs and no ClusterRole in the core. Cluster
+Umbrella Helm chart plus preflight. `kumoren install` is a mode of the hub
+image (`docker run … kumoren preflight|install` or a Helm pre-install hook),
+not a separate Go binary. The hub reconciles the Kubernetes objects it manages
+(agent pods, compute jobs and interactive sessions) through a namespace-scoped
+Role (pods, jobs, secrets, configmaps, services); compute may live in a second
+namespace with its own Role. No CRDs and no ClusterRole in the core. Cluster
 admin is involved once (namespace, service account, Role, quota).
 
 ## Rejected
@@ -14,3 +16,6 @@ admin is involved once (namespace, service account, Role, quota).
   enterprise customers; a second binary to maintain.
 - Commercial installer frameworks as the only path: lock-in; may be added for
   specific deals.
+- Installer CLI in Go: a single static binary is convenient, but it is a third
+  language of our own for a few hundred lines of preflight; the hub image
+  already contains everything preflight needs.

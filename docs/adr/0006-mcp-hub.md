@@ -1,6 +1,6 @@
 # ADR-0006: MCP hub: agentgateway plus our catalog and vault
 
-Status: proposed (December 2026)
+Status: proposed (December 2026); assessment added 20 December 2026
 
 ## Context
 Hundreds of tools, most unused and many destructive; full schemas in search
@@ -20,3 +20,29 @@ between places several times.
 - Own MCP protocol proxy: the spec moves fast.
 - Gateways tied to one cloud or designed for desktop Docker.
 - Loading all tool schemas into the prompt.
+
+## Assessment: agentgateway versus a gateway of our own (December 2026)
+Facts: agentgateway is a Linux Foundation project in Rust, Apache-2.0, minor
+releases about monthly (v1.5.0 27 Aug, v1.6.0 2 Oct, v1.7.0 27 Oct, v1.8.1
+1 Dec 2026). It handles MCP transports, federation of many upstream servers,
+JWT/OAuth validation, per-tool authorization on claims and OpenTelemetry. It
+has no per-user credential vault, no curated catalog and no approval flow;
+those stay ours in any variant.
+
+| Variant | Our code | Hops | Risk |
+|---|---|---|---|
+| agentgateway + our vault/catalog (chosen) | catalog, vault, `search/describe/call`, approvals, token minting | agent → agentgateway → MCP server | config/behaviour changes per minor release; second process to operate |
+| MCP gateway fully in Gleam | the above plus protocol, transports, OAuth to upstream servers | one | MCP spec churn lands on us; Gleam `mcp_client` is 0.1.0 |
+| Python gateway of an earlier in-house hub kept as is | none new | one | a third language in the stack; protocol work stays ours |
+
+Why it stays: the protocol surface (transports, spec revisions, federation) is
+the part that churns, and agentgateway absorbs it. To avoid a policy
+"split-brain", all decisions are made by the hub: the turn token carries the
+allowed tool set and grant ids, and agentgateway only enforces claims. It is
+not worth adding in front of a working gateway that a team already runs with a
+handful of servers: it removes no service (the vault stays), adds a hop and
+splits policy.
+
+Would change it: agentgateway configuration churn costing more than our own
+protocol layer, or Gleam MCP libraries reaching 1.0 with streamable HTTP and
+OAuth client support → move the data plane into the hub.
