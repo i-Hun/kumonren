@@ -44,13 +44,13 @@ reference.
    U_now is re-read at hop start and at every heartbeat. A team credential is used only through the
    narrowed selector; a tool that cannot be narrowed is removed, and if the target marks it
    required the call is denied with `narrowing_impossible`. Approvals inside a hop are addressed to
-   the original caller and show the chain. No allowed common model → `model_not_allowed`.
+   the original human caller and show the chain. Nonhuman roots cannot supply human consent; deny when required. No allowed common model → `model_not_allowed`.
 5. **Tokens and inheritance.** Each hop gets its own turn token (`sub` = target, `act` = original
    caller, `kch` = chain id, call id, depth, payer); gateways reject depth > 2. Taint, deadline
    (child ≤ parent − 10 s; default 5 min; maximum 15 min), cancellation and the total budget are
    inherited.
-6. **Payer.** Every reservation and settlement in the chain is charged to the original caller's
-   quota. The target team's budget is not debited; the target's `max_cost_per_call` caps the call.
+6. **Payer.** Every reservation and settlement in the chain is charged to root accounts (§10.7: human and team, or sponsoring team for service/team grants).
+   Target membership creates no additional debit; the target's `max_cost_per_call` caps the call.
 7. **Bounded waiting.** A busy target has a bounded queue (default 4 calls, 30 s wait, never beyond
    the deadline); overflow or timeout returns `target_busy` (`429`, not retried automatically).
 8. **No life after the call.** When the outcome is delivered the hub cancels anything the target

@@ -16,7 +16,6 @@ defines the rules those contracts enforce.
 | BEAM OIDC client behind a typed Gleam boundary in the hub | oidcc — adopt — https://github.com/erlef/oidcc |
 | JWT signing of turn tokens, mutation grants, delegation tokens | JOSE (Erlang library) — adopt — https://github.com/potatosalad/erlang-jose |
 | `Authorizer` interface with own RBAC and delegation tables | own, no reference |
-| Optional policy language behind `Authorizer` | Cedar — adopt — https://github.com/cedar-policy/cedar |
 | `IdpStatus` adapter interface and the background start check | own, no reference |
 | IdP status via token introspection / admin API | OAuth 2.0 Token Introspection (RFC 7662) — idea — https://www.rfc-editor.org/rfc/rfc7662 |
 | Future provisioning (after v1) | SCIM 2.0 (RFC 7644) — idea — https://www.rfc-editor.org/rfc/rfc7644 |
@@ -25,7 +24,8 @@ defines the rules those contracts enforce.
 | Vault (envelope encryption of tool credentials in PostgreSQL) | OTP crypto — adopt; [Cloak](https://github.com/danielberkompas/cloak) — design reference only; OTP docs — https://www.erlang.org/doc/apps/crypto/crypto.html |
 | Key encryption key | company KMS through a pluggable key provider — own, no reference |
 | MCP credential injection per call | agentgateway — adopt+extend — https://github.com/agentgateway/agentgateway |
-| Provider keys kept out of pods | LiteLLM (MIT core) + Gleam gateway policy proxy — adopt — https://github.com/BerriAI/litellm |
+| Provider transport | LiteLLM (MIT core) — adopt — https://github.com/BerriAI/litellm |
+| Provider keys kept out of pods | Gleam policy proxy — own — [chapter 10](10-models-and-compute.md) |
 
 The reasons for rejecting other access stacks (OPA, OpenFGA, SpiceDB) are recorded in
 [../architecture.md#75-policy-engine-opa-vs-cedar-vs-own](../architecture.md#75-policy-engine-opa-vs-cedar-vs-own)
@@ -115,16 +115,24 @@ marked as such in the UI and audited.
 Separation of duties: a person may hold several roles. A decision whose requester and approver
 would be the same human is refused with `self_approval_forbidden`. This covers break-glass,
 `always` grants and steward review of one's own proposal. The only exception is the `once` and
-`session` approval of an action requested by one's own personal agent: there the human is both
-initiator and approver by design.
+`session` approval of ordinary tools on behalf of the interactive root human (personal,
+team or delegated): that human may approve only within §5's audience and policy. Log the
+requesting agent, root and actual approver separately. Test both web and Mattermost across
+these three paths and all modes, including denial of self-issued permanent authority.
 
 ### 5.4.2 Actions
+
+For BOARD and Knowledge, UI, HTTP and MCP require the same resource action below plus
+§7 board/role or §8 scope/source checks. MCP additionally requires permission to invoke
+the tool. Test each mapping with minimum rights, then remove each prerequisite in turn.
 
 Authorization is evaluated by the `Authorizer` (own, no reference) on
 `(principal, actor, action, resource, context)`. Actions are namespaced strings. v1 actions:
 
 | Namespace | Actions |
 |---|---|
+| `task.*` | `task.read` (list/get), `task.create` (including create_subtask), `task.assign`, `task.comment`, `task.set_status`, `task.attach_artifact`, `task.return_result`, `task.review` (human accept/return), `task.run` (start/stop), `task.edit` (fields and dependencies) |
+| `knowledge.*` | `knowledge.read`, `knowledge.draft`, `knowledge.publish` (operation map §8) |
 | `agent.*` | `agent.chat`, `agent.configure`, `agent.schedule`, `agent.delegate`, `agent.suspend` |
 | `tool.*` | `tool.read`, `tool.write` per MCP server and tool, with resource patterns |
 | `memory.*` | `memory.read`, `memory.retain`, `memory.propose`, `memory.approve`, `memory.forget`, `memory.export`, `memory.read_foreign` |

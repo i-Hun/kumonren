@@ -279,7 +279,7 @@ extensions. No alternate engine, third-party runtime hooks or plugin loader is i
 | `backup.drill.schedule` | `monthly` | no | automatic isolated restore drill |
 | `backup.drill.namespace` | `kumoren-drill` | cond. (cluster) | isolated namespace for drills; created by the cluster-admin step |
 | `checks.waive` | `[]` | no | list of `{code, reason, expires}`; only checks marked waivable in 12.6–7; every waiver is audited and shown on the admin screen |
-| `checks.timeoutSeconds` | 600 | no | total time budget of one preflight or postflight run |
+| `checks.timeoutSeconds` | 600 | no | cumulative automatic run budget excluding the separately timed PO-IDP-02 steps 3–5 |
 
 A values file that sets any key whose meaning says "a setting, not a promise" to an empty or zero
 value is rejected: retention cannot be implied.
@@ -449,7 +449,10 @@ disabled. Some IdPs keep issuing tokens. The test proves the behaviour on the ac
 2. It calls `status()`; the result must be `active`.
 3. It disables the test account: with `disableTest.mode: admin_api` through the Keycloak admin API;
    with `manual` it shows "Disable the account `<sub>` in your IdP now" on the admin screen and in
-   the CLI, and waits.
+   the CLI, and waits for explicit confirmation. Bound each of steps 3–5 separately by
+   `disableTest.timeoutS`; require positive budgets and at least one poll interval per phase
+   at preflight. Missing confirmation is `idp_disable_test_timeout`, not adapter failure.
+   Test confirmation and detection either side of 600 and 900 s, absent confirmation and stuck active.
 4. It polls `status()` every 10 s up to `idp.status.disableTest.timeoutS`. Pass: `disabled` or
    `not_found` is returned. Fail: still `active` at the timeout → error
    `adapter_does_not_detect_disable`.

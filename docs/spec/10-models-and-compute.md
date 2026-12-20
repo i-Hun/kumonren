@@ -270,7 +270,7 @@ own limit.
 | Team | soft and hard money limit | month | hub at reservation | soft: alert to team admins and a banner; hard: new turns and jobs of the team are refused |
 | Turn fuse | tokens and money per turn (`turn.maxTokens`, `turn.maxCost`) | one turn | gateway via the turn hold | the next request is refused; the turn ends with a message naming the fuse |
 | Delegated call | `max_cost` of the root call ([chapter 7](07-team-agents-and-tasks.md#744-what-a-hop-inherits)) | one chain | hub at reservation | the hop is refused with `quota_exhausted` |
-| Job | `limits.budget` of the job spec | one job | hub at admission and at each model request of the job | job stopped with `budget_exceeded` |
+| Job | `limits.budget` of the job spec | one job | hub at submit, admission, every lease and model request | job stopped with `budget_exceeded` |
 | Compute pool | concurrent vCPU, memory, GPU count; GPU-hours per period; artifact storage | concurrent / month | hub admission | job stays `queued` (concurrent) or is refused (period) |
 
 A team admin can set person limits and team limits up to the platform ceiling for that team
@@ -322,12 +322,15 @@ within the money already held, and total spend never exceeds the limit. At turn 
 of the hold returns to the counters. This is the meaning of the `18-quotas` line "hard stop at the
 gateway blocks new model calls, not running turns".
 
-A delegated call opens a **call hold** against the root payer for `min(max_cost remaining, payer
+The first delegated call opens a **call hold** against the root payer for `min(max_cost remaining, payer
 remaining)`; each hop's turn hold is carved out of its parent's call hold, never directly from a
-counter, so the chain total cannot exceed `max_cost`. A job opens a **job hold** at admission for
+counter, so the chain total cannot exceed `max_cost`. Nested calls subdivide the same cap. A job opens a **job hold** at admission for
 its whole `limits.budget` (compute and model calls together).
 
-Reserve the full job amount atomically from free parent headroom (root counters for direct jobs).
+At atomic submit earmark the full amount against the enclosing call hold for delegated jobs,
+otherwise against root accounts (including direct schedules). The turn fuse covers model calls
+in the turn, not separate jobs. Convert the earmark to a job hold at admission without a second
+debit. On rejection release only after proving no dispatch; a paused turn cannot free the earmark.
 Detach that slice through parent close; return only unencumbered funds, ultimately to the original
 period. Pin currency, tariff version and billing period at root reservation, including late bills.
 Before each lease, earmark the sum over resources of requested enforced units × price per quantum
@@ -625,7 +628,13 @@ Rules:
 
 A fast job can finish before the turn that submitted it has written its checkpoint, a response can
 be lost after the hub committed, and a finish event can arrive twice. The join guarantees that,
-whatever the order, **exactly one** continuation resumes the conversation per job.
+whatever the order, exactly one authorized resume for a live checkpoint, none for inline or
+occurrence-only delivery. All join, sweeper, UI and test rules below inherit this guard:
+serialize session Stop/revoke and continuation creation/start on the session generation before
+locking the job. Stop/revoke advances that fence, cancels pending deliveries and stops already
+started work; persist outcome and settlement regardless. Never recreate a suppressed delivery.
+Race Stop with finish, expiry, failover and duplicate delivery on both sides of commit; no
+post-fence starts and no effect on another session.
 
 ### 10.14.1 Invariants
 
@@ -736,7 +745,7 @@ it. The outcome is decided by the first terminal write under the row lock:
 | cancel requested on a job already terminal | unchanged; the API returns `409` with the stored outcome | — |
 | cancel of a queued job | `cancelled` without executor call | as the first row |
 
-Either way the conversation resumes once, so the Engine receives a result for its tool call. A
+Job-only cancellation, unlike session Stop, resumes a live checkpoint once. A
 revocation of the principal is different: it cancels the job, revokes its grants and **does not**
 resume the conversation (the background start check refuses the continuation,
 [chapter 5](05-identity-and-security.md#56-idpstatus-adapter-and-the-background-start-check)).
@@ -835,7 +844,7 @@ continuation of 10.14.4). Another member opening the URL gets `403`.
 | `compute` MCP tools `job.submit`, `job.status`, `job.logs`, `job.cancel` | `job.submit`, `job.read`, `job.logs`, `job.cancel` | agent side; `job.submit` with `wait: checkpoint` goes through the checkpoint call (10.14.2) |
 
 Error codes used by this chapter are those of [4.9](04-planes-and-contracts.md#49-error-catalogue)
-plus four codes this chapter introduces and the integrator adds to that table: `model_not_selected`
+including `model_not_selected`
 (409), `model_not_allowed` (403, already used by [chapter 7](07-team-agents-and-tasks.md)),
 `model_unavailable` (409) and `budget_exceeded` (job outcome, not an HTTP error).
 

@@ -323,8 +323,12 @@ Reserve rollback for causes that cannot be fixed within one working day.
    binding, and never retry an unsafe unknown. Count permitted attempts separately from effects.
 3. **Return the previous consumer**: Mattermost admin reactivates the old bot and integrations from
    the list of 15.6.2; old-hub maintainer makes the old hub writable, re-enables its ingestion and
-   then its schedules. The old hub's ingestion starts from the rollback time: messages handled by
-   Kumoren after `F` are not handed to the old hub again.
+   then its schedules. Before enabling either, transfer ingestion by immutable event ID, not
+   time. Replay overlapping history from the last proven complete prefix through a confirmed
+   high-water mark, join live buffering and deduplicate durably. Exclude proven handled IDs,
+   quarantine uncertain IDs, assign all unhandled IDs exclusively to the old hub. Without
+   complete evidence stay fenced. Test late arrival, lost ACK, tied times and unprocessed
+   events before and at handoff: exactly one owner or explicit quarantine per ID.
 4. **Return user work**: files, memory and notes created in Kumoren after `F` are exported per
    owner (`GET /api/v1/me/export`) under current source ACLs and handed over; they are not merged into the old hub
    automatically.

@@ -174,8 +174,13 @@ Enforcement modes:
   `credentials:materialize` receives the selector and fails with `forbidden` if it cannot downscope.
 - **`server`.** The MCP server enforces the selector itself. The gateway sends the header
   `Kumoren-Selector` with a JWS signed by the hub (ES256, the same JWKS as turn tokens, lifetime 60
-  s, bound to `jti` and `operation_key`). The server version must declare `selector_header: true`,
-  and its eval suite must include a case proving that an out-of-selector request is refused.
+  s maximum, never beyond underlying authority). Bind exact server/version audience, method,
+  final request digest, narrowed selector, unique single-use nonce and typed authority: turn jti
+  plus hub read_call_id for reads, turn jti plus operation_key for writes, or §4 recovery
+  probe_id plus original operation_key and current recovery fence for status-only probes
+  without live turn. Require `selector_header: true`; receiver verifies all bindings and atomically
+  consumes nonce before serving. Test all three, missing header, wrong object, stale fence,
+  wrong audience, expiry and replay; no fallback to an unfiltered request.
 
 **Narrowing.** The selector in effect for one call is the intersection of `team_values`, the
 caller's rights on each dimension (from the IdP groups and the team mappings of
@@ -331,7 +336,12 @@ token are invisible, and destructive tools are absent unless the profile enabled
 **Mutating call.** At most one effectful call is allowed per Engine invocation. Validate the
 entire plan before fan-out. The gateway checks the bound operation; when approval is required,
 the Engine yields before dispatch and the hub schedules the gateway only after a valid decision:
-
+1. Reserve the carrier at registration outside user fields and selector dimensions; reject
+   overlap including ancestor/descendant pointers, array shifts and case-folded header aliases.
+   Reject caller-supplied carriers. Insert the hub key before read step 1. Freeze canonical
+   method, route, tool version, arguments, key carrier and selector for the signed digest
+   (exclude credentials and signature). Preserve §4 business params_hash separately. Recheck
+   at send; test nested collisions, substitution after allow and replay with changed body.
 1. As read step 1.
 2. The MCP gateway, through its mandatory callout, calls `POST /internal/v1/mutations:authorize` with the turn token, `operation_key`,
    `params_hash`, `request_version`, `attempt_id`, action and resource (server, tool, narrowed selector values), and `approval_id`
@@ -341,8 +351,8 @@ the Engine yields before dispatch and the hub schedules the gateway only after a
    [chapter 5](05-identity-and-security.md)), or a denial (`forbidden`, `stale_epoch`,
    `principal_revoked`, `approval_stale`, `operation_key_conflict`). The runtime never presents an
    approval or executes an approved call.
-3. With a grant, the gateway claims dispatch online via `credentials:materialize` (§4.12), obtains any bound credential, places the operation key
-   at `operation_key_carrier`, adds `Kumoren-Selector` if the mode is `server`, and applies §4.14's
+3. With a grant, the gateway claims dispatch online via `credentials:materialize` (§4.12), obtains any bound credential,
+   adds `Kumoren-Selector` in `server` mode as for reads and probes, and applies §4.14's
    `send_deadline` before sending once. Claim commits acceptance, not an external effect. Require
    a verified receiver fence at effect commit for strict revocation or disable that write.
 4. The outcome is reported with `POST /internal/v1/operations/{operation_key}:result`. On timeout or
@@ -411,7 +421,7 @@ All endpoints follow [chapter 4](04-planes-and-contracts.md#44-conventions-share
 | `PUT /api/v1/connections/{connection_id}/policy` | team admin (team connections) | approval mode per tool, output limit | `forbidden`, `precondition_failed` |
 | `GET /v1/agents/{agent_id}/bundle` | pod | resolved bundle manifest ([chapter 4](04-planes-and-contracts.md#451-endpoints)) | `not_found`, `forbidden` |
 
-Error codes new in this chapter, which the integrator must add to the
+These rows mirror the
 [error catalogue](04-planes-and-contracts.md#49-error-catalogue):
 
 | Code | HTTP | Meaning | `retry` |

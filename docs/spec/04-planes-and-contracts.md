@@ -308,7 +308,7 @@ of the contract surface because they carry the online checks of 4.12.
 |---|---|
 | `iss`, `aud` | the hub installation; audience is a list of gateways |
 | `sub` | agent id |
-| `act` | `{ "sub": <human principal (iss, sub) hash>, "kind": "human" \| "service_agent" }` |
+| `act` | Tagged root identity: `human` with issuer/subject hash, `service_agent` with service ID or `team_grant` with opaque grant ID. `sub` inside `act` carries that kind’s identifier. Bind to the immutable root payer (§10.7); reject unknown kinds, including during mixed-version rollout. |
 | `kch` | delegation: `chain_id`, `call_id`, `depth`, payer principal |
 | `tid` | team ids in effect for this turn |
 | `scp` | resolved tool scopes |
@@ -385,6 +385,20 @@ or epoch, then repeat), `reconcile` (do not repeat; start reconciliation, 4.14).
 | `hub_not_leader` | 503 | request reached a standby or a fenced leader | `after` | reconnect through the Service |
 | `idp_unavailable` | 503 | `IdpStatus` timed out or failed | `after` | background start deferred |
 | `upstream_timeout` | 504 | upstream did not answer in time | as `upstream_error` for reads; `reconcile` for mutations | — |
+|---|---:|---|---| skip recall |
+| `memory_unavailable` | 503 | the configured memory service cannot answer | `after` | restrict audience |
+| `acl_widening_denied` | 403 | publishing would expose content whose source ACL the team does not satisfy | `never` | assign steward |
+| `signature_invalid` | 422 | source or registry signature fails verification | `never` | keep previous version |
+| `eval_gate_not_passed` | 409 | label move without a passed gate for this digest | `never` | run gate |
+| `selector_violation` | 403 | tool arguments fall outside the narrowed selector | `never` | narrow arguments |
+| `model_not_selected` | 409 | no selection | `never` | select a model |
+| `model_not_allowed` | 403 | policy denial | `never` | choose permitted model |
+| `model_unavailable` | 409 | selection unavailable | `never` | choose available model |
+| `terminal_unavailable` | 503 | terminal missing | `after` | restore terminal; no fallback |
+
+Generate UI texts from this core and declared domain extensions in the same contract bundle.
+Fail CI on unmapped API/event codes, conflicting mirrors or missing localized actions.
+Install diagnostics (§12) and job outcomes such as `budget_exceeded` are separate enums.
 
 The same codes are used in `tool_call.finished.error_code`, in `error` events and in the admin API,
 so the UI has one table of human-readable texts.

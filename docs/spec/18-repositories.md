@@ -404,7 +404,10 @@ signed tags, reproducible image builds and cosign signing on tags. Repository-sp
 | `kumoren-skills` | CLI tests, pack and sign every reference package, publish to a hub R and R−1 test instance, eval harness smoke run with fake model endpoint | publish CLI and reference packages |
 
 Cross-repository jobs live in `kumoren`. The nightly "train candidate" job installs the newest tag of
-every component plus the R−1 runtime and runs the end-to-end acceptance of
+every component and tests hub R with R−1 runtime, MCP gateway, model policy proxy, UI and
+skill CLI individually and together; also test R consumers against R−1 hub on rollback with
+new features gated off. Inject a previous-gateway-only incompatibility: the train must fail.
+It runs the end-to-end acceptance of
 [16-acceptance-and-release.md](16-acceptance-and-release.md). A red nightly blocks the train. It does
 not block component merges.
 

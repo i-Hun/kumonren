@@ -342,8 +342,10 @@ Backups contain wrapped data keys only. A restore is useless without the KEK. Th
    OpenPGP recipient chosen by the company) and stores it outside the cluster. The admin screen
    shows the date of the last escrow and the KEK ids it covers. The installer warns at every
    upgrade when a KEK id has no escrow record.
-3. **Retention of old KEKs.** A KEK may be disabled in the KMS after rewrap, but it must not be
-   scheduled for destruction until the oldest backup that references it has expired. `kumoren
+3. **Retention of old KEKs.** Stop new encryption on rotation but preserve restore unwrap
+   until no live row, retained backup or recoverable WAL chain references the key. Unknown
+   inventory blocks disable and destruction. Test two backups spanning rewrap: expire one,
+   deny destruction and restore the other before retiring the final reference. `kumoren
    keys status` lists, per KEK id, the newest backup that still contains rows wrapped with it.
 4. **Other secrets.** Database passwords, object store keys, OIDC client secrets and model provider
    keys are not in backups. The restore checklist (13.8) requires them from the company's secret

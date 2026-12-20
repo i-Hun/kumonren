@@ -150,7 +150,7 @@ breaking change in API v1 is a new major version of the contract, not of the rel
 | Fault tests `TP-Q-05`, `TP-Q-06`, `TP-SC-07` | changed areas | green | green |
 | Scale tests `TP-SC-03`…`08` | — | green | green |
 | Upgrade from `R−1` with data, then rollback to `R−1` | green | green | green |
-| Isolated restore drill | — | green | green, on the release candidate and on the previous major's backup |
+| Isolated restore drill | green | green | green, on the release candidate and on the previous major's backup |
 | Independent install scenarios 16.3 | candidate set | candidate set | full, by an outside installer |
 | Licence scan and clean build without closed packages ([chapter 3](03-components.md#35-licence-policy-and-supply-chain)) | green | green | green |
 | Vulnerability scan | no unreviewed critical or high finding | same | same |
@@ -275,7 +275,7 @@ invalidates affected evidence; rerun those checks before promotion.
 | Scale | `TP-SC-*` on the HA test stand with the model double | dedicated stand | minor and major |
 | Evals | agent suites and gates | eval stand | runtime, model route or skill changes; release candidate |
 | Install | 16.3 | Kind and an outside environment | release candidate; full set for majors |
-| Drill | isolated restore drill | dedicated stand | minor and major |
+| Drill | isolated restore drill | dedicated stand | every candidate including UI and recovery patches (§16 profile matrix governs; reuse only independent installer evidence as above) |
 
 Every test of the blocker matrix has a stable identifier and is in the acceptance runner; the
 release report lists each identifier with its result and the commit tested.

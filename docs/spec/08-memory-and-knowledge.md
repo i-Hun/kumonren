@@ -83,7 +83,7 @@ from snapshots and never consulted for authority. Rebuild it only from authorize
 | `ta:<agent>/<ctx>` | private working state of a team or service agent for one **caller context** (8.5) | that team agent, only inside that caller context | that team agent, only inside the same caller context; the caller in the UI | served to another user, to another caller context, or to members' agents |
 | `t:<team>` | governed team facts, decisions and conventions, each a specific version | **the hub only**, as a result of a steward publish (8.6) | team members' agents and the team's agents, filtered by ACL tags | written by an agent or a connector |
 | `o:<domain>` | learned organisation snippets from wikis, glossaries and repositories | connectors (8.12) | everyone, filtered per item by the source ACL tags | carry content whose source the reader cannot open |
-| `o-pages` | governed organisation pages, `DRAFT → PUBLISHED` | the hub, on publish by a domain steward | everyone who sees the domain; drafts only by owners and stewards | change without a published version |
+| `o-pages` | governed organisation pages, `DRAFT → PUBLISHED` | the hub, on publish by a domain steward | authorized domain readers subject to source restrictions; drafts only by owners and stewards | change without a published version |
 
 **Project access.** Bind each project item and proposal to `t:<team>` and `project:<id>`.
 Require current team and project access for reads, proposals and review, including for agents
@@ -417,8 +417,7 @@ caller of `POST /internal/v1/mutations:authorize` for retain, propose and forget
 | `POST /api/v1/me/export` | session | `include` (list) | `export_id` | `forbidden` |
 | `DELETE /api/v1/me/data` | session, re-authentication | `confirm` | erase job id | `forbidden` |
 
-Three codes are new in this chapter and must be added to the
-[error catalogue of chapter 4](04-planes-and-contracts.md#49-error-catalogue) by the integrator.
+These rows mirror the [error catalogue of chapter 4](04-planes-and-contracts.md#49-error-catalogue).
 Recall never fails a turn with `memory_unavailable`: the Engine skips recall and the turn
 continues.
 
@@ -532,8 +531,8 @@ runs no catalog service and imports no code.
 - **Drafts.** `knowledge.create_draft` is available to agents as a tool, and the UI offers "Propose
   change". Drafts are visible to owners and stewards only and are never recalled.
 - **Citations.** A citation URI names a page or snippet **and a version**. If a cited version is
-  deleted, the citation renders as "unresolved". The page shows an error with the URI, and the
-  steward repoints or restores the version.
+  missing, deleted or forbidden, omit it and dependent content uniformly. Only an independently
+  authorized steward may see an unresolved reference in repair tools, URI rights checked separately.
 - **Team knowledge snippets.** A snippet proposed from team work to a domain enters the domain
   steward's queue as a proposal with `target = o-pages`. The same rules as 8.6 apply, with the
   domain steward in the steward role.
@@ -602,12 +601,15 @@ on exhaustion, never defer revocation. No unmetered LLM rebuild.
   B with stale vectors, open stream and old cursor; repeat via third-party API and MCP and after
   restore. Require zero disclosure; swap memory adapter and repeat.
 - KL-2: a fresh agent with no conversation history evaluates disabling a data mart. Follow reverse
-  `depends_on` from mart through models and collections to experiments. Compare every authorized
-  path and cited revision with a fixture; include diamond, cycle, removed edge and conflicting
+  `depends_on` from mart through models and collections to experiments. Compare the authorized
+  evidence subgraph (each node and edge once with cited revision, not enumerated paths)
+  with a fixture; retain alternate predecessors even for visited nodes. Include diamond, cycle, removed edge and conflicting
   revision. Answers describe authorized scope only, never certify global absence.
 - KL-3: bounded breadth-first traversal, visited scoped IDs and deduplicated edges. Stop at four
   hops, 500 nodes, 2,000 examined edges or 500 ms; enforce indexed batched reads and statement
-  deadline, return explicit incomplete on exhaustion. Cycle detection alone cannot bound fanout.
+  deadline. Cap encoded output at 1 MiB in one response, stable order by depth then scoped IDs;
+  report incomplete on any bound, never infer absence. Test layered diamonds and revocation
+  before delivery. Cycle detection alone cannot bound fanout.
   Before G1 compare cold/warm reads at 20 concurrent clients over 100k objects, 1M edges and a
   50k-degree hub with concurrent updates. Target p95 ≤500 ms for in-bound queries, exact fixture
   parity, zero leaks; measure truncations, write lag, CPU, storage and rebuild time. These are
@@ -663,7 +665,7 @@ retry is ready", and a retried publish with the same `Idempotency-Key` writes on
 
 ![Knowledge page](mockups/15-knowledge.png)
 
-**Screen 15 — Knowledge page.** *Role:* everyone who sees the domain reads published versions;
+**Screen 15 — Knowledge page.** *Role:* domain readers see only authorized published versions;
 owners and the steward see drafts and publish; a member may propose a change. *Shows:* page title,
 status and version, owners, steward, visibility (members and named agents), last update, snippets
 each with citations to source pages or tool results (with versions), the version history (current,
@@ -676,9 +678,9 @@ draft), publish a draft (steward), mark a version `audit_only`, restore an earli
 `POST /api/v1/knowledge/pages/{page_id}/versions/{version}:restore`,
 `GET /api/v1/knowledge/pages/{page_id}/usage`. *States:* **loading** — "rendering page and
 citation index"; **empty** — "no snippets — this page is a draft with no published content";
-**error/denied** — a reader outside the visibility gets `403 forbidden` with "ask the owner for a
-share", and a snippet whose source the reader cannot see is omitted rather than shown greyed;
-a citation whose version was deleted is shown as unresolved with its URI; **recovery** — the
+**error/denied** — missing, forbidden and deleted versions return identical not-found status,
+body and metadata, no owner, URI or hints. Compare UI/API/MCP including stale cursor and restore;
+**recovery** — the
 steward restores an earlier version after an accidental publish, the restored text becomes a new
 version, and citations are repointed.
 

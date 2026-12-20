@@ -63,7 +63,6 @@ in [chapter 3](03-components.md#32-full-provenance-table).
 - Multica — idea — https://github.com/multica-ai/multica
 - Unity Catalog ontology — idea — https://github.com/unitycatalog/unitycatalog/tree/ontology
 - Nacos AI resource model — idea — https://github.com/alibaba/nacos/blob/develop/specs/en/ai/ai-resource-model-spec.md
-- Cedar (later, not a v1 dependency) — considered only — https://github.com/cedar-policy/cedar
 - ClickHouse (later) — adopt — https://github.com/ClickHouse/ClickHouse
 
 ### 1.1.3 Pilot

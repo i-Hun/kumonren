@@ -224,7 +224,7 @@ The key in **Layer** identifies one row, not a repository or a version. Ranges
 include both ends. Read each line as a set of required bindings, not alternatives.
 The first table indexes the defining chapters and their declared building blocks;
 repeated mentions need no duplicate rows. Rejected products go in §3.4, not in a
-release manifest. Cedar in §§1 and 5 is a later option. Design sources A22–A23
+release manifest. Cedar in §1 is a later option. Design sources A22–A23
 apply to the module boundaries in §18 via [ADR-0038](../adr/0038-module-contracts.md).
 
 | Chapter | Required inventory keys |

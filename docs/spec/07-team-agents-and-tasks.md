@@ -38,12 +38,12 @@ rights they use, and who pays.
 | Belongs to | one user | one team | one team |
 | Accountable owner | the user | the team itself; a required accountable admin contact has no implicit grant | a human named on the agent (B01: owner revoked → agent `suspended` until a new owner is assigned) |
 | Who may start a conversation | the user only | members of the team and principals the team admin grants `agent.call` | nobody interactively by default; schedules, webhooks, task runs and delegated calls |
-| Principal of a turn | the user | the human who sent the input (or who started the run); checked team grant for team schedules | the human caller for a delegated call or a run started by a human; the service principal (`act.kind = service_agent`) for its own schedules and webhooks |
+| Principal of a turn | the user | original principal on delegation, human starter or checked team grant for team schedules | the original principal for delegation or human starter for a manual run; the service principal (`act.kind = service_agent`) for its own schedules and webhooks |
 | Rights of a turn | the user's current rights ∩ agent profile | current caller rights or checked team scope, intersected with agent profile | as row above; for its own schedules: service principal grants ∩ owner's current rights |
 | Memory banks | `u:` of the user, `t:` of the user's teams (read), `o:`/`o-pages` | `ta:` keyed by caller context, `t:` of its team (read), `o-pages` | same as team agent |
 | May be a delegation **target** | **no** | yes | yes |
 | May be a delegation **caller** | yes | yes | yes |
-| Pays for turns | the user | the human principal of the turn; team budget for team schedules | the human principal; the team budget for the service principal's own runs |
+| Pays for turns | the user | root accounts (§10.7); team budget for team schedules | root accounts for delegated or human starts; sponsoring team for own service runs |
 | Shown in Mattermost | DM with the bot only | DM, bound channels, mentions | task and schedule notifications; not addressable by mention unless the team admin enables it |
 
 Rules common to team and service agents:
@@ -176,7 +176,7 @@ caller still awake; the user sees one continuous answer with a "waiting for ml-r
 | chain | all calls that descend from one root turn; `chain_id` (`chn_…`) is minted at the first call |
 | root | the turn that made the first call; depth 0 |
 | call | one edge; `call_id` (`cal_…`), `parent_call_id` (null for the first edge), `depth` = depth of the caller + 1 |
-| original caller | the human principal of the root turn (or the service principal if the root is a service agent's own run); the **payer** of the whole chain |
+| original caller | root human, checked service principal or checked team grant; immutable account binding per §10.7, never the current grant issuer |
 
 Limits fixed for v1 (constants, not settings):
 
@@ -216,7 +216,7 @@ Additional rules:
   `model_not_selected`; disallowed means `model_not_allowed`. Never choose the first permitted
   model. There is no silent fallback ([chapter 10](10-models-and-compute.md)). The actual model and route are
   recorded per hop.
-- **Approvals inside a hop.** A mutating tool call in B or C that needs approval creates an
+- **Approvals inside a hop.** Nonhuman roots cannot answer approval cards. Without applicable managed authority, deny an action requiring human consent; never impersonate the issuer or owner. For human roots: A mutating tool call in B or C that needs approval creates an
   approval card addressed to the original caller (the human whose rights are used), showing the
   full chain. The approval deadline is capped by the call deadline.
 - **Turn token per hop.** Each hop gets its own turn token with `sub` = target agent, `act` = the
@@ -335,7 +335,7 @@ sessions and are masked in the audit view unless the reader may see that convers
 
 **Screen 08 — Delegation chain.** *Role:* the original caller sees their own chains; team admins
 of a target's team see hops that touched their agents (other hops masked); security auditors see
-all chains with masked content. *Shows:* chain id, payer (the original caller), depth used of 2,
+all chains with masked content. *Shows:* chain id, payer (root accounts), depth used of 2,
 deadline, total cost; per hop: agent and kind, turn token id (shortened), actual model, cost, and a
 rights table (tools, memory, rows, answer audience) showing the intersection; denied hops with the
 rule and reason (`depth_limit`, `cycle`, …) and the statement that no token was issued. *Actions:*
@@ -380,10 +380,15 @@ Statuses: `backlog`, `todo` (shown as "Ready"), `in_progress`, `blocked`, `in_re
    delegation ban on personal targets is not weakened.)
 3. A run of a team or service agent uses the starter’s rights within the profile and any service owner ceiling. A run started by
    a board trigger (not a §5.8 schedule) uses the accountable owner's rights under an offline grant, after the background start
-   check ([chapter 5](05-identity-and-security.md)); the cost is charged to that human.
+   check ([chapter 5](05-identity-and-security.md)); charge the human root accounts (§10.7).
 4. Dependencies: a task with an open `blocks` predecessor is shown `blocked` and cannot start a
    run; when the predecessor reaches `done`, the dependent returns to its previous status.
-   Cycles in `blocks` are rejected on insert.
+   Serialize all dependency edits under the board row lock, reread reachability after lock
+   acquisition, reject cross-board edges and cycles. Race opposite inserts and a triangle:
+   at least one insert fails. Under the task lock, Start supersedes pending reviews and cannot
+   reopen done. Accept/return require requested state, current reviewer, expected task version,
+   current run and exact result revision. Reject stale finishes and review IDs even with fresh
+   task version. Race Start, reassignment and Accept: only the current result can win.
 5. When the last run came from an agent, `done` requires an `accepted` review by the reviewer.
    **Accepting is human acceptance of the result. It is not a tool permission and grants no right
    to any agent** (B14). Approvals of tool calls inside a run are separate cards.
@@ -437,8 +442,9 @@ task, show a badge and open an approval only with current card access. *API call
 `GET /api/v1/approvals/{approval_id}` (from the badge). Live updates over the UI SSE stream (topic `team:{id}:tasks`).
 *States:* **loading** — "loading tasks and dependency edges"; **empty** — "no tasks on this
 board" with "new task"; **error/denied** — tasks of boards the user cannot read are not listed at
-all, and a direct link returns `403`; when the task API is unavailable the board shows the cached
-view with its time and disables dragging; **recovery** — when a blocking task completes, the
+all, and a direct link returns `403`; without fresh authorization clear protected stores and
+show only an unavailable shell. Test revoke → offline → Back → reopen and identity switch:
+no titles, events, counts, links or actions; **recovery** — when a blocking task completes, the
 dependent card moves back from `blocked` and the change is visible without reload.
 
 ### 7.6.4 Runs
@@ -466,9 +472,12 @@ never repeats an external action that was already performed.
    that contains the reason, the previous run's final answer and artifacts, and the **list of
    operations already performed** by previous runs with their outcome (`succeeded`, `failed`,
    `unknown`) and their receiver references.
-3. If the rework run calls a tool with an operation that has the same operation key and parameters
-   hash as a performed one, the MCP gateway returns only a currently authorized stored result and does not call the
-   receiver. Different parameters need a new operation key and, for mutating tools, a new approval.
+3. Freeze an effect ledger per task lineage. Rework mutations must reference a prior intent
+   (hub resolves its original key and immutable parameters, reauthorizes disclosure and returns
+   the stored outcome without dispatch), or present an explicit new human-confirmed intent
+   with fresh key and approval. No implicit new intent from run, turn or tool-call IDs. Reject
+   changed parameters under the old intent. Test ID churn and two explicitly intended identical
+   posts: one dispatch per intent, never one per argument hash.
    An operation with an `unknown` outcome or unresolved §13 recovery hold is reconciled before the rework run receives its payload
    ([chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome)).
 4. The rework run starts from the pinned workspace reference saved at the end of the returned run.
