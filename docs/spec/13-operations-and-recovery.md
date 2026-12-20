@@ -90,11 +90,13 @@ report.
 4. **Expand.** The migration job applies expand migrations only: new tables, new nullable columns,
    new indexes built concurrently, new enum values guarded by a feature flag that stays off, new
    Oban queues. Expand migrations never drop, rename or narrow anything.
-5. **Rolling hub.** New hub pods start next to old ones. A new pod reports ready only after
-   postflight has passed for its release digest (the gate in
-   [12-installation.md](12-installation.md#1272-gate)). Leadership moves by the epoch protocol of
+5. **Rolling hub.** Replace the standby first. Keep the old leader serving and the
+   healthy candidate off public routing and out of leadership contention until postflight
+   passes for its digest. The chart stages the second replacement separately, so Helm need
+   not wait for it to run the hook. Pod readiness checks schema and health only (see
+   [12-installation.md](12-installation.md#1272-gate)). After step 7, leadership moves by the epoch protocol of
    [ADR-0026](../adr/0026-hub-leadership-sessions-epoch.md): an old leader that loses its lease
-   cannot commit a mutation, because every mutation checks the epoch. Web sessions reconnect to the
+   cannot commit a mutation, because every mutation checks the epoch. Check the new epoch, switch traffic and replace the former leader as standby. On single-replica installs show maintenance until admission. Web sessions reconnect to the
    new pods; the UI event socket resyncs by cursor without re-sending an approval ([chapter 17](17-web-ui.md#1754-reconnect-without-re-sending-an-approval)).
 6. **Migrate.** Data migrations run as Oban jobs in batches (`migrate` queue, at most
    `upgrade.migrateConcurrency` batches, default 2), resumable and idempotent. Their progress is on
@@ -132,7 +134,7 @@ from the old pods until the job ends; if recall is unavailable, turns continue w
 |---|---|---|
 | Preflight fails | install error code from [12-installation.md](12-installation.md#1211-install-error-catalogue) | nothing changes; the release stays on `R−1` |
 | Expand migration exceeds `upgrade.maxLockMs` | migration job lock timeout | the migration is rolled back in its transaction; the upgrade stops with `migration_lock_timeout`; old pods keep serving |
-| New hub pod fails postflight | gate red for the new digest | the new pod never becomes ready; Helm `--atomic` (CLI default) rolls back the release; expand migrations stay, which `R−1` tolerates |
+| New hub pod fails postflight | gate red for the new digest | the candidate may be Ready but never admits traffic; Helm `--atomic` (CLI default) rolls back the release; expand migrations stay, which `R−1` tolerates |
 | Data migration batch fails repeatedly | Oban job discarded after `max_attempts` | feature flags stay off; the admin screen shows the batch and error; the operator fixes and resumes, or rolls back (13.4) |
 | Hindsight migration fails | job exit code | memory writes stay queued; recall continues from old pods if possible; the operator rolls back Hindsight to its pre-upgrade restore point and replays the journal (13.6.3) |
 

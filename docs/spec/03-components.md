@@ -96,8 +96,8 @@ compute, delivery, channels, observability.
 | Data | External Secrets Operator (option) | adopt | External Secrets | https://github.com/external-secrets/external-secrets | Apache-2.0 | documented values only; Kumoren does not require it |
 | Data | KMS adapter and key wrapping | own | own, specified in this spec | [05-identity-and-security.md](05-identity-and-security.md) | Apache-2.0 (ours) | wrap/unwrap of the master key; file key in single-node mode |
 | Agent runtime | Hermes Agent | adopt | Hermes Agent | https://github.com/NousResearch/hermes-agent | MIT | nothing in Hermes; changes go upstream first ([ADR-0014](../adr/0014-agent-runtime-hermes-python.md)) |
-| Agent runtime | `kumoren-runtime` | own | own, specified in this spec | [06-hermes-lifecycle.md](06-hermes-lifecycle.md) | Apache-2.0 (ours) | channel adapter, gateway configuration, `compute` tools, uses Hermes public plugin and provider interfaces |
-| Agent runtime | Terminal backend and `terminal` container | own | own, specified in this spec | [06-hermes-lifecycle.md](06-hermes-lifecycle.md) | Apache-2.0 (ours) | file boundary, separate network namespace, no turn token ([chapter 6](06-hermes-lifecycle.md)) |
+| Agent runtime | `kumoren-runtime` | own | own, specified in this spec | [06-hermes-lifecycle.md](06-hermes-lifecycle.md) | Apache-2.0 (ours) | channel adapter, gateway configuration, `compute` tools, uses pinned embedding plus plugin and provider interfaces |
+| Agent runtime | Terminal backend and `terminal` container | own | own, specified in this spec | [06-hermes-lifecycle.md](06-hermes-lifecycle.md) | Apache-2.0 (ours) | file boundary, no turn token, no listening sockets; the pod's shared network namespace is not the boundary ([chapter 6](06-hermes-lifecycle.md)) |
 | Agent runtime | Snapshot and restore protocol | own | own, specified in this spec | [13-operations-and-recovery.md](13-operations-and-recovery.md) | Apache-2.0 (ours) | two archives `home` and `work`, one manifest with generation, pointer after both digests |
 | Agent runtime | Hermes memory provider | own | own, specified in this spec | [06-hermes-lifecycle.md](06-hermes-lifecycle.md) | Apache-2.0 (ours) | maps Hermes memory hooks to the hub memory API |
 | Memory | Hindsight memory service | adopt | Hindsight | https://github.com/vectorize-io/hindsight | MIT | nothing in Hindsight; runs behind the hub ([ADR-0020](../adr/0020-memory-layer.md)) |
@@ -177,9 +177,12 @@ not used (section 3.4).
 ### 3.3.4 Agent runtime
 
 Hermes Agent is **adopt**: upstream, unmodified, pinned by image digest.
-Every integration goes through public Hermes extension points (plugin
+Standard integrations go through public Hermes extension points (plugin
 loading, terminal backend selection, memory provider interface, configuration
-of the model endpoint), implemented in `kumoren-runtime`. If an integration
+of the model endpoint), implemented in `kumoren-runtime`. The supervisor also embeds
+an exact Python release and relies on its transcript format, not a stable suspension API.
+Run the [replay probes](hermes-probe.md) and chapter 6 boundary tests on every pin;
+block promotion on incompatible history or dispatch. If an integration
 needs a change in Hermes, the change is proposed upstream first; while it is
 pending, the row becomes **adopt+extend** with the patch named, the patch
 lives in the image build of `kumoren-runtime`, and the release notes list it.
@@ -189,10 +192,10 @@ with per-team pins, and gated by evals ([chapter 6](06-hermes-lifecycle.md),
 
 | Upstream | Pinned at | Extension point used | Our code | Owner of upgrades |
 |---|---|---|---|---|
-| Hermes Agent | image digest in the runtime manifest | plugins, terminal backend, memory provider, model endpoint configuration | `kumoren-runtime` | platform team; eval gate before global rollout |
+| Hermes Agent | image digest in the runtime manifest | pinned Python embedding and transcript, plugins, terminal backend, memory provider, model endpoint configuration | `kumoren-runtime` | platform team; eval gate before global rollout |
 | Hindsight | release tag (v1.3.3 at the time of [ADR-0020](../adr/0020-memory-layer.md)) and image digest | tenant extension, operation validator extension | two extensions, hub memory API | platform team; migrations as a separate step |
 | LiteLLM | release tag and image digest; build from MIT core only | custom auth hook, success and failure callbacks | Kumoren model gateway hook | platform team; quota tests before rollout |
-| agentgateway | release tag and image digest | configuration (JWT providers, routes, authorization rules) | none beyond configuration | platform team |
+| agentgateway | release tag and image digest | configuration (JWT providers, routes, authorization rules) | hub implements the ExtMcp protocol; no gateway fork | platform team |
 | Nuxt, Nuxt UI, Vue, Pinia | UI lockfile | Nuxt modules, Nuxt UI theme and slots | `kumoren-ui` | UI maintainers; tests of [chapter 17](17-web-ui.md#1711-testing) before each bump |
 
 ### 3.3.5 Memory and knowledge

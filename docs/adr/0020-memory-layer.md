@@ -142,9 +142,9 @@ team (`TenantExtension`) for installs that want physical separation.
 - **Losing access to a source:** every organisation snippet carries the ACL of
   its source document as tags; recall filters by the principal's groups on
   every call, so a person who loses access to a source stops seeing knowledge
-  derived from it on the next turn. Consolidation in Hindsight is scoped by tag
-  set (observations are rebuilt when a document's tags change), so derived
-  observations never mix sources with different ACLs.
+  derived from it on the next turn. Disable autonomous consolidation. The hub schedules isolated
+  runs on one authorized ACL set at a time (chapter 8); absent enforceable
+  isolation, skip consolidation. Tags alone do not enforce this boundary.
 - **Right to be forgotten:** one hub operation deletes the personal bank, the
   workspace snapshot chain, the conversation record and every team or
   organisation document whose provenance names the person and was not

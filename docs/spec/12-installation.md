@@ -41,7 +41,7 @@ are not repeated here.
 3. **External before, in-cluster after.** A check that needs an object of this release (Keycloak of
    this chart, a probe PVC, a probe pod) cannot run before the release exists. Such checks are
    postflight checks. A check of something that exists independently of the release (IdP, DNS,
-   endpoints, CA, S3, database, quotas) is a preflight check and runs before any object is created.
+   endpoints, CA, S3, database, quotas) is a preflight check and runs before any release workload is created.
 4. **Class names are values, verified by probes.** A namespace-scoped identity cannot read
    cluster-scoped `StorageClass` and `RuntimeClass` objects. The operator passes their names in
    values. Postflight proves they work by creating a probe PVC and a probe pod. Nothing lists
@@ -121,11 +121,12 @@ the exact manifests and commands for review; the command never applies them itse
 | # | Item | Why | Checked by |
 |---|---|---|---|
 | A1 | Create namespaces `kumoren` and, if compute is enabled, `kumoren-compute` | the chart is namespace-scoped | preflight `PF-K8S-02` |
-| A2 | Bind the built-in `admin` ClusterRole to the installer identity through a `RoleBinding` in each namespace | Helm creates Deployments, Services, Roles inside the namespace | preflight `PF-K8S-03` (`SelfSubjectRulesReview`) |
+| A2 | Bind the built-in `admin` ClusterRole to the installer identity through a `RoleBinding` in each namespace | Helm creates Deployments, Services, Roles inside the namespace | preflight `PF-K8S-03` (installer client, 12.6) |
+| A2b | Provision `kumoren-preflight`, its scoped Role and RoleBinding and `kumoren-checks` ConfigMap in each release namespace, including drills | independent probe identity; default SA remains unprivileged | report write and named reads (12.6) |
 | A3 | `ResourceQuota` and `LimitRange` sized by the chosen preset (`preset: pilot` or `production`) | a full namespace fails pod creation late and badly | preflight `PF-K8S-04` |
 | A4 | Ensure a `StorageClass` exists and tell the operator its name | namespace identities cannot read it | postflight `PO-STOR-01` (probe PVC) |
 | A5 | Optional: create `RuntimeClass` objects (gVisor or Kata) and tell the operator their names | stronger isolation of `terminal` and job pods | postflight `PO-RTC-01` (probe pod) |
-| A6 | Only with `database.mode: cloudnativepg`: install the CloudNativePG operator and its CRDs, and grant the installer `create/get/list/watch/delete` on `clusters.postgresql.cnpg.io`, `backups`, `scheduledbackups` in the namespace | the chart contains `Cluster` objects only; CRDs are cluster-scoped | preflight `PF-DB-06` (API discovery and server-side dry run) |
+| A6 | Only with `database.mode: cloudnativepg`: install the CloudNativePG operator and its CRDs, and grant the installer `create/get/list/watch/update/patch/delete` on `clusters.postgresql.cnpg.io`, `backups`, `scheduledbackups` in the namespace | the chart contains `Cluster` objects only; CRDs are cluster-scoped | preflight `PF-DB-06` (API discovery and server-side dry run) |
 | A7 | Ingress controller or Gateway API implementation, and a CNI that enforces `NetworkPolicy` | the hub relies on default-deny policies | postflight `PO-NET-01` |
 | A8 | Optional: GPU device plugin on compute nodes | GPU jobs only | postflight `PO-GPU-01` if `compute.gpu.enabled` |
 | A9 | Create the drill namespace `backup.drill.namespace` with a `ResourceQuota` of the minimal stand and the same `RoleBinding` as A2 | the isolated restore drill installs a second release there ([13-operations-and-recovery.md#139-isolated-restore-drill](13-operations-and-recovery.md#139-isolated-restore-drill)) | first drill, check `DR-DB-01` |
@@ -163,7 +164,7 @@ here as the single reference.
 | `ui.serve` | `hub` | no | `hub` (hub serves the bundle) or `separate` (static container behind the same host) |
 | `channels.mattermost.sendEnabled` | `false` | no | audited switch: only when `true` does the adapter post; `false` keeps it in `record` mode, used for the single-sender rule at cutover ([chapter 15](15-pilot-and-rollout.md)) |
 | `runtime.max_awake` | preset | no | upper bound of awake agent pods; sized in [chapter 14](14-performance-and-quality.md) |
-| `runtime.max_concurrent_wakes` | preset | no | wake-ups started in parallel, smooths the morning burst |
+| `runtime.max_concurrent_wakes` | 20 | no | wake-ups started in parallel (wake rate limiter), smooths the morning burst |
 | `alerts.queueDepth` | preset | no | Oban queue depth that raises `KumorenObanQueueDepth` |
 | `updateChecks.enabled` | `false` | no | release check against the project's release feed |
 
@@ -229,7 +230,7 @@ here as the single reference.
 | `runtime.images.global` | chart's runtime image digest | no | global agent image (Hermes plus `kumoren-runtime`); teams pin through the UI, not values |
 | `runtime.runtimeClassName` | `""` | no | RuntimeClass for agent pods; empty means the cluster default; verified by probe pod |
 | `runtime.idle_timeout` | `15m` | no | idle time before an agent sleeps |
-| `runtime.max_concurrent_wakes` | 20 | no | wake rate limiter |
+
 | `runtime.background_max` | `2h` | no | longest time a background process keeps a pod awake without a turn |
 | `runtime.turnTokenTtl` | `180s` | no | turn token lifetime, 60–300 s |
 | `workspace.max_bytes` | `5Gi` | no | workspace limit per agent |
@@ -270,11 +271,27 @@ value is rejected: retention cannot be implied.
 
 ## 12.6 Preflight (external, before install)
 
-Preflight runs from the hub image, either locally (`kumoren preflight --values my-values.yaml`,
-which runs a Kubernetes Job in the target namespace with the installer identity) or as a Helm
-`pre-install,pre-upgrade` hook Job. It reads only values, referenced Secrets and external endpoints.
-It creates nothing except its own Job and a ConfigMap with the report. It runs from inside the
-namespace on purpose: DNS, routes, NetworkPolicies and the CA bundle are those the hub will see.
+Both paths have two actors. On Kubernetes run the following before installing or upgrading:
+
+1. **Installer (human or CI).** `kumoren install` invokes the same client check shipped in the
+   offline chart as `./check-installer -f my-values.yaml` (kubectl and Helm only, mandatory before
+   plain Helm). Use the release kube-context for discovery, namespaced ConfigMap and quota reads, and a
+   `SelfSubjectAccessReview` per required verb/resource in each target namespace, including hooks
+   and Secret access. Run the CNPG server dry run as this caller, never in the Job. A missing or
+   inconclusive permission stops here. Write the scrubbed client result to `kumoren-checks`, bound
+   to caller, namespace, chart and values digests, release revision and a fresh single-use run ID.
+   Pass that ID to Helm; reject a missing, mismatched or expired (10 min) result. Serialize per
+   release namespace. Never mount the installer's kubeconfig in a pod.
+2. **Probe.** `kumoren preflight` runs the client check and launches the same hub-image Job as
+   the Helm `pre-install,pre-upgrade` hook. The Job uses A2b, not the default SA or installer.
+   Its Role grants `get` only on named operator Secrets and CA ConfigMap (`resourceNames`) and
+   `get,patch` on `kumoren-checks`. Supply nonsecret values and the client run ID in the Job spec.
+   Verify the client result, test external endpoints from the namespace and patch the combined
+   report without secret values. A failed read or patch fails the Job. Record denied subject,
+   verb, resource and namespace in stderr if the report cannot be written. No other API rights.
+
+The client owns PF-K8S, PF-VAL, PF-DB-06 and PF-UPG; the Job owns remaining probes. The CLI
+install uses the chart hook once, not a second standalone Job. No release dependency is required.
 
 **Applicability precedes waivers.** Evaluate per target, including mixed installations. Record
 `not_applicable` with mode and reason for an absent feature or a bundled endpoint at PF time;
@@ -295,8 +312,8 @@ A 403 reports the missing verb, resource and namespace, not a request for cluste
 | Code | Check | Pass condition | Waivable |
 |---|---|---|---|
 | `PF-K8S-01` | Kubernetes version | server version within the supported window (current and two previous minor releases) | no |
-| `PF-K8S-02` | namespaces | target and compute namespaces exist | no |
-| `PF-K8S-03` | installer rights | `SelfSubjectRulesReview` shows every verb the chart needs in each namespace; no cluster-scoped verbs are requested | no |
+| `PF-K8S-02` | namespaces | read the A2b `kumoren-checks` marker in each target namespace (compute only if enabled); no cluster-scoped Namespace GET | no |
+| `PF-K8S-03` | installer rights | installer-side `SelfSubjectAccessReview` allows each verb the chart needs in each namespace; no cluster-scoped object reads; discovery and self-review use the standard authenticated API permissions | no |
 | `PF-K8S-04` | quota | `ResourceQuota` and `LimitRange` admit the preset (requests of all components plus the agent pod budget of the preset) | yes |
 | `PF-VAL-01` | values schema | values validate; required keys present; no secrets in plain values | no |
 | `PF-SEC-01` | referenced secrets | every operator-supplied `*Secret`/`*Ref` exists and has the named key with a non-empty value | no |
@@ -322,8 +339,8 @@ A 403 reports the missing verb, resource and namespace, not a request for cluste
 | `PF-OFF-01` | offline consistency | with `global.imageRegistry` set: every image digest of the release exists in that registry; telemetry and update checks are off | no in the offline profile |
 | `PF-UPG-01` | upgrade path | on upgrade only: current release is R−1 or the same major's earlier minor that the release notes allow; no pending contract migration of an older release | no |
 
-Preflight result: `passed`, `passed_with_waivers` or `failed`. A failed preflight stops before
-`helm upgrade` is called, so a failure never leaves a half-installed release.
+Preflight result: `passed`, `passed_with_waivers` or `failed`. A client failure stops before
+Helm; a hook failure stops Helm before release workloads. Neither permits admission.
 
 ## 12.7 Postflight (in-cluster, after install)
 
@@ -336,10 +353,10 @@ because the checks must prove what the hub itself will be able to do. Probe obje
 
 | Code | Check | Pass condition | Waivable |
 |---|---|---|---|
-| `PO-REL-01` | image digests | every running pod's image digest equals the release manifest | no |
-| `PO-DEP-01` | provisioned dependencies | all deferred checks in 12.6 run against generated settings before admission; report each result | no |
+| `PO-REL-01` | image digests | each candidate image matches the signed manifest; retained serving pods match the previous signed set until cutover | no |
+| `PO-DEP-01` | provisioned dependencies (including a strong private LiteLLM master key, generated for the bundle; no unsafe override) | all deferred checks in 12.6 run against generated settings before admission; report each result | no |
 | `PO-DB-01` | schema version | `hub` and `oban` schemas in one database at the expected migration; a rolled-back transaction touching both leaves neither change; reject `queue_db_split`; Hindsight migrations at the expected version | no |
-| `PO-DB-02` | leadership | exactly one leader; `hub_leadership.epoch` increased by this release; standby (HA) not Ready on the Runtime API Service | no |
+| `PO-DB-02` | leadership | exactly one leader; epoch checked against the current leader; verify an increase on handoff, not before it; standby (HA) not Ready on the Runtime API Service | no |
 | `PO-STOR-01` | probe PVC | a 1 GiB PVC with `storage.className` binds within 120 s; a probe pod writes, fsyncs and reads 256 MiB | no |
 | `PO-RTC-01` | probe pod with RuntimeClass | for each non-empty `runtime.runtimeClassName` and `compute.runtimeClassName`, a probe pod starts and its sandbox self-test passes (for gVisor: the kernel version string identifies the sandbox) | no if set |
 | `PO-NET-01` | NetworkPolicy enforcement | a probe pod with agent labels cannot reach the database, the hub admin port or the internet directly; it can reach the egress proxy and the gateways | no unless `networkPolicy.enabled: false` was waived |
@@ -360,7 +377,10 @@ because the checks must prove what the hub itself will be able to do. Probe obje
 
 The hub stores each run in `install_checks` (`run_id`, `phase`, `release_digest`, `started_at`,
 `finished_at`, `result`, per-check rows with `code`, `status`, `detail`, `duration_ms`, `waiver`).
-The hub is Ready for health probes as soon as its schema is current, so that Helm can finish. It
+Kubernetes readiness means process and schema health, not user admission or leadership.
+It never waits for a post hook. A separate serving selector excludes candidates from public
+traffic; admin probes use an internal endpoint. A failed hook fails the release. A standalone
+postflight must meet the same gate. On HA upgrades use the staged switch in chapter 13. It
 admits users and enables agent wakes only when the latest postflight for the **running release
 digest** has `result` `passed` or `passed_with_waivers`. Until then the web UI shows only the admin
 install screen to platform admins and a maintenance page to others.
@@ -396,17 +416,16 @@ runs `health()` and `status()` only.
 |---|---|---|---|
 | 0. Cluster-admin step | `kumoren admin-step print` | same command or chart `README` | printed manifests are generated from the same values |
 | 1. Values validation | schema check, local | Helm schema check | one `values.schema.json` |
-| 2. Preflight | Job `kumoren-preflight` in the namespace | `pre-install`/`pre-upgrade` hook Job `kumoren-preflight` | same image digest, same check list, same report ConfigMap |
+| 2. Preflight | embedded client check, then chart hook | chart client check (12.6), then `pre-install`/`pre-upgrade` hook Job `kumoren-preflight` | same image digest, checks and report |
 | 3. Release | `helm upgrade --install` through the Helm SDK in the hub image | Helm CLI | same chart |
-| 4. Migrations | Job `kumoren-migrate` (expand only) | `pre-upgrade` hook ordering after preflight | same Job template |
+| 4. Migrations | `kumoren-migrate` (expand only) | same chart: regular Job on first install waits for provisioned databases; on upgrade `pre-upgrade` hook after preflight | hub waits for schema before serving; postflight verifies completion |
 | 5. Postflight | Job `kumoren-postflight` | `post-install`/`post-upgrade` hook Job | same image, same check list |
-| 6. Readiness gate | CLI waits for the gate (12.7.2) and prints the report | `helm --wait` returns when pods are Ready; the hub still refuses users until postflight passes | the gate is in the hub |
+| 6. Readiness gate | CLI waits for the gate (12.7.2) and prints the report | `--wait` checks pod health before the post hook; Helm waits for hook completion; admission requires a passing report | the gate is in the hub |
 
 If an operator runs `helm install --no-hooks`, steps 2 and 5 do not run, and the hub stays in
-`awaiting_checks`. The admin screen offers "Run preflight and postflight", which calls
-`POST /api/v1/admin/checks:run`. The same Jobs run, and the gate opens only on their result.
-Preflight run after the release exists is labelled `late` in the report; its failures still block
-the gate.
+`awaiting_checks`. Recovery requires the installer to repeat the client check and run the chart
+with hooks enabled. The admin API can repeat probes against a verified installation, never certify
+installer rights or replace a missing hook result.
 
 Exit codes of the CLI: `0` passed, `10` passed with waivers, `20` preflight failed, `30` Helm
 failed, `40` postflight failed, `50` timeout. The report is printed as a table and written as JSON
@@ -515,7 +534,7 @@ admin API use the same codes and texts. Codes are stable across releases; a new 
 | `upgrade_path_invalid` | `PF-UPG-01` | skipping a release with a contract migration, or downgrade | upgrade through the intermediate release |
 | `image_digest_mismatch` | `PO-REL-01` | a pod runs an image other than the release manifest | check registry mirroring and admission mutations; redeploy |
 | `migration_incomplete` | `PO-DB-01` | migration Job failed or still running | inspect Job logs; migrations are re-runnable |
-| `leadership_invalid` | `PO-DB-02` | no leader, or two replicas Ready for the Runtime API | check direct URL; see runbook R03 in chapter 13 |
+| `leadership_invalid` | `PO-DB-02` | no leader, or two replicas Ready for the Runtime API | check direct URL; see the runbook "Hub leader flapping" in [chapter 13](13-operations-and-recovery.md#1311-incident-runbooks) |
 | `storage_class_unusable` | `PO-STOR-01` | probe PVC did not bind or I/O failed | pass the correct `storage.className`; ask the cluster admin |
 | `runtime_class_unusable` | `PO-RTC-01` | probe pod with the RuntimeClass failed to start or the sandbox test failed | pass an existing RuntimeClass name or leave it empty |
 | `network_policy_not_enforced` | `PO-NET-01` | probe agent pod reached a forbidden destination | use a CNI that enforces NetworkPolicy |
@@ -584,7 +603,7 @@ addition:
 
 This test is part of the release criteria of [chapter 16](16-acceptance-and-release.md).
 
-1. A cluster admin runs only the printed admin step (A1–A3, A4 name, optionally A5 and A6).
+1. A cluster admin runs only the printed admin step (A1–A3 including A2b, A4 name, optionally A5 and A6).
 2. An independent operator who holds only the namespace `admin` RoleBinding installs from the
    offline bundle with an external database and S3, company OIDC as IdP, and the `oidc_refresh`
    adapter.
@@ -592,7 +611,7 @@ This test is part of the release criteria of [chapter 16](16-acceptance-and-rele
    API server: no request by the installer identity outside its namespaces returns a create);
    postflight passes, including the probe PVC and probe pod; the disable test passes; the hub
    admits the first user.
-4. The same run with `helm upgrade --install` instead of `kumoren install` produces a report with
+4. The same run with the chart client check followed by `helm upgrade --install` instead of `kumoren install` produces a report with
    the same check codes and results.
 5. Negative variants: CloudNativePG selected without the operator → `cnpg_operator_missing` before
    any object is created; wrong StorageClass name → `storage_class_unusable`, agents not enabled;
@@ -609,7 +628,7 @@ This test is part of the release criteria of [chapter 16](16-acceptance-and-rele
 3. `kumoren install` and `helm upgrade --install` on identical values produce reports with identical
    check codes, order and results.
 4. `helm install --no-hooks` leaves the hub in `awaiting_checks`; no user can sign in and no agent
-   wakes until `POST /api/v1/admin/checks:run` passes.
+   wakes until the installer repeats the client check and Helm with hooks enabled; the admin API alone cannot unlock it.
 5. With `idp.mode: oidc` (default) no Keycloak pod, Secret or database exists.
 6. Repeat in a clean namespace as the same installer after A1–A8 with CNPG, SeaweedFS and
    Keycloak. No external DSNs or early requests to bundled services. Require PO-DEP-01,

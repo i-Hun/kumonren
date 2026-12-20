@@ -141,8 +141,8 @@ see the same screen.
 (issuer and client id, so a member can recognise a phishing copy); a single
 "Sign in with SSO" button; a note that Kumoren stores no password; a note that
 the first login creates the personal agent and a private memory bank with
-default skills and tools; session length (24 hours, refreshed while active, a
-setting); after sign-in, a table "IdP group → Kumoren team → role → status"
+default skills and tools; session length (30 minutes idle, 10 hours absolute, both
+settings, [chapter 5](05-identity-and-security.md#551-web-and-messenger-sessions)); after sign-in, a table "IdP group → Kumoren team → role → status"
 where unmapped groups are shown as ignored; the person's subject identifier
 and mapping time; the Mattermost link panel with the linked handle; the state
 of the personal agent (normally Sleeping after creation); version, licence and
@@ -227,7 +227,7 @@ and delete and an honest description of what each does.
 | GET | `/api/v1/approvals?state=pending&mine=true` | approvals waiting |
 | GET | `/api/v1/me/activity?limit=20` | recent activity |
 | POST | `/api/v1/me/export` | start an export; returns export id |
-| GET | `/api/v1/exports/{export_id}` | export status and download link |
+| GET | `/api/v1/exports/{export_id}` | export status and authenticated hub handle (8.4; recheck sources at download) |
 | DELETE | `/api/v1/me/data` | erase own data (requires a confirmation token from the dialog) |
 
 **States.**

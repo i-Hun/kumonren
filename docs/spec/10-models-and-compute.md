@@ -163,6 +163,10 @@ the team uses, and each member picks a model on first use.
    fallback model that also satisfies rule 2. When it fires, the turn shows "answered by X because Y
    failed", the usage row records `model_requested` and `model_actual`, and the cost is charged at
    the fallback model's price. A team policy may forbid fallback entirely.
+   Only the hub may activate it, before any output or tool dispatch, after a definitive primary
+   failure and settlement. Recheck policy and budget, fence the old token, issue a fresh token
+   with `mdl` set to the named fallback and open a new request ID for the same logical turn.
+   No second switch. The gateway never substitutes a model under the original claim.
 6. **Background work** (schedules, continuations, delegated calls) uses the model stored on the
    conversation or schedule when it was created or last switched. If that model is no longer
    allowed, retired or incompatible, the run is `skipped` with reason `model_unavailable` and the
@@ -379,8 +383,11 @@ those public extension points:
 | pre-call | estimate, `usage:reserve`, clamp `max_tokens`, attach `request_id` |
 | streaming iterator | count output tokens, detect breaks, enforce the per-turn fuse between chunks |
 | success and failure callbacks | `usage:settle` with status from 10.7.4; `audit:append` with the route |
-| 429 handling | bounded wait with `Retry-After`; `notice` back to the runtime through a response header on the first retry |
+| 429 handling | bounded wait with `Retry-After`; Kumoren sends `notice` via a separate runtime control event on the first retry, before any stream headers |
 
+Kumoren owns the bounded queue and notices, not stock streaming retries. Build offline
+(`LITELLM_OFFLINE_MODE=true`), provision a private proxy master key unavailable to pods and
+reject `litellm-enterprise` in the dependency graph. Use `custom_auth`, not enterprise JWT.
 If the spike shows that custom authentication or streaming callbacks are not in the MIT core of the
 pinned version, the hook becomes a small proxy of our own in front of LiteLLM with the same
 contract ([ADR-0007](../adr/0007-model-gateway.md)). In both cases the build fails if any file of
@@ -480,14 +487,14 @@ The agent submits jobs through the `compute` tools (`job.submit`, `job.status`, 
 | `inputs.workspace` | `snap:sha256:…` | no | a committed `job_input` generation ([chapter 6](06-hermes-lifecycle.md#665-durability-promises)); never a live directory |
 | `inputs.git` | `{repo, commit}` | no | full commit hash; fetched through the egress proxy with a job grant |
 | `inputs.artifacts` | list of `sha256:…` | no | artifacts the principal may read |
-| `inputs.datasets` | list of URIs | no | object store prefixes covered by a grant |
+| `inputs.datasets` | list of URIs | no | exact object keys (or source URIs resolved by the hub to one GET per object); never a prefix grant |
 | `outputs` | list of paths | no | collected after the run (10.13) |
 | `resources` | `{cpu, memory, gpu: {count, class}, disk}` | yes | within the pool maxima; GPU class must exist in the pool |
 | `limits.deadline` | duration | no | default 1 h, maximum `compute.maxDeadline` (default 24 h) |
 | `limits.queueTimeout` | duration | no | default 6 h; on expiry the job ends `expired_in_queue` |
 | `limits.retries` | 0–3 | no | default 0; retries only on infrastructure failure (node lost, eviction, image pull timeout), never on non-zero exit |
 | `limits.budget` | money | yes | compute plus model calls of the job; must fit the payer's remaining budget |
-| `grants` | list of grant names | no | e.g. `s3:team-data/read`, `model-gateway`, `mcp:tickets.read`; names, never values |
+| `grants` | list of grant names | no | e.g. `s3:object/team-data/2026/q3.csv:read` (one object), `model-gateway`, `mcp:tickets.read`; names, never values |
 | `egress` | list of host names | no | must be a subset of the agent profile's job egress list |
 | `queue` | string | no | pool name, default `default` |
 | `priority` | `low`, `normal`, `high` | no | `high` needs `compute.priority.high` permission |
@@ -505,13 +512,17 @@ Two things are often confused; the difference is binding:
 - **Source secrets** (provider keys, database passwords, OAuth refresh tokens, object store root
   keys) are forbidden in a job: not in `env`, not in inputs, not in the image. The secret scan at
   submit and the artifact scan at collect enforce this.
-- **Job tokens** are minted by the hub at admission for the grants the spec names: object store
-  credentials limited to one prefix, a model gateway token with the job hold as its budget, an MCP
-  token for named tools. They expire at the job deadline, are mounted as files under
-  `/var/run/kumoren/grants/`, are revoked when the job ends, and are never written to the spec, logs
-  or artifacts. The job acts as `job:<job_id>` on behalf of the agent's principal and is audited as
-  such. A grant that the object store cannot scope to a prefix is not admissible
-  ([chapter 11](11-company-infrastructure.md#118-object-storage)).
+- **Job tokens** are minted by the hub at admission for the grants the spec names: a model gateway
+  token with the job hold as its budget, an MCP token for named tools, and **no object store
+  credential**. Object access is only exact-object capabilities: one short-lived pre-signed PUT URL
+  per declared output (or log chunk) and one source-independent exact-object GET URL per input.
+  There is no bucket or prefix grant, no listing and no delete. Protected inputs and artifact reads
+  go through the authenticated hub download gate with a narrow `job:<job_id>` identity bound to the
+  job, principal, purpose and object version ([chapter 8](08-memory-and-knowledge.md#811-export),
+  [chapter 11](11-company-infrastructure.md#118-object-storage)). Tokens expire at the job deadline,
+  are mounted as files under `/var/run/kumoren/grants/`, are revoked when the job ends, and are
+  never written to the spec, logs or artifacts. The job acts as `job:<job_id>` on behalf of the
+  agent's principal and is audited as such.
 
 ## 10.12 Job lifecycle and timeouts
 
@@ -551,8 +562,9 @@ Everything a job produces goes to the object store under `jobs/<job_id>/`:
 
 Rules:
 
-- Outputs are collected by a sidecar that uploads with the job's prefix-scoped grant and verifies
-  digests; a symlink pointing outside the output path is skipped and reported.
+- Outputs and live log chunks are collected by a sidecar that requests one pre-signed PUT URL per
+  exact object from the hub, uploads, and verifies digests. The job holds no bucket or prefix
+  credential; a symlink pointing outside the output path is skipped and reported.
 - A single artifact over `compute.maxArtifactBytes` (default 5 GiB) or a total over the pool
   storage quota fails collection with `payload_too_large`; the job outcome stays as it was and the
   result lists the missing outputs.
@@ -593,8 +605,8 @@ whatever the order, **exactly one** continuation resumes the conversation per jo
 
 1. Before submitting, the runtime commits the `job_input` generation and assigns `opk_…`.
 2. The runtime calls `POST /v1/turns/{turn_id}/checkpoints` with `Idempotency-Key:
-   <checkpoint_id>`, `kind: pending_job`, `operation_key`, `params_hash` = request hash, the job spec
-   and `resume_state_ref`.
+   <checkpoint_id>`, `kind: pending_job`, `operation_key`, `params_hash` = request hash, the job spec,
+   `tool_call_id`, `pre_result_ref` and `continuation_marker`.
 3. The hub, in one transaction: checks epoch, `Authorizer` and budget; inserts the operation
    (`authorized` → `dispatched` is internal here because the hub is the receiver); inserts the job row
    (`submitted`) with the step link; inserts the checkpoint (`pending_job`, deadline per 10.12);
@@ -743,7 +755,7 @@ continuation of 10.14.4). Another member opening the URL gets `403`.
 | `GET /api/v1/jobs?agent_id=&state=` | `job.read` | list jobs |
 | `GET /api/v1/jobs/{job_id}` | `job.read` | job, queue position, cost, outcome |
 | `GET /api/v1/jobs/{job_id}/logs?after=` | `job.logs` | log chunks |
-| `GET /api/v1/jobs/{job_id}/artifacts` | `job.read` | artifact list with presigned GET URLs (5 min) |
+| `GET /api/v1/jobs/{job_id}/artifacts` | `job.read` | artifact list with caller-bound hub handles (5 min); chapter 8 checks on every read |
 | `POST /api/v1/jobs/{job_id}:cancel` | `job.cancel` | cancel (10.14.5) |
 | `GET /api/v1/teams/{team_id}/compute` | `quota.read` | pool usage and queue |
 | `PUT /api/v1/teams/{team_id}/compute-quota` | `quota.manage` | team compute quota within the platform ceiling |
@@ -796,6 +808,11 @@ plus four codes this chapter introduces and the integrator adds to that table: `
 14. A job with a secret in `env` is refused; a job token never appears in logs, `result.json` or
     artifacts (scan of 100 test jobs).
 15. Every usage row has `request_id`, `model_requested`, `model_actual`, route, payer and status.
+16. A job holds no bucket or prefix credential. Its URLs work only for one declared object key and
+    one method; they cannot list, delete or read another key, and a protected input read without the
+    authenticated hub gate is refused for the narrow `job:<job_id>` identity.
+17. A sidecar upload outside the declared output paths is refused and reported; each output and log
+    chunk uses its own exact-object PUT URL.
 
 ## 10.19 Decision records
 

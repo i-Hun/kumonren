@@ -46,9 +46,9 @@
       <h3>Rights</h3>
       <table>
         <tr><th>Item</th><th>Granted</th></tr>
-        <tr><td>tools</td><td class="mono">gitlab.read, terminal, memory.read</td></tr>
+        <tr><td>tools</td><td class="mono">gitlab.read, terminal, memory.read, catalog.read</td></tr>
         <tr><td>memory</td><td>u:ana + t:ml-platform read</td></tr>
-        <tr><td>rows</td><td>all projects visible to Ana</td></tr>
+        <tr><td>rows</td><td>Ana-visible projects and their catalogs</td></tr>
         <tr><td>answer audience</td><td>Ana only</td></tr>
       </table>
     </div>
@@ -63,10 +63,10 @@
       <h3>Rights · intersection</h3>
       <table>
         <tr><th>Item</th><th>Granted</th></tr>
-        <tr><td>tools</td><td class="mono">gitlab.read</td></tr>
+        <tr><td>tools</td><td class="mono">gitlab.read, catalog.read</td></tr>
         <tr><td>memory</td><td>t:ml-platform only</td></tr>
-        <tr><td>rows</td><td>projects MLP + search-quality</td></tr>
-        <tr><td>answer audience</td><td>ml-platform members</td></tr>
+        <tr><td>rows</td><td>Ana-visible MLP projects and their catalogs</td></tr>
+        <tr><td>answer audience</td><td>Ana only</td></tr>
       </table>
     </div>
     <div class="card hop">
@@ -80,10 +80,10 @@
       <h3>Rights · intersection</h3>
       <table>
         <tr><th>Item</th><th>Granted</th></tr>
-        <tr><td>tools</td><td class="mono">knowledge.search, catalog.read</td></tr>
-        <tr><td>memory</td><td>team pages · no personal facts</td></tr>
-        <tr><td>rows</td><td>catalog in ml-platform only</td></tr>
-        <tr><td>answer audience</td><td>Ana only (back through chain)</td></tr>
+        <tr><td>tools</td><td class="mono">catalog.read</td></tr>
+        <tr><td>memory</td><td>none</td></tr>
+        <tr><td>rows</td><td>catalog of one Ana-visible MLP project</td></tr>
+        <tr><td>answer audience</td><td>Ana only</td></tr>
       </table>
     </div>
   </div>

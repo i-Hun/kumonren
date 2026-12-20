@@ -58,7 +58,10 @@ open source ([ADR-0021](0021-fully-open-source.md)) and may use only the MIT-lic
    replacement is an external gateway implementing the same hook contract and passing the gateway
    conformance suite. The runtime's only model setting is the gateway URL and it holds no provider
    key. NetworkPolicies allow egress to model endpoints from gateway pods only. Single-node mode
-   keeps the gateway as a Compose service.
+   keeps the gateway as a Compose service. Main, retry, compression-helper and child model requests
+   each carry the selected model claim and use this route; an independent auxiliary route is
+   disabled. Fallback is only the explicit per-conversation fallback of decision 4, never an
+   unconfigured route.
 6. **No bypass on failure.** If the gateway or the hub's reservation endpoint is unavailable,
    requests fail with `503`. Nothing goes upstream without a reservation.
 7. **Gateway = LiteLLM MIT core + Kumoren hook.** The hook uses LiteLLM's public extension points
@@ -86,7 +89,8 @@ open source ([ADR-0021](0021-fully-open-source.md)) and may use only the MIT-lic
 10. **Actual route in the audit.** Every response carries `x-kumoren-request-id`,
     `x-kumoren-model-actual`, `x-kumoren-route` and, if used, `x-kumoren-fallback`. Usage rows
     store `model_requested`, `model_actual`, route, payer and status. The audit keeps the route
-    with the turn.
+    with the turn. A route not in the registry or a model that differs from the claim fails the
+    turn; the gateway accounts for the actual route of every main, retry, helper and child request.
 
 The full contract is in [../spec/10-models-and-compute.md](../spec/10-models-and-compute.md),
 sections 10.2–10.9. The network side is in
@@ -138,6 +142,8 @@ sections 10.2–10.9. The network side is in
 8. The gateway image contains no file of LiteLLM's `enterprise/` directory.
 9. Usage rows and audit rows carry `request_id`, `model_requested`, `model_actual`, route, payer and
    status.
+10. A helper, retry, child request or unconfigured fallback with no matching `mdl` is refused before
+    dispatch; a mismatched actual route fails the turn and is visible in the audit.
 
 ## Would change it
 

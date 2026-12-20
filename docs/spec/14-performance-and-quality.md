@@ -163,13 +163,25 @@ Peak load does not come from the daily mean. Two events create bursts:
 
 1. **Morning login.** Most users open the web UI or Mattermost within 30–45 minutes. Every first
    message wakes a pod. Wake throughput is bounded by `runtime.max_concurrent_wakes` (20) and the
-   per-node cap (4): with p95 wake 10 s, at most about 2 wakes per second complete, i.e. 120 per
-   minute. A burst of 170 wakes in 5 minutes (0.57 per second) is served without queueing; a
-   burst of 300 wakes in 1 minute queues for up to 150 s.
+   per-node cap (4): at a fixed 10 s service time, 20 slots complete 120 wakes per minute.
+   This is a planning model, not a throughput guarantee from a percentile. A simultaneous
+   batch of 300 takes 150 s to drain; the 285th starts after 140 s, not within 30 s.
 2. **Schedules.** Scheduled runs set by users cluster at round times (09:00, every hour). Each
    scheduled run first passes the background start check with the IdP
    ([chapter 5](05-identity-and-security.md#56-idpstatus-adapter-and-the-background-start-check)),
    then wakes a pod. 300 runs at 09:00 put 300 `IdpStatus` calls and 300 wakes into one minute.
+
+**TP-SC-05 is a separate burst profile.** Keep the event times: 300 schedules due together
+at t=0 and one interactive arrival every 2 s from t=0 through 598 s, all distinct cold agents.
+For fixed 10 s service and FIFO, rank r in a batch waits `10 × floor((r−1)/slots)` seconds.
+Start with 108 slots: even the first 315 arrivals fit in three batches (last start by 20 s
+if queued together). This requires at least 27 nodes for wakes alone, 16.2 GiB/s of reads
+at 1.5 GiB per restore, and separate capacity for residency: set `runtime.max_awake` ≥ 600
+and size for 600 by §14.3 including reserves, quota, IPs and IdP throughput. Use the larger
+node requirement. This is not the 100–170 example or a new default. Record both profiles;
+the 20-slot run is a negative control. Measure from due time or receipt to restore start,
+including admission and IdP delay, by cohort and overall (nearest rank); no shifting schedules
+or dropping failures. If the measured gate fails, resize and rerun before G4.
 
 What is measured (pilot and every wave): wakes per minute (p50, p99 minute over the day), wake
 queue wait, `IdpStatus` calls per minute and their latency, the top-of-hour peak of scheduled
@@ -390,7 +402,7 @@ backend and the API/stream contract under UI load.
 | `TP-SC-02` 1,000 profiles | HA test stand with 1,000 accounts and agents, workspaces drawn from the pilot size distribution | all agents can be woken in sequence; object store footprint within 10 % of the 14.3.6 formula |
 | `TP-SC-03` 100 active | 100 awake agents, turns at the pilot rate, model double | every SLO of 14.6 met for 1 h |
 | `TP-SC-04` 170 active | 170 awake agents | every SLO met for 1 h; agent pool requested CPU ≤ 85 % |
-| `TP-SC-05` morning burst | 300 first messages within 10 min plus 300 schedules at one minute | wake queue wait p95 ≤ 30 s; zero failed wakes |
+| `TP-SC-05` morning burst | §14.4 burst profile: 300 messages over 10 min plus 300 simultaneous schedules | wake queue wait p95 ≤ 30 s in each cohort and overall; zero failed wakes |
 | `TP-SC-06` compute queue | 500 queued jobs from 5 teams during `TP-SC-04` | chat SLOs unaffected; fairness as `TP-Q-04` |
 | `TP-SC-07` node failure | stop one agent node at 170 active | affected turns `interrupted` with visible unsaved state; agents wake elsewhere ≤ 60 s after the next message |
 | `TP-SC-08` provider 429 | model double returns `429` for 30 s and 90 s | one `model_busy` notice; no duplicate charge; turns end as specified in [chapter 10](10-models-and-compute.md#1018-acceptance) |
@@ -452,8 +464,8 @@ ids with pass or fail, and raw metric exports.
    the schedule fires `KumorenRestoreDrillOverdue`; pausing a queue with 1,001 available jobs fires
    `KumorenObanQueueDepth`.
 7. A runtime digest whose safety bucket has one failure cannot become global or a team pin.
-8. Every test of 14.9 has a recorded result on the HA test stand before the release of v1, and
-   `TP-SC-01` is recorded from the pilot before wave 2.
+8. Before v1 GA (G5), record every §14.9 result: TP-SC-01 from four weeks of pilot before wave 2,
+   the rest on HA with pilot-dependent runs repeated before G4 (§16.6).
 9. The `TP-Q-08` and `TP-SC-*` reports show zero lost and zero duplicated external actions and
    continuations.
 

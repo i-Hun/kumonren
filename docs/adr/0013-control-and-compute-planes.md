@@ -35,14 +35,14 @@ Gateway (per-user interactive servers and clusters behind a proxy, idle culling)
    - `outputs`: paths collected as artifacts after the run;
    - `resources`: CPU, memory, GPU count and class, ephemeral disk;
    - `limits`: deadline, retries, budget;
-   - `grants`: **names** of credentials the job needs (object-store prefix,
+   - `grants`: **names** of credentials the job needs (exact object,
      model gateway, an MCP tool grant), never values;
    - `egress` allow-list, `queue`, `priority`, `idempotency_key`.
 3. **Credentials for the duration of the job.** At admission the hub checks
    the grants against the user's or team's policy and mints scoped tokens that
-   expire with the job deadline (object-store prefix credentials, a model
+   expire no later than the job deadline (exact-object upload URLs, source-independent download URLs or authenticated hub reads for protected inputs, a model
    gateway token with its own budget, an MCP token for the named tools). The
-   runner mounts them as files; they are revoked when the job ends and are
+   runner mounts them as files; revocable tokens are revoked when the job ends; signed URLs expire by TTL and are
    never written to the spec, logs or artifacts. The job acts as
    `job:<id>` on behalf of the agent's principal and is audited as such.
 4. **Results and logs** go to the object store under `jobs/<job_id>/`:

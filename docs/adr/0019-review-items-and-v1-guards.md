@@ -52,6 +52,16 @@ parallel wake-ups with a real 1.5 GB workspace of many files) stays only as the
 check of the wake-up SLO (p95 ≤ 10 s, section 1.2), not as a fork between a
 pool and a pod.
 
+Update 20 December 2026. The adapter contract in
+[../spec/06-hermes-lifecycle.md §6.7](../spec/06-hermes-lifecycle.md#67-resume-api)
+is required: unchanged Hermes v1.0.0 has no native pause, so a checkpoint is a
+clean yield of an isolated invocation, not a suspended stack. This does not
+revive stateless chat. Separately, the pilot measures the fraction of personal
+turns where protected context disables memory or skill writes or forces
+`no_persist`, reporting impacted turns and total personal turns over a nonzero
+sample. A fraction ≥ 20 % reopens this section before expansion. Neither update
+rewrites the rejected decision.
+
 ## Consequences
 - v1 is smaller: no runner protocol, no DCR, no snapshot deduplication, no
   canary analysis.

@@ -254,13 +254,15 @@ schedule cancelled).
 | [14](14-performance-and-quality.md) | Sizing, SLO, evals |
 | [15](15-pilot-and-rollout.md) | Pilot cutover and waves |
 | [16](16-acceptance-and-release.md) | Release criteria |
+| [17](17-web-ui.md) | Web UI, API and browser security |
+| [18](18-repositories.md) | Repository boundaries, contracts and release train |
 
 Language: "must" and "must not" are binding; "should" marks a default that an
 operator may change with a recorded reason; "may" is optional.
 
 ## 1.10 Acceptance
 
-1. Every term in section 1.3 is used with the same meaning in chapters 2–16;
+1. Every term in section 1.3 is used with the same meaning in chapters 2–18;
    a search for the bank prefixes, checkpoint names and archive names finds no
    other definition.
 2. No chapter lists an item of section 1.6 as required for v1; each mention

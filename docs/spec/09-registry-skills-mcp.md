@@ -303,8 +303,11 @@ token are invisible, and destructive tools are absent unless the profile enabled
 
 **Read call** (`mutating: false`):
 
-1. agentgateway verifies the token signature, audience, expiry and the revocation list
-   (`GET /internal/v1/revocations`), and checks that the tool is in `scp`.
+1. agentgateway verifies signature, audience, expiry and tool membership in `scp`. Its mandatory
+   gRPC `ExtMcp.CheckRequest` calls the hub before every read or write, including discovery.
+   The hub checks `jti` against current revocations, validates the final method, tool and arguments
+   and denies missing or stale evidence. No cached allow or post-check argument rewrite. The hub
+   owns `CheckResponse` for filtering and truncation before delivery, not a stock gateway plugin.
 2. The external authorization callout (MCP hub) checks the selector (mode `argument`) and calls
    `credentials:materialize` for the connection. The short-lived upstream credential is added to the
    upstream request only.
@@ -313,20 +316,26 @@ token are invisible, and destructive tools are absent unless the profile enabled
    marks taint when `untrusted_output` is set.
 4. An audit event is appended (`POST /internal/v1/audit:append`).
 
-**Mutating call:**
+**Mutating call.** Exactly one effectful call is allowed per invocation. The trusted wrapper yields
+at the checkpoint **before** the gateway dispatches; after approval, the gateway executes the one
+bound operation:
 
 1. As read step 1.
-2. The MCP hub calls `POST /internal/v1/mutations:authorize` with the turn token, `operation_key`,
-   `params_hash`, action and resource (server, tool, narrowed selector values), and `approval_id` if
-   the runtime has one. The answer is `allow` with a `mutation_grant` (30 s, bound to key and hash),
+2. The MCP gateway, through its mandatory callout, calls `POST /internal/v1/mutations:authorize` with the turn token, `operation_key`,
+   `params_hash`, action and resource (server, tool, narrowed selector values), and `approval_id`
+   only when the gateway is executing an operation resumed from an approved `pending_approval`.
+   The answer is `allow` with a `mutation_grant` (30 s, bound to key and hash),
    `approval_required` (the runtime creates a `pending_approval` checkpoint,
    [chapter 5](05-identity-and-security.md)), or a denial (`forbidden`, `stale_epoch`,
-   `principal_revoked`, `approval_stale`, `operation_key_conflict`).
-3. With a grant, the hub materializes the credential (bound to the grant), places the operation key
+   `principal_revoked`, `approval_stale`, `operation_key_conflict`). The runtime never presents an
+   approval or executes an approved call.
+3. With a grant, the gateway obtains the bound credential from the hub, places the operation key
    at `operation_key_carrier`, adds `Kumoren-Selector` if the mode is `server`, and dispatches.
 4. The outcome is reported with `POST /internal/v1/operations/{operation_key}:result`. On timeout or
    a lost response the outcome is `unknown`, and the class decides what happens next
-   ([chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome)).
+   ([chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome)). A continuation
+   receives that recorded outcome; it never re-enters the mutating path or executes the operation
+   again.
 
 **External MCP clients** (IDEs, coding agents) connect by URL with a token from the client
 registered once in the company IdP or a personal access token issued by the hub. The hub exchanges
@@ -443,7 +452,7 @@ reconnect the scope is restored and the status says that the next turn includes 
 
 | Failure | Behaviour |
 |---|---|
-| Hub unreachable from agentgateway | reads continue until token expiry (≤ 5 min) with the cached JWKS and revocation feed; the external authorization callout fails closed, so mutations and credential materialization are denied (`hub_not_leader` or `upstream_timeout`) |
+| Hub unreachable from agentgateway | the mandatory callout fails closed for reads, writes and credential materialization (`hub_not_leader` or `upstream_timeout`) |
 | agentgateway down | no tool calls; turns continue without tools and show "tools unavailable"; no direct path to upstream servers exists (egress allow-list) |
 | KMS unreachable | `credential_unavailable` (503, `after`); no plaintext cache beyond one call |
 | Registry signature key rotated | old signatures stay valid until the overlap ends; pods receive both public keys in the bundle manifest trust list |
@@ -477,6 +486,9 @@ reconnect the scope is restored and the status says that the next turn includes 
 12. Tool output above the limit is truncated in the MCP hub, and the full result is stored as an
     artifact.
 13. Import and export of `server.json` round-trip without loss of the Kumoren fields under `_meta`.
+14. A resuming runtime cannot present an approval or execute an approved call; the gateway executes
+    it exactly once, records the outcome, and the continuation consumes that result. A parallel or
+    mixed effectful batch is refused before dispatch.
 
 ## 9.15 Decision records
 

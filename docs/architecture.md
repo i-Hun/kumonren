@@ -243,7 +243,7 @@ inputs:
 outputs: [build/report.xml, dist/]
 resources: {cpu: 4, memory: 16Gi, gpu: {count: 1, class: a100}, disk: 50Gi}
 limits: {deadline: 3h, retries: 1, budget_usd: 20}
-grants: [s3:team-data/read, model-gateway, mcp:jira.read]   # names, not values
+grants: [s3:input-01/read, model-gateway, mcp:jira.read]   # names, not values
 egress: [pypi.org, files.pythonhosted.org]
 queue: default
 priority: normal
@@ -252,9 +252,10 @@ idempotency_key: 2f1e…
 
 - **Credentials for the job's lifetime.** At admission the hub checks each
   grant against the user's or team's policy and mints scoped tokens that expire
-  at the deadline: object-store credentials for one prefix, a model gateway
+  by the deadline: exact-object PUT or source-independent GET URLs, a model gateway
   token with its own budget, an MCP token for named tools. The runner mounts
-  them as files; they are revoked when the job ends and never appear in the
+  them as files. Protected reads require live hub authorization. Revoke job tokens at exit;
+  signed URLs expire by TTL. Neither appears in the
   spec, logs or artifacts. The job acts as `job:<id>` on behalf of the agent's
   principal and is audited as such.
 - **Results and logs** go to `jobs/<job_id>/` in the object store: `logs/`
@@ -814,7 +815,7 @@ ClickHouse.
   secrets in output), then LLM-as-judge with a different model than the one
   under test, pairwise with order swapping for A/B comparisons.
 - **Regression gate** runs when a shared skill is published, when a team or
-  platform default model changes, and when the runtime (Hermes) version
+  platform model route changes, and when the runtime (Hermes) version
   changes. Default policy: safety cases must stay at 100 %; deterministic
   checks must not drop more than 1 %; judge score must not drop by a
   statistically significant margin; p95 latency and cost per turn stay within
@@ -899,7 +900,7 @@ remain only inside third-party components we run but do not develop
   runtime image starts it; rollback by moving the pin back; a pod
   drains on SIGTERM after finishing the current step and snapshots its
   workspace. Executors drain the same way; running jobs finish on the old release.
-- Eval gate (sec. 9) before a new runtime or default model reaches everyone.
+- Eval gate (sec. 9) before a new runtime or model route reaches everyone.
 
 ---
 
@@ -965,7 +966,7 @@ anonymized. Each line: what hurt → where Kumoren addresses it.
 | 17 | Background jobs had no user token | explicit offline grant (sec. 7.2) |
 | 18 | External MCP clients could not self-register; manual tokens | v1: client registered once in the IdP or a hub-issued PAT; OAuth 2.1 with dynamic registration later (sec. 1.4, ADR-0019) |
 | 19 | Tool access needed manual IdP groups; new teams saw an empty catalog | default tool profile for everyone; policies for the rest (sec. 7.3) |
-| 20 | App and agent image tags drifted | one version, runtime image chosen by the hub (sec. 12) |
+| 20 | App and agent image tags drifted | one signed distribution manifest, runtime image chosen by the hub (sec. 12) |
 | 21 | A release spanned three repos and a GitOps chain; merge order broke reconciliation | rollout is a hub function; GitOps optional (sec. 1.1, 12) |
 | 22 | Each update of a shared service needed a cluster-admin change | cluster admin involved once (sec. 4) |
 | 23 | Runtime ownership model reversed within days | boundary fixed in ADR-0001 before code |
@@ -983,8 +984,8 @@ anonymized. Each line: what hurt → where Kumoren addresses it.
 ## 16. Open questions
 
 1. **Spike (two weeks)** on the risky parts, not on mature libraries: wake-up
-   time of an agent pod with snapshot restore (target: p95 ≤ 10 s, sec. 1.2); Hermes unchanged behind `kumoren-runtime` (turn intake,
-   checkpoint, pause/continue on a job); the `kubernetes` and
+   time of an agent pod with snapshot restore (target: p95 ≤ 10 s, sec. 1.2); the adapter against unchanged Hermes ([source and replay probes](spec/hermes-probe.md);
+   verify durable handoff and job continuation end to end); the `kubernetes` and
    `local` executors running the same job spec; the LiteLLM custom-auth hook in
    the MIT core; the three-day backend slice of ADR-0018 (OIDC, pod watch, token stream over the event channel, reconnect without re-sending an approval, 5,000 log lines); Hindsight against a
    minimal pgvector baseline on 50 recall questions (ADR-0020). The wake-up

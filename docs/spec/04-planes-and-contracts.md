@@ -147,7 +147,7 @@ with `pod_credential_invalid`.
 | `POST /v1/turns/{turn_id}/events` | turn token | NDJSON body, events with consecutive `seq` (4.7) | `{"acked_seq": n}` | `token_expired`, `stale_epoch`, `turn_cancelled`, `event_out_of_order`, `payload_too_large` |
 | `GET /v1/turns/{turn_id}/events:ack` | turn token | — | `{"acked_seq": n}` | `token_expired`, `not_found` |
 | `POST /v1/turns/{turn_id}:heartbeat` | turn token | `step_seq`, `state` (`model`, `tool`, `terminal`, `idle`) | new `turn_token`, `token_expires_at`, `cancel` (bool), `deadline_at` | `token_expired`, `stale_epoch`, `turn_cancelled`, `principal_revoked` |
-| `POST /v1/turns/{turn_id}/checkpoints` | turn token, `Idempotency-Key: <checkpoint_id>` | `checkpoint_id` (client-generated), `kind` (`pending_approval`, `pending_job`, `pending_call`), `step_seq`, `operation_key`, `params_hash`, `resume_state_ref` (object key of the Hermes state needed to resume), kind-specific body (approval card fields, job spec, call target) | `201` with `checkpoint_id`, `approval_id` or `job_id` or `call_id`, `state` | `stale_epoch`, `forbidden`, `quota_exhausted`, `operation_key_conflict`, `delegation_denied`, `checkpoint_conflict` |
+| `POST /v1/turns/{turn_id}/checkpoints` | turn token, `Idempotency-Key: <checkpoint_id>` | `checkpoint_id` (client-generated), `kind` (`pending_approval`, `pending_job`, `pending_call`), `step_seq`, `tool_call_id`, `operation_key`, `params_hash`, `pre_result_ref` (object key of the versioned pre-result transcript and committed `home` generation), `continuation_marker` (synthetic marker for the next isolated invocation), kind-specific body (approval card fields, job spec, call target) | `201` with `checkpoint_id`, `approval_id` or `job_id` or `call_id`, `state` | `stale_epoch`, `forbidden`, `quota_exhausted`, `operation_key_conflict`, `delegation_denied`, `checkpoint_conflict` |
 | `POST /v1/turns/{turn_id}:finish` | turn token, `Idempotency-Key: <turn_id>` | `status` (`completed`, `paused`, `failed`, `cancelled`), `final_text_digest`, `home_generation` (snapshot generation committed for `HERMES_HOME`), `usage_summary`, `error` (if failed) | `200` with turn state | `stale_epoch`, `snapshot_not_committed`, `turn_cancelled` (accepted, state stays cancelled) |
 | `POST /v1/snapshots:begin` | turn token or pod credential | `kind` (`home`, `work`), `size_bytes`, `base_generation` | `generation`, pre-signed `upload_url`, `expires_at` | `workspace_limit_exceeded`, `stale_epoch` |
 | `POST /v1/snapshots/{generation}:commit` | turn token or pod credential | `home_digest` and/or `work_digest`, `manifest` | `200` with published manifest pointer | `snapshot_digest_mismatch`, `snapshot_incomplete`, `stale_epoch` |
@@ -163,12 +163,21 @@ this table fixes only the wire form.
 - **One turn at a time per agent.** The hub session actor of the agent hands out at most one turn;
   `turns:next` from the same agent while a turn is `running` returns `204` until the running turn
   ends, is cancelled or is declared lost.
-- **Checkpoints are durable before the turn ends.** A turn may end with `status: paused` only after
-  every checkpoint it created has been acknowledged with `201`. A pause without an acknowledged
-  checkpoint is recorded as `failed` with `checkpoint_missing`.
+- **Effectful calls are wrapped and serialized.** Only a trusted runtime wrapper may execute a
+  mutating tool call. At most one effectful call is outstanding per invocation; a mixed or parallel
+  batch is rejected. The wrapper observes the planned call before its effect, binds the operation
+  key to the canonical final arguments, and yields at the checkpoint. A call without a binding, or
+  with changed arguments, must not execute.
+- **A checkpoint ends an isolated invocation.** The runtime stops tool dispatch and model calls,
+  commits the versioned pre-result transcript and the `home` generation, and ends the Hermes
+  invocation after the checkpoint is acknowledged with `201`. Process death is not a checkpoint
+  protocol; a pause without a clean yield is recorded as `failed` with `checkpoint_missing`. The
+  adapter contract is [06-hermes-lifecycle.md §6.7](06-hermes-lifecycle.md#67-resume-api).
 - **Continuation payloads** are delivered by the hub only from durable rows: an answered approval
   (05), a finished job joined to its checkpoint ([10-models-and-compute.md](10-models-and-compute.md),
   B07) or a completed delegated call ([07-team-agents-and-tasks.md](07-team-agents-and-tasks.md)).
+  A continuation never executes an approved call: the MCP gateway records the outcome, and the
+  runtime consumes it as a matched tool result.
 - **Cancel.** The hub delivers `cancel_turn` on the control long poll within one second of the user
   pressing Stop; heartbeat responses repeat it. `kumoren-runtime` stops Hermes at the next step
   boundary, finishes with `status: cancelled`, and must not start a new external action after
@@ -188,12 +197,16 @@ this table fixes only the wire form.
 | `running` | first event or heartbeat | `paused`, `completed`, `failed`, `cancelled`, `lost` | pod |
 | `paused` | `finish` with `status: paused` and acknowledged checkpoints | (terminal for this turn; a continuation is a new turn) | pod |
 | `completed` / `failed` / `cancelled` | `finish` or hub cancel | terminal | pod or hub |
-| `lost` | no heartbeat for 90 s, pod deleted, or the turn belongs to an older hub epoch after failover | terminal; the hub enqueues a recovery turn from the last acknowledged checkpoint, at most once | hub reaper |
+| `lost` | no heartbeat for 90 s, pod deleted, or the turn belongs to an older hub epoch after failover | terminal for the attempt, recorded as `interrupted`; at most one recovery turn after safe reconciliation (below) | hub reaper |
 
-A recovery turn after `lost` never replays external actions: every operation the lost turn started
-is in the `operations` table (4.13) and is resolved by reconciliation (4.14) before the recovery turn
-receives its payload. The recovery turn's payload states which operations were confirmed, failed or
-remain unknown, so Hermes does not repeat them.
+A lost attempt is marked `interrupted`. Every operation the lost turn started is in the
+`operations` table (4.13) and is resolved by reconciliation (4.14) before any recovery is
+considered. The hub creates at most one recovery turn, from the last acknowledged checkpoint, and
+only when every operation has a final state (`succeeded`, `failed`, `not_performed`), the
+checkpoint generation is still current, and no `unknown` or `needs_human` effect remains. An
+unknown effect, a missing checkpoint or a newer generation blocks recovery; the conversation stays
+interrupted until reconciliation or a human resolves it. Recovery never replays an external
+action; its payload states which operations were confirmed, failed or not performed.
 
 Timing defaults: turn timeout 15 minutes of model and tool time (waiting on approvals and jobs
 excluded), heartbeat 30 s, lost after 90 s without heartbeat, long poll 25 s.
@@ -440,7 +453,7 @@ is zero).
 | 2 | fenced: stops dispatch and mutation authorizations | releases the lock when it detects the session gone | tries the lock every 2 s | ≤ 2 s on the leader side |
 | 3 | in-flight transactions fail the epoch check after step 4 | `UPDATE hub_leadership` waits for share locks held by in-flight mutations (≤ statement timeout 5 s) | acquires the lock, increments epoch | ≤ 11 s + 5 s |
 | 4 | — | — | loads session actors from rows, resumes Oban, becomes Ready for the runtime Service | ≤ 10 s |
-| 5 | — | — | reconciliation sweep: turns of the old epoch → `lost`; operations in `dispatched` → reconcile (4.14) | starts immediately; does not block dispatch of unrelated agents |
+| 5 | — | — | reconciliation sweep: turns of the old epoch → `lost` (attempt `interrupted`); operations in `dispatched` → reconcile (4.14); no recovery turn before reconciliation finishes | starts immediately; does not block dispatch of unrelated agents |
 | 6 | pods reconnect (connection reset or `hub_not_leader`), call `pods:register` again and receive the new epochs | — | — | client backoff 0.5–5 s |
 
 Target recovery time: new turns dispatched within 30 s of t0; measured in
@@ -491,18 +504,31 @@ contacting the upstream. The hub:
 The gateway presents the mutation grant to `credentials:materialize` and performs exactly the bound
 call. A local signature check alone is never sufficient for a mutation.
 
+Only the gateway that executes the call presents `approval_id` with `operation_key` and
+`params_hash` to `mutations:authorize`. A continuation after `pending_approval` carries the outcome
+that gateway recorded; neither the runtime nor the resumed Hermes invocation presents an approval
+or executes the call again. On approval the hub queues one gateway work item keyed by the
+operation, not a runtime wake. It mints a fresh, gateway-only turn credential for the original
+actor and payer, restricted to that operation and current epochs, after rechecking the stored
+scope against current rights. Never reuse an expired pod token or widen the original scope.
+A terminal result or denial unlocks continuation; an ambiguous dispatch goes to §4.14
+reconciliation. A duplicate decision returns the recorded state, not a second grant.
+
 ## 4.13 Operation keys
 
 An **operation key** is the idempotency key of one external action. It is stable across every retry,
 recovery turn and failover for the same logical action, and different for different actions.
 
-- **Assignment.** `kumoren-runtime` assigns `opk_<uuidv7>` when Hermes plans a mutating tool call,
-  before the first attempt, and records it in the step state that is saved with `HERMES_HOME` at
-  every checkpoint. A resumed or recovered turn reuses the recorded key. Job submissions use the
-  `idempotency_key` of the job spec as the operation key.
+- **Assignment.** Only a trusted wrapper around the effectful tool assigns `opk_<uuidv7>`, when
+  Hermes' `pre_tool_call` exposes the planned call and before any effect. It records the canonical
+  final arguments digest in the step state saved with `HERMES_HOME` at every checkpoint. A model
+  tool call id alone is not a key, and at most one effectful call is allowed per invocation; a
+  mixed batch is rejected. A resumed or recovered turn reuses the recorded key. Job submissions
+  use the `idempotency_key` of the job spec as the operation key.
 - **Binding.** The pair `(subject, operation_key)` is unique in the `operations` table, together with
   `params_hash` = SHA-256 of the canonical JSON (sorted keys, no insignificant whitespace) of the tool
-  name, server and arguments. A second use of the key with a different hash is
+  name, server and arguments, and the checkpoint binding of agent, session, original turn, tool call
+  id/ordinal, tool and authority. A second use of the key with a different hash is
   `operation_key_conflict` and an audit event.
 - **Propagation.** The key is sent to the upstream when the upstream supports an idempotency
   mechanism (`Idempotency-Key` header, a client reference field, a job `idempotency_key`).
@@ -541,7 +567,8 @@ Binding rules:
 1. Blind retry of a mutation whose class is `reconcilable` or `none` is forbidden everywhere —
    runtime, gateway, Oban worker and recovery turn.
 2. Reconciliation runs before the recovery or continuation turn of the affected agent gets its
-   payload; the payload lists each operation's final state.
+   payload, and no recovery or continuation is enqueued while an operation is `unknown` or
+   `needs_human`; recovery follows 4.6. The payload lists each operation's final state.
 3. After hub failover, the new leader moves every operation of the old epoch in `authorized` to
    `expired` and every operation in `dispatched` to `unknown`, then applies the table above.
 4. Messenger posts are `reconcilable`: the adapter writes the operation key into the post's `props`
@@ -560,7 +587,7 @@ Binding rules:
 | `pods:register`, control long poll, `turns:next` | network error, `hub_not_leader`, 5xx | 0.5 s doubling to 5 s, full jitter | — (reads or idempotent) | unlimited while the pod lives |
 | `events` upload | network error, 5xx | 0.2 s doubling to 5 s | resume from `acked_seq` | until the turn token expires |
 | `heartbeat` | network error, 5xx | 1 s, 2 s, 4 s | — | until token expiry; then stop at the step boundary |
-| `checkpoints` | network error, 5xx | 0.5 s doubling to 5 s | `checkpoint_id` | until token expiry; then the turn fails with `checkpoint_missing` and is recovered |
+| `checkpoints` | network error, 5xx | 0.5 s doubling to 5 s | `checkpoint_id` | until token expiry; then the turn fails with `checkpoint_missing` and no recovery turn is created; the user starts a new turn |
 | `finish`, `sleep-ready` | network error, 5xx | 0.5 s doubling to 5 s | `turn_id` / `wake_id` | until success or pod termination |
 | `snapshots:begin`, `commit` | network error, 5xx, `snapshot_digest_mismatch` | 1 s doubling to 10 s | `generation` | 5 attempts, then `unsaved` shown in the UI |
 | Model call before the first byte | network error, 502/503/504 | 1 s, 2 s | new `request_id`; the old reservation is settled as zero | 2 |
@@ -579,12 +606,12 @@ table.
 
 | Failure | Detection | Behaviour | Data at risk |
 |---|---|---|---|
-| Hub leader loses its database session | keepalive failure | fenced in ≤ 2 s; standby takes over (4.11.5) | none; in-flight turns become `lost` and recover from checkpoints |
+| Hub leader loses its database session | keepalive failure | fenced in ≤ 2 s; standby takes over (4.11.5) | none; in-flight turns become `lost`, attempts `interrupted`, and recover only after safe reconciliation |
 | Network partition between leader and database, leader process alive | keepalive failure | same as above; old leader's mutations fail the epoch check | none |
 | Long GC pause or VM freeze of the leader | other side: lock released after keepalive timeout; leader on resume: keepalive fails | leader fences on resume before any dispatch; pending writes fail the epoch check | none |
 | Pooler restarts | pooled queries fail | transactions retried by callers; leadership unaffected (direct session) | none |
 | Listener session drops | Postgrex reconnect | catch-up scan by sequence | delay ≤ 30 s |
-| Pod dies during a mutating tool call | heartbeat stops; operation in `dispatched` | turn `lost`; operation → `unknown` → reconciliation; recovery turn gets the result | possible external effect, made visible by reconciliation |
+| Pod dies during a mutating tool call | heartbeat stops; operation in `dispatched` | turn `lost`, attempt `interrupted`; operation → `unknown` → reconciliation; at most one recovery turn only after every effect is known; an unknown effect waits for reconciliation or a human; never blind replay | possible external effect, made visible by reconciliation |
 | Gateway crashes after sending a request upstream | operation stays `dispatched` past its timeout | reconciler moves it to `unknown` | as above |
 | Event upload breaks | runtime retry | resume from `acked_seq` | none |
 | Turn token expires during a long tool call | heartbeat failure | the call completes; the result is reported with a refreshed token or the turn is recovered | none |
@@ -612,8 +639,9 @@ table.
    the post by its operation key and marks the operation `succeeded`; exactly one post exists.
 9. A `none` call whose response is lost produces a reconciliation card; nothing is repeated until a
    human answers.
-10. A recovery turn after pod loss receives the operation states and does not repeat a confirmed
-    action (checked on a scripted Hermes session).
+10. A recovery turn after pod loss is created only after reconciliation; if an operation remains
+    `unknown` or `needs_human`, no recovery turn is created and the conversation stays interrupted.
+    A confirmed action is never repeated (checked on a scripted Hermes session).
 11. Event upload interrupted at a random point resumes without duplicate or missing events in the
     message record.
 12. A runtime speaking only protocol minors outside the hub's window is refused with
@@ -621,6 +649,15 @@ table.
 13. Every error code in 4.9 is produced by at least one automated negative test.
 14. The ADR-0018 slice and the queue checks report zero lost and zero duplicated external actions over
     the failover, database-break-during-submit and re-subscription scenarios.
+15. An effectful wrapper yields by durably checkpointing its pre-result transcript and ending the
+    isolated invocation; a mixed or parallel batch is rejected. The next invocation consumes the
+    synthetic continuation marker and matched tool result, and a re-proposal under a fresh model
+    call id does not execute.
+16. The runtime cannot present an approval or execute an approved call; the MCP gateway executes it
+    once, and a resumed turn receives only the recorded result.
+17. Every main, retry, compression-helper and child model request carries the selected `mdl` and
+    reaches only the gateway; an independent fallback or auxiliary route is rejected and a
+    mismatched actual route fails the turn.
 
 ## 4.18 Decision records
 

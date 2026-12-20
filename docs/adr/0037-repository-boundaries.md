@@ -1,6 +1,6 @@
 # ADR-0037: Repository boundaries, N/N−1 contracts and a release train
 
-Status: proposed (20 December 2026)
+Status: accepted (20 December 2026)
 
 Closes no review blocker directly. It implements the owner decisions of 20 December 2026: the UI
 becomes a separate SPA, and the code is split into several repositories instead of a monolith. It

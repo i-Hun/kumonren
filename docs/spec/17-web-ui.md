@@ -159,7 +159,7 @@ error envelope, `traceparent` propagation. Additions for the browser:
 | Idempotency | `Idempotency-Key` generated once per user intent (one click), kept in memory with the pending request; reused only by the explicit retry button of that same intent |
 | Versions | request header `Kumoren-UI-Version`; response headers `Kumoren-Hub-Version`, `Kumoren-Min-UI-Version` |
 | Errors | the UI acts on `error.retry` (`never`, `same_key`, `after`, `refresh`, `reconcile`) and shows `error.code` and `trace_id` in every error state |
-| Large payloads | artifacts and logs older than the live window are downloaded through pre-signed URLs returned by the hub, never proxied through the UI bundle |
+| Large payloads | artifacts and logs older than the live window are downloaded through authenticated hub handles (chapter 8), never proxied through the UI bundle |
 
 ### 17.4.3 Versioning and N/N−1 compatibility
 
@@ -298,7 +298,7 @@ a hub session cookie.
 | Cookie | `__Host-kumoren_session`: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, no `Domain`; value is an opaque session id, server-side session row in PostgreSQL |
 | CSRF | `GET /api/v1/session` returns a `csrf_token` bound to the session; the UI keeps it in the Pinia session store (memory only) and sends it as `x-csrf-token` on mutations and in socket connect params |
 | Tokens | IdP access, refresh and ID tokens stay in the hub; nothing token-like is written to `localStorage`, `sessionStorage`, IndexedDB or a readable cookie |
-| Lifetime | as [chapter 5](05-identity-and-security.md#551-web-and-messenger-sessions): idle 30 minutes, absolute `auth.session.maxHours` (default 10), silent IdP refresh by the hub every `auth.session.refreshMinutes` (default 15) |
+| Lifetime | as [chapter 5](05-identity-and-security.md#551-web-and-messenger-sessions): idle 30 minutes, absolute `session.absoluteHours` (default 10), silent IdP refresh by the hub every `session.refreshMinutes` (default 15) |
 | Expiry | a request returns `401 session_expired`; the socket closes with the same reason |
 | Re-authentication | the UI opens `/auth/login?mode=popup` in a popup; on success the popup posts a same-origin message and closes; the UI refetches the session and the CSRF token and continues; unsent input and open dialogs stay in memory. If popups are blocked, the UI does a full redirect with `return_to` and warns that unsent input will be lost |
 | Step-up | actions marked `step_up` in the permission list (break-glass in audit, creating an `always` grant, admin restore) require an `auth_time` younger than 5 minutes; the hub returns `reauth_required` and the UI runs the popup with `prompt=login` |
@@ -428,7 +428,7 @@ All content from models, tools, logs, files, knowledge pages and other people is
 | Tool call previews, tool results, terminal output, job logs | plain text (`textContent`) in monospaced blocks; ANSI colour codes are converted to class names by our own parser or stripped; no HTML interpretation |
 | File names, ids, error messages | text interpolation only |
 | Diffs | CodeMirror renders text into its own DOM; content is never interpreted as HTML |
-| Artifacts | downloaded with `Content-Disposition: attachment` from a pre-signed URL; HTML and SVG artifacts are never rendered inline |
+| Artifacts | downloaded with `Content-Disposition: attachment` from an authenticated hub handle; HTML and SVG artifacts are never rendered inline |
 
 Content Security Policy, set by whatever serves `index.html`:
 

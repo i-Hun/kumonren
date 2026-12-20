@@ -50,9 +50,11 @@ three gaps:
    `Authorizer` on current data, and checks the approval binding: `operation_key`, `params_hash`,
    `request_version` and deadline ([ADR-0034](0034-approval-card-and-scopes.md)). It returns a 30 s
    single-use mutation grant bound to the key and hash.
-8. **Operation keys.** `kumoren-runtime` assigns `opk_…` before the first attempt and persists it
-   with the step state. `(subject, operation_key)` is unique with a parameters hash. Retries reuse
-   the key. A different hash under the same key is `operation_key_conflict`.
+8. **Operation keys.** A trusted wrapper in `kumoren-runtime` assigns `opk_…` before the first
+   attempt and persists it with the step state and the canonical final arguments digest. A model
+   call id alone is not a key, and one effectful call per invocation is the limit.
+   `(subject, operation_key)` is unique with a parameters hash. Retries reuse the key. A different
+   hash under the same key is `operation_key_conflict`.
 9. **Reconciliation by idempotency class.** Each mutating tool declares a class. `keyed` and
    `natural` tools are retried with the same key, at most 3 times. A `reconcilable` tool is probed,
    never retried blindly. A `none` tool goes to a human reconciliation card. After failover, the
@@ -83,7 +85,9 @@ through 4.15.
 - Installs behind a transaction-mode pooler need a second, direct database endpoint. The preflight
   and the installation chapter say so, and the error message names the setting.
 - Failover has a bounded gap. New turns are dispatched within about 30 s of losing the leader, and
-  in-flight turns of the old epoch end as `lost` and are recovered from their last checkpoint.
+  in-flight turns of the old epoch end as `lost` with the attempt marked `interrupted`. A single
+  recovery from the last checkpoint happens only after reconciliation gives every operation a known
+  final state; an unknown effect waits for reconciliation or a human, and nothing is replayed blind.
 - Every mutation costs one extra round trip from the gateway to the hub, measured in the
   performance chapter. Reads stay local.
 - Tool authors must declare an idempotency class. Undeclared tools are treated as `none`, which
@@ -106,6 +110,9 @@ through 4.15.
   upstream receives nothing.
 - In the queue checks of the performance chapter, counted lost and duplicated external actions
   across re-election, subscription recovery and a database break during submit are zero.
+- Kill a pod during a mutating call. The attempt is `interrupted`, the turn is `lost`, and no
+  recovery turn is created while the operation is `unknown`; after reconciliation proves a known
+  outcome, at most one recovery turn runs and the confirmed action is not repeated.
 
 ## Would change it
 

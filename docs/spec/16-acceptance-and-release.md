@@ -30,12 +30,12 @@ be passed for a release whose earlier gate failed.
 
 | Gate | What may happen after it | Blockers that must be closed | Who signs |
 |---|---|---|---|
-| G0 — text acceptance | implementation starts against this specification | B15 (and every chapter's acceptance list written) | project owner |
-| G1 — release candidate | a release candidate is tagged and published as a pre-release | all automated tests of 16.6 green; release kit complete (16.5) | release manager |
-| G2 — real data | an installation may receive real users and real company data | B01–B10 | project owner and security contact of the installing company |
+| G0 — text acceptance | implementation starts against this specification | B15 provenance table and acceptance lists written | project owner |
+| G1 — release candidate | a release candidate is tagged and published as a pre-release | G0 and B15 build checks; all applicable automated tests of 16.6 green with synthetic pilot inputs; release kit complete (16.5) | release manager |
+| G2 — real data | an installation may receive real users and real company data | G1 and B01–B10 | project owner and security contact of the installing company |
 | G3 — pilot cutover | the pilot team switches from its old hub ([chapter 15](15-pilot-and-rollout.md)) | B12, B13, B14, and G2 | pilot lead |
-| G4 — purchase and expansion | hardware is ordered and waves beyond the pilot start | B11, with the capacity report from pilot measurements | platform owner |
-| G5 — general availability | the release is marked stable | G1 plus the independent install scenarios of 16.3 and the upgrade path of 16.4 | release manager |
+| G4 — purchase and expansion | hardware is ordered and waves beyond the pilot start | G3 and B11, with the capacity report from pilot measurements | platform owner |
+| G5 — general availability | the release is marked stable | G4 evidence plus the independent install scenarios of 16.3 and the upgrade path of 16.4 | release manager |
 
 The gate record is a file `release/<version>/gates.yaml` in the release repository with gate, date,
 report links and signer. The admin screen of an installation shows which gates the installed
@@ -52,10 +52,11 @@ or installer fix before G5.
 |---|---|---|---|---|
 | IS-01 | Clean namespace, company services | Kubernetes, external PostgreSQL and S3, company OIDC, offline bundle | namespace `admin` RoleBinding only, after the printed cluster-admin step | the test of [chapter 12](12-installation.md#1214-test-on-a-clean-namespace-without-cluster-admin) passes; first user admitted; no help needed |
 | IS-02 | Pilot options | Kubernetes, bundled Keycloak, bundled CloudNativePG and SeaweedFS, Mattermost | as IS-01 plus the operator step for CloudNativePG | no preflight contact with bundled endpoints; postflight incl. `PO-KC-01` and `PO-MM-01` pass; first agent answers in Mattermost |
-| IS-03 | HA stand | three hub replicas, PostgreSQL with a synchronous standby, versioned object store, two agent node pools | as IS-01 | postflight passes; leader failover test of [chapter 4](04-planes-and-contracts.md#4115-failover-sequence) passes on the installed stand |
+| IS-03 | HA stand | two hub replicas (leader and standby; more than two is rejected in v1, [chapter 12](12-installation.md#125-helm-values-reference)), PostgreSQL with a synchronous standby, versioned object store, two agent node pools | as IS-01 | postflight passes; leader failover test of [chapter 4](04-planes-and-contracts.md#4115-failover-sequence) passes on the installed stand |
 | IS-04 | Air-gapped | no outbound connection at all, company CA, local registry mirror | as IS-01 | bundle verified with cosign offline; embeddings and reranker load from local files; `PO-OUT-01` zero attempts |
 | IS-05 | Single node | Docker Compose profile `trial` on one machine | local user | first result within 15 minutes of starting the download; the trial banner is shown; nothing in the profile claims production readiness |
-| IS-06 | Helm only | as IS-01 using `helm upgrade --install` and `POST /api/v1/admin/checks:run` | as IS-01 | report codes, order and results identical to IS-01 |
+| IS-06 | Helm only | as IS-01 using the chart client check (12.6), then `helm upgrade --install` and `POST /api/v1/admin/checks:run` | as IS-01 | report codes, order and results identical to IS-01 |
+| IS-06a | Identity split | repeat IS-01/02/06 with unprivileged default SA | remove installer Job creation, then separately remove probe report patch | each fails before release workloads; identify subject, namespace, resource and verb; no credential copied to the Job |
 | IS-07 | Negative installs | variants of [chapter 12](12-installation.md#1214-test-on-a-clean-namespace-without-cluster-admin) item 5 | as IS-01 | each variant stops with its documented error code before creating the affected objects |
 | IS-08 | Restore elsewhere | new cluster, only the values file and `backup.target` | as IS-01 plus the KMS unwrap grant | `kumoren restore` and the drill of [chapter 13](13-operations-and-recovery.md#139-isolated-restore-drill) pass; measured RPO and RTO recorded |
 
@@ -73,9 +74,9 @@ Rules:
 
 ### 16.4.1 Versioning
 
-Releases follow semantic versioning: `MAJOR.MINOR.PATCH`. Every Kumoren repository (hub,
-`kumoren-ui`, `kumoren-runtime`, chart, installer) is released together under one version and one
-release manifest. The supported upgrade path is from `R−1` (previous minor) and from the minors
+Releases follow semantic versioning: `MAJOR.MINOR.PATCH`. Components publish independently. A distribution version pins their exact versions
+and digests in `compatibility.yaml` and the signed release manifest (18.8); an independent
+patch does not change an installed set or bypass distribution tests. The supported upgrade path is from `R−1` (previous minor) and from the minors
 listed in the release notes ([chapter 13](13-operations-and-recovery.md#133-upgrade)). Public
 contracts follow [chapter 4](04-planes-and-contracts.md#410-versioning-and-compatibility): a
 breaking change in API v1 is a new major version of the contract, not of the release alone.
@@ -187,6 +188,17 @@ publication; nothing already pushed is marked as a release until the last step s
 
 ## 16.6 Test levels
 
+G1 includes all four [upstream boundary tests](upstream-boundaries.md) against the actual
+pinned images. Archive the manifests, negative traces and counters. Static source checks and
+simulated Hermes runs alone cannot satisfy this gate.
+
+For initial v1, G1 uses versioned synthetic workspace sizes and turn rates and tests the
+pilot report collector on fixtures. These are not pilot observations. G2 permits controlled
+real-data onboarding, not cutover. After G3 collect four weeks of TP-SC-01, repeat TP-SC-02/03
+and dependent loads on HA with those inputs and sign off the capacity report for G4.
+G5 needs all §14.9 results, not hardware purchase or expansion itself. A changed candidate
+invalidates affected evidence; rerun those checks before promotion.
+
 | Level | What | Where | When |
 |---|---|---|---|
 | Unit and property | modules of hub, runtime, UI | CI | every change |
@@ -210,9 +222,9 @@ passes on the release candidate. "Gate" is the gate of 16.2 at which the row mus
 | Blocker | Problem (short) | Closed in | ADR | Test (identifier and pass criterion) | Gate |
 |---|---|---|---|---|---|
 | B01 | revoking access did not stop background work | [5.6](05-identity-and-security.md#56-idpstatus-adapter-and-the-background-start-check), [5.7](05-identity-and-security.md#57-revocation), [5.8](05-identity-and-security.md#58-offline-grants-and-schedules), [12.7.3](12-installation.md#1273-idpstatus-disable-test) | [0022](../adr/0022-background-start-check-and-revocation.md) | `AT-B01`: disable a user in the IdP with a schedule, a queued job and a delegated call pending; no background start after the bound of 5.7.2; the agent of a service whose owner is revoked becomes `suspended`; install with an IdP that keeps refresh tokens gives `adapter_does_not_detect_disable` | G2 |
-| B02 | no delegation v1; a plain team call changed the payer | [7.4](07-team-agents-and-tasks.md#74-synchronous-delegation-closes-b02), [7.5](07-team-agents-and-tasks.md#75-audit-of-delegation-chains) | [0023](../adr/0023-synchronous-delegation-v1.md) | `AT-B02`: a call to a team agent is billed to the caller's budget, depth and fan-out limits hold, the chain is audited end to end; a call without the delegation contract is refused; at both hops use disjoint audiences and verify zero text, links or attachments in thread, web and DM, including to the caller | G2 |
+| B02 | no delegation v1; a plain team call changed the payer | [7.4](07-team-agents-and-tasks.md#74-synchronous-delegation-closes-b02), [7.5](07-team-agents-and-tasks.md#75-audit-of-delegation-chains) | [0023](../adr/0023-synchronous-delegation-v1.md) | Mockup 08: compare adjacent granted sets for tools and audience; neither grows. `AT-B02`: a call to a team agent is billed to the caller's budget, depth and fan-out limits hold, the chain is audited end to end; a call without the delegation contract is refused; at both hops use disjoint audiences and verify zero text, links or attachments in thread, web and DM, including to the caller | G2 |
 | B03 | shared experience bypassed the single steward | [8.5](08-memory-and-knowledge.md#85-team-agent-private-working-state-ta-closes-b03), [8.6.3](08-memory-and-knowledge.md#863-beforeafter-visibility-b03-test) | [0024](../adr/0024-private-team-agent-state-single-steward.md) | `AT-B03`: the before/after visibility test of 8.6.3; nothing reaches `t:` without the steward; `TP-AC-05` no caller context reaches another caller | G2 |
-| B04 | ACL revocation did not reach copies | [8.4](08-memory-and-knowledge.md#84-acl-model-and-derived-data-closes-b04) | [0024](../adr/0024-private-team-agent-state-single-steward.md) | `AT-B04` = `TP-AC-02`, `TP-AC-03`: summaries carry the intersection of source ACLs; after group removal the derived items are invisible, also after sleep/restore; publish unchanged while all qualify, revoke only the source group or disconnect the source: no search hits, recall or export even with warm cache and pre-revocation backup restore | G2 |
+| B04 | ACL revocation did not reach copies | [8.4](08-memory-and-knowledge.md#84-acl-model-and-derived-data-closes-b04) | [0024](../adr/0024-private-team-agent-state-single-steward.md) | `AT-B04` = `TP-AC-02`, `TP-AC-03`: summaries carry the intersection of source ACLs; after group removal the derived items are invisible, also after sleep/restore; publish unchanged while all qualify, revoke only the source group or disconnect the source: no search hits, recall or export even with warm cache and pre-revocation backup restore; issue links before revocation and deny first GET, retry and range before expiry (zero bytes); eligible control succeeds | G2 |
 | B05 | terminal boundary undefined at file level | [6.3](06-hermes-lifecycle.md#63-agent-and-terminal-boundary-closes-b05) | [0025](../adr/0025-terminal-file-boundary.md) | `AT-B05`: the terminal cannot read or write the agent's configuration, secrets or other users' paths; symbolic link and path escape attempts are refused | G2 |
 | B06 | no safe leader switch | [4.11](04-planes-and-contracts.md#411-hub-leadership-and-sessions), [4.12](04-planes-and-contracts.md#412-epoch-checked-mutations), [4.13](04-planes-and-contracts.md#413-operation-keys), [4.14](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome) | [0026](../adr/0026-hub-leadership-sessions-epoch.md) | `AT-B06` = `TP-Q-06`: 50 kills and freezes of the leader under load; zero duplicated dispatches or external actions; stale epochs fenced | G2 |
 | B07 | a fast job could finish before its checkpoint | [10.14](10-models-and-compute.md#1014-job--checkpoint-join-b07) | [0027](../adr/0027-job-checkpoint-join-one-database.md) | `AT-B07`: a job that completes in under 100 ms is joined to its `pending_job` checkpoint in 1,000 runs; `TP-Q-05` zero lost jobs when the database breaks between insert and commit | G2 |
@@ -223,7 +235,7 @@ passes on the release candidate. "Gate" is the gate of 16.2 at which the row mus
 | B12 | clean install depended on services not yet installed | [12.4](12-installation.md#124-cluster-admin-step-once-before-the-install), [12.6](12-installation.md#126-preflight-external-before-install), [12.7](12-installation.md#127-postflight-in-cluster-after-install), [12.14](12-installation.md#1214-test-on-a-clean-namespace-without-cluster-admin) | [0032](../adr/0032-install-checks-split-oidc-default.md) | `AT-B12` = IS-01, IS-06, IS-07: clean namespace install without cluster-admin; no in-cluster check in preflight; identical CLI and Helm reports; IS-02 checks bundled probes after provisioning and rejects split hub/Oban databases | G3 |
 | B13 | pilot without cutover risked double sending | [15.3](15-pilot-and-rollout.md#153-inventory)–[15.7](15-pilot-and-rollout.md#157-stop-and-rollback) | [0033](../adr/0033-pilot-cutover-and-rollback.md) | `AT-B13`: acceptance items 1–10 of [15.11](15-pilot-and-rollout.md#1511-acceptance): rehearsal with zero egress, double-replayed events answered once, no interval with two senders, rollback rehearsed with a complete performed-action list | G3 |
 | B14 | approval scope ambiguous | [5.9](05-identity-and-security.md#59-approvals), [5.10](05-identity-and-security.md#510-managed-grants-always) | [0034](../adr/0034-approval-card-and-scopes.md) | `AT-B14`: the same card in web and Mattermost; `TP-AC-06` a changed argument gives `approval_stale`; `always` only as a managed grant with a second person; approval is never task acceptance; supersede pending v1 with changed SQL v2, replay both old buttons: `approval_stale`, zero executions; only one current answer wins | G3 |
-| B15 | no verifiable borrowing boundary | [3.1](03-components.md#31-provenance-modes), [3.2](03-components.md#32-full-provenance-table), [3.5](03-components.md#35-licence-policy-and-supply-chain) | [0035](../adr/0035-provenance-modes.md) | `AT-B15`: every component row has mode, URL and licence; CI similarity and header checks pass on idea-derived modules; clean build without closed packages; NOTICE matches the SBOM (16.5.1) | G0 |
+| B15 | no verifiable borrowing boundary | [3.1](03-components.md#31-provenance-modes), [3.2](03-components.md#32-full-provenance-table), [3.5](03-components.md#35-licence-policy-and-supply-chain) | [0035](../adr/0035-provenance-modes.md) | `AT-B15`: every component row has mode, URL and licence; CI similarity and header checks pass on idea-derived modules; clean build without closed packages; NOTICE matches the SBOM (16.5.1) | G0 text; G1 build |
 
 Rules for the matrix:
 
@@ -281,5 +293,5 @@ digests; the vulnerability assessments; and the open items with owners.
   referenced in the blocker matrix.
 - [ADR-0031](../adr/0031-capacity-sizing.md) — capacity sizing (B11).
 - [ADR-0033](../adr/0033-pilot-cutover-and-rollback.md) — pilot cutover and rollback (B13).
-- [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md) — `kumoren-ui` is released with the hub under one
-  version.
+- [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md) — `kumoren-ui` and the hub release independently;
+  the distribution pins a compatible pair.

@@ -21,6 +21,15 @@ workspace, so the earlier "Hermes as a library behind a storage adapter"
 rewrite of its file model is no longer needed.
 
 ## Decision
+- Use a version-pinned Python embedding, not a fork or a portable call stack.
+  The [upstream experiment](../spec/hermes-probe.md) shows why: native waits are
+  process-local and an unanswered call may be repaired on resume. Reject mixed or parallel effect batches. Persist the
+  accepted assistant message, stable operation keys and pending state **before**
+  dispatch. Only the gateway executes an approved effect. A fresh invocation
+  receives completed history with matched results; unknown outcomes require
+  reconciliation, not another dispatch. The hub and gateways enforce the ledger
+  and model claim, not optional hooks. Re-run the probes and adapter tests on
+  each release candidate; an unverified build cannot ship.
 - v1 runs **upstream Hermes (Python)** in the agent pod, tracking releases.
   Our Python code is a thin package, `kumoren-runtime`: a channel adapter that
   takes turns from the hub, configuration that points models at the model
@@ -29,7 +38,7 @@ rewrite of its file model is no longer needed.
 - Changes Hermes needs go upstream first; a fork carries only what upstream
   rejects, with a rebase per release gated by evals (section 9).
 - The runtime contract (turn intake, events, checkpoints, job tools) is
-  versioned and runtime-neutral, so a **Gleam agent loop** can be added later as
+  versioned and runtime-neutral, so a **Elixir agent loop** can be added later as
   a second runtime and compared on the same eval suites.
 
 ## Rejected
@@ -43,8 +52,8 @@ rewrite of its file model is no longer needed.
   with a storage API, a larger change than a fork.
 
 ## Consequences
-- Two languages of our own: Gleam (hub, runner, UI) and a thin layer of Python.
+- Elixir for the hub, Vue/Nuxt with TypeScript for the UI, Python for the adapter.
 - Hermes quality and speed of change are inherited, including its bugs.
 - Would change it: upstream turning away from the features we rely on, fork
-  debt larger than one person-week per release, or a Gleam loop that passes the
+  debt larger than one person-week per release, or an Elixir loop that passes the
   same evals at lower cost.

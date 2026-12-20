@@ -34,7 +34,7 @@ rights they use, and who pays.
 | Property | Personal agent | Team agent | Service agent |
 |---|---|---|---|
 | Belongs to | one user | one team | one team |
-| Accountable owner | the user | a team admin named on the agent | a human named on the agent (B01: owner revoked → agent `suspended` until a new owner is assigned) |
+| Accountable owner | the user | the team itself; a required accountable admin contact has no implicit grant | a human named on the agent (B01: owner revoked → agent `suspended` until a new owner is assigned) |
 | Who may start a conversation | the user only | members of the team and principals the team admin grants `agent.call` | nobody interactively by default; schedules, webhooks, task runs and delegated calls |
 | Principal of a turn | the user | the human who sent the input (or who started the run) | the human caller for a delegated call or a run started by a human; the service principal (`act.kind = service_agent`) for its own schedules and webhooks |
 | Rights of a turn | the user's current rights ∩ agent profile | caller's current rights ∩ agent profile | as row above; for its own schedules: service principal grants ∩ owner's current rights |
@@ -55,10 +55,16 @@ Rules common to team and service agents:
    principal, at most `agent.queue_max_per_principal`, default 3, waiting inputs per principal).
 3. **Sessions are per conversation.** A team agent keeps one Hermes session per conversation
    (web chat, Mattermost thread, task run or delegated call); it never mixes the history of two
-   principals in one session. Private working state lives in `ta:` keyed by the caller context and
-   is never served to another user ([chapter 8](08-memory-and-knowledge.md)).
+   principals in one session. A Mattermost thread is a shared surface, but its conversation key
+   includes the linked human ([7.8.2](#782-threads-conversations-and-addressing)). Private working
+   state lives in `ta:` keyed by the caller context and is never served to another user
+   ([chapter 8](08-memory-and-knowledge.md)).
 4. **Profile changes apply between turns.** A changed profile (prompt, skills, tools, delegation
    policy) is versioned; the running turn finishes with the version it started with.
+5. **Team ownership.** A team agent belongs to its team, not to its accountable admin contact.
+   The contact receives notices and is checked for the admin role on team grants, but has no
+   implicit grant to data, tools, approvals, memory or budget. Losing the role requires naming
+   another team admin and does not orphan the agent.
 
 ### 7.2.1 Agent record
 
@@ -67,7 +73,8 @@ Rules common to team and service agents:
 | `agent_id` | `agt_…` | identifier |
 | `kind` | `personal`, `team`, `service` | |
 | `team_id` | `team_…` or null | null for personal |
-| `owner_principal` | principal | accountable human |
+| `owner_principal` | principal or null | accountable human for personal and service agents; null for a team agent |
+| `accountable_admin_principal` | principal or null | required for a team agent: the admin contact that receives notices and is checked for team grants; no implicit grant. Null for personal and service agents |
 | `name`, `description` | strings | `description` is what other agents see when they choose a delegation target |
 | `profile_version` | integer | prompt, skills, tool profile, model policy |
 | `runtime_pin` | digest or null | team pin, [chapter 6](06-hermes-lifecycle.md#68-runtime-rollout) |
@@ -82,36 +89,44 @@ Rules common to team and service agents:
 
 **Screen 06 — Agents.** *Role:* every signed-in user sees the agents they may use; team admins see
 all agents of their teams; platform admins see all agents with runtime details. *Shows:* name,
-kind (personal, team, service), owner, lifecycle state (sleeping, waking, awake, working, error,
-suspended), Hermes and runtime versions, last turn time, monthly cost; filters by kind, state and
-team. *Actions:* open chat, wake, open delegation chains of the agent, open runtime rollout
-(admins), assign a new owner to a suspended service agent (team admin). *API calls:*
+kind (personal, team, service), owner (team ownership plus the required accountable admin contact
+for a team agent), lifecycle state (sleeping, waking, awake, working, error, suspended), Hermes and
+runtime versions, last turn time, monthly cost; filters by kind, state and team. *Actions:* open
+chat, wake, open delegation chains of the agent, open runtime rollout (admins), assign a new owner
+to a suspended service agent, change the accountable admin contact for a team agent (team admin).
+*API calls:*
 `GET /api/v1/agents?team_id=&kind=&state=&after=` (list),
 `GET /api/v1/agents/{agent_id}/runtime` (state and versions, [chapter 6](06-hermes-lifecycle.md#673-lifecycle-endpoints)),
 `POST /api/v1/agents/{agent_id}:wake`,
-`PUT /api/v1/agents/{agent_id}/owner` with `expected_version`,
+`PUT /api/v1/agents/{agent_id}/owner` with `expected_version` (service agents),
+`PUT /api/v1/agents/{agent_id}/accountable-admin` with `expected_version` (team agents),
 `GET /api/v1/delegation/chains?agent_id=` (link to screen 08). Live state arrives on the UI
 event socket (topic `team:{id}`, [chapter 17](17-web-ui.md#175-event-stream)); a reconnect re-reads the list, it does not replay stale events. *States:* **loading** —
 skeleton rows, filter bar active; **empty** — "no agents match the filters" with a clear-filters
-action; **error/denied** — a member trying to change an owner gets `403 forbidden` with the role
+action; **error/denied** — a member trying to change an owner or accountable admin contact gets
+`403 forbidden` with the role
 that may do it, and the table stays readable; a registry read failure shows the last list with its
-timestamp and disables actions; **recovery** — after a new owner is assigned, the suspended agent
-returns to `asleep` and the next message wakes it; the audit event id is shown.
+timestamp and disables actions; **recovery** — after a new service owner is assigned, the suspended
+agent returns to `asleep` and the next message wakes it; changing the accountable admin contact of a
+team agent does not suspend it. The audit event id is shown.
 
 ![Team and service agent settings](mockups/07-team.png)
 
 **Screen 07 — Team and service agent settings.** *Role:* team admin edits; members and the
-steward read. *Shows:* team owner, members (read from IdP groups; an admin cannot add membership,
-only roles inside the team such as steward), the single steward
+steward read. *Shows:* the team (owner of the agent) and the required accountable admin contact,
+members (read from IdP groups; an admin cannot add membership, only roles inside the team such as
+steward), the single steward
 ([chapter 8](08-memory-and-knowledge.md)), agent profile (prompt summary, pinned skills), allowed
 tools with scope and approval requirement, data scopes (memory banks, knowledge spaces, object
 prefixes), delegation policy (who may call, allowed targets, maximum depth shown as the platform
 constant 2, "no personal agents" shown as fixed), monthly budget (soft limit, hard limit, alert
-threshold). *Actions:* change owner, assign steward, pin or unpin skills, change tool scopes and
-approval mode, edit delegation policy, edit budget, save or discard. *API calls:*
+threshold). *Actions:* change accountable admin contact, assign steward, pin or unpin skills,
+change tool scopes and approval mode, edit delegation policy, edit budget, save or discard. *API
+calls:*
 `GET /api/v1/teams/{team_id}` (members, roles, steward),
 `GET /api/v1/agents/{agent_id}/profile`,
 `PUT /api/v1/agents/{agent_id}/profile` (`expected_version`, `Idempotency-Key`),
+`PUT /api/v1/agents/{agent_id}/accountable-admin` (`expected_version`),
 `PUT /api/v1/agents/{agent_id}/delegation-policy`,
 `PUT /api/v1/teams/{team_id}/budget`,
 `PUT /api/v1/teams/{team_id}/steward`. Every save goes through the `Authorizer` and the
@@ -491,12 +506,17 @@ because identity, approvals and audit belong to the hub.
 
 | Where | Addressed by | Agent | Conversation |
 |---|---|---|---|
-| DM with the bot | any message | the user's personal agent (or `/kumoren ask <agent>` for a team agent) | one per thread root; a new top-level DM post starts a new conversation |
-| Channel bound to a team agent | `@kumoren` mention | the bound team agent | the thread of the mention |
-| Any channel the bot is in | `@kumoren <agent-name>` or `/kumoren ask <agent-name>` | the named team agent | the thread |
+| DM with the bot | any message | the user's personal agent (or `/kumoren ask <agent>` for a team agent) | one per (thread root, linked human); a new top-level DM post starts a new conversation for that human |
+| Channel bound to a team agent | `@kumoren` mention | the bound team agent | one per (thread root, linked human) |
+| Any channel the bot is in | `@kumoren <agent-name>` or `/kumoren ask <agent-name>` | the named team agent | one per (thread root, linked human) |
 
-- **Thread = conversation.** The root post id maps to one Hermes session of the agent; replies in
-  the thread continue it. Each turn's principal is the author of the post that triggered it.
+- **Thread is a shared surface, not a conversation key.** A thread may contain several linked
+  humans. The conversation key is `(installation, team, channel, thread root, agent, linked
+  human)`; a DM uses the same shape with a null team and the DM channel. Each linked human gets
+  their own Hermes session and history. A reply by another human continues that human's own
+  conversation; histories are never merged. An unlinked author starts nothing. The shared thread
+  carries the addressed post and audience-checked answers only. Each turn's principal is the
+  author of the post that triggered it.
 - **Personal agents answer only in DM** and in the web UI; a mention of a personal agent in a
   channel is refused with an ephemeral explanation.
 - **Answer audience.** Resolve omitted settings before intersection, never afterwards. Bind the
@@ -511,7 +531,7 @@ because identity, approvals and audit belong to the hub.
 - **Streaming:** the adapter posts a placeholder and edits it (`PUT /api/v4/posts/{post_id}/patch`)
   at most every 1.5 s, then a final edit with the answer, tool-call summaries, cost of the turn and
   a link to the full turn in the web UI. Answers longer than the post limit continue in follow-up
-  posts. Files are uploaded only if the artifact's audience allows; otherwise a hub link is posted.
+  posts. Apply the same audience check to every edit, follow-up and link. For protected files send only a reader-checked hub link, never a copy. An empty audience gets neither.
 - **Stop:** `/kumoren stop` in a thread or the Stop button on the placeholder cancels the running
   turn (and its delegation chain).
 
@@ -598,6 +618,12 @@ Slash commands: `/kumoren link`, `/kumoren agents`, `/kumoren ask <agent> <text>
 14. A Mattermost WebSocket disconnect for 5 minutes loses no message and duplicates none (catch-up
     by `since`, dedup by post id).
 15. An unlinked Mattermost user cannot cause any turn to run.
+16. Two linked humans post in the same Mattermost thread to the same team agent. Each answer uses
+    that human's own session, and neither history, private working state, nor principal leaks to
+    the other. A third unlinked author causes no turn.
+17. A team agent has no personal owner. Its required accountable admin contact gets no implicit
+    data, tool, approval, memory or budget grant; losing the contact's admin role requires naming
+    another admin and does not orphan the agent.
 
 ## 7.11 Decision records
 

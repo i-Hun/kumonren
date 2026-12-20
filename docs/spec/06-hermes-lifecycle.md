@@ -13,7 +13,7 @@ checks.
 | Building block | Provenance | What we take / write |
 |---|---|---|
 | Hermes Agent | adopt+extend — https://github.com/NousResearch/hermes-agent | upstream Python agent, version pinned per runtime image; extended only through its public extension points (terminal backend, memory provider, channel/gateway adapter, config file) |
-| `kumoren-runtime` | own, no reference | the thin Python package in the `agent` container: turn intake, terminal backend, snapshotter, restore, config rendering |
+| `kumoren-runtime` | own, no reference | the thin Python package in the `agent` container: turn intake, trusted tool wrappers, external step supervisor, terminal backend, snapshotter, restore, config rendering |
 | `kumoren-exec` (command server in the `terminal` container) | own, no reference | a small process that runs commands sent by the terminal backend over a Unix socket |
 | Sleep / wake of per-user servers | idea — https://github.com/jupyterhub/jupyterhub (idle culler, spawner) and https://github.com/coder/coder (autostop, template versions) | the model of a per-user server that is stopped when idle and restarted from durable state; our code |
 | "Restart only when idle" | idea — https://github.com/TelegramMessenger/Dictator | configuration and runtime changes applied only between turns; our code |
@@ -25,6 +25,21 @@ The pod driver, the snapshot manifest, the generation counter, the resume contra
 rollout pin are **own, no reference**. Rejected platforms and their comparison are in
 [references.md](../references.md); they are not repeated here.
 
+**Measured upstream and required adapter.** The pinned upstream is Hermes Agent v1.0.0
+(`2e0157dd…`, [hermes-probe.md](hermes-probe.md)). The probe measured that unchanged upstream can
+persist an unanswered tool call, expose its arguments in `pre_tool_call`, and consume an externally
+supplied result as history for a **new turn**. It did not find native stack suspension, a durable
+paused invocation, an execution fence or model-policy enforcement. The contract in 6.7 is therefore
+a requirement for `kumoren-runtime`, not observed upstream behaviour. A version-pinned Python
+embedding without modifying upstream is allowed; no native stack suspension is assumed.
+
+The supervisor opens a dedicated MCP connection per turn credential. Close it on refresh,
+revocation or turn end, reconnect with the new header and reject stale handles. Never share
+an authenticated transport between actors. The rendered, read-only profile sets `updates.check`
+to false, `plugins.auto_update_check_hours` to zero and `plugins.auto_apply` to false. Disable
+unused auxiliary tasks; pin the others to the claimed model with no alternative keys or chain.
+Network policy denies direct provider, updater and plugin catalog egress.
+
 ## 6.2 Pod composition
 
 Every personal, team and service agent has at most one agent pod at a time. The pod is created
@@ -34,7 +49,7 @@ no user, team admin or agent can supply pod-spec fields.
 
 | Container | Image | Runs | User | Holds |
 |---|---|---|---|---|
-| `restore` (init) | runtime image | downloads and verifies the snapshot, unpacks it, renders the profile | uid 10000 | presigned GET URLs for one generation, valid 5 minutes |
+| `restore` (init) | runtime image | downloads and verifies the snapshot, unpacks it, renders the profile | uid 10000 | scoped restore handles for one generation, valid 5 minutes |
 | `agent` | runtime image (Hermes + `kumoren-runtime`) | the Hermes reasoning loop, file tools, memory provider, snapshotter | uid 10001 | pod credential, turn token (in memory only) |
 | `terminal` | terminal image (shell, `git`, language toolchains, `kumoren-exec`) | light commands sent by the terminal backend | uid 10002 | nothing secret |
 
@@ -56,6 +71,9 @@ Fixed properties of the pod spec:
   `terminal`; authentication and the absence of listening sockets are (6.3).
 - Liveness and readiness of `agent` are `exec` probes, not HTTP probes, because `agent` must not
   listen on any TCP port.
+- Hermes runs unchanged. Effectful tools are reachable only through trusted wrappers in
+  `kumoren-runtime`; the supervisor outside Hermes gates each step. At most one effectful call is
+  permitted per invocation, and a mixed or parallel batch is refused before any dispatch.
 
 ## 6.3 Agent and terminal boundary (closes B05)
 
@@ -161,7 +179,8 @@ Start sequence:
 2. The hub resolves the runtime image: the team pin if the agent's team has one, else the
    global image; for an agent whose `home` was last written by a newer Hermes see 6.8.4.
 3. The hub reads the agent's **head pointer** (generation `G`, manifest digest) and issues
-   presigned GET URLs for the manifest and both archives it names.
+   five-minute handles for the manifest and both archives. Protected reads use chapter 8's
+   authenticated download gate; only source-independent internal objects use presigned GETs.
 4. The pod is created with labels `kumoren.dev/agent`, `kumoren.dev/generation=G`,
    `kumoren.dev/runtime`, and the hub epoch as an annotation.
 5. `restore` downloads, verifies and unpacks (6.3.3), fetches shared skill bundles by digest,
@@ -219,7 +238,7 @@ Transitions (the session actor is the only writer; every transition checks the h
 | `saving` | upload or commit fails 3 times | — | `save_failed` | keep pod; alert; retry every 5 min up to `snapshot.retry_window` (30 min) |
 | `save_failed` | commit succeeds | — | `asleep` | delete pod |
 | `save_failed` | retry window over | — | `save_failed` | pod kept; admin decides: retry, export from pod, or force delete (explicit data loss, audited) |
-| any | pod lost (node failure, OOM kill) | — | `asleep` | turn in flight marked `interrupted`; head pointer unchanged; UI shows what was not saved |
+| any | pod lost (node failure, OOM kill) | — | `asleep` | turn `lost`, attempt `interrupted`; head pointer unchanged; outstanding effects reconciled; no automatic replay; UI shows what was not saved |
 | any | agent disabled or owner revoked | — | `suspended` | drain if awake |
 | any | agent deleted | — | `deleted` | drain without save, purge chain |
 
@@ -345,13 +364,29 @@ envelopes, error format and compatibility rules are owned by
 
 ### 6.7.1 Checkpoints
 
-A turn that cannot finish without an outside event ends with a `checkpoint` event of one of
-three kinds: `pending_approval` (an approval card is open), `pending_job` (a compute job was
-submitted and not awaited inline), `pending_call` (a delegated call to a team or service agent
-is running, chapter 7). At the checkpoint the runtime commits a `home` generation; the
-checkpoint record stores `checkpoint_id`, `turn_id`, `kind`, `tool_call_id`, the generation, the
-operation key of the pending external action and its deadline. Nothing holds a pod, a turn or a
-token while waiting; the agent may sleep.
+A turn yields only through a trusted runtime wrapper; the upstream has no native in-call
+suspension (6.1). The external supervisor in `kumoren-runtime` gates each step and the wrapper:
+
+1. checks the whole assistant response before fan-out; `pre_tool_call` is only a signal, not
+   enforcement. The supervisor denies model and tool egress without a matching permit even if
+   the hook fails open. It rejects a batch that is mixed or
+   parallel, and permits **one effectful call per invocation**;
+2. binds the `operation_key` to the agent, session, original turn, call id/ordinal, tool, authority
+   and the canonical final arguments digest; a missing binding, a missing key or changed arguments
+   must not execute;
+3. proposes `pending_approval`, `pending_job` or `pending_call`, stops further tool dispatch and
+   model calls, stores the canonical versioned pre-result transcript plus the outstanding call
+   identity, key, deadline and checkpoint, commits the `home` generation, and then terminates the
+   isolated invocation after the checkpoint is durably acknowledged. This happens before any
+   further dispatch.
+
+A checkpoint record stores `checkpoint_id`, `turn_id`, `kind`, `tool_call_id`, the generation,
+`pre_result_ref`, `continuation_marker`, the operation key and its deadline. Process
+death is not a checkpoint protocol. If ending the turn creates a placeholder answer, that
+placeholder is not authoritative: keep the pre-result prefix separate and never append a second
+answer behind an error and call it a resume. If true in-call suspension becomes mandatory, require
+an upstream API; do not infer it from this adapter. Any route that cannot prove a clean yield is
+blocked for effectful calls.
 
 ### 6.7.2 Continuation turn
 
@@ -359,7 +394,8 @@ When the event arrives (approval answered, `job.finished`, call answered, or the
 passes), the hub enqueues exactly one continuation for the checkpoint (unique on
 `checkpoint_id`, see [chapter 10](10-models-and-compute.md) for the job join), wakes the agent if
 needed, and returns it from `POST /v1/turns:next` (wire form in
-[chapter 4](04-planes-and-contracts.md#45-runtime-api-v1)):
+[chapter 4](04-planes-and-contracts.md#45-runtime-api-v1)). The continuation is a **new isolated
+invocation**, not a restored call stack:
 
 | Field | Meaning |
 |---|---|
@@ -370,10 +406,13 @@ needed, and returns it from `POST /v1/turns:next` (wire form in
 | `expected_generation` | the generation committed at the checkpoint |
 | `turn_token` | fresh token (1–5 min) |
 
-The runtime injects `payload` into the Hermes session as the result of `tool_call_id`
-and lets Hermes continue. Hermes does not re-issue the approved call: the approved call was run
-once, with the parameters the human saw, and only its result returns. A changed argument would
-need a new approval.
+The runtime loads the versioned pre-result transcript, appends an explicitly synthetic
+continuation marker (never user input and never a fabricated human message), and appends
+`payload` as the matched tool result for `tool_call_id` in that new invocation. Hermes does not
+re-issue the call: only the MCP gateway presented the approval to `mutations:authorize` and ran the
+approved parameters once; no new execution happens on resume. A changed argument needs a new
+approval. A fresh model call id does not permit a repeat: the adapter ledger rejects a re-proposal
+for the same operation key or call, and the runtime returns `already_resumed`.
 
 Rules:
 
@@ -388,6 +427,10 @@ Rules:
 - If the checkpoint's Hermes session no longer exists (user reset the session) the continuation
   is recorded as `orphaned`, the outcome is shown in the chat as a system note, and nothing
   runs.
+- The invocation enforces the selected route outside Hermes: main, retry, compression-helper and
+  child requests carry the turn token's `mdl` and go only to the model gateway. Independent
+  fallbacks and unused helpers are disabled. A mismatched actual route fails the turn; a missing
+  selection is refused before dispatch.
 
 ### 6.7.3 Lifecycle endpoints
 
@@ -421,7 +464,7 @@ User and admin side (browser and automation, OIDC session or personal access tok
 | `GET /api/v1/agents/{id}/snapshots` | list of generations with reason, sizes, versions |
 | `POST /api/v1/agents/{id}/snapshots/{generation}:restore` | new generation referencing an old one |
 | `POST /api/v1/agents/{id}/workspace:reset` | reset workspace, keep memory |
-| `GET /api/v1/agents/{id}/workspace:export` | download both archives of the head as one bundle |
+| `GET /api/v1/agents/{id}/workspace:export` | download both archives of the head as one bundle via the protected read gate (chapter 8) |
 | `POST /api/v1/agents/{id}/session:reset` | force reset of a stuck Hermes session |
 
 ## 6.8 Runtime rollout
@@ -433,8 +476,9 @@ User and admin side (browser and automation, OIDC session or personal access tok
 The runtime image is a **hub setting**, not a Helm value: one global image digest plus an
 optional pin per team. A pin is the canary. Agents take a new image only at their next wake;
 an awake agent is never restarted in the middle of a turn
-([ADR-0019](../adr/0019-review-items-and-v1-guards.md)). The hub talks to runtimes of the current
-and the previous `runtime_api` major version (N and N-1).
+([ADR-0019](../adr/0019-review-items-and-v1-guards.md)). The hub of release R talks to runtimes of
+releases R and R−1, that is the current and the previous `runtime_api` minor within one major
+([chapter 4.10](04-planes-and-contracts.md#410-versioning-and-compatibility)).
 
 | Setting | Who sets it | Effect |
 |---|---|---|
@@ -499,7 +543,7 @@ into an older Hermes is unsafe. Therefore every manifest records `hermes_version
 | Object store unavailable at wake | `restore` timeout | `wake_failed: store_unavailable`; triggers requeued with back-off |
 | Object store unavailable at turn end | `snapshots:begin` or upload error | turn result is delivered but marked "not saved"; the next turn end retries; after three consecutive failures new turns are refused until a commit succeeds |
 | Object store unavailable at sleep | upload error | `save_failed`, pod kept |
-| Pod OOM-killed mid-turn | pod watch | turn `interrupted`, retried once from the conversation record if no external action with an operation key was started; otherwise the user is asked |
+| Pod OOM-killed or lost mid-turn | pod watch | turn `lost`, attempt `interrupted`; outstanding operations reconcile; one recovery turn only when every effect has a known final state and the checkpoint is valid; an unknown effect waits for reconciliation or a human; never blind replay |
 | Hub failover during commit | epoch check | the old leader's commit fails; the runtime retries `commit` with the same manifest against the new leader; compare-and-set makes it idempotent |
 | Terminal process ignores SIGTERM | drain timer | SIGKILL after 20 s |
 | `exec.sock` missing | terminal backend | tool call fails `terminal_unavailable`; never falls back to `agent` |
@@ -526,13 +570,18 @@ into an older Hermes is unsafe. Therefore every manifest records `hermes_version
    `save_failed`.
 9. A continuation delivered twice runs once; a continuation against an older restored generation
    is refused with `stale_workspace`.
-10. An approved call resumes with its executed result; changing its arguments in the
-    continuation is impossible.
+10. Only the MCP gateway executes the approved call; the continuation receives its recorded
+    result and cannot execute it again, even under a fresh model call id.
 11. Setting a team pin moves only that team's agents at their next wake; moving the pin back
     returns them; an agent whose `home` was written by a newer `home_format` is held back and
     listed.
 12. 20 parallel wakes with a 1.5 GiB workspace of many files meet p95 ≤ 10 s, measured with full
     restore (no lazy restore).
+13. The wrapper yields by durably acknowledging the checkpoint and ending the isolated
+    invocation; a mixed batch or a second effectful call is refused, and a re-proposal under a
+    fresh model call id returns `already_resumed` without execution.
+14. Main, retry, helper and child model requests carry the selected `mdl`; an auxiliary route or
+    hidden fallback is refused, and a mismatched actual route fails the turn.
 
 ## 6.11 Decision records
 

@@ -38,7 +38,8 @@ test that actually disables a user ([05-identity-and-security.md](../spec/05-ide
      and token endpoint, DNS names, model and tool endpoints, CA bundles, the object store
      (access, versioning, pre-signed URLs), the database (reachability, extensions, roles, direct
      endpoint, PITR), the KMS, Kubernetes permissions and quotas, and the upgrade path. It runs as a
-     `pre-install`/`pre-upgrade` hook Job or as `kumoren preflight`, before any object of the
+     client checks under the installer followed by a dedicated A2b probe Job (chart hook or
+     standalone CLI, [12.6](../spec/12-installation.md#126-preflight-external-before-install)), before any workload of the
      release is created or changed. Apply [12.6](../spec/12-installation.md#126-preflight-external-before-install) per endpoint: bundled targets are `not_applicable`, not waived; test their generated settings in postflight before admission.
    - **Postflight** (`PO-*`) checks objects that only exist after the release: image digests,
      schema versions, leadership, the bundled Keycloak, a probe PVC with the given StorageClass,
@@ -61,7 +62,7 @@ test that actually disables a user ([05-identity-and-security.md](../spec/05-ide
    the same image digest with the same check list and write the same report. The gate is in the
    hub: users are admitted and agent wakes enabled only when the latest postflight for the running
    release digest passed. Installing with `--no-hooks` leaves the hub in `awaiting_checks` until
-   the admin runs the checks.
+   the installer repeats the client check and Helm with hooks enabled.
 6. **The `IdpStatus` disable test is mandatory.** Postflight `PO-IDP-02` disables a test principal
    (through the admin API or by asking the admin), polls `status()` and requires `disabled` or
    `not_found` before `idp.status.disableTest.timeoutS`. Failure is the install error

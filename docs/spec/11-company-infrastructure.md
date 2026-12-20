@@ -114,7 +114,7 @@ can then allow agent pods to reach `runtime` and still deny them `web` admin end
 | O4* | hub pods | OIDC IdP (discovery, token, JWKS, userinfo) | 443 | HTTPS | login, refresh every `session.refreshMinutes`, `IdpStatus` (`oidc_refresh`) | identity team, network team |
 | O5 | hub pods | IdP admin API or company status bridge | 443 | HTTPS (mTLS for `http_webhook`) | `IdpStatus` adapters `keycloak_admin` or `http_webhook` ([05-identity-and-security.md](05-identity-and-security.md#56-idpstatus-adapter-and-the-background-start-check)) | identity team |
 | O6* | hub pods | S3 endpoint | 443 | HTTPS, S3 API | snapshots, artifacts, logs, uploads, skill bundles, knowledge Git store, replay journal, backups | storage team, network team |
-| O7* | agent pods, job pods | S3 endpoint | 443 | HTTPS, **pre-signed URLs only** | upload and download of workspace archives and job inputs and outputs; no S3 credentials in pods | storage team (endpoint reachable from the pod network), network team |
+| O7* | agent pods, job pods | S3 endpoint | 443 | HTTPS, **pre-signed URLs only, one exact object and one method per URL** | exact-object uploads and source-independent exact-object reads; no prefix grant, no listing, no S3 credentials in pods; protected reads go through the hub download gate | storage team (endpoint reachable from the pod network), network team |
 | O8* | bundled CloudNativePG (option) | S3 endpoint | 443 | HTTPS | WAL archive and base backups | storage team |
 | O9 | hub pods | KMS plugin endpoint | 443 or plugin port | HTTPS, mTLS where the KMS supports it | wrap and unwrap of data keys; the KEK never leaves the KMS | security team |
 | O10 | hub pods, gateways, Hindsight | company OTLP collector | 4317 (gRPC) or 4318 (HTTP) | OTLP over TLS | traces and metrics, only when `telemetry.otlp.endpoint` is set | monitoring team |
@@ -300,11 +300,11 @@ PostgreSQL. A separate bucket or location for backups is recommended (`backup.ta
 
 | Prefix | Contents | Written by | Read by |
 |---|---|---|---|
-| `snapshots/` | workspace and `home` archives ([ADR-0028](../adr/0028-workspace-snapshots-two-archives.md)) | agent pods via pre-signed PUT | agent pods via pre-signed GET, hub for export |
-| `artifacts/` | job outputs and logs ([10-models-and-compute.md](10-models-and-compute.md)) | job pods via pre-signed PUT | hub, agent pods via pre-signed GET |
-| `inputs/` | job inputs staged by the hub | hub | job pods via pre-signed GET |
-| `uploads/` | user uploads from web and messenger | hub | hub, agent pods via pre-signed GET |
-| `skills/` | skill bundles | hub | agent pods via pre-signed GET |
+| `snapshots/` | workspace and `home` archives ([ADR-0028](../adr/0028-workspace-snapshots-two-archives.md)) | agent pods via one-object pre-signed PUT | agent pods via hub download gate; direct exact-object GET only when source-independent |
+| `artifacts/` | job outputs and logs ([10-models-and-compute.md](10-models-and-compute.md)) | job pods via one-object pre-signed PUT | hub, agents and jobs via hub download gate; direct exact-object GET only when source-independent |
+| `inputs/` | job inputs staged by the hub | hub | jobs via hub download gate, or direct exact-object GET when source-independent |
+| `uploads/` | user uploads from web and messenger | hub | hub, agents via hub download gate; direct exact-object GET only when source-independent |
+| `skills/` | skill bundles | hub | agent pods via exact-object pre-signed GET (source-independent) |
 | `knowledge/` | Git store of governed pages | hub | hub |
 | `journal/` | replay journal for restore | hub | hub in restore |
 | `backup/` | WAL archive, base backups (bundled database) | database / hub | restore |
@@ -312,11 +312,15 @@ PostgreSQL. A separate bucket or location for backups is recommended (`backup.ta
 
 **Credentials.** Only the hub (and bundled CloudNativePG for `backup/`) hold S3 credentials.
 `objectStore.credentialsSecret` holds one access key with `GetObject`, `PutObject`, `DeleteObject`,
-`ListBucket`, `GetBucketVersioning` and `AbortMultipartUpload`, limited to the bucket or prefix. Pods
-receive pre-signed URLs only: one object key, one method, a short lifetime (default 15 min, at most
-the job deadline). A job grant that would require a prefix-wide credential is not admissible. If
-the store cannot pre-sign multipart uploads for large outputs, the job's output limit is capped at
-the single-PUT size of the store and the job spec is refused above it.
+`ListBucket`, `GetBucketVersioning` and `AbortMultipartUpload`, limited to the bucket or prefix.
+Pods use direct storage only for exact-object uploads and source-independent exact-object reads;
+protected reads use the authenticated hub download gate (chapter 8), where a job presents the
+narrow `job:<job_id>` identity bound to the job, principal, purpose and object version. Each
+storage URL covers exactly one object key and one method, with a short lifetime (default 15 min, at
+most the job deadline); no URL lists, deletes or covers a prefix. A job grant that would require a
+bucket-wide or prefix-wide credential is not admissible. If the store cannot pre-sign multipart
+uploads for large outputs, the job's output limit is capped at the single-PUT size of the store and
+the job spec is refused above it.
 
 **Requirements.**
 
@@ -373,6 +377,7 @@ endpoints are internal. The project's domains are never contacted (`telemetry.ou
 | Identity | Scope | Rights | Created by |
 |---|---|---|---|
 | installer (human or CI) | namespaces `kumoren`, `kumoren-compute` | built-in `admin` ClusterRole bound by a **RoleBinding** in each namespace | cluster team (A2) |
+| `kumoren-preflight` service account | release namespace | get named external Secrets and CA ConfigMap, get/patch the precreated check report only (12.6) | cluster team (A2) |
 | `kumoren-hub` service account | `kumoren` | Role: `pods`, `persistentvolumeclaims`, `secrets` (own labels), `configmaps`, `services`, `events` — create, get, list, watch, delete; `pods/log` get | chart |
 | `kumoren-hub` service account | `kumoren-compute` | Role: `jobs.batch`, `pods`, `pods/log`, `configmaps` (CA copy), `secrets` (job grants) — create, get, list, watch, delete | chart |
 | model gateway, MCP gateway, egress proxy, web, Hindsight | `kumoren` | no Kubernetes API rights; `automountServiceAccountToken: false` | chart |
@@ -531,13 +536,19 @@ What users see and what Kumoren does when a Z7 dependency fails. Error codes are
 6. A wrong `storage.className` or `runtime.runtimeClassName` fails postflight with a message that
    names the class, within the check timeout.
 7. Agent and job pods have no S3 credentials, no database credentials and no provider keys. A scan
-   of their environment and mounted files finds none.
-8. A request from an agent pod to a host outside the allow-list returns `403` from the proxy and
+   of their environment and mounted files finds none. A pre-signed URL works only for its one
+   object key and one method; it cannot list, delete or read another key, and no job receives a
+   bucket or prefix grant.
+8. A protected input, workspace snapshot, artifact or log read through the hub with a
+   `job:<job_id>` identity succeeds only for the bound object version, purpose and principal; the
+   same identity against another object or after revocation receives zero bytes. A direct S3 URL
+   for protected content is refused.
+9. A request from an agent pod to a host outside the allow-list returns `403` from the proxy and
    creates one audit row. A host on the list whose name resolves to a private address not in
    `egress.internalHosts` is refused.
-9. The handover sheet has one owner per required field. Preflight refuses to start with an empty
-   required field.
-10. Each failure in 11.14 is exercised once on the minimal stand (chapter 16), and the observed
+10. The handover sheet has one owner per required field. Preflight refuses to start with an empty
+    required field.
+11. Each failure in 11.14 is exercised once on the minimal stand (chapter 16), and the observed
     behaviour matches the table.
 
 ## 11.16 Open questions

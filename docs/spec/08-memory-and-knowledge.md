@@ -103,7 +103,7 @@ item cannot be readable by anyone who could not read all of its inputs.
 | Derived data | Inputs | Who computes the tags | Where the tags live |
 |---|---|---|---|
 | Personal bank fact retained after a turn | the turn's user input, tool results and recalled items | hub, from the turn's **context tag set** (8.4.3) | provenance record and Hindsight tags |
-| Hindsight observation or mental model | facts with the same `acl_digest` | Hindsight consolidates only within one tag set (enforced by the validator); hub records `derived_from` | provenance record |
+| Hindsight observation or mental model | facts with the same `acl_digest` | hub isolates inputs by ACL and records `derived_from`; no autonomous consolidation | provenance record |
 | Compressed history (Hermes context compression) | the dropped part of the session | `kumoren-runtime` reports the session's context tag set; retain via `on_pre_compress` gets those tags | provenance record; session tag sidecar in `HERMES_HOME` |
 | Session state in `state.db` and `MEMORY.md`/`USER.md` | conversation content | `kumoren-runtime` writes the session tag sidecar `HERMES_HOME/kumoren/acl.json` (one entry per session and per memory file) | inside the `home` archive; its digest in the snapshot manifest |
 | Restored `HERMES_HOME` | the snapshot generation | hub at restore (8.4.5) | manifest |
@@ -178,9 +178,10 @@ the team agent's bank, so the content one member brought into a conversation bec
 other members. That design is replaced.
 
 1. **Caller context.** A caller context `ctx` is derived by the hub as
-   `ctx_<hash(agent_id, principal, scope)>`. The scope is one of: the conversation (web chat or one
-   Mattermost thread), the task run (task id and run id), or the delegated call (`chain_id` and the
-   original caller, [chapter 7](07-team-agents-and-tasks.md)). The bank of that state is
+   `ctx_<hash(agent_id, principal, scope)>`. The scope is one of: the conversation (web chat, or a
+   Mattermost thread as seen by one linked human), the task run (task id and run id), or the
+   delegated call (`chain_id` and the original caller,
+   [chapter 7](07-team-agents-and-tasks.md)). The bank of that state is
    `ta:<agent>/<ctx>`, and every item in it carries the tag `ctx:<ctx>` in addition to the context
    tag set.
 2. **Private per caller context.** The turn token claim `mem` of a team-agent turn contains exactly
@@ -279,9 +280,12 @@ The memory provider's `prefetch` calls `POST /v1/memory:recall`. The hub resolve
 the turn token, queries them in parallel, filters every hit by ACL tags (8.4.4), merges, ranks and
 cuts the result to the budget.
 
-- **Budget per turn:** 1,600 tokens of recall (personal 600, team 600, organisation 400) on top of
-  `MEMORY.md`/`USER.md`. A relevance threshold applies, so "nothing relevant" costs 0 tokens.
-  `reflect` is available only as an explicit tool.
+- **Budget is a cap, not an automatic allocation.** Recall never exceeds 1,600 tokens (personal
+  600, team 600, organisation 400) on top of `MEMORY.md`/`USER.md`. Those are maxima for the banks
+  the turn is allowed to query; a personal turn does not automatically inject the team bank or
+  organisation pages every turn. Team recall is included only when the turn's task scope or agent
+  profile includes it and its ACL passes. A relevance threshold applies, so "nothing relevant"
+  costs 0 tokens. `reflect` is available only as an explicit tool.
 - **Ranking:** governed (`t:`, `o-pages`) above learned (`u:`, `ta:`, `o:`); team above personal
   for team topics; then relevance; then recency.
 - **Citations:** every hit returns `memory_id`, bank, version and a citation URI
@@ -290,6 +294,12 @@ cuts the result to the budget.
 - **Latency:** merged recall p95 ≤ 300 ms. After 800 ms the turn continues without recall and the
   event `memory.recall_skipped` is emitted ([chapter 14](14-performance-and-quality.md)).
 - **Taint:** recalled items with `taint` set mark the turn tainted ([chapter 5](05-identity-and-security.md)).
+
+**Pilot measurement of protected turns.** The pilot records, for every personal turn, whether
+protected context disables memory or skill writes, or forces `no_persist` (8.4.3). It reports the
+numerator (impacted personal turns) and the denominator (all personal turns) over a nonzero
+sample, not just a percentage. If the impacted fraction is ≥ 20 %, ADR-0019 §9 is revisited before
+any expansion of the pilot. The protected-context policy is never weakened to lower the number.
 
 ## 8.8 Memory API
 
@@ -334,7 +344,11 @@ continues.
 
 ## 8.9 Conflicts, staleness and supersession
 
-- **Personal (`u:`).** Hindsight consolidation applies. A correction from the person invalidates the
+- **Personal (`u:`).** The hub may invoke Hindsight on one isolated, freshly
+  authorized source set only. Disable background consolidation: a validator callback is not a
+  security boundary. Skip the run if isolation or full lineage is unavailable. Retain, reflect
+  and consolidation inference require an explicit approved model and a chapter 10 reservation
+  charged to the owning principal; no budget or route means no inference. A correction from the person invalidates the
   old item (`valid_until` = now) and retains the new one with `source_kind: correction`. An
   agent-detected contradiction is shown as two facts with a "conflict" marker until the person
   corrects one.
@@ -385,9 +399,16 @@ artifacts and skill pins ([chapter 2](02-roles-and-journeys.md)). Rules:
   person no longer satisfies are listed by id and reason ("source access lost"), without content.
 - Team (`t:`) and organisation content is not exported as a person's data. Citations in exported
   conversations keep their URIs.
-- The archive manifest carries each entry's `acl_tags`. The archive is encrypted at rest with the
-  installation key, downloadable through a pre-signed URL valid 10 minutes, and deleted after 7
-  days.
+- Encrypt the archive at rest and delete it after seven days. Its manifest binds every entry to
+  immutable source IDs, versions and `acl_tags`. Issue a ten-minute **hub handle**, not an S3 URL.
+- **Protected reads** (also workspace bundles, restores, job inputs, outputs and logs): bind the
+  handle to the caller, purpose and object version. Before every GET, retry or range request the hub
+  authenticates the reader, checks current object rights and rechecks every contributing source
+  under 8.4. Reject a missing manifest, revoked right or unreachable source before sending any
+  bytes of the bundle. Stream through the authenticated API with `Cache-Control: no-store`, never
+  redirect to storage. Workers use their scoped identity and the original principal, not a broader
+  service grant; a job presents `job:<job_id>` bound to that job, principal, purpose and object
+  version. Only proven source-independent internal transfers may use direct presigned GETs.
 - Export is `memory.export`. Exporting another person's data is `memory.read_foreign` break-glass.
 
 ## 8.12 Organisation knowledge layer
@@ -526,6 +547,9 @@ version, and citations are repointed.
    Publish unchanged while all qualify, then remove B from the source group but not the team.
    Search, recall, history, export and restore from a pre-removal backup expose nothing to B.
    Repeat with the source down and a warm cache. An eligible reader succeeds after recovery.
+   Issue two handles before revocation. Read one successfully; revoke, then try the unused handle,
+   retry the first and request a range before expiry. Expect zero bytes for all three, also on
+   source outage and for workspace and job downloads. A different reader cannot reuse either link.
 9. Publish with a stale `expected_version` writes nothing and returns `precondition_failed`; the
    proposal shows `rebase_needed`.
 10. Forget hides a fact immediately, restore within 24 hours brings it back with provenance, and
@@ -536,6 +560,9 @@ version, and citations are repointed.
     reason.
 13. A connector sync that would remove more than 75 % of a domain's snippets is refused.
 14. With Hindsight stopped, chat turns still complete, and recall is reported as skipped.
+15. The pilot report gives impacted personal turns and total personal turns over a nonzero sample,
+    with both numbers. A fraction ≥ 20 % opens the ADR-0019 §9 review before expansion; the
+    protected-context policy is unchanged.
 
 ## 8.16 Decision records
 
@@ -544,4 +571,5 @@ version, and citations are repointed.
 - [ADR-0023: Synchronous delegation v1](../adr/0023-synchronous-delegation-v1.md) — memory dimension of the rights intersection.
 - [ADR-0028: Workspace snapshots: two archives](../adr/0028-workspace-snapshots-two-archives.md) — `home` archive carrying the session tag sidecar.
 - [ADR-0022: Background start check and revocation](../adr/0022-background-start-check-and-revocation.md) — group re-reads that trigger ACL changes.
+- [ADR-0019: Review items and v1 guards](../adr/0019-review-items-and-v1-guards.md) — pod-per-agent premise measured by 8.7.
 - [ADR-0035: Provenance modes for every component](../adr/0035-provenance-modes.md) — labels of 8.1.

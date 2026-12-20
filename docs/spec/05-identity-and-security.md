@@ -163,7 +163,7 @@ used without a live session. A grant never outlives the principal that issued it
 
 | Session | Lifetime | Refresh | On refresh |
 |---|---|---|---|
-| Browser session (cookie, `HttpOnly`, `Secure`, `SameSite=Lax`) | idle 30 min, absolute `auth.session.maxHours` (default 10) | silent OIDC refresh every `auth.session.refreshMinutes` (default 15) | re-read `sub` status and group claims; recompute team roles; push `session.changed` to open UI sockets ([chapter 17](17-web-ui.md#176-sessions-and-authentication)) |
+| Browser session (cookie, `HttpOnly`, `Secure`, `SameSite=Lax`) | idle 30 min, absolute `session.absoluteHours` (default 10) | silent OIDC refresh every `session.refreshMinutes` (default 15) | re-read `sub` status and group claims; recompute team roles; push `session.changed` to open UI sockets ([chapter 17](17-web-ui.md#176-sessions-and-authentication)) |
 | UI event socket (Phoenix Channels) | bound to the browser session | reconnect re-validates the session | state is restored from durable rows by cursor; approvals are not re-sent ([chapter 17](17-web-ui.md#1754-reconnect-without-re-sending-an-approval), [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) slice) |
 | Personal access token (automation) | max 90 days, scoped | none | checked against `IdpStatus` on each use if older than 15 min since last check |
 | Mattermost link | until unlinked or the human is revoked | none | each interactive action re-resolves the linked `(iss, sub)` and runs the same checks as web |
@@ -273,7 +273,7 @@ The flag is re-evaluated by the leader every 5 minutes through `health()`. Three
 failures switch background into deferral (5.6.3). They do not disable background, because the
 adapter worked before.
 
-### 5.6.5 Service agents and owners
+### 5.6.5 Service and team agents: ownership
 
 A service agent has `owner_principal` (a human `(iss, sub)`) and `owner_state`:
 
@@ -286,9 +286,13 @@ A service agent has `owner_principal` (a human `(iss, sub)`) and `owner_state`:
 
 The agent's runtime state is `suspended` while not `owned`. Its schedules stay configured but do not
 run. Its pod is put to sleep and its pending checkpoints are cancelled with `owner_revoked`.
-Team agents (owned by a team, not a person) have no single owner. Their scheduled team work runs
-under the team grant whose issuing team admin is checked. When that admin loses the role, the team
-grant is revoked and another team admin must re-issue it.
+Team agents are owned by the team, not by a person. `owner_principal` is null for them; a required
+`accountable_admin_principal` contact receives notices and is checked for the admin role on team
+grants. That contact has **no implicit grant** to data, tools, approvals, memory or budget, and is
+not automatically in an approval audience. If the contact loses the role, another team admin must
+be named; the agent stays team-owned and does not become an orphaned service agent. Scheduled team
+work runs only under a checked team grant; when its issuing admin loses the role, that grant is
+revoked and another admin must re-issue it.
 
 ## 5.7 Revocation
 
@@ -434,11 +438,15 @@ an epoch check:
    The Mattermost action payload is verified with the per-install action secret, and the Mattermost
    user id is resolved to the link;
 2. the identity is in the card's audience. For a personal agent the audience is its human. For a team
-   agent it is the calling human plus the team admins, if configured. For a service agent it is the owner.
-   For delegated calls it is the root human;
+   agent it is the calling human plus the team admins, only when policy lists them; the accountable
+   admin contact is not automatically in the audience and gets no implicit approval right. For a
+   service agent it is the owner. For delegated calls it is the root human;
 3. the identity is not revoked. `IdpStatus` is checked if the last check is older than the cache
-   lifetime. A timeout here makes the answer fail with `idp_unavailable` and leaves the card pending;
-4. `request_version` and `params_hash` match the latest request for the operation, even when the submitted card ID points to a superseded version;
+   lifetime. A timeout here makes the answer fail with `idp_unavailable` and leaves the card pending. Reject a disallowed response channel inside the transaction (`web_only` rejects
+   even a signed Mattermost callback, with no state change or grant);
+4. `request_version` and `params_hash` match the latest request for the operation, even when the submitted card ID points to a superseded version.
+   Persist the logical operation ID across restarts and new idempotency keys. Atomically supersede
+   the old card on argument change; reusing the old key with a different hash is a conflict;
 5. the card is `pending` and `now < deadline`;
 6. compare-and-set `state: pending → approved|denied` succeeds. This is the **first valid write
    wins** rule.
@@ -470,13 +478,14 @@ goes to `cancelled` or `superseded`. Both channels show the state.
 | From | Event | To | Effect |
 |---|---|---|---|
 | — | `pending_approval` checkpoint created | `pending` | card rendered in web, posted to the Mattermost thread |
-| `pending` | valid approve (`once`/`session`) | `approved` | continuation enqueued; `session` creates a session-scope grant |
+| `pending` | valid approve (`once`/`session`) | `approved` | the MCP gateway presents it to `mutations:authorize` and executes exactly the approved call; `session` creates a session-scope grant |
 | `pending` | valid deny | `denied` | continuation with `denied: human` |
 | `pending` | deadline | `expired` | continuation with `denied: timeout` |
 | `pending` | agent re-requests with different params | `superseded` | new card, `request_version + 1` |
 | `pending` | turn cancelled, principal revoked | `cancelled` | continuation not delivered, or delivered as cancel |
-| `approved` | `mutations:authorize` consumes it (`once`) | `consumed` | none |
+| `approved` | gateway's `mutations:authorize` consumes it (`once`) | `consumed` | gateway records the outcome; the continuation carries that result and never executes the call |
 | `approved` | params hash mismatch at authorize | stays `approved` | `approval_stale` returned; nothing executed |
+| `approved` | a resuming runtime attempts the call | stays `approved` | refused; only the gateway may execute |
 
 ![Approval card](mockups/05-approval.png)
 
@@ -666,6 +675,12 @@ States:
     subject, and every query in it appears in the audit with the reason.
 15. Updating an audit row with the hub's database role fails. Recomputing the hash chain over an
     exported range matches.
+16. A team agent has no personal owner; its required accountable admin contact gets no implicit
+    read, write, approval or memory grant, and is not in the approval audience unless policy lists
+    it. Losing the contact's role requires naming another team admin and does not orphan the agent;
+    scheduled work runs only under a checked team grant.
+17. An approved call is executed only by the MCP gateway. A resuming runtime cannot present the
+    approval or execute the call, and exactly one upstream call happens.
 
 ## 5.15 Decision records
 

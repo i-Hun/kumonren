@@ -79,17 +79,18 @@ Databricks for the control/compute split ([ADR-0015](../adr/0015-reference-platf
 | **Compute plane** | jobs and later interactive sessions on CPU/GPU pools, artifacts and logs in the object store | conversations, skills, memory | [ADR-0013](../adr/0013-control-and-compute-planes.md) |
 | **Memory** | personal, team and organisation memory; Hermes files in the snapshot; Hindsight banks; governed knowledge | authorization decisions (asks the hub) | [ADR-0020](../adr/0020-memory-layer.md) |
 | **Tools / MCP** | MCP gateway, catalog, credential vault, tool profiles, approvals, output truncation | agent identity (gets it from the turn token) | [ADR-0006](../adr/0006-mcp-hub.md), [ADR-0019 §8](../adr/0019-review-items-and-v1-guards.md) |
-| **Identity and access** | OIDC login, teams from IdP groups, SCIM, delegation, turn tokens, break-glass | — | [ADR-0005](../adr/0005-access-layer-and-policy-engine.md) |
+| **Identity and access** | OIDC login, teams from IdP groups (SCIM after v1), delegation, turn tokens, break-glass | — | [ADR-0005](../adr/0005-access-layer-and-policy-engine.md) |
 | **Observability** | JSON logs, audit stream, OTel traces and metrics, usage table, evals as release gates | an LLM-observability product | [ADR-0009](../adr/0009-observability-and-evals.md) |
 
-Contracts (all versioned, additive within a major version, hub talks to N and
-N-1):
+Contracts (all versioned, additive within a major version; hub release R
+serves consumers of releases R and R−1,
+[chapter 4.10](04-planes-and-contracts.md#410-versioning-and-compatibility)):
 
 - **Runtime API v1** (hub ↔ agent pod, pod dials out): `POST /v1/turns:next`
   (long poll; returns turn id, profile bundle digest, input or continuation,
   turn token), heartbeat every ~30 s, NDJSON events `token`,
   `tool_call.started|finished`, `checkpoint` (`pending_approval`,
-  `pending_job`), `approval.request`, `job.submitted`, `artifact`, `final`,
+  `pending_job`, `pending_call`), `approval.request`, `job.submitted`, `artifact`, `final`,
   `error`; turn end with the snapshot digest; cancel ([architecture §6](../architecture.md#6-hub--python-boundary), [ADR-0001](../adr/0001-control-plane-and-runtime-boundary.md)).
 - **Bundle API** (registry → pod): `GET /v1/agents/{id}/bundle` with ETag;
   `bundle_changed` hint on the hub stream ([ADR-0016](../adr/0016-registry-in-hub-postgres.md)).
@@ -121,21 +122,21 @@ N-1):
 | S3-compatible store | yes (cluster) | any S3 API; SeaweedFS bundled; filesystem on one host | snapshots, artifacts, logs, skill bundles | [ADR-0021](../adr/0021-fully-open-source.md) |
 | Secrets | yes | Kubernetes Secrets or an external secret store; master key from KMS or a Secret | tool credentials only in the MCP hub vault | [architecture §11](../architecture.md#11-data-encryption-backup), [ADR-0006](../adr/0006-mcp-hub.md) |
 | Network | yes | — | default-deny egress through the egress proxy by name; pods and runners dial out to the hub (no inbound ports), as Databricks secure cluster connectivity | [references §1.2](../references.md#12-databricks-architecture-patterns-only) |
-| LLM endpoints | yes | any OpenAI-compatible endpoint: in-house vLLM/SGLang or a provider the customer chooses | probed availability, explicit fallback | [ADR-0007](../adr/0007-model-gateway.md) |
+| LLM endpoints | yes | any OpenAI-compatible endpoint: in-house vLLM/SGLang or a provider the customer chooses | probed availability; no default model and no silent fallback, the user picks an allowed model | [ADR-0007](../adr/0007-model-gateway.md), [ADR-0030](../adr/0030-model-endpoints-gateway-no-default.md) |
 | Embedding model | yes (memory) | local model by default (e.g. `multilingual-e5-small`), or any OpenAI-compatible embeddings endpoint | no SaaS embeddings by default | [ADR-0020](../adr/0020-memory-layer.md) |
 | Corporate CA | if present | — | added to every trust store, never replacing it | [architecture §4](../architecture.md#4-install-into-somebody-elses-cluster), [ADR-0011](../adr/0011-install-helm-without-operator.md) |
-| GPU nodes | no | compute pool only if the customer has them | Kueue if already installed | [ADR-0013](../adr/0013-control-and-compute-planes.md) |
+| GPU nodes | no | compute pool only if the customer has them | Kueue integration is after v1 ([chapter 1.6](01-scope.md#16-out-of-v1-review-5-cuts)) | [ADR-0013](../adr/0013-control-and-compute-planes.md) |
 
 ## 4. Rollout in a company
 
-1. **Install.** One command: `helm upgrade --install` (or `docker compose up`
-   on one host); preflight runs as a Helm pre-install hook and can also be run
+1. **Install.** Run the installer identity check before `helm upgrade --install`
+   (or use `kumoren install` for both steps). The probe runs as a pre-install hook or
    alone with `kumoren preflight`. [Chapter 12](12-installation.md) limits preflight to
    prerequisites, external endpoints and supplied secrets. Bundled services, generated
    secrets and the storage class are probed after installation. Telemetry off,
    update checks off ([ADR-0011](../adr/0011-install-helm-without-operator.md), [ADR-0021](../adr/0021-fully-open-source.md)).
-2. **Pilot on one team** (proposed: 10–30 people for 4–6 weeks, to be agreed
-   with the pilot company). One messenger, the web UI, a default skill set and
+2. **Pilot on one team**: the owner’s ML team (about ten people) moves from its
+   self-built hub to Mattermost and the web UI ([chapter 15](15-pilot-and-rollout.md)). A default skill set and
    tool profile, one team agent ([ADR-0015](../adr/0015-reference-platforms.md),
    [architecture §16](../architecture.md#16-open-questions)). Measured: wake-up p95,
    tokens per turn, recall precision, approvals per day, cost per user; these
@@ -151,10 +152,10 @@ N-1):
 5. **Upgrades.** One version = one set of images and one chart. Migrations as
    a separate retried step (expand → migrate → contract). Hub, gateways and UI
    roll with Helm; agent pods take the new runtime image on their next wake;
-   an optional per-team pin is the canary. Eval gate before a new runtime or
-   default model ([ADR-0019 §7](../adr/0019-review-items-and-v1-guards.md), [architecture §12](../architecture.md#12-upgrades)).
-6. **Quotas and cost.** Per team and per user: tokens and money (daily, and a
-   per-turn fuse), concurrent CPU/GPU for jobs, GPU-hours, storage. Hard stop
+   an optional per-team pin is the canary. Eval gate before a new runtime
+   image or model route ([ADR-0019 §7](../adr/0019-review-items-and-v1-guards.md), [architecture §12](../architecture.md#12-upgrades)).
+6. **Quotas and cost.** Per team and per user: tokens and money (per calendar month
+   by default, and a per-turn fuse), concurrent CPU/GPU for jobs, GPU-hours, storage. Hard stop
    at the model gateway, soft alerts for compute; required cost tags on jobs;
    real-time `usage` table and a chargeback report by team, agent and skill
    (Databricks compute policies and system tables, [references §1.2](../references.md#12-databricks-architecture-patterns-only)).
@@ -187,3 +188,33 @@ N-1):
 [Chapter 1](01-scope.md) records the settled scope. The hub uses Elixir/Phoenix;
 the three-day slice measures behaviour, not language suitability. The separate UI uses
 Vue, Nuxt and Pinia. Deployment supplies model endpoints; there is no default model.
+
+### Implementation decisions and evidence
+
+[Four upstream checks and their release tests](upstream-boundaries.md) separate source
+inspection from the isolated Hermes experiment.
+
+1. **Stack.** Elixir owns supervision and durable work; Vue/Nuxt/Pinia owns browser state.
+   Measure the backend slice without reopening the stack (chapter 3).
+2. **Runtime.** [Pinned Hermes probes](hermes-probe.md) show history replay, not a portable
+   suspended call. The adapter checkpoints before effects and enforces the selected model
+   outside Hermes, including helpers; unverified routes stay disabled (chapters 6 and 10).
+3. **Approval.** Only the gateway submits the approval for authorization and executes the
+   bound operation. The continuation consumes a receipt, so it cannot spend approval twice (§4.12).
+4. **Loss.** A lost attempt permits one safe recovery. Uncertain effects interrupt the turn
+   until reconciled; a fresh model call ID cannot prove a new intent (§6.9).
+5. **Jobs.** Exact-object transfers avoid prefix-wide authority. Protected reads pass through
+   the hub so revocation still works after a link was issued (chapters 8, 10 and 11).
+6. **Upgrade.** Health unblocks Helm; a digest-specific postflight admits users. Combining them
+   would make the hook wait for itself (§12.7 and §13.3).
+7. **Mattermost.** Split thread history by linked author as well as agent and thread: visibility
+   of a reply does not confer another participant’s authority (chapter 7).
+8. **Memory.** A recall budget does not require injecting team facts. Measure personal turns
+   losing persistence and review the design at 20%, never relax source checks (§8.4).
+9. **Accountability.** The team owns the agent. A named admin handles incidents without
+   gaining data access by designation (chapters 5 and 7).
+10. **Releases.** Independent component versions avoid empty releases. A signed distribution
+    pins a tested set, so rollback remains reproducible (§18.8).
+11. **Evidence.** Synthetic inputs qualify the candidate, not production scale. Pilot inputs
+    precede expansion and GA (§16.6); the separate burst calculation in §14.4 preserves the
+    30-second queue limit rather than claiming the default pool meets it.
