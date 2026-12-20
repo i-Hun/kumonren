@@ -141,8 +141,8 @@ see the same screen.
 (issuer and client id, so a member can recognise a phishing copy); a single
 "Sign in with SSO" button; a note that Kumoren stores no password; a note that
 the first login creates the personal agent and a private memory bank with
-default skills and tools; session length (24 hours, refreshed while active, a
-setting); after sign-in, a table "IdP group → Kumoren team → role → status"
+default skills and tools; session length (30 minutes idle, 10 hours absolute, both
+settings, [chapter 5](05-identity-and-security.md#551-web-and-messenger-sessions)); after sign-in, a table "IdP group → Kumoren team → role → status"
 where unmapped groups are shown as ignored; the person's subject identifier
 and mapping time; the Mattermost link panel with the linked handle; the state
 of the personal agent (normally Sleeping after creation); version, licence and

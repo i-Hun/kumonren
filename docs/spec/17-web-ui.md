@@ -127,7 +127,7 @@ error code and `trace_id` from the hub, never a blank page.
 
 The hub owns the contract. Its OpenAPI 3.1 document is generated from the Phoenix controller
 specifications by OpenApiSpex and served at `GET /api/v1/openapi.json`. The hub CI writes the same
-document to the hub repository (`openapi/hub-v1.json`) on every build; a pull request that changes
+document to the hub repository (`contracts/openapi.yaml`, [chapter 18](18-repositories.md)) on every build; a pull request that changes
 an endpoint and not the committed document fails.
 
 `kumoren-ui` never writes API types by hand:
@@ -298,7 +298,7 @@ a hub session cookie.
 | Cookie | `__Host-kumoren_session`: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, no `Domain`; value is an opaque session id, server-side session row in PostgreSQL |
 | CSRF | `GET /api/v1/session` returns a `csrf_token` bound to the session; the UI keeps it in the Pinia session store (memory only) and sends it as `x-csrf-token` on mutations and in socket connect params |
 | Tokens | IdP access, refresh and ID tokens stay in the hub; nothing token-like is written to `localStorage`, `sessionStorage`, IndexedDB or a readable cookie |
-| Lifetime | as [chapter 5](05-identity-and-security.md#551-web-and-messenger-sessions): idle 30 minutes, absolute `auth.session.maxHours` (default 10), silent IdP refresh by the hub every `auth.session.refreshMinutes` (default 15) |
+| Lifetime | as [chapter 5](05-identity-and-security.md#551-web-and-messenger-sessions): idle 30 minutes, absolute `session.absoluteHours` (default 10), silent IdP refresh by the hub every `session.refreshMinutes` (default 15) |
 | Expiry | a request returns `401 session_expired`; the socket closes with the same reason |
 | Re-authentication | the UI opens `/auth/login?mode=popup` in a popup; on success the popup posts a same-origin message and closes; the UI refetches the session and the CSRF token and continues; unsent input and open dialogs stay in memory. If popups are blocked, the UI does a full redirect with `return_to` and warns that unsent input will be lost |
 | Step-up | actions marked `step_up` in the permission list (break-glass in audit, creating an `always` grant, admin restore) require an `auth_time` younger than 5 minutes; the hub returns `reauth_required` and the UI runs the popup with `prompt=login` |
@@ -482,7 +482,7 @@ require-trusted-types-for 'script'
 
 1. `docs/spec/17-web-ui.md` lists every UI building block with a provenance line, and chapter 3
    has the same rows; no LiveView row remains in the current table.
-2. The UI repository has no hand-written API types; CI fails when `openapi/hub-v1.json` and the
+2. The UI repository has no hand-written API types; CI fails when `contracts/openapi.yaml` and the
    generated types disagree.
 3. `oasdiff breaking` runs in hub CI and fails on a breaking change inside `/api/v1`.
 4. Compatibility smoke passes for UI R × hub R, UI R × hub R−1 and UI R−1 × hub R.

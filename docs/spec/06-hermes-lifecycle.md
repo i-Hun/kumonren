@@ -433,8 +433,9 @@ User and admin side (browser and automation, OIDC session or personal access tok
 The runtime image is a **hub setting**, not a Helm value: one global image digest plus an
 optional pin per team. A pin is the canary. Agents take a new image only at their next wake;
 an awake agent is never restarted in the middle of a turn
-([ADR-0019](../adr/0019-review-items-and-v1-guards.md)). The hub talks to runtimes of the current
-and the previous `runtime_api` major version (N and N-1).
+([ADR-0019](../adr/0019-review-items-and-v1-guards.md)). The hub of release R talks to runtimes of
+releases R and R−1, that is the current and the previous `runtime_api` minor within one major
+([chapter 4.10](04-planes-and-contracts.md#410-versioning-and-compatibility)).
 
 | Setting | Who sets it | Effect |
 |---|---|---|

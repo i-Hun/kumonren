@@ -114,7 +114,7 @@ cluster or in several.
 | `approval.request` event in the turn stream, answered by `POST /v1/runs/<run>/approval` (`once`/`session`/`always`/`deny`); an unanswered card is a denial | checkpoint `pending_approval`, answer from UI or messenger; timeout = deny | take (scopes `once`/`session`/`always`) |
 | `restartWhenIdle`: no restart in the middle of work; restart requests coalesce | runtime and config changes apply at the next wake or when the pod is idle | take |
 | plugin = one `.md` with front matter and a setup block (`kind: vm` / `mcp`); the agent writes and exports plugins | skill bundle with optional setup; agent-written skills are proposed through review (ADR-0020) | adapt |
-| `ask_agent`, `delegate_to_agent` with depth limits; taint inherited along the chain | agent-to-agent calls through the hub with the caller's identity and taint | not in v1; design the taint rule now |
+| `ask_agent`, `delegate_to_agent` with depth limits; taint inherited along the chain | agent-to-agent calls through the hub with the caller's identity and taint | in v1, restricted: synchronous calls to team and service agents, depth ≤ 2 ([ADR-0023](adr/0023-synchronous-delegation-v1.md)); taint is inherited along the chain |
 | missions (long jobs with people and follow-ups) | tasks with schedules (ADR-0017) | adapt later |
 | "the window is just a view": every UI action is also a tool | every UI action is a hub API call, and agent tools use the same API | take |
 | Hermes' own memory replaced by a shared memory service; Hindsight with local embeddings | Hermes memory kept; Hindsight as the long-term store (ADR-0020) | adapt |

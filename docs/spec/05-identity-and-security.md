@@ -163,7 +163,7 @@ used without a live session. A grant never outlives the principal that issued it
 
 | Session | Lifetime | Refresh | On refresh |
 |---|---|---|---|
-| Browser session (cookie, `HttpOnly`, `Secure`, `SameSite=Lax`) | idle 30 min, absolute `auth.session.maxHours` (default 10) | silent OIDC refresh every `auth.session.refreshMinutes` (default 15) | re-read `sub` status and group claims; recompute team roles; push `session.changed` to open UI sockets ([chapter 17](17-web-ui.md#176-sessions-and-authentication)) |
+| Browser session (cookie, `HttpOnly`, `Secure`, `SameSite=Lax`) | idle 30 min, absolute `session.absoluteHours` (default 10) | silent OIDC refresh every `session.refreshMinutes` (default 15) | re-read `sub` status and group claims; recompute team roles; push `session.changed` to open UI sockets ([chapter 17](17-web-ui.md#176-sessions-and-authentication)) |
 | UI event socket (Phoenix Channels) | bound to the browser session | reconnect re-validates the session | state is restored from durable rows by cursor; approvals are not re-sent ([chapter 17](17-web-ui.md#1754-reconnect-without-re-sending-an-approval), [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) slice) |
 | Personal access token (automation) | max 90 days, scoped | none | checked against `IdpStatus` on each use if older than 15 min since last check |
 | Mattermost link | until unlinked or the human is revoked | none | each interactive action re-resolves the linked `(iss, sub)` and runs the same checks as web |

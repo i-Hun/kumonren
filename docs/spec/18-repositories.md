@@ -110,8 +110,8 @@ hub release ([ADR-0013](../adr/0013-control-and-compute-planes.md)). They are no
 repositories, because they share the hub's transaction with the job/checkpoint join
 ([ADR-0027](../adr/0027-job-checkpoint-join-one-database.md)).
 
-The hub release no longer serves HTML views. It serves the static UI bundle only as an option
-(18.5.3) and otherwise exposes APIs only.
+The hub release no longer serves HTML views. It serves the static UI bundle by default
+(`ui.serve: hub`, 18.5.3) and otherwise exposes APIs only.
 
 ### 18.3.3 `kumoren-ui` — browser SPA
 
@@ -198,7 +198,7 @@ replacement for the hub registry.
   `/api/v1` and the documented channels only. A screen that needs a private endpoint is a defect in
   the public API, not a reason for a private route.
 - The UI must not contain authorization logic. It may hide controls based on a capability list
-  returned by the hub (`GET /api/v1/me` → `capabilities`), but the hub must still deny every call.
+  returned by the hub (`GET /api/v1/session` → `permissions`, [chapter 17](17-web-ui.md)), but the hub must still deny every call.
 - Types for the UI are generated from the OpenAPI document of the pinned hub version with
   openapi-typescript. Hand-written request types are not allowed.
 

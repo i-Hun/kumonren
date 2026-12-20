@@ -82,14 +82,15 @@ Databricks for the control/compute split ([ADR-0015](../adr/0015-reference-platf
 | **Identity and access** | OIDC login, teams from IdP groups, SCIM, delegation, turn tokens, break-glass | — | [ADR-0005](../adr/0005-access-layer-and-policy-engine.md) |
 | **Observability** | JSON logs, audit stream, OTel traces and metrics, usage table, evals as release gates | an LLM-observability product | [ADR-0009](../adr/0009-observability-and-evals.md) |
 
-Contracts (all versioned, additive within a major version, hub talks to N and
-N-1):
+Contracts (all versioned, additive within a major version; hub release R
+serves consumers of releases R and R−1,
+[chapter 4.10](04-planes-and-contracts.md#410-versioning-and-compatibility)):
 
 - **Runtime API v1** (hub ↔ agent pod, pod dials out): `POST /v1/turns:next`
   (long poll; returns turn id, profile bundle digest, input or continuation,
   turn token), heartbeat every ~30 s, NDJSON events `token`,
   `tool_call.started|finished`, `checkpoint` (`pending_approval`,
-  `pending_job`), `approval.request`, `job.submitted`, `artifact`, `final`,
+  `pending_job`, `pending_call`), `approval.request`, `job.submitted`, `artifact`, `final`,
   `error`; turn end with the snapshot digest; cancel ([architecture §6](../architecture.md#6-hub--python-boundary), [ADR-0001](../adr/0001-control-plane-and-runtime-boundary.md)).
 - **Bundle API** (registry → pod): `GET /v1/agents/{id}/bundle` with ETag;
   `bundle_changed` hint on the hub stream ([ADR-0016](../adr/0016-registry-in-hub-postgres.md)).
@@ -121,23 +122,28 @@ N-1):
 | S3-compatible store | yes (cluster) | any S3 API; SeaweedFS bundled; filesystem on one host | snapshots, artifacts, logs, skill bundles | [ADR-0021](../adr/0021-fully-open-source.md) |
 | Secrets | yes | Kubernetes Secrets or an external secret store; master key from KMS or a Secret | tool credentials only in the MCP hub vault | [architecture §11](../architecture.md#11-data-encryption-backup), [ADR-0006](../adr/0006-mcp-hub.md) |
 | Network | yes | — | default-deny egress through the egress proxy by name; pods and runners dial out to the hub (no inbound ports), as Databricks secure cluster connectivity | [references §1.2](../references.md#12-databricks-architecture-patterns-only) |
-| LLM endpoints | yes | any OpenAI-compatible endpoint: in-house vLLM/SGLang or a provider the customer chooses | probed availability, explicit fallback | [ADR-0007](../adr/0007-model-gateway.md) |
+| LLM endpoints | yes | any OpenAI-compatible endpoint: in-house vLLM/SGLang or a provider the customer chooses | probed availability; no default model and no silent fallback, the user picks an allowed model | [ADR-0007](../adr/0007-model-gateway.md), [ADR-0030](../adr/0030-model-endpoints-gateway-no-default.md) |
 | Embedding model | yes (memory) | local model by default (e.g. `multilingual-e5-small`), or any OpenAI-compatible embeddings endpoint | no SaaS embeddings by default | [ADR-0020](../adr/0020-memory-layer.md) |
 | Corporate CA | if present | — | added to every trust store, never replacing it | [architecture §4](../architecture.md#4-install-into-somebody-elses-cluster), [ADR-0011](../adr/0011-install-helm-without-operator.md) |
-| GPU nodes | no | compute pool only if the customer has them | Kueue if already installed | [ADR-0013](../adr/0013-control-and-compute-planes.md) |
+| GPU nodes | no | compute pool only if the customer has them | Kueue integration is after v1 ([chapter 1.6](01-scope.md#16-out-of-v1-review-5-cuts)) | [ADR-0013](../adr/0013-control-and-compute-planes.md) |
 
 ## 4. Rollout in a company
 
 1. **Install.** One command: `helm upgrade --install` (or `docker compose up`
    on one host); preflight runs as a Helm pre-install hook and can also be run
-   alone with `kumoren preflight`. Preflight checks Kubernetes version,
-   storage class, quota for the size preset, DNS and reachability of the IdP and
-   model endpoints, the corporate CA and every referenced secret. Telemetry off,
-   update checks off ([ADR-0011](../adr/0011-install-helm-without-operator.md), [ADR-0021](../adr/0021-fully-open-source.md)).
-2. **Pilot on one team** (proposed: 10–30 people for 4–6 weeks, to be agreed
-   with the pilot company). One messenger, the web UI, a default skill set and
-   tool profile, one team agent ([ADR-0015](../adr/0015-reference-platforms.md),
-   [architecture §16](../architecture.md#16-open-questions)). Measured: wake-up p95,
+   alone with `kumoren preflight`. Preflight checks what exists before the
+   release: Kubernetes version, quota for the size preset, DNS and reachability
+   of the IdP and model endpoints, the corporate CA, the database, the object
+   store and every referenced secret. Postflight runs in the cluster after the
+   release and proves the storage class and the runtime class with a probe PVC
+   and a probe pod; the hub admits users only after it has passed
+   ([chapter 12](12-installation.md), [ADR-0032](../adr/0032-install-checks-split-oidc-default.md)).
+   Telemetry off, update checks off ([ADR-0011](../adr/0011-install-helm-without-operator.md), [ADR-0021](../adr/0021-fully-open-source.md)).
+2. **Pilot on one team**: the owner's ML team, about 10 people, moving off its
+   existing self-built agent hub ([chapter 1.4](01-scope.md#14-owner-decisions-of-20-december-2026),
+   decision 2; [chapter 15](15-pilot-and-rollout.md)). One messenger (the
+   company's Mattermost), the web UI, a default skill set and tool profile, one
+   team agent ([ADR-0015](../adr/0015-reference-platforms.md)). Measured: wake-up p95,
    tokens per turn, recall precision, approvals per day, cost per user; these
    numbers replace the estimates in section 5 of the architecture.
 3. **Onboarding users.** First OIDC login creates a working personal agent
@@ -151,10 +157,10 @@ N-1):
 5. **Upgrades.** One version = one set of images and one chart. Migrations as
    a separate retried step (expand → migrate → contract). Hub, gateways and UI
    roll with Helm; agent pods take the new runtime image on their next wake;
-   an optional per-team pin is the canary. Eval gate before a new runtime or
-   default model ([ADR-0019 §7](../adr/0019-review-items-and-v1-guards.md), [architecture §12](../architecture.md#12-upgrades)).
-6. **Quotas and cost.** Per team and per user: tokens and money (daily, and a
-   per-turn fuse), concurrent CPU/GPU for jobs, GPU-hours, storage. Hard stop
+   an optional per-team pin is the canary. Eval gate before a new runtime
+   image or model route ([ADR-0019 §7](../adr/0019-review-items-and-v1-guards.md), [architecture §12](../architecture.md#12-upgrades)).
+6. **Quotas and cost.** Per team and per user: tokens and money (per calendar month
+   by default, and a per-turn fuse), concurrent CPU/GPU for jobs, GPU-hours, storage. Hard stop
    at the model gateway, soft alerts for compute; required cost tags on jobs;
    real-time `usage` table and a chargeback report by team, agent and skill
    (Databricks compute policies and system tables, [references §1.2](../references.md#12-databricks-architecture-patterns-only)).
@@ -182,13 +188,63 @@ N-1):
 | CloudNativePG, SeaweedFS | **optional bundle** | for pilots; production uses the customer's PostgreSQL and S3 | [ADR-0021](../adr/0021-fully-open-source.md) |
 | Mem0, Graphiti, Letta, Consul, etcd, Open WebUI, Dify, n8n, Orca, Conductor | **not needed** | reasons in the comparison tables | [references §2](../references.md#2-agent-platforms-registries-and-building-blocks) |
 
-## 6. Open questions for the owner
+## 6. Open questions
 
-1. Do you confirm moving the hub from Gleam to Elixir ([ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md)), with the three-day backend slice as the check? (The UI is decided: Vue/Nuxt/Pinia, [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md).)
-2. Which team and which messenger are the first pilot?
-3. Is a bundled Keycloak needed for pilots, or will every pilot bring its own IdP?
-4. May team stewards approve team memory alone, or must a second person approve facts tagged as security or policy?
-5. What backup retention can the privacy notice promise for erasure requests (we propose 35 days)?
-6. Is SCIM required for the first installation, or is login-time group sync enough for v1?
-7. Which model endpoint is the default for pilots: an in-house model, or a provider chosen by the pilot company?
-8. Is agent-to-agent delegation (Dictator's `ask_agent`) in v1 or later?
+The eight questions that stood here are closed by the owner decisions of
+20 December 2026 ([chapter 1.4](01-scope.md#14-owner-decisions-of-20-december-2026)):
+pilot team and messenger (decision 2), IdP (3), one steward (4), backup
+retention as a setting (5), SCIM after v1 (6), no default model (7), restricted
+delegation in v1 (8), Vue UI (9).
+
+Still open. Items 2–11 are places where chapters disagree or rest on an
+unchecked assumption; each needs one decision and then one edit, and until
+then neither side is binding.
+
+1. **Hub stack.** [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md)
+   (Gleam → Elixir) stays conditional until the owner confirms it after the
+   three-day backend slice (decision 1,
+   [chapter 3.7](03-components.md#37-conditional-stack-decision-adr-0018)).
+2. **What unchanged Hermes must be able to do.** Chapters 4, 6 and 10 need
+   upstream Hermes to pause inside a tool call, be restored in a new pod and
+   continue from an injected result; to expose the moment a mutating tool call
+   is planned, so that `kumoren-runtime` can assign its operation key; and to
+   send every model request to the one selected model. No record shows that the pinned
+   Hermes release does this. The spike of
+   [architecture §16](../architecture.md#16-open-questions) has to answer it
+   before the chapters that depend on it are treated as binding.
+3. **Who executes an approved call.** [Chapter 6.7](06-hermes-lifecycle.md#67-resume-api)
+   says the MCP gateway runs the approved call and only its result returns to
+   Hermes. [Chapter 4.12](04-planes-and-contracts.md#412-epoch-checked-mutations)
+   and chapter 5 describe a caller that presents the approval to
+   `mutations:authorize`. One of the two has to go.
+4. **Turn after a lost pod.** Chapter 4 marks the turn `lost` and enqueues one
+   recovery turn; [chapter 6.9](06-hermes-lifecycle.md#69-failure-modes) marks
+   it `interrupted` and asks the user when an external action had started.
+5. **Object-store access of jobs.** Chapter 10 mounts prefix-scoped
+   object-store credentials into a job; chapter 11 gives pods pre-signed URLs
+   only and calls a prefix-wide credential inadmissible.
+6. **Upgrade gate.** Chapter 12 makes the hub Ready as soon as its schema is
+   current, so that Helm can finish, and runs postflight afterwards; chapter 13
+   says a new hub pod is not ready until postflight has passed for its digest.
+7. **Shared Mattermost threads.** Chapter 7 maps one thread to one Hermes
+   session whose principal is the author of each post, and also forbids mixing
+   the history of two principals in one session.
+8. **Protected context and Hermes memory.** A personal session that takes in
+   team-tagged content loses Hermes memory and skill writes or becomes
+   no-persist ([chapter 8.4.3](08-memory-and-knowledge.md#843-context-tag-set-and-protected-context)),
+   while team recall is part of every turn's budget. How often that happens
+   decides whether the reason for a pod per agent
+   ([ADR-0019 §9](../adr/0019-review-items-and-v1-guards.md)) still holds; it
+   needs a number from the pilot.
+9. **Owner of a team agent.** Chapter 5 says team agents have no single owner;
+   chapter 7 names an accountable team admin on each one.
+10. **Release coupling.** Chapter 16.4.1 releases every repository under one
+    version; chapter 18.8 lets components release on their own and pins them
+    on a train. [ADR-0037](../adr/0037-repository-boundaries.md) is still
+    proposed.
+11. **Order of v1 acceptance.** Chapter 14 wants every test of 14.9 recorded
+    on an HA stand before v1, `TP-SC-02` and `TP-SC-03` take their inputs from
+    the pilot, and chapter 16 puts the pilot cutover (G3) after a release
+    candidate with all automated tests green (G1). `TP-SC-05` also asks for a
+    wake queue wait of p95 ≤ 30 s where chapter 14's own arithmetic gives up
+    to 150 s for 300 wakes in one minute.

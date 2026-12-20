@@ -163,7 +163,7 @@ here as the single reference.
 | `ui.serve` | `hub` | no | `hub` (hub serves the bundle) or `separate` (static container behind the same host) |
 | `channels.mattermost.sendEnabled` | `false` | no | audited switch: only when `true` does the adapter post; `false` keeps it in `record` mode, used for the single-sender rule at cutover ([chapter 15](15-pilot-and-rollout.md)) |
 | `runtime.max_awake` | preset | no | upper bound of awake agent pods; sized in [chapter 14](14-performance-and-quality.md) |
-| `runtime.max_concurrent_wakes` | preset | no | wake-ups started in parallel, smooths the morning burst |
+| `runtime.max_concurrent_wakes` | 20 | no | wake-ups started in parallel (wake rate limiter), smooths the morning burst |
 | `alerts.queueDepth` | preset | no | Oban queue depth that raises `KumorenObanQueueDepth` |
 | `updateChecks.enabled` | `false` | no | release check against the project's release feed |
 
@@ -229,7 +229,6 @@ here as the single reference.
 | `runtime.images.global` | chart's runtime image digest | no | global agent image (Hermes plus `kumoren-runtime`); teams pin through the UI, not values |
 | `runtime.runtimeClassName` | `""` | no | RuntimeClass for agent pods; empty means the cluster default; verified by probe pod |
 | `runtime.idle_timeout` | `15m` | no | idle time before an agent sleeps |
-| `runtime.max_concurrent_wakes` | 20 | no | wake rate limiter |
 | `runtime.background_max` | `2h` | no | longest time a background process keeps a pod awake without a turn |
 | `runtime.turnTokenTtl` | `180s` | no | turn token lifetime, 60–300 s |
 | `workspace.max_bytes` | `5Gi` | no | workspace limit per agent |
@@ -498,7 +497,7 @@ admin API use the same codes and texts. Codes are stable across releases; a new 
 | `upgrade_path_invalid` | `PF-UPG-01` | skipping a release with a contract migration, or downgrade | upgrade through the intermediate release |
 | `image_digest_mismatch` | `PO-REL-01` | a pod runs an image other than the release manifest | check registry mirroring and admission mutations; redeploy |
 | `migration_incomplete` | `PO-DB-01` | migration Job failed or still running | inspect Job logs; migrations are re-runnable |
-| `leadership_invalid` | `PO-DB-02` | no leader, or two replicas Ready for the Runtime API | check direct URL; see runbook R03 in chapter 13 |
+| `leadership_invalid` | `PO-DB-02` | no leader, or two replicas Ready for the Runtime API | check direct URL; see the runbook "Hub leader flapping" in [chapter 13](13-operations-and-recovery.md#1311-incident-runbooks) |
 | `storage_class_unusable` | `PO-STOR-01` | probe PVC did not bind or I/O failed | pass the correct `storage.className`; ask the cluster admin |
 | `runtime_class_unusable` | `PO-RTC-01` | probe pod with the RuntimeClass failed to start or the sandbox test failed | pass an existing RuntimeClass name or leave it empty |
 | `network_policy_not_enforced` | `PO-NET-01` | probe agent pod reached a forbidden destination | use a CNI that enforces NetworkPolicy |
