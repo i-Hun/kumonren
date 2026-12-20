@@ -1,0 +1,19 @@
+# ADR-0009: Observability and evals
+
+Status: proposed (December 2026)
+
+## Decision
+- JSON logs on stdout; audit as a separate append-only stream and table with
+  digests instead of raw payloads.
+- OpenTelemetry traces and metrics everywhere; GenAI attribute mapping isolated
+  because the conventions are not stable; plain OTLP export, no bundled
+  LLM-observability product in the core.
+- Per-user/agent usage in a `usage` table, not in metric labels.
+- Evals: per-skill datasets in the bundle, deterministic checks then
+  LLM-as-judge, regression gate on skill publish, model change and runtime
+  upgrade; online feedback feeds a review queue for datasets.
+
+## Rejected
+- Bundling a specific observability product with a copyleft or source-available
+  license, or with its own enterprise tier overlapping ours.
+- Building our own trace storage engine.

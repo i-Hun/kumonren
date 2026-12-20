@@ -1,0 +1,13 @@
+# ADR-0012: License and open-core boundary
+
+Status: proposed (December 2026)
+
+## Decision
+Core under Apache-2.0, contributions under DCO. Enterprise features under a
+commercial license. Rule: everything one team needs is open; scale, control and
+procurement features are paid. Hermes remains MIT upstream with its notice kept.
+
+## Rejected
+- AGPL core: blocked by legal departments of on-prem customers.
+- Restrictive custom licenses for branding: caused strong backlash for other
+  projects.

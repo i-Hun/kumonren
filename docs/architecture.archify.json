@@ -1,0 +1,323 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "Kumoren — modules and boundaries",
+  "subtitle": "Same code in cluster mode (Kubernetes) and single-node mode (docker compose). Every module sits behind an interface and can be replaced or switched off.",
+  "output": "kumoren-architecture.html",
+  "quality_profile": "showcase"
+ },
+ "layout": {
+  "mode": "auto"
+ },
+ "components": [
+  {
+   "id": "users",
+   "type": "external",
+   "label": "Employees and teams",
+   "sublabel": "browser, messenger"
+  },
+  {
+   "id": "webui",
+   "type": "frontend",
+   "label": "Web UI",
+   "sublabel": "TypeScript + React"
+  },
+  {
+   "id": "channels",
+   "type": "backend",
+   "label": "Channel adapters",
+   "sublabel": "one messenger first",
+   "tag": "off → web only"
+  },
+  {
+   "id": "idp",
+   "type": "external",
+   "label": "Company IdP",
+   "sublabel": "OIDC SSO"
+  },
+  {
+   "id": "hub",
+   "type": "backend",
+   "label": "Hub core",
+   "sublabel": "session actor per agent",
+   "tag": "Gleam on BEAM"
+  },
+  {
+   "id": "access",
+   "type": "security",
+   "label": "Access module",
+   "sublabel": "RBAC, delegation, turn JWT",
+   "tag": "Authorizer: own → Cedar (EE)"
+  },
+  {
+   "id": "skills",
+   "type": "backend",
+   "label": "Skills hub",
+   "sublabel": "platform → team → personal",
+   "tag": "off → built-in skills"
+  },
+  {
+   "id": "runtime",
+   "type": "backend",
+   "label": "Agent runtime pool",
+   "sublabel": "Hermes, stateless workers",
+   "tag": "Python"
+  },
+  {
+   "id": "evals",
+   "type": "backend",
+   "label": "Evals",
+   "sublabel": "datasets, regression gate",
+   "tag": "off → no publish gate"
+  },
+  {
+   "id": "modelgw",
+   "type": "cloud",
+   "label": "Model gateway",
+   "sublabel": "quotas, actual model",
+   "tag": "LiteLLM core"
+  },
+  {
+   "id": "mcphub",
+   "type": "security",
+   "label": "MCP hub",
+   "sublabel": "credential vault, profiles",
+   "tag": "agentgateway"
+  },
+  {
+   "id": "sandbox",
+   "type": "backend",
+   "label": "Code sandbox",
+   "sublabel": "shell, code, browser",
+   "tag": "off → no code tools"
+  },
+  {
+   "id": "egress",
+   "type": "security",
+   "label": "Egress proxy",
+   "sublabel": "domain allow-list"
+  },
+  {
+   "id": "pg",
+   "type": "database",
+   "label": "PostgreSQL",
+   "sublabel": "state, memory, queue, audit",
+   "tag": "memory: RLS by owner"
+  },
+  {
+   "id": "obj",
+   "type": "database",
+   "label": "Object store",
+   "sublabel": "S3 or filesystem"
+  },
+  {
+   "id": "otel",
+   "type": "cloud",
+   "label": "Observability",
+   "sublabel": "OTLP, JSON logs, audit",
+   "tag": "off → tables only"
+  },
+  {
+   "id": "llms",
+   "type": "external",
+   "label": "Models",
+   "sublabel": "local vLLM, providers"
+  },
+  {
+   "id": "tools",
+   "type": "external",
+   "label": "MCP servers",
+   "sublabel": "company tools, SaaS"
+  }
+ ],
+ "boundaries": [
+  {
+   "kind": "region",
+   "label": "Hub — Gleam on BEAM",
+   "wraps": [
+    "hub",
+    "access",
+    "skills"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Runtime — Python (Hermes)",
+   "wraps": [
+    "runtime",
+    "evals"
+   ]
+  },
+  {
+   "kind": "security-group",
+   "label": "Sandbox — default-deny egress",
+   "wraps": [
+    "sandbox",
+    "egress"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "State",
+   "wraps": [
+    "pg",
+    "obj"
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "id": "u-web",
+   "from": "users",
+   "to": "webui",
+   "label": "HTTPS",
+   "variant": "emphasis"
+  },
+  {
+   "id": "u-ch",
+   "from": "users",
+   "to": "channels",
+   "label": "chat"
+  },
+  {
+   "id": "web-hub",
+   "from": "webui",
+   "to": "hub",
+   "label": "API + stream",
+   "variant": "emphasis"
+  },
+  {
+   "id": "ch-hub",
+   "from": "channels",
+   "to": "hub",
+   "label": "events"
+  },
+  {
+   "id": "hub-idp",
+   "from": "hub",
+   "to": "idp",
+   "label": "OIDC",
+   "variant": "security"
+  },
+  {
+   "id": "hub-acc",
+   "from": "hub",
+   "to": "access",
+   "label": "authorize"
+  },
+  {
+   "id": "hub-sk",
+   "from": "hub",
+   "to": "skills",
+   "label": "resolve"
+  },
+  {
+   "id": "hub-rt",
+   "from": "hub",
+   "to": "runtime",
+   "label": "turn lease + JWT",
+   "variant": "emphasis"
+  },
+  {
+   "id": "rt-mg",
+   "from": "runtime",
+   "to": "modelgw",
+   "label": "LLM calls"
+  },
+  {
+   "id": "rt-mcp",
+   "from": "runtime",
+   "to": "mcphub",
+   "label": "search/describe/call",
+   "variant": "security"
+  },
+  {
+   "id": "rt-sb",
+   "from": "runtime",
+   "to": "sandbox",
+   "label": "run"
+  },
+  {
+   "id": "sb-eg",
+   "from": "sandbox",
+   "to": "egress",
+   "label": "egress"
+  },
+  {
+   "id": "mg-llm",
+   "from": "modelgw",
+   "to": "llms"
+  },
+  {
+   "id": "mcp-tools",
+   "from": "mcphub",
+   "to": "tools",
+   "label": "injects creds",
+   "variant": "security"
+  },
+  {
+   "id": "hub-pg",
+   "from": "hub",
+   "to": "pg",
+   "label": "SQL"
+  },
+  {
+   "id": "sk-obj",
+   "from": "skills",
+   "to": "obj",
+   "label": "bundles"
+  },
+  {
+   "id": "ev-rt",
+   "from": "evals",
+   "to": "runtime",
+   "label": "replay",
+   "variant": "dashed"
+  },
+  {
+   "id": "hub-otel",
+   "from": "hub",
+   "to": "otel",
+   "label": "OTLP",
+   "variant": "dashed"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "emerald",
+   "title": "Gleam ↔ Python",
+   "items": [
+    "Hub owns ordering, access, quotas, audit",
+    "Workers: no DB, no tool credentials",
+    "runtime_api v1: workers lease turns, stream events"
+   ]
+  },
+  {
+   "dot": "cyan",
+   "title": "Two modes",
+   "items": [
+    "Cluster: Helm, HPA workers, sandbox pods",
+    "Single node: docker compose, containers",
+    "Both: PostgreSQL; drivers differ only"
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "Not Gleam",
+   "items": [
+    "Gateways: Rust / Python off-the-shelf",
+    "UI: TypeScript; CLI: Go",
+    "OIDC, JWT, OTel: Erlang libs via FFI"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "Telemetry",
+   "items": [
+    "Every module exports OTLP and JSON logs",
+    "Per-user usage in a table, not labels"
+   ]
+  }
+ ]
+}
