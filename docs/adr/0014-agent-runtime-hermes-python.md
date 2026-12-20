@@ -1,6 +1,7 @@
-# ADR-0014: Agent runtime: Hermes in Python now, Gleam runtime as a second implementation
+# ADR-0014: Agent runtime: Hermes in Python now, a BEAM runtime as a possible second implementation
 
 Status: proposed (20 December 2026)
+Amended 20 December 2026: the hub is Elixir ([ADR-0018](0018-hub-and-ui-elixir-liveview.md)), so the possible second runtime is an Elixir agent loop; a stateless Hermes for chat was rejected ([ADR-0019](0019-review-items-and-v1-guards.md)).
 
 ## Context
 The project owner asked whether the agent runtime should also be written in

@@ -1,0 +1,219 @@
+# Reference platforms and similar systems
+
+Input to the [specification](spec/README.md), not a result in itself. Checked on
+20 December 2026 against current documentation and GitHub (releases, licence
+files), not from memory. Each platform was read by a separate reviewer; the
+sources are linked in each row. Decision records: [ADR-0015](adr/0015-reference-platforms.md).
+
+Selection rule for everything here, from the project owner: **can an outside
+company install and run it itself, for free, without the vendor and without
+us?** If not, the candidate is dropped or becomes an optional plugin.
+
+## 1. Mature self-hosted platforms
+
+Why these six: four are the closest self-hosted patterns for "a place per user
+on a shared cluster with a control plane" (JupyterHub, Coder), "groups, roles
+and pull runners" (GitLab), "catalog with owners" (Backstage); Databricks is the
+closest example of a control plane over the customer's own compute; Dictator is
+the closest example of Hermes wrapped safely, at the scale of one user.
+Grafana, Mattermost and Keycloak were considered and left out: their models
+(org/team/folder, team/channel, realm) add nothing the six do not show, and
+Keycloak is used as an IdP option, not as a template.
+
+| Platform | Licence | Units | Access model (paid-only marked) | Per-user runtime | Extensibility | Install | Observability | Scale 1,000+ | Stack |
+|---|---|---|---|---|---|---|---|---|---|
+| [JupyterHub](https://github.com/jupyterhub/jupyterhub) 6.3.0 + [z2jh](https://z2jh.jupyter.org/en/stable/administrator/architecture.html) chart 4.5.0 | BSD-3-Clause, no paid tier | user → named servers; flat groups; services (bots with tokens) | [RBAC by scopes](https://jupyterhub.readthedocs.io/en/stable/rbac/index.html) with `!user`/`!group` filters, roles in static config; OIDC via authenticators; groups synced at login; no SCIM, no audit log | pod per user server ([KubeSpawner](https://github.com/jupyterhub/kubespawner)), PVC per user, [idle-culler](https://github.com/jupyterhub/jupyterhub-idle-culler) (default 1 h), placeholder pods, image pre-puller ([optimization](https://z2jh.jupyter.org/en/stable/administrator/optimization.html)) | Authenticator/Spawner/Proxy classes, `profileList` presets | `helm upgrade --install`; TLJH for one VM | Prometheus [`/metrics`](https://jupyterhub.readthedocs.io/en/stable/reference/monitoring.html); no OTel | no official numbers; "size for concurrent users" ([capacity planning](https://jupyterhub.readthedocs.io/en/stable/explanation/capacity-planning.html)); single hub replica, no HA | Python, SQLAlchemy, Node proxy |
+| [Coder](https://github.com/coder/coder) v2.39.7 | AGPL-3.0 core + source-available `enterprise/` | user → group (Premium) → organization (Premium) → template → workspace | Owner/User Admin/Template Admin/Auditor/Member; OIDC free; **Premium:** groups, [IdP sync](https://coder.com/docs/admin/users/idp-sync), SCIM, [audit log](https://coder.com/docs/admin/security/audit-logs), organizations | workspace per user from a template; autostart/autostop free; dormancy, prebuilt pools, failure cleanup Premium ([schedule](https://coder.com/docs/templates/managing-templates/schedule)) | Terraform templates and modules; Coder Agents with skills and MCP | one Go binary, Docker, [Helm](https://coder.com/docs/install/server/kubernetes); external provisioners Premium | Prometheus, OTLP traces; **telemetry on by default**, sends the first user's email ([telemetry](https://coder.com/docs/admin/setup/telemetry)) | [validated architecture](https://coder.com/docs/install/plan/sizing) 1,200 workspaces: 3 coderd, 120 provisioners, Postgres 16 vCPU | Go, PostgreSQL, Terraform, WireGuard tailnet, React |
+| [GitLab](https://gitlab.com/gitlab-org/gitlab) CE + Runner | MIT outside `ee/` (open core); Runner MIT | instance → group → subgroup (≤ 20, docs advise ≤ 5) → project | fixed role ladder, inheritance only upward ([permissions](https://docs.gitlab.com/user/permissions/)); OIDC/SAML free; **Premium/Ultimate:** group sync, [SCIM](https://docs.gitlab.com/administration/settings/scim_setup/), [audit events](https://docs.gitlab.com/user/compliance/audit_events/), custom roles | none per user; runners (instance/group/project) pull jobs by tags ([runners](https://docs.gitlab.com/ci/runners/runners_scope/)); `CI_JOB_TOKEN` valid only while a job runs ([job token](https://docs.gitlab.com/ci/jobs/ci_job_token/)) | CI templates and components, webhooks, custom executor | Linux package, Helm, Operator | Prometheus bundled; **Service Ping on by default** ([usage statistics](https://docs.gitlab.com/administration/settings/usage_statistics/)) | [1,000 users](https://docs.gitlab.com/administration/reference_architectures/1k_users/): one 8 vCPU / 16 GB node, 20 RPS | Ruby, Go, PostgreSQL, Redis |
+| [Backstage](https://github.com/backstage/backstage) v1.58.0 | Apache-2.0; RBAC UI only in commercial Spotify Portal and Roadie | Domain → System → Component/API/Resource; Group/User; owner on every entity ([system model](https://backstage.io/docs/features/software-catalog/system-model)); `AiResource` kind and `mcp-server` API type in 2026 | [permission framework](https://backstage.io/docs/permissions/overview) `authorize(principal, permission, resource)`, policies in TypeScript; OIDC; org pulled from LDAP/Entra; [auditor](https://backstage.io/docs/backend-system/core-services/auditor) service | none (portal) | plugins, [scaffolder](https://backstage.io/docs/features/software-templates/), [actions registry → MCP](https://backstage.io/docs/ai/mcp-actions) | you generate and build your own app, then Helm | OpenTelemetry; no telemetry to Spotify | replicas behind a balancer ([scaling](https://backstage.io/docs/deployment/scaling)) | TypeScript, React, PostgreSQL |
+| [Databricks](https://docs.databricks.com/aws/en/getting-started/high-level-architecture) (SaaS) | proprietary; [Unity Catalog OSS](https://github.com/unitycatalog/unitycatalog) Apache-2.0 | account → workspaces; Unity Catalog metastore per region shared by workspaces; `catalog.schema.object` | identity, [SCIM](https://docs.databricks.com/aws/en/admin/users-groups/scim/) and SSO at account level, users and groups assigned to workspaces; [service principals](https://docs.databricks.com/aws/en/admin/users-groups/service-principals) for automation; Unity Catalog grants on every securable | compute plane: classic (in the customer's cloud account) or serverless (in Databricks' account) | Unity Catalog securables incl. [skills over MCP](https://docs.databricks.com/aws/en/agents/uc-skills/) (beta) | vendor-operated control plane | [audit logs](https://docs.databricks.com/aws/en/admin/account-settings/audit-logs), [system tables](https://docs.databricks.com/aws/en/admin/system-tables/) incl. billing, [lineage](https://docs.databricks.com/aws/en/data-governance/unity-catalog/data-lineage) | up to 10,000 (new accounts 50,000) users and service principals per account ([identities](https://docs.databricks.com/aws/en/admin/users-groups/)) | JVM/Spark, cloud services |
+| [Telegram Dictator](https://github.com/TelegramMessenger/Dictator) (created 2026-12-01) | MIT | one user, one Mac | policies on the Mac; agent cannot change them; `deny < confirm < allow` | Hermes in an isolated Linux VM, model key added outside the VM | plugins as one `.md` file with front matter and a setup block; agent writes plugins | macOS app | journal of every request | single user, desktop only | Swift, Hermes, Hindsight (local) |
+
+### 1.1 Mechanism → Kumoren: what we take
+
+**JupyterHub**
+
+| Mechanism | Kumoren analogue | Verdict |
+|---|---|---|
+| server per user (KubeSpawner) behind a spawner interface | agent pod per agent; runtime driver `kubernetes` / `local` (ADR-0001, ADR-0003) | take |
+| idle-culler | scale-to-zero with snapshot; activity includes schedules and jobs, not only HTTP | adapt |
+| PVC per user | workspace snapshot in the object store | adapt (no 1,000 idle volumes) |
+| scopes with `!user`/`!group` filters, tokens inherit owner minus downscoping | `Authorizer` + turn token scopes (ADR-0005) | adapt (roles in the database, not config) |
+| groups from IdP claims at login | teams from OIDC claims | take |
+| services (bots with own tokens) | hub-registered MCP servers, system agents | take |
+| `profileList` | agent templates | take |
+| placeholder pods, image pre-puller | warm capacity for wake-ups | not in v1 (measure first) |
+| single hub process that owns the database | — | do not copy: hub is stateless over PostgreSQL with a standby |
+
+**Coder**
+
+| Mechanism | Kumoren analogue | Verdict |
+|---|---|---|
+| workspace from a versioned template | agent pod from an agent template | take |
+| template versions, "workspace outdated" | runtime image and profile versions chosen by the hub | adapt (pod spec, no Terraform) |
+| autostart/autostop, dormancy, quiet hours | sleep after idle, wake on message/schedule/job, archive dormant agents | take |
+| provisioner job queue | hub queue (Oban) and compute executors | adapt |
+| roles + template ACLs + Auditor role | `Authorizer` roles incl. security auditor (section 7.4) | adapt |
+| groups, IdP sync, SCIM, audit (paid in Coder) | in Kumoren (Apache-2.0) | take, free |
+| prebuilt pools | warm pool | not in v1 |
+| Coder Agents (agent loop inside coderd, 5 concurrent agents without a paid licence, metering to the vendor) | — | reject as a component |
+
+**GitLab**
+
+| Mechanism | Kumoren analogue | Verdict |
+|---|---|---|
+| runners pull jobs by tags; instance/group/project scope | compute executors by labels (gpu, k8s, local) at platform/team scope (ADR-0013) | take |
+| Kubernetes executor, pod per job | `kubernetes` executor | take |
+| `CI_JOB_TOKEN` living only while the job runs | job grants minted at admission, revoked at the end | take |
+| project/group access tokens (bot users) | service principals for team agents | take |
+| group tree with inheritance that cannot be lowered | flat teams, explicit grants | do not copy |
+| audit, SCIM, custom roles in paid tiers | in Kumoren (Apache-2.0) | take, free |
+
+**Backstage**
+
+| Mechanism | Kumoren analogue | Verdict |
+|---|---|---|
+| entity envelope with `owner`, `lifecycle`, relations | registry records for skills, MCP servers, agent profiles, knowledge domains | adapt (shape, not code) |
+| `catalog-info.yaml` in git | skills and knowledge pages as code (ADR-0020) | adapt |
+| actions registry exposed as MCP | hub's own MCP servers (`compute`, `knowledge`, `tasks`) | adapt |
+| customer's existing Backstage | an optional MCP server in the catalog | take as integration |
+| framework you assemble and build yourself | — | do not copy: Kumoren ships images and a chart |
+| policies only in code, UI only in paid editions | data-driven roles with a UI in Kumoren (Apache-2.0) | do not copy |
+
+### 1.2 Databricks: architecture patterns only
+
+Databricks sells consumption (DBU) and runs the control plane and serverless
+compute in its own account. Kumoren takes the patterns, not the business model:
+both the control plane and the compute plane run at the customer, in one
+cluster or in several.
+
+| Databricks mechanism | Kumoren analogue | Verdict |
+|---|---|---|
+| control plane (UI, API, metadata, scheduler) separate from compute plane ([architecture](https://docs.databricks.com/aws/en/getting-started/high-level-architecture)) | hub vs compute plane (ADR-0013) | take, both at the customer |
+| classic compute in the customer's account vs serverless in the vendor's | `kubernetes` executor in the customer's cluster(s); no vendor-hosted compute | adapt |
+| account → workspace → metastore; one metastore per region shared by workspaces | installation → team environment → one memory and knowledge layer shared by all teams (ADR-0020) | adapt: account = installation, workspace ≈ team, metastore ≈ memory/knowledge + registry |
+| identity, SCIM and SSO at account level; users and groups assigned to workspaces | identity in the hub per installation; teams get members (section 7) | take |
+| service principals; "run as" a service principal so jobs survive people leaving | team agent as a service principal; jobs run as `job:<id>` on behalf of a principal | take |
+| [compute policies](https://docs.databricks.com/aws/en/admin/clusters/policies): limits, max per user, max cost per hour, required tags | job admission policies: resource classes, per-team limits, required cost tags | take |
+| [budgets](https://docs.databricks.com/aws/en/admin/account-settings/budgets): alerts; blocking only for AI gateway usage | soft alerts for compute; hard stop for model tokens at the gateway | take |
+| [usage tags](https://docs.databricks.com/aws/en/admin/account-settings/usage-detail-tags), `system.billing.usage` (records within ~12 h) | `usage` table written by the hub in real time, team/agent/skill tags, chargeback report | adapt (real time, quotas need it) |
+| [secure cluster connectivity](https://docs.databricks.com/aws/en/security/network/classic/): compute dials out to the control plane over 443, no inbound ports | agent pods and runners long-poll the hub; no inbound port on pods; runners in other networks pull | take |
+| Unity Catalog: one grant model for data, models, functions, skills and now context | one `Authorizer` for agents, tools, skills, memory banks, knowledge | take |
+| audit logs, lineage, system tables | `audit_events`, usage and job tables, readable as SQL views with RLS | adapt (lineage of artifacts later) |
+| serverless vs classic | sleeping pod (fast restore) vs always-on pod; same trade-off | take the framing |
+| DBU billing, vendor-hosted control plane | — | not taken |
+
+### 1.3 Telegram Dictator: wrapping Hermes safely
+
+| Dictator mechanism ([architecture](https://github.com/TelegramMessenger/Dictator/blob/main/docs/architecture.md), [CONTRIBUTING](https://github.com/TelegramMessenger/Dictator/blob/main/CONTRIBUTING.md), [usage](https://github.com/TelegramMessenger/Dictator/blob/main/docs/usage.md)) | Kumoren analogue | Verdict |
+|---|---|---|
+| the real model key never enters the VM; a proxy outside adds it, restricts endpoints and models, caps tokens | model gateway with turn tokens; no provider keys in pods (ADR-0007) | already in design |
+| every tool goes through `ProxyServer /harness/<service>/<tool>` and `ToolRouter` (lockdown, injection guard) | MCP hub with policy per call (ADR-0006) and taint rules (ADR-0019) | take |
+| `ToolCatalog` is the single source; the VM's MCP config and `harness_mcp.py` are generated from it | hub registry is the single source; the agent pod's MCP config is generated at wake (ADR-0016) | take |
+| `deny < confirm < allow`: loosening security or raising spend asks; tightening never asks; the agent never reads secrets or approves itself | same rule for agent-initiated changes of its own settings and grants | take |
+| `approval.request` event in the turn stream, answered by `POST /v1/runs/<run>/approval` (`once`/`session`/`always`/`deny`); an unanswered card is a denial | checkpoint `pending_approval`, answer from UI or messenger; timeout = deny | take (scopes `once`/`session`/`always`) |
+| `restartWhenIdle`: no restart in the middle of work; restart requests coalesce | runtime and config changes apply at the next wake or when the pod is idle | take |
+| plugin = one `.md` with front matter and a setup block (`kind: vm` / `mcp`); the agent writes and exports plugins | skill bundle with optional setup; agent-written skills are proposed through review (ADR-0020) | adapt |
+| `ask_agent`, `delegate_to_agent` with depth limits; taint inherited along the chain | agent-to-agent calls through the hub with the caller's identity and taint | not in v1; design the taint rule now |
+| missions (long jobs with people and follow-ups) | tasks with schedules (ADR-0017) | adapt later |
+| "the window is just a view": every UI action is also a tool | every UI action is a hub API call, and agent tools use the same API | take |
+| Hermes' own memory replaced by a shared memory service; Hindsight with local embeddings | Hermes memory kept; Hindsight as the long-term store (ADR-0020) | adapt |
+| tool learning (lessons from failed calls) | — | not in v1 |
+
+## 2. Agent platforms, registries and building blocks
+
+Licence column first, because it decides most rows.
+
+| Project | Version | Licence | Use directly / take idea / reject |
+|---|---|---|---|
+| [Hermes Agent](https://github.com/NousResearch/hermes-agent) | v1.0.7 | MIT | **use** as the agent runtime (ADR-0014) |
+| [agentgateway](https://github.com/agentgateway/agentgateway) | v1.8.1 | Apache-2.0 | **use** as the MCP data plane (ADR-0006) |
+| [LiteLLM](https://github.com/BerriAI/litellm) | — | MIT outside `enterprise/` | **use** core only; its telemetry is consent-gated and pinned off in our chart (ADR-0007) |
+| [Hindsight](https://github.com/vectorize-io/hindsight) | v1.3.3 | MIT | **use** as long-term memory (ADR-0020) |
+| [kubernetes-sigs/agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox) | v1.0.15 | Apache-2.0 | take idea; optional backend for the runtime driver where the cluster admin installs its CRDs (core needs no CRDs, ADR-0011) |
+| [Nacos](https://github.com/alibaba/nacos) | 3.3.1 | Apache-2.0 | take the AI registry model; do not run it (ADR-0016) |
+| [Consul](https://github.com/hashicorp/consul) | v2.1.1 | **BSL 1.1** | reject (licence) |
+| [etcd](https://github.com/etcd-io/etcd) | v3.7.5 | Apache-2.0 | reject (a primitive; PostgreSQL covers it) |
+| [MCP Registry](https://github.com/modelcontextprotocol/registry) | v1.8.41 | Apache-2.0 / MIT during relicensing | take `server.json` as import/export format |
+| [agentregistry](https://github.com/agentregistry-dev/agentregistry) | v0.5.0 | Apache-2.0 | watch; pre-1.0, second catalog |
+| [IBM ContextForge](https://github.com/IBM/mcp-context-forge) | v1.1.3 | Apache-2.0 | reject (overlaps agentgateway); "virtual servers" idea = our tool profiles |
+| [Multica](https://github.com/multica-ai/multica) | v0.17.0 | **Apache-2.0 + extra conditions** (no hosting for third parties, no embedding in distributed products, branding kept) | take ideas only; cannot be bundled (ADR-0017) |
+| [Orca](https://github.com/stablyai/orca) | v1.4.315 | MIT | reject for this layer: a desktop workbench for one developer |
+| [Plane](https://github.com/makeplane/plane) | — | AGPL-3.0 | optional external tracker via its MCP server, not bundled |
+| [OpenHands](https://github.com/OpenHands/OpenHands) | v1.57.0 | MIT | take idea (sandboxed coding runs); could be a job image |
+| [Open WebUI](https://github.com/open-webui/open-webui) | v0.14.3 | custom licence with branding clause | reject as bundled UI |
+| [Dify](https://github.com/langgenius/dify) | 1.21 | modified Apache-2.0 (no multi-tenant service without permission) | reject |
+| [n8n](https://github.com/n8n-io/n8n) | 3.6.8 | Sustainable Use License (fair-code) | reject as component; customers may connect it over MCP |
+| [LobeHub](https://github.com/lobehub/lobehub) | v2.3.10 | LobeHub Community License | reject |
+| [Flowise](https://github.com/FlowiseAI/Flowise) | 3.1.4 | Apache-2.0 + commercial `enterprise/` | reject (repository archived, open core) |
+| [LibreChat](https://github.com/LibreChat-AI/LibreChat) | — | MIT | take UI ideas (projects, artifacts) |
+| [kagent](https://github.com/kagent-dev/kagent) | v1.1.0 | Apache-2.0 | take idea (agents as Kubernetes resources); needs CRDs |
+| [Agno](https://github.com/agno-agi/agno) | v3.3.5 | Apache-2.0 | take idea (runtime API separate from management UI) |
+| [CrewAI](https://github.com/crewAIInc/crewAI) | 1.15.54 | MIT | reject (framework, not a platform) |
+| [Microsoft Agent Framework](https://github.com/microsoft/agent-framework) | python-1.29.0 | MIT | reject (framework) |
+| [Conductor](https://github.com/conductor-oss/conductor) | v3.34.12 | Apache-2.0 | reject (JVM workflow engine; the agent decides the next step) |
+| [Temporal](https://github.com/temporalio/temporal) | — | MIT | reject for v1: a second stateful cluster; Oban on PostgreSQL covers our queue (ADR-0018) |
+| [Unity Catalog OSS](https://github.com/unitycatalog/unitycatalog) `ontology` branch | unreleased | Apache-2.0 | take the model and MCP contract, not the JVM service (ADR-0020) |
+| Mem0, Graphiti, Letta | see ADR-0020 | Apache-2.0 | reject or runner-up (ADR-0020) |
+| Coder | v2.39.7 | AGPL-3.0 + source-available enterprise | reject as component (ADR-0015) |
+| [SeaweedFS](https://github.com/seaweedfs/seaweedfs) | — | Apache-2.0 | bundled S3 server for pilots (MinIO and Garage are AGPL-3.0) |
+| [CloudNativePG](https://github.com/cloudnative-pg/cloudnative-pg) | — | Apache-2.0 | bundled PostgreSQL operator, optional |
+| [Kueue](https://github.com/kubernetes-sigs/kueue) | — | Apache-2.0 | use if the cluster already runs it |
+| [pgvector](https://github.com/pgvector/pgvector) | — | PostgreSQL licence | use (via Hindsight) |
+| [Cedar](https://github.com/cedar-policy/cedar) | — | Apache-2.0 | optional policy language behind `Authorizer` |
+
+Interpretation of "Мультика" and "Орка" from the voice note: Multica
+(multica-ai/multica) and Orca (stablyai/orca); both fit the context (team
+workspace for agents; fleet of coding bots).
+
+## 3. Hub and UI stack candidates
+
+Four stacks were compared on the same slice (OIDC login, stream of 50 tokens,
+log tail, table with filter, modal, watch of a pod). Versions from hex.pm and
+GitHub: Elixir 1.20.5 (1.20 adds type inference of all constructs), Phoenix
+1.8.19, `phoenix_live_view` 1.2.18, Oban 2.24.3, `ecto_sql` 3.15.0, `k8s` 2.8.0,
+`oidcc` 3.9.2, `opentelemetry` 1.7.0; Gleam 1.19.2, `lustre` 5.8.0, `wisp`
+2.2.2, `mist` 6.0.3; Vue 3.5.48, Nuxt 4.7.1; `mix_gleam` 0.6.2 (2023-11-16,
+last code change February 2024).
+
+| Criterion | A. Gleam + Lustre | B. Elixir + Phoenix LiveView | C. Gleam hub + Vue/Nuxt | D. Elixir shell + Gleam core (mix_gleam) |
+|---|---|---|---|---|
+| Languages we write | 1 | 1 | 2 (Gleam, TypeScript) | 2 (Elixir, Gleam) |
+| Kubernetes, OIDC, OTel | Erlang libraries through FFI; no Kubernetes client | `k8s`, `oidcc`, `opentelemetry` native | as A | as B |
+| Queue | own `SKIP LOCKED` queue | Oban | own | Oban |
+| UI components | few; web components for diff/editor | core components; JS hooks for diff/editor | richest (tables, forms) | as B |
+| Typed hub ↔ UI contract | shared types | none needed (same process) | OpenAPI codegen | as B |
+| Streaming | server components | LiveView streams | client SSE/WS | as B |
+| Hiring, AI-assistant accuracy | weakest | moderate | strong for UI, weak for hub | weakest (two niches) |
+| Build and release | Gleam toolchain | `mix release` | two toolchains | `mix_gleam` unmaintained: open issues on `mix release` (#42), default Phoenix project (#44), Ecto migrations (#40) |
+| Verdict | rejected | **chosen** (ADR-0018) | rejected (second language) | rejected |
+
+Price of two languages in one BEAM repository (option D): two compilers and
+language servers, two test runners, CI with both toolchains, reviewers fluent
+in both, and an untyped seam. At the `@external` boundary Gleam custom types
+arrive in Elixir as tagged tuples or bare atoms (adding a field turns an atom
+into a tuple and silently breaks Elixir pattern matches), `Option` is
+`{:some, x}`/`:none` rather than `nil`, Elixir structs and keyword lists need
+Gleam decoders, and an Elixir exception crosses into Gleam code that has no
+`try`. Elixir 1.20's inference catches most of what the Gleam core would.
+Google AI Mode reached the same verdict in a separate thread with a
+devil's-advocate turn.
+
+## 4. Memory stores
+
+Compared in [ADR-0020](adr/0020-memory-layer.md): Hindsight (chosen), Mem0,
+Graphiti/Zep, Letta, own layer on pgvector, and Unity Ontology as the model for
+the organisation level.
+
+## 5. Independent review
+
+Google AI Mode threads used (answers kept outside the repository): reference
+platforms with a "where the analogy breaks" turn; devil's-advocate review of
+the template choice; registry, task layer and frontend; frontend and hub stack
+with a devil's-advocate turn; memory with a "where will a team of three regret
+this" turn; hybrid stack and Unity Ontology with a devil's-advocate turn;
+critique of the previous commit (items 6–9, [ADR-0019](adr/0019-review-items-and-v1-guards.md)).
+Claims from these threads were used only after checking against documentation
+or code; several were corrected (for example, Hindsight does support deleting a
+document with all memories derived from it, and Graphiti 1.0.1 is released, not
+a release candidate).

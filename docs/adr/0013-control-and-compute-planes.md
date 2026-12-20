@@ -1,6 +1,7 @@
 # ADR-0013: Separate control plane and compute plane
 
 Status: proposed (20 December 2026)
+Amended 20 December 2026: the queue is Oban and executors are modules of the Elixir hub release in v1, without a separate runner protocol ([ADR-0018](0018-hub-and-ui-elixir-liveview.md), [ADR-0019](0019-review-items-and-v1-guards.md)); Databricks comparison added below.
 
 ## Context
 Agents do two different kinds of work. Directing work (talking to the user,
@@ -122,3 +123,17 @@ talking to the Kubernetes API and the Podman REST API over HTTP.
   fleet) → that executor first.
 - Interactive sessions dominating GPU use → reservation calendar for GPU
   sessions, not only a queue.
+
+## Comparison with Databricks
+
+Databricks splits a vendor-hosted control plane (UI, API, metadata,
+scheduler) from a compute plane that runs either in the customer's cloud
+account (classic) or in Databricks' account (serverless); classic compute
+connects out to the control plane over HTTPS with no inbound ports
+([architecture](https://docs.databricks.com/aws/en/getting-started/high-level-architecture),
+[secure cluster connectivity](https://docs.databricks.com/aws/en/security/network/classic/)).
+Kumoren takes the split, the outbound-only connection, compute policies with
+required cost tags, and usage as queryable tables, but both planes run at the
+customer, in one cluster or several; there is no vendor-hosted compute and no
+consumption billing. Full mapping:
+[references.md, section 1.2](../references.md#12-databricks-architecture-patterns-only).

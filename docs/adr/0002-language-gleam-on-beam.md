@@ -1,6 +1,8 @@
 # ADR-0002: Hub language: Gleam on BEAM
 
-Status: proposed (December 2026); scope widened 20 December 2026
+Status: superseded. Earlier: proposed (December 2026); scope widened 20 December 2026.
+
+Superseded by [ADR-0018](0018-hub-and-ui-elixir-liveview.md) (20 December 2026): the hub is written in Elixir.
 
 ## Context
 The hub is a long-running, highly concurrent, stateful service: thousands of

@@ -1,7 +1,7 @@
 # ADR-0010: Frontend: Lustre (Gleam), React only as an exit
 
-Status: proposed (December 2026); revised 20 December 2026 (was: TypeScript +
-React).
+Status: superseded by [ADR-0018](0018-hub-and-ui-elixir-liveview.md) on 20 December 2026: the UI is Phoenix LiveView.
+Earlier: proposed (December 2026); revised 20 December 2026 (was: TypeScript + React).
 
 ## Context
 The UI needs token-by-token streaming chat, artifact previews, tool, job and

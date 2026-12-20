@@ -1,6 +1,7 @@
 # ADR-0006: MCP hub: agentgateway plus our catalog and vault
 
 Status: proposed (December 2026); assessment added 20 December 2026
+Amended 20 December 2026: the hub is Elixir ([ADR-0018](0018-hub-and-ui-elixir-liveview.md)), so "in Gleam" below reads "in our own hub code"; v1 uses a static IdP client or PAT instead of dynamic client registration and truncates tool output ([ADR-0019](0019-review-items-and-v1-guards.md)); the catalog is part of the registry ([ADR-0016](0016-registry-in-hub-postgres.md)).
 
 ## Context
 Hundreds of tools, most unused and many destructive; full schemas in search

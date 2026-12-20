@@ -1,6 +1,7 @@
 # ADR-0004: All platform state in one PostgreSQL
 
 Status: proposed (December 2026); amended 20 December 2026 for agent workspaces
+Amended 20 December 2026: there is no enterprise edition ([ADR-0021](0021-fully-open-source.md)); memory is a separate layer ([ADR-0020](0020-memory-layer.md)).
 
 ## Context
 Per-user files and volumes made backups, migrations and node scheduling fragile;

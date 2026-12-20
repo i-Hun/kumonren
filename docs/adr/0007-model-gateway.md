@@ -1,6 +1,7 @@
 # ADR-0007: Model gateway
 
 Status: proposed (December 2026)
+Amended 20 December 2026: there is no Kumoren enterprise edition ([ADR-0021](0021-fully-open-source.md)); LiteLLM's enterprise directory stays unused for licence reasons; per-turn fuses and 429 shaping added ([ADR-0019](0019-review-items-and-v1-guards.md)).
 
 ## Decision
 One OpenAI-compatible endpoint. v1: LiteLLM proxy, MIT core only, without its

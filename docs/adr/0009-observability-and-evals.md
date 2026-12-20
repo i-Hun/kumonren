@@ -1,6 +1,7 @@
 # ADR-0009: Observability and evals
 
 Status: proposed (December 2026)
+Amended 20 December 2026: no enterprise tier of our own ([ADR-0021](0021-fully-open-source.md)).
 
 ## Decision
 - JSON logs on stdout; audit as a separate append-only stream and table with

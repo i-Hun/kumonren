@@ -4,6 +4,8 @@ Status: proposed (December 2026); revised 20 December 2026. The baseline
 runtime changed from a stateless worker pool to one sleeping agent pod per
 user. The pool is kept as the alternative.
 
+Amended 20 December 2026: the pod per agent with a persistent `HERMES_HOME` was re-confirmed after review ([ADR-0019](0019-review-items-and-v1-guards.md), item 9).
+
 ## Context
 A personal agent is valuable because it has a place of its own: a working
 directory that survives between messages, packages it installed, files it is

@@ -1,0 +1,164 @@
+# Kumoren specification
+
+Status: draft for review, 20 December 2026. Nothing is implemented yet.
+
+This is the project specification. Every decision links to an ADR
+(`docs/adr/`) or to a reference platform ([references.md](../references.md)).
+The full design, numbers and failure analysis are in
+[architecture.md](../architecture.md); this document is the short, binding
+version.
+
+Kumoren gives every employee of a company a personal AI agent with memory, and
+teams shared agents, on the company's own infrastructure. The agent runtime is
+upstream [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT).
+Kumoren is **fully open source** (Apache-2.0): any company installs and runs it
+itself, for free, without us ([ADR-0021](../adr/0021-fully-open-source.md)).
+Target: about 1,000 users per installation on a Kubernetes cluster; the same
+code on one machine for pilots.
+
+---
+
+## 1. Technologies
+
+| Area | Choice | Licence | Rejected (why) | Record |
+|---|---|---|---|---|
+| Hub language and framework | **Elixir** 1.20 on BEAM, OTP release; Phoenix 1.8 | Apache-2.0, MIT | Gleam (no Kubernetes/OIDC/OTel libraries, FFI everywhere); Go (no actor model); Python (thousands of long-lived sessions); Elixir shell + Gleam core (two languages, unmaintained `mix_gleam`) | [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md), [references §3](../references.md#3-hub-and-ui-stack-candidates) |
+| Web UI | **Phoenix LiveView** 1.2 in the hub; JS hooks for diff, editor, charts | MIT | Lustre (small ecosystem); Vue 3/Nuxt 4 (second language and toolchain); React (same) | [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) |
+| Agent runtime | **Hermes Agent** (Python) unchanged, plus our thin `kumoren-runtime` | MIT | stateless Hermes pool (loses accumulated state); rewrite in Elixir now; hard fork | [ADR-0014](../adr/0014-agent-runtime-hermes-python.md), [ADR-0019 §9](../adr/0019-review-items-and-v1-guards.md) |
+| Database | **PostgreSQL** 16+ (customer's or bundled CloudNativePG) | PostgreSQL, Apache-2.0 | SQLite (two dialects), database per user, separate vector database | [ADR-0004](../adr/0004-state-in-postgres.md) |
+| Queue and scheduler | **Oban** (open-source edition) on the same PostgreSQL | Apache-2.0 | own `SKIP LOCKED` queue; Temporal (a second stateful cluster); Redis/NATS | [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md), [references §2](../references.md#2-agent-platforms-registries-and-building-blocks) |
+| Object store | customer's **S3-compatible** store; bundled **SeaweedFS** for pilots; filesystem driver on one machine | Apache-2.0 | MinIO and Garage bundled (AGPL-3.0) | [ADR-0021](../adr/0021-fully-open-source.md) |
+| Long-term memory | **Hindsight** 1.3 behind the hub, local embeddings by default | MIT | Mem0 (runner-up), Graphiti/Zep (needs a graph database; Zep server is cloud), Letta (a competing runtime), own pgvector layer (fallback) | [ADR-0020](../adr/0020-memory-layer.md) |
+| Organisation knowledge | Unity Ontology model (pages, snippets, stewards) in hub tables + a Hindsight bank | Apache-2.0 (ours) | running Unity Catalog OSS (JVM, unreleased branch) | [ADR-0020](../adr/0020-memory-layer.md) |
+| LLM gateway | **LiteLLM** core (MIT part only) + Kumoren quota and token hook | MIT | LiteLLM enterprise directory; own full gateway | [ADR-0007](../adr/0007-model-gateway.md) |
+| MCP data plane | **agentgateway** + catalog, vault and approvals in the hub | Apache-2.0 | own MCP proxy; IBM ContextForge (overlaps) | [ADR-0006](../adr/0006-mcp-hub.md) |
+| Registry | own tables in the hub, Nacos AI-registry model | Apache-2.0 (ours) | Nacos (second JVM cluster), Consul (BSL), etcd, CRDs | [ADR-0016](../adr/0016-registry-in-hub-postgres.md) |
+| Authorization | `Authorizer` over PostgreSQL roles and delegations; **Cedar** as optional policy language | Apache-2.0 | OPA (does not embed in BEAM), OpenFGA/SpiceDB (extra service) | [ADR-0005](../adr/0005-access-layer-and-policy-engine.md) |
+| Telemetry | OpenTelemetry SDKs, OTLP out | Apache-2.0 | bundling an LLM-observability product | [ADR-0009](../adr/0009-observability-and-evals.md) |
+| Install | Helm umbrella chart; `docker compose` for one machine | Apache-2.0 | CRD operator in the core | [ADR-0011](../adr/0011-install-helm-without-operator.md), [ADR-0003](../adr/0003-two-deployment-modes.md) |
+
+## 2. Layers, boundaries and contracts
+
+Template: Coder and JupyterHub for the agent lifecycle, GitLab Runner for jobs,
+Databricks for the control/compute split ([ADR-0015](../adr/0015-reference-platforms.md)).
+
+| Layer | Owns | Does not own | Record |
+|---|---|---|---|
+| **Control plane (hub)** | identity, teams, `Authorizer`, sessions (one BEAM process per active agent), scheduler, registry, task workspace, quotas, usage, audit, rollout of runtime images | reasoning, tool execution, heavy compute | [ADR-0001](../adr/0001-control-plane-and-runtime-boundary.md), [ADR-0016](../adr/0016-registry-in-hub-postgres.md), [ADR-0017](../adr/0017-task-workspace.md) |
+| **Agent runtime** | one sleeping pod per agent: Hermes, `HERMES_HOME`, working files, light commands in a `terminal` container | credentials for tools, database access | [ADR-0001](../adr/0001-control-plane-and-runtime-boundary.md), [ADR-0008](../adr/0008-code-sandbox.md) |
+| **Compute plane** | jobs and later interactive sessions on CPU/GPU pools, artifacts and logs in the object store | conversations, skills, memory | [ADR-0013](../adr/0013-control-and-compute-planes.md) |
+| **Memory** | personal, team and organisation memory; Hermes files in the snapshot; Hindsight banks; governed knowledge | authorization decisions (asks the hub) | [ADR-0020](../adr/0020-memory-layer.md) |
+| **Tools / MCP** | MCP gateway, catalog, credential vault, tool profiles, approvals, output truncation | agent identity (gets it from the turn token) | [ADR-0006](../adr/0006-mcp-hub.md), [ADR-0019 §8](../adr/0019-review-items-and-v1-guards.md) |
+| **Identity and access** | OIDC login, teams from IdP groups, SCIM, delegation, turn tokens, break-glass | — | [ADR-0005](../adr/0005-access-layer-and-policy-engine.md) |
+| **Observability** | JSON logs, audit stream, OTel traces and metrics, usage table, evals as release gates | an LLM-observability product | [ADR-0009](../adr/0009-observability-and-evals.md) |
+
+Contracts (all versioned, additive within a major version, hub talks to N and
+N-1):
+
+- **Runtime API v1** (hub ↔ agent pod, pod dials out): `POST /v1/turns:next`
+  (long poll; returns turn id, profile bundle digest, input or continuation,
+  turn token), heartbeat every ~30 s, NDJSON events `token`,
+  `tool_call.started|finished`, `checkpoint` (`pending_approval`,
+  `pending_job`), `approval.request`, `job.submitted`, `artifact`, `final`,
+  `error`; turn end with the snapshot digest; cancel ([architecture §6](../architecture.md#6-hub--python-boundary), [ADR-0001](../adr/0001-control-plane-and-runtime-boundary.md)).
+- **Bundle API** (registry → pod): `GET /v1/agents/{id}/bundle` with ETag;
+  `bundle_changed` hint on the hub stream ([ADR-0016](../adr/0016-registry-in-hub-postgres.md)).
+- **Turn token** (JWT, 1–5 min): subject agent, actor user, teams, tool
+  scopes, model policy, memory banks; verified locally by gateways and the
+  memory validator ([architecture §7.2](../architecture.md#72-what-the-agent-may-do-on-the-humans-behalf-delegation), [ADR-0005](../adr/0005-access-layer-and-policy-engine.md)).
+- **Model gateway**: OpenAI-compatible HTTP with the turn token; usage events
+  and the actual model to the hub ([ADR-0007](../adr/0007-model-gateway.md)).
+- **MCP hub**: Streamable HTTP; `search → describe → call`; hub MCP servers
+  `compute`, `knowledge`, `tasks`, `memory` ([ADR-0006](../adr/0006-mcp-hub.md)).
+- **Job spec** `kumoren.dev/job/v1` and job events; `job.finished` wakes the
+  agent ([ADR-0013](../adr/0013-control-and-compute-planes.md)).
+- **Memory API** (hub ↔ Hermes memory provider): `prefetch`, `retain`,
+  `propose`, `forget`, mapped to Hermes' `MemoryProvider` hooks; the hub calls
+  Hindsight with signed claims ([ADR-0020](../adr/0020-memory-layer.md)).
+- **Events inside the hub**: PostgreSQL `LISTEN/NOTIFY` and Phoenix PubSub;
+  durable work only through Oban jobs.
+- **Admin and automation API**: REST/JSON with OpenAPI; every UI action is an
+  API call (Dictator's "the window is a view", [references §1.3](../references.md#13-telegram-dictator-wrapping-hermes-safely)).
+
+## 3. Company infrastructure
+
+| Dependency | Required? | Replaceable by | Notes | Record |
+|---|---|---|---|---|
+| Kubernetes (a supported upstream version, checked by preflight) | for cluster mode | `docker compose` on one host | namespace-scoped Role, no CRDs, no ClusterRole in the core; optional second namespace or cluster for compute | [ADR-0011](../adr/0011-install-helm-without-operator.md) |
+| OIDC IdP | yes | any OIDC provider (Keycloak, Entra ID, Okta, ADFS); bundled Keycloak for pilots without an IdP | identity key `(issuer, subject)`; groups claim → teams | [ADR-0005](../adr/0005-access-layer-and-policy-engine.md) |
+| SCIM | no (after v1) | login-time group sync with short sessions | SCIM endpoint in the hub for deprovisioning between logins, after v1 | [ADR-0005](../adr/0005-access-layer-and-policy-engine.md), [ADR-0021](../adr/0021-fully-open-source.md) |
+| PostgreSQL 16+ with pgvector | yes | external HA cluster or bundled CloudNativePG | hub, Oban, Hindsight in separate databases/roles | [ADR-0004](../adr/0004-state-in-postgres.md) |
+| S3-compatible store | yes (cluster) | any S3 API; SeaweedFS bundled; filesystem on one host | snapshots, artifacts, logs, skill bundles | [ADR-0021](../adr/0021-fully-open-source.md) |
+| Secrets | yes | Kubernetes Secrets or an external secret store; master key from KMS or a Secret | tool credentials only in the MCP hub vault | [architecture §11](../architecture.md#11-data-encryption-backup), [ADR-0006](../adr/0006-mcp-hub.md) |
+| Network | yes | — | default-deny egress through the egress proxy by name; pods and runners dial out to the hub (no inbound ports), as Databricks secure cluster connectivity | [references §1.2](../references.md#12-databricks-architecture-patterns-only) |
+| LLM endpoints | yes | any OpenAI-compatible endpoint: in-house vLLM/SGLang or a provider the customer chooses | probed availability, explicit fallback | [ADR-0007](../adr/0007-model-gateway.md) |
+| Embedding model | yes (memory) | local model by default (e.g. `multilingual-e5-small`), or any OpenAI-compatible embeddings endpoint | no SaaS embeddings by default | [ADR-0020](../adr/0020-memory-layer.md) |
+| Corporate CA | if present | — | added to every trust store, never replacing it | [architecture §4](../architecture.md#4-install-into-somebody-elses-cluster), [ADR-0011](../adr/0011-install-helm-without-operator.md) |
+| GPU nodes | no | compute pool only if the customer has them | Kueue if already installed | [ADR-0013](../adr/0013-control-and-compute-planes.md) |
+
+## 4. Rollout in a company
+
+1. **Install.** One command: `helm upgrade --install` (or `docker compose up`
+   on one host); preflight runs as a Helm pre-install hook and can also be run
+   alone with `kumoren preflight`. Preflight checks Kubernetes version,
+   storage class, quota for the size preset, DNS and reachability of the IdP and
+   model endpoints, the corporate CA and every referenced secret. Telemetry off,
+   update checks off ([ADR-0011](../adr/0011-install-helm-without-operator.md), [ADR-0021](../adr/0021-fully-open-source.md)).
+2. **Pilot on one team** (proposed: 10–30 people for 4–6 weeks, to be agreed
+   with the pilot company). One messenger, the web UI, a default skill set and
+   tool profile, one team agent ([ADR-0015](../adr/0015-reference-platforms.md),
+   [architecture §16](../architecture.md#16-open-questions)). Measured: wake-up p95,
+   tokens per turn, recall precision, approvals per day, cost per user; these
+   numbers replace the estimates in section 5 of the architecture.
+3. **Onboarding users.** First OIDC login creates a working personal agent
+   with the default skills and tools — no ticket, no empty catalog. Tool
+   connections by OAuth in the UI. A user can export or delete everything
+   ([ADR-0005](../adr/0005-access-layer-and-policy-engine.md), [ADR-0020](../adr/0020-memory-layer.md)).
+4. **Onboarding teams.** A team is a record: members from an IdP group, team
+   admins, team skills, a team agent as a service principal, team credentials
+   in the vault, a budget. No new namespace, Service or secret path
+   ([architecture §1.10](../architecture.md#110-personal-and-team-environments), [ADR-0003](../adr/0003-two-deployment-modes.md)).
+5. **Upgrades.** One version = one set of images and one chart. Migrations as
+   a separate retried step (expand → migrate → contract). Hub, gateways and UI
+   roll with Helm; agent pods take the new runtime image on their next wake;
+   an optional per-team pin is the canary. Eval gate before a new runtime or
+   default model ([ADR-0019 §7](../adr/0019-review-items-and-v1-guards.md), [architecture §12](../architecture.md#12-upgrades)).
+6. **Quotas and cost.** Per team and per user: tokens and money (daily, and a
+   per-turn fuse), concurrent CPU/GPU for jobs, GPU-hours, storage. Hard stop
+   at the model gateway, soft alerts for compute; required cost tags on jobs;
+   real-time `usage` table and a chargeback report by team, agent and skill
+   (Databricks compute policies and system tables, [references §1.2](../references.md#12-databricks-architecture-patterns-only)).
+
+## 5. Build or adopt
+
+| Program | Verdict | Reason | Record |
+|---|---|---|---|
+| Hermes Agent | **adopt as is** | the agent and its accumulated state are the product; changes go upstream | [ADR-0014](../adr/0014-agent-runtime-hermes-python.md) |
+| Hindsight | **embed** (behind the hub, with our tenant and validator extensions) | best fit with Hermes, MIT, PostgreSQL, documents with cascade delete, local models | [ADR-0020](../adr/0020-memory-layer.md) |
+| LiteLLM | **embed** (MIT core, our auth/quota hook) | provider formats are a maintenance trap | [ADR-0007](../adr/0007-model-gateway.md) |
+| agentgateway | **adopt as is** | MCP protocol handling and per-tool policy | [ADR-0006](../adr/0006-mcp-hub.md) |
+| Oban, Ecto, Phoenix, `k8s`, `oidcc` | **adopt** as libraries | mature, permissive licences | [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) |
+| Cedar | **adopt** as optional policy engine (port process) | readable policies for security teams | [ADR-0005](../adr/0005-access-layer-and-policy-engine.md) |
+| Multica | **own analogue** (task module) | licence conditions cannot be passed to Kumoren users; no OIDC; telemetry on | [ADR-0017](../adr/0017-task-workspace.md) |
+| Nacos | **own analogue** (registry tables) | second JVM cluster and permission model | [ADR-0016](../adr/0016-registry-in-hub-postgres.md) |
+| Backstage | **not needed**; integrate a customer's existing one as an MCP server | a framework to assemble, no runtime | [references §1.1](../references.md#11-mechanism--kumoren-what-we-take) |
+| Unity Catalog OSS (Ontology) | **own analogue** of the model and MCP contract | unreleased JVM branch, table-based permissions | [ADR-0020](../adr/0020-memory-layer.md) |
+| Temporal | **not needed** | Oban on PostgreSQL covers queue and schedules | [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) |
+| Coder | **not needed** (ideas only) | AGPL plus paid governance; Terraform per start | [ADR-0015](../adr/0015-reference-platforms.md) |
+| JupyterHub | **not needed** (ideas only) | single-process hub, static roles | [ADR-0015](../adr/0015-reference-platforms.md) |
+| GitLab Runner | **own analogue** of the pull model | job spec and grants are ours | [ADR-0013](../adr/0013-control-and-compute-planes.md) |
+| kubernetes-sigs/agent-sandbox | **optional backend** for the runtime driver where its CRDs are allowed | the core needs no CRDs | [references §2](../references.md#2-agent-platforms-registries-and-building-blocks) |
+| Keycloak | **optional bundle** for pilots without an IdP | any OIDC IdP is the default | [ADR-0005](../adr/0005-access-layer-and-policy-engine.md) |
+| CloudNativePG, SeaweedFS | **optional bundle** | for pilots; production uses the customer's PostgreSQL and S3 | [ADR-0021](../adr/0021-fully-open-source.md) |
+| Mem0, Graphiti, Letta, Consul, etcd, Open WebUI, Dify, n8n, Orca, Conductor | **not needed** | reasons in the comparison tables | [references §2](../references.md#2-agent-platforms-registries-and-building-blocks) |
+
+## 6. Open questions for Oleg
+
+1. Do you confirm moving the hub from Gleam to Elixir with LiveView ([ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md)), with the three-day slice as the check?
+2. Which team and which messenger are the first pilot?
+3. Is a bundled Keycloak needed for pilots, or will every pilot bring its own IdP?
+4. May team stewards approve team memory alone, or must a second person approve facts tagged as security or policy?
+5. What backup retention can the privacy notice promise for erasure requests (we propose 35 days)?
+6. Is SCIM required for the first installation, or is login-time group sync enough for v1?
+7. Which model endpoint is the default for pilots: an in-house model, or a provider chosen by the pilot company?
+8. Is agent-to-agent delegation (Dictator's `ask_agent`) in v1 or later?

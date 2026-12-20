@@ -1,337 +1,376 @@
 {
- "schema_version": 1,
- "diagram_type": "architecture",
- "meta": {
-  "title": "Kumoren — modules and boundaries",
-  "subtitle": "Same code in cluster mode (Kubernetes) and single-node mode (docker compose). Every module sits behind an interface and can be replaced or switched off.",
-  "output": "kumoren-architecture.html",
-  "quality_profile": "showcase"
- },
- "layout": {
-  "mode": "auto"
- },
- "components": [
-  {
-   "id": "users",
-   "type": "external",
-   "label": "Employees and teams",
-   "sublabel": "browser, messenger"
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Kumoren — modules and boundaries",
+    "subtitle": "Same code in cluster mode (Kubernetes) and single-node mode (docker compose). Every module sits behind an interface and can be replaced or switched off. Fully open source.",
+    "output": "kumoren-architecture.html",
+    "quality_profile": "showcase"
   },
-  {
-   "id": "webui",
-   "type": "frontend",
-   "label": "Web UI",
-   "sublabel": "Lustre (Gleam)"
+  "layout": {
+    "mode": "auto"
   },
-  {
-   "id": "channels",
-   "type": "backend",
-   "label": "Channel adapters",
-   "sublabel": "one messenger first",
-   "tag": "off → web only"
-  },
-  {
-   "id": "idp",
-   "type": "external",
-   "label": "Company IdP",
-   "sublabel": "OIDC SSO"
-  },
-  {
-   "id": "hub",
-   "type": "backend",
-   "label": "Hub core",
-   "sublabel": "session actor per agent, job queue",
-   "tag": "Gleam on BEAM"
-  },
-  {
-   "id": "access",
-   "type": "security",
-   "label": "Access module",
-   "sublabel": "RBAC, delegation, turn JWT",
-   "tag": "Authorizer: own → Cedar (EE)"
-  },
-  {
-   "id": "skills",
-   "type": "backend",
-   "label": "Skills hub",
-   "sublabel": "platform → team → personal",
-   "tag": "off → built-in skills"
-  },
-  {
-   "id": "runtime",
-   "type": "backend",
-   "label": "Agent pods",
-   "sublabel": "Hermes, one per agent, sleep when idle",
-   "tag": "Python, workspace snapshots"
-  },
-  {
-   "id": "evals",
-   "type": "backend",
-   "label": "Evals",
-   "sublabel": "datasets, regression gate",
-   "tag": "off → no publish gate"
-  },
-  {
-   "id": "modelgw",
-   "type": "cloud",
-   "label": "Model gateway",
-   "sublabel": "quotas, actual model",
-   "tag": "LiteLLM core"
-  },
-  {
-   "id": "mcphub",
-   "type": "security",
-   "label": "MCP hub",
-   "sublabel": "credential vault, profiles",
-   "tag": "agentgateway"
-  },
-  {
-   "id": "sandbox",
-   "type": "backend",
-   "label": "Compute plane",
-   "sublabel": "runners: kubernetes / local; CPU, GPU",
-   "tag": "queue, quotas, artifacts"
-  },
-  {
-   "id": "egress",
-   "type": "security",
-   "label": "Egress proxy",
-   "sublabel": "domain allow-list"
-  },
-  {
-   "id": "pg",
-   "type": "database",
-   "label": "PostgreSQL",
-   "sublabel": "state, queue, jobs, audit",
-   "tag": "RLS by owner"
-  },
-  {
-   "id": "obj",
-   "type": "database",
-   "label": "Object store",
-   "sublabel": "snapshots, job logs, artifacts"
-  },
-  {
-   "id": "otel",
-   "type": "cloud",
-   "label": "Observability",
-   "sublabel": "OTLP, JSON logs, audit",
-   "tag": "off → tables only"
-  },
-  {
-   "id": "llms",
-   "type": "external",
-   "label": "Models",
-   "sublabel": "local vLLM, providers"
-  },
-  {
-   "id": "tools",
-   "type": "external",
-   "label": "MCP servers",
-   "sublabel": "company tools, SaaS"
-  }
- ],
- "boundaries": [
-  {
-   "kind": "region",
-   "label": "Hub — Gleam on BEAM",
-   "wraps": [
-    "hub",
-    "access",
-    "skills"
-   ]
-  },
-  {
-   "kind": "region",
-   "label": "Agent runtime — Python (Hermes)",
-   "wraps": [
-    "runtime",
-    "evals"
-   ]
-  },
-  {
-   "kind": "security-group",
-   "label": "Compute plane — default-deny egress",
-   "wraps": [
-    "sandbox",
-    "egress"
-   ]
-  },
-  {
-   "kind": "region",
-   "label": "State",
-   "wraps": [
-    "pg",
-    "obj"
-   ]
-  }
- ],
- "connections": [
-  {
-   "id": "u-web",
-   "from": "users",
-   "to": "webui",
-   "label": "HTTPS",
-   "variant": "emphasis"
-  },
-  {
-   "id": "u-ch",
-   "from": "users",
-   "to": "channels",
-   "label": "chat"
-  },
-  {
-   "id": "web-hub",
-   "from": "webui",
-   "to": "hub",
-   "label": "API + stream",
-   "variant": "emphasis"
-  },
-  {
-   "id": "ch-hub",
-   "from": "channels",
-   "to": "hub",
-   "label": "events"
-  },
-  {
-   "id": "hub-idp",
-   "from": "hub",
-   "to": "idp",
-   "label": "OIDC",
-   "variant": "security"
-  },
-  {
-   "id": "hub-acc",
-   "from": "hub",
-   "to": "access",
-   "label": "authorize"
-  },
-  {
-   "id": "hub-sk",
-   "from": "hub",
-   "to": "skills",
-   "label": "resolve"
-  },
-  {
-   "id": "hub-rt",
-   "from": "hub",
-   "to": "runtime",
-   "label": "wake + turn JWT",
-   "variant": "emphasis"
-  },
-  {
-   "id": "rt-mg",
-   "from": "runtime",
-   "to": "modelgw",
-   "label": "LLM calls"
-  },
-  {
-   "id": "rt-mcp",
-   "from": "runtime",
-   "to": "mcphub",
-   "label": "search/describe/call",
-   "variant": "security"
-  },
-  {
-   "id": "sb-eg",
-   "from": "sandbox",
-   "to": "egress",
-   "label": "egress"
-  },
-  {
-   "id": "mg-llm",
-   "from": "modelgw",
-   "to": "llms"
-  },
-  {
-   "id": "mcp-tools",
-   "from": "mcphub",
-   "to": "tools",
-   "label": "injects creds",
-   "variant": "security"
-  },
-  {
-   "id": "hub-pg",
-   "from": "hub",
-   "to": "pg",
-   "label": "SQL"
-  },
-  {
-   "id": "sk-obj",
-   "from": "skills",
-   "to": "obj",
-   "label": "bundles"
-  },
-  {
-   "id": "ev-rt",
-   "from": "evals",
-   "to": "runtime",
-   "label": "replay",
-   "variant": "dashed"
-  },
-  {
-   "id": "hub-otel",
-   "from": "hub",
-   "to": "otel",
-   "label": "OTLP",
-   "variant": "dashed"
-  },
-  {
-   "id": "hub-cp",
-   "from": "hub",
-   "to": "sandbox",
-   "label": "job lease",
-   "variant": "emphasis"
-  },
-  {
-   "id": "cp-obj",
-   "from": "sandbox",
-   "to": "obj",
-   "label": "logs, artifacts"
-  },
-  {
-   "id": "rt-obj",
-   "from": "runtime",
-   "to": "obj",
-   "label": "snapshots",
-   "variant": "dashed"
-  }
- ],
- "cards": [
-  {
-   "dot": "emerald",
-   "title": "Control vs compute",
-   "items": [
-    "Hub decides: access, skills, MCP, memory, queue",
-    "Agent pod directs; heavy work is a job",
-    "Agent waits on a job with a checkpoint, not a turn"
-   ]
-  },
-  {
-   "dot": "cyan",
-   "title": "Two modes",
-   "items": [
-    "Cluster: Helm, agent pods, kubernetes runner",
-    "Single node: compose, local runner (Podman)",
-    "Same job spec and API in both"
-   ]
-  },
-  {
-   "dot": "rose",
-   "title": "Not our Gleam",
-   "items": [
-    "Gateways: agentgateway (Rust), LiteLLM",
-    "Agent loop: Hermes (Python), thin adapter",
-    "OIDC, JWT, OTel: Erlang libs via FFI"
-   ]
-  },
-  {
-   "dot": "amber",
-   "title": "Telemetry",
-   "items": [
-    "Every module exports OTLP and JSON logs",
-    "Per-user usage in a table, not labels"
-   ]
-  }
- ]
+  "components": [
+    {
+      "id": "users",
+      "type": "external",
+      "label": "Employees and teams",
+      "sublabel": "browser, messenger"
+    },
+    {
+      "id": "webui",
+      "type": "frontend",
+      "label": "Web UI",
+      "sublabel": "Phoenix LiveView, in the hub"
+    },
+    {
+      "id": "channels",
+      "type": "backend",
+      "label": "Channel adapters",
+      "sublabel": "one messenger first",
+      "tag": "off → web only"
+    },
+    {
+      "id": "idp",
+      "type": "external",
+      "label": "Company IdP",
+      "sublabel": "OIDC SSO"
+    },
+    {
+      "id": "hub",
+      "type": "backend",
+      "label": "Hub core",
+      "sublabel": "session actor per agent, Oban queue",
+      "tag": "Elixir on BEAM"
+    },
+    {
+      "id": "access",
+      "type": "security",
+      "label": "Access module",
+      "sublabel": "RBAC, delegation, turn JWT",
+      "tag": "Authorizer: own → Cedar (optional)"
+    },
+    {
+      "id": "skills",
+      "type": "backend",
+      "label": "Registry and tasks",
+      "sublabel": "skills, MCP, profiles; boards",
+      "tag": "versions + labels"
+    },
+    {
+      "id": "runtime",
+      "type": "backend",
+      "label": "Agent pods",
+      "sublabel": "Hermes, one per agent, sleep when idle",
+      "tag": "Python, HERMES_HOME snapshots"
+    },
+    {
+      "id": "evals",
+      "type": "backend",
+      "label": "Evals",
+      "sublabel": "datasets, regression gate",
+      "tag": "off → no publish gate"
+    },
+    {
+      "id": "memory",
+      "type": "database",
+      "label": "Memory layer",
+      "sublabel": "Hindsight banks, governed pages",
+      "tag": "only via hub"
+    },
+    {
+      "id": "modelgw",
+      "type": "cloud",
+      "label": "Model gateway",
+      "sublabel": "quotas, actual model",
+      "tag": "LiteLLM core"
+    },
+    {
+      "id": "mcphub",
+      "type": "security",
+      "label": "MCP hub",
+      "sublabel": "credential vault, profiles",
+      "tag": "agentgateway"
+    },
+    {
+      "id": "sandbox",
+      "type": "backend",
+      "label": "Compute plane",
+      "sublabel": "executors: kubernetes / local; CPU, GPU",
+      "tag": "queue, quotas, artifacts"
+    },
+    {
+      "id": "egress",
+      "type": "security",
+      "label": "Egress proxy",
+      "sublabel": "domain allow-list"
+    },
+    {
+      "id": "pg",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "state, queue, jobs, audit",
+      "tag": "RLS by owner"
+    },
+    {
+      "id": "obj",
+      "type": "database",
+      "label": "Object store",
+      "sublabel": "snapshots, job logs, artifacts"
+    },
+    {
+      "id": "otel",
+      "type": "cloud",
+      "label": "Observability",
+      "sublabel": "OTLP, JSON logs, audit",
+      "tag": "off → tables only"
+    },
+    {
+      "id": "llms",
+      "type": "external",
+      "label": "Models",
+      "sublabel": "local vLLM, providers"
+    },
+    {
+      "id": "tools",
+      "type": "external",
+      "label": "MCP servers",
+      "sublabel": "company tools, SaaS"
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Hub — Elixir on BEAM",
+      "wraps": [
+        "hub",
+        "access",
+        "skills"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Agent runtime — Python (Hermes)",
+      "wraps": [
+        "runtime",
+        "evals"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "Compute plane — default-deny egress",
+      "wraps": [
+        "sandbox",
+        "egress"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "State and memory",
+      "wraps": [
+        "pg",
+        "obj",
+        "memory"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "u-web",
+      "from": "users",
+      "to": "webui",
+      "label": "HTTPS",
+      "variant": "emphasis"
+    },
+    {
+      "id": "u-ch",
+      "from": "users",
+      "to": "channels",
+      "label": "chat"
+    },
+    {
+      "id": "web-hub",
+      "from": "webui",
+      "to": "hub",
+      "label": "API + stream",
+      "variant": "emphasis"
+    },
+    {
+      "id": "ch-hub",
+      "from": "channels",
+      "to": "hub",
+      "label": "events"
+    },
+    {
+      "id": "hub-idp",
+      "from": "hub",
+      "to": "idp",
+      "label": "OIDC",
+      "variant": "security"
+    },
+    {
+      "id": "hub-acc",
+      "from": "hub",
+      "to": "access",
+      "label": "authorize"
+    },
+    {
+      "id": "hub-sk",
+      "from": "hub",
+      "to": "skills",
+      "label": "resolve"
+    },
+    {
+      "id": "hub-rt",
+      "from": "hub",
+      "to": "runtime",
+      "label": "wake + turn JWT",
+      "variant": "emphasis"
+    },
+    {
+      "id": "rt-mg",
+      "from": "runtime",
+      "to": "modelgw",
+      "label": "LLM calls"
+    },
+    {
+      "id": "rt-mcp",
+      "from": "runtime",
+      "to": "mcphub",
+      "label": "search/describe/call",
+      "variant": "security"
+    },
+    {
+      "id": "sb-eg",
+      "from": "sandbox",
+      "to": "egress",
+      "label": "egress"
+    },
+    {
+      "id": "mg-llm",
+      "from": "modelgw",
+      "to": "llms"
+    },
+    {
+      "id": "mcp-tools",
+      "from": "mcphub",
+      "to": "tools",
+      "label": "injects creds",
+      "variant": "security"
+    },
+    {
+      "id": "hub-pg",
+      "from": "hub",
+      "to": "pg",
+      "label": "SQL"
+    },
+    {
+      "id": "sk-obj",
+      "from": "skills",
+      "to": "obj",
+      "label": "bundles"
+    },
+    {
+      "id": "ev-rt",
+      "from": "evals",
+      "to": "runtime",
+      "label": "replay",
+      "variant": "dashed"
+    },
+    {
+      "id": "hub-otel",
+      "from": "hub",
+      "to": "otel",
+      "label": "OTLP",
+      "variant": "dashed"
+    },
+    {
+      "id": "hub-cp",
+      "from": "hub",
+      "to": "sandbox",
+      "label": "job lease",
+      "variant": "emphasis"
+    },
+    {
+      "id": "cp-obj",
+      "from": "sandbox",
+      "to": "obj",
+      "label": "logs, artifacts"
+    },
+    {
+      "id": "rt-obj",
+      "from": "runtime",
+      "to": "obj",
+      "label": "snapshots",
+      "variant": "dashed"
+    },
+    {
+      "id": "hub-mem",
+      "from": "hub",
+      "to": "memory",
+      "label": "recall, retain",
+      "variant": "security"
+    },
+    {
+      "id": "mem-pg",
+      "from": "memory",
+      "to": "pg",
+      "label": "pgvector"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Control vs compute",
+      "items": [
+        "Hub decides: access, skills, MCP, memory, queue",
+        "Agent pod directs; heavy work is a job",
+        "Agent waits on a job with a checkpoint, not a turn"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Two modes",
+      "items": [
+        "Cluster: Helm, agent pods, kubernetes executor",
+        "Single node: compose, local executor",
+        "Same job spec and API in both"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Not written by us",
+      "items": [
+        "Gateways: agentgateway (Rust), LiteLLM",
+        "Agent loop: Hermes (Python), thin adapter",
+        "Memory engine: Hindsight (Python)"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Telemetry",
+      "items": [
+        "Every module exports OTLP and JSON logs",
+        "Per-user usage in a table, not labels"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Memory levels",
+      "items": [
+        "Personal: HERMES_HOME files + user bank",
+        "Team: bank written only after steward approval",
+        "Org: learned snippets + governed pages"
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Task workspace",
+      "items": [
+        "Assignee: person, personal or team agent",
+        "Accountable owner is always a person",
+        "Agent work is done only after human review"
+      ]
+    }
+  ]
 }

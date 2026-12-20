@@ -1,6 +1,8 @@
 # ADR-0012: License and open-core boundary
 
-Status: proposed (December 2026)
+Status: superseded. Earlier: proposed (December 2026).
+
+Superseded by [ADR-0021](0021-fully-open-source.md) (20 December 2026): fully open source, no enterprise edition.
 
 ## Decision
 Core under Apache-2.0, contributions under DCO. Enterprise features under a

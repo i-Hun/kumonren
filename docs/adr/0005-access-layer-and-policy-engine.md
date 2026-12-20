@@ -1,6 +1,7 @@
 # ADR-0005: Access layer and policy engine
 
 Status: proposed (December 2026)
+Amended 20 December 2026: SCIM and Cedar are part of the open source project, not an enterprise edition ([ADR-0021](0021-fully-open-source.md)); memory banks are resources of the `Authorizer` ([ADR-0020](0020-memory-layer.md)).
 
 ## Context
 Agents act for people. The rule to enforce: user X lets agent A call tool T of

@@ -1,6 +1,7 @@
 # ADR-0011: Install: Helm chart and in-hub reconcile, no CRD operator
 
 Status: proposed (December 2026)
+Amended 20 December 2026: the installer is a mode of the Elixir hub release ([ADR-0018](0018-hub-and-ui-elixir-liveview.md)).
 
 ## Decision
 Umbrella Helm chart plus preflight. `kumoren install` is a mode of the hub
