@@ -196,22 +196,23 @@ pilot team and messenger (decision 2), IdP (3), one steward (4), backup
 retention as a setting (5), SCIM after v1 (6), no default model (7), restricted
 delegation in v1 (8), Vue UI (9).
 
-Still open. Items 2–11 are places where chapters disagree or rest on an
-unchecked assumption; each needs one decision and then one edit, and until
-then neither side is binding.
+Still open. Items 3–11 are places where chapters disagree; each needs one
+decision and then one edit, and until then neither side is binding. Item 2
+was checked against the upstream sources (section 6.1).
 
 1. **Hub stack.** [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md)
    (Gleam → Elixir) stays conditional until the owner confirms it after the
    three-day backend slice (decision 1,
    [chapter 3.7](03-components.md#37-conditional-stack-decision-adr-0018)).
-2. **What unchanged Hermes must be able to do.** Chapters 4, 6 and 10 need
+2. **Hermes does not resume a paused tool call.** Chapters 4, 6 and 10 need
    upstream Hermes to pause inside a tool call, be restored in a new pod and
-   continue from an injected result; to expose the moment a mutating tool call
-   is planned, so that `kumoren-runtime` can assign its operation key; and to
-   send every model request to the one selected model. No record shows that the pinned
-   Hermes release does this. The spike of
-   [architecture §16](../architecture.md#16-open-questions) has to answer it
-   before the chapters that depend on it are treated as binding.
+   continue from an injected result. The Hermes source does the opposite
+   (section 6.1): on resume it removes an unanswered tool call or answers it
+   with an "effect unknown" notice, and its approvals wait in process memory.
+   The choice is between another mechanism (the tool returns "pending" at
+   once and the result arrives as a new turn), a change accepted upstream, or
+   a fork; [ADR-0014](../adr/0014-agent-runtime-hermes-python.md) has to
+   record which, and the three chapters follow it.
 3. **Who executes an approved call.** [Chapter 6.7](06-hermes-lifecycle.md#67-resume-api)
    says the MCP gateway runs the approved call and only its result returns to
    Hermes. [Chapter 4.12](04-planes-and-contracts.md#412-epoch-checked-mutations)
@@ -248,3 +249,20 @@ then neither side is binding.
     candidate with all automated tests green (G1). `TP-SC-05` also asks for a
     wake queue wait of p95 ≤ 30 s where chapter 14's own arithmetic gives up
     to 150 s for 300 wakes in one minute.
+
+### 6.1 Checked against upstream sources, 20 December 2026
+
+A read of the source at the commits named; nothing was run. "Holds" means
+the interface exists as the specification assumes. Versions and licences of
+Hermes (`v1.0.7`), Hindsight (1.3.3), agentgateway (`v1.8.1`) and of the Hex
+and npm packages in chapters 3 and 17 match the registries.
+
+| Component | Holds | Does not hold, or needs work |
+|---|---|---|
+| Hermes Agent, `main` at `1a58f091` | `MemoryProvider` with `prefetch`, `sync_turn` and `on_pre_compress`, registered by entry point; terminal environment providers that also carry the file tools; `pre_tool_call` and `post_tool_call` hooks that can block or modify a call; interrupt of a running turn | No resume of a pending tool call after a restart: `agent/replay_cleanup.py` removes a dangling `assistant(tool_calls)` tail or answers it "effect is UNKNOWN", and approvals block on in-memory queues (`approval/gate.py`, default timeout 300 s). MCP headers are fixed at connect, so a turn token per turn needs a reconnect or a local proxy. Auxiliary calls fall through to other providers when their keys are present (`agent/auxiliary_client.py`), so `auxiliary.*` has to be pinned. `updates.check` and plugin `auto_apply` are on by default (`hermes_cli/config_defaults.py`), against principle 2 of chapter 1. |
+| LiteLLM, `main` at `c5c31c52` (1.116.0) | `custom_auth` and the `CustomLogger` pre-call, post-call and response-header hooks are in the MIT part with no licence check | Built-in JWT auth is enterprise only, so the turn token is verified in our own `custom_auth`. `litellm[proxy]` depends on `litellm-enterprise`, so the image has to be built without it. The proxy refuses to start without a master key. `LITELLM_OFFLINE_MODE=true` is needed to stop its default fetches. There is no queue for streaming requests on 429 and no "waiting" notice to the client, which chapter 10 asks for. |
+| agentgateway, `main` at `e561e52`; hooks also present in `v1.8.1` | JWT with JWKS; per-tool CEL rules; `extAuthz` and the gRPC `ExtMcp` guardrail receive tool name and arguments and can change them; standalone mode from a config file without CRDs | No revocation feed (`jti` is ignored), no `search → describe → call` surface, no truncation of results with an artifact store. These are hub code or a separate MCP server, and the hub has to serve the `ExtMcp` or `extAuthz` protocol. |
+| Hindsight, `main` at `8fab6ba` (1.3.3) | PostgreSQL with pgvector only; local embeddings and reranker; tenant and operation-validator extensions loaded by environment variable; tags with strict matching; cascade delete by document | Retain, consolidation and reflect need an LLM endpoint, and no chapter budgets its cost. `validate_consolidate` is defined but never called, so background consolidation is not checked against claims. The stock Hermes integration calls Hindsight from the agent process with a bank chosen by the client, so Kumoren needs its own provider through the hub. Authentication is off by default. |
+
+Not checked: the upstream issue numbers in architecture §17 and any behaviour
+at run time.
