@@ -31,8 +31,8 @@ record is [ADR-0037](../adr/0037-repository-boundaries.md).
 | Ecto SQL | adopt — https://github.com/elixir-ecto/ecto_sql | sole PostgreSQL bridge with Postgrex |
 | Hermes Agent | idea — https://github.com/NousResearch/hermes-agent | historical functional reference only |
 | agentgateway | adopt — https://github.com/agentgateway/agentgateway | MCP gateway; `kumoren-mcp` holds its configuration and policies, not its code |
-| LiteLLM (MIT core) | adopt+extend — https://github.com/BerriAI/litellm | model gateway; the Kumoren hook is the extension (see 18.3.5) |
-| Kumoren LiteLLM hook | own, no reference | the extension of the row above: `usage:reserve`/`usage:settle` calls, kept in `kumoren-mcp` |
+| LiteLLM (MIT core) | adopt — https://github.com/BerriAI/litellm | isolated transport behind the policy proxy (see 18.3.5) |
+| Kumoren Gleam policy proxy | own, no reference | sole model client of Gateway API: `usage:reserve`/`usage:settle` calls, kept in `kumoren-mcp` |
 | Helm | adopt — https://github.com/helm/helm | Kubernetes distribution in `kumoren` |
 | Docker Compose | adopt — https://github.com/docker/compose | single-host distribution in `kumoren` |
 | cosign | adopt — https://github.com/sigstore/cosign | signatures of images and charts of every repository |
@@ -158,10 +158,11 @@ The scope is narrow on purpose. This repository holds:
   ([09-registry-skills-mcp.md](09-registry-skills-mcp.md#99-mcp-call-authorization-through-agentgateway));
 - a conformance suite that runs each supported agentgateway version against a stub hub that speaks
   Gateway API R and R−1;
-- the LiteLLM hook (Python) that calls `usage:reserve` and `usage:settle`. It is placed here, and
-  not in `kumoren-runtime`, because it is the other consumer of the same Gateway API and has the
-  same reviewers. If the owner prefers the name `kumoren-gateways` for this broader scope, the
-  rename is cosmetic and allowed before the first release.
+- the Gleam policy proxy, sole model caller of `usage:reserve` and `usage:settle` (§10).
+  Platform owns both builds. CI and install verify both digests and reject a hook substitute.
+  Engine and jobs reach only the proxy; only its identity reaches the private transport;
+  only transport reaches provider endpoints with provider keys. Test both bypasses, failed
+  reserve (zero sends), broken stream (one maximum) and duplicate settlement (zero delta).
 
 It does **not** hold third-party MCP servers. Those are registered in the hub registry by
 reference, as their upstream image or package. MCP servers that Kumoren itself writes, such as the
@@ -267,13 +268,14 @@ Consequences:
 | Contract | Producer (source of truth) | Consumers | Format and location | Version rule | Compatibility check |
 |---|---|---|---|---|---|
 | Runtime API | `kumoren-hub` | `kumoren-runtime` | `/v1`, header `Kumoren-Protocol: 1.minor`, schema in `kumoren-hub/contracts/runtime/` | additive within major ([04-planes-and-contracts.md](04-planes-and-contracts.md#410-versioning-and-compatibility)) | runtime CI runs its contract suite against hub R and R−1 images; hub CI runs the recorded runtime R and R−1 suites |
-| Gateway API | `kumoren-hub` | `kumoren-mcp` (agentgateway policies, LiteLLM hook) | `/internal/v1`, schema in `kumoren-hub/contracts/gateway/` | additive | gateway conformance against hub R and R−1 |
+| Gateway API | `kumoren-hub` | `kumoren-mcp` (agentgateway policies, Gleam policy proxy) | `/internal/v1`, schema in `kumoren-hub/contracts/gateway/` | additive | gateway conformance against hub R and R−1 |
 | Public API | `kumoren-hub` | `kumoren-ui`, `kumoren-skills` CLI, company automation | OpenAPI 3.1 at `kumoren-hub/contracts/openapi.yaml`, published as a release asset | additive within v1; no removal within v1; see 18.7.1 | oasdiff breaking-change gate on every hub merge request |
 | Job spec | `kumoren-hub` | executors (same repo), `kumoren-runtime` (submits through checkpoints) | JSON Schema `kumoren.dev/job/v1` | additive, strict at submit | runtime CI validates sample specs against the schema of hub R and R−1 |
 | Skill package format | `kumoren-hub` (validator at publish) | `kumoren-skills` CLI, `kumoren-runtime` (installer) | JSON Schema of the manifest + `SKILL.md` layout ([09-registry-skills-mcp.md](09-registry-skills-mcp.md#922-skill-payload)) | `formatVersion` integer, the hub accepts current and previous | CLI CI packs every reference skill and publishes to hub R and R−1 |
 | Chart values | `kumoren` | operators | `values.schema.json` | deprecated keys warn for one release, then fail preflight | chart CI renders old values files |
 
 ### 18.7.1 The N/N−1 rule
+For every predecessor gate apply the signed bootstrap and release-history rules in [chapter 16](16-acceptance-and-release.md).
 
 - **Hub at release R** must serve runtime R and R−1, gateways R and R−1, UI R and R−1, and skill CLI
   R and R−1. This allows a rolling upgrade in which the hub goes first and sleeping agents wake with
@@ -323,7 +325,7 @@ Each repository tags semver releases on its own and publishes signed artefacts w
 | `kumoren-hub` | OCI image `kumoren-hub`, contracts archive, OpenAPI document | OCI registry, release assets |
 | `kumoren-ui` | static bundle archive and OCI image `kumoren-ui` (unprivileged web server + bundle) | OCI registry |
 | `kumoren-runtime` | OCI images `kumoren-agent` (Engine OTP release), `kumoren-terminal` | OCI registry |
-| `kumoren-mcp` | configuration archive, OCI image of the LiteLLM image with the hook | OCI registry |
+| `kumoren-mcp` | configuration archive, separately pinned OCI images of Gleam proxy and MIT-core transport | OCI registry |
 | `kumoren-skills` | CLI wheel, reference packages | Python index, release assets |
 | `kumoren` | Helm chart (OCI), Compose bundle, `compatibility.yaml` | OCI registry, release assets |
 
@@ -354,6 +356,7 @@ components:
   kumoren-skills: 1.4.0
 upstream:
   agentgateway: "pinned by kumoren-mcp 1.4.1"
+  model_policy_proxy: "pinned by kumoren-mcp 1.4.1"
   litellm: "pinned by kumoren-mcp 1.4.1"
   postgresql: ">=16 <18"
   kubernetes: ">=1.30"
@@ -397,7 +400,7 @@ signed tags, reproducible image builds and cosign signing on tags. Repository-sp
 | `kumoren-hub` | Gleam and bridge compile with warnings as errors, unit and property tests, atomic enqueue/rollback and domain fencing tests, Ecto SQL migration up/down test against PostgreSQL, oasdiff against the last released OpenAPI (breaking change fails), contract tests replaying recorded runtime and gateway R−1 traffic, Dialyzer | build image, publish contracts archive and OpenAPI document |
 | `kumoren-ui` | typecheck, lint, unit tests, client regenerated from pinned OpenAPI and diff-free, Playwright end-to-end tests against hub R and R−1 images (diff view, 500 rows, 5,000 log lines, token stream, reconnect without re-sending an approval), accessibility checks | build bundle and image |
 | `kumoren-runtime` | Gleam compile with warnings as errors, unit and eval tests, contract suite against hub R and R−1, snapshot round-trip with R−1 reader, filtered restore and cache-loss replay tests | build `agent` and `terminal` images |
-| `kumoren-mcp` | policy unit tests, conformance against each supported agentgateway version and hub R and R−1, LiteLLM hook tests against the pinned LiteLLM version (MIT core only; the enterprise directory must not be imported) | publish configuration archive and gateway image |
+| `kumoren-mcp` | policy unit tests, conformance against each supported agentgateway version and hub R and R−1, Gleam policy proxy tests against the pinned LiteLLM version (MIT core only; the enterprise directory must not be imported) | publish configuration archive and both images |
 | `kumoren-skills` | CLI tests, pack and sign every reference package, publish to a hub R and R−1 test instance, eval harness smoke run with fake model endpoint | publish CLI and reference packages |
 
 Cross-repository jobs live in `kumoren`. The nightly "train candidate" job installs the newest tag of

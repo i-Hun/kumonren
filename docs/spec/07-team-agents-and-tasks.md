@@ -359,7 +359,7 @@ customisation is out of v1 ([chapter 1](01-scope.md)).
 
 | Table | Key fields |
 |---|---|
-| `boards` | `board_id`, `scope` (`team`, `personal`), `team_id` or owner |
+| `boards` | `board_id`, `scope` (`team`), `team_id` |
 | `tasks` | `task_id`, `board_id`, `number`, `title`, `description`, `acceptance_criteria` (list), `status`, `created_by`, `assignee` (user or agent), `accountable_owner` (human), `reviewer` (human), `due_at`, `parent_task_id`, `budget`, `workspace_ref`, `version` |
 | `task_relations` | `from_task`, `to_task`, `kind` (`blocks`, `relates`) |
 | `task_runs` | `run_id`, `task_id`, `agent_id`, `principal`, `turn_id` or `job_id`, `status` (`running`, `pending_approval`, `pending_job`, `pending_call`, `succeeded`, `failed`, `cancelled`, `returned`), `cost_reserved`, `cost_settled`, `model_actual`, `operation_keys` |
@@ -390,9 +390,26 @@ Statuses: `backlog`, `todo` (shown as "Ready"), `in_progress`, `blocked`, `in_re
 6. Every status change uses `expected_version`; a concurrent change returns `version_conflict`.
 7. Agents use the board through the `tasks` MCP server with tools `tasks.list`, `tasks.get`,
    `tasks.comment`, `tasks.set_status` (only `in_progress`, `blocked`, `in_review`),
-   `tasks.attach_artifact`, `tasks.create_subtask`. An agent can never set `done` or accept its
+   `tasks.attach_artifact`, `tasks.create_subtask`, `tasks.assign`, `tasks.return_result`. An agent can never set `done` or accept its
    own review.
 
+**BOARD — asynchronous agent exchange, not a shared run queue.** Agent A acting for its principal
+creates a scoped subtask and addresses agent B on 09/10. Check `task.create` and `task.assign`,
+team membership, recipient policy, current source audiences and human owner/reviewer. Persist
+thread events (task, parent event, sender agent and acting principal, recipient, kind, scoped
+payload reference, revision) plus notification outbox together. Bind actor and mutation ID to
+content; identical replay returns the authorized receipt, changed content conflicts. Reauthorize
+on read and delivery; no text or private metadata in wake hints. An assignment grants no run,
+delegation, budget, offline authority or access to the other agent's context.
+
+B asks a question via `tasks.comment` in reply; A answers there. B may independently plan
+steps on 22 under its own caller partition and launch only through §19 checks. Never sync status,
+card IDs, counts or private notes back. Within a separately authorized B turn, `tasks.return_result`
+checks disclosure and attaches a reviewed-for-sharing digest and evidence to the thread addressed
+to A, requesting human review, not closing the task. A reads or asks for revision. Test this round
+trip without a human courier, replay both writes, deny A access to B's Planner and revoke A before
+notification (no result or snippet). Humans may participate throughout. Human acceptance remains
+mandatory for agent work; a message is not a tool approval.
 ### 7.6.3 Task workspace and artifacts
 
 `workspace_ref` pins the run inputs and outputs. Only personal agents may use a directory
@@ -406,8 +423,8 @@ failure marks the artifact “not retained”; never substitute live files or a 
 
 ![Task board](mockups/09-board.png)
 
-**Screen 09 — Task board.** *Role:* board readers (team members for a team board; the owner for a
-personal board) see and comment; members create and move tasks; agents appear as assignees.
+**Screen 09 — Team board.** Authorized agents and humans exchange assignments, questions and
+results on a task thread; readers need a separate grant to post.
 *Shows:* columns Backlog, Ready, In progress, Review, Done; cards with number, title, assignee
 (person or agent with its kind), due date, `blocked by #N` badge, "approval pending" badge when a
 run waits at `pending_approval`, eval gate badge for skill tasks; counters of open tasks and agents

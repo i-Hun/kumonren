@@ -27,9 +27,7 @@ Offer a second provider and fail the first: no alternate traffic. Observe zero u
 ## 2. LiteLLM → chapters 10 and 12
 
 `c5c31c52`, 1.116.0: the [licence split](https://github.com/BerriAI/litellm/blob/c5c31c528f0072d0fe29edadb8787780a028516a/LICENSE#L3) and [proxy dependency](https://github.com/BerriAI/litellm/blob/c5c31c528f0072d0fe29edadb8787780a028516a/pyproject.toml#L101)
-require a core-only build, not merely deleting one directory. Use [custom auth](https://github.com/BerriAI/litellm/blob/c5c31c528f0072d0fe29edadb8787780a028516a/litellm/proxy/proxy_server.py#L7394)
-and [pre-call, response-header and post-call hooks](https://github.com/BerriAI/litellm/blob/c5c31c528f0072d0fe29edadb8787780a028516a/litellm/integrations/custom_logger.py#L473),
-not [premium JWT paths](https://github.com/BerriAI/litellm/blob/c5c31c528f0072d0fe29edadb8787780a028516a/litellm/proxy/mcp_server/auth/user_api_key_auth_mcp.py#L316).
+require a core-only build. Use a separate Gleam policy proxy, not transport hooks or premium JWT paths.
 Enforce [offline mode](https://github.com/BerriAI/litellm/blob/c5c31c528f0072d0fe29edadb8787780a028516a/litellm/litellm_core_utils/offline_mode.py#L5) plus an egress allow-list.
 The [boot guard](https://github.com/BerriAI/litellm/blob/c5c31c528f0072d0fe29edadb8787780a028516a/litellm/proxy/auth/master_key_boot_check.py#L121) has an unsafe override; prohibit it.
 Response headers cannot announce a wait before a stream starts. Kumoren owns the bounded queue.

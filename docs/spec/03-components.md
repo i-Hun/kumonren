@@ -87,7 +87,7 @@ to trace owners, chapters and screens to these keys.
 | Hub H36 | Agent lifecycle and rollout | own | own, specified in this spec | [06-hermes-lifecycle.md](06-hermes-lifecycle.md) | Apache-2.0 (ours) | wake, cull, sleep, templates and runtime pins |
 | Hub H37 | Schedules | own | own, specified in this spec | [19-workspace.md](19-workspace.md) | Apache-2.0 (ours) | trigger definitions and occurrences; direct runs and Planner card creation are distinct targets, one scheduler |
 | Hub H38 | Agent Planner | own | own, specified in this spec | [19-workspace.md](19-workspace.md) | Apache-2.0 (ours) | private cards per agent, dependencies, priority, admission counters and deferred starts |
-| Hub H39 | Team board | own | own, specified in this spec | [07-team-agents-and-tasks.md](07-team-agents-and-tasks.md) | Apache-2.0 (ours) | shared tasks, assignments, runs, review, tasks MCP server and authorized publication; no Planner mirror |
+| Hub H39 | Team board | own | own, specified in this spec | [07-team-agents-and-tasks.md](07-team-agents-and-tasks.md) | Apache-2.0 (ours) | agent assignments, clarification threads, result returns, runs, review, tasks MCP server and authorized publication; no Planner mirror |
 | Hub H40 | Kumoren Workspace | own | own, specified in this spec | [19-workspace.md](19-workspace.md) | Apache-2.0 (ours) | projects, session references, attention, interventions, handoff receipts and experiment history; no implicit file or memory sharing |
 | Hub H41 | Delegation | own | own, specified in this spec | [07-team-agents-and-tasks.md](07-team-agents-and-tasks.md) | Apache-2.0 (ours) | B02 rights intersection, depth, payer and chain audit |
 | Hub H42 | Registry and skill bundles | own | own, specified in this spec | [09-registry-skills-mcp.md](09-registry-skills-mcp.md) | Apache-2.0 (ours) | resolution, labels, signing and verification, import/export, evaluation and canary guard |
@@ -139,11 +139,14 @@ to trace owners, chapters and screens to these keys.
 | Memory M04 | Embedding model `multilingual-e5-small` | adopt | intfloat/multilingual-e5-small | https://huggingface.co/intfloat/multilingual-e5-small | MIT | nothing; weights digest and licence recorded in the release manifest |
 | Memory M05 | Reranker FlashRank | adopt | FlashRank | https://github.com/PrithivirajDamodaran/FlashRank | Apache-2.0 | nothing; model file digest in the manifest |
 | Knowledge K01 | Ontology of knowledge pages (pages, snippets, owners, domains) | idea | Unity Catalog ontology branch, pinned commit `b71d00c6` | https://github.com/unitycatalog/unitycatalog/tree/ontology | Apache-2.0 | hub tables for domains, pages, snippets; no JVM service is run |
-| Knowledge K02 | Governed pages, git store, `knowledge` MCP server | own | own, specified in this spec | [08-memory-and-knowledge.md](08-memory-and-knowledge.md) | Apache-2.0 (ours) | publish/draft flow, git commits of published versions, search tool |
+| Knowledge K02 | Platform knowledge, governed pages, Git history, API and MCP | own | own, specified in this spec | [08-memory-and-knowledge.md](08-memory-and-knowledge.md) | Apache-2.0 (ours) | publish/draft flow, git commits of published versions, search tool |
 | Knowledge K03 | Connectors (Markdown, git) | own | own, specified in this spec | [08-memory-and-knowledge.md](08-memory-and-knowledge.md) | Apache-2.0 (ours) | sync into `o:` banks with source ACL tags; fail-safe on mass removal |
 | Knowledge K04 | Git | adopt | Git | https://github.com/git/git | GPL-2.0-only (distribution blocked pending ADR) | published page history and recovery bundles |
-| Gateways G01 | LiteLLM proxy (MIT core only) | adopt+extend | LiteLLM, extended through custom auth and callback hooks | https://github.com/BerriAI/litellm | MIT (core); `enterprise/` directory excluded from the build | routes to registered model endpoints; no enterprise code is built or shipped |
-| Gateways G02 | Kumoren model gateway hook | own | own, specified in this spec | [10-models-and-compute.md](10-models-and-compute.md) | Apache-2.0 (ours) | turn token check, model policy, reservation before request, settlement after, actual route to audit |
+| Knowledge K05 | Domain ontology | idea | Databricks Unity Ontology | https://docs.databricks.com/aws/en/unity-ontology/ | idea only; no redistribution | typed objects, actions and dependencies |
+| Knowledge K06 | Incremental wiki | idea | Andrej Karpathy LLM Wiki | https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f | idea only; no redistribution | incremental linked drafts and citation lint |
+| Knowledge K07 | Hybrid knowledge lookup | idea | Garry Tan GBrain | https://github.com/garrytan/gbrain | idea only; no redistribution | hybrid retrieval and temporal evidence |
+| Gateways G01 | LiteLLM proxy (MIT core only) | adopt | LiteLLM, isolated transport | https://github.com/BerriAI/litellm | MIT (core); `enterprise/` directory excluded from the build | routes to registered model endpoints; no enterprise code is built or shipped |
+| Gateways G02 | Kumoren Gleam policy proxy | own | own, specified in this spec | [10-models-and-compute.md](10-models-and-compute.md) | Apache-2.0 (ours) | turn token check, model policy, reservation before request, settlement after, actual route to audit |
 | Gateways G03 | agentgateway (MCP gateway) | adopt | agentgateway | https://github.com/agentgateway/agentgateway | Apache-2.0 | configuration only: JWT validation, routing, enforcement of claims; no second policy |
 | Gateways G04 | Model Context Protocol | adopt | MCP specification | https://modelcontextprotocol.io/ | Apache-2.0 (new contributions; older parts MIT) | MCP servers and the catalog speak it unchanged |
 | Gateways G05 | MCP hub: vault, catalog, `search → describe → call`, output truncation | own | own, specified in this spec | [09-registry-skills-mcp.md](09-registry-skills-mcp.md) | Apache-2.0 (ours) | ExtMcp callout, per-call credential injection, vault, catalog of tools and profiles per agent |
@@ -233,7 +236,7 @@ apply to the module boundaries in §18 via [ADR-0038](../adr/0038-module-contrac
 | [05 Identity and security](05-identity-and-security.md) | H18 H25 H26 H30 I01–I07 D08 T03 G01 G02 G03 G05 A02–A05 |
 | [06 Engine lifecycle](06-hermes-lifecycle.md) | H05 H17 H22 H23 H36 D04 R01–R08 C01 U19 |
 | [07 Team agents and tasks](07-team-agents-and-tasks.md) | H15 H28 H29 H39 H41 R01 R04 T01–T03 U02–U05 U19 |
-| [08 Memory and knowledge](08-memory-and-knowledge.md) | D01 D02 R01 R07 M01–M05 K01–K04 |
+| [08 Memory and knowledge](08-memory-and-knowledge.md) | D01 D02 R01 R07 M01–M05 K01–K07 |
 | [09 Registry, skills and MCP](09-registry-skills-mcp.md) | H27 H42 G03 G04 G05 G07 G08 I08 Q03 R01 A06 |
 | [10 Models and compute](10-models-and-compute.md) | H15 H21 H31 H33 H34 H43 H44 G01 G02 G09 D04 C01–C06 A07 |
 | [11 Company infrastructure](11-company-infrastructure.md) | C01 D01 D02 D04 D06 D07 D08 G06 I01 X01 |
@@ -289,7 +292,7 @@ preview enables team shell.
 | [12-schedules](mockups/12-schedules.html) | U17 H37 I04 |
 | [13-memory](mockups/13-memory.html) | U17 M03 |
 | [14-steward](mockups/14-steward.html) | U17 M03 |
-| [15-knowledge](mockups/15-knowledge.html) | U17 K02 K01 |
+| [15-knowledge](mockups/15-knowledge.html) | U17 K02 K01 K05–K07 |
 | [16-skills](mockups/16-skills.html) | U17 H42 H27 |
 | [17-mcp](mockups/17-mcp.html) | U17 G05 |
 | [18-quotas](mockups/18-quotas.html) | U17 H43 H31 |
@@ -387,7 +390,7 @@ on replay, continuation and eval tests ([chapter 6](06-hermes-lifecycle.md),
 |---|---|---|---|---|
 | Kumoren Engine (own) | runtime image digest | Runtime API v1 | `kumoren-runtime` | platform team; eval gate before global rollout |
 | Hindsight | release tag (v1.3.3 at the time of [ADR-0020](../adr/0020-memory-layer.md)) and image digest | tenant extension, operation validator extension | two extensions, hub memory API | platform team; migrations as a separate step |
-| LiteLLM | release tag and image digest; build from MIT core only | custom auth hook, success and failure callbacks | Kumoren model gateway hook | platform team; quota tests before rollout |
+| LiteLLM | release tag and image digest; build from MIT core only | private OpenAI-compatible transport API | Kumoren Gleam policy proxy | platform team; quota tests before rollout |
 | agentgateway | release tag and image digest | configuration (JWT providers, routes, authorization rules) | hub implements the ExtMcp protocol; no gateway fork | platform team |
 | Nuxt, Nuxt UI, Vue, Pinia | UI lockfile | Nuxt modules, Nuxt UI theme and slots | `kumoren-ui` | UI maintainers; tests of [chapter 17](17-web-ui.md#1711-testing) before each bump |
 
@@ -409,9 +412,9 @@ review §5 asked not to run it for the pilot.
 
 ### 3.3.6 Gateways
 
-LiteLLM is **adopt+extend**: the proxy is built only from the MIT-licensed
+LiteLLM is **adopt**: the proxy is built only from the MIT-licensed
 part of the repository; the `enterprise/` directory is excluded and a build
-check fails if any file from it ends up in the image. Our hook enforces the
+check fails if any file from it ends up in the image. Our separate Gleam proxy enforces the
 turn token, model policy, quota reservation and settlement. In the company
 profile the gateway is mandatory and has no bypass ([chapter 10](10-models-and-compute.md)).
 agentgateway is **adopt** and only enforces claims that the hub has put into
@@ -444,7 +447,7 @@ listed so that nobody re-adds them silently. Platform-level comparisons are in
 | Cedar policy engine | https://github.com/cedar-policy/cedar | Apache-2.0 | later | own RBAC behind the `Authorizer` covers v1; the interface keeps the seam |
 | Kueue | https://github.com/kubernetes-sigs/kueue | Apache-2.0 | later | Oban queues and hub quotas cover v1 |
 | agent-sandbox | https://github.com/kubernetes-sigs/agent-sandbox | Apache-2.0 | later option | hardened `terminal` containers plus optional RuntimeClass cover v1; adding a CRD-based controller conflicts with "Helm without operator" |
-| Envoy AI Gateway | https://github.com/envoyproxy/ai-gateway | Apache-2.0 | rejected alternative | LiteLLM with our hook already gives OpenAI compatibility, routing and callbacks; the repository now redirects to a renamed project, which is an additional stability risk |
+| Envoy AI Gateway | https://github.com/envoyproxy/ai-gateway | Apache-2.0 | rejected alternative | LiteLLM behind our proxy already gives OpenAI compatibility, routing and callbacks; the repository now redirects to a renamed project, which is an additional stability risk |
 | Backstage | https://github.com/backstage/backstage | Apache-2.0 | no v1 integration | review §4 allows Backstage only as an integration of an existing catalogue; the pilot has none; a later importer may read it |
 | GitLab Runner | https://docs.gitlab.com/runner/ | MIT | idea, later | pull runners are out of v1 (chapter 1, section 1.6) |
 | Bundled ClickHouse and collector | https://github.com/ClickHouse/ClickHouse | Apache-2.0 | later | second stateful system; OTLP to the customer's backend is enough |
@@ -568,12 +571,12 @@ Each wish of review §4 is either included here or rejected with a reason.
 | 7 | Multica as idea for assignment and interaction, Dictator for call limits; B02 contract own; do not attribute B02 guarantees to Multica | included | 3.2 hub rows |
 | 8 | OIDC adopt, Keycloak option; policies, status exchange, offline grant, break-glass own; Cedar after v1 | included | 3.2 identity rows, 3.4 |
 | 9 | agentgateway and MCP adopt; Dictator idea for approvals; vault, catalog and decisions own; choose the egress proxy before install | included; Smokescreen confirmed in §11.9 | 3.2, 3.3.6 |
-| 10 | LiteLLM MIT core adopt; hook, reservation and settlement own; Databricks system tables idea; URL and licence of embedding weights in the manifest | included | 3.2, 3.5 |
+| 10 | LiteLLM MIT core adopt; policy proxy, reservation and settlement own; Databricks system tables idea; URL and licence of embedding weights in the manifest | included | 3.2, 3.5 |
 | 11 | GitLab Runner idea; Kubernetes Jobs and Podman adopt; Job API, executors, grants, limits own; agent-sandbox option | included; agent-sandbox moved to "later option" because it adds a CRD controller | 3.2, 3.4 |
 | 12 | PostgreSQL, pgvector, S3 API, Secrets adopt; CloudNativePG and SeaweedFS options; indexes, restore, KMS adapter own | included | 3.2 data rows |
 | 13 | Helm and Compose adopt; chart, preflight, reconcile, migration and Mattermost adapter own | included | 3.2 delivery and channel rows |
 | 14 | OpenTelemetry adopt, ClickHouse optional; decision log, cost metrics, eval sets and release criteria own | included; ClickHouse is "later", not a v1 option | 3.2, 3.4 |
-| 15 | Extension through public API is not a fork: name version, extension point and update owner for Hindsight and LiteLLM | included; Hermes is not integrated | 3.3.4 table |
+| 15 | Extension through public API is not a fork: name version, extension point and update owner for Hindsight and transport API for LiteLLM | included; Hermes is not integrated | 3.3.4 table |
 | 16 | agentgateway executes, it does not hold a second independent policy | included | 3.3.6 |
 | 17 | Per shipped image: digest, licence, composition, how to disable outbound calls | included | 3.5 items 4–5 |
 | 18 | Clean build without closed packages; Multica without code or UI resources | included | 3.5 items 2–3, 3.4 |

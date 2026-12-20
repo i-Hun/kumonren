@@ -6,11 +6,11 @@
   "status": "pass",
   "visualReview": "not-requested",
   "provenance": "current",
-  "deliveryReceiptId": "3e95e371-b854-4e11-ab02-91907efa8b63",
+  "deliveryReceiptId": "a1360fc2-9c1f-4dd1-9091-37a814ee565f",
   "artifact": {
     "path": "trust-zones.html",
-    "sha256": "5732f0f4c938dfe6711eee654d15cad9bcafde04b29e73e5ad0c38f53b152131",
-    "bytes": 970928
+    "sha256": "2698ffc02d0e722858abaf35ccd7e7c4f809eaac934fd13a54147f46d5313447",
+    "bytes": 964273
   },
   "state": {
     "detail": "read",

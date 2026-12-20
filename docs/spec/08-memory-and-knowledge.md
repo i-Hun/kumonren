@@ -527,8 +527,7 @@ runs no catalog service and imports no code.
 - **Governed pages (`o-pages`).** A page has owners, a steward, a visibility (domain readers, plus
   optionally named agents), snippets with citations and a version history. Page states are
   `draft`, `in_review`, `published`, `superseded`, `audit_only` and `archived`. Only one version of
-  a page is `published`. A publish creates a new version, commits the page text to the git
-  repository, retains the snippets into `o-pages` and supersedes the previous version. A version
+  a page is `published`. Publication follows the staged commit and pointer switch below. A version
   can be kept as `audit_only`: readable in history, never recalled.
 - **Drafts.** `knowledge.create_draft` is available to agents as a tool, and the UI offers "Propose
   change". Drafts are visible to owners and stewards only and are never recalled.
@@ -538,6 +537,83 @@ runs no catalog service and imports no code.
 - **Team knowledge snippets.** A snippet proposed from team work to a domain enters the domain
   steward's queue as a proposal with `target = o-pages`. The same rules as 8.6 apply, with the
   domain steward in the steward role.
+
+### Platform Knowledge Layer — K01–K07
+
+This is a Hub contract, not an agent skill. [Design sources](../references.md): Unity Ontology
+informs domain types and actions, LLM Wiki incremental pages and lint, GBrain hybrid lookup and
+history. None supplies authorization. Keep four separate scopes: private agent working memory
+(`u:` or caller-isolated `ta:` under §§8.2–5), project, team and organisation. Project is a
+Hub namespace requiring both team and project membership, not a new shared memory bank. No implicit upward read,
+union of private banks or ingestion of conversations. Cross-scope publication requires a reviewed
+proposal and preserves all source restrictions. Team and project pages use scope-qualified page
+IDs and restricted projections; `o-pages` is not a grant.
+
+**Authority and updates.** Hub PostgreSQL stores `(scope, domain, schema_version)` with owner,
+installer-defined types, stable term IDs and aliases, allowed relation endpoints and action names.
+Objects have immutable scoped IDs independent of names, owner and external source keys. Edges
+carry type, scoped endpoints, claim version and ACL references; index both `(scope, from, type, to)`
+and `(scope, to, type, from)`. Claims retain effective and recorded intervals, supersession,
+source revision, locator and digest, importer, review and policy references. Operation bindings
+select existing tools only; §5 grants, approvals and dispatch checks still apply.
+
+1. Schema changes require owner approval, typed diff and migration on a shadow version. Check
+   dangling endpoints, lost constraints, grants and compatibility; replay concurrent deltas, then
+   CAS the head. Reject stale writers. Roll back only after replay and ACL validation, else fence.
+2. For facts, authenticate connector and scope, deduplicate by source/object/revision and compare
+   digest (conflict quarantines). Serialize source watermark; stale events cannot resurrect facts.
+   Require proven ordering or authoritative reread. On change, invalidate affected claims, edges
+   and dependent pages immediately, including transitive citations. Advance source epoch first;
+   deny dependents until lineage is complete. Mass-removal safeguard stops destruction, not denial.
+   Validate new typed assertions and evidence; conflicting values stay flagged and unavailable as
+   settled truth until steward resolution. Missing freshness proof fails closed. Rebuild only affected
+   linked drafts using reverse citations, visited IDs and a durable work queue. Lint broken links,
+   stale revisions, unsupported statements and contradictions on change and nightly.
+3. Steward checks evidence, diff, audience and freshness under §8.6. Stage immutable Markdown in
+   private Git; Hub transaction rechecks source epochs and rights, CASes page and claim heads,
+   supersedes prior versions and writes an indexing outbox. Git commit is authoritative for page
+   bytes only; no direct reader access. Failed CAS leaves invisible orphan; missing digest blocks
+   display. Replay by version, rebuild Hindsight/pgvector projections from approved heads. Until
+   indexed use authorized exact lookup or report incomplete, never substitute an older answer.
+
+**Interfaces.** Hub `/api/v1/knowledge/{operation}` and `knowledge.<operation>` MCP share handlers
+for native and external agents and apps with scoped delegated identity. `get`, `search`, `neighbors`,
+`history`, `impact` require `knowledge.read`; `create_draft` requires `knowledge.draft`; `publish`
+requires steward and `knowledge.publish`. Writes require bound idempotency key and base version.
+Read input: scope, ID or query, optional direction, types, as-of and opaque cursor bound to caller,
+query and policy epoch. Return versioned objects, permitted paths, claim intervals, citations and
+freshness. Screen 15 shows the same result, evidence diff and revalidation or proposal controls.
+
+Filter before ranking or expansion and again on delivery: intersect principal, client, scope,
+endpoints, edge, evidence and all derivative policies, even for history. Fuse authorized lexical
+and embedding lists by reciprocal rank, tie by stable ID. If adapter cannot prefilter, use scoped
+SQL lexical lookup only. No hidden counts, ranking hints, path shortcuts or existence errors;
+missing and forbidden look alike. Recheck current source authorization online, deny on outage,
+close revoked subscriptions, invalidate cursors and caches. Tombstone first on deletion, remove
+edges, vectors, fragments, rendered copies and derived assertions, purge Git history where required
+by §8.10; verify removals and replay tombstones before reopening restores. Never rely on RLS alone.
+
+**Acceptance and cost.** I3 exercises denial with synthetic records; I6 requires all below before
+G1. Use platform quota for connector work and root holds for interactive inference (§10); defer
+on exhaustion, never defer revocation. No unmetered LLM rebuild.
+
+- KL-1: A ingests a changed source twice. After review B finds the current fact and exact proof
+  by object without A's retelling. C lacks source rights: no edge, fragment, hint or count. Revoke
+  B with stale vectors, open stream and old cursor; repeat via third-party API and MCP and after
+  restore. Require zero disclosure; swap memory adapter and repeat.
+- KL-2: a fresh agent with no conversation history evaluates disabling a data mart. Follow reverse
+  `depends_on` from mart through models and collections to experiments. Compare every authorized
+  path and cited revision with a fixture; include diamond, cycle, removed edge and conflicting
+  revision. Answers describe authorized scope only, never certify global absence.
+- KL-3: bounded breadth-first traversal, visited scoped IDs and deduplicated edges. Stop at four
+  hops, 500 nodes, 2,000 examined edges or 500 ms; enforce indexed batched reads and statement
+  deadline, return explicit incomplete on exhaustion. Cycle detection alone cannot bound fanout.
+  Before G1 compare cold/warm reads at 20 concurrent clients over 100k objects, 1M edges and a
+  50k-degree hub with concurrent updates. Target p95 ≤500 ms for in-bound queries, exact fixture
+  parity, zero leaks; measure truncations, write lag, CPU, storage and rebuild time. These are
+  targets, not measurements. Only after repeat failure on tuned PostgreSQL benchmark a derived
+  graph index on identical traces; require parity, revocation and restore tests, passing latency
+  and owner-approved operating cost before a new ADR. Keep PostgreSQL as authority.
 
 ## 8.13 Screens
 

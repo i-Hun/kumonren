@@ -57,7 +57,7 @@ open source ([ADR-0021](0021-fully-open-source.md)) and may use only the MIT-lic
    ("answered by X because Y failed") and recorded. Background runs whose model is gone are
    `skipped` with `model_unavailable`; nothing is substituted.
 5. **Mandatory gateway in the company profile.** The values schema rejects disabling it. The only
-   replacement is an external gateway implementing the same hook contract and passing the gateway
+   replacement is an external gateway implementing the same proxy contract and passing the gateway
    conformance suite. The runtime's only model setting is the gateway URL and it holds no provider
    key. NetworkPolicies allow egress to model endpoints from gateway pods only. Single-node mode
    keeps the gateway as a Compose service. Main, retry, compression-helper and child model requests
@@ -66,13 +66,9 @@ open source ([ADR-0021](0021-fully-open-source.md)) and may use only the MIT-lic
    unconfigured route.
 6. **No bypass on failure.** If the gateway or the hub's reservation endpoint is unavailable,
    requests fail with `503`. Nothing goes upstream without a reservation.
-7. **Gateway = LiteLLM MIT core + Kumoren hook.** The hook uses LiteLLM's public extension points
-   (custom auth, pre-call, streaming iterator, success and failure callbacks). It verifies the
-   turn or job token and enforces the model claim `mdl`. It reserves and settles with the hub,
-   counts streamed output, enforces the per-turn fuse and adds route headers. LiteLLM runs without
-   its own spend database. The build fails if any file of `enterprise/` is in the image. If the
-   pinned MIT core lacks a needed extension point, the hook becomes a small own proxy in front of
-   LiteLLM with the same contract.
+7. **Gateway = Gleam policy proxy before isolated LiteLLM MIT transport.** Only the proxy
+   verifies turn tokens, enforces routes and fuses, reserves and settles via Hub, counts
+   streams and sets route headers. No transport callbacks, virtual keys or spend database.
 8. **Reservation and settlement by `request_id`.** Use [§10.7](../spec/10-models-and-compute.md)
    as the sole charge table. Reserve a verified upper bound, not an estimate. Unknown cost
    consumes the maximum until verified settlement; without a bound refuse hard-cap admission.
@@ -104,7 +100,7 @@ sections 10.2–10.9. The network side is in
 - **LiteLLM's own budgets, virtual keys and spend database.** These would be a second source of
   truth beside the hub's quotas. Parts of the related features are in `enterprise/`.
 - **An own gateway from scratch.** Provider adapters, streaming quirks and tokenizers are what
-  LiteLLM already maintains. We keep only the policy hook as our code.
+  LiteLLM already maintains. We keep only the Gleam policy proxy as our code.
 
 ## Consequences
 

@@ -151,3 +151,5 @@ A queue that must scale beyond what the hub database can carry, with measured ev
 performance chapter. A move to an executor protocol that offers idempotent submission and
 exactly-once completion callbacks itself. That would still not remove the join, only the sweeper's
 executor checks.
+
+Scope: the step/checkpoint join above is for runtime jobs only. Direct scheduled jobs use the exclusive occurrence link and same atomic enqueue without a continuation (§10.14.1).

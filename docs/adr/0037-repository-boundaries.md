@@ -37,8 +37,8 @@ boundaries, without adding mandatory services or forks.
    - `kumoren-ui` holds the Vue/Nuxt/Pinia SPA;
    - `kumoren-runtime` holds Kumoren Engine in Gleam/OTP and the `agent` and `terminal` images,
      pinned by release, without an upstream agent dependency;
-   - `kumoren-mcp` holds agentgateway configuration and policies, conformance tests and the LiteLLM
-     hook. It does not hold third-party MCP servers;
+   - `kumoren-mcp` holds agentgateway configuration and policies, conformance tests and the Gleam policy proxy
+     and isolated LiteLLM transport build. It does not hold third-party MCP servers;
    - `kumoren-skills` holds the skill CLI (lint, pack, sign, publish), non-executable skill data packages and the
      eval harness.
 2. **Skills Hub is a repository of tools, not a service.** The registry, assignment, labels,

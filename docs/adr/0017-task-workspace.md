@@ -1,4 +1,4 @@
-# ADR-0017: Task workspace (people and agents on one board) as a hub module
+# ADR-0017: Agent exchange and separate Planner as a hub module
 
 Status: proposed (20 December 2026). Comparison: [references.md](../references.md#2-agent-platforms-registries-and-building-blocks).
 
@@ -19,15 +19,18 @@ processes on connected machines.
   from it. Place: between the control plane and execution; it uses the hub's
   identity, `Authorizer`, audit, queue and scheduler, and a task links to agent
   turns and compute jobs.
-- Data model: `board(scope: team | personal)`, `task(status, category,
+- Data model: `board(scope: team)`, `task(status, category,
   created_by, assignee, accountable_owner, parent, external_ref)`,
   `task_relation(blocks | relates)`, `task_run(agent, turn or job, status incl.
   pending_approval and pending_job, cost)`, `review(requested_from, state)`,
   `task_event` (append-only), `task_trigger(cron | webhook)`.
-- Rules: an assignee may be a user, a personal agent or a team agent; the
+- Rules: an assignee may be a user, a personal, service or team agent; the
   accountable owner is always a human; when the last run came from an agent,
   `done` needs an approved review by a human the `Authorizer` allows; actions
   `task.create`, `task.assign`, `task.review`, `task.run`.
+- A assigns B a subtask, B clarifies in-thread and returns a scoped result to A (§7.6).
+  The separate Hermes-style Planner (§19) owns private steps, not a board filter or replica.
+  Neither authority nor launch follows an assignment. Humans may join the exchange.
 - Agents use the board through a hub MCP server (`tasks`), people through the
   web UI and messengers.
 - Statuses: `backlog, todo, in_progress, blocked, in_review, done, cancelled`;

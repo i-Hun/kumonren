@@ -41,7 +41,7 @@ be passed for a release whose earlier gate failed.
 
 | Gate | What may happen after it | Blockers that must be closed | Who signs |
 |---|---|---|---|
-| G0 — text acceptance | implementation starts against this specification | AT-B15 text including deletion controls, chapter acceptance lists and explicit §16.3 profile selection; no unresolved contract conflicts | project owner |
+| G0 — text acceptance | implementation starts against this specification | frozen synthetic pair and timed manual baseline (§16.2), AT-B15 text including deletion controls, chapter acceptance lists and explicit §16.3 profile selection; no unresolved contract conflicts | project owner |
 | G1 — release candidate | a release candidate is tagged and published as a pre-release | G0, §3.7 measured pass and B15 build checks; all applicable automated tests of 16.6 green with synthetic pilot inputs; release kit complete (16.5) | release manager |
 | G2 — real data | an installation may receive real users and real company data | G1 and B01–B10 | project owner and security contact of the installing company |
 | G3 — pilot cutover | the pilot team switches from its old hub ([chapter 15](15-pilot-and-rollout.md)) | B12, B13, B14, and G2 | pilot lead |
@@ -57,7 +57,7 @@ release has passed; an installation of a release without G2 shows a banner "not 
 Use this order, not repository creation order. Each row requires the previous pass. Before G0
 only prepare synthetic fixtures and a manual baseline; no product work or real credentials.
 Freeze two reports, their digests, expected deltas, citations, forbidden fields and one allowed
-aggregate. Have an operator time the manual comparison including verification. Before automation
+aggregate. Have an operator time the manual comparison including verification. Before I1 automation
 record a positive time saving target, per-confirmed-task cost ceiling, trial counts and failure
 limits. Missing targets, any unauthorized byte, extra effect, missed delta, invented citation or
 unexplained debit fail the slice. Keep traces, versions and rollback evidence for every row.
@@ -68,8 +68,8 @@ unexplained debit fail the slice. Keep traces, versions and rollback evidence fo
 | I2 | Interrupt SSE, Stop, kill Engine, change leader and retry by cursor. Distinguish cancellation from a lost reply. One committed answer on success, no duplicate approval, one settlement per attempt or full hold (§10). | On duplicate, gap or released uncertainty, freeze retries and inspect the ledger; return to read-only I1. |
 | I3 | Add a denied second user, revoke the first and test warm search, hints, counts, card, range, SSE, old link and memory after restore. Require §13 head proof and A/B caller isolation (§6). | Any leak or missing proof closes admission. Destroy warm pods, isolate restored copies and repeat with fresh fixtures. |
 | I4 | One `once` approval for the aggregate digest only. Separate synthetic recipient and database; lose the request or reply around commit, revoke, fail over, restore before intent. Count sends, effects and probes there. Require AT-B06/B09/B14 below. | On unknown block unsafe retry and new keys. Isolate sender, retain evidence and reconcile manually; never undo by sending again. |
-| I5 | Two concurrent agents and same-agent queue; schedule to card versus job, Planner start race, Workspace and Team board. Run WS-01–12 including denied controls and cross-user residue tests. | On duplicate start or wrong viewer/payer, suspend triggers, drain safely and revert to the last isolated scenario. |
-| I6 → G1 | Complete remaining v1 journeys including delegation, memory, compute, channels and install. Run §3.7, §16.6, automated B rows and §18 mixed-version/rollback on pinned builds. | Missing evidence or regression blocks tagging. Revert compatible pins and repeat affected tests twice. |
+| I5 | Two concurrent agents and same-agent queue; schedule to card versus job, Planner start race, Workspace and Team board. Run BOARD, WS-01–12 including denied controls and cross-user residue tests. | On duplicate start or wrong viewer/payer, suspend triggers, drain safely and revert to the last isolated scenario. |
+| I6 → G1 | Complete remaining v1 journeys including KL-1–3 (§8.12), delegation, memory, compute, channels and install. Run §3.7, §16.6, automated B rows and §18 mixed-version/rollback on pinned builds. | Missing evidence or regression blocks tagging. Revert compatible pins and repeat affected tests twice. |
 | G2 → G3 | After signed G2 only, controlled onboarding; rehearse cutover under §15 with one sender, rollback inventory and fresh checks before G3. | On a §15 stop, fence both sides; restore the old sender only after reconciliation and explicit clearance. |
 | G4 → G5 | After G3 measure four weeks, repeat sizing, value and fault tests, then obtain G4 before expansion. Require independent installs and upgrade/rollback for GA. | On capacity or value miss halt waves; on install or rollback failure withhold stable, keep the last supported set. |
 
@@ -124,6 +124,14 @@ candidate; removing it requires a new manifest, docs and rerun, not a waiver.
 
 ### 16.4.1 Versioning
 
+**Bootstrap for all R−1 gates (including chapter 18).** Before the first RC sign and archive a
+separate earlier executable baseline with old clients, contracts, images, seed records, deny ledger,
+backup and schema digests. Require real schema evolution: run mixed versions, upgrade and roll back
+with new writes and retained prohibitions. This tests migration, not public compatibility. Always
+restore the candidate too. Signed publication history alone establishes missing predecessors;
+substitute baseline only for genuinely absent slots. First patch also tests its released base;
+next minor tests actual prior minor; next major restores prior major backup. Missing published
+artifacts, self-comparison, unreadable formats or lost denials fail release.
 Releases follow semantic versioning: `MAJOR.MINOR.PATCH`. Components publish independently. A distribution version pins their exact versions
 and digests in `compatibility.yaml` and the signed release manifest (18.8); an independent
 patch does not change an installed set or bypass distribution tests. The supported upgrade path is from `R−1` (previous minor) and from the minors

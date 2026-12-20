@@ -81,7 +81,7 @@
    "id": "mgw",
    "type": "security",
    "label": "Model gateway",
-   "sublabel": "LiteLLM + Kumoren hook",
+   "sublabel": "Gleam → LiteLLM core",
    "tag": "verifies turn token",
    "pos": [
     979,

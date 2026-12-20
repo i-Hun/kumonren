@@ -10,10 +10,10 @@ installer, runtime, scheduler or separate delivery unit ([chapter 18](18-reposit
 
 | Surface | Question it answers | What it owns |
 |---|---|---|
-| Agent Planner | What should this agent do next? | One working Kanban per agent: priorities, dependencies, work-in-progress limits, deferred work and eligible automatic starts without an open chat. Personal work stays private. |
+| Agent Planner | What should this agent do next? | One independent Hermes-style working Kanban per agent, partitioned by authorized caller context: priorities, dependencies, work-in-progress limits, deferred work and eligible automatic starts without an open chat. Personal work stays private. |
 | Schedules | What will run, when and under whose grant? | One list of all accessible crons, filterable by agent and state, with next occurrence, last outcome and run history. Open the [agent schedule and grant detail](05-identity-and-security.md) from a row. |
 | Kumoren Workspace | What are the agents doing on this project, and where do they need me? | Projects, linked sessions, attention queue, inspection, intervention, explicit handoff and experiment history. |
-| Team board | Who is accountable for the team's work and who reviews it? | Shared tasks for people and agents, assignments, dependencies and human review under [chapter 7](07-team-agents-and-tasks.md). No mirror of a private Planner. |
+| Team board | How does A ask B for work and get an answer? | Multica-style addressed assignments, clarification threads and result returns with optional human discussion and required human review (§7.6 BOARD). No Planner mirror. |
 
 [Orca](https://orca.dev/) is the primary UX reference for parallel sessions, switching context,
 inspecting changes and steering work. It is rejected **only as the Team board**. The board uses

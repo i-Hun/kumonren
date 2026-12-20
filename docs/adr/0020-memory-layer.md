@@ -276,3 +276,11 @@ storage, upgrade and cost details describe the Hindsight deployment.
   knowledge MCP server and connectors; estimated at 3–5 k lines.
 - Deletion and export are hub operations spanning snapshots, the configured service and hub
   tables; they are tested as one.
+
+## Platform knowledge decision — §8.12
+
+All clients use one Hub knowledge contract. PostgreSQL owns versioned ontology, facts,
+ACLs and publication pointers; Git owns immutable page bodies, not grants or direct activation.
+Imports including merged changes are proposals. Search and graph accelerators are discardable.
+No extra graph service in v1, shared personal memory, or new memory engine. The §8.12 impact
+and revocation tests are required even when the memory adapter changes.

@@ -14,7 +14,7 @@ specifics.
 
 | Component | Provenance |
 |---|---|
-| Model gateway proxy | LiteLLM (MIT core only, `enterprise/` excluded) — adopt+extend — https://github.com/BerriAI/litellm |
+| Model gateway proxy | LiteLLM (MIT core only, `enterprise/` excluded) — adopt — https://github.com/BerriAI/litellm |
 | Kumoren model gateway policy proxy (turn token check, model policy, reservation, settlement, route record) | own, no reference |
 | OpenAI-compatible chat completions API (wire format of every model endpoint) | OpenAI API reference — adopt — https://platform.openai.com/docs/api-reference/chat |
 | Model endpoint registry, capability probes, price table | own, no reference |
@@ -294,9 +294,22 @@ Disable transparent retries and rerouting that could incur additional charges.
 | `reservations` | `request_id` unique | `hold_id`, model and price version, period, maximum cost, `max_tokens`, `state`, `expires_at` |
 | `usage` | `request_id` unique | evidence reference, provisional flag, observed or final tokens (input, output, cache), cost, `model_requested`, `model_actual`, route, status, chain ids, payer, person, team, agent, skill |
 
-The payer accounts of a hold are always the original human caller's person account and the team
-account under which the turn runs ([chapter 7](07-team-agents-and-tasks.md)); both counters are
-locked in a fixed order (team, then person) to avoid deadlocks.
+Bind the immutable root at intent creation, independently of the configurator. Lock account-period
+rows in platform, team, person order (then ID), then descendant holds root first. Charge the same
+amount against each applicable limit, not separate invoices. Reject missing bindings.
+
+| Root | Accounts debited |
+|---|---|
+| Human including personal schedule or board offline grant | selected billing team and that person |
+| Checked team schedule | granting team only |
+| Service's own authorized trigger | bound sponsoring team only |
+| Internal probe/platform function | platform only |
+
+Interactive start is human; Run now executes the pinned schedule grant only with separate
+permission to exercise it. No switch on failure. Children inherit the root even across teams;
+owner changes require fresh authorization, never rebilling. Test overnight and manual starts,
+exhaust each account independently, change owner and replay a lost ACK: identical payer and
+one debit or denial. Never infer a person from an administrator contact.
 
 ### 10.7.2 Holds
 
@@ -314,6 +327,17 @@ remaining)`; each hop's turn hold is carved out of its parent's call hold, never
 counter, so the chain total cannot exceed `max_cost`. A job opens a **job hold** at admission for
 its whole `limits.budget` (compute and model calls together).
 
+Reserve the full job amount atomically from free parent headroom (root counters for direct jobs).
+Detach that slice through parent close; return only unencumbered funds, ultimately to the original
+period. Pin currency, tariff version and billing period at root reservation, including late bills.
+Before each lease, earmark the sum over resources of requested enforced units × price per quantum
+× ceil((maximum billable lifetime including startup + guaranteed stop delay)/quantum), rounded up
+in minor units plus maximum fees. Require an enforceable time and price ceiling or reject under
+hard cap. Installation overhead outside metered leases belongs to the operator, not user holds.
+Under the same hold lock require paid + outstanding model maxima + compute exposure (including
+lost leases) + proposed charge ≤ budget. Replace exposure by final charges only on definitive
+evidence; no release on eviction, cancel request or turn exit. Test GPU-only overrun before start,
+racing model reserve, delayed kill, replacement lease, rollover and late invoice against this invariant.
 ### 10.7.3 Request path
 
 1. The runtime (or job) sends an OpenAI-compatible request to the gateway with the turn or job token.
@@ -515,7 +539,7 @@ The agent submits jobs through the `compute` tools (`job.submit`, `job.status`, 
 | `priority` | `low`, `normal`, `high` | no | `high` needs `compute.priority.high` permission |
 | `cost_tags` | map | conditional | required keys set by the pool policy (e.g. a GPU pool requires `cost_center`) |
 | `wait` | `checkpoint`, `inline` | no | default `checkpoint`; `inline` only if `limits.deadline` ≤ 60 s |
-| `idempotency_key` | `opk_…` | yes | the operation key assigned by the Engine before the first attempt ([4.13](04-planes-and-contracts.md#413-operation-keys)) |
+| `idempotency_key` | `opk_…` | yes | the operation key assigned by Engine for a step or Hub for an occurrence ([4.13](04-planes-and-contracts.md#413-operation-keys)) |
 
 The **request hash** of a job is SHA-256 of the canonical JSON of the spec as submitted, excluding
 `idempotency_key` and before tag resolution, so that a retry after a moved tag still matches.
@@ -605,11 +629,20 @@ whatever the order, **exactly one** continuation resumes the conversation per jo
 
 ### 10.14.1 Invariants
 
+Origins are a checked XOR: `turn_step(turn_id, step_seq, tool_call_id)` for runtime paths or
+`schedule_occurrence(occurrence_id UNIQUE)` for direct jobs. For the latter, in §5.8's fenced
+transaction materialize the pinned template with one fresh Hub `opk`, canonical request hash,
+agent subject, operation, submitted job, occurrence result and Oban admission. Reject template keys.
+No step, checkpoint, continuation, wake or card; write terminal outcome to occurrence history.
+Recheck the grant at admission and dispatch; revoke before admission means no lease. Replay reads
+the stored association, never remints. Test two dates and two distinct manual keys, each delivered
+twice with lost ACK: four distinct keys/jobs, four charges on success. Roll back queue insert:
+no partial association. The following runtime checkpoint instructions apply only to `turn_step`.
 1. `(subject, operation_key)` is unique in `operations` and in `jobs`, where `subject` is the
-   agent id (turn token `sub`) as in [4.13](04-planes-and-contracts.md#413-operation-keys) and
+   agent id (turn token `sub` or pinned schedule agent) as in [4.13](04-planes-and-contracts.md#413-operation-keys) and
    `operation_key` is the spec's `idempotency_key`. Each row stores the request hash. The same key
    with another hash is `409 operation_key_conflict` and an audit event.
-2. The job row, its link to the step (`turn_id`, `step_seq`, `tool_call_id`), the operation row and
+2. The job row, its exclusive origin link (§10.14.1), the operation row and
    the Oban dispatch job are written **in one transaction** of the one hub database. Oban's tables
    live in schema `oban` of the same database as schema `hub`
    ([ADR-0027](../adr/0027-job-checkpoint-join-one-database.md)), so there is no state where a job
@@ -681,7 +714,7 @@ payload ([4.6](04-planes-and-contracts.md#46-turn-lifecycle)), never by resubmit
 
 The executor observes a terminal state and runs one transaction: lock the job row; insert the
 outcome (`ON CONFLICT DO NOTHING`); if a `pending_job` checkpoint exists and no continuation exists,
-insert the continuation and its Oban delivery job; settle the job hold; commit. The delivery worker
+insert the continuation and its Oban delivery job; settle only proven amounts and retain unresolved exposure (§10.7.2); commit. The delivery worker
 wakes the agent and enqueues the continuation turn whose payload carries the summary, exit status,
 artifact digests and the bounded log tail ([chapter 6](06-hermes-lifecycle.md#672-continuation-turn)).
 The runtime treats a second delivery of the same `checkpoint_id` as `already_resumed`.

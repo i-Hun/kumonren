@@ -6271,7 +6271,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="1" data-composition-frame-label="Z1 Hub (control plane)" x="335" y="268" width="260" height="122" rx="12" class="c-region" stroke-width="1"/>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="2" data-composition-frame-label="Z2 Gateways" x="730" y="268" width="426" height="122" rx="12" class="c-region" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="2" data-composition-frame-label="Z2 Gateways" x="730" y="268" width="421" height="122" rx="12" class="c-region" stroke-width="1"/>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="3" data-composition-frame-label="Pod per awake agent" x="690" y="48" width="486" height="122" rx="12" class="c-region" stroke-width="1"/>
 
@@ -6315,8 +6315,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <path data-edge-from="agent" data-edge-to="mcpgw" data-edge-label="MCP call + token" data-edge-key="7" data-edge-id="agent-mcp" data-composition-points="805,150;805,298" data-composition-crossover="halo" data-composition-independent="true" d="M 805 150 L 805 298" class="a-default" data-animate="edge" style="--step:7" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:8">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1106 370 L 1106 524" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="mgw" data-edge-to="models" data-edge-label="provider key" data-edge-key="8" data-edge-id="mgw-models" data-composition-points="1106,370;1106,524" data-composition-crossover="halo" data-composition-independent="true" d="M 1106 370 L 1106 524" class="a-default" data-animate="edge" style="--step:8" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1050 370 L 1050 532 Q 1050 540 1058 540 L 1090 540" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="mgw" data-edge-to="models" data-edge-label="provider key" data-edge-key="8" data-edge-id="mgw-models" data-composition-points="1050,370;1050,540;1090,540" data-composition-crossover="halo" data-composition-independent="true" d="M 1050 370 L 1050 532 Q 1050 540 1058 540 L 1090 540" class="a-default" data-animate="edge" style="--step:8" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:9">
           <path data-graph-role="automatic-crossover-underlay" d="M 824 370 L 824 524" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -6422,17 +6422,17 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="context" x="159" y="562" class="t-muted" font-size="10.5" text-anchor="middle">login, status + groups</text>
         </g>
 
-        <g id="node-mgw" data-node-id="mgw" data-node-label="Model gateway" tabindex="0" role="button" aria-label="Focus Model gateway, LiteLLM + Kumoren hook, Z2 Gateways" aria-pressed="false" data-node-kind="security" data-node-sublabel="LiteLLM + Kumoren hook" data-node-tag="verifies turn token" data-node-context="Z2 Gateways">
-          <title>Model gateway · LiteLLM + Kumoren hook · Z2 Gateways · verifies turn token</title>
-          <rect x="979" y="298" width="147" height="72" rx="8" class="c-mask"/>
-          <rect x="979" y="298" width="147" height="72" rx="8" class="c-security" data-animate="node" style="--step:7" stroke-width="1.5"/>
+        <g id="node-mgw" data-node-id="mgw" data-node-label="Model gateway" tabindex="0" role="button" aria-label="Focus Model gateway, Gleam → LiteLLM core, Z2 Gateways" aria-pressed="false" data-node-kind="security" data-node-sublabel="Gleam → LiteLLM core" data-node-tag="verifies turn token" data-node-context="Z2 Gateways">
+          <title>Model gateway · Gleam → LiteLLM core · Z2 Gateways · verifies turn token</title>
+          <rect x="979" y="298" width="142" height="72" rx="8" class="c-mask"/>
+          <rect x="979" y="298" width="142" height="72" rx="8" class="c-security" data-animate="node" style="--step:7" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(985 304) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1052.5" y="332" class="t-primary" font-size="12.6" font-weight="600" text-anchor="middle">Model gateway</text>
-        <text data-detail="context" x="1052.5" y="348" class="t-muted" font-size="10.5" text-anchor="middle">LiteLLM + Kumoren hook</text>
-        <text data-detail="fine" x="1052.5" y="362" class="t-security" font-size="7" text-anchor="middle">verifies turn token</text>
+          <text data-node-label="" data-detail-anchor="" x="1050" y="332" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Model gateway</text>
+        <text data-detail="context" x="1050" y="348" class="t-muted" font-size="10.5" text-anchor="middle">Gleam → LiteLLM core</text>
+        <text data-detail="fine" x="1050" y="362" class="t-security" font-size="7" text-anchor="middle">verifies turn token</text>
         </g>
 
         <g id="node-mcpgw" data-node-id="mcpgw" data-node-label="MCP gateway" tabindex="0" role="button" aria-label="Focus MCP gateway, agentgateway, Z2 Gateways" aria-pressed="false" data-node-kind="security" data-node-sublabel="agentgateway" data-node-tag="verifies turn token" data-node-context="Z2 Gateways">
@@ -6542,8 +6542,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <text x="854.4" y="190" class="t-edge-default" font-size="10" font-weight="500" textLength="82.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">MCP call + token</text>
         </g>
         <g data-detail="context" data-edge-from="mgw" data-edge-to="models" data-edge-label="provider key" data-edge-key="8" data-edge-id="mgw-models">
-          <rect x="1032.4" y="440" width="67.6" height="14" rx="3" class="c-mask"/>
-          <text x="1066.2" y="450" class="t-edge-default" font-size="10" font-weight="500" textLength="63.599999999999994" lengthAdjust="spacingAndGlyphs" text-anchor="middle">provider key</text>
+          <rect x="976.4000000000001" y="448" width="67.6" height="14" rx="3" class="c-mask"/>
+          <text x="1010.2" y="458" class="t-edge-default" font-size="10" font-weight="500" textLength="63.599999999999994" lengthAdjust="spacingAndGlyphs" text-anchor="middle">provider key</text>
         </g>
         <g data-detail="context" data-edge-from="mcpgw" data-edge-to="tools" data-edge-label="per-call credential" data-edge-key="9" data-edge-id="mcp-tools">
           <rect x="716.8" y="440" width="101.2" height="14" rx="3" class="c-mask"/>
@@ -6927,101 +6927,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </button>
       </div>
     </details>
-  <!-- archify-update-notice:start --><style data-archify-update-notice-style="">.archify-update-notice{display:flex;justify-content:center;box-sizing:border-box;width:100%;margin:16px 0 20px;grid-column:1/-1;flex:1 0 100%;font:500 11px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;letter-spacing:0;text-align:center}
-.page-feedback>.archify-update-notice{margin:0}
-.archify-update-notice[data-header]{position:absolute;width:max-content;margin:0;z-index:10}
-.archify-update-notice__pill{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;column-gap:8px;row-gap:2px;box-sizing:border-box;width:max-content;max-width:calc(100% - 32px);padding:2px 2px 2px 12px;border:1px solid rgba(100,116,139,.30);border-radius:14px;background:rgba(255,255,255,.88);color:#475569}
-.archify-update-notice[data-header] .archify-update-notice__pill{flex-wrap:nowrap;max-width:none;white-space:nowrap}
-.archify-update-notice__link,.archify-update-notice__copy{color:#0f766e;text-decoration:underline;text-underline-offset:2px}
-.archify-update-notice__copy{font:inherit;background:none;border:0;padding:0;cursor:pointer}
-.archify-update-notice__close{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;color:#64748b;cursor:pointer;font-size:14px;line-height:1}
-.archify-update-notice__close:hover{background:rgba(100,116,139,.16)}
-.archify-update-notice__close:focus-within{outline:2px solid currentColor;outline-offset:1px}
-.archify-update-notice__dismiss{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
-.archify-update-notice:has(.archify-update-notice__dismiss:checked){display:none}
-html[data-theme="dark"] .archify-update-notice__pill{background:rgba(15,23,42,.80);color:#cbd5e1;border-color:rgba(148,163,184,.28)}
-html[data-theme="dark"] :is(.archify-update-notice__link,.archify-update-notice__copy){color:#5eead4}
-html[data-theme="dark"] .archify-update-notice__close{color:#94a3b8}
-@media (prefers-color-scheme:dark){html:not([data-theme]) .archify-update-notice__pill{background:rgba(15,23,42,.80);color:#cbd5e1;border-color:rgba(148,163,184,.28)}html:not([data-theme]) :is(.archify-update-notice__link,.archify-update-notice__copy){color:#5eead4}}
-html .archify-update-notice[data-header] .archify-update-notice__pill{border-color:color-mix(in srgb,var(--panel-border,#94a3b8) 85%,transparent);background:color-mix(in srgb,var(--panel,#fff) 78%,transparent);box-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 20px -14px rgba(15,23,42,.22);backdrop-filter:blur(12px)}
-html[data-present="true"] .archify-update-notice,html[data-embed="true"] .archify-update-notice{display:none}
-@media (min-width:1080px){html:not([data-present="true"], [data-embed="true"]):has(.archify-update-notice[data-viewer]) .header-row{width:fit-content;max-width:100%}}
-@media print{.archify-update-notice{display:none!important}}</style>
-<div class="archify-update-notice no-print" data-archify-update-notice="" data-installed-version="3.3.4" data-available-version="3.4.0" role="note" aria-label="Archify update"><div class="archify-update-notice__pill"><span class="archify-update-notice__text">↑ Archify 3.4.0 available</span><button class="archify-update-notice__copy" type="button" hidden data-prompt="Update my installed Archify skill to 3.4.0 (confirm my current install method and scope first, then follow https://archify.si/llms.txt)." data-copied-label="Copied for Agent"><span aria-live="polite">Copy update prompt</span></button><a class="archify-update-notice__link" href="https://github.com/tt-a1i/archify/releases/tag/v3.4.0" target="_blank" rel="noopener noreferrer">Notes</a><label class="archify-update-notice__close" title="Dismiss update notice"><input class="archify-update-notice__dismiss" type="checkbox" aria-label="Dismiss update notice"><span aria-hidden="true">×</span></label></div><script>(() => {
-  const notice = document.currentScript.parentElement;
-  const copy = notice.querySelector('.archify-update-notice__copy');
-  const label = copy.firstElementChild;
-  const originalLabel = label.textContent;
-  let resetLabel;
-  copy.hidden = false;
-  copy.addEventListener('click', async () => {
-    const prompt = copy.dataset.prompt;
-    try {
-      await navigator.clipboard.writeText(prompt);
-    } catch {
-      const textarea = document.createElement('textarea');
-      textarea.value = prompt;
-      textarea.readOnly = true;
-      textarea.style.cssText = 'position:fixed;inset:0 auto auto 0;opacity:0';
-      document.body.append(textarea);
-      textarea.focus({ preventScroll: true });
-      textarea.select();
-      try {
-        if (!document.execCommand('copy')) return;
-      } catch {
-        return;
-      } finally {
-        textarea.remove();
-        copy.focus({ preventScroll: true });
-      }
-    }
-    label.textContent = copy.dataset.copiedLabel;
-    copy.dataset.copied = 'true';
-    clearTimeout(resetLabel);
-    resetLabel = setTimeout(() => {
-      label.textContent = originalLabel;
-      delete copy.dataset.copied;
-    }, 2000);
-  });
-
-  const header = document.querySelector('.header');
-  const toolbar = document.querySelector('.toolbar');
-  const title = header?.querySelector('h1');
-  const root = document.documentElement;
-  if (!title || !toolbar || root.matches('[data-archify-artifact="explainer"], [data-hosted="explainer"]')) return;
-  const row = title.closest('.header-row') || title;
-  const footer = notice.parentElement;
-  notice.dataset.viewer = '';
-  const wide = matchMedia('(min-width: 1080px)');
-  const pill = notice.firstElementChild;
-  function dock() {
-    if (!notice.isConnected) {
-      observer.disconnect();
-      return;
-    }
-    const box = pill.getBoundingClientRect();
-    if (!box.width) return;
-    const heading = row.getBoundingClientRect();
-    const left = Math.max(heading.right, title.getBoundingClientRect().right) + 12;
-    const right = toolbar.getBoundingClientRect().left - 12;
-    if (!wide.matches || right - left < box.width) {
-      if (notice.hasAttribute('data-header')) {
-        delete notice.dataset.header;
-        footer.append(notice);
-      }
-      return;
-    }
-    notice.style.left = (left + (right - left - box.width) / 2 + scrollX) + 'px';
-    notice.style.top = (heading.top + (heading.height - box.height) / 2 + scrollY) + 'px';
-    if (!notice.hasAttribute('data-header')) {
-      notice.dataset.header = '';
-      document.body.append(notice);
-    }
-  }
-  const observer = new ResizeObserver(() => requestAnimationFrame(dock));
-  for (const element of new Set([root, header, row, title, toolbar, pill])) observer.observe(element);
-})();</script></div><!-- archify-update-notice:end -->
-</footer>
+  </footer>
 
 
   <script>

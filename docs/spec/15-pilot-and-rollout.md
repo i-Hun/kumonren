@@ -197,7 +197,7 @@ they are handled after cutover by the catch-up of 15.6.5.
 
 ### 15.6.3 Delta
 
-The delta is every change in the old hub between the last rehearsal copy time `C` and `F`. The
+The delta is every change in the old hub between the last rehearsal copy time `C` and the final quiescent snapshot `S` after the drain. Fence old writes through switch. The
 export adapter produces a delta inventory: new, changed and deleted rows with checksums. The tool
 imports new and changed rows as in 15.4 (new generations, new proposal versions) and applies
 deletions as forget or delete in Kumoren. Rows whose owner decision is missing block the delta; the
@@ -205,16 +205,16 @@ pilot lead decides them or excludes them.
 
 ### 15.6.4 Reconcile control data
 
-The tool compares the old hub at `F` with Kumoren after the delta:
+The tool compares the old hub at `S` with Kumoren after the delta:
 
 | Check | Pass |
 |---|---|
 | Counts per class and decision | equal for `migrate` rows; `exclude` rows have reasons |
-| Checksums per migrated object | equal to the export at `F` |
+| Checksums per migrated object | equal to the export at `S` |
 | Archives | both digests of every imported generation verified; head pointer at the import generation |
 | Schedules | same cron, time zone, owner and target; all still `disabled` |
 | Bindings | every Mattermost channel the old hub served has a disabled binding or an exclusion |
-| Outbound actions of the old hub after `F` | zero (from the old hub's own logs and from Mattermost: posts by the old bot after `F`) |
+| Outbound actions after old sender fence | zero (from the old hub's own logs and from Mattermost: posts by the old bot after deactivation) |
 | Re-authorization | remaining reconnects listed per owner; tools without reconnect stay unavailable, not borrowed |
 | Rights | compare effective readers on **every** migrated object against its original audience and current source ACLs; require a subset of both. Missing mappings or incomplete evidence block access and cutover. The security contact also samples 10 objects |
 
@@ -223,8 +223,15 @@ decides to roll back.
 
 ### 15.6.5 Exactly one sender and event dedup
 
-1. The Kumoren adapter starts inbound with the catch-up cursor set to `F`: posts before `F` are
-   recorded as `pre_cutover` and never answered; posts after `F` are processed in order.
+1. Start inbound with sends locked. `F` is a wall-clock announcement, not ownership. At step 2
+   of freeze persist per-channel last acknowledged source cursor, complete accepted-ID ledger
+   and pending outcomes; drain and reconcile in-flight work through deactivation. Replay with
+   overlap from the last proven complete prefix through a confirmed high-water mark, then join
+   live events by channel and post ID. Without reliable cursors require exhaustive ID inventory
+   and gap reconciliation; never sort random IDs to infer ownership. Missing evidence blocks switch.
+   Persist one decision per ID: old-owned (never send), new eligible (one outbox intent after live
+   authorization), denied, or uncertain (quarantine until reconciled). Recheck before dispatch.
+   Preserve both ledgers and uncertain claims on rollback. No transport exactly-once assumption.
 2. Every inbound post is accepted once by its Mattermost post id (the `channel_events` unique key);
    catch-up, WebSocket replays and double deliveries are dropped.
 3. The operator verifies that the old bot is deactivated (Mattermost API reports `delete_at` set)
@@ -401,8 +408,8 @@ rollback) with that team's lead as decision owner; a team without such a tool si
 
 | Failure | Detection | Response |
 |---|---|---|
-| Old hub posts after freeze | Mattermost shows posts by the old bot after `F` | stop; check deactivation; reconcile those posts |
-| New adapter answers pre-cutover posts | posts answered with a trigger time before `F` | stop; fix the catch-up cursor; delete the extra answers by operation key |
+| Old hub posts after freeze | Mattermost shows posts by the old bot after deactivation | stop; check deactivation; reconcile those posts |
+| New adapter answers pre-cutover posts | posts answered with a trigger already owned by the old sender | stop; fix the catch-up cursor; quarantine uncertain sends and reconcile under §15.7.1 |
 | Import of an archive with configuration or links | validation error in the import | the row is not imported; the owner chooses files to keep |
 | Owner unavailable to confirm rows | inventory validation lists unconfirmed rows | pilot lead decides or excludes |
 | Reconnect not done | remaining reconnect list | tool unavailable for that person; never borrowed from another person |
@@ -422,8 +429,9 @@ rollback) with that team's lead as decision owner; a team without such a tool si
    store (scan of the rehearsal stand).
 6. During cutover there is no interval in which both the old bot and the Kumoren adapter can post:
    the audit shows `sendEnabled` turned on after the old bot's deactivation time.
-7. Posts made during the freeze are answered once after cutover; posts before `F` are never
-   answered.
+7. Replay overlapping pages with two posts exactly at `F`, one old-owned and one new; revoke a
+   third during freeze, lose an ACK and roll back. Only the eligible new post may send; no repeat
+   of old or uncertain effects. A gap blocks cutover.
 8. A forced duplicate in a test (the same outbox job run twice) is caught by the reconciliation
    probe and only one post exists; the stop procedure is triggered by `KumorenOutboundKeyCollision`.
 9. The rollback rehearsal reactivates the old hub on the copy, the performed-action list is

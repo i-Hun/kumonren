@@ -28,7 +28,7 @@ Every building block used in this chapter, with its provenance mode (see
 | Approval event in the turn stream, `deny < confirm < allow` | Telegram Dictator — idea — https://github.com/TelegramMessenger/Dictator/blob/main/docs/architecture.md |
 | Idempotency keys on mutating HTTP requests | IETF Idempotency-Key header draft — idea — https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/ |
 | JSON Web Tokens (turn token) | JWT, RFC 7519 — adopt — https://www.rfc-editor.org/rfc/rfc7519 |
-| Model gateway | LiteLLM (MIT core) — adopt+extend — https://github.com/BerriAI/litellm |
+| Model gateway | LiteLLM (MIT core) — adopt — https://github.com/BerriAI/litellm |
 | MCP gateway | agentgateway — adopt — https://github.com/agentgateway/agentgateway |
 | Messenger adapter target | Mattermost REST API — adopt — https://developers.mattermost.com/api-documentation/ |
 | Agent pods, Jobs | Kubernetes — adopt — https://kubernetes.io/docs/ |

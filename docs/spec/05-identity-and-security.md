@@ -25,7 +25,7 @@ defines the rules those contracts enforce.
 | Vault (envelope encryption of tool credentials in PostgreSQL) | OTP crypto — adopt; [Cloak](https://github.com/danielberkompas/cloak) — design reference only; OTP docs — https://www.erlang.org/doc/apps/crypto/crypto.html |
 | Key encryption key | company KMS through a pluggable key provider — own, no reference |
 | MCP credential injection per call | agentgateway — adopt+extend — https://github.com/agentgateway/agentgateway |
-| Provider keys kept out of pods | LiteLLM (MIT core) + Gleam gateway policy proxy — adopt+extend — https://github.com/BerriAI/litellm |
+| Provider keys kept out of pods | LiteLLM (MIT core) + Gleam gateway policy proxy — adopt — https://github.com/BerriAI/litellm |
 
 The reasons for rejecting other access stacks (OPA, OpenFGA, SpiceDB) are recorded in
 [../architecture.md#75-policy-engine-opa-vs-cedar-vs-own](../architecture.md#75-policy-engine-opa-vs-cedar-vs-own)
@@ -389,7 +389,7 @@ API calls:
 agents; 12 shows one schedule and its occurrence history. Recheck permissions before showing
 grants or following result IDs. Require exactly one tagged variant (`target.kind`):
 
-- `job`: require a pinned `job_spec` for §10; submit one job, never a Planner card.
+- `job`: require a pinned `job_spec` template without `idempotency_key` (§10.14); submit one job, never a Planner card.
 - `card`: require `card_template` with title, priority, dependencies, earliest start and launch
   mode (`manual` or `automatic`). Create one private card for this agent and owner. Never dispatch
   a job, wake an agent, open a session or charge execution for creation. Automatic eligibility is

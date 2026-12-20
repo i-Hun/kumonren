@@ -450,7 +450,7 @@ never uses a default. Context edits cannot rewrite audit, bypass approval or res
 
 | Test | Setup | Pass criterion |
 |---|---|---|
-| `TP-IN-01` LiteLLM gateway authorization | pinned MIT build without `enterprise/` | requests without a valid turn token or with another model are refused |
+| `TP-IN-01` Gleam gateway authorization before LiteLLM | pinned MIT build without `enterprise/` | requests without a valid turn token or with another model are refused |
 | `TP-IN-02` streaming accounting | streams of 500 to 5,000 tokens, cut at random points | settled tokens within ±2 % of delivered; one settlement per request id |
 | `TP-IN-03` agentgateway unknown scope | call with a scope not in the policy | denied |
 | `TP-IN-04` Hindsight validator | start Hindsight without the validator extension; try direct network access from an agent pod | Hindsight refuses to start; connection refused by NetworkPolicy |

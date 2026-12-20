@@ -49,7 +49,7 @@ in [chapter 3](03-components.md#32-full-provenance-table).
 - Hermes Agent (historical functional reference only) — idea — https://github.com/NousResearch/hermes-agent
 - Kumoren Engine (`kumoren-runtime`), hub modules, `Authorizer`, executors — own, no reference
 - Hindsight — adopt — https://github.com/vectorize-io/hindsight
-- LiteLLM (MIT core, with our hook) — adopt+extend — https://github.com/BerriAI/litellm
+- LiteLLM (MIT core, isolated transport) — adopt — https://github.com/BerriAI/litellm
 - agentgateway — adopt — https://github.com/agentgateway/agentgateway
 - Keycloak (option) — adopt — https://github.com/keycloak/keycloak
 - Vue — adopt — https://github.com/vuejs/core
@@ -130,7 +130,7 @@ it to this table through the integrator, not locally.
 | operation key | The idempotency key of an external action; retries reuse it. |
 | `Authorizer` | The hub interface `check(principal, action, resource, context)` behind every access decision. |
 | model endpoint | An OpenAI-compatible endpoint registered by the operator. |
-| model gateway | LiteLLM MIT core plus the Kumoren hook; mandatory in the company profile. |
+| model gateway | Gleam policy proxy before LiteLLM MIT core; mandatory in the company profile. |
 | MCP gateway | agentgateway, the data plane for MCP traffic. |
 | vault | The only home of tool credentials, inside the MCP hub. |
 | registry | Hub tables of skills, MCP servers, tool profiles, agent profiles, model policies and knowledge domains with immutable versions and labels. |
