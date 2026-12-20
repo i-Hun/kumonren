@@ -1,13 +1,13 @@
 # 8. Memory and knowledge
 
-**Purpose.** This chapter specifies what agents remember and know: the memory banks (`u:`, `ta:`,
+**Purpose.** This chapter specifies what agents remember and know: logical scopes (`u:`, `ta:`,
 `t:`, `o:`, `o-pages`), the provenance record carried by every memory item, the ACL model, and how
 ACLs pass to derived data. It also covers the single steward who alone moves knowledge into team
 memory, the proposal lifecycle, conflicts and staleness, deletion, forgetting and export, and the
 governed organisation knowledge layer. It closes review blockers **B03** (team-agent working state
 leaking to other users) and **B04** (revocation not reaching copies and derived data). Everything
-here is binding for the hub memory module, `kumoren-runtime` (memory provider), the Hindsight
-extensions and the UI.
+here is binding for the hub memory module, the Engine (Memory API client), all memory adapters,
+the Hindsight extensions and the UI.
 
 ## 8.1 Building blocks and provenance
 
@@ -15,25 +15,58 @@ extensions and the UI.
 |---|---|---|
 | Hindsight memory service | adopt — https://github.com/vectorize-io/hindsight | banks, retain, recall, observations, document delete with cascade, tag filters; release tag and image digest pinned ([chapter 3](03-components.md)); nothing patched |
 | Hindsight tenant and operation validator extensions | own, no reference | `TenantExtension` accepts only hub-signed requests; `OperationValidatorExtension` refuses any bank, tag filter or operation not in the signed claims. Built on Hindsight's public extension interfaces |
-| Hermes Agent memory provider interface (`prefetch`, `sync_turn`, `on_session_end`, `on_pre_compress`, `on_memory_write`) | adopt+extend — https://github.com/NousResearch/hermes-agent | the hook interface unmodified; `kumoren-runtime` registers a provider that maps every hook to the hub Memory API |
-| Hub Memory API, ACL filter, provenance store, proposals, steward flow, export, forget | own, no reference | hub module `Kumoren.Memory` |
-| pgvector | adopt — https://github.com/pgvector/pgvector | vector search used by Hindsight and by the knowledge search |
+| Native Engine memory operations | own; [Hermes](https://github.com/NousResearch/hermes-agent) is a historical reference only | typed recall and retain call the hub Memory API; session transitions stay separate; no extension callbacks |
+| Typed Gleam `MemoryPort`, adapters, hub Memory API, ACL filter, provenance store, proposals, steward flow, export, forget | own, no reference | hub module `kumoren/memory` |
+| pgvector | adopt — https://github.com/pgvector/pgvector | vector search inside Hindsight, including indexed knowledge |
 | PostgreSQL row-level security | adopt — https://www.postgresql.org/docs/current/ddl-rowsecurity.html | hub memory tables (provenance, proposals, pages) are RLS-protected by owner and team |
 | Git (governed pages history) | adopt — https://git-scm.com/docs | one repository of published knowledge pages; every publish is a commit |
 | Unity Catalog ontology (domains, owned assets, governed metadata) | idea — https://github.com/unitycatalog/unitycatalog | the vocabulary of domains, owners and stewards for organisation knowledge; no code, no runtime dependency |
 
 Hindsight runs in its own PostgreSQL database, separate from the `hub` and `oban` schemas
 ([chapter 3](03-components.md), [chapter 13](13-operations-and-recovery.md)). Agent pods never reach
-Hindsight: every read and write goes through the hub. Store comparisons and rejected memory products
+any memory service: every read and write goes through the hub. Store comparisons and rejected memory products
 are in [references.md](../references.md) and [ADR-0020](../adr/0020-memory-layer.md); they are not
 repeated here.
 
+### 8.1.1 Typed Gleam port (KUM-MEMORY-PORT)
+
+The hub calls one configured `MemoryPort`. The first built-in adapter uses the Hindsight API,
+not its database. Another service needs an implementation of the same contract, the shared tests
+in §8.15 and configuration selecting that adapter, with no core or Engine edits. Kumoren does not
+implement its own memory engine, vector index or fallback store.
+
+| Required operation | Typed input and result |
+|---|---|
+| Recall, get, list, export | Authorized scope and selector (query and limit, item version or cursor) → bounded hits or entries with content, scope, hub ID, version and provenance reference |
+| Retain, correct, invalidate | Scoped item, provenance reference, ACL conditions, idempotency key and version precondition where applicable → acknowledged ID and version |
+| Delete | Authorized item, document or scope and idempotency key → deletion status covering derived content and embeddings (§8.10) |
+
+Each request binds the acting identity, caller context, allowed operation and scope. Adapters
+translate provider responses into Gleam result types, distinguishing denial, missing items,
+version conflicts and unavailability. Provider IDs and wire formats stay inside the adapter.
+Native banks and `reflect` are **optional capabilities**. Without banks, enforce equivalent
+scope isolation and deletion using provider controls or reject the adapter. Without `reflect`,
+omit the tool. Never emulate either capability with a second engine.
+
+Selecting another adapter does not migrate, delete or expose existing data. Migration is a
+separate operator action: verify IDs, versions, lineage, ACLs and deletion records before
+serving imported items. Keep outstanding erasure obligations bound to the original store.
+
 ## 8.2 Levels, carriers and banks
 
-Memory has three levels (personal, team, organisation) and two carriers. Hermes' own files in
-`HERMES_HOME` (`MEMORY.md`, `USER.md`, `state.db`, `skills/`) travel in the `home` snapshot archive
-([chapter 6](06-hermes-lifecycle.md)). Hindsight banks live behind the hub. The bank is the
-long-term truth and the files are the working copy. Restoring a snapshot never rolls a bank back.
+Memory has three levels (personal, team, organisation) and two carriers. Versioned session records,
+`MEMORY.md`, `USER.md` and skill data under `KUMOREN_HOME` travel in the `home` snapshot archive
+([chapter 6](06-hermes-lifecycle.md)). Only eligible entries travel. Working notes and long-term
+memory have separate lifecycles. A restore never rolls back long-term memory. Session history,
+task state and checkpoints belong to the session and task systems, not the memory service;
+recall neither reconstructs nor advances them.
+
+“Bank” in the hub API, token, UI and tables below means a logical scope, whether or not the
+provider has native banks. Project memory is a restricted subset of team memory, not a new level.
+
+`KUMOREN_HOME=/home/agent/.kumoren`. `state.db` is a disposable local SQLite cache, excluded
+from snapshots and never consulted for authority. Rebuild it only from authorized records.
+`config.yaml` is a trusted read-only mount. Skills are data, never executable code.
 
 | Bank | Holds | Written by | Read by | Never |
 |---|---|---|---|---|
@@ -43,10 +76,16 @@ long-term truth and the files are the working copy. Restoring a snapshot never r
 | `o:<domain>` | learned organisation snippets from wikis, glossaries and repositories | connectors (8.12) | everyone, filtered per item by the source ACL tags | carry content whose source the reader cannot open |
 | `o-pages` | governed organisation pages, `DRAFT → PUBLISHED` | the hub, on publish by a domain steward | everyone who sees the domain; drafts only by owners and stewards | change without a published version |
 
+**Project access.** Bind each project item and proposal to `t:<team>` and `project:<id>`.
+Require current team and project access for reads, proposals and review, including for agents
+acting on a member's behalf. Only the hub writes after the team steward approves that version.
+Check §8.6 against the project's authorized audience; never drop the project condition on
+publication or derivation. Team membership alone grants no project access.
+
 The banks of a turn are resolved by the hub from the turn token claim `mem`
 ([chapter 4](04-planes-and-contracts.md#48-gateway-api-and-turn-token)). The claim lists each bank
-with its operations (`read`, `retain`, `propose`). A client never names a bank by id. When the
-memory provider sends a bank name, the hub only checks it against the claim. An unknown or absent
+with its operations (`read`, `retain`, `propose`). The Engine may select only a scope within
+that claim, never supply an arbitrary bank ID. An unknown or absent
 bank is `not_found`, never a fallback to another bank.
 
 `Authorizer` actions used by this chapter are `memory.read`, `memory.retain`, `memory.propose`,
@@ -55,10 +94,11 @@ bank owner notified), `knowledge.read`, `knowledge.draft` and `knowledge.publish
 
 ## 8.3 Provenance record
 
-Every memory item carries one provenance record. Items include a Hindsight fact, observation or
+Every memory item carries one provenance record. Items include a fact, observation or
 document, a proposal, a team fact version, a knowledge snippet and a page version. The record is
-kept in hub tables under RLS. Its id is stored as a tag on the Hindsight item, so the item and its
-record cannot be separated.
+kept in hub tables under RLS. The adapter binds the hub ID and version to each stored
+item (Hindsight uses tags). Reject a missing or mismatched binding; provider metadata is not
+proof of authority.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -87,7 +127,7 @@ erasure or bank deletion (8.10), and the audit keeps an entry without content.
 ### 8.4.1 ACL tags
 
 An ACL tag is a condition the hub can evaluate on the current principal at read time. Tags are:
-`user:<usr>`, `team:<team>`, `group:<idp-group>`, `src:<system>:<object>` (a source object whose ACL
+`user:<usr>`, `team:<team>`, `project:<id>`, `group:<idp-group>`, `src:<system>:<object>` (a source object whose ACL
 lives in its own system, checked live via the connector), `ctx:<caller-context>` (8.5) and
 `pii`. An item is readable by a principal only if the
 principal satisfies **every** tag of the item. An empty tag set is never allowed. The hub rejects a
@@ -102,11 +142,11 @@ item cannot be readable by anyone who could not read all of its inputs.
 
 | Derived data | Inputs | Who computes the tags | Where the tags live |
 |---|---|---|---|
-| Personal bank fact retained after a turn | the turn's user input, tool results and recalled items | hub, from the turn's **context tag set** (8.4.3) | provenance record and Hindsight tags |
-| Hindsight observation or mental model | facts with the same `acl_digest` | hub isolates inputs by ACL and records `derived_from`; no autonomous consolidation | provenance record |
-| Compressed history (Hermes context compression) | the dropped part of the session | `kumoren-runtime` reports the session's context tag set; retain via `on_pre_compress` gets those tags | provenance record; session tag sidecar in `HERMES_HOME` |
-| Session state in `state.db` and `MEMORY.md`/`USER.md` | conversation content | `kumoren-runtime` writes the session tag sidecar `HERMES_HOME/kumoren/acl.json` (one entry per session and per memory file) | inside the `home` archive; its digest in the snapshot manifest |
-| Restored `HERMES_HOME` | the snapshot generation | hub at restore (8.4.5) | manifest |
+| Personal bank fact retained after a turn | the turn's user input, tool results and recalled items | hub, from the turn's **context tag set** (8.4.3) | provenance record and adapter metadata |
+| Provider observation or mental model | facts with the same `acl_digest` | hub isolates inputs by ACL and records `derived_from`; no autonomous consolidation | provenance record |
+| Compressed history | every contributing session item | Engine reports the full tag union; hub verifies against source and step records | provenance record and session index |
+| Versioned sessions and memory files | conversation content | Engine supplies `KUMOREN_HOME/kumoren/acl.json`; hub checks coverage and adds its own lineage | per-entry index, digest in signed manifest |
+| Restored `KUMOREN_HOME` | the snapshot generation | hub at restore (8.4.5) | manifest |
 | Conversation record and its search index (hub) | turn events | hub, from the event's context tag set | hub table under RLS |
 | Proposal | the proposed item and its sources | hub; shown to the steward as "source ACL" (8.6) | proposal record |
 | Knowledge snippet in `o:` | one source document | connector, from the source ACL | provenance record |
@@ -117,7 +157,7 @@ item cannot be readable by anyone who could not read all of its inputs.
 Every turn has a **context tag set**: the union of the tags of everything that entered the model
 context in that turn. This covers recalled items, tool results (tagged by the MCP gateway from the
 tool's resource selector, [chapter 9](09-registry-skills-mcp.md)), delegated call answers and files
-read from team prefixes. `kumoren-runtime` keeps the set per session and step and reports it in the
+read from team prefixes. The Engine keeps the set per session and step and reports it in the
 `step.finished` event. The hub recomputes it from its own records and takes the union of the two
 sets.
 
@@ -125,24 +165,29 @@ Context is **protected** when its tag set is narrower than the default audience 
 would be written to. For a personal agent, that means anything tagged beyond `user:<self>`, such as
 team data, another team's rows in a delegated answer, or `src:` objects. Binding rules:
 
-1. Protected context must never be written to an **unmanaged file**. Unmanaged files are files that
-   carry no tag entry: `MEMORY.md`, `USER.md`, `skills/`, and files under `work`. `kumoren-runtime`
-   disables the Hermes memory-write and skill-write tools for a session once its context becomes
-   protected. A write attempted before that point is rolled back from the sidecar at turn end.
+1. Protected context must never be written to an **unmanaged file**. The Engine blocks writes
+   to `MEMORY.md`, `USER.md`, skills and `/work` (including terminal commands) from protected
+   context. File-level provenance supports exclusion, not fine-grained sharing. Stage changes
+   separately; discard unsafe changes before commit and audit the rejection.
 2. Protected context must never go to **automatic retain** into a bank whose readers are wider than
    the tag set. Automatic retain into `u:` is allowed only with the full context tag set attached,
    so the fact stays invisible to the person when the person loses a tag.
-3. **If Hermes cannot keep protected and unprotected content apart**, the session switches to an
-   **isolated no-persist session**. Hermes context compression, for example, produces one summary
-   from mixed input. In such a session `on_pre_compress` and `sync_turn` retain nothing. The session
-   is stored in `state.db` with its full tag set and the flag `no_persist`. `MEMORY.md` and
-   `USER.md` are read-only. The session is dropped at restore when the principal no longer
-   satisfies its tags (8.4.5). The UI shows "this conversation is not remembered" on such
-   sessions.
+3. **Mixed content that cannot be separated** forces an isolated `no_persist` session. A single
+   summary of mixed input is one example. No compression or turn-end retain runs. Only the
+   access-controlled versioned session may hold that context, with the full tag union and flag;
+   no shared files or long-term memories are updated. The trusted hub filter excludes the session
+   on loss of access (§8.4.5). The UI shows "this conversation is not remembered".
 4. Turns with `taint` set never retain automatically into any bank. A tainted item can reach `u:`
    only through an explicit user action ("remember this").
 
 ### 8.4.4 Checked at every reuse
+
+On **every read and write**, including queued retries, the hub checks the current principal,
+operation, caller context and target scope. Resolve provenance and current source ACLs for all
+inputs before dispatch and verify each result before use. For new items, derive and bind the
+provenance record and non-empty ACL before making the item visible. Reject unauthorized writes;
+never trust a client-supplied tag set or an earlier authorization. Revocation also blocks reuse
+of project data while team membership remains unchanged.
 
 ACL tags are evaluated **at every reuse**, never only at write time. Reuse includes every recall,
 every UI read, every proposal display, every restore and every export. Losing a group, leaving a
@@ -155,13 +200,36 @@ descendants before disclosure. A restore cannot release data until this check su
 
 ### 8.4.5 Restore
 
-At every wake the hub decides which sessions and memory files of the restored `home` archive the
-principal may still see. The `restore` init container receives the snapshot manifest together with
-a **drop list**: the session ids and memory file entries of the sidecar whose tags the principal no
-longer satisfies. It removes them before Hermes starts. A dropped `MEMORY.md` or `USER.md` is
-replaced by the last version whose tags are satisfied, or by an empty file. The drop is recorded as
-an audit event with the session ids and no content. The manifest signature and digest checks of
-[chapter 6](06-hermes-lifecycle.md) run before the drop list is applied.
+Only a **trusted filter inside the hub** may inspect an original snapshot for restoration. This is
+an internal integrity and selection operation, not a user read, export or broader worker grant.
+No pod (including `restore`), browser or job receives original archives, storage credentials,
+original download handles or excluded bytes. The filter has no unfiltered delivery endpoint.
+
+1. Pin the agent, wake, epoch and head `(generation, manifest_sha256)`. Verify the hub signature,
+   canonical digest, parent and referenced archive generations. Verify both archive sizes and
+   hashes, safe paths, format and the signed entry index against hub lineage before extracting
+   data in isolated hub staging ([chapter 6](06-hermes-lifecycle.md)). Reject invalid signatures,
+   ambiguous paths, unindexed entries, inconsistent digests and incomplete structural coverage.
+2. For each session, summary, checkpoint reference, file and dependency resolve the original
+   principal and caller context. Apply §8.4.4 to source IDs and versions with current ACLs and
+   deletion records. Exclude denied and unknown entries and all descendants, including indexes,
+   cached summaries and links to excluded targets. If dependencies cannot be separated, withhold
+   the entire affected unit; fail the wake if a safe boundary cannot be established. Never use a
+   team administrator or service account as a substitute reader. Missing authority is not allow.
+3. Build fresh `home` and `work` archives solely from admitted entries; regenerate sidecars and
+   indexes. Replace excluded `MEMORY.md` or `USER.md` only with a separately reauthorized earlier
+   version or an empty file. Do not copy raw cache pages, padding, file names or metadata of
+   exclusions. Record excluded IDs and reasons without content in restricted audit. Sign a new
+   canonical view manifest binding agent, wake, epoch, expiry, source generation and manifest
+   digest, filter version, digest of the canonical exclusion record, retained provenance digest,
+   and output sizes and digests. Keep the exclusion record in the hub, not the pod.
+4. Issue five-minute authenticated, wake-only handles to the signed **view**. Apply §8.11 to
+   every transfer, including retries and ranges, against the view's retained lineage. Recheck
+   head, wake, identity, exclusion binding and current permissions before the first byte. A stale
+   handle is denied, never redirected or silently rebound. Invalidate and rebuild on a change;
+   reject stale registration and discard staged bytes. Expire staging and handles after use.
+   Init verifies the signed binding and output digests before unpacking. Session reuse and resume
+   still require fresh checks; the view is neither a durable grant nor a replacement head.
 
 ### 8.4.6 What cannot be revoked
 
@@ -185,8 +253,9 @@ other members. That design is replaced.
    `ta:<agent>/<ctx>`, and every item in it carries the tag `ctx:<ctx>` in addition to the context
    tag set.
 2. **Private per caller context.** The turn token claim `mem` of a team-agent turn contains exactly
-   one `ta:` bank, the one of the current caller context. The `OperationValidatorExtension` refuses
-   any other `ta:` bank and any tag filter without `ctx:<ctx>`. A different principal, or the same
+   one `ta:` bank, the one of the current caller context. Each adapter rejects
+   any other `ta:` bank and any tag filter without `ctx:<ctx>` (Hindsight: `OperationValidatorExtension`).
+   A different principal, or the same
    principal in another conversation, gets a different `ctx` and cannot read this state.
 3. **Never served to another user.** `ta:` never appears in the `mem` claim of a personal agent, of
    a member's agent, or of a delegated target other than a fresh scope for that call. The UI shows
@@ -197,13 +266,13 @@ other members. That design is replaced.
    and the principal. The proposal shows the steward the source ACL, which includes `ctx:<ctx>`.
    Nothing from `ta:` reaches `t:` without a steward publishing a specific version.
 5. **Lifetime.** A caller context expires 30 days after its last turn (setting
-   `memory.taContextTtl`). Expiry deletes the bank through the Hindsight bank delete. When the
+   `memory.taContextTtl`). Expiry deletes the bank through scoped deletion. When the
    principal leaves the team or is revoked, all contexts of that principal across the team's agents
    are deleted within one reconciliation cycle (at most 15 minutes after the hub learns of the
    change).
-6. **Hermes sessions follow the same split.** A team agent keeps one Hermes session per caller
+6. **Engine sessions follow the same split.** A team agent keeps one Engine session per caller
    context ([chapter 7](07-team-agents-and-tasks.md)). The session tag sidecar carries `ctx:<ctx>`,
-   so a restored team-agent `HERMES_HOME` drops nothing it should keep and serves nothing across
+   so a restored team-agent `KUMOREN_HOME` drops nothing it should keep and serves nothing across
    contexts.
 
 ## 8.6 Single steward and proposals
@@ -238,7 +307,7 @@ admin and the steward are the same person, the platform admin decides.
 
 Binding rules:
 
-1. A proposal records `target` (`t:<team>` and the target item id, or "new"), `base_version`,
+1. A proposal records `target` (`t:<team>`, project restriction if applicable, and item id or "new"), `base_version`,
    `value` (the proposed text, ≤ 2,000 characters), `kind` (`fact`, `decision`, `convention`),
    `sources` (`memory_id` list), the source ACL (union of the source tags), `taint`, `pii_findings`
    and `similar_items` (the five most similar `t:` items, with ids and versions).
@@ -259,8 +328,8 @@ Binding rules:
    independent permitted sources and steward review of the diff for protected content. Keep the
    rejected proposal ID as an audit link only. If independence is uncertain, retain the original
    lineage and restrictions or reject; a rewrite label is not evidence.
-5. **Rejected, withdrawn and expired proposals are never recalled.** They are not in Hindsight at
-   all. Proposals live in hub tables only, and only a published version is retained into `t:`.
+5. **Rejected, withdrawn and expired proposals are never recalled.** Proposals live in hub
+   tables only, and only a published version is retained into `t:`.
 6. Edits by the steward before publish create a new `proposal_version`. The diff shown is between
    the current target version and the proposal version being published.
 7. Every transition is an audit event with the proposal id, versions, actor and reason.
@@ -276,20 +345,20 @@ agent: A's caller context in `ta:` stays invisible to B before and after the dec
 
 ## 8.7 Recall, budget and ranking
 
-The memory provider's `prefetch` calls `POST /v1/memory:recall`. The hub resolves the banks from
-the turn token, queries them in parallel, filters every hit by ACL tags (8.4.4), merges, ranks and
-cuts the result to the budget.
+The Engine calls `POST /v1/memory:recall`. The hub intersects the token's scopes with current
+rights, the task or agent profile and any narrower request. It queries those scopes in parallel
+through the port, verifies each hit (§8.4.4), then merges, ranks and trims the context.
 
 - **Budget is a cap, not an automatic allocation.** Recall never exceeds 1,600 tokens (personal
-  600, team 600, organisation 400) on top of `MEMORY.md`/`USER.md`. Those are maxima for the banks
+  600, team including projects 600, organisation 400) on top of `MEMORY.md`/`USER.md`. Those are maxima for the banks
   the turn is allowed to query; a personal turn does not automatically inject the team bank or
   organisation pages every turn. Team recall is included only when the turn's task scope or agent
   profile includes it and its ACL passes. A relevance threshold applies, so "nothing relevant"
-  costs 0 tokens. `reflect` is available only as an explicit tool.
+  costs 0 tokens. `reflect` requires adapter support and an explicit tool call.
 - **Ranking:** governed (`t:`, `o-pages`) above learned (`u:`, `ta:`, `o:`); team above personal
   for team topics; then relevance; then recency.
 - **Citations:** every hit returns `memory_id`, bank, version and a citation URI
-  (`memory://t/<team>/<item>@<version>`, `knowledge://<domain>/<page>@<version>`). Hermes passes
+  (`memory://t/<team>/<item>@<version>`, `knowledge://<domain>/<page>@<version>`). The Engine passes
   citations into the answer. The UI links them back to the item and version.
 - **Latency:** merged recall p95 ≤ 300 ms. After 800 ms the turn continues without recall and the
   event `memory.recall_skipped` is emitted ([chapter 14](14-performance-and-quality.md)).
@@ -332,19 +401,19 @@ caller of `POST /internal/v1/mutations:authorize` for retain, propose and forget
 
 Three codes are new in this chapter and must be added to the
 [error catalogue of chapter 4](04-planes-and-contracts.md#49-error-catalogue) by the integrator.
-Recall never fails a turn with `memory_unavailable`: the provider skips recall and the turn
+Recall never fails a turn with `memory_unavailable`: the Engine skips recall and the turn
 continues.
 
 | Code | HTTP | Meaning | `retry` |
 |---|---:|---|---|
-| `memory_unavailable` | 503 | the memory service or Hindsight cannot answer | `after` |
+| `memory_unavailable` | 503 | the configured memory service cannot answer | `after` |
 | `acl_widening_denied` | 403 | publishing would expose content whose source ACL the team does not satisfy | `never` |
 | `steward_unassigned` | 409 | the team has no steward; nothing can be published | `never` |
 
 
 ## 8.9 Conflicts, staleness and supersession
 
-- **Personal (`u:`).** The hub may invoke Hindsight on one isolated, freshly
+- **Personal (`u:`).** The hub may invoke provider consolidation on one isolated, freshly
   authorized source set only. Disable background consolidation: a validator callback is not a
   security boundary. Skip the run if isolation or full lineage is unavailable. Retain, reflect
   and consolidation inference require an explicit approved model and a chapter 10 reservation
@@ -371,10 +440,10 @@ continues.
 
 | Action | Who | Scope | Effect | Time |
 |---|---|---|---|---|
-| Forget a fact | the person (own `u:`); the caller (own `ta:` context) | one item | tombstone; hidden from recall and search immediately; undo within 24 h (`memory.forgetUndoWindow`); then Hindsight document/memory delete, which cascades to observations derived from it; provenance record deleted | immediate hide, purge ≤ 24 h + 1 h |
-| Delete a caller context | the caller; hub on expiry or departure | one `ta:` bank | Hindsight bank delete; sidecar sessions with that `ctx:` tag dropped at the agent's next restore | ≤ 15 min |
+| Forget a fact | the person (own `u:`); the caller (own `ta:` context) | one item | tombstone; hidden from recall and search immediately; undo within 24 h (`memory.forgetUndoWindow`); then adapter document/memory delete, which cascades to observations derived from it; provenance record deleted | immediate hide, purge ≤ 24 h + 1 h |
+| Delete a caller context | the caller; hub on expiry or departure | one `ta:` bank | scoped delete (Hindsight bank delete); sidecar sessions with that `ctx:` tag dropped at the agent's next restore | ≤ 15 min |
 | Retire a team item | steward | one `t:` item | `valid_until` = now; not recalled; kept in history | immediate |
-| Delete a team item | steward with team admin | one `t:` item, all versions | Hindsight delete by item tag; git history keeps the page text unless purged by a platform admin | ≤ 1 h |
+| Delete a team item | steward with team admin | one `t:` item, all versions | delete all indexed versions via the port (Hindsight item tag); git history keeps the page text unless purged by a platform admin | ≤ 1 h |
 | Leave a team | IdP (group removed) | all team scopes | team banks removed from the next turn token; the person's `ta:` contexts in the team deleted; items tagged `team:<t>` hidden from the person's own `u:` recall (not deleted: the person's own facts derived from team data are kept, but invisible while the tag is unsatisfied) | next heartbeat (≤ 30 s) for running turns; ≤ 15 min for deletion |
 | Erase personal data (right to be forgotten) | the person; platform admin on request | person | personal bank `u:` deleted; all the person's `ta:` contexts deleted; snapshot chain of the personal agent purged; conversation record and its index deleted; documents whose provenance names the person as source deleted; proposals by the person anonymised (proposer replaced by "former member") if published, deleted if not; export archives deleted; audit entries kept without content | ≤ 24 h; backups age out per `backup.retention` |
 
@@ -386,7 +455,14 @@ Binding rules:
 3. Backups are not edited. A restored backup replays the deletion log before serving traffic
    ([chapter 13](13-operations-and-recovery.md), B09). The deletion log is kept for at least
    `backup.retention` and holds ids only.
-4. The UI states on the forget and erase dialogs that forgetting does not remove what people have
+
+4. The hub alone uses S3. Its ordinary identity cannot retrieve or purge historical versions.
+   Scope restore to `ListBucketVersions` on the bucket with a prefix condition and
+   `GetObjectVersion` on authorized objects; scope purge to prefix-limited `ListBucketVersions`
+   and `DeleteObjectVersion` for every version and marker. Verify an empty version listing before
+   reporting erasure. A separate hub probe exercises write, overwrite, historical read, delete
+   marker and complete cleanup only under a disposable test prefix. Verify both versions and the marker are gone; diagnose each denied action separately.
+5. The UI states on the forget and erase dialogs that forgetting does not remove what people have
    already read or copied (8.4.6).
 
 ## 8.11 Export
@@ -408,7 +484,7 @@ artifacts and skill pins ([chapter 2](02-roles-and-journeys.md)). Rules:
   bytes of the bundle. Stream through the authenticated API with `Cache-Control: no-store`, never
   redirect to storage. Workers use their scoped identity and the original principal, not a broader
   service grant; a job presents `job:<job_id>` bound to that job, principal, purpose and object
-  version. Only proven source-independent internal transfers may use direct presigned GETs.
+  version. For wake, the protected object is the filtered view (§8.4.5), not its inaccessible source archive. Even source-independent transfers use the hub.
 - Export is `memory.export`. Exporting another person's data is `memory.read_foreign` break-glass.
 
 ## 8.12 Organisation knowledge layer
@@ -507,16 +583,20 @@ version, and citations are repointed.
 
 ## 8.14 Failure modes
 
+An outage never redirects reads or writes to another engine or to working files. Report a
+queued retain as pending, never as saved. Reject an adapter that lacks required controls at
+startup; absence of optional capabilities alone is not a failure.
+
 | Failure | Detection | Behaviour |
 |---|---|---|
-| Hindsight down or slow | recall timeout 800 ms; health check | turns continue without recall (`memory.recall_skipped`); retain is queued in an Oban job keyed by `Idempotency-Key` and retried; UI shows `memory_unavailable` and disables forget |
-| Validator extension missing or older than the hub expects | hub startup check of the extension version | the hub refuses to send memory requests; postflight fails ([chapter 12](12-installation.md)) |
+| Configured service down or slow | recall timeout 800 ms; health check | turns continue without recall (`memory.recall_skipped`); retain is queued in an Oban job keyed by `Idempotency-Key` and retried only against the original adapter after fresh authorization; UI shows `memory_unavailable` and disables forget |
+| Hindsight validator extension missing or older than the hub expects | hub startup check of the extension version | the hub refuses to send memory requests; postflight fails ([chapter 12](12-installation.md)) |
 | Request to Hindsight not signed by the hub | `TenantExtension` | refused and logged; alert |
-| Connector or IdP unavailable | live check on every read | hide affected items and derivatives, including cached results |
+| Connector or IdP unavailable | live check on every read and write | deny affected writes; hide affected items and derivatives, including cached results |
 | Group change during a turn | heartbeat re-evaluation ([chapter 4](04-planes-and-contracts.md#452-rules)) | new turn token without the bank; the next recall excludes the items |
-| Hermes writes `MEMORY.md` from protected context | sidecar check at turn end | the write is reverted in the `home` archive before commit, and an audit event is emitted |
+| A tool attempts to write `MEMORY.md` from protected context | sidecar check at turn end | the write is reverted in the `home` archive before commit, and an audit event is emitted |
 | Steward revoked mid-review | IdP check | queue becomes unowned; `steward_unassigned` on publish; team admin notified |
-| Publish transaction fails after Hindsight retain | hub transaction rollback; reconciler compares `t:` items to published versions | orphan Hindsight item deleted by tag; publish retried by the steward with the same key |
+| Publish transaction fails after adapter retain | hub transaction rollback; reconciler compares `t:` items to published versions | orphan hidden and deleted by ID/version (Hindsight tag); publish retried by the steward with the same key |
 | Erasure interrupted | erase job state | job resumes by step; each step is idempotent |
 | Backup restore | restore drill | deletion log replayed before traffic ([chapter 13](13-operations-and-recovery.md)) |
 
@@ -528,16 +608,20 @@ version, and citations are repointed.
    A's `u:` bank.
 2. **B03, team agent.** A and B talk to the same team agent in separate conversations. B's turns
    cannot read any item of A's caller context (validator refusal logged, recall empty). A request
-   forged with A's `ta:` bank in B's turn is refused by the `OperationValidatorExtension`.
+   forged with A's `ta:` bank in B's turn is refused by the adapter (Hindsight: `OperationValidatorExtension`).
 3. **B03, single path.** No API, connector or agent tool writes into `t:` except the steward
    publish. Verified by attempting a retain into `t:` with each credential type and getting
    `forbidden`.
 4. **B04, compression.** A personal agent reads a team document; the turn is compressed; the person
    is removed from the team's group. At the next turn, recall from `u:` returns no fact derived
    from that document, and the compressed summary is not in the model context.
-5. **B04, restore.** Same setup, but the agent sleeps and wakes after the group change. The restored
-   `HERMES_HOME` no longer contains the protected sessions (drop list applied), `MEMORY.md` holds no
-   protected content, and the audit shows the drop event.
+5. **AT-B04, mixed restore.** Commit one generation containing an ordinary personal session and
+   a team-protected session with a summary and a distinctive test marker. Revoke team access and
+   wake. Verify the ordinary session survives, the other session, summary and marker are absent
+   from `KUMOREN_HOME`, and capture the decoded hub-to-init stream to prove no forbidden bytes
+   reached the pod. Check the exclusion audit and signed source/view binding. Reject tampered
+   generation, exclusions or digest. Revoke after handle issue: GET, retry and range return no
+   bytes. Repeat with an unavailable source: exclude its data or fail closed, never allow.
 6. **B04, isolated session.** A session that mixes protected and unprotected content and is
    compressed is marked `no_persist`, and nothing from it reaches any bank.
 7. Every item in every bank has a provenance record with a non-empty `acl_tags`; a write without
@@ -553,21 +637,39 @@ version, and citations are repointed.
 9. Publish with a stale `expected_version` writes nothing and returns `precondition_failed`; the
    proposal shows `rebase_needed`.
 10. Forget hides a fact immediately, restore within 24 hours brings it back with provenance, and
-    after the window the item and derived observations are gone from Hindsight.
+    after the window the item and derived observations are gone from the configured service.
 11. Erasure leaves no searchable fact, file or conversation of the person; published proposals show
     "former member".
 12. Export contains only items readable at export time; lost-access items appear as ids with a
     reason.
 13. A connector sync that would remove more than 75 % of a domain's snippets is refused.
-14. With Hindsight stopped, chat turns still complete, and recall is reported as skipped.
+14. With the configured service stopped, chat turns still complete, and recall is reported as skipped.
 15. The pilot report gives impacted personal turns and total personal turns over a nonzero sample,
     with both numbers. A fraction ≥ 20 % opens the ADR-0019 §9 review before expansion; the
     protected-context policy is unchanged.
 
+### Shared adapter contract tests
+
+Run the same suite against Hindsight and each candidate adapter before enabling it. Apply the
+access, lifecycle and outage cases above to every adapter, plus these checks:
+
+- Round-trip a scoped retain, retry with the same key, recall once with the original citation,
+  correct, export and delete. Verify version conflicts, cascade deletion and isolation of other
+  scopes. Reject missing provenance, forged scope and writes without source rights.
+- Give two team members different project rights. Only the authorized member can propose and
+  recall project content. Revoke project access alone: reads, derived hits and queued writes
+  are denied. Verify no personal or caller-private content crosses scopes.
+- Exercise a provider without native banks or `reflect`: isolation still holds, no tool is
+  advertised and no second service is called. Test supported `reflect` under §8.9. Check that
+  unrelated or below-threshold hits add zero tokens and relevant hits respect §8.7.
+- Interrupt recall and retain. Verify the deadline, skipped event and no false write success;
+  recovery retries once logically. Switch configuration to an empty service: no automatic copy,
+  fallback or redirected retry. Session history, checkpoints and task state remain intact.
+
 ## 8.16 Decision records
 
 - [ADR-0024: Private team-agent state, single steward, derived-data ACL](../adr/0024-private-team-agent-state-single-steward.md) — created by this chapter, closes B03 and B04.
-- [ADR-0020: Memory layer](../adr/0020-memory-layer.md) — levels, carriers, Hindsight, Unity ontology verdict; the `ta:` read rule of its bank table is superseded by ADR-0024.
+- [ADR-0020: Memory layer](../adr/0020-memory-layer.md) — typed memory port, levels, carriers, first adapter and Unity ontology verdict.
 - [ADR-0023: Synchronous delegation v1](../adr/0023-synchronous-delegation-v1.md) — memory dimension of the rights intersection.
 - [ADR-0028: Workspace snapshots: two archives](../adr/0028-workspace-snapshots-two-archives.md) — `home` archive carrying the session tag sidecar.
 - [ADR-0022: Background start check and revocation](../adr/0022-background-start-check-and-revocation.md) — group re-reads that trigger ACL changes.

@@ -10,12 +10,9 @@ supports review B12 (installation) through the compatibility matrix. Builds on
 
 ## Context
 
-The specification was written as if one repository held everything: the Elixir hub with LiveView
-screens, the Python adapter around Hermes, gateway configuration, the Helm chart and the
-documentation. Two owner decisions change this. First, the UI is a separate single-page
-application, `kumoren-ui`, built with Vue 3, Nuxt, Pinia and Nuxt UI in TypeScript. LiveView is
-cancelled, and the hub stays Elixir/Phoenix. Second, the owner asked for several repositories, with
-MCP, a Skills Hub, the UI and the backend as examples.
+The hub, engine, SPA, gateway policies, skills and packaging have different release and
+review boundaries. The UI is a separate Vue/Nuxt/Pinia application. The hub and Kumoren
+Engine share Gleam/OTP but run in different trust domains, with a versioned API between them.
 
 Two facts already force version skew, whatever the repository layout. Agent pods sleep and wake
 with the image they were built with, so a new hub always meets old runtimes. Operators also upgrade
@@ -32,20 +29,22 @@ boundaries, without adding mandatory services or forks.
    ([18-repositories.md](../spec/18-repositories.md#183-recommended-split)):
    - `kumoren` holds the docs, ADRs, the Helm chart, the Compose bundle, preflight/postflight
      packaging and `compatibility.yaml`;
-   - `kumoren-hub` holds the Elixir/Phoenix hub, all three APIs, the Ecto schemas and migrations,
+   - `kumoren-hub` holds the Gleam/OTP hub, all three Wisp/Mist APIs and SSE, SQL migrations,
+     the thin Elixir bridge to Ecto SQL/Postgrex and Oban OSS,
      the executors and the registry;
    - `kumoren-ui` holds the Vue/Nuxt/Pinia SPA;
-   - `kumoren-runtime` holds the Python adapter and the `agent` and `terminal` images, with Hermes
-     pinned and unpatched;
+   - `kumoren-runtime` holds Kumoren Engine in Gleam/OTP and the `agent` and `terminal` images,
+     pinned by release, without an upstream agent dependency;
    - `kumoren-mcp` holds agentgateway configuration and policies, conformance tests and the LiteLLM
      hook. It does not hold third-party MCP servers;
-   - `kumoren-skills` holds the skill CLI (lint, pack, sign, publish), reference packages and the
+   - `kumoren-skills` holds the skill CLI (lint, pack, sign, publish), non-executable skill data packages and the
      eval harness.
 2. **Skills Hub is a repository of tools, not a service.** The registry, assignment, labels,
    signatures and eval records stay in the hub's PostgreSQL, per
    [ADR-0016](0016-registry-in-hub-postgres.md).
-3. **Data ownership.** Only `kumoren-hub` writes to PostgreSQL and owns snapshot and bundle
-   manifests. The runtime writes snapshot archives through pre-signed URLs only. Gateways keep no
+3. **Data ownership.** Only `kumoren-hub` writes platform and Oban schemas and owns snapshot and bundle
+   manifests. Only the hub talks to S3. The engine sends snapshots to the hub and receives
+   signed filtered restore views, never original archives or S3 credentials. Gateways keep no
    database: LiteLLM runs without its own database, and spend is settled into the hub. The UI keeps
    only non-sensitive preferences in the browser.
 4. **Contracts have one source.** Schemas and the OpenAPI document live in
@@ -82,8 +81,8 @@ boundaries, without adding mandatory services or forks.
   a fork.
 - **Executors as separate repositories.** They share the job/checkpoint transaction with the hub
   ([ADR-0027](0027-job-checkpoint-join-one-database.md)), so no contract exists to split on.
-- **Keeping LiveView next to the SPA.** This means two UIs to maintain. The owner cancelled
-  LiveView ([ADR-0036](0036-web-ui-vue-nuxt-pinia.md)).
+- **Keeping a second UI next to the SPA.** Two implementations would duplicate testing and
+  risk different approval semantics ([ADR-0036](0036-web-ui-vue-nuxt-pinia.md)).
 - **Embedding the UI build in the hub image.** This couples hub and UI releases, so neither can
   roll back alone.
 - **Lockstep versions, where all repositories share one version number.** This forces empty releases
@@ -99,7 +98,7 @@ boundaries, without adding mandatory services or forks.
   Otherwise a release must say `rollback_to: none` and require a restore.
 - Rendering checks belong to the UI. The UI slice (diff view, 500 rows,
   5,000 log lines, token stream, reconnect without re-sending an approval) becomes Playwright
-  acceptance in `kumoren-ui`. The hub keeps OIDC, pod watch and the memory budget.
+  acceptance in `kumoren-ui`. The hub measures OIDC, pod watch, SSE throughput, recovery and memory.
 - The owner creates the repositories. Until then, this ADR and chapter 18 only define them.
 
 ## Verification
@@ -112,5 +111,5 @@ boundaries, without adding mandatory services or forks.
 - A rollback drill of UI, runtime, gateway and hub within `rollback_to` loses no approval and leaves
   every running turn finished or paused at a checkpoint.
 - The chart renders no Skills Hub deployment, and with defaults it renders no separate UI deployment.
-- Lockfiles contain no Nuxt UI Pro, Oban Pro or LiteLLM `enterprise/` code, and no Hermes,
-  agentgateway or LiteLLM fork.
+- Lockfiles contain no Nuxt UI Pro, Oban Pro or LiteLLM `enterprise/` code, no embedded third-party agent,
+  and no agentgateway or LiteLLM fork.

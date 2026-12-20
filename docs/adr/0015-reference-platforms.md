@@ -13,7 +13,7 @@ Coder, GitLab, Backstage, Databricks, Telegram Dictator).
   all state in PostgreSQL; one isolated place per user created from a
   versioned template; stop on idle, start on demand; a spawner/driver interface
   so the same control plane runs on Kubernetes and on one machine.
-- **Jobs from GitLab Runner:** pull model, executors by labels, credentials
+- **Jobs from GitLab Runner:** pull model (later), executors by labels, credentials
   living only for the job.
 - **Plane split and identity from Databricks:** control plane separate from
   compute plane, compute dials out (no inbound ports), identity at the

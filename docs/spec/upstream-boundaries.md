@@ -19,7 +19,7 @@ and [pre-call edits or blocks](https://github.com/NousResearch/hermes-agent/blob
 [auxiliary auto-detection](https://github.com/NousResearch/hermes-agent/blob/1a58f0916756f0d91688f363e3fba24e8f45ae8e/agent/auxiliary_client.py#L4404) can select other credentials.
 [Plugin updates](https://github.com/NousResearch/hermes-agent/blob/1a58f0916756f0d91688f363e3fba24e8f45ae8e/hermes_cli/config_defaults.py#L1662) and [version checks](https://github.com/NousResearch/hermes-agent/blob/1a58f0916756f0d91688f363e3fba24e8f45ae8e/hermes_cli/config_defaults.py#L2285) default on.
 
-**G1:** replay the pinned probes. Kill the invocation before approval, resume in a new process,
+**G1 (native Engine only):** reproduce the failure scenarios, not the Hermes integration. Kill the invocation before approval, resume in a new process,
 assert one gateway dispatch and zero runtime repeats. Force hook failure and ambiguous outcome:
 no unbound call or blind retry. Rotate tokens on consecutive turns; reject the old connection.
 Offer a second provider and fail the first: no alternate traffic. Observe zero update requests.

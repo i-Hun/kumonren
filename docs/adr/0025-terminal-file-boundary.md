@@ -2,7 +2,7 @@
 
 Status: accepted (20 December 2026).
 
-Closes review **B05**: private `HERMES_HOME` and trusted packages only in the `agent` container; the
+Closes review **B05**: private `KUMOREN_HOME` and trusted packages only in the `agent` container; the
 shared volume carries data only; the `terminal` container cannot write configuration, hooks,
 plugins or skills; manifests, permissions and symbolic links are checked on unpack; the control API
 is not reachable through the shared loopback. Specification:
@@ -10,21 +10,19 @@ is not reachable through the shared loopback. Specification:
 
 ## Context
 
-[ADR-0008](0008-code-sandbox.md) split the agent pod into an `agent` container (Hermes and
-`kumoren-runtime`) and a `terminal` container that runs commands produced by the model. The
+[ADR-0008](0008-code-sandbox.md) split the agent pod into an `agent` container (Kumoren Engine)
+and a `terminal` container that runs commands produced by the model. The
 earlier text said that "both containers mount the workspace". The review found that this sentence
 does not define a boundary:
 
-- If `HERMES_HOME` is part of the shared workspace, the `terminal` container can rewrite
-  `config.yaml`, drop a plugin or hook, or edit a skill script that Hermes later loads with the
-  agent's credentials. A prompt-injected command then becomes persistent code execution in the
-  trusted container, surviving sleep through the snapshot.
-- Python in the `agent` container may import from a writable path (`sitecustomize.py`, a `.pth`
-  file, `PYTHONPATH`), which turns any shared file into code.
+- If `KUMOREN_HOME` is part of the shared workspace, the `terminal` container can rewrite
+  `config.yaml` or poison private notes. Treating that content as code could persist an attack
+  across wakes.
+- Loading a BEAM module or startup option from a writable path would turn shared data into code.
 - Symbolic links planted in the shared volume can make the snapshotter or a file tool read or
   overwrite private files.
 - Containers in one Kubernetes pod share a network namespace. Any HTTP server of the `agent`
-  container on `127.0.0.1` (Hermes API server, dashboard, an IPC port) is reachable from the
+  container on `127.0.0.1` (for example, an IPC port) is reachable from the
   terminal.
 
 The `terminal` container must therefore be treated as hostile to the `agent` container, and the
@@ -32,31 +30,29 @@ boundary must hold at file, process and socket level, not only at container leve
 
 ## Decision
 
-1. **`HERMES_HOME` is never mounted in `terminal`.** It lives on the `home` volume, mounted only
-   in `agent`. The only exception is a read-only view of `HERMES_HOME/skills/` at
-   `/opt/kumoren/skills`, so skill scripts can be run; the terminal can never change what the
-   agent loads.
-2. **Trusted parts are rendered, read-only and not persisted.** `config.yaml`, `plugins/` and
-   `hooks/` are rendered by the `restore` init container from the hub profile onto a separate
-   read-only volume and mounted over their paths in `HERMES_HOME`. They are not part of the
-   `home` archive; an archive that contains them is rejected.
-3. **Trusted packages exist only in the image.** Hermes and `kumoren-runtime` are installed in the
-   read-only root file system of the runtime image. `PYTHONNOUSERSITE=1`; no `PYTHONPATH`, `.pth`
-   file or configured directory (`external_dirs`, plugin path) points to `/work` or `/tmp`.
-   `restore` refuses to start the agent if the rendered configuration does.
-4. **`/work` is data only for `agent`.** `kumoren-runtime` never imports, sources, executes or
-   reads configuration from `/work`. Hermes file tools are confined to `/work` and cannot write
-   `HERMES_HOME` except through Hermes' memory and skill code paths. Commands never run in
-   `agent`; if the terminal is unavailable the tool call fails with `terminal_unavailable`.
+1. **`KUMOREN_HOME=/home/agent/.kumoren` is private.** Only `agent` mounts the private
+   `home` at runtime. No skill path is shared with `terminal`. Skills are instruction data,
+   never scripts, loadable modules or executable packages.
+2. **Trusted configuration is rendered, not restored.** At each wake the `restore` init
+   container renders `config.yaml` from the trusted hub profile onto a separate volume mounted
+   read-only over the home path in `agent`. Reject archives containing it, `hooks/`, `plugins/`
+   or the disposable SQLite cache `state.db` (including journals and sidecars).
+3. **Only the immutable engine image supplies code.** No third-party hooks, plugins or self-update.
+   No code path, startup option or configuration source may point into writable home, `/work`
+   or `/tmp`. Reject a profile that permits this.
+4. **`/work` is data only for `agent`.** Kumoren Engine never loads code or configuration from
+   `/work`. File tools are confined to `/work`; only dedicated policy-checked operations can
+   update private notes or skill data. Commands never run in `agent`; if the terminal is
+   unavailable the tool call fails with `terminal_unavailable`.
 5. **Links and unpack rules.** The snapshotter opens files with `O_NOFOLLOW`, stays on one file
    system and stores links as links. On restore: no absolute paths, no `..`, no hard links, no
    device or FIFO files, no setuid or setgid bits; the `home` archive contains no symbolic links;
    `work` links must be relative and resolve inside `/work`; ownership is normalised. Archives are
-   verified against the manifest digests before unpacking
+   verified by the hub before filtering; the init container checks the signed view and its
+   digests before unpacking
    ([ADR-0028](0028-workspace-snapshots-two-archives.md)).
 6. **No listening sockets in `agent`.** The `agent` container listens on no TCP or UDP port,
-   including loopback. Hermes' API server, dashboard and messenger gateways are disabled in the
-   rendered configuration. Internal IPC uses Unix sockets in `/run/kumoren`, a volume not mounted
+   including loopback. No API server, dashboard or messenger gateway runs in the pod. Internal IPC uses Unix sockets in `/run/kumoren`, a volume not mounted
    in `terminal`. The only channel between the containers is `exec.sock`, owned by `kumoren-exec`
    in the terminal, to which the agent connects as a client with a per-wake exec key.
 7. **Credentials stay in `agent`.** The pod credential and turn tokens exist only in `agent`. The
@@ -70,9 +66,9 @@ boundary must hold at file, process and socket level, not only at container leve
 
 ## Rejected alternatives
 
-- **One container for Hermes and commands.** Simplest, and Hermes' default. Rejected: every
-  command would run with access to `HERMES_HOME`, the pod credential and the turn token.
-- **Shared `HERMES_HOME` with a file-name deny list in the terminal backend.** Text matching on
+- **One container for engine and commands.** Rejected: every
+  command would run with access to `KUMOREN_HOME`, the pod credential and the turn token.
+- **Shared `KUMOREN_HOME` with a file-name deny list in the terminal backend.** Text matching on
   paths inside the model's command line is not a boundary (links, `cd`, interpreters).
 - **Separate pod for the terminal.** Gives a separate network namespace, but doubles pod count and
   start latency (wake p95 target ≤ 10 s) and requires a network transport for every command.
@@ -80,15 +76,13 @@ boundary must hold at file, process and socket level, not only at container leve
   API at lower cost. It remains possible later behind the same `exec.sock` protocol.
 - **Authentication on a loopback HTTP port of the agent.** Possible, but every additional listener
   is attack surface; Unix sockets on an unshared volume remove the question.
-- **Read-only `/work` in `agent`.** Would break Hermes file tools, which are the main way the agent
+- **Read-only `/work` in `agent`.** Would break engine file tools, which are the main way the agent
   edits files.
 
 ## Consequences
 
-- Hermes runs with a subset of its features: no built-in API server, dashboard or messenger
-  gateway inside the pod; the hub's channel adapter provides channels.
-- Skills that need to write their own state must write it under `/work`; such state is data, never
-  configuration.
+- The hub provides channel integrations. The engine never executes a skill. Work produced by
+  authorised commands belongs under `/work`, never on the release code path.
 - The `restore` container must render the profile at every wake; profile changes take effect only
   at the next wake or restart between turns.
 - `kumoren-exec` and the terminal backend are own code (no reference) and must be fuzzed for
@@ -98,15 +92,13 @@ boundary must hold at file, process and socket level, not only at container leve
 
 ## Verification
 
-- From `terminal`: writing to `HERMES_HOME`, `/opt/kumoren/skills`, the rendered configuration,
-  plugins and hooks fails; `HERMES_HOME` and `/run/kumoren` are absent; `/proc` lists only
-  terminal processes.
+- From `terminal`: home, `/opt/kumoren/skills`, trusted configuration and `/run/kumoren`
+  are absent; `/proc` lists only terminal processes. No write can change the engine profile.
 - From `terminal`: a scan of all TCP ports on `127.0.0.1` and `::1` finds nothing owned by `agent`;
   calls to the Runtime API, model gateway and MCP gateway without a token return `401`.
-- A file planted as `/work/sitecustomize.py`, `/work/.hermes/config.yaml`, or a link
-  `/work/h -> /home/agent/.hermes`, has no effect on the next turn and is archived as plain data or
-  as a link.
-- A `home` archive with a symbolic link or with `config.yaml`, `plugins/` or `hooks/`, and a `work`
+- A planted `/work/evil.beam` or `/work/.kumoren/config.yaml` stays inert across wakes.
+  An escaping link `/work/h -> /home/agent/.kumoren` is rejected, never followed.
+- A `home` archive with a symbolic link or with `config.yaml`, `state.db`, `plugins/` or `hooks/`, and a `work`
   archive with `../x`, an absolute path, a hard link, a device file or an escaping link, are
   rejected at restore with `restore_rejected`.
 - With `exec.sock` removed, a terminal tool call fails with `terminal_unavailable` and no command

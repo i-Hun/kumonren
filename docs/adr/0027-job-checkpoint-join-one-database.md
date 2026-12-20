@@ -30,7 +30,7 @@ the two halves when they arrive in an unexpected order. The review listed the fa
    outcome and enqueuing the continuation. Then one half stays unpaired.
 
 Failures 2 and 5 are about atomicity across the hub's tables and the job queue. Oban stores its
-queue in PostgreSQL. Atomicity is therefore free only when Oban's tables are in the **same
+queue in PostgreSQL. Atomicity is possible here only when Oban's tables are in the **same
 database** as the hub's tables, so one transaction covers both.
 
 ## Decision
@@ -38,7 +38,11 @@ database** as the hub's tables, so one transaction covers both.
 1. **One database, two schemas.** The hub's tables live in schema `hub`, Oban's in schema `oban`,
    in one PostgreSQL database reached by the same transactional pool. Hindsight keeps its own
    database ([ADR-0020](0020-memory-layer.md), B09). A separate queue database or an external
-   broker is not supported.
+   broker is not supported. The sole database bridge is Ecto SQL/Postgrex. Every coupled write
+   uses parameterized domain SQL and `Oban.insert` in one `Repo.transaction` on the same Repo,
+   connection and BEAM process. Roll back on either failure. A spawned task cannot join by
+   sharing a pool. Oban OSS workers decode through the thin Elixir FFI (ADR-0018); bounded
+   retries never bypass domain uniqueness, current authorization or epoch checks.
 2. **Operation key uniqueness.** `(subject, operation_key)` is unique in `operations` and in `jobs`.
    `subject` is the agent id of the turn token; `operation_key` is the JobSpec's `idempotency_key`
    (`opk_…`), assigned by the runtime before the first attempt

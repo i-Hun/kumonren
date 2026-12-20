@@ -9,36 +9,32 @@
 <body>
 <div class="app">
 <aside class="side">
-  <div class="logo">Kumoren<small>Example Co · v1.0</small></div>
+  <div class="logo">Kumoren<small>Example Co · v1.4.0</small></div>
   <a href="02-home.html">Home</a>
   <a href="03-chat.html">Chat</a>
   <a href="06-agents.html">Agents</a>
   <a href="09-board.html" class="on">Tasks</a>
+  <a href="12-schedules.html">Schedules</a>
   <a href="13-memory.html">Memory</a>
   <a href="15-knowledge.html">Knowledge</a>
   <a href="16-skills.html">Skills</a>
   <a href="17-mcp.html">Connections</a>
   <h6>Team</h6>
   <a href="07-team.html">Team settings</a>
-  <a href="14-steward.html">Steward queue</a>
   <a href="18-quotas.html">Quotas &amp; cost</a>
-  <h6>Admin</h6>
-  <a href="20-admin-install.html">Install &amp; settings</a>
-  <a href="21-runtime-rollout.html">Runtime rollout</a>
-  <a href="19-audit.html">Audit</a>
 </aside>
 <main class="main">
   <div class="crumb">ml-platform / Tasks / #42</div>
   <div class="top">
     <h1>Task #42 · Review recall change in MR !218</h1>
-    <div class="who">Ana Ivanova · ml-platform · member</div>
+    <div class="who">Chen Li · ml-platform · reviewer</div>
   </div>
   <div class="grid g21">
     <div class="stack">
       <div class="card">
         <div class="row">
           <h2>Description</h2>
-          <span class="badge b-info">In progress</span>
+          <span class="badge b-info">Review</span>
         </div>
         <p>Read MR <span class="mono">!218</span> in search-quality, run the test suite, compare recall@10 with the v4 labels, and write a one-page recommendation. Do not merge.</p>
         <h3>Acceptance criteria</h3>
@@ -53,7 +49,7 @@
         <h2>Run history</h2>
         <table>
           <tr><th>Run</th><th>Agent</th><th>Model</th><th>Status</th><th>Cost</th></tr>
-          <tr><td>run 3</td><td>ana-agent</td><td class="mono">qwen3-coder-480b</td><td><span class="badge b-ok">succeeded</span> 09:42</td><td class="num">$0.031</td></tr>
+          <tr><td><a href="11-job.html">run 3</a></td><td>ana-agent</td><td class="mono">qwen3-coder-480b</td><td><span class="badge b-ok">succeeded</span> 09:42</td><td class="num">$0.031</td></tr>
           <tr><td>run 2</td><td>ml-review</td><td class="mono">qwen3-coder-480b</td><td><span class="badge b-warn">returned for rework</span> 09:06</td><td class="num">$0.024</td></tr>
           <tr><td>run 1</td><td>ana-agent</td><td class="mono">qwen3-32b</td><td><span class="badge b-ok">succeeded</span> 08:31</td><td class="num">$0.008</td></tr>
         </table>
@@ -95,7 +91,7 @@
         <a class="mono" href="#">eval_88c1</a>
         <a class="mono" href="15-knowledge.html">knowledge / ranking-v4</a>
       </div>
-      <div class="note">Runs are reproducible: same workspace, same pinned skills, same model.</div>
+      <div class="note">Accepting is review, not a permission. Runs start from the task workspace saved at run end.</div>
     </div>
   </div>
   <div class="state-strip">

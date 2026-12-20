@@ -2,22 +2,17 @@
 
 Status: proposed (December 2026); revised 20 December 2026. The baseline
 runtime changed from a stateless worker pool to one sleeping agent pod per
-user. The pool is kept as the alternative.
+agent. The pool is a rejected alternative.
 
-Amended 20 December 2026: the pod per agent with a persistent `HERMES_HOME` was re-confirmed after review ([ADR-0019](0019-review-items-and-v1-guards.md), item 9).
+Amended 20 December 2026: the pod per agent with a persistent `KUMOREN_HOME` was re-confirmed after review ([ADR-0019](0019-review-items-and-v1-guards.md), item 9).
 
 ## Context
 A personal agent is valuable because it has a place of its own: a working
 directory that survives between messages, packages it installed, files it is
 editing, background processes, its own schedule. A stateless worker pool with a
-throw-away sandbox per turn loses all of that. To run Hermes in such a pool,
-its file model (sessions, memory files, skills directory, cron store) has to be
-redirected to a storage API. That is a rewrite of a large part of Hermes, not an
-adapter.
-
-Hermes upstream is a single-tenant personal agent. Its `SECURITY.md` treats
-OS-level isolation as the load-bearing security boundary, and its own hosted
-service gives every user a separate machine (architecture, section 17).
+throw-away sandbox per turn would lose local working state and require repeated
+setup. The workspace is private to the agent; the hub owns schedules, durable
+session state and recovery. Isolation must survive untrusted terminal commands.
 
 Namespace resource quota is not a constraint here: it is sized by the install
 preset and raised on request. Variants are compared by cost at the real share
@@ -27,17 +22,14 @@ of agents that are awake at the same time (architecture, section 5).
 - A stateful **hub** (control plane) holds one actor per *active* agent. The
   actor serializes that agent's turns (mailbox). Registry, access, schedules,
   quotas, audit and the conversation record live in PostgreSQL.
-- Each personal or team agent gets an **agent pod** that runs Hermes unchanged
-  against its own **workspace** (Hermes home directory plus working files).
-  The pod has two containers: `agent` (Hermes, holds the short-lived turn
-  token) and `terminal` (shell for light commands, no token, shared workspace
-  volume, egress through the proxy).
-- The pod **scales to zero**. After 10–15 minutes with no turn, no open
-  interactive session and no running foreground process, the pod is stopped.
-  The workspace is saved to the object store as a content-addressed,
-  deduplicated snapshot at every turn end and on sleep. On the next message,
-  scheduled job or job completion the hub starts the pod and restores the
-  snapshot.
+- Each personal or team agent gets an **agent pod** that runs Kumoren Engine
+  in `agent`, with a private `KUMOREN_HOME=/home/agent/.kumoren` and a short-lived
+  turn token. The separate `terminal` runs light commands without that token,
+  shares only work data and uses the egress proxy.
+- The pod **scales to zero** after 10–15 minutes with no turn, open interactive
+  session or running foreground process. The hub commits `home` at turn boundaries
+  and both archives on sleep or explicit save (ADR-0028). On a message, schedule
+  or job completion, the pod restores only a signed, ACL-filtered view from the hub.
 - Heavy work (builds, test suites, training, long scripts) does not run in the
   agent pod. The agent submits it as a job to the compute plane
   ([ADR-0013](0013-control-and-compute-planes.md)); the agent pod sleeps while
@@ -48,14 +40,11 @@ of agents that are awake at the same time (architecture, section 5).
   is not built until one BEAM node is no longer enough.
 
 ## Rejected
-- Always-on pod per user: 1,000 idle Python processes, about 6× the compute of
+- Always-on pod per user: 1,000 idle engine instances, about 6× the compute of
   the chosen variant at the same price assumptions (architecture, section 5).
-- **Stateless worker pool** (the previous baseline). It stays as the alternative
-  implementation behind the runtime contract. It is the cheapest in compute
-  (about 4× less than sleeping pods), but it has no persistent working directory
-  or background processes, and Hermes needs its file model rewritten behind a
-  storage API. Chosen if a customer has agents that only chat and call tools at
-  very large scale.
+- **Stateless worker pool** (the previous baseline). Cheaper in compute
+  (about 4× less than sleeping pods), but loses the working directory and
+  running processes between turns. Chat does not get a second execution path.
 - Per-user persistent volume (PVC) instead of object-store snapshots: block
   storage provisioned for every registered user costs more than all agent
   compute, and attach/detach pins pods to nodes. Kept as an option for teams
@@ -71,15 +60,14 @@ of agents that are awake at the same time (architecture, section 5).
 - The first message after sleep waits for wake-up: pod start plus snapshot
   restore, target ≤10 s at p95 for workspaces under 2 GB. The UI wakes the pod
   ahead of time when the user opens a chat.
-- Work since the last snapshot is lost if a pod crashes mid-turn; the turn is
-  retried from the conversation record in the hub.
-- Hermes upgrades are image upgrades; there is no storage adapter to maintain.
-- Hub failover takes seconds (the standby takes the lock); turns in flight are
-  retried.
+- A crash can lose unsaved files. After pod loss or hub failover, the new leader
+  fences stale attempts, reconciles external effects and resumes eligible work
+  from hub records, never by blindly replaying a turn (ADR-0026).
+- Engine upgrades use explicitly pinned images and compatible home formats.
 
 ## Would change it
 - Measured wake-up p95 above 10 s for typical workspaces → warm-pod pool or PVCs.
-- Peak awake share well above 25 % of daily active users → stateless pool for
-  chat-only agents.
+- Peak awake share well above 25 % of daily active users → reassess pod capacity
+  and scheduling, not the engine boundary.
 - One hub node CPU-bound, or a zero-downtime hub requirement → per-agent leases
   across active replicas.

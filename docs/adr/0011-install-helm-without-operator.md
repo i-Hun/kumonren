@@ -1,13 +1,13 @@
 # ADR-0011: Install: Helm chart and in-hub reconcile, no CRD operator
 
 Status: proposed (December 2026)
-Amended 20 December 2026: the installer is a mode of the Elixir hub release ([ADR-0018](0018-hub-and-ui-elixir-liveview.md)).
+Amended 20 December 2026: the installer is a mode of the Gleam/OTP hub release ([ADR-0018](0018-hub-and-ui-elixir-liveview.md)).
 
 ## Decision
 Umbrella Helm chart plus preflight. `kumoren install` is a mode of the hub
 image (`docker run … kumoren preflight|install` or a Helm pre-install hook),
 not a separate Go binary. The hub reconciles the Kubernetes objects it manages
-(agent pods, compute jobs and interactive sessions) through a namespace-scoped
+(agent pods, compute jobs and, later, interactive sessions) through a namespace-scoped
 Role (pods, jobs, secrets, configmaps, services); compute may live in a second
 namespace with its own Role. No CRDs and no ClusterRole in the core. Cluster
 admin is involved once (namespace, service account, Role, quota).

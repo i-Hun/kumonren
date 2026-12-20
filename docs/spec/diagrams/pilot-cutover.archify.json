@@ -75,7 +75,7 @@
    "col": 0,
    "type": "backend",
    "label": "Inventory",
-   "sublabel": "owners, HOMEs, banks, schedules",
+   "sublabel": "owners, workspaces, banks, schedules",
    "tag": "bindings, integrations"
   },
   {
@@ -261,7 +261,7 @@
    "title": "Rules",
    "items": [
     "Rehearsal runs on a copy with every outbound channel disabled",
-    "At any moment exactly one system may send to Mattermost and integrations",
+    "Both senders stay off during reconciliation; only one sends after cutover",
     "The pilot lead owns go, stop and rollback decisions"
    ]
   }

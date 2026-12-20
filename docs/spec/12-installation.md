@@ -73,7 +73,7 @@ an independent estimate.
 | Nodes | 3 worker nodes of 8 vCPU / 32 GB (one may be shared with other workloads if quota allows); CPU ceiling of 16 agent pods per node at a 0.5 vCPU pod request |
 | Hub | 1 replica (`hub.replicas: 1`); a restart is a short outage, sessions resume from rows |
 | Model gateway, MCP gateway, egress proxy, web | 1 replica each |
-| Database | external PostgreSQL 16+ (recommended) or bundled CloudNativePG with 1 instance and WAL archiving to S3 |
+| Database | external PostgreSQL 16+ (recommended) or bundled CloudNativePG with 1 instance and WAL archiving via the hub backup process |
 | Object store | company S3-compatible bucket (recommended) or bundled SeaweedFS with 1 volume server |
 | IdP | company OIDC IdP; bundled Keycloak only if none exists |
 | Storage | 100 GB SSD class for the database and bundled services |
@@ -213,10 +213,14 @@ here as the single reference.
 | `database.cnpg.size` | `50Gi` | no | volume size per instance |
 | `objectStore.mode` | `s3` | no | `s3`, `seaweedfs` (bundled) or `filesystem` (single node) |
 | `objectStore.endpoint` | none | cond. (`s3`) | S3 endpoint URL |
-| `objectStore.bucket` | none | cond. (`s3`) | bucket for snapshots, artifacts, logs, uploads, skill bundles, the knowledge Git store and the replay journal |
+| `objectStore.bucket` | none | cond. (`s3`) | bucket for snapshots, artifacts, logs, uploads, skill bundles, the knowledge Git store (journal under `backup.target`) |
 | `objectStore.region` | `""` | no | region if the store needs one |
-| `objectStore.credentialsSecret` | none | cond. (`s3`) | `Secret` with access key and secret key |
-| `objectStore.versioning` | `required` | no | `required` makes preflight fail when versioning is off; `warn` only for the trial profile |
+| `objectStore.credentialsSecret` | none | cond. (`s3`) | serving hub identity only, current objects (11.8) |
+| `objectStore.backupSecret` | none | cond. (S3 backup target) | isolated hub backup writer, target prefix only; required also for bundled database backups to S3 |
+| `objectStore.restoreSecret` | none | cond. (`s3`) | isolated hub restore identity: `ListBucketVersions`, `GetObjectVersion` |
+| `objectStore.purgeSecret` | none | cond. (`s3`) | isolated hub erasure identity: `ListBucketVersions`, `DeleteObjectVersion` |
+| `objectStore.probeSecret` | none | cond. (`s3`) | hub-image probe only; versioning status and disposable test prefix per bucket |
+| `objectStore.versioning` | `required` | no | required for pilot and production; `warn` only for a disposable trial, never for permission errors |
 | `storage.className` | none | yes (cluster) | StorageClass name for every PVC the chart creates and for the probe PVC |
 | `vault.kekProvider` | `kms` (`production`), `secret` (`pilot`) | no | key encryption key provider ([05-identity-and-security.md#5112-envelope-encryption](05-identity-and-security.md#5112-envelope-encryption)) |
 | `vault.kms.endpoint` | none | cond. (`kms`) | KMS plugin endpoint |
@@ -225,16 +229,21 @@ here as the single reference.
 
 ### 12.5.4 Runtime, compute, models, tools, channels
 
+Install one engine. Pin the signed digest; upgrades require the rollout gate, never an automatic
+upstream update. Mount the hub-rendered `config.yaml` read-only under `KUMOREN_HOME`; `state.db`
+is disposable local SQLite, never a checkpoint or snapshot input. Skills are data, not executable
+extensions. No alternate engine, third-party runtime hooks or plugin loader is installed.
+
 | Key | Default | Required | Meaning |
 |---|---|---|---|
-| `runtime.images.global` | chart's runtime image digest | no | global agent image (Hermes plus `kumoren-runtime`); teams pin through the UI, not values |
+| `runtime.images.global` | chart's runtime image digest | no | global agent image (Kumoren Engine, Gleam/BEAM OTP); teams pin through the UI, not values |
 | `runtime.runtimeClassName` | `""` | no | RuntimeClass for agent pods; empty means the cluster default; verified by probe pod |
 | `runtime.idle_timeout` | `15m` | no | idle time before an agent sleeps |
 
 | `runtime.background_max` | `2h` | no | longest time a background process keeps a pod awake without a turn |
 | `runtime.turnTokenTtl` | `180s` | no | turn token lifetime, 60–300 s |
 | `workspace.max_bytes` | `5Gi` | no | workspace limit per agent |
-| `workspace.home_max_bytes` | `512Mi` | no | `HERMES_HOME` limit |
+| `workspace.home_max_bytes` | `512Mi` | no | `KUMOREN_HOME=/home/agent/.kumoren` limit |
 | `snapshot.keep_generations` | 10 | no | kept snapshot manifests per agent |
 | `snapshot.keep_days` | 7 | no | one kept manifest per day for this many days |
 | `compute.enabled` | `true` | no | compute plane |
@@ -284,7 +293,7 @@ Both paths have two actors. On Kubernetes run the following before installing or
    release namespace. Never mount the installer's kubeconfig in a pod.
 2. **Probe.** `kumoren preflight` runs the client check and launches the same hub-image Job as
    the Helm `pre-install,pre-upgrade` hook. The Job uses A2b, not the default SA or installer.
-   Its Role grants `get` only on named operator Secrets and CA ConfigMap (`resourceNames`) and
+   Its Role grants `get` only on named probe inputs and CA ConfigMap (`resourceNames`) and
    `get,patch` on `kumoren-checks`. Supply nonsecret values and the client run ID in the Job spec.
    Verify the client result, test external endpoints from the namespace and patch the combined
    report without secret values. A failed read or patch fails the Job. Record denied subject,
@@ -304,7 +313,7 @@ this is neither a pass nor a waiver. A missing required external value fails `PF
 | IDP-01…04 | company OIDC; 04 only with adapter | Keycloak: PO-KC-01 repeats discovery, client, test login and groups; PO-IDP-01/02 for status |
 | DB-01…05, DB-07 | external only | CNPG or local container: PO-DEP-01 repeats 01…05 with provisioned DSNs; check WAL for CNPG, no external PITR attestation |
 | DB-06 | CNPG operator discovery and dry run only | PO-DB-01/02 for every database mode |
-| S3-01…03 | external S3 | SeaweedFS: PO-DEP-01 repeats all three; local filesystem: local write/read/delete instead |
+| S3-01…03 | each external S3 data and backup bucket | SeaweedFS: PO-DEP-01 repeats all three; local filesystem: local write/read/delete instead |
 | KMS, MOD, MM, OFF, UPG | configured external KMS, registered external models, enabled messenger, mirror and upgrade respectively | bundled endpoints repeat applicable probes in PO-DEP-01 |
 
 A 403 reports the missing verb, resource and namespace, not a request for cluster-admin.
@@ -316,7 +325,7 @@ A 403 reports the missing verb, resource and namespace, not a request for cluste
 | `PF-K8S-03` | installer rights | installer-side `SelfSubjectAccessReview` allows each verb the chart needs in each namespace; no cluster-scoped object reads; discovery and self-review use the standard authenticated API permissions | no |
 | `PF-K8S-04` | quota | `ResourceQuota` and `LimitRange` admit the preset (requests of all components plus the agent pod budget of the preset) | yes |
 | `PF-VAL-01` | values schema | values validate; required keys present; no secrets in plain values | no |
-| `PF-SEC-01` | referenced secrets | every operator-supplied `*Secret`/`*Ref` exists and has the named key with a non-empty value | no |
+| `PF-SEC-01` | referenced secrets | validate all operator `*Secret`/`*Ref` names and nonempty keys; validate live S3 references via storage-owner attestation of Secret name, revision and nonempty keys, not a client read, probe Job sees only `objectStore.probeSecret` for S3 | no |
 | `PF-DNS-01` | DNS | `hub.host`, IdP issuer host, database hosts, object store host, model endpoint hosts, Mattermost host resolve from the namespace | no |
 | `PF-CA-01` | CA bundle | TLS handshakes to IdP, object store, model endpoints and Mattermost succeed with the system store plus `global.caBundle`; failures name the host and the missing issuer | no |
 | `PF-IDP-01` | OIDC discovery | discovery document of `idp.issuer` loads; `issuer` matches exactly; JWKS loads; `authorization_code` and `refresh_token` grants supported | no |
@@ -330,14 +339,34 @@ A 403 reports the missing verb, resource and namespace, not a request for cluste
 | `PF-DB-05` | Hindsight database | `hindsight.database.url` connects and is a **different database** from the hub database | no |
 | `PF-DB-06` | CloudNativePG prerequisites | with `database.mode: cloudnativepg`: API discovery shows `postgresql.cnpg.io/v1`; a server-side dry run of the `Cluster` object succeeds in the namespace | no |
 | `PF-DB-07` | backup readiness of external database | WAL archiving reported on (`archive_mode`), or the operator confirms the company PITR with `--confirm-external-pitr` | yes |
-| `PF-S3-01` | object store access | put, get, list, delete of a probe object under `kumoren-preflight/` | no |
-| `PF-S3-02` | object store versioning | bucket versioning enabled (`GetBucketVersioning`); a put followed by delete leaves a non-current version | yes in `pilot`, no in `production` |
-| `PF-S3-03` | pre-signed URLs | a pre-signed PUT and GET work from inside the namespace with the configured host name (agent pods upload through them) | no |
+| `PF-S3-01` | hub probe access | put, get, compare, list and delete under `kumoren-preflight/<run>/`; initiate and abort a multipart upload; remove every test version and marker | no |
+| `PF-S3-02` | version recovery and erasure | `GetBucketVersioning` = Enabled; run the two-version round trip below, including negative isolation checks | disabled versioning only in disposable `trial` |
+| `PF-S3-03` | hub path and role policy | validate host, TLS and signed request from the hub probe; verify the role-to-prefix policy report below | no |
 | `PF-KMS-01` | KMS | with `vault.kekProvider: kms`: wrap and unwrap of a probe data key succeed | no |
 | `PF-MOD-01` | model endpoints | each endpoint in `modelEndpoints` answers `GET /v1/models`; tool calling and streaming are probed and recorded as capabilities; failures mark the endpoint unusable, not the install | yes |
 | `PF-MM-01` | Mattermost | with channels enabled: bot token valid, server version supported, WebSocket upgrade passes the proxy | yes |
 | `PF-OFF-01` | offline consistency | with `global.imageRegistry` set: every image digest of the release exists in that registry; telemetry and update checks are off | no in the offline profile |
 | `PF-UPG-01` | upgrade path | on upgrade only: current release is R−1 or the same major's earlier minor that the release notes allow; no pending contract migration of an older release | no |
+
+**S3 evidence.** Use the hub image in probe mode, never a CLI with a live key. For each external
+bucket the storage owner supplies a signed policy evaluation bound to the actual role IDs, effective
+policies, bucket, prefix map and release inputs. Check each allowed action in 11.8 and denials
+outside scope, including historical access by serving, writes by restore, reads by purge and
+live data access by probe. Reject missing, stale or inconclusive evidence. Validate generated
+identities after provisioning in `PO-DEP-01`. Live roles are used only in their own workloads.
+For a restore installation probe the destination, not the read-only source. Check the source
+restore policy and verify an approved historic version by digest without writing a test object.
+
+Under a fresh run prefix write two distinct payloads at the same key, recording both version IDs
+and digests. Verify the current bytes, create a delete marker and paginate `ListObjectVersions`
+(`ListBucketVersions` permission) to find both versions and the marker. Read the older payload by
+ID (`GetObjectVersion`), compare bytes and digest, delete both versions and the marker by ID
+(`DeleteObjectVersion`), then relist to exhaustion. Require zero versions and markers for the
+entire run, including `PF-S3-01`. A missing current key is not proof. Check denial against an
+out-of-scope synthetic control, never a live user object. On any failure attempt scoped cleanup,
+retain the original error and report residual IDs for the storage owner; an incomplete listing
+or cleanup fails the check. A trial without versioning runs current-object checks and reports the
+historical steps as unavailable, not passed.
 
 Preflight result: `passed`, `passed_with_waivers` or `failed`. A client failure stops before
 Helm; a hook failure stops Helm before release workloads. Neither permits admission.
@@ -347,7 +376,9 @@ Helm; a hook failure stops Helm before release workloads. Neither permits admiss
 Postflight runs as a Helm `post-install,post-upgrade` hook Job or as `kumoren postflight`. It
 uses the hub's service account (the narrow Role of [ADR-0011](../adr/0011-install-helm-without-operator.md)),
 because the checks must prove what the hub itself will be able to do. Probe objects carry the label
-`kumoren.dev/probe=true` and are deleted at the end of the run, also on failure.
+`kumoren.dev/probe=true` and are deleted at the end of the run, also on failure. For storage
+checks the coordinator collects run-bound results from separately provisioned hub processes
+using their own identities (§11.8); it cannot read or mount their credentials.
 
 ### 12.7.1 Checks
 
@@ -355,13 +386,13 @@ because the checks must prove what the hub itself will be able to do. Probe obje
 |---|---|---|---|
 | `PO-REL-01` | image digests | each candidate image matches the signed manifest; retained serving pods match the previous signed set until cutover | no |
 | `PO-DEP-01` | provisioned dependencies (including a strong private LiteLLM master key, generated for the bundle; no unsafe override) | all deferred checks in 12.6 run against generated settings before admission; report each result | no |
-| `PO-DB-01` | schema version | `hub` and `oban` schemas in one database at the expected migration; a rolled-back transaction touching both leaves neither change; reject `queue_db_split`; Hindsight migrations at the expected version | no |
+| `PO-DB-01` | schema version | `hub` and `oban` schemas in one database at the expected migration; a hub parameterized SQL change and `Oban.insert` in one same-process `Repo.transaction` leave neither change on rollback and both on commit; reject `queue_db_split`; Hindsight migrations at the expected version | no |
 | `PO-DB-02` | leadership | exactly one leader; epoch checked against the current leader; verify an increase on handoff, not before it; standby (HA) not Ready on the Runtime API Service | no |
 | `PO-STOR-01` | probe PVC | a 1 GiB PVC with `storage.className` binds within 120 s; a probe pod writes, fsyncs and reads 256 MiB | no |
 | `PO-RTC-01` | probe pod with RuntimeClass | for each non-empty `runtime.runtimeClassName` and `compute.runtimeClassName`, a probe pod starts and its sandbox self-test passes (for gVisor: the kernel version string identifies the sandbox) | no if set |
-| `PO-NET-01` | NetworkPolicy enforcement | a probe pod with agent labels cannot reach the database, the hub admin port or the internet directly; it can reach the egress proxy and the gateways | no unless `networkPolicy.enabled: false` was waived |
-| `PO-POD-01` | agent pod boundary | a probe agent pod passes the permission, loopback and credential checks of [06-hermes-lifecycle.md#633-checks](06-hermes-lifecycle.md#633-checks) | no |
-| `PO-OBJ-01` | object store from pods | a probe agent pod uploads and downloads through pre-signed URLs; the hub verifies the digest | no |
+| `PO-NET-01` | NetworkPolicy enforcement | a probe pods with agent and enabled job labels cannot reach the database, object store, hub admin port or internet directly; they can reach the egress proxy and permitted gateways | no unless `networkPolicy.enabled: false` was waived |
+| `PO-POD-01` | agent pod boundary | a probe agent pod passes the permission, loopback and credential checks plus read-only configuration, cache rebuild after deletion and refusal of executable skills per [06-hermes-lifecycle.md#633-checks](06-hermes-lifecycle.md#633-checks) | no |
+| `PO-OBJ-01` | hub transfer gate | agent and enabled job probes upload and read by scoped hub handle; verify digest, zero bytes on revoked or mismatched handles, no S3 secrets, redirects or direct/proxied S3 access | no |
 | `PO-GW-01` | model gateway | gateway Ready; a request without a turn token is refused; with a test turn token and a registered endpoint, a one-token completion succeeds, reservation and settlement rows exist | yes if no endpoint is registered yet |
 | `PO-GW-02` | MCP gateway | Ready; a call with an unknown scope is refused | no |
 | `PO-KC-01` | bundled Keycloak | only with `idp.mode: keycloak`: realm imported, discovery reachable at the in-cluster and public URL, groups claim present in a test login | no if Keycloak is enabled |
@@ -370,7 +401,7 @@ because the checks must prove what the hub itself will be able to do. Probe obje
 | `PO-JOB-01` | compute executor | a probe job in the compute namespace runs, uploads an artifact, and its finish event is joined to a probe checkpoint exactly once | yes if `compute.enabled: false` |
 | `PO-GPU-01` | GPU | with `compute.gpu.enabled`: a probe job sees the requested GPU | no if enabled |
 | `PO-MM-01` | Mattermost loop | with channels enabled: a post to the configured test channel by operation key, then the reconciliation probe finds it | yes |
-| `PO-BAK-01` | backup pipeline | WAL archiving produced a segment in `backup.target`; a base backup exists or is scheduled; replay journal object written | no in `production` |
+| `PO-BAK-01` | backup pipeline | for bundled CNPG require authenticated WAL upload and read-back via the independent hub backup and restore processes (no database S3 credential); WAL archiving produced a segment in `backup.target`; a base backup exists or is scheduled; replay journal object written | no for bundled CNPG or `production` |
 | `PO-OUT-01` | outbound silence | egress proxy counters show no request to hosts outside the allow-list during postflight; no request to the project's domains | no |
 
 ### 12.7.2 Gate
@@ -439,7 +470,7 @@ sense on one host are rejected) and runs `docker compose` with it.
 | Profile | Services | IdP | Purpose |
 |---|---|---|---|
 | `trial` | all-in-one image: hub, PostgreSQL, filesystem object store, gateways, egress proxy | local accounts allowed, or Keycloak | look at the product in minutes; not for real data |
-| `dev` | hub (source mount, code reload), PostgreSQL, SeaweedFS, model gateway, MCP gateway, egress proxy, Keycloak with a seeded realm (two teams, admin, steward, two members), Mailpit-style local sinks are **not** included; outbound adapters run in `record` mode | bundled Keycloak | development of the hub and `kumoren-runtime`; the integration test suite |
+| `dev` | hub (source mount, code reload), PostgreSQL, SeaweedFS, model gateway, MCP gateway, egress proxy, Keycloak with a seeded realm (two teams, admin, steward, two members), Mailpit-style local sinks are **not** included; outbound adapters run in `record` mode | bundled Keycloak | development of the Gleam hub and Kumoren Engine; the integration test suite |
 | `single-node` | hub, PostgreSQL, SeaweedFS or filesystem, gateways, egress proxy, optional Keycloak | company OIDC by default | small production install |
 
 Rules of the `dev` profile:
@@ -468,7 +499,7 @@ available) produces one archive:
 | Umbrella chart and subcharts | `.tgz` with digests |
 | Every image of the release, including optional ones (Keycloak, CloudNativePG `Cluster` images, SeaweedFS, egress proxy, probe images) | OCI image layout, referenced by digest |
 | Embedding model weights and reranker model | files with SHA-256 and licence recorded in the release manifest |
-| Tokenizer and other caches used by Hermes and the model gateway at start | files baked into images; environment set to offline mode (`HF_HUB_OFFLINE=1` and equivalents) |
+| Tokenizer and other caches used by Kumoren Engine and the model gateway at start | files baked into images; environment set to offline mode (`HF_HUB_OFFLINE=1` and equivalents) |
 | Release manifest | versions, digests, licences, SBOM per image |
 | Signatures | detached signatures of the manifest and images |
 | Default realm export for bundled Keycloak | JSON |
@@ -524,9 +555,11 @@ admin API use the same codes and texts. Codes are stable across releases; a new 
 | `hindsight_db_shared` | `PF-DB-05` | Hindsight URL names the hub database | create a separate database |
 | `cnpg_operator_missing` | `PF-DB-06` | CloudNativePG API not served, or dry run forbidden | cluster admin installs operator and CRDs and grants the namespace verbs (A6), or use `database.mode: external` |
 | `db_pitr_unconfirmed` | `PF-DB-07` | WAL archiving off on an external database | enable PITR on the database or confirm the company's PITR |
-| `s3_access_denied` | `PF-S3-01` | credentials or bucket policy | grant put, get, list, delete on the bucket to the access key |
-| `s3_versioning_off` | `PF-S3-02` | bucket versioning disabled | enable versioning (required for production backups) |
-| `s3_presign_unreachable` | `PF-S3-03` | pre-signed URL host not reachable from pods, or signature host mismatch | expose the object store under the same host name inside the cluster; fix the proxy |
+| `s3_access_denied` | `PF-S3-01…03`, `PO-DEP-01` | denied operation or invalid role scope; report role, bucket, redacted prefix, exact action (including version list/read/delete), step and request ID | correct only that policy under 11.8; rerun, never grant bucket-wide access |
+| `s3_versioning_off` | `PF-S3-02` | versioning disabled or suspended | enable versioning before pilot or production |
+| `s3_version_probe_failed` | `PF-S3-01…02` | missing or reused ID, digest mismatch, incomplete list, failed abort or residual version/marker | inspect failed step and run IDs; clean only that prefix and repeat |
+| `s3_hub_unreachable` | `PF-S3-03` | DNS, TLS or signed request fails | fix hub endpoint, CA, path style or signing region; never open pod access |
+| `object_gate_failed` | `PO-OBJ-01` | transfer digest or isolation violation | keep admission closed; check hub grants, proxy and NetworkPolicy |
 | `kms_unavailable` | `PF-KMS-01` | KMS endpoint unreachable or wrap/unwrap denied | grant the hub identity wrap and unwrap on `vault.kms.keyId` |
 | `model_endpoint_unusable` | `PF-MOD-01`, `PO-GW-01` | endpoint unreachable, or lacks tool calling or streaming | fix the endpoint; incompatible models stay visible with their limitation, never silently replaced |
 | `mattermost_unreachable` | `PF-MM-01`, `PO-MM-01` | bad token, unsupported server, WebSocket blocked | fix token or proxy; channels stay off |
@@ -644,6 +677,8 @@ This test is part of the release criteria of [chapter 16](16-acceptance-and-rele
 11. Each code in 12.11 is produced by at least one automated negative test.
 12. Upgrade from R−1 repeats every preflight and postflight check, and the report lists them.
 13. The admin screen shows the same codes and fixes as the CLI report.
+14. On external and bundled stores independently deny each action in 11.8. Require a named
+    role/action failure, no admission, no live data access by probes and a clean rerun after repair.
 
 ## 12.16 Decision records
 

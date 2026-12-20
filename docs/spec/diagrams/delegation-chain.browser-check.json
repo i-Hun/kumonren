@@ -6,11 +6,11 @@
   "status": "pass",
   "visualReview": "not-requested",
   "provenance": "current",
-  "deliveryReceiptId": "29fe1411-0ea0-460f-b26a-2d2f9eb6969d",
+  "deliveryReceiptId": "4f5f82ef-509e-4b2a-8abf-e40f61adce55",
   "artifact": {
-    "path": "/home/hun/repos/kumoren/docs/spec/diagrams/delegation-chain.html",
-    "sha256": "4895356148c02158e3a0637329d697f869d5fd22df485534424270584e15bf7c",
-    "bytes": 953499
+    "path": "delegation-chain.html",
+    "sha256": "be4df0f634e643e29520c392196178d755d7f84caf82adccba1a8d21b9d4e2d4",
+    "bytes": 953532
   },
   "state": {
     "detail": "read",
@@ -18,7 +18,7 @@
   },
   "chrome": {
     "status": "available",
-    "executable": "/home/hun/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome"
+    "executable": "chrome"
   },
   "diagnostics": [],
   "containment": {

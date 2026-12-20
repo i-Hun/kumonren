@@ -9,8 +9,22 @@ The full design, numbers and failure analysis are in
 version.
 
 Kumoren gives every employee of a company a personal AI agent with memory, and
-teams shared agents, on the company's own infrastructure. The agent runtime is
-upstream [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT).
+teams shared agents, on the company's own infrastructure. Hub and Kumoren Engine use
+Gleam on BEAM/OTP from v1. Hermes is a functional reference only.
+
+[Agent Planner, Schedules, Kumoren Workspace and Team board](19-workspace.md)
+answer different questions: one agent’s private queue, all authorized crons, parallel
+project sessions and shared assignments respectively. Workspace opens through the Hub;
+it is neither a filesystem nor a second scheduler. [Orca](https://orca.dev/) informs
+session UX only; Multica informs the Team board only.
+
+[ADR-0038](../adr/0038-module-contracts.md) governs both planes. Each bounded context
+owns its data. Organize changes by scenario (vertical slices), call only public typed
+Gleam contracts or versioned events, and keep SDKs behind local ports where dependencies
+vary. Never import another context’s implementation or query its tables. MemoryPort
+uses Hindsight first; model and compute adapters are replaceable under the same tests.
+No shared business layer, cyclic imports, per-module database or microservice requirement.
+
 Kumoren is **fully open source** (Apache-2.0): any company installs and runs it
 itself, for free, without us ([ADR-0021](../adr/0021-fully-open-source.md)).
 Target: about 1,000 users per installation on a Kubernetes cluster; the same
@@ -32,7 +46,7 @@ every component) is [chapter 3.2](03-components.md#32-full-provenance-table).
 | [3. Components and technologies, provenance map, licences, versions](03-components.md) |
 | [4. Planes and contracts](04-planes-and-contracts.md) |
 | [5. Identity and security](05-identity-and-security.md) |
-| [6. Hermes lifecycle](06-hermes-lifecycle.md) |
+| [6. Kumoren Engine lifecycle](06-hermes-lifecycle.md) |
 | [7. Team agents, delegation and tasks](07-team-agents-and-tasks.md) |
 | [8. Memory and knowledge](08-memory-and-knowledge.md) |
 | [9. Registry, skills and MCP](09-registry-skills-mcp.md) |
@@ -45,6 +59,7 @@ every component) is [chapter 3.2](03-components.md#32-full-provenance-table).
 | [16. Acceptance and release](16-acceptance-and-release.md) |
 | [17. Web UI (`kumoren-ui`)](17-web-ui.md) |
 | [18. Repositories and release boundaries](18-repositories.md) |
+| [19. Workspace, Planner and Schedules](19-workspace.md) |
 
 ---
 
@@ -52,13 +67,13 @@ every component) is [chapter 3.2](03-components.md#32-full-provenance-table).
 
 | Area | Choice | Licence | Rejected (why) | Record |
 |---|---|---|---|---|
-| Hub language and framework | **Elixir** 1.20 on BEAM, OTP release; Phoenix 1.8 | Apache-2.0, MIT | Gleam (no Kubernetes/OIDC/OTel libraries, FFI everywhere); Go (no actor model); Python (thousands of long-lived sessions); Elixir shell + Gleam core (two languages, unmaintained `mix_gleam`) | [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md), [references §3](../references.md#3-hub-and-ui-stack-candidates) |
+| Hub language and framework | **Gleam** on BEAM/OTP, Wisp and Mist | Apache-2.0 | Phoenix application shell: would move domain behavior outside the typed core | [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) |
 | Web UI | **`kumoren-ui`**: TypeScript, Vue 3.5, Nuxt 4 (SPA), Pinia, Nuxt UI 4; static assets on the hub origin | MIT, Apache-2.0 | Phoenix LiveView (UI part of ADR-0018, superseded); Lustre (small ecosystem); React/Next.js and Svelte/SvelteKit | [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md), [chapter 17](17-web-ui.md) |
-| Agent runtime | **Hermes Agent** (Python) unchanged, plus our thin `kumoren-runtime` | MIT | stateless Hermes pool (loses accumulated state); rewrite in Elixir now; hard fork | [ADR-0014](../adr/0014-agent-runtime-hermes-python.md), [ADR-0019 §9](../adr/0019-review-items-and-v1-guards.md) |
+| Agent runtime | **Kumoren Engine**, native Gleam | Apache-2.0 | second engine, fork and Python adapter: duplicate policy and lifecycle boundaries | [ADR-0014](../adr/0014-agent-runtime-hermes-python.md) |
 | Database | **PostgreSQL** 16+ (customer's or bundled CloudNativePG) | PostgreSQL, Apache-2.0 | SQLite (two dialects), database per user, separate vector database | [ADR-0004](../adr/0004-state-in-postgres.md) |
 | Queue and scheduler | **Oban** (open-source edition) on the same PostgreSQL | Apache-2.0 | own `SKIP LOCKED` queue; Temporal (a second stateful cluster); Redis/NATS | [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md), [references §2](../references.md#2-agent-platforms-registries-and-building-blocks) |
 | Object store | customer's **S3-compatible** store; bundled **SeaweedFS** for pilots; filesystem driver on one machine | Apache-2.0 | MinIO and Garage bundled (AGPL-3.0) | [ADR-0021](../adr/0021-fully-open-source.md) |
-| Long-term memory | **Hindsight** 1.3 behind the hub, local embeddings by default | MIT | Mem0 (runner-up), Graphiti/Zep (needs a graph database; Zep server is cloud), Letta (a competing runtime), own pgvector layer (fallback) | [ADR-0020](../adr/0020-memory-layer.md) |
+| Long-term memory | **MemoryPort**, initially Hindsight 1.3 behind the hub, local embeddings by default | MIT | Mem0 (runner-up), Graphiti/Zep (needs a graph database; Zep server is cloud), Letta (a competing runtime), own pgvector layer | [ADR-0020](../adr/0020-memory-layer.md) |
 | Organisation knowledge | Unity Ontology model (pages, snippets, stewards) in hub tables + a Hindsight bank | Apache-2.0 (ours) | running Unity Catalog OSS (JVM, unreleased branch) | [ADR-0020](../adr/0020-memory-layer.md) |
 | LLM gateway | **LiteLLM** core (MIT part only) + Kumoren quota and token hook | MIT | LiteLLM enterprise directory; own full gateway | [ADR-0007](../adr/0007-model-gateway.md) |
 | MCP data plane | **agentgateway** + catalog, vault and approvals in the hub | Apache-2.0 | own MCP proxy; IBM ContextForge (overlaps) | [ADR-0006](../adr/0006-mcp-hub.md) |
@@ -75,9 +90,9 @@ Databricks for the control/compute split ([ADR-0015](../adr/0015-reference-platf
 | Layer | Owns | Does not own | Record |
 |---|---|---|---|
 | **Control plane (hub)** | identity, teams, `Authorizer`, sessions (one BEAM process per active agent), scheduler, registry, task workspace, quotas, usage, audit, rollout of runtime images | reasoning, tool execution, heavy compute | [ADR-0001](../adr/0001-control-plane-and-runtime-boundary.md), [ADR-0016](../adr/0016-registry-in-hub-postgres.md), [ADR-0017](../adr/0017-task-workspace.md) |
-| **Agent runtime** | one sleeping pod per agent: Hermes, `HERMES_HOME`, working files, light commands in a `terminal` container | credentials for tools, database access | [ADR-0001](../adr/0001-control-plane-and-runtime-boundary.md), [ADR-0008](../adr/0008-code-sandbox.md) |
+| **Agent runtime** | one sleeping pod per agent: Kumoren Engine, isolated snapshot, working files, light commands in a `terminal` container | credentials for tools, database access | [ADR-0001](../adr/0001-control-plane-and-runtime-boundary.md), [ADR-0008](../adr/0008-code-sandbox.md) |
 | **Compute plane** | jobs and later interactive sessions on CPU/GPU pools, artifacts and logs in the object store | conversations, skills, memory | [ADR-0013](../adr/0013-control-and-compute-planes.md) |
-| **Memory** | personal, team and organisation memory; Hermes files in the snapshot; Hindsight banks; governed knowledge | authorization decisions (asks the hub) | [ADR-0020](../adr/0020-memory-layer.md) |
+| **Memory** | personal, project, team and organisation memory; working files in the snapshot; Hindsight banks; governed knowledge | authorization decisions (asks the hub) | [ADR-0020](../adr/0020-memory-layer.md) |
 | **Tools / MCP** | MCP gateway, catalog, credential vault, tool profiles, approvals, output truncation | agent identity (gets it from the turn token) | [ADR-0006](../adr/0006-mcp-hub.md), [ADR-0019 §8](../adr/0019-review-items-and-v1-guards.md) |
 | **Identity and access** | OIDC login, teams from IdP groups (SCIM after v1), delegation, turn tokens, break-glass | — | [ADR-0005](../adr/0005-access-layer-and-policy-engine.md) |
 | **Observability** | JSON logs, audit stream, OTel traces and metrics, usage table, evals as release gates | an LLM-observability product | [ADR-0009](../adr/0009-observability-and-evals.md) |
@@ -91,7 +106,7 @@ serves consumers of releases R and R−1,
   turn token), heartbeat every ~30 s, NDJSON events `token`,
   `tool_call.started|finished`, `checkpoint` (`pending_approval`,
   `pending_job`, `pending_call`), `approval.request`, `job.submitted`, `artifact`, `final`,
-  `error`; turn end with the snapshot digest; cancel ([architecture §6](../architecture.md#6-hub--python-boundary), [ADR-0001](../adr/0001-control-plane-and-runtime-boundary.md)).
+  `error`; turn end with the snapshot digest; cancel ([architecture §6](../architecture.md#6-hub--kumoren-engine-boundary), [ADR-0001](../adr/0001-control-plane-and-runtime-boundary.md)).
 - **Bundle API** (registry → pod): `GET /v1/agents/{id}/bundle` with ETag;
   `bundle_changed` hint on the hub stream ([ADR-0016](../adr/0016-registry-in-hub-postgres.md)).
 - **Turn token** (JWT, 1–5 min): subject agent, actor user, teams, tool
@@ -103,10 +118,10 @@ serves consumers of releases R and R−1,
   `compute`, `knowledge`, `tasks`, `memory` ([ADR-0006](../adr/0006-mcp-hub.md)).
 - **Job spec** `kumoren.dev/job/v1` and job events; `job.finished` wakes the
   agent ([ADR-0013](../adr/0013-control-and-compute-planes.md)).
-- **Memory API** (hub ↔ Hermes memory provider): `prefetch`, `retain`,
-  `propose`, `forget`, mapped to Hermes' `MemoryProvider` hooks; the hub calls
-  Hindsight with signed claims ([ADR-0020](../adr/0020-memory-layer.md)).
-- **Events inside the hub**: PostgreSQL `LISTEN/NOTIFY` and Phoenix PubSub;
+- **MemoryPort**: typed Gleam contract; optional provider capabilities, Hub authorization and
+  no implicit migration ([ADR-0020](../adr/0020-memory-layer.md)).
+- **Events inside the hub**: local glubsub, PostgreSQL `LISTEN/NOTIFY` hints across replicas,
+  replay from the journal ([chapter 4](04-planes-and-contracts.md));
   durable work only through Oban jobs.
 - **Admin and automation API**: REST/JSON with OpenAPI; every UI action is an
   API call (Dictator's "the window is a view", [references §1.3](../references.md#13-telegram-dictator-wrapping-hermes-safely)).
@@ -164,11 +179,11 @@ serves consumers of releases R and R−1,
 
 | Program | Verdict | Reason | Record |
 |---|---|---|---|
-| Hermes Agent | **adopt as is** | the agent and its accumulated state are the product; changes go upstream | [ADR-0014](../adr/0014-agent-runtime-hermes-python.md) |
-| Hindsight | **embed** (behind the hub, with our tenant and validator extensions) | best fit with Hermes, MIT, PostgreSQL, documents with cascade delete, local models | [ADR-0020](../adr/0020-memory-layer.md) |
+| Hermes Agent | **idea only** | historical comparison, not a dependency | [ADR-0014](../adr/0014-agent-runtime-hermes-python.md) |
+| Hindsight | **first replaceable adapter** | MIT, PostgreSQL, local models | [ADR-0020](../adr/0020-memory-layer.md) |
 | LiteLLM | **embed** (MIT core, our auth/quota hook) | provider formats are a maintenance trap | [ADR-0007](../adr/0007-model-gateway.md) |
 | agentgateway | **adopt as is** | MCP protocol handling and per-tool policy | [ADR-0006](../adr/0006-mcp-hub.md) |
-| Oban, Ecto, Phoenix, `k8s`, `oidcc` | **adopt** as libraries | mature, permissive licences | [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) |
+| Wisp, Mist, gleam_otp, Oban OSS and Ecto SQL via a thin Elixir bridge | **adopt** as libraries | mature, permissive licences | [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) |
 | Cedar | **adopt** as optional policy engine (port process) | readable policies for security teams | [ADR-0005](../adr/0005-access-layer-and-policy-engine.md) |
 | Multica | **own analogue** (task module) | licence conditions cannot be passed to Kumoren users; no OIDC; telemetry on | [ADR-0017](../adr/0017-task-workspace.md) |
 | Nacos | **own analogue** (registry tables) | second JVM cluster and permission model | [ADR-0016](../adr/0016-registry-in-hub-postgres.md) |
@@ -181,11 +196,11 @@ serves consumers of releases R and R−1,
 | kubernetes-sigs/agent-sandbox | **optional backend** for the runtime driver where its CRDs are allowed | the core needs no CRDs | [references §2](../references.md#2-agent-platforms-registries-and-building-blocks) |
 | Keycloak | **optional bundle** for pilots without an IdP | any OIDC IdP is the default | [ADR-0005](../adr/0005-access-layer-and-policy-engine.md) |
 | CloudNativePG, SeaweedFS | **optional bundle** | for pilots; production uses the customer's PostgreSQL and S3 | [ADR-0021](../adr/0021-fully-open-source.md) |
-| Mem0, Graphiti, Letta, Consul, etcd, Open WebUI, Dify, n8n, Orca, Conductor | **not needed** | reasons in the comparison tables | [references §2](../references.md#2-agent-platforms-registries-and-building-blocks) |
+| Mem0, Graphiti, Letta, Consul, etcd, Open WebUI, Dify, n8n, Conductor | **not needed** | reasons in the comparison tables | [references §2](../references.md#2-agent-platforms-registries-and-building-blocks) |
 
 ## 6. Decisions
 
-[Chapter 1](01-scope.md) records the settled scope. The hub uses Elixir/Phoenix;
+[Chapter 1](01-scope.md) records the settled scope. The hub uses Gleam/OTP;
 the three-day slice measures behaviour, not language suitability. The separate UI uses
 Vue, Nuxt and Pinia. Deployment supplies model endpoints; there is no default model.
 
@@ -194,11 +209,11 @@ Vue, Nuxt and Pinia. Deployment supplies model endpoints; there is no default mo
 [Four upstream checks and their release tests](upstream-boundaries.md) separate source
 inspection from the isolated Hermes experiment.
 
-1. **Stack.** Elixir owns supervision and durable work; Vue/Nuxt/Pinia owns browser state.
+1. **Stack.** [Gleam/OTP](gleam-probe.md) owns supervision; [Oban OSS](oban-probe.md) owns durable jobs.
    Measure the backend slice without reopening the stack (chapter 3).
-2. **Runtime.** [Pinned Hermes probes](hermes-probe.md) show history replay, not a portable
-   suspended call. The adapter checkpoints before effects and enforces the selected model
-   outside Hermes, including helpers; unverified routes stay disabled (chapters 6 and 10).
+2. **Runtime.** [Historical probes](hermes-probe.md) showed replay, not safe suspension.
+   The native Engine checkpoints before effects; the gateway enforces model selection
+   including helpers (chapters 6 and 10).
 3. **Approval.** Only the gateway submits the approval for authorization and executes the
    bound operation. The continuation consumes a receipt, so it cannot spend approval twice (§4.12).
 4. **Loss.** A lost attempt permits one safe recovery. Uncertain effects interrupt the turn

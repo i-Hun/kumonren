@@ -29,11 +29,11 @@ in GitLab; the permission UI is paid around Backstage.
   SeaweedFS (Apache-2.0).
 - **No telemetry to anyone by default.** Components that have phone-home
   switches get them pinned off in the chart (LiteLLM telemetry groups empty;
-  Hindsight and Hermes checked for none). Update checks are off.
+  verify silence for Hindsight and Kumoren Engine). Update checks and self-updates are off.
 - **One-command install** (`helm upgrade --install` with preflight as a
   pre-install hook, or `docker compose up`), documented upgrades, migrations as a separate step (sections 4, 12).
 - Optional integrations with closed systems (a SaaS model provider, a cloud
-  IdP) are plugins configured by the customer, never defaults.
+  IdP) are connections explicitly configured by the customer, never defaults.
 
 ## Rejected
 - Open core (ADR-0012): contradicts the owner's rule and repeats the "SSO tax"

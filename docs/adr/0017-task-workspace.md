@@ -40,10 +40,10 @@ processes on connected machines.
   Kumoren user (a service provider running Kumoren for clients would need
   Multica's permission), plus a second user store without OIDC and default
   telemetry. A customer may still run Multica for itself next to Kumoren.
-- Fork of Multica: inherits the same conditions; Go and Next.js beside Elixir.
+- Fork of Multica: inherits the same conditions; Go and Next.js beside Gleam.
 - Only an external tracker: approvals, agent checkpoints and the
   `Authorizer` would live outside the platform.
-- Orca: a desktop workbench for one developer's agents, not a team board.
+- [Orca](https://orca.dev/): rejected only for the Team board; primary UX reference for [Kumoren Workspace](../spec/19-workspace.md).
 
 ## Consequences
 - About six tables and a board screen in `kumoren-ui` ([ADR-0036](0036-web-ui-vue-nuxt-pinia.md)); squads (an agent routing work to

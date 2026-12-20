@@ -3,8 +3,8 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "Kumoren — modules and boundaries",
-    "subtitle": "Same code in cluster mode (Kubernetes) and single-node mode (docker compose). Every module sits behind an interface and can be replaced or switched off. Fully open source.",
-    "output": "kumoren-architecture.html",
+    "subtitle": "One design for Kubernetes and Docker Compose. The hub owns policy and durable state. Kumoren Engine runs in a separate pod for each awake agent.",
+    "output": "architecture.html",
     "quality_profile": "showcase"
   },
   "layout": {
@@ -15,133 +15,210 @@
       "id": "users",
       "type": "external",
       "label": "Employees and teams",
-      "sublabel": "browser, messenger"
+      "sublabel": "browser, messenger",
+      "pos": [
+        393,
+        48
+      ]
     },
     {
       "id": "webui",
       "type": "frontend",
       "label": "Web UI",
-      "sublabel": "kumoren-ui SPA (Vue/Nuxt)"
+      "sublabel": "Vue / Nuxt / Pinia SPA",
+      "pos": [
+        412,
+        182
+      ]
     },
     {
       "id": "channels",
       "type": "backend",
       "label": "Channel adapters",
-      "sublabel": "one messenger first",
-      "tag": "off → web only"
+      "sublabel": "Mattermost first",
+      "tag": "off → web only",
+      "pos": [
+        623,
+        176
+      ]
     },
     {
       "id": "idp",
       "type": "external",
       "label": "Company IdP",
-      "sublabel": "OIDC SSO"
+      "sublabel": "OIDC SSO",
+      "pos": [
+        48,
+        750
+      ]
     },
     {
       "id": "hub",
       "type": "backend",
       "label": "Hub core",
-      "sublabel": "session actor per agent, Oban queue",
-      "tag": "Elixir on BEAM"
+      "sublabel": "OTP sessions, Oban OSS jobs",
+      "tag": "Wisp on Mist",
+      "pos": [
+        537,
+        514
+      ]
     },
     {
       "id": "access",
       "type": "security",
       "label": "Access module",
       "sublabel": "RBAC, delegation, turn JWT",
-      "tag": "Authorizer: own → Cedar (optional)"
+      "tag": "Authorizer: own → Cedar (optional)",
+      "pos": [
+        535,
+        346
+      ]
     },
     {
       "id": "skills",
       "type": "backend",
       "label": "Registry and tasks",
       "sublabel": "skills, MCP, profiles; boards",
-      "tag": "versions + labels"
+      "tag": "versions + labels",
+      "pos": [
+        254,
+        514
+      ]
     },
     {
       "id": "runtime",
       "type": "backend",
-      "label": "Agent pods",
-      "sublabel": "Hermes, one per agent, sleep when idle",
-      "tag": "Python, HERMES_HOME snapshots"
+      "label": "Kumoren Engine",
+      "sublabel": "Gleam loop + native resume",
+      "tag": "Isolated terminal container",
+      "pos": [
+        528,
+        734
+      ]
     },
     {
       "id": "evals",
       "type": "backend",
       "label": "Evals",
       "sublabel": "datasets, regression gate",
-      "tag": "off → no publish gate"
+      "tag": "off → no publish gate",
+      "pos": [
+        270,
+        734
+      ]
     },
     {
       "id": "memory",
       "type": "database",
       "label": "Memory layer",
       "sublabel": "Hindsight banks, governed pages",
-      "tag": "only via hub"
+      "tag": "only via hub",
+      "pos": [
+        798,
+        734
+      ]
     },
     {
       "id": "modelgw",
       "type": "cloud",
       "label": "Model gateway",
       "sublabel": "quotas, actual model",
-      "tag": "LiteLLM core"
+      "tag": "LiteLLM core",
+      "pos": [
+        193,
+        924
+      ]
     },
     {
       "id": "mcphub",
       "type": "security",
       "label": "MCP hub",
       "sublabel": "credential vault, profiles",
-      "tag": "agentgateway"
+      "tag": "agentgateway",
+      "pos": [
+        399,
+        924
+      ]
     },
     {
       "id": "sandbox",
       "type": "backend",
       "label": "Compute plane",
-      "sublabel": "executors: kubernetes / local; CPU, GPU",
-      "tag": "queue, quotas, artifacts"
+      "sublabel": "Kubernetes or local jobs",
+      "tag": "queue, quotas, artifacts",
+      "pos": [
+        803,
+        414
+      ]
     },
     {
       "id": "egress",
       "type": "security",
       "label": "Egress proxy",
-      "sublabel": "domain allow-list"
+      "sublabel": "domain allow-list",
+      "pos": [
+        1055,
+        420
+      ]
     },
     {
       "id": "pg",
       "type": "database",
       "label": "PostgreSQL",
       "sublabel": "state, queue, jobs, audit",
-      "tag": "RLS by owner"
+      "tag": "RLS by owner",
+      "pos": [
+        1068,
+        734
+      ]
     },
     {
       "id": "obj",
       "type": "database",
       "label": "Object store",
-      "sublabel": "snapshots, job logs, artifacts"
+      "sublabel": "snapshots, job logs, artifacts",
+      "tag": "Hub access only",
+      "pos": [
+        1260,
+        734
+      ]
     },
     {
       "id": "otel",
       "type": "cloud",
       "label": "Observability",
       "sublabel": "OTLP, JSON logs, audit",
-      "tag": "off → tables only"
+      "tag": "off → tables only",
+      "pos": [
+        1230,
+        514
+      ]
     },
     {
       "id": "llms",
       "type": "external",
       "label": "Models",
-      "sublabel": "local vLLM, providers"
+      "sublabel": "local vLLM, providers",
+      "pos": [
+        194,
+        1064
+      ]
     },
     {
       "id": "tools",
       "type": "external",
       "label": "MCP servers",
-      "sublabel": "company tools, SaaS"
+      "sublabel": "company tools, SaaS",
+      "pos": [
+        421,
+        1064
+      ]
     }
   ],
   "boundaries": [
     {
       "kind": "region",
-      "label": "Hub — Elixir on BEAM",
+      "label": "Hub — Gleam on BEAM/OTP",
       "wraps": [
         "hub",
         "access",
@@ -150,7 +227,7 @@
     },
     {
       "kind": "region",
-      "label": "Agent runtime — Python (Hermes)",
+      "label": "Agent runtime and evaluation",
       "wraps": [
         "runtime",
         "evals"
@@ -158,7 +235,7 @@
     },
     {
       "kind": "security-group",
-      "label": "Compute plane — default-deny egress",
+      "label": "Compute and egress controls",
       "wraps": [
         "sandbox",
         "egress"
@@ -192,7 +269,7 @@
       "id": "web-hub",
       "from": "webui",
       "to": "hub",
-      "label": "API + stream",
+      "label": "HTTP + SSE",
       "variant": "emphasis"
     },
     {
@@ -265,10 +342,10 @@
       "label": "SQL"
     },
     {
-      "id": "sk-obj",
-      "from": "skills",
+      "id": "hub-obj",
+      "from": "hub",
       "to": "obj",
-      "label": "bundles"
+      "label": "S3"
     },
     {
       "id": "ev-rt",
@@ -292,19 +369,6 @@
       "variant": "emphasis"
     },
     {
-      "id": "cp-obj",
-      "from": "sandbox",
-      "to": "obj",
-      "label": "logs, artifacts"
-    },
-    {
-      "id": "rt-obj",
-      "from": "runtime",
-      "to": "obj",
-      "label": "snapshots",
-      "variant": "dashed"
-    },
-    {
       "id": "hub-mem",
       "from": "hub",
       "to": "memory",
@@ -324,7 +388,7 @@
       "title": "Control vs compute",
       "items": [
         "Hub decides: access, skills, MCP, memory, queue",
-        "Agent pod directs; heavy work is a job",
+        "Gleam executors dispatch heavy work as jobs",
         "Agent waits on a job with a checkpoint, not a turn"
       ]
     },
@@ -339,11 +403,11 @@
     },
     {
       "dot": "rose",
-      "title": "Not written by us",
+      "title": "Persistence and recovery",
       "items": [
-        "Gateways: agentgateway (Rust), LiteLLM",
-        "Agent loop: Hermes (Python), thin adapter",
-        "Memory engine: Hindsight (Python)"
+        "Oban and hub writes share one transaction",
+        "Only the hub streams data to object storage",
+        "One manifest covers home and work archives"
       ]
     },
     {
@@ -358,7 +422,7 @@
       "dot": "violet",
       "title": "Memory levels",
       "items": [
-        "Personal: HERMES_HOME files + user bank",
+        "Personal: KUMOREN_HOME files + user bank",
         "Team: bank written only after steward approval",
         "Org: learned snippets + governed pages"
       ]

@@ -55,8 +55,8 @@ immutable objects.
    non-current object versions, Git bundles and journal segments. The deletion and revocation logs
    are kept at least as long as the oldest backup. Shortening retention does not delete existing
    restore points until one old window has passed, unless explicitly confirmed and audited.
-6. **Restore is isolated and verified before traffic.** One runner (`kumoren restore`) serves real
-   restores and drills: no ingress, egress only to backup target, KMS and IdP, Oban queues paused,
+6. **Restore is isolated and verified before traffic.** One hub mode (`kumoren restore`) serves real
+   restores and drills: no ingress, egress only to approved backup and object targets, KMS and IdP, Oban queues paused,
    cron off, outbound adapters in `record` mode; then PITR, Hindsight restore, key check, replay of
    deletions and revocations after the restore point, `IdpStatus` re-check of principals with
    offline grants or schedules, outbox reconciliation by operation key, and verification of reads,
@@ -69,6 +69,23 @@ immutable objects.
    `backup.rtoTarget` 4 h by default). Each drill measures RPO from a heartbeat row written every
    minute and RTO from drill start to passed read verification; the admin screen shows measured
    values next to targets.
+9. **Only the hub is an S3 client.** Separate identities by operation. Scope bucket actions to
+   the installation bucket, restrict listings by prefix and object actions by key. Never pass
+   S3 keys or signed S3 URLs to agent pods, jobs, browsers or installer clients.
+   - Ordinary hub: `ListBucket` within the installation prefix, `GetBucketVersioning` on the
+     bucket, `GetObject`, `PutObject`, `DeleteObject` and `AbortMultipartUpload` on owned keys.
+     Deleting the current object is not physical erasure.
+   - Isolated hub restore: `ListBucketVersions` and `GetObjectVersion` on the approved restore
+     scope, not deletion. Select by version ID and verify against the restore manifest. Use a
+     separate destination-scoped `PutObject` grant for isolated copies; never write to the source.
+     Workspace delivery still uses ADR-0028.
+   - Hub purge: `ListBucketVersions` and `DeleteObjectVersion` only for approved erasure targets.
+     Check retention and holds, enumerate all pages, remove each eligible version and delete
+     marker by ID, then list again. Audit and report blocked or residual versions; never claim
+     completion from a missing current object.
+   - Hub probe mode: ordinary and version operations needed by `PF-S3-02` only in a disposable
+     test prefix, with bucket-level versioning inspection. No access to production object data.
+     The probe role does not confer restore or purge privileges on the serving hub.
 
 ## Rejected alternatives
 
@@ -98,6 +115,9 @@ immutable objects.
 
 ## Verification
 
+- `PF-S3-02` exercises two versions, historical read, deletion by version ID and empty relist
+  (ADR-0032). Test restore and purge identities independently on authorised fixtures, including
+  rejected cross-prefix access, restore deletion and purge content reads.
 - A drill with an injected forget and principal revocation after the restore point shows both
   applied before the read checks (`DR-JR-01`, `DR-JR-02`).
 - During a drill, egress counters to Mattermost, MCP upstreams and model endpoints stay at zero.

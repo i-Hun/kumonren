@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent Planner · Kumoren</title>
+<link rel="stylesheet" href="kumoren.css">
+</head>
+<body>
+<div class="app">
+<aside class="side">
+  <div class="logo">Kumoren<small>Example Co · v1.4.0</small></div>
+  <a href="02-home.html">Home</a>
+  <a href="03-chat.html">Chat</a>
+  <a href="06-agents.html">Agents</a>
+  <a href="23-schedules.html">Schedules</a>
+  <a href="13-memory.html">Memory</a>
+  <a href="15-knowledge.html">Knowledge</a>
+  <a href="16-skills.html">Skills</a>
+  <a href="17-mcp.html">Connections</a>
+  <h6>Workspace</h6>
+  <a href="22-planner.html" class="on">Agent Planner</a>
+  <a href="24-workspace.html">Kumoren Workspace</a>
+  <a href="09-board.html">Team board</a>
+  <h6>Team</h6>
+  <a href="07-team.html">Team settings</a>
+  <a href="18-quotas.html">Quotas &amp; cost</a>
+</aside>
+<main class="main">
+  <div class="crumb">ml-platform / Agent Planner</div>
+  <div class="top">
+    <h1>Agent Planner</h1>
+    <div class="who">Ana Ivanova · ml-platform · member</div>
+  </div>
+  <div class="grid g3">
+    <div class="card">
+      <h2>Analyst · private planner</h2>
+      <div class="kv">
+        <div>Visibility</div><div><span class="badge b-brand">private</span> Ana · Analyst</div>
+        <div>WIP limit</div><div>1 of 2 active</div>
+        <div>Daily limit</div><div>3 of 8 starts</div>
+        <div>Autostart</div><div><span class="badge b-ok">on</span> other eligible work</div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Schedule → Planner card → Workspace</h2>
+      <div class="kv">
+        <div>Cron</div><div><a href="23-schedules.html">Daily comparison</a> · 07:00</div>
+        <div>Card</div><div><b>Compare runs</b> · P1</div>
+        <div>Project</div><div><a href="24-workspace.html">Atlas</a> · Analyst + Reviewer</div>
+      </div>
+      <div class="note">The cron creates this private card. Compare runs needs a manual start; opening Atlas starts nothing.</div>
+    </div>
+    <div class="card">
+      <h2>Team board</h2>
+      <div class="note">Shared work for people and agents. Private Planner cards stay here unless you publish a sanitized summary.</div>
+      <div class="inline" style="margin-top:8px">
+        <span class="chip">Private by default</span>
+        <a class="btn sm" href="09-board.html">Open Team board</a>
+      </div>
+    </div>
+  </div>
+  <div class="board" style="margin-top:16px">
+    <div class="col">
+      <h4>Backlog · 2</h4>
+      <div class="task">
+        <b>Review benchmark drift</b>
+        <div class="note">P2 · due 21 Dec · depends on Atlas baseline · done</div>
+      </div>
+      <div class="task">
+        <b>Refresh label sample</b>
+        <div class="note">P3 · no start before 15:00</div>
+      </div>
+    </div>
+    <div class="col">
+      <h4>Ready · 1</h4>
+      <div class="task">
+        <b>Draft Atlas brief</b>
+        <div class="note">P2 · no dependency · manual start</div>
+      </div>
+    </div>
+    <div class="col">
+      <h4>In progress · 1</h4>
+      <div class="task">
+        <b>Compare runs</b>
+        <div class="note">P1 · manual start 10:18 · Analyst only claim</div>
+        <div class="note">Earliest 10:18 · stays open after handoff</div>
+        <div class="inline" style="margin-top:6px">
+          <span class="chip">cron Daily comparison</span>
+          <a class="btn sm" href="24-workspace.html">Open in Workspace → Atlas</a>
+        </div>
+      </div>
+    </div>
+    <div class="col">
+      <h4>Delayed · 1</h4>
+      <div class="task">
+        <b>Nightly skill extraction</b>
+        <div class="note">23:30 · autostart · retry 1 of 1</div>
+      </div>
+    </div>
+    <div class="col">
+      <h4>Done · 2</h4>
+      <div class="task">
+        <b>Atlas baseline</b>
+        <div class="note">09:12 · eval 47/50</div>
+      </div>
+      <div class="task">
+        <b>Review MR !218</b>
+        <div class="note">09:42 · diff accepted</div>
+      </div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:16px">
+    <div class="row"><h2>Launch rules for Analyst</h2><span class="badge b-info">one claim per run</span></div>
+    <div class="grid g3">
+      <div><div class="note">Priority</div><b>Running work is never preempted</b></div>
+      <div><div class="note">Dependencies</div><b>Ready cards have no unfinished upstream</b></div>
+      <div><div class="note">Limits</div><b>WIP 2 · 8 starts/day · 1 retry</b></div>
+    </div>
+    <div class="note">Autostart without chat applies to other eligible work. If a run is already claimed, attach instead of dispatching again. Compare runs stays open after handoff.</div>
+  </div>
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card">
+      <div class="row"><h2>Compare runs · card detail</h2><span class="badge b-info">P1</span></div>
+      <div class="grid g3">
+        <div><div class="note">Source</div><b>Daily comparison · 07:00</b></div>
+        <div><div class="note">Earliest start</div><b>10:18 · manual only</b></div>
+        <div><div class="note">Claim</div><b>Analyst only</b></div>
+      </div>
+      <div class="kv" style="margin-top:8px">
+        <div>Workspace</div><div><a href="24-workspace.html">Open in Workspace → Atlas</a></div>
+        <div>Dedupe</div><div class="mono">sch_07 + 20 Dec 07:00Z</div>
+        <div>Handoff</div><div>10:22 · approved version · card stays open</div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Recent Planner activity</h2>
+      <table>
+        <tr><th>Time</th><th>Event</th><th>Card</th></tr>
+        <tr><td>10:22</td><td>Handoff approved for Reviewer</td><td>Compare runs</td></tr>
+        <tr><td>10:19</td><td>Reviewer launched independently</td><td>Compare runs</td></tr>
+        <tr><td>10:18</td><td>Ana launched Analyst</td><td>Compare runs</td></tr>
+        <tr><td>07:00</td><td>Daily comparison created the private card</td><td>Compare runs</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="state-strip">
+    <div class="card"><b>Loading</b>Loading the private Planner for Analyst…</div>
+    <div class="card"><b>Empty</b>No Planner cards yet — add one or wait for Daily comparison.</div>
+    <div class="card"><b>Denied</b>403 — this Planner is private to Ana; team members see the Team board only.</div>
+    <div class="card"><b>Error</b>Planner store unavailable — autostart paused; no duplicate launch.</div>
+    <div class="card"><b>Recovery</b>Retry created one card; Compare runs was not started at 07:02.</div>
+  </div>
+</main>
+</div>
+</body>
+</html>

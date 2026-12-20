@@ -24,7 +24,7 @@ every company splits them differently; a company may merge several functions int
 | OpenID Connect discovery, authorization code flow, refresh | OpenID Connect Core 1.0 — adopt — https://openid.net/specs/openid-connect-core-1_0.html |
 | PostgreSQL 16+ (external or bundled) | PostgreSQL — adopt — https://www.postgresql.org/ |
 | pgvector (Hindsight database) | pgvector — adopt — https://github.com/pgvector/pgvector |
-| S3 API (versioning, pre-signed URLs, prefix policies) | Amazon S3 API — adopt — https://docs.aws.amazon.com/AmazonS3/latest/API/Welcome.html |
+| S3 API (versioning, version IDs, prefix policies) | Amazon S3 API — adopt — https://docs.aws.amazon.com/AmazonS3/latest/API/Welcome.html |
 | Egress proxy | Smokescreen — adopt — https://github.com/stripe/smokescreen (confirmed in 11.9) |
 | CA bundle injection into every component and pod | own, no reference |
 | Ports and permissions matrix, RACI | own, no reference |
@@ -43,7 +43,7 @@ infrastructure is zone Z7; model endpoints, MCP servers and the messenger are zo
    Hindsight pod for its own database) only. Agent pods, job pods and gateways never get a database
    credential ([04-planes-and-contracts.md](04-planes-and-contracts.md), rule 2).
 3. **Agent and job pods dial out, never in.** Nothing connects to an agent or job pod. They reach the
-   hub Runtime API, the gateways, the egress proxy and pre-signed object store URLs. Nothing else.
+   hub Runtime API, the gateways, and the egress proxy. Nothing else.
 4. **Upstream access goes through a gateway.** Model endpoints are reached only from model gateway
    pods. MCP servers are reached only from MCP gateway pods. Other outbound HTTP goes through the
    egress proxy with a host allow-list. The company firewall can therefore whitelist a few source
@@ -73,7 +73,7 @@ only rows marked with an asterisk (*), because the other paths stay inside one h
 
 | # | Source | Destination | Port | Protocol | Purpose | Who opens |
 |---|---|---|---|---|---|---|
-| N1* | user browsers (Z0) | ingress controller → hub `web` Service | 443 → 8080 | HTTPS (HTTP/1.1, HTTP/2, WebSocket) | web UI static assets, UI event socket (`/socket`), REST API `/api/v1`, OIDC callback `/auth/callback` | network team (firewall, load balancer), cluster team (ingress) |
+| N1* | user browsers (Z0) | ingress controller → hub `web` Service | 443 → 8080 | HTTPS (HTTP/1.1 or HTTP/2) | web UI static assets, unbuffered SSE event stream via Wisp/Mist, REST API `/api/v1`, OIDC callback `/auth/callback` | network team (firewall, load balancer), cluster team (ingress) |
 | N2* | external MCP clients, scripts (Z0) | same ingress → hub `web` | 443 → 8080 | HTTPS | API tokens and MCP access to the hub | network team |
 | N3* | Mattermost server (Z0/Z6) | same ingress → hub `web` | 443 → 8080 | HTTPS | outgoing webhooks and interactive actions (approval card buttons) at `/hooks/mattermost/*` | network team; messenger admin registers the URL |
 | N4* | company webhook senders (CI, ticketing) | same ingress → hub `web` | 443 → 8080 | HTTPS | task triggers of type `webhook` at `/hooks/tasks/*`, signed with a per-trigger secret | network team |
@@ -87,7 +87,7 @@ no external path to the Runtime API, the gateways or Hindsight.
 
 | # | Source | Destination | Port | Protocol | Purpose | Who opens |
 |---|---|---|---|---|---|---|
-| I1 | agent pod (`agent` container, Z3) | hub `runtime` Service (leader only) | 8443 | HTTPS, HTTP/2, NDJSON | Runtime API v1: register, turns, events, checkpoints, resume ([04-planes-and-contracts.md#45-runtime-api-v1](04-planes-and-contracts.md#45-runtime-api-v1)) | chart |
+| I1 | agent pod (`agent` container, Z3) | hub `runtime` Service (leader only) | 8443 | HTTPS, HTTP/2, NDJSON | Runtime API v1: scoped hub object transfers, register, turns, events, checkpoints, resume ([04-planes-and-contracts.md#45-runtime-api-v1](04-planes-and-contracts.md#45-runtime-api-v1)) | chart |
 | I2 | agent pod | model gateway Service | 4000 | HTTPS, OpenAI-compatible, SSE streaming | model calls with the turn token ([10-models-and-compute.md](10-models-and-compute.md)) | chart |
 | I3 | agent pod | MCP gateway Service | 8090 | HTTPS, MCP Streamable HTTP | tool calls with the turn token | chart |
 | I4 | agent pod and job pods | egress proxy Service | 4750 | HTTP `CONNECT` (TLS end to end) | all other outbound HTTP(S), filtered by host allow-list | chart |
@@ -96,7 +96,7 @@ no external path to the Runtime API, the gateways or Hindsight.
 | I7 | egress proxy | hub `internal` Service | 8444 | HTTPS, mTLS | allow-list pull per pod identity, denial audit | chart |
 | I8 | hub | Hindsight Service | 8888 | HTTP inside the namespace, mTLS when `hindsight.tls.enabled` | memory banks API; only the hub calls Hindsight ([08-memory-and-knowledge.md](08-memory-and-knowledge.md)) | chart |
 | I9 | hub (standby and leader) | hub pods | 8444 | HTTPS, mTLS | leader forwarding of admin requests; no Erlang distribution between replicas in v1, leadership is in PostgreSQL ([ADR-0026](../adr/0026-hub-leadership-sessions-epoch.md)) | chart |
-| I10 | job pod (`kumoren-compute`, Z5) | hub `runtime` Service | 8443 | HTTPS | job heartbeat and finish report with the job grant | chart (cross-namespace policy) |
+| I10 | job pod (`kumoren-compute`, Z5) | hub `runtime` Service | 8443 | HTTPS | scoped hub object transfers, job heartbeat and finish report with the job grant | chart (cross-namespace policy) |
 | I11 | job pod | model gateway Service | 4000 | HTTPS | model calls of a job, only if the spec asks for a model grant | chart |
 | I12 | bundled Keycloak (option) | its own database | 5432 | PostgreSQL over TLS | Keycloak state | chart, or database team if external |
 
@@ -114,12 +114,12 @@ can then allow agent pods to reach `runtime` and still deny them `web` admin end
 | O4* | hub pods | OIDC IdP (discovery, token, JWKS, userinfo) | 443 | HTTPS | login, refresh every `session.refreshMinutes`, `IdpStatus` (`oidc_refresh`) | identity team, network team |
 | O5 | hub pods | IdP admin API or company status bridge | 443 | HTTPS (mTLS for `http_webhook`) | `IdpStatus` adapters `keycloak_admin` or `http_webhook` ([05-identity-and-security.md](05-identity-and-security.md#56-idpstatus-adapter-and-the-background-start-check)) | identity team |
 | O6* | hub pods | S3 endpoint | 443 | HTTPS, S3 API | snapshots, artifacts, logs, uploads, skill bundles, knowledge Git store, replay journal, backups | storage team, network team |
-| O7* | agent pods, job pods | S3 endpoint | 443 | HTTPS, **pre-signed URLs only, one exact object and one method per URL** | exact-object uploads and source-independent exact-object reads; no prefix grant, no listing, no S3 credentials in pods; protected reads go through the hub download gate | storage team (endpoint reachable from the pod network), network team |
-| O8* | bundled CloudNativePG (option) | S3 endpoint | 443 | HTTPS | WAL archive and base backups | storage team |
+| O7 | agent and job pods | S3 endpoint | any | denied | use I1 or I10 even for uploads and public skill bundles | chart and network team |
+| O8 | bundled CloudNativePG backup and recovery clients | isolated hub backup listener | 8444 | HTTPS, mTLS | stream WAL and base backups; only the hub backup process reaches S3 via O6 | chart |
 | O9 | hub pods | KMS plugin endpoint | 443 or plugin port | HTTPS, mTLS where the KMS supports it | wrap and unwrap of data keys; the KEK never leaves the KMS | security team |
 | O10 | hub pods, gateways, Hindsight | company OTLP collector | 4317 (gRPC) or 4318 (HTTP) | OTLP over TLS | traces and metrics, only when `telemetry.otlp.endpoint` is set | monitoring team |
 | O11 | hub pods | company SIEM or log collector | per collector | HTTPS or syslog over TLS | audit export ([05-identity-and-security.md](05-identity-and-security.md)) | security team |
-| O12 | every pod | cluster DNS | 53 | UDP and TCP | name resolution; the only path a pod uses outside the gateways besides O7 | chart (allows kube-dns), cluster team |
+| O12 | every pod | cluster DNS | 53 | UDP and TCP | name resolution; no exception for object storage | chart (allows kube-dns), cluster team |
 | O13 | hub pods | Kubernetes API server | 443 (or 6443) | HTTPS | create and delete agent pods, PVCs and job objects in the two namespaces; nothing cluster-scoped | cluster team (RBAC, 11.10) |
 
 ### 11.3.4 Outbound to upstreams (Z6)
@@ -138,6 +138,7 @@ can then allow agent pods to reach `runtime` and still deny them `web` admin end
 
 | Source | Destination | Expected result | Proven by |
 |---|---|---|---|
+| agent pod, job pod | object store, including virtual-host aliases | direct and proxied paths denied; use the hub | `PO-NET-01`, `PO-OBJ-01` |
 | agent pod, job pod | PostgreSQL (any port) | connection refused or timed out | `PO-NET-01` |
 | agent pod, job pod | any model endpoint host directly | refused; only via model gateway | `PO-NET-01` with the first registered endpoint ([10-models-and-compute.md](10-models-and-compute.md)) |
 | agent pod, job pod | hub `web` admin endpoints and hub `internal` port | refused | `PO-NET-01` |
@@ -157,9 +158,8 @@ can then allow agent pods to reach `runtime` and still deny them `web` admin end
   (pooler and direct), the object store endpoint, the KMS plugin, every model endpoint host, the
   Mattermost server and every host on the egress allow-lists.
 - If the object store uses virtual-host-style addressing (`<bucket>.<endpoint>`), the wildcard
-  record for it. Otherwise set `objectStore.pathStyle: true`. Pre-signed URLs are signed for the
-  host name the pod will use, so that name must resolve the same way inside the pod network and
-  inside the hub (`PF-S3-03`).
+  record for it. Otherwise set `objectStore.pathStyle: true`. Verify DNS, TLS and request signing
+  from the hub including its preflight process (`PF-S3-03`), not from agent or job pods.
 
 **Rules.**
 
@@ -188,8 +188,8 @@ Kumoren operator owns putting it into the namespace.
 
 | Consumer | How the bundle is used |
 |---|---|
-| hub (Erlang/OTP) | concatenated with the system store at start; used by the HTTP clients (IdP, S3, KMS, Mattermost, `IdpStatus`) and by Postgrex (`sslmode=verify-full`) |
-| model gateway (Python) | mounted and set as `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` after concatenation with the system store; used for every endpoint whose `ca` is `bundle` |
+| hub (Gleam on BEAM/OTP) | concatenated with the system store at start; used by the HTTP clients (IdP, S3, KMS, Mattermost, `IdpStatus`) and by Postgrex (`sslmode=verify-full`) |
+| model gateway (separate upstream service) | mounted and set as `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` after concatenation with the system store; used for every endpoint whose `ca` is `bundle` |
 | MCP gateway, egress proxy | concatenated store mounted at the platform default path |
 | Hindsight | `sslrootcert` for its database; system store plus bundle for its HTTP clients |
 | agent pods (`agent` and `terminal`) | concatenated store mounted read-only at `/etc/ssl/certs/ca-certificates.crt`, plus `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, `GIT_SSL_CAINFO` set to it, so tools in `terminal` (pip, npm, git, curl) trust company hosts reached through the egress proxy |
@@ -283,13 +283,19 @@ are de-provisioned through status checks and short sessions, not through a direc
    committed transactions. On failover the hub reconnects. Leadership is re-acquired with a higher
    epoch ([ADR-0026](../adr/0026-hub-leadership-sessions-epoch.md)).
 7. `statement_timeout` and `idle_in_transaction_session_timeout` may be set by the company. The hub
-   sets its own per-session values and needs `idle_in_transaction_session_timeout` to be at least
+   sets its own per-session (direct) or transaction-local (pooled) values and needs `idle_in_transaction_session_timeout` to be at least
    60 s or unset.
 
+**Hub database boundary.** Gleam calls parameterized SQL through Ecto SQL/Postgrex, the sole
+hub database bridge. Domain writes and `Oban.insert` run in the same process and the same
+`Repo.transaction` on that pool; either failure rolls both back. Oban OSS uses prefix `oban`;
+Hindsight never participates. Use transaction-local settings behind a transaction pooler.
+
 **Bundled CloudNativePG (option).** Only with the operator and its CRDs installed by the cluster
-team in advance (cluster-admin step A6). The chart then contains `Cluster`, `Backup` and
-`ScheduledBackup` objects in the namespace only. The storage team provides the S3 location for its
-WAL archive (O8).
+team in advance (cluster-admin step A6). The chart contains `Cluster`, `Backup` and
+`ScheduledBackup` objects in the namespace only. O8 terminates at a hub backup process independent
+of the database being restored. It accepts authenticated cluster-bound backup streams, not
+arbitrary keys or S3 requests. Require this integration in the bundled profile (12.7).
 
 ## 11.8 Object storage
 
@@ -300,40 +306,54 @@ PostgreSQL. A separate bucket or location for backups is recommended (`backup.ta
 
 | Prefix | Contents | Written by | Read by |
 |---|---|---|---|
-| `snapshots/` | workspace and `home` archives ([ADR-0028](../adr/0028-workspace-snapshots-two-archives.md)) | agent pods via one-object pre-signed PUT | agent pods via hub download gate; direct exact-object GET only when source-independent |
-| `artifacts/` | job outputs and logs ([10-models-and-compute.md](10-models-and-compute.md)) | job pods via one-object pre-signed PUT | hub, agents and jobs via hub download gate; direct exact-object GET only when source-independent |
-| `inputs/` | job inputs staged by the hub | hub | jobs via hub download gate, or direct exact-object GET when source-independent |
-| `uploads/` | user uploads from web and messenger | hub | hub, agents via hub download gate; direct exact-object GET only when source-independent |
-| `skills/` | skill bundles | hub | agent pods via exact-object pre-signed GET (source-independent) |
+| `snapshots/` | workspace and `home` archives ([ADR-0028](../adr/0028-workspace-snapshots-two-archives.md)) | hub from agent stream | trusted hub filter; only a signed filtered view goes to the pod |
+| `artifacts/` | job outputs and logs ([10-models-and-compute.md](10-models-and-compute.md)) | hub from job stream | hub download gate |
+| `inputs/` | staged job inputs | hub | hub download gate |
+| `uploads/` | web and messenger uploads | hub | hub download gate |
+| `skills/` | non-executable skill data | hub | hub download gate |
 | `knowledge/` | Git store of governed pages | hub | hub |
-| `journal/` | replay journal for restore | hub | hub in restore |
-| `backup/` | WAL archive, base backups (bundled database) | database / hub | restore |
-| `kumoren-preflight/` | probe objects | preflight and postflight | the same, deleted at end |
+| `backup.target/journal/` | replay journal | hub, append only | hub restore |
+| `backup.target/` (default `backup/`) | WAL, base backups, Git bundles, configuration, drill reports | hub backup process | hub restore |
+| `kumoren-preflight/<run>/` | disposable objects | hub probe | hub probe, cleaned by version ID |
 
-**Credentials.** Only the hub (and bundled CloudNativePG for `backup/`) hold S3 credentials.
-`objectStore.credentialsSecret` holds one access key with `GetObject`, `PutObject`, `DeleteObject`,
-`ListBucket`, `GetBucketVersioning` and `AbortMultipartUpload`, limited to the bucket or prefix.
-Pods use direct storage only for exact-object uploads and source-independent exact-object reads;
-protected reads use the authenticated hub download gate (chapter 8), where a job presents the
-narrow `job:<job_id>` identity bound to the job, principal, purpose and object version. Each
-storage URL covers exactly one object key and one method, with a short lifetime (default 15 min, at
-most the job deadline); no URL lists, deletes or covers a prefix. A job grant that would require a
-bucket-wide or prefix-wide credential is not admissible. If the store cannot pre-sign multipart
-uploads for large outputs, the job's output limit is capped at the single-PUT size of the store and
-the job spec is refused above it.
+**The hub is the only S3 client.** This includes isolated hub-image processes for probes,
+backup, recovery and erasure. No S3 credentials, redirects or pre-signed URLs go to callers,
+including the installer, database pods and source-independent readers. The hub issues a scoped
+transfer handle for one method and object (default 15 minutes, never past the job deadline).
+Bind `job:<job_id>` to principal, purpose and object version. Recheck authority and source ACLs
+before the first byte of each GET, range and retry; a handle never overrides revocation. The hub
+limits uploads, verifies digests and aborts incomplete multipart writes. Reject outputs above
+the store's single-PUT limit if multipart upload is unavailable. No caller can list or delete keys.
+
+**Storage policy.** Use separate identities and workloads. Scope object actions to the named
+bucket and object paths, `ListBucket` and `ListBucketVersions` to the bucket with an enforced
+prefix condition, and `GetBucketVersioning` to the bucket itself. Repeat for a separate backup
+target. Do not mount maintenance credentials in the serving hub or let its service account read
+or mount them indirectly; enforce workload and Secret isolation by admission policy or separate
+namespaces. Audit each maintenance run and expire its credentials when it ends.
+
+| Hub identity | Maximum permissions | Resource boundary |
+|---|---|---|
+| Serving | `GetObject`, `PutObject`, `DeleteObject`, `AbortMultipartUpload`, `ListBucket` | installation data prefixes above, excluding backup and probes; ordinary delete creates a marker, never erases history |
+| Backup writer | `PutObject`, `AbortMultipartUpload` | fresh keys under `backup.target` only, including journal; no overwrite, read or delete |
+| Restore | `ListBucketVersions`, `GetObjectVersion` | read-only, approved source prefixes and backup set; no writes to the source |
+| Purge | `ListBucketVersions`, `DeleteObjectVersion` | approved erasure prefixes and exact target keys only; never backup, journal or unrelated tenants; no content read |
+| Installation probe | `GetBucketVersioning`, `ListBucket`, `PutObject`, `GetObject`, `DeleteObject`, `AbortMultipartUpload`, `ListBucketVersions`, `GetObjectVersion`, `DeleteObjectVersion` | versioning check per bucket; all other actions only under a unique probe prefix outside live data and retention locks (12.6) |
+
+Restored data is written under the destination hub identity. A drill uses an isolated copy for
+purge tests and can write only its own report at the source backup target. Production policies
+must pass a separate scope check; a probe credential is not evidence of another role's rights.
 
 **Requirements.**
 
-1. Versioning on the bucket (`PF-S3-02`). It is required in the `production` preset and a warning in
-   `pilot`. Versioning is what makes a deleted snapshot recoverable and a restore drill honest.
+1. Require versioning for production and pilot (`PF-S3-02`); only a disposable trial can warn
+   on disabled versioning. Never claim historical recovery or verified purge for that exception.
 2. A lifecycle rule that expires non-current versions after `backup.retention`. The storage team
    applies it. Kumoren reports a mismatch but does not change bucket lifecycle.
 3. Server-side encryption by the store is welcome but not relied upon. Vault data is already
    encrypted by envelope keys before it reaches PostgreSQL or the store.
-4. The endpoint is reachable from the pod network for pre-signed URLs (O7) with the same host name
-   the hub signs for. Pods behind the egress proxy reach the store **directly**: pre-signed URLs are
-   not routed through the proxy because the proxy would see only the host, not the scope. The
-   NetworkPolicy allows the store's address range on 443 only.
+4. Permit O6 only from the appropriate hub workloads. Deny agent and job pods direct access,
+   including virtual-host aliases, and exclude the store from all proxy allow-lists (`PO-OBJ-01`).
 5. Object lock or WORM mode is optional. If the company uses it for `backup/`, the retention set in
    the store must be at least `backup.retention`.
 
@@ -361,7 +381,7 @@ the denial and can report it. There is no "learning mode" in the company profile
 **What the company network team does.** It allows outbound 443 from the egress proxy pods' source
 addresses to the hosts on the platform list, or to its own upstream proxy (U5). It also allows
 outbound 443 from the model gateway pods to model endpoints and from the MCP gateway pods to tool
-servers. Every other pod's outbound traffic, except DNS and the object store, can be denied at the
+servers. Every other pod's outbound traffic, except DNS and the explicit flows in 11.3, can be denied at the
 company firewall. Node pools and NetworkPolicies make the gateway pods' source addresses stable:
 either dedicated egress nodes, or an egress gateway feature of the CNI. The cluster team picks one
 and writes it into the handover sheet.
@@ -377,12 +397,18 @@ endpoints are internal. The project's domains are never contacted (`telemetry.ou
 | Identity | Scope | Rights | Created by |
 |---|---|---|---|
 | installer (human or CI) | namespaces `kumoren`, `kumoren-compute` | built-in `admin` ClusterRole bound by a **RoleBinding** in each namespace | cluster team (A2) |
-| `kumoren-preflight` service account | release namespace | get named external Secrets and CA ConfigMap, get/patch the precreated check report only (12.6) | cluster team (A2) |
-| `kumoren-hub` service account | `kumoren` | Role: `pods`, `persistentvolumeclaims`, `secrets` (own labels), `configmaps`, `services`, `events` — create, get, list, watch, delete; `pods/log` get | chart |
-| `kumoren-hub` service account | `kumoren-compute` | Role: `jobs.batch`, `pods`, `pods/log`, `configmaps` (CA copy), `secrets` (job grants) — create, get, list, watch, delete | chart |
+| `kumoren-preflight` service account | release namespace | get named external probe Secrets (for S3, only the probe identity) and CA ConfigMap, get/patch the precreated check report only (12.6) | cluster team (A2b) |
+| `kumoren-hub` service account | `kumoren` | Role: `pods`, `persistentvolumeclaims`, `configmaps`, `services`, `events` — create, get, list, watch, delete; `pods/log` get | chart |
+| `kumoren-hub` service account | `kumoren-compute` | Role: `jobs.batch`, `pods`, `configmaps` (CA copy) — create, get, list, watch, delete; `pods/log` get; `secrets` (job grants) create only, owner-reference cleanup | chart |
 | model gateway, MCP gateway, egress proxy, web, Hindsight | `kumoren` | no Kubernetes API rights; `automountServiceAccountToken: false` | chart |
 | agent pods, job pods | own namespace | none; `automountServiceAccountToken: false` | hub |
 | cluster administrator | cluster | everything in the cluster-admin step (A1–A8) | company |
+
+Grant `create` for per-pod bootstrap Secrets, with owner-reference cleanup. Restrict their type,
+owner and permitted mounts by admission policy. No Secret list/watch: Kubernetes RBAC does not
+filter Secrets by label. Isolate the probe, backup, restore and purge service accounts from
+serving workloads; deny impersonation and creation of pods using those identities or their
+Secrets by the serving account. Project only the matching credential into each hub workload.
 
 **The cluster-scoped limitation (review B12).** A namespace `Role` can only grant rights on
 namespaced resources. `StorageClass` and `RuntimeClass` are cluster-scoped objects. Neither the
@@ -421,7 +447,7 @@ dropped, seccomp `RuntimeDefault`. Bundled Keycloak and CloudNativePG pods pass 
 |---|---|---|---|
 | IdP client secret | identity team issues, operator stores | `Secret` named in `idp.clientSecretRef` | hub only |
 | Database passwords | database team | `Secret`s named in values | hub, Hindsight, Keycloak, each its own |
-| S3 access key | storage team | `objectStore.credentialsSecret` | hub (and bundled CloudNativePG) |
+| S3 identities | storage team | separate references in `objectStore` (12.5); no shared key | corresponding hub workload only (11.8) |
 | KMS key (KEK) | security team | company KMS; the hub gets wrap and unwrap only | data keys, wrapped |
 | Model provider keys | endpoint owner, entered by operator | model gateway secret | model gateway only |
 | Mattermost bot token | messenger admin | `channels.mattermost.botTokenSecret`, moved into the vault at first start | hub |
@@ -450,7 +476,7 @@ lead" appears only where a decision changes users' work.
 | 9 | Company status bridge (`http_webhook`), if chosen | — | R, A | — | — | — | C | C | — |
 | 10 | Databases, roles, extensions, TLS, connection limits | C | — | R, A | — | — | C | C | — |
 | 11 | PITR, WAL archiving, database restore | — | — | R, A | C | — | I | C | — |
-| 12 | Bucket, versioning, lifecycle, access key | — | — | — | R, A | — | C | C | — |
+| 12 | Bucket, versioning, lifecycle, scoped identities | — | — | — | R, A | — | C | C | — |
 | 13 | KMS key, wrap/unwrap grant | — | — | — | — | — | R, A | C | — |
 | 14 | Namespaces, RoleBindings, ResourceQuota, Pod Security labels (A1–A3) | — | — | — | — | R, A | C | C | — |
 | 15 | StorageClass and RuntimeClass names, GPU nodes (A4, A5, A8) | — | — | — | C | R, A | C | I | — |
@@ -494,7 +520,7 @@ into the company's configuration repository). Each field has an owner from 11.12
 | CA bundle ConfigMap and its fingerprint list | `company-ca`, two roots | security |
 | IdP issuer, client id, admin group, auditor group, test principal, adapter | `https://id.example.internal/realms/main` | identity |
 | Database endpoints (pooler, direct), database names, PITR confirmation | `pg-rw.example.internal:5432` | database |
-| Bucket, endpoint, path style, versioning, lifecycle retention, backup location | `kumoren-prod`, `backup.example.internal` | storage |
+| Bucket, endpoint, path style, versioning, lifecycle retention, backup location, role and prefix mappings | `kumoren-prod`, `backup.example.internal` | storage |
 | KMS endpoint and key id | `kms.example.internal`, `kumoren-kek` | security |
 | StorageClass, RuntimeClasses, GPU node labels | `fast-ssd`, `gvisor` | cluster |
 | Platform egress allow-list | package mirror, Git server | security, operator |
@@ -536,9 +562,9 @@ What users see and what Kumoren does when a Z7 dependency fails. Error codes are
 6. A wrong `storage.className` or `runtime.runtimeClassName` fails postflight with a message that
    names the class, within the check timeout.
 7. Agent and job pods have no S3 credentials, no database credentials and no provider keys. A scan
-   of their environment and mounted files finds none. A pre-signed URL works only for its one
-   object key and one method; it cannot list, delete or read another key, and no job receives a
-   bucket or prefix grant.
+   of their environment and mounted files finds none. Direct and proxied S3 paths fail; hub
+   handles cannot list, delete, change method or address another key. The serving identity cannot
+   list, read or delete historical versions. Probe the role boundaries of 11.8 independently.
 8. A protected input, workspace snapshot, artifact or log read through the hub with a
    `job:<job_id>` identity succeeds only for the bound object version, purpose and principal; the
    same identity against another object or after revocation receives zero bytes. A direct S3 URL

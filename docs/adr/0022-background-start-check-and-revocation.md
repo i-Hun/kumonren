@@ -22,7 +22,7 @@ answer for them. When that person leaves, the agent must not run on rights nobod
 1. **Short sessions.** Browser sessions refresh through OIDC every 15 minutes (setting), with an
    idle limit of 30 minutes and an absolute limit of 10 hours. Each refresh re-reads status and
    groups. A refresh token rejected by the IdP ends the session at once.
-2. **`IdpStatus` adapter** (own, no reference). This is an Elixir behaviour with
+2. **`IdpStatus` adapter** (own, no reference). This is a typed Gleam interface with
    `status(iss, sub)`, returning active with groups, disabled, not found or error, and `health()`.
    v1 ships `oidc_refresh`, `keycloak_admin` and `http_webhook`. Results are cached for at most
    300 s (default 60 s), and the cache is dropped on any revocation event.

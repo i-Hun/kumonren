@@ -14,12 +14,12 @@ and the **narrowable resource selector** of a tool that uses team credentials
 | Building block | Provenance | What we take / write |
 |---|---|---|
 | Registry resource model (namespace + type + name, immutable versions, movable labels, draft → review → publish) | idea — https://github.com/alibaba/nacos/blob/develop/specs/en/ai/ai-resource-model-spec.md | the model only; the registry is a hub module over PostgreSQL ([ADR-0016](../adr/0016-registry-in-hub-postgres.md)) |
-| Registry module, resolver, label moves, eval gate, canary guard | own, no reference | hub module `Kumoren.Registry` |
+| Registry module, resolver, label moves, eval gate, canary guard | own, no reference | hub module `kumoren/registry` |
 | MCP Registry `server.json` | idea — https://github.com/modelcontextprotocol/registry | import/export format of MCP server records; our own parser and writer |
 | Model Context Protocol (Streamable HTTP, `tools/list`, `tools/call`) | adopt — https://modelcontextprotocol.io/specification | the protocol, unmodified |
 | agentgateway (MCP gateway) | adopt — https://github.com/agentgateway/agentgateway | configuration only: JWT provider (hub JWKS), MCP routes, MCP authorization rules on turn token claims, external authorization callout to the hub; no second policy |
-| MCP hub: vault, catalog, `search → describe → call`, selector enforcement, output truncation | own, no reference | hub module `Kumoren.McpHub` ([ADR-0006](../adr/0006-mcp-hub.md)) |
-| Hermes skills format (`SKILL.md` directory) | adopt — https://github.com/NousResearch/hermes-agent | the skill directory layout Hermes loads; `kumoren-runtime` installs bundles into the Hermes skills directory |
+| MCP hub: vault, catalog, `search → describe → call`, selector enforcement, output truncation | own, no reference | hub module `kumoren/mcp_hub` ([ADR-0006](../adr/0006-mcp-hub.md)) |
+| Skill data bundle (`SKILL.md` directory) | own; [Hermes](https://github.com/NousResearch/hermes-agent) is a historical format reference only | the Engine reads validated instructions and resources as data |
 | DSSE signature envelope | adopt — https://github.com/secure-systems-lab/dsse | envelope format of bundle signatures; our signer and verifier |
 | Sigstore cosign (publisher-side signing tool, key-based mode) | adopt — https://github.com/sigstore/cosign | optional tool for publishers and CI; not shipped in Kumoren images; keyless mode not used in v1 |
 | OCI distribution specification | adopt — https://github.com/opencontainers/distribution-spec | optional bundle source for imported skills and air-gapped mirrors |
@@ -62,16 +62,16 @@ move is an audit event and is the only rollback mechanism.
 
 ### 9.2.2 Skill payload
 
-A skill version is a bundle: the `SKILL.md` directory Hermes loads, plus an optional `evals/`
+A skill version is a bundle: the `SKILL.md` directory the Engine reads, plus an optional `evals/`
 folder and a manifest `kumoren-skill.json`.
 
 | Manifest field | Meaning |
 |---|---|
 | `files` | list of `path`, `sha256`, `size`; nothing outside the list is installed |
 | `requires_tools` | list of `(mcp_server name, tool name, minimum scope)` the skill expects; resolution warns if the agent's tool profile lacks one |
-| `requires_runtime` | minimum `kumoren-runtime` protocol version |
+| `requires_runtime` | minimum Engine protocol version |
 | `evals` | path of the eval suite and the gate `threshold` (number of passing cases) |
-| `executable` | `false` by default; `true` only if the skill ships scripts. Scripts run only in the `terminal` container ([chapter 6](06-hermes-lifecycle.md)) |
+| `executable` | must be `false`; reject `true`, scripts, binaries, executable modes, hooks and plugins at ingestion and restore ([chapter 6](06-hermes-lifecycle.md)) |
 | `max_size_bytes` | ≤ 5 MiB per bundle (setting `registry.maxSkillBytes`) |
 
 ### 9.2.3 MCP server payload and tool entries
@@ -118,8 +118,8 @@ how a tool declares it.
 
 | Class | Declaration requirements | Registry check at publish |
 |---|---|---|
-| `keyed` | `operation_key_carrier` names where the upstream reads an idempotency key (for example the header `Idempotency-Key`, or the argument `/client_reference`) | the eval suite of the server version must contain a duplicate-call case that proves one effect |
-| `natural` | none beyond the declaration | the tool's schema must not contain a create-style operation without a caller-chosen id; reviewer confirmation recorded |
+| `keyed` | `operation_key_carrier` names where the upstream reads an idempotency key (for example the header `Idempotency-Key`, or the argument `/client_reference`) and a documented deduplication window | the eval suite of the server version must contain a duplicate-call case that proves one effect |
+| `natural` | document the repeat-safe preconditions | the tool's schema must not contain a create-style operation without a caller-chosen id; reviewer confirmation recorded |
 | `reconcilable` | `operation_key_carrier` and `reconcile_probe` | the probe tool must exist in the same server version, be `mutating: false`, and the eval suite must contain a lost-response case |
 | `none` | none | none; the tool is allowed, and every unknown outcome goes to a human |
 
@@ -226,12 +226,17 @@ Who may publish:
 | platform | platform admins | platform admin | platform admin |
 
 Verification checks the following. Every manifest file is present with the listed digest. No file
-is outside the list and no symlink points outside the bundle. The size limit holds. `SKILL.md`
+is outside the list and only regular data files and directories under normalized relative paths are allowed. The size limit holds. `SKILL.md`
 parses as front matter plus body. `requires_tools` names registered servers. Tool entries of an
 `mcp_server` version are consistent with the live server's `tools/list` (schema digests equal).
 The `source_signature` is valid when required (9.6). A version that fails any check becomes
 `rejected` with the reason. Its digest is remembered, so the same content cannot be re-uploaded
 as a new version without changes.
+
+Use a positive allow-list of data formats. A signature authenticates bytes, not authority.
+Skill text cannot grant tools, override policy, configure the runtime or trigger an update.
+Neither container may execute a bundle resource, including via an interpreter. The model may
+choose instructions as context; any proposed action still takes the normal tool path.
 
 ## 9.6 Signing
 
@@ -246,17 +251,17 @@ Two signatures are involved, both in DSSE envelopes with ECDSA P-256 keys.
 2. **Registry signature (installation).** The hub signs the canonical manifest of every version it
    moves to `candidate` or `published`, using the installation's registry key. That key is wrapped
    by the platform KMS key and rotated like the turn-token keys ([chapter 13](13-operations-and-recovery.md)).
-   The `restore` init container and `kumoren-runtime` verify the registry signature and every file
-   digest before installing a bundle into the Hermes skills directory. A bundle that fails is not
+   The `restore` init container and the Engine verify the registry signature and every file
+   digest before installing a bundle into the `KUMOREN_HOME/skills/` data directory. A bundle that fails is not
    installed, the wake fails with `wake_failed` and the reason `bundle_signature_invalid`, and the
-   agent keeps its last good bundle on retry.
+   agent keeps its last good bundle on retry only while it remains authorized and verified.
 
 Keyless signing (transparency log, short-lived certificates) is not used in v1 because offline
 installs must verify without external services.
 
 ## 9.7 Eval gate
 
-- A skill's `evals/` folder holds cases (input, expected behaviour, checker) and a threshold. A
+- A skill's `evals/` folder holds cases (input, expected behaviour, declarative checker ID from a built-in allow-list) and a threshold. A
   server version's eval suite holds the duplicate-call, lost-response and selector cases required
   by 9.3.
 - The gate runs as an eval job on the compute plane with the model and tool profile of a reference
@@ -316,26 +321,34 @@ token are invisible, and destructive tools are absent unless the profile enabled
    marks taint when `untrusted_output` is set.
 4. An audit event is appended (`POST /internal/v1/audit:append`).
 
-**Mutating call.** Exactly one effectful call is allowed per invocation. The trusted wrapper yields
-at the checkpoint **before** the gateway dispatches; after approval, the gateway executes the one
-bound operation:
+**Mutating call.** At most one effectful call is allowed per Engine invocation. Validate the
+entire plan before fan-out. The gateway checks the bound operation; when approval is required,
+the Engine yields before dispatch and the hub schedules the gateway only after a valid decision:
 
 1. As read step 1.
 2. The MCP gateway, through its mandatory callout, calls `POST /internal/v1/mutations:authorize` with the turn token, `operation_key`,
-   `params_hash`, action and resource (server, tool, narrowed selector values), and `approval_id`
+   `params_hash`, `request_version`, `attempt_id`, action and resource (server, tool, narrowed selector values), and `approval_id`
    only when the gateway is executing an operation resumed from an approved `pending_approval`.
-   The answer is `allow` with a `mutation_grant` (30 s, bound to key and hash),
+   The answer is `allow` with a `mutation_grant` (30 s, bound to attempt, epochs, key, version and hash),
    `approval_required` (the runtime creates a `pending_approval` checkpoint,
    [chapter 5](05-identity-and-security.md)), or a denial (`forbidden`, `stale_epoch`,
    `principal_revoked`, `approval_stale`, `operation_key_conflict`). The runtime never presents an
    approval or executes an approved call.
-3. With a grant, the gateway obtains the bound credential from the hub, places the operation key
+3. With a grant, the gateway claims dispatch online via `credentials:materialize` (§4.12), obtains any bound credential, places the operation key
    at `operation_key_carrier`, adds `Kumoren-Selector` if the mode is `server`, and dispatches.
 4. The outcome is reported with `POST /internal/v1/operations/{operation_key}:result`. On timeout or
-   a lost response the outcome is `unknown`, and the class decides what happens next
+   a lost response the outcome is `unknown`, and the class determines retry safety, never authority
    ([chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome)). A continuation
-   receives that recorded outcome; it never re-enters the mutating path or executes the operation
+   receives only a final recorded outcome; it never re-enters the mutating path or executes the operation
    again.
+
+Never send twice under one grant. Disable automatic transport retries. A worker redelivery,
+pre-send leader loss after authorization or lost response cannot revive `once`. A safe retry
+uses the original key and immutable arguments, a new attempt and fresh approval after `once`,
+or a current recheck of the existing session or managed grant. Always reauthorize online.
+`reconcilable` and `none` cannot be repeated while unknown. For `keyed` verify the receiver's
+retention window; for `natural` verify the unchanged preconditions. Apply §4.14 attempt limits
+across failovers. Retain full results separately; reauthorize every page before disclosure.
 
 **External MCP clients** (IDEs, coding agents) connect by URL with a token from the client
 registered once in the company IdP or a personal access token issued by the hub. The hub exchanges
@@ -373,7 +386,7 @@ All endpoints follow [chapter 4](04-planes-and-contracts.md#44-conventions-share
 |---|---|---|---|
 | `GET /api/v1/skills?scope=&q=&after=` | member | list skills visible to the caller | — |
 | `GET /api/v1/skills/{resource_id}` | member | resource with versions, labels, pinned-by count | `not_found` |
-| `POST /api/v1/skills/{resource_id}/versions` | uploader | create a `draft` from an upload (pre-signed object URL) or an `oci://` reference | `invalid_request`, `payload_too_large`, `forbidden` |
+| `POST /api/v1/skills/{resource_id}/versions` | uploader | create a `draft` from an upload (authenticated hub stream) or an `oci://` reference | `invalid_request`, `payload_too_large`, `forbidden` |
 | `POST /api/v1/skills/{resource_id}/versions/{version}:verify` | uploader | run verification and the eval gate | `signature_invalid`, `invalid_request` |
 | `GET /api/v1/skills/{resource_id}/versions/{version}/eval` | member | eval gate report | `not_found` |
 | `POST /api/v1/skills/{resource_id}/versions/{version}:label` | team admin, platform admin | move `default` or `canary` (`label`, `cohort_percent`, `guard`, `expected_version`) | `eval_gate_not_passed`, `precondition_failed`, `forbidden` |
@@ -487,8 +500,13 @@ reconnect the scope is restored and the status says that the next turn includes 
     artifact.
 13. Import and export of `server.json` round-trip without loss of the Kumoren fields under `_meta`.
 14. A resuming runtime cannot present an approval or execute an approved call; the gateway executes
-    it exactly once, records the outcome, and the continuation consumes that result. A parallel or
+    at most one send per authorized attempt, records the outcome, and the continuation consumes that result. A parallel or
     mixed effectful batch is refused before dispatch.
+
+15. A signed bundle with an executable, an interpreter entry point or an executable eval checker
+    fails verification; inert instructions cannot change permissions, config or runtime code.
+16. Lose a keyed response after consuming `once`: one send before renewed approval, two total
+    after renewal and one effect. An expired grant or inconclusive non-idempotent probe stops sends.
 
 ## 9.15 Decision records
 

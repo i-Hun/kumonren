@@ -1,5 +1,7 @@
 # Can unchanged Hermes suspend a tool call and resume it elsewhere?
 
+**Archived comparison only.** The adapter proposal and chapter references below belong to the superseded design. [ADR-0014](../adr/0014-agent-runtime-hermes-python.md) mandates the native Gleam Engine; no Hermes integration ships or gates release.
+
 **Verdict: partial.** Do not treat the native pause/resume assumption in chapters 4, 6 and 10 as binding. The tested release can persist an unanswered call, expose its arguments before execution and consume an externally supplied result **as history for a new turn**. Those are useful building blocks, not a durable paused invocation, an execution fence or a model policy. Chapter 6 specifies the adapter obligations that follow from these results.
 
 Scope: spec revision `d6342ef5`, README §6 question 2 and chapter 6. Tested [NousResearch/hermes-agent v1.0.0](https://github.com/NousResearch/hermes-agent/tree/2e0157dd930767521e3f9ed1a7f61a7b59a0576d), not a moving branch. The upstream remote advertised annotated tag object `c53eb4ed1981d8343aa7f64dbdf2444b3628a7a1`; its peeled commit, local HEAD and `git get-tar-commit-id` all returned `2e0157dd930767521e3f9ed1a7f61a7b59a0576d`. The commit was also reachable from the local tracking ref for upstream main. This checks Git identity, not a signature. Hermes ran from the `git archive HEAD` export, not from the checkout.

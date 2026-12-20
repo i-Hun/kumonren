@@ -5,11 +5,11 @@ Status: proposed (December 2026); revised 20 December 2026 for the agent pod
 
 ## Decision
 - **Light commands** (file edits, `git`, search, short scripts) run in the
-  `terminal` container of the user's agent pod: the same pod as Hermes but a
+  `terminal` container of the user's agent pod: the same pod as Kumoren Engine but a
   separate container without the turn token, non-root, read-only root file
-  system except the workspace, no capabilities, seccomp `RuntimeDefault`, small
+  system except shared `/work` and dedicated scratch space, no capabilities, seccomp `RuntimeDefault`, small
   CPU/RAM limit and a per-command timeout.
-- **Heavy work and headless browsers** run as jobs or interactive sessions on
+- **Heavy work and headless browsers** run as jobs (interactive sessions later) on
   the compute plane (ADR-0013) in the same kind of hardened container.
 - Egress everywhere is default-deny through the egress proxy with a domain
   allow-list. gVisor/Kata via `runtimeClassName` when the cluster already

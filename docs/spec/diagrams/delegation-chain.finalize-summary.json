@@ -6,14 +6,14 @@
   "type": "workflow",
   "quality": "showcase",
   "specification": {
-    "path": "/home/hun/repos/kumoren/docs/spec/diagrams/delegation-chain.archify.json",
-    "sha256": "3d93bf7a4cf2e43331d82e0f94c8cd0db07f17397855a3f5114f44c227a82f92",
-    "bytes": 4375
+    "path": "delegation-chain.archify.json",
+    "sha256": "3c2a471b21f16b332b314ed48e469f0b8b2070dfceffe11f4bc2360fc1637378",
+    "bytes": 4386
   },
   "artifact": {
-    "path": "/home/hun/repos/kumoren/docs/spec/diagrams/delegation-chain.html",
-    "sha256": "4895356148c02158e3a0637329d697f869d5fd22df485534424270584e15bf7c",
-    "bytes": 953499
+    "path": "delegation-chain.html",
+    "sha256": "be4df0f634e643e29520c392196178d755d7f84caf82adccba1a8d21b9d4e2d4",
+    "bytes": 953532
   },
   "gates": {
     "validate": "pass",
@@ -28,9 +28,9 @@
     "truncated": false
   },
   "evidence": {
-    "receipt": "/home/hun/repos/kumoren/docs/spec/diagrams/delegation-chain.finalize.json",
-    "summaryReceipt": "/home/hun/repos/kumoren/docs/spec/diagrams/delegation-chain.finalize-summary.json",
-    "browserCheckReceipt": "/home/hun/repos/kumoren/docs/spec/diagrams/delegation-chain.browser-check.json"
+    "receipt": "delegation-chain.finalize.json",
+    "summaryReceipt": "delegation-chain.finalize-summary.json",
+    "browserCheckReceipt": "delegation-chain.browser-check.json"
   },
   "update": {
     "status": "update_available",
@@ -46,7 +46,7 @@
     "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
   },
   "visualReview": "not-requested",
-  "durationMs": 4011,
+  "durationMs": 4300,
   "browserCheck": {
     "requested": true,
     "ran": true

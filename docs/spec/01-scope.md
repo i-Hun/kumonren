@@ -1,5 +1,18 @@
 # 1. Purpose, glossary and v1 boundaries
 
+[Agent Planner, Schedules, Kumoren Workspace and Team board](19-workspace.md)
+answer different questions: one agent’s private queue, all authorized crons, parallel
+project sessions and shared assignments respectively. Workspace opens through the Hub;
+it is neither a filesystem nor a second scheduler. [Orca](https://orca.dev/) informs
+session UX only; Multica informs the Team board only.
+
+[ADR-0038](../adr/0038-module-contracts.md) governs both planes. Each bounded context
+owns its data. Organize changes by scenario (vertical slices), call only public typed
+Gleam contracts or versioned events, and keep SDKs behind local ports where dependencies
+vary. Never import another context’s implementation or query its tables. MemoryPort
+uses Hindsight first; model and compute adapters are replaceable under the same tests.
+No shared business layer, cyclic imports, per-module database or microservice requirement.
+
 Purpose. This chapter states what Kumoren is, for whom, and where version 1
 stops. It fixes the vocabulary that every other chapter uses, lists the owner
 decisions of 20 December 2026 as binding requirements, and names every
@@ -12,8 +25,8 @@ that chapter, not an extension of scope.
 
 Kumoren is a fully open-source (Apache-2.0) platform that gives every employee
 of a company a personal AI agent with memory, and gives teams shared agents, on
-the company's own infrastructure. The agent itself is upstream Hermes Agent
-(Python); Kumoren is the platform around it: identity, access, sessions,
+the company's own infrastructure. The hub and the sole agent implementation,
+Kumoren Engine, are separate Gleam/BEAM OTP releases from v1. The hub owns identity, sessions,
 memory governance, tools, models, compute, audit and installation.
 
 - **Target installation:** one company of about 1,000 employees on its own
@@ -42,8 +55,8 @@ memory governance, tools, models, compute, audit and installation.
 Provenance per [ADR-0035](../adr/0035-provenance-modes.md); the full table is
 in [chapter 3](03-components.md#32-full-provenance-table).
 
-- Hermes Agent — adopt — https://github.com/NousResearch/hermes-agent
-- `kumoren-runtime`, hub modules, `Authorizer`, executors — own, no reference
+- Hermes Agent (historical functional reference only) — idea — https://github.com/NousResearch/hermes-agent
+- Kumoren Engine (`kumoren-runtime`), hub modules, `Authorizer`, executors — own, no reference
 - Hindsight — adopt — https://github.com/vectorize-io/hindsight
 - LiteLLM (MIT core, with our hook) — adopt+extend — https://github.com/BerriAI/litellm
 - agentgateway — adopt — https://github.com/agentgateway/agentgateway
@@ -74,8 +87,10 @@ existing self-built agent hub; the pilot messenger is the company's Mattermost
 2. **No mandatory closed or cloud service.** Every dependency has a
    self-hosted default and is replaceable. No telemetry to anyone by default;
    update checks off.
-3. **Hermes stays Hermes.** Kumoren runs upstream Hermes unchanged in a pod per
-   agent with a persistent `HERMES_HOME`; changes go upstream first
+3. **One engine.** Kumoren Engine runs in a pod per agent. The model chooses
+   strategy and working context; the platform keeps full results separately under
+   ACLs, immutable audit, budgets, approvals and durable checkpoints. There is no
+   external engine adapter, third-party hook or plugin loader, fork or self-update
    ([ADR-0014](../adr/0014-agent-runtime-hermes-python.md)).
 4. **The hub decides, gateways enforce.** All access decisions are made by the
    `Authorizer` in the hub; the model gateway, the MCP gateway and the memory
@@ -97,11 +112,11 @@ it to this table through the integrator, not locally.
 
 | Term | Definition |
 |---|---|
-| hub | The control plane: one Elixir release (Phoenix API and channels, Ecto, Oban) on PostgreSQL; the web UI is the separate SPA `kumoren-ui` (Vue 3, Nuxt, Pinia) that owns identity, teams, sessions, scheduling, registry, task workspace, quotas, usage, audit and runtime rollout. One active replica plus a standby in v1. |
+| hub | The Gleam/BEAM control plane (Wisp/Mist HTTP and SSE, `gleam_otp`, PostgreSQL, Oban OSS). It owns identity, teams, sessions, scheduling, registry, task workspace, quotas, usage, audit and runtime rollout. One active replica plus a standby in v1; `kumoren-ui` is a separate Vue 3/Nuxt/Pinia SPA. |
 | agent pod | The Kubernetes pod (or host container set in single-node mode) of one agent. Created by the hub on wake, stopped on sleep. |
-| `agent` container | The container in the agent pod that runs Hermes and `kumoren-runtime`, holds the private `HERMES_HOME` and the turn token. |
-| `terminal` container | The container in the agent pod that runs light shell commands. It has no turn token, sees only the shared data volume and cannot write Hermes configuration, hooks, plugins or skills ([chapter 6](06-hermes-lifecycle.md)). |
-| `kumoren-runtime` | Our thin Python package next to Hermes: channel adapter, configuration toward the gateways, terminal backend, memory provider, `compute` tools. |
+| `agent` container | The container in the agent pod that runs Kumoren Engine, holds the private `KUMOREN_HOME=/home/agent/.kumoren` and the turn token. |
+| `terminal` container | The container in the agent pod that runs light shell commands. It has no turn token, sees only the shared data volume and cannot write engine configuration or skills ([chapter 6](06-hermes-lifecycle.md)). |
+| `kumoren-runtime` | Repository for Kumoren Engine, its Runtime API client, gateway clients, terminal backend, memory and `compute` tools. `config.yaml` is trusted and read-only; skills are data, never executable; `state.db` is a disposable local SQLite cache, not recovery state. |
 | compute plane | Where jobs run, separate from the agent pods. |
 | executor | A module of the hub release that runs jobs: `kubernetes` (cluster mode) or `local` (rootless Podman on one machine). Not a separate runner process in v1. |
 | job | A unit of heavy work described by the spec `kumoren.dev/job/v1`, queued in Oban and run by an executor. |
@@ -109,7 +124,8 @@ it to this table through the integrator, not locally.
 | turn token | A JWT valid 1–5 minutes, minted by the hub per turn (and per delegation hop), carrying agent subject, user actor, teams, tool scopes, model policy, memory banks and the hub epoch. |
 | checkpoint | The durable pause point of a turn: `pending_approval` (waiting for a human), `pending_job` (waiting for a job), `pending_call` (waiting for a delegated agent call). |
 | wake / sleep | Starting an agent pod and restoring its snapshot / stopping it after idle time. |
-| snapshot | The saved state of a workspace as two archives under one manifest with a generation number: `home` (= `HERMES_HOME`, saved at every turn end) and `work` (the rest of the workspace, saved on sleep and on explicit save). |
+| snapshot | The saved state of a workspace as two archives under one manifest with a generation number: `home` (= eligible `KUMOREN_HOME` data, excluding cache and trusted config, saved at every turn end) and `work` (the rest of the workspace, saved on sleep and on explicit save). |
+| restore view | Only the hub accesses S3. Before pod delivery it verifies the original and signs a filtered view bound to the source manifest digest, generation, exclusions and output digests. Recheck current ACLs on delivery; unknown denies. Never send the original. |
 | bank | A Hindsight memory bank. Prefixes: `u:` personal; `ta:` team-agent private working state, never readable by other users' agents; `t:` team governed, written only by the hub after steward approval; `o:` organisation learned; `o-pages` organisation governed. |
 | steward | The one person who approves proposals into a team's `t:` bank or publishes organisation pages for a domain. |
 | proposal | A draft of shared memory with provenance, waiting for a steward. |
@@ -136,7 +152,7 @@ the old spec index is closed by them.
 
 | # | Decision | Where it is specified |
 |---|---|---|
-| 1 | Elixir/Phoenix, Ecto and Oban are accepted for the hub ([ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md)). The three-day slice measures backend memory, event throughput and session recovery. | [chapter 3](03-components.md#37-backend-measurements-adr-0018) |
+| 1 | Gleam/BEAM OTP for hub and Engine catches type errors before agent-written code runs. Use Wisp/Mist, `gleam_otp`, Oban OSS via thin Elixir FFI and Ecto SQL/Postgrex ([ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md)). The three-day slice measures backend memory, event throughput and session recovery. | [chapter 3](03-components.md#37-backend-measurements-adr-0018) |
 | 2 | Pilot = the owner's ML team (~10 people), replacing its existing self-built agent hub; messenger = the company's Mattermost. | [chapter 15](15-pilot-and-rollout.md) |
 | 3 | IdP: the company's OIDC IdP by default; bundled Keycloak is an option. | [chapter 12](12-installation.md) |
 | 4 | Team memory in v1: **one steward** approves; no second approver. | [chapter 8](08-memory-and-knowledge.md) |
@@ -144,7 +160,7 @@ the old spec index is closed by them.
 | 6 | SCIM after v1. In v1: short sessions **and** a status-and-groups check with the IdP before every background start, retry and continuation. | [chapter 5](05-identity-and-security.md) |
 | 7 | The model is a setting: the operator registers any OpenAI-compatible endpoint; the user explicitly picks an allowed model and can switch on request. **No default model. No silent fallback.** | [chapter 10](10-models-and-compute.md) |
 | 8 | Agent-to-agent delegation is in v1, restricted: synchronous call to a team or service agent only; rights = current user ∩ already-narrowed parent ∩ target (data rows, tools, memory, audience of the answer); depth ≤ 2 edges; audit of the whole chain; quota charged to the original caller. | [chapter 7](07-team-agents-and-tasks.md) |
-| 9 | Web UI on Vue.js, Nuxt and Pinia: the separate SPA `kumoren-ui` (TypeScript, Nuxt UI) over the hub API `/api/v1` and Phoenix Channels; Phoenix LiveView is not used ([ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md)). | [chapter 17](17-web-ui.md) |
+| 9 | Web UI on Vue.js, Nuxt and Pinia: the separate SPA `kumoren-ui` (TypeScript, Nuxt UI) over the hub API `/api/v1` and SSE ([ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md)). | [chapter 17](17-web-ui.md) |
 
 ## 1.5 In v1
 
@@ -152,11 +168,11 @@ the old spec index is closed by them.
 |---|---|---|
 | Hub | one active replica plus standby, leadership on a dedicated direct connection, epoch-checked mutations, session actor per active agent, Oban queues and schedules in the hub database | [4](04-planes-and-contracts.md) |
 | Identity | company OIDC by default, optional bundled Keycloak, teams from IdP groups, short web sessions, `IdpStatus` background start check, offline grants, break-glass | [5](05-identity-and-security.md) |
-| Approvals | one approval card in web and Mattermost; `once` by default, `session` bounded, `always` as a separately managed grant | [5](05-identity-and-security.md) |
-| Agent runtime | upstream Hermes in a pod per agent, `agent` and `terminal` containers with a file boundary, scale to zero, two-archive snapshots, runtime image global plus per-team pin | [6](06-hermes-lifecycle.md) |
+| Approvals | one approval card in web and Mattermost; `once` by default (fresh approval for every retry after consumption, even before send), `session` bounded, `always` as a separately managed grant | [5](05-identity-and-security.md) |
+| Agent runtime | Kumoren Engine in a pod per agent, `agent` and `terminal` containers with a file boundary, scale to zero, two-archive snapshots, runtime image global plus per-team pin | [6](06-hermes-lifecycle.md) |
 | Team agents and tasks | team and service agents, synchronous delegation within the limits of decision 8, minimal board with fixed statuses, human acceptance of agent results, Mattermost threads | [7](07-team-agents-and-tasks.md) |
-| Memory | Hermes built-in memory in `home`, Hindsight banks `u:`, `ta:`, `t:`, `o:`, `o-pages`, one steward, provenance and ACL intersection on derived data, export and deletion | [8](08-memory-and-knowledge.md) |
-| Registry and tools | skills, MCP servers and profiles with immutable versions and labels; agentgateway with vault, catalog, `search → describe → call`, output truncation; static IdP client or PAT for external MCP clients | [9](09-registry-skills-mcp.md) |
+| Memory | Engine working memory in `home`, Hindsight banks `u:`, `ta:`, `t:`, `o:`, `o-pages`, one steward, provenance and ACL intersection on derived data, export and deletion | [8](08-memory-and-knowledge.md) |
+| Registry and tools | skills, MCP servers and profiles with immutable versions and labels; agentgateway with vault, catalog, `search → describe → call`, bounded excerpts with protected full results; static IdP client or PAT for external MCP clients | [9](09-registry-skills-mcp.md) |
 | Models and compute | mandatory model gateway, no default model, reservation and settlement, per-turn fuse, 429 shaping; job spec, `kubernetes` and `local` executors, artifacts in S3 | [10](10-models-and-compute.md) |
 | Install and operations | Helm umbrella chart and `docker compose`, preflight and postflight, upgrade with expand/migrate/contract, backup with configurable retention, isolated restore drill | [12](12-installation.md), [13](13-operations-and-recovery.md) |
 | Observability | JSON logs, audit table and stream, OpenTelemetry traces and metrics, usage table, eval gates for skills and runtime upgrades | [14](14-performance-and-quality.md) |
@@ -171,7 +187,7 @@ does so that the item can be added without a redesign.
 | Item | Status | Reason | Kept seam |
 |---|---|---|---|
 | Network (pull) runner protocol for executors in other networks and GPU hosts | out of v1 | executors are modules of the hub release; a registration, lease and event protocol plus its security review is a large surface with no pilot need ([ADR-0019](../adr/0019-review-items-and-v1-guards.md)) | job spec `kumoren.dev/job/v1` and job events are already runner-neutral |
-| Second agent loop (an Elixir runtime next to Hermes) | out of v1 | no eval baseline yet to prove parity; time goes to the hub, which nobody else provides ([ADR-0014](../adr/0014-agent-runtime-hermes-python.md)) | Runtime API v1 is runtime-neutral |
+| Second agent loop or external runtime adapter | excluded | a single implementation owns reasoning and continuation ([ADR-0014](../adr/0014-agent-runtime-hermes-python.md)) | Runtime API v1 separates deployments, not engine choices |
 | Team hierarchy (nested teams, inherited rights) | out of v1 | inherited access that cannot be lowered is a known failure of group trees; flat teams cover the pilot | teams are flat rows; a parent column can be added later |
 | Interactive GPU sessions | out of v1 | needs session brokering, idle detection on GPUs and a separate cost model; jobs cover the pilot's heavy work | compute plane executor interface |
 | Rich board customisation (custom statuses, workflows, fields, squads) | out of v1 | the minimal board with fixed statuses is enough to prove people and agents on one board ([ADR-0017](../adr/0017-task-workspace.md)) | `task.category` and `task_event` are generic |
@@ -193,7 +209,7 @@ Markdown and git; `slurm` and `ssh` executors; Kueue integration; gVisor or
 Kata as a default (they stay optional via `runtimeClassName`); the air-gap
 bundle and the all-in-one image; automatic promotion of memory; a second
 approver for team memory; asynchronous or background delegation; personal
-agents as delegation targets; a stateless Hermes pool for chat
+agents as delegation targets; a stateless worker pool for chat
 ([ADR-0019 §9](../adr/0019-review-items-and-v1-guards.md)).
 
 **Not cut for speed.** The review is explicit that the following must not be
@@ -222,9 +238,12 @@ schedule cancelled).
 
 ## 1.8 Status of earlier records
 
-- ADR-0002 (Gleam) and ADR-0010 (Lustre) are superseded by
-  [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md). They are history,
-  not live alternatives. The backend decision is final for v1.
+- The v1 backend is Gleam ([ADR-0002](../adr/0002-language-gleam-on-beam.md)), not the earlier Elixir application design. See
+  [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md), the [Gleam probe](gleam-probe.md)
+  for dependency versions and the [Oban probe](oban-probe.md) for transaction tests.
+  Parameterized SQL and `Oban.insert` share one same-process `Repo.transaction`
+  in one database (`hub`, `oban`); Hindsight has a separate database. Bound retries
+  and fence domain writes independently of queue delivery. ADR-0010 is historical.
 - The UI part of ADR-0018 (Phoenix LiveView) is superseded by
   [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md) (decision 9); LiveView is
   history, not a fallback.

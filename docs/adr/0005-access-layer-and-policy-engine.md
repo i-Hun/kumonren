@@ -9,14 +9,15 @@ server S on resources of team Y, possibly with approval.
 
 ## Decision
 - Authentication: direct OIDC to the customer IdP; identity key `(iss, sub)`;
-  bundled Keycloak optional; SCIM in EE.
+  bundled Keycloak optional; SCIM later.
 - Delegation: OAuth authorization-code per tool for personal tools, team
   credentials for team tools, both stored only in the MCP hub vault; explicit
   offline grant for background jobs; per-turn JWT (1–5 min) minted by the hub
   with agent subject, user actor, team ids and scopes, verified locally by
-  gateways.
+  gateways. Local verification does not replace current authorization, scope and
+  epoch checks before dispatch (ADRs 0026 and 0034).
 - Authorization v1: own RBAC and delegation tables in PostgreSQL behind an
-  `Authorizer` interface. EE: Cedar policies (port process next to the hub,
+  `Authorizer` interface. Later: Cedar policies (port process next to the hub,
   not a NIF; native library in gateways) behind the same interface.
 - Roles: platform admin, security auditor, team admin, member, audited
   break-glass.
@@ -24,7 +25,7 @@ server S on resources of team Y, possibly with approval.
 ## Rejected
 - Agent holding raw user credentials.
 - RFC 8693 token exchange as the v1 mechanism: few downstream APIs support it;
-  kept for EE where they do.
+  kept for later where they do.
 - OPA/Rego: does not embed into BEAM (sidecar or Wasm); app-level type
   checking needs JSON schemas maintained next to Rego, while Cedar has
   entities, actions and schema validation built in.

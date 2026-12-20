@@ -1,7 +1,7 @@
 # ADR-0006: MCP hub: agentgateway plus our catalog and vault
 
 Status: proposed (December 2026); assessment added 20 December 2026
-Amended 20 December 2026: the hub is Elixir ([ADR-0018](0018-hub-and-ui-elixir-liveview.md)), so "in Gleam" below reads "in our own hub code"; v1 uses a static IdP client or PAT instead of dynamic client registration and truncates tool output ([ADR-0019](0019-review-items-and-v1-guards.md)); the catalog is part of the registry ([ADR-0016](0016-registry-in-hub-postgres.md)).
+Amended 20 December 2026: the hub uses Gleam ([ADR-0018](0018-hub-and-ui-elixir-liveview.md)); v1 uses a static IdP client or PAT instead of dynamic client registration and truncates tool output ([ADR-0019](0019-review-items-and-v1-guards.md)); the catalog is part of the registry ([ADR-0016](0016-registry-in-hub-postgres.md)).
 
 ## Context
 Hundreds of tools, most unused and many destructive; full schemas in search
@@ -14,8 +14,10 @@ between places several times.
 - Our code: catalog, **credential vault as the only home of tool credentials**,
   curated tool profiles, `search → describe → call` with compact search hits,
   destructive tools hidden by default, approval gates, usage statistics.
-- OAuth 2.1 authorization server with dynamic client registration for external
-  MCP clients.
+- External MCP clients use a static IdP client or a hub PAT in v1; defer dynamic
+  client registration. Return bounded previews to the model and retain full tool
+  results separately under live ACLs. A retry never revives consumed consent
+  (ADR-0034).
 
 ## Rejected
 - Own MCP protocol proxy: the spec moves fast.
@@ -34,7 +36,7 @@ those stay ours in any variant.
 |---|---|---|---|
 | agentgateway + our vault/catalog (chosen) | catalog, vault, `search/describe/call`, approvals, token minting | agent → agentgateway → MCP server | config/behaviour changes per minor release; second process to operate |
 | MCP gateway fully in Gleam | the above plus protocol, transports, OAuth to upstream servers | one | MCP spec churn lands on us; Gleam `mcp_client` is 0.1.0 |
-| Python gateway of an earlier in-house hub kept as is | none new | one | a third language in the stack; protocol work stays ours |
+| Reuse an earlier in-house gateway | none new | one | another language in the stack; protocol work stays ours |
 
 Why it stays: the protocol surface (transports, spec revisions, federation) is
 the part that churns, and agentgateway absorbs it. To avoid a policy

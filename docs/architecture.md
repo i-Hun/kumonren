@@ -1,5 +1,18 @@
 # Kumoren architecture
 
+[Agent Planner, Schedules, Kumoren Workspace and Team board](spec/19-workspace.md)
+answer different questions: one agent’s private queue, all authorized crons, parallel
+project sessions and shared assignments respectively. Workspace opens through the Hub;
+it is neither a filesystem nor a second scheduler. [Orca](https://orca.dev/) informs
+session UX only; Multica informs the Team board only.
+
+[ADR-0038](adr/0038-module-contracts.md) governs both planes. Each bounded context
+owns its data. Organize changes by scenario (vertical slices), call only public typed
+Gleam contracts or versioned events, and keep SDKs behind local ports where dependencies
+vary. Never import another context’s implementation or query its tables. MemoryPort
+uses Hindsight first; model and compute adapters are replaceable under the same tests.
+No shared business layer, cyclic imports, per-module database or microservice requirement.
+
 Status: design draft, December 2026. Nothing here is implemented yet.
 The binding short version is the [specification](spec/README.md); reference
 platforms are compared in [references.md](references.md).
@@ -11,8 +24,9 @@ source `architecture.archify.json`).
 
 Kumoren is an open-source platform that gives every employee of a company a
 personal AI agent with memory, plus shared team agents, on the company's own
-infrastructure. The agent runtime is [Hermes Agent](https://github.com/NousResearch/hermes-agent)
-(MIT), used as an upstream dependency, not as a hard fork. Kumoren itself is
+infrastructure. Its sole runtime is Kumoren Engine, built in Gleam on BEAM
+OTP from v1. [Hermes Agent](https://github.com/NousResearch/hermes-agent)
+is a historical functional reference, not a dependency. Kumoren is
 fully open source (Apache-2.0, no enterprise edition): any company installs and
 runs it without us, and every dependency is self-hostable and replaceable
 ([ADR-0021](adr/0021-fully-open-source.md)).
@@ -29,8 +43,8 @@ The design targets three goals, in this order:
 3. **Be enterprise-grade by construction.** SSO, delegated access for agents,
    audit, metrics, traces and evals are part of the core, not add-ons.
 
-Every major element is a module behind an explicit interface, so it can be
-replaced by another implementation or switched off.
+Explicit interfaces isolate modules. Only optional modules can be switched
+off; the control plane, Engine and enforcement boundaries are mandatory.
 
 ---
 
@@ -38,14 +52,14 @@ replaced by another implementation or switched off.
 
 ```
  CONTROL PLANE                                                       COMPUTE PLANE
- channels ─► hub (Elixir/BEAM) ─► agent pod per awake agent ──job──► executors (Elixir)
- web, chat   sessions, access,   agent: Hermes (Python)              executors:
+ channels ─► hub (Gleam/BEAM) ─► agent pod per awake agent ──job──► executors (Gleam)
+ web, chat   sessions, access,   agent: Kumoren Engine              executors:
  messengers  skills, schedules,  terminal: light commands            kubernetes | local
              job queue, quotas      │          │                     (slurm, ssh later)
                                     ▼          ▼                     CPU / GPU pools
                                   model      MCP hub
                                   gateway    (tools)
-   memory: Hermes files in the snapshot + Hindsight banks + governed knowledge
+   memory: working files in the snapshot + Hindsight banks + governed knowledge
    tasks: boards where assignees are people or agents
    state: PostgreSQL + object store (workspace snapshots, job logs, artifacts)
    telemetry: OpenTelemetry
@@ -59,12 +73,12 @@ conversations, skills or memory ([ADR-0013](adr/0013-control-and-compute-planes.
 
 ### 1.1 Hub (control plane)
 
-The hub is the only stateful brain of the platform. It is a BEAM application
-written in Elixir with Phoenix, Ecto and Oban (see
-[ADR-0018](adr/0018-hub-and-ui-elixir-liveview.md), which supersedes the
-earlier Gleam choice). The web UI is not part of the hub release: it is the
+The hub is the control plane. Gleam on BEAM catches type and exhaustiveness
+errors in agent-written code before execution; `gleam_otp` supervises actors.
+Wisp/Mist serves HTTP and SSE (see [ADR-0018](adr/0018-hub-and-ui-elixir-liveview.md)).
+The web UI is built independently as the
 separate SPA `kumoren-ui` on Vue 3, Nuxt and Pinia, talking to the hub only
-through `/api/v1` and a Phoenix Channels socket
+through `/api/v1` and a multiplexed SSE stream
 ([ADR-0036](adr/0036-web-ui-vue-nuxt-pinia.md),
 [spec chapter 17](spec/17-web-ui.md)).
 
@@ -90,6 +104,10 @@ through `/api/v1` and a Phoenix Channels socket
 - **Scheduler.** Scheduled agent jobs and background work run from Oban
   queues in the same PostgreSQL. Nothing keeps a pod awake at night to run a
   cron.
+  Oban OSS is the only durable queue. In a thin Elixir bridge `Oban.Worker`
+  passes `Dynamic` to Gleam for decoding to `Result` before dispatch. Reject
+  invalid payloads; retry transient failures within bounds. Fence domain writes
+  by epoch, operation identity and expected state even on redelivery.
 - **Registry and lifecycle.** Users, teams, agent profiles, versions,
   enrollment, export and deletion of a user are single hub operations keyed by
   the stable identity `(issuer, subject)`, never by login name.
@@ -103,47 +121,40 @@ through `/api/v1` and a Phoenix Channels socket
 
 ### 1.2 Agent runtime: a sleeping pod per agent
 
-Every personal or team agent gets an **agent pod** that runs Hermes unchanged
-against its own **workspace**: the Hermes home directory (sessions, memory
-files, skills cache, its own config) plus working files, installed user-space
+Every personal or team agent gets an **agent pod** running Kumoren Engine.
+Its workspace includes private `KUMOREN_HOME=/home/agent/.kumoren` (working
+memory and skill data), plus working files, installed user-space
 packages (`uv`, `npm`, `cargo` caches) and repositories.
 [ADR-0001](adr/0001-control-plane-and-runtime-boundary.md) records the choice,
-[ADR-0014](adr/0014-agent-runtime-hermes-python.md) why the runtime stays
-Python Hermes for now.
+and [ADR-0014](adr/0014-agent-runtime-hermes-python.md) covers the Engine.
 
-- Two containers: `agent` (Hermes plus the thin `kumoren-runtime` package;
+- Two containers: `agent` (the Engine OTP release;
   holds the short-lived turn token) and `terminal` (a shell for light commands:
   file edits, `git`, search, short scripts; no token; small CPU/RAM limit and a
-  per-command timeout). Both mount the workspace; egress goes through the
-  egress proxy.
+  per-command timeout). Only work data is shared. The terminal cannot access
+  private home, trusted configuration or skills. Egress goes through the proxy.
 - **Scale to zero.** After 10–15 minutes with no turn, no interactive session
   and no running foreground process, the hub stops the pod. In v1 the
-  workspace is saved as two archives: `HERMES_HOME` as one `tar.zst` at every
-  turn end (small, and consistent because Hermes is idle), and the rest of the
+  workspace is saved as two archives: eligible home data as one `tar.zst` at every
+  turn end (small, and consistent because the Engine is idle), and the rest of the
   workspace on sleep and on explicit save, both under a size limit.
   Content-addressed deduplication and lazy restore come after the wake-up
   measurements show the need ([ADR-0019](adr/0019-review-items-and-v1-guards.md)). A message, a scheduled job or a finished compute job wakes the pod; the
-  hub restores the latest snapshot. Target: ≤10 s at p95 for workspaces under
+  hub restores a filtered view of the latest committed generation. Target: ≤10 s at p95 for workspaces under
   2 GB; the web UI wakes the pod when the user opens a chat.
 - What does not survive sleep: running processes, open sockets, anything
   outside the workspace (system packages belong in the image). A background
   process keeps the pod awake for at most 2 hours without a turn; longer work
   is a job (section 1.8).
-- `kumoren-runtime` is the only Python we write: a channel adapter that takes
-  turns from the hub, configuration that points models at the model gateway
-  and tools at the MCP hub, a terminal backend that runs commands in the
-  `terminal` container, and the `compute` tools for jobs.
-- Alternative behind the same runtime contract: a **stateless worker pool**
-  that imports Hermes as a library with its file model redirected to a storage
-  API. Four times cheaper in agent compute, but no working directory or
-  background processes, and the storage adapter is a rewrite of a large part
-  of Hermes (section 5 compares the variants). A hybrid (stateless Hermes for
-  chat, a pod only for code) was proposed in review and rejected: Hermes's
-  value is what it accumulates in `HERMES_HOME` — evolved skills, `MEMORY.md`,
-  `USER.md`, `state.db`, memory plugins — so every personal agent keeps its
-  pod and persistent `HERMES_HOME` ([ADR-0019](adr/0019-review-items-and-v1-guards.md)).
+- `kumoren-runtime` owns the Engine loop, Runtime API client, gateway clients,
+  terminal backend and `compute` tools. Trusted `config.yaml` is mounted
+  read-only. Skills are data, not executable code. SQLite `state.db` is a
+  disposable local cache; neither cache nor config is restored from archives.
+- A stateless worker pool saves compute (section 5) but loses workspace
+  continuity and background processes. Keep one sleeping pod per agent, not
+  a second chat engine ([ADR-0019](adr/0019-review-items-and-v1-guards.md)).
 
-The hub ↔ Python boundary is described in section 6.
+The hub ↔ Engine contract is described in section 6.
 
 ### 1.3 Skills hub
 
@@ -155,8 +166,8 @@ labels, owner and lifecycle on every record,
 name; a platform admin can pin or forbid skills.
 
 - Storage: metadata and versions in PostgreSQL, bundle files in the object
-  store, addressed by SHA-256 digest; agent pods fetch bundles by digest into
-  the Hermes skills directory when they wake.
+  store, addressed by SHA-256 digest; at wake pods fetch verified bundles
+  through the hub, never from storage directly.
 - A skill can declare the MCP servers/tools it needs and ship an `evals/`
   folder (section 9). Publishing a new version of a shared skill runs its evals
   as a gate.
@@ -182,9 +193,9 @@ One gateway in front of all MCP servers, internal and external.
   hub; agentgateway validates the JWT. Later the MCP hub becomes an OAuth 2.1
   authorization server with dynamic client registration, so "paste link →
   sign in → it works" ([ADR-0019](adr/0019-review-items-and-v1-guards.md)).
-- Tool output is truncated in the MCP hub before it reaches the model
+- Tool output is excerpted in the MCP hub before it reaches the model
   (default 16 KB); the full result is stored as an artifact the agent can page
-  through.
+  through after a fresh ACL check.
 
 ### 1.5 Access layer
 
@@ -194,7 +205,7 @@ Identity, authorization and delegation; see section 7 and
 ### 1.6 Memory
 
 Memory is a layer of its own, with three levels (personal, team,
-organisation) and two carriers: Hermes' own files in `HERMES_HOME` (inside the
+organisation) and two carriers: working files in `KUMOREN_HOME` (inside the
 workspace snapshot) and Hindsight banks behind the hub, plus governed
 organisation knowledge modelled on Unity Ontology. Section 18 and
 [ADR-0020](adr/0020-memory-layer.md) describe it in detail. The hub also keeps
@@ -216,8 +227,9 @@ external providers.
   a tiny proxy of our own in front of LiteLLM.
 - Per user/team budgets, per-model allow-lists, bring-your-own-key.
 - The **actual** model that served each response is recorded and returned to
-  the runtime; fallback to another model is an explicit policy that is visible
-  in the trace and charged to the quota, never silent.
+  the Engine. There is no default model or automatic fallback. The user
+  selects an allowed model and can request a switch for the next turn;
+  the hub rechecks availability, capabilities, ACLs and budget.
 - Model availability is probed, not trusted from `/models` listings.
 - Sensitive teams or skills can be pinned to local models only.
 
@@ -243,7 +255,7 @@ inputs:
 outputs: [build/report.xml, dist/]
 resources: {cpu: 4, memory: 16Gi, gpu: {count: 1, class: a100}, disk: 50Gi}
 limits: {deadline: 3h, retries: 1, budget_usd: 20}
-grants: [s3:input-01/read, model-gateway, mcp:jira.read]   # names, not values
+grants: [hub:input-01/read, model-gateway, mcp:jira.read]   # names, not values
 egress: [pypi.org, files.pythonhosted.org]
 queue: default
 priority: normal
@@ -288,7 +300,7 @@ idempotency_key: 2f1e…
   GPUs through CDI), later `slurm` (via `slurmrestd`) and `ssh`. The spec, API,
   artifact layout and agent tools are the same for every executor, so
   single-machine mode is the same contract with the `local` executor.
-- **Queue and quotas** are hub tables: per-team concurrent CPU and memory,
+- **Oban queues jobs; hub tables enforce quotas**: per-team concurrent CPU and memory,
   GPU-hours per period, priority classes; usage recorded per job for
   chargeback, in the spirit of Slurm accounting.
 - **One-way exchange per phase.** A job reads immutable inputs and writes
@@ -341,7 +353,7 @@ release process. Sections 8 and 9.
 Added after external review ([ADR-0019](adr/0019-review-items-and-v1-guards.md)):
 
 - **Workspace limits.** A hard size limit per workspace (preset, e.g. 5 GB)
-  and a "reset workspace, keep memory" action that keeps `HERMES_HOME` and
+  and a "reset workspace, keep memory" action that keeps `KUMOREN_HOME` and
   drops working files.
 - **Tool output** truncated in the MCP hub (1.4).
 - **Fuses.** Per-turn limits on tokens and money at the model gateway, on top
@@ -361,9 +373,14 @@ Added after external review ([ADR-0019](adr/0019-review-items-and-v1-guards.md))
   agent never reads secrets and never approves its own request (Telegram
   Dictator, [references](references.md#13-telegram-dictator-wrapping-hermes-safely)).
 - **Approvals** come as `approval.request` events in the turn stream; the
-  answer is `once`, `session`, `always` or `deny`; an unanswered request is a
-  denial.
-- **Restarts only when idle.** Changes that need a Hermes restart are applied
+  card offers `once`, bounded `session` or `deny`; timeout denies. `always`
+  is a separately managed grant. Authorization consumes `once`, even if
+  leadership changes before dispatch. Require fresh approval before retry;
+  reauthorize live session or managed grants. Reconcile lost responses first:
+  only bounded keyed (same key) or natural retries can proceed on unknown;
+  unsafe unknowns require human resolution. Revocation blocks execution,
+  changed arguments require a new operation. Count attempts apart from effects.
+- **Restarts only when idle.** Changes that need an Engine restart are applied
   when no turn and no background process runs; concurrent requests share one
   restart.
 
@@ -386,21 +403,21 @@ still starts and works with reduced capability.
 
 | Module | Interface (contract) | Default implementation | Replaceable by | When switched off |
 |---|---|---|---|---|
-| Hub core | REST/JSON admin API, internal turn API, usage events API | Elixir on BEAM (Phoenix, Ecto, Oban) | — (the core) | — |
+| Hub core | REST/JSON admin API, internal turn API, usage events API | Gleam/BEAM (Wisp/Mist, Ecto SQL/Postgrex, Oban OSS) | — (the core) | — |
 | Access | OIDC login; `Authorizer.check(principal, action, resource, context)`; turn tokens (JWT) | built-in OIDC client + Postgres RBAC | Cedar engine (optional), external IdP broker | — (required) |
-| Agent runtime | turn intake + event stream + checkpoints (sec. 6) | Hermes in an agent pod per agent, via `kumoren-runtime` | stateless worker pool for chat-only bots; an Elixir agent loop (ADR-0014) | — (required) |
+| Agent runtime | turn intake + event stream + checkpoints (sec. 6) | Kumoren Engine in one pod per agent | — | — (required) |
 | Skills hub | `resolve(agent) → [bundle digest]`, bundle fetch by digest | Postgres + object store | Git/OCI source | agents use only built-in skills |
 | MCP hub | MCP Streamable HTTP; `search/describe/call`; credential API | agentgateway + our catalog/vault | any MCP gateway honoring turn tokens | only built-in tools |
 | Workspace | workspace snapshots (save, restore, export, delete) | object-store archives + Postgres index with RLS | PVC per agent | session-only agents |
-| Memory | hub memory API (`prefetch`, `retain`, `propose`, `forget`, `export`); `knowledge` MCP server | Hindsight behind the hub + governed pages in Postgres (ADR-0020) | Mem0 or own pgvector layer | Hermes built-in memory only |
+| Memory | hub memory API (`prefetch`, `retain`, `propose`, `forget`, `export`); `knowledge` MCP server | Hindsight behind the hub + governed pages in Postgres (ADR-0020) | Mem0 or own pgvector layer | Engine working memory only |
 | Registry | resources, immutable versions, labels; resolved bundle by digest | hub tables (ADR-0016) | Git/OCI source | built-in skills only |
 | Task workspace | `tasks` MCP server, REST API, board UI | hub module (ADR-0017) | adapter to an external tracker | no boards |
-| Model gateway | OpenAI-compatible HTTP + usage events to the hub | LiteLLM (MIT core) + Kumoren auth/quota hook | Envoy-based AI gateway, own thin proxy | runtime calls one configured endpoint directly, no quotas |
+| Model gateway | OpenAI-compatible HTTP + usage events to the hub | LiteLLM (MIT core) + Kumoren auth/quota hook | Envoy-based AI gateway, own thin proxy | — (required) |
 | Compute plane | job spec `kumoren.dev/job/v1`; runner protocol (register, lease, events, artifacts) later ([ADR-0019](adr/0019-review-items-and-v1-guards.md)) | `kubernetes` / `local` executors in the hub release | `slurm`, `ssh` executors; external batch systems via MCP | heavy work refused; light commands only in the `terminal` container |
 | Observability | OTLP export, JSON logs on stdout, audit events | OTel SDKs + optional bundled collector | any OTLP backend | no export; usage and audit tables remain |
 | Evals | eval dataset format, `run(suite, target) → report` | eval suites run as compute jobs with the runtime image | external eval tool via OTLP/SDK | publish gates disabled |
 | Channels | `Channel` adapter (inbound event → hub message, outbound render) | web UI + one messenger | more adapters | web UI only |
-| Object store | `ObjectStore` (put/get/list by key) | S3 API | filesystem driver (single node) | — (required) |
+| Object store | `ObjectStore` (hub-only current and scoped version operations) | S3 API | another versioned S3-compatible store | — (required) |
 
 Rules that keep modules honest:
 
@@ -424,22 +441,22 @@ are drivers (sandbox, object store, secret source) and operational defaults
 | Install | `kumoren install` (a mode of the hub image) → preflight + umbrella Helm chart | `kumoren up` → `docker compose` (or all-in-one image for a trial) |
 | Hub | 1 active + 1 standby (advisory lock) | 1 instance |
 | Runtime | agent pods created and stopped by the hub (pods for awake agents only) | agent containers on the host, same scale-to-zero |
-| Compute plane | runners with the `kubernetes` executor in a compute namespace (or other clusters, GPU hosts) | one runner with the `local` executor: rootless Podman, cgroup limits, GPUs through CDI; the hub never gets the Docker socket |
+| Compute plane | hub `kubernetes` executor launching Jobs in a compute namespace (or other clusters, GPU hosts) | hub `local` executor: rootless Podman, cgroup limits, GPUs through CDI; the hub never gets the Docker socket |
 | Isolation of code execution | hardened `terminal` containers and job pods, NetworkPolicy default-deny + egress proxy, optional gVisor/Kata | rootless containers on an internal network + egress proxy, optional `runsc` |
 | Isolation of data | Postgres RLS by owner; optional DB per team | Postgres RLS by owner |
 | Database | external HA PostgreSQL (recommended) or bundled CloudNativePG | bundled PostgreSQL in a container/volume |
-| Object store | customer S3-compatible storage (recommended) or bundled S3 server; workspace snapshots, job logs, artifacts | filesystem driver on a local volume |
+| Object store | customer S3-compatible storage (recommended) or bundled S3 server; workspace snapshots, job logs, artifacts | bundled SeaweedFS on a local volume |
 | Secrets | Kubernetes Secrets or external secret store, master key from KMS/secret | file/env master key |
 | Telemetry | OTLP to the customer's backend; optional bundled collector + ClickHouse; nothing sent anywhere by default | JSON logs on stdout, usage/audit tables, optional OTLP |
 | HA / upgrades | standby hub, rolling Helm upgrade, per-team runtime pin, executors drain | stop → migrate → start |
 | Practical scale | ~1,000 users per install (tested target), more by scaling Postgres | ~50–100 users, limited by one host's CPU/RAM/IOPS |
 
-Why not SQLite or "one static binary" for single-node:
+Why not SQLite for hub state or "one static binary" for single-node:
 
 - SQLite would mean two SQL dialects, two migration paths and write-lock
   contention once tens of users stream turns at the same time. The
   single-node mode is supposed to be the same product, so it uses PostgreSQL.
-- The platform is a BEAM release (hub and executors) plus a Python runtime plus off-the-shelf
+- The platform is separate BEAM releases (hub with executors and Engine) plus off-the-shelf
   gateways; there is no honest way to make that one static binary. The
   equivalent user experience is one command (`kumoren up`) and, for a quick
   trial, one all-in-one container image that supervises the processes and an
@@ -526,15 +543,15 @@ object storage $0.02 per GB-month.
 | Variant | Agent compute at peak | Workspace storage | Agents, $ per month | Keeps working directory and processes |
 |---|---|---|---|---|
 | Always-on pod per user | 1,000 pods: 500 vCPU, 1.1 TB → ~35 nodes | PVC 20 GB × 1,000 = 20 TB → $2,000 | ~$9,000 | yes, processes too |
-| **Sleeping pod + object-store snapshots (chosen)** | 100–170 pods: 50–85 vCPU, 110–190 GB → 4–6 nodes at peak, 1–2 at night | ~1 TB after dedup → ~$20 + requests | **~$800–1,300** | directory yes; processes until sleep |
+| **Sleeping pod + object-store snapshots (chosen)** | 100–170 pods: 50–85 vCPU, 110–190 GB → 4–6 nodes at peak, 1–2 at night | retained archive GB × $0.02 + requests | **~$800–1,300 compute** + storage | directory yes; processes until sleep |
 | Sleeping pod + PVC per user | as above | 20 TB block → $2,000 | ~$2,800–3,300 | directory yes; processes until sleep |
 | Stateless worker pool + sandbox per turn | 10–12 workers + sandboxes: ~20 vCPU, 24 GB → 1 node | object store only | ~$200 | no |
 
-Conclusions: the chosen variant needs about 6× less agent compute than
-always-on pods (7–9× less money with their volumes) and about 4× more than the
-stateless pool, but against tokens
-(below, ~$5,200 a month) the difference between the last three rows is small.
-The pool remains the alternative for chat-only agents at very large scale.
+Compare compute separately from storage. Always-on pods reserve capacity for
+all users; sleeping pods use capacity for awake agents only. Budget for every
+retained `home` and `work` version and requests, with no v1 deduplication or
+lazy-restore discount. The stateless pool is a cost comparator, not an alternate
+chat engine. See [chapter 14](spec/14-performance-and-quality.md) for sizing.
 Namespace quota is not a constraint in this comparison: it is sized by the
 install preset.
 
@@ -543,7 +560,7 @@ install preset.
 | Agent pods | 100–170 at peak × 0.5 vCPU / 1.1 GB → 50–85 vCPU, 110–190 GB (autoscaled nodes) |
 | Hub | 1 active + 1 standby × 1 vCPU, 1–2 GB |
 | PostgreSQL + pooler | ~16 GB RAM; 50–70 GB of data per year (history, index, audit, jobs) |
-| Object store | workspace snapshots ~1 TB (deduplicated) + 100–200 GB per year of uploads, artifacts, skill bundles + job logs with retention |
+| Object store | retained snapshot generations at measured archive sizes + 100–200 GB per year of uploads, artifacts, skill bundles + job logs with retention |
 | Gateways (model, MCP, egress) | ~4–8 GB in total |
 | Compute plane (CPU) | 40–60 vCPU, 160–240 GB at peak, autoscaled to near zero; GPU pool per customer |
 
@@ -555,11 +572,11 @@ install preset.
    quotas.
 2. **Morning burst of wake-ups.** Hundreds of pods start around 09:00: image
    pulls and snapshot restores. Mitigation: images pre-pulled on nodes,
-   snapshots restored lazily (Hermes home first, large directories on access),
+   bounded concurrent hub verification and filtering of snapshot views,
    wake-up when the chat opens, a cap on concurrent wake-ups per node.
 3. **Database connections.** Agent pods and runners never talk to PostgreSQL;
-   they go through the hub API; the hub uses a pool; a transaction-mode pooler
-   sits in front of PostgreSQL.
+   they go through the hub API. Pool routine SQL but keep dedicated direct
+   connections for leadership and LISTEN outside transaction pooling.
 4. **Compute queue.** Heavy jobs wait under quota instead of starving agents;
    queue time is a metric and a reason to grow the pool.
 
@@ -581,20 +598,23 @@ that call models use a token with their own budget from the job's grants.
 
 ---
 
-## 6. Hub ↔ Python boundary
+<a id="6-hub--python-boundary"></a>
 
-**The hub (Elixir on BEAM) owns everything that must be correct under concurrency and
+## 6. Hub ↔ Kumoren Engine boundary
+
+**The hub (Gleam on BEAM) owns everything that must be correct under concurrency and
 must not crash together with an agent:** sessions and their ordering,
 scheduling, access decisions, quotas, credential references, registry, the job
 queue and runners, audit.
 
-**Python (Hermes) owns the agent's reasoning loop:** prompts, tool-call
-parsing, skill execution logic, memory editing semantics, inside the agent's
-own pod and workspace.
+**Kumoren Engine** runs the loop in its own pod. The model chooses strategy,
+working context and which result excerpts to revisit. The platform preserves
+full results separately behind ACL checks and enforces immutable audit, budget,
+approvals and checkpoints even when the model compacts or drops context.
 
 Contract (versioned, `runtime_api: v1`):
 
-1. **Turn intake.** The hub wakes the agent pod if needed. The channel adapter
+1. **Turn intake.** The hub wakes the agent pod if needed. The Runtime API client
    of `kumoren-runtime` in the pod long-polls `POST /v1/turns:next` for *its*
    agent and gets: `turn_id`, profile version, hub epoch, skill bundle
    digests, the new input (or the continuation point and its payload: an
@@ -602,7 +622,7 @@ Contract (versioned, `runtime_api: v1`):
    a **turn token** (JWT, 1–5 min, see sec. 7).
 2. **Heartbeat.** While the turn runs, the pod refreshes the turn token every
    ~30 s, so a long turn never outlives its token.
-3. **Work.** Hermes calls the model gateway and the MCP hub with the token;
+3. **Work.** the Engine calls the model gateway and the MCP hub with the token;
    light commands go to the `terminal` container; jobs go to the `compute`
    MCP server.
 4. **Events** stream back as newline-delimited JSON: `token`,
@@ -613,9 +633,9 @@ Contract (versioned, `runtime_api: v1`):
    `checkpoint` as `pending_approval` or `pending_job`. The hub resumes the
    agent with a continuation turn when the approval or `job.finished` arrives.
    Nothing holds a pod, a turn or a token while a human decides or a job runs.
-6. **Turn end.** The pod snapshots the workspace (incremental, by content
-   hash) and reports the snapshot digest; the hub records it as the agent's
-   latest state.
+6. **Turn end.** The Engine submits home data through the hub. Save work on
+   sleep or explicit save. Commit a generation only with both verified archive
+   references; preserve the previous generation on failure.
 7. **Cancel.** The hub can cancel a turn (user pressed stop, agent deleted,
    epoch changed); the pod stops at the next step boundary.
 
@@ -625,12 +645,9 @@ Rules:
   credentials for tools.
 - Contract changes are additive within a major version; the hub can talk to
   N and N-1 runtimes during a rollout.
-- Python runs in separate pods/containers, never inside the BEAM VM (no in-VM
-  Python bridges): a Python crash, memory blow-up or GIL stall must not take
-  the hub down.
-- `kumoren-runtime` is where Hermes upgrades are absorbed. Every Hermes bump
-  runs the eval suites (sec. 9) before rollout. Changes Hermes needs go
-  upstream first (section 17).
+- Separate OTP releases and pods isolate Engine failures from the hub. No
+  Python adapter, alternate loop, fork, third-party hooks or plugins, or
+  self-update. Pin signed images and gate each rollout on evals (sec. 9).
 
 **On hot code upgrades.** BEAM can swap code in a running node, but Kumoren
 does not use it: on Kubernetes immutable images with a standby are simpler and
@@ -758,7 +775,7 @@ resource, decision, rule id).
 | `kumoren_agent_turn_duration_seconds` | histogram (with exemplars → trace) | agent_kind, status |
 | `kumoren_llm_ttft_seconds` | histogram | model, provider |
 | `kumoren_llm_tokens_total` | counter | model, provider, token_type (input/output/cache_read/cache_write) |
-| `kumoren_llm_fallbacks_total` | counter | from_model, to_model, reason |
+| `kumoren_llm_switches_total` | counter | from_model, to_model, reason |
 | `kumoren_tool_calls_total` | counter | mcp_server, tool, status, error_type |
 | `kumoren_tool_call_duration_seconds` | histogram | mcp_server, tool |
 | `kumoren_policy_denials_total` | counter | action_category, rule |
@@ -815,7 +832,7 @@ ClickHouse.
   secrets in output), then LLM-as-judge with a different model than the one
   under test, pairwise with order swapping for A/B comparisons.
 - **Regression gate** runs when a shared skill is published, when a team or
-  platform model route changes, and when the runtime (Hermes) version
+  platform model route changes, and when the Engine version
   changes. Default policy: safety cases must stay at 100 %; deterministic
   checks must not drop more than 1 %; judge score must not drop by a
   statistically significant margin; p95 latency and cost per turn stay within
@@ -834,23 +851,22 @@ ClickHouse.
 ## 10. Stack
 
 The project specification lists every technology with its licence and the
-rejected options ([spec, section 1](spec/README.md#1-technologies)). The
-language question was settled by comparing four stacks on the same slice
-([references, section 3](references.md#3-hub-and-ui-stack-candidates),
-[ADR-0018](adr/0018-hub-and-ui-elixir-liveview.md)).
+rejected options ([spec, section 1](spec/README.md#1-technologies)). See the
+[stack comparison](references.md#3-hub-and-ui-stack-candidates) and
+[ADR-0018](adr/0018-hub-and-ui-elixir-liveview.md).
 
 | Layer | Choice | Rejected alternatives |
 |---|---|---|
-| Hub language | **Elixir on BEAM** (OTP release) | Gleam (no Kubernetes, OIDC or OTel libraries; FFI everywhere), Elixir shell + Gleam core (two languages, unmaintained `mix_gleam`), Go (no actor model), Python (thousands of long-lived sessions next to CPU-heavy agent work) |
-| Web framework | **Phoenix** for `/api/v1` (OpenAPI) and Channels | — |
+| Hub language | **Gleam on BEAM OTP**, `gleam_otp` | Elixir application shell, Python control plane |
+| Web framework | **Wisp/Mist** for HTTP, OpenAPI `/api/v1` and SSE | server-rendered UI |
 | Web UI | **`kumoren-ui`**: TypeScript, Vue 3, Nuxt (SPA, `ssr: false`), Pinia, Nuxt UI ([ADR-0036](adr/0036-web-ui-vue-nuxt-pinia.md)) | Phoenix LiveView (UI part of ADR-0018, superseded), Lustre, React/Next.js, Svelte/SvelteKit, HTMX |
-| PostgreSQL access | **Ecto** | raw SQL everywhere |
+| PostgreSQL access | **Ecto SQL/Postgrex** via thin Elixir FFI | parallel drivers, split transactions |
 | Queue and scheduler | **Oban** (open-source edition) on PostgreSQL, also for compute jobs | own `SKIP LOCKED` queue, Temporal, Redis/NATS (another stateful system on-prem) |
 | OIDC / JWT | `oidcc`, `jose` | writing OIDC/JWT ourselves |
 | Telemetry in hub | `opentelemetry` SDK | — |
-| Kubernetes | `k8s` client with watches, namespace-scoped | CRD operator (ADR-0011) |
+| Kubernetes | Kubernetes HTTP API with watches, namespace-scoped | CRD operator (ADR-0011) |
 | Compute executors | modules of the hub release, `kubernetes` and `local` ([ADR-0013](adr/0013-control-and-compute-planes.md)) | Argo/Kubeflow as core, Ray as scheduler, Slurm as a requirement |
-| Agent runtime | Hermes (Python) in an agent pod via `kumoren-runtime` ([ADR-0014](adr/0014-agent-runtime-hermes-python.md)) | rewrite now, hard fork, stateless Hermes |
+| Agent runtime | Kumoren Engine on Gleam/OTP ([ADR-0014](adr/0014-agent-runtime-hermes-python.md)) | external runtime adapter, second engine |
 | Memory | Hindsight behind the hub ([ADR-0020](adr/0020-memory-layer.md)) | Mem0, Graphiti, Letta, own pgvector layer |
 | Model gateway | LiteLLM MIT core behind own quota layer | LiteLLM enterprise directory, SaaS-first gateways, own full gateway |
 | MCP data plane | agentgateway ([ADR-0006](adr/0006-mcp-hub.md)) | own MCP proxy, ContextForge |
@@ -858,18 +874,31 @@ language question was settled by comparing four stacks on the same slice
 | Object store | customer S3; SeaweedFS bundled for pilots | bundling AGPL stores |
 | Installer / preflight | mode of the hub image ([ADR-0011](adr/0011-install-helm-without-operator.md)) | Go single binary |
 
-Our own code is **Elixir plus a thin Python layer**. Rust, Python and Java
-remain only inside third-party components we run but do not develop
-(agentgateway, LiteLLM, Hindsight, Hermes).
+See [Gleam dependencies and exact versions](spec/gleam-probe.md) and the
+[Oban bridge probe](spec/oban-probe.md). Ecto SQL/Postgrex is the only hub
+DB bridge. Parameterized SQL and `Oban.insert` run in one `Repo.transaction`
+on the same Repo in the same process; roll back both on either error.
 
 ## 11. Data, encryption, backup
 
-- One PostgreSQL for all platform state: registry, conversation record,
+- One PostgreSQL database (`hub` and `oban` schemas) for control state: registry, conversation record,
   skills metadata, schedules, queue and jobs, usage, audit, encrypted
-  credentials, the snapshot chain per agent.
+  credentials, the snapshot chain per agent. Hindsight has its own database.
 - One object store for workspace snapshots, job logs and artifacts, uploads and
-  skill bundles. Snapshots are content-addressed and deduplicated; retention
+  skill bundles. Snapshots have verified digests; retention
   keeps the latest N per agent plus daily points.
+  Only the hub accesses S3. Normal credentials grant no historical access.
+  Scope restore (`ListBucketVersions`, `GetObjectVersion`) and purge
+  (`ListBucketVersions`, `DeleteObjectVersion`) to approved prefixes and keys.
+  A separate hub probe role exercises both and current-object operations only
+  on a test prefix: write twice, read the previous version, delete both by ID,
+  check for residual versions and markers, report each denied action.
+- Before pod delivery the trusted hub verifies the original signed manifest,
+  generation, digests and provenance. Exclude revoked sessions and derivatives,
+  audit exclusions and sign a new view binding source manifest digest, generation,
+  agent, exclusions and output digests. Recheck ACLs at delivery even for old
+  handles; unknown denies. Never send original archives to the pod. Verify the
+  signed view before unpacking; stale or unverifiable views fail closed.
 - Row-level security by owner; agent pods and runners have no database access.
 - Encryption: TLS in transit; disk/storage-class encryption at rest; secrets
   and tool credentials encrypted with a master key from a KMS or Kubernetes
@@ -877,7 +906,7 @@ remain only inside third-party components we run but do not develop
   with crypto-shredding on offboarding is planned.
 - Residency: data stays in the customer's database and object store; in our
   cloud, a deployment per region.
-- Backup: one database plus one bucket (snapshots and artifacts are already
+- Backup: both databases plus one bucket (snapshots and artifacts are already
   immutable objects). Backups are verified by automatic
   restore into a scratch instance, not by the job exit code. Restore drills
   are a built-in admin operation. Restore always runs before the first new
@@ -912,8 +941,7 @@ superseding the open-core ADR-0012). Every dependency must pass one test: an
 outside company can install and run it itself, for free, without the vendor
 and without us. Bundled components are Apache-2.0, MIT, BSD, MPL or PostgreSQL
 licensed; BSL, SSPL, ELv2, "Apache plus conditions" and AGPL components are not
-bundled. Nothing is sent home by default. Hermes stays MIT upstream; its notice
-is kept.
+bundled. Nothing is sent home by default. Carry notices for shipped dependencies.
 
 ---
 
@@ -921,13 +949,13 @@ is kept.
 
 | MVP (first 3 months) | Later |
 |---|---|
-| Hub (Elixir) with session actors, Oban scheduler, registry, task workspace, rollout by per-team pin | multi-region, DB per team |
-| Agent pod per agent with scale-to-zero and two-archive snapshots; Hermes via `kumoren-runtime`; guards (1.12) | snapshot deduplication and lazy restore; an Elixir agent loop as a second runtime (ADR-0014) |
+| Hub (Gleam) with session actors, Oban scheduler, registry, task workspace, rollout by per-team pin | multi-region, DB per team |
+| Agent pod per agent with scale-to-zero and two-archive snapshots; Kumoren Engine; guards (1.12) | snapshot deduplication and lazy restore |
 | Web UI (`kumoren-ui`, Vue/Nuxt/Pinia) + one messenger | more messengers |
 | OIDC login, Postgres RBAC, turn tokens, OAuth tool connections, offline grant | SCIM, Cedar, token exchange |
 | MCP hub: agentgateway + vault + catalog + `search/describe/call` + approvals + output truncation; static IdP client or PAT for external clients | dynamic client registration, semantic tool discovery |
 | Model gateway: LiteLLM core + quotas + actual-model reporting | DLP routing, chargeback |
-| Conversation record and search in Postgres; Hermes memory inside the snapshot; Hindsight personal and team banks; promotion queue; `knowledge` MCP server with organisation pages | connectors beyond Markdown/git, citation metrics and gap queue, RDF/OWL export, envelope encryption |
+| Conversation record and search in Postgres; Engine working memory inside the snapshot; Hindsight personal and team banks; promotion queue; `knowledge` MCP server with organisation pages | connectors beyond Markdown/git, citation metrics and gap queue, RDF/OWL export, envelope encryption |
 | Compute plane: job spec, Oban queue, quotas, `kubernetes` and `local` executors in the hub release, logs and artifacts in the object store; hardened `terminal` containers, egress proxy | pull runners in other networks, interactive GPU sessions, `slurm`/`ssh` executors, Kueue integration, gVisor/Kata by default |
 | JSON logs, audit stream, OTLP traces and metrics, usage table | bundled ClickHouse/collector, dashboards |
 | Eval format, runner, gate for platform skills and runtime upgrades | online scoring, team eval dashboards |
@@ -942,7 +970,7 @@ dynamic client registration, automatic promotion of memory.
 
 ## 15. Problems this design answers
 
-Lessons from building an earlier in-house agent hub on the same agent runtime,
+Lessons from building an earlier in-house agent hub,
 anonymized. Each line: what hurt → where Kumoren addresses it.
 
 | # | What hurt | Kumoren answer |
@@ -971,12 +999,12 @@ anonymized. Each line: what hurt → where Kumoren addresses it.
 | 22 | Each update of a shared service needed a cluster-admin change | cluster admin involved once (sec. 4) |
 | 23 | Runtime ownership model reversed within days | boundary fixed in ADR-0001 before code |
 | 24 | Nightly backup failed silently for days; job status proved nothing | backup verified by restore (sec. 11) |
-| 25 | Losing the shared volume meant new keys and every user re-linking credentials; restore never rehearsed | all state in one DB, keys wrapped by KMS, restore drills (sec. 11) |
+| 25 | Losing the shared volume meant new keys and every user re-linking credentials; restore never rehearsed | both databases and versioned objects backed up, keys wrapped by KMS, restore drills (sec. 11) |
 | 26 | Empty catalog after first login | working default agent on first sign-in (sec. 7.3) |
 | 27 | Onboarding a team took a long manual guide, IdP and DNS changes, cluster permissions | a team is a record in the hub (sec. 1.10) |
 | 28 | Hundreds of tools, mostly unused, many destructive; full schemas in search ate most tool context | curated profiles, `search/describe/call`, destructive hidden (sec. 1.4) |
 | 29 | Ready status, redirects and empty crash logs hid failed rollouts; tracing bolted on late | readiness by dependencies, digest visible, OTel from day one (sec. 4, 8) |
-| 30 | Model listings showed uncallable models; silent fallback; per-user keys and quotas added late | probed availability, explicit fallback, quotas and BYOK (sec. 1.7) |
+| 30 | Model listings showed uncallable models; silent fallback; per-user keys and quotas added late | probed availability, user-requested switches, quotas and BYOK (sec. 1.7) |
 | 31 | Egress allow-lists by CIDR missed real endpoints; failures only at runtime | egress by name with preflight resolution (sec. 4) |
 
 ---
@@ -984,10 +1012,13 @@ anonymized. Each line: what hurt → where Kumoren addresses it.
 ## 16. Open questions
 
 1. **Spike (two weeks)** on the risky parts, not on mature libraries: wake-up
-   time of an agent pod with snapshot restore (target: p95 ≤ 10 s, sec. 1.2); the adapter against unchanged Hermes ([source and replay probes](spec/hermes-probe.md);
+   time of an agent pod with snapshot restore (target: p95 ≤ 10 s, sec. 1.2); Engine replay
+   ([historical reference](spec/hermes-probe.md);
    verify durable handoff and job continuation end to end); the `kubernetes` and
    `local` executors running the same job spec; the LiteLLM custom-auth hook in
-   the MIT core; the three-day backend slice of ADR-0018 (OIDC, pod watch, token stream over the event channel, reconnect without re-sending an approval, 5,000 log lines); Hindsight against a
+   the MIT core; the three-day backend measurements (ADR-0018: OIDC, pod
+   watch, token stream over SSE, reconnect without re-sending an approval,
+   5,000 log lines); Hindsight against a
    minimal pgvector baseline on 50 recall questions (ADR-0020). The wake-up
    test uses 20 parallel wake-ups with a real 1.5 GB workspace of many files
    and checks the SLO, it is not a fork between pool and pod (ADR-0019).
@@ -1003,7 +1034,7 @@ anonymized. Each line: what hurt → where Kumoren addresses it.
 
 ## 17. Hermes upstream direction
 
-Kumoren depends on Hermes, so where upstream goes matters. State of the
+Historical functional reference only. State of the
 `NousResearch/hermes-agent` tracker, checked 20 December 2026:
 
 | Issue | State | What it says for us |
@@ -1015,15 +1046,9 @@ Kumoren depends on Hermes, so where upstream goes matters. State of the
 | [#68559](https://github.com/NousResearch/hermes-agent/issues/68559) Multiplexed gateway ignores routed profile terminal backend | closed, fixed | per-profile backends inside one process leaked |
 | [#72348](https://github.com/NousResearch/hermes-agent/issues/72348) Discord allow/deny gates process-global under multiplexing | closed, fixed | same class of leak; another reason for one process per agent |
 
-Reading: upstream Hermes is a single-user agent growing a multi-profile
-gateway, not a multi-tenant platform. Isolation bugs in the multiplexed gateway
-were fixed one by one, and identity mapping was declined. Hermes's hosted
-offering is reported to give each user a separate machine (not verified from
-primary sources, not used as an argument). This supports the decisions above:
-one agent pod per agent (ADR-0001), Hermes unchanged behind `kumoren-runtime`
-(ADR-0014), identity, access and scheduling in the hub. If #99986 lands with a
-stable runtime-routing contract, `kumoren-runtime` implements it instead of our
-own channel adapter.
+These historical isolation and routing issues inform the failure cases we test.
+The hub owns identity, access and scheduling; one pod isolates each agent
+(ADR-0001). No tracker outcome changes the Engine or creates a dependency.
 
 ## 18. Memory layer
 
@@ -1034,7 +1059,7 @@ comparison and the Unity Ontology verdict).
 
 | Level | Facts | Decisions | Skills | Documents |
 |---|---|---|---|---|
-| Personal (user and personal agent) | `USER.md`, `MEMORY.md`; long tail in bank `u:<user>` | user's own, in the personal bank with provenance | `skills/` in `HERMES_HOME` (agent-evolved), personal registry level | user uploads in the workspace |
+| Personal (user and personal agent) | `USER.md`, `MEMORY.md`; long tail in bank `u:<user>` | user's own, in the personal bank with provenance | `skills/` in `KUMOREN_HOME` (agent-evolved), personal registry level | user uploads in the workspace |
 | Team (team, project) | approved facts in bank `t:<team>`; team agent experience in `ta:<agent>` | approved decisions and conventions in `t:<team>` with a review date | team level of the registry, versioned, label pointers | team documents retained into `t:<team>` with source ACL tags |
 | Organisation | learned snippets in `o:<domain>` from wikis, glossaries, repositories | governed pages (`DRAFT → PUBLISHED`) by domain stewards | platform level of the registry | source documents stay in their systems; snippets link back |
 
@@ -1042,18 +1067,16 @@ comparison and the Unity Ontology verdict).
 
 | Carrier | Where | In the workspace snapshot? | Deleted by |
 |---|---|---|---|
-| `MEMORY.md`, `USER.md` (≤ 2,200 and 1,375 characters by Hermes default) | `HERMES_HOME` in the agent pod | yes, every turn end | snapshot chain purge |
-| `state.db` (sessions, compression) | `HERMES_HOME` | yes | snapshot chain purge; the hub's conversation record separately |
-| `skills/` | `HERMES_HOME`; shared skills fetched by digest at wake | personal ones yes, shared ones re-fetched | snapshot purge; registry for shared |
+| `MEMORY.md`, `USER.md` | `KUMOREN_HOME` in the agent pod | yes, every turn end | snapshot chain purge |
+| `state.db` (disposable SQLite cache) | private `KUMOREN_HOME` | no | discard on restart or revocation; authoritative history stays in the hub |
+| `skills/` (non-executable data) | `KUMOREN_HOME`; shared skills fetched by digest at wake | personal ones yes, shared ones re-fetched | snapshot purge; registry for shared |
 | Hindsight banks (facts, observations, mental models, pages, documents) | Hindsight database in the platform PostgreSQL | no | bank delete, document delete (cascades to derived memories), bulk delete by tag |
 | Governed pages, proposals, provenance, feedback | hub tables (RLS) and a git repository | no | hub operation |
 
-The Hermes memory provider installed by `kumoren-runtime` maps Hermes hooks to
-the hub: `prefetch` → merged recall, `sync_turn` and `on_session_end` →
-retain into the personal bank, `on_pre_compress` → retain what compression
-drops, `on_memory_write` → mirror of `MEMORY.md`/`USER.md` edits. Restoring a
-snapshot does not roll back Hindsight; the bank is the long-term truth, the
-files are the working copy.
+The Engine calls the hub memory API explicitly for merged recall, retention
+and working-file edits. Context compaction is not deletion or automatic
+promotion. Restoring a snapshot does not roll back Hindsight; the bank is
+the long-term truth and files are the working copy.
 
 ### 18.3 Banks and authorization
 
@@ -1149,15 +1172,15 @@ installation level, service principals, compute policies, real-time usage and
 one grant model for every asset from Databricks (both planes at the customer,
 [mapping](references.md#12-databricks-architecture-patterns-only),
 [ADR-0013](adr/0013-control-and-compute-planes.md)); owners on every catalog
-record from Backstage; safe wrapping of Hermes from Dictator.
+record from Backstage; isolation and approval patterns from Dictator.
 
 ## Sources and confidence
 
 The design was worked out in several Google AI Mode threads with a
 devil's-advocate pass on each, then checked against package registries and
-repositories on 20 December 2026: Elixir 1.20.5, Phoenix 1.8.19,
-`phoenix_live_view` 1.2.18, Oban 2.24.3, `ecto_sql` 3.15.0, `k8s` 2.8.0, `oidcc`
-3.9.2, `opentelemetry` 1.7.0; Hindsight 1.3.3 (MIT); agentgateway 1.8.1, Cedar,
+repositories on 20 December 2026. For current backend dependencies see the
+[Gleam probe](spec/gleam-probe.md). Other references: Hindsight 1.3.3 (MIT);
+agentgateway 1.8.1, Cedar,
 kubernetes-sigs/agent-sandbox, Nacos and Unity Catalog are Apache-2.0. Each
 reference platform was read by a separate reviewer against its own
 documentation ([references.md](references.md)). Claims about project roadmaps,

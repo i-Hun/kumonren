@@ -6,14 +6,14 @@
   "type": "workflow",
   "quality": "showcase",
   "specification": {
-    "path": "/home/hun/repos/kumoren/docs/spec/diagrams/pilot-cutover.archify.json",
-    "sha256": "0c392d6bec3a3df0873272b46fa21ab0121fe63d488ba6c28bb11f9cde2d50af",
-    "bytes": 4636
+    "path": "pilot-cutover.archify.json",
+    "sha256": "34a10b6742581e952afbe5c0490ea25982b93f7eb150f7da5f2b793bfb63dc9c",
+    "bytes": 4643
   },
   "artifact": {
-    "path": "/home/hun/repos/kumoren/docs/spec/diagrams/pilot-cutover.html",
-    "sha256": "088efc56b3baa4918a9640f64f2da7bef6ed9d0b797b3b27b67cdbb1f468b129",
-    "bytes": 956008
+    "path": "pilot-cutover.html",
+    "sha256": "d1af528dc443e7fedcab98029ea22a0733a39d13a4ec237a5909160599f0455a",
+    "bytes": 956033
   },
   "gates": {
     "validate": "pass",
@@ -28,9 +28,9 @@
     "truncated": false
   },
   "evidence": {
-    "receipt": "/home/hun/repos/kumoren/docs/spec/diagrams/pilot-cutover.finalize.json",
-    "summaryReceipt": "/home/hun/repos/kumoren/docs/spec/diagrams/pilot-cutover.finalize-summary.json",
-    "browserCheckReceipt": "/home/hun/repos/kumoren/docs/spec/diagrams/pilot-cutover.browser-check.json"
+    "receipt": "pilot-cutover.finalize.json",
+    "summaryReceipt": "pilot-cutover.finalize-summary.json",
+    "browserCheckReceipt": "pilot-cutover.browser-check.json"
   },
   "update": {
     "status": "update_available",
@@ -46,7 +46,7 @@
     "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
   },
   "visualReview": "not-requested",
-  "durationMs": 4639,
+  "durationMs": 4658,
   "browserCheck": {
     "requested": true,
     "ran": true

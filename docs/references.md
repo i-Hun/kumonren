@@ -7,7 +7,7 @@ sources are linked in each row. Decision records: [ADR-0015](adr/0015-reference-
 
 Selection rule for everything here, from the project owner: **can an outside
 company install and run it itself, for free, without the vendor and without
-us?** If not, the candidate is dropped or becomes an optional plugin.
+us?** If not, the candidate is dropped or becomes an optional integration.
 
 ## 1. Mature self-hosted platforms
 
@@ -111,13 +111,13 @@ cluster or in several.
 | every tool goes through `ProxyServer /harness/<service>/<tool>` and `ToolRouter` (lockdown, injection guard) | MCP hub with policy per call (ADR-0006) and taint rules (ADR-0019) | take |
 | `ToolCatalog` is the single source; the VM's MCP config and `harness_mcp.py` are generated from it | hub registry is the single source; the agent pod's MCP config is generated at wake (ADR-0016) | take |
 | `deny < confirm < allow`: loosening security or raising spend asks; tightening never asks; the agent never reads secrets or approves itself | same rule for agent-initiated changes of its own settings and grants | take |
-| `approval.request` event in the turn stream, answered by `POST /v1/runs/<run>/approval` (`once`/`session`/`always`/`deny`); an unanswered card is a denial | checkpoint `pending_approval`, answer from UI or messenger; timeout = deny | take (scopes `once`/`session`/`always`) |
+| `approval.request` event in the turn stream, answered by `POST /v1/runs/<run>/approval` (`once`/`session`/`always`/`deny`); an unanswered card is a denial | checkpoint `pending_approval`, answer from UI or messenger; timeout = deny | adapt: `once` is consumed on authorization; retries need fresh approval or reauthorization under live `session` or separately managed grants |
 | `restartWhenIdle`: no restart in the middle of work; restart requests coalesce | runtime and config changes apply at the next wake or when the pod is idle | take |
-| plugin = one `.md` with front matter and a setup block (`kind: vm` / `mcp`); the agent writes and exports plugins | skill bundle with optional setup; agent-written skills are proposed through review (ADR-0020) | adapt |
+| plugin = one `.md` with front matter and a setup block (`kind: vm` / `mcp`); the agent writes and exports plugins | data-only skill bundle without executable setup; agent-written skills are proposed through review (ADR-0020) | adapt |
 | `ask_agent`, `delegate_to_agent` with depth limits; taint inherited along the chain | agent-to-agent calls through the hub with the caller's identity and taint | in v1, restricted: synchronous calls to team and service agents, depth ≤ 2 ([ADR-0023](adr/0023-synchronous-delegation-v1.md)); taint is inherited along the chain |
 | missions (long jobs with people and follow-ups) | tasks with schedules (ADR-0017) | adapt later |
 | "the window is just a view": every UI action is also a tool | every UI action is a hub API call, and agent tools use the same API | take |
-| Hermes' own memory replaced by a shared memory service; Hindsight with local embeddings | Hermes memory kept; Hindsight as the long-term store (ADR-0020) | adapt |
+| Hermes' own memory replaced by a shared memory service; Hindsight with local embeddings | Engine working memory; Hindsight as the long-term store (ADR-0020) | adapt |
 | tool learning (lessons from failed calls) | — | not in v1 |
 
 ## 2. Agent platforms, registries and building blocks
@@ -126,7 +126,7 @@ Licence column first, because it decides most rows.
 
 | Project | Version | Licence | Use directly / take idea / reject |
 |---|---|---|---|
-| [Hermes Agent](https://github.com/NousResearch/hermes-agent) | v1.0.7 | MIT | **use** as the agent runtime (ADR-0014) |
+| [Hermes Agent](https://github.com/NousResearch/hermes-agent) | v1.0.7 | MIT | historical functional reference only; no dependency (ADR-0014) |
 | [agentgateway](https://github.com/agentgateway/agentgateway) | v1.8.1 | Apache-2.0 | **use** as the MCP data plane (ADR-0006) |
 | [LiteLLM](https://github.com/BerriAI/litellm) | — | MIT outside `enterprise/` | **use** core only; its telemetry is consent-gated and pinned off in our chart (ADR-0007) |
 | [Hindsight](https://github.com/vectorize-io/hindsight) | v1.3.3 | MIT | **use** as long-term memory (ADR-0020) |
@@ -138,7 +138,7 @@ Licence column first, because it decides most rows.
 | [agentregistry](https://github.com/agentregistry-dev/agentregistry) | v0.5.0 | Apache-2.0 | watch; pre-1.0, second catalog |
 | [IBM ContextForge](https://github.com/IBM/mcp-context-forge) | v1.1.3 | Apache-2.0 | reject (overlaps agentgateway); "virtual servers" idea = our tool profiles |
 | [Multica](https://github.com/multica-ai/multica) | v0.17.0 | **Apache-2.0 + extra conditions** (no hosting for third parties, no embedding in distributed products, branding kept) | take ideas only; cannot be bundled (ADR-0017) |
-| [Orca](https://github.com/stablyai/orca) | v1.4.315 | MIT | reject for this layer: a desktop workbench for one developer |
+| [Orca](https://github.com/stablyai/orca) | v1.4.315 | MIT | [primary session UX reference](https://orca.dev/) for [Workspace](spec/19-workspace.md); rejected only for the Team board |
 | [Plane](https://github.com/makeplane/plane) | — | AGPL-3.0 | optional external tracker via its MCP server, not bundled |
 | [OpenHands](https://github.com/OpenHands/OpenHands) | v1.57.0 | MIT | take idea (sandboxed coding runs); could be a job image |
 | [Open WebUI](https://github.com/open-webui/open-webui) | v0.14.3 | custom licence with branding clause | reject as bundled UI |
@@ -168,40 +168,40 @@ workspace for agents; fleet of coding bots).
 
 ## 3. Hub and UI stack candidates
 
-Update 20 December 2026: the owner chose Vue 3, Nuxt and Pinia for the UI
-([ADR-0036](adr/0036-web-ui-vue-nuxt-pinia.md)); the hub stays Elixir (option B
-without LiveView, a Gleam hub is still rejected). The comparison below is history.
+The v1 backend and sole Kumoren Engine use Gleam on BEAM OTP. Static checking
+catches type and exhaustiveness errors before agent-generated code runs. The UI
+remains Vue 3, Nuxt and Pinia ([ADR-0036](adr/0036-web-ui-vue-nuxt-pinia.md)).
+The three-day backend slice measures memory, throughput and recovery; it does not
+reopen the stack decision. For versions see the [Gleam probe](spec/gleam-probe.md);
+for transaction and delivery tests see the [Oban probe](spec/oban-probe.md).
 
-Four stacks were compared on the same slice (OIDC login, stream of 50 tokens,
-log tail, table with filter, modal, watch of a pod). Versions from hex.pm and
-GitHub: Elixir 1.20.5 (1.20 adds type inference of all constructs), Phoenix
-1.8.19, `phoenix_live_view` 1.2.18, Oban 2.24.3, `ecto_sql` 3.15.0, `k8s` 2.8.0,
-`oidcc` 3.9.2, `opentelemetry` 1.7.0; Gleam 1.19.2, `lustre` 5.8.0, `wisp`
-2.2.2, `mist` 6.0.3; Vue 3.5.48, Nuxt 4.7.1; `mix_gleam` 0.6.2 (2023-11-16,
-last code change February 2024).
+| Adopted dependency | Role and boundary |
+|---|---|
+| [Gleam](https://github.com/gleam-lang/gleam) | hub, executors and Kumoren Engine on BEAM |
+| [gleam_stdlib](https://github.com/gleam-lang/stdlib) | typed domain code and Dynamic decoders |
+| [gleam_otp](https://github.com/gleam-lang/otp) | supervision and session actors |
+| [Wisp](https://github.com/gleam-wisp/wisp) | HTTP handlers and middleware |
+| [Mist](https://github.com/rawhat/mist) | HTTP server and SSE streaming |
+| [Elixir](https://github.com/elixir-lang/elixir) | thin Oban and database FFI only |
+| [Ecto](https://github.com/elixir-ecto/ecto) | shared Repo |
+| [Ecto SQL](https://github.com/elixir-ecto/ecto_sql) | parameterized SQL, migrations and transaction boundary |
+| [Postgrex](https://github.com/elixir-ecto/postgrex) | PostgreSQL driver behind Ecto SQL |
+| [Oban OSS](https://github.com/oban-bg/oban) | schedules and jobs, no custom queue or paid extension |
 
-| Criterion | A. Gleam + Lustre | B. Elixir + Phoenix LiveView | C. Gleam hub + Vue/Nuxt | D. Elixir shell + Gleam core (mix_gleam) |
-|---|---|---|---|---|
-| Languages we write | 1 | 1 | 2 (Gleam, TypeScript) | 2 (Elixir, Gleam) |
-| Kubernetes, OIDC, OTel | Erlang libraries through FFI; no Kubernetes client | `k8s`, `oidcc`, `opentelemetry` native | as A | as B |
-| Queue | own `SKIP LOCKED` queue | Oban | own | Oban |
-| UI components | few; web components for diff/editor | core components; JS hooks for diff/editor | richest (tables, forms) | as B |
-| Typed hub ↔ UI contract | shared types | none needed (same process) | OpenAPI codegen | as B |
-| Streaming | server components | LiveView streams | client SSE/WS | as B |
-| Hiring, AI-assistant accuracy | weakest | moderate | strong for UI, weak for hub | weakest (two niches) |
-| Build and release | Gleam toolchain | `mix release` | two toolchains | `mix_gleam` unmaintained: open issues on `mix release` (#42), default Phoenix project (#44), Ecto migrations (#40) |
-| Verdict | rejected | hub **chosen** (ADR-0018); LiveView UI superseded by ADR-0036 | UI **chosen** with an Elixir hub (ADR-0036); Gleam hub rejected | rejected |
+Use one typed domain model in Gleam, not an Elixir application shell or a second
+engine. `Oban.Worker` passes `Dynamic` payloads to Gleam decoders returning `Result`;
+malformed payloads cannot dispatch. Bridge tests cover errors, exceptions and changes
+to foreign representations. Keep parameterized SQL in `hub` and `Oban.insert` in
+`oban` in one same-process `Repo.transaction` through Ecto SQL/Postgrex. Roll back
+both on failure. Limit retries and fence domain transitions even on repeated delivery.
+Hindsight has a separate database.
 
-Price of two languages in one BEAM repository (option D): two compilers and
-language servers, two test runners, CI with both toolchains, reviewers fluent
-in both, and an untyped seam. At the `@external` boundary Gleam custom types
-arrive in Elixir as tagged tuples or bare atoms (adding a field turns an atom
-into a tuple and silently breaks Elixir pattern matches), `Option` is
-`{:some, x}`/`:none` rather than `nil`, Elixir structs and keyword lists need
-Gleam decoders, and an Elixir exception crosses into Gleam code that has no
-`try`. Elixir 1.20's inference catches most of what the Gleam core would.
-Google AI Mode reached the same verdict in a separate thread with a
-devil's-advocate turn.
+In the earlier comparison, Vue/Nuxt ranked highest for widgets (diffs, tables,
+logs and charts). Its extra TypeScript toolchain and OpenAPI client were costs
+we accepted to keep the browser independent of the backend. Lustre and LiveView
+would replace the chosen SPA. A mixed application core would spread foreign tuple,
+option and exception handling across business logic. Wisp/Mist instead serves HTTP
+and multiplexed SSE to the existing UI, with cursor replay and HTTP-only mutations.
 
 ## 4. Memory stores
 

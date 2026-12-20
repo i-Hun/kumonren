@@ -9,23 +9,19 @@
 <body>
 <div class="app">
 <aside class="side">
-  <div class="logo">Kumoren<small>Example Co · v1.0</small></div>
+  <div class="logo">Kumoren<small>Example Co · v1.4.0</small></div>
   <a href="02-home.html">Home</a>
   <a href="03-chat.html" class="on">Chat</a>
   <a href="06-agents.html">Agents</a>
   <a href="09-board.html">Tasks</a>
+  <a href="12-schedules.html">Schedules</a>
   <a href="13-memory.html">Memory</a>
   <a href="15-knowledge.html">Knowledge</a>
   <a href="16-skills.html">Skills</a>
   <a href="17-mcp.html">Connections</a>
   <h6>Team</h6>
   <a href="07-team.html">Team settings</a>
-  <a href="14-steward.html">Steward queue</a>
   <a href="18-quotas.html">Quotas &amp; cost</a>
-  <h6>Admin</h6>
-  <a href="20-admin-install.html">Install &amp; settings</a>
-  <a href="21-runtime-rollout.html">Runtime rollout</a>
-  <a href="19-audit.html">Audit</a>
 </aside>
 <main class="main">
   <div class="crumb">ml-platform / Approvals / <span class="mono">apr_9c1e · v2 · pending</span></div>
@@ -62,25 +58,25 @@
       <h3>Scope</h3>
       <table>
         <tr><th></th><th>Choice</th><th>Effect</th></tr>
-        <tr><td><span class="badge b-brand">default</span></td><td><b>Once</b></td><td>this operation only; approval consumed on use</td></tr>
-        <tr><td></td><td>This session</td><td>until 18:00, UTC · same tool on dbt_prod.orders; policy rechecks arguments</td></tr>
-        <tr><td></td><td><a href="#">Always — request a managed grant</a></td><td>separate page; team steward review required</td></tr>
+        <tr><td><span class="badge b-brand">default</span></td><td><b>Once</b></td><td>this operation only; consumed at authorization, before dispatch</td></tr>
+        <tr><td></td><td>This session</td><td>until 18:00 UTC · same tool on dbt_prod.orders; policy rechecks arguments</td></tr>
+        <tr><td></td><td><a href="#">Always — request a managed grant</a></td><td>separate review · step-up required; card stays pending</td></tr>
       </table>
       <div class="inline" style="margin-top:12px">
         <a class="btn primary" href="#">Approve once</a> <a class="btn" href="#">Session to 18:00 UTC</a>
         <a class="btn danger" href="#">Deny</a>
       </div>
-      <div class="note">Approve sends one signed decision; the agent resumes from <span class="mono">pending_approval</span>.</div>
+      <div class="note">On resume, the hub rechecks rights and arguments. No automatic resend after a lost response.</div>
     </div>
     <div class="stack">
       <div class="mm">
         <div class="row">
-          <div class="bot">Kumoren<small>BOT</small></div>
+          <div class="bot">Mattermost · Kumoren<small>BOT</small></div>
           <span class="muted">10:30:18 UTC</span>
         </div>
         <div class="mm-thread">
           <p><b>Ana Ivanova via ana-agent</b> requests approval <span class="mono">apr_9c1e · v2 · pending</span></p>
-          <p>Write to <b>warehouse / dbt_prod.orders</b> · <span class="mono">mcp.sql.execute_write@1.4</span> · 1,284 rows</p>
+          <p>Write to <b>warehouse / dbt_prod.orders</b> · <span class="mono">mcp.sql.execute_write@1.4</span> · 1,284 rows · EU → UK</p>
           <div class="mono" style="background:#f2f4f7;padding:6px;border-radius:6px">UPDATE orders SET region = 'UK' WHERE id BETWEEN 1 AND 1284</div>
           <p>Single statement · rollback on error · chain_7f3a<br>Rule: write:prod_warehouse · both channels enabled<br>Session: same tool on dbt_prod.orders; policy rechecks arguments.<br>Deadline 20 Dec 2026 10:31 UTC · 00:42 left</p>
           <div class="inline">
@@ -89,17 +85,21 @@
             <a class="btn sm" href="#">Open in web</a>
           </div>
         </div>
-        <div class="note">Linked approver: Ana Ivanova. Changed SQL supersedes v1; old buttons return approval_stale in either channel.</div>
+        <div class="note">Linked approver: Ana Ivanova. For web-only requests, only “Open in web” appears. Changed SQL supersedes v1; old buttons return approval_stale in either channel.</div>
       </div>
       <div class="card">
         <h2>State variants</h2>
         <h3>Denied by timeout</h3>
-        <div class="flash f-err" style="margin:0">Deadline passed at 10:31 — no answer was received. The operation was denied; the agent got <span class="mono">denied:timeout</span> and stopped.</div>
+        <div class="flash f-err" style="margin:0">Deadline passed at 10:31 — no answer was received. The operation was denied; the agent got <span class="mono">denied:timeout</span> on resume.</div>
         <div class="note">A late answer does not apply. The agent may ask again with a fresh <span class="mono">apr_*</span>.</div>
         <div class="sep"></div>
         <h3>Already answered in web</h3>
-        <div class="flash f-info" style="margin:0">Already answered in web by Ana Ivanova at 10:30 — no action taken here.</div>
-        <div class="note">One decision wins; the other channel shows the same result and the actor/time.</div>
+        <div class="flash f-info" style="margin:0">Already answered in web by Ana Ivanova at 10:30 · approval_already_answered.</div>
+        <div class="note">First valid decision wins; the other channel shows the same result and the actor/time.</div>
+        <div class="sep"></div>
+        <h3>Web-only request</h3>
+        <div class="flash f-warn" style="margin:0">High-risk action · web_only. The Mattermost card is read-only.</div>
+        <div class="inline" style="margin-top:8px"><a class="btn sm" href="#">Open in web</a></div>
       </div>
     </div>
   </div>
@@ -108,7 +108,7 @@
     <div class="card"><b>Empty</b>No approvals waiting — the queue is empty.</div>
     <div class="card"><b>Denied</b>403 — you are not a member of team finance-ops; this approval belongs to them.</div>
     <div class="card"><b>Error</b>Deadline service unreachable — countdown frozen; approval is treated as not granted until confirmed.</div>
-    <div class="card"><b>Recovery</b>Approval expired unanswered; checkpoint cleared, conversation resumes with a denial notice.</div>
+    <div class="card"><b>Recovery</b>Approval expired unanswered; no write. Resume with denial after checking for unresolved attempts.</div>
   </div>
 </main>
 </div>

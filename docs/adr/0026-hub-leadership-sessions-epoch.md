@@ -25,7 +25,7 @@ three gaps:
 
 ## Decision
 
-1. **Three connection classes.** These are one leadership session and one or two listener
+1. **Three connection classes via Ecto SQL/Postgrex.** These are one leadership session and one or two listener
    sessions, each **direct** to the primary and never pooled, plus a transactional pool that may go
    through a pooler. When `database.url` points at a pooler, `database.directUrl` is mandatory. The
    external preflight verifies that the direct endpoint keeps an advisory lock across two
@@ -49,17 +49,29 @@ three gaps:
    `mutations:authorize`. That call checks the token, both epochs and the principal state, re-runs
    `Authorizer` on current data, and checks the approval binding: `operation_key`, `params_hash`,
    `request_version` and deadline ([ADR-0034](0034-approval-card-and-scopes.md)). It returns a 30 s
-   single-use mutation grant bound to the key and hash.
-8. **Operation keys.** A trusted wrapper in `kumoren-runtime` assigns `opk_…` before the first
+   single-use mutation grant bound to the key and hash. Consume `once` atomically on successful
+   authorization, not at send or response. Persist `dispatched` under current fences before
+   attempting I/O; never send on an expired or stale grant.
+8. **Operation keys.** Kumoren Engine assigns `opk_…` before the first
    attempt and persists it with the step state and the canonical final arguments digest. A model
    call id alone is not a key, and one effectful call per invocation is the limit.
    `(subject, operation_key)` is unique with a parameters hash. Retries reuse the key. A different
    hash under the same key is `operation_key_conflict`.
-9. **Reconciliation by idempotency class.** Each mutating tool declares a class. `keyed` and
-   `natural` tools are retried with the same key, at most 3 times. A `reconcilable` tool is probed,
-   never retried blindly. A `none` tool goes to a human reconciliation card. After failover, the
-   new leader moves `authorized` operations of the old epoch to `expired` and `dispatched`
-   operations to `unknown`.
+9. **Reconciliation by idempotency class.** On failover, expire old `authorized` grants
+   (provably pre-send). Treat `dispatched` without a confirmed outcome as `unknown`, even if a
+   crash might have preceded the network write. Move `unknown` to `reconciling`. Confirmed
+   success ends the operation. Probe `reconcilable` read-only; record `not_performed` only
+   with proof. Escalate unresolved probes and `none` to `needs_human`, never blind retry.
+   Only verified `keyed` receiver deduplication or `natural` idempotence permits a repeat
+   despite uncertainty, with identical subject, target, key and arguments, bounded backoff
+   and at most three send attempts total. Otherwise stop for human reconciliation.
+10. **Retry authority.** From pre-send expiry or eligible reconciliation, wait for fresh
+    approval if `once` was consumed, even if no bytes left the gateway. Never resurrect a
+    grant. A still-applicable `session` or managed grant must pass live checks again. In all
+    cases require fresh `mutations:authorize` under current epochs, ACL, budget and deadline
+    before returning to `authorized`. Denial, revocation, changed binding or exhaustion stops
+    dispatch; unresolved effects stay visible for reconciliation. This is gateway recovery,
+    not an instruction to replay the model turn (ADR-0034).
 
 The full contract is in
 [../spec/04-planes-and-contracts.md#411-hub-leadership-and-sessions](../spec/04-planes-and-contracts.md#411-hub-leadership-and-sessions)
@@ -110,6 +122,7 @@ through 4.15.
   upstream receives nothing.
 - In the queue checks of the performance chapter, counted lost and duplicated external actions
   across re-election, subscription recovery and a database break during submit are zero.
+  Count authorised transport attempts separately from external effects (AT-B06 and AT-B14).
 - Kill a pod during a mutating call. The attempt is `interrupted`, the turn is `lost`, and no
   recovery turn is created while the operation is `unknown`; after reconciliation proves a known
   outcome, at most one recovery turn runs and the confirmed action is not repeated.

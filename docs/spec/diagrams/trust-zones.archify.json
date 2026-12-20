@@ -16,88 +16,141 @@
    "type": "frontend",
    "label": "Browser: kumoren-ui",
    "sublabel": "Vue/Nuxt SPA, OIDC session",
-   "tag": "Z0 client"
+   "tag": "Z0 client",
+   "pos": [
+    173,
+    78
+   ]
   },
   {
    "id": "mm",
    "type": "external",
    "label": "Mattermost",
    "sublabel": "threads, approval buttons",
-   "tag": "Z0 client"
+   "tag": "Z0 client",
+   "pos": [
+    430,
+    78
+   ]
   },
   {
    "id": "hub",
    "type": "backend",
-   "label": "Hub (Elixir/Phoenix)",
+   "label": "Gleam hub (Wisp/Mist)",
    "sublabel": "Authorizer, vault, executors",
    "tag": "issues all grants",
-   "emphasis": true
+   "emphasis": true,
+   "pos": [
+    285,
+    298
+   ]
   },
   {
    "id": "pg",
    "type": "database",
    "label": "PostgreSQL",
-   "sublabel": "hub + Oban schemas",
-   "tag": "only Z1 connects"
+   "sublabel": "Hub + Oban OSS",
+   "tag": "only Z1 connects",
+   "pos": [
+    70,
+    676
+   ]
   },
   {
    "id": "s3",
    "type": "database",
    "label": "Object store (S3)",
-   "sublabel": "snapshots, artifacts"
+   "sublabel": "snapshots, artifacts",
+   "tag": "Hub access only",
+   "pos": [
+    263,
+    518
+   ]
   },
   {
    "id": "idp",
    "type": "security",
    "label": "Company IdP (OIDC)",
-   "sublabel": "login, status + groups"
+   "sublabel": "login, status + groups",
+   "pos": [
+    70,
+    518
+   ]
   },
   {
    "id": "mgw",
    "type": "security",
    "label": "Model gateway",
    "sublabel": "LiteLLM + Kumoren hook",
-   "tag": "verifies turn token"
+   "tag": "verifies turn token",
+   "pos": [
+    979,
+    298
+   ]
   },
   {
    "id": "mcpgw",
    "type": "security",
    "label": "MCP gateway",
    "sublabel": "agentgateway",
-   "tag": "verifies turn token"
+   "tag": "verifies turn token",
+   "pos": [
+    760,
+    298
+   ]
   },
   {
    "id": "agent",
    "type": "backend",
    "label": "agent container",
-   "sublabel": "Hermes + kumoren-runtime",
-   "tag": "Z3: dials out only"
+   "sublabel": "Kumoren Engine (Gleam)",
+   "tag": "Z3: dials out only",
+   "pos": [
+    720,
+    78
+   ]
   },
   {
    "id": "term",
    "type": "backend",
    "label": "terminal container",
    "sublabel": "shell, scripts",
-   "tag": "Z4: untrusted"
+   "tag": "Z4: untrusted",
+   "pos": [
+    968,
+    78
+   ]
   },
   {
    "id": "job",
    "type": "backend",
    "label": "Compute job",
    "sublabel": "kumoren.dev/job/v1",
-   "tag": "Z5: job grant only"
+   "tag": "Z5: job grant only",
+   "pos": [
+    536,
+    518
+   ]
   },
   {
    "id": "models",
    "type": "external",
    "label": "Model endpoints",
-   "sublabel": "OpenAI-compatible"
+   "sublabel": "OpenAI-compatible",
+   "pos": [
+    1090,
+    524
+   ]
   },
   {
    "id": "tools",
    "type": "external",
    "label": "MCP servers, tool APIs",
-   "sublabel": "Z6 upstreams"
+   "sublabel": "Z6 upstreams",
+   "pos": [
+    770,
+    524
+   ]
   }
  ],
  "boundaries": [
@@ -126,7 +179,7 @@
   },
   {
    "kind": "region",
-   "label": "Agent pod (one per agent)",
+   "label": "Pod per awake agent",
    "wraps": [
     "agent",
     "term"
@@ -162,7 +215,7 @@
    "id": "ui-hub",
    "from": "browser",
    "to": "hub",
-   "label": "REST + WebSocket",
+   "label": "HTTP + read-only SSE",
    "variant": "emphasis"
   },
   {
@@ -230,10 +283,10 @@
    "variant": "dashed"
   },
   {
-   "id": "term-agent",
-   "from": "term",
-   "to": "agent",
-   "label": "shared data volume only",
+   "id": "agent-term",
+   "from": "agent",
+   "to": "term",
+   "label": "exec.sock",
    "variant": "dashed"
   },
   {
@@ -244,16 +297,16 @@
    "variant": "security"
   },
   {
-   "id": "job-s3",
+   "id": "job-hub",
    "from": "job",
-   "to": "s3",
-   "label": "artifacts"
+   "to": "hub",
+   "label": "logs + artifacts"
   },
   {
-   "id": "s3-hub",
-   "from": "s3",
-   "to": "hub",
-   "label": "result read",
+   "id": "hub-s3",
+   "from": "hub",
+   "to": "s3",
+   "label": "store + read",
    "variant": "emphasis"
   }
  ],
@@ -271,7 +324,7 @@
    "dot": "emerald",
    "title": "Result return path",
    "items": [
-    "Job -> object store -> hub -> pod as a continuation turn",
+    "Job uploads to hub; hub stores results in S3 and resumes the agent",
     "Pod -> hub -> browser or Mattermost as events",
     "Nothing flows job -> pod or pod -> client directly"
    ]

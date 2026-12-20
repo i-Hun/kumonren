@@ -6,12 +6,12 @@ Closes review B15.
 
 ## Context
 
-Kumoren is assembled from upstream projects (Hermes Agent, Hindsight,
-LiteLLM, agentgateway, Phoenix, Oban, Vue, Nuxt, PostgreSQL and others), from
+Kumoren is assembled from upstream projects (Hindsight,
+LiteLLM, agentgateway, Gleam, Wisp, Mist, Oban OSS, Vue, Nuxt, PostgreSQL and others), from
 ideas taken from other products (JupyterHub, Coder, Multica, the Unity Catalog
 ontology, the Nacos AI resource model) and from our own code. The earlier
 specification grouped these loosely with words such as "embed" and "bundle"
-and gave a URL only for Hermes. The independent review (B15) found that the
+and did not consistently cite sources. The independent review (B15) found that the
 line between what we take, what we extend and what we write was not
 checkable: a reader could not tell whether Hindsight was patched, whether the
 LiteLLM enterprise directory was shipped, whether Multica code was reused, or
@@ -52,6 +52,10 @@ Rules:
 6. For every adopted or extended upstream, the table names the upgrade owner;
    idea rows record the commit or version at the time of borrowing.
 
+Kumoren Engine is **own** (ADR-0014). Hermes is only a historical functional
+reference; FreeHand is an **idea** reference for a minimal ReAct loop. Neither
+is an adopted runtime or a source of shipped code.
+
 ## Rejected alternatives
 
 - **Free-text "based on" notes per chapter.** This is what B15 criticised:
@@ -64,7 +68,7 @@ Rules:
   addition to this table, not instead of it.
 - **Fork upstreams into our organisation.** Makes upgrades our burden and
   blurs credit; public extension points plus upstream-first patches are
-  enough for Hermes, Hindsight and LiteLLM.
+  enough for Hindsight and LiteLLM.
 
 ## Consequences
 

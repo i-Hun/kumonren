@@ -1,4 +1,4 @@
-# ADR-0004: All platform state in one PostgreSQL
+# ADR-0004: Platform state in PostgreSQL and versioned object storage
 
 Status: proposed (December 2026); amended 20 December 2026 for agent workspaces
 Amended 20 December 2026: there is no enterprise edition ([ADR-0021](0021-fully-open-source.md)); memory is a separate layer ([ADR-0020](0020-memory-layer.md)).
@@ -8,11 +8,13 @@ Per-user files and volumes made backups, migrations and node scheduling fragile;
 a memory service that trusted client-supplied ids could not isolate users.
 
 ## Decision
-One PostgreSQL (external HA recommended; CloudNativePG when bundled) holds
-registry, sessions, memory, skills metadata, schedules, queue, usage, audit and
-encrypted credentials; files go to an S3-compatible store. Row-level security by
-owner; runtime workers have no database access. Full-text search first, pgvector
-when needed. Backups are verified by automatic restore.
+One PostgreSQL database (external HA recommended; CloudNativePG when bundled)
+holds registry, sessions, governed memory, skills metadata, schedules, jobs,
+usage, audit and encrypted credentials in `hub`, and Oban OSS in `oban`.
+Use Ecto SQL/Postgrex and a single Repo transaction for coupled writes (ADR-0027).
+Hindsight uses a separate database and role. The hub alone accesses S3; engine
+pods have no platform database access. Apply row-level security by owner,
+full-text search first and pgvector where needed. Verify backups by restore.
 
 ## Rejected
 - Database per user: thousands of databases, slow migrations.
@@ -20,16 +22,12 @@ when needed. Backups are verified by automatic restore.
 - Separate vector database and message broker: more stateful systems on-prem.
 
 ## Consequences
-PostgreSQL is the scaling limit; tiered isolation (DB per team, dedicated DB) is
-an EE option behind the same `MemoryStore` and directory.
+PostgreSQL carries the queue load as well as domain traffic. Scale and back up
+both schemas together. Do not split transactional enqueue across databases.
 
 ## Amendment (20 December 2026)
-With an agent pod per user (ADR-0001), Hermes keeps its own working state
-(session database, memory files, skills cache, working files) in the agent's
-workspace. The workspace is not a volume but a snapshot chain in the object
-store, taken at turn ends when Hermes is idle, so backups are consistent by
-construction and there is no attach/detach. PostgreSQL stays the system of
-record for registry, access, conversation record shown in the UI, schedules,
-queue, jobs, usage, audit and credentials. Export and deletion of a user cover
-both the rows and the snapshot chain in one operation. `MemoryStore` in
-PostgreSQL remains the implementation for the stateless-pool alternative.
+With one sleeping pod per agent (ADR-0001), working memory files, skill data and
+working files survive through two archives under one manifest (ADR-0028).
+SQLite `state.db` is a disposable local cache, not backed up or restored.
+The hub owns the conversation record. Export and deletion cover Hindsight and
+both the rows and the snapshot chain in one operation.

@@ -45,7 +45,7 @@ Provenance per [ADR-0035](../adr/0035-provenance-modes.md); full table in
 - Nuxt UI — adopt — https://github.com/nuxt/ui
 - OpenID Connect Core 1.0 — adopt — https://openid.net/specs/openid-connect-core-1_0.html
 - Mattermost API — adopt — https://developers.mattermost.com/api-documentation/
-- Hermes Agent — adopt — https://github.com/NousResearch/hermes-agent
+- Hermes Agent (historical functional reference only) — idea — https://github.com/NousResearch/hermes-agent
 - WCAG 2.2 — adopt — https://www.w3.org/TR/WCAG22/
 - Screens, navigation, approval card, Mattermost adapter — own, no reference
 
@@ -95,14 +95,14 @@ the same person.
 
 Screens call hub operations. The web UI (`kumoren-ui`, [chapter 17](17-web-ui.md))
 calls them as HTTP endpoints under `/api/v1` and receives live updates over a
-Phoenix Channels socket; the same endpoints serve the Mattermost adapter,
+multiplexed SSE stream; the same endpoints serve the Mattermost adapter,
 external clients with a personal access token, and tests. The mockups show
 layout; screens are built with Nuxt UI components.
 Custom actions use the `:verb` suffix, as the Runtime API does with
 `POST /v1/turns:next`. The authoritative contract, error codes and
 compatibility rules are in [chapter 4](04-planes-and-contracts.md); paths here
 name the operations a screen depends on. Every mutating call carries an
-operation key; a retry reuses it.
+operation key; a transport retry of the same intent reuses it. This key grants no execution rights.
 
 ## 2.4 The first result
 
@@ -195,7 +195,7 @@ background check, whichever comes first.
 home for their own agent; team-wide views live under Team.
 
 **What the screen shows.** The personal agent card with its state (Sleeping,
-Waking, Awake, Error), runtime version (Hermes and `kumoren-runtime`), last
+Waking, Awake, Error), runtime version (Kumoren Engine image and protocol), last
 snapshot time, generation and size, memory bank with number of facts and open
 team proposals, last wake time and cold-start duration. A warning banner when
 files in `/work` are not saved, with the generation the next save will create.
@@ -245,6 +245,10 @@ guess. The `home` archive is saved at every turn end; the `work` archive only
 on sleep and explicit save ([chapter 6](06-hermes-lifecycle.md)). Before a job
 submit or any action whose durability the member relies on, the UI asks to
 save first (review B08).
+On a mixed snapshot, show permitted sessions only. The hub verifies and filters
+before pod delivery, signs the view against the source manifest and generation,
+records exclusions and rechecks source access. Unknown is not permission. Notify
+the member of omissions without revealing protected titles, contents or identifiers.
 
 The delete dialog states the limits plainly: audit entries stay for the
 configured retention without message content; erasure from backups completes
@@ -270,6 +274,9 @@ and out, cost of the turn and the reserved budget; a side panel "Turn N
 details" with agent state, delegation chain id, a shortened turn token id,
 deadline and time left, pending approval, and the retry policy. Banners for
 reconnect and for model busy (429).
+The model selects its strategy and working context. Tool previews link to separately
+stored full results through current hub ACL checks; editing context cannot erase audit,
+approvals, budget use or checkpoints.
 
 **Actions.**
 
@@ -289,7 +296,7 @@ reconnect and for model busy (429).
 |---|---|---|
 | GET | `/api/v1/conversations/{conversation_id}` | messages and turn summaries |
 | POST | `/api/v1/conversations/{conversation_id}/messages` | send a message (operation key) |
-| GET | `/api/v1/conversations/{conversation_id}/events?after={seq}` | event stream: tokens, tool blocks, state, cost; resumable by sequence number |
+| GET | `/api/v1/conversations/{conversation_id}/events?after={seq}` | conversation events by cursor (live via §17.5 SSE): tokens, tool blocks, state, cost; resumable by sequence number |
 | POST | `/api/v1/turns/{turn_id}:cancel` | Stop |
 | GET | `/api/v1/turns/{turn_id}` | turn details, checkpoint, chain, cost, actual model route |
 | POST | `/api/v1/agents/{agent_id}/files` | upload an attachment into `/work` |
@@ -305,9 +312,9 @@ reconnect and for model busy (429).
 | Empty | new conversation | "No messages in this conversation — start with a task or attach a file." | nothing |
 | Denied | a tool needs a grant the member's agent does not have | "Tool {name} needs a grant; request access from the team steward or admin." | the call is refused by the MCP gateway; the refusal is audited; the turn continues without the tool |
 | Error | runtime unreachable (agent pod restarted) | "Runtime unreachable — agent pod restarted. The pending approval is kept; retry after wake." | checkpoint kept; turn ends with `error`; next message wakes the pod |
-| Recovery | a retry after 429 or a dropped socket succeeds | "Retry succeeded after N s: response resumed from checkpoint, no duplicate tool calls." | same operation key; tool calls already done are not repeated |
+| Recovery | a retry after 429 succeeds | "Retry succeeded after N s: response resumed from checkpoint, no independent duplicate actions." | same operation key; tool calls already done are not repeated |
 | Model busy | the endpoint returns 429 | "Model busy (429). Retrying in N s — not switching models." | retry on the same route with backoff; no silent fallback (owner decision 7) |
-| Reconnecting | WebSocket dropped | "Reconnecting… your pending approval is kept. Attempt k of 5." | on reconnect the UI asks for events after the last sequence number; an approval already answered is not sent again |
+| Reconnecting | SSE disconnected | "Reconnecting… your pending approval is kept. Attempt k of 5." | on reconnect the UI asks for events after the last sequence number; an approval already answered is not sent again |
 
 Rules: the selected model and the actual route are always visible; when a
 model is unavailable the turn fails with a clear message and the member picks
@@ -341,8 +348,13 @@ in the web UI or in Mattermost. Simple approve means `once`; `session` is
 offered only with an explicit bound; `always` is not offered on the card and
 is managed as a separate grant. The first valid answer wins; the other channel
 shows "already answered". On deadline the request is denied. Outcome: the hub
-resumes the turn with a new turn token; the tool call runs once with the
-approved arguments; changed arguments invalidate the approval.
+resumes with a new turn token and rechecks rights and approved arguments.
+After authorization consumes `once`, even failover before dispatch requires a fresh
+card before another attempt. A lost response triggers reconciliation, not a resend.
+Only eligible keyed (same key) or natural operations may retry an unknown outcome,
+within bounds and with fresh approval or reauthorization of a live session or managed
+grant. Unsafe unknowns require human resolution. Changed arguments require a new
+operation; revoked access stops execution. Show attempts separately from effects.
 
 ### J3. Heavy work in a job
 
@@ -485,7 +497,7 @@ says only "something went wrong".
 | IdP down at sign-in | sign-in unavailable | no session; existing sessions continue until expiry | retry later; admins check `20-admin-install` |
 | IdP down at a scheduled run | schedule shows "IdP unavailable, deferred" | background start check fails closed: defer, no action | automatic retry with backoff; run occurs when the IdP answers |
 | Session expired mid-work | re-authorize banner | drafts, checkpoints, pending approvals kept server-side | sign in again; the screen resumes |
-| WebSocket drop | "Reconnecting…" with attempts | events are kept with sequence numbers | resume from last sequence; approvals not re-sent |
+| SSE drop | "Reconnecting…" with attempts | events are kept with sequence numbers | resume from last sequence; approvals not re-sent |
 | Agent pod fails to start | Home: error with cause | snapshot untouched; wake attempt audited | retry; after two failures offer last known-good runtime pin |
 | Model endpoint 429 | "Model busy, retrying, not switching models" | backoff on the same route; reservation kept | wait, Stop, or pick another model explicitly |
 | Model endpoint down | turn error naming the endpoint | reservation released by settlement | pick another allowed model |
@@ -545,7 +557,7 @@ chat and approval before the pilot ([chapter 16](16-acceptance-and-release.md)).
    and reads a streamed answer; no default model is applied at any point.
 2. A person without a mapped IdP group sees the denial of 2.5 and no agent,
    bank or team binding is created.
-3. A WebSocket drop during a pending approval followed by reconnect shows the
+3. A stream drop during a pending approval followed by reconnect shows the
    same pending approval; answering it once produces exactly one approved
    action; answering again in Mattermost shows "already answered".
 4. A 429 from the model endpoint is shown as "model busy" and retried on the
@@ -568,7 +580,7 @@ chat and approval before the pilot ([chapter 16](16-acceptance-and-release.md)).
 
 Used: [ADR-0005](../adr/0005-access-layer-and-policy-engine.md),
 [ADR-0017](../adr/0017-task-workspace.md),
-[ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) (accepted; UI part superseded),
+[ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) (backend; UI part superseded),
 [ADR-0019](../adr/0019-review-items-and-v1-guards.md),
 [ADR-0020](../adr/0020-memory-layer.md),
 [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md),

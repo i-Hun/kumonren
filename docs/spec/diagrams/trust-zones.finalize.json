@@ -5,16 +5,16 @@
   "status": "pass",
   "type": "architecture",
   "quality": "showcase",
-  "startedAt": "2026-12-20T05:03:45.857Z",
+  "startedAt": "2026-12-20T07:13:20.392Z",
   "specification": {
-    "path": "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.archify.json",
-    "sha256": "944120339a4bac49ba94ef40f0fbe92dbeca5fc599a40f5527196aa6a95f0608",
-    "bytes": 5275
+    "path": "trust-zones.archify.json",
+    "sha256": "31a0fb3102b160f5d0d57df08b2c33dba6043e7de8963b5abc599776a97cede1",
+    "bytes": 5754
   },
   "artifact": {
-    "path": "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.html",
-    "sha256": "00c2f2974e133e0d889c48f492b4859dfd19c845ab48809ae9b76a3ea2e23b03",
-    "bytes": 971531
+    "path": "trust-zones.html",
+    "sha256": "6e8e103a4edba0a7ebdb443ea3208d2ae0878e28b57c9761270afbe3eba096e7",
+    "bytes": 971082
   },
   "stages": {
     "validate": {
@@ -23,12 +23,12 @@
       "durationMs": null,
       "execution": "embedded-in-deliver",
       "command": [
-        "/home/hun/.hermes/node/bin/node",
-        "/home/hun/.agents/skills/creative/archify/bin/archify.mjs",
+        "node",
+        "archify.mjs",
         "deliver",
         "architecture",
-        "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.archify.json",
-        "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.html",
+        "trust-zones.archify.json",
+        "trust-zones.html",
         "--quality",
         "showcase",
         "--json"
@@ -38,8 +38,8 @@
         "ok": true,
         "command": "validate",
         "specification": {
-          "sha256": "944120339a4bac49ba94ef40f0fbe92dbeca5fc599a40f5527196aa6a95f0608",
-          "bytes": 5275
+          "sha256": "31a0fb3102b160f5d0d57df08b2c33dba6043e7de8963b5abc599776a97cede1",
+          "bytes": 5754
         },
         "validation": {
           "checksPassed": 9,
@@ -54,33 +54,33 @@
     "deliver": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 7969,
+      "durationMs": 1639,
       "command": [
-        "/home/hun/.hermes/node/bin/node",
-        "/home/hun/.agents/skills/creative/archify/bin/archify.mjs",
+        "node",
+        "archify.mjs",
         "deliver",
         "architecture",
-        "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.archify.json",
-        "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.html",
+        "trust-zones.archify.json",
+        "trust-zones.html",
         "--quality",
         "showcase",
         "--json"
       ],
       "receipt": {
         "schemaVersion": 1,
-        "receiptId": "ceedce70-6c6b-4db7-aba1-003a523dade6",
+        "receiptId": "c5638bd5-186f-4779-974c-abcd469dd95b",
         "ok": true,
         "command": "deliver",
         "type": "architecture",
-        "input": "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.archify.json",
-        "output": "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.html",
+        "input": "trust-zones.archify.json",
+        "output": "trust-zones.html",
         "specification": {
-          "sha256": "944120339a4bac49ba94ef40f0fbe92dbeca5fc599a40f5527196aa6a95f0608",
-          "bytes": 5275
+          "sha256": "31a0fb3102b160f5d0d57df08b2c33dba6043e7de8963b5abc599776a97cede1",
+          "bytes": 5754
         },
         "artifact": {
-          "sha256": "00c2f2974e133e0d889c48f492b4859dfd19c845ab48809ae9b76a3ea2e23b03",
-          "bytes": 971531
+          "sha256": "6e8e103a4edba0a7ebdb443ea3208d2ae0878e28b57c9761270afbe3eba096e7",
+          "bytes": 971082
         },
         "validation": {
           "checksPassed": 9,
@@ -111,20 +111,20 @@
     "check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 236,
+      "durationMs": 269,
       "command": [
-        "/home/hun/.hermes/node/bin/node",
-        "/home/hun/.agents/skills/creative/archify/bin/archify.mjs",
+        "node",
+        "archify.mjs",
         "check",
-        "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.html",
+        "trust-zones.html",
         "--require-provenance"
       ],
       "receipt": {
         "ok": true,
-        "file": "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.html",
+        "file": "trust-zones.html",
         "artifact": {
-          "sha256": "00c2f2974e133e0d889c48f492b4859dfd19c845ab48809ae9b76a3ea2e23b03",
-          "bytes": 971531
+          "sha256": "6e8e103a4edba0a7ebdb443ea3208d2ae0878e28b57c9761270afbe3eba096e7",
+          "bytes": 971082
         },
         "checks": [
           {
@@ -191,18 +191,18 @@
             "containerBorderRuns": 0,
             "labelRouteClearanceIssues": 0,
             "labelCanvasOverflowIssues": 0,
-            "minLabelRouteClearance": 5,
+            "minLabelRouteClearance": 10.3,
             "desktopReadabilityIssues": 0,
             "viewportHeightIssues": 0,
-            "minProjectedNodeTextPx": 6.533957845433256,
-            "maxBends": 3,
-            "routesOverSuggestedBends": 2,
-            "maxStretch": 1.026,
+            "minProjectedNodeTextPx": 7.5,
+            "maxBends": 2,
+            "routesOverSuggestedBends": 0,
+            "maxStretch": 1,
             "routesOverSuggestedStretch": 0,
             "minSegmentPx": 8,
-            "minInteriorSegmentPx": 44,
-            "shortSegmentCount": 3,
-            "shortEndpointSegmentCount": 3,
+            "minInteriorSegmentPx": 206,
+            "shortSegmentCount": 1,
+            "shortEndpointSegmentCount": 1,
             "shortInteriorSegmentCount": 0,
             "microSegmentCount": 0
           },
@@ -216,30 +216,14 @@
             "crossings": [
               {
                 "left": {
-                  "id": "mgw-models",
-                  "from": "mgw",
-                  "to": "models",
-                  "label": "provider key",
-                  "collectionIndex": 8,
-                  "artifactIndex": 9
+                  "id": "agent-hub",
+                  "from": "agent",
+                  "to": "hub",
+                  "label": "Runtime API, pod dials out",
+                  "collectionIndex": 4,
+                  "artifactIndex": 5
                 },
                 "right": {
-                  "id": "gw-hub",
-                  "from": "mcpgw",
-                  "to": "hub",
-                  "label": "usage, audit",
-                  "collectionIndex": 10,
-                  "artifactIndex": 11
-                },
-                "point": [
-                  864.2,
-                  378
-                ]
-              }
-            ],
-            "detours": [
-              {
-                "relationship": {
                   "id": "hub-agent",
                   "from": "hub",
                   "to": "agent",
@@ -247,53 +231,36 @@
                   "collectionIndex": 5,
                   "artifactIndex": 6
                 },
-                "bends": 3,
-                "stretch": 1
-              },
-              {
-                "relationship": {
-                  "id": "gw-hub",
-                  "from": "mcpgw",
-                  "to": "hub",
-                  "label": "usage, audit",
-                  "collectionIndex": 10,
-                  "artifactIndex": 11
-                },
-                "bends": 3,
-                "stretch": 1.026,
-                "directCorridorBlockers": [
-                  {
-                    "id": "mgw",
-                    "label": "Model gateway",
-                    "box": [
-                      784.2,
-                      298,
-                      160,
-                      72
-                    ]
-                  }
-                ]
+                "point": [
+                  469,
+                  224
+                ],
+                "sharedNode": "agent"
               }
-            ]
+            ],
+            "detours": []
           },
           "leadingSpace": {
             "measured": true,
             "emptyTopPx": 48,
-            "emptyTopRatio": 0.053,
+            "emptyTopRatio": 0.057,
             "occupiedTop": 48,
             "viewBoxTop": 0,
-            "canvasHeight": 898,
+            "canvasHeight": 836,
             "typicalNodeHeight": 72,
             "reviewSuggested": false
           },
           "desktopReadability": {
-            "budgetBasis": "legacy-930",
+            "budgetBasis": "recognized-declared-wide",
             "readerContract": "declared-wide-v1",
-            "availableDiagramWidth": 930,
-            "actualBudgetPx": 930,
-            "limit": "legacy",
+            "availableDiagramWidth": 1096.6666666666667,
+            "actualBudgetPx": 1096.6666666666667,
+            "actualReaderWidth": 1126.6666666666667,
+            "desiredReaderWidth": 1126.6666666666667,
+            "viewportCap": 1376,
+            "limit": "source-size",
             "requestedTargetPx": 7.5,
-            "requestedTargetMet": false,
+            "requestedTargetMet": true,
             "hardFloorPx": 6,
             "hardFloorMet": true,
             "minimumOwner": {
@@ -301,26 +268,28 @@
               "id": null
             },
             "minimumSourceTextPx": 9,
-            "minimumProjectedTextPx": 6.533957845433256,
+            "minimumProjectedTextPx": 7.5,
             "semanticTextCount": 48
           },
           "issues": []
         },
         "provenance": "current",
-        "deliveryReceiptId": "ceedce70-6c6b-4db7-aba1-003a523dade6"
+        "deliveryReceiptId": "c5638bd5-186f-4779-974c-abcd469dd95b"
       }
     },
     "browser-check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 3494,
+      "durationMs": 3560,
       "command": [
-        "/home/hun/.hermes/node/bin/node",
-        "/home/hun/.agents/skills/creative/archify/bin/archify.mjs",
+        "node",
+        "archify.mjs",
         "browser-check",
-        "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.html",
+        "trust-zones.html",
         "--json",
-        "--require-provenance"
+        "--require-provenance",
+        "--out-dir",
+        "."
       ],
       "execution": "in-process",
       "receipt": {
@@ -331,11 +300,11 @@
         "status": "pass",
         "visualReview": "not-requested",
         "provenance": "current",
-        "deliveryReceiptId": "ceedce70-6c6b-4db7-aba1-003a523dade6",
+        "deliveryReceiptId": "c5638bd5-186f-4779-974c-abcd469dd95b",
         "artifact": {
-          "path": "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.html",
-          "sha256": "00c2f2974e133e0d889c48f492b4859dfd19c845ab48809ae9b76a3ea2e23b03",
-          "bytes": 971531
+          "path": "trust-zones.html",
+          "sha256": "6e8e103a4edba0a7ebdb443ea3208d2ae0878e28b57c9761270afbe3eba096e7",
+          "bytes": 971082
         },
         "state": {
           "detail": "read",
@@ -343,7 +312,7 @@
         },
         "chrome": {
           "status": "available",
-          "executable": "/home/hun/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome"
+          "executable": "chrome"
         },
         "diagnostics": [],
         "containment": {
@@ -357,29 +326,29 @@
               "innerWidth": 1440,
               "innerHeight": 900,
               "scrollWidth": 1440,
-              "scrollHeight": 907,
+              "scrollHeight": 900,
               "overflowX": false,
-              "overflowY": true,
-              "verticalScrollAccepted": true,
-              "overflowDisposition": "readable-vertical-scroll",
+              "overflowY": false,
+              "verticalScrollAccepted": false,
+              "overflowDisposition": "contained",
               "readerLayout": "adaptive",
-              "readerOverflow": "authored",
+              "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1098,
-              "diagramWidth": 1068,
+              "readerWidth": 1204,
+              "diagramWidth": 1174,
               "pageComposition": {
                 "bodyPaddingPx": 12,
-                "headerPx": 68,
+                "headerPx": 52,
                 "diagramChromePx": 78,
-                "svgPx": 749,
+                "svgPx": 746,
                 "cardsPx": 0,
-                "viewBoxHeight": 898
+                "viewBoxHeight": 836
               },
-              "viewBoxWidth": 1281,
-              "minimumProjectedNodeTextPx": 7.503512880562061,
-              "minimumProjectedNonEdgeTextPx": 7.503512880562061,
-              "minimumProjectedEdgeTextPx": 8.337236533957846,
+              "viewBoxWidth": 1316,
+              "minimumProjectedNodeTextPx": 8.02887537993921,
+              "minimumProjectedNonEdgeTextPx": 8.02887537993921,
+              "minimumProjectedEdgeTextPx": 8.9209726443769,
               "minimumProjectedNodeText": "Z0 Clients",
               "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
@@ -416,20 +385,20 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1120,
-              "diagramWidth": 1090,
+              "readerWidth": 1258,
+              "diagramWidth": 1228,
               "pageComposition": {
                 "bodyPaddingPx": 64,
-                "headerPx": 76,
+                "headerPx": 60,
                 "diagramChromePx": 84,
-                "svgPx": 764,
+                "svgPx": 780,
                 "cardsPx": 0,
-                "viewBoxHeight": 898
+                "viewBoxHeight": 836
               },
-              "viewBoxWidth": 1281,
-              "minimumProjectedNodeTextPx": 7.658079625292739,
-              "minimumProjectedNonEdgeTextPx": 7.658079625292739,
-              "minimumProjectedEdgeTextPx": 8.508977361436378,
+              "viewBoxWidth": 1316,
+              "minimumProjectedNodeTextPx": 8.398176291793314,
+              "minimumProjectedNonEdgeTextPx": 8.398176291793314,
+              "minimumProjectedEdgeTextPx": 9.33130699088146,
               "minimumProjectedNodeText": "Z0 Clients",
               "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
@@ -466,20 +435,20 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1257,
-              "diagramWidth": 1227,
+              "readerWidth": 1384,
+              "diagramWidth": 1354,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 60,
                 "diagramChromePx": 84,
                 "svgPx": 860,
                 "cardsPx": 0,
-                "viewBoxHeight": 898
+                "viewBoxHeight": 836
               },
-              "viewBoxWidth": 1281,
-              "minimumProjectedNodeTextPx": 8.620608899297423,
-              "minimumProjectedNonEdgeTextPx": 8.620608899297423,
-              "minimumProjectedEdgeTextPx": 9.578454332552692,
+              "viewBoxWidth": 1316,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
               "minimumProjectedNodeText": "Z0 Clients",
               "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
@@ -516,17 +485,17 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1593,
-              "diagramWidth": 1543,
+              "readerWidth": 1753,
+              "diagramWidth": 1703,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 68,
                 "diagramChromePx": 94,
                 "svgPx": 1082,
                 "cardsPx": 0,
-                "viewBoxHeight": 898
+                "viewBoxHeight": 836
               },
-              "viewBoxWidth": 1281,
+              "viewBoxWidth": 1316,
               "minimumProjectedNodeTextPx": 9,
               "minimumProjectedNonEdgeTextPx": 9,
               "minimumProjectedEdgeTextPx": 10,
@@ -610,29 +579,29 @@
               "innerWidth": 1440,
               "innerHeight": 900,
               "scrollWidth": 1440,
-              "scrollHeight": 907,
+              "scrollHeight": 900,
               "overflowX": false,
-              "overflowY": true,
-              "verticalScrollAccepted": true,
-              "overflowDisposition": "readable-vertical-scroll",
+              "overflowY": false,
+              "verticalScrollAccepted": false,
+              "overflowDisposition": "contained",
               "readerLayout": "adaptive",
-              "readerOverflow": "authored",
+              "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1098,
-              "diagramWidth": 1068,
+              "readerWidth": 1204,
+              "diagramWidth": 1174,
               "pageComposition": {
                 "bodyPaddingPx": 12,
-                "headerPx": 68,
+                "headerPx": 52,
                 "diagramChromePx": 78,
-                "svgPx": 749,
+                "svgPx": 746,
                 "cardsPx": 0,
-                "viewBoxHeight": 898
+                "viewBoxHeight": 836
               },
-              "viewBoxWidth": 1281,
-              "minimumProjectedNodeTextPx": 7.503512880562061,
-              "minimumProjectedNonEdgeTextPx": 7.503512880562061,
-              "minimumProjectedEdgeTextPx": 8.337236533957846,
+              "viewBoxWidth": 1316,
+              "minimumProjectedNodeTextPx": 8.02887537993921,
+              "minimumProjectedNonEdgeTextPx": 8.02887537993921,
+              "minimumProjectedEdgeTextPx": 8.9209726443769,
               "minimumProjectedNodeText": "Z0 Clients",
               "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
@@ -669,20 +638,20 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1120,
-              "diagramWidth": 1090,
+              "readerWidth": 1258,
+              "diagramWidth": 1228,
               "pageComposition": {
                 "bodyPaddingPx": 64,
-                "headerPx": 76,
+                "headerPx": 60,
                 "diagramChromePx": 84,
-                "svgPx": 764,
+                "svgPx": 780,
                 "cardsPx": 0,
-                "viewBoxHeight": 898
+                "viewBoxHeight": 836
               },
-              "viewBoxWidth": 1281,
-              "minimumProjectedNodeTextPx": 7.658079625292739,
-              "minimumProjectedNonEdgeTextPx": 7.658079625292739,
-              "minimumProjectedEdgeTextPx": 8.508977361436378,
+              "viewBoxWidth": 1316,
+              "minimumProjectedNodeTextPx": 8.398176291793314,
+              "minimumProjectedNonEdgeTextPx": 8.398176291793314,
+              "minimumProjectedEdgeTextPx": 9.33130699088146,
               "minimumProjectedNodeText": "Z0 Clients",
               "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
@@ -719,20 +688,20 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1257,
-              "diagramWidth": 1227,
+              "readerWidth": 1384,
+              "diagramWidth": 1354,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 60,
                 "diagramChromePx": 84,
                 "svgPx": 860,
                 "cardsPx": 0,
-                "viewBoxHeight": 898
+                "viewBoxHeight": 836
               },
-              "viewBoxWidth": 1281,
-              "minimumProjectedNodeTextPx": 8.620608899297423,
-              "minimumProjectedNonEdgeTextPx": 8.620608899297423,
-              "minimumProjectedEdgeTextPx": 9.578454332552692,
+              "viewBoxWidth": 1316,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
               "minimumProjectedNodeText": "Z0 Clients",
               "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
@@ -769,17 +738,17 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1593,
-              "diagramWidth": 1543,
+              "readerWidth": 1753,
+              "diagramWidth": 1703,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 68,
                 "diagramChromePx": 94,
                 "svgPx": 1082,
                 "cardsPx": 0,
-                "viewBoxHeight": 898
+                "viewBoxHeight": 836
               },
-              "viewBoxWidth": 1281,
+              "viewBoxWidth": 1316,
               "minimumProjectedNodeTextPx": 9,
               "minimumProjectedNonEdgeTextPx": 9,
               "minimumProjectedEdgeTextPx": 10,
@@ -815,29 +784,29 @@
               "innerWidth": 1440,
               "innerHeight": 900,
               "scrollWidth": 1440,
-              "scrollHeight": 907,
+              "scrollHeight": 900,
               "overflowX": false,
-              "overflowY": true,
-              "verticalScrollAccepted": true,
-              "overflowDisposition": "readable-vertical-scroll",
+              "overflowY": false,
+              "verticalScrollAccepted": false,
+              "overflowDisposition": "contained",
               "readerLayout": "adaptive",
-              "readerOverflow": "authored",
+              "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1098,
-              "diagramWidth": 1068,
+              "readerWidth": 1204,
+              "diagramWidth": 1174,
               "pageComposition": {
                 "bodyPaddingPx": 12,
-                "headerPx": 68,
+                "headerPx": 52,
                 "diagramChromePx": 78,
-                "svgPx": 749,
+                "svgPx": 746,
                 "cardsPx": 0,
-                "viewBoxHeight": 898
+                "viewBoxHeight": 836
               },
-              "viewBoxWidth": 1281,
-              "minimumProjectedNodeTextPx": 7.503512880562061,
-              "minimumProjectedNonEdgeTextPx": 7.503512880562061,
-              "minimumProjectedEdgeTextPx": 8.337236533957846,
+              "viewBoxWidth": 1316,
+              "minimumProjectedNodeTextPx": 8.02887537993921,
+              "minimumProjectedNonEdgeTextPx": 8.02887537993921,
+              "minimumProjectedEdgeTextPx": 8.9209726443769,
               "minimumProjectedNodeText": "Z0 Clients",
               "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
@@ -874,20 +843,20 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1120,
-              "diagramWidth": 1090,
+              "readerWidth": 1258,
+              "diagramWidth": 1228,
               "pageComposition": {
                 "bodyPaddingPx": 64,
-                "headerPx": 76,
+                "headerPx": 60,
                 "diagramChromePx": 84,
-                "svgPx": 764,
+                "svgPx": 780,
                 "cardsPx": 0,
-                "viewBoxHeight": 898
+                "viewBoxHeight": 836
               },
-              "viewBoxWidth": 1281,
-              "minimumProjectedNodeTextPx": 7.658079625292739,
-              "minimumProjectedNonEdgeTextPx": 7.658079625292739,
-              "minimumProjectedEdgeTextPx": 8.508977361436378,
+              "viewBoxWidth": 1316,
+              "minimumProjectedNodeTextPx": 8.398176291793314,
+              "minimumProjectedNonEdgeTextPx": 8.398176291793314,
+              "minimumProjectedEdgeTextPx": 9.33130699088146,
               "minimumProjectedNodeText": "Z0 Clients",
               "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
@@ -924,20 +893,20 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1257,
-              "diagramWidth": 1227,
+              "readerWidth": 1384,
+              "diagramWidth": 1354,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 60,
                 "diagramChromePx": 84,
                 "svgPx": 860,
                 "cardsPx": 0,
-                "viewBoxHeight": 898
+                "viewBoxHeight": 836
               },
-              "viewBoxWidth": 1281,
-              "minimumProjectedNodeTextPx": 8.620608899297423,
-              "minimumProjectedNonEdgeTextPx": 8.620608899297423,
-              "minimumProjectedEdgeTextPx": 9.578454332552692,
+              "viewBoxWidth": 1316,
+              "minimumProjectedNodeTextPx": 9,
+              "minimumProjectedNonEdgeTextPx": 9,
+              "minimumProjectedEdgeTextPx": 10,
               "minimumProjectedNodeText": "Z0 Clients",
               "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
@@ -974,17 +943,17 @@
               "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "ok": true,
-              "readerWidth": 1593,
-              "diagramWidth": 1543,
+              "readerWidth": 1753,
+              "diagramWidth": 1703,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 68,
                 "diagramChromePx": 94,
                 "svgPx": 1082,
                 "cardsPx": 0,
-                "viewBoxHeight": 898
+                "viewBoxHeight": 836
               },
-              "viewBoxWidth": 1281,
+              "viewBoxWidth": 1316,
               "minimumProjectedNodeTextPx": 9,
               "minimumProjectedNonEdgeTextPx": 9,
               "minimumProjectedEdgeTextPx": 10,
@@ -1016,6 +985,7 @@
           "contactSheet": null
         },
         "sidecars": {
+          "directory": ".",
           "receipt": "trust-zones.browser-check.json",
           "files": []
         }
@@ -1028,13 +998,13 @@
   },
   "diagnostics": [],
   "evidence": {
-    "receipt": "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.finalize.json",
-    "summaryReceipt": "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.finalize-summary.json",
-    "browserCheckReceipt": "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.browser-check.json"
+    "receipt": "trust-zones.finalize.json",
+    "summaryReceipt": "trust-zones.finalize-summary.json",
+    "browserCheckReceipt": "trust-zones.browser-check.json"
   },
   "visualReview": "not-requested",
-  "finishedAt": "2026-12-20T05:03:57.793Z",
-  "durationMs": 11936,
+  "finishedAt": "2026-12-20T07:13:26.093Z",
+  "durationMs": 5701,
   "update": {
     "status": "update_available",
     "installedVersion": "3.3.4",

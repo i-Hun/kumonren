@@ -1,77 +1,62 @@
-# ADR-0018: Hub and UI in Elixir: Phoenix LiveView, Oban, Ecto
+# ADR-0018: Gleam hub, Wisp/Mist, Oban OSS and one PostgreSQL bridge
 
-Status: accepted for the backend (20 December 2026). Supersedes [ADR-0002](0002-language-gleam-on-beam.md)
-(Gleam) and [ADR-0010](0010-frontend-lustre.md) (Lustre). Comparison:
+Status: accepted for the backend (20 December 2026). Implements
+[ADR-0002](0002-language-gleam-on-beam.md). The earlier UI proposals, including
+[ADR-0010](0010-frontend-lustre.md), are superseded by
+[ADR-0036](0036-web-ui-vue-nuxt-pinia.md). Historical comparison:
 [references.md, section 3](../references.md#3-hub-and-ui-stack-candidates).
 
-**Superseded in part by [ADR-0036](0036-web-ui-vue-nuxt-pinia.md) (UI), 20 December 2026.** The
-web UI is the separate SPA `kumoren-ui` on Vue 3, Nuxt and Pinia (owner decision). Everything below
-about Phoenix LiveView, JS hooks and the rejection of Vue/Nuxt and React is history. The backend part
-(Elixir hub, Phoenix for the API and channels, Ecto, Oban, `k8s`, `oidcc`) is accepted.
-The three-day slice measures memory, throughput and recovery: OIDC login, pod watch, token stream
-over the event channel, reconnect restoring state without re-sending an approval, and 5,000 log lines
-streaming. UI checks (diff view, 500-row table, rendering) move to the SPA test suite
-([chapter 17](../spec/17-web-ui.md#1711-testing)).
-
 ## Context
-The project owner doubted the Lustre frontend ("maybe I went too far; maybe
-plain Vue/Nuxt") and wants one language across the stack if possible. External
-review proposed switching the hub to Elixir with Phoenix LiveView while keeping
-BEAM and the architecture. The owner then asked to add a fourth candidate: an
-Elixir shell (LiveView, Oban, Ecto, Kubernetes and OIDC clients) with a Gleam
-domain core (policies, turn state, quotas) through `mix_gleam`, and to price
-two languages in one repository and the `@external` seam.
 
-Facts (hex.pm, GitHub, 20 December 2026): Elixir 1.20 (June 2026) infers types
-for all language constructs; Phoenix 1.8.19; `phoenix_live_view` 1.2.18; Oban
-2.24.3 on PostgreSQL; `ecto_sql` 3.15.0; `k8s` 2.8.0 with watches; `oidcc`
-3.9.2; `opentelemetry` 1.7.0. Gleam 1.19.2 has no Kubernetes client and no
-native OIDC/OTel libraries. `mix_gleam` 0.6.2 is from 2023-11-16, code last
-changed in February 2024, with open issues on `mix release` (#42), a default
-Phoenix project failing to compile `gleam_stdlib` (#44) and Ecto migration
-generation (#40).
+A committed job with no dispatch can strand a checkpoint. Dispatch before commit
+can start work that has no owner. Sharing a database is necessary but not
+sufficient: both writes must use the same checked-out connection and transaction.
 
 ## Decision
-- Hub, compute runner and installer are one **Elixir** release (OTP
-  application, supervision trees, one process per active agent as before).
-- Web UI in **Phoenix LiveView** inside the hub; heavy widgets (diff viewer,
-  code editor, charts, large virtualized tables) as JavaScript hooks around
-  existing libraries.
-- Jobs, schedules and the compute queue on **Oban** (Apache-2.0, open-source
-  edition only) over the same PostgreSQL; database access through **Ecto**.
-- Kubernetes through `k8s`, OIDC through `oidcc`, telemetry through
-  `opentelemetry`.
-- One language for everything we write on the control plane; Python only in
-  `kumoren-runtime` next to Hermes.
-- Measurements follow [chapter 3](../spec/03-components.md#37-backend-measurements-adr-0018); a missed target changes the implementation, not the language.
 
-## Rejected
-- **Gleam + Lustre** (previous decision): every mature library we need is
-  Erlang or Elixir behind untyped FFI; own queue instead of Oban; small UI
-  ecosystem; the smallest hiring pool.
-- **Gleam hub + Vue 3 / Nuxt 4**: best UI component ecosystem, but a second
-  language, toolchain and an OpenAPI contract for three engineers, against the
-  owner's one-language wish; an internal tool behind SSO gains nothing from
-  SSR.
-- **Go**: no actor model; locks instead of mailboxes for thousands of sessions.
-- **Python** for the hub: poor fit for thousands of long-lived sessions next to
-  CPU-heavy agent work.
-- **TypeScript + React** UI: same objection as Vue (a second language and
-  toolchain); richest ecosystem, but not needed for an internal console.
-- **Elixir shell + Gleam core**: two compilers, language servers, test runners
-  and CI toolchains; reviewers fluent in both; an unmaintained build bridge
-  with open release and Phoenix issues; at `@external` Gleam custom types
-  become tagged tuples or atoms (adding a field silently changes the shape),
-  `Option` is not `nil`, Elixir structs need decoders and exceptions cross into
-  code without `try`. Elixir 1.20's inference covers most of what the Gleam core
-  would add. If a typed core is wanted later, it is a pure state machine
-  compiled separately with `gleam build`, never `mix_gleam`.
+- Hub, installer and v1 executor modules ship in one BEAM release. Gleam owns
+  policy, transitions and the APIs. Wisp on Mist serves HTTP and read-only SSE;
+  writes use authenticated HTTP. `gleam_otp` supervises actors and streams.
+  Wrap Kubernetes watch, OIDC (`oidcc`) and OpenTelemetry clients at typed
+  boundaries. The UI consumes the versioned OpenAPI contract.
+- Use **Oban OSS** for durable jobs, scheduling and bounded retries. A thin
+  Elixir FFI hosts `Oban.Worker` callbacks. Pass job data as `Dynamic` to a
+  Gleam decoder returning `Result`; validate version, identifiers and shape
+  before domain code runs. Map success to completion, permanent decode or
+  validation errors to a recorded terminal rejection, and transient failures
+  to bounded backoff with a finite attempt limit and deadline. Surface exhaustion
+  for reconciliation. Never treat a worker crash as proof of non-delivery.
+- **Ecto SQL/Postgrex is the only hub PostgreSQL bridge.** Use schema `hub`
+  and configure Oban with prefix `oban` in the same database and Repo.
+  Hindsight has its own database and role. Dedicated lock and notification
+  sessions use the same driver, outside transaction pooling (ADR-0026).
+- In one `Repo.transaction`, in the **same BEAM process** on the same Repo,
+  run parameterized SQL for epoch checks, domain writes and the checkpoint join,
+  then `Oban.insert` for the required work. Roll back explicitly on any error
+  including an unsuccessful insert result. No actor hop, second pool or detached
+  task inside the transaction. Acknowledge only after commit.
+- Oban delivery can repeat. Check leadership and session epochs, operation keys,
+  domain uniqueness and current permissions at execution. Fence dispatch and
+  reconcile unknown outcomes under ADR-0026. Queue uniqueness, pausing queues and
+  OTP restarts are not substitutes for these checks.
 
-## Consequences
-- `SKIP LOCKED` queue code is replaced by Oban; scheduling, retries, uniqueness
-  and pruning come with it.
-- No API type generation between hub and UI; the public REST API stays the
-  automation surface and is documented with OpenAPI.
-- LiveView needs a WebSocket per open UI tab and round-trips for UI state;
-  latency-sensitive interactions use client-side `JS` commands.
-- ADR-0014's "second runtime" becomes a BEAM-native agent loop in Elixir.
+## Rejected alternatives
+
+A separate SQL client cannot join the Repo transaction by sharing a DSN. A custom
+queue would duplicate scheduling, pruning and retry handling. A full Elixir shell
+would move the API and domain out of Gleam; the smaller FFI still requires pinned
+builds, decoder tests and explicit exception handling.
+
+## Verification and cost
+
+The [Gleam probe](../spec/gleam-probe.md) and [Oban probe](../spec/oban-probe.md)
+cover the HTTP/actor and queue boundaries respectively. Inject failures on both sides of enqueue:
+neither half may survive rollback. Test malformed arguments, duplicate delivery,
+leader loss and retry exhaustion against real PostgreSQL.
+
+The three-day slice is for **measurement only**: memory, throughput and recovery
+under OIDC login, pod watch, SSE token streaming, reconnect with a pending approval
+without resubmission, and streaming 5,000 log lines. A missed target changes the
+implementation, not the stack. Follow [chapter 3](../spec/03-components.md#37-backend-measurements-adr-0018);
+diff rendering and the 500-row table belong to the SPA suite in
+[chapter 17](../spec/17-web-ui.md#1711-testing).

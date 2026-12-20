@@ -57,14 +57,25 @@ accepting a task result.
    still hit the row.
 5. **Timeout = deny.** At the deadline the card becomes `expired`. The agent receives
    `denied: timeout`, and late answers are refused.
-6. **Changed parameters.** A re-request with different parameters supersedes the card and raises
-   the version. An approved card whose hash no longer matches yields `approval_stale` at authorize
+6. **Changed parameters.** A changed request supersedes the card and raises the
+   version. It cannot reuse an operation key already bound to different arguments. An approved card whose hash no longer matches yields `approval_stale` at authorize
    time, and nothing is executed.
 7. **High-risk cards are web-only** when policy says so. Mattermost then shows them read-only with
    "Open in web".
 8. **Tool permission ≠ task acceptance.** An approval permits one tool operation (or a bounded set,
    for `session`). Acceptance of a task's result is a separate act on the task card. Neither
    implies the other.
+9. **A retry needs authority of its own.** A successful `mutations:authorize` consumes `once`
+   atomically even if failover occurs before send. Expiry of the resulting grant, a lost
+   response or an Oban redelivery never restores consent. If a repeat is safe under ADR-0026,
+   park the operation for a fresh `pending_approval` decision with a higher `request_version`
+   after consumed `once`. Keep the original consumption in audit. Show prior attempts and any
+   uncertainty. Keep the subject, target, logical step, `operation_key` and `params_hash`
+   unchanged. Reject changes; a different action requires a separate operation.
+   For a `session` or managed grant recheck live scope and expiry; do not reuse an earlier
+   authorization. Every send requires a new `mutations:authorize` checking current rights,
+   epochs, policy, binding, budget and deadline. Denial, timeout or revocation blocks the send.
+   Approval cannot make an unsafe unknown outcome retryable.
 
 Default rule strictness is `deny` > `confirm` > `allow`. A managed grant can lower `confirm` to
 `allow`, never `deny`. The full contract is in
@@ -75,12 +86,12 @@ Default rule strictness is `deny` > `confirm` > `allow`. A managed grant can low
 - **Separate approval objects per channel, synchronised.** This produces two sources of truth and
   makes double decisions possible.
 - **"Approve" meaning "allow this tool from now on".** This turns a single consent into a standing
-  permission without review. Hermes-style "always allow" is kept only as an idea and moved to the
+  permission without review. "Always allow" is kept only as an idea and moved to the
   managed grant with a second person.
 - **Unbounded `session` scope** ("until the agent stops"). Agent sessions can last days. The scope
   must have an end the human saw.
 - **Timeout = retry the request.** Silent repetition trains people to click without reading. A
-  fresh request needs a fresh operation.
+  timeout ends that request; it is not the retry path for a consumed approval.
 - **Mattermost-only approvals for everything.** A messenger account takeover would then approve
   production writes.
 - **Approving the task result and the tool call in one click.** These are different questions,
@@ -110,6 +121,14 @@ Default rule strictness is `deny` > `confirm` > `allow`. A managed grant can low
 - Approving a tool call on a task leaves the task's acceptance state unchanged.
 - Reconnecting the browser restores the card from the row without re-sending an answer (part of
   the ADR-0018 slice).
+- AT-B06 / AT-B14: fail over after `authorized` but before dispatch. The old grant expires;
+  zero sends until a new approval after `once`, then one send and one effect on success.
+  Lose a response after a keyed receiver commits, with and without leader change. Before fresh
+  approval there is one send; after approval and reauthorization a second same-key send may
+  recover the result, still one effect. Never exceed three sends total. Test `natural` with
+  identical arguments and one resulting state. Repeat with valid, expired and revoked session
+  and managed grants; only a current, rechecked grant can authorize a repeat without a new card.
+  For unsafe unknowns, even a new click produces zero additional sends.
 
 ## Would change it
 

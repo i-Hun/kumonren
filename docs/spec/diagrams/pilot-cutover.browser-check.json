@@ -6,11 +6,11 @@
   "status": "pass",
   "visualReview": "not-requested",
   "provenance": "current",
-  "deliveryReceiptId": "1b7ac415-83e5-4a36-89ad-d4b684e26256",
+  "deliveryReceiptId": "da8a65eb-5b2c-419c-8c7a-dca558cc66e1",
   "artifact": {
-    "path": "/home/hun/repos/kumoren/docs/spec/diagrams/pilot-cutover.html",
-    "sha256": "088efc56b3baa4918a9640f64f2da7bef6ed9d0b797b3b27b67cdbb1f468b129",
-    "bytes": 956008
+    "path": "pilot-cutover.html",
+    "sha256": "d1af528dc443e7fedcab98029ea22a0733a39d13a4ec237a5909160599f0455a",
+    "bytes": 956033
   },
   "state": {
     "detail": "read",
@@ -18,7 +18,7 @@
   },
   "chrome": {
     "status": "available",
-    "executable": "/home/hun/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome"
+    "executable": "chrome"
   },
   "diagnostics": [],
   "containment": {
@@ -41,8 +41,8 @@
         "readerOverflow": null,
         "readerFit": null,
         "ok": true,
-        "readerWidth": 1262,
-        "diagramWidth": 1232,
+        "readerWidth": 1289,
+        "diagramWidth": 1259,
         "pageComposition": {
           "bodyPaddingPx": 12,
           "headerPx": 52,
@@ -51,7 +51,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 1090,
+        "viewBoxWidth": 1114,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -107,14 +107,14 @@
             "spaceBelowNodesPx": 14
           }
         ],
-        "minimumProjectedNodeTextPx": 7.1,
-        "minimumProjectedNonEdgeTextPx": 7.1,
+        "minimumProjectedNodeTextPx": 7.2,
+        "minimumProjectedNonEdgeTextPx": 7.2,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "schedules, webhooks, bots off",
+        "minimumProjectedNodeText": "changes since the copy",
         "minimumProjectedNodeTextDetail": "context",
         "minimumProjectedNodeTextOwner": {
           "kind": "node",
-          "id": "freeze"
+          "id": "delta"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -146,8 +146,8 @@
         "readerOverflow": null,
         "readerFit": null,
         "ok": true,
-        "readerWidth": 1318,
-        "diagramWidth": 1288,
+        "readerWidth": 1347,
+        "diagramWidth": 1317,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 60,
@@ -156,7 +156,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 1090,
+        "viewBoxWidth": 1114,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -212,14 +212,14 @@
             "spaceBelowNodesPx": 14
           }
         ],
-        "minimumProjectedNodeTextPx": 7.1,
-        "minimumProjectedNonEdgeTextPx": 7.1,
+        "minimumProjectedNodeTextPx": 7.2,
+        "minimumProjectedNonEdgeTextPx": 7.2,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "schedules, webhooks, bots off",
+        "minimumProjectedNodeText": "changes since the copy",
         "minimumProjectedNodeTextDetail": "context",
         "minimumProjectedNodeTextOwner": {
           "kind": "node",
-          "id": "freeze"
+          "id": "delta"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -251,8 +251,8 @@
         "readerOverflow": null,
         "readerFit": null,
         "ok": true,
-        "readerWidth": 1450,
-        "diagramWidth": 1420,
+        "readerWidth": 1482,
+        "diagramWidth": 1452,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 60,
@@ -261,7 +261,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 1090,
+        "viewBoxWidth": 1114,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -317,14 +317,14 @@
             "spaceBelowNodesPx": 16
           }
         ],
-        "minimumProjectedNodeTextPx": 7.1,
-        "minimumProjectedNonEdgeTextPx": 7.1,
+        "minimumProjectedNodeTextPx": 7.2,
+        "minimumProjectedNonEdgeTextPx": 7.2,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "schedules, webhooks, bots off",
+        "minimumProjectedNodeText": "changes since the copy",
         "minimumProjectedNodeTextDetail": "context",
         "minimumProjectedNodeTextOwner": {
           "kind": "node",
-          "id": "freeze"
+          "id": "delta"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -356,8 +356,8 @@
         "readerOverflow": null,
         "readerFit": null,
         "ok": true,
-        "readerWidth": 1837,
-        "diagramWidth": 1787,
+        "readerWidth": 1876,
+        "diagramWidth": 1826,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 68,
@@ -366,7 +366,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 1090,
+        "viewBoxWidth": 1114,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -422,14 +422,14 @@
             "spaceBelowNodesPx": 20
           }
         ],
-        "minimumProjectedNodeTextPx": 7.1,
-        "minimumProjectedNonEdgeTextPx": 7.1,
+        "minimumProjectedNodeTextPx": 7.2,
+        "minimumProjectedNonEdgeTextPx": 7.2,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "schedules, webhooks, bots off",
+        "minimumProjectedNodeText": "changes since the copy",
         "minimumProjectedNodeTextDetail": "context",
         "minimumProjectedNodeTextOwner": {
           "kind": "node",
-          "id": "freeze"
+          "id": "delta"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -514,8 +514,8 @@
         "readerOverflow": null,
         "readerFit": null,
         "ok": true,
-        "readerWidth": 1262,
-        "diagramWidth": 1232,
+        "readerWidth": 1289,
+        "diagramWidth": 1259,
         "pageComposition": {
           "bodyPaddingPx": 12,
           "headerPx": 52,
@@ -524,7 +524,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 1090,
+        "viewBoxWidth": 1114,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -580,14 +580,14 @@
             "spaceBelowNodesPx": 14
           }
         ],
-        "minimumProjectedNodeTextPx": 7.1,
-        "minimumProjectedNonEdgeTextPx": 7.1,
+        "minimumProjectedNodeTextPx": 7.2,
+        "minimumProjectedNonEdgeTextPx": 7.2,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "schedules, webhooks, bots off",
+        "minimumProjectedNodeText": "changes since the copy",
         "minimumProjectedNodeTextDetail": "context",
         "minimumProjectedNodeTextOwner": {
           "kind": "node",
-          "id": "freeze"
+          "id": "delta"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -619,8 +619,8 @@
         "readerOverflow": null,
         "readerFit": null,
         "ok": true,
-        "readerWidth": 1318,
-        "diagramWidth": 1288,
+        "readerWidth": 1347,
+        "diagramWidth": 1317,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 60,
@@ -629,7 +629,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 1090,
+        "viewBoxWidth": 1114,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -685,14 +685,14 @@
             "spaceBelowNodesPx": 14
           }
         ],
-        "minimumProjectedNodeTextPx": 7.1,
-        "minimumProjectedNonEdgeTextPx": 7.1,
+        "minimumProjectedNodeTextPx": 7.2,
+        "minimumProjectedNonEdgeTextPx": 7.2,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "schedules, webhooks, bots off",
+        "minimumProjectedNodeText": "changes since the copy",
         "minimumProjectedNodeTextDetail": "context",
         "minimumProjectedNodeTextOwner": {
           "kind": "node",
-          "id": "freeze"
+          "id": "delta"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -724,8 +724,8 @@
         "readerOverflow": null,
         "readerFit": null,
         "ok": true,
-        "readerWidth": 1450,
-        "diagramWidth": 1420,
+        "readerWidth": 1482,
+        "diagramWidth": 1452,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 60,
@@ -734,7 +734,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 1090,
+        "viewBoxWidth": 1114,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -790,14 +790,14 @@
             "spaceBelowNodesPx": 16
           }
         ],
-        "minimumProjectedNodeTextPx": 7.1,
-        "minimumProjectedNonEdgeTextPx": 7.1,
+        "minimumProjectedNodeTextPx": 7.2,
+        "minimumProjectedNonEdgeTextPx": 7.2,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "schedules, webhooks, bots off",
+        "minimumProjectedNodeText": "changes since the copy",
         "minimumProjectedNodeTextDetail": "context",
         "minimumProjectedNodeTextOwner": {
           "kind": "node",
-          "id": "freeze"
+          "id": "delta"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -829,8 +829,8 @@
         "readerOverflow": null,
         "readerFit": null,
         "ok": true,
-        "readerWidth": 1837,
-        "diagramWidth": 1787,
+        "readerWidth": 1876,
+        "diagramWidth": 1826,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 68,
@@ -839,7 +839,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 1090,
+        "viewBoxWidth": 1114,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -895,14 +895,14 @@
             "spaceBelowNodesPx": 20
           }
         ],
-        "minimumProjectedNodeTextPx": 7.1,
-        "minimumProjectedNonEdgeTextPx": 7.1,
+        "minimumProjectedNodeTextPx": 7.2,
+        "minimumProjectedNonEdgeTextPx": 7.2,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "schedules, webhooks, bots off",
+        "minimumProjectedNodeText": "changes since the copy",
         "minimumProjectedNodeTextDetail": "context",
         "minimumProjectedNodeTextOwner": {
           "kind": "node",
-          "id": "freeze"
+          "id": "delta"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -939,8 +939,8 @@
         "readerOverflow": null,
         "readerFit": null,
         "ok": true,
-        "readerWidth": 1262,
-        "diagramWidth": 1232,
+        "readerWidth": 1289,
+        "diagramWidth": 1259,
         "pageComposition": {
           "bodyPaddingPx": 12,
           "headerPx": 52,
@@ -949,7 +949,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 1090,
+        "viewBoxWidth": 1114,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -1005,14 +1005,14 @@
             "spaceBelowNodesPx": 14
           }
         ],
-        "minimumProjectedNodeTextPx": 7.1,
-        "minimumProjectedNonEdgeTextPx": 7.1,
+        "minimumProjectedNodeTextPx": 7.2,
+        "minimumProjectedNonEdgeTextPx": 7.2,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "schedules, webhooks, bots off",
+        "minimumProjectedNodeText": "changes since the copy",
         "minimumProjectedNodeTextDetail": "context",
         "minimumProjectedNodeTextOwner": {
           "kind": "node",
-          "id": "freeze"
+          "id": "delta"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -1044,8 +1044,8 @@
         "readerOverflow": null,
         "readerFit": null,
         "ok": true,
-        "readerWidth": 1318,
-        "diagramWidth": 1288,
+        "readerWidth": 1347,
+        "diagramWidth": 1317,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 60,
@@ -1054,7 +1054,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 1090,
+        "viewBoxWidth": 1114,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -1110,14 +1110,14 @@
             "spaceBelowNodesPx": 14
           }
         ],
-        "minimumProjectedNodeTextPx": 7.1,
-        "minimumProjectedNonEdgeTextPx": 7.1,
+        "minimumProjectedNodeTextPx": 7.2,
+        "minimumProjectedNonEdgeTextPx": 7.2,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "schedules, webhooks, bots off",
+        "minimumProjectedNodeText": "changes since the copy",
         "minimumProjectedNodeTextDetail": "context",
         "minimumProjectedNodeTextOwner": {
           "kind": "node",
-          "id": "freeze"
+          "id": "delta"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -1149,8 +1149,8 @@
         "readerOverflow": null,
         "readerFit": null,
         "ok": true,
-        "readerWidth": 1450,
-        "diagramWidth": 1420,
+        "readerWidth": 1482,
+        "diagramWidth": 1452,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 60,
@@ -1159,7 +1159,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 1090,
+        "viewBoxWidth": 1114,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -1215,14 +1215,14 @@
             "spaceBelowNodesPx": 16
           }
         ],
-        "minimumProjectedNodeTextPx": 7.1,
-        "minimumProjectedNonEdgeTextPx": 7.1,
+        "minimumProjectedNodeTextPx": 7.2,
+        "minimumProjectedNonEdgeTextPx": 7.2,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "schedules, webhooks, bots off",
+        "minimumProjectedNodeText": "changes since the copy",
         "minimumProjectedNodeTextDetail": "context",
         "minimumProjectedNodeTextOwner": {
           "kind": "node",
-          "id": "freeze"
+          "id": "delta"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,
@@ -1254,8 +1254,8 @@
         "readerOverflow": null,
         "readerFit": null,
         "ok": true,
-        "readerWidth": 1837,
-        "diagramWidth": 1787,
+        "readerWidth": 1876,
+        "diagramWidth": 1826,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 68,
@@ -1264,7 +1264,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 1090,
+        "viewBoxWidth": 1114,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -1320,14 +1320,14 @@
             "spaceBelowNodesPx": 20
           }
         ],
-        "minimumProjectedNodeTextPx": 7.1,
-        "minimumProjectedNonEdgeTextPx": 7.1,
+        "minimumProjectedNodeTextPx": 7.2,
+        "minimumProjectedNonEdgeTextPx": 7.2,
         "minimumProjectedEdgeTextPx": 8,
-        "minimumProjectedNodeText": "schedules, webhooks, bots off",
+        "minimumProjectedNodeText": "changes since the copy",
         "minimumProjectedNodeTextDetail": "context",
         "minimumProjectedNodeTextOwner": {
           "kind": "node",
-          "id": "freeze"
+          "id": "delta"
         },
         "minimumRequiredNodeTextPx": 6,
         "readabilityOk": true,

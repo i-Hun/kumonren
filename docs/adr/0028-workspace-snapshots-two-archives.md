@@ -13,7 +13,7 @@ is counted in v1 sizing. Specification:
 Agent pods sleep when idle and have no persistent volume in v1
 ([ADR-0001](0001-control-plane-and-runtime-boundary.md)); everything that must survive sleep is
 uploaded to the object store. [ADR-0019](0019-review-items-and-v1-guards.md) already split the
-workspace into `HERMES_HOME`, saved at every turn end, and the rest of the workspace, saved on
+workspace into `KUMOREN_HOME`, saved at every turn end, and the rest of the workspace, saved on
 sleep and explicit save. The review found that this split was described as one "snapshot" with one
 guarantee, which is false:
 
@@ -26,7 +26,8 @@ guarantee, which is false:
 
 ## Decision
 
-1. **Two archives.** `home` = `HERMES_HOME` minus the rendered trusted parts
+1. **Two archives.** `home` = `KUMOREN_HOME` minus trusted configuration, forbidden extension paths
+   and local SQLite cache files
    ([ADR-0025](0025-terminal-file-boundary.md)), written at every turn end (including a pause at a
    checkpoint), on sleep and on explicit save. `work` = `/work` minus ignore patterns, written on
    sleep, on explicit save, before a job submit that uses workspace inputs, and on reset. Both are
@@ -34,7 +35,7 @@ guarantee, which is false:
 2. **One manifest per generation.** Every commit creates a manifest with a strictly increasing
    `generation` naming exactly one `home` and one `work` archive with their digests, sizes and the
    generation in which each was written, plus `parent_generation`, `reason`, `work_dirty` (unsaved
-   state of `/work`), runtime and Hermes versions, `home_format`, the turn or checkpoint it closes,
+   state of `/work`), runtime release and engine version, `home_format`, the turn or checkpoint it closes,
    and the hub epoch. A turn-end commit references a new `home` and the previous `work`.
 3. **Publish after verification.** The hub moves the head pointer only after it has verified both
    archives named by the manifest (store checksum and size, or a read-through check when the store
@@ -52,8 +53,24 @@ guarantee, which is false:
 6. **Restore is linear.** Restoring an older generation creates a new generation referencing the
    old archives (`reason: restore_point`). Restoring never rolls back memory banks or the hub
    conversation record.
-7. **Sizing.** v1 sizing and the wake SLO assume full download and unpack of both archives at
-   every wake. Deduplication, block-level incremental archives and lazy restore are later
+7. **Filter before pod transfer (AT-B04).** Only the hub reads originals. Its trusted filter
+   verifies the signed source manifest against the committed agent and generation, both archive
+   digests, sizes, formats, entry safety and source provenance. Reject invalid integrity or
+   unclassifiable data; a missing ACL or unavailable source never grants access. Check the
+   intersection of current source rights for every session, file and derivative. Exclude whole
+   mixed units when they cannot be separated. Rebuild clean archives from allowed entries only;
+   never forward an original archive, raw database, object URL or service credential to a pod.
+   Audit excluded identifiers and reasons without content.
+
+   Sign a distinct restore view binding agent, principal, wake, epoch, source manifest digest,
+   committed generation, both component generations, allowed provenance, exclusion-set digest,
+   filtered digests and sizes, and expiry. Keep the exclusion record in the hub. Recheck current
+   ACLs at delivery, including reopens and range requests. Invalidate stale views on change;
+   stop delivery and rebuild or deny. An old handle is never authority. The init container
+   checks signature, binding, freshness and filtered digests before unpacking. This applies to
+   every wake and historical restore; the view cannot replace the committed head.
+8. **Sizing.** v1 sizing and the wake SLO include full hub reads, filtering, transfer and unpack of both
+   permitted archives at every wake. Deduplication, block-level incremental archives and lazy restore are later
    optimisations and are not counted in capacity or cost.
 
 ## Rejected alternatives
@@ -94,4 +111,8 @@ guarantee, which is false:
 - With the object store unavailable at sleep, the pod is kept and the agent shows `save_failed`.
 - A race of a restore-point action and a turn-end commit ends with one `generation_conflict` and a
   linear history.
+- AT-B04: restore an ordinary session beside a revoked one. Only the ordinary session reaches
+  the pod; verify zero forbidden bytes at ingress and an exclusion audit event. Reuse an old
+  handle, disable the ACL source, substitute a generation or alter the exclusions or payload:
+  no protected data is released and no invalid view is mounted.
 - 20 parallel wakes with a 1.5 GiB workspace meet p95 ≤ 10 s with full restore.

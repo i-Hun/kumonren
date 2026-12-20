@@ -28,7 +28,7 @@ not pushed.
   (skill digests, MCP profile, model policy). A pod fetches it on wake with
   `If-None-Match`; while awake it holds the hub stream and gets a
   `bundle_changed` hint, then refetches. Sleeping pods need nothing pushed.
-  Changes that need a Hermes restart are applied when the agent is idle
+  Changes that need an engine restart are applied when the agent is idle
   (Dictator's `restartWhenIdle`).
 - `server.json` of the MCP Registry is the import/export format for MCP
   server records; Backstage-style `owner` and `lifecycle` fields on every record.

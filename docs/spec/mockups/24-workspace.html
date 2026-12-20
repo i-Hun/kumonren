@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kumoren Workspace · Kumoren</title>
+<link rel="stylesheet" href="kumoren.css">
+</head>
+<body>
+<div class="app">
+<aside class="side">
+  <div class="logo">Kumoren<small>Example Co · v1.4.0</small></div>
+  <a href="02-home.html">Home</a>
+  <a href="03-chat.html">Chat</a>
+  <a href="06-agents.html">Agents</a>
+  <a href="23-schedules.html">Schedules</a>
+  <a href="13-memory.html">Memory</a>
+  <a href="15-knowledge.html">Knowledge</a>
+  <a href="16-skills.html">Skills</a>
+  <a href="17-mcp.html">Connections</a>
+  <h6>Workspace</h6>
+  <a href="22-planner.html">Agent Planner</a>
+  <a href="24-workspace.html" class="on">Kumoren Workspace</a>
+  <a href="09-board.html">Team board</a>
+  <h6>Team</h6>
+  <a href="07-team.html">Team settings</a>
+  <a href="18-quotas.html">Quotas &amp; cost</a>
+</aside>
+<main class="main">
+  <div class="crumb">ml-platform / Kumoren Workspace</div>
+  <div class="top">
+    <h1>Kumoren Workspace</h1>
+    <div class="who">Ana Ivanova · ml-platform · member</div>
+  </div>
+  <div class="flash f-info">Atlas · compare snapshots, steer two sessions, and approve exactly what Reviewer may see.</div>
+  <div class="grid g3">
+    <div class="card">
+      <h2>Workspace</h2>
+      <div><b class="num">7 agents</b> · <b class="num">30 projects</b> · <b class="num">up to 30 sessions</b></div>
+      <div class="note">Example scale, not a limit.</div>
+      <div class="inline" style="margin-top:8px">
+        <span class="btn sm primary">By project</span>
+        <a class="btn sm" href="#">By agent</a>
+        <span class="muted">switch view</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Project Atlas</h2>
+      <div class="kv">
+        <div>Sessions</div><div><span class="badge b-info">2 parallel</span></div>
+        <div>Agents</div><div>Analyst · Reviewer</div>
+        <div>Planner</div><div><a href="22-planner.html">Compare runs · P1</a></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Needs attention · 1</h2>
+      <div class="inline"><span class="badge b-ok">resolved</span><span>Analyst · cohort choice</span></div>
+      <div class="note" style="margin-top:2px">Correction applied 10:20: “Use only completed runs.”</div>
+      <div class="inline" style="margin-top:6px"><span class="badge b-info">review</span><span>Reviewer · independent review</span></div>
+    </div>
+  </div>
+  <div class="grid g21" style="margin-top:16px">
+    <div class="stack">
+      <div class="card">
+        <h2>Project Atlas · sessions</h2>
+        <table>
+          <tr><th>Session</th><th>Agent</th><th>State</th><th>Input</th><th>Authorization · cost</th><th>Job · worktree</th></tr>
+          <tr><td><b>Analyst</b><div class="note mono" style="margin-top:2px">sess_atlas_analyst_01</div></td><td>Analyst</td><td><span class="badge b-ok">running</span></td><td>Snapshots 41 / 42</td><td>Ana 10:18 · $0.07</td><td class="mono">job_5c1a · wt_atlas_analyst</td></tr>
+          <tr><td><b>Reviewer</b><div class="note mono" style="margin-top:2px">sess_atlas_reviewer_01</div></td><td>Reviewer</td><td><span class="badge b-ok">running</span></td><td>Baseline v4 · approved</td><td>Ana 10:19 · $0.03</td><td class="mono">job_5c1b · wt_atlas_reviewer</td></tr>
+        </table>
+        <div class="note">Independent launches; budgets $0.50 / $0.20, costs $0.07 / $0.03; audited. Reviewer got no Planner card or Analyst thread.</div>
+      </div>
+      <div class="card">
+        <div class="row"><h2>Analyst session</h2><span class="badge b-info">remote sandbox</span></div>
+        <div class="kv">
+          <div>Diff</div><div>read-only · 4 files · <span class="diff"><ins>+128</ins> <del>−42</del></span></div>
+          <div>Outputs</div><div class="inline"><span class="chip mono">atlas_brief.md</span><span class="chip mono">recall_table.csv</span><span class="chip mono">drift_chart.png</span><span class="chip mono">browser_capture.png</span><span class="chip mono">atlas_report.ipynb</span></div>
+        </div>
+        <div class="tool">
+          <div class="row"><span><b>Read-only command log</b></span><span class="badge b-ok">no shell</span></div>
+          <div class="mono">10:18 pytest -q tests/recall → 18 passed · exit 0</div>
+          <div class="mono">10:19 git diff --stat → 4 files · exit 0</div>
+          <div class="mono">/work only · secrets redacted · network blocked</div>
+        </div>
+        <div class="inline" style="margin-top:8px">
+          <a class="btn sm" href="#">Observe</a>
+          <a class="btn sm" href="#">Correct</a>
+          <a class="btn sm danger" href="#">Stop</a>
+          <a class="btn sm" href="#">Open read-only diff</a>
+        </div>
+        <div class="note">Stop affects this session only. v1: remote sandbox only; local execution and third-party agents are later. If terminal is unavailable: <span class="mono">terminal_unavailable</span>; no fallback.</div>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="card">
+        <h2>Handoff · approved</h2>
+        <div class="kv">
+          <div>Version / source</div><div class="mono">atlas_handoff_v3 · sha256:7a1c… · analyst table + chart</div>
+          <div>Recipient</div><div>Reviewer · sess_atlas_reviewer_01</div>
+          <div>Access</div><div>read-only · no Planner card</div>
+        </div>
+        <div class="note">Ana approved sanitized aggregates at 10:22. No turn started on delivery.</div>
+      </div>
+      <div class="card">
+        <h2>Experiment log</h2>
+        <table>
+          <tr><th>Exp</th><th>Run</th><th>State</th></tr>
+          <tr><td class="mono">exp_45</td><td>Denominator mismatch</td><td><span class="badge b-warn">finding</span></td></tr>
+          <tr><td class="mono">exp_44</td><td>Atlas · hybrid recall</td><td><span class="badge b-info">running</span></td></tr>
+        </table>
+        <div class="note">Reviewer found the mismatch after Ana asked it to check the handoff.</div>
+      </div>
+      <div class="card">
+        <div class="row"><h2>Team board · preview</h2><span class="badge">private by default</span></div>
+        <div class="kv">
+          <div>Audience</div><div>ml-platform · sprint 14</div>
+          <div>Approval</div><div>separate publish decision</div>
+        </div>
+        <div class="inline" style="margin-top:8px">
+          <a class="btn sm" href="09-board.html">Preview sanitized item</a>
+        </div>
+        <div class="note">Private by default; preview creates no item. Publish needs its own approval.</div>
+      </div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:15px">
+    <div class="row"><h2>Private lesson → team skill</h2><span class="badge b-brand">no personal memory</span></div>
+    <div class="grid g4">
+      <div><div class="note">1 · Private lesson</div><b>Ana · u:ana</b></div>
+      <div><div class="note">2 · Sanitized candidate</div><b class="mono">atlas-recall-pack 0.4.2-rc</b></div>
+      <div><div class="note">3 · Review · eval · version</div><b>47/50 · 0.4.2</b></div>
+      <div><div class="note">4 · Team access</div><b>ml-platform · 2 agents</b></div>
+    </div>
+  </div>
+  <div class="state-strip">
+    <div class="card"><b>Loading</b>Opening project Atlas · restoring sessions…</div>
+    <div class="card"><b>Empty</b>No projects yet — create one and launch the first session.</div>
+    <div class="card"><b>Denied</b>403 — this project is not shared with you; no session detail, counts or snippets.</div>
+    <div class="card"><b>Error</b>Launch failed — no job was scheduled; nothing started.</div>
+    <div class="card"><b>Recovery</b>Analyst restarted from its worktree; Reviewer kept the approved handoff.</div>
+  </div>
+</main>
+</div>
+</body>
+</html>

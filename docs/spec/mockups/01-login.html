@@ -21,7 +21,7 @@
           <div class="row">
             <div>
               <b>Example Co SSO</b>
-              <div class="note">OIDC · issuer idp.example.co · client kumoren-web</div>
+              <div class="note">OIDC · issuer idp.example.co · client kumoren-hub</div>
             </div>
             <span class="badge b-info">OIDC</span>
           </div>
@@ -31,7 +31,7 @@
         </div>
         <div class="flash f-info">First login creates your personal agent and a private memory bank <span class="mono">u:ana</span>. Default skills and tools are already attached.</div>
         <div class="kv">
-          <div>Session</div><div>24 h · refreshed while active</div>
+          <div>Session</div><div>30 min idle · 10 h absolute · refresh every 15 min</div>
           <div>Teams from</div><div>IdP groups claim <span class="mono">groups</span></div>
           <div>Mattermost</div><div>link after first sign-in</div>
           <div>Support</div><div class="muted">Ask your administrator for access</div>
@@ -56,7 +56,7 @@
         </div>
         <span class="badge b-ok">linked 09:42</span>
       </div>
-      <div class="note">Approval requests and agent replies arrive in Mattermost direct messages. Linking uses OAuth, not a password.</div>
+      <div class="note">Approval requests and agent replies arrive in Mattermost direct messages. OAuth · <a href="#">Unlink Mattermost</a></div>
       <div class="sep"></div>
       <div class="row">
         <div class="muted">Personal agent</div><div>ana-agent · <span class="badge b-warn">Sleeping</span></div>
@@ -64,12 +64,13 @@
     </div>
   </div>
   <div class="state-strip">
+    <div class="card"><b>Empty</b>No Mattermost link yet. <a href="#">Link Mattermost account</a> or skip for now.</div>
     <div class="card"><b>Denied</b>No Kumoren group found for your account — ask your administrator to add you to a <span class="mono">kumoren-*</span> group, then sign in again.</div>
-    <div class="card"><b>Recovery</b>Session expired after 24 h. Re-authorize with SSO; your drafts and the pending approval are kept.</div>
+    <div class="card"><b>Recovery</b>Session expired after 10 h. Re-authorize with SSO; your drafts and the pending approval are kept.</div>
     <div class="card"><b>Error</b>IdP unreachable — discovery at <span class="mono">idp.example.co</span> timed out after 10 s. Sign-in is unavailable; retry or contact the platform team.</div>
     <div class="card"><b>Loading</b>Checking your groups and team mapping…</div>
   </div>
-  <div class="note">Example Co · Kumoren v1.0 · Apache-2.0 · telemetry off</div>
+  <div class="note">Example Co · Kumoren v1.4.0 · Apache-2.0 · telemetry off</div>
 </div>
 </body>
 </html>

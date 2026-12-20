@@ -21,8 +21,8 @@ teams and development need a single machine.
 ## Rejected
 - SQLite for single-node: second SQL dialect and migration path, write-lock
   contention with tens of streaming users.
-- "One static binary": the platform is a BEAM release, a Python runtime and
-  third-party gateways; one command is the honest equivalent.
+- "One static binary": the platform includes separate hub and engine BEAM
+  releases plus third-party gateways; one command is the honest equivalent.
 
 ## Consequences
 Single-node mode reaches ~50–100 users; above that, move the same data to the

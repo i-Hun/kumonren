@@ -1,24 +1,30 @@
 # 7. Team agents, delegation and tasks
 
+[Agent Planner, Schedules, Kumoren Workspace and Team board](19-workspace.md)
+answer different questions: one agent’s private queue, all authorized crons, parallel
+project sessions and shared assignments respectively. Workspace opens through the Hub;
+it is neither a filesystem nor a second scheduler. [Orca](https://orca.dev/) informs
+session UX only; Multica informs the Team board only.
+
 **Purpose.** This chapter specifies the agents that are not personal (team agents and service
 agents), the only way one agent may call another in v1 (a synchronous delegated call through the
 hub), the audit of delegation chains, the task board on which people and agents share work, the
 return of a result for rework, and the Mattermost integration (threads, the bot, approvals). It
 closes review blocker **B02**: in v1 a delegated call never widens rights, never changes the payer
-and never outlives the call. Everything here is binding for the hub, `kumoren-runtime`, the
+and never outlives the call. Everything here is binding for the hub, the Engine, the
 gateways and the channel adapter.
 
 ## 7.1 Building blocks and provenance
 
 | Building block | Provenance | What we take / write |
 |---|---|---|
-| Hermes Agent | adopt+extend — https://github.com/NousResearch/hermes-agent | the agent loop of every agent kind; extended by a `kumoren-runtime` plugin that registers the `ask_agent` and `tasks.*` tools |
+| Kumoren Engine | own, Gleam/BEAM OTP; [Hermes](https://github.com/NousResearch/hermes-agent) is a historical comparison only | one loop for every agent kind; native `ask_agent` and `tasks.*` tool contracts |
 | Assignment model: people and agents as assignees on one board, runs, review | idea — https://github.com/multica-ai/multica | the model only; no code or UI (licence conditions, [ADR-0017](../adr/0017-task-workspace.md)). Multica's model does **not** supply any delegation guarantee; the B02 contract below is ours |
 | Restricted agent-to-agent call (`ask_agent`) | idea — https://github.com/TelegramMessenger/Dictator/blob/main/docs/architecture.md | the idea that an agent may ask another agent only through a mediator that applies policy; our code |
-| Delegation chain, rights intersection, payer rule, chain audit | own, no reference | hub module `Kumoren.Delegation` |
-| Task workspace (board, task, run, review) | own, no reference | hub module `Kumoren.Tasks` and the `tasks` MCP server |
+| Delegation chain, rights intersection, payer rule, chain audit | own, no reference | hub module `kumoren/delegation` |
+| Task workspace (board, task, run, review) | own, no reference | hub module `kumoren/tasks` and the `tasks` MCP server |
 | Mattermost REST API v4, WebSocket events, interactive message buttons, slash commands | adopt — https://developers.mattermost.com/api-documentation/ | used unmodified as an external interface; the company runs Mattermost |
-| Channel adapter for Mattermost | own, no reference | hub module `Kumoren.Channels.Mattermost` |
+| Channel adapter for Mattermost | own, no reference | hub module `kumoren/channels/mattermost` |
 | Oban (durable jobs for outbound posts, call deadlines) | adopt — https://github.com/oban-bg/oban | as in the rest of the hub |
 | `kumoren-ui` on Vue 3, Nuxt, Pinia, Nuxt UI (agents, team, chain, board and task screens) | Vue — adopt — https://github.com/vuejs/core; Nuxt — adopt — https://github.com/nuxt/nuxt; Pinia — adopt — https://github.com/vuejs/pinia; Nuxt UI — adopt — https://github.com/nuxt/ui | [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md), [chapter 17](17-web-ui.md) |
 
@@ -53,7 +59,7 @@ Rules common to team and service agents:
 2. **One turn at a time per agent** ([chapter 4](04-planes-and-contracts.md#452-rules)). Inputs
    from several members queue in the agent's mailbox with per-principal fairness (round robin by
    principal, at most `agent.queue_max_per_principal`, default 3, waiting inputs per principal).
-3. **Sessions are per conversation.** A team agent keeps one Hermes session per conversation
+3. **Sessions are per conversation.** A team agent keeps one Engine session per conversation
    (web chat, Mattermost thread, task run or delegated call); it never mixes the history of two
    principals in one session. A Mattermost thread is a shared surface, but its conversation key
    includes the linked human ([7.8.2](#782-threads-conversations-and-addressing)). Private working
@@ -90,7 +96,7 @@ Rules common to team and service agents:
 **Screen 06 — Agents.** *Role:* every signed-in user sees the agents they may use; team admins see
 all agents of their teams; platform admins see all agents with runtime details. *Shows:* name,
 kind (personal, team, service), owner (team ownership plus the required accountable admin contact
-for a team agent), lifecycle state (sleeping, waking, awake, working, error, suspended), Hermes and
+for a team agent), lifecycle state (sleeping, waking, awake, working, error, suspended), Kumoren Engine and
 runtime versions, last turn time, monthly cost; filters by kind, state and team. *Actions:* open
 chat, wake, open delegation chains of the agent, open runtime rollout (admins), assign a new owner
 to a suspended service agent, change the accountable admin contact for a team agent (team admin).
@@ -153,7 +159,7 @@ target) to answer one question or perform one bounded piece of work, mediated by
 exactly one outcome delivered back to A within a deadline. It is synchronous in the sense that
 matters for safety:
 
-- the caller's tool call does not complete until the outcome arrives; the caller's Hermes session
+- the caller's tool call does not complete until the outcome arrives; the caller's Engine session
   does nothing else in the meantime;
 - the target works only inside the call: when the outcome is delivered (answer, denial, error,
   expiry or cancellation), the target's turn for this call has ended and nothing it started
@@ -161,7 +167,7 @@ matters for safety:
 - no callback, subscription or later message from the target to the caller exists.
 
 Mechanically the wait does not hold a pod or a token. The caller's tool call `ask_agent` makes
-`kumoren-runtime` create a `pending_call` checkpoint (`POST /v1/turns/{turn_id}/checkpoints`,
+the Engine create a `pending_call` checkpoint (`POST /v1/turns/{turn_id}/checkpoints`,
 [chapter 4](04-planes-and-contracts.md#451-endpoints)); the caller's turn ends `paused`; the
 outcome is delivered as the tool result in a continuation turn
 ([chapter 6](06-hermes-lifecycle.md#67-resume-api)). Calls that finish quickly usually find the
@@ -209,9 +215,10 @@ Additional rules:
 - **Service credentials never widen.** A target's team credential is used only through the
   narrowed selector. A credential that cannot carry the selector (e.g. a key with whole-database
   access and no row filter support in the MCP server) makes the tool unavailable for that hop.
-- **Models.** The target uses the model the target's profile allows **and** the original caller is
-  allowed to use; if there is none, the call is denied with `model_not_allowed`. There is no
-  silent fallback ([chapter 10](10-models-and-compute.md)). The actual model and route are
+- **Models.** Carry the caller's explicit selection (`mdl`) through the chain. Check the
+  target profile and original caller's current rights at each hop. No selection means
+  `model_not_selected`; disallowed means `model_not_allowed`. Never choose the first permitted
+  model. There is no silent fallback ([chapter 10](10-models-and-compute.md)). The actual model and route are
   recorded per hop.
 - **Approvals inside a hop.** A mutating tool call in B or C that needs approval creates an
   approval card addressed to the original caller (the human whose rights are used), showing the
@@ -259,23 +266,30 @@ Runtime side, tool `ask_agent(target, question, attachments?, max_cost?, deadlin
 
 1. Discovery: `GET /v1/delegation/targets` (turn token) returns the targets this turn may call —
    the intersection of the caller agent's `may_call`, the targets whose `callable_by` admits the
-   original caller, and the depth and cycle rules — with each target's `description`. Hermes sees
+   original caller, and the depth and cycle rules — with each target's `description`. The model sees
    only these as choices.
 2. Request: `POST /v1/turns/{turn_id}/checkpoints` with `kind: pending_call` and body
    `{target_agent_id, question, attachments: [artifact or snapshot refs], max_cost, deadline_s}`.
    Attachments from `/work` must be saved first (`job_input`-style generation,
    [chapter 6](06-hermes-lifecycle.md#665-durability-promises)); the hub copies only the referenced
-   paths into the target's call input, not the caller's workspace.
+   paths into the target's call input, not the caller's workspace. Recheck source lineage before every transfer (§8.11); only the hub reads S3.
 3. The hub, in one transaction: checks epoch and permission, evaluates every rule of 7.4.2–7.4.6,
-   writes `delegation_calls` (state `requested`) and the audit record, reserves budget, and
+   writes the checkpoint, `delegation_calls` (state `requested`) and the audit record, reserves budget, and
    enqueues the target turn. A denial returns `403 delegation_denied` with a reason code, writes an
-   audit record, and creates no checkpoint; Hermes receives the denial as the tool result.
+   audit record, and creates no checkpoint; the Engine receives the denial as the tool result.
 4. Target turn: `kind: input`, payload = question and attachments, a new session, narrowed
    `turn_token`. The target ends the turn with a final answer (text, optional artifacts with
    audience) or a failure.
 5. Outcome: the hub writes the outcome, settles the cost, cancels anything the target left
    pending (checkpoints, jobs, background processes), and enqueues exactly one continuation for the
    caller's checkpoint (unique on `checkpoint_id`).
+
+Both transitions use the §4.11.4 bridge: parameterized domain SQL and `Oban.insert` in one
+same-process `Repo.transaction` per transition. Fence the epoch, lock the call, compare its state
+and deduplicate by checkpoint. Timeout, cancellation and a late reply compete for a single outcome;
+a losing worker records a late event only. Recheck audience, identity and source rights before
+release. A target cannot continue acting while an ambiguous effect awaits §4.14 reconciliation;
+stop the target, report the unresolved status without claiming absence and prohibit replay.
 
 Call states: `requested → queued → running → answered | failed | denied | cancelled | expired |
 target_busy`. Only `answered` carries content; every other state carries a reason code.
@@ -287,7 +301,7 @@ target_busy`. Only `answered` carries content; every other state carries a reaso
 | `cycle` | target already in the chain |
 | `not_callable` | target's `callable_by` does not admit the original caller, or the caller agent's `may_call` lacks the target |
 | `narrowing_impossible` | a required tool or data scope cannot be narrowed |
-| `model_not_allowed` | no model allowed for both |
+| `model_not_allowed` | selected model not allowed for both |
 | `budget_insufficient` | remaining chain budget below the target's minimum or the payer's quota exhausted |
 | `principal_revoked` | the original caller lost access during the chain |
 | `call_pending` | the caller turn already has an outstanding call |
@@ -475,8 +489,8 @@ example `pending_job`) and the artifact appears without a new external action.
 
 ## 7.8 Mattermost integration
 
-The pilot messenger is Mattermost. The integration is a channel adapter in the hub; Hermes'
-own messenger gateways are disabled in agent pods ([chapter 6](06-hermes-lifecycle.md#632-sockets-and-the-shared-loopback)),
+The pilot messenger is Mattermost. Only the hub runs its channel adapter. Agent pods expose
+no messenger gateway ([chapter 6](06-hermes-lifecycle.md#632-sockets-and-the-shared-loopback)),
 because identity, approvals and audit belong to the hub.
 
 ### 7.8.1 Bot, connection and identity
@@ -513,10 +527,14 @@ because identity, approvals and audit belong to the hub.
 - **Thread is a shared surface, not a conversation key.** A thread may contain several linked
   humans. The conversation key is `(installation, team, channel, thread root, agent, linked
   human)`; a DM uses the same shape with a null team and the DM channel. Each linked human gets
-  their own Hermes session and history. A reply by another human continues that human's own
+  their own Engine session and history. A reply by another human continues that human's own
   conversation; histories are never merged. An unlinked author starts nothing. The shared thread
   carries the addressed post and audience-checked answers only. Each turn's principal is the
   author of the post that triggered it.
+
+- **Model choice.** A new conversation with no explicit selection gets a private link to the
+  model picker, not a model call. A switch applies from the next turn; scheduled and task runs
+  also require an explicit allowed selection. Never inherit a different thread author's model.
 - **Personal agents answer only in DM** and in the web UI; a mention of a personal agent in a
   channel is refused with an ephemeral explanation.
 - **Answer audience.** Resolve omitted settings before intersection, never afterwards. Bind the
@@ -554,9 +572,10 @@ denial and changes nothing. A card that times out is denied and the post is upda
 
 - Every outbound post or edit is an Oban job with an operation key derived from
   (`turn_id`, `seq`) or (`approval_id`, `version`); the post carries the key in its props and the
-  adapter searches for it before re-posting after an unknown outcome, so a retry never duplicates a
-  message ([chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome)).
-- Mattermost `429` responses are retried after `X-Ratelimit-Reset`; a Mattermost outage queues
+  adapter probes for it after an unknown outcome. A missing search hit alone never allows
+  reposting. Require authoritative absence, no late send and fresh authorization under
+  [chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome); otherwise stop.
+- Mattermost `429` responses allow bounded, reauthorized retry after `X-Ratelimit-Reset`; a Mattermost outage queues
   outbound posts (bounded by `channels.mattermost.outbox_max`, default 10,000) and shows a banner in
   the web UI; approvals remain possible in the browser.
 - **Exactly one sender**: only the leader sends; during pilot cutover the adapter's sending is

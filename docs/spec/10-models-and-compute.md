@@ -15,7 +15,7 @@ specifics.
 | Component | Provenance |
 |---|---|
 | Model gateway proxy | LiteLLM (MIT core only, `enterprise/` excluded) — adopt+extend — https://github.com/BerriAI/litellm |
-| Kumoren model gateway hook (turn token check, model policy, reservation, settlement, route record) | own, no reference |
+| Kumoren model gateway policy proxy (turn token check, model policy, reservation, settlement, route record) | own, no reference |
 | OpenAI-compatible chat completions API (wire format of every model endpoint) | OpenAI API reference — adopt — https://platform.openai.com/docs/api-reference/chat |
 | Model endpoint registry, capability probes, price table | own, no reference |
 | Quota reservation and settlement, usage rows | Databricks system tables — idea — https://docs.databricks.com/aws/en/admin/system-tables/ |
@@ -46,7 +46,7 @@ run turns, and the UI says so.
 | `name` | string, unique | shown in `04-model-select` (e.g. `internal-vllm`) |
 | `base_url` | URL | `https` required in the company profile; `http` only for a cluster-internal service name and only when the admin sets `allow_plaintext: true`, which postflight reports as a warning |
 | `api` | enum | `openai_chat` in v1 (`POST {base_url}/chat/completions`); other dialects are out of v1 |
-| `auth` | object | `{type: bearer|header|none, secret_ref}`; `secret_ref` names a key in the model gateway secret; the value never enters the hub database ([chapter 5](05-identity-and-security.md#511-secrets-and-the-vault)) |
+| `auth` | object | `{type: bearer\|header\|none, secret_ref}`; `secret_ref` names a key in the model gateway secret; the value never enters the hub database ([chapter 5](05-identity-and-security.md#511-secrets-and-the-vault)) |
 | `locality` | enum | `internal` (served inside the company network) or `external` (a provider outside it); used by team policies |
 | `allowed_teams` | list or `*` | which teams may route to it; a team's key registered as its own endpoint restricted to that team is the v1 form of bring-your-own-key |
 | `limits` | object | `max_concurrency`, `requests_per_minute`, `timeout_first_byte_s` (default 30), `timeout_total_s` (default 600) |
@@ -105,7 +105,7 @@ whose usage is recorded under the platform account, not under any team.
 | P6 JSON mode | `response_format: {type: json_object}` | content parses as JSON | `json_mode` |
 
 A model passes P3 only if P4 passes as well; a model that emits a tool call but cannot consume the
-result is not usable by Hermes. Probe prompts and expected answers are fixed in the release and are
+result is not usable by the Engine. Probe prompts and expected answers are fixed in the release and are
 part of the eval suite ([chapter 14](14-performance-and-quality.md)).
 
 ### 10.3.2 When probes run
@@ -175,6 +175,12 @@ the team uses, and each member picks a model on first use.
    indexer) use a model the operator configures explicitly per function in values
    (`platform.models.<function>`). If unset, the function is off and the admin screen says so. This
    is a configuration, not a default offered to users.
+
+The selected route covers every Engine request, including retries, context compression and
+children. The model decides strategy and working context within the budget. Full results stay
+separate behind the hub read gate. A switch revalidates context limits, tool support and source
+rights without replacing the session, resetting spend, rewriting audit or replaying checkpoints.
+An actual route outside the authorized claim fails the turn and is audited.
 
 ### 10.4.2 Actual route
 
@@ -308,15 +314,15 @@ its whole `limits.budget` (compute and model calls together).
 ### 10.7.3 Request path
 
 1. The runtime (or job) sends an OpenAI-compatible request to the gateway with the turn or job token.
-2. The Kumoren hook verifies the token locally (signature, audience, expiry, `mdl`), assigns
+2. The Gleam policy proxy verifies the token locally (signature, audience, expiry, `mdl`), assigns
    `request_id` (`req_<uuidv7>`, unique per attempt sent upstream) and estimates cost:
    counted input tokens × input price + requested `max_tokens` × output price.
-3. The hook calls `POST /internal/v1/usage:reserve` ([chapter 4](04-planes-and-contracts.md#48-gateway-api-and-turn-token)).
+3. The policy proxy calls `POST /internal/v1/usage:reserve` ([chapter 4](04-planes-and-contracts.md#48-gateway-api-and-turn-token)).
    The hub draws the estimate from the hold. If the hold cannot cover it, the hub returns a smaller
    `max_tokens` that it can cover, or `quota_exhausted` when even `models.minRequestTokens` does not
    fit. The gateway clamps `max_tokens` to the returned value.
 4. The gateway forwards the request to the endpoint, streams the answer back, and counts output.
-5. On completion or failure the hook calls `POST /internal/v1/usage:settle` with the actual usage,
+5. On completion or failure the policy proxy calls `POST /internal/v1/usage:settle` with the actual usage,
    `model_actual`, route and status. Settlement is idempotent by `request_id`; the difference between
    reserved and settled returns to the hold.
 
@@ -351,15 +357,15 @@ settled values are final, reserved values may lag.
 
 ## 10.8 Model gateway
 
-The model gateway is LiteLLM's proxy built from the MIT-licensed part of the repository, with the
-Kumoren hook. It holds the provider keys and is the only component allowed to reach model
-endpoints.
+The gateway consists of a Kumoren Gleam policy proxy in front of an isolated MIT-core LiteLLM
+transport. Only the transport holds provider keys and can reach model endpoints. Only the policy
+proxy can reach the transport; it is the sole public ingress to the gateway.
 
 ### 10.8.1 Mandatory in the company profile (B10)
 
 1. In the company profile (`profile: company`, the default for Kubernetes installs) the gateway is
    mandatory. The values schema rejects `modelGateway.enabled: false`. The only allowed replacement is
-   an **equivalent gateway** that implements the same hook contract (token check, `mdl` enforcement,
+   an **equivalent gateway** that implements the same policy contract (token check, `mdl` enforcement,
    reservation before, settlement after, route headers) and passes the gateway conformance suite in
    [chapter 16](16-acceptance-and-release.md); it is configured as `modelGateway.external` and
    postflight runs the same suite against it.
@@ -369,37 +375,34 @@ endpoints.
 3. NetworkPolicies of the chart allow egress to model endpoints only from the gateway pods. Agent
    pods and job pods reach the gateway, not the endpoints. Postflight proves this with a probe pod
    that tries an endpoint directly and must fail ([chapter 11](11-company-infrastructure.md#113-ports-and-permissions-matrix)).
-4. Single-node mode keeps the gateway as a Compose service with the same hook; the profile switch
+4. Single-node mode keeps the gateway as a Compose service with the same policy proxy; the profile switch
    does not remove it.
 
-### 10.8.2 The hook
+### 10.8.2 The policy proxy
 
-LiteLLM's MIT core offers custom authentication and success/failure callbacks. The hook uses
-those public extension points:
+The proxy enforces the following stages on requests and responses, without loading third-party
+callbacks into the Engine or relying on transport extensions:
 
-| Hook point | Kumoren logic |
+| Proxy stage | Kumoren logic |
 |---|---|
-| custom auth | verify turn or job token (JWKS from `GET /internal/v1/jwks`, revocations from the long poll); check `mdl`; reject other models; check token audience contains the model gateway |
+| authentication | verify turn or job token (JWKS from `GET /internal/v1/jwks`, revocations from the long poll); check `mdl`; reject other models; check token audience contains the model gateway |
 | pre-call | estimate, `usage:reserve`, clamp `max_tokens`, attach `request_id` |
 | streaming iterator | count output tokens, detect breaks, enforce the per-turn fuse between chunks |
-| success and failure callbacks | `usage:settle` with status from 10.7.4; `audit:append` with the route |
+| completion or failure | `usage:settle` with status from 10.7.4; `audit:append` with the route |
 | 429 handling | bounded wait with `Retry-After`; Kumoren sends `notice` via a separate runtime control event on the first retry, before any stream headers |
 
-Kumoren owns the bounded queue and notices, not stock streaming retries. Build offline
-(`LITELLM_OFFLINE_MODE=true`), provision a private proxy master key unavailable to pods and
-reject `litellm-enterprise` in the dependency graph. Use `custom_auth`, not enterprise JWT.
-If the spike shows that custom authentication or streaming callbacks are not in the MIT core of the
-pinned version, the hook becomes a small proxy of our own in front of LiteLLM with the same
-contract ([ADR-0007](../adr/0007-model-gateway.md)). In both cases the build fails if any file of
-LiteLLM's `enterprise/` directory is in the image, and LiteLLM runs without its own spend
-database: usage goes to the hub only.
+The proxy bounds the wait and emits notices; disable transport retries, automatic model routing
+and fallback. Build offline (`LITELLM_OFFLINE_MODE=true`), provision a private transport master
+key unavailable to agent or job pods and reject `litellm-enterprise` in the dependency graph.
+The build fails if any LiteLLM `enterprise/` file is present. No separate spend database: usage
+goes to the hub only ([ADR-0007](../adr/0007-model-gateway.md)).
 
 ### 10.8.3 Gateway failure modes
 
 | Failure | Detection | Behaviour |
 |---|---|---|
 | Hub `usage:reserve` unreachable | timeout 2 s | request refused with `503`; no request goes upstream without a reservation |
-| Hub `usage:settle` unreachable | timeout | the hook spools settlements to a local file and retries by `request_id`; the reservation sweeper charges `expired` after the TTL if the spool is lost |
+| Hub `usage:settle` unreachable | timeout | the policy proxy spools settlements to a local file and retries by `request_id`; the reservation sweeper charges `expired` after the TTL if the spool is lost |
 | Gateway pod killed mid-stream | runtime sees the connection drop | runtime reports `stream_broken`; the reservation expires and is charged in full (10.7.4) |
 | Endpoint slow | `timeout_first_byte_s`, `timeout_total_s` | `upstream_timeout`; settlement as 10.7.4 |
 | Revoked principal | revocation long poll | requests with that principal's tokens refused within one poll interval |
@@ -442,8 +445,8 @@ duration above two minutes → job. Shorter, light commands stay in the `termina
 
 ### 10.10.1 Queue
 
-The queue is the hub table `jobs` plus Oban queues `compute_admit` and `compute_dispatch` in the same
-database. Admission is a hub decision, not a scheduler's:
+Oban OSS `compute_admit` and `compute_dispatch` are the durable queues. `hub.jobs` stores domain
+state, not a second queue. Admission is a hub decision, not a scheduler's:
 
 1. **Policy check**: image registry allowed for the team, grants allowed, egress list within the
    profile, required cost tags of the pool present, resources within per-job maxima.
@@ -494,13 +497,13 @@ The agent submits jobs through the `compute` tools (`job.submit`, `job.status`, 
 | `limits.queueTimeout` | duration | no | default 6 h; on expiry the job ends `expired_in_queue` |
 | `limits.retries` | 0–3 | no | default 0; retries only on infrastructure failure (node lost, eviction, image pull timeout), never on non-zero exit |
 | `limits.budget` | money | yes | compute plus model calls of the job; must fit the payer's remaining budget |
-| `grants` | list of grant names | no | e.g. `s3:object/team-data/2026/q3.csv:read` (one object), `model-gateway`, `mcp:tickets.read`; names, never values |
+| `grants` | list of grant names | no | e.g. `hub:object/team-data/2026/q3.csv:read` (one object), `model-gateway`, `mcp:tickets.read`; names, never values |
 | `egress` | list of host names | no | must be a subset of the agent profile's job egress list |
 | `queue` | string | no | pool name, default `default` |
 | `priority` | `low`, `normal`, `high` | no | `high` needs `compute.priority.high` permission |
 | `cost_tags` | map | conditional | required keys set by the pool policy (e.g. a GPU pool requires `cost_center`) |
 | `wait` | `checkpoint`, `inline` | no | default `checkpoint`; `inline` only if `limits.deadline` ≤ 60 s |
-| `idempotency_key` | `opk_…` | yes | the operation key assigned by `kumoren-runtime` before the first attempt ([4.13](04-planes-and-contracts.md#413-operation-keys)) |
+| `idempotency_key` | `opk_…` | yes | the operation key assigned by the Engine before the first attempt ([4.13](04-planes-and-contracts.md#413-operation-keys)) |
 
 The **request hash** of a job is SHA-256 of the canonical JSON of the spec as submitted, excluding
 `idempotency_key` and before tag resolution, so that a retry after a moved tag still matches.
@@ -514,9 +517,9 @@ Two things are often confused; the difference is binding:
   submit and the artifact scan at collect enforce this.
 - **Job tokens** are minted by the hub at admission for the grants the spec names: a model gateway
   token with the job hold as its budget, an MCP token for named tools, and **no object store
-  credential**. Object access is only exact-object capabilities: one short-lived pre-signed PUT URL
-  per declared output (or log chunk) and one source-independent exact-object GET URL per input.
-  There is no bucket or prefix grant, no listing and no delete. Protected inputs and artifact reads
+  credential**. Only the hub uses S3. Issue short-lived authenticated hub handles bound to one
+  method and exact object per input, declared output or log chunk. There is no bucket or prefix
+  grant, listing, delete, storage URL or redirect. All input and artifact reads
   go through the authenticated hub download gate with a narrow `job:<job_id>` identity bound to the
   job, principal, purpose and object version ([chapter 8](08-memory-and-knowledge.md#811-export),
   [chapter 11](11-company-infrastructure.md#118-object-storage)). Tokens expire at the job deadline,
@@ -533,7 +536,7 @@ Two things are often confused; the difference is binding:
 | `queued` | admitted to the pool queue | `starting`, `expired_in_queue`, `cancelled` |
 | `starting` | executor created the Job or container | `running`, `failed` (image pull, scheduling timeout 10 min), `cancelled` |
 | `running` | container started | `succeeded`, `failed`, `deadline_exceeded`, `budget_exceeded`, `cancelling`, `retrying` |
-| `retrying` | infrastructure failure and retries left | `starting` |
+| `retrying` | infrastructure failure, safe restart established and retries left | `starting` |
 | `cancelling` | cancel requested and sent to the executor | `cancelled`, or a finished outcome if it won the race (10.14.5) |
 | `succeeded`, `failed`, `deadline_exceeded`, `budget_exceeded`, `expired_in_queue`, `cancelled` | outcome recorded | terminal |
 
@@ -550,6 +553,12 @@ Two things are often confused; the difference is binding:
 | Log chunk upload | every 5 s or 256 KiB | — | — |
 | Executor resync | every 60 s | — | lists `kj-*` objects and reconciles states (10.14.6) |
 
+`limits.retries` limits executor restarts, not gateway sends or Oban deliveries. Before restarting,
+fence the previous executor, revoke its tokens, verify the pinned input and image, and reconcile
+outstanding operations. Require evidence that restarting cannot duplicate a completed or unknown
+effect; otherwise stop and report the unresolved operation. Never auto-retry an unsafe workload
+merely because its node disappeared. All subsequent mutations pass §4.14 independently.
+
 ## 10.13 Artifacts and logs
 
 Everything a job produces goes to the object store under `jobs/<job_id>/`:
@@ -562,9 +571,9 @@ Everything a job produces goes to the object store under `jobs/<job_id>/`:
 
 Rules:
 
-- Outputs and live log chunks are collected by a sidecar that requests one pre-signed PUT URL per
-  exact object from the hub, uploads, and verifies digests. The job holds no bucket or prefix
-  credential; a symlink pointing outside the output path is skipped and reported.
+- The sidecar streams each declared output and live log chunk to an authenticated hub endpoint
+  for that exact object. The hub checks authority, size and digest before publication. No S3
+  credential leaves the hub; a symlink pointing outside the output path is skipped and reported.
 - A single artifact over `compute.maxArtifactBytes` (default 5 GiB) or a total over the pool
   storage quota fails collection with `payload_too_large`; the job outcome stays as it was and the
   result lists the missing outputs.
@@ -600,6 +609,17 @@ whatever the order, **exactly one** continuation resumes the conversation per jo
 5. Both halves of the join take `SELECT … FOR UPDATE` on the job row first, so the two transactions
    that could complete the pair are serialized.
 6. Every transaction above starts with the epoch check of [4.12](04-planes-and-contracts.md#412-epoch-checked-mutations).
+
+7. The Ecto SQL/Postgrex bridge runs parameterized SQL and `Oban.insert` in the same BEAM
+   process inside one `Repo.transaction` (§4.11.4). An insert error rolls back the whole change.
+   `Oban.Worker` passes versioned `Dynamic` arguments to a Gleam decoder returning `Result`.
+   Reject invalid input, reload the locked domain row and check epoch, job state and attempt before
+   advancing. A duplicate cannot recreate a job, hold or continuation. Bound transient retries;
+   exhaustion alerts and triggers reconciliation, not a blind executor call. Hindsight is separate.
+8. Submission deduplication does not authorize another effect. On a lost response first read the
+   committed operation. Return an existing result without dispatch; if another dispatch is needed,
+   apply §4.14, including fresh consent after spent `once` even on pre-send failover. Recheck a
+   live session or managed grant and current policy online. Never rerun an unresolved unsafe effect.
 
 ### 10.14.2 Submit with a checkpoint (default, `wait: checkpoint`)
 
@@ -663,7 +683,7 @@ it. The outcome is decided by the first terminal write under the row lock:
 | cancel requested on a job already terminal | unchanged; the API returns `409` with the stored outcome | — |
 | cancel of a queued job | `cancelled` without executor call | as the first row |
 
-Either way the conversation resumes once, so Hermes always receives a result for its tool call. A
+Either way the conversation resumes once, so the Engine receives a result for its tool call. A
 revocation of the principal is different: it cancels the job, revokes its grants and **does not**
 resume the conversation (the background start check refuses the continuation,
 [chapter 5](05-identity-and-security.md#56-idpstatus-adapter-and-the-background-start-check)).
@@ -677,7 +697,7 @@ handles every unpaired half left by a crash:
 |---|---|
 | outcome and `pending_job` checkpoint, no continuation | create the continuation (same transaction shape as 10.14.4) |
 | job in `submitted` or `queued` without an Oban job | re-enqueue admission (should not happen; alert `KumorenComputeOrphan`) |
-| job in `starting`/`running`/`cancelling` whose `kj-<job_id>` object or container does not exist and no outcome | if `collect` finds `result.json`, record it; else outcome `failed` with `executor_lost` and apply the retry rule |
+| job in `starting`/`running`/`cancelling` whose `kj-<job_id>` object or container does not exist and no outcome | if `collect` finds `result.json`, record it; else apply §10.12 before any retry; if unsafe or exhausted record `failed` with `executor_lost` |
 | `kj-*` object or container with no job row, or with a terminal job | delete it after 10 min (orphan from a failed create) |
 | checkpoint past its deadline without outcome | the deadline path of 10.14.4 |
 | continuation not delivered for 10 min | re-enqueue delivery (unique on `checkpoint_id`) |
@@ -808,11 +828,11 @@ plus four codes this chapter introduces and the integrator adds to that table: `
 14. A job with a secret in `env` is refused; a job token never appears in logs, `result.json` or
     artifacts (scan of 100 test jobs).
 15. Every usage row has `request_id`, `model_requested`, `model_actual`, route, payer and status.
-16. A job holds no bucket or prefix credential. Its URLs work only for one declared object key and
+16. A job holds no bucket or prefix credential. Its authenticated hub handles work only for one declared object key and
     one method; they cannot list, delete or read another key, and a protected input read without the
     authenticated hub gate is refused for the narrow `job:<job_id>` identity.
 17. A sidecar upload outside the declared output paths is refused and reported; each output and log
-    chunk uses its own exact-object PUT URL.
+    chunk uses its own authenticated exact-object hub PUT handle.
 
 ## 10.19 Decision records
 

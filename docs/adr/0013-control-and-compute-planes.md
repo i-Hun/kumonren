@@ -1,7 +1,7 @@
 # ADR-0013: Separate control plane and compute plane
 
 Status: proposed (20 December 2026)
-Amended 20 December 2026: the queue is Oban and executors are modules of the Elixir hub release in v1, without a separate runner protocol ([ADR-0018](0018-hub-and-ui-elixir-liveview.md), [ADR-0019](0019-review-items-and-v1-guards.md)); Databricks comparison added below.
+Amended 20 December 2026: the queue is Oban OSS and executors are modules of the Gleam/OTP hub release in v1, without a separate runner protocol ([ADR-0018](0018-hub-and-ui-elixir-liveview.md), [ADR-0019](0019-review-items-and-v1-guards.md)); Databricks comparison added below.
 
 ## Context
 Agents do two different kinds of work. Directing work (talking to the user,
@@ -24,10 +24,10 @@ Gateway (per-user interactive servers and clusters behind a proxy, idle culling)
    agent pod runs only light commands in its `terminal` container (file
    edits, `git`, search, short scripts) under a small CPU/RAM limit and a
    per-command timeout. Everything heavier is a **job** on the compute plane:
-   a separate pool of CPU and GPU capacity with its own queue and quotas.
+   a separate pool of CPU and GPU capacity with Oban admission and hub quotas.
 2. **Job spec** (`kumoren.dev/job/v1`), submitted by the agent through the
    `compute` MCP server of the hub (`job.submit`, `job.status`, `job.logs`,
-   `job.cancel`, `session.open`):
+   `job.cancel`, later `session.open`):
    - `image` by digest, from the team's allowed registries;
    - `command`, `env` (no secrets);
    - `inputs`: immutable references only — a workspace snapshot digest, a git
@@ -40,10 +40,11 @@ Gateway (per-user interactive servers and clusters behind a proxy, idle culling)
    - `egress` allow-list, `queue`, `priority`, `idempotency_key`.
 3. **Credentials for the duration of the job.** At admission the hub checks
    the grants against the user's or team's policy and mints scoped tokens that
-   expire no later than the job deadline (exact-object upload URLs, source-independent download URLs or authenticated hub reads for protected inputs, a model
-   gateway token with its own budget, an MCP token for the named tools). The
-   runner mounts them as files; revocable tokens are revoked when the job ends; signed URLs expire by TTL and are
-   never written to the spec, logs or artifacts. The job acts as
+   expire no later than the job deadline (exact-object hub handles, a model gateway
+   token with its own budget, an MCP token for the named tools). The executor
+   mounts them as files; revoke them at job end and never write credentials
+   to the spec, logs or artifacts. Only the hub talks to S3. It rechecks ACLs
+   on protected reads even for existing handles. The job acts as
    `job:<id>` on behalf of the agent's principal and is audited as such.
 4. **Results and logs** go to the object store under `jobs/<job_id>/`:
    `logs/` (stdout and stderr in chunks, streamed live and kept for a retention
@@ -62,26 +63,25 @@ Gateway (per-user interactive servers and clusters behind a proxy, idle culling)
    - Micro-commands (dozens per turn) run in the agent pod's `terminal`
      container with millisecond latency; they are never queued as jobs.
    - Heavy interactive work (debugging a training run, a GPU notebook, a
-     remote shell on a big machine) is an **interactive session**: a leased
+     remote shell on a big machine) is a post-v1 **interactive session**: a leased
      container on the compute plane with an idle timeout and a maximum
      lifetime, reached through the hub's proxy (exec/WebSocket). This is the
      JupyterHub/Dask Gateway model.
    - Everything else is a batch job. Routing rule: GPU, more than the agent
      pod's limit, or expected duration above a few minutes → compute plane.
-7. **Runners pull work.** A runner registers with a token and its
-   capabilities (executor, CPU architecture, GPU classes, tags) and leases jobs
-   from the hub queue, like GitLab Runner. Runners can therefore live in another
-   cluster, another network zone or on GPU servers outside Kubernetes; the hub
-   does not need their credentials. Executors:
+7. **Executors are hub modules in v1.** Pull runners with registration tokens,
+   capability tags and remote leases remain a later option for other clusters,
+   networks and GPU hosts. Executors:
    - `kubernetes`: one Job pod per job in the compute namespace; uses Kueue for
-     GPU fair sharing if the cluster already has it, otherwise the hub's own
-     queue and quotas are the only admission;
+     GPU fair sharing if the cluster already has it, otherwise the hub's Oban
+     jobs and domain quotas are the only admission;
    - `local`: the single-machine mode — rootless Podman/Docker on the same host,
      resources mapped to cgroup limits, GPUs through CDI;
    - later: `slurm` (through `slurmrestd`) and `ssh` to fixed hosts.
    The job spec, API, artifact layout and agent tools are the same for every
    executor.
-8. **Queue and quotas** are hub tables (PostgreSQL `SKIP LOCKED` queue, ADR-0004):
+8. **Oban OSS** delivers work with bounded retries (ADR-0018). Fenced hub
+   transactions enforce admission and quotas (ADR-0027):
    per team concurrent CPU and memory, GPU-hours per period, priority classes.
    Usage is recorded per job for chargeback.
 9. **Workspace exchange is one-way per phase.** A job reads an immutable
@@ -89,8 +89,7 @@ Gateway (per-user interactive servers and clusters behind a proxy, idle culling)
    workspace. The agent applies results deliberately (unpack an artifact, apply
    a patch, read a report).
 
-The runner is a mode of the hub release (`kumoren runner`, Gleam on BEAM),
-talking to the Kubernetes API and the Podman REST API over HTTP.
+Executor modules in the hub release talk to the Kubernetes API and the Podman REST API over HTTP.
 
 ## Rejected
 - Running heavy work in the agent pod: every agent sized for the worst job or
@@ -109,8 +108,8 @@ talking to the Kubernetes API and the Podman REST API over HTTP.
   and node pinning; immutable inputs and artifacts are simpler to reason about.
 
 ## Consequences
-- The hub gets a job API, queue, quota tables and a runner protocol; the
-  runner is a second process mode of the same release.
+- The hub gets a job API, Oban workers and quota tables; there is no separate
+  runner protocol in v1.
 - Long jobs cost no agent compute and no tokens while they run.
 - Agents need skills that know when to submit a job, how to pack inputs and how
   to read results; these ship as platform skills with evals.

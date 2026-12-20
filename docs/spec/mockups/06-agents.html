@@ -9,18 +9,18 @@
 <body>
 <div class="app">
 <aside class="side">
-  <div class="logo">Kumoren<small>Example Co · v1.0</small></div>
+  <div class="logo">Kumoren<small>Example Co · v1.4.0</small></div>
   <a href="02-home.html">Home</a>
   <a href="03-chat.html">Chat</a>
   <a href="06-agents.html" class="on">Agents</a>
   <a href="09-board.html">Tasks</a>
+  <a href="12-schedules.html">Schedules</a>
   <a href="13-memory.html">Memory</a>
   <a href="15-knowledge.html">Knowledge</a>
   <a href="16-skills.html">Skills</a>
   <a href="17-mcp.html">Connections</a>
   <h6>Team</h6>
   <a href="07-team.html">Team settings</a>
-  <a href="14-steward.html">Steward queue</a>
   <a href="18-quotas.html">Quotas &amp; cost</a>
   <h6>Admin</h6>
   <a href="20-admin-install.html">Install &amp; settings</a>
@@ -31,35 +31,35 @@
   <div class="crumb">ml-platform / Agents</div>
   <div class="top">
     <h1>Agents</h1>
-    <div class="who">Ana Ivanova · ml-platform · member</div>
+    <div class="who">Eli Moss · ml-platform · platform admin</div>
   </div>
   <div class="card">
     <div class="grid g4">
-      <div><label>Search</label><input value="agent" placeholder="name or owner"></div>
+      <div><label>Search</label><input placeholder="name or owner"></div>
       <div><label>Kind</label><select><option>all</option><option>personal</option><option>team</option><option>service</option></select></div>
-      <div><label>State</label><select><option>all</option><option>Sleeping</option><option>Awake</option><option>Suspended</option><option>Error</option></select></div>
+      <div><label>State</label><select><option>all</option><option>Sleeping</option><option>Waking</option><option>Awake</option><option>Working</option><option>Suspended</option><option>Error</option></select></div>
       <div><label>Team</label><select><option>ml-platform</option><option>search-quality</option><option>finance-ops</option></select></div>
     </div>
     <div class="note">6 agents · 1 suspended · monthly total $48.20</div>
   </div>
   <div class="card" style="margin-top:16px">
     <table>
-      <tr><th>Name</th><th>Kind</th><th>Owner</th><th>State</th><th>Runtime</th><th>Last turn</th><th>Monthly cost</th></tr>
+      <tr><th>Name</th><th>Kind</th><th>Owner / contact</th><th>State</th><th>Runtime</th><th>Last turn</th><th>Monthly cost</th></tr>
       <tr>
         <td><b>ana-agent</b><div class="note">personal · u:ana</div></td>
         <td><span class="badge">personal</span></td>
         <td>Ana Ivanova</td>
         <td><span class="badge b-warn">Sleeping</span></td>
-        <td class="mono">hermes 0.9.3 / runtime 1.0.2</td>
+        <td class="mono">Kumoren Engine 1.3.5 · API 1.3</td>
         <td>09:42</td>
         <td class="num">$12.40</td>
       </tr>
       <tr>
         <td><b>ml-review</b><div class="note">team · ml-platform</div></td>
         <td><span class="badge b-brand">team</span></td>
-        <td>Chen Li</td>
+        <td>ml-platform · Chen Li (team admin)</td>
         <td><span class="badge b-ok">Awake</span></td>
-        <td class="mono">hermes 0.9.4-rc / runtime 1.0.2</td>
+        <td class="mono">Kumoren Engine 1.4.0 · API 1.4</td>
         <td>09:40</td>
         <td class="num">$21.80</td>
       </tr>
@@ -68,7 +68,7 @@
         <td><span class="badge">service</span></td>
         <td><span class="badge b-err">revoked</span></td>
         <td><span class="badge b-err">Suspended — owner revoked, assign new owner</span></td>
-        <td class="mono">hermes 0.9.3 / runtime 1.0.2</td>
+        <td class="mono">Kumoren Engine 1.3.5 · API 1.3</td>
         <td>08:57</td>
         <td class="num">$2.10</td>
       </tr>
@@ -77,16 +77,16 @@
         <td><span class="badge">service</span></td>
         <td>Farah Khan</td>
         <td><span class="badge b-warn">Sleeping</span></td>
-        <td class="mono">hermes 0.9.3 / runtime 1.0.2</td>
+        <td class="mono">Kumoren Engine 1.3.5 · API 1.3</td>
         <td>09:12</td>
         <td class="num">$6.30</td>
       </tr>
       <tr>
         <td><b>finance-check</b><div class="note">team · finance-ops</div></td>
         <td><span class="badge b-brand">team</span></td>
-        <td>Eli Moss</td>
+        <td>finance-ops · Eli Moss (team admin)</td>
         <td><span class="badge b-err">Error — image pull backoff</span></td>
-        <td class="mono">hermes 0.9.3 / runtime 1.0.1</td>
+        <td class="mono">Kumoren Engine 1.3.5 · API 1.3</td>
         <td>07:44</td>
         <td class="num">$3.20</td>
       </tr>
@@ -95,23 +95,24 @@
         <td><span class="badge">personal</span></td>
         <td>Ben Carter</td>
         <td><span class="badge b-warn">Sleeping</span></td>
-        <td class="mono">hermes 0.9.3 / runtime 1.0.2</td>
+        <td class="mono">Kumoren Engine 1.3.5 · API 1.3</td>
         <td>09:31</td>
         <td class="num">$2.40</td>
       </tr>
     </table>
     <div class="inline" style="margin-top:12px">
       <a class="btn" href="#">Assign new owner</a>
+      <a class="btn" href="#">Change accountable admin</a>
       <a class="btn" href="#">Wake agent</a>
       <a class="btn" href="08-delegation.html">Delegation chains</a>
       <a class="btn" href="21-runtime-rollout.html">Runtime rollout</a>
     </div>
-    <div class="note">Suspended agents keep their snapshot and grants frozen; they cannot take turns until a new owner is assigned.</div>
+    <div class="note">A suspended service agent returns to asleep after a new human owner accepts. A team agent keeps its accountable admin contact.</div>
   </div>
   <div class="state-strip">
     <div class="card"><b>Loading</b>Listing agents across ml-platform… 0.8 s.</div>
-    <div class="card"><b>Empty</b>No agents match “agent” in kind=service — clear the filters.</div>
-    <div class="card"><b>Denied</b>403 — only team leads can change an owner; you can view this table.</div>
+    <div class="card"><b>Empty</b>No agents match these filters — clear them or change the kind.</div>
+    <div class="card"><b>Denied</b>403 — only a team admin can change an owner or accountable contact; the table stays readable.</div>
     <div class="card"><b>Error</b>Registry read failed — showing the last snapshot from 09:30; actions are disabled.</div>
     <div class="card"><b>Recovery</b>data-catalog reassigned to Chen Li at 09:48; wake succeeds on next message.</div>
   </div>

@@ -80,7 +80,7 @@
    "type": "backend",
    "label": "Personal agent A",
    "sublabel": "depth 0, root",
-   "tag": "chain_id issued"
+   "tag": "chain_id on first call"
   },
   {
    "id": "hop1",
@@ -131,7 +131,7 @@
    "col": 5,
    "type": "security",
    "label": "Third edge denied",
-   "sublabel": "depth_exceeded"
+   "sublabel": "depth_limit"
   },
   {
    "id": "dcycle",
@@ -139,7 +139,7 @@
    "col": 3,
    "type": "security",
    "label": "Cycle or personal target",
-   "sublabel": "delegation_denied"
+   "sublabel": "cycle / target_personal"
   },
   {
    "id": "dnarrow",

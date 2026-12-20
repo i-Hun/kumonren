@@ -13,8 +13,8 @@ defines the rules those contracts enforce.
 |---|---|
 | OIDC login (authorization code + PKCE) to the company IdP | OpenID Connect Core 1.0 — adopt — https://openid.net/specs/openid-connect-core-1_0.html |
 | Bundled IdP (optional) | Keycloak — adopt — https://github.com/keycloak/keycloak |
-| Elixir OIDC client in the hub | oidcc — adopt — https://github.com/erlef/oidcc |
-| JWT signing of turn tokens, mutation grants, delegation tokens | JOSE (JOSE library for Elixir) — adopt — https://github.com/potatosalad/erlang-jose |
+| BEAM OIDC client behind a typed Gleam boundary in the hub | oidcc — adopt — https://github.com/erlef/oidcc |
+| JWT signing of turn tokens, mutation grants, delegation tokens | JOSE (Erlang library) — adopt — https://github.com/potatosalad/erlang-jose |
 | `Authorizer` interface with own RBAC and delegation tables | own, no reference |
 | Optional policy language behind `Authorizer` | Cedar — adopt — https://github.com/cedar-policy/cedar |
 | `IdpStatus` adapter interface and the background start check | own, no reference |
@@ -22,10 +22,10 @@ defines the rules those contracts enforce.
 | Future provisioning (after v1) | SCIM 2.0 (RFC 7644) — idea — https://www.rfc-editor.org/rfc/rfc7644 |
 | Approval scopes `once` / `session` / `always` | Claude Code permission modes — idea — https://docs.anthropic.com/en/docs/claude-code/iam |
 | Approval card in Mattermost | Mattermost interactive messages — adopt — https://developers.mattermost.com/integrate/plugins/interactive-messages/ |
-| Vault (envelope encryption of tool credentials in PostgreSQL) | Cloak (Ecto encryption) — adopt+extend — https://github.com/danielberkompas/cloak |
+| Vault (envelope encryption of tool credentials in PostgreSQL) | OTP crypto — adopt; [Cloak](https://github.com/danielberkompas/cloak) — design reference only; OTP docs — https://www.erlang.org/doc/apps/crypto/crypto.html |
 | Key encryption key | company KMS through a pluggable key provider — own, no reference |
 | MCP credential injection per call | agentgateway — adopt+extend — https://github.com/agentgateway/agentgateway |
-| Provider keys kept out of pods | LiteLLM (MIT core) + Kumoren hook — adopt+extend — https://github.com/BerriAI/litellm |
+| Provider keys kept out of pods | LiteLLM (MIT core) + Gleam gateway policy proxy — adopt+extend — https://github.com/BerriAI/litellm |
 
 The reasons for rejecting other access stacks (OPA, OpenFGA, SpiceDB) are recorded in
 [../architecture.md#75-policy-engine-opa-vs-cedar-vs-own](../architecture.md#75-policy-engine-opa-vs-cedar-vs-own)
@@ -163,8 +163,8 @@ used without a live session. A grant never outlives the principal that issued it
 
 | Session | Lifetime | Refresh | On refresh |
 |---|---|---|---|
-| Browser session (cookie, `HttpOnly`, `Secure`, `SameSite=Lax`) | idle 30 min, absolute `session.absoluteHours` (default 10) | silent OIDC refresh every `session.refreshMinutes` (default 15) | re-read `sub` status and group claims; recompute team roles; push `session.changed` to open UI sockets ([chapter 17](17-web-ui.md#176-sessions-and-authentication)) |
-| UI event socket (Phoenix Channels) | bound to the browser session | reconnect re-validates the session | state is restored from durable rows by cursor; approvals are not re-sent ([chapter 17](17-web-ui.md#1754-reconnect-without-re-sending-an-approval), [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) slice) |
+| Browser session (cookie, `HttpOnly`, `Secure`, `SameSite=Lax`) | idle 30 min, absolute `session.absoluteHours` (default 10) | silent OIDC refresh every `session.refreshMinutes` (default 15) | re-read `sub` status and group claims; recompute team roles; push `session.changed` to open UI streams ([chapter 17](17-web-ui.md#176-sessions-and-authentication)) |
+| UI event stream (Wisp/Mist SSE) | bound to the browser session | reconnect re-validates the session | state is restored from durable rows by cursor; approvals are not re-sent ([chapter 17](17-web-ui.md#1754-reconnect-without-re-sending-an-approval), [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) slice) |
 | Personal access token (automation) | max 90 days, scoped | none | checked against `IdpStatus` on each use if older than 15 min since last check |
 | Mattermost link | until unlinked or the human is revoked | none | each interactive action re-resolves the linked `(iss, sub)` and runs the same checks as web |
 
@@ -201,13 +201,13 @@ This section closes review **B01** together with 5.7 and
 
 ### 5.6.1 The adapter interface
 
-`IdpStatus` is an Elixir behaviour in the hub (own, no reference). It has one required function and
+`IdpStatus` is a typed Gleam interface in the hub (own, no reference). It has one required function and
 one optional function:
 
 | Function | Input | Output | Timeout |
 |---|---|---|---|
-| `status(principal)` | `iss`, `sub` | `{:active, groups, checked_at}`, `{:disabled, reason}`, `{:not_found}`, `{:error, :timeout \| :unavailable \| :misconfigured}` | `idp.status.timeoutMs` (default 3,000) |
-| `health()` | — | `:ok` or `{:error, detail}` | 5,000 ms |
+| `status(principal)` | `iss`, `sub` | `Result(Status, StatusError)`; `Active(groups, checked_at)`, `Disabled(reason)` or `NotFound`; errors `Timeout`, `Unavailable`, `Misconfigured` | `idp.status.timeoutMs` (default 3,000) |
+| `health()` | — | `Result(Nil, StatusError)` | 5,000 ms |
 
 v1 ships three implementations:
 
@@ -227,8 +227,8 @@ keyed by `(iss, sub)` and dropped on any revocation event.
 ### 5.6.2 Where the check runs
 
 The background start check is mandatory before each of the following. No code path may start such
-work without calling `BackgroundStart.check/2`. A unit test enumerates the call sites, and a
-Credo rule forbids enqueuing the listed Oban workers directly.
+work without calling `background_start.check`. A unit test enumerates the call sites, and a
+CI module-boundary check forbids enqueuing the listed Oban workers directly.
 
 | Trigger | Principal(s) checked |
 |---|---|
@@ -420,7 +420,7 @@ holds state of its own. Card fields:
 
 | Scope | Meaning | Bound to | Ends |
 |---|---|---|---|
-| `once` | this operation only. A simple "Approve" means `once` | `operation_key`, `params_hash`, `request_version` | consumed by one successful `mutations:authorize`, or at deadline |
+| `once` | one authorization attempt only. A simple "Approve" means `once` | `operation_key`, `params_hash`, `request_version` | consumed by one successful `mutations:authorize`, otherwise expires at deadline |
 | `session` | the same tool on the same resource pattern within this agent session. New arguments are still checked by policy and shown in the audit, but do not raise a new card | `agent_id`, session id, tool, resource pattern | the end time shown on the card when it was chosen (≤ 8 h, ≤ the approver's web session absolute limit), session end, revocation |
 | `always` | not an answer. Choosing it opens a managed grant request (5.10). The current card stays pending until answered `once`, `session` or deny | — | — |
 
@@ -455,6 +455,13 @@ Failure of check 4 returns `approval_stale`. Failure of check 5 or 6 returns `ap
 with the stored decision, the answering identity and the time. The UI in both channels then shows
 "Already answered in <channel> by <identity> at <time>". No action is taken.
 
+Approval is not dispatch. In the same epoch-checked `Repo.transaction` as the answer, write the
+new state, immutable audit entry and any session grant, then `Oban.insert` the unique gateway
+attempt or eligible denial continuation using the same process and Repo (§4.11.4). On insert
+failure roll back the answer. The worker reloads the binding; it cannot use queue arguments as
+proof of consent. Only a successful online authorization consumes `once`, atomically with the
+attempt record. Replaying the answer or losing the grant response cannot mint a second grant.
+
 ### 5.9.5 Channels and high-risk cards
 
 A card may be marked `web_only` by policy (`approval.channel = web`) for actions classed high risk
@@ -469,23 +476,35 @@ message.
 ### 5.9.6 Timeout and cancellation
 
 Timeout means deny. At the deadline the Oban job `ApprovalExpiry` sets `expired`. The checkpoint
-continues with `denied: timeout`, and a late answer gets `approval_already_answered`. If the turn is
+continues with `denied: timeout` only if no earlier outcome is unresolved, and a late answer gets `approval_already_answered`. If the turn is
 cancelled, the run is revoked, or the operation is superseded by a new `request_version`, the card
-goes to `cancelled` or `superseded`. Both channels show the state.
+goes to `cancelled` or `superseded`. Both channels show the state. These changes affect only pending or unused decisions; a consumed card stays consumed.
 
 ### 5.9.7 Approval state machine
 
 | From | Event | To | Effect |
 |---|---|---|---|
 | — | `pending_approval` checkpoint created | `pending` | card rendered in web, posted to the Mattermost thread |
-| `pending` | valid approve (`once`/`session`) | `approved` | the MCP gateway presents it to `mutations:authorize` and executes exactly the approved call; `session` creates a session-scope grant |
-| `pending` | valid deny | `denied` | continuation with `denied: human` |
-| `pending` | deadline | `expired` | continuation with `denied: timeout` |
+| `pending` | valid approve (`once`/`session`) | `approved` | the MCP gateway presents it to `mutations:authorize` and may claim one dispatch after authorization; `session` creates a session-scope grant |
+| `pending` | valid deny | `denied` | if resolved, continuation with `denied: human` |
+| `pending` | deadline | `expired` | if resolved, continuation with `denied: timeout` |
 | `pending` | agent re-requests with different params | `superseded` | new card, `request_version + 1` |
 | `pending` | turn cancelled, principal revoked | `cancelled` | continuation not delivered, or delivered as cancel |
 | `approved` | gateway's `mutations:authorize` consumes it (`once`) | `consumed` | gateway records the outcome; the continuation carries that result and never executes the call |
 | `approved` | params hash mismatch at authorize | stays `approved` | `approval_stale` returned; nothing executed |
 | `approved` | a resuming runtime attempts the call | stays `approved` | refused; only the gateway may execute |
+| `approved` | unused `once` reaches deadline or is revoked | `expired` or `cancelled` | no dispatch |
+| `consumed` | grant lost, pre-send expiry, failover or unknown outcome | `consumed` | never reopen; §4.14 governs the operation, not the old card |
+| — | safe retry after consumed `once` | new `pending` card | existing checkpoint, same logical operation, new approval and attempt IDs |
+
+The hub moves the operation to `awaiting_approval` and shows the prior attempt, possible effect
+and reason for retry. Increment `request_version` for the new card without changing the key,
+argument digest, actor, scope or target. Old buttons cannot authorize it. Even when a leader died
+before sending, a spent `once` requires a new decision. For session and managed authority check
+that the original grant is still live and covers this exact retry. Every attempt passes current
+policy, background checks where applicable, and a new `mutations:authorize`. A retry denial or
+expiry stops sending but cannot settle an unknown effect: keep `needs_human` and withhold the
+continuation. No automatic retry of an unresolved `none` or `reconcilable` call.
 
 ![Approval card](mockups/05-approval.png)
 
@@ -545,11 +564,12 @@ each has a revoke button. Managed grants of a revoked principal are revoked by 5
 | Turn token signing key (ES256) | vault, rotated every 30 days, two keys published at once | KEK | hub (sign), gateways get JWKS | pods |
 | Mattermost bot token and action secret | vault | KEK | hub channel adapter | pods |
 | Pod credential | issued per wake, stored hashed | — | `agent` container memory and a `0400` file not mounted into `terminal` | `terminal`, logs |
-| DB passwords, object store keys | Kubernetes Secrets mounted only into hub and gateways | cluster | Z1/Z2 | pods |
+| Hub DB password | Kubernetes Secret mounted only in hub | cluster | hub DB bridge | gateways, agent and compute pods |
+| Object store credentials | scoped hub identities only | workload identity or mounted Secret | hub only; separate ordinary, restore, purge and probe roles | gateways, agent and compute pods, browsers |
 
 ### 5.11.2 Envelope encryption
 
-The vault is a set of PostgreSQL tables encrypted with Cloak (adopt+extend) and a Kumoren key
+The vault is a set of PostgreSQL tables encrypted with OTP crypto and a Kumoren key
 provider (own, no reference). Each row has a random 256-bit data key (AES-256-GCM). The data key is
 wrapped by the key encryption key (KEK) and stored with the row along with `kek_id`.
 
@@ -557,7 +577,7 @@ KEK providers:
 
 | Provider | Use |
 |---|---|
-| `kms` | company KMS (AWS KMS, GCP KMS, Azure Key Vault, HashiCorp Vault Transit) through an HTTP plugin; the KEK never leaves the KMS |
+| `kms` | company KMS (AWS KMS, GCP KMS, Azure Key Vault, HashiCorp Vault Transit) through an fixed, authenticated HTTP client; the KEK never leaves the KMS |
 | `secret` | KEK in a Kubernetes Secret mounted only into the hub; allowed in trial and small installs; install check warns |
 
 Rotation: a new KEK is added, new rows use it, and the Oban job `VaultRewrap` rewraps old data
@@ -568,7 +588,7 @@ keys only. Restoring needs KMS access, which is a separate permission documented
 ### 5.11.3 Materialisation
 
 Tool credentials cross into Z2 only through `POST /internal/v1/credentials:materialize`. The call
-requires a turn token (reads) or a mutation grant (writes). It returns an access token for one
+requires a turn token (reads) or a mutation grant (writes). For a credentialed request it returns an access token for one
 upstream call, plus the upstream's own expiry. The MCP gateway does not cache it beyond that call.
 Refresh is done by the hub. A refresh failure marks the connection `reauthorization_required` and
 the user sees "Reconnect" on the connections screen ([09-registry-skills-mcp.md](09-registry-skills-mcp.md)).
@@ -680,12 +700,17 @@ States:
     it. Losing the contact's role requires naming another team admin and does not orphan the agent;
     scheduled work runs only under a checked team grant.
 17. An approved call is executed only by the MCP gateway. A resuming runtime cannot present the
-    approval or execute the call, and exactly one upstream call happens.
+    approval or execute the call, and one authorization allows at most one send.
+
+18. AT-B14: after `once` consumption kill the leader before dispatch claim and after an accepted
+    keyed send with lost response. Old decisions produce zero further sends. With a fresh decision
+    expect one and two total sends respectively, each with one effect. Denial, stale version,
+    expired session, revoked managed grant or changed parameters cause zero further sends.
 
 ## 5.15 Decision records
 
 - [ADR-0005: Access layer and policy engine](../adr/0005-access-layer-and-policy-engine.md): OIDC identity key, own RBAC behind `Authorizer`, Cedar optional.
-- [ADR-0018: Hub in Elixir](../adr/0018-hub-and-ui-elixir-liveview.md): accepted. The slice checks WebSocket reconnect without re-sending an approval. Its UI part is superseded by [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md) (Vue/Nuxt/Pinia SPA, cookie session with CSRF token).
+- [ADR-0018: Gleam hub](../adr/0018-hub-and-ui-elixir-liveview.md): accepted. The slice checks SSE reconnect without re-sending an approval. Its UI part is superseded by [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md) (Vue/Nuxt/Pinia SPA, cookie session with CSRF token).
 - [ADR-0019: Review items and v1 guards](../adr/0019-review-items-and-v1-guards.md): taint and guards.
 - [ADR-0021: Fully open source](../adr/0021-fully-open-source.md): SCIM and Cedar integration are open source.
 - [ADR-0022: Background start check and revocation](../adr/0022-background-start-check-and-revocation.md): **new**, closes review B01.

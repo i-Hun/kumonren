@@ -6,17 +6,17 @@ Closes review **B03** and **B04**. B03: the working state of a team or service a
 private per caller context and never served to another user; the only path from it to shared team
 memory is a proposal decided by the team's one steward, who publishes a specific version into
 `t:`. B04: every piece of derived data (retained facts, consolidated observations, compressed
-history, session state, restored `HERMES_HOME`, exports) keeps provenance and the intersection of
+history, session state, restored `KUMOREN_HOME`, exports) keeps provenance and the intersection of
 the ACLs of its sources. The ACL is checked at every reuse. Protected context never goes to
-unmanaged files or to automatic retain. When Hermes cannot keep protected and unprotected content
+unmanaged files or to automatic retain. When Kumoren Engine cannot keep protected and unprotected content
 apart, the session becomes an isolated no-persist session. Specification:
 [08-memory-and-knowledge.md §8.4–8.6](../spec/08-memory-and-knowledge.md#84-acl-model-and-derived-data-closes-b04).
 Refines [ADR-0020](0020-memory-layer.md).
 
 ## Context
 
-ADR-0020 introduced three memory levels (personal, team, organisation) on two carriers (Hermes
-files in `HERMES_HOME` and a Hindsight memory service, adopt —
+ADR-0020 introduced three memory levels (personal, team, organisation) on two carriers (Kumoren Engine
+files in `KUMOREN_HOME` and a Hindsight memory service, adopt —
 https://github.com/vectorize-io/hindsight). It also introduced governed promotion from personal
 to team memory. It left two holes that the review called out.
 
@@ -26,7 +26,7 @@ to team memory. It left two holes that the review called out.
    returned A's content. The bank was also readable by members' own agents, so the leak did not
    even need the team agent. Promotion to team memory had "one or more approvers" and no rule
    for which version was approved. A steward could approve text that changed after the review.
-2. **Derived data lost its ACL (B04).** Summaries, Hermes context compression, `MEMORY.md`
+2. **Derived data lost its ACL (B04).** Summaries, Kumoren Engine context compression, `MEMORY.md`
    rewrites, Hindsight observations and restored workspace snapshots are computed from inputs
    with different readers. Nothing tracked those readers, so a person who lost a group kept
    reading the group's data through their own agent's compressed history or a restored snapshot.
@@ -56,19 +56,21 @@ tag set, the steward or the restore drop list. Those are own, no reference.
    one.
 4. **Protected context.** Context whose tag set is narrower than the default audience of a carrier
    is protected for that carrier. Protected context is never written to unmanaged files
-   (`MEMORY.md`, `USER.md`, `skills/`, `work`). The runtime disables Hermes memory-write and
+   (`MEMORY.md`, `USER.md`, `skills/`, `work`). The runtime disables memory-write and
    skill-write tools once a session becomes protected. Protected context is never retained
    automatically into a bank with wider readers. Retain into `u:` keeps the full tag set, so the
    fact stays invisible while a tag is unsatisfied.
-5. **Isolated no-persist session.** If Hermes cannot keep protected and unprotected content apart,
+5. **Isolated no-persist session.** If Kumoren Engine cannot keep protected and unprotected content apart,
    as with context compression that writes one summary from mixed input, the session is isolated:
    no retain, memory files read-only, the session stored with its full tag set and dropped at
    restore when the principal no longer satisfies it. The UI says "this conversation is not
    remembered".
 6. **Checked at every reuse.** Tags are evaluated at every recall, UI read, proposal display,
    restore and export, never only at write time. Group changes take effect at the next reuse.
-   Restore applies a drop list of sessions and memory files whose tags the principal no longer
-   satisfies before Hermes starts.
+   Only the trusted hub opens the original snapshot. It verifies provenance, filters out
+   disallowed sessions, files and derivatives and signs a fresh view before any pod transfer
+   (ADR-0028). Unknown or unavailable ACLs never permit release. A prior handle does not
+   bypass a live recheck.
 7. **Private team-agent state.** A team agent's working state lives in `ta:<agent>/<ctx>`. Here
    `ctx` is derived from the agent, the principal and the scope (conversation, task run, or
    delegated call). A turn token carries exactly one `ta:` bank, the current context's. Personal
@@ -137,9 +139,10 @@ tag set, the steward or the restore drop list. Those are own, no reference.
   search, recall and restored copies must reveal nothing.
 - B04 group change after compression: a session that compressed group data, then the group is
   removed. The next recall, UI read and export of the person hide the derived summary and facts.
-- B04 group change after restore: the same session survives in a snapshot, and after the group is
-  removed, the next wake drops it before Hermes starts. The audit names the session id without
-  content.
+- AT-B04 mixed restore: revoke access to one of two sessions in the same snapshot. Restore
+  the ordinary session, omit the restricted one and its derivatives, and verify **zero**
+  restricted bytes at pod ingress. Audit the exclusion by session id without content. Repeat
+  with an old handle and with the source offline; neither releases protected bytes.
 - In a protected session, attempts to write `MEMORY.md` or skills are rolled back. Automatic
   retain into a wider bank does not happen.
 - When a principal leaves the team, all their `ta:` contexts are deleted within 15 minutes.

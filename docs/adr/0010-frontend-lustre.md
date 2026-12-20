@@ -1,6 +1,6 @@
 # ADR-0010: Frontend: Lustre (Gleam), React only as an exit
 
-Status: superseded by [ADR-0018](0018-hub-and-ui-elixir-liveview.md) on 20 December 2026: the UI became Phoenix LiveView, itself superseded the same day by [ADR-0036](0036-web-ui-vue-nuxt-pinia.md): the UI is a separate Vue 3/Nuxt/Pinia SPA.
+Status: historical proposal only. Superseded by [ADR-0018](0018-hub-and-ui-elixir-liveview.md) and then [ADR-0036](0036-web-ui-vue-nuxt-pinia.md): the UI is a separate Vue 3/Nuxt/Pinia SPA.
 Earlier: proposed (December 2026); revised 20 December 2026 (was: TypeScript + React).
 
 ## Context
@@ -12,7 +12,7 @@ generation pipeline and a second toolchain. Independent review (Google AI Mode)
 named the frontend as the one part of the platform where a Gleam rewrite is
 plausible for a small team.
 
-## Decision
+## Original decision (superseded)
 - Web UI in **Lustre** (`lustre` 5.8.0), compiled to JavaScript, sharing domain
   types with the hub. Chat streaming and live job logs use Lustre server
   components over WebSocket from the hub.

@@ -9,35 +9,35 @@
 <body>
 <div class="app">
 <aside class="side">
-  <div class="logo">Kumoren<small>Example Co · v1.0</small></div>
+  <div class="logo">Kumoren<small>Example Co · v1.4.0</small></div>
   <a href="02-home.html">Home</a>
   <a href="03-chat.html">Chat</a>
   <a href="06-agents.html">Agents</a>
   <a href="09-board.html">Tasks</a>
+  <a href="12-schedules.html">Schedules</a>
   <a href="13-memory.html">Memory</a>
   <a href="15-knowledge.html">Knowledge</a>
   <a href="16-skills.html">Skills</a>
   <a href="17-mcp.html">Connections</a>
   <h6>Team</h6>
   <a href="07-team.html" class="on">Team settings</a>
-  <a href="14-steward.html">Steward queue</a>
   <a href="18-quotas.html">Quotas &amp; cost</a>
   <h6>Admin</h6>
-  <a href="20-admin-install.html">Install &amp; settings</a>
-  <a href="21-runtime-rollout.html">Runtime rollout</a>
-  <a href="19-audit.html">Audit</a>
+  <a href="21-runtime-rollout.html">Runtime rollout · team pin</a>
 </aside>
 <main class="main">
   <div class="crumb">ml-platform / Team settings</div>
   <div class="top">
     <h1>Team settings · ml-platform</h1>
-    <div class="who">Chen Li · ml-platform · team lead</div>
+    <div class="who">Chen Li · ml-platform · team admin</div>
   </div>
   <div class="grid g2">
     <div class="card">
       <h2>Ownership and members</h2>
-      <label>Team owner</label>
-      <select><option>Chen Li</option><option>Dara Novak</option><option>Ana Ivanova</option></select>
+      <label>Team</label>
+      <input value="ml-platform" readonly>
+      <label>Accountable admin</label>
+      <select><option>Chen Li</option></select>
       <label>Team agent</label>
       <input value="ml-review" readonly>
       <div class="sep"></div>
@@ -47,12 +47,12 @@
         <tr><td><span class="avatar">BC</span>Ben Carter</td><td class="mono">kumoren-ml-platform</td><td>member</td></tr>
         <tr><td><span class="avatar">FK</span>Farah Khan</td><td class="mono">kumoren-ml-platform</td><td>member</td></tr>
         <tr><td><span class="avatar">DN</span>Dara Novak</td><td class="mono">kumoren-ml-platform</td><td>steward</td></tr>
-        <tr><td><span class="avatar">CL</span>Chen Li</td><td class="mono">kumoren-ml-platform</td><td>admin</td></tr>
+        <tr><td><span class="avatar">CL</span>Chen Li</td><td class="mono">kumoren-ml-platform</td><td>team admin</td></tr>
       </table>
-      <div class="note">Roles come from the IdP group; an admin can grant steward, not membership.</div>
+      <div class="note">The IdP group sets membership; a team admin assigns roles and the single steward.</div>
       <label>Steward (exactly one)</label>
       <select><option>Dara Novak</option></select>
-      <div class="note">The steward approves team memory and managed grants. Removing the last steward blocks both until one is assigned.</div>
+      <div class="note">The steward approves team memory and managed grants; proposals made by the steward go to the team admin (self-approval is forbidden).</div>
     </div>
     <div class="card">
       <h2>Agent profile</h2>
@@ -77,10 +77,11 @@
       <div class="inline">
         <span class="chip">team memory t:ml-platform</span>
         <span class="chip">knowledge ml-platform/*</span>
-        <span class="chip mono">s3://example-co-ml/</span>
+        <span class="chip">objects via hub · ml-platform</span>
       </div>
-      <label>Delegation targets allowed</label>
+      <label>Delegation policy</label>
       <div class="inline">
+        <span class="chip">callers: team members</span>
         <span class="chip mono">data-catalog</span>
         <span class="chip">max depth 2</span>
         <span class="chip">no personal agents</span>
@@ -101,7 +102,7 @@
   <div class="state-strip">
     <div class="card"><b>Loading</b>Reading group members and budget from the hub…</div>
     <div class="card"><b>Empty</b>No members in <span class="mono">kumoren-ml-platform</span> — sync ran 09:38, group is empty.</div>
-    <div class="card"><b>Denied</b>403 — team settings are editable by admins; your role is member.</div>
+    <div class="card"><b>Denied</b>403 — team settings are editable by team admins; your role is member.</div>
     <div class="card"><b>Error</b>Budget service unavailable — limits not saved; previous values $320 / $400 stay active.</div>
     <div class="card"><b>Recovery</b>Save retried at 09:46 and applied; audit entry <span class="mono">evt_31c0</span> written.</div>
   </div>

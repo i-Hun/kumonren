@@ -24,8 +24,12 @@ record is [ADR-0037](../adr/0037-repository-boundaries.md).
 | Nuxt | adopt — https://github.com/nuxt/nuxt | application framework of `kumoren-ui`, built as a static SPA |
 | Pinia | adopt — https://github.com/vuejs/pinia | client state store of `kumoren-ui` |
 | Nuxt UI | adopt — https://github.com/nuxt/ui | component library of `kumoren-ui` |
-| Phoenix | adopt — https://github.com/phoenixframework/phoenix | HTTP API and channels of `kumoren-hub` |
-| Hermes Agent | adopt — https://github.com/NousResearch/hermes-agent | the agent `kumoren-runtime` wraps; never forked |
+| Gleam | adopt — https://github.com/gleam-lang/gleam | hub and Engine on BEAM OTP, supervised with `gleam_otp` |
+| Wisp | adopt — https://github.com/gleam-wisp/wisp | HTTP API |
+| Mist | adopt — https://github.com/rawhat/mist | HTTP server and SSE |
+| Oban OSS | adopt — https://github.com/oban-bg/oban | hub jobs through a thin Elixir bridge |
+| Ecto SQL | adopt — https://github.com/elixir-ecto/ecto_sql | sole PostgreSQL bridge with Postgrex |
+| Hermes Agent | idea — https://github.com/NousResearch/hermes-agent | historical functional reference only |
 | agentgateway | adopt — https://github.com/agentgateway/agentgateway | MCP gateway; `kumoren-mcp` holds its configuration and policies, not its code |
 | LiteLLM (MIT core) | adopt+extend — https://github.com/BerriAI/litellm | model gateway; the Kumoren hook is the extension (see 18.3.5) |
 | Kumoren LiteLLM hook | own, no reference | the extension of the row above: `usage:reserve`/`usage:settle` calls, kept in `kumoren-mcp` |
@@ -46,9 +50,9 @@ Three questions are separate and must not be mixed:
 
 1. **Runtime topology**: which processes run. This is fixed by
    [04-planes-and-contracts.md](04-planes-and-contracts.md#42-planes-and-trust-zones) and is not changed
-   here. The only change is today's owner decision: the browser loads a static SPA (`kumoren-ui`)
-   and talks to the hub through its public API. Phoenix LiveView is cancelled for the UI. The hub
-   stays Elixir/Phoenix. The UI part of [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) is superseded by
+   here. The browser loads a static SPA (`kumoren-ui`)
+   and talks to the hub through its public API. The hub
+   runs on Gleam/BEAM. The UI part of [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) is superseded by
    [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md) (UI specified in [17-web-ui.md](17-web-ui.md)).
    The hub language is settled by ADR-0018.
 2. **Source topology**: which repositories exist and what each owns. This chapter decides it.
@@ -78,11 +82,11 @@ at least two of them hold:
 | Repository | Contents | T1 | T2 | T3 | T4 | T5 | Verdict |
 |---|---|:-:|:-:|:-:|:-:|:-:|---|
 | `kumoren` | specification, ADRs, Helm chart, Compose bundle, preflight/postflight packaging, compatibility matrix, release notes | yes (Helm, YAML) | yes (operators) | yes | yes (chart values) | — | keep, owner of the distribution |
-| `kumoren-hub` | Elixir/Phoenix hub: Runtime API, Gateway API, public API with OpenAPI, Ecto schemas and migrations, Oban workers, executors (`kubernetes`, `local`), registry, `Authorizer` | yes (Mix) | — | yes | yes (all three APIs) | yes | keep |
+| `kumoren-hub` | Gleam/OTP hub: Runtime API, Gateway API, public API with OpenAPI, parameterized SQL and migrations, Oban workers, executors (`kubernetes`, `local`), registry, `Authorizer` | yes (Gleam, Mix for FFI) | — | yes | yes (all three APIs) | yes | keep |
 | `kumoren-ui` | Vue 3 + Nuxt + Pinia SPA in TypeScript with Nuxt UI; generated API client; end-to-end browser tests | yes (pnpm, Node) | — | yes | yes (public API) | — | keep, decided by owner |
-| `kumoren-runtime` | Python adapter around unmodified Hermes: Runtime API client, checkpoint and snapshot handling, bundle installer, the `agent` container image definition | yes (Python, uv) | — | yes | yes (Runtime API v1) | yes (runs in the agent pod) | keep |
+| `kumoren-runtime` | Kumoren Engine on Gleam/OTP: Runtime API client, checkpoint and snapshot handling, bundle installer, the `agent` container image definition | yes (Gleam) | — | yes | yes (Runtime API v1) | yes (runs in the agent pod) | keep |
 | `kumoren-mcp` | agentgateway configuration templates, authorization policies, the Gateway API client config, conformance tests against agentgateway versions, optional MCP server adapters written by us | partly (YAML, policy tests) | yes (security reviewers) | yes (agentgateway upgrades) | yes (Gateway API `/internal/v1`) | yes | keep, narrow scope (18.3.5) |
-| `kumoren-skills` | skill package format schema copy, `kumoren-skill` CLI (lint, pack, sign, publish to the hub registry API), reference skill packages, eval harness for skill authors | yes (Python CLI) | yes (skill authors) | yes | yes (skill package format, registry API) | — | keep, tools only (18.4) |
+| `kumoren-skills` | skill package format schema copy, `kumoren-skill` CLI (lint, pack, sign, publish to the hub registry API), non-executable reference skill packages, eval harness for skill authors | yes (Python CLI) | yes (skill authors) | yes | yes (skill package format, registry API) | — | keep, tools only (18.4) |
 
 ### 18.3.1 `kumoren` — distribution and documentation
 
@@ -101,7 +105,7 @@ the newest row on a throwaway cluster (18.8).
 
 ### 18.3.2 `kumoren-hub` — control plane
 
-One Mix project, one OTP release. It is the **only** writer to the Kumoren PostgreSQL database
+One Gleam application with a thin Elixir bridge, one OTP release. It is the **only** writer to the Kumoren PostgreSQL database
 ([ADR-0004](../adr/0004-state-in-postgres.md)) and the source of truth for three contracts: the
 Runtime API (`/v1`), the Gateway API (`/internal/v1`) and the public/admin API (`/api/v1`) with its
 OpenAPI document. It also owns the JSON Schemas of `kumoren.dev/job/v1` and of the skill package
@@ -110,6 +114,13 @@ hub release ([ADR-0013](../adr/0013-control-and-compute-planes.md)). They are no
 repositories, because they share the hub's transaction with the job/checkpoint join
 ([ADR-0027](../adr/0027-job-checkpoint-join-one-database.md)).
 
+The hub owns the only Ecto SQL/Postgrex bridge. Run parameterized writes to `hub`
+and `Oban.insert` into `oban` in the same process and `Repo.transaction`, rolling
+both back on error. Hindsight uses a separate database. An Elixir `Oban.Worker`
+passes `Dynamic` to Gleam; decode to `Result` before dispatch. Bound retries and
+fence domain transitions by operation, state and epoch. Redelivery never restores a
+consumed `once`. See [dependency versions](gleam-probe.md) and [bridge tests](oban-probe.md).
+
 The hub release no longer serves HTML views. It serves the static UI bundle by default
 (`ui.serve: hub`, 18.5.3) and otherwise exposes APIs only.
 
@@ -117,23 +128,26 @@ The hub release no longer serves HTML views. It serves the static UI bundle by d
 
 A Nuxt application built with server-side rendering off (`ssr: false`) into static files, using
 Vue 3, Pinia for client state and Nuxt UI for components, all in TypeScript. It talks only to the
-public API `/api/v1` and to the hub's WebSocket channel for token streams and live updates. It never
+public API `/api/v1` and to the hub's SSE stream for token streams and live updates. It never
 calls the Runtime API, the Gateway API, the model gateway or the MCP gateway. Authentication is the
 hub's OIDC session cookie (short session, [05-identity-and-security.md](05-identity-and-security.md)).
 The SPA keeps no tokens in `localStorage`.
 
-The UI must satisfy the slice that the hub language check from ADR-0018 required: diff view,
-500 rows, 5,000 log lines, token stream, WebSocket reconnect that restores state without
+The UI must satisfy the UI acceptance suite: diff view,
+500 rows, 5,000 log lines, token stream, SSE reconnect that restores state without
 re-sending an approval. These are now UI acceptance tests in this repository. The hub-side half
 (pod watch, OIDC, memory budget) stays in `kumoren-hub`.
 
-### 18.3.4 `kumoren-runtime` — agent adapter
+### 18.3.4 `kumoren-runtime` — Kumoren Engine
 
-A Python package and the `agent` container image definition. It pins one Hermes version per
-release and wraps it without patches. If Hermes needs a change, the change goes upstream or is
-expressed through Hermes extension points. A fork is not allowed. The `terminal` container image is
-built here as well, because its file boundary
-([ADR-0025](../adr/0025-terminal-file-boundary.md)) is coupled to the adapter's workspace handling.
+This repository builds the sole Engine from v1 as a separate Gleam/BEAM OTP release.
+No Python adapter, fork, alternate loop, external hooks or plugins, or self-update.
+The model chooses strategy and working context; full results live separately under
+hub ACLs. Immutable audit, approvals, budget and checkpoints remain platform-owned.
+Use only the explicitly selected model; switches require a request, with no default.
+The `agent` image and the `terminal` container image are built here together because
+their file boundary ([ADR-0025](../adr/0025-terminal-file-boundary.md)) is coupled
+to workspace handling. Skills are data, never executable setup or runtime code.
 
 ### 18.3.5 `kumoren-mcp` — gateway integration, not MCP servers
 
@@ -186,7 +200,7 @@ replacement for the hub registry.
 | Concern | LiveView inside the hub (cancelled) | `kumoren-ui` SPA (decided) |
 |---|---|---|
 | State | server-side per session, held in hub memory | in the browser (Pinia); the hub is stateless towards the UI except for subscriptions |
-| Failover of a hub replica | the LiveView process dies and the client remounts | the client reconnects the WebSocket and re-fetches by cursor; an approval is never re-sent, because approval submission is idempotent by `approval_id` |
+| Failover of a hub replica | the LiveView process dies and the client remounts | the client reconnects to SSE and re-fetches by cursor; an approval is never re-sent, because the client reads the durable decision by ID and request version |
 | Contract | internal, untyped | public OpenAPI `/api/v1`. The UI is the first consumer and proves the API is complete for automation |
 | Release | coupled to the hub | independent within the N/N−1 window |
 | Hiring and component ecosystem | narrow | broad: Vue/Nuxt, Nuxt UI |
@@ -195,7 +209,7 @@ replacement for the hub registry.
 ### 18.5.2 Rules that follow
 
 - Every screen in [02-roles-and-journeys.md](02-roles-and-journeys.md) must be implementable with
-  `/api/v1` and the documented channels only. A screen that needs a private endpoint is a defect in
+  `/api/v1` and the documented SSE topics only. A screen that needs a private endpoint is a defect in
   the public API, not a reason for a private route.
 - The UI must not contain authorization logic. It may hide controls based on a capability list
   returned by the hub (`GET /api/v1/session` → `permissions`, [chapter 17](17-web-ui.md)), but the hub must still deny every call.
@@ -221,20 +235,27 @@ PostgreSQL.** The other repositories hold no schema.
 |---|---|---|---|---|
 | Users, groups cache, sessions, roles, grants, offline grants | `kumoren-hub` | PostgreSQL | UI | `/api/v1` |
 | Agents, agent profiles, tool profiles, skills, MCP server entries, labels, signatures, eval results (registry) | `kumoren-hub` | PostgreSQL | UI, `kumoren-skills` CLI | `/api/v1/registry/*` |
-| Skill bundle objects | `kumoren-hub` (manifest and digest) | S3 | runtime | pre-signed URL from `GET /v1/agents/{agent_id}/bundle` |
+| Skill bundle objects | `kumoren-hub` (manifest and digest) | S3 | runtime | ACL-checked, digest-verified hub stream via `GET /v1/agents/{agent_id}/bundle` |
 | Turns, events, checkpoints, approvals, operation keys, delegation chain records, audit | `kumoren-hub` | PostgreSQL | UI (filtered), gateways append audit | `/api/v1`, `/internal/v1/audit:append` |
 | Jobs and Oban queues | `kumoren-hub` | PostgreSQL (same database, [ADR-0027](../adr/0027-job-checkpoint-join-one-database.md)) | — | — |
 | Quota reservations and settlements | `kumoren-hub` | PostgreSQL | model gateway | `/internal/v1/usage:*` |
 | Snapshot manifests | `kumoren-hub` | PostgreSQL | runtime | `snapshots:begin`/`commit` |
-| Snapshot archives (`home`, `work`) | written by `kumoren-runtime`, owned by the hub manifest | S3 | — | pre-signed URLs only |
-| `HERMES_HOME` and workspace during a wake | `kumoren-runtime` | pod volumes | `terminal` container per [ADR-0025](../adr/0025-terminal-file-boundary.md) | — |
-| Memory banks (`u:`, `ta:`, `t:`, `o:`, `o-pages`) | `kumoren-hub` through the memory layer | PostgreSQL and the memory store per [08-memory-and-knowledge.md](08-memory-and-knowledge.md) | agents via memory API | turn token |
+| Snapshot archives (`home`, `work`) | `kumoren-hub` only | S3 | Engine (filtered restore only) | hub-mediated uploads and signed filtered views |
+| `KUMOREN_HOME=/home/agent/.kumoren` and workspace during a wake | `kumoren-runtime` | pod volumes | shared work only for `terminal` per [ADR-0025](../adr/0025-terminal-file-boundary.md) | — |
+| Memory banks (`u:`, `ta:`, `t:`, `o:`, `o-pages`) | `kumoren-hub` through the memory layer | hub metadata and separate Hindsight database per [08-memory-and-knowledge.md](08-memory-and-knowledge.md) | agents via memory API | turn token |
 | Gateway configuration | `kumoren-mcp` (templates) and hub (values) | ConfigMap rendered by the chart | gateways | — |
 | UI preferences (theme, column widths) | `kumoren-ui` | browser storage, non-sensitive only | — | — |
 | Compatibility matrix | `kumoren` | `compatibility.yaml` in git | every CI | raw file at a tag |
 
 Consequences:
 
+- The hub alone speaks S3. Restrict restore, purge and installation probe roles per
+  [chapter 11](11-company-infrastructure.md); neither credentials nor direct URLs
+  reach the pod. Verify originals inside the hub; bind a signed filtered view to source
+  manifest digest, generation, exclusions and output digests. Recheck ACLs even on
+  existing handles before release, deny unknown and audit exclusions. Never send originals.
+- Trusted `config.yaml` is mounted read-only. Local SQLite `state.db` is disposable;
+  neither is supplied by a snapshot or used for checkpoint recovery.
 - The model gateway runs LiteLLM **without its own database**. Spend is settled into the hub.
   LiteLLM virtual keys, which require a database, are not used.
 - The MCP gateway keeps no state beyond caches of JWKS and revocations.
@@ -301,7 +322,7 @@ Each repository tags semver releases on its own and publishes signed artefacts w
 |---|---|---|
 | `kumoren-hub` | OCI image `kumoren-hub`, contracts archive, OpenAPI document | OCI registry, release assets |
 | `kumoren-ui` | static bundle archive and OCI image `kumoren-ui` (unprivileged web server + bundle) | OCI registry |
-| `kumoren-runtime` | OCI images `kumoren-agent`, `kumoren-terminal`; Python wheel | OCI registry, Python index |
+| `kumoren-runtime` | OCI images `kumoren-agent` (Engine OTP release), `kumoren-terminal` | OCI registry |
 | `kumoren-mcp` | configuration archive, OCI image of the LiteLLM image with the hook | OCI registry |
 | `kumoren-skills` | CLI wheel, reference packages | Python index, release assets |
 | `kumoren` | Helm chart (OCI), Compose bundle, `compatibility.yaml` | OCI registry, release assets |
@@ -332,7 +353,6 @@ components:
   kumoren-mcp: 1.4.1
   kumoren-skills: 1.4.0
 upstream:
-  hermes-agent: "pinned by kumoren-runtime 1.3.5"
   agentgateway: "pinned by kumoren-mcp 1.4.1"
   litellm: "pinned by kumoren-mcp 1.4.1"
   postgresql: ">=16 <18"
@@ -374,9 +394,9 @@ signed tags, reproducible image builds and cosign signing on tags. Repository-sp
 | Repository | Required jobs on merge request | Required jobs on tag |
 |---|---|---|
 | `kumoren` | markdown link check (internal anchors and URLs), forbidden-names check, word-count check per chapter, chart lint and template for every matrix row, `values.schema.json` validation of sample values, Compose config check | full install of the chart on a disposable cluster with fake model endpoint and fake IdP, postflight green; publish chart and Compose bundle |
-| `kumoren-hub` | compile with warnings as errors, unit and property tests, Ecto migration up/down test against PostgreSQL, oasdiff against the last released OpenAPI (breaking change fails), contract tests replaying recorded runtime and gateway R−1 traffic, Dialyzer | build image, publish contracts archive and OpenAPI document |
+| `kumoren-hub` | Gleam and bridge compile with warnings as errors, unit and property tests, atomic enqueue/rollback and domain fencing tests, Ecto SQL migration up/down test against PostgreSQL, oasdiff against the last released OpenAPI (breaking change fails), contract tests replaying recorded runtime and gateway R−1 traffic, Dialyzer | build image, publish contracts archive and OpenAPI document |
 | `kumoren-ui` | typecheck, lint, unit tests, client regenerated from pinned OpenAPI and diff-free, Playwright end-to-end tests against hub R and R−1 images (diff view, 500 rows, 5,000 log lines, token stream, reconnect without re-sending an approval), accessibility checks | build bundle and image |
-| `kumoren-runtime` | ruff, type check, unit tests, Hermes pin check (no patches applied to the Hermes tree), contract suite against hub R and R−1, snapshot round-trip with R−1 reader | build `agent` and `terminal` images, publish wheel |
+| `kumoren-runtime` | Gleam compile with warnings as errors, unit and eval tests, contract suite against hub R and R−1, snapshot round-trip with R−1 reader, filtered restore and cache-loss replay tests | build `agent` and `terminal` images |
 | `kumoren-mcp` | policy unit tests, conformance against each supported agentgateway version and hub R and R−1, LiteLLM hook tests against the pinned LiteLLM version (MIT core only; the enterprise directory must not be imported) | publish configuration archive and gateway image |
 | `kumoren-skills` | CLI tests, pack and sign every reference package, publish to a hub R and R−1 test instance, eval harness smoke run with fake model endpoint | publish CLI and reference packages |
 
@@ -394,8 +414,8 @@ would restrict the whole distribution. Rules:
 | Repository | Notable dependencies and their licences (checked at pin time) | Specific rule |
 |---|---|---|
 | `kumoren-ui` | Vue, Nuxt, Pinia, Nuxt UI: MIT | Nuxt UI Pro or any paid component set must not be used. Only components available under the open licence are allowed |
-| `kumoren-hub` | Phoenix, Ecto, Oban (open-source edition): MIT/Apache-2.0 | Oban Pro must not be required |
-| `kumoren-runtime` | Hermes Agent: MIT | no fork; upstream licence file carried in the image |
+| `kumoren-hub` | Gleam, Wisp, Mist, Ecto SQL, Postgrex, Oban OSS: Apache-2.0 | Oban Pro must not be required |
+| `kumoren-runtime` | Gleam and `gleam_otp`: Apache-2.0 | carry dependency notices; no external agent runtime |
 | `kumoren-mcp` | agentgateway: Apache-2.0; LiteLLM core: MIT | LiteLLM `enterprise/` code must not be imported or shipped |
 | `kumoren-skills` | — | reference skills are Apache-2.0; imported third-party skills keep their own licence and are not shipped in this repository |
 | `kumoren` | Helm: Apache-2.0 | documentation is Apache-2.0 as well, so one licence covers the distribution |
@@ -423,7 +443,7 @@ would qualify. An executor would not, because it shares the hub transaction.
 
 The initial cost is honest. The split brings six CI configurations, a contract archive, a matrix and
 a nightly cross-repository job. That cost is paid once in setup. The alternative, one repository with
-Elixir, TypeScript, Python, Helm and policies, would need the same matrix anyway as soon as an
+Gleam, bridge Elixir, TypeScript, Python, Helm and policies, would need the same matrix anyway as soon as an
 operator runs an old agent image against a new hub. Sleeping agents make skew unavoidable, so
 the N/N−1 machinery is needed in both layouts.
 
@@ -458,7 +478,7 @@ Repositories are created by the owner. This chapter only defines them.
   exists in the chart.
 - Licence allow-list checks pass in all repositories. Nuxt UI Pro, Oban Pro and LiteLLM
   `enterprise/` are absent from all lockfiles.
-- No repository contains a fork of Hermes, agentgateway or LiteLLM. Checked by the pin check jobs.
+- No repository contains an external agent runtime or a fork of agentgateway or LiteLLM. Checked by the pin check jobs.
 - The chart adds no mandatory deployment compared with the single-repository plan. The UI is served
   same-origin by default.
 
@@ -471,7 +491,7 @@ Repositories are created by the owner. This chapter only defines them.
 - [ADR-0004](../adr/0004-state-in-postgres.md) — all state in one PostgreSQL (basis of 18.6).
 - [ADR-0013](../adr/0013-control-and-compute-planes.md) — executors stay hub modules.
 - [ADR-0016](../adr/0016-registry-in-hub-postgres.md) — registry in the hub (basis of 18.4).
-- [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) — hub in Elixir (accepted); UI part
+- [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) — hub on Gleam/BEAM (accepted); UI part
   superseded by ADR-0036.
 - [ADR-0021](../adr/0021-fully-open-source.md) — licences.
 - [ADR-0025](../adr/0025-terminal-file-boundary.md), [ADR-0026](../adr/0026-hub-leadership-sessions-epoch.md),

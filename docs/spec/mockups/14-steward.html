@@ -9,11 +9,12 @@
 <body>
 <div class="app">
 <aside class="side">
-  <div class="logo">Kumoren<small>Example Co · v1.0</small></div>
+  <div class="logo">Kumoren<small>Example Co · v1.4.0</small></div>
   <a href="02-home.html">Home</a>
   <a href="03-chat.html">Chat</a>
   <a href="06-agents.html">Agents</a>
   <a href="09-board.html">Tasks</a>
+  <a href="12-schedules.html">Schedules</a>
   <a href="13-memory.html">Memory</a>
   <a href="15-knowledge.html">Knowledge</a>
   <a href="16-skills.html">Skills</a>
@@ -22,10 +23,6 @@
   <a href="07-team.html">Team settings</a>
   <a href="14-steward.html" class="on">Steward queue</a>
   <a href="18-quotas.html">Quotas &amp; cost</a>
-  <h6>Admin</h6>
-  <a href="20-admin-install.html">Install &amp; settings</a>
-  <a href="21-runtime-rollout.html">Runtime rollout</a>
-  <a href="19-audit.html">Audit</a>
 </aside>
 <main class="main">
   <div class="crumb">ml-platform / Steward queue</div>
@@ -35,10 +32,10 @@
   </div>
   <div class="grid g12">
     <div class="card">
-      <h2>Proposals · 7</h2>
+      <h2>Proposals · 5</h2>
       <div class="stack">
         <div class="task" style="border-color:var(--brand)">
-          <div class="row"><b>fact · ranking labels</b><span class="badge b-warn">rebased needed</span></div>
+          <div class="row"><b>fact · ranking labels</b><span class="badge b-warn">rebase needed</span></div>
           <div class="note">Ana Ivanova · 20 Dec 10:02 · selected</div>
         </div>
         <div class="task">
@@ -51,7 +48,7 @@
         </div>
         <div class="task">
           <div class="row"><b>managed grant</b><span class="badge">review</span></div>
-          <div class="note">Ana Ivanova · 19 Dec 16:12 · Always sql write</div>
+          <div class="note">Ana Ivanova · 19 Dec 16:12 · <a href="05-approval.html">Always sql write</a></div>
         </div>
         <div class="task">
           <div class="row"><b>fact · warehouse policy</b><span class="badge">review</span></div>
@@ -89,8 +86,11 @@
       <div class="note">Only the submitted excerpt is shared. Source versions and ACLs stay attached. Loss of access or an unavailable source blocks reuse.</div>
       <label>Reject reason</label>
       <textarea rows="2">Rebase on v4 and add the audit-only note before publishing.</textarea>
+      <label><input type="checkbox" style="width:auto"> I confirm the ACL widening to team members and agents.</label>
       <div class="inline">
-        <a class="btn primary" href="#">Publish v5</a>
+        <a class="btn primary" href="#">Rebase on v4</a>
+        <a class="btn" href="#">Edit</a>
+        <span class="btn" style="opacity:.5;pointer-events:none;cursor:not-allowed">Publish v5</span>
         <a class="btn danger" href="#">Reject with reason</a>
       </div>
     </div>
@@ -98,7 +98,7 @@
   <div class="state-strip">
     <div class="card"><b>Loading</b>Rebasing proposal against current v4…</div>
     <div class="card"><b>Empty</b>No proposals waiting — the ml-platform queue is clear.</div>
-    <div class="card"><b>Denied</b>403 — only Dara Novak, the team steward, can publish. You may propose.</div>
+    <div class="card"><b>Denied</b>403 — only the team steward can publish; a steward's own proposal goes to the team admin. You may propose.</div>
     <div class="card"><b>Error</b>Publish failed — version conflict v4 changed during review; nothing was written.</div>
     <div class="card"><b>Recovery</b>Proposal rebased to v4 at 10:09; publish retry is ready.</div>
   </div>

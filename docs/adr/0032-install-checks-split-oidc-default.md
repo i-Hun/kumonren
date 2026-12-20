@@ -36,8 +36,8 @@ test that actually disables a user ([05-identity-and-security.md](../spec/05-ide
 1. **Two check families, split by what they depend on.**
    - **Preflight** (`PF-*`) checks things that exist independently of the release: IdP discovery
      and token endpoint, DNS names, model and tool endpoints, CA bundles, the object store
-     (access, versioning, pre-signed URLs), the database (reachability, extensions, roles, direct
-     endpoint, PITR), the KMS, Kubernetes permissions and quotas, and the upgrade path. It runs as a
+     (access, versioning, historical reads and purge), the database (reachability, extensions, roles, direct
+     endpoint, PITR), the KMS, Kubernetes permissions and quotas, and the upgrade path. It runs as
      client checks under the installer followed by a dedicated A2b probe Job (chart hook or
      standalone CLI, [12.6](../spec/12-installation.md#126-preflight-external-before-install)), before any workload of the
      release is created or changed. Apply [12.6](../spec/12-installation.md#126-preflight-external-before-install) per endpoint: bundled targets are `not_applicable`, not waived; test their generated settings in postflight before admission.
@@ -78,6 +78,15 @@ test that actually disables a user ([05-identity-and-security.md](../spec/05-ide
 9. **Reference test.** CI installs the chart into a fresh namespace with an identity that has only
    the cluster-admin step's `RoleBinding`, against an external OIDC IdP, an external PostgreSQL and an
    external S3. Every preflight and postflight check must pass without any cluster-scoped read.
+
+10. **Versioning probe (`PF-S3-02`).** The installer invokes hub probe mode (ADR-0029), the
+    only S3 client in the check. Use an isolated run prefix. Check versioning, write two
+    distinct payloads under one key, list both version IDs (`ListBucketVersions`), verify
+    the current bytes and fetch the first by ID (`GetObjectVersion`). Delete both by ID
+    (`DeleteObjectVersion`), remove any test delete markers and relist all pages to prove
+    nothing remains. Report the exact denied action or failed integrity/cleanup step and
+    block admission on failure. A successful ordinary PUT/GET/DELETE is insufficient.
+    Repeat against bundled storage at postflight where applicable.
 
 ## Rejected alternatives
 

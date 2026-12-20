@@ -47,11 +47,11 @@ Nothing moves that is not in the inventory; everything in the inventory ends in 
 | Class | What is recorded | Default decision | Target in Kumoren |
 |---|---|---|---|
 | People | account in the old hub, IdP subject, Mattermost user id, team role | migrate (identity is taken from the IdP, not copied) | principal created at first OIDC sign-in; Mattermost link through `/kumoren link` ([chapter 7](07-team-agents-and-tasks.md#781-bot-connection-and-identity)) |
-| Agents | name, kind (personal, team, service), owner, purpose, model used | migrate | personal agent per person; team agents and service agents with an owner ([chapter 7](07-team-agents-and-tasks.md)) |
+| Agents | name, kind (personal, team, service), owner, purpose, previous model (inventory only) | migrate identity, require explicit allowed model selection before activation; no default | personal agent per person; team agents and service agents with an owner ([chapter 7](07-team-agents-and-tasks.md)) |
 | Agent homes | per agent: memory files, notes, skills written by the agent, configuration | data parts migrate; configuration, plugins and hooks excluded | `home` archive of generation 1, validated by the restore rules of [chapter 6](06-hermes-lifecycle.md#63-agent-and-terminal-boundary-closes-b05) |
 | Workspaces | files per agent, size, file count | migrate up to `workspace.max_bytes`; larger ones need the owner's choice of what to drop | `work` archive of generation 1, `reason: import` |
 | Memory and notes | personal facts, team notes, shared documents | personal → migrate into `u:`; team → migrate as **proposals** to the steward, never directly into `t:` | [chapter 8](08-memory-and-knowledge.md#85-team-agent-private-working-state-ta-closes-b03) |
-| Conversation history | transcripts per user and thread | exclude by default; on the owner's request, imported as read-only files in `/work/imported/` with the owner's ACL, never retained into memory automatically | owner's workspace |
+| Conversation history | transcripts per user and thread | exclude by default; on the owner's request, imported as read-only files in `/work/imported/` with owner and source ACLs intersected, never retained into memory automatically | owner's workspace |
 | Schedules | cron expression, time zone, owner, target agent, action, last run | migrate as **disabled** schedules; enabled one by one at cutover by the owner, which creates a new offline grant | [chapter 5](05-identity-and-security.md#58-offline-grants-and-schedules) |
 | Thread and channel bindings | Mattermost channels and threads the old hub listens to or posts into, with the agent | migrate as channel bindings, created disabled | `PUT /api/v1/teams/{team_id}/channel-bindings/{channel_id}` |
 | Integrations and credentials | tools, MCP servers, API tokens, OAuth grants, service accounts | **re-authorize**: no secret is copied; each owner reconnects through OAuth or the vault | [chapter 9](09-registry-skills-mcp.md) |
@@ -72,6 +72,7 @@ The inventory is a YAML file per class with one row per object. Mandatory fields
 | `source` | location in the old hub (path, table, key) |
 | `size_bytes`, `count` | size and number of items, used for reconciliation |
 | `checksum` | SHA-256 over the canonical export of the object |
+| `provenance` | source identifiers and ACL dependencies for every imported item, including transcripts and derived data; unknown access means `exclude` |
 | `decision` | `migrate`, `reauthorize` or `exclude` |
 | `reason` | mandatory for `exclude` and for any decision different from the class default |
 | `target` | Kumoren object id after import (filled by the tool) |
@@ -87,12 +88,13 @@ owner confirmed their rows; the approval is a `pilot.decision` event with the in
 
 - Secrets of any kind: tokens, keys, passwords, cookies. Each is re-authorized by its owner and the
   old one is revoked at the upstream after the point of no return.
-- Executable configuration of the old hub's agents (configuration files, plugins, hooks, startup
-  scripts). Kumoren renders agent configuration from the hub profile at every wake
+- Executable configuration, plugins, hooks, startup scripts and local caches including `state.db`.
+  Only Kumoren Engine runs. At wake the hub renders trusted read-only `config.yaml` under
+  `KUMOREN_HOME=/home/agent/.kumoren`; never restore engine code or configuration from an export
   ([chapter 6](06-hermes-lifecycle.md#64-volumes)).
 - Symbolic links, device files and paths outside the workspace; they are reported, not imported.
-- Memory derived from protected sources whose ACL cannot be established. Such items are excluded or
-  imported as isolated files with the owner-only ACL; they never enter a bank
+- Any item whose source rights cannot be established. Deny unknown access even for the owner;
+  record the exclusion without exposing content
   ([chapter 8](08-memory-and-knowledge.md#84-acl-model-and-derived-data-closes-b04)).
 - Approvals and permissions granted in the old hub. Approval scopes start empty in Kumoren; an
   `always` grant must be created again as a managed grant with a second person
@@ -109,8 +111,10 @@ carries provenance `import:<old-hub-id>@<checksum>` and appears in the audit.
    the principal by IdP subject.
 2. **Agents and archives.** For each agent the tool builds a `home` and a `work` archive from the
    export, validates them with the same rules as a restore (no links, no configuration, no paths
-   outside the root), uploads both, verifies digests, and commits generation 1 with
-   `reason: import`. The head pointer moves only after both digests are verified
+   outside the root), streams both to the hub, which verifies digests and commits generation 1 with
+   `reason: import`. The head pointer moves only after both digests are verified. On wake the
+   trusted hub rechecks ACLs and signs a filtered view bound to that manifest, generation and
+   exclusions. No original archive or direct storage handle goes to the pod
    ([chapter 6](06-hermes-lifecycle.md#66-snapshots-two-archives-one-manifest-generations-closes-b08)).
 3. **Personal memory** is retained into `u:<person>` with ACL tag `owner:<person>` and provenance;
    items whose source is a team document get that team's tag as well, so they disappear from recall
@@ -118,7 +122,7 @@ carries provenance `import:<old-hub-id>@<checksum>` and appears in the audit.
 4. **Team knowledge** becomes proposals in the steward queue of the pilot team. The steward
    publishes the accepted ones; nothing is written to `t:` by the tool.
 5. **Schedules and bindings** are created in state `disabled` with `import` provenance.
-6. **Skills** are published as registry versions in label `candidate`; the eval gate runs; only
+6. **Skills** are non-executable data only, published as registry versions in label `candidate`; the eval gate runs; only
    passing versions get `default`.
 7. **Re-authorization.** Each owner sees a "reconnect" list on the home screen (mockup 17) with the
    tools their old agents used; the cutover checklist counts the remaining reconnects.
@@ -225,8 +229,8 @@ decides to roll back.
 3. The operator verifies that the old bot is deactivated (Mattermost API reports `delete_at` set)
    and that no old-hub process holds a connection.
 4. Only then the operator switches `channels.mattermost.sendEnabled` on. This chapter introduces
-   the setting: a runtime admin flag (default `false` while a cutover is in progress, `true`
-   otherwise), changed only through the admin API and recorded as an audit event; when `false` the
+   the setting as a runtime admin flag (default `false`, including during cutover), changed only
+   through the admin API and recorded as an audit event; when `false` the
    adapter runs in the `record` mode of
    [chapter 12](12-installation.md#129-compose-profiles-single-node) and the outbox of
    [chapter 7](07-team-agents-and-tasks.md#784-outbound-reliability) keeps its entries. Before that
@@ -257,7 +261,7 @@ moves the state to `live`.
 | Duplicate external action | the same message posted twice; a tool mutation executed twice; a schedule fired twice | hard: stop |
 | State loss | an inventory object missing or with a different checksum; lost files; lost schedule; lost team knowledge | hard: stop |
 | Rights violation | a user sees another user's private data, `ta:` state or memory; an action ran without a required approval; a revoked person's agent acted | hard: stop, security contact informed within 1 h |
-| Unknown outcome not reconciled | an operation in `needs_review` older than 4 h during the pilot | hard: stop sending |
+| Unknown outcome not reconciled | an outbox entry in `needs_review` or operation in `needs_human` older than 4 h during the pilot | hard: stop sending |
 | SLO breach | wake p95, availability or approval delivery outside the objectives of [chapter 14](14-performance-and-quality.md#146-service-level-objectives) for one working day | soft: pilot lead decides |
 | Member blocked | a member cannot do daily work for half a day and no workaround exists | soft: pilot lead decides |
 
@@ -266,7 +270,8 @@ moves the state to `live`.
 On a hard trigger, the operator acts at once without waiting for a decision:
 
 1. Switch `channels.mattermost.sendEnabled` off (adapter to `record` mode) and pause the `outbox`,
-   `schedules` and `continuations` queues.
+   `schedules` and `continuations` Oban queues. Fence in-flight dispatches and reconcile uncertain sends;
+   pausing a queue does not cancel a running worker.
 2. Post a notice in the pilot channel from a human account.
 3. Report the trigger, evidence and time to the pilot lead.
 
@@ -281,15 +286,18 @@ one working day.
    and save. Kumoren stays installed for analysis.
 2. **Reconcile performed actions**: the tool lists every external action Kumoren performed since
    `F` from the outbox and operation table: posts, tool mutations, job submissions, with operation
-   key, outcome and owner. Actions in `outcome_unknown` are probed
-   ([chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome)). The list is
-   handed to the pilot lead and to each owner, so the old hub does not repeat them.
+   key, outcome, attempts, observed effects and owner. Reconcile `unknown` by read-only probes
+   ([chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome)). Never resend
+   on rollback. Hand unresolved keys to the lead and owners as blocked, not as old-hub work.
+   Even before rollback, a retry after consumed `once` requires fresh approval, including a
+   pre-send leader change. Reauthorize live session or managed grants, recheck rights and exact
+   binding, and never retry an unsafe unknown. Count permitted attempts separately from effects.
 3. **Return the previous consumer**: Mattermost admin reactivates the old bot and integrations from
    the list of 15.6.2; old-hub maintainer makes the old hub writable, re-enables its ingestion and
    then its schedules. The old hub's ingestion starts from the rollback time: messages handled by
    Kumoren after `F` are not handed to the old hub again.
 4. **Return user work**: files, memory and notes created in Kumoren after `F` are exported per
-   owner (`GET /api/v1/me/export`) and handed over; they are not merged into the old hub
+   owner (`GET /api/v1/me/export`) under current source ACLs and handed over; they are not merged into the old hub
    automatically.
 5. **Record**: a `pilot.rolled_back` event with the cause, the action list and the decider; a
    written analysis before the next attempt, which restarts at `planned` with a new rehearsal.
@@ -396,7 +404,8 @@ rollback) with that team's lead as decision owner; a team without such a tool si
 8. A forced duplicate in a test (the same outbox job run twice) is caught by the reconciliation
    probe and only one post exists; the stop procedure is triggered by `KumorenOutboundKeyCollision`.
 9. The rollback rehearsal reactivates the old hub on the copy, the performed-action list is
-   complete, and no action is repeated.
+   complete, and no action is repeated. Include a lost reply and a leader change after authorization;
+   verify the old sender receives neither a replay instruction nor a reusable approval.
 10. Every cutover transition, stop and rollback has a `pilot.decision` audit event naming the pilot
     lead as decider (or a written delegation).
 11. Each wave has a recorded entry and exit check against 15.8.2 and 15.8.3.

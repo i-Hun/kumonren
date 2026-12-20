@@ -5,9 +5,9 @@ Short records of key decisions. Format: context, decision, rejected alternatives
 | ADR | Title |
 |---|---|
 | [0001](0001-control-plane-and-runtime-boundary.md) | Control plane and agent runtime boundary |
-| [0002](0002-language-gleam-on-beam.md) | Hub language: Gleam on BEAM (superseded by 0018) |
+| [0002](0002-language-gleam-on-beam.md) | Gleam on BEAM/OTP for the hub and Kumoren Engine |
 | [0003](0003-two-deployment-modes.md) | Two deployment modes from one code base |
-| [0004](0004-state-in-postgres.md) | All platform state in one PostgreSQL |
+| [0004](0004-state-in-postgres.md) | Platform state in PostgreSQL and versioned object storage |
 | [0005](0005-access-layer-and-policy-engine.md) | Access layer and policy engine |
 | [0006](0006-mcp-hub.md) | MCP hub: agentgateway plus our catalog and vault |
 | [0007](0007-model-gateway.md) | Model gateway |
@@ -17,11 +17,11 @@ Short records of key decisions. Format: context, decision, rejected alternatives
 | [0011](0011-install-helm-without-operator.md) | Install: Helm chart and in-hub reconcile, no CRD operator |
 | [0012](0012-license-open-core.md) | License and open-core boundary (superseded by 0021) |
 | [0013](0013-control-and-compute-planes.md) | Separate control plane and compute plane |
-| [0014](0014-agent-runtime-hermes-python.md) | Agent runtime: Hermes in Python now, a BEAM runtime as a possible second implementation |
+| [0014](0014-agent-runtime-hermes-python.md) | Kumoren Engine — one native Gleam agent loop from v1 |
 | [0015](0015-reference-platforms.md) | Architecture template: Coder and JupyterHub, GitLab Runner, Databricks plane split |
 | [0016](0016-registry-in-hub-postgres.md) | Registry of skills, MCP servers and agent profiles in the hub, modelled on Nacos |
 | [0017](0017-task-workspace.md) | Task workspace for people and agents as a hub module |
-| [0018](0018-hub-and-ui-elixir-liveview.md) | Hub in Elixir: Phoenix, Oban, Ecto (UI part, Phoenix LiveView, superseded by 0036) |
+| [0018](0018-hub-and-ui-elixir-liveview.md) | Gleam hub, Wisp/Mist, Oban OSS and one PostgreSQL bridge |
 | [0019](0019-review-items-and-v1-guards.md) | External review: v1 scope cuts, guards, stateless chat agent rejected |
 | [0020](0020-memory-layer.md) | Memory as a separate layer: levels, carriers, governed promotion |
 | [0021](0021-fully-open-source.md) | Fully open source: no enterprise edition, no vendor dependencies |
@@ -41,3 +41,4 @@ Short records of key decisions. Format: context, decision, rejected alternatives
 | [0035](0035-provenance-modes.md) | Provenance modes for every component |
 | [0036](0036-web-ui-vue-nuxt-pinia.md) | Web UI as a separate SPA (`kumoren-ui`) on Vue 3, Nuxt and Pinia |
 | [0037](0037-repository-boundaries.md) | Repository boundaries, N/N−1 contracts and a release train |
+| [0038](0038-module-contracts.md) | Bounded contexts, vertical slices and replaceable adapters |

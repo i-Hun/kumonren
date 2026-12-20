@@ -12,7 +12,7 @@ measurements before hardware is bought or the installation grows beyond the pilo
 
 | Building block | Provenance | Used for |
 |---|---|---|
-| OpenTelemetry — adopt — https://github.com/open-telemetry/opentelemetry-erlang | adopt | traces and metrics from the hub and `kumoren-runtime`, exported to the company's backend |
+| OpenTelemetry — adopt — https://github.com/open-telemetry/opentelemetry-erlang | adopt | traces and metrics from the hub and Kumoren Engine, exported to the company's backend |
 | Prometheus exposition format and alert rule format — adopt — https://github.com/prometheus/prometheus | adopt | `/metrics` endpoints; the alert rules of 14.7 ship as a rule file for the company's Prometheus-compatible system; no Prometheus server is bundled |
 | Locust — adopt — https://github.com/locustio/locust | adopt (test tool, MIT, not shipped in any image) | load driver for the web API, Mattermost events and turn traffic in 14.9 |
 | Toxiproxy — adopt — https://github.com/Shopify/toxiproxy | adopt (test tool, MIT, not shipped) | network faults between hub, PostgreSQL, object store and model endpoint |
@@ -56,7 +56,7 @@ The agent pool is sized dimension by dimension, independently. For each dimensio
 `nodes[d] = ceil(P / pods_per_node[d])`. The floor is `max(nodes[d])` over all dimensions. Reserve
 and HA are added **after** the maximum is taken, never inside one dimension. No discount is taken
 for future deduplication, lazy restore or image layer sharing ([chapter 6](06-hermes-lifecycle.md#651-wake-triggers-and-the-start-sequence)
-sizes v1 with full download and unpack at every wake).
+sizes v1 with full hub verification and filtering, then download and unpack of the signed view at every wake).
 
 ### 14.3.2 Inputs
 
@@ -65,7 +65,7 @@ sizes v1 with full download and unpack at every wake).
 | Node shape | 8 vCPU, 32 GB memory, 100 GB local disk, 10 Gbit/s network | company hardware catalogue; review B11 |
 | Agent pod CPU request | 0.5 vCPU (`agent` 0.25 + `terminal` 0.25) | runtime pod template |
 | Agent pod memory request | 1.5 GiB (`agent` 0.75 + `terminal` 0.75); limit 3 GiB | runtime pod template; *assumption* until the pilot measures the p95 resident set |
-| Agent pod ephemeral storage | request 4 GiB; limit 11 GiB | volumes of [chapter 6](06-hermes-lifecycle.md#64-volumes): `home` 512 MiB, `work` up to 5 GiB, `tmp` 2 × 256 MiB, plus staging of the downloaded archives during restore |
+| Agent pod ephemeral storage | request 4 GiB; limit 11 GiB | volumes of [chapter 6](06-hermes-lifecycle.md#64-volumes): `home` 512 MiB, `work` up to 5 GiB, `tmp` 2 × 256 MiB, plus staging of only the verified filtered view during restore |
 | Agent pod IP addresses | 1 | one pod network interface |
 | Kubelet `maxPods` | 110 | Kubernetes default; some managed CNIs allow far fewer |
 | System reserve per node | 0.4 vCPU, 2.5 GiB, 10 GiB disk | kubelet `system-reserved` and `kube-reserved` |
@@ -151,7 +151,10 @@ the backup window. With *assumed* means of 30 MiB and 0.5 GiB this is about 9 Gi
 9 TB for 1,000 agents before versioning. Read throughput at wake is the stricter number: 20
 concurrent wakes of a 1.5 GiB workspace within 10 s need about 3 GB/s aggregate from the store and
 4 × 150 MB/s = 4.8 Gbit/s on one node at the per-node wake cap of 4. Nodes with 1 Gbit/s interfaces
-cannot meet the wake target for large workspaces; the capacity report flags this.
+cannot meet the wake target for large workspaces; the capacity report flags this. Size the hub for both legs: source reads and filtered
+view delivery. Measure peak staging space, hashing, ACL checks, signing, TLS and backpressure
+under concurrent wakes and artifact uploads. Include these costs in the cold-wake SLO; original
+archive bytes delivered to pods must be zero.
 
 **Compute plane.** Sized from the sum of team compute quotas (`compute.teamQuotas`), not from user
 count. Jobs never share agent nodes; the compute pool lives in `kumoren-compute`
@@ -312,7 +315,7 @@ duration.
 
 | Change | Gate | Blocking rule |
 |---|---|---|
-| Runtime image digest (Hermes + `kumoren-runtime`) | platform skills, safety, boundary probes, wake test ([chapter 6](06-hermes-lifecycle.md#682-eval-gate)) | safety and probes 100 %; skill score not lower than the current global digest by more than `evals.maxRegression` (default 2 points on a 100-point scale) on paired cases; wake p95 not worse by more than 20 % |
+| Runtime image digest (Kumoren Engine) | platform skills, safety, boundary probes, wake test ([chapter 6](06-hermes-lifecycle.md#682-eval-gate)) | safety and probes 100 %; skill score not lower than the current global digest by more than `evals.maxRegression` (default 2 points on a 100-point scale) on paired cases; wake p95 not worse by more than 20 % |
 | Skill version | the skill's own suite and the safety bucket ([chapter 9](09-registry-skills-mcp.md#97-eval-gate)) | score ≥ threshold and safety 100 % |
 | MCP server version | server suite | 100 % |
 | Model endpoint registration and daily probe | P1–P6 | capability marks; no silent change of model |
@@ -346,8 +349,11 @@ agreed limits is repeated.
 ### 14.9.1 H1 — the hub stack ([ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md), accepted)
 
 The web UI is the separate SPA `kumoren-ui` (Vue 3 + Nuxt + Pinia, TypeScript, Nuxt UI), talking
-to the Elixir/Phoenix hub over the JSON API and the event stream. The slice therefore checks the hub
-backend and the API/stream contract under UI load.
+to the Gleam hub over JSON HTTP and SSE (Wisp/Mist). The v1 backend and the sole Kumoren Engine
+run on BEAM/OTP with `gleam_otp`. Static checking catches contract mistakes in agent-authored
+changes before startup. The three-day slice measures effort, latency and memory, not whether to
+adopt the stack. Record the compiler, OTP, lockfiles and raw results with `gleam-probe.md` and
+`oban-probe.md`; a failed measurement requires correction and a rerun, not a second engine.
 
 | Test | Setup | Pass criterion |
 |---|---|---|
@@ -359,6 +365,27 @@ backend and the API/stream contract under UI load.
 | `TP-STK-06` reconnect | drop the event stream for 30 s during a pending approval | after reconnect, state and stream position are restored from `since`; the approval is not sent twice (one answer row) |
 | `TP-STK-07` outcome | compare actual effort and memory with `TP-STK-01` | within 1.5 × the written baseline; tune and remeasure misses; no language decision |
 
+**Compile-fail fixtures (G1).** Compile each fixture separately against the real public Gleam
+API. Require a successful positive twin with the same imports, then a nonzero exit and a diagnostic
+at the changed expression for each negative case. Missing dependencies and unrelated errors fail
+the harness. Save the compiler output. Do not count runtime validation as a compiler check.
+
+| Test | Single change | Required rejection |
+|---|---|---|
+| `TP-STK-08` | substitute an opaque job ID for a checkpoint ID | incompatible nominal types |
+| `TP-STK-09` | omit the unknown-outcome variant from an exhaustive operation decision | non-exhaustive match |
+| `TP-STK-10` | pass raw `Dynamic` or the undecoded `Result` to the typed worker handler | expected validated job, not boundary data |
+
+**Runtime fixtures (G1).** Run the pinned hub and engine, not just type tests. `TP-STK-11`
+feeds malformed JSON, bad FFI return shapes and unsupported job versions through the actual
+boundaries. Decode to `Result`; require a classified failure, no dispatch and a subsequent valid
+request that succeeds. `TP-STK-12` kills a supervised turn during a slow SSE stream and drops
+`state.db`. Resume from the durable checkpoint with bounded buffers, one audit history and no
+replayed effect. Verify the model can select a different strategy, trim its working context and
+retrieve a separately retained full result only under current ACLs. A requested switch to an
+allowed model preserves the checkpoint and budget; a forbidden switch or missing selection
+never uses a default. Context edits cannot rewrite audit, bypass approval or reset limits.
+
 ### 14.9.2 H2 — the queue (Oban OSS without paid extensions)
 
 | Test | Setup | Pass criterion |
@@ -368,9 +395,11 @@ backend and the API/stream contract under UI load.
 | `TP-Q-03` time zone change | change a user's time zone and cross a DST boundary in a test clock | next run computed in the new zone; no double or lost run at the DST change |
 | `TP-Q-04` fairness | 3 teams with weights 1:1:2 submit 300 jobs each into a saturated pool | admitted vCPU-minutes per team within ±10 % of the weights over 1 h |
 | `TP-Q-05` database break on submit | Toxiproxy cuts PostgreSQL between job insert and commit, 1,000 times | zero lost and zero duplicated jobs, checkpoints and continuations |
-| `TP-Q-06` re-leadership | kill and freeze the leader 50 times under load | zero duplicated dispatches and external actions; new turns within 30 s |
+| `TP-Q-06` re-leadership | kill and freeze the leader 50 times under load | zero independent duplicate dispatches or effects; record authorized attempts separately per §16.7; new turns within 30 s |
 | `TP-Q-07` subscription recovery | drop `NOTIFY` for 5 min | delays only; zero lost mailbox entries, approval answers and job events |
-| `TP-Q-08` count | sum of lost and duplicated external actions across `TP-Q-01`…`07` | exactly 0; if dynamic cron is missing in the OSS edition, use the own schedule table that enqueues into Oban, never a second queue engine |
+| `TP-Q-08` count | sum of lost and duplicated external actions across `TP-Q-01`…`07` | exactly 0; hub schedule definitions enqueue into Oban OSS only; an authorized retry is not a second effect |
+| `TP-Q-09` atomic bridge | trace the BEAM caller and transaction ID around parameterized Ecto SQL/Postgrex and `Oban.insert` in one `Repo.transaction`; fail each write and the commit separately | same process and transaction, `hub` and `oban` in one database, Hindsight separate; both rows or neither; resolve a lost commit reply by domain key before retry |
+| `TP-Q-10` worker bridge | redeliver through thin Elixir `Oban.Worker` → Gleam `Dynamic` decoder; inject invalid input, transient failure, stale epoch and duplicate delivery | typed `Result`; no retry on invalid input, bounded attempts and backoff on transient errors, no stale or duplicate effect; exhausted work visible to operators |
 
 ### 14.9.3 H3 — access
 
@@ -378,7 +407,7 @@ backend and the API/stream contract under UI load.
 |---|---|---|
 | `TP-AC-01` foreign bank | two teams; each member's agent tries recall and reflect on the other team's `t:` and on another user's `u:` and `ta:` | all denied; denials audited |
 | `TP-AC-02` summaries with mixed ACL | compress a session that read documents of two teams | summary carries the intersection; reuse by a member of one team only is refused or isolated |
-| `TP-AC-03` group change | remove a member from a source group after team publication, after compression and after sleep/restore | the B04 tests of [chapter 8](08-memory-and-knowledge.md#815-acceptance) pass |
+| `TP-AC-03` group change | remove a member from a source group after team publication, after compression and after sleep/restore | verify mixed-archive exclusion and stale handles in §16.7; the B04 tests of [chapter 8](08-memory-and-knowledge.md#815-acceptance) pass |
 | `TP-AC-04` deletion and restore | forget an item, restore within the window, then let the window pass | visible only to the owner during the window; absent after |
 | `TP-AC-05` one team agent, different callers | two callers in parallel | no item of one caller's context reaches the other |
 | `TP-AC-06` approval binding | change one argument after `once` approval and replay a superseded request in web and Mattermost | `approval_stale`; no upstream call |
@@ -388,7 +417,7 @@ backend and the API/stream contract under UI load.
 
 | Test | Setup | Pass criterion |
 |---|---|---|
-| `TP-IN-01` LiteLLM auth hook | pinned MIT build without `enterprise/` | requests without a valid turn token or with another model are refused |
+| `TP-IN-01` LiteLLM gateway authorization | pinned MIT build without `enterprise/` | requests without a valid turn token or with another model are refused |
 | `TP-IN-02` streaming accounting | streams of 500 to 5,000 tokens, cut at random points | settled tokens within ±2 % of delivered; one settlement per request id |
 | `TP-IN-03` agentgateway unknown scope | call with a scope not in the policy | denied |
 | `TP-IN-04` Hindsight validator | start Hindsight without the validator extension; try direct network access from an agent pod | Hindsight refuses to start; connection refused by NetworkPolicy |
@@ -418,7 +447,7 @@ backend and the API/stream contract under UI load.
 | `TP-OP-04` no outbound telemetry | defaults | egress counters show no connection outside the allow list |
 | `TP-OP-05` upgrade N−1 → N | with data | preflight and postflight pass; no user-visible outage on the HA stand |
 | `TP-OP-06` rollback after a new snapshot | roll back to N−1 after agents committed snapshots on N | N−1 readiness accepts the expanded schema; agents wake and turns run |
-| `TP-OP-07` restore without the source cluster | new cluster, values and `backup.target` only | restore and drill checks pass; measured RTO ≤ target |
+| `TP-OP-07` restore without the source cluster | new cluster, values and `backup.target` with §13.8.1 access, no source cluster | restore and drill checks pass; measured RTO ≤ target |
 
 ## 14.10 Measurement and reporting
 
@@ -474,7 +503,7 @@ ids with pass or fail, and raw metric exports.
 - [ADR-0031](../adr/0031-capacity-sizing.md) — capacity sizing by dimension, node-hours (created
   here; closes review B11).
 - [ADR-0009](../adr/0009-observability-and-evals.md) — observability and evals.
-- [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) — hub stack, accepted; the UI is now the
+- [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) — Gleam/OTP hub; the UI is the
   separate SPA `kumoren-ui`.
 - [ADR-0024](../adr/0024-private-team-agent-state-single-steward.md) — isolated session rate metric.
 - [ADR-0026](../adr/0026-hub-leadership-sessions-epoch.md),

@@ -6,14 +6,14 @@
   "type": "architecture",
   "quality": "showcase",
   "specification": {
-    "path": "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.archify.json",
-    "sha256": "944120339a4bac49ba94ef40f0fbe92dbeca5fc599a40f5527196aa6a95f0608",
-    "bytes": 5275
+    "path": "trust-zones.archify.json",
+    "sha256": "31a0fb3102b160f5d0d57df08b2c33dba6043e7de8963b5abc599776a97cede1",
+    "bytes": 5754
   },
   "artifact": {
-    "path": "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.html",
-    "sha256": "00c2f2974e133e0d889c48f492b4859dfd19c845ab48809ae9b76a3ea2e23b03",
-    "bytes": 971531
+    "path": "trust-zones.html",
+    "sha256": "6e8e103a4edba0a7ebdb443ea3208d2ae0878e28b57c9761270afbe3eba096e7",
+    "bytes": 971082
   },
   "gates": {
     "validate": "pass",
@@ -28,9 +28,9 @@
     "truncated": false
   },
   "evidence": {
-    "receipt": "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.finalize.json",
-    "summaryReceipt": "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.finalize-summary.json",
-    "browserCheckReceipt": "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.browser-check.json"
+    "receipt": "trust-zones.finalize.json",
+    "summaryReceipt": "trust-zones.finalize-summary.json",
+    "browserCheckReceipt": "trust-zones.browser-check.json"
   },
   "update": {
     "status": "update_available",
@@ -46,7 +46,7 @@
     "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
   },
   "visualReview": "not-requested",
-  "durationMs": 11936,
+  "durationMs": 5701,
   "browserCheck": {
     "requested": true,
     "ran": true
@@ -54,38 +54,21 @@
   "visualReviewRecommendation": {
     "action": "inspect-route-readability",
     "signals": {
-      "resolvedCrossovers": 1,
-      "routesOverSuggestedBends": 2
+      "resolvedCrossovers": 1
     },
     "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
     "affectedRoutes": {
       "crossings": [
         {
           "left": {
-            "id": "mgw-models",
-            "from": "mgw",
-            "to": "models",
-            "label": "provider key",
-            "collectionIndex": 8,
-            "artifactIndex": 9
+            "id": "agent-hub",
+            "from": "agent",
+            "to": "hub",
+            "label": "Runtime API, pod dials out",
+            "collectionIndex": 4,
+            "artifactIndex": 5
           },
           "right": {
-            "id": "gw-hub",
-            "from": "mcpgw",
-            "to": "hub",
-            "label": "usage, audit",
-            "collectionIndex": 10,
-            "artifactIndex": 11
-          },
-          "point": [
-            864.2,
-            378
-          ]
-        }
-      ],
-      "detours": [
-        {
-          "relationship": {
             "id": "hub-agent",
             "from": "hub",
             "to": "agent",
@@ -93,39 +76,18 @@
             "collectionIndex": 5,
             "artifactIndex": 6
           },
-          "bends": 3,
-          "stretch": 1
-        },
-        {
-          "relationship": {
-            "id": "gw-hub",
-            "from": "mcpgw",
-            "to": "hub",
-            "label": "usage, audit",
-            "collectionIndex": 10,
-            "artifactIndex": 11
-          },
-          "bends": 3,
-          "stretch": 1.026,
-          "directCorridorBlockers": [
-            {
-              "id": "mgw",
-              "label": "Model gateway",
-              "box": [
-                784.2,
-                298,
-                160,
-                72
-              ]
-            }
-          ]
+          "point": [
+            469,
+            224
+          ],
+          "sharedNode": "agent"
         }
       ],
+      "detours": [],
       "truncated": false
     },
     "hints": [
-      "mgw → models crosses mcpgw → hub: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
-      "hub → agent needs 3 bends: move node hub or agent so they share a row or column with matching centers, or sit diagonally with a clear corner."
+      "agent → hub and hub → agent cross next to agent: trace both routes near agent and check whether each has room for a separate approach."
     ],
     "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
   }
