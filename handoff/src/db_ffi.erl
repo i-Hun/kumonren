@@ -1,0 +1,784 @@
+-module(db_ffi).
+-export([reset/0, counts/0, admit_call/9, prepare_steps/4, execute_steps/4,
+         commit_call/4, existing_answer/1, private_steps/3, race_claims/5, public_race/2,
+         claim_once/2, complete_claim/1, create_card/5, set_card_done/1,
+         review_read/2, change_reviewer/4, resubmit/4, accept_review/3,
+         receive_delivery/3, valid_field/1]).
+
+%% Every user value reaches PostgreSQL as a bind parameter. The psql meta
+%% argument is a single-line quoted literal; control characters, backslash and
+%% DEL are rejected before any port_command.
+hp(Bin) when is_atom(Bin) -> hp(atom_to_binary(Bin, utf8));
+hp(Bin) ->
+    Escaped = binary:replace(Bin, <<"'">>, <<"''">>, [global]),
+    case not valid_field(Bin) of
+        true -> erlang:error({unsafe_sql_value, Bin});
+        false -> [$', binary_to_list(Escaped), $']
+    end.
+
+open() ->
+    open_port({spawn_executable, os:find_executable("psql")},
+        [binary, {line, 1048576}, exit_status, stderr_to_stdout,
+         {args, ["-XqAt", "-v", "ON_ERROR_STOP=1", "-F", "\t", "-f", "-"]}]).
+
+send(P, Sql, []) ->
+    catch port_command(P, [Sql, "\n\\echo __end__\n"]);
+send(P, Sql, Params) ->
+    Flat = iolist_to_binary(Sql),
+    ParamSql = string:trim(Flat, trailing, ";"),
+    catch port_command(P, [ParamSql, "\n\\bind ", lists:join(" ", Params),
+                           "\n\\g\n\\echo __end__\n"]).
+
+exec(P, Sql, Params) ->
+    case send(P, Sql, Params) of
+        true -> collect(P, []);
+        _ -> {error, closed}
+    end.
+
+collect(P, Acc) ->
+    receive
+        {P, {data, {eol, <<"__end__">>}}} ->
+            {ok, lists:reverse(Acc)};
+        {P, {data, {eol, Line}}} ->
+            collect(P, [binary:split(Line, <<"\t">>, [global]) | Acc]);
+        {P, {data, Partial}} ->
+            collect(P, [Partial | Acc]);
+        {P, {exit_status, Code}} ->
+            {error, {psql, Code, lists:reverse(Acc)}}
+    after 15000 ->
+        catch port_close(P),
+        {error, timeout}
+    end.
+
+close(P) ->
+    catch port_close(P),
+    receive {P, {exit_status, _}} -> ok after 20 -> ok end.
+
+with_db(Fun) ->
+    P = open(),
+    try Fun(P) of
+        Result -> close(P), Result
+    catch Class:Reason:Stack ->
+        catch close(P),
+        erlang:raise(Class, Reason, Stack)
+    end.
+
+tx(P, Fun) ->
+    case exec(P, "BEGIN;", []) of
+        {ok, _} ->
+            case Fun(P) of
+                {ok, Value} ->
+                    case exec(P, "COMMIT;", []) of
+                        {ok, _} -> {ok, Value};
+                        Error -> Error
+                    end;
+                {error, Reason} ->
+                    _ = exec(P, "ROLLBACK;", []),
+                    {error, Reason}
+            end;
+        Error -> Error
+    end.
+
+row(P, Sql, Params) ->
+    case exec(P, Sql, Params) of
+        {ok, [Row | _]} -> {ok, Row};
+        {ok, []} -> {error, none};
+        Error -> Error
+    end.
+
+scalar(P, Sql, Params) ->
+    case row(P, Sql, Params) of
+        {ok, [Value]} -> {ok, Value};
+        Other -> Other
+    end.
+
+one(P, Sql, Params) ->
+    case scalar(P, Sql, Params) of
+        {ok, <<"1">>} -> true;
+        _ -> false
+    end.
+
+reset() ->
+    Db = os:getenv("PGDATABASE"),
+    Allowed = os:getenv("HANDOFF_ALLOW_RESET"),
+    case {Db, Allowed} of
+        {Name, "1"} when is_list(Name) ->
+            case Name of
+                "handoff_test" -> reset_db();
+                _ -> erlang:error(reset_forbidden)
+            end;
+        _ -> erlang:error(reset_forbidden)
+    end.
+
+reset_db() ->
+    with_db(fun(P) ->
+        {ok, _} = exec(P,
+            "TRUNCATE cards, blockers, calls, runs, reservations, queue, "
+            "planner_steps, results, inbox, charges, reviews, slots, agents "
+            "RESTART IDENTITY CASCADE;"
+            "INSERT INTO agents VALUES "
+            "('analyst','personal',NULL,'alice'),"
+            "('review-agent','team','beta',NULL);"
+            "INSERT INTO slots VALUES ('review-agent',NULL,0);", []),
+        nil
+    end).
+
+counts() ->
+    with_db(fun(P) ->
+        {ok, Row} = row(P,
+            "SELECT (SELECT count(*) FROM calls),"
+            "(SELECT count(*) FROM cards),"
+            "(SELECT count(*) FROM runs),"
+            "(SELECT count(*) FROM reservations),"
+            "(SELECT count(*) FROM queue),"
+            "(SELECT count(*) FROM results),"
+            "(SELECT count(*) FROM inbox),"
+            "(SELECT count(*) FROM charges),"
+            "(SELECT count(*) FROM planner_steps),"
+            "(SELECT count(*) FROM slots WHERE active_call_id IS NOT NULL);", []),
+        [Calls, Cards, Runs, Reservations, Queue, Results, Inbox, Charges, Steps, Slots] = Row,
+        {counts, to_int(Calls), to_int(Cards), to_int(Runs), to_int(Reservations),
+         to_int(Queue), to_int(Results), to_int(Inbox), to_int(Charges),
+         to_int(Steps), to_int(Slots)}
+    end).
+
+to_int(Bin) -> binary_to_integer(Bin).
+
+admit_call(CallId, Caller, Target, Principal, PlannerOwner, Question, Payer, Model, Maximum) ->
+    admit_mode(normal, CallId, Caller, Target, Principal, PlannerOwner,
+               Question, Payer, Model, Maximum, self()).
+
+admit_mode(Mode, CallId, Caller, Target, Principal, PlannerOwner,
+           Question, Payer, Model, Maximum, Parent) ->
+    with_db(fun(P) ->
+        tx(P, fun(T) ->
+            {ok, _} = exec(T, "SELECT pg_advisory_xact_lock(hashtext($1));",
+                           [hp(CallId)]),
+            case existing_call(T, CallId, Caller, Principal, PlannerOwner,
+                               Question, Target) of
+                {ok, RunId} -> {ok, RunId};
+                replay -> admit_new(T, Mode, CallId, Caller, Target, Principal,
+                                    PlannerOwner, Question, Payer, Model,
+                                    Maximum, Parent);
+                Error -> Error
+            end
+        end)
+    end).
+
+existing_call(P, CallId, Caller, Principal, PlannerOwner, Question, Target) ->
+    Sql = "SELECT coalesce(c.run_id,''), c.caller_agent, c.principal, "
+          "c.question, c.target_agent, coalesce(k.planner_owner,'') "
+          "FROM calls c LEFT JOIN cards k ON k.card_id=c.card_id "
+          "WHERE c.call_id=$1;",
+    case row(P, Sql, [hp(CallId)]) of
+        {ok, [RunId, SavedCaller, SavedPrincipal, SavedQuestion, SavedTarget,
+              SavedOwner]} ->
+            Saved = {SavedCaller, SavedPrincipal, SavedQuestion, SavedTarget,
+                     SavedOwner},
+            Expected = {Caller, Principal, Question, Target, PlannerOwner},
+            case Saved =:= Expected of
+                true when RunId =/= <<>> -> {ok, RunId};
+                true -> replay;
+                false -> {error, conflict}
+            end;
+        {error, none} -> replay;
+        Error -> Error
+    end.
+
+admit_new(P, Mode, CallId, Caller, Target, Principal, PlannerOwner,
+          Question, Payer, Model, Maximum, Parent) ->
+    CardId = <<"card-", CallId/binary>>,
+    Lock = "SELECT coalesce(active_call_id,'') FROM slots WHERE agent_id=$1 FOR UPDATE;",
+    case scalar(P, Lock, [hp(Target)]) of
+        {ok, <<>>} ->
+            case blockers(P, CardId) of
+                {ok, 0} -> admit_inserts(P, Mode, CallId, CardId, Caller, Target,
+                                         Principal, PlannerOwner, Question, Payer,
+                                         Model, Maximum, Parent);
+                {ok, _} -> {error, blocked};
+                {error, _} -> {error, blocked}
+            end;
+        {ok, _} -> {error, busy};
+        {error, none} -> {error, denied};
+        Error -> Error
+    end.
+
+blockers(P, CardId) ->
+    Sql = "SELECT count(*) FROM blockers b JOIN cards c "
+          "ON c.card_id=b.blocker_card_id "
+          "WHERE b.card_id=$1 AND c.state <> 'done';",
+    case scalar(P, Sql, [hp(CardId)]) of
+        {ok, Count} -> {ok, binary_to_integer(Count)};
+        Error -> Error
+    end.
+
+admit_inserts(P, Mode, CallId, CardId, Caller, Target, Principal, PlannerOwner,
+              Question, Payer, Model, Maximum, Parent) ->
+    try
+    RunId = <<"run-", CallId/binary>>,
+    ReservationId = <<"res-", CallId/binary>>,
+    QueueId = <<"queue-", CallId/binary>>,
+    ChainId = <<"chain-", CallId/binary>>,
+    IntentId = <<"intent-", CallId/binary>>,
+    case ensure_card(P, CardId, CallId, Target, Principal, PlannerOwner, Question) of
+        {ok, _} -> ok;
+        {error, StopReason} -> throw({stop, StopReason})
+    end,
+    CallSql = "INSERT INTO calls(call_id,chain_id,caller_agent,target_agent,"
+              "principal,question,state,card_id) "
+              "VALUES($1,$2,$3,$4,$5,$6,'running',$7);",
+    {ok, _} = exec(P, CallSql, [hp(CallId), hp(ChainId), hp(Caller), hp(Target),
+                                hp(Principal), hp(Question), hp(CardId)]),
+    RunSql = "INSERT INTO runs(run_id,card_id,call_id,agent_id,principal,payer,"
+             "model,maximum,state,intent_id) "
+             "VALUES($1,$2,$3,$4,$5,$6,$7,$8,'running',$9);",
+    {ok, _} = exec(P, RunSql, [hp(RunId), hp(CardId), hp(CallId), hp(Target),
+                               hp(Principal), hp(Payer), hp(Model),
+                               integer_to_list(Maximum), hp(IntentId)]),
+    ReservationSql = "INSERT INTO reservations(reservation_id,run_id,payer,"
+                     "model,maximum,state) VALUES($1,$2,$3,$4,$5,'held');",
+    {ok, _} = exec(P, ReservationSql, [hp(ReservationId), hp(RunId), hp(Payer),
+                                       hp(Model), integer_to_list(Maximum)]),
+    QueueSql = "INSERT INTO queue(queue_id,run_id,agent_id,state) "
+               "VALUES($1,$2,$3,'queued');",
+    {ok, _} = exec(P, QueueSql, [hp(QueueId), hp(RunId), hp(Target)]),
+    SlotSql = "UPDATE slots SET active_call_id=$1, version=version+1 "
+              "WHERE agent_id=$2;",
+    {ok, _} = exec(P, SlotSql, [hp(CallId), hp(Target)]),
+    {ok, _} = exec(P, "UPDATE calls SET run_id=$1 WHERE call_id=$2;",
+                   [hp(RunId), hp(CallId)]),
+    {ok, _} = exec(P, "UPDATE cards SET current_run_id=$1 WHERE card_id=$2;",
+                   [hp(RunId), hp(CardId)]),
+    {ok, _} = exec(P, "UPDATE cards SET state='in_progress', version=version+1 "
+                      "WHERE card_id=$1;", [hp(CardId)]),
+    case Mode of
+        hold ->
+            Parent ! {held, self()},
+            receive
+                {release, commit} -> {ok, RunId};
+                {release, rollback} -> {error, rolled_back}
+            after 10000 -> {error, timeout}
+            end;
+        rollback -> {error, rolled_back};
+        normal -> {ok, RunId}
+    end
+    catch throw:{stop, Stop} -> {error, Stop}
+    end.
+
+ensure_card(P, CardId, CallId, Target, Principal, PlannerOwner, Question) ->
+    Sql = "SELECT agent_id, principal, planner_owner, coalesce(call_id,''), question "
+          "FROM cards WHERE card_id=$1;",
+    case row(P, Sql, [hp(CardId)]) of
+        {ok, [Agent, SavedPrincipal, SavedOwner, SavedCall, SavedQuestion]} ->
+            case {Agent, SavedPrincipal, SavedOwner, SavedCall, SavedQuestion} =:=
+                 {Target, Principal, PlannerOwner, CallId, Question} of
+                true -> {ok, existing};
+                false -> {error, conflict}
+            end;
+        {error, none} ->
+            Sql2 = "INSERT INTO cards(card_id,agent_id,principal,planner_owner,"
+                   "call_id,question,title,state,version,review_revision) "
+                   "VALUES($1,$2,$3,$4,$5,$6,$6,'todo',0,0);",
+            {ok, _} = exec(P, Sql2, [hp(CardId), hp(Target), hp(Principal),
+                                     hp(PlannerOwner), hp(CallId), hp(Question)]),
+            {ok, inserted};
+        Error -> Error
+    end.
+
+public_race(A, B) ->
+    with_db(fun(P) ->
+        {ok, _} = exec(P, "BEGIN;", []),
+        {ok, _} = exec(P, "LOCK TABLE planner_steps IN ACCESS EXCLUSIVE MODE;", []),
+        Parent = self(),
+        spawn(fun() ->
+            Parent ! {public_first,
+                      (catch exchange:ask(A, B, <<"sum 7">>, <<"public-1">>))}
+        end),
+        true = wait_blocked(100),
+        spawn(fun() ->
+            Parent ! {public_second,
+                      (catch exchange:ask(A, B, <<"sum 8">>, <<"public-2">>))}
+        end),
+        Second = receive
+            {public_second, R2} -> R2
+        after 3000 -> {error, unavailable}
+        end,
+        _ = exec(P, "ROLLBACK;", []),
+        First = receive
+            {public_first, R1} -> R1
+        after 10000 -> {error, unavailable}
+        end,
+        {First, Second}
+    end).
+
+race_claims(FirstCall, FirstQuestion, SecondCall, SecondQuestion, Mode) ->
+    Parent = self(),
+    spawn(fun() ->
+        Parent ! {first, admit_mode(hold, FirstCall, <<"analyst">>, <<"review-agent">>,
+            <<"alice">>, <<"team-beta">>, FirstQuestion, <<"alice">>,
+            <<"synthetic">>, 1, Parent)}
+    end),
+    FirstPid = receive {held, Pid} -> Pid after 5000 -> error(no_hold) end,
+    spawn(fun() ->
+        Parent ! {second, admit_call(SecondCall, <<"analyst">>, <<"review-agent">>,
+            <<"alice">>, <<"team-beta">>, SecondQuestion, <<"alice">>,
+            <<"synthetic">>, 1)}
+    end),
+    Blocked = wait_blocked(100),
+    Release = case Mode of <<"commit">> -> commit; _ -> rollback end,
+    FirstPid ! {release, Release},
+    FirstResult = receive {first, R1} -> R1 after 10000 -> {error, timeout} end,
+    SecondResult = receive {second, R2} -> R2 after 10000 -> {error, timeout} end,
+    {race, claim(FirstResult), claim(SecondResult), Blocked}.
+
+claim({ok, RunId}) -> {admitted, RunId};
+claim({error, busy}) -> {denied, <<"busy">>};
+claim({error, blocked}) -> {denied, <<"blocked">>};
+claim({error, rolled_back}) -> {denied, <<"rolled_back">>};
+claim(_) -> {denied, <<"unavailable">>}.
+
+wait_blocked(0) -> false;
+wait_blocked(N) ->
+    Sql = "SELECT count(*) FROM pg_stat_activity "
+          "WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0;",
+    case with_db(fun(P) ->
+        case scalar(P, Sql, []) of
+            {ok, Count} -> binary_to_integer(Count) > 0;
+            _ -> false
+        end
+    end) of
+        true -> true;
+        false -> timer:sleep(10), wait_blocked(N-1)
+    end.
+
+complete_claim(RunId) ->
+    _ = with_db(fun(P) ->
+        tx(P, fun(T) ->
+            Lock = "SELECT card_id, call_id FROM runs WHERE run_id=$1 FOR UPDATE;",
+            case row(T, Lock, [hp(RunId)]) of
+                {ok, [CardId, CallId]} ->
+                    {ok, _} = exec(T, "UPDATE runs SET state='succeeded' WHERE run_id=$1;",
+                                   [hp(RunId)]),
+                    {ok, _} = exec(T, "UPDATE reservations SET state='settled' "
+                                      "WHERE run_id=$1;", [hp(RunId)]),
+                    {ok, _} = exec(T, "UPDATE queue SET state='done' WHERE run_id=$1;",
+                                   [hp(RunId)]),
+                    {ok, _} = exec(T, "UPDATE slots SET active_call_id=NULL, "
+                                      "version=version+1 WHERE active_call_id=$1;",
+                                   [hp(CallId)]),
+                    {ok, _} = exec(T, "UPDATE cards SET state='done' WHERE card_id=$1;",
+                                   [hp(CardId)]),
+                    {ok, done};
+                {error, none} -> {error, denied};
+                Error -> Error
+            end
+        end)
+    end),
+    nil.
+
+create_card(CardId, CallKey, Question, Reviewer, Blockers) ->
+    with_db(fun(P) ->
+        tx(P, fun(T) ->
+            Review = case Reviewer of <<>> -> <<>>; _ -> Reviewer end,
+            Sql = "INSERT INTO cards(card_id,agent_id,principal,planner_owner,"
+                  "call_id,question,title,state,version,review_revision,reviewer) "
+                  "VALUES($1,'review-agent','alice','team-beta',$2,$3,$3,'todo',0,0,$4);",
+            {ok, _} = exec(T, Sql, [hp(CardId), hp(CallKey), hp(Question), hp(Review)]),
+            BlockSql = "INSERT INTO blockers(card_id,blocker_card_id) VALUES($1,$2);",
+            lists:foreach(fun(Blocker) ->
+                {ok, _} = exec(T, BlockSql, [hp(CardId), hp(Blocker)])
+            end, Blockers),
+            {ok, created}
+        end)
+    end),
+    nil.
+
+set_card_done(CardId) ->
+    with_db(fun(P) ->
+        {ok, _} = exec(P, "UPDATE cards SET state='done' WHERE card_id=$1;",
+                       [hp(CardId)]),
+        nil
+    end).
+prepare_steps(CardId, CallId, Question, Owner) ->
+    with_db(fun(P) ->
+        tx(P, fun(T) ->
+            case owns_card(T, CardId, CallId, Owner) of
+                true ->
+                    {ok, [[Count]]} = exec(T,
+                        "SELECT count(*) FROM planner_steps WHERE card_id=$1;",
+                        [hp(CardId)]),
+                    case Count of
+                        <<"0">> ->
+                            Ops = planner:plan(Question),
+                            ok = lists:foldl(fun({Op, Idx}, Acc) ->
+                                Sql = "INSERT INTO planner_steps(card_id,idx,op) "
+                                      "VALUES($1,$2,$3) ON CONFLICT (card_id,idx) "
+                                      "DO NOTHING;",
+                                {ok, _} = exec(T, Sql, [hp(CardId), integer_to_list(Idx),
+                                                        hp(Op)]),
+                                Acc
+                            end, ok, lists:zip(Ops, lists:seq(0, length(Ops)-1))),
+                            {ok, prepared};
+                        _ -> {ok, prepared}
+                    end;
+                false -> {error, denied}
+            end
+        end)
+    end).
+
+execute_steps(CardId, CallId, Question, Owner) ->
+    case with_db(fun(P) ->
+        tx(P, fun(T) ->
+            case owns_card(T, CardId, CallId, Owner) of
+                false -> {error, denied};
+                true ->
+                    Sql = "SELECT idx, op, coalesce(output,'') FROM planner_steps "
+                          "WHERE card_id=$1 ORDER BY idx;",
+                    case exec(T, Sql, [hp(CardId)]) of
+                        {ok, Rows} ->
+                            case run_rows(T, CardId, Rows, Question, <<>>) of
+                                {ok, Answer} when Answer =/= <<>> ->
+                                    Digest = binary:encode_hex(crypto:hash(sha256, Answer)),
+                                    {ok, {Answer, Digest}};
+                                {ok, _} -> {error, empty_plan};
+                                Error -> Error
+                            end;
+                        Error -> Error
+                    end
+            end
+        end)
+    end) of
+        {ok, {Answer, Digest}} -> {ok, Answer, Digest};
+        Error -> Error
+    end.
+
+run_rows(_P, _CardId, [], _Input, Last) -> {ok, Last};
+run_rows(P, CardId, [[Idx, Op, Output] | Rest], Input, _Last) ->
+    case Output of
+        <<>> ->
+            case op_atom(Op) of
+                {ok, OpAtom} ->
+                    case planner:execute(OpAtom, Input) of
+                        {ok, Next} ->
+                            Sql = "UPDATE planner_steps SET output=$1, executed_at=now() "
+                                  "WHERE card_id=$2 AND idx=$3;",
+                            {ok, _} = exec(P, Sql, [hp(Next), hp(CardId), hp(Idx)]),
+                            run_rows(P, CardId, Rest, Next, Next);
+                        {error, Reason} -> {error, Reason}
+                    end;
+                error -> {error, invalid_step}
+            end;
+        _ -> run_rows(P, CardId, Rest, Output, Output)
+    end.
+
+op_atom(Bin) ->
+    Known = [{<<"extract">>, extract}, {<<"sum">>, sum}, {<<"render">>, render}],
+    case lists:keyfind(Bin, 1, Known) of
+        {_, Atom} -> {ok, Atom};
+        false -> error
+    end.
+
+owns_card(P, CardId, CallId, Owner) ->
+    Sql = "SELECT 1 FROM cards WHERE card_id=$1 AND call_id=$2 AND planner_owner=$3 "
+          "FOR UPDATE;",
+    one(P, Sql, [hp(CardId), hp(CallId), hp(Owner)]).
+
+existing_answer(CallId) ->
+    with_db(fun(P) ->
+        case row(P, "SELECT payload FROM results WHERE call_id=$1;", [hp(CallId)]) of
+            {ok, [Answer]} -> {ok, Answer};
+            {error, none} -> none;
+            Error -> Error
+        end
+    end).
+
+commit_call(CallId, Answer, Digest, Amount) ->
+    with_db(fun(P) ->
+        tx(P, fun(T) ->
+            Lock = "SELECT coalesce(run_id,''), card_id, state FROM calls "
+                   "WHERE call_id=$1 FOR UPDATE;",
+            case row(T, Lock, [hp(CallId)]) of
+                {ok, [RunId, CardId, _State]} ->
+                    case row(T, "SELECT digest, payload FROM results WHERE call_id=$1;",
+                             [hp(CallId)]) of
+                        {ok, [SavedDigest, SavedAnswer]} ->
+                            case SavedDigest =:= Digest of
+                                true -> {ok, SavedAnswer};
+                                false -> {error, conflict}
+                            end;
+                        {error, none} -> insert_outcome(T, CallId, RunId, CardId,
+                                                         Answer, Digest, Amount);
+                        Error -> Error
+                    end;
+                {error, none} -> {error, denied};
+                Error -> Error
+            end
+        end)
+    end).
+
+insert_outcome(P, CallId, RunId, CardId, Answer, Digest, Amount) ->
+    ResultSql = "INSERT INTO results(call_id,card_id,run_id,revision,digest,payload) "
+                "VALUES($1,$2,$3,1,$4,$5);",
+    {ok, _} = exec(P, ResultSql, [hp(CallId), hp(CardId), hp(RunId),
+                                  hp(Digest), hp(Answer)]),
+    {ok, [[Principal, Caller]]} = exec(P,
+        "SELECT principal, caller_agent FROM calls WHERE call_id=$1;", [hp(CallId)]),
+    InboxSql = "INSERT INTO inbox(inbox_id,call_id,principal,agent_id,digest,payload) "
+               "VALUES('inbox-' || $1,$1,$2,$3,$4,$5);",
+    {ok, _} = exec(P, InboxSql, [hp(CallId), hp(Principal), hp(Caller),
+                                 hp(Digest), hp(Answer)]),
+    ChargeSql = "INSERT INTO charges(charge_id,call_id,run_id,amount) "
+                "VALUES('charge-' || $1,$1,$2,$3);",
+    {ok, _} = exec(P, ChargeSql, [hp(CallId), hp(RunId),
+                                  integer_to_list(Amount)]),
+    CallSql = "UPDATE calls SET state='committed', result_revision=1, ack=false "
+              "WHERE call_id=$1;",
+    {ok, _} = exec(P, CallSql, [hp(CallId)]),
+    {ok, _} = exec(P, "UPDATE runs SET state='succeeded' WHERE run_id=$1;",
+                   [hp(RunId)]),
+    {ok, _} = exec(P, "UPDATE reservations SET state='settled' WHERE run_id=$1;",
+                   [hp(RunId)]),
+    {ok, _} = exec(P, "UPDATE queue SET state='done' WHERE run_id=$1;",
+                   [hp(RunId)]),
+    SlotSql = "UPDATE slots SET active_call_id=NULL, version=version+1 "
+              "WHERE active_call_id=$1;",
+    {ok, _} = exec(P, SlotSql, [hp(CallId)]),
+    {ok, [Reviewer, ReviewRevision]} = row(P,
+        "SELECT coalesce(reviewer,''), review_revision FROM cards WHERE card_id=$1;",
+        [hp(CardId)]),
+    case Reviewer of
+        <<>> ->
+            {ok, _} = exec(P, "UPDATE cards SET state='done', result_revision=1, "
+                              "evidence_digest=$1 WHERE card_id=$2;",
+                           [hp(Digest), hp(CardId)]);
+        _ ->
+            NewRevision = binary_to_integer(ReviewRevision) + 1,
+            ReviewId = <<"review-", CardId/binary, "-",
+                         (integer_to_binary(NewRevision))/binary>>,
+            ReviewSql = "INSERT INTO reviews(review_id,card_id,run_id,result_revision,"
+                        "digest,reviewer,state,revision) "
+                        "VALUES($1,$2,$3,1,$4,$5,'requested',$6);",
+            {ok, _} = exec(P, ReviewSql, [hp(ReviewId), hp(CardId), hp(RunId),
+                                          hp(Digest), hp(Reviewer),
+                                          integer_to_list(NewRevision)]),
+            {ok, _} = exec(P, "UPDATE cards SET state='in_review', result_revision=1, "
+                              "review_revision=$1, evidence_digest=$2, "
+                              "version=version+1 WHERE card_id=$3;",
+                           [integer_to_list(NewRevision), hp(Digest), hp(CardId)])
+    end,
+    {ok, Answer}.
+
+private_steps(CallId, AgentId, Principal) ->
+    with_db(fun(P) ->
+        CardSql = "SELECT card_id, agent_id, planner_owner FROM cards "
+                  "WHERE call_id=$1;",
+        case row(P, CardSql, [hp(CallId)]) of
+            {ok, [CardId, SavedAgent, Owner]} ->
+                case SavedAgent =:= AgentId andalso Owner =:= Principal of
+                    true ->
+                        StepSql = "SELECT idx, op, coalesce(output,'') FROM planner_steps "
+                                  "WHERE card_id=$1 ORDER BY idx;",
+                        case exec(P, StepSql, [hp(CardId)]) of
+                            {ok, Rows} ->
+                                {ok, [{planner_step, binary_to_integer(Idx), Op, Out}
+                                      || [Idx, Op, Out] <- Rows]};
+                            Error -> Error
+                        end;
+                    false -> {error, denied}
+                end;
+            {error, none} -> {error, denied};
+            Error -> Error
+        end
+    end).
+
+claim_once(CallId, Question) ->
+    claim(admit_call(CallId, <<"analyst">>, <<"review-agent">>, <<"alice">>,
+                     <<"team-beta">>, Question, <<"alice">>, <<"synthetic">>, 1)).
+
+review_read(ReviewId, Principal) ->
+    with_db(fun(P) ->
+        Sql = "SELECT r.review_id, r.revision, r.digest, r.reviewer, r.state, "
+              "c.reviewer, c.review_revision, c.version "
+              "FROM reviews r JOIN cards c ON c.card_id=r.card_id "
+              "WHERE r.review_id=$1;",
+        case row(P, Sql, [hp(ReviewId)]) of
+            {ok, [Id, Revision, Digest, Reviewer, State, CardReviewer,
+                  CardRevision, Version]} ->
+                Allowed = Reviewer =:= Principal
+                          andalso State =:= <<"requested">>
+                          andalso CardReviewer =:= Principal
+                          andalso Revision =:= CardRevision,
+                case Allowed of
+                    true -> {review, Id, binary_to_integer(Revision), Digest,
+                             Reviewer, State, binary_to_integer(Version)};
+                    false ->
+                        case Reviewer =:= Principal of
+                            true -> {error, stale};
+                            false -> {error, denied}
+                        end
+                end;
+            {error, none} -> {error, denied};
+            Error -> Error
+        end
+    end).
+
+change_reviewer(CardId, Principal, NewReviewer, ExpectedVersion) ->
+    with_db(fun(P) ->
+        tx(P, fun(T) ->
+            Lock = "SELECT principal, reviewer, review_revision, version, state "
+                   "FROM cards WHERE card_id=$1 FOR UPDATE;",
+            case row(T, Lock, [hp(CardId)]) of
+                {ok, [Owner, OldReviewer, ReviewRevision, Version, State]} ->
+                    case Owner =:= Principal andalso
+                         Version =:= integer_to_binary(ExpectedVersion) andalso
+                         State =:= <<"in_review">> of
+                        false -> {error, stale};
+                        true ->
+                            case OldReviewer =/= NewReviewer of
+                                false -> {error, conflict};
+                                true ->
+                                    {ok, _} = exec(T,
+                                        "UPDATE reviews SET state='superseded' "
+                                        "WHERE card_id=$1 AND state='requested';",
+                                        [hp(CardId)]),
+                                    NewRevision = binary_to_integer(ReviewRevision) + 1,
+                                    NewVersion = binary_to_integer(Version) + 1,
+                                    {ok, _} = exec(T,
+                                        "UPDATE cards SET reviewer=$1, "
+                                        "review_revision=$2, version=$3, "
+                                        "state='in_progress' WHERE card_id=$4;",
+                                        [hp(NewReviewer), integer_to_list(NewRevision),
+                                         integer_to_list(NewVersion), hp(CardId)]),
+                                    {ok, {NewRevision, NewVersion}}
+                            end
+                    end;
+                {error, none} -> {error, denied};
+                Error -> Error
+            end
+        end)
+    end).
+
+resubmit(CardId, Principal, Digest, ExpectedVersion) ->
+    with_db(fun(P) ->
+        tx(P, fun(T) ->
+            Lock = "SELECT planner_owner, reviewer, review_revision, "
+                   "result_revision, evidence_digest, version, state, current_run_id "
+                   "FROM cards WHERE card_id=$1 FOR UPDATE;",
+            case row(T, Lock, [hp(CardId)]) of
+                {ok, [Owner, Reviewer, ReviewRevision, ResultRevision, Evidence,
+                      Version, State, RunId]} ->
+                    Checks = Owner =:= Principal
+                             andalso Reviewer =/= <<>>
+                             andalso Evidence =:= Digest
+                             andalso Version =:= integer_to_binary(ExpectedVersion)
+                             andalso State =:= <<"in_progress">>
+                             andalso ResultRevision =/= <<"0">>,
+                    case Checks of
+                        false ->
+                            case Evidence =:= Digest andalso Owner =:= Principal of
+                                true -> {error, stale};
+                                false -> {error, conflict}
+                            end;
+                        true ->
+                            Revision = binary_to_integer(ReviewRevision),
+                            case row(T, "SELECT state, digest FROM reviews WHERE "
+                                        "review_id=$1;",
+                                     [hp(<<"review-", CardId/binary, "-",
+                                            (integer_to_binary(Revision))/binary>>)]) of
+                                {ok, [<<"requested">>, Digest]} ->
+                                    {ok, revision_tuple(CardId, Revision, Digest,
+                                                        Reviewer, <<"requested">>,
+                                                        ExpectedVersion)};
+                                _ ->
+                                    ReviewId = <<"review-", CardId/binary, "-",
+                                                 (integer_to_binary(Revision))/binary>>,
+                                    ReviewSql = "INSERT INTO reviews(review_id,card_id,"
+                                                "run_id,result_revision,digest,reviewer,"
+                                                "state,revision) "
+                                                "VALUES($1,$2,$3,$4,$5,$6,'requested',$7);",
+                                    {ok, _} = exec(T, ReviewSql,
+                                        [hp(ReviewId), hp(CardId), hp(RunId),
+                                         hp(ResultRevision), hp(Digest), hp(Reviewer),
+                                         integer_to_list(Revision)]),
+                                    NewVersion = ExpectedVersion + 1,
+                                    {ok, _} = exec(T,
+                                        "UPDATE cards SET state='in_review', version=$1 "
+                                        "WHERE card_id=$2;",
+                                        [integer_to_list(NewVersion), hp(CardId)]),
+                                    {ok, revision_tuple(CardId, Revision, Digest,
+                                                        Reviewer, <<"requested">>,
+                                                        NewVersion)}
+                            end
+                    end;
+                {error, none} -> {error, denied};
+                Error -> Error
+            end
+        end)
+    end).
+
+revision_tuple(CardId, Revision, Digest, Reviewer, State, Version) ->
+    {review, <<"review-", CardId/binary, "-",
+               (integer_to_binary(Revision))/binary>>, Revision, Digest,
+     Reviewer, State, Version}.
+
+accept_review(ReviewId, Principal, ExpectedVersion) ->
+    case with_db(fun(P) ->
+        tx(P, fun(T) ->
+            Lock = "SELECT c.card_id, c.reviewer, c.review_revision, c.version, "
+                   "c.state, r.state, r.reviewer, r.revision "
+                   "FROM reviews r JOIN cards c ON c.card_id=r.card_id "
+                   "WHERE r.review_id=$1 FOR UPDATE OF c, r;",
+            case row(T, Lock, [hp(ReviewId)]) of
+                {ok, [CardId, CardReviewer, CardRevision, Version, CardState,
+                      ReviewState, ReviewReviewer, ReviewRevision]} ->
+                    Allowed = ReviewReviewer =:= Principal
+                              andalso CardReviewer =:= Principal
+                              andalso ReviewState =:= <<"requested">>
+                              andalso ReviewRevision =:= CardRevision
+                              andalso Version =:= integer_to_binary(ExpectedVersion)
+                              andalso CardState =:= <<"in_review">>,
+                    case Allowed of
+                        false -> {error, stale};
+                        true ->
+                            {ok, _} = exec(T,
+                                "UPDATE reviews SET state='accepted' WHERE review_id=$1;",
+                                [hp(ReviewId)]),
+                            {ok, _} = exec(T,
+                                "UPDATE cards SET state='done', version=version+1 "
+                                "WHERE card_id=$1;",
+                                [hp(CardId)]),
+                            {ok, done}
+                    end;
+                {error, none} -> {error, denied};
+                Error -> Error
+            end
+        end)
+    end) of
+        {ok, done} -> nil;
+        {error, _} = Error -> Error
+    end.
+
+receive_delivery(CallId, Principal, AgentId) ->
+    with_db(fun(P) ->
+        tx(P, fun(T) ->
+            Sql = "SELECT payload FROM inbox WHERE call_id=$1 AND principal=$2 "
+                  "AND agent_id=$3 AND delivered_at IS NULL FOR UPDATE;",
+            case row(T, Sql, [hp(CallId), hp(Principal), hp(AgentId)]) of
+                {ok, [Payload]} ->
+                    {ok, _} = exec(T,
+                        "UPDATE inbox SET delivered_at=now() WHERE call_id=$1 "
+                        "AND principal=$2 AND agent_id=$3;",
+                        [hp(CallId), hp(Principal), hp(AgentId)]),
+                    {ok, _} = exec(T,
+                        "UPDATE calls SET ack=true WHERE call_id=$1;",
+                        [hp(CallId)]),
+                    {ok, Payload};
+                {error, none} -> {error, none};
+                Error -> Error
+            end
+        end)
+    end).
+
+valid_field(Bin) ->
+    not lists:any(fun(C) -> C < 32 orelse C =:= 92 orelse C =:= 127 end,
+                  binary_to_list(Bin)).
