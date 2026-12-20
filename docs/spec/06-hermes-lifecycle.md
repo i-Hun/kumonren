@@ -66,6 +66,26 @@ by the hub's pod driver (executor-independent: in single-node mode the same layo
 containers created through the local container engine). The pod spec is rendered by the hub;
 no user, team admin or agent can supply pod-spec fields.
 
+**Multi-caller override (applies to every table below).** Team shell is disabled in v1. Apply
+this to every team and service agent, including scheduled, delegated and task turns. Omit
+`terminal`, `exec`, its socket and writable `/work` mounts. Reject terminal, arbitrary code,
+package installation, local file tools, background registration and shared writable files at
+profile admission, tool dispatch and restore, even if an old profile or token asks for them.
+No fallback through a skill or substitute job. A separately authorized §10 job uses fresh
+storage and declared inputs. Shared inputs are immutable Hub references read under current
+source and audience ACLs. Keep the two-archive protocol with an empty `work` archive; never
+restore, expose or carry forward legacy shared files. The terminal layout and its tests below
+apply to eligible personal agents only; test the omissions separately.
+
+On **every** turn, even on a warm pod, the Hub binds the §8.5 caller context to the invocation
+and its filtered records. Never give callers direct access to private Engine storage. Use a
+fresh invocation with private scratch and no inherited environment changes, subprocesses,
+handles, caches or model history. Tear down before switching contexts. On revocation invalidate
+in-memory state and handles; if cleanup or context binding cannot be proved, block dispatch,
+destroy the pod and restore a newly checked view. Serial turns alone do not isolate callers.
+Do not enable multi-caller shell without separate per-context filesystems, process trees, tmp,
+caches and credentials across both live turns and restore.
+
 | Container | Image | Runs | User | Holds |
 |---|---|---|---|---|
 | `restore` (init) | runtime image | downloads and verifies only the signed filtered view, unpacks it, renders the profile | uid 10000 | scoped restore handles for one generation, valid 5 minutes |
@@ -107,7 +127,7 @@ process and socket level; [ADR-0025](../adr/0025-terminal-file-boundary.md) reco
 | `KUMOREN_HOME/config.yaml` | **read-only**, rendered by `restore` from the trusted hub profile | not mounted | no writable configuration sources |
 | `KUMOREN_HOME/skills/` | validated data only | not mounted | `SKILL.md` and resources are never executed, imported or used as configuration |
 | Engine BEAM release | read-only image | not visible | no writable code path, dynamic extension loading or distribution listener |
-| `/work` (the rest of the workspace) | read-write **as data only** | read-write | shared data: repositories, files, user-space package caches (`uv`, `npm`, `cargo`) |
+| `/work` (the rest of the workspace) | read-write **as data only** | read-write | personal agent only: container-shared data: repositories, files, user-space package caches (`uv`, `npm`, `cargo`) |
 | `/run/kumoren` (runtime IPC sockets) | read-write | not mounted | internal sockets of the Engine |
 | `/run/kumoren-exec/exec.sock` | connects as client | owns and listens | the only channel between the two containers |
 | pod credential, turn token | yes | no | the terminal cannot call the hub, the model gateway or the MCP gateway |
@@ -119,7 +139,7 @@ process and socket level; [ADR-0025](../adr/0025-terminal-file-boundary.md) reco
 2. Engine file tools (read, write, patch, search) run in `agent`, confined to `/work` with
    no traversal through links. They cannot write `KUMOREN_HOME`; only typed session, memory
    and skill operations can change private data under chapter 8's restrictions.
-3. Commands (`terminal`, code execution, `git`, package managers) always run in the `terminal`
+3. Permitted personal-agent commands (`terminal`, code execution, `git`, package managers) always run in the `terminal`
    container with working directory under `/work`. There is no fallback to running a command
    in `agent`: if `exec.sock` is unavailable, the tool call fails with `terminal_unavailable`.
 4. The snapshotter in `agent` opens files in `/work` without following symbolic links
@@ -163,7 +183,7 @@ postflight check blocks enabling agents at install or upgrade ([chapter 12](12-i
 |---|---|---|---|---|---|
 | `home` | `emptyDir` | `workspace.home_max_bytes` (default 512 MiB) | `KUMOREN_HOME`, read-write | none | `home` archive |
 | `profile` | `emptyDir`, written by `restore` | 16 MiB | sub-path mount over `KUMOREN_HOME/config.yaml`, read-only | none | not persisted; rendered at every wake from the hub profile |
-| `work` | `emptyDir` | `workspace.max_bytes` (default 5 GiB) minus home | `/work`, read-write | `/work`, read-write | `work` archive |
+| `work` | `emptyDir` | `workspace.max_bytes` (default 5 GiB) minus home | `/work`, read-write | `/work`, read-write | `work` archive (empty for team/service; no live mount) |
 | `exec` | `emptyDir`, memory | 1 MiB | `/run/kumoren-exec` | `/run/kumoren-exec` | no |
 | `run` | `emptyDir`, memory | 8 MiB | `/run/kumoren` | none | no |
 | `tmp-agent`, `tmp-terminal` | `emptyDir` | 256 MiB each | `/tmp` of its container | `/tmp` of its container | no |
@@ -181,7 +201,7 @@ the image).
 ### 6.5.1 Wake triggers and the start sequence
 
 An agent wakes on: a message from the web UI or Mattermost; the user opening a chat (pre-wake);
-a scheduled turn; `job.finished`; an answered approval; an incoming delegated call
+an authorized Planner launch (not card creation); an eligible continuation after a job or approval; an incoming delegated call
 ([chapter 7](07-team-agents-and-tasks.md)); an explicit `:wake` from the UI or API. Every wake
 that is not caused by a live interactive request is a **background start** and first passes the
 background start check (IdP status and groups of the principal on whose behalf the agent acts,
@@ -243,11 +263,11 @@ Transitions (the session actor is the only writer; every transition checks the h
 | `waking` | restore check failed, deadline 60 s, image pull error | — | `wake_failed` | delete pod, keep head pointer, record reason |
 | `wake_failed` | retry (automatic once after 30 s, then manual) | — | `waking` | create pod |
 | `awake_idle` | turn dispatched | — | `busy` | — |
-| `busy` | turn end (`final`, `error`, or checkpoint) | `home` archive committed | `awake_idle` | new generation published |
-| `busy` | cancel | — | `busy` → `awake_idle` | stop at next step boundary |
-| `awake_idle` | process registered as background | — | `background` | start background timer |
-| `background` | process exits, or `runtime.background_max` (default 2 h) without a turn | — | `awake_idle` | kill the process at the limit, tell the user |
-| `background` | turn dispatched | — | `busy` | background timer continues |
+| `busy` | turn end (`final`, `error`, or checkpoint) | `home` archive committed | `background` if processes remain, else `awake_idle` | publish generation; retain original timers |
+| `busy` | cancel | — | `busy` until step boundary | stop turn and its processes; apply turn-end rule |
+| `busy` | background registration accepted | eligible personal agent | `busy` | arm per-process deadline before spawn |
+| `background` or `busy` | process exits or reaches deadline | — | stay `busy` during a turn; otherwise `background` until last exit, then `awake_idle` | enforce deadline, record exit and notify |
+| `background` | turn dispatched | — | `busy` | background timers continue |
 | `awake_idle` | idle for `runtime.idle_timeout` (default 12 min; range 10–15) and no open chat activity | — | `draining` | — |
 | `awake_idle`, `background` | runtime image change applies to this agent and agent idle | — | `draining` | 6.8 |
 | any awake state | node drain, SIGTERM, admin `:sleep` | — | `draining` | — |
@@ -480,10 +500,21 @@ turn token):
 | `POST /v1/snapshots:begin` | next generation, authenticated hub upload endpoint per archive |
 | `POST /v1/snapshots/{generation}:commit` | commit a manifest (6.6.3) |
 | `POST /v1/pods/{pod_id}:sleep-ready` | after the sleep commit; `409 busy` while background processes run |
-| `POST /v1/processes` / `DELETE /v1/processes/{id}` | register or end a background process (lifecycle extension; to be added to the chapter 4 table) |
+| `POST /v1/processes` / `DELETE /v1/processes/{process_id}` | idempotent registration before spawn and end after confirmed exit |
 
-The wire form (fields, errors) of every endpoint except the last row is fixed in
-[chapter 4](04-planes-and-contracts.md#451-endpoints); this table only maps them to the lifecycle.
+[§4.5.1](04-planes-and-contracts.md#451-endpoints) owns the wire contract, authentication and
+errors for every row. Bind `process_id` to `owner_context`, `pod_uid` and `epoch`. Hub time sets
+`started_at` and `deadline` (`runtime.background_max`, default 2 h). Persist both before
+acknowledging. Retry a lost POST with the same identity; a replay never spawns a second process,
+reopens a closed ID or extends the deadline. A new turn, checkpoint, save, restart or failover
+cannot pause or reset it. Enforce it locally even if disconnected: allow graceful shutdown only
+within the remaining time, then kill the process tree by the deadline. On takeover revalidate the pod and registry (§4.5.2); on lost supervision or
+failed revalidation stop the tree or fence and destroy the pod; never respawn from a registry row.
+
+After failed launch or verified exit, DELETE under §4.5.2; retry a lost acknowledgement. Reconcile the durable registry with the live
+supervisor after restart and before sleep. `background_processes` is a cross-check, not a start
+time or proof of exit. Return `409 busy` on any live or unconfirmed process, even with count
+zero; close stale registrations only with verified exit or pod destruction.
 
 User and admin side (browser and automation, OIDC session or personal access token):
 
@@ -495,7 +526,7 @@ User and admin side (browser and automation, OIDC session or personal access tok
 | `GET /api/v1/agents/{id}/snapshots` | list of generations with reason, sizes, versions |
 | `POST /api/v1/agents/{id}/snapshots/{generation}:restore` | new generation referencing an old one |
 | `POST /api/v1/agents/{id}/workspace:reset` | reset workspace, keep memory |
-| `GET /api/v1/agents/{id}/workspace:export` | download both archives of the head as one bundle via the protected read gate (chapter 8) |
+| `GET /api/v1/agents/{id}/workspace:export` | download the authorized filtered view of both archives as one bundle via the protected read gate (chapter 8) |
 | `POST /api/v1/agents/{id}/session:reset` | force reset of a stuck Kumoren Engine session |
 
 ## 6.8 Runtime rollout
@@ -616,6 +647,14 @@ Discard `state.db` and rebuild it after a change. Every manifest records `engine
 15. Delete `state.db`, restart after checkpoint commit but before acknowledgement and deliver the
     outcome twice. One matched result survives, no repeated effect occurs, and a corrupt prefix or
     missing lineage blocks resume. A mixed snapshot passes AT-B04 (§8.4.5) before any pod read.
+16. Two authorized callers A then B on one warm team agent: reject shell, file and process
+    requests even through delegation. Seed A markers in legacy `/work`, scratch, a process
+    environment and a package cache in the test fixture. B sees no names, content or change in
+    behavior. Repeat after sleep, restore and revocation; unprovable cleanup prevents reuse.
+17. Lose POST and DELETE replies, replay both, substitute a foreign owner, pod or epoch, start
+    another turn and restart the Hub. One spawn at most, unchanged timestamps, no cross-owner
+    close, no sleep on a false zero count. At the original deadline no descendant survives,
+    even during a turn. A late registration replay cannot revive it.
 
 ## 6.11 Decision records
 

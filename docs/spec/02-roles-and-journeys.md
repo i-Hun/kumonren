@@ -4,7 +4,7 @@ Purpose. This chapter describes who uses Kumoren, what each role can and
 cannot do, and how the main journeys run from the first sign-in to a first
 useful answer, through failures, to recovery. It fixes the navigation of the
 web UI and the behaviour of the first three screens (sign-in, home, chat) down
-to API calls and states. Screens 04–21 are embedded in the chapters that own
+to API calls and states. Screens 04–24 are embedded in the chapters that own
 their behaviour; this chapter links to them and carries the single matrix of
 roles, screens, permissions, API operations and negative tests that review §4
 asks for.
@@ -61,6 +61,9 @@ are hidden, not disabled; a direct link to a hidden screen returns the
 | — | Chat | members | this chapter, 2.7 |
 | — | Agents | members (own and callable agents), team admins (team agents), platform admins (all, without content) | [chapter 6](06-hermes-lifecycle.md) (`06-agents`) |
 | — | Tasks | members of the board's team | [chapter 7](07-team-agents-and-tasks.md) (`09-board`, `10-task`) |
+| — | Agent Planner | members with private card access | [chapter 19](19-workspace.md) (`22-planner`) |
+| — | Schedules | readers of agent schedules | [chapter 19](19-workspace.md) (`23-schedules`) |
+| — | Workspace | authorized project or session readers | [chapter 19](19-workspace.md) (`24-workspace`) |
 | — | Memory | members (own bank) | [chapter 8](08-memory-and-knowledge.md) (`13-memory`) |
 | — | Knowledge | everyone who sees a domain | [chapter 8](08-memory-and-knowledge.md) (`15-knowledge`) |
 | — | Skills | members (read), team admins (publish for team) | [chapter 9](09-registry-skills-mcp.md) (`16-skills`) |
@@ -76,7 +79,7 @@ Other screens reached from context, not from the navigation: model choice
 (`04-model-select`, [chapter 10](10-models-and-compute.md)), approval card
 (`05-approval`, [chapter 5](05-identity-and-security.md)), delegation chain
 (`08-delegation`, [chapter 7](07-team-agents-and-tasks.md)), compute job
-(`11-job`, [chapter 10](10-models-and-compute.md)), schedules and offline
+(`11-job`, [chapter 10](10-models-and-compute.md)), schedule detail and offline
 grants (`12-schedules`, [chapter 5](05-identity-and-security.md)).
 
 The header shows the current team context (`team / screen / object`), the
@@ -183,9 +186,8 @@ of the personal agent (normally Sleeping after creation); version, licence and
 
 Rules: the hub never accepts a password; the IdP is the only credential. The
 group mapping is recomputed at every sign-in and checked again by the
-background start check ([chapter 5](05-identity-and-security.md)). A person
-whose groups shrink loses the matching team bindings at the next sign-in or
-background check, whichever comes first.
+background start check ([chapter 5](05-identity-and-security.md)). Group loss removes
+the affected roles on detection (§5.5.2); no claim or protected response may rely on an old role.
 
 ## 2.6 Screen: home
 
@@ -213,6 +215,7 @@ and delete and an honest description of what each does.
 | Wake now | member | starts the agent pod and restores the latest snapshot; usually not needed because wake is automatic on the next message |
 | Save snapshot | member | saves the `work` archive explicitly; the warning disappears when the new manifest is published |
 | Review approval | member | opens the approval card (`05-approval`) |
+| Open Agent Planner, Schedules or Workspace | authorized reader | opens 22, 23 or 24 respectively; navigation alone never dispatches work |
 | Export everything | member | creates a JSON archive of conversations, snapshots, files, memory facts, artifacts and skill pins |
 | Delete my data | member | after a typed confirmation, deletes agent snapshots, the `u:` bank, work files, artifacts and search index entries |
 
@@ -267,8 +270,8 @@ which team context is active.
 
 **What the screen shows.** The conversation with messages of the member and
 the agent; tool call blocks (terminal commands, MCP calls) with state,
-duration, arguments summary and output summary; attachments taken from or
-written to `/work`; the streaming answer with a cursor; a Stop button; the
+duration, arguments and output summaries; authorized attachments (personal `/work` or
+immutable references for multi-caller agents, §6.2); the streaming answer with a cursor; a Stop button; the
 message box with the selected model, the route through the gateway, tokens in
 and out, cost of the turn and the reserved budget; a side panel "Turn N
 details" with agent state, delegation chain id, a shortened turn token id,
@@ -284,7 +287,7 @@ approvals, budget use or checkpoints.
 |---|---|---|
 | Send | member | new message; a turn starts or is queued in the agent's mailbox |
 | Stop | member | the current turn is cancelled; tool calls in flight are cancelled where possible and reported |
-| Attach file | member | file uploaded to `/work` of the agent; shown as an attachment |
+| Attach file | member | personal upload or context-bound read-only reference; shown as an attachment |
 | Change model | member | opens `04-model-select`; takes effect from the next turn |
 | Open approval | member | opens the approval card for the pending `pending_approval` checkpoint |
 | Open job | member | opens `11-job` for a `pending_job` checkpoint |
@@ -299,7 +302,7 @@ approvals, budget use or checkpoints.
 | GET | `/api/v1/conversations/{conversation_id}/events?after={seq}` | conversation events by cursor (live via §17.5 SSE): tokens, tool blocks, state, cost; resumable by sequence number |
 | POST | `/api/v1/turns/{turn_id}:cancel` | Stop |
 | GET | `/api/v1/turns/{turn_id}` | turn details, checkpoint, chain, cost, actual model route |
-| POST | `/api/v1/agents/{agent_id}/files` | upload an attachment into `/work` |
+| POST | `/api/v1/agents/{agent_id}/files` | attach under §6.2; never write to a shared directory |
 | PUT | `/api/v1/conversations/{conversation_id}/model` | set the explicit model for following turns |
 | POST | `/api/v1/approvals/{approval_id}:answer` | answer from the side panel (same as `05-approval`) |
 | POST | `/v1/turns:next` | runtime side, not called by the UI: the agent pod takes the next turn |
@@ -313,7 +316,7 @@ approvals, budget use or checkpoints.
 | Denied | a tool needs a grant the member's agent does not have | "Tool {name} needs a grant; request access from the team steward or admin." | the call is refused by the MCP gateway; the refusal is audited; the turn continues without the tool |
 | Error | runtime unreachable (agent pod restarted) | "Runtime unreachable — agent pod restarted. The pending approval is kept; retry after wake." | checkpoint kept; turn ends with `error`; next message wakes the pod |
 | Recovery | a retry after 429 succeeds | "Retry succeeded after N s: response resumed from checkpoint, no independent duplicate actions." | same operation key; tool calls already done are not repeated |
-| Model busy | the endpoint returns 429 | "Model busy (429). Retrying in N s — not switching models." | retry on the same route with backoff; no silent fallback (owner decision 7) |
+| Model busy | the endpoint returns a proven unbilled 429 within the wait | "Model busy (429). Retrying in N s — not switching models." | retry on the same route with backoff; no silent fallback (owner decision 7) |
 | Reconnecting | SSE disconnected | "Reconnecting… your pending approval is kept. Attempt k of 5." | on reconnect the UI asks for events after the last sequence number; an approval already answered is not sent again |
 
 Rules: the selected model and the actual route are always visible; when a
@@ -347,14 +350,17 @@ initiator, target, arguments, changes, deadline and scope. The member answers
 in the web UI or in Mattermost. Simple approve means `once`; `session` is
 offered only with an explicit bound; `always` is not offered on the card and
 is managed as a separate grant. The first valid answer wins; the other channel
-shows "already answered". On deadline the request is denied. Outcome: the hub
-resumes with a new turn token and rechecks rights and approved arguments.
+shows “already answered” only while authorized. On deadline the request expires.
+The gateway rechecks rights and binding before dispatch; the Engine only resumes
+with a checked outcome and fresh turn token, never to execute the approved call.
 After authorization consumes `once`, even failover before dispatch requires a fresh
 card before another attempt. A lost response triggers reconciliation, not a resend.
 Only eligible keyed (same key) or natural operations may retry an unknown outcome,
 within bounds and with fresh approval or reauthorization of a live session or managed
 grant. Unsafe unknowns require human resolution. Changed arguments require a new
-operation; revoked access stops execution. Show attempts separately from effects.
+operation; revocation stops new claims, not necessarily a previously accepted effect.
+Show attempts separately from effects. Recheck read rights independently for each
+probe and each display, including old links and stream replay (§5.7).
 
 ### J3. Heavy work in a job
 
@@ -393,13 +399,13 @@ before; a rejected proposal is never recalled ([chapter 8](08-memory-and-knowled
 ### J6. Scheduled work and revocation
 
 Actor: member, then the IdP. Trigger: the member schedules a daily report.
-Screens: `12-schedules`. Creating the schedule asks for an offline grant with
-scope and expiry. Before every run, retry and continuation the hub performs the
-background start check against the IdP. If the IdP does not answer, the run is
-deferred and shown as "IdP unavailable"; if the person is disabled or has lost
-the group, the run is cancelled and all offline grants of the person are
-revoked. Outcome: a revoked person's schedule causes no further action, and
-the screen shows "revoked" with the time ([chapter 5](05-identity-and-security.md)).
+Screens: `23-schedules` → `12-schedules`. Select a direct `job` target, scope and
+expiry of the offline grant. For `card`, the same scheduler creates only a private
+Planner card (22); opening Workspace (24) does not launch it. Before each effect,
+retry or continuation recheck IdP and scopes. Defer on timeout, skip at the §5.6
+limit. On group loss revoke affected grants and suspend affected schedules; on
+disable cancel the person's runs and revoke all their grants. Show the reason and
+time without disclosing protected results ([chapter 5](05-identity-and-security.md)).
 
 ### J7. Export and deletion
 
@@ -465,24 +471,27 @@ steward, "SO" service agent owner, "PA" platform admin, "AU" auditor.
 | `02-home` | M | `agent.read`, `data.export`, `data.erase` | `DELETE /api/v1/me/data` | member A cannot export or erase member B's data |
 | `03-chat` | M | `turn.create`, `turn.cancel` | `POST /api/v1/conversations/{id}/messages` | member cannot post into another member's personal conversation |
 | `04-model-select` | M; PA registers endpoints | `model.select` | `PUT /api/v1/conversations/{id}/model` | a model outside the team policy cannot be selected; no default is applied when none is selected |
-| `05-approval` | M, SO | `approval.answer` | `POST /api/v1/approvals/{id}:answer` | an answer from a person outside the allowed audience, for an old request version, or after the deadline is rejected; the second channel shows "already answered" |
+| `05-approval` | M, SO, TA when listed | `approval.read`, `approval.answer` | `POST /api/v1/approvals/{id}:answer` | an answer from a person outside the allowed audience, for an old request version, or after the deadline is rejected; the second channel shows "already answered" |
 | `06-agents` | M, TA, PA | `agent.list` | `GET /api/v1/agents` | platform admin sees states and versions but not conversation content |
 | `07-team` | TA (write), M (read) | `team.manage` | `PUT /api/v1/teams/{team_id}/budget` | team admin cannot raise the budget above the platform limit |
 | `08-delegation` | M (own chains), AU | `chain.read` | `GET /api/v1/delegation/chains/{chain_id}` | a third hop, a cycle and a personal agent as target are denied and shown with the reason |
-| `09-board`, `10-task` | M, TA | `task.write`, `task.accept` | `POST /api/v1/tasks/{task_id}/reviews/{review_id}:accept` | an agent cannot accept its own result; only a human owner can |
+| `09-board`, `10-task` | M, TA | `task.write`, `task.accept` | `POST /api/v1/tasks/{task_id}/reviews/{review_id}:accept` | an agent cannot accept its own result; only the reviewer or authorized fallback owner can |
 | `11-job` | M | `job.submit`, `job.cancel` | `POST /api/v1/jobs/{id}:cancel` | member cannot cancel or read logs of another member's job |
-| `12-schedules` | M, SO | `grant.offline.create`, `schedule.write` | `POST /api/v1/agents/{agent_id}/schedules` | a revoked person's schedule is cancelled and its grants revoked |
+| `12-schedules` | M, SO, TA | `grant.offline.issue`, `agent.schedule`, `schedule.write` | `POST /api/v1/agents/{agent_id}/schedules` | a revoked person's schedule is cancelled and its grants revoked |
 | `13-memory` | M | `memory.read`, `memory.forget`, `memory.propose` | `POST /api/v1/memory/proposals` | member cannot read another member's `u:` bank or another caller's `ta:` state |
 | `14-steward` | S | `memory.approve` | `POST /api/v1/memory/proposals/{id}:approve` | a non-steward cannot publish into `t:`; a rejected proposal is not recalled |
 | `15-knowledge` | M (read), S (publish) | `knowledge.read`, `knowledge.publish` | `POST /api/v1/knowledge/pages/{id}:publish` | a snippet whose source the reader cannot see is not shown |
 | `16-skills` | M (read), TA (publish for team) | `skill.publish` | `POST /api/v1/skills/{id}/versions/{v}:label` | publish without a passed eval gate is refused |
-| `17-mcp` | M | `credential.connect`, `credential.revoke` | `POST /api/v1/grants/{grant_id}:revoke` | a tool call after revocation fails at the MCP gateway |
+| `17-mcp` | M | `credential.connect`, `credential.revoke` | `POST /api/v1/grants/{grant_id}:revoke` | a new call under revoked credentials fails; prior claims remain subject to §4.14 |
 | `18-quotas` | TA, PA; M (personal) | `quota.read`, `quota.manage` | `GET /api/v1/teams/{id}/usage` | member sees personal usage only |
 | `19-audit` | AU, PA | `audit.read`, `audit.export` | `GET /api/v1/audit/events?chain_id=` | auditor sees masked fields; unmasking requires break-glass |
 | `20-admin-install` | PA | `platform.manage` | `POST /api/v1/admin/checks:run` | a team admin cannot open the screen |
 | `21-runtime-rollout` | PA; TA (team pin) | `runtime.rollout`, `runtime.pin` | `PUT /api/v1/teams/{team_id}/runtime-pin` | a pin to an image that failed the eval gate is refused |
+| `22-planner` | M, private scope | `planner.read`, `planner.start` | `/planner` (UI), card detail and claim (§19) | read cannot launch; team membership does not reveal private cards |
+| `23-schedules` | M, SO, TA within scope | `schedule.read` | `GET /api/v1/agents/{agent_id}/schedules` | unreadable schedules contribute no counts; a schedule reader cannot infer a private card ID |
+| `24-workspace` | M, project/session scope | `workspace.read`, `workspace.control`, `workspace.handoff`, `workspace.publish` | `/workspace` (UI), session and handoff (§19) | observers cannot correct, stop, approve or publish; a denied deep link reveals nothing |
 
-The detailed contracts for screens 04–21 are owned by the chapters named in
+The detailed contracts for screens 04–24 are owned by the chapters named in
 2.3; if a chapter changes an operation, it updates this row through the
 integrator.
 
@@ -495,16 +504,16 @@ says only "something went wrong".
 | Situation | What the member sees | What the system does | Recovery |
 |---|---|---|---|
 | IdP down at sign-in | sign-in unavailable | no session; existing sessions continue until expiry | retry later; admins check `20-admin-install` |
-| IdP down at a scheduled run | schedule shows "IdP unavailable, deferred" | background start check fails closed: defer, no action | automatic retry with backoff; run occurs when the IdP answers |
+| IdP down at a scheduled run | schedule shows "IdP unavailable, deferred" | background start check fails closed: defer, no action | automatic retry with backoff; recheck before start; skip at the deferral limit |
 | Session expired mid-work | re-authorize banner | drafts, checkpoints, pending approvals kept server-side | sign in again; the screen resumes |
 | SSE drop | "Reconnecting…" with attempts | events are kept with sequence numbers | resume from last sequence; approvals not re-sent |
 | Agent pod fails to start | Home: error with cause | snapshot untouched; wake attempt audited | retry; after two failures offer last known-good runtime pin |
-| Model endpoint 429 | "Model busy, retrying, not switching models" | backoff on the same route; reservation kept | wait, Stop, or pick another model explicitly |
+| Proven unbilled model endpoint 429 within the wait | "Model busy, retrying, not switching models" | backoff on the same route; reservation kept | wait, Stop, or pick another model explicitly |
 | Model endpoint down | turn error naming the endpoint | reservation released by settlement | pick another allowed model |
 | Budget exhausted | "Budget exhausted for {person/team}" before the request | no request sent; nothing reserved | ask the team admin; wait for the period reset |
 | Tool not granted | denied tool block | refusal audited; turn continues | request the grant |
 | Tool error | tool block with exit code and output summary | result passed to the agent as an error | agent decides; member can Stop |
-| Approval timeout | approval card shows "expired — denied" | turn resumes with denial | ask again; agent re-plans |
+| Approval timeout | approval card shows "expired — denied" | resume with denial only if resolved and authorized | reconcile any unknown effect first |
 | Job failed | job screen with logs and exit code | conversation resumes with the failure | fix and resubmit with a new operation key |
 | Unsaved files at sleep | Home warning before sleep is impossible; sleep saves `work` | `work` saved on sleep; pointer published after both digests | none needed; if save fails, the old generation stays current and the warning stays |
 | Snapshot restore fails digest check | Home: error, previous generation offered | the newer manifest is not used | restore the previous generation |
@@ -547,7 +556,7 @@ https://www.w3.org/TR/WCAG22/). Specific requirements:
 10. **Errors.** Error messages are associated with the field or block they
     refer to and say how to recover.
 
-Verification: automated checks (axe-core rules or equivalent) on all 21
+Verification: automated checks (axe-core rules or equivalent) on all 24
 screens in CI, plus a manual keyboard and screen reader pass on sign-in, home,
 chat and approval before the pilot ([chapter 16](16-acceptance-and-release.md)).
 
@@ -558,9 +567,9 @@ chat and approval before the pilot ([chapter 16](16-acceptance-and-release.md)).
 2. A person without a mapped IdP group sees the denial of 2.5 and no agent,
    bank or team binding is created.
 3. A stream drop during a pending approval followed by reconnect shows the
-   same pending approval; answering it once produces exactly one approved
-   action; answering again in Mattermost shows "already answered".
-4. A 429 from the model endpoint is shown as "model busy" and retried on the
+   same pending approval; answering it once produces one decision for the
+   action, not proof of its effect; answering again in Mattermost shows "already answered".
+4. An ambiguous 429 stops without automatic resend and retains the maximum (§10). A proven unbilled 429 within the wait is shown as "model busy" and retried on the
    same route; the audit records the same model and endpoint for every
    attempt.
 5. Home shows the unsaved-files warning whenever the latest `work` archive is
@@ -575,6 +584,9 @@ chat and approval before the pilot ([chapter 16](16-acceptance-and-release.md)).
 9. Every failure in 2.10 has a message that names the cause, what was kept
    and the next action (string catalogue review).
 10. The accessibility checks of 2.11 pass on all screens.
+11. From Home follow Schedules → Daily comparison → Compare runs → Atlas. Repeat
+    as an observer and after revocation, including Back and SSE reconnect. No unauthorized
+    controls, cached previews, counts or launch (WS-01–03, WS-08).
 
 ## 2.13 Decision records
 

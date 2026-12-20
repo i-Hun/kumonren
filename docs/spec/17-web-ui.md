@@ -111,7 +111,7 @@ components on top of them. The mockup CSS (`kumoren.css`) is not shipped.
 | 09 board | `/teams/:teamId/tasks` | own board columns, `UCard`, `UAvatarGroup` | `team:{id}:tasks` |
 | 10 task | `/tasks/:taskId` | `UTabs`, `UTimeline`, merge view | `task:{id}` |
 | 11 job | `/jobs/:jobId` | own log view, `UProgress`, `UButton` | `job:{id}` |
-| 12 schedules | `/schedules` | `UTable`, `UAlert` | `user:{id}` |
+| 12 schedule and offline grant detail | `/schedules/:scheduleId` | `UCard`, `UTable`, `UAlert` | `user:{id}` |
 | 13 memory | `/memory` | `UTable`, `UModal` | `user:{id}` |
 | 14 steward queue | `/teams/:teamId/steward` | `UTable`, merge view | `team:{id}:steward` |
 | 15 knowledge | `/knowledge/:pageId` | Markdown pipeline (17.12), merge view, CodeMirror editor | `page:{id}` |
@@ -121,6 +121,9 @@ components on top of them. The mockup CSS (`kumoren.css`) is not shipped.
 | 19 audit | `/audit` | `UTable` (server-side paging), `UInput` | none (query screen) |
 | 20 admin install | `/admin/install` | `UTable`, `UAlert`, `UStepper` | `admin` |
 | 21 runtime rollout | `/admin/runtime` | `UTable`, `UProgress` | `admin` |
+| 22 Agent Planner | `/planner`, `/planner/:agentId/:cardId?` | own board columns, `UCard`, `UBadge` | `user:{id}`, selected `agent:{id}` |
+| 23 all accessible schedules | `/schedules` | `UTable`, `USelectMenu`, `UBadge` | `user:{id}` |
+| 24 Kumoren Workspace | `/workspace`, `/workspace/:projectId/:sessionId?` | `UTabs`, `UTable`, own log and diff views | `user:{id}`, authorized `turn:{id}` and `job:{id}` for visible sessions |
 
 Component names follow Nuxt UI 4. Where a component does not exist in the pinned version (for
 example a description list), it is our own component composed from Nuxt UI primitives and listed
@@ -129,7 +132,22 @@ chapters that embed the mockups; this chapter does not repeat them.
 
 Navigation shows only entries the person may use, from the `permissions` array of
 `GET /api/v1/session`. A route the person cannot use shows the standard denied state with the
-error code and `trace_id` from the hub, never a blank page.
+error code and `trace_id` from the hub, never a blank page. Neither the route nor the topic grants access.
+
+- **Schedules** always opens 23. Filter and count only readable schedules. Selecting a row
+  opens [12](mockups/12-schedules.html) for that ID; Back restores the list filters and position
+  after revalidation. Check grant inspection and management separately. Show `target.kind`:
+  `job` dispatches a job; `card` creates a Planner card, not a job or session. Follow the actual
+  occurrence's card ID only with card read access; otherwise omit even the title and link.
+- **Agent Planner** opens 22 for an authorized agent. A team role or project membership does
+  not unlock another person's private cards. Check start separately from read. The link to
+  **Workspace** selects a permitted project on 24; it does not claim the card or launch a turn.
+- **Workspace** lists only readable projects and sessions. Check each source, download and
+  control independently. A read-only observer cannot steer, stop or approve. Recheck access
+  on deep links, Back and history restoration before showing any cached value. On denial or
+  revocation clear protected state, including previews, selection and subscriptions (17.5.2).
+  Read lists and detail via authorized HTTP snapshots on entry, explicit refresh and invalidation;
+  the topics above carry only the events in 17.5.3, never a private feed on the Team board.
 
 ## 17.4 API contract
 
@@ -264,23 +282,26 @@ state. The UI therefore guarantees:
   flight. It never resends an answer as part of reconnect.
 - If an answer request ended with a network error (outcome unknown), the card shows "checking…" and
   the UI reads `GET /api/v1/approvals/{id}`. If the stored decision is this person's, the card shows
-  it; if the card is still pending, the buttons are enabled again and a new click reuses the
+  it only while visible; if the card is still pending and actionable, the buttons are enabled again and a new click reuses the
   in-memory `Idempotency-Key` of the first click (same intent), so the hub returns the stored
   response if the first request did arrive.
 - If another channel (Mattermost, another tab) answered first, the hub returns
-  `approval_already_answered`; the card shows the stored decision, identity and time
+  `approval_already_answered`; show the stored decision, identity and time only if still authorized
   ([chapter 5](05-identity-and-security.md), review B14).
 - After a full page reload the in-memory key is gone; a second click produces a new key, and the
   hub's first-valid-write rule and `request_version` binding still make a duplicate decision
   impossible.
 - The UI never shows an approval as answered before the hub confirmed it (17.8).
+- Permission to reconcile an outcome and permission to display it are independent. A Hub probe
+  does not grant the browser access to the answer or evidence. A read grant cannot authorize a
+  probe or retry. If visibility expires, discard the old card and ignore late replies and events.
 - Answer deduplication does not authorize another tool attempt. If `once` was consumed,
   show a **new** pending card and request version for a permitted retry, even after
   leadership loss between authorization and send. Never reuse the old answer or its
   HTTP key. A still-live `session` or managed grant needs fresh server authorization.
   After a lost response reconcile first: only bounded keyed (same operation key) or
   natural retries qualify. Show unsafe unknowns as requiring human resolution, not
-  as a retry button. Revocation blocks execution; changed parameters mean a new operation.
+  as a retry button. Revocation blocks new claims, not an already accepted attempt (§4.14); changed parameters mean a new operation.
 
 ### 17.5.5 Backpressure and volume
 
@@ -334,9 +355,9 @@ Every screen implements the four states of the mockups: loading, empty, error/de
 
 | Condition | UI behaviour |
 |---|---|
-| `retry: after` (for example `model_busy`, 429) | banner with the wait time from `retry_after_ms`; automatic retry only for reads |
+| `retry: after` (for example `rate_limited`, 429) | banner with the wait time from `retry_after_ms`; automatic retry only for reads |
 | `retry: same_key` | one automatic retry of the same request with the same `Idempotency-Key` for idempotent operations other than approval answers; then a manual retry button |
-| `retry: reconcile` | no retry; the screen shows "outcome unknown, checking" and polls the object until the hub reports the reconciled state ([chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome)) |
+| `retry: reconcile` | no retry; the screen shows "outcome unknown, checking" and polls only the authorized status projection until settled; stop and clear on loss of read access, never trigger the probe from the UI ([chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome)) |
 | `forbidden`, `principal_revoked` | denied state with code and `trace_id`; cached data of the object is dropped |
 | SSE down | reconnect banner after 3 s ("Reconnecting…"); revalidate through HTTP before enabling controls that need live state; after reconnect the banner disappears and topics resync |
 | Hub unreachable (API and SSE) | non-sensitive read-only stale view with a timestamp of the last successful read; all mutating controls disabled |
@@ -429,7 +450,7 @@ Required end-to-end scenarios (also part of [chapter 16](16-acceptance-and-relea
    send with lost response. Verify zero automatic retries, one fresh card per allowed
    retry and at most one effect across attempts. Unsafe unknowns never get a retry card.
 3. Two channels: the same card is answered in Mattermost (fake adapter) and in the browser; the
-   browser shows "already answered" with the other decision.
+   browser shows "already answered" with the other decision only if still readable; otherwise it clears the card.
 4. Logs: 5,000 lines stream; scrolling back loads earlier lines by number; the heap stays under the
    budget.
 5. Tables and diff: a 500-row agents table filters and sorts within budget; a 2,000-line diff opens
@@ -437,6 +458,15 @@ Required end-to-end scenarios (also part of [chapter 16](16-acceptance-and-relea
 6. Session: idle expiry triggers popup re-authentication without losing a typed draft; revocation
    closes topics and clears cached data.
 7. Version window: a UI older than `min_ui_version` shows the reload dialog.
+8. As operator follow Home → Schedules → Daily comparison → Compare runs → Atlas and return
+   via the same IDs (23 → 12 → 22 → 24 and back). Assert no launch. As a read-only observer
+   attempt Stop directly: denied, no change. As an unrelated member try private deep links;
+   revoke access mid-stream and navigate Back. No cached card, labels, counts or late output.
+   Repeat with reconciliation allowed but display denied, then the converse. Check Hub records
+   per [WS-01–03 and WS-08](19-workspace.md); the [observer fixture](mockups/states/observer.html)
+   illustrates denial only and does not exercise the Authorizer.
+9. Under the served policy attempt an unhashed inline script. Observe `securitypolicyviolation`
+   with disposition `enforce`, no execution and no report request or audit entry.
 
 ## 17.12 Security of rendered content
 
@@ -458,7 +488,6 @@ Content Security Policy, set by whatever serves `index.html`:
 default-src 'none'; script-src 'self' <build hashes>; style-src 'self' 'unsafe-inline';
 img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:;
 frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none';
-require-trusted-types-for 'script'
 ```
 
 - No `'unsafe-eval'`: templates are compiled at build time and the runtime-only Vue build is used.
@@ -466,7 +495,10 @@ require-trusted-types-for 'script'
   build time; the build writes the list of hashes to `csp-hashes.json`, which the hub reads.
 - `style-src 'unsafe-inline'` is accepted because Vue style bindings and Nuxt UI set inline style
   attributes; it does not allow script execution.
-- Trusted Types run in report-only mode in v1 with one policy used by `SafeMarkdown`; enforcement
+- No CSP report collection in v1: no `report-uri`, `report-to`, reporting endpoint or audit
+  ingestion. Browser-local diagnostics only. The policy above is enforced.
+- Trusted Types use a separate `Content-Security-Policy-Report-Only: require-trusted-types-for 'script'`
+  header in v1 with one policy used by `SafeMarkdown`; enforcement
   is switched on after the compatibility of the pinned Vue and Nuxt UI versions is proven by the
   test suite.
 - Other headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`,
@@ -497,7 +529,7 @@ require-trusted-types-for 'script'
 | Event buffer overrun | `resync_required` or `lagged` | refetch snapshot, rejoin |
 | Session expired mid-action | `401 session_expired` | popup re-auth; the pending mutation is resent only by an explicit click with the same key, never automatically for approvals |
 | UI too old | `min_ui_version` | blocking reload dialog |
-| Malicious content in output | sanitisation, CSP | content rendered inert; CSP violation reports go to `POST /api/v1/csp-reports` and to audit |
+| Malicious content in output | sanitisation, CSP | content rendered inert; the browser blocks violations locally without sending reports |
 | Large log or table | volume targets | virtualisation and server paging |
 
 ## 17.15 Acceptance
@@ -510,7 +542,7 @@ require-trusted-types-for 'script'
 5. A search of the built bundle and the browser storage after a full journey finds no IdP token, no
    turn token and no session id outside the `HttpOnly` cookie.
 6. Every mutating request without a valid `x-csrf-token` is rejected with 403.
-7. End-to-end scenarios 1–7 of 17.11 pass; scenario 2 shows one accepted answer per card in audit, including distinct cards for authorized retries.
+7. End-to-end scenarios 1–9 of 17.11 pass; scenario 2 shows one accepted answer per card in audit, including distinct cards for authorized retries.
 8. Volume targets of 17.5.5 are met in the nightly volume run.
 9. axe-core reports no level A or AA violation on any screen state.
 10. The sanitisation corpus produces no executable markup; CSP has no `'unsafe-eval'` and no

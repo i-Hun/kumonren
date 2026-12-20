@@ -5,16 +5,16 @@
   "status": "pass",
   "type": "architecture",
   "quality": "showcase",
-  "startedAt": "2026-12-20T07:13:20.392Z",
+  "startedAt": "2026-12-20T10:52:50.065Z",
   "specification": {
     "path": "trust-zones.archify.json",
-    "sha256": "31a0fb3102b160f5d0d57df08b2c33dba6043e7de8963b5abc599776a97cede1",
-    "bytes": 5754
+    "sha256": "7b18699a0614cdb60917fcdf1d5030ee4d8fae905d2555256ab6cea71c32d486",
+    "bytes": 5763
   },
   "artifact": {
     "path": "trust-zones.html",
-    "sha256": "6e8e103a4edba0a7ebdb443ea3208d2ae0878e28b57c9761270afbe3eba096e7",
-    "bytes": 971082
+    "sha256": "5732f0f4c938dfe6711eee654d15cad9bcafde04b29e73e5ad0c38f53b152131",
+    "bytes": 970928
   },
   "stages": {
     "validate": {
@@ -38,8 +38,8 @@
         "ok": true,
         "command": "validate",
         "specification": {
-          "sha256": "31a0fb3102b160f5d0d57df08b2c33dba6043e7de8963b5abc599776a97cede1",
-          "bytes": 5754
+          "sha256": "7b18699a0614cdb60917fcdf1d5030ee4d8fae905d2555256ab6cea71c32d486",
+          "bytes": 5763
         },
         "validation": {
           "checksPassed": 9,
@@ -54,7 +54,7 @@
     "deliver": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 1639,
+      "durationMs": 1116,
       "command": [
         "node",
         "archify.mjs",
@@ -68,19 +68,19 @@
       ],
       "receipt": {
         "schemaVersion": 1,
-        "receiptId": "c5638bd5-186f-4779-974c-abcd469dd95b",
+        "receiptId": "3e95e371-b854-4e11-ab02-91907efa8b63",
         "ok": true,
         "command": "deliver",
         "type": "architecture",
         "input": "trust-zones.archify.json",
         "output": "trust-zones.html",
         "specification": {
-          "sha256": "31a0fb3102b160f5d0d57df08b2c33dba6043e7de8963b5abc599776a97cede1",
-          "bytes": 5754
+          "sha256": "7b18699a0614cdb60917fcdf1d5030ee4d8fae905d2555256ab6cea71c32d486",
+          "bytes": 5763
         },
         "artifact": {
-          "sha256": "6e8e103a4edba0a7ebdb443ea3208d2ae0878e28b57c9761270afbe3eba096e7",
-          "bytes": 971082
+          "sha256": "5732f0f4c938dfe6711eee654d15cad9bcafde04b29e73e5ad0c38f53b152131",
+          "bytes": 970928
         },
         "validation": {
           "checksPassed": 9,
@@ -111,7 +111,7 @@
     "check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 269,
+      "durationMs": 249,
       "command": [
         "node",
         "archify.mjs",
@@ -123,8 +123,8 @@
         "ok": true,
         "file": "trust-zones.html",
         "artifact": {
-          "sha256": "6e8e103a4edba0a7ebdb443ea3208d2ae0878e28b57c9761270afbe3eba096e7",
-          "bytes": 971082
+          "sha256": "5732f0f4c938dfe6711eee654d15cad9bcafde04b29e73e5ad0c38f53b152131",
+          "bytes": 970928
         },
         "checks": [
           {
@@ -185,24 +185,24 @@
           },
           "metrics": {
             "properCrossings": 0,
-            "resolvedCrossovers": 1,
+            "resolvedCrossovers": 0,
             "ambiguousCorridors": 0,
             "arrowheadCollisions": 0,
             "containerBorderRuns": 0,
             "labelRouteClearanceIssues": 0,
             "labelCanvasOverflowIssues": 0,
-            "minLabelRouteClearance": 10.3,
+            "minLabelRouteClearance": 20,
             "desktopReadabilityIssues": 0,
             "viewportHeightIssues": 0,
             "minProjectedNodeTextPx": 7.5,
-            "maxBends": 2,
-            "routesOverSuggestedBends": 0,
+            "maxBends": 3,
+            "routesOverSuggestedBends": 1,
             "maxStretch": 1,
             "routesOverSuggestedStretch": 0,
-            "minSegmentPx": 8,
-            "minInteriorSegmentPx": 206,
-            "shortSegmentCount": 1,
-            "shortEndpointSegmentCount": 1,
+            "minSegmentPx": 24,
+            "minInteriorSegmentPx": 160,
+            "shortSegmentCount": 0,
+            "shortEndpointSegmentCount": 0,
             "shortInteriorSegmentCount": 0,
             "microSegmentCount": 0
           },
@@ -213,17 +213,10 @@
             "microSegmentPx": 8
           },
           "routeReview": {
-            "crossings": [
+            "crossings": [],
+            "detours": [
               {
-                "left": {
-                  "id": "agent-hub",
-                  "from": "agent",
-                  "to": "hub",
-                  "label": "Runtime API, pod dials out",
-                  "collectionIndex": 4,
-                  "artifactIndex": 5
-                },
-                "right": {
+                "relationship": {
                   "id": "hub-agent",
                   "from": "hub",
                   "to": "agent",
@@ -231,14 +224,10 @@
                   "collectionIndex": 5,
                   "artifactIndex": 6
                 },
-                "point": [
-                  469,
-                  224
-                ],
-                "sharedNode": "agent"
+                "bends": 3,
+                "stretch": 1
               }
-            ],
-            "detours": []
+            ]
           },
           "leadingSpace": {
             "measured": true,
@@ -274,13 +263,13 @@
           "issues": []
         },
         "provenance": "current",
-        "deliveryReceiptId": "c5638bd5-186f-4779-974c-abcd469dd95b"
+        "deliveryReceiptId": "3e95e371-b854-4e11-ab02-91907efa8b63"
       }
     },
     "browser-check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 3560,
+      "durationMs": 3274,
       "command": [
         "node",
         "archify.mjs",
@@ -300,11 +289,11 @@
         "status": "pass",
         "visualReview": "not-requested",
         "provenance": "current",
-        "deliveryReceiptId": "c5638bd5-186f-4779-974c-abcd469dd95b",
+        "deliveryReceiptId": "3e95e371-b854-4e11-ab02-91907efa8b63",
         "artifact": {
           "path": "trust-zones.html",
-          "sha256": "6e8e103a4edba0a7ebdb443ea3208d2ae0878e28b57c9761270afbe3eba096e7",
-          "bytes": 971082
+          "sha256": "5732f0f4c938dfe6711eee654d15cad9bcafde04b29e73e5ad0c38f53b152131",
+          "bytes": 970928
         },
         "state": {
           "detail": "read",
@@ -985,7 +974,6 @@
           "contactSheet": null
         },
         "sidecars": {
-          "directory": ".",
           "receipt": "trust-zones.browser-check.json",
           "files": []
         }
@@ -1003,8 +991,8 @@
     "browserCheckReceipt": "trust-zones.browser-check.json"
   },
   "visualReview": "not-requested",
-  "finishedAt": "2026-12-20T07:13:26.093Z",
-  "durationMs": 5701,
+  "finishedAt": "2026-12-20T10:52:54.926Z",
+  "durationMs": 4861,
   "update": {
     "status": "update_available",
     "installedVersion": "3.3.4",

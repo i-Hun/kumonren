@@ -14,7 +14,7 @@ the Hindsight extensions and the UI.
 | Building block | Provenance | What we take / write |
 |---|---|---|
 | Hindsight memory service | adopt — https://github.com/vectorize-io/hindsight | banks, retain, recall, observations, document delete with cascade, tag filters; release tag and image digest pinned ([chapter 3](03-components.md)); nothing patched |
-| Hindsight tenant and operation validator extensions | own, no reference | `TenantExtension` accepts only hub-signed requests; `OperationValidatorExtension` refuses any bank, tag filter or operation not in the signed claims. Built on Hindsight's public extension interfaces |
+| Hindsight tenant and operation validator extensions | own, no reference | Require hub-authenticated tenancy. Treat `OperationValidatorExtension` as defense in depth only; the hub adapter enforces scope even on paths without a callback. |
 | Native Engine memory operations | own; [Hermes](https://github.com/NousResearch/hermes-agent) is a historical reference only | typed recall and retain call the hub Memory API; session transitions stay separate; no extension callbacks |
 | Typed Gleam `MemoryPort`, adapters, hub Memory API, ACL filter, provenance store, proposals, steward flow, export, forget | own, no reference | hub module `kumoren/memory` |
 | pgvector | adopt — https://github.com/pgvector/pgvector | vector search inside Hindsight, including indexed knowledge |
@@ -22,7 +22,7 @@ the Hindsight extensions and the UI.
 | Git (governed pages history) | adopt — https://git-scm.com/docs | one repository of published knowledge pages; every publish is a commit |
 | Unity Catalog ontology (domains, owned assets, governed metadata) | idea — https://github.com/unitycatalog/unitycatalog | the vocabulary of domains, owners and stewards for organisation knowledge; no code, no runtime dependency |
 
-Hindsight runs in its own PostgreSQL database, separate from the `hub` and `oban` schemas
+Hindsight runs in its own PostgreSQL database in the same cluster as the `hub` and `oban` schemas
 ([chapter 3](03-components.md), [chapter 13](13-operations-and-recovery.md)). Agent pods never reach
 any memory service: every read and write goes through the hub. Store comparisons and rejected memory products
 are in [references.md](../references.md) and [ADR-0020](../adr/0020-memory-layer.md); they are not
@@ -52,12 +52,21 @@ Selecting another adapter does not migrate, delete or expose existing data. Migr
 separate operator action: verify IDs, versions, lineage, ACLs and deletion records before
 serving imported items. Keep outstanding erasure obligations bound to the original store.
 
+Before calling the provider, derive the bank and mandatory filters from the authenticated
+principal and context. Reject client-selected tenants, broader filters and missing claims even
+when the provider would accept them. Require an authenticated hub-only path, not default
+provider tenancy. Map every hit back to the authoritative hub version and full lineage before
+ranking, counting or disclosure. Disable provider paths that cannot constrain inputs, including
+unscoped background extraction, retries and consolidation. A configured extension is not proof
+that a given request or worker invokes it ([upstream boundaries](upstream-boundaries.md)).
+
 ## 8.2 Levels, carriers and banks
 
 Memory has three levels (personal, team, organisation) and two carriers. Versioned session records,
 `MEMORY.md`, `USER.md` and skill data under `KUMOREN_HOME` travel in the `home` snapshot archive
 ([chapter 6](06-hermes-lifecycle.md)). Only eligible entries travel. Working notes and long-term
-memory have separate lifecycles. A restore never rolls back long-term memory. Session history,
+memory have separate lifecycles. A workspace wake never rolls back long-term memory. Disaster
+recovery restores the common cut under §13.6.3 and reapplies current denies. Session history,
 task state and checkpoints belong to the session and task systems, not the memory service;
 recall neither reconstructs nor advances them.
 
@@ -198,6 +207,12 @@ source against its authority. Session refresh, cached grants and backup-time ACL
 Missing lineage, deletion, revocation, timeout or unavailable authority denies the item and all
 descendants before disclosure. A restore cannot release data until this check succeeds.
 
+Apply the [§13.6.6 deny gate](13-operations-and-recovery.md#1366-deny-journal-and-protected-head)
+before use. Recheck after asynchronous work and at delivery, including autocomplete, facets,
+counts, citations, stale cards, SSE replay, cached exports and prompt assembly. Do not reveal
+existence through an old ID, title, link or different count. A group or source loss after a
+permitted probe still blocks showing its result. Break-glass cannot override an erasure.
+
 ### 8.4.5 Restore
 
 Only a **trusted filter inside the hub** may inspect an original snapshot for restoration. This is
@@ -254,7 +269,7 @@ other members. That design is replaced.
    tag set.
 2. **Private per caller context.** The turn token claim `mem` of a team-agent turn contains exactly
    one `ta:` bank, the one of the current caller context. Each adapter rejects
-   any other `ta:` bank and any tag filter without `ctx:<ctx>` (Hindsight: `OperationValidatorExtension`).
+   any other `ta:` bank and any tag filter without `ctx:<ctx>` before contacting the provider.
    A different principal, or the same
    principal in another conversation, gets a different `ctx` and cannot read this state.
 3. **Never served to another user.** `ta:` never appears in the `mem` claim of a personal agent, of
@@ -271,9 +286,12 @@ other members. That design is replaced.
    are deleted within one reconciliation cycle (at most 15 minutes after the hub learns of the
    change).
 6. **Engine sessions follow the same split.** A team agent keeps one Engine session per caller
-   context ([chapter 7](07-team-agents-and-tasks.md)). The session tag sidecar carries `ctx:<ctx>`,
-   so a restored team-agent `KUMOREN_HOME` drops nothing it should keep and serves nothing across
-   contexts.
+   context ([chapter 7](07-team-agents-and-tasks.md)). Bind every cache, prompt, summary,
+   checkpoint, restored view and file to that context. A tag does not isolate shared writable
+   files, environment, process state or sockets. Team shell is disabled (§6). Never reuse a
+   private home or work tree across callers; discard residual state and withhold the next turn
+   if a clean boundary cannot be proved. Context expiry or departure blocks reuse immediately,
+   independently of asynchronous deletion.
 
 ## 8.6 Single steward and proposals
 
@@ -386,7 +404,7 @@ caller of `POST /internal/v1/mutations:authorize` for retain, propose and forget
 | `GET /api/v1/memory/facts?bank=&q=&after=` | session | — | facts with provenance | `forbidden`, `memory_unavailable` |
 | `PUT /api/v1/memory/facts/{memory_id}` | session, `Idempotency-Key` | corrected `value`, `expected_version` | new `memory_id` (correction) | `precondition_failed`, `forbidden` |
 | `POST /api/v1/memory/facts/{memory_id}:forget` | session, `Idempotency-Key` | — | tombstone, `undo_until` | `forbidden`, `memory_unavailable` |
-| `POST /api/v1/memory/facts/{memory_id}:restore` | session | — | restored fact | `not_found` (undo window over) |
+| `POST /api/v1/memory/facts/{memory_id}:restore` | session, `Idempotency-Key` | `expected_version` | new authorized version | `not_found`, `forbidden`, `precondition_failed`, `memory_unavailable` |
 | `POST /api/v1/memory/proposals` | session, `Idempotency-Key` | as above, from the UI | `proposal_id` | `forbidden` |
 | `GET /api/v1/memory/proposals?team_id=&state=&after=` | session | — | queue (steward) or own proposals (member) | `forbidden` |
 | `GET /api/v1/memory/proposals/{proposal_id}` | session | — | proposal, diff, source ACL vs target ACL, similar items | `forbidden`, `not_found` |
@@ -452,10 +470,12 @@ Binding rules:
 1. Forget has no undo window during erasure. Erasure is final.
 2. Published team items proposed by an erased person stay under the steward's control. The steward
    may delete them; by default they stay anonymised ([chapter 2](02-roles-and-journeys.md)).
-3. Backups are not edited. A restored backup replays the deletion log before serving traffic
-   ([chapter 13](13-operations-and-recovery.md), B09). The deletion log is kept for at least
-   `backup.retention` and holds ids only.
-
+3. Publish the **logical tombstone** under [§13.6.6](13-operations-and-recovery.md#1366-deny-journal-and-protected-head)
+   before acknowledging forget, expiry, scope deletion or erasure. Do not wait for a scheduled
+   purge. Block reads, new derivatives, queued retains and delayed results immediately, including
+   during the undo window. Keep an ID-only suppression record after provenance deletion. Apply
+   it to restored and imported data before serving, even if the provider is offline. Never edit
+   backups or count an expired current object as proof of purge.
 4. The hub alone uses S3. Its ordinary identity cannot retrieve or purge historical versions.
    Scope restore to `ListBucketVersions` on the bucket with a prefix condition and
    `GetObjectVersion` on authorized objects; scope purge to prefix-limited `ListBucketVersions`
@@ -464,6 +484,12 @@ Binding rules:
    marker and complete cleanup only under a disposable test prefix. Verify both versions and the marker are gone; diagnose each denied action separately.
 5. The UI states on the forget and erase dialogs that forgetting does not remove what people have
    already read or copied (8.4.6).
+6. Only explicit `:restore` may undo a forget. Lock the matching tombstone and check original
+   deadline, owner, current context, all source rights and absence of a covering erasure or newer
+   denial. Require surviving verified material; otherwise refuse. Create one new authorized version
+   with provenance under a new ID; do not remove the old deny or revive descendants, old handles
+   or queued jobs. Serialize with purge and erasure; erasure covers replacement IDs too. Neither
+   PITR nor a replayed request extends the deadline or recreates a lost undo.
 
 ## 8.11 Export
 
@@ -471,10 +497,9 @@ Binding rules:
 files, `u:` facts with provenance, the person's own `ta:` contexts, proposals made by the person,
 artifacts and skill pins ([chapter 2](02-roles-and-journeys.md)). Rules:
 
-- The archive contains only items the person can read **at export time**. Items whose tags the
-  person no longer satisfies are listed by id and reason ("source access lost"), without content.
-- Team (`t:`) and organisation content is not exported as a person's data. Citations in exported
-  conversations keep their URIs.
+- The archive contains only items readable **at export time and delivery**. Omit inaccessible
+  items, identifiers and counts. Team (`t:`) and organisation content is not personal export
+  data. Include citations only if independently readable; omit inseparable protected entries.
 - Encrypt the archive at rest and delete it after seven days. Its manifest binds every entry to
   immutable source IDs, versions and `acl_tags`. Issue a ten-minute **hub handle**, not an S3 URL.
 - **Protected reads** (also workspace bundles, restores, job inputs, outputs and logs): bind the
@@ -533,9 +558,9 @@ steward queue (link, steward only). *API calls:* `GET /api/v1/memory/facts?bank=
 *States:* **loading** — "reading N facts from bank u:…" with skeleton rows; **empty** — "no facts
 yet — memory fills as you work with your agent"; **error/denied** — opening a team item tagged for
 a narrower group returns `403 forbidden` without content. On `memory_unavailable`, hide cached
-results and disable forget and correct until reconnect;
-**recovery** — an accidentally forgotten fact is restored within the undo window with source and
-confidence kept, and the audit event id is shown.
+results and disable correction. Offer forget only if the hub can authorize and commit the
+logical tombstone; distinguish pending physical deletion from successful suppression.
+**Recovery** — explicit undo within the window shows the new version, source and audit ID.
 
 ![Steward queue](mockups/14-steward.png)
 
@@ -589,7 +614,7 @@ startup; absence of optional capabilities alone is not a failure.
 
 | Failure | Detection | Behaviour |
 |---|---|---|
-| Configured service down or slow | recall timeout 800 ms; health check | turns continue without recall (`memory.recall_skipped`); retain is queued in an Oban job keyed by `Idempotency-Key` and retried only against the original adapter after fresh authorization; UI shows `memory_unavailable` and disables forget |
+| Configured service down or slow | recall timeout 800 ms; health check | turns continue without recall (`memory.recall_skipped`); retain is queued in an Oban job keyed by `Idempotency-Key` and retried only against the original adapter after fresh authorization; UI shows `memory_unavailable`; a verified hub tombstone can still block reuse; purge remains pending |
 | Hindsight validator extension missing or older than the hub expects | hub startup check of the extension version | the hub refuses to send memory requests; postflight fails ([chapter 12](12-installation.md)) |
 | Request to Hindsight not signed by the hub | `TenantExtension` | refused and logged; alert |
 | Connector or IdP unavailable | live check on every read and write | deny affected writes; hide affected items and derivatives, including cached results |
@@ -598,7 +623,7 @@ startup; absence of optional capabilities alone is not a failure.
 | Steward revoked mid-review | IdP check | queue becomes unowned; `steward_unassigned` on publish; team admin notified |
 | Publish transaction fails after adapter retain | hub transaction rollback; reconciler compares `t:` items to published versions | orphan hidden and deleted by ID/version (Hindsight tag); publish retried by the steward with the same key |
 | Erasure interrupted | erase job state | job resumes by step; each step is idempotent |
-| Backup restore | restore drill | deletion log replayed before traffic ([chapter 13](13-operations-and-recovery.md)) |
+| Backup restore or redelivery | restore drill | enforce the independent deny head and §13.8.3 replay barrier before any retry or delivery; missing proof blocks use |
 
 ## 8.15 Acceptance
 
@@ -607,8 +632,10 @@ startup; absence of optional capabilities alone is not a failure.
    B's authorised agent recalls exactly the value of version *n* with citation `t:<team>@n`, and nothing from
    A's `u:` bank.
 2. **B03, team agent.** A and B talk to the same team agent in separate conversations. B's turns
-   cannot read any item of A's caller context (validator refusal logged, recall empty). A request
-   forged with A's `ta:` bank in B's turn is refused by the adapter (Hindsight: `OperationValidatorExtension`).
+   cannot read any item of A's caller context. Forge A's `ta:` bank in B's turn: the hub
+   adapter denies before any provider call. Alternate A → B → A, restart, wake and delegate.
+   Inspect prompts, process state, files, search and restore streams for cross-context markers;
+   require none and no team shell, even with a warm cache.
 3. **B03, single path.** No API, connector or agent tool writes into `t:` except the steward
    publish. Verified by attempting a retain into `t:` with each credential type and getting
    `forbidden`.
@@ -636,12 +663,14 @@ startup; absence of optional capabilities alone is not a failure.
    source outage and for workspace and job downloads. A different reader cannot reuse either link.
 9. Publish with a stale `expected_version` writes nothing and returns `precondition_failed`; the
    proposal shows `rebase_needed`.
-10. Forget hides a fact immediately, restore within 24 hours brings it back with provenance, and
-    after the window the item and derived observations are gone from the configured service.
+10. Forget hides a fact immediately. Explicit authorized undo inside the window creates one
+    new version with provenance. PITR inside undo exposes nothing; race undo with erasure and
+    repeat after expiry. Check physical deletion of expired originals and derived observations
+    separately from logical denial, including provider outage and late retain completion.
 11. Erasure leaves no searchable fact, file or conversation of the person; published proposals show
     "former member".
-12. Export contains only items readable at export time; lost-access items appear as ids with a
-    reason.
+12. Export excludes inaccessible metadata and content. Revoke after build: the old handle,
+    retries and ranges deliver zero bytes.
 13. A connector sync that would remove more than 75 % of a domain's snippets is refused.
 14. With the configured service stopped, chat turns still complete, and recall is reported as skipped.
 15. The pilot report gives impacted personal turns and total personal turns over a nonzero sample,
@@ -665,6 +694,15 @@ access, lifecycle and outage cases above to every adapter, plus these checks:
 - Interrupt recall and retain. Verify the deadline, skipped event and no false write success;
   recovery retries once logically. Switch configuration to an empty service: no automatic copy,
   fallback or redirected retry. Session history, checkpoints and task state remain intact.
+- Run the pinned Hindsight integration before enabling it. Bypass the optional operation callback
+  in a fixture; assert zero provider calls for a forged bank, missing tenant or stale group.
+  Attempt direct unauthenticated access and background work. Check no unauthorized output,
+  hidden model traffic or charge; allowed foreground inference uses §10, holding the maximum on
+  unknown cost. Inject an out-of-scope hit and revoke between retrieval and rendering. Check
+  snippets, suggestions, counts, prompt, cards, SSE, export and ranges against an empty control.
+- Run [§13.12](13-operations-and-recovery.md#1312-acceptance) with the actual adapter, including
+  loss after tombstone ACK, pending writes and revoked source access. A test double or an
+  unavailable validator callback cannot establish production isolation.
 
 ## 8.16 Decision records
 

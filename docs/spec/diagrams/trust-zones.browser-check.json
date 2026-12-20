@@ -6,11 +6,11 @@
   "status": "pass",
   "visualReview": "not-requested",
   "provenance": "current",
-  "deliveryReceiptId": "c5638bd5-186f-4779-974c-abcd469dd95b",
+  "deliveryReceiptId": "3e95e371-b854-4e11-ab02-91907efa8b63",
   "artifact": {
     "path": "trust-zones.html",
-    "sha256": "6e8e103a4edba0a7ebdb443ea3208d2ae0878e28b57c9761270afbe3eba096e7",
-    "bytes": 971082
+    "sha256": "5732f0f4c938dfe6711eee654d15cad9bcafde04b29e73e5ad0c38f53b152131",
+    "bytes": 970928
   },
   "state": {
     "detail": "read",
@@ -691,7 +691,6 @@
     "contactSheet": null
   },
   "sidecars": {
-    "directory": ".",
     "receipt": "trust-zones.browser-check.json",
     "files": []
   }

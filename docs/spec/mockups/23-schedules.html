@@ -39,26 +39,26 @@
       <div><label>Agent</label><select><option>All agents</option><option>Analyst</option><option>Reviewer</option></select></div>
       <div><label>State</label><select><option>All states</option><option>Enabled</option><option>Disabled</option></select></div>
       <div><label>History</label><select><option>Last 7 days</option><option>Last 30 days</option></select></div>
-      <div><label>Mode</label><select><option>All modes</option><option>Autostart</option><option>Manual launch</option></select></div>
+      <div><label>Target</label><select><option>All targets</option><option>job</option><option>card</option></select></div>
     </div>
     <table style="margin-top:10px">
-      <tr><th>Schedule</th><th>Agent</th><th>Cron</th><th>Next run</th><th>Last result</th><th>Mode</th></tr>
-      <tr><td><a href="#daily-detail"><b>Daily comparison</b></a></td><td>Analyst</td><td class="mono">0 7 * * *</td><td>21 Dec 07:00 UTC</td><td><span class="badge b-ok">OK</span> 20 Dec 07:00</td><td>create card only</td></tr>
-      <tr><td>Weekly report</td><td>Reviewer</td><td class="mono">0 8 * * 2</td><td>22 Dec 08:00</td><td><span class="badge b-ok">OK</span> 15 Dec 08:00</td><td>autostart</td></tr>
-      <tr><td>Inbox triage</td><td>Analyst</td><td class="mono">*/30 8-18 * * *</td><td>20 Dec 10:30</td><td><span class="badge b-ok">OK</span> 10:00</td><td>autostart</td></tr>
-      <tr><td>Skill lesson extraction</td><td>Analyst</td><td class="mono">30 23 * * *</td><td>20 Dec 23:30</td><td><span class="badge b-ok">OK</span> 19 Dec 23:30</td><td>autostart</td></tr>
-      <tr><td>Atlas comparison</td><td>Analyst</td><td class="mono">0 9 * * *</td><td>21 Dec 09:00</td><td><span class="badge b-ok">OK</span> 20 Dec 09:00</td><td>manual launch</td></tr>
-      <tr><td>Old changelog watch</td><td>Reviewer</td><td class="mono">0 6 * * *</td><td class="muted">—</td><td><span class="badge">Disabled by owner</span></td><td>off</td></tr>
+      <tr><th>Schedule</th><th>Agent</th><th>Cron</th><th>Next run</th><th>Last result</th><th>Target</th></tr>
+      <tr id="daily"><td><a href="12-schedules.html"><b>Daily comparison</b></a></td><td>Analyst</td><td class="mono">0 7 * * *</td><td>21 Dec 07:00 UTC</td><td><span class="badge b-ok">OK</span> 20 Dec 07:00</td><td>card · manual start</td></tr>
+      <tr><td>Weekly report</td><td>Reviewer</td><td class="mono">0 8 * * 2</td><td>22 Dec 08:00</td><td><span class="badge b-ok">OK</span> 15 Dec 08:00</td><td>job</td></tr>
+      <tr><td>Inbox triage</td><td>Analyst</td><td class="mono">*/30 8-18 * * *</td><td>20 Dec 10:30</td><td><span class="badge b-ok">OK</span> 10:00</td><td>job</td></tr>
+      <tr><td>Skill lesson extraction</td><td>Analyst</td><td class="mono">30 23 * * *</td><td>20 Dec 23:30</td><td><span class="badge b-ok">OK</span> 19 Dec 23:30</td><td>job</td></tr>
+      <tr><td>Atlas comparison</td><td>Analyst</td><td class="mono">0 9 * * *</td><td>21 Dec 09:00</td><td><span class="badge b-ok">OK</span> 20 Dec 09:00</td><td>card · manual start</td></tr>
+      <tr><td>Old changelog watch</td><td>Reviewer</td><td class="mono">0 6 * * *</td><td class="muted">—</td><td><span class="badge">Disabled by owner</span></td><td>job · off</td></tr>
     </table>
-    <div class="note"><a href="#daily-detail">Schedule detail</a> · timezone UTC · grant <span class="mono">analyst-offline</span>. The occurrence creates card <a href="22-planner.html">Compare runs</a>; it does not start <a href="24-workspace.html">Atlas</a>.</div>
+    <div class="note"><a href="12-schedules.html">Schedule detail</a> · timezone UTC · grant <span class="mono">analyst-offline</span>. The occurrence creates card <a href="22-planner.html#compare-runs">Compare runs</a>; it does not start <a href="24-workspace.html#atlas">Atlas</a>.</div>
   </div>
   <div class="grid g21" style="margin-top:16px">
     <div class="card">
       <h2>Run history · Daily comparison</h2>
       <table>
         <tr><th>Run</th><th>State</th><th>Card</th><th>Result</th></tr>
-        <tr><td>20 Dec 07:00</td><td><span class="badge b-ok">ok</span></td><td><a href="22-planner.html">Compare runs</a></td><td>one card · no start</td></tr>
-        <tr><td>19 Dec 07:00</td><td><span class="badge b-ok">ok</span></td><td><a href="22-planner.html">Compare runs</a></td><td>closed · exp_43</td></tr>
+        <tr><td>20 Dec 07:00</td><td><span class="badge b-ok">ok</span></td><td><a href="22-planner.html#compare-runs">Compare runs</a></td><td>one card · no start</td></tr>
+        <tr><td>19 Dec 07:00</td><td><span class="badge b-ok">ok</span></td><td>Compare runs</td><td>closed · exp_43</td></tr>
         <tr><td>18 Dec 07:00</td><td><span class="badge b-warn">skipped</span></td><td class="muted">—</td><td>IdP unreachable · skipped after 6 h</td></tr>
         <tr><td>17 Dec 07:00</td><td><span class="badge b-ok">ok</span></td><td>Compare runs</td><td>closed · exp_42</td></tr>
       </table>
@@ -66,23 +66,23 @@
     </div>
     <div class="stack">
       <div class="card">
-        <h2>Autostart and dedupe</h2>
+        <h2>Daily comparison · retries</h2>
         <div class="kv">
-          <div>Autostart</div><div>without open chat</div>
+          <div>Card creation</div><div>without open chat</div>
           <div>Retry</div><div>backoff 1, 2, 4… min</div>
           <div>Skip</div><div>after 6 h · no card</div>
           <div>History</div><div>30 days · filterable</div>
         </div>
       </div>
       <div class="card">
-        <h2 id="daily-detail">Daily comparison detail</h2>
+        <h2 class="selected">Selected schedule</h2>
         <div class="kv">
           <div>Timezone</div><div>UTC</div>
           <div>Grant</div><div class="mono">analyst-offline</div>
-          <div>Action</div><div>creates card only</div>
+          <div>Action</div><div>card · no direct job</div>
           <div>Dedupe</div><div class="mono">sch_07 + 20 Dec 07:00Z</div>
           <div>Detail</div><div><a href="12-schedules.html">Schedule detail</a></div>
-          <div>Card</div><div><a href="22-planner.html">Compare runs · P1</a></div>
+          <div>Card</div><div><a href="22-planner.html#compare-runs">Compare runs · P1</a></div>
         </div>
       </div>
     </div>

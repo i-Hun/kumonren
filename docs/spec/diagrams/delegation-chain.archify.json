@@ -106,7 +106,7 @@
    "type": "security",
    "label": "Hop 2 check",
    "sublabel": "R(U) ∩ R1 ∩ R(C)",
-   "tag": "never wider than R1"
+   "tag": "return within R2 only"
   },
   {
    "id": "sa",
@@ -226,7 +226,7 @@
    "items": [
     "R1 = R(U) ∩ R(A) ∩ R(B); R2 = R(U) ∩ R1 ∩ R(C)",
     "Intersected for data rows, tools, memory banks and answer audience",
-    "Results return C -> B -> A within audience R2 then R1"
+    "C → B → A: recheck each recipient; never widen R2 to R1"
    ]
   },
   {

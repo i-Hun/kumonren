@@ -41,8 +41,8 @@ be passed for a release whose earlier gate failed.
 
 | Gate | What may happen after it | Blockers that must be closed | Who signs |
 |---|---|---|---|
-| G0 — text acceptance | implementation starts against this specification | B15 provenance table and acceptance lists written | project owner |
-| G1 — release candidate | a release candidate is tagged and published as a pre-release | G0 and B15 build checks; all applicable automated tests of 16.6 green with synthetic pilot inputs; release kit complete (16.5) | release manager |
+| G0 — text acceptance | implementation starts against this specification | AT-B15 text including deletion controls, chapter acceptance lists and explicit §16.3 profile selection; no unresolved contract conflicts | project owner |
+| G1 — release candidate | a release candidate is tagged and published as a pre-release | G0, §3.7 measured pass and B15 build checks; all applicable automated tests of 16.6 green with synthetic pilot inputs; release kit complete (16.5) | release manager |
 | G2 — real data | an installation may receive real users and real company data | G1 and B01–B10 | project owner and security contact of the installing company |
 | G3 — pilot cutover | the pilot team switches from its old hub ([chapter 15](15-pilot-and-rollout.md)) | B12, B13, B14, and G2 | pilot lead |
 | G4 — purchase and expansion | hardware is ordered and waves beyond the pilot start | G3 and B11, with the capacity report from pilot measurements | platform owner |
@@ -52,34 +52,73 @@ The gate record is a file `release/<version>/gates.yaml` in the release reposito
 report links and signer. The admin screen of an installation shows which gates the installed
 release has passed; an installation of a release without G2 shows a banner "not for real data".
 
+### 16.2.1 Build order: compare two Atlas runs
+
+Use this order, not repository creation order. Each row requires the previous pass. Before G0
+only prepare synthetic fixtures and a manual baseline; no product work or real credentials.
+Freeze two reports, their digests, expected deltas, citations, forbidden fields and one allowed
+aggregate. Have an operator time the manual comparison including verification. Before automation
+record a positive time saving target, per-confirmed-task cost ceiling, trial counts and failure
+limits. Missing targets, any unauthorized byte, extra effect, missed delta, invented citation or
+unexplained debit fail the slice. Keep traces, versions and rollback evidence for every row.
+
+| Step | Result and test | Stop and rollback |
+|---|---|---|
+| I1 after owner G0 | One principal, agent, model route and read tool. Hub mediates the two reports; Engine returns cited differences, private draft and audit. Persist with short transactions around inference, never across it. Compare blind against the frozen answer. | On mismatch or missed value target, disable the route and retain manual comparison. |
+| I2 | Interrupt SSE, Stop, kill Engine, change leader and retry by cursor. Distinguish cancellation from a lost reply. One committed answer on success, no duplicate approval, one settlement per attempt or full hold (§10). | On duplicate, gap or released uncertainty, freeze retries and inspect the ledger; return to read-only I1. |
+| I3 | Add a denied second user, revoke the first and test warm search, hints, counts, card, range, SSE, old link and memory after restore. Require §13 head proof and A/B caller isolation (§6). | Any leak or missing proof closes admission. Destroy warm pods, isolate restored copies and repeat with fresh fixtures. |
+| I4 | One `once` approval for the aggregate digest only. Separate synthetic recipient and database; lose the request or reply around commit, revoke, fail over, restore before intent. Count sends, effects and probes there. Require AT-B06/B09/B14 below. | On unknown block unsafe retry and new keys. Isolate sender, retain evidence and reconcile manually; never undo by sending again. |
+| I5 | Two concurrent agents and same-agent queue; schedule to card versus job, Planner start race, Workspace and Team board. Run WS-01–12 including denied controls and cross-user residue tests. | On duplicate start or wrong viewer/payer, suspend triggers, drain safely and revert to the last isolated scenario. |
+| I6 → G1 | Complete remaining v1 journeys including delegation, memory, compute, channels and install. Run §3.7, §16.6, automated B rows and §18 mixed-version/rollback on pinned builds. | Missing evidence or regression blocks tagging. Revert compatible pins and repeat affected tests twice. |
+| G2 → G3 | After signed G2 only, controlled onboarding; rehearse cutover under §15 with one sender, rollback inventory and fresh checks before G3. | On a §15 stop, fence both sides; restore the old sender only after reconciliation and explicit clearance. |
+| G4 → G5 | After G3 measure four weeks, repeat sizing, value and fault tests, then obtain G4 before expansion. Require independent installs and upgrade/rollback for GA. | On capacity or value miss halt waves; on install or rollback failure withhold stable, keep the last supported set. |
+
+At every step compare confirmed quality and total verified user time with the baseline. Charge
+model, compute, storage, traffic, failed attempts and operator time over **confirmed** tasks;
+zero confirmations is a failure. Report incomplete fraction and operator minutes separately.
+For I4 compare manual reconciliation with an authorized receipt lookup on independent copies,
+identical inputs and limits, alternating order. Stratify normal, lost reply, revoked and PITR;
+never weight injected faults as production prevalence. Full revocation must stop both arms.
+Report `needs_human` and probe availability per top five tools in pilot. Keep manual resolution
+unless observed frequency and savings cover automation and support without safety regression.
+No unsafe retry control. Recheck cost and time at pilot scale before expansion.
+
 ## 16.3 Independent install scenarios
 
 An independent installer is a person who did not write the chart or the installer and who gets only
-the published documentation and the bundle. Each scenario is run on a clean environment; the
+the versioned documentation and selected kit. Each scenario is run on a clean environment; the
 installer records every point where they needed help, and every such point becomes a documentation
 or installer fix before G5.
 
 | ID | Scenario | Environment | Rights of the installer | Pass criterion |
 |---|---|---|---|---|
-| IS-01 | Clean namespace, company services | Kubernetes, external PostgreSQL and S3, company OIDC, offline bundle | namespace `admin` RoleBinding only, after the printed cluster-admin step | the test of [chapter 12](12-installation.md#1214-test-on-a-clean-namespace-without-cluster-admin) passes; first user admitted; no help needed |
+| IS-01 | Clean namespace, company services | Kubernetes, external PostgreSQL and S3, company OIDC, profile kit | namespace `admin` RoleBinding only, after the printed cluster-admin step | the test of [chapter 12](12-installation.md#1214-test-on-a-clean-namespace-without-cluster-admin) passes; first user admitted; no help needed |
 | IS-02 | Pilot options | Kubernetes, bundled Keycloak, bundled CloudNativePG and SeaweedFS, Mattermost | as IS-01 plus the operator step for CloudNativePG | no preflight contact with bundled endpoints; postflight incl. `PO-KC-01` and `PO-MM-01` pass; first agent answers in Mattermost |
 | IS-03 | HA stand | two hub replicas (leader and standby; more than two is rejected in v1, [chapter 12](12-installation.md#125-helm-values-reference)), PostgreSQL with a synchronous standby, versioned object store, two agent node pools | as IS-01 | postflight passes; leader failover test of [chapter 4](04-planes-and-contracts.md#4115-failover-sequence) passes on the installed stand |
-| IS-04 | Air-gapped | no outbound connection at all, company CA, local registry mirror | as IS-01 | bundle verified with cosign offline; embeddings and reranker load from local files; `PO-OUT-01` zero attempts |
+| IS-04 | Air-gapped | no traffic beyond the installation boundary, company CA, local registry mirror | as IS-01 | bundle verified with cosign offline; embeddings and reranker load from local files; `PO-OUT-01` zero undeclared attempts |
 | IS-05 | Single node | Docker Compose profile `trial` on one machine | local user | first result within 15 minutes of starting the download; the trial banner is shown; nothing in the profile claims production readiness |
 | IS-06 | Helm only | as IS-01 using the chart client check (12.6), then `helm upgrade --install` and `POST /api/v1/admin/checks:run` | as IS-01 | report codes, order and results identical to IS-01 |
 | IS-06a | Identity split | repeat IS-01/02/06 with unprivileged default SA | remove installer Job creation, then separately remove probe report patch | each fails before release workloads; identify subject, namespace, resource and verb; no credential copied to the Job |
 | IS-07 | Negative installs | variants of [chapter 12](12-installation.md#1214-test-on-a-clean-namespace-without-cluster-admin) item 5 | as IS-01 | each variant stops with its documented error code before creating the affected objects |
-| IS-08 | Restore elsewhere | new cluster, only the values file and `backup.target` | as IS-01 plus §13.8.1 secrets, KMS unwrap and scoped hub recovery identities | `kumoren restore` and the drill of [chapter 13](13-operations-and-recovery.md#139-isolated-restore-drill) pass; measured RPO and RTO recorded |
+| IS-08 | Restore elsewhere | new cluster, signed values, backup, independent current head, replay evidence and §13 prerequisites | as IS-01 plus §13.8.1 secrets, KMS unwrap and scoped hub recovery identities | `kumoren restore` and the drill of [chapter 13](13-operations-and-recovery.md#139-isolated-restore-drill) pass; measured RPO and RTO recorded |
 
-Rules:
+**Profile matrix (normative).** Record the signed profile list, candidate digests, stand,
+installer identity, flows and every result separately. Standard is mandatory. An absent offline
+claim is `not offered`, never a pass. Adding a claim requires the full independent run even on a patch.
 
-1. IS-01, IS-03, IS-04 and IS-08 are run by at least one installer from outside the project's core
-   maintainers for every major release, and by CI on Kind (IS-01, IS-02, IS-05, IS-06, IS-07) for
-   every release candidate.
-2. The installer uses only the published documentation of the release under test; links to
-   unpublished pages count as a failure.
-3. The installer's notes (time per step, help needed, errors seen) are part of the G5 report.
-4. A scenario is not passed by a maintainer running it "the way the installer would".
+| Profile | Every candidate before G1 | Independent evidence for G5 | Sources and egress |
+|---|---|---|---|
+| `standard` | IS-01 online, 02, 03, 05, 06, 06a, 07, 08 | same set | signed standard kit (§12.10); declared installer/node sources only, no added runtime rights |
+| `offline` (additional claim) | repeat 01 locally, 02, 03, 06, 06a, 07, 08 inside the boundary; add IS-04 | same offline set | signed §12.10 archive in addition; all dependencies local; no internet, including at startup, upgrade or rollback |
+
+Use CI with clean namespaces and real HA/restore stands where required. For each major an
+outside installer runs every applicable scenario without coaching; for minor/patch reuse only
+unchanged scenarios from that major with a signed impact comparison. Repeat changed paths and
+record time, errors and fixes. Never substitute a maintainer run. IS-05 is a standard trial only.
+For both profiles enforce §11.9 and PO-OUT-01, including denied attempts. Test missing artifacts,
+wrong signature, mixed digests, direct DNS and telemetry; require rejection, no fallback and
+no admission. Run §18 N/N−1 and rollback with the selected kit. A failed claim blocks that
+candidate; removing it requires a new manifest, docs and rerun, not a waiver.
 
 ## 16.4 Release criteria
 
@@ -104,7 +143,7 @@ breaking change in API v1 is a new major version of the contract, not of the rel
 | Scale tests `TP-SC-03`…`08` | — | green | green |
 | Upgrade from `R−1` with data, then rollback to `R−1` | green | green | green |
 | Isolated restore drill | — | green | green, on the release candidate and on the previous major's backup |
-| Independent install scenarios 16.3 | CI subset | CI subset | full, by an outside installer |
+| Independent install scenarios 16.3 | candidate set | candidate set | full, by an outside installer |
 | Licence scan and clean build without closed packages ([chapter 3](03-components.md#35-licence-policy-and-supply-chain)) | green | green | green |
 | Vulnerability scan | no unreviewed critical or high finding | same | same |
 | Release kit 16.5 complete and signed | yes | yes | yes |
@@ -130,7 +169,7 @@ decision `TP-SC-09`). The release notes repeat them.
 
 ## 16.5 OSS release kit
 
-Every release publishes the same kit. The kit is complete or the release is not published.
+Every release publishes the standard kit. All offline archive requirements below apply only to the additional §16.3 claim. The kit is complete or the release is not published.
 
 ### 16.5.1 Licence and NOTICE
 
@@ -140,7 +179,7 @@ Every release publishes the same kit. The kit is complete or the release is not 
 | `NOTICE` | the project copyright line; attributions required by Apache-2.0 dependencies that ship a NOTICE; a list of bundled third-party components with licence and URL, generated from the SBOM and checked by CI against the provenance table of [chapter 3](03-components.md#32-full-provenance-table) |
 | `LICENSES/` | the full text of every licence that appears in shipped code (REUSE layout) |
 | File headers | SPDX identifier `Apache-2.0` and the project copyright in every source file; CI fails on a file without a header or with a foreign copyright header in an idea-derived module |
-| Model files | each bundled embedding and reranker file is listed with URL, licence and digest in the release manifest; files whose licence forbids redistribution are not bundled, and the bundle documents how to fetch them |
+| Model files | each bundled embedding and reranker file is listed with URL, licence and digest in the release manifest; files whose licence forbids redistribution are not bundled, and must have a licensed local replacement for offline or that claim fails |
 | Credits | `docs/references.md` lists every idea source with URL, licence and what was borrowed (provenance mode `idea`) |
 
 There is no enterprise edition, no licence key and no closed component; a feature that would need
@@ -193,7 +232,7 @@ the version that is installed.
 ### 16.5.5 Publication
 
 A release is published only after G1, in this order: images and chart pushed by digest, SBOM and
-provenance attached, signatures verified from a clean machine, offline bundle built and verified,
+provenance attached, signatures verified from a clean machine, claimed archive reverified against the staged G1 digest,
 documentation published, release notes published, tag pushed. A failure at any step stops
 publication; nothing already pushed is marked as a release until the last step succeeds.
 
@@ -208,8 +247,8 @@ Vue/Nuxt/Pinia against the Wisp/Mist HTTP and SSE contract.
 Require the compiler diagnostics and positive controls of `TP-STK-08`…`10` for each Gleam build.
 Also require `TP-STK-11`…`12` and `TP-Q-09`…`10` on the real OTP supervision tree, Oban OSS and
 PostgreSQL. Archive typed decode failures, restart and stream traces, rollback/commit evidence,
-retry counts and stale-epoch denials. The three-day measurements in `gleam-probe.md` and
-`oban-probe.md` do not waive these gates. A green compiler is not evidence of runtime safety.
+retry counts and stale-epoch denials. The earlier probe runs in `gleam-probe.md` and
+`oban-probe.md` neither satisfy the five §3.7 measurements nor waive these gates. A green compiler is not evidence of runtime safety.
 
 For initial v1, G1 uses versioned synthetic workspace sizes and turn rates and tests the
 pilot report collector on fixtures. These are not pilot observations. G2 permits controlled
@@ -254,7 +293,7 @@ passes on the release candidate. "Gate" is the gate of 16.2 at which the row mus
 | B12 | clean install depended on services not yet installed | [12.4](12-installation.md#124-cluster-admin-step-once-before-the-install), [12.6](12-installation.md#126-preflight-external-before-install), [12.7](12-installation.md#127-postflight-in-cluster-after-install), [12.14](12-installation.md#1214-test-on-a-clean-namespace-without-cluster-admin) | [0032](../adr/0032-install-checks-split-oidc-default.md) | `AT-B12` = IS-01, IS-06, IS-07: clean namespace install without cluster-admin; no in-cluster check in preflight; identical CLI and Helm reports; IS-02 checks bundled probes after provisioning and rejects split hub/Oban databases; require the role and version probes below | G3 |
 | B13 | pilot without cutover risked double sending | [15.3](15-pilot-and-rollout.md#153-inventory)–[15.7](15-pilot-and-rollout.md#157-stop-and-rollback) | [0033](../adr/0033-pilot-cutover-and-rollback.md) | `AT-B13`: acceptance items 1–10 of [15.11](15-pilot-and-rollout.md#1511-acceptance): rehearsal with zero egress, double-replayed events answered once, no interval with two senders, rollback rehearsed with a complete performed-action list | G3 |
 | B14 | approval scope ambiguous | [5.9](05-identity-and-security.md#59-approvals), [5.10](05-identity-and-security.md#510-managed-grants-always) | [0034](../adr/0034-approval-card-and-scopes.md) | `AT-B14`: the same card in web and Mattermost; `TP-AC-06` a changed argument gives `approval_stale`; `always` only as a managed grant with a second person; approval is never task acceptance; supersede pending v1 with changed SQL v2, replay both old buttons: `approval_stale`, zero executions; only one current answer wins; repeat the retry matrix below on both surfaces | G3 |
-| B15 | no verifiable borrowing boundary | [3.1](03-components.md#31-provenance-modes), [3.2](03-components.md#32-full-provenance-table), [3.5](03-components.md#35-licence-policy-and-supply-chain) | [0035](../adr/0035-provenance-modes.md) | `AT-B15`: every component row has mode, URL and licence; CI similarity and header checks pass on idea-derived modules; clean build without closed packages; NOTICE matches the SBOM (16.5.1) | G0 text; G1 build |
+| B15 | no verifiable borrowing boundary | [3.1](03-components.md#31-provenance-modes), [3.2](03-components.md#32-full-provenance-table), [3.5](03-components.md#35-licence-policy-and-supply-chain) | [0035](../adr/0035-provenance-modes.md) | `AT-B15`: §3.2.1 bidirectional inventory and deletion controls pass; every component row has mode, source and licence; CI similarity and header checks pass on idea-derived modules; clean build without closed packages; NOTICE matches the SBOM (16.5.1) | G0 text; G1 build |
 
 **AT-B04 — mixed snapshot.** Save an ordinary session and one with a protected team source
 in the same signed generation, with distinct canaries in history, summary and derived files.
@@ -289,7 +328,7 @@ operation, revoked rights, expired key guarantee and exhausted retry budget must
 additional sends**. Repeat with an existing session grant and a managed grant: revalidate each
 live grant and authorize every eligible retry, without asking again while it covers the exact
 request. Expire or revoke each before retry and require no dispatch. Verify the same accounting
-after restore, including a PITR image predating consumption.
+after restore **only after** §13 clearance; before clearance even a new approval permits zero sends. Include PITR before intent, consumption and claim.
 
 **AT-B09 and AT-B12 — storage authority.** Exercise external S3 in preflight and the bundled
 store only after provisioning. On a unique test prefix require `PF-S3-01…03`: two distinct
@@ -315,6 +354,15 @@ Rules for the matrix:
 2. A change that touches a section listed in the "Closed in" column reruns that row's test even in
    a patch release.
 3. When a later review adds a blocker, it gets a row here before it gets a fix.
+
+**Mandatory fault extensions.** AT-B03/05 include §6 warm caller substitution and a disabled
+team shell. AT-B06/14 use an independent receiver DB, the §4.14 claim boundary and §9 probe ×
+viewer matrix; freeze before/after claim and at receiver commit. Include the PG16 watchdog loss
+case. AT-B09 includes DR-JR-01/02, DR-Q-02 and DR-HS-01 (§13): a valid old prefix, missing
+intent or gap cannot clear quarantine. AT-B10 retains the maximum on unknown billing even at
+rollover. AT-B12 requires candidate monitoring and CNI evidence. AT-B13 tests each §15 stop
+independently of ticket creation. AT-B14 races decisions from `pending` only. These are future
+product tests, not results of reviewing the text or running local probes.
 
 ## 16.8 Release report
 
@@ -344,11 +392,11 @@ digests; the vulnerability assessments; and the open items with owners.
 3. Each row of 16.7 has an automated test identifier present in the acceptance runner, and the
    release report lists its result.
 4. Every image and the chart verify with cosign against the published key, online and offline.
-5. Every image has SPDX and CycloneDX SBOMs attached as signed attestations; the offline bundle
+5. Every image has SPDX and CycloneDX SBOMs attached as signed attestations; any claimed offline bundle
    contains them.
 6. `NOTICE` and `LICENSES/` match the SBOM's licence set; CI fails when they diverge.
 7. A clean build from the public repositories without access to private registries succeeds.
-8. IS-01 and IS-04 have been completed by an installer outside the core maintainers for the
+8. All applicable §16.3 scenarios have been completed by an installer outside the core maintainers for the
    current major, with notes in the release report.
 9. Upgrade from `R−1` with data and rollback to `R−1` pass for the release candidate.
 10. The documentation set of 16.5.4 is published for the version, and the admin screen links to it.

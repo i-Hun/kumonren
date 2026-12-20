@@ -1,5 +1,7 @@
 # ADR-0019: External review of the December design: v1 scope cuts, guards, and the rejected stateless chat agent
 
+> Post-probe amendment to `5d6d9df`: §4 and §10 distinguish a busy notice from a final error. No blind model retries.
+
 Status: proposed (20 December 2026).
 
 ## Context
@@ -32,7 +34,7 @@ All added to architecture section 1.12:
 - truncation of MCP tool output in the MCP hub (default 16 KB to the model, the
   full result stored as an artifact the agent can page through);
 - per-turn fuse on tokens and money at the model gateway, besides daily quotas;
-- 429/`Retry-After` shaping at the model gateway: queue with a bounded wait,
+- proven non-billable 429/`Retry-After` shaping at the model gateway: queue with a bounded wait,
   then a clear message in the UI ("model busy, retrying in N s");
 - turn timeout (default 15 minutes of model and tool time, jobs excluded),
   a reaper for turns without heartbeat, and "Force reset session" in the UI;

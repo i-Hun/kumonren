@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Schedules · Kumoren</title>
+<title>Daily comparison · Kumoren</title>
 <link rel="stylesheet" href="kumoren.css">
 </head>
 <body>
@@ -13,66 +13,57 @@
   <a href="02-home.html">Home</a>
   <a href="03-chat.html">Chat</a>
   <a href="06-agents.html">Agents</a>
-  <a href="09-board.html">Tasks</a>
-  <a href="12-schedules.html" class="on">Schedules</a>
+  <a href="23-schedules.html" class="on">Schedules</a>
   <a href="13-memory.html">Memory</a>
   <a href="15-knowledge.html">Knowledge</a>
   <a href="16-skills.html">Skills</a>
   <a href="17-mcp.html">Connections</a>
+  <h6>Workspace</h6>
+  <a href="22-planner.html">Agent Planner</a>
+  <a href="24-workspace.html">Kumoren Workspace</a>
+  <a href="09-board.html">Team board</a>
   <h6>Team</h6>
   <a href="07-team.html">Team settings</a>
   <a href="18-quotas.html">Quotas &amp; cost</a>
 </aside>
 <main class="main">
-  <div class="crumb">ml-platform / Home / Schedules</div>
+  <div class="crumb">ml-platform / Home / <a href="23-schedules.html#daily">Schedules</a> / Analyst</div>
   <div class="top">
-    <h1>Schedules and offline grants</h1>
+    <h1>Daily comparison</h1>
     <div class="who">Ana Ivanova · ml-platform · member</div>
   </div>
   <div class="grid g21">
     <div class="card">
-      <h2>Schedules</h2>
+      <div class="row"><h2>Analyst · sch_07</h2><span class="badge b-ok">Enabled</span></div>
+      <div class="kv">
+        <div>Cron</div><div class="mono">0 7 * * * · UTC</div>
+        <div>Next run</div><div>21 Dec 07:00 UTC</div>
+        <div>target.kind</div><div><b>card</b> · create only · manual start</div>
+        <div>Offline grant</div><div class="mono">analyst-offline</div>
+        <div>Latest card</div><div><a href="22-planner.html#compare-runs">Compare runs</a> · P1</div>
+      </div>
+      <h3>Occurrence history · UTC</h3>
       <table>
-        <tr><th>Name</th><th>Cron</th><th>Next run</th><th>Last result</th></tr>
-        <tr>
-          <td>Morning digest</td><td class="mono">0 7 * * *</td><td>21 Dec 07:00</td>
-          <td><span class="badge b-warn">Deferred 07:00 · IdP unreachable</span></td>
-        </tr>
-        <tr>
-          <td>Weekly eval report</td><td class="mono">0 9 * * 2</td><td>22 Dec 09:00</td>
-          <td><span class="badge b-ok">ok 15 Dec · artifact 212 KB</span></td>
-        </tr>
-        <tr>
-          <td>Memory compaction</td><td class="mono">0 3 * * *</td><td>21 Dec 03:00</td>
-          <td><span class="badge b-ok">ok today · 12 facts merged</span></td>
-        </tr>
-        <tr>
-          <td>Inbox triage</td><td class="mono">*/30 8-18 * * *</td><td>20 Dec 10:30</td>
-          <td><span class="badge b-info">running since 10:00</span></td>
-        </tr>
-        <tr>
-          <td>Old changelog watch</td><td class="mono">0 6 * * *</td><td class="muted">—</td>
-          <td><span class="badge">Disabled by owner</span></td>
-        </tr>
+        <tr><th>Scheduled</th><th>Outcome</th><th>Effect</th></tr>
+        <tr><td>20 Dec 07:00</td><td>Created</td><td>One card · no job or session</td></tr>
+        <tr><td>19 Dec 07:00</td><td>Created</td><td>Card closed · exp_43</td></tr>
+        <tr><td>18 Dec 07:00</td><td>Skipped</td><td>IdP unavailable for 6 h · no card</td></tr>
       </table>
-      <div class="note">Deferred runs retry with backoff 1, 2, 4… min and are skipped after 6 h. A cancelled schedule stays off until re-enabled.</div>
+      <div class="note">Retries use sch_07 and the intended occurrence instant. A replay finds the same card.</div>
       <div class="inline" style="margin-top:10px">
-        <a class="btn primary sm" href="#">New schedule</a>
-        <a class="btn sm" href="#">Run now</a>
+        <a class="btn primary sm" href="23-schedules.html#daily">Back to all schedules</a>
         <a class="btn sm" href="#">Disable</a>
-        <a class="btn sm" href="#">Re-enable</a>
       </div>
     </div>
     <div class="stack">
       <div class="card">
-        <h2>Offline grants</h2>
-        <p class="muted">Narrow grants usable without a browser session; the hub must verify IdP status before each start.</p>
-        <table>
-          <tr><th>Scope</th><th>Issued</th><th>Expires</th><th></th></tr>
-          <tr><td class="mono">gitlab read_api</td><td>18 Dec 09:12</td><td>25 Dec 09:12</td><td><a class="btn sm" href="#">Revoke</a></td></tr>
-          <tr><td class="mono">sql dbt_prod read</td><td>19 Dec 14:20</td><td>22 Dec 14:20</td><td><a class="btn sm" href="#">Revoke</a></td></tr>
-          <tr><td class="mono">knowledge ml-platform read</td><td>20 Dec 08:00</td><td>27 Dec 08:00</td><td><a class="btn sm" href="#">Revoke</a></td></tr>
-        </table>
+        <h2>Offline grant · analyst-offline</h2>
+        <p>Analyst · create a private Planner card only. The Hub checks IdP status before each attempt.</p>
+        <div class="kv">
+          <div>Issued</div><div>18 Dec 09:12 UTC</div>
+          <div>Expires</div><div>25 Dec 09:12 UTC</div>
+        </div>
+        <div class="inline" style="margin-top:8px"><a class="btn sm" href="#">Revoke</a></div>
         <div class="note">Offline grants default to 7 days (max 30). Writes require offline_write_allowed. Account disable revokes grants.</div>
         <div class="inline" style="margin-top:8px"><a class="btn sm" href="#">Issue offline grant</a></div>
       </div>
@@ -84,11 +75,11 @@
     </div>
   </div>
   <div class="state-strip">
-    <div class="card"><b>Loading</b>Loading schedules and grant expiry…</div>
-    <div class="card"><b>Empty</b>No schedules — create one to run your agent on a timer.</div>
+    <div class="card"><b>Loading</b>Loading schedule and grant expiry…</div>
+    <div class="card"><b>Empty</b>No occurrences yet.</div>
     <div class="card"><b>Denied</b>403 — offline grants for finance-ops tools come only from that team's steward or admin.</div>
-    <div class="card"><b>Error</b>Scheduler missed a tick during hub failover; digest deferred to 08:00.</div>
-    <div class="card"><b>Recovery</b>IdP reachable again at 07:40; the deferred digest started 07:43, 43 min late.</div>
+    <div class="card"><b>Error</b>Scheduler missed a tick during hub failover; occurrence deferred.</div>
+    <div class="card"><b>Recovery</b>IdP reachable again at 07:40; one card created at 07:43, 43 min late.</div>
   </div>
 </main>
 </div>

@@ -23,7 +23,7 @@ are inspired by the [author's notes](https://t.me/robofuture/192) on the
 [workflow](https://youtu.be/Cr7MtQMvYZY), the [earlier notes](https://t.me/robofuture/184)
 and [crew template](https://github.com/Rai220/crew_template). The contracts below are Kumoren's.
 
-The filesystem workspace (`/work`), its [snapshots](06-hermes-lifecycle.md) and an assignee's
+The filesystem workspace (`/work`), its [snapshots](06-hermes-lifecycle.md) and a personal agent's
 `/work/tasks/<task_number>` directory are not Workspace projects. Adding an agent to a project
 neither mounts a directory nor shares a conversation, credential or memory bank.
 
@@ -85,7 +85,9 @@ announced status changes under [chapter 17](17-web-ui.md).
 1. **Schedules** ([HTML](mockups/23-schedules.html) · [PNG](mockups/23-schedules.png)). Filter by
    Analyst, open **Daily comparison**, inspect its timezone, grant, next fire and history. With
    chat closed, the checked cron occurrence creates one private **Compare runs** card in Analyst's
-   **Agent Planner**. This schedule targets card creation, not a second direct agent run.
+   **Agent Planner**. [§5.8](05-identity-and-security.md#58-offline-grants-and-schedules) owns `target.kind`:
+   `card` with a manual template here, not `job`. Use the occurrence's actual card reference
+   only with fresh card read access. Do not infer the target or link from instruction text.
    Use the schedule ID and intended occurrence instant as the durable deduplication key; a retry
    of that occurrence finds the same card. Apply [background start checks](../adr/0022-background-start-check-and-revocation.md)
    before effects. An unavailable IdP defers work; a revoked grant cannot start it.
@@ -121,12 +123,16 @@ acting principal, agent, source restrictions and audience at use and delivery, i
 reconnect. On loss of access, end affected subscriptions, clear protected views and apply
 [revocation and continuation rules](05-identity-and-security.md). No browser-to-pod control path.
 
-**One intent, one effect.** Bind each mutation key to the actor, action, target and payload;
+**One durable claim per card run.** Bind each mutation key to the actor, action, target and payload;
 check the expected revision. Serialize a Planner claim against the same card run whether the
-caller is automatic or interactive. Persist the winning association before dispatch. Replay returns
+caller is automatic or interactive. Persist the winning association before dispatch. Authorized replay returns
 the original result; a changed payload cannot reuse consent. Use [epoch fencing, operation keys
 and reconciliation](04-planes-and-contracts.md) on failover. A new authorized run is a new intent,
 not a transport retry. A denied or ambiguous launch never silently switches agent, payer or model.
+A Planner claim is not a gateway dispatch claim; neither proves an external effect. On Stop or
+revocation, expose only authorized status of accepted, unresolved actions. Check reconciliation
+reads separately from viewer access (§5.7); withhold continuation, retain the maximum reservation
+for unknown usage (§10) and apply §13 replay holds even if the original record is missing.
 
 **Handoff is data transfer, not delegation.** The user selects a sanitized, immutable, scanned
 artifact. Show source, version/digest, contents, recipient agent and session, effective audience
@@ -172,7 +178,9 @@ show expired, missing and quarantined results distinctly. A retry uses clean job
 
 Apply [rendering rules](17-web-ui.md) to filenames, diffs, logs and previews. Unsupported formats
 get metadata only. An output view is not a tool grant. [ADR-0025](../adr/0025-terminal-file-boundary.md)
-applies unchanged: light model commands run only in `terminal`, with `/work` as shared data;
+applies to eligible personal agents: light commands run only in `terminal`, with `/work` shared
+between containers, never callers. [§6.2](06-hermes-lifecycle.md#62-pod-composition) disables
+team and service shell, background processes and mutable local files. For every agent,
 private `KUMOREN_HOME`, trusted configuration, skills and control sockets remain inaccessible.
 No executable loading from writable paths by the Engine, no link escape and no loopback control
 API. If `terminal` is unavailable, return `terminal_unavailable`, never run in `agent`, the Hub,
@@ -216,14 +224,14 @@ private access. Check Hub records and effective permissions, not just disabled b
 | Test | Exercise and required evidence |
 |---|---|
 | WS-01 Navigation | Enter from Hub, pivot project → agent → project and reopen a waiting session. Same IDs and selection, no new turn. Compare screens 22–24 with the walkthrough; Team board and filesystem are distinct. |
-| WS-02 Scheduling | With chat closed filter accessible crons, inspect history, replay one occurrence across restart. One private card, no direct run. Disable the grant or lose IdP access: no unchecked effect. |
-| WS-03 Planner | Vary priority, unmet dependency, deferral and capacity. Only eligible work auto-starts. Race automatic claim, manual launch, double click and lost reply: one card run and one charge for its execution. Opening Atlas alone starts nothing. |
+| WS-02 Scheduling | With chat closed filter accessible crons, inspect history, replay one occurrence across restart. Use identical text for `card` and `job`: one private card with no direct run or charge versus one job with no card. Lose the ACK after commit, change timezone and fail over; no duplicate. Roll back on queue failure. Reject missing template, mixed or unknown targets. Disable the grant or lose IdP access: no unchecked effect. |
+| WS-03 Planner | Vary priority, unmet dependency, deferral and capacity. Only eligible work auto-starts. Race automatic claim, manual launch, double click and lost reply: one card run and one charge for its execution. Opening Atlas alone starts nothing. Revoke launch authority after creation: no automatic start or charge. |
 | WS-04 Parallelism | Confirm Analyst and Reviewer independently; observe overlapping work and separate payer checks. Queue another Analyst session: no simultaneous Analyst turns. Deny the second launch: the first remains intact. |
 | WS-05 Steering | Surface a wait once, reconnect across an event gap, submit a correction twice and race a stale approval. One acknowledged input on the intended session, no implicit approval. Verify keyboard access, offline controls and empty states. |
 | WS-06 Stop | Stop queued work, an active turn and a waiting job; race finish with cancellation. Check real terminal outcome, no resumed work from a late event, no duplicate settlement and no interruption to the other session. |
 | WS-07 Handoff | Deliver an approved aggregate once. Substitute a digest, recipient or revoked source, replay after failover and try an agent-initiated launch. No unauthorized delivery, new turn or asynchronous call. Run `AT-B02` separately. |
-| WS-08 Privacy | Attempt control as observer and direct reads as an unrelated member. Revoke access mid-stream. No leaked rows, counts, snippets, cached detail or downloads. Publish only the approved summary; no Planner link, automatic execution or inherited approval. |
-| WS-09 Isolation | Edit the same path in two jobs at one commit. Independent diffs, clean retry, no shared writes. Test link escape, private home, loopback, missing terminal and local/third-party requests: deny with no fallback. |
+| WS-08 Privacy | Attempt control as observer and direct reads as an unrelated member. Revoke access mid-stream. No leaked rows, counts, snippets, cached detail or downloads. Cross probe and display permissions on old links and stream replay. Publish only the approved summary; no Planner link, automatic execution or inherited approval. |
+| WS-09 Isolation | Edit the same path in two jobs at one commit. Independent diffs, clean retry, no shared writes. Test link escape, private home, loopback, missing terminal and local/third-party requests: deny with no fallback. Repeat the warm A→B and restored multi-caller tests of §6; no shell or writable shared state. |
 | WS-10 Outputs | Inspect every format in §19.6 with executable content, secrets, oversized and expired samples. Inert previews or explicit omissions, quarantine enforced, no shell, kernel or browser session. |
 | WS-11 Learning | Compare experiments, submit a restricted draft and a failing eval, then publish a clean passing version. Verify digest binding, team resolution and rollback without private recall. Run the same memory contract with a test adapter instead of Hindsight. |
 | WS-12 Audit | Reconstruct the occurrence, both launches, correction, denial, handoff, stop and optional publication from restricted audit references. Match job outcomes and costs; check that no private payload entered audit or the shared board. |

@@ -42,3 +42,13 @@ Short records of key decisions. Format: context, decision, rejected alternatives
 | [0036](0036-web-ui-vue-nuxt-pinia.md) | Web UI as a separate SPA (`kumoren-ui`) on Vue 3, Nuxt and Pinia |
 | [0037](0037-repository-boundaries.md) | Repository boundaries, N/N−1 contracts and a release train |
 | [0038](0038-module-contracts.md) | Bounded contexts, vertical slices and replaceable adapters |
+
+## Post-probe amendments
+
+The same record numbers preserve the original decisions. Compare with `5d6d9df` for the
+superseded wording. No release or owner sign-off is implied. In particular:
+
+- 0001/0025 narrow shell use; 0020 keeps memory external behind 0038.
+- 0022/0026/0029/0034 replace local ACK, unconditional send and archive-only recovery assumptions.
+- 0019/0030 replace inferred billing; 0031/0032/0033 separate capacity, admission and cutover.
+- 0035/0037 tie provenance and compatibility to the [release gates](../spec/16-acceptance-and-release.md).

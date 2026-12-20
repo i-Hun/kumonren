@@ -1,5 +1,7 @@
 # ADR-0037: Repository boundaries, N/N−1 contracts and a release train
 
+> Post-probe amendment to `5d6d9df`: §18 owns skew tests; §16.2.1, not repository creation, orders implementation. A restore cannot bypass §13 quarantine.
+
 Status: accepted (20 December 2026)
 
 Closes no review blocker directly. It implements the owner decisions of 20 December 2026: the UI

@@ -43,15 +43,20 @@ three gaps:
    state performs the epoch check.
 6. **Session epoch per agent.** It increments on failover takeover, forced reset, pod replacement
    and suspend. It is carried in the turn token and in a request header.
-7. **Epoch-checked mutations.** Every mutating hub transaction starts with
+7. **Epoch-checked mutations.** Every Hub domain mutation takes
    `SELECT … FOR SHARE` on the leadership row and, where an agent is involved, the agent row. It
-   aborts with `stale_epoch` on mismatch. Every external mutation goes through
+   aborts with `stale_epoch` on mismatch. Before locking, enforce both statement and idle-in-
+   transaction limits plus an independent PostgreSQL 16 backend termination watchdog for total
+   transaction age (§4.12, §11). Fail closed without enforcement. The epoch publisher takes the
+   exclusive lock instead and uses the separate §4.11.2 budget. Every external mutation goes through
    `mutations:authorize`. That call checks the token, both epochs and the principal state, re-runs
    `Authorizer` on current data, and checks the approval binding: `operation_key`, `params_hash`,
    `request_version` and deadline ([ADR-0034](0034-approval-card-and-scopes.md)). It returns a 30 s
    single-use mutation grant bound to the key and hash. Consume `once` atomically on successful
-   authorization, not at send or response. Persist `dispatched` under current fences before
-   attempting I/O; never send on an expired or stale grant.
+   authorization, not at send or response. The online `dispatched` claim commits acceptance,
+   not delivery. Apply the non-renewable send deadline and revocation ordering of §4.14.
+   Only a receiver fence at effect commit can guarantee a strict cutoff; otherwise refuse
+   writes requiring one.
 8. **Operation keys.** Kumoren Engine assigns `opk_…` before the first
    attempt and persists it with the step state and the canonical final arguments digest. A model
    call id alone is not a key, and one effectful call per invocation is the limit.
@@ -60,7 +65,7 @@ three gaps:
 9. **Reconciliation by idempotency class.** On failover, expire old `authorized` grants
    (provably pre-send). Treat `dispatched` without a confirmed outcome as `unknown`, even if a
    crash might have preceded the network write. Move `unknown` to `reconciling`. Confirmed
-   success ends the operation. Probe `reconcilable` read-only; record `not_performed` only
+   success ends the operation. Reauthorize `reconcilable` probes and disclosure separately (§4.14); record `not_performed` only
    with proof. Escalate unresolved probes and `none` to `needs_human`, never blind retry.
    Only verified `keyed` receiver deduplication or `natural` idempotence permits a repeat
    despite uncertainty, with identical subject, target, key and arguments, bounded backoff
@@ -96,12 +101,12 @@ through 4.15.
 
 - Installs behind a transaction-mode pooler need a second, direct database endpoint. The preflight
   and the installation chapter say so, and the error message names the setting.
-- Failover has a bounded gap. New turns are dispatched within about 30 s of losing the leader, and
+- Failover targets new turn dispatch within 30 s (§4.11.5); safety takes precedence. Eligible
   in-flight turns of the old epoch end as `lost` with the attempt marked `interrupted`. A single
   recovery from the last checkpoint happens only after reconciliation gives every operation a known
   final state; an unknown effect waits for reconciliation or a human, and nothing is replayed blind.
-- Every mutation costs one extra round trip from the gateway to the hub, measured in the
-  performance chapter. Reads stay local.
+- External writes require online authorization and a separate dispatch claim. Reconciliation
+  reads require live permission; local token validation alone is insufficient.
 - Tool authors must declare an idempotency class. Undeclared tools are treated as `none`, which
   sends unknown outcomes to a human. This is deliberate friction.
 - Some outcomes need a human decision (`needs_human`). The UI must offer a reconciliation card.
@@ -113,6 +118,9 @@ through 4.15.
 - Chaos test: kill the leader's network for 20 s during a load of 50 agents. There is no instant
   at which both replicas dispatch, and writes by the old leader after the new epoch fail with
   `stale_epoch`.
+- Freeze a PostgreSQL 16 client holding the epoch fence and separately loop short statements.
+  Verify the total lock budget and old commit rejection (§4.17). Pause either side of claim,
+  revoke and switch leaders: no new claim, no replay and no stale effect at a strict receiver.
 - Dropping all `NOTIFY` messages for 5 minutes delays work but loses no mailbox entry, approval
   answer or job event.
 - Drop the connection after an upstream receives a `reconcilable` call and before the answer. The

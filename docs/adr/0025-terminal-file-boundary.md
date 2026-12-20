@@ -1,5 +1,7 @@
 # ADR-0025: Terminal file boundary inside the agent pod
 
+> Post-probe amendment to `5d6d9df`: The layout below is personal only. §6 disables team/service shells and writable sharing, including delegated tasks.
+
 Status: accepted (20 December 2026).
 
 Closes review **B05**: private `KUMOREN_HOME` and trusted packages only in the `agent` container; the

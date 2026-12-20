@@ -7,13 +7,13 @@
   "quality": "showcase",
   "specification": {
     "path": "trust-zones.archify.json",
-    "sha256": "31a0fb3102b160f5d0d57df08b2c33dba6043e7de8963b5abc599776a97cede1",
-    "bytes": 5754
+    "sha256": "7b18699a0614cdb60917fcdf1d5030ee4d8fae905d2555256ab6cea71c32d486",
+    "bytes": 5763
   },
   "artifact": {
     "path": "trust-zones.html",
-    "sha256": "6e8e103a4edba0a7ebdb443ea3208d2ae0878e28b57c9761270afbe3eba096e7",
-    "bytes": 971082
+    "sha256": "5732f0f4c938dfe6711eee654d15cad9bcafde04b29e73e5ad0c38f53b152131",
+    "bytes": 970928
   },
   "gates": {
     "validate": "pass",
@@ -46,7 +46,7 @@
     "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
   },
   "visualReview": "not-requested",
-  "durationMs": 5701,
+  "durationMs": 4861,
   "browserCheck": {
     "requested": true,
     "ran": true
@@ -54,21 +54,14 @@
   "visualReviewRecommendation": {
     "action": "inspect-route-readability",
     "signals": {
-      "resolvedCrossovers": 1
+      "routesOverSuggestedBends": 1
     },
     "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
     "affectedRoutes": {
-      "crossings": [
+      "crossings": [],
+      "detours": [
         {
-          "left": {
-            "id": "agent-hub",
-            "from": "agent",
-            "to": "hub",
-            "label": "Runtime API, pod dials out",
-            "collectionIndex": 4,
-            "artifactIndex": 5
-          },
-          "right": {
+          "relationship": {
             "id": "hub-agent",
             "from": "hub",
             "to": "agent",
@@ -76,18 +69,14 @@
             "collectionIndex": 5,
             "artifactIndex": 6
           },
-          "point": [
-            469,
-            224
-          ],
-          "sharedNode": "agent"
+          "bends": 3,
+          "stretch": 1
         }
       ],
-      "detours": [],
       "truncated": false
     },
     "hints": [
-      "agent → hub and hub → agent cross next to agent: trace both routes near agent and check whether each has room for a separate approach."
+      "hub → agent needs 3 bends: move node hub or agent so they share a row or column with matching centers, or sit diagonally with a clear corner."
     ],
     "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
   }

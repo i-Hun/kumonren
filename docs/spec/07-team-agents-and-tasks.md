@@ -38,12 +38,12 @@ rights they use, and who pays.
 | Belongs to | one user | one team | one team |
 | Accountable owner | the user | the team itself; a required accountable admin contact has no implicit grant | a human named on the agent (B01: owner revoked → agent `suspended` until a new owner is assigned) |
 | Who may start a conversation | the user only | members of the team and principals the team admin grants `agent.call` | nobody interactively by default; schedules, webhooks, task runs and delegated calls |
-| Principal of a turn | the user | the human who sent the input (or who started the run) | the human caller for a delegated call or a run started by a human; the service principal (`act.kind = service_agent`) for its own schedules and webhooks |
-| Rights of a turn | the user's current rights ∩ agent profile | caller's current rights ∩ agent profile | as row above; for its own schedules: service principal grants ∩ owner's current rights |
+| Principal of a turn | the user | the human who sent the input (or who started the run); checked team grant for team schedules | the human caller for a delegated call or a run started by a human; the service principal (`act.kind = service_agent`) for its own schedules and webhooks |
+| Rights of a turn | the user's current rights ∩ agent profile | current caller rights or checked team scope, intersected with agent profile | as row above; for its own schedules: service principal grants ∩ owner's current rights |
 | Memory banks | `u:` of the user, `t:` of the user's teams (read), `o:`/`o-pages` | `ta:` keyed by caller context, `t:` of its team (read), `o-pages` | same as team agent |
 | May be a delegation **target** | **no** | yes | yes |
 | May be a delegation **caller** | yes | yes | yes |
-| Pays for turns | the user | the human principal of the turn | the human principal; the team budget for the service principal's own runs |
+| Pays for turns | the user | the human principal of the turn; team budget for team schedules | the human principal; the team budget for the service principal's own runs |
 | Shown in Mattermost | DM with the bot only | DM, bound channels, mentions | task and schedule notifications; not addressable by mention unless the team admin enables it |
 
 Rules common to team and service agents:
@@ -195,13 +195,13 @@ Rights are a vector of four dimensions. For hop *k* the hub computes
 > R_k = U_now ∩ R_{k−1} ∩ T_k
 
 where U_now is the original caller's **current** rights (re-read at the start of the hop and at
-every heartbeat, so a revocation during the chain takes effect within one heartbeat), R_{k−1} is the
+every heartbeat; new claims and disclosures also check current rights under §5.7), R_{k−1} is the
 already-narrowed rights of the parent hop (R_0 = the root turn's rights), and T_k is what the
 target's profile allows.
 
 | Dimension | Content | Intersection rule | If it cannot be narrowed |
 |---|---|---|---|
-| Tools | set of (MCP server, tool, scope) and terminal mode | set intersection by server, tool and scope; approval mode takes the stricter of the two | tool removed from the hop |
+| Tools | set of (MCP server, tool, scope) and terminal mode (off for team/service targets, §6.2) | set intersection by server, tool and scope; approval mode takes the stricter of the two | tool removed from the hop |
 | Data rows | for every resource-bearing tool: the selector (projects, schemas, prefixes, row filters) | intersection of selectors; the MCP gateway enforces the narrowed selector on every call (the tool must declare a narrowable selector in its registry entry, [chapter 9](09-registry-skills-mcp.md)) | the tool is removed; if the target declares the tool as required, the call is denied with `narrowing_impossible` |
 | Memory | banks and operations (`read`, `retain`, `propose`) | intersection; the target additionally gets a fresh `ta:` scope keyed by (`target`, `chain_id`, original caller) and nothing else private | bank removed |
 | Answer audience | the set of principals who may see the answer | intersection of the parent's audience and the target's allowed audience; the answer travels only back up the chain | deny content delivery (`audience_exceeded`), including to the caller |
@@ -267,8 +267,8 @@ Runtime side, tool `ask_agent(target, question, attachments?, max_cost?, deadlin
 2. Request: `POST /v1/turns/{turn_id}/checkpoints` with `kind: pending_call` and body
    `{target_agent_id, question, attachments: [artifact or snapshot refs], max_cost, deadline_s}`.
    Attachments from `/work` must be saved first (`job_input`-style generation,
-   [chapter 6](06-hermes-lifecycle.md#665-durability-promises)); the hub copies only the referenced
-   paths into the target's call input, not the caller's workspace. Recheck source lineage before every transfer (§8.11); only the hub reads S3.
+   [chapter 6](06-hermes-lifecycle.md#665-durability-promises)); the hub supplies only the referenced
+   paths as immutable, context-bound read-only references into the target's call input, not the caller's workspace. Recheck source lineage before every transfer (§8.11); only the hub reads S3.
 3. The hub, in one transaction: checks epoch and permission, evaluates every rule of 7.4.2–7.4.6,
    writes the checkpoint, `delegation_calls` (state `requested`) and the audit record, reserves budget, and
    enqueues the target turn. A denial returns `403 delegation_denied` with a reason code, writes an
@@ -276,8 +276,8 @@ Runtime side, tool `ask_agent(target, question, attachments?, max_cost?, deadlin
 4. Target turn: `kind: input`, payload = question and attachments, a new session, narrowed
    `turn_token`. The target ends the turn with a final answer (text, optional artifacts with
    audience) or a failure.
-5. Outcome: the hub writes the outcome, settles the cost, cancels anything the target left
-   pending (checkpoints, jobs, background processes), and enqueues exactly one continuation for the
+5. Outcome: the hub writes the outcome, settles known usage (hold the maximum for unknown usage, §10), cancels anything the target left
+   pending (checkpoints, jobs, background processes), and only after resolution and fresh authorization enqueues one continuation for the
    caller's checkpoint (unique on `checkpoint_id`).
 
 Both transitions use the §4.11.4 bridge: parameterized domain SQL and `Oban.insert` in one
@@ -378,8 +378,8 @@ Statuses: `backlog`, `todo` (shown as "Ready"), `in_progress`, `blocked`, `in_re
    it, the owner receives an assignment request and the run cannot start until the owner accepts.
    Runs of a personal agent always use the owner's rights. (Assignment is not delegation; the
    delegation ban on personal targets is not weakened.)
-3. A run of a team or service agent uses the rights of the human who started it. A run started by
-   a trigger uses the accountable owner's rights under an offline grant, after the background start
+3. A run of a team or service agent uses the starter’s rights within the profile and any service owner ceiling. A run started by
+   a board trigger (not a §5.8 schedule) uses the accountable owner's rights under an offline grant, after the background start
    check ([chapter 5](05-identity-and-security.md)); the cost is charged to that human.
 4. Dependencies: a task with an open `blocks` predecessor is shown `blocked` and cannot start a
    run; when the predecessor reaches `done`, the dependent returns to its previous status.
@@ -395,12 +395,14 @@ Statuses: `backlog`, `todo` (shown as "Ready"), `in_progress`, `blocked`, `in_re
 
 ### 7.6.3 Task workspace and artifacts
 
-Each task has a task workspace reference: a directory `/work/tasks/<task_number>` in the
-assignee agent's workspace, saved as a generation at the end of every run (explicit save,
-[chapter 6](06-hermes-lifecycle.md#665-durability-promises)), so a rework run starts from exactly
-the files the reviewer saw. Artifacts attached to a task are immutable objects with SHA-256,
-retention by `artifacts.retention` and the task's ACL (board readers). An artifact upload failure
-leaves the run `succeeded` with the artifact marked "not retained" until a retry succeeds.
+`workspace_ref` pins the run inputs and outputs. Only personal agents may use a directory
+`/work/tasks/<task_number>` saved by explicit generation at run end
+([§6.6.5](06-hermes-lifecycle.md#665-durability-promises)). For team and service agents use
+immutable, caller-scoped artifact references instead (§6.2); no writable task directory, shell
+or background process. Jobs receive only declared inputs in fresh storage. Pin reviewed versions
+for rework. Task artifacts carry SHA-256 and `artifacts.retention`; board access never overrides
+source ACLs or disclosure policy. Check before attaching and again on retrieval. An upload
+failure marks the artifact “not retained”; never substitute live files or a different version.
 
 ![Task board](mockups/09-board.png)
 
@@ -410,12 +412,12 @@ personal board) see and comment; members create and move tasks; agents appear as
 (person or agent with its kind), due date, `blocked by #N` badge, "approval pending" badge when a
 run waits at `pending_approval`, eval gate badge for skill tasks; counters of open tasks and agents
 working. *Actions:* create task, filter, drag to another column (allowed transitions only), open a
-task, open an approval from its badge. *API calls:*
+task, show a badge and open an approval only with current card access. *API calls:*
 `GET /api/v1/boards/{board_id}/tasks?status=&assignee=&after=`,
 `POST /api/v1/boards/{board_id}/tasks`,
 `POST /api/v1/tasks/{task_id}:move` (`status`, `expected_version`),
 `POST /api/v1/tasks/{task_id}/relations`,
-`GET /api/v1/approvals/{approval_id}` (from the badge). Live updates over the UI event socket (topic `team:{id}:tasks`).
+`GET /api/v1/approvals/{approval_id}` (from the badge). Live updates over the UI SSE stream (topic `team:{id}:tasks`).
 *States:* **loading** — "loading tasks and dependency edges"; **empty** — "no tasks on this
 board" with "new task"; **error/denied** — tasks of boards the user cannot read are not listed at
 all, and a direct link returns `403`; when the task API is unavailable the board shows the cached
@@ -427,7 +429,7 @@ dependent card moves back from `blocked` and the change is visible without reloa
 A run starts by assignment to an agent with "start now", by a manual Start, or by a trigger. The
 hub creates a `task_run` and an input turn for the assignee with a payload containing the task
 title, description, acceptance criteria, the latest review reason (if any), the task workspace
-path and the budget. The run follows the turn: `pending_approval`, `pending_job` and
+reference and the budget. The run follows the turn: `pending_approval`, `pending_job` and
 `pending_call` mirror the turn's checkpoints. When the turn ends, the run is `succeeded` or
 `failed`; the agent may set `in_review` itself through `tasks.set_status`, otherwise the hub sets
 `in_review` when a run of an agent assignee succeeds and a reviewer is set.
@@ -443,17 +445,17 @@ never repeats an external action that was already performed.
 1. `POST /api/v1/tasks/{task_id}/reviews/{review_id}:return` with `reason` (required, at least
    one sentence) and `expected_version`. The review becomes `returned`, the run `returned`, the task
    `in_progress`.
-2. The hub starts a **rework run** (unless the reviewer unticks "start rework now") with a payload
+2. Only after current run, input, audience and result checks pass, the hub starts a **rework run** (unless the reviewer unticks "start rework now") with a payload
    that contains the reason, the previous run's final answer and artifacts, and the **list of
    operations already performed** by previous runs with their outcome (`succeeded`, `failed`,
    `unknown`) and their receiver references.
 3. If the rework run calls a tool with an operation that has the same operation key and parameters
-   hash as a performed one, the MCP gateway returns the stored result and does not call the
+   hash as a performed one, the MCP gateway returns only a currently authorized stored result and does not call the
    receiver. Different parameters need a new operation key and, for mutating tools, a new approval.
-   An operation with an `unknown` outcome is reconciled before the rework run receives its payload
+   An operation with an `unknown` outcome or unresolved §13 recovery hold is reconciled before the rework run receives its payload
    ([chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome)).
-4. The rework run starts from the task workspace generation saved at the end of the returned run.
-5. A task may be returned any number of times; each return is a `task_events` entry. After
+4. The rework run starts from the pinned workspace reference saved at the end of the returned run.
+5. A task may be returned repeatedly; each return is a `task_events` entry. After
    `tasks.max_returns` (default 5) the hub requires the accountable owner to reassign or cancel.
 6. Accept: `POST /api/v1/tasks/{task_id}/reviews/{review_id}:accept` (`expected_version`); only the
    reviewer (or the accountable owner if no reviewer is set) may accept. The task becomes `done`.
@@ -478,8 +480,8 @@ or reviewer (owner), open a run's turn or job. *API calls:*
 `POST /api/v1/tasks/{task_id}/comments`,
 `GET /api/v1/artifacts/{artifact_id}`. *States:* **loading** — "reading workspace and run
 history"; **empty** — "no runs yet — assign the task to an agent or start it yourself";
-**error/denied** — a non-reviewer pressing Accept gets `403` with "only the reviewer can accept;
-you may comment"; an artifact upload failure shows "output is in the task workspace but not
+**error/denied** — an unauthorized member pressing Accept gets `403` with "only the reviewer can accept;
+you may comment"; an artifact upload failure shows "output not
 retained"; **recovery** — a run interrupted at a checkpoint is continued from that checkpoint (for
 example `pending_job`) and the artifact appears without a new external action.
 
@@ -497,7 +499,7 @@ because identity, approvals and audit belong to the hub.
 - **Inbound:** the leader hub replica ([chapter 4](04-planes-and-contracts.md#411-hub-leadership-and-sessions))
   holds the bot's WebSocket connection (`/api/v4/websocket`) and receives `posted` events; slash
   commands and interactive button actions arrive as HTTPS POSTs to
-  `/channels/mattermost/commands` and `/channels/mattermost/actions`, verified by the slash-command
+  `/channels/mattermost/commands` and `/api/v1/channels/mattermost/actions`, verified by the slash-command
   token and by an HMAC over the action context signed by the hub.
 - **Catch-up:** after a WebSocket reconnect the adapter reads missed posts with
   `GET /api/v4/channels/{channel_id}/posts?since=` for bound channels and for DM channels active in
@@ -557,18 +559,24 @@ summary, the changes, deadline and scope, and buttons **Approve once**, **Approv
 session** (only if the tool's policy allows `session`), **Deny**, and **Open in browser**. `always`
 is never offered in a messenger; it is a managed grant created in the web UI.
 
-When a button is pressed the hub verifies, in this order: HMAC of the action context; the clicker's
-linked principal; that this principal may answer this card (normally the original caller); the
-card version and parameters hash; the deadline. The first valid answer from any channel wins
-(single row update with `state = 'open'` guard); the other channel's card is updated to "already
-answered by <name> via <channel> at <time>". A click by somebody not allowed gets an ephemeral
-denial and changes nothing. A card that times out is denied and the post is updated.
+Apply [§5.9](05-identity-and-security.md#59-approvals) to both channels. Verify the callback
+HMAC and linked principal. Under the leader epoch, recheck current read and answer rights,
+audience, channel, allowed scope, operation, `request_version`, `params_hash` and Hub deadline.
+The same transaction uses `WHERE state = 'pending'` and the binding and time guards for either
+decision. Only the winner commits audit, any grant and queued work. Return the current outcome
+to an authorized loser (`approval_already_answered`); stale versions get `approval_stale`.
+Expiry sets `expired` and acts as denial, never authorization. A forbidden click gets only an
+ephemeral refusal. For `web_only`, omit answer buttons and refuse callbacks server-side.
+
+Check §5.7 for every post, edit, link and response, including winner details. Withhold the card
+if the whole thread audience cannot see it; use an authorized private channel or web instead.
+Do not rely on editing a delivered message to revoke it.
 
 ### 7.8.4 Outbound reliability
 
 - Every outbound post or edit is an Oban job with an operation key derived from
   (`turn_id`, `seq`) or (`approval_id`, `version`); the post carries the key in its props and the
-  adapter probes for it after an unknown outcome. A missing search hit alone never allows
+  adapter checks independent current probe rights (§5.7) before looking for it after an unknown outcome. A missing search hit alone never allows
   reposting. Require authoritative absence, no late send and fresh authorization under
   [chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome); otherwise stop.
 - Mattermost `429` responses allow bounded, reauthorized retry after `X-Ratelimit-Reset`; a Mattermost outage queues
@@ -629,7 +637,9 @@ Slash commands: `/kumoren link`, `/kumoren agents`, `/kumoren ask <agent> <text>
     result and the per-turn cost; the reviewer then returns the related task for rework, and the
     rework run completes without repeating the external action.
 13. Approving the same card in Mattermost and in the browser at the same time: exactly one answer
-    is recorded; the other channel shows "already answered".
+    is recorded; the authorized loser sees “already answered”. Verify the guard against every
+    §5.9.7 state: only a valid `pending` row changes. Two valid approvals yield one successful
+    authorization; a winning denial, stale-only inputs or timeout yield none.
 14. A Mattermost WebSocket disconnect for 5 minutes loses no message and duplicates none (catch-up
     by `since`, dedup by post id).
 15. An unlinked Mattermost user cannot cause any turn to run.
@@ -639,6 +649,9 @@ Slash commands: `/kumoren link`, `/kumoren agents`, `/kumoren ask <agent> <text>
 17. A team agent has no personal owner. Its required accountable admin contact gets no implicit
     data, tool, approval, memory or budget grant; losing the contact's admin role requires naming
     another admin and does not orphan the agent.
+18. Reassign a team task across callers and try to reuse private files, a prior approval,
+    cached tool output and artifact links. Deny each, including after restore. Remove thread
+    read access before an edit or callback: no disclosure, fallback credential or new grant.
 
 ## 7.11 Decision records
 

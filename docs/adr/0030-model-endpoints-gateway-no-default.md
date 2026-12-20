@@ -1,10 +1,12 @@
 # ADR-0030: Model endpoints, mandatory gateway, no default model
 
+> Post-probe amendment to `5d6d9df`: §10.7 replaces zero-before-output and partial-count settlement. Observed tokens are not a final bill.
+
 Status: accepted (20 December 2026).
 
 Closes review **B10**. In the company profile the model gateway is mandatory, or an equivalent
 gateway that makes the same checks, with no bypass on failure. Budget is reserved before every
-model request and settled after it by a unique request id, including provider `429`, a broken
+model request and accounted for under §10.7 by a unique request id, including provider `429`, a broken
 stream and nested delegated calls. API capabilities (tool calling, streaming) are probed, and the
 actual route is stored in the audit. It records owner decision 7: **there is no default model**.
 The operator registers any OpenAI-compatible endpoint, and the user explicitly picks an allowed
@@ -71,16 +73,9 @@ open source ([ADR-0021](0021-fully-open-source.md)) and may use only the MIT-lic
    its own spend database. The build fails if any file of `enterprise/` is in the image. If the
    pinned MIT core lacks a needed extension point, the hook becomes a small own proxy in front of
    LiteLLM with the same contract.
-8. **Reservation and settlement by `request_id`.** Each attempt sent upstream gets
-   `req_<uuidv7>`. Before sending, the hook reserves an estimate (input tokens plus `max_tokens`)
-   from the turn, call or job hold, and the hub may clamp `max_tokens`. After the attempt it
-   settles idempotently by `request_id`:
-   - completed → actual usage;
-   - `429` → wait per `Retry-After` up to 60 s under the same id, then `rejected_busy` at zero;
-   - failure before the first byte → zero;
-   - broken stream or client abort → input plus output counted up to the break;
-   - lost by the gateway → `expired`, charged at the full reservation until a late settlement
-     replaces it.
+8. **Reservation and settlement by `request_id`.** Use [§10.7](../spec/10-models-and-compute.md)
+   as the sole charge table. Reserve a verified upper bound, not an estimate. Unknown cost
+   consumes the maximum until verified settlement; without a bound refuse hard-cap admission.
 9. **Holds make limits hard.** A turn opens a hold before dispatch. A running turn draws only from
    its hold, so a team at its hard limit stops new turns while running ones finish within money
    already held. A delegated call opens one call hold against the root human payer, and each hop's
@@ -118,8 +113,7 @@ sections 10.2–10.9. The network side is in
   pilot team registers.
 - Every model request costs a reservation round trip to the hub (target p95 below 20 ms in the
   performance chapter), and a hub outage stops model traffic.
-- A gateway crash charges the full reservation until a settlement replaces it. Admins can credit
-  flagged rows.
+- A gateway crash charges the full reservation until a settlement replaces it. No manual release without verified evidence.
 - Companies with their own gateway must implement and pass the conformance suite to replace ours.
 - Platform functions stay off until an admin names their model. This is visible on the admin
   screen.
@@ -131,10 +125,10 @@ sections 10.2–10.9. The network side is in
 2. With the gateway pods scaled to zero, model requests fail with `503`. A probe pod cannot reach
    any model endpoint directly (`PO-NET-01`).
 3. Under 50 concurrent turns of one team at its hard limit, settled spend never exceeds the limit.
-4. A provider `429` for 30 s, then success, gives one `request_id` and one settlement. A `429`
-   beyond the wait settles `rejected_busy` at zero.
-5. A stream cut after 200 tokens settles `stream_broken` with the counted tokens. A gateway pod
-   killed mid-stream settles `expired` at the full reservation, and a late settlement replaces it.
+4. Exercise both proven unbilled and ambiguous `429` responses per §10.18; only the former
+   permits a bounded retry under the same reservation.
+5. Cut a stream after 200 observed tokens and kill the gateway. Neither observation proves the
+   final bill. Keep the maximum and apply a verified late settlement exactly once.
 6. In a chain A→B→C, all usage rows carry the chain ids and are charged to the root payer, and the
    chain total stays within `max_cost`.
 7. A model whose tool round trip fails is not selectable for conversations. Conversations already

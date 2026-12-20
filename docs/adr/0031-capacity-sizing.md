@@ -1,5 +1,7 @@
 # ADR-0031: Capacity sizing per dimension, then reserve and HA
 
+> Post-probe amendment to `5d6d9df`: §14 owns sizing, disk units, node loss and burst feasibility. The worked example is not a procurement guarantee.
+
 Status: accepted (20 December 2026).
 
 Closes review **B11**: the cluster size is computed for each resource dimension independently (CPU,

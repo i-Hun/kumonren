@@ -1,5 +1,7 @@
 # ADR-0022: Background start check and revocation
 
+> Post-probe amendment to `5d6d9df`: §13.6.6 replaces local-only acknowledgement. §4.14 distinguishes acceptance from effect.
+
 Status: accepted (20 December 2026).
 
 Closes review **B01**: revocation must stop background work, including service agents whose owner
@@ -41,13 +43,14 @@ answer for them. When that person leaves, the agent must not run on rights nobod
    also verifies that a disabled test user is detected. If no adapter is configured or the check
    fails, `background.enabled=false`: schedules, offline grants and background continuations cannot
    be created, while interactive work continues.
-6. **Revocation sequence.** This is one epoch-checked transaction
+6. **Revocation sequence.** First fence and publish the restriction independently under §13.6.6.
+   The local application is one epoch-checked transaction
    ([ADR-0026](0026-hub-leadership-sessions-epoch.md)). It marks the principal revoked and revokes
    all of its offline, session and managed grants. It marks tool connections revoked and deletes
    their refresh tokens after commit. It cancels queued, deferred and running background runs and
    open checkpoints, orphans service agents the principal owns, ends web sessions and access tokens,
    and writes audit events. After commit, heartbeats return `principal_revoked` and no mutation is
-   authorized.
+   authorized. ACK only after §13.6.6 completion; committed claims remain in flight (§4.14).
 7. **Humans and service agents are distinct principal types.** A service agent has exactly one
    human owner who is a member of its team. Its rights are capped by the owner's current rights. If
    the owner is revoked or leaves the team, the agent becomes `orphaned`, its runtime state becomes

@@ -241,7 +241,7 @@ PostgreSQL.** The other repositories hold no schema.
 | Quota reservations and settlements | `kumoren-hub` | PostgreSQL | model gateway | `/internal/v1/usage:*` |
 | Snapshot manifests | `kumoren-hub` | PostgreSQL | runtime | `snapshots:begin`/`commit` |
 | Snapshot archives (`home`, `work`) | `kumoren-hub` only | S3 | Engine (filtered restore only) | hub-mediated uploads and signed filtered views |
-| `KUMOREN_HOME=/home/agent/.kumoren` and workspace during a wake | `kumoren-runtime` | pod volumes | shared work only for `terminal` per [ADR-0025](../adr/0025-terminal-file-boundary.md) | — |
+| `KUMOREN_HOME=/home/agent/.kumoren` and workspace during a wake | `kumoren-runtime` | pod volumes | personal work only for `terminal`; no team/service shell or shared scratch per [ADR-0025](../adr/0025-terminal-file-boundary.md) | — |
 | Memory banks (`u:`, `ta:`, `t:`, `o:`, `o-pages`) | `kumoren-hub` through the memory layer | hub metadata and separate Hindsight database per [08-memory-and-knowledge.md](08-memory-and-knowledge.md) | agents via memory API | turn token |
 | Gateway configuration | `kumoren-mcp` (templates) and hub (values) | ConfigMap rendered by the chart | gateways | — |
 | UI preferences (theme, column widths) | `kumoren-ui` | browser storage, non-sensitive only | — | — |
@@ -411,18 +411,12 @@ All six repositories are Apache-2.0 with a `NOTICE` file, per
 [ADR-0021](../adr/0021-fully-open-source.md). No repository may contain code under a licence that
 would restrict the whole distribution. Rules:
 
-| Repository | Notable dependencies and their licences (checked at pin time) | Specific rule |
-|---|---|---|
-| `kumoren-ui` | Vue, Nuxt, Pinia, Nuxt UI: MIT | Nuxt UI Pro or any paid component set must not be used. Only components available under the open licence are allowed |
-| `kumoren-hub` | Gleam, Wisp, Mist, Ecto SQL, Postgrex, Oban OSS: Apache-2.0 | Oban Pro must not be required |
-| `kumoren-runtime` | Gleam and `gleam_otp`: Apache-2.0 | carry dependency notices; no external agent runtime |
-| `kumoren-mcp` | agentgateway: Apache-2.0; LiteLLM core: MIT | LiteLLM `enterprise/` code must not be imported or shipped |
-| `kumoren-skills` | — | reference skills are Apache-2.0; imported third-party skills keep their own licence and are not shipped in this repository |
-| `kumoren` | Helm: Apache-2.0 | documentation is Apache-2.0 as well, so one licence covers the distribution |
-
-Each CI checks licences with an allow-list (Apache-2.0, MIT, BSD-2/3-Clause, ISC, MPL-2.0 for
-unmodified files). Anything else fails the merge request until an ADR accepts it. Contributions use
-DCO sign-off in every repository, so the contribution rules are the same everywhere.
+[§3.2 and §3.5](03-components.md#35-licence-policy-and-supply-chain) are the sole inventory
+and licence policy, including PostgreSQL and unresolved distribution exceptions. Each repository
+checks its actual pins against them; the distribution also checks transitives, base layers, tools,
+model files and offline media. A reference, planned exception or external installation does not
+permit bundling. Unknown or disallowed material blocks shipment until removed or explicitly
+resolved under §3.5. DCO sign-off applies in every repository.
 
 ## 18.11 When the split is wrong
 
@@ -448,6 +442,13 @@ operator runs an old agent image against a new hub. Sleeping agents make skew un
 the N/N−1 machinery is needed in both layouts.
 
 ## 18.12 Repository bootstrap order
+
+This is dependency order only. Follow [§16.2.1](16-acceptance-and-release.md#1621-build-order-compare-two-atlas-runs)
+for product increments. Hub contracts include the §4 process registry, §5 schedule variants,
+§19 Planner and Workspace commands and separate probe/disclosure permissions. Exercise old
+readers against new variants: suppress unsupported actions or refuse them, never interpret a
+card as a job or grant access by default. Block activation until all enforcing peers support the
+required fences. Rollback keeps holds, receipts, original keys and the independent denial head.
 
 1. `kumoren` exists and holds this specification.
 2. `kumoren-hub`, with `contracts/` and the OpenAPI document as the first merge, before any

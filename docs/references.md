@@ -1,6 +1,6 @@
 # Reference platforms and similar systems
 
-Input to the [specification](spec/README.md), not a result in itself. Checked on
+Input to the [specification](spec/README.md), not a result in itself. The original platform survey was checked on
 20 December 2026 against current documentation and GitHub (releases, licence
 files), not from memory. Each platform was read by a separate reviewer; the
 sources are linked in each row. Decision records: [ADR-0015](adr/0015-reference-platforms.md).
@@ -165,6 +165,59 @@ Licence column first, because it decides most rows.
 Interpretation of "Мультика" and "Орка" from the voice note: Multica
 (multica-ai/multica) and Orca (stablyai/orca); both fit the context (team
 workspace for agents; fleet of coding bots).
+
+### 2.1 Idea credits for release review
+
+Match these keys to [§3.2](spec/03-components.md#32-full-provenance-table).
+This is a credit list, not a dependency list or a new upstream licence audit.
+“Docs” credits published descriptions only. No reference grants us code, UI,
+media, prompts, templates or operating permissions by implication.
+
+[Agent Planner, Schedules and Kumoren Workspace](spec/19-workspace.md) are our
+implementations (H38, H37, H40 and U20). Orca informs project session navigation
+on screen 24, not scheduling, private admission on 22 or the shared Team board
+(H39, screens 09–10). Multica informs assignment, not authorization or delegation
+safety. Neither product supplies executable components or screen assets.
+
+| Key | Idea source | Licence or reference terms | Scope |
+|---|---|---|---|
+| H22 | [JupyterHub spawner and idle culler 6.3.0](https://github.com/jupyterhub/jupyterhub) | BSD-3-Clause | lifecycle state machine and culler in the hub; no JupyterHub code |
+| H23 | [Coder v2.39.7](https://github.com/coder/coder) | AGPL-3.0 (idea only, no code) | per-team runtime pin and autostop settings; no Coder code or assets |
+| H24 | [Databricks high-level architecture](https://docs.databricks.com/aws/en/getting-started/high-level-architecture) | Docs | the two-plane boundary of [ADR-0013](adr/0013-control-and-compute-planes.md) |
+| H27 | [Nacos AI resource model 3.3.1](https://github.com/alibaba/nacos/blob/develop/specs/en/ai/ai-resource-model-spec.md) | Apache-2.0 | immutable versions, labels, ETag, digest pinning, profile resolution ([ADR-0016](adr/0016-registry-in-hub-postgres.md)) |
+| H28 | [Multica v0.17.0 — agents as assignees](https://github.com/multica-ai/multica) | Multica License (Apache-2.0 + additional conditions; idea only) | tasks, runs, reviews, acceptance by a human ([ADR-0017](adr/0017-task-workspace.md)) |
+| H29 | [Multica v0.17.0](https://multica.ai/docs/agents) | Docs | mediated interaction only; H41 owns B02, U19 credits the call limit idea |
+| H31 | [Databricks system tables](https://docs.databricks.com/aws/en/admin/system-tables/) | Docs | usage rows by person, team, model and request ID; not the reservation algorithm |
+| H34 | [GitLab Runner](https://docs.gitlab.com/runner/) | Docs | nothing in v1; the job spec stays runner-neutral |
+| U18 | [LibreChat](https://github.com/LibreChat-AI/LibreChat) | MIT | layout and interaction ideas; no LibreChat code |
+| U19 | [Dictator architecture](https://github.com/TelegramMessenger/Dictator/blob/main/docs/architecture.md) | MIT | approval prompts, mediated calls, limits and idle-only restarts; no code |
+| R01 | [Hermes Agent (historical source `1a58f091`)](https://github.com/NousResearch/hermes-agent) | MIT | historical functional reference only; no dependency ([ADR-0014](adr/0014-agent-runtime-hermes-python.md)) |
+| R02 | [FreeHand](https://github.com/microsoft/FreeHand/blob/deb58939a78916349ffe50c50deeae555c7e770f/src/freehand/runtime/agent.py#L1869-L2000) | MIT (no code shipped) | model-directed context and action selection, not an extension API |
+| K01 | [Unity Catalog ontology branch, pinned commit `b71d00c6`](https://github.com/unitycatalog/unitycatalog/tree/ontology) | Apache-2.0 | hub tables for domains, pages, snippets; no JVM service is run |
+| U21 | [Orca v1.4.315](https://github.com/stablyai/orca) | MIT | [parallel sessions](https://orca.dev/), switching, inspecting changes and steering only; not Team board, code or assets |
+| A01 | [IETF draft](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/) | IETF Trust (draft) | request identity, not an external guarantee |
+| A02 | [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662) | IETF Trust (specification) | active principal check |
+| A03 | [RFC 7644](https://www.rfc-editor.org/rfc/rfc7644) | IETF Trust (specification) | SCIM, not implemented in v1 |
+| A04 | [Claude Code](https://docs.anthropic.com/en/docs/claude-code/iam) | Docs | permission modes, not decision semantics |
+| A05 | [Cloak](https://github.com/danielberkompas/cloak) | MIT | envelope pattern only |
+| A06 | [MCP Registry v1.8.41](https://github.com/modelcontextprotocol/registry) | Apache-2.0 / MIT during relicensing | server.json shape only |
+| A07 | [Databricks compute policies](https://docs.databricks.com/aws/en/admin/clusters/policies) | Docs | required cost tags |
+| A08 | [SLSA v1.0](https://slsa.dev/spec/v1.0/provenance) | Community Specification License 1.0 | build provenance fields |
+| A09 | [REUSE](https://reuse.software/spec/) | CC-BY-SA-4.0 (docs) | headers and licence files |
+| A10 | [GitLab Omnibus](https://gitlab.com/gitlab-org/omnibus-gitlab) | MIT (core only) | separate packaging cadence |
+| A11 | [GitLab charts](https://gitlab.com/gitlab-org/charts/gitlab) | MIT (core only) | separate chart versions |
+| A12 | [GitLab](https://docs.gitlab.com/charts/installation/version_mappings/) | Docs | distribution to component version map |
+| A13 | [Backstage community plugins](https://github.com/backstage/community-plugins) | Apache-2.0 | compatibility declarations |
+| A14 | [Kubernetes staging](https://github.com/kubernetes/kubernetes/tree/master/staging) | Apache-2.0 | single contract source |
+| A15 | [Kubernetes](https://kubernetes.io/releases/version-skew-policy/) | Docs | explicit compatibility window |
+| A16 | [Grafana](https://github.com/grafana/grafana) | AGPL-3.0 (idea only) | when to merge back |
+| A17 | [argo-helm](https://github.com/argoproj/argo-helm) | Apache-2.0 | independent chart releases |
+| A18 | [Author’s notes 192](https://t.me/robofuture/192) | No reuse grant assumed | specialist versus project; no text copied |
+| A19 | [Workflow demonstration](https://youtu.be/Cr7MtQMvYZY) | No reuse grant assumed | steering several sessions |
+| A20 | [Author’s notes 184](https://t.me/robofuture/184) | No reuse grant assumed | learning from reviewed outcomes |
+| A21 | [Crew template](https://github.com/Rai220/crew_template) | No reuse grant assumed | role separation, no templates copied |
+| A22 | [Vertical slices](https://www.jimmybogard.com/vertical-slice-architecture/) | Docs | group a change around one use case |
+| A23 | [Hexagonal architecture](https://alistair.cockburn.us/hexagonal-architecture/) | Docs | replace dependencies through ports |
 
 ## 3. Hub and UI stack candidates
 

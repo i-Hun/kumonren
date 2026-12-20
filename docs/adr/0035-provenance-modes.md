@@ -1,5 +1,7 @@
 # ADR-0035: Provenance modes for every component
 
+> Post-probe amendment to `5d6d9df`: §3.2.1 replaces row-only acceptance with a bidirectional crosswalk and negative controls.
+
 Status: accepted (20 December 2026)
 
 Closes review B15.

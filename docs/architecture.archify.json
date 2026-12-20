@@ -90,7 +90,7 @@
       "type": "backend",
       "label": "Kumoren Engine",
       "sublabel": "Gleam loop + native resume",
-      "tag": "Isolated terminal container",
+      "tag": "Team terminal disabled",
       "pos": [
         528,
         734

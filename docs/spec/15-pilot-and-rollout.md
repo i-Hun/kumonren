@@ -25,7 +25,7 @@ of 15.3.2.
 
 | Role | Who | Rights and duties |
 |---|---|---|
-| Pilot lead | the head of the pilot team | **decision owner**: approves the inventory, the cutover date, every stop and every rollback; signs the pilot exit |
+| Pilot lead | the head of the pilot team | **decision owner**: approves the inventory, the cutover date, resumption after a stop and every rollback; signs the pilot exit |
 | Platform operator | one Kumoren operator, with a named deputy | runs the tool, watches alerts, executes stop and rollback; may switch the new system to `record` mode at once without waiting for a decision |
 | Old-hub maintainer | the team member who runs the old hub | exports data, freezes triggers, keeps the old hub restorable until the point of no return |
 | Mattermost admin | company messenger admin | creates the Kumoren bot, deactivates or reactivates the old hub's bot and integrations on request |
@@ -146,6 +146,7 @@ namespace (`kumoren-rehearsal`) where nothing can leave.
 | R7 | Each pilot member signs in to the rehearsal stand, opens their agent, finds their files and memory | every member confirms; findings logged |
 | R8 | Rehearse the rollback of 15.7.3 | old hub reactivation steps run on the copy; timing recorded |
 | R9 | Check egress | counters to Mattermost, MCP upstreams and any host outside the allow list are zero |
+| R10 | Exercise the §15.7.1 stop for each kind separately with test clocks and a local recording receiver (§15.11) | proof of the fence before G3, including restart and restore; no live send |
 
 At least two rehearsals are run; the last one no more than 7 days before cutover and with the same
 release and inventory tool version that will be used at cutover. The rehearsal measures the time of
@@ -215,7 +216,7 @@ The tool compares the old hub at `F` with Kumoren after the delta:
 | Bindings | every Mattermost channel the old hub served has a disabled binding or an exclusion |
 | Outbound actions of the old hub after `F` | zero (from the old hub's own logs and from Mattermost: posts by the old bot after `F`) |
 | Re-authorization | remaining reconnects listed per owner; tools without reconnect stay unavailable, not borrowed |
-| Rights | for every migrated object, the readers in Kumoren are a subset of the readers in the old hub; a sampled check by the security contact on 10 objects |
+| Rights | compare effective readers on **every** migrated object against its original audience and current source ACLs; require a subset of both. Missing mappings or incomplete evidence block access and cutover. The security contact also samples 10 objects |
 
 Any difference stops the cutover in state `delta_loaded` until fixed or until the pilot lead
 decides to roll back.
@@ -228,13 +229,10 @@ decides to roll back.
    catch-up, WebSocket replays and double deliveries are dropped.
 3. The operator verifies that the old bot is deactivated (Mattermost API reports `delete_at` set)
    and that no old-hub process holds a connection.
-4. Only then the operator switches `channels.mattermost.sendEnabled` on. This chapter introduces
-   the setting as a runtime admin flag (default `false`, including during cutover), changed only
-   through the admin API and recorded as an audit event; when `false` the
-   adapter runs in the `record` mode of
-   [chapter 12](12-installation.md#129-compose-profiles-single-node) and the outbox of
-   [chapter 7](07-team-agents-and-tasks.md#784-outbound-reliability) keeps its entries. Before that
-   flag the adapter runs in `record` mode.
+4. Only after the §15.7.1 gate passes may the operator enable `channels.mattermost.sendEnabled`.
+   The §12 default is `false`; changes require an audited admin action. While off, the adapter
+   stays in `record` mode, retaining outbox entries, not authorizing a backlog replay. Enabling
+   this flag cannot lift a stop or substitute for current dispatch authority.
 5. Postflight `PO-MM-01` posts a probe with an operation key and the reconciliation probe finds it
    exactly once.
 6. Bindings and schedules are enabled by their owners; each schedule passes the background start
@@ -248,7 +246,7 @@ race, and is a stop criterion.
 
 Within the first working day: every pilot member reaches a first result
 ([chapter 2](02-roles-and-journeys.md#24-the-first-result)) without help, except members whose
-"no group" denial is correct; the outbox has no `needs_review` entry; no duplicate post is reported;
+"no group" denial is correct; no outbox `needs_review` or operation `needs_human` remains; no duplicate post is reported;
 alerts of [chapter 14](14-performance-and-quality.md#147-alert-rules) are quiet or explained. Passing
 moves the state to `live`.
 
@@ -261,13 +259,31 @@ moves the state to `live`.
 | Duplicate external action | the same message posted twice; a tool mutation executed twice; a schedule fired twice | hard: stop |
 | State loss | an inventory object missing or with a different checksum; lost files; lost schedule; lost team knowledge | hard: stop |
 | Rights violation | a user sees another user's private data, `ta:` state or memory; an action ran without a required approval; a revoked person's agent acted | hard: stop, security contact informed within 1 h |
-| Unknown outcome not reconciled | an outbox entry in `needs_review` or operation in `needs_human` older than 4 h during the pilot | hard: stop sending |
+| Unknown outcome not reconciled | any pilot outbox entry in `needs_review` or operation in `needs_human` aged **≥ 4 h**, or age or coverage unknown | hard: automatically stop all pilot sends |
 | SLO breach | wake p95, availability or approval delivery outside the objectives of [chapter 14](14-performance-and-quality.md#146-service-level-objectives) for one working day | soft: pilot lead decides |
 | Member blocked | a member cannot do daily work for half a day and no workaround exists | soft: pilot lead decides |
 
+**Pilot send gate (authoritative rule).** Track each unresolved episode from its first durable
+entry into the relevant state using trusted server time. Keep the original timestamp through
+updates, retries, handoff, restart and PITR. Do not infer age from `updated_at`, job creation or
+restore time. The two state machines remain separate. Check every pilot record, not only runnable
+jobs, the current sender or linked pairs. A missing timestamp, unreliable clock, failed read or
+incomplete recovery evidence is a stop, not an empty result.
+
+Arm a durable stop at the earliest deadline. Re-evaluate on state changes, on startup **before**
+queues, schedules or senders resume, and at the final dispatch boundary of every attempt,
+including retries, jobs, channels and tools. Serialize decisions with the stop fence; invalidate
+unclaimed dispatch authority and reject stale workers even if a timer or alert is delayed.
+Count committed claims as in flight even before the first byte (§4.14); strict stop at effect
+requires a receiver fence. Without proof of drain or fencing, never activate the other sender.
+Reconcile accepted attempts without replay. Persist the stop, page the operator and
+show kind, reference, original time or missing evidence and reason to authorized responders only.
+The [24 h ticket](14-performance-and-quality.md#147-alert-rules) is independent of enforcement.
+
 ### 15.7.2 Stop
 
-On a hard trigger, the operator acts at once without waiting for a decision:
+On a hard trigger, fence new external effects across all pilot adapters immediately. The operator
+confirms the automatic stop or invokes it directly, without waiting for a decision:
 
 1. Switch `channels.mattermost.sendEnabled` off (adapter to `record` mode) and pause the `outbox`,
    `schedules` and `continuations` Oban queues. Fence in-flight dispatches and reconcile uncertain sends;
@@ -276,19 +292,25 @@ On a hard trigger, the operator acts at once without waiting for a decision:
 3. Report the trigger, evidence and time to the pilot lead.
 
 Within 1 hour of the report (hard triggers) or by the next working day (soft triggers) the pilot
-lead decides: **fix forward** (resume after the cause is fixed and verified) or **roll back**.
-Stopping costs nothing irreversible; rolling back is reserved for causes that cannot be fixed within
-one working day.
+lead decides: **fix forward** or **roll back**. Resume only by audited decision after resolving
+all stop causes, proving evidence complete and rechecking the gate and single sender. A restart,
+alert acknowledgement, configuration change or successful probe cannot clear the latch.
+Reserve rollback for causes that cannot be fixed within one working day.
 
 ### 15.7.3 Rollback
 
 1. **Stop the new system**: sending off, inbound off, queues paused, agent pods allowed to sleep
    and save. Kumoren stays installed for analysis.
-2. **Reconcile performed actions**: the tool lists every external action Kumoren performed since
-   `F` from the outbox and operation table: posts, tool mutations, job submissions, with operation
-   key, outcome, attempts, observed effects and owner. Reconcile `unknown` by read-only probes
-   ([chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome)). Never resend
-   on rollback. Hand unresolved keys to the lead and owners as blocked, not as old-hub work.
+2. **Reconcile performed actions**: inventory every intent and **all** attempts since `F`, including
+   posts, tool mutations and job submissions. Match keys, owners, outcomes and effects against
+   independent durable evidence through the last possible send (§13); a restored operation table
+   or outbox alone cannot prove completeness. Include attempts absent from the restored database.
+   If the tail, any retry or a stop decision cannot be accounted for, keep **both** senders fenced
+   and queues closed; escalate instead of entering step 3. Never reconstruct a missing send by
+   replay. Use only currently authorized, read-only reconciliation (§4.14); without that authority
+   keep the item blocked. Never resend on rollback. Hand unresolved keys to the lead and owners as
+   blocked, not as old-hub work. Do not return a sender while the pilot stop applies or if it cannot
+   exclude those keys and their triggers.
    Even before rollback, a retry after consumed `once` requires fresh approval, including a
    pre-send leader change. Reauthorize live session or managed grants, recheck rights and exact
    binding, and never retry an unsafe unknown. Count permitted attempts separately from effects.
@@ -327,8 +349,9 @@ credentials are revoked at their upstreams and the migration service principal i
 
 1. The exit criteria of the previous wave hold.
 2. The capacity report ([chapter 14](14-performance-and-quality.md#1410-measurement-and-reporting))
-   is recomputed with measured values from the previous wave and the target user count; the nodes it
-   requires are in place before the wave starts.
+   is recomputed with measured values from the previous wave and the target user count (use
+   documented assumptions before wave 0). Require current CNI evidence, disk headroom and nodes
+   in place; no procurement or expansion from the planning estimate alone.
 3. IdP groups for the new teams exist and map to Kumoren teams; each new team has a team admin and a
    steward.
 4. Model endpoints and budgets for the new teams are set; no team starts without an allowed model
@@ -345,7 +368,7 @@ credentials are revoked at their upstreams and the migration service principal i
 |---|---|
 | Duration | at least 2 weeks of normal work (wave 0: 4 weeks) |
 | SLOs | all SLOs of [chapter 14](14-performance-and-quality.md#146-service-level-objectives) met over the last 2 weeks |
-| External action correctness | zero duplicated or lost external actions; zero `needs_review` older than 24 h |
+| External action correctness | zero duplicated or lost external actions; complete evidence, no active stop; neither outbox `needs_review` nor operation `needs_human` aged ≥ 24 h; the earlier pilot gate (§15.7.1) must also pass |
 | Rights | zero confirmed rights violations |
 | First result | ≥ 90 % of new users reached a first result on day one without help |
 | Incidents | no open incident of severity `page`; every incident has a written analysis |
@@ -406,9 +429,16 @@ rollback) with that team's lead as decision owner; a team without such a tool si
 9. The rollback rehearsal reactivates the old hub on the copy, the performed-action list is
    complete, and no action is repeated. Include a lost reply and a leader change after authorization;
    verify the old sender receives neither a replay instruction nor a reusable approval.
-10. Every cutover transition, stop and rollback has a `pilot.decision` audit event naming the pilot
-    lead as decider (or a written delegation).
+10. Every cutover transition, stop and rollback is audited with the actual actor (including an
+    automatic fence); `pilot.decision` names the lead or written delegate for the disposition.
 11. Each wave has a recorded entry and exit check against 15.8.2 and 15.8.3.
+12. For R10 inject only one `needs_review` entry, then separately only one `needs_human` operation.
+    Just before 4 h an unrelated authorized synthetic send is possible; at exactly 4 h and after,
+    no new attempt reaches the receiver, even with a preclaimed job, paused alerting or a retry.
+    Restart and restore across the boundary: verify original age, visible reason and zero dispatch
+    before queue unlock. Repeat with unknown age, PITR before intent and a missing later attempt:
+    neither sender resumes. At 24 h verify the separate ticket for each kind. Restore complete
+    evidence and resolve the incident; only the audited restart may permit fresh authorized work.
 
 ## 15.12 Decision records
 

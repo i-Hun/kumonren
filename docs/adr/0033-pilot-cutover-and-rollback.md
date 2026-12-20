@@ -1,5 +1,7 @@
 # ADR-0033: Pilot cutover and rollback
 
+> Post-probe amendment to `5d6d9df`: §15 owns the stop fence for both senders. A missing history is not an empty queue.
+
 Status: accepted (20 December 2026).
 
 Closes review **B13**: the pilot replaces the pilot team's existing self-built agent hub through an
@@ -47,7 +49,8 @@ one steward; [ADR-0034](0034-approval-card-and-scopes.md) defines approval scope
    mode. Inbound posts are deduplicated by post id; posts before the freeze are never answered;
    posts during the freeze are answered once after cutover.
 6. **Stop at once, decide within the hour.** Duplicate external actions, state loss, rights
-   violations and unreconciled unknown outcomes are hard triggers: the operator stops sending and
+   violations and the unresolved episodes defined by §15.7 (≥4 h or unknown age/coverage,
+   independent of the ≥24 h ticket) are hard triggers: the operator stops sending and
    pauses the outbox, schedule and continuation queues immediately. The **pilot lead** decides fix
    forward or rollback, within 1 hour for hard triggers and by the next working day for soft ones.
 7. **Rollback in a fixed order.** Stop the new system; list every external action it performed with

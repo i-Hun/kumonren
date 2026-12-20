@@ -280,7 +280,10 @@ changes are audit events.
 ## 10.7 Reservation and settlement
 
 Money is reserved before a request and settled after it by a unique `request_id`. A request that
-cannot be reserved is not sent. This is what makes a hard limit hard (B10).
+cannot be reserved is not sent. A hard limit (B10) requires a verified upper bound on all
+billable units and prices for the actual route, including cache rates, hidden generation, fees
+and rounding. Refuse unbounded routes under a hard cap; estimates are for reporting only.
+Disable transparent retries and rerouting that could incur additional charges.
 
 ### 10.7.1 Records
 
@@ -288,8 +291,8 @@ cannot be reserved is not sent. This is what makes a hard limit hard (B10).
 |---|---|---|
 | `budget_counters` | `(account, period)` | `limit`, `reserved`, `settled`; one row per person, team, platform and chain account; updated with `SELECT … FOR UPDATE` |
 | `holds` | `hold_id` | owner (`turn_id`, `call_id` or `job_id`), payer accounts, `amount`, `drawn`, `state` (`open`, `closed`) |
-| `reservations` | `request_id` unique | `hold_id`, model and price version, estimated cost, `max_tokens`, `state`, `expires_at` |
-| `usage` | `request_id` unique | settled tokens (input, output, cache), cost, `model_requested`, `model_actual`, route, status, chain ids, payer, person, team, agent, skill |
+| `reservations` | `request_id` unique | `hold_id`, model and price version, period, maximum cost, `max_tokens`, `state`, `expires_at` |
+| `usage` | `request_id` unique | evidence reference, provisional flag, observed or final tokens (input, output, cache), cost, `model_requested`, `model_actual`, route, status, chain ids, payer, person, team, agent, skill |
 
 The payer accounts of a hold are always the original human caller's person account and the team
 account under which the turn runs ([chapter 7](07-team-agents-and-tasks.md)); both counters are
@@ -315,45 +318,54 @@ its whole `limits.budget` (compute and model calls together).
 
 1. The runtime (or job) sends an OpenAI-compatible request to the gateway with the turn or job token.
 2. The Gleam policy proxy verifies the token locally (signature, audience, expiry, `mdl`), assigns
-   `request_id` (`req_<uuidv7>`, unique per attempt sent upstream) and estimates cost:
-   counted input tokens × input price + requested `max_tokens` × output price.
+   `request_id` (`req_<uuidv7>` per potentially billable attempt) and computes a conservative
+   maximum from bounded input at the highest applicable rate, enforced generation cap and all
+   other charges (§10.7).
 3. The policy proxy calls `POST /internal/v1/usage:reserve` ([chapter 4](04-planes-and-contracts.md#48-gateway-api-and-turn-token)).
-   The hub draws the estimate from the hold. If the hold cannot cover it, the hub returns a smaller
+   The hub draws the maximum from the hold. If the hold cannot cover it, the hub returns a smaller
    `max_tokens` that it can cover, or `quota_exhausted` when even `models.minRequestTokens` does not
    fit. The gateway clamps `max_tokens` to the returned value.
 4. The gateway forwards the request to the endpoint, streams the answer back, and counts output.
-5. On completion or failure the policy proxy calls `POST /internal/v1/usage:settle` with the actual usage,
-   `model_actual`, route and status. Settlement is idempotent by `request_id`; the difference between
-   reserved and settled returns to the hold.
+5. On completion or failure the proxy calls `POST /internal/v1/usage:settle` with observed usage,
+   route, status and evidence. Mark unconfirmed fields (including `model_actual`) unknown; never
+   infer the billed amount from bytes delivered. Apply §10.7.4 before releasing any difference.
 
 ### 10.7.4 Settlement by outcome
 
 | Outcome | `status` | Settled amount | Notes |
 |---|---|---|---|
-| Normal completion | `completed` | reported usage × price | usage from the response or the final stream chunk |
-| Provider `429` within the bounded wait | (no settlement yet) | — | the gateway waits per `Retry-After` up to `models.busyMaxWaitS` (default 60 s) under the **same** `request_id`; no tokens were consumed; the runtime sees a `notice` `model_busy` with `retry_after_s` |
-| Provider `429` after the bounded wait | `rejected_busy` | 0 | runtime receives `429 model_busy`; a later retry is a new `request_id` and a new reservation |
-| Error before the first byte (502/503/504, connect error) | `failed_before_output` | 0 | the runtime may retry per [4.15](04-planes-and-contracts.md#415-retry-rules) with a new `request_id` |
-| Stream broken after output began | `stream_broken` | input tokens + output tokens counted by the gateway up to the break | no automatic retry; the turn shows the error; `estimated: true` if the endpoint did not send usage |
-| Client aborted (Stop, cancel) | `client_aborted` | as `stream_broken` | the gateway closes the upstream request |
-| Endpoint without `stream_usage` | `completed` | gateway tokenizer count | `estimated: true` on the row |
-| Gateway crashed or lost the request | `expired` | full reserved amount | the reservation sweeper settles reservations older than `expires_at` (request timeout + 5 min); the row is flagged for review and an admin may credit it |
+| Normal completion | `completed` | verified final charge, otherwise maximum | require trustworthy final usage under the pinned tariff |
+| Proven non-billable `429` within bounded wait | (no settlement yet) | — | wait under the same reservation and `request_id` per `Retry-After` up to `models.busyMaxWaitS` (default 60 s); send `model_busy` notice |
+| `429` at wait limit or without proof of non-billing | `rejected_busy` | zero only with proof, otherwise maximum | return `model_busy`; no automatic wait-loop resend on ambiguity |
+| Error before first byte (502/503/504, connect error) | `failed_before_output` | maximum unless proven unbilled or final charge known | retry subject to [§4.15](04-planes-and-contracts.md#415-retry-rules) |
+| Stream broken after output began | `stream_broken` | maximum pending final evidence | record observed counts as estimates; no automatic retry |
+| Stop or cancellation | `client_aborted` | maximum pending final evidence | close upstream; generation may continue |
+| Endpoint without `stream_usage` | `completed` | maximum pending final evidence | gateway counts are estimates only |
+| Gateway crashed or lost the request | `expired` | maximum pending final evidence | sweeper at `expires_at` (request timeout + 5 min); flag for review |
 | Per-turn fuse hit | — | — | reservation refused; turn ends with `quota_exhausted` and `details.scope: turn_fuse` |
 | Nested delegated call | as above | charged to the root payer | the row carries `chain_id`, `call_id`, `parent_call_id`, `depth` and the payer |
 | Model call from a job | as above | charged to the job hold | the row carries `job_id` |
 
-Charging the full reserved amount on `expired` is deliberate: a lost settlement must never let
-spend exceed a limit. The settle call of a gateway replica that comes back later still wins, because
-settlement by the same `request_id` replaces an `expired` settlement with actual numbers and
-recomputes the counters.
+**Unknown billing consumes the maximum.** Keep the entire reservation unavailable until settled;
+move it atomically to a provisional charge at the maximum if evidence is missing. Zero requires
+proof of no billing (e.g. verified no dispatch or authoritative rejection). Stop, timeouts, hold
+closure and period rollover never release an unresolved amount. Every potentially billable retry,
+including fallback, needs a new `request_id` and reservation from the remaining balance only.
+
+Lock the reservation, hold and original payer counters together. One usage row per `request_id`:
+CAS open to provisional or final, or provisional to final on a verified matching receipt. Use a
+separate HTTP idempotency key per evidence revision; apply only the delta at the original price
+and period. Return unused funds to the open hold or, if closed, its surviving parent or original
+accounts; never reopen a hold. Duplicate receipts, stale estimates and racing expiry cannot change
+final figures. Quarantine conflicting evidence and alert; never issue an unsupported credit.
 
 ### 10.7.5 Consistency checks
 
 An Oban worker compares, every hour, the sum of `usage` per account and period with
-`budget_counters.settled`, and the sum of open reservations with `reserved`. A difference raises
-the alert `KumorenUsageCounterDrift` and is repaired from `usage`, which is the source of truth.
-Usage events delayed by more than 5 minutes are shown on `18-quotas` as "usage stream delayed";
-settled values are final, reserved values may lag.
+`budget_counters.settled` (including provisional charges). Compare `reserved` to unused holds
+plus outstanding reservations, counting nested allocations only once. Alert on drift with
+`KumorenUsageCounterDrift`; rebuild from holds, reservations and usage under lock. Flag delayed
+usage streams after 5 minutes and distinguish provisional charges on `18-quotas`.
 
 ## 10.8 Model gateway
 
@@ -386,10 +398,10 @@ callbacks into the Engine or relying on transport extensions:
 | Proxy stage | Kumoren logic |
 |---|---|
 | authentication | verify turn or job token (JWKS from `GET /internal/v1/jwks`, revocations from the long poll); check `mdl`; reject other models; check token audience contains the model gateway |
-| pre-call | estimate, `usage:reserve`, clamp `max_tokens`, attach `request_id` |
+| pre-call | bound cost, `usage:reserve`, clamp `max_tokens`, attach `request_id` |
 | streaming iterator | count output tokens, detect breaks, enforce the per-turn fuse between chunks |
 | completion or failure | `usage:settle` with status from 10.7.4; `audit:append` with the route |
-| 429 handling | bounded wait with `Retry-After`; Kumoren sends `notice` via a separate runtime control event on the first retry, before any stream headers |
+| 429 handling | proven unbilled only: bounded wait with `Retry-After`; Kumoren sends `notice` via a separate runtime control event on the first retry, before any stream headers |
 
 The proxy bounds the wait and emits notices; disable transport retries, automatic model routing
 and fallback. Build offline (`LITELLM_OFFLINE_MODE=true`), provision a private transport master
@@ -421,8 +433,8 @@ and share. **Spend by team** shows reserved, settled, soft limit with the alert 
 with "hard stop at the gateway blocks new model calls, not running turns" (10.7.2). **Pools** shows
 CPU jobs (allocated of the concurrent vCPU quota), GPU hours of the period, and artifact storage.
 **Spend by model** shows reserved, settled, tokens in and out, and share; the footnote states that
-reserved is held at turn start and settles on the usage event, and that failed turns release the
-reservation within 60 s.
+reserved funds cover open holds and pending requests. Failure releases only unused funds;
+provisional charges remain at the maximum until verified.
 
 API calls: `GET /api/v1/teams/{team_id}/usage?period=2026-12&group_by=person|model`,
 `GET /api/v1/me/usage?period=…` (members), `PUT /api/v1/teams/{team_id}/members/{person_id}/limit`,
@@ -431,7 +443,7 @@ API calls: `GET /api/v1/teams/{team_id}/usage?period=2026-12&group_by=person|mod
 
 States: **loading** "Aggregating usage events for December…"; **empty** "No spend recorded for this
 team in December"; **denied** `403` "only team leads see per-person spend; members see their own
-row"; **error** "Usage stream delayed 9 min — reserved column may lag; settled values are final";
+row"; **error** "Usage stream delayed 9 min — reserved column may lag; provisional charges included";
 **recovery** "Limit raised to $60 at 10:12; blocked turns resume on the next message" (a turn
 refused with `quota_exhausted` is not retried automatically; the next message starts a new turn).
 
@@ -799,7 +811,7 @@ plus four codes this chapter introduces and the integrator adds to that table: `
 | Failure | Detection | Effect | Recovery |
 |---|---|---|---|
 | Model endpoint down | health probe, real errors | turns using it fail with `upstream_error`; nothing reroutes | user switches model or waits; admin alert |
-| Provider rate limit | `429` | bounded wait, then `model_busy` | user retries later |
+| Provider rate limit | `429` | proven unbilled: bounded wait; otherwise stop and retain maximum | review cost before a new request |
 | Gateway down | readiness, `503` | no model calls at all | restart; no bypass exists |
 | Hub reservation unavailable | gateway timeout | model calls refused | hub failover ([4.11](04-planes-and-contracts.md#411-hub-leadership-and-sessions)) |
 | Budget counter hot spot | lock wait metric | slower reservations | counters per person and team are separate rows; measured in chapter 14 |
@@ -822,12 +834,12 @@ plus four codes this chapter introduces and the integrator adds to that table: `
 6. With the team at its hard limit, a new turn is refused with `quota_exhausted`; a turn already
    running completes within its hold; settled + reserved never exceeds the limit in a 1-hour load
    test with 100 concurrent agents.
-7. Provider `429` for 30 s results in one `notice` `model_busy`, one settlement and no duplicate
-   charge; `429` beyond 60 s ends with `model_busy` and settled cost 0.
-8. A stream cut after 500 output tokens settles about 500 output tokens (±2 %) with status
-   `stream_broken`.
+7. Proven non-billable `429` for 30 s results in one `notice` `model_busy`, one settlement and no duplicate
+   charge; proven unbilled `429` beyond 60 s ends with `model_busy` and settled cost 0.
+8. Cut a stream after 500 output tokens and separately press Stop while generation continues.
+   Observed counts never reduce the charge without final evidence. No automatic resend.
 9. Killing the gateway mid-stream leaves a reservation that the sweeper settles as `expired` at the
-   reserved amount; a late settle replaces it with the actual numbers.
+   reserved amount; a verified late receipt replaces it with the actual numbers.
 10. A delegated chain A→B→C settles all rows to the root payer with `chain_id` and `depth`; the
     chain total never exceeds `max_cost`.
 11. Agent pods and job pods cannot open a TCP connection to a model endpoint (postflight probe).
@@ -841,6 +853,11 @@ plus four codes this chapter introduces and the integrator adds to that table: `
     authenticated hub gate is refused for the narrow `job:<job_id>` identity.
 17. A sidecar upload outside the declared output paths is refused and reported; each output and log
     chunk uses its own authenticated exact-object hub PUT handle.
+18. Give a fake provider a one-request budget. Charge the maximum and return `504` before any
+    bytes arrive. Attempt retry and fallback: one upstream request total. Repeat with an ambiguous
+    `429`, lost settlement and hold closure. Race expiry with a lower verified receipt, duplicate
+    it after rollover and replay the estimate: one adjustment in the original period, none in the
+    new one. Proven non-dispatch releases the full amount. Reject an unbounded tariff before I/O.
 
 ## 10.19 Decision records
 

@@ -41,7 +41,7 @@
    "tag": "issues all grants",
    "emphasis": true,
    "pos": [
-    285,
+    365,
     298
    ]
   },
@@ -114,8 +114,8 @@
    "id": "term",
    "type": "backend",
    "label": "terminal container",
-   "sublabel": "shell, scripts",
-   "tag": "Z4: untrusted",
+   "sublabel": "off for team agents",
+   "tag": "Z4: no Hub token or grant",
    "pos": [
     968,
     78
@@ -316,7 +316,7 @@
    "title": "Grant issuance",
    "items": [
     "Only the hub (Z1) issues turn tokens, job grants, offline and delegation grants",
-    "Gateways verify; agent, terminal and jobs only present them",
+    "Agent and jobs present grants; gateways verify them",
     "Vault secrets never enter the pod"
    ]
   },

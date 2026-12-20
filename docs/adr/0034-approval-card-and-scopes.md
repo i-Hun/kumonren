@@ -1,5 +1,7 @@
 # ADR-0034: Approval card and scopes
 
+> Post-probe amendment to `5d6d9df`: §5 owns the pending card transition; §4.14 owns claim and retry semantics.
+
 Status: accepted (20 December 2026).
 
 Closes review **B14**: one approval card for web and Mattermost, explicit scopes, answer bound to
@@ -68,13 +70,13 @@ accepting a task result.
 9. **A retry needs authority of its own.** A successful `mutations:authorize` consumes `once`
    atomically even if failover occurs before send. Expiry of the resulting grant, a lost
    response or an Oban redelivery never restores consent. If a repeat is safe under ADR-0026,
-   park the operation for a fresh `pending_approval` decision with a higher `request_version`
+   park the operation for a fresh `pending` card on a `pending_approval` checkpoint with a higher `request_version`
    after consumed `once`. Keep the original consumption in audit. Show prior attempts and any
    uncertainty. Keep the subject, target, logical step, `operation_key` and `params_hash`
    unchanged. Reject changes; a different action requires a separate operation.
    For a `session` or managed grant recheck live scope and expiry; do not reuse an earlier
    authorization. Every send requires a new `mutations:authorize` checking current rights,
-   epochs, policy, binding, budget and deadline. Denial, timeout or revocation blocks the send.
+   epochs, policy, binding, budget and deadline. Denial, timeout or revocation blocks new claims (§4.14), not accepted attempts.
    Approval cannot make an unsafe unknown outcome retryable.
 
 Default rule strictness is `deny` > `confirm` > `allow`. A managed grant can lower `confirm` to

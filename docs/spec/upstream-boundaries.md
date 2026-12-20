@@ -48,7 +48,7 @@ HTTP extAuthz alone gets decoded arguments. Neither JWKS nor a valid signature p
 The hub supplies revocation checks, catalog, filtered discovery, truncation and protected artifacts.
 
 **G1:** revoke an unexpired token and disconnect the callout; both must deny without upstream traffic.
-Change arguments after authorization: deny. Verify hidden tools stay undiscoverable and oversized
+Change arguments after authorization: deny. *** hidden tools stay undiscoverable and oversized
 results yield a bounded preview plus an artifact that cannot be read after revocation.
 
 ## 4. Hindsight → chapters 8 and 10
@@ -66,3 +66,22 @@ Disable autonomous consolidation; meter extraction, reflection and [consolidatio
 **G1:** refuse anonymous and forged-bank requests, missing extensions, untagged records and mixed-ACL
 inputs. Delete a source and check dependent observations disappear from recall. With no reservation,
 assert zero model requests, including from queued workers; with budget, reconcile actual charges.
+
+## 5. Local turn probes — evidence, not release tests
+
+Read the recorded results with `git show e679ed1c:spikes/agent_turn/README.md`
+(substitute each directory below). The common snapshot is
+`e679ed1c44de2185ede410a43483bddd939b18ff` in the local spike history,
+not a dependency, a checkout requirement for a release or a fresh run.
+
+| Directory under `spikes/` (source revision) | What the probe distinguished | What remains unproved |
+|---|---|---|
+| `agent_turn` (`cbe73714`) | One typed Hub → Engine turn over dictionary and list fixtures. Foreign project denied before either callback; missing fact differs from denial. | Deterministic formatter and trusted membership, not an LLM, Hindsight, live ACL, authentication, persistence, transport or process boundary. Keep both doubles for contract tests. |
+| `otp_loop` (`c0347400`) | Local Qwen2.5-1.5B via llama.cpp, exact `READ atlas`, one synthetic read and `FINAL`; guest denied. Monitored unlinked Engine dies before read, same Hub accepts a new worker. | Prompted text with a user-role observation, not native tool calling or MCP. Serial dispatch, no Hub recovery. Killing a worker does not establish inference cancellation or zero charges. |
+| `durable_turns` (`e679ed1c`) | Controlled model; same-agent queue, independent workers and two Hubs contending for a pre-seeded row. At READ COMMITTED lock before a separate lookup. Changed payload conflicts; rollback and lost reply after commit tested. After verified Hub and linked worker deaths, manual restart and client retry read PostgreSQL lazily. Seven keys, one effect each in the same transaction, no uniqueness constraint on effects. | Linked workers share Hub failure. No external exactly-once, automatic queue recovery, leadership failover, shared team identity, RLS, sandbox or inference benchmark. |
+
+For production, commit intent briefly; never hold the probe lock through inference.
+Recheck context revision, authority and epoch on commit. Exercise lost replies and
+ambiguous external writes against the recipient's own deduplication or reconciliation
+contract ([§4](04-planes-and-contracts.md), [AT-B06 and AT-B14](16-acceptance-and-release.md)).
+None of these runs satisfies those tests or the [pre-G1 measurement](03-components.md#37-backend-measurements-adr-0018).

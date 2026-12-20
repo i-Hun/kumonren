@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "receiptId": "c5638bd5-186f-4779-974c-abcd469dd95b",
+  "receiptId": "3e95e371-b854-4e11-ab02-91907efa8b63",
   "status": "current",
   "command": "deliver",
   "type": "architecture",
   "input": "trust-zones.archify.json",
   "output": "trust-zones.html",
   "specification": {
-    "sha256": "31a0fb3102b160f5d0d57df08b2c33dba6043e7de8963b5abc599776a97cede1",
-    "bytes": 5754
+    "sha256": "7b18699a0614cdb60917fcdf1d5030ee4d8fae905d2555256ab6cea71c32d486",
+    "bytes": 5763
   },
   "artifact": {
-    "sha256": "6e8e103a4edba0a7ebdb443ea3208d2ae0878e28b57c9761270afbe3eba096e7",
-    "bytes": 971082
+    "sha256": "5732f0f4c938dfe6711eee654d15cad9bcafde04b29e73e5ad0c38f53b152131",
+    "bytes": 970928
   }
 }

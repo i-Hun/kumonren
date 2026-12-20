@@ -33,13 +33,12 @@ not repeated here.
    transaction as a state change is never restored without that change (or the other way round).
    This is also what makes the outbox and job atomicity of
    [04-planes-and-contracts.md](04-planes-and-contracts.md) hold after a restore.
-2. **Hindsight is separate and restored to a declared point.** Hindsight has its own database. Its
-   restore point is either the same as the hub's (when both databases are in one PostgreSQL cluster
-   and share one WAL stream) or a reproducible state: an older Hindsight backup brought forward by
-   replaying the hub's memory journal (13.6.3).
+2. **One cluster, separate databases.** Hindsight owns its schema; the hub owns provenance and
+   authorization. One WAL stream fixes the recovery point, not cross-database atomicity. Splitting
+   clusters is disabled without the additional proof in 13.6.3.
 3. **A backup is the whole topology, not one database and one bucket.** It contains the hub
    database, the Hindsight database, the object store with object versions, the Git repository of
-   governed pages, the replay journal, and a documented path to the decryption keys (13.6).
+   governed pages, the independent deny journal and head, and a documented path to the decryption keys (13.6).
 4. **Retention is a setting.** `backup.retention` has no default and no promise of a number of
    days. The installer refuses to start without it (owner decision 5; 13.7).
 5. **No restore serves traffic before it is verified.** Every restore, drill or real, runs
@@ -83,7 +82,7 @@ report.
 2. **Pre-upgrade backup.** The `pre-upgrade` hook asks for a fresh base backup of the hub database
    and of the Hindsight database, waits until the WAL position of the backup is archived, writes a
    Git bundle of the governed pages repository, and records a **restore point** named
-   `pre-upgrade-<R>` with the WAL position, the Hindsight backup id, the journal sequence and the
+   `pre-upgrade-<R>` with the WAL position, the Hindsight backup ID, the protected deny head and
    object store time. The upgrade stops with `pre_upgrade_backup_failed` when any part fails.
 3. **Preflight.** Every preflight check of [12-installation.md](12-installation.md#126-preflight-external-before-install)
    runs again, because the IdP, CA, DNS, S3 or database may have changed since the last run.
@@ -136,7 +135,7 @@ from the old pods until the job ends; if recall is unavailable, turns continue w
 | Expand migration exceeds `upgrade.maxLockMs` | migration job lock timeout | the migration is rolled back in its transaction; the upgrade stops with `migration_lock_timeout`; old pods keep serving |
 | New hub pod fails postflight | gate red for the new digest | the candidate may be Ready but never admits traffic; Helm `--atomic` (CLI default) rolls back the release; expand migrations stay, which `R−1` tolerates |
 | Data migration batch fails repeatedly | Oban job discarded after `max_attempts` | feature flags stay off; the admin screen shows the batch and error; the operator fixes and resumes, or rolls back (13.4) |
-| Hindsight migration fails | job exit code | memory writes stay queued; recall continues from old pods if possible; the operator rolls back Hindsight to its pre-upgrade restore point and replays the journal (13.6.3) |
+| Hindsight migration fails | job exit code | keep memory closed and writes queued; reverse a compatible migration or use the coordinated restore of 13.4.2; never roll back one database alone |
 
 ### 13.3.5 PostgreSQL major upgrade
 
@@ -171,10 +170,10 @@ feature flags turned off and the down-data migrations applied.
 
 When rollback without restore is not possible (a contract migration has been applied, a data
 migration corrupted data, or a Hindsight migration is irreversible), the operator restores to the
-`pre-upgrade-<R>` restore point with the procedure of 13.8. Everything written after that point is
-recovered only through the replay journal (deletions, revocations, memory writes); conversations
-and approvals made after the point are lost and the rollback report states the time window. This is
-the most expensive path, which is why contract migrations wait for the next release.
+`pre-upgrade-<R>` restore point under 13.8. Replay restrictions, not post-point additions
+(including memory, approvals and conversations). Report the loss interval and quarantine possible
+effects. A release unable to enforce the current deny format or replay barrier cannot serve;
+recover with a compatible runner. This is why contract migrations wait for the next release.
 
 ### 13.4.3 Runtime and component rollback
 
@@ -228,13 +227,14 @@ Rotation rules:
 
 | Part | Content | Method | Restore point | Kept for |
 |---|---|---|---|---|
-| Hub database, schema `hub` | principals, teams, grants, registry, conversations, approvals, checkpoints, audit, vault (wrapped), outbox, schedule definitions, governed pages (`o-pages` and `t:` pages in PostgreSQL per [ADR-0020](../adr/0020-memory-layer.md)), snapshot manifests and head pointers, deletion log, memory journal | continuous WAL archive + base backup (`backup.schedule`, default daily) | any time within retention (PITR) | `backup.retention` |
+| Hub database, schema `hub` | principals, teams, grants, registry, conversations, approvals, checkpoints, audit, vault (wrapped), outbox, schedule definitions, governed pages (`o-pages` and `t:` pages in PostgreSQL per [ADR-0020](../adr/0020-memory-layer.md)), snapshot manifests and head pointers, deny projection, optional split memory journal | continuous WAL archive + base backup (`backup.schedule`, default daily) | any time within retention (PITR) | `backup.retention` |
 | Hub database, schema `oban` | queued, scheduled, executing and retryable jobs | same database, same WAL | **the same** point as `hub` | `backup.retention` |
-| Hindsight database | banks `u:`, `ta:`, `t:`, `o:`; documents, memories, observations, embeddings | its own database. If `hindsight.database.sameClusterAsHub=true`, the same WAL stream and base backup as the hub database; otherwise its own WAL archive and base backup | same cluster: the hub point. Separate cluster: its own backup point brought forward by the memory journal (13.6.3) | `backup.retention` |
+| Hindsight database | banks `u:`, `ta:`, `t:`, `o:`; documents, memories, observations, embeddings | own database in the hub cluster, same base backup and WAL | hub point; split requires 13.6.3 | `backup.retention` |
 | Bundled Keycloak database (option) | realm, users, groups, clients | same bundled cluster, own database | the hub point | `backup.retention` |
 | Object store | snapshot archives and manifest copies, artifacts, logs, uploads, skill bundles, the knowledge Git store | bucket **versioning** (required in pilot and production, preflight `PF-S3-02`); non-current versions expire after `backup.retention` | any time within retention, by version listing | `backup.retention` for non-current versions |
 | Git repository of governed pages | the export of `o-pages` (and team pages where the team enabled export), one commit per published version | daily `git bundle create --all` to `backup.target/git/`, plus the live repository in the versioned bucket | last bundle; the hub database is the source of truth and can re-export | `backup.retention` |
-| Replay journal | deletion log, revocation log and memory journal segments (13.6.2) | append-only objects in `backup.target/journal/`, one segment per `backup.walArchiveTimeoutSeconds` or 1,000 entries | continuous | `backup.retention` + one base backup interval |
+| Deny journal and protected head | logical deletions and authority reductions (13.6.6) | independent synchronous commit before success; immutable segments in `backup.target/journal/` are archive copies only | latest verified head, **not** PITR | through last dependent restore point |
+| Memory replay journal (split only) | accepted memory changes through the hub point | hub WAL plus protected segments | 13.6.3 | `backup.retention` plus one base backup interval |
 | Keys | KEK (in KMS or a `Secret`), not in any backup | key escrow per 13.6.5 | n/a | as long as any backup within retention uses the KEK |
 | Configuration | Helm values (without secret values), chart version, image digests | stored by the release as a `ConfigMap` and copied to `backup.target/config/` at each upgrade | per release | `backup.retention` |
 
@@ -262,31 +262,37 @@ named by `database.url`. Consequences:
 
 ### 13.6.3 Hindsight: consistent restore point or reproducible source
 
-Hindsight's database is separate because Hindsight is adopted unmodified and manages its own
-schema. Its consistency with the hub is defined in one of two ways, chosen by
-`hindsight.database.sameClusterAsHub`:
+Start with `hindsight.database.sameClusterAsHub=true`. Restore the whole PostgreSQL cluster to
+one target `T`. A transaction in one database does not commit a transaction in the other. Verify
+against the hub's authorized ID/version and lineage inventory, including pending writes, failed
+publications, invalidations and deletes. Hide orphans; do not promote a queued retain to saved.
+Resolve missing acknowledged items or fail verification. Apply 13.6.6 before rebuilding indexes.
+Never run inference, background consolidation or external callbacks to make a drill pass.
 
-1. **Same cluster (default).** Both databases are in one PostgreSQL cluster. A PITR of the cluster
-   to target `T` gives a hub and a Hindsight state that existed together at `T`, because both are
-   in one WAL stream. This is the consistent restore point.
-2. **Separate clusters.** The hub keeps a **memory journal** in the `hub` schema: one row per
-   memory write the hub accepted (`retain`, `publish`, `promote`, `forget`, `erase`), with a
-   monotonically increasing `journal_seq`, the bank, the `Idempotency-Key`, the operation, the
-   principal and, for writes, the content as sent to Hindsight. Every Hindsight backup records the
-   highest `journal_seq` it contains (the hub writes a watermark row into a Kumoren table in the
-   Hindsight database through the validator extension after each acknowledged write). Restoring
-   Hindsight to its backup and replaying journal entries with `journal_seq` greater than the
-   watermark, in order, by `Idempotency-Key`, reproduces the state at the hub's restore point.
-   Hindsight's derived observations are recomputed by Hindsight from the replayed writes; they
-   are not expected to be byte-identical, only complete and free of forgotten items.
+**Split admission contract (not a second launch profile).** Reject `false` at configuration
+and restore unless the pinned adapter proves all of the following, including `DR-HS-01`:
 
-The memory journal is kept for `backup.retention` plus one base backup interval of Hindsight.
-Forget and erase entries hold ids only. When an item is forgotten, the content field of its earlier
-journal entries is cleared in the same transaction, so the journal never keeps content that the
-user removed. A restore older than the journal's oldest entry cannot be brought forward. The restore
-runner refuses it with `hindsight_journal_gap` and offers only the same-cluster method or an
-explicit "restore memory older than the hub" choice. A platform admin must confirm that choice, and
-the drill report records it.
+1. Serialize accepted changes per installation in a transactional hub journal. Allocate the next
+   `journal_seq` under the same locked counter as the commit, not a gap-prone SQL sequence.
+   Cover retain, correction, invalidation, publication, promotion, undo, expiry, forget and erase,
+   including scope deletes. Bind operation, stable key, bank, principal, source IDs, version,
+   precondition and protected replay material for surviving writes. Clear prior live replay content
+   on forget/erase; retain ID-only suppression records, not copies for replay. Protect old backups
+   under 13.7. Pin exact applied results where regeneration would require model calls.
+2. In the **same consistent provider snapshot** prove durable per-entry application by key and
+   version, including delete receipts. A callback, successful enqueue or separate watermark write
+   is not proof. Define `p` as the largest position for which **every** position from the verified
+   base through `p` is accounted for. An ACK for `n+1` without `n` cannot advance past `n−1`.
+   Require ordered application per dependent item; out-of-order independent writes beyond `p`
+   need individual receipts. Otherwise quiesce and take a prefix-only snapshot or refuse it.
+3. Bind backup identity, installation, timeline, prefix and receipt inventory to a hub barrier.
+   Select a snapshot proved no newer than `T` (including every extra receipt); compare against
+   the hub's committed cut `J(T)`, never wall clocks or LSNs from different clusters. Replay
+   `(p, J(T)]` in order with original keys and version guards. Verify duplicates against receipts;
+   never reinsert suppressed content. Count a suppressed write only with its covering denial.
+   Reapply current denies, verify the exact surviving IDs, versions, provenance and deletion set
+   including derivatives, and repeat replay to prove convergence. Missing base, gap, conflict,
+   future data or unprovable coverage fails closed (`hindsight_journal_gap`); no stale-memory waiver.
 
 ### 13.6.4 Object versions and Git of governed pages
 
@@ -314,10 +320,9 @@ the drill report records it.
   failed role/action, retry within bounds and escalate; never report a partial purge as complete.
   Replay deletion records before reopening a restored destination. Never purge the backup or
   journal under that role. A drill exercises erasure on its isolated copy only.
-- The governed pages repository is an export: the hub database is the source of truth for page
-  versions, approvals and ACLs. After a restore, `kumoren knowledge reexport --since <T>` rebuilds
-  commits after the restore point from the database. The Git bundle is the second copy for the case
-  where the bucket is lost, and the source for audits that need history in Git form.
+- The hub database is authoritative for governed pages, approvals and ACLs. Verify an eligible
+  bundle no newer than `T`; rebuild only surviving commits through `T` in isolation. Never import
+  later pages, expose a raw historical repository or use Git to reverse a denial.
 - Objects written after the hub restore point (archives of newer generations) are orphans. The
   restore runner lists them; a garbage collection job deletes them after `backup.retention`, so a
   wrong restore can still be corrected.
@@ -347,6 +352,50 @@ Backups contain wrapped data keys only. A restore is useless without the KEK. Th
 5. **Verification.** The drill unwraps one data key per KEK id and verifies a turn token signed with
    the restored signing key (13.9.2).
 
+### 13.6.6 Deny journal and protected head
+
+The **deny journal** is authoritative for restrictions across PITR. Place it outside the primary
+cluster and its rollback, credential and failure domains. Require durable conditional append and
+linearizable head reads. Keep a monotonic, rollback-protected head `(installation, generation,
+sequence, digest)` under separate administration from archive writers and restore operators.
+Authenticate the chain from a trusted genesis or sealed checkpoint. A signed but stale head, a
+bucket listing, a local outbox and an intact archived prefix cannot prove the last ACK survived.
+Provision and test these properties before admitting protected traffic; no asynchronous fallback.
+
+- Include **forget at tombstone time**, even inside undo, expiry, retirements, erasure, user,
+  agent, page, context, source and object deletes, purges, principal/session/grant/connection
+  revocations, unlinks and every narrowing of groups, roles, audiences or policy. Record stable
+  non-reusable scope and version IDs, event ID, kind, effective time, deadline if any and previous
+  digest, never content, credentials or raw requests. A scope denial covers descendants even if
+  individual rows are missing. An upstream change not yet observed still requires live checks.
+- Authenticate and serialize by affected scope. Fence new uses and drain or invalidate earlier
+  local permits. Commit the immutable record **and** advance the protected head by expected-parent
+  CAS as one durable publication (or persist the body first, then atomically publish its pointer).
+  Rebase concurrent appends; a retry with the same ID and binding returns the original position,
+  a changed binding fails. Apply the deny and invalidate dependent caches, handles and queued
+  authority in the hub; commit its applied cursor with the changes. Only then ACK. Physical purge
+  is tracked separately. No distributed transaction is assumed: if publication wins but local
+  commit or ACK fails, the deny stands. Never compensate by deleting it.
+- On timeout, partition or uncertain commit, do not ACK. Keep a durable pending fence until the
+  same ID is resolved. Every serving instance must prove its applied prefix current against the
+  protected head at admission, including on restart, failover and reuse; otherwise block affected
+  reads, writes, probes and jobs (installation-wide if scope is uncertain). Serialize admission
+  with revocation; this cannot recall an already accepted external claim (§4.14).
+- Restore from a verified checkpoint of **active restrictions** and the complete chain through
+  the independent current head, not a timestamp filter. Validate identity, continuity, signatures,
+  digest and freshness. Reject rollback, fork, missing suffix, unknown head or unsupported event.
+  Reapply idempotently by ID even when local cursor or rows disagree. Never replay later grants
+  or undo as authority. Bind new authorized versions to new IDs; keep old generations denied.
+  Compaction must preserve all effective scopes, deduplication and proof for every retained base.
+  Neither retention override nor restore can reset the head.
+
+Installation evidence must bind the installation ID, journal location, trusted head authority,
+verification keys, writer and read-only recovery identities and failure domains. Exercise append,
+read-back, denied overwrite and stale-head rejection on a disposable stream with the production
+policy. Check this on install, upgrade and target or trust change. A successful archive write
+alone is insufficient. To move the authority, fence writers, transfer the verified prefix,
+bind the new generation to the old final digest and invalidate the old writer before reopening.
+
 ## 13.7 Retention
 
 `backup.retention` is a required setting with no default (owner decision 5). It accepts a duration
@@ -357,9 +406,9 @@ Backups contain wrapped data keys only. A restore is useless without the KEK. Th
 - non-current object versions in the bucket (the storage owner sets the lifecycle rule; the
   chart does not modify it, and the admin screen flags a missing rule);
 - Git bundles;
-- replay journal segments (plus one base backup interval);
-- the deletion log and the revocation log, which are kept at least as long as the oldest backup,
-  because a restore of that backup must replay them.
+- archived journal segments (plus one base backup interval); preserve the independent deny
+  proof through the last dependent backup, clone or legal hold, and active restrictions beyond
+  that under 13.6.6. Never expire a replay barrier while its source can be redelivered.
 
 Rules:
 
@@ -369,10 +418,9 @@ Rules:
    of the old value has passed for backups that already exist, unless the operator confirms
    `--apply-now`, which is audited. This prevents an accidental change from deleting the restore
    points of the current incident.
-3. Erasure requests do not edit backups. Backups expire with retention, and the deletion log
-   removes erased data from any restore before traffic
-   ([08-memory-and-knowledge.md](08-memory-and-knowledge.md)). The company's privacy notice must
-   state the configured retention.
+3. Erasure requests do not edit backups. Backups expire with retention; the deny journal
+   suppresses erased data before traffic on every restore ([chapter 8](08-memory-and-knowledge.md)).
+   The company's privacy notice must state the configured retention.
 4. `audit.retention` and `snapshot.keep_*` are separate settings with their own meaning
    ([12-installation.md](12-installation.md#125-helm-values-reference)).
 
@@ -380,57 +428,94 @@ Rules:
 
 ### 13.8.1 Inputs
 
-A restore needs: a target time `T` (or a named restore point), the backup location, the Helm values
+A restore needs the independent journal, protected head and replay evidence (or explicit unknown
+coverage), a target time `T` (or named restore point), backup location, Helm values
 and chart version recorded for the release that was running at `T` (13.6.1), the secrets of 13.6.5
 item 4, the KEK access of 13.6.5, the scoped identities of 11.8 and a target namespace. The restore always starts in an isolated
-mode, even for a real recovery. The drill (13.9) and a real restore use one runner,
-`kumoren restore`, with the same steps; a drill only differs in its namespace and teardown.
+mode. Use one compatible runner, `kumoren restore`. A drill uses a read-only cut of independent
+proofs and simulates fencing in its namespace; it never fences production or performs cutover.
 
 ### 13.8.2 Steps
 
-1. **Isolate.** Install the release in the target namespace with `isolation=true`: ingress
-   disabled, a NetworkPolicy that allows egress only to the backup target, approved object sources, the KMS, the IdP
-   endpoints used by `IdpStatus`, and in-namespace services; Oban started with all queues paused and
-   the schedule producer disabled; all outbound adapters in `record` mode.
-2. **Restore the hub database** to `T` (PITR) from `backup.target` via the independent hub
-   restore process. Keep all object reads closed to users until step 8 passes.
-3. **Restore Hindsight** to `T` (same cluster) or to its newest backup before `T`, then replay the
-   memory journal up to the hub's last `journal_seq` (separate clusters).
-4. **Restore keys.** Verify KEK access; load the signing keys from the vault.
-5. **Replay the journal after `T`.** From the replay journal segments in the backup target, apply,
-   in order: the **deletion log** (forget purges, erasures, user and agent deletions, object
-   purges, page deletions) and the **revocation log** (principal revocations, grant revocations,
-   tool connection revocations, Mattermost unlinks, role and group mapping changes that remove
-   rights). Entries are idempotent by their id. Additions after `T` are **not** replayed: they are
-   lost, and the report lists their count and time range. Stage only surviving version-pinned
-   objects in isolated destination storage (13.6.4). Keep the restored system closed on a gap
-   in the replay log or an unverified erasure.
-6. **Re-check identity.** Run the background start check for every principal with an active offline
-   grant or a scheduled job: `IdpStatus` status and groups. Principals that are `disabled` or
-   `not_found` are revoked with the sequence of 5.7.1 before any job can run.
-7. **Reconcile the outbox without sending.** Fence pre-restore leaders. A restored row is not
-   evidence of non-delivery: consumption and dispatch may have occurred after `T`. Invalidate
-   potentially spent `once` decisions, even if the snapshot says unused. Preserve the logical
-   key and immutable request binding. Mark uncertain outcomes `unknown`; resolve against trusted
-   receipts or permitted read-only probes after isolation. An existing Mattermost post can prove
-   delivery; an absent search hit does not guarantee non-delivery. Hold unresolved cases for
-   review (`needs_review` in the outbox); never replay an unsafe unknown operation.
+1. **Isolate before boot.** Set `isolation=true`. Disable ingress, all Oban queues and producers, cron, wake, callbacks,
+   Hindsight workers and live adapters (`record` only). Enforce default-deny egress with NetworkPolicy. For real recovery
+   fence old senders, leaders, credentials, sessions and open connections outside the restored
+   database. Establish a fresh installation incarnation that old tokens and workers cannot use;
+   a restored epoch counter alone can repeat. Record the last possible old dispatch boundary.
+   In-flight effects may still arrive; lack of a fence keeps dispatch closed.
+2. **PITR** the hub and Oban to `T`. Pin source timeline, backup IDs and recovery incarnation.
+3. **Stage Hindsight** at the same cut or the eligible base in 13.6.3. No memory delivery yet.
+4. **Verify keys** including historical KEKs and journal trust roots. Do not reactivate revoked keys.
+5. **Apply 13.6.6** through the protected head before any user read, memory replay or object
+   staging. Suppress descendants, clear stale grants and invalidate pending work. Complete 13.6.3
+   and stage only surviving pinned versions (13.6.4). Do not reconstruct additions after `T`.
+   Report the loss window and proven counts; mark missing evidence unknown, never zero.
+6. **Re-check identity.** Check current `IdpStatus` and groups for every offline grant and
+   scheduled principal. Revoke disabled or missing principals per §5.7.1; defer unknowns. A
+   rolled-back bundled IdP cannot attest its own freshness. Require independent confirmation or
+   keep affected identities blocked. External source rights remain unverified until a live check.
+7. **Install the replay barrier** (13.8.3) without sending. Reconstruct holds, age and stop rules.
+8. **Verify** all checks in 13.9.2. Bind the report to the cut, incarnation, head and barrier state.
+9. **Controlled opening (real restore only).** Under the admission fence, compare the current
+   protected head and barrier with the verified report. On change repeat steps 5–8; on uncertainty
+   stay closed. Require operator confirmation of the current report. Start with restricted ingress
+   and independently authorized reconciliation only. Recheck current denials and both timers
+   before enabling any producer. Resume eligible work in `revocation`, `default`, `background`,
+   `compute` order, then scheduled work and live delivery behind the same barrier. Missed slots
+   never fire automatically across the loss window, even with catch-up enabled. A new regular
+   slot also needs proof it is distinct. Opening traffic does not release quarantined work.
 
-   After reopening, only chapter 4 reconciliation can permit a bounded retry (including keyed
-   and natural operations). A consumed `once` requires fresh approval even after proven pre-send
-   failover. Revalidate a live session or managed grant on every attempt. Require fresh
-   `mutations:authorize` with current epoch, rights, unchanged binding and budget before dispatch;
-   refuse changed arguments, expired guarantees or revoked access. A key is not permission.
-8. **Verify** (13.9.2): reads, queues, keys, snapshots, no real sends.
-9. **Open traffic.** For a real restore: the operator confirms the verification report; the runner
-   resumes Oban queues in the order `revocation`, `default`, `background`, `compute`, turns outbound
-   adapters to `live`, enables ingress and the schedule producer, and switches DNS or the ingress host.
-   Missed schedules in the gap are not fired in bulk: each schedule runs at most once, at its next
-   regular time (a setting `scheduler.catchUp=false` by default).
+During steps 1–8 permit only internal isolated restoration, scoped reads of backup, journal,
+protected head, independent evidence and object sources, KMS and `IdpStatus` checks, isolated
+storage writes and the report under `backup.target/drills/`. Use offline receipts or fixtures,
+not live business probes. No live purge, model call, send, source mutation or production worker.
+Perform real infrastructure fencing outside the isolated runner.
 
-During steps 1–8 permit only IdP and KMS checks, scoped reads of backup and object sources,
-restoration into isolated storage and the drill report write under `backup.target/drills/`.
-No external business traffic, source mutation or live purge is permitted.
+### 13.8.3 Replay barrier, including missing operations
+
+Treat `(T, last possible old dispatch]` and all unsettled earlier attempts as uncertain. Widen
+for clock error, late delivery and unknown endpoints; an unbounded window stays blocked. Example:
+Oban has a job at `T`, its operation is created later, the recipient commits and the hub is lost.
+Scanning restored operations finds nothing. **Default deny by source and scope**, not by known
+outbox ID. Persist the barrier before admitting work, reload on restart and reconstruct on every
+restore, rollback or failover with possible data loss. No old binary may bypass it.
+
+| Source of a possible repeat | Include in the barrier |
+|---|---|
+| Durable work | Oban scheduled, executing, retry, rescue and manual rerun; outbox, callbacks, delayed messages, connector sync, memory replay and queued retains |
+| Time and orchestration | cron, Planner, catch-up, scheduled tasks, board transitions, delegation, child chains, compute submissions, wake, checkpoint resume and approval continuations |
+| Incoming events | webhooks, Mattermost events, bot reconnects, inbox redelivery, API/client retries, old links and buttons, manual or model resubmission under a fresh ID |
+| Alternate senders | old leaders, gateway and SDK retries, scripts, import, migration, pilot rollback and the legacy sender; disable any path without an enforced gate |
+
+1. Match independent intent records or trusted recipient receipts to the original stable logical
+   key, source event or slot, subject, payer, target and tool version, canonical request digest,
+   authority ceiling and checkpoint. Preserve attempts and first uncertainty time. A job ID,
+   fresh key, restored approval, empty search, missing row or matching text proves neither novelty
+   nor absence. If correlation or coverage is incomplete, hold the whole ambiguous scope, up to
+   all writes. Persist a restricted incident record even with **no operation row**. Never fabricate
+   a successful operation or authorize a replacement. A manual investigation can attach evidence
+   or retire the source without sending; an operator cannot waive missing proof.
+2. Invalidate possibly consumed `once` approvals. Mark uncertain dispatch `unknown`; cases requiring
+   intervention stay `needs_human` (operation) and `needs_review` (outbox, if present). Block Engine
+   continuation and retain the maximum §10 charge; if the reservation or payer is missing, freeze
+   affected spending until reconciled. Retain the earliest unresolved age across transitions,
+   retries, restarts and PITR using independent evidence; if age is unknown assume thresholds met.
+   For **either** state and equivalent missing-row holds, stop pilot sends at **≥4 h** (§15) and
+   raise an operations ticket at **≥24 h** (§14). Evaluate before reopening and continuously;
+   deduplicate alerts, not the stop. During isolation record required notifications locally.
+3. After isolation only, apply [§4.14](04-planes-and-contracts.md) and [chapter 9](09-registry-skills-mcp.md).
+   Check each probe's current read authority within the original scope independently of write
+   authority and of the viewer's current disclosure rights. No automatic probe for `none`, no
+   substitute service credential. A trusted positive receipt can settle success without POST;
+   inconclusive evidence keeps the hold. Do not expose arguments, links or results via API,
+   history, cards or SSE replay to a revoked viewer. An authorized incident operator without
+   content rights gets only safe ID, age and blocked status. Restored rights do not trigger retry.
+4. Release only the proved binding under a durable conditional transition. Require proof of
+   non-execution **and** exclusion of late acceptance for uncertain lost-window work before
+   considering a resend; otherwise keep it blocked. Follow §4.14 retry bounds and original key,
+   fresh approval if needed, current epoch, rights, budget and fresh `mutations:authorize`.
+   Claim is admission, not effect. Strict effect-time exclusion requires recipient fencing.
+   Neither a timeout nor the end of a key's retention window makes a new send safe.
 
 ## 13.9 Isolated restore drill
 
@@ -455,24 +540,24 @@ agent pods. Snapshot archives are read only for verification.
 |---|---|
 | `DR-DB-01` hub restore | PITR completed to `T`; schemas `hub` and `oban` at the migration version recorded at `T` |
 | `DR-DB-02` heartbeat | the latest `backup_heartbeat` row (written every 60 s by the leader) is not older than `backup.rpoTarget` before `T`; its age is the measured RPO |
-| `DR-HS-01` Hindsight point | same cluster: Hindsight restored to `T`; separate: journal replayed without gap; watermark equals the hub's last `journal_seq` |
-| `DR-JR-01` deletion replay | every deletion log entry after `T` applied; a sample of 20 forgotten items (or all if fewer) is absent from recall, search, the knowledge API and all versions and markers of the isolated object keys |
-| `DR-JR-02` revocation replay | every revocation log entry after `T` applied; for a sample of revoked principals: no active grants, no queued background runs, open checkpoints cancelled |
+| `DR-HS-01` Hindsight point | verify §13.6.3 inventories and tombstones at `T` plus current denies; split additionally proves contiguous prefix, exact tail coverage and replay convergence |
+| `DR-JR-01` deletion replay | verify complete coverage through the protected head; forgotten items and descendants absent from delivery; check 20 examples (all if fewer) across recall, search and knowledge APIs, and all versions and markers for purged object keys in isolation |
+| `DR-JR-02` revocation replay | verify all effective restrictions through the current head; for revoked samples no active grants, runnable work or resumable checkpoints |
 | `DR-ID-01` identity re-check | every principal with an offline grant or a schedule has a status check result; `disabled`/`not_found` principals revoked |
 | `DR-KEY-01` KEK access | one data key unwrapped per KEK id referenced by the restored database |
 | `DR-KEY-02` signing key | a turn token signed with the restored signing key verifies against the restored JWKS |
-| `DR-RD-01` reads | a fixed list of read-only API calls returns `200` with consistent data: agents list, a conversation of a sample agent, approval history, audit range around `T`, registry entries, governed page versions, memory recall for a sample `u:` bank with the drill's service principal under break-glass rules that are audited |
+| `DR-RD-01` reads | isolated synthetic principals and local authority fixtures exercise agent, conversation, approval, audit, registry, page and memory reads; allowed fixtures return expected values, denied or live-dependent ones disclose nothing; no break-glass bypass |
 | `DR-RD-02` snapshots | for 20 sample non-erased agents, the head manifest exists in the object store and both archive digests match; recover a deliberately overwritten fixture by old version ID; verify signed mixed-ACL views in the hub without starting pods |
 | `DR-RD-03` Git | the newest Git bundle verifies (`git bundle verify`) and its head commit matches the governed pages version at `T` or earlier |
 | `DR-Q-01` queues | Oban schemas readable; job counts by state and queue reported; no job executed (all queues paused); hub schedule definitions present |
-| `DR-Q-02` outbox | outbox reconciled: counts of `pending` and `needs_review` reported; no uncertain send runnable and no spent approval reactivated |
+| `DR-Q-02` replay barrier | report pending outbox, `needs_review`, `needs_human`, missing-row holds, earliest ages, spending holds, source coverage and stop/ticket decisions; no uncertain send runnable or spent approval reactivated |
 | `DR-OUT-01` no real sends | egress proxy and NetworkPolicy counters show zero connections to Mattermost, MCP upstreams, model endpoints and any host outside the allow list; the `record` table lists what would have been sent |
-| `DR-RTO-01` time | the time from drill start to the end of `DR-RD-01` is the measured RTO |
+| `DR-RTO-01` time | measure through completion of all verification gates, not just first successful read; separately report remaining blocked scopes |
 
 A failed check fails the drill. The report (`GET /api/v1/admin/restore-drills/{drill_id}/report`) is
 JSON plus a printable HTML rendering, stored in `backup.target/drills/`. It lists each check, its
-evidence, the measured RPO and RTO against targets, the lost window of additions after `T`, and the
-`needs_review` outbox entries. Screen 20 shows the last drill result, the measured values and the
+evidence, measured RPO and RTO against targets, recovery cut, protected head proof, lost window,
+barrier inventory and unresolved cases by safe ID without payloads. Screen 20 shows the last drill result, the measured values and the
 date of the last successful drill. An alert fires when no drill has passed within twice
 `backup.drill.schedule`.
 
@@ -482,7 +567,7 @@ date of the last successful drill. An alert fires when no drill has passed withi
 |---|---|---|
 | `queued` | accepted, waiting for the drill namespace to be free | `provisioning` |
 | `provisioning` | release installed in isolated mode | `restoring` or `failed` |
-| `restoring` | databases restored, Hindsight brought to the point | `replaying` or `failed` |
+| `restoring` | databases staged at the selected cut or eligible base | `replaying` or `failed` |
 | `replaying` | journal replay and identity re-check | `verifying` or `failed` |
 | `verifying` | checks of 13.9.2 | `passed` or `failed` |
 | `passed` / `failed` | report written | `torn_down` |
@@ -507,8 +592,8 @@ Only one drill runs at a time. A second request returns `409 conflict` with the 
 | Part | Default target | Driven by |
 |---|---|---|
 | Hub and Oban | RPO ≤ `backup.rpoTarget` (15 min) | `backup.walArchiveTimeoutSeconds` (300 s) plus upload time; HA stand with synchronous standby: RPO 0 for a primary failure that does not destroy the standby |
-| Hindsight | same as hub (same cluster) or hub RPO + journal replay (separate) | as above |
-| Deletions and revocations | RPO 0 for their effect: they are replayed from the journal even if their database rows are lost, as long as the segment reached `backup.target` (≤ 1 segment interval) | journal segment interval |
+| Hindsight | hub RPO | shared WAL; split must prove the same cut, replay time counts toward RTO |
+| Acknowledged denies | RPO 0 for enforced restriction, not physical purge or availability | synchronous independent publication before ACK; unprovable head means no opening |
 | Object store | RPO 0 for overwrite and deletion by mistake (versioning); bucket loss depends on the company's store replication | company store |
 | Governed pages Git | 24 h for the bundle; 0 effective, because it is re-exported from the database | `backup.schedule` |
 | Whole installation | RTO ≤ `backup.rtoTarget` (4 h) | database size and restore throughput; WAL replay length since the last base backup |
@@ -530,21 +615,21 @@ catalogue of [12-installation.md](12-installation.md#1211-install-error-catalogu
 |---|---|---|
 | Users cannot log in | login error rate; `oidc_*` errors; preflight `PF-IDP-*` on demand | run `kumoren preflight --only idp`; check issuer, CA and client secret; if the bundled Keycloak is used, check its pod and database; do not disable OIDC checks |
 | `IdpStatus` errors, background work deferred | `background.deferred` count; adapter error rate | background starts defer up to `background.idpDeferMax`, then fail; check the adapter credential and IdP reachability; never switch to "allow on error" |
-| Hub leader flapping | leader changes per hour; epoch increments | check direct database connectivity (`database.directUrl`), pooler mode, network; mutations are safe due to epoch checks; scale down to one replica if needed while investigating |
-| Database primary lost | readiness red; CloudNativePG failover event or external DB alert | HA: automatic failover, verify the hub reconnects and the leader re-acquires; minimal stand: restore (13.8) |
+| Hub leader flapping | leader changes per hour; epoch increments | inspect direct connectivity and stale transactions; fence old senders, reconcile admitted claims under §4.14; epoch alone cannot retract them |
+| Database primary lost | readiness red; CloudNativePG failover event or external DB alert | verify fencing, deny head and lossless promotion before resuming; possible loss requires 13.8, including the replay barrier |
 | Database disk full | disk usage alert; write errors | extend the volume; check WAL archiving (a failing archive keeps WAL locally); fix `backup.target` access |
 | WAL archiving stopped | WAL age alert > `backup.walArchiveTimeoutSeconds` × 2; `PO-BAK-01` | fix backup target credentials or network; RPO is growing; record the gap in the incident log |
 | Oban queue grows, jobs not running | queue depth and job age alerts | check paused queues (after a drill or restore), leader health, executor errors; do not delete jobs; resume queues in the order of 13.8.2 |
 | Agent pods do not wake | wake failure rate; pods stuck in `waking` | run postflight `PO-STOR-01` and `PO-RTC-01`, and preflight `PF-K8S-04`; check node pool, RuntimeClass and quota (`storage_class_unusable`, `quota_insufficient`) |
 | Snapshot save failures | `save_failed` count; object store errors | check object store credentials and capacity; affected agents stay awake until saved or show unsaved state ([06-hermes-lifecycle.md](06-hermes-lifecycle.md#664-unsaved-state)) |
-| Hindsight down | recall timeouts; `memory_unavailable` | turns continue without recall; retain queued; restart or restore Hindsight; same-cluster restore or journal replay |
+| Hindsight down | recall timeouts; `memory_unavailable` | skip recall, queue retain, enforce tombstones; restart or use 13.8 |
 | Model endpoint failing | gateway error rate per endpoint | no silent fallback; users see the error and may pick another allowed model; operator disables or fixes the endpoint |
-| Duplicate outbound messages | Mattermost duplicate reports; outbox operation key collisions | stop the channel adapter (`record` mode); compare outbox and channel by operation key; resume when the cause is fixed |
+| Duplicate outbound messages | duplicate reports or key collisions | stop senders, preserve receipts and apply 13.8.3; fixing the cause does not resolve earlier effects |
 | Suspected credential leak | security report; unusual audit pattern | rotate per 13.5 first; filter audit by key id; revoke affected grants and principals |
 | Signing key compromised | operator decision | `kumoren keys rotate turn-signing --revoke-old`; turns re-fetch tokens |
 | Restore drill failed | drill status `failed`; alert | read the failing check; fix key access, backup target or journal gap; rerun; do not shorten retention until a drill passes |
 | Upgrade stuck in migrate phase | data migration job discarded | read batch error; fix and resume, or roll back (13.4) |
-| Accidental deletion by an admin | user report; audit | restore the object version or the page version; for database rows, restore to a drill namespace and copy the rows through the admin API; never restore the production database for a single deletion |
+| Accidental deletion by an admin | user report; audit | use authorized version recovery or explicit undo only where policy permits; never bypass a tombstone, erasure or replay barrier by copying old rows |
 | Cluster lost | everything down | new cluster: cluster-admin step, install with the recorded values, restore (13.8) from `backup.target`; target RTO applies |
 
 Each incident is recorded in the audit stream with start, end, actions and the runbook used.
@@ -555,10 +640,10 @@ Each incident is recorded in the audit stream with start, end, actions and the r
    `PF-DB-03` verifies both schemas.
 2. A PITR of the hub database restores `hub` and `oban` to one point; a job and its state change
    are never restored separately.
-3. With `sameClusterAsHub=true`, a drill restores Hindsight to the same point; with `false`, the
-   drill replays the memory journal and `DR-HS-01` passes without a gap.
-4. The backup covers the hub database, Hindsight, the versioned bucket, Git bundles, the replay
-   journal and configuration; the drill checks each.
+3. `sameClusterAsHub=true` restores one cut. Reject `false` without all 13.6.3 proofs. Run
+   the failure cases below before admitting a split topology.
+4. The backup covers the hub database, Hindsight, the versioned bucket, Git bundles, the deny
+   journal, protected head and configuration; the drill checks each.
 5. An install without `backup.retention` is refused; no document or screen states a number of days.
 6. A drill fails with `kms_unwrap_denied` when the restore identity lacks unwrap permission, and
    passes after the key administrator grants it.
@@ -573,10 +658,40 @@ Each incident is recorded in the audit stream with start, end, actions and the r
     after the new material is verified.
 12. Each runbook row is exercised at least once before v1 in a game day on the HA stand.
 
+### Failure fixtures for AT-B09
+
+Run on synthetic installations before real data. Keep the test recipient and its counters in a
+**separate database outside PITR**. Drive live test traffic only before isolation or after a
+simulated real cutover, never by relaxing drill egress. Preserve counters across restarts.
+
+- **DR-JR-01/02.** ACK a forget inside undo and a local grant revocation with the IdP still
+  allowing access. Destroy the primary before segment rotation; restore before both events.
+  Require zero disclosures, bytes, successful authorizations and calls under the revoked right.
+  Repeat with no interior gap but the last body missing, a replayed older valid head, wrong
+  installation, concurrent append at opening and unavailable head. No stale opening. Crash before
+  publication, after publication before local commit and after commit before ACK. Retry by ID;
+  prove no false success or rollback. Repeat with a healthy head and an eligible positive read.
+- **DR-Q-02.** Commit once at the recipient, lose the reply, revoke, change leader and restore
+  separately before intent creation (job already queued), before `once` consumption and after
+  dispatch. Redeliver every source in 13.8.3, including a new-key submission. Assert one initial
+  effect, zero extra sends or successful retry permits, no second charge, no Engine resume and
+  zero forbidden probes or card/API/SSE bytes. Repeat without evidence, with a late arrival,
+  expired key, ambiguous search and restored rights. Drop a request before acceptance as a
+  negative control: zero effects, still no retry on silence. With write-only revocation a permitted
+  read can establish success without sending; repeat with group loss despite a live team account,
+  then disabled identity. Verify the viewer gate independently. Advance each hold alone across
+  4 h and 24 h, including restart and PITR exactly at each threshold and missing age evidence.
+- **DR-HS-01.** Interrupt a cross-database write in both directions. For split admission, delay
+  `n`, acknowledge independent `n+1`, snapshot between them and replay twice. Repeat with a
+  missing deletion, absent segment, snapshot newer than `T` and mismatched receipt. Assert the
+  full inventory and absence of deleted descendants or a closed gate, never just equal maxima.
+- **DR-RD-02.** Remove either exact archive version while a newer one exists, then mix generations.
+  Refuse both; time and count bytes for a successful version-pinned pair on the target store.
+
 ## 13.13 Decision records
 
-- [ADR-0029: Backup and restore topology](../adr/0029-backup-and-restore-topology.md) — **new**,
-  closes review B09.
+- [ADR-0029: Backup and restore topology](../adr/0029-backup-and-restore-topology.md) —
+  revised B09 boundary and superseded alternatives.
 - [ADR-0032: Install checks split, OIDC default](../adr/0032-install-checks-split-oidc-default.md) —
   checks repeated on upgrade and rollback.
 - [ADR-0026: Hub leadership, sessions and epoch-checked mutations](../adr/0026-hub-leadership-sessions-epoch.md) —

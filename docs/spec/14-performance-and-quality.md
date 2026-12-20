@@ -81,7 +81,14 @@ sizes v1 with full hub verification and filtering, then download and unpack of t
 | Memory | 29.8 GiB − 2.5 − 1 = 26.3 GiB | 1.5 GiB | 17 | 6 | 10 |
 | Pods per node | 110 − 5 = 105 | 1 | 105 | 1 | 2 |
 | IP addresses per node | min(pod CIDR size, CNI per-node limit) − 5; with a /24 per node: 105 (bounded by `maxPods`) | 1 | 105 | 1 | 2 |
-| Ephemeral storage | 100 − 10 − 6 = 84 GiB | 4 GiB | 21 | 5 | 9 |
+| Ephemeral storage (requests) | 100,000,000,000 bytes / 2³⁰ − 10 − 6 ≈ 77.13 GiB | 4 GiB | 19 | 6 | 9 |
+
+**Disk stress is a separate constraint.** Use bytes before rounding (GB = 10⁹ bytes, GiB = 2³⁰
+bytes). A 100 GiB disk leaves 84 GiB or 21 requests instead. On the decimal disk 14 requests
+reserve 56 GiB but 14 simultaneous limits need 154 GiB; only 7 full limits fit even before extra
+headroom. Neither requests nor `emptyDir` caps guarantee space. Measure writable layers, logs,
+restore staging, both image digests and eviction thresholds per filesystem. Reduce density or
+increase disk if the measured working set and safety margin do not fit.
 
 The binding dimension is CPU. Raw arithmetic gives **at least 7–11 agent nodes for 100–170
 concurrent pods**; after node reserve and node agents the floor is **8–13 nodes**. These are agent
@@ -90,9 +97,14 @@ nodes only: control services, the database, the compute plane and HA come on top
 A company whose CNI assigns IP addresses from a per-node limit (for example a cloud network
 interface limit of 29 or 58 addresses on an 8 vCPU instance) recomputes the IP row: with 29
 addresses and 5 used by node agents, 24 pods per node fit, which does not bind; with a smaller limit
-the IP row becomes the maximum. The cluster-wide pod CIDR must also hold `P` + running jobs +
-control pods + the pods in `Terminating` during a burst; the preflight check `PF-K8S-04`
-([chapter 12](12-installation.md#126-preflight-external-before-install)) reports the free range.
+the IP row can become binding. `PF-K8S-04` checks namespace quota and limits only. Before
+confirming capacity obtain a dated report from the cluster team (§11.13), with cluster identity,
+CNI/IPAM source, expiry, usable free IPs and per-node limits by pool and failure domain. Compare
+free addresses after other allocations with **additional** demand at peak: reserved agent load,
+control, jobs, rollout overlap, replacements after node loss and still-addressed `Terminating`
+pods. Do not count existing allocations twice. Refresh at each wave and after topology or pool
+changes. Missing, stale or insufficient evidence blocks capacity sign-off, not the quota probe;
+never grant the installer cluster access to infer it.
 
 ### 14.3.4 Reserve and HA
 
@@ -103,7 +115,7 @@ control pods + the pods in `Terminating` during a burst; the preflight check `PF
 | 3. Node loss | +1 node per failure domain is not needed; +1 node in total so that one lost node's pods can be woken elsewhere at peak | 10 | 16 |
 | 4. Failure domains | round up to an even number for two domains (≥ 2 domains, [chapter 12](12-installation.md#1232-ha-stand-production-about-1000-users)) | 10 | 16 |
 
-Result: **10–16 agent nodes** of 8 vCPU / 32 GB for the company profile with 100–170 awake pods.
+Request-based planning estimate, subject to disk stress and IP evidence: **10–16 agent nodes** of 8 vCPU / 32 GB for the company profile with 100–170 awake pods.
 Losing a whole failure domain is not covered by agent capacity: agents of the lost domain wake on
 the remaining nodes up to `runtime.max_awake`, and further wakes queue. This is a stated degradation,
 not an outage.
@@ -129,14 +141,14 @@ sees what idle timeout and sleep save.
 | Total | | | 16.5 vCPU, 31.5 GiB |
 
 On 8 vCPU nodes (7.2 vCPU allocatable) this needs 3 nodes; to keep every replica schedulable after a
-node loss, it needs **4 control nodes**. Chapter 12 states "at least 3"; this calculation is the
-reason the default HA values recommend 4. Bundled CloudNativePG with 3 instances at 4 vCPU and
+node loss, it needs **4 control nodes**, as required in §12.3.2 for 1,000 users. Verify actual
+placement and anti-affinity under loss. Bundled CloudNativePG with 3 instances at 4 vCPU and
 16 GiB each adds 3 nodes or runs on the company's database nodes. An external database is
 recommended.
 
 **Database connections.** Per hub replica `database.pool.size` (20) plus 3 direct connections
 (leadership, `LISTEN`, Oban notifier) gives 46 for two replicas; Hindsight adds 10; a bundled
-Keycloak adds 10. `max_connections` must be at least 100 to leave room for migrations, the restore
+Keycloak adds 10. `max_connections` must be at least 100 to leave room for watchdogs, migrations, the restore
 drill and administration ([chapter 11](11-company-infrastructure.md)).
 
 **Database storage.** Growth is dominated by the event record and the audit. *Assumption*: 40
@@ -145,13 +157,17 @@ about 1 GiB of table data and 2–3 GiB of WAL per day. The pilot replaces the a
 measured bytes per turn; the restore time target (`backup.rtoTarget`) bounds how much WAL may
 accumulate between base backups ([chapter 13](13-operations-and-recovery.md#1310-rpo-and-rto)).
 
-**Object store.** Upper bound per agent: kept generations (`snapshot.keep_generations` 10 +
-`snapshot.keep_days` 7) × (mean `home` archive + mean `work` archive), plus non-current versions for
-the backup window. With *assumed* means of 30 MiB and 0.5 GiB this is about 9 GiB per agent and
-9 TB for 1,000 agents before versioning. Read throughput at wake is the stricter number: 20
-concurrent wakes of a 1.5 GiB workspace within 10 s need about 3 GB/s aggregate from the store and
-4 × 150 MB/s = 4.8 Gbit/s on one node at the per-node wake cap of 4. Nodes with 1 Gbit/s interfaces
-cannot meet the wake target for large workspaces; the capacity report flags this. Size the hub for both legs: source reads and filtered
+**Object store.** Forecast snapshot bytes by summing the stored sizes of distinct archive
+objects referenced by the union of retained manifests (§6.6). Count a shared object once; add
+non-current versions, manifests, staging, logs, artifacts, backup copies and replication by
+actual retention and location. With 10 recent plus 7 daily manifests, assume 17 distinct pairs
+at 30 MiB `home` and 0.5 GiB `work` on average: about 9 GiB per agent or 8.79 TiB for 1,000
+before additions. This is not an upper bound. Stress with 17 different incompressible 5 GiB
+workspaces: about 85 GiB per agent for `work` alone, before `home`, versions and overhead.
+
+For 20 concurrent wakes of a 1.5 GiB workspace within 10 s, budget 3 GiB/s aggregate from the
+store and 0.6 GiB/s (about 5.15 Gbit/s before overhead) per node at four wakes. A 1 Gbit/s
+interface cannot meet this target. Flag this in the report. Size the hub for both legs: source reads and filtered
 view delivery. Measure peak staging space, hashing, ACL checks, signing, TLS and backpressure
 under concurrent wakes and artifact uploads. Include these costs in the cold-wake SLO; original
 archive bytes delivered to pods must be zero.
@@ -191,8 +207,8 @@ queue wait, `IdpStatus` calls per minute and their latency, the top-of-hour peak
 starts, and the ratio of the peak 15 minutes to the daily mean of `P`. The burst reserve of 14.3.4
 uses the measured ratio. If the wake queue wait p95 at the morning peak exceeds 30 s, the operator
 raises `runtime.max_concurrent_wakes` (after checking object store throughput) or adds nodes; if
-the top-of-hour schedule peak exceeds the wake throughput for more than 2 minutes, schedule start
-times are spread (an open item recorded in 14.12).
+the top-of-hour schedule peak exceeds wake throughput for more than 2 minutes, resize or queue.
+Do not silently move due times (§14.12).
 
 ## 14.5 Price by node-hours
 
@@ -206,6 +222,11 @@ Cost is stated in node-hours, the unit every company can price. The capacity rep
 | Control nodes | 4 × 730 = 2,920 | 2,920 (not scaled) |
 | Database (bundled, 3 nodes) | 2,190 | 2,190 |
 | Always-on comparison (agents only) | 72 × 730 = 52,560 | not applicable |
+
+The example including bundled database and control is 16,790 fixed or 10,670 scaled node-hours.
+Compare like pools at their own tariffs; this is not the TP-SC-05 burst budget. Report actual
+scaling delay, peak duration, storage including versions and WAL, traffic, all model and memory
+calls, retries, compute and operator time per accepted result, including failed work in costs.
 
 Rules: the company multiplies node-hours by its own node-hour price; model tokens are priced
 separately by the quota system ([chapter 10](10-models-and-compute.md#105-prices)); compute jobs are
@@ -230,7 +251,7 @@ company owns the endpoint.
 | Merged recall | p95 ≤ 300 ms; skipped (800 ms cut) ≤ 1 % of turns | `memory.recall_skipped` events | [8](08-memory-and-knowledge.md) |
 | Turn-end snapshot commit | p95 ≤ 3 s | `home` commit span | 6 |
 | Approval card delivery | p95 ≤ 3 s from `pending_approval` to card visible in web and Mattermost | outbox and stream timestamps | [5](05-identity-and-security.md#59-approvals) |
-| Leader failover | new turns dispatched ≤ 30 s after loss of the leadership session | failover test, leader change events | [4](04-planes-and-contracts.md#4115-failover-sequence) |
+| Leader failover | measured target, not a timeout guarantee: new turns dispatched ≤ 30 s after loss of the leadership session | failover test, leader change events | [4](04-planes-and-contracts.md#4115-failover-sequence) |
 | Mattermost inbound | p95 ≤ 2 s from post to turn dispatch | channel event timestamps | [7](07-team-agents-and-tasks.md#78-mattermost-integration) |
 | Compute admission | jobs within team quota admitted ≤ 60 s when the pool has capacity | `jobs` timestamps | 10 |
 | External action correctness | 0 lost and 0 duplicated external actions; 0 lost and 0 duplicated continuations | reconciliation reports, outbox audit | 4, 10 |
@@ -279,18 +300,20 @@ in working hours, `info` is shown on screen 20 only.
 | `KumorenHindsightDown` | Hindsight readiness red for 2 min | page | Hindsight down |
 | `KumorenOutboxBacklog` | Mattermost outbox pending > 1,000 or oldest pending > 5 min | page | Duplicate outbound messages |
 | `KumorenOutboundKeyCollision` | outbox operation key conflict or reconciliation finding two posts with one key | page | Duplicate outbound messages |
-| `KumorenNeedsReview` | operations in `needs_review` older than 24 h | ticket | Duplicate outbound messages |
+| `KumorenNeedsReview` | any outbox `needs_review` entry or operation in `needs_human` aged ≥ 24 h; emit separately by kind, including while paused | ticket | Duplicate outbound messages |
 | `KumorenAuditChainBroken` | audit hash chain verification fails | page | Suspected credential leak |
 | `KumorenEgressDenied` | egress proxy denials > 100 in 10 min from one agent | ticket | Suspected credential leak |
 | `KumorenCertificateExpiry` | any served or trusted certificate expires within 14 days | ticket | Users cannot log in |
 | `KumorenUpgradeStuck` | a data migration job discarded or running > 2 h | page | Upgrade stuck in migrate phase |
 
-Three alerts are required by chapter 13 and are mandatory in every install profile:
-`KumorenWalArchiveAge` (WAL age), `KumorenRestoreDrillOverdue` (restore drill overdue) and
-`KumorenObanQueueDepth` with `KumorenObanJobAge` (queue depth and age). The installer refuses
-`alerts.enabled: false` in the company profile unless `alerts.externalRules: true` states that the
-company manages equivalent rules; postflight check `PO-ALERT-01` verifies that the metrics behind
-these three alerts are scraped (an open item for chapter 12, 14.12).
+The three mandatory signal groups are WAL archive age (`KumorenWalArchiveAge`), restore drills
+(`KumorenRestoreDrillOverdue`) and Oban (`KumorenObanQueueDepth` **and** `KumorenObanJobAge`).
+[PO-ALERT-01](12-installation.md#1271-checks) requires collector evidence for all three on each
+company install and upgrade, including external rule management. `alerts.enabled: false` without
+`alerts.externalRules: true` is invalid. No alert setting can override the independent
+[pilot stop](15-pilot-and-rollout.md#1571-criteria). Use its original age basis for both kinds;
+unknown age or incomplete evidence pages the operator immediately, not as age zero. Test each
+kind alone just below and at 24 h: no early ticket, then a ticket even if sending already stopped.
 
 ## 14.8 Agent evals and regression gates
 
@@ -339,6 +362,16 @@ Computed daily per team and shown on the admin screen; they inform, they do not 
 | Recall use | turns with recall hits cited in the answer / turns with recall hits |
 | Cost per turn | settled money per turn, p50 and p95, by model |
 | Interrupted turns | turns `interrupted` by pod loss / all turns |
+
+**Pilot comparison (`TP-SC-01`).** Use the same tasks and acceptance rubric for manual work
+and assisted work. Record accepted without rework / assigned, unfinished / assigned, human
+minutes including verification and cost per accepted result (§14.5); report zero acceptances
+explicitly. Separately compare manual receipt checks with authorized automatic reconciliation
+on isolated copies, never two live senders. Alternate order, hold inputs, model, limits and
+no-replay policy constant. Separate normal runs, lost replies with and without access, and PITR.
+Count operator time, time to confirmation and all failed attempts. Any duplicate or rights
+violation fails; retain manual checks unless savings at observed incident rates justify the
+added cost. Never use injected failure rates as production frequencies.
 
 ## 14.9 Test plan from review §3
 
@@ -395,7 +428,7 @@ never uses a default. Context edits cannot rewrite audit, bypass approval or res
 | `TP-Q-03` time zone change | change a user's time zone and cross a DST boundary in a test clock | next run computed in the new zone; no double or lost run at the DST change |
 | `TP-Q-04` fairness | 3 teams with weights 1:1:2 submit 300 jobs each into a saturated pool | admitted vCPU-minutes per team within ±10 % of the weights over 1 h |
 | `TP-Q-05` database break on submit | Toxiproxy cuts PostgreSQL between job insert and commit, 1,000 times | zero lost and zero duplicated jobs, checkpoints and continuations |
-| `TP-Q-06` re-leadership | kill and freeze the leader 50 times under load | zero independent duplicate dispatches or effects; record authorized attempts separately per §16.7; new turns within 30 s |
+| `TP-Q-06` re-leadership | kill and freeze the leader 50 times under load; on PG16 also freeze after `FOR SHARE` with TCP open, then separately loop short statements past the watchdog budget, direct and pooled | record lock release and time to dispatch; reject stale commits; watchdog effective even without idle time; zero independent duplicate dispatches or effects; count authorized attempts separately per §16.7; new turns within 30 s |
 | `TP-Q-07` subscription recovery | drop `NOTIFY` for 5 min | delays only; zero lost mailbox entries, approval answers and job events |
 | `TP-Q-08` count | sum of lost and duplicated external actions across `TP-Q-01`…`07` | exactly 0; hub schedule definitions enqueue into Oban OSS only; an authorized retry is not a second effect |
 | `TP-Q-09` atomic bridge | trace the BEAM caller and transaction ID around parameterized Ecto SQL/Postgrex and `Oban.insert` in one `Repo.transaction`; fail each write and the commit separately | same process and transaction, `hub` and `oban` in one database, Hindsight separate; both rows or neither; resolve a lost commit reply by domain key before retry |
@@ -436,17 +469,19 @@ never uses a default. Context edits cannot rewrite audit, bypass approval or res
 | `TP-SC-07` node failure | stop one agent node at 170 active | affected turns `interrupted` with visible unsaved state; agents wake elsewhere ≤ 60 s after the next message |
 | `TP-SC-08` provider 429 | model double returns `429` for 30 s and 90 s | one `model_busy` notice; no duplicate charge; turns end as specified in [chapter 10](10-models-and-compute.md#1018-acceptance) |
 | `TP-SC-09` second active hub decision | record leader CPU, Oban queue wait and PostgreSQL CPU and lock waits in `TP-SC-04`/`05` | if leader CPU > 70 %, Oban wait p95 > 5 s or PostgreSQL CPU > 60 % at 170 active, an ADR on a second active hub is opened before wave 3; otherwise v1 keeps one leader |
+| `TP-SC-10` IP headroom | equal namespace quotas; exhaust the second cluster's CNI pool, then omit or expire the report | identical quota results; reject capacity in every deficient case without cluster-admin |
+| `TP-SC-11` storage stress | compare 100 GB and 100 GiB; fill multiple pods during a two-digest rollout and retain distinct and reused archives with versioning | 19 vs 21 requests; record pressure, evictions, recovery and billed bytes; no silent loss; resize and repeat before accepting density |
 
 ### 14.9.6 H6 — operations
 
 | Test | Setup | Pass criterion |
 |---|---|---|
-| `TP-OP-01` independent offline install | an administrator not on the project installs from the offline bundle with external PostgreSQL and S3 ([chapter 16](16-acceptance-and-release.md#163-independent-install-scenarios)) | completed with documentation only; every question logged |
-| `TP-OP-02` pilot options | separately with bundled Keycloak, bundled CloudNativePG and Mattermost | as above |
-| `TP-OP-03` local weights, caches and CA | no internet; company CA only | embeddings and reranker load from local files; all TLS verified |
-| `TP-OP-04` no outbound telemetry | defaults | egress counters show no connection outside the allow list |
+| `TP-OP-01` independent install | outside administrator, external PostgreSQL and S3, [IS-01](16-acceptance-and-release.md#163-independent-install-scenarios) online for `standard`, repeat locally for claimed `offline` | completed with documentation only; every question logged |
+| `TP-OP-02` pilot and HA | IS-02 with bundled Keycloak, CloudNativePG, SeaweedFS and Mattermost; IS-03 on HA for each profile | §16.3 passes independently |
+| `TP-OP-03` air gap | IS-04 only for claimed `offline`; no internet; company CA | signed bundle verifies locally; embeddings and reranker load locally; missing image fails closed |
+| `TP-OP-04` outbound policy | both profiles, defaults and negative probes | undeclared egress denied; any unplanned attempt fails even if blocked |
 | `TP-OP-05` upgrade N−1 → N | with data | preflight and postflight pass; no user-visible outage on the HA stand |
-| `TP-OP-06` rollback after a new snapshot | roll back to N−1 after agents committed snapshots on N | N−1 readiness accepts the expanded schema; agents wake and turns run |
+| `TP-OP-06` rollback after a new snapshot | test §18 mixed N/N−1 versions, then roll back after snapshots on N for each profile | old clients work, new features gated, N−1 accepts expanded schema; agents wake and turns run; unsupported mixes refused |
 | `TP-OP-07` restore without the source cluster | new cluster, values and `backup.target` with §13.8.1 access, no source cluster | restore and drill checks pass; measured RTO ≤ target |
 
 ## 14.10 Measurement and reporting
@@ -454,7 +489,9 @@ never uses a default. Context edits cannot rewrite audit, bypass approval or res
 The capacity report is a hub endpoint (`GET /api/v1/admin/capacity-report`) and a page on
 screen 20. It contains the inputs of 14.3.2 (editable in a copy, never applied automatically), the
 per-dimension table for the current node shape, the binding dimension, reserve and HA steps, the
-node-hours table, and the measured values that replaced assumptions with their measurement window.
+node-hours table, CNI evidence and expiry, disk stress and retention costs, and the measured
+values that replaced assumptions with their measurement window. Before G4 require IP and storage
+checks (§14.9.5) and measured peak and cost, not just the node estimate.
 The load test report is a file per run: environment, image digests, model double settings, test
 ids with pass or fail, and raw metric exports.
 
@@ -470,13 +507,8 @@ ids with pass or fail, and raw metric exports.
 
 ## 14.12 Open items
 
-- `runtime.max_awake`, pod resource values (`runtime.resources.agent`, `runtime.resources.terminal`)
-  and `alerts.*` must be added to the values reference of [chapter 12](12-installation.md#125-helm-values-reference);
-  `PO-ALERT-01` must be added to postflight.
-- Spreading of schedule start times (14.4) is not yet specified in the schedule model of
-  [chapter 5](05-identity-and-security.md#58-offline-grants-and-schedules).
-- Chapter 12 recommends "at least 3" control nodes; with the default requests of 14.3.6, 4 nodes are
-  needed for N+1.
+- Schedule spreading requires explicit semantics for owner consent and due times in
+  [chapter 5](05-identity-and-security.md#58-offline-grants-and-schedules). It is not assumed in sizing or TP-SC-05.
 
 ## 14.13 Acceptance
 
@@ -493,7 +525,7 @@ ids with pass or fail, and raw metric exports.
    the schedule fires `KumorenRestoreDrillOverdue`; pausing a queue with 1,001 available jobs fires
    `KumorenObanQueueDepth`.
 7. A runtime digest whose safety bucket has one failure cannot become global or a team pin.
-8. Before v1 GA (G5), record every §14.9 result: TP-SC-01 from four weeks of pilot before wave 2,
+8. Before v1 GA (G5), record every applicable §14.9 result (record profile exclusions with reasons): TP-SC-01 from four weeks of pilot before wave 2,
    the rest on HA with pilot-dependent runs repeated before G4 (§16.6).
 9. The `TP-Q-08` and `TP-SC-*` reports show zero lost and zero duplicated external actions and
    continuations.

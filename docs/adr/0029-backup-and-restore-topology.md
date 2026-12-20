@@ -1,9 +1,14 @@
 # ADR-0029: Backup and restore topology
 
-Status: accepted (20 December 2026).
+Status: accepted (20 December 2026); amended after the recovery analysis.
 
-Closes review **B09**: the hub and Oban live in one database with different schemas; Hindsight
-lives in its own database with a defined consistent restore point or a reproducible source; the
+**Decision history.** This amendment supersedes the original choices in ADR-0029 at `5d6d9df`:
+periodic segment upload as proof of acknowledged restrictions, maximum-ACK memory watermarks,
+and reconciliation limited to restored outbox rows. The shared hub/Oban database and separate
+Hindsight database remain. The normative protocol and failure fixtures live in chapter 13.
+
+Closes review **B09**: one PostgreSQL cluster at launch, a verifiable denial boundary and
+quarantine even when a dispatch left no restored row. The
 backup includes the Git repository of governed pages, object versions and documented access to
 decryption keys; retention is the setting `backup.retention`, not a promise of a number of days;
 every restore is verified in isolation before traffic (deletions and revocations replayed, reads and
@@ -35,18 +40,15 @@ immutable objects.
 
 1. **Hub and Oban share one database**, schemas `hub` and `oban`. The chart has no setting for a
    separate queue database. One PITR target restores both.
-2. **Hindsight has its own database** with one of two restore methods:
-   - **same cluster** (`hindsight.database.sameClusterAsHub: true`, default): one WAL stream, one
-     PITR target, a consistent restore point;
-   - **separate cluster**: the hub keeps a **memory journal** (accepted `retain`, `publish`,
-     `promote`, `forget`, `erase`, with `journal_seq` and `Idempotency-Key`); each Hindsight backup
-     carries a watermark; restore replays journal entries after the watermark. Forgotten content is
-     cleared from the journal in the forget transaction.
-3. **The backup covers the whole topology**: hub database (WAL + base backups), Hindsight database,
-   bundled Keycloak database if used, the object store with **versioning required** in production,
-   daily Git bundles of the governed pages repository, a **replay journal** of deletions,
-   revocations and memory writes written continuously to `backup.target`, and the release
-   configuration.
+2. **Hindsight owns a separate database in that cluster** (`hindsight.database.sameClusterAsHub=true`). One PITR cut does not make two database commits atomic. Verify hub lineage, versions,
+   outstanding writes and deletes against the provider. Reject split clusters unless §13.6.3
+   proves a provider snapshot no newer than the hub cut, a contiguous durable applied prefix,
+   idempotent ordered tail replay and exact surviving and suppressed inventories. No stale override.
+3. **Back up the whole topology.** Cover both databases, bundled Keycloak if used, versioned
+   objects, daily governed-page Git bundles, configuration and the independent **deny journal**.
+   Synchronously publish every restriction, including forget before purge, with its protected
+   monotonic head before ACK (§13.6.6). An archive segment is a copy, not the authority. A
+   missing, stale or unprovable head blocks use. This boundary must survive primary cluster loss.
 4. **Keys.** Backups contain wrapped data keys only. With a KMS, the restore identity needs a
    separate `unwrap` grant from the company's key administrator. With a `Secret` KEK, the operator
    escrows it outside the cluster (`kumoren keys escrow`). A KEK must not be destroyed while a
@@ -55,20 +57,19 @@ immutable objects.
    non-current object versions, Git bundles and journal segments. The deletion and revocation logs
    are kept at least as long as the oldest backup. Shortening retention does not delete existing
    restore points until one old window has passed, unless explicitly confirmed and audited.
-6. **Restore is isolated and verified before traffic.** One hub mode (`kumoren restore`) serves real
-   restores and drills: no ingress, egress only to approved backup and object targets, KMS and IdP, Oban queues paused,
-   cron off, outbound adapters in `record` mode; then PITR, Hindsight restore, key check, replay of
-   deletions and revocations after the restore point, `IdpStatus` re-check of principals with
-   offline grants or schedules, outbox reconciliation by operation key, and verification of reads,
-   snapshots, Git, queues and zero real sends. Traffic opens only after an operator confirms the
-   report.
+6. **Isolate and verify before traffic** under §§13.8–9. Use the same `kumoren restore` runner
+   for drills and recovery. No ingress, producers, workers, live sends or business probes during
+   verification. Apply the complete current deny chain before reads; recheck identity and fence
+   old senders. Quarantine every possible replay source across the loss window, including new-key
+   resubmission when the original intent is missing. Require independent evidence, not absence
+   from the restored database. A confirmed report allows controlled opening, not retry permission.
+   Reconciliation and disclosure each require current rights. §4.14 governs any later dispatch.
 7. **Drills are routine.** An automatic isolated drill runs on `backup.drill.schedule` (default
    monthly), before every major release, after a PostgreSQL major upgrade and after a change of
    backup target.
 8. **RPO and RTO are measured.** Targets are settings (`backup.rpoTarget` 15 min,
    `backup.rtoTarget` 4 h by default). Each drill measures RPO from a heartbeat row written every
-   minute and RTO from drill start to passed read verification; the admin screen shows measured
-   values next to targets.
+   minute and RTO through all verification gates; report unresolved restrictions separately.
 9. **Only the hub is an S3 client.** Separate identities by operation. Scope bucket actions to
    the installation bucket, restrict listings by prefix and object actions by key. Never pass
    S3 keys or signed S3 URLs to agent pods, jobs, browsers or installer clients.
@@ -106,12 +107,13 @@ immutable objects.
 
 - PostgreSQL WAL archiving and object store versioning become install requirements in production
   (preflight `PF-DB-07`, `PF-S3-02`; postflight `PO-BAK-01`).
-- The hub writes three extra streams: the memory journal, the deletion and revocation logs, and
-  their journal segments in the backup target. Storage cost grows with write volume and retention.
+- Independent synchronous publication adds latency and a fail-closed availability dependency.
+  The optional split requires additional replay storage and durable per-entry provider evidence.
 - A drill needs a second namespace with quota and a key grant from the company's key administrator,
   both requested in the cluster-admin step.
-- Conversations and approvals made after the restore point are lost in a restore; deletions and
-  revocations are not.
+- Later additions, including approvals and memory writes, may be lost. Acknowledged restrictions
+  must still hold. Unprovable delivery can block an entire scope indefinitely; no external
+  exactly-once guarantee follows from PITR.
 
 ## Verification
 
@@ -121,8 +123,10 @@ immutable objects.
 - A drill with an injected forget and principal revocation after the restore point shows both
   applied before the read checks (`DR-JR-01`, `DR-JR-02`).
 - During a drill, egress counters to Mattermost, MCP upstreams and model endpoints stay at zero.
-- With `sameClusterAsHub: false`, a drill replays the memory journal and `DR-HS-01` passes; deleting
-  a journal segment makes it fail with `hindsight_journal_gap`.
+- Run §13.12: destroy the primary immediately after ACK before segment rotation, remove just the
+  journal tail, then restore before intent creation with a separate recipient database. Verify
+  fail-closed admission and no duplicate effect. For split admission delay `n` past `n+1`, take
+  the intervening snapshot, omit a delete and verify `DR-HS-01` rejects incomplete coverage.
 - Removing the restore identity's KMS grant makes the drill fail with `kms_unwrap_denied`.
 - An install without `backup.retention` is refused.
 - Every drill report contains the measured RPO and RTO.

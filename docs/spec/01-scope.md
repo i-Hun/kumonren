@@ -58,10 +58,12 @@ in [chapter 3](03-components.md#32-full-provenance-table).
 - Nuxt UI — adopt — https://github.com/nuxt/ui
 - Oban — adopt — https://github.com/oban-bg/oban
 - Mattermost API — adopt — https://developers.mattermost.com/api-documentation/
+- Workspace session UX — idea — https://github.com/stablyai/orca
+- Agent Planner, Schedules and Kumoren Workspace — own — [chapter 19](19-workspace.md)
 - Multica — idea — https://github.com/multica-ai/multica
 - Unity Catalog ontology — idea — https://github.com/unitycatalog/unitycatalog/tree/ontology
 - Nacos AI resource model — idea — https://github.com/alibaba/nacos/blob/develop/specs/en/ai/ai-resource-model-spec.md
-- Cedar (later) — adopt — https://github.com/cedar-policy/cedar
+- Cedar (later, not a v1 dependency) — considered only — https://github.com/cedar-policy/cedar
 - ClickHouse (later) — adopt — https://github.com/ClickHouse/ClickHouse
 
 ### 1.1.3 Pilot
@@ -106,7 +108,7 @@ it to this table through the integrator, not locally.
 | hub | The Gleam/BEAM control plane (Wisp/Mist HTTP and SSE, `gleam_otp`, PostgreSQL, Oban OSS). It owns identity, teams, sessions, scheduling, registry, task workspace, quotas, usage, audit and runtime rollout. One active replica plus a standby in v1; `kumoren-ui` is a separate Vue 3/Nuxt/Pinia SPA. |
 | agent pod | The Kubernetes pod (or host container set in single-node mode) of one agent. Created by the hub on wake, stopped on sleep. |
 | `agent` container | The container in the agent pod that runs Kumoren Engine, holds the private `KUMOREN_HOME=/home/agent/.kumoren` and the turn token. |
-| `terminal` container | The container in the agent pod that runs light shell commands. It has no turn token, sees only the shared data volume and cannot write engine configuration or skills ([chapter 6](06-hermes-lifecycle.md)). |
+| `terminal` container | The container in the agent pod that runs permitted light shell commands for personal agents; team shell is disabled. It has no turn token, sees only the shared data volume and cannot write engine configuration or skills ([chapter 6](06-hermes-lifecycle.md)). |
 | `kumoren-runtime` | Repository for Kumoren Engine, its Runtime API client, gateway clients, terminal backend, memory and `compute` tools. `config.yaml` is trusted and read-only; skills are data, never executable; `state.db` is a disposable local SQLite cache, not recovery state. |
 | compute plane | Where jobs run, separate from the agent pods. |
 | executor | A module of the hub release that runs jobs: `kubernetes` (cluster mode) or `local` (rootless Podman on one machine). Not a separate runner process in v1. |
@@ -155,13 +157,21 @@ the old spec index is closed by them.
 
 ## 1.5 In v1
 
+Every v1 release must pass **standard**. **offline** is an additional delivery
+profile only when explicitly claimed: supply the complete disconnected bundle
+and pass IS-04 then, not as a condition of standard. Both deny egress by default;
+standard may use explicitly approved destinations, not implicit Internet access.
+An offline grant authorizes unattended work, not network access or a delivery
+profile. See the [release matrix (§16.3)](16-acceptance-and-release.md).
+
 | Area | v1 content | Chapter |
 |---|---|---|
 | Hub | one active replica plus standby, leadership on a dedicated direct connection, epoch-checked mutations, session actor per active agent, Oban queues and schedules in the hub database | [4](04-planes-and-contracts.md) |
 | Identity | company OIDC by default, optional bundled Keycloak, teams from IdP groups, short web sessions, `IdpStatus` background start check, offline grants, break-glass | [5](05-identity-and-security.md) |
 | Approvals | one approval card in web and Mattermost; `once` by default (fresh approval for every retry after consumption, even before send), `session` bounded, `always` as a separately managed grant | [5](05-identity-and-security.md) |
 | Agent runtime | Kumoren Engine in a pod per agent, `agent` and `terminal` containers with a file boundary, scale to zero, two-archive snapshots, runtime image global plus per-team pin | [6](06-hermes-lifecycle.md) |
-| Team agents and tasks | team and service agents, synchronous delegation within the limits of decision 8, minimal board with fixed statuses, human acceptance of agent results, Mattermost threads | [7](07-team-agents-and-tasks.md) |
+| Agent Planner, Schedules and Kumoren Workspace | private per-agent cards, shared schedule service with explicit targets, project-linked sessions and selected handoffs; neither the Team board nor the filesystem | [19](19-workspace.md) |
+| Team agents and tasks | team and service agents, synchronous delegation within the limits of decision 8, minimal board with fixed statuses, human acceptance of agent results, Mattermost threads; team shell disabled | [7](07-team-agents-and-tasks.md) |
 | Memory | Engine working memory in `home`, Hindsight banks `u:`, `ta:`, `t:`, `o:`, `o-pages`, one steward, provenance and ACL intersection on derived data, export and deletion | [8](08-memory-and-knowledge.md) |
 | Registry and tools | skills, MCP servers and profiles with immutable versions and labels; agentgateway with vault, catalog, `search → describe → call`, bounded excerpts with protected full results; static IdP client or PAT for external MCP clients | [9](09-registry-skills-mcp.md) |
 | Models and compute | mandatory model gateway, no default model, reservation and settlement, per-turn fuse, 429 shaping; job spec, `kubernetes` and `local` executors, artifacts in S3 | [10](10-models-and-compute.md) |
@@ -197,8 +207,8 @@ RFC 8693 token exchange; parity across several messengers (v1 has the web UI
 and Mattermost); semantic tool discovery; DLP routing and chargeback invoices;
 citation metrics and gap queue for knowledge; RDF/OWL export; connectors beyond
 Markdown and git; `slurm` and `ssh` executors; Kueue integration; gVisor or
-Kata as a default (they stay optional via `runtimeClassName`); the air-gap
-bundle and the all-in-one image; automatic promotion of memory; a second
+Kata as a default (they stay optional via `runtimeClassName`); the all-in-one
+image; automatic promotion of memory; a second
 approver for team memory; asynchronous or background delegation; personal
 agents as delegation targets; a stateless worker pool for chat
 ([ADR-0019 §9](../adr/0019-review-items-and-v1-guards.md)).
@@ -266,13 +276,14 @@ schedule cancelled).
 | [16](16-acceptance-and-release.md) | Release criteria |
 | [17](17-web-ui.md) | Web UI, API and browser security |
 | [18](18-repositories.md) | Repository boundaries, contracts and release train |
+| [19](19-workspace.md) | Agent Planner, Schedules, projects, handoffs and experiment history |
 
 Language: "must" and "must not" are binding; "should" marks a default that an
 operator may change with a recorded reason; "may" is optional.
 
 ## 1.10 Acceptance
 
-1. Every term in section 1.3 is used with the same meaning in chapters 2–18;
+1. Every term in section 1.3 is used with the same meaning in chapters 2–19;
    a search for the bank prefixes, checkpoint names and archive names finds no
    other definition.
 2. No chapter lists an item of section 1.6 as required for v1; each mention

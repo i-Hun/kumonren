@@ -1,5 +1,7 @@
 # ADR-0020: Memory as a separate layer: three levels, two carriers, governed promotion
 
+> Post-probe amendment to `5d6d9df`: §8 and ADR-0038 own the replaceable MemoryPort boundary. Provider comparison is evaluation only, not a second engine.
+
 Status: proposed (20 December 2026). Details: [architecture.md, section 18](../architecture.md#18-memory-layer).
 Refines the memory part of [ADR-0004](0004-state-in-postgres.md) and section 1.6.
 

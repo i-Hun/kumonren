@@ -5,7 +5,7 @@
   "status": "pass",
   "type": "workflow",
   "quality": "showcase",
-  "startedAt": "2026-12-20T07:11:19.071Z",
+  "startedAt": "2026-12-20T10:52:44.125Z",
   "specification": {
     "path": "pilot-cutover.archify.json",
     "sha256": "34a10b6742581e952afbe5c0490ea25982b93f7eb150f7da5f2b793bfb63dc9c",
@@ -54,7 +54,7 @@
     "deliver": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 966,
+      "durationMs": 972,
       "command": [
         "node",
         "archify.mjs",
@@ -68,7 +68,7 @@
       ],
       "receipt": {
         "schemaVersion": 1,
-        "receiptId": "da8a65eb-5b2c-419c-8c7a-dca558cc66e1",
+        "receiptId": "e0712cf4-7931-4e0a-892b-ceb5be7d8526",
         "ok": true,
         "command": "deliver",
         "type": "workflow",
@@ -111,7 +111,7 @@
     "check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 250,
+      "durationMs": 230,
       "command": [
         "node",
         "archify.mjs",
@@ -241,20 +241,22 @@
           "issues": []
         },
         "provenance": "current",
-        "deliveryReceiptId": "da8a65eb-5b2c-419c-8c7a-dca558cc66e1"
+        "deliveryReceiptId": "e0712cf4-7931-4e0a-892b-ceb5be7d8526"
       }
     },
     "browser-check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 3243,
+      "durationMs": 3253,
       "command": [
         "node",
         "archify.mjs",
         "browser-check",
         "pilot-cutover.html",
         "--json",
-        "--require-provenance"
+        "--require-provenance",
+        "--out-dir",
+        "."
       ],
       "execution": "in-process",
       "receipt": {
@@ -265,7 +267,7 @@
         "status": "pass",
         "visualReview": "not-requested",
         "provenance": "current",
-        "deliveryReceiptId": "da8a65eb-5b2c-419c-8c7a-dca558cc66e1",
+        "deliveryReceiptId": "e0712cf4-7931-4e0a-892b-ceb5be7d8526",
         "artifact": {
           "path": "pilot-cutover.html",
           "sha256": "d1af528dc443e7fedcab98029ea22a0733a39d13a4ec237a5909160599f0455a",
@@ -1627,8 +1629,8 @@
     "browserCheckReceipt": "pilot-cutover.browser-check.json"
   },
   "visualReview": "not-requested",
-  "finishedAt": "2026-12-20T07:11:23.729Z",
-  "durationMs": 4658,
+  "finishedAt": "2026-12-20T10:52:48.794Z",
+  "durationMs": 4668,
   "update": {
     "status": "update_available",
     "installedVersion": "3.3.4",

@@ -7,13 +7,13 @@
   "quality": "showcase",
   "specification": {
     "path": "delegation-chain.archify.json",
-    "sha256": "3c2a471b21f16b332b314ed48e469f0b8b2070dfceffe11f4bc2360fc1637378",
-    "bytes": 4386
+    "sha256": "6c49a1b0dd03124c7399c640479a235aef0f0291ddac27085a119b6533efbca6",
+    "bytes": 4394
   },
   "artifact": {
     "path": "delegation-chain.html",
-    "sha256": "be4df0f634e643e29520c392196178d755d7f84caf82adccba1a8d21b9d4e2d4",
-    "bytes": 953532
+    "sha256": "9c6a18730352ecca60fe7a344bd53ef39b9181f68795d5a0395b4751a1517086",
+    "bytes": 953540
   },
   "gates": {
     "validate": "pass",
@@ -46,7 +46,7 @@
     "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
   },
   "visualReview": "not-requested",
-  "durationMs": 4300,
+  "durationMs": 3523,
   "browserCheck": {
     "requested": true,
     "ran": true

@@ -103,7 +103,7 @@ Rules for crossing boundaries:
 ## 4.4 Conventions shared by every hub contract
 
 - **Identifiers.** All ids are UUIDv7 strings with a type prefix: `agt_`, `trn_`, `chk_`, `apr_`,
-  `job_`, `opk_`, `cal_`, `chn_`, `pod_`, `usr_`. Ids are opaque to clients; ordering by id is
+  `job_`, `opk_`, `cal_`, `chn_`, `pod_`, `usr_`, `prc_`. Ids are opaque to clients; ordering by id is
   allowed only inside one type.
 - **Time.** RFC 3339 with milliseconds and `Z`. Durations are integers with a unit suffix in the
   field name (`_ms`, `_s`).
@@ -111,7 +111,7 @@ Rules for crossing boundaries:
   streams. UTF-8 only. Maximum request body 1 MiB except snapshot and artifact uploads, which go to
   authenticated, size-limited streaming endpoints on the hub. Only the hub talks to S3.
   Browser events use `text/event-stream`; the pod event upload remains NDJSON.
-- **Authentication.** Runtime API: `Authorization: Bearer <pod credential>` on pod-level endpoints,
+- **Authentication.** Runtime API: `Authorization: Bearer *** credential>` on pod-level endpoints,
   `Bearer <turn token>` on turn-level endpoints. Gateway API: mTLS between Z2 and Z1 plus a gateway
   service token. Admin API: OIDC session cookie (browser) or a personal access token.
 - **Protocol header.** Every request carries `Kumoren-Protocol: <major>.<minor>`; every response
@@ -122,7 +122,8 @@ Rules for crossing boundaries:
   derived (checkpoint id, turn id, operation key); for admin API calls the client generates it. The
   hub stores the key with a hash of the canonical request body for at least 24 hours; a repeat with
   the same key and the same hash returns the stored response; a repeat with a different hash returns
-  `idempotency_key_conflict`.
+  `idempotency_key_conflict`. Authenticate and check current access and epochs before replay.
+  Stored responses cannot reissue credentials, dispatch rights or permission to start a process.
 - **Errors.** One envelope everywhere (4.9).
 - **Pagination.** Cursor-based: `?after=<cursor>&limit=<n>`, `limit` ≤ 500; responses carry
   `next_cursor` or `null`.
@@ -156,6 +157,8 @@ with `pod_credential_invalid`.
 | `POST /v1/snapshots:begin` | turn token or pod credential | `kind` (`home`, `work`), `size_bytes`, `sha256`, `base_generation` | `generation`, authenticated hub `upload_url`, `expires_at` | `workspace_limit_exceeded`, `stale_epoch` |
 | `POST /v1/snapshots/{generation}:commit` | turn token or pod credential | `home_digest` and/or `work_digest`, `manifest` | `200` with published manifest pointer | `snapshot_digest_mismatch`, `snapshot_incomplete`, `stale_epoch` |
 | `GET /v1/agents/{agent_id}/bundle` | pod credential, `If-None-Match` | — | `200` bundle manifest with digests, or `304` | `not_found`, `forbidden` |
+| `POST /v1/processes` | turn token; `Idempotency-Key: <process_id>` | `process_id`, `owner_context`, `pod_uid`, `epoch` | `201` registration including `started_at`, `deadline` | `forbidden`, `stale_epoch`, `idempotency_key_conflict`, `busy`, `process_closed` |
+| `DELETE /v1/processes/{process_id}` | pod credential; `Idempotency-Key: <process_id>` | same binding in pod identity and epoch headers | `204` including repeat | `not_found`, `stale_epoch` |
 | `POST /v1/pods/{pod_id}:sleep-ready` | pod credential | `work_generation`, `background_processes` (count) | `200` (hub deletes the pod) or `409 busy` | `snapshot_not_committed` |
 
 The semantics of snapshot generations (two archives, one manifest, pointer published only after
@@ -163,6 +166,26 @@ both digests are verified) are binding from [06-hermes-lifecycle.md](06-hermes-l
 this table fixes only the wire form.
 
 ### 4.5.2 Rules
+
+- **Background process registry (§6).** Before launch, register a fresh runtime-generated
+  `process_id` (not an OS PID). Match `owner_context` to the authenticated turn, `pod_uid` to
+  the current wake and `epoch` to the hub/session epoch pair. Deny team shell. Serialize with
+  sleep admission: no registration once draining. Persist the binding and Hub timestamps
+  `started_at` (registration) and `deadline = started_at + runtime.background_max` (default 2 h).
+  Reject caller-supplied timestamps. Arm a monotonic local cutoff from the remaining Hub time
+  before launch, accounting for transit and clock uncertainty; do not launch if unbounded.
+  Scope keys by method and path. Identical POST returns the same record; launch at most once,
+  only with a live registration and time remaining. Keep closed IDs tombstoned throughout the
+  wake and replay window. Return `409 process_closed` for POST after closure; a replay cannot
+  reopen a registration. Neither retries, new turns, restart nor takeover reset the deadline.
+- After exit or failed launch, DELETE even after turn expiry; check the registered pod and current
+  epochs, not a caller-supplied owner. Unknown or foreign ID → `404`. On takeover reconcile
+  surviving registrations against the revalidated pod before accepting cleanup under new epochs;
+  never transfer a process to a replacement pod. At deadline enforce termination locally even if
+  disconnected; the Hub requires confirmed exit or fences and removes the pod (§6). Retry lost
+  deletes from the runtime on reconnect; absence of a count is not proof of exit.
+  `:sleep-ready` returns `409 busy` for a nonzero count **or** any unresolved registration;
+  retry after cleanup. A busy response is not a completed sleep to cache.
 
 - **One turn at a time per agent.** The hub session actor of the agent hands out at most one turn;
   `turns:next` from the same agent while a turn is `running` returns `204` until the running turn
@@ -274,9 +297,9 @@ of the contract surface because they carry the online checks of 4.12.
 | `GET /internal/v1/revocations?after={seq}` | all gateways (long poll) | — | revoked `jti`, revoked principals, `principal_version` bumps | — |
 | `POST /internal/v1/mutations:authorize` | MCP gateway, compute MCP server, memory API, channel adapter | turn token, `operation_key`, `params_hash`, `action`, `resource`, `attempt_id`, `request_version`, `approval_id` (when applicable) | `decision` (`allow`, `deny`, `approval_required`), `mutation_grant` (signed, 30 s, bound to attempt, key, hash, version and epochs), `idempotency_class` | `stale_epoch`, `principal_revoked`, `forbidden`, `approval_stale`, `operation_key_conflict` |
 | `POST /internal/v1/operations/{operation_key}:result` | same callers | `attempt_id`, `outcome` (`succeeded`, `failed`, `unknown`), `receiver_ref`, `error_code` | `200` | `not_found` |
-| `POST /internal/v1/credentials:materialize` | MCP gateway or authorized dispatcher | `mutation_grant` (writes) or turn token (reads only), `connection_id` (null for credential-free dispatch) | dispatch acknowledgement for writes and, if needed, short-lived access token for one upstream call | `forbidden`, `credential_revoked`, `reauthorization_required` |
-| `POST /internal/v1/usage:reserve` | model gateway | turn or job token, `request_id`, estimated tokens | `reservation_id`, `max_tokens` | `quota_exhausted`, `stale_epoch` |
-| `POST /internal/v1/usage:settle` | model gateway | `reservation_id`, actual usage, `model_actual`, `route`, `status` | `200` | — (idempotent by `request_id`) |
+| `POST /internal/v1/credentials:materialize` | MCP gateway or authorized dispatcher | `mutation_grant` (writes), turn token (ordinary reads) or `probe_id` (reconciliation only, §4.14), narrowed selector, `connection_id` (null for credential-free dispatch) | dispatch acknowledgement with `send_deadline` for writes and, if needed, short-lived access token for one upstream call | `forbidden`, `credential_revoked`, `reauthorization_required` |
+| `POST /internal/v1/usage:reserve` | model gateway | turn or job token, `request_id`, input bound, output cap, model and price version | `reservation_id`, `max_tokens` | `quota_exhausted`, `stale_epoch` |
+| `POST /internal/v1/usage:settle` | model gateway | `request_id`, `reservation_id`, evidence revision and proof, observed usage, `model_actual`, `route`, `status` | `200` | `idempotency_key_conflict` (one charge per `request_id`, §10.7.4) |
 | `POST /internal/v1/audit:append` | all gateways | batch of audit events | `200` | — (idempotent by `event_id`) |
 
 **Turn token claims** (JWT, ES256, `typ: kumoren-turn+jwt`):
@@ -352,7 +375,9 @@ or epoch, then repeat), `reconcile` (do not repeat; start reconciliation, 4.14).
 | `stale_restore` | 409 | wake, source or view binding expired or mismatched | `never` | destroy pod; repeat filtering on a fresh wake |
 | `quota_exhausted` | 429 | budget or quota reached | `never` | show the limit; ask the user or admin |
 | `rate_limited` | 429 | per-principal rate limit | `after` | wait |
-| `model_busy` | 429 | provider 429 after the gateway's bounded wait | `after` | UI shows "model busy, retrying in N s" |
+| `model_busy` | 429 | provider 429 after bounded wait or with uncertain billing | `never` | no automatic resend; show busy and cost status (§10) |
+| `process_closed` | 409 | registration closed or expired | `never` | do not launch |
+| `busy` | 409 | process registration or sleep conflicts with pod state | `after` | reconcile pod state first |
 | `target_busy` | 429 | delegated target's bounded queue is full | `never` | caller gets a controlled denial |
 | `internal` | 500 | hub bug | `same_key` | retry with backoff, max 3 |
 | `upstream_error` | 502 | upstream returned an error | depends on idempotency class (4.13) | — |
@@ -423,6 +448,9 @@ unnamed prepared statements so that they work through a transaction-mode pooler.
 - A replica becomes leader by `pg_try_advisory_lock(<installation lock key>)` on its leadership
   session, and then, on the same session, `UPDATE hub_leadership SET epoch = epoch + 1, holder = $1,
   acquired_at = now() RETURNING epoch`. The returned value is the new **hub epoch**.
+  This exclusive epoch publication is not a shared-fence holder. Give its single UPDATE a
+  separate 6 s budget (drain plus publication); on timeout or uncertain commit stay fenced,
+  close the leadership connection and reacquire from scratch.
 - The standby tries the lock every 2 s.
 - The leader runs a keepalive on the leadership session every 2 s (`SELECT 1` with a 2 s statement
   timeout). The server side has `tcp_keepalives_idle = 5`, `tcp_keepalives_interval = 2`,
@@ -431,7 +459,7 @@ unnamed prepared statements so that they work through a transaction-mode pooler.
 - **On session loss the leader stops dispatching.** If one keepalive fails or the leadership session
   closes, the leader enters `fenced` immediately: it stops answering `turns:next` (returns
   `hub_not_leader`), pauses Oban dispatch queues, stops session actors from handing out turns,
-  refuses `mutations:authorize`, marks itself not Ready, and restarts its leadership supervisor. A
+  refuses `mutations:authorize` and dispatch claims, marks itself not Ready, and restarts its leadership supervisor. A
   fenced replica may become leader again only through a fresh lock acquisition, which increments the
   epoch.
 - The listener session is not a leadership signal. Its loss does not fence the leader; it triggers
@@ -486,15 +514,17 @@ is zero).
 |---|---|---|---|---|
 | 1 | leadership session breaks or keepalive fails | — | — | t0 |
 | 2 | fenced: stops dispatch and mutation authorizations | releases the lock when it detects the session gone | tries the lock every 2 s | ≤ 2 s on the leader side |
-| 3 | in-flight transactions fail the epoch check after step 4 | `UPDATE hub_leadership` waits for share locks held by in-flight mutations (≤ statement timeout 5 s) | acquires the lock, increments epoch | ≤ 11 s + 5 s |
-| 4 | — | — | loads session actors from rows, resumes Oban, becomes Ready for the runtime Service | ≤ 10 s |
+| 3 | old transactions must finish before epoch publication or abort | release advisory lock; drain `FOR SHARE` holders before epoch UPDATE | acquire lock, increment epoch and commit | 11 s detection + 2 s polling + 5 s drain + 1 s publication |
+| 4 | — | — | load actors for dispatch, resume Oban, become Ready for the runtime Service | 6 s |
 | 5 | — | — | reconciliation sweep: honor committed yields; other running turns of the old epoch → `lost` (attempt `interrupted`); expire unclaimed grants; operations in `dispatched` → reconcile (4.14); no recovery turn before reconciliation finishes | starts immediately; does not block dispatch of unrelated agents |
 | 6 | pods reconnect (connection reset or `hub_not_leader`), call `pods:register` again and receive the new epochs after revalidation; stale restore bindings force a new wake | — | — | client backoff 0.5–5 s |
 
-Target recovery time: new turns dispatched within 30 s of t0; measured in
-[14-performance-and-quality.md](14-performance-and-quality.md). Both replicas never dispatch at the
-same time: the old leader stops at step 2 before the standby can pass step 3, and any write the old
-leader still attempts fails the epoch check.
+Budget from t0 to dispatch of an unrelated ready turn: 11 + 2 + 5 + 1 + 6 + 5 = 30 s,
+including reconnect and first handoff within the last 5 s (cap jitter accordingly). Local
+fencing overlaps detection. This is a measured [target](14-performance-and-quality.md), not
+an availability guarantee. If lock release, rollback, watchdog or readiness is slow, miss the
+target and alert; never dispatch before epoch commit. Every turn handoff requires a fenced
+transaction. An already accepted external attempt is separate (§4.14).
 
 ### 4.11.6 Session actors and session epoch
 
@@ -510,7 +540,8 @@ This section closes the second half of B06. A **mutation** is any state change i
 (mailbox, approvals, grants, jobs, memory writes, snapshot pointers) or outside it (tool calls
 classified mutating, outbound messenger posts, job submission, memory publication).
 
-**Inside the hub,** every mutating transaction begins with:
+**Inside the hub,** every domain mutation takes these locks after setting the timeouts below
+(the epoch publisher itself uses the exclusive UPDATE in §4.11.2):
 
 ```sql
 SELECT epoch FROM hub_leadership WHERE id = 1 FOR SHARE;
@@ -519,8 +550,13 @@ SELECT session_epoch FROM agents WHERE id = $1 FOR SHARE;  -- when an agent is i
 
 and aborts with `stale_epoch` if either differs from the value the caller holds. `FOR SHARE` makes a
 new leader's epoch increment wait until in-flight checked transactions end, so no transaction that
-passed the check can commit after a newer epoch is visible. Mutating statements run with
-`statement_timeout = 5s`, which bounds failover delay.
+passed the check can commit after a newer epoch is visible. Before the first lock, set and verify
+`SET LOCAL statement_timeout = '2s'` and `SET LOCAL idle_in_transaction_session_timeout = '2s'`
+on every fenced transaction, pooled or direct. Neither bounds total lock time. On PostgreSQL 16+
+require the independent [§11 watchdog](11-company-infrastructure.md): measure from transaction
+start, terminate the verified backend at 4 s, budget 1 s for detection, termination and lock release
+(5 s total). No network calls inside the fence. If enforcement cannot be verified, block fenced
+writes and takeover; cancellation of a single statement is insufficient.
 
 **Outside the hub,** the gateway that would perform the mutation calls `mutations:authorize` before
 contacting the upstream. The hub:
@@ -543,8 +579,8 @@ also performs this claim for credentialed writes; use the same endpoint with no 
 credential-free writes). Under the same locks recheck expiry, epochs, current rights, cancellation,
 original binding and live grant or matching consumption receipt. CAS `authorized → dispatched`
 before releasing credentials or permission to send. Only the winner may send, once, without
-transport retries. A lost claim response is ambiguous, never a second permission. No signature
-check alone suffices. A stale claim that lost the race to expiry cannot send.
+transport retries. A lost claim response is ambiguous, never a second permission. The binding,
+send deadline and revocation semantics in §4.14 apply even to the first network write.
 
 Only the gateway that executes the call presents `approval_id` with `operation_key` and
 `params_hash` to `mutations:authorize`. A continuation after `pending_approval` carries the outcome
@@ -599,6 +635,26 @@ Operation states:
 
 ## 4.14 Reconciliation on unknown outcome
 
+**Acceptance is not effect.** The commit of the online `authorized → dispatched` claim (§4.12)
+is the acceptance point. Serialize claims with revocation and epoch changes. Revocation first:
+no claim, credential or send. Claim first: list outstanding attempts at revocation under the
+visibility rules below, stop new claims, signal cancellation and reconcile anything unconfirmed
+as `unknown`. Never infer failure from a missing send log. A replacement leader cannot inherit
+permission to send.
+
+Bind `send_deadline` to the earliest of grant expiry (30 s from authorization), credential expiry
+and action deadline (ignore absent deadlines). Never extend it. Immediately before I/O check remaining time and abort on
+expiry, uncertain clock, known cancellation, revocation or lost leadership. Bound transport time
+by the remaining interval. A pause after the last check or an in-flight packet can still cause a
+late effect. For a strict cutoff require the receiver to atomically validate the current authority
+version and epochs against revocation and takeover, and the deadline, **at effect commit**.
+Reject this write class without that fence; neither deduplication nor a signed token suffices.
+
+**Recovery overrides retries.** Apply [§13](13-operations-and-recovery.md) before this table,
+including after PITR before the operation existed. Until recovery gates clear, block every replay
+and equivalent new submission, even with a new key. No business-service probes in isolation.
+Neither restored `once` nor restored access restarts work.
+
 Class determines **safety**, not authority. The Gleam transition function matches typed operation
 state and event and returns `Result` with the next state and required work or a rejection. Unknown
 wire states fail closed. Persist the transition with the prior state, attempt and epochs as guards.
@@ -608,7 +664,21 @@ wire states fail closed. Persist the transition with the prior state, attempt an
 | `keyed` | `retry_pending` with the same key only within the receiver's verified deduplication window for the entire retry interval; otherwise `needs_human` | gateway |
 | `natural` | `retry_pending` only if identical parameters and current preconditions still guarantee the same effect; otherwise `needs_human` | gateway |
 | `reconcilable` | **no retry.** Run the tool's reconcile probe (declared in the registry: a read call and a match rule on the operation key) at 10 s, 60 s and 5 min. Effect found → `succeeded`. Effect authoritatively absent after the last probe → `not_performed`, then optionally `retry_pending` with the same key; inconclusive or pending sends → `needs_human` | hub reconciler (Oban worker) |
-| `none` | **no retry, no probe.** Move to `needs_human`; show the initiator a reconciliation card with the action, parameters, time and upstream; the human marks "happened", "did not happen, repeat" (verified absence, new approval, same key) or "did not happen, drop" | hub, human |
+| `none` | **no retry, no probe.** Move to `needs_human`; subject to disclosure checks, show the initiator a reconciliation card with the action, parameters, time and upstream; the human marks "happened", "did not happen, repeat" (verified absence, new approval, same key) or "did not happen, drop" | hub, human |
+
+**Probe and disclosure are separate decisions.** Before each read-only probe intersect the
+original read ceiling and selector with current rights of the original subject, including group,
+connection and object access (§9.3.2). For a probe outside a turn the Hub binds a single-use
+`probe_id` to the authorized dispatcher, reconciling attempt, registered read method, exact
+arguments, selector, epochs and short expiry (at most 30 s). At `credentials:materialize`,
+recheck live access and consume that binding online even for credential-free probes. No write
+or general read token is issued. No read authority or unavailable check: no external call,
+no substitute service identity; keep unresolved work in `needs_human`. A trusted matching receipt
+can establish the effect without a probe, not restore access. Before each disclosure independently
+check the viewer's current rights within the original scope, including old cards, API responses,
+SSE replay and continuation payloads. Suppress parameters, links and results on denial; only a
+separately authorized operator may see the minimal alert: safe ID, time and “The action may have
+occurred. Retry blocked.” A read grant never authorizes another write.
 
 Binding rules:
 
@@ -629,7 +699,7 @@ Binding rules:
    runtime, gateway, Oban worker and recovery turn.
 2. Reconciliation runs before the recovery or continuation turn of the affected agent gets its
    payload, and no recovery or continuation is enqueued while an operation is nonterminal, including `unknown` or
-   `needs_human`; recovery follows 4.6. The payload lists each operation's final state.
+   `needs_human`; recovery follows 4.6. Reauthorize before delivering any final state.
 3. After hub failover, the new leader moves every operation of the old epoch in `authorized` to
    `expired` (pre-claim only; apply the retry gate) and every operation in `dispatched` to `unknown`, then applies the table above.
 4. Messenger posts are `reconcilable`: the adapter writes the operation key into the post's `props`
@@ -649,11 +719,12 @@ Binding rules:
 | `events` upload | network error, 5xx | 0.2 s doubling to 5 s | resume from `acked_seq` | until the turn token expires |
 | `heartbeat` | network error, 5xx | 1 s, 2 s, 4 s | — | until token expiry; then stop at the step boundary |
 | `checkpoints` | network error, 5xx | 0.5 s doubling to 5 s | `checkpoint_id` | until token expiry; then read back by ID; honor committed pauses, fail confirmed absence with `checkpoint_missing` and no recovery; block on uncertainty |
+| Process registration / exit | network error, 5xx | 0.5 s doubling to 5 s | `process_id` per method | POST until turn expiry; DELETE until acknowledged or pod removed; revalidate on takeover |
 | `finish`, `sleep-ready` | network error, 5xx | 0.5 s doubling to 5 s | `turn_id` / `wake_id` | until success or pod termination |
 | `snapshots:begin`, `commit` | network error, 5xx, `snapshot_digest_mismatch` | 1 s doubling to 10 s | `generation` | 5 attempts, then `unsaved` shown in the UI |
-| Model call before the first byte | network error, 502/503/504 | 1 s, 2 s | new `request_id`; the old reservation is settled as zero | 2 |
-| Model call after streaming began | — | — | — | no retry; partial usage is settled; the turn shows the error |
-| Model 429 | handled by the model gateway with a bounded wait; then `model_busy` | `Retry-After` | — | gateway wait ≤ 60 s by default |
+| Model call before the first byte | network error, 502/503/504 | 1 s, 2 s | fresh `request_id` and reservation from remaining funds only; retain prior maximum unless billing evidence permits release (§10.7) | 2 |
+| Model call after streaming began | — | — | — | no retry; retain maximum pending final billing evidence, show the error |
+| Model 429 | bounded wait only for proven unbilled responses (§10.7.4); then `model_busy` | `Retry-After` | — | gateway wait ≤ 60 s by default |
 | MCP read tool | network error, 5xx | 0.5 s, 1 s | — | 2 |
 | MCP mutating tool | by idempotency class (4.14) | — | operation key | — |
 | Oban workers in the hub | transient exception or DB error; fenced workers stop | configured exponential backoff, capped 10 min | domain keys, state CAS and epochs | per worker, default 10; terminal failures alert |
@@ -691,7 +762,7 @@ table.
 4. Dropping all `NOTIFY` messages for 5 minutes delays but loses no mailbox entry, approval answer or
    job event.
 5. A turn token minted before a failover is rejected by `mutations:authorize` with `stale_epoch` while
-   still accepted for a read tool call until its expiry.
+   ordinary reads remain subject to independent online checks (§9.9), never token expiry alone.
 6. Changing one argument of a mutating call after approval yields `approval_stale`; the gateway does
    not call the upstream.
 7. Lose the response after a keyed effect under `once`: one send until fresh approval, then two
@@ -722,6 +793,18 @@ table.
 17. Every main, retry, compression-helper and child model request carries the selected `mdl` and
     reaches only the gateway; an independent fallback or auxiliary route is rejected and a
     mismatched actual route fails the turn.
+18. Freeze the dispatcher before claim and after claim, including after its final check. Revoke,
+    fail over and thaw. Count zero pre-claim sends, at most one accepted send, no second permit,
+    and zero stale effects at a strict receiver. A lost claim ACK or expired send window leaves
+    no permission to resend. Reject strict mode against an unfenced receiver.
+19. On PostgreSQL 16 freeze a pooled client just after `FOR SHARE` with TCP open; separately run
+    short statements continuously past 4 s. Verify backend termination, lock release within 5 s,
+    no stale commit and new dispatch within 30 s. Repeat direct and after failover; disable the
+    watchdog and verify writes stop, not that a fence disappears.
+20. Duplicate POST, lose DELETE and its ACK separately, start another turn and restart the Hub.
+    Assert one launch, unchanged deadline, busy on count/registry disagreement, repeated DELETE
+    returns `204`, and no resurrection. Try a foreign pod, stale epoch and altered binding; reject
+    each. With cleanup disconnected, enforce the original deadline and verify termination.
 
 ## 4.18 Decision records
 

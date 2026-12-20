@@ -1,5 +1,7 @@
 # ADR-0001: Control plane and agent runtime boundary
 
+> Post-probe amendment to `5d6d9df`: §6 limits persistent personal workspaces to one caller. Team and service invocations cannot share writable state.
+
 Status: proposed (December 2026); revised 20 December 2026. The baseline
 runtime changed from a stateless worker pool to one sleeping agent pod per
 agent. The pool is a rejected alternative.
@@ -14,8 +16,7 @@ throw-away sandbox per turn would lose local working state and require repeated
 setup. The workspace is private to the agent; the hub owns schedules, durable
 session state and recovery. Isolation must survive untrusted terminal commands.
 
-Namespace resource quota is not a constraint here: it is sized by the install
-preset and raised on request. Variants are compared by cost at the real share
+Verify quota and independent network capacity before sizing (§11, §14). Variants are compared by cost at the real share
 of agents that are awake at the same time (architecture, section 5).
 
 ## Decision
@@ -24,7 +25,7 @@ of agents that are awake at the same time (architecture, section 5).
   quotas, audit and the conversation record live in PostgreSQL.
 - Each personal or team agent gets an **agent pod** that runs Kumoren Engine
   in `agent`, with a private `KUMOREN_HOME=/home/agent/.kumoren` and a short-lived
-  turn token. The separate `terminal` runs light commands without that token,
+  turn token. For personal pods only, the separate `terminal` runs light commands without that token,
   shares only work data and uses the egress proxy.
 - The pod **scales to zero** after 10–15 minutes with no turn, open interactive
   session or running foreground process. The hub commits `home` at turn boundaries

@@ -113,6 +113,7 @@ can then allow agent pods to reach `runtime` and still deny them `web` admin end
 | O3* | Hindsight pod | Hindsight database (own database, same or other cluster) | 5432 | PostgreSQL, TLS | memory banks, pgvector | database team |
 | O4* | hub pods | OIDC IdP (discovery, token, JWKS, userinfo) | 443 | HTTPS | login, refresh every `session.refreshMinutes`, `IdpStatus` (`oidc_refresh`) | identity team, network team |
 | O5 | hub pods | IdP admin API or company status bridge | 443 | HTTPS (mTLS for `http_webhook`) | `IdpStatus` adapters `keycloak_admin` or `http_webhook` ([05-identity-and-security.md](05-identity-and-security.md#56-idpstatus-adapter-and-the-background-start-check)) | identity team |
+| O6a | Hub admission, restriction writer and recovery identities | independent deny authority (§13.6.6) | 443 | mutually authenticated HTTPS | scoped current-head and barrier checks; conditional append for writer only, read-only chain verification for restore; no rewind or deletion | security and network teams |
 | O6* | hub pods | S3 endpoint | 443 | HTTPS, S3 API | snapshots, artifacts, logs, uploads, skill bundles, knowledge Git store, replay journal, backups | storage team, network team |
 | O7 | agent and job pods | S3 endpoint | any | denied | use I1 or I10 even for uploads and public skill bundles | chart and network team |
 | O8 | bundled CloudNativePG backup and recovery clients | isolated hub backup listener | 8444 | HTTPS, mTLS | stream WAL and base backups; only the hub backup process reaches S3 via O6 | chart |
@@ -282,9 +283,16 @@ are de-provisioned through status checks and short sessions, not through a direc
 6. HA stand: a synchronous standby or an equivalent that survives a node loss without losing
    committed transactions. On failover the hub reconnects. Leadership is re-acquired with a higher
    epoch ([ADR-0026](../adr/0026-hub-leadership-sessions-epoch.md)).
-7. `statement_timeout` and `idle_in_transaction_session_timeout` may be set by the company. The hub
-   sets its own per-session (direct) or transaction-local (pooled) values and needs `idle_in_transaction_session_timeout` to be at least
-   60 s or unset.
+7. Before taking any epoch fence, enforce nonzero `statement_timeout` and
+   `idle_in_transaction_session_timeout` on **every** mutation path, including pooled transactions
+   (`SET LOCAL`, verify effective values). Use the budgets in [§4.11](04-planes-and-contracts.md).
+   Neither timeout limits a series of short statements on PostgreSQL 16. Require an independent
+   total transaction watchdog that survives a frozen client and can terminate the offending
+   backend, not merely cancel a query. The database team scopes termination to verified Hub
+   transactions (check backend and transaction identity, not a recycled PID); no superuser or
+   general signalling grant to the application. Reserve watchdog connections outside the worker
+   pool. Verify on failover too. If enforcement is unavailable, block fenced writes; never bypass
+   the fence to meet the 30 s dispatch target.
 
 **Hub database boundary.** Gleam calls parameterized SQL through Ecto SQL/Postgrex, the sole
 hub database bridge. Domain writes and `Oban.insert` run in the same process and the same
@@ -312,7 +320,7 @@ PostgreSQL. A separate bucket or location for backups is recommended (`backup.ta
 | `uploads/` | web and messenger uploads | hub | hub download gate |
 | `skills/` | non-executable skill data | hub | hub download gate |
 | `knowledge/` | Git store of governed pages | hub | hub |
-| `backup.target/journal/` | replay journal | hub, append only | hub restore |
+| `backup.target/journal/` | archive copies only; never the current head | hub, append only | hub restore |
 | `backup.target/` (default `backup/`) | WAL, base backups, Git bundles, configuration, drill reports | hub backup process | hub restore |
 | `kumoren-preflight/<run>/` | disposable objects | hub probe | hub probe, cleaned by version ID |
 
@@ -386,9 +394,12 @@ company firewall. Node pools and NetworkPolicies make the gateway pods' source a
 either dedicated egress nodes, or an egress gateway feature of the CNI. The cluster team picks one
 and writes it into the handover sheet.
 
-**Offline installs.** With no internet, the platform list contains only internal mirrors. Model
-endpoints are internal. The project's domains are never contacted (`telemetry.outbound: false`,
-`updateChecks.enabled: false`, `PO-OUT-01`).
+**Delivery profiles (§12.10).** Deny undeclared egress for both `standard` and `offline`, including
+DNS, direct traffic, proxies and image pulls by nodes. For `standard`, declare online release
+sources for installer and node pulls only; this adds no runtime permission. For `offline`, all
+sources, model endpoints, mirrors and monitoring stay internal. No telemetry or release checks
+against project domains. The cluster and network teams supply scoped flow and denial records
+for `PO-OUT-01`; proxy counters alone cannot see direct attempts.
 
 ## 11.10 Kubernetes RBAC
 
@@ -396,13 +407,13 @@ endpoints are internal. The project's domains are never contacted (`telemetry.ou
 
 | Identity | Scope | Rights | Created by |
 |---|---|---|---|
-| installer (human or CI) | namespaces `kumoren`, `kumoren-compute` | built-in `admin` ClusterRole bound by a **RoleBinding** in each namespace | cluster team (A2) |
+| installer (human or CI) | namespaces `kumoren`, `kumoren-compute` | built-in `admin` ClusterRole bound by a **RoleBinding** in each namespace | cluster team (A2; for CNPG add only the namespaced verbs in A6) |
 | `kumoren-preflight` service account | release namespace | get named external probe Secrets (for S3, only the probe identity) and CA ConfigMap, get/patch the precreated check report only (12.6) | cluster team (A2b) |
 | `kumoren-hub` service account | `kumoren` | Role: `pods`, `persistentvolumeclaims`, `configmaps`, `services`, `events` — create, get, list, watch, delete; `pods/log` get | chart |
 | `kumoren-hub` service account | `kumoren-compute` | Role: `jobs.batch`, `pods`, `configmaps` (CA copy) — create, get, list, watch, delete; `pods/log` get; `secrets` (job grants) create only, owner-reference cleanup | chart |
 | model gateway, MCP gateway, egress proxy, web, Hindsight | `kumoren` | no Kubernetes API rights; `automountServiceAccountToken: false` | chart |
 | agent pods, job pods | own namespace | none; `automountServiceAccountToken: false` | hub |
-| cluster administrator | cluster | everything in the cluster-admin step (A1–A8) | company |
+| cluster administrator | cluster | everything in the cluster-admin step (A1–A9) | company |
 
 Grant `create` for per-pod bootstrap Secrets, with owner-reference cleanup. Restrict their type,
 owner and permitted mounts by admission policy. No Secret list/watch: Kubernetes RBAC does not
@@ -510,12 +521,15 @@ the failed dependency is responsible for restoring it.
 
 Before preflight, the operator fills one handover sheet (a YAML file next to the values, checked
 into the company's configuration repository). Each field has an owner from 11.12 and a date.
-`kumoren preflight --handover handover.yaml` refuses to start when a required field is empty.
+`kumoren preflight --handover handover.yaml` refuses to start when a required install field is
+empty. Record evidence sources and owners here, not future results: CNI capacity is evaluated
+at sign-off (§14.3.3), and the monitoring and egress reports are collected during postflight.
 
 | Field | Example | Owner |
 |---|---|---|
 | `hub.host`, ingress class, TLS secret | `kumoren.example.internal` | network, cluster |
 | Pod network ranges, gateway egress method | `10.40.0.0/16`, dedicated egress nodes | cluster |
+| CNI/IPAM capacity evidence (§14.3.3) | dated allocation report by pool and failure domain, expiry and terminating headroom | cluster |
 | Gateway and proxy source addresses as seen by the firewall | `10.8.3.10–10.8.3.12` | cluster, network |
 | CA bundle ConfigMap and its fingerprint list | `company-ca`, two roots | security |
 | IdP issuer, client id, admin group, auditor group, test principal, adapter | `https://id.example.internal/realms/main` | identity |
@@ -526,6 +540,7 @@ into the company's configuration repository). Each field has an owner from 11.12
 | Platform egress allow-list | package mirror, Git server | security, operator |
 | Model endpoints to register (may be empty) | `internal-vllm` | operator |
 | OTLP collector, SIEM target | `otel.example.internal:4317` | monitoring, security |
+| Scrape evidence for N5 (§12.7) | monitoring team supplies run-bound collector results, not monitoring admin credentials | monitoring |
 | Mattermost URL and bot account | `chat.example.internal` | messenger admin |
 | Retention values (`audit.retention`, `backup.retention`) | set by policy, not by Kumoren | security, operator |
 
@@ -553,7 +568,9 @@ What users see and what Kumoren does when a Z7 dependency fails. Error codes are
    report lists each attempted path and its result.
 3. With a company CA that is not in public stores, preflight `PF-CA-01` passes only after the bundle
    is set. A tool in the `terminal` container (`curl`, `pip`, `git`) reaches an allowed internal
-   host through the egress proxy without extra flags.
+   host through the egress proxy without extra flags on a personal agent. A team agent cannot
+   invoke the shell. On the target CNI revoke access with an existing gateway connection open:
+   the next request is denied server-side, with zero protected bytes or upstream actions.
 4. No configuration value disables TLS verification in the company profile; a values file trying
    to do so is rejected by the schema.
 5. The install and postflight succeed in a clean namespace where the installer has only the

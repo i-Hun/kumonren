@@ -1,5 +1,7 @@
 # ADR-0032: Install checks split, OIDC default
 
+> Post-probe amendment to `5d6d9df`: §16.3 owns delivery profiles; §12 adds independent recovery proof, collector and network evidence before admission.
+
 Status: accepted (20 December 2026).
 
 Closes review **B12**: a clean install no longer depends on services that are not installed yet.

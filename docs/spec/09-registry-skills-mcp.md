@@ -133,14 +133,21 @@ version.
 {"tool": "search_posts",
  "arguments": {"channel_id": "{args./channel_id}", "since": "{dispatched_at}"},
  "match": {"path": "/posts/*/props/kumoren_operation_key", "equals": "{operation_key}"},
- "absent_is_authoritative": true}
+ "absent_is_authoritative": false}
 ```
 
 Template variables are `{args.<pointer>}` (the original arguments), `{operation_key}` and
 `{dispatched_at}`. `match` succeeds if any element at `path` equals the value. If
 `absent_is_authoritative` is `false`, a probe that finds nothing after the last attempt moves the
-operation to `needs_human` instead of `not_performed`. Probes run with the credential of the
-original call, re-materialized under the same narrowed selector.
+operation to `needs_human` instead of `not_performed`. Even `true` requires verified complete,
+authoritative evidence and exclusion of late sends; an empty search alone never suffices.
+
+Before **each** probe the reconciler requests an online read decision for the original subject,
+connection, operation and selector, not a replay of its write grant. Re-materialize only the
+original credential within the intersection of original and current read access (§4.14). Deny
+on missing rights, connection or evidence of scope; never widen the selector or switch to a
+service account. Skip the probe and leave unresolved work in `needs_human`. Check disclosure
+independently at delivery, even for cached results or a trusted receipt.
 
 ### 9.3.3 Narrowable resource selector
 
@@ -335,7 +342,9 @@ the Engine yields before dispatch and the hub schedules the gateway only after a
    `principal_revoked`, `approval_stale`, `operation_key_conflict`). The runtime never presents an
    approval or executes an approved call.
 3. With a grant, the gateway claims dispatch online via `credentials:materialize` (§4.12), obtains any bound credential, places the operation key
-   at `operation_key_carrier`, adds `Kumoren-Selector` if the mode is `server`, and dispatches.
+   at `operation_key_carrier`, adds `Kumoren-Selector` if the mode is `server`, and applies §4.14's
+   `send_deadline` before sending once. Claim commits acceptance, not an external effect. Require
+   a verified receiver fence at effect commit for strict revocation or disable that write.
 4. The outcome is reported with `POST /internal/v1/operations/{operation_key}:result`. On timeout or
    a lost response the outcome is `unknown`, and the class determines retry safety, never authority
    ([chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome)). A continuation
@@ -371,8 +380,9 @@ and approvals appear in the web UI ([ADR-0019](../adr/0019-review-items-and-v1-g
   upstream supports it and alerts the owner otherwise. A running pod receives `credential_rotated`
   as a hint only, because the pod never held the credential.
 - **Revocation.** Revoking a connection deletes the vault entry, removes the server's tools from
-  turn tokens minted afterwards, and adds the connection id to the revocation feed. Calls in flight
-  with an older token fail at materialize with `credential_revoked`. An upstream refusal of the
+  turn tokens minted afterwards, and adds the connection id to the revocation feed. Unclaimed
+  attempts fail at materialize with `credential_revoked`; accepted attempts may still take effect
+  and require reconciliation if unconfirmed. An upstream refusal of the
   refresh token marks the connection `reauthorization_required`, and the UI shows "Reconnect".
 - **Test connection** runs a read-only `test_connection` call (or the server's declared health tool)
   through the same gateway path. Tests are audited.
@@ -492,7 +502,7 @@ reconnect the scope is restored and the status says that the next turn includes 
    its bundle.
 9. A canary that triggers its guard is rolled back automatically within one guard evaluation
    interval, with an audit event.
-10. Revoking a connection makes the next turn token omit the server's tools, and an in-flight call
+10. Revoking a connection makes the next turn token omit the server's tools, and an unclaimed call
     fails at materialize with `credential_revoked`.
 11. No credential value appears in any log, event, turn token, pod file or UI response (scanned in
     the release test).
@@ -507,6 +517,13 @@ reconnect the scope is restored and the status says that the next turn includes 
     fails verification; inert instructions cannot change permissions, config or runtime code.
 16. Lose a keyed response after consuming `once`: one send before renewed approval, two total
     after renewal and one effect. An expired grant or inconclusive non-idempotent probe stops sends.
+17. Commit one effect and lose the reply. Revoke write only: an authorized probe can confirm
+    success without another write. Remove group membership with a live team credential, then
+    separately disable the identity: zero unauthorized probes, no credential substitution, no
+    parameters, links or results on an old card, API or SSE replay. Also revoke read between
+    probe and display. Check the operator-only minimal alert (§4.14); a receipt resolves the
+    effect but grants no access. Replay the worker and decision after takeover and PITR (§13):
+    still one effect, no new claim or send, no Engine resume on inconclusive evidence.
 
 ## 9.15 Decision records
 

@@ -18,6 +18,10 @@ code on one machine for pilots.
 
 ## Read by scenario
 
+Start at [the Atlas comparison and build order](16-acceptance-and-release.md#1621-build-order-compare-two-atlas-runs).
+The [probe ledger](upstream-boundaries.md#5-local-turn-probes--evidence-not-release-tests) is not release evidence.
+G0 is unsigned. §16.3 alone selects delivery tests; §3.2.1 owns provenance and §18 owns version skew.
+
 | Start here | Follow the contract | Verify |
 |---|---|---|
 | [Open a session](02-roles-and-journeys.md) | [identity](05-identity-and-security.md), [Engine](06-hermes-lifecycle.md), [protocol](04-planes-and-contracts.md) | [turn recovery](16-acceptance-and-release.md) |

@@ -6370,8 +6370,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="fine" x="220" y="394" class="t-security" font-size="7" text-anchor="middle">rows, tools, memory, audience</text>
         </g>
 
-        <g id="node-hop2" data-node-id="hop2" data-node-label="Hop 2 check" tabindex="0" role="button" aria-label="Focus Hop 2 check, R(U) ∩ R1 ∩ R(C), Hub: Authorizer, quota, audit › Edge 2" aria-pressed="false" data-node-kind="security" data-node-sublabel="R(U) ∩ R1 ∩ R(C)" data-node-tag="never wider than R1" data-node-context="Hub: Authorizer, quota, audit › Edge 2">
-          <title>Hop 2 check · R(U) ∩ R1 ∩ R(C) · Hub: Authorizer, quota, audit › Edge 2 · never wider than R1</title>
+        <g id="node-hop2" data-node-id="hop2" data-node-label="Hop 2 check" tabindex="0" role="button" aria-label="Focus Hop 2 check, R(U) ∩ R1 ∩ R(C), Hub: Authorizer, quota, audit › Edge 2" aria-pressed="false" data-node-kind="security" data-node-sublabel="R(U) ∩ R1 ∩ R(C)" data-node-tag="return within R2 only" data-node-context="Hub: Authorizer, quota, audit › Edge 2">
+          <title>Hop 2 check · R(U) ∩ R1 ∩ R(C) · Hub: Authorizer, quota, audit › Edge 2 · return within R2 only</title>
           <rect x="414" y="338" width="92" height="68" rx="8" class="c-mask"/>
           <rect x="414" y="338" width="92" height="68" rx="8" class="c-security" data-animate="node" style="--step:4" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(420 344) scale(0.6875)">
@@ -6380,7 +6380,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           </g>
           <text data-node-label="" data-detail-anchor="" x="460" y="370.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Hop 2 check</text>
           <text data-detail="context" x="460" y="385.1" class="t-muted" font-size="8" text-anchor="middle">R(U) ∩ R1 ∩ R(C)</text>
-        <text data-detail="fine" x="460" y="397.9" class="t-security" font-size="7" text-anchor="middle">never wider than R1</text>
+        <text data-detail="fine" x="460" y="397.5" class="t-security" font-size="6.6" text-anchor="middle">return within R2 only</text>
         </g>
 
         <g id="node-quota" data-node-id="quota" data-node-label="Quota + audit" tabindex="0" role="button" aria-label="Focus Quota + audit, charged to U; chain, parent, call ids, Hub: Authorizer, quota, audit › Edge 2" aria-pressed="false" data-node-kind="database" data-node-sublabel="charged to U; chain, parent, call ids" data-node-context="Hub: Authorizer, quota, audit › Edge 2">
@@ -6696,7 +6696,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <ul>
           <li>R1 = R(U) ∩ R(A) ∩ R(B); R2 = R(U) ∩ R1 ∩ R(C)</li>
           <li>Intersected for data rows, tools, memory banks and answer audience</li>
-          <li>Results return C -&gt; B -&gt; A within audience R2 then R1</li>
+          <li>C → B → A: recheck each recipient; never widen R2 to R1</li>
         </ul>
       </div>
 
