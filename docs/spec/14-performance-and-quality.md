@@ -111,11 +111,14 @@ never grant the installer cluster access to infer it.
 | Step | Rule | `P` = 100 | `P` = 170 |
 |---|---|---:|---:|
 | 1. Floor (max of dimensions) | 14.3.3 | 8 | 13 |
-| 2. Burst reserve | `P × 1.2` (morning login and schedules, 14.4); recomputed from the measured peak-to-mean ratio | 9 | 15 |
-| 3. Node loss | +1 node per failure domain is not needed; +1 node in total so that one lost node's pods can be woken elsewhere at peak | 10 | 16 |
-| 4. Failure domains | round up to an even number for two domains (≥ 2 domains, [chapter 12](12-installation.md#1232-ha-stand-production-about-1000-users)) | 10 | 16 |
+| 2. Burst reserve | `ceil(1.2 × step 1)` (morning login and schedules, 14.4); recomputed from the measured peak-to-mean ratio | 10 | 16 |
+| 3. Node loss | +1 node in total so that one lost node's pods can be woken elsewhere at peak | 11 | 17 |
+| 4. Failure domains | round up to an even number for two domains (≥ 2 domains, [chapter 12](12-installation.md#1232-ha-stand-production-about-1000-users)) | 12 | 18 |
 
-Request-based planning estimate, subject to disk stress and IP evidence: **10–16 agent nodes** of 8 vCPU / 32 GB for the company profile with 100–170 awake pods.
+Request-based planning estimate, subject to disk stress and IP evidence: **12–18 agent nodes** of
+8 vCPU / 32 GB for the company profile with 100–170 awake pods. Network is a separate
+dimension: check the 10 Gbit/s row and p95 utilization against the same peak, not a node-count addend.
+Test a 1 Gbit/s node shape and require a named capacity failure, not a silent queue.
 Losing a whole failure domain is not covered by agent capacity: agents of the lost domain wake on
 the remaining nodes up to `runtime.max_awake`, and further wakes queue. This is a stated degradation,
 not an outage.
@@ -300,7 +303,7 @@ in working hours, `info` is shown on screen 20 only.
 | `KumorenHindsightDown` | Hindsight readiness red for 2 min | page | Hindsight down |
 | `KumorenOutboxBacklog` | Mattermost outbox pending > 1,000 or oldest pending > 5 min | page | Duplicate outbound messages |
 | `KumorenOutboundKeyCollision` | outbox operation key conflict or reconciliation finding two posts with one key | page | Duplicate outbound messages |
-| `KumorenNeedsReview` | any outbox `needs_review` entry or operation in `needs_human` aged ≥ 24 h; emit separately by kind, including while paused | ticket | Duplicate outbound messages |
+| `KumorenNeedsReview` | any outbox `needs_review` entry or operation in `needs_human` aged ≥ 24 h; unknown age or incomplete evidence pages immediately; emit separately by kind, including while paused | page / ticket | Duplicate outbound messages |
 | `KumorenAuditChainBroken` | audit hash chain verification fails | page | Suspected credential leak |
 | `KumorenEgressDenied` | egress proxy denials > 100 in 10 min from one agent | ticket | Suspected credential leak |
 | `KumorenCertificateExpiry` | any served or trusted certificate expires within 14 days | ticket | Users cannot log in |

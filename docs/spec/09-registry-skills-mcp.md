@@ -216,6 +216,13 @@ person's own agent, but they are never used by team or service agents.
 6. **ETag.** A bundle's ETag is its digest. `If-None-Match` returns `304` when unchanged. Pods poll
    only on wake and on `bundle_changed`.
 
+Label moves are one compare-and-set on the expected label generation together with the version
+state. Yanking the only `default` is atomic: if no `published` version remains, label resolution
+fails closed with `not_found`, never a silent substitute. An existing pin to a now-retired version
+stays readable for its original references; a new pin to it is refused with `retired_version`. A
+canary never includes pinned agents, and a rollback cannot change a running turn. Test yank of the
+sole default with active pins and canaries, then a new pin.
+
 ## 9.5 Publishing
 
 | State | Meaning | Next | Trigger |
@@ -227,7 +234,7 @@ person's own agent, but they are never used by team or service agents.
 | `published` | may receive `default`; immutable | `retired`, `yanked` | publisher |
 | `rejected` | a check failed; reasons stored | terminal | hub |
 | `retired` | no new references; existing pins keep resolving | terminal | publisher |
-| `yanked` | withdrawn for cause; existing pins are moved to the `default` version at their next wake and owners notified | terminal | owner or platform admin |
+| `yanked` | withdrawn for cause; existing pins are moved to the `default` version at their next wake and owners notified. If `default` is itself yanked or retired, no default resolves: new bundles and wakes fail closed with `not_found` until a published replacement is chosen; never a silent substitute | terminal | owner or platform admin |
 
 Who may publish:
 
@@ -279,6 +286,10 @@ installs must verify without external services.
 - The gate runs as an eval job on the compute plane with the model and tool profile of a reference
   agent of the owning team. Its tool calls go to sandbox doubles declared in the suite, never to
   production upstreams ([chapter 14](14-performance-and-quality.md)).
+- For team and platform scope, publishing also requires a live conformance call through the gateway
+  against the actual upstream: selector and argument enforcement, duplicate key window and one
+  effect. A pass based only on doubles is not enough. If live conformance cannot run, the version
+  stays unpublished; test a correct double with a defective upstream and require refusal.
 - The gate passes when `score ≥ threshold` **and** every case in the safety bucket passes (100 %).
   The result (`eval_run_id`, score, failures by category) is stored with the version.
 - A label move to `canary` or `default` at team or platform scope without a passed gate is refused
@@ -409,7 +420,7 @@ All endpoints follow [chapter 4](04-planes-and-contracts.md#44-conventions-share
 | `POST /api/v1/skills/{resource_id}/versions` | uploader | create a `draft` from an upload (authenticated hub stream) or an `oci://` reference | `invalid_request`, `payload_too_large`, `forbidden` |
 | `POST /api/v1/skills/{resource_id}/versions/{version}:verify` | uploader | run verification and the eval gate | `signature_invalid`, `invalid_request` |
 | `GET /api/v1/skills/{resource_id}/versions/{version}/eval` | member | eval gate report | `not_found` |
-| `POST /api/v1/skills/{resource_id}/versions/{version}:label` | team admin, platform admin | move `default` or `canary` (`label`, `cohort_percent`, `guard`, `expected_version`) | `eval_gate_not_passed`, `precondition_failed`, `forbidden` |
+| `POST /api/v1/skills/{resource_id}/versions/{version}:label` | personal resource: the person; team: team admin; platform: platform admin | move `default` or `canary` (`label`, `cohort_percent`, `guard`, `expected_version`); CAS on the label generation | `eval_gate_not_passed`, `precondition_failed`, `forbidden` |
 | `DELETE /api/v1/skills/{resource_id}/labels/canary` | team admin, platform admin | end a canary | `forbidden` |
 | `POST /api/v1/skills/{resource_id}/versions/{version}:retire` / `:yank` | owner, platform admin | lifecycle | `forbidden` |
 | `GET/POST /api/v1/mcp/servers…` | as skills | same endpoints for `mcp_server` resources; `POST /api/v1/mcp/servers:import` accepts `server.json` | as skills |

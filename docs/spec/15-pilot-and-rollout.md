@@ -142,7 +142,7 @@ namespace (`kumoren-rehearsal`) where nothing can leave.
 | R3 | Import the inventory | every `migrate` row has a `target`; every `exclude` row has a reason |
 | R4 | Reconcile counts and checksums per class (15.6.4) | zero differences |
 | R5 | Replay one week of recorded Mattermost events from the old hub's channels through the inbound path, each event twice and in shuffled order | each post accepted once (dedup by post id); no outbound post leaves; the `record` table shows the answers that would have been posted |
-| R6 | Enable imported schedules in a test clock for 24 h | each fires once at the right local time; background start checks run against the test IdP |
+| R6 | Enable imported schedules in a test clock covering at least one weekly and one hourly occurrence across a DST transition | each expected occurrence fires exactly once at the right local time; no extra or missed occurrence; background start checks run against the test IdP |
 | R7 | Each pilot member signs in to the rehearsal stand, opens their agent, finds their files and memory | every member confirms; findings logged |
 | R8 | Rehearse the rollback of 15.7.3 | old hub reactivation steps run on the copy; timing recorded |
 | R9 | Check egress | counters to Mattermost, MCP upstreams and any host outside the allow list are zero |

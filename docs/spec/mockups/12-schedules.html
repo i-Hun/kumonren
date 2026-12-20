@@ -40,6 +40,7 @@
         <div>Next run</div><div>21 Dec 07:00 UTC</div>
         <div>target.kind</div><div><b>card</b> · create only · manual start</div>
         <div>Offline grant</div><div class="mono">analyst-offline</div>
+        <div>Payer</div><div>Ana Ivanova (owner)</div>
         <div>Latest card</div><div><a href="22-planner.html#compare-runs">Compare runs</a> · P1</div>
       </div>
       <h3>Occurrence history · UTC</h3>
@@ -47,9 +48,9 @@
         <tr><th>Scheduled</th><th>Outcome</th><th>Effect</th></tr>
         <tr><td>20 Dec 07:00</td><td>Created</td><td>One card · no job or session</td></tr>
         <tr><td>19 Dec 07:00</td><td>Created</td><td>Card closed · exp_43</td></tr>
-        <tr><td>18 Dec 07:00</td><td>Skipped</td><td>IdP unavailable for 6 h · no card</td></tr>
+        <tr><td>18 Dec 07:00</td><td>Created late 07:43</td><td>IdP unavailable 07:00–07:40 · retried · one card · no job</td></tr>
       </table>
-      <div class="note">Retries use sch_07 and the intended occurrence instant. A replay finds the same card.</div>
+      <div class="note">The occurrence row stores one opk_ before dispatch; retries, IdP deferrals and failover reuse it. Run now is a distinct manual occurrence with its own key. Skips are recorded only after the 6 h deferral budget, never beside a created card. A replay finds the same card; a card is not an Atlas session and opening Atlas starts nothing.</div>
       <div class="inline" style="margin-top:10px">
         <a class="btn primary sm" href="23-schedules.html#daily">Back to all schedules</a>
         <a class="btn sm" href="#">Disable</a>

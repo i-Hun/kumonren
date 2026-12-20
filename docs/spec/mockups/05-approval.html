@@ -50,26 +50,26 @@
       <table>
         <tr><th>Argument</th><th>Value</th></tr>
         <tr><td>database</td><td class="mono">dbt_prod</td></tr>
-        <tr><td>statement</td><td class="mono">UPDATE orders SET region = 'UK' WHERE id BETWEEN 1 AND 1284</td></tr>
+        <tr><td>statement</td><td class="mono">UPDATE orders SET region = 'UK' WHERE region = 'EU' AND id BETWEEN 1 AND 1284</td></tr>
         <tr><td>rows</td><td class="num">1,284</td></tr>
         <tr><td>transaction</td><td>single statement · rollback on error</td></tr>
       </table>
       <h3>Preview · dbt_prod.orders · 1,284 rows</h3>
       <div class="diff mono">
-        <div><del>− region = 'EU'</del> <ins>+ region = 'UK'</ins> · IDs 1–1284</div>
+        <div><del>− region = 'EU'</del> <ins>+ region = 'UK'</ins> · WHERE region = 'EU' · IDs 1–1284</div>
       </div>
       <h3>Scope</h3>
       <table>
         <tr><th></th><th>Choice</th><th>Effect</th></tr>
         <tr><td><span class="badge b-brand">default</span></td><td><b>Once</b></td><td>this operation only; consumed at authorization, before dispatch</td></tr>
-        <tr><td></td><td>This session</td><td>until 18:00 UTC · same tool on dbt_prod.orders; policy rechecks arguments</td></tr>
+        <tr><td></td><td>This session</td><td>until 18:00 UTC · same tool, same predicate and row cap ≤ 1,284 on dbt_prod.orders; any changed region or row set means a new operation</td></tr>
         <tr><td></td><td><a href="#">Always — request a managed grant</a></td><td>separate review · step-up required; card stays pending</td></tr>
       </table>
       <div class="inline" style="margin-top:12px">
         <a class="btn primary" href="#">Approve once</a> <a class="btn" href="#">Session to 18:00 UTC</a>
         <a class="btn danger" href="#">Deny</a>
       </div>
-      <div class="note">On resume, the hub rechecks rights and arguments. No automatic resend after a lost response.</div>
+      <div class="note">opk_41 was consumed at 10:14; this is a new request opk_42, not a reuse. Approval alone cannot add a scope. Execution rechecks region, row versions and statement in one transaction; a changed region or row rolls back and requires a new approval. No automatic resend after a lost response.</div>
     </div>
     <div class="stack">
       <div class="mm">

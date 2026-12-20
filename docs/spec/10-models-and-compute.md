@@ -10,6 +10,10 @@ the Runtime API, the gateway API, the error envelope and operation keys are owne
 [chapter 4](04-planes-and-contracts.md); this chapter uses them and adds only model and compute
 specifics.
 
+Reservation regression: change price and route between hold and dispatch. Bind the concrete
+route and tariff revision at reservation, settle against that revision, deny revoked routes and
+require a fresh authorized reservation before any reroute; never spend the old hold twice.
+
 ## 10.1 Building blocks and provenance
 
 | Component | Provenance |
@@ -275,14 +279,21 @@ own limit.
 
 A team admin can set person limits and team limits up to the platform ceiling for that team
 (`PUT /api/v1/teams/{team_id}/budget`); raising above the ceiling needs a platform admin. All limit
-changes are audit events.
+changes are audit events. Job holds and model holds draw from one root-payer balance under one
+lock; exhausting it stops both paths, regardless of which path consumed it. Artifact storage is a
+separate installation-level period budget: retention or a reference may extend lifetime, never the
+price cap. On exhaustion new artifact collection and new publish fail closed; retained artifacts
+stay readable and are never deleted to make room. Test concurrent job holds and turns on the last
+unit: one is refused before dispatch; storage exhaustion blocks new collection, not reads.
 
 ## 10.7 Reservation and settlement
 
 Money is reserved before a request and settled after it by a unique `request_id`. A request that
 cannot be reserved is not sent. A hard limit (B10) requires a verified upper bound on all
 billable units and prices for the actual route, including cache rates, hidden generation, fees
-and rounding. Refuse unbounded routes under a hard cap; estimates are for reporting only.
+and rounding. Reserve with the endpoint's declared tokenizer and a worst-case token count; an
+endpoint without a declared tokenizer is reserved at its maximum context or refused under a hard
+cap. Refuse unbounded routes under a hard cap; estimates are for reporting only.
 Disable transparent retries and rerouting that could incur additional charges.
 
 ### 10.7.1 Records
@@ -404,8 +415,10 @@ proxy can reach the transport; it is the sole public ingress to the gateway.
 
 1. In the company profile (`profile: company`, the default for Kubernetes installs) the gateway is
    mandatory. The values schema rejects `modelGateway.enabled: false`. The only allowed replacement is
-   an **equivalent gateway** that implements the same policy contract (token check, `mdl` enforcement,
-   reservation before, settlement after, route headers) and passes the gateway conformance suite in
+   an **external transport** in place of LiteLLM. The Kumoren Gleam policy proxy remains mandatory,
+   is the sole ingress and cannot be replaced; the pair implements the policy contract (token check,
+   `mdl` enforcement, reservation before, settlement after, route headers) and passes the gateway
+   conformance suite in
    [chapter 16](16-acceptance-and-release.md); it is configured as `modelGateway.external` and
    postflight runs the same suite against it.
 2. There is **no bypass on failure**. If the gateway or the hub's reservation endpoint is
@@ -573,7 +586,7 @@ Two things are often confused; the difference is binding:
 | `submitted` | job row committed (10.14) | `queued`, `rejected` |
 | `rejected` | policy, budget or schema check failed at admission | terminal |
 | `queued` | admitted to the pool queue | `starting`, `expired_in_queue`, `cancelled` |
-| `starting` | executor created the Job or container | `running`, `failed` (image pull, scheduling timeout 10 min), `cancelled` |
+| `starting` | executor created the Job or container | `running`, `retrying` (image pull or scheduling timeout with retries left and a safe restart), `failed` when retries are exhausted or unsafe, `cancelled` |
 | `running` | container started | `succeeded`, `failed`, `deadline_exceeded`, `budget_exceeded`, `cancelling`, `retrying` |
 | `retrying` | infrastructure failure, safe restart established and retries left | `starting` |
 | `cancelling` | cancel requested and sent to the executor | `cancelled`, or a finished outcome if it won the race (10.14.5) |
@@ -584,7 +597,7 @@ Two things are often confused; the difference is binding:
 | `terminal` command (for comparison) | 120 s | 10 min | command killed ([chapter 6](06-hermes-lifecycle.md)) |
 | Inline wait | job deadline | 60 s | the runtime converts the wait into a `pending_job` checkpoint (10.14.3) |
 | Queue timeout | 6 h | 7 days | `expired_in_queue`, hold released |
-| Start timeout (pull and schedule) | 10 min | 30 min | `failed` with `start_timeout`; counts as an infrastructure failure for retries |
+| Start timeout (pull and schedule) | 10 min | 30 min | `retrying` with `start_timeout` while retries remain and the previous attempt is fenced; otherwise `failed` |
 | Job deadline | 1 h | `compute.maxDeadline` | SIGTERM, 30 s grace, SIGKILL; `deadline_exceeded`; outputs collected if present |
 | Cancel grace | 30 s | 120 s | SIGKILL |
 | Checkpoint deadline | queue timeout + job deadline + 10 min | — | the checkpoint resolves with `expired`; the job is cancelled (10.14.4) |
@@ -618,6 +631,9 @@ Rules:
   result lists the missing outputs.
 - Artifacts are scanned with the same secret scan; a hit quarantines the artifact (visible to the
   owner only, not passed to the model) and raises an audit event.
+- Secret scanning also covers stdout and stderr chunks before they are written to object storage or
+  sent on the live SSE stream, including across chunk boundaries. A hit redacts the chunk for every
+  recipient and raises an audit event; `result.json` and metrics pass the same scan.
 - The agent receives `result.json`, a log tail of at most 200 lines or 16 KB, and artifact
   references `artifact://<team>/<job_id>/<path>`. It never receives the whole log in its prompt; it
   can page logs with `job.logs`.
@@ -744,6 +760,13 @@ it. The outcome is decided by the first terminal write under the row lock:
 | job finished (success or failure) before the stop took effect | the real outcome with `cancel_requested: true` | the real result and the note "finished before cancel took effect"; artifacts kept |
 | cancel requested on a job already terminal | unchanged; the API returns `409` with the stored outcome | — |
 | cancel of a queued job | `cancelled` without executor call | as the first row |
+
+If the row is `queued` but `kj-<job_id>` may already exist from a crash between create and
+`starting`, cancel first fences the dispatch lease, checks the object and container, and stays
+`cancelling` until a confirmed stop or proven absence; it never records terminal `cancelled` while
+an executor may still run. Keep the hold and exposure until stop is confirmed. Test a crash after
+create before `starting`, cancel before resync, then thaw: no further effect and one terminal
+outcome.
 
 Job-only cancellation, unlike session Stop, resumes a live checkpoint once. A
 revocation of the principal is different: it cancels the job, revokes its grants and **does not**

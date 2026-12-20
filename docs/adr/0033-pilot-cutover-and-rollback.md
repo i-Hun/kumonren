@@ -43,11 +43,14 @@ one steward; [ADR-0034](0034-approval-card-and-scopes.md) defines approval scope
 4. **Freeze, delta, reconcile.** At the announced freeze time the old hub's schedules and ingestion
    stop, its bot is deactivated (not deleted) and it becomes read-only. The delta since the last
    rehearsal copy is imported; counts, checksums, schedules, bindings and rights are reconciled.
-   Any difference stops the cutover.
+   Transfer the effect ledger and pending receipts. In either direction fence claims, stop and
+   drain all old workers, revoke send credentials and prove no old attempt can still commit
+   (receiver fencing or confirmed drain). Quarantine unknown receipts without replay; any
+   difference or missing proof stops the switch. Test a paused sender just before network I/O.
 5. **Exactly one sender.** Kumoren's adapter posts only after the operator has verified the old
    bot's deactivation and switched the audited `sendEnabled` flag on; before that it runs in `record`
    mode. Inbound posts are deduplicated by post id; posts before the freeze are never answered;
-   posts during the freeze are answered once after cutover.
+   eligible posts during the freeze get one logical response after cutover, not a guarantee of external exactly-once delivery.
 6. **Stop at once, decide within the hour.** Duplicate external actions, state loss, rights
    violations and the unresolved episodes defined by §15.7 (≥4 h or unknown age/coverage,
    independent of the ≥24 h ticket) are hard triggers: the operator stops sending and

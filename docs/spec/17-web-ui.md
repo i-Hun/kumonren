@@ -10,6 +10,11 @@ receives live updates over one multiplexed Server-Sent Events (SSE) stream per t
 20 December 2026 recorded in [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md); it replaces the
 LiveView UI part of [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md).
 
+On principal change close streams, clear prior state and invalidate outstanding responses before
+rendering. Isolate opener contexts with COOP and bind replies to principal and session generation.
+Race two approval answers: the Hub CAS selects one winner; discard late responses after logout
+and refresh the authoritative state only under current rights.
+
 ## 17.1 Role of `kumoren-ui`
 
 `kumoren-ui` is the web client of the hub and nothing else. It renders the screens of
@@ -292,6 +297,10 @@ state. The UI therefore guarantees:
   hub's first-valid-write rule and `request_version` binding still make a duplicate decision
   impossible.
 - The UI never shows an approval as answered before the hub confirmed it (17.8).
+- A turn snapshot over HTTP returns `partial_text` and the last applied `seq` from the durable
+  actor buffer. After a disconnect the UI renders that snapshot before resuming the stream; it
+  never drops the middle of an answer until `final`. Test a disconnect at token 1,000 and reconnect:
+  the full prefix is present exactly once.
 - Permission to reconcile an outcome and permission to display it are independent. A Hub probe
   does not grant the browser access to the answer or evidence. A read grant cannot authorize a
   probe or retry. If visibility expires, discard the old card and ignore late replies and events.

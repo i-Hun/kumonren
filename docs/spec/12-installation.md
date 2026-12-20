@@ -401,7 +401,7 @@ using their own identities (§11.8); it cannot read or mount their credentials.
 | `PO-NET-01` | NetworkPolicy enforcement | probe pods with agent and enabled job labels cannot reach the database, object store, hub admin port or internet directly; they can reach the egress proxy and permitted gateways | no |
 | `PO-POD-01` | agent pod boundary | a probe agent pod passes the permission, loopback and credential checks plus read-only configuration, cache rebuild after deletion and refusal of team shell access and executable skills per [06-hermes-lifecycle.md#633-checks](06-hermes-lifecycle.md#633-checks) | no |
 | `PO-OBJ-01` | hub transfer gate | agent and enabled job probes upload and read by scoped hub handle; verify digest, zero bytes on revoked or mismatched handles, no S3 secrets, redirects or direct/proxied S3 access | no |
-| `PO-GW-01` | model gateway | gateway Ready; a request without a turn token is refused; with a test turn token and a registered endpoint, a one-token completion succeeds, reservation and settlement rows exist | yes if no endpoint is registered yet |
+| `PO-GW-01` | model gateway | attest proxy and transport digests; reject missing token, direct transport from runtime and failed reservation without dispatch; with an endpoint, a one-token test produces reservation and settlement rows | only the live completion if no endpoint exists; model traffic stays off until retest |
 | `PO-GW-02` | MCP gateway | Ready; a call with an unknown scope is refused | no |
 | `PO-KC-01` | bundled Keycloak | only with `idp.mode: keycloak`: realm imported, discovery reachable at the in-cluster and public URL, groups claim present in a test login | no if Keycloak is enabled |
 | `PO-IDP-01` | `IdpStatus` health and status | `health()` and `status(testPrincipal)` return `active` with groups | yes (background disabled) |
@@ -433,9 +433,11 @@ It never waits for a post hook. A separate serving selector excludes candidates 
 traffic; admin probes use an internal endpoint. A failed hook fails the release. A standalone
 postflight must meet the same gate. On HA upgrades use the staged switch in chapter 13. It
 admits users and enables agent wakes only when the latest postflight for the **running release
-digest** has `result` `passed` or `passed_with_waivers`. Until then the web UI shows only the admin
+digest**, installation ID, generation and effective configuration with matching preflight has `result` `passed` or `passed_with_waivers`. Until then the web UI shows only the admin
 install screen to platform admins and a maintenance page to others.
 
+A waived disable test means `interactive_only`, not a successful probe. Refuse triggers, retries,
+continuations and scheduled work; never waive a confirmed false active result.
 Background work is gated separately: `background.enabled` becomes `true` only when `PO-IDP-01` and
 `PO-IDP-02` pass ([05-identity-and-security.md#564-install-time-check-and-no-adapter](05-identity-and-security.md#564-install-time-check-and-no-adapter)).
 
@@ -453,6 +455,9 @@ disabled. Some IdPs keep issuing tokens. The test proves the behaviour on the ac
    `disableTest.timeoutS`; require positive budgets and at least one poll interval per phase
    at preflight. Missing confirmation is `idp_disable_test_timeout`, not adapter failure.
    Test confirmation and detection either side of 600 and 900 s, absent confirmation and stuck active.
+   The chart hook and SDK use one mandatory timeout of at least `3 × disableTest.timeoutS +
+   checks.timeoutSeconds`; a manual confirmation at the bound must not hit the default 5-minute
+   Helm hook. Test both paths at 900 s and one second before the overall deadline.
 4. It polls `status()` every 10 s up to `idp.status.disableTest.timeoutS`. Pass: `disabled` or
    `not_found` is returned. Fail: still `active` at the timeout → error
    `adapter_does_not_detect_disable`.
@@ -599,6 +604,9 @@ admin API use the same codes and texts. Codes are stable across releases; a new 
 | `object_gate_failed` | `PO-OBJ-01` | transfer digest or isolation violation | keep admission closed; check hub grants, proxy and NetworkPolicy |
 | `kms_unavailable` | `PF-KMS-01` | KMS endpoint unreachable or wrap/unwrap denied | grant the hub identity wrap and unwrap on `vault.kms.keyId` |
 | `model_endpoint_unusable` | `PF-MOD-01`, `PO-GW-01` | endpoint unreachable, or lacks tool calling or streaming | fix the endpoint; incompatible models stay visible with their limitation, never silently replaced |
+| `mcp_gateway_unavailable` | `PO-GW-02` | MCP gateway not Ready or an unknown scope was accepted | keep admission closed; fix gateway readiness and scope policy; reject the call |
+| `gpu_probe_failed` | `PO-GPU-01` | `compute.gpu.enabled` but the probe job sees no requested GPU | fix the device plugin, RuntimeClass or node pool; no GPU jobs until the probe passes |
+| `attestation_invalid` | `PF-SEC-01`, `PO-SEC-01` | hook trigger, image identity or attestation does not match the running release and configuration hash | rerun the applicable check; never accept an inherited or unsigned report |
 | `mattermost_unreachable` | `PF-MM-01`, `PO-MM-01` | bad token, unsupported server, WebSocket blocked | fix token or proxy; channels stay off |
 | `offline_image_missing` | `PF-OFF-01` | a digest is missing in the company registry | rerun `kumoren bundle push` |
 | `alert_scrape_unverified` | `PO-ALERT-01` | missing or invalid collector evidence | check N5 and candidate labels, repair scrape and repeat postflight |
@@ -717,7 +725,8 @@ This test is part of the release criteria of [chapter 16](16-acceptance-and-rele
     passes without the archive. For `offline`, remove a mirrored image, then separately introduce
     a public lookup: fail each run without online fallback; pass with complete local inputs only.
 11. Each code in 12.11 is produced by at least one automated negative test.
-12. Upgrade from R−1 repeats every preflight and postflight check, and the report lists them.
+12. Upgrade from R−1 repeats every applicable preflight and postflight check, and the report
+    lists each as run, not applicable or waived with its signed reason and expiry.
 13. The admin screen shows the same codes and fixes as the CLI report.
 14. On external and bundled stores independently deny each action in 11.8. Require a named
     role/action failure, no admission, no live data access by probes and a clean rerun after repair.

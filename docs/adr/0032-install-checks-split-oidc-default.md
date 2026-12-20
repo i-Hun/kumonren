@@ -63,7 +63,9 @@ test that actually disables a user ([05-identity-and-security.md](../spec/05-ide
 5. **One scenario, one gate.** `kumoren install` and `helm upgrade --install` run the same Jobs from
    the same image digest with the same check list and write the same report. The gate is in the
    hub: users are admitted and agent wakes enabled only when the latest postflight for the running
-   release digest passed. Installing with `--no-hooks` leaves the hub in `awaiting_checks` until
+   release digest **and the hash of the effective install configuration** (values, issuer, adapter
+   settings) passed; a change to either invalidates the pass until a new postflight succeeds.
+   Installing with `--no-hooks` leaves the hub in `awaiting_checks` until
    the installer repeats the client check and Helm with hooks enabled.
 6. **The `IdpStatus` disable test is mandatory.** Postflight `PO-IDP-02` disables a test principal
    (through the admin API or by asking the admin), polls `status()` and requires `disabled` or

@@ -62,7 +62,7 @@
           <td><a class="btn sm" href="#">Correct</a><a class="btn sm" href="#">Forget</a></td>
         </tr>
         <tr>
-          <td><span class="mono">dbt_prod.orders</span> is UK-first after the December migration</td>
+          <td>The December migration moved 1,284 <span class="mono">dbt_prod.orders</span> rows from EU to UK; the table still has EU rows.</td>
           <td><a href="#">document · orders-runbook</a></td>
           <td>14 Dec 09:05</td>
           <td>0.81</td>
@@ -70,7 +70,7 @@
         </tr>
         <tr>
           <td>Write approvals for the warehouse default to once, not session</td>
-          <td><a href="05-approval.html">approval opk_41 · issued</a></td>
+          <td><a href="#">policy · approval defaults v4</a></td>
           <td>20 Dec 10:14</td>
           <td>0.90</td>
           <td><a class="btn sm" href="#">Correct</a><a class="btn sm" href="#">Forget</a></td>
@@ -80,7 +80,7 @@
         <a class="btn primary" href="#">Propose to team</a>
         <a class="btn" href="#">Search facts</a>
       </div>
-      <div class="note">Forget hides the fact from recall and search immediately. Undo within 24 h uses <span class="mono">:restore</span>; it is not a new fact or a snapshot restore. Text already read cannot be unread.</div>
+      <div class="note">Forget hides the fact from recall and search immediately. Old index and cache entries are invalidated, and a revoked reader gets no hit even from a warm index. Within the 24 h undo the item is owner-only: no agent recall or delivery, no team proposal. Undo uses <span class="mono">:restore</span>; it is not a new fact or a snapshot restore. Text already read cannot be unread.</div>
     </div>
     <div class="stack">
       <div class="card">
@@ -89,7 +89,7 @@
           <div>Pending</div><div>3 · steward Dara Novak</div>
           <div>Published</div><div>18 this quarter</div>
           <div>Rejected</div><div>4 · with reasons</div>
-          <div>Pending approval</div><div><a href="05-approval.html">opk_42</a> · dbt_prod.orders</div>
+          <div>Pending approval</div><div><a href="05-approval.html">opk_42</a> · dbt_prod.orders · opk_41 used 10:14</div>
         </div>
         <div class="sep"></div>
         <div class="task">“Ranking evals use v4 labels” · <span class="badge b-warn">rebase needed</span></div>

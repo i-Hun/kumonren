@@ -92,7 +92,9 @@ through 4.15.
   choosing a name owner, not by fencing writes. Two leaders could commit until the split heals.
 - **Leadership and `LISTEN` through the pooler.** These are incorrect by construction (Context 1).
 - **Relying on local JWT validation for mutations.** A token signed before a revocation or failover
-  stays valid for its lifetime. Reads may rely on it; mutations may not.
+  stays valid for its lifetime. Reads that expose no protected data may rely on the local check;
+  protected reads (memory, audit, workspace, schedules and artifacts) require current rights and
+  fail closed with 403 after revocation. Mutations never rely on it.
 - **Retrying every failed mutation with exponential backoff.** This is safe only for receivers that
   deduplicate, and it duplicates effects elsewhere.
 - **Exactly-once via distributed transactions with upstreams.** No upstream in scope supports it.

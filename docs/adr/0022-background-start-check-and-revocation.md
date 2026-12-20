@@ -27,7 +27,9 @@ answer for them. When that person leaves, the agent must not run on rights nobod
 2. **`IdpStatus` adapter** (own, no reference). This is a typed Gleam interface with
    `status(iss, sub)`, returning active with groups, disabled, not found or error, and `health()`.
    v1 ships `oidc_refresh`, `keycloak_admin` and `http_webhook`. Results are cached for at most
-   300 s (default 60 s), and the cache is dropped on any revocation event.
+   300 s (default 60 s), and the cache is dropped on any revocation event. Cached positives are advisory only.
+   Require fresh evidence per §5 for each start, effect and protected delivery; derivative
+   leases never outlive the underlying evidence. Test revocation just after cache fill.
 3. **Background start check.** `BackgroundStart.check` runs before every background start, every
    retry and every continuation that runs without a live web session of the principal. It also runs
    before every delegated call started by a background run and every messenger wake outside a live

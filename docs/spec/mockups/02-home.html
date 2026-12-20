@@ -43,6 +43,7 @@
         <div>Runtime</div><div class="mono">Kumoren Engine · runtime 1.3.5 · API 1.3</div>
         <div>Last snapshot</div><div>09:38 · generation 48 · home + work · 812 MB</div>
         <div>Memory</div><div>bank <span class="mono">u:ana</span> · 214 facts · 3 team proposals</div>
+        <div>Deletion</div><div>stops active turns; snapshot chain erased ≤ 24 h; backups age out at <span class="mono">backup.retention</span> 30 d</div>
         <div>Last wake</div><div>09:12 · cold start 1.8 s</div>
       </div>
       <div class="sep"></div>
@@ -57,8 +58,9 @@
         <a class="btn primary" href="03-chat.html">Open chat</a>
         <a class="btn" href="#">Wake now</a>
         <a class="btn" href="#">Save snapshot</a>
+        <a class="btn danger" href="#">Delete agent</a>
       </div>
-      <div class="note">Home saves each turn. Save /work before a job or on sleep. Restricted sessions omitted.</div>
+      <div class="note">Home saves each turn. Save /work before a job or on sleep. Delete stops active turns and is not undoable by snapshot restore; a restore replays deletion records, so deleted items do not come back. Backups are not rewritten and expire at 30 d.</div>
     </div>
     <div class="card">
       <h2>Today</h2>

@@ -86,9 +86,11 @@
       <table>
         <tr><th>Key</th><th>Value</th><th>Source</th></tr>
         <tr><td class="mono">backup.retention</td><td>30d</td><td class="mono">values.yaml</td></tr>
-        <tr><td class="mono">backup.schedule</td><td class="mono">0 2 * * *</td><td class="mono">values.yaml</td></tr>
+        <tr><td class="mono">backup.schedule</td><td class="mono">WAL archive continuous · drill 0 2 * * *</td><td class="mono">values.yaml</td></tr>
         <tr><td class="mono">session.idleMinutes</td><td>30 min</td><td class="mono">values.yaml</td></tr>
         <tr><td class="mono">session.absoluteHours</td><td>10 h</td><td class="mono">values.yaml</td></tr>
+        <tr><td class="mono">background.enabled</td><td>true</td><td class="mono">values.yaml · disabled after a failed IdP test</td></tr>
+        <tr><td class="mono">idp.status.adapter</td><td class="mono">oidc_refresh · cache 60s</td><td class="mono">hub effective</td></tr>
         <tr><td class="mono">telemetry.outbound</td><td>false</td><td class="mono">values.yaml</td></tr>
         <tr><td class="mono">updateChecks.enabled</td><td>false</td><td class="mono">values.yaml</td></tr>
         <tr><td class="mono">runtime.images.global</td><td class="mono">Kumoren Engine 1.3.5 · sha256:3a51…</td><td class="mono">chart seed · values.yaml</td></tr>

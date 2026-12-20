@@ -203,7 +203,7 @@ target's profile allows.
 |---|---|---|---|
 | Tools | set of (MCP server, tool, scope) and terminal mode (off for team/service targets, §6.2) | set intersection by server, tool and scope; approval mode takes the stricter of the two | tool removed from the hop |
 | Data rows | for every resource-bearing tool: the selector (projects, schemas, prefixes, row filters) | intersection of selectors; the MCP gateway enforces the narrowed selector on every call (the tool must declare a narrowable selector in its registry entry, [chapter 9](09-registry-skills-mcp.md)) | the tool is removed; if the target declares the tool as required, the call is denied with `narrowing_impossible` |
-| Memory | banks and operations (`read`, `retain`, `propose`) | intersection; the target additionally gets a fresh `ta:` scope keyed by (`target`, `chain_id`, original caller) and nothing else private | bank removed |
+| Memory | banks and operations (`read`, `retain`, `propose`) | intersection; the target additionally gets a fresh, empty `ta:` scope keyed by (`target`, `chain_id`, original caller), with no inherited facts and no read of any parent or other caller's `ta:`; nothing else private | bank removed |
 | Answer audience | the set of principals who may see the answer | intersection of the parent's audience and the target's allowed audience; the answer travels only back up the chain | deny content delivery (`audience_exceeded`), including to the caller |
 
 Additional rules:
@@ -362,8 +362,8 @@ customisation is out of v1 ([chapter 1](01-scope.md)).
 | `boards` | `board_id`, `scope` (`team`), `team_id` |
 | `tasks` | `task_id`, `board_id`, `number`, `title`, `description`, `acceptance_criteria` (list), `status`, `created_by`, `assignee` (user or agent), `accountable_owner` (human), `reviewer` (human), `due_at`, `parent_task_id`, `budget`, `workspace_ref`, `version` |
 | `task_relations` | `from_task`, `to_task`, `kind` (`blocks`, `relates`) |
-| `task_runs` | `run_id`, `task_id`, `agent_id`, `principal`, `turn_id` or `job_id`, `status` (`running`, `pending_approval`, `pending_job`, `pending_call`, `succeeded`, `failed`, `cancelled`, `returned`), `cost_reserved`, `cost_settled`, `model_actual`, `operation_keys` |
-| `task_reviews` | `review_id`, `task_id`, `run_id`, `reviewer`, `state` (`requested`, `accepted`, `returned`), `reason`, `decided_at` |
+| `task_runs` | `run_id`, `task_id`, `agent_id`, `principal`, `turn_id` or `job_id`, `status` (`running`, `pending_approval`, `pending_job`, `pending_call`, `succeeded`, `failed`, `cancelled`, `returned`), `result_revision`, `result_digest`, `cost_reserved`, `cost_settled`, `model_actual`, `operation_keys` |
+| `task_reviews` | `review_id`, `task_id`, `run_id`, `result_revision`, `result_digest`, `reviewer`, `state` (`requested`, `accepted`, `returned`), `reason`, `decided_at` |
 | `task_events` | append-only history (every change, who, when, from which channel) |
 | `task_triggers` | `cron` or `webhook` triggers that start runs |
 
@@ -415,6 +415,19 @@ to A, requesting human review, not closing the task. A reads or asks for revisio
 trip without a human courier, replay both writes, deny A access to B's Planner and revoke A before
 notification (no result or snippet). Humans may participate throughout. Human acceptance remains
 mandatory for agent work; a message is not a tool approval.
+
+Every submission, including a later authorized turn or human handoff, binds an immutable shared
+result to a run. Use the successful producing task run, or create a succeeded submission-only
+run for an independent handoff (`agent_id` nullable for a human, no job or turn required, zero
+new cost; never re-execute work). Under task version CAS, verify assignee, current audience and
+lineage; atomically record the next result revision, digest, shared evidence, review request
+and `in_review` event. A status change alone cannot produce a review: it must submit that same
+payload. Automatic submission uses the same checks. Accept and return require the current
+requested review, matching run, revision and digest, and live reviewer rights. Reject old
+revisions even with a fresh task version. Rework on submission-only runs uses only the shared
+bundle and task effect ledger, never a Planner workspace; human rework returns to the assignee
+without launching an agent. Test both handoff types, replay and stale acceptance.
+
 ### 7.6.3 Task workspace and artifacts
 
 `workspace_ref` pins the run inputs and outputs. Only personal agents may use a directory
@@ -449,6 +462,10 @@ dependent card moves back from `blocked` and the change is visible without reloa
 
 ### 7.6.4 Runs
 
+A trigger needs an unexpired accountable-owner grant bound to task, target, model, payer,
+maximum and trigger revision. Reauthorize at fire and dispatch; missing grant, model drift or
+payer substitution must produce zero calls. A webhook is not a grant.
+
 A run starts by assignment to an agent with "start now", by a manual Start, or by a trigger. The
 hub creates a `task_run` and an input turn for the assignee with a payload containing the task
 title, description, acceptance criteria, the latest review reason (if any), the task workspace
@@ -480,7 +497,7 @@ never repeats an external action that was already performed.
    posts: one dispatch per intent, never one per argument hash.
    An operation with an `unknown` outcome or unresolved §13 recovery hold is reconciled before the rework run receives its payload
    ([chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome)).
-4. The rework run starts from the pinned workspace reference saved at the end of the returned run.
+4. For ordinary agent runs the rework run starts from the pinned workspace reference saved at the end of the returned run.
 5. A task may be returned repeatedly; each return is a `task_events` entry. After
    `tasks.max_returns` (default 5) the hub requires the accountable owner to reassign or cancel.
 6. Accept: `POST /api/v1/tasks/{task_id}/reviews/{review_id}:accept` (`expected_version`); only the
@@ -528,8 +545,9 @@ because identity, approvals and audit belong to the hub.
   `/channels/mattermost/commands` and `/api/v1/channels/mattermost/actions`, verified by the slash-command
   token and by an HMAC over the action context signed by the hub.
 - **Catch-up:** after a WebSocket reconnect the adapter reads missed posts with
-  `GET /api/v4/channels/{channel_id}/posts?since=` for bound channels and for DM channels active in
-  the last 24 hours.
+  `GET /api/v4/channels/{channel_id}/posts?since=` for bound channels and all DMs, using a
+  per-link cursor that also enumerates newly created DMs and newly bound channels; a first DM
+  during the gap is not lost.
 - **Deduplication:** every inbound post is accepted once by its Mattermost post id
   (`channel_events` unique key); a replayed or double-delivered event is dropped. This is the event
   dedup the pilot cutover relies on ([chapter 15](15-pilot-and-rollout.md)).

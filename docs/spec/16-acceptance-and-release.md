@@ -9,7 +9,9 @@ private Planner visibility, handoff revocation and independent session cancellat
 Run [ADR-0038](../adr/0038-module-contracts.md) negative boundary fixtures and adapter
 substitution tests in CI. Reject consumer edits, private data leaks, model substitution
 and uncertain effect replay. Exercise [MemoryPort](08-memory-and-knowledge.md) with
-and without optional capabilities.
+and without optional capabilities. The BOARD handoff of 16.7 `B02`, KL-1..3 including old-index
+revocation, and Atlas I1–I6 are gate evidence, not demos: a missing private Planner, a stale index
+answer or an unrepeatable Atlas run fails the gate.
 
 Purpose: this chapter defines when a Kumoren release may be published and when an installation may
 receive real data, real users and the pilot cutover. It specifies the independent install
@@ -31,8 +33,7 @@ collects the checks the other chapters define and states which of them gate what
 | Release pipeline, acceptance runner `kumoren-acceptance`, release manifest | own, no reference | everything else in this chapter |
 
 Licences follow [chapter 3](03-components.md#35-licence-policy-and-supply-chain). Nothing in this
-table is shipped inside a Kumoren image except the signature verification logic of cosign used by
-the hub for registry entries ([chapter 9](09-registry-skills-mcp.md#96-signing)).
+table is shipped inside a Kumoren image. Q03 is an external CLI. The hub verifies DSSE via pinned OTP crypto (I07), not a cosign library. Reject a missing I07 SBOM or NOTICE entry and test against publisher fixtures ([chapter 9](09-registry-skills-mcp.md#96-signing)).
 
 ## 16.2 Gates
 
@@ -49,8 +50,18 @@ be passed for a release whose earlier gate failed.
 | G5 — general availability | the release is marked stable | G4 evidence plus the independent install scenarios of 16.3 and the upgrade path of 16.4 | release manager |
 
 The gate record is a file `release/<version>/gates.yaml` in the release repository with gate, date,
-report links and signer. The admin screen of an installation shows which gates the installed
-release has passed; an installation of a release without G2 shows a banner "not for real data".
+report links and signer. G2 and G3 are installation-local: the record names the installation id,
+distribution profile, installation generation, matching preflight/postflight report IDs,
+hash of the effective configuration (values, issuer, adapter settings) and
+signer; another installation or a changed configuration does not inherit them. A waiver names the
+check code, reason, expiry and signer and never replaces G2 or an unwaivable check. The admin screen
+of an installation shows which gates the installed release has passed; an installation of a release
+without its own G2 shows a banner "not for real data".
+
+For the first 1.0.0 release, where no R−1 exists, the bootstrap is a **separate signed executable
+baseline**: a distinct release-candidate build and its own recorded acceptance run, signed by the
+release manager, with digest and signature in `gates.yaml`. The artifact under test and its report
+cannot serve as that baseline; from 1.1.0 the R−1 rule applies.
 
 ### 16.2.1 Build order: compare two Atlas runs
 
@@ -85,7 +96,7 @@ No unsafe retry control. Recheck cost and time at pilot scale before expansion.
 
 ## 16.3 Independent install scenarios
 
-An independent installer is a person who did not write the chart or the installer and who gets only
+An independent installer is a person outside the core maintainers who did not write the chart or the installer and who gets only
 the versioned documentation and selected kit. Each scenario is run on a clean environment; the
 installer records every point where they needed help, and every such point becomes a documentation
 or installer fix before G5.
@@ -145,7 +156,7 @@ breaking change in API v1 is a new major version of the contract, not of the rel
 |---|---|---|---|
 | Unit, contract and property tests | green | green | green |
 | Acceptance lists of all chapters, automated part | green | green | green |
-| Blocker matrix 16.7, every row | green | green | green |
+| Blocker matrix 16.7, every row gated at or before the release's target gate | green | green | green |
 | Agent eval suites and regression gates ([chapter 14](14-performance-and-quality.md#148-agent-evals-and-regression-gates)) | green for the changed runtime or model routes | green | green |
 | Fault tests `TP-Q-05`, `TP-Q-06`, `TP-SC-07` | changed areas | green | green |
 | Scale tests `TP-SC-03`…`08` | — | green | green |
@@ -239,7 +250,8 @@ the version that is installed.
 
 ### 16.5.5 Publication
 
-A release is published only after G1, in this order: images and chart pushed by digest, SBOM and
+G1 authorizes publication of the pre-release, not the reverse. Test the staged immutable candidate
+without a public tag; the G1 decision must precede the first push. Publish that candidate in this order: images and chart pushed by digest, SBOM and
 provenance attached, signatures verified from a clean machine, claimed archive reverified against the staged G1 digest,
 documentation published, release notes published, tag pushed. A failure at any step stops
 publication; nothing already pushed is marked as a release until the last step succeeds.
@@ -271,7 +283,7 @@ invalidates affected evidence; rerun those checks before promotion.
 | Contract | API v1, event schema, runtime API, turn token, error catalogue; recorded fixtures shared by hub, `kumoren-ui` and Kumoren Engine | CI | every change |
 | Component | hub against real PostgreSQL, Hindsight, LiteLLM, agentgateway, egress proxy in containers | CI | every change to the hub |
 | Acceptance | each chapter's "Acceptance" list, automated where possible | `kumoren-acceptance` on Kind | release candidate |
-| Fault | Toxiproxy, pod kills, leader freezes ([chapter 14](14-performance-and-quality.md#149-test-plan-from-review-3)) | dedicated stand | minor and major |
+| Fault | Toxiproxy, pod kills, leader freezes ([chapter 14](14-performance-and-quality.md#149-test-plan-from-review-3)) | dedicated stand | minor and major; affected fault tests on patches too |
 | Scale | `TP-SC-*` on the HA test stand with the model double | dedicated stand | minor and major |
 | Evals | agent suites and gates | eval stand | runtime, model route or skill changes; release candidate |
 | Install | 16.3 | Kind and an outside environment | release candidate; full set for majors |
@@ -288,7 +300,7 @@ passes on the release candidate. "Gate" is the gate of 16.2 at which the row mus
 | Blocker | Problem (short) | Closed in | ADR | Test (identifier and pass criterion) | Gate |
 |---|---|---|---|---|---|
 | B01 | revoking access did not stop background work | [5.6](05-identity-and-security.md#56-idpstatus-adapter-and-the-background-start-check), [5.7](05-identity-and-security.md#57-revocation), [5.8](05-identity-and-security.md#58-offline-grants-and-schedules), [12.7.3](12-installation.md#1273-idpstatus-disable-test) | [0022](../adr/0022-background-start-check-and-revocation.md) | `AT-B01`: disable a user in the IdP with a schedule, a queued job and a delegated call pending; no background start after the bound of 5.7.2; the agent of a service whose owner is revoked becomes `suspended`; install with an IdP that keeps refresh tokens gives `adapter_does_not_detect_disable` | G2 |
-| B02 | no delegation v1; a plain team call changed the payer | [7.4](07-team-agents-and-tasks.md#74-synchronous-delegation-closes-b02), [7.5](07-team-agents-and-tasks.md#75-audit-of-delegation-chains) | [0023](../adr/0023-synchronous-delegation-v1.md) | Mockup 08: compare adjacent granted sets for tools and audience; neither grows. `AT-B02`: a call to a team agent is billed to the caller's budget, depth and fan-out limits hold, the chain is audited end to end; a call without the delegation contract is refused; at both hops use disjoint audiences and verify zero text, links or attachments in thread, web and DM, including to the caller | G2 |
+| B02 | no delegation v1; a plain team call changed the payer | [7.4](07-team-agents-and-tasks.md#74-synchronous-delegation-closes-b02), [7.5](07-team-agents-and-tasks.md#75-audit-of-delegation-chains) | [0023](../adr/0023-synchronous-delegation-v1.md) | Mockup 08: compare adjacent granted sets for tools and audience; neither grows. `AT-B02`: a call to a team agent is billed to the caller's budget, depth and fan-out limits hold, the chain is audited end to end; a clarification round and a return result carry the exact run revision; B's private Planner is invisible to A and C; a human may perform the result acceptance; a call without the delegation contract is refused; at both hops use disjoint audiences and verify zero text, links or attachments in thread, web and DM, including to the caller | G2 |
 | B03 | shared experience bypassed the single steward | [8.5](08-memory-and-knowledge.md#85-team-agent-private-working-state-ta-closes-b03), [8.6.3](08-memory-and-knowledge.md#863-beforeafter-visibility-b03-test) | [0024](../adr/0024-private-team-agent-state-single-steward.md) | `AT-B03`: the before/after visibility test of 8.6.3; nothing reaches `t:` without the steward; `TP-AC-05` no caller context reaches another caller | G2 |
 | B04 | ACL revocation did not reach copies | [8.4](08-memory-and-knowledge.md#84-acl-model-and-derived-data-closes-b04) | [0024](../adr/0024-private-team-agent-state-single-steward.md) | `AT-B04` = `TP-AC-02`, `TP-AC-03`: summaries carry the intersection of source ACLs; after group removal the derived items are invisible, also after sleep/restore; publish unchanged while all qualify, revoke only the source group or disconnect the source: no search hits, recall or export even with warm cache and pre-revocation backup restore; issue links before revocation and deny first GET, retry and range before expiry (zero bytes); eligible control succeeds; require the mixed snapshot case below | G2 |
 | B05 | terminal boundary undefined at file level | [6.3](06-hermes-lifecycle.md#63-agent-and-terminal-boundary-closes-b05) | [0025](../adr/0025-terminal-file-boundary.md) | `AT-B05`: the terminal cannot read or write the agent's configuration, secrets or other users' paths; symbolic link and path escape attempts are refused | G2 |
@@ -358,7 +370,10 @@ Rules for the matrix:
 
 1. A row cannot be marked green by a document review alone; each has at least one automated test,
    except the human parts of B13 (pilot lead decisions) and B15 (owner sign-off), which are
-   recorded decisions with evidence.
+   recorded decisions with evidence. The B11 calculator and B12 report assertions are automated;
+   they cannot replace the measured pilot window or the outside installer. B12 candidate checks
+   (§16.3 profile table) block G1 and repeat against the actual installation for G3; G5 adds
+   independent evidence. A later gate in the matrix never postpones an earlier prerequisite.
 2. A change that touches a section listed in the "Closed in" column reruns that row's test even in
    a patch release.
 3. When a later review adds a blocker, it gets a row here before it gets a fix.

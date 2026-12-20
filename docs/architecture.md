@@ -72,7 +72,8 @@ it has no token. [§6](spec/06-hermes-lifecycle.md) owns sleep, process cleanup 
 ### 1.12 Guards on every turn
 
 Use short transactions, not a lock across inference. Commit domain changes and Oban enqueue in
-one database. Fence stale writers by epoch. A committed dispatch claim accepts an attempt, not
+one transaction on the same Repo, connection and BEAM process (§4); crash between writes
+rolls back both. Fence stale writers by epoch. A committed dispatch claim accepts an attempt, not
 an effect. A paused sender can outlive a leadership change. Strict revocation therefore requires
 receiver enforcement at effect commit or refusal. No external exactly-once guarantee. Separate
 permission to check a receipt from permission to reveal it. Unknown billing keeps its maximum

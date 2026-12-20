@@ -100,7 +100,8 @@ Rules:
 Roles are assigned per scope (platform or one team). The hub derives team roles from IdP groups
 through a mapping table (`team_group_mappings`: `team_id`, `group_claim_value`, `role`). It can
 also hold hub-managed assignments for teams that have no IdP group. A hub-managed assignment is
-marked as such in the UI and audited.
+marked as such in the UI and audited. Access requires at least one current assignment, from an IdP
+group or hub-managed; removing the last assignment ends access with the same revocation path.
 
 | Role | Scope | Can | Cannot |
 |---|---|---|---|
@@ -132,8 +133,19 @@ Authorization is evaluated by the `Authorizer` (own, no reference) on
 | Namespace | Actions |
 |---|---|
 | `task.*` | `task.read` (list/get), `task.create` (including create_subtask), `task.assign`, `task.comment`, `task.set_status`, `task.attach_artifact`, `task.return_result`, `task.review` (human accept/return), `task.run` (start/stop), `task.edit` (fields and dependencies) |
+| `session.*` | `session.create` |
+| `data.*` | `data.export`, `data.erase` |
+| `turn.*` | `turn.create`, `turn.cancel` |
+| `model.*` | `model.select` |
+| `chain.*` | `chain.read` |
+| `skill.*` | `skill.publish` |
+| `credential.*` | `credential.connect`, `credential.revoke` |
+| `team.*` | `team.manage` |
+| `quota.*` | `quota.read`, `quota.manage` |
+| `platform.*` | `platform.manage` |
+| `runtime.*` | `runtime.rollout`, `runtime.pin` |
 | `knowledge.*` | `knowledge.read`, `knowledge.draft`, `knowledge.publish` (operation map §8) |
-| `agent.*` | `agent.chat`, `agent.configure`, `agent.schedule`, `agent.delegate`, `agent.suspend` |
+| `agent.*` | `agent.read`, `agent.list`, `agent.chat`, `agent.configure`, `agent.schedule`, `agent.delegate`, `agent.suspend` |
 | `tool.*` | `tool.read`, `tool.write` per MCP server and tool, with resource patterns |
 | `memory.*` | `memory.read`, `memory.retain`, `memory.propose`, `memory.approve`, `memory.forget`, `memory.export`, `memory.read_foreign` |
 | `job.*` | `job.submit`, `job.cancel`, `job.read` |
@@ -648,7 +660,8 @@ KEK providers:
 | `secret` | KEK in a Kubernetes Secret mounted only into the hub; allowed in trial and small installs; install check warns |
 
 Rotation: a new KEK is added, new rows use it, and the Oban job `VaultRewrap` rewraps old data
-keys in batches. The old KEK is removed after the job reports zero rows. Backups contain wrapped
+keys in batches. The old KEK stays available for unwrap until no live row, retained backup or
+recoverable WAL chain references it; zero live rows alone is not sufficient. Backups contain wrapped
 keys only. Restoring needs KMS access, which is a separate permission documented in
 [13-operations-and-recovery.md](13-operations-and-recovery.md) (ADR-0029).
 

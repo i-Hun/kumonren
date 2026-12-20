@@ -5,16 +5,16 @@
   "status": "pass",
   "type": "workflow",
   "quality": "showcase",
-  "startedAt": "2026-12-20T10:52:39.222Z",
+  "startedAt": "2026-12-20T13:21:51.370Z",
   "specification": {
     "path": "delegation-chain.archify.json",
-    "sha256": "6c49a1b0dd03124c7399c640479a235aef0f0291ddac27085a119b6533efbca6",
-    "bytes": 4394
+    "sha256": "484aff92b6e542d7d38fb94829bc0a341bd49d1db95e8f0e4de74d10199b66b3",
+    "bytes": 4406
   },
   "artifact": {
     "path": "delegation-chain.html",
-    "sha256": "9c6a18730352ecca60fe7a344bd53ef39b9181f68795d5a0395b4751a1517086",
-    "bytes": 953540
+    "sha256": "f5b227239afd6bf9fc2888d6a14348f6218dfa1fe7e8b5eedf13fd60b039d8e8",
+    "bytes": 953421
   },
   "stages": {
     "validate": {
@@ -38,8 +38,8 @@
         "ok": true,
         "command": "validate",
         "specification": {
-          "sha256": "6c49a1b0dd03124c7399c640479a235aef0f0291ddac27085a119b6533efbca6",
-          "bytes": 4394
+          "sha256": "484aff92b6e542d7d38fb94829bc0a341bd49d1db95e8f0e4de74d10199b66b3",
+          "bytes": 4406
         },
         "validation": {
           "checksPassed": 9,
@@ -54,7 +54,7 @@
     "deliver": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 693,
+      "durationMs": 1929,
       "command": [
         "node",
         "archify.mjs",
@@ -68,19 +68,19 @@
       ],
       "receipt": {
         "schemaVersion": 1,
-        "receiptId": "89d8c331-16fc-4da4-8ebe-be919e7ef1f7",
+        "receiptId": "704ae5b4-65cf-4bce-b172-9808efaa5ef4",
         "ok": true,
         "command": "deliver",
         "type": "workflow",
         "input": "delegation-chain.archify.json",
         "output": "delegation-chain.html",
         "specification": {
-          "sha256": "6c49a1b0dd03124c7399c640479a235aef0f0291ddac27085a119b6533efbca6",
-          "bytes": 4394
+          "sha256": "484aff92b6e542d7d38fb94829bc0a341bd49d1db95e8f0e4de74d10199b66b3",
+          "bytes": 4406
         },
         "artifact": {
-          "sha256": "9c6a18730352ecca60fe7a344bd53ef39b9181f68795d5a0395b4751a1517086",
-          "bytes": 953540
+          "sha256": "f5b227239afd6bf9fc2888d6a14348f6218dfa1fe7e8b5eedf13fd60b039d8e8",
+          "bytes": 953421
         },
         "validation": {
           "checksPassed": 9,
@@ -111,7 +111,7 @@
     "check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 231,
+      "durationMs": 757,
       "command": [
         "node",
         "archify.mjs",
@@ -123,8 +123,8 @@
         "ok": true,
         "file": "delegation-chain.html",
         "artifact": {
-          "sha256": "9c6a18730352ecca60fe7a344bd53ef39b9181f68795d5a0395b4751a1517086",
-          "bytes": 953540
+          "sha256": "f5b227239afd6bf9fc2888d6a14348f6218dfa1fe7e8b5eedf13fd60b039d8e8",
+          "bytes": 953421
         },
         "checks": [
           {
@@ -241,13 +241,13 @@
           "issues": []
         },
         "provenance": "current",
-        "deliveryReceiptId": "89d8c331-16fc-4da4-8ebe-be919e7ef1f7"
+        "deliveryReceiptId": "704ae5b4-65cf-4bce-b172-9808efaa5ef4"
       }
     },
     "browser-check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 2381,
+      "durationMs": 9015,
       "command": [
         "node",
         "archify.mjs",
@@ -267,11 +267,11 @@
         "status": "pass",
         "visualReview": "not-requested",
         "provenance": "current",
-        "deliveryReceiptId": "89d8c331-16fc-4da4-8ebe-be919e7ef1f7",
+        "deliveryReceiptId": "704ae5b4-65cf-4bce-b172-9808efaa5ef4",
         "artifact": {
           "path": "delegation-chain.html",
-          "sha256": "9c6a18730352ecca60fe7a344bd53ef39b9181f68795d5a0395b4751a1517086",
-          "bytes": 953540
+          "sha256": "f5b227239afd6bf9fc2888d6a14348f6218dfa1fe7e8b5eedf13fd60b039d8e8",
+          "bytes": 953421
         },
         "state": {
           "detail": "read",
@@ -303,7 +303,7 @@
               "readerFit": "width-first",
               "ok": true,
               "readerWidth": 1376,
-              "diagramWidth": 1278,
+              "diagramWidth": 1263,
               "pageComposition": {
                 "bodyPaddingPx": 12,
                 "headerPx": 52,
@@ -312,7 +312,7 @@
                 "cardsPx": 0,
                 "viewBoxHeight": 660
               },
-              "viewBoxWidth": 852,
+              "viewBoxWidth": 842,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
@@ -405,7 +405,7 @@
               "readerFit": "width-first",
               "ok": true,
               "readerWidth": 1536,
-              "diagramWidth": 1278,
+              "diagramWidth": 1263,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 60,
@@ -414,7 +414,7 @@
                 "cardsPx": 0,
                 "viewBoxHeight": 660
               },
-              "viewBoxWidth": 852,
+              "viewBoxWidth": 842,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
@@ -507,7 +507,7 @@
               "readerFit": "width-first",
               "ok": true,
               "readerWidth": 1856,
-              "diagramWidth": 1278,
+              "diagramWidth": 1263,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 60,
@@ -516,7 +516,7 @@
                 "cardsPx": 0,
                 "viewBoxHeight": 660
               },
-              "viewBoxWidth": 852,
+              "viewBoxWidth": 842,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
@@ -609,7 +609,7 @@
               "readerFit": "width-first",
               "ok": true,
               "readerWidth": 1920,
-              "diagramWidth": 1278,
+              "diagramWidth": 1263,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 68,
@@ -618,7 +618,7 @@
                 "cardsPx": 0,
                 "viewBoxHeight": 660
               },
-              "viewBoxWidth": 852,
+              "viewBoxWidth": 842,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
@@ -764,7 +764,7 @@
               "readerFit": "width-first",
               "ok": true,
               "readerWidth": 1376,
-              "diagramWidth": 1278,
+              "diagramWidth": 1263,
               "pageComposition": {
                 "bodyPaddingPx": 12,
                 "headerPx": 52,
@@ -773,7 +773,7 @@
                 "cardsPx": 0,
                 "viewBoxHeight": 660
               },
-              "viewBoxWidth": 852,
+              "viewBoxWidth": 842,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
@@ -866,7 +866,7 @@
               "readerFit": "width-first",
               "ok": true,
               "readerWidth": 1536,
-              "diagramWidth": 1278,
+              "diagramWidth": 1263,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 60,
@@ -875,7 +875,7 @@
                 "cardsPx": 0,
                 "viewBoxHeight": 660
               },
-              "viewBoxWidth": 852,
+              "viewBoxWidth": 842,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
@@ -968,7 +968,7 @@
               "readerFit": "width-first",
               "ok": true,
               "readerWidth": 1856,
-              "diagramWidth": 1278,
+              "diagramWidth": 1263,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 60,
@@ -977,7 +977,7 @@
                 "cardsPx": 0,
                 "viewBoxHeight": 660
               },
-              "viewBoxWidth": 852,
+              "viewBoxWidth": 842,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
@@ -1070,7 +1070,7 @@
               "readerFit": "width-first",
               "ok": true,
               "readerWidth": 1920,
-              "diagramWidth": 1278,
+              "diagramWidth": 1263,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 68,
@@ -1079,7 +1079,7 @@
                 "cardsPx": 0,
                 "viewBoxHeight": 660
               },
-              "viewBoxWidth": 852,
+              "viewBoxWidth": 842,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
@@ -1177,7 +1177,7 @@
               "readerFit": "width-first",
               "ok": true,
               "readerWidth": 1376,
-              "diagramWidth": 1278,
+              "diagramWidth": 1263,
               "pageComposition": {
                 "bodyPaddingPx": 12,
                 "headerPx": 52,
@@ -1186,7 +1186,7 @@
                 "cardsPx": 0,
                 "viewBoxHeight": 660
               },
-              "viewBoxWidth": 852,
+              "viewBoxWidth": 842,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
@@ -1279,7 +1279,7 @@
               "readerFit": "width-first",
               "ok": true,
               "readerWidth": 1536,
-              "diagramWidth": 1278,
+              "diagramWidth": 1263,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 60,
@@ -1288,7 +1288,7 @@
                 "cardsPx": 0,
                 "viewBoxHeight": 660
               },
-              "viewBoxWidth": 852,
+              "viewBoxWidth": 842,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
@@ -1381,7 +1381,7 @@
               "readerFit": "width-first",
               "ok": true,
               "readerWidth": 1856,
-              "diagramWidth": 1278,
+              "diagramWidth": 1263,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 60,
@@ -1390,7 +1390,7 @@
                 "cardsPx": 0,
                 "viewBoxHeight": 660
               },
-              "viewBoxWidth": 852,
+              "viewBoxWidth": 842,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
@@ -1483,7 +1483,7 @@
               "readerFit": "width-first",
               "ok": true,
               "readerWidth": 1920,
-              "diagramWidth": 1278,
+              "diagramWidth": 1263,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 68,
@@ -1492,7 +1492,7 @@
                 "cardsPx": 0,
                 "viewBoxHeight": 660
               },
-              "viewBoxWidth": 852,
+              "viewBoxWidth": 842,
               "workflowLanes": [
                 {
                   "frameId": "lane-0",
@@ -1593,8 +1593,8 @@
     "browserCheckReceipt": "delegation-chain.browser-check.json"
   },
   "visualReview": "not-requested",
-  "finishedAt": "2026-12-20T10:52:42.746Z",
-  "durationMs": 3523,
+  "finishedAt": "2026-12-20T13:22:03.639Z",
+  "durationMs": 12269,
   "update": {
     "status": "update_available",
     "installedVersion": "3.3.4",

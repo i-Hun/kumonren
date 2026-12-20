@@ -51,10 +51,10 @@
       <div class="card">
         <h2>Run history</h2>
         <table>
-          <tr><th>Run</th><th>Agent</th><th>Model</th><th>Status</th><th>Cost</th></tr>
-          <tr><td><a href="11-job.html">run 3</a></td><td>ana-agent</td><td class="mono">qwen3-coder-480b</td><td><span class="badge b-ok">succeeded</span> 09:42</td><td class="num">$0.031</td></tr>
-          <tr><td>run 2</td><td>ml-review</td><td class="mono">qwen3-coder-480b</td><td><span class="badge b-warn">returned for rework</span> 09:06</td><td class="num">$0.024</td></tr>
-          <tr><td>run 1</td><td>ana-agent</td><td class="mono">qwen3-32b</td><td><span class="badge b-ok">succeeded</span> 08:31</td><td class="num">$0.008</td></tr>
+          <tr><th>Run</th><th>Agent</th><th>Model</th><th>Labels</th><th>Status</th><th>Cost</th></tr>
+          <tr><td><a href="11-job.html">run 3</a></td><td>ana-agent</td><td class="mono">qwen3-coder-480b</td><td class="mono">v4</td><td><span class="badge b-ok">succeeded</span> 09:47</td><td class="num">$0.031</td></tr>
+          <tr><td>run 2</td><td>ml-review</td><td class="mono">qwen3-coder-480b</td><td class="mono">v3</td><td><span class="badge b-warn">returned for rework</span> 09:46</td><td class="num">$0.024</td></tr>
+          <tr><td>run 1</td><td>ana-agent</td><td class="mono">qwen3-32b</td><td class="mono">v3</td><td><span class="badge b-ok">succeeded</span> 09:45</td><td class="num">$0.008</td></tr>
         </table>
         <div class="sep"></div>
         <h3>Artifact</h3>
@@ -67,12 +67,12 @@
       <div class="card">
         <h2>Decision</h2>
         <label>Return for rework — reason</label>
-        <textarea rows="3">The eval uses v3 labels; rerun on v4 and attach the comparison before I accept. Also cite the ranking knowledge page, not the draft.</textarea>
+        <textarea rows="3">Run 2 used v3 labels; compare run 3 on v4, then accept v4. Also cite the ranking knowledge page, not the draft.</textarea>
         <div class="inline" style="margin-top:8px">
           <a class="btn" href="#">Return for rework</a>
           <a class="btn primary" href="#">Accept result</a>
         </div>
-        <div class="flash f-info" style="margin-top:10px">Accepting is <b>human acceptance of the result</b>. It is not a tool permission and grants no new rights to any agent.</div>
+        <div class="flash f-info" style="margin-top:10px">Accepting is <b>human acceptance of the result</b>. It is not a tool permission and grants no new rights to any agent. A blocked task has no runs; runs start only after blocker #41 is Done (09:44). The label_version accepted here is v4.</div>
       </div>
     </div>
     <div class="card">
@@ -81,7 +81,7 @@
         <div>Board</div><div>ml-platform · sprint 14</div>
         <div>Assignee</div><div><span class="avatar">AI</span>ana-agent</div>
         <div>Reviewer</div><div>Chen Li</div>
-        <div>Due</div><div>today 18:00</div>
+        <div>Due</div><div>today 18:00 UTC</div>
         <div>Blocked by</div><div>#41 (done 09:44)</div>
         <div>Workspace</div><div class="mono">ws_mlp_42</div>
         <div>Branch</div><div class="mono">search-quality/!218</div>

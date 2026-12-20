@@ -6,11 +6,11 @@
   "status": "pass",
   "visualReview": "not-requested",
   "provenance": "current",
-  "deliveryReceiptId": "89d8c331-16fc-4da4-8ebe-be919e7ef1f7",
+  "deliveryReceiptId": "704ae5b4-65cf-4bce-b172-9808efaa5ef4",
   "artifact": {
     "path": "delegation-chain.html",
-    "sha256": "9c6a18730352ecca60fe7a344bd53ef39b9181f68795d5a0395b4751a1517086",
-    "bytes": 953540
+    "sha256": "f5b227239afd6bf9fc2888d6a14348f6218dfa1fe7e8b5eedf13fd60b039d8e8",
+    "bytes": 953421
   },
   "state": {
     "detail": "read",
@@ -42,7 +42,7 @@
         "readerFit": "width-first",
         "ok": true,
         "readerWidth": 1376,
-        "diagramWidth": 1278,
+        "diagramWidth": 1263,
         "pageComposition": {
           "bodyPaddingPx": 12,
           "headerPx": 52,
@@ -51,7 +51,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 852,
+        "viewBoxWidth": 842,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -144,7 +144,7 @@
         "readerFit": "width-first",
         "ok": true,
         "readerWidth": 1536,
-        "diagramWidth": 1278,
+        "diagramWidth": 1263,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 60,
@@ -153,7 +153,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 852,
+        "viewBoxWidth": 842,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -246,7 +246,7 @@
         "readerFit": "width-first",
         "ok": true,
         "readerWidth": 1856,
-        "diagramWidth": 1278,
+        "diagramWidth": 1263,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 60,
@@ -255,7 +255,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 852,
+        "viewBoxWidth": 842,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -348,7 +348,7 @@
         "readerFit": "width-first",
         "ok": true,
         "readerWidth": 1920,
-        "diagramWidth": 1278,
+        "diagramWidth": 1263,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 68,
@@ -357,7 +357,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 852,
+        "viewBoxWidth": 842,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -503,7 +503,7 @@
         "readerFit": "width-first",
         "ok": true,
         "readerWidth": 1376,
-        "diagramWidth": 1278,
+        "diagramWidth": 1263,
         "pageComposition": {
           "bodyPaddingPx": 12,
           "headerPx": 52,
@@ -512,7 +512,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 852,
+        "viewBoxWidth": 842,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -605,7 +605,7 @@
         "readerFit": "width-first",
         "ok": true,
         "readerWidth": 1536,
-        "diagramWidth": 1278,
+        "diagramWidth": 1263,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 60,
@@ -614,7 +614,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 852,
+        "viewBoxWidth": 842,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -707,7 +707,7 @@
         "readerFit": "width-first",
         "ok": true,
         "readerWidth": 1856,
-        "diagramWidth": 1278,
+        "diagramWidth": 1263,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 60,
@@ -716,7 +716,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 852,
+        "viewBoxWidth": 842,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -809,7 +809,7 @@
         "readerFit": "width-first",
         "ok": true,
         "readerWidth": 1920,
-        "diagramWidth": 1278,
+        "diagramWidth": 1263,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 68,
@@ -818,7 +818,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 852,
+        "viewBoxWidth": 842,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -916,7 +916,7 @@
         "readerFit": "width-first",
         "ok": true,
         "readerWidth": 1376,
-        "diagramWidth": 1278,
+        "diagramWidth": 1263,
         "pageComposition": {
           "bodyPaddingPx": 12,
           "headerPx": 52,
@@ -925,7 +925,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 852,
+        "viewBoxWidth": 842,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -1018,7 +1018,7 @@
         "readerFit": "width-first",
         "ok": true,
         "readerWidth": 1536,
-        "diagramWidth": 1278,
+        "diagramWidth": 1263,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 60,
@@ -1027,7 +1027,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 852,
+        "viewBoxWidth": 842,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -1120,7 +1120,7 @@
         "readerFit": "width-first",
         "ok": true,
         "readerWidth": 1856,
-        "diagramWidth": 1278,
+        "diagramWidth": 1263,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 60,
@@ -1129,7 +1129,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 852,
+        "viewBoxWidth": 842,
         "workflowLanes": [
           {
             "frameId": "lane-0",
@@ -1222,7 +1222,7 @@
         "readerFit": "width-first",
         "ok": true,
         "readerWidth": 1920,
-        "diagramWidth": 1278,
+        "diagramWidth": 1263,
         "pageComposition": {
           "bodyPaddingPx": 64,
           "headerPx": 68,
@@ -1231,7 +1231,7 @@
           "cardsPx": 0,
           "viewBoxHeight": 660
         },
-        "viewBoxWidth": 852,
+        "viewBoxWidth": 842,
         "workflowLanes": [
           {
             "frameId": "lane-0",

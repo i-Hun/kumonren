@@ -193,9 +193,9 @@ safety. Neither product supplies executable components or screen assets.
 | U19 | [Dictator architecture](https://github.com/TelegramMessenger/Dictator/blob/main/docs/architecture.md) | MIT | approval prompts, mediated calls, limits and idle-only restarts; no code |
 | R01 | [Hermes Agent (historical source `1a58f091`)](https://github.com/NousResearch/hermes-agent) | MIT | historical functional reference only; no dependency ([ADR-0014](adr/0014-agent-runtime-hermes-python.md)) |
 | R02 | [FreeHand](https://github.com/microsoft/FreeHand/blob/deb58939a78916349ffe50c50deeae555c7e770f/src/freehand/runtime/agent.py#L1869-L2000) | MIT (no code shipped) | model-directed context and action selection, not an extension API |
-| K05 | [Databricks Unity Ontology](https://docs.databricks.com/aws/en/unity-ontology/) | idea only; no redistribution | typed objects, actions and dependencies |
-| K06 | [Andrej Karpathy LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) | idea only; no redistribution | incremental linked drafts and citation lint |
-| K07 | [Garry Tan GBrain](https://github.com/garrytan/gbrain) | idea only; no redistribution | hybrid retrieval and temporal evidence |
+| K05 | [Databricks Unity Ontology](https://docs.databricks.com/aws/en/unity-ontology/) | 2026-12-20 consulted edition; rights unverified; no redistribution | typed objects, actions and dependencies |
+| K06 | [Andrej Karpathy LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) | 2026-12-20 consulted edition; rights unverified; no redistribution | incremental linked drafts and citation lint |
+| K07 | [Garry Tan GBrain](https://github.com/garrytan/gbrain) | 2026-12-20 consulted edition; rights unverified; no redistribution | hybrid retrieval and temporal evidence |
 | K01 | [Unity Catalog ontology branch, pinned commit `b71d00c6`](https://github.com/unitycatalog/unitycatalog/tree/ontology) | Apache-2.0 | hub tables for domains, pages, snippets; no JVM service is run |
 | U21 | [Orca v1.4.315](https://github.com/stablyai/orca) | MIT | [parallel sessions](https://orca.dev/), switching, inspecting changes and steering only; not Team board, code or assets |
 | A01 | [IETF draft](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/) | IETF Trust (draft) | request identity, not an external guarantee |

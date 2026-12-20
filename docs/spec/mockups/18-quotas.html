@@ -52,12 +52,12 @@
       <h2>Spend by team</h2>
       <div class="kv">
         <div>Reserved</div><div class="num">$0.40</div>
-        <div>Settled</div><div class="num">$354.30</div>
+        <div>Settled</div><div class="num">$347.00</div>
         <div>Soft limit</div><div class="num">$320.00 · alerted 18 Dec</div>
         <div>Hard limit</div><div class="num">$400.00</div>
       </div>
-      <div class="bar" style="margin-top:10px"><i class="w" style="width:88.7%"></i></div>
-      <div class="note">88.7% · hard stop at the gateway blocks new model calls, not running turns.</div>
+      <div class="bar" style="margin-top:10px"><i class="w" style="width:86.8%"></i></div>
+      <div class="note">86.8% · hard stop blocks new model calls, not running turns. Reserved $0.40 covers 2 running turns; each may finish within its hold, new calls beyond it are denied.</div>
       <h3>Pools</h3>
       <div class="kv">
         <div>CPU jobs</div><div>31 of 64 vCPU allocated</div>
@@ -74,9 +74,9 @@
       <tr><td class="mono">qwen3-coder-480b</td><td class="mono">internal-vllm</td><td class="num">$0.40</td><td class="num">$214.10</td><td class="num">38.2M / 6.13M</td><td><div class="bar"><i style="width:60.4%"></i></div>60.4%</td></tr>
       <tr><td class="mono">qwen3-32b</td><td class="mono">internal-vllm</td><td class="num">$0.00</td><td class="num">$88.70</td><td class="num">19.1M / 1.23M</td><td><div class="bar"><i style="width:25%"></i></div>25%</td></tr>
       <tr><td class="mono">moonshot-v1-8k</td><td class="mono">partner-llm</td><td class="num">$0.00</td><td class="num">$44.20</td><td class="num">8.4M / 1.06M</td><td><div class="bar"><i style="width:12.5%"></i></div>12.5%</td></tr>
-      <tr><td class="mono">summarizer-mini</td><td class="mono">openai-compatible-eu</td><td class="num">$0.00</td><td class="num">$7.30</td><td class="num">3.6M / 1.85M</td><td><div class="bar"><i style="width:2.1%"></i></div>2.1%</td></tr>
+      <tr><td class="mono">summarizer-mini</td><td class="mono">openai-compatible-eu</td><td class="num">$0.00</td><td class="num">$7.30</td><td class="num">3.6M / 1.85M</td><td><span class="badge">platform · excluded</span></td></tr>
     </table>
-    <div class="note">Turn holds cover new calls. Release only proven unused funds; unknown billing retains the maximum even after failure until verified settlement. Chargeback report by team, agent and skill.</div>
+    <div class="note">summarizer-mini is knowledge-indexer traffic only: its $7.30 is billed to the platform account and excluded from team settled $347.00. Job and model holds take from one root-payer balance under one lock: two concurrent reservations cannot both consume the last unit. Turn holds cover new calls; running turns keep their hold. Release only proven unused funds; unknown billing retains the maximum until verified. Storage 412/500 GiB blocks new artifacts, never reads. Chargeback report by team, agent and skill.</div>
   </div>
   <div class="state-strip">
     <div class="card"><b>Loading</b>Aggregating usage events for December…</div>

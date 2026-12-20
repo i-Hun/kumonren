@@ -205,7 +205,12 @@ search results (including counts and snippets), recall, session reuse or any oth
 resolves the full versioned lineage, checks current groups with the IdP and reauthorizes each
 source against its authority. Session refresh, cached grants and backup-time ACLs never suffice.
 Missing lineage, deletion, revocation, timeout or unavailable authority denies the item and all
-descendants before disclosure. A restore cannot release data until this check succeeds.
+descendants before disclosure. A deleted source removes its node and every incident edge from
+every read; traversal returns only authorized nodes and never their hidden degree, path count or
+neighbour ids. A derived item stays hidden unless a steward-published version has an independent,
+non-erased source; a former link never reveals existence. A restore cannot release data until this
+check succeeds; test each deleted source separately, then the graph and search APIs, and require
+zero hidden counts, hits, snippets, links or edges.
 
 Apply the [§13.6.6 deny gate](13-operations-and-recovery.md#1366-deny-journal-and-protected-head)
 before use. Recheck after asynchronous work and at delivery, including autocomplete, facets,
@@ -275,7 +280,8 @@ other members. That design is replaced.
 3. **Never served to another user.** `ta:` never appears in the `mem` claim of a personal agent, of
    a member's agent, or of a delegated target other than a fresh scope for that call. The UI shows
    a caller their own contexts under the team agent and shows nothing to other members. Platform
-   admins see sizes and counts only. Reading the content is `memory.read_foreign` break-glass.
+   admins see opaque context ids and total bytes only; never hidden-item counts, because a count
+   reveals existence. Reading the content is `memory.read_foreign` break-glass.
 4. **The only path to shared memory** is a proposal (8.6). A team agent may create a proposal from
    its `ta:` state on behalf of the caller principal. The proposer field then names both the agent
    and the principal. The proposal shows the steward the source ACL, which includes `ctx:<ctx>`.
@@ -635,7 +641,8 @@ steward queue (link, steward only). *API calls:* `GET /api/v1/memory/facts?bank=
 `POST /api/v1/memory/proposals`, `GET /api/v1/memory/proposals?state=&after=` (own proposals).
 *States:* **loading** — "reading N facts from bank u:…" with skeleton rows; **empty** — "no facts
 yet — memory fills as you work with your agent"; **error/denied** — opening a team item tagged for
-a narrower group returns `403 forbidden` without content. On `memory_unavailable`, hide cached
+a narrower group, or a deleted or unknown item, returns the identical `not_found` status, body and
+metadata, and no hidden count. On `memory_unavailable`, hide cached
 results and disable correction. Offer forget only if the hub can authorize and commit the
 logical tombstone; distinguish pending physical deletion from successful suppression.
 **Recovery** — explicit undo within the window shows the new version, source and audit ID.
@@ -702,6 +709,14 @@ startup; absence of optional capabilities alone is not a failure.
 | Publish transaction fails after adapter retain | hub transaction rollback; reconciler compares `t:` items to published versions | orphan hidden and deleted by ID/version (Hindsight tag); publish retried by the steward with the same key |
 | Erasure interrupted | erase job state | job resumes by step; each step is idempotent |
 | Backup restore or redelivery | restore drill | enforce the independent deny head and §13.8.3 replay barrier before any retry or delivery; missing proof blocks use |
+
+Additional failure controls for §8.15: race two edits of the same item under expected version
+CAS (one wins; a stale edit cannot overwrite or resurrect a tombstone). Race connector refresh
+with revocation (no publication under an old ACL). For a steward proposal require a distinct
+eligible team admin and reject missing or self approval. Test a crash after each erase step:
+commit a deny tombstone and scoped work list in Hub first, retry each store by deletion ID,
+verify absence in Hindsight, object storage and derived projections, and report pending until
+all receipts exist. Preserve suppression across restore and retained backups (§13).
 
 ## 8.15 Acceptance
 

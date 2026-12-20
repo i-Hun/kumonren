@@ -41,7 +41,8 @@ open source ([ADR-0021](0021-fully-open-source.md)) and may use only the MIT-lic
    lives in the hub database; the gateway pulls it.
 2. **Capability probes.** At registration, daily, on demand and on a change of the upstream model
    fingerprint, fixed probes test chat, streaming, usage in streams, tool calling **with** a tool
-   round trip, parallel tool calls and JSON mode. A model is usable for conversations only with
+   round trip, parallel tool calls and JSON mode. Probes are a platform function with a fixed probe
+   budget charged to the platform account; without that budget no probe request is sent. A model is usable for conversations only with
    tool calling. Health probes run every 60 s. Health informs users and alerts. It never reroutes
    a turn.
 3. **No default model.** A conversation has no model until the user picks one. Until then the hub

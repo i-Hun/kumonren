@@ -68,23 +68,24 @@
       <div class="kv">
         <div>Proposal</div><div class="mono">prop_44d9</div>
         <div>Proposer</div><div>Ana Ivanova · personal bank u:ana</div>
-        <div>Target</div><div>team memory t:ml-platform · version 5</div>
+        <div>Target</div><div>team memory t:ml-platform · version 5 · expected_version 5</div>
         <div>Value</div><div>“Ranking evaluation uses v4 labels as the canonical set.”</div>
       </div>
       <div class="flash f-warn">The source changed after this proposal was written. Rebase onto v4 before publishing; publishing v5 as-is would restore stale guidance.</div>
       <h3>Diff of versions</h3>
       <div class="diff mono">
-        <div class="muted">@@ fact / ranking-labels v4 → v5 @@</div>
+        <div class="muted">@@ proposal base v3 → current v4; publish v5 @@</div>
         <div><del>- Ranking evaluation uses v3 labels (frozen 4 Dec).</del></div>
         <div><ins>+ Ranking evaluation uses v4 labels as the canonical set.</ins></div>
         <div><ins>+ v3 labels are retained for audit only; do not compare across them.</ins></div>
+        <div class="muted">&nbsp;  base must be current v4; publishing a v3-based v5 is stale and blocked</div>
         <div class="muted">&nbsp;  sources: eval-labels v4, MR !218</div>
       </div>
       <h3>Source ACL vs target team ACL</h3>
       <table>
         <tr><th>Side</th><th>Who can read</th><th>Agents</th></tr>
         <tr><td>Source · u:ana</td><td>Ana Ivanova only</td><td>ana-agent only</td></tr>
-        <tr><td>Target · t:ml-platform</td><td>members with live source access</td><td>ml-review, data-catalog</td></tr>
+        <tr><td>Target · t:ml-platform</td><td>members with live source access</td><td>ml-review only; data-catalog suspended</td></tr>
       </table>
       <div class="note">Only the submitted excerpt is shared. Source versions and ACLs stay attached. Loss of access or an unavailable source blocks reuse.</div>
       <label>Reject reason</label>

@@ -223,7 +223,11 @@ replacement for the hub registry.
 and by default the hub serves the static assets. With a separate repository, the hub image must not
 embed a UI build, because that would couple their releases again. The chart therefore adds the
 pinned `kumoren-ui` image as an init container of the hub pod. It copies the bundle into a shared
-`emptyDir`, and the hub serves the bundle from there (`ui.serve: hub`, default). The alternative is
+`emptyDir`, and the hub serves the bundle from there (`ui.serve: hub`, default). One hub release
+serves one bundle generation: the init container copies only the bundle pinned to that hub digest,
+and a rolling hub R/R−1 pair keeps the R−1 bundle with R−1 until both UI generations have moved.
+Test R−1 UI assets against hub R and both bundles after rollback; a mismatched init copy fails the
+release. The alternative is
 a separate static container behind the same ingress host (`ui.serve: separate`). Neither option adds
 a mandatory deployment, and the UI version is changed by changing one image pin.
 
@@ -280,6 +284,9 @@ For every predecessor gate apply the signed bootstrap and release-history rules 
 - **Hub at release R** must serve runtime R and R−1, gateways R and R−1, UI R and R−1, and skill CLI
   R and R−1. This allows a rolling upgrade in which the hub goes first and sleeping agents wake with
   the old runtime until their pod image changes.
+- **Bootstrap.** The first distribution 1.0.0 has no R−1. Its gate uses the separate signed
+  executable baseline defined in [16.2](16-acceptance-and-release.md#162-gates), a synthetic R+1
+  skew matrix, and `rollback_to: none`; from 1.1.0 the R−1 rule applies.
 - **Consumers at R** must work against hub R. They may use a feature added in R only if the hub
   advertised it in `features` (runtime) or `GET /api/v1/meta` → `features` (UI, CLI). This makes a
   consumer R safe against hub R−1 during a hub rollback.

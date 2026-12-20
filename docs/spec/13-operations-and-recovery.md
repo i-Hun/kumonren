@@ -141,10 +141,12 @@ from the old pods until the job ends; if recall is unavailable, turns continue w
 
 A PostgreSQL major upgrade is not part of a Kumoren release. For the bundled cluster, the operator
 uses the CloudNativePG procedure (new cluster from a backup or an import, then switch
-`database.url`). For an external database, the company's DBA owns it. In both cases: take a
+`database.url`). For an external database, the company's DBA owns it. In both cases: fence writers
+on the old cluster and wait for a confirmed barrier, or stop all writers, before the copy; take a
 restore point first, run preflight against the new server (`PF-DB-*` checks verify version,
 extensions and roles), switch the URLs with a Helm upgrade, run postflight, then run a restore
-drill from a backup taken on the new server before deleting the old one.
+drill from a backup taken on the new server before deleting the old one. After the switch the old
+cluster stays fenced and read-only; any write to it fails closed.
 
 ## 13.4 Rollback
 
@@ -341,7 +343,8 @@ Backups contain wrapped data keys only. A restore is useless without the KEK. Th
    operator exports it at install with `kumoren keys escrow` into an encrypted file (age or
    OpenPGP recipient chosen by the company) and stores it outside the cluster. The admin screen
    shows the date of the last escrow and the KEK ids it covers. The installer warns at every
-   upgrade when a KEK id has no escrow record.
+   upgrade when a KEK id has no escrow record, and refuses activation of a new KEK until an
+   independent escrow record covers it; a missing or stale record blocks the upgrade, not just warns.
 3. **Retention of old KEKs.** Stop new encryption on rotation but preserve restore unwrap
    until no live row, retained backup or recoverable WAL chain references the key. Unknown
    inventory blocks disable and destruction. Test two backups spanning rewrap: expire one,
@@ -364,6 +367,10 @@ Authenticate the chain from a trusted genesis or sealed checkpoint. A signed but
 bucket listing, a local outbox and an intact archived prefix cannot prove the last ACK survived.
 Provision and test these properties before admitting protected traffic; no asynchronous fallback.
 
+- Include **key and certificate revocation** in the same journal: key id or serial, effective time,
+  reason and signer. Replay it before publishing JWKS or unsealing; a token signed by a revoked key
+  fails closed after restore. `DR-JR-03`: sign with a key revoked after the restore point and
+  require rejection, not resurrection.
 - Include **forget at tombstone time**, even inside undo, expiry, retirements, erasure, user,
   agent, page, context, source and object deletes, purges, principal/session/grant/connection
   revocations, unlinks and every narrowing of groups, roles, audiences or policy. Record stable
@@ -541,7 +548,7 @@ agent pods. Snapshot archives are read only for verification.
 | Check | Pass condition |
 |---|---|
 | `DR-DB-01` hub restore | PITR completed to `T`; schemas `hub` and `oban` at the migration version recorded at `T` |
-| `DR-DB-02` heartbeat | the latest `backup_heartbeat` row (written every 60 s by the leader) is not older than `backup.rpoTarget` before `T`; its age is the measured RPO |
+| `DR-DB-02` restore point | restore to the newest archived LSN; measured RPO is `T_incident` minus the time of the last restorable commit. A fresh heartbeat alone is not proof of zero loss |
 | `DR-HS-01` Hindsight point | verify §13.6.3 inventories and tombstones at `T` plus current denies; split additionally proves contiguous prefix, exact tail coverage and replay convergence |
 | `DR-JR-01` deletion replay | verify complete coverage through the protected head; forgotten items and descendants absent from delivery; check 20 examples (all if fewer) across recall, search and knowledge APIs, and all versions and markers for purged object keys in isolation |
 | `DR-JR-02` revocation replay | verify all effective restrictions through the current head; for revoked samples no active grants, runnable work or resumable checkpoints |
@@ -582,9 +589,9 @@ Only one drill runs at a time. A second request returns `409 conflict` with the 
 ### 13.10.1 Definitions
 
 - **RPO** is the largest window of committed changes that a restore to the newest possible point
-  can lose. It is measured as `T_incident − T_restored`, where `T_restored` is the time of the
-  newest `backup_heartbeat` row present after restore and `T_incident` is the time the primary
-  stopped (in a drill: the requested target `T`).
+  can lose. It is measured as `T_incident − T_restored`, where `T_restored` is the commit time of
+  the newest restorable WAL record and `T_incident` is the time the primary stopped (in a drill:
+  the requested target `T`). A fresh `backup_heartbeat` row is not a substitute for the WAL frontier.
 - **RTO** is the time from the decision to restore to the moment the verification of 13.9.2 has
   passed and traffic can be opened. It excludes the time to decide and the time to obtain missing
   company secrets; the report states both separately if they occurred.

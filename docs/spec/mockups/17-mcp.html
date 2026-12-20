@@ -76,10 +76,11 @@
         <div class="kv">
           <div>GitLab OAuth</div><div class="mono">vault://mcp/gitlab/ana · ••••••••</div>
           <div>SQL service</div><div class="mono">vault://mcp/sql/ana · ••••••••</div>
+          <div>Store</div><div>vault in the hub database (Z1), ciphertext at rest</div>
           <div>Rotated</div><div>SQL 14 Dec 02:00</div>
-          <div>Visible to</div><div>the MCP hub only</div>
+          <div>Visible to</div><div>hub vault and MCP gateway only; materialized per call, never sent to the agent runtime (Z3)</div>
         </div>
-        <div class="note">Credentials are never shown in the UI or sent to the agent runtime. Revoking removes the vault entry and the tool from the next turn token.</div>
+        <div class="note">Credentials are never shown in the UI or sent to the agent runtime. Revoking fences the current call, removes the vault entry and the tool from the next turn token; an in-flight call gets denied, not a cached success.</div>
       </div>
       <div class="card">
         <h2>Write approval policy</h2>
@@ -89,7 +90,7 @@
           <div>Managed grant</div><div>steward or team admin review</div>
           <div>Output limit</div><div>64 KiB per tool result</div>
         </div>
-        <a class="btn sm" href="05-approval.html">Pending approval apr_9c1e · opk_42</a>
+        <a class="btn sm" href="05-approval.html">Pending approval apr_9c1e · v2 · opk_42</a>
       </div>
     </div>
   </div>

@@ -50,10 +50,11 @@
         <div>Sessions</div><div><span class="badge b-info">2 parallel</span></div>
         <div>Agents</div><div>Analyst · Reviewer</div>
         <div>Planner</div><div><a href="22-planner.html#compare-runs">Compare runs · P1</a></div>
+        <div>Role agents</div><div>Analyst and Reviewer are workspace role agents, not registry team agents; no team tools</div>
       </div>
     </div>
     <div class="card">
-      <h2>Needs attention · 1</h2>
+      <h2>Needs attention · 1 open</h2>
       <div class="inline"><span class="badge b-ok">resolved</span><span>Analyst · cohort choice</span></div>
       <div class="note" style="margin-top:2px">Correction applied 10:20: “Use only completed runs.”</div>
       <div class="inline" style="margin-top:6px"><span class="badge b-info">review</span><span>Reviewer · independent review</span></div>
@@ -77,7 +78,7 @@
           <div>Outputs</div><div class="inline"><span class="chip mono">atlas_brief.md</span><span class="chip mono">recall_table.csv</span><span class="chip mono">drift_chart.png</span><span class="chip mono">browser_capture.png</span><span class="chip mono">atlas_report.ipynb</span></div>
         </div>
         <div class="tool">
-          <div class="row"><span><b>Read-only command log</b></span><span class="badge b-ok">no shell</span></div>
+          <div class="row"><span><b>Read-only command log</b></span><span class="badge b-ok">read-only sandbox</span></div>
           <div class="mono">10:18 pytest -q tests/recall → 18 passed · exit 0</div>
           <div class="mono">10:19 git diff --stat → 4 files · exit 0</div>
           <div class="mono">/work only · secrets redacted · network blocked</div>
@@ -88,7 +89,7 @@
           <a class="btn sm danger" href="#">Stop</a>
           <a class="btn sm" href="#">Open read-only diff</a>
         </div>
-        <div class="note">Stop affects this session only. v1: remote sandbox only; local execution and third-party agents are later. If terminal is unavailable: <span class="mono">terminal_unavailable</span>; no fallback.</div>
+        <div class="note">Stop affects this session only. v1: remote sandbox only; local execution and third-party agents are later. The log is a fixed read-only command set; there is no interactive shell, and pytest/git diff are allowlisted read commands. If terminal is unavailable: <span class="mono">terminal_unavailable</span>; no fallback.</div>
       </div>
     </div>
     <div class="stack">

@@ -8,6 +8,11 @@ at file level) and **B08** (two different durability guarantees for the workspac
 here is binding for the Engine, the hub's pod driver and the installer's postflight
 checks.
 
+Drop all Linux capabilities including NET_RAW in all containers, forbid privilege escalation
+and use the runtime default seccomp profile. No bearer travels on shared loopback. Test packet
+capture denial, private socket isolation and absence of credentials in terminal mounts under
+the actual restricted profile.
+
 ## 6.1 Building blocks and provenance
 
 | Building block | Provenance | What we take / write |
@@ -88,7 +93,7 @@ caches and credentials across both live turns and restore.
 
 | Container | Image | Runs | User | Holds |
 |---|---|---|---|---|
-| `restore` (init) | runtime image | downloads and verifies only the signed filtered view, unpacks it, renders the profile | uid 10000 | scoped restore handles for one generation, valid 5 minutes |
+| `restore` (init) | runtime image | downloads and verifies only the signed filtered view, unpacks it, renders the profile and normalizes ownership before the agent start | uid 10001, `fsGroup` 20000; same numeric user as `agent`, no extra privilege | scoped restore handles for one generation, valid 5 minutes |
 | `agent` | runtime image (Kumoren Engine) | the Kumoren Engine reasoning loop, file tools, Memory API client, snapshotter | uid 10001 | pod credential, turn token (in memory only) |
 | `terminal` | terminal image (shell, `git`, language toolchains, `kumoren-exec`) | light commands sent by the terminal backend | uid 10002 | nothing secret |
 
@@ -168,7 +173,7 @@ process and socket level; [ADR-0025](../adr/0025-terminal-file-boundary.md) reco
 | Check | When | Pass condition |
 |---|---|---|
 | Manifest check | every restore | hub verifies signed source and both originals; init verifies signed view, expected agent/wake/source generation and digest, filtered archive sizes and digests (§8.4.5) |
-| Unpack check | every restore | no absolute paths, no `..` components, no hard links, no device or FIFO files, no setuid/setgid bits; `home` archive has **no** symbolic links at all; `work` archive symbolic links are relative and resolve inside `/work`; ownership normalised to uid 10001 (home) and 10001:20000 group-writable (work) |
+| Unpack check | every restore | no absolute paths, no `..` components, no hard links, no device or FIFO files, no setuid/setgid bits; `home` archive has **no** symbolic links at all; `work` archive symbolic links are relative and resolve inside `/work`; ownership normalised to uid 10001 (home) and 10001:20000 group-writable (work); a link created after restore is opened with `openat2` + `RESOLVE_BENEATH`, never `O_NOFOLLOW` alone, and refused if it escapes |
 | Trusted parts check | every restore | `config.yaml`, `plugins/`, `hooks/`, `state.db` and its journals absent from the `home` archive; if present the archive is rejected |
 | Permission check | postflight and every wake (sampled 1 %) | from `terminal`: writing to `/opt/kumoren/skills` fails; `KUMOREN_HOME` absent; `/run/kumoren` absent; `/proc` shows only terminal processes |
 | Loopback check | postflight probe pod and every runtime release eval | from `terminal`: connecting to every TCP port 1–65535 on `127.0.0.1` and `::1` finds nothing owned by `agent` |
@@ -187,7 +192,7 @@ postflight check blocks enabling agents at install or upgrade ([chapter 12](12-i
 | `exec` | `emptyDir`, memory | 1 MiB | `/run/kumoren-exec` | `/run/kumoren-exec` | no |
 | `run` | `emptyDir`, memory | 8 MiB | `/run/kumoren` | none | no |
 | `tmp-agent`, `tmp-terminal` | `emptyDir` | 256 MiB each | `/tmp` of its container | `/tmp` of its container | no |
-| `pod-credential` | Secret created by the hub for this wake (256-bit random, valid for one wake), mode 0400, uid 10001 | — | `/var/run/kumoren/token` | none | no; deleted with the pod |
+| `pod-credential` | Secret created by the hub for this wake (256-bit random, valid for one wake), read-only Secret volume mode 0440, root:20000 via pod fsGroup; mount only in agent, never terminal or restore; postflight must prove agent read and terminal denial | — | `/var/run/kumoren/token` | none | no; deleted with the pod |
 | `ca-bundle` | ConfigMap | — | read-only, added to the system trust store | read-only, added | no |
 
 Per-user persistent volumes are not used in v1 ([ADR-0001](../adr/0001-control-plane-and-runtime-boundary.md));
@@ -322,7 +327,7 @@ archive.
 | `reason` | `turn_end`, `sleep`, `explicit_save`, `job_input`, `reset`, `restore_point` | why it was written |
 | `home.key`, `home.sha256`, `home.bytes`, `home.entries`, `home.written_at_generation` | | the `home` archive |
 | `work.key`, `work.sha256`, `work.bytes`, `work.entries`, `work.written_at_generation`, `work.fuzzy` | | the `work` archive (may be from an older generation) |
-| `work_dirty` | `{state: clean / dirty / unknown, files, bytes, since}` | unsaved state of `/work` at commit time |
+| `work_dirty` | `{state: clean / dirty / unknown, files, bytes, since, changed_paths_ref}` | unsaved state of `/work` at commit time |
 | `runtime_version`, `engine_version`, `home_format` | strings | for rollback rules (6.8.4) |
 | `turn_id`, `checkpoint_id` | optional | the turn or checkpoint this commit closes |
 | `epoch` | integer | hub epoch at commit |
@@ -338,6 +343,16 @@ filtered files it saves; it cannot reintroduce a removed entry via a cached inde
 
 ### 6.6.3 Commit protocol
 
+Before the first request persist one client `snapshot_request_id` per checkpoint in the hub turn or sleep record
+(runtime chooses it and waits for durable acknowledgement). Key begin by agent, snapshot_request_id and
+kind; reserve one generation per agent and snapshot_request_id. Key commit separately by agent and
+snapshot_request_id. Atomically store request digest and outcome with each transition. Changed payload:
+409. Authorized `GET /v1/snapshots/by-id/{snapshot_request_id}` returns reservation or committed result,
+never upload capabilities. After ACK loss or failover look up first: return a committed result
+without another CAS; only a current authorized writer may resume unfinished work with renewed
+credentials and unchanged base and workspace epoch. Restore/reset increments that epoch even if
+later heads obscure the reason. Test dropped replies at both endpoints across leader change.
+
 1. The runtime calls `POST /v1/snapshots:begin` once per archive it writes (`kind: home` or
    `work`, `size_bytes`, `sha256`, `base_generation`). The hub reserves the next generation number and
    returns an authenticated hub upload endpoint valid 10 minutes, bound to generation, kind,
@@ -348,12 +363,15 @@ filtered files it saves; it cannot reintroduce a removed entry via a cached inde
 3. The runtime calls `POST /v1/snapshots/{generation}:commit` with the digests and the manifest.
 4. The hub verifies **both** archives named by the manifest: for a new archive, the store's
    checksum and size from `HEAD` equal the manifest; for an archive carried over from an older
-   generation, it is the same key already verified. If the store does not return checksums,
+   generation, it is the same key already verified. Only new immutable versions need a checksum read; for carried versions verify the pinned
+   version and prior signed checksum, fail closed on missing or mutable identity. If a new object lacks a checksum,
    the hub verifies by reading the object (postflight reports this mode as slow).
 5. In one transaction the hub checks the current epoch, checks the prevalidated lineage version, signs and inserts the manifest and moves the head
    pointer with compare-and-set on `parent_generation`. A failed compare-and-set returns
-   `generation_conflict`; the runtime rebuilds the manifest on the new head (this only happens
-   after a restore-point action raced a turn end).
+   `generation_conflict`. If the head carries reason `restore_point` or `reset`, the hub instead
+   returns `workspace_restored` to the old pod: it must discard its archive, must not rebuild the
+   manifest, and is deleted; wake resumes from the new head. Test restore_point racing turn end
+   with a live pod: one linear head, no automatic rebase.
 6. Only then does the hub acknowledge the turn end or let the pod be deleted.
 
 An archive uploaded but never committed is garbage and is removed by the sweeper after 24 hours.
@@ -363,7 +381,10 @@ An archive uploaded but never committed is garbage and is removed by the sweeper
 At every turn end the runtime walks `/work` (metadata only: path, size, mtime) and compares it
 with the index stored alongside the last `work` archive. The result goes into `work_dirty`. The
 walk has a 2 s budget; when exceeded, `state: unknown`. The UI never claims "saved" when the
-state is `dirty` or `unknown`.
+state is `dirty` or `unknown`. Save the complete changed/deleted path list as a protected
+sidecar of the home commit (same ACL and retention); missing or partial evidence means unknown.
+Metadata equality alone cannot prove clean: require a matching content digest for each entry
+within the same budget, otherwise unknown. Test equal size and preserved mtime after rewrite.
 
 ### 6.6.5 Durability promises
 

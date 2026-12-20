@@ -43,7 +43,7 @@
       <div class="grid g4">
         <div><label>chain_id</label><input value="chain_7f3a"></div>
         <div><label>Actor</label><input value="ana"></div>
-        <div><label>Decision</label><select><option>allow</option><option>deny</option><option>all</option></select></div>
+        <div><label>Decision</label><select><option>all</option><option>allow</option><option>deny</option></select></div>
         <div><label>From</label><input value="2026-12-20 09:00"></div>
       </div>
       <div class="inline" style="margin-top:10px">
@@ -55,12 +55,12 @@
         <tr><th>Time</th><th>Chain</th><th>Actor</th><th>Action</th><th>Decision · rule</th><th>Fields</th></tr>
         <tr><td>10:14</td><td class="mono">chain_7f3a</td><td class="mono">a****@example.co</td><td>approval.opk_41</td><td><span class="badge b-ok">allow</span> <span class="mono">approval.human</span></td><td class="mono">rows=**** · sql=****</td></tr>
         <tr><td>09:42</td><td class="mono">chain_7f3a</td><td class="mono">a****@example.co</td><td>mcp.gitlab.list_merge_requests</td><td><span class="badge b-ok">allow</span> <span class="mono">tool.read</span></td><td class="mono">project=search-quality · token=****</td></tr>
-        <tr><td>09:41</td><td class="mono">chain_7f3a</td><td class="mono">a****@example.co</td><td>terminal · pytest -q</td><td><span class="badge b-ok">allow</span> <span class="mono">sandbox.inline</span></td><td class="mono">cmd=****</td></tr>
+        <tr><td>09:41</td><td class="mono">chain_7f3a</td><td class="mono">a****@example.co</td><td>terminal · execution</td><td><span class="badge b-ok">allow</span> <span class="mono">sandbox.inline</span></td><td class="mono">cmd=****</td></tr>
         <tr><td>09:40</td><td class="mono">chain_7f3a</td><td class="mono">data-catalog</td><td>delegate · search-eval</td><td><span class="badge b-err">deny</span> <span class="mono">delegation.depth</span></td><td class="mono">target=search-eval</td></tr>
         <tr><td>09:38</td><td class="mono">chain_7f3a</td><td class="mono">ana-agent</td><td>model.call</td><td><span class="badge b-ok">allow</span> <span class="mono">model.policy</span></td><td class="mono">prompt=**** · route=****</td></tr>
         <tr><td>09:37</td><td class="mono">chain_7f3a</td><td class="mono">a****@example.co</td><td>mcp.sql.execute_write</td><td><span class="badge b-err">deny</span> <span class="mono">approval.required</span></td><td class="mono">sql=**** · rows=****</td></tr>
       </table>
-      <div class="note">Rows 6 of 128 · masked outside the approved subject scope at read time; exports use the same masking and are audited.</div>
+      <div class="note">Rows 6 of 128 · masked outside the approved subject scope at read time; exports use the same masking and are audited. Decision=all keeps 2 denied rows visible; allow hides both denied rows and deny hides all allows. A deny is never suppressed by an allow in the same chain.</div>
     </div>
     <div class="stack">
       <div class="card">

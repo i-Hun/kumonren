@@ -87,7 +87,7 @@
    "lane": "hub",
    "col": 1,
    "type": "security",
-   "label": "Hop 1 check",
+   "label": "Check + hold 1",
    "sublabel": "R(U) ∩ R(A) ∩ R(B)",
    "tag": "rows, tools, memory, audience"
   },
@@ -104,7 +104,7 @@
    "lane": "hub",
    "col": 3,
    "type": "security",
-   "label": "Hop 2 check",
+   "label": "Check + hold 2",
    "sublabel": "R(U) ∩ R1 ∩ R(C)",
    "tag": "return within R2 only"
   },
@@ -214,7 +214,7 @@
    "id": "e-bill",
    "from": "hop2",
    "to": "quota",
-   "label": "reserve",
+   "label": "audit",
    "variant": "dashed",
    "role": "async"
   }
@@ -235,7 +235,7 @@
    "items": [
     "Synchronous call through the hub, team or service targets only",
     "Max 2 edges; one agent at most once per chain; busy target gets target_busy",
-    "Deadline, cancellation, taint and total budget inherited"
+    "Both hops reserve before dispatch; one model + compute cap for U"
    ]
   }
  ]

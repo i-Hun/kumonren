@@ -455,7 +455,7 @@ Actor: auditor, optionally a break-glass operator. Trigger: a report of an
 unexpected action. Screens: `19-audit`, `08-delegation`. The auditor searches
 by chain id, person, agent or decision and sees masked arguments, the actual
 model route, approvals and denials. If content is needed, a platform admin
-requests a time-boxed break-glass grant approved by a second admin; every read
+requests a time-boxed break-glass grant approved by the break-glass approver (never the requester); every read
 under it is audited and the owner is notified. Outcome: the chain of the
 action is reconstructed without reading content unless break-glass was granted.
 
@@ -475,7 +475,7 @@ steward, "SO" service agent owner, "PA" platform admin, "AU" auditor.
 | `06-agents` | M, TA, PA | `agent.list` | `GET /api/v1/agents` | platform admin sees states and versions but not conversation content |
 | `07-team` | TA (write), M (read) | `team.manage` | `PUT /api/v1/teams/{team_id}/budget` | team admin cannot raise the budget above the platform limit |
 | `08-delegation` | M (own chains), AU | `chain.read` | `GET /api/v1/delegation/chains/{chain_id}` | a third hop, a cycle and a personal agent as target are denied and shown with the reason |
-| `09-board`, `10-task` | M, TA | `task.write`, `task.accept` | `POST /api/v1/tasks/{task_id}/reviews/{review_id}:accept` | an agent cannot accept its own result; only the reviewer or authorized fallback owner can |
+| `09-board`, `10-task` | M, TA | `task.review` | `POST /api/v1/tasks/{task_id}/reviews/{review_id}:accept` | an agent cannot accept its own result; only the reviewer or authorized fallback owner can |
 | `11-job` | M | `job.submit`, `job.cancel` | `POST /api/v1/jobs/{id}:cancel` | member cannot cancel or read logs of another member's job |
 | `12-schedules` | M, SO, TA | `grant.offline.issue`, `agent.schedule`, `schedule.write` | `POST /api/v1/agents/{agent_id}/schedules` | a revoked person's schedule is cancelled and its grants revoked |
 | `13-memory` | M | `memory.read`, `memory.forget`, `memory.propose` | `POST /api/v1/memory/proposals` | member cannot read another member's `u:` bank or another caller's `ta:` state |

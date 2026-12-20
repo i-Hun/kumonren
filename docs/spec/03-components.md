@@ -23,8 +23,8 @@ labels are binding; no other label may appear in the table.
 | Mode | Meaning | What the row must contain | Who owns updates |
 |---|---|---|---|
 | **adopt** | Upstream code or a published protocol taken as is, unmodified, version pinned | URL of the upstream, licence, pinned version or commit in the release manifest | we bump the pin; upstream owns the code |
-| **adopt+extend** | Upstream taken and extended only through its public extension points (plugins, hooks, extensions, JS hooks) or through patches we also send upstream | URL, licence, the named extension point, and a row of our own for the extension code | upstream owns the core; we own the extension and re-test it on every bump |
-| **idea** | Only the model, vocabulary or design idea is taken; all code is ours; no upstream code, assets or UI resources are copied | URL of the primary source (repository, specification or documentation page), licence of that source, what exactly is borrowed | we own the code; the source is credited in this table |
+| **adopt+extend** | Upstream modified by a patch proposed upstream; a separate public API plugin keeps upstream adopt | URL, licence, the named extension point, and a row of our own for the extension code | upstream owns the core; we own the extension and re-test it on every bump |
+| **idea** | Only the model, vocabulary or design idea is taken; all code is ours; no upstream code, assets or UI resources are copied | URL of the primary source (repository, specification or documentation page), licence or explicit unknown rights without reuse grant, dated edition or revision, what exactly is borrowed | we own the code; the source is credited in this table |
 | **own** | Our own design and code with no external reference | "own, specified in this spec"; URL = the spec chapter that defines it | we own it |
 
 Rules:
@@ -142,9 +142,9 @@ to trace owners, chapters and screens to these keys.
 | Knowledge K02 | Platform knowledge, governed pages, Git history, API and MCP | own | own, specified in this spec | [08-memory-and-knowledge.md](08-memory-and-knowledge.md) | Apache-2.0 (ours) | publish/draft flow, git commits of published versions, search tool |
 | Knowledge K03 | Connectors (Markdown, git) | own | own, specified in this spec | [08-memory-and-knowledge.md](08-memory-and-knowledge.md) | Apache-2.0 (ours) | sync into `o:` banks with source ACL tags; fail-safe on mass removal |
 | Knowledge K04 | Git | adopt | Git | https://github.com/git/git | GPL-2.0-only (distribution blocked pending ADR) | published page history and recovery bundles |
-| Knowledge K05 | Domain ontology | idea | Databricks Unity Ontology | https://docs.databricks.com/aws/en/unity-ontology/ | idea only; no redistribution | typed objects, actions and dependencies |
-| Knowledge K06 | Incremental wiki | idea | Andrej Karpathy LLM Wiki | https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f | idea only; no redistribution | incremental linked drafts and citation lint |
-| Knowledge K07 | Hybrid knowledge lookup | idea | Garry Tan GBrain | https://github.com/garrytan/gbrain | idea only; no redistribution | hybrid retrieval and temporal evidence |
+| Knowledge K05 | Domain ontology | idea | Databricks Unity Ontology | https://docs.databricks.com/aws/en/unity-ontology/ | 2026-12-20 consulted edition; rights unverified; no redistribution | typed objects, actions and dependencies |
+| Knowledge K06 | Incremental wiki | idea | Andrej Karpathy LLM Wiki | https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f | 2026-12-20 consulted edition; rights unverified; no redistribution | incremental linked drafts and citation lint |
+| Knowledge K07 | Hybrid knowledge lookup | idea | Garry Tan GBrain | https://github.com/garrytan/gbrain | 2026-12-20 consulted edition; rights unverified; no redistribution | hybrid retrieval and temporal evidence |
 | Gateways G01 | LiteLLM proxy (MIT core only) | adopt | LiteLLM, isolated transport | https://github.com/BerriAI/litellm | MIT (core); `enterprise/` directory excluded from the build | routes to registered model endpoints; no enterprise code is built or shipped |
 | Gateways G02 | Kumoren Gleam policy proxy | own | own, specified in this spec | [10-models-and-compute.md](10-models-and-compute.md) | Apache-2.0 (ours) | turn token check, model policy, reservation before request, settlement after, actual route to audit |
 | Gateways G03 | agentgateway (MCP gateway) | adopt | agentgateway | https://github.com/agentgateway/agentgateway | Apache-2.0 | configuration only: JWT validation, routing, enforcement of claims; no second policy |
@@ -160,7 +160,7 @@ to trace owners, chapters and screens to these keys.
 | Identity I04 | Offline grants, break-glass, service agent ownership | own | own, specified in this spec | [05-identity-and-security.md](05-identity-and-security.md) | Apache-2.0 (ours) | grant records, revocation, owner reassignment ([chapter 5](05-identity-and-security.md)) |
 | Identity I05 | JWT | adopt | RFC 7519 | https://www.rfc-editor.org/rfc/rfc7519 | IETF Trust (specification) | token format |
 | Identity I06 | JOSE | adopt | Erlang JOSE | https://github.com/potatosalad/erlang-jose | MIT | sign and verify tokens |
-| Identity I07 | OTP crypto | adopt | Erlang/OTP crypto | https://www.erlang.org/doc/apps/crypto/crypto.html | Apache-2.0 | vault primitives |
+| Identity I07 | OTP crypto | adopt | Erlang/OTP crypto | https://www.erlang.org/doc/apps/crypto/crypto.html | Apache-2.0 | vault primitives and registry signature verification |
 | Identity I08 | OAuth authorization code with PKCE | adopt | OAuth 2.1 draft | https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1 | IETF Trust (specification) | MCP user connections; pin draft revision |
 | Compute C01 | Kubernetes (pods, Jobs, NetworkPolicy, RuntimeClass) | adopt | Kubernetes | https://github.com/kubernetes/kubernetes | Apache-2.0 | manifests created by the hub; no operator and no CRDs of our own ([ADR-0011](../adr/0011-install-helm-without-operator.md)) |
 | Compute C02 | Kubernetes Jobs as job backend | adopt | Kubernetes Job | https://kubernetes.io/docs/concepts/workloads/controllers/job/ | Apache-2.0 | job pod template with limits, deadline, artifacts upload |
@@ -224,7 +224,7 @@ The key in **Layer** identifies one row, not a repository or a version. Ranges
 include both ends. Read each line as a set of required bindings, not alternatives.
 The first table indexes the defining chapters and their declared building blocks;
 repeated mentions need no duplicate rows. Rejected products go in §3.4, not in a
-release manifest. Cedar in §1 is a later option. Design sources A22–A23
+release manifest. Bindings document provenance, not installation. Cedar and O03 in §1 are later options: reject either in a v1 bill of materials. Design sources A22–A23
 apply to the module boundaries in §18 via [ADR-0038](../adr/0038-module-contracts.md).
 
 | Chapter | Required inventory keys |
@@ -237,7 +237,7 @@ apply to the module boundaries in §18 via [ADR-0038](../adr/0038-module-contrac
 | [06 Engine lifecycle](06-hermes-lifecycle.md) | H05 H17 H22 H23 H36 D04 R01–R08 C01 U19 |
 | [07 Team agents and tasks](07-team-agents-and-tasks.md) | H15 H28 H29 H39 H41 R01 R04 T01–T03 U02–U05 U19 |
 | [08 Memory and knowledge](08-memory-and-knowledge.md) | D01 D02 R01 R07 M01–M05 K01–K07 |
-| [09 Registry, skills and MCP](09-registry-skills-mcp.md) | H27 H42 G03 G04 G05 G07 G08 I08 Q03 R01 A06 |
+| [09 Registry, skills and MCP](09-registry-skills-mcp.md) | H27 H42 G03 G04 G05 G07 G08 I07 I08 Q03 R01 A06 |
 | [10 Models and compute](10-models-and-compute.md) | H15 H21 H31 H33 H34 H43 H44 G01 G02 G09 D04 C01–C06 A07 |
 | [11 Company infrastructure](11-company-infrastructure.md) | C01 D01 D02 D04 D06 D07 D08 G06 I01 X01 |
 | [12 Installation](12-installation.md) | H11 H18 D03 D05 I01 I02 I03 C01 L01–L05 X01 |
@@ -495,6 +495,9 @@ the latter must also contain every required artifact and pass IS-04 (§16.3).
   redistribution and corresponding source obligations, or an approved replacement.
   This includes the bundled backup option in §13 and disconnected media. A blocked
   dependency cannot silently disappear from the restore or installation tests.
+  Release engineering owns all three decisions with legal sign-off before the first
+  candidate build (hard G1 prerequisite). Test an approved build, then invalidate
+  each pin or remove its decision; all affected builds must fail.
 - For ideas, record a source revision (or dated edition for unversioned material)
   before borrowing. No grant assumed means no copying of text, assets or code.
   A URL alone is not an immutable pin. Recheck mixed or changing terms at the pin.
