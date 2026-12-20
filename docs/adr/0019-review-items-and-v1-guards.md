@@ -12,7 +12,9 @@ each, and decided item 9 himself.
 ### 6. Hub and UI stack: accepted
 Elixir with Phoenix LiveView, Oban and Ecto on BEAM, architecture unchanged.
 Recorded in [ADR-0018](0018-hub-and-ui-elixir-liveview.md) with the slice as
-the confirmation test.
+the confirmation test. Update 20 December 2026: the UI part (LiveView) is
+superseded by [ADR-0036](0036-web-ui-vue-nuxt-pinia.md); the UI is a separate
+Vue 3/Nuxt/Pinia SPA.
 
 ### 7. Smaller v1
 

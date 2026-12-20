@@ -1,0 +1,288 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "Kumoren trust zones, result return path and grant issuance",
+  "output": "trust-zones.html",
+  "quality_profile": "showcase",
+  "locale": "en"
+ },
+ "layout": {
+  "mode": "auto"
+ },
+ "components": [
+  {
+   "id": "browser",
+   "type": "frontend",
+   "label": "Browser: kumoren-ui",
+   "sublabel": "Vue/Nuxt SPA, OIDC session",
+   "tag": "Z0 client"
+  },
+  {
+   "id": "mm",
+   "type": "external",
+   "label": "Mattermost",
+   "sublabel": "threads, approval buttons",
+   "tag": "Z0 client"
+  },
+  {
+   "id": "hub",
+   "type": "backend",
+   "label": "Hub (Elixir/Phoenix)",
+   "sublabel": "Authorizer, vault, executors",
+   "tag": "issues all grants",
+   "emphasis": true
+  },
+  {
+   "id": "pg",
+   "type": "database",
+   "label": "PostgreSQL",
+   "sublabel": "hub + Oban schemas",
+   "tag": "only Z1 connects"
+  },
+  {
+   "id": "s3",
+   "type": "database",
+   "label": "Object store (S3)",
+   "sublabel": "snapshots, artifacts"
+  },
+  {
+   "id": "idp",
+   "type": "security",
+   "label": "Company IdP (OIDC)",
+   "sublabel": "login, status + groups"
+  },
+  {
+   "id": "mgw",
+   "type": "security",
+   "label": "Model gateway",
+   "sublabel": "LiteLLM + Kumoren hook",
+   "tag": "verifies turn token"
+  },
+  {
+   "id": "mcpgw",
+   "type": "security",
+   "label": "MCP gateway",
+   "sublabel": "agentgateway",
+   "tag": "verifies turn token"
+  },
+  {
+   "id": "agent",
+   "type": "backend",
+   "label": "agent container",
+   "sublabel": "Hermes + kumoren-runtime",
+   "tag": "Z3: dials out only"
+  },
+  {
+   "id": "term",
+   "type": "backend",
+   "label": "terminal container",
+   "sublabel": "shell, scripts",
+   "tag": "Z4: untrusted"
+  },
+  {
+   "id": "job",
+   "type": "backend",
+   "label": "Compute job",
+   "sublabel": "kumoren.dev/job/v1",
+   "tag": "Z5: job grant only"
+  },
+  {
+   "id": "models",
+   "type": "external",
+   "label": "Model endpoints",
+   "sublabel": "OpenAI-compatible"
+  },
+  {
+   "id": "tools",
+   "type": "external",
+   "label": "MCP servers, tool APIs",
+   "sublabel": "Z6 upstreams"
+  }
+ ],
+ "boundaries": [
+  {
+   "kind": "region",
+   "label": "Z0 Clients",
+   "wraps": [
+    "browser",
+    "mm"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Z1 Hub (control plane)",
+   "wraps": [
+    "hub"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Z2 Gateways",
+   "wraps": [
+    "mgw",
+    "mcpgw"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Agent pod (one per agent)",
+   "wraps": [
+    "agent",
+    "term"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Z5 Compute plane",
+   "wraps": [
+    "job"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Z7 Company infrastructure",
+   "wraps": [
+    "idp",
+    "pg",
+    "s3"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Z6 Upstreams",
+   "wraps": [
+    "models",
+    "tools"
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "id": "ui-hub",
+   "from": "browser",
+   "to": "hub",
+   "label": "REST + WebSocket",
+   "variant": "emphasis"
+  },
+  {
+   "id": "mm-hub",
+   "from": "mm",
+   "to": "hub",
+   "label": "actions, webhooks"
+  },
+  {
+   "id": "hub-idp",
+   "from": "hub",
+   "to": "idp",
+   "label": "IdpStatus before background start",
+   "variant": "security"
+  },
+  {
+   "id": "hub-pg",
+   "from": "hub",
+   "to": "pg",
+   "label": "SQL"
+  },
+  {
+   "id": "agent-hub",
+   "from": "agent",
+   "to": "hub",
+   "label": "Runtime API, pod dials out",
+   "variant": "emphasis"
+  },
+  {
+   "id": "hub-agent",
+   "from": "hub",
+   "to": "agent",
+   "label": "turn token, continuation",
+   "variant": "security"
+  },
+  {
+   "id": "agent-mgw",
+   "from": "agent",
+   "to": "mgw",
+   "label": "model call + token"
+  },
+  {
+   "id": "agent-mcp",
+   "from": "agent",
+   "to": "mcpgw",
+   "label": "MCP call + token"
+  },
+  {
+   "id": "mgw-models",
+   "from": "mgw",
+   "to": "models",
+   "label": "provider key"
+  },
+  {
+   "id": "mcp-tools",
+   "from": "mcpgw",
+   "to": "tools",
+   "label": "per-call credential"
+  },
+  {
+   "id": "gw-hub",
+   "from": "mcpgw",
+   "to": "hub",
+   "label": "usage, audit",
+   "variant": "dashed"
+  },
+  {
+   "id": "term-agent",
+   "from": "term",
+   "to": "agent",
+   "label": "shared data volume only",
+   "variant": "dashed"
+  },
+  {
+   "id": "hub-job",
+   "from": "hub",
+   "to": "job",
+   "label": "submit + job grant",
+   "variant": "security"
+  },
+  {
+   "id": "job-s3",
+   "from": "job",
+   "to": "s3",
+   "label": "artifacts"
+  },
+  {
+   "id": "s3-hub",
+   "from": "s3",
+   "to": "hub",
+   "label": "result read",
+   "variant": "emphasis"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "Grant issuance",
+   "items": [
+    "Only the hub (Z1) issues turn tokens, job grants, offline and delegation grants",
+    "Gateways verify; agent, terminal and jobs only present them",
+    "Vault secrets never enter the pod"
+   ]
+  },
+  {
+   "dot": "emerald",
+   "title": "Result return path",
+   "items": [
+    "Job -> object store -> hub -> pod as a continuation turn",
+    "Pod -> hub -> browser or Mattermost as events",
+    "Nothing flows job -> pod or pod -> client directly"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "IdP check",
+   "items": [
+    "Before every background start, retry and continuation",
+    "Timeout defers; revoked or disabled cancels and revokes offline grants"
+   ]
+  }
+ ]
+}

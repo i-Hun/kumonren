@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Task board · Kumoren</title>
+<link rel="stylesheet" href="kumoren.css">
+</head>
+<body>
+<div class="app">
+<aside class="side">
+  <div class="logo">Kumoren<small>Example Co · v1.0</small></div>
+  <a href="02-home.html">Home</a>
+  <a href="03-chat.html">Chat</a>
+  <a href="06-agents.html">Agents</a>
+  <a href="09-board.html" class="on">Tasks</a>
+  <a href="13-memory.html">Memory</a>
+  <a href="15-knowledge.html">Knowledge</a>
+  <a href="16-skills.html">Skills</a>
+  <a href="17-mcp.html">Connections</a>
+  <h6>Team</h6>
+  <a href="07-team.html">Team settings</a>
+  <a href="14-steward.html">Steward queue</a>
+  <a href="18-quotas.html">Quotas &amp; cost</a>
+  <h6>Admin</h6>
+  <a href="20-admin-install.html">Install &amp; settings</a>
+  <a href="21-runtime-rollout.html">Runtime rollout</a>
+  <a href="19-audit.html">Audit</a>
+</aside>
+<main class="main">
+  <div class="crumb">ml-platform / Tasks</div>
+  <div class="top">
+    <h1>Task board</h1>
+    <div class="who">Ana Ivanova · ml-platform · member</div>
+  </div>
+  <div class="row" style="margin-bottom:12px">
+    <div class="inline">
+      <span class="badge b-brand">ml-platform</span>
+      <span class="badge">sprint 14</span>
+      <span class="muted">11 open · 4 agents working</span>
+    </div>
+    <div class="inline">
+      <a class="btn sm" href="#">Filter</a>
+      <a class="btn primary sm" href="#">New task</a>
+    </div>
+  </div>
+  <div class="board">
+    <div class="col">
+      <h4>Backlog · 3</h4>
+      <div class="task">
+        <b>#47 Add recall@10 to eval report</b>
+        <div class="note">Farah Khan · due 24 Dec</div>
+      </div>
+      <div class="task">
+        <b>#45 Cache catalog lookups</b>
+        <div class="note"><span class="avatar">MR</span>ml-review · due 27 Dec</div>
+      </div>
+      <div class="task">
+        <b>#44 Retire legacy indexer</b>
+        <div class="note">Ben Carter · due 31 Dec</div>
+      </div>
+    </div>
+    <div class="col">
+      <h4>Ready · 2</h4>
+      <div class="task">
+        <b>#43 Wire steward notification</b>
+        <div class="note">Chen Li · due 22 Dec</div>
+        <div class="note"><span class="badge b-warn">blocked by #41</span></div>
+      </div>
+      <div class="task">
+        <b>#46 Tune eval batch size</b>
+        <div class="note"><span class="avatar">SE</span>search-eval · due 23 Dec</div>
+      </div>
+    </div>
+    <div class="col">
+      <h4>In progress · 2</h4>
+      <div class="task">
+        <b>#42 Review recall change in MR !218</b>
+        <div class="note"><span class="avatar">AI</span>ana-agent · due today 18:00</div>
+        <div class="note"><span class="badge b-info">approval pending</span></div>
+        <a class="btn sm" href="10-task.html">Open</a>
+      </div>
+      <div class="task">
+        <b>#41 Rotate GitLab token</b>
+        <div class="note">Eli Moss · due 21 Dec</div>
+        <div class="bar"><i class="w" style="width:40%"></i></div>
+      </div>
+    </div>
+    <div class="col">
+      <h4>Review · 2</h4>
+      <div class="task">
+        <b>#39 Publish sql-review 1.4.0</b>
+        <div class="note"><span class="avatar">CL</span>Chen Li · due 21 Dec</div>
+        <div class="note"><span class="badge b-warn">eval gate 47/50</span></div>
+      </div>
+      <div class="task">
+        <b>#38 Update onboarding page</b>
+        <div class="note">Dara Novak · due 20 Dec</div>
+      </div>
+    </div>
+    <div class="col">
+      <h4>Done · 2</h4>
+      <div class="task">
+        <b>#37 Merge MR !214</b>
+        <div class="note"><span class="avatar">MR</span>ml-review · 18 Dec · <span class="badge b-ok">accepted</span></div>
+      </div>
+      <div class="task">
+        <b>#36 Export Q3 sales sample</b>
+        <div class="note"><span class="avatar">AI</span>ana-agent · 17 Dec</div>
+      </div>
+    </div>
+  </div>
+  <div class="state-strip">
+    <div class="card"><b>Loading</b>Loading workspace tasks and dependency edges…</div>
+    <div class="card"><b>Empty</b>No tasks in this board — create one or import from Jira.</div>
+    <div class="card"><b>Denied</b>403 — finance-ops tasks are hidden from ml-platform members.</div>
+    <div class="card"><b>Error</b>Task API unavailable — showing cached board from 09:36; drag actions disabled.</div>
+    <div class="card"><b>Recovery</b>#41 completed at 09:44; #43 unblocked automatically.</div>
+  </div>
+</main>
+</div>
+</body>
+</html>

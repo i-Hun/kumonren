@@ -4,6 +4,15 @@ Status: proposed (20 December 2026). Supersedes [ADR-0002](0002-language-gleam-o
 (Gleam) and [ADR-0010](0010-frontend-lustre.md) (Lustre). Comparison:
 [references.md, section 3](../references.md#3-hub-and-ui-stack-candidates).
 
+**Superseded in part by [ADR-0036](0036-web-ui-vue-nuxt-pinia.md) (UI), 20 December 2026.** The
+web UI is the separate SPA `kumoren-ui` on Vue 3, Nuxt and Pinia (owner decision). Everything below
+about Phoenix LiveView, JS hooks and the rejection of Vue/Nuxt and React is history. The backend part
+(Elixir hub, Phoenix for the API and channels, Ecto, Oban, `k8s`, `oidcc`) stays proposed and
+conditional on the slice, which is re-scoped to backend concerns: OIDC login, pod watch, token stream
+over the event channel, reconnect restoring state without re-sending an approval, and 5,000 log lines
+streaming. UI checks (diff view, 500-row table, rendering) move to the SPA test suite
+([chapter 17](../spec/17-web-ui.md#1711-testing)).
+
 ## Context
 The project owner doubted the Lustre frontend ("maybe I went too far; maybe
 plain Vue/Nuxt") and wants one language across the stack if possible. External

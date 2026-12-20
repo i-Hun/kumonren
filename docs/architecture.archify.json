@@ -21,7 +21,7 @@
       "id": "webui",
       "type": "frontend",
       "label": "Web UI",
-      "sublabel": "Phoenix LiveView, in the hub"
+      "sublabel": "kumoren-ui SPA (Vue/Nuxt)"
     },
     {
       "id": "channels",

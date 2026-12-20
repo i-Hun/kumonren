@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Model selection · Kumoren</title>
+<link rel="stylesheet" href="kumoren.css">
+</head>
+<body>
+<div class="app">
+<aside class="side">
+  <div class="logo">Kumoren<small>Example Co · v1.0</small></div>
+  <a href="02-home.html">Home</a>
+  <a href="03-chat.html" class="on">Chat</a>
+  <a href="06-agents.html">Agents</a>
+  <a href="09-board.html">Tasks</a>
+  <a href="13-memory.html">Memory</a>
+  <a href="15-knowledge.html">Knowledge</a>
+  <a href="16-skills.html">Skills</a>
+  <a href="17-mcp.html">Connections</a>
+  <h6>Team</h6>
+  <a href="07-team.html">Team settings</a>
+  <a href="14-steward.html">Steward queue</a>
+  <a href="18-quotas.html">Quotas &amp; cost</a>
+  <h6>Admin</h6>
+  <a href="20-admin-install.html">Install &amp; settings</a>
+  <a href="21-runtime-rollout.html">Runtime rollout</a>
+  <a href="19-audit.html">Audit</a>
+</aside>
+<main class="main">
+  <div class="crumb">ml-platform / Chat / Models</div>
+  <div class="top">
+    <h1>Choose a model</h1>
+    <div class="who">Ana Ivanova · ml-platform · member</div>
+  </div>
+  <div class="flash f-info"><b>No model selected — choose one to start.</b> Nothing is sent until you pick a model; there is no default, and no fallback happens silently.</div>
+  <div class="grid g12">
+    <div class="card">
+      <h2>Registered endpoints</h2>
+      <table>
+        <tr><th>Endpoint</th><th>Type</th><th>Registered by</th><th>Health</th></tr>
+        <tr><td class="mono">internal-vllm</td><td>OpenAI-compatible</td><td>operator</td><td><span class="badge b-ok">healthy</span> 09:40</td></tr>
+        <tr><td class="mono">partner-llm</td><td>OpenAI-compatible</td><td>operator</td><td><span class="badge b-ok">healthy</span> 09:40</td></tr>
+        <tr><td class="mono">openai-compatible-eu</td><td>OpenAI-compatible</td><td>operator</td><td><span class="badge b-warn">degraded</span> 09:38</td></tr>
+      </table>
+      <div class="note">Probes run every 60 s. Degraded means errors above 5% for five minutes; the endpoint stays selectable with a warning.</div>
+    </div>
+    <div class="card">
+      <h2>Models</h2>
+      <table>
+        <tr><th>Pick</th><th>Model</th><th>Endpoint</th><th>Tool calling</th><th>Streaming</th><th>Context</th><th>Price / 1M in · out</th></tr>
+        <tr><td><span class="badge">last used</span></td><td class="mono">qwen3-coder-480b</td><td class="mono">internal-vllm</td><td>✓</td><td>✓</td><td>128k</td><td class="num">$0.00 · $0.00</td></tr>
+        <tr><td><a class="btn sm" href="#">Choose</a></td><td class="mono">qwen3-32b</td><td class="mono">internal-vllm</td><td>✓</td><td>✓</td><td>32k</td><td class="num">$0.00 · $0.00</td></tr>
+        <tr><td><a class="btn sm" href="#">Choose</a></td><td class="mono">moonshot-v1-8k</td><td class="mono">partner-llm</td><td>✓</td><td>✗</td><td>8k</td><td class="num">$0.002 · $0.004</td></tr>
+        <tr><td><span class="badge">disabled</span></td><td class="mono">summarizer-mini</td><td class="mono">openai-compatible-eu</td><td>✗</td><td>✓</td><td>16k</td><td class="num">$0.001 · $0.002</td></tr>
+        <tr><td colspan="7" class="muted">✗ tool calling — incompatible with agents. This model cannot be selected for conversations; it remains available to the knowledge indexer.</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card dialog">
+      <h2>Switch confirmation</h2>
+      <p>Switch <span class="mono">qwen3-coder-480b</span> → <span class="mono">moonshot-v1-8k</span>?</p>
+      <div class="kv">
+        <div>Applies</div><div>from the next turn</div>
+        <div>Current turn</div><div>unaffected, keeps its turn token</div>
+        <div>Streaming</div><div><span class="badge b-warn">not supported</span> replies arrive at end</div>
+        <div>Cost</div><div>charged at $0.002 / $0.004 per 1M tokens</div>
+      </div>
+      <div class="inline" style="margin-top:10px">
+        <a class="btn primary" href="#">Confirm switch</a>
+        <a class="btn" href="#">Cancel</a>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Actual route of the last turn</h2>
+      <p class="mono">gateway → internal-vllm / qwen3-coder-480b</p>
+      <div class="kv">
+        <div>Turn</div><div>47 · 09:38</div>
+        <div>Requested</div><div class="mono">qwen3-coder-480b</div>
+        <div>Actual model</div><div class="mono">qwen3-coder-480b</div>
+        <div>Fallback</div><div>none</div>
+        <div>Latency</div><div>first token 1.1 s · total 6.8 s</div>
+        <div>Usage</div><div>4,812 in / 1,204 out · $0.031</div>
+      </div>
+      <div class="note">The gateway records the actual model and any fallback in the usage event; the audit log keeps the route for 400 days.</div>
+    </div>
+  </div>
+  <div class="state-strip">
+    <div class="card"><b>Loading</b>Probing three endpoints… capability probe for partner-llm still running.</div>
+    <div class="card"><b>Empty</b>No model selected — choose one to start. No default, no silent fallback.</div>
+    <div class="card"><b>Denied</b><span class="mono">openai-compatible-eu</span> requires finance-ops budget approval; your team has no route to it.</div>
+    <div class="card"><b>Error</b>internal-vllm returned 503 for 40 s — probe failed; the previous route is kept for the current turn.</div>
+    <div class="card"><b>Recovery</b>Probe recovered at 09:41; the gateway stops reporting degraded and selects normally again.</div>
+  </div>
+</main>
+</div>
+</body>
+</html>

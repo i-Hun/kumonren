@@ -46,5 +46,5 @@ processes on connected machines.
 - Orca: a desktop workbench for one developer's agents, not a team board.
 
 ## Consequences
-- About six tables and a LiveView board; squads (an agent routing work to
+- About six tables and a board screen in `kumoren-ui` ([ADR-0036](0036-web-ui-vue-nuxt-pinia.md)); squads (an agent routing work to
   agents) and custom workflows later.

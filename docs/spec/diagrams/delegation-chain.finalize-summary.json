@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "workflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/hun/repos/kumoren/docs/spec/diagrams/delegation-chain.archify.json",
+    "sha256": "3d93bf7a4cf2e43331d82e0f94c8cd0db07f17397855a3f5114f44c227a82f92",
+    "bytes": 4375
+  },
+  "artifact": {
+    "path": "/home/hun/repos/kumoren/docs/spec/diagrams/delegation-chain.html",
+    "sha256": "4895356148c02158e3a0637329d697f869d5fd22df485534424270584e15bf7c",
+    "bytes": 953499
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/hun/repos/kumoren/docs/spec/diagrams/delegation-chain.finalize.json",
+    "summaryReceipt": "/home/hun/repos/kumoren/docs/spec/diagrams/delegation-chain.finalize-summary.json",
+    "browserCheckReceipt": "/home/hun/repos/kumoren/docs/spec/diagrams/delegation-chain.browser-check.json"
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.3.4",
+    "availableVersion": "3.4.0",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.4.0",
+    "severity": "normal",
+    "summary": "Ships offline Direct Edit, four hand-drawn presets, Direction 1 icons, .pptx/.excalidraw export, Big-3 layout upgrades, and Kotlin/TS fixes.",
+    "checkedAt": "2026-12-19T15:52:04.863Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.4 → 3.4.0. A previous check at 2026-12-19T15:52:04.863Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.4.0. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 4011,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

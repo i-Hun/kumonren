@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Install &amp; settings · Kumoren</title>
+<link rel="stylesheet" href="kumoren.css">
+</head>
+<body>
+<div class="app">
+<aside class="side">
+  <div class="logo">Kumoren<small>Example Co · v1.0</small></div>
+  <a href="02-home.html">Home</a>
+  <a href="03-chat.html">Chat</a>
+  <a href="06-agents.html">Agents</a>
+  <a href="09-board.html">Tasks</a>
+  <a href="13-memory.html">Memory</a>
+  <a href="15-knowledge.html">Knowledge</a>
+  <a href="16-skills.html">Skills</a>
+  <a href="17-mcp.html">Connections</a>
+  <h6>Team</h6>
+  <a href="07-team.html">Team settings</a>
+  <a href="14-steward.html">Steward queue</a>
+  <a href="18-quotas.html">Quotas &amp; cost</a>
+  <h6>Admin</h6>
+  <a href="20-admin-install.html" class="on">Install &amp; settings</a>
+  <a href="21-runtime-rollout.html">Runtime rollout</a>
+  <a href="19-audit.html">Audit</a>
+</aside>
+<main class="main">
+  <div class="crumb">Admin / Install &amp; settings</div>
+  <div class="top">
+    <h1>Install &amp; settings</h1>
+    <div class="who">Eli Moss · ml-platform · admin</div>
+  </div>
+  <div class="grid g2">
+    <div class="card">
+      <div class="row"><h2>Preflight · external</h2><span class="badge b-err">1 failed</span></div>
+      <table>
+        <tr><th>Check</th><th>Result</th><th>Detail</th></tr>
+        <tr><td>IdP OIDC discovery</td><td><span class="badge b-ok">✓</span></td><td class="mono">idp.example.co · 42 ms</td></tr>
+        <tr><td>DNS</td><td><span class="badge b-ok">✓</span></td><td class="mono">kumoren.example.co → 10.20.4.11</td></tr>
+        <tr><td>S3 bucket</td><td><span class="badge b-ok">✓</span></td><td class="mono">s3://example-co-kumoren · write ok</td></tr>
+        <tr><td>PostgreSQL</td><td><span class="badge b-ok">✓</span></td><td class="mono">16.3 · pgvector 0.7.0</td></tr>
+        <tr><td>Model endpoint</td><td><span class="badge b-ok">✓</span></td><td class="mono">internal-vllm · 1.2 s probe</td></tr>
+        <tr><td>CA bundle</td><td><span class="badge b-err">✗</span></td><td>corporate CA missing from agent pod trust store — add <span class="mono">corp-ca</span> to <span class="mono">caBundle</span> and re-run preflight</td></tr>
+      </table>
+      <div class="note">Fix hint: <span class="mono">kumoren preflight --ca-bundle /etc/ssl/corp-ca.pem</span></div>
+    </div>
+    <div class="card">
+      <div class="row"><h2>Postflight · in-cluster</h2><span class="badge b-ok">2 passed · 1 skipped</span></div>
+      <table>
+        <tr><th>Check</th><th>Result</th><th>Detail</th></tr>
+        <tr><td>Probe PVC on StorageClass <span class="mono">fast-ssd</span></td><td><span class="badge b-ok">✓</span></td><td>1 GiB read/write · 0.9 s</td></tr>
+        <tr><td>Probe pod RuntimeClass <span class="mono">gvisor</span></td><td><span class="badge b-ok">✓</span></td><td>started · sandbox syscall test ok</td></tr>
+        <tr><td>Bundled Keycloak</td><td><span class="badge">skipped</span></td><td>customer IdP in use</td></tr>
+      </table>
+      <h3>Dependency readiness</h3>
+      <div class="kv">
+        <div>Hub</div><div><span class="badge b-ok">ready</span> 3/3 pods</div>
+        <div>Gateway</div><div><span class="badge b-ok">ready</span> 2/2</div>
+        <div>MCP hub</div><div><span class="badge b-ok">ready</span> 2/2</div>
+        <div>Oban</div><div><span class="badge b-ok">ready</span> queue empty</div>
+        <div>Object store</div><div><span class="badge b-ok">reachable</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="grid g21" style="margin-top:16px">
+    <div class="card">
+      <h2>Key settings</h2>
+      <table>
+        <tr><th>Key</th><th>Value</th><th>Source</th></tr>
+        <tr><td class="mono">backup.retention</td><td>30d</td><td class="mono">values.yaml</td></tr>
+        <tr><td class="mono">backup.schedule</td><td>0 2 * * * · WAL 5 min</td><td class="mono">values.yaml</td></tr>
+        <tr><td class="mono">session.max</td><td>24 h</td><td class="mono">values.yaml</td></tr>
+        <tr><td class="mono">telemetry.out</td><td>otlp · internal only</td><td class="mono">values.yaml</td></tr>
+        <tr><td class="mono">update_checks</td><td>off</td><td class="mono">values.yaml</td></tr>
+        <tr><td class="mono">runtime_image</td><td class="mono">hermes 0.9.3 / kumoren-runtime 1.0.2</td><td class="mono">chart 1.0.2</td></tr>
+      </table>
+      <div class="note">One chart and one set of images; no operator, no CRDs, namespace-scoped Role only.</div>
+    </div>
+    <div class="card">
+      <h2>Backup drill</h2>
+      <div class="flash f-ok" style="margin:0">Last test restore: <b>passed</b> · RPO 5 min · RTO 42 min · 19 Dec 02:14</div>
+      <div class="kv" style="margin-top:10px">
+        <div>Restored</div><div>hub DB 41 GiB · object store manifest</div>
+        <div>Target</div><div>restore namespace · isolated</div>
+        <div>Verified</div><div>login, turn, job, audit replay</div>
+      </div>
+      <div class="inline" style="margin-top:10px">
+        <a class="btn primary" href="#">Run test restore</a>
+        <a class="btn" href="#">Download report</a>
+      </div>
+      <div class="note">Test restore runs in an isolated namespace and never touches production.</div>
+    </div>
+  </div>
+  <div class="state-strip">
+    <div class="card"><b>Loading</b>Running postflight probes against the namespace…</div>
+    <div class="card"><b>Empty</b>Install not started — run preflight to see checks.</div>
+    <div class="card"><b>Denied</b>403 — preflight needs cluster admin rights on the namespace.</div>
+    <div class="card"><b>Error</b>CA bundle check failed; install paused before creating any pod.</div>
+    <div class="card"><b>Recovery</b>CA added at 09:58 and preflight passed; install resumed from the same step.</div>
+  </div>
+</main>
+</div>
+</body>
+</html>

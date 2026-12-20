@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "workflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/hun/repos/kumoren/docs/spec/diagrams/pilot-cutover.archify.json",
+    "sha256": "0c392d6bec3a3df0873272b46fa21ab0121fe63d488ba6c28bb11f9cde2d50af",
+    "bytes": 4636
+  },
+  "artifact": {
+    "path": "/home/hun/repos/kumoren/docs/spec/diagrams/pilot-cutover.html",
+    "sha256": "088efc56b3baa4918a9640f64f2da7bef6ed9d0b797b3b27b67cdbb1f468b129",
+    "bytes": 956008
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/hun/repos/kumoren/docs/spec/diagrams/pilot-cutover.finalize.json",
+    "summaryReceipt": "/home/hun/repos/kumoren/docs/spec/diagrams/pilot-cutover.finalize-summary.json",
+    "browserCheckReceipt": "/home/hun/repos/kumoren/docs/spec/diagrams/pilot-cutover.browser-check.json"
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.3.4",
+    "availableVersion": "3.4.0",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.4.0",
+    "severity": "normal",
+    "summary": "Ships offline Direct Edit, four hand-drawn presets, Direction 1 icons, .pptx/.excalidraw export, Big-3 layout upgrades, and Kotlin/TS fixes.",
+    "checkedAt": "2026-12-19T15:52:04.863Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.4 → 3.4.0. A previous check at 2026-12-19T15:52:04.863Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.4.0. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 4639,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

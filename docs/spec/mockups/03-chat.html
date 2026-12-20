@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chat · Kumoren</title>
+<link rel="stylesheet" href="kumoren.css">
+</head>
+<body>
+<div class="app">
+<aside class="side">
+  <div class="logo">Kumoren<small>Example Co · v1.0</small></div>
+  <a href="02-home.html">Home</a>
+  <a href="03-chat.html" class="on">Chat</a>
+  <a href="06-agents.html">Agents</a>
+  <a href="09-board.html">Tasks</a>
+  <a href="13-memory.html">Memory</a>
+  <a href="15-knowledge.html">Knowledge</a>
+  <a href="16-skills.html">Skills</a>
+  <a href="17-mcp.html">Connections</a>
+  <h6>Team</h6>
+  <a href="07-team.html">Team settings</a>
+  <a href="14-steward.html">Steward queue</a>
+  <a href="18-quotas.html">Quotas &amp; cost</a>
+  <h6>Admin</h6>
+  <a href="20-admin-install.html">Install &amp; settings</a>
+  <a href="21-runtime-rollout.html">Runtime rollout</a>
+  <a href="19-audit.html">Audit</a>
+</aside>
+<main class="main">
+  <div class="crumb">ml-platform / Chat / Turn 48</div>
+  <div class="top">
+    <h1>Chat with ana-agent</h1>
+    <div class="who">Ana Ivanova · ml-platform · member</div>
+  </div>
+  <div class="flash f-info">Reconnecting… your pending approval is kept. Reconnect attempt 2 of 5 · next in 3 s.</div>
+  <div class="flash f-warn">Model busy (429). Retrying in 8 s — not switching models. Route stays gateway → internal-vllm.</div>
+  <div class="grid g21">
+    <div class="card">
+      <div class="row">
+        <h2>Conversation</h2>
+        <a class="btn danger sm" href="#">Stop</a>
+      </div>
+      <div class="msg user">
+        <div class="note">Ana Ivanova · 09:38</div>
+        Check MR !218 in search-quality and tell me whether the recall change is safe. Project the cost first.
+      </div>
+      <div class="msg agent">
+        <div class="note">ana-agent · 09:38 · turn 47</div>
+        I will inspect the diff, run the test suite, then read the recall evaluation. Attaching the export you mentioned.
+        <div class="inline"><span class="chip">sales_q3.csv 1.2 MB</span><span class="muted">from /work/sales_q3.csv</span></div>
+      </div>
+      <div class="tool">
+        <div class="row"><span><b>terminal</b> · <span class="mono">pytest -q</span></span><span class="badge b-ok">finished · 4.2 s</span></div>
+        <div class="mono">212 passed, 3 skipped in 4.18s · exit 0</div>
+      </div>
+      <div class="tool">
+        <div class="row"><span><b>mcp.gitlab.list_merge_requests</b></span><span class="badge b-info">running · 2.1 s</span></div>
+        <div class="mono">project search-quality · state opened · per_page 20</div>
+        <div class="bar" style="margin-top:6px"><i style="width:46%"></i></div>
+      </div>
+      <div class="msg agent">
+        <div class="note">ana-agent · 09:41 · streaming</div>
+        The recall change only touches the ranking stage; the suite is green. I am waiting for the GitLab call to confirm the merged diff before I give a recommendation<span class="cursor">▍</span>
+      </div>
+      <div class="sep"></div>
+      <div class="row">
+        <input placeholder="Reply to ana-agent…" value="Also check the evaluation report for v4.">
+        <a class="btn primary" href="#">Send</a>
+      </div>
+      <div class="note mono">model qwen3-coder-480b via gateway · 4,812 in / 1,204 out · $0.031 · reserved $0.20</div>
+    </div>
+    <div class="card">
+      <h2>Turn 48 details</h2>
+      <div class="kv">
+        <div>Agent</div><div>ana-agent <span class="badge">Awake</span></div>
+        <div>Chain</div><div class="mono">chain_7f3a</div>
+        <div>Turn token</div><div class="mono">tt_48a1…c7</div>
+        <div>Deadline</div><div>10:31 · 00:42 left</div>
+        <div>Approval</div><div>pending · write dbt_prod.orders</div>
+      </div>
+      <div class="sep"></div>
+      <h3>Retry policy</h3>
+      <p class="note">429 does not switch models. The retry keeps the same route and reports the wait in the banner.</p>
+      <a class="btn sm" href="04-model-select.html">Model route</a>
+      <a class="btn sm" href="05-approval.html">Open approval</a>
+    </div>
+  </div>
+  <div class="state-strip">
+    <div class="card"><b>Loading</b>Waiting for the first token from internal-vllm… 2.4 s elapsed.</div>
+    <div class="card"><b>Empty</b>No messages in this conversation — start with a task or attach a file.</div>
+    <div class="card"><b>Denied</b>Tool <span class="mono">mcp.gitlab.merge_request_writes</span> needs a grant; request access from the ml-platform steward.</div>
+    <div class="card"><b>Error</b>Runtime unreachable — agent pod restarted. The pending approval is kept; retry after wake.</div>
+    <div class="card"><b>Recovery</b>Retry succeeded after 8 s: response resumed from checkpoint, no duplicate tool calls.</div>
+  </div>
+</main>
+</div>
+</body>
+</html>

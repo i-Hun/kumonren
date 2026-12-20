@@ -1,0 +1,242 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "Delegation chain: rights narrow at every hop, the caller pays",
+  "output": "delegation-chain.html",
+  "quality_profile": "showcase",
+  "locale": "en"
+ },
+ "lanes": [
+  {
+   "id": "human",
+   "label": "Caller (human principal)"
+  },
+  {
+   "id": "agents",
+   "label": "Agents (depth 0 -> 2)"
+  },
+  {
+   "id": "hub",
+   "label": "Hub: Authorizer, quota, audit"
+  },
+  {
+   "id": "deny",
+   "label": "Denials",
+   "variant": "exception"
+  }
+ ],
+ "phases": [
+  {
+   "id": "p0",
+   "label": "Depth 0",
+   "fromCol": 0,
+   "toCol": 0
+  },
+  {
+   "id": "p1",
+   "label": "Edge 1",
+   "fromCol": 1,
+   "toCol": 2,
+   "variant": "emphasis"
+  },
+  {
+   "id": "p2",
+   "label": "Edge 2",
+   "fromCol": 3,
+   "toCol": 4,
+   "variant": "emphasis"
+  },
+  {
+   "id": "p3",
+   "label": "Edge 3",
+   "fromCol": 5,
+   "toCol": 5,
+   "variant": "security"
+  }
+ ],
+ "mainPath": [
+  "user",
+  "pa",
+  "hop1",
+  "ta",
+  "hop2",
+  "sa"
+ ],
+ "nodes": [
+  {
+   "id": "user",
+   "lane": "human",
+   "col": 0,
+   "type": "external",
+   "label": "User U",
+   "sublabel": "rights R(U), payer",
+   "tag": "IdP status checked"
+  },
+  {
+   "id": "pa",
+   "lane": "agents",
+   "col": 0,
+   "type": "backend",
+   "label": "Personal agent A",
+   "sublabel": "depth 0, root",
+   "tag": "chain_id issued"
+  },
+  {
+   "id": "hop1",
+   "lane": "hub",
+   "col": 1,
+   "type": "security",
+   "label": "Hop 1 check",
+   "sublabel": "R(U) ∩ R(A) ∩ R(B)",
+   "tag": "rows, tools, memory, audience"
+  },
+  {
+   "id": "ta",
+   "lane": "agents",
+   "col": 2,
+   "type": "backend",
+   "label": "Team agent B",
+   "sublabel": "depth 1, new turn token"
+  },
+  {
+   "id": "hop2",
+   "lane": "hub",
+   "col": 3,
+   "type": "security",
+   "label": "Hop 2 check",
+   "sublabel": "R(U) ∩ R1 ∩ R(C)",
+   "tag": "never wider than R1"
+  },
+  {
+   "id": "sa",
+   "lane": "agents",
+   "col": 4,
+   "type": "backend",
+   "label": "Service agent C",
+   "sublabel": "depth 2, max depth",
+   "tag": "service key never widens"
+  },
+  {
+   "id": "quota",
+   "lane": "hub",
+   "col": 4,
+   "type": "database",
+   "label": "Quota + audit",
+   "sublabel": "charged to U; chain, parent, call ids"
+  },
+  {
+   "id": "d3",
+   "lane": "deny",
+   "col": 5,
+   "type": "security",
+   "label": "Third edge denied",
+   "sublabel": "depth_exceeded"
+  },
+  {
+   "id": "dcycle",
+   "lane": "deny",
+   "col": 3,
+   "type": "security",
+   "label": "Cycle or personal target",
+   "sublabel": "delegation_denied"
+  },
+  {
+   "id": "dnarrow",
+   "lane": "deny",
+   "col": 1,
+   "type": "security",
+   "label": "Cannot narrow",
+   "sublabel": "deny, never widen"
+  }
+ ],
+ "edges": [
+  {
+   "id": "e-ask",
+   "from": "user",
+   "to": "pa",
+   "label": "turn",
+   "variant": "default"
+  },
+  {
+   "id": "e-call1",
+   "from": "pa",
+   "to": "hop1",
+   "label": "pending_call",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e-grant1",
+   "from": "hop1",
+   "to": "ta",
+   "label": "rights R1",
+   "variant": "security"
+  },
+  {
+   "id": "e-call2",
+   "from": "ta",
+   "to": "hop2",
+   "label": "pending_call",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e-grant2",
+   "from": "hop2",
+   "to": "sa",
+   "label": "rights R2",
+   "variant": "security"
+  },
+  {
+   "id": "e-third",
+   "from": "sa",
+   "to": "d3",
+   "label": "call D?",
+   "variant": "security",
+   "role": "error"
+  },
+  {
+   "id": "e-cyc",
+   "from": "hop2",
+   "to": "dcycle",
+   "label": "A or B again",
+   "variant": "security",
+   "role": "error"
+  },
+  {
+   "id": "e-nar",
+   "from": "hop1",
+   "to": "dnarrow",
+   "label": "resource not narrowable",
+   "variant": "security",
+   "role": "error"
+  },
+  {
+   "id": "e-bill",
+   "from": "hop2",
+   "to": "quota",
+   "label": "reserve",
+   "variant": "dashed",
+   "role": "async"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "rose",
+   "title": "Rights at each hop",
+   "items": [
+    "R1 = R(U) ∩ R(A) ∩ R(B); R2 = R(U) ∩ R1 ∩ R(C)",
+    "Intersected for data rows, tools, memory banks and answer audience",
+    "Results return C -> B -> A within audience R2 then R1"
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "Limits",
+   "items": [
+    "Synchronous call through the hub, team or service targets only",
+    "Max 2 edges; one agent at most once per chain; busy target gets target_busy",
+    "Deadline, cancellation, taint and total budget inherited"
+   ]
+  }
+ ]
+}

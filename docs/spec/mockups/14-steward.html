@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Steward queue · Kumoren</title>
+<link rel="stylesheet" href="kumoren.css">
+</head>
+<body>
+<div class="app">
+<aside class="side">
+  <div class="logo">Kumoren<small>Example Co · v1.0</small></div>
+  <a href="02-home.html">Home</a>
+  <a href="03-chat.html">Chat</a>
+  <a href="06-agents.html">Agents</a>
+  <a href="09-board.html">Tasks</a>
+  <a href="13-memory.html">Memory</a>
+  <a href="15-knowledge.html">Knowledge</a>
+  <a href="16-skills.html">Skills</a>
+  <a href="17-mcp.html">Connections</a>
+  <h6>Team</h6>
+  <a href="07-team.html">Team settings</a>
+  <a href="14-steward.html" class="on">Steward queue</a>
+  <a href="18-quotas.html">Quotas &amp; cost</a>
+  <h6>Admin</h6>
+  <a href="20-admin-install.html">Install &amp; settings</a>
+  <a href="21-runtime-rollout.html">Runtime rollout</a>
+  <a href="19-audit.html">Audit</a>
+</aside>
+<main class="main">
+  <div class="crumb">ml-platform / Steward queue</div>
+  <div class="top">
+    <h1>Steward queue · ml-platform</h1>
+    <div class="who">Dara Novak · ml-platform · steward</div>
+  </div>
+  <div class="grid g12">
+    <div class="card">
+      <h2>Proposals · 7</h2>
+      <div class="stack">
+        <div class="task" style="border-color:var(--brand)">
+          <div class="row"><b>fact · ranking labels</b><span class="badge b-warn">rebased needed</span></div>
+          <div class="note">Ana Ivanova · 20 Dec 10:02 · selected</div>
+        </div>
+        <div class="task">
+          <div class="row"><b>fact · dashboard owner</b><span class="badge b-info">new</span></div>
+          <div class="note">Ana Ivanova · 20 Dec 09:47</div>
+        </div>
+        <div class="task">
+          <div class="row"><b>knowledge snippet</b><span class="badge b-info">new</span></div>
+          <div class="note">Farah Khan · 20 Dec 09:31</div>
+        </div>
+        <div class="task">
+          <div class="row"><b>managed grant</b><span class="badge">review</span></div>
+          <div class="note">Ana Ivanova · 19 Dec 16:12 · Always sql write</div>
+        </div>
+        <div class="task">
+          <div class="row"><b>fact · warehouse policy</b><span class="badge">review</span></div>
+          <div class="note">Ben Carter · 19 Dec 14:03</div>
+        </div>
+      </div>
+      <div class="note">Queue order: staleness, then age. Only published proposals enter the team bank.</div>
+    </div>
+    <div class="card">
+      <div class="row">
+        <h2>Selected · ranking labels fact</h2>
+        <span class="badge b-warn">based on v3, current v4 — rebase needed</span>
+      </div>
+      <div class="kv">
+        <div>Proposal</div><div class="mono">prop_44d9</div>
+        <div>Proposer</div><div>Ana Ivanova · personal bank u:ana</div>
+        <div>Target</div><div>team memory t:ml-platform · version 5</div>
+        <div>Value</div><div>“Ranking evaluation uses v4 labels as the canonical set.”</div>
+      </div>
+      <div class="flash f-warn">The source changed after this proposal was written. Rebase onto v4 before publishing; publishing v5 as-is would restore stale guidance.</div>
+      <h3>Diff of versions</h3>
+      <div class="diff mono">
+        <div class="muted">@@ fact / ranking-labels v4 → v5 @@</div>
+        <div><del>- Ranking evaluation uses v3 labels (frozen 4 Dec).</del></div>
+        <div><ins>+ Ranking evaluation uses v4 labels as the canonical set.</ins></div>
+        <div><ins>+ v3 labels are retained for audit only; do not compare across them.</ins></div>
+        <div class="muted">&nbsp;  sources: eval-labels v4, MR !218</div>
+      </div>
+      <h3>Source ACL vs target team ACL</h3>
+      <table>
+        <tr><th>Side</th><th>Who can read</th><th>Agents</th></tr>
+        <tr><td>Source · u:ana</td><td>Ana Ivanova only</td><td>ana-agent only</td></tr>
+        <tr><td>Target · t:ml-platform</td><td>ml-platform members</td><td>ml-review, data-catalog</td></tr>
+      </table>
+      <div class="note">Publishing widens read access from one person to the team; the proposal cannot carry the source ACL with it.</div>
+      <label>Reject reason</label>
+      <textarea rows="2">Rebase on v4 and add the audit-only note before publishing.</textarea>
+      <div class="inline">
+        <a class="btn primary" href="#">Publish v5</a>
+        <a class="btn danger" href="#">Reject with reason</a>
+      </div>
+    </div>
+  </div>
+  <div class="state-strip">
+    <div class="card"><b>Loading</b>Rebasing proposal against current v4…</div>
+    <div class="card"><b>Empty</b>No proposals waiting — the ml-platform queue is clear.</div>
+    <div class="card"><b>Denied</b>403 — only Dara Novak, the team steward, can publish. You may propose.</div>
+    <div class="card"><b>Error</b>Publish failed — version conflict v4 changed during review; nothing was written.</div>
+    <div class="card"><b>Recovery</b>Proposal rebased to v4 at 10:09; publish retry is ready.</div>
+  </div>
+</main>
+</div>
+</body>
+</html>

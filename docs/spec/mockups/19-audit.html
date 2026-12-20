@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Audit · Kumoren</title>
+<link rel="stylesheet" href="kumoren.css">
+</head>
+<body>
+<div class="app">
+<aside class="side">
+  <div class="logo">Kumoren<small>Example Co · v1.0</small></div>
+  <a href="02-home.html">Home</a>
+  <a href="03-chat.html">Chat</a>
+  <a href="06-agents.html">Agents</a>
+  <a href="09-board.html">Tasks</a>
+  <a href="13-memory.html">Memory</a>
+  <a href="15-knowledge.html">Knowledge</a>
+  <a href="16-skills.html">Skills</a>
+  <a href="17-mcp.html">Connections</a>
+  <h6>Team</h6>
+  <a href="07-team.html">Team settings</a>
+  <a href="14-steward.html">Steward queue</a>
+  <a href="18-quotas.html">Quotas &amp; cost</a>
+  <h6>Admin</h6>
+  <a href="20-admin-install.html">Install &amp; settings</a>
+  <a href="21-runtime-rollout.html">Runtime rollout</a>
+  <a href="19-audit.html" class="on">Audit</a>
+</aside>
+<main class="main">
+  <div class="crumb">Admin / Audit</div>
+  <div class="top">
+    <h1>Audit log</h1>
+    <div class="who">Dara Novak · ml-platform · auditor</div>
+  </div>
+  <div class="flash f-warn"><b>Break-glass session active</b> — reason required, logged. Session <span class="mono">bg_2f11</span>, expires 11:15, actor Dara Novak.</div>
+  <div class="grid g21">
+    <div class="card">
+      <h2>Search</h2>
+      <div class="grid g4">
+        <div><label>chain_id</label><input value="chain_7f3a"></div>
+        <div><label>Actor</label><input value="ana"></div>
+        <div><label>Decision</label><select><option>allow</option><option>deny</option><option>all</option></select></div>
+        <div><label>From</label><input value="2026-12-20 09:00"></div>
+      </div>
+      <div class="inline" style="margin-top:10px">
+        <a class="btn primary" href="#">Search</a>
+        <a class="btn" href="#">Reset</a>
+        <a class="btn" href="#">Export</a>
+      </div>
+      <table style="margin-top:12px">
+        <tr><th>Time</th><th>Chain</th><th>Actor</th><th>Action</th><th>Decision · rule</th><th>Fields</th></tr>
+        <tr><td>10:14</td><td class="mono">chain_7f3a</td><td class="mono">a****@example.co</td><td>approval.op_9c1e</td><td><span class="badge b-ok">allow</span> <span class="mono">approval.human</span></td><td class="mono">rows=**** · sql=****</td></tr>
+        <tr><td>09:42</td><td class="mono">chain_7f3a</td><td class="mono">a****@example.co</td><td>mcp.gitlab.list_merge_requests</td><td><span class="badge b-ok">allow</span> <span class="mono">tool.read</span></td><td class="mono">project=**** · token=****</td></tr>
+        <tr><td>09:41</td><td class="mono">chain_7f3a</td><td class="mono">a****@example.co</td><td>terminal · pytest -q</td><td><span class="badge b-ok">allow</span> <span class="mono">sandbox.inline</span></td><td class="mono">cmd=****</td></tr>
+        <tr><td>09:40</td><td class="mono">chain_7f3a</td><td class="mono">ml-review</td><td>delegate · search-eval</td><td><span class="badge b-err">deny</span> <span class="mono">delegation.depth</span></td><td class="mono">target=****</td></tr>
+        <tr><td>09:38</td><td class="mono">chain_7f3a</td><td class="mono">ana-agent</td><td>model.call</td><td><span class="badge b-ok">allow</span> <span class="mono">model.policy</span></td><td class="mono">prompt=**** · route=****</td></tr>
+        <tr><td>09:37</td><td class="mono">chain_7f3a</td><td class="mono">a****@example.co</td><td>mcp.sql.execute_write</td><td><span class="badge b-err">deny</span> <span class="mono">approval.required</span></td><td class="mono">sql=**** · rows=****</td></tr>
+      </table>
+      <div class="note">Rows 6 of 128 · masked at read time; an export uses the same masking and records the export in the audit stream.</div>
+    </div>
+    <div class="stack">
+      <div class="card">
+        <h2>Session</h2>
+        <div class="kv">
+          <div>Mode</div><div><span class="badge b-warn">break-glass</span></div>
+          <div>Reason</div><div>“Quarterly access review, ticket SEC-114”</div>
+          <div>Approver</div><div>Chen Li</div>
+          <div>Started</div><div>10:02</div>
+          <div>Expires</div><div>11:15</div>
+        </div>
+        <div class="note">Every query and export in this session is logged with the reason; the session cannot see credentials.</div>
+        <a class="btn sm" href="#">End session</a>
+      </div>
+      <div class="card">
+        <h2>Retention</h2>
+        <div class="kv">
+          <div>Audit stream</div><div>400 days · append-only</div>
+          <div>Content</div><div>none · IDs and hashes only</div>
+          <div>Export</div><div>JSONL, signed</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="state-strip">
+    <div class="card"><b>Loading</b>Querying the audit stream for chain_7f3a…</div>
+    <div class="card"><b>Empty</b>No events match actor “ana” and decision “deny” in this window.</div>
+    <div class="card"><b>Denied</b>403 — chain detail belongs to another team; only its auditor or admin can read it.</div>
+    <div class="card"><b>Error</b>Audit stream lag 4 min — results may be incomplete; shown watermark 09:45.</div>
+    <div class="card"><b>Recovery</b>Break-glass ended at 11:15; the session closed and its reason is retained in the log.</div>
+  </div>
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,612 @@
+# 7. Team agents, delegation and tasks
+
+**Purpose.** This chapter specifies the agents that are not personal (team agents and service
+agents), the only way one agent may call another in v1 (a synchronous delegated call through the
+hub), the audit of delegation chains, the task board on which people and agents share work, the
+return of a result for rework, and the Mattermost integration (threads, the bot, approvals). It
+closes review blocker **B02**: in v1 a delegated call never widens rights, never changes the payer
+and never outlives the call. Everything here is binding for the hub, `kumoren-runtime`, the
+gateways and the channel adapter.
+
+## 7.1 Building blocks and provenance
+
+| Building block | Provenance | What we take / write |
+|---|---|---|
+| Hermes Agent | adopt+extend — https://github.com/NousResearch/hermes-agent | the agent loop of every agent kind; extended by a `kumoren-runtime` plugin that registers the `ask_agent` and `tasks.*` tools |
+| Assignment model: people and agents as assignees on one board, runs, review | idea — https://github.com/multica-ai/multica | the model only; no code or UI (licence conditions, [ADR-0017](../adr/0017-task-workspace.md)). Multica's model does **not** supply any delegation guarantee; the B02 contract below is ours |
+| Restricted agent-to-agent call (`ask_agent`) | idea — https://github.com/TelegramMessenger/Dictator/blob/main/docs/architecture.md | the idea that an agent may ask another agent only through a mediator that applies policy; our code |
+| Delegation chain, rights intersection, payer rule, chain audit | own, no reference | hub module `Kumoren.Delegation` |
+| Task workspace (board, task, run, review) | own, no reference | hub module `Kumoren.Tasks` and the `tasks` MCP server |
+| Mattermost REST API v4, WebSocket events, interactive message buttons, slash commands | adopt — https://developers.mattermost.com/api-documentation/ | used unmodified as an external interface; the company runs Mattermost |
+| Channel adapter for Mattermost | own, no reference | hub module `Kumoren.Channels.Mattermost` |
+| Oban (durable jobs for outbound posts, call deadlines) | adopt — https://github.com/oban-bg/oban | as in the rest of the hub |
+| `kumoren-ui` on Vue 3, Nuxt, Pinia, Nuxt UI (agents, team, chain, board and task screens) | Vue — adopt — https://github.com/vuejs/core; Nuxt — adopt — https://github.com/nuxt/nuxt; Pinia — adopt — https://github.com/vuejs/pinia; Nuxt UI — adopt — https://github.com/nuxt/ui | [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md), [chapter 17](17-web-ui.md) |
+
+Rejected platforms and their comparison are in [references.md](../references.md); they are not
+repeated here.
+
+## 7.2 Agent kinds
+
+Every agent is a row in `agents` and has at most one agent pod at a time
+([chapter 6](06-hermes-lifecycle.md)). The three kinds differ in who may talk to them, whose
+rights they use, and who pays.
+
+| Property | Personal agent | Team agent | Service agent |
+|---|---|---|---|
+| Belongs to | one user | one team | one team |
+| Accountable owner | the user | a team admin named on the agent | a human named on the agent (B01: owner revoked → agent `suspended` until a new owner is assigned) |
+| Who may start a conversation | the user only | members of the team and principals the team admin grants `agent.call` | nobody interactively by default; schedules, webhooks, task runs and delegated calls |
+| Principal of a turn | the user | the human who sent the input (or who started the run) | the human caller for a delegated call or a run started by a human; the service principal (`act.kind = service_agent`) for its own schedules and webhooks |
+| Rights of a turn | the user's current rights ∩ agent profile | caller's current rights ∩ agent profile | as row above; for its own schedules: service principal grants ∩ owner's current rights |
+| Memory banks | `u:` of the user, `t:` of the user's teams (read), `o:`/`o-pages` | `ta:` keyed by caller context, `t:` of its team (read), `o-pages` | same as team agent |
+| May be a delegation **target** | **no** | yes | yes |
+| May be a delegation **caller** | yes | yes | yes |
+| Pays for turns | the user | the human principal of the turn | the human principal; the team budget for the service principal's own runs |
+| Shown in Mattermost | DM with the bot only | DM, bound channels, mentions | task and schedule notifications; not addressable by mention unless the team admin enables it |
+
+Rules common to team and service agents:
+
+1. **No standing credentials that widen access.** A team or service agent may use a team
+   credential stored in the vault (team service account of an MCP server) only for a tool whose
+   resource selector can be narrowed to the turn's effective rights (7.4.3). If narrowing is not
+   possible, the tool is not available in that turn. A service key never widens access.
+2. **One turn at a time per agent** ([chapter 4](04-planes-and-contracts.md#452-rules)). Inputs
+   from several members queue in the agent's mailbox with per-principal fairness (round robin by
+   principal, at most `agent.queue_max_per_principal`, default 3, waiting inputs per principal).
+3. **Sessions are per conversation.** A team agent keeps one Hermes session per conversation
+   (web chat, Mattermost thread, task run or delegated call); it never mixes the history of two
+   principals in one session. Private working state lives in `ta:` keyed by the caller context and
+   is never served to another user ([chapter 8](08-memory-and-knowledge.md)).
+4. **Profile changes apply between turns.** A changed profile (prompt, skills, tools, delegation
+   policy) is versioned; the running turn finishes with the version it started with.
+
+### 7.2.1 Agent record
+
+| Field | Type | Meaning |
+|---|---|---|
+| `agent_id` | `agt_…` | identifier |
+| `kind` | `personal`, `team`, `service` | |
+| `team_id` | `team_…` or null | null for personal |
+| `owner_principal` | principal | accountable human |
+| `name`, `description` | strings | `description` is what other agents see when they choose a delegation target |
+| `profile_version` | integer | prompt, skills, tool profile, model policy |
+| `runtime_pin` | digest or null | team pin, [chapter 6](06-hermes-lifecycle.md#68-runtime-rollout) |
+| `delegation` | object, 7.4.6 | who may call it, whom it may call, limits |
+| `budget` | `{soft, hard, alert_at}` per month | for team and service principal runs |
+| `state` | lifecycle state of chapter 6 plus `suspended`, `disabled` | |
+| `version` | integer | optimistic concurrency for edits (`expected_version`) |
+
+## 7.3 Screens: agents and team settings
+
+![Agents list](mockups/06-agents.png)
+
+**Screen 06 — Agents.** *Role:* every signed-in user sees the agents they may use; team admins see
+all agents of their teams; platform admins see all agents with runtime details. *Shows:* name,
+kind (personal, team, service), owner, lifecycle state (sleeping, waking, awake, working, error,
+suspended), Hermes and runtime versions, last turn time, monthly cost; filters by kind, state and
+team. *Actions:* open chat, wake, open delegation chains of the agent, open runtime rollout
+(admins), assign a new owner to a suspended service agent (team admin). *API calls:*
+`GET /api/v1/agents?team_id=&kind=&state=&after=` (list),
+`GET /api/v1/agents/{agent_id}/runtime` (state and versions, [chapter 6](06-hermes-lifecycle.md#673-lifecycle-endpoints)),
+`POST /api/v1/agents/{agent_id}:wake`,
+`PUT /api/v1/agents/{agent_id}/owner` with `expected_version`,
+`GET /api/v1/delegation/chains?agent_id=` (link to screen 08). Live state arrives on the UI
+event socket (topic `team:{id}`, [chapter 17](17-web-ui.md#175-event-stream)); a reconnect re-reads the list, it does not replay stale events. *States:* **loading** —
+skeleton rows, filter bar active; **empty** — "no agents match the filters" with a clear-filters
+action; **error/denied** — a member trying to change an owner gets `403 forbidden` with the role
+that may do it, and the table stays readable; a registry read failure shows the last list with its
+timestamp and disables actions; **recovery** — after a new owner is assigned, the suspended agent
+returns to `asleep` and the next message wakes it; the audit event id is shown.
+
+![Team and service agent settings](mockups/07-team.png)
+
+**Screen 07 — Team and service agent settings.** *Role:* team admin edits; members and the
+steward read. *Shows:* team owner, members (read from IdP groups; an admin cannot add membership,
+only roles inside the team such as steward), the single steward
+([chapter 8](08-memory-and-knowledge.md)), agent profile (prompt summary, pinned skills), allowed
+tools with scope and approval requirement, data scopes (memory banks, knowledge spaces, object
+prefixes), delegation policy (who may call, allowed targets, maximum depth shown as the platform
+constant 2, "no personal agents" shown as fixed), monthly budget (soft limit, hard limit, alert
+threshold). *Actions:* change owner, assign steward, pin or unpin skills, change tool scopes and
+approval mode, edit delegation policy, edit budget, save or discard. *API calls:*
+`GET /api/v1/teams/{team_id}` (members, roles, steward),
+`GET /api/v1/agents/{agent_id}/profile`,
+`PUT /api/v1/agents/{agent_id}/profile` (`expected_version`, `Idempotency-Key`),
+`PUT /api/v1/agents/{agent_id}/delegation-policy`,
+`PUT /api/v1/teams/{team_id}/budget`,
+`PUT /api/v1/teams/{team_id}/steward`. Every save goes through the `Authorizer` and the
+epoch-checked mutation path ([chapter 4](04-planes-and-contracts.md#412-epoch-checked-mutations)).
+*States:* **loading** — "reading group members and budget"; **empty** — the IdP group has no
+members (last sync time shown; the agent is usable by nobody until the group has members);
+**error/denied** — a member sees fields read-only and `403` on save; a failure of the budget
+service keeps the previous limits active and says so; a concurrent edit returns
+`version_conflict` and shows the other change; **recovery** — a retried save applies once
+(same `Idempotency-Key`) and shows the audit event id.
+
+## 7.4 Synchronous delegation (closes B02)
+
+[ADR-0023](../adr/0023-synchronous-delegation-v1.md) records the decision. The previous wording
+(team agents acting with their own credentials and budget for anyone who calls them, and
+agent-to-agent calls deferred) is withdrawn for v1.
+
+![Delegation chain](diagrams/delegation-chain.png)
+
+### 7.4.1 Shape of a call
+
+A **delegated call** is a request from a running turn of agent A (the caller) to agent B (the
+target) to answer one question or perform one bounded piece of work, mediated by the hub, with
+exactly one outcome delivered back to A within a deadline. It is synchronous in the sense that
+matters for safety:
+
+- the caller's tool call does not complete until the outcome arrives; the caller's Hermes session
+  does nothing else in the meantime;
+- the target works only inside the call: when the outcome is delivered (answer, denial, error,
+  expiry or cancellation), the target's turn for this call has ended and nothing it started
+  continues;
+- no callback, subscription or later message from the target to the caller exists.
+
+Mechanically the wait does not hold a pod or a token. The caller's tool call `ask_agent` makes
+`kumoren-runtime` create a `pending_call` checkpoint (`POST /v1/turns/{turn_id}/checkpoints`,
+[chapter 4](04-planes-and-contracts.md#451-endpoints)); the caller's turn ends `paused`; the
+outcome is delivered as the tool result in a continuation turn
+([chapter 6](06-hermes-lifecycle.md#67-resume-api)). Calls that finish quickly usually find the
+caller still awake; the user sees one continuous answer with a "waiting for ml-review" block.
+
+### 7.4.2 Chain, depth and identifiers
+
+| Term | Definition |
+|---|---|
+| chain | all calls that descend from one root turn; `chain_id` (`chn_…`) is minted at the first call |
+| root | the turn that made the first call; depth 0 |
+| call | one edge; `call_id` (`cal_…`), `parent_call_id` (null for the first edge), `depth` = depth of the caller + 1 |
+| original caller | the human principal of the root turn (or the service principal if the root is a service agent's own run); the **payer** of the whole chain |
+
+Limits fixed for v1 (constants, not settings):
+
+- `depth ≤ 2`: root (0) → B (1) → C (2). A call from C is denied with `depth_limit`.
+- **No agent twice in a chain.** A call to an agent already in the chain (including the root
+  agent) is denied with `cycle`. This makes A→B→A and every longer cycle impossible.
+- **Targets are team or service agents only.** A call to a personal agent, including the
+  caller's own, is denied with `target_personal`.
+- **One outstanding call per caller turn.** Parallel fan-out from one turn is not in v1; a second
+  `ask_agent` while one is pending is rejected with `call_pending`.
+
+### 7.4.3 Rights at each hop
+
+Rights are a vector of four dimensions. For hop *k* the hub computes
+
+> R_k = U_now ∩ R_{k−1} ∩ T_k
+
+where U_now is the original caller's **current** rights (re-read at the start of the hop and at
+every heartbeat, so a revocation during the chain takes effect within one heartbeat), R_{k−1} is the
+already-narrowed rights of the parent hop (R_0 = the root turn's rights), and T_k is what the
+target's profile allows.
+
+| Dimension | Content | Intersection rule | If it cannot be narrowed |
+|---|---|---|---|
+| Tools | set of (MCP server, tool, scope) and terminal mode | set intersection by server, tool and scope; approval mode takes the stricter of the two | tool removed from the hop |
+| Data rows | for every resource-bearing tool: the selector (projects, schemas, prefixes, row filters) | intersection of selectors; the MCP gateway enforces the narrowed selector on every call (the tool must declare a narrowable selector in its registry entry, [chapter 9](09-registry-skills-mcp.md)) | the tool is removed; if the target declares the tool as required, the call is denied with `narrowing_impossible` |
+| Memory | banks and operations (`read`, `retain`, `propose`) | intersection; the target additionally gets a fresh `ta:` scope keyed by (`target`, `chain_id`, original caller) and nothing else private | bank removed |
+| Answer audience | the set of principals who may see the answer | intersection of the parent's audience and the target's allowed audience; the answer travels only back up the chain | — (an empty audience means only the original caller) |
+
+Additional rules:
+
+- **Service credentials never widen.** A target's team credential is used only through the
+  narrowed selector. A credential that cannot carry the selector (e.g. a key with whole-database
+  access and no row filter support in the MCP server) makes the tool unavailable for that hop.
+- **Models.** The target uses the model the target's profile allows **and** the original caller is
+  allowed to use; if there is none, the call is denied with `model_not_allowed`. There is no
+  silent fallback ([chapter 10](10-models-and-compute.md)). The actual model and route are
+  recorded per hop.
+- **Approvals inside a hop.** A mutating tool call in B or C that needs approval creates an
+  approval card addressed to the original caller (the human whose rights are used), showing the
+  full chain. The approval deadline is capped by the call deadline.
+- **Turn token per hop.** Each hop gets its own turn token with `sub` = target agent, `act` = the
+  original caller, and the `kch` claim (`chain_id`, `call_id`, `depth`, payer). Gateways reject a
+  `kch` whose depth exceeds 2. The token encodes the narrowed scopes; refresh at heartbeat can only
+  keep or narrow them.
+
+### 7.4.4 What a hop inherits
+
+| Inherited | Rule |
+|---|---|
+| Taint | if any input in the chain is tainted, every later hop is tainted; a tainted answer taints the caller's turn on return |
+| Deadline | child deadline = min(caller's requested deadline, parent deadline − 10 s); default 5 minutes, maximum `delegation.max_deadline` (default 15 minutes) |
+| Cancellation | cancelling the root (Stop, revocation, deadline) cancels every descendant within one control poll; a cancelled hop returns `cancelled` |
+| Budget | the root call carries a total budget (`max_cost`, default the target's `max_cost_per_call`); each child receives at most what remains; reservations are made against the payer ([chapter 10](10-models-and-compute.md)) |
+| Background start check | every hop and every continuation inside a hop runs the IdP check of [chapter 5](05-identity-and-security.md); `deferred` within a call means the call fails with `idp_unavailable` rather than waiting beyond the deadline |
+
+### 7.4.5 Busy targets
+
+A team agent runs one turn at a time. A call to a busy target waits in a bounded queue:
+`delegation.queue_max` (default 4 waiting calls per target) and `delegation.queue_wait`
+(default 30 s, never more than the call deadline). If the queue is full or the wait expires, the
+call ends with `target_busy` (`429`, not retried automatically). Waiting calls never preempt a
+running turn. Two agents calling each other in different chains therefore either both get answers
+or one gets `target_busy`; neither waits without bound.
+
+### 7.4.6 Delegation policy of an agent
+
+| Field | Meaning | Default |
+|---|---|---|
+| `callable_by` | groups or teams whose principals may call this agent | members of the owning team |
+| `may_call` | list of agent ids this agent may call | empty (no outbound calls) |
+| `required_tools` | tools without which the call must be denied rather than degraded | empty |
+| `max_cost_per_call` | budget ceiling of one call | 0.50 in the configured currency |
+| `queue_max`, `queue_wait` | 7.4.5 | 4, 30 s |
+| `answer_audience` | who may see answers produced by this agent | the caller only |
+
+The maximum depth and the ban on personal targets are not fields; they cannot be changed.
+
+### 7.4.7 Contract
+
+Runtime side, tool `ask_agent(target, question, attachments?, max_cost?, deadline_s?)`:
+
+1. Discovery: `GET /v1/delegation/targets` (turn token) returns the targets this turn may call —
+   the intersection of the caller agent's `may_call`, the targets whose `callable_by` admits the
+   original caller, and the depth and cycle rules — with each target's `description`. Hermes sees
+   only these as choices.
+2. Request: `POST /v1/turns/{turn_id}/checkpoints` with `kind: pending_call` and body
+   `{target_agent_id, question, attachments: [artifact or snapshot refs], max_cost, deadline_s}`.
+   Attachments from `/work` must be saved first (`job_input`-style generation,
+   [chapter 6](06-hermes-lifecycle.md#665-durability-promises)); the hub copies only the referenced
+   paths into the target's call input, not the caller's workspace.
+3. The hub, in one transaction: checks epoch and permission, evaluates every rule of 7.4.2–7.4.6,
+   writes `delegation_calls` (state `requested`) and the audit record, reserves budget, and
+   enqueues the target turn. A denial returns `403 delegation_denied` with a reason code, writes an
+   audit record, and creates no checkpoint; Hermes receives the denial as the tool result.
+4. Target turn: `kind: input`, payload = question and attachments, a new session, narrowed
+   `turn_token`. The target ends the turn with a final answer (text, optional artifacts with
+   audience) or a failure.
+5. Outcome: the hub writes the outcome, settles the cost, cancels anything the target left
+   pending (checkpoints, jobs, background processes), and enqueues exactly one continuation for the
+   caller's checkpoint (unique on `checkpoint_id`).
+
+Call states: `requested → queued → running → answered | failed | denied | cancelled | expired |
+target_busy`. Only `answered` carries content; every other state carries a reason code.
+
+| Reason code | When |
+|---|---|
+| `target_personal` | target is a personal agent |
+| `depth_limit` | the call would be depth 3 |
+| `cycle` | target already in the chain |
+| `not_callable` | target's `callable_by` does not admit the original caller, or the caller agent's `may_call` lacks the target |
+| `narrowing_impossible` | a required tool or data scope cannot be narrowed |
+| `model_not_allowed` | no model allowed for both |
+| `budget_insufficient` | remaining chain budget below the target's minimum or the payer's quota exhausted |
+| `principal_revoked` | the original caller lost access during the chain |
+| `call_pending` | the caller turn already has an outstanding call |
+| `target_busy` | 7.4.5 |
+| `target_unavailable` | target suspended, disabled or `wake_failed` |
+| `deadline_exceeded` | call deadline passed |
+
+### 7.4.8 Forbidden in v1
+
+- personal agents as targets;
+- an agent appearing twice in a chain;
+- unbounded wait on a busy target;
+- background continuations beyond the call (a target cannot schedule, submit a job that outlives
+  the deadline, or keep a background process after its answer);
+- a target writing to `u:` of the original caller, or to `t:` directly (proposals only, through the
+  steward, [chapter 8](08-memory-and-knowledge.md));
+- the target posting to a messenger channel; only the root agent's channel receives the answer.
+
+## 7.5 Audit of delegation chains
+
+Every call writes audit events, including denials that never created a call row:
+
+| Event | Fields (in addition to the common audit envelope) |
+|---|---|
+| `call.requested` | `chain_id`, `call_id`, `parent_call_id`, `depth`, caller agent, target agent, original caller, payer, question digest, attachment refs |
+| `call.denied` | the above plus `reason`, the rule that failed and the rights dimension involved |
+| `call.started` | narrowed rights per dimension (tools with scopes, selectors, banks, audience) as a canonical JSON digest plus the readable form, turn token `jti` |
+| `call.answered` / `call.failed` / `call.cancelled` / `call.expired` | duration, reserved and settled cost, **actual model and route** per model call, number of tool calls, approval ids, artifacts and their audience |
+
+The full narrowed rights are kept in `delegation_hops` so that the chain view can show exactly what
+each hop could do. Question and answer text are stored with the conversations of the respective
+sessions and are masked in the audit view unless the reader may see that conversation.
+
+![Delegation chain view](mockups/08-delegation.png)
+
+**Screen 08 — Delegation chain.** *Role:* the original caller sees their own chains; team admins
+of a target's team see hops that touched their agents (other hops masked); security auditors see
+all chains with masked content. *Shows:* chain id, payer (the original caller), depth used of 2,
+deadline, total cost; per hop: agent and kind, turn token id (shortened), actual model, cost, and a
+rights table (tools, memory, rows, answer audience) showing the intersection; denied hops with the
+rule and reason (`depth_limit`, `cycle`, …) and the statement that no token was issued. *Actions:*
+open a hop's turn (if allowed), export the chain as JSON, copy the chain id, open the related
+audit search ([chapter 5](05-identity-and-security.md), mockup 19). *API calls:*
+`GET /api/v1/delegation/chains/{chain_id}` (chain with hops and denials),
+`GET /api/v1/delegation/chains?agent_id=&principal=&decision=&after=` (list),
+`GET /api/v1/delegation/chains/{chain_id}:export`. *States:* **loading** — "reconstructing chain";
+**empty** — "this turn made no delegated call"; **error/denied** — `403` for a member opening
+another user's chain; a hop that ended with `token_expired` is shown as failed with the time;
+**recovery** — a hop that re-authenticated through heartbeat shows the new token id and confirms
+"no rights widened" (the rights digest is identical or smaller).
+
+## 7.6 Task workspace (board)
+
+The task workspace follows [ADR-0017](../adr/0017-task-workspace.md): a hub module, Apache-2.0,
+with ideas from Multica and no code from it. This section fixes the v1 contract; rich board
+customisation is out of v1 ([chapter 1](01-scope.md)).
+
+### 7.6.1 Data model
+
+| Table | Key fields |
+|---|---|
+| `boards` | `board_id`, `scope` (`team`, `personal`), `team_id` or owner |
+| `tasks` | `task_id`, `board_id`, `number`, `title`, `description`, `acceptance_criteria` (list), `status`, `created_by`, `assignee` (user or agent), `accountable_owner` (human), `reviewer` (human), `due_at`, `parent_task_id`, `budget`, `workspace_ref`, `version` |
+| `task_relations` | `from_task`, `to_task`, `kind` (`blocks`, `relates`) |
+| `task_runs` | `run_id`, `task_id`, `agent_id`, `principal`, `turn_id` or `job_id`, `status` (`running`, `pending_approval`, `pending_job`, `pending_call`, `succeeded`, `failed`, `cancelled`, `returned`), `cost_reserved`, `cost_settled`, `model_actual`, `operation_keys` |
+| `task_reviews` | `review_id`, `task_id`, `run_id`, `reviewer`, `state` (`requested`, `accepted`, `returned`), `reason`, `decided_at` |
+| `task_events` | append-only history (every change, who, when, from which channel) |
+| `task_triggers` | `cron` or `webhook` triggers that start runs |
+
+Statuses: `backlog`, `todo` (shown as "Ready"), `in_progress`, `blocked`, `in_review` (shown as
+"Review"), `done`, `cancelled`. No custom statuses in v1.
+
+### 7.6.2 Rules
+
+1. The accountable owner and the reviewer are always humans. The assignee may be a user, a
+   personal agent or a team or service agent.
+2. A task is assigned to a **personal agent** only by that agent's owner; if someone else assigns
+   it, the owner receives an assignment request and the run cannot start until the owner accepts.
+   Runs of a personal agent always use the owner's rights. (Assignment is not delegation; the
+   delegation ban on personal targets is not weakened.)
+3. A run of a team or service agent uses the rights of the human who started it. A run started by
+   a trigger uses the accountable owner's rights under an offline grant, after the background start
+   check ([chapter 5](05-identity-and-security.md)); the cost is charged to that human.
+4. Dependencies: a task with an open `blocks` predecessor is shown `blocked` and cannot start a
+   run; when the predecessor reaches `done`, the dependent returns to its previous status.
+   Cycles in `blocks` are rejected on insert.
+5. When the last run came from an agent, `done` requires an `accepted` review by the reviewer.
+   **Accepting is human acceptance of the result. It is not a tool permission and grants no right
+   to any agent** (B14). Approvals of tool calls inside a run are separate cards.
+6. Every status change uses `expected_version`; a concurrent change returns `version_conflict`.
+7. Agents use the board through the `tasks` MCP server with tools `tasks.list`, `tasks.get`,
+   `tasks.comment`, `tasks.set_status` (only `in_progress`, `blocked`, `in_review`),
+   `tasks.attach_artifact`, `tasks.create_subtask`. An agent can never set `done` or accept its
+   own review.
+
+### 7.6.3 Task workspace and artifacts
+
+Each task has a task workspace reference: a directory `/work/tasks/<task_number>` in the
+assignee agent's workspace, saved as a generation at the end of every run (explicit save,
+[chapter 6](06-hermes-lifecycle.md#665-durability-promises)), so a rework run starts from exactly
+the files the reviewer saw. Artifacts attached to a task are immutable objects with SHA-256,
+retention by `artifacts.retention` and the task's ACL (board readers). An artifact upload failure
+leaves the run `succeeded` with the artifact marked "not retained" until a retry succeeds.
+
+![Task board](mockups/09-board.png)
+
+**Screen 09 — Task board.** *Role:* board readers (team members for a team board; the owner for a
+personal board) see and comment; members create and move tasks; agents appear as assignees.
+*Shows:* columns Backlog, Ready, In progress, Review, Done; cards with number, title, assignee
+(person or agent with its kind), due date, `blocked by #N` badge, "approval pending" badge when a
+run waits at `pending_approval`, eval gate badge for skill tasks; counters of open tasks and agents
+working. *Actions:* create task, filter, drag to another column (allowed transitions only), open a
+task, open an approval from its badge. *API calls:*
+`GET /api/v1/boards/{board_id}/tasks?status=&assignee=&after=`,
+`POST /api/v1/boards/{board_id}/tasks`,
+`POST /api/v1/tasks/{task_id}:move` (`status`, `expected_version`),
+`POST /api/v1/tasks/{task_id}/relations`,
+`GET /api/v1/approvals/{approval_id}` (from the badge). Live updates over the UI event socket (topic `team:{id}:tasks`).
+*States:* **loading** — "loading tasks and dependency edges"; **empty** — "no tasks on this
+board" with "new task"; **error/denied** — tasks of boards the user cannot read are not listed at
+all, and a direct link returns `403`; when the task API is unavailable the board shows the cached
+view with its time and disables dragging; **recovery** — when a blocking task completes, the
+dependent card moves back from `blocked` and the change is visible without reload.
+
+### 7.6.4 Runs
+
+A run starts by assignment to an agent with "start now", by a manual Start, or by a trigger. The
+hub creates a `task_run` and an input turn for the assignee with a payload containing the task
+title, description, acceptance criteria, the latest review reason (if any), the task workspace
+path and the budget. The run follows the turn: `pending_approval`, `pending_job` and
+`pending_call` mirror the turn's checkpoints. When the turn ends, the run is `succeeded` or
+`failed`; the agent may set `in_review` itself through `tasks.set_status`, otherwise the hub sets
+`in_review` when a run of an agent assignee succeeds and a reviewer is set.
+
+Every external action of a run is recorded by its operation key
+([chapter 4](04-planes-and-contracts.md#413-operation-keys)) in `task_runs.operation_keys`.
+
+## 7.7 Return for rework
+
+A reviewer who does not accept the result returns it with a reason. The rules exist so that rework
+never repeats an external action that was already performed.
+
+1. `POST /api/v1/tasks/{task_id}/reviews/{review_id}:return` with `reason` (required, at least
+   one sentence) and `expected_version`. The review becomes `returned`, the run `returned`, the task
+   `in_progress`.
+2. The hub starts a **rework run** (unless the reviewer unticks "start rework now") with a payload
+   that contains the reason, the previous run's final answer and artifacts, and the **list of
+   operations already performed** by previous runs with their outcome (`succeeded`, `failed`,
+   `unknown`) and their receiver references.
+3. If the rework run calls a tool with an operation that has the same operation key and parameters
+   hash as a performed one, the MCP gateway returns the stored result and does not call the
+   receiver. Different parameters need a new operation key and, for mutating tools, a new approval.
+   An operation with an `unknown` outcome is reconciled before the rework run receives its payload
+   ([chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome)).
+4. The rework run starts from the task workspace generation saved at the end of the returned run.
+5. A task may be returned any number of times; each return is a `task_events` entry. After
+   `tasks.max_returns` (default 5) the hub requires the accountable owner to reassign or cancel.
+6. Accept: `POST /api/v1/tasks/{task_id}/reviews/{review_id}:accept` (`expected_version`); only the
+   reviewer (or the accountable owner if no reviewer is set) may accept. The task becomes `done`.
+
+![Task card](mockups/10-task.png)
+
+**Screen 10 — Task card.** *Role:* board readers see; the assignee works; the reviewer accepts or
+returns; others may comment. *Shows:* description and status; acceptance criteria with who or what
+checks each (a tool run, an eval run, the human reviewer); run history (run, agent, actual model,
+status including "returned for rework", time, cost); the latest artifact with size, digest and
+retention; the decision area with "Return for rework — reason" and "Accept result" and the note
+that acceptance is not a tool permission; details (board, assignee, reviewer, due date,
+dependencies, task workspace, budget reserved vs spent, links to MR, eval, knowledge pages).
+*Actions:* start or stop a run, return for rework with a reason, accept, comment, change assignee
+or reviewer (owner), open a run's turn or job. *API calls:*
+`GET /api/v1/tasks/{task_id}`,
+`GET /api/v1/tasks/{task_id}/runs`,
+`POST /api/v1/tasks/{task_id}/runs` (start),
+`POST /api/v1/tasks/{task_id}/runs/{run_id}:cancel`,
+`POST /api/v1/tasks/{task_id}/reviews/{review_id}:return`,
+`POST /api/v1/tasks/{task_id}/reviews/{review_id}:accept`,
+`POST /api/v1/tasks/{task_id}/comments`,
+`GET /api/v1/artifacts/{artifact_id}`. *States:* **loading** — "reading workspace and run
+history"; **empty** — "no runs yet — assign the task to an agent or start it yourself";
+**error/denied** — a non-reviewer pressing Accept gets `403` with "only the reviewer can accept;
+you may comment"; an artifact upload failure shows "output is in the task workspace but not
+retained"; **recovery** — a run interrupted at a checkpoint is continued from that checkpoint (for
+example `pending_job`) and the artifact appears without a new external action.
+
+## 7.8 Mattermost integration
+
+The pilot messenger is Mattermost. The integration is a channel adapter in the hub; Hermes'
+own messenger gateways are disabled in agent pods ([chapter 6](06-hermes-lifecycle.md#632-sockets-and-the-shared-loopback)),
+because identity, approvals and audit belong to the hub.
+
+### 7.8.1 Bot, connection and identity
+
+- **One bot account** per installation (`kumoren` by default), created by the Mattermost system
+  admin; its token is stored in the vault. Posts show the agent's name and kind in the message
+  attachment header; per-agent bot accounts are not in v1.
+- **Inbound:** the leader hub replica ([chapter 4](04-planes-and-contracts.md#411-hub-leadership-and-sessions))
+  holds the bot's WebSocket connection (`/api/v4/websocket`) and receives `posted` events; slash
+  commands and interactive button actions arrive as HTTPS POSTs to
+  `/channels/mattermost/commands` and `/channels/mattermost/actions`, verified by the slash-command
+  token and by an HMAC over the action context signed by the hub.
+- **Catch-up:** after a WebSocket reconnect the adapter reads missed posts with
+  `GET /api/v4/channels/{channel_id}/posts?since=` for bound channels and for DM channels active in
+  the last 24 hours.
+- **Deduplication:** every inbound post is accepted once by its Mattermost post id
+  (`channel_events` unique key); a replayed or double-delivered event is dropped. This is the event
+  dedup the pilot cutover relies on ([chapter 15](15-pilot-and-rollout.md)).
+- **Identity link:** a Mattermost user id is linked to a hub principal only through `/kumoren link`,
+  which sends an ephemeral one-time URL; the user signs in with OIDC in the browser and the hub
+  stores `(mattermost_user_id, principal)`. Matching by e-mail or username is not used. An unlinked
+  user gets an ephemeral "link your account" reply and nothing runs. The link is checked against the
+  IdP status like every session ([chapter 5](05-identity-and-security.md)); a revoked principal's
+  link is disabled.
+
+### 7.8.2 Threads, conversations and addressing
+
+| Where | Addressed by | Agent | Conversation |
+|---|---|---|---|
+| DM with the bot | any message | the user's personal agent (or `/kumoren ask <agent>` for a team agent) | one per thread root; a new top-level DM post starts a new conversation |
+| Channel bound to a team agent | `@kumoren` mention | the bound team agent | the thread of the mention |
+| Any channel the bot is in | `@kumoren <agent-name>` or `/kumoren ask <agent-name>` | the named team agent | the thread |
+
+- **Thread = conversation.** The root post id maps to one Hermes session of the agent; replies in
+  the thread continue it. Each turn's principal is the author of the post that triggered it.
+- **Personal agents answer only in DM** and in the web UI; a mention of a personal agent in a
+  channel is refused with an ephemeral explanation.
+- **Answer audience.** Before posting into a channel, the adapter checks that all current channel
+  members are within the turn's answer audience (team agent: team members by default; delegated
+  answers: 7.4.3). If not, it posts the answer as a DM to the author and a note in the thread
+  ("answer sent privately: audience"). Error reason `audience_exceeded` is recorded.
+- **Binding:** a team admin binds a channel to a team agent with
+  `PUT /api/v1/teams/{team_id}/channel-bindings/{channel_id}`; bindings are part of the pilot
+  inventory.
+- **Streaming:** the adapter posts a placeholder and edits it (`PUT /api/v4/posts/{post_id}/patch`)
+  at most every 1.5 s, then a final edit with the answer, tool-call summaries, cost of the turn and
+  a link to the full turn in the web UI. Answers longer than the post limit continue in follow-up
+  posts. Files are uploaded only if the artifact's audience allows; otherwise a hub link is posted.
+- **Stop:** `/kumoren stop` in a thread or the Stop button on the placeholder cancels the running
+  turn (and its delegation chain).
+
+### 7.8.3 Approvals in a thread
+
+The approval card is the same object as in the web UI ([chapter 5](05-identity-and-security.md),
+mockup 05). In Mattermost it is a post in the thread with the initiator, target, arguments
+summary, the changes, deadline and scope, and buttons **Approve once**, **Approve for this
+session** (only if the tool's policy allows `session`), **Deny**, and **Open in browser**. `always`
+is never offered in a messenger; it is a managed grant created in the web UI.
+
+When a button is pressed the hub verifies, in this order: HMAC of the action context; the clicker's
+linked principal; that this principal may answer this card (normally the original caller); the
+card version and parameters hash; the deadline. The first valid answer from any channel wins
+(single row update with `state = 'open'` guard); the other channel's card is updated to "already
+answered by <name> via <channel> at <time>". A click by somebody not allowed gets an ephemeral
+denial and changes nothing. A card that times out is denied and the post is updated.
+
+### 7.8.4 Outbound reliability
+
+- Every outbound post or edit is an Oban job with an operation key derived from
+  (`turn_id`, `seq`) or (`approval_id`, `version`); the post carries the key in its props and the
+  adapter searches for it before re-posting after an unknown outcome, so a retry never duplicates a
+  message ([chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome)).
+- Mattermost `429` responses are retried after `X-Ratelimit-Reset`; a Mattermost outage queues
+  outbound posts (bounded by `channels.mattermost.outbox_max`, default 10,000) and shows a banner in
+  the web UI; approvals remain possible in the browser.
+- **Exactly one sender**: only the leader sends; during pilot cutover the adapter's sending is
+  switched on by an explicit admin flag only after the old system's triggers are frozen
+  ([chapter 15](15-pilot-and-rollout.md)).
+
+### 7.8.5 Notifications and commands
+
+DM notifications: task assigned to me or my agent, review requested, task returned for rework,
+approval waiting, agent suspended (owners), delegation denied for a call I started (summary only).
+Slash commands: `/kumoren link`, `/kumoren agents`, `/kumoren ask <agent> <text>`,
+`/kumoren stop`, `/kumoren status`, `/kumoren task <number>`.
+
+## 7.9 Failure modes
+
+| Failure | Detection | Behaviour |
+|---|---|---|
+| Target crashes during a call | target turn `lost` | the call is `failed` with `target_failed`; no recovery turn is run for a delegated target turn; the caller gets the failure as the tool result |
+| Caller revoked mid-chain | heartbeat of any hop returns `principal_revoked` | the whole chain is cancelled; offline grants revoked; audit `call.cancelled` with `principal_revoked` |
+| Hub failover during a chain | epoch change | calls in `running` are re-evaluated by the new leader: target turns of the old epoch are `lost` → calls `failed`; queued calls are re-validated and kept |
+| Target narrows below usefulness | target lacks a tool it needs | the target answers that it cannot do the work; if the tool was in `required_tools`, the call was already denied with `narrowing_impossible` |
+| Delegation storm (many callers to one team agent) | queue full | `target_busy` to new callers; metric `delegation_target_busy_total` alerts the team admin |
+| Task run waits for an approval past its due date | due date passes | badge on the board; no automatic action |
+| Duplicate Mattermost event | same post id | dropped by unique key |
+| Mattermost action from an unlinked or wrong user | principal check | ephemeral denial; card unchanged |
+| Answer audience narrower than the channel | adapter check | answer goes to DM; note in the thread |
+
+## 7.10 Acceptance
+
+1. A→B→C allowed: a personal agent A calls team agent B, which calls service agent C; the chain
+   view shows for each hop rights that are a subset of the previous hop and of the user's current
+   rights (rows, tools, memory, audience), the payer is the original user and cost is settled to
+   that user's quota only.
+2. A third hop from C is denied with `depth_limit`; no turn token is minted for it; the denial is
+   in the audit with `chain_id` and `parent_call_id`.
+3. A cycle (B→A, or C→B) is denied with `cycle`.
+4. A call to a personal agent (own or another user's) is denied with `target_personal`.
+5. Mutual calls between two team agents in two different chains end within the queue wait with an
+   answer or `target_busy`; no call waits longer than its deadline.
+6. A member of team X calls team agent B whose tool has a team credential with access to rows of
+   teams X and Y; the call can read only rows of X (gateway-enforced selector). If the tool cannot
+   be narrowed and is required, the call is denied with `narrowing_impossible`.
+7. Removing the user from the IdP group during a running chain stops all hops within one heartbeat
+   (≤ 30 s) and revokes the chain's tokens.
+8. After a call is answered, the target has no running turn, pending checkpoint, job or background
+   process left for that call.
+9. Every model call in every hop has the actual model and route in the audit.
+10. On the board, an agent cannot move its own task to `done`; `done` after an agent run requires
+    an accepted review by a human; accepting does not change any tool permission.
+11. Return for rework: the rework run receives the reason and the list of performed operations; a
+    repeated call with the same operation key returns the stored result and the receiver sees
+    exactly one request.
+12. End-to-end: an employee in a Mattermost thread asks a team agent, approves one action with
+    "Approve once" in the thread, the agent submits a compute job, the thread receives the job
+    result and the per-turn cost; the reviewer then returns the related task for rework, and the
+    rework run completes without repeating the external action.
+13. Approving the same card in Mattermost and in the browser at the same time: exactly one answer
+    is recorded; the other channel shows "already answered".
+14. A Mattermost WebSocket disconnect for 5 minutes loses no message and duplicates none (catch-up
+    by `since`, dedup by post id).
+15. An unlinked Mattermost user cannot cause any turn to run.
+
+## 7.11 Decision records
+
+Used: [ADR-0005](../adr/0005-access-layer-and-policy-engine.md) (`Authorizer`),
+[ADR-0006](../adr/0006-mcp-hub.md), [ADR-0017](../adr/0017-task-workspace.md),
+[ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) (conditional; UI part superseded by
+[ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md)),
+[ADR-0022](../adr/0022-background-start-check-and-revocation.md) (chapter 5),
+[ADR-0024](../adr/0024-private-team-agent-state-single-steward.md) (chapter 8),
+[ADR-0026](../adr/0026-hub-leadership-sessions-epoch.md) (chapter 4),
+[ADR-0034](../adr/0034-approval-card-and-scopes.md) (chapter 5).
+
+Created: [ADR-0023 Synchronous delegation v1](../adr/0023-synchronous-delegation-v1.md) (closes
+B02).

@@ -1,0 +1,114 @@
+# ADR-0026: Hub leadership, sessions and epoch-checked mutations
+
+Status: accepted (20 December 2026).
+
+Closes review **B06**: leadership and `LISTEN` on dedicated direct connections, fencing on session
+loss, epoch and permission checks before every mutation, approval bound to operation, parameters
+hash and deadline, retry with the same operation key, and reconciliation instead of blind retry
+when the outcome is unknown.
+
+## Context
+
+The hub runs as a leader and a standby. The leader owns the agent session actors and Oban dispatch.
+It also authorizes mutations that gateways carry out in external systems. The design so far
+assumed a PostgreSQL advisory lock for leadership and `LISTEN/NOTIFY` for wake-ups. The review found
+three gaps:
+
+1. Session-level advisory locks and `LISTEN` belong to a server session. Behind a transaction-mode
+   pooler (PgBouncer, a cloud proxy) the server session changes between transactions. The lock can
+   then be held by a connection nobody controls, and notifications can go to nobody.
+2. Nothing stopped an old leader from writing after a new leader was elected. A paused VM or a
+   network partition makes this an ordinary event, not an exotic one.
+3. External actions (tool calls, messenger posts, job submissions) were retried after timeouts. A
+   timeout after sending does not tell whether the upstream performed the action. A blind retry
+   can duplicate a payment, a message or a database write.
+
+## Decision
+
+1. **Three connection classes.** These are one leadership session and one or two listener
+   sessions, each **direct** to the primary and never pooled, plus a transactional pool that may go
+   through a pooler. When `database.url` points at a pooler, `database.directUrl` is mandatory. The
+   external preflight verifies that the direct endpoint keeps an advisory lock across two
+   transactions and receives a `NOTIFY`.
+2. **Leadership with an epoch.** The lock is `pg_try_advisory_lock` on the leadership session.
+   Acquiring it increments `hub_leadership.epoch` on the same session. The leader runs a 2 s
+   keepalive with server-side TCP keepalives set so a vanished session releases the lock in about
+   11 s.
+3. **Fencing on session loss.** On the first failed keepalive or a closed leadership session, the
+   leader stops dispatching. It refuses `turns:next` and `mutations:authorize`, pauses Oban and
+   reports not Ready. It can lead again only by acquiring the lock again, which bumps the epoch.
+4. **Notifications are hints.** Every notified fact is also a row with a sequence number. Consumers
+   scan after reconnect and every 30 s.
+5. **Oban follows hub leadership** through a Kumoren peer module. Every Oban worker that changes
+   state performs the epoch check.
+6. **Session epoch per agent.** It increments on failover takeover, forced reset, pod replacement
+   and suspend. It is carried in the turn token and in a request header.
+7. **Epoch-checked mutations.** Every mutating hub transaction starts with
+   `SELECT … FOR SHARE` on the leadership row and, where an agent is involved, the agent row. It
+   aborts with `stale_epoch` on mismatch. Every external mutation goes through
+   `mutations:authorize`. That call checks the token, both epochs and the principal state, re-runs
+   `Authorizer` on current data, and checks the approval binding: `operation_key`, `params_hash`,
+   `request_version` and deadline ([ADR-0034](0034-approval-card-and-scopes.md)). It returns a 30 s
+   single-use mutation grant bound to the key and hash.
+8. **Operation keys.** `kumoren-runtime` assigns `opk_…` before the first attempt and persists it
+   with the step state. `(subject, operation_key)` is unique with a parameters hash. Retries reuse
+   the key. A different hash under the same key is `operation_key_conflict`.
+9. **Reconciliation by idempotency class.** Each mutating tool declares a class. `keyed` and
+   `natural` tools are retried with the same key, at most 3 times. A `reconcilable` tool is probed,
+   never retried blindly. A `none` tool goes to a human reconciliation card. After failover, the
+   new leader moves `authorized` operations of the old epoch to `expired` and `dispatched`
+   operations to `unknown`.
+
+The full contract is in
+[../spec/04-planes-and-contracts.md#411-hub-leadership-and-sessions](../spec/04-planes-and-contracts.md#411-hub-leadership-and-sessions)
+through 4.15.
+
+## Rejected alternatives
+
+- **Leadership through Kubernetes Lease objects.** This would need a ClusterRole-free
+  coordination API, and it still requires fencing tokens in the database, because the Lease and the
+  database can disagree during a partition. The advisory lock plus epoch keeps the fence where the
+  writes happen.
+- **Erlang distribution and `:global` for leadership.** Netsplits in BEAM clusters resolve by
+  choosing a name owner, not by fencing writes. Two leaders could commit until the split heals.
+- **Leadership and `LISTEN` through the pooler.** These are incorrect by construction (Context 1).
+- **Relying on local JWT validation for mutations.** A token signed before a revocation or failover
+  stays valid for its lifetime. Reads may rely on it; mutations may not.
+- **Retrying every failed mutation with exponential backoff.** This is safe only for receivers that
+  deduplicate, and it duplicates effects elsewhere.
+- **Exactly-once via distributed transactions with upstreams.** No upstream in scope supports it.
+
+## Consequences
+
+- Installs behind a transaction-mode pooler need a second, direct database endpoint. The preflight
+  and the installation chapter say so, and the error message names the setting.
+- Failover has a bounded gap. New turns are dispatched within about 30 s of losing the leader, and
+  in-flight turns of the old epoch end as `lost` and are recovered from their last checkpoint.
+- Every mutation costs one extra round trip from the gateway to the hub, measured in the
+  performance chapter. Reads stay local.
+- Tool authors must declare an idempotency class. Undeclared tools are treated as `none`, which
+  sends unknown outcomes to a human. This is deliberate friction.
+- Some outcomes need a human decision (`needs_human`). The UI must offer a reconciliation card.
+
+## Verification
+
+- Preflight: a direct endpoint holds an advisory lock across two transactions and receives a
+  `NOTIFY`. A pooler-only configuration fails with a named error.
+- Chaos test: kill the leader's network for 20 s during a load of 50 agents. There is no instant
+  at which both replicas dispatch, and writes by the old leader after the new epoch fail with
+  `stale_epoch`.
+- Dropping all `NOTIFY` messages for 5 minutes delays work but loses no mailbox entry, approval
+  answer or job event.
+- Drop the connection after an upstream receives a `reconcilable` call and before the answer. The
+  operation goes `unknown` → `reconciling` → `succeeded` without a second call. For a `none` tool,
+  a reconciliation card appears and no automatic retry happens.
+- Change one argument after approval. `mutations:authorize` returns `approval_stale` and the
+  upstream receives nothing.
+- In the queue checks of the performance chapter, counted lost and duplicated external actions
+  across re-election, subscription recovery and a database break during submit are zero.
+
+## Would change it
+
+A move to a database that offers native fencing tokens for leases. Hosting the hub on a platform
+where a single writer is guaranteed externally. Wide upstream support for idempotency keys, which
+would shrink the reconciliation path.

@@ -13,7 +13,7 @@ Short records of key decisions. Format: context, decision, rejected alternatives
 | [0007](0007-model-gateway.md) | Model gateway |
 | [0008](0008-code-sandbox.md) | Where code runs: terminal container and compute plane |
 | [0009](0009-observability-and-evals.md) | Observability and evals |
-| [0010](0010-frontend-lustre.md) | Frontend: Lustre (Gleam), React only as an exit (superseded by 0018) |
+| [0010](0010-frontend-lustre.md) | Frontend: Lustre (Gleam), React only as an exit (superseded by 0018, UI now 0036) |
 | [0011](0011-install-helm-without-operator.md) | Install: Helm chart and in-hub reconcile, no CRD operator |
 | [0012](0012-license-open-core.md) | License and open-core boundary (superseded by 0021) |
 | [0013](0013-control-and-compute-planes.md) | Separate control plane and compute plane |
@@ -21,7 +21,23 @@ Short records of key decisions. Format: context, decision, rejected alternatives
 | [0015](0015-reference-platforms.md) | Architecture template: Coder and JupyterHub, GitLab Runner, Databricks plane split |
 | [0016](0016-registry-in-hub-postgres.md) | Registry of skills, MCP servers and agent profiles in the hub, modelled on Nacos |
 | [0017](0017-task-workspace.md) | Task workspace for people and agents as a hub module |
-| [0018](0018-hub-and-ui-elixir-liveview.md) | Hub and UI in Elixir: Phoenix LiveView, Oban, Ecto |
+| [0018](0018-hub-and-ui-elixir-liveview.md) | Hub in Elixir: Phoenix, Oban, Ecto (UI part, Phoenix LiveView, superseded by 0036) |
 | [0019](0019-review-items-and-v1-guards.md) | External review: v1 scope cuts, guards, stateless chat agent rejected |
 | [0020](0020-memory-layer.md) | Memory as a separate layer: levels, carriers, governed promotion |
 | [0021](0021-fully-open-source.md) | Fully open source: no enterprise edition, no vendor dependencies |
+| [0022](0022-background-start-check-and-revocation.md) | Background start check and revocation |
+| [0023](0023-synchronous-delegation-v1.md) | Synchronous delegation to team and service agents in v1 |
+| [0024](0024-private-team-agent-state-single-steward.md) | Private team-agent state, single steward, derived-data ACL |
+| [0025](0025-terminal-file-boundary.md) | Terminal file boundary inside the agent pod |
+| [0026](0026-hub-leadership-sessions-epoch.md) | Hub leadership, sessions and epoch-checked mutations |
+| [0027](0027-job-checkpoint-join-one-database.md) | Job/checkpoint join, hub and Oban in one database |
+| [0028](0028-workspace-snapshots-two-archives.md) | Workspace snapshots — two archives, one manifest, generations |
+| [0029](0029-backup-and-restore-topology.md) | Backup and restore topology |
+| [0030](0030-model-endpoints-gateway-no-default.md) | Model endpoints, mandatory gateway, no default model |
+| [0031](0031-capacity-sizing.md) | Capacity sizing per dimension, then reserve and HA |
+| [0032](0032-install-checks-split-oidc-default.md) | Install checks split, OIDC default |
+| [0033](0033-pilot-cutover-and-rollback.md) | Pilot cutover and rollback |
+| [0034](0034-approval-card-and-scopes.md) | Approval card and scopes |
+| [0035](0035-provenance-modes.md) | Provenance modes for every component |
+| [0036](0036-web-ui-vue-nuxt-pinia.md) | Web UI as a separate SPA (`kumoren-ui`) on Vue 3, Nuxt and Pinia |
+| [0037](0037-repository-boundaries.md) | Repository boundaries, N/N−1 contracts and a release train |

@@ -18,12 +18,42 @@ code on one machine for pilots.
 
 ---
 
+## Chapters
+
+The chapters below are the full specification; this page is the summary.
+Screens are in [mockups/](mockups/) (HTML and PNG), diagrams in
+[diagrams/](diagrams/). The provenance table (reference, mode and URL for
+every component) is [chapter 3.2](03-components.md#32-full-provenance-table).
+
+| Chapter |
+|---|
+| [1. Purpose, glossary and v1 boundaries](01-scope.md) |
+| [2. Roles, user journeys, navigation, first result, failure, recovery, accessibility](02-roles-and-journeys.md) |
+| [3. Components and technologies, provenance map, licences, versions](03-components.md) |
+| [4. Planes and contracts](04-planes-and-contracts.md) |
+| [5. Identity and security](05-identity-and-security.md) |
+| [6. Hermes lifecycle](06-hermes-lifecycle.md) |
+| [7. Team agents, delegation and tasks](07-team-agents-and-tasks.md) |
+| [8. Memory and knowledge](08-memory-and-knowledge.md) |
+| [9. Registry, skills and MCP](09-registry-skills-mcp.md) |
+| [10. Models and compute](10-models-and-compute.md) |
+| [11. Company infrastructure](11-company-infrastructure.md) |
+| [12. Installation](12-installation.md) |
+| [13. Operations and recovery](13-operations-and-recovery.md) |
+| [14. Performance and quality](14-performance-and-quality.md) |
+| [15. Pilot and rollout](15-pilot-and-rollout.md) |
+| [16. Acceptance and release](16-acceptance-and-release.md) |
+| [17. Web UI (`kumoren-ui`)](17-web-ui.md) |
+| [18. Repositories and release boundaries](18-repositories.md) |
+
+---
+
 ## 1. Technologies
 
 | Area | Choice | Licence | Rejected (why) | Record |
 |---|---|---|---|---|
 | Hub language and framework | **Elixir** 1.20 on BEAM, OTP release; Phoenix 1.8 | Apache-2.0, MIT | Gleam (no Kubernetes/OIDC/OTel libraries, FFI everywhere); Go (no actor model); Python (thousands of long-lived sessions); Elixir shell + Gleam core (two languages, unmaintained `mix_gleam`) | [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md), [references §3](../references.md#3-hub-and-ui-stack-candidates) |
-| Web UI | **Phoenix LiveView** 1.2 in the hub; JS hooks for diff, editor, charts | MIT | Lustre (small ecosystem); Vue 3/Nuxt 4 (second language and toolchain); React (same) | [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) |
+| Web UI | **`kumoren-ui`**: TypeScript, Vue 3.5, Nuxt 4 (SPA), Pinia, Nuxt UI 4; static assets on the hub origin | MIT, Apache-2.0 | Phoenix LiveView (UI part of ADR-0018, superseded); Lustre (small ecosystem); React/Next.js and Svelte/SvelteKit | [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md), [chapter 17](17-web-ui.md) |
 | Agent runtime | **Hermes Agent** (Python) unchanged, plus our thin `kumoren-runtime` | MIT | stateless Hermes pool (loses accumulated state); rewrite in Elixir now; hard fork | [ADR-0014](../adr/0014-agent-runtime-hermes-python.md), [ADR-0019 §9](../adr/0019-review-items-and-v1-guards.md) |
 | Database | **PostgreSQL** 16+ (customer's or bundled CloudNativePG) | PostgreSQL, Apache-2.0 | SQLite (two dialects), database per user, separate vector database | [ADR-0004](../adr/0004-state-in-postgres.md) |
 | Queue and scheduler | **Oban** (open-source edition) on the same PostgreSQL | Apache-2.0 | own `SKIP LOCKED` queue; Temporal (a second stateful cluster); Redis/NATS | [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md), [references §2](../references.md#2-agent-platforms-registries-and-building-blocks) |
@@ -152,9 +182,9 @@ N-1):
 | CloudNativePG, SeaweedFS | **optional bundle** | for pilots; production uses the customer's PostgreSQL and S3 | [ADR-0021](../adr/0021-fully-open-source.md) |
 | Mem0, Graphiti, Letta, Consul, etcd, Open WebUI, Dify, n8n, Orca, Conductor | **not needed** | reasons in the comparison tables | [references §2](../references.md#2-agent-platforms-registries-and-building-blocks) |
 
-## 6. Open questions for Oleg
+## 6. Open questions for the owner
 
-1. Do you confirm moving the hub from Gleam to Elixir with LiveView ([ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md)), with the three-day slice as the check?
+1. Do you confirm moving the hub from Gleam to Elixir ([ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md)), with the three-day backend slice as the check? (The UI is decided: Vue/Nuxt/Pinia, [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md).)
 2. Which team and which messenger are the first pilot?
 3. Is a bundled Keycloak needed for pilots, or will every pilot bring its own IdP?
 4. May team stewards approve team memory alone, or must a second person approve facts tagged as security or policy?

@@ -60,9 +60,13 @@ conversations, skills or memory ([ADR-0013](adr/0013-control-and-compute-planes.
 ### 1.1 Hub (control plane)
 
 The hub is the only stateful brain of the platform. It is a BEAM application
-written in Elixir with Phoenix, LiveView, Ecto and Oban (see
+written in Elixir with Phoenix, Ecto and Oban (see
 [ADR-0018](adr/0018-hub-and-ui-elixir-liveview.md), which supersedes the
-earlier Gleam choice).
+earlier Gleam choice). The web UI is not part of the hub release: it is the
+separate SPA `kumoren-ui` on Vue 3, Nuxt and Pinia, talking to the hub only
+through `/api/v1` and a Phoenix Channels socket
+([ADR-0036](adr/0036-web-ui-vue-nuxt-pinia.md),
+[spec chapter 17](spec/17-web-ui.md)).
 
 - **Session actors.** One lightweight BEAM process per *active* user or team
   agent. It owns that agent's mailbox: messages from the web UI, messengers and
@@ -837,7 +841,8 @@ language question was settled by comparing four stacks on the same slice
 | Layer | Choice | Rejected alternatives |
 |---|---|---|
 | Hub language | **Elixir on BEAM** (OTP release) | Gleam (no Kubernetes, OIDC or OTel libraries; FFI everywhere), Elixir shell + Gleam core (two languages, unmaintained `mix_gleam`), Go (no actor model), Python (thousands of long-lived sessions next to CPU-heavy agent work) |
-| Web framework and UI | **Phoenix + LiveView**, JS hooks for diff, editor, charts | Lustre, Vue 3/Nuxt 4 and React (a second language and toolchain for three engineers), HTMX |
+| Web framework | **Phoenix** for `/api/v1` (OpenAPI) and Channels | — |
+| Web UI | **`kumoren-ui`**: TypeScript, Vue 3, Nuxt (SPA, `ssr: false`), Pinia, Nuxt UI ([ADR-0036](adr/0036-web-ui-vue-nuxt-pinia.md)) | Phoenix LiveView (UI part of ADR-0018, superseded), Lustre, React/Next.js, Svelte/SvelteKit, HTMX |
 | PostgreSQL access | **Ecto** | raw SQL everywhere |
 | Queue and scheduler | **Oban** (open-source edition) on PostgreSQL, also for compute jobs | own `SKIP LOCKED` queue, Temporal, Redis/NATS (another stateful system on-prem) |
 | OIDC / JWT | `oidcc`, `jose` | writing OIDC/JWT ourselves |
@@ -917,7 +922,7 @@ is kept.
 |---|---|
 | Hub (Elixir) with session actors, Oban scheduler, registry, task workspace, rollout by per-team pin | multi-region, DB per team |
 | Agent pod per agent with scale-to-zero and two-archive snapshots; Hermes via `kumoren-runtime`; guards (1.12) | snapshot deduplication and lazy restore; an Elixir agent loop as a second runtime (ADR-0014) |
-| Web UI (LiveView) + one messenger | more messengers |
+| Web UI (`kumoren-ui`, Vue/Nuxt/Pinia) + one messenger | more messengers |
 | OIDC login, Postgres RBAC, turn tokens, OAuth tool connections, offline grant | SCIM, Cedar, token exchange |
 | MCP hub: agentgateway + vault + catalog + `search/describe/call` + approvals + output truncation; static IdP client or PAT for external clients | dynamic client registration, semantic tool discovery |
 | Model gateway: LiteLLM core + quotas + actual-model reporting | DLP routing, chargeback |
@@ -981,7 +986,7 @@ anonymized. Each line: what hurt → where Kumoren addresses it.
    time of an agent pod with snapshot restore (target: p95 ≤ 10 s, sec. 1.2); Hermes unchanged behind `kumoren-runtime` (turn intake,
    checkpoint, pause/continue on a job); the `kubernetes` and
    `local` executors running the same job spec; the LiteLLM custom-auth hook in
-   the MIT core; the three-day LiveView slice (ADR-0018); Hindsight against a
+   the MIT core; the three-day backend slice of ADR-0018 (OIDC, pod watch, token stream over the event channel, reconnect without re-sending an approval, 5,000 log lines); Hindsight against a
    minimal pgvector baseline on 50 recall questions (ADR-0020). The wake-up
    test uses 20 parallel wake-ups with a real 1.5 GB workspace of many files
    and checks the SLO, it is not a fork between pool and pod (ADR-0019).
@@ -991,7 +996,7 @@ anonymized. Each line: what hurt → where Kumoren addresses it.
    the first pilot (prompt size above all), to replace the estimates in
    section 5.
 4. Questions that need the project owner's decision are in the
-   [specification, section 6](spec/README.md#6-open-questions-for-oleg).
+   [specification, section 6](spec/README.md#6-open-questions-for-the-owner).
 5. **Per-user metrics.** "Metrics per user and agent" are delivered as the
    `usage` table and span attributes, not as metric labels (sec. 8.2); to
    confirm with the product owner.

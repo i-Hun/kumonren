@@ -1,0 +1,811 @@
+# 10. Models and compute
+
+Purpose. This chapter specifies how Kumoren reaches language models and how it runs heavy work.
+The first half covers the model endpoint registry, capability probes, the user's explicit model
+choice, prices, budgets, and quota reservation and settlement at the mandatory model gateway
+(closes review **B10**). The second half covers the compute plane: the queue, the job spec
+`kumoren.dev/job/v1`, grants, artifacts, timeouts, and the join of a finished job with the
+`pending_job` checkpoint of the turn that submitted it (closes review **B07**). The wire forms of
+the Runtime API, the gateway API, the error envelope and operation keys are owned by
+[chapter 4](04-planes-and-contracts.md); this chapter uses them and adds only model and compute
+specifics.
+
+## 10.1 Building blocks and provenance
+
+| Component | Provenance |
+|---|---|
+| Model gateway proxy | LiteLLM (MIT core only, `enterprise/` excluded) — adopt+extend — https://github.com/BerriAI/litellm |
+| Kumoren model gateway hook (turn token check, model policy, reservation, settlement, route record) | own, no reference |
+| OpenAI-compatible chat completions API (wire format of every model endpoint) | OpenAI API reference — adopt — https://platform.openai.com/docs/api-reference/chat |
+| Model endpoint registry, capability probes, price table | own, no reference |
+| Quota reservation and settlement, usage rows | Databricks system tables — idea — https://docs.databricks.com/aws/en/admin/system-tables/ |
+| Durable queue, schedules, sweepers | Oban (open-source edition) — adopt — https://github.com/oban-bg/oban |
+| Job spec `kumoren.dev/job/v1`, executor interface, job↔checkpoint join | own, no reference |
+| `kubernetes` executor backend | Kubernetes Job — adopt — https://kubernetes.io/docs/concepts/workloads/controllers/job/ |
+| `local` executor backend | Podman (rootless) — adopt — https://github.com/podman-container-tools/podman |
+| Required cost tags on compute pools | Databricks compute policies — idea — https://docs.databricks.com/aws/en/admin/clusters/policies |
+| Pull runner protocol (not in v1) | GitLab Runner — idea — https://docs.gitlab.com/runner/ |
+| Artifacts, logs and inputs in object storage | Amazon S3 API — adopt — https://docs.aws.amazon.com/AmazonS3/latest/API/Welcome.html |
+
+Rejected alternatives for the gateway (Envoy AI Gateway, a gateway of our own) and for the compute
+core (DAG engines, Ray, Slurm as a requirement) are compared in
+[references.md](../references.md) and [ADR-0013](../adr/0013-control-and-compute-planes.md); they
+are not repeated here.
+
+## 10.2 Model endpoint registry
+
+A **model endpoint** is one OpenAI-compatible HTTP base URL registered by a platform admin. Kumoren
+ships no model and no endpoint. An install with no registered endpoint is valid; agents then cannot
+run turns, and the UI says so.
+
+### 10.2.1 Endpoint record
+
+| Field | Type | Rules |
+|---|---|---|
+| `endpoint_id` | string, `mep_…` | assigned by the hub |
+| `name` | string, unique | shown in `04-model-select` (e.g. `internal-vllm`) |
+| `base_url` | URL | `https` required in the company profile; `http` only for a cluster-internal service name and only when the admin sets `allow_plaintext: true`, which postflight reports as a warning |
+| `api` | enum | `openai_chat` in v1 (`POST {base_url}/chat/completions`); other dialects are out of v1 |
+| `auth` | object | `{type: bearer|header|none, secret_ref}`; `secret_ref` names a key in the model gateway secret; the value never enters the hub database ([chapter 5](05-identity-and-security.md#511-secrets-and-the-vault)) |
+| `locality` | enum | `internal` (served inside the company network) or `external` (a provider outside it); used by team policies |
+| `allowed_teams` | list or `*` | which teams may route to it; a team's key registered as its own endpoint restricted to that team is the v1 form of bring-your-own-key |
+| `limits` | object | `max_concurrency`, `requests_per_minute`, `timeout_first_byte_s` (default 30), `timeout_total_s` (default 600) |
+| `ca` | enum | `bundle` (the installation CA bundle, [chapter 11](11-company-infrastructure.md#115-tls-and-the-ca-bundle)); there is no option to disable verification in the company profile |
+| `state` | enum | `enabled`, `disabled`, `retired`; only `enabled` endpoints route |
+| `models` | list of model records | see 10.2.2 |
+
+### 10.2.2 Model record
+
+| Field | Rules |
+|---|---|
+| `model_id` | `mdl_…`, assigned by the hub; the turn token claim `mdl` carries it |
+| `upstream_name` | exact name sent in the `model` field to the endpoint |
+| `display_name` | shown to users |
+| `context_window`, `max_output_tokens` | declared by the admin; the gateway clamps `max_tokens` to `max_output_tokens` |
+| `prices` | reference to the current price version (10.5) |
+| `capabilities` | written only by probes (10.3): `chat`, `streaming`, `stream_usage`, `tool_calling`, `parallel_tool_calls`, `json_mode`; never typed by an admin |
+| `usable_for` | subset of `conversations`, `platform_functions`, `evals`; a model without `tool_calling` cannot hold `conversations` |
+| `health` | `unknown`, `healthy`, `degraded`, `failing` (10.3.3) |
+| `state` | `enabled`, `disabled`; disabling does not delete usage history |
+
+Registry changes are versioned rows; usage rows reference the model and price version that were
+current when the request was reserved, so history survives renames and price changes.
+
+### 10.2.3 Admin API
+
+| Method and path | `Authorizer` action | Purpose |
+|---|---|---|
+| `GET /api/v1/admin/model-endpoints` | `model.endpoint.read` | list endpoints, models, capabilities, health |
+| `POST /api/v1/admin/model-endpoints` | `model.endpoint.manage` | register an endpoint (`Idempotency-Key` required); a capability probe starts immediately |
+| `PATCH /api/v1/admin/model-endpoints/{endpoint_id}` | `model.endpoint.manage` | change limits, teams, state; `If-Match` ETag |
+| `POST /api/v1/admin/model-endpoints/{endpoint_id}:probe` | `model.endpoint.manage` | run the capability probe now |
+| `PUT /api/v1/admin/model-endpoints/{endpoint_id}/models/{model_id}/prices` | `model.price.manage` | add a new price version with `effective_from` |
+| `POST /api/v1/admin/model-endpoints/{endpoint_id}:retire` | `model.endpoint.manage` | stop routing; conversations using its models get a notice (10.4.4) |
+
+The provider key itself is written into the model gateway secret by the operator (Kubernetes Secret
+or an external secret store); the API only references it. A team admin may not register endpoints;
+the action list of [chapter 5](05-identity-and-security.md#542-actions) gives `model.*` management
+to platform admins only.
+
+## 10.3 Capability probes
+
+A listing from `GET /models` proves nothing about tool calling or streaming. Kumoren therefore
+probes every model with real requests through the model gateway, using a platform probe principal
+whose usage is recorded under the platform account, not under any team.
+
+### 10.3.1 Probe set
+
+| Probe | Request | Pass condition | Capability written |
+|---|---|---|---|
+| P1 chat | non-streaming completion, `max_tokens: 8`, prompt "reply with OK" | `200`, one choice, non-empty content, `usage` present | `chat` |
+| P2 streaming | same with `stream: true` and `stream_options.include_usage: true` | SSE chunks, a final `[DONE]`; usage chunk present or absent | `streaming`; `stream_usage` if the usage chunk arrives |
+| P3 tool call | one fixed tool `kumoren_probe_echo(value: string)`, `tool_choice: required` | a tool call with that name and arguments that parse as JSON and validate against the schema | `tool_calling` |
+| P4 tool round trip | P3 followed by the tool result message | final answer contains the echoed value | `tool_calling` stays true only if P4 also passes |
+| P5 parallel tools | two tools, a prompt that needs both | two tool calls in one message | `parallel_tool_calls` |
+| P6 JSON mode | `response_format: {type: json_object}` | content parses as JSON | `json_mode` |
+
+A model passes P3 only if P4 passes as well; a model that emits a tool call but cannot consume the
+result is not usable by Hermes. Probe prompts and expected answers are fixed in the release and are
+part of the eval suite ([chapter 14](14-performance-and-quality.md)).
+
+### 10.3.2 When probes run
+
+- **Capability probe** (P1–P6): at registration, daily at a time set by `models.probeTime`, on
+  demand (`:probe`), and when the gateway sees a change of `system_fingerprint` or of the upstream
+  `model` field in responses. Results are versioned with time and gateway version.
+- **Health probe** (P1 only): every 60 s per enabled model.
+
+If a capability probe removes `tool_calling` from a model that conversations use, the model moves to
+`usable_for` without `conversations`; every conversation that selected it receives a notice and
+its next turn is refused with `unsupported_capability` (`422`, [chapter 4](04-planes-and-contracts.md#49-error-catalogue)).
+No other model is chosen for the user.
+
+### 10.3.3 Health
+
+| Health | Rule | Effect |
+|---|---|---|
+| `unknown` | no probe result yet (just registered) | not selectable; `04-model-select` shows "probing" |
+| `healthy` | last health probe passed and the error rate of real traffic over 5 min ≤ 5 % | selectable |
+| `degraded` | error rate above 5 % over 5 min, or p95 first-token latency above `models.degradedLatencyS` (default 10 s) | still selectable, with a warning |
+| `failing` | 3 consecutive failed health probes, or 100 % errors for 1 min | selectable but the warning says requests will fail; turns are not rerouted |
+| recovery | 2 consecutive passed probes and error rate ≤ 5 % | back to `healthy` |
+
+Health never changes which model a turn uses. It only informs the user and the alerts of
+[chapter 14](14-performance-and-quality.md).
+
+## 10.4 Model choice and switch — no default model
+
+Owner decision 7 is binding: **there is no default model** and **no silent fallback**. The
+operator registers endpoints; the user explicitly picks one allowed model per conversation and can
+switch on request. This also settles the earlier open question about a default model endpoint for
+the pilot: the pilot has no default model either. The pilot team's operator registers the endpoints
+the team uses, and each member picks a model on first use.
+
+### 10.4.1 Rules
+
+1. A conversation has `model_id` = null until the user picks one. While it is null, the hub accepts
+   no input for that conversation: `POST /api/v1/conversations/{id}/messages` returns `409
+   model_not_selected` and the composer is disabled with the text of the empty state. Nothing is sent
+   to any model.
+2. The list offered to a user is the intersection of: models with `state: enabled` and
+   `conversations` in `usable_for`; the team's model policy (`allowed_models`, `locality`); the
+   agent profile's allowed models; for a team or service agent, the agent profile **and** the caller's
+   rights ([chapter 7](07-team-agents-and-tasks.md)). A model outside the intersection cannot be
+   selected (`403 model_not_allowed`).
+3. The selected model is written into the turn token claim `mdl` at dispatch. The model gateway
+   routes a request **only** to the model in `mdl`. A request with another `model` value is rejected
+   with `403 model_not_allowed`; the gateway does not rewrite it.
+4. **Switching** (`PUT /api/v1/conversations/{id}/model`) applies from the next turn. The running
+   turn keeps its turn token and model. The response lists the capability differences the user must
+   confirm (`confirm: ["no_streaming"]`); the request is refused with `412 precondition_failed`
+   until the client echoes the confirmation.
+5. **Fallback** is off by default and exists only as an explicit, per-conversation setting naming one
+   fallback model that also satisfies rule 2. When it fires, the turn shows "answered by X because Y
+   failed", the usage row records `model_requested` and `model_actual`, and the cost is charged at
+   the fallback model's price. A team policy may forbid fallback entirely.
+6. **Background work** (schedules, continuations, delegated calls) uses the model stored on the
+   conversation or schedule when it was created or last switched. If that model is no longer
+   allowed, retired or incompatible, the run is `skipped` with reason `model_unavailable` and the
+   owner is notified; nothing is substituted.
+7. **Platform functions** that need a model (for example the summariser used by the knowledge
+   indexer) use a model the operator configures explicitly per function in values
+   (`platform.models.<function>`). If unset, the function is off and the admin screen says so. This
+   is a configuration, not a default offered to users.
+
+### 10.4.2 Actual route
+
+Every response through the gateway carries headers `x-kumoren-request-id`,
+`x-kumoren-model-actual`, `x-kumoren-route` (`gateway → <endpoint name> / <upstream name>`) and, if
+it applied, `x-kumoren-fallback`. The runtime puts them into the `usage` event
+([chapter 4](04-planes-and-contracts.md#47-event-schema)); the gateway settlement is the
+authoritative row. The audit log keeps the route with the turn for the audit retention setting
+(default 400 days, [chapter 5](05-identity-and-security.md#512-audit-and-break-glass)).
+
+### 10.4.3 Model API for users
+
+| Method and path | Purpose |
+|---|---|
+| `GET /api/v1/models?conversation_id={id}` | models the caller may select for this conversation, with capabilities, health, prices, and the reason for each model that is listed but disabled |
+| `GET /api/v1/model-endpoints` | endpoint names, type, registered by, health (no URLs or keys) |
+| `PUT /api/v1/conversations/{id}/model` | select or switch: `model_id`, `confirm`, optional `fallback_model_id`; operation key required |
+| `GET /api/v1/turns/{turn_id}` | details including requested model, actual model, route, fallback, latency and cost |
+
+### 10.4.4 Endpoint or model removed
+
+When an admin disables or retires a model that conversations use, the hub sets their
+`model_state` to `unavailable`, shows a banner, and refuses new turns with `409 model_unavailable`
+until the user chooses. A turn already running finishes its current model request; its next
+request is refused by the gateway and the turn ends with the same code.
+
+### 10.4.5 Screen `04-model-select`
+
+![Model selection](mockups/04-model-select.png)
+
+Role: member (selects for own conversations); platform admin registers endpoints in the admin area,
+not here. Actions: choose a model, confirm or cancel a switch, open the actual route of the last
+turn. The top banner states the empty state verbatim: "No model selected — choose one to start.
+Nothing is sent until you pick a model; there is no default, and no fallback happens silently."
+
+The **Registered endpoints** table shows name, type (`OpenAI-compatible`), who registered it and
+health with probe time; "probes run every 60 s; degraded means errors above 5 % for five minutes;
+the endpoint stays selectable with a warning". The **Models** table shows model, endpoint, tool
+calling, streaming, context window, price per million input and output tokens, and a Choose
+button. A model without tool calling (`summarizer-mini` in the mockup) shows the reason
+"incompatible with agents" and remains available to the knowledge indexer as a platform function.
+A model without streaming (`moonshot-v1-8k`) is selectable; the **switch confirmation** says the
+switch applies from the next turn, the current turn is unaffected and keeps its turn token, replies
+arrive at the end because streaming is not supported, and states the new price. The **actual
+route** panel shows the requested model, the actual model, fallback (`none`), first-token and total
+latency, tokens and cost of the last turn.
+
+API calls: `GET /api/v1/models?conversation_id=…`, `GET /api/v1/model-endpoints`,
+`PUT /api/v1/conversations/{id}/model`, `GET /api/v1/turns/{turn_id}`.
+
+States:
+
+| State | Shown | Cause |
+|---|---|---|
+| Loading | "Probing three endpoints… capability probe for partner-llm still running" | health `unknown` or a capability probe in progress |
+| Empty | "No model selected — choose one to start. No default, no silent fallback." | `model_id` is null |
+| Denied | the endpoint "requires finance-ops budget approval; your team has no route to it" | team policy excludes the endpoint (`403 model_not_allowed`) |
+| Error | "internal-vllm returned 503 for 40 s — probe failed; the previous route is kept for the current turn" | health `failing`; nothing is rerouted |
+| Recovery | "Probe recovered at 09:41; the gateway stops reporting degraded" | two passed probes |
+
+## 10.5 Prices
+
+Kumoren is not a billing system; it records cost so that budgets and chargeback work. Prices are
+set by platform admins per model and per compute resource class.
+
+| Price item | Unit | Fields |
+|---|---|---|
+| Model input tokens | per 1,000,000 tokens | `input_per_m` |
+| Model output tokens | per 1,000,000 tokens | `output_per_m` |
+| Model cached input | per 1,000,000 tokens | `cache_read_per_m` (defaults to `input_per_m` when the endpoint does not report cache use) |
+| Compute vCPU | per vCPU-hour | per pool |
+| Compute memory | per GiB-hour | per pool |
+| GPU | per GPU-hour | per GPU class (e.g. `l4`, `a100`) |
+| Storage of artifacts | per GiB-month | per installation |
+
+Rules: one currency per installation (`billing.currency`, default `USD`); prices are versioned with
+`effective_from`; a request is priced with the version current at reservation time; an internal
+endpoint may be priced at zero or at an internal rate. Changing a price never rewrites settled rows.
+The probe principal's usage and platform functions are charged to a `platform` account that has its
+own limit.
+
+## 10.6 Budgets, quotas and fuses
+
+| Level | Limit | Period | Enforced by | On reach |
+|---|---|---|---|---|
+| Person | money (`person.limit`), default set per team | calendar month (`billing.period`) | hub at reservation | new turns of that person get `quota_exhausted`; running turns continue within their hold (10.7.2) |
+| Team | soft and hard money limit | month | hub at reservation | soft: alert to team admins and a banner; hard: new turns and jobs of the team are refused |
+| Turn fuse | tokens and money per turn (`turn.maxTokens`, `turn.maxCost`) | one turn | gateway via the turn hold | the next request is refused; the turn ends with a message naming the fuse |
+| Delegated call | `max_cost` of the root call ([chapter 7](07-team-agents-and-tasks.md#744-what-a-hop-inherits)) | one chain | hub at reservation | the hop is refused with `quota_exhausted` |
+| Job | `limits.budget` of the job spec | one job | hub at admission and at each model request of the job | job stopped with `budget_exceeded` |
+| Compute pool | concurrent vCPU, memory, GPU count; GPU-hours per period; artifact storage | concurrent / month | hub admission | job stays `queued` (concurrent) or is refused (period) |
+
+A team admin can set person limits and team limits up to the platform ceiling for that team
+(`PUT /api/v1/teams/{team_id}/budget`); raising above the ceiling needs a platform admin. All limit
+changes are audit events.
+
+## 10.7 Reservation and settlement
+
+Money is reserved before a request and settled after it by a unique `request_id`. A request that
+cannot be reserved is not sent. This is what makes a hard limit hard (B10).
+
+### 10.7.1 Records
+
+| Record | Key | Contents |
+|---|---|---|
+| `budget_counters` | `(account, period)` | `limit`, `reserved`, `settled`; one row per person, team, platform and chain account; updated with `SELECT … FOR UPDATE` |
+| `holds` | `hold_id` | owner (`turn_id`, `call_id` or `job_id`), payer accounts, `amount`, `drawn`, `state` (`open`, `closed`) |
+| `reservations` | `request_id` unique | `hold_id`, model and price version, estimated cost, `max_tokens`, `state`, `expires_at` |
+| `usage` | `request_id` unique | settled tokens (input, output, cache), cost, `model_requested`, `model_actual`, route, status, chain ids, payer, person, team, agent, skill |
+
+The payer accounts of a hold are always the original human caller's person account and the team
+account under which the turn runs ([chapter 7](07-team-agents-and-tasks.md)); both counters are
+locked in a fixed order (team, then person) to avoid deadlocks.
+
+### 10.7.2 Holds
+
+At dispatch of a turn the hub opens a **turn hold** of `min(turn.maxCost, remaining of each payer
+account)`. If the hold would be smaller than the price of `models.minRequestTokens` (default 2,000
+output tokens) at the selected model, the turn is not dispatched; it goes to `deferred` for a
+reservation wait of at most 60 s and then fails with `quota_exhausted`. A running turn draws from its
+hold only, so a team that reaches its hard limit stops **new** turns while running turns finish
+within the money already held, and total spend never exceeds the limit. At turn end the unused part
+of the hold returns to the counters. This is the meaning of the `18-quotas` line "hard stop at the
+gateway blocks new model calls, not running turns".
+
+A delegated call opens a **call hold** against the root payer for `min(max_cost remaining, payer
+remaining)`; each hop's turn hold is carved out of its parent's call hold, never directly from a
+counter, so the chain total cannot exceed `max_cost`. A job opens a **job hold** at admission for
+its whole `limits.budget` (compute and model calls together).
+
+### 10.7.3 Request path
+
+1. The runtime (or job) sends an OpenAI-compatible request to the gateway with the turn or job token.
+2. The Kumoren hook verifies the token locally (signature, audience, expiry, `mdl`), assigns
+   `request_id` (`req_<uuidv7>`, unique per attempt sent upstream) and estimates cost:
+   counted input tokens × input price + requested `max_tokens` × output price.
+3. The hook calls `POST /internal/v1/usage:reserve` ([chapter 4](04-planes-and-contracts.md#48-gateway-api-and-turn-token)).
+   The hub draws the estimate from the hold. If the hold cannot cover it, the hub returns a smaller
+   `max_tokens` that it can cover, or `quota_exhausted` when even `models.minRequestTokens` does not
+   fit. The gateway clamps `max_tokens` to the returned value.
+4. The gateway forwards the request to the endpoint, streams the answer back, and counts output.
+5. On completion or failure the hook calls `POST /internal/v1/usage:settle` with the actual usage,
+   `model_actual`, route and status. Settlement is idempotent by `request_id`; the difference between
+   reserved and settled returns to the hold.
+
+### 10.7.4 Settlement by outcome
+
+| Outcome | `status` | Settled amount | Notes |
+|---|---|---|---|
+| Normal completion | `completed` | reported usage × price | usage from the response or the final stream chunk |
+| Provider `429` within the bounded wait | (no settlement yet) | — | the gateway waits per `Retry-After` up to `models.busyMaxWaitS` (default 60 s) under the **same** `request_id`; no tokens were consumed; the runtime sees a `notice` `model_busy` with `retry_after_s` |
+| Provider `429` after the bounded wait | `rejected_busy` | 0 | runtime receives `429 model_busy`; a later retry is a new `request_id` and a new reservation |
+| Error before the first byte (502/503/504, connect error) | `failed_before_output` | 0 | the runtime may retry per [4.15](04-planes-and-contracts.md#415-retry-rules) with a new `request_id` |
+| Stream broken after output began | `stream_broken` | input tokens + output tokens counted by the gateway up to the break | no automatic retry; the turn shows the error; `estimated: true` if the endpoint did not send usage |
+| Client aborted (Stop, cancel) | `client_aborted` | as `stream_broken` | the gateway closes the upstream request |
+| Endpoint without `stream_usage` | `completed` | gateway tokenizer count | `estimated: true` on the row |
+| Gateway crashed or lost the request | `expired` | full reserved amount | the reservation sweeper settles reservations older than `expires_at` (request timeout + 5 min); the row is flagged for review and an admin may credit it |
+| Per-turn fuse hit | — | — | reservation refused; turn ends with `quota_exhausted` and `details.scope: turn_fuse` |
+| Nested delegated call | as above | charged to the root payer | the row carries `chain_id`, `call_id`, `parent_call_id`, `depth` and the payer |
+| Model call from a job | as above | charged to the job hold | the row carries `job_id` |
+
+Charging the full reserved amount on `expired` is deliberate: a lost settlement must never let
+spend exceed a limit. The settle call of a gateway replica that comes back later still wins, because
+settlement by the same `request_id` replaces an `expired` settlement with actual numbers and
+recomputes the counters.
+
+### 10.7.5 Consistency checks
+
+An Oban worker compares, every hour, the sum of `usage` per account and period with
+`budget_counters.settled`, and the sum of open reservations with `reserved`. A difference raises
+the alert `KumorenUsageCounterDrift` and is repaired from `usage`, which is the source of truth.
+Usage events delayed by more than 5 minutes are shown on `18-quotas` as "usage stream delayed";
+settled values are final, reserved values may lag.
+
+## 10.8 Model gateway
+
+The model gateway is LiteLLM's proxy built from the MIT-licensed part of the repository, with the
+Kumoren hook. It holds the provider keys and is the only component allowed to reach model
+endpoints.
+
+### 10.8.1 Mandatory in the company profile (B10)
+
+1. In the company profile (`profile: company`, the default for Kubernetes installs) the gateway is
+   mandatory. The values schema rejects `modelGateway.enabled: false`. The only allowed replacement is
+   an **equivalent gateway** that implements the same hook contract (token check, `mdl` enforcement,
+   reservation before, settlement after, route headers) and passes the gateway conformance suite in
+   [chapter 16](16-acceptance-and-release.md); it is configured as `modelGateway.external` and
+   postflight runs the same suite against it.
+2. There is **no bypass on failure**. If the gateway or the hub's reservation endpoint is
+   unavailable, model requests fail (`503`) and turns end with a clear error; the runtime has no
+   other model URL and no provider key. The runtime's only model setting is the gateway URL.
+3. NetworkPolicies of the chart allow egress to model endpoints only from the gateway pods. Agent
+   pods and job pods reach the gateway, not the endpoints. Postflight proves this with a probe pod
+   that tries an endpoint directly and must fail ([chapter 11](11-company-infrastructure.md#113-ports-and-permissions-matrix)).
+4. Single-node mode keeps the gateway as a Compose service with the same hook; the profile switch
+   does not remove it.
+
+### 10.8.2 The hook
+
+LiteLLM's MIT core offers custom authentication and success/failure callbacks. The hook uses
+those public extension points:
+
+| Hook point | Kumoren logic |
+|---|---|
+| custom auth | verify turn or job token (JWKS from `GET /internal/v1/jwks`, revocations from the long poll); check `mdl`; reject other models; check token audience contains the model gateway |
+| pre-call | estimate, `usage:reserve`, clamp `max_tokens`, attach `request_id` |
+| streaming iterator | count output tokens, detect breaks, enforce the per-turn fuse between chunks |
+| success and failure callbacks | `usage:settle` with status from 10.7.4; `audit:append` with the route |
+| 429 handling | bounded wait with `Retry-After`; `notice` back to the runtime through a response header on the first retry |
+
+If the spike shows that custom authentication or streaming callbacks are not in the MIT core of the
+pinned version, the hook becomes a small proxy of our own in front of LiteLLM with the same
+contract ([ADR-0007](../adr/0007-model-gateway.md)). In both cases the build fails if any file of
+LiteLLM's `enterprise/` directory is in the image, and LiteLLM runs without its own spend
+database: usage goes to the hub only.
+
+### 10.8.3 Gateway failure modes
+
+| Failure | Detection | Behaviour |
+|---|---|---|
+| Hub `usage:reserve` unreachable | timeout 2 s | request refused with `503`; no request goes upstream without a reservation |
+| Hub `usage:settle` unreachable | timeout | the hook spools settlements to a local file and retries by `request_id`; the reservation sweeper charges `expired` after the TTL if the spool is lost |
+| Gateway pod killed mid-stream | runtime sees the connection drop | runtime reports `stream_broken`; the reservation expires and is charged in full (10.7.4) |
+| Endpoint slow | `timeout_first_byte_s`, `timeout_total_s` | `upstream_timeout`; settlement as 10.7.4 |
+| Revoked principal | revocation long poll | requests with that principal's tokens refused within one poll interval |
+
+## 10.9 Screen `18-quotas`
+
+![Quotas and cost](mockups/18-quotas.png)
+
+Role: team lead or team admin (per-person and per-model spend of the team), platform admin (all
+teams, pools); a member sees only their own row. Actions: raise a person's limit, export CSV,
+adjust team limits and pools up to the platform ceiling.
+
+The top banner names a person whose limit is exhausted: "new turns blocked until 1 Jan or raise
+limit"; settled plus reserved equals the limit. **Spend by person** shows reserved, settled, limit
+and share. **Spend by team** shows reserved, settled, soft limit with the alert date, and hard limit
+with "hard stop at the gateway blocks new model calls, not running turns" (10.7.2). **Pools** shows
+CPU jobs (allocated of the concurrent vCPU quota), GPU hours of the period, and artifact storage.
+**Spend by model** shows reserved, settled, tokens in and out, and share; the footnote states that
+reserved is held at turn start and settles on the usage event, and that failed turns release the
+reservation within 60 s.
+
+API calls: `GET /api/v1/teams/{team_id}/usage?period=2026-12&group_by=person|model`,
+`GET /api/v1/me/usage?period=…` (members), `PUT /api/v1/teams/{team_id}/members/{person_id}/limit`,
+`PUT /api/v1/teams/{team_id}/budget`, `PUT /api/v1/teams/{team_id}/compute-quota`,
+`GET /api/v1/teams/{team_id}/usage?period=…&format=csv`. Every `PUT` carries an operation key.
+
+States: **loading** "Aggregating usage events for December…"; **empty** "No spend recorded for this
+team in December"; **denied** `403` "only team leads see per-person spend; members see their own
+row"; **error** "Usage stream delayed 9 min — reserved column may lag; settled values are final";
+**recovery** "Limit raised to $60 at 10:12; blocked turns resume on the next message" (a turn
+refused with `quota_exhausted` is not retried automatically; the next message starts a new turn).
+
+## 10.10 Compute plane: queue and executors
+
+Heavy work runs as **jobs** on the compute plane ([ADR-0013](../adr/0013-control-and-compute-planes.md)).
+The routing rule for the agent: GPU, more than the `terminal` container limit, or an expected
+duration above two minutes → job. Shorter, light commands stay in the `terminal` container
+([chapter 6](06-hermes-lifecycle.md)). Interactive GPU sessions and pull runners are out of v1
+([chapter 1](01-scope.md)).
+
+### 10.10.1 Queue
+
+The queue is the hub table `jobs` plus Oban queues `compute_admit` and `compute_dispatch` in the same
+database. Admission is a hub decision, not a scheduler's:
+
+1. **Policy check**: image registry allowed for the team, grants allowed, egress list within the
+   profile, required cost tags of the pool present, resources within per-job maxima.
+2. **Budget**: job hold for `limits.budget` (10.7.2).
+3. **Pool capacity**: the job enters `queued`; the admission worker admits the job when the team's
+   concurrent vCPU, memory and GPU usage plus the job fits the team quota **and** the pool has free
+   capacity.
+4. **Fair share**: among teams with queued jobs, the admission worker picks the team with the
+   lowest ratio of current allocation to its weight (`compute.teamWeights`, default equal), then the
+   highest priority class (`high`, `normal`, `low`), then the oldest job. Priority never preempts a
+   running job in v1.
+5. **Queue position** shown to the user is the rank of the job in its pool under the rule above,
+   recomputed at every admission round (every 5 s and on every job end).
+
+### 10.10.2 Executors
+
+An executor is a module of the hub release that implements `create`, `observe`, `cancel`,
+`collect` for one job.
+
+| Executor | Mode | Job runs as | Isolation | Notes |
+|---|---|---|---|---|
+| `kubernetes` | company profile | one Kubernetes Job (`backoffLimit: 0`, `restartPolicy: Never`) named `kj-<job_id>` in the compute namespace | non-root, read-only root, capabilities dropped, seccomp `RuntimeDefault`, `runtimeClassName` from values, `automountServiceAccountToken: false`, default-deny egress via the egress proxy | retries are made by the hub, not by `backoffLimit`, so each attempt is visible; the deterministic name makes `create` idempotent (`AlreadyExists` → adopt) |
+| `local` | single-node | rootless Podman container named `kj-<job_id>` | cgroup limits, GPUs through CDI, same file and network rules | same spec and artifact layout |
+
+Kueue integration and further executors (`slurm`, `ssh`) are later; the job spec stays
+executor-neutral.
+
+## 10.11 Job spec `kumoren.dev/job/v1`
+
+The agent submits jobs through the `compute` tools (`job.submit`, `job.status`, `job.logs`,
+`job.cancel`). Unknown fields are rejected at submit (strict schema,
+[chapter 4](04-planes-and-contracts.md#410-versioning-and-compatibility)).
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `apiVersion` | `kumoren.dev/job/v1` | yes | exact |
+| `name` | string ≤ 63 | yes | human label shown in `11-job` |
+| `image` | string | yes | from a registry allowed for the team; a tag is resolved by the hub to a digest at submit and the digest is pinned in the stored spec; the UI shows both |
+| `command`, `args` | list of strings | yes / no | no shell unless the image provides one and the command calls it |
+| `env` | map string→string | no | no secrets: values are scanned at submit with the outbound secret scan; a match refuses the job (`invalid_request`, `details.field: env.X`) |
+| `inputs.workspace` | `snap:sha256:…` | no | a committed `job_input` generation ([chapter 6](06-hermes-lifecycle.md#665-durability-promises)); never a live directory |
+| `inputs.git` | `{repo, commit}` | no | full commit hash; fetched through the egress proxy with a job grant |
+| `inputs.artifacts` | list of `sha256:…` | no | artifacts the principal may read |
+| `inputs.datasets` | list of URIs | no | object store prefixes covered by a grant |
+| `outputs` | list of paths | no | collected after the run (10.13) |
+| `resources` | `{cpu, memory, gpu: {count, class}, disk}` | yes | within the pool maxima; GPU class must exist in the pool |
+| `limits.deadline` | duration | no | default 1 h, maximum `compute.maxDeadline` (default 24 h) |
+| `limits.queueTimeout` | duration | no | default 6 h; on expiry the job ends `expired_in_queue` |
+| `limits.retries` | 0–3 | no | default 0; retries only on infrastructure failure (node lost, eviction, image pull timeout), never on non-zero exit |
+| `limits.budget` | money | yes | compute plus model calls of the job; must fit the payer's remaining budget |
+| `grants` | list of grant names | no | e.g. `s3:team-data/read`, `model-gateway`, `mcp:tickets.read`; names, never values |
+| `egress` | list of host names | no | must be a subset of the agent profile's job egress list |
+| `queue` | string | no | pool name, default `default` |
+| `priority` | `low`, `normal`, `high` | no | `high` needs `compute.priority.high` permission |
+| `cost_tags` | map | conditional | required keys set by the pool policy (e.g. a GPU pool requires `cost_center`) |
+| `wait` | `checkpoint`, `inline` | no | default `checkpoint`; `inline` only if `limits.deadline` ≤ 60 s |
+| `idempotency_key` | `opk_…` | yes | the operation key assigned by `kumoren-runtime` before the first attempt ([4.13](04-planes-and-contracts.md#413-operation-keys)) |
+
+The **request hash** of a job is SHA-256 of the canonical JSON of the spec as submitted, excluding
+`idempotency_key` and before tag resolution, so that a retry after a moved tag still matches.
+
+### 10.11.1 Source secrets versus job tokens
+
+Two things are often confused; the difference is binding:
+
+- **Source secrets** (provider keys, database passwords, OAuth refresh tokens, object store root
+  keys) are forbidden in a job: not in `env`, not in inputs, not in the image. The secret scan at
+  submit and the artifact scan at collect enforce this.
+- **Job tokens** are minted by the hub at admission for the grants the spec names: object store
+  credentials limited to one prefix, a model gateway token with the job hold as its budget, an MCP
+  token for named tools. They expire at the job deadline, are mounted as files under
+  `/var/run/kumoren/grants/`, are revoked when the job ends, and are never written to the spec, logs
+  or artifacts. The job acts as `job:<job_id>` on behalf of the agent's principal and is audited as
+  such. A grant that the object store cannot scope to a prefix is not admissible
+  ([chapter 11](11-company-infrastructure.md#118-object-storage)).
+
+## 10.12 Job lifecycle and timeouts
+
+| State | Entered when | Next |
+|---|---|---|
+| `submitted` | job row committed (10.14) | `queued`, `rejected` |
+| `rejected` | policy, budget or schema check failed at admission | terminal |
+| `queued` | admitted to the pool queue | `starting`, `expired_in_queue`, `cancelled` |
+| `starting` | executor created the Job or container | `running`, `failed` (image pull, scheduling timeout 10 min), `cancelled` |
+| `running` | container started | `succeeded`, `failed`, `deadline_exceeded`, `budget_exceeded`, `cancelling`, `retrying` |
+| `retrying` | infrastructure failure and retries left | `starting` |
+| `cancelling` | cancel requested and sent to the executor | `cancelled`, or a finished outcome if it won the race (10.14.5) |
+| `succeeded`, `failed`, `deadline_exceeded`, `budget_exceeded`, `expired_in_queue`, `cancelled` | outcome recorded | terminal |
+
+| Timer | Default | Bound | On expiry |
+|---|---|---|---|
+| `terminal` command (for comparison) | 120 s | 10 min | command killed ([chapter 6](06-hermes-lifecycle.md)) |
+| Inline wait | job deadline | 60 s | the runtime converts the wait into a `pending_job` checkpoint (10.14.3) |
+| Queue timeout | 6 h | 7 days | `expired_in_queue`, hold released |
+| Start timeout (pull and schedule) | 10 min | 30 min | `failed` with `start_timeout`; counts as an infrastructure failure for retries |
+| Job deadline | 1 h | `compute.maxDeadline` | SIGTERM, 30 s grace, SIGKILL; `deadline_exceeded`; outputs collected if present |
+| Cancel grace | 30 s | 120 s | SIGKILL |
+| Checkpoint deadline | queue timeout + job deadline + 10 min | — | the checkpoint resolves with `expired`; the job is cancelled (10.14.4) |
+| Turn timeout | 15 min of model and tool time | — | waiting on a job does not count ([4.6](04-planes-and-contracts.md#46-turn-lifecycle)) |
+| Log chunk upload | every 5 s or 256 KiB | — | — |
+| Executor resync | every 60 s | — | lists `kj-*` objects and reconciles states (10.14.6) |
+
+## 10.13 Artifacts and logs
+
+Everything a job produces goes to the object store under `jobs/<job_id>/`:
+
+| Path | Contents | Retention |
+|---|---|---|
+| `logs/<attempt>/<seq>.log.zst` | stdout and stderr chunks, streamed live | `compute.logRetention` (default 30 days) |
+| `artifacts/sha256/<digest>` | each collected output, content-addressed | `compute.artifactRetention` (default 90 days); kept longer while a task, a memory proposal or a published page references it |
+| `result.json` | `job_id`, attempt, exit code, outcome, resource usage, cost, artifact list `{path, digest, size, media_type}`, metrics the job wrote to `/var/run/kumoren/metrics.json` | as artifacts |
+
+Rules:
+
+- Outputs are collected by a sidecar that uploads with the job's prefix-scoped grant and verifies
+  digests; a symlink pointing outside the output path is skipped and reported.
+- A single artifact over `compute.maxArtifactBytes` (default 5 GiB) or a total over the pool
+  storage quota fails collection with `payload_too_large`; the job outcome stays as it was and the
+  result lists the missing outputs.
+- Artifacts are scanned with the same secret scan; a hit quarantines the artifact (visible to the
+  owner only, not passed to the model) and raises an audit event.
+- The agent receives `result.json`, a log tail of at most 200 lines or 16 KB, and artifact
+  references `artifact://<team>/<job_id>/<path>`. It never receives the whole log in its prompt; it
+  can page logs with `job.logs`.
+- A job never writes back into a live workspace. The agent applies results deliberately (unpack an
+  artifact, apply a patch, read a report).
+
+## 10.14 Job ↔ checkpoint join (B07)
+
+A fast job can finish before the turn that submitted it has written its checkpoint, a response can
+be lost after the hub committed, and a finish event can arrive twice. The join guarantees that,
+whatever the order, **exactly one** continuation resumes the conversation per job.
+
+### 10.14.1 Invariants
+
+1. `(subject, operation_key)` is unique in `operations` and in `jobs`, where `subject` is the
+   agent id (turn token `sub`) as in [4.13](04-planes-and-contracts.md#413-operation-keys) and
+   `operation_key` is the spec's `idempotency_key`. Each row stores the request hash. The same key
+   with another hash is `409 operation_key_conflict` and an audit event.
+2. The job row, its link to the step (`turn_id`, `step_seq`, `tool_call_id`), the operation row and
+   the Oban dispatch job are written **in one transaction** of the one hub database. Oban's tables
+   live in schema `oban` of the same database as schema `hub`
+   ([ADR-0027](../adr/0027-job-checkpoint-join-one-database.md)), so there is no state where a job
+   exists without its dispatch or a dispatch exists without its job.
+3. A job has at most one **outcome** row (`job_outcomes`, primary key `job_id`); the first terminal
+   write wins and later writes are recorded as `late_event` in the audit only.
+4. A continuation is a row in `continuations` with unique `checkpoint_id` and unique `job_id`,
+   inserted together with its Oban delivery job (unique on `checkpoint_id`) in one transaction.
+5. Both halves of the join take `SELECT … FOR UPDATE` on the job row first, so the two transactions
+   that could complete the pair are serialized.
+6. Every transaction above starts with the epoch check of [4.12](04-planes-and-contracts.md#412-epoch-checked-mutations).
+
+### 10.14.2 Submit with a checkpoint (default, `wait: checkpoint`)
+
+1. Before submitting, the runtime commits the `job_input` generation and assigns `opk_…`.
+2. The runtime calls `POST /v1/turns/{turn_id}/checkpoints` with `Idempotency-Key:
+   <checkpoint_id>`, `kind: pending_job`, `operation_key`, `params_hash` = request hash, the job spec
+   and `resume_state_ref`.
+3. The hub, in one transaction: checks epoch, `Authorizer` and budget; inserts the operation
+   (`authorized` → `dispatched` is internal here because the hub is the receiver); inserts the job row
+   (`submitted`) with the step link; inserts the checkpoint (`pending_job`, deadline per 10.12);
+   inserts Oban `compute_admit` for the job; commits; returns `201` with `checkpoint_id` and `job_id`.
+4. The runtime finishes the turn with `status: paused`.
+
+The checkpoint and the job exist together or not at all, so on this path the finish can never
+precede the checkpoint.
+
+### 10.14.3 Inline wait converted to a checkpoint
+
+With `wait: inline` the job is submitted through the `compute` MCP server
+(`mutations:authorize`, then the same single transaction as above **without** a checkpoint). The
+runtime polls `job.status` for up to 60 s. If the job ends within the wait, the runtime consumes the
+outcome in the turn and the hub marks the job `consumed_inline` in the same transaction as the
+status read that returned the terminal state. If the wait expires, the runtime creates a
+`pending_job` checkpoint that references the existing `job_id`. Now either half may come first:
+
+| Order | Transaction that completes the pair | Effect |
+|---|---|---|
+| checkpoint first, then outcome | the outcome transaction locks the job row, finds the checkpoint, inserts the outcome and the continuation | one continuation |
+| outcome first, then checkpoint | the checkpoint transaction locks the job row, finds the outcome, inserts the checkpoint and the continuation, and returns `201` with `state: resolved` | one continuation; the runtime still finishes as `paused` and the continuation arrives through `turns:next` |
+| both at once | row lock serializes them; the second sees the first | one continuation |
+| outcome consumed inline, then a checkpoint arrives | the checkpoint transaction sees `consumed_inline` and returns `409 checkpoint_conflict` | runtime keeps the inline result; no continuation |
+
+If the turn ends without a checkpoint while an inline job is still running (crash, Stop, turn
+timeout), the hub cancels the job with reason `turn_ended`; if it had already finished, the outcome
+is shown in `11-job` only. A recovery turn learns the job's state from the operations list of its
+payload ([4.6](04-planes-and-contracts.md#46-turn-lifecycle)), never by resubmitting.
+
+### 10.14.4 Finish
+
+The executor observes a terminal state and runs one transaction: lock the job row; insert the
+outcome (`ON CONFLICT DO NOTHING`); if a `pending_job` checkpoint exists and no continuation exists,
+insert the continuation and its Oban delivery job; settle the job hold; commit. The delivery worker
+wakes the agent and enqueues the continuation turn whose payload carries the summary, exit status,
+artifact digests and the bounded log tail ([chapter 6](06-hermes-lifecycle.md#672-continuation-turn)).
+The runtime treats a second delivery of the same `checkpoint_id` as `already_resumed`.
+
+The checkpoint deadline is a third possible "finish": the deadline worker locks the job row, writes
+outcome `expired` if none exists, requests cancel, and creates the continuation with
+`{outcome: expired}`. A real outcome arriving later is a `late_event`.
+
+### 10.14.5 Cancel versus finish
+
+`POST /api/v1/jobs/{job_id}:cancel` (or `job.cancel` from the agent) locks the job row, sets
+`cancel_requested_at` and moves a non-terminal job to `cancelling`, then asks the executor to stop
+it. The outcome is decided by the first terminal write under the row lock:
+
+| Case | Recorded outcome | Continuation payload |
+|---|---|---|
+| executor confirms the stop before any finish | `cancelled` | `{outcome: cancelled, by: <principal>}`; partial logs, no artifacts unless already collected |
+| job finished (success or failure) before the stop took effect | the real outcome with `cancel_requested: true` | the real result and the note "finished before cancel took effect"; artifacts kept |
+| cancel requested on a job already terminal | unchanged; the API returns `409` with the stored outcome | — |
+| cancel of a queued job | `cancelled` without executor call | as the first row |
+
+Either way the conversation resumes once, so Hermes always receives a result for its tool call. A
+revocation of the principal is different: it cancels the job, revokes its grants and **does not**
+resume the conversation (the background start check refuses the continuation,
+[chapter 5](05-identity-and-security.md#56-idpstatus-adapter-and-the-background-start-check)).
+
+### 10.14.6 Sweeper
+
+The Oban cron worker `compute_join_sweeper` runs every 60 s on the leader (epoch-checked) and
+handles every unpaired half left by a crash:
+
+| Finding | Action |
+|---|---|
+| outcome and `pending_job` checkpoint, no continuation | create the continuation (same transaction shape as 10.14.4) |
+| job in `submitted` or `queued` without an Oban job | re-enqueue admission (should not happen; alert `KumorenComputeOrphan`) |
+| job in `starting`/`running`/`cancelling` whose `kj-<job_id>` object or container does not exist and no outcome | if `collect` finds `result.json`, record it; else outcome `failed` with `executor_lost` and apply the retry rule |
+| `kj-*` object or container with no job row, or with a terminal job | delete it after 10 min (orphan from a failed create) |
+| checkpoint past its deadline without outcome | the deadline path of 10.14.4 |
+| continuation not delivered for 10 min | re-enqueue delivery (unique on `checkpoint_id`) |
+| inline job whose turn is terminal without a checkpoint | cancel with `turn_ended` |
+
+### 10.14.7 Crash points
+
+| Crash or loss at | State in the database | Result |
+|---|---|---|
+| before the submit transaction commits | nothing | the runtime retries with the same `checkpoint_id` and `opk`; one job |
+| after commit, response lost | job, checkpoint, Oban job | retry returns the stored `201`; if the pod died, the reaper sees a committed checkpoint for the turn's last step and treats the turn as `paused`, not `lost` |
+| hub leader dies after commit | rows committed | the new leader's Oban dispatches admission; no double submit (deterministic `kj-` name) |
+| executor created the Kubernetes Job, hub died before recording `starting` | job `queued` | resync finds `kj-<job_id>` and adopts it |
+| job finished while the hub was down | no outcome | resync and sweeper read Job status and `result.json`, record the outcome, create the continuation |
+| executor reports the finish twice | one outcome | the second insert does nothing; no second continuation |
+| continuation delivered twice | one continuation row | runtime answers `already_resumed` |
+
+### 10.14.8 Tests
+
+1. **Drop after submit before ACK**: a fault proxy drops the `201` of the checkpoint call; the
+   runtime retries; exactly one job row, one Kubernetes Job and one continuation exist.
+2. **Pod killed after submit before ACK**: same as 1 with the pod deleted; the turn ends `paused`;
+   the conversation resumes once when the job finishes.
+3. **Duplicate finish**: the executor emits the terminal event twice and the sweeper runs in between;
+   one outcome, one continuation, one settlement.
+4. **Finish before checkpoint**: an inline job finishes 1 ms after the inline wait expires; both
+   orders produce one continuation; repeated 1,000 times with random delays.
+5. **Cancel versus finish**: cancel issued at random offsets around the job's natural end, 1,000
+   runs; each run records exactly one outcome and resumes once; the payload matches the outcome.
+6. **Hub failover during the join**: the leader is killed between the outcome insert and the
+   continuation delivery; the new leader delivers once; no `stale_epoch` write is committed.
+7. **Key conflict**: the same `opk` with a changed `command` returns `operation_key_conflict` and an
+   audit event; no job is created.
+8. **Checkpoint deadline**: a job stuck in the queue past the checkpoint deadline resolves with
+   `expired`, is cancelled and its hold is released.
+
+These run in CI against a real PostgreSQL and a kind cluster, and in the queue checks of
+[chapter 14](14-performance-and-quality.md); the acceptance threshold is zero lost and zero
+duplicated continuations.
+
+## 10.15 Screen `11-job`
+
+![Compute job](mockups/11-job.png)
+
+Role: member who owns the agent that submitted the job; team admins see jobs of their team's agents
+in summary form (no logs). Actions: cancel the job, open logs in the object store, open the
+artifact when ready, go back to the conversation.
+
+The header shows the job name, state, queue position ("3 of 7 · estimated start 09:44"),
+resources (vCPU, memory, GPU), submitter (agent and tool call), runtime versions, cost so far
+against the job budget, and progress if the job writes metrics. The **log tail** streams the last
+lines. The **checkpoint** panel states that the conversation resumes automatically when the job
+finishes (`pending_job`), that the agent is parked and not spending tokens, and that the turn
+deadline excludes the job duration. The **result artifact** panel shows the target
+`artifact://…/<job_id>/`, format and retention, and "Not ready yet — written on success". The
+**job spec** panel shows `kumoren.dev/job/v1`, the image as submitted (tag) with its pinned digest,
+and the retry policy ("1 retry on node failure").
+
+API calls: `GET /api/v1/jobs/{job_id}`, `GET /api/v1/jobs/{job_id}/logs?after={seq}`,
+`POST /api/v1/jobs/{job_id}:cancel` (operation key required), `GET /api/v1/jobs/{job_id}/artifacts`,
+`GET /api/v1/jobs?agent_id={id}`; live updates through the UI event socket (topic `job:{id}`, [chapter 17](17-web-ui.md#175-event-stream)).
+
+States: **loading** "Fetching queue position and log tail…"; **empty** "No jobs submitted — ask your
+agent to run something on compute"; **denied** "GPU pool requires a finance-ops tag; this job
+requested L4 without a cost tag" (admission refusal for a missing `cost_tags` key, state `rejected`);
+**error** "Runner lost — retry 1 of 1 scheduled" (infrastructure failure, state `retrying`; the retry
+is a fresh run from the same inputs, and any skipping of finished work is the job's own logic);
+**recovery** "Job completed at 09:47; agent woke and resumed the conversation automatically" (the
+continuation of 10.14.4). Another member opening the URL gets `403`.
+
+## 10.16 API summary
+
+| Method and path | `Authorizer` action | Purpose |
+|---|---|---|
+| `GET /api/v1/jobs?agent_id=&state=` | `job.read` | list jobs |
+| `GET /api/v1/jobs/{job_id}` | `job.read` | job, queue position, cost, outcome |
+| `GET /api/v1/jobs/{job_id}/logs?after=` | `job.logs` | log chunks |
+| `GET /api/v1/jobs/{job_id}/artifacts` | `job.read` | artifact list with presigned GET URLs (5 min) |
+| `POST /api/v1/jobs/{job_id}:cancel` | `job.cancel` | cancel (10.14.5) |
+| `GET /api/v1/teams/{team_id}/compute` | `quota.read` | pool usage and queue |
+| `PUT /api/v1/teams/{team_id}/compute-quota` | `quota.manage` | team compute quota within the platform ceiling |
+| `compute` MCP tools `job.submit`, `job.status`, `job.logs`, `job.cancel` | `job.submit`, `job.read`, `job.logs`, `job.cancel` | agent side; `job.submit` with `wait: checkpoint` goes through the checkpoint call (10.14.2) |
+
+Error codes used by this chapter are those of [4.9](04-planes-and-contracts.md#49-error-catalogue)
+plus four codes this chapter introduces and the integrator adds to that table: `model_not_selected`
+(409), `model_not_allowed` (403, already used by [chapter 7](07-team-agents-and-tasks.md)),
+`model_unavailable` (409) and `budget_exceeded` (job outcome, not an HTTP error).
+
+## 10.17 Failure modes
+
+| Failure | Detection | Effect | Recovery |
+|---|---|---|---|
+| Model endpoint down | health probe, real errors | turns using it fail with `upstream_error`; nothing reroutes | user switches model or waits; admin alert |
+| Provider rate limit | `429` | bounded wait, then `model_busy` | user retries later |
+| Gateway down | readiness, `503` | no model calls at all | restart; no bypass exists |
+| Hub reservation unavailable | gateway timeout | model calls refused | hub failover ([4.11](04-planes-and-contracts.md#411-hub-leadership-and-sessions)) |
+| Budget counter hot spot | lock wait metric | slower reservations | counters per person and team are separate rows; measured in chapter 14 |
+| Compute pool full | queue length | jobs wait; position shown | team admin or platform admin adjusts quota; queue timeout bounds the wait |
+| Executor lost a job | resync | retry or `failed` with `executor_lost` | sweeper (10.14.6) |
+| Object store unavailable at collect | upload error | outcome recorded, artifacts missing, collect retried for 30 min | if still failing, result lists missing outputs |
+
+## 10.18 Acceptance
+
+1. A new conversation has no model; posting a message returns `model_not_selected` and no request
+   reaches the gateway (gateway access log empty for that conversation).
+2. No configuration value, migration or seed creates a default model; a grep of the chart values and
+   seeds finds none.
+3. A request with a `model` other than the token's `mdl` is refused by the gateway with
+   `model_not_allowed`.
+4. A compatible endpoint whose model lacks tool calling is shown as incompatible and cannot be
+   selected for a conversation; no other model is chosen silently (review §3 check).
+5. Switching a model during a running turn leaves the running turn on the old model; the next turn
+   uses the new one; the switch is an audit event.
+6. With the team at its hard limit, a new turn is refused with `quota_exhausted`; a turn already
+   running completes within its hold; settled + reserved never exceeds the limit in a 1-hour load
+   test with 100 concurrent agents.
+7. Provider `429` for 30 s results in one `notice` `model_busy`, one settlement and no duplicate
+   charge; `429` beyond 60 s ends with `model_busy` and settled cost 0.
+8. A stream cut after 500 output tokens settles about 500 output tokens (±2 %) with status
+   `stream_broken`.
+9. Killing the gateway mid-stream leaves a reservation that the sweeper settles as `expired` at the
+   reserved amount; a late settle replaces it with the actual numbers.
+10. A delegated chain A→B→C settles all rows to the root payer with `chain_id` and `depth`; the
+    chain total never exceeds `max_cost`.
+11. Agent pods and job pods cannot open a TCP connection to a model endpoint (postflight probe).
+12. The model gateway image contains no file from LiteLLM's `enterprise/` directory.
+13. The eight tests of 10.14.8 pass with zero lost and zero duplicated continuations.
+14. A job with a secret in `env` is refused; a job token never appears in logs, `result.json` or
+    artifacts (scan of 100 test jobs).
+15. Every usage row has `request_id`, `model_requested`, `model_actual`, route, payer and status.
+
+## 10.19 Decision records
+
+Created:
+
+- [ADR-0027: Job/checkpoint join, hub and Oban in one database](../adr/0027-job-checkpoint-join-one-database.md) — closes B07.
+- [ADR-0030: Model endpoints, mandatory gateway, no default model](../adr/0030-model-endpoints-gateway-no-default.md) — closes B10.
+
+Used: [ADR-0007](../adr/0007-model-gateway.md), [ADR-0013](../adr/0013-control-and-compute-planes.md),
+[ADR-0019](../adr/0019-review-items-and-v1-guards.md), [ADR-0021](../adr/0021-fully-open-source.md),
+[ADR-0023](../adr/0023-synchronous-delegation-v1.md),
+[ADR-0026](../adr/0026-hub-leadership-sessions-epoch.md),
+[ADR-0028](../adr/0028-workspace-snapshots-two-archives.md).

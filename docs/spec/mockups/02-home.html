@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Home · Kumoren</title>
+<link rel="stylesheet" href="kumoren.css">
+</head>
+<body>
+<div class="app">
+<aside class="side">
+  <div class="logo">Kumoren<small>Example Co · v1.0</small></div>
+  <a href="02-home.html" class="on">Home</a>
+  <a href="03-chat.html">Chat</a>
+  <a href="06-agents.html">Agents</a>
+  <a href="09-board.html">Tasks</a>
+  <a href="13-memory.html">Memory</a>
+  <a href="15-knowledge.html">Knowledge</a>
+  <a href="16-skills.html">Skills</a>
+  <a href="17-mcp.html">Connections</a>
+  <h6>Team</h6>
+  <a href="07-team.html">Team settings</a>
+  <a href="14-steward.html">Steward queue</a>
+  <a href="18-quotas.html">Quotas &amp; cost</a>
+  <h6>Admin</h6>
+  <a href="20-admin-install.html">Install &amp; settings</a>
+  <a href="21-runtime-rollout.html">Runtime rollout</a>
+  <a href="19-audit.html">Audit</a>
+</aside>
+<main class="main">
+  <div class="crumb">ml-platform / Home</div>
+  <div class="top">
+    <h1>Home</h1>
+    <div class="who">Ana Ivanova · ml-platform · member</div>
+  </div>
+  <div class="flash f-warn">3 files in <span class="mono">/work</span> not saved — <a href="#">Save now</a> (snapshot will be generation 48).</div>
+  <div class="grid g21">
+    <div class="card">
+      <div class="row">
+        <h2>Your personal agent · ana-agent</h2>
+        <span class="badge b-warn">Sleeping</span>
+      </div>
+      <div class="kv">
+        <div>Runtime</div><div class="mono">hermes 0.9.3 / kumoren-runtime 1.0.2</div>
+        <div>Last snapshot</div><div>09:34 · generation 47 · 812 MB</div>
+        <div>Memory</div><div>bank <span class="mono">u:ana</span> · 214 facts · 3 team proposals</div>
+        <div>Last wake</div><div>09:12 · cold start 1.8 s</div>
+      </div>
+      <div class="sep"></div>
+      <div class="legend">
+        <span><span class="dot brand"></span>Sleeping — pod scaled to 0, snapshot in S3</span>
+        <span><span class="dot"></span>Waking — restoring snapshot</span>
+        <span><span class="dot ok"></span>Awake — turn in progress</span>
+        <span><span class="dot err"></span>Error — see runtime log</span>
+      </div>
+      <div class="sep"></div>
+      <div class="inline">
+        <a class="btn primary" href="03-chat.html">Open chat</a>
+        <a class="btn" href="#">Wake now</a>
+        <a class="btn" href="#">Save snapshot</a>
+      </div>
+      <div class="note">Wake is automatic on the next message; a cold wake takes about 2 s.</div>
+    </div>
+    <div class="card">
+      <h2>Today</h2>
+      <div class="kv">
+        <div>Turns</div><div>14 · 61,402 tokens</div>
+        <div>Cost</div><div class="num">$0.72</div>
+        <div>Jobs</div><div>2 · 1 running</div>
+        <div>Approvals</div><div>1 waiting · deadline 10:31</div>
+      </div>
+      <div class="sep"></div>
+      <h3>Approvals waiting</h3>
+      <p>Write to <span class="mono">dbt_prod.orders</span> · <span class="mono">chain_7f3a</span></p>
+      <a class="btn sm" href="05-approval.html">Review approval</a>
+    </div>
+  </div>
+  <div class="grid g12" style="margin-top:16px">
+    <div class="card">
+      <h2>Recent activity</h2>
+      <table>
+        <tr><th>When</th><th>Kind</th><th>Summary</th><th>Cost</th></tr>
+        <tr><td>09:42</td><td>Turn</td><td>Review MR !218 in search-quality</td><td class="num">$0.031</td></tr>
+        <tr><td>09:28</td><td>Job</td><td><span class="mono">job_51b2</span> · pytest suite · 8 vCPU</td><td class="num">$0.11</td></tr>
+        <tr><td>09:15</td><td>Approval</td><td>Write to dbt_prod.orders — approved once</td><td class="num">—</td></tr>
+        <tr><td>08:57</td><td>Tool</td><td class="mono">mcp.gitlab.list_merge_requests</td><td class="num">$0.004</td></tr>
+        <tr><td>08:41</td><td>Memory</td><td>Fact proposed to team ml-platform</td><td class="num">—</td></tr>
+      </table>
+      <div class="note"><a href="19-audit.html">Audit trail</a> · retention 400 days · masked exports</div>
+    </div>
+    <div class="card">
+      <h2>Your data</h2>
+      <p>Everything you created belongs to you, not to the team. Export is a JSON archive; delete is permanent.</p>
+      <div class="inline">
+        <a class="btn" href="#">Export everything</a>
+        <a class="btn danger" href="#">Delete my data</a>
+      </div>
+      <div class="note">Export: conversations, snapshots, files, memory facts, artifacts, skill pins (≈412 MB).</div>
+      <div class="note">Delete removes agent snapshots, bank <span class="mono">u:ana</span>, work files, artifacts and search index entries. Audit entries stay for 400 days without message content. Erasure completes within 35 days (backup retention). Text a person already read cannot be unread.</div>
+    </div>
+  </div>
+  <div class="state-strip">
+    <div class="card"><b>Loading</b>Restoring snapshot generation 47… runtime reported 812 MB read.</div>
+    <div class="card"><b>Empty</b>No turns yet — open Chat and ask your agent something.</div>
+    <div class="card"><b>Denied</b>Team quotas are managed by ml-platform leads; you can see personal usage only.</div>
+    <div class="card"><b>Error</b>Agent pod failed to start — image pull denied by namespace policy. Retry or open Runtime rollout.</div>
+    <div class="card"><b>Recovery</b>Wake failed twice; snapshot kept intact. Retry with the last known-good image.</div>
+  </div>
+</main>
+</div>
+</body>
+</html>

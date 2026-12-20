@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.archify.json",
+    "sha256": "944120339a4bac49ba94ef40f0fbe92dbeca5fc599a40f5527196aa6a95f0608",
+    "bytes": 5275
+  },
+  "artifact": {
+    "path": "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.html",
+    "sha256": "00c2f2974e133e0d889c48f492b4859dfd19c845ab48809ae9b76a3ea2e23b03",
+    "bytes": 971531
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.finalize.json",
+    "summaryReceipt": "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.finalize-summary.json",
+    "browserCheckReceipt": "/home/hun/repos/kumoren/docs/spec/diagrams/trust-zones.browser-check.json"
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.3.4",
+    "availableVersion": "3.4.0",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.4.0",
+    "severity": "normal",
+    "summary": "Ships offline Direct Edit, four hand-drawn presets, Direction 1 icons, .pptx/.excalidraw export, Big-3 layout upgrades, and Kotlin/TS fixes.",
+    "checkedAt": "2026-12-19T15:52:04.863Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.4 → 3.4.0. A previous check at 2026-12-19T15:52:04.863Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.4.0. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 11936,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "resolvedCrossovers": 1,
+      "routesOverSuggestedBends": 2
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [
+        {
+          "left": {
+            "id": "mgw-models",
+            "from": "mgw",
+            "to": "models",
+            "label": "provider key",
+            "collectionIndex": 8,
+            "artifactIndex": 9
+          },
+          "right": {
+            "id": "gw-hub",
+            "from": "mcpgw",
+            "to": "hub",
+            "label": "usage, audit",
+            "collectionIndex": 10,
+            "artifactIndex": 11
+          },
+          "point": [
+            864.2,
+            378
+          ]
+        }
+      ],
+      "detours": [
+        {
+          "relationship": {
+            "id": "hub-agent",
+            "from": "hub",
+            "to": "agent",
+            "label": "turn token, continuation",
+            "collectionIndex": 5,
+            "artifactIndex": 6
+          },
+          "bends": 3,
+          "stretch": 1
+        },
+        {
+          "relationship": {
+            "id": "gw-hub",
+            "from": "mcpgw",
+            "to": "hub",
+            "label": "usage, audit",
+            "collectionIndex": 10,
+            "artifactIndex": 11
+          },
+          "bends": 3,
+          "stretch": 1.026,
+          "directCorridorBlockers": [
+            {
+              "id": "mgw",
+              "label": "Model gateway",
+              "box": [
+                784.2,
+                298,
+                160,
+                72
+              ]
+            }
+          ]
+        }
+      ],
+      "truncated": false
+    },
+    "hints": [
+      "mgw → models crosses mcpgw → hub: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "hub → agent needs 3 bends: move node hub or agent so they share a row or column with matching centers, or sit diagonally with a clear corner."
+    ],
+    "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
+  }
+}

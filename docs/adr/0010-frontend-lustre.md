@@ -1,6 +1,6 @@
 # ADR-0010: Frontend: Lustre (Gleam), React only as an exit
 
-Status: superseded by [ADR-0018](0018-hub-and-ui-elixir-liveview.md) on 20 December 2026: the UI is Phoenix LiveView.
+Status: superseded by [ADR-0018](0018-hub-and-ui-elixir-liveview.md) on 20 December 2026: the UI became Phoenix LiveView, itself superseded the same day by [ADR-0036](0036-web-ui-vue-nuxt-pinia.md): the UI is a separate Vue 3/Nuxt/Pinia SPA.
 Earlier: proposed (December 2026); revised 20 December 2026 (was: TypeScript + React).
 
 ## Context

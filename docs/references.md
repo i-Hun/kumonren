@@ -168,6 +168,10 @@ workspace for agents; fleet of coding bots).
 
 ## 3. Hub and UI stack candidates
 
+Update 20 December 2026: the owner chose Vue 3, Nuxt and Pinia for the UI
+([ADR-0036](adr/0036-web-ui-vue-nuxt-pinia.md)); the hub stays Elixir (option B
+without LiveView, a Gleam hub is still rejected). The comparison below is history.
+
 Four stacks were compared on the same slice (OIDC login, stream of 50 tokens,
 log tail, table with filter, modal, watch of a pod). Versions from hex.pm and
 GitHub: Elixir 1.20.5 (1.20 adds type inference of all constructs), Phoenix
@@ -186,7 +190,7 @@ last code change February 2024).
 | Streaming | server components | LiveView streams | client SSE/WS | as B |
 | Hiring, AI-assistant accuracy | weakest | moderate | strong for UI, weak for hub | weakest (two niches) |
 | Build and release | Gleam toolchain | `mix release` | two toolchains | `mix_gleam` unmaintained: open issues on `mix release` (#42), default Phoenix project (#44), Ecto migrations (#40) |
-| Verdict | rejected | **chosen** (ADR-0018) | rejected (second language) | rejected |
+| Verdict | rejected | hub **chosen** (ADR-0018); LiveView UI superseded by ADR-0036 | UI **chosen** with an Elixir hub (ADR-0036); Gleam hub rejected | rejected |
 
 Price of two languages in one BEAM repository (option D): two compilers and
 language servers, two test runners, CI with both toolchains, reviewers fluent

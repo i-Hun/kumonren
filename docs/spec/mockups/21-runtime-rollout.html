@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Runtime rollout · Kumoren</title>
+<link rel="stylesheet" href="kumoren.css">
+</head>
+<body>
+<div class="app">
+<aside class="side">
+  <div class="logo">Kumoren<small>Example Co · v1.0</small></div>
+  <a href="02-home.html">Home</a>
+  <a href="03-chat.html">Chat</a>
+  <a href="06-agents.html">Agents</a>
+  <a href="09-board.html">Tasks</a>
+  <a href="13-memory.html">Memory</a>
+  <a href="15-knowledge.html">Knowledge</a>
+  <a href="16-skills.html">Skills</a>
+  <a href="17-mcp.html">Connections</a>
+  <h6>Team</h6>
+  <a href="07-team.html">Team settings</a>
+  <a href="14-steward.html">Steward queue</a>
+  <a href="18-quotas.html">Quotas &amp; cost</a>
+  <h6>Admin</h6>
+  <a href="20-admin-install.html">Install &amp; settings</a>
+  <a href="21-runtime-rollout.html" class="on">Runtime rollout</a>
+  <a href="19-audit.html">Audit</a>
+</aside>
+<main class="main">
+  <div class="crumb">Admin / Runtime rollout</div>
+  <div class="top">
+    <h1>Runtime rollout</h1>
+    <div class="who">Eli Moss · ml-platform · admin</div>
+  </div>
+  <div class="grid g3">
+    <div class="card">
+      <h2>Global image</h2>
+      <div class="mono">hermes 0.9.3 / kumoren-runtime 1.0.2</div>
+      <div class="note">default for 38 of 40 agents</div>
+    </div>
+    <div class="card">
+      <h2>Candidate</h2>
+      <div class="mono">hermes 0.9.4 / kumoren-runtime 1.0.3-rc</div>
+      <div class="note">eval gate passed · 09:20</div>
+    </div>
+    <div class="card">
+      <h2>Progress</h2>
+      <div><b class="num">12 / 40</b> agents on 0.9.4</div>
+      <div class="bar" style="margin-top:6px"><i style="width:30%"></i></div>
+      <div class="note">Agents upgrade at next wake, never mid-turn.</div>
+    </div>
+  </div>
+  <div class="grid g21" style="margin-top:16px">
+    <div class="card">
+      <h2>Per-team pins</h2>
+      <table>
+        <tr><th>Team</th><th>Pin</th><th>Agents</th><th>Mode</th><th>Updated</th></tr>
+        <tr><td>ml-platform</td><td class="mono">hermes 0.9.4 / runtime 1.0.3-rc</td><td>12</td><td><span class="badge b-brand">canary</span></td><td>20 Dec 09:30</td></tr>
+        <tr><td>search-quality</td><td class="mono">hermes 0.9.3 / runtime 1.0.2</td><td>9</td><td><span class="badge b-ok">pinned</span></td><td>18 Dec 11:02</td></tr>
+        <tr><td>finance-ops</td><td class="mono">hermes 0.9.3 / runtime 1.0.2</td><td>4</td><td><span class="badge">follow global</span></td><td>—</td></tr>
+      </table>
+      <div class="note">A pin is the canary. Agents upgrade at next wake, never mid-turn; the current bundle digest is kept until then.</div>
+      <div class="inline" style="margin-top:10px">
+        <a class="btn danger" href="#">Pause rollout</a>
+        <a class="btn" href="#">Rollback to 0.9.3</a>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Eval gate · 0.9.4</h2>
+      <table>
+        <tr><th>Suite</th><th>Result</th></tr>
+        <tr><td>tool loop</td><td><span class="badge b-ok">49/50</span></td></tr>
+        <tr><td>approval resume</td><td><span class="badge b-ok">20/20</span></td></tr>
+        <tr><td>memory recall</td><td><span class="badge b-ok">0.91</span></td></tr>
+        <tr><td>job wake</td><td><span class="badge b-ok">12/12</span></td></tr>
+        <tr><td>regression vs 0.9.3</td><td><span class="badge b-warn">+3.1% p95 wake</span></td></tr>
+      </table>
+      <div class="note">Gate threshold: no suite below 45/50 and no wake regression above 5%.</div>
+      <h3>Canary health</h3>
+      <div class="kv">
+        <div>Agents</div><div>12 waking on 0.9.4</div>
+        <div>Turns</div><div>214 · errors 1 · 0.47%</div>
+        <div>Rollback rule</div><div>2 errors within 15 min</div>
+      </div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:16px">
+    <div class="row">
+      <h2>Rollout progress</h2>
+      <span class="badge b-info">pause available</span>
+    </div>
+    <div class="bar"><i style="width:30%"></i></div>
+    <div class="note">12 of 40 agents · wave 1 (ml-platform) started 09:30 · next wake for remaining 28 agents, expected by 18:00.</div>
+    <div class="grid g4" style="margin-top:10px">
+      <div class="card" style="padding:10px"><b class="muted">Wave 1</b><div>ml-platform · 12 agents</div><div><span class="badge b-ok">done</span></div></div>
+      <div class="card" style="padding:10px"><b class="muted">Wave 2</b><div>search-quality · 9 agents</div><div><span class="badge b-warn">waiting on pin</span></div></div>
+      <div class="card" style="padding:10px"><b class="muted">Wave 3</b><div>finance-ops · 4 agents</div><div><span class="badge">follow global</span></div></div>
+      <div class="card" style="padding:10px"><b class="muted">Rollback</b><div>image 1.0.2 kept warm</div><div><span class="badge b-ok">ready</span></div></div>
+    </div>
+  </div>
+  <div class="state-strip">
+    <div class="card"><b>Loading</b>Reading agent runtime versions from the registry…</div>
+    <div class="card"><b>Empty</b>No agents on the candidate image — start with one team pin.</div>
+    <div class="card"><b>Denied</b>403 — rollout is operator/admin only; team leads can see their pin.</div>
+    <div class="card"><b>Error</b>Agent wake failed on 0.9.4 — image pull timeout; agent stays on 0.9.3, turn unaffected.</div>
+    <div class="card"><b>Recovery</b>Paused at 12/40 and rolled back ml-platform to 0.9.3 at 10:08; snapshots untouched.</div>
+  </div>
+</main>
+</div>
+</body>
+</html>

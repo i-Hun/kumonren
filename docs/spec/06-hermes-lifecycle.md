@@ -1,0 +1,548 @@
+# 6. Hermes lifecycle
+
+**Purpose.** This chapter specifies how an agent pod comes to life, how it wakes and sleeps, what
+the `agent` and `terminal` containers may see and write, which volumes exist, how the workspace
+is saved as two archives under one manifest, how a paused turn is resumed after a wake, and how a
+new Hermes runtime image reaches agents. It closes review blockers **B05** (the terminal boundary
+at file level) and **B08** (two different durability guarantees for the workspace). Everything
+here is binding for `kumoren-runtime`, the hub's pod driver and the installer's postflight
+checks.
+
+## 6.1 Building blocks and provenance
+
+| Building block | Provenance | What we take / write |
+|---|---|---|
+| Hermes Agent | adopt+extend — https://github.com/NousResearch/hermes-agent | upstream Python agent, version pinned per runtime image; extended only through its public extension points (terminal backend, memory provider, channel/gateway adapter, config file) |
+| `kumoren-runtime` | own, no reference | the thin Python package in the `agent` container: turn intake, terminal backend, snapshotter, restore, config rendering |
+| `kumoren-exec` (command server in the `terminal` container) | own, no reference | a small process that runs commands sent by the terminal backend over a Unix socket |
+| Sleep / wake of per-user servers | idea — https://github.com/jupyterhub/jupyterhub (idle culler, spawner) and https://github.com/coder/coder (autostop, template versions) | the model of a per-user server that is stopped when idle and restarted from durable state; our code |
+| "Restart only when idle" | idea — https://github.com/TelegramMessenger/Dictator | configuration and runtime changes applied only between turns; our code |
+| Kubernetes Pods, `emptyDir`, projected service-account tokens | adopt — https://kubernetes.io/docs/concepts/workloads/pods/ | used through the hub's namespace-scoped Role; no CRDs |
+| zstd archives | adopt — https://github.com/facebook/zstd | compression of both workspace archives |
+| S3 API object store | adopt — https://docs.aws.amazon.com/AmazonS3/latest/API/Welcome.html | immutable archive objects, presigned URLs, SHA-256 checksums |
+
+The pod driver, the snapshot manifest, the generation counter, the resume contract and the
+rollout pin are **own, no reference**. Rejected platforms and their comparison are in
+[references.md](../references.md); they are not repeated here.
+
+## 6.2 Pod composition
+
+Every personal, team and service agent has at most one agent pod at a time. The pod is created
+by the hub's pod driver (executor-independent: in single-node mode the same layout is two
+containers created through the local container engine). The pod spec is rendered by the hub;
+no user, team admin or agent can supply pod-spec fields.
+
+| Container | Image | Runs | User | Holds |
+|---|---|---|---|---|
+| `restore` (init) | runtime image | downloads and verifies the snapshot, unpacks it, renders the profile | uid 10000 | presigned GET URLs for one generation, valid 5 minutes |
+| `agent` | runtime image (Hermes + `kumoren-runtime`) | the Hermes reasoning loop, file tools, memory provider, snapshotter | uid 10001 | pod credential, turn token (in memory only) |
+| `terminal` | terminal image (shell, `git`, language toolchains, `kumoren-exec`) | light commands sent by the terminal backend | uid 10002 | nothing secret |
+
+Fixed properties of the pod spec:
+
+- `automountServiceAccountToken: false` for the pod. The pod credential (see 6.4 and
+  [chapter 4](04-planes-and-contracts.md#45-runtime-api-v1)) is a 256-bit random secret generated
+  by the hub for one wake, stored by the hub only as a hash, and mounted **only** into `agent`.
+- `shareProcessNamespace: false`. The `terminal` container cannot see or signal processes of
+  `agent`, and cannot read `/proc/<pid>/environ` or memory of the Hermes process.
+- Both containers: non-root, `readOnlyRootFilesystem: true`, all capabilities dropped,
+  `allowPrivilegeEscalation: false`, seccomp `RuntimeDefault`, `runtimeClassName` from values
+  when the cluster provides gVisor or Kata ([ADR-0008](../adr/0008-code-sandbox.md)).
+- The `terminal` container has a small CPU and memory limit and every command has a timeout
+  (default 120 s, maximum 10 minutes). Longer or heavier work is a job
+  ([chapter 10](10-models-and-compute.md)).
+- Egress of the whole pod goes through the egress proxy. Containers of one pod share a network
+  namespace in Kubernetes, so the network is **not** the boundary between `agent` and
+  `terminal`; authentication and the absence of listening sockets are (6.3).
+- Liveness and readiness of `agent` are `exec` probes, not HTTP probes, because `agent` must not
+  listen on any TCP port.
+
+## 6.3 Agent and terminal boundary (closes B05)
+
+The `terminal` container executes text produced by a model that may have read untrusted input.
+It must be treated as hostile to the `agent` container. The boundary is defined at file,
+process and socket level; [ADR-0025](../adr/0025-terminal-file-boundary.md) records the decision.
+
+### 6.3.1 What each side may touch
+
+| Path / object | `agent` | `terminal` | Why |
+|---|---|---|---|
+| `HERMES_HOME` (`/home/agent/.hermes`) | read-write, except the read-only trusted parts below | **not mounted** | Hermes state (sessions, `MEMORY.md`, `USER.md`, `state.db`, cron store) is private to the agent |
+| `HERMES_HOME/config.yaml`, `plugins/`, `hooks/` | **read-only** mounts rendered by `restore` from the hub profile | not mounted | anything Hermes loads as code or configuration must come from the hub, not from a writable path |
+| `HERMES_HOME/skills/` | read-write (Hermes evolves skills) | read-only view at `/opt/kumoren/skills` | skill scripts are run by the terminal; the terminal may read them, never change what the agent loads |
+| Python packages of Hermes and `kumoren-runtime` | read-only root file system of the image | not visible | trusted packages exist only in the image; `PYTHONNOUSERSITE=1`, no `.pth` or `PYTHONPATH` entry points to a writable path |
+| `/work` (the rest of the workspace) | read-write **as data only** | read-write | shared data: repositories, files, user-space package caches (`uv`, `npm`, `cargo`) |
+| `/run/kumoren` (runtime IPC sockets) | read-write | not mounted | internal sockets of `kumoren-runtime` |
+| `/run/kumoren-exec/exec.sock` | connects as client | owns and listens | the only channel between the two containers |
+| pod credential, turn token | yes | no | the terminal cannot call the hub, the model gateway or the MCP gateway |
+
+"Data only" is a set of rules the `agent` side must follow for `/work`:
+
+1. `kumoren-runtime` never imports, sources, executes or loads configuration from `/work`.
+   Hermes is configured so that no plugin, hook, skill or `external_dirs` path points into
+   `/work`; `restore` rejects a rendered config that does.
+2. Hermes file tools (read, write, patch, search) run in `agent` and are confined by the
+   terminal backend's path policy to `/work`. They must not write `HERMES_HOME` except through
+   Hermes' own memory and skill code paths.
+3. Commands (`terminal`, code execution, `git`, package managers) always run in the `terminal`
+   container with working directory under `/work`. There is no fallback to running a command
+   in `agent`: if `exec.sock` is unavailable, the tool call fails with `terminal_unavailable`.
+4. The snapshotter in `agent` opens files in `/work` without following symbolic links
+   (`O_NOFOLLOW`), never crosses file-system boundaries and stores links as links. A link in
+   `/work` pointing to `HERMES_HOME` is archived as a link, never as the target's content.
+5. Where the container runtime supports it, `/work` is mounted `noexec` in `agent`. This is
+   hardening, not the boundary.
+
+### 6.3.2 Sockets and the shared loopback
+
+- The `agent` container listens on **no** TCP or UDP port, including loopback. Hermes' optional
+  servers (API server, web dashboard, messenger gateways) are disabled in the rendered
+  `config.yaml`; the channel adapter of `kumoren-runtime` dials out to the hub.
+- Internal sockets of `kumoren-runtime` are Unix sockets in `/run/kumoren`, a volume that is not
+  mounted in `terminal`.
+- `kumoren-exec` listens on `exec.sock` in the `exec` volume. The terminal backend connects to
+  it; every request carries a per-wake random exec key. `restore` writes one copy readable only by
+  uid 10001 (in `/run/kumoren`) and hands the other to `kumoren-exec` once at start through a file
+  that `kumoren-exec` deletes after reading. The key proves to `kumoren-exec` that the caller is
+  the agent; it grants nothing on the hub side, so its presence in the terminal is harmless.
+- From the `terminal` container the hub, the model gateway and the MCP gateway are reachable at
+  network level (same pod IP), but every one of them requires the pod credential or a turn
+  token, which the terminal never holds.
+
+### 6.3.3 Checks
+
+| Check | When | Pass condition |
+|---|---|---|
+| Manifest check | every restore | both archive digests and sizes equal the manifest; manifest signature by the hub valid |
+| Unpack check | every restore | no absolute paths, no `..` components, no hard links, no device or FIFO files, no setuid/setgid bits; `home` archive has **no** symbolic links at all; `work` archive symbolic links are relative and resolve inside `/work`; ownership normalised to uid 10001 (home) and 10001:20000 group-writable (work) |
+| Trusted parts check | every restore | `config.yaml`, `plugins/`, `hooks/` absent from the `home` archive (they are re-rendered); if present the archive is rejected |
+| Permission check | postflight and every wake (sampled 1 %) | from `terminal`: writing to `/opt/kumoren/skills` fails; `HERMES_HOME` absent; `/run/kumoren` absent; `/proc` shows only terminal processes |
+| Loopback check | postflight probe pod and every runtime release eval | from `terminal`: connecting to every TCP port 1–65535 on `127.0.0.1` and `::1` finds nothing owned by `agent` |
+| Credential check | postflight probe pod | from `terminal`: calls to `POST /v1/turns:next`, the model gateway and the MCP gateway without a token return `401` |
+
+A failed restore check is a wake failure (`restore_rejected`), never a silent repair. A failed
+postflight check blocks enabling agents at install or upgrade ([chapter 12](12-installation.md)).
+
+## 6.4 Volumes
+
+| Volume | Kind | Size limit | `agent` mount | `terminal` mount | Persisted in |
+|---|---|---|---|---|---|
+| `home` | `emptyDir` | `workspace.home_max_bytes` (default 512 MiB) | `HERMES_HOME`, read-write | `skills/` sub-path read-only at `/opt/kumoren/skills` | `home` archive |
+| `profile` | `emptyDir`, written by `restore` | 16 MiB | sub-path mounts over `HERMES_HOME/config.yaml`, `plugins/`, `hooks/`, read-only | none | not persisted; rendered at every wake from the hub profile |
+| `work` | `emptyDir` | `workspace.max_bytes` (default 5 GiB) minus home | `/work`, read-write | `/work`, read-write | `work` archive |
+| `exec` | `emptyDir`, memory | 1 MiB | `/run/kumoren-exec` | `/run/kumoren-exec` | no |
+| `run` | `emptyDir`, memory | 8 MiB | `/run/kumoren` | none | no |
+| `tmp-agent`, `tmp-terminal` | `emptyDir` | 256 MiB each | `/tmp` of its container | `/tmp` of its container | no |
+| `pod-credential` | Secret created by the hub for this wake (256-bit random, valid for one wake), mode 0400, uid 10001 | — | `/var/run/kumoren/token` | none | no; deleted with the pod |
+| `ca-bundle` | ConfigMap | — | read-only, added to the system trust store | read-only, added | no |
+
+Per-user persistent volumes are not used in v1 ([ADR-0001](../adr/0001-control-plane-and-runtime-boundary.md));
+a PVC per agent remains an option behind the same snapshot contract for teams with very large
+workspaces, after v1. Anything outside `HERMES_HOME` and `/work` is lost on sleep: running
+processes, open sockets, `/tmp`, system packages installed at runtime (system packages belong in
+the image).
+
+## 6.5 Wake and sleep
+
+### 6.5.1 Wake triggers and the start sequence
+
+An agent wakes on: a message from the web UI or Mattermost; the user opening a chat (pre-wake);
+a scheduled turn; `job.finished`; an answered approval; an incoming delegated call
+([chapter 7](07-team-agents-and-tasks.md)); an explicit `:wake` from the UI or API. Every wake
+that is not caused by a live interactive request is a **background start** and first passes the
+background start check (IdP status and groups of the principal on whose behalf the agent acts,
+[chapter 5](05-identity-and-security.md), ADR-0022). A failed or deferred check means the pod is
+not created.
+
+Start sequence:
+
+1. The session actor of the agent takes a **wake slot** (global cap `runtime.max_concurrent_wakes`,
+   default 20, and a per-node cap of 4) so a morning burst does not stampede the object store.
+2. The hub resolves the runtime image: the team pin if the agent's team has one, else the
+   global image; for an agent whose `home` was last written by a newer Hermes see 6.8.4.
+3. The hub reads the agent's **head pointer** (generation `G`, manifest digest) and issues
+   presigned GET URLs for the manifest and both archives it names.
+4. The pod is created with labels `kumoren.dev/agent`, `kumoren.dev/generation=G`,
+   `kumoren.dev/runtime`, and the hub epoch as an annotation.
+5. `restore` downloads, verifies and unpacks (6.3.3), fetches shared skill bundles by digest,
+   renders `config.yaml`, MCP config, `plugins/` and `hooks/` from the hub profile.
+6. `agent` starts `kumoren-runtime`, which calls `POST /v1/pods:register` with the pod credential,
+   runtime version, protocol versions, Hermes version and the restored generation. The hub
+   rejects a pod whose restored generation is not the current head (`stale_restore`) and
+   deletes it.
+7. The agent becomes `awake_idle` and long-polls `POST /v1/turns:next`.
+
+Wake deadline: 60 s hard. Target: p95 ≤ 10 s for workspaces under 2 GiB
+([chapter 14](14-performance-and-quality.md) owns the measurement). Sizing in v1 assumes **full
+download and unpack of both archives at every wake**; no deduplication and no lazy restore are
+counted.
+
+### 6.5.2 State machine
+
+Agent states as stored by the hub (`agent_runtime_state`) and shown in the UI:
+
+| State | Meaning | Shown to user as |
+|---|---|---|
+| `asleep` | no pod; head pointer valid | sleeping |
+| `waking` | pod requested, restore running | waking |
+| `awake_idle` | pod ready, no turn | awake |
+| `busy` | a turn runs | working |
+| `background` | no turn, but a process in `terminal` registered as background | awake (background task) |
+| `draining` | no new turns; finishing the current step | going to sleep |
+| `saving` | archives uploading, manifest being committed | saving |
+| `save_failed` | upload or commit failed after retries; pod kept | error: unsaved files |
+| `wake_failed` | restore or start failed | error |
+| `suspended` | owner revoked, agent disabled, or principal revoked | suspended |
+| `deleted` | agent removed; purge scheduled | — |
+
+Transitions (the session actor is the only writer; every transition checks the hub epoch):
+
+| From | Event | Guard | To | Action |
+|---|---|---|---|---|
+| `asleep` | wake trigger | background start check passes (if background); wake slot free | `waking` | create pod |
+| `asleep` | wake trigger | background check `deferred` (IdP timeout) | `asleep` | requeue trigger with back-off |
+| `asleep` | wake trigger | principal revoked or owner missing | `suspended` | cancel trigger, revoke offline grants |
+| `waking` | `pods:register` with current generation | — | `awake_idle` | release wake slot |
+| `waking` | restore check failed, deadline 60 s, image pull error | — | `wake_failed` | delete pod, keep head pointer, record reason |
+| `wake_failed` | retry (automatic once after 30 s, then manual) | — | `waking` | create pod |
+| `awake_idle` | turn dispatched | — | `busy` | — |
+| `busy` | turn end (`final`, `error`, or checkpoint) | `home` archive committed | `awake_idle` | new generation published |
+| `busy` | cancel | — | `busy` → `awake_idle` | stop at next step boundary |
+| `awake_idle` | process registered as background | — | `background` | start background timer |
+| `background` | process exits, or `runtime.background_max` (default 2 h) without a turn | — | `awake_idle` | kill the process at the limit, tell the user |
+| `background` | turn dispatched | — | `busy` | background timer continues |
+| `awake_idle` | idle for `runtime.idle_timeout` (default 12 min; range 10–15) and no open chat activity | — | `draining` | — |
+| `awake_idle`, `background` | runtime image change applies to this agent and agent idle | — | `draining` | 6.8 |
+| any awake state | node drain, SIGTERM, admin `:sleep` | — | `draining` | — |
+| `draining` | current step finished; terminal processes stopped (SIGTERM, 20 s, SIGKILL) | — | `saving` | build both archives |
+| `saving` | manifest committed | — | `asleep` | delete pod |
+| `saving` | upload or commit fails 3 times | — | `save_failed` | keep pod; alert; retry every 5 min up to `snapshot.retry_window` (30 min) |
+| `save_failed` | commit succeeds | — | `asleep` | delete pod |
+| `save_failed` | retry window over | — | `save_failed` | pod kept; admin decides: retry, export from pod, or force delete (explicit data loss, audited) |
+| any | pod lost (node failure, OOM kill) | — | `asleep` | turn in flight marked `interrupted`; head pointer unchanged; UI shows what was not saved |
+| any | agent disabled or owner revoked | — | `suspended` | drain if awake |
+| any | agent deleted | — | `deleted` | drain without save, purge chain |
+
+A pod is **never** deleted by the hub before its last manifest is committed, except by an
+explicit, audited admin action or by agent deletion.
+
+### 6.5.3 What the user sees
+
+The personal home screen ([chapter 2](02-roles-and-journeys.md), mockup 02) shows the state
+above and the **unsaved state** of the workspace: "files changed since last save at 14:02
+(37 files, 12 MB)", or "may have unsaved changes" when the runtime could not compute it. The
+data comes from the turn end event (6.6.4). The same flag is shown in the chat header and on the
+agent list (mockup 06, chapter 7).
+
+## 6.6 Snapshots: two archives, one manifest, generations (closes B08)
+
+[ADR-0028](../adr/0028-workspace-snapshots-two-archives.md) records the decision. The previous
+wording ("incremental snapshot of the whole workspace at every turn end") is withdrawn; v1 has
+exactly the guarantees below.
+
+### 6.6.1 Two archives
+
+| Archive | Content | Written | Size limit | Consistency |
+|---|---|---|---|---|
+| `home` | `HERMES_HOME` minus the trusted read-only parts | at **every** turn end (including turns that end in a checkpoint), on sleep, on explicit save | `workspace.home_max_bytes` | consistent: Hermes is idle at turn end |
+| `work` | `/work` minus patterns in `/work/.kumoren/ignore` | on sleep, on explicit save, before a job submit that uses workspace inputs, on reset | `workspace.max_bytes` minus home | consistent with respect to the agent; processes in `terminal` are stopped on sleep, paused (SIGSTOP) during an explicit save of at most 60 s, otherwise the save is reported as `fuzzy` |
+
+Both are `tar` streams compressed with zstd, uploaded to immutable keys:
+`snapshots/<agent_id>/home/<generation>-<sha256>.tar.zst` and
+`snapshots/<agent_id>/work/<generation>-<sha256>.tar.zst`.
+
+### 6.6.2 Manifest and generation
+
+A **manifest** names one `home` archive and one `work` archive. Each commit creates a new
+generation; a turn-end commit references a new `home` archive and the **previous** `work`
+archive.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `agent_id` | UUID | owner of the chain |
+| `generation` | integer, strictly increasing | this manifest |
+| `parent_generation` | integer | the head this commit was based on |
+| `reason` | `turn_end`, `sleep`, `explicit_save`, `job_input`, `reset`, `restore_point` | why it was written |
+| `home.key`, `home.sha256`, `home.bytes`, `home.entries`, `home.written_at_generation` | | the `home` archive |
+| `work.key`, `work.sha256`, `work.bytes`, `work.entries`, `work.written_at_generation`, `work.fuzzy` | | the `work` archive (may be from an older generation) |
+| `work_dirty` | `{state: clean | dirty | unknown, files, bytes, since}` | unsaved state of `/work` at commit time |
+| `runtime_version`, `hermes_version`, `home_format` | strings | for rollback rules (6.8.4) |
+| `turn_id`, `checkpoint_id` | optional | the turn or checkpoint this commit closes |
+| `epoch` | integer | hub epoch at commit |
+| `created_at` | timestamp | |
+
+The manifest is stored in PostgreSQL (`workspace_manifests`) and its canonical JSON digest is the
+manifest digest. The head pointer is `agent_snapshot_head(agent_id, generation, manifest_sha256)`.
+
+### 6.6.3 Commit protocol
+
+1. The runtime calls `POST /v1/snapshots:begin` once per archive it writes (`kind: home` or
+   `work`, `size_bytes`, `base_generation`). The hub reserves the next generation number and
+   returns the object key and a presigned PUT URL valid 10 minutes, bound to the expected SHA-256
+   checksum header. A `work` archive in the same commit uses the same generation.
+2. The runtime streams each archive, computing SHA-256 while writing, and uploads it with the
+   checksum header (`x-amz-checksum-sha256`) so the store rejects a corrupted upload.
+3. The runtime calls `POST /v1/snapshots/{generation}:commit` with the digests and the manifest.
+4. The hub verifies **both** archives named by the manifest: for a new archive, the store's
+   checksum and size from `HEAD` equal the manifest; for an archive carried over from an older
+   generation, it is the same key already verified. If the store does not return checksums,
+   the hub verifies by reading the object (postflight reports this mode as slow).
+5. In one transaction the hub checks the current epoch, inserts the manifest and moves the head
+   pointer with compare-and-set on `parent_generation`. A failed compare-and-set returns
+   `generation_conflict`; the runtime rebuilds the manifest on the new head (this only happens
+   after a restore-point action raced a turn end).
+6. Only then does the hub acknowledge the turn end or let the pod be deleted.
+
+An archive uploaded but never committed is garbage and is removed by the sweeper after 24 hours.
+
+### 6.6.4 Unsaved state
+
+At every turn end the runtime walks `/work` (metadata only: path, size, mtime) and compares it
+with the index stored alongside the last `work` archive. The result goes into `work_dirty`. The
+walk has a 2 s budget; when exceeded, `state: unknown`. The UI never claims "saved" when the
+state is `dirty` or `unknown`.
+
+### 6.6.5 Durability promises
+
+- A file in `/work` is durable only when a committed manifest references a `work` archive that
+  contains it. Until then it survives only as long as the pod.
+- Before `job.submit` with workspace inputs the runtime commits a `job_input` generation (whole
+  `/work` or the declared input paths as a separate archive referenced by the job spec as
+  `snap:sha256:…`). The job is never submitted against a workspace that is not saved
+  ([chapter 10](10-models-and-compute.md)).
+- Before the agent states to the user that something is saved, it must call the `workspace.save`
+  tool, which returns the committed generation. The default system skill instructs Hermes so,
+  and the runtime rewrites no text; the UI flag remains the source of truth.
+- If a pod dies after a turn end but before sleep, the user loses `/work` changes since the last
+  `work` archive. The chat shows "files since 14:02 were not saved and are lost"; the hub never
+  presents a lost file as existing.
+
+### 6.6.6 Limits, retention and restore points
+
+- Over `home_max_bytes` at turn end: the commit is refused, the turn ends with
+  `home_too_large`, the previous generation stays the head; the user is shown the largest
+  directories and the "reset workspace, keep memory" action.
+- Over `workspace.max_bytes` at sleep: the `work` archive is not written, the pod goes to
+  `save_failed` with reason `work_too_large`; the user can delete files, add ignore patterns or
+  export the workspace.
+- Retention: the last `snapshot.keep_generations` manifests (default 10) plus one per day for
+  `snapshot.keep_days` (a setting, default 7). Archives referenced by a kept manifest are kept.
+  Backup retention of the object store is a separate setting (`backup.retention`,
+  [chapter 13](13-operations-and-recovery.md)).
+- **Restore to an older generation** creates a **new** generation that references the old
+  archives (`reason: restore_point`); history stays linear and auditable. Restoring a snapshot
+  never rolls back Hindsight banks or the hub conversation record
+  ([chapter 8](08-memory-and-knowledge.md)).
+- **Reset workspace, keep memory** commits a generation with the current `home` and an empty
+  `work` archive.
+- Deleting a user or an agent purges all manifests and archives of the chain.
+
+## 6.7 Resume API
+
+The resume API is how a paused turn continues after the pod slept. The general Runtime API
+envelopes, error format and compatibility rules are owned by
+[chapter 4](04-planes-and-contracts.md); this section defines the lifecycle-specific parts.
+
+### 6.7.1 Checkpoints
+
+A turn that cannot finish without an outside event ends with a `checkpoint` event of one of
+three kinds: `pending_approval` (an approval card is open), `pending_job` (a compute job was
+submitted and not awaited inline), `pending_call` (a delegated call to a team or service agent
+is running, chapter 7). At the checkpoint the runtime commits a `home` generation; the
+checkpoint record stores `checkpoint_id`, `turn_id`, `kind`, `tool_call_id`, the generation, the
+operation key of the pending external action and its deadline. Nothing holds a pod, a turn or a
+token while waiting; the agent may sleep.
+
+### 6.7.2 Continuation turn
+
+When the event arrives (approval answered, `job.finished`, call answered, or the deadline
+passes), the hub enqueues exactly one continuation for the checkpoint (unique on
+`checkpoint_id`, see [chapter 10](10-models-and-compute.md) for the job join), wakes the agent if
+needed, and returns it from `POST /v1/turns:next` (wire form in
+[chapter 4](04-planes-and-contracts.md#45-runtime-api-v1)):
+
+| Field | Meaning |
+|---|---|
+| `turn_id` | new turn id |
+| `kind` | `continuation` |
+| `checkpoint_id`, `tool_call_id` | which paused tool call this resolves |
+| `payload` | the outcome: for an approval, the decision and, if approved, the **result** of the call executed by the MCP gateway with the approved parameters hash; for a job, the summary, exit status, artifact digests and a bounded log tail; for a call, the answer, artifacts and cost; for a deadline, `{outcome: expired}` |
+| `expected_generation` | the generation committed at the checkpoint |
+| `turn_token` | fresh token (1–5 min) |
+
+The runtime injects `payload` into the Hermes session as the result of `tool_call_id`
+and lets Hermes continue. Hermes does not re-issue the approved call: the approved call was run
+once, with the parameters the human saw, and only its result returns. A changed argument would
+need a new approval.
+
+Rules:
+
+- If the restored generation is older than `expected_generation` the runtime refuses with
+  `stale_workspace`; the hub deletes the pod and wakes again from the head. A newer generation
+  is accepted (turn-end commits between pause and resume are possible for other sessions of a
+  team agent).
+- A continuation is idempotent by `checkpoint_id`: a second delivery returns
+  `already_resumed` and the runtime drops it.
+- A continuation is itself a background start (the user may be gone): the background start
+  check runs before it (chapter 5).
+- If the checkpoint's Hermes session no longer exists (user reset the session) the continuation
+  is recorded as `orphaned`, the outcome is shown in the chat as a system note, and nothing
+  runs.
+
+### 6.7.3 Lifecycle endpoints
+
+Runtime side (pod → hub, authenticated with the pod credential; turn-scoped calls also with the
+turn token):
+
+| Method and path | Purpose |
+|---|---|
+| `POST /v1/pods:register` | pod reports readiness, versions and restored generation |
+| `GET /v1/pods/{pod_id}/control` | long poll for control messages (`sleep_requested`, `cancel_turn`, `bundle_changed`, `epoch_changed`) |
+| `POST /v1/turns:next` | long poll for the next turn or continuation |
+| `POST /v1/turns/{turn_id}:heartbeat` | every ~30 s; returns a refreshed turn token |
+| `POST /v1/turns/{turn_id}/events` | NDJSON events |
+| `POST /v1/turns/{turn_id}/checkpoints` | durable checkpoint before a pause (6.7.1) |
+| `POST /v1/turns/{turn_id}:finish` | turn end with the committed `home` generation |
+| `POST /v1/snapshots:begin` | next generation, key, presigned PUT URL per archive |
+| `POST /v1/snapshots/{generation}:commit` | commit a manifest (6.6.3) |
+| `POST /v1/pods/{pod_id}:sleep-ready` | after the sleep commit; `409 busy` while background processes run |
+| `POST /v1/processes` / `DELETE /v1/processes/{id}` | register or end a background process (lifecycle extension; to be added to the chapter 4 table) |
+
+The wire form (fields, errors) of every endpoint except the last row is fixed in
+[chapter 4](04-planes-and-contracts.md#451-endpoints); this table only maps them to the lifecycle.
+
+User and admin side (browser and automation, OIDC session or personal access token):
+
+| Method and path | Purpose |
+|---|---|
+| `GET /api/v1/agents/{id}/runtime` | state, runtime version, head generation, unsaved state |
+| `POST /api/v1/agents/{id}:wake` / `:sleep` | explicit wake or sleep |
+| `POST /api/v1/agents/{id}/workspace:save` | explicit save; returns the generation |
+| `GET /api/v1/agents/{id}/snapshots` | list of generations with reason, sizes, versions |
+| `POST /api/v1/agents/{id}/snapshots/{generation}:restore` | new generation referencing an old one |
+| `POST /api/v1/agents/{id}/workspace:reset` | reset workspace, keep memory |
+| `GET /api/v1/agents/{id}/workspace:export` | download both archives of the head as one bundle |
+| `POST /api/v1/agents/{id}/session:reset` | force reset of a stuck Hermes session |
+
+## 6.8 Runtime rollout
+
+![Runtime rollout](mockups/21-runtime-rollout.png)
+
+### 6.8.1 Model
+
+The runtime image is a **hub setting**, not a Helm value: one global image digest plus an
+optional pin per team. A pin is the canary. Agents take a new image only at their next wake;
+an awake agent is never restarted in the middle of a turn
+([ADR-0019](../adr/0019-review-items-and-v1-guards.md)). The hub talks to runtimes of the current
+and the previous `runtime_api` major version (N and N-1).
+
+| Setting | Who sets it | Effect |
+|---|---|---|
+| `runtime.images` (registered digests) | platform admin | a digest becomes selectable only after it is registered with its Hermes version and SBOM reference |
+| `runtime.global` | platform admin | the image for every agent without a team pin |
+| `runtime.pins[team]` | platform admin; team admin may set a pin only to a digest that passed the eval gate | the image for the team's agents (personal agents of members whose primary team is that team, and the team's team agents) |
+| `runtime.pin_mode` | platform admin | `next_wake` (default) or `drain_idle` (idle agents are put to sleep now and wake on the new image when next needed) |
+
+### 6.8.2 Eval gate
+
+A digest can become global or a pin only after the runtime eval suites pass on it: platform
+skill suites, the safety bucket at 100 %, the B05 boundary probes (6.3.3), and a wake test with a
+reference workspace ([chapter 14](14-performance-and-quality.md)). The gate result is stored with
+the digest; a digest without a passed gate is shown as "not eligible".
+
+### 6.8.3 Progress and rollback
+
+Progress is computed from data the hub already has: awake pods by digest, turns per runtime
+version in the last hour, error and `wake_failed` rate per version, wake p95 per version. A
+rollback is moving the pin (or the global setting) back. Agents awake on the bad version are
+drained at their next idle moment; with `force_drain` they finish the current step, save and
+sleep immediately.
+
+### 6.8.4 `HERMES_HOME` written by a newer Hermes
+
+A newer Hermes may migrate `state.db` or other files in `HERMES_HOME`. Restoring such a `home`
+into an older Hermes is unsafe. Therefore every manifest records `hermes_version` and
+`home_format`, and:
+
+- An agent whose head `home` was written by a newer `home_format` than the target image supports
+  stays on the version that wrote it (**sticky**), and the rollout view lists it under "held
+  back".
+- The admin may resolve a held-back agent by (a) leaving it on the newer version, or (b)
+  restoring the last generation written by the older format, which loses the turns in between
+  (shown with their count before confirmation, audited).
+- Hermes releases that declare `home_format` backward compatible do not cause holds.
+
+### 6.8.5 Screen 21: runtime rollout
+
+- **Role:** platform admin (all actions); team admin (view own team, set or clear the team pin to
+  an eligible digest); security auditor (read-only).
+- **Actions:** register a digest; run the eval gate; set the global image; set or clear a team
+  pin; switch pin mode; drain idle agents; force-drain a version; resolve held-back agents.
+- **API calls:** `GET /api/v1/admin/runtime/images`; `POST /api/v1/admin/runtime/images`;
+  `POST /api/v1/admin/runtime/images/{digest}:evaluate`; `PUT /api/v1/admin/runtime/global`;
+  `PUT /api/v1/teams/{team_id}/runtime-pin`; `DELETE /api/v1/teams/{team_id}/runtime-pin`;
+  `GET /api/v1/admin/runtime/rollout` (progress by digest, errors, wake p95, held-back list);
+  `POST /api/v1/admin/runtime/rollout:drain-idle`; `POST /api/v1/admin/runtime/versions/{digest}:force-drain`.
+- **States:** *loading* — skeleton rows, the last known global digest shown immediately;
+  *empty* — no pins: "All agents use the global image"; *error/denied* — a team admin who tries to
+  pin a non-eligible digest gets "eval gate not passed" with a link to the report; a member
+  sees `403` and the page is not in navigation; an eval run that fails shows the failed cases;
+  *recovery* — after a rollback the progress panel shows agents still awake on the old version
+  with their expected drain time, and held-back agents with the two resolution actions.
+
+## 6.9 Failure modes
+
+| Failure | Detection | Behaviour |
+|---|---|---|
+| Image pull fails | pod event | `wake_failed`; turn input stays queued; one retry after 30 s; then the user sees the error and the admin an alert |
+| Restore digest mismatch | `restore` check | `wake_failed: restore_rejected`; head unchanged; alert; the admin may restore an older generation |
+| Object store unavailable at wake | `restore` timeout | `wake_failed: store_unavailable`; triggers requeued with back-off |
+| Object store unavailable at turn end | `snapshots:begin` or upload error | turn result is delivered but marked "not saved"; the next turn end retries; after three consecutive failures new turns are refused until a commit succeeds |
+| Object store unavailable at sleep | upload error | `save_failed`, pod kept |
+| Pod OOM-killed mid-turn | pod watch | turn `interrupted`, retried once from the conversation record if no external action with an operation key was started; otherwise the user is asked |
+| Hub failover during commit | epoch check | the old leader's commit fails; the runtime retries `commit` with the same manifest against the new leader; compare-and-set makes it idempotent |
+| Terminal process ignores SIGTERM | drain timer | SIGKILL after 20 s |
+| `exec.sock` missing | terminal backend | tool call fails `terminal_unavailable`; never falls back to `agent` |
+| Archive contains forbidden entry | unpack check | rejected, audited as a security event |
+
+## 6.10 Acceptance
+
+1. From the `terminal` container, writes to `HERMES_HOME`, to `/opt/kumoren/skills`, and to any
+   path loaded by Hermes as configuration, plugin or hook fail; the postflight probe proves it.
+2. From the `terminal` container, no TCP or UDP port on loopback belongs to the `agent`
+   container, and calls to the hub, model gateway and MCP gateway without a token return `401`.
+3. A `home` archive containing a symbolic link, `config.yaml`, `plugins/` or `hooks/` is rejected
+   at restore; a `work` archive containing `../x`, an absolute path, a hard link, a device file or
+   a link resolving outside `/work` is rejected.
+4. A file planted by the terminal as `/work/sitecustomize.py`, `/work/.hermes/config.yaml` or a
+   link `/work/h -> /home/agent/.hermes` has no effect on the next turn and is archived as plain
+   data or a link.
+5. Every turn end commits a new generation with a new `home` archive and the unchanged `work`
+   reference; the head pointer moves only after both digests are verified.
+6. Killing the pod after a turn end and before sleep loses only `/work` changes since the last
+   `work` archive; the UI showed them as unsaved before the kill and shows them as lost after.
+7. A job with workspace inputs is never submitted without a committed `job_input` generation.
+8. With the object store down at sleep, the pod is not deleted and the agent shows
+   `save_failed`.
+9. A continuation delivered twice runs once; a continuation against an older restored generation
+   is refused with `stale_workspace`.
+10. An approved call resumes with its executed result; changing its arguments in the
+    continuation is impossible.
+11. Setting a team pin moves only that team's agents at their next wake; moving the pin back
+    returns them; an agent whose `home` was written by a newer `home_format` is held back and
+    listed.
+12. 20 parallel wakes with a 1.5 GiB workspace of many files meet p95 ≤ 10 s, measured with full
+    restore (no lazy restore).
+
+## 6.11 Decision records
+
+- Used: [ADR-0001](../adr/0001-control-plane-and-runtime-boundary.md) (agent pod per agent),
+  [ADR-0008](../adr/0008-code-sandbox.md) (terminal container and compute plane),
+  [ADR-0014](../adr/0014-agent-runtime-hermes-python.md) (Hermes in Python),
+  [ADR-0019](../adr/0019-review-items-and-v1-guards.md) (two archives, rollout by pin, guards),
+  [ADR-0022](../adr/0022-background-start-check-and-revocation.md) (background start check, [chapter 5](05-identity-and-security.md)),
+  [ADR-0026](../adr/0026-hub-leadership-sessions-epoch.md) (epoch-checked mutations, [chapter 4](04-planes-and-contracts.md)),
+  [ADR-0027](../adr/0027-job-checkpoint-join-one-database.md) (job and checkpoint join, [chapter 10](10-models-and-compute.md)).
+- Created: [ADR-0025](../adr/0025-terminal-file-boundary.md) — terminal file boundary (closes
+  review B05); [ADR-0028](../adr/0028-workspace-snapshots-two-archives.md) — workspace snapshots:
+  two archives, one manifest, generations (closes review B08).

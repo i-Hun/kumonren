@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Job job_51b2 · Kumoren</title>
+<link rel="stylesheet" href="kumoren.css">
+</head>
+<body>
+<div class="app">
+<aside class="side">
+  <div class="logo">Kumoren<small>Example Co · v1.0</small></div>
+  <a href="02-home.html">Home</a>
+  <a href="03-chat.html">Chat</a>
+  <a href="06-agents.html">Agents</a>
+  <a href="09-board.html" class="on">Tasks</a>
+  <a href="13-memory.html">Memory</a>
+  <a href="15-knowledge.html">Knowledge</a>
+  <a href="16-skills.html">Skills</a>
+  <a href="17-mcp.html">Connections</a>
+  <h6>Team</h6>
+  <a href="07-team.html">Team settings</a>
+  <a href="14-steward.html">Steward queue</a>
+  <a href="18-quotas.html">Quotas &amp; cost</a>
+  <h6>Admin</h6>
+  <a href="20-admin-install.html">Install &amp; settings</a>
+  <a href="21-runtime-rollout.html">Runtime rollout</a>
+  <a href="19-audit.html">Audit</a>
+</aside>
+<main class="main">
+  <div class="crumb">ml-platform / Jobs / job_51b2</div>
+  <div class="top">
+    <h1>Compute job <span class="mono">job_51b2</span></h1>
+    <div class="who">Ana Ivanova · ml-platform · member</div>
+  </div>
+  <div class="grid g21">
+    <div class="card">
+      <div class="row">
+        <h2>pytest suite · MR !218</h2>
+        <span class="badge b-info">Running</span>
+      </div>
+      <div class="kv">
+        <div>Queue position</div><div><b>3 of 7</b> · estimated start 09:44</div>
+        <div>Resources</div><div>8 vCPU · 32 GiB · 1× L4</div>
+        <div>Submitted</div><div>09:38 by ana-agent · <span class="mono">call_02</span></div>
+        <div>Runtime</div><div class="mono">hermes 0.9.3 / runtime 1.0.2</div>
+        <div>Cost so far</div><div class="num">$0.11 · budget $0.50</div>
+      </div>
+      <h3>Progress</h3>
+      <div class="bar"><i style="width:62%"></i></div>
+      <div class="note">62% · 134 of 215 tests · elapsed 2 min 41 s</div>
+      <h3>Log tail</h3>
+      <div class="mono" style="background:#101828;color:#d0d5dd;border-radius:8px;padding:10px;line-height:1.55">
+09:44:02 runner pod scheduled on cpu-pool<br>
+09:44:05 clone search-quality !218<br>
+09:44:11 install requirements · 14.2 s<br>
+09:44:26 pytest -q tests/ranking<br>
+09:45:08 134 passed · 0 failed<br>
+09:45:40 collecting tests/eval/test_recall.py<br>
+09:45:41 running…
+      </div>
+      <div class="inline" style="margin-top:12px">
+        <a class="btn danger" href="#">Cancel job</a>
+        <a class="btn" href="#">Open logs in object store</a>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="card">
+        <h2>Checkpoint</h2>
+        <div class="flash f-info" style="margin:0">Conversation will resume automatically when the job finishes (checkpoint <span class="mono">pending_job</span>).</div>
+        <div class="note">The agent is parked, not billing tokens. The turn deadline is extended by the job duration.</div>
+      </div>
+      <div class="card">
+        <h2>Result artifact</h2>
+        <p class="muted">Not ready yet — written on success.</p>
+        <div class="kv">
+          <div>Target</div><div class="mono">artifact://mlp/job_51b2/</div>
+          <div>Format</div><div>JUnit XML + log</div>
+          <div>Retention</div><div>90 days</div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Job spec</h2>
+        <div class="kv">
+          <div>Kind</div><div class="mono">kumoren.dev/job/v1</div>
+          <div>Image</div><div class="mono">example-co/ml-ci:2026.12</div>
+          <div>Requeue</div><div>1 retry on node failure</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="state-strip">
+    <div class="card"><b>Loading</b>Fetching queue position and log tail…</div>
+    <div class="card"><b>Empty</b>No jobs submitted — ask your agent to run something on compute.</div>
+    <div class="card"><b>Denied</b>GPU pool requires a finance-ops tag; this job requested L4 without a cost tag.</div>
+    <div class="card"><b>Error</b>Runner lost — retry 1 of 1 scheduled; the job restarts from the last test module.</div>
+    <div class="card"><b>Recovery</b>Job completed at 09:47; agent woke and resumed the conversation automatically.</div>
+  </div>
+</main>
+</div>
+</body>
+</html>

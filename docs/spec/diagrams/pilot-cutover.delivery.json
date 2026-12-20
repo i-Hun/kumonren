@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "1b7ac415-83e5-4a36-89ad-d4b684e26256",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "/home/hun/repos/kumoren/docs/spec/diagrams/pilot-cutover.archify.json",
+  "output": "/home/hun/repos/kumoren/docs/spec/diagrams/pilot-cutover.html",
+  "specification": {
+    "sha256": "0c392d6bec3a3df0873272b46fa21ab0121fe63d488ba6c28bb11f9cde2d50af",
+    "bytes": 4636
+  },
+  "artifact": {
+    "sha256": "088efc56b3baa4918a9640f64f2da7bef6ed9d0b797b3b27b67cdbb1f468b129",
+    "bytes": 956008
+  }
+}

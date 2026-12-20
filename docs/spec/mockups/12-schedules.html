@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Schedules · Kumoren</title>
+<link rel="stylesheet" href="kumoren.css">
+</head>
+<body>
+<div class="app">
+<aside class="side">
+  <div class="logo">Kumoren<small>Example Co · v1.0</small></div>
+  <a href="02-home.html" class="on">Home</a>
+  <a href="03-chat.html">Chat</a>
+  <a href="06-agents.html">Agents</a>
+  <a href="09-board.html">Tasks</a>
+  <a href="13-memory.html">Memory</a>
+  <a href="15-knowledge.html">Knowledge</a>
+  <a href="16-skills.html">Skills</a>
+  <a href="17-mcp.html">Connections</a>
+  <h6>Team</h6>
+  <a href="07-team.html">Team settings</a>
+  <a href="14-steward.html">Steward queue</a>
+  <a href="18-quotas.html">Quotas &amp; cost</a>
+  <h6>Admin</h6>
+  <a href="20-admin-install.html">Install &amp; settings</a>
+  <a href="21-runtime-rollout.html">Runtime rollout</a>
+  <a href="19-audit.html">Audit</a>
+</aside>
+<main class="main">
+  <div class="crumb">ml-platform / Home / Schedules</div>
+  <div class="top">
+    <h1>Schedules and offline grants</h1>
+    <div class="who">Ana Ivanova · ml-platform · member</div>
+  </div>
+  <div class="grid g21">
+    <div class="card">
+      <h2>Schedules</h2>
+      <table>
+        <tr><th>Name</th><th>Cron</th><th>Next run</th><th>Last result</th></tr>
+        <tr>
+          <td>Morning digest</td><td class="mono">0 7 * * *</td><td>21 Dec 07:00</td>
+          <td><span class="badge b-warn">Skipped 07:00 — IdP unreachable, deferred</span></td>
+        </tr>
+        <tr>
+          <td>Weekly eval report</td><td class="mono">0 9 * * 1</td><td>22 Dec 09:00</td>
+          <td><span class="badge b-ok">ok 15 Dec · artifact 212 KB</span></td>
+        </tr>
+        <tr>
+          <td>Memory compaction</td><td class="mono">0 3 * * *</td><td>21 Dec 03:00</td>
+          <td><span class="badge b-ok">ok today · 12 facts merged</span></td>
+        </tr>
+        <tr>
+          <td>Inbox triage</td><td class="mono">*/30 8-18 * * 1-5</td><td>20 Dec 10:30</td>
+          <td><span class="badge b-info">running since 10:00</span></td>
+        </tr>
+        <tr>
+          <td>Old changelog watch</td><td class="mono">0 6 * * *</td><td class="muted">—</td>
+          <td><span class="badge b-err">Cancelled — account disabled, grants revoked</span></td>
+        </tr>
+      </table>
+      <div class="note">A skipped run is deferred once and retried at the next window; a cancelled schedule stays off until re-enabled.</div>
+      <div class="inline" style="margin-top:10px">
+        <a class="btn primary sm" href="#">New schedule</a>
+        <a class="btn sm" href="#">Run now</a>
+        <a class="btn sm" href="#">Disable</a>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Offline grants</h2>
+      <p class="muted">Narrow grants usable while the hub is unreachable by the agent's messenger turn.</p>
+      <table>
+        <tr><th>Scope</th><th>Issued</th><th>Expires</th><th></th></tr>
+        <tr><td class="mono">gitlab read_api</td><td>18 Dec 09:12</td><td>25 Dec 09:12</td><td><a class="btn sm" href="#">Revoke</a></td></tr>
+        <tr><td class="mono">sql dbt_prod read</td><td>19 Dec 14:20</td><td>22 Dec 14:20</td><td><a class="btn sm" href="#">Revoke</a></td></tr>
+        <tr><td class="mono">knowledge ml-platform read</td><td>20 Dec 08:00</td><td>27 Dec 08:00</td><td><a class="btn sm" href="#">Revoke</a></td></tr>
+      </table>
+      <div class="note">Offline grants are capped at 7 days, cannot include writes, and are revoked automatically when your account is disabled.</div>
+      <div class="sep"></div>
+      <h3>Account disabled</h3>
+      <div class="flash f-err" style="margin:0">Cancelled — account disabled, grants revoked. 3 schedules stopped, 3 offline grants removed at 09:55.</div>
+      <div class="note">Re-enabling the account does not restore grants; they must be issued again by the steward.</div>
+    </div>
+  </div>
+  <div class="state-strip">
+    <div class="card"><b>Loading</b>Loading schedules and grant expiry…</div>
+    <div class="card"><b>Empty</b>No schedules — create one to run your agent on a timer.</div>
+    <div class="card"><b>Denied</b>403 — offline grants for finance-ops are issued by their steward only.</div>
+    <div class="card"><b>Error</b>Scheduler missed a tick during hub failover; digest deferred to 08:00.</div>
+    <div class="card"><b>Recovery</b>IdP reachable again at 07:42; the deferred digest ran and completed 2 h late.</div>
+  </div>
+</main>
+</div>
+</body>
+</html>

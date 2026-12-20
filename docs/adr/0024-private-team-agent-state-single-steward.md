@@ -1,0 +1,144 @@
+# ADR-0024: Private team-agent state, single steward, derived-data ACL
+
+Status: proposed (20 December 2026).
+
+Closes review **B03** and **B04**. B03: the working state of a team or service agent (`ta:`) is
+private per caller context and never served to another user; the only path from it to shared team
+memory is a proposal decided by the team's one steward, who publishes a specific version into
+`t:`. B04: every piece of derived data (retained facts, consolidated observations, compressed
+history, session state, restored `HERMES_HOME`, exports) keeps provenance and the intersection of
+the ACLs of its sources. The ACL is checked at every reuse. Protected context never goes to
+unmanaged files or to automatic retain. When Hermes cannot keep protected and unprotected content
+apart, the session becomes an isolated no-persist session. Specification:
+[08-memory-and-knowledge.md §8.4–8.6](../spec/08-memory-and-knowledge.md#84-acl-model-and-derived-data-closes-b04).
+Refines [ADR-0020](0020-memory-layer.md).
+
+## Context
+
+ADR-0020 introduced three memory levels (personal, team, organisation) on two carriers (Hermes
+files in `HERMES_HOME` and a Hindsight memory service, adopt —
+https://github.com/vectorize-io/hindsight). It also introduced governed promotion from personal
+to team memory. It left two holes that the review called out.
+
+1. **Team-agent memory leaked between members (B03).** A team agent served many members and kept
+   one memory bank. Member A told the agent something only A may know, such as rows of a table A
+   can read or the content of a private thread. Later, member B asked the same agent, and recall
+   returned A's content. The bank was also readable by members' own agents, so the leak did not
+   even need the team agent. Promotion to team memory had "one or more approvers" and no rule
+   for which version was approved. A steward could approve text that changed after the review.
+2. **Derived data lost its ACL (B04).** Summaries, Hermes context compression, `MEMORY.md`
+   rewrites, Hindsight observations and restored workspace snapshots are computed from inputs
+   with different readers. Nothing tracked those readers, so a person who lost a group kept
+   reading the group's data through their own agent's compressed history or a restored snapshot.
+   Automatic retain also copied team and source-system content into the personal bank, which made
+   the copy readable on terms wider than the source.
+
+The owner decided (decision 4 of 20 December 2026) that v1 has exactly one steward per team and no
+second approver, and that private team-agent state must not be shared through any path other than
+a steward decision.
+
+The ACL-as-tags model resembles the tag and bank model of Hindsight (adopt). Hindsight provides the
+storage, recall and consolidation primitives. It does not provide the derivation rule, the context
+tag set, the steward or the restore drop list. Those are own, no reference.
+
+## Decision
+
+1. **ACL tags, conjunctive.** Every memory item, session and memory file carries a non-empty set
+   of ACL tags (`user:`, `team:`, `group:`, `src:<system>:<object>`, `ctx:`, `pii`). A principal
+   reads an item only if it satisfies every tag. A write without tags is refused.
+2. **Derivation is intersection.** A derived item's readers are the intersection of its inputs'
+   readers, which is the union of their tags. The hub computes the tags, not the agent. Hindsight
+   consolidates only within one tag set.
+3. **Context tag set per turn.** The tag set of a turn is the union of the tags of everything that
+   entered the model context. This covers recall hits, tool results (tagged by the MCP gateway from
+   the tool's narrowed resource selector, [chapter 9](../spec/09-registry-skills-mcp.md)), delegated
+   answers and team files. The runtime reports the set. The hub recomputes it and keeps the larger
+   one.
+4. **Protected context.** Context whose tag set is narrower than the default audience of a carrier
+   is protected for that carrier. Protected context is never written to unmanaged files
+   (`MEMORY.md`, `USER.md`, `skills/`, `work`). The runtime disables Hermes memory-write and
+   skill-write tools once a session becomes protected. Protected context is never retained
+   automatically into a bank with wider readers. Retain into `u:` keeps the full tag set, so the
+   fact stays invisible while a tag is unsatisfied.
+5. **Isolated no-persist session.** If Hermes cannot keep protected and unprotected content apart,
+   as with context compression that writes one summary from mixed input, the session is isolated:
+   no retain, memory files read-only, the session stored with its full tag set and dropped at
+   restore when the principal no longer satisfies it. The UI says "this conversation is not
+   remembered".
+6. **Checked at every reuse.** Tags are evaluated at every recall, UI read, proposal display,
+   restore and export, never only at write time. Group changes take effect at the next reuse.
+   Restore applies a drop list of sessions and memory files whose tags the principal no longer
+   satisfies before Hermes starts.
+7. **Private team-agent state.** A team agent's working state lives in `ta:<agent>/<ctx>`. Here
+   `ctx` is derived from the agent, the principal and the scope (conversation, task run, or
+   delegated call). A turn token carries exactly one `ta:` bank, the current context's. Personal
+   agents, other members' agents and other principals never receive it. It expires 30 days after
+   last use and is deleted when the principal leaves the team. Reading another user's context
+   requires break-glass.
+8. **Single steward, version-bound publish.** Each team has exactly one steward, assigned by the
+   team admin. A proposal records its target, base version, value, sources and source ACL.
+   Publishing writes exactly version `expected_version + 1` of the target, in one transaction with
+   the proposal's state change, or nothing (`precondition_failed`, then `rebase_needed`). The
+   steward's own proposals are decided by the team admin instead of the steward, so there is still
+   one approval. Without a steward, publish returns `steward_unassigned`.
+9. **Explicit ACL widening.** Publishing widens readers from the source ACL to the team. This needs
+   `acl_widening_confirmed`. It is refused with `acl_widening_denied` for `src:`, `group:` or other
+   team tags that not all members satisfy, and for `pii`. The steward may publish a rewritten value
+   without the protected content instead. The published item carries the team's tags, not the
+   proposer's private tags.
+10. **Rejected means never recalled.** Proposals live only in hub tables. Rejected, withdrawn and
+    expired proposals never reach Hindsight or any recall.
+11. **Stated limit.** What a human has already read or copied out of Kumoren cannot be revoked.
+    Revocation stops future reads and reuse by agents and in the UI. The UI says so in the
+    forget and erase dialogs.
+
+## Rejected alternatives
+
+- **One shared bank per team agent with per-item ACL filtering only.** This would filter by the
+  caller's groups. It would still serve A's conversation-specific content to B whenever B has the
+  same groups, and the review's case is exactly that: content that is private to a conversation,
+  not to a group. Per-context banks make the boundary structural.
+- **Two approvers (steward plus team admin) for every publish.** This is safer on paper, but the
+  owner rejected it for v1: it doubles queue latency for small teams, and the version-bound publish
+  and explicit widening carry the risk. The team admin still decides the steward's own proposals.
+- **Copy-on-promote: publish the proposer's item with its private tags.** The item would be
+  invisible to most of the team, which defeats publishing. The steward's publish of a value is the
+  explicit decision to widen.
+- **Recompute ACL only at write time.** This is cheaper, but a group change would never reach
+  existing derived data, which is the second B04 failure.
+- **Strip protected content from compression summaries heuristically.** This cannot be verified.
+  The isolated no-persist session is coarse but testable.
+
+## Consequences
+
+- Team agents have no memory across callers except what a steward published. This is the intended
+  behaviour and is visible in the UI: "the team agent remembers your conversations with it only
+  for you".
+- Personal recall may hide facts the person wrote after losing a group. The memory screen shows
+  hidden counts, not content.
+- Isolated sessions lose long-term memory for mixed conversations. The rate of isolated sessions is
+  a quality metric ([chapter 14](../spec/14-performance-and-quality.md)).
+- MCP servers must declare a resource selector with result tags, or their results carry the
+  connection-wide tag and are protected for every personal carrier.
+- The error catalogue of [chapter 4](../spec/04-planes-and-contracts.md#49-error-catalogue) gains
+  `memory_unavailable`, `acl_widening_denied` and `steward_unassigned`.
+- Restore takes longer by the drop-list computation, bounded by the number of sessions in the
+  sidecar.
+
+## Verification
+
+- B03 before/after test: member A proposes a fact. Before the decision and after a rejection,
+  member B's agent recalls nothing of it and B's UI shows nothing. After publishing version *n*, B
+  recalls exactly version *n* with the citation `t:<team>` version *n*, and nothing from A's `u:` or
+  from the proposal's sources. Repeated with a team agent: A's `ta:` context is never visible to B.
+- A publish against a changed target writes nothing and moves the proposal to `rebase_needed`.
+- A publish whose source ACL contains a `src:` tag that not every member satisfies is refused with
+  `acl_widening_denied`.
+- B04 group change after compression: a session that compressed group data, then the group is
+  removed. The next recall, UI read and export of the person hide the derived summary and facts.
+- B04 group change after restore: the same session survives in a snapshot, and after the group is
+  removed, the next wake drops it before Hermes starts. The audit names the session id without
+  content.
+- In a protected session, attempts to write `MEMORY.md` or skills are rolled back. Automatic
+  retain into a wider bank does not happen.
+- When a principal leaves the team, all their `ta:` contexts are deleted within 15 minutes.

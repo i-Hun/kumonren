@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "29fe1411-0ea0-460f-b26a-2d2f9eb6969d",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "/home/hun/repos/kumoren/docs/spec/diagrams/delegation-chain.archify.json",
+  "output": "/home/hun/repos/kumoren/docs/spec/diagrams/delegation-chain.html",
+  "specification": {
+    "sha256": "3d93bf7a4cf2e43331d82e0f94c8cd0db07f17397855a3f5114f44c227a82f92",
+    "bytes": 4375
+  },
+  "artifact": {
+    "sha256": "4895356148c02158e3a0637329d697f869d5fd22df485534424270584e15bf7c",
+    "bytes": 953499
+  }
+}

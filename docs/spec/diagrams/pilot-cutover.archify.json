@@ -1,0 +1,269 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "Pilot cutover from the old hub, with the rollback path",
+  "output": "pilot-cutover.html",
+  "quality_profile": "showcase",
+  "locale": "en"
+ },
+ "lanes": [
+  {
+   "id": "old",
+   "label": "Old team hub"
+  },
+  {
+   "id": "new",
+   "label": "Kumoren"
+  },
+  {
+   "id": "ctl",
+   "label": "Pilot lead and checks"
+  },
+  {
+   "id": "rb",
+   "label": "Rollback",
+   "variant": "exception"
+  }
+ ],
+ "phases": [
+  {
+   "id": "ph1",
+   "label": "Prepare",
+   "fromCol": 0,
+   "toCol": 1
+  },
+  {
+   "id": "ph2",
+   "label": "Cutover window",
+   "fromCol": 2,
+   "toCol": 3,
+   "variant": "emphasis"
+  },
+  {
+   "id": "ph3",
+   "label": "Run and watch",
+   "fromCol": 4,
+   "toCol": 5,
+   "variant": "dashed"
+  }
+ ],
+ "mainPath": [
+  "oldlive",
+  "inv",
+  "reh",
+  "gate",
+  "freeze",
+  "delta",
+  "recon",
+  "sender",
+  "mon",
+  "accept"
+ ],
+ "nodes": [
+  {
+   "id": "oldlive",
+   "lane": "old",
+   "col": 0,
+   "type": "external",
+   "label": "Old hub live",
+   "sublabel": "sole sender"
+  },
+  {
+   "id": "inv",
+   "lane": "ctl",
+   "col": 0,
+   "type": "backend",
+   "label": "Inventory",
+   "sublabel": "owners, HOMEs, banks, schedules",
+   "tag": "bindings, integrations"
+  },
+  {
+   "id": "reh",
+   "lane": "new",
+   "col": 1,
+   "type": "backend",
+   "label": "Rehearsal on a copy",
+   "sublabel": "import, re-authorize",
+   "tag": "no outbound actions"
+  },
+  {
+   "id": "gate",
+   "lane": "ctl",
+   "col": 1,
+   "type": "security",
+   "label": "Go / no-go",
+   "sublabel": "pilot lead decides",
+   "tag": "no-go: repeat rehearsal"
+  },
+  {
+   "id": "freeze",
+   "lane": "old",
+   "col": 2,
+   "type": "external",
+   "label": "Freeze old triggers",
+   "sublabel": "schedules, webhooks, bots off"
+  },
+  {
+   "id": "delta",
+   "lane": "new",
+   "col": 2,
+   "type": "backend",
+   "label": "Move delta",
+   "sublabel": "changes since the copy"
+  },
+  {
+   "id": "recon",
+   "lane": "new",
+   "col": 3,
+   "type": "backend",
+   "label": "Reconcile control data",
+   "sublabel": "counts, rights, bindings"
+  },
+  {
+   "id": "sender",
+   "lane": "new",
+   "col": 4,
+   "type": "backend",
+   "label": "Single sender: Kumoren",
+   "sublabel": "event dedup in the hub",
+   "tag": "exactly one sender"
+  },
+  {
+   "id": "mon",
+   "lane": "ctl",
+   "col": 4,
+   "type": "security",
+   "label": "Monitoring window",
+   "sublabel": "duplicates, state, rights"
+  },
+  {
+   "id": "accept",
+   "lane": "ctl",
+   "col": 5,
+   "type": "backend",
+   "label": "Accept",
+   "sublabel": "old hub retired later"
+  },
+  {
+   "id": "rbstop",
+   "lane": "rb",
+   "col": 4,
+   "type": "security",
+   "label": "Stop Kumoren sends",
+   "sublabel": "on duplicate, loss or violation"
+  },
+  {
+   "id": "rbrec",
+   "lane": "rb",
+   "col": 5,
+   "type": "security",
+   "label": "Reconcile performed actions",
+   "sublabel": "by operation key"
+  },
+  {
+   "id": "rbold",
+   "lane": "old",
+   "col": 5,
+   "type": "external",
+   "label": "Old hub sender again",
+   "sublabel": "triggers unfrozen"
+  }
+ ],
+ "edges": [
+  {
+   "id": "x1",
+   "from": "oldlive",
+   "to": "inv",
+   "label": "export list",
+   "variant": "default"
+  },
+  {
+   "id": "x2",
+   "from": "inv",
+   "to": "reh",
+   "label": "plan",
+   "variant": "emphasis"
+  },
+  {
+   "id": "x3",
+   "from": "reh",
+   "to": "gate",
+   "label": "report",
+   "variant": "default"
+  },
+  {
+   "id": "x4",
+   "from": "gate",
+   "to": "freeze",
+   "label": "go",
+   "variant": "emphasis"
+  },
+  {
+   "id": "x5",
+   "from": "freeze",
+   "to": "delta",
+   "variant": "default"
+  },
+  {
+   "id": "x6",
+   "from": "delta",
+   "to": "recon",
+   "variant": "default"
+  },
+  {
+   "id": "x7",
+   "from": "recon",
+   "to": "sender",
+   "label": "match",
+   "variant": "emphasis"
+  },
+  {
+   "id": "x8",
+   "from": "sender",
+   "to": "mon",
+   "variant": "default"
+  },
+  {
+   "id": "x9",
+   "from": "mon",
+   "to": "accept",
+   "label": "clean",
+   "variant": "emphasis"
+  },
+  {
+   "id": "r1",
+   "from": "mon",
+   "to": "rbstop",
+   "label": "stop rule hit",
+   "variant": "security",
+   "role": "error"
+  },
+  {
+   "id": "r2",
+   "from": "rbstop",
+   "to": "rbrec",
+   "variant": "security",
+   "role": "error"
+  },
+  {
+   "id": "r3",
+   "from": "rbrec",
+   "to": "rbold",
+   "label": "return consumer",
+   "variant": "security",
+   "role": "return"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "amber",
+   "title": "Rules",
+   "items": [
+    "Rehearsal runs on a copy with every outbound channel disabled",
+    "At any moment exactly one system may send to Mattermost and integrations",
+    "The pilot lead owns go, stop and rollback decisions"
+   ]
+  }
+ ]
+}

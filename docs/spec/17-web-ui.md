@@ -1,0 +1,508 @@
+# 17. Web UI (`kumoren-ui`)
+
+Purpose: this chapter specifies `kumoren-ui`, the browser application of Kumoren. It is a
+single-page application written in TypeScript on Vue 3, Nuxt and Pinia with the Nuxt UI component
+library, built as static assets and served from the same origin as the hub. The hub stays the only
+source of truth: the UI reads and changes state only through the public JSON API `/api/v1` and
+receives live updates over one Phoenix Channels socket. The stack is an owner decision of
+20 December 2026 recorded in [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md); it replaces the
+LiveView UI part of [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md).
+
+## 17.1 Role of `kumoren-ui`
+
+`kumoren-ui` is the web client of the hub and nothing else. It renders the screens of
+[chapter 2](02-roles-and-journeys.md), shows streams from agents and jobs, and lets a person answer
+approval cards, manage agents, memory, skills, connections, quotas and the install. It holds no
+authority:
+
+| Concern | Owner | What `kumoren-ui` does |
+|---|---|---|
+| Identity, session, roles, grants | hub (`Authorizer`, OIDC relying party) | reads `GET /api/v1/session`; never sees an IdP token |
+| Durable state (agents, turns, approvals, jobs, tasks, memory proposals, registry, usage, audit) | hub, PostgreSQL | caches read results for display; invalidates them on events |
+| Authorization of every action | hub | hides or disables controls using the permission list returned by the hub; the hub still checks every request |
+| Approval decisions | hub, approval card row ([chapter 5](05-identity-and-security.md)) | sends one answer per click; never retries an answer on its own |
+| Quota reservation and spend | hub and model gateway ([chapter 10](10-models-and-compute.md)) | shows reserved and settled amounts exactly as returned |
+| Rendering untrusted content (model output, tool previews, logs, knowledge pages) | `kumoren-ui` | sanitises and renders with the rules of 17.12 |
+| Accessibility, localisation, layout | `kumoren-ui` | 17.9, 17.10 |
+
+The same operations are available to the Mattermost adapter, to external clients with a personal
+access token and to tests through the same `/api/v1`. No screen uses a private endpoint: if the UI
+needs something, it is added to the public API with an OpenAPI description first. This is the
+API-first rule of ADR-0036.
+
+`kumoren-ui` is a separate codebase with its own lockfile, build, tests and release notes. Its
+release version follows the hub version (`major.minor` equal, patch independent). It is licensed
+Apache-2.0 like the rest of Kumoren ([ADR-0021](../adr/0021-fully-open-source.md)).
+
+## 17.2 Building blocks and provenance
+
+Provenance per [ADR-0035](../adr/0035-provenance-modes.md); the rows are also in the full table of
+[chapter 3](03-components.md#32-full-provenance-table). Versions are the latest releases on
+20 December 2026 and are pinned by the lockfile; each upgrade is a normal dependency change with
+the tests of 17.11.
+
+| Component | Version at writing | Licence | Provenance | Used for |
+|---|---|---|---|---|
+| TypeScript | 7.1 | Apache-2.0 | TypeScript — adopt — https://github.com/microsoft/TypeScript | all UI code, strict mode |
+| Vue 3 | 3.5 | MIT | Vue — adopt — https://github.com/vuejs/core | component model, reactivity; runtime-only build, templates compiled at build time |
+| Nuxt | 4.7 | MIT | Nuxt — adopt — https://github.com/nuxt/nuxt | routing, build, module system; SPA mode `ssr: false` |
+| Pinia | 4.1 (`@pinia/nuxt` 1.0) | MIT | Pinia — adopt — https://github.com/vuejs/pinia | view and cache state (17.8) |
+| Nuxt UI | 4.13 | MIT | Nuxt UI — adopt — https://github.com/nuxt/ui | layout, navigation, forms, tables, modals, chat components, colour mode |
+| Reka UI (pulled in by Nuxt UI) | 2.12 | MIT | Reka UI — adopt — https://github.com/unovue/reka-ui | accessible primitives under Nuxt UI (focus trap, roving focus, ARIA) |
+| TanStack Virtual | 3.14 (`@tanstack/vue-virtual`) | MIT | TanStack Virtual — adopt — https://github.com/TanStack/virtual | log view virtualisation; also used by the `virtualize` option of the Nuxt UI table |
+| Phoenix JavaScript client | 1.8 (npm `phoenix`) | MIT | Phoenix — adopt — https://github.com/phoenixframework/phoenix | socket, channels, presence, reconnect with backoff |
+| openapi-typescript and openapi-fetch | 7.13 and 0.17 | MIT | openapi-typescript — adopt — https://github.com/openapi-ts/openapi-typescript | TypeScript types and a typed fetch client generated from the hub OpenAPI document |
+| CodeMirror 6 merge view | 6.13 (`@codemirror/merge`) | MIT | CodeMirror — adopt — https://code.haverbeke.berlin/codemirror/merge | read-only diff views (steward queue, skill versions, knowledge pages, task artifacts) and the text editor of knowledge drafts |
+| markdown-it | 15.1 | MIT | markdown-it — adopt — https://github.com/markdown-it/markdown-it | Markdown to HTML with raw HTML disabled |
+| DOMPurify | 3.5 | MPL-2.0 or Apache-2.0 (we use Apache-2.0) | DOMPurify — adopt — https://github.com/cure53/DOMPurify | sanitising every HTML string before it reaches the DOM |
+| `@nuxtjs/i18n` (vue-i18n) | 10.8 (vue-i18n 11.5) | MIT | Nuxt i18n — adopt — https://github.com/nuxt-modules/i18n | message catalogues, locale switch |
+| Vitest | 5.1 | MIT | Vitest — adopt — https://github.com/vitest-dev/vitest | unit and component tests |
+| Nuxt test utils | 4.5 | MIT | Nuxt test utils — adopt — https://github.com/nuxt/test-utils | mounting components inside a Nuxt environment |
+| Playwright | 1.66 | Apache-2.0 | Playwright — adopt — https://github.com/microsoft/playwright | end-to-end tests against a running hub |
+| axe-core with Playwright | 4.14 (`@axe-core/playwright`) | MPL-2.0 | axe-core — adopt — https://github.com/dequelabs/axe-core | automated accessibility checks in end-to-end tests (test-time only, not shipped) |
+| oasdiff | 1.46 | Apache-2.0 | oasdiff — adopt — https://github.com/oasdiff/oasdiff | breaking-change check of the OpenAPI document in CI (17.4) |
+| OpenApiSpex (hub side) | 3.22 | MPL-2.0 | OpenApiSpex — adopt — https://github.com/open-api-spex/open_api_spex | the hub generates its OpenAPI document from controller specifications |
+| WCAG 2.2 | — | W3C document licence | WCAG 2.2 — adopt — https://www.w3.org/TR/WCAG22/ | accessibility target, level AA |
+| Chat layout patterns (streaming, tool blocks, stop) | — | MIT | LibreChat — idea — https://github.com/LibreChat-AI/LibreChat | interaction ideas only, no code |
+| Screens, stores, event client, Markdown pipeline configuration, log view, approval card component | — | Apache-2.0 (ours) | own, no reference | everything specific to Kumoren |
+
+Licence notes. MPL-2.0 is file-level copyleft: OpenApiSpex and axe-core are used unmodified, so
+nothing changes for Kumoren; a patch to their files would have to be published under MPL-2.0.
+DOMPurify is dual-licensed; the release manifest records the Apache-2.0 choice. No library on the
+list has a commercial-only tier that Kumoren depends on; the Nuxt UI components used are the free
+MIT package, not a separate paid template.
+
+Not used in v1, by decision: no server-side rendering, no charting library (quota and usage screens
+use tables and progress bars; a chart library is a new provenance row if needed), no syntax
+highlighter (code blocks render as plain monospaced text), no global state other than Pinia, no
+CSS framework other than what Nuxt UI brings, no analytics or error-reporting SaaS.
+
+## 17.3 Application shape and screens
+
+Nuxt runs with `ssr: false`. `nuxi generate` produces `index.html`, hashed JavaScript and CSS chunks
+and static assets. There is no Node.js process in production. Routes are client-side; the hub (or
+the static file container, 17.13) returns `index.html` for every path under `/` that is not
+`/api`, `/socket`, `/auth`, `/healthz` or an asset.
+
+The mockups in [`mockups/`](mockups/) are generic HTML and PNG. They show layout, content and
+states, not the implementation: every screen is built from Nuxt UI components and our own
+components on top of them. The mockup CSS (`kumoren.css`) is not shipped.
+
+| Mockup | Route | Main Nuxt UI components | Channel topics joined |
+|---|---|---|---|
+| 01 sign-in | `/signin` (static), `/welcome` | `UPageCard`, `UButton`, `UAlert` | none before sign-in; `user:{id}` after |
+| 02 home | `/` | `UDashboardGroup`, `UDashboardSidebar`, `UDashboardPanel`, `UCard`, `UBadge` | `user:{id}` |
+| 03 chat | `/agents/:agentId/chat/:conversationId?` | `UChatMessages`, `UChatMessage`, `UChatPrompt`, `UBanner` | `agent:{id}`, `turn:{id}` while a turn runs |
+| 04 model choice | `/agents/:agentId/model` | `USelectMenu`, `URadioGroup`, `UAlert` | `agent:{id}` |
+| 05 approval | modal on any route, `/approvals/:approvalId` | `UModal`, own approval card component, `UButton` | `user:{id}` |
+| 06 agents | `/agents` | `UTable` (virtualised over 100 rows), `UBadge` | `user:{id}`, `team:{id}` |
+| 07 team settings | `/teams/:teamId/settings` | `UForm`, `UFormField`, `UTabs` | `team:{id}` |
+| 08 delegation | `/chains/:chainId` | own chain component, `UTable` | `chain:{id}` |
+| 09 board | `/teams/:teamId/tasks` | own board columns, `UCard`, `UAvatarGroup` | `team:{id}:tasks` |
+| 10 task | `/tasks/:taskId` | `UTabs`, `UTimeline`, merge view | `task:{id}` |
+| 11 job | `/jobs/:jobId` | own log view, `UProgress`, `UButton` | `job:{id}` |
+| 12 schedules | `/schedules` | `UTable`, `UAlert` | `user:{id}` |
+| 13 memory | `/memory` | `UTable`, `UModal` | `user:{id}` |
+| 14 steward queue | `/teams/:teamId/steward` | `UTable`, merge view | `team:{id}:steward` |
+| 15 knowledge | `/knowledge/:pageId` | Markdown pipeline (17.12), merge view, CodeMirror editor | `page:{id}` |
+| 16 skills | `/registry/skills` | `UTable`, `UTabs`, merge view | `registry` |
+| 17 connections | `/connections` | `UTable`, `UModal` | `user:{id}` |
+| 18 quotas | `/quotas` | `UTable`, `UProgress` | `team:{id}` |
+| 19 audit | `/audit` | `UTable` (server-side paging), `UInput` | none (query screen) |
+| 20 admin install | `/admin/install` | `UTable`, `UAlert`, `UStepper` | `admin` |
+| 21 runtime rollout | `/admin/runtime` | `UTable`, `UProgress` | `admin` |
+
+Component names follow Nuxt UI 4. Where a component does not exist in the pinned version (for
+example a description list), it is our own component composed from Nuxt UI primitives and listed
+as own in 17.2. Screen behaviour, roles, API calls per screen and states are specified in the
+chapters that embed the mockups; this chapter does not repeat them.
+
+Navigation shows only entries the person may use, from the `permissions` array of
+`GET /api/v1/session`. A route the person cannot use shows the standard denied state with the
+error code and `trace_id` from the hub, never a blank page.
+
+## 17.4 API contract
+
+### 17.4.1 Single source
+
+The hub owns the contract. Its OpenAPI 3.1 document is generated from the Phoenix controller
+specifications by OpenApiSpex and served at `GET /api/v1/openapi.json`. The hub CI writes the same
+document to the hub repository (`openapi/hub-v1.json`) on every build; a pull request that changes
+an endpoint and not the committed document fails.
+
+`kumoren-ui` never writes API types by hand:
+
+1. The UI repository pins the hub document of the hub version it targets
+   (`contract/hub-v1.<minor>.json`).
+2. `openapi-typescript` generates `types/api.d.ts`; `openapi-fetch` provides the typed client.
+   Generation runs in `postinstall` and in CI; CI fails if the generated file differs from the
+   committed one.
+3. Channel event payloads are described in the same document under `components.schemas`
+   (`UiEvent*` schemas, a discriminated union on `type`), so the event client is typed from the
+   same source.
+4. One wrapper (`useApi`) adds the CSRF header, the `Idempotency-Key` for mutations, the
+   `Kumoren-UI-Version` header and the mapping of the error envelope of
+   [chapter 4](04-planes-and-contracts.md#49-error-catalogue) to typed errors.
+
+### 17.4.2 Conventions used by the UI
+
+The conventions of [chapter 4](04-planes-and-contracts.md#44-conventions-shared-by-every-hub-contract)
+apply unchanged: prefixed UUIDv7 ids, RFC 3339 times, cursor pagination with `limit ≤ 500`, one
+error envelope, `traceparent` propagation. Additions for the browser:
+
+| Item | Rule |
+|---|---|
+| Authentication | session cookie only (17.6); `Authorization` headers are never set by the UI |
+| CSRF | `x-csrf-token` header on every `POST`, `PUT`, `PATCH`, `DELETE` |
+| Idempotency | `Idempotency-Key` generated once per user intent (one click), kept in memory with the pending request; reused only by the explicit retry button of that same intent |
+| Versions | request header `Kumoren-UI-Version`; response headers `Kumoren-Hub-Version`, `Kumoren-Min-UI-Version` |
+| Errors | the UI acts on `error.retry` (`never`, `same_key`, `after`, `refresh`, `reconcile`) and shows `error.code` and `trace_id` in every error state |
+| Large payloads | artifacts and logs older than the live window are downloaded through pre-signed URLs returned by the hub, never proxied through the UI bundle |
+
+### 17.4.3 Versioning and N/N−1 compatibility
+
+| Rule | Detail |
+|---|---|
+| API major | `/api/v1`; a new major is a new path, both served for one release |
+| Change inside v1 | additive only: new endpoints, new optional request fields, new response fields, new enum values that clients must tolerate; deprecations carry `Deprecation` and `Sunset` headers one release before removal ([chapter 4](04-planes-and-contracts.md#410-versioning-and-compatibility)) |
+| Breaking-change gate | CI of the hub runs `oasdiff breaking` against the document of the previous minor release; any breaking change inside v1 fails the build |
+| Support window | hub release R serves UI releases R and R−1; UI release R works against hub releases R and R−1 |
+| UI tolerance | the UI ignores unknown fields and unknown event types; an unknown enum value renders as a neutral "unknown (value)" badge, never as an error |
+| Version handshake | `GET /api/v1/session` and the socket join reply return `hub_version` and `min_ui_version`. If the running UI is older than `min_ui_version`, the UI shows a blocking "Kumoren was updated — reload" dialog; unsent input is kept in memory until the reload. If the hub is newer but within the window, a non-blocking banner offers a reload |
+| Compatibility test | the UI CI runs the end-to-end smoke suite (17.11) against hub R and R−1 images; the hub CI runs the same suite with UI R−1 |
+
+During a rolling upgrade a browser tab may run UI R−1 against hub R for hours; the window above is
+what makes that safe. When the bundle is served by the hub itself (17.13) the only mismatch is an
+open tab, so the window is rarely used, but the rule is the same for the separate-container
+delivery.
+
+## 17.5 Event stream
+
+### 17.5.1 Choice: Phoenix Channels over WebSocket
+
+The UI receives all live updates over one Phoenix Channels socket per browser tab
+(`wss://<host>/socket/ui/websocket`), using the `phoenix` JavaScript client. Server-Sent Events
+(SSE) was considered and rejected for v1:
+
+| Criterion | Phoenix Channels (chosen) | SSE |
+|---|---|---|
+| Streams per tab | one socket multiplexes all topics (chat, job log, approvals, presence) | one HTTP connection per stream; HTTP/1.1 proxies limit a browser to six per host, which a chat plus a job log plus notifications plus two tabs exhausts |
+| Direction | bidirectional: join with a cursor, leave, presence updates, heartbeats | server to client only; cursor changes need a new connection |
+| Presence | `Phoenix.Presence` built in (who is viewing a task, a steward item, a team chat) | own implementation |
+| Hub side | Phoenix channels and PubSub already carry the projection of turn events ([chapter 4](04-planes-and-contracts.md#47-event-schema)) | a second streaming code path |
+| Resume | explicit cursor in join params (17.5.3) | `Last-Event-ID` built in, but only for one stream |
+| Reconnect | client library reconnects with backoff and rejoins every topic | browser reconnects, per stream |
+| Proxies that block WebSocket | built-in long-poll fallback transport (`/socket/ui/longpoll`) on the same socket API | works through more proxies |
+| Testing | Phoenix channel test helpers on the hub side | plain HTTP |
+
+The decisive points are multiplexing (no connection limit problems) and presence. The long-poll
+fallback removes the main advantage of SSE. The UI enables the fallback automatically after two
+failed WebSocket attempts and shows nothing to the person unless both transports fail.
+
+### 17.5.2 Rules of use
+
+- **Channels carry reads; HTTP carries writes.** Every mutation (send a message, stop a turn,
+  answer an approval, cancel a job, publish, reject) is an HTTP request to `/api/v1` with CSRF and
+  `Idempotency-Key`. The socket never accepts a mutating message. This keeps one authorization,
+  idempotency and audit path and makes every action available to non-browser clients.
+- **The socket is authenticated by the session cookie** plus the CSRF token in connect params. The
+  hub checks the origin (`check_origin` set to the public URL). Each `join` runs the `Authorizer`
+  for the topic (for example `agent:{id}` requires read access to that agent).
+- **Revocation reaches the socket.** When a session ends, roles change, or the person is revoked
+  (5.5, 5.6 of [chapter 5](05-identity-and-security.md)), the hub broadcasts `session.changed` to
+  `user:{id}`; the server closes topics the person may no longer read with `forbidden`, and on
+  session end closes the socket. The UI then refetches the session (17.6).
+
+### 17.5.3 Topics, envelope and resume
+
+| Topic | Carries | Durable source for resync |
+|---|---|---|
+| `user:{user_id}` | notifications, approval cards addressed to the person (created, answered, expired), session and role changes, agent state of personal agents | `GET /api/v1/me/inbox`, `GET /api/v1/approvals?state=pending` |
+| `agent:{agent_id}` | agent state (`sleeping`, `waking`, `awake`, `error`), turn started or finished, unsaved files notice | `GET /api/v1/agents/{id}` |
+| `turn:{turn_id}` | projection of turn events: `token`, `tool_call.*`, `checkpoint`, `approval.request`, `job.submitted`, `call.started`, `artifact`, `usage`, `notice`, `final`, `error` | `GET /api/v1/turns/{id}` (messages so far, tool blocks, status) |
+| `job:{job_id}` | job state, queue position, log lines | `GET /api/v1/jobs/{id}`, `GET /api/v1/jobs/{id}/logs?after=&limit=` |
+| `team:{team_id}`, `team:{id}:tasks`, `team:{id}:steward` | membership, agent list, task and proposal changes, presence | list endpoints of the screens |
+| `task:{task_id}`, `chain:{chain_id}`, `page:{page_id}` | changes of one object, presence of viewers | object endpoints |
+| `registry`, `admin` | registry labels, install checks, rollout progress (admin roles only) | list endpoints |
+
+Every message on every topic has the envelope `{"topic", "seq", "type", "ts", "data"}`. `seq` is
+monotonic per topic. For `turn:{id}` it is the turn event `seq` of chapter 4; for other topics it is
+the id of the row in the hub event outbox that produced it.
+
+Resume protocol:
+
+1. The UI loads the object through HTTP. Every snapshot response carries `as_of_seq` for the topics
+   it covers.
+2. The UI joins the topic with `{"after_seq": as_of_seq}`.
+3. The hub replays events with `seq > after_seq` from its buffer and then streams live events. The
+   buffer is the turn event store for `turn:` topics (tokens are kept in the session actor for the
+   life of the turn and coalesced into the message at `final`, chapter 4), the job log store for
+   `job:` topics, and the event outbox (retention 15 minutes or 10,000 events per topic, whichever
+   is larger) for the rest.
+4. If `after_seq` is older than the buffer, the join reply is `{"status": "resync_required"}`. The
+   UI refetches the snapshot (step 1) and joins again with the new `as_of_seq`. It never tries to
+   patch a gap.
+5. The UI drops any event with `seq ≤` the last applied `seq` of the topic, so a replay that
+   overlaps live events is harmless.
+
+### 17.5.4 Reconnect without re-sending an approval
+
+An approval card is a durable row; an approval answer is an HTTP request; the socket only reports
+state. The UI therefore guarantees:
+
+- On reconnect, the UI rejoins every topic with its last applied `seq`, refetches
+  `GET /api/v1/approvals?state=pending` and the state of any approval for which it has an answer in
+  flight. It never resends an answer as part of reconnect.
+- If an answer request ended with a network error (outcome unknown), the card shows "checking…" and
+  the UI reads `GET /api/v1/approvals/{id}`. If the stored decision is this person's, the card shows
+  it; if the card is still pending, the buttons are enabled again and a new click reuses the
+  in-memory `Idempotency-Key` of the first click (same intent), so the hub returns the stored
+  response if the first request did arrive.
+- If another channel (Mattermost, another tab) answered first, the hub returns
+  `approval_already_answered`; the card shows the stored decision, identity and time
+  ([chapter 5](05-identity-and-security.md), review B14).
+- After a full page reload the in-memory key is gone; a second click produces a new key, and the
+  hub's first-valid-write rule and `request_version` binding still make a duplicate decision
+  impossible.
+- The UI never shows an approval as answered before the hub confirmed it (17.8).
+
+### 17.5.5 Backpressure and volume
+
+| Stream | Server side | Client side |
+|---|---|---|
+| Tokens | the hub coalesces `token` events into frames every 50 ms or 4 KiB, whichever comes first | appends text in one `requestAnimationFrame` per frame; Markdown is re-rendered at most every 150 ms and once at `final` |
+| Job log | the hub batches lines into frames of up to 200 lines or 100 ms; each line carries its line number | the log view keeps a live window of the last 5,000 lines in a ring buffer; earlier lines are loaded on scroll through `GET /api/v1/jobs/{id}/logs?after=<line>` |
+| Per-socket queue | if the outbound queue of a socket exceeds 2 MiB or 1,000 frames, the hub stops sending on the lagging topics and sends `{"type": "lagged", "data": {"next_seq": n}}` | on `lagged` the UI resyncs that topic (17.5.3 step 4); for job logs it fetches the missing range by line number |
+| Presence | diffs only, rate-limited to one per second per topic | applied as diffs |
+| Hidden tab | — | after 5 minutes hidden, the UI leaves `turn:` and `job:` topics that are not the current route and rejoins with the cursor when visible |
+
+Volume targets (checked in 17.11):
+
+- 5,000 log lines streaming at 500 lines per second render without input delay over 100 ms; the
+  tab's JavaScript heap stays under 150 MB.
+- A 500-row table sorts and filters in under 200 ms on a mid-range laptop. Tables over 100 rows use
+  the Nuxt UI table `virtualize` option (TanStack Virtual); tables over 500 rows (audit, usage) are
+  paged and filtered by the hub, never loaded whole.
+- A 2,000-line diff renders in the merge view in under 1 s and scrolls without blocking input.
+- A token stream of 50 tokens per second shows each frame within 100 ms of receipt; Stop
+  (`POST /api/v1/turns/{id}:cancel`) is clickable throughout.
+
+## 17.6 Sessions and authentication
+
+`kumoren-ui` uses the backend-for-frontend pattern: the hub is the OIDC client, the browser holds only
+a hub session cookie.
+
+| Step | What happens |
+|---|---|
+| Sign-in | the UI navigates to `/auth/login?return_to=<path>`; the hub runs the authorization code flow with PKCE against the company IdP (or bundled Keycloak), handles `/auth/callback`, creates the session and redirects to `return_to` (same-origin paths only) |
+| Cookie | `__Host-kumoren_session`: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, no `Domain`; value is an opaque session id, server-side session row in PostgreSQL |
+| CSRF | `GET /api/v1/session` returns a `csrf_token` bound to the session; the UI keeps it in the Pinia session store (memory only) and sends it as `x-csrf-token` on mutations and in socket connect params |
+| Tokens | IdP access, refresh and ID tokens stay in the hub; nothing token-like is written to `localStorage`, `sessionStorage`, IndexedDB or a readable cookie |
+| Lifetime | as [chapter 5](05-identity-and-security.md#551-web-and-messenger-sessions): idle 30 minutes, absolute `auth.session.maxHours` (default 10), silent IdP refresh by the hub every `auth.session.refreshMinutes` (default 15) |
+| Expiry | a request returns `401 session_expired`; the socket closes with the same reason |
+| Re-authentication | the UI opens `/auth/login?mode=popup` in a popup; on success the popup posts a same-origin message and closes; the UI refetches the session and the CSRF token and continues; unsent input and open dialogs stay in memory. If popups are blocked, the UI does a full redirect with `return_to` and warns that unsent input will be lost |
+| Step-up | actions marked `step_up` in the permission list (break-glass in audit, creating an `always` grant, admin restore) require an `auth_time` younger than 5 minutes; the hub returns `reauth_required` and the UI runs the popup with `prompt=login` |
+| Sign-out | `POST /auth/logout` (CSRF) ends the session in the hub and, if the IdP supports it, at the IdP; the UI clears all stores |
+| Revocation | role or group changes and revocation arrive as `session.changed` on `user:{id}` (17.5.2); the UI refetches the session and removes cached data the person may no longer see |
+
+`SameSite=Lax` (not `Strict`) is required because the IdP redirect back to `/auth/callback` is a
+top-level cross-site navigation. Mutations are protected by the CSRF token and by `Lax` together;
+`GET` endpoints never change state.
+
+## 17.7 Error, loading and offline states
+
+Every screen implements the four states of the mockups: loading, empty, error/denied and recovery.
+
+| Condition | UI behaviour |
+|---|---|
+| `retry: after` (for example `model_busy`, 429) | banner with the wait time from `retry_after_ms`; automatic retry only for reads |
+| `retry: same_key` | one automatic retry of the same request with the same `Idempotency-Key` for idempotent operations other than approval answers; then a manual retry button |
+| `retry: reconcile` | no retry; the screen shows "outcome unknown, checking" and polls the object until the hub reports the reconciled state ([chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome)) |
+| `forbidden`, `principal_revoked` | denied state with code and `trace_id`; cached data of the object is dropped |
+| Socket down | reconnect banner after 3 s ("Reconnecting…"); controls that need live state stay usable through HTTP; after reconnect the banner disappears and topics resync |
+| Hub unreachable (HTTP and socket) | read-only stale view with a timestamp of the last successful read; all mutating controls disabled |
+
+## 17.8 State boundary
+
+The hub is the source of truth. Pinia holds only view state and a cache of hub reads.
+
+| Store | Holds | Never holds |
+|---|---|---|
+| `session` | user id, display name, roles, permission list, `csrf_token`, hub and UI versions, locale | IdP tokens, secrets |
+| `cache` | normalised read results keyed by resource id, each with `as_of_seq` and fetch time | anything not returned by the hub |
+| `streams` | per-topic last applied `seq`, in-progress token text of running turns, live window of job logs | completed messages (they are read from the hub at `final`) |
+| `pending` | in-flight mutations: intent id, `Idempotency-Key`, request, status | results not yet confirmed |
+| `ui` | layout, sidebar state, table column choices, filters, draft text of the chat prompt | server data |
+
+Rules:
+
+1. **Optimistic updates are forbidden** for approval answers, grants, quotas, budgets, spend, model
+   choice, membership and roles, steward publish or reject, registry labels, deletion and export of
+   data, job cancel and turn stop. These controls show a pending state until the hub confirms, then
+   render the hub's answer.
+2. Optimistic updates are allowed only for view state (filters, layout, local sorting) and for the
+   echo of a sent chat message, which is marked "sending" until the hub returns the message id and
+   removed if the hub rejects it.
+3. **Invalidation is event-driven.** Every channel event names the resources it changes; the cache
+   marks them stale and refetches those visible on screen. Entries not on screen are dropped after
+   5 minutes. There is no time-based polling except the reconcile case of 17.7.
+4. Data from a topic the person was removed from is deleted from all stores at once.
+5. Nothing from the stores is persisted across a page load, except `ui` preferences in
+   `localStorage` (layout only; no content, no identifiers of other people).
+6. Money and token amounts are displayed exactly as returned (decimal strings from the hub), never
+   recalculated in the browser.
+
+## 17.9 Accessibility
+
+Target: WCAG 2.2 level AA for every screen in [chapter 2](02-roles-and-journeys.md).
+
+- Interactive components come from Nuxt UI on Reka UI primitives, which provide keyboard handling,
+  focus traps in modals and ARIA roles. Own components (approval card, log view, board, chain view)
+  follow the WAI-ARIA authoring practices for their closest pattern.
+- Every action is reachable by keyboard; focus is visible; the approval modal traps focus, starts
+  on the summary, not on Approve, and returns focus to the trigger on close.
+- Streaming text is in a region with `aria-live="polite"` that announces the completed message at
+  `final` and a short "agent is answering" status at start, not every token.
+- Agent and job states use text labels in addition to colour; contrast meets 4.5:1 in both colour
+  modes.
+- `prefers-reduced-motion` disables animated transitions and auto-scroll easing.
+- The log view supports find (`Ctrl+F` inside the virtualised view through our own search, because
+  browser find cannot see unrendered rows) and announces the match count.
+- Automated: axe-core runs in every end-to-end test on each screen state; any violation of level A
+  or AA fails CI. Manual: a keyboard-only and a screen-reader pass (NVDA or VoiceOver) on the chat,
+  approval and steward screens before each minor release.
+
+## 17.10 Internationalisation
+
+- All user-visible strings are in message catalogues through `@nuxtjs/i18n`; English ships in v1;
+  further locales are catalogue files contributed by installers. CI fails on a missing key in the
+  English catalogue.
+- The default locale is the hub setting `ui.defaultLocale`; a person can override it (stored in the
+  hub profile, not only in the browser).
+- Error messages are rendered from `error.code` through the catalogue; the hub `message` is shown
+  only as a detail.
+- Dates, numbers and currency use `Intl` with the person's locale; times are shown in the browser
+  time zone with the zone name; audit screens also show UTC.
+- Content created by people or agents is never translated by the UI.
+
+## 17.11 Testing
+
+| Level | Tool | Scope | Gate |
+|---|---|---|---|
+| Types | `vue-tsc` strict | all code, generated API types | build fails on error |
+| Unit | Vitest | stores, event client (resume, `lagged`, `resync_required`), Markdown pipeline, error mapping | every pull request |
+| Component | Vitest with Nuxt test utils | approval card states, log view, chat message rendering, tables | every pull request |
+| Sanitisation corpus | Vitest | a corpus of XSS payloads in Markdown, tool previews, file names and log lines must produce no executable markup | every pull request |
+| End-to-end | Playwright against the hub in `local` mode with a fake model endpoint and a fake IdP | the journeys of [chapter 2](02-roles-and-journeys.md) | every pull request (smoke), nightly (full) |
+| Compatibility | Playwright smoke | UI R against hub R and R−1; UI R−1 against hub R | every release candidate |
+| Accessibility | axe-core in Playwright, manual pass | 17.9 | every pull request (automated), every minor (manual) |
+| Volume | Playwright with tracing and heap snapshots | 17.5.5 targets | nightly and release |
+
+Required end-to-end scenarios (also part of [chapter 16](16-acceptance-and-release.md)):
+
+1. Token stream: a turn streams 2,000 tokens; Stop mid-stream ends the turn; the final message
+   equals the hub's stored message.
+2. Reconnect: the socket is cut (Playwright route abort) during a stream and during a pending
+   approval; after reconnect the stream continues from the last `seq` without duplicates or gaps,
+   and the hub audit shows exactly one approval answer after the person clicks Approve once before
+   and once after the cut.
+3. Two channels: the same card is answered in Mattermost (fake adapter) and in the browser; the
+   browser shows "already answered" with the other decision.
+4. Logs: 5,000 lines stream; scrolling back loads earlier lines by number; the heap stays under the
+   budget.
+5. Tables and diff: a 500-row agents table filters and sorts within budget; a 2,000-line diff opens
+   and scrolls within budget.
+6. Session: idle expiry triggers popup re-authentication without losing a typed draft; revocation
+   closes topics and clears cached data.
+7. Version window: a UI older than `min_ui_version` shows the reload dialog.
+
+## 17.12 Security of rendered content
+
+All content from models, tools, logs, files, knowledge pages and other people is untrusted.
+
+| Content | Rendering |
+|---|---|
+| Agent and human chat messages, knowledge pages | Markdown through markdown-it with `html: false`, `linkify: true`; then DOMPurify with an allow-list (headings, paragraphs, lists, emphasis, code, pre, blockquote, tables, links); then inserted through one component (`SafeMarkdown`) — the only place where `v-html` is allowed (lint rule) |
+| Links | only `https:`, `http:` and `mailto:`; `rel="noopener noreferrer nofollow"`, `target="_blank"`; the displayed host is shown next to link text that differs from the target |
+| Images in Markdown | not loaded; shown as a link with the alt text (CSP also blocks remote images) |
+| Tool call previews, tool results, terminal output, job logs | plain text (`textContent`) in monospaced blocks; ANSI colour codes are converted to class names by our own parser or stripped; no HTML interpretation |
+| File names, ids, error messages | text interpolation only |
+| Diffs | CodeMirror renders text into its own DOM; content is never interpreted as HTML |
+| Artifacts | downloaded with `Content-Disposition: attachment` from a pre-signed URL; HTML and SVG artifacts are never rendered inline |
+
+Content Security Policy, set by whatever serves `index.html`:
+
+```text
+default-src 'none'; script-src 'self' <build hashes>; style-src 'self' 'unsafe-inline';
+img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:;
+frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none';
+require-trusted-types-for 'script'
+```
+
+- No `'unsafe-eval'`: templates are compiled at build time and the runtime-only Vue build is used.
+- Inline scripts that Nuxt emits for SPA mode (configuration, colour-mode bootstrap) are hashed at
+  build time; the build writes the list of hashes to `csp-hashes.json`, which the hub reads.
+- `style-src 'unsafe-inline'` is accepted because Vue style bindings and Nuxt UI set inline style
+  attributes; it does not allow script execution.
+- Trusted Types run in report-only mode in v1 with one policy used by `SafeMarkdown`; enforcement
+  is switched on after the compatibility of the pinned Vue and Nuxt UI versions is proven by the
+  test suite.
+- Other headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`,
+  `Cross-Origin-Opener-Policy: same-origin` (the re-auth popup is same-origin),
+  `Permissions-Policy` denying camera, microphone and geolocation.
+- No third-party origins at runtime: fonts and icons are bundled; Nuxt UI icon sets are included
+  at build time, not fetched from an icon CDN.
+
+## 17.13 Build and delivery
+
+| Item | Rule |
+|---|---|
+| Build | `nuxi generate` with `ssr: false`; Node.js LTS in CI only; output is a directory of static files |
+| Reproducibility | lockfile committed; installs with `--frozen-lockfile`; the bundle digest is recorded in the release manifest with the SBOM ([chapter 3](03-components.md)) |
+| Default delivery | the bundle ships in its own pinned `kumoren-ui` image; an init container of the hub pod copies it into a shared `emptyDir` at start ([chapter 18](18-repositories.md), [ADR-0037](../adr/0037-repository-boundaries.md)), and the hub serves it with `index.html` as `Cache-Control: no-store` and hashed assets as `immutable, max-age=31536000`; the UI version is pinned in `compatibility.yaml` next to the hub version |
+| Optional delivery | a separate unprivileged static file container (`kumoren-ui` image) behind the same ingress host: `/` to the UI container, `/api`, `/socket`, `/auth`, `/healthz` to the hub. Used when an installer wants to ship UI patches without a hub release. The container must set the same CSP and headers; the Helm chart provides both modes |
+| Same origin | required in both modes: cookie, CSRF and CSP assume UI and hub share one origin. A UI on another origin is not supported |
+| Size budget | initial JavaScript ≤ 350 KB gzip; CodeMirror and the merge view load only on screens that need them; CI fails if the budget is exceeded |
+| Offline install | the bundle needs no network at runtime; it is part of the image set mirrored for offline installs ([chapter 12](12-installation.md)) |
+| Rollback | in both modes the UI image is pinned in values and rolled back independently of the hub within the N/N−1 window |
+
+## 17.14 Failure modes
+
+| Failure | Detection | Behaviour |
+|---|---|---|
+| Socket blocked by a proxy | two WebSocket failures | long-poll fallback; if both fail, banner and HTTP-only mode |
+| Hub failover (new leader) | socket closes, `hub_not_leader` or `stale_epoch` on HTTP | reconnect with backoff to the new leader; topics resync by cursor; in-flight mutations follow `error.retry` |
+| Event buffer overrun | `resync_required` or `lagged` | refetch snapshot, rejoin |
+| Session expired mid-action | `401 session_expired` | popup re-auth; the pending mutation is resent only by an explicit click with the same key, never automatically for approvals |
+| UI too old | `min_ui_version` | blocking reload dialog |
+| Malicious content in output | sanitisation, CSP | content rendered inert; CSP violation reports go to `POST /api/v1/csp-reports` and to audit |
+| Large log or table | volume targets | virtualisation and server paging |
+
+## 17.15 Acceptance
+
+1. `docs/spec/17-web-ui.md` lists every UI building block with a provenance line, and chapter 3
+   has the same rows; no LiveView row remains in the current table.
+2. The UI repository has no hand-written API types; CI fails when `openapi/hub-v1.json` and the
+   generated types disagree.
+3. `oasdiff breaking` runs in hub CI and fails on a breaking change inside `/api/v1`.
+4. Compatibility smoke passes for UI R × hub R, UI R × hub R−1 and UI R−1 × hub R.
+5. A search of the built bundle and the browser storage after a full journey finds no IdP token, no
+   turn token and no session id outside the `HttpOnly` cookie.
+6. Every mutating request without a valid `x-csrf-token` is rejected with 403.
+7. End-to-end scenarios 1–7 of 17.11 pass; scenario 2 shows exactly one approval answer in audit.
+8. Volume targets of 17.5.5 are met in the nightly volume run.
+9. axe-core reports no level A or AA violation on any screen state.
+10. The sanitisation corpus produces no executable markup; CSP has no `'unsafe-eval'` and no
+    `'unsafe-inline'` in `script-src`.
+11. No component code in the UI applies an optimistic update to the controls listed in 17.8 rule 1
+    (lint rule plus review checklist).
+12. The UI makes no request to any origin other than its own (verified by Playwright request log).
+
+## 17.16 Decision records
+
+Created: [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md) — web UI on Vue 3, Nuxt and Pinia as
+a separate SPA (owner decision of 20 December 2026).
+Used: [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) (backend part, conditional; UI part
+superseded by ADR-0036), [ADR-0021](../adr/0021-fully-open-source.md),
+[ADR-0034](../adr/0034-approval-card-and-scopes.md),
+[ADR-0035](../adr/0035-provenance-modes.md).

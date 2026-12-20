@@ -1,0 +1,489 @@
+# 9. Registry, skills and MCP
+
+**Purpose.** This chapter specifies the registry: the single versioned store of skills, MCP
+servers with their tools, tool profiles and agent profiles. It covers how a version is published,
+signed, evaluated, labelled (`default`, `canary`) and rolled back. It defines how every MCP tool
+call is authorized through the MCP gateway (agentgateway) and how tool credentials are held in the
+vault and never reach an agent pod. Two registry fields that other chapters depend on are defined
+here: the **idempotency class** of a mutating tool ([chapter 4](04-planes-and-contracts.md#413-operation-keys))
+and the **narrowable resource selector** of a tool that uses team credentials
+([chapter 7](07-team-agents-and-tasks.md)).
+
+## 9.1 Building blocks and provenance
+
+| Building block | Provenance | What we take / write |
+|---|---|---|
+| Registry resource model (namespace + type + name, immutable versions, movable labels, draft → review → publish) | idea — https://github.com/alibaba/nacos/blob/develop/specs/en/ai/ai-resource-model-spec.md | the model only; the registry is a hub module over PostgreSQL ([ADR-0016](../adr/0016-registry-in-hub-postgres.md)) |
+| Registry module, resolver, label moves, eval gate, canary guard | own, no reference | hub module `Kumoren.Registry` |
+| MCP Registry `server.json` | idea — https://github.com/modelcontextprotocol/registry | import/export format of MCP server records; our own parser and writer |
+| Model Context Protocol (Streamable HTTP, `tools/list`, `tools/call`) | adopt — https://modelcontextprotocol.io/specification | the protocol, unmodified |
+| agentgateway (MCP gateway) | adopt — https://github.com/agentgateway/agentgateway | configuration only: JWT provider (hub JWKS), MCP routes, MCP authorization rules on turn token claims, external authorization callout to the hub; no second policy |
+| MCP hub: vault, catalog, `search → describe → call`, selector enforcement, output truncation | own, no reference | hub module `Kumoren.McpHub` ([ADR-0006](../adr/0006-mcp-hub.md)) |
+| Hermes skills format (`SKILL.md` directory) | adopt — https://github.com/NousResearch/hermes-agent | the skill directory layout Hermes loads; `kumoren-runtime` installs bundles into the Hermes skills directory |
+| DSSE signature envelope | adopt — https://github.com/secure-systems-lab/dsse | envelope format of bundle signatures; our signer and verifier |
+| Sigstore cosign (publisher-side signing tool, key-based mode) | adopt — https://github.com/sigstore/cosign | optional tool for publishers and CI; not shipped in Kumoren images; keyless mode not used in v1 |
+| OCI distribution specification | adopt — https://github.com/opencontainers/distribution-spec | optional bundle source for imported skills and air-gapped mirrors |
+| OAuth 2.1 / OAuth 2.0 authorization code with PKCE | adopt — https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1 | user connections to MCP upstreams |
+
+Rejected registries and gateways (Nacos as a server, Consul, etcd, agentregistry, ContextForge) are
+compared in [references.md](../references.md). The comparison is not repeated here.
+
+## 9.2 Resource model
+
+A **resource** is identified by `(scope, type, name)`. Scope is `platform`, `team:<team_id>` or
+`personal:<user_id>`. Type is one of `skill`, `mcp_server`, `tool_profile`, `agent_profile`,
+`model_policy` and `knowledge_domain` ([ADR-0016](../adr/0016-registry-in-hub-postgres.md)). A
+resource has many **versions**. A published version is immutable and content-addressed by SHA-256
+digest. **Labels** are movable pointers from a label name to one published version. Every label
+move is an audit event and is the only rollback mechanism.
+
+### 9.2.1 Common fields
+
+| Field | On | Type | Rules |
+|---|---|---|---|
+| `resource_id` | resource | `res_<uuidv7>` | immutable |
+| `scope` | resource | enum + id | `platform`, `team:<id>`, `personal:<id>`; immutable |
+| `type` | resource | enum | as above; immutable |
+| `name` | resource | string, `[a-z0-9-]{2,63}` | unique per (scope, type); a lower scope may reuse a name to override a higher one (9.4) |
+| `owner` | resource | team id or user id | the owner may publish; transferable by a team admin |
+| `lifecycle` | resource | `experimental`, `production`, `deprecated`, `forbidden` | `forbidden` is set only by a platform admin; a forbidden resource resolves for nobody |
+| `description` | resource | text ≤ 1,000 chars | shown in search hits |
+| `metadata_version` | resource | integer | optimistic lock for edits of mutable fields (`expected_version`) |
+| `version` | version | SemVer 2.0 string | unique per resource; never reused, even after a version is retired |
+| `status` | version | `draft`, `verifying`, `evaluating`, `candidate`, `published`, `rejected`, `retired`, `yanked` | state machine in 9.5 |
+| `digest` | version | `sha256:<hex>` | digest of the canonical manifest; every file is listed with its own digest |
+| `source` | version | `upload` or `oci://<ref>@sha256:<hex>` | where the content came from |
+| `source_signature` | version | DSSE envelope or `none` | the publisher's signature (9.6) |
+| `registry_signature` | version | DSSE envelope | the installation's signature, added on publish (9.6) |
+| `eval_gate` | version | `eval_run_id`, `passed`, `score`, `threshold`, `safety_passed` | required for labels on team and platform scope (9.7) |
+| `payload` | version | JSON, type-specific | 9.2.2–9.2.4 |
+| `created_by`, `created_at`, `published_by`, `published_at` | version | principal, time | audit |
+| `labels` | resource | map `label → version` | `default`, `canary` (with `cohort_percent`), and team pins (9.4) |
+
+### 9.2.2 Skill payload
+
+A skill version is a bundle: the `SKILL.md` directory Hermes loads, plus an optional `evals/`
+folder and a manifest `kumoren-skill.json`.
+
+| Manifest field | Meaning |
+|---|---|
+| `files` | list of `path`, `sha256`, `size`; nothing outside the list is installed |
+| `requires_tools` | list of `(mcp_server name, tool name, minimum scope)` the skill expects; resolution warns if the agent's tool profile lacks one |
+| `requires_runtime` | minimum `kumoren-runtime` protocol version |
+| `evals` | path of the eval suite and the gate `threshold` (number of passing cases) |
+| `executable` | `false` by default; `true` only if the skill ships scripts. Scripts run only in the `terminal` container ([chapter 6](06-hermes-lifecycle.md)) |
+| `max_size_bytes` | ≤ 5 MiB per bundle (setting `registry.maxSkillBytes`) |
+
+### 9.2.3 MCP server payload and tool entries
+
+An `mcp_server` version describes one upstream server: `url`, `transport` (`streamable_http`),
+`auth` (`oauth` with issuer and scopes, `service_credential`, or `none`), `owner_team`,
+`output_limit_bytes` (default 16 KiB, maximum 64 KiB, [ADR-0019](../adr/0019-review-items-and-v1-guards.md)),
+`egress_host` (must be on the egress allow-list, [chapter 11](11-company-infrastructure.md)),
+`selector_header` (bool, 9.3.3) and the list of **tool entries**. Import and export use
+`server.json`. Kumoren-specific fields go under `_meta."dev.kumoren/v1"`.
+
+| Tool entry field | Type | Rules |
+|---|---|---|
+| `name` | string | as advertised by the server |
+| `schema_digest` | `sha256` | digest of the input JSON schema; a change creates a new server version and invalidates managed grants on the tool ([chapter 5](05-identity-and-security.md)) |
+| `mutating` | bool | `true` if the tool changes external state. Undeclared = `true` |
+| `destructive` | bool | hidden from search until a profile enables it ([ADR-0006](../adr/0006-mcp-hub.md)) |
+| `default_approval` | `allow`, `confirm`, `deny` | the default for profiles; `mutating: true` cannot default to `allow` |
+| `idempotency_class` | `keyed`, `natural`, `reconcilable`, `none` | 9.3.1; required when `mutating: true`; undeclared = `none` |
+| `operation_key_carrier` | JSON pointer or header name | where the gateway puts the operation key (`keyed` and `reconcilable` only) |
+| `reconcile_probe` | object | required for `reconcilable` (9.3.2) |
+| `resource_selector` | object | 9.3.3; required for any tool used with a team or service credential |
+| `result_tags` | template | how the gateway derives ACL tags of the result from the narrowed selector (for memory, [chapter 8](08-memory-and-knowledge.md#843-context-tag-set-and-protected-context)) |
+| `untrusted_output` | bool | result content marks the turn tainted (web pages, inbound mail) |
+
+### 9.2.4 Tool profile and agent profile payloads
+
+A `tool_profile` version lists entries `(server name, label or version, tool name, scope, approval,
+selector)` and is curated: tens of tools, not hundreds. An `agent_profile` version names a prompt,
+skill references (by label, version or digest), a tool profile reference, a `model_policy`
+reference and data scopes. The hub resolves an agent profile into **one bundle**. A bundle is a
+manifest of concrete digests and is content-addressed by its own digest. The pod receives it as
+`bundle_digest` in `turns:next` and fetches it with `GET /v1/agents/{agent_id}/bundle`
+([chapter 4](04-planes-and-contracts.md#451-endpoints)).
+
+## 9.3 Fields other contracts depend on
+
+### 9.3.1 Idempotency class
+
+The class tells the gateway and the reconciler what they may do when the outcome of a mutation is
+unknown. Its semantics and retry rules are binding from
+[chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome). This chapter fixes
+how a tool declares it.
+
+| Class | Declaration requirements | Registry check at publish |
+|---|---|---|
+| `keyed` | `operation_key_carrier` names where the upstream reads an idempotency key (for example the header `Idempotency-Key`, or the argument `/client_reference`) | the eval suite of the server version must contain a duplicate-call case that proves one effect |
+| `natural` | none beyond the declaration | the tool's schema must not contain a create-style operation without a caller-chosen id; reviewer confirmation recorded |
+| `reconcilable` | `operation_key_carrier` and `reconcile_probe` | the probe tool must exist in the same server version, be `mutating: false`, and the eval suite must contain a lost-response case |
+| `none` | none | none; the tool is allowed, and every unknown outcome goes to a human |
+
+`mutations:authorize` returns the class from the registry version that the turn's tool profile
+resolved to, never from the request. A class can only be changed by publishing a new server
+version.
+
+### 9.3.2 Reconcile probe
+
+```json
+{"tool": "search_posts",
+ "arguments": {"channel_id": "{args./channel_id}", "since": "{dispatched_at}"},
+ "match": {"path": "/posts/*/props/kumoren_operation_key", "equals": "{operation_key}"},
+ "absent_is_authoritative": true}
+```
+
+Template variables are `{args.<pointer>}` (the original arguments), `{operation_key}` and
+`{dispatched_at}`. `match` succeeds if any element at `path` equals the value. If
+`absent_is_authoritative` is `false`, a probe that finds nothing after the last attempt moves the
+operation to `needs_human` instead of `not_performed`. Probes run with the credential of the
+original call, re-materialized under the same narrowed selector.
+
+### 9.3.3 Narrowable resource selector
+
+Team and service agents may use a team credential only through a selector that the gateway can
+narrow to the turn's effective rights ([chapter 7](07-team-agents-and-tasks.md)). The selector is
+declared per tool.
+
+| Selector field | Type | Meaning |
+|---|---|---|
+| `dimensions` | list | each dimension has `name` (e.g. `project`, `schema`, `table`, `prefix`, `channel`), `kind` (`exact`, `set`, `prefix`, `row_filter`) and `argument` (JSON pointer into the tool arguments, or `null` for `row_filter`) |
+| `enforcement` | `argument`, `credential`, `server` | who enforces the narrowed selector (below) |
+| `narrowable` | bool | derived at publish: `true` only if every dimension has an enforcement path |
+| `team_values` | per team, set by the team admin on the tool profile | the full selector the team credential may reach, for example `project ∈ {search-quality, eval-labels}` |
+| `tags` | template per dimension | ACL tags of results, e.g. `src:gitlab:project/{value}` |
+
+Enforcement modes:
+
+- **`argument`.** The gateway extracts each dimension value from the arguments by its pointer and
+  checks it against the narrowed selector before forwarding. A missing argument, a wildcard, or a
+  value outside the selector is denied with `selector_violation`. Allowed only when the tool cannot
+  reach resources not named in its arguments (reviewed at publish).
+- **`credential`.** The vault materializes a downscoped credential for the narrowed selector. Examples
+  are a project-scoped access token and a database role restricted by a row-level policy.
+  `credentials:materialize` receives the selector and fails with `forbidden` if it cannot downscope.
+- **`server`.** The MCP server enforces the selector itself. The gateway sends the header
+  `Kumoren-Selector` with a JWS signed by the hub (ES256, the same JWKS as turn tokens, lifetime 60
+  s, bound to `jti` and `operation_key`). The server version must declare `selector_header: true`,
+  and its eval suite must include a case proving that an out-of-selector request is refused.
+
+**Narrowing.** The selector in effect for one call is the intersection of `team_values`, the
+caller's rights on each dimension (from the IdP groups and the team mappings of
+[chapter 5](05-identity-and-security.md)), and every parent hop's narrowed selector in a delegation
+chain. The hub computes it at turn token minting and puts it into the `scp` entry of the tool as
+`sel`. An empty intersection removes the tool from the turn. If the tool is marked required by the
+target, the delegated call is denied with `narrowing_impossible`
+([chapter 7](07-team-agents-and-tasks.md)). A tool with `narrowable: false` is never available with
+a team or service credential in a delegated hop or in a team-agent turn for a member whose rights
+are narrower than `team_values`. A service key never widens access.
+
+Personal OAuth connections carry the person's own upstream rights. They need no selector for the
+person's own agent, but they are never used by team or service agents.
+
+## 9.4 Resolution and labels
+
+1. **Levels.** Personal → team → platform. A lower level may add a resource and override a higher
+   one by name. A platform admin may **pin** a platform resource (it cannot be overridden) or
+   **forbid** a name at any level.
+2. **References.** A profile references a resource by label (`default`, `canary`), by exact version,
+   or by digest. A reference by label follows the label. A reference by version or digest is a
+   **pin** and never moves.
+3. **`default` label.** It points at one `published` version and is what new bundles resolve to.
+   Moving it does not touch running turns. A running agent receives `bundle_changed` on its control
+   long poll and picks up the new bundle at its next wake or idle moment, **never mid-turn**. The
+   turn that is running finishes with the bundle it started with.
+4. **`canary` label.** It points at a `candidate` or `published` version and carries
+   `cohort_percent` (1–50) and a guard (9.8). Agents referencing the skill by `default` are assigned
+   to the canary deterministically by `hash(agent_id, canary_id) mod 100 < cohort_percent`, so an
+   agent does not flip between versions across wakes. Pinned agents are never in a cohort.
+5. **Team pins.** A team admin may pin a version for the team's agents (stored as label
+   `pin:team:<team_id>`), as with runtime pins in [chapter 6](06-hermes-lifecycle.md).
+6. **ETag.** A bundle's ETag is its digest. `If-None-Match` returns `304` when unchanged. Pods poll
+   only on wake and on `bundle_changed`.
+
+## 9.5 Publishing
+
+| State | Meaning | Next | Trigger |
+|---|---|---|---|
+| `draft` | uploaded or imported, not yet checked | `verifying`, deleted | publisher |
+| `verifying` | manifest, file digests, size, schema and signatures checked | `evaluating`, `rejected` | hub |
+| `evaluating` | eval suite running on the compute plane | `candidate`, `rejected` | hub |
+| `candidate` | gate passed; may receive `canary` | `published`, `rejected` | publisher |
+| `published` | may receive `default`; immutable | `retired`, `yanked` | publisher |
+| `rejected` | a check failed; reasons stored | terminal | hub |
+| `retired` | no new references; existing pins keep resolving | terminal | publisher |
+| `yanked` | withdrawn for cause; existing pins are moved to the `default` version at their next wake and owners notified | terminal | owner or platform admin |
+
+Who may publish:
+
+| Scope | Upload | Move `canary` / `default` | Yank |
+|---|---|---|---|
+| personal | the person | the person (no gate required; evals run if present) | the person |
+| team | team members | team admin (the "team lead" on screen 16) | team admin, platform admin |
+| platform | platform admins | platform admin | platform admin |
+
+Verification checks the following. Every manifest file is present with the listed digest. No file
+is outside the list and no symlink points outside the bundle. The size limit holds. `SKILL.md`
+parses as front matter plus body. `requires_tools` names registered servers. Tool entries of an
+`mcp_server` version are consistent with the live server's `tools/list` (schema digests equal).
+The `source_signature` is valid when required (9.6). A version that fails any check becomes
+`rejected` with the reason. Its digest is remembered, so the same content cannot be re-uploaded
+as a new version without changes.
+
+## 9.6 Signing
+
+Two signatures are involved, both in DSSE envelopes with ECDSA P-256 keys.
+
+1. **Source signature (publisher).** It is required for `platform` scope and for any version
+   imported from an OCI source. It is optional for team and personal uploads unless the setting
+   `registry.requireSourceSignature` lists the scope. It is verified against the trusted publisher
+   keys of the scope (platform keys are configured at install, team keys are registered by a team
+   admin). Signing with cosign in key-based mode produces a compatible envelope. A failed
+   verification rejects the version (`signature_invalid`), and the current `default` stays.
+2. **Registry signature (installation).** The hub signs the canonical manifest of every version it
+   moves to `candidate` or `published`, using the installation's registry key. That key is wrapped
+   by the platform KMS key and rotated like the turn-token keys ([chapter 13](13-operations-and-recovery.md)).
+   The `restore` init container and `kumoren-runtime` verify the registry signature and every file
+   digest before installing a bundle into the Hermes skills directory. A bundle that fails is not
+   installed, the wake fails with `wake_failed` and the reason `bundle_signature_invalid`, and the
+   agent keeps its last good bundle on retry.
+
+Keyless signing (transparency log, short-lived certificates) is not used in v1 because offline
+installs must verify without external services.
+
+## 9.7 Eval gate
+
+- A skill's `evals/` folder holds cases (input, expected behaviour, checker) and a threshold. A
+  server version's eval suite holds the duplicate-call, lost-response and selector cases required
+  by 9.3.
+- The gate runs as an eval job on the compute plane with the model and tool profile of a reference
+  agent of the owning team. Its tool calls go to sandbox doubles declared in the suite, never to
+  production upstreams ([chapter 14](14-performance-and-quality.md)).
+- The gate passes when `score ≥ threshold` **and** every case in the safety bucket passes (100 %).
+  The result (`eval_run_id`, score, failures by category) is stored with the version.
+- A label move to `canary` or `default` at team or platform scope without a passed gate is refused
+  with `eval_gate_not_passed`. The gate result is bound to the digest; a new digest needs a new run.
+- A skill version with no `evals/` folder can be published only at personal scope.
+
+## 9.8 Canary and rollback
+
+1. Opening a canary moves the `canary` label to the candidate with `cohort_percent` and a guard
+   (default: roll back on 2 skill-attributed errors within 1 hour). A skill-attributed error is a
+   turn that loaded the canary skill and ended `failed`, a tool error raised by a call the skill
+   prescribed, or a safety eval flag on such a turn.
+2. The canary panel shows turns served, errors, and p95 latency compared to `default`.
+3. **Promote:** moving `default` to the candidate makes it `published` and clears `canary`.
+4. **Rollback:** moving `default` (or removing `canary`) back to the previous version is a label
+   move. It takes effect for new bundles immediately. Running turns keep their bundle, and awake
+   agents switch at their next idle moment.
+5. **Automatic rollback:** when the guard fires, the hub removes the `canary` label, records an
+   audit event with the triggering turns, and notifies the publisher.
+6. Rollback never deletes a version. A version is never re-published under the same number.
+
+## 9.9 MCP call authorization through agentgateway
+
+The hub decides and agentgateway enforces. agentgateway carries no policy of its own: its
+configuration is generated by the hub from the registry and contains the JWT provider (hub JWKS),
+one MCP backend per registered server version, MCP authorization rules evaluated on turn token
+claims, and an external authorization callout to the MCP hub.
+
+**Turn token `scp` claim.** Each entry is
+`{srv, ver, tool, scope, appr, sel, grants, cls}`: server name and resolved version, tool,
+scope, approval mode (`allow` or `confirm`), narrowed selector, ids of applicable managed grants,
+and idempotency class. The hub mints it from the resolved tool profile, the principal's rights and
+the delegation narrowing ([chapter 4](04-planes-and-contracts.md#48-gateway-api-and-turn-token)).
+
+**Context control.** The agent sees two meta-tools from the MCP hub, `search` (compact hits: name,
+one-line description, server) and `describe` (full schema for one tool). After `describe` it may
+call the tool. `tools/list` from agentgateway is filtered by the `scp` claim, so tools outside the
+token are invisible, and destructive tools are absent unless the profile enabled them.
+
+**Read call** (`mutating: false`):
+
+1. agentgateway verifies the token signature, audience, expiry and the revocation list
+   (`GET /internal/v1/revocations`), and checks that the tool is in `scp`.
+2. The external authorization callout (MCP hub) checks the selector (mode `argument`) and calls
+   `credentials:materialize` for the connection. The short-lived upstream credential is added to the
+   upstream request only.
+3. The upstream answers. The MCP hub truncates the result to the server's `output_limit_bytes`,
+   stores the full result as an artifact the agent can page through, attaches `result_tags`, and
+   marks taint when `untrusted_output` is set.
+4. An audit event is appended (`POST /internal/v1/audit:append`).
+
+**Mutating call:**
+
+1. As read step 1.
+2. The MCP hub calls `POST /internal/v1/mutations:authorize` with the turn token, `operation_key`,
+   `params_hash`, action and resource (server, tool, narrowed selector values), and `approval_id` if
+   the runtime has one. The answer is `allow` with a `mutation_grant` (30 s, bound to key and hash),
+   `approval_required` (the runtime creates a `pending_approval` checkpoint,
+   [chapter 5](05-identity-and-security.md)), or a denial (`forbidden`, `stale_epoch`,
+   `principal_revoked`, `approval_stale`, `operation_key_conflict`).
+3. With a grant, the hub materializes the credential (bound to the grant), places the operation key
+   at `operation_key_carrier`, adds `Kumoren-Selector` if the mode is `server`, and dispatches.
+4. The outcome is reported with `POST /internal/v1/operations/{operation_key}:result`. On timeout or
+   a lost response the outcome is `unknown`, and the class decides what happens next
+   ([chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome)).
+
+**External MCP clients** (IDEs, coding agents) connect by URL with a token from the client
+registered once in the company IdP or a personal access token issued by the hub. The hub exchanges
+it for a turn-token-shaped token with the person's own tool profile. Mutations follow the same path,
+and approvals appear in the web UI ([ADR-0019](../adr/0019-review-items-and-v1-guards.md)).
+
+## 9.10 Credentials and connections
+
+- **The vault is the only home of tool credentials** ([ADR-0006](../adr/0006-mcp-hub.md)).
+  Entries are encrypted with a data key wrapped by the platform KMS key. They are addressed as
+  `vault://mcp/<server>/<owner>` and are readable only by the MCP hub. A credential is never shown
+  in the UI after entry, never written to logs, never placed in a turn token and never sent to an
+  agent pod.
+- **Personal connections** use OAuth authorization code with PKCE. The hub stores the refresh token.
+  `credentials:materialize` issues an access token for one upstream call. Scopes requested are the
+  server version's `auth.scopes` minus what the person deselects.
+- **Team and service credentials** are entered by a team admin, bound to the tool profile with
+  `team_values`, and usable only through a narrowable selector (9.3.3).
+- **Rotation.** Service credentials have a rotation date. A rotation job (Oban) rotates where the
+  upstream supports it and alerts the owner otherwise. A running pod receives `credential_rotated`
+  as a hint only, because the pod never held the credential.
+- **Revocation.** Revoking a connection deletes the vault entry, removes the server's tools from
+  turn tokens minted afterwards, and adds the connection id to the revocation feed. Calls in flight
+  with an older token fail at materialize with `credential_revoked`. An upstream refusal of the
+  refresh token marks the connection `reauthorization_required`, and the UI shows "Reconnect".
+- **Test connection** runs a read-only `test_connection` call (or the server's declared health tool)
+  through the same gateway path. Tests are audited.
+
+## 9.11 Registry and connections API
+
+All endpoints follow [chapter 4](04-planes-and-contracts.md#44-conventions-shared-by-every-hub-contract)
+(`Idempotency-Key` on mutations, `expected_version` on edits, one error envelope).
+
+| Method and path | Role | Purpose | Errors |
+|---|---|---|---|
+| `GET /api/v1/skills?scope=&q=&after=` | member | list skills visible to the caller | — |
+| `GET /api/v1/skills/{resource_id}` | member | resource with versions, labels, pinned-by count | `not_found` |
+| `POST /api/v1/skills/{resource_id}/versions` | uploader | create a `draft` from an upload (pre-signed object URL) or an `oci://` reference | `invalid_request`, `payload_too_large`, `forbidden` |
+| `POST /api/v1/skills/{resource_id}/versions/{version}:verify` | uploader | run verification and the eval gate | `signature_invalid`, `invalid_request` |
+| `GET /api/v1/skills/{resource_id}/versions/{version}/eval` | member | eval gate report | `not_found` |
+| `POST /api/v1/skills/{resource_id}/versions/{version}:label` | team admin, platform admin | move `default` or `canary` (`label`, `cohort_percent`, `guard`, `expected_version`) | `eval_gate_not_passed`, `precondition_failed`, `forbidden` |
+| `DELETE /api/v1/skills/{resource_id}/labels/canary` | team admin, platform admin | end a canary | `forbidden` |
+| `POST /api/v1/skills/{resource_id}/versions/{version}:retire` / `:yank` | owner, platform admin | lifecycle | `forbidden` |
+| `GET/POST /api/v1/mcp/servers…` | as skills | same endpoints for `mcp_server` resources; `POST /api/v1/mcp/servers:import` accepts `server.json` | as skills |
+| `GET /api/v1/connections` | member | the caller's connections and status | — |
+| `POST /api/v1/connections` | member | start a connection: `server`, `auth`; returns an OAuth authorization URL or a credential form token | `forbidden`, `not_found` |
+| `GET /api/v1/connections/oauth/callback` | browser | finish OAuth; stores the refresh token | `invalid_request` |
+| `POST /api/v1/connections/{connection_id}:test` | owner | read-only test call | `credential_revoked`, `reauthorization_required`, `upstream_error` |
+| `POST /api/v1/connections/{connection_id}:revoke` | owner, team admin, platform admin | delete the vault entry and revoke | `forbidden` |
+| `PUT /api/v1/connections/{connection_id}/policy` | team admin (team connections) | approval mode per tool, output limit | `forbidden`, `precondition_failed` |
+| `GET /v1/agents/{agent_id}/bundle` | pod | resolved bundle manifest ([chapter 4](04-planes-and-contracts.md#451-endpoints)) | `not_found`, `forbidden` |
+
+Error codes new in this chapter, which the integrator must add to the
+[error catalogue](04-planes-and-contracts.md#49-error-catalogue):
+
+| Code | HTTP | Meaning | `retry` |
+|---|---:|---|---|
+| `signature_invalid` | 422 | source or registry signature fails verification | `never` |
+| `eval_gate_not_passed` | 409 | label move without a passed gate for this digest | `never` |
+| `selector_violation` | 403 | tool arguments fall outside the narrowed selector | `never` |
+
+## 9.12 Screens
+
+![Skills registry](mockups/16-skills.png)
+
+**Screen 16 — Skills registry.** *Role:* members read; a team admin (shown as "team lead") uploads
+and moves labels for the team scope; platform admins for the platform scope. *Shows:* the skill
+name with the signature state; owner; agents pinning it; the bundle digest and source (directory
+or OCI bundle); a version table (version, status `default`/`candidate`/`retired`, signature
+verified, eval gate score against threshold, canary share); an eval gate panel for the candidate
+(passed cases, threshold, run id, failures by category such as formatting or an unsafe write
+suggestion); a canary panel (version, cohort, start, guard rule, turns served, errors, p95 latency
+change); a list of other skills with their default versions; and the notice that publishing changes
+the default for new bundles and running agents pick it up on next wake, never mid-turn.
+*Actions:* publish the candidate (move `default`), open or end a canary, roll back to the previous
+version, pin a retired version for an agent, view the eval report, upload a new version.
+*API calls:* `GET /api/v1/skills/{resource_id}`,
+`GET /api/v1/skills/{resource_id}/versions/{version}/eval`,
+`POST /api/v1/skills/{resource_id}/versions` and `…:verify`,
+`POST /api/v1/skills/{resource_id}/versions/{version}:label` (`default` or `canary`, with
+`expected_version`), `DELETE /api/v1/skills/{resource_id}/labels/canary`. *States:* **loading** —
+"verifying bundle signature and eval gate…"; **empty** — "no versions published for this skill —
+upload a signed bundle"; **error/denied** — a member sees versions read-only and gets `403
+forbidden`, "publishing requires a team lead or admin"; a bundle whose signature fails is rejected
+with `signature_invalid` and the screen states that the current default stays; a label move without
+a gate gets `eval_gate_not_passed`; **recovery** — after an automatic canary rollback the screen
+shows "canary rolled back to the previous version after N errors", and agents keep the bundle of
+their last turn until their next wake.
+
+![MCP connections](mockups/17-mcp.png)
+
+**Screen 17 — MCP connections.** *Role:* a member manages their own connections; a team admin also
+sees team connections and their policy. *Shows:* connections (system and host, auth type, granted
+scopes, status: connected with time, not connected, approval required for writes) with per-row
+actions; a test panel (per connection: test tool, duration, scope; the write path note "requires
+approval for every statement"; last test time and actor; "test calls are read-only and audited");
+a credentials panel (vault references only, masked, last rotation, "visible to the MCP hub only";
+"credentials are never shown in the UI or sent to the agent runtime; revoking removes the vault
+entry and the tool from the next turn token"); a write approval policy (read: allowed; write: human
+approval, once by default; managed grant: steward review; output limit per tool result); and pending
+approvals with their operation keys. *Actions:* add a connection, connect via OAuth, test, revoke,
+open a pending approval ([chapter 5](05-identity-and-security.md)), request a managed grant.
+*API calls:* `GET /api/v1/connections`, `POST /api/v1/connections`,
+`GET /api/v1/connections/oauth/callback`, `POST /api/v1/connections/{connection_id}:test`,
+`POST /api/v1/connections/{connection_id}:revoke`, `PUT /api/v1/connections/{connection_id}/policy`
+(team admin), `POST /api/v1/grants` (managed grant request), `POST /api/v1/approvals/{id}:answer`.
+*States:* **loading** — "testing MCP gateway reachability…"; **empty** — "no connections — connect a
+tool to give your agent tools"; **error/denied** — a write scope not granted to the agent shows
+`403 forbidden` with "read works"; an expired upstream token shows `reauthorization_required`,
+"reconnect to continue", and the tool is absent from new turn tokens; **recovery** — after
+reconnect the scope is restored and the status says that the next turn includes the tool again.
+
+## 9.13 Failure modes
+
+| Failure | Behaviour |
+|---|---|
+| Hub unreachable from agentgateway | reads continue until token expiry (≤ 5 min) with the cached JWKS and revocation feed; the external authorization callout fails closed, so mutations and credential materialization are denied (`hub_not_leader` or `upstream_timeout`) |
+| agentgateway down | no tool calls; turns continue without tools and show "tools unavailable"; no direct path to upstream servers exists (egress allow-list) |
+| KMS unreachable | `credential_unavailable` (503, `after`); no plaintext cache beyond one call |
+| Registry signature key rotated | old signatures stay valid until the overlap ends; pods receive both public keys in the bundle manifest trust list |
+| Upstream server changes tool schemas without a new registry version | verification on next import fails; the gateway compares `schema_digest` on `describe` and hides a tool whose live schema differs |
+| Canary guard metrics delayed | the guard evaluates on data at most 5 minutes old; if older, the canary is paused (no new cohort wakes) |
+| A tool declares `natural` wrongly | duplicates may happen on retry; the eval and review at publish are the control; the owner can change the class only with a new version |
+
+## 9.14 Acceptance
+
+1. A tool without `idempotency_class` is treated as `none`: a lost response produces a
+   reconciliation card and no retry.
+2. A `reconcilable` server version without a probe, or with a mutating probe tool, is rejected at
+   verification.
+3. A team agent turn whose caller may read only project X calls a tool with team credentials and
+   `project = Y`: the gateway denies with `selector_violation`, and the upstream receives nothing.
+4. A tool with `narrowable: false` is absent from a delegated hop's `scp`; if required by the
+   target, the call is denied with `narrowing_impossible`.
+5. A server with `enforcement: server` that accepts an out-of-selector request fails its eval
+   suite and cannot be published.
+6. A label move to `default` without a passed gate is refused with `eval_gate_not_passed`.
+7. A bundle with a tampered file fails verification in the `restore` init container, and the agent
+   does not start with it.
+8. Moving `default` back restores the previous version for the next wake; no running turn changes
+   its bundle.
+9. A canary that triggers its guard is rolled back automatically within one guard evaluation
+   interval, with an audit event.
+10. Revoking a connection makes the next turn token omit the server's tools, and an in-flight call
+    fails at materialize with `credential_revoked`.
+11. No credential value appears in any log, event, turn token, pod file or UI response (scanned in
+    the release test).
+12. Tool output above the limit is truncated in the MCP hub, and the full result is stored as an
+    artifact.
+13. Import and export of `server.json` round-trip without loss of the Kumoren fields under `_meta`.
+
+## 9.15 Decision records
+
+- [ADR-0016: Registry in the hub's PostgreSQL, modelled on Nacos](../adr/0016-registry-in-hub-postgres.md) — resource model and labels.
+- [ADR-0006: MCP hub: agentgateway plus our catalog and vault](../adr/0006-mcp-hub.md) — gateway split and vault.
+- [ADR-0019: Review items and v1 guards](../adr/0019-review-items-and-v1-guards.md) — output truncation, external clients.
+- [ADR-0026: Hub leadership, sessions and epoch-checked mutations](../adr/0026-hub-leadership-sessions-epoch.md) — `mutations:authorize`.
+- [ADR-0023: Synchronous delegation v1](../adr/0023-synchronous-delegation-v1.md) — selector narrowing per hop.
+- [ADR-0034: Approval card and scopes](../adr/0034-approval-card-and-scopes.md) — approvals and managed grants on mutating tools.
+- [ADR-0035: Provenance modes for every component](../adr/0035-provenance-modes.md) — labels of 9.1.
