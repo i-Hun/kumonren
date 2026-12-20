@@ -25,15 +25,25 @@ pub fn main() {
 fn crash() {
   io.println("WORKER_PID " <> pid())
   let rt = runtime.start()
-  let alice = runtime.bind(rt, "alice")
-  let team = runtime.bind(rt, "team-beta")
-  let a = runtime.start_agent(rt, alice, "analyst", "personal", "", [])
-  let b =
-    runtime.start_agent(rt, team, "review-agent", "team", "beta", [
-      "alice",
-    ])
+  let assert Ok(alice) =
+    runtime.bind(rt, runtime.BindRequest("alice", "analyst", "personal", 600))
+  let assert Ok(team) =
+    runtime.bind(
+      rt,
+      runtime.BindRequest("team-beta", "review-agent", "team", 600),
+    )
+  let assert Ok(a) =
+    runtime.start_agent(rt, alice, "analyst", "personal", "", [])
+  let assert Ok(b) =
+    runtime.start_agent(rt, team, "review-agent", "team", "beta", ["alice"])
   let assert Ok(runtime.Answer(_)) =
-    exchange.ask(a, b, "sum 9 and 3", "lost-ack")
+    exchange.ask(
+      a,
+      alice,
+      b,
+      team,
+      exchange.AskRequest("sum 9 and 3", "lost-ack", "", ""),
+    )
   runtime.stop(rt)
   halt(0)
 }
@@ -41,8 +51,10 @@ fn crash() {
 fn recover() {
   io.println("WORKER_PID " <> pid())
   let rt = runtime.start()
-  let alice = runtime.bind(rt, "alice")
-  let a = runtime.start_agent(rt, alice, "analyst", "personal", "", [])
+  let assert Ok(alice) =
+    runtime.bind(rt, runtime.BindRequest("alice", "analyst", "personal", 600))
+  let assert Ok(a) =
+    runtime.start_agent(rt, alice, "analyst", "personal", "", [])
   case exchange.receive_delivery(a, alice, "lost-ack") {
     Ok(runtime.Answer(answer)) -> {
       io.println("RECOVERED 1")

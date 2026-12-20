@@ -1,97 +1,213 @@
 -module(exchange_ffi).
 -behaviour(gen_server).
--export([start/0, delegate/5, private_steps/3, receive_delivery/3,
-         review_read/2, change_reviewer/4, resubmit/4, accept_review/3, stop/1]).
+-export([start/0, ask/5, private_steps/3, receive_delivery/3,
+         review_read/2, change_reviewer/4, resubmit/4, accept_review/3,
+         stop/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 start() -> gen_server:start(?MODULE, [], []).
 
-delegate(Exchange, Caller, Target, Question, Key) ->
-    gen_server:call(Exchange, {delegate, Caller, Target, Question, Key}, infinity).
+ask(Caller, CallerSession, Target, TargetSession, Request) ->
+    try
+        Exchange = maps:get(exchange, agent_ffi:info(Caller)),
+        gen_server:call(Exchange,
+                        {ask, Caller, CallerSession, Target, TargetSession,
+                         Request}, infinity)
+    catch _:_ -> {error, unavailable}
+    end.
 
 private_steps(Agent, Session, CallId) ->
     try
-        Principal = runtime_ffi:principal(Session),
         Info = agent_ffi:info(Agent),
-        AgentId = maps:get(id, Info),
-        case db_ffi:private_steps(CallId, AgentId, Principal) of
-            {ok, Steps} -> {ok, Steps};
-            {error, _} = Error -> normalize_error(Error);
-            _ -> {error, unavailable}
+        case authorize(Info, Session) of
+            {ok, _} ->
+                case db_ffi:private_steps(CallId, maps:get(id, Info),
+                                          maps:get(principal, Info)) of
+                    {ok, Steps} -> {ok, Steps};
+                    {error, _} = Error -> normalize_error(Error);
+                    _ -> {error, unavailable}
+                end;
+            {error, _} = Error -> normalize_error(Error)
         end
     catch _:_ -> {error, unavailable}
     end.
 
 receive_delivery(Agent, Session, CallId) ->
     try
-        Principal = runtime_ffi:principal(Session),
-        AgentId = maps:get(id, agent_ffi:info(Agent)),
-        case db_ffi:receive_delivery(CallId, Principal, AgentId) of
-            {ok, Answer} -> {ok, {answer, Answer}};
-            {error, _} = Error -> normalize_error(Error);
-            _ -> {error, unavailable}
+        Info = agent_ffi:info(Agent),
+        case authorize(Info, Session) of
+            {ok, _} ->
+                case db_ffi:receive_delivery(CallId, maps:get(principal, Info),
+                                             maps:get(id, Info)) of
+                    {ok, Answer} -> {ok, {answer, Answer}};
+                    {error, _} = Error -> normalize_error(Error);
+                    _ -> {error, unavailable}
+                end;
+            {error, _} = Error -> normalize_error(Error)
         end
     catch _:_ -> {error, unavailable}
+    end.
+
+review_read(Session, ReviewId) ->
+    case session_user(Session) of
+        {ok, User} ->
+            try db_ffi:review_read(ReviewId, User) of
+                {error, _} = Error -> normalize_error(Error);
+                {review, _, _, _, _, _, _} = Review -> {ok, Review};
+                _ -> {error, unavailable}
+            catch _:_ -> {error, unavailable}
+            end;
+        {error, _} = Error -> normalize_error(Error)
+    end.
+
+change_reviewer(Session, CardId, NewSession, ExpectedVersion) ->
+    case {session_user(Session), session_user(NewSession)} of
+        {{ok, User}, {ok, NewUser}} ->
+            try db_ffi:change_reviewer(CardId, User, NewUser,
+                                       ExpectedVersion) of
+                {ok, _} = Ok -> Ok;
+                {error, _} = Error -> normalize_error(Error);
+                _ -> {error, unavailable}
+            catch _:_ -> {error, unavailable}
+            end;
+        _ -> {error, denied}
+    end.
+
+resubmit(Session, CardId, Digest, ExpectedVersion) ->
+    case session_user(Session) of
+        {ok, User} ->
+            try db_ffi:resubmit(CardId, User, Digest, ExpectedVersion) of
+                {ok, Review} -> {ok, Review};
+                {error, _} = Error -> normalize_error(Error);
+                _ -> {error, unavailable}
+            catch _:_ -> {error, unavailable}
+            end;
+        {error, _} = Error -> normalize_error(Error)
+    end.
+
+accept_review(Session, ReviewId, ExpectedVersion) ->
+    case session_user(Session) of
+        {ok, User} ->
+            try db_ffi:accept_review(ReviewId, User, ExpectedVersion) of
+                nil -> {ok, nil};
+                {error, _} = Error -> normalize_error(Error);
+                _ -> {error, unavailable}
+            catch _:_ -> {error, unavailable}
+            end;
+        {error, _} = Error -> normalize_error(Error)
+    end.
+
+authorize(Info, Session) ->
+    case runtime_ffi:resolve(Session) of
+        {ok, SessionInfo} ->
+            Checks = maps:get(agent, SessionInfo) =:= maps:get(id, Info)
+                     andalso maps:get(user, SessionInfo) =:=
+                             maps:get(principal, Info)
+                     andalso maps:get(family, SessionInfo) =:=
+                             maps:get(kind, Info),
+            case Checks of
+                true -> {ok, SessionInfo};
+                false -> {error, denied}
+            end;
+        _ -> {error, denied}
+    end.
+
+session_user(Session) ->
+    case runtime_ffi:resolve(Session) of
+        {ok, SessionInfo} -> {ok, maps:get(user, SessionInfo)};
+        _ -> {error, denied}
     end.
 
 stop(Exchange) -> gen_server:stop(Exchange), nil.
 
 init([]) -> {ok, #{}}.
 
-handle_call({delegate, Caller, Target, Question, Key}, From, State) ->
+handle_call({ask, Caller, CallerSession, Target, TargetSession, Request},
+            From, State) ->
     spawn(fun() ->
-        Reply = try do_delegate(Caller, Target, Question, Key)
-               catch _:_ -> {error, unavailable}
-               end,
+        Reply = try do_ask(Caller, CallerSession, Target, TargetSession,
+                           Request)
+                catch _:_ -> {error, unavailable}
+                end,
         gen_server:reply(From, Reply)
     end),
     {noreply, State};
 handle_call(_, _, State) ->
     {reply, {error, denied}, State}.
 
-do_delegate(Caller, Target, Question, Key) ->
-    TargetInfo = agent_ffi:info(Target),
-    CallerId = maps:get(id, Caller),
-    Principal = maps:get(principal, Caller),
-    TargetId = maps:get(id, TargetInfo),
-    TargetKind = maps:get(kind, TargetInfo),
-    TargetPrincipal = maps:get(principal, TargetInfo),
-    Callable = maps:get(callable, TargetInfo),
-    Self = CallerId =:= TargetId,
-    ValidQuestion = db_ffi:valid_field(Key) andalso db_ffi:valid_field(Question)
-                    andalso planner:valid_question(Question),
-    Allowed = not Self
-              andalso TargetKind =:= <<"team">>
-              andalso lists:member(Principal, Callable)
-              andalso Key =/= <<>>
-              andalso ValidQuestion,
-    case Allowed of
-        false when not ValidQuestion -> {error, conflict};
-        false -> {error, denied};
-        true ->
-            case db_ffi:admit_call(Key, CallerId, TargetId, Principal,
-                                   TargetPrincipal, Question, Principal,
-                                   <<"synthetic">>, 1) of
-                {ok, RunId} ->
-                    Call = #{call_id => Key, run_id => RunId,
-                             card_id => <<"card-", Key/binary>>,
-                             question => Question, principal => Principal},
-                    case agent_ffi:execute(Target, Call) of
-                        {ok, Answer} ->
-                            case db_ffi:receive_delivery(Key, Principal, CallerId) of
-                                {ok, _} -> {ok, {answer, Answer}};
-                                %% Explicit idempotent replay reads the cached response.
-                                {error, none} -> {ok, {answer, Answer}};
-                                _ -> {error, unavailable}
-                            end;
-                        {error, Reason} -> normalize_error({error, Reason})
-                    end;
-                {error, Reason} -> normalize_error({error, Reason})
-            end
-    end.
-
 handle_cast(_, State) -> {noreply, State}.
 handle_info(_, State) -> {noreply, State}.
+
+do_ask(Caller, CallerSession, Target, TargetSession,
+       {ask_request, Question, Key, ClaimCaller, ClaimTarget}) ->
+    CallerInfo = agent_ffi:info(Caller),
+    TargetInfo = agent_ffi:info(Target),
+    case {runtime_ffi:resolve(CallerSession),
+          runtime_ffi:resolve(TargetSession)} of
+        {{ok, SessionCaller}, {ok, SessionTarget}} ->
+            CallerId = maps:get(id, CallerInfo),
+            CallerPrincipal = maps:get(principal, CallerInfo),
+            CallerKind = maps:get(kind, CallerInfo),
+            TargetId = maps:get(id, TargetInfo),
+            TargetKind = maps:get(kind, TargetInfo),
+            TargetPrincipal = maps:get(principal, TargetInfo),
+            Callable = maps:get(callable, TargetInfo),
+            CUser = maps:get(user, SessionCaller),
+            ValidQuestion = db_ffi:valid_field(Key)
+                            andalso db_ffi:valid_field(Question)
+                            andalso planner:valid_question(Question),
+            case ValidQuestion of
+                false -> {error, conflict};
+                true ->
+                    ClaimsEmpty = ClaimCaller =:= <<>>
+                                  andalso ClaimTarget =:= <<>>,
+                    InvokerOk = maps:get(agent, SessionCaller) =:= CallerId
+                                andalso CUser =:= CallerPrincipal
+                                andalso maps:get(family, SessionCaller)
+                                        =:= CallerKind,
+                    TargetOk = maps:get(agent, SessionTarget) =:= TargetId
+                               andalso maps:get(user, SessionTarget)
+                                       =:= TargetPrincipal
+                               andalso maps:get(family, SessionTarget)
+                                       =:= TargetKind,
+                    Self = CallerId =:= TargetId,
+                    Allowed = ClaimsEmpty andalso InvokerOk
+                              andalso TargetOk andalso not Self
+                              andalso TargetKind =:= <<"team">>
+                              andalso lists:member(CUser, Callable)
+                              andalso Key =/= <<>>
+                              andalso ValidQuestion,
+                    case Allowed of
+                        false -> {error, denied};
+                        true -> admit_and_run(Target, CallerId, TargetId,
+                                              CUser, TargetPrincipal, Question,
+                                              Key)
+                    end
+            end;
+        _ -> {error, denied}
+    end;
+do_ask(_, _, _, _, _) ->
+    {error, denied}.
+
+admit_and_run(Target, CallerId, TargetId, CUser, TUser, Question, Key) ->
+    case db_ffi:admit_call(Key, CallerId, TargetId, CUser, TUser, Question,
+                           CUser, <<"synthetic">>, 1) of
+        {ok, RunId} ->
+            Call = #{call_id => Key, run_id => RunId,
+                     card_id => <<"card-", Key/binary>>,
+                     question => Question, principal => CUser},
+            case agent_ffi:execute(Target, Call) of
+                {ok, Answer} ->
+                    case db_ffi:receive_delivery(Key, CUser, CallerId) of
+                        {ok, _} -> {ok, {answer, Answer}};
+                        %% Explicit idempotent replay reads the cached response.
+                        {error, none} -> {ok, {answer, Answer}};
+                        _ -> {error, unavailable}
+                    end;
+                {error, Reason} -> normalize_error({error, Reason})
+            end;
+        {error, Reason} -> normalize_error({error, Reason})
+    end.
 
 failure(denied) -> denied;
 failure(busy) -> busy;
@@ -102,39 +218,3 @@ failure(_) -> unavailable.
 
 normalize_error({error, Reason}) -> {error, failure(Reason)};
 normalize_error(_) -> {error, unavailable}.
-
-review_read(Session, ReviewId) ->
-    try db_ffi:review_read(ReviewId, runtime_ffi:principal(Session)) of
-        {error, _} = Error -> normalize_error(Error);
-        {review, _, _, _, _, _, _} = Review -> {ok, Review};
-        _ -> {error, unavailable}
-    catch _:_ -> {error, unavailable}
-    end.
-
-change_reviewer(Session, CardId, NewSession, ExpectedVersion) ->
-    try db_ffi:change_reviewer(CardId, runtime_ffi:principal(Session),
-                               runtime_ffi:principal(NewSession),
-                               ExpectedVersion) of
-        {ok, _} = Ok -> Ok;
-        {error, _} = Error -> normalize_error(Error);
-        _ -> {error, unavailable}
-    catch _:_ -> {error, unavailable}
-    end.
-
-resubmit(Session, CardId, Digest, ExpectedVersion) ->
-    try db_ffi:resubmit(CardId, runtime_ffi:principal(Session), Digest,
-                        ExpectedVersion) of
-        {ok, Review} -> {ok, Review};
-        {error, _} = Error -> normalize_error(Error);
-        _ -> {error, unavailable}
-    catch _:_ -> {error, unavailable}
-    end.
-
-accept_review(Session, ReviewId, ExpectedVersion) ->
-    try db_ffi:accept_review(ReviewId, runtime_ffi:principal(Session),
-                             ExpectedVersion) of
-        nil -> {ok, nil};
-        {error, _} = Error -> normalize_error(Error);
-        _ -> {error, unavailable}
-    catch _:_ -> {error, unavailable}
-    end.

@@ -6,7 +6,41 @@ CREATE TABLE agents (
 );
 INSERT INTO agents VALUES
   ('analyst', 'personal', NULL, 'alice'),
-  ('review-agent', 'team', 'beta', NULL);
+  ('review-agent', 'team', 'beta', NULL),
+  ('other', 'personal', NULL, 'alice'),
+  ('bob-analyst', 'personal', NULL, 'bob');
+
+CREATE TABLE bindings (
+  user_id text NOT NULL,
+  agent_id text NOT NULL,
+  family text NOT NULL CHECK (family IN ('personal', 'team', 'review')),
+  PRIMARY KEY (user_id, agent_id, family)
+);
+INSERT INTO bindings VALUES
+  ('alice', 'analyst', 'personal'),
+  ('alice', 'other', 'personal'),
+  ('bob', 'bob-analyst', 'personal'),
+  ('team-beta', 'review-agent', 'team'),
+  ('rev-1', 'board', 'review'),
+  ('rev-2', 'board', 'review');
+
+CREATE TABLE runtime_secret (
+  secret_id text PRIMARY KEY,
+  secret text NOT NULL
+);
+
+CREATE TABLE sessions (
+  session_id text PRIMARY KEY,
+  user_id text NOT NULL,
+  agent_id text NOT NULL,
+  family text NOT NULL,
+  signature text NOT NULL,
+  expires_at timestamptz NOT NULL,
+  revoked_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (user_id, agent_id, family)
+    REFERENCES bindings(user_id, agent_id, family)
+);
 
 CREATE TABLE slots (
   agent_id text PRIMARY KEY REFERENCES agents,

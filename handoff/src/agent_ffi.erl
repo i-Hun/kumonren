@@ -1,6 +1,6 @@
 -module(agent_ffi).
 -behaviour(gen_server).
--export([start/6, ask/4, execute/2, info/1, stop/1]).
+-export([start/6, execute/2, info/1, stop/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 start(Principal, Id, Kind, Team, Callable, Exchange) ->
@@ -8,14 +8,6 @@ start(Principal, Id, Kind, Team, Callable, Exchange) ->
               callable => Callable, exchange => Exchange},
     {ok, Agent} = gen_server:start(?MODULE, State, []),
     {Agent, State}.
-
-ask(Caller, Target, Question, Key) ->
-    try
-        State = info(Caller),
-        exchange_ffi:delegate(maps:get(exchange, State), State, Target,
-                              Question, Key)
-    catch _:_ -> {error, unavailable}
-    end.
 
 execute({Agent, _}, Call) ->
     gen_server:call(Agent, {execute, Call}, infinity).

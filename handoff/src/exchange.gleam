@@ -4,12 +4,22 @@ pub type PlannerStep {
   PlannerStep(index: Int, op: String, output: String)
 }
 
-@external(erlang, "agent_ffi", "ask")
+pub type AskRequest {
+  AskRequest(
+    question: String,
+    operation_key: String,
+    claimed_caller: String,
+    claimed_target: String,
+  )
+}
+
+@external(erlang, "exchange_ffi", "ask")
 pub fn ask(
   caller: runtime.Agent,
+  caller_session: runtime.Session,
   target: runtime.Agent,
-  question: String,
-  operation_key: String,
+  target_session: runtime.Session,
+  request: AskRequest,
 ) -> Result(runtime.Answer, runtime.Failure)
 
 @external(erlang, "exchange_ffi", "receive_delivery")

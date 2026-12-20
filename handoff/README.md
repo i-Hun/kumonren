@@ -5,7 +5,10 @@ demonstrates a real Gleam/OTP delegation boundary with PostgreSQL as the
 durable state machine:
 
 - A personal agent delegates through a trusted Exchange to a team agent B.
-- The caller/target principals come from runtime sessions, never from
+- `bind` issues a signed session only for a `(user, agent, family)` triple
+  registered in `bindings`, with a 0..3600 second lifetime. The HMAC secret is
+  generated in PostgreSQL at runtime start, not in code.
+- The caller/target principals come from verified sessions, never from
   request fields.
 - B creates private, persisted Planner steps, executes deterministic
   computation, and submits a result. A receives only the result.
@@ -23,6 +26,10 @@ durable state machine:
   execution in a worker. `info(B)` and a competing public `ask` therefore do
   not queue behind an executing B; the shared slot still rejects the loser as
   `Busy`.
+- The Exchange boundary takes caller and target from their sessions. A forged,
+  expired, or foreign session, an invoker that is not A, a target that is not
+  B, and a request header claiming "I am A" are all denied before any state
+  write; a refusal leaves no `inbox`, `charges`, or `runs` rows.
 
 ## Usage
 
@@ -50,8 +57,19 @@ is exactly `handoff_test`; it is test scaffolding only.
 
 ## Trust and limits
 
-- The runtime `bind/2` bootstrap is synthetic and trusted. There is no
-  production authentication, RLS, sandbox, or policy service.
+- `bind` issues a signed session only for a registered `(user, agent, family)`
+  triple in `bindings`, with a lifetime of 0..3600 seconds. The HMAC secret is
+  generated in PostgreSQL (`runtime_secret`) when the runtime starts; it is
+  never stored in code or the schema.
+- At the Exchange boundary the caller and target identities come from their
+  sessions, not from request fields. A forged, expired, or foreign session, an
+  invoker that is not A, a target that is not B, and a header claiming "I am A"
+  are rejected before any state write; a refusal leaves no `inbox`, `charges`,
+  or `runs` rows.
+- The demo also shows a forged session being denied with unchanged side
+  records.
+- There is still no real authentication/OIDC before `bind`, no RLS, sandbox,
+  or policy service. The `bindings` table is a synthetic identity source.
 - Planner output is deterministic toy computation (`extract`, `sum`,
   `render`); there is no real model, external side effect, or provider call.
 - Money is a synthetic single-unit charge row; there is no ledger.

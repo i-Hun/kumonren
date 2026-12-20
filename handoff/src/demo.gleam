@@ -1,4 +1,5 @@
 import exchange
+import gleam/int
 import gleam/io
 import probe
 import runtime
@@ -6,22 +7,56 @@ import runtime
 pub fn main() {
   probe.reset()
   let rt = runtime.start()
-  let alice = runtime.bind(rt, "alice")
-  let team = runtime.bind(rt, "team-beta")
-  let a = runtime.start_agent(rt, alice, "analyst", "personal", "", [])
-  let b =
-    runtime.start_agent(rt, team, "review-agent", "team", "beta", [
-      "alice",
-    ])
+  let assert Ok(alice) =
+    runtime.bind(rt, runtime.BindRequest("alice", "analyst", "personal", 600))
+  let assert Ok(team) =
+    runtime.bind(
+      rt,
+      runtime.BindRequest("team-beta", "review-agent", "team", 600),
+    )
+  let assert Ok(a) =
+    runtime.start_agent(rt, alice, "analyst", "personal", "", [])
+  let assert Ok(b) =
+    runtime.start_agent(rt, team, "review-agent", "team", "beta", ["alice"])
   let question = "sum 12, 7 and 3"
   let assert Ok(runtime.Answer(answer)) =
-    exchange.ask(a, b, question, "demo-call")
+    exchange.ask(
+      a,
+      alice,
+      b,
+      team,
+      exchange.AskRequest(question, "demo-call", "", ""),
+    )
   let assert "22" = answer
   io.println("A -> Exchange -> B: " <> question)
   io.println("B -> A: " <> answer)
   let assert Error(runtime.Denied) =
     exchange.private_steps(b, alice, "demo-call")
   io.println("A denied private planner access")
+  let before = probe.counts()
+  let forged = runtime.session_from_token(runtime.session_token(alice) <> "00")
+  let assert Error(runtime.Denied) =
+    exchange.ask(
+      a,
+      forged,
+      b,
+      team,
+      exchange.AskRequest("sum 1 and 2", "forged-demo", "", ""),
+    )
+  let after = probe.counts()
+  assert before == after
+  io.println(
+    "Forged session denied; side records unchanged: calls="
+    <> int.to_string(after.calls)
+    <> " runs="
+    <> int.to_string(after.runs)
+    <> " inbox="
+    <> int.to_string(after.inbox)
+    <> " charges="
+    <> int.to_string(after.charges),
+  )
   runtime.stop(rt)
-  io.println("PASS demo: application slice delegation and denial")
+  io.println(
+    "PASS demo: application slice delegation, denial, and forged session rejection",
+  )
 }

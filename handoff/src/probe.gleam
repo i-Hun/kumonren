@@ -32,6 +32,12 @@ pub fn reset() -> Nil
 @external(erlang, "db_ffi", "counts")
 pub fn counts() -> Counts
 
+@external(erlang, "db_ffi", "session_count")
+pub fn session_count() -> Int
+
+@external(erlang, "db_ffi", "secret_length")
+pub fn secret_length() -> Int
+
 @external(erlang, "db_ffi", "race_claims")
 pub fn claim_race(
   first_call: String,

@@ -1,9 +1,12 @@
 -module(db_ffi).
 -export([reset/0, counts/0, admit_call/9, prepare_steps/4, execute_steps/4,
-         commit_call/4, existing_answer/1, private_steps/3, race_claims/5, public_race/2,
+         commit_call/4, existing_answer/1, private_steps/3, race_claims/5, public_race/4,
          claim_once/2, complete_claim/1, create_card/5, set_card_done/1,
          review_read/2, change_reviewer/4, resubmit/4, accept_review/3,
-         receive_delivery/3, valid_field/1]).
+         receive_delivery/3, valid_field/1,
+         ensure_secret/0, secret/0, secret_length/0, session_count/0,
+         binding_allowed/3, create_session/5, set_session_signature/2,
+         session_lookup/1]).
 
 %% Every user value reaches PostgreSQL as a bind parameter. The psql meta
 %% argument is a single-line quoted literal; control characters, backslash and
@@ -114,12 +117,21 @@ reset_db() ->
     with_db(fun(P) ->
         {ok, _} = exec(P,
             "TRUNCATE cards, blockers, calls, runs, reservations, queue, "
-            "planner_steps, results, inbox, charges, reviews, slots, agents "
-            "RESTART IDENTITY CASCADE;"
+            "planner_steps, results, inbox, charges, reviews, slots, sessions, "
+            "bindings, agents RESTART IDENTITY CASCADE;"
             "INSERT INTO agents VALUES "
             "('analyst','personal',NULL,'alice'),"
-            "('review-agent','team','beta',NULL);"
-            "INSERT INTO slots VALUES ('review-agent',NULL,0);", []),
+            "('review-agent','team','beta',NULL),"
+            "('other','personal',NULL,'alice'),"
+            "('bob-analyst','personal',NULL,'bob');"
+            "INSERT INTO slots VALUES ('review-agent',NULL,0);"
+            "INSERT INTO bindings VALUES "
+            "('alice','analyst','personal'),"
+            "('alice','other','personal'),"
+            "('bob','bob-analyst','personal'),"
+            "('team-beta','review-agent','team'),"
+            "('rev-1','board','review'),"
+            "('rev-2','board','review');", []),
         nil
     end).
 
@@ -143,6 +155,97 @@ counts() ->
     end).
 
 to_int(Bin) -> binary_to_integer(Bin).
+
+ensure_secret() ->
+    case secret() of
+        <<>> ->
+            New = binary:encode_hex(crypto:strong_rand_bytes(32)),
+            _ = with_db(fun(P) ->
+                exec(P, "INSERT INTO runtime_secret(secret_id, secret) "
+                        "VALUES('session-hmac', $1) "
+                        "ON CONFLICT (secret_id) DO NOTHING;", [hp(New)])
+            end),
+            {ok, secret()};
+        Secret -> {ok, Secret}
+    end.
+
+secret() ->
+    case with_db(fun(P) ->
+        scalar(P, "SELECT secret FROM runtime_secret "
+                  "WHERE secret_id='session-hmac';", [])
+    end) of
+        {ok, Secret} -> Secret;
+        _ -> <<>>
+    end.
+
+secret_length() ->
+    case with_db(fun(P) ->
+        scalar(P, "SELECT coalesce(max(length(secret)),0) FROM runtime_secret;", [])
+    end) of
+        {ok, Value} -> binary_to_integer(Value);
+        _ -> 0
+    end.
+
+session_count() ->
+    case with_db(fun(P) ->
+        scalar(P, "SELECT count(*) FROM sessions;", [])
+    end) of
+        {ok, Value} -> binary_to_integer(Value);
+        _ -> 0
+    end.
+
+binding_allowed(User, Agent, Family) ->
+    Sql = "SELECT 1 FROM bindings b LEFT JOIN agents a ON a.agent_id=b.agent_id "
+          "WHERE b.user_id=$1 AND b.agent_id=$2 AND b.family=$3 AND CASE "
+          "WHEN b.family='personal' THEN a.kind='personal' AND a.owner=$1 "
+          "WHEN b.family='team' THEN a.kind='team' AND ('team-' || a.team_id)=$1 "
+          "WHEN b.family='review' THEN b.agent_id='board' "
+          "ELSE false END;",
+    with_db(fun(P) -> one(P, Sql, [hp(User), hp(Agent), hp(Family)]) end).
+
+create_session(Id, User, Agent, Family, Ttl) ->
+    Sql = "INSERT INTO sessions(session_id,user_id,agent_id,family,"
+          "signature,expires_at) "
+          "VALUES($1,$2,$3,$4,'',now() + ($5::int) * interval '1 second') "
+          "RETURNING extract(epoch from expires_at)::bigint;",
+    with_db(fun(P) ->
+        tx(P, fun(T) ->
+            case row(T, Sql, [hp(Id), hp(User), hp(Agent), hp(Family),
+                              integer_to_list(Ttl)]) of
+                {ok, [Expires]} -> {ok, binary_to_integer(Expires)};
+                Error -> Error
+            end
+        end)
+    end).
+
+set_session_signature(Id, Sig) ->
+    with_db(fun(P) ->
+        case exec(P, "UPDATE sessions SET signature=$1 WHERE session_id=$2;",
+                  [hp(Sig), hp(Id)]) of
+            {ok, _} -> {ok, updated};
+            Error -> Error
+        end
+    end).
+
+session_lookup(Id) ->
+    Sql = "SELECT s.user_id, s.agent_id, s.family, s.signature, "
+          "extract(epoch from s.expires_at)::bigint, "
+          "(s.expires_at > now()), (s.revoked_at IS NULL) "
+          "FROM sessions s JOIN bindings b ON b.user_id=s.user_id "
+          "AND b.agent_id=s.agent_id AND b.family=s.family "
+          "WHERE s.session_id=$1;",
+    with_db(fun(P) ->
+        case row(P, Sql, [hp(Id)]) of
+            {ok, [User, Agent, Family, Signature, Expires, Live, Active]} ->
+                {ok, #{user => User, agent => Agent, family => Family,
+                       signature => Signature,
+                       expires => binary_to_integer(Expires),
+                       live => Live =:= <<"t">>,
+                       active => Active =:= <<"t">>}};
+            {error, none} -> {error, none};
+            Error -> Error
+        end
+    end).
 
 admit_call(CallId, Caller, Target, Principal, PlannerOwner, Question, Payer, Model, Maximum) ->
     admit_mode(normal, CallId, Caller, Target, Principal, PlannerOwner,
@@ -285,19 +388,23 @@ ensure_card(P, CardId, CallId, Target, Principal, PlannerOwner, Question) ->
         Error -> Error
     end.
 
-public_race(A, B) ->
+public_race(A, B, SA, SB) ->
     with_db(fun(P) ->
         {ok, _} = exec(P, "BEGIN;", []),
         {ok, _} = exec(P, "LOCK TABLE planner_steps IN ACCESS EXCLUSIVE MODE;", []),
         Parent = self(),
         spawn(fun() ->
             Parent ! {public_first,
-                      (catch exchange:ask(A, B, <<"sum 7">>, <<"public-1">>))}
+                      (catch exchange:ask(A, SA, B, SB,
+                          {ask_request, <<"sum 7">>, <<"public-1">>,
+                           <<>>, <<>>}))}
         end),
         true = wait_blocked(100),
         spawn(fun() ->
             Parent ! {public_second,
-                      (catch exchange:ask(A, B, <<"sum 8">>, <<"public-2">>))}
+                      (catch exchange:ask(A, SA, B, SB,
+                          {ask_request, <<"sum 8">>, <<"public-2">>,
+                           <<>>, <<>>}))}
         end),
         Second = receive
             {public_second, R2} -> R2
