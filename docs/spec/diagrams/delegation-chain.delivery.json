@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "receiptId": "704ae5b4-65cf-4bce-b172-9808efaa5ef4",
+  "receiptId": "b33207e3-fd49-4bb5-b778-2daa5c59c911",
   "status": "current",
   "command": "deliver",
   "type": "workflow",
   "input": "delegation-chain.archify.json",
   "output": "delegation-chain.html",
   "specification": {
-    "sha256": "484aff92b6e542d7d38fb94829bc0a341bd49d1db95e8f0e4de74d10199b66b3",
-    "bytes": 4406
+    "sha256": "26982f3253f50c7f875e22367967c55f06d49baede32c844fb5adaf2d9ff772c",
+    "bytes": 5011
   },
   "artifact": {
-    "sha256": "f5b227239afd6bf9fc2888d6a14348f6218dfa1fe7e8b5eedf13fd60b039d8e8",
-    "bytes": 953421
+    "sha256": "61b687b5b3fa0e6c871d9ef129fdd6ff0e0bfc2b1ea2d5934bd45833e3d0f3e4",
+    "bytes": 955956
   }
 }

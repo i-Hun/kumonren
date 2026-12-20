@@ -19,24 +19,16 @@ processes on connected machines.
   from it. Place: between the control plane and execution; it uses the hub's
   identity, `Authorizer`, audit, queue and scheduler, and a task links to agent
   turns and compute jobs.
-- Data model: `board(scope: team)`, `task(status, category,
-  created_by, assignee, accountable_owner, parent, external_ref)`,
-  `task_relation(blocks | relates)`, `task_run(agent, turn or job, status incl.
-  pending_approval and pending_job, cost)`, `review(requested_from, state)`,
-  `task_event` (append-only), `task_trigger(cron | webhook)`.
-- Rules: an assignee may be a user, a personal, service or team agent; the
-  accountable owner is always a human; when the last run came from an agent,
-  `done` needs an approved review by a human the `Authorizer` allows; actions
-  `task.create`, `task.assign`, `task.review`, `task.run`.
-- A assigns B a subtask, B clarifies in-thread and returns a scoped result to A (§7.6).
-  The separate Hermes-style Planner (§19) owns private steps, not a board filter or replica.
-  Neither authority nor launch follows an assignment. Humans may join the exchange.
+- [§7.6–7.7](../spec/07-team-agents-and-tasks.md#76-task-workspace-board) own the schema,
+  assignment, launch, submission and review transitions. A addresses B; B clarifies in-thread,
+  plans privately in [Planner](../spec/19-workspace.md) and returns only the permitted result
+  to A. Humans can participate or submit without running an agent. Only the personal agent's
+  owner can accept its assignment. Neither assignment nor acceptance launches work. This is not
+  [synchronous delegation](0023-synchronous-delegation-v1.md) or a Planner replica.
 - Agents use the board through a hub MCP server (`tasks`), people through the
   web UI and messengers.
-- Statuses: `backlog, todo, in_progress, blocked, in_review, done, cancelled`;
-  no custom statuses in v1.
-- v1.5: adapter that mirrors a task to an existing tracker (Jira, GitLab
-  issues, Plane) over MCP, for companies that keep their tracker.
+- Later (v1.5): an MCP adapter with an external tracker reference for companies that keep Jira,
+  GitLab issues or Plane. No mirroring in v1.
 
 ## Rejected
 - Multica bundled in the Kumoren chart: its conditions would pass to every
@@ -49,5 +41,5 @@ processes on connected machines.
 - [Orca](https://orca.dev/): rejected only for the Team board; primary UX reference for [Kumoren Workspace](../spec/19-workspace.md).
 
 ## Consequences
-- About six tables and a board screen in `kumoren-ui` ([ADR-0036](0036-web-ui-vue-nuxt-pinia.md)); squads (an agent routing work to
+- Board and task screens in `kumoren-ui` ([ADR-0036](0036-web-ui-vue-nuxt-pinia.md)); squads (an agent routing work to
   agents) and custom workflows later.

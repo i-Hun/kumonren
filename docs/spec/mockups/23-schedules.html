@@ -48,7 +48,7 @@
       <tr><td>Inbox triage</td><td>Analyst</td><td class="mono">*/30 8-18 * * *</td><td>20 Dec 10:30</td><td><span class="badge b-ok">OK</span> 10:00</td><td>job</td></tr>
       <tr><td>Skill lesson extraction</td><td>Analyst</td><td class="mono">30 23 * * *</td><td>20 Dec 23:30</td><td><span class="badge b-ok">OK</span> 19 Dec 23:30</td><td>job</td></tr>
       <tr><td>Atlas comparison</td><td>Analyst</td><td class="mono">0 9 * * *</td><td>21 Dec 09:00</td><td><span class="badge b-ok">OK</span> 20 Dec 09:00</td><td>card · manual start</td></tr>
-      <tr><td>Old changelog watch</td><td>Reviewer</td><td class="mono">0 6 * * *</td><td class="muted">—</td><td><span class="badge">Disabled by owner</span></td><td>job · off</td></tr>
+      <tr><td>Old changelog watch</td><td>Reviewer</td><td class="mono">0 6 * * *</td><td class="muted">—</td><td><span class="badge">Disabled by owner · grant separate</span></td><td>job · off</td></tr>
     </table>
     <div class="note"><a href="12-schedules.html">Schedule detail</a> · timezone UTC · grant <span class="mono">analyst-offline</span>. The occurrence creates card <a href="22-planner.html#compare-runs">Compare runs</a>; it does not start <a href="24-workspace.html#atlas">Atlas</a>.</div>
   </div>
@@ -59,10 +59,10 @@
         <tr><th>Run</th><th>State</th><th>Card</th><th>Result</th></tr>
         <tr><td>20 Dec 07:00</td><td><span class="badge b-ok">ok</span></td><td><a href="22-planner.html#compare-runs">Compare runs</a></td><td>one card · no start</td></tr>
         <tr><td>19 Dec 07:00</td><td><span class="badge b-ok">ok</span></td><td>Compare runs</td><td>closed · exp_43</td></tr>
-        <tr><td>18 Dec 07:00</td><td><span class="badge b-warn">skipped</span></td><td class="muted">—</td><td>IdP unreachable · skipped after 6 h</td></tr>
+        <tr><td>18 Dec 07:00</td><td><span class="badge b-ok">late</span></td><td>Compare runs</td><td>IdP recovered · created once 07:43</td></tr>
         <tr><td>17 Dec 07:00</td><td><span class="badge b-ok">ok</span></td><td>Compare runs</td><td>closed · exp_42</td></tr>
       </table>
-      <div class="note">Daily comparison dedupes on schedule ID plus the intended occurrence instant; a retry finds the same card.</div>
+      <div class="note">Daily comparison dedupes on schedule ID plus the intended occurrence instant; recheck the grant before retry. A replay cannot create a second card or claim it.</div>
     </div>
     <div class="stack">
       <div class="card">
@@ -80,7 +80,7 @@
           <div>Timezone</div><div>UTC</div>
           <div>Grant</div><div class="mono">analyst-offline</div>
           <div>Action</div><div>card · no direct job</div>
-          <div>Dedupe</div><div class="mono">sch_07 + 20 Dec 07:00Z</div>
+          <div>Dedupe</div><div class="mono">sch_07 + 20 Dec 07:00Z · opk_s07_20</div>
           <div>Detail</div><div><a href="12-schedules.html">Schedule detail</a></div>
           <div>Card</div><div><a href="22-planner.html#compare-runs">Compare runs · P1</a></div>
         </div>

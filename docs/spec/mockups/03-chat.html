@@ -32,8 +32,8 @@
     <h1>Chat with ana-agent</h1>
     <div class="who">Ana Ivanova · ml-platform · member</div>
   </div>
-  <div class="flash f-info">Reconnecting… refreshing approval state without resending. Reconnect attempt 2 of 5 · next in 3 s.</div>
-  <div class="flash f-warn">Model busy (429). Retrying in 8 s — not switching models. Route stays gateway → internal-vllm.</div>
+  <div class="flash f-info">Reconnect example: hide protected data until revalidated; never resend an answer. Reconnect attempt 2 of 5 · next in 3 s.</div>
+  <div class="flash f-warn">Earlier 429 notice · confirmed unbilled. Gateway waits 8 s under the same reservation and request ID; no model switch.</div>
   <div class="grid g21">
     <div class="card">
       <div class="row">
@@ -66,7 +66,7 @@
         <input placeholder="Reply to ana-agent…" value="Also check the evaluation report for v4.">
         <a class="btn primary" href="#">Send</a>
       </div>
-      <div class="note mono">model qwen3-coder-480b via gateway · 4,812 in / 1,204 out · $0.031 · reserved $0.20 · chain_7f3a · tt_48a1…c7 · deadline 10:31</div>
+      <div class="note mono">root qwen3-coder-480b · chain total $0.031 · reserved $0.20 · chain_7f3a · tt_48a1…c7 · deadline 10:31</div>
     </div>
     <div class="stack">
       <div class="card">
@@ -76,11 +76,11 @@
           <div>Chain</div><div class="mono">chain_7f3a</div>
           <div>Turn token ID</div><div class="mono">tt_48a1…c7</div>
           <div>Deadline</div><div>10:31 · 00:42 left</div>
-          <div>Approval</div><div>pending · write dbt_prod.orders</div>
+          <div>Approval</div><div>opk_42 pending · opk_41 consumed · dbt_prod.orders</div>
         </div>
         <div class="sep"></div>
         <h3>Retry policy</h3>
-        <p class="note">429 does not switch models. The retry keeps the same route and reports the wait in the banner.</p>
+        <p class="note">Terminal model_busy: no resend. If billing is uncertain, retain the maximum and check cost.</p>
         <a class="btn sm" href="04-model-select.html">Model route</a>
         <a class="btn sm" href="05-approval.html">Open approval</a>
       </div>
@@ -99,8 +99,8 @@
     <div class="card"><b>Loading</b>Waiting for the first token from internal-vllm… 2.4 s elapsed.</div>
     <div class="card"><b>Empty</b>No messages in this conversation — start with a task or attach a file.</div>
     <div class="card"><b>Denied</b>Tool <span class="mono">mcp.gitlab.write</span> needs a grant; request access from the ml-platform steward.</div>
-    <div class="card"><b>Error</b>Runtime unreachable — agent pod restarted. The pending approval is kept; retry after wake.</div>
-    <div class="card"><b>Recovery</b>Retry succeeded after 8 s: response resumed from checkpoint, no duplicate tool calls.</div>
+    <div class="card"><b>Error</b>Runtime unreachable — agent pod restarted. Recheck approval status after recovery; do not replay the write.</div>
+    <div class="card"><b>Recovery</b>Authorized snapshot restored; no duplicate tool call or approval.</div>
   </div>
 </main>
 </div>

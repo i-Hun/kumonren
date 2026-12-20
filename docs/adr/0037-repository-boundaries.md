@@ -49,6 +49,8 @@ boundaries, without adding mandatory services or forks.
    signed filtered restore views, never original archives or S3 credentials. Gateways keep no
    database: LiteLLM runs without its own database, and spend is settled into the hub. The UI keeps
    only non-sensitive preferences in the browser.
+   Only the Gleam policy proxy can call hub usage APIs. Race two replicas for the last
+   allowance and kill the winner after dispatch: preserve the §10 hold and reject overspend.
 4. **Contracts have one source.** Schemas and the OpenAPI document live in
    `kumoren-hub/contracts/` and are published as a versioned, digested archive. Consumers pin the
    archive and generate code from it. The UI client is generated with openapi-typescript. Every hub
@@ -96,8 +98,8 @@ boundaries, without adding mandatory services or forks.
   candidate" job in `kumoren`. This is a setup cost paid once.
 - The public API must cover every screen. A screen that needs a private endpoint is a defect in the
   API. Company automation gets the same API as the UI.
-- Hub migrations follow expand/contract so that `rollback_to` can name the previous release.
-  Otherwise a release must say `rollback_to: none` and require a restore.
+- Require the full §18.8.3 compatibility proof, including snapshot readers and writers,
+  before permitting reverse rollout. Otherwise set `rollback_to: none` and follow §13.4.2.
 - Rendering checks belong to the UI. The UI slice (diff view, 500 rows,
   5,000 log lines, token stream, reconnect without re-sending an approval) becomes Playwright
   acceptance in `kumoren-ui`. The hub measures OIDC, pod watch, SSE throughput, recovery and memory.

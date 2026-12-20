@@ -97,6 +97,9 @@ caches and credentials across both live turns and restore.
 | `agent` | runtime image (Kumoren Engine) | the Kumoren Engine reasoning loop, file tools, Memory API client, snapshotter | uid 10001 | pod credential, turn token (in memory only) |
 | `terminal` | terminal image (shell, `git`, language toolchains, `kumoren-exec`) | light commands sent by the terminal backend | uid 10002 | nothing secret |
 
+Give personal `terminal` a private `HOME=/tmp/terminal-home` (0700), never the Engine home.
+Install user packages there; only explicitly chosen data caches under `/work` can persist.
+
 Fixed properties of the pod spec:
 
 - `automountServiceAccountToken: false` for the pod. The pod credential (see 6.4 and
@@ -175,7 +178,7 @@ process and socket level; [ADR-0025](../adr/0025-terminal-file-boundary.md) reco
 | Manifest check | every restore | hub verifies signed source and both originals; init verifies signed view, expected agent/wake/source generation and digest, filtered archive sizes and digests (§8.4.5) |
 | Unpack check | every restore | no absolute paths, no `..` components, no hard links, no device or FIFO files, no setuid/setgid bits; `home` archive has **no** symbolic links at all; `work` archive symbolic links are relative and resolve inside `/work`; ownership normalised to uid 10001 (home) and 10001:20000 group-writable (work); a link created after restore is opened with `openat2` + `RESOLVE_BENEATH`, never `O_NOFOLLOW` alone, and refused if it escapes |
 | Trusted parts check | every restore | `config.yaml`, `plugins/`, `hooks/`, `state.db` and its journals absent from the `home` archive; if present the archive is rejected |
-| Permission check | postflight and every wake (sampled 1 %) | from `terminal`: writing to `/opt/kumoren/skills` fails; `KUMOREN_HOME` absent; `/run/kumoren` absent; `/proc` shows only terminal processes |
+| Permission check | postflight and every wake (sampled 1 %) | from `terminal`: writing to `KUMOREN_HOME/skills/` fails; `KUMOREN_HOME` absent; `/run/kumoren` absent; `/proc` shows only terminal processes |
 | Loopback check | postflight probe pod and every runtime release eval | from `terminal`: connecting to every TCP port 1–65535 on `127.0.0.1` and `::1` finds nothing owned by `agent` |
 | Credential check | postflight probe pod | from `terminal`: calls to `POST /v1/turns:next`, the model gateway and the MCP gateway without a token return `401` |
 
@@ -193,6 +196,7 @@ postflight check blocks enabling agents at install or upgrade ([chapter 12](12-i
 | `run` | `emptyDir`, memory | 8 MiB | `/run/kumoren` | none | no |
 | `tmp-agent`, `tmp-terminal` | `emptyDir` | 256 MiB each | `/tmp` of its container | `/tmp` of its container | no |
 | `pod-credential` | Secret created by the hub for this wake (256-bit random, valid for one wake), read-only Secret volume mode 0440, root:20000 via pod fsGroup; mount only in agent, never terminal or restore; postflight must prove agent read and terminal denial | — | `/var/run/kumoren/token` | none | no; deleted with the pod |
+| `restore-auth` | read-only, per-wake Secret mounted only in init at `/run/restore-auth` | — | none | none | never archived; revoke on init completion or failure |
 | `ca-bundle` | ConfigMap | — | read-only, added to the system trust store | read-only, added | no |
 
 Per-user persistent volumes are not used in v1 ([ADR-0001](../adr/0001-control-plane-and-runtime-boundary.md));
@@ -227,9 +231,13 @@ Start sequence:
    `kumoren.dev/runtime`, the epoch annotation and trusted expected wake and manifest bindings.
 5. `restore` authenticates each request, verifies the view (§6.3.3), unpacks only the filtered
    archives, fetches authorized skill data by digest and renders read-only `config.yaml` including
-   MCP settings. Rebuild local indexes from admitted records only.
-6. The Engine calls `POST /v1/pods:register` with pod credential, runtime and Engine versions,
-   supported protocols, features, pod UID, restored generation and signed view digest. The hub
+   MCP settings. Bind each restore handle to the init identity, agent, wake, pinned generation,
+   view digest and specific object; check expiry, exclusions and current authority on every read.
+   Keep secrets off shared volumes, logs and process arguments; same UID is not isolation. Deny
+   writes, listing and original access. On expiry or failure invalidate all handles and discard
+   partial volumes before a new checked wake. Rebuild local indexes from admitted records only.
+6. The Engine [registers](04-planes-and-contracts.md#451-endpoints) in `wake` mode, using only
+   the returned protocol and negotiated capabilities. The hub
    verifies head, binding, current access and exclusions again; the response confirms that same
    view. On mismatch reject with `stale_restore`, destroy the pod and rebuild from the current head.
 7. The agent becomes `awake_idle` and long-polls `POST /v1/turns:next`.
@@ -268,7 +276,9 @@ Transitions (the session actor is the only writer; every transition checks the h
 | `waking` | restore check failed, deadline 60 s, image pull error | — | `wake_failed` | delete pod, keep head pointer, record reason |
 | `wake_failed` | retry (automatic once after 30 s, then manual) | — | `waking` | create pod |
 | `awake_idle` | turn dispatched | — | `busy` | — |
-| `busy` | turn end (`final`, `error`, or checkpoint) | `home` archive committed | `background` if processes remain, else `awake_idle` | publish generation; retain original timers |
+| `busy` | turn end (`final`, `error`, or checkpoint) | `home` committed and finish or sealed pause confirmed | `background` if processes remain, else `awake_idle` | publish generation; retain original timers |
+| `busy` | turn-end save fails | transient, attempts remain | `busy` | freeze dispatch; retry this save only (§4.15) |
+| `busy` | turn-end save fails | third failure or size limit | `save_failed` | keep pod and timers, block turns and yield; mark unsaved, alert; use sleep retry window for transient errors |
 | `busy` | cancel | — | `busy` until step boundary | stop turn and its processes; apply turn-end rule |
 | `busy` | background registration accepted | eligible personal agent | `busy` | arm per-process deadline before spawn |
 | `background` or `busy` | process exits or reaches deadline | — | stay `busy` during a turn; otherwise `background` until last exit, then `awake_idle` | enforce deadline, record exit and notify |
@@ -277,16 +287,19 @@ Transitions (the session actor is the only writer; every transition checks the h
 | `awake_idle`, `background` | runtime image change applies to this agent and agent idle | — | `draining` | 6.8 |
 | any awake state | node drain, SIGTERM, admin `:sleep` | — | `draining` | — |
 | `draining` | current step finished; terminal processes stopped (SIGTERM, 20 s, SIGKILL) | — | `saving` | build both archives |
-| `saving` | manifest committed | — | `asleep` | delete pod |
-| `saving` | upload or commit fails 3 times | — | `save_failed` | keep pod; alert; retry every 5 min up to `snapshot.retry_window` (30 min) |
-| `save_failed` | commit succeeds | — | `asleep` | delete pod |
+| `saving` | manifest committed | `:sleep-ready` accepted under §4.5.2 | `asleep` | delete pod |
+| `saving` | `:sleep-ready` returns `busy` | unresolved processes | `draining` | reconcile before retry; invalidate the save if files changed |
+| `saving` | three transient failures or definitive size refusal | — | `save_failed` | keep pod; alert; for transient errors retry every 5 min up to `snapshot.retry_window` (30 min) |
+| `save_failed` | sleep commit succeeds | `:sleep-ready` accepted | `asleep` | delete pod |
+| `save_failed` | turn-end save succeeds | same live assignment or authorized maintenance save | `background` if processes remain, else `awake_idle` | publish head; only a live assignment can complete its pending yield (§4.5.2); never revive a lost turn |
 | `save_failed` | retry window over | — | `save_failed` | pod kept; admin decides: retry, export from pod, or force delete (explicit data loss, audited) |
-| any | pod lost (node failure, OOM kill) | — | `asleep` | turn `lost`, attempt `interrupted`; head pointer unchanged; outstanding effects reconciled; no automatic replay; UI shows what was not saved |
+| any | pod lost (node failure, OOM kill) | — | `asleep` | resolve committed pause first, else apply [§4.6](04-planes-and-contracts.md#46-turn-lifecycle); retain committed head; outstanding effects reconciled; no automatic replay; UI shows what was not saved |
 | any | agent disabled or owner revoked | — | `suspended` | drain if awake |
 | any | agent deleted | — | `deleted` | drain without save, purge chain |
 
 A pod is **never** deleted by the hub before its last manifest is committed, except by an
-explicit, audited admin action or by agent deletion.
+explicit, audited admin action, agent deletion or mandatory isolation fencing (§6.2, §6.6.3).
+Report any unsaved loss even on mandatory destruction.
 
 ### 6.5.3 What the user sees
 
@@ -306,8 +319,8 @@ exactly the guarantees below.
 
 | Archive | Content | Written | Size limit | Consistency |
 |---|---|---|---|---|
-| `home` | `KUMOREN_HOME` minus trusted mounts, `state.db` and all SQLite side files | at **every** turn end (including turns that end in a checkpoint), on sleep, on explicit save | `workspace.home_max_bytes` | consistent: Kumoren Engine is idle at turn end |
-| `work` | `/work` minus patterns in `/work/.kumoren/ignore` | on sleep, on explicit save, before a job submit that uses workspace inputs, on reset | `workspace.max_bytes` minus home | consistent with respect to the agent; processes in `terminal` are stopped on sleep, paused (SIGSTOP) during an explicit save of at most 60 s, otherwise the save is reported as `fuzzy` |
+| `home` | `KUMOREN_HOME` minus trusted mounts, `state.db` and all SQLite side files | at **every** turn end (including turns that end in a checkpoint), on sleep, on explicit save and with `job_input` | `workspace.home_max_bytes` | quiesce Engine writes during capture |
+| `work` | `/work` minus patterns in `/work/.kumoren/ignore` | on sleep, on explicit save, before a job submit that uses workspace inputs, on reset | `workspace.max_bytes` minus home | consistent with respect to the agent; processes in `terminal` are stopped on sleep, paused (SIGSTOP) during explicit or job-input capture for at most 60 s; otherwise mark explicit saves `fuzzy` and refuse job inputs |
 
 Both are `tar` streams compressed with zstd, uploaded to immutable keys:
 `snapshots/<agent_id>/home/<generation>-<sha256>.tar.zst` and
@@ -343,24 +356,22 @@ filtered files it saves; it cannot reintroduce a removed entry via a cached inde
 
 ### 6.6.3 Commit protocol
 
-Before the first request persist one client `snapshot_request_id` per checkpoint in the hub turn or sleep record
-(runtime chooses it and waits for durable acknowledgement). Key begin by agent, snapshot_request_id and
-kind; reserve one generation per agent and snapshot_request_id. Key commit separately by agent and
-snapshot_request_id. Atomically store request digest and outcome with each transition. Changed payload:
-409. Authorized `GET /v1/snapshots/by-id/{snapshot_request_id}` returns reservation or committed result,
-never upload capabilities. After ACK loss or failover look up first: return a committed result
-without another CAS; only a current authorized writer may resume unfinished work with renewed
-credentials and unchanged base and workspace epoch. Restore/reset increments that epoch even if
-later heads obscure the reason. Test dropped replies at both endpoints across leader change.
+Use [§4.5.1](04-planes-and-contracts.md#451-endpoints) for methods, auth and responses.
+Persist one client `snapshot_request_id` on the Hub turn or maintenance record before upload;
+first begin atomically records it and reserves one generation per agent and request. Deduplicate
+begin and PUT per kind, commit per request, storing immutable request digest and outcome with
+each transition. Reject changed bytes or binding. After lost replies look up by ID first; return
+an authorized committed result without another CAS. A replay never returns credentials.
 
-1. The runtime calls `POST /v1/snapshots:begin` once per archive it writes (`kind: home` or
-   `work`, `size_bytes`, `sha256`, `base_generation`). The hub reserves the next generation number and
-   returns an authenticated hub upload endpoint valid 10 minutes, bound to generation, kind,
-   size and digest. A `work` archive in the same commit uses the same generation.
-2. Stream the prepared archive to the hub. It verifies length, digest, safe paths,
-   index and lineage against its records and uploads with
-   `x-amz-checksum-sha256`. Only the hub knows the storage key and uses S3 credentials.
-3. The runtime calls `POST /v1/snapshots/{generation}:commit` with the digests and the manifest.
+1. For each new archive begin against the same base, workspace epoch and purpose, binding its
+   length and digest. Use the assigned turn token for turn saves, the registered pod credential
+   only for a Hub-authorized maintenance or sleep intent (including out-of-turn explicit save). For every write recheck current writer,
+   intent, access, pod, epochs and base; resume only the same authorized intent after takeover.
+   Bound uploads to ten minutes from reservation; after expiry fence the unfinished request
+   before replacing it. Never replace an unknown commit.
+2. PUT to the Hub. Verify length, digest, safe paths, index and lineage and store immutably with
+   `x-amz-checksum-sha256`. Only the Hub knows the storage key and uses S3 credentials.
+3. Submit the manifest and digests for commit.
 4. The hub verifies **both** archives named by the manifest: for a new archive, the store's
    checksum and size from `HEAD` equal the manifest; for an archive carried over from an older
    generation, it is the same key already verified. Only new immutable versions need a checksum read; for carried versions verify the pinned
@@ -368,17 +379,17 @@ later heads obscure the reason. Test dropped replies at both endpoints across le
    the hub verifies by reading the object (postflight reports this mode as slow).
 5. In one transaction the hub checks the current epoch, checks the prevalidated lineage version, signs and inserts the manifest and moves the head
    pointer with compare-and-set on `parent_generation`. A failed compare-and-set returns
-   `generation_conflict`. If the head carries reason `restore_point` or `reset`, the hub instead
+   `generation_conflict`. Restore or reset increments the workspace epoch. On any epoch mismatch, even after intervening commits, the Hub instead
    returns `workspace_restored` to the old pod: it must discard its archive, must not rebuild the
    manifest, and is deleted; wake resumes from the new head. Test restore_point racing turn end
    with a live pod: one linear head, no automatic rebase.
-6. Only then does the hub acknowledge the turn end or let the pod be deleted.
+6. Only then acknowledge saved state; a pause still requires the separate §4.5.2 yield.
 
 An archive uploaded but never committed is garbage and is removed by the sweeper after 24 hours.
 
 ### 6.6.4 Unsaved state
 
-At every turn end the runtime walks `/work` (metadata only: path, size, mtime) and compares it
+At every turn end the runtime walks `/work` (metadata first: path, size, mtime) and compares it
 with the index stored alongside the last `work` archive. The result goes into `work_dirty`. The
 walk has a 2 s budget; when exceeded, `state: unknown`. The UI never claims "saved" when the
 state is `dirty` or `unknown`. Save the complete changed/deleted path list as a protected
@@ -390,10 +401,17 @@ within the same budget, otherwise unknown. Test equal size and preserved mtime a
 
 - A file in `/work` is durable only when a committed manifest references a `work` archive that
   contains it. Until then it survives only as long as the pod.
-- Before `job.submit` with workspace inputs the runtime commits a `job_input` generation (whole
-  `/work` or the declared input paths as a separate archive referenced by the job spec as
-  `snap:sha256:…`). The job is never submitted against a workspace that is not saved
-  ([chapter 10](10-models-and-compute.md)).
+- For workspace inputs commit a consistent full `work` archive in a `job_input` generation
+  before submission. Quiesce writers as for explicit save; on timeout, missing/ignored inputs
+  or fuzzy capture refuse submission. Resolve `snap:sha256:…` only through this signed manifest;
+  stage only declared authorized paths, never a third standalone archive or private `home`.
+  In the job transaction pin generation, immutable versions, digest and lineage before enqueue;
+  serialize with GC and reject a missing pin. Retain through execution, retries and reconciliation.
+  Recheck access at staging; retention is not permission ([§10](10-models-and-compute.md)).
+- Before publishing a personal task workspace revision (including return or rework), require a
+  successful consistent explicit save and pin its immutable authorized output in the task update
+  under the same GC guard. Missing receipt or changed inputs block publication. Multi-caller
+  tasks use authorized immutable Hub references only ([§7](07-team-agents-and-tasks.md)).
 - Before the agent states to the user that something is saved, it must call the `workspace.save`
   tool, which returns the committed generation. The system instructions require this receipt,
   and the runtime rewrites no text; the UI flag remains the source of truth.
@@ -404,13 +422,16 @@ within the same budget, otherwise unknown. Test equal size and preserved mtime a
 ### 6.6.6 Limits, retention and restore points
 
 - Over `home_max_bytes` at turn end: the commit is refused, the turn ends with
-  `home_too_large`, the previous generation stays the head; the user is shown the largest
-  directories and the "reset workspace, keep memory" action.
+  `home_too_large`, the previous generation stays the head. In `save_failed` show authorized
+  size categories, not private files. Under audited maintenance compact only rebuildable data
+  or raise the approved limit and retry with a fresh save ID after definitive refusal. Preserve
+  session bindings, live work and the pinned work archive; if unsafe stay blocked. Never offer
+  workspace reset as a home repair.
 - Over `workspace.max_bytes` at sleep: the `work` archive is not written, the pod goes to
   `save_failed` with reason `work_too_large`; the user can delete files, add ignore patterns or
   export the workspace.
 - Retention: the last `snapshot.keep_generations` manifests (default 10) plus one per day for
-  `snapshot.keep_days` (a setting, default 7). Archives referenced by a kept manifest are kept.
+  `snapshot.keep_days` (a setting, default 7). Keep pinned manifests beyond rotation until the last consumer releases its pin; retain all referenced versions.
   Backup retention of the object store is a separate setting (`backup.retention`,
   [chapter 13](13-operations-and-recovery.md)).
 - **Restore to an older generation** creates a **new** generation that references the old
@@ -453,27 +474,19 @@ schema version, step sequence and next state (`AwaitingResult`); it is control d
 Bind the transcript digest, ACL lineage, tool schema, argument hash and working-context references
 to that row. No placeholder answer is inserted. The hub verifies the committed generation and
 persists the checkpoint with its pending work and audit in one fenced transaction (§4.11.4).
-On lost acknowledgement, retry by checkpoint ID and read back the same binding. If the process
-dies after commit the reaper recognizes the pause; without a committed checkpoint never infer a
+On acknowledgement loss use only the [§4.5.2 read-back rules](04-planes-and-contracts.md#452-rules).
+The reaper recognizes a committed pause; without a committed checkpoint never infer a
 yield from process death, a cache file or the transcript alone. Block effects on an invalid yield.
 
 ### 6.7.2 Continuation turn
 
-When the outcome is final (gateway result, definitive denial, `job.finished`, call answer or safe
-expiry), the hub enqueues exactly one continuation for the checkpoint (unique on
-`checkpoint_id`, see [chapter 10](10-models-and-compute.md) for the job join), wakes the agent if
-needed, and returns it from `POST /v1/turns:next` (wire form in
-[chapter 4](04-planes-and-contracts.md#45-runtime-api-v1)). The continuation is a **new isolated
-invocation**, not a restored call stack:
-
-| Field | Meaning |
-|---|---|
-| `turn_id` | new turn id |
-| `kind` | `continuation` |
-| `checkpoint_id`, `tool_call_id` | which paused tool call this resolves |
-| `payload` | the outcome: for an approval, the decision and, if approved, the **result** of the call executed by the MCP gateway with the approved parameters hash; for a job, the summary, exit status, artifact digests and a bounded log tail; for a call, the answer, artifacts and cost; for a deadline, `{outcome: expired}` |
-| `expected_generation` | the generation committed at the checkpoint |
-| `turn_token` | fresh token (1–5 min) |
+Deliver only an eligible, unsuppressed final outcome. For jobs the sole join contract is
+[§10.14](10-models-and-compute.md#1014-job--checkpoint-join-b07); for loss and recovery use
+[§4.6](04-planes-and-contracts.md#46-turn-lifecycle). A continuation is a **new isolated
+invocation**, not a restored call stack. Use the [turn envelope](04-planes-and-contracts.md#451-endpoints).
+`expected_generation` is the checkpoint generation. Resolve the outstanding call with the
+recorded result or definitive refusal, never approval alone. For jobs deliver the authorized
+summary, status, artifact digests and bounded log tail; for calls the answer, artifacts and cost.
 
 The hub rechecks the session, source lineage, actor, checkpoint and generation before returning
 any transcript or result. The Engine decodes the versioned prefix and marker, verifies the digest
@@ -492,8 +505,11 @@ Rules:
   `stale_workspace`; the hub deletes the pod and wakes again from the head. A newer generation
   is accepted only for a descendant with the identical pending session prefix and binding (turn-end commits between pause and resume are possible for other sessions of a
   team agent).
-- A continuation is idempotent by `checkpoint_id`: a second delivery returns
-  `already_resumed` and the runtime drops it.
+- Claim by checkpoint atomically. Redelivery before consumption addresses the same durable turn;
+  after consumption return `already_resumed`. A duplicate cannot create a new invocation.
+- For a recovery delivery (§4.6) resume the durable post-consumption step if present. Do not
+  discard recovery as a duplicate of the original delivery or apply its result twice. Fence the
+  lost invocation first; reject a second recovery claim for that checkpoint.
 - A continuation is itself a background start (the user may be gone): the background start
   check runs before it (chapter 5).
 - If the checkpoint's Kumoren Engine session no longer exists (user reset the session) the continuation
@@ -506,27 +522,10 @@ Rules:
 
 ### 6.7.3 Lifecycle endpoints
 
-Runtime side (pod → hub, authenticated with the pod credential; turn-scoped calls also with the
-turn token):
-
-| Method and path | Purpose |
-|---|---|
-| `POST /v1/pods:register` | pod reports readiness, versions and restored generation |
-| `GET /v1/pods/{pod_id}/control` | long poll for control messages (`sleep_requested`, `cancel_turn`, `bundle_changed`, `epoch_changed`) |
-| `POST /v1/turns:next` | long poll for the next turn or continuation |
-| `POST /v1/turns/{turn_id}:heartbeat` | every ~30 s; returns a refreshed turn token |
-| `POST /v1/turns/{turn_id}/events` | NDJSON events |
-| `POST /v1/turns/{turn_id}/checkpoints` | durable checkpoint before a pause (6.7.1) |
-| `POST /v1/turns/{turn_id}:finish` | turn end with the committed `home` generation |
-| `POST /v1/snapshots:begin` | next generation, authenticated hub upload endpoint per archive |
-| `POST /v1/snapshots/{generation}:commit` | commit a manifest (6.6.3) |
-| `POST /v1/pods/{pod_id}:sleep-ready` | after the sleep commit; `409 busy` while background processes run |
-| `POST /v1/processes` / `DELETE /v1/processes/{process_id}` | idempotent registration before spawn and end after confirmed exit |
-
-[§4.5.1](04-planes-and-contracts.md#451-endpoints) owns the wire contract, authentication and
-errors for every row. Bind `process_id` to `owner_context`, `pod_uid` and `epoch`. Hub time sets
-`started_at` and `deadline` (`runtime.background_max`, default 2 h). Persist both before
-acknowledging. Retry a lost POST with the same identity; a replay never spawns a second process,
+[§4.5](04-planes-and-contracts.md#45-runtime-api-v1) owns all pod endpoints, authentication,
+errors and process registration. For an eligible personal background process, enforce the
+registered binding and original Hub deadline.
+Retry a lost POST with the same identity; a replay never spawns a second process,
 reopens a closed ID or extends the deadline. A new turn, checkpoint, save, restart or failover
 cannot pause or reset it. Enforce it locally even if disconnected: allow graceful shutdown only
 within the remaining time, then kill the process tree by the deadline. On takeover revalidate the pod and registry (§4.5.2); on lost supervision or
@@ -624,9 +623,8 @@ Discard `state.db` and rebuild it after a change. Every manifest records `engine
 | Image pull fails | pod event | `wake_failed`; turn input stays queued; one retry after 30 s; then the user sees the error and the admin an alert |
 | Restore digest mismatch | `restore` check | `wake_failed: restore_rejected`; head unchanged; alert; the admin may restore an older generation |
 | Object store unavailable at wake | `restore` timeout | `wake_failed: store_unavailable`; triggers requeued with back-off |
-| Object store unavailable at turn end | `snapshots:begin` or upload error | turn result is delivered but marked "not saved"; no checkpoint is acknowledged; the next save retries; after three consecutive failures new turns are refused until a commit succeeds |
-| Object store unavailable at sleep | upload error | `save_failed`, pod kept |
-| Pod OOM-killed or lost mid-turn | pod watch | turn `lost`, attempt `interrupted`; outstanding operations reconcile; one recovery turn only when every effect has a known final state and the checkpoint is valid; an unknown effect waits for reconciliation or a human; never blind replay |
+| Object store unavailable at turn end or sleep | begin, upload or commit failure | §6.5.2; any delivered text is marked unsaved, no yield until durable acceptance |
+| Pod OOM-killed or lost mid-turn | pod watch | resolve pause and recovery under §4.6; never blind replay |
 | Hub failover during commit | epoch check | the old leader's commit fails; the runtime retries `commit` with the same manifest against the new leader; compare-and-set makes it idempotent |
 | Terminal process ignores SIGTERM | drain timer | SIGKILL after 20 s |
 | `exec.sock` missing | terminal backend | tool call fails `terminal_unavailable`; never falls back to `agent` |
@@ -634,7 +632,7 @@ Discard `state.db` and rebuild it after a change. Every manifest records `engine
 
 ## 6.10 Acceptance
 
-1. From the `terminal` container, writes to `KUMOREN_HOME`, to `/opt/kumoren/skills`, and to any
+1. From the `terminal` container, writes to `KUMOREN_HOME`, to `KUMOREN_HOME/skills/`, and to any
    path loaded by Kumoren Engine as configuration or code fail; the postflight probe proves it.
 2. From the `terminal` container, no TCP or UDP port on loopback belongs to the `agent`
    container, and calls to the hub, model gateway and MCP gateway without a token return `401`.
@@ -676,6 +674,19 @@ Discard `state.db` and rebuild it after a change. Every manifest records `engine
     another turn and restart the Hub. One spawn at most, unchanged timestamps, no cross-owner
     close, no sleep on a false zero count. At the original deadline no descendant survives,
     even during a turn. A late registration replay cannot revive it.
+
+18. Overflow private home with dirty nonempty work. Block the next turn, compact and retry;
+    verify the same work bytes, pinned digest and unchanged pending call. No reset or false pause.
+19. Race GC with submission; reject missing, fuzzy and loose archives. Rotate beyond retention,
+    revoke before staging and verify a retained object grants no read. Refuse unsaved task output.
+20. Try init handles after expiry, from the same-UID agent and across wakes. Verify no secret in
+    archives or shared mounts. Test a slow digest walk (`unknown`), never a false clean state.
+21. Repeat boundary checks on Kubernetes and rootless Podman; fail admission if the driver cannot
+    isolate secrets, process trees or user homes. Team and service profiles have no shell mounts.
+
+22. Lose a continuation immediately before and after result consumption, then lose its recovery.
+    One matching result at most, no second recovery, no replayed call. With a committed new pause
+    only its normal join runs; with unresolved effects no Engine invocation runs.
 
 ## 6.11 Decision records
 

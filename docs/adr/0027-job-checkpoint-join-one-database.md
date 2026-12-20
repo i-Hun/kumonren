@@ -3,8 +3,8 @@
 Status: accepted (20 December 2026).
 
 Closes review **B07**: uniqueness of `(subject, operation key)` with a request hash check; the job
-record, its link to the step and the Oban enqueue in one transaction; exactly one continuation
-whichever half of the join arrives first; a sweeper for unpaired halves after a crash; a defined
+record, its link to the step and the Oban enqueue in one transaction; one logical continuation per eligible checkpoint
+regardless of arrival order; a sweeper for unpaired halves after a crash; a defined
 outcome of the cancel versus finish race; tests for a drop after submit before the acknowledgement
 and for a duplicate finish. It also fixes the database layout that B09 relies on: hub tables and
 Oban tables in one PostgreSQL database, in different schemas.
@@ -43,54 +43,15 @@ database** as the hub's tables, so one transaction covers both.
    connection and BEAM process. Roll back on either failure. A spawned task cannot join by
    sharing a pool. Oban OSS workers decode through the thin Elixir FFI (ADR-0018); bounded
    retries never bypass domain uniqueness, current authorization or epoch checks.
-2. **Operation key uniqueness.** `(subject, operation_key)` is unique in `operations` and in `jobs`.
-   `subject` is the agent id of the turn token; `operation_key` is the JobSpec's `idempotency_key`
-   (`opk_…`), assigned by the runtime before the first attempt
-   ([ADR-0026](0026-hub-leadership-sessions-epoch.md)). Each row stores the request hash (canonical
-   JSON of the spec). A retry with the same key and hash returns the stored response. A retry with
-   the same key and a different hash is `409 operation_key_conflict` and an audit event.
-3. **Submit in one transaction.** On `POST /v1/turns/{turn_id}/checkpoints` with
-   `kind: pending_job`, the hub runs one transaction. It checks the epoch, the `Authorizer` and the
-   budget. It inserts the operation row and the job row (`submitted`) with the step link
-   (`turn_id`, `step_seq`, `tool_call_id`) and the `pending_job` checkpoint with its deadline. It
-   also inserts the Oban `compute_admit` job. A job without its dispatch, a dispatch without its
-   job, or a checkpoint without its job cannot exist. On this default path the finish cannot
-   precede the checkpoint.
-4. **Inline wait.** With `wait: inline` the job is submitted without a checkpoint, in the same
-   single transaction otherwise. If the inline wait (at most 60 s) expires, the runtime creates a
-   `pending_job` checkpoint referencing the existing `job_id`. Either half may then come first.
-   If terminal polling already selected inline delivery, replay the authorized result instead
-   ([§10.14.3](../spec/10-models-and-compute.md#10143-inline-wait-converted-to-a-checkpoint)).
-5. **One outcome.** `job_outcomes` has primary key `job_id`. The first terminal write wins
-   (`ON CONFLICT DO NOTHING`); later terminal events are audit `late_event` rows only.
-6. **One continuation.** `continuations` has unique `checkpoint_id` and unique `job_id`. It is
-   inserted together with its Oban delivery job (unique on `checkpoint_id`) in one transaction.
-7. **Serialized join.** Every transaction that can complete the pair (outcome, checkpoint creation
-   for an existing job, checkpoint deadline, cancel) first takes `SELECT … FOR UPDATE` on the job
-   row. The transaction that finds both halves creates the continuation. The other one finds the
-   continuation already present and does nothing.
-8. **Cancel versus finish.** Cancel sets `cancel_requested_at`, moves a non-terminal job to
-   `cancelling` and asks the executor to stop. The first terminal write under the row lock decides.
-   If the executor confirms the stop first, the outcome is `cancelled`. If the job finished first,
-   the real outcome is kept with `cancel_requested: true`. A cancel of a terminal job returns `409`
-   with the stored outcome. In each case the conversation resumes exactly once. A revocation of the
-   principal cancels the job and does **not** resume the conversation
-   ([ADR-0022](0022-background-start-check-and-revocation.md)).
-9. **Checkpoint deadline.** The deadline is a third possible finish. The deadline worker writes
-   outcome `expired` if none exists, requests cancel and creates the continuation. A real outcome
-   arriving later is a `late_event`.
-10. **Sweeper.** The Oban cron worker `compute_join_sweeper` runs every 60 s on the leader,
-    epoch-checked. It pairs an outcome and a checkpoint that have no continuation. It re-enqueues
-    admission for a job without an Oban job. It records `result.json` or `executor_lost` for a job
-    whose Kubernetes object has vanished. It deletes orphan `kj-*` objects after 10 min, resolves
-    checkpoints past their deadline and re-delivers continuations not delivered for 10 min.
-11. **Idempotent executor.** Kubernetes Jobs are named `kj-<job_id>`. A repeated `create` gets
-    `AlreadyExists` and adopts the object. Retries are made by the hub, not by `backoffLimit`.
-12. Every transaction above starts with the epoch check of ADR-0026, so a deposed leader cannot
-    complete a join.
-
-The full contract, including crash points and the screen `11-job`, is in
-[../spec/10-models-and-compute.md#1014-job--checkpoint-join-b07](../spec/10-models-and-compute.md#1014-job--checkpoint-join-b07).
+2. **One durable decision per join.** Adopt [§10.14](../spec/10-models-and-compute.md#1014-job--checkpoint-join-b07)
+   as the sole contract for submission, executor reconciliation, outcome, settlement, suppression,
+   delivery and sweeping. The database decides eligibility, not queue delivery or a watch event.
+   At-least-once notifications do not imply at-least-once invocation. Inline consumption and
+   suppression are alternatives to continuation, not missing halves for the sweeper to invent.
+3. **Attempt identity survives queue loss.** Persist dispatch intent before external creation;
+   neither name equality nor absence proves what executed. Bind evidence to immutable job spec,
+   attempt generation and executor UID. Recover uncertain sends under [§4.14](../spec/04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome),
+   not by blind creation. All writes use [ADR-0026](0026-hub-leadership-sessions-epoch.md).
 
 ## Rejected alternatives
 
@@ -124,26 +85,31 @@ The full contract, including crash points and the screen `11-job`, is in
 ## Verification
 
 Run in CI against real PostgreSQL and a kind cluster, and in the queue checks of chapter 14. The
-threshold is zero lost and zero duplicated continuations.
+threshold is zero lost or duplicated eligible results and zero suppressed invocations.
 
-1. A fault proxy drops the `201` of the checkpoint call. The runtime retries, and exactly one job
-   row, one Kubernetes Job and one continuation exist.
-2. As 1, with the pod deleted before the retry. The turn ends `paused` and the conversation resumes
-   once.
+1. Drop checkpoint `201`, expire the token and use [§4.5.2](../spec/04-planes-and-contracts.md#452-rules).
+   Under unchanged access one job, one executor attempt and one logical continuation exist.
+2. Delete the pod before lookup: a committed pause resumes once; a missing inline checkpoint
+   never creates a resume. Check cancellation or the authorized step result under §10.14.3.
 3. The executor emits the terminal event twice and the sweeper runs in between. There is one
    outcome, one continuation and one settlement.
 4. An inline job finishes 1 ms after the inline wait expires, in both orders, 1,000 runs with random
-   delays. There is one continuation in every run.
-5. A cancel is issued at random offsets around the natural end of a job, 1,000 runs. Each run has
-   one outcome and one resume, with a payload matching the outcome.
+   delays. Exactly one path wins: inline consumption without continuation or eligible checkpoint delivery.
+5. Race job-only cancel with finish. Preserve the winning outcome and one eligible delivery.
+   Separately Stop the turn or revoke, crash and sweep: settlement survives, no resume.
 6. The leader is killed between the outcome insert and the continuation delivery. The new leader
    delivers once, and no `stale_epoch` write is committed.
 7. The same `opk` with a changed `command` returns `operation_key_conflict` and an audit event. No
    job is created.
-8. A job stuck in the queue past its checkpoint deadline resolves as `expired`. It is cancelled and
-   its hold is released.
+8. Expire a queued job with uncertain dispatch. No new launch; retain the hold until non-start
+   or stop is proven and settlement is recorded. Late evidence cannot reopen the join.
 9. Postflight `PO-JOB-01` runs a probe job and checks that its finish is joined to a probe
    checkpoint exactly once.
+
+10. Lose creation ACK; substitute an object with the same name, delete it or send a stale
+    attempt finish. No adoption by name, blind recreation, stale artifact or second settlement.
+11. Delay original delivery past the sweeper retry and race both workers. One durable claim,
+    one matched result; after suppression neither worker may start the Engine.
 
 ## Would change it
 

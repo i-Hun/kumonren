@@ -114,9 +114,9 @@ hub release ([ADR-0013](../adr/0013-control-and-compute-planes.md)). They are no
 repositories, because they share the hub's transaction with the job/checkpoint join
 ([ADR-0027](../adr/0027-job-checkpoint-join-one-database.md)).
 
-The hub owns the only Ecto SQL/Postgrex bridge. Run parameterized writes to `hub`
-and `Oban.insert` into `oban` in the same process and `Repo.transaction`, rolling
-both back on error. Hindsight uses a separate database. An Elixir `Oban.Worker`
+Gleam decides; the hub's Elixir bridge owns the §11.7 `Ecto.Multi` transaction. Commit domain
+changes, durable outbox and `Oban.insert` together on one connection or roll all of them
+back. Hindsight uses a separate database. An Elixir `Oban.Worker`
 passes `Dynamic` to Gleam; decode to `Result` before dispatch. Bound retries and
 fence domain transitions by operation, state and epoch. Redelivery never restores a
 consumed `once`. See [dependency versions](gleam-probe.md) and [bridge tests](oban-probe.md).
@@ -226,6 +226,8 @@ pinned `kumoren-ui` image as an init container of the hub pod. It copies the bun
 `emptyDir`, and the hub serves the bundle from there (`ui.serve: hub`, default). One hub release
 serves one bundle generation: the init container copies only the bundle pinned to that hub digest,
 and a rolling hub R/R−1 pair keeps the R−1 bundle with R−1 until both UI generations have moved.
+The signed UI bundle includes a digest-bound CSP hash manifest. Verify it before serving and
+switch it with the assets; mixed hashes or missing manifests fail closed, including rollback.
 Test R−1 UI assets against hub R and both bundles after rollback; a mismatched init copy fails the
 release. The alternative is
 a separate static container behind the same ingress host (`ui.serve: separate`). Neither option adds
@@ -243,7 +245,7 @@ PostgreSQL.** The other repositories hold no schema.
 | Skill bundle objects | `kumoren-hub` (manifest and digest) | S3 | runtime | ACL-checked, digest-verified hub stream via `GET /v1/agents/{agent_id}/bundle` |
 | Turns, events, checkpoints, approvals, operation keys, delegation chain records, audit | `kumoren-hub` | PostgreSQL | UI (filtered), gateways append audit | `/api/v1`, `/internal/v1/audit:append` |
 | Jobs and Oban queues | `kumoren-hub` | PostgreSQL (same database, [ADR-0027](../adr/0027-job-checkpoint-join-one-database.md)) | — | — |
-| Quota reservations and settlements | `kumoren-hub` | PostgreSQL | model gateway | `/internal/v1/usage:*` |
+| Quota reservations and settlements | `kumoren-hub` | PostgreSQL | `kumoren-mcp` Gleam policy proxy only; reject LiteLLM transport identity and direct engine calls | `/internal/v1/usage:*` |
 | Snapshot manifests | `kumoren-hub` | PostgreSQL | runtime | `snapshots:begin`/`commit` |
 | Snapshot archives (`home`, `work`) | `kumoren-hub` only | S3 | Engine (filtered restore only) | hub-mediated uploads and signed filtered views |
 | `KUMOREN_HOME=/home/agent/.kumoren` and workspace during a wake | `kumoren-runtime` | pod volumes | personal work only for `terminal`; no team/service shell or shared scratch per [ADR-0025](../adr/0025-terminal-file-boundary.md) | — |
@@ -284,9 +286,9 @@ For every predecessor gate apply the signed bootstrap and release-history rules 
 - **Hub at release R** must serve runtime R and R−1, gateways R and R−1, UI R and R−1, and skill CLI
   R and R−1. This allows a rolling upgrade in which the hub goes first and sleeping agents wake with
   the old runtime until their pod image changes.
-- **Bootstrap.** The first distribution 1.0.0 has no R−1. Its gate uses the separate signed
-  executable baseline defined in [16.2](16-acceptance-and-release.md#162-gates), a synthetic R+1
-  skew matrix, and `rollback_to: none`; from 1.1.0 the R−1 rule applies.
+- **Bootstrap.** For missing R−1 slots use [§16.4.1](16-acceptance-and-release.md#1641-versioning),
+  including the first patch. For 1.0.0 add synthetic R+1 skew and `rollback_to: none`;
+  the private fixture is not a production rollback target.
 - **Consumers at R** must work against hub R. They may use a feature added in R only if the hub
   advertised it in `features` (runtime) or `GET /api/v1/meta` → `features` (UI, CLI). This makes a
   consumer R safe against hub R−1 during a hub rollback.
@@ -373,11 +375,16 @@ protocols:
   public_api: v1
   job_spec: kumoren.dev/job/v1
   skill_format: [2, 3]
-rollback_to: 1.3.x          # database migrations of 1.4 are reversible to 1.3 or this says none
+  snapshot_format: {read: [3, 4], write: 4}  # illustrative; compare both pinned readers
+rollback_to: 1.3.x          # only after the full compatibility proof below
 ```
 
-`rollback_to` is binding. A distribution whose hub migration is not backward compatible must say
-`rollback_to: none` and requires a restore from backup to go back
+`rollback_to` is binding for every component. Apply the §13.4.1 barrier and verify all
+retained formats and possible new writes against the target readers **before** changing pins.
+Write a new snapshot on R, roll back runtime to R−1 and wake from that exact generation;
+verify both digests and filtered recovery. If R writes format 5 and R−1 reads only through
+4, reject reversal before touching pods. Unknown or incompatible evidence requires
+`rollback_to: none` and coordinated recovery with a compatible reader
 ([13-operations-and-recovery.md](13-operations-and-recovery.md)).
 
 ### 18.8.4 Rollback per repository
@@ -385,7 +392,7 @@ rollback_to: 1.3.x          # database migrations of 1.4 are reversible to 1.3 o
 | Component | Rollback action | Constraint |
 |---|---|---|
 | UI | redeploy previous bundle image | none beyond N/N−1; UI holds no data |
-| Runtime | change the pinned agent image; running turns finish on the old image, new wakes use the old image | the snapshot format must be readable by R−1. The manifest carries a format version, and R−1 refuses newer formats with `snapshot_format_unsupported` rather than corrupting state |
+| Runtime | change the pinned agent image; drain current turns or checkpoint them; only then let new wakes use the rollback image | the snapshot format must be readable by R−1. The manifest carries a format version, and R−1 refuses newer formats with `snapshot_format_unsupported` rather than corrupting state |
 | Gateways | redeploy previous configuration and image | Gateway API R−1 is still served |
 | Skills CLI | install previous version | registry rows are unaffected |
 | Hub | Helm rollback to previous chart | only if `rollback_to` allows; migrations follow expand/contract, so destructive steps run one release after the code stops using the old shape |
@@ -502,7 +509,7 @@ Repositories are created by the owner. This chapter only defines them.
   release train (created here).
 - [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md) — UI as a separate SPA (owner decision; this
   chapter refines only how the bundle reaches the hub pod).
-- [ADR-0004](../adr/0004-state-in-postgres.md) — all state in one PostgreSQL (basis of 18.6).
+- [ADR-0004](../adr/0004-state-in-postgres.md) — hub and Oban in one PostgreSQL database (basis of 18.6).
 - [ADR-0013](../adr/0013-control-and-compute-planes.md) — executors stay hub modules.
 - [ADR-0016](../adr/0016-registry-in-hub-postgres.md) — registry in the hub (basis of 18.4).
 - [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) — hub on Gleam/BEAM (accepted); UI part

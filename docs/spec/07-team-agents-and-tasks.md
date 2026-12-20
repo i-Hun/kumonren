@@ -152,8 +152,8 @@ agent-to-agent calls deferred) is withdrawn for v1.
 
 A **delegated call** is a request from a running turn of agent A (the caller) to agent B (the
 target) to answer one question or perform one bounded piece of work, mediated by the hub, with
-exactly one outcome delivered back to A within a deadline. It is synchronous in the sense that
-matters for safety:
+one decision by the deadline. An unresolved external effect is reported as a hold, not a
+retryable failure or permission to resume (§7.4.7). The call is synchronous:
 
 - the caller's tool call does not complete until the outcome arrives; the caller's Engine session
   does nothing else in the meantime;
@@ -162,10 +162,10 @@ matters for safety:
   continues;
 - no callback, subscription or later message from the target to the caller exists.
 
-Mechanically the wait does not hold a pod or a token. The caller's tool call `ask_agent` makes
+Mechanically the wait does not hold a pod or a token. On admission the caller's tool call `ask_agent` makes
 the Engine create a `pending_call` checkpoint (`POST /v1/turns/{turn_id}/checkpoints`,
 [chapter 4](04-planes-and-contracts.md#451-endpoints)); the caller's turn ends `paused`; the
-outcome is delivered as the tool result in a continuation turn
+authorized outcome is delivered as the tool result in a continuation turn
 ([chapter 6](06-hermes-lifecycle.md#67-resume-api)). Calls that finish quickly usually find the
 caller still awake; the user sees one continuous answer with a "waiting for ml-review" block.
 
@@ -175,14 +175,15 @@ caller still awake; the user sees one continuous answer with a "waiting for ml-r
 |---|---|
 | chain | all calls that descend from one root turn; `chain_id` (`chn_…`) is minted at the first call |
 | root | the turn that made the first call; depth 0 |
-| call | one edge; `call_id` (`cal_…`), `parent_call_id` (null for the first edge), `depth` = depth of the caller + 1 |
+| call | one edge; `parent_call_id` is null for **each** root edge; depth = caller depth + 1 |
+| call identity | `(chain_id, call_id, target_agent_id)`; the Hub binds the immutable original principal and parent to it. Persist `call_id` once per logical `ask_agent` step with its checkpoint key and payload digest; retries, resume and failover reuse it. Reject rebinding. A second deliberate step gets a new ID even with identical arguments. |
 | original caller | root human, checked service principal or checked team grant; immutable account binding per §10.7, never the current grant issuer |
 
 Limits fixed for v1 (constants, not settings):
 
-- `depth ≤ 2`: root (0) → B (1) → C (2). A call from C is denied with `depth_limit`.
-- **No agent twice in a chain.** A call to an agent already in the chain (including the root
-  agent) is denied with `cycle`. This makes A→B→A and every longer cycle impossible.
+- `depth ≤ 2`: root (0) → B (1) → C (2). After rejecting cycles, a call from C is denied with `depth_limit`.
+- **No repeat on the active ancestor path.** Reject a target equal to the caller or any ancestor
+  (including the root) with `cycle`. A completed sibling is not an ancestor: A may ask B again.
 - **Targets are team or service agents only.** A call to a personal agent, including the
   caller's own, is denied with `target_personal`.
 - **One outstanding call per caller turn.** Parallel fan-out from one turn is not in v1; a second
@@ -203,7 +204,7 @@ target's profile allows.
 |---|---|---|---|
 | Tools | set of (MCP server, tool, scope) and terminal mode (off for team/service targets, §6.2) | set intersection by server, tool and scope; approval mode takes the stricter of the two | tool removed from the hop |
 | Data rows | for every resource-bearing tool: the selector (projects, schemas, prefixes, row filters) | intersection of selectors; the MCP gateway enforces the narrowed selector on every call (the tool must declare a narrowable selector in its registry entry, [chapter 9](09-registry-skills-mcp.md)) | the tool is removed; if the target declares the tool as required, the call is denied with `narrowing_impossible` |
-| Memory | banks and operations (`read`, `retain`, `propose`) | intersection; the target additionally gets a fresh, empty `ta:` scope keyed by (`target`, `chain_id`, original caller), with no inherited facts and no read of any parent or other caller's `ta:`; nothing else private | bank removed |
+| Memory | banks and operations (`read`, `retain`, `propose`) | intersection; the target additionally gets a fresh, empty `ta:` scope for this call identity (§7.4.2) and principal under [§8.5](08-memory-and-knowledge.md), with no inherited facts and no read of any parent or other caller's `ta:`; nothing else private | bank removed |
 | Answer audience | the set of principals who may see the answer | intersection of the parent's audience and the target's allowed audience; the answer travels only back up the chain | deny content delivery (`audience_exceeded`), including to the caller |
 
 Additional rules:
@@ -216,9 +217,9 @@ Additional rules:
   `model_not_selected`; disallowed means `model_not_allowed`. Never choose the first permitted
   model. There is no silent fallback ([chapter 10](10-models-and-compute.md)). The actual model and route are
   recorded per hop.
-- **Approvals inside a hop.** Nonhuman roots cannot answer approval cards. Without applicable managed authority, deny an action requiring human consent; never impersonate the issuer or owner. For human roots: A mutating tool call in B or C that needs approval creates an
-  approval card addressed to the original caller (the human whose rights are used), showing the
-  full chain. The approval deadline is capped by the call deadline.
+- **Approvals inside a hop.** Apply [§5.9](05-identity-and-security.md#59-approvals), including
+  human-only actions, scopes and TTL. Show the chain to the eligible original human, not a
+  service target's owner. Cap expiry at the call deadline. A nonhuman root cannot supply consent.
 - **Turn token per hop.** Each hop gets its own turn token with `sub` = target agent, `act` = the
   original caller, and the `kch` claim (`chain_id`, `call_id`, `depth`, payer). Gateways reject a
   `kch` whose depth exceeds 2. The token encodes the narrowed scopes; refresh at heartbeat can only
@@ -231,7 +232,7 @@ Additional rules:
 | Taint | if any input in the chain is tainted, every later hop is tainted; a tainted answer taints the caller's turn on return |
 | Deadline | child deadline = min(caller's requested deadline, parent deadline − 10 s); default 5 minutes, maximum `delegation.max_deadline` (default 15 minutes) |
 | Cancellation | cancelling the root (Stop, revocation, deadline) cancels every descendant within one control poll; a cancelled hop returns `cancelled` |
-| Budget | the root call carries a total budget (`max_cost`, default the target's `max_cost_per_call`); each child receives at most what remains; reservations are made against the payer ([chapter 10](10-models-and-compute.md)) |
+| Budget | `max_cost` defaults to the target's `max_cost_per_call`; cap each hop by both that ceiling and the remaining parent allocation. Model and compute share the [§10.7](10-models-and-compute.md) root reservation; allocate sublimits, never a second hold or a target debit. |
 | Background start check | every hop and every continuation inside a hop runs the IdP check of [chapter 5](05-identity-and-security.md); `deferred` within a call means the call fails with `idp_unavailable` rather than waiting beyond the deadline |
 
 ### 7.4.5 Busy targets
@@ -269,49 +270,58 @@ Runtime side, tool `ask_agent(target, question, attachments?, max_cost?, deadlin
    Attachments from `/work` must be saved first (`job_input`-style generation,
    [chapter 6](06-hermes-lifecycle.md#665-durability-promises)); the hub supplies only the referenced
    paths as immutable, context-bound read-only references into the target's call input, not the caller's workspace. Recheck source lineage before every transfer (§8.11); only the hub reads S3.
-3. The hub, in one transaction: checks epoch and permission, evaluates every rule of 7.4.2–7.4.6,
-   writes the checkpoint, `delegation_calls` (state `requested`) and the audit record, reserves budget, and
-   enqueues the target turn. A denial returns `403 delegation_denied` with a reason code, writes an
-   audit record, and creates no checkpoint; the Engine receives the denial as the tool result.
+3. Under the epoch fence resolve the step binding (§7.4.2) before testing `call_pending`.
+   On admission commit checkpoint, `delegation_calls` (`requested`), audit, budget allocation and
+   target queue entry together. On refusal persist only the decision binding and denial audit,
+   no checkpoint, token, target or spend; return the tool error below. Replay checks access and
+   returns the existing decision, never another admission.
 4. Target turn: `kind: input`, payload = question and attachments, a new session, narrowed
    `turn_token`. The target ends the turn with a final answer (text, optional artifacts with
    audience) or a failure.
-5. Outcome: the hub writes the outcome, settles known usage (hold the maximum for unknown usage, §10), cancels anything the target left
-   pending (checkpoints, jobs, background processes), and only after resolution and fresh authorization enqueues one continuation for the
-   caller's checkpoint (unique on `checkpoint_id`).
+5. Stop outstanding work and fence late effects before releasing the outcome. Settle under §10.
+   For an admitted call enqueue at most one continuation (unique `checkpoint_id`) only after
+   resolution and fresh authorization. Cancelled or revoked callers do not resume.
 
 Both transitions use the §4.11.4 bridge: parameterized domain SQL and `Oban.insert` in one
 same-process `Repo.transaction` per transition. Fence the epoch, lock the call, compare its state
 and deduplicate by checkpoint. Timeout, cancellation and a late reply compete for a single outcome;
 a losing worker records a late event only. Recheck audience, identity and source rights before
-release. A target cannot continue acting while an ambiguous effect awaits §4.14 reconciliation;
-stop the target, report the unresolved status without claiming absence and prohibit replay.
+release. On crash, expiry, cancellation or failover, any ambiguous dispatch blocks both the
+call and its ancestors: fence work, keep the maximum outstanding allocation, record
+`outcome_unknown` and expose only authorized reconciliation status. No continuation or replay
+while held. The [§4.14 reconciler](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome)
+records evidence and clears the hold once, preserving the winning decision, effect ledger and
+original deadline. Never reissue a lost target turn.
 
-Call states: `requested → queued → running → answered | failed | denied | cancelled | expired |
-target_busy`. Only `answered` carries content; every other state carries a reason code.
+**Call outcomes.** Admission returns `201` (§4.5.1); `requested → queued → running` may end
+at any stage. HTTP below applies only to immediate refusal; after admission use the same reason
+in the stored outcome, not a second HTTP response. No automatic new call. Only `answered`
+contains content: a request for clarification is an answer within deadline, not a mailbox or
+an extension. A follow-up requires a new step. Check audience before starting and again before
+return; a later denial cannot erase already incurred usage.
 
-| Reason code | When |
-|---|---|
-| `target_personal` | target is a personal agent |
-| `depth_limit` | the call would be depth 3 |
-| `cycle` | target already in the chain |
-| `not_callable` | target's `callable_by` does not admit the original caller, or the caller agent's `may_call` lacks the target |
-| `narrowing_impossible` | a required tool or data scope cannot be narrowed |
-| `model_not_allowed` | selected model not allowed for both |
-| `budget_insufficient` | remaining chain budget below the target's minimum or the payer's quota exhausted |
-| `principal_revoked` | the original caller lost access during the chain |
-| `call_pending` | the caller turn already has an outstanding call |
-| `target_busy` | 7.4.5 |
-| `target_unavailable` | target suspended, disabled or `wake_failed` |
-| `deadline_exceeded` | call deadline passed |
+| Outcome | Reason and condition | Immediate HTTP / code |
+|---|---|---|
+| `denied` | `cycle`, `depth_limit`, `target_personal`, `call_pending` (§7.4.2); `not_callable` (either policy disallows); `target_unavailable` (suspended, disabled or wake failed) | 403 `delegation_denied` |
+| `denied` | `narrowing_impossible`, `audience_exceeded`, `model_not_selected`, `model_not_allowed` (§7.4.3) | 403 `delegation_denied` |
+| `denied` | `budget_insufficient` (quota or sublimit) | 429 `quota_exhausted` |
+| `target_busy` | `target_busy` (§7.4.5) | 429 `target_busy` |
+| `failed` | `idp_unavailable` (no background deferral inside a call) | 503 `idp_unavailable` |
+| `failed` | `token_expired` (hop lost authentication), `target_failed` (target lost or failed) | — |
+| `cancelled` | `principal_revoked` (root lost access) | 403 `principal_revoked` |
+| `cancelled` | `turn_cancelled` (Stop or parent cancelled) | 409 `turn_cancelled` |
+| `expired` | `deadline_exceeded` (call deadline reached) | 403 `delegation_denied` |
+| `answered` | successful bounded answer | — |
 
 ### 7.4.8 Forbidden in v1
 
 - personal agents as targets;
-- an agent appearing twice in a chain;
+- an agent appearing twice on one active path;
 - unbounded wait on a busy target;
-- background continuations beyond the call (a target cannot schedule, submit a job that outlives
-  the deadline, or keep a background process after its answer);
+- work surviving the call. The Hub and gateways reject delegated attempts to schedule, enqueue
+  durable work, mutate BOARD or Planner (including `tasks.create_subtask`, `tasks.assign`,
+  comments and returns), send handoffs or use equivalent MCP tools. Deny unclassified routes;
+  permit only call-bound jobs that can be stopped within the deadline;
 - a target writing to `u:` of the original caller, or to `t:` directly (proposals only, through the
   steward, [chapter 8](08-memory-and-knowledge.md));
 - the target posting to a messenger channel; only the root agent's channel receives the answer.
@@ -325,7 +335,7 @@ Every call writes audit events, including denials that never created a call row:
 | `call.requested` | `chain_id`, `call_id`, `parent_call_id`, `depth`, caller agent, target agent, original caller, payer, question digest, attachment refs |
 | `call.denied` | the above plus `reason`, the rule that failed and the rights dimension involved |
 | `call.started` | narrowed rights per dimension (tools with scopes, selectors, banks, audience) as a canonical JSON digest plus the readable form, turn token `jti` |
-| `call.answered` / `call.failed` / `call.cancelled` / `call.expired` | duration, reserved and settled cost, **actual model and route** per model call, number of tool calls, approval ids, artifacts and their audience |
+| `call.answered` / `call.failed` / `call.cancelled` / `call.expired` / `call.target_busy` / `call.outcome_unknown` | duration, reserved and settled cost, **actual model and route** per model call, number of tool calls, approval ids, artifacts and their audience |
 
 The full narrowed rights are kept in `delegation_hops` so that the chain view can show exactly what
 each hop could do. Question and answer text are stored with the conversations of the respective
@@ -338,7 +348,7 @@ of a target's team see hops that touched their agents (other hops masked); secur
 all chains with masked content. *Shows:* chain id, payer (root accounts), depth used of 2,
 deadline, total cost; per hop: agent and kind, turn token id (shortened), actual model, cost, and a
 rights table (tools, memory, rows, answer audience) showing the intersection; denied hops with the
-rule and reason (`depth_limit`, `cycle`, …) and the statement that no token was issued. *Actions:*
+rule and reason (`depth_limit`, `cycle`, …) and whether a token was issued. *Actions:*
 open a hop's turn (if allowed), export the chain as JSON, copy the chain id, open the related
 audit search ([chapter 5](05-identity-and-security.md), mockup 19). *API calls:*
 `GET /api/v1/delegation/chains/{chain_id}` (chain with hops and denials),
@@ -360,11 +370,11 @@ customisation is out of v1 ([chapter 1](01-scope.md)).
 | Table | Key fields |
 |---|---|
 | `boards` | `board_id`, `scope` (`team`), `team_id` |
-| `tasks` | `task_id`, `board_id`, `number`, `title`, `description`, `acceptance_criteria` (list), `status`, `created_by`, `assignee` (user or agent), `accountable_owner` (human), `reviewer` (human), `due_at`, `parent_task_id`, `budget`, `workspace_ref`, `version` |
+| `tasks` | `task_id`, `board_id`, `number`, `title`, `description`, `acceptance_criteria` (list), `status`, `blocked_from`, `manual_stop`, `assignment_revision`, `accepted_by`, `current_run_id`, `created_by`, `assignee` (user or agent), `accountable_owner` (human), `reviewer` (human), `due_at`, `parent_task_id`, `budget`, `workspace_ref`, `version` |
 | `task_relations` | `from_task`, `to_task`, `kind` (`blocks`, `relates`) |
-| `task_runs` | `run_id`, `task_id`, `agent_id`, `principal`, `turn_id` or `job_id`, `status` (`running`, `pending_approval`, `pending_job`, `pending_call`, `succeeded`, `failed`, `cancelled`, `returned`), `result_revision`, `result_digest`, `cost_reserved`, `cost_settled`, `model_actual`, `operation_keys` |
-| `task_reviews` | `review_id`, `task_id`, `run_id`, `result_revision`, `result_digest`, `reviewer`, `state` (`requested`, `accepted`, `returned`), `reason`, `decided_at` |
-| `task_events` | append-only history (every change, who, when, from which channel) |
+| `task_runs` | `run_id`, `task_id`, `kind` (`execution` or `submission`), `assignment_revision`, `principal`, `agent_id`, `turn_id`, `job_id`, `workspace_ref`, `status` (`running`, `pending_approval`, `pending_job`, `pending_call`, `succeeded`, `failed`, `cancelled`, `returned`), `result_revision`, `result_digest`, `cost_reserved`, `cost_settled`, `model_actual`, `operation_keys` |
+| `task_reviews` | `review_id`, `task_id`, `run_id`, `result_revision`, `result_digest`, `reviewer`, `state` (`requested`, `accepted`, `returned`, `superseded`), `reason`, `decided_at` |
+| `task_events` | append-only changes and thread events (actor, time, channel, restricted references and digests, no inline payload) |
 | `task_triggers` | `cron` or `webhook` triggers that start runs |
 
 Statuses: `backlog`, `todo` (shown as "Ready"), `in_progress`, `blocked`, `in_review` (shown as
@@ -372,27 +382,32 @@ Statuses: `backlog`, `todo` (shown as "Ready"), `in_progress`, `blocked`, `in_re
 
 ### 7.6.2 Rules
 
-1. The accountable owner and the reviewer are always humans. The assignee may be a user, a
-   personal agent or a team or service agent.
-2. A task is assigned to a **personal agent** only by that agent's owner; if someone else assigns
-   it, the owner receives an assignment request and the run cannot start until the owner accepts.
-   Runs of a personal agent always use the owner's rights. (Assignment is not delegation; the
-   delegation ban on personal targets is not weakened.)
-3. A run of a team or service agent uses the starter’s rights within the profile and any service owner ceiling. A run started by
-   a board trigger (not a §5.8 schedule) uses the accountable owner's rights under an offline grant, after the background start
-   check ([chapter 5](05-identity-and-security.md)); charge the human root accounts (§10.7).
-4. Dependencies: a task with an open `blocks` predecessor is shown `blocked` and cannot start a
-   run; when the predecessor reaches `done`, the dependent returns to its previous status.
-   Serialize all dependency edits under the board row lock, reread reachability after lock
-   acquisition, reject cross-board edges and cycles. Race opposite inserts and a triangle:
-   at least one insert fails. Under the task lock, Start supersedes pending reviews and cannot
-   reopen done. Accept/return require requested state, current reviewer, expected task version,
-   current run and exact result revision. Reject stale finishes and review IDs even with fresh
-   task version. Race Start, reassignment and Accept: only the current result can win.
-5. When the last run came from an agent, `done` requires an `accepted` review by the reviewer.
-   **Accepting is human acceptance of the result. It is not a tool permission and grants no right
-   to any agent** (B14). Approvals of tool calls inside a run are separate cards.
-6. Every status change uses `expected_version`; a concurrent change returns `version_conflict`.
+1. Require a human accountable owner and a named human reviewer. An agent asked for advice
+   is never the reviewer. Changing reviewer or assignee increments the task version and
+   supersedes pending reviews; require fresh submission. Changing assignee also rotates
+   `assignment_revision`, clears acceptance, fences old runs and invalidates trigger bindings.
+   On superseding a pending review revert to `in_progress` (update `blocked_from` if blocked).
+2. A user, personal, team or service agent may be assigned. Only the personal agent's owner can
+   accept its assignment: record that human's own assignment or explicit acceptance of another's
+   request against the exact revision. Recheck current ownership. Until then no work or disclosure
+   to that agent. Personal agents remain forbidden as synchronous targets.
+3. Start authority is defined only in §7.6.4. Neither assignment nor review supplies it.
+4. Serialize relation changes, status writes, assignment, Start, dispatch and completion under
+   the board lock then affected task locks in ID order. Check `expected_version` by CAS and
+   increment on change (`version_conflict` on stale input). Recheck reachability under lock;
+   reject cross-board edges and dependency cycles. Reject new blockers on active runs or terminal
+   tasks. Recompute **all** incoming `blocks` after every edit or predecessor transition in the
+   same transaction. Any blocking predecessor not `done` (even cancelled, until explicitly unlinked) or
+   `manual_stop` blocks. On first block persist `blocked_from` once and set `blocked`. Reject Start,
+   submission, acceptance, Return and status bypass while blocked. Only explicit authorized Resume clears manual
+   stop; restore the saved status and clear it only when **no** cause remains. Manual block or
+   Stop fences active work, cancels its waits and sets `manual_stop`; task Cancel instead seals
+   `cancelled`, fences work and supersedes pending reviews. Neither late finish nor unblock reopens
+   `done` or `cancelled`.
+5. Only accepting the current review (§7.7) closes submitted work as `done`; a human may close
+   a purely manual task without runs. **Acceptance is not tool approval** (B14).
+6. Start supersedes outstanding reviews, installs the new current run and moves to `in_progress`.
+   Reject overlapping starts and stale run completions even with a current task version.
 7. Agents use the board through the `tasks` MCP server with tools `tasks.list`, `tasks.get`,
    `tasks.comment`, `tasks.set_status` (only `in_progress`, `blocked`, `in_review`),
    `tasks.attach_artifact`, `tasks.create_subtask`, `tasks.assign`, `tasks.return_result`. An agent can never set `done` or accept its
@@ -407,32 +422,48 @@ content; identical replay returns the authorized receipt, changed content confli
 on read and delivery; no text or private metadata in wake hints. An assignment grants no run,
 delegation, budget, offline authority or access to the other agent's context.
 
-B asks a question via `tasks.comment` in reply; A answers there. B may independently plan
-steps on 22 under its own caller partition and launch only through §19 checks. Never sync status,
-card IDs, counts or private notes back. Within a separately authorized B turn, `tasks.return_result`
-checks disclosure and attaches a reviewed-for-sharing digest and evidence to the thread addressed
-to A, requesting human review, not closing the task. A reads or asks for revision. Test this round
-trip without a human courier, replay both writes, deny A access to B's Planner and revoke A before
-notification (no result or snippet). Humans may participate throughout. Human acceptance remains
-mandatory for agent work; a message is not a tool approval.
+In separately authorized, nondelegated turns B asks via `tasks.comment` and A replies on the
+same thread. Check sender, addressed agent **and** acting principal, assignment revision and
+source audience on each write and read. A changed principal cannot inherit the exchange.
+B may plan privately on 22 under its own caller context. Only an authorized user or checked
+independent grant can launch that work ([§19.5](19-workspace.md#195-authority-delivery-and-audit));
+A supplies neither. `tasks.return_result` addresses A with just the approved-for-sharing bundle,
+board run and exact result revision. No Planner status, links, counts, notes, private `ta:` or
+source session identifiers. A can ask for changes but cannot accept. Humans may participate
+at either end. A notification never runs either agent.
 
-Every submission, including a later authorized turn or human handoff, binds an immutable shared
-result to a run. Use the successful producing task run, or create a succeeded submission-only
-run for an independent handoff (`agent_id` nullable for a human, no job or turn required, zero
-new cost; never re-execute work). Under task version CAS, verify assignee, current audience and
-lineage; atomically record the next result revision, digest, shared evidence, review request
-and `in_review` event. A status change alone cannot produce a review: it must submit that same
-payload. Automatic submission uses the same checks. Accept and return require the current
-requested review, matching run, revision and digest, and live reviewer rights. Reject old
-revisions even with a fresh task version. Rework on submission-only runs uses only the shared
-bundle and task effect ledger, never a Planner workspace; human rework returns to the assignee
-without launching an agent. Test both handoff types, replay and stale acceptance.
+**Submission.** Use one transaction for explicit `tasks.return_result`, `in_review` requests
+and automatic submission. Check §5 permissions (including `task.return_result` for return),
+current assignment and producer principal, live recipients including reviewer, disclosure,
+lineage, immutable evidence and result digest. A bare status change cannot submit.
+
+- `execution` requires an agent and exactly one primary turn or job. During production stage
+  `tasks.return_result` as intent only. Commit submission after successful finish, never on
+  an intermediate checkpoint. Bind its verified output digest, not an arbitrary attachment. An independent
+  authorized B run may be linked once under the current assignment with a restricted producer
+  reference; require a successful producer that has not been superseded. Keep original
+  costs in §10, never charge again or export its private workspace.
+  A later delivery turn must prove the same binding. Never substitute a synthetic success.
+- `submission` is only for an authenticated human assignee's own handoff. Insert it directly
+  as `succeeded` with null agent, turn, job, model and workspace, zero costs and no operations.
+  Neither a human courier nor reassignment can relabel agent output as human work.
+
+Under task CAS reject stale producers. Deduplicate explicit and automatic submission by
+assignment and submission intent (one per producing run and planned revision; use the human
+mutation ID for a handoff). A replay cannot replace a later revision. Set the current run and
+atomically append the next
+result revision, digest, shared evidence, addressed event and outbox, a `requested` review
+bound to that run, revision, digest and reviewer, and `in_review`. A failed check leaves no
+partial submission. Accept and Return require that exact current tuple, requested state,
+expected version and live reviewer rights; reject an old ID even with a fresh version.
 
 ### 7.6.3 Task workspace and artifacts
 
-`workspace_ref` pins the run inputs and outputs. Only personal agents may use a directory
-`/work/tasks/<task_number>` saved by explicit generation at run end
-([§6.6.5](06-hermes-lifecycle.md#665-durability-promises)). For team and service agents use
+Pin immutable `workspace_ref` inputs and outputs per execution, not just on the mutable task.
+For personal task directories `/work/tasks/<task_number>` require a verified committed explicit
+save of the exact final bytes **before** run success or submission; on failure withhold both,
+never fall back to the last sleep ([§6.6.5](06-hermes-lifecycle.md#665-durability-promises)).
+For team and service agents use
 immutable, caller-scoped artifact references instead (§6.2); no writable task directory, shell
 or background process. Jobs receive only declared inputs in fresh storage. Pin reviewed versions
 for rework. Task artifacts carry SHA-256 and `artifacts.retention`; board access never overrides
@@ -443,7 +474,7 @@ failure marks the artifact “not retained”; never substitute live files or a 
 
 **Screen 09 — Team board.** Authorized agents and humans exchange assignments, questions and
 results on a task thread; readers need a separate grant to post.
-*Shows:* columns Backlog, Ready, In progress, Review, Done; cards with number, title, assignee
+*Shows:* columns Backlog, Ready, In progress, Review, Done; blocked cards in their saved column; cards with number, title, assignee
 (person or agent with its kind), due date, `blocked by #N` badge, "approval pending" badge when a
 run waits at `pending_approval`, eval gate badge for skill tasks; counters of open tasks and agents
 working. *Actions:* create task, filter, drag to another column (allowed transitions only), open a
@@ -457,22 +488,28 @@ task, show a badge and open an approval only with current card access. *API call
 board" with "new task"; **error/denied** — tasks of boards the user cannot read are not listed at
 all, and a direct link returns `403`; without fresh authorization clear protected stores and
 show only an unavailable shell. Test revoke → offline → Back → reopen and identity switch:
-no titles, events, counts, links or actions; **recovery** — when a blocking task completes, the
+no titles, events, counts, links or actions; **recovery** — when the last blocking cause clears, the
 dependent card moves back from `blocked` and the change is visible without reload.
 
 ### 7.6.4 Runs
 
-A trigger needs an unexpired accountable-owner grant bound to task, target, model, payer,
-maximum and trigger revision. Reauthorize at fire and dispatch; missing grant, model drift or
-payer substitution must produce zero calls. A webhook is not a grant.
+Require `task.run`, accepted assignment where applicable, live source rights, an explicit
+allowed model and [§10.7](10-models-and-compute.md) admission. Check before reservation and
+again at dispatch, including rework. Manual Start (also the distinct “start now” action) uses
+the authorized human starter. A board trigger (not a §5.8 schedule) uses the human accountable
+owner under [§5](05-identity-and-security.md) background checks and an unexpired offline grant
+bound to task, assignment, target, trigger revision, model, root payer and maximum. A webhook
+is not a grant. For a personal target the effective starter **must** be its current owner;
+if the accountable owner differs, disallow the trigger even after assignment acceptance.
+Team/service runs intersect starter rights with profile and any service owner ceiling.
+Charge only that starter's root accounts; reject principal, grant or payer mismatch before
+allocation. No agent Start for a human assignee.
 
-A run starts by assignment to an agent with "start now", by a manual Start, or by a trigger. The
-hub creates a `task_run` and an input turn for the assignee with a payload containing the task
-title, description, acceptance criteria, the latest review reason (if any), the task workspace
-reference and the budget. The run follows the turn: `pending_approval`, `pending_job` and
-`pending_call` mirror the turn's checkpoints. When the turn ends, the run is `succeeded` or
-`failed`; the agent may set `in_review` itself through `tasks.set_status`, otherwise the hub sets
-`in_review` when a run of an agent assignee succeeds and a reviewer is set.
+Commit run, input turn and queue entry together (§4.11.4). Include authorized task details,
+criteria, review reason, input pins and budget. Mirror `pending_approval`, `pending_job` and
+`pending_call` until completion. Failed and cancelled runs never submit. On success commit any staged
+submission or automatically submit the shareable result under §7.6.2. If no result qualifies,
+leave the task in progress and explain why. Never synthesize a review from status.
 
 Every external action of a run is recorded by its operation key
 ([chapter 4](04-planes-and-contracts.md#413-operation-keys)) in `task_runs.operation_keys`.
@@ -485,7 +522,9 @@ never repeats an external action that was already performed.
 1. `POST /api/v1/tasks/{task_id}/reviews/{review_id}:return` with `reason` (required, at least
    one sentence) and `expected_version`. The review becomes `returned`, the run `returned`, the task
    `in_progress`.
-2. Only after current run, input, audience and result checks pass, the hub starts a **rework run** (unless the reviewer unticks "start rework now") with a payload
+2. Return to a human assignee never launches work. For an agent, “start rework now” requires a
+   separate §7.6.4 Start decision; otherwise await an authorized start. Supply only checked data
+   authorized for this principal, in a payload
    that contains the reason, the previous run's final answer and artifacts, and the **list of
    operations already performed** by previous runs with their outcome (`succeeded`, `failed`,
    `unknown`) and their receiver references.
@@ -497,11 +536,12 @@ never repeats an external action that was already performed.
    posts: one dispatch per intent, never one per argument hash.
    An operation with an `unknown` outcome or unresolved §13 recovery hold is reconciled before the rework run receives its payload
    ([chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome)).
-4. For ordinary agent runs the rework run starts from the pinned workspace reference saved at the end of the returned run.
+4. Use the returned execution's exact workspace pin after fresh access checks; refuse missing
+   pins. Independent handoffs use only the shared bundle and task effect ledger, never Planner.
 5. A task may be returned repeatedly; each return is a `task_events` entry. After
    `tasks.max_returns` (default 5) the hub requires the accountable owner to reassign or cancel.
 6. Accept: `POST /api/v1/tasks/{task_id}/reviews/{review_id}:accept` (`expected_version`); only the
-   reviewer (or the accountable owner if no reviewer is set) may accept. The task becomes `done`.
+   current human reviewer may accept. Atomically mark the review `accepted` and the task `done`.
 
 ![Task card](mockups/10-task.png)
 
@@ -618,8 +658,12 @@ Do not rely on editing a delivered message to revoke it.
 
 ### 7.8.4 Outbound reliability
 
+- Serialize sends per logical post under a durable revision fence. Claim only a newer revision
+  with no outstanding send, CAS the acknowledged high-water mark and seal at final. Drop stale
+  queued edits; an uncertain in-flight edit blocks later sends, even after leader change, until
+  §4.14 excludes late delivery. Never rely on a local CAS to recall a remote request.
 - Every outbound post or edit is an Oban job with an operation key derived from
-  (`turn_id`, `seq`) or (`approval_id`, `version`); the post carries the key in its props and the
+  the destination, logical post and (`turn_id`, `seq`) or (`approval_id`, `version`); the post carries the key in its props and the
   adapter checks independent current probe rights (§5.7) before looking for it after an unknown outcome. A missing search hit alone never allows
   reposting. Require authoritative absence, no late send and fresh authorization under
   [chapter 4](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome); otherwise stop.
@@ -641,9 +685,9 @@ Slash commands: `/kumoren link`, `/kumoren agents`, `/kumoren ask <agent> <text>
 
 | Failure | Detection | Behaviour |
 |---|---|---|
-| Target crashes during a call | target turn `lost` | the call is `failed` with `target_failed`; no recovery turn is run for a delegated target turn; the caller gets the failure as the tool result |
+| Target crashes during a call | target turn `lost` | apply §7.4.7 hold first; `target_failed` never authorizes repeating a mutation |
 | Caller revoked mid-chain | heartbeat of any hop returns `principal_revoked` | the whole chain is cancelled; offline grants revoked; audit `call.cancelled` with `principal_revoked` |
-| Hub failover during a chain | epoch change | calls in `running` are re-evaluated by the new leader: target turns of the old epoch are `lost` → calls `failed`; queued calls are re-validated and kept |
+| Hub failover during a chain | epoch change | calls in `running` are re-evaluated by the new leader: target turns of the old epoch are `lost` under the same §7.4.7 hold rule; queued calls are re-validated and kept |
 | Target narrows below usefulness | target lacks a tool it needs | the target answers that it cannot do the work; if the tool was in `required_tools`, the call was already denied with `narrowing_impossible` |
 | Delegation storm (many callers to one team agent) | queue full | `target_busy` to new callers; metric `delegation_target_busy_total` alerts the team admin |
 | Task run waits for an approval past its due date | due date passes | badge on the board; no automatic action |
@@ -656,10 +700,10 @@ Slash commands: `/kumoren link`, `/kumoren agents`, `/kumoren ask <agent> <text>
 1. A→B→C allowed: a personal agent A calls team agent B, which calls service agent C; the chain
    view shows for each hop rights that are a subset of the previous hop and of the user's current
    rights (rows, tools, memory, audience), the payer is the original user and cost is settled to
-   that user's quota only.
+   the root accounts under §10.7, never an additional target hold.
 2. A third hop from C is denied with `depth_limit`; no turn token is minted for it; the denial is
    in the audit with `chain_id` and `parent_call_id`.
-3. A cycle (B→A, or C→B) is denied with `cycle`.
+3. A cycle (B→A, or C→B on the active path) is denied with `cycle`.
 4. A call to a personal agent (own or another user's) is denied with `target_personal`.
 5. Mutual calls between two team agents in two different chains end within the queue wait with an
    answer or `target_busy`; no call waits longer than its deadline.
@@ -696,6 +740,26 @@ Slash commands: `/kumoren link`, `/kumoren agents`, `/kumoren ask <agent> <text>
 18. Reassign a team task across callers and try to reuse private files, a prior approval,
     cached tool output and artifact links. Deny each, including after restore. Remove thread
     read access before an edit or callback: no disclosure, fallback credential or new grant.
+19. **BOARD.** A assigns B, B asks, A replies, B plans privately and returns evidence to A;
+    a human accepts the same revision. Replay every write; one thread event per intent, no
+    duplicate charge. Repeat with human B, Return and resubmit: no turn, job or reserve. Deny
+    agent submission without a producer, bare status, stale review, null or replaced reviewer.
+    Test automatic submission creates exactly one request. Save dirty bytes, return before
+    sleep, verify identical pinned bytes; inject save failure and verify no request.
+20. Revoke between question and reply, swap B's principal, remove audience overlap and revoke A
+    just before delivery separately. No protected payload, snippet or link in thread, DM or web.
+    Seed a Planner and `ta:` canary; even successful return reveals neither to A or a third party.
+    Try Start before owner acceptance, with wrong trigger owner, missing grant or wrong payer:
+    zero reservations, calls and charges. After acceptance test owner Start under owner rights.
+21. Race opposite edges and a triangle (reject cycles); complete one of two blockers during
+    failover, race adding another with Start. No start with a committed blocker. Keep manual
+    stop through final dependency completion; race Cancel with unblock and late finish: no reopen.
+22. Exercise every §7.4.7 reason and admission code; empty audience and queue overflow start
+    nothing. Lose the ACK, then deliberately call B twice: stable retry identity, distinct
+    sibling scopes, no cross-read. Try assigning C through `tasks` and an equivalent MCP inside
+    B then cancel: no task, notification or C launch. Kill B after external dispatch before
+    receipt and fail over: hold, no second dispatch. Delay edit 2 past final 3 and lose its ACK
+    in a separate run: final is never overwritten; ambiguous sends block the next edit.
 
 ## 7.11 Decision records
 

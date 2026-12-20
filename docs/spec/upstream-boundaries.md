@@ -33,7 +33,7 @@ The [boot guard](https://github.com/BerriAI/litellm/blob/c5c31c528f0072d0fe29eda
 Response headers cannot announce a wait before a stream starts. Kumoren owns the bounded queue.
 
 **G1:** inspect SBOM and image for both enterprise package and source; boot offline, deny missing
-master key and wrong `mdl`. Inject pre-stream 429 then success: one busy event, one reservation,
+master key and wrong `mdl`. Inject proven non-billable pre-stream 429 then success: one busy event, one reservation,
 one settlement; exhaust the wait and verify rejection. Never restart after the first chunk.
 
 ## 3. agentgateway → chapters 4 and 9

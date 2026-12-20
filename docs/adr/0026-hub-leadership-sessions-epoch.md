@@ -31,10 +31,10 @@ three gaps:
    external preflight verifies that the direct endpoint keeps an advisory lock across two
    transactions and receives a `NOTIFY`.
 2. **Leadership with an epoch.** The lock is `pg_try_advisory_lock` on the leadership session.
-   Acquiring it increments `hub_leadership.epoch` on the same session. The leader runs a 2 s
-   keepalive with server-side TCP keepalives set so a vanished session releases the lock in about
-   11 s.
-3. **Fencing on session loss.** On the first failed keepalive or a closed leadership session, the
+   Acquiring it increments `hub_leadership.epoch` on the same session. Use the server idle
+   timeout and local dispatch lease of [§4.11.2](../spec/04-planes-and-contracts.md#4112-leadership),
+   not TCP liveness. That contract owns standby polling and renewal.
+3. **Fencing on session loss.** On lease expiry, a failed check or a closed leadership session, the
    leader stops dispatching. It refuses `turns:next` and `mutations:authorize`, pauses Oban and
    reports not Ready. It can lead again only by acquiring the lock again, which bumps the epoch.
 4. **Notifications are hints.** Every notified fact is also a row with a sequence number. Consumers
@@ -60,7 +60,7 @@ three gaps:
 8. **Operation keys.** Kumoren Engine assigns `opk_…` before the first
    attempt and persists it with the step state and the canonical final arguments digest. A model
    call id alone is not a key, and one effectful call per invocation is the limit.
-   `(subject, operation_key)` is unique with a parameters hash. Retries reuse the key. A different
+   `(subject, operation_key)` is unique with a parameters hash. Retries reuse the key, including scheduled occurrences (§4.13). A different
    hash under the same key is `operation_key_conflict`.
 9. **Reconciliation by idempotency class.** On failover, expire old `authorized` grants
    (provably pre-send). Treat `dispatched` without a confirmed outcome as `unknown`, even if a
@@ -103,10 +103,9 @@ through 4.15.
 
 - Installs behind a transaction-mode pooler need a second, direct database endpoint. The preflight
   and the installation chapter say so, and the error message names the setting.
-- Failover targets new turn dispatch within 30 s (§4.11.5); safety takes precedence. Eligible
-  in-flight turns of the old epoch end as `lost` with the attempt marked `interrupted`. A single
-  recovery from the last checkpoint happens only after reconciliation gives every operation a known
-  final state; an unknown effect waits for reconciliation or a human, and nothing is replayed blind.
+- [§4.11.5](../spec/04-planes-and-contracts.md#4115-failover-sequence) budgets takeover;
+  safety takes precedence. Resolve committed yields before classifying interrupted attempts.
+  [§4.6](../spec/04-planes-and-contracts.md#46-turn-lifecycle) alone governs recovery eligibility.
 - External writes require online authorization and a separate dispatch claim. Reconciliation
   reads require live permission; local token validation alone is insufficient.
 - Tool authors must declare an idempotency class. Undeclared tools are treated as `none`, which
@@ -120,6 +119,8 @@ through 4.15.
 - Chaos test: kill the leader's network for 20 s during a load of 50 agents. There is no instant
   at which both replicas dispatch, and writes by the old leader after the new epoch fail with
   `stale_epoch`.
+- Freeze the leader with TCP alive. Verify lock transfer before thaw and no dispatch on stale
+  replies after thaw. Fail readiness if server idle enforcement is missing.
 - Freeze a PostgreSQL 16 client holding the epoch fence and separately loop short statements.
   Verify the total lock budget and old commit rejection (§4.17). Pause either side of claim,
   revoke and switch leaders: no new claim, no replay and no stale effect at a strict receiver.

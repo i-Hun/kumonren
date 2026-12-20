@@ -29,6 +29,10 @@ labels are binding; no other label may appear in the table.
 
 Rules:
 
+The edition date for every idea row without a more specific revision is 2026-12-20
+(the design baseline, not a claim of live verification). `Docs` means rights unverified,
+no copying or redistribution. Record the actual consulted revision before release.
+
 1. A component that is both adopted and extended appears as two rows: the
    upstream (adopt or adopt+extend) and our extension (own). This keeps the
    line between upstream core and our adapter visible, as review §4 asks.

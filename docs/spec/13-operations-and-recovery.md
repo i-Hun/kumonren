@@ -18,6 +18,7 @@ review **B09**.
 | Hindsight (memory banks, own database) | Hindsight — adopt — https://github.com/vectorize-io/hindsight |
 | Git (bundles of the governed pages repository) | Git — adopt — https://github.com/git/git |
 | Helm (upgrade, rollback, hooks) | Helm — adopt — https://github.com/helm/helm |
+| Protected deny authority | independent service supplied by company security (§13.6.6), outside Helm and backup administration; adapter and probes: own, no reference |
 | Vault envelope encryption | own implementation under chapter 5; historical comparison only: Cloak — https://github.com/danielberkompas/cloak |
 | Replay journal, restore runner, drill runner, `kumoren backup`, `kumoren restore`, `kumoren keys` | own, no reference |
 | Outbound `record` mode of channel and tool adapters | own, no reference ([12-installation.md](12-installation.md#129-compose-profiles-single-node)) |
@@ -79,11 +80,12 @@ report.
    runs `kumoren upgrade --plan`. The plan lists the expand migrations, whether they are online
    (no exclusive lock longer than `upgrade.maxLockMs`, default 2000 ms), new required values and
    the checks that will run.
+   Evaluate the **rollback barrier (§13.4.1)** before rendering hooks or selecting Helm flags.
 2. **Pre-upgrade backup.** The `pre-upgrade` hook asks for a fresh base backup of the hub database
    and of the Hindsight database, waits until the WAL position of the backup is archived, writes a
    Git bundle of the governed pages repository, and records a **restore point** named
    `pre-upgrade-<R>` with the WAL position, the Hindsight backup ID, the protected deny head and
-   object store time. The upgrade stops with `pre_upgrade_backup_failed` when any part fails.
+   object store time plus a verified same-cut Keycloak backup if bundled. The upgrade stops with `pre_upgrade_backup_failed` when any part fails.
 3. **Preflight.** Every preflight check of [12-installation.md](12-installation.md#126-preflight-external-before-install)
    runs again, because the IdP, CA, DNS, S3 or database may have changed since the last run.
 4. **Expand.** The migration job applies expand migrations only: new tables, new nullable columns,
@@ -107,23 +109,24 @@ report.
 8. **Enable features.** Feature flags of the new release are switched on after postflight is
    green and the migrate phase reports done.
 9. **Contract** happens in release `R+1` at the earliest: the next upgrade drops what `R` stopped
-   using. Until then rollback to `R−1` stays possible without a restore.
+   using. This postpones only the hub schema barrier; apply §13.4.1 to the entire release.
 
 Hindsight upgrades follow the same order with one difference: Hindsight migrations are not
 guaranteed to be expand-only, so the hub pauses memory writes (retain, publish, forget purge)
-during the Hindsight migration job and queues them in Oban by `Idempotency-Key`. Recall is served
-from the old pods until the job ends; if recall is unavailable, turns continue without recall
+during the Hindsight migration job and queues them in Oban by `Idempotency-Key`. Permit old
+reads only with proven compatibility; otherwise close recall before migration. When permitted
+by the release barrier, turns continue without recall
 (`memory.recall_skipped`, [08-memory-and-knowledge.md](08-memory-and-knowledge.md#814-failure-modes)).
 
 ### 13.3.3 What users see
 
-- Running turns continue. A turn whose hub pod is replaced resumes through the internal turn API
-  on another pod; the turn token is reissued at the next heartbeat.
-- The UI shows a banner "upgrade in progress" for platform admins only. Users see nothing unless a
-  feature is gated, in which case it appears after step 8.
-- Background work, schedules and job continuations keep running. A background start during the
-  upgrade still passes the background start check of
-  [05-identity-and-security.md](05-identity-and-security.md#56-idpstatus-adapter-and-the-background-start-check).
+- In HA, turns may reconnect through the internal turn API only after admission reopens.
+  Recheck live authority under [§5](05-identity-and-security.md); a heartbeat is not a grant.
+  Do not resume stopped or revoked work. Reconcile uncertain attempts before retry (§13.8).
+- Show admins the upgrade banner and affected users maintenance during single-replica downtime.
+  Keep gated features hidden until step 8.
+- Pause dispatch while fenced or in maintenance. Every new background start, including retries
+  and continuations, passes the [§5.6 check](05-identity-and-security.md#56-idpstatus-adapter-and-the-background-start-check).
 - Agent pods are not restarted by a hub upgrade. The runtime image changes only through runtime
   rollout.
 
@@ -133,7 +136,7 @@ from the old pods until the job ends; if recall is unavailable, turns continue w
 |---|---|---|
 | Preflight fails | install error code from [12-installation.md](12-installation.md#1211-install-error-catalogue) | nothing changes; the release stays on `R−1` |
 | Expand migration exceeds `upgrade.maxLockMs` | migration job lock timeout | the migration is rolled back in its transaction; the upgrade stops with `migration_lock_timeout`; old pods keep serving |
-| New hub pod fails postflight | gate red for the new digest | the candidate may be Ready but never admits traffic; Helm `--atomic` (CLI default) rolls back the release; expand migrations stay, which `R−1` tolerates |
+| New hub pod fails postflight | gate red for the new digest | the candidate may be Ready but never admits traffic; only a compatible plan may use Helm `--atomic`; otherwise stay closed and use §13.4.2 |
 | Data migration batch fails repeatedly | Oban job discarded after `max_attempts` | feature flags stay off; the admin screen shows the batch and error; the operator fixes and resumes, or rolls back (13.4) |
 | Hindsight migration fails | job exit code | keep memory closed and writes queued; reverse a compatible migration or use the coordinated restore of 13.4.2; never roll back one database alone |
 
@@ -152,9 +155,15 @@ cluster stays fenced and read-only; any write to it fails closed.
 
 ### 13.4.1 Application rollback
 
-Rollback of the hub release from `R` to `R−1` is `kumoren rollback` or `helm rollback`. It is
-allowed while the database has no contract migration of `R` applied, which is always the case
-until the upgrade to `R+1`. The previous release runs against the expanded schema because:
+**One release-wide barrier.** Before every upgrade step and any automatic or manual rollback,
+record compatibility of both binaries with hub/Oban schemas, pending jobs, Hindsight,
+Keycloak, snapshot formats, deny history and replay fences. Permit `kumoren rollback`,
+`helm rollback` and `--atomic` only for a proven backward-compatible plan with no applied
+contract change. Otherwise reject automatic rollback **before** migration, require a verified
+coordinated restore point, drain and fence old readers, writers and senders, and persist the
+barrier outside the release. No old binary may resume on failure: fix forward under maintenance
+or use §13.4.2. Test a failed postflight after each irreversible migration, including direct
+Helm: no old reader, traffic or dispatch. In the compatible case:
 
 - `R−1` ignores columns and tables it does not know;
 - new enum values are written only behind feature flags, which rollback turns off first; rows with
@@ -185,9 +194,9 @@ recover with a compatible runner. This is why contract migrations wait for the n
   `config.yaml` read-only at `KUMOREN_HOME=/home/agent/.kumoren` and resume from hub checkpoints,
   never from a restored cache or a different engine.
 - **Gateways and the egress proxy:** Helm rollback of their digests; no state.
-- **Bundled Keycloak:** Keycloak does not support downgrade of its database. Rollback of a Keycloak
-  version means restoring its database from the pre-upgrade backup. Keycloak data is in its own
-  database in the same bundled cluster and is part of the backup (13.6.1).
+- **Bundled Keycloak:** no database downgrade or independent rewind. Apply §13.4.2 and
+  §13.8.2 step 6. Disable a principal after backup: even a valid restored token cannot open
+  access without independent current evidence.
 
 ## 13.5 Secret and key rotation
 
@@ -199,16 +208,16 @@ the external secret operator the company uses.
 
 | Secret | Where it lives | Trigger | Procedure | Effect on users |
 |---|---|---|---|---|
-| Key encryption key (KEK) | company KMS (`vault.kekProvider=kms`) or a Kubernetes `Secret` (`secret`) | yearly, or suspected compromise | add a new KEK id; new rows use it; the Oban job `VaultRewrap` rewraps data keys in batches; remove the old KEK after the job reports zero rows ([05-identity-and-security.md](05-identity-and-security.md#5112-envelope-encryption)) | none. **The old KEK must stay usable for restore as long as any backup within `backup.retention` contains rows wrapped with it** (13.6.5) |
-| Turn token signing key (ES256) | vault | every 30 days; immediately on compromise | publish the new key in JWKS next to the old one; sign with the new key; drop the old key after the longest turn token lifetime. On compromise: `kumoren keys rotate turn-signing --revoke-old` | normal: none. Compromise: running turns get `token_expired` and re-fetch a token |
-| Database passwords | Kubernetes `Secret` (`database.passwordSecret`) | per company policy | create a second role password (PostgreSQL supports one password per role, so rotation uses two login roles, `kumoren_a` and `kumoren_b`, members of one owner role); switch the `Secret`; rolling restart of the hub; drop the old password | none (rolling) |
+| Key encryption key (KEK) | company KMS (`vault.kekProvider=kms`) or a Kubernetes `Secret` (`secret`) | yearly, or suspected compromise | add a new KEK id; new rows use it; the Oban job `VaultRewrap` rewraps data keys in batches; after zero rows retain the old KEK for unwrap only until §13.6.5 permits destruction ([05-identity-and-security.md](05-identity-and-security.md#5112-envelope-encryption)) | none. **The old KEK must stay usable for restore as long as any backup within `backup.retention` contains rows wrapped with it** (13.6.5) |
+| Turn token signing key (ES256) | vault | every 30 days; immediately on compromise | publish the new key in JWKS next to the old one; sign with the new key; drop the old key after the longest §5 turn token lifetime. On compromise do not overlap; journal revocation first (§13.6.6): `kumoren keys rotate turn-signing --revoke-old` | normal: none. Compromise: running turns get `token_expired` and re-fetch a token |
+| Database passwords | Kubernetes `Secret` (`database.passwordSecret`) | per company policy | create a second role password (PostgreSQL supports one password per role, so rotation uses two login roles, `kumoren_a` and `kumoren_b`, members only of the non-owner runtime group (§11.7)); switch the `Secret`; rolling restart of the hub; drop the old password | none (rolling) |
 | Object store identities | separate `objectStore` Secret references (11.8, 12.5) | per company policy or exposure | rotate one identity at a time; repeat policy checks and scoped probes, verify the replacement in its workload before retiring the old key | none; never substitute the serving identity for restore or purge |
 | Backup target keys | `objectStore.backupSecret` in the isolated hub writer only | per company policy | rotate as above; `kumoren backup check` verifies new WAL via independent restore read-back; database pods use mTLS, not storage keys | none; a gap in archiving is detected by `PO-BAK-01` and the WAL age alert |
 | OIDC client secret | Kubernetes `Secret` (`idp.clientSecretRef`) | per company policy | the IdP allows two client secrets during rotation where supported; otherwise update during a short window; web logins in the window fail with `oidc_client_auth_failed` and retry | at most one failed login per user in the window |
 | `IdpStatus` adapter credential | vault | per company policy | update through the admin screen; the hub runs the adapter's status call on a known active principal before saving | none; a failed save keeps the old credential |
 | Model provider keys | model gateway `Secret` | per provider policy | update the `Secret`; the gateway reloads; the probe of API capabilities runs again ([10-models-and-compute.md](10-models-and-compute.md)) | requests in flight finish with the old key |
 | Mattermost bot token, action secret | vault | per company policy; on leak | rotate in Mattermost; update in the vault; the adapter reloads within 1 minute | cards answered from Mattermost during reload fail and can be answered again |
-| Gateway service tokens and mTLS certificates | Kubernetes `Secret`, issued by the chart's internal CA or the company CA | certificate lifetime minus 30 days | issue new certificates; both old and new CA trusted during overlap; restart gateways | none |
+| Gateway service tokens and mTLS certificates | Kubernetes `Secret`, issued by the chart's internal CA or the company CA | certificate lifetime minus 30 days | issue new certificates; both old and new CA trusted during overlap; restart gateways per §11.5; compromise bypasses overlap and fences old clients immediately | none |
 | Pod credentials | issued per wake | every wake | automatic | none |
 | Tool connection refresh tokens | vault | revocation; upstream expiry | user reconnects | user sees "reconnect" on the tool |
 
@@ -248,11 +257,10 @@ retention applies).
 
 The hub and Oban share one database with two schemas. This is binding: an install with a separate
 Oban database is not possible: the values file has no key for a separate queue database, and
-preflight `PF-DB-03` verifies that the hub role owns both schemas `hub` and `oban` in the database
+preflight `PF-DB-03` verifies that the §11.7 non-login owner controls both schemas `hub` and `oban` in the database
 named by `database.url`. Consequences:
 
-- Gleam uses Ecto SQL/Postgrex as its sole hub DB bridge. Parameterized domain SQL and
-  `Oban.insert` execute in the same process inside one `Repo.transaction`. Abort on either error;
+- Use the §11.7 Elixir-owned `Ecto.Multi` for domain writes, outbox and `Oban.insert`;
   approval and resume job restore together. No second queue, async handoff or separate connection;
 - a thin Elixir `Oban.Worker` calls Gleam with `Dynamic` arguments. Decode to a typed `Result`
   before effects. Quarantine invalid input; bound transient retries by attempts and deadline.
@@ -342,9 +350,8 @@ Backups contain wrapped data keys only. A restore is useless without the KEK. Th
 2. **Secret provider.** The KEK `Secret` is not in the cluster backup that Kumoren takes. The
    operator exports it at install with `kumoren keys escrow` into an encrypted file (age or
    OpenPGP recipient chosen by the company) and stores it outside the cluster. The admin screen
-   shows the date of the last escrow and the KEK ids it covers. The installer warns at every
-   upgrade when a KEK id has no escrow record, and refuses activation of a new KEK until an
-   independent escrow record covers it; a missing or stale record blocks the upgrade, not just warns.
+   shows the date of the last escrow and the KEK ids it covers. A missing or stale independent
+   escrow record for any required KEK blocks upgrade and activation of a new KEK.
 3. **Retention of old KEKs.** Stop new encryption on rotation but preserve restore unwrap
    until no live row, retained backup or recoverable WAL chain references the key. Unknown
    inventory blocks disable and destruction. Test two backups spanning rewrap: expire one,
@@ -366,6 +373,17 @@ sequence, digest)` under separate administration from archive writers and restor
 Authenticate the chain from a trusted genesis or sealed checkpoint. A signed but stale head, a
 bucket listing, a local outbox and an intact archived prefix cannot prove the last ACK survived.
 Provision and test these properties before admitting protected traffic; no asynchronous fallback.
+
+Before bootstrap the security owner provisions an installation namespace on an independent
+quorum-backed service, pins genesis and verifier roots out of band and supplies §12.5
+references separately for reads, restriction writes and recovery. Implement over O6a:
+`readHead` (authenticated fresh challenge), `readRange` (contiguous bodies by sequence),
+`append(expectedHead,eventId,bodyDigest,body)` (stable receipt on exact replay; conflict on
+changed body or stale parent), and a serialized admission barrier as below. Acknowledge only
+after durable quorum commit. No serving, restore or archive identity may reset/truncate the
+log or replace pins. PO-HEAD-01 races siblings, drops a commit reply, loses the primary site,
+partitions a minority and replays a signed stale head: one successor, same receipt on retry,
+no stale admission. Require provider failover evidence and a current binding, not just a URL.
 
 - Include **key and certificate revocation** in the same journal: key id or serial, effective time,
   reason and signer. Replay it before publishing JWKS or unsealing; a token signed by a revoked key
@@ -534,35 +552,43 @@ The drill runs automatically on `backup.drill.schedule` (default monthly), befor
 release, after a PostgreSQL major upgrade and after a change of `backup.target`. A platform admin can
 start it on screen 20 (`POST /api/v1/admin/restore-drills`,
 [12-installation.md](12-installation.md#1212-screen-20-install-and-settings)) or with
-`kumoren restore --drill`. The drill restores the newest backup to a target `T` = start time minus
+`kumoren restore --drill`. The drill uses the latest eligible base no later than the historical cut. Restore to `T` = start time minus
 `backup.rpoTarget` / 2 (so it exercises PITR, not only the latest base backup) into
 `backup.drill.namespace`. It runs steps 1–8 of 13.8.2 and then tears the namespace down. It never
 runs step 9.
+Freeze the incident clock and archive inventory at drill start. Exercise **two isolated legs**:
+the requested historical T and, from that inventory only, the latest recoverable cut for RPO.
+Run the same gates at each cut and report separate RTOs. Missing coverage of T fails the drill;
+never substitute a newer cut. Inject WAL newer than T and verify historical rows stay absent
+while the second leg proves the later frontier.
 
-The drill namespace has a `ResourceQuota` sized from the minimal stand, created by the cluster-admin
+The drill namespace has a `ResourceQuota` initially sized from the minimal stand, created by the cluster-admin
 step; the drill runs one hub replica, Hindsight, and a database restored from backup. It starts no
 agent pods. Snapshot archives are read only for verification.
+Before provisioning check measured database, WAL, staging and version sizes against remaining
+quota and time budget for both legs; fail with required capacity rather than truncate the drill.
 
 ### 13.9.2 Verification
 
 | Check | Pass condition |
 |---|---|
 | `DR-DB-01` hub restore | PITR completed to `T`; schemas `hub` and `oban` at the migration version recorded at `T` |
-| `DR-DB-02` restore point | restore to the newest archived LSN; measured RPO is `T_incident` minus the time of the last restorable commit. A fresh heartbeat alone is not proof of zero loss |
+| `DR-DB-02` restore point | validate timeline and actual stop LSN for each leg (§13.9.1); compute RPO only by §13.10, never from a heartbeat |
 | `DR-HS-01` Hindsight point | verify §13.6.3 inventories and tombstones at `T` plus current denies; split additionally proves contiguous prefix, exact tail coverage and replay convergence |
 | `DR-JR-01` deletion replay | verify complete coverage through the protected head; forgotten items and descendants absent from delivery; check 20 examples (all if fewer) across recall, search and knowledge APIs, and all versions and markers for purged object keys in isolation |
 | `DR-JR-02` revocation replay | verify all effective restrictions through the current head; for revoked samples no active grants, runnable work or resumable checkpoints |
 | `DR-ID-01` identity re-check | every principal with an offline grant or a schedule has a status check result; `disabled`/`not_found` principals revoked |
-| `DR-KEY-01` KEK access | one data key unwrapped per KEK id referenced by the restored database |
+| `DR-KEY-01` KEK access | §13.6.5 inventory across all retained bases and WAL; unwrap a sample per referenced KEK, including keys absent at T; hide an older key and require failure |
 | `DR-KEY-02` signing key | a turn token signed with the restored signing key verifies against the restored JWKS |
 | `DR-RD-01` reads | isolated synthetic principals and local authority fixtures exercise agent, conversation, approval, audit, registry, page and memory reads; allowed fixtures return expected values, denied or live-dependent ones disclose nothing; no break-glass bypass |
-| `DR-RD-02` snapshots | for 20 sample non-erased agents, the head manifest exists in the object store and both archive digests match; recover a deliberately overwritten fixture by old version ID; verify signed mixed-ACL views in the hub without starting pods |
-| `DR-RD-03` Git | the newest Git bundle verifies (`git bundle verify`) and its head commit matches the governed pages version at `T` or earlier |
+| `DR-RD-02` snapshots | for up to 20 non-erased agents (all if fewer; record empty sample at zero and still test fixtures), the head manifest exists in the object store and both archive digests match; recover a deliberately overwritten fixture by old version ID; verify signed mixed-ACL views in the hub without starting pods |
+| `DR-RD-03` Git | the newest eligible Git bundle at or before T (ignore a newer export and test this case) verifies (`git bundle verify`) and its head commit matches the governed pages version at `T` or earlier; if no bundle existed yet, rebuild from the recovered permitted rows and compare the export; a missing expected bundle is a backup failure |
 | `DR-Q-01` queues | Oban schemas readable; job counts by state and queue reported; no job executed (all queues paused); hub schedule definitions present |
 | `DR-Q-02` replay barrier | report pending outbox, `needs_review`, `needs_human`, missing-row holds, earliest ages, spending holds, source coverage and stop/ticket decisions; no uncertain send runnable or spent approval reactivated |
 | `DR-OUT-01` no real sends | egress proxy and NetworkPolicy counters show zero connections to Mattermost, MCP upstreams, model endpoints and any host outside the allow list; the `record` table lists what would have been sent |
 | `DR-RTO-01` time | measure through completion of all verification gates, not just first successful read; separately report remaining blocked scopes |
 
+First prove counters detect a labelled blocked probe to an isolated sink. Exclude only that control from DR-OUT-01; missing telemetry fails.
 A failed check fails the drill. The report (`GET /api/v1/admin/restore-drills/{drill_id}/report`) is
 JSON plus a printable HTML rendering, stored in `backup.target/drills/`. It lists each check, its
 evidence, measured RPO and RTO against targets, recovery cut, protected head proof, lost window,
@@ -579,10 +605,13 @@ date of the last successful drill. An alert fires when no drill has passed withi
 | `restoring` | databases staged at the selected cut or eligible base | `replaying` or `failed` |
 | `replaying` | journal replay and identity re-check | `verifying` or `failed` |
 | `verifying` | checks of 13.9.2 | `passed` or `failed` |
-| `passed` / `failed` | report written | `torn_down` |
+| `passed` / `failed` | provisional report written | `teardown_pending` |
+| `teardown_pending` | keep isolated; retry idempotent deletion, alert operator on first failure and retain lock | `torn_down` only after verified cleanup |
 | `torn_down` | namespace objects deleted, restored volumes released | final |
 
 Only one drill runs at a time. A second request returns `409 conflict` with the running `drill_id`.
+Deny volume deletion and restart the controller: no green report or reuse until all copies,
+credentials and volumes are gone. Resume by drill ID; never unlock by timeout alone.
 
 ## 13.10 RPO and RTO
 
@@ -590,8 +619,9 @@ Only one drill runs at a time. A second request returns `409 conflict` with the 
 
 - **RPO** is the largest window of committed changes that a restore to the newest possible point
   can lose. It is measured as `T_incident − T_restored`, where `T_restored` is the commit time of
-  the newest restorable WAL record and `T_incident` is the time the primary stopped (in a drill:
-  the requested target `T`). A fresh `backup_heartbeat` row is not a substitute for the WAL frontier.
+  the latest verified recoverable commit at or before the incident. In a drill the incident is
+  **drill start**, not historical T (§13.9.1). Exclude later uploads. Missing evidence or
+  inconsistent clocks fail measurement; never report negative loss or substitute a heartbeat.
 - **RTO** is the time from the decision to restore to the moment the verification of 13.9.2 has
   passed and traffic can be opened. It excludes the time to decide and the time to obtain missing
   company secrets; the report states both separately if they occurred.
@@ -624,14 +654,14 @@ catalogue of [12-installation.md](12-installation.md#1211-install-error-catalogu
 |---|---|---|
 | Users cannot log in | login error rate; `oidc_*` errors; preflight `PF-IDP-*` on demand | run `kumoren preflight --only idp`; check issuer, CA and client secret; if the bundled Keycloak is used, check its pod and database; do not disable OIDC checks |
 | `IdpStatus` errors, background work deferred | `background.deferred` count; adapter error rate | background starts defer up to `background.idpDeferMax`, then fail; check the adapter credential and IdP reachability; never switch to "allow on error" |
-| Hub leader flapping | leader changes per hour; epoch increments | inspect direct connectivity and stale transactions; fence old senders, reconcile admitted claims under §4.14; epoch alone cannot retract them |
+| Hub leader flapping | leader changes per hour; epoch increments | verify §4.11.2 backend idle limits, lock release and local lease expiry even with TCP open; inspect stale transactions; fence old senders, reconcile admitted claims under §4.14; epoch alone cannot retract them |
 | Database primary lost | readiness red; CloudNativePG failover event or external DB alert | verify fencing, deny head and lossless promotion before resuming; possible loss requires 13.8, including the replay barrier |
 | Database disk full | disk usage alert; write errors | extend the volume; check WAL archiving (a failing archive keeps WAL locally); fix `backup.target` access |
 | WAL archiving stopped | WAL age alert > `backup.walArchiveTimeoutSeconds` × 2; `PO-BAK-01` | fix backup target credentials or network; RPO is growing; record the gap in the incident log |
 | Oban queue grows, jobs not running | queue depth and job age alerts | check paused queues (after a drill or restore), leader health, executor errors; do not delete jobs; resume queues in the order of 13.8.2 |
 | Agent pods do not wake | wake failure rate; pods stuck in `waking` | run postflight `PO-STOR-01` and `PO-RTC-01`, and preflight `PF-K8S-04`; check node pool, RuntimeClass and quota (`storage_class_unusable`, `quota_insufficient`) |
 | Snapshot save failures | `save_failed` count; object store errors | check object store credentials and capacity; affected agents stay awake until saved or show unsaved state ([06-hermes-lifecycle.md](06-hermes-lifecycle.md#664-unsaved-state)) |
-| Hindsight down | recall timeouts; `memory_unavailable` | skip recall, queue retain, enforce tombstones; restart or use 13.8 |
+| Hindsight down | recall timeouts; `memory_unavailable` | skip recall, queue retain, allow logical forget only with the §13.6.6 deny gate, enforce tombstones before resuming recall; restart or use 13.8 |
 | Model endpoint failing | gateway error rate per endpoint | no silent fallback; users see the error and may pick another allowed model; operator disables or fixes the endpoint |
 | Duplicate outbound messages | duplicate reports or key collisions | stop senders, preserve receipts and apply 13.8.3; fixing the cause does not resolve earlier effects |
 | Suspected credential leak | security report; unusual audit pattern | rotate per 13.5 first; filter audit by key id; revoke affected grants and principals |
@@ -662,7 +692,7 @@ Each incident is recorded in the audit stream with start, end, actions and the r
    the `record` table lists the messages that would have been sent.
 9. Each drill reports measured RPO and RTO; screen 20 shows them next to the targets.
 10. Upgrade from `R−1` repeats every preflight and postflight check; rollback to `R−1` works without
-    a restore while no contract migration of `R` is applied.
+    a restore only under the §13.4.1 compatibility barrier.
 11. Every rotation in 13.5 completes without downtime of the hub, and old material is removed only
     after the new material is verified.
 12. Each runbook row is exercised at least once before v1 in a game day on the HA stand.

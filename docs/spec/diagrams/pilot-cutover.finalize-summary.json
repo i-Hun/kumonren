@@ -7,13 +7,13 @@
   "quality": "showcase",
   "specification": {
     "path": "pilot-cutover.archify.json",
-    "sha256": "34a10b6742581e952afbe5c0490ea25982b93f7eb150f7da5f2b793bfb63dc9c",
-    "bytes": 4643
+    "sha256": "6de680a6d2c00782736f998f0689a333ccfc8a1108df7c8ea9b9bc78a84da410",
+    "bytes": 5795
   },
   "artifact": {
     "path": "pilot-cutover.html",
-    "sha256": "d1af528dc443e7fedcab98029ea22a0733a39d13a4ec237a5909160599f0455a",
-    "bytes": 956033
+    "sha256": "92273eab25d5e78c7a713186985af3c9ce9b15cf2f37ed3831c999eaf26724af",
+    "bytes": 961535
   },
   "gates": {
     "validate": "pass",
@@ -46,7 +46,7 @@
     "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
   },
   "visualReview": "not-requested",
-  "durationMs": 4668,
+  "durationMs": 5036,
   "browserCheck": {
     "requested": true,
     "ran": true

@@ -29,37 +29,19 @@ reference.
 
 ## Decision
 
-1. **Mediated, synchronous call.** An agent calls another agent only through the hub, with the
-   `ask_agent` tool. The caller's turn pauses at a `pending_call` checkpoint and receives exactly
-   one outcome (answer, denial, failure, cancellation, expiry, `target_busy`) as the tool result in
-   a continuation turn. There is no callback or later message from the target.
-2. **Targets.** Only team and service agents. Personal agents are never targets.
-3. **Depth and cycles.** Root depth 0; at most two edges (A→B→C). An agent may appear only once
-   in a chain. One outstanding call per caller turn (no fan-out in v1). These are constants.
-4. **Rights.** For hop *k*: R_k = U_now ∩ R_{k−1} ∩ T_k over four dimensions — tools with scopes
-   (stricter approval mode wins), data rows (resource selectors enforced by the MCP gateway),
-   memory banks and operations (plus a fresh `ta:` scope for the call), and the answer audience.
-   Omission defaults to the original caller before intersection. Empty means nobody, including
-   on return: no content or attachments in thread, web or DM. Verify recipients again at delivery.
-   U_now is re-read at hop start and at every heartbeat. A team credential is used only through the
-   narrowed selector; a tool that cannot be narrowed is removed, and if the target marks it
-   required the call is denied with `narrowing_impossible`. Approvals inside a hop are addressed to
-   the original human caller and show the chain. Nonhuman roots cannot supply human consent; deny when required. No allowed common model → `model_not_allowed`.
-5. **Tokens and inheritance.** Each hop gets its own turn token (`sub` = target, `act` = original
-   caller, `kch` = chain id, call id, depth, payer); gateways reject depth > 2. Taint, deadline
-   (child ≤ parent − 10 s; default 5 min; maximum 15 min), cancellation and the total budget are
-   inherited.
-6. **Payer.** Every reservation and settlement in the chain is charged to root accounts (§10.7: human and team, or sponsoring team for service/team grants).
-   Target membership creates no additional debit; the target's `max_cost_per_call` caps the call.
-7. **Bounded waiting.** A busy target has a bounded queue (default 4 calls, 30 s wait, never beyond
-   the deadline); overflow or timeout returns `target_busy` (`429`, not retried automatically).
-8. **No life after the call.** When the outcome is delivered the hub cancels anything the target
-   left pending for the call: checkpoints, jobs, background processes. A target cannot schedule
-   work, write the caller's `u:` bank, write `t:` directly, or post to a messenger.
-9. **Audit.** Events `call.requested`, `call.denied` (with rule and reason), `call.started` (with
-   the narrowed rights), and `call.answered` / `failed` / `cancelled` / `expired` (with duration,
-   reserved and settled cost, actual model and route per model call, approvals, artifacts), keyed
-   by `chain_id`, `parent_call_id` and `call_id`. Denials are audited even when no call row exists.
+1. **One synchronous edge.** `ask_agent` pauses its caller and targets only a team or service
+   agent. [§7.4](../spec/07-team-agents-and-tasks.md#74-synchronous-delegation-closes-b02)
+   defines call identity, bounded waiting, outcomes and recovery. The depth and cycle check
+   follows the active path, not completed siblings. Retry preserves the call; another deliberate
+   question gets a new call and a fresh [§8.5](../spec/08-memory-and-knowledge.md) context.
+2. **No ambient authority.** Narrow rights at each hop, including service credentials and
+   delivery audience; never replace the root principal with the target owner. Children consume
+   sublimits of the [§10.7](../spec/10-models-and-compute.md) root reservation, not fresh holds.
+   [§5](../spec/05-identity-and-security.md) governs approvals. Audit every outcome (§7.5).
+3. **No asynchronous escape.** Clarification can be an answer, never a callback. A delegated
+   target cannot leave work behind, even through an equivalent tool. [BOARD](0017-task-workspace.md)
+   is a separate exchange under independent authority, not a continuation. An unresolved effect
+   blocks replay; losing the target is not proof of failure at the receiver.
 
 ## Rejected alternatives
 
@@ -68,7 +50,7 @@ reference.
 - **Target acts with its own credentials and budget (service-account model).** The payer changes
   silently and the target's team credential widens the caller's access — the exact failure the
   review found.
-- **Asynchronous messages between agents (mailboxes, subscriptions).** Allows background work
+- **Asynchronous delegated execution (mailboxes, subscriptions).** Allows background work
   after the call ends, unbounded chains and late answers into conversations whose rights changed.
 - **Unbounded or configurable depth.** Rights analysis, cost bounds and audit views grow with
   depth; two edges cover the pilot cases (personal agent → team agent → service agent).
@@ -87,7 +69,7 @@ reference.
 - Users see one more screen (delegation chain) and one more approval context (approvals from a
   hop of a chain).
 - Delegated hops cannot use long compute jobs beyond the call deadline; such work belongs on the
-  task board as an assigned task, not in a call.
+  task board only outside a delegated hop.
 
 ## Verification
 

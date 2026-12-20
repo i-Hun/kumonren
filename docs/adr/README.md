@@ -20,10 +20,10 @@ Short records of key decisions. Format: context, decision, rejected alternatives
 | [0014](0014-agent-runtime-hermes-python.md) | Kumoren Engine — one native Gleam agent loop from v1 |
 | [0015](0015-reference-platforms.md) | Architecture template: Coder and JupyterHub, GitLab Runner, Databricks plane split |
 | [0016](0016-registry-in-hub-postgres.md) | Registry of skills, MCP servers and agent profiles in the hub, modelled on Nacos |
-| [0017](0017-task-workspace.md) | Task workspace for people and agents as a hub module |
+| [0017](0017-task-workspace.md) | Inter-agent Team board and separate per-agent Planner |
 | [0018](0018-hub-and-ui-elixir-liveview.md) | Gleam hub, Wisp/Mist, Oban OSS and one PostgreSQL bridge |
 | [0019](0019-review-items-and-v1-guards.md) | External review: v1 scope cuts, guards, stateless chat agent rejected |
-| [0020](0020-memory-layer.md) | Memory as a separate layer: levels, carriers, governed promotion |
+| [0020](0020-memory-layer.md) | Replaceable memory and platform Knowledge Layer |
 | [0021](0021-fully-open-source.md) | Fully open source: no enterprise edition, no vendor dependencies |
 | [0022](0022-background-start-check-and-revocation.md) | Background start check and revocation |
 | [0023](0023-synchronous-delegation-v1.md) | Synchronous delegation to team and service agents in v1 |

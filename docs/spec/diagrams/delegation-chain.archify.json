@@ -71,7 +71,7 @@
    "type": "external",
    "label": "User U",
    "sublabel": "rights R(U), payer",
-   "tag": "IdP status checked"
+   "tag": "IdP check · root payer"
   },
   {
    "id": "pa",
@@ -87,7 +87,7 @@
    "lane": "hub",
    "col": 1,
    "type": "security",
-   "label": "Check + hold 1",
+   "label": "Check + sublimit 1",
    "sublabel": "R(U) ∩ R(A) ∩ R(B)",
    "tag": "rows, tools, memory, audience"
   },
@@ -104,7 +104,7 @@
    "lane": "hub",
    "col": 3,
    "type": "security",
-   "label": "Check + hold 2",
+   "label": "Check + sublimit 2",
    "sublabel": "R(U) ∩ R1 ∩ R(C)",
    "tag": "return within R2 only"
   },
@@ -115,7 +115,7 @@
    "type": "backend",
    "label": "Service agent C",
    "sublabel": "depth 2, max depth",
-   "tag": "service key never widens"
+   "tag": "no wider rights"
   },
   {
    "id": "quota",
@@ -123,7 +123,8 @@
    "col": 4,
    "type": "database",
    "label": "Quota + audit",
-   "sublabel": "charged to U; chain, parent, call ids"
+   "sublabel": "U: model + compute",
+   "tag": "one root reservation"
   },
   {
    "id": "d3",
@@ -148,6 +149,14 @@
    "type": "security",
    "label": "Cannot narrow",
    "sublabel": "deny, never widen"
+  },
+  {
+   "id": "revoked",
+   "lane": "deny",
+   "col": 2,
+   "type": "security",
+   "label": "Cancel chain",
+   "sublabel": "no return or resume"
   }
  ],
  "edges": [
@@ -214,9 +223,17 @@
    "id": "e-bill",
    "from": "hop2",
    "to": "quota",
-   "label": "audit",
+   "label": "log",
    "variant": "dashed",
    "role": "async"
+  },
+  {
+   "id": "e-revoke",
+   "from": "ta",
+   "to": "revoked",
+   "label": "revoked",
+   "variant": "security",
+   "role": "error"
   }
  ],
  "cards": [
@@ -233,9 +250,18 @@
    "dot": "amber",
    "title": "Limits",
    "items": [
-    "Synchronous call through the hub, team or service targets only",
-    "Max 2 edges; one agent at most once per chain; busy target gets target_busy",
-    "Both hops reserve before dispatch; one model + compute cap for U"
+    "Hub calls team or service agents only. No cycles or third edge",
+    "Full queue or wait expiry: target_busy",
+    "Revocation cancels the chain. No result or resume for revoked callers"
+   ]
+  },
+  {
+   "dot": "cyan",
+   "title": "One reservation for U",
+   "items": [
+    "Before dispatch, atomically allocate from free parent funds up to the target cap",
+    "Never reserve again or debit B or C. Reject insufficient funds",
+    "Audit chain, parent and call IDs. Bound child deadlines by the parent deadline minus 10 s"
    ]
   }
  ]

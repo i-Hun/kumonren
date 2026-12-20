@@ -74,10 +74,10 @@
         <div>MCP gateway</div><div><span class="badge b-ok">ready</span> 1.4.1 · 2/2</div>
         <div>Oban OSS</div><div><span class="badge b-ok">ready</span> queues empty · leader only</div>
         <div>Database</div><div><span class="badge b-ok">ready</span> 16.3 · pgvector 0.7.0</div>
-        <div>Hindsight</div><div><span class="badge b-ok">ready</span> separate database</div>
+        <div>Hindsight</div><div><span class="badge b-ok">ready</span> separate database · Hindsight migrations, not hub DDL</div>
         <div>Object store</div><div><span class="badge b-ok">reachable</span> versioning on</div>
       </div>
-      <div class="note">Release 1.4.0 · chart 1.4.0 · runtime image 1.3.5.</div>
+      <div class="note">Release 1.4.0 · chart 1.4.0 · runtime image 1.3.5 · component pins verified against compatibility.yaml, not the chart number.</div>
     </div>
   </div>
   <div class="grid g21" style="margin-top:16px">
@@ -89,8 +89,9 @@
         <tr><td class="mono">backup.schedule</td><td class="mono">WAL archive continuous · drill 0 2 * * *</td><td class="mono">values.yaml</td></tr>
         <tr><td class="mono">session.idleMinutes</td><td>30 min</td><td class="mono">values.yaml</td></tr>
         <tr><td class="mono">session.absoluteHours</td><td>10 h</td><td class="mono">values.yaml</td></tr>
-        <tr><td class="mono">background.enabled</td><td>true</td><td class="mono">values.yaml · disabled after a failed IdP test</td></tr>
-        <tr><td class="mono">idp.status.adapter</td><td class="mono">oidc_refresh · cache 60s</td><td class="mono">hub effective</td></tr>
+        <tr><td class="mono">background.enabled</td><td>true</td><td class="mono">values.yaml · requested only</td></tr>
+        <tr><td class="mono">background.enabled</td><td>false</td><td>hub effective · blocked pending successful IdP test</td></tr>
+        <tr><td class="mono">idp.status.adapter</td><td class="mono">oidc_refresh · disable test failed</td><td class="mono">hub effective</td></tr>
         <tr><td class="mono">telemetry.outbound</td><td>false</td><td class="mono">values.yaml</td></tr>
         <tr><td class="mono">updateChecks.enabled</td><td>false</td><td class="mono">values.yaml</td></tr>
         <tr><td class="mono">runtime.images.global</td><td class="mono">Kumoren Engine 1.3.5 · sha256:3a51…</td><td class="mono">chart seed · values.yaml</td></tr>
@@ -119,7 +120,7 @@
     <div class="card"><b>Empty</b>Install not started — run preflight to see checks.</div>
     <div class="card"><b>Denied</b>403 — <span class="mono">platform.manage</span> required. No cluster-admin prompt.</div>
     <div class="card"><b>Error</b><span class="mono">tls_untrusted</span> · chat.example.co · Example CA; install paused before release workloads.</div>
-    <div class="card"><b>Recovery</b>CA added at 09:58 and preflight passed; install resumed from the same step.</div>
+    <div class="card"><b>Recovery</b>CA added at 09:58 and preflight passed; background still blocked until the IdP test passes.</div>
   </div>
 </main>
 </div>

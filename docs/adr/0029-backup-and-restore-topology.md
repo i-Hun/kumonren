@@ -49,10 +49,12 @@ immutable objects.
    Synchronously publish every restriction, including forget before purge, with its protected
    monotonic head before ACK (§13.6.6). An archive segment is a copy, not the authority. A
    missing, stale or unprovable head blocks use. This boundary must survive primary cluster loss.
+   Provision and test the provider per §13.6.6; deny serving identities archive mutation
+   and authority administration. Losing the primary site must not lose a restriction ACK.
 4. **Keys.** Backups contain wrapped data keys only. With a KMS, the restore identity needs a
    separate `unwrap` grant from the company's key administrator. With a `Secret` KEK, the operator
    escrows it outside the cluster (`kumoren keys escrow`). A KEK must not be destroyed while a
-   backup within retention references it.
+   live row, retained backup or recoverable WAL chain references it (§13.6.5).
 5. **Retention is `backup.retention`**, required, no default. It applies to WAL, base backups,
    non-current object versions, Git bundles and journal segments. The deletion and revocation logs
    are kept at least as long as the oldest backup. Shortening retention does not delete existing
@@ -68,8 +70,8 @@ immutable objects.
    monthly), before every major release, after a PostgreSQL major upgrade and after a change of
    backup target.
 8. **RPO and RTO are measured.** Targets are settings (`backup.rpoTarget` 15 min,
-   `backup.rtoTarget` 4 h by default). Each drill measures RPO from a heartbeat row written every
-   minute and RTO through all verification gates; report unresolved restrictions separately.
+   `backup.rtoTarget` 4 h by default). Apply §13.9–10: historical PITR is distinct from
+   latest-cut RPO; neither a heartbeat nor an archive listing proves recovery.
 9. **Only the hub is an S3 client.** Separate identities by operation. Scope bucket actions to
    the installation bucket, restrict listings by prefix and object actions by key. Never pass
    S3 keys or signed S3 URLs to agent pods, jobs, browsers or installer clients.

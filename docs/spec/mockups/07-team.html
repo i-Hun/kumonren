@@ -52,10 +52,10 @@
         <tr><td><span class="avatar">DN</span>Dara Novak</td><td class="mono">kumoren-ml-platform</td><td>steward</td></tr>
         <tr><td><span class="avatar">CL</span>Chen Li</td><td class="mono">kumoren-ml-platform</td><td>team admin</td></tr>
       </table>
-      <div class="note">The IdP group sets membership; a team admin assigns roles and the single steward.</div>
+      <div class="note">Group mappings and authorized team assignments set team roles. Platform admin, security auditor and break-glass approver are separate platform assignments.</div>
       <label>Steward (exactly one)</label>
       <select><option>Dara Novak</option></select>
-      <div class="note">The steward approves team memory and managed grants; proposals made by the steward go to the team admin (self-approval is forbidden).</div>
+      <div class="note">The hub routes review to an eligible non-author, including a substitute for the steward’s own proposals.</div>
     </div>
     <div class="card">
       <h2>Agent profile</h2>
@@ -71,10 +71,11 @@
       <label>Tool policy</label>
       <table>
         <tr><th>Tool</th><th>Scope</th><th>Approval</th></tr>
-        <tr><td class="mono">mcp.gitlab.*</td><td>read_api</td><td><span class="badge b-ok">none</span></td></tr>
+        <tr><td class="mono">mcp.gitlab.list_merge_requests</td><td>read_api</td><td><span class="badge b-ok">none</span></td></tr>
+        <tr><td class="mono">mcp.catalog.read</td><td>MLP</td><td>none</td></tr>
         <tr><td class="mono">mcp.jira.read</td><td>project MLP</td><td><span class="badge b-ok">none</span></td></tr>
         <tr><td class="mono">terminal</td><td>disabled for team agents</td><td><span class="badge">not available</span></td></tr>
-        <tr><td class="mono">mcp.sql.execute_write</td><td>dbt_prod</td><td><span class="badge b-warn">human, once</span></td></tr>
+        <tr><td class="mono">mcp.sql.execute_write</td><td>dbt_prod</td><td><span class="badge b-warn">human, once only · no grant override</span></td></tr>
       </table>
       <label>Data scopes</label>
       <div class="inline">
@@ -84,10 +85,10 @@
       </div>
       <label>Delegation policy</label>
       <div class="inline">
-        <span class="chip">callers: team members</span>
-        <span class="chip mono">data-catalog</span>
+        <span class="chip">inbound: team members via their personal agents</span>
+        <span class="chip mono">outbound: data-catalog if active</span>
         <span class="chip">max depth 2</span>
-        <span class="chip">no personal agents</span>
+        <span class="chip">no personal targets</span>
       </div>
       <label>Monthly budget</label>
       <div class="grid g3">
@@ -95,7 +96,7 @@
         <div><label>Hard limit</label><input value="$400"></div>
         <div><label>Alert at</label><input value="80% of soft · $256"></div>
       </div>
-      <div class="note">Soft limit alerts the owners at 80% of soft ($256 of $320); hard limit stops new model calls at $400. Running turns keep their existing hold.</div>
+      <div class="note">Soft limit alerts the owners at 80% of soft ($256 of $320); hard limit blocks new admissions at $400. Running turns keep their existing hold.</div>
       <div class="inline" style="margin-top:12px">
         <a class="btn primary" href="#">Save changes</a>
         <a class="btn" href="#">Discard</a>

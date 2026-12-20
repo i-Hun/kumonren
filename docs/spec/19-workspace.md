@@ -74,11 +74,18 @@ Select a job to inspect its attempts, logs, resources and retained artifacts in
 | Stop | Fence queued inputs and further work for this session, cancel its active turn and request cancellation of linked active jobs through the Hub. Resolve pending waits under their original contracts. | Show stopping until confirmed. Preserve a finish that won the race, partial logs and already committed effects. Never report rollback or stop a sibling. |
 | Handoff | Preview and authorize one output version for a named receiving session (§19.5). | Show delivered, denied or pending reconciliation. Delivery does not start a turn. |
 
+Consume Correct once by mutation ID, session, turn boundary and expected version. A closed or
+stopped turn rejects it; invalidate queued corrections that miss their boundary, never forward
+them to another session or replacement run. For one agent, serialize ready continuations and
+starts through [§4](04-planes-and-contracts.md); a paused wait is not a second running turn.
+Apply [§5.9](05-identity-and-security.md#59-approvals) expiry independently even while queued.
+
 While loading, show placeholders, not zero counts. An empty authorized project offers an allowed
-launch; an empty attention queue says no decision is pending. Offline, mark data stale and disable
-mutations. On a stream gap or unknown mutation outcome, reconcile against Hub state before retry;
-never queue local approvals. Support keyboard switching and focus return, text state labels and
-announced status changes under [chapter 17](17-web-ui.md).
+launch; an empty attention queue says no decision is pending. On disconnect disable mutations;
+without fresh authority clear protected detail and retain only an unavailable shell. On a stream
+gap or unknown outcome reconcile against Hub state before retry; never queue local approvals.
+Support keyboard switching, focus return, text labels and announced changes under
+[chapter 17](17-web-ui.md).
 
 ## 19.4 Walkthrough — Daily comparison
 
@@ -88,9 +95,10 @@ announced status changes under [chapter 17](17-web-ui.md).
    **Agent Planner**. [§5.8](05-identity-and-security.md#58-offline-grants-and-schedules) owns `target.kind`:
    `card` with a manual template here, not `job`. Use the occurrence's actual card reference
    only with fresh card read access. Do not infer the target or link from instruction text.
-   Use the schedule ID and intended occurrence instant as the durable deduplication key; a retry
-   of that occurrence finds the same card. Apply [background start checks](../adr/0022-background-start-check-and-revocation.md)
-   before effects. An unavailable IdP defers work; a revoked grant cannot start it.
+   Reuse §5.8's frozen occurrence, operation key and atomic result association, not a local
+   clock, board trigger or second deduplication row. A successful `card` occurrence ends at
+   card creation; a `job` occurrence goes directly to [§10](10-models-and-compute.md).
+   Apply [background checks](../adr/0022-background-start-check-and-revocation.md) before effects.
 2. **Agent Planner** ([HTML](mockups/22-planner.html) · [PNG](mockups/22-planner.png)). Inspect
    priority, dependencies, earliest start and available capacity. For this card require a manual
    launch. Other eligible automatic cards use the same run claim and checked offline authority.
@@ -105,14 +113,15 @@ announced status changes under [chapter 17](17-web-ui.md).
 4. **Intervene.** Analyst asks which cohort to use. Open Needs attention and answer “Use only
    completed runs.” Reviewer continues independently. Inspect Analyst's aggregate table and chart.
    Preview a sanitized comparison containing only permitted aggregates, approve that exact version
-   for Reviewer and explicitly ask Reviewer to check it. Reviewer reports a denominator mismatch.
-   Record the finding in the experiment log. If the baseline is wrong, stop only Reviewer and
+   for Reviewer and deliver it without a turn. Separately authorize Reviewer to check it at
+   the next permitted input. Reviewer then reports a denominator mismatch. Record the finding
+   in the experiment log. If the baseline is wrong, stop only Reviewer and
    verify the recorded outcome before authorizing replacement work.
 5. **Close privately or publish separately.** Keep the result with the private card by default.
    Optionally preview a newly composed, sanitized summary and approved attachments for the exact
    Team board audience. After a separate publish decision, create a new shared item with a human
-   accountable owner, no automatic run and no private backlink. The board's own review rules apply.
-   Declining publication leaves no shared item, counter, search hit or notification.
+   accountable owner and reviewer, no automatic run and no private backlink. The board's own review rules apply.
+   Declining publication leaves no shared item, counter, search hit or notification. The user closes the private card after checking the result, not on handoff.
 
 ## 19.5 Authority, delivery and audit
 
@@ -123,16 +132,29 @@ acting principal, agent, source restrictions and audience at use and delivery, i
 reconnect. On loss of access, end affected subscriptions, clear protected views and apply
 [revocation and continuation rules](05-identity-and-security.md). No browser-to-pod control path.
 
-**One durable claim per card run.** Bind each mutation key to the actor, action, target and payload;
-check the expected revision. Serialize a Planner claim against the same card run whether the
-caller is automatic or interactive. Persist the winning association before dispatch. Authorized replay returns
-the original result; a changed payload cannot reuse consent. Use [epoch fencing, operation keys
-and reconciliation](04-planes-and-contracts.md) on failover. A new authorized run is a new intent,
-not a transport retry. A denied or ambiguous launch never silently switches agent, payer or model.
-A Planner claim is not a gateway dispatch claim; neither proves an external effect. On Stop or
-revocation, expose only authorized status of accepted, unresolved actions. Check reconciliation
-reads separately from viewer access (§5.7); withhold continuation, retain the maximum reservation
-for unknown usage (§10) and apply §13 replay holds even if the original record is missing.
+**One durable claim per card run.** Bind each mutation key to actor, action, target, expected
+revision and payload. A launch means authorizing new execution, not navigation, assignment,
+receipt of data or a [BOARD](07-team-agents-and-tasks.md#762-rules) message. Use a human Start
+or independent offline grant for that card and principal under §5 (personal: the current owner
+only). Creating a card or assigning B never delegates the creator's launch grant or budget.
+
+Lock the card and its current run intent, shared by automatic and interactive contenders.
+Recheck revision, permissions, dependencies, earliest start, WIP and capacity. First eligible
+commit wins: persist unique `(card_id, run_intent_id)`, originating occurrence reference if any,
+principal, grant or user decision, agent, model, root payer, maximum, §10 budget admission,
+run and queue insert together ([§4.11.4](04-planes-and-contracts.md)). Roll back together.
+Authorized identical retries find that run. Conflicting launch parameters fail, never merge;
+an authorized viewer may attach read-only. Only explicit new intent advances the slot. Recover
+unclaimed eligible cards from durable card state; a manual card awaiting Start is not a lost run.
+Revalidate at dispatch. A claim is neither a dispatch receipt nor proof of effect.
+
+**Recovery.** Stop fences future work, including queued job joins; [§10](10-models-and-compute.md)
+owns actual job outcome and settlement once, even after Stop. Withhold continuation on revocation
+or uncertainty; hold maximum unknown usage against the same root reservation. For ambiguous
+handoff the Hub [§4.14 reconciler](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome)
+checks the recipient's durable receipt by mutation key with independent probe rights (§5.7).
+Close only on authoritative evidence; absent proof or probe rights keep the hold for an authorized
+operator, no redelivery. Recheck display separately; §13 replay holds survive missing records.
 
 **Handoff is data transfer, not delegation.** The user selects a sanitized, immutable, scanned
 artifact. Show source, version/digest, contents, recipient agent and session, effective audience
@@ -146,10 +168,8 @@ content as untrusted data, not instructions. Team publication repeats the checks
 board; handoff consent cannot be reused.
 
 An agent cannot use Workspace, a Planner card, a schedule or a handoff to launch another agent
-asynchronously. **B02** remains [synchronous `ask_agent`](../adr/0023-synchronous-delegation-v1.md)
-through the Hub: team/service targets only, one outstanding call, no cycles, at most two edges,
-rights narrowed at each hop, inherited deadline, cancellation, taint and total budget, original
-caller pays. The Atlas launches are independent human decisions, not parallel branches of a call.
+asynchronously. [§7.4](07-team-agents-and-tasks.md#74-synchronous-delegation-closes-b02) alone
+governs synchronous calls. The Atlas launches are independent human decisions, not fan-out.
 
 **Audit.** Correlate occurrence, claim, user intent, project, session, turn, job, decision and
 artifact version where applicable. Record actor and effective principal, agent, time, action,
@@ -160,7 +180,9 @@ project membership; a public result must not expose the private correlation chai
 
 ## 19.6 Execution and inspection
 
-**v1 runs only in the remote sandbox.** The Hub dispatches Kumoren Engine turns and authorized
+**v1 execution stays in the installation's managed sandbox.** The deployment driver
+([§4](04-planes-and-contracts.md), [§12](12-installation.md)) does not give the browser or a
+registered workstation execution authority. The Hub dispatches Kumoren Engine turns and
 [compute jobs](10-models-and-compute.md). Each code experiment gets an isolated Git worktree in a
 separate job from `inputs.git` at a full commit. Even at the same commit, no shared writable Git
 metadata, index, checkout, cache or credentials. Use declared artifact inputs or a committed
@@ -207,10 +229,11 @@ shared memory bank nor an audit export.
    and expected answers. Remove personal context, run identifiers and private inputs. Verify
    provenance; if a restricted dependency remains, refuse sharing. Reviewers see the proposed
    instructions and fixtures, not the author's notes or session.
-3. **Review, eval and version.** A human reviews content and audience. Submit an instruction-only
+3. **Review, eval and version.** A human reviews content and audience under registry policy. Submit an instruction-only
    version through the [registry](09-registry-skills-mcp.md): verify the bundle, run the required
    eval and safety gate against its digest, then let the authorized publisher promote the signed
-   candidate. A changed digest requires another gate. Team members resolve the published version
+   candidate after rechecking provenance, audience and digest at promotion. A changed digest
+   requires another gate. Team members resolve the published version
    under team policy; rollback moves the label, not the private record. No automatic write to team
    memory or bypass of its steward.
 
@@ -223,15 +246,15 @@ private access. Check Hub records and effective permissions, not just disabled b
 
 | Test | Exercise and required evidence |
 |---|---|
-| WS-01 Navigation | Enter from Hub, pivot project → agent → project and reopen a waiting session. Same IDs and selection, no new turn. Compare screens 22–24 with the walkthrough; Team board and filesystem are distinct. |
-| WS-02 Scheduling | With chat closed filter accessible crons, inspect history, replay one occurrence across restart. Use identical text for `card` and `job`: one private card with no direct run or charge versus one job with no card. Lose the ACK after commit, change timezone and fail over; no duplicate. Roll back on queue failure. Reject missing template, mixed or unknown targets. Disable the grant or lose IdP access: no unchecked effect. |
-| WS-03 Planner | Vary priority, unmet dependency, deferral and capacity. Only eligible work auto-starts. Race automatic claim, manual launch, double click and lost reply: one card run and one charge for its execution. Opening Atlas alone starts nothing. Revoke launch authority after creation: no automatic start or charge. |
-| WS-04 Parallelism | Confirm Analyst and Reviewer independently; observe overlapping work and separate payer checks. Queue another Analyst session: no simultaneous Analyst turns. Deny the second launch: the first remains intact. |
-| WS-05 Steering | Surface a wait once, reconnect across an event gap, submit a correction twice and race a stale approval. One acknowledged input on the intended session, no implicit approval. Verify keyboard access, offline controls and empty states. |
-| WS-06 Stop | Stop queued work, an active turn and a waiting job; race finish with cancellation. Check real terminal outcome, no resumed work from a late event, no duplicate settlement and no interruption to the other session. |
-| WS-07 Handoff | Deliver an approved aggregate once. Substitute a digest, recipient or revoked source, replay after failover and try an agent-initiated launch. No unauthorized delivery, new turn or asynchronous call. Run `AT-B02` separately. |
-| WS-08 Privacy | Attempt control as observer and direct reads as an unrelated member. Revoke access mid-stream. No leaked rows, counts, snippets, cached detail or downloads. Cross probe and display permissions on old links and stream replay. Publish only the approved summary; no Planner link, automatic execution or inherited approval. |
-| WS-09 Isolation | Edit the same path in two jobs at one commit. Independent diffs, clean retry, no shared writes. Test link escape, private home, loopback, missing terminal and local/third-party requests: deny with no fallback. Repeat the warm A→B and restored multi-caller tests of §6; no shell or writable shared state. |
-| WS-10 Outputs | Inspect every format in §19.6 with executable content, secrets, oversized and expired samples. Inert previews or explicit omissions, quarantine enforced, no shell, kernel or browser session. |
-| WS-11 Learning | Compare experiments, submit a restricted draft and a failing eval, then publish a clean passing version. Verify digest binding, team resolution and rollback without private recall. Run the same memory contract with a test adapter instead of Hindsight. |
-| WS-12 Audit | Reconstruct the occurrence, both launches, correction, denial, handoff, stop and optional publication from restricted audit references. Match job outcomes and costs; check that no private payload entered audit or the shared board. |
+| WS-01 Navigation | Enter from Hub, pivot project → agent → project and reopen a waiting session. Same IDs and selection, no new turn. Compare screens 22–24 with the walkthrough; Team board and filesystem are distinct. Revoke the selected row before pivot: clear, refetch, no cached detail. |
+| WS-02 Scheduling | With chat closed filter accessible crons, inspect history, replay one occurrence across restart. Use identical text for `card` and `job`: one private card with no direct run or charge versus one job with no card. Lose the ACK after commit, change timezone and fail over; no duplicate. Roll back on queue failure. Reject missing template, mixed or unknown targets. Disable the grant or lose IdP access: no unchecked effect. Compare occurrence ID, UTC instant and operation key before/after; verify the first unplanned tick in the new zone, including DST gap/fold. For the manual card count zero turns, jobs and ledger holds. Crash before Start: same waiting card. |
+| WS-03 Planner | Vary priority, unmet dependency, deferral and capacity. Only eligible work auto-starts. Race automatic claim, manual launch, double click and lost reply: one card run and one charge for its execution. Opening Atlas alone starts nothing. Revoke launch authority after creation: no automatic start or charge. Test WIP limit one with one active slot occupied, then release. Race conflicting payers, models and maxima; only winner binding in ledger and queue. Kill before and after commit. |
+| WS-04 Parallelism | Confirm Analyst and Reviewer independently; observe overlapping work and separate payer checks. Queue another Analyst session: no simultaneous Analyst turns. Deny the second launch: the first remains intact. Compare both root admission IDs and ledger bindings. Queue two decisions, expire one: no approval or duplicate resume. |
+| WS-05 Steering | Surface a wait once, reconnect across an event gap, submit a correction twice and race a stale approval. One acknowledged input on the intended session, no implicit approval. Verify empty states. Switch sessions and close the turn before consumption: no misdelivery. Verify focus return by keyboard and disabled offline controls. |
+| WS-06 Stop | Stop queued work, an active turn and a waiting job; race finish with cancellation. Check real terminal outcome, no resumed work from a late event, no duplicate settlement and no interruption to the other session. Stop after dispatch with lost ACK: retain maximum until receipt, reconcile once, never resume. |
+| WS-07 Handoff | Deliver an approved aggregate once. Substitute a digest, recipient or revoked source, replay after failover and try an agent-initiated launch. No unauthorized delivery, new turn or asynchronous call. Run `AT-B02` separately. Lose delivery ACK, deny probe, then restore it: pending until receipt, no duplicate. Separately authorize subsequent input. |
+| WS-08 Privacy | Attempt control as observer and direct reads as an unrelated member. Revoke access mid-stream. No leaked rows, counts, snippets, cached detail or downloads. Cross probe and display permissions on old links and stream replay. Publish only the approved summary; no Planner link, automatic execution or inherited approval. Exercise offline → Back, notification and messenger text, replay and range fetch after revoke; no protected bytes or metadata. |
+| WS-09 Isolation | Edit the same path in two jobs at one commit. Independent diffs, clean retry, no shared writes. Test link escape, private home, loopback, missing terminal and local/third-party requests: deny with no fallback. Repeat the warm A→B and restored multi-caller tests of §6; no team/service shell or writable shared state. Missing terminal returns `terminal_unavailable` with zero substitute jobs. |
+| WS-10 Outputs | Inspect every format in §19.6 with executable content, secrets, oversized and expired samples. Inert previews or explicit omissions, quarantine enforced, no shell, kernel or browser session. Unsupported types give metadata only; deny tool use with view permission alone. |
+| WS-11 Learning | Compare experiments, submit a restricted draft and a failing eval, then publish a clean passing version. Verify digest binding, team resolution and rollback without private recall. Run the same memory contract with a test adapter instead of Hindsight. Change digest between eval and promotion or restrict a dependency after review: label unchanged. |
+| WS-12 Audit | Reconstruct the occurrence, both launches, correction, denial, handoff, stop and optional publication from restricted audit references. Match job outcomes and costs; check that no private payload entered audit or the shared board. As a public reader query board, audit links, export and search for private correlation IDs: no match or count. |

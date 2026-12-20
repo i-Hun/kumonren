@@ -32,6 +32,10 @@ handle, never foreign SQL. For example Sessions locks the fence, Planner updates
 and the queue adapter inserts work on the same Ecto connection. Across releases use a
 transactional outbox and idempotent inbox, not a distributed transaction. Queries for
 composite screens use authorized projections; an event reference is not a read grant.
+Gleam decides transitions; only the Elixir bridge owns the §11.7 `Ecto.Multi` and
+checked-out connection. The opaque handle cannot escape its process or commit scope.
+Reject a detached owner call, inject an enqueue failure and require no domain or outbox
+commit. External effects consume durable outbox records only after commit.
 
 Dependencies point from slices to public contracts, implementations to their local ports.
 Keep the import graph acyclic: publish facts for downstream reactions instead of importing

@@ -95,7 +95,7 @@ cluster or in several.
 | identity, SCIM and SSO at account level; users and groups assigned to workspaces | identity in the hub per installation; teams get members (section 7) | take |
 | service principals; "run as" a service principal so jobs survive people leaving | team agent as a service principal; jobs run as `job:<id>` on behalf of a principal | take |
 | [compute policies](https://docs.databricks.com/aws/en/admin/clusters/policies): limits, max per user, max cost per hour, required tags | job admission policies: resource classes, per-team limits, required cost tags | take |
-| [budgets](https://docs.databricks.com/aws/en/admin/account-settings/budgets): alerts; blocking only for AI gateway usage | soft alerts for compute; hard stop for model tokens at the gateway | take |
+| [budgets](https://docs.databricks.com/aws/en/admin/account-settings/budgets): alerts; blocking only for AI gateway usage | one hard root cap across compute and models, with sublimits (§10) | adapt |
 | [usage tags](https://docs.databricks.com/aws/en/admin/account-settings/usage-detail-tags), `system.billing.usage` (records within ~12 h) | `usage` table written by the hub in real time, team/agent/skill tags, chargeback report | adapt (real time, quotas need it) |
 | [secure cluster connectivity](https://docs.databricks.com/aws/en/security/network/classic/): compute dials out to the control plane over 443, no inbound ports | agent pods and runners long-poll the hub; no inbound port on pods; runners in other networks pull | take |
 | Unity Catalog: one grant model for data, models, functions, skills and now context | one `Authorizer` for agents, tools, skills, memory banks, knowledge | take |

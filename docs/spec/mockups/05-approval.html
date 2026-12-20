@@ -44,7 +44,7 @@
         <div>Operation</div><div class="mono">mcp.sql.execute_write@1.4</div>
         <div>Requested by</div><div>Ana Ivanova · sole approver · opk_42 · params 51bd…</div>
         <div>Deadline</div><div>20 Dec 2026 10:31 UTC · countdown 00:42</div>
-        <div>Rule</div><div class="mono">write:prod_warehouse → human approval</div>
+        <div>Rule</div><div class="mono">write:prod_warehouse → human approval · both channels enabled</div>
       </div>
       <h3>Arguments</h3>
       <table>
@@ -63,7 +63,7 @@
         <tr><th></th><th>Choice</th><th>Effect</th></tr>
         <tr><td><span class="badge b-brand">default</span></td><td><b>Once</b></td><td>this operation only; consumed at authorization, before dispatch</td></tr>
         <tr><td></td><td>This session</td><td>until 18:00 UTC · same tool, same predicate and row cap ≤ 1,284 on dbt_prod.orders; any changed region or row set means a new operation</td></tr>
-        <tr><td></td><td><a href="#">Always — request a managed grant</a></td><td>separate review · step-up required; card stays pending</td></tr>
+        <tr><td></td><td><a href="#">Always — request a managed grant</a></td><td>separate review · step-up does not pause the deadline; timeout denies this operation</td></tr>
       </table>
       <div class="inline" style="margin-top:12px">
         <a class="btn primary" href="#">Approve once</a> <a class="btn" href="#">Session to 18:00 UTC</a>
@@ -80,8 +80,8 @@
         <div class="mm-thread">
           <p><b>Ana Ivanova via ana-agent</b> requests approval <span class="mono">apr_9c1e · v2 · pending</span></p>
           <p>Write to <b>warehouse / dbt_prod.orders</b> · <span class="mono">mcp.sql.execute_write@1.4</span> · 1,284 rows · EU → UK</p>
-          <div class="mono" style="background:#f2f4f7;padding:6px;border-radius:6px">UPDATE orders SET region = 'UK' WHERE id BETWEEN 1 AND 1284</div>
-          <p>Single statement · rollback on error · chain_7f3a<br>Rule: write:prod_warehouse · both channels enabled<br>Session: same tool on dbt_prod.orders; policy rechecks arguments.<br>Deadline 20 Dec 2026 10:31 UTC · 00:42 left</p>
+          <div class="mono" style="background:#f2f4f7;padding:6px;border-radius:6px">UPDATE orders SET region = 'UK' WHERE region = 'EU' AND id BETWEEN 1 AND 1284</div>
+          <p>Single statement · rollback on error · chain_7f3a · depth 0 · call_02<br>Rule: write:prod_warehouse · both channels enabled<br>opk_42 · params 51bd… · Once by default<br>Session: until 18:00 UTC · same tool, same predicate and row cap ≤ 1,284 on dbt_prod.orders; any changed region or row set means a new operation.<br>Deadline 20 Dec 2026 10:31 UTC · 00:42 left</p>
           <div class="inline">
             <a class="btn primary sm" href="#">Approve once</a> <a class="btn sm" href="#">Session to 18:00 UTC</a>
             <a class="btn sm" href="#">Deny</a>
@@ -101,7 +101,7 @@
         <div class="note">First valid decision wins; the other channel shows the same result and the actor/time.</div>
         <div class="sep"></div>
         <h3>Web-only request</h3>
-        <div class="flash f-warn" style="margin:0">High-risk action · web_only. The Mattermost card is read-only.</div>
+        <div class="flash f-warn" style="margin:0">Alternative policy · web_only. The Mattermost card is read-only.</div>
         <div class="inline" style="margin-top:8px"><a class="btn sm" href="#">Open in web</a></div>
       </div>
     </div>

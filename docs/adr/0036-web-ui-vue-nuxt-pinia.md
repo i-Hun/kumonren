@@ -15,14 +15,13 @@ with the decision:
 
 - the densest screens (steward diff, job logs, audit and usage tables, chat with tool blocks) are
   exactly where server rendering needs client code anyway, so the "one language" benefit was partial;
-- every UI operation must also be available to the Mattermost adapter, external clients and tests,
+- UI operations need a public contract shared with authorized adapters, clients and tests,
   so a complete public API is needed regardless; a separate SPA forces API-first discipline;
 - the hiring pool and coding-assistant accuracy are strongest for TypeScript and Vue;
 - a static SPA keeps per-tab server memory out of the hub; the hub holds one event stream per tab for
   events only, not the rendered UI state.
 
-Facts (GitHub and npm, 20 December 2026): Vue 3.5.48, Nuxt 4.7.1, Pinia 4.1.1, Nuxt UI 4.13.3, all
-MIT; TypeScript 7.1.2, Apache-2.0; openapi-typescript 7.13.0, MIT.
+Dependency candidates and licences: [§17.2](../spec/17-web-ui.md#172-building-blocks-and-provenance). Verify exact versions and licences against the release lockfile and SBOM.
 
 ## Decision
 - The web UI is `kumoren-ui`: a separate codebase in **TypeScript** on **Vue 3**, **Nuxt** in SPA
@@ -46,7 +45,8 @@ MIT; TypeScript 7.1.2, Apache-2.0; openapi-typescript 7.13.0, MIT.
   Optimistic updates are forbidden for approvals, grants, spend, quotas, budgets, model choice,
   membership and other governed actions.
 - Untrusted content is rendered through markdown-it (raw HTML off) and DOMPurify in one component;
-  strict CSP without `'unsafe-eval'` or inline scripts other than build-time hashes.
+  strict CSP without `'unsafe-eval'` or inline scripts other than build-time hashes. Ship and roll back the CSP manifest
+  with its exact assets in either delivery mode ([§17.12](../spec/17-web-ui.md#1712-security-of-rendered-content)).
 
 ## Rejected alternatives
 - **Rendering the UI in the hub**: the heavy widgets still need client code, and a process
@@ -68,7 +68,7 @@ MIT; TypeScript 7.1.2, Apache-2.0; openapi-typescript 7.13.0, MIT.
 - Two codebases and toolchains: Gleam for the hub, TypeScript for the UI, each with its own CI,
   lockfile and dependency upgrades. The team needs Vue and TypeScript review skills.
 - API-first: every screen operation exists in `/api/v1` with an OpenAPI description before the UI
-  uses it; the Mattermost adapter and external clients get the same surface.
+  uses it; channel, client and principal restrictions still apply.
 - The OpenAPI document becomes a release artefact; contract drift is a CI failure, not a runtime
   surprise. The compatibility window must be tested (UI R × hub R−1 and the reverse).
 - Ingress must stream SSE without buffering and tolerate idle periods between heartbeats.

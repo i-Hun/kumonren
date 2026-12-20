@@ -67,11 +67,9 @@ test that actually disables a user ([05-identity-and-security.md](../spec/05-ide
    settings) passed; a change to either invalidates the pass until a new postflight succeeds.
    Installing with `--no-hooks` leaves the hub in `awaiting_checks` until
    the installer repeats the client check and Helm with hooks enabled.
-6. **The `IdpStatus` disable test is mandatory.** Postflight `PO-IDP-02` disables a test principal
-   (through the admin API or by asking the admin), polls `status()` and requires `disabled` or
-   `not_found` before `idp.status.disableTest.timeoutS`. Failure is the install error
-   `adapter_does_not_detect_disable`; background work stays disabled until the test passes or a
-   different adapter is configured.
+6. **Mandatory for background admission.** Apply §12.7.2–3 for fixture allowlisting,
+   cleanup, fresh login and waiver scope. A confirmed false active fails the generation;
+   `interactive_only` requires a separately eligible configuration, not a waived false active.
 7. **Repeated on upgrade.** Every preflight and postflight check runs on every upgrade and on
    rollback. The disable test repeats when the adapter, issuer or webhook URL changes, or when its
    last pass is older than `idp.status.disableTest.maxAgeDays`.

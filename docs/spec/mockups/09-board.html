@@ -36,17 +36,17 @@
     <div class="inline">
       <span class="badge b-brand">ml-platform</span>
       <span class="badge">sprint 14</span>
-      <span class="muted">8 open · 3 agent assignees · 5 human assignees</span>
+      <span class="muted">8 open · 3 agent assignees · 4 distinct human assignees</span>
     </div>
     <div class="inline">
       <a class="btn sm" href="#">Filter</a>
       <a class="btn primary sm" href="#">New task</a>
     </div>
   </div>
-  <div class="note" style="margin-bottom:10px">A blocked task stays in Backlog until its blocker is Done; it never enters Ready early. Human and agent assignees share the board; human acceptance is not a tool grant.</div>
+  <div class="note" style="margin-bottom:10px">Blocked tasks cannot start until all blockers clear. Cancelled · 0. Human and agent assignees share the board; human acceptance is not a tool grant.</div>
   <div class="board">
     <div class="col">
-      <h4>Backlog · 3</h4>
+      <h4>Backlog · 2</h4>
       <div class="task">
         <b>#47 Add recall@10 to eval report</b>
         <div class="note">Farah Khan · due 24 Dec</div>
@@ -56,8 +56,8 @@
         <div class="note"><span class="avatar">MR</span>ml-review · team · due 27 Dec</div>
       </div>
       <div class="task">
-        <b>#44 Retire legacy indexer</b>
-        <div class="note">Ben Carter · due 31 Dec</div>
+        <h4>Blocked · 1</h4><b>#44 Retire legacy indexer</b>
+        <div class="note">Ben Carter · needs #45 and #47 · due 31 Dec</div>
       </div>
     </div>
     <div class="col">
@@ -74,22 +74,22 @@
     <div class="col">
       <h4>In progress · 1</h4>
       <div class="task">
-        <b>#42 Review recall change in MR !218</b>
-        <div class="note"><span class="avatar">AI</span>ana-agent · personal · due today 18:00 UTC</div>
-        <div class="note"><a href="05-approval.html"><span class="badge b-info">approval pending</span></a></div>
-        <a class="btn sm" href="10-task.html">Open</a>
+        <b>#38 Update onboarding page</b>
+        <div class="note">Dara Novak · manual submission to Chen · due 20 Dec</div>
       </div>
     </div>
     <div class="col">
       <h4>Review · 2</h4>
       <div class="task">
+        <b>#42 Review recall change in MR !218</b>
+        <div class="note"><span class="avatar">AI</span>ana-agent · personal · due today 18:00 UTC</div>
+        <div class="note"><a href="05-approval.html"><span class="badge b-info">Separate SQL approval</span></a></div>
+        <a class="btn sm" href="10-task.html">Open</a>
+      </div>
+      <div class="task">
         <b>#39 Publish sql-review 1.4.0</b>
         <div class="note"><span class="avatar">CL</span>Chen Li · due 21 Dec</div>
         <div class="note"><span class="badge b-warn">eval gate 47/50</span></div>
-      </div>
-      <div class="task">
-        <b>#38 Update onboarding page</b>
-        <div class="note">Dara Novak · due 20 Dec</div>
       </div>
     </div>
     <div class="col">
@@ -112,8 +112,8 @@
     <div class="card"><b>Loading</b>Loading workspace tasks and dependency edges…</div>
     <div class="card"><b>Empty</b>No tasks in this board — create one or import from Jira.</div>
     <div class="card"><b>Denied</b>403 — finance-ops tasks are hidden from ml-platform members.</div>
-    <div class="card"><b>Error</b>Task API unavailable — showing cached board from 09:36; drag actions disabled.</div>
-    <div class="card"><b>Recovery</b>#41 completed at 09:44; #43 unblocked automatically.</div>
+    <div class="card"><b>Error</b>Offline — board hidden and actions disabled until session and board access are verified.</div>
+    <div class="card"><b>Recovery</b>#41 completed at 09:44; #43 returned to Ready. #44 still blocked.</div>
   </div>
 </main>
 </div>

@@ -23,12 +23,14 @@ of agents that are awake at the same time (architecture, section 5).
 - A stateful **hub** (control plane) holds one actor per *active* agent. The
   actor serializes that agent's turns (mailbox). Registry, access, schedules,
   quotas, audit and the conversation record live in PostgreSQL.
-- Each personal or team agent gets an **agent pod** that runs Kumoren Engine
+- Each personal, team or service agent gets an **agent pod** that runs Kumoren Engine
   in `agent`, with a private `KUMOREN_HOME=/home/agent/.kumoren` and a short-lived
   turn token. For personal pods only, the separate `terminal` runs light commands without that token,
-  shares only work data and uses the egress proxy.
-- The pod **scales to zero** after 10–15 minutes with no turn, open interactive
-  session or running foreground process. The hub commits `home` at turn boundaries
+  shares only work data and uses the egress proxy. Team and service pods omit the terminal,
+  its socket and writable work mounts; reject delegated shell and legacy shared state too.
+  Verify the [§6.2 boundary](../spec/06-hermes-lifecycle.md#62-pod-composition) on warm reuse and restore.
+- The pod **scales to zero** under the [§6.5 sleep guards](../spec/06-hermes-lifecycle.md#65-wake-and-sleep),
+  never on idle time alone with unconfirmed processes. The hub commits `home` at turn boundaries
   and both archives on sleep or explicit save (ADR-0028). On a message, schedule
   or job completion, the pod restores only a signed, ACL-filtered view from the hub.
 - Heavy work (builds, test suites, training, long scripts) does not run in the

@@ -37,28 +37,28 @@ accepting a task result.
 2. **Scopes.**
    - A simple "Approve" means **`once`**: it is bound to the operation key, the parameters hash and
      the request version, and it is consumed by one successful `mutations:authorize`.
-   - **`session`** covers the same tool on the same resource pattern in the same agent session
-     until an end time shown on the card. That time is at most 8 h and never past the approver's web
-     session limit. A card without a computable end does not offer it.
+   - **`session`** is bounded by [§5.4.4](../spec/05-identity-and-security.md#544-authority-lifetimes)
+     and §5.9.3, including Mattermost. No computable end, no offer. Neither another
+     session nor a delegated child inherits it merely by matching a resource.
    - **`always`** is not an answer. It opens a request for a **managed grant**. That grant has its
-     own page, its own approver (steward or team admin, never the requester), an expiry of at most
-     90 days, an optional argument constraint, invalidation on tool schema change, and revocation.
+     own independent reviewer, expiry, constraints and invalidation rules (§5.10).
 3. **Answer binding.** An answer is accepted only if all of these hold:
    - the identity is verified: a web session, or a Mattermost user linked to `(iss, sub)` with a
      verified action secret;
-   - the identity is in the card's audience: the human of a personal agent, the owner of a service
-     agent, the root human of a delegated call, or listed team admins;
+   - require both frozen and current audience per §5.9.4. For delegation only the
+     root human qualifies; service ownership or team administration cannot substitute;
    - the identity is not revoked ([ADR-0022](0022-background-start-check-and-revocation.md));
    - `request_version` and `params_hash` match the latest request; stale buttons in either channel return `approval_stale` before the state check;
-   - the card is pending and within its deadline;
+   - the locked update checks pending state, current evidence versions after external
+     status fetch and Hub time strictly before deadline;
    - a compare-and-set on the row succeeds in an epoch-checked transaction
      ([ADR-0026](0026-hub-leadership-sessions-epoch.md)).
 4. **Races.** The first valid write wins. Every later answer for that same version from any channel returns
-   `approval_already_answered` with the stored decision, the answering identity and the time. Both
-   channels show "already answered". Mattermost messages are updated in place, and stale buttons
-   still hit the row.
-5. **Timeout = deny.** At the deadline the card becomes `expired`. The agent receives
-   `denied: timeout`, and late answers are refused.
+   `approval_already_answered` with only currently disclosable state. Show a
+   decision maker only for an actual decision, never for expiry.
+5. **Timeout = deny.** At the deadline a pending card expires. Refuse later answers.
+   Deliver `denied: timeout` only when eligible under §5.9.6; an unresolved earlier
+   attempt still requires reconciliation.
 6. **Changed parameters.** A changed request supersedes the card and raises the
    version. It cannot reuse an operation key already bound to different arguments. An approved card whose hash no longer matches yields `approval_stale` at authorize
    time, and nothing is executed.
@@ -79,9 +79,10 @@ accepting a task result.
    epochs, policy, binding, budget and deadline. Denial, timeout or revocation blocks new claims (§4.14), not accepted attempts.
    Approval cannot make an unsafe unknown outcome retryable.
 
-Default rule strictness is `deny` > `confirm` > `allow`. A managed grant can lower `confirm` to
-`allow`, never `deny`. The full contract is in
-[../spec/05-identity-and-security.md#59-approvals](../spec/05-identity-and-security.md#59-approvals).
+Apply [§5.9.1](../spec/05-identity-and-security.md#591-when-an-approval-is-required)
+without exceptions. Test taint plus a managed grant, then a retry after consumed
+`once`: neither bypasses fresh consent. Block the answer lock until deadline:
+no grant, no fictitious answering user.
 
 ## Rejected alternatives
 

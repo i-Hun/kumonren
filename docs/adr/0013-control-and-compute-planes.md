@@ -41,7 +41,7 @@ Gateway (per-user interactive servers and clusters behind a proxy, idle culling)
 3. **Credentials for the duration of the job.** At admission the hub checks
    the grants against the user's or team's policy and mints scoped tokens that
    expire no later than the job deadline (exact-object hub handles, a model gateway
-   token with its own budget, an MCP token for the named tools). The executor
+   token with a §10.7 sublimit inside the root reservation, an MCP token for the named tools). The executor
    mounts them as files; revoke them at job end and never write credentials
    to the spec, logs or artifacts. Only the hub talks to S3. It rechecks ACLs
    on protected reads even for existing handles. The job acts as

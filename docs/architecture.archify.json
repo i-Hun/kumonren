@@ -3,7 +3,7 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "Kumoren — modules and boundaries",
-    "subtitle": "One design for Kubernetes and Docker Compose. The hub owns policy and durable state. Kumoren Engine runs in a separate pod for each awake agent.",
+    "subtitle": "Kubernetes or Compose. The Hub owns decisions and durable state. Each awake agent runs an isolated Engine.",
     "output": "architecture.html",
     "quality_profile": "showcase"
   },
@@ -27,7 +27,7 @@
       "label": "Web UI",
       "sublabel": "Vue / Nuxt / Pinia SPA",
       "pos": [
-        412,
+        479,
         182
       ]
     },
@@ -38,7 +38,7 @@
       "sublabel": "Mattermost first",
       "tag": "off → web only",
       "pos": [
-        623,
+        715,
         176
       ]
     },
@@ -49,7 +49,7 @@
       "sublabel": "OIDC SSO",
       "pos": [
         48,
-        750
+        346
       ]
     },
     {
@@ -57,7 +57,7 @@
       "type": "backend",
       "label": "Hub core",
       "sublabel": "OTP sessions, Oban OSS jobs",
-      "tag": "Wisp on Mist",
+      "tag": "Wisp · Mist · Knowledge",
       "pos": [
         537,
         514
@@ -68,9 +68,9 @@
       "type": "security",
       "label": "Access module",
       "sublabel": "RBAC, delegation, turn JWT",
-      "tag": "Authorizer: own → Cedar (optional)",
+      "tag": "Hub Authorizer",
       "pos": [
-        535,
+        253,
         346
       ]
     },
@@ -78,8 +78,8 @@
       "id": "skills",
       "type": "backend",
       "label": "Registry and tasks",
-      "sublabel": "skills, MCP, profiles; boards",
-      "tag": "versions + labels",
+      "sublabel": "registry, board, Workspace",
+      "tag": "Planner · Schedules",
       "pos": [
         254,
         514
@@ -101,32 +101,32 @@
       "type": "backend",
       "label": "Evals",
       "sublabel": "datasets, regression gate",
-      "tag": "off → no publish gate",
+      "tag": "release checks",
       "pos": [
-        270,
+        774,
         734
       ]
     },
     {
       "id": "memory",
       "type": "database",
-      "label": "Memory layer",
-      "sublabel": "Hindsight banks, governed pages",
-      "tag": "only via hub",
+      "label": "Hindsight · Z1",
+      "sublabel": "MemoryPort via Hub",
+      "tag": "banks only",
       "pos": [
-        798,
-        734
+        1025,
+        924
       ]
     },
     {
       "id": "modelgw",
-      "type": "cloud",
-      "label": "Model gateway",
-      "sublabel": "quotas, actual model",
-      "tag": "LiteLLM core",
+      "type": "security",
+      "label": "Gleam policy proxy",
+      "sublabel": "live check before send",
+      "tag": "sole model ingress",
       "pos": [
-        193,
-        924
+        217,
+        734
       ]
     },
     {
@@ -164,7 +164,7 @@
     {
       "id": "pg",
       "type": "database",
-      "label": "PostgreSQL",
+      "label": "Hub PostgreSQL",
       "sublabel": "state, queue, jobs, audit",
       "tag": "RLS by owner",
       "pos": [
@@ -188,7 +188,7 @@
       "type": "cloud",
       "label": "Observability",
       "sublabel": "OTLP, JSON logs, audit",
-      "tag": "off → tables only",
+      "tag": "optional export",
       "pos": [
         1230,
         514
@@ -200,7 +200,7 @@
       "label": "Models",
       "sublabel": "local vLLM, providers",
       "pos": [
-        194,
+        224,
         1064
       ]
     },
@@ -213,6 +213,28 @@
         421,
         1064
       ]
+    },
+    {
+      "id": "transport",
+      "type": "backend",
+      "label": "LiteLLM core",
+      "sublabel": "isolated transport",
+      "pos": [
+        222,
+        924
+      ],
+      "tag": "proxy only"
+    },
+    {
+      "id": "bankdb",
+      "type": "database",
+      "label": "Hindsight DB",
+      "sublabel": "own migrations",
+      "pos": [
+        1025,
+        1084
+      ],
+      "tag": "separate PostgreSQL"
     }
   ],
   "boundaries": [
@@ -243,11 +265,18 @@
     },
     {
       "kind": "region",
-      "label": "State and memory",
+      "label": "Hub storage",
       "wraps": [
         "pg",
-        "obj",
-        "memory"
+        "obj"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Memory · Z1",
+      "wraps": [
+        "memory",
+        "bankdb"
       ]
     }
   ],
@@ -301,7 +330,7 @@
       "id": "hub-rt",
       "from": "hub",
       "to": "runtime",
-      "label": "wake + turn JWT",
+      "label": "JWT on agent poll",
       "variant": "emphasis"
     },
     {
@@ -321,11 +350,11 @@
       "id": "sb-eg",
       "from": "sandbox",
       "to": "egress",
-      "label": "egress"
+      "label": "if allowed"
     },
     {
       "id": "mg-llm",
-      "from": "modelgw",
+      "from": "transport",
       "to": "llms"
     },
     {
@@ -378,8 +407,29 @@
     {
       "id": "mem-pg",
       "from": "memory",
-      "to": "pg",
+      "to": "bankdb",
       "label": "pgvector"
+    },
+    {
+      "id": "proxy-transport",
+      "from": "modelgw",
+      "to": "transport",
+      "label": "authorized",
+      "variant": "security"
+    },
+    {
+      "id": "model-hub",
+      "from": "modelgw",
+      "to": "hub",
+      "label": "reserve / settle",
+      "variant": "security"
+    },
+    {
+      "id": "hub-channel",
+      "from": "hub",
+      "to": "channels",
+      "label": "outbox",
+      "variant": "security"
     }
   ],
   "cards": [
@@ -414,17 +464,17 @@
       "dot": "amber",
       "title": "Telemetry",
       "items": [
-        "Every module exports OTLP and JSON logs",
-        "Per-user usage in a table, not labels"
+        "Hub OTLP export shown; other telemetry omitted",
+        "Per-user usage in Hub tables, never metric labels"
       ]
     },
     {
       "dot": "violet",
       "title": "Memory levels",
       "items": [
-        "Personal: KUMOREN_HOME files + user bank",
-        "Team: bank written only after steward approval",
-        "Org: learned snippets + governed pages"
+        "Home files and private banks restore separately",
+        "Hindsight owns its schema; coordinate restores with Hub",
+        "Hub governs Knowledge pages separately from banks"
       ]
     },
     {
@@ -434,6 +484,15 @@
         "Assignee: person, personal or team agent",
         "Accountable owner is always a person",
         "Agent work is done only after human review"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Model calls",
+      "items": [
+        "Only the Gleam policy proxy accepts model calls, including job calls",
+        "LiteLLM is transport only; external transport cannot bypass policy",
+        "Hub records actual model, route and spend; unknown billing costs the maximum pending proof"
       ]
     }
   ]

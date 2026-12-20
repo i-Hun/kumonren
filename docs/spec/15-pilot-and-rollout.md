@@ -38,6 +38,8 @@ remains the owner of the outcome. A decision is recorded as an audit event
 
 ## 15.3 Inventory
 
+Require installation-local G2 (§16.2) before inventorying or copying real company data. Use only synthetic fixtures earlier.
+
 ### 15.3.1 Classes
 
 The inventory lists every object of the old hub that has an owner, state or an external effect.
@@ -51,7 +53,7 @@ Nothing moves that is not in the inventory; everything in the inventory ends in 
 | Agent homes | per agent: memory files, notes, skills written by the agent, configuration | data parts migrate; configuration, plugins and hooks excluded | `home` archive of generation 1, validated by the restore rules of [chapter 6](06-hermes-lifecycle.md#63-agent-and-terminal-boundary-closes-b05) |
 | Workspaces | files per agent, size, file count | migrate up to `workspace.max_bytes`; larger ones need the owner's choice of what to drop | `work` archive of generation 1, `reason: import` |
 | Memory and notes | personal facts, team notes, shared documents | personal → migrate into `u:`; team → migrate as **proposals** to the steward, never directly into `t:` | [chapter 8](08-memory-and-knowledge.md#85-team-agent-private-working-state-ta-closes-b03) |
-| Conversation history | transcripts per user and thread | exclude by default; on the owner's request, imported as read-only files in `/work/imported/` with owner and source ACLs intersected, never retained into memory automatically | owner's workspace |
+| Conversation history | transcripts per user and thread | exclude by default; only with recorded consent of every contributor and proven current source access (otherwise exclude the thread), imported as read-only files in `/work/imported/` with owner and source ACLs intersected, never retained into memory automatically | owner's workspace |
 | Schedules | cron expression, time zone, owner, target agent, action, last run | migrate as **disabled** schedules; enabled one by one at cutover by the owner, which creates a new offline grant | [chapter 5](05-identity-and-security.md#58-offline-grants-and-schedules) |
 | Thread and channel bindings | Mattermost channels and threads the old hub listens to or posts into, with the agent | migrate as channel bindings, created disabled | `PUT /api/v1/teams/{team_id}/channel-bindings/{channel_id}` |
 | Integrations and credentials | tools, MCP servers, API tokens, OAuth grants, service accounts | **re-authorize**: no secret is copied; each owner reconnects through OAuth or the vault | [chapter 9](09-registry-skills-mcp.md) |
@@ -166,16 +168,23 @@ rollback path back to the old hub from every step until the point of no return.
 |---|---|---|---|
 | `planned` | inventory approved | `rehearsed` | — |
 | `rehearsed` | last rehearsal passed | `frozen` | — |
-| `frozen` | old hub triggers frozen (15.6.2) | `delta_loaded` or `rolled_back` | yes, by unfreezing |
+| `frozen` | old hub triggers frozen (15.6.2) | `delta_loaded` or `rolled_back` | yes, by fenced abort below |
 | `delta_loaded` | delta imported (15.6.3) | `reconciled` or `rolled_back` | yes |
 | `reconciled` | reconciliation clean (15.6.4) | `single_sender` or `rolled_back` | yes |
 | `single_sender` | Kumoren sending switched on (15.6.5) | `live` or `rolled_back` | yes (15.7.3) |
 | `live` | first day of pilot traffic passed the day-one checks | `stabilized` or `rolled_back` | yes, until the point of no return |
-| `stabilized` | pilot exit criteria met; pilot lead signs | final | no; the old hub is decommissioned |
+| `stabilized` | all §15.7.4 conditions met | final | no; the old hub is decommissioned |
 | `rolled_back` | rollback completed | `planned` (after the cause is fixed) | — |
 
 The state lives in the hub (`GET /api/v1/admin/pilot-cutover`) and every transition is an audit
 event with the decider.
+
+**Abort before ownership transfer.** On timeout, incomplete drain, bad C digest or missing
+receipt, stop promotion. Fence Kumoren and prove no new claim escaped. Invalidate staged intents,
+retain audit and quarantine, and use §15.7.3 to restore exclusive old ownership and catch up
+freeze events by ID before declaring `rolled_back`. Without proof stay stopped with both sides
+fenced. Inject abort after baseline and after delta, including a late old ACK. Never reset a
+fence simply because the window elapsed.
 
 ### 15.6.2 Freeze
 
@@ -186,6 +195,9 @@ At the freeze time `F`, announced at least 3 working days before:
    outgoing webhooks, slash commands).
 3. Mattermost admin **deactivates** (does not delete) the old hub's bot account and disables its
    integrations; the list of deactivated items is kept for rollback.
+   Fence **every** outbound inventory row at its upstream or credential boundary, including
+   scripts, webhooks and retry workers. Record drain receipts and independent receiver logs
+   through S. A surviving script, unknown in-flight effect or missing proof blocks the switch.
 4. Running jobs of the old hub are allowed to finish up to the freeze window; any still running
    are cancelled and listed with their owners.
 5. Pending approvals in the old hub expire; their owners are told to re-request them in Kumoren.
@@ -196,6 +208,12 @@ agent answers resume after cutover. Messages posted to the agents during the fre
 they are handled after cutover by the catch-up of 15.6.5.
 
 ### 15.6.3 Delta
+
+Before applying changes, import the immutable baseline C into **production** under the same
+fences, using §15.4 with production identities, no rehearsal tokens, queued sends or approvals.
+Verify source IDs, tombstones, ACLs and checksums against the signed inventory. Resume by
+source ID and version; missing unchanged rows or duplicate imports fail reconciliation.
+Include this preparation in window sizing unless staged and reverified before freeze.
 
 The delta is every change in the old hub between the last rehearsal copy time `C` and the final quiescent snapshot `S` after the drain. Fence old writes through switch. The
 export adapter produces a delta inventory: new, changed and deleted rows with checksums. The tool
@@ -214,9 +232,9 @@ The tool compares the old hub at `S` with Kumoren after the delta:
 | Archives | both digests of every imported generation verified; head pointer at the import generation |
 | Schedules | same cron, time zone, owner and target; all still `disabled` |
 | Bindings | every Mattermost channel the old hub served has a disabled binding or an exclusion |
-| Outbound actions after old sender fence | zero (from the old hub's own logs and from Mattermost: posts by the old bot after deactivation) |
+| Outbound actions after old sender fence | zero (per inventory row, from both sender and receiver evidence) |
 | Re-authorization | remaining reconnects listed per owner; tools without reconnect stay unavailable, not borrowed |
-| Rights | compare effective readers on **every** migrated object against its original audience and current source ACLs; require a subset of both. Missing mappings or incomplete evidence block access and cutover. The security contact also samples 10 objects |
+| Rights | compare effective readers on **every** migrated object against its original audience and current source ACLs; require a subset of both. Exclude a proposal if its steward lacks either right; test a two-reader document with an outside steward. Missing mappings or incomplete evidence block access and cutover. The security contact also samples 10 objects |
 
 Any difference stops the cutover in state `delta_loaded` until fixed or until the pilot lead
 decides to roll back.
@@ -236,8 +254,8 @@ decides to roll back.
    catch-up, WebSocket replays and double deliveries are dropped.
 3. The operator verifies that the old bot is deactivated (Mattermost API reports `delete_at` set)
    and that no old-hub process holds a connection.
-4. Only after the §15.7.1 gate passes may the operator enable `channels.mattermost.sendEnabled`.
-   The §12 default is `false`; changes require an audited admin action. While off, the adapter
+4. Only after local G3 and §15.7.1 pass may the operator enable runtime `sendEnabled`.
+   The §12 chart value only seeds record mode; runtime changes require an audited admin action. While off, the adapter
    stays in `record` mode, retaining outbox entries, not authorizing a backlog replay. Enabling
    this flag cannot lift a stop or substitute for current dispatch authority.
 5. Postflight `PO-MM-01` posts a probe with an operation key and the reconciliation probe finds it
@@ -292,7 +310,7 @@ The [24 h ticket](14-performance-and-quality.md#147-alert-rules) is independent 
 On a hard trigger, fence new external effects across all pilot adapters immediately. The operator
 confirms the automatic stop or invokes it directly, without waiting for a decision:
 
-1. Switch `channels.mattermost.sendEnabled` off (adapter to `record` mode) and pause the `outbox`,
+1. Switch runtime `sendEnabled` off (adapter to `record` mode) and pause the `outbox`,
    `schedules` and `continuations` Oban queues. Fence in-flight dispatches and reconcile uncertain sends;
    pausing a queue does not cancel a running worker.
 2. Post a notice in the pilot channel from a human account.
@@ -321,9 +339,11 @@ Reserve rollback for causes that cannot be fixed within one working day.
    Even before rollback, a retry after consumed `once` requires fresh approval, including a
    pre-send leader change. Reauthorize live session or managed grants, recheck rights and exact
    binding, and never retry an unsafe unknown. Count permitted attempts separately from effects.
-3. **Return the previous consumer**: Mattermost admin reactivates the old bot and integrations from
-   the list of 15.6.2; old-hub maintainer makes the old hub writable, re-enables its ingestion and
-   then its schedules. Before enabling either, transfer ingestion by immutable event ID, not
+3. **Return the previous consumer**: while fenced, import handled IDs and quarantines into
+   the old durable dedup store or an enforcing ingress filter covering every ingestion path.
+   Prove restart and duplicate delivery cannot bypass it; otherwise prohibit rollback activation.
+   Only after the following handoff may the admin reactivate the listed integrations and the
+   maintainer restore writes, ingestion and schedules in order. Transfer by immutable ID, not
    time. Replay overlapping history from the last proven complete prefix through a confirmed
    high-water mark, join live buffering and deduplicate durably. Exclude proven handled IDs,
    quarantine uncertain IDs, assign all unhandled IDs exclusively to the old hub. Without
@@ -340,8 +360,8 @@ its measured time is published to the pilot team before cutover.
 
 ### 15.7.4 Point of no return
 
-The old hub is kept intact and restorable for at least 30 days after `live`. It is decommissioned
-only when the pilot exit criteria of 15.8 (wave 0) hold and the pilot lead signs. After that, old
+The old hub is kept intact and restorable for at least 30 days after `live`. Enter `stabilized` and decommission only after this minimum,
+when the pilot exit criteria of 15.8 (wave 0) hold and the pilot lead signs. After that, old
 credentials are revoked at their upstreams and the migration service principal is disabled.
 
 ## 15.8 Waves to 1,000 employees
@@ -446,7 +466,9 @@ rollback) with that team's lead as decision owner; a team without such a tool si
 11. Each wave has a recorded entry and exit check against 15.8.2 and 15.8.3.
 12. For R10 inject only one `needs_review` entry, then separately only one `needs_human` operation.
     Just before 4 h an unrelated authorized synthetic send is possible; at exactly 4 h and after,
-    no new attempt reaches the receiver, even with a preclaimed job, paused alerting or a retry.
+    no new dispatch claim commits, even with a preclaimed job, paused alerting or a retry.
+    Delay an earlier committed claim past the deadline: classify as in flight and require
+    reconciliation or receiver fencing before handoff; do not infer zero late arrivals.
     Restart and restore across the boundary: verify original age, visible reason and zero dispatch
     before queue unlock. Repeat with unknown age, PITR before intent and a missing later attempt:
     neither sender resumes. At 24 h verify the separate ticket for each kind. Restore complete

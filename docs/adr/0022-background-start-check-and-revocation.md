@@ -52,7 +52,10 @@ answer for them. When that person leaves, the agent must not run on rights nobod
    their refresh tokens after commit. It cancels queued, deferred and running background runs and
    open checkpoints, orphans service agents the principal owns, ends web sessions and access tokens,
    and writes audit events. After commit, heartbeats return `principal_revoked` and no mutation is
-   authorized. ACK only after §13.6.6 completion; committed claims remain in flight (§4.14).
+   authorized. Include affected foreground and background jobs: durably suppress delivery and
+   enqueue stop for running attempts in the same transaction. Executor shutdown is asynchronous;
+   retain settlement and reconciliation under [§10.14](../spec/10-models-and-compute.md#1014-job--checkpoint-join-b07).
+   ACK only after §13.6.6 completion; committed claims remain in flight (§4.14).
 7. **Humans and service agents are distinct principal types.** A service agent has exactly one
    human owner who is a member of its team. Its rights are capped by the owner's current rights. If
    the owner is revoked or leaves the team, the agent becomes `orphaned`, its runtime state becomes
@@ -86,15 +89,20 @@ and 5.7.
 
 - Background work depends on IdP availability. An IdP outage delays schedules, and the UI shows
   "IdP unreachable, deferred".
-- Each background start costs at most one IdP call, which the cache reduces. Load at morning
-  schedules is estimated in the performance chapter.
+- Size the IdP for fresh checks at starts, retries and protected boundaries without a
+  positive-cache discount. [Chapter 5](../spec/05-identity-and-security.md) owns freshness and TTL.
 - Installs whose IdP keeps refresh tokens valid after a disable must use the Keycloak admin
   adapter or write a webhook bridge. Otherwise background stays disabled.
-- A revoked person's in-flight read-only turn can run for up to one turn token lifetime (≤ 5 min).
-  Mutations stop at once because they are authorized online.
+- Revocation blocks new protected reads, output, delivery and claims even on in-flight turns
+  and jobs. Residual local computation during shutdown grants no access. Already accepted effects
+  follow [§4.14](../spec/04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome).
 - Re-enabling an account does not restore grants or tool connections.
 
 ## Verification
+
+- Fill a positive cache, disable the principal mid-stream and retry with unexpired turn and job
+  tokens. No new protected chunk, read, model reservation, MCP claim or continuation, even
+  before the next heartbeat; stop the executor and retain settlement evidence.
 
 - Disable a test user who has two schedules, a running job and a pending approval. Within one turn
   token lifetime no tool call by that user's agents succeeds. Schedules are `cancelled`

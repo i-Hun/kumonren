@@ -30,11 +30,14 @@ sufficient: both writes must use the same checked-out connection and transaction
   and configure Oban with prefix `oban` in the same database and Repo.
   Hindsight has its own database and role. Dedicated lock and notification
   sessions use the same driver, outside transaction pooling (ADR-0026).
-- In one `Repo.transaction`, in the **same BEAM process** on the same Repo,
+- Gleam decides the transition. The Elixir bridge owns `Ecto.Multi` under §11.7,
+  in one `Repo.transaction`, **same BEAM process** and checked-out connection:
   run parameterized SQL for epoch checks, domain writes and the checkpoint join,
-  then `Oban.insert` for the required work. Roll back explicitly on any error
+  persist the durable outbox, then `Oban.insert` for the required work. Roll back explicitly on any error
   including an unsuccessful insert result. No actor hop, second pool or detached
   task inside the transaction. Acknowledge only after commit.
+  External I/O belongs to fenced outbox consumers. Keep dispatch queues stopped on
+  standby; test failover without consuming retry budgets on inactive replicas.
 - Oban delivery can repeat. Check leadership and session epochs, operation keys,
   domain uniqueness and current permissions at execution. Fence dispatch and
   reconcile unknown outcomes under ADR-0026. Queue uniqueness, pausing queues and

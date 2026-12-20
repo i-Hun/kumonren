@@ -42,7 +42,7 @@ fixes the pod template and the volumes, which give the per-pod requests used her
    (CPU after reserve) for 100–170 pods.
 3. **Reserve and HA after the maximum.** Burst reserve (`× 1.2` by default, then the measured
    peak-to-mean ratio), plus one node for node loss, rounded up for at least two failure domains:
-   10–16 agent nodes for the company profile. Control services, the database and the compute plane
+   the §14.3.4 final count, not its intermediate burst row, for the company profile. Control services, the database and the compute plane
    are sized separately and added.
 4. **Always-on comparison line.** The capacity report always shows what the same users would need
    without sleep (500 vCPU, ≥ 63 nodes raw, 72 after reserve), so the saving is explicit.
@@ -80,12 +80,12 @@ fixes the pod template and the volumes, which give the per-pod requests used her
   after a node loss.
 - Rollout waves cannot start before the recomputed report shows enough nodes.
 - Large workspaces can make object store throughput and node network the real limit at wake; the
-  report flags 1 Gbit/s nodes.
+  report checks each eligible leader in both directions (§14.3.6), not just agent NICs.
 
 ## Verification
 
 - `AT-B11`: the calculator reproduces the worked example of chapter 14 (7–11 raw, 8–13 after
-  reserve, 10–16 with burst and HA; 500 vCPU and ≥ 63 nodes always-on).
+  reserve, then all §14.3.4 steps through failure-domain rounding; 500 vCPU and ≥ 63 nodes always-on).
 - Changing the IP limit per node to 10 makes the IP row binding in the calculator output.
 - `TP-SC-03` (100 awake) and `TP-SC-04` (170 awake) meet every SLO for one hour on a stand sized by
   the calculator, with requested CPU ≤ 85 % of the agent pool.

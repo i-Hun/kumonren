@@ -38,7 +38,7 @@
    "type": "backend",
    "label": "Gleam hub (Wisp/Mist)",
    "sublabel": "Authorizer, vault, executors",
-   "tag": "issues all grants",
+   "tag": "Workspace · Knowledge",
    "emphasis": true,
    "pos": [
     365,
@@ -48,7 +48,7 @@
   {
    "id": "pg",
    "type": "database",
-   "label": "PostgreSQL",
+   "label": "Hub PostgreSQL",
    "sublabel": "Hub + Oban OSS",
    "tag": "only Z1 connects",
    "pos": [
@@ -80,12 +80,12 @@
   {
    "id": "mgw",
    "type": "security",
-   "label": "Model gateway",
-   "sublabel": "Gleam → LiteLLM core",
-   "tag": "verifies turn token",
+   "label": "Gleam policy proxy",
+   "sublabel": "sole model ingress",
+   "tag": "checks JWT + live rights",
    "pos": [
     979,
-    298
+    383
    ]
   },
   {
@@ -96,7 +96,7 @@
    "tag": "verifies turn token",
    "pos": [
     760,
-    298
+    260
    ]
   },
   {
@@ -114,7 +114,7 @@
    "id": "term",
    "type": "backend",
    "label": "terminal container",
-   "sublabel": "off for team agents",
+   "sublabel": "eligible personal only",
    "tag": "Z4: no Hub token or grant",
    "pos": [
     968,
@@ -126,7 +126,7 @@
    "type": "backend",
    "label": "Compute job",
    "sublabel": "kumoren.dev/job/v1",
-   "tag": "Z5: job grant only",
+   "tag": "Z5: scoped grants",
    "pos": [
     536,
     518
@@ -138,8 +138,8 @@
    "label": "Model endpoints",
    "sublabel": "OpenAI-compatible",
    "pos": [
-    1090,
-    524
+    1080,
+    640
    ]
   },
   {
@@ -148,9 +148,20 @@
    "label": "MCP servers, tool APIs",
    "sublabel": "Z6 upstreams",
    "pos": [
-    770,
-    524
+    776,
+    640
    ]
+  },
+  {
+   "id": "banks",
+   "type": "database",
+   "label": "Hindsight",
+   "sublabel": "separate bank DB",
+   "pos": [
+    68,
+    298
+   ],
+   "tag": "Z1 · via MemoryPort"
   }
  ],
  "boundaries": [
@@ -166,7 +177,8 @@
    "kind": "region",
    "label": "Z1 Hub (control plane)",
    "wraps": [
-    "hub"
+    "hub",
+    "banks"
    ]
   },
   {
@@ -179,9 +191,15 @@
   },
   {
    "kind": "region",
-   "label": "Pod per awake agent",
+   "label": "Z3 Agent",
    "wraps": [
-    "agent",
+    "agent"
+   ]
+  },
+  {
+   "kind": "region",
+   "label": "Z4 Terminal",
+   "wraps": [
     "term"
    ]
   },
@@ -194,19 +212,19 @@
   },
   {
    "kind": "region",
+   "label": "Z6 Upstreams",
+   "wraps": [
+    "models",
+    "tools"
+   ]
+  },
+  {
+   "kind": "region",
    "label": "Z7 Company infrastructure",
    "wraps": [
     "idp",
     "pg",
     "s3"
-   ]
-  },
-  {
-   "kind": "region",
-   "label": "Z6 Upstreams",
-   "wraps": [
-    "models",
-    "tools"
    ]
   }
  ],
@@ -222,13 +240,13 @@
    "id": "mm-hub",
    "from": "mm",
    "to": "hub",
-   "label": "actions, webhooks"
+   "label": "actions"
   },
   {
    "id": "hub-idp",
    "from": "hub",
    "to": "idp",
-   "label": "IdpStatus before background start",
+   "label": "IdpStatus",
    "variant": "security"
   },
   {
@@ -241,14 +259,14 @@
    "id": "agent-hub",
    "from": "agent",
    "to": "hub",
-   "label": "Runtime API, pod dials out",
+   "label": "outbound poll",
    "variant": "emphasis"
   },
   {
    "id": "hub-agent",
    "from": "hub",
    "to": "agent",
-   "label": "turn token, continuation",
+   "label": "JWT in poll reply",
    "variant": "security"
   },
   {
@@ -267,7 +285,7 @@
    "id": "mgw-models",
    "from": "mgw",
    "to": "models",
-   "label": "provider key"
+   "label": "via LiteLLM core"
   },
   {
    "id": "mcp-tools",
@@ -279,28 +297,28 @@
    "id": "gw-hub",
    "from": "mcpgw",
    "to": "hub",
-   "label": "usage, audit",
+   "label": "usage / audit",
    "variant": "dashed"
   },
   {
    "id": "agent-term",
    "from": "agent",
    "to": "term",
-   "label": "exec.sock",
+   "label": "if enabled",
    "variant": "dashed"
   },
   {
    "id": "hub-job",
    "from": "hub",
    "to": "job",
-   "label": "submit + job grant",
+   "label": "create via driver",
    "variant": "security"
   },
   {
    "id": "job-hub",
    "from": "job",
    "to": "hub",
-   "label": "logs + artifacts"
+   "label": "grant + results"
   },
   {
    "id": "hub-s3",
@@ -308,6 +326,20 @@
    "to": "s3",
    "label": "store + read",
    "variant": "emphasis"
+  },
+  {
+   "id": "model-receipt",
+   "from": "mgw",
+   "to": "hub",
+   "label": "reserve / settle",
+   "variant": "security"
+  },
+  {
+   "id": "hub-banks",
+   "from": "hub",
+   "to": "banks",
+   "label": "memory",
+   "variant": "security"
   }
  ],
  "cards": [
@@ -315,16 +347,16 @@
    "dot": "rose",
    "title": "Grant issuance",
    "items": [
-    "Only the hub (Z1) issues turn tokens, job grants, offline and delegation grants",
-    "Agent and jobs present grants; gateways verify them",
-    "Vault secrets never enter the pod"
+    "Only Z1 issues turn tokens, job, managed, offline and delegation grants",
+    "Z2 verifies grants with live checks. Vault secrets never enter pods",
+    "Z3 and optional Z4 share a pod. Only Z3 calls the Hub; exec.sock is local"
    ]
   },
   {
    "dot": "emerald",
    "title": "Result return path",
    "items": [
-    "Job uploads to hub; hub stores results in S3 and resumes the agent",
+    "Job uploads to Hub. Hub stores in S3 and returns authorized results on agent polls",
     "Pod -> hub -> browser or Mattermost as events",
     "Nothing flows job -> pod or pod -> client directly"
    ]
@@ -334,7 +366,16 @@
    "title": "IdP check",
    "items": [
     "Before every background start, retry and continuation",
-    "Timeout defers; revoked or disabled cancels and revokes offline grants"
+    "Timeout blocks start. Revocation stops delivery and cancels affected work"
+   ]
+  },
+  {
+   "dot": "cyan",
+   "title": "Model receipts",
+   "items": [
+    "Only the Gleam policy proxy reaches the isolated transport. Recheck before each send",
+    "Report route, actual model if known and usage to Hub even on stream loss; no blind retry",
+    "Lost settlement: retry by request ID. Expiry charges the maximum pending verified evidence"
    ]
   }
  ]

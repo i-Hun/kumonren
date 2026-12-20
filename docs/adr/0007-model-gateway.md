@@ -9,6 +9,9 @@ via the Hub. Behind it, isolated LiteLLM MIT core has no spend database. Actual 
 response; fallback is an explicit, visible, charged policy; availability probed;
 no default model; explicit selection and next-turn switches (ADR-0030);
 BYOK; local-only routing for sensitive teams and skills.
+Use [§10.7](../spec/10-models-and-compute.md#107-reservation-and-settlement) for the single root, sublimits and settlement.
+Disconnect SSE and kill the proxy: keep maximum exposure until definitive evidence;
+replaying settlement cannot double charge or free it twice.
 
 ## Rejected
 - LiteLLM enterprise features: outside the open-source distribution.

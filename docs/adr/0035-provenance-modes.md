@@ -33,7 +33,7 @@ exactly one of four provenance modes, with these exact labels:
 |---|---|---|
 | **adopt** | Upstream code or a published protocol taken as is, unmodified, version pinned | URL, licence, pinned version or digest |
 | **adopt+extend** | Upstream modified by a patch proposed upstream; separate public API plugins leave upstream adopt | URL, licence, the extension point, a separate **own** row for the extension |
-| **idea** | Only the model or idea is taken; our own code; no upstream code, UI resources or assets are copied | URL of the primary source, its licence, what is borrowed |
+| **idea** | Only the model or idea is taken; our own code; no upstream code, UI resources or assets are copied | Primary URL, dated edition or revision, licence or explicit unknown rights without reuse grant, borrowed idea (§3) |
 | **own** | Our design and code, no external reference | "own, specified in this spec"; URL = the defining spec chapter |
 
 Rules:

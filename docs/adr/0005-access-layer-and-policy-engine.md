@@ -12,15 +12,16 @@ server S on resources of team Y, possibly with approval.
   bundled Keycloak optional; SCIM later.
 - Delegation: OAuth authorization-code per tool for personal tools, team
   credentials for team tools, both stored only in the MCP hub vault; explicit
-  offline grant for background jobs; per-turn JWT (1–5 min) minted by the hub
-  with agent subject, user actor, team ids and scopes, verified locally by
+  offline grant for background jobs; Hub JWTs per [§5.4.4](../spec/05-identity-and-security.md#544-authority-lifetimes),
+  verified locally by
   gateways. Local verification does not replace current authorization, scope and
   epoch checks before dispatch (ADRs 0026 and 0034).
 - Authorization v1: own RBAC and delegation tables in PostgreSQL behind an
-  `Authorizer` interface. Later: Cedar policies (port process next to the hub,
-  not a NIF; native library in gateways) behind the same interface.
-- Roles: platform admin, security auditor, team admin, member, audited
-  break-glass.
+  `Authorizer` interface. Later Cedar may implement that interface in the Hub,
+  not a competing decision in gateways. Require live source checks even on cached hits.
+  Role and action maps: [§5](../spec/05-identity-and-security.md), including scoped
+  proposal reviewers and distinct domain owners and stewards. Remove reviewer rights
+  while a JWT is valid: no approval or protected read.
 
 ## Rejected
 - Agent holding raw user credentials.

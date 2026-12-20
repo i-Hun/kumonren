@@ -46,21 +46,24 @@ boundary must hold at file, process and socket level, not only at container leve
    `/work`. File tools are confined to `/work`; only dedicated policy-checked operations can
    update private notes or skill data. Commands never run in `agent`; if the terminal is
    unavailable the tool call fails with `terminal_unavailable`.
-5. **Links and unpack rules.** The snapshotter opens files with `O_NOFOLLOW`, stays on one file
-   system and stores links as links. On restore: no absolute paths, no `..`, no hard links, no
+5. **Links and unpack rules.** Apply [§6.3](../spec/06-hermes-lifecycle.md#63-agent-and-terminal-boundary-closes-b05)
+   to snapshot, file tools and extraction. Resolve every component beneath the pinned root
+   without crossing mounts; `O_NOFOLLOW` on the leaf alone is insufficient. Store safe `work`
+   links as links. On restore: no absolute paths, no `..`, no hard links, no
    device or FIFO files, no setuid or setgid bits; the `home` archive contains no symbolic links;
    `work` links must be relative and resolve inside `/work`; ownership is normalised. Archives are
    verified by the hub before filtering; the init container checks the signed view and its
    digests before unpacking
    ([ADR-0028](0028-workspace-snapshots-two-archives.md)).
 6. **No listening sockets in `agent`.** The `agent` container listens on no TCP or UDP port,
-   including loopback. No API server, dashboard or messenger gateway runs in the pod. Internal IPC uses Unix sockets in `/run/kumoren`, a volume not mounted
-   in `terminal`. The only channel between the containers is `exec.sock`, owned by `kumoren-exec`
-   in the terminal, to which the agent connects as a client with a per-wake exec key.
+   including loopback. No API server, dashboard or messenger gateway runs in the pod. Private
+   IPC stays in `/run/kumoren`, absent from `terminal`. Only `/run/kumoren-exec/exec.sock`
+   on the separate exec volume crosses the boundary: `kumoren-exec` listens and the agent
+   connects as client with a per-wake key.
 7. **Credentials stay in `agent`.** The pod credential and turn tokens exist only in `agent`. The
    hub, model gateway and MCP gateway are reachable from the terminal's network namespace but
    reject every request without a credential. `shareProcessNamespace` is false, so the terminal
-   cannot read the agent's environment or memory.
+   cannot read the agent's environment or memory. Do not mount service-account tokens; deny metadata egress.
 8. **Checks.** Manifest, unpack and trusted-parts checks run at every restore; a failure is a wake
    failure (`restore_rejected`) and a security audit event, never a silent repair. Permission,
    loopback and credential checks run in the postflight probe pod at install and upgrade, in the
@@ -96,10 +99,12 @@ boundary must hold at file, process and socket level, not only at container leve
 
 - From `terminal`: home, `/opt/kumoren/skills`, trusted configuration and `/run/kumoren`
   are absent; `/proc` lists only terminal processes. No write can change the engine profile.
+  Verify only the exec endpoint is shared; no metadata access or service-account token.
 - From `terminal`: a scan of all TCP ports on `127.0.0.1` and `::1` finds nothing owned by `agent`;
   calls to the Runtime API, model gateway and MCP gateway without a token return `401`.
 - A planted `/work/evil.beam` or `/work/.kumoren/config.yaml` stays inert across wakes.
-  An escaping link `/work/h -> /home/agent/.kumoren` is rejected, never followed.
+  An escaping link `/work/h -> /home/agent/.kumoren` is rejected, never followed. Race an intermediate directory
+  swap during snapshot, extraction and file reads: no access beyond the pinned root.
 - A `home` archive with a symbolic link or with `config.yaml`, `state.db`, `plugins/` or `hooks/`, and a `work`
   archive with `../x`, an absolute path, a hard link, a device file or an escaping link, are
   rejected at restore with `restore_rejected`.

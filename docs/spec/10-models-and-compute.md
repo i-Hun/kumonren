@@ -18,7 +18,7 @@ require a fresh authorized reservation before any reroute; never spend the old h
 
 | Component | Provenance |
 |---|---|
-| Model gateway proxy | LiteLLM (MIT core only, `enterprise/` excluded) — adopt — https://github.com/BerriAI/litellm |
+| Isolated model transport | LiteLLM (MIT core only, `enterprise/` excluded) — adopt — https://github.com/BerriAI/litellm |
 | Kumoren model gateway policy proxy (turn token check, model policy, reservation, settlement, route record) | own, no reference |
 | OpenAI-compatible chat completions API (wire format of every model endpoint) | OpenAI API reference — adopt — https://platform.openai.com/docs/api-reference/chat |
 | Model endpoint registry, capability probes, price table | own, no reference |
@@ -66,6 +66,7 @@ run turns, and the UI says so.
 | `upstream_name` | exact name sent in the `model` field to the endpoint |
 | `display_name` | shown to users |
 | `context_window`, `max_output_tokens` | declared by the admin; the gateway clamps `max_tokens` to `max_output_tokens` |
+| `tokenizer` | optional verified `{id, version}` for this route; absent or stale → maximum or refusal (§10.7), never final billing evidence |
 | `prices` | reference to the current price version (10.5) |
 | `capabilities` | written only by probes (10.3): `chat`, `streaming`, `stream_usage`, `tool_calling`, `parallel_tool_calls`, `json_mode`; never typed by an admin |
 | `usable_for` | subset of `conversations`, `platform_functions`, `evals`; a model without `tool_calling` cannot hold `conversations` |
@@ -117,7 +118,10 @@ part of the eval suite ([chapter 14](14-performance-and-quality.md)).
 - **Capability probe** (P1–P6): at registration, daily at a time set by `models.probeTime`, on
   demand (`:probe`), and when the gateway sees a change of `system_fingerprint` or of the upstream
   `model` field in responses. Results are versioned with time and gateway version.
-- **Health probe** (P1 only): every 60 s per enabled model.
+- **Health probe** (P1 only): every 60 s per enabled model. Use the platform account and
+  low-priority probe quota within endpoint limits, never queue ahead of users. Skip on saturation;
+  skips, local limits and 429 count neither as failures nor successes in any health window.
+  Saturate a single slot for 15 minutes: no false `failing` or user displacement.
 
 If a capability probe removes `tool_calling` from a model that conversations use, the model moves to
 `usable_for` without `conversations`; every conversation that selected it receives a notice and
@@ -291,7 +295,7 @@ unit: one is refused before dispatch; storage exhaustion blocks new collection, 
 Money is reserved before a request and settled after it by a unique `request_id`. A request that
 cannot be reserved is not sent. A hard limit (B10) requires a verified upper bound on all
 billable units and prices for the actual route, including cache rates, hidden generation, fees
-and rounding. Reserve with the endpoint's declared tokenizer and a worst-case token count; an
+and rounding. Reserve with the model's declared tokenizer and a worst-case token count; an
 endpoint without a declared tokenizer is reserved at its maximum context or refused under a hard
 cap. Refuse unbounded routes under a hard cap; estimates are for reporting only.
 Disable transparent retries and rerouting that could incur additional charges.
@@ -300,8 +304,8 @@ Disable transparent retries and rerouting that could incur additional charges.
 
 | Record | Key | Contents |
 |---|---|---|
-| `budget_counters` | `(account, period)` | `limit`, `reserved`, `settled`; one row per person, team, platform and chain account; updated with `SELECT … FOR UPDATE` |
-| `holds` | `hold_id` | owner (`turn_id`, `call_id` or `job_id`), payer accounts, `amount`, `drawn`, `state` (`open`, `closed`) |
+| `budget_counters` | `(account, period)` | `limit`, `reserved`, `settled`; one row per person, team, platform account; updated with `SELECT … FOR UPDATE` |
+| `holds` | `hold_id` | `root_id`, `parent_id`, owner (`turn_id`, `call_id` or `job_id`), payer accounts, `amount`, `drawn`, `state` (`open`, `closed`) |
 | `reservations` | `request_id` unique | `hold_id`, model and price version, period, maximum cost, `max_tokens`, `state`, `expires_at` |
 | `usage` | `request_id` unique | evidence reference, provisional flag, observed or final tokens (input, output, cache), cost, `model_requested`, `model_actual`, route, status, chain ids, payer, person, team, agent, skill |
 
@@ -311,10 +315,10 @@ amount against each applicable limit, not separate invoices. Reject missing bind
 
 | Root | Accounts debited |
 |---|---|
-| Human including personal schedule or board offline grant | selected billing team and that person |
-| Checked team schedule | granting team only |
+| Human including personal eval, personal schedule or board offline grant | selected billing team and that person |
+| Checked team schedule or team eval | granting team only |
 | Service's own authorized trigger | bound sponsoring team only |
-| Internal probe/platform function | platform only |
+| Internal probe/platform function or platform eval | platform only |
 
 Interactive start is human; Run now executes the pinned schedule grant only with separate
 permission to exercise it. No switch on failure. Children inherit the root even across teams;
@@ -324,32 +328,35 @@ one debit or denial. Never infer a person from an administrator contact.
 
 ### 10.7.2 Holds
 
-At dispatch of a turn the hub opens a **turn hold** of `min(turn.maxCost, remaining of each payer
-account)`. If the hold would be smaller than the price of `models.minRequestTokens` (default 2,000
-output tokens) at the selected model, the turn is not dispatched; it goes to `deferred` for a
-reservation wait of at most 60 s and then fails with `quota_exhausted`. A running turn draws from its
-hold only, so a team that reaches its hard limit stops **new** turns while running turns finish
-within the money already held, and total spend never exceeds the limit. At turn end the unused part
-of the hold returns to the counters. This is the meaning of the `18-quotas` line "hard stop at the
-gateway blocks new model calls, not running turns".
+One root reservation per independent execution, not per hop. In §10.7.1 lock order enforce
+`settled + reserved ≤ limit` on every applicable account after each commit. Reject a limit cut
+below that exposure. Count each unit once: free inside the reservation, assigned to one child,
+encumbered by one request or lease, or settled (including provisional). `hold` below means an
+allocation in this tree, never another balance. Pin currency, tariffs and period at root creation.
 
-The first delegated call opens a **call hold** against the root payer for `min(max_cost remaining, payer
-remaining)`; each hop's turn hold is carved out of its parent's call hold, never directly from a
-counter, so the chain total cannot exceed `max_cost`. Nested calls subdivide the same cap. A job opens a **job hold** at admission for
-its whole `limits.budget` (compute and model calls together).
+- At root turn dispatch reserve `min(turn.maxCost, least available account balance)`. Below the
+  price of `models.minRequestTokens` (default 2,000 output tokens) defer for at most 60 s under
+  [§4.6](04-planes-and-contracts.md#46-turn-lifecycle), then fail `quota_exhausted`.
+- Atomically transfer free parent funds into a call slice capped by §7.4.4, then into child turn
+  slices capped by their fuses. At job submit earmark the entire `limits.budget` from the enclosing
+  allocation (including direct turn jobs); admission only converts that slice. A direct scheduled
+  job without a turn opens its own root for that amount. If free funds at the root are insufficient,
+  extend that same root **only by the shortfall** within account headroom and all enclosing
+  grant and chain caps, or refuse before dispatch. Never enlarge a delegated slice; apply
+  §7.4.4 to the funded parent before transfer. Never increase a model turn fuse this way.
+- Key transfers by operation and owner; replay returns the same slice. Pause pins descendants;
+  return only free funds at close. A continuation inherits outstanding allocations and caps;
+  reallocate its turn slice under the same locks, never reset chain spend or reclaim job exposure.
+  Rejection requires proof of non-dispatch before release. Test with exactly one turn's balance:
+  race A→B→job and a direct job against A's model draw; transfers fit without a second debit,
+  conflicting excess fails. Repeat across pause, lost ACK and period rollover.
 
-At atomic submit earmark the full amount against the enclosing call hold for delegated jobs,
-otherwise against root accounts (including direct schedules). The turn fuse covers model calls
-in the turn, not separate jobs. Convert the earmark to a job hold at admission without a second
-debit. On rejection release only after proving no dispatch; a paused turn cannot free the earmark.
-Detach that slice through parent close; return only unencumbered funds, ultimately to the original
-period. Pin currency, tariff version and billing period at root reservation, including late bills.
 Before each lease, earmark the sum over resources of requested enforced units × price per quantum
 × ceil((maximum billable lifetime including startup + guaranteed stop delay)/quantum), rounded up
 in minor units plus maximum fees. Require an enforceable time and price ceiling or reject under
 hard cap. Installation overhead outside metered leases belongs to the operator, not user holds.
 Under the same hold lock require paid + outstanding model maxima + compute exposure (including
-lost leases) + proposed charge ≤ budget. Replace exposure by final charges only on definitive
+lost leases) + proposed charge ≤ the assigned job slice. Replace exposure by final charges only on definitive
 evidence; no release on eviction, cancel request or turn exit. Test GPU-only overrun before start,
 racing model reserve, delayed kill, replacement lease, rollover and late invoice against this invariant.
 ### 10.7.3 Request path
@@ -360,10 +367,11 @@ racing model reserve, delayed kill, replacement lease, rollover and late invoice
    maximum from bounded input at the highest applicable rate, enforced generation cap and all
    other charges (§10.7).
 3. The policy proxy calls `POST /internal/v1/usage:reserve` ([chapter 4](04-planes-and-contracts.md#48-gateway-api-and-turn-token)).
-   The hub draws the maximum from the hold. If the hold cannot cover it, the hub returns a smaller
+   After live authorization (§5.4.4) the hub draws the maximum from the hold. If the hold cannot cover it, the hub returns a smaller
    `max_tokens` that it can cover, or `quota_exhausted` when even `models.minRequestTokens` does not
    fit. The gateway clamps `max_tokens` to the returned value.
-4. The gateway forwards the request to the endpoint, streams the answer back, and counts output.
+4. Before every send (including retries after waits), revalidate live authority and reservation
+   at the hub; deny on loss and reconcile. The gateway forwards the request to the endpoint, streams the answer back, and counts output.
 5. On completion or failure the proxy calls `POST /internal/v1/usage:settle` with observed usage,
    route, status and evidence. Mark unconfirmed fields (including `model_actual`) unknown; never
    infer the billed amount from bytes delivered. Apply §10.7.4 before releasing any difference.
@@ -380,17 +388,18 @@ racing model reserve, delayed kill, replacement lease, rollover and late invoice
 | Stop or cancellation | `client_aborted` | maximum pending final evidence | close upstream; generation may continue |
 | Endpoint without `stream_usage` | `completed` | maximum pending final evidence | gateway counts are estimates only |
 | Gateway crashed or lost the request | `expired` | maximum pending final evidence | sweeper at `expires_at` (request timeout + 5 min); flag for review |
-| Per-turn fuse hit | — | — | reservation refused; turn ends with `quota_exhausted` and `details.scope: turn_fuse` |
+| Fuse before reserve | — | — | reservation refused; turn ends with `quota_exhausted` and `details.scope: turn_fuse` |
+| Fuse between chunks | `fuse_hit` | maximum pending final evidence | close upstream, stop delivery, no resend; test at token 500 with late billing |
 | Nested delegated call | as above | charged to the root payer | the row carries `chain_id`, `call_id`, `parent_call_id`, `depth` and the payer |
-| Model call from a job | as above | charged to the job hold | the row carries `job_id` |
+| Model call from a job | as above | drawn from the job slice of the root reservation | the row carries `job_id` |
 
 **Unknown billing consumes the maximum.** Keep the entire reservation unavailable until settled;
 move it atomically to a provisional charge at the maximum if evidence is missing. Zero requires
 proof of no billing (e.g. verified no dispatch or authoritative rejection). Stop, timeouts, hold
 closure and period rollover never release an unresolved amount. Every potentially billable retry,
-including fallback, needs a new `request_id` and reservation from the remaining balance only.
+including fallback, needs a new `request_id` and draw from the remaining allocation only.
 
-Lock the reservation, hold and original payer counters together. One usage row per `request_id`:
+Lock counters, holds (§10.7.1), then reservation. One usage row per `request_id`:
 CAS open to provisional or final, or provisional to final on a verified matching receipt. Use a
 separate HTTP idempotency key per evidence revision; apply only the delta at the original price
 and period. Return unused funds to the open hold or, if closed, its surviving parent or original
@@ -399,9 +408,9 @@ final figures. Quarantine conflicting evidence and alert; never issue an unsuppo
 
 ### 10.7.5 Consistency checks
 
-An Oban worker compares, every hour, the sum of `usage` per account and period with
+An Oban worker compares, every hour, the sum of `usage` plus proven lease charges per account and period with
 `budget_counters.settled` (including provisional charges). Compare `reserved` to unused holds
-plus outstanding reservations, counting nested allocations only once. Alert on drift with
+plus outstanding requests and lease exposure, counting nested allocations only once. Alert on drift with
 `KumorenUsageCounterDrift`; rebuild from holds, reservations and usage under lock. Flag delayed
 usage streams after 5 minutes and distinguish provisional charges on `18-quotas`.
 
@@ -420,11 +429,14 @@ proxy can reach the transport; it is the sole public ingress to the gateway.
    `mdl` enforcement, reservation before, settlement after, route headers) and passes the gateway
    conformance suite in
    [chapter 16](16-acceptance-and-release.md); it is configured as `modelGateway.external` and
-   postflight runs the same suite against it.
+   postflight runs the same suite against it. Restrict company external transport to a
+   security-approved in-zone service identity and address allowlist, authenticated both ways;
+   reject arbitrary URLs and redirects. Require postflight proof of the same ingress and endpoint
+   egress restrictions there; missing evidence blocks admission. Test an outside URL and direct access.
 2. There is **no bypass on failure**. If the gateway or the hub's reservation endpoint is
    unavailable, model requests fail (`503`) and turns end with a clear error; the runtime has no
    other model URL and no provider key. The runtime's only model setting is the gateway URL.
-3. NetworkPolicies of the chart allow egress to model endpoints only from the gateway pods. Agent
+3. NetworkPolicies of the chart allow egress to model endpoints only from the approved transport. Agent
    pods and job pods reach the gateway, not the endpoints. Postflight proves this with a probe pod
    that tries an endpoint directly and must fail ([chapter 11](11-company-infrastructure.md#113-ports-and-permissions-matrix)).
 4. Single-node mode keeps the gateway as a Compose service with the same policy proxy; the profile switch
@@ -437,7 +449,7 @@ callbacks into the Engine or relying on transport extensions:
 
 | Proxy stage | Kumoren logic |
 |---|---|
-| authentication | verify turn or job token (JWKS from `GET /internal/v1/jwks`, revocations from the long poll); check `mdl`; reject other models; check token audience contains the model gateway |
+| authentication | verify turn or job token (JWKS from `GET /internal/v1/jwks`, long poll for early invalidation only; mandatory online §5.4.4); check `mdl`; reject other models; check token audience contains the model gateway |
 | pre-call | bound cost, `usage:reserve`, clamp `max_tokens`, attach `request_id` |
 | streaming iterator | count output tokens, detect breaks, enforce the per-turn fuse between chunks |
 | completion or failure | `usage:settle` with status from 10.7.4; `audit:append` with the route |
@@ -454,10 +466,10 @@ goes to the hub only ([ADR-0007](../adr/0007-model-gateway.md)).
 | Failure | Detection | Behaviour |
 |---|---|---|
 | Hub `usage:reserve` unreachable | timeout 2 s | request refused with `503`; no request goes upstream without a reservation |
-| Hub `usage:settle` unreachable | timeout | the policy proxy spools settlements to a local file and retries by `request_id`; the reservation sweeper charges `expired` after the TTL if the spool is lost |
+| Hub `usage:settle` unreachable | timeout | the policy proxy buffers evidence best-effort locally and retries by `request_id`; the reservation sweeper charges `expired` after the TTL if the spool is lost |
 | Gateway pod killed mid-stream | runtime sees the connection drop | runtime reports `stream_broken`; the reservation expires and is charged in full (10.7.4) |
 | Endpoint slow | `timeout_first_byte_s`, `timeout_total_s` | `upstream_timeout`; settlement as 10.7.4 |
-| Revoked principal | revocation long poll | requests with that principal's tokens refused within one poll interval |
+| Revoked principal | live hub check (§5.4.4) | deny even with valid JWT and disconnected poll; stop active delivery, preserve settlement |
 
 ## 10.9 Screen `18-quotas`
 
@@ -502,7 +514,7 @@ state, not a second queue. Admission is a hub decision, not a scheduler's:
 
 1. **Policy check**: image registry allowed for the team, grants allowed, egress list within the
    profile, required cost tags of the pool present, resources within per-job maxima.
-2. **Budget**: job hold for `limits.budget` (10.7.2).
+2. **Budget**: verify the existing job slice for `limits.budget` (10.7.2).
 3. **Pool capacity**: the job enters `queued`; the admission worker admits the job when the team's
    concurrent vCPU, memory and GPU usage plus the job fits the team quota **and** the pool has free
    capacity.
@@ -520,8 +532,8 @@ An executor is a module of the hub release that implements `create`, `observe`, 
 
 | Executor | Mode | Job runs as | Isolation | Notes |
 |---|---|---|---|---|
-| `kubernetes` | company profile | one Kubernetes Job (`backoffLimit: 0`, `restartPolicy: Never`) named `kj-<job_id>` in the compute namespace | non-root, read-only root, capabilities dropped, seccomp `RuntimeDefault`, `runtimeClassName` from values, `automountServiceAccountToken: false`, default-deny egress via the egress proxy | retries are made by the hub, not by `backoffLimit`, so each attempt is visible; the deterministic name makes `create` idempotent (`AlreadyExists` → adopt) |
-| `local` | single-node | rootless Podman container named `kj-<job_id>` | cgroup limits, GPUs through CDI, same file and network rules | same spec and artifact layout |
+| `kubernetes` | company profile | one Kubernetes Job (`backoffLimit: 0`, `restartPolicy: Never`) named `kj-<job_id>-<attempt>` in the compute namespace | non-root, read-only root, capabilities dropped, seccomp `RuntimeDefault`, `runtimeClassName` from values, `automountServiceAccountToken: false`, default-deny egress via the egress proxy | retries are made by the hub, not by `backoffLimit`, so each attempt is visible; verify attempt under §10.14.1 even on `AlreadyExists` |
+| `local` | single-node | rootless Podman container named `kj-<job_id>-<attempt>` | cgroup limits, GPUs through CDI, same file and network rules | same spec and artifact layout |
 
 Kueue integration and further executors (`slurm`, `ssh`) are later; the job spec stays
 executor-neutral.
@@ -545,10 +557,10 @@ The agent submits jobs through the `compute` tools (`job.submit`, `job.status`, 
 | `inputs.datasets` | list of URIs | no | exact object keys (or source URIs resolved by the hub to one GET per object); never a prefix grant |
 | `outputs` | list of paths | no | collected after the run (10.13) |
 | `resources` | `{cpu, memory, gpu: {count, class}, disk}` | yes | within the pool maxima; GPU class must exist in the pool |
-| `limits.deadline` | duration | no | default 1 h, maximum `compute.maxDeadline` (default 24 h) |
-| `limits.queueTimeout` | duration | no | default 6 h; on expiry the job ends `expired_in_queue` |
+| `limits.deadline` | duration | no | §10.12; `compute.maxDeadline` may not exceed the §5.4.4 job token ceiling |
+| `limits.queueTimeout` | duration | no | queue expiry follows §10.12 and §10.14.5, never immediate release |
 | `limits.retries` | 0–3 | no | default 0; retries only on infrastructure failure (node lost, eviction, image pull timeout), never on non-zero exit |
-| `limits.budget` | money | yes | compute plus model calls of the job; must fit the payer's remaining budget |
+| `limits.budget` | money | yes | compute plus model calls of the job; must fit the allocation under §10.7.2 |
 | `grants` | list of grant names | no | e.g. `hub:object/team-data/2026/q3.csv:read` (one object), `model-gateway`, `mcp:tickets.read`; names, never values |
 | `egress` | list of host names | no | must be a subset of the agent profile's job egress list |
 | `queue` | string | no | pool name, default `default` |
@@ -567,14 +579,14 @@ Two things are often confused; the difference is binding:
 - **Source secrets** (provider keys, database passwords, OAuth refresh tokens, object store root
   keys) are forbidden in a job: not in `env`, not in inputs, not in the image. The secret scan at
   submit and the artifact scan at collect enforce this.
-- **Job tokens** are minted by the hub at admission for the grants the spec names: a model gateway
-  token with the job hold as its budget, an MCP token for named tools, and **no object store
+- **Job tokens** are minted by the hub for the current attempt at dispatch under [§5.4.4](05-identity-and-security.md#544-authority-lifetimes) for the grants the spec names: a model gateway
+  token referencing the job sublimit, an MCP token for named tools, and **no object store
   credential**. Only the hub uses S3. Issue short-lived authenticated hub handles bound to one
   method and exact object per input, declared output or log chunk. There is no bucket or prefix
   grant, listing, delete, storage URL or redirect. All input and artifact reads
   go through the authenticated hub download gate with a narrow `job:<job_id>` identity bound to the
   job, principal, purpose and object version ([chapter 8](08-memory-and-knowledge.md#811-export),
-  [chapter 11](11-company-infrastructure.md#118-object-storage)). Tokens expire at the job deadline,
+  [chapter 11](11-company-infrastructure.md#118-object-storage)). Tokens require live checks,
   are mounted as files under `/var/run/kumoren/grants/`, are revoked when the job ends, and are
   never written to the spec, logs or artifacts. The job acts as `job:<job_id>` on behalf of the
   agent's principal and is audited as such.
@@ -583,28 +595,30 @@ Two things are often confused; the difference is binding:
 
 | State | Entered when | Next |
 |---|---|---|
-| `submitted` | job row committed (10.14) | `queued`, `rejected` |
+| `submitted` | job row committed (10.14) | `queued`, `rejected`, `cancelling` |
 | `rejected` | policy, budget or schema check failed at admission | terminal |
-| `queued` | admitted to the pool queue | `starting`, `expired_in_queue`, `cancelled` |
-| `starting` | executor created the Job or container | `running`, `retrying` (image pull or scheduling timeout with retries left and a safe restart), `failed` when retries are exhausted or unsafe, `cancelled` |
+| `queued` | admitted to the pool queue | `starting`, `cancelling` |
+| `starting` | executor verified the Job or container | `running`, `retrying` (image pull or scheduling timeout with retries left and a safe restart), `failed` only after confirmed termination when retries are exhausted or unsafe, `cancelling` |
 | `running` | container started | `succeeded`, `failed`, `deadline_exceeded`, `budget_exceeded`, `cancelling`, `retrying` |
-| `retrying` | infrastructure failure, safe restart established and retries left | `starting` |
-| `cancelling` | cancel requested and sent to the executor | `cancelled`, or a finished outcome if it won the race (10.14.5) |
+| `retrying` | infrastructure failure, safe restart established and retries left | `starting`, `cancelling` |
+| `cancelling` | durable stop intent (including expiry) | confirmed stop with recorded reason or real finish (§10.14.5) |
 | `succeeded`, `failed`, `deadline_exceeded`, `budget_exceeded`, `expired_in_queue`, `cancelled` | outcome recorded | terminal |
 
 | Timer | Default | Bound | On expiry |
 |---|---|---|---|
 | `terminal` command (for comparison) | 120 s | 10 min | command killed ([chapter 6](06-hermes-lifecycle.md)) |
-| Inline wait | job deadline | 60 s | the runtime converts the wait into a `pending_job` checkpoint (10.14.3) |
-| Queue timeout | 6 h | 7 days | `expired_in_queue`, hold released |
-| Start timeout (pull and schedule) | 10 min | 30 min | `retrying` with `start_timeout` while retries remain and the previous attempt is fenced; otherwise `failed` |
+| Inline wait | requested job duration from submit | 60 s | the runtime converts the wait into a `pending_job` checkpoint (10.14.3) |
+| Queue timeout | 6 h | 7 days | fence and stop (§10.14.5), then `expired_in_queue`; settle §10.7 |
+| Start timeout (pull and schedule) | 10 min | 30 min | `retrying` with `start_timeout` only after verified safe stop; otherwise `cancelling` until evidence, then `failed` absent a real finish |
 | Job deadline | 1 h | `compute.maxDeadline` | SIGTERM, 30 s grace, SIGKILL; `deadline_exceeded`; outputs collected if present |
 | Cancel grace | 30 s | 120 s | SIGKILL |
-| Checkpoint deadline | queue timeout + job deadline + 10 min | — | the checkpoint resolves with `expired`; the job is cancelled (10.14.4) |
-| Turn timeout | 15 min of model and tool time | — | waiting on a job does not count ([4.6](04-planes-and-contracts.md#46-turn-lifecycle)) |
+| Checkpoint deadline | queue timeout + job deadline + 10 min | — | select checkpoint `expired`, request stop (10.14.4) |
+| Turn timeout | 15 min of model and tool time | — | only inline wait suspends this clock ([4.6](04-planes-and-contracts.md#46-turn-lifecycle)) |
 | Log chunk upload | every 5 s or 256 KiB | — | — |
 | Executor resync | every 60 s | — | lists `kj-*` objects and reconciles states (10.14.6) |
 
+Start the job deadline at first dispatch intent; queue expiry competes until `starting`.
+Never reset on retry. Timeout, budget stop and queue expiry use §10.14.5 before terminal release.
 `limits.retries` limits executor restarts, not gateway sends or Oban deliveries. Before restarting,
 fence the previous executor, revoke its tokens, verify the pinned input and image, and reconcile
 outstanding operations. Require evidence that restarting cannot duplicate a completed or unknown
@@ -676,7 +690,7 @@ no partial association. The following runtime checkpoint instructions apply only
    write wins and later writes are recorded as `late_event` in the audit only.
 4. A continuation is a row in `continuations` with unique `checkpoint_id` and unique `job_id`,
    inserted together with its Oban delivery job (unique on `checkpoint_id`) in one transaction.
-5. Both halves of the join take `SELECT … FOR UPDATE` on the job row first, so the two transactions
+5. After any required account and hold locks (§10.7.1), both halves of the join take `SELECT … FOR UPDATE` on the job row before checkpoint, so the two transactions
    that could complete the pair are serialized.
 6. Every transaction above starts with the epoch check of [4.12](04-planes-and-contracts.md#412-epoch-checked-mutations).
 
@@ -690,16 +704,34 @@ no partial association. The following runtime checkpoint instructions apply only
    committed operation. Return an existing result without dispatch; if another dispatch is needed,
    apply §4.14, including fresh consent after spent `once` even on pre-send failover. Recheck a
    live session or managed grant and current policy online. Never rerun an unresolved unsafe effect.
+9. Before external I/O persist `(job_id, attempt, spec_digest, input_generation, dispatch_nonce)`
+   and claim a single create under the job lock. Pin image and effective spec, including immutable
+   inputs (explicit absence if none). A delayed creator or duplicate pod must win an online,
+   one-use start claim bound to the live attempt, object and workload UID before running user code.
+   Verify trusted executor identity, namespace, nonce and actual spec before first UID binding by CAS;
+   all observe, adopt, collect, stop and finish paths require that tuple and UID (container ID locally).
+   Names are hints. On uncertain create, mismatch or disappearance fence and reconcile under §4.14;
+   neither absence now nor `AlreadyExists` proves history. No blind recreate. Only §10.12 permits
+   a new generation. Audit stale reports; reconcile real charges without accepting stale outputs.
+10. Under the job lock serialize join, deadline, Stop, revocation and delivery. Record permanent
+    suppression on session Stop, chain cancellation or revoked authority, even before outcome;
+    fence pending deliveries and cancel active work. Preserve accounting. Only a live, unsuppressed
+    checkpoint can select one delivery. An Oban message is a hint: recheck §5.6 outside SQL, then
+    under lock validate versions, epochs, deadline decision, ACLs, generation and suppression;
+    atomically claim by checkpoint and insert one mailbox turn with that unique key. On temporary
+    failure defer the same claim; on permanent denial suppress. Recheck before wake, dispatch and
+    disclosure. After lost ACK read the claim and turn, never enqueue a second invocation.
+    Apply §6.7.2 consumption and §4.6 recovery. Sweeper and retries obey these same rules.
 
 ### 10.14.2 Submit with a checkpoint (default, `wait: checkpoint`)
 
-1. Before submitting, the runtime commits the `job_input` generation and assigns `opk_…`.
+1. Before submitting, the runtime commits `job_input` if workspace inputs are used (§6.6.5) and assigns `opk_…`.
 2. The runtime calls `POST /v1/turns/{turn_id}/checkpoints` with `Idempotency-Key:
    <checkpoint_id>`, `kind: pending_job`, `operation_key`, `params_hash` = request hash, the job spec,
    `tool_call_id`, `pre_result_ref` and `continuation_marker`.
 3. The hub, in one transaction: checks epoch, `Authorizer` and budget; inserts the operation
    (`authorized` → `dispatched` is internal here because the hub is the receiver); inserts the job row
-   (`submitted`) with the step link; inserts the checkpoint (`pending_job`, deadline per 10.12);
+   (`submitted`) with the step link and §10.7.2 allocation; inserts the checkpoint (`pending_job`, deadline per 10.12);
    inserts Oban `compute_admit` for the job; commits; returns `201` with `checkpoint_id` and `job_id`.
 4. The runtime finishes the turn with `status: paused`.
 
@@ -709,7 +741,7 @@ precede the checkpoint.
 ### 10.14.3 Inline wait converted to a checkpoint
 
 With `wait: inline` the job is submitted through the `compute` MCP server
-(`mutations:authorize`, then the same single transaction as above **without** a checkpoint). The
+(`mutations:authorize`, then the same single transaction as above **without** a checkpoint, recording inline intent, step and wait expiry). The
 runtime polls `job.status` for up to 60 s. Under the job lock, a terminal poll for the
 originating step with no checkpoint selects `inline_selected` and stores an immutable outcome
 reference bound to job, step and operation key. Selection is **not** proof of delivery. Ordinary
@@ -737,16 +769,16 @@ payload ([4.6](04-planes-and-contracts.md#46-turn-lifecycle)), never by resubmit
 
 ### 10.14.4 Finish
 
-The executor observes a terminal state and runs one transaction: lock the job row; insert the
-outcome (`ON CONFLICT DO NOTHING`); if a `pending_job` checkpoint exists and no continuation exists,
-insert the continuation and its Oban delivery job; settle only proven amounts and retain unresolved exposure (§10.7.2); commit. The delivery worker
-wakes the agent and enqueues the continuation turn whose payload carries the summary, exit status,
-artifact digests and the bounded log tail ([chapter 6](06-hermes-lifecycle.md#672-continuation-turn)).
-The runtime treats a second delivery of the same `checkpoint_id` as `already_resumed`.
+On verified terminal evidence lock as in §10.14.1, record one job outcome, settle per §10.7
+and, for an eligible checkpoint, atomically insert its immutable resolution, continuation and
+Oban notification. Deliver the bounded result under [§6.7.2](06-hermes-lifecycle.md#672-continuation-turn).
 
-The checkpoint deadline is a third possible "finish": the deadline worker locks the job row, writes
-outcome `expired` if none exists, requests cancel, and creates the continuation with
-`{outcome: expired}`. A real outcome arriving later is a `late_event`.
+Use database time under lock, including on late finish before the timer runs. If still unresolved
+at or past deadline, select `expired` **for the checkpoint only**, fence dispatch, persist stop
+intent for any live job and enqueue cancellation in that transaction. Do not invoke public cancel
+against a fabricated terminal outcome. Deliver that resolution once if eligible, reporting stop
+pending until confirmed. Later actual job outcome and charges belong in job history only; never
+replace the checkpoint result. A timely committed resolution survives delayed delivery.
 
 ### 10.14.5 Cancel versus finish
 
@@ -754,21 +786,21 @@ outcome `expired` if none exists, requests cancel, and creates the continuation 
 `cancel_requested_at` and moves a non-terminal job to `cancelling`, then asks the executor to stop
 it. The outcome is decided by the first terminal write under the row lock:
 
-| Case | Recorded outcome | Continuation payload |
+| Case (payload only for an eligible, unresolved checkpoint) | Recorded outcome | Continuation payload |
 |---|---|---|
-| executor confirms the stop before any finish | `cancelled` | `{outcome: cancelled, by: <principal>}`; partial logs, no artifacts unless already collected |
+| executor confirms the stop before any finish | `cancelled` for user cancel; timer/budget reason otherwise | recorded outcome and initiator; partial logs, no artifacts unless already collected |
 | job finished (success or failure) before the stop took effect | the real outcome with `cancel_requested: true` | the real result and the note "finished before cancel took effect"; artifacts kept |
 | cancel requested on a job already terminal | unchanged; the API returns `409` with the stored outcome | — |
-| cancel of a queued job | `cancelled` without executor call | as the first row |
+| cancel of a queued job with proven non-dispatch after fencing | `cancelled` without executor call | as the first row |
 
-If the row is `queued` but `kj-<job_id>` may already exist from a crash between create and
+If the row is `queued` but an attempt may already exist from a crash between create and
 `starting`, cancel first fences the dispatch lease, checks the object and container, and stays
-`cancelling` until a confirmed stop or proven absence; it never records terminal `cancelled` while
+`cancelling` until a confirmed stop or proven non-start; it never records terminal `cancelled` while
 an executor may still run. Keep the hold and exposure until stop is confirmed. Test a crash after
 create before `starting`, cancel before resync, then thaw: no further effect and one terminal
 outcome.
 
-Job-only cancellation, unlike session Stop, resumes a live checkpoint once. A
+Job-only cancellation, unlike session Stop, resumes an eligible checkpoint once. A
 revocation of the principal is different: it cancels the job, revokes its grants and **does not**
 resume the conversation (the background start check refuses the continuation,
 [chapter 5](05-identity-and-security.md#56-idpstatus-adapter-and-the-background-start-check)).
@@ -780,13 +812,13 @@ handles every unpaired half left by a crash:
 
 | Finding | Action |
 |---|---|
-| outcome and `pending_job` checkpoint, no continuation | create the continuation (same transaction shape as 10.14.4) |
-| job in `submitted` or `queued` without an Oban job | re-enqueue admission (should not happen; alert `KumorenComputeOrphan`) |
-| job in `starting`/`running`/`cancelling` whose `kj-<job_id>` object or container does not exist and no outcome | if `collect` finds `result.json`, record it; else apply §10.12 before any retry; if unsafe or exhausted record `failed` with `executor_lost` |
-| `kj-*` object or container with no job row, or with a terminal job | delete it after 10 min (orphan from a failed create) |
-| checkpoint past its deadline without outcome | the deadline path of 10.14.4 |
-| continuation not delivered for 10 min | re-enqueue delivery (unique on `checkpoint_id`) |
-| inline job whose turn is terminal without a checkpoint | cancel with `turn_ended` |
+| outcome and unresolved `pending_job` checkpoint | apply §10.14.4 including deadline and suppression |
+| `submitted` or `queued` without worker | alert `KumorenComputeOrphan`; reconcile dispatch intent first; resume admission only if never dispatched |
+| missing or mismatched executor, orphan or stale object | quarantine, fence and reconcile §10.14.1; stop verified owned workloads only, retain exposure until evidence; no deletion by name |
+| checkpoint past deadline without resolution | §10.14.4 |
+| continuation undelivered for 10 min | retry notification only if eligible and unclaimed; recover claimed mailbox turn in place |
+| `inline_selected` without transcript ACK | expose the same reference to authorized step recovery (§10.14.3), never a continuation |
+| inline wait expired, no decision | notify live runtime to convert; for terminal turn cancel unfinished job or retain finished reference (§10.14.3), never invent a checkpoint |
 
 ### 10.14.7 Crash points
 
@@ -794,13 +826,15 @@ handles every unpaired half left by a crash:
 |---|---|---|
 | before the submit transaction commits | nothing | the runtime retries with the same `checkpoint_id` and `opk`; one job |
 | after commit, response lost | job, checkpoint, Oban job | retry returns the stored `201`; if the pod died, the reaper sees a committed checkpoint for the turn's last step and treats the turn as `paused`, not `lost` |
-| hub leader dies after commit | rows committed | the new leader's Oban dispatches admission; no double submit (deterministic `kj-` name) |
-| executor created the Kubernetes Job, hub died before recording `starting` | job `queued` | resync finds `kj-<job_id>` and adopts it |
-| job finished while the hub was down | no outcome | resync and sweeper read Job status and `result.json`, record the outcome, create the continuation |
+| hub leader dies after commit | rows committed | the new leader's Oban dispatches admission; no double submit (durable dispatch intent) |
+| executor created the Kubernetes Job, hub died before recording `starting` | job `queued` | verify §10.14.1 before adoption; expiry fences first |
+| job finished while the hub was down | no outcome | verify attempt and outcome, deliver only if eligible |
 | executor reports the finish twice | one outcome | the second insert does nothing; no second continuation |
-| continuation delivered twice | one continuation row | runtime answers `already_resumed` |
+| continuation delivered twice | one continuation row | one mailbox claim; duplicate consumption returns `already_resumed` |
 
 ### 10.14.8 Tests
+
+Unless varied, use a live checkpoint, unchanged authority and no Stop.
 
 1. **Drop after submit before ACK**: a fault proxy drops the `201` of the checkpoint call; the
    runtime retries; exactly one job row, one Kubernetes Job and one continuation exist.
@@ -808,16 +842,22 @@ handles every unpaired half left by a crash:
    the conversation resumes once when the job finishes.
 3. **Duplicate finish**: the executor emits the terminal event twice and the sweeper runs in between;
    one outcome, one continuation, one settlement.
-4. **Finish before checkpoint**: an inline job finishes 1 ms after the inline wait expires; both
-   orders produce one continuation; repeated 1,000 times with random delays.
+4. **Inline**: set a 60 s job deadline, delay dispatch in queue so the inline wait elapses
+   before that deadline. Race conversion and terminal poll 1,000 times: checkpoint wins → one
+   continuation; inline wins → zero. Kill after selection, lose poll ACK, replay: one step result.
 5. **Cancel versus finish**: cancel issued at random offsets around the job's natural end, 1,000
    runs; each run records exactly one outcome and resumes once; the payload matches the outcome.
 6. **Hub failover during the join**: the leader is killed between the outcome insert and the
    continuation delivery; the new leader delivers once; no `stale_epoch` write is committed.
 7. **Key conflict**: the same `opk` with a changed `command` returns `operation_key_conflict` and an
    audit event; no job is created.
-8. **Checkpoint deadline**: a job stuck in the queue past the checkpoint deadline resolves with
-   `expired`, is cancelled and its hold is released.
+8. **Checkpoint deadline**: delay stop confirmation beyond the checkpoint deadline. One checkpoint
+   `expired`, no fictitious job outcome or refund. Separately crash after create before `starting`,
+   expire queue, attempt competing spend and thaw: fence, prove stop and settle before reuse.
+9. Lose create ACK, swap or delete the object, then evict and retry only after verified safe stop.
+   Reject old UID, stale finish and old artifacts. No duplicate execution or charge.
+10. Delay delivery over 10 min and race both workers: one mailbox turn. Repeat after Stop and
+    revocation, including before finish and after claim: zero new invocations, accounting intact.
 
 These run in CI against a real PostgreSQL and a kind cluster, and in the queue checks of
 [chapter 14](14-performance-and-quality.md); the acceptance threshold is zero lost and zero
@@ -834,7 +874,7 @@ artifact when ready, go back to the conversation.
 The header shows the job name, state, queue position ("3 of 7 · estimated start 09:44"),
 resources (vCPU, memory, GPU), submitter (agent and tool call), runtime versions, cost so far
 against the job budget, and progress if the job writes metrics. The **log tail** streams the last
-lines. The **checkpoint** panel states that the conversation resumes automatically when the job
+lines. The **checkpoint** panel states that the conversation resumes only for an eligible checkpoint when the job
 finishes (`pending_job`), that the agent is parked and not spending tokens, and that the turn
 deadline excludes the job duration. The **result artifact** panel shows the target
 `artifact://…/<job_id>/`, format and retention, and "Not ready yet — written on success". The
@@ -881,7 +921,7 @@ including `model_not_selected`
 | Hub reservation unavailable | gateway timeout | model calls refused | hub failover ([4.11](04-planes-and-contracts.md#411-hub-leadership-and-sessions)) |
 | Budget counter hot spot | lock wait metric | slower reservations | counters per person and team are separate rows; measured in chapter 14 |
 | Compute pool full | queue length | jobs wait; position shown | team admin or platform admin adjusts quota; queue timeout bounds the wait |
-| Executor lost a job | resync | retry or `failed` with `executor_lost` | sweeper (10.14.6) |
+| Executor lost a job | resync | fence and reconcile before retry or terminal failure | sweeper (10.14.6) |
 | Object store unavailable at collect | upload error | outcome recorded, artifacts missing, collect retried for 30 min | if still failing, result lists missing outputs |
 
 ## 10.18 Acceptance
@@ -900,7 +940,7 @@ including `model_not_selected`
    running completes within its hold; settled + reserved never exceeds the limit in a 1-hour load
    test with 100 concurrent agents.
 7. Proven non-billable `429` for 30 s results in one `notice` `model_busy`, one settlement and no duplicate
-   charge; proven unbilled `429` beyond 60 s ends with `model_busy` and settled cost 0.
+   charge; proven unbilled `429` beyond the default wait ends with `model_busy` and settled cost 0.
 8. Cut a stream after 500 output tokens and separately press Stop while generation continues.
    Observed counts never reduce the charge without final evidence. No automatic resend.
 9. Killing the gateway mid-stream leaves a reservation that the sweeper settles as `expired` at the
@@ -909,7 +949,7 @@ including `model_not_selected`
     chain total never exceeds `max_cost`.
 11. Agent pods and job pods cannot open a TCP connection to a model endpoint (postflight probe).
 12. The model gateway image contains no file from LiteLLM's `enterprise/` directory.
-13. The eight tests of 10.14.8 pass with zero lost and zero duplicated continuations.
+13. All tests of 10.14.8 pass with zero lost and zero duplicated continuations.
 14. A job with a secret in `env` is refused; a job token never appears in logs, `result.json` or
     artifacts (scan of 100 test jobs).
 15. Every usage row has `request_id`, `model_requested`, `model_actual`, route, payer and status.

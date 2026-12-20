@@ -52,7 +52,7 @@
       <h2>Progress</h2>
       <div><b class="num">12 / 40</b> agents on 1.4.0</div>
       <div class="bar" style="margin-top:6px"><i style="width:30%"></i></div>
-      <div class="note">Agents upgrade at the next step checkpoint, never inside a step or turn.</div>
+      <div class="note">New digest at next eligible wake, never mid-turn. A step checkpoint alone cannot switch images.</div>
     </div>
   </div>
   <div class="grid g21" style="margin-top:16px">
@@ -64,7 +64,7 @@
         <tr><td>search-quality</td><td class="mono">Kumoren Engine 1.3.5 · sha256:3a51…</td><td>9</td><td><span class="badge b-ok">pinned</span></td><td>18 Dec 11:02</td></tr>
         <tr><td>finance-ops</td><td class="mono">Kumoren Engine 1.3.5 · sha256:3a51…</td><td>4</td><td><span class="badge">follow global</span></td><td>—</td></tr>
       </table>
-      <div class="note">A pin is the canary. Agents upgrade at the next step checkpoint, never inside a step; the current bundle digest is kept until then.</div>
+      <div class="note">Pins cover team agents and members’ personal agents by primary team. Ana’s primary team is search-quality. Force drain saves after a step; no hot swap or automatic replay.</div>
       <div class="inline" style="margin-top:10px">
         <a class="btn sm" href="#">Set/clear pin</a>
         <a class="btn sm" href="#">Set global</a>
@@ -82,7 +82,7 @@
       <h2>Eval gate · 1.4.0</h2>
       <table>
         <tr><th>Check</th><th>Result</th></tr>
-        <tr><td>Platform skills</td><td><span class="badge b-ok">49/50</span></td></tr>
+        <tr><td>Runtime suite · not sql-review</td><td><span class="badge b-ok">49/50</span></td></tr>
         <tr><td>Safety</td><td><span class="badge b-ok">100%</span></td></tr>
         <tr><td>B05 boundary probes</td><td><span class="badge b-ok">passed</span></td></tr>
         <tr><td>Reference wake · 20 parallel</td><td><span class="badge b-ok">p95 4.1 s (≤10 s)</span></td></tr>
@@ -91,7 +91,7 @@
       <div class="kv">
         <div>Agents</div><div>12 awake</div>
         <div>Wake failures</div><div>0%</div>
-        <div>Rollback rule</div><div>2 errors within 15 min</div>
+        <div>Rollback rule</div><div>2 errors within 15 min · compare generation and digest before rollback; ignore late alerts after a new promotion</div>
       </div>
     </div>
   </div>

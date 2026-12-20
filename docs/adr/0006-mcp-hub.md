@@ -9,8 +9,9 @@ results consumed most of the tool context; credentials for tools were moved
 between places several times.
 
 ## Decision
-- Data plane: agentgateway (Rust, Apache-2.0) for MCP protocol, OAuth
-  validation, per-tool policy and telemetry.
+- Data plane: agentgateway (Rust, Apache-2.0) handles MCP, checks Hub JWTs,
+  enforces claims and mandatory online Hub decisions, and emits telemetry.
+  The Hub owns OAuth exchange, classification and policy ([§9.9](../spec/09-registry-skills-mcp.md#99-mcp-call-authorization-through-agentgateway)).
 - Our code: catalog, **credential vault as the only home of tool credentials**,
   curated tool profiles, `search → describe → call` with compact search hits,
   destructive tools hidden by default, approval gates, usage statistics.
@@ -41,10 +42,8 @@ those stay ours in any variant.
 Why it stays: the protocol surface (transports, spec revisions, federation) is
 the part that churns, and agentgateway absorbs it. To avoid a policy
 "split-brain", all decisions are made by the hub: the turn token carries the
-allowed tool set and grant ids, and agentgateway only enforces claims. It is
-not worth adding in front of a working gateway that a team already runs with a
-handful of servers: it removes no service (the vault stays), adds a hop and
-splits policy.
+allowed tool set and grant ids as ceilings. Test an allowed claim followed by
+revocation or an unreachable Hub: no discovery, materialization or send.
 
 Would change it: agentgateway configuration churn costing more than our own
 protocol layer, or Gleam MCP libraries reaching 1.0 with streamable HTTP and

@@ -60,7 +60,7 @@
         <a class="btn" href="#">Save snapshot</a>
         <a class="btn danger" href="#">Delete agent</a>
       </div>
-      <div class="note">Home saves each turn. Save /work before a job or on sleep. Delete stops active turns and is not undoable by snapshot restore; a restore replays deletion records, so deleted items do not come back. Backups are not rewritten and expire at 30 d.</div>
+      <div class="note">Home saves each turn. Jobs require committed inputs. Delete revokes access, stops work and reconciles outstanding costs; it is not undoable by snapshot restore; a restore replays deletion records, so deleted items do not come back. Backups are not rewritten and expire at 30 d.</div>
     </div>
     <div class="card">
       <h2>Today</h2>
@@ -72,7 +72,7 @@
       </div>
       <div class="sep"></div>
       <h3>Approvals waiting</h3>
-      <p>Write to <span class="mono">dbt_prod.orders</span> · <span class="mono">chain_7f3a</span></p>
+      <p>Write to <span class="mono">dbt_prod.orders</span> · <span class="mono">opk_42 · chain_7f3a</span></p>
       <a class="btn sm" href="05-approval.html">Review approval</a>
     </div>
   </div>
@@ -83,7 +83,7 @@
         <tr><th>When</th><th>Kind</th><th>Summary</th><th>Cost</th></tr>
         <tr><td>10:14</td><td>Approval</td><td><span class="mono">opk_41</span> · write to dbt_prod.orders — approved once</td><td class="num">—</td></tr>
         <tr><td>09:42</td><td>Turn</td><td>Review MR !218 in search-quality</td><td class="num">$0.031</td></tr>
-        <tr><td>09:38</td><td>Job</td><td><span class="mono">job_51b2</span> · pytest suite · 8 vCPU</td><td class="num">$0.11</td></tr>
+        <tr><td>09:44</td><td>Job</td><td><span class="mono">job_51b2</span> · MR !218 · direct job, not task run 3 · 8 vCPU</td><td class="num">$0.11</td></tr>
         <tr><td>08:57</td><td>Tool</td><td class="mono">mcp.gitlab.list_merge_requests</td><td class="num">$0.004</td></tr>
         <tr><td>08:41</td><td>Memory</td><td>Fact proposed to team ml-platform</td><td class="num">—</td></tr>
       </table>

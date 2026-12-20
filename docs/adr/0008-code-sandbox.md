@@ -13,7 +13,11 @@ Status: proposed (December 2026); revised 20 December 2026 for the agent pod
   the compute plane (ADR-0013) in the same kind of hardened container.
 - Egress everywhere is default-deny through the egress proxy with a domain
   allow-list. gVisor/Kata via `runtimeClassName` when the cluster already
-  offers it. Single-node mode uses rootless Podman with the same images.
+  offers it. Only the Hub driver controls lifecycle (§4.2): namespaced Kubernetes
+  or rootless Podman under a dedicated host account, same images and isolation.
+  Use the authenticated per-wake exec socket of [ADR-0025](0025-terminal-file-boundary.md),
+  never a driver socket or agent listener. Test both drivers: terminal cannot reach
+  private HOME, install trusted packages or bypass the proxy or forge a command after a wake.
 - No warm pools in v1.
 
 ## Rejected
@@ -22,5 +26,5 @@ Status: proposed (December 2026); revised 20 December 2026 for the agent pod
 - Requiring a sandbox CRD controller in v1: cluster-scoped approvals; kept as an
   optional driver.
 - Running shell in the `agent` container next to the turn token.
-- A fresh sandbox per turn: loses the working directory and installed packages
-  that make a personal agent useful.
+- A fresh sandbox per turn: loses the personal working directory. Temporary
+  packages live in disposable scratch, never restored as trusted code.

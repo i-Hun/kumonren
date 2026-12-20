@@ -2,7 +2,7 @@
 
 **Purpose.** This chapter specifies what agents remember and know: logical scopes (`u:`, `ta:`,
 `t:`, `o:`, `o-pages`), the provenance record carried by every memory item, the ACL model, and how
-ACLs pass to derived data. It also covers the single steward who alone moves knowledge into team
+ACLs pass to derived data. It also covers the single reviewer who moves knowledge into team
 memory, the proposal lifecycle, conflicts and staleness, deletion, forgetting and export, and the
 governed organisation knowledge layer. It closes review blockers **B03** (team-agent working state
 leaking to other users) and **B04** (revocation not reaching copies and derived data). Everything
@@ -81,13 +81,13 @@ from snapshots and never consulted for authority. Rebuild it only from authorize
 |---|---|---|---|---|
 | `u:<user>` | the person's facts, preferences, corrections, documents uploaded by the person | the person's personal agent (automatic retain); the person (correct, forget) | the person's personal agent; the person in the UI | read by any other user, by team agents, or by delegated targets |
 | `ta:<agent>/<ctx>` | private working state of a team or service agent for one **caller context** (8.5) | that team agent, only inside that caller context | that team agent, only inside the same caller context; the caller in the UI | served to another user, to another caller context, or to members' agents |
-| `t:<team>` | governed team facts, decisions and conventions, each a specific version | **the hub only**, as a result of a steward publish (8.6) | team members' agents and the team's agents, filtered by ACL tags | written by an agent or a connector |
+| `t:<team>` | governed team facts, decisions and conventions, each a specific version | **the hub only**, as a result of a reviewer decision (8.6) | team members' agents and the team's agents, filtered by ACL tags | written by an agent or a connector |
 | `o:<domain>` | learned organisation snippets from wikis, glossaries and repositories | connectors (8.12) | everyone, filtered per item by the source ACL tags | carry content whose source the reader cannot open |
-| `o-pages` | governed organisation pages, `DRAFT → PUBLISHED` | the hub, on publish by a domain steward | authorized domain readers subject to source restrictions; drafts only by owners and stewards | change without a published version |
+| `o-pages` | governed organisation pages, §8.12 lifecycle | the hub, on publish by a domain steward | authorized domain readers subject to source restrictions; drafts only by owners and stewards | change without a published version |
 
 **Project access.** Bind each project item and proposal to `t:<team>` and `project:<id>`.
 Require current team and project access for reads, proposals and review, including for agents
-acting on a member's behalf. Only the hub writes after the team steward approves that version.
+acting on a member's behalf. Only the hub writes after the §8.6.1 reviewer approves that version.
 Check §8.6 against the project's authorized audience; never drop the project condition on
 publication or derivation. Team membership alone grants no project access.
 
@@ -117,11 +117,11 @@ proof of authority.
 | `source_kind` | enum | `turn`, `tool_result`, `document_upload`, `connector`, `proposal`, `compression`, `correction` |
 | `source_ref` | string | turn id and step, tool server and call id, document id and version, connector item URL, proposal id |
 | `principal` | hash of (`iss`, `sub`) | the human on whose behalf the item was created |
-| `agent_id`, `turn_id`, `chain_id` | ids | the agent, turn and delegation chain (if any) that produced the item |
+| `agent_id`, `turn_id`, `chain_id`, `call_id` | ids | the agent, turn and delegation chain (if any) that produced the item |
 | `acl_tags` | set of strings | the read condition of the item; the **intersection** of the ACLs of all inputs (8.4) |
-| `acl_digest` | SHA-256 | digest of the canonical `acl_tags` set, used to group observations |
+| `acl_digest` | SHA-256 | digest of the canonical `acl_tags` including policy references, used to group observations |
 | `taint` | bool | the item derives from untrusted content (web page, external mail, tool output marked untrusted) |
-| `derived_from` | list of `memory_id` | inputs of a derived item (observation, summary, proposal) |
+| `derived_from` | list of (`memory_id`, version) | inputs of a derived item (observation, summary, proposal) |
 | `confidence` | 0–1 | extraction confidence shown in the UI |
 | `version`, `valid_until`, `superseded_by` | int, time, `memory_id` | versioning for `t:` and `o-pages`; staleness for every bank |
 | `review_at` | time | review date for decisions and conventions (default 180 days) |
@@ -138,16 +138,20 @@ erasure or bank deletion (8.10), and the audit keeps an entry without content.
 An ACL tag is a condition the hub can evaluate on the current principal at read time. Tags are:
 `user:<usr>`, `team:<team>`, `project:<id>`, `group:<idp-group>`, `src:<system>:<object>` (a source object whose ACL
 lives in its own system, checked live via the connector), `ctx:<caller-context>` (8.5) and
-`pii`. An item is readable by a principal only if the
+`pii` and `audience:<policy-version>` (§8.12). An item is readable by a principal only if the
 principal satisfies **every** tag of the item. An empty tag set is never allowed. The hub rejects a
-write without tags as `invalid_request`.
+write without tags as `invalid_request`. `ctx:` requires the exact §8.5 context (or its authenticated
+caller inspecting that context); ordinary personal chats add `user:`, not `ctx:`. `pii` requires
+the verified data subject and a permitted private purpose; unknown subject denies. `taint` is
+provenance, not an ACL tag. Bank readership is necessary, never sufficient.
 
 ### 8.4.2 Derivation rule
 
 Any item computed from other items or from turn content gets the **intersection** of the read
 conditions of its inputs. Because tags are conjunctive, this means the **union** of their tag sets.
 The rule is evaluated by the hub when the derived item is written, never by the agent. A derived
-item cannot be readable by anyone who could not read all of its inputs.
+item cannot be readable by anyone who could not read all of its inputs. The only release is the consented
+excerpt of §8.6.2: derive from that separately authorized contribution, not the private container.
 
 | Derived data | Inputs | Who computes the tags | Where the tags live |
 |---|---|---|---|
@@ -168,7 +172,7 @@ context in that turn. This covers recalled items, tool results (tagged by the MC
 tool's resource selector, [chapter 9](09-registry-skills-mcp.md)), delegated call answers and files
 read from team prefixes. The Engine keeps the set per session and step and reports it in the
 `step.finished` event. The hub recomputes it from its own records and takes the union of the two
-sets.
+sets. Never pick the larger set. Unresolved inputs block use and persistence.
 
 Context is **protected** when its tag set is narrower than the default audience of the carrier it
 would be written to. For a personal agent, that means anything tagged beyond `user:<self>`, such as
@@ -185,7 +189,7 @@ team data, another team's rows in a delegated answer, or `src:` objects. Binding
    summary of mixed input is one example. No compression or turn-end retain runs. Only the
    access-controlled versioned session may hold that context, with the full tag union and flag;
    no shared files or long-term memories are updated. The trusted hub filter excludes the session
-   on loss of access (§8.4.5). The UI shows "this conversation is not remembered".
+   on loss of access (§8.4.5). The UI shows "No memory or summary saved; the transcript remains subject to access checks, export and deletion".
 4. Turns with `taint` set never retain automatically into any bank. A tainted item can reach `u:`
    only through an explicit user action ("remember this").
 
@@ -243,11 +247,13 @@ original download handles or excluded bytes. The filter has no unfiltered delive
    canonical view manifest binding agent, wake, epoch, expiry, source generation and manifest
    digest, filter version, digest of the canonical exclusion record, retained provenance digest,
    and output sizes and digests. Keep the exclusion record in the hub, not the pod.
-4. Issue five-minute authenticated, wake-only handles to the signed **view**. Apply §8.11 to
+4. Issue authenticated, wake-only handles to the signed **view** (TTL per [§5](05-identity-and-security.md)). Apply §8.11 to
    every transfer, including retries and ranges, against the view's retained lineage. Recheck
    head, wake, identity, exclusion binding and current permissions before the first byte. A stale
    handle is denied, never redirected or silently rebound. Invalidate and rebuild on a change;
-   reject stale registration and discard staged bytes. Expire staging and handles after use.
+   reject stale registration and discard staged bytes. Expire staging and handles on successful
+   wake registration, cancellation, invalidation or expiry, whichever comes first. A GET does not
+   consume a handle: allow authenticated resume and ranges within that same window, no renewal.
    Init verifies the signed binding and output digests before unpacking. Session reuse and resume
    still require fresh checks; the view is neither a durable grant nor a replacement head.
 
@@ -268,7 +274,8 @@ other members. That design is replaced.
 1. **Caller context.** A caller context `ctx` is derived by the hub as
    `ctx_<hash(agent_id, principal, scope)>`. The scope is one of: the conversation (web chat, or a
    Mattermost thread as seen by one linked human), the task run (task id and run id), or the
-   delegated call (`chain_id` and the original caller,
+   delegated call `(chain_id, call_id, target_agent_id)` bound to the original caller
+   (immutable `call_id` across retries, new for each second or parallel logical call;
    [chapter 7](07-team-agents-and-tasks.md)). The bank of that state is
    `ta:<agent>/<ctx>`, and every item in it carries the tag `ctx:<ctx>` in addition to the context
    tag set.
@@ -284,13 +291,15 @@ other members. That design is replaced.
    reveals existence. Reading the content is `memory.read_foreign` break-glass.
 4. **The only path to shared memory** is a proposal (8.6). A team agent may create a proposal from
    its `ta:` state on behalf of the caller principal. The proposer field then names both the agent
-   and the principal. The proposal shows the steward the source ACL, which includes `ctx:<ctx>`.
-   Nothing from `ta:` reaches `t:` without a steward publishing a specific version.
+   and the principal. Review shows the consented excerpt and authorized ACL diff only.
+   Nothing from `ta:` reaches `t:` without the §8.6.1 reviewer publishing a specific version.
 5. **Lifetime.** A caller context expires 30 days after its last turn (setting
    `memory.taContextTtl`). Expiry deletes the bank through scoped deletion. When the
    principal leaves the team or is revoked, all contexts of that principal across the team's agents
-   are deleted within one reconciliation cycle (at most 15 minutes after the hub learns of the
-   change).
+   are logically deleted within 15 minutes of departure under healthy authorities. Oban reconciles
+   all context owners against the IdP even without activity or SCIM (poll at least every 10 minutes,
+   allow five for suppression). On outage deny reuse immediately, alert on missed deadline and
+   reconcile before reopening. Track physical deletion separately (§8.10).
 6. **Engine sessions follow the same split.** A team agent keeps one Engine session per caller
    context ([chapter 7](07-team-agents-and-tasks.md)). Bind every cache, prompt, summary,
    checkpoint, restored view and file to that context. A tag does not isolate shared writable
@@ -312,17 +321,21 @@ and their expiry clock keeps running. While no steward is assigned, publish retu
 ([chapter 5](05-identity-and-security.md)). Those requests appear in the same queue (screen 14) but
 follow the grant state machine of chapter 5, not this one.
 
-A proposal made by the steward is decided by the team admin, because self-approval is forbidden
-(`self_approval_forbidden`, [chapter 4](04-planes-and-contracts.md#49-error-catalogue)). The team
-admin acts **instead of** the steward for that proposal, so it is still one approval. If the team
-admin and the steward are the same person, the platform admin decides.
+For every queue entry, detail, edit, rebase and decision compute one **reviewer**: the current
+steward unless the human proposer (including an agent's principal) is that steward, then the
+team's designated admin. Only if both offices coincide use a distinct platform admin. Require
+current team membership, project and evidence rights and scoped `memory.approve` even for a
+substitute. No further fallback: missing or ineligible reviewer leaves the proposal waiting.
+Reject self-decision (`self_approval_forbidden`). Recompute under the assignment and proposal
+version fences at commit; a former reviewer loses access immediately. Own-proposal access never
+grants reviewer powers. In team promotion below, “steward” means this reviewer, not a second vote.
 
 ### 8.6.2 Proposal lifecycle
 
 | State | Meaning | Next | Who |
 |---|---|---|---|
 | `submitted` | created by a member or by an agent on a principal's behalf; PII check and similarity search done | `in_review`, `withdrawn`, `expired` | proposer, hub |
-| `in_review` | the steward opened it | `rebase_needed`, `published`, `rejected`, `withdrawn`, `expired` | steward, proposer |
+| `in_review` | the reviewer opened the consented version | `rebase_needed`, `published`, `rejected`, `withdrawn`, `expired` | steward, proposer |
 | `rebase_needed` | the target item changed after the proposal was based on it (`base_version` < current) | `in_review` (after rebase), `rejected`, `expired` | hub (detects), proposer or steward (rebases) |
 | `published` | the hub wrote version *n* into `t:` | terminal | hub, on steward publish |
 | `rejected` | the steward rejected it with a reason (required, ≥ 10 characters) | terminal | steward |
@@ -333,18 +346,23 @@ Binding rules:
 
 1. A proposal records `target` (`t:<team>`, project restriction if applicable, and item id or "new"), `base_version`,
    `value` (the proposed text, ≤ 2,000 characters), `kind` (`fact`, `decision`, `convention`),
-   `sources` (`memory_id` list), the source ACL (union of the source tags), `taint`, `pii_findings`
-   and `similar_items` (the five most similar `t:` items, with ids and versions).
+   `sources` (versioned `memory_id` list), the source ACL (union of the source tags), `taint`, `pii_findings`
+   and `similar_items` (up to five authorized similar `t:` items, with ids and versions).
 2. **Publish is version-bound.** `POST /api/v1/memory/proposals/{proposal_id}:approve` carries
    `expected_version` (the target's current version) and `proposal_version`. The hub writes version
    `expected_version + 1` of the target in one transaction with the proposal state change. If the
-   target changed in the meantime, the hub writes nothing and returns `precondition_failed`, and
-   the proposal moves to `rebase_needed`.
-3. **Consent is limited to the proposer's own contribution.** Explicit submission releases the
-   proposer's own `user:` and `ctx:` container restrictions on the submitted excerpt only, never
-   those of an upstream input. Source records stay private. Require `acl_widening_confirmed: true`
-   on publish. Refuse `pii`, another team's tags or any upstream condition not met by every
-   target member at publish time (`acl_widening_denied`). No steward override of source rights.
+   target changed in the meantime, the hub writes no target version and returns `precondition_failed`, and
+   a still-open stale proposal moves to `rebase_needed`. Never change a terminal decision.
+   Require `base_version = expected_version = current` and an open `in_review` state.
+3. **Consent is limited to the proposer's own contribution.** Require the human proposer's
+   explicit release before reviewer display. Bind consent in provenance to proposal version,
+   excerpt digest, sources, audience and exact released conditions. UI submission may include
+   consent; agent submission waits for `:consent` privately. Only on this excerpt subtract the
+   proposer's own container `user:`/`ctx:` predicates; retain even identical upstream conditions.
+   Source records remain private. On reuse check original lineage for denies and all
+   unreleased conditions, not access to the private container. Recheck consent and require reviewer confirmation
+   `acl_widening_confirmed: true` on publication. Refuse `pii`, foreign team or upstream conditions not met by every
+   target member (`acl_widening_denied`). Never expose protected sources to the reviewer.
 4. **Publication preserves provenance.** Each `t:` version retains immutable input IDs, versions,
    `derived_from`, and all inherited conditions including `src:` and `group:`; add `team:<team>`
    and any narrowing tags. Apply 8.4.4 even if all members qualified at publication. Editing or
@@ -354,9 +372,15 @@ Binding rules:
    lineage and restrictions or reject; a rewrite label is not evidence.
 5. **Rejected, withdrawn and expired proposals are never recalled.** Proposals live in hub
    tables only, and only a published version is retained into `t:`.
-6. Edits by the steward before publish create a new `proposal_version`. The diff shown is between
-   the current target version and the proposal version being published.
+6. Edit and rebase CAS the current `proposal_version` and target head; increment the proposal
+   version, invalidate old decisions and consent, rerun lineage, ACL, PII and similarity checks
+   and require fresh consent before resuming review. Present the exact target-to-proposal diff.
+   Reject stale version or consent without mutation. A changed request needs a new key.
 7. Every transition is an audit event with the proposal id, versions, actor and reason.
+8. Commit the approved body, lineage, CAS, decision, idempotency result and projection outbox in
+   one Hub transaction **before** adapter retain. Index only committed versions, idempotently by
+   scoped ID/version; recheck authority and head on retry. No precommit provider write or orphan
+   removal by a competing attempt. Pending projection is not a saved adapter result (§8.14).
 
 ### 8.6.3 Before/after visibility (B03 test)
 
@@ -388,11 +412,8 @@ through the port, verifies each hit (§8.4.4), then merges, ranks and trims the 
   event `memory.recall_skipped` is emitted ([chapter 14](14-performance-and-quality.md)).
 - **Taint:** recalled items with `taint` set mark the turn tainted ([chapter 5](05-identity-and-security.md)).
 
-**Pilot measurement of protected turns.** The pilot records, for every personal turn, whether
-protected context disables memory or skill writes, or forces `no_persist` (8.4.3). It reports the
-numerator (impacted personal turns) and the denominator (all personal turns) over a nonzero
-sample, not just a percentage. If the impacted fraction is ≥ 20 %, ADR-0019 §9 is revisited before
-any expansion of the pilot. The protected-context policy is never weakened to lower the number.
+**Pilot measurement of protected turns.** Apply [ADR-0019 §9](../adr/0019-review-items-and-v1-guards.md#9-stateless-chat-pod-only-for-code-rejected).
+Never weaken protection to improve the metric.
 
 ## 8.8 Memory API
 
@@ -405,18 +426,21 @@ caller of `POST /internal/v1/mutations:authorize` for retain, propose and forget
 |---|---|---|---|---|
 | `POST /v1/memory:recall` | turn token | `query`, `step_seq`, optional `banks` (subset of the claim) | `hits` (text, `memory_id`, bank, version, citation, tags digest), `tokens_used` | `token_expired`, `forbidden`, `memory_unavailable` |
 | `POST /v1/memory:retain` | turn token, `Idempotency-Key: <turn_id>:<step_seq>` | `items` (text, kind, `source_ref`), `context_tags` | `memory_ids` | `stale_epoch`, `forbidden`, `invalid_request`, `memory_unavailable` |
-| `POST /v1/memory/proposals` | turn token, `Idempotency-Key` | `target`, `base_version`, `value`, `kind`, `sources` | `proposal_id`, state | `forbidden`, `stale_epoch` |
+| `POST /v1/memory/proposals` | turn token, `Idempotency-Key` | `target`, `base_version`, `value`, `kind`, `sources` (no agent consent) | `proposal_id`, state | `forbidden`, `stale_epoch` |
 | `POST /v1/memory/files:mirror` | turn token | `file` (`MEMORY.md`, `USER.md`), digest, `context_tags` | `200` | `forbidden` (protected context, 8.4.3) |
 | `GET /api/v1/memory/facts?bank=&q=&after=` | session | — | facts with provenance | `forbidden`, `memory_unavailable` |
 | `PUT /api/v1/memory/facts/{memory_id}` | session, `Idempotency-Key` | corrected `value`, `expected_version` | new `memory_id` (correction) | `precondition_failed`, `forbidden` |
 | `POST /api/v1/memory/facts/{memory_id}:forget` | session, `Idempotency-Key` | — | tombstone, `undo_until` | `forbidden`, `memory_unavailable` |
 | `POST /api/v1/memory/facts/{memory_id}:restore` | session, `Idempotency-Key` | `expected_version` | new authorized version | `not_found`, `forbidden`, `precondition_failed`, `memory_unavailable` |
-| `POST /api/v1/memory/proposals` | session, `Idempotency-Key` | as above, from the UI | `proposal_id` | `forbidden` |
-| `GET /api/v1/memory/proposals?team_id=&state=&after=` | session | — | queue (steward) or own proposals (member) | `forbidden` |
-| `GET /api/v1/memory/proposals/{proposal_id}` | session | — | proposal, diff, source ACL vs target ACL, similar items | `forbidden`, `not_found` |
-| `POST /api/v1/memory/proposals/{proposal_id}:rebase` | session | `base_version` | new `proposal_version` | `precondition_failed` |
-| `POST /api/v1/memory/proposals/{proposal_id}:approve` | session (steward), `Idempotency-Key` | `expected_version`, `proposal_version`, `acl_widening_confirmed`, optional narrowing tags | published item and version | `forbidden`, `self_approval_forbidden`, `precondition_failed`, `acl_widening_denied`, `steward_unassigned` |
-| `POST /api/v1/memory/proposals/{proposal_id}:reject` | session (steward) | `reason` | state | `forbidden`, `invalid_request` |
+| `POST /api/v1/memory/proposals` | session, `Idempotency-Key` | runtime proposal fields plus optional explicit release (§8.6.2) | `proposal_id` | `forbidden` |
+| `GET /api/v1/memory/proposals?team_id=&state=&after=` | session | — | queue (§8.6.1 reviewer) or own proposals (member) | `forbidden` |
+| `GET /api/v1/memory/proposals/{proposal_id}` | session (reviewer or proposer; filter each field) | — | proposal, diff, source ACL vs target ACL, similar items | `forbidden`, `not_found` |
+| `POST /api/v1/memory/proposals/{proposal_id}:rebase` | proposer or reviewer session, `Idempotency-Key` | `proposal_version`, `base_version` (current target) | new `proposal_version` | `forbidden`, `precondition_failed` |
+| `POST /api/v1/memory/proposals/{proposal_id}:open` | reviewer session, `Idempotency-Key` | consented `proposal_version` | `in_review` | `forbidden`, `precondition_failed` |
+| `PATCH /api/v1/memory/proposals/{proposal_id}` | reviewer session, `Idempotency-Key` | `value`, `proposal_version`, `expected_version` | new `proposal_version` | `forbidden`, `precondition_failed`, `invalid_request` |
+| `POST /api/v1/memory/proposals/{proposal_id}:consent` | proposer session, `Idempotency-Key` | §8.6.2 release binding | receipt | `forbidden`, `precondition_failed` |
+| `POST /api/v1/memory/proposals/{proposal_id}:approve` | session (reviewer), `Idempotency-Key` | `expected_version`, `proposal_version`, `acl_widening_confirmed`, optional narrowing tags | published item and version | `forbidden`, `self_approval_forbidden`, `precondition_failed`, `acl_widening_denied`, `steward_unassigned` |
+| `POST /api/v1/memory/proposals/{proposal_id}:reject` | reviewer session, `Idempotency-Key` | `proposal_version`, `reason` | state | `forbidden`, `invalid_request`, `precondition_failed` |
 | `POST /api/v1/memory/proposals/{proposal_id}:withdraw` | session (proposer) | — | state | `forbidden` |
 | `GET /api/v1/memory/contexts?agent_id=` | session | — | the caller's own `ta:` contexts (sizes, last use) | `forbidden` |
 | `DELETE /api/v1/memory/contexts/{ctx_id}` | session | — | `202` | `forbidden` |
@@ -439,8 +463,10 @@ continues.
 - **Personal (`u:`).** The hub may invoke provider consolidation on one isolated, freshly
   authorized source set only. Disable background consolidation: a validator callback is not a
   security boundary. Skip the run if isolation or full lineage is unavailable. Retain, reflect
-  and consolidation inference require an explicit approved model and a chapter 10 reservation
-  charged to the owning principal; no budget or route means no inference. A correction from the person invalidates the
+  and consolidation inference use only an approved route and a sublimit of the single root
+  reservation with the original payer ([§10](10-models-and-compute.md)); no independent agent
+  allowance. Background work needs its own authorized root. Without coverage skip inference.
+  A correction from the person invalidates the
   old item (`valid_until` = now) and retains the new one with `source_kind: correction`. An
   agent-detected contradiction is shown as two facts with a "conflict" marker until the person
   corrects one.
@@ -455,9 +481,8 @@ continues.
   a `review_at` (180 days). On that date the item appears in the steward queue as "review due" and
   is still recalled, ranked below items that are not due. It moves to `expired` after a further 30
   days without a decision.
-- **Concurrency.** Every write to `t:` and `o-pages` is version-checked (`expected_version`). Two
-  stewards cannot conflict because there is one per team. A steward and a team admin acting on a
-  steward's own proposal are serialized by the version check.
+- **Concurrency.** Serialize competing publications by target CAS (§§8.6.2, 8.12), including
+  different proposals for the same item and reviewer changes.
 
 ## 8.10 Forget, deletion and erasure
 
@@ -466,15 +491,16 @@ continues.
 | Forget a fact | the person (own `u:`); the caller (own `ta:` context) | one item | tombstone; hidden from recall and search immediately; undo within 24 h (`memory.forgetUndoWindow`); then adapter document/memory delete, which cascades to observations derived from it; provenance record deleted | immediate hide, purge ≤ 24 h + 1 h |
 | Delete a caller context | the caller; hub on expiry or departure | one `ta:` bank | scoped delete (Hindsight bank delete); sidecar sessions with that `ctx:` tag dropped at the agent's next restore | ≤ 15 min |
 | Retire a team item | steward | one `t:` item | `valid_until` = now; not recalled; kept in history | immediate |
-| Delete a team item | steward with team admin | one `t:` item, all versions | delete all indexed versions via the port (Hindsight item tag); git history keeps the page text unless purged by a platform admin | ≤ 1 h |
+| Delete a team item | steward with team admin | one `t:` item, all versions | delete all indexed versions via the port (Hindsight item tag); no Git body for a fact; invalidate dependent pages under §8.12 | ≤ 1 h |
 | Leave a team | IdP (group removed) | all team scopes | team banks removed from the next turn token; the person's `ta:` contexts in the team deleted; items tagged `team:<t>` hidden from the person's own `u:` recall (not deleted: the person's own facts derived from team data are kept, but invisible while the tag is unsatisfied) | next heartbeat (≤ 30 s) for running turns; ≤ 15 min for deletion |
 | Erase personal data (right to be forgotten) | the person; platform admin on request | person | personal bank `u:` deleted; all the person's `ta:` contexts deleted; snapshot chain of the personal agent purged; conversation record and its index deleted; documents whose provenance names the person as source deleted; proposals by the person anonymised (proposer replaced by "former member") if published, deleted if not; export archives deleted; audit entries kept without content | ≤ 24 h; backups age out per `backup.retention` |
 
 Binding rules:
 
 1. Forget has no undo window during erasure. Erasure is final.
-2. Published team items proposed by an erased person stay under the steward's control. The steward
-   may delete them; by default they stay anonymised ([chapter 2](02-roles-and-journeys.md)).
+2. Suppress and purge personal material and dependent versions across all scopes, including
+   `ta:`, Git and search. No steward exception. Keep only content-free anonymised decision
+   metadata and independently sourced, nonpersonal team content (§8.4.4).
 3. Publish the **logical tombstone** under [§13.6.6](13-operations-and-recovery.md#1366-deny-journal-and-protected-head)
    before acknowledging forget, expiry, scope deletion or erasure. Do not wait for a scheduled
    purge. Block reads, new derivatives, queued retains and delayed results immediately, including
@@ -502,20 +528,23 @@ Binding rules:
 files, `u:` facts with provenance, the person's own `ta:` contexts, proposals made by the person,
 artifacts and skill pins ([chapter 2](02-roles-and-journeys.md)). Rules:
 
-- The archive contains only items readable **at export time and delivery**. Omit inaccessible
+- The archive contains only items readable **at export time and delivery**. A user may still erase
+  their whole bank without reading it. Export independently sourced personal facts after team
+  departure, never the team-derived ones or redaction markers for them. Omit inaccessible
   items, identifiers and counts. Team (`t:`) and organisation content is not personal export
   data. Include citations only if independently readable; omit inseparable protected entries.
 - Encrypt the archive at rest and delete it after seven days. Its manifest binds every entry to
-  immutable source IDs, versions and `acl_tags`. Issue a ten-minute **hub handle**, not an S3 URL.
+  immutable source IDs, versions and `acl_tags`. Issue a **hub handle** (TTL per [§5](05-identity-and-security.md)), not an S3 URL.
 - **Protected reads** (also workspace bundles, restores, job inputs, outputs and logs): bind the
   handle to the caller, purpose and object version. Before every GET, retry or range request the hub
   authenticates the reader, checks current object rights and rechecks every contributing source
   under 8.4. Reject a missing manifest, revoked right or unreachable source before sending any
   bytes of the bundle. Stream through the authenticated API with `Cache-Control: no-store`, never
-  redirect to storage. Workers use their scoped identity and the original principal, not a broader
+  redirect to storage. Recheck at chunk boundaries and abort on loss of authority. Workers use their scoped identity and the original principal, not a broader
   service grant; a job presents `job:<job_id>` bound to that job, principal, purpose and object
   version. For wake, the protected object is the filtered view (§8.4.5), not its inaccessible source archive. Even source-independent transfers use the hub.
-- Export is `memory.export`. Exporting another person's data is `memory.read_foreign` break-glass.
+- Require `data.export` for the personal archive and `memory.export` for bank data. Erasure
+  requires `data.erase`; foreign bank export additionally requires `memory.read_foreign` break-glass.
 
 ## 8.12 Organisation knowledge layer
 
@@ -526,22 +555,23 @@ runs no catalog service and imports no code.
 
 - **Learned snippets (`o:<domain>`).** Connectors (wiki, git repository, glossary) sync source
   documents into snippets, each tagged with the source ACL (`src:<system>:<object>` and the groups
-  the source allows). A source document stays in its system; snippets link back. A sync that would
-  remove more than 75 % of a domain's snippets is refused and alerts the domain owner (fail-safe
-  against a broken connector).
+  the source requires). A source document stays in its system; snippets link back. Apply the
+  cumulative sync guard below.
 - **Governed pages (`o-pages`).** A page has owners, a steward, a visibility (domain readers, plus
   optionally named agents), snippets with citations and a version history. Page states are
-  `draft`, `in_review`, `published`, `superseded`, `audit_only` and `archived`. Only one version of
+  `draft`, `in_review`, `published`, `superseded`, `audit_only` and `archived`. At most one version of
   a page is `published`. Publication follows the staged commit and pointer switch below. A version
   can be kept as `audit_only`: readable in history, never recalled.
 - **Drafts.** `knowledge.create_draft` is available to agents as a tool, and the UI offers "Propose
-  change". Drafts are visible to owners and stewards only and are never recalled.
+  change". Drafts are visible to authorized owners and assigned reviewers only and are never recalled.
 - **Citations.** A citation URI names a page or snippet **and a version**. If a cited version is
   missing, deleted or forbidden, omit it and dependent content uniformly. Only an independently
   authorized steward may see an unresolved reference in repair tools, URI rights checked separately.
-- **Team knowledge snippets.** A snippet proposed from team work to a domain enters the domain
-  steward's queue as a proposal with `target = o-pages`. The same rules as 8.6 apply, with the
-  domain steward in the steward role.
+- **Stewardship (v1).** At domain registration the platform admin assigns an owner; the owner
+  assigns one current human domain steward by versioned, audited Hub configuration (§5). Require
+  a distinct reviewer for the author's draft; if absent, revoked or conflicted, block publication
+  until reassignment. Team work proposed to a domain enters as a draft, not as a `t:` write.
+  Apply §8.6.2 consent and source restrictions; a team-only source cannot become public.
 
 ### Platform Knowledge Layer — K01–K07
 
@@ -551,8 +581,19 @@ history. None supplies authorization. Keep four separate scopes: private agent w
 (`u:` or caller-isolated `ta:` under §§8.2–5), project, team and organisation. Project is a
 Hub namespace requiring both team and project membership, not a new shared memory bank. No implicit upward read,
 union of private banks or ingestion of conversations. Cross-scope publication requires a reviewed
-proposal and preserves all source restrictions. Team and project pages use scope-qualified page
-IDs and restricted projections; `o-pages` is not a grant.
+proposal and preserves all source restrictions. Team and project pages have scope-qualified IDs,
+use the same PostgreSQL/Git lifecycle below and require the §8.6.1 reviewer plus page permissions
+and current scope access. They are not organisation grants or team fact writes. Private memory is
+not a shared page store. The three §8.2 ownership levels do not collapse these four access scopes.
+
+Page audience is a separate versioned policy: (domain reader OR explicitly named authenticated
+agent) AND scope and delegated authority AND **all** §8.4 source conditions. Naming an agent
+never supplies its principal's missing rights. Carry the audience predicate as an ACL reference
+on every derivative (include it in `acl_digest`); intersect policies, never flatten OR into tags.
+
+[Component map](03-components.md): K01 pages and domains; K02 lifecycle and interfaces;
+K03 connector sync; K04 Git bodies; K05 typed ontology; K06 incremental rebuild and lint;
+K07 hybrid retrieval and history.
 
 **Authority and updates.** Hub PostgreSQL stores `(scope, domain, schema_version)` with owner,
 installer-defined types, stable term IDs and aliases, allowed relation endpoints and action names.
@@ -565,29 +606,66 @@ select existing tools only; §5 grants, approvals and dispatch checks still appl
 1. Schema changes require owner approval, typed diff and migration on a shadow version. Check
    dangling endpoints, lost constraints, grants and compatibility; replay concurrent deltas, then
    CAS the head. Reject stale writers. Roll back only after replay and ACL validation, else fence.
-2. For facts, authenticate connector and scope, deduplicate by source/object/revision and compare
-   digest (conflict quarantines). Serialize source watermark; stale events cannot resurrect facts.
-   Require proven ordering or authoritative reread. On change, invalidate affected claims, edges
-   and dependent pages immediately, including transitive citations. Advance source epoch first;
-   deny dependents until lineage is complete. Mass-removal safeguard stops destruction, not denial.
+2. Connector envelope: scope, domain, source, object, ordered revision, digest, expected source
+   epoch and watermark, idempotency key, operation and evidence. Under one source fence replay
+   identical deliveries once, quarantine conflicting digests for the same revision and reject
+   stale epoch/watermark by CAS. A newer revision with identical bytes still advances provenance
+   and rechecks ACLs. Require authoritative reread if ordering is uncertain. First advance the
+   epoch and deny affected claims, edges and transitive citations until lineage is complete.
+   Under the domain lock accumulate distinct removals from a fixed verified inventory across
+   connectors and syncs. Above 75% of that baseline refuse destructive changes and alert the
+   owner; only explicit owner reconciliation of a verified inventory resets the baseline. Never
+   defer denial or mandatory erasure; quarantined claims remain unavailable.
    Validate new typed assertions and evidence; conflicting values stay flagged and unavailable as
    settled truth until steward resolution. Missing freshness proof fails closed. Rebuild only affected
    linked drafts using reverse citations, visited IDs and a durable work queue. Lint broken links,
    stale revisions, unsupported statements and contradictions on change and nightly.
-3. Steward checks evidence, diff, audience and freshness under §8.6. Stage immutable Markdown in
-   private Git; Hub transaction rechecks source epochs and rights, CASes page and claim heads,
-   supersedes prior versions and writes an indexing outbox. Git commit is authoritative for page
-   bytes only; no direct reader access. Failed CAS leaves invisible orphan; missing digest blocks
-   display. Replay by version, rebuild Hindsight/pgvector projections from approved heads. Until
-   indexed use authorized exact lookup or report incomplete, never substitute an older answer.
+3. Review evidence, diff, audience and freshness. Before CAS push immutable Markdown to a
+   private Git staging ref and verify durable readback by commit, path, blob ID and content
+   digest. Failure leaves the published head unchanged. In one Hub transaction recheck reviewer,
+   source epochs, rights and draft version; CAS page and claim heads, bind the verified Git
+   reference, supersede prior versions and write an indexing outbox. Git supplies bytes only;
+   no direct reader access. Failed CAS leaves an invisible orphan. Missing or mismatched bytes
+   block display. Apply projection events monotonically by scoped head generation, including
+   tombstones; reject late writes, verify current head before serving. Rebuild Hindsight/pgvector
+   from approved heads. Until indexed use authorized exact lookup or report incomplete, never
+   substitute an older answer.
 
-**Interfaces.** Hub `/api/v1/knowledge/{operation}` and `knowledge.<operation>` MCP share handlers
-for native and external agents and apps with scoped delegated identity. `get`, `search`, `neighbors`,
-`history`, `impact` require `knowledge.read`; `create_draft` requires `knowledge.draft`; `publish`
-requires steward and `knowledge.publish`. Writes require bound idempotency key and base version.
-Read input: scope, ID or query, optional direction, types, as-of and opaque cursor bound to caller,
-query and policy epoch. Return versioned objects, permitted paths, claim intervals, citations and
-freshness. Screen 15 shows the same result, evidence diff and revalidation or proposal controls.
+#### Knowledge v1 operation registry
+
+This table alone defines HTTP and MCP discovery for native and third-party clients. HTTP uses
+`POST /api/v1/knowledge/{operation}` with a structured body unless a path is shown. MCP exposes
+`knowledge.<operation>` only for rows marked **both** (transport column); same schemas, handlers and
+policy. Discover by OpenAPI and MCP `tools/list`, filtered by client grants; discovery grants no
+object access. Intersect current principal, client, agent and delegation (§5) on every operation.
+
+| Operation | Transport | Required action | Input → result |
+|---|---|---|---|
+| `list_domains` | both | `knowledge.read` | scope → visible domains and schema versions |
+| `get` | both | `knowledge.read` | scoped ID, optional version → object and evidence |
+| `search` | both | `knowledge.read` | query, filters → ranked hits |
+| `neighbors` | both | `knowledge.read` | ID, direction, types → adjacent objects and edges |
+| `impact` | both | `knowledge.read` | ID, direction, types → bounded evidence subgraph |
+| `history` | both | `knowledge.read` | ID → authorized versions and diffs |
+| `usage` | both | `knowledge.read` | page ID → independently visible usages |
+| `create_draft` | both | `knowledge.draft` | page, body, evidence, audience → draft ID and version, never activation |
+| `submit_feedback` | both | `knowledge.read` + `knowledge.draft` | object version, comment, evidence → scoped receipt |
+| `review` | HTTP session only | `knowledge.publish` | assigned reviewer opens draft version → `in_review`, pinned digest |
+| `publish` | HTTP session only: `POST /api/v1/knowledge/pages/{id}:publish` | `knowledge.publish` | reviewed draft version → new head |
+| `restore` | HTTP session only | `knowledge.publish` | revalidated historical version → new head via same review |
+| `audit_only` | HTTP session only | `knowledge.publish` | version → history-only status; invalidate dependents |
+
+Page submission enters `draft`; only the assigned human reviewer can open it for review.
+Publish only that revision. Archive on retirement, without making old links point to successors.
+Writes bind an idempotency key, scope, payload digest and expected base version (zero for new).
+Store feedback in Hub with author, target, lineage, ACL, time and status; reviewer-only triage,
+no recall. Gap analytics and queue are later. Publish, restore and audit-only require a fresh interactive
+human reviewer step-up bound to operation, digest, audience and versions; consume once at CAS.
+Reject agent, PAT and delegated calls even for a steward. Restore never redirects old citations.
+
+Reads bind scope, optional as-of and opaque cursor to caller, query, snapshot and policy epoch.
+Return versioned objects, permitted edges, claim intervals, citations, freshness and an opaque
+snapshot handle. No raw global revision or cursor offsets. Screen 15 uses this registry.
 
 Filter before ranking or expansion and again on delivery: intersect principal, client, scope,
 endpoints, edge, evidence and all derivative policies, even for history. Fuse authorized lexical
@@ -599,25 +677,51 @@ edges, vectors, fragments, rendered copies and derived assertions, purge Git his
 by §8.10; verify removals and replay tombstones before reopening restores. Never rely on RLS alone.
 
 **Acceptance and cost.** I3 exercises denial with synthetic records; I6 requires all below before
-G1. Use platform quota for connector work and root holds for interactive inference (§10); defer
-on exhaustion, never defer revocation. No unmetered LLM rebuild.
+G1. Apply [§10](10-models-and-compute.md) to all inference including indexing: platform-funded
+root for connector work, sublimits under the existing root for interactive work. Defer on
+exhaustion, never defer revocation. No unmetered LLM rebuild.
 
 - KL-1: A ingests a changed source twice. After review B finds the current fact and exact proof
   by object without A's retelling. C lacks source rights: no edge, fragment, hint or count. Revoke
   B with stale vectors, open stream and old cursor; repeat via third-party API and MCP and after
-  restore. Require zero disclosure; swap memory adapter and repeat.
-- KL-2: a fresh agent with no conversation history evaluates disabling a data mart. Follow reverse
+  restore. Require zero disclosure; swap memory adapter and repeat. Deliver an old index event
+  after a newer CAS and after deletion; neither may regress proof. Race two connectors, change
+  revision without changing bytes and split removal into 60% then 60% of the remainder: block
+  the second purge, hide both sets. Fail Git push and race publication: no dangling head.
+  Compare discovery with the table. Deny delegated publish/restore and direct MCP invocation,
+  owner-only or missing steward approval, reused step-up and missing read grant. Publish with
+  the assigned steward, restore and verify unchanged historical citation bytes or uniform denial.
+  Test domain reader and named agent separately, unrelated agent denied; revoke one source and
+  deny both including derivatives. Repeat project page checks after loss of project alone.
+- KL-2: a fresh external agent with no conversation history evaluates disabling a data mart via
+  both HTTP and MCP. Require identical impact on the same in-bound snapshot.
   `depends_on` from mart through models and collections to experiments. Compare the authorized
   evidence subgraph (each node and edge once with cited revision, not enumerated paths)
   with a fixture; retain alternate predecessors even for visited nodes. Include diamond, cycle, removed edge and conflicting
   revision. Answers describe authorized scope only, never certify global absence.
-- KL-3: bounded breadth-first traversal, visited scoped IDs and deduplicated edges. Stop at four
-  hops, 500 nodes, 2,000 examined edges or 500 ms; enforce indexed batched reads and statement
-  deadline. Cap encoded output at 1 MiB in one response, stable order by depth then scoped IDs;
-  report incomplete on any bound, never infer absence. Test layered diamonds and revocation
-  before delivery. Cycle detection alone cannot bound fanout.
+- KL-3: breadth-first traversal over a single PostgreSQL snapshot. Batch live ACL checks before
+  expansion and delivery; use indexed authorized adjacency (partition by access policy and merge
+  only admitted streams, with current evidence checks). Never page a raw edge list then filter.
+  Recheck returned paths and dependencies against current heads and rights; invalidate the whole
+  result and cursor on relevant changes, not unrelated writes. No stitching across snapshots.
+  Visit scoped IDs once; count only distinct authorized edges. Stable order by depth then scoped
+  IDs. Stop at four hops, 500 nodes, 2,000 authorized edges or 1 MiB encoded output. Only further
+  visible work sets `incomplete`; no pagination around these bounds. Never infer absence.
+  Enforce a separate hard cap of 2,000 examined edges across all batches, including repeats
+  and discarded candidates. Seek only admitted partitions; use exact transactional per-stream
+  counts for remaining visible work at the boundary, not a 2,001st probe. If counts cannot
+  be trusted, fail closed. Instrument examined rows and reject a plan scanning hidden prefixes.
+  Separately cap physical work by bounded SQL batches, statement timeout, resource quota and a
+  500 ms end-to-end deadline including online checks. On physical exhaustion or uncertain
+  authorization fail closed with generic unavailability, no partial graph, reason, cursor or
+  truncation flag. Count failures against the target, not as fast empty successes.
+  Compare identical visible graphs with and without 2,000 hidden edges ordered before the first
+  visible neighbor. Require equal status, evidence, ordering, cursor presence/continuation,
+  sizes and completeness (normalize opaque nonces); even a systematic timeout difference fails
+  the gate. Repeat near each logical limit. Test layered diamonds, delete between batches and
+  revoke before delivery: no mixed path or stale replay. Cycle detection alone cannot bound fanout.
   Before G1 compare cold/warm reads at 20 concurrent clients over 100k objects, 1M edges and a
-  50k-degree hub with concurrent updates. Target p95 ≤500 ms for in-bound queries, exact fixture
+  50k-degree hub with concurrent updates. Target p95 ≤500 ms for in-bound queries, deterministic visible-prefix parity on the wide hub and exact in-bound fixture
   parity, zero leaks; measure truncations, write lag, CPU, storage and rebuild time. These are
   targets, not measurements. Only after repeat failure on tuned PostgreSQL benchmark a derived
   graph index on identical traces; require parity, revocation and restore tests, passing latency
@@ -630,16 +734,16 @@ on exhaustion, never defer revocation. No unmetered LLM rebuild.
 **Screen 13 — Personal memory.** *Role:* a member, on their own bank `u:<user>` only. *Shows:* the
 facts the agent remembers, with fact text, source (turn number, document and version, or an
 operation key), creation time, confidence and per-row actions. Also shown: a "Proposals to team"
-panel (pending with the steward named, published this quarter, rejected with reasons, and each
+panel (pending with the reviewer named, published this quarter, rejected with reasons, and each
 proposal's state such as "rebase needed" or "in review"); a "What the agent may read" panel (the
 personal bank read/write, the team bank `t:` read, published knowledge pages only, other users
 none); and the notice that forgetting does not unread text people have already read. *Actions:*
 correct a fact, forget a fact (undo for 24 h), propose a fact to the team, search facts, open the
-steward queue (link, steward only). *API calls:* `GET /api/v1/memory/facts?bank=u:{user}&q=&after=`,
+steward queue (link, eligible reviewer only). *API calls:* `GET /api/v1/memory/facts?bank=u:{user}&q=&after=`,
 `PUT /api/v1/memory/facts/{memory_id}` (correct, `expected_version`),
 `POST /api/v1/memory/facts/{memory_id}:forget`, `POST /api/v1/memory/facts/{memory_id}:restore`,
 `POST /api/v1/memory/proposals`, `GET /api/v1/memory/proposals?state=&after=` (own proposals).
-*States:* **loading** — "reading N facts from bank u:…" with skeleton rows; **empty** — "no facts
+*States:* **loading** — "reading facts from bank u:…" with skeleton rows; **empty** — "no facts
 yet — memory fills as you work with your agent"; **error/denied** — opening a team item tagged for
 a narrower group, or a deleted or unknown item, returns the identical `not_found` status, body and
 metadata, and no hidden count. On `memory_unavailable`, hide cached
@@ -649,47 +753,47 @@ logical tombstone; distinguish pending physical deletion from successful suppres
 
 ![Steward queue](mockups/14-steward.png)
 
-**Screen 14 — Steward queue.** *Role:* the team's single steward (write); the team admin for
-proposals made by the steward (8.6.1); other members get `403` and may only propose. *Shows:* the
+**Screen 14 — Steward queue.** *Role:* the §8.6.1 reviewer per proposal; managed grants use
+separate §5 rights. Members can inspect their own proposals outside the queue. *Shows:* the
 queue of proposals (facts, knowledge snippets) and managed grant requests of team tools, ordered by
 staleness and then by age; for the selected proposal: id, proposer and source bank, target
 (`t:<team>` and the version to be written), the proposed value, a version diff against the current
-target, the sources, a **source ACL vs target ACL** table (who can read, which agents) and the
+target, authorized source references, a **source ACL vs target ACL** table (who can read, which agents) and the
 warning that source permissions still apply after publication, and a reject
 reason field. *Actions:* rebase onto the current version, edit the value, publish version *n*,
 reject with reason, open a managed grant request ([chapter 5](05-identity-and-security.md)).
 *API calls:* `GET /api/v1/memory/proposals?team_id=&state=&after=`,
-`GET /api/v1/memory/proposals/{proposal_id}`, `POST /api/v1/memory/proposals/{proposal_id}:rebase`,
+`GET /api/v1/memory/proposals/{proposal_id}`, `POST /api/v1/memory/proposals/{proposal_id}:open`,
+`POST /api/v1/memory/proposals/{proposal_id}:rebase`,
+`PATCH /api/v1/memory/proposals/{proposal_id}` (new version, proposer must renew consent),
 `POST /api/v1/memory/proposals/{proposal_id}:approve` (`expected_version`, `proposal_version`,
 `acl_widening_confirmed`), `POST /api/v1/memory/proposals/{proposal_id}:reject`. *States:*
 **loading** — "rebasing proposal against current version…" while a rebase runs; **empty** — "no
-proposals waiting — the queue is clear"; **error/denied** — a non-steward sees `403 forbidden`,
-"only the team steward can publish; you may propose"; a publish racing a change of the target
+proposals waiting — the queue is clear"; **error/denied** — an unauthorized decision receives
+`403 forbidden`; a publish racing a change of the target
 returns `precondition_failed`, the screen says "version conflict — nothing was written" and moves
-the proposal to `rebase_needed`; `acl_widening_denied` names the blocking tag and offers "propose an
-independently sourced replacement"; **recovery** — after a rebase the proposal returns to `in_review` with "publish
-retry is ready", and a retried publish with the same `Idempotency-Key` writes once.
+the proposal to `rebase_needed`; `acl_widening_denied` shows only authorized reasons and offers
+an independently sourced replacement. **Recovery** — after rebase and renewed consent submit the
+new version with a new key. Retry an unchanged request with the same key for one result.
 
 ![Knowledge page](mockups/15-knowledge.png)
 
 **Screen 15 — Knowledge page.** *Role:* domain readers see only authorized published versions;
-owners and the steward see drafts and publish; a member may propose a change. *Shows:* page title,
+authorized owners and steward see drafts; only the eligible human reviewer publishes; a member may propose a change. *Shows:* page title,
 status and version, owners, steward, visibility (members and named agents), last update, snippets
 each with citations to source pages or tool results (with versions), the version history (current,
 audit only, superseded, draft) and "used by" (agents that cite the page, with their state, for
 example a suspended service agent). *Actions:* read, follow a citation, propose a change (creates a
 draft), publish a draft (steward), mark a version `audit_only`, restore an earlier version
-(steward). *API calls:* `GET /api/v1/knowledge/pages/{page_id}?version=`,
-`GET /api/v1/knowledge/pages/{page_id}/versions`, `POST /api/v1/knowledge/pages/{page_id}/drafts`,
-`POST /api/v1/knowledge/pages/{page_id}:publish` (`expected_version`),
-`POST /api/v1/knowledge/pages/{page_id}/versions/{version}:restore`,
-`GET /api/v1/knowledge/pages/{page_id}/usage`. *States:* **loading** — "rendering page and
+(steward). *API calls:* [Knowledge v1 registry](#knowledge-v1-operation-registry), including
+`get`, `history`, `create_draft`, `review`, `publish`, `audit_only`, `restore` and `usage`.
+*States:* **loading** — "rendering page and
 citation index"; **empty** — "no snippets — this page is a draft with no published content";
 **error/denied** — missing, forbidden and deleted versions return identical not-found status,
 body and metadata, no owner, URI or hints. Compare UI/API/MCP including stale cursor and restore;
 **recovery** — the
 steward restores an earlier version after an accidental publish, the restored text becomes a new
-version, and citations are repointed.
+version, and existing citations remain pinned; updating them requires a reviewed revision.
 
 ## 8.14 Failure modes
 
@@ -704,16 +808,16 @@ startup; absence of optional capabilities alone is not a failure.
 | Request to Hindsight not signed by the hub | `TenantExtension` | refused and logged; alert |
 | Connector or IdP unavailable | live check on every read and write | deny affected writes; hide affected items and derivatives, including cached results |
 | Group change during a turn | heartbeat re-evaluation ([chapter 4](04-planes-and-contracts.md#452-rules)) | new turn token without the bank; the next recall excludes the items |
-| A tool attempts to write `MEMORY.md` from protected context | sidecar check at turn end | the write is reverted in the `home` archive before commit, and an audit event is emitted |
+| Protected write to unmanaged files | pre-write gate §8.4.3 | deny before file or tool access; sidecar catches unexpected changes as a second check, quarantine and audit |
 | Steward revoked mid-review | IdP check | queue becomes unowned; `steward_unassigned` on publish; team admin notified |
-| Publish transaction fails after adapter retain | hub transaction rollback; reconciler compares `t:` items to published versions | orphan hidden and deleted by ID/version (Hindsight tag); publish retried by the steward with the same key |
+| Publish fails or projection stalls | §8.6.2 transaction and outbox | rollback produces no retain; after commit retry only the winning version, never delete by contested ID/version |
 | Erasure interrupted | erase job state | job resumes by step; each step is idempotent |
 | Backup restore or redelivery | restore drill | enforce the independent deny head and §13.8.3 replay barrier before any retry or delivery; missing proof blocks use |
 
 Additional failure controls for §8.15: race two edits of the same item under expected version
 CAS (one wins; a stale edit cannot overwrite or resurrect a tombstone). Race connector refresh
-with revocation (no publication under an old ACL). For a steward proposal require a distinct
-eligible team admin and reject missing or self approval. Test a crash after each erase step:
+with revocation (no publication under an old ACL). Apply §8.6.1 even on queued retries.
+Test a crash after each erase step:
 commit a deny tombstone and scoped work list in Hub first, retry each store by deletion ID,
 verify absence in Hindsight, object storage and derived projections, and report pending until
 all receipts exist. Preserve suppression across restore and retained backups (§13).
@@ -728,11 +832,13 @@ all receipts exist. Preserve suppression across restore and retained backups (§
    cannot read any item of A's caller context. Forge A's `ta:` bank in B's turn: the hub
    adapter denies before any provider call. Alternate A → B → A, restart, wake and delegate.
    Inspect prompts, process state, files, search and restore streams for cross-context markers;
-   require none and no team shell, even with a warm cache.
-3. **B03, single path.** No API, connector or agent tool writes into `t:` except the steward
+   require none and no team shell, even with a warm cache. Run two parallel calls to one target in one
+   chain with distinct secret markers. Retry each: same call and context, no second execution
+   or cross-marker. Remove an idle member without SCIM; verify suppression by the deadline.
+3. **B03, single path.** No API, connector or agent tool writes into `t:` except the §8.6.1 reviewer
    publish. Verified by attempting a retain into `t:` with each credential type and getting
    `forbidden`.
-4. **B04, compression.** A personal agent reads a team document; the turn is compressed; the person
+4. **B04, compression.** A personal agent reads a team document; only a separable team segment is compressed; the person
    is removed from the team's group. At the next turn, recall from `u:` returns no fact derived
    from that document, and the compressed summary is not in the model context.
 5. **AT-B04, mixed restore.** Commit one generation containing an ordinary personal session and
@@ -742,33 +848,43 @@ all receipts exist. Preserve suppression across restore and retained backups (§
    reached the pod. Check the exclusion audit and signed source/view binding. Reject tampered
    generation, exclusions or digest. Revoke after handle issue: GET, retry and range return no
    bytes. Repeat with an unavailable source: exclude its data or fail closed, never allow.
-6. **B04, isolated session.** A session that mixes protected and unprotected content and is
-   compressed is marked `no_persist`, and nothing from it reaches any bank.
+6. **B04, isolated session.** Attempt compression of inseparable protected and personal input:
+   set `no_persist` before dispatch; zero compressor calls, summary writes, retain calls or bank
+   writes. Separately restore a historical mixed summary after revoking either input; exclude
+   the whole unit and descendants. Give Engine `group:A` and Hub `src:B`, revoke each alone:
+   no search, export or restore; unknown lineage denies. Try writing `/work` then forwarding
+   the file in the same step: no bytes written or sent.
 7. Every item in every bank has a provenance record with a non-empty `acl_tags`; a write without
    tags is refused with `invalid_request`.
 8. Publishing a proposal whose source ACL includes another team's tag is refused with
    `acl_widening_denied`; only an independently sourced replacement can omit that restriction.
-   Publish unchanged while all qualify, then remove B from the source group but not the team.
+   On a separate allowed source publish while all qualify, then remove B from the source group but not the team.
    Search, recall, history, export and restore from a pre-removal backup expose nothing to B.
    Repeat with the source down and a warm cache. An eligible reader succeeds after recovery.
    Issue two handles before revocation. Read one successfully; revoke, then try the unused handle,
    retry the first and request a range before expiry. Expect zero bytes for all three, also on
    source outage and for workspace and job downloads. A different reader cannot reuse either link.
 9. Publish with a stale `expected_version` writes nothing and returns `precondition_failed`; the
-   proposal shows `rebase_needed`.
+   proposal shows `rebase_needed`. Race two edits: one succeeds; stale approval or missing new consent
+   fails. For target v4 publish v5 only with `expected_version=4`, independently of draft version.
+   Race two eligible approvals with distinct keys: one commit, one `precondition_failed`, one
+   indexed document even after crashes before commit and after retain. Switch reviewer mid-review:
+   old reviewer denied. Steward author cannot decide; only eligible team admin substitutes, or
+   platform admin when both offices coincide. Reject nonmember, unrelated admin and self.
 10. Forget hides a fact immediately. Explicit authorized undo inside the window creates one
     new version with provenance. PITR inside undo exposes nothing; race undo with erasure and
     repeat after expiry. Check physical deletion of expired originals and derived observations
     separately from logical denial, including provider outage and late retain completion.
 11. Erasure leaves no searchable fact, file or conversation of the person; published proposals show
-    "former member".
+    "former member" in content-free decision history. Attempt steward retention of personal
+    text and restore old Git and adapter backups: no searchable copy or caller-private marker.
 12. Export excludes inaccessible metadata and content. Revoke after build: the old handle,
-    retries and ranges deliver zero bytes.
+    retries and ranges deliver zero bytes. Before revocation resume an interrupted authorized wake download,
+    then revoke between chunks and verify termination. Across personal chats retain and export
+    an independent personal fact but not a restricted derivative after team departure.
 13. A connector sync that would remove more than 75 % of a domain's snippets is refused.
 14. With the configured service stopped, chat turns still complete, and recall is reported as skipped.
-15. The pilot report gives impacted personal turns and total personal turns over a nonzero sample,
-    with both numbers. A fraction ≥ 20 % opens the ADR-0019 §9 review before expansion; the
-    protected-context policy is unchanged.
+15. Run the protected-turn pilot gate in [ADR-0019 §9](../adr/0019-review-items-and-v1-guards.md#9-stateless-chat-pod-only-for-code-rejected), including undersampling.
 
 ### Shared adapter contract tests
 

@@ -4,8 +4,8 @@
 
 Status: accepted (20 December 2026).
 
-Closes review **B10**. In the company profile the model gateway is mandatory, or an equivalent
-gateway that makes the same checks, with no bypass on failure. Budget is reserved before every
+Closes review **B10**. The Gleam policy proxy is mandatory; there is no bypass on failure.
+Budget is reserved before every
 model request and accounted for under §10.7 by a unique request id, including provider `429`, a broken
 stream and nested delegated calls. API capabilities (tool calling, streaming) are probed, and the
 actual route is stored in the audit. It records owner decision 7: **there is no default model**.
@@ -58,9 +58,8 @@ open source ([ADR-0021](0021-fully-open-source.md)) and may use only the MIT-lic
    ("answered by X because Y failed") and recorded. Background runs whose model is gone are
    `skipped` with `model_unavailable`; nothing is substituted.
 5. **Mandatory gateway in the company profile.** The values schema rejects disabling it. The only
-   replacement is an external gateway implementing the same proxy contract and passing the gateway
-   conformance suite. The runtime's only model setting is the gateway URL and it holds no provider
-   key. NetworkPolicies allow egress to model endpoints from gateway pods only. Single-node mode
+   replacement is a trusted external **transport** per [§10.8.1](../spec/10-models-and-compute.md#1081-mandatory-in-the-company-profile-b10),
+   never the proxy. The runtime has only the proxy URL, no provider key or endpoint access. Single-node mode
    keeps the gateway as a Compose service. Main, retry, compression-helper and child model requests
    each carry the selected model claim and use this route; an independent auxiliary route is
    disabled. Fallback is only the explicit per-conversation fallback of decision 4, never an
@@ -68,16 +67,14 @@ open source ([ADR-0021](0021-fully-open-source.md)) and may use only the MIT-lic
 6. **No bypass on failure.** If the gateway or the hub's reservation endpoint is unavailable,
    requests fail with `503`. Nothing goes upstream without a reservation.
 7. **Gateway = Gleam policy proxy before isolated LiteLLM MIT transport.** Only the proxy
-   verifies turn tokens, enforces routes and fuses, reserves and settles via Hub, counts
+   checks turn and job tokens online via Hub (§5.4.4), enforces routes and fuses, reserves and settles via Hub, counts
    streams and sets route headers. No transport callbacks, virtual keys or spend database.
 8. **Reservation and settlement by `request_id`.** Use [§10.7](../spec/10-models-and-compute.md)
    as the sole charge table. Reserve a verified upper bound, not an estimate. Unknown cost
    consumes the maximum until verified settlement; without a bound refuse hard-cap admission.
-9. **Holds make limits hard.** A turn opens a hold before dispatch. A running turn draws only from
-   its hold, so a team at its hard limit stops new turns while running ones finish within money
-   already held. A delegated call opens one call hold against the root human payer, and each hop's
-   hold is carved out of it, so a chain never exceeds its `max_cost`. Every usage row carries chain
-   ids and the payer.
+9. **One root reservation.** [§10.7](../spec/10-models-and-compute.md#107-reservation-and-settlement)
+   defines payer accounts, transfers and combined compute/model exposure. Calls, turns and jobs
+   share it through sublimits. Audit chain and root even without a human caller.
 10. **Actual route in the audit.** Every response carries `x-kumoren-request-id`,
     `x-kumoren-model-actual`, `x-kumoren-route` and, if used, `x-kumoren-fallback`. Usage rows
     store `model_requested`, `model_actual`, route, payer and status. The audit keeps the route
@@ -121,7 +118,8 @@ sections 10.2–10.9. The network side is in
    `model_not_selected` until a model is chosen.
 2. With the gateway pods scaled to zero, model requests fail with `503`. A probe pod cannot reach
    any model endpoint directly (`PO-NET-01`).
-3. Under 50 concurrent turns of one team at its hard limit, settled spend never exceeds the limit.
+3. Under 50 concurrent turns of one team at its hard limit, race jobs and calls:
+   settled + reserved never exceeds any applicable limit; reject excess before I/O.
 4. Exercise both proven unbilled and ambiguous `429` responses per §10.18; only the former
    permits a bounded retry under the same reservation.
 5. Cut a stream after 200 observed tokens and kill the gateway. Neither observation proves the

@@ -86,9 +86,10 @@ existing self-built agent hub; the pilot messenger is the company's Mattermost
    ([ADR-0014](../adr/0014-agent-runtime-hermes-python.md)).
 4. **The hub decides, gateways enforce.** All access decisions are made by the
    `Authorizer` in the hub; the model gateway, the MCP gateway and the memory
-   validator only enforce claims of the turn token.
-5. **Nothing waits while holding resources.** A turn that needs a human or a
-   job ends with a checkpoint; the hub resumes it later.
+   validator enforce claims and mandatory live Hub decisions, never claims alone.
+5. **Release execution slots while paused.** A durable wait uses a checkpoint;
+   inline completion without one never queues a continuation (§10.14). Outstanding
+   liabilities remain reserved.
 6. **Revocation reaches background work.** A person who loses access stops
    causing actions, including scheduled and continued ones
    ([chapter 5](05-identity-and-security.md)).
@@ -113,7 +114,7 @@ it to this table through the integrator, not locally.
 | executor | A module of the hub release that runs jobs: `kubernetes` (cluster mode) or `local` (rootless Podman on one machine). Not a separate runner process in v1. |
 | job | A unit of heavy work described by the spec `kumoren.dev/job/v1`, queued in Oban and run by an executor. |
 | turn | One unit of agent work: input in, model and tool steps, events out, ending with `final`, `error` or a checkpoint. |
-| turn token | A JWT valid 1–5 minutes, minted by the hub per turn (and per delegation hop), carrying agent subject, user actor, teams, tool scopes, model policy, memory banks and the hub epoch. |
+| turn token | A JWT with lifetime and live renewal per [§5.4.4](05-identity-and-security.md#544-authority-lifetimes), minted by the hub per turn (and per delegation hop), carrying agent subject, user actor, teams, tool scopes, model policy, memory banks and the hub epoch. |
 | checkpoint | The durable pause point of a turn: `pending_approval` (waiting for a human), `pending_job` (waiting for a job), `pending_call` (waiting for a delegated agent call). |
 | wake / sleep | Starting an agent pod and restoring its snapshot / stopping it after idle time. |
 | snapshot | The saved state of a workspace as two archives under one manifest with a generation number: `home` (= eligible `KUMOREN_HOME` data, excluding cache and trusted config, saved at every turn end) and `work` (the rest of the workspace, saved on sleep and on explicit save). |
@@ -135,7 +136,7 @@ it to this table through the integrator, not locally.
 | registry | Hub tables of skills, MCP servers, tool profiles, agent profiles, model policies and knowledge domains with immutable versions and labels. |
 | task workspace (board) | The hub module where people and agents share tasks, runs and reviews. |
 | preflight / postflight | External checks before install (IdP, DNS, endpoints, CA, S3, DB, quotas) / in-cluster checks after install (bundled services, probe PVC, probe pod with RuntimeClass). |
-| quota reservation / settlement | Budget reserved before a model request or job; settled after by unique request id, including failures. |
+| quota reservation / settlement | One root reservation with call and job sublimits, including model and compute. Unknown costs remain covered until evidence arrives ([§10.7](10-models-and-compute.md#107-reservation-and-settlement)). |
 
 ## 1.4 Owner decisions of 20 December 2026
 
@@ -147,7 +148,7 @@ the old spec index is closed by them.
 | 1 | Gleam/BEAM OTP for hub and Engine catches type errors before agent-written code runs. Use Wisp/Mist, `gleam_otp`, Oban OSS via thin Elixir FFI and Ecto SQL/Postgrex ([ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md)). The three-day slice measures backend memory, event throughput and session recovery. | [chapter 3](03-components.md#37-backend-measurements-adr-0018) |
 | 2 | Pilot = the owner's ML team (~10 people), replacing its existing self-built agent hub; messenger = the company's Mattermost. | [chapter 15](15-pilot-and-rollout.md) |
 | 3 | IdP: the company's OIDC IdP by default; bundled Keycloak is an option. | [chapter 12](12-installation.md) |
-| 4 | Team memory in v1: **one steward** approves; no second approver. | [chapter 8](08-memory-and-knowledge.md) |
+| 4 | Team memory in v1: **one reviewer** per version (steward or §8.6.1 substitute) approves; no second approver. | [chapter 8](08-memory-and-knowledge.md) |
 | 5 | Backup retention is a setting (`backup.retention`), not a promise of a number of days. | [chapter 13](13-operations-and-recovery.md) |
 | 6 | SCIM after v1. In v1: short sessions **and** a status-and-groups check with the IdP before every background start, retry and continuation. | [chapter 5](05-identity-and-security.md) |
 | 7 | The model is a setting: the operator registers any OpenAI-compatible endpoint; the user explicitly picks an allowed model and can switch on request. **No default model. No silent fallback.** | [chapter 10](10-models-and-compute.md) |
@@ -170,7 +171,7 @@ profile. See the [release matrix (§16.3)](16-acceptance-and-release.md).
 | Approvals | one approval card in web and Mattermost; `once` by default (fresh approval for every retry after consumption, even before send), `session` bounded, `always` as a separately managed grant | [5](05-identity-and-security.md) |
 | Agent runtime | Kumoren Engine in a pod per agent, `agent` and `terminal` containers with a file boundary, scale to zero, two-archive snapshots, runtime image global plus per-team pin | [6](06-hermes-lifecycle.md) |
 | Agent Planner, Schedules and Kumoren Workspace | private per-agent cards, shared schedule service with explicit targets, project-linked sessions and selected handoffs; neither the Team board nor the filesystem | [19](19-workspace.md) |
-| Team agents and tasks | team and service agents, synchronous delegation within the limits of decision 8, minimal board with fixed statuses, human acceptance of agent results, Mattermost threads; team shell disabled | [7](07-team-agents-and-tasks.md) |
+| Team agents and tasks | team and service agents, synchronous delegation within the limits of decision 8, shared board (§7; assigning a private agent shares only authorized task data and explicit returns, never its Planner or a delegation token) with fixed statuses, human acceptance of agent results, Mattermost threads; team shell disabled | [7](07-team-agents-and-tasks.md) |
 | Memory | Engine working memory in `home`, Hindsight banks `u:`, `ta:`, `t:`, `o:`, `o-pages`, one steward, provenance and ACL intersection on derived data, export and deletion | [8](08-memory-and-knowledge.md) |
 | Registry and tools | skills, MCP servers and profiles with immutable versions and labels; agentgateway with vault, catalog, `search → describe → call`, bounded excerpts with protected full results; static IdP client or PAT for external MCP clients | [9](09-registry-skills-mcp.md) |
 | Models and compute | mandatory model gateway, no default model, reservation and settlement, per-turn fuse, 429 shaping; job spec, `kubernetes` and `local` executors, artifacts in S3 | [10](10-models-and-compute.md) |
@@ -290,7 +291,7 @@ operator may change with a recorded reason; "may" is optional.
 3. Each owner decision in section 1.4 has a requirement and an acceptance test
    in the chapter named in its row.
 4. The specification contains no default model, no automatic memory promotion
-   and no second approver for team memory.
+   and one reviewer per version, not two approvers for team memory.
 5. The negative tests listed under "not cut for speed" appear in
    [chapter 16](16-acceptance-and-release.md) as release criteria.
 6. The specification names no vendor service as mandatory; every dependency in

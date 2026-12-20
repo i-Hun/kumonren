@@ -79,7 +79,7 @@
         <div>Requested</div><div class="mono">qwen3-coder-480b</div>
         <div>Actual model</div><div class="mono">qwen3-coder-480b</div>
         <div>Fallback</div><div>none</div>
-        <div>Billing</div><div>team ml-platform · caller Ana</div>
+        <div>Billing</div><div>root payer Ana · team ml-platform · same hold</div>
         <div>Latency</div><div>first token 1.1 s · total 6.8 s</div>
         <div>Usage</div><div>4,812 in / 1,204 out · $0.031</div>
       </div>
@@ -90,8 +90,8 @@
     <div class="card"><b>Loading</b>Probing three endpoints… capability probe for partner-llm still running.</div>
     <div class="card"><b>Empty</b>No model selected — choose one to start. No default, no silent fallback.</div>
     <div class="card"><b>Denied</b><span class="mono">openai-compatible-eu</span> requires finance-ops budget approval; your team has no route to it.</div>
-    <div class="card"><b>Error</b>internal-vllm returned 503 for 40 s — probe failed; the previous route is kept for the current turn.</div>
-    <div class="card"><b>Recovery</b>Probe recovered at 09:41; the gateway stops reporting degraded and selects normally again.</div>
+    <div class="card"><b>Error</b>internal-vllm returned 503 for 40 s — failed probe, not enough to mark degraded; route unchanged.</div>
+    <div class="card"><b>Recovery</b>Probe recovered at 09:41; no automatic model change.</div>
   </div>
 </main>
 </div>

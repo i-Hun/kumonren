@@ -129,8 +129,9 @@ the exact manifests and commands for review; the command never applies them itse
 | A6 | Only with `database.mode: cloudnativepg`: install the CloudNativePG operator and its CRDs, and grant the installer `create/get/list/watch/update/patch/delete` on `clusters.postgresql.cnpg.io`, `backups`, `scheduledbackups` in the namespace | the chart contains only namespaced CNPG resources; CRDs are cluster-scoped | preflight `PF-DB-06` (API discovery and server-side dry run) |
 | A7 | Ingress controller or Gateway API implementation, and a CNI that enforces `NetworkPolicy` | the hub relies on default-deny policies | postflight `PO-NET-01` |
 | A8 | Optional: GPU device plugin on compute nodes | GPU jobs only | postflight `PO-GPU-01` if `compute.gpu.enabled` |
-| A9 | Create the drill namespace `backup.drill.namespace` with a `ResourceQuota` of the minimal stand and the same `RoleBinding` as A2 | the isolated restore drill installs a second release there ([13-operations-and-recovery.md#139-isolated-restore-drill](13-operations-and-recovery.md#139-isolated-restore-drill)) | first drill, check `DR-DB-01` |
+| A9 | Create the drill namespace `backup.drill.namespace` with a `ResourceQuota` starting at the minimal stand; recheck actual size per §13.9.1 and the same `RoleBinding` as A2 | the isolated restore drill installs a second release there ([13-operations-and-recovery.md#139-isolated-restore-drill](13-operations-and-recovery.md#139-isolated-restore-drill)) | first drill, check `DR-DB-01` |
 | A10 | With `vault.kekProvider: kms`: ask the company's key administrator to grant `unwrap` on the KEK to the restore identity (service account of the drill and restore runner), separate from the hub's own grant | backups hold wrapped keys only; restore is impossible without the KEK ([13-operations-and-recovery.md#1365-access-to-decryption-keys](13-operations-and-recovery.md#1365-access-to-decryption-keys)) | drill check `DR-KEY-01` (`kms_unwrap_denied`) |
+| A11 | For protected deployments, security provisions §13.6.6 outside both clusters; cluster admin binds O6a identity references to the designated workloads and installs trust pins separately | neither backup restore nor Helm can create or replace the authoritative head | `PO-HEAD-01` |
 
 The chart never contains `CustomResourceDefinition`, `ClusterRole`, `ClusterRoleBinding`,
 `StorageClass`, `RuntimeClass`, `PriorityClass` or `MutatingWebhookConfiguration` objects. A chart
@@ -157,13 +158,13 @@ here as the single reference.
 | `ingress.className` | `""` | cond. | ingress class; empty means the cluster default |
 | `ingress.tls.secretName` | none | yes | TLS secret for `hub.host`; plain HTTP is rejected in cluster mode |
 | `networkPolicy.enabled` | `true` | no | default-deny policies for every component; require enforcement for both distribution profiles; no waiver |
-| `egress.proxy.enabled` | `true` | no | egress proxy for agent and job pods |
+| `egress.proxy.enabled` | `true` | no | v1 requires true; reject false before rendering |
 | `egress.allowList` | `[]` | no | platform-wide allowed domains; team and job lists narrow, never widen |
 | `telemetry.otlp.endpoint` | `""` | no | company OTLP collector; empty means no export |
 | `telemetry.outbound` | `false` | no | must stay `false` in both delivery profiles; nothing is sent to the project |
 | `ui.image` | release pin | no | pinned `kumoren-ui` image; its bundle is copied into the hub pod by an init container ([chapter 17](17-web-ui.md)) |
 | `ui.serve` | `hub` | no | `hub` (hub serves the bundle) or `separate` (static container behind the same host) |
-| `channels.mattermost.sendEnabled` | `false` | no | audited switch: only when `true` does the adapter post; `false` keeps it in `record` mode, used for the single-sender rule at cutover ([chapter 15](15-pilot-and-rollout.md)) |
+| `channels.mattermost.sendEnabled` | `false` | no | bootstrap record mode only; reject true. Upgrades never seed or overwrite the durable runtime switch (§15.6.5); admission and stop fences always dominate |
 | `runtime.max_awake` | preset | no | upper bound of awake agent pods; sized in [chapter 14](14-performance-and-quality.md) |
 | `runtime.max_concurrent_wakes` | 20 | no | wake-ups started in parallel (wake rate limiter), smooths the morning burst |
 | `alerts.enabled` | `true` | no | deploy the §14.7 rules; disabling requires `alerts.externalRules: true` |
@@ -188,8 +189,8 @@ here as the single reference.
 | `session.absoluteHours` | 10 | no | absolute limit of a browser session |
 | `idp.status.adapter` | `oidc_refresh` | no | `oidc_refresh`, `keycloak_admin`, `http_webhook` or `none`; `none` starts with background disabled |
 | `idp.status.timeoutMs` | 3000 | no | timeout of `status()` |
-| `idp.status.cacheSeconds` | 60 | no | cache of `status()` results, max 300 |
-| `idp.status.testPrincipal` | none | cond. (adapter not `none`) | `iss` and `sub` of a dedicated test account used by postflight |
+| `idp.status.cacheSeconds` | 60 | no | max 300; only where §5 permits reuse, never in place of a required fresh check |
+| `idp.status.testPrincipal` | none | cond. (adapter not `none`) | `iss` and `sub` of a dedicated non-human, unprivileged test account used by postflight |
 | `idp.status.disableTest.mode` | `manual` (`oidc`), `admin_api` (`keycloak`) | no | how the test account is disabled in the disable test (12.7.3) |
 | `idp.status.disableTest.timeoutS` | 900 | no | how long postflight waits for the disable to become visible |
 | `idp.status.disableTest.maxAgeDays` | 90 | no | an upgrade re-runs the disable test when the last pass is older |
@@ -208,8 +209,10 @@ here as the single reference.
 | `database.url` | none | cond. (`external`) | connection URL of the hub database (schemas `hub` and `oban`); may point at a transaction-mode pooler |
 | `database.directUrl` | none | cond. (`url` is a pooler) | direct URL to the primary for leadership and `LISTEN` ([04-planes-and-contracts.md#4111-connection-classes](04-planes-and-contracts.md#4111-connection-classes)) |
 | `database.passwordSecret` | none | cond. (`external`) | `Secret` with the hub role password |
+| `database.migrationSecret` | none | cond. (`external`) | isolated migration Job login with §11.7 owner assumption; generated separately when bundled; never available to preflight or serving roles |
 | `database.pool.size` | 20 | no | transactional pool per hub replica |
 | `hindsight.database.url` | none | cond. (`external`) | Hindsight's **own** database; may be on the same PostgreSQL cluster |
+| `hindsight.replicas` | 1 | no | single active service with persistent external state; disclose memory outage on restart even on HA; test queue and catch-up (§13), never claim uninterrupted recall |
 | `hindsight.database.sameClusterAsHub` | `true` | no | false blocks admission without §13.6.3 contiguous snapshot and replay proof; selects the restore-point method ([ADR-0029](../adr/0029-backup-and-restore-topology.md)) |
 | `database.cnpg.instances` | 1 (`pilot`), 3 (`production`) | no | bundled CloudNativePG instances |
 | `database.cnpg.storageClass` | `storage.className` | no | StorageClass of the bundled database volumes |
@@ -241,12 +244,11 @@ extensions. No alternate engine, third-party runtime hooks or plugin loader is i
 |---|---|---|---|
 | `runtime.images.global` | chart's runtime image digest | no | global agent image (Kumoren Engine, Gleam/BEAM OTP); teams pin through the UI, not values |
 | `runtime.runtimeClassName` | `""` | no | RuntimeClass for agent pods; empty means the cluster default; verified by probe pod |
-| `runtime.resources.agent` | requests: 250m, 768Mi, 2Gi; limits: memory 1536Mi, ephemeral-storage 5632Mi | no | Kubernetes CPU, memory and ephemeral-storage requests and limits; size the pod sum under §14.3 |
+| `runtime.resources.agent` | requests: 250m, 768Mi, 2Gi; limits: memory 1536Mi, ephemeral-storage 5632Mi | no | Kubernetes CPU, memory and ephemeral-storage requests and limits; with terminal total 0.5 vCPU; validate pod and container peaks per §14.3 |
 | `runtime.resources.terminal` | requests: 250m, 768Mi, 2Gi; limits: memory 1536Mi, ephemeral-storage 5632Mi | no | same resource fields; allocation does not enable a team shell, which is disabled in v1 |
 | `runtime.idle_timeout` | `12m` | no | idle time before an agent sleeps (§6) |
-
 | `runtime.background_max` | `2h` | no | longest time a background process keeps a pod awake without a turn |
-| `runtime.turnTokenTtl` | `180s` | no | turn token lifetime, 60–300 s |
+| `runtime.turnTokenTtl` | `180s` | no | turn token lifetime; validate against the canonical §5 token table |
 | `workspace.max_bytes` | `5Gi` | no | workspace limit per agent |
 | `workspace.home_max_bytes` | `512Mi` | no | `KUMOREN_HOME=/home/agent/.kumoren` limit |
 | `snapshot.keep_generations` | 10 | no | kept snapshot manifests per agent |
@@ -258,6 +260,7 @@ extensions. No alternate engine, third-party runtime hooks or plugin loader is i
 | `modelGateway.replicas` | 1 / 2 | no | model gateway replicas; the gateway is mandatory in the company profile |
 | `modelEndpoints` | `[]` | no | OpenAI-compatible endpoints registered at install; may be empty. There is **no default model**; users pick an allowed model explicitly ([10-models-and-compute.md](10-models-and-compute.md)) |
 | `mcpGateway.replicas` | 1 / 2 | no | MCP gateway replicas |
+| `compute.allowedRegistries` | `[global.imageRegistry]` | no | nonempty registry allow-list for job images, restricted to internal mirrors offline |
 | `channels.mattermost.enabled` | `false` | no | Mattermost channel adapter |
 | `channels.mattermost.url` | none | cond. (`enabled`) | Mattermost server URL |
 | `channels.mattermost.botTokenSecret` | none | cond. (`enabled`) | bot token; moved into the vault at first start |
@@ -331,20 +334,20 @@ A 403 reports the missing verb, resource and namespace, not a request for cluste
 | `PF-K8S-03` | installer rights | installer-side `SelfSubjectAccessReview` allows each verb the chart needs in each namespace; no cluster-scoped object reads; discovery and self-review use the standard authenticated API permissions | no |
 | `PF-K8S-04` | quota | `ResourceQuota` and `LimitRange` admit the preset (requests of all components plus the agent pod budget of the preset); namespace quota only, not CNI availability (§14.3.3) | yes |
 | `PF-VAL-01` | values schema | values validate; required keys present; no secrets in plain values | no |
-| `PF-SEC-01` | referenced secrets | validate all operator `*Secret`/`*Ref` names and nonempty keys; validate live S3 references via storage-owner attestation of Secret name, revision and nonempty keys, not a client read, probe Job sees only `objectStore.probeSecret` for S3 | no |
+| `PF-SEC-01` | referenced secrets | validate all operator `*Secret`/`*Ref` names and nonempty keys; validate migration credentials via database-owner attestation bound to Secret name and revision and live S3 references via storage-owner attestation of Secret name, revision and nonempty keys, not a client read, probe Job sees only `objectStore.probeSecret` for S3 | no |
 | `PF-DNS-01` | DNS | `hub.host`, IdP issuer host, database hosts, object store host, model endpoint hosts, Mattermost host resolve from the namespace | no |
 | `PF-CA-01` | CA bundle | TLS handshakes to IdP, object store, model endpoints and Mattermost succeed with the system store plus `global.caBundle`; failures name the host and the missing issuer | no |
 | `PF-IDP-01` | OIDC discovery | discovery document of `idp.issuer` loads; `issuer` matches exactly; JWKS loads; `authorization_code` and `refresh_token` grants supported | no |
 | `PF-IDP-02` | OIDC client | a client-credentials or token-introspection probe proves `clientId`/secret are accepted; redirect URI `https://<hub.host>/auth/callback` registered (checked by an authorization request that must not return `invalid_redirect_uri`) | no |
-| `PF-IDP-03` | groups claim | the test principal's token (from `kumoren preflight --idp-login`, a one-time device or browser login) contains `idp.groupsClaim` and `idp.adminGroup` | yes (then the admin group is verified at first login) |
+| `PF-IDP-03` | groups claim | the installing administrator’s token (never the disable fixture) (from `kumoren preflight --idp-login`, a one-time device or browser login) contains `idp.groupsClaim` and `idp.adminGroup` | yes (then the admin group is verified at first login) |
 | `PF-IDP-04` | `IdpStatus` adapter reachability | `health()` passes: refresh endpoint reachable (`oidc_refresh`), admin API reachable with the service account (`keycloak_admin`), webhook answers over mTLS (`http_webhook`) | yes (then background starts disabled) |
 | `PF-DB-01` | database reachability | `database.url` connects with TLS; PostgreSQL 16 or newer | no |
 | `PF-DB-02` | extensions | `pgvector` available in the Hindsight database; `pgcrypto` and `uuid` functions available | no |
-| `PF-DB-03` | roles and schemas | hub role may create schemas `hub` and `oban` or they exist and are owned by it; it is not a superuser; reject a separate Oban database (`queue_db_split`) | no |
+| `PF-DB-03` | roles and schemas | verify §11.7 by catalog and signed database-owner evidence: isolated migrator can assume the non-login owner for both schemas; runtime cannot assume it, create schemas or bypass policies; neither is superuser; reject a separate Oban database (`queue_db_split`) | no |
 | `PF-DB-04` | direct endpoint | if `database.url` is a pooler, `database.directUrl` is set; on it an advisory lock survives two transactions and a `NOTIFY` is received | no |
 | `PF-DB-05` | Hindsight database | `hindsight.database.url` connects and is a **different database** from the hub database | no |
 | `PF-DB-06` | CloudNativePG prerequisites | with `database.mode: cloudnativepg`: API discovery shows `postgresql.cnpg.io/v1`; a server-side dry run of the `Cluster` object succeeds in the namespace | no |
-| `PF-DB-07` | backup readiness of external database | WAL archiving reported on (`archive_mode`), or the operator confirms the company PITR with `--confirm-external-pitr` | yes |
+| `PF-DB-07` | backup readiness of external database | WAL archiving reported on (`archive_mode`), or the operator attaches current restore evidence with `--confirm-external-pitr` | disposable trial only |
 | `PF-S3-01` | hub probe access | put, get, compare, list and delete under `kumoren-preflight/<run>/`; initiate and abort a multipart upload; remove every test version and marker | no |
 | `PF-S3-02` | version recovery and erasure | `GetBucketVersioning` = Enabled; run the two-version round trip below, including negative isolation checks | disabled versioning only in disposable `trial` |
 | `PF-S3-03` | hub path and role policy | validate host, TLS and signed request from the hub probe; verify the role-to-prefix policy report below | no |
@@ -352,7 +355,7 @@ A 403 reports the missing verb, resource and namespace, not a request for cluste
 | `PF-MOD-01` | model endpoints | each endpoint in `modelEndpoints` answers `GET /v1/models`; tool calling and streaming are probed and recorded as capabilities; failures mark the endpoint unusable, not the install | yes |
 | `PF-MM-01` | Mattermost | with channels enabled: bot token valid, server version supported, WebSocket upgrade passes the proxy | yes |
 | `PF-OFF-01` | offline consistency | required for `delivery.profile: offline` even if registry settings are missing: require local registry, every release digest present, internal endpoints only, telemetry and update checks off | no |
-| `PF-UPG-01` | upgrade path | on upgrade only: current release is R−1 or the same major's earlier minor that the release notes allow; no pending contract migration of an older release | no |
+| `PF-UPG-01` | upgrade path | on upgrade only: current release is R−1 or the same major's earlier minor that the release notes allow; no pending contract migration of an older release; verify §13.4.1 and §18.8.3 including snapshot format, reject unsafe `--atomic` | no |
 
 **S3 evidence.** Use the hub image in probe mode, never a CLI with a live key. For each external
 bucket the storage owner supplies a signed policy evaluation bound to the actual role IDs, effective
@@ -392,20 +395,21 @@ using their own identities (§11.8); it cannot read or mount their credentials.
 
 | Code | Check | Pass condition | Waivable |
 |---|---|---|---|
-| `PO-REL-01` | image digests | each candidate image matches the signed manifest; retained serving pods match the previous signed set until cutover | no |
+| `PO-REL-01` | image digests | apply §16.5.3 including emergency revocation; each candidate image matches the signed manifest; retained serving pods match the previous signed set until cutover | no |
+| `PO-SEC-01` | admission evidence | verify hook invocation, signed preflight and postflight envelope binding (§12.7.2); a copied run or altered config fails before promotion | no |
 | `PO-DEP-01` | provisioned dependencies (including a strong private LiteLLM master key, generated for the bundle; no unsafe override) | all deferred checks in 12.6 run against generated settings before admission; report each result | no |
-| `PO-DB-01` | schema version | `hub` and `oban` schemas in one database at the expected migration; a hub parameterized SQL change and `Oban.insert` in one same-process `Repo.transaction` leave neither change on rollback and both on commit; reject `queue_db_split`; Hindsight migrations at the expected version | no |
-| `PO-DB-02` | leadership | exactly one leader; epoch checked against the current leader; verify an increase on handoff, not before it; standby (HA) not Ready on the Runtime API Service; verify both effective transaction timeouts and watchdog enforcement (§11.7) | no |
+| `PO-DB-01` | schema version | `hub` and `oban` schemas in one database at the expected migration; a hub parameterized SQL change and `Oban.insert` in the §11.7 bridge transaction leave neither change on rollback and both on commit; reject `queue_db_split`; Hindsight migrations at the expected version | no |
+| `PO-DB-02` | leadership | exactly one leader; epoch checked against the current leader; verify an increase on handoff, not before it; standby (HA) not Ready on the Runtime API Service; verify the §4.11.2 server idle limit and local dispatch lease, both effective transaction timeouts and watchdog enforcement (§11.7) | no |
 | `PO-STOR-01` | probe PVC | a 1 GiB PVC with `storage.className` binds within 120 s; a probe pod writes, fsyncs and reads 256 MiB | no |
 | `PO-RTC-01` | probe pod with RuntimeClass | for each non-empty `runtime.runtimeClassName` and `compute.runtimeClassName`, a probe pod starts and its sandbox self-test passes (for gVisor: the kernel version string identifies the sandbox) | no if set |
 | `PO-NET-01` | NetworkPolicy enforcement | probe pods with agent and enabled job labels cannot reach the database, object store, hub admin port or internet directly; they can reach the egress proxy and permitted gateways | no |
 | `PO-POD-01` | agent pod boundary | a probe agent pod passes the permission, loopback and credential checks plus read-only configuration, cache rebuild after deletion and refusal of team shell access and executable skills per [06-hermes-lifecycle.md#633-checks](06-hermes-lifecycle.md#633-checks) | no |
 | `PO-OBJ-01` | hub transfer gate | agent and enabled job probes upload and read by scoped hub handle; verify digest, zero bytes on revoked or mismatched handles, no S3 secrets, redirects or direct/proxied S3 access | no |
-| `PO-GW-01` | model gateway | attest proxy and transport digests; reject missing token, direct transport from runtime and failed reservation without dispatch; with an endpoint, a one-token test produces reservation and settlement rows | only the live completion if no endpoint exists; model traffic stays off until retest |
+| `PO-GW-01` | model gateway | attest the sole Gleam policy proxy and private transport digests; race two clients against one remaining shared allowance (§10); reject missing token, direct transport from runtime and failed reservation without dispatch; with an endpoint, a one-token test produces reservation and settlement rows | only the live completion if no endpoint exists; model traffic stays off until retest |
 | `PO-GW-02` | MCP gateway | Ready; a call with an unknown scope is refused | no |
 | `PO-KC-01` | bundled Keycloak | only with `idp.mode: keycloak`: realm imported, discovery reachable at the in-cluster and public URL, groups claim present in a test login | no if Keycloak is enabled |
-| `PO-IDP-01` | `IdpStatus` health and status | `health()` and `status(testPrincipal)` return `active` with groups | yes (background disabled) |
-| `PO-IDP-02` | `IdpStatus` disable test | 12.7.3 | yes (background disabled) |
+| `PO-IDP-01` | `IdpStatus` health and status | `health()` passes and uncached `status(testPrincipal)` returns `active` with groups | yes (background disabled) |
+| `PO-IDP-02` | `IdpStatus` disable test | 12.7.3 | only as specified in §12.7.2; never a confirmed false active |
 | `PO-JOB-01` | compute executor | a probe job in the compute namespace runs, uploads an artifact, and its finish event is joined to a probe checkpoint exactly once | yes if `compute.enabled: false` |
 | `PO-GPU-01` | GPU | with `compute.gpu.enabled`: a probe job sees the requested GPU | no if enabled |
 | `PO-MM-01` | Mattermost loop | only with channels and sending enabled and the §15 gate open: post to the test channel by operation key and reconcile it; in `record` mode verify no transmission and require the live check at activation | no when sending |
@@ -436,19 +440,34 @@ admits users and enables agent wakes only when the latest postflight for the **r
 digest**, installation ID, generation and effective configuration with matching preflight has `result` `passed` or `passed_with_waivers`. Until then the web UI shows only the admin
 install screen to platform admins and a maintenance page to others.
 
+The installer (not the serving Role) conditionally patches the named public Service selector
+from the recorded previous generation to the verified generation, then verifies endpoints
+and admission; on upgrade use §13.3. Serialize promotions with rollback. Reject a stale
+resourceVersion, a concurrent config change or mismatched endpoints: close candidate
+admission and reconcile to the still eligible previous generation or maintenance. Test a
+crash on either side of the patch; stale routes cannot bypass the hub check.
+
 A waived disable test means `interactive_only`, not a successful probe. Refuse triggers, retries,
 continuations and scheduled work; never waive a confirmed false active result.
 Background work is gated separately: `background.enabled` becomes `true` only when `PO-IDP-01` and
 `PO-IDP-02` pass ([05-identity-and-security.md#564-install-time-check-and-no-adapter](05-identity-and-security.md#564-install-time-check-and-no-adapter)).
+A confirmed false active fails this generation outright. To recover interactive use select
+`none` in a new configuration, explicitly waive the unavailable status checks and rerun
+both phases. Missing or expired waivers close admission. This mode cannot pass a gate
+requiring background work. An upgrade failure never promotes the candidate.
 
 ### 12.7.3 `IdpStatus` disable test
 
 The `oidc_refresh` adapter is only correct if the IdP revokes refresh tokens when a user is
 disabled. Some IdPs keep issuing tokens. The test proves the behaviour on the actual IdP:
 
-1. Postflight obtains a refresh token for `idp.status.testPrincipal` (stored in the vault like any
-   user's).
-2. It calls `status()`; the result must be `active`.
+Reject a human, operator or non-allowlisted `(iss, sub)` before mutation. Scope the separate
+disable credential to this fixture only; never elevate the read-only status adapter.
+
+
+1. For `oidc_refresh` obtain a fresh login and refresh token for `idp.status.testPrincipal` (stored in the vault like any
+   user's). Other adapters use their dedicated test identity without requiring refresh.
+2. Call uncached `status()`; the result must be `active`.
 3. It disables the test account: with `disableTest.mode: admin_api` through the Keycloak admin API;
    with `manual` it shows "Disable the account `<sub>` in your IdP now" on the admin screen and in
    the CLI, and waits for explicit confirmation. Bound each of steps 3–5 separately by
@@ -458,11 +477,16 @@ disabled. Some IdPs keep issuing tokens. The test proves the behaviour on the ac
    The chart hook and SDK use one mandatory timeout of at least `3 × disableTest.timeoutS +
    checks.timeoutSeconds`; a manual confirmation at the bound must not hit the default 5-minute
    Helm hook. Test both paths at 900 s and one second before the overall deadline.
-4. It polls `status()` every 10 s up to `idp.status.disableTest.timeoutS`. Pass: `disabled` or
+4. It polls uncached `status()` every 10 s up to `idp.status.disableTest.timeoutS`. Pass: `disabled` or
    `not_found` is returned. Fail: still `active` at the timeout → error
    `adapter_does_not_detect_disable`.
-5. It asks for (or performs) re-enabling and confirms `active` again; the run records the time from
-   disable to detection, which bounds the revocation delay promised in chapter 5.
+5. Persist a cleanup obligation **before** step 3. On success, error, interruption or timeout,
+   restore the initially active dedicated test account (manual confirmation or test-only admin),
+   discard revoked tokens and obtain a **fresh login** for `oidc_refresh`. Verify uncached
+   `active` within the cleanup budget. Resume outstanding cleanup before a new run. Failure
+   blocks promotion (`idp_disable_test_timeout`) and pages the identity owner; cleanup never
+   clears the original failure. Record detection latency separately. Kill the Job after disable
+   and verify recovery without reuse of the revoked token.
 
 For `keycloak_admin` and `http_webhook` the same five steps run through those adapters. The test is
 mandatory at install. On upgrade it is repeated when the adapter type, the issuer or the webhook
@@ -515,6 +539,12 @@ Rules of the `dev` profile:
 - Preflight and postflight run in Compose too (`kumoren up` calls them); probe PVC and RuntimeClass
   checks are replaced by a volume write test and an optional `runsc` probe container.
 
+Apply the same gates to every Compose profile. For local execution, use an isolated host runner
+with a mutually authenticated local API. Bind each request to job, attempt, approved image
+and limits (§10); reject replay, untrusted peers, host mounts and socket forwarding.
+Repeat PO-NET-01 and PO-OBJ-01 including host routes, direct transport and proxy bypass;
+if isolation or revocation cannot be enforced, disable execution.
+
 In Compose use host-level deny rules and read-only files instead of NetworkPolicy and ConfigMap
 for egress evidence. For production require the same collector evidence as on Kubernetes, bound
 to the host and Compose project. Disposable `trial` and `dev` runs without monitoring must show
@@ -548,7 +578,7 @@ available) produces one archive:
 
 ### 12.10.2 Procedure
 
-1. Transfer the archive; verify the signature with the published key (`kumoren bundle verify`).
+1. Transfer the archive; apply §16.5.3 current independent revocation evidence before trusting the signature (`kumoren bundle verify`).
 2. `kumoren bundle push --registry registry.example.internal/kumoren` copies images by digest into
    the company registry.
 3. Set `delivery.profile: offline`, `global.imageRegistry`, `global.imagePullSecrets` and `global.caBundle.configMap`.
@@ -587,16 +617,16 @@ admin API use the same codes and texts. Codes are stable across releases; a new 
 | `idp_client_rejected` | `PF-IDP-02` | wrong client id or secret, redirect URI not registered | register `https://<hub.host>/auth/callback`, rotate the secret into the Secret |
 | `idp_groups_claim_missing` | `PF-IDP-03` | token has no groups claim or no admin group | add a groups mapper to the client; put the admin in `idp.adminGroup` |
 | `idp_status_unreachable` | `PF-IDP-04`, `PO-IDP-01` | adapter cannot reach IdP or bridge | open egress to the IdP; check webhook certificate; background stays disabled until fixed |
-| `adapter_does_not_detect_disable` | `PO-IDP-02` | the IdP kept the refresh token of a disabled user valid, or the webhook kept returning `active` | switch to `keycloak_admin` or `http_webhook`, or change the IdP's token revocation setting; rerun postflight. Background stays disabled; interactive work is unaffected |
-| `idp_disable_test_timeout` | `PO-IDP-02` | `manual` mode and nobody disabled the test account in time | rerun with the account disabled; increase `disableTest.timeoutS` |
+| `adapter_does_not_detect_disable` | `PO-IDP-02` | the IdP kept the refresh token of a disabled user valid, or the webhook kept returning `active` | switch to `keycloak_admin` or `http_webhook`, or change the IdP's token revocation setting; rerun postflight. Background stays disabled; recover interactive use via §12.7.2 |
+| `idp_disable_test_timeout` | `PO-IDP-02` | test confirmation or account cleanup exceeded its budget | complete cleanup and rerun from active; increase `disableTest.timeoutS` |
 | `db_unreachable` | `PF-DB-01` | network, TLS or credentials | fix URL, Secret or firewall; PostgreSQL 16+ |
 | `db_extension_missing` | `PF-DB-02` | `pgvector` or required functions missing | ask the DBA to install the extension in the Hindsight database |
-| `db_role_invalid` | `PF-DB-03` | hub role is a superuser, or cannot own its schemas | create a dedicated non-superuser role owning `hub` and `oban` |
+| `db_role_invalid` | `PF-DB-03`, `PO-DB-01` | ownership, audit rights or role separation violates §11.7 | separate owner, migration and serving credentials; repeat privilege probes |
 | `db_direct_url_required` | `PF-DB-04` | `database.url` is a transaction-mode pooler and `directUrl` is missing | set `database.directUrl` to the primary, bypassing the pooler |
 | `db_session_not_stable` | `PF-DB-04` | advisory lock lost between transactions or `NOTIFY` not received on the direct URL | the direct URL still goes through a pooler or a proxy that recycles sessions; point it at the primary |
 | `hindsight_db_shared` | `PF-DB-05` | Hindsight URL names the hub database | create a separate database |
 | `cnpg_operator_missing` | `PF-DB-06` | CloudNativePG API not served, or dry run forbidden | cluster admin installs operator and CRDs and grants the namespace verbs (A6), or use `database.mode: external` |
-| `db_pitr_unconfirmed` | `PF-DB-07` | WAL archiving off on an external database | enable PITR on the database or confirm the company's PITR |
+| `db_pitr_unconfirmed` | `PF-DB-07` | WAL archiving off on an external database | enable PITR on the database or attach current company restore evidence |
 | `s3_access_denied` | `PF-S3-01…03`, `PO-DEP-01` | denied operation or invalid role scope; report role, bucket, redacted prefix, exact action (including version list/read/delete), step and request ID | correct only that policy under 11.8; rerun, never grant bucket-wide access |
 | `s3_versioning_off` | `PF-S3-02` | versioning disabled or suspended | enable versioning before pilot or production |
 | `s3_version_probe_failed` | `PF-S3-01…02` | missing or reused ID, digest mismatch, incomplete list, failed abort or residual version/marker | inspect failed step and run IDs; clean only that prefix and repeat |
@@ -610,7 +640,7 @@ admin API use the same codes and texts. Codes are stable across releases; a new 
 | `mattermost_unreachable` | `PF-MM-01`, `PO-MM-01` | bad token, unsupported server, WebSocket blocked | fix token or proxy; channels stay off |
 | `offline_image_missing` | `PF-OFF-01` | a digest is missing in the company registry | rerun `kumoren bundle push` |
 | `alert_scrape_unverified` | `PO-ALERT-01` | missing or invalid collector evidence | check N5 and candidate labels, repair scrape and repeat postflight |
-| `upgrade_path_invalid` | `PF-UPG-01` | skipping a release with a contract migration, or downgrade | upgrade through the intermediate release |
+| `upgrade_path_invalid` | `PF-UPG-01` | skipping a release with a contract migration, unsafe automatic rollback or unsupported downgrade | use the supported path and §13.4.1 barrier |
 | `image_digest_mismatch` | `PO-REL-01` | a pod runs an image other than the release manifest | check registry mirroring and admission mutations; redeploy |
 | `migration_incomplete` | `PO-DB-01` | migration Job failed or still running | inspect Job logs; migrations are re-runnable |
 | `leadership_invalid` | `PO-DB-02` | no leader, or two replicas Ready for the Runtime API | check direct URL; see the runbook "Hub leader flapping" in [chapter 13](13-operations-and-recovery.md#1311-incident-runbooks) |
@@ -698,7 +728,7 @@ This test is part of the release criteria of [chapter 16](16-acceptance-and-rele
 5. Negative variants: CloudNativePG selected without the operator → `cnpg_operator_missing` before
    any object is created; wrong StorageClass name → `storage_class_unusable`, agents not enabled;
    IdP that keeps refresh tokens after disable → `adapter_does_not_detect_disable`, background
-   disabled, interactive chat works; `database.url` at a pooler without `directUrl` →
+   disabled, candidate blocked until §12.7.2 recovery; `database.url` at a pooler without `directUrl` →
    `db_direct_url_required`.
 
 ## 12.15 Acceptance
@@ -708,7 +738,7 @@ This test is part of the release criteria of [chapter 16](16-acceptance-and-rele
 2. On a clean namespace with only the namespace `admin` RoleBinding, `kumoren install` completes and
    the hub admits a user (12.14).
 3. `kumoren install` and `helm upgrade --install` on identical values produce reports with identical
-   check codes, order and results.
+   check codes, order and decisions on fixed fixtures, excluding timestamps, durations and run IDs.
 4. `helm install --no-hooks` leaves the hub in `awaiting_checks`; no user can sign in and no agent
    wakes until the installer repeats the client check and Helm with hooks enabled; the admin API alone cannot unlock it.
 5. With `idp.mode: oidc` (default) no Keycloak pod, Secret or database exists.
@@ -719,7 +749,7 @@ This test is part of the release criteria of [chapter 16](16-acceptance-and-rele
 7. A wrong `storage.className` fails `PO-STOR-01`; a wrong `runtime.runtimeClassName` fails
    `PO-RTC-01`; neither is detected by reading cluster-scoped objects.
 8. An IdP that does not revoke refresh tokens on disable produces `adapter_does_not_detect_disable`
-   and `background.enabled=false`; interactive turns work.
+   and a failed gate; prove interactive-only recovery and denied background starts per §12.7.2.
 9. Missing `backup.retention` fails preflight with `retention_unset`.
 10. Both profiles fail on an undeclared direct or proxied attempt, even if blocked. `standard`
     passes without the archive. For `offline`, remove a mirrored image, then separately introduce

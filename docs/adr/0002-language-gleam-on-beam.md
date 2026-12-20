@@ -25,6 +25,8 @@ The engine runs separately in the agent pod, with no hub database privilege.
 Ship pinned immutable images and roll them explicitly, without hot code upgrades.
 The browser remains a separate Vue/Nuxt/Pinia SPA (ADR-0036).
 
+Gleam owns decisions, not the database transaction (§11.7, ADR-0018). PO-GW-01 also
+verifies the sole Gleam model policy proxy; a second policy path fails admission.
 ## Alternatives and consequences
 
 - An all-Elixir application would simplify library integration but put domain

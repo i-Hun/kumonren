@@ -16,5 +16,5 @@ Amended 20 December 2026: no enterprise tier of our own ([ADR-0021](0021-fully-o
 
 ## Rejected
 - Bundling a specific observability product with a copyleft or source-available
-  license, or with its own enterprise tier overlapping ours.
+  license, or requiring a paid extension for a mandatory feature.
 - Building our own trace storage engine.

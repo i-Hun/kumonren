@@ -62,7 +62,7 @@
           <td><a class="btn sm" href="#">Correct</a><a class="btn sm" href="#">Forget</a></td>
         </tr>
         <tr>
-          <td>The December migration moved 1,284 <span class="mono">dbt_prod.orders</span> rows from EU to UK; the table still has EU rows.</td>
+          <td>Runbook plan (not executed): move 1,284 <span class="mono">dbt_prod.orders</span> rows from EU to UK.</td>
           <td><a href="#">document · orders-runbook</a></td>
           <td>14 Dec 09:05</td>
           <td>0.81</td>
@@ -95,7 +95,7 @@
         <div class="task">“Ranking evals use v4 labels” · <span class="badge b-warn">rebase needed</span></div>
         <div class="task">“Recall dashboard ownership” · <span class="badge b-info">in review</span></div>
         <div class="task">“Warehouse write policy” · <span class="badge b-info">in review</span></div>
-        <div class="note">The team steward decides these proposals; self-approval is forbidden.</div>
+        <div class="note">Only the assigned reviewer can decide; no self-approval.</div>
       </div>
       <div class="card">
         <h2>What the agent may read</h2>
@@ -113,8 +113,8 @@
     <div class="card"><b>Loading</b>Reading 214 facts from bank u:ana…</div>
     <div class="card"><b>Empty</b>No facts yet — memory fills as you work with your agent.</div>
     <div class="card"><b>Denied</b>403 — team facts tagged for a narrower group return no content; ask the steward for access.</div>
-    <div class="card"><b>Error</b>Memory service unavailable — facts hidden; correct and forget disabled until reconnect.</div>
-    <div class="card"><b>Recovery</b>Forget undone within 24 h · source and confidence kept · audit <span class="mono">evt_802e</span>.</div>
+    <div class="card"><b>Error</b>Index offline — facts hidden. Forget still works through the deny journal; no success without a durable deny.</div>
+    <div class="card"><b>Recovery</b>Forget undone within 24 h · source access rechecked; revocation blocks restore · audit <span class="mono">evt_802e</span>.</div>
   </div>
 </main>
 </div>

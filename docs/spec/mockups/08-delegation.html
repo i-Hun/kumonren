@@ -35,7 +35,7 @@
     <h1>Chain <span class="mono">chain_7f3a</span></h1>
     <div class="who">Dara Novak · ml-platform · auditor</div>
   </div>
-  <div class="flash f-info">Payer: <b>Ana Ivanova (original caller)</b> · depth <b>2/2</b> · deadline 10:31 · total cost $0.031 · 3 agents, 2 edges; a third edge would be denied.</div>
+  <div class="flash f-info">Turn 48 · 10:30 UTC · root payer <b>Ana Ivanova</b> · ml-platform · one $0.20 hold across hops, personal and team limits · depth <b>2/2</b> · deadline 10:31 · total cost $0.031 · 3 agents, 2 edges; a third edge would be denied.</div>
   <div class="grid g3">
     <div class="card hop">
       <div class="row"><h2>Hop 0 · personal</h2><span class="badge b-brand">caller</span></div>
@@ -48,7 +48,7 @@
       <h3>Rights</h3>
       <table>
         <tr><th>Item</th><th>Granted</th></tr>
-        <tr><td>tools</td><td class="mono">gitlab.read, terminal, memory.read, catalog.read, sql.write (approval required)</td></tr>
+        <tr><td>tools</td><td class="mono">mcp.gitlab.list_merge_requests, terminal, memory.read, mcp.catalog.read, mcp.sql.execute_write (approval required)</td></tr>
         <tr><td>memory</td><td>u:ana + t:ml-platform read</td></tr>
         <tr><td>rows</td><td>Ana-visible projects and their catalogs</td></tr>
         <tr><td>answer audience</td><td>Ana only</td></tr>
@@ -65,7 +65,7 @@
       <h3>Rights · intersection</h3>
       <table>
         <tr><th>Item</th><th>Granted</th></tr>
-        <tr><td>tools</td><td class="mono">gitlab.read, catalog.read</td></tr>
+        <tr><td>tools</td><td class="mono">mcp.gitlab.list_merge_requests, mcp.catalog.read</td></tr>
         <tr><td>memory</td><td>t:ml-platform only</td></tr>
         <tr><td>rows</td><td>Ana-visible MLP projects and their catalogs</td></tr>
         <tr><td>answer audience</td><td>Ana only</td></tr>
@@ -82,7 +82,7 @@
       <h3>Rights · intersection</h3>
       <table>
         <tr><th>Item</th><th>Granted</th></tr>
-        <tr><td>tools</td><td class="mono">catalog.read</td></tr>
+        <tr><td>tools</td><td class="mono">mcp.catalog.read</td></tr>
         <tr><td>memory</td><td>none</td></tr>
         <tr><td>rows</td><td>catalog of one Ana-visible MLP project</td></tr>
         <tr><td>answer audience</td><td>Ana only</td></tr>
@@ -112,11 +112,11 @@
     </div>
   </div>
   <div class="state-strip">
-    <div class="card"><b>Loading</b>Reconstructing chain from turn tokens… 3 hops.</div>
+    <div class="card"><b>Loading</b>Reconstructing chain from turn tokens… root + 2 hops.</div>
     <div class="card"><b>Empty</b>No delegation chain for this turn — ana-agent answered directly.</div>
     <div class="card"><b>Denied</b>403 — chain details are visible to the caller and auditors; your role cannot read other users' chains.</div>
-    <div class="card"><b>Error</b>Token verification failed at hop 2 — expiry 10:11; the turn stopped with <span class="mono">error:token_expired</span>.</div>
-    <div class="card"><b>Recovery</b>New turn token issued at 10:12; chain resumed from hop 2, no rights widened.</div>
+    <div class="card"><b>Error</b>Owner revoked during hop 2: renewal denied. Empty audience: no answer, attachment or notification.</div>
+    <div class="card"><b>Recovery</b>With current rights through delivery: return only the checked answer to Ana. No second hold or automatic restart.</div>
   </div>
 </main>
 </div>

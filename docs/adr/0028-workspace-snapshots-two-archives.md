@@ -42,14 +42,17 @@ guarantee, which is false:
    returns no checksum), in one transaction with an epoch check and a compare-and-set on
    `parent_generation`. Before that, the turn end is not acknowledged and the pod is not deleted.
    Uploaded but uncommitted archives are garbage after 24 hours.
-4. **Explicit save before promises.** A job with workspace inputs is submitted only against a
-   committed `job_input` generation (or a separate input archive referenced by digest). The agent
-   must call `workspace.save`, which returns the committed generation, before telling the user
-   that something is saved. Task runs save the task workspace at run end.
+4. **Explicit save before promises.** [§6.6.5](../spec/06-hermes-lifecycle.md#665-durability-promises)
+   owns the input contract. A bare archive digest never substitutes for a committed `job_input`
+   generation. Pin its manifest and referenced inputs against collection while needed. Deliver
+   only authorized declared paths. `workspace.save` must return the committed generation before
+   promising durability; [§7.6.3](../spec/07-team-agents-and-tasks.md#763-task-workspace-and-artifacts)
+   binds personal task results to that save.
 5. **Unsaved state is visible.** At every turn end the runtime computes `work_dirty` (`clean`,
    `dirty` with file count and bytes, or `unknown` when the 2 s walk budget is exceeded). The home
-   screen, chat header and agents list show it; the UI never says "saved" for `dirty` or
-   `unknown`. After a pod loss the UI states which changes were lost.
+   screen, chat header and agents list distinguish the last committed generation from current
+   changes. `unknown` neither undoes that receipt nor proves the live tree clean. After pod
+   loss report only known losses and label any uncertainty.
 6. **Restore is linear.** Restoring an older generation creates a new generation referencing the
    old archives (`reason: restore_point`). Restoring never rolls back memory banks or the hub
    conversation record.
@@ -91,7 +94,7 @@ guarantee, which is false:
 ## Consequences
 
 - Turn end costs one `home` upload (bounded by `workspace.home_max_bytes`); a turn over the limit
-  ends with `home_too_large` and keeps the previous head.
+  ends with `home_too_large` and keeps the previous head. Preserve work during home recovery (§6); resetting work cannot shrink home.
 - Sleep costs one `work` upload; an object-store outage at sleep keeps the pod (`save_failed`)
   rather than losing data, which consumes capacity until resolved.
 - Work done in `/work` between turn end and sleep can be lost on pod failure; this is a stated
@@ -102,12 +105,14 @@ guarantee, which is false:
 
 ## Verification
 
-- Every turn end creates a new generation with a new `home` archive and the unchanged `work`
+- Every acknowledged ordinary turn end creates a new generation with a new `home` archive and the unchanged `work`
   reference; the pointer moves only after both digests are verified (fault injection: corrupt one
   archive after upload → commit refused, previous head kept).
 - Killing the pod between turn end and sleep loses only `/work` changes since the last `work`
-  archive; they were shown as unsaved before the kill and as lost after.
+  archive; verify the UI distinguishes proven loss from unknown changes.
 - A job with workspace inputs is never submitted without a committed `job_input` generation.
+  Reject a bare digest; rotate past normal retention before dispatch and verify exact pinned
+  bytes only. Crash after the first upload: no head advance; reclaim the uncommitted orphan.
 - With the object store unavailable at sleep, the pod is kept and the agent shows `save_failed`.
 - A race of a restore-point action and a turn-end commit ends with one `generation_conflict` and a
   linear history.
@@ -115,4 +120,7 @@ guarantee, which is false:
   the pod; verify zero forbidden bytes at ingress and an exclusion audit event. Reuse an old
   handle, disable the ACL source, substitute a generation or alter the exclusions or payload:
   no protected data is released and no invalid view is mounted.
-- 20 parallel wakes with a 1.5 GiB workspace meet p95 ≤ 10 s with full restore.
+- Run the [§14 wake test](../spec/14-performance-and-quality.md) with full restore. Record
+  actual compressed bytes, shared bandwidth, filtering and unpack times. Repeat with a
+  throttled 1 Gbit/s link as a negative control; report misses, never extrapolate a pass
+  from warm cache or a smaller workspace.

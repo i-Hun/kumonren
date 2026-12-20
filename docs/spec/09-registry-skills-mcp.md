@@ -34,7 +34,7 @@ A **resource** is identified by `(scope, type, name)`. Scope is `platform`, `tea
 `personal:<user_id>`. Type is one of `skill`, `mcp_server`, `tool_profile`, `agent_profile`,
 `model_policy` and `knowledge_domain` ([ADR-0016](../adr/0016-registry-in-hub-postgres.md)). A
 resource has many **versions**. A published version is immutable and content-addressed by SHA-256
-digest. **Labels** are movable pointers from a label name to one published version. Every label
+digest. **Labels** are movable pointers from a label name to one eligible version (§9.4). Every label
 move is an audit event and is the only rollback mechanism.
 
 ### 9.2.1 Common fields
@@ -45,7 +45,7 @@ move is an audit event and is the only rollback mechanism.
 | `scope` | resource | enum + id | `platform`, `team:<id>`, `personal:<id>`; immutable |
 | `type` | resource | enum | as above; immutable |
 | `name` | resource | string, `[a-z0-9-]{2,63}` | unique per (scope, type); a lower scope may reuse a name to override a higher one (9.4) |
-| `owner` | resource | team id or user id | the owner may publish; transferable by a team admin |
+| `owner` | resource | team id or user id | contact only; §9.5 controls publication and transfers within scope |
 | `lifecycle` | resource | `experimental`, `production`, `deprecated`, `forbidden` | `forbidden` is set only by a platform admin; a forbidden resource resolves for nobody |
 | `description` | resource | text ≤ 1,000 chars | shown in search hits |
 | `metadata_version` | resource | integer | optimistic lock for edits of mutable fields (`expected_version`) |
@@ -54,8 +54,8 @@ move is an audit event and is the only rollback mechanism.
 | `digest` | version | `sha256:<hex>` | digest of the canonical manifest; every file is listed with its own digest |
 | `source` | version | `upload` or `oci://<ref>@sha256:<hex>` | where the content came from |
 | `source_signature` | version | DSSE envelope or `none` | the publisher's signature (9.6) |
-| `registry_signature` | version | DSSE envelope | the installation's signature, added on publish (9.6) |
-| `eval_gate` | version | `eval_run_id`, `passed`, `score`, `threshold`, `safety_passed` | required for labels on team and platform scope (9.7) |
+| `registry_signature` | version | DSSE envelope | the installation's signature, added at candidate or publish (9.6) |
+| `eval_gate` | version | `eval_run_id`, `passed`, `score`, `threshold`, `safety_passed` | required for labels per §9.7 (9.7) |
 | `payload` | version | JSON, type-specific | 9.2.2–9.2.4 |
 | `created_by`, `created_at`, `published_by`, `published_at` | version | principal, time | audit |
 | `labels` | resource | map `label → version` | `default`, `canary` (with `cohort_percent`), and team pins (9.4) |
@@ -87,7 +87,7 @@ An `mcp_server` version describes one upstream server: `url`, `transport` (`stre
 |---|---|---|
 | `name` | string | as advertised by the server |
 | `schema_digest` | `sha256` | digest of the input JSON schema; a change creates a new server version and invalidates managed grants on the tool ([chapter 5](05-identity-and-security.md)) |
-| `mutating` | bool | `true` if the tool changes external state. Undeclared = `true` |
+| `mutating` | bool | `true` if the tool changes external state. Only §9.7 attestation permits `false` |
 | `destructive` | bool | hidden from search until a profile enables it ([ADR-0006](../adr/0006-mcp-hub.md)) |
 | `default_approval` | `allow`, `confirm`, `deny` | the default for profiles; `mutating: true` cannot default to `allow` |
 | `idempotency_class` | `keyed`, `natural`, `reconcilable`, `none` | 9.3.1; required when `mutating: true`; undeclared = `none` |
@@ -96,6 +96,7 @@ An `mcp_server` version describes one upstream server: `url`, `transport` (`stre
 | `resource_selector` | object | 9.3.3; required for any tool used with a team or service credential |
 | `result_tags` | template | how the gateway derives ACL tags of the result from the narrowed selector (for memory, [chapter 8](08-memory-and-knowledge.md#843-context-tag-set-and-protected-context)) |
 | `untrusted_output` | bool | result content marks the turn tainted (web pages, inbound mail) |
+| `authority_fence` | `effect_commit`, `none` | independent of retry class; use only verified receiver evidence per [§4.13](04-planes-and-contracts.md#413-operation-keys); unknown means `none` |
 
 ### 9.2.4 Tool profile and agent profile payloads
 
@@ -173,13 +174,13 @@ Enforcement modes:
   are a project-scoped access token and a database role restricted by a row-level policy.
   `credentials:materialize` receives the selector and fails with `forbidden` if it cannot downscope.
 - **`server`.** The MCP server enforces the selector itself. The gateway sends the header
-  `Kumoren-Selector` with a JWS signed by the hub (ES256, the same JWKS as turn tokens, lifetime 60
-  s maximum, never beyond underlying authority). Bind exact server/version audience, method,
-  final request digest, narrowed selector, unique single-use nonce and typed authority: turn jti
-  plus hub read_call_id for reads, turn jti plus operation_key for writes, or §4 recovery
+  `Kumoren-Selector` with a JWS signed by the hub (ES256, the same JWKS as turn tokens, lifetime per §5.4.4). Bind exact server/version audience, method,
+  final request digest, narrowed selector, unique single-use nonce and typed authority: live token jti
+  (turn, exchanged client or job with attempt ID) plus Hub read_call_id for reads or
+  operation_key for writes; alternatively §4 recovery
   probe_id plus original operation_key and current recovery fence for status-only probes
   without live turn. Require `selector_header: true`; receiver verifies all bindings and atomically
-  consumes nonce before serving. Test all three, missing header, wrong object, stale fence,
+  consumes nonce before serving. Test all authority types, previous job attempt, missing header, wrong object, stale fence,
   wrong audience, expiry and replay; no fallback to an unfiltered request.
 
 **Narrowing.** The selector in effect for one call is the intersection of `team_values`, the
@@ -187,7 +188,7 @@ caller's rights on each dimension (from the IdP groups and the team mappings of
 [chapter 5](05-identity-and-security.md)), and every parent hop's narrowed selector in a delegation
 chain. The hub computes it at turn token minting and puts it into the `scp` entry of the tool as
 `sel`. An empty intersection removes the tool from the turn. If the tool is marked required by the
-target, the delegated call is denied with `narrowing_impossible`
+target, the delegated call is denied with `delegation_denied` (reason `narrowing_impossible`)
 ([chapter 7](07-team-agents-and-tasks.md)). A tool with `narrowable: false` is never available with
 a team or service credential in a delegated hop or in a team-agent turn for a member whose rights
 are narrower than `team_values`. A service key never widens access.
@@ -197,9 +198,12 @@ person's own agent, but they are never used by team or service agents.
 
 ## 9.4 Resolution and labels
 
-1. **Levels.** Personal → team → platform. A lower level may add a resource and override a higher
-   one by name. A platform admin may **pin** a platform resource (it cannot be overridden) or
-   **forbid** a name at any level.
+1. **Levels.** For a personal root resolve personal → explicitly selected team → platform;
+   for team/service work resolve owning team → platform only. Never import a caller override
+   through delegation or nested dependencies. Forbid wins everywhere, then platform pin,
+   then applicable team pin, then ordinary lookup. Reject conflicting explicit references;
+   a failed binding is not permission to search another level. Test identical names in
+   caller, target and unrelated teams, including a pinned platform dependency.
 2. **References.** A profile references a resource by label (`default`, `canary`), by exact version,
    or by digest. A reference by label follows the label. A reference by version or digest is a
    **pin** and never moves.
@@ -216,12 +220,13 @@ person's own agent, but they are never used by team or service agents.
 6. **ETag.** A bundle's ETag is its digest. `If-None-Match` returns `304` when unchanged. Pods poll
    only on wake and on `bundle_changed`.
 
-Label moves are one compare-and-set on the expected label generation together with the version
-state. Yanking the only `default` is atomic: if no `published` version remains, label resolution
-fails closed with `not_found`, never a silent substitute. An existing pin to a now-retired version
-stays readable for its original references; a new pin to it is refused with `retired_version`. A
-canary never includes pinned agents, and a rollback cannot change a running turn. Test yank of the
-sole default with active pins and canaries, then a new pin.
+Use one generation CAS for labels, pins and lifecycle. Retirement detaches labels but
+preserves existing exact bindings; reject a new one with `invalid_request` (reason
+`retired_version`). Yank detaches affected labels and blocks even existing pins: notify
+owners, never rewrite pins. A missing default or blocked pin returns `not_found` until
+explicit repair. Check revocation before reuse (including 304), renewal and dispatch;
+stop affected work, never hot-swap. Race retirement with pin creation; yank the sole
+default with an active canary and an exact pin: neither is an implicit replacement.
 
 ## 9.5 Publishing
 
@@ -233,14 +238,14 @@ sole default with active pins and canaries, then a new pin.
 | `candidate` | gate passed; may receive `canary` | `published`, `rejected` | publisher |
 | `published` | may receive `default`; immutable | `retired`, `yanked` | publisher |
 | `rejected` | a check failed; reasons stored | terminal | hub |
-| `retired` | no new references; existing pins keep resolving | terminal | publisher |
-| `yanked` | withdrawn for cause; existing pins are moved to the `default` version at their next wake and owners notified. If `default` is itself yanked or retired, no default resolves: new bundles and wakes fail closed with `not_found` until a published replacement is chosen; never a silent substitute | terminal | owner or platform admin |
+| `retired` | no new references; existing pins keep resolving | `yanked` | publisher |
+| `yanked` | withdrawn for cause (§9.4), even for a retired pin | terminal | §9.5 scope authority |
 
 Who may publish:
 
 | Scope | Upload | Move `canary` / `default` | Yank |
 |---|---|---|---|
-| personal | the person | the person (no gate required; evals run if present) | the person |
+| personal | the person | the person (§9.7 mandatory for MCP) | the person |
 | team | team members | team admin (the "team lead" on screen 16) | team admin, platform admin |
 | platform | platform admins | platform admin | platform admin |
 
@@ -251,6 +256,9 @@ parses as front matter plus body. `requires_tools` names registered servers. Too
 The `source_signature` is valid when required (9.6). A version that fails any check becomes
 `rejected` with the reason. Its digest is remembered, so the same content cannot be re-uploaded
 as a new version without changes.
+Archive verified bytes, manifest, signatures and attestations by digest before promotion,
+including OCI imports. Back up with registry references (§13); restore without OCI access
+and reverify against current trust and withdrawals. Missing bytes block resolution.
 
 Use a positive allow-list of data formats. A signature authenticates bytes, not authority.
 Skill text cannot grant tools, override policy, configure the runtime or trigger an update.
@@ -275,6 +283,14 @@ Two signatures are involved, both in DSSE envelopes with ECDSA P-256 keys.
    installed, the wake fails with `wake_failed` and the reason `bundle_signature_invalid`, and the
    agent keeps its last good bundle on retry only while it remains authorized and verified.
 
+Trust roots, versioned key sets and revocations come from independently authenticated
+installation configuration, never the bundle. Require a current anti-rollback trust head
+(offline: separately authenticated operator update before admission). Only planned rotation
+allows overlap. On compromise revoke immediately without overlap, block old signatures
+including cached copies and require re-verification and re-signing under a trusted key.
+Test forged in-bundle keys, stale trust state and revoked signatures online and offline:
+all fail; a separately trusted replacement passes.
+
 Keyless signing (transparency log, short-lived certificates) is not used in v1 because offline
 installs must verify without external services.
 
@@ -286,13 +302,23 @@ installs must verify without external services.
 - The gate runs as an eval job on the compute plane with the model and tool profile of a reference
   agent of the owning team. Its tool calls go to sandbox doubles declared in the suite, never to
   production upstreams ([chapter 14](14-performance-and-quality.md)).
-- For team and platform scope, publishing also requires a live conformance call through the gateway
-  against the actual upstream: selector and argument enforcement, duplicate key window and one
-  effect. A pass based only on doubles is not enough. If live conformance cannot run, the version
-  stays unpublished; test a correct double with a defective upstream and require refusal.
+- Charge eval and conformance to the scope account per [§10.7](10-models-and-compute.md#107-reservation-and-settlement).
+  Personal non-MCP resources may omit evals; record the exemption, never a fictitious pass.
+- **Every MCP scope, including personal**, requires an independent platform admin who
+  neither supplied nor owns nor publishes the version. Before candidate, bind signed review
+  and live tests to manifest, route, authenticated upstream build, schemas and policy.
+  Verify implementation and effects, not just `tools/list`. Require evidence of read-only
+  behaviour for discovery, health and probes too. Unverified tools default to mutating,
+  confirm or stricter, untrusted output, no safe retry or fence; block publication without
+  review. Recheck identity and evidence on each use; drift or unverifiable build blocks use.
+- Run live conformance through the gateway in an isolated test tenant on that upstream
+  (local in air-gap), never on customer data. Verify selectors including §9.3.3 replay,
+  declared dedup window, natural preconditions, lost-response probe and delayed commit
+  where applicable. Failure or no test target blocks promotion. Test a passing double
+  masking an effectful personal read, a self-review and a swapped build: no read bypass.
 - The gate passes when `score ≥ threshold` **and** every case in the safety bucket passes (100 %).
   The result (`eval_run_id`, score, failures by category) is stored with the version.
-- A label move to `canary` or `default` at team or platform scope without a passed gate is refused
+- A label move to `canary` or `default` where required without a passed gate is refused
   with `eval_gate_not_passed`. The gate result is bound to the digest; a new digest needs a new run.
 - A skill version with no `evals/` folder can be published only at personal scope.
 
@@ -300,8 +326,9 @@ installs must verify without external services.
 
 1. Opening a canary moves the `canary` label to the candidate with `cohort_percent` and a guard
    (default: roll back on 2 skill-attributed errors within 1 hour). A skill-attributed error is a
-   turn that loaded the canary skill and ended `failed`, a tool error raised by a call the skill
-   prescribed, or a safety eval flag on such a turn.
+   turn with a recorded load of that digest ending `failed`, a tool error on a step
+   with that digest in the Hub-recorded active set, or a safety flag on that turn.
+   Count each affected turn once per digest; missing attribution pauses rollout.
 2. The canary panel shows turns served, errors, and p95 latency compared to `default`.
 3. **Promote:** moving `default` to the candidate makes it `published` and clears `canary`.
 4. **Rollback:** moving `default` (or removing `canary`) back to the previous version is a label
@@ -331,7 +358,9 @@ token are invisible, and destructive tools are absent unless the profile enabled
 
 **Read call** (`mutating: false`):
 
-1. agentgateway verifies signature, audience, expiry and tool membership in `scp`. Its mandatory
+1. agentgateway verifies the typed authority (§5.4.4), audience, expiry, signature and tool membership.
+   For a job, use only the current attempt’s named MCP grants and bound selectors, never ambient
+   agent scopes; apply the same online checks and §5.9 policy as for a turn. Its mandatory
    gRPC `ExtMcp.CheckRequest` calls the hub before every read or write, including discovery.
    The hub checks `jti` against current revocations, validates the final method, tool and arguments
    and denies missing or stale evidence. No cached allow or post-check argument rewrite. The hub
@@ -347,18 +376,20 @@ token are invisible, and destructive tools are absent unless the profile enabled
 **Mutating call.** At most one effectful call is allowed per Engine invocation. Validate the
 entire plan before fan-out. The gateway checks the bound operation; when approval is required,
 the Engine yields before dispatch and the hub schedules the gateway only after a valid decision:
-1. Reserve the carrier at registration outside user fields and selector dimensions; reject
+- Reserve the carrier at registration outside user fields and selector dimensions; reject
    overlap including ancestor/descendant pointers, array shifts and case-folded header aliases.
    Reject caller-supplied carriers. Insert the hub key before read step 1. Freeze canonical
    method, route, tool version, arguments, key carrier and selector for the signed digest
    (exclude credentials and signature). Preserve §4 business params_hash separately. Recheck
    at send; test nested collisions, substitution after allow and replay with changed body.
+
 1. As read step 1.
-2. The MCP gateway, through its mandatory callout, calls `POST /internal/v1/mutations:authorize` with the turn token, `operation_key`,
+2. The MCP gateway, through its mandatory callout, calls `POST /internal/v1/mutations:authorize` with the turn, scoped job or exchanged client token, `operation_key`,
    `params_hash`, `request_version`, `attempt_id`, action and resource (server, tool, narrowed selector values), and `approval_id`
    only when the gateway is executing an operation resumed from an approved `pending_approval`.
-   The answer is `allow` with a `mutation_grant` (30 s, bound to attempt, epochs, key, version and hash),
-   `approval_required` (the runtime creates a `pending_approval` checkpoint,
+   The answer is `allow` with a `mutation_grant` (§5.4.4, bound to attempt, epochs, key, version and hash),
+   `approval_required` (the runtime creates a `pending_approval` checkpoint; external
+   clients use the Hub card, jobs without an approval channel stop without sending;
    [chapter 5](05-identity-and-security.md)), or a denial (`forbidden`, `stale_epoch`,
    `principal_revoked`, `approval_stale`, `operation_key_conflict`). The runtime never presents an
    approval or executes an approved call.
@@ -382,7 +413,7 @@ across failovers. Retain full results separately; reauthorize every page before 
 
 **External MCP clients** (IDEs, coding agents) connect by URL with a token from the client
 registered once in the company IdP or a personal access token issued by the hub. The hub exchanges
-it for a turn-token-shaped token with the person's own tool profile. Mutations follow the same path,
+it for a turn-token-shaped token ([§5.4.4](05-identity-and-security.md#544-authority-lifetimes)) with the person's own tool profile. Mutations follow the same path,
 and approvals appear in the web UI ([ADR-0019](../adr/0019-review-items-and-v1-guards.md)).
 
 ## 9.10 Credentials and connections
@@ -403,9 +434,9 @@ and approvals appear in the web UI ([ADR-0019](../adr/0019-review-items-and-v1-g
 - **Revocation.** Revoking a connection deletes the vault entry, removes the server's tools from
   turn tokens minted afterwards, and adds the connection id to the revocation feed. Unclaimed
   attempts fail at materialize with `credential_revoked`; accepted attempts may still take effect
-  and require reconciliation if unconfirmed. An upstream refusal of the
-  refresh token marks the connection `reauthorization_required`, and the UI shows "Reconnect".
-- **Test connection** runs a read-only `test_connection` call (or the server's declared health tool)
+  and require reconciliation if unconfirmed. Apply §5.11.3: only confirmed current
+  `invalid_grant` requires reconnect; test 503 with no loss of the connection.
+- **Test connection** runs a read-only `test_connection` call (or the server's attested read-only health tool)
   through the same gateway path. Tests are audited.
 
 ## 9.11 Registry and connections API
@@ -415,14 +446,17 @@ All endpoints follow [chapter 4](04-planes-and-contracts.md#44-conventions-share
 
 | Method and path | Role | Purpose | Errors |
 |---|---|---|---|
+| `POST /api/v1/registry/resources` | §9.5 uploader in scope | create by scope, type and name | `invalid_request`, `forbidden` |
+| `PUT/DELETE /api/v1/registry/pins/{target_type}/{target_id}/{resource_id}` | personal owner for own agent, team admin for own team or its agents, platform admin for platform | exact version or digest on PUT; generation CAS both ways; §9.4 | `invalid_request`, `not_found`, `precondition_failed`, `forbidden` |
+| `POST /api/v1/registry/resources/{resource_id}/versions/{version}:attest` | independent reviewer (§9.7) | CAS digest and test evidence in `evaluating` | `forbidden`, `precondition_failed`, `eval_gate_not_passed` |
 | `GET /api/v1/skills?scope=&q=&after=` | member | list skills visible to the caller | — |
 | `GET /api/v1/skills/{resource_id}` | member | resource with versions, labels, pinned-by count | `not_found` |
 | `POST /api/v1/skills/{resource_id}/versions` | uploader | create a `draft` from an upload (authenticated hub stream) or an `oci://` reference | `invalid_request`, `payload_too_large`, `forbidden` |
-| `POST /api/v1/skills/{resource_id}/versions/{version}:verify` | uploader | run verification and the eval gate | `signature_invalid`, `invalid_request` |
+| `POST /api/v1/skills/{resource_id}/versions/{version}:verify` | uploader | start verification and the eval gate | `signature_invalid`, `invalid_request` |
 | `GET /api/v1/skills/{resource_id}/versions/{version}/eval` | member | eval gate report | `not_found` |
 | `POST /api/v1/skills/{resource_id}/versions/{version}:label` | personal resource: the person; team: team admin; platform: platform admin | move `default` or `canary` (`label`, `cohort_percent`, `guard`, `expected_version`); CAS on the label generation | `eval_gate_not_passed`, `precondition_failed`, `forbidden` |
-| `DELETE /api/v1/skills/{resource_id}/labels/canary` | team admin, platform admin | end a canary | `forbidden` |
-| `POST /api/v1/skills/{resource_id}/versions/{version}:retire` / `:yank` | owner, platform admin | lifecycle | `forbidden` |
+| `DELETE /api/v1/skills/{resource_id}/labels/canary` | §9.5 label mover | end a canary | `forbidden` |
+| `POST /api/v1/skills/{resource_id}/versions/{version}:retire` / `:yank` | §9.5 label mover for retire, Yank column for yank | lifecycle | `forbidden` |
 | `GET/POST /api/v1/mcp/servers…` | as skills | same endpoints for `mcp_server` resources; `POST /api/v1/mcp/servers:import` accepts `server.json` | as skills |
 | `GET /api/v1/connections` | member | the caller's connections and status | — |
 | `POST /api/v1/connections` | member | start a connection: `server`, `auth`; returns an OAuth authorization URL or a credential form token | `forbidden`, `not_found` |
@@ -431,6 +465,14 @@ All endpoints follow [chapter 4](04-planes-and-contracts.md#44-conventions-share
 | `POST /api/v1/connections/{connection_id}:revoke` | owner, team admin, platform admin | delete the vault entry and revoke | `forbidden` |
 | `PUT /api/v1/connections/{connection_id}/policy` | team admin (team connections) | approval mode per tool, output limit | `forbidden`, `precondition_failed` |
 | `GET /v1/agents/{agent_id}/bundle` | pod | resolved bundle manifest ([chapter 4](04-planes-and-contracts.md#451-endpoints)) | `not_found`, `forbidden` |
+
+Use `/api/v1/registry/resources/{resource_id}` and its `/versions…` routes with the same
+methods, scope checks and errors as skills for all six types, including `tool_profile`,
+`agent_profile`, `model_policy` and `knowledge_domain`. Aliases share records and locks;
+require the corresponding `registry.read`, `registry.upload` (create/verify),
+`registry.publish` (label/lifecycle), `registry.pin` or `registry.attest` (independent
+review) plus `skill.publish` for skill promotion and `agent.configure` for agent pins. Registry edits cannot grant domain publication.
+Test cross-team pin, stale delete and lifecycle races through both aliases.
 
 These rows mirror the
 [error catalogue](04-planes-and-contracts.md#49-error-catalogue):
@@ -455,17 +497,17 @@ suggestion); a canary panel (version, cohort, start, guard rule, turns served, e
 change); a list of other skills with their default versions; and the notice that publishing changes
 the default for new bundles and running agents pick it up on next wake, never mid-turn.
 *Actions:* publish the candidate (move `default`), open or end a canary, roll back to the previous
-version, pin a retired version for an agent, view the eval report, upload a new version.
+version, inspect a retired binding or pin a published version for an agent, view the eval report, upload a new version.
 *API calls:* `GET /api/v1/skills/{resource_id}`,
 `GET /api/v1/skills/{resource_id}/versions/{version}/eval`,
 `POST /api/v1/skills/{resource_id}/versions` and `…:verify`,
 `POST /api/v1/skills/{resource_id}/versions/{version}:label` (`default` or `canary`, with
-`expected_version`), `DELETE /api/v1/skills/{resource_id}/labels/canary`. *States:* **loading** —
+`expected_version`), `DELETE /api/v1/skills/{resource_id}/labels/canary`, §9.11 pin PUT/DELETE. *States:* **loading** —
 "verifying bundle signature and eval gate…"; **empty** — "no versions published for this skill —
 upload a signed bundle"; **error/denied** — a member sees versions read-only and gets `403
 forbidden`, "publishing requires a team lead or admin"; a bundle whose signature fails is rejected
 with `signature_invalid` and the screen states that the current default stays; a label move without
-a gate gets `eval_gate_not_passed`; **recovery** — after an automatic canary rollback the screen
+a required gate gets `eval_gate_not_passed`; **recovery** — after an automatic canary rollback the screen
 shows "canary rolled back to the previous version after N errors", and agents keep the bundle of
 their last turn until their next wake.
 
@@ -479,7 +521,7 @@ approval for every statement"; last test time and actor; "test calls are read-on
 a credentials panel (vault references only, masked, last rotation, "visible to the MCP hub only";
 "credentials are never shown in the UI or sent to the agent runtime; revoking removes the vault
 entry and the tool from the next turn token"); a write approval policy (read: allowed; write: human
-approval, once by default; managed grant: steward review; output limit per tool result); and pending
+approval, once by default; managed grant: §5.10 review; preview limit, not an artifact size limit); and pending
 approvals with their operation keys. *Actions:* add a connection, connect via OAuth, test, revoke,
 open a pending approval ([chapter 5](05-identity-and-security.md)), request a managed grant.
 *API calls:* `GET /api/v1/connections`, `POST /api/v1/connections`,
@@ -488,7 +530,7 @@ open a pending approval ([chapter 5](05-identity-and-security.md)), request a ma
 (team admin), `POST /api/v1/grants` (managed grant request), `POST /api/v1/approvals/{id}:answer`.
 *States:* **loading** — "testing MCP gateway reachability…"; **empty** — "no connections — connect a
 tool to give your agent tools"; **error/denied** — a write scope not granted to the agent shows
-`403 forbidden` with "read works"; an expired upstream token shows `reauthorization_required`,
+`403 forbidden` with "read works"; confirmed refresh `invalid_grant` shows `reauthorization_required`,
 "reconnect to continue", and the tool is absent from new turn tokens; **recovery** — after
 reconnect the scope is restored and the status says that the next turn includes the tool again.
 
@@ -499,7 +541,7 @@ reconnect the scope is restored and the status says that the next turn includes 
 | Hub unreachable from agentgateway | the mandatory callout fails closed for reads, writes and credential materialization (`hub_not_leader` or `upstream_timeout`) |
 | agentgateway down | no tool calls; turns continue without tools and show "tools unavailable"; no direct path to upstream servers exists (egress allow-list) |
 | KMS unreachable | `credential_unavailable` (503, `after`); no plaintext cache beyond one call |
-| Registry signature key rotated | old signatures stay valid until the overlap ends; pods receive both public keys in the bundle manifest trust list |
+| Registry signature key rotated | §9.6 independent trust and revocation checks, including on cached bundles |
 | Upstream server changes tool schemas without a new registry version | verification on next import fails; the gateway compares `schema_digest` on `describe` and hides a tool whose live schema differs |
 | Canary guard metrics delayed | the guard evaluates on data at most 5 minutes old; if older, the canary is paused (no new cohort wakes) |
 | A tool declares `natural` wrongly | duplicates may happen on retry; the eval and review at publish are the control; the owner can change the class only with a new version |
@@ -513,10 +555,10 @@ reconnect the scope is restored and the status says that the next turn includes 
 3. A team agent turn whose caller may read only project X calls a tool with team credentials and
    `project = Y`: the gateway denies with `selector_violation`, and the upstream receives nothing.
 4. A tool with `narrowable: false` is absent from a delegated hop's `scp`; if required by the
-   target, the call is denied with `narrowing_impossible`.
+   target, return `delegation_denied` with reason `narrowing_impossible`.
 5. A server with `enforcement: server` that accepts an out-of-selector request fails its eval
    suite and cannot be published.
-6. A label move to `default` without a passed gate is refused with `eval_gate_not_passed`.
+6. A team label move to `default` without a passed gate is refused with `eval_gate_not_passed`.
 7. A bundle with a tampered file fails verification in the `restore` init container, and the agent
    does not start with it.
 8. Moving `default` back restores the previous version for the next wake; no running turn changes

@@ -25,7 +25,7 @@ G0 is unsigned. §16.3 alone selects delivery tests; §3.2.1 owns provenance and
 | Start here | Follow the contract | Verify |
 |---|---|---|
 | [Open a session](02-roles-and-journeys.md) | [identity](05-identity-and-security.md), [Engine](06-hermes-lifecycle.md), [protocol](04-planes-and-contracts.md) | [turn recovery](16-acceptance-and-release.md) |
-| [Schedule and coordinate work](19-workspace.md) | [delegation and Team board](07-team-agents-and-tasks.md), [UI](17-web-ui.md) | [Atlas cases WS-01–12](19-workspace.md) |
+| [Schedule and coordinate work](19-workspace.md) | [delegation, Team board and private Planner](07-team-agents-and-tasks.md), [UI](17-web-ui.md) | [Atlas cases WS-01–12](19-workspace.md) |
 | [Reuse a lesson](08-memory-and-knowledge.md) | [skills and tools](09-registry-skills-mcp.md) | [revocation](16-acceptance-and-release.md) |
 | [Run a job](10-models-and-compute.md) | [storage permissions](11-company-infrastructure.md) | [capacity](14-performance-and-quality.md), [failure tests](16-acceptance-and-release.md) |
 | [Replace an adapter](../adr/0038-module-contracts.md) | [component map](03-components.md), [versioning](18-repositories.md) | [compatibility gates](16-acceptance-and-release.md) |

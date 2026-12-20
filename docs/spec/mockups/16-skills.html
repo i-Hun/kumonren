@@ -64,7 +64,7 @@
           <td><span class="badge b-ok">verified</span></td>
           <td>47/50 · threshold 45 · <span class="badge b-ok">pass</span></td>
           <td>10%</td>
-          <td><a class="btn primary sm" href="#">Publish</a></td>
+          <td><a class="btn primary sm" href="#">Promote</a></td>
         </tr>
         <tr>
           <td class="mono">1.2.0</td>
@@ -72,7 +72,7 @@
           <td><span class="badge b-ok">verified</span></td>
           <td>45/50 · <span class="badge b-ok">pass</span></td>
           <td>—</td>
-          <td><span class="btn sm" style="opacity:.5;pointer-events:none;cursor:not-allowed" title="retired: existing pins only">Retired</span></td>
+          <td><span class="btn sm" aria-disabled="true" title="retired: existing pins only">Retired</span></td>
         </tr>
       </table>
       <h3>Eval gate · 1.4.0</h3>
@@ -85,7 +85,7 @@
       <div class="bar" style="margin-top:8px"><i style="width:94%"></i></div>
         <div class="note">Gate pass opened the 10% canary on 20 Dec 09:30. Safety bucket 100%; failures: 2 formatting, 1 citation error. Promote needs 1 h and no guard error: current 1 h 00 m, 18 turns, 0 errors. A retired version keeps existing pins, but a new pin is refused.</div>
       <div class="inline" style="margin-top:12px">
-        <a class="btn primary" href="#">Publish 1.4.0</a>
+        <a class="btn primary" href="#">Promote 1.4.0</a>
         <a class="btn danger" href="#">Rollback to 1.3.0</a>
         <a class="btn" href="#">View eval report</a>
       </div>
@@ -95,13 +95,13 @@
         <h2>Canary</h2>
         <div class="kv">
           <div>Version</div><div class="mono">1.4.0</div>
-          <div>Cohort</div><div>10% · 1 of 10 stable agents</div>
+          <div>Cohort</div><div>10% · 1 of 10 eligible unpinned agents</div>
           <div>Started</div><div>20 Dec 09:30</div>
-          <div>Guard</div><div>rollback on 2 errors within 1 h · generation 41</div>
+          <div>Guard</div><div>rollback on 2 errors within 1 h · label generation 7</div>
           <div>Label generation</div><div>7 · expected_version 7</div>
         </div>
         <div class="bar" style="margin-top:10px"><i style="width:10%"></i></div>
-        <div class="note">Pinned agents excluded; stable agent cohort only. Turns 18 · errors 0 · p95 +3%. A late rollback against another label generation is refused; it cannot move an already republished default.</div>
+        <div class="note">Stable assignment by agent ID; pins excluded. Promotion closes the canary guard. Turns 18 · errors 0 · p95 +3%. A late rollback against another label generation is refused; it cannot move an already republished default.</div>
       </div>
       <div class="card">
         <h2>Registry</h2>

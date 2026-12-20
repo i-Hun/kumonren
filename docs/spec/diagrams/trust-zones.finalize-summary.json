@@ -7,13 +7,13 @@
   "quality": "showcase",
   "specification": {
     "path": "trust-zones.archify.json",
-    "sha256": "388fab29d83f0881bf673a1af6d7646d950284053734b3c231223cd34ca61122",
-    "bytes": 5763
+    "sha256": "957399025de3f5385bb57b427cd104bb9bd034a62371e8cfad70bc97fbc79f07",
+    "bytes": 6651
   },
   "artifact": {
     "path": "trust-zones.html",
-    "sha256": "2698ffc02d0e722858abaf35ccd7e7c4f809eaac934fd13a54147f46d5313447",
-    "bytes": 964273
+    "sha256": "9796f4559c95f38a89fcd1c0aa735bd2197401e403d0eb4acf74e428a83aadf0",
+    "bytes": 975813
   },
   "gates": {
     "validate": "pass",
@@ -32,8 +32,21 @@
     "summaryReceipt": "trust-zones.finalize-summary.json",
     "browserCheckReceipt": "trust-zones.browser-check.json"
   },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.3.4",
+    "availableVersion": "3.4.0",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.4.0",
+    "severity": "normal",
+    "summary": "Ships offline Direct Edit, four hand-drawn presets, Direction 1 icons, .pptx/.excalidraw export, Big-3 layout upgrades, and Kotlin/TS fixes.",
+    "checkedAt": "2026-12-19T15:52:04.863Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.4 → 3.4.0. A previous check at 2026-12-19T15:52:04.863Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.4.0. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
+  },
   "visualReview": "not-requested",
-  "durationMs": 37740,
+  "durationMs": 6014,
   "browserCheck": {
     "requested": true,
     "ran": true
@@ -41,20 +54,44 @@
   "visualReviewRecommendation": {
     "action": "inspect-route-readability",
     "signals": {
+      "resolvedCrossovers": 1,
       "routesOverSuggestedBends": 1
     },
     "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
     "affectedRoutes": {
-      "crossings": [],
+      "crossings": [
+        {
+          "left": {
+            "id": "mcp-tools",
+            "from": "mcpgw",
+            "to": "tools",
+            "label": "per-call credential",
+            "collectionIndex": 9,
+            "artifactIndex": 10
+          },
+          "right": {
+            "id": "model-receipt",
+            "from": "mgw",
+            "to": "hub",
+            "label": "reserve / settle",
+            "collectionIndex": 15,
+            "artifactIndex": 16
+          },
+          "point": [
+            824,
+            341
+          ]
+        }
+      ],
       "detours": [
         {
           "relationship": {
-            "id": "hub-agent",
-            "from": "hub",
-            "to": "agent",
-            "label": "turn token, continuation",
-            "collectionIndex": 5,
-            "artifactIndex": 6
+            "id": "agent-hub",
+            "from": "agent",
+            "to": "hub",
+            "label": "outbound poll",
+            "collectionIndex": 4,
+            "artifactIndex": 5
           },
           "bends": 3,
           "stretch": 1
@@ -63,7 +100,9 @@
       "truncated": false
     },
     "hints": [
-      "hub → agent needs 3 bends: move node hub or agent so they share a row or column with matching centers, or sit diagonally with a clear corner."
+      "hub has 4 relationships facing its right side, which fits 3 ports: make that side at least 74px, or move some of those neighbours so they face another side of hub.",
+      "mcpgw → tools crosses mgw → hub: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "agent → hub needs 3 bends: move node agent or hub so they share a row or column with matching centers, or sit diagonally with a clear corner."
     ],
     "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
   }

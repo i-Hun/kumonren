@@ -61,6 +61,9 @@ state and checkpoints remain authoritative in their own systems, never in recall
 | Team | a team (or a project inside it) | conventions, decisions, gotchas, runbooks, team skills, approved team agent experience | approved promotions; team skills via the skills hub |
 | Organisation | domain stewards | definitions, rules, policies, glossary, metric meanings, links to data; documents from wikis and repositories | connectors (learned tier); stewards (governed tier) |
 
+These are ownership levels. For the four access scopes and the project subset see
+[§8.12](../spec/08-memory-and-knowledge.md#812-organisation-knowledge-layer).
+
 ### Carriers
 
 1. **Working memory** in `KUMOREN_HOME=/home/agent/.kumoren`: `MEMORY.md`,
@@ -72,9 +75,8 @@ state and checkpoints remain authoritative in their own systems, never in recall
    the learned tier of the organisation level, behind the port. Hindsight runs as a shared
    service with its own database and role in the platform PostgreSQL cluster.
 
-**Governed organisation knowledge** (pages, domains, stewards, drafts,
-feedback, gaps) lives in hub tables in PostgreSQL, is versioned in git
-("knowledge as code") and indexed through the port for read-only search.
+**Governed pages** across team, project and organisation use the platform decision below;
+they do not require a new memory carrier.
 
 ### Access path
 
@@ -93,32 +95,19 @@ not a second authorization system.
 
 ### Banks and rights
 
-| Bank | Readers | Writers |
-|---|---|---|
-| `u:<user>` personal | the user's personal agent; the user in the UI | the personal agent (retain), the user (edit, forget) |
-| `ta:<agent>/<ctx>` private working state | that agent in the bound caller context; the caller in the UI | the same agent in that context; sharing requires steward-approved promotion |
-| `t:<team>` team governed | team members' agents and team agents | the hub only, after a steward approves a proposal |
-| `t:<team>` restricted by `project:<id>` | team readers with current project access and source rights | the hub only, after the team steward approves that project version; proposers and reviewers need project access |
-| `o:<domain>` organisation learned | everyone signed in, filtered by the source ACL tags of each document | connectors only |
-| `o-pages` organisation governed | everyone who can see the domain (drafts: owner and stewards) | the hub, when a steward publishes a page |
-
-`Authorizer.check(principal, action, resource)` with actions `memory.read`,
-`memory.retain`, `memory.propose`, `memory.approve`, `memory.forget`,
-`memory.export`, `memory.read_foreign` (break-glass). PostgreSQL row-level
-security protects the hub's own memory tables (proposals, pages, provenance,
-audit). Hindsight's tables are upstream schema, so RLS is not added there;
-isolation is the validator plus a separate database role, and a schema per
-team (`TenantExtension`) for installs that want physical separation.
+[§8.2](../spec/08-memory-and-knowledge.md#82-levels-carriers-and-banks) defines the bank matrix.
+[§8.4](../spec/08-memory-and-knowledge.md#84-acl-model-and-derived-data-closes-b04) applies even to
+the owner and to export. RLS protects Hub rows, not upstream tables. Enforce isolation in the
+Hub adapter with a separate database role, authenticated tenancy and validator defense in depth;
+per-team schemas are optional, never the authorization boundary.
 
 ### Flows
 
 - **Personal to team: explicit, never automatic.** The agent calls
   `memory.propose(team, text, sources)` or the user presses "share with team".
-  The hub stores a versioned draft with provenance (author, source facts, session,
-  taint flag) and runs a similarity recall against the team bank so the steward
-  sees duplicates and contradictions. The designated team steward approves a specific
-  version, edits or rejects; only approval retains into `t:<team>`. Project
-  restrictions survive publication and derivation. Unanswered drafts expire after 14 days.
+  [§8.6](../spec/08-memory-and-knowledge.md#86-single-steward-and-proposals) defines the sole
+  reviewer, consent, conflicts, expiry and transaction boundary. The adapter is not a participant
+  in the Hub transaction.
 - **Team skills:** a personal skill is proposed to the team through the skills
   hub (registry model of [ADR-0016](0016-registry-in-hub-postgres.md), section 1.3): immutable versions, label
   pointers (`default`, `canary`), evals as a gate, rollback by moving the
@@ -126,42 +115,33 @@ team (`TenantExtension`) for installs that want physical separation.
   through the hub watch stream while awake.
 - **Organisation:** connectors sync wikis, glossaries and repositories into
   `o:<domain>` with source ACLs as tags (learned, "bronze"). An agent or person
-  can draft a page; a domain steward publishes it (governed, "gold"). Snippet →
-  draft page is a promotion, the same act as personal → team.
+  can propose a draft. Human publication follows the platform decision below.
 
 ### Conflicts and staleness
 
 - Personal: isolated consolidation where supported; a user correction calls
   invalidate on the old memory, then retain. No silent overwrite of history.
 - Team and organisation: no automatic supersession. A contradicting proposal is
-  shown with the governed item it contradicts; the steward supersedes it
+  shown with the governed item it contradicts; the authorized reviewer supersedes it
   explicitly (`valid_until`, `superseded_by` on the hub record; the old
   indexed document is deleted, the record stays for audit).
-- TTL by category: `gotcha` and `incident` 30 days unless pinned; `decision`
-  and `convention` require review at 180 days and expire if undecided for
-  another 30 days; personal facts have no TTL.
-- Ranking: governed above learned, team above personal for team topics, then
-  relevance (the Unity "OntoRank" rule).
-- Recall budget per turn: 1,600 tokens (personal 600, team including projects 600, organisation
-  400) plus eligible `MEMORY.md`/`USER.md` notes (about 1,300 tokens at the
-  default limits). A minimum relevance threshold; nothing relevant means 0
-  tokens. If supported, `reflect` is an explicit tool, never on the hot path.
-  The model manages working context. Summaries retain the intersection of
-  source ACLs; compaction neither grants retain permission nor deletes full
-  results or audit records. Isolate mixed sessions when separation fails.
+- [§8.9](../spec/08-memory-and-knowledge.md#89-conflicts-staleness-and-supersession) owns
+  staleness; personal facts have no automatic TTL. Recall caps, relevance and ranking follow
+  [§8.7](../spec/08-memory-and-knowledge.md#87-recall-budget-and-ranking). Compaction neither
+  grants retain permission nor deletes full results or audit records. Inseparable mixed input
+  bypasses compression (§8.4.3).
 
 ### Privacy and security
 
 - **Prompt injection:** a turn that read untrusted input (web, mail, external
   tickets, documents from outside the company) is tainted. A tainted turn requires explicit user consent
-  to retain into the personal bank (tagged `taint:untrusted`) but cannot propose
+  to retain into the personal bank (provenance `taint=true`) but cannot propose
   to team or organisation memory without a visible "derived from untrusted
   input" mark on the steward's card; connectors never take instructions, only
   text. Publishing governed content requires a human decision.
 - **Leaving a team:** membership comes from the IdP at login and from the
-  hub; the next turn token (1–5 minutes) omits the team's banks.
-  Existing tokens and handles never bypass checks at reuse.
-  What the person contributed stays with the team (it was approved), attributed.
+  hub; token lifetime follows [§5](../spec/05-identity-and-security.md). Existing tokens and
+  handles never bypass checks at reuse. Team attribution is subject to erasure.
 - **Losing access to a source:** every organisation snippet carries the ACL of
   its source document as tags; recall filters by the principal's groups on
   every call, so a person who loses access to a source stops seeing knowledge
@@ -169,14 +149,9 @@ team (`TenantExtension`) for installs that want physical separation.
   Disable autonomous consolidation. The hub schedules isolated
   runs on one authorized ACL set at a time (chapter 8); absent enforceable
   isolation, skip consolidation. Tags alone do not enforce this boundary.
-- **Right to be forgotten:** one hub operation deletes the personal bank, the
-  workspace snapshot chain, the conversation record and every team or
-  organisation document whose provenance names the person and was not
-  explicitly kept by a steward; purge derived embeddings too.
-  Backups age out within their retention window, which the privacy notice
-  states.
-- **Export:** the hub rechecks source ACLs and packages permitted bank data,
-  filtered workspace contents and eligible hub rows as one archive.
+- **Erasure and export:** [§§8.10–11](../spec/08-memory-and-knowledge.md#810-forget-deletion-and-erasure)
+  cover personal and caller-private state, derivatives and backups. One request starts a durable
+  workflow, not a distributed transaction. No steward may waive erasure.
 - **Audit:** every recall that touches a bank the principal does not own
   (team, team agent, organisation) is a usage row with bank ids per turn;
   every break-glass read of someone's personal bank is an audit event and a
@@ -193,14 +168,14 @@ it), we **take the model and the MCP contract** and do not run the component:
 
 | Idea | Taken | How in Kumoren |
 |---|---|---|
-| (a) two tiers: learned snippets, governed pages; agents only draft | yes | `o:<domain>` learned bank, pages table with `DRAFT → PUBLISHED`; `knowledge.create_draft` never publishes; the same rule for personal → team |
+| (a) two tiers: learned snippets, governed pages | yes | agents propose drafts only; §8.12 owns the page state machine |
 | (b) rights inherited from the source | yes, stricter | ACL tags from the source document, checked on every recall; Unity OSS checks only linked tables and shows a snippet without table links to everyone |
 | (c) provenance; governed above learned | yes | provenance on every record; ranking rule above |
-| (d) MCP contract for any agent | yes | hub MCP server `knowledge`: `search`, `get`, `create_draft`, `submit_feedback`, `list_domains`; feedback is stored (Unity OSS only logs it) |
-| (e) stewardship by domain, cited-knowledge metrics, gap queue | yes, v1.1 | stewards per domain; citations counted from tool results; unanswered searches become a gap list |
-| (f) knowledge as code | yes | pages exported to and imported from a git repository; changes by merge request |
+| (d) MCP contract for any agent | yes | [Knowledge v1 operation registry](../spec/08-memory-and-knowledge.md#knowledge-v1-operation-registry) is the sole HTTP/MCP map, including persisted feedback and human-only operations |
+| (e) stewardship by domain | v1 | required before publication; cited-knowledge metrics and gap queue only in v1.1 |
+| (f) knowledge as code | yes | private Git bodies; merge requests propose changes only |
 | (g) RDF / OWL / OKF | later | Turtle export of pages; OKF only when the format is published |
-| sync fail-safe (refuse to delete > 75 %) | yes | same rule in our connectors |
+| sync fail-safe | yes | cumulative domain inventory guard (§8.12) |
 
 Running Unity Catalog OSS is rejected for v1: a second JVM service with its own
 identity and permission model, an unreleased branch that diverges from its own
@@ -221,8 +196,8 @@ embed it.
 | Letta | `letta` 0.34.12 (2026-10-12), Apache-2.0 | per agent | per agent and passage | yes | rejected: an agent runtime competing with Kumoren Engine, not a memory backend |
 | Own layer on pgvector | — | full control, RLS | exact | yes | rejected: no in-house memory engine, even as a fallback |
 
-Decider in the spike: 50 recall questions from real sessions, precision@5 and
-p95 latency of merged three-scope recall. Compare Hindsight with an external
+Decider in the spike: 50 synthetic recall questions before data admission (real sessions only
+under the applicable pilot gate), precision@5 and p95 latency of merged recall. Compare Hindsight with an external
 baseline; target at least 15 % better precision within the latency SLO (threshold proposed by external review; an assumption to
 revisit after the spike).
 
@@ -232,9 +207,12 @@ Each adapter needs a verified backup and restore procedure. The following
 storage, upgrade and cost details describe the Hindsight deployment.
 
 - Backup: the Hindsight database is part of the platform PostgreSQL backup,
-  verified by restore (section 11). Workspace restores use only the hub-filtered view (ADR-0028).
-- Upgrades: Hindsight migrations run as a separate step before the new image,
-  like the hub's. Changing the embedding model is a re-embed into a new bank
+  verified by isolated restore. After PITR keep Hindsight and all projections fenced until
+  [§13.6.6](../spec/13-operations-and-recovery.md#1366-deny-journal-and-protected-head) replay,
+  live reauthorization and deletion reconciliation pass. Test a pre-forget backup and a missing
+  deny head: neither may serve forgotten bytes. Workspace restores use only the filtered view.
+- Upgrades: use Hindsight's own migrations separately, subject to the shared rollback compatibility
+  gate (§§12–13); incompatible rollback requires fenced recovery. Re-embed into a new bank
   version behind a bank alias, then an alias switch; the old bank is dropped
   after a week.
 - Cost for 1,000 users (400 daily active, 22 working days), an estimate on
@@ -275,7 +253,7 @@ storage, upgrade and cost details describe the Hindsight deployment.
 - The hub owns memory authorization, provenance, the promotion queue, the
   knowledge MCP server and connectors; estimated at 3–5 k lines.
 - Deletion and export are hub operations spanning snapshots, the configured service and hub
-  tables; they are tested as one.
+  tables; test interruption and resumption at each store (§8.14).
 
 ## Platform knowledge decision — §8.12
 

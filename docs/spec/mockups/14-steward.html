@@ -42,23 +42,23 @@
           <div class="note">Ana Ivanova · 20 Dec 10:02 · selected</div>
         </div>
         <div class="task">
-          <div class="row"><b>fact · dashboard owner</b><span class="badge b-info">new</span></div>
-          <div class="note">Ana Ivanova · 20 Dec 09:47</div>
+          <div class="row"><b>fact · warehouse policy</b><span class="badge">review</span></div>
+          <div class="note">Ana Ivanova · 19 Dec 14:03</div>
+        </div>
+        <div class="task">
+          <div class="row"><b>managed grant</b><span class="badge">review</span></div>
+          <div class="note">Ana Ivanova · 19 Dec 16:12 · <a href="05-approval.html">Personal SQL request</a></div>
         </div>
         <div class="task">
           <div class="row"><b>knowledge snippet</b><span class="badge b-info">new</span></div>
           <div class="note">Farah Khan · 20 Dec 09:31</div>
         </div>
         <div class="task">
-          <div class="row"><b>managed grant</b><span class="badge">review</span></div>
-          <div class="note">Ana Ivanova · 19 Dec 16:12 · <a href="05-approval.html">Always sql write</a></div>
-        </div>
-        <div class="task">
-          <div class="row"><b>fact · warehouse policy</b><span class="badge">review</span></div>
-          <div class="note">Ben Carter · 19 Dec 14:03</div>
+          <div class="row"><b>fact · dashboard owner</b><span class="badge b-info">new</span></div>
+          <div class="note">Ana Ivanova · 20 Dec 09:47</div>
         </div>
       </div>
-      <div class="note">Queue order: staleness, then age. Only published proposals enter the team bank.</div>
+      <div class="note">Stale first, then oldest. No managed grant may override ml-review’s once-only policy.</div>
     </div>
     <div class="card">
       <div class="row">
@@ -68,10 +68,10 @@
       <div class="kv">
         <div>Proposal</div><div class="mono">prop_44d9</div>
         <div>Proposer</div><div>Ana Ivanova · personal bank u:ana</div>
-        <div>Target</div><div>team memory t:ml-platform · version 5 · expected_version 5</div>
+        <div>Target</div><div>team memory t:ml-platform · current v4 → v5 · expected_version 4 · separate proposal_version</div>
         <div>Value</div><div>“Ranking evaluation uses v4 labels as the canonical set.”</div>
       </div>
-      <div class="flash f-warn">The source changed after this proposal was written. Rebase onto v4 before publishing; publishing v5 as-is would restore stale guidance.</div>
+      <div class="flash f-warn">The team target changed after this proposal was written. Rebase onto v4 before publishing; publishing v5 as-is would restore stale guidance.</div>
       <h3>Diff of versions</h3>
       <div class="diff mono">
         <div class="muted">@@ proposal base v3 → current v4; publish v5 @@</div>
@@ -85,7 +85,7 @@
       <table>
         <tr><th>Side</th><th>Who can read</th><th>Agents</th></tr>
         <tr><td>Source · u:ana</td><td>Ana Ivanova only</td><td>ana-agent only</td></tr>
-        <tr><td>Target · t:ml-platform</td><td>members with live source access</td><td>ml-review only; data-catalog suspended</td></tr>
+        <tr><td>Target · t:ml-platform</td><td>members with live source access</td><td>ml-review only; data-catalog excluded</td></tr>
       </table>
       <div class="note">Only the submitted excerpt is shared. Source versions and ACLs stay attached. Loss of access or an unavailable source blocks reuse.</div>
       <label>Reject reason</label>
@@ -94,7 +94,7 @@
       <div class="inline">
         <a class="btn primary" href="#">Rebase on v4</a>
         <a class="btn" href="#">Edit</a>
-        <span class="btn" style="opacity:.5;pointer-events:none;cursor:not-allowed">Publish v5</span>
+        <span class="btn" aria-disabled="true">Publish v5</span>
         <a class="btn danger" href="#">Reject with reason</a>
       </div>
     </div>
@@ -102,7 +102,7 @@
   <div class="state-strip">
     <div class="card"><b>Loading</b>Rebasing proposal against current v4…</div>
     <div class="card"><b>Empty</b>No proposals waiting — the ml-platform queue is clear.</div>
-    <div class="card"><b>Denied</b>403 — only the team steward can publish; a steward's own proposal goes to the team admin. You may propose.</div>
+    <div class="card"><b>Denied</b>403 — only the current eligible reviewer may publish. For the steward’s own work: designated team admin, or separate authorized platform admin if both roles coincide.</div>
     <div class="card"><b>Error</b>Publish failed — version conflict v4 changed during review; nothing was written.</div>
     <div class="card"><b>Recovery</b>Proposal rebased to v4 at 10:09; publish retry is ready.</div>
   </div>

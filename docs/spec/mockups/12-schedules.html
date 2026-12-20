@@ -46,11 +46,11 @@
       <h3>Occurrence history · UTC</h3>
       <table>
         <tr><th>Scheduled</th><th>Outcome</th><th>Effect</th></tr>
-        <tr><td>20 Dec 07:00</td><td>Created</td><td>One card · no job or session</td></tr>
+        <tr><td>20 Dec 07:00</td><td>Created</td><td>opk_s07_20 · one card · no job or session</td></tr>
         <tr><td>19 Dec 07:00</td><td>Created</td><td>Card closed · exp_43</td></tr>
         <tr><td>18 Dec 07:00</td><td>Created late 07:43</td><td>IdP unavailable 07:00–07:40 · retried · one card · no job</td></tr>
       </table>
-      <div class="note">The occurrence row stores one opk_ before dispatch; retries, IdP deferrals and failover reuse it. Run now is a distinct manual occurrence with its own key. Skips are recorded only after the 6 h deferral budget, never beside a created card. A replay finds the same card; a card is not an Atlas session and opening Atlas starts nothing.</div>
+      <div class="note">Each occurrence stores one operation key before dispatch; retries, IdP deferrals and failover reuse it. Run now is a distinct manual occurrence with its own key. Skips are recorded only after the 6 h deferral budget, never beside a created card. A replay finds the same card; a card is not an Atlas session and opening Atlas starts nothing.</div>
       <div class="inline" style="margin-top:10px">
         <a class="btn primary sm" href="23-schedules.html#daily">Back to all schedules</a>
         <a class="btn sm" href="#">Disable</a>
@@ -61,17 +61,17 @@
         <h2>Offline grant · analyst-offline</h2>
         <p>Analyst · create a private Planner card only. The Hub checks IdP status before each attempt.</p>
         <div class="kv">
-          <div>Issued</div><div>18 Dec 09:12 UTC</div>
-          <div>Expires</div><div>25 Dec 09:12 UTC</div>
+          <div>Issued</div><div>16 Dec 09:12 UTC</div>
+          <div>Expires</div><div>23 Dec 09:12 UTC</div>
         </div>
         <div class="inline" style="margin-top:8px"><a class="btn sm" href="#">Revoke</a></div>
-        <div class="note">Offline grants default to 7 days (max 30). Writes require offline_write_allowed. Account disable revokes grants.</div>
+        <div class="note">Writes require offline_write_allowed. Account disable revokes grants.</div>
         <div class="inline" style="margin-top:8px"><a class="btn sm" href="#">Issue offline grant</a></div>
       </div>
       <div class="card">
         <div class="row"><h2>Account disabled</h2><span class="badge b-err">alternative state</span></div>
-        <div class="flash f-err" style="margin:0">Cancelled — account disabled, grants revoked. 3 schedules stopped, 3 offline grants removed at 09:55.</div>
-        <div class="note">Account re-enable is handled by the IdP owner; grants must be issued again from this screen.</div>
+        <div class="flash f-err" style="margin:0">Cancelled — account disabled, grants revoked. At 09:55 schedules stopped and pending approvals cancelled. Existing cards stay private; no launch or replay under revoked authority.</div>
+        <div class="note">Account re-enable does not restore grants. Disabling just a schedule stops new dispatch; revoke its grant separately.</div>
       </div>
     </div>
   </div>

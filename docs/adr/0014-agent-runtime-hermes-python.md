@@ -42,7 +42,10 @@ Neither supplies code, dependencies or an extension API.
 - `KUMOREN_HOME=/home/agent/.kumoren` is private. Trusted `config.yaml` is
   rendered read-only. Skills are data, never executable code. Local SQLite
   `state.db` is a disposable cache, never a checkpoint or session authority.
-  The terminal gets only the shared work data, not home or credentials (ADR-0025).
+  Only an eligible personal pod has a terminal. Its private temporary user home and package
+  installs are distinct from shared work data; no Engine home or credentials. Team and service
+  profiles omit the shell entirely ([§6.2](../spec/06-hermes-lifecycle.md#62-pod-composition), ADR-0025).
+  Verify a package install cannot alter Engine imports; reject it on multi-caller pods.
 
 ## Alternatives and consequences
 

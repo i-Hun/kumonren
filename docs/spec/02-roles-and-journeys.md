@@ -24,7 +24,7 @@ the UI shows the union, the `Authorizer` checks each action separately.
 | Service agent owner | assigned as owner of a service agent | answer approvals for that agent's background work; rotate its credentials; suspend it | keep the agent running after own access is revoked (the agent is suspended until a new owner is assigned) |
 | Platform admin | IdP group configured at install | install, upgrade, settings, model endpoints, runtime rollout, quotas, backups, restore drill | read message content or memory of others outside break-glass |
 | Auditor | IdP group configured at install, read-only | search the audit trail by chain, actor and decision; export masked audit records | see unmasked arguments or content; change anything |
-| Break-glass operator | platform admin with a time-boxed break-glass grant approved by a second admin | read a foreign bank or conversation for an incident | do so silently: every read is audited and the owner is notified ([chapter 5](05-identity-and-security.md)) |
+| Break-glass operator | security auditor with a time-boxed grant approved by a distinct break-glass approver (§5) | read a foreign bank or conversation for an incident | do so silently: every read is audited and the owner is notified ([chapter 5](05-identity-and-security.md)) |
 
 Principals that are not people:
 
@@ -69,7 +69,7 @@ are hidden, not disabled; a direct link to a hidden screen returns the
 | — | Skills | members (read), team admins (publish for team) | [chapter 9](09-registry-skills-mcp.md) (`16-skills`) |
 | — | Connections | members (own MCP credentials) | [chapter 9](09-registry-skills-mcp.md) (`17-mcp`) |
 | Team | Team settings | team admins; members read-only | [chapter 7](07-team-agents-and-tasks.md) (`07-team`) |
-| Team | Steward queue | the steward | [chapter 8](08-memory-and-knowledge.md) (`14-steward`) |
+| Team | Steward queue | steward; named substitute only for the assigned version (§8.6.1) | [chapter 8](08-memory-and-knowledge.md) (`14-steward`) |
 | Team | Quotas & cost | team admins; members see personal usage only | [chapter 10](10-models-and-compute.md) (`18-quotas`) |
 | Admin | Install & settings | platform admins | [chapter 12](12-installation.md) (`20-admin-install`) |
 | Admin | Runtime rollout | platform admins; team admins for their pin | [chapter 6](06-hermes-lifecycle.md) (`21-runtime-rollout`) |
@@ -119,9 +119,9 @@ path, not a failure of it.
 |---|---|---|---|---|
 | 1 | Member | opens the Kumoren URL, presses "Sign in with SSO" | OIDC authorization code flow with PKCE against the company IdP (Keycloak if bundled) | 2.5 states |
 | 2 | Hub | maps IdP groups to teams | upsert of person by `(iss, sub)`, team bindings, role assignments; unmapped groups ignored | "no group" denial |
-| 3 | Hub | creates the personal agent if absent | agent record, private bank `u:<person>`, default skills and tools from the team's agent profile; no pod yet | idempotent by person; retried by operation key |
+| 3 | Hub | creates the personal agent if absent | agent record, private bank `u:<person>`, defer team profile until context selection; no pod yet | idempotent by person; retried by operation key |
 | 4 | Member | optionally links Mattermost | OAuth with Mattermost; link stored; no password | skip possible; link later from Home |
-| 5 | Member | opens Chat; is asked to pick a model | list of models allowed by the team's model policy, with capability marks (tool calling, streaming) from the endpoint probe | `04-model-select`: incompatible model cannot be picked for tool use |
+| 5 | Member | opens Chat; is asked to pick a model | list of models allowed by the selected team policy (§2.6), with capability marks (tool calling, streaming) from the endpoint probe | `04-model-select`: incompatible model cannot be picked for tool use |
 | 6 | Member | sends the first message | conversation and turn created; agent pod woken from an empty snapshot; turn token minted; recall from memory | 2.7 states |
 | 7 | Agent | streams the answer | model request through the model gateway with quota reservation; tool calls through the MCP gateway | 2.10 catalogue |
 | 8 | Member | reads the answer, sees cost and model route | usage settled; turn ends with `final`; `home` archive saved | — |
@@ -181,7 +181,7 @@ of the personal agent (normally Sleeping after creation); version, licence and
 | Loading | callback received | "Checking your groups and team mapping…" | validates the ID token, reads groups, maps teams |
 | Empty | first sign-in, no Mattermost link yet | link panel with "Link Mattermost account" | nothing is created in Mattermost until the member links |
 | Denied | no IdP group maps to a Kumoren team | "No Kumoren group found for your account — ask your administrator to add you to a group, then sign in again." | no person record beyond an audit entry; no agent created |
-| Error | IdP discovery or token endpoint unreachable (timeout 10 s) | "Sign-in is unavailable; retry or contact the platform team." | no partial state; preflight would have caught a misconfiguration, so this is an outage |
+| Error | IdP discovery or token endpoint unreachable (timeout 10 s) | "Sign-in is unavailable; retry or contact the platform team." | no partial state; check both outage and configuration |
 | Recovery | session expired after its lifetime | "Session expired. Re-authorize with SSO; your drafts and the pending approval are kept." | drafts and checkpoints are server-side; re-authorization resumes the same screen |
 
 Rules: the hub never accepts a password; the IdP is the only credential. The
@@ -216,8 +216,8 @@ and delete and an honest description of what each does.
 | Save snapshot | member | saves the `work` archive explicitly; the warning disappears when the new manifest is published |
 | Review approval | member | opens the approval card (`05-approval`) |
 | Open Agent Planner, Schedules or Workspace | authorized reader | opens 22, 23 or 24 respectively; navigation alone never dispatches work |
-| Export everything | member | creates a JSON archive of conversations, snapshots, files, memory facts, artifacts and skill pins |
-| Delete my data | member | after a typed confirmation, deletes agent snapshots, the `u:` bank, work files, artifacts and search index entries |
+| Export everything | member | one filtered archive per [§8.11](08-memory-and-knowledge.md), including eligible own `ta:` contexts and proposals |
+| Delete my data | member | after a typed confirmation, erases personal state including all own `ta:` contexts and derivatives (§8.10), even where export is forbidden |
 
 **API calls.**
 
@@ -241,7 +241,12 @@ and delete and an honest description of what each does.
 | Empty | no turns yet | "No turns yet — open Chat and ask your agent something." | nothing |
 | Denied | member opens team quotas | "Team quotas are managed by the team leads; you can see personal usage only." | no data returned for the team |
 | Error | agent pod failed to start (for example image pull denied by namespace policy) | "Agent pod failed to start. Retry or open Runtime rollout." (the link only for admins) | wake attempt recorded; snapshot untouched |
-| Recovery | wake failed twice | "Wake failed twice; snapshot kept intact. Retry with the last known-good image." | the hub offers the previous runtime pin for this agent; no data loss |
+| Recovery | wake failed twice | "Snapshot kept. Ask an admin to check the runtime." | team/platform admin may restore a compatible team pin via §6; no member or per-agent override |
+
+For a personal start with multiple eligible teams require explicit team selection before
+model choice. Bind the profile, model restrictions and billing team to that context;
+apply platform limits too. Never union permissions. Test disjoint teams: no implicit
+choice, no T2 model in T1 and no payer switch on retry. A change requires a new root.
 
 Rules: the unsaved-files warning is driven by the snapshot manifest, not by a
 guess. The `home` archive is saved at every turn end; the `work` archive only
@@ -256,9 +261,9 @@ the member of omissions without revealing protected titles, contents or identifi
 The delete dialog states the limits plainly: audit entries stay for the
 configured retention without message content; erasure from backups completes
 when the backup retention (`backup.retention`) expires; text that a person has
-already read cannot be unread; facts already published to team memory are
-removed only through the steward of that team, and the dialog lists them with
-a "request removal" action.
+already read cannot be unread. Apply §8.10 automatically: anonymise published
+proposals, delete unpublished ones and purge source-dependent personal data.
+Never list inaccessible team facts or promise retention of erased sources.
 
 ## 2.7 Screen: chat
 
@@ -321,8 +326,8 @@ approvals, budget use or checkpoints.
 
 Rules: the selected model and the actual route are always visible; when a
 model is unavailable the turn fails with a clear message and the member picks
-another model explicitly. Cost per turn is shown as settled after `final`; the
-reserved amount is shown while the turn runs. A turn that waits for a human,
+another model explicitly. Show final charges only on settlement; `final` may
+still show pending maximum charges per §10.7. A turn that waits durably for a human,
 a job or a delegated call ends with a checkpoint; the screen shows what it
 waits for and the deadline, and the agent pod may sleep in the meantime.
 
@@ -366,12 +371,12 @@ probe and each display, including old links and stream replay (§5.7).
 
 Actor: member. Trigger: the agent needs more CPU, GPU or time than the
 `terminal` container allows. Screens: `03-chat`, `11-job`, `02-home`. Before
-submit the agent asks to save inputs; the job is submitted with an operation
-key; the turn ends with `pending_job`; the job screen shows queue position,
-resources, logs and a Cancel button. When the job finishes, the hub joins the
-result to the checkpoint and resumes the conversation exactly once. Outcome:
-the artifact appears in the chat; cost appears in usage; a duplicate finish
-event does not create a second continuation ([chapter 10](10-models-and-compute.md)).
+submit the UI asks to save inputs (§2.6). Submit with an operation key; show queue,
+resources, logs and Cancel. Per [§10.14](10-models-and-compute.md), `pending_job`
+gets one authorized continuation on normal completion, none after suppression. An
+inline terminal selection without checkpoint recovers the same result on the original
+step, never a continuation. Lose the terminal poll and replay finish in both paths:
+one result, respectively one and zero continuations. Recheck access before display.
 
 ### J4. Calling a team agent from a Mattermost thread
 
@@ -390,7 +395,7 @@ rights, the payer and any denial reason ([chapter 7](07-team-agents-and-tasks.md
 Actor: member and steward. Trigger: the member wants a fact or a
 convention to become team knowledge. Screens: `13-memory`, `14-steward`. The
 member proposes a fact from the personal bank; the proposal carries
-provenance, taint and similar items. The steward sees a diff against the
+provenance, taint and similar items. The §8.6.1 reviewer sees a diff against the
 current version, the ACL of sources, and approves, edits, rejects or lets it
 expire. Only after approval does the hub write the specific version into
 `t:`. Outcome: another member's agent recalls the fact after approval and not
@@ -405,7 +410,8 @@ Planner card (22); opening Workspace (24) does not launch it. Before each effect
 retry or continuation recheck IdP and scopes. Defer on timeout, skip at the §5.6
 limit. On group loss revoke affected grants and suspend affected schedules; on
 disable cancel the person's runs and revoke all their grants. Show the reason and
-time without disclosing protected results ([chapter 5](05-identity-and-security.md)).
+time. Replay a tick after a lost ACK: use the §5.8 binding, never create a second
+job, card or debit. Report without disclosing protected results ([chapter 5](05-identity-and-security.md)).
 
 ### J7. Export and deletion
 
@@ -413,8 +419,7 @@ Actor: member. Trigger: the member leaves the company or wants a copy.
 Screens: `02-home`. Export produces one archive. Deletion removes personal
 state as listed in 2.6 and records an audit entry without content. Outcome: a
 search for the person's facts and files returns nothing; backups age out on
-the configured retention; team facts the person proposed remain under the
-steward's control with the proposer anonymised if the steward agrees.
+the configured retention; publication is handled as in §2.6 without a steward veto.
 
 ### J8. Leaving a team
 
@@ -431,7 +436,7 @@ otherwise.
 
 Actor: team admin. Trigger: a new tool or budget is needed. Screens:
 `07-team`, `16-skills`, `17-mcp`, `18-quotas`, `21-runtime-rollout`. The admin
-grants a tool profile to the team agent, sets the team budget within the
+grants a tool profile to the team agent, sets the combined compute and model budget (§10.7) within the
 platform limit, publishes a team skill with an eval gate, and pins the runtime
 image for a canary. Outcome: changes take effect at the next wake; every change
 has an audit entry; rollback moves the label or the pin back.
@@ -454,7 +459,7 @@ records measured RPO and RTO ([chapter 12](12-installation.md),
 Actor: auditor, optionally a break-glass operator. Trigger: a report of an
 unexpected action. Screens: `19-audit`, `08-delegation`. The auditor searches
 by chain id, person, agent or decision and sees masked arguments, the actual
-model route, approvals and denials. If content is needed, a platform admin
+model route, approvals and denials. If content is needed, the security auditor
 requests a time-boxed break-glass grant approved by the break-glass approver (never the requester); every read
 under it is audited and the owner is notified. Outcome: the chain of the
 action is reconstructed without reading content unless break-glass was granted.
@@ -468,21 +473,21 @@ steward, "SO" service agent owner, "PA" platform admin, "AU" auditor.
 | Screen | Roles | `Authorizer` action | Main operation | Negative test |
 |---|---|---|---|---|
 | `01-login` | anyone | `session.create` | `GET /auth/callback` | person without a mapped group gets no agent and no team |
-| `02-home` | M | `agent.read`, `data.export`, `data.erase` | `DELETE /api/v1/me/data` | member A cannot export or erase member B's data |
+| `02-home` | M | `agent.read`, `data.export`, `memory.export` for bank entries, `data.erase` | `DELETE /api/v1/me/data` | member A cannot export or erase member B's data |
 | `03-chat` | M | `turn.create`, `turn.cancel` | `POST /api/v1/conversations/{id}/messages` | member cannot post into another member's personal conversation |
 | `04-model-select` | M; PA registers endpoints | `model.select` | `PUT /api/v1/conversations/{id}/model` | a model outside the team policy cannot be selected; no default is applied when none is selected |
 | `05-approval` | M, SO, TA when listed | `approval.read`, `approval.answer` | `POST /api/v1/approvals/{id}:answer` | an answer from a person outside the allowed audience, for an old request version, or after the deadline is rejected; the second channel shows "already answered" |
 | `06-agents` | M, TA, PA | `agent.list` | `GET /api/v1/agents` | platform admin sees states and versions but not conversation content |
 | `07-team` | TA (write), M (read) | `team.manage` | `PUT /api/v1/teams/{team_id}/budget` | team admin cannot raise the budget above the platform limit |
 | `08-delegation` | M (own chains), AU | `chain.read` | `GET /api/v1/delegation/chains/{chain_id}` | a third hop, a cycle and a personal agent as target are denied and shown with the reason |
-| `09-board`, `10-task` | M, TA | `task.review` | `POST /api/v1/tasks/{task_id}/reviews/{review_id}:accept` | an agent cannot accept its own result; only the reviewer or authorized fallback owner can |
+| `09-board`, `10-task` | M, TA | `task.review` | `POST /api/v1/tasks/{task_id}/reviews/{review_id}:accept` | an agent cannot accept its own result; only the current named human reviewer can |
 | `11-job` | M | `job.submit`, `job.cancel` | `POST /api/v1/jobs/{id}:cancel` | member cannot cancel or read logs of another member's job |
 | `12-schedules` | M, SO, TA | `grant.offline.issue`, `agent.schedule`, `schedule.write` | `POST /api/v1/agents/{agent_id}/schedules` | a revoked person's schedule is cancelled and its grants revoked |
 | `13-memory` | M | `memory.read`, `memory.forget`, `memory.propose` | `POST /api/v1/memory/proposals` | member cannot read another member's `u:` bank or another caller's `ta:` state |
-| `14-steward` | S | `memory.approve` | `POST /api/v1/memory/proposals/{id}:approve` | a non-steward cannot publish into `t:`; a rejected proposal is not recalled |
-| `15-knowledge` | M (read), S (publish) | `knowledge.read`, `knowledge.publish` | `POST /api/v1/knowledge/pages/{id}:publish` | a snippet whose source the reader cannot see is not shown |
-| `16-skills` | M (read), TA (publish for team) | `skill.publish` | `POST /api/v1/skills/{id}/versions/{v}:label` | publish without a passed eval gate is refused |
-| `17-mcp` | M | `credential.connect`, `credential.revoke` | `POST /api/v1/grants/{grant_id}:revoke` | a new call under revoked credentials fails; prior claims remain subject to §4.14 |
+| `14-steward` | S or scoped substitute | `memory.approve` | `POST /api/v1/memory/proposals/{id}:approve` | an unassigned member cannot publish into `t:`; a rejected proposal is not recalled |
+| `15-knowledge` | M (read), domain steward (publish) | `knowledge.read`, `knowledge.publish` | `POST /api/v1/knowledge/pages/{id}:publish` | a snippet whose source the reader cannot see is not shown |
+| `16-skills` | M (read), TA (publish for team) | `skill.publish` | `POST /api/v1/skills/{id}/versions/{v}:label` | publish without a required passed eval gate is refused |
+| `17-mcp` | M | `credential.connect`, `credential.revoke` | `POST /api/v1/connections/{connection_id}:revoke` | a new call under revoked credentials fails; prior claims remain subject to §4.14 |
 | `18-quotas` | TA, PA; M (personal) | `quota.read`, `quota.manage` | `GET /api/v1/teams/{id}/usage` | member sees personal usage only |
 | `19-audit` | AU, PA | `audit.read`, `audit.export` | `GET /api/v1/audit/events?chain_id=` | auditor sees masked fields; unmasking requires break-glass |
 | `20-admin-install` | PA | `platform.manage` | `POST /api/v1/admin/checks:run` | a team admin cannot open the screen |
@@ -503,18 +508,18 @@ says only "something went wrong".
 
 | Situation | What the member sees | What the system does | Recovery |
 |---|---|---|---|
-| IdP down at sign-in | sign-in unavailable | no session; existing sessions continue until expiry | retry later; admins check `20-admin-install` |
+| IdP down at sign-in | sign-in unavailable | no new session; existing access stops at §5.5.1 freshness or sooner under §5.6 | retry later; admins check `20-admin-install` |
 | IdP down at a scheduled run | schedule shows "IdP unavailable, deferred" | background start check fails closed: defer, no action | automatic retry with backoff; recheck before start; skip at the deferral limit |
 | Session expired mid-work | re-authorize banner | drafts, checkpoints, pending approvals kept server-side | sign in again; the screen resumes |
 | SSE drop | "Reconnecting…" with attempts | events are kept with sequence numbers | resume from last sequence; approvals not re-sent |
-| Agent pod fails to start | Home: error with cause | snapshot untouched; wake attempt audited | retry; after two failures offer last known-good runtime pin |
+| Agent pod fails to start | Home: error with cause | snapshot untouched; wake attempt audited | retry; after two failures escalate to the admin (§2.6) |
 | Proven unbilled model endpoint 429 within the wait | "Model busy, retrying, not switching models" | backoff on the same route; reservation kept | wait, Stop, or pick another model explicitly |
-| Model endpoint down | turn error naming the endpoint | reservation released by settlement | pick another allowed model |
-| Budget exhausted | "Budget exhausted for {person/team}" before the request | no request sent; nothing reserved | ask the team admin; wait for the period reset |
+| Model endpoint down | turn error naming the endpoint | release only proven unused funds; hold maximum on uncertain billing (§10.7) | pick another allowed model |
+| Budget exhausted | "Budget exhausted for {person/team}" before the request | no send or new draw; earlier liabilities remain covered | ask the team admin; wait for the period reset |
 | Tool not granted | denied tool block | refusal audited; turn continues | request the grant |
 | Tool error | tool block with exit code and output summary | result passed to the agent as an error | agent decides; member can Stop |
 | Approval timeout | approval card shows "expired — denied" | resume with denial only if resolved and authorized | reconcile any unknown effect first |
-| Job failed | job screen with logs and exit code | conversation resumes with the failure | fix and resubmit with a new operation key |
+| Job failed | job screen with logs and exit code | report under J3, subject to live rights | fix and resubmit with a new operation key |
 | Unsaved files at sleep | Home warning before sleep is impossible; sleep saves `work` | `work` saved on sleep; pointer published after both digests | none needed; if save fails, the old generation stays current and the warning stays |
 | Snapshot restore fails digest check | Home: error, previous generation offered | the newer manifest is not used | restore the previous generation |
 | Delegated agent busy | chain shows `target_busy` | bounded queue, then controlled denial | retry later or ask directly |
@@ -576,9 +581,11 @@ chat and approval before the pilot ([chapter 16](16-acceptance-and-release.md)).
    older than the latest file change in `/work`, and clears it only after the
    new manifest is published.
 6. Every negative test in the matrix of 2.9 is automated and passes.
-7. Export of a member's data contains every category listed in 2.6; after
-   deletion, searches for the member's facts and files return nothing and the
-   delete dialog's statements about audit, backups and read text are shown.
+7. Export only currently readable §8.11 entries. Revoke a source before download:
+   no disclosure. Erase, then restore a prior backup: no personal or caller-private
+   marker in search, recall or derivatives. Show §2.6 retention limits.
+   Disconnect after provider acceptance, cross midnight and race a job: no reuse
+   of the outstanding maximum (§10.7).
 8. J6: disabling a person in the IdP cancels the next scheduled run and
    revokes all offline grants of the person; an IdP timeout defers the run.
 9. Every failure in 2.10 has a message that names the cause, what was kept

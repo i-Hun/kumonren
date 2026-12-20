@@ -39,8 +39,8 @@ infrastructure is zone Z7; model endpoints, MCP servers and the messenger are zo
 1. **Every network path is listed.** A connection not in the matrix of 11.3 is a defect. Either the
    chart's NetworkPolicies block it or the egress proxy refuses it. Postflight proves the main
    denials with probe pods (`PO-NET-01`, `PO-OUT-01`).
-2. **Only the hub touches the database.** PostgreSQL accepts connections from hub pods (and the
-   Hindsight pod for its own database) only. Agent pods, job pods and gateways never get a database
+2. **Only the hub accesses application and queue schemas.** Separate services use only their own
+   databases (§11.7); backup clients use O8. Agents, jobs and gateways never get a database
    credential ([04-planes-and-contracts.md](04-planes-and-contracts.md), rule 2).
 3. **Agent and job pods dial out, never in.** Nothing connects to an agent or job pod. They reach the
    hub Runtime API, the gateways, and the egress proxy. Nothing else.
@@ -79,6 +79,7 @@ only rows marked with an asterisk (*), because the other paths stay inside one h
 | N4* | company webhook senders (CI, ticketing) | same ingress → hub `web` | 443 → 8080 | HTTPS | task triggers of type `webhook` at `/hooks/tasks/*`, signed with a per-trigger secret | network team |
 | N5 | company monitoring (Prometheus or an agent) | hub, gateways, egress proxy | 9090 | HTTP | metrics `/metrics`; no data, no secrets | chart (namespace label from values), monitoring team |
 | N6 | kubelet | every pod | probe ports | HTTP or `exec` | liveness and readiness; the `agent` container uses `exec` probes only | chart |
+| N7 | browsers | bundled Keycloak via dedicated ingress | 443 → 8443 | HTTPS | interactive login under the configured issuer | chart and identity team |
 
 No other inbound path exists. In particular there is no inbound path to agent pods or job pods, and
 no external path to the Runtime API, the gateways or Hindsight.
@@ -90,7 +91,7 @@ no external path to the Runtime API, the gateways or Hindsight.
 | I1 | agent pod (`agent` container, Z3) | hub `runtime` Service (leader only) | 8443 | HTTPS, HTTP/2, NDJSON | Runtime API v1: scoped hub object transfers, register, turns, events, checkpoints, resume ([04-planes-and-contracts.md#45-runtime-api-v1](04-planes-and-contracts.md#45-runtime-api-v1)) | chart |
 | I2 | agent pod | model gateway Service | 4000 | HTTPS, OpenAI-compatible, SSE streaming | model calls with the turn token ([10-models-and-compute.md](10-models-and-compute.md)) | chart |
 | I3 | agent pod | MCP gateway Service | 8090 | HTTPS, MCP Streamable HTTP | tool calls with the turn token | chart |
-| I4 | agent pod and job pods | egress proxy Service | 4750 | HTTP `CONNECT` (TLS end to end) | all other outbound HTTP(S), filtered by host allow-list | chart |
+| I4 | agent pod and job pods | egress proxy Service | 4750 | `CONNECT` over mTLS (§11.9) (TLS end to end) | all other outbound HTTPS, filtered by host allow-list | chart |
 | I5 | model gateway | hub `internal` Service | 8444 | HTTPS, mTLS (chart-issued certificates) | reservation, settlement, usage and audit reports; endpoint registry pull | chart |
 | I6 | MCP gateway | hub `internal` Service | 8444 | HTTPS, mTLS | per-call grant materialisation, decisions, audit | chart |
 | I7 | egress proxy | hub `internal` Service | 8444 | HTTPS, mTLS | allow-list pull per pod identity, denial audit | chart |
@@ -99,6 +100,7 @@ no external path to the Runtime API, the gateways or Hindsight.
 | I10 | job pod (`kumoren-compute`, Z5) | hub `runtime` Service | 8443 | HTTPS | scoped hub object transfers, job heartbeat and finish report with the job grant | chart (cross-namespace policy) |
 | I11 | job pod | model gateway Service | 4000 | HTTPS | model calls of a job, only if the spec asks for a model grant | chart |
 | I12 | bundled Keycloak (option) | its own database | 5432 | PostgreSQL over TLS | Keycloak state | chart, or database team if external |
+| I13 | hub and identity probes | bundled Keycloak | 8443 | HTTPS, issuer name validated | discovery, tokens, keys and authorized status calls; disable uses separate test-only identity | chart |
 
 The hub's `web`, `runtime` and `internal` listeners are separate ports on purpose. A NetworkPolicy
 can then allow agent pods to reach `runtime` and still deny them `web` admin endpoints and the
@@ -130,7 +132,7 @@ can then allow agent pods to reach `runtime` and still deny them `web` admin end
 | U1* | model gateway pods | each registered model endpoint | 443 (or the URL's port) | HTTPS, OpenAI-compatible | model requests; provider keys live only here | network team; the model endpoint owner allows the gateway's source addresses |
 | U2* | MCP gateway pods | registered remote MCP servers and tool APIs | 443 | HTTPS, MCP or REST | tool calls with credentials materialised per call | network team; tool owners |
 | U3* | hub pods | Mattermost server | 443 | HTTPS, WebSocket | posting, reading threads, reconciliation probes | network team; messenger admin (bot account) |
-| U4* | egress proxy pods | hosts on the allow-lists | 443 (80 only if allowed per host) | HTTPS via `CONNECT` | package mirrors, Git servers, documentation sites the team allowed | network team (proxy source addresses), team admins (lists) |
+| U4* | egress proxy pods | hosts on the allow-lists | 443 | HTTPS via `CONNECT` | package mirrors, Git servers, documentation sites the team allowed | network team (proxy source addresses), team admins (lists) |
 | U5 | egress proxy pods | company upstream HTTP proxy | per proxy | HTTP `CONNECT` | optional chaining when the company forces all internet traffic through its own proxy | network team |
 | U6 | hub pods | image registry | 443 | HTTPS | digest check of runtime images the team pins; pulls are done by the kubelet | registry owner |
 | U7 | kubelet of agent and compute nodes | image registry | 443 | HTTPS | pulling chart, runtime and job images | cluster team, registry owner |
@@ -207,9 +209,9 @@ Kumoren operator owns putting it into the namespace.
 3. TLS-intercepting company proxies (U5) are supported only if their issuing CA is in the bundle.
    The egress proxy itself does **not** intercept TLS. It filters by the host name in `CONNECT` and
    in the TLS SNI.
-4. **Rotation.** Changing the ConfigMap triggers a rolling restart of the components (checksum
-   annotation). New agent and job pods pick up the new bundle at their next wake or start. Running
-   pods keep the old one until they sleep, at most `runtime.background_max` plus the idle timeout.
+4. **Rotation.** The operator hashes the actual external bundle bytes into the Helm pod template
+   by explicit upgrade, verifies the observed digest on every replacement, and drains/recreates
+   stale agents and jobs. Editing the ConfigMap alone is a failed rotation, not proof of reload.
    The security team adds the new root **before** any service switches to a certificate it issued,
    and removes the old root only after the switch. Chapter 13 has the runbook.
 5. Preflight `PF-CA-01` connects to every configured host with the concatenated store and names the
@@ -261,9 +263,13 @@ are de-provisioned through status checks and short sessions, not through a direc
 
 | Database | Owner role | Used by | Contents | Notes |
 |---|---|---|---|---|
-| hub database (e.g. `kumoren`) | `kumoren_hub` | hub only | schemas `hub` and `oban`: registry, sessions, checkpoints, operations, jobs, quotas, usage, audit, vault ciphertext | the hub role creates and migrates its schemas; it is **not** a superuser; it has no `UPDATE`/`DELETE` on audit tables after migration (an owner-run grant step) |
+| hub database (e.g. `kumoren`) | `kumoren_owner` (NOLOGIN) | hub only | schemas `hub` and `oban`: registry, sessions, checkpoints, operations, jobs, quotas, usage, audit, vault ciphertext | only the isolated migration Job assumes ownership; serving `kumoren_hub` is a non-owner without owner membership, DDL, BYPASSRLS or grant option; allow audit INSERT and scoped SELECT only |
 | Hindsight database (e.g. `kumoren_memory`) | `kumoren_memory` | Hindsight pod only | memory banks, embeddings (pgvector) | always a **different database** from the hub (`PF-DB-05`); may live on the same cluster |
 | Keycloak database (option) | `kumoren_keycloak` | bundled Keycloak only | realm | only with `idp.mode: keycloak` |
+
+PO-DB-01 checks effective inherited and PUBLIC privileges after every migration. As runtime,
+try SET ROLE to owner, self-grant, UPDATE, DELETE, TRUNCATE and trigger removal on audit:
+all must fail. Keep migration credentials out of serving workloads and their pod templates.
 
 **Requirements on the company's database service.**
 
@@ -272,10 +278,11 @@ are de-provisioned through status checks and short sessions, not through a direc
    database team installs extensions if the hub role may not (`PF-DB-02`).
 3. A **direct** endpoint to the primary for the leadership connection and `LISTEN`. A
    transaction-mode pooler (PgBouncer and similar) may front the transactional pool only
-   (`database.url` vs `database.directUrl`, `PF-DB-04`).
-4. Connections: per hub replica `database.pool.size` (default 20) plus 3 direct connections; Oban
-   uses the same pool. For the HA stand with 2 replicas plan for at least 50 hub connections, plus
-   Hindsight's pool (default 10) and Keycloak's if bundled. Chapter 14 sizes this.
+   (`database.url` vs `database.directUrl`, `PF-DB-04`). Enforce [§4.11.2](04-planes-and-contracts.md#4112-leadership)
+   on the dedicated leadership backend in both deployment modes: verify the server idle limits
+   and local dispatch lease. TCP keepalives alone cannot fence a suspended process.
+4. Connections: use the single pool and headroom calculation in §14.3.6, including direct
+   sessions, Hindsight and optional Keycloak. Reject a shared HA server sized only for the hub.
 5. Point-in-time recovery: WAL archiving on (`archive_mode`) or a company PITR service, with the
    restore procedure documented for chapter 13 (`PF-DB-07`). The restore-point method depends on
    whether hub and Hindsight databases share one cluster
@@ -294,9 +301,11 @@ are de-provisioned through status checks and short sessions, not through a direc
    pool. Verify on failover too. If enforcement is unavailable, block fenced writes; never bypass
    the fence to meet the 30 s dispatch target.
 
-**Hub database boundary.** Gleam calls parameterized SQL through Ecto SQL/Postgrex, the sole
-hub database bridge. Domain writes and `Oban.insert` run in the same process and the same
-`Repo.transaction` on that pool; either failure rolls both back. Oban OSS uses prefix `oban`;
+**Hub database boundary.** Gleam decides domain transitions. The Elixir bridge owns
+`Ecto.Multi` in one `Repo.transaction` on one checked-out Postgrex connection in the same
+process: parameterized SQL, durable outbox and `Oban.insert` commit or abort together.
+Only fenced consumers deliver external effects after commit; no network I/O in the Multi.
+Oban OSS uses prefix `oban`;
 Hindsight never participates. Use transaction-local settings behind a transaction pooler.
 
 **Bundled CloudNativePG (option).** Only with the operator and its CRDs installed by the cluster
@@ -372,6 +381,12 @@ configuration. This confirms the proposal of [03-components.md](03-components.md
 Smokescreen filters `CONNECT` by host name, refuses private address ranges after resolution, and
 identifies the client by its mTLS certificate. The hub issues per-pod client certificates from the
 chart's internal CA, valid for the wake or the job.
+Expose an HTTP CONNECT listener on loopback only via a supervised tunnel in the existing
+container, terminating outer TLS at Smokescreen. Mount the identity only for the tunnel,
+not in the shell; verify the proxy name and bind policy to the authenticated pod, never a
+forwarded header. Preserve destination TLS. PO-NET-01 requires a permitted connection,
+rejects plaintext on I4, missing or expired certificates and spoofed roles, and proves no
+fallback when the tunnel or policy lookup fails (including via U5).
 
 **Lists.** Three layers, each one narrowing the previous:
 
@@ -457,7 +472,7 @@ dropped, seccomp `RuntimeDefault`. Bundled Keycloak and CloudNativePG pods pass 
 | Item | Owner | Where it lives | Kumoren sees |
 |---|---|---|---|
 | IdP client secret | identity team issues, operator stores | `Secret` named in `idp.clientSecretRef` | hub only |
-| Database passwords | database team | `Secret`s named in values | hub, Hindsight, Keycloak, each its own |
+| Database passwords | database team | `Secret`s named in values | separate serving, isolated migration Job, Hindsight and Keycloak credentials |
 | S3 identities | storage team | separate references in `objectStore` (12.5); no shared key | corresponding hub workload only (11.8) |
 | KMS key (KEK) | security team | company KMS; the hub gets wrap and unwrap only | data keys, wrapped |
 | Model provider keys | endpoint owner, entered by operator | model gateway secret | model gateway only |
@@ -474,36 +489,36 @@ R = responsible (does the work), A = accountable (one per row, signs off), C = c
 I = informed. "Operator" is the Kumoren operator. "Security" is the company security team. "Pilot
 lead" appears only where a decision changes users' work.
 
-| # | Activity | Network | Identity | Database | Storage | Cluster | Security | Operator | Team admins |
-|---|---|---|---|---|---|---|---|---|---|
-| 1 | Public name `hub.host`, ingress certificate | R | — | — | — | C | C | A | I |
-| 2 | Firewall rules N1–N4, O1–O11, U1–U7 | R, A | — | C | C | C | C | C | — |
-| 3 | Stable source addresses of gateway and proxy pods | C | — | — | — | R, A | I | C | — |
-| 4 | CA bundle content | I | C | C | C | — | R, A | C | — |
-| 5 | CA bundle ConfigMap in the namespace, rotation restart | — | — | — | — | — | C | R, A | I |
-| 6 | OIDC client registration, groups claim, lifetimes | — | R, A | — | — | — | C | C | — |
-| 7 | Admin, auditor and team groups and their members | — | R | — | — | — | C | A | C |
-| 8 | Choice and operation of the `IdpStatus` adapter, disable test account | — | R | — | — | — | C | A | I |
-| 9 | Company status bridge (`http_webhook`), if chosen | — | R, A | — | — | — | C | C | — |
-| 10 | Databases, roles, extensions, TLS, connection limits | C | — | R, A | — | — | C | C | — |
-| 11 | PITR, WAL archiving, database restore | — | — | R, A | C | — | I | C | — |
-| 12 | Bucket, versioning, lifecycle, scoped identities | — | — | — | R, A | — | C | C | — |
-| 13 | KMS key, wrap/unwrap grant | — | — | — | — | — | R, A | C | — |
-| 14 | Namespaces, RoleBindings, ResourceQuota, Pod Security labels (A1–A3) | — | — | — | — | R, A | C | C | — |
-| 15 | StorageClass and RuntimeClass names, GPU nodes (A4, A5, A8) | — | — | — | C | R, A | C | I | — |
-| 16 | CloudNativePG operator and CRDs (A6), if bundled database | — | — | C | — | R, A | — | C | — |
-| 17 | Ingress controller, CNI with NetworkPolicy (A7) | C | — | — | — | R, A | — | I | — |
-| 18 | Platform egress allow-list | C | — | — | — | — | A | R | C |
-| 19 | Team egress subsets, job egress lists | — | — | — | — | — | I | C | R, A |
-| 20 | Model endpoint registration, prices, keys | C | — | — | — | — | C | R, A | I |
-| 21 | Model endpoints allowed per team (no default model; teams choose) | — | — | — | — | — | C | C | R, A |
-| 22 | Quotas per team and pool | — | — | — | — | — | — | R, A | C |
-| 23 | Helm values, preflight, install, postflight, waivers | I | I | I | I | C | C | R, A | — |
-| 24 | Upgrade, rollback, restore drill | I | — | C | C | C | I | R, A | I |
-| 25 | Audit export to SIEM, break-glass approvals | — | — | — | — | — | R, A | C | — |
-| 26 | Monitoring: OTLP collector, alerts routing | C | — | — | — | C | I | R, A | — |
-| 27 | Mattermost bot account and webhook registration | C | — | — | — | — | C | A | I |
-| 28 | Incident: a company dependency is down (IdP, DB, S3, KMS) | C | R | R | R | C | I | A | I |
+| # | Activity | Network | Identity | Database | Storage | Cluster | Security | Operator | Team admins | Messenger admin |
+|---|---|---|---|---|---|---|---|---|---| --- |
+| 1 | Public name `hub.host`, ingress certificate | R | — | — | — | C | C | A | I | — |
+| 2 | Firewall rules N1–N4, O1–O11, U1–U7 | R, A | — | C | C | C | C | C | — | — |
+| 3 | Stable source addresses of gateway and proxy pods | C | — | — | — | R, A | I | C | — | — |
+| 4 | CA bundle content | I | C | C | C | — | R, A | C | — | — |
+| 5 | CA bundle ConfigMap in the namespace, rotation restart | — | — | — | — | — | C | R, A | I | — |
+| 6 | OIDC client registration, groups claim, lifetimes | — | R, A | — | — | — | C | C | — | — |
+| 7 | Admin, auditor and team groups and their members | — | R | — | — | — | C | A | C | — |
+| 8 | Choice and operation of the `IdpStatus` adapter, disable test account | — | R | — | — | — | C | A | I | — |
+| 9 | Company status bridge (`http_webhook`), if chosen | — | R, A | — | — | — | C | C | — | — |
+| 10 | Databases, roles, extensions, TLS, connection limits | C | — | R, A | — | — | C | C | — | — |
+| 11 | PITR, WAL archiving, database restore | — | — | R, A | C | — | I | C | — | — |
+| 12 | Bucket, versioning, lifecycle, scoped identities | — | — | — | R, A | — | C | C | — | — |
+| 13 | KMS key, wrap/unwrap grant | — | — | — | — | — | R, A | C | — | — |
+| 14 | Namespaces, RoleBindings, ResourceQuota, Pod Security labels (A1–A3) | — | — | — | — | R, A | C | C | — | — |
+| 15 | StorageClass and RuntimeClass names, GPU nodes (A4, A5, A8) | — | — | — | C | R, A | C | I | — | — |
+| 16 | CloudNativePG operator and CRDs (A6), if bundled database | — | — | C | — | R, A | — | C | — | — |
+| 17 | Ingress controller, CNI with NetworkPolicy (A7) | C | — | — | — | R, A | — | I | — | — |
+| 18 | Platform egress allow-list | C | — | — | — | — | A | R | C | — |
+| 19 | Team egress subsets, job egress lists | — | — | — | — | — | I | C | R, A | — |
+| 20 | Model endpoint registration, prices, keys | C | — | — | — | — | C | R, A | I | — |
+| 21 | Model endpoints allowed per team (no default model; teams choose) | — | — | — | — | — | C | C | R, A | — |
+| 22 | Quotas per team and pool | — | — | — | — | — | — | R, A | C | — |
+| 23 | Helm values, preflight, install, postflight, waivers | I | I | I | I | C | C | R, A | — | — |
+| 24 | Upgrade, rollback, restore drill | I | — | C | C | C | I | R, A | I | — |
+| 25 | Audit export to SIEM, break-glass approvals | — | — | — | — | — | R, A | C | — | — |
+| 26 | Monitoring: OTLP collector, alerts routing | C | — | — | — | C | I | R, A | — | — |
+| 27 | Mattermost bot account and webhook registration | C | — | — | — | — | C | A | I | R |
+| 28 | Incident: a company dependency is down (IdP, DB, S3, KMS) | C | R | R | R | C | I | A | I | — |
 
 Row 21 follows owner decision 7: Kumoren ships **no default model**. The operator registers
 endpoints (row 20). Team admins decide which ones their teams may use, and each user picks a model
@@ -541,8 +556,9 @@ at sign-off (§14.3.3), and the monitoring and egress reports are collected duri
 | Model endpoints to register (may be empty) | `internal-vllm` | operator |
 | OTLP collector, SIEM target | `otel.example.internal:4317` | monitoring, security |
 | Scrape evidence for N5 (§12.7) | monitoring team supplies run-bound collector results, not monitoring admin credentials | monitoring |
-| Mattermost URL and bot account | `chat.example.internal` | messenger admin |
+| Mattermost URL and bot account | `chat.example.internal` | operator (evidence from messenger admin) |
 | Retention values (`audit.retention`, `backup.retention`) | set by policy, not by Kumoren | security, operator |
+| Recovery authority | independent service, trust pins, genesis receipt and identity bindings (§13.6.6) | security |
 
 ## 11.14 Failure of company dependencies
 
@@ -564,7 +580,7 @@ What users see and what Kumoren does when a Z7 dependency fails. Error codes are
 1. The ports matrix in 11.3 matches the chart: a test renders the chart with default values and
    compares every NetworkPolicy rule with the matrix rows (source labels, destination, port). An
    extra or missing rule fails the build.
-2. On the minimal stand, postflight `PO-NET-01` proves every row of 11.3.5 with probe pods. The
+2. On the minimal stand, postflight proves §11.3.5 using the checks named per row with probe pods. The
    report lists each attempted path and its result.
 3. With a company CA that is not in public stores, preflight `PF-CA-01` passes only after the bundle
    is set. A tool in the `terminal` container (`curl`, `pip`, `git`) reaches an allowed internal

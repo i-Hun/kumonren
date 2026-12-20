@@ -13,7 +13,7 @@ teams and development need a single machine.
 - Same images, schema, migrations and API. Differences are operational defaults
   (telemetry, HA, upgrades) and drivers:
   `SandboxDriver` (k8s pod / rootless Podman runner / none;
-  the hub never gets a Docker socket), `ObjectStore`
+  the hub never gets a Docker or Podman socket; use the restricted host runner of §12.9), `ObjectStore`
   (S3 / filesystem), secret source (Kubernetes / file or env).
 - PostgreSQL in both modes. All coordination state (quotas, limits, schedules,
   locks) lives in PostgreSQL in both modes.

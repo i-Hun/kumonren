@@ -45,4 +45,4 @@ in GitLab; the permission UI is paid around Backstage.
 - No licence revenue from features. Sustainability is out of scope of the
   architecture.
 - Every component choice in the spec carries a licence column, and the chart
-  CI fails on a dependency whose licence is not on the allow-list.
+  CI fails on a shipped dependency (§16.5.2) whose licence is not on the allow-list.

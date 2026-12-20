@@ -36,7 +36,7 @@
     <div class="stack">
       <div class="card">
         <div class="row">
-          <h2>Agent thread</h2><p>Analyst → Reviewer: Check the recall delta. · Reviewer → Analyst: Which baseline? · Analyst: Approved v4. · Reviewer: Result attached for human review.</p><h2>Description</h2>
+          <h2>Agent thread</h2><p>Subtask · ana-agent → ml-review: Check recall. ml-review → ana-agent: Which baseline? ana-agent: Approved v4. ml-review returned the authorized summary to ana-agent, not its private Planner. Empty audience: no delivery. Each start needs separate authority.</p><h2>Description</h2>
           <span class="badge b-info">Review</span>
         </div>
         <p>Read MR <span class="mono">!218</span> in search-quality, run the test suite, compare recall@10 with the v4 labels, and write a one-page recommendation. Do not merge.</p>
@@ -53,7 +53,7 @@
         <table>
           <tr><th>Run</th><th>Agent</th><th>Model</th><th>Labels</th><th>Status</th><th>Cost</th></tr>
           <tr><td><a href="11-job.html">run 3</a></td><td>ana-agent</td><td class="mono">qwen3-coder-480b</td><td class="mono">v4</td><td><span class="badge b-ok">succeeded</span> 09:47</td><td class="num">$0.031</td></tr>
-          <tr><td>run 2</td><td>ml-review</td><td class="mono">qwen3-coder-480b</td><td class="mono">v3</td><td><span class="badge b-warn">returned for rework</span> 09:46</td><td class="num">$0.024</td></tr>
+          <tr><td>run 2 · subtask</td><td>ml-review</td><td class="mono">qwen3-coder-480b</td><td class="mono">v3</td><td><span class="badge b-warn">returned for rework</span> 09:46</td><td class="num">$0.024</td></tr>
           <tr><td>run 1</td><td>ana-agent</td><td class="mono">qwen3-32b</td><td class="mono">v3</td><td><span class="badge b-ok">succeeded</span> 09:45</td><td class="num">$0.008</td></tr>
         </table>
         <div class="sep"></div>
@@ -72,7 +72,7 @@
           <a class="btn" href="#">Return for rework</a>
           <a class="btn primary" href="#">Accept result</a>
         </div>
-        <div class="flash f-info" style="margin-top:10px">Accepting is <b>human acceptance of the result</b>. It is not a tool permission and grants no new rights to any agent. A blocked task has no runs; runs start only after blocker #41 is Done (09:44). The label_version accepted here is v4.</div>
+        <div class="flash f-info" style="margin-top:10px">Accepting is <b>human acceptance of the result</b>. It is not a tool permission and grants no new rights to any agent. No Start while blocked. #41 completed at 09:44. Review binds run 3, revision 1 and its v4 result digest.</div>
       </div>
     </div>
     <div class="card">
@@ -80,12 +80,13 @@
       <div class="kv">
         <div>Board</div><div>ml-platform · sprint 14</div>
         <div>Assignee</div><div><span class="avatar">AI</span>ana-agent</div>
-        <div>Reviewer</div><div>Chen Li</div>
+        <div>Owner</div><div>Ana Ivanova · assignment accepted</div>
+        <div>Human reviewer</div><div>Chen Li</div>
         <div>Due</div><div>today 18:00 UTC</div>
         <div>Blocked by</div><div>#41 (done 09:44)</div>
         <div>Workspace</div><div class="mono">ws_mlp_42</div>
         <div>Branch</div><div class="mono">search-quality/!218</div>
-        <div>Budget</div><div>$0.20 reserved · $0.063 spent</div>
+        <div>Budget</div><div>$0.20 cap · $0.063 spent · Ana / ml-platform</div>
       </div>
       <div class="sep"></div>
       <h3>Links</h3>
@@ -100,9 +101,9 @@
   <div class="state-strip">
     <div class="card"><b>Loading</b>Reading workspace and run history…</div>
     <div class="card"><b>Empty</b>No runs yet — assign the task to an agent or start it yourself.</div>
-    <div class="card"><b>Denied</b>403 — only the reviewer can accept; you may leave a comment.</div>
+    <div class="card"><b>Denied</b>403 — only Chen can accept; agents may not decide.</div>
     <div class="card"><b>Error</b>Artifact upload failed — run 3 output is in the workspace but not retained.</div>
-    <div class="card"><b>Recovery</b>Run 3 retried from checkpoint <span class="mono">pending_job</span> and completed; artifact now present.</div>
+    <div class="card"><b>Recovery</b>Current attempt verified; artifact available after access check.</div>
   </div>
 </main>
 </div>

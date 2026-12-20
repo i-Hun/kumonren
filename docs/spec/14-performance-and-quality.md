@@ -175,6 +175,12 @@ view delivery. Measure peak staging space, hashing, ACL checks, signing, TLS and
 under concurrent wakes and artifact uploads. Include these costs in the cold-wake SLO; original
 archive bytes delivered to pods must be zero.
 
+I1 routes through **one runtime leader**. Provision each eligible leader and its failover
+path for both legs simultaneously: at least 3 GiB/s inbound and outbound for this example,
+16.2 GiB/s each for TP-SC-05 at equal view size, before overhead or competing calls. Do not
+sum standby NICs. A 10 Gbit/s leader fails even the first profile; measure sustained duplex
+throughput with TLS and failover or reject the shape before promising the wake SLO.
+
 **Compute plane.** Sized from the sum of team compute quotas (`compute.teamQuotas`), not from user
 count. Jobs never share agent nodes; the compute pool lives in `kumoren-compute`
 ([chapter 10](10-models-and-compute.md#1010-compute-plane-queue-and-executors)).
@@ -191,7 +197,10 @@ Peak load does not come from the daily mean. Two events create bursts:
 2. **Schedules.** Scheduled runs set by users cluster at round times (09:00, every hour). Each
    scheduled run first passes the background start check with the IdP
    ([chapter 5](05-identity-and-security.md#56-idpstatus-adapter-and-the-background-start-check)),
-   then wakes a pod. 300 runs at 09:00 put 300 `IdpStatus` calls and 300 wakes into one minute.
+   then wakes a pod. At 09:00 budget at least 300 start checks for 300 distinct scheduled
+   principals at once, plus §5 checks on interactive use, refresh, retries and downstream
+   claims. Measure actual calls, concurrency and deferrals with a cold cache; never apply a
+   cache discount to a mandatory fresh check or spread the arrival spike over a minute.
 
 **TP-SC-05 is a separate burst profile.** Keep the event times: 300 schedules due together
 at t=0 and one interactive arrival every 2 s from t=0 through 598 s, all distinct cold agents.
@@ -345,7 +354,7 @@ duration.
 | Skill version | the skill's own suite and the safety bucket ([chapter 9](09-registry-skills-mcp.md#97-eval-gate)) | score ≥ threshold and safety 100 % |
 | MCP server version | server suite | 100 % |
 | Model endpoint registration and daily probe | P1–P6 | capability marks; no silent change of model |
-| Hub release | all suites above on the release candidate, plus the test plan of 14.9 on the HA test stand | no regression beyond the rules above; every SLO of 14.6 met in the load test |
+| Hub release | all suites above on the release candidate, plus applicable synthetic §14.9 cases on HA; field evidence including TP-SC-01 follows §16 gates, not a prerequisite to starting the pilot | no regression beyond the rules above; every SLO of 14.6 met in the load test |
 
 Regression is judged on paired cases: the same case run on old and new versions with the same
 model and seed where the endpoint supports it, three repetitions, the median per case. A case that
@@ -431,10 +440,10 @@ never uses a default. Context edits cannot rewrite audit, bypass approval or res
 | `TP-Q-03` time zone change | change a user's time zone and cross a DST boundary in a test clock | next run computed in the new zone; no double or lost run at the DST change |
 | `TP-Q-04` fairness | 3 teams with weights 1:1:2 submit 300 jobs each into a saturated pool | admitted vCPU-minutes per team within ±10 % of the weights over 1 h |
 | `TP-Q-05` database break on submit | Toxiproxy cuts PostgreSQL between job insert and commit, 1,000 times | zero lost and zero duplicated jobs, checkpoints and continuations |
-| `TP-Q-06` re-leadership | kill and freeze the leader 50 times under load; on PG16 also freeze after `FOR SHARE` with TCP open, then separately loop short statements past the watchdog budget, direct and pooled | record lock release and time to dispatch; reject stale commits; watchdog effective even without idle time; zero independent duplicate dispatches or effects; count authorized attempts separately per §16.7; new turns within 30 s |
+| `TP-Q-06` re-leadership | in HA kill and SIGSTOP the leader (TCP open, apply §4.11.2 idle session timeout, verify takeover before thaw and expired local lease on resume) 50 times under load; on PG16 also freeze after `FOR SHARE` with TCP open, then separately loop short statements past the watchdog budget, direct and pooled; repeat lease expiry and stale-write rejection on a single-host Podman deployment without assuming a standby | record lock release and time to dispatch; reject stale commits; watchdog effective even without idle time; zero independent duplicate dispatches or effects; count authorized attempts separately per §16.7; in HA new turns within 30 s |
 | `TP-Q-07` subscription recovery | drop `NOTIFY` for 5 min | delays only; zero lost mailbox entries, approval answers and job events |
 | `TP-Q-08` count | sum of lost and duplicated external actions across `TP-Q-01`…`07` | exactly 0; hub schedule definitions enqueue into Oban OSS only; an authorized retry is not a second effect |
-| `TP-Q-09` atomic bridge | trace the BEAM caller and transaction ID around parameterized Ecto SQL/Postgrex and `Oban.insert` in one `Repo.transaction`; fail each write and the commit separately | same process and transaction, `hub` and `oban` in one database, Hindsight separate; both rows or neither; resolve a lost commit reply by domain key before retry |
+| `TP-Q-09` atomic bridge | trace the Elixir-owned `Ecto.Multi`, connection, BEAM caller and transaction ID around parameterized Ecto SQL/Postgrex and `Oban.insert` in one `Repo.transaction`; fail each write and the commit separately | same process and transaction, `hub` and `oban` in one database, Hindsight separate; domain, outbox and enqueue together or none; no precommit dispatch; resolve a lost commit reply by domain key before retry |
 | `TP-Q-10` worker bridge | redeliver through thin Elixir `Oban.Worker` → Gleam `Dynamic` decoder; inject invalid input, transient failure, stale epoch and duplicate delivery | typed `Result`; no retry on invalid input, bounded attempts and backoff on transient errors, no stale or duplicate effect; exhausted work visible to operators |
 
 ### 14.9.3 H3 — access
@@ -470,7 +479,7 @@ never uses a default. Context edits cannot rewrite audit, bypass approval or res
 | `TP-SC-05` morning burst | §14.4 burst profile: 300 messages over 10 min plus 300 simultaneous schedules | wake queue wait p95 ≤ 30 s in each cohort and overall; zero failed wakes |
 | `TP-SC-06` compute queue | 500 queued jobs from 5 teams during `TP-SC-04` | chat SLOs unaffected; fairness as `TP-Q-04` |
 | `TP-SC-07` node failure | stop one agent node at 170 active | affected turns `interrupted` with visible unsaved state; agents wake elsewhere ≤ 60 s after the next message |
-| `TP-SC-08` provider 429 | model double returns `429` for 30 s and 90 s | one `model_busy` notice; no duplicate charge; turns end as specified in [chapter 10](10-models-and-compute.md#1018-acceptance) |
+| `TP-SC-08` provider 429 | model double returns `429` for 30 s and 90 s | test proven unbilled versus uncertain billing (maximum held, no automatic retry for uncertainty); one `model_busy` notice; no duplicate charge; turns end as specified in [chapter 10](10-models-and-compute.md#1018-acceptance) |
 | `TP-SC-09` second active hub decision | record leader CPU, Oban queue wait and PostgreSQL CPU and lock waits in `TP-SC-04`/`05` | if leader CPU > 70 %, Oban wait p95 > 5 s or PostgreSQL CPU > 60 % at 170 active, an ADR on a second active hub is opened before wave 3; otherwise v1 keeps one leader |
 | `TP-SC-10` IP headroom | equal namespace quotas; exhaust the second cluster's CNI pool, then omit or expire the report | identical quota results; reject capacity in every deficient case without cluster-admin |
 | `TP-SC-11` storage stress | compare 100 GB and 100 GiB; fill multiple pods during a two-digest rollout and retain distinct and reused archives with versioning | 19 vs 21 requests; record pressure, evictions, recovery and billed bytes; no silent loss; resize and repeat before accepting density |

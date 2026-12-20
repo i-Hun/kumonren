@@ -22,7 +22,9 @@ not pushed.
   `tool_profile`, `agent_profile`, `model_policy`, `knowledge_domain`.
   Published versions are immutable; labels (`default`, `canary`, a team pin)
   move; every label move is an audit event and the rollback path.
-- Scope follows the skills levels: platform → team → personal (section 1.3).
+- For `knowledge_domain`, registry entries reference §8 domain IDs only; labels cannot
+  publish or roll back schema, facts or rights. §8 governs their scopes and migrations.
+  For skills, scope follows the skills levels: platform → team → personal (section 1.3).
   The `Authorizer` filters inside the query, not after it.
 - An agent profile resolves on the server into one content-addressed bundle
   (skill digests, MCP profile, model policy). A pod fetches it on wake with

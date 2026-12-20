@@ -22,7 +22,7 @@
   },
   {
    "id": "rb",
-   "label": "Rollback",
+   "label": "Abort / rollback",
    "variant": "exception"
   }
  ],
@@ -76,7 +76,7 @@
    "type": "backend",
    "label": "Inventory",
    "sublabel": "owners, workspaces, banks, schedules",
-   "tag": "bindings, integrations"
+   "tag": "local G2 for real data"
   },
   {
    "id": "reh",
@@ -101,33 +101,35 @@
    "lane": "old",
    "col": 2,
    "type": "external",
-   "label": "Freeze old triggers",
-   "sublabel": "schedules, webhooks, bots off"
+   "label": "Fence old senders",
+   "sublabel": "drain + verify all off",
+   "tag": "both sides fenced"
   },
   {
    "id": "delta",
    "lane": "new",
    "col": 2,
    "type": "backend",
-   "label": "Move delta",
-   "sublabel": "changes since the copy"
+   "label": "Baseline C + delta",
+   "sublabel": "through snapshot S"
   },
   {
    "id": "recon",
    "lane": "new",
    "col": 3,
    "type": "backend",
-   "label": "Reconcile control data",
-   "sublabel": "counts, rights, bindings"
+   "label": "Reconcile + verify",
+   "sublabel": "IDs, ACLs, zero sends",
+   "tag": "G3 + stop check"
   },
   {
    "id": "sender",
    "lane": "new",
    "col": 4,
    "type": "backend",
-   "label": "Single sender: Kumoren",
-   "sublabel": "event dedup in the hub",
-   "tag": "exactly one sender"
+   "label": "Kumoren only",
+   "sublabel": "dedup by post ID",
+   "tag": "live authorization"
   },
   {
    "id": "mon",
@@ -150,16 +152,17 @@
    "lane": "rb",
    "col": 4,
    "type": "security",
-   "label": "Stop Kumoren sends",
-   "sublabel": "on duplicate, loss or violation"
+   "label": "Fence all effects",
+   "sublabel": "drain or stay stopped"
   },
   {
    "id": "rbrec",
    "lane": "rb",
    "col": 5,
    "type": "security",
-   "label": "Reconcile performed actions",
-   "sublabel": "by operation key"
+   "label": "Restore ID ledger",
+   "sublabel": "op keys + quarantine",
+   "tag": "catch up by ID"
   },
   {
    "id": "rbold",
@@ -167,7 +170,16 @@
    "col": 5,
    "type": "external",
    "label": "Old hub sender again",
-   "sublabel": "triggers unfrozen"
+   "sublabel": "exclusive ID ownership"
+  },
+  {
+   "id": "abort",
+   "lane": "rb",
+   "col": 3,
+   "type": "security",
+   "label": "Abort before switch",
+   "sublabel": "prove no sends or claims",
+   "tag": "void staged intents"
   }
  ],
  "edges": [
@@ -215,7 +227,7 @@
    "id": "x7",
    "from": "recon",
    "to": "sender",
-   "label": "match",
+   "label": "pass",
    "variant": "emphasis"
   },
   {
@@ -250,9 +262,41 @@
    "id": "r3",
    "from": "rbrec",
    "to": "rbold",
-   "label": "return consumer",
+   "label": "proof + clearance",
    "variant": "security",
    "role": "return"
+  },
+  {
+   "id": "bad-drain",
+   "from": "freeze",
+   "to": "abort",
+   "label": "no proof",
+   "variant": "security",
+   "role": "error"
+  },
+  {
+   "id": "bad-delta",
+   "from": "delta",
+   "to": "abort",
+   "label": "failed",
+   "variant": "security",
+   "role": "error"
+  },
+  {
+   "id": "bad-acl",
+   "from": "recon",
+   "to": "abort",
+   "label": "mismatch",
+   "variant": "security",
+   "role": "error"
+  },
+  {
+   "id": "abort-stop",
+   "from": "abort",
+   "to": "rbstop",
+   "label": "fence",
+   "variant": "security",
+   "role": "error"
   }
  ],
  "cards": [
@@ -260,9 +304,18 @@
    "dot": "amber",
    "title": "Rules",
    "items": [
-    "Rehearsal runs on a copy with every outbound channel disabled",
-    "Both senders stay off during reconciliation; only one sends after cutover",
-    "The pilot lead owns go, stop and rollback decisions"
+    "Rehearse on a copy without outbound actions. No-go means repeat",
+    "Verify every old sender against receiver logs and drain receipts",
+    "One decision per ID, not by time F. No proof: both stay fenced"
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "Restore only after clearance",
+   "items": [
+    "Operator stops immediately. Pilot lead approves rollback or resumption",
+    "Reconcile operation keys. Import handled IDs and quarantine into old dedup or an enforcing filter",
+    "Prove coverage across restart and catch-up. Never replay uncertain effects"
    ]
   }
  ]

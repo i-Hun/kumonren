@@ -46,9 +46,9 @@ The table below is binding. Each row names the control that must exist in v1 and
 |---|---|---|---|---|
 | T1 | A disabled employee's agent keeps working in the background (schedules, retries, job continuations) | IdP disables the account; the hub still holds offline grants | Short web sessions (5.5); `IdpStatus` check before every background start, retry and continuation (5.6); revocation cancels runs and revokes offline grants (5.7) | Work started before the disable may finish its current step (local turn bounded by token lifetime; accepted external effects may arrive later, §5.7) |
 | T2 | Prompt injection in tool output or documents makes the agent perform a mutation | Z6 content read by Z3 | Content is data (04 rule 5); taint; mutations need `mutations:authorize` with policy and, where configured, a human approval bound to the parameters hash (5.9) | An approver may approve a harmful request they did not read; the card shows arguments and diff to reduce that risk |
-| T3 | Approval replay or substitution: approved call A, executed call B | compromised `agent` container or gateway bug | Approval bound to `operation_key`, `params_hash`, `request_version`, deadline; gateway receives a 30 s mutation grant bound to the same hash ([04-planes-and-contracts.md#412-epoch-checked-mutations](04-planes-and-contracts.md#412-epoch-checked-mutations)) | none known within the model |
+| T3 | Approval replay or substitution: approved call A, executed call B | compromised `agent` container or gateway bug | Approval bound to `operation_key`, `params_hash`, `request_version`, deadline; gateway receives a single-use mutation grant (§5.4.4) bound to the same hash ([04-planes-and-contracts.md#412-epoch-checked-mutations](04-planes-and-contracts.md#412-epoch-checked-mutations)) | none known within the model |
 | T4 | Approval by the wrong person (forwarded Mattermost message, shared channel) | Z0 | Answer bound to the verified identity of the clicker and the allowed audience of the card (5.9.4) | A legitimate approver acting under coercion |
-| T5 | Credential exfiltration from the agent pod | `agent` or `terminal` container, malicious skill | No tool credentials or provider keys enter Z3/Z4; tokens only (1–5 min); egress through proxy | A turn token stolen during its lifetime is bounded by expiry, current rights and online checks |
+| T5 | Credential exfiltration from the agent pod | `agent` or `terminal` container, malicious skill | No tool credentials or provider keys enter Z3/Z4; scoped tokens only (§5.4.4); egress through proxy | A turn token stolen during its lifetime is bounded by expiry, current rights and online checks |
 | T6 | Privilege widening through delegation | agent A calls team agent B with broader rights | Rights per hop = user ∩ narrowed parent ∩ target; service keys never widen; depth ≤ 2 ([07-team-agents-and-tasks.md](07-team-agents-and-tasks.md), ADR-0023) | none known within the model |
 | T7 | Stale group membership grants access to another team's data | IdP group removed, user session still alive | Groups re-read at every session refresh (≤ 15 min) and at every background start; derived data re-checked at reuse ([08-memory-and-knowledge.md](08-memory-and-knowledge.md)) | What a human already read cannot be un-read |
 | T8 | Service agent outlives its owner | owner leaves the company | Every service agent has exactly one human owner; owner revoked → service agent `suspended` until a new owner is assigned (5.6.5) | none |
@@ -109,7 +109,10 @@ group or hub-managed; removing the last assignment ends access with the same rev
 | Security auditor | platform | read the audit stream with masking, export to SIEM, request break-glass | change any config; approve break-glass for themselves |
 | Break-glass approver | platform | approve or deny a break-glass request of another auditor | open break-glass for themselves |
 | Team admin | team | members not mapped from IdP, team agents, service agents and their owners, team skills, team tools and team credentials, team budget, team grants | other teams; content of members' personal agents |
-| Steward | team (exactly one per team in v1) | approve, edit, reject memory proposals into `t:`; review `always` grant requests for team tools | approve their own proposals or grants (the team admin decides instead) |
+| Steward | one per team, pending replacement on vacancy | team proposals as §8.6.1 reviewer; review managed grants (§5.10) | self-review or self-grant |
+| Proposal reviewer | one proposal version | `memory.approve` with team, project and evidence rights; selection and substitution only under [§8.6.1](08-memory-and-knowledge.md#861-the-steward) | general queue access or authority after reassignment |
+| Domain owner | platform-admin assignment per domain | assign one human domain steward by versioned audited change; manage authorized drafts | publish by ownership alone |
+| Domain steward | assigned domain | review and publish with `knowledge.publish` and §8.12 human step-up | publish own draft or override source ACL |
 | Member | team | own personal agent, own tool connections, use team agents, request approvals, answer approvals addressed to them | other members' agents or data |
 | Service agent owner | one service agent | approve its grants, receive its approvals, re-issue its offline grants | widen its rights beyond their own |
 
@@ -139,6 +142,7 @@ Authorization is evaluated by the `Authorizer` (own, no reference) on
 | `model.*` | `model.select` |
 | `chain.*` | `chain.read` |
 | `skill.*` | `skill.publish` |
+| `registry.*` | `registry.read`, `registry.upload`, `registry.publish`, `registry.pin`, `registry.attest` within §9 scope and role limits |
 | `credential.*` | `credential.connect`, `credential.revoke` |
 | `team.*` | `team.manage` |
 | `quota.*` | `quota.read`, `quota.manage` |
@@ -149,6 +153,7 @@ Authorization is evaluated by the `Authorizer` (own, no reference) on
 | `tool.*` | `tool.read`, `tool.write` per MCP server and tool, with resource patterns |
 | `memory.*` | `memory.read`, `memory.retain`, `memory.propose`, `memory.approve`, `memory.forget`, `memory.export`, `memory.read_foreign` |
 | `job.*` | `job.submit`, `job.cancel`, `job.read` |
+| `compute.*` | `compute.priority.high` in addition to `job.submit` for high priority |
 | `grant.*` | `grant.offline.issue`, `grant.managed.request`, `grant.managed.approve`, `grant.revoke` |
 | `approval.*` | `approval.read`, `approval.answer` |
 | `schedule.*`, `planner.*` | `schedule.read`, `schedule.write`, `planner.read`, `planner.create`, `planner.start` |
@@ -156,7 +161,8 @@ Authorization is evaluated by the `Authorizer` (own, no reference) on
 | `admin.*` | `admin.config`, `admin.team`, `admin.model`, `admin.runtime` |
 | `audit.*` | `audit.read`, `audit.export`, `audit.break_glass` |
 
-Default deny. A `forbid` rule overrides any `permit`. Each decision emits an audit event with
+Personal archives require `data.export`, bank contents additionally `memory.export`; erasure
+requires `data.erase` (§8.11). No action implies another. Default deny. A `forbid` rule overrides any `permit`. Each decision emits an audit event with
 `rule_id`. The resolved scopes for a turn are carried in the turn token. The gateways enforce
 them locally as ceilings, not proof of current access (§5.7). Mutations additionally go online through `mutations:authorize`
 ([04-planes-and-contracts.md#48-gateway-api-and-turn-token](04-planes-and-contracts.md#48-gateway-api-and-turn-token)).
@@ -168,17 +174,39 @@ a fresh human decision. All grants share the fields `grant_id`, `type`, `princip
 `actions`, `resources`, `issued_by`, `issued_at`, `expires_at`, `revoked_at`, `revoked_reason` and
 `version`.
 
-| Type | Purpose | Issued by | Lifetime | Allows mutations | Revoked when |
-|---|---|---|---|---|---|
-| Turn token | one turn's resolved scopes | hub, per turn | 1–5 min | only via `mutations:authorize` | expiry; principal revoked (deny new admissions and stop renewal) |
-| Session scope | answers repeated approvals of the same operation class within a bounded session (5.9.3) | approver, by choosing `session` on a card | until the session end the approver saw, max 8 h, never past web session max | yes, only the bound tool and resource pattern | session end, principal revoked, explicit revoke |
-| Offline grant | lets schedules and continuations run without a live web session | the human (own agent), the owner (service agent), the team admin (team agent) | max `grants.offline.maxDays` (default 7, ceiling 30) | read-only by default; writes only if the tool is in the team's `offline_write_allowed` list | expiry, revocation (5.7), group loss, IdP disabled |
-| Managed grant (`always`) | standing permission to perform an operation class without asking | requested from a card, approved by steward or team admin (never the requester) | max `grants.managed.maxDays` (default 90), must be renewed | yes | expiry, revoke on the grants page, principal revoked, tool version change that widens the schema |
-| Job grant | a job's access to inputs, artifacts, model gateway | hub at job submit | job deadline | only its own artifact prefix | job end, cancel |
-| Delegation token | one hop of an agent call | hub per hop | ≤ the parent's turn deadline | as narrowed | chain cancelled |
+Durable permission is not a credential. Bind grants to issuer and beneficiary, agent, target,
+resource selector, tool/schema, grant and policy versions and any applicable chain and root payer.
+On every use verify both principals, current grant version and scope in the Hub; apply §5.6
+without a live session. No grant survives issuer revocation. Personal offline grants belong to the owner, team grants to the issuing team admin and service
+ones to the current owner. Offline writes also require explicit inclusion in the bound team's
+`offline_write_allowed`, even for personal agents; otherwise read-only. Only an independent
+steward or team admin may activate a managed request (§5.10).
 
-Each grant check is a lookup in the hub plus the background start check of 5.6 when the grant is
-used without a live session. A grant never outlives the principal that issued it.
+### 5.4.4 Authority lifetimes
+
+This table governs access windows, not execution timeouts. Clip each to every applicable upstream
+deadline and grant. Reissue never widens scope, resets spend or revives a revoked lineage.
+
+| Authority and holder | Maximum validity | Renewal | Earlier stop |
+|---|---|---|---|
+| Hub turn JWT for assigned runtime, including each delegated hop | 1–5 min configured, clipped to turn, parent and chain deadlines | live heartbeat only per [§4.5.2](04-planes-and-contracts.md#452-rules); suspend on expiry, pod credential only on that recovery path | turn ends, assignment or epoch lost, chain cancelled |
+| Job token for one executor attempt (`job:<job_id>`, named audience, grants and §10.7 sublimit) | remaining job deadline, at most 24 h | issue at dispatch, no rolling extension | attempt fenced, stop, job end or grant loss |
+| Signed MCP selector for the exact receiver and request (§9.3.3) | 60 s maximum, clipped to underlying authority | none | nonce consumed or authority lost |
+| Gateway mutation grant / reconciliation probe | 30 s maximum, exact attempt or probe | none; §4.14 | one claim, expiry or stale fence |
+| Agent session approval for named actor, approver, tool and resource | fixed displayed end ≤ 8 h from agent session start, clipped by approving web session absolute end if applicable | none, including repeated cards | either bound session ends, MM link lost for MM approval, rights lost |
+| Human step-up (§8, §17 and every `step_up` permission) | verified OIDC `auth_time` age 0–300 s at issue and commit, same issuer, subject and live session | interactive login only | single use for the bound intent; missing, future or stale proof returns `reauth_required`, even after a successful popup |
+| Offline grant | `grants.offline.maxDays` (default 7, ceiling 30) | new explicit grant | owner, group or role loss |
+| Managed grant | `grants.managed.maxDays` (default and ceiling 90) | new independent review | role, schema or selector change invalidating scope |
+| Authenticated wake view handle / personal export handle | 5 min / 10 min | none; new gate for new issue | wake registration / archive removal, source or version loss (§8.11) |
+| External MCP user exchange | same window as turn JWT, capped by caller credential | fresh authenticated exchange only | logout, unlink or PAT revocation |
+
+**Live gate for every row.** On issue, renewal, protected read or delivery (including ranges),
+reservation, authorization and dispatch claim, require online Hub validation of current principal,
+issuer, assignments, scopes, sources, epochs, remaining budget where applicable and revocations.
+Apply §5.6 freshness; deny on unknown. JWKS, cache and long poll are not permits. Serialize with
+revocation: no new admission after its commit, even on existing connections. Stop local work per
+§5.7; earlier accepted effects require reconciliation. Never grant a job storage prefix: only
+exact authenticated method/object handles under §10.11.1, bounded by the same attempt.
 
 ## 5.5 Sessions and group changes
 
@@ -186,14 +214,16 @@ used without a live session. A grant never outlives the principal that issued it
 
 | Session | Lifetime | Refresh | On refresh |
 |---|---|---|---|
-| Browser session (cookie, `HttpOnly`, `Secure`, `SameSite=Lax`) | idle 30 min, absolute `session.absoluteHours` (default 10) | silent OIDC refresh every `session.refreshMinutes` (default 15) | re-read `sub` status and group claims; recompute team roles; push `session.changed` to open UI streams ([chapter 17](17-web-ui.md#176-sessions-and-authentication)) |
+| Browser session (cookie, `HttpOnly`, `Secure`, `SameSite=Lax`) | idle 30 min, absolute `session.absoluteHours` (default 10) | silent OIDC refresh every `session.refreshMinutes` (default and ceiling 15) | re-read `sub` status and group claims; recompute team roles; push `session.changed` to open UI streams ([chapter 17](17-web-ui.md#176-sessions-and-authentication)) |
 | UI event stream (Wisp/Mist SSE) | bound to the browser session | reconnect re-validates the session | state is restored from durable rows by cursor; approvals are not re-sent ([chapter 17](17-web-ui.md#1754-reconnect-without-re-sending-an-approval), [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) slice) |
-| Personal access token (automation) | max 90 days, scoped | none | checked against `IdpStatus` on each use if older than 15 min since last check |
+| Personal access token (automation) | max 90 days, scoped | none | checked against `IdpStatus` under §5.5.1 and stricter §5.6 checks on each use |
 | Mattermost link | until unlinked or the human is revoked | none | each interactive action re-resolves the linked `(iss, sub)` and runs the same checks as web |
 
-A refresh that fails because the IdP rejects the refresh token ends the session at once. A refresh
-that fails because the IdP is unreachable keeps the session until the absolute limit. Background
-work is governed separately by 5.6, not by session liveness.
+A rejected current credential ends the affected session (§5.6.1). During an outage the browser
+shell may survive to its session limits, not its permissions. Require successful identity and
+group evidence less than 15 min old for ordinary interaction, including heartbeat and model use;
+otherwise require fresh verification or suspend. Stricter §5.6 and §5.7 checks always win:
+no stale fallback for protected results, writes or background work. Logout and Stop remain available.
 
 ### 5.5.2 Group changes
 
@@ -202,16 +232,17 @@ about group changes at these points:
 
 1. at every interactive session refresh (≤ 15 min);
 2. at every background start and other fresh status check (5.6), which returns groups;
-3. at an explicit "sync now" by a team admin, which queries `IdpStatus` for every member.
+3. at an explicit "sync now" by a team admin, which queries `IdpStatus` for every member;
+4. during the inactive caller sweep (§8.5).
 
 When the hub detects a change it applies it in one transaction and emits `principal.groups_changed`.
 
 | Change | Effect |
 |---|---|
-| Added to a mapped group | role granted; personal agent gets the team's default skills at next wake; no grants are created automatically |
-| Removed from a team | role removed; open turns that use team scopes get `forbidden` at the next heartbeat or mutation; offline and managed grants on that team's resources are revoked; schedules of the personal agent that use team resources are suspended with reason `group_removed`; derived data whose ACL included the team is re-checked at reuse ([08-memory-and-knowledge.md](08-memory-and-knowledge.md), ADR-0024) |
+| Added to a mapped group | role granted; only wakes in the selected team context resolve its defaults (§9.4); no grants are created automatically |
+| Removed from a team | role removed; open turns that use team scopes get `forbidden` at the next heartbeat or mutation; session, offline and managed grants on that team's resources are revoked; schedules of the personal agent that use team resources are suspended with reason `group_removed`; derived data whose ACL included the team is re-checked at reuse ([08-memory-and-knowledge.md](08-memory-and-knowledge.md), ADR-0024) |
 | Removed from the team that owns a service agent the person owns | service agent is `suspended` until a new owner is assigned (5.6.5) |
-| Team admin or steward role removed | pending decisions they hold are returned to the queue; their in-flight approvals stay valid only if the answer was already written |
+| Admin, reviewer, owner or steward role removed | pending decisions they hold are returned to the queue; invalidate dependent grants and unused approvals; accepted attempts follow §5.7 |
 | Group renamed in IdP | no effect if the claim value is unchanged; otherwise treated as remove + add; the admin page shows mappings with zero members |
 
 What a human already read before the change cannot be revoked. The UI states this on the team
@@ -224,19 +255,18 @@ This section closes review **B01** together with 5.7 and
 
 ### 5.6.1 The adapter interface
 
-`IdpStatus` is a typed Gleam interface in the hub (own, no reference). It has one required function and
-one optional function:
+`IdpStatus` is a typed Gleam interface in the hub (own, no reference). Both functions are required:
 
 | Function | Input | Output | Timeout |
 |---|---|---|---|
-| `status(principal)` | `iss`, `sub` | `Result(Status, StatusError)`; `Active(groups, checked_at)`, `Disabled(reason)` or `NotFound`; errors `Timeout`, `Unavailable`, `Misconfigured` | `idp.status.timeoutMs` (default 3,000) |
+| `status(principal)` | `iss`, `sub` | `Result(Status, StatusError)`; `Active(groups, checked_at)`, `Disabled(reason)` or `NotFound`; errors `Timeout`, `Unavailable`, `ReauthenticationRequired`, `Misconfigured` | `idp.status.timeoutMs` (default 3,000) |
 | `health()` | — | `Result(Nil, StatusError)` | 5,000 ms |
 
 v1 ships three implementations:
 
 | Adapter | Mechanism | Fits |
 |---|---|---|
-| `oidc_refresh` | the hub holds a refresh token per human (encrypted in the vault, issued at login with `offline_access`) and performs a refresh grant; success and the fresh ID token groups mean active; `invalid_grant` means disabled or revoked | any OIDC IdP that revokes refresh tokens on disable (Keycloak, Entra ID, Okta) |
+| `oidc_refresh` | the hub holds a refresh token per human (encrypted in the vault, issued at login with `offline_access`) and performs a refresh grant; success and the fresh ID token groups mean active; rejection blocks access pending verification, not proof of disable | any OIDC IdP that revokes refresh tokens on disable (Keycloak, Entra ID, Okta) |
 | `keycloak_admin` | Keycloak admin REST: user `enabled`, group membership | bundled or company Keycloak |
 | `http_webhook` | `POST` to a company endpoint with `iss`, `sub`; response `{status, groups}`; mTLS | any IdP with a company-written bridge |
 
@@ -244,10 +274,19 @@ The `oidc_refresh` adapter must be verified at install: the postflight disables 
 checks that the refresh fails. IdPs that keep refresh tokens valid after a disable fail this check
 and must use another adapter ([12-installation.md](12-installation.md)).
 
+Serialize all refresh users, including login sessions, per `(iss, sub)` with a durable fenced
+single-flight claim. Persist credential version and in-flight marker before I/O; CAS the rotated
+secret and fresh result together, then release. Discard stale responses; waiting starts re-read
+and run their own fresh check. Lost rotation response or leader loss leaves the credential
+uncertain: block reuse, require independent status and secure reauthentication, never retry the
+old secret. Current `invalid_grant` ends the affected credential and sessions, blocks dependent
+authority and requires reauthentication. Only confirmed disable/deletion or explicit block
+revokes the principal. A disable test must prove denial, not merely a network failure.
+
 Results are cached for `idp.status.cacheSeconds` (default 60, max 300). Cache entries are
 keyed by `(iss, sub)` and dropped on any revocation event. Cached status is advisory:
 never reuse a positive result for a background start, approval decision, reconciliation probe or
-protected delivery. Obtain fresh identity and group evidence for these checks; fail closed if
+protected delivery, tool authorization or effect claim. Obtain fresh identity and group evidence for these checks; fail closed if
 unavailable. Fetch external evidence outside SQL transactions, then validate its binding and
 unchanged authority versions under the same locks as admission. A disabled IdP account is not
 observable by the Hub until a check or notification reaches it.
@@ -270,8 +309,7 @@ CI module-boundary check forbids enqueuing the listed Oban workers directly.
 | Delegated call | every human principal in the chain |
 | Wake of a pod for a messenger message received while the hub had no live web session | the sender, resolved through the Mattermost link |
 
-Interactive turns started from a live browser session rely on the session refresh of 5.5.1. They
-do not call the adapter per turn.
+Interactive chat uses §5.5.1; it never exempts a protected operation from §5.6.1.
 
 ### 5.6.3 Decision table
 
@@ -280,6 +318,7 @@ do not call the adapter per turn.
 | `active`, groups unchanged | start | `running` | unchanged | none |
 | `active`, groups changed | apply 5.5.2 in the same transaction, then re-evaluate the run's scopes; start if still permitted, otherwise `skipped` with `scope_lost` | `running` or `skipped` | per 5.5.2 | owner, if skipped |
 | `disabled` or `not_found` | do not start; execute revocation (5.7) | `cancelled` | all offline, session and managed grants of the principal revoked | team admin; the owner if they are a different human |
+| `error: reauthentication_required` | current rejection or uncertain rotation (§5.6.1); no start, no automatic refresh retry | `skipped` | block dependent authority until fresh verification | prompt affected person securely |
 | `error: timeout` or `unavailable` | do not start; defer with backoff 1, 2, 4 … min up to `background.idpDeferMax` (default 6 h), then `skipped` | `deferred` → `skipped` | unchanged | owner after the first deferral of a run older than 30 min; admin alert `KumorenIdpStatusUnavailable` |
 | `error: misconfigured` | do not start; mark background disabled platform-wide until fixed | `deferred` | unchanged | admin alert, critical |
 
@@ -289,7 +328,7 @@ turns into "assume active".
 ### 5.6.4 Install-time check and "no adapter"
 
 At install and at every upgrade the postflight calls `health()` and `status()` for a configured
-test principal. Outcomes:
+dedicated, allowlisted synthetic principal; restore it in `finally`, never disable a real user. Outcomes:
 
 - no adapter configured, or `health()` fails → the hub starts with `background.enabled=false`.
   Schedules, offline grants and background continuations cannot be created. The admin page shows
@@ -300,7 +339,7 @@ test principal. Outcomes:
 
 The flag is re-evaluated by the leader every 5 minutes through `health()`. Three consecutive
 failures switch background into deferral (5.6.3). They do not disable background, because the
-adapter worked before.
+adapter worked before. Health alone cannot clear a failed disable test.
 
 ### 5.6.5 Service and team agents: ownership
 
@@ -319,15 +358,15 @@ Team agents are owned by the team, not by a person. `owner_principal` is null fo
 `accountable_admin_principal` contact receives notices and is checked for the admin role on team
 grants. That contact has **no implicit grant** to data, tools, approvals, memory or budget, and is
 not automatically in an approval audience. If the contact loses the role, another team admin must
-be named; the agent stays team-owned and does not become an orphaned service agent. Scheduled team
+be named by a current team or platform admin (audited CAS; no change to grants); the agent stays team-owned and does not become an orphaned service agent. Scheduled team
 work runs only under a checked team grant; when its issuing admin loses the role, that grant is
 revoked and another admin must re-issue it.
 
 ## 5.7 Revocation
 
-Revocation is triggered by any of: `IdpStatus` returns `disabled`/`not_found`; the IdP rejects a
-session refresh with `invalid_grant`; a platform admin blocks a principal in the hub; a team admin
-removes a hub-managed member; the human revokes a grant or a tool connection.
+Confirmed `disabled`/`not_found` or platform block triggers principal revocation. Group removal
+including hub-managed removal (§5.5.2), credential failure (§5.6.1), grant or connection revocation
+blocks the affected scope and its derivatives, not unrelated principals or resources.
 
 ### 5.7.1 Principal revocation sequence
 
@@ -345,7 +384,7 @@ epoch-guarded leader transaction (ADR-0026):
 4. cancel all `scheduled`, `queued`, `checking`, `deferred` and `running` background runs of the principal and of service
    agents they own (owners → `orphaned`);
 5. cancel open checkpoints (`pending_approval`, `pending_job`, `pending_call`) whose principal is
-   revoked. Jobs receive a cancel through the executor. Remove revoked approvers; cancel a
+   revoked. Jobs receive a cancel through the executor with durable suppression (§10.14.1); preserve costs. Remove revoked approvers; cancel a
    pending card with no remaining eligible audience. Never substitute an admin;
 6. end all web sessions and personal access tokens;
 7. write `principal.revoked` to the audit stream and to the outbox for notifications.
@@ -375,7 +414,7 @@ rights alone trigger neither retry nor release. Apply §13 recovery holds even t
 
 | Event | Detection or refusal of new admissions (not completion of accepted effects) |
 |---|---|
-| Account disabled in IdP, user active in browser | session refresh interval (default 15 min) or the next background check, whichever comes first |
+| Account disabled in IdP, user active in browser | §5.5.1 freshness bound even on outage; actual detection requires IdP evidence |
 | Account disabled, only background work | check before each start; after detection deny new admissions and stop local work within one turn token lifetime |
 | Grant revoked in the UI | immediately for new claims, probes and reads that depend on it |
 | Group removed | as for disable, scoped to the team's resources |
@@ -422,14 +461,14 @@ N/N−1 rollout). Never infer a target from `instruction`. Validate the target a
 (`job.submit` or `planner.create`) at creation and again after §5.6 checks at execution.
 
 Persist the intended UTC instant and schedule revision, timezone, target snapshot, principal,
-payer and grant binding. Unique `(schedule_id, intended_at_utc)` identifies a cron occurrence,
+root payer (§10.7.1) and grant binding. Unique `(schedule_id, intended_at_utc)` identifies a cron occurrence,
 not worker time or local clock text. Timezone changes affect only future unplanned ticks; preserve
 pending keys. Skip nonexistent local times; for a repeated local time use the first instant only.
 Run now uses a distinct manual occurrence keyed by schedule and `Idempotency-Key`, with the same
 checks. In one fenced transaction lock the occurrence and current authority, check enabled state,
 and commit its unique card or job intent, result reference, audit and any required queue insert
 (§4.11.4). Roll back together. Retry after commit returns only the authorized projection of that
-association; never recreate a deleted card or dispatch again. Apply §13 holds on uncertain history.
+association; never recreate a deleted card or dispatch again. Disable fences new occurrences and stops pending launches; keep committed history, never confer launch rights through a card. Apply §13 holds on uncertain history.
 
 States:
 - **Loading:** the table skeleton is shown while schedules and grant expiry load.
@@ -438,7 +477,7 @@ States:
   from that team’s authorized grant issuer. A run row shows "IdP unreachable, deferred" when
   `IdpStatus` timed out. A row shows "Cancelled, account disabled, grants revoked" after revocation.
 - **Recovery:** when the IdP becomes reachable, recheck deferred work within the deferral limit. The row shows the actual
-  start time and the delay. A failover-missed tick is shown as deferred, not lost.
+  start time and the delay. Recover missed ticks from the durable schedule cursor under §5.8; after the limit from intended time record `skipped` and notify, never reset on failover.
 Re-enabling an account does not restore grants; the screen says so.
 
 If `background.enabled=false` (5.6.4), the create buttons are disabled. A banner then names the
@@ -469,14 +508,17 @@ approving a write to a repository does not accept the task that produced it.
 | Any write while the turn is tainted by unreviewed external content | `confirm`, even if otherwise allowed |
 | Delegation to a service agent whose rights include writes | `confirm` on the first call per session |
 
-Rules combine by strictness: `deny` > `confirm` > `allow`. A managed grant can lower `confirm` to
-`allow`. It cannot lower `deny`.
+Apply in order at card creation and every use, including retries: (1) missing rights, failed
+checks or any deny block the action; (2) tainted writes, explicit human-once rules and spent
+`once` retries require a fresh `once`, never `session` or managed substitution; (3) ordinary
+`confirm` requires a card unless a live matching session or managed grant satisfies every
+constraint; (4) allow only within current policy. Tool defaults can tighten, never relax this order.
 
 ### 5.9.2 The approval card
 
 One durable row (`approvals`) is the card. Web and Mattermost render the same row. Neither channel
 holds state of its own. Fields below are maxima subject to §5.7 on every delivery. For a mixed or unknown
-audience withhold protected content and actions; never embed secrets in callbacks.
+audience withhold protected content and actions; never embed secrets in callbacks. Render the same canonical masked arguments, digest and allowed scope bounds; if a channel truncates decision material offer web review only.
 
 | Field | Content | Shown in web | Shown in Mattermost |
 |---|---|---|---|
@@ -486,7 +528,7 @@ audience withhold protected content and actions; never embed secrets in callback
 | Target | upstream system, MCP server, tool name and version, resource | yes | yes |
 | Arguments | canonical JSON of the call. Fields marked `secret` in the tool schema are masked; long values are truncated with a link | full | first 10 fields, then "open in web" |
 | Changes | diff or preview when the tool provides a `preview` operation (rows affected, file diff, message text) | yes | summary line |
-| `params_hash` | SHA-256 of canonical arguments | yes (short) | no |
+| `params_hash` | SHA-256 of canonical arguments | yes (short) | yes (short) |
 | `operation_key` | `opk_…` | yes | no |
 | Deadline | absolute time and countdown; default `approvals.deadlineMinutes` (30), max 24 h | yes | yes |
 | Scope choices | `once` (default), `session` (with its end time), `always` (link to request a managed grant) | all | `once`, `session` |
@@ -499,7 +541,7 @@ audience withhold protected content and actions; never embed secrets in callback
 | Scope | Meaning | Bound to | Ends |
 |---|---|---|---|
 | `once` | one authorization attempt only. A simple "Approve" means `once` | `operation_key`, `params_hash`, `request_version` | consumed by one successful `mutations:authorize`, otherwise expires at deadline |
-| `session` | the same tool on the same resource pattern within this agent session. New arguments are still checked by policy and shown in the audit, but do not raise a new card | `agent_id`, session id, tool, resource pattern | the end time shown on the card when it was chosen (≤ 8 h, ≤ the approver's web session absolute limit), session end, revocation |
+| `session` | repeated ordinary calls only under §5.9.1; check the frozen resource pattern and argument constraints on every call, never widen on a new hop | §5.4.3 plus agent session ID and approving channel binding | §5.4.4; Mattermost uses the same fixed agent-session end without requiring a browser |
 | `always` | not an answer. Choosing it opens a managed grant request (5.10). The current card stays pending until answered `once`, `session` or deny | — | — |
 
 `session` must always show its end time. A card without a computable end time does not offer
@@ -509,16 +551,20 @@ audience withhold protected content and actions; never embed secrets in callback
 
 An answer (`POST /api/v1/approvals/{approval_id}:answer`) carries `decision`
 (`approve` or `deny`), `scope`, `request_version`, `params_hash`, and an `Idempotency-Key`. The hub
-accepts it only if all of the following hold. The checks run in one transaction on the leader with
-an epoch check:
+accepts it only if all of the following hold. Verify external evidence outside SQL (§5.6.1),
+then revalidate bindings, versions, groups, link and current policy under the authority and card
+locks in one epoch-checked leader transaction. On concurrent change deny or refetch, never commit
+from the stale snapshot:
 
 1. the answering identity is verified: a web session, or a Mattermost user linked to `(iss, sub)`.
    The Mattermost action payload is verified with the per-install action secret, and the Mattermost
    user id is resolved to the link;
-2. the identity is in the card's audience. For a personal agent the audience is its human. For a team
-   agent it is the calling human plus the team admins, only when policy lists them; the accountable
-   admin contact is not automatically in the audience and gets no implicit approval right. For a
-   service agent it is the owner. For delegated calls it is the root human;
+2. the identity is in the frozen audience and still eligible. Delegation takes precedence:
+   only the interactive root human, including for a service target. Otherwise use the personal
+   owner, standalone service owner, or team caller plus explicitly policy-listed team admins.
+   A credential, assignment or accountable contact adds nobody. Intersect with current policy,
+   disclosure rights and §5.4.1; if empty deny, never substitute. BOARD execution has its own
+   starter (§7), not the assigning agent's authority; tool consent never accepts a result;
 3. the identity is not revoked. Require fresh `IdpStatus` evidence (§5.6); on timeout return
    `idp_unavailable` without a decision. Verify current read and answer rights and the offered
    scope and bound (deny creates no grant). Reject a disallowed channel (`web_only` rejects
@@ -530,9 +576,9 @@ an epoch check:
 6. compare-and-set `state: pending → approved|denied` succeeds. This is the **first valid write
    wins** rule.
 
-Failure of check 4 returns `approval_stale`. Failure of check 5 or 6 returns `approval_already_answered`
-with the stored decision, the answering identity and the time. The UI in both channels then shows
-"Already answered in <channel> by <identity> at <time>". Apply §5.7 before disclosing any winner details. If the deadline passed while still pending, expire by CAS and report expiry, never invent a winner. No second decision is taken.
+Mismatch (4) returns `approval_stale` before state checks. Otherwise (5–6) return
+`approval_already_answered` with the actual authorized state (§5.7). Show who, where and when
+only for a real decision. Expire a pending overdue card by CAS; never invent a winner.
 
 Approval is not dispatch. In the same epoch-checked `Repo.transaction` as the answer, write the
 new state, immutable audit entry and any session grant, then `Oban.insert` the unique gateway
@@ -568,7 +614,7 @@ goes to `cancelled` or `superseded`. Authorized channels show the state. These c
 | `pending` | valid deny | `denied` | if resolved, continuation with `denied: human` |
 | `pending` | deadline | `expired` | if resolved, continuation with `denied: timeout` |
 | `pending` | agent re-requests with different params | `superseded` | new card, `request_version + 1` |
-| `pending` | turn cancelled, principal revoked | `cancelled` | continuation not delivered, or delivered as cancel |
+| `pending` | turn cancelled, principal revoked | `cancelled` | continuation suppressed |
 | `approved` | gateway's `mutations:authorize` consumes it (`once`) | `consumed` | gateway records the outcome; the continuation carries that result and never executes the call |
 | `approved` | params hash mismatch at authorize | stays `approved` | `approval_stale` returned; nothing executed |
 | `approved` | a resuming runtime attempts the call | stays `approved` | refused; only the gateway may execute |
@@ -626,7 +672,7 @@ agent, the tool, the resource pattern, an optional argument constraint (for exam
 
 `invalidated`: when a tool version changes its input schema or the resource pattern can match new
 resource types, all managed grants on it become invalid and must be re-requested. A managed grant
-lowers `confirm` to `allow` only for calls whose arguments satisfy its constraint. Every use is
+can satisfy ordinary `confirm` (§5.9.1) only for calls whose arguments satisfy its constraint. Every use is
 audited with the `grant_id`. The grants page lists all active managed grants with last use, and
 each has a revoke button. Managed grants of a revoked principal are revoked by 5.7.1.
 
@@ -668,12 +714,14 @@ keys only. Restoring needs KMS access, which is a separate permission documented
 ### 5.11.3 Materialisation
 
 Tool credentials cross into Z2 only through `POST /internal/v1/credentials:materialize`. The call
-requires current read authorization plus a turn token (ordinary read) or `probe_id` (out-of-turn
+requires current read authorization plus a scoped turn, job or exchanged user token (ordinary read) or `probe_id` (out-of-turn
 reconciliation), or a winning online dispatch claim using the mutation grant for writes (§4.14).
 For a credentialed request it returns an access token for one
 upstream call, plus the upstream's own expiry. The MCP gateway does not cache it beyond that call.
-Refresh is done by the hub. A refresh failure marks the connection `reauthorization_required` and
-the user sees "Reconnect" on the connections screen ([09-registry-skills-mcp.md](09-registry-skills-mcp.md)).
+The hub serializes refresh by connection and fences rotated versions as in §5.6.1. Confirmed
+current `invalid_grant` requires reconnect (`reauthorization_required`). On transient 5xx return
+`upstream_error` without disconnecting or issuing credentials; block uncertain rotation until
+reconciled. Never retry an effect to repair authentication.
 
 ### 5.11.4 Logs and audit masking
 
@@ -691,8 +739,14 @@ The audit stream is an append-only table in the hub database. Its fields follow
 `actor`, `on_behalf_of`, `action`, `resource`, `decision`, `rule_id`, `chain_id`, `parent_call_id`,
 `call_id`, `operation_key`, `params_hash`, `grant_id`, `approval_id`, `idp_check` and `hub_epoch`.
 Each row also carries `prev_hash`, the SHA-256 of the previous row in its partition, which forms a
-hash chain. The hub's database role has `INSERT` and `SELECT` only. Retention is a setting
+hash chain. Serialize appends by partition with a transaction advisory lock through commit; read the committed head after locking, never order by UUID. The hub's database role has `INSERT` and `SELECT` only. Retention is a setting
 (`audit.retention`), not a promise.
+
+Before a protected decision durably append a masked attempt with correlation ID. Commit success
+and its audit together (§5.9.4); after rollback or denial append a distinct failure in a fresh
+transaction. Reconcile unmatched attempts against committed evidence after crash, leaving unknown
+explicit. Audit outage blocks protected admission, not Stop or revocation (§5.7.1 deny journal).
+Never log a rolled-back grant as issued.
 
 Events that must be written (non-exhaustive minimum): every `Authorizer` decision including
 denials; every approval transition; every grant transition; every `IdpStatus` call made for a
@@ -702,7 +756,7 @@ close; every vault rewrap and key rotation; every change of roles or group mappi
 Break-glass: an auditor requests `audit.break_glass` or `memory.read_foreign` with a reason, a
 subject and a duration (max 2 h). A break-glass approver who is not the requester approves. The
 session `bg_…` is visible to the subject. The subject is notified at open, unless the request is
-marked `legal_hold` by two approvers; legal holds are listed for platform admins. Every query in
+marked `legal_hold` by two distinct non-requesting break-glass approvers; legal holds are listed for platform admins. Every query in
 the session is audited with the reason. Break-glass never reveals vault contents.
 
 ![Audit](mockups/19-audit.png)
@@ -731,10 +785,10 @@ States:
 
 | Failure | Detection | Behaviour | Operator action |
 |---|---|---|---|
-| IdP unreachable | `IdpStatus` timeout, `health()` | interactive sessions continue until the absolute limit without bypassing protected reads; background deferred (5.6.3); new logins fail | restore IdP; deferred runs drain automatically |
+| IdP unreachable | `IdpStatus` timeout, `health()` | browser shell only after §5.5.1 freshness expires; background deferred (5.6.3); new logins fail | restore IdP; deferred runs drain automatically |
 | `IdpStatus` misconfigured after upgrade | postflight, `misconfigured` | background disabled; banner | fix values, rerun postflight |
 | KMS unreachable | vault unwrap errors | new tool calls needing credentials fail with `credential_unavailable`; reads of cached access tokens do not exist by design | restore KMS; no data loss |
-| Signing key compromised | operator decision | rotate with `kumoren keys rotate --revoke-old`; all turn tokens invalid at once; turns get `token_expired` and re-fetch | investigate audit by key id |
+| Signing key compromised | operator decision | rotate with `kumoren keys rotate --revoke-old`; block all tokens of that key online immediately; reissue only per §5.4.4 | investigate audit by key id |
 | Mattermost action secret leaked | operator decision | rotate secret; cards answered from Mattermost fail until the adapter reloads (≤ 1 min) | rotate in vault |
 | Two channels answer at once | CAS on the approval row | one wins; the other gets `approval_already_answered` | none |
 | Hub failover during an answer | epoch check | the answer either committed before the epoch change or returns `stale_epoch` and the client retries with the same `Idempotency-Key` | none |
@@ -800,6 +854,15 @@ States:
     and Mattermost with expiry, stale versions, altered hash, wrong scope and a revoked approver.
     Only one valid decision can commit; invalid inputs produce no grant or dispatch. Exercise
     both schedule variants, rollback and occurrence replay under WS-02 and WS-03 (§19).
+22. Run a 15-minute turn through multiple rotations; lose a refresh ACK and reject the old JWT.
+    Revoke during a job with a valid token and disconnected poll: no further reads, sends or spend.
+    Block IdP beyond browser freshness: no model request, old result or write. Reject status-only adapters.
+23. Race two starts with rotating refresh, then lose a rotation reply: no false principal revoke,
+    stale reuse or unchecked start. Remove a group between fetch and answer: no grant or dispatch.
+24. Try managed and session grants against tainted writes and spent once: fresh card required.
+    Exercise delegated service approval, MM-only session expiry, unlink and group loss. Fail
+    `Oban.insert` during concurrent answers: no phantom success, durable attempt and failure,
+    one verifiable chain. A second signature from the same legal-hold approver fails.
 
 ## 5.15 Decision records
 

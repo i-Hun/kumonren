@@ -69,19 +69,19 @@
           <tr><td><b>Analyst</b><div class="note mono" style="margin-top:2px">sess_atlas_analyst_01</div></td><td>Analyst</td><td><span class="badge b-ok">running</span></td><td>Snapshots 41 / 42</td><td>Ana 10:18 · $0.07</td><td class="mono">job_5c1a · wt_atlas_analyst</td></tr>
           <tr><td><b>Reviewer</b><div class="note mono" style="margin-top:2px">sess_atlas_reviewer_01</div></td><td>Reviewer</td><td><span class="badge b-ok">running</span></td><td>Baseline v4 · approved</td><td>Ana 10:19 · $0.03</td><td class="mono">job_5c1b · wt_atlas_reviewer</td></tr>
         </table>
-        <div class="note">Independent launches; budgets $0.50 / $0.20, costs $0.07 / $0.03; audited. Reviewer got no Planner card or Analyst thread.</div>
+        <div class="note">Independent launches · Analyst claim_18 only; budgets $0.50 / $0.20, costs $0.07 / $0.03; audited. Reviewer got no Planner card or Analyst thread.</div>
       </div>
       <div class="card">
-        <div class="row"><h2>Analyst session</h2><span class="badge b-info">remote sandbox</span></div>
+        <div class="row"><h2>Analyst session</h2><span class="badge b-info">managed sandbox</span></div>
         <div class="kv">
           <div>Diff</div><div>read-only · 4 files · <span class="diff"><ins>+128</ins> <del>−42</del></span></div>
           <div>Outputs</div><div class="inline"><span class="chip mono">atlas_brief.md</span><span class="chip mono">recall_table.csv</span><span class="chip mono">drift_chart.png</span><span class="chip mono">browser_capture.png</span><span class="chip mono">atlas_report.ipynb</span></div>
         </div>
         <div class="tool">
-          <div class="row"><span><b>Read-only command log</b></span><span class="badge b-ok">read-only sandbox</span></div>
+          <div class="row"><span><b>Read-only command log</b></span><span class="badge b-ok">isolated compute job</span></div>
           <div class="mono">10:18 pytest -q tests/recall → 18 passed · exit 0</div>
           <div class="mono">10:19 git diff --stat → 4 files · exit 0</div>
-          <div class="mono">/work only · secrets redacted · network blocked</div>
+          <div class="mono">job_5c1a worktree · secrets redacted · network blocked</div>
         </div>
         <div class="inline" style="margin-top:8px">
           <a class="btn sm" href="#">Observe</a>
@@ -89,7 +89,7 @@
           <a class="btn sm danger" href="#">Stop</a>
           <a class="btn sm" href="#">Open read-only diff</a>
         </div>
-        <div class="note">Stop affects this session only. v1: remote sandbox only; local execution and third-party agents are later. The log is a fixed read-only command set; there is no interactive shell, and pytest/git diff are allowlisted read commands. If terminal is unavailable: <span class="mono">terminal_unavailable</span>; no fallback.</div>
+        <div class="note">Stop affects this session only. Stop blocks resume, not settlement. Only the viewer is read-only: pytest executes project code in isolated job storage. No browser shell or workstation execution. If terminal is unavailable: <span class="mono">terminal_unavailable</span>; no fallback.</div>
       </div>
     </div>
     <div class="stack">
@@ -109,7 +109,7 @@
           <tr><td class="mono">exp_45</td><td>Denominator mismatch</td><td><span class="badge b-warn">finding</span></td></tr>
           <tr><td class="mono">exp_44</td><td>Atlas · hybrid recall</td><td><span class="badge b-info">running</span></td></tr>
         </table>
-        <div class="note">Reviewer found the mismatch after Ana asked it to check the handoff.</div>
+        <div class="note">10:23 Ana separately authorized Reviewer to check v3. 10:24 Reviewer reported the mismatch.</div>
       </div>
       <div class="card">
         <div class="row"><h2>Team board · preview</h2><span class="badge">private by default</span></div>
@@ -120,7 +120,7 @@
         <div class="inline" style="margin-top:8px">
           <a class="btn sm" href="09-board.html">Preview sanitized item</a>
         </div>
-        <div class="note">Private by default; preview creates no item. Publish needs its own approval.</div>
+        <div class="note">Preview creates nothing. Separate approval → new item with owner Ana and reviewer Chen; no private link or launch.</div>
       </div>
     </div>
   </div>
@@ -129,16 +129,16 @@
     <div class="grid g4">
       <div><div class="note">1 · Private lesson</div><b>Ana · u:ana</b></div>
       <div><div class="note">2 · Sanitized candidate</div><b class="mono">atlas-recall-pack 0.4.2-rc</b></div>
-      <div><div class="note">3 · Review · eval · version</div><b>47/50 · 0.4.2</b></div>
-      <div><div class="note">4 · Team access</div><b>ml-platform · 2 agents</b></div>
+      <div><div class="note">3 · Steward content review · eval</div><b>47/50 · 0.4.2</b></div>
+      <div><div class="note">4 · Admin promotes signed digest</div><b>ml-platform · 2 agents</b></div>
     </div>
   </div>
   <div class="state-strip">
     <div class="card"><b>Loading</b>Opening project Atlas · restoring sessions…</div>
     <div class="card"><b>Empty</b>No projects yet — create one and launch the first session.</div>
-    <div class="card"><b>Denied</b><a href="states/observer.html">Observer attempts Stop</a> · 403, session unchanged.</div>
+    <div class="card"><b>Denied</b><a href="states/observer.html">Observer attempts Stop</a> · 403 · no details.</div>
     <div class="card"><b>Error</b>Launch failed — no job was scheduled; nothing started.</div>
-    <div class="card"><b>Recovery</b>Analyst restarted from its worktree; Reviewer kept the approved handoff.</div>
+    <div class="card"><b>Recovery</b>After fresh checks, Analyst used a clean job worktree. Reviewer lost source access: handoff hidden, no replay.</div>
   </div>
 </main>
 </div>

@@ -1,4 +1,4 @@
-# ADR-0010: Frontend: Lustre (Gleam), React only as an exit
+# ADR-0010: Frontend: Lustre (historical, superseded)
 
 Status: historical proposal only. Superseded by [ADR-0018](0018-hub-and-ui-elixir-liveview.md) and then [ADR-0036](0036-web-ui-vue-nuxt-pinia.md): the UI is a separate Vue 3/Nuxt/Pinia SPA.
 Earlier: proposed (December 2026); revised 20 December 2026 (was: TypeScript + React).
@@ -24,12 +24,12 @@ plausible for a small team.
 ## Rejected
 - TypeScript + React (previous decision): richest component ecosystem, but a
   second language, toolchain and API-type generation for a three-person team.
-  It remains the exit if the first two dense admin or observability screens
+  It was the proposed exit if the first two dense admin or observability screens
   cost more than about twice their estimate in Lustre.
 - HTMX: weak for rich client state and streaming views.
 - SvelteKit: a second language with a smaller contributor pool than React.
 
-## Consequences
+## Consequences of the superseded proposal
 - One language for hub, runner and UI; API types are shared, not generated.
 - Smaller pool of ready-made UI components; tables, forms and layout primitives
   are built in-house once.

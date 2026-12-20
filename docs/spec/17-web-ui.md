@@ -218,7 +218,11 @@ Wisp/Mist. The UI uses streaming Fetch to send headers and inspect status codes.
 Each SSE `data` payload carries one JSON envelope projecting [chapter 4 events](04-planes-and-contracts.md#47-event-schema)
 or a control message. A bounded subscription header (`Kumoren-Topics`, a JSON map of
 ASCII topic names to integer `after_seq` cursors) avoids credentials or content in URLs.
-The server rejects malformed, duplicate or oversized subscriptions before streaming.
+Before streaming reject malformed or duplicate entries, more than 32 topics or a header
+above 8 KiB (400). Admit at most 8 live streams per web session across the serving pods;
+atomically acquire a slot before opening and release on close. Reclaim dead connections
+under [§4.11.2](04-planes-and-contracts.md#4112-leadership); never evict another tab to admit a ninth.
+Return `rate_limited` (429) before allocating a stream queue when full.
 Changing the topic set replaces the stream with current per-topic cursors; ignore
 late frames from the old connection. A single `Last-Event-ID` cannot cover this map.
 
@@ -257,32 +261,31 @@ explicit refresh; never infer action success from reconnect or replay a mutation
 | `task:{task_id}`, `chain:{chain_id}`, `page:{page_id}` | changes of one object, presence of viewers | object endpoints |
 | `registry`, `admin` | registry labels, install checks, rollout progress (admin roles only) | list endpoints |
 
-Every message on every topic has the envelope `{"topic", "seq", "type", "ts", "data"}`. `seq` is
-monotonic per topic. For `turn:{id}` it is the turn event `seq` of chapter 4; for other topics it is
-the id of the row in the hub event outbox that produced it.
+Data envelopes carry `{"topic", "seq", "type", "ts", "data"}`. Use the durable turn sequence
+of [§4.7](04-planes-and-contracts.md#47-event-schema) and the commit-ordered topic cursors of
+[§4.11.3](04-planes-and-contracts.md#4113-notifications-are-hints), never a SQL sequence,
+actor-local counter, job line number or maximum outbox ID.
 
-Resume protocol:
-
-1. The UI loads the object through HTTP. Every snapshot response carries `as_of_seq` for the topics
-   it covers.
-2. The UI opens the stream with `after_seq = as_of_seq` for each topic.
-3. The hub replays events with `seq > after_seq` from its buffer and then streams live events. The
-   buffer is the turn event store for `turn:` topics (tokens are kept in the session actor for the
-   life of the turn and coalesced into the message at `final`, chapter 4), the job log store for
-   `job:` topics, and the event outbox (retention 15 minutes or 10,000 events per topic, whichever
-   is larger) for the rest.
-4. If `after_seq` is older than the buffer, the topic control event is `{"status": "resync_required"}`. The
-   UI refetches the snapshot (step 1) and resubscribes with the new `as_of_seq`. It never tries to
-   patch a gap.
-5. The UI drops any event with `seq ≤` the last applied `seq` of the topic, so a replay that
-   overlaps live events is harmless.
+1. Read the authorized HTTP projection and its per-topic `as_of_seq` together from one
+   consistent snapshot. Replace matching local data and cursor together. Reject replies for
+   superseded subscriptions, sessions or older snapshots.
+2. Subscribe with `after_seq = as_of_seq` for each topic. On reconnect first revalidate
+   access; reuse a cursor only with its matching projection, otherwise repeat step 1.
+3. Replay committed events above that prefix and join live delivery without gaps (§4.11.3).
+   A coalesced frame preserves ordered envelopes, not just the last cursor. Turn takeover
+   continues the same durable sequence; the actor cache is disposable.
+4. On invalid cursor, retention gap, compaction, `lagged` or `resync_required`, stop applying
+   that topic and repeat step 1. Never skip to a suggested next sequence or patch a gap.
+5. Drop duplicates at or below the applied cursor. Advance only after processing the next
+   contiguous event; if the hub cannot expose a contiguous authorized projection, invalidate
+   and resync instead of exposing hidden events or waiting for their payloads.
 
 ### 17.5.4 Reconnect without re-sending an approval
 
 An approval card is a durable row; an approval answer is an HTTP request; the stream only reports
 state. The UI therefore guarantees:
 
-- On reconnect, the UI rejoins every topic with its last applied `seq`, refetches
+- On reconnect, the UI restores topics per §17.5.3 and refetches
   `GET /api/v1/approvals?state=pending` and the state of any approval for which it has an answer in
   flight. It never resends an answer as part of reconnect.
 - If an answer request ended with a network error (outcome unknown), the card shows "checking…" and
@@ -297,10 +300,9 @@ state. The UI therefore guarantees:
   hub's first-valid-write rule and `request_version` binding still make a duplicate decision
   impossible.
 - The UI never shows an approval as answered before the hub confirmed it (17.8).
-- A turn snapshot over HTTP returns `partial_text` and the last applied `seq` from the durable
-  actor buffer. After a disconnect the UI renders that snapshot before resuming the stream; it
-  never drops the middle of an answer until `final`. Test a disconnect at token 1,000 and reconnect:
-  the full prefix is present exactly once.
+- A turn snapshot includes the committed `partial_text` by message and matching `as_of_seq`;
+  replace rather than append the prefix, and use the stored messages after `final`. Never
+  promote an interrupted prefix to a completed answer.
 - Permission to reconcile an outcome and permission to display it are independent. A Hub probe
   does not grant the browser access to the answer or evidence. A read grant cannot authorize a
   probe or retry. If visibility expires, discard the old card and ignore late replies and events.
@@ -347,12 +349,24 @@ a hub session cookie.
 | Cookie | `__Host-kumoren_session`: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, no `Domain`; value is an opaque session id, server-side session row in PostgreSQL |
 | CSRF | `GET /api/v1/session` returns a `csrf_token` bound to the session; the UI keeps it in the Pinia session store (memory only) and sends it as `x-csrf-token` on mutations and on the SSE fetch |
 | Tokens | IdP access, refresh and ID tokens stay in the hub; nothing token-like is written to `localStorage`, `sessionStorage`, IndexedDB or a readable cookie |
-| Lifetime | as [chapter 5](05-identity-and-security.md#551-web-and-messenger-sessions): idle 30 minutes, absolute `session.absoluteHours` (default 10), silent IdP refresh by the hub every `session.refreshMinutes` (default 15) |
+| Lifetime | [§5.5](05-identity-and-security.md#55-sessions-and-group-changes) governs expiry and freshness; display hub deadlines, never extend access locally |
 | Expiry | a request returns `401 session_expired`; the stream closes with the same reason |
-| Re-authentication | the UI opens `/auth/login?mode=popup` in a popup; on success the popup posts a same-origin message and closes; the UI refetches the session and the CSRF token and continues; unsent input and open dialogs stay in memory. If popups are blocked, the UI does a full redirect with `return_to` and warns that unsent input will be lost |
-| Step-up | actions marked `step_up` in the permission list (break-glass in audit, creating an `always` grant, admin restore) require an `auth_time` younger than 5 minutes; the hub returns `reauth_required` and the UI runs the popup with `prompt=login` |
+| Re-authentication | on expiry freeze the view, close streams and hide unsent input in memory only. Use the one-time flow below. If the popup is blocked, offer a full redirect with a validated `return_to` and warn that input will be lost |
+| Step-up | for permissions marked `step_up` (break-glass, `always`, admin restore), the hub evaluates IdP `auth_time` against its freshness policy, not popup completion time. Missing or stale proof: `reauth_required`; repeat the flow with `prompt=login`, then recheck |
 | Sign-out | `POST /auth/logout` (CSRF) ends the session in the hub and, if the IdP supports it, at the IdP; the UI clears all stores |
 | Revocation | role or group changes and revocation arrive as `session.changed` on `user:{id}` (17.5.2); the UI refetches the session and removes cached data the person may no longer see |
+
+**One-time return through the hub.** The initiating tab keeps a random challenge in memory.
+Bind its digest to the hub login transaction, prior session generation, principal `(iss, sub)`
+and purpose before redirecting the popup to the IdP. On a validated OIDC callback the hub
+rotates the session and records the resulting generation against that transaction. Do not rely
+on `window.opener`, `postMessage`, popup closure or focus as proof. On explicit Continue,
+confirm the challenge once through the hub under the new cookie (CSRF-protected POST, no
+secrets in URLs). Require the exact generation, principal, purpose and unused transaction;
+reject expired, revoked, superseded or replayed bindings. Refresh session, CSRF and resource
+permissions before restoring only the same user's authorized draft. On mismatch or failure
+clear all old state; a different principal starts empty. Never submit a pending action on
+return; reload its status and deadline before accepting a new click.
 
 `SameSite=Lax` (not `Strict`) is required because the IdP redirect back to `/auth/callback` is a
 top-level cross-site navigation. Mutations are protected by the CSRF token and by `Lax` together;
@@ -399,7 +413,8 @@ Rules:
 5. Nothing from the stores is persisted across a page load, except `ui` preferences in
    `localStorage` (layout only; no content, no identifiers of other people).
 6. Money and token amounts are displayed exactly as returned (decimal strings from the hub), never
-   recalculated in the browser.
+   recalculated in the browser. Person, agent and team views are projections of the same
+   [root reservation and sublimits](10-models-and-compute.md#107-reservation-and-settlement), not additive charges.
 
 ## 17.9 Accessibility
 
@@ -465,7 +480,8 @@ Required end-to-end scenarios (also part of [chapter 16](16-acceptance-and-relea
 5. Tables and diff: a 500-row agents table filters and sorts within budget; a 2,000-line diff opens
    and scrolls within budget.
 6. Session: idle expiry triggers popup re-authentication without losing a typed draft; revocation
-   closes topics and clears cached data.
+   closes topics and clears cached data. Cross an external IdP with COOP on, repeat for step-up;
+   replay the callback and switch principal in another tab: no draft, decision or old response crosses accounts.
 7. Version window: a UI older than `min_ui_version` shows the reload dialog.
 8. As operator follow Home → Schedules → Daily comparison → Compare runs → Atlas and return
    via the same IDs (23 → 12 → 22 → 24 and back). Assert no launch. As a read-only observer
@@ -475,7 +491,19 @@ Required end-to-end scenarios (also part of [chapter 16](16-acceptance-and-relea
    per [WS-01–03 and WS-08](19-workspace.md); the [observer fixture](mockups/states/observer.html)
    illustrates denial only and does not exercise the Authorizer.
 9. Under the served policy attempt an unhashed inline script. Observe `securitypolicyviolation`
-   with disposition `enforce`, no execution and no report request or audit entry.
+   with disposition `enforce`, no execution and no report request or audit entry. Roll UI R back
+   to R−1 on hub R in both modes: correct bootstrap runs; a swapped manifest fails readiness.
+10. Fail over after token 1,000: prefix appears once. Hold outbox ID 100 open while 105
+    commits; reconnect between commits. Both changes appear once in commit order, including
+    the later commit with smaller ID. Reject a ninth stream and a 33rd topic without disturbing
+    admitted tabs; release one slot and reconnect.
+11. Compare both permitted renders of `apr_9c1e` v2 against one hub payload (exact SQL,
+    scope, digest, deadline and `opk_42`); changing the predicate invalidates both. Expire
+    the card during a managed request: no write. `web_only` exposes no messenger decision.
+12. On [09/10](mockups/09-board.html) compare distinct assignee counts with filtered export.
+    Block on two predecessors, finish one: no Start. Try agent acceptance, revoke B before
+    return and restore Atlas offline: no acceptance, private data or launch. Repeat with a
+    human assignee and manual submission ([§7.6](07-team-agents-and-tasks.md#76-task-workspace-board)).
 
 ## 17.12 Security of rendered content
 
@@ -501,7 +529,11 @@ frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none';
 
 - No `'unsafe-eval'`: templates are compiled at build time and the runtime-only Vue build is used.
 - Inline scripts that Nuxt emits for SPA mode (configuration, colour-mode bootstrap) are hashed at
-  build time; the build writes the list of hashes to `csp-hashes.json`, which the hub reads.
+  build time. The pinned UI image contains `csp-hashes.json`, the exact index and its hashed
+  assets. Both servers verify the manifest against those inline bytes before readiness and
+  serve the matching policy and index atomically. Missing or mismatched files fail closed.
+  Never union release hashes or relax the policy on rollback. Keep referenced immutable
+  assets reachable through the compatibility window; revalidate the index on navigation.
 - `style-src 'unsafe-inline'` is accepted because Vue style bindings and Nuxt UI set inline style
   attributes; it does not allow script execution.
 - No CSP report collection in v1: no `report-uri`, `report-to`, reporting endpoint or audit
@@ -511,7 +543,7 @@ frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none';
   is switched on after the compatibility of the pinned Vue and Nuxt UI versions is proven by the
   test suite.
 - Other headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`,
-  `Cross-Origin-Opener-Policy: same-origin` (the re-auth popup is same-origin),
+  `Cross-Origin-Opener-Policy: same-origin`,
   `Permissions-Policy` denying camera, microphone and geolocation.
 - No third-party origins at runtime: fonts and icons are bundled; Nuxt UI icon sets are included
   at build time, not fetched from an icon CDN.
@@ -533,10 +565,11 @@ frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none';
 
 | Failure | Detection | Behaviour |
 |---|---|---|
+| Stream slots exhausted | `429 rate_limited` before SSE opens | keep other tabs live; show wait and offer manual reconnect after the delay |
 | SSE buffered or blocked by a proxy | no opening event or missing heartbeats | reconnect within the attempt limit, then banner, HTTP snapshots and manual refresh |
 | Hub failover (new leader) | stream closes, `hub_not_leader` or `stale_epoch` on HTTP | reconnect with backoff to the new leader; topics resync by cursor; in-flight mutations follow `error.retry` |
 | Event buffer overrun | `resync_required` or `lagged` | refetch snapshot, rejoin |
-| Session expired mid-action | `401 session_expired` | popup re-auth; the pending mutation is resent only by an explicit click with the same key, never automatically for approvals |
+| Session expired mid-action | `401 session_expired` | popup re-auth; recheck intent and authority per §17.6; no automatic resend |
 | UI too old | `min_ui_version` | blocking reload dialog |
 | Malicious content in output | sanitisation, CSP | content rendered inert; the browser blocks violations locally without sending reports |
 | Large log or table | volume targets | virtualisation and server paging |
@@ -551,14 +584,14 @@ frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none';
 5. A search of the built bundle and the browser storage after a full journey finds no IdP token, no
    turn token and no session id outside the `HttpOnly` cookie.
 6. Every mutating request without a valid `x-csrf-token` is rejected with 403.
-7. End-to-end scenarios 1–9 of 17.11 pass; scenario 2 shows one accepted answer per card in audit, including distinct cards for authorized retries.
+7. End-to-end scenarios 1–12 of 17.11 pass; scenario 2 shows one accepted answer per card in audit, including distinct cards for authorized retries.
 8. Volume targets of 17.5.5 are met in the nightly volume run.
 9. axe-core reports no level A or AA violation on any screen state.
 10. The sanitisation corpus produces no executable markup; CSP has no `'unsafe-eval'` and no
     `'unsafe-inline'` in `script-src`.
 11. No component code in the UI applies an optimistic update to the controls listed in 17.8 rule 1
     (lint rule plus review checklist).
-12. The UI makes no request to any origin other than its own (verified by Playwright request log).
+12. Playwright records only same-origin API and asset requests. Verify the separate top-level OIDC navigation to the configured IdP; never send it application data.
 
 ## 17.16 Decision records
 

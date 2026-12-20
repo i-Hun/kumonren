@@ -8,7 +8,7 @@ Umbrella Helm chart plus preflight. `kumoren install` is a mode of the hub
 image (`docker run … kumoren preflight|install` or a Helm pre-install hook),
 not a separate Go binary. The hub reconciles the Kubernetes objects it manages
 (agent pods, compute jobs and, later, interactive sessions) through a namespace-scoped
-Role (pods, jobs, secrets, configmaps, services); compute may live in a second
+Role (exact verbs in §11.10, including scoped `get` on `pods/log`); compute may live in a second
 namespace with its own Role. No CRDs and no ClusterRole in the core. Cluster
 admin is involved once (namespace, service account, Role, quota).
 
