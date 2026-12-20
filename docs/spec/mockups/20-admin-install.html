@@ -43,17 +43,17 @@
         <tr><td>S3 bucket</td><td><span class="badge b-ok">✓</span></td><td class="mono">s3://example-co-kumoren · write ok</td></tr>
         <tr><td>PostgreSQL</td><td><span class="badge b-ok">✓</span></td><td class="mono">16.3 · pgvector 0.7.0</td></tr>
         <tr><td>Model endpoint</td><td><span class="badge b-ok">✓</span></td><td class="mono">internal-vllm · 1.2 s probe</td></tr>
-        <tr><td>CA bundle</td><td><span class="badge b-err">✗</span></td><td>corporate CA missing from agent pod trust store — add <span class="mono">corp-ca</span> to <span class="mono">caBundle</span> and re-run preflight</td></tr>
+        <tr><td>CA bundle</td><td><span class="badge b-err">✗</span></td><td>corporate CA missing from preflight trust store — add <span class="mono">corp-ca</span> to <span class="mono">caBundle</span> and re-run preflight</td></tr>
       </table>
       <div class="note">Fix hint: <span class="mono">kumoren preflight --ca-bundle /etc/ssl/corp-ca.pem</span></div>
     </div>
     <div class="card">
-      <div class="row"><h2>Postflight · in-cluster</h2><span class="badge b-ok">2 passed · 1 skipped</span></div>
+      <div class="row"><h2>Last installed release · postflight</h2><span class="badge b-ok">2 passed · 1 N/A</span></div>
       <table>
         <tr><th>Check</th><th>Result</th><th>Detail</th></tr>
         <tr><td>Probe PVC on StorageClass <span class="mono">fast-ssd</span></td><td><span class="badge b-ok">✓</span></td><td>1 GiB read/write · 0.9 s</td></tr>
         <tr><td>Probe pod RuntimeClass <span class="mono">gvisor</span></td><td><span class="badge b-ok">✓</span></td><td>started · sandbox syscall test ok</td></tr>
-        <tr><td>Bundled Keycloak</td><td><span class="badge">skipped</span></td><td>customer IdP in use</td></tr>
+        <tr><td>Bundled Keycloak</td><td><span class="badge">not_applicable</span></td><td>customer IdP in use</td></tr>
       </table>
       <h3>Dependency readiness</h3>
       <div class="kv">
@@ -97,8 +97,8 @@
   <div class="state-strip">
     <div class="card"><b>Loading</b>Running postflight probes against the namespace…</div>
     <div class="card"><b>Empty</b>Install not started — run preflight to see checks.</div>
-    <div class="card"><b>Denied</b>403 — preflight needs cluster admin rights on the namespace.</div>
-    <div class="card"><b>Error</b>CA bundle check failed; install paused before creating any pod.</div>
+    <div class="card"><b>Denied</b>403 — missing create jobs.batch in namespace kumoren. Check the installer RoleBinding.</div>
+    <div class="card"><b>Error</b>CA bundle check failed; install paused before creating release workloads.</div>
     <div class="card"><b>Recovery</b>CA added at 09:58 and preflight passed; install resumed from the same step.</div>
   </div>
 </main>

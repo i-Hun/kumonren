@@ -81,11 +81,12 @@ tag set, the steward or the restore drop list. Those are own, no reference.
    the proposal's state change, or nothing (`precondition_failed`, then `rebase_needed`). The
    steward's own proposals are decided by the team admin instead of the steward, so there is still
    one approval. Without a steward, publish returns `steward_unassigned`.
-9. **Explicit ACL widening.** Publishing widens readers from the source ACL to the team. This needs
-   `acl_widening_confirmed`. It is refused with `acl_widening_denied` for `src:`, `group:` or other
-   team tags that not all members satisfy, and for `pii`. The steward may publish a rewritten value
-   without the protected content instead. The published item carries the team's tags, not the
-   proposer's private tags.
+9. **Consent is not declassification.** [Publication](../spec/08-memory-and-knowledge.md) may
+   release only the proposer's own container restrictions with explicit consent and
+   `acl_widening_confirmed`. Preserve versioned provenance and inherited `src:` and `group:` tags
+   on every team version. Reject prohibited inputs (`acl_widening_denied`). Every read, including
+   search, recall and restore, must verify live rights on all sources; missing evidence denies.
+   Rewrites inherit restrictions unless independently sourced and reviewed as new proposals.
 10. **Rejected means never recalled.** Proposals live only in hub tables. Rejected, withdrawn and
     expired proposals never reach Hindsight or any recall.
 11. **Stated limit.** What a human has already read or copied out of Kumoren cannot be revoked.
@@ -101,9 +102,8 @@ tag set, the steward or the restore drop list. Those are own, no reference.
 - **Two approvers (steward plus team admin) for every publish.** This is safer on paper, but the
   owner rejected it for v1: it doubles queue latency for small teams, and the version-bound publish
   and explicit widening carry the risk. The team admin still decides the steward's own proposals.
-- **Copy-on-promote: publish the proposer's item with its private tags.** The item would be
-  invisible to most of the team, which defeats publishing. The steward's publish of a value is the
-  explicit decision to widen.
+- **Team tag alone after publish.** This loses upstream restrictions as soon as group membership
+  or an object's permissions change.
 - **Recompute ACL only at write time.** This is cheaper, but a group change would never reach
   existing derived data, which is the second B04 failure.
 - **Strip protected content from compression summaries heuristically.** This cannot be verified.
@@ -133,7 +133,8 @@ tag set, the steward or the restore drop list. Those are own, no reference.
   from the proposal's sources. Repeated with a team agent: A's `ta:` context is never visible to B.
 - A publish against a changed target writes nothing and moves the proposal to `rebase_needed`.
 - A publish whose source ACL contains a `src:` tag that not every member satisfies is refused with
-  `acl_widening_denied`.
+  `acl_widening_denied`. Revoke after a successful publish and repeat with the connector down:
+  search, recall and restored copies must reveal nothing.
 - B04 group change after compression: a session that compressed group data, then the group is
   removed. The next recall, UI read and export of the person hide the derived summary and facts.
 - B04 group change after restore: the same session survives in a snapshot, and after the group is

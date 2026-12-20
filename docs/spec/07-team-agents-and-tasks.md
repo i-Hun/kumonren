@@ -187,7 +187,7 @@ target's profile allows.
 | Tools | set of (MCP server, tool, scope) and terminal mode | set intersection by server, tool and scope; approval mode takes the stricter of the two | tool removed from the hop |
 | Data rows | for every resource-bearing tool: the selector (projects, schemas, prefixes, row filters) | intersection of selectors; the MCP gateway enforces the narrowed selector on every call (the tool must declare a narrowable selector in its registry entry, [chapter 9](09-registry-skills-mcp.md)) | the tool is removed; if the target declares the tool as required, the call is denied with `narrowing_impossible` |
 | Memory | banks and operations (`read`, `retain`, `propose`) | intersection; the target additionally gets a fresh `ta:` scope keyed by (`target`, `chain_id`, original caller) and nothing else private | bank removed |
-| Answer audience | the set of principals who may see the answer | intersection of the parent's audience and the target's allowed audience; the answer travels only back up the chain | — (an empty audience means only the original caller) |
+| Answer audience | the set of principals who may see the answer | intersection of the parent's audience and the target's allowed audience; the answer travels only back up the chain | deny content delivery (`audience_exceeded`), including to the caller |
 
 Additional rules:
 
@@ -234,7 +234,7 @@ or one gets `target_busy`; neither waits without bound.
 | `required_tools` | tools without which the call must be denied rather than degraded | empty |
 | `max_cost_per_call` | budget ceiling of one call | 0.50 in the configured currency |
 | `queue_max`, `queue_wait` | 7.4.5 | 4, 30 s |
-| `answer_audience` | who may see answers produced by this agent | the caller only |
+| `answer_audience` | who may see answers produced by this agent | original caller only if omitted; explicit empty = nobody |
 
 The maximum depth and the ban on personal targets are not fields; they cannot be changed.
 
@@ -499,10 +499,12 @@ because identity, approvals and audit belong to the hub.
   the thread continue it. Each turn's principal is the author of the post that triggered it.
 - **Personal agents answer only in DM** and in the web UI; a mention of a personal agent in a
   channel is refused with an ephemeral explanation.
-- **Answer audience.** Before posting into a channel, the adapter checks that all current channel
-  members are within the turn's answer audience (team agent: team members by default; delegated
-  answers: 7.4.3). If not, it posts the answer as a DM to the author and a note in the thread
-  ("answer sent privately: audience"). Error reason `audience_exceeded` is recorded.
+- **Answer audience.** Resolve omitted settings before intersection, never afterwards. Bind the
+  result to the narrowest audience along the entire chain, including on return, storage and replay.
+  Recheck rights and actual recipients at delivery. Only post if every channel member is eligible;
+  otherwise DM only a verified, still eligible author. An empty intersection or unverifiable access
+  blocks text, previews, links and attachments everywhere, including web, thread and DM. Record
+  `audience_exceeded` without content. A delivery channel never grants access.
 - **Binding:** a team admin binds a channel to a team agent with
   `PUT /api/v1/teams/{team_id}/channel-bindings/{channel_id}`; bindings are part of the pilot
   inventory.
@@ -560,7 +562,7 @@ Slash commands: `/kumoren link`, `/kumoren agents`, `/kumoren ask <agent> <text>
 | Task run waits for an approval past its due date | due date passes | badge on the board; no automatic action |
 | Duplicate Mattermost event | same post id | dropped by unique key |
 | Mattermost action from an unlinked or wrong user | principal check | ephemeral denial; card unchanged |
-| Answer audience narrower than the channel | adapter check | answer goes to DM; note in the thread |
+| Answer audience narrower than the channel | adapter check | DM only if author still authorised; empty audience: no delivery |
 
 ## 7.10 Acceptance
 
@@ -601,7 +603,7 @@ Slash commands: `/kumoren link`, `/kumoren agents`, `/kumoren ask <agent> <text>
 
 Used: [ADR-0005](../adr/0005-access-layer-and-policy-engine.md) (`Authorizer`),
 [ADR-0006](../adr/0006-mcp-hub.md), [ADR-0017](../adr/0017-task-workspace.md),
-[ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) (conditional; UI part superseded by
+[ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) (accepted; UI part superseded by
 [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md)),
 [ADR-0022](../adr/0022-background-start-check-and-revocation.md) (chapter 5),
 [ADR-0024](../adr/0024-private-team-agent-state-single-steward.md) (chapter 8),

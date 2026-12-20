@@ -2,7 +2,7 @@
 
 Status: accepted (20 December 2026). Owner decision: "UI on Vue.js, Nuxt, Pinia". Supersedes the
 UI part of [ADR-0018](0018-hub-and-ui-elixir-liveview.md) (Phoenix LiveView); the backend part of
-ADR-0018 (Elixir, Phoenix, Ecto, Oban) is unchanged and stays conditional on its slice.
+ADR-0018 (Elixir, Phoenix, Ecto, Oban) is accepted.
 Specification: [chapter 17](../spec/17-web-ui.md). Supports the closure of review B14 (one
 approval card, first valid write wins) by keeping approval answers on the HTTP API only.
 
@@ -33,8 +33,8 @@ MIT; TypeScript 7.1.2, Apache-2.0; the `phoenix` JavaScript client 1.8.19, MIT; 
 - Delivery: static assets in a pinned `kumoren-ui` image; by default an init container of the hub
   pod copies them into a shared volume and the hub serves them (ADR-0037, so hub and UI release
   independently); optionally a separate static container behind the same ingress host. UI and hub always share one origin.
-- Contract: the hub public JSON API `/api/v1`. The hub generates its OpenAPI 3.1 document
-  (OpenApiSpex); the UI generates its types and client from it (openapi-typescript,
+- Contract: `kumoren-hub/contracts/openapi.yaml` alone defines `/api/v1`. Hub CI verifies
+  the generated JSON, served schema and digest; the UI pins that asset and generates types and client (openapi-typescript,
   openapi-fetch). No hand-written API types. Breaking changes inside v1 are blocked by `oasdiff`
   in hub CI. Hub R supports UI R and R−1; UI R works against hub R and R−1.
 - Live updates: **Phoenix Channels over WebSocket** (long-poll fallback) with one socket per tab,
@@ -86,7 +86,7 @@ MIT; TypeScript 7.1.2, Apache-2.0; the `phoenix` JavaScript client 1.8.19, MIT; 
 ## Verification
 - UI CI: `vue-tsc` strict, Vitest, generated types equal to the committed OpenAPI document, size
   budget, axe-core in Playwright.
-- Hub CI: OpenAPI document regenerated and committed; `oasdiff breaking` against the previous
+- Hub CI: verify JSON against YAML and test controller conformance; `oasdiff breaking` against the previous
   minor release passes.
 - Compatibility smoke: UI R × hub R, UI R × hub R−1, UI R−1 × hub R.
 - End-to-end: socket cut during a token stream and a pending approval; the stream resumes without

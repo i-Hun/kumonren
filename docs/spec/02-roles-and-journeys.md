@@ -568,7 +568,7 @@ chat and approval before the pilot ([chapter 16](16-acceptance-and-release.md)).
 
 Used: [ADR-0005](../adr/0005-access-layer-and-policy-engine.md),
 [ADR-0017](../adr/0017-task-workspace.md),
-[ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) (conditional; UI part superseded),
+[ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) (accepted; UI part superseded),
 [ADR-0019](../adr/0019-review-items-and-v1-guards.md),
 [ADR-0020](../adr/0020-memory-layer.md),
 [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md),

@@ -50,7 +50,7 @@ Three questions are separate and must not be mixed:
    and talks to the hub through its public API. Phoenix LiveView is cancelled for the UI. The hub
    stays Elixir/Phoenix. The UI part of [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) is superseded by
    [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md) (UI specified in [17-web-ui.md](17-web-ui.md)).
-   The part of ADR-0018 that stays conditional is the hub language.
+   The hub language is settled by ADR-0018.
 2. **Source topology**: which repositories exist and what each owns. This chapter decides it.
 3. **Release topology**: how versions of the parts combine into one installable Kumoren version.
    This chapter decides it too (18.6, 18.7).
@@ -247,7 +247,7 @@ Consequences:
 |---|---|---|---|---|---|
 | Runtime API | `kumoren-hub` | `kumoren-runtime` | `/v1`, header `Kumoren-Protocol: 1.minor`, schema in `kumoren-hub/contracts/runtime/` | additive within major ([04-planes-and-contracts.md](04-planes-and-contracts.md#410-versioning-and-compatibility)) | runtime CI runs its contract suite against hub R and R−1 images; hub CI runs the recorded runtime R and R−1 suites |
 | Gateway API | `kumoren-hub` | `kumoren-mcp` (agentgateway policies, LiteLLM hook) | `/internal/v1`, schema in `kumoren-hub/contracts/gateway/` | additive | gateway conformance against hub R and R−1 |
-| Public API | `kumoren-hub` | `kumoren-ui`, `kumoren-skills` CLI, company automation | OpenAPI 3.1 at `kumoren-hub/contracts/openapi.yaml`, published as a release asset | additive within v1; `Deprecation`/`Sunset` one release ahead | oasdiff breaking-change gate on every hub merge request |
+| Public API | `kumoren-hub` | `kumoren-ui`, `kumoren-skills` CLI, company automation | OpenAPI 3.1 at `kumoren-hub/contracts/openapi.yaml`, published as a release asset | additive within v1; no removal within v1; see 18.7.1 | oasdiff breaking-change gate on every hub merge request |
 | Job spec | `kumoren-hub` | executors (same repo), `kumoren-runtime` (submits through checkpoints) | JSON Schema `kumoren.dev/job/v1` | additive, strict at submit | runtime CI validates sample specs against the schema of hub R and R−1 |
 | Skill package format | `kumoren-hub` (validator at publish) | `kumoren-skills` CLI, `kumoren-runtime` (installer) | JSON Schema of the manifest + `SKILL.md` layout ([09-registry-skills-mcp.md](09-registry-skills-mcp.md#922-skill-payload)) | `formatVersion` integer, the hub accepts current and previous | CLI CI packs every reference skill and publishes to hub R and R−1 |
 | Chart values | `kumoren` | operators | `values.schema.json` | deprecated keys warn for one release, then fail preflight | chart CI renders old values files |
@@ -260,8 +260,11 @@ Consequences:
 - **Consumers at R** must work against hub R. They may use a feature added in R only if the hub
   advertised it in `features` (runtime) or `GET /api/v1/meta` → `features` (UI, CLI). This makes a
   consumer R safe against hub R−1 during a hub rollback.
-- **Removal** of anything in a contract needs two releases: deprecate in R, remove no earlier than
-  R+2. A major version bump (`/v2`) needs an ADR.
+- **Public API:** never remove or break a v1 operation or field within v1. Announce deprecation
+  with `Deprecation`; set `Sunset` only for an ADR-approved retirement. Serve v1 alongside v2
+  for at least R and R+1 starting with v2 launch and notice in R; retire v1 no earlier than R+2
+  and only after supported clients have migrated. [17.4](17-web-ui.md) defines asset verification.
+- Other versioned wire contracts require notice in R and a new major by ADR no earlier than R+2.
 - **Order of upgrade**: hub, then gateways, then UI, then runtime as pods wake. **Order of
   rollback**: the reverse, and only to a version allowed by the matrix.
 
@@ -468,7 +471,7 @@ Repositories are created by the owner. This chapter only defines them.
 - [ADR-0004](../adr/0004-state-in-postgres.md) — all state in one PostgreSQL (basis of 18.6).
 - [ADR-0013](../adr/0013-control-and-compute-planes.md) — executors stay hub modules.
 - [ADR-0016](../adr/0016-registry-in-hub-postgres.md) — registry in the hub (basis of 18.4).
-- [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) — hub in Elixir (conditional); UI part
+- [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) — hub in Elixir (accepted); UI part
   superseded by ADR-0036.
 - [ADR-0021](../adr/0021-fully-open-source.md) — licences.
 - [ADR-0025](../adr/0025-terminal-file-boundary.md), [ADR-0026](../adr/0026-hub-leadership-sessions-epoch.md),

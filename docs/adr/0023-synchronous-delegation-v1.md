@@ -39,6 +39,8 @@ reference.
 4. **Rights.** For hop *k*: R_k = U_now ∩ R_{k−1} ∩ T_k over four dimensions — tools with scopes
    (stricter approval mode wins), data rows (resource selectors enforced by the MCP gateway),
    memory banks and operations (plus a fresh `ta:` scope for the call), and the answer audience.
+   Omission defaults to the original caller before intersection. Empty means nobody, including
+   on return: no content or attachments in thread, web or DM. Verify recipients again at delivery.
    U_now is re-read at hop start and at every heartbeat. A team credential is used only through the
    narrowed selector; a tool that cannot be narrowed is removed, and if the target marks it
    required the call is denied with `narrowing_impossible`. Approvals inside a hop are addressed to

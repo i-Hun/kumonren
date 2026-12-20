@@ -61,7 +61,7 @@ the tests of 17.11.
 | Playwright | 1.66 | Apache-2.0 | Playwright — adopt — https://github.com/microsoft/playwright | end-to-end tests against a running hub |
 | axe-core with Playwright | 4.14 (`@axe-core/playwright`) | MPL-2.0 | axe-core — adopt — https://github.com/dequelabs/axe-core | automated accessibility checks in end-to-end tests (test-time only, not shipped) |
 | oasdiff | 1.46 | Apache-2.0 | oasdiff — adopt — https://github.com/oasdiff/oasdiff | breaking-change check of the OpenAPI document in CI (17.4) |
-| OpenApiSpex (hub side) | 3.22 | MPL-2.0 | OpenApiSpex — adopt — https://github.com/open-api-spex/open_api_spex | the hub generates its OpenAPI document from controller specifications |
+| OpenApiSpex (hub side) | 3.22 | MPL-2.0 | OpenApiSpex — adopt — https://github.com/open-api-spex/open_api_spex | controller checks against the canonical contract, not schema authorship |
 | WCAG 2.2 | — | W3C document licence | WCAG 2.2 — adopt — https://www.w3.org/TR/WCAG22/ | accessibility target, level AA |
 | Chat layout patterns (streaming, tool blocks, stop) | — | MIT | LibreChat — idea — https://github.com/LibreChat-AI/LibreChat | interaction ideas only, no code |
 | Screens, stores, event client, Markdown pipeline configuration, log view, approval card component | — | Apache-2.0 (ours) | own, no reference | everything specific to Kumoren |
@@ -125,15 +125,17 @@ error code and `trace_id` from the hub, never a blank page.
 
 ### 17.4.1 Single source
 
-The hub owns the contract. Its OpenAPI 3.1 document is generated from the Phoenix controller
-specifications by OpenApiSpex and served at `GET /api/v1/openapi.json`. The hub CI writes the same
-document to the hub repository (`openapi/hub-v1.json`) on every build; a pull request that changes
-an endpoint and not the committed document fails.
+The sole OpenAPI 3.1 source is `kumoren-hub/contracts/openapi.yaml`. Hub CI validates it,
+rejects duplicate keys and unresolved references, and emits a bundled JSON release asset.
+Record SHA-256 of canonical JSON (RFC 8785 after the same pinned bundling step) in the release
+manifest. CI compares normalized content and digest across YAML, asset and the running
+`GET /api/v1/openapi.json`; route and request/response tests check Phoenix against that contract.
+Neither controller annotations nor generated JSON are a second editable specification.
 
 `kumoren-ui` never writes API types by hand:
 
-1. The UI repository pins the hub document of the hub version it targets
-   (`contract/hub-v1.<minor>.json`).
+1. Pin the hub release asset and its digest from the compatibility matrix. Verify before
+   generation; an absent or mismatched digest fails CI.
 2. `openapi-typescript` generates `types/api.d.ts`; `openapi-fetch` provides the typed client.
    Generation runs in `postinstall` and in CI; CI fails if the generated file differs from the
    committed one.
@@ -163,18 +165,16 @@ error envelope, `traceparent` propagation. Additions for the browser:
 
 | Rule | Detail |
 |---|---|
-| API major | `/api/v1`; a new major is a new path, both served for one release |
-| Change inside v1 | additive only: new endpoints, new optional request fields, new response fields, new enum values that clients must tolerate; deprecations carry `Deprecation` and `Sunset` headers one release before removal ([chapter 4](04-planes-and-contracts.md#410-versioning-and-compatibility)) |
+| API major | `/api/v1`; v2 requires an ADR and at least two distribution releases of concurrent support |
+| Change inside v1 | additive only: new endpoints, new optional request fields, new response fields, new enum values that clients must tolerate; deprecations carry `Deprecation` and `Sunset` headers as specified in §18.7; no removal within v1 ([chapter 4](04-planes-and-contracts.md#410-versioning-and-compatibility)) |
 | Breaking-change gate | CI of the hub runs `oasdiff breaking` against the document of the previous minor release; any breaking change inside v1 fails the build |
-| Support window | hub release R serves UI releases R and R−1; UI release R works against hub releases R and R−1 |
+| Support window | R denotes a distribution release, not matching component versions. Test both UI and hub against their mapped R and R−1 peers |
 | UI tolerance | the UI ignores unknown fields and unknown event types; an unknown enum value renders as a neutral "unknown (value)" badge, never as an error |
 | Version handshake | `GET /api/v1/session` and the socket join reply return `hub_version` and `min_ui_version`. If the running UI is older than `min_ui_version`, the UI shows a blocking "Kumoren was updated — reload" dialog; unsent input is kept in memory until the reload. If the hub is newer but within the window, a non-blocking banner offers a reload |
-| Compatibility test | the UI CI runs the end-to-end smoke suite (17.11) against hub R and R−1 images; the hub CI runs the same suite with UI R−1 |
+| Compatibility test | the UI CI runs the end-to-end smoke suite (17.11) against hub R and R−1 images; the hub CI runs the same suite with UI R−1; test rollback in both directions and hide new actions when `/api/v1/meta` lacks the feature, including after reconnect |
 
 During a rolling upgrade a browser tab may run UI R−1 against hub R for hours; the window above is
-what makes that safe. When the bundle is served by the hub itself (17.13) the only mismatch is an
-open tab, so the window is rarely used, but the rule is the same for the separate-container
-delivery.
+what makes that safe. Independent UI rollback can also create this mismatch in either delivery mode.
 
 ## 17.5 Event stream
 
@@ -464,7 +464,7 @@ require-trusted-types-for 'script'
 | Same origin | required in both modes: cookie, CSRF and CSP assume UI and hub share one origin. A UI on another origin is not supported |
 | Size budget | initial JavaScript ≤ 350 KB gzip; CodeMirror and the merge view load only on screens that need them; CI fails if the budget is exceeded |
 | Offline install | the bundle needs no network at runtime; it is part of the image set mirrored for offline installs ([chapter 12](12-installation.md)) |
-| Rollback | in both modes the UI image is pinned in values and rolled back independently of the hub within the N/N−1 window |
+| Rollback | in both modes the UI image is pinned in values and rolled back independently of the hub within the R/R−1 window; init-container delivery rolls the hub pods without changing the hub image |
 
 ## 17.14 Failure modes
 
@@ -482,8 +482,7 @@ require-trusted-types-for 'script'
 
 1. `docs/spec/17-web-ui.md` lists every UI building block with a provenance line, and chapter 3
    has the same rows; no LiveView row remains in the current table.
-2. The UI repository has no hand-written API types; CI fails when `openapi/hub-v1.json` and the
-   generated types disagree.
+2. CI verifies the pinned release digest and a diff-free client regeneration; no hand-written API types.
 3. `oasdiff breaking` runs in hub CI and fails on a breaking change inside `/api/v1`.
 4. Compatibility smoke passes for UI R × hub R, UI R × hub R−1 and UI R−1 × hub R.
 5. A search of the built bundle and the browser storage after a full journey finds no IdP token, no
@@ -502,7 +501,7 @@ require-trusted-types-for 'script'
 
 Created: [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md) — web UI on Vue 3, Nuxt and Pinia as
 a separate SPA (owner decision of 20 December 2026).
-Used: [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) (backend part, conditional; UI part
+Used: [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) (backend part, accepted; UI part
 superseded by ADR-0036), [ADR-0021](../adr/0021-fully-open-source.md),
 [ADR-0034](../adr/0034-approval-card-and-scopes.md),
 [ADR-0035](../adr/0035-provenance-modes.md).

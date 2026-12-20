@@ -136,7 +136,7 @@ the old spec index is closed by them.
 
 | # | Decision | Where it is specified |
 |---|---|---|
-| 1 | Hub stack Gleam → Elixir ([ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md)) is **conditional**: not yet confirmed by the owner. The three-day slice is the check, re-scoped to backend concerns after decision 9: OIDC, pod watch, token stream over the event channel, WebSocket reconnect that restores state without re-sending an approval, 5,000 log lines streaming; a baseline estimate and a memory budget are written before the slice starts. Diff view, 500-row table and rendering checks belong to the UI test suite. | [chapter 3](03-components.md#37-conditional-stack-decision-adr-0018) |
+| 1 | Elixir/Phoenix, Ecto and Oban are accepted for the hub ([ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md)). The three-day slice measures backend memory, event throughput and session recovery. | [chapter 3](03-components.md#37-backend-measurements-adr-0018) |
 | 2 | Pilot = the owner's ML team (~10 people), replacing its existing self-built agent hub; messenger = the company's Mattermost. | [chapter 15](15-pilot-and-rollout.md) |
 | 3 | IdP: the company's OIDC IdP by default; bundled Keycloak is an option. | [chapter 12](12-installation.md) |
 | 4 | Team memory in v1: **one steward** approves; no second approver. | [chapter 8](08-memory-and-knowledge.md) |
@@ -224,9 +224,7 @@ schedule cancelled).
 
 - ADR-0002 (Gleam) and ADR-0010 (Lustre) are superseded by
   [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md). They are history,
-  not live alternatives. ADR-0018 itself is conditional (decision 1); if the
-  slice fails, the owner decides the next stack explicitly; the superseded
-  records are not revived automatically.
+  not live alternatives. The backend decision is final for v1.
 - The UI part of ADR-0018 (Phoenix LiveView) is superseded by
   [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md) (decision 9); LiveView is
   history, not a fallback.
@@ -283,7 +281,7 @@ Used: [ADR-0001](../adr/0001-control-plane-and-runtime-boundary.md),
 [ADR-0013](../adr/0013-control-and-compute-planes.md),
 [ADR-0014](../adr/0014-agent-runtime-hermes-python.md),
 [ADR-0017](../adr/0017-task-workspace.md),
-[ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) (conditional),
+[ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) (accepted),
 [ADR-0019](../adr/0019-review-items-and-v1-guards.md),
 [ADR-0021](../adr/0021-fully-open-source.md),
 [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md),

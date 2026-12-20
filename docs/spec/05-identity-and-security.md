@@ -438,7 +438,7 @@ an epoch check:
    For delegated calls it is the root human;
 3. the identity is not revoked. `IdpStatus` is checked if the last check is older than the cache
    lifetime. A timeout here makes the answer fail with `idp_unavailable` and leaves the card pending;
-4. `request_version` and `params_hash` equal the current card values;
+4. `request_version` and `params_hash` match the latest request for the operation, even when the submitted card ID points to a superseded version;
 5. the card is `pending` and `now < deadline`;
 6. compare-and-set `state: pending → approved|denied` succeeds. This is the **first valid write
    wins** rule.
@@ -670,7 +670,7 @@ States:
 ## 5.15 Decision records
 
 - [ADR-0005: Access layer and policy engine](../adr/0005-access-layer-and-policy-engine.md): OIDC identity key, own RBAC behind `Authorizer`, Cedar optional.
-- [ADR-0018: Hub in Elixir](../adr/0018-hub-and-ui-elixir-liveview.md): conditional. The slice checks WebSocket reconnect without re-sending an approval. Its UI part is superseded by [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md) (Vue/Nuxt/Pinia SPA, cookie session with CSRF token).
+- [ADR-0018: Hub in Elixir](../adr/0018-hub-and-ui-elixir-liveview.md): accepted. The slice checks WebSocket reconnect without re-sending an approval. Its UI part is superseded by [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md) (Vue/Nuxt/Pinia SPA, cookie session with CSRF token).
 - [ADR-0019: Review items and v1 guards](../adr/0019-review-items-and-v1-guards.md): taint and guards.
 - [ADR-0021: Fully open source](../adr/0021-fully-open-source.md): SCIM and Cedar integration are open source.
 - [ADR-0022: Background start check and revocation](../adr/0022-background-start-check-and-revocation.md): **new**, closes review B01.

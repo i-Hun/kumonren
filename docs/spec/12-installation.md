@@ -276,6 +276,22 @@ which runs a Kubernetes Job in the target namespace with the installer identity)
 It creates nothing except its own Job and a ConfigMap with the report. It runs from inside the
 namespace on purpose: DNS, routes, NetworkPolicies and the CA bundle are those the hub will see.
 
+**Applicability precedes waivers.** Evaluate per target, including mixed installations. Record
+`not_applicable` with mode and reason for an absent feature or a bundled endpoint at PF time;
+this is neither a pass nor a waiver. A missing required external value fails `PF-VAL-01`.
+
+| Preflight codes | Apply before install | Required counterpart after provisioning |
+|---|---|---|
+| K8S-01…04, VAL-01, SEC-01 | Kubernetes only for K8S; validate all profiles and operator-supplied secrets | check generated secrets with their consumers; storage and runtime classes only via PO-STOR/RTC |
+| DNS-01, CA-01 | pre-existing hosts only, including external ingress DNS if supplied | PO-DEP-01: DNS and TLS for generated hosts and ingress before use |
+| IDP-01…04 | company OIDC; 04 only with adapter | Keycloak: PO-KC-01 repeats discovery, client, test login and groups; PO-IDP-01/02 for status |
+| DB-01…05, DB-07 | external only | CNPG or local container: PO-DEP-01 repeats 01…05 with provisioned DSNs; check WAL for CNPG, no external PITR attestation |
+| DB-06 | CNPG operator discovery and dry run only | PO-DB-01/02 for every database mode |
+| S3-01…03 | external S3 | SeaweedFS: PO-DEP-01 repeats all three; local filesystem: local write/read/delete instead |
+| KMS, MOD, MM, OFF, UPG | configured external KMS, registered external models, enabled messenger, mirror and upgrade respectively | bundled endpoints repeat applicable probes in PO-DEP-01 |
+
+A 403 reports the missing verb, resource and namespace, not a request for cluster-admin.
+
 | Code | Check | Pass condition | Waivable |
 |---|---|---|---|
 | `PF-K8S-01` | Kubernetes version | server version within the supported window (current and two previous minor releases) | no |
@@ -283,7 +299,7 @@ namespace on purpose: DNS, routes, NetworkPolicies and the CA bundle are those t
 | `PF-K8S-03` | installer rights | `SelfSubjectRulesReview` shows every verb the chart needs in each namespace; no cluster-scoped verbs are requested | no |
 | `PF-K8S-04` | quota | `ResourceQuota` and `LimitRange` admit the preset (requests of all components plus the agent pod budget of the preset) | yes |
 | `PF-VAL-01` | values schema | values validate; required keys present; no secrets in plain values | no |
-| `PF-SEC-01` | referenced secrets | every `*Secret`/`*Ref` exists and has the named key with a non-empty value | no |
+| `PF-SEC-01` | referenced secrets | every operator-supplied `*Secret`/`*Ref` exists and has the named key with a non-empty value | no |
 | `PF-DNS-01` | DNS | `hub.host`, IdP issuer host, database hosts, object store host, model endpoint hosts, Mattermost host resolve from the namespace | no |
 | `PF-CA-01` | CA bundle | TLS handshakes to IdP, object store, model endpoints and Mattermost succeed with the system store plus `global.caBundle`; failures name the host and the missing issuer | no |
 | `PF-IDP-01` | OIDC discovery | discovery document of `idp.issuer` loads; `issuer` matches exactly; JWKS loads; `authorization_code` and `refresh_token` grants supported | no |
@@ -292,7 +308,7 @@ namespace on purpose: DNS, routes, NetworkPolicies and the CA bundle are those t
 | `PF-IDP-04` | `IdpStatus` adapter reachability | `health()` passes: refresh endpoint reachable (`oidc_refresh`), admin API reachable with the service account (`keycloak_admin`), webhook answers over mTLS (`http_webhook`) | yes (then background starts disabled) |
 | `PF-DB-01` | database reachability | `database.url` connects with TLS; PostgreSQL 16 or newer | no |
 | `PF-DB-02` | extensions | `pgvector` available in the Hindsight database; `pgcrypto` and `uuid` functions available | no |
-| `PF-DB-03` | roles and schemas | hub role may create schemas `hub` and `oban` or they exist and are owned by it; it is not a superuser | no |
+| `PF-DB-03` | roles and schemas | hub role may create schemas `hub` and `oban` or they exist and are owned by it; it is not a superuser; reject a separate Oban database (`queue_db_split`) | no |
 | `PF-DB-04` | direct endpoint | if `database.url` is a pooler, `database.directUrl` is set; on it an advisory lock survives two transactions and a `NOTIFY` is received | no |
 | `PF-DB-05` | Hindsight database | `hindsight.database.url` connects and is a **different database** from the hub database | no |
 | `PF-DB-06` | CloudNativePG prerequisites | with `database.mode: cloudnativepg`: API discovery shows `postgresql.cnpg.io/v1`; a server-side dry run of the `Cluster` object succeeds in the namespace | no |
@@ -321,7 +337,8 @@ because the checks must prove what the hub itself will be able to do. Probe obje
 | Code | Check | Pass condition | Waivable |
 |---|---|---|---|
 | `PO-REL-01` | image digests | every running pod's image digest equals the release manifest | no |
-| `PO-DB-01` | schema version | `hub` and `oban` schemas at the expected migration; Hindsight migrations at the expected version | no |
+| `PO-DEP-01` | provisioned dependencies | all deferred checks in 12.6 run against generated settings before admission; report each result | no |
+| `PO-DB-01` | schema version | `hub` and `oban` schemas in one database at the expected migration; a rolled-back transaction touching both leaves neither change; reject `queue_db_split`; Hindsight migrations at the expected version | no |
 | `PO-DB-02` | leadership | exactly one leader; `hub_leadership.epoch` increased by this release; standby (HA) not Ready on the Runtime API Service | no |
 | `PO-STOR-01` | probe PVC | a 1 GiB PVC with `storage.className` binds within 120 s; a probe pod writes, fsyncs and reads 256 MiB | no |
 | `PO-RTC-01` | probe pod with RuntimeClass | for each non-empty `runtime.runtimeClassName` and `compute.runtimeClassName`, a probe pod starts and its sandbox self-test passes (for gVisor: the kernel version string identifies the sandbox) | no if set |
@@ -517,7 +534,7 @@ admin API use the same codes and texts. Codes are stable across releases; a new 
 
 **What it shows.** The last preflight run (external checks: IdP discovery, DNS, S3, PostgreSQL,
 model endpoints, CA bundle) and the last postflight run (probe PVC on the named StorageClass, probe
-pod with the named RuntimeClass, bundled Keycloak or "skipped — company IdP in use"), each with
+pod with the named RuntimeClass, bundled Keycloak or "not_applicable — company IdP in use"), each with
 result, detail and the fix hint from the error catalogue. Dependency readiness of hub replicas,
 gateways, MCP hub, Oban queues and object store. Key settings with their source (`values.yaml` or
 chart default), including `backup.retention`, backup schedule, session limits, telemetry and update
@@ -594,8 +611,10 @@ This test is part of the release criteria of [chapter 16](16-acceptance-and-rele
 4. `helm install --no-hooks` leaves the hub in `awaiting_checks`; no user can sign in and no agent
    wakes until `POST /api/v1/admin/checks:run` passes.
 5. With `idp.mode: oidc` (default) no Keycloak pod, Secret or database exists.
-6. With `idp.mode: keycloak` and the bundled realm, `PO-KC-01` runs after install and before any
-   user login; it never runs in preflight.
+6. Repeat in a clean namespace as the same installer after A1–A8 with CNPG, SeaweedFS and
+   Keycloak. No external DSNs or early requests to bundled services. Require PO-DEP-01,
+   PO-DB-01 and PO-KC-01 before admission. Break each generated endpoint in turn: admission
+   stays closed. Split the queue database: `queue_db_split` in either deployment mode.
 7. A wrong `storage.className` fails `PO-STOR-01`; a wrong `runtime.runtimeClassName` fails
    `PO-RTC-01`; neither is detected by reading cluster-scoped objects.
 8. An IdP that does not revoke refresh tokens on disable produces `adapter_does_not_detect_disable`

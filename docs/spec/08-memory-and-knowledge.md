@@ -88,8 +88,8 @@ erasure or bank deletion (8.10), and the audit keeps an entry without content.
 
 An ACL tag is a condition the hub can evaluate on the current principal at read time. Tags are:
 `user:<usr>`, `team:<team>`, `group:<idp-group>`, `src:<system>:<object>` (a source object whose ACL
-lives in its own system, checked through the connector's cached ACL with a maximum age of 15
-minutes), `ctx:<caller-context>` (8.5) and `pii`. An item is readable by a principal only if the
+lives in its own system, checked live via the connector), `ctx:<caller-context>` (8.5) and
+`pii`. An item is readable by a principal only if the
 principal satisfies **every** tag of the item. An empty tag set is never allowed. The hub rejects a
 write without tags as `invalid_request`.
 
@@ -118,7 +118,7 @@ Every turn has a **context tag set**: the union of the tags of everything that e
 context in that turn. This covers recalled items, tool results (tagged by the MCP gateway from the
 tool's resource selector, [chapter 9](09-registry-skills-mcp.md)), delegated call answers and files
 read from team prefixes. `kumoren-runtime` keeps the set per session and step and reports it in the
-`step.finished` event. The hub recomputes it from its own records and uses the larger of the two
+`step.finished` event. The hub recomputes it from its own records and takes the union of the two
 sets.
 
 Context is **protected** when its tag set is narrower than the default audience of the carrier it
@@ -146,10 +146,12 @@ team data, another team's rows in a delegated answer, or `src:` objects. Binding
 
 ACL tags are evaluated **at every reuse**, never only at write time. Reuse includes every recall,
 every UI read, every proposal display, every restore and every export. Losing a group, leaving a
-team or losing access to a source object hides the affected items on the next reuse. The hub
-re-reads groups at every session refresh (at most 15 minutes) and before every background start
-([chapter 5](05-identity-and-security.md)). Nothing is copied into a less protected bank to "keep"
-it.
+team or losing access to a source object hides the affected items on the next reuse. Before
+search results (including counts and snippets), recall, session reuse or any other read, the hub
+resolves the full versioned lineage, checks current groups with the IdP and reauthorizes each
+source against its authority. Session refresh, cached grants and backup-time ACLs never suffice.
+Missing lineage, deletion, revocation, timeout or unavailable authority denies the item and all
+descendants before disclosure. A restore cannot release data until this check succeeds.
 
 ### 8.4.5 Restore
 
@@ -244,18 +246,18 @@ Binding rules:
    `expected_version + 1` of the target in one transaction with the proposal state change. If the
    target changed in the meantime, the hub writes nothing and returns `precondition_failed`, and
    the proposal moves to `rebase_needed`.
-3. **ACL widening is explicit.** Publishing widens the readers from the source ACL to the team. The
-   approve request must carry `acl_widening_confirmed: true` whenever the source ACL contains any
-   tag other than `user:<proposer>`, `ctx:` of the proposer's own context or `team:<this team>`.
-   Publishing is refused with `acl_widening_denied` when the source ACL contains a `src:` or
-   `group:` tag that not all team members satisfy, a `team:` tag of another team, or `pii`. The
-   steward can then publish only a **rewritten value** that omits the protected content. The
-   rewritten value is a new proposal version whose sources are recorded as "steward rewrite" with
-   the steward as principal.
-4. **What is published is the value, not the sources.** The `t:` item gets the tags
-   `team:<team>` plus any tags the steward adds to narrow it (for example `group:<subgroup>`). It
-   does not carry the proposer's private tags, because the steward's publish is the decision that
-   makes the value team-readable.
+3. **Consent is limited to the proposer's own contribution.** Explicit submission releases the
+   proposer's own `user:` and `ctx:` container restrictions on the submitted excerpt only, never
+   those of an upstream input. Source records stay private. Require `acl_widening_confirmed: true`
+   on publish. Refuse `pii`, another team's tags or any upstream condition not met by every
+   target member at publish time (`acl_widening_denied`). No steward override of source rights.
+4. **Publication preserves provenance.** Each `t:` version retains immutable input IDs, versions,
+   `derived_from`, and all inherited conditions including `src:` and `group:`; add `team:<team>`
+   and any narrowing tags. Apply 8.4.4 even if all members qualified at publication. Editing or
+   paraphrasing never removes dependencies. A sanitized replacement requires a new proposal,
+   independent permitted sources and steward review of the diff for protected content. Keep the
+   rejected proposal ID as an audit link only. If independence is uncertain, retain the original
+   lineage and restrictions or reject; a rewrite label is not evidence.
 5. **Rejected, withdrawn and expired proposals are never recalled.** They are not in Hindsight at
    all. Proposals live in hub tables only, and only a published version is retained into `t:`.
 6. Edits by the steward before publish create a new `proposal_version`. The diff shown is between
@@ -267,7 +269,7 @@ Binding rules:
 The binding test of B03 is part of the acceptance (8.15). Member A's personal agent learns a fact,
 and A proposes it. Before the steward decides, member B's agent recalls nothing of it from any
 bank, and B's UI shows nothing. After a rejection, the same holds. After a publish of version *n*,
-B's agent recalls exactly the published value of version *n*, cites `t:<team>` version *n*, and
+B's authorised agent recalls exactly the published value of version *n*, cites `t:<team>` version *n*, and
 receives nothing from A's `u:` or from the proposal's sources. The same test is run with a team
 agent: A's caller context in `ta:` stays invisible to B before and after the decision.
 
@@ -433,9 +435,8 @@ steward queue (link, steward only). *API calls:* `GET /api/v1/memory/facts?bank=
 `POST /api/v1/memory/proposals`, `GET /api/v1/memory/proposals?state=&after=` (own proposals).
 *States:* **loading** — "reading N facts from bank u:…" with skeleton rows; **empty** — "no facts
 yet — memory fills as you work with your agent"; **error/denied** — opening a team item tagged for
-a narrower group than the member returns `403 forbidden`, and the row says the item is readable
-only through the steward; if the memory service is unavailable (`memory_unavailable`), the screen
-shows the last cached list with its time and disables forget and correct until reconnect;
+a narrower group returns `403 forbidden` without content. On `memory_unavailable`, hide cached
+results and disable forget and correct until reconnect;
 **recovery** — an accidentally forgotten fact is restored within the undo window with source and
 confidence kept, and the audit event id is shown.
 
@@ -447,7 +448,7 @@ queue of proposals (facts, knowledge snippets) and managed grant requests of tea
 staleness and then by age; for the selected proposal: id, proposer and source bank, target
 (`t:<team>` and the version to be written), the proposed value, a version diff against the current
 target, the sources, a **source ACL vs target ACL** table (who can read, which agents) and the
-warning that publishing widens read access and cannot carry the source ACL along, and a reject
+warning that source permissions still apply after publication, and a reject
 reason field. *Actions:* rebase onto the current version, edit the value, publish version *n*,
 reject with reason, open a managed grant request ([chapter 5](05-identity-and-security.md)).
 *API calls:* `GET /api/v1/memory/proposals?team_id=&state=&after=`,
@@ -458,8 +459,8 @@ reject with reason, open a managed grant request ([chapter 5](05-identity-and-se
 proposals waiting — the queue is clear"; **error/denied** — a non-steward sees `403 forbidden`,
 "only the team steward can publish; you may propose"; a publish racing a change of the target
 returns `precondition_failed`, the screen says "version conflict — nothing was written" and moves
-the proposal to `rebase_needed`; `acl_widening_denied` names the blocking tag and offers "publish
-rewritten value"; **recovery** — after a rebase the proposal returns to `in_review` with "publish
+the proposal to `rebase_needed`; `acl_widening_denied` names the blocking tag and offers "propose an
+independently sourced replacement"; **recovery** — after a rebase the proposal returns to `in_review` with "publish
 retry is ready", and a retried publish with the same `Idempotency-Key` writes once.
 
 ![Knowledge page](mockups/15-knowledge.png)
@@ -490,7 +491,7 @@ version, and citations are repointed.
 | Hindsight down or slow | recall timeout 800 ms; health check | turns continue without recall (`memory.recall_skipped`); retain is queued in an Oban job keyed by `Idempotency-Key` and retried; UI shows `memory_unavailable` and disables forget |
 | Validator extension missing or older than the hub expects | hub startup check of the extension version | the hub refuses to send memory requests; postflight fails ([chapter 12](12-installation.md)) |
 | Request to Hindsight not signed by the hub | `TenantExtension` | refused and logged; alert |
-| Connector ACL cache older than 15 minutes | cache age check at recall | items with `src:` tags from that connector are hidden until refreshed (fail closed) |
+| Connector or IdP unavailable | live check on every read | hide affected items and derivatives, including cached results |
 | Group change during a turn | heartbeat re-evaluation ([chapter 4](04-planes-and-contracts.md#452-rules)) | new turn token without the bank; the next recall excludes the items |
 | Hermes writes `MEMORY.md` from protected context | sidecar check at turn end | the write is reverted in the `home` archive before commit, and an audit event is emitted |
 | Steward revoked mid-review | IdP check | queue becomes unowned; `steward_unassigned` on publish; team admin notified |
@@ -502,7 +503,7 @@ version, and citations are repointed.
 
 1. **B03, personal path.** Member A proposes a fact. Before the decision, member B's agent recall
    and B's UI return nothing of it. After rejection, the same holds. After publish of version *n*,
-   B's agent recalls exactly the value of version *n* with citation `t:<team>@n`, and nothing from
+   B's authorised agent recalls exactly the value of version *n* with citation `t:<team>@n`, and nothing from
    A's `u:` bank.
 2. **B03, team agent.** A and B talk to the same team agent in separate conversations. B's turns
    cannot read any item of A's caller context (validator refusal logged, recall empty). A request
@@ -521,7 +522,10 @@ version, and citations are repointed.
 7. Every item in every bank has a provenance record with a non-empty `acl_tags`; a write without
    tags is refused with `invalid_request`.
 8. Publishing a proposal whose source ACL includes another team's tag is refused with
-   `acl_widening_denied`; a rewritten value can be published.
+   `acl_widening_denied`; only an independently sourced replacement can omit that restriction.
+   Publish unchanged while all qualify, then remove B from the source group but not the team.
+   Search, recall, history, export and restore from a pre-removal backup expose nothing to B.
+   Repeat with the source down and a warm cache. An eligible reader succeeds after recovery.
 9. Publish with a stale `expected_version` writes nothing and returns `precondition_failed`; the
    proposal shows `rebase_needed`.
 10. Forget hides a fact immediately, restore within 24 hours brings it back with provenance, and
@@ -541,4 +545,3 @@ version, and citations are repointed.
 - [ADR-0028: Workspace snapshots: two archives](../adr/0028-workspace-snapshots-two-archives.md) — `home` archive carrying the session tag sidecar.
 - [ADR-0022: Background start check and revocation](../adr/0022-background-start-check-and-revocation.md) — group re-reads that trigger ACL changes.
 - [ADR-0035: Provenance modes for every component](../adr/0035-provenance-modes.md) — labels of 8.1.
-

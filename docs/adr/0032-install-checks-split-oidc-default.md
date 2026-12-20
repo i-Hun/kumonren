@@ -39,7 +39,7 @@ test that actually disables a user ([05-identity-and-security.md](../spec/05-ide
      (access, versioning, pre-signed URLs), the database (reachability, extensions, roles, direct
      endpoint, PITR), the KMS, Kubernetes permissions and quotas, and the upgrade path. It runs as a
      `pre-install`/`pre-upgrade` hook Job or as `kumoren preflight`, before any object of the
-     release is created or changed.
+     release is created or changed. Apply [12.6](../spec/12-installation.md#126-preflight-external-before-install) per endpoint: bundled targets are `not_applicable`, not waived; test their generated settings in postflight before admission.
    - **Postflight** (`PO-*`) checks objects that only exist after the release: image digests,
      schema versions, leadership, the bundled Keycloak, a probe PVC with the given StorageClass,
      probe pods with the given RuntimeClass, NetworkPolicy enforcement, the agent pod boundary,

@@ -6,7 +6,7 @@ Closes no review blocker directly. It implements the owner decisions of 20 Decem
 becomes a separate SPA, and the code is split into several repositories instead of a monolith. It
 supports review B12 (installation) through the compatibility matrix. Builds on
 [ADR-0036](0036-web-ui-vue-nuxt-pinia.md), which superseded the UI part of
-[ADR-0018](0018-hub-and-ui-elixir-liveview.md). The hub-language part of ADR-0018 stays conditional.
+[ADR-0018](0018-hub-and-ui-elixir-liveview.md). The hub-language part of ADR-0018 is accepted.
 
 ## Context
 
@@ -97,7 +97,7 @@ boundaries, without adding mandatory services or forks.
   API. Company automation gets the same API as the UI.
 - Hub migrations follow expand/contract so that `rollback_to` can name the previous release.
   Otherwise a release must say `rollback_to: none` and require a restore.
-- The hub-language check of ADR-0018 moves partly to the UI. The UI slice (diff view, 500 rows,
+- Rendering checks belong to the UI. The UI slice (diff view, 500 rows,
   5,000 log lines, token stream, reconnect without re-sending an approval) becomes Playwright
   acceptance in `kumoren-ui`. The hub keeps OIDC, pod watch and the memory budget.
 - The owner creates the repositories. Until then, this ADR and chapter 18 only define them.

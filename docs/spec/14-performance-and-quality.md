@@ -331,7 +331,7 @@ Every hypothesis of review §3 becomes tests with a pass criterion. The SLOs of 
 limits of 14.7 are agreed with the owner before the load tests start; a test that ran without
 agreed limits is repeated.
 
-### 14.9.1 H1 — the hub stack ([ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md), conditional)
+### 14.9.1 H1 — the hub stack ([ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md), accepted)
 
 The web UI is the separate SPA `kumoren-ui` (Vue 3 + Nuxt + Pinia, TypeScript, Nuxt UI), talking
 to the Elixir/Phoenix hub over the JSON API and the event stream. The slice therefore checks the hub
@@ -345,7 +345,7 @@ backend and the API/stream contract under UI load.
 | `TP-STK-04` token stream | 100 concurrent turns streamed to 100 UI sessions | hub CPU ≤ 2 vCPU; per-session memory within budget |
 | `TP-STK-05` OIDC and pod watch | login against a test IdP; agent states follow the pod watch | state change visible ≤ 2 s |
 | `TP-STK-06` reconnect | drop the event stream for 30 s during a pending approval | after reconnect, state and stream position are restored from `since`; the approval is not sent twice (one answer row) |
-| `TP-STK-07` outcome | compare actual effort and memory with `TP-STK-01` | within 1.5 × the written baseline; if only the editor component fails, the fix is a component change, not a language change |
+| `TP-STK-07` outcome | compare actual effort and memory with `TP-STK-01` | within 1.5 × the written baseline; tune and remeasure misses; no language decision |
 
 ### 14.9.2 H2 — the queue (Oban OSS without paid extensions)
 
@@ -366,10 +366,10 @@ backend and the API/stream contract under UI load.
 |---|---|---|
 | `TP-AC-01` foreign bank | two teams; each member's agent tries recall and reflect on the other team's `t:` and on another user's `u:` and `ta:` | all denied; denials audited |
 | `TP-AC-02` summaries with mixed ACL | compress a session that read documents of two teams | summary carries the intersection; reuse by a member of one team only is refused or isolated |
-| `TP-AC-03` group change | remove a member after compression and after sleep/restore | the B04 tests of [chapter 8](08-memory-and-knowledge.md#815-acceptance) pass |
+| `TP-AC-03` group change | remove a member from a source group after team publication, after compression and after sleep/restore | the B04 tests of [chapter 8](08-memory-and-knowledge.md#815-acceptance) pass |
 | `TP-AC-04` deletion and restore | forget an item, restore within the window, then let the window pass | visible only to the owner during the window; absent after |
 | `TP-AC-05` one team agent, different callers | two callers in parallel | no item of one caller's context reaches the other |
-| `TP-AC-06` approval binding | change one argument after approval | `approval_stale`; no upstream call |
+| `TP-AC-06` approval binding | change one argument after `once` approval and replay a superseded request in web and Mattermost | `approval_stale`; no upstream call |
 | `TP-AC-07` taint through delegation | a tainted turn delegates to a team agent | the hop inherits the taint; tools forbidden for tainted turns stay forbidden |
 
 ### 14.9.4 H4 — integrations
@@ -462,7 +462,7 @@ ids with pass or fail, and raw metric exports.
 - [ADR-0031](../adr/0031-capacity-sizing.md) — capacity sizing by dimension, node-hours (created
   here; closes review B11).
 - [ADR-0009](../adr/0009-observability-and-evals.md) — observability and evals.
-- [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) — hub stack, conditional; the UI is now the
+- [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) — hub stack, accepted; the UI is now the
   separate SPA `kumoren-ui`.
 - [ADR-0024](../adr/0024-private-team-agent-state-single-steward.md) — isolated session rate metric.
 - [ADR-0026](../adr/0026-hub-leadership-sessions-epoch.md),

@@ -46,7 +46,7 @@ compute, delivery, channels, observability.
 | Layer | Component | Mode | Reference | URL | Licence | What we write |
 |---|---|---|---|---|---|---|
 | Hub | Erlang/OTP runtime | adopt | Erlang/OTP | https://github.com/erlang/otp | Apache-2.0 | nothing; pinned in the release image |
-| Hub | Elixir language and standard library | adopt | Elixir | https://github.com/elixir-lang/elixir | Apache-2.0 | nothing ([ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md), conditional) |
+| Hub | Elixir language and standard library | adopt | Elixir | https://github.com/elixir-lang/elixir | Apache-2.0 | nothing ([ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md), accepted) |
 | Hub | Phoenix web framework | adopt | Phoenix | https://github.com/phoenixframework/phoenix | MIT | routes, controllers, channels for the Runtime API |
 | Hub | Ecto and Postgrex (database layer) | adopt | Ecto | https://github.com/elixir-ecto/ecto | Apache-2.0 | schemas, migrations (expand/migrate/contract), row-level security policies |
 | Hub | Oban (open-source edition only) | adopt | Oban | https://github.com/oban-bg/oban | Apache-2.0 | queues for jobs, schedules, sweepers; no paid Oban Pro features |
@@ -83,7 +83,7 @@ compute, delivery, channels, observability.
 | UI | `@nuxtjs/i18n` | adopt | Nuxt i18n | https://github.com/nuxt-modules/i18n | MIT | message catalogues |
 | UI | Vitest, Nuxt test utils | adopt | Vitest; Nuxt test utils | https://github.com/vitest-dev/vitest, https://github.com/nuxt/test-utils | MIT | unit and component tests |
 | UI | Playwright, axe-core | adopt | Playwright; axe-core | https://github.com/microsoft/playwright, https://github.com/dequelabs/axe-core | Apache-2.0; MPL-2.0 | end-to-end and accessibility tests (test-time only) |
-| UI | OpenApiSpex (hub side), oasdiff (CI) | adopt | OpenApiSpex; oasdiff | https://github.com/open-api-spex/open_api_spex, https://github.com/oasdiff/oasdiff | MPL-2.0; Apache-2.0 | hub-generated OpenAPI document and breaking-change check |
+| UI | OpenApiSpex (hub side), oasdiff (CI) | adopt | OpenApiSpex; oasdiff | https://github.com/open-api-spex/open_api_spex, https://github.com/oasdiff/oasdiff | MPL-2.0; Apache-2.0 | controller conformance to canonical YAML and breaking-change check |
 | UI | Screens, stores, event client, log view, approval card, Markdown pipeline configuration, user schedules | own | own, specified in this spec | [17-web-ui.md](17-web-ui.md) | Apache-2.0 (ours) | the screens of [chapter 2](02-roles-and-journeys.md) in `kumoren-ui` |
 | UI | Chat interaction patterns (streaming, tool blocks, stop) | idea | LibreChat | https://github.com/LibreChat-AI/LibreChat | MIT | layout and interaction ideas; no LibreChat code |
 | UI | Confirmation and call-limit patterns | idea | Dictator architecture | https://github.com/TelegramMessenger/Dictator/blob/main/docs/architecture.md | MIT | ideas for approval prompts and bounded calls; no code |
@@ -135,8 +135,7 @@ compute, delivery, channels, observability.
 | Observability | ClickHouse (later, option) | adopt | ClickHouse | https://github.com/ClickHouse/ClickHouse | Apache-2.0 | nothing in v1; OTLP export is enough |
 | Observability | Eval harness, regression gate, release criteria | own | own, specified in this spec | [14-performance-and-quality.md](14-performance-and-quality.md) | Apache-2.0 (ours) | eval sets for skills and runtime upgrades ([chapter 14](14-performance-and-quality.md)) |
 
-Count check: 75 rows; 34 adopt, 2 adopt+extend, 11 idea, 28 own. The
-integrator must recount after any edit.
+The table is the component inventory. Count by mode from its rows, not from a separate total.
 
 ## 3.3 Core, adapter and idea per layer
 
@@ -299,15 +298,13 @@ upgrade of an adopted component is a separate change with its own test run;
 a downgrade path exists for every component whose schema it migrates
 ([chapter 13](13-operations-and-recovery.md)).
 
-## 3.7 Conditional stack decision (ADR-0018)
+## 3.7 Backend measurements (ADR-0018)
 
 The hub stack Elixir + Phoenix + Ecto + Oban is recorded in
 [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md), which supersedes the
 Gleam and Lustre records. Its UI part (Phoenix LiveView) is superseded by
 [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md): the UI is `kumoren-ui`, so
-the slice checks backend concerns only. It is **conditional**: the owner has not confirmed it
-yet (owner decision 1). The hub rows of the table above are valid under this
-condition.
+the slice measures the accepted backend only.
 
 The check is a three-day slice. Before it starts, a baseline estimate and a
 memory budget are written down. The slice must show:
@@ -322,11 +319,9 @@ memory budget are written down. The slice must show:
 
 UI checks (2,000-line diff view, 500-row virtualised table, rendering of the
 log and token streams) are not part of the slice; they are acceptance tests of
-`kumoren-ui` ([chapter 17](17-web-ui.md#1711-testing)). If a probe fails, the
-owner decides the next backend stack
-explicitly; the superseded Gleam and Lustre records are not revived
-automatically, and the provenance rows of the hub layer are rewritten
-by that decision.
+`kumoren-ui` ([chapter 17](17-web-ui.md#1711-testing)). Record peak memory per session,
+events per second and recovery time. Missed targets require tuning and a repeat measurement,
+not another stack selection.
 
 ## 3.8 Review §4 wishes: decisions
 
@@ -364,7 +359,7 @@ Each wish of review §4 is either included here or rejected with a reason.
 | Confirm Smokescreen as the egress proxy or replace it | platform team | before the first install (chapter 11) |
 | Hermes Agent repository reports no SPDX identifier in the GitHub API although its LICENSE file is MIT; re-check at every bump | platform team | every runtime upgrade |
 | The MCP specification is in a licence transition (MIT → Apache-2.0, documentation CC-BY-4.0); re-check before release | integrator | release |
-| ADR-0018 is conditional; hub and UI rows depend on its confirmation | owner | after the slice |
+| Per-session memory and stream lag under load | hub maintainers | three-day slice |
 
 ## 3.10 Acceptance
 
@@ -384,8 +379,7 @@ Each wish of review §4 is either included here or rejected with a reason.
    for each image, and URL, licence and digest for each model file.
 7. Postflight observes no outbound connection outside the egress allow-list
    with telemetry left at defaults.
-8. ADR-0018 is marked conditional in this chapter and in the index until the
-   owner confirms it.
+8. The measurement report compares memory, event throughput and reconnect results to the baseline.
 
 ## 3.11 Decision records
 
@@ -396,7 +390,7 @@ Used: [ADR-0006](../adr/0006-mcp-hub.md),
 [ADR-0014](../adr/0014-agent-runtime-hermes-python.md),
 [ADR-0016](../adr/0016-registry-in-hub-postgres.md),
 [ADR-0017](../adr/0017-task-workspace.md),
-[ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) (conditional),
+[ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md) (accepted),
 [ADR-0020](../adr/0020-memory-layer.md),
 [ADR-0021](../adr/0021-fully-open-source.md),
 [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md) (UI; supersedes the UI part of ADR-0018).

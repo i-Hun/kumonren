@@ -354,7 +354,7 @@ so the UI has one table of human-readable texts.
 | Event schema | `v` in each event, `features` negotiated at register | new types only when the hub listed the feature in `pods:register` | as Runtime API |
 | Turn token | `typ`, claim set | new claims additive; a claim that must be understood is listed in `crit` and gateways reject unknown `crit` | gateways of R and R−1 |
 | Gateway API | path `/internal/v1` | additive | gateways of R and R−1 against hub R |
-| Admin API | path `/api/v1`, OpenAPI document | additive within v1; deprecations announced one release before removal, `Deprecation` and `Sunset` headers | one major at a time, previous major for one release |
+| Admin API | path `/api/v1`, OpenAPI document | additive only; no removal inside v1; `Deprecation` and scheduled `Sunset` headers | v2 by ADR, coexist at least two distribution releases ([18.7](18-repositories.md)) |
 | Database schema | migration version | expand → migrate → contract; contract only in the release after the expand | readiness of release R−1 must accept the expanded schema of R |
 | Job spec | `apiVersion: kumoren.dev/job/v1` | additive; unknown fields rejected at submit (strict) | v1 for all of the 1.x series |
 | Snapshot manifest | `manifest_version` | additive; a restoring runtime rejects unknown required fields | runtimes of R and R−1 restore manifests written by either |
@@ -628,7 +628,7 @@ table.
 - [ADR-0001: Control plane and runtime boundary](../adr/0001-control-plane-and-runtime-boundary.md) — planes, pods dial out.
 - [ADR-0013: Control and compute planes](../adr/0013-control-and-compute-planes.md) — compute plane boundary.
 - [ADR-0014: Agent runtime Hermes in Python](../adr/0014-agent-runtime-hermes-python.md) — runtime behind the Runtime API.
-- [ADR-0018: Hub in Elixir](../adr/0018-hub-and-ui-elixir-liveview.md) — conditional; the slice verifies Oban under leadership and WebSocket reconnect without re-sending approvals. Its UI part (LiveView) is superseded by [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md): the web UI is the `kumoren-ui` SPA ([chapter 17](17-web-ui.md)).
+- [ADR-0018: Hub in Elixir](../adr/0018-hub-and-ui-elixir-liveview.md) — accepted; the slice verifies Oban under leadership and WebSocket reconnect without re-sending approvals. Its UI part (LiveView) is superseded by [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md): the web UI is the `kumoren-ui` SPA ([chapter 17](17-web-ui.md)).
 - [ADR-0019: Review items and v1 guards](../adr/0019-review-items-and-v1-guards.md) — turn timeout, reaper, 429 shaping.
 - [ADR-0022: Background start check and revocation](../adr/0022-background-start-check-and-revocation.md) — `principal_revoked`, `idp_unavailable`.
 - [ADR-0027: Job/checkpoint join, hub and Oban in one database](../adr/0027-job-checkpoint-join-one-database.md) — `pending_job` join (B07).

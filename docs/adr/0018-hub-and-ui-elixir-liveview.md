@@ -1,14 +1,14 @@
 # ADR-0018: Hub and UI in Elixir: Phoenix LiveView, Oban, Ecto
 
-Status: proposed (20 December 2026). Supersedes [ADR-0002](0002-language-gleam-on-beam.md)
+Status: accepted for the backend (20 December 2026). Supersedes [ADR-0002](0002-language-gleam-on-beam.md)
 (Gleam) and [ADR-0010](0010-frontend-lustre.md) (Lustre). Comparison:
 [references.md, section 3](../references.md#3-hub-and-ui-stack-candidates).
 
 **Superseded in part by [ADR-0036](0036-web-ui-vue-nuxt-pinia.md) (UI), 20 December 2026.** The
 web UI is the separate SPA `kumoren-ui` on Vue 3, Nuxt and Pinia (owner decision). Everything below
 about Phoenix LiveView, JS hooks and the rejection of Vue/Nuxt and React is history. The backend part
-(Elixir hub, Phoenix for the API and channels, Ecto, Oban, `k8s`, `oidcc`) stays proposed and
-conditional on the slice, which is re-scoped to backend concerns: OIDC login, pod watch, token stream
+(Elixir hub, Phoenix for the API and channels, Ecto, Oban, `k8s`, `oidcc`) is accepted.
+The three-day slice measures memory, throughput and recovery: OIDC login, pod watch, token stream
 over the event channel, reconnect restoring state without re-sending an approval, and 5,000 log lines
 streaming. UI checks (diff view, 500-row table, rendering) move to the SPA test suite
 ([chapter 17](../spec/17-web-ui.md#1711-testing)).
@@ -43,13 +43,7 @@ generation (#40).
   `opentelemetry`.
 - One language for everything we write on the control plane; Python only in
   `kumoren-runtime` next to Hermes.
-- A three-day vertical slice in the first spike confirms the choice (OIDC
-  login, a stream of 50 tokens, a log tail, a table with a filter, a modal, a
-  pod watch). Beyond wall-clock time it records glue code, recovery after a
-  dropped WebSocket, the edit-reload loop, browser and server memory with 5,000
-  log lines and a 500-row table, and how often coding assistants produce wrong
-  code. The decision is reopened only if LiveView takes more than 1.5× the
-  estimate on the dense table and the diff view.
+- Measurements follow [chapter 3](../spec/03-components.md#37-backend-measurements-adr-0018); a missed target changes the implementation, not the language.
 
 ## Rejected
 - **Gleam + Lustre** (previous decision): every mature library we need is

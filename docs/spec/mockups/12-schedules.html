@@ -68,14 +68,14 @@
     </div>
     <div class="card">
       <h2>Offline grants</h2>
-      <p class="muted">Narrow grants usable while the hub is unreachable by the agent's messenger turn.</p>
+      <p class="muted">Narrow grants usable without a browser session; the hub must verify IdP status before each start.</p>
       <table>
         <tr><th>Scope</th><th>Issued</th><th>Expires</th><th></th></tr>
         <tr><td class="mono">gitlab read_api</td><td>18 Dec 09:12</td><td>25 Dec 09:12</td><td><a class="btn sm" href="#">Revoke</a></td></tr>
         <tr><td class="mono">sql dbt_prod read</td><td>19 Dec 14:20</td><td>22 Dec 14:20</td><td><a class="btn sm" href="#">Revoke</a></td></tr>
         <tr><td class="mono">knowledge ml-platform read</td><td>20 Dec 08:00</td><td>27 Dec 08:00</td><td><a class="btn sm" href="#">Revoke</a></td></tr>
       </table>
-      <div class="note">Offline grants are capped at 7 days, cannot include writes, and are revoked automatically when your account is disabled.</div>
+      <div class="note">Offline grants default to 7 days (max 30). Writes require offline_write_allowed. Account disable revokes grants.</div>
       <div class="sep"></div>
       <h3>Account disabled</h3>
       <div class="flash f-err" style="margin:0">Cancelled — account disabled, grants revoked. 3 schedules stopped, 3 offline grants removed at 09:55.</div>

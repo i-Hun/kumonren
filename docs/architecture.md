@@ -990,13 +990,12 @@ anonymized. Each line: what hurt → where Kumoren addresses it.
    minimal pgvector baseline on 50 recall questions (ADR-0020). The wake-up
    test uses 20 parallel wake-ups with a real 1.5 GB workspace of many files
    and checks the SLO, it is not a fork between pool and pod (ADR-0019).
-2. **First messenger and first design partner**, which decide the channel
-   adapter and the first MCP integrations.
+2. **First integrations.** Validate the Mattermost adapter and MCP tools with the pilot team.
 3. **Measured numbers** for awake agents, pod memory, job volume and tokens from
    the first pilot (prompt size above all), to replace the estimates in
    section 5.
-4. Questions that need the project owner's decision are in the
-   [specification, section 6](spec/README.md#6-open-questions-for-the-owner).
+4. The [scope decisions](spec/01-scope.md) fix the pilot team, Mattermost and the backend.
+   The three-day slice measures performance and recovery only.
 5. **Per-user metrics.** "Metrics per user and agent" are delivered as the
    `usage` table and span attributes, not as metric labels (sec. 8.2); to
    confirm with the product owner.

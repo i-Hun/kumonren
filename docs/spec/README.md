@@ -117,7 +117,7 @@ N-1):
 | Kubernetes (a supported upstream version, checked by preflight) | for cluster mode | `docker compose` on one host | namespace-scoped Role, no CRDs, no ClusterRole in the core; optional second namespace or cluster for compute | [ADR-0011](../adr/0011-install-helm-without-operator.md) |
 | OIDC IdP | yes | any OIDC provider (Keycloak, Entra ID, Okta, ADFS); bundled Keycloak for pilots without an IdP | identity key `(issuer, subject)`; groups claim → teams | [ADR-0005](../adr/0005-access-layer-and-policy-engine.md) |
 | SCIM | no (after v1) | login-time group sync with short sessions | SCIM endpoint in the hub for deprovisioning between logins, after v1 | [ADR-0005](../adr/0005-access-layer-and-policy-engine.md), [ADR-0021](../adr/0021-fully-open-source.md) |
-| PostgreSQL 16+ with pgvector | yes | external HA cluster or bundled CloudNativePG | hub, Oban, Hindsight in separate databases/roles | [ADR-0004](../adr/0004-state-in-postgres.md) |
+| PostgreSQL 16+ with pgvector | yes | external HA cluster or bundled CloudNativePG | one database with schemas `hub` and `oban`; separate Hindsight database and role ([13.6.2](13-operations-and-recovery.md#1362-hub-and-oban-in-one-database)) | [ADR-0004](../adr/0004-state-in-postgres.md) |
 | S3-compatible store | yes (cluster) | any S3 API; SeaweedFS bundled; filesystem on one host | snapshots, artifacts, logs, skill bundles | [ADR-0021](../adr/0021-fully-open-source.md) |
 | Secrets | yes | Kubernetes Secrets or an external secret store; master key from KMS or a Secret | tool credentials only in the MCP hub vault | [architecture §11](../architecture.md#11-data-encryption-backup), [ADR-0006](../adr/0006-mcp-hub.md) |
 | Network | yes | — | default-deny egress through the egress proxy by name; pods and runners dial out to the hub (no inbound ports), as Databricks secure cluster connectivity | [references §1.2](../references.md#12-databricks-architecture-patterns-only) |
@@ -130,9 +130,9 @@ N-1):
 
 1. **Install.** One command: `helm upgrade --install` (or `docker compose up`
    on one host); preflight runs as a Helm pre-install hook and can also be run
-   alone with `kumoren preflight`. Preflight checks Kubernetes version,
-   storage class, quota for the size preset, DNS and reachability of the IdP and
-   model endpoints, the corporate CA and every referenced secret. Telemetry off,
+   alone with `kumoren preflight`. [Chapter 12](12-installation.md) limits preflight to
+   prerequisites, external endpoints and supplied secrets. Bundled services, generated
+   secrets and the storage class are probed after installation. Telemetry off,
    update checks off ([ADR-0011](../adr/0011-install-helm-without-operator.md), [ADR-0021](../adr/0021-fully-open-source.md)).
 2. **Pilot on one team** (proposed: 10–30 people for 4–6 weeks, to be agreed
    with the pilot company). One messenger, the web UI, a default skill set and
@@ -182,13 +182,8 @@ N-1):
 | CloudNativePG, SeaweedFS | **optional bundle** | for pilots; production uses the customer's PostgreSQL and S3 | [ADR-0021](../adr/0021-fully-open-source.md) |
 | Mem0, Graphiti, Letta, Consul, etcd, Open WebUI, Dify, n8n, Orca, Conductor | **not needed** | reasons in the comparison tables | [references §2](../references.md#2-agent-platforms-registries-and-building-blocks) |
 
-## 6. Open questions for the owner
+## 6. Decisions
 
-1. Do you confirm moving the hub from Gleam to Elixir ([ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md)), with the three-day backend slice as the check? (The UI is decided: Vue/Nuxt/Pinia, [ADR-0036](../adr/0036-web-ui-vue-nuxt-pinia.md).)
-2. Which team and which messenger are the first pilot?
-3. Is a bundled Keycloak needed for pilots, or will every pilot bring its own IdP?
-4. May team stewards approve team memory alone, or must a second person approve facts tagged as security or policy?
-5. What backup retention can the privacy notice promise for erasure requests (we propose 35 days)?
-6. Is SCIM required for the first installation, or is login-time group sync enough for v1?
-7. Which model endpoint is the default for pilots: an in-house model, or a provider chosen by the pilot company?
-8. Is agent-to-agent delegation (Dictator's `ask_agent`) in v1 or later?
+[Chapter 1](01-scope.md) records the settled scope. The hub uses Elixir/Phoenix;
+the three-day slice measures behaviour, not language suitability. The separate UI uses
+Vue, Nuxt and Pinia. Deployment supplies model endpoints; there is no default model.

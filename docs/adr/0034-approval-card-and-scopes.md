@@ -47,11 +47,11 @@ accepting a task result.
    - the identity is in the card's audience: the human of a personal agent, the owner of a service
      agent, the root human of a delegated call, or listed team admins;
    - the identity is not revoked ([ADR-0022](0022-background-start-check-and-revocation.md));
-   - `request_version` and `params_hash` match;
+   - `request_version` and `params_hash` match the latest request; stale buttons in either channel return `approval_stale` before the state check;
    - the card is pending and within its deadline;
    - a compare-and-set on the row succeeds in an epoch-checked transaction
      ([ADR-0026](0026-hub-leadership-sessions-epoch.md)).
-4. **Races.** The first valid write wins. Every later answer from any channel returns
+4. **Races.** The first valid write wins. Every later answer for that same version from any channel returns
    `approval_already_answered` with the stored decision, the answering identity and the time. Both
    channels show "already answered". Mattermost messages are updated in place, and stale buttons
    still hit the row.
