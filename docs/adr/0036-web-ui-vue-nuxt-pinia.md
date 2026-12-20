@@ -27,7 +27,7 @@ MIT; TypeScript 7.1.2, Apache-2.0; openapi-typescript 7.13.0, MIT.
 ## Decision
 - The web UI is `kumoren-ui`: a separate codebase in **TypeScript** on **Vue 3**, **Nuxt** in SPA
   mode (`ssr: false`, built with `nuxi generate`) and **Pinia**, with the **Nuxt UI** component
-  library. Release version follows the hub `major.minor`.
+  library. Compatibility follows ADR-0037, not equal version numbers.
 - Delivery: static assets in a pinned `kumoren-ui` image; by default an init container of the hub
   pod copies them into a shared volume and the hub serves them (ADR-0037, so hub and UI release
   independently); optionally a separate static container behind the same ingress host. UI and hub always share one origin.

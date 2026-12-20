@@ -59,6 +59,8 @@ database** as the hub's tables, so one transaction covers both.
 4. **Inline wait.** With `wait: inline` the job is submitted without a checkpoint, in the same
    single transaction otherwise. If the inline wait (at most 60 s) expires, the runtime creates a
    `pending_job` checkpoint referencing the existing `job_id`. Either half may then come first.
+   If terminal polling already selected inline delivery, replay the authorized result instead
+   ([§10.14.3](../spec/10-models-and-compute.md#10143-inline-wait-converted-to-a-checkpoint)).
 5. **One outcome.** `job_outcomes` has primary key `job_id`. The first terminal write wins
    (`ON CONFLICT DO NOTHING`); later terminal events are audit `late_event` rows only.
 6. **One continuation.** `continuations` has unique `checkpoint_id` and unique `job_id`. It is

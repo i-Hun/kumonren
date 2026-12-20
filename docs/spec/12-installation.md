@@ -352,7 +352,9 @@ A 403 reports the missing verb, resource and namespace, not a request for cluste
 bucket the storage owner supplies a signed policy evaluation bound to the actual role IDs, effective
 policies, bucket, prefix map and release inputs. Check each allowed action in 11.8 and denials
 outside scope, including historical access by serving, writes by restore, reads by purge and
-live data access by probe. Reject missing, stale or inconclusive evidence. Validate generated
+live data access by probe. Evaluate the actual log, artifact and result keys from §10. A policy
+allowing only top-level `artifacts/` for outputs must fail, not pass on a disposable probe.
+Reject missing, stale or inconclusive evidence. Validate generated
 identities after provisioning in `PO-DEP-01`. Live roles are used only in their own workloads.
 For a restore installation probe the destination, not the read-only source. Check the source
 restore policy and verify an approved historic version by digest without writing a test object.

@@ -264,10 +264,10 @@ idempotency_key: 2f1e…
 
 - **Credentials for the job's lifetime.** At admission the hub checks each
   grant against the user's or team's policy and mints scoped tokens that expire
-  by the deadline: exact-object PUT or source-independent GET URLs, a model gateway
+  by the deadline: authenticated exact-object Hub handles for PUT or GET, a model gateway
   token with its own budget, an MCP token for named tools. The runner mounts
   them as files. Protected reads require live hub authorization. Revoke job tokens at exit;
-  signed URLs expire by TTL. Neither appears in the
+  handles expire no later than the deadline. Neither appears in the
   spec, logs or artifacts. The job acts as `job:<id>` on behalf of the agent's
   principal and is audited as such.
 - **Results and logs** go to `jobs/<job_id>/` in the object store: `logs/`

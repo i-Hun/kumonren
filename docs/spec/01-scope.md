@@ -1,17 +1,8 @@
 # 1. Purpose, glossary and v1 boundaries
 
-[Agent Planner, Schedules, Kumoren Workspace and Team board](19-workspace.md)
-answer different questions: one agent’s private queue, all authorized crons, parallel
-project sessions and shared assignments respectively. Workspace opens through the Hub;
-it is neither a filesystem nor a second scheduler. [Orca](https://orca.dev/) informs
-session UX only; Multica informs the Team board only.
+See [§19.1](19-workspace.md#191-product-boundaries-and-provenance) for the four product surfaces.
 
-[ADR-0038](../adr/0038-module-contracts.md) governs both planes. Each bounded context
-owns its data. Organize changes by scenario (vertical slices), call only public typed
-Gleam contracts or versioned events, and keep SDKs behind local ports where dependencies
-vary. Never import another context’s implementation or query its tables. MemoryPort
-uses Hindsight first; model and compute adapters are replaceable under the same tests.
-No shared business layer, cyclic imports, per-module database or microservice requirement.
+[ADR-0038](../adr/0038-module-contracts.md) defines module ownership, vertical slices and adapter boundaries.
 
 Purpose. This chapter states what Kumoren is, for whom, and where version 1
 stops. It fixes the vocabulary that every other chapter uses, lists the owner

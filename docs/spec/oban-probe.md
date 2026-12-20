@@ -23,17 +23,12 @@ alone cannot close the gap between the remote call and its acknowledgement.
 
 ## Which PubSub for v1?
 
-**Recommend glubsub alone for local Gleam fan-out**, replacing Phoenix.PubSub for this
-role if the hub owns subscriptions in Gleam. This is a proposal, not a change to the
-[current projection contract](04-planes-and-contracts.md). The [v1 topology](12-installation.md)
-has one pilot replica or a production leader and standby. PostgreSQL already connects
-them. No distributed Erlang between isolated agent environments is required.
+The [binding Hub contract](04-planes-and-contracts.md#411-hub-leadership-and-sessions)
+selects glubsub locally. These checks measure individual mechanisms only.
 
 - **Live hints:** each serving replica listens for PostgreSQL `NOTIFY` and wakes local
   subscribers with [glubsub](https://hexdocs.pm/glubsub/). The local smoke test received
-  `7` from a topic actor. Supervise the topic and re-subscribe after replacement. If the
-  existing [Phoenix.PubSub](https://hexdocs.pm/phoenix_pubsub/Phoenix.PubSub.html) layer
-  retains ownership, keep it instead of bridging two local buses. Phoenix was not benchmarked.
+  `7` from a topic actor. Supervise the topic and re-subscribe after replacement.
 - **Recovery:** re-establish `LISTEN` first, then read the authorized journal projection
   after the last applied cursor; deduplicate overlap and periodically check for gaps.
   In a separate PostgreSQL test, the listener saw 10, stopped for 11 and 12, then a new

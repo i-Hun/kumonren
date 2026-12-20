@@ -640,21 +640,29 @@ precede the checkpoint.
 
 With `wait: inline` the job is submitted through the `compute` MCP server
 (`mutations:authorize`, then the same single transaction as above **without** a checkpoint). The
-runtime polls `job.status` for up to 60 s. If the job ends within the wait, the runtime consumes the
-outcome in the turn and the hub marks the job `consumed_inline` in the same transaction as the
-status read that returned the terminal state. If the wait expires, the runtime creates a
-`pending_job` checkpoint that references the existing `job_id`. Now either half may come first:
+runtime polls `job.status` for up to 60 s. Under the job lock, a terminal poll for the
+originating step with no checkpoint selects `inline_selected` and stores an immutable outcome
+reference bound to job, step and operation key. Selection is **not** proof of delivery. Ordinary
+observers cannot select a delivery path. If the wait expires, the runtime requests a
+`pending_job` checkpoint referencing the existing `job_id`. Now either half may come first:
 
 | Order | Transaction that completes the pair | Effect |
 |---|---|---|
 | checkpoint first, then outcome | the outcome transaction locks the job row, finds the checkpoint, inserts the outcome and the continuation | one continuation |
 | outcome first, then checkpoint | the checkpoint transaction locks the job row, finds the outcome, inserts the checkpoint and the continuation, and returns `201` with `state: resolved` | one continuation; the runtime still finishes as `paused` and the continuation arrives through `turns:next` |
 | both at once | row lock serializes them; the second sees the first | one continuation |
-| outcome consumed inline, then a checkpoint arrives | the checkpoint transaction sees `consumed_inline` and returns `409 checkpoint_conflict` | runtime keeps the inline result; no continuation |
+| inline selected, then a checkpoint request arrives | under the same lock return `200 inline_result` with the stored outcome reference, not a checkpoint or `409` | repeatable inline delivery; no continuation |
+
+A matching terminal poll repeats the same result. If checkpoint creation won first, even a late
+poll reports the checkpoint path only. Retry a lost response with identical keys and hash; on
+every replay or dereference recheck authority, source ACLs and fencing. Denial returns no result.
+Engine commits the result into the durable turn transcript once by `(turn_id, step_seq,
+tool_call_id, job_id)` before advancing. A delayed poll racing a replay cannot append twice.
+Never resubmit to recover delivery. `checkpoint_conflict` requires a different actual checkpoint.
 
 If the turn ends without a checkpoint while an inline job is still running (crash, Stop, turn
 timeout), the hub cancels the job with reason `turn_ended`; if it had already finished, the outcome
-is shown in `11-job` only. A recovery turn learns the job's state from the operations list of its
+remains in `11-job` and its authorized reference is recoverable by step. A recovery turn learns the job's state from the operations list of its
 payload ([4.6](04-planes-and-contracts.md#46-turn-lifecycle)), never by resubmitting.
 
 ### 10.14.4 Finish

@@ -43,14 +43,14 @@
     </div>
     <table style="margin-top:10px">
       <tr><th>Schedule</th><th>Agent</th><th>Cron</th><th>Next run</th><th>Last result</th><th>Mode</th></tr>
-      <tr><td><a href="12-schedules.html"><b>Daily comparison</b></a></td><td>Analyst</td><td class="mono">0 7 * * *</td><td>21 Dec 07:00 UTC</td><td><span class="badge b-ok">OK</span> 20 Dec 07:00</td><td>create card only</td></tr>
+      <tr><td><a href="#daily-detail"><b>Daily comparison</b></a></td><td>Analyst</td><td class="mono">0 7 * * *</td><td>21 Dec 07:00 UTC</td><td><span class="badge b-ok">OK</span> 20 Dec 07:00</td><td>create card only</td></tr>
       <tr><td>Weekly report</td><td>Reviewer</td><td class="mono">0 8 * * 2</td><td>22 Dec 08:00</td><td><span class="badge b-ok">OK</span> 15 Dec 08:00</td><td>autostart</td></tr>
       <tr><td>Inbox triage</td><td>Analyst</td><td class="mono">*/30 8-18 * * *</td><td>20 Dec 10:30</td><td><span class="badge b-ok">OK</span> 10:00</td><td>autostart</td></tr>
       <tr><td>Skill lesson extraction</td><td>Analyst</td><td class="mono">30 23 * * *</td><td>20 Dec 23:30</td><td><span class="badge b-ok">OK</span> 19 Dec 23:30</td><td>autostart</td></tr>
       <tr><td>Atlas comparison</td><td>Analyst</td><td class="mono">0 9 * * *</td><td>21 Dec 09:00</td><td><span class="badge b-ok">OK</span> 20 Dec 09:00</td><td>manual launch</td></tr>
       <tr><td>Old changelog watch</td><td>Reviewer</td><td class="mono">0 6 * * *</td><td class="muted">—</td><td><span class="badge">Disabled by owner</span></td><td>off</td></tr>
     </table>
-    <div class="note"><a href="12-schedules.html">Schedule detail</a> · timezone UTC · grant <span class="mono">analyst-offline</span>. The occurrence creates card <a href="22-planner.html">Compare runs</a>; it does not start <a href="24-workspace.html">Atlas</a>.</div>
+    <div class="note"><a href="#daily-detail">Schedule detail</a> · timezone UTC · grant <span class="mono">analyst-offline</span>. The occurrence creates card <a href="22-planner.html">Compare runs</a>; it does not start <a href="24-workspace.html">Atlas</a>.</div>
   </div>
   <div class="grid g21" style="margin-top:16px">
     <div class="card">
@@ -75,7 +75,7 @@
         </div>
       </div>
       <div class="card">
-        <h2>Daily comparison detail</h2>
+        <h2 id="daily-detail">Daily comparison detail</h2>
         <div class="kv">
           <div>Timezone</div><div>UTC</div>
           <div>Grant</div><div class="mono">analyst-offline</div>

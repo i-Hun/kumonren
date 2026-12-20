@@ -1,10 +1,6 @@
 # 7. Team agents, delegation and tasks
 
-[Agent Planner, Schedules, Kumoren Workspace and Team board](19-workspace.md)
-answer different questions: one agent’s private queue, all authorized crons, parallel
-project sessions and shared assignments respectively. Workspace opens through the Hub;
-it is neither a filesystem nor a second scheduler. [Orca](https://orca.dev/) informs
-session UX only; Multica informs the Team board only.
+See [§19.1](19-workspace.md#191-product-boundaries-and-provenance) for the four product surfaces.
 
 **Purpose.** This chapter specifies the agents that are not personal (team agents and service
 agents), the only way one agent may call another in v1 (a synchronous delegated call through the

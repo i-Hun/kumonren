@@ -307,7 +307,7 @@ PostgreSQL. A separate bucket or location for backups is recommended (`backup.ta
 | Prefix | Contents | Written by | Read by |
 |---|---|---|---|
 | `snapshots/` | workspace and `home` archives ([ADR-0028](../adr/0028-workspace-snapshots-two-archives.md)) | hub from agent stream | trusted hub filter; only a signed filtered view goes to the pod |
-| `artifacts/` | job outputs and logs ([10-models-and-compute.md](10-models-and-compute.md)) | hub from job stream | hub download gate |
+| `jobs/<job_id>/` | `logs/`, `artifacts/sha256/<digest>` and `result.json` ([10-models-and-compute.md](10-models-and-compute.md)) | hub from job stream | hub download gate |
 | `inputs/` | staged job inputs | hub | hub download gate |
 | `uploads/` | web and messenger uploads | hub | hub download gate |
 | `skills/` | non-executable skill data | hub | hub download gate |

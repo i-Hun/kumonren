@@ -1,11 +1,6 @@
 # 4. Planes and contracts
 
-[ADR-0038](../adr/0038-module-contracts.md) governs both planes. Each bounded context
-owns its data. Organize changes by scenario (vertical slices), call only public typed
-Gleam contracts or versioned events, and keep SDKs behind local ports where dependencies
-vary. Never import another context’s implementation or query its tables. MemoryPort
-uses Hindsight first; model and compute adapters are replaceable under the same tests.
-No shared business layer, cyclic imports, per-module database or microservice requirement.
+[ADR-0038](../adr/0038-module-contracts.md) defines module ownership, vertical slices and adapter boundaries.
 
 **Purpose.** This chapter fixes the trust zones of a Kumoren installation and every contract that
 crosses a zone boundary: the Runtime API between the hub and an agent pod, the event schema of a
@@ -156,7 +151,7 @@ with `pod_credential_invalid`.
 | `POST /v1/turns/{turn_id}/events` | turn token | NDJSON body, events with consecutive `seq` (4.7) | `{"acked_seq": n}` | `token_expired`, `stale_epoch`, `turn_cancelled`, `event_out_of_order`, `payload_too_large` |
 | `GET /v1/turns/{turn_id}/events:ack` | turn token | — | `{"acked_seq": n}` | `token_expired`, `not_found` |
 | `POST /v1/turns/{turn_id}:heartbeat` | turn token | `step_seq`, `state` (`model`, `tool`, `terminal`, `idle`) | new `turn_token`, `token_expires_at`, `cancel` (bool), `deadline_at` | `token_expired`, `stale_epoch`, `turn_cancelled`, `principal_revoked` |
-| `POST /v1/turns/{turn_id}/checkpoints` | turn token, `Idempotency-Key: <checkpoint_id>` | `checkpoint_id` (client-generated), `kind` (`pending_approval`, `pending_job`, `pending_call`), `step_seq`, `tool_call_id`, `operation_key`, `params_hash`, `pre_result_ref` (opaque hub reference of the versioned pre-result transcript and committed `home` generation), `continuation_marker` (typed resume position for the next Engine invocation), kind-specific body (approval card fields, job spec, call target) | `201` with `checkpoint_id`, `approval_id` or `job_id` or `call_id`, `state` | `stale_epoch`, `forbidden`, `quota_exhausted`, `operation_key_conflict`, `delegation_denied`, `checkpoint_conflict` |
+| `POST /v1/turns/{turn_id}/checkpoints` | turn token, `Idempotency-Key: <checkpoint_id>` | `checkpoint_id` (client-generated), `kind` (`pending_approval`, `pending_job`, `pending_call`), `step_seq`, `tool_call_id`, `operation_key`, `params_hash`, `pre_result_ref` (opaque hub reference of the versioned pre-result transcript and committed `home` generation), `continuation_marker` (typed resume position for the next Engine invocation), kind-specific body (approval card fields, job spec, call target) | `201` with `checkpoint_id`, `approval_id` or `job_id` or `call_id`, `state`; for an already selected inline job only, `200 inline_result` with `job_id` and `outcome_ref` instead ([§10.14.3](10-models-and-compute.md#10143-inline-wait-converted-to-a-checkpoint)) | `stale_epoch`, `forbidden`, `quota_exhausted`, `operation_key_conflict`, `delegation_denied`, `checkpoint_conflict` |
 | `POST /v1/turns/{turn_id}:finish` | turn token, `Idempotency-Key: <turn_id>` | `status` (`completed`, `paused`, `failed`, `cancelled`), `final_text_digest`, `home_generation` (snapshot generation committed for `KUMOREN_HOME`), `usage_summary`, `error` (if failed) | `200` with turn state | `stale_epoch`, `snapshot_not_committed`, `turn_cancelled` (accepted, state stays cancelled) |
 | `POST /v1/snapshots:begin` | turn token or pod credential | `kind` (`home`, `work`), `size_bytes`, `sha256`, `base_generation` | `generation`, authenticated hub `upload_url`, `expires_at` | `workspace_limit_exceeded`, `stale_epoch` |
 | `POST /v1/snapshots/{generation}:commit` | turn token or pod credential | `home_digest` and/or `work_digest`, `manifest` | `200` with published manifest pointer | `snapshot_digest_mismatch`, `snapshot_incomplete`, `stale_epoch` |

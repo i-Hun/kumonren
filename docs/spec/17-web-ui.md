@@ -1,10 +1,6 @@
 # 17. Web UI (`kumoren-ui`)
 
-[Agent Planner, Schedules, Kumoren Workspace and Team board](19-workspace.md)
-answer different questions: one agent’s private queue, all authorized crons, parallel
-project sessions and shared assignments respectively. Workspace opens through the Hub;
-it is neither a filesystem nor a second scheduler. [Orca](https://orca.dev/) informs
-session UX only; Multica informs the Team board only.
+See [§19.1](19-workspace.md#191-product-boundaries-and-provenance) for the four product surfaces.
 
 Purpose: this chapter specifies `kumoren-ui`, the browser application of Kumoren. It is a
 single-page application written in TypeScript on Vue 3, Nuxt and Pinia with the Nuxt UI component
@@ -39,7 +35,7 @@ needs something, it is added to the public API with an OpenAPI description first
 API-first rule of ADR-0036.
 
 `kumoren-ui` is a separate codebase with its own lockfile, build, tests and release notes. Its
-release version follows the hub version (`major.minor` equal, patch independent). It is licensed
+tags are independent; compatibility follows the tested release matrix, not numeric equality. It is licensed
 Apache-2.0 like the rest of Kumoren ([ADR-0021](../adr/0021-fully-open-source.md)).
 
 ## 17.2 Building blocks and provenance
