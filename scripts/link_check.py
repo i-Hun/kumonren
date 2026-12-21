@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
-SKIP_DIRS = frozenset({".git", "node_modules", "target"})
+SKIP_DIRS = frozenset({".git", "build", "node_modules", "target"})
 LINK = re.compile(r"\[[^\]]*\]\(([^()]*)\)")
 HEADING = re.compile(r"^#{1,6}\s+(.*\S)\s*$")
 FENCE = re.compile(r"^(?:`{3,}|~{3,})")

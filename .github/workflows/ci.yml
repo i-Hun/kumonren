@@ -1,23 +1,71 @@
 name: ci
 
 on:
+  pull_request:
   push:
     branches: [main]
-  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  lint:
-    runs-on: ubuntu-latest
+  rules:
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 scripts/test_check_code.py
+      - run: python3 scripts/check_code.py
+      - run: python3 scripts/link_check.py
+      - run: python3 -m pip install --quiet pyyaml==6.0.3 jsonschema==4.26.0
+      - run: python3 scripts/check_compatibility.py
+
+  gleam:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [packages/storage, packages/sessions, apps/hub]
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s --health-retries 30
+    env:
+      DATABASE_URL: postgres://postgres:ci@127.0.0.1:5432/postgres
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with:
-          python-version: "3.12"
-      - name: Install dependencies
-        run: pip install pyyaml jsonschema
-      - name: G0 lint
-        run: python scripts/g0_lint.py
-      - name: Link check
-        run: python scripts/link_check.py
-      - name: Compatibility matrix
-        run: python scripts/check_compatibility.py
+          otp-version: "29.2"
+          gleam-version: "1.19.2"
+          rebar3-version: "3"
+      - run: $GITHUB_WORKSPACE/scripts/migrate.sh
+      - run: gleam format --check src test
+      - run: gleam deps download
+      - run: gleam build --warnings-as-errors
+      - run: gleam test
+      - name: SQL and its generated types agree
+        if: matrix.project == 'packages/sessions'
+        run: gleam run -m squirrel check
+      - name: The lock file is committed
+        run: git diff --exit-code
+
+  compose:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: deploy/compose/up.sh
+      - run: deploy/compose/smoke.sh
+      - if: failure()
+        run: docker compose --project-directory deploy/compose logs
