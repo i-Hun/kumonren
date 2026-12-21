@@ -1,4 +1,5 @@
--- Kumoren I1 slice schema: one principal, one agent, one model route, one read tool.
+-- Kumoren I2 slice schema: I1 state plus turn_events, cancellations, hub_state
+-- (leader epoch); SQL is append-only.
 CREATE TABLE principals (
     principal text PRIMARY KEY,
     kind text NOT NULL CHECK (kind IN ('human', 'agent'))

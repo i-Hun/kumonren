@@ -675,19 +675,34 @@ fail(EventId, TrialId, FailureCode, DurationMs) ->
 release_open(T, TrialId) ->
     case exec(T, "SELECT request_id, hold_id, maximum_micro FROM reservations "
                  "WHERE trial_id=$1 AND state='open' FOR UPDATE;", [hp(TrialId)]) of
-        {ok, Rows} ->
-            lists:foreach(fun([RequestId, HoldId, MaxBin]) ->
-                Max = to_int(MaxBin),
-                {ok, _} = exec(T, "UPDATE budget_counters SET reserved = reserved - $1 "
-                                  "WHERE period=$2;",
-                               [integer_to_list(Max), hp(?PERIOD)]),
-                {ok, _} = exec(T, "UPDATE holds SET drawn = drawn - $1 WHERE hold_id=$2;",
-                               [integer_to_list(Max), hp(HoldId)]),
-                {ok, _} = exec(T, "UPDATE reservations SET state='released', "
-                                  "settled_at=now() WHERE request_id=$1;",
-                               [hp(RequestId)])
-            end, Rows);
-        _ -> ok
+        {ok, Rows} -> release_rows(T, Rows);
+        Error -> Error
+    end.
+
+release_rows(_T, []) -> ok;
+release_rows(T, [[RequestId, HoldId, MaxBin] | Rest]) ->
+    case release_one(T, RequestId, HoldId, to_int(MaxBin)) of
+        ok -> release_rows(T, Rest);
+        Error -> Error
+    end.
+
+release_one(T, RequestId, HoldId, Max) ->
+    case exec(T, "UPDATE budget_counters SET reserved = reserved - $1 "
+                 "WHERE period=$2;",
+              [integer_to_list(Max), hp(?PERIOD)]) of
+        {ok, _} ->
+            case exec(T, "UPDATE holds SET drawn = drawn - $1 WHERE hold_id=$2;",
+                      [integer_to_list(Max), hp(HoldId)]) of
+                {ok, _} ->
+                    case exec(T, "UPDATE reservations SET state='released', "
+                                 "settled_at=now() WHERE request_id=$1;",
+                              [hp(RequestId)]) of
+                        {ok, _} -> ok;
+                        Error -> Error
+                    end;
+                Error -> Error
+            end;
+        Error -> Error
     end.
 
 %% ----------------------------------------------------- interruption effects
@@ -723,25 +738,29 @@ lose_trial(EventId, TrialId, Reason) ->
                      [hp(TrialId)]) of
                 {ok, [<<"running">>]} ->
                     TurnId = turn_for(T, TrialId),
-                    case os:getenv("I2_MUTATION") of
+                    Drained = case os:getenv("I2_MUTATION") of
                         "kill_release" -> release_open(T, TrialId);
                         _ -> settle_open_max(T, TrialId, Reason)
                     end,
-                    {ok, _} = exec(T, "UPDATE trials SET state='interrupted', "
-                                      "failure=$1, finished_at=now() "
-                                      "WHERE trial_id=$2;",
-                                   [hp(Reason), hp(TrialId)]),
-                    {ok, _} = exec(T, "UPDATE turns SET state='lost', "
-                                      "finished_at=now() WHERE trial_id=$1;",
-                                   [hp(TrialId)]),
-                    {ok, _} = exec(T, "UPDATE holds SET state='closed' "
-                                      "WHERE trial_id=$1;", [hp(TrialId)]),
-                    append_audit(T, EventId, TrialId, <<"interrupted">>,
-                                 #{<<"reason">> => Reason}),
-                    append_event(T, TrialId, TurnId, <<"final">>,
-                                 #{<<"status">> => <<"interrupted">>,
-                                   <<"reason">> => Reason}),
-                    {ok, nil};
+                    case Drained of
+                        ok ->
+                            {ok, _} = exec(T, "UPDATE trials SET state='interrupted', "
+                                              "failure=$1, finished_at=now() "
+                                              "WHERE trial_id=$2;",
+                                           [hp(Reason), hp(TrialId)]),
+                            {ok, _} = exec(T, "UPDATE turns SET state='lost', "
+                                              "finished_at=now() WHERE trial_id=$1;",
+                                           [hp(TrialId)]),
+                            {ok, _} = exec(T, "UPDATE holds SET state='closed' "
+                                              "WHERE trial_id=$1;", [hp(TrialId)]),
+                            append_audit(T, EventId, TrialId, <<"interrupted">>,
+                                         #{<<"reason">> => Reason}),
+                            append_event(T, TrialId, TurnId, <<"final">>,
+                                         #{<<"status">> => <<"interrupted">>,
+                                           <<"reason">> => Reason}),
+                            {ok, nil};
+                        Error -> Error
+                    end;
                 _ -> {error, denied}
             end
         end)
@@ -751,14 +770,19 @@ settle_open_max(T, TrialId, Reason) ->
     case exec(T, "SELECT request_id, hold_id, maximum_micro, model_requested "
                  "FROM reservations WHERE trial_id=$1 AND state='open' "
                  "FOR UPDATE;", [hp(TrialId)]) of
-        {ok, Rows} ->
-            lists:foreach(fun([RequestId, HoldId, MaxBin, ModelRequested]) ->
-                Max = to_int(MaxBin),
-                {ok, _} = settle_apply(
-                    T, auth_ffi:new_id(<<"ev">>), RequestId, TrialId, HoldId,
-                    Max, Max, <<"expired">>, true, 0, 0, 0, ModelRequested,
-                    <<"none">>, <<"none">>, Reason)
-            end, Rows);
+        {ok, Rows} -> settle_open_rows(T, TrialId, Reason, Rows);
+        Error -> Error
+    end.
+
+settle_open_rows(_T, _TrialId, _Reason, []) -> ok;
+settle_open_rows(T, TrialId, Reason,
+                 [[RequestId, HoldId, MaxBin, ModelRequested] | Rest]) ->
+    Max = to_int(MaxBin),
+    case settle_apply(
+        T, auth_ffi:new_id(<<"ev">>), RequestId, TrialId, HoldId,
+        Max, Max, <<"expired">>, true, 0, 0, 0, ModelRequested,
+        <<"none">>, <<"none">>, Reason) of
+        {ok, _} -> settle_open_rows(T, TrialId, Reason, Rest);
         Error -> Error
     end.
 
