@@ -1,0 +1,71 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "kumoren.dev/schemas/compatibility.schema.json",
+  "title": "kumoren compatibility matrix",
+  "description": "Validation for compatibility.yaml (spec 18.8.3): distribution -> component versions, upstream ranges, protocol versions, binding rollback_to.",
+  "type": "object",
+  "required": ["schema", "distributions"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "type": "string",
+      "const": "kumoren.dev/compatibility/v1"
+    },
+    "distributions": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/definitions/distribution" }
+    }
+  },
+  "definitions": {
+    "semver": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$"
+    },
+    "version_range": {
+      "type": "string",
+      "description": "Upstream semver range, e.g. \">=1.2,<2\" or a pinned \"1.2.3\".",
+      "minLength": 1
+    },
+    "distribution": {
+      "type": "object",
+      "required": ["version", "date", "components", "rollback_to"],
+      "additionalProperties": false,
+      "properties": {
+        "version": { "$ref": "#/definitions/semver" },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "components": {
+          "type": "object",
+          "description": "component repo -> released version shipped in this distribution",
+          "required": ["hub", "runtime", "ui", "mcp", "skills"],
+          "additionalProperties": false,
+          "properties": {
+            "hub": { "$ref": "#/definitions/semver" },
+            "runtime": { "$ref": "#/definitions/semver" },
+            "ui": { "$ref": "#/definitions/semver" },
+            "mcp": { "$ref": "#/definitions/semver" },
+            "skills": { "$ref": "#/definitions/semver" }
+          }
+        },
+        "upstream": {
+          "type": "object",
+          "description": "third-party material -> accepted upstream version range",
+          "additionalProperties": { "$ref": "#/definitions/version_range" }
+        },
+        "protocols": {
+          "type": "object",
+          "description": "protocol name -> version, e.g. {mcp: \"2026-11\"}",
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        },
+        "rollback_to": {
+          "oneOf": [
+            { "$ref": "#/definitions/semver" },
+            { "type": "string", "const": "none" }
+          ]
+        }
+      }
+    }
+  }
+}
