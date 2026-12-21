@@ -1,17 +1,17 @@
 # ADR-0004: Platform state in PostgreSQL and versioned object storage
 
-Status: proposed 2026-12; amended 2026-12-20.
+Status: proposed 2026-12; amended 2026-12-20 and 2026-12-21 (Gleam only, [ADR-0040](0040-one-repository-gleam-only.md)).
 
 ## Context
 Per-user files made backups and migrations fragile; a memory service trusting client ids could not isolate users.
 
 ## Decision
-- One PostgreSQL database (external HA recommended; CloudNativePG when bundled): schema `hub` (registry, sessions, governed memory, skills metadata, schedules, jobs, usage, audit, encrypted credentials) and `oban`.
-- Coupled writes: Ecto SQL/Postgrex, one transaction ([ADR-0027](0027-job-checkpoint-join-one-database.md)). Hindsight: own database and role.
+- One PostgreSQL database (external HA recommended; CloudNativePG when bundled): one schema per module (registry, sessions, governed memory, skills metadata, schedules, jobs, usage, audit, encrypted credentials).
+- Coupled writes: one transaction through `pog` ([ADR-0027](0027-job-checkpoint-join-one-database.md)). Hindsight: own database and role.
 - Only the hub accesses S3; engine pods have no platform database access. Row-level security by owner; full-text search first, pgvector where needed.
 - Workspaces: two archives, one manifest ([ADR-0028](0028-workspace-snapshots-two-archives.md)); SQLite `state.db` is a disposable cache.
 - Export and deletion are tracked workflows, not cross-store transactions: fence per [§13](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/13-operations-and-recovery.md) before acknowledging deletion; verify all receipts before completion; never publish a partial export or reopen a denied view.
 - No database or SQLite file per user; no separate vector database or broker.
 
 ## Consequences
-- Both schemas scale and back up together; transactional enqueue never spans databases; backups verified by restore.
+- All schemas scale and back up together; transactional enqueue never spans databases; backups verified by restore.

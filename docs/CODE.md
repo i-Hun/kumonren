@@ -39,23 +39,24 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 
 ## Rules
 
-`scripts/check_code.py` checks the table below. Its limits are in `scripts/code_rules.toml`, and `scripts/test_check_code.py` proves that each rule can fail.
+`scripts/check_code.py` checks the table below. Its limits are in `scripts/code_rules.toml`, and `scripts/test_check_code.py` proves that each rule can fail. The checker reads text, not meaning. It catches slips and known detours, not someone who wants to hide, so a review still looks at borders between modules.
 
 | Rule | Why |
 |---|---|
-| Only Gleam in `apps/` and `packages/` | Types do not protect code in another language |
+| Only Gleam, and only in `apps/` and `packages/` | Types do not protect code in another language |
 | `@external` only in `packages/ffi` | Every hole in the types is in one place |
-| No `let assert`, `panic`, `todo` in `src/` | Errors stay visible in types |
-| SQL only in `.sql` files | squirrel checks it against a real database and generates the types |
+| No `let assert`, `assert`, `panic`, `todo` in `src/` | Errors stay visible in types |
+| SQL only in `.sql` files, `sql.gleam` only from squirrel | squirrel checks it against a real database and generates the types |
 | A table is named with its schema and used only by its owner | Modules stay separable |
-| Other packages import only the public file | Internals can change freely |
+| No quoted names, dynamic SQL or `search_path` in SQL | The checker cannot see which table they use |
+| Other packages, their tests included, import only the public file | Internals can change freely |
 | `domain`, `ports`, `handler` import no adapter, database, HTTP or OTP | Rules can be tested without infrastructure |
 | The environment is read only in `config.gleam` of an application | No hidden switches |
 | Dependencies come from an allowed list | Supply chain is a decision |
 | A slice has a test | A sample without a test is not a sample |
-| Files up to 400 lines, documents up to their word limit | Both people and agents can read them |
+| Files up to 400 lines, documents up to their word limit, a new document gets one | Both people and agents can read them |
 
-CI also runs `gleam format --check`, a build with warnings as errors, all tests on a real PostgreSQL and `squirrel check`. It then starts Compose and sends a message.
+CI also runs `gleam format --check`, a build with warnings as errors, all tests on a real PostgreSQL and `squirrel check`. It finds the projects and their SQL by itself, a new package needs no change there. It then starts Compose and sends a message.
 
 The one allowed `panic` is in the `main` of an application, when it cannot start.
 

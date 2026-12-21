@@ -20,6 +20,8 @@ pub type Invalid {
   InvalidSessionId
   InvalidRequestKey
   EmptyText
+  /// The text holds the null character. PostgreSQL cannot store it.
+  NullCharacter
   TextTooLong(limit: Int)
 }
 
@@ -44,6 +46,7 @@ pub fn message(
   use <- bool.guard(!is_id(session_id), Error(InvalidSessionId))
   use <- bool.guard(!is_id(request_key), Error(InvalidRequestKey))
   use <- bool.guard(string.trim(text) == "", Error(EmptyText))
+  use <- bool.guard(string.contains(text, "\u{0000}"), Error(NullCharacter))
   use <- bool.guard(
     string.length(text) > text_limit,
     Error(TextTooLong(text_limit)),

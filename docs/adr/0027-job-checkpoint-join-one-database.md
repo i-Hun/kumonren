@@ -1,13 +1,13 @@
-# ADR-0027: Job/checkpoint join, hub and Oban in one database
+# ADR-0027: Job/checkpoint join, hub and job queue in one database
 
-Status: accepted 2026-12-20. Closes review B07.
+Status: accepted 2026-12-20; amended 2026-12-21 (Gleam only, [ADR-0040](0040-one-repository-gleam-only.md)). Closes review B07.
 
 ## Context
 Job results and paused checkpoints arrive in any order and may repeat; atomic writes need one database.
 
 ## Decision
-- Schemas `hub` and `oban` share one PostgreSQL pool; Hindsight keeps its own.
-- Domain SQL and `Oban.insert` commit in one transaction.
+- The schemas of the modules and of the job queue share one PostgreSQL pool; Hindsight keeps its own.
+- A state change and the job it enqueues commit in one transaction.
 - [§10.14](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/10-models-and-compute.md#1014-job--checkpoint-join-b07) is the sole join contract.
 - `(subject, operation key)` unique, with a hash.
 

@@ -27,7 +27,7 @@ allowed = [
   "wisp",
 ]
 
-# Word limits keep the documentation short.
+# Word limits keep the documentation short. A document without one is refused.
 [documentation]
 "AGENTS.md" = 700
 "README.md" = 500
@@ -37,3 +37,4 @@ allowed = [
 "docs/ROADMAP.md" = 700
 "docs/REFERENCES.md" = 900
 "docs/adr/*.md" = 750
+"docs/acceptance/**/*" = 1200 # evidence of finished milestones

@@ -1,12 +1,12 @@
 # ADR-0029: Backup and restore topology
 
-Status: accepted 2026-12-20; amended after the recovery analysis. Closes review B09.
+Status: accepted 2026-12-20; amended after the recovery analysis and on 2026-12-21 (Gleam only, [ADR-0040](0040-one-repository-gleam-only.md)). Closes review B09.
 
 ## Context
 Backup covered one database and bucket; nothing stopped a restore from resending effects or reviving revoked access.
 
 ## Decision
-- Hub and Oban share one database; Hindsight has its own in the same cluster.
+- The hub and its job queue share one database; Hindsight has its own in the same cluster.
 - Back up both databases, object versions, Git bundles, configuration, deny journal.
 - Backups hold wrapped keys only; `backup.retention` required.
 - `kumoren restore` runs isolated, deny chain first, no live sends.

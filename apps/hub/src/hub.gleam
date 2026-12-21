@@ -33,9 +33,12 @@ fn start(config: Config) -> Result(Nil, String) {
   case storage.pool(name, config.database_url, pool_size) {
     Error(storage.InvalidDatabaseUrl) -> Error("DATABASE_URL is not valid")
     Ok(pool) -> {
+      let messages = sessions.postgres(pog.named_connection(name))
       let context =
         Context(
-          messages: sessions.postgres(pog.named_connection(name)),
+          accept_message: fn(session_id, request_key, text) {
+            sessions.accept_message(messages, session_id:, request_key:, text:)
+          },
           access_token: config.access_token,
         )
       let http =
