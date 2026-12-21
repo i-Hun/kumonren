@@ -10,3 +10,13 @@ Start with [two synthetic Atlas reports and a manual comparison](docs/spec/16-ac
 - [Architecture](docs/architecture.md) and [diagram](docs/architecture.html).
 - [Decision records](docs/adr/README.md).
 - [Reference platforms](docs/references.md).
+
+## Docs
+
+The specification says what the product must be; these files say what is decided and
+built per engineering area. They cite the spec and ADRs and never replace them.
+
+- [Engineering canon](docs/ENGINEERING.md) — modules, commands, errors, state transitions, and what is not machine-checked.
+- [Data schema](docs/SCHEMA.md) — tables, transitions and invariants of the `handoff/` slice; not the hub schema.
+- [Stack](docs/STACK.md) — pinned versions in `handoff/` and where they sit against the specification.
+- [Design canon](docs/DESIGN.md) — UI decisions from §17; mockups are illustrations, no token system yet.
