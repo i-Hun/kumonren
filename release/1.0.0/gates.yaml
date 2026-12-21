@@ -18,12 +18,10 @@ gates:
     manual_baseline_state: estimated (owner waived timed run 2026-12-21)
     i1_thresholds: docs/acceptance/g0/i1-thresholds.yaml
     # Contract conflicts blocking the signature: the register has none (all entries are
-    # confirmed-no-conflict or resolved-in-this-pr; lint fails on any blocker entry).
+    # confirmed-no-conflict or resolved-in-this-pr).
     open_contract_blockers: []
-    lint: "python3 scripts/g0_lint.py"
-    # Leak scan over the sealed reference runs when G0_BANK points to the G0 bank outside
-    # the repository; without it the lint prints a note and skips only that scan.
-    lint_with_bank: "G0_BANK=<g0-bank> python3 scripts/g0_lint.py"
+    # The G0 lint script that checked this record was removed in PR #27 (ADR-0040);
+    # its results are in the report above.
     # §16.2: standard is mandatory; offline is listed only when explicitly claimed.
     profiles:
       - standard
