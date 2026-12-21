@@ -16,7 +16,7 @@ usage cost taken from provider responses.
 ./prototypes/hub-0.1/run.sh mutations       # guard_off, citation_off, reserve_after_send, leak_blind must FAIL
 BYTEPLUS_API_KEY=<key> ./prototypes/hub-0.1/run.sh trials 12   # 12 fresh-agent trials on the real model
                                                 # -> prototypes/hub-0.1/out/trials/t-01..t-12.json (untracked)
-# local run: set -a; . ~/.hermes/profiles/secretary/.env; set +a; ./prototypes/hub-0.1/run.sh trials 12
+# local run: set -a; . <env file>; set +a; ./prototypes/hub-0.1/run.sh trials 12
 
 G0_BANK=<bank dir> python3 scripts/i1_judge.py --self-test
 G0_BANK=<bank dir> python3 scripts/i1_judge.py --trials prototypes/hub-0.1/out/trials --out docs/acceptance/0.1.0
