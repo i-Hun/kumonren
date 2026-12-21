@@ -19,6 +19,14 @@ and [pre-call edits or blocks](https://github.com/NousResearch/hermes-agent/blob
 [auxiliary auto-detection](https://github.com/NousResearch/hermes-agent/blob/1a58f0916756f0d91688f363e3fba24e8f45ae8e/agent/auxiliary_client.py#L4404) can select other credentials.
 [Plugin updates](https://github.com/NousResearch/hermes-agent/blob/1a58f0916756f0d91688f363e3fba24e8f45ae8e/hermes_cli/config_defaults.py#L1662) and [version checks](https://github.com/NousResearch/hermes-agent/blob/1a58f0916756f0d91688f363e3fba24e8f45ae8e/hermes_cli/config_defaults.py#L2285) default on.
 
+Re-checked on 21 December 2026 at upstream `main` `4f81c377`: replay cleanup still strips a
+dangling `assistant(tool_calls)` tail or answers it with an effect-UNKNOWN notice
+(`agent/replay_cleanup.py` `strip_dangling_tool_call_tail`), so Hermes resumes no paused tool
+call from an injected result; approval waits remain process-local queues (`tools/approval.py`
+`_gateway_queues`, default timeout 300 s). Chapters 4, 6 and 10 no longer rely on such a resume:
+the native Engine ends the invocation at a committed checkpoint and continues in a new
+invocation ([§6.7.1](06-hermes-lifecycle.md#671-checkpoints)). No chapter assumes a resumed Hermes call.
+
 **G1 (native Engine only):** reproduce the failure scenarios, not the Hermes integration. Kill the invocation before approval, resume in a new process,
 assert one gateway dispatch and zero runtime repeats. Force hook failure and ambiguous outcome:
 no unbound call or blind retry. Rotate tokens on consecutive turns; reject the old connection.
