@@ -49,5 +49,55 @@ services:
       timeout: 3s
       retries: 30
 
+  # The only service with the Docker socket. That is almost the same as root on
+  # this computer, so it offers three operations and publishes no port.
+  launcher:
+    build:
+      context: ../..
+      dockerfile: deploy/sandbox.Dockerfile
+      target: launcher
+    environment:
+      LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run up.sh}
+      SANDBOX_SECRET: ${SANDBOX_SECRET:?run up.sh}
+      SANDBOX_IMAGE: kumoren-sandbox:local
+      SANDBOX_NETWORK: kumoren_sandbox
+      SANDBOX_MEMORY_MB: 1024
+      SANDBOX_CPUS: 2
+      SANDBOX_PROCESSES: 256
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [launcher]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4100/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Never started by Compose, the launcher does that. Listed here to be built.
+  sandbox:
+    image: kumoren-sandbox:local
+    build:
+      context: ../..
+      dockerfile: deploy/sandbox.Dockerfile
+      target: sandbox
+    profiles: [image]
+    networks: [sandbox]
+
+networks:
+  # Hub and launcher.
+  launcher:
+    name: kumoren_launcher
+    internal: true
+  # Engine and sandboxes. No way out, not even to this computer.
+  sandbox:
+    name: kumoren_sandbox
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated
+
 volumes:
   postgres:
