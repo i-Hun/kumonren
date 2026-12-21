@@ -48,7 +48,7 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 | No `let assert`, `assert`, `panic`, `todo` in `src/` | Errors stay visible in types |
 | SQL only in `.sql` files, `sql.gleam` only from squirrel | squirrel checks it against a real database and generates the types |
 | A table is named with its schema and used only by its owner | Modules stay separable |
-| No quoted names, `$$` bodies or `search_path` in SQL | The checker cannot see which table they use |
+| No quoted names, dynamic SQL or `search_path` in SQL | The checker cannot see which table they use |
 | Other packages, their tests included, import only the public file | Internals can change freely |
 | `domain`, `ports`, `handler` import no adapter, database, HTTP or OTP | Rules can be tested without infrastructure |
 | The environment is read only in `config.gleam` of an application | No hidden switches |

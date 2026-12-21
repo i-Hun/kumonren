@@ -64,6 +64,9 @@ BROKEN = [
 
 # Package `a` runs them; `b` is another package, `x` is unknown.
 GOOD_SQL = [
+    """create function a.refuse() returns trigger language plpgsql as $$
+       begin if tg_op = 'DELETE' then raise exception 'read only'; end if; return null; end $$;
+       create trigger only_append before update or delete on a.t for each row execute function a.refuse()""",
     "select x from a.t, a.u where x in (1,2)",
     "select x, y from a.t t join a.u on (t.x, 1) = (u.x, 2), a.w order by x, y",
     "with b1 as (select 1), c(x, y) as (select 1, 2) select * from b1, c",
@@ -93,6 +96,13 @@ GOOD_SQL = [
     "select count(*) filter (where x > 1), row_number() over (partition by x order by y, z) from a.t limit 1 offset 2",
 ]
 BAD_SQL = [
+    "create function a.f() returns int as 'select 1 from x.t' language sql",
+    "do 'begin delete from b.t; end'",
+    "do language plpgsql 'begin delete from b.t; end'",
+    "do $$ begin execute 'delete from ' || 'b.t'; end $$",
+    "do $$ begin if true then update x.t set y = 1; end if; end $$",
+    "do $$ begin delete from a.t using x.t; end $$",
+    "do $$ begin for r in select 1 from x.t loop truncate x.t; end loop; end $$",
     "select 1 from a.t, b.t",
     "select 1 from a.t, public.t",
     "select 1 from a.t, t",
@@ -113,7 +123,7 @@ BAD_SQL = [
     "select * from a.t join a.u on x in (1, 2), x.t",
     "select * from a.t left join lateral x.t on true",
     "do $$ begin delete from b.t; end $$",
-    "create function a.f() returns int as $x$ select 1 $x$ language sql",
+    "create function a.f() returns int as $x$ select 1 from x.t $x$ language sql",
     "set search_path = b",
     "create index on x.t (x)",
     "create trigger g before update on x.t for each row execute function a.f()",
