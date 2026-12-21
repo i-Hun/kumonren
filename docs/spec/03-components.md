@@ -356,7 +356,7 @@ Never re-add silently: MinIO (AGPL-3.0), Multica server, Unity Catalog and Nacos
 
 ## 3.7 Backend measurements (ADR-0018)
 
-Three-day backend slice ([ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md)); UI checks: [§17.11](17-web-ui.md#1711-testing).
+Three-day backend slice ([ADR-0018](../adr/0018-hub-gleam-otp.md)); UI checks: [§17.11](17-web-ui.md#1711-testing).
 
 | Probe | Passes when |
 |---|---|

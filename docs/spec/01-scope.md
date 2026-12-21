@@ -69,7 +69,7 @@ Terms mean exactly this; new terms only via the integrator.
 
 Requirements, not open questions.
 
-1. Gleam/OTP hub and Engine; Wisp/Mist, `gleam_otp`, Oban OSS via thin Elixir FFI, Ecto SQL/Postgrex ([ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md), [§3](03-components.md#37-backend-measurements-adr-0018)).
+1. Gleam/OTP hub and Engine; Wisp/Mist, `gleam_otp`, Oban OSS via thin Elixir FFI, Ecto SQL/Postgrex ([ADR-0018](../adr/0018-hub-gleam-otp.md), [§3](03-components.md#37-backend-measurements-adr-0018)).
 2. ML-team pilot on Mattermost ([§15](15-pilot-and-rollout.md)).
 3. Company OIDC; Keycloak optional ([§12](12-installation.md)).
 4. One reviewer per team-memory version (steward or §8.6.1 substitute); no second approver ([§8](08-memory-and-knowledge.md)).

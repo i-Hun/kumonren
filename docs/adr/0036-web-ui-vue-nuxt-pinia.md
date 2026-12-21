@@ -1,6 +1,6 @@
 # ADR-0036: Web UI as a separate SPA on Vue 3, Nuxt and Pinia
 
-Status: accepted 2026-12-20. Supersedes the UI part of [ADR-0018](0018-hub-and-ui-elixir-liveview.md).
+Status: accepted 2026-12-20. Supersedes the UI part of [ADR-0018](0018-hub-gleam-otp.md).
 
 ## Context
 Dense screens need client code anyway; the owner chose Vue.js, Nuxt and Pinia.

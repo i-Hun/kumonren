@@ -9,7 +9,7 @@ Directing work is light and must stay reachable; builds, tests and training must
 - Control plane: hub, gateways, agent pods (light commands only). Compute plane: separate CPU/GPU pool, Oban admission, hub quotas. GPU, above-pod-limit or multi-minute work goes to compute.
 - Job spec `kumoren.dev/job/v1` via the `compute` MCP server (`job.submit`, `job.status`, `job.logs`, `job.cancel`); digest images, immutable inputs, credential names only ([§10](../spec/10-models-and-compute.md)). Job tokens expire by the deadline, revoked at job end.
 - Submit ends the turn with a checkpoint; `job.finished` wakes a continuation ([§10.14](../spec/10-models-and-compute.md#1014-job--checkpoint-join-b07)).
-- Executors are hub modules ([ADR-0018](0018-hub-and-ui-elixir-liveview.md)): `kubernetes`, `local`; later `slurm`, `ssh`, pull runners, interactive sessions.
+- Executors are hub modules ([ADR-0018](0018-hub-gleam-otp.md)): `kubernetes`, `local`; later `slurm`, `ssh`, pull runners, interactive sessions.
 - Jobs never sync back into a live workspace. No DAG engine, Ray or Slurm core.
 
 ## Consequences

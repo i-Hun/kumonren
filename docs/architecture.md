@@ -25,7 +25,7 @@ Teams own a record, not a shared login or filesystem; only personal sessions get
 
 ### 1.12 Guards on every turn
 
-§4, [ADR-0018](adr/0018-hub-and-ui-elixir-liveview.md), [§10](spec/10-models-and-compute.md). No external exactly-once: strict revocation
+§4, [ADR-0018](adr/0018-hub-gleam-otp.md), [§10](spec/10-models-and-compute.md). No external exactly-once: strict revocation
 needs receiver enforcement at effect commit. Permission to check a receipt ≠ permission to reveal it.
 
 ## 3. Two deployment modes from one code base
