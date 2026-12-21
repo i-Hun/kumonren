@@ -1,22 +1,38 @@
 # Kumoren
 
-Open-source platform for company AI agents: a personal agent with memory for every employee and shared team agents, installed and run by the company itself in its own Kubernetes or on one machine. Apache-2.0, no enterprise edition.
+An open-source agent harness for companies. Every employee gets a personal agent with memory, teams get shared agents, and the company keeps control of rights, spending and actions. It runs on the company's own Kubernetes, or on one computer with plain Docker. Apache-2.0, no paid edition.
 
-Design draft. G0 is unsigned. The [three local probes](docs/spec/upstream-boundaries.md#5-local-turn-probes--evidence-not-release-tests) are not a working distribution.
+**State: skeleton.** The hub accepts a message and stores it exactly once. There is no agent yet. The next steps are in the [roadmap](docs/ROADMAP.md).
 
-Start with [two synthetic Atlas reports and a manual comparison](docs/spec/16-acceptance-and-release.md#1621-build-order-compare-two-atlas-runs). The owner accepts the text before implementation. Real data requires G2. Standard delivery is required; offline is a separate tested claim, not implied by self-hosting.
+## Run it
 
-- [Specification](docs/spec/README.md): technologies, layers, infrastructure, rollout, build or adopt, open questions.
-- [Architecture](docs/architecture.md) and [diagram](docs/architecture.html).
-- [Decision records](docs/adr/README.md).
-- [Reference platforms](docs/references.md).
+You need Docker with Compose.
 
-## Docs
+```sh
+./deploy/compose/up.sh      # builds and starts PostgreSQL and the hub
+./deploy/compose/smoke.sh   # sends one message twice
+```
 
-The specification says what the product must be; these files say what is decided and
-built per engineering area. They cite the spec and ADRs and never replace them.
+The hub listens on `127.0.0.1:4000` only. The first start writes random secrets to `deploy/compose/.env`.
 
-- [Engineering canon](docs/ENGINEERING.md) — modules, commands, errors, state transitions, and what is not machine-checked.
-- [Data schema](docs/SCHEMA.md) — tables, transitions and invariants of the `prototypes/delegation-handoff/` slice; not the hub schema.
-- [Stack](docs/STACK.md) — pinned versions in `prototypes/delegation-handoff/` and where they sit against the specification.
-- [Design canon](docs/DESIGN.md) — UI decisions from §17; mockups are illustrations, no token system yet.
+## Develop
+
+You need Gleam 1.19.2, Erlang/OTP 29, rebar3, Python 3.11+ and a disposable PostgreSQL 18.
+
+```sh
+export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres
+scripts/migrate.sh
+(cd packages/sessions && gleam test)
+python3 scripts/check_code.py
+```
+
+## Read
+
+1. [Vision](docs/VISION.md): for whom, what is inside, what is not.
+2. [Architecture](docs/ARCHITECTURE.md): parts, trust borders, main flow.
+3. [Code](docs/CODE.md): modules, slices, rules and how CI enforces them.
+4. [Roadmap](docs/ROADMAP.md): stages and their acceptance.
+5. [References](docs/REFERENCES.md): what we take from other projects.
+6. [Decisions](docs/adr/README.md): why it is so.
+
+`prototypes/` and `docs/acceptance/` are evidence of the first experiments. Do not extend or copy them.

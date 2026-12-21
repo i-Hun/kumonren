@@ -7,7 +7,7 @@ Enterprise clusters approve CRDs and cluster-wide RBAC slowly.
 
 ## Decision
 - Umbrella Helm chart plus preflight; `kumoren install` is a hub-image mode (`kumoren preflight|install` or Helm pre-install hook); no Go installer.
-- The hub reconciles agent pods and compute jobs via a namespace-scoped Role (verbs: [§11](../spec/11-company-infrastructure.md)); compute may use a second namespace with its own Role.
+- The hub reconciles agent pods and compute jobs via a namespace-scoped Role (verbs: [§11](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/11-company-infrastructure.md)); compute may use a second namespace with its own Role.
 - No CRDs or ClusterRole in the core; cluster admin acts once (namespace, service account, Role, quota).
 
 ## Consequences

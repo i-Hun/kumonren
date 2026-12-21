@@ -11,7 +11,7 @@ Poolers break advisory locks, nothing fenced an old leader, blind retries duplic
 - Every mutation takes `SELECT … FOR SHARE` on the leadership row (and agent row) and checks the epoch (`stale_epoch`); a fenced leader pauses Oban.
 - External mutations need `mutations:authorize` and `opk_…` operation keys.
 - Unknown outcomes reconcile by idempotency class; at most three sends, else `needs_human`.
-- Contract: [§4](../spec/04-planes-and-contracts.md) §4.11–4.15.
+- Contract: [§4](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/04-planes-and-contracts.md) §4.11–4.15.
 
 ## Consequences
 - Pooled installs need a direct endpoint.

@@ -1,0 +1,83 @@
+# Architecture
+
+Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when they come.
+
+```
+ Web, Mattermost
+       |
+ +-----v----------------------------+
+ | Hub                              |        PostgreSQL
+ | sessions, rights, budget, audit  | <----> all state
+ | boards, Skill Hub, MCP Hub       |
+ +--+------------+------------+-----+
+    |            |            |
+    | start      | turn       | models, tools
+    v            v            v
+ Launcher      Engine       Gateway ---> providers, MCP servers
+ Kubernetes    agent loop
+ or Docker       |
+    |            v
+    +-------> Sandbox: bash, /work
+```
+
+## Parts
+
+- **Hub.** The only writer to PostgreSQL. It decides what is allowed and records what happened. One copy runs; a standby comes later.
+- **Engine** (*planned*). Runs the agent loop and keeps nothing important. After a crash the turn continues from the records of the hub. It has no database access.
+- **Sandbox** (*planned*). A container where the model runs commands. It has no keys and reaches the network only through a proxy.
+- **Launcher** (*planned*). A small service with three operations: start, stop, status. Only it can reach the Kubernetes API or the Docker socket, and it starts only approved images.
+- **Gateway** (*planned*). Our proxy adds provider keys and counts money. agentgateway carries MCP traffic and asks the hub before every call.
+
+## Trust borders
+
+| From | To | Rule |
+|---|---|---|
+| Person | Hub | Signed in; every request is checked again on the server |
+| Engine | Hub | A short-lived token for one turn; the hub checks each action |
+| Model | Tools | A proposal, never a permission |
+| Sandbox | Anything | Nothing by default |
+| Tool result, page, file | Model | Data that may be hostile; it can never widen rights |
+
+Personal fields are removed where data enters the model request, not in the answer. Once a provider has the data, a check of the answer protects nothing.
+
+## Agent loop (planned)
+
+The loop follows [FreeHand](REFERENCES.md): one short prompt, few tools, the model manages its own context.
+
+1. The hub accepts a message and opens a turn with a budget.
+2. The engine sends the context to the model through the gateway.
+3. The model answers or proposes a tool call.
+4. A command goes to the sandbox. Any other call goes to the hub, which allows it, refuses it or asks a person.
+5. The result returns to the context. The full result stays in the hub.
+6. The loop ends with an answer, Stop, an empty budget or a wait for a person.
+
+**Context.** The hub keeps the full history, which never changes. The model edits a working copy: it may drop, shorten or summarise. Losing the working copy loses no evidence.
+
+**Two profiles.** FreeHand reports that weak models do better with a guided harness. So there is a free profile for strong models and a guided profile, with more tools and automatic summaries, for weaker or local ones.
+
+**Waiting.** A turn that waits for a person is saved and its process ends. A new process continues it after checking rights and budget again.
+
+## Money
+
+1. Reserve the maximum price before the request.
+2. Mark the reservation as sent.
+3. Record the real price after the answer.
+
+A sent reservation is never released automatically. If the outcome is unknown, the maximum stays counted until someone reconciles it.
+
+## Running on Kubernetes and Docker
+
+The model is [JupyterHub](REFERENCES.md): one hub and a replaceable spawner.
+
+| | Kubernetes | One computer |
+|---|---|---|
+| Hub, engine, gateway | Deployments | Compose services |
+| Sandbox | Pod | Container |
+| `/work` of a personal agent | PersistentVolumeClaim | Docker volume |
+| Sign-in | Company OIDC | One local user |
+
+Idle sandboxes stop; the disk stays. Team agents get a one-time sandbox without shared files or secrets. The decision and its price are in [ADR-0041](adr/0041-launcher-and-volumes.md).
+
+## Data
+
+Each module owns one PostgreSQL schema with the same name, for example `sessions`. Other modules never read its tables. Migrations live in `migrations/` and are never edited after they are applied.

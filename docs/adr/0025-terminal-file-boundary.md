@@ -11,7 +11,7 @@ Shared files, planted links and loopback let `terminal` attack `agent` ([ADR-000
 - Code comes only from the engine image; `/work` is data; skills never execute.
 - Only `/run/kumoren-exec/exec.sock` crosses; credentials stay in `agent`.
 - Failed checks give `restore_rejected`.
-- Rules: [§6](../spec/06-hermes-lifecycle.md).
+- Rules: [§6](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/06-hermes-lifecycle.md).
 
 ## Consequences
 - Profile changes apply at the next wake; `kumoren-exec` must be fuzzed.

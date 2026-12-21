@@ -12,7 +12,7 @@ Agents run without a live user and SCIM is after v1, so a disabled person's agen
 - Postflight must detect a disabled test user, else `background.enabled=false`.
 - Revocation is fenced and published under §13.6.6, then one epoch-checked transaction.
 - A service agent has one human owner; on owner loss it is `orphaned`/`suspended`; grants never transfer.
-- Rules: [§5](../spec/05-identity-and-security.md).
+- Rules: [§5](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/05-identity-and-security.md).
 
 ## Consequences
 - IdP outages delay background work; re-enabling restores no grants.

@@ -11,7 +11,7 @@ Pre-install checks assumed objects not yet installed; CLI and Helm paths could d
 - Class names proven by probes; CloudNativePG is a cluster-admin prerequisite.
 - CLI and Helm run the same Jobs; users admitted only after postflight passes.
 - `PF-S3-02` proves object versioning.
-- Rules: [§12](../spec/12-installation.md).
+- Rules: [§12](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/12-installation.md).
 
 ## Consequences
 - Misconfigured classes fail at install.

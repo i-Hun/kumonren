@@ -11,7 +11,7 @@ Backup covered one database and bucket; nothing stopped a restore from resending
 - Backups hold wrapped keys only; `backup.retention` required.
 - `kumoren restore` runs isolated, deny chain first, no live sends.
 - Monthly drills measure RPO/RTO (15 min / 4 h). Only the hub is an S3 client.
-- Rules: [§13](../spec/13-operations-and-recovery.md).
+- Rules: [§13](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/13-operations-and-recovery.md).
 
 ## Consequences
 - WAL archiving and versioning required (`PF-DB-07`, `PF-S3-02`, `PO-BAK-01`).

@@ -10,7 +10,7 @@ Team credentials silently changed the payer; a chain could grant rights lost ups
 - Rights per hop = user rights ∩ narrowed parent rights ∩ target rights; new turn token per hop.
 - Taint, deadline, cancellation and budget inherit; the original caller pays; chain audited.
 - No asynchronous work left behind.
-- Rules: [§7](../spec/07-team-agents-and-tasks.md) §7.4–7.5.
+- Rules: [§7](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/07-team-agents-and-tasks.md) §7.4–7.5.
 
 ## Consequences
 - Team-credential MCP servers need a narrowable resource selector. `target_busy` is a metered outcome.

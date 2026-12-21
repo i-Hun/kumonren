@@ -1,0 +1,39 @@
+# Limits enforced by scripts/check_code.py. Changing this file is a decision of
+# the owner, never a side effect of a feature.
+
+max_lines = 400
+
+# Foreign source files: { path = "reason" }. Empty on purpose.
+[foreign_code]
+
+# The only package that may contain `@external`. It does not exist yet.
+[ffi]
+package = "packages/ffi"
+
+[dependencies]
+allowed = [
+  "envoy",
+  "gleam_crypto",
+  "gleam_erlang",
+  "gleam_http",
+  "gleam_json",
+  "gleam_otp",
+  "gleam_stdlib",
+  "gleam_time",
+  "gleeunit",
+  "mist",
+  "pog",
+  "squirrel",
+  "wisp",
+]
+
+# Word limits keep the documentation short.
+[documentation]
+"AGENTS.md" = 700
+"README.md" = 500
+"docs/VISION.md" = 700
+"docs/ARCHITECTURE.md" = 1600
+"docs/CODE.md" = 1200
+"docs/ROADMAP.md" = 700
+"docs/REFERENCES.md" = 900
+"docs/adr/*.md" = 750

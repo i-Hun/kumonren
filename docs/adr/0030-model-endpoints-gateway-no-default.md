@@ -1,6 +1,6 @@
 # ADR-0030: Model endpoints, mandatory gateway, no default model
 
-Status: accepted 2026-12-20. Closes review B10. Refines [ADR-0007](0007-model-gateway.md).
+Status: accepted 2026-12-20. Closes review B10. Refines [ADR-0007](0007-model-gateway.md). [ADR-0042](0042-no-litellm.md) proposes changes.
 
 ## Context
 A direct route made limits soft; a silent default model hid capability mismatches.
@@ -11,7 +11,7 @@ A direct route made limits soft; a silent default model hid capability mismatche
 - Switches need confirmation (`412`); fallback opt-in and shown.
 - Gleam policy proxy precedes LiteLLM transport; `503`, never bypass.
 - Reserve an upper bound per `request_id` (§10.7); route mismatch fails the turn.
-- Rules: [§10](../spec/10-models-and-compute.md).
+- Rules: [§10](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/10-models-and-compute.md).
 
 ## Consequences
 - Each model request costs a hub reservation round trip (p95 < 20 ms); a hub outage stops model traffic.
