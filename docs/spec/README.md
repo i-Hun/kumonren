@@ -10,6 +10,8 @@ Start at [the Atlas comparison and build order](16-acceptance-and-release.md#162
 
 Evidence in [upstream checks](upstream-boundaries.md), the [Gleam probe](gleam-probe.md), [Oban probe](oban-probe.md) and [historical Hermes probe](hermes-probe.md) is limited to the named versions and is not release evidence. Acceptance tests are obligations, not results.
 
+Memory review trigger: measure personal turns losing persistence; at 20% review the design, never relax source checks ([§8.4](08-memory-and-knowledge.md#84-acl-model-and-derived-data-closes-b04)).
+
 ## Chapters
 
 1. [Purpose, glossary and v1 boundaries](01-scope.md)

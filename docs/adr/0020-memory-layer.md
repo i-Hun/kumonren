@@ -11,6 +11,7 @@ Agents need continuity without a live pod, plus team memory and governed organis
 - Levels: personal, team, organisation. Carriers: `KUMOREN_HOME` ([ADR-0024](0024-private-team-agent-state-single-steward.md)) and the memory service.
 - Pods never call the service; the hub checks principal, operation, scope, provenance and source ACLs on every call; unknown lineage denies.
 - Promotion (`memory.propose` or "share with team") is explicit and reviewed, never automatic; team and organisation items are superseded only explicitly (`valid_until`, `superseded_by`); tainted input needs consent for personal retain and a visible mark on proposals.
+- Spike gate: 50 synthetic recall questions; Hindsight must beat an external baseline by ≥ 15 % precision@5 within the recall p95 SLO (assumption until the spike).
 - Organisation knowledge: Unity Ontology model and MCP contract, not the component. PostgreSQL owns ontology, facts, ACLs and publication; Git owns page bodies; imports are proposals; no graph service in v1.
 
 ## Consequences

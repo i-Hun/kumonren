@@ -24,7 +24,7 @@ See [§3.2](03-components.md#32-full-provenance-table).
 
 - Unusable items are hidden; direct links show denial, reason and whom to ask.
 - Screens 04–24 belong to §5–§10, §12 and §19.
-- Team switch changes scope, not identity.
+- Header shows team context (`team / screen / object`); team switch changes scope, not identity.
 - Mattermost links back and never shows what the web denies.
 
 ### 2.3.1 API naming used in this chapter
@@ -46,13 +46,14 @@ Pilot members succeed day one unaided ([§15](15-pilot-and-rollout.md)).
 ## 2.5 Screen: sign-in
 
 - Shows issuer, client id, group → team → role table; no password.
-- API: `/auth/login`, `/auth/callback`, `/auth/logout`, `/api/v1/me`, `/api/v1/me/teams`, `/api/v1/me/links/mattermost`.
+- API: `/auth/login`, `/auth/callback`, `/auth/logout`, `/api/v1/me`, `/api/v1/me/teams`; Mattermost link `POST /api/v1/me/links/mattermost:start` → `GET /auth/mattermost/callback`, unlink `DELETE /api/v1/me/links/mattermost`.
 - No mapped group: denial, audit only. IdP timeout 10 s: no partial state. Expiry ([§5.5.1](05-identity-and-security.md#551-web-and-messenger-sessions)): re-authorize; drafts kept.
 - Mapping recomputed each sign-in; group loss removes roles (§5.5.2).
 
 ## 2.6 Screen: home
 
 - Shows agent state, snapshot generation, unsaved-files warning (from the manifest), usage, approvals, "Your data".
+- API: `POST /api/v1/agents/{agent_id}:wake`; `POST /api/v1/agents/{agent_id}/workspace:save` (`work`, `home` if dirty; returns generation); `GET /api/v1/me/usage?period=today`; `GET /api/v1/approvals?state=pending&mine=true`; `GET /api/v1/me/activity?limit=20`; `POST /api/v1/me/export`; `GET /api/v1/exports/{export_id}` (status, hub handle; sources rechecked at download); `DELETE /api/v1/me/data` (dialog confirmation token).
 - Wake, save, export ([§8.11](08-memory-and-knowledge.md#811-export)), delete with typed confirmation ([§8.10](08-memory-and-knowledge.md#810-forget-deletion-and-erasure)). Opening Planner, Schedules or Workspace dispatches nothing.
 - Two failed wakes: snapshot kept; admins fix the team pin (§6).
 - Several teams: choose one before the model; it binds profile, models, payer; no union; change needs a new root.
@@ -63,7 +64,7 @@ Pilot members succeed day one unaided ([§15](15-pilot-and-rollout.md)).
 ## 2.7 Screen: chat
 
 - Shows model, route, tokens, cost, reservation, tool blocks, Stop.
-- API: `…/messages`, `…/events?after={seq}`, `turns/{id}:cancel`, `…/model`.
+- API (short `…/messages`, `…/events?after={seq}`, `turns/{id}:cancel`, `…/model`): `GET /api/v1/conversations/{conversation_id}`; `POST /api/v1/conversations/{conversation_id}/messages` (operation key); `GET /api/v1/conversations/{conversation_id}/events?after={seq}` (resumable by sequence); `POST /api/v1/turns/{turn_id}:cancel` (Stop); `POST /api/v1/agents/{agent_id}/files` (attach under §6.2, never a shared directory); `PUT /api/v1/conversations/{conversation_id}/model` (following turns); `POST /api/v1/approvals/{approval_id}:answer`.
 - Proven unbilled 429: same route, never another model. Reconnect resumes by sequence; approvals not re-sent.
 - Final charges on settlement (§10.7); durable waits end in a checkpoint.
 
@@ -139,7 +140,7 @@ Every message names cause, kept state and next action.
 
 ## 2.11 Accessibility
 
-WCAG 2.2 AA: keyboard order, visible focus; `Enter` sends, `Shift+Enter` newline, Stop one key; approval never default-focused; live region per sentence; state text beside colour; 4.5:1 contrast; reduced motion, ≤3 flashes/s; reflow at 400 % and 320 px (tables and diffs scroll in their own container); 24 px targets; personal time zone, deadlines also as remaining time; English v1 in one string catalogue; answers keep question language; every Mattermost approval and notification has a text equivalent, a web link and text-labelled buttons; errors tied to their field. Automated checks on all screens; manual pass on 01–03 and approval.
+WCAG 2.2 AA: keyboard order, visible focus; `Enter` sends, `Shift+Enter` newline, Stop one key; approval never default-focused; live region per sentence; state text beside colour; 4.5:1 contrast; reduced motion, ≤3 flashes/s; reflow at 400 % and 320 px (tables and diffs scroll in their own container); targets ≥ 24 × 24 CSS px; personal time zone, deadlines also as remaining time; English v1 in one string catalogue; answers keep question language; every Mattermost approval and notification has a text equivalent, a web link and text-labelled buttons; errors tied to their field. Automated checks on all screens; manual pass on 01–03 and approval.
 
 ## 2.12 Acceptance
 

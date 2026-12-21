@@ -87,7 +87,7 @@ an `offline` claim runs all but IS-05 locally, never touching the internet.
 
 ### 16.4.1 Versioning
 
-- SemVer; a distribution pins digests in `compatibility.yaml` and the signed manifest (§18.8).
+- SemVer `MAJOR.MINOR.PATCH`; components publish independently; a distribution pins digests in `compatibility.yaml` and the signed manifest (§18.8).
 - Upgrade from `R−1` ([§13.3](13-operations-and-recovery.md#133-upgrade)); API v1 breaks are a
   major ([§4.10](04-planes-and-contracts.md#410-versioning-and-compatibility)).
 - Missing predecessors: a signed earlier baseline runs real mixed-version upgrade and rollback
@@ -127,7 +127,8 @@ Every release publishes the complete standard kit; offline items apply only to t
 ### 16.5.1 Licence and NOTICE
 
 Apache-2.0 `LICENSE` ([ADR-0021](../adr/0021-fully-open-source.md)); `NOTICE` from the SBOM;
-`LICENSES/`; SPDX headers enforced in CI; bundled models with licence and digest. No enterprise edition.
+`LICENSES/`; SPDX headers enforced in CI; bundled models with licence and digest; `docs/references.md` credits every idea source (URL, licence,
+what was borrowed). No enterprise edition.
 
 ### 16.5.2 SBOM
 
@@ -137,7 +138,7 @@ manifest lists digests, licences and outbound calls.
 ### 16.5.3 Signing and provenance
 
 - cosign signs images, chart, SBOM and provenance; the offline bundle has per-file SHA-256
-  (`kumoren bundle verify`). `kumoren install` verifies images before creating objects;
+  (`kumoren bundle verify`); `helm` users check the chart with `cosign verify`. `kumoren install` verifies images before creating objects;
   `PO-REL-01` matches running digests to the manifest.
 - Git release tags are signed. Keys rotate with two-release overlap; only the release pipeline
   signs, from a protected branch, with a hardware-backed key; no maintainer laptop holds it.
@@ -153,7 +154,8 @@ manifest lists digests, licences and outbound calls.
 
 ### 16.5.4 Documentation
 
-Guides, API reference, `SECURITY.md` and release notes are versioned; the admin screen links them.
+Guides, API reference, `SECURITY.md`, release notes and `CONTRIBUTING.md` (DCO sign-off, code of
+conduct, provenance rule for borrowed ideas) are versioned; the admin screen links them.
 
 ### 16.5.5 Publication
 

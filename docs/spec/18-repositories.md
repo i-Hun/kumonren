@@ -9,7 +9,7 @@ Decision: [ADR-0037](../adr/0037-repository-boundaries.md). Components: [§3.2](
 | `kumoren` | spec, ADRs, Helm chart, Compose bundle, check CLI and catalogue, `compatibility.yaml`; no application code |
 | `kumoren-hub` | Gleam/OTP hub, three APIs, SQL migrations, Oban workers, executors, registry, `Authorizer` |
 | `kumoren-ui` | TypeScript SPA, generated client, browser tests |
-| `kumoren-runtime` | Kumoren Engine, `agent` and `terminal` images |
+| `kumoren-runtime` | Kumoren Engine; OCI images `kumoren-agent` (Engine OTP release) and `kumoren-terminal` |
 | `kumoren-mcp` | agentgateway config and policies, Gleam policy proxy, conformance suite |
 | `kumoren-skills` | skill CLI (lint, pack, sign, publish), reference packages, eval harness |
 
@@ -24,7 +24,7 @@ A split needs two of: different toolchain, consumer, cadence, trust set, or an e
 - Executors stay hub modules ([ADR-0027](../adr/0027-job-checkpoint-join-one-database.md)).
 - The hub has one owner of the PostgreSQL transaction boundary: the Elixir bridge of H16 opens one `Repo.transaction` per state change and runs parameterized domain SQL inside it; H10 Ecto SQL supplies only the connection, `Repo.transaction` and migrations. Domain changes, outbox and `Oban.insert` commit or roll back together.
 - Queue boundary: [§4.11.4](04-planes-and-contracts.md#4114-oban-under-leadership). Workers decode `Dynamic` to `Result`; redelivery never restores a consumed `once`.
-- Serves the UI bundle by default (`ui.serve: hub`).
+- Serves the UI bundle by default (`ui.serve: hub`); alternative: a static container behind the same ingress host (`ui.serve: separate`).
 
 ### 18.3.3 `kumoren-ui` — browser SPA
 
@@ -39,13 +39,13 @@ A split needs two of: different toolchain, consumer, cadence, trust set, or an e
 ## 18.6 Data boundaries
 
 - Only `kumoren-hub` writes PostgreSQL and S3; other repositories hold no schema.
-- New persistent data goes through a hub API.
+- New persistent data goes through a hub API: registry via `/api/v1/registry/*` (UI, `kumoren-skills` CLI); gateways append audit via `/internal/v1/audit:append`; quota reservations and settlements via `/internal/v1/usage:*` (Gleam policy proxy only).
 - LiteLLM runs without a database; the MCP gateway keeps only caches.
 
 ## 18.7 Contracts between repositories
 
 - Every contract is additive within its major; consumers are tested against hub R and R−1.
-- Schemas live in `kumoren-hub/contracts/`; a copied schema fails consumer CI.
+- Schemas live in `kumoren-hub/contracts/` (Runtime API `/v1` with `Kumoren-Protocol: 1.minor` in `kumoren-hub/contracts/runtime/`; Gateway API `/internal/v1` in `kumoren-hub/contracts/gateway/`); a copied schema fails consumer CI.
 - Order: contract change behind a `features` flag, consumers, then a matrix row.
 - Skill package: `formatVersion` integer; the hub accepts current and previous.
 - Chart values: deprecated keys warn for one release, then fail preflight; CI renders old values files.

@@ -7,9 +7,9 @@ Decision: [ADR-0029](../adr/0029-backup-and-restore-topology.md). Building block
 
 ## 13.3 Upgrade
 
-- From `R−1` and listed minors only; `PF-UPG-01` refuses other paths and pending contract migrations.
-- `kumoren upgrade` = `helm upgrade` sequence: (1) `--plan`: migrations, lock ≤ `upgrade.maxLockMs`
-  (2000), new values, checks; evaluate the 13.4 barrier first. (2) Backup both databases, Git
+- Hub version = chart `appVersion` + image digest. From `R−1` and listed minors only; `PF-UPG-01` refuses other paths and pending contract migrations.
+- `kumoren upgrade` = `helm upgrade` sequence: (1) `kumoren upgrade --plan`: migrations, lock ≤
+  `upgrade.maxLockMs` (2000 ms), new values, checks; evaluate the 13.4 barrier first. (2) Backup both databases, Git
   bundle; restore point `pre-upgrade-<R>` (WAL, Hindsight ID, deny head, object time, Keycloak);
   else `pre_upgrade_backup_failed`. (3) Preflight. (4) Expand only: never drop, rename, narrow.
   (5) Rolling hub: standby first; a candidate gets traffic and leadership only after its postflight
@@ -21,7 +21,7 @@ Decision: [ADR-0029](../adr/0029-backup-and-restore-topology.md). Building block
 - Users: reconnect only after admission with live authority rechecked; dispatch pauses while
   fenced; background starts pass [§5.6](05-identity-and-security.md#56-idpstatus-adapter-and-the-background-start-check); agent pods are not restarted.
 - Failures: preflight leaves `R−1`; lock timeout → `migration_lock_timeout`, old pods serve; failed
-  postflight never admits traffic; discarded batch keeps flags off; failed Hindsight migration keeps
+  postflight never admits traffic; batch discarded after `max_attempts` keeps flags off (screen shows batch and error; fix and resume, or 13.4); failed Hindsight migration keeps
   memory closed. Never roll back one database alone.
 - PostgreSQL major (outside releases): fence writers, restore point, `PF-DB-*`, switch, postflight,
   drill; the old cluster stays read-only.
@@ -33,7 +33,7 @@ Decision: [ADR-0029](../adr/0029-backup-and-restore-topology.md). Building block
   compatible plan with no contract change; otherwise fix forward or restore `pre-upgrade-<R>` (13.8),
   report the loss interval; no old binary resumes. Test a failed postflight after each
   irreversible migration (also direct Helm): no old reader, traffic or dispatch.
-- Compatible case: flags off first; down-data migrations map to narrower scopes only; drain or
+- Compatible case: flags off first; values written under a flag are listed by `kumoren rollback --plan`; down-data migrations map to narrower scopes only; drain or
   pause new Oban queues, verify worker names and payload versions; block rollback if incompatible
   work cannot be isolated. Reruns pre/postflight.
 - Rollback by restore replays restrictions, not post-point additions; report the loss interval
@@ -46,20 +46,21 @@ Decision: [ADR-0029](../adr/0029-backup-and-restore-topology.md). Building block
 ## 13.5 Secret and key rotation
 
 - No downtime; audited (`key.rotated`, `secret.rotated`) by id only; old material removed only after
-  a check uses the new one; after compromise rotate first.
-- KEK yearly via `VaultRewrap`; kept for unwrap while 13.6.5 requires. Turn signing key 30 days,
+  a check uses the new one; after compromise rotate first. `kumoren keys rotate <name>` drives
+  hub-controlled rotations; external credentials rotate in company systems, then a Helm upgrade.
+- KEK (`vault.kekProvider=kms` or `secret`) yearly via `VaultRewrap`; kept for unwrap while 13.6.5 requires. Turn signing key 30 days,
   old key dropped after the longest §5 turn-token lifetime; compromise: no overlap,
   `kumoren keys rotate turn-signing --revoke-old`, revocation journaled first (`token_expired`).
 - DB passwords via roles `kumoren_a`/`kumoren_b`; object-store identities one at a time; backup keys
   checked by `kumoren backup check` and `PO-BAK-01`; OIDC failures `oidc_client_auth_failed`, at most one
   failed login per user; `IdpStatus` adapter credential saved only after a status call on a known
   active principal, a failed save keeps the old one; certificates at lifetime − 30 days,
-  compromise bypasses overlap and fences old clients at once; Mattermost reload ≤ 1 min.
+  compromise bypasses overlap and fences old clients at once; Mattermost adapter reloads within 1 minute.
 
 ## 13.6 Backup topology (closes B09)
 
 Hub and Oban: WAL + base backup (`backup.schedule` daily), PITR. Hindsight and bundled Keycloak:
-own databases, same cluster and cut. Bucket versioning (`PF-S3-02`). Daily `git bundle create --all`. Deny journal: latest
+own databases, same cluster and cut. Bucket versioning (`PF-S3-02`). Daily `git bundle create --all` to `backup.target/git/`. Deny journal: latest
 head, not PITR. Config copied to `backup.target/config/` per release. Keys never in backups. Not backed up: agent pods, metrics.
 
 ### 13.6.2 Hub and Oban in one database
@@ -70,7 +71,7 @@ epoch, grant and checkpoint and never authorizes a send alone.
 
 ### 13.6.3 Hindsight: consistent restore point or reproducible source
 
-Restore one cluster to `T`, verify against the hub inventory, hide orphans, never promote a
+Start with `hindsight.database.sameClusterAsHub=true` (`sameClusterAsHub=true`: one cut). Restore one cluster to `T`, verify against the hub inventory, hide orphans, never promote a
 queued retain to saved, apply 13.6.6 first. Never run inference, consolidation or callbacks to
 pass a drill. `sameClusterAsHub=false` needs all of (`DR-HS-01`):
 - `journal_seq` allocated under the same locked counter as the commit, not a gap-prone sequence.
@@ -157,10 +158,11 @@ retention expiry makes a new send safe.
   Missing coverage of `T` fails; never substitute a newer cut; inject WAL newer than `T`.
 - Checks (any failure fails the drill): DR-DB-01/02, DR-HS-01, DR-JR-01/02, DR-ID-01,
   DR-KEY-02, DR-RD-01, DR-Q-01/02, and:
+  - `DR-DB-02`: validate timeline and actual stop LSN per leg; RPO only by §13.10, never from a heartbeat.
   - DR-JR-01: 20 examples (all if fewer) across recall, search, knowledge and purged versions stay hidden.
   - DR-KEY-01: hide an older key; restore must fail.
   - DR-RD-02: up to 20 non-erased agents; overwritten fixture recovered by version ID.
-  - DR-RD-03: newest eligible Git bundle ≤ `T`; a newer export is ignored.
+  - DR-RD-03: newest eligible Git bundle ≤ `T` passes `git bundle verify`, head matches pages at ≤ `T`; a newer export is ignored.
   - DR-OUT-01: counters first detect a labelled blocked probe; zero sends (`record` lists them);
     missing telemetry fails.
   - DR-RTO-01: measured through all gates.
@@ -184,7 +186,8 @@ consecutive misses turn screen 20 red; capacity planning must add base backups o
 Runbooks give symptom, signal, action; incidents are audited. Never disable OIDC checks, allow on
 `IdpStatus` error (background starts defer up to `background.idpDeferMax`, then fail), delete jobs
 or bypass a tombstone by copying old rows.
-- Login: `kumoren preflight --only idp`. WAL age > 2 × timeout: do not shorten retention until a drill passes.
+- Login (signals: `oidc_*` errors, `PF-IDP-*`): `kumoren preflight --only idp`. `IdpStatus` errors: watch
+  `background.deferred`. WAL age > 2 × timeout: do not shorten retention until a drill passes.
 - Wake failures: `PO-STOR-01`, `PO-RTC-01`, `PF-K8S-04`. Hindsight `memory_unavailable` queues retains.
 - Leader flapping: verify idle limits, fence old senders; an epoch cannot retract claims.
 - DB primary lost: verify fencing, deny head and lossless promotion before resuming.

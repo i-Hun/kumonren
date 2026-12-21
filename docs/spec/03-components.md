@@ -109,7 +109,7 @@ One row per block; see the [G0 crosswalk](#321-g0-crosswalk-at-b15).
 | Agent runtime R08 | zstd |adopt|https://github.com/facebook/zstd|| BSD-3-Clause selected |
 | Memory M01 | Hindsight memory service |adopt|https://github.com/vectorize-io/hindsight|| MIT |
 | Memory M02 | Hindsight tenant and operation validator extensions |own|[§08](08-memory-and-knowledge.md)|| Apache-2.0 (ours) |
-| Memory M03 | MemoryPort, adapters, Hub memory API, ACL filter, proposals, steward flow |own|[§08](08-memory-and-knowledge.md)|| Apache-2.0 (ours) |
+| Memory M03 | MemoryPort, adapters, Hub memory API, ACL filter, proposals, steward flow |own|[§08](08-memory-and-knowledge.md)|ops `prefetch`, `retain`, `propose`, `forget`, `export`; provenance, ACL intersection| Apache-2.0 (ours) |
 | Memory M04 | Embedding model `multilingual-e5-small` |adopt|https://huggingface.co/intfloat/multilingual-e5-small|| MIT |
 | Memory M05 | Reranker FlashRank |adopt|https://github.com/PrithivirajDamodaran/FlashRank|| Apache-2.0 |
 | Knowledge K01 | Ontology of knowledge pages (pages, snippets, owners, domains) |idea|https://github.com/unitycatalog/unitycatalog/tree/ontology|`b71d00c6`| Apache-2.0 |
@@ -144,7 +144,7 @@ One row per block; see the [G0 crosswalk](#321-g0-crosswalk-at-b15).
 | Compute C06 | Kata Containers (option, `runtimeClassName`) |adopt|https://github.com/kata-containers/kata-containers|| Apache-2.0 |
 | Delivery L01 | Helm |adopt|https://github.com/helm/helm|| Apache-2.0 |
 | Delivery L02 | Kumoren umbrella chart |own|[§12](12-installation.md)|| Apache-2.0 (ours) |
-| Delivery L03 | Docker Compose (single-node mode) |adopt|https://github.com/docker/compose|| Apache-2.0 |
+| Delivery L03 | Docker Compose (single-node mode) |adopt|https://github.com/docker/compose|`compose.yaml` for single node| Apache-2.0 |
 | Delivery L04 | Installer CLI, preflight, postflight, reconcile |own|[§12](12-installation.md)|| Apache-2.0 (ours) |
 | Delivery L05 | OCI image layout |adopt|https://github.com/opencontainers/image-spec|| Apache-2.0 |
 | Channels T01 | Mattermost REST and WebSocket API |adopt|https://developers.mattermost.com/api-documentation/|| Docs (API); the server itself is run by the customer |

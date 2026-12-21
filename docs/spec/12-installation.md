@@ -4,8 +4,9 @@ Decisions: [ADR-0032](../adr/0032-install-checks-split-oidc-default.md) (B12),
 [ADR-0011](../adr/0011-install-helm-without-operator.md). Building blocks: [§3.2](03-components.md#32-full-provenance-table).
 
 - Default IdP is company OIDC; bundled Keycloak is optional.
-- Install is namespace-scoped. The chart MUST NOT contain CRD, ClusterRole(Binding), StorageClass,
-  RuntimeClass, PriorityClass or webhook objects (lint fails the build).
+- Install is namespace-scoped. The chart MUST NOT contain `CustomResourceDefinition`, `ClusterRole`,
+  `ClusterRoleBinding`, `StorageClass`, `RuntimeClass`, `PriorityClass` or
+  `MutatingWebhookConfiguration` objects (chart lint fails the build).
 - Preflight checks external dependencies before release workloads; postflight checks in-cluster
   after. Both rerun on upgrade and rollback. CLI and Helm share one check list; the gate is in the hub.
 - Class names are values proved by probes; nothing reads cluster-scoped objects.
@@ -17,13 +18,13 @@ Sizes follow [§14.3](14-performance-and-quality.md#143-per-dimension-capacity-o
 
 ### 12.3.1 Minimal stand (pilot, up to about 100 users)
 
-3 workers of 8 vCPU / 32 GB; every component 1 replica; PostgreSQL 16+ external or CNPG ×1;
+3 workers of 8 vCPU / 32 GB; every component 1 replica (`hub.replicas: 1`: restart = short outage, sessions resume from rows); PostgreSQL 16+ external or CNPG ×1;
 S3 or SeaweedFS; 100 GB SSD; daily base backup, monthly drill. No failover or zero-downtime upgrade.
 
 ### 12.3.2 HA stand (production, about 1,000 users)
 
 100–170 awake pods; ≥ 2 failure domains; control pool 4 nodes; agent pool per §14.3. Hub leader +
-standby ([§4.11.2](04-planes-and-contracts.md#4112-leadership)), PDB minAvailable 1; other
+standby ([§4.11.2](04-planes-and-contracts.md#4112-leadership)), `PodDisruptionBudget` minAvailable 1; other
 components ≥ 2. HA PostgreSQL with synchronous standby, PITR and a direct endpoint, or CNPG ×3;
 Hindsight own database ([§13.6](13-operations-and-recovery.md#136-backup-topology-closes-b09));
 versioned, replicated bucket; rolling upgrade ([§13.3](13-operations-and-recovery.md#133-upgrade)).
@@ -34,13 +35,14 @@ versioned, replicated bucket; rolling upgrade ([§13.3](13-operations-and-recove
 
 ## 12.4 Cluster-admin step (once, before the install)
 
-`kumoren admin-step print` prints manifests, never applies them. A1 namespaces (PF-K8S-02); A2
+`kumoren admin-step print --values my-values.yaml` prints manifests, never applies them. A1 namespaces (PF-K8S-02); A2
 namespace `admin` RoleBinding for the installer (PF-K8S-03); A2b `kumoren-preflight` identity and
-ConfigMaps `kumoren-checks`, `kumoren-evidence` per namespace; A3 quota and LimitRange
-(PF-K8S-04); A4 StorageClass (PO-STOR-01); A5 RuntimeClass (PO-RTC-01); A6 CNPG operator and
-verbs (PF-DB-06); A7 ingress, NetworkPolicy CNI (PO-NET-01); A8 GPU plugin (PO-GPU-01); A9 drill
-namespace ([§13.9](13-operations-and-recovery.md#139-isolated-restore-drill), DR-DB-01); A10
-restore-identity `unwrap` ([§13.6.5](13-operations-and-recovery.md#1365-access-to-decryption-keys),
+ConfigMaps `kumoren-checks`, `kumoren-evidence` per namespace; A3 quota and LimitRange sized
+by `preset: pilot` or `production` (PF-K8S-04); A4 StorageClass (PO-STOR-01); A5 RuntimeClass (PO-RTC-01); A6 (only `database.mode: cloudnativepg`) CNPG operator + CRDs and
+installer `create/get/list/watch/update/patch/delete` on `clusters.postgresql.cnpg.io`, `backups`,
+`scheduledbackups` in the namespace (PF-DB-06); A7 ingress, NetworkPolicy CNI (PO-NET-01); A8 GPU plugin (PO-GPU-01); A9 drill
+namespace ([§13.9](13-operations-and-recovery.md#139-isolated-restore-drill), DR-DB-01); A10 with
+`vault.kekProvider: kms` restore-identity `unwrap` on the KEK, separate from the hub's grant ([§13.6.5](13-operations-and-recovery.md#1365-access-to-decryption-keys),
 DR-KEY-01); A11 §13.6.6 authority outside both clusters (PO-HEAD-01).
 
 ## 12.5 Helm values reference
@@ -49,42 +51,45 @@ DR-KEY-01); A11 §13.6.6 authority outside both clusters (PO-HEAD-01).
 or zero retention is rejected. Defaults:
 
 - **Global.** `preset` pilot (pilot|production|single-node); `delivery.profile` standard|offline;
-  `global.imageRegistry`, `global.imagePullSecrets` (C); `global.caBundle.configMap` adds, never
+  `global.imageRegistry`, `global.imagePullSecrets` `[]` (C); `global.caBundle.configMap` adds, never
   replaces; `hub.host` (R); `hub.replicas` 1/2, max 2; `ingress.className`;
   `ingress.tls.secretName` (R; plain HTTP rejected in cluster mode); `networkPolicy.enabled`, `egress.proxy.enabled` true only;
-  `egress.allowList` narrows only; `telemetry.otlp.endpoint`; `telemetry.outbound`,
+  `egress.allowList` `[]`, narrows only; `telemetry.otlp.endpoint`; `telemetry.outbound`,
   `updateChecks.enabled`, `channels.mattermost.sendEnabled` false only; `ui.image` release pin; `ui.serve` hub|separate;
-  `runtime.max_awake`; `runtime.max_concurrent_wakes` 20; `alerts.enabled` true (else
-  `alerts.externalRules`; `PO-ALERT-01` stays); `alerts.queueDepth` 1000 (`compute_admit` 200).
+  `runtime.max_awake`; `runtime.max_concurrent_wakes` 20; `alerts.enabled` true (disabling requires
+  `alerts.externalRules: true`; `PO-ALERT-01` stays); `alerts.queueDepth` 1000 (`compute_admit` 200).
 - **Identity.** `idp.mode` oidc|keycloak; `idp.issuer`, `idp.clientId`, `idp.clientSecretRef` (C
   oidc); `idp.scopes` `openid profile email groups offline_access`; `idp.groupsClaim` groups;
-  `idp.adminGroup` (R); `idp.auditorGroup`; `session.refreshMinutes` 15, `idleMinutes` 30,
+  `idp.adminGroup` (R); `idp.auditorGroup`; `session.refreshMinutes` 15, `session.idleMinutes` 30,
   `absoluteHours` 10; `idp.status.adapter` oidc_refresh|keycloak_admin|http_webhook|none (none =
   background off); `idp.status.timeoutMs` 3000; `idp.status.cacheSeconds` 60 (max 300);
   `idp.status.testPrincipal` (C); `idp.status.disableTest.mode` `manual` (oidc), `admin_api` (keycloak);
   `idp.status.disableTest.timeoutS` 900; `idp.status.disableTest.maxAgeDays` 90;
-  `idp.status.webhook.*` (C); `background.idpDeferMax` 6h; `keycloak.enabled` false (set by `idp.mode: keycloak`);
+  `idp.status.webhook.*` (C `http_webhook`): `idp.status.webhook.url` (mTLS bridge),
+  `idp.status.webhook.clientCertSecret`; `background.idpDeferMax` 6h; `keycloak.enabled` false (set by `idp.mode: keycloak`);
   `keycloak.realmImport` built-in realm; `keycloak.database` `kumoren-keycloak`, never the hub's.
 - **Data.** `database.mode` external|cloudnativepg|container; `database.url`,
   `database.passwordSecret`, `database.migrationSecret` (C); `database.directUrl` (C pooler,
   [§4.11.1](04-planes-and-contracts.md#4111-connection-classes)); `database.pool.size` 20;
   `hindsight.database.url` own database; `hindsight.replicas` 1;
-  `hindsight.database.sameClusterAsHub` true; `database.cnpg.instances` 1/3, `size` 50Gi,
-  `storageClass` = `storage.className`; `objectStore.mode` s3|seaweedfs|filesystem;
-  `objectStore.endpoint`, `bucket` (C s3), `region`; `objectStore.credentialsSecret`, `backupSecret`,
-  `restoreSecret`, `purgeSecret`, `probeSecret` separate ([§11.8](11-company-infrastructure.md#118-object-storage));
+  `hindsight.database.sameClusterAsHub` true; `database.cnpg.instances` 1/3, `database.cnpg.size` 50Gi,
+  `database.cnpg.storageClass` = `storage.className`; `objectStore.mode` s3|seaweedfs|filesystem;
+  `objectStore.endpoint`, `bucket` (C s3), `objectStore.region`; `objectStore.credentialsSecret`,
+  `objectStore.backupSecret` (C S3 backup target, incl. bundled DB backups), `objectStore.restoreSecret`
+  (C s3: `ListBucketVersions`, `GetObjectVersion`), `objectStore.purgeSecret` (C s3:
+  `ListBucketVersions`, `DeleteObjectVersion`), `probeSecret` separate ([§11.8](11-company-infrastructure.md#118-object-storage));
   `objectStore.versioning` required (`warn` only for a disposable trial, never for permission
   errors); `storage.className` (R); `vault.kekProvider` `kms` (production), `secret` (pilot);
   `vault.kms.endpoint`, `vault.kms.keyId` (C kms; wrap/unwrap only); `vault.secret.name` (C secret).
 - **Runtime.** One signed engine; read-only `config.yaml`; disposable `state.db`; no plugin loader.
   `runtime.images.global` chart digest; `runtime.runtimeClassName`;
-  `runtime.resources.agent`/`terminal` requests 250m/768Mi/2Gi, limits 1536Mi/5632Mi; `runtime.idle_timeout` 12m;
+  `runtime.resources.agent`/`runtime.resources.terminal` requests 250m/768Mi/2Gi, limits 1536Mi/5632Mi; `runtime.idle_timeout` 12m;
   `runtime.background_max` 2h; `runtime.turnTokenTtl` 180s; `workspace.max_bytes` 5Gi;
   `workspace.home_max_bytes` 512Mi; `snapshot.keep_generations` 10, `keep_days` 7;
   `compute.enabled` true; `compute.namespace` kumoren-compute; `compute.runtimeClassName`;
   `compute.gpu.enabled` false; `compute.allowedRegistries` `[global.imageRegistry]`;
   `modelGateway.replicas`, `mcpGateway.replicas` 1/2; `modelEndpoints` (no default model);
-  `channels.mattermost.enabled` false; `.url`, `.botTokenSecret` (C enabled);
+  `channels.mattermost.enabled` false; `channels.mattermost.url`, `.botTokenSecret` (C enabled);
   `approvals.deadlineMinutes` 30; `approvals.argumentsRetentionDays` 30; `audit.retention` (R).
 - **Backup.** `backup.retention` (R, no default); `backup.schedule` `0 2 * * *`;
   `backup.walArchiveTimeoutSeconds` 300; `backup.rpoTarget` 15m; `backup.rtoTarget` 4h;
@@ -95,7 +100,8 @@ or zero retention is rejected. Defaults:
 
 ## 12.6 Preflight (external, before install)
 
-- **Installer** (`check-installer`, also inside `kumoren install`; mandatory before plain Helm): a
+- **Installer** (`check-installer`; release chart ships `./check-installer -f my-values.yaml`, kubectl
+  and Helm only; also inside `kumoren install`; mandatory before plain Helm): a
   `SelfSubjectAccessReview` per required verb/resource per target namespace (incl. hooks, Secrets);
   CNPG dry run as this caller; missing or inconclusive permission stops. Writes the scrubbed
   result to `kumoren-checks`, bound to caller, namespace, chart/values digests, revision and a
@@ -113,11 +119,11 @@ or zero retention is rejected. Defaults:
 - PF-K8S-03: access review allows each needed verb per namespace.
 - PF-K8S-04: quota and LimitRange admit the preset (W).
 - PF-VAL-01: schema valid, required keys set, no secrets in plain values.
-- PF-SEC-01: referenced Secrets/keys exist, nonempty; Job sees only `objectStore.probeSecret`.
+- PF-SEC-01: every `*Secret`/`*Ref` name and key exists, nonempty; Job sees only `objectStore.probeSecret`.
 - PF-DNS-01, PF-CA-01: hosts resolve from the namespace; TLS trusted with system store + `global.caBundle`.
 - PF-IDP-01: discovery loads, `issuer` matches exactly, JWKS loads, `authorization_code` and `refresh_token` grants.
 - PF-IDP-02: client accepted; `https://<hub.host>/auth/callback` does not return `invalid_redirect_uri`.
-- PF-IDP-03: admin's token (never the disable fixture) has `idp.groupsClaim`, `idp.adminGroup` (W).
+- PF-IDP-03: admin's token from `kumoren preflight --idp-login` (never the disable fixture) has `idp.groupsClaim`, `idp.adminGroup` (W).
 - PF-IDP-04: adapter `health()` passes (W: background off).
 - PF-DB-01…03: TLS, PostgreSQL ≥ 16; `pgvector`, `pgcrypto`, `uuid`; §11.7 roles, no `queue_db_split`.
 - PF-DB-04: pooler `url` needs `directUrl`; there an advisory lock survives two transactions and a `NOTIFY` arrives.
@@ -128,7 +134,7 @@ or zero retention is rejected. Defaults:
 - PF-KMS-01: probe data key wrap and unwrap.
 - PF-MOD-01: `GET /v1/models` answers; tool calling/streaming recorded; failure marks the endpoint unusable, not the install (W).
 - PF-MM-01: bot token valid, server version supported, WebSocket upgrade passes (W).
-- PF-OFF-01: local registry, every digest present, internal endpoints only.
+- PF-OFF-01 (`delivery.profile: offline`, even with registry settings missing): local registry, every digest present, internal endpoints only.
 - PF-UPG-01: path from R−1 or allowed minor; no pending contract migration; signed §18 matrix, pinned contract digests, mixed R/R−1 consumers; signed rollback set retained locally offline.
 
 S3 evidence: hub image in probe mode, signed owner policy per bucket checking every §11.8 allow
@@ -190,7 +196,8 @@ Upgrades never promote a failed candidate.
 ### 12.7.3 `IdpStatus` disable test
 
 Reject a human, operator or non-allowlisted `(iss, sub)` before mutation; never elevate the
-read-only status adapter. Disable a dedicated test account; poll uncached `status()` every 10 s.
+read-only status adapter. Disable a dedicated test account (`disableTest.mode: admin_api` via Keycloak admin API; `manual`
+shows "Disable the account `<sub>` in your IdP now" in screen and CLI and waits for confirmation); poll uncached `status()` every 10 s.
 Bound each of steps disable, detect, cleanup by `timeoutS`. Pass on `disabled`/`not_found`, else
 `adapter_does_not_detect_disable`; missing confirmation is `idp_disable_test_timeout`. Persist
 cleanup before disabling and restore the account after any outcome; cleanup failure blocks
@@ -202,13 +209,19 @@ issuer or webhook URL changes or after `maxAgeDays`, else `health()`/`status()` 
 
 ## 12.8 One scenario for CLI and Helm
 
-`kumoren install` = `helm upgrade --install`: schema → preflight → Helm → expand → postflight → gate. `--no-hooks` leaves `awaiting_checks`; the admin API cannot replace a missing hook. Upgrade adds
+`kumoren install` = `helm upgrade --install`: schema → preflight (hook Job `kumoren-preflight`) → Helm →
+expand (`kumoren-migrate`: Job on install, `pre-upgrade` hook after preflight on upgrade) → postflight
+(Job `kumoren-postflight`, `post-install`/`post-upgrade` hook) → gate (Helm `--wait` checks pod
+health only). `helm install --no-hooks` leaves `awaiting_checks`; the admin API cannot replace a missing hook. Upgrade adds
 PF-UPG-01 and repeats every check (§13.3).
-CLI exit codes: 0, 10 waivers, 20 preflight, 30 Helm, 40 postflight, 50 timeout.
+CLI exit codes: 0, 10 waivers, 20 preflight, 30 Helm, 40 postflight, 50 timeout; JSON report
+`--report report.json` has the admin API structure.
 
 ## 12.9 Compose profiles (single node)
 
-`trial`, `dev` (adapters in `record` mode), `single-node`. No default model; the test fake model
+`kumoren up --profile <name>` renders `compose.yaml` from the same values schema: `trial`, `dev`
+(adapters in `record` mode), `single-node`. Compose replaces PVC/RuntimeClass probes with a volume
+write test and an optional `runsc` probe container. No default model; the test fake model
 endpoint is never in a release image. The same gates apply. The local runner uses a mutually
 authenticated API, binds each request to job, attempt, approved image and limits, rejects replay,
 host mounts and socket forwarding, and repeats PO-NET-01 and PO-OBJ-01, else execution stays off.
@@ -217,7 +230,11 @@ monitoring show `PO-ALERT-01` `not_applicable` and cannot certify a company depl
 
 ## 12.10 Offline and air-gapped install
 
-`kumoren bundle`, `bundle verify`, `bundle push` carry all digests, weights and caches; nothing downloads at run time.
+`kumoren bundle --version <release> --out kumoren-<release>.tar` packs charts (`.tgz` with digests),
+every image by digest, weights, caches baked in with `HF_HUB_OFFLINE=1`, manifest, signatures and
+realm export; `bundle verify`; `kumoren bundle push --registry registry.example.internal/kumoren`
+copies images by digest; then set `delivery.profile: offline`, registry, pull secrets, CA bundle in
+`values.yaml`. Nothing downloads at run time.
 Profiles follow [§16.3](16-acceptance-and-release.md#163-independent-install-scenarios); never substitute one
 profile's results for the other; an online mirror alone does not select `offline`. `bundle verify`
 applies §16.5.3 revocation evidence before trusting the signature. PF-OFF-01 and
@@ -280,8 +297,9 @@ Code (check): fix. One stable, additive code per failed check; screen, CLI and A
 
 Check runs with fixes, settings (read-only: change via values and upgrade), last drill with
 measured RPO/RTO against targets; without `platform.manage` → `403 forbidden`; secrets masked. API:
-`GET /api/v1/admin/checks`; `POST /api/v1/admin/checks:run` (`Idempotency-Key`) → `202` `run_id`;
-`GET /api/v1/admin/checks/{run_id}[/report]` (= CLI `--report`); `GET /api/v1/admin/dependencies`;
+`GET /api/v1/admin/checks?phase=preflight|postflight&release=current`; `POST /api/v1/admin/checks:run`
+(`Idempotency-Key`) → `202` `run_id`; `GET /api/v1/admin/checks/{run_id}[/report]`, i.e.
+`GET /api/v1/admin/checks/{run_id}/report` (= CLI `--report`); `GET /api/v1/admin/dependencies`;
 `GET /api/v1/admin/settings`; `POST /api/v1/admin/restore-drills` → `202` `drill_id`;
 `GET /api/v1/admin/restore-drills/{drill_id}[/report]`.
 
@@ -301,7 +319,7 @@ IdP, pooler without `directUrl`.
 5. Undeclared egress fails both profiles; `offline` fails on any missing mirror.
 6. Each §11.8 action denied separately on bundled and external stores: named role/action failure,
    no admission, no live data access by probes, clean rerun after repair.
-7. Removing each alert series, using external rules or scraping only the previous release fails
+7. With `alerts.enabled: true`, removing each alert series, using external rules or scraping only the previous release fails
    `PO-ALERT-01` despite healthy pods; restored samples pass via CLI and Helm.
 8. R−1 upgrade lists each check as run, not applicable or waived (reason, expiry).
 9. Missing `backup.retention` yields `retention_unset`; every 12.11 code has a negative test; the

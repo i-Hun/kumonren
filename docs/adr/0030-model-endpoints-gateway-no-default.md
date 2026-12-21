@@ -15,4 +15,4 @@ A direct route made limits soft, and a silent default model hid capability misma
 - Rules: [chapter 10](../spec/10-models-and-compute.md).
 
 ## Consequences
-- A hub outage stops model traffic.
+- Each model request costs a hub reservation round trip (p95 < 20 ms); a hub outage stops model traffic.

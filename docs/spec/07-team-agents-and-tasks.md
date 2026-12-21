@@ -12,6 +12,7 @@ See [§3.2](03-components.md#32-full-provenance-table).
 |---|---|---|---|
 |Owner|user|team; admin contact: notices only, needs successor|named human; revoked → `suspended` until reassigned|
 |Started by|user|members, `agent.call` grantees|schedules, webhooks, task runs, delegation|
+|Turn principal|user|original caller, human starter or checked team grant (team schedules)|original caller or human starter; own schedules and webhooks: service principal (`act.kind = service_agent`)|
 |Rights|user ∩ profile|caller or team grant ∩ profile|same; own schedules: service grants ∩ owner's current rights|
 |Delegation target|**no**|yes|yes|
 |Payer|user|root accounts (§10.7); team for team schedules|root accounts; sponsoring team for own runs|
@@ -24,12 +25,12 @@ See [§3.2](03-components.md#32-full-provenance-table).
 
 ### 7.2.1 Agent record
 
-`agent_id`, `kind`, `team_id`, `owner_principal` (null for team), `accountable_admin_principal` (team only), `name`, `description` (shown to callers), `profile_version`, `runtime_pin`, `delegation` (§7.4.6), monthly `budget{soft,hard,alert_at}`, `state` (§6 plus `suspended`, `disabled`), `version`.
+`agent_id`, `kind`, `team_id` (`team_…`, null for personal), `owner_principal` (null for team), `accountable_admin_principal` (team only), `name`, `description` (shown to callers), `profile_version`, `runtime_pin`, `delegation` (§7.4.6), monthly `budget{soft,hard,alert_at}` (`{soft, hard, alert_at}` per month), `state` (§6 plus `suspended`, `disabled`), `version`.
 
 ## 7.3 Screens: agents and team settings
 
-- 06 Agents: `GET /api/v1/agents`, `…/runtime`, `POST …:wake`; `PUT …/owner` (service), `PUT …/accountable-admin` (team) with `expected_version`; others get `403`. New service owner → suspended agent returns to `asleep`; changing the accountable admin does not suspend.
-- 07 Team: IdP members only; `GET /api/v1/teams/{team_id}`; `GET|PUT /api/v1/agents/{agent_id}/profile` (`expected_version`, `Idempotency-Key`: a retried save applies once); `PUT /api/v1/agents/{agent_id}/delegation-policy`; `PUT /api/v1/teams/{team_id}/budget`; `PUT /api/v1/teams/{team_id}/steward`; all via [§4.12](04-planes-and-contracts.md#412-epoch-checked-mutations); stale → `version_conflict`; budget-service failure keeps previous limits active.
+- 06 Agents (short `…/runtime`, `POST …:wake`, `PUT …/owner`, `PUT …/accountable-admin`): `GET /api/v1/agents?team_id=&kind=&state=&after=`, `GET /api/v1/agents/{agent_id}/runtime`, `POST /api/v1/agents/{agent_id}:wake`, `PUT /api/v1/agents/{agent_id}/owner` (service), `PUT /api/v1/agents/{agent_id}/accountable-admin` (team), both with `expected_version`, `GET /api/v1/delegation/chains?agent_id=`; others get `403`. New service owner → suspended agent returns to `asleep`; changing the accountable admin does not suspend.
+- 07 Team: IdP members only; `GET /api/v1/teams/{team_id}`; `GET|PUT /api/v1/agents/{agent_id}/profile` (read `GET /api/v1/agents/{agent_id}/profile`; save with `expected_version`, `Idempotency-Key`: a retried save applies once); `PUT /api/v1/agents/{agent_id}/delegation-policy`; `PUT /api/v1/teams/{team_id}/budget`; `PUT /api/v1/teams/{team_id}/steward`; all via [§4.12](04-planes-and-contracts.md#412-epoch-checked-mutations); stale → `version_conflict`; budget-service failure keeps previous limits active.
 
 ## 7.4 Synchronous delegation (closes B02)
 
@@ -37,11 +38,11 @@ A call never widens rights, changes payer or outlives itself.
 
 ### 7.4.1 Shape of a call
 
-- `ask_agent` creates a `pending_call` checkpoint; caller turn `paused`; outcome arrives in a continuation ([§6.7](06-hermes-lifecycle.md#67-resume-api)); no callbacks.
+- `ask_agent(target, question, attachments?, max_cost?, deadline_s?)` creates a `pending_call` checkpoint; caller turn `paused`; outcome arrives in a continuation ([§6.7](06-hermes-lifecycle.md#67-resume-api)); no callbacks.
 
 ### 7.4.2 Chain, depth and identifiers
 
-- `chain_id` minted at the first call; `parent_call_id` null per root edge.
+- `chain_id` (`chn_…`) minted at the first call; `parent_call_id` null per root edge.
 - `(chain_id, call_id, target_agent_id)` binds the immutable original principal and parent. `call_id` persisted once per logical `ask_agent` step (checkpoint key, payload digest), reused on retry, resume and failover; rebinding rejected; a second deliberate step gets a new ID even with identical arguments.
 - Depth > 2 → `depth_limit`; target on active path → `cycle`; personal → `target_personal`; second pending → `call_pending`.
 
@@ -63,7 +64,7 @@ Taint propagates down; a tainted answer taints the caller's turn. Deadline = min
 
 ### 7.4.5 Busy targets
 
-`delegation.queue_max` 4, `queue_wait` 30 s (never more than the call deadline) → `target_busy` (429, no auto-retry, no preemption).
+`delegation.queue_max` 4, `delegation.queue_wait` 30 s (never more than the call deadline) → `target_busy` (429, no auto-retry, no preemption).
 
 ### 7.4.6 Delegation policy of an agent
 
@@ -72,9 +73,9 @@ Taint propagates down; a tainted answer taints the caller's turn. Deadline = min
 ### 7.4.7 Contract
 
 1. `GET /v1/delegation/targets`.
-2. `POST /v1/turns/{turn_id}/checkpoints` `pending_call`; attachments saved first, passed as immutable read-only references; only the hub reads S3.
+2. `POST /v1/turns/{turn_id}/checkpoints` with `kind: pending_call`, body `{target_agent_id, question, attachments, max_cost, deadline_s}`; attachments saved first, passed as immutable read-only references; only the hub reads S3.
 3. Fenced admission commits checkpoint, `delegation_calls`, audit, allocation and queue; refusal stores the denial only; replay returns the decision.
-4. Target: new session, narrowed token.
+4. Target turn `kind: input` (question, attachments): new session, narrowed token.
 5. One continuation, reauthorized; cancelled or revoked callers do not resume.
 
 One §4.11.4 transaction per transition, one outcome wins. Ambiguous dispatch holds call and ancestors (`outcome_unknown`) until [§4.14](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome); never reissued.
@@ -94,9 +95,9 @@ Every call is audited, including denials with no call row:
 - `call.requested`: `chain_id`, `call_id`, `parent_call_id`, `depth`, caller, target, original caller, payer, question digest, attachment refs.
 - `call.denied`: plus `reason`, failed rule, rights dimension.
 - `call.started`: narrowed-rights digest, token `jti`.
-- `call.answered|failed|cancelled|expired|target_busy|outcome_unknown`: duration, reserved and settled cost, actual model and route per model call, tool-call count, approval ids, artifacts with audience.
+- `call.answered|failed|cancelled|expired|target_busy|outcome_unknown` (`call.failed`, `call.expired`, `call.target_busy`, `call.outcome_unknown`, …): duration, reserved and settled cost, actual model and route per model call, tool-call count, approval ids, artifacts with audience.
 
-Rights in `delegation_hops`; text masked. Screen 08: `GET /api/v1/delegation/chains[/{chain_id}[:export]]`.
+Rights in `delegation_hops`; text masked. Screen 08: `GET /api/v1/delegation/chains[/{chain_id}[:export]]`; list `GET /api/v1/delegation/chains?agent_id=&principal=&decision=&after=`, export `GET /api/v1/delegation/chains/{chain_id}:export`.
 
 ## 7.6 Task workspace (board)
 
@@ -104,10 +105,10 @@ Board ≠ Planner ([§19.1](19-workspace.md#191-product-boundaries-and-provenanc
 
 ### 7.6.1 Data model
 
-- `tasks`: `acceptance_criteria`, `status`, `blocked_from`, `manual_stop`, `assignment_revision`, `accepted_by`, `current_run_id`, `assignee`, `accountable_owner`, `reviewer` (humans), `due_at`, `parent_task_id`, `budget`, `workspace_ref`, `version`.
+- `tasks`: `task_id`, `board_id`, `number`, `title`, `description`, `acceptance_criteria`, `status`, `blocked_from`, `manual_stop`, `assignment_revision`, `accepted_by`, `current_run_id`, `assignee`, `accountable_owner`, `reviewer` (humans), `due_at`, `parent_task_id`, `budget`, `workspace_ref`, `version`.
 - `task_runs`: `kind` (`execution`, `submission`), `assignment_revision`, `principal`, `agent_id`, `turn_id`, `job_id`, `workspace_ref`, `status` (`running`, `pending_approval`, `pending_job`, `pending_call`, `succeeded`, `failed`, `cancelled`, `returned`), `result_revision`, `result_digest`, `cost_reserved`, `cost_settled`, `model_actual`, `operation_keys`.
-- `task_reviews`: `run_id`, `result_revision`, `result_digest`, `reviewer`, `state` (`requested`, `accepted`, `returned`, `superseded`), `reason`.
-- `boards`, `task_relations` (`blocks`, `relates`), append-only `task_events` (references, no payload), `task_triggers` (`cron`, `webhook`).
+- `task_reviews`: `run_id`, `result_revision`, `result_digest`, `reviewer`, `state` (`requested`, `accepted`, `returned`, `superseded`), `reason`, `decided_at`.
+- `boards`, `task_relations` (`from_task`, `to_task`, `kind`: `blocks`, `relates`), append-only `task_events` (references, no payload), `task_triggers` (`cron`, `webhook`).
 
 Statuses: `backlog`, `todo`, `in_progress`, `blocked`, `in_review`, `done`, `cancelled`.
 
@@ -135,17 +136,19 @@ Statuses: `backlog`, `todo`, `in_progress`, `blocked`, `in_review`, `done`, `can
 
 ### 7.6.3 Task workspace and artifacts
 
-Pin `workspace_ref`, `plan_digest` per run ([ADR-0039](../adr/0039-verification-reserve.md)); check definitions only from the pinned pack or project revision, never the candidate checkout.
+Pin `workspace_ref`, `plan_digest` per run (also referenced from job `inputs.artifacts`) ([ADR-0039](../adr/0039-verification-reserve.md)); check definitions only from the pinned pack or project revision, never the candidate checkout.
 
 - `/work/tasks/<task_number>` (personal): verified committed explicit save of exact final bytes before run success or submission, else withhold both ([§6.6.5](06-hermes-lifecycle.md#665-durability-promises)).
 - Team/service: immutable caller-scoped artifact refs; no writable task directory, shell or background process. Jobs get only declared inputs.
 - Artifacts carry SHA-256 and `artifacts.retention`; ACL check on attach and retrieval; upload failure → "not retained"; never substitute.
 
-API (09, 10): `GET|POST /api/v1/boards/{board_id}/tasks`, `GET /api/v1/tasks/{task_id}`, `POST /api/v1/tasks/{task_id}:move` (`status`, `expected_version`), `POST …/relations`, `GET|POST /api/v1/tasks/{task_id}/runs`, `POST …/runs/{run_id}:cancel`, `POST …/comments`, `GET /api/v1/artifacts/{artifact_id}`; SSE topic `team:{id}:tasks`.
+Screen 09 cards: number, title, assignee and kind, due date, `blocked by #N`, approval-pending badge.
+
+API (09, 10): `GET /api/v1/boards/{board_id}/tasks?status=&assignee=&after=`, `GET|POST /api/v1/boards/{board_id}/tasks`, `GET /api/v1/tasks/{task_id}`, `POST /api/v1/tasks/{task_id}:move` (`status`, `expected_version`), `POST /api/v1/tasks/{task_id}/relations` (`POST …/relations`), `GET|POST /api/v1/tasks/{task_id}/runs` (`GET /api/v1/tasks/{task_id}/runs`), `POST /api/v1/tasks/{task_id}/runs/{run_id}:cancel` (`POST …/runs/{run_id}:cancel`), `POST /api/v1/tasks/{task_id}/comments` (`POST …/comments`), `GET /api/v1/artifacts/{artifact_id}`; SSE topic `team:{id}:tasks`.
 
 ### 7.6.4 Runs
 
-Require `task.run`, acceptance, explicit model and §10.7 admission, checked before reservation and at dispatch (incl. rework). A trigger uses the accountable owner's unexpired offline grant bound to task, assignment, target, trigger revision, model, root payer and maximum; a webhook is not a grant. Personal target: starter must be its current owner, else no trigger. Reject principal, grant or payer mismatch before allocation. No agent Start for a human assignee. Commit atomically; failed runs never submit; no qualifying result → stay `in_progress`; never synthesize a review from status; record operation keys ([§4.13](04-planes-and-contracts.md#413-operation-keys)).
+Require `task.run`, acceptance, explicit model and §10.7 admission, checked before reservation and at dispatch (incl. rework). A trigger uses the accountable owner's unexpired offline grant bound to task, assignment, target, trigger revision, model, root payer and maximum; a webhook is not a grant. Personal target: starter must be its current owner, else no trigger. Reject principal, grant or payer mismatch before allocation. No agent Start for a human assignee. Commit atomically; failed runs never submit; no qualifying result → stay `in_progress`; never synthesize a review from status; record operation keys in `task_runs.operation_keys` ([§4.13](04-planes-and-contracts.md#413-operation-keys)).
 
 ## 7.7 Return for rework
 
@@ -160,10 +163,11 @@ Require `task.run`, acceptance, explicit model and §10.7 admission, checked bef
 
 ### 7.8.1 Bot, connection and identity
 
-Hub-only adapter; pods expose no messenger gateway. One vault-stored bot; leader `/api/v4/websocket`; commands to `/channels/mattermost/commands`, actions to `/api/v1/channels/mattermost/actions` (slash token + HMAC). Catch-up by `since` with a per-link cursor incl. new DMs and newly bound channels. Dedup by post id (`channel_events` unique key). `/kumoren link` via OIDC only; no e-mail or username matching; revoked principal → link disabled.
+Hub-only adapter; pods expose no messenger gateway. One vault-stored bot; leader `/api/v4/websocket` (`posted` events); commands to `/channels/mattermost/commands`, actions to `/api/v1/channels/mattermost/actions` (slash token + HMAC). Catch-up via `GET /api/v4/channels/{channel_id}/posts?since=` with a per-link cursor incl. new DMs and newly bound channels. Dedup by post id (`channel_events` unique key). `/kumoren link` via OIDC only, stores `(mattermost_user_id, principal)`; no e-mail or username matching; revoked principal → link disabled.
 
 ### 7.8.2 Threads, conversations and addressing
 
+- Addressing: DM → personal agent (`/kumoren ask <agent>` for a team agent); bound channel `@kumoren` → bound team agent; any bot channel `@kumoren <agent-name>` or `/kumoren ask <agent-name>` → named team agent. One conversation per (thread root, linked human); a new top-level DM starts a new one.
 - Key `(installation, team, channel, thread root, agent, linked human)`; turn principal = post author; unlinked authors start nothing.
 - No model selected → private model-picker link, no model call; never inherit another author's model.
 - Personal agents: DM only; channel mention refused ephemerally.
@@ -178,11 +182,11 @@ Hub-only adapter; pods expose no messenger gateway. One vault-stored bot; leader
 
 ### 7.8.4 Outbound reliability
 
-Sends serialized per logical post under a durable revision fence; Oban key from destination, logical post and (`turn_id`, `seq`) or (`approval_id`, `version`), carried in props. An uncertain edit blocks later sends; a missing search hit alone never allows reposting. `429` → bounded reauthorized retry after `X-Ratelimit-Reset`. Outage queues posts (`outbox_max` 10,000), web banner, approvals in browser. Only the leader sends; cutover enables sending by admin flag after old triggers freeze.
+Sends serialized per logical post under a durable revision fence; Oban key from destination, logical post and (`turn_id`, `seq`) or (`approval_id`, `version`), carried in props. An uncertain edit blocks later sends; a missing search hit alone never allows reposting. `429` → bounded reauthorized retry after `X-Ratelimit-Reset`. Outage queues posts (`channels.mattermost.outbox_max` 10,000), web banner, approvals in browser. Only the leader sends; cutover enables sending by admin flag after old triggers freeze.
 
 ### 7.8.5 Notifications and commands
 
-DMs on assignment, review, return, approval, suspension. `/kumoren link|agents|ask|stop|status|task`.
+DMs on assignment, review, return, approval, suspension. `/kumoren link|agents|ask|stop|status|task`: `/kumoren link`, `/kumoren agents`, `/kumoren ask <agent> <text>`, `/kumoren stop`, `/kumoren status`, `/kumoren task <number>`.
 
 ## 7.9 Failure modes
 

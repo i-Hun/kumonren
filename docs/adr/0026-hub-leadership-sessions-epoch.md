@@ -8,7 +8,7 @@ Poolers break advisory locks, nothing fenced an old leader, and blind retries du
 ## Decision
 - Leadership uses a direct session (`database.directUrl`); the lock bumps the epoch.
 - `NOTIFY` is a hint; sequenced rows are rescanned every 30 s.
-- Every mutation checks the epoch (`stale_epoch`); a fenced leader pauses Oban.
+- Every mutation takes `SELECT … FOR SHARE` on the leadership row (and the agent row) and checks the epoch (`stale_epoch`); a fenced leader pauses Oban.
 - External mutations need `mutations:authorize` and `opk_…` operation keys.
 - Unknown outcomes reconcile by idempotency class; at most three sends, else `needs_human`.
 - Contract: [chapter 4](../spec/04-planes-and-contracts.md) §4.11–4.15.

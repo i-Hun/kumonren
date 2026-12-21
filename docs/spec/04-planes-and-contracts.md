@@ -25,12 +25,12 @@ Runtime API (4.5–4.7), Gateway API (4.8), Memory API ([§8](08-memory-and-know
 
 ## 4.4 Conventions shared by every hub contract
 
-- IDs: opaque prefixed UUIDv7 (`agt_`, `trn_`, `chk_`, `apr_`, `job_`, `opk_`, `pod_`, `usr_`, `prc_`…). Time: RFC 3339 ms `Z`; durations `_ms`/`_s`.
-- JSON; NDJSON event upload; SSE to browsers; body ≤ 1 MiB except streaming uploads.
+- IDs: opaque prefixed UUIDv7 (`agt_`, `trn_`, `chk_`, `apr_`, `job_`, `opk_`, `cal_`, `chn_`, `pod_`, `usr_`, `prc_`); order by ID only within one type. Time: RFC 3339 ms `Z`; durations `_ms`/`_s`.
+- `application/json`; `application/x-ndjson` event upload; `text/event-stream` to browsers; UTF-8 only; body ≤ 1 MiB except streaming snapshot/artifact uploads; only the hub talks to S3.
 - Auth: Runtime API bearer; Gateway API mTLS + service token; admin API OIDC cookie or PAT.
-- `Kumoren-Protocol: major.minor` on every request. Turn requests carry `Kumoren-Hub-Epoch` and `Kumoren-Session-Epoch`; mismatch → `stale_epoch`.
+- `Kumoren-Protocol: major.minor` (`Kumoren-Protocol: <major>.<minor>`) on every request, echoed negotiated in every response; major also in the path. Turn requests carry `Kumoren-Hub-Epoch` and `Kumoren-Session-Epoch`; mismatch → `stale_epoch`.
 - Mutations carry `Idempotency-Key`, kept ≥ 24 h with body hash per subject, method, path. Same hash → durable projection after fresh auth and epoch checks; other hash → `idempotency_key_conflict`. A replay never reissues credentials, dispatch or launch.
-- Cursor pagination, `limit` ≤ 500; `traceparent`; `trace_id` in every error.
+- Pagination `?after=<cursor>&limit=<n>`, `limit` ≤ 500, response `next_cursor` or `null`; `traceparent`; `trace_id` in every error.
 
 ## 4.5 Runtime API v1
 
@@ -38,33 +38,39 @@ Served only to the Engine and restore init, by the current leader. Pod credentia
 
 ### 4.5.1 Endpoints
 
-|Endpoint|Auth|Contract|
+|Endpoint|Auth|Request → response|
 |---|---|---|
-|`POST /v1/pods:register`|pod|`mode` `wake`/`reconcile` → epochs, `negotiated_features`, signed restore manifest|
-|`GET /v1/pods/{id}/control`|pod|long poll ≤ 25 s: `cancel_turn`, `bundle_changed`, `sleep_requested`, `epoch_changed`, `credential_rotated`|
-|`POST /v1/turns:next`|pod|`wait_s` ≤ 25, `last_turn_id` → `204` or turn, token, `deadline_at`, `model`, `taint`|
-|`POST /v1/turns/{id}/events`|turn|NDJSON → `acked_seq`|
-|`GET /v1/turns/{id}/events:ack`|turn|`acked_seq`|
-|`POST /v1/turns/{id}:heartbeat`|turn (pod for refresh)|new token, `cancel`|
-|`POST`/`GET /v1/turns/{id}/checkpoints`|turn, key `checkpoint_id`|`201` binding or `200 inline_result` ([§10.14](10-models-and-compute.md#1014-job--checkpoint-join-b07))|
-|`POST /v1/turns/{id}:finish`|turn|status, `home_generation`|
-|`/v1/snapshots:*`|turn or pod|[§6.6.3](06-hermes-lifecycle.md#663-commit-protocol)|
+|`POST /v1/pods:register`|pod|`runtime_version`, `engine_version`, `protocol_versions`, `features`, `pod_uid`, `restored_generation`, `view_digest`, `mode` (`wake`/`reconcile`) → `agent_id`, `wake_id`, `protocol`, `negotiated_features`, `hub_epoch`, `session_epoch`, signed filtered restore manifest (no handles), `bundle_digest`, `limits`, `workspace_epoch`|
+|`GET /v1/pods/{pod_id}/control?after={seq}`|pod|long poll ≤ 25 s → `cancel_turn`, `bundle_changed`, `sleep_requested`, `epoch_changed`, `credential_rotated`, each with `seq`|
+|`POST /v1/turns:next`|pod|`wait_s` ≤ 25, `last_turn_id` → `204`, or turn: `turn_id`, `kind` (`input`/`continuation`; recovery names `recovery_of`), `checkpoint_id`, `tool_call_id`, `expected_generation`, `pre_result_ref`, `continuation_marker`, `payload`, `profile_version`, `bundle_digest`, `tool_profile_id`, `memory_banks`, `model`, `turn_token`, `token_expires_at`, `deadline_at`, `hub_epoch`, `session_epoch`, `taint`|
+|`POST /v1/turns/{turn_id}/events`|turn|NDJSON (4.7) → `{"acked_seq": n}`|
+|`GET /v1/turns/{turn_id}/events:ack`|turn|→ `{"acked_seq": n}`|
+|`POST /v1/turns/{turn_id}:heartbeat`|turn (pod for expiry/lost refresh)|`step_seq`, `refresh_of` (last `jti`), `state` → `turn_token`, `token_expires_at`, `cancel`, `deadline_at`|
+|`POST /v1/turns/{turn_id}/checkpoints`|turn, `Idempotency-Key: <checkpoint_id>`|`checkpoint_id`, `kind` (`pending_approval`/`pending_job`/`pending_call`), `step_seq`, `tool_call_id`, `operation_key`, `params_hash`, `pre_result_ref`, `continuation_marker`, kind body → `201` (`approval_id`/`job_id`/`call_id`, `state`) or, for a selected inline job, `200 inline_result` with `job_id`, `outcome_ref` ([§10.14](10-models-and-compute.md#1014-job--checkpoint-join-b07))|
+|`GET /v1/turns/{turn_id}/checkpoints/{checkpoint_id}`|pod + epoch headers|`200` binding or inline selection; `404 checkpoint_missing` only for fenced absence, else `503 checkpoint_unknown`|
+|`POST /v1/turns/{turn_id}:finish`|turn, key `turn_id`|`status`, `final_text_digest`, `home_generation`, `usage_summary`, `error` → `200`|
+|`POST /v1/snapshots:begin` (`/v1/snapshots:*`)|turn or pod|`kind`, `size_bytes`, `sha256`, `base_generation`, `snapshot_request_id`, `workspace_epoch`, `reason` → `generation`, `kind`, `expires_at` only ([§6.6.3](06-hermes-lifecycle.md#663-commit-protocol))|
+|`PUT /v1/snapshots/{generation}/{kind}`|turn or pod + epochs|`Idempotency-Key: <snapshot_request_id>`, archive stream → `204`; no bearer URL|
 |`GET /v1/snapshots/by-id/{snapshot_request_id}`|turn or pod, same agent and scope|reservation or committed outcome, no upload right|
-|`GET /v1/agents/{id}/bundle`|pod|ETag|
-|`POST`/`DELETE /v1/processes`|turn / pod, key `process_id`|registry, `deadline`|
-|`POST /v1/pods/{id}:sleep-ready`|pod|`200` or `409 busy`|
+|`POST /v1/snapshots/{generation}:commit`|turn or pod|`snapshot_request_id`, `home_digest` and/or `work_digest`, `manifest` → `200` manifest pointer|
+|`GET /v1/agents/{agent_id}/bundle`|pod, `If-None-Match`|`200` digests or `304`|
+|`POST /v1/processes`|turn, `Idempotency-Key: <process_id>`|`process_id`, `owner_context`, `pod_uid`, `epoch` → `201` with `started_at`, `deadline`|
+|`DELETE /v1/processes/{process_id}`|pod, same key|→ `204` incl. repeat|
+|`POST /v1/pods/{pod_id}:sleep-ready`|pod|`work_generation`, `background_processes` → `200` or `409 busy`|
 |`GET /v1/wakes/{wake_id}/view/{part}`|init-only handle|filtered `manifest`/`home`/`work`/profile part ([§8.4.5](08-memory-and-knowledge.md#845-restore)); `stale_restore`, `forbidden`|
+
+Short forms (`{id}` = the typed ID above): `GET /v1/pods/{id}/control`, `POST /v1/turns/{id}/events`, `GET /v1/turns/{id}/events:ack`, `POST /v1/turns/{id}:heartbeat`, `GET /v1/turns/{id}/checkpoints`, `POST /v1/turns/{id}:finish`, `GET /v1/agents/{id}/bundle`, `POST /v1/pods/{id}:sleep-ready`.
 
 ### 4.5.2 Rules
 
 - `reconcile` registration allows only checkpoint and snapshot reads and process cleanup; re-registration is never a new turn.
-- Processes: bound to turn, pod, epochs; `deadline = started_at + runtime.background_max` (2 h), never reset; one launch; closed IDs → `process_closed`; none while draining.
+- Processes: bound to turn, pod, epochs; `deadline = started_at + runtime.background_max` (2 h), never reset; one launch; closed IDs → `409 process_closed`; none while draining.
 - One turn per agent: `turns:next` returns `204` while one is `dispatched` or `running`. A lost or superseded token is dead.
 - Heartbeat every 30 s; refresh only by pod credential naming the last `jti`, with [§5.4.4](05-identity-and-security.md#544-authority-lifetimes) checks; never fork a token lineage.
 - At most one effectful call per invocation, bound before its effect.
-- A durably accepted checkpoint ends the invocation ([§6.7](06-hermes-lifecycle.md#67-resume-api)). After ACK loss only fenced closure yields `checkpoint_missing`, else `checkpoint_unknown`.
+- A durably accepted checkpoint ends the invocation; `finish: paused` is bookkeeping, not a commit point ([§6.7](06-hermes-lifecycle.md#67-resume-api)). After ACK loss only fenced closure yields `checkpoint_missing`, else `checkpoint_unknown`. Inline selection read-back returns `state: inline_result`, `job_id`, binding digest only.
 - A continuation never executes an approved call.
-- Cancel reaches the pod in 1 s; the Engine finishes `cancelled` with no new action.
+- Cancel reaches the pod in 1 s; the Engine finishes `status: cancelled` at the next step boundary with no new action.
 
 ## 4.6 Turn lifecycle
 
@@ -82,24 +88,40 @@ Served only to the Engine and restore init, by the current leader. Pod credentia
 
 ## 4.7 Event schema
 
-Envelope: `v`, `seq` (gapless from 1), `turn_id`, `agent_id`, `ts`, `type`, epochs, `trace_id`, `data`.
+Envelope: `v`, `seq` (gapless from 1), `turn_id`, `agent_id`, `ts`, `type`, `hub_epoch`, `session_epoch` (stale dropped), `trace_id`, `span_id`, `data`.
 
 |Type|`data`|
 |---|---|
 |`token`|`text`, `channel` (`content` only; no private reasoning), `message_index`|
 |`terminal.exec`|`command_class`, `exit_status`, `duration_ms`, `timed_out`; no command text unless content capture is on|
-|`tool_call.started`/`.finished`|`call_id`, `server`, `tool`, `mutating`, `args_digest`, preview ≤ 2 KB, `operation_key`, `error_code`|
+|`tool_call.started`|`call_id`, `server`, `tool`, `args_digest`, `args_preview` (redacted ≤ 2 KB), `mutating`, `operation_key`|
+|`tool_call.finished`|`call_id`, `status` (`ok`, `error`, `denied`, `approval_required`, `unknown_outcome`), `result_digest`, `truncated`, `artifact_ref`, `duration_ms`, `error_code`|
 |`checkpoint`, `approval.request`, `job.submitted`|mirror durable rows|
-|`artifact`, `usage`, `notice`|digest; gateway owns usage|
-|`final`, `error`|status, 4.9 code|
+|`call.started`|`call_id`, `chain_id`, `parent_call_id`, `target_agent_id`, `depth`|
+|`artifact`|`artifact_digest`, `name`, `media_type`, `size_bytes`, `saved`|
+|`usage` (UI only; gateway row is authoritative)|`request_id`, `endpoint_id`, `model_requested`, `model_actual`, `route`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `reserved_cost`, `settled_cost`|
+|`notice`|`code` (`model_busy`, `token_refresh`, `unsaved_files`), `retry_after_s`, `text`|
+|`final`|`status`, `text_digest`, `message_count`|
+|`error`|`code` (4.9), `message`, `retryable`|
 
 - Batches: complete LF-terminated NDJSON lines, ≤ 1 MiB per event and batch; oversize or malformed batches rejected atomically; changed `(turn_id, seq)` → `idempotency_key_conflict`.
-- One fenced transaction appends the contiguous suffix; ACK after commit. Gap → `event_out_of_order`.
+- One fenced transaction appends the contiguous suffix; ACK after commit. Gap → `event_out_of_order` (resend from `expected_seq`); `events:ack` reads the durable cursor (initially 0), resend from `acked_seq + 1`.
 - Consumers ignore unknown fields; raw arguments stay out unless capture is on.
 
 ## 4.8 Gateway API and turn token
 
-Internal mTLS: `jwks`, `revocations`, `mutations:authorize` (30 s single-use `mutation_grant`), `operations/{key}:result`, `credentials:materialize` (`mutation_grant` for writes, turn or scoped job token for reads, single-use `probe_id` ≤ 30 s for reconciliation only), `usage:reserve`/`:settle`, `audit:append`.
+Internal mTLS + gateway service token:
+
+|Endpoint|Request → response|
+|---|---|
+|`GET /internal/v1/jwks`|turn and job token keys with `kid`|
+|`GET /internal/v1/revocations?after={seq}`|long poll → revoked `jti`, principals, `principal_version` bumps|
+|`POST /internal/v1/mutations:authorize`|token, `operation_key`, `params_hash`, `action`, `resource`, `attempt_id`, `request_version`, `approval_id` → `decision` (`allow`/`deny`/`approval_required`), `mutation_grant` (signed, 30 s, single-use, bound to attempt, key, hash, version, epochs), `idempotency_class`|
+|`POST /internal/v1/operations/{operation_key}:result` (`operations/{key}:result`)|`attempt_id`, `outcome` (`succeeded`/`failed`/`unknown`), `receiver_ref`, `error_code`|
+|`POST /internal/v1/credentials:materialize`|`mutation_grant` (writes), turn or scoped job token (reads) or single-use `probe_id` ≤ 30 s (reconciliation only), narrowed selector, `connection_id` → `send_deadline` (writes), one-call access token|
+|`POST /internal/v1/usage:reserve`|token, `request_id`, input bound, output cap, model, price version → `reservation_id`, `max_tokens`|
+|`POST /internal/v1/usage:settle`|`request_id`, `reservation_id`, evidence, usage, `model_actual`, `route`, `status`; one charge per `request_id`|
+|`POST /internal/v1/audit:append`|audit batch; idempotent by `event_id`|
 
 Turn token: ES256 JWT, `typ: kumoren-turn+jwt`, claims `iss`, `aud`, `sub`, `act` (`human`, `service_agent`, `team_grant`; unknown kinds rejected), `kch` (`chain_id`, `call_id`, `depth`, payer), `tid` (teams), `scp`, `mdl`, `mem`, `tnt`, `hep`, `sep`, `pv` (principal version), `jti`, `iat`, `exp`. It is a ceiling, not proof; live authority is rechecked at every protected read, mutation and model reservation. Refresh JWKS once on unknown `kid` (rate-limited); deny unresolved keys. Audit persists before authority is released; a full or unavailable audit buffer blocks new protected work, not cancellation.
 
@@ -121,11 +143,11 @@ Envelope: `code`, `message`, `retry` (`never`, `same_key`, `after`, `refresh`, `
 |5xx|`internal` (same_key, 3×); `upstream_error`, `upstream_timeout`; `outcome_unknown` (reconcile)|
 |503|`credential_unavailable`, `checkpoint_unknown`, `hub_not_leader`, `idp_unavailable`, `memory_unavailable`, `terminal_unavailable` (after)|
 
-Unmarked codes are `never`. `idp_unavailable` on a delegated hop is `never`. Answer precedence: [§5.9.4](05-identity-and-security.md#594-binding-the-answer). One code set across events and APIs; CI fails on unmapped codes.
+Unmarked codes are `never`. `idp_unavailable` on a delegated hop is `never`. Answer precedence: [§5.9.4](05-identity-and-security.md#594-binding-the-answer). One code set across `tool_call.finished.error_code`, `error` events and APIs; CI fails on unmapped codes.
 
 ## 4.10 Versioning and compatibility
 
-- Wire contracts are additive within a major; hub R supports R and R−1; unknown `crit` extensions rejected. Admin API v2 needs an ADR. DB: expand → migrate → contract.
+- Runtime API: path `/v1`, `Kumoren-Protocol: 1.minor`; Gateway `/internal/v1`; job spec `apiVersion: kumoren.dev/job/v1`. Wire contracts are additive within a major; hub R supports R and R−1; unknown `crit` extensions rejected. Admin API v2 needs an ADR. DB: expand → migrate → contract.
 - `negotiated_features` is the exact intersection, persisted per registration. Unnegotiated events → `invalid_request`, no ACK. No common version → `protocol_unsupported`, pod exits, pin shown out of support ([§6.8](06-hermes-lifecycle.md#68-runtime-rollout)). No silent fallback.
 - Admin API: `Deprecation` and `Sunset` headers; v2 coexists ≥ 2 releases. Job spec v1: unknown fields rejected at submit, valid for all 1.x. R−1 readiness accepts R's expanded schema. Snapshot `manifest_version`: unknown required fields rejected; R and R−1 restore either.
 - Upgrade order: DB → hub (standby first) → gateways → pods on next wake. Until every verifier supports a new claim extension, issue only the common claim profile.
@@ -134,12 +156,12 @@ Unmarked codes are `never`. `idp_unavailable` on a delegated hop is `never`. Ans
 
 ### 4.11.1 Connection classes
 
-One direct leadership session, 1–2 direct listener sessions, a transactional pool (20). A pooler `database.url` requires `database.directUrl`; preflight proves it holds an advisory lock across two transactions and receives `NOTIFY`. Pooled connections use unnamed prepared statements.
+One direct leadership session, 1–2 direct listener sessions (`Postgrex.Notifications`), a transactional pool (20). A pooler `database.url` requires `database.directUrl`; preflight proves it holds an advisory lock across two transactions and receives `NOTIFY`. Pooled connections use unnamed prepared statements.
 
 ### 4.11.2 Leadership
 
-- `pg_try_advisory_lock` plus `hub_leadership.epoch + 1` (own 6 s budget; on timeout or uncertain commit stay fenced and reacquire); standby retries every 2 s. A fresh leadership check after epoch commit precedes dispatch.
-- Leadership backend: set and verify `idle_session_timeout = 8s`, `idle_in_transaction_session_timeout = 2s` (else do not lead); autocommit, no pipelining or auto-reconnect; renewal 1 s; dispatch lease < 2 s checked before every claim, never auto-renewed after expiry; detection 11 s.
+- Row `hub_leadership(id = 1, epoch bigint, holder text, acquired_at timestamptz)`; `pg_try_advisory_lock(<installation lock key>)` (`pg_try_advisory_lock`), then on the same session `hub_leadership.epoch + 1` returns the hub epoch (own 6 s budget; on timeout or uncertain commit stay fenced and reacquire); standby retries every 2 s. A fresh leadership check after epoch commit precedes dispatch.
+- Leadership backend: set and verify `idle_session_timeout = '8s'`, `idle_in_transaction_session_timeout = '2s'` (`idle_session_timeout = 8s`, `idle_in_transaction_session_timeout = 2s`; else do not lead); autocommit, no pipelining or auto-reconnect; renewal 1 s; dispatch lease < 2 s checked before every claim, never auto-renewed after expiry; detection 11 s.
 - On loss the leader fences at once: `hub_not_leader`, Oban and actors paused, not Ready. Listener loss does not fence.
 
 ### 4.11.3 Notifications are hints
@@ -158,17 +180,18 @@ Fence ≤ 2 s; next unrelated dispatch ≤ 30 s ([§14](14-performance-and-quali
 
 ### 4.11.6 Session actors and session epoch
 
-One actor per active agent. `session_epoch` increments on takeover, reset, pod replacement, deletion or suspension; older values are fenced.
+One actor per active agent. `session_epoch` (`agents.session_epoch`) increments on takeover, reset, pod replacement, deletion or suspension; older values are fenced.
 
 ## 4.12 Epoch-checked mutations
 
-- In the hub every mutation locks `hub_leadership`, then `agents` rows in ID order, and aborts with `stale_epoch` on mismatch; `statement_timeout` and `idle_in_transaction_session_timeout` 2 s. The PostgreSQL 16+ watchdog ([§11](11-company-infrastructure.md)) terminates the backend 4 s after transaction start, lock released within 5 s total; if unverifiable, block fenced writes and takeover.
-- Gateways call `mutations:authorize`: epochs, `jti`, principal version, `Authorizer.check`, approval binding (`operation_key`, `params_hash`, `request_version`, deadline, scope). `once` is consumed in one fenced transaction and never restored.
+- In the hub every mutation locks `hub_leadership`, then `agents` rows in ID order, and aborts with `stale_epoch` on mismatch; before the first lock set and verify `SET LOCAL statement_timeout = '2s'` and `SET LOCAL idle_in_transaction_session_timeout = '2s'` (`statement_timeout`, `idle_in_transaction_session_timeout`), pooled or direct. The PostgreSQL 16+ watchdog ([§11](11-company-infrastructure.md)) terminates the backend 4 s after transaction start, lock released within 5 s total; if unverifiable, block fenced writes and takeover.
+- Gateways call `mutations:authorize`: epochs, `jti`, principal version, `Authorizer.check(principal, action, resource, context)` (`Authorizer.check`) on current data, approval binding (`operation_key`, `params_hash`, `request_version`, deadline, scope). `once` is consumed in one fenced transaction and never restored.
 - CAS `authorized → dispatched`; only the winner sends, once. Only the gateway presents `approval_id`.
 
 ## 4.13 Operation keys
 
-- `opk_` assigned before any effect, reused on retry, recovery and failover. `(subject, operation_key)` is unique with `params_hash`; other hash → `operation_key_conflict`.
+- `opk_<uuidv7>` assigned before any effect, reused on retry, recovery and failover. `(subject, operation_key)` is unique with `params_hash`; other hash → `operation_key_conflict`.
+- Synchronous delegation: persist `(chain_id, call_id, target_agent_id)` before first enqueue, bound to edge, root payer, request digest, operation key; reuse across retries and recovery; reject target or binding changes for the same `(chain_id, call_id)`; a duplicate returns current state, never another child, reservation or deadline.
 - Classes: `keyed`, `natural`, `reconcilable`, `none` (default).
 - Receiver `authority_fence` (`effect_commit` or `none`; missing or unverified → `none`) comes from the pinned registry, never the caller. Strict policy requires `effect_commit` at authorization and claim and a passed delayed-commit test (4.17).
 - States: `planned`, `awaiting_approval`, `authorized`, `expired`, `dispatched`, `succeeded`, `failed`, `unknown`, `reconciling`, `not_performed`, `needs_human`, `retry_pending`, `abandoned`.
@@ -183,7 +206,7 @@ One actor per active agent. `session_epoch` increments on takeover, reset, pod r
 
 ## 4.15 Retry rules
 
-Register, `turns:next`, checkpoints, processes, finish, sleep-ready: 0.5 s doubling to 5 s, jitter. Events: 0.2 s doubling to 5 s, resume from `acked_seq`. Heartbeat: 1, 2, 4 s. Snapshots: 1 s doubling to 10 s, 3 attempts, then `save_failed`. Model before first byte: 1 s, 2 s (2 retries); after streaming began: none; 429: wait ≤ 60 s only for proven unbilled responses, then `model_busy`. MCP read tool: 0.5 s, 1 s (2 retries). Oban: 10 attempts, backoff capped at 10 min. Delegated calls: never. IdP deferral up to `background.idpDeferMax` (6 h). `never`/`reconcile` stop retries.
+Register, `turns:next`, checkpoints, processes, finish, sleep-ready: 0.5 s doubling to 5 s, jitter. Events: 0.2 s doubling to 5 s, resume from `acked_seq`. Heartbeat: 1, 2, 4 s. `snapshots:begin`, upload, commit: 1 s doubling to 10 s, 3 attempts, then `save_failed`. Model before first byte: 1 s, 2 s (2 retries); after streaming began: none; 429: wait ≤ 60 s only for proven unbilled responses, then `model_busy`. MCP read tool: 0.5 s, 1 s (2 retries). Oban: 10 attempts, backoff capped at 10 min. Delegated calls: never. IdP deferral up to `background.idpDeferMax` (6 h). `never`/`reconcile` stop retries.
 
 ## 4.16 Failure modes
 

@@ -30,7 +30,7 @@ One MCP connection per turn credential; close it on refresh, revocation or turn 
 |`agent`: Engine, snapshotter|10001|`KUMOREN_HOME=/home/agent/.kumoren`, pod credential, turn token (memory)|
 |`terminal`: `kumoren-exec`, `HOME=/tmp/terminal-home` (0700)|10002|nothing secret|
 
-Fixed: `automountServiceAccountToken: false`; per-wake 256-bit pod credential, hub keeps only its hash, mounted only in `agent`; `shareProcessNamespace: false`; non-root, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`; `runtimeClassName` from values when gVisor/Kata exist ([ADR-0008](../adr/0008-code-sandbox.md)); `terminal` small CPU/memory limit, command timeout 120 s (max 10 min), heavier work is a job ([§10](10-models-and-compute.md)); whole-pod egress via the egress proxy; `agent` probes are `exec`, not HTTP; ≤ 1 effectful call per invocation, mixed or parallel batch refused before dispatch.
+Fixed: `automountServiceAccountToken: false`; per-wake 256-bit pod credential, hub keeps only its hash, mounted only in `agent`; `shareProcessNamespace: false` (`terminal` cannot see or signal `agent` processes or read `/proc/<pid>/environ` or Engine memory); non-root, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`; `runtimeClassName` from values when gVisor/Kata exist ([ADR-0008](../adr/0008-code-sandbox.md)); `terminal` small CPU/memory limit, command timeout 120 s (maximum 10 minutes), heavier work is a job ([§10](10-models-and-compute.md)); whole-pod egress via the egress proxy; `agent` probes are `exec`, not HTTP; ≤ 1 effectful call per invocation, mixed or parallel batch refused before dispatch.
 
 ## 6.3 Agent and terminal boundary (closes B05)
 
@@ -41,9 +41,9 @@ Fixed: `automountServiceAccountToken: false`; per-wake 256-bit pod credential, h
 | Path | `agent` | `terminal` |
 |---|---|---|
 |`KUMOREN_HOME`; `state.db` = disposable cache, never authoritative|rw except trusted mounts|no|
-|`config.yaml` (ro, rendered by `restore`), `skills/` (data, never executed)|yes|no|
+|`KUMOREN_HOME/config.yaml` (ro, rendered by `restore` from the hub profile), `skills/` (data, never executed)|yes|no|
 |Engine BEAM release: ro, no dynamic loading or distribution listener|yes|no|
-|`/work`|data only|rw, personal only|
+|`/work`: repos, files, user package caches (`uv`, `npm`, `cargo`)|data only|rw, personal only|
 |`/run/kumoren`|rw|no|
 |`/run/kumoren-exec/exec.sock`|client|listens|
 |pod credential, turn token|yes|no|
@@ -164,11 +164,11 @@ Home screen (mockup 02), chat header and agent list (mockup 06) show the state a
 |`home`|`KUMOREN_HOME` minus trusted mounts, `state.db`, SQLite side files|every turn end (incl. checkpoint), sleep, explicit save, `job_input`|`workspace.home_max_bytes`|Engine writes quiesced|
 |`work`|`/work` minus `/work/.kumoren/ignore` patterns|sleep, explicit save, before a job submit with workspace inputs, reset|`workspace.max_bytes` minus home|`terminal` stopped on sleep, SIGSTOP ≤ 60 s for explicit or job-input capture; else explicit save `fuzzy`, job input refused|
 
-Keys: `snapshots/<agent_id>/{home,work}/<generation>-<sha256>.tar.zst`.
+zstd `tar`, immutable keys `snapshots/<agent_id>/{home,work}/<generation>-<sha256>.tar.zst`: `snapshots/<agent_id>/home/<generation>-<sha256>.tar.zst` and `snapshots/<agent_id>/work/<generation>-<sha256>.tar.zst`.
 
 ### 6.6.2 Manifest and generation
 
-One `home` + one `work` archive per manifest; each commit is a new generation; a turn-end commit = new `home` + previous `work`. Fields: `agent_id`; `generation` (strictly increasing); `parent_generation`; `reason` (`turn_end`, `sleep`, `explicit_save`, `job_input`, `reset`, `restore_point`); `home.*`/`work.*` = `key`, `sha256`, `bytes`, `entries`, `written_at_generation`, plus `work.fuzzy`; `work_dirty {state: clean|dirty|unknown, files, bytes, since, changed_paths_ref}`; `runtime_version`, `engine_version`, `home_format`; optional `turn_id`, `checkpoint_id`; `epoch`; `created_at`; `acl_index_sha256`, `lineage_digest` (§8.4.5).
+One `home` + one `work` archive per manifest; each commit is a new generation; a turn-end commit = new `home` + previous `work`. Fields: `agent_id`; `generation` (strictly increasing); `parent_generation`; `reason` (`turn_end`, `sleep`, `explicit_save`, `job_input`, `reset`, `restore_point`); `home.*`/`work.*`: `home.key`, `home.sha256`, `home.bytes`, `home.entries`, `home.written_at_generation`; `work.key`, `work.sha256`, `work.bytes`, `work.entries`, `work.written_at_generation`, `work.fuzzy` (`work` may be from an older generation); `work_dirty` `{state: clean / dirty / unknown, files, bytes, since, changed_paths_ref}`; `runtime_version`, `engine_version`, `home_format`; optional `turn_id`, `checkpoint_id`; `epoch`; `created_at`; `acl_index_sha256`, `lineage_digest` (§8.4.5).
 
 Stored in `workspace_manifests`; the hub signs after validation; manifest digest = canonical JSON digest, excluding the detached signature. Head: `agent_snapshot_head(agent_id, generation, manifest_sha256)`. The wake view never replaces the head. A commit names the filtered files it saves and cannot reintroduce a removed entry via a cached index or old handle.
 
@@ -188,7 +188,7 @@ Uncommitted uploads are swept after 24 h. Test: `restore_point` racing turn end 
 
 ### 6.6.4 Unsaved state
 
-Turn end compares `/work` with the last `work` index (metadata, then content digest per entry) within 2 s, else `unknown`; metadata equality alone never proves clean. Result → `work_dirty`; the full changed/deleted path list is a protected sidecar of the `home` commit (same ACL, retention); missing or partial evidence = `unknown`. Neither `dirty` nor `unknown` is shown as "saved". Test equal size and preserved mtime after rewrite.
+Turn end compares `/work` with the last `work` index (metadata, then content digest per entry) within 2 s, else `state: unknown`; metadata equality alone never proves clean. Result → `work_dirty {state: clean|dirty|unknown, files, bytes, since, changed_paths_ref}`; the full changed/deleted path list is a protected sidecar of the `home` commit (same ACL, retention); missing or partial evidence = `unknown`. Neither `dirty` nor `unknown` is shown as "saved". Test equal size and preserved mtime after rewrite.
 
 ### 6.6.5 Durability promises
 
@@ -233,7 +233,9 @@ Deliver only an eligible, unsuppressed final outcome; jobs: [§10.14](10-models-
 
 Pod side: [§4.5](04-planes-and-contracts.md#45-runtime-api-v1). Eligible personal background processes keep the registered binding and original Hub deadline: a replayed POST never spawns a second process, reopens a closed ID or extends the deadline; no turn, checkpoint, save, restart or failover pauses or resets it. Enforced locally even if disconnected: graceful shutdown within the remaining time, then kill the process tree. On takeover revalidate pod and registry (§4.5.2); lost supervision or failed revalidation → stop the tree or fence and destroy the pod; never respawn from a registry row. Failed launch or verified exit → DELETE, retry lost acknowledgements. Reconcile registry with the live supervisor after restart and before sleep. `background_processes` is a cross-check, not start time or exit proof; `409 busy` on any live or unconfirmed process, even with count zero; close stale registrations only on verified exit or pod destruction.
 
-User side (OIDC session or PAT), under `/api/v1/agents/{id}`: `GET /runtime` (state, runtime version, head generation, unsaved state), `POST :wake`/`:sleep`, `POST /workspace:save` (returns generation), `GET /snapshots` (reason, sizes, versions), `POST /snapshots/{generation}:restore`, `POST /workspace:reset`, `GET /workspace:export` (authorized filtered view of both archives, one bundle, protected read gate §8), `POST /session:reset`.
+User side (OIDC session or PAT), under `/api/v1/agents/{id}`: `GET /runtime` (state, runtime version, head generation, unsaved state), `POST :wake`/`:sleep`, `POST /workspace:save` (returns generation), `GET /snapshots` (reason, sizes, versions), `POST /snapshots/{generation}:restore` (new generation referencing an old one), `POST /workspace:reset` (keeps memory), `GET /workspace:export` (authorized filtered view of both archives, one bundle, protected read gate §8), `POST /session:reset` (stuck Engine session).
+
+Full paths: `GET /api/v1/agents/{id}/runtime`, `POST /api/v1/agents/{id}:wake`, `POST /api/v1/agents/{id}/workspace:save`, `GET /api/v1/agents/{id}/snapshots`, `POST /api/v1/agents/{id}/snapshots/{generation}:restore`, `POST /api/v1/agents/{id}/workspace:reset`, `GET /api/v1/agents/{id}/workspace:export`, `POST /api/v1/agents/{id}/session:reset`.
 
 ## 6.8 Runtime rollout
 
@@ -241,7 +243,7 @@ User side (OIDC session or PAT), under `/api/v1/agents/{id}`: `GET /runtime` (st
 
 ### 6.8.1 Model
 
-A hub setting, not a Helm value. Images change only at wake; an awake agent is never restarted mid-turn ([ADR-0019](../adr/0019-review-items-and-v1-guards.md)); hub R serves R, R−1 ([§4.10](04-planes-and-contracts.md#410-versioning-and-compatibility)).
+A hub setting, not a Helm value. Images change only at wake; an awake agent is never restarted mid-turn ([ADR-0019](../adr/0019-review-items-and-v1-guards.md)); hub of release R serves runtimes R and R−1 = current and previous `runtime_api` minor within one major ([§4.10](04-planes-and-contracts.md#410-versioning-and-compatibility)).
 
 | Setting | Who | Effect |
 |---|---|---|
@@ -264,7 +266,7 @@ Compatibility rests on the versioned session and checkpoint format, never a SQLi
 
 ### 6.8.5 Screen 21: runtime rollout
 
-Platform admin all; team admin views own team, sets/clears its pin to an eligible digest; auditor read-only; ungated pin → `eval_gate_not_passed`; member `403`. API: `GET`/`POST /api/v1/admin/runtime/images`, `POST /api/v1/admin/runtime/images/{digest}:evaluate`, `PUT /api/v1/admin/runtime/global`, `PUT`/`DELETE /api/v1/teams/{team_id}/runtime-pin`, `GET /api/v1/admin/runtime/rollout` (progress, errors, wake p95, held back), `POST /api/v1/admin/runtime/rollout:drain-idle`, `POST /api/v1/admin/runtime/versions/{digest}:force-drain`.
+Platform admin all; team admin views own team, sets/clears its pin to an eligible digest; auditor read-only; ungated pin → `eval_gate_not_passed`; member `403`. API: `GET /api/v1/admin/runtime/images`, `POST /api/v1/admin/runtime/images`, `POST /api/v1/admin/runtime/images/{digest}:evaluate`, `PUT /api/v1/admin/runtime/global`, `PUT`/`DELETE /api/v1/teams/{team_id}/runtime-pin`, `GET /api/v1/admin/runtime/rollout` (progress, errors, wake p95, held back), `POST /api/v1/admin/runtime/rollout:drain-idle`, `POST /api/v1/admin/runtime/versions/{digest}:force-drain`.
 
 ## 6.9 Failure modes
 

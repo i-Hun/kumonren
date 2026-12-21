@@ -4,7 +4,7 @@ Company prerequisites and owners (B12). Checks: [chapter 12](12-installation.md#
 
 ## 11.1 Building blocks and provenance
 
-See [§3.2](03-components.md#32-full-provenance-table). Company infrastructure is zone Z7; upstreams are Z6.
+See [§3.2](03-components.md#32-full-provenance-table); Kubernetes NetworkPolicy, RBAC (`Role`, `RoleBinding`, `SelfSubjectRulesReview`), `ResourceQuota` are adopted. Company infrastructure is zone Z7; upstreams are Z6.
 
 ## 11.2 Principles
 
@@ -93,7 +93,7 @@ All opened by the chart.
 ## 11.4 DNS
 
 - Company provides `hub.host` resolving to the ingress, and in-namespace resolution of the IdP issuer, PostgreSQL pooler and direct, object store, KMS, model endpoints, Mattermost and allow-listed hosts.
-- Virtual-host S3 needs a wildcard record, else `objectStore.pathStyle: true`. DNS, TLS and request signing are verified from the hub and its preflight (`PF-S3-03`), never from agent or job pods.
+- Virtual-host S3 (`<bucket>.<endpoint>`) needs a wildcard record, else `objectStore.pathStyle: true`. DNS, TLS and request signing are verified from the hub and its preflight (`PF-S3-03`), never from agent or job pods.
 - No own DNS zone needed. Preflight resolves inside the namespace (`PF-DNS-01`) and names the failing host.
 - The proxy refuses private resolved addresses unless in `egress.internalHosts`. Gateways respect TTLs.
 
@@ -128,7 +128,7 @@ All opened by the chart.
 - Connections sized per §14.3.6; reject a shared HA server sized only for the hub.
 - Nonzero `statement_timeout` and `idle_in_transaction_session_timeout` on every mutation path, including `SET LOCAL` in pooled transactions. An independent transaction watchdog terminates verified Hub backends (backend and transaction identity, not PID) on reserved connections, without superuser. Without enforcement, fenced writes block; never bypass the fence for the 30 s dispatch target.
 - One `Repo.transaction` per change: parameterized SQL, durable outbox, `Oban.insert`; no network I/O inside ([§18.3.2](18-repositories.md#1832-kumoren-hub--control-plane)).
-- Bundled CloudNativePG requires operator and CRDs (A6); O8 terminates at the hub backup process, accepting only authenticated cluster-bound streams.
+- Bundled CloudNativePG requires operator and CRDs (A6); the chart holds `Cluster`, `Backup`, `ScheduledBackup` in the namespace only; O8 terminates at the hub backup process, accepting only authenticated cluster-bound streams.
 
 ## 11.8 Object storage
 
@@ -171,13 +171,13 @@ All opened by the chart.
 
 - Secrets: create with owner-reference cleanup, type and mounts restricted by admission; no list or watch. Probe, backup, restore and purge service accounts are isolated; serving cannot impersonate or use them.
 - No cluster-scoped reads: `storage.className`, `runtime.runtimeClassName`, `compute.runtimeClassName` come from values (A4, A5), proven by `PO-STOR-01`, `PO-RTC-01` within 120 s naming the class.
-- A unit test fails the build on requests for `storageclasses`, `runtimeclasses`, `nodes`, `namespaces`, `customresourcedefinitions` or `clusterroles`. CNPG: API discovery and server-side dry run, never list CRDs.
+- A unit test fails the build on requests for `storageclasses`, `runtimeclasses`, `nodes`, `namespaces`, `customresourcedefinitions` or `clusterroles`. CNPG: API discovery of `postgresql.cnpg.io/v1` and server-side dry run, never list CRDs.
 - No `PriorityClass`; GPU nodes by labels and tolerations (`PO-GPU-01`).
-- Pod Security `restricted` on both namespaces (A1): non-root, no escalation, capabilities dropped, seccomp `RuntimeDefault`.
+- Pod Security: both namespaces labelled `pod-security.kubernetes.io/enforce: restricted` (A1): non-root, no escalation, capabilities dropped, seccomp `RuntimeDefault`.
 
 ## 11.11 Secrets, keys and service accounts outside Kubernetes
 
-- Referenced by name: IdP secret `idp.clientSecretRef`; separate database credentials; separate S3 identities; KMS KEK wrap/unwrap only; provider keys in the gateway only; Mattermost bot token moved into the vault at first start; tool credentials envelope-encrypted in the vault, materialised per call; pull secret `global.imagePullSecrets`.
+- Referenced by name: IdP secret `idp.clientSecretRef`; separate database credentials; separate S3 identities; KMS KEK wrap/unwrap only; provider keys in the gateway only; Mattermost bot token `channels.mattermost.botTokenSecret` moved into the vault at first start; tool credentials envelope-encrypted in the vault, materialised per call; pull secret `global.imagePullSecrets`.
 
 ## 11.12 Responsibilities (RACI)
 

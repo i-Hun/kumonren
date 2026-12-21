@@ -2,7 +2,7 @@
 
 ## 8.1 Building blocks and provenance
 
-Inventory: [§3.2](03-components.md#32-full-provenance-table). Agent pods never reach a memory service; every read and write goes through the hub.
+Inventory: [§3.2](03-components.md#32-full-provenance-table); hub module `kumoren/memory`. Agent pods never reach a memory service; every read and write goes through the hub.
 
 ### 8.1.1 Typed Gleam port (KUM-MEMORY-PORT)
 
@@ -28,23 +28,24 @@ Inventory: [§3.2](03-components.md#32-full-provenance-table). Agent pods never 
 
 ## 8.3 Provenance record
 
-- Every item has a hub record (RLS): `memory_id`, `bank`, `kind`, `source_kind` (incl. `correction`), `source_ref`, `principal`, `agent_id`, `turn_id`, `chain_id`, `call_id`, `acl_tags`, `acl_digest`, `taint`, `derived_from`, `confidence`, `version`, `valid_until`, `superseded_by`, `review_at` (default 180 days), `created_at`, `forgotten_at`.
+- Every item has a hub record (RLS): `memory_id` (`mem_<uuidv7>`), `bank`, `kind` (`fact`, `observation`, `document`, `decision`, `convention`, `snippet`, `page_version`, `proposal`), `source_kind` (`turn`, `tool_result`, `document_upload`, `connector`, `proposal`, `compression`, `correction`), `source_ref`, `principal`, `agent_id`, `turn_id`, `chain_id`, `call_id`, `acl_tags`, `acl_digest`, `taint`, `derived_from`, `confidence`, `version`, `valid_until`, `superseded_by`, `review_at` (default 180 days), `created_at`, `forgotten_at`.
 - The adapter binds hub ID and version to each stored item; missing or mismatched binding ⇒ reject; provider metadata is not authority.
-- Append-only: a correction is a new item (`source_kind: correction`, `derived_from` the old). Deleted only by §8.10; audit keeps a content-free entry.
+- Append-only: a correction (`PUT …/facts/{memory_id}`) is a new item (`source_kind: correction`, `derived_from` the old). Deleted only by §8.10; audit keeps a content-free entry.
 
 ## 8.4 ACL model and derived data (closes B04)
 
 ### 8.4.1 ACL tags
 
-- Tags `user:`, `team:`, `project:`, `group:`, `src:`, `ctx:`, `pii`, `audience:`. A reader must satisfy every tag. Empty tag set ⇒ `invalid_request`.
+- Tags `user:<usr>`, `team:<team>`, `project:<id>`, `group:<idp-group>`, `src:<system>:<object>` (checked live via the connector), `ctx:<caller-context>`, `pii`, `audience:<policy-version>`. A reader must satisfy every tag. Empty tag set ⇒ `invalid_request`.
 
 ### 8.4.2 Derivation rule
 
-- A derived item's tags are the union of its inputs' tags, computed by the hub. Only a consented §8.6.2 excerpt is released.
+- A derived item's tags are the union of its inputs' tags, computed by the hub. Session and memory files: Engine supplies `KUMOREN_HOME/kumoren/acl.json`, hub checks coverage and adds its lineage. Only a consented §8.6.2 excerpt is released.
 
 ### 8.4.3 Context tag set and protected context
 
-- Turn context tag set = union of everything in the context; hub recomputes and unions with the Engine's set, never picks the larger. Unresolved inputs block use and persistence.
+- Turn context tag set = union of everything in the context; Engine reports it per step in `step.finished`; hub recomputes and unions with the Engine's set, never picks the larger. Unresolved inputs block use and persistence.
+- Protected = tag set narrower than the target carrier's default audience (personal agent: any tag beyond `user:<self>`).
 - Protected context never writes to unmanaged files (`MEMORY.md`, `USER.md`, skills, `/work`); stage changes separately, discard unsafe ones before commit and audit the rejection.
 - Protected context never auto-retains into a bank whose readers are wider than the tag set; auto-retain into `u:` is allowed only with the full context tag set attached.
 - Inseparable mixed input ⇒ isolated `no_persist` session. Tainted turns never retain automatically; a tainted item reaches `u:` only by explicit user action ("remember this").
@@ -68,7 +69,7 @@ Inventory: [§3.2](03-components.md#32-full-provenance-table). Agent pods never 
 
 ## 8.5 Team-agent private working state `ta:` (closes B03)
 
-- `ctx = hash(agent_id, principal, scope)` per conversation, task run or delegated call; every item tagged `ctx:<ctx>`.
+- `ctx = hash(agent_id, principal, scope)`, id `ctx_<hash(agent_id, principal, scope)>`, per conversation, task run or delegated call; every item tagged `ctx:<ctx>`.
 - A team-agent turn gets exactly one `ta:` bank; never served to another user or context. Each adapter rejects any other `ta:` bank or a tag filter without `ctx:<ctx>` before contacting the provider. Admins see opaque ids and bytes only.
 - Only path to `t:` is a reviewed proposal. Context TTL 30 days (`memory.taContextTtl`); departure deletes within 15 min. Oban reconciles context owners against the IdP even without activity or SCIM: poll ≤ 10 min, ≤ 5 min more for suppression; on outage deny reuse at once and alert on a missed deadline.
 - One Engine session per caller context; caches, prompts, summaries, checkpoints, views and files bound to it. Team shell disabled. Never reuse a private home or work tree across callers; unprovable clean boundary ⇒ withhold the next turn.
@@ -85,10 +86,10 @@ Inventory: [§3.2](03-components.md#32-full-provenance-table). Agent pods never 
 
 - States `submitted`, `in_review`, `rebase_needed`, `published`, `rejected` (reason ≥ 10 chars), `withdrawn`, `expired` (14 days, `memory.proposalTtl`).
 - Record: `target`, `base_version`, `value` (≤ 2,000 chars), `kind`, `sources`, source ACL, `taint`, `pii_findings`, `similar_items` (≤ 5).
-- Approve needs `base_version` = `expected_version` = current and `in_review`; writes `expected_version + 1`; else `precondition_failed` and `rebase_needed`.
+- Approve (`…:approve`) needs `base_version = expected_version = current` and `in_review`; writes `expected_version + 1`; else `precondition_failed` and `rebase_needed`.
 - Consent: the human proposer's explicit release, bound in provenance to proposal version, excerpt digest, sources, audience and released conditions; agent submissions wait for `:consent`. Only the proposer's own container `user:`/`ctx:` restrictions may be released. Publish rechecks consent and requires `acl_widening_confirmed: true`; `pii`, foreign team or upstream conditions unmet by any target member ⇒ `acl_widening_denied`.
 - Each `t:` version keeps versioned provenance and inherited `src:`/`group:` tags, adds `team:<team>`. A sanitized replacement needs a new proposal with independent permitted sources.
-- Edit/rebase CAS `proposal_version` and target head, invalidate decisions and consent, rerun checks, require fresh consent. Every transition is an audit event.
+- Edit (`PATCH …/{proposal_id}`)/rebase CAS `proposal_version` and target head, invalidate decisions and consent, rerun checks, require fresh consent. Every transition is an audit event.
 - Commit in one hub transaction before adapter retain. Unpublished proposals are never recalled.
 
 ### 8.6.3 Before/after visibility (B03 test)
@@ -103,20 +104,34 @@ Inventory: [§3.2](03-components.md#32-full-provenance-table). Agent pods never 
 
 ## 8.8 Memory API
 
-- Mutations carry `Kumoren-Hub-Epoch`/`Kumoren-Session-Epoch`; retain, propose, forget call `mutations:authorize`. Session writes take `Idempotency-Key`.
+- Mutations carry `Kumoren-Hub-Epoch`/`Kumoren-Session-Epoch`; retain, propose, forget call `mutations:authorize`.
 
-| Endpoint | Auth | Errors |
-|---|---|---|
-| `POST /v1/memory:recall` | turn token | `token_expired`, `forbidden`, `memory_unavailable` |
-| `POST /v1/memory:retain` | turn token, `Idempotency-Key: <turn_id>:<step_seq>` | `stale_epoch`, `forbidden`, `invalid_request`, `memory_unavailable` |
-| `POST /v1/memory/proposals` (no agent consent), `/v1/memory/files:mirror` | turn token | `forbidden`, `stale_epoch` |
-| `GET /api/v1/memory/facts`; `PUT …/facts/{memory_id}` (`expected_version`) | session | `precondition_failed`, `forbidden`, `memory_unavailable` |
-| `POST …/facts/{id}:forget`; `:restore` (`expected_version`) | session | `not_found`, `forbidden`, `precondition_failed`, `memory_unavailable` |
-| `POST`/`GET /api/v1/memory/proposals`, `GET`/`PATCH …/{proposal_id}`, `:open`, `:rebase`, `:consent`, `:reject`, `:withdraw` | session | `forbidden`, `not_found`, `precondition_failed`, `invalid_request` |
-| `…:approve` (`expected_version`, `proposal_version`, `acl_widening_confirmed`) | reviewer session | `forbidden`, `self_approval_forbidden`, `precondition_failed`, `acl_widening_denied`, `steward_unassigned` |
-| `GET /api/v1/memory/contexts`, `DELETE …/{ctx_id}`, `POST /api/v1/me/export` | session | `forbidden` |
-| `DELETE /api/v1/me/data` (`confirm`) | session + re-authentication | `forbidden` |
+| Endpoint | Auth | Request → response | Errors |
+|---|---|---|---|
+| `POST /v1/memory:recall` | turn token | `query`, `step_seq`, `banks` ⊆ claim → `hits` (text, `memory_id`, bank, version, citation, tags digest), `tokens_used` | `token_expired`, `forbidden`, `memory_unavailable` |
+| `POST /v1/memory:retain` | turn token, `Idempotency-Key: <turn_id>:<step_seq>` | `items` (text, kind, `source_ref`), `context_tags` → `memory_ids` | `stale_epoch`, `forbidden`, `invalid_request`, `memory_unavailable` |
+| `POST /v1/memory/proposals` (no agent consent) | turn token | `target`, `base_version`, `value`, `kind`, `sources` → `proposal_id` | `forbidden`, `stale_epoch` |
+| `POST /v1/memory/files:mirror` | turn token | `file` (`MEMORY.md`/`USER.md`), digest, `context_tags` → 200 | `forbidden` (protected, §8.4.3) |
+| `GET /api/v1/memory/facts?bank=&q=&after=` | session | facts with provenance | `forbidden`, `memory_unavailable` |
+| `PUT /api/v1/memory/facts/{memory_id}` | session | `value`, `expected_version` → new `memory_id` | `precondition_failed`, `forbidden` |
+| `POST /api/v1/memory/facts/{memory_id}:forget` | session | → tombstone, `undo_until` | `forbidden`, `memory_unavailable` |
+| `POST /api/v1/memory/facts/{memory_id}:restore` | session | `expected_version` → new version | `not_found`, `forbidden`, `precondition_failed`, `memory_unavailable` |
+| `POST /api/v1/memory/proposals` | session | proposal fields, optional release (§8.6.2) → `proposal_id` | `forbidden` |
+| `GET /api/v1/memory/proposals?team_id=&state=&after=` | session | reviewer queue or own proposals | `forbidden` |
+| `GET /api/v1/memory/proposals/{proposal_id}` | reviewer or proposer (per-field filter) | proposal, diff, source vs target ACL, similar items | `forbidden`, `not_found` |
+| `POST /api/v1/memory/proposals/{proposal_id}:rebase` | proposer or reviewer | `proposal_version`, `base_version` → new `proposal_version` | `forbidden`, `precondition_failed` |
+| `POST /api/v1/memory/proposals/{proposal_id}:open` | reviewer | consented `proposal_version` → `in_review` | `forbidden`, `precondition_failed` |
+| `PATCH /api/v1/memory/proposals/{proposal_id}` | reviewer | `value`, `proposal_version`, `expected_version` → new `proposal_version` | `forbidden`, `precondition_failed`, `invalid_request` |
+| `POST /api/v1/memory/proposals/{proposal_id}:consent` | proposer | release binding → receipt | `forbidden`, `precondition_failed` |
+| `POST /api/v1/memory/proposals/{proposal_id}:approve` | reviewer | `expected_version`, `proposal_version`, `acl_widening_confirmed`, optional narrowing tags → published version | `forbidden`, `self_approval_forbidden`, `precondition_failed`, `acl_widening_denied`, `steward_unassigned` |
+| `POST /api/v1/memory/proposals/{proposal_id}:reject` | reviewer | `proposal_version`, `reason` | `forbidden`, `invalid_request`, `precondition_failed` |
+| `POST /api/v1/memory/proposals/{proposal_id}:withdraw` | proposer | → state | `forbidden` |
+| `GET /api/v1/memory/contexts?agent_id=` | session | caller's own `ta:` contexts (size, last use) | `forbidden` |
+| `DELETE /api/v1/memory/contexts/{ctx_id}` | session | → 202 | `forbidden` |
+| `POST /api/v1/me/export` | session | `include` → `export_id` | `forbidden` |
+| `DELETE /api/v1/me/data` (`confirm`) | session + re-authentication | → erase job id | `forbidden` |
 
+- Session mutations take `Idempotency-Key`. Screen 13 also uses `GET /api/v1/memory/facts?bank=u:{user}&q=&after=` and `GET /api/v1/memory/proposals?state=&after=` (own proposals).
 - Errors: `memory_unavailable` 503 `after`; `acl_widening_denied` 403; `steward_unassigned` 409. Recall never fails a turn.
 
 ## 8.9 Conflicts, staleness and supersession
@@ -129,11 +144,11 @@ Inventory: [§3.2](03-components.md#32-full-provenance-table). Agent pods never 
 
 | Action | Who | Effect | Time |
 |---|---|---|---|
-| Forget | person (`u:`), caller (`ta:`) | hidden at once; undo 24 h (`memory.forgetUndoWindow`) only via `:restore`; purge cascades to derived observations | purge ≤ 24 h + 1 h |
-| Delete caller context | caller; hub on expiry/departure | scoped delete; sessions with that `ctx:` dropped at next restore | ≤ 15 min |
+| Forget (`POST …/facts/{id}:forget`) | person (`u:`), caller (`ta:`) | hidden at once; undo 24 h (`memory.forgetUndoWindow`) only via `:restore`; purge cascades to derived observations | purge ≤ 24 h + 1 h |
+| Delete caller context (`DELETE …/{ctx_id}`) | caller; hub on expiry/departure | scoped delete; sessions with that `ctx:` dropped at next restore | ≤ 15 min |
 | Retire team item | steward | `valid_until` = now; not recalled; kept in history | immediate |
 | Delete team item | steward with team admin | all versions; invalidate dependent pages | ≤ 1 h |
-| Leave team | IdP | team banks leave the next token; person's `ta:` contexts deleted; `team:` items hidden (not deleted) from own `u:` recall | ≤ 30 s (heartbeat); deletion ≤ 15 min |
+| Leave team | IdP | team banks leave the next token; person's `ta:` contexts deleted; `team:<t>` items hidden (not deleted) from own `u:` recall | ≤ 30 s (heartbeat); deletion ≤ 15 min |
 | Erasure | person; platform admin on request | `u:`, all `ta:`, snapshots, conversations, sourced documents, exports deleted; published proposals "former member"; audit without content | ≤ 24 h; backups age out per `backup.retention` |
 
 - No forget undo during erasure. Erasure covers all scopes incl. `ta:`, Git and search; no steward exception.
@@ -212,7 +227,7 @@ Screens 13 (memory), 14 (steward queue), 15 (knowledge).
 13. Cumulative removal > 75 % refused. 14. Service stopped: turns complete. 15. Protected-turn pilot gate ([ADR-0019 §9](../adr/0019-review-items-and-v1-guards.md#9-stateless-chat-pod-only-for-code-rejected)).
 
 - KL-1: changed source ingested twice: B finds fact and proof, C (no source rights) sees no edge, fragment or count; revocation via API, MCP and after restore discloses nothing; old index events never regress proof; removal 60 % then 60 % of remainder: second blocked; failed Git push leaves no dangling head; discovery matches the registry; delegated publish/restore and reused step-up denied.
-- KL-2: fresh agent's `impact` over HTTP and MCP identical on one snapshot, matching the fixture (diamond, cycle, removed edge); never certifies global absence.
+- KL-2: fresh agent's `impact` (`depends_on` mart → models → collections → experiments) over HTTP and MCP identical on one snapshot, matching the fixture (diamond, cycle, removed edge); never certifies global absence.
 - KL-3: one snapshot, ACL before expansion, §8.12 limits; identical results with or without 2,000 hidden edges; physical exhaustion fails closed. Before G1: 20 clients, 100k objects, 1M edges, 50k-degree hub, p95 ≤ 500 ms, zero leaks. A derived graph index only after repeat failure on tuned PostgreSQL and a new ADR; PostgreSQL stays authority.
 
 ### Shared adapter contract tests

@@ -15,8 +15,8 @@ to `record` mode at once.
 
 - Needs local G2 (§16.2).
 - Every object with owner, state or external effect is decided `migrate`, `reauthorize` or `exclude`.
-- Rows carry `id`, `owner`, SHA-256 `checksum`, `provenance`, `decision`, `reason`, `outbound`
-  and more. No owner or unknown source access → `exclude`.
+- Rows carry `id`, `owner`, SHA-256 `checksum`, `provenance`, `decision`, `reason`, `outbound`,
+  `confirmed_by` (owner's IdP subject and time) and more. No owner or unknown source access → `exclude`.
 - Never migrated: secrets (owners reconnect), engine configuration, plugins, hooks, `state.db`,
   links and outside paths, old approvals and grants. Agents need an explicit model choice.
 - Transcripts: excluded unless every contributor consents and source access is proven; then
@@ -32,7 +32,9 @@ to `record` mode at once.
 
 Import uses the public admin API with a migration service principal limited to the pilot team and
 disabled after pilot exit; it is team-scoped and idempotent by inventory digest, provenance `import:<old-hub-id>@<checksum>`.
-Archives are validated as restores and become generation 1. Skills enter as `candidate`.
+Archives are validated as restores and become generation 1 with `reason: import` (head moves after
+both digests verify). Personal memory goes to `u:<person>` tagged `owner:<person>` (plus the source
+team's tag). Skills enter as `candidate`.
 
 ## 15.5 Rehearsal on a copy
 
@@ -44,7 +46,8 @@ fenced. Two or more rehearsals, the last ≤ 7 days before cutover. Freeze windo
 ## 15.6 Cutover
 
 - States: `planned` → `rehearsed` → `frozen` → `delta_loaded` → `reconciled` → `single_sender` →
-  `live` → `stabilized`; any state from `frozen` until `stabilized` may go to `rolled_back`.
+  `live` → `stabilized`; any state from `frozen` until `stabilized` may go to `rolled_back`. State:
+  `GET /api/v1/admin/pilot-cutover`; every transition is audited with the decider.
 - Abort before ownership transfer (timeout, incomplete drain, bad `C` digest, missing receipt):
   fence Kumoren, prove no claim escaped, restore old ownership per §15.7.3; without proof stay
   fenced on both sides; never reset a fence because the window elapsed.
@@ -68,7 +71,8 @@ fenced. Two or more rehearsals, the last ≤ 7 days before cutover. Freeze windo
 - Hard stop: duplicate external action, state loss, rights violation (security within 1 h), or a
   pilot `needs_review`/`needs_human` episode aged **≥ 4 h** or of unknown age.
 - Soft (lead decides): a day outside a §14.6 SLO, or a member blocked half a day.
-- Age counts from the first durable entry on trusted server time. Missing evidence is a stop.
+- Age counts from the first durable entry on trusted server time, never from `updated_at`, job
+  creation or restore time. Missing evidence is a stop.
 - The gate runs at startup before queues resume and at every dispatch; the stop persists.
 
 ### 15.7.2 Stop
@@ -82,7 +86,7 @@ Rollback only for causes not fixable within one working day.
 
 Fence Kumoren; reconcile every attempt since `F` against independent evidence; never resend.
 The old hub gets handled IDs before reactivation (test late arrival, lost ACK, tied times: one
-owner or quarantine per ID); Kumoren work is exported per owner.
+owner or quarantine per ID); Kumoren work is exported per owner (`GET /api/v1/me/export`).
 Record `pilot.rolled_back`.
 
 ### 15.7.4 Point of no return
@@ -101,7 +105,7 @@ Keep the old hub restorable ≥ 30 days after `live`; then revoke old credential
 
 ## 15.9 Communication
 
-Human accounts post status.
+Freeze notice to the pilot team and bound channels 3 days before freeze; human accounts post status.
 
 ## 15.10 Failure modes
 
