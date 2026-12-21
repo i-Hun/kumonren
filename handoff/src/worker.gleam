@@ -16,6 +16,7 @@ fn halt(code: Int) -> Nil
 pub fn main() {
   case env("HANDOFF_WORKER_MODE") {
     "crash" -> crash()
+    "crash_admission" -> crash_admission()
     "recover" -> recover()
     "reviewer_after_restart" -> reviewer_after_restart()
     _ -> {
@@ -49,6 +50,42 @@ fn crash() {
     )
   runtime.stop(rt)
   halt(0)
+}
+
+fn crash_admission() {
+  io.println("WORKER_PID " <> pid())
+  let rt = runtime.start()
+  let assert Ok(alice) =
+    runtime.bind(rt, runtime.BindRequest("alice", "analyst", "personal", 600))
+  let assert Ok(team) =
+    runtime.bind(
+      rt,
+      runtime.BindRequest("team-beta", "review-agent", "team", 600),
+    )
+  let assert Ok(a) =
+    runtime.start_agent(rt, alice, "analyst", "personal", "", [])
+  let assert Ok(b) =
+    runtime.start_agent(rt, team, "review-agent", "team", "beta", ["alice"])
+  case
+    exchange.ask(
+      a,
+      alice,
+      b,
+      team,
+      exchange.AskRequest("sum 9 and 3", "crash-admit", "", ""),
+    )
+  {
+    Ok(_) -> {
+      io.println("ADMISSION_RETURNED")
+      runtime.stop(rt)
+      halt(0)
+    }
+    Error(_) -> {
+      io.println("ADMISSION_ERROR")
+      runtime.stop(rt)
+      halt(1)
+    }
+  }
 }
 
 fn recover() {

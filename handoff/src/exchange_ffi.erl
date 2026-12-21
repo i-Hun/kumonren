@@ -3,7 +3,7 @@
 -export([start/0, ask/5, private_steps/3, receive_delivery/3,
          review_read/2, change_reviewer/4, resubmit/4, accept_review/3,
          list_view/1, counts_view/1, events_view/3, stream_view/3,
-         card_view/2, range_view/4, stop/1]).
+         card_view/2, range_view/4, stop/1, agent_info/2]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 start() -> gen_server:start(?MODULE, [], []).
@@ -115,6 +115,18 @@ card_view(Session, CardId) ->
 range_view(Session, CardId, From, To) ->
     view_call(Session, fun(User) -> db_ffi:range_view(User, CardId, From, To) end).
 
+agent_info(Session, AgentId) ->
+    case session_user(Session) of
+        {ok, _User} ->
+            try db_ffi:agent_info(AgentId) of
+                {agent_info, _, _, _, _, _} = Info -> {ok, Info};
+                {error, _} = Error -> normalize_error(Error);
+                _ -> {error, unavailable}
+            catch _:_ -> {error, unavailable}
+            end;
+        {error, _} = Error -> normalize_error(Error)
+    end.
+
 view_call(Session, Fun) ->
     case session_user(Session) of
         {ok, User} ->
@@ -223,6 +235,10 @@ admit_and_run(Target, CallerId, TargetId, CUser, TUser, Question, Key) ->
     case db_ffi:admit_call(Key, CallerId, TargetId, CUser, TUser, Question,
                            CUser, <<"synthetic">>, 1) of
         {ok, RunId} ->
+            case os:getenv("HANDOFF_CRASH_AFTER_ADMIT") of
+                "1" -> erlang:halt(71);
+                _ -> ok
+            end,
             Call = #{call_id => Key, run_id => RunId,
                      card_id => <<"card-", Key/binary>>,
                      question => Question, principal => CUser},

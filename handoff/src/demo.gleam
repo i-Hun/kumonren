@@ -55,6 +55,36 @@ pub fn main() {
     <> " charges="
     <> int.to_string(after.charges),
   )
+  let info_probe = fn() {
+    let info_start = probe.now_ms()
+    let assert Ok(info) = exchange.agent_info(team, "review-agent")
+    let info_ms = probe.now_ms() - info_start
+    let assert Error(runtime.Busy) =
+      exchange.ask(
+        a,
+        alice,
+        b,
+        team,
+        exchange.AskRequest("sum 8 and 9", "demo-race-second", "", ""),
+      )
+    #(info, info_ms)
+  }
+  let assert #(Ok(runtime.Answer("7")), Ok(#(info, info_ms))) =
+    probe.while_executing(
+      a,
+      alice,
+      b,
+      team,
+      "sum 3 and 4",
+      "demo-race-first",
+      info_probe,
+    )
+  assert info.busy
+  io.println(
+    "While B executed demo-race-first (answer 7), info(B) busy=true "
+    <> int.to_string(info_ms)
+    <> " ms, second concurrent ask demo-race-second -> Busy",
+  )
   let assert Ok(rev1) =
     runtime.bind(rt, runtime.BindRequest("rev-1", "board", "review", 600))
   let assert Ok(rev2) =

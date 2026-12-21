@@ -22,6 +22,22 @@ pub fn ask(
   request: AskRequest,
 ) -> Result(runtime.Answer, runtime.Failure)
 
+pub type AgentInfo {
+  AgentInfo(
+    agent_id: String,
+    kind: String,
+    team: String,
+    busy: Bool,
+    active_call_id: String,
+  )
+}
+
+@external(erlang, "exchange_ffi", "agent_info")
+pub fn agent_info(
+  session: runtime.Session,
+  agent_id: String,
+) -> Result(AgentInfo, runtime.Failure)
+
 @external(erlang, "exchange_ffi", "receive_delivery")
 pub fn receive_delivery(
   agent: runtime.Agent,

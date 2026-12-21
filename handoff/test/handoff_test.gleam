@@ -1,5 +1,6 @@
 import exchange
 import gleam/int
+import gleam/io
 import gleam/list
 import gleam/string
 import gleeunit
@@ -9,6 +10,58 @@ import runtime
 
 pub fn main() {
   gleeunit.main()
+}
+
+const race_rounds = 20
+
+const fast_threshold_ms = 1000
+
+fn bool_text(value: Bool) -> String {
+  case value {
+    True -> "true"
+    False -> "false"
+  }
+}
+
+fn failure_label(failure: runtime.Failure) -> String {
+  case failure {
+    runtime.Denied -> "denied"
+    runtime.Busy -> "busy"
+    runtime.Blocked -> "blocked"
+    runtime.Stale -> "stale"
+    runtime.Conflict -> "conflict"
+    runtime.Unavailable -> "unavailable"
+  }
+}
+
+fn describe_result(result: Result(runtime.Answer, runtime.Failure)) -> String {
+  case result {
+    Ok(runtime.Answer(answer)) -> "Ok(" <> answer <> ")"
+    Error(failure) -> "Error(" <> failure_label(failure) <> ")"
+  }
+}
+
+fn counts_text(counts: probe.Counts) -> String {
+  "calls="
+  <> int.to_string(counts.calls)
+  <> " cards="
+  <> int.to_string(counts.cards)
+  <> " runs="
+  <> int.to_string(counts.runs)
+  <> " reservations="
+  <> int.to_string(counts.reservations)
+  <> " queue="
+  <> int.to_string(counts.queue)
+  <> " results="
+  <> int.to_string(counts.results)
+  <> " inbox="
+  <> int.to_string(counts.inbox)
+  <> " charges="
+  <> int.to_string(counts.charges)
+  <> " steps="
+  <> int.to_string(counts.steps)
+  <> " active_slots="
+  <> int.to_string(counts.active_slots)
 }
 
 fn bind(
@@ -216,6 +269,26 @@ pub fn wip_rollback_releases_shared_slot_test() {
     steps: 0,
     active_slots: 0,
   ) = probe.counts()
+  let rt = runtime.start()
+  let alice = bind(rt, "alice", "analyst", "personal", 600)
+  let team = bind(rt, "team-beta", "review-agent", "team", 600)
+  let a = start(rt, alice, "analyst", "personal", "", [])
+  let b = start(rt, team, "review-agent", "team", "beta", ["alice"])
+  let assert Ok(runtime.Answer("7")) =
+    ask(a, alice, b, team, "sum 7", "roll-next")
+  let assert probe.Counts(
+    calls: 2,
+    cards: 2,
+    runs: 2,
+    reservations: 2,
+    queue: 2,
+    results: 1,
+    inbox: 1,
+    charges: 1,
+    steps: 3,
+    active_slots: 0,
+  ) = probe.counts()
+  runtime.stop(rt)
 }
 
 pub fn remaining_blocker_denies_claim_test() {
@@ -869,4 +942,349 @@ pub fn restart_recovery_does_not_duplicate_inbox_results_charges_test() {
     steps: 3,
     active_slots: 0,
   ) = probe.counts()
+}
+
+fn race_round(
+  round: Int,
+  a: runtime.Agent,
+  alice: runtime.Session,
+  b: runtime.Agent,
+  team: runtime.Session,
+) -> Nil {
+  case round > race_rounds {
+    True -> Nil
+    False -> {
+      let race =
+        probe.ask_race(
+          a,
+          alice,
+          b,
+          team,
+          "sum 1 and 2",
+          "race-" <> int.to_string(round) <> "-a",
+          "sum 5 and 6",
+          "race-" <> int.to_string(round) <> "-b",
+        )
+      let pair_ok = case race.first, race.second {
+        Ok(runtime.Answer("3")), Error(runtime.Busy) -> True
+        Error(runtime.Busy), Ok(runtime.Answer("11")) -> True
+        _, _ -> False
+      }
+      case pair_ok {
+        True -> Nil
+        False -> {
+          io.println(
+            "race round "
+            <> int.to_string(round)
+            <> " blocked="
+            <> bool_text(race.blocked)
+            <> " first="
+            <> describe_result(race.first)
+            <> " second="
+            <> describe_result(race.second),
+          )
+          panic as "race round failed"
+        }
+      }
+      case race.blocked {
+        True -> Nil
+        False -> {
+          io.println("race round " <> int.to_string(round) <> " not blocked")
+          panic as "race not blocked"
+        }
+      }
+      let expected =
+        probe.Counts(
+          calls: round,
+          cards: round,
+          runs: round,
+          reservations: round,
+          queue: round,
+          results: round,
+          inbox: round,
+          charges: round,
+          steps: round * 3,
+          active_slots: 0,
+        )
+      let actual = probe.counts()
+      case actual == expected {
+        True -> race_round(round + 1, a, alice, b, team)
+        False -> {
+          io.println(
+            "race round " <> int.to_string(round) <> ": " <> counts_text(actual),
+          )
+          panic as "race counts failed"
+        }
+      }
+    }
+  }
+}
+
+pub fn simultaneous_asks_admit_exactly_one_of_two_processes_test() {
+  probe.reset()
+  let rt = runtime.start()
+  let alice = bind(rt, "alice", "analyst", "personal", 600)
+  let team = bind(rt, "team-beta", "review-agent", "team", 600)
+  let a = start(rt, alice, "analyst", "personal", "", [])
+  let b = start(rt, team, "review-agent", "team", "beta", ["alice"])
+  race_round(1, a, alice, b, team)
+  assert probe.counts()
+    == probe.Counts(
+      calls: race_rounds,
+      cards: race_rounds,
+      runs: race_rounds,
+      reservations: race_rounds,
+      queue: race_rounds,
+      results: race_rounds,
+      inbox: race_rounds,
+      charges: race_rounds,
+      steps: race_rounds * 3,
+      active_slots: 0,
+    )
+  runtime.stop(rt)
+}
+
+pub fn slot_released_on_complete_admits_next_public_ask_test() {
+  probe.reset()
+  let rt = runtime.start()
+  let alice = bind(rt, "alice", "analyst", "personal", 600)
+  let team = bind(rt, "team-beta", "review-agent", "team", 600)
+  let a = start(rt, alice, "analyst", "personal", "", [])
+  let b = start(rt, team, "review-agent", "team", "beta", ["alice"])
+  let assert Ok(runtime.Answer("3")) =
+    ask(a, alice, b, team, "sum 1 and 2", "complete-1")
+  assert probe.counts().active_slots == 0
+  let assert Ok(runtime.Answer("11")) =
+    ask(a, alice, b, team, "sum 5 and 6", "complete-2")
+  let assert probe.Counts(
+    calls: 2,
+    cards: 2,
+    runs: 2,
+    reservations: 2,
+    queue: 2,
+    results: 2,
+    inbox: 2,
+    charges: 2,
+    steps: 6,
+    active_slots: 0,
+  ) = probe.counts()
+  runtime.stop(rt)
+}
+
+pub fn slot_released_on_crash_recovery_admits_next_public_ask_test() {
+  probe.reset()
+  let crash = probe.run_worker("crash_admission")
+  let assert probe.WorkerResult("crash_admission", 71, output) = crash
+  assert string.contains(output, "WORKER_PID")
+  let assert probe.Counts(
+    calls: 1,
+    cards: 1,
+    runs: 1,
+    reservations: 1,
+    queue: 1,
+    results: 0,
+    inbox: 0,
+    charges: 0,
+    steps: 0,
+    active_slots: 1,
+  ) = probe.counts()
+  let assert probe.AdmissionState(
+    "running",
+    "running",
+    "held",
+    "queued",
+    "in_progress",
+    "crash-admit",
+  ) = probe.admission_state("crash-admit")
+  let rt = runtime.start()
+  let assert probe.Counts(
+    calls: 1,
+    cards: 1,
+    runs: 1,
+    reservations: 1,
+    queue: 1,
+    results: 0,
+    inbox: 0,
+    charges: 0,
+    steps: 0,
+    active_slots: 0,
+  ) = probe.counts()
+  let assert probe.AdmissionState(
+    "rolled_back",
+    "rolled_back",
+    "released",
+    "cancelled",
+    "todo",
+    "",
+  ) = probe.admission_state("crash-admit")
+  let alice = bind(rt, "alice", "analyst", "personal", 600)
+  let team = bind(rt, "team-beta", "review-agent", "team", 600)
+  let a = start(rt, alice, "analyst", "personal", "", [])
+  let b = start(rt, team, "review-agent", "team", "beta", ["alice"])
+  let assert Ok(runtime.Answer("3")) =
+    ask(a, alice, b, team, "sum 1 and 2", "after-crash")
+  let assert probe.Counts(
+    calls: 2,
+    cards: 2,
+    runs: 2,
+    reservations: 2,
+    queue: 2,
+    results: 1,
+    inbox: 1,
+    charges: 1,
+    steps: 3,
+    active_slots: 0,
+  ) = probe.counts()
+  runtime.stop(rt)
+}
+
+pub fn open_blocker_refuses_public_ask_and_done_blocker_admits_test() {
+  probe.reset()
+  let rt = runtime.start()
+  let alice = bind(rt, "alice", "analyst", "personal", 600)
+  let team = bind(rt, "team-beta", "review-agent", "team", 600)
+  let a = start(rt, alice, "analyst", "personal", "", [])
+  let b = start(rt, team, "review-agent", "team", "beta", ["alice"])
+  probe.create_card("card-dep", "dep", "sum 1", "", [])
+  probe.set_card_done("card-dep")
+  probe.create_card("card-open", "open", "sum 2", "", [])
+  probe.create_card("card-blocked-public", "blocked-public", "sum 3", "", [
+    "card-dep",
+    "card-open",
+  ])
+  let before = probe.counts()
+  let assert Error(runtime.Blocked) =
+    ask(a, alice, b, team, "sum 3", "blocked-public")
+  assert probe.counts() == before
+  probe.set_card_done("card-open")
+  let assert Ok(runtime.Answer("3")) =
+    ask(a, alice, b, team, "sum 3", "blocked-public")
+  let assert probe.Counts(
+    calls: 1,
+    cards: 3,
+    runs: 1,
+    reservations: 1,
+    queue: 1,
+    results: 1,
+    inbox: 1,
+    charges: 1,
+    steps: 3,
+    active_slots: 0,
+  ) = probe.counts()
+  runtime.stop(rt)
+}
+
+pub fn info_and_competing_ask_return_while_target_executes_test() {
+  probe.reset()
+  let rt = runtime.start()
+  let alice = bind(rt, "alice", "analyst", "personal", 600)
+  let team = bind(rt, "team-beta", "review-agent", "team", 600)
+  let a = start(rt, alice, "analyst", "personal", "", [])
+  let b = start(rt, team, "review-agent", "team", "beta", ["alice"])
+  // The threshold is intentionally loose (1000 ms): info(B) and the losing
+  // ask must return while the holder's execution is frozen by the probe's
+  // LOCK TABLE. If they queued behind run B they could not return at all until
+  // that lock is released, which happens only after the probe finishes.
+  let probe_fun = fn() {
+    let before = probe.side_counts()
+    let info_start = probe.now_ms()
+    let info_result = exchange.agent_info(team, "review-agent")
+    let info_ms = probe.now_ms() - info_start
+    let ask_start = probe.now_ms()
+    let competing = ask(a, alice, b, team, "sum 8 and 9", "locked-loser")
+    let ask_ms = probe.now_ms() - ask_start
+    let after = probe.side_counts()
+    #(before, after, info_result, info_ms, competing, ask_ms)
+  }
+  let assert #(Ok(runtime.Answer("7")), Ok(data)) =
+    probe.while_executing(
+      a,
+      alice,
+      b,
+      team,
+      "sum 3 and 4",
+      "locked-holder",
+      probe_fun,
+    )
+  let #(before, after, info_result, info_ms, competing, ask_ms) = data
+  assert before == after
+  assert after.runs == before.runs
+  assert after.queue == before.queue
+  assert after.charges == before.charges
+  assert after.reservations == before.reservations
+  let assert Ok(info) = info_result
+  assert info.agent_id == "review-agent"
+  assert info.busy == True
+  assert info.active_call_id == "locked-holder"
+  let assert Error(runtime.Busy) = competing
+  assert info_ms < fast_threshold_ms
+  assert ask_ms < fast_threshold_ms
+  let assert probe.Counts(
+    calls: 1,
+    cards: 1,
+    runs: 1,
+    reservations: 1,
+    queue: 1,
+    results: 1,
+    inbox: 1,
+    charges: 1,
+    steps: 3,
+    active_slots: 0,
+  ) = probe.counts()
+  runtime.stop(rt)
+}
+
+pub fn refused_admissions_leave_queue_runs_charges_reservations_unchanged_test() {
+  probe.reset()
+  let rt = runtime.start()
+  let alice = bind(rt, "alice", "analyst", "personal", 600)
+  let bob = bind(rt, "bob", "bob-analyst", "personal", 600)
+  let team = bind(rt, "team-beta", "review-agent", "team", 600)
+  let a = start(rt, alice, "analyst", "personal", "", [])
+  let b = start(rt, team, "review-agent", "team", "beta", ["alice"])
+  let bob_agent = start(rt, bob, "bob-analyst", "personal", "", [])
+  let assert Ok(runtime.Answer("3")) =
+    ask(a, alice, b, team, "sum 1 and 2", "baseline")
+  let before = probe.counts()
+  let assert Error(runtime.Conflict) =
+    ask(a, alice, b, team, "sum 2 and 3", "baseline")
+  assert probe.counts() == before
+  let assert Error(runtime.Conflict) =
+    ask(a, alice, b, team, "no digits", "refused-malformed")
+  assert probe.counts() == before
+  let assert Error(runtime.Denied) =
+    ask(bob_agent, bob, b, team, "sum 2 and 3", "refused-denied")
+  assert probe.counts() == before
+  let forged = runtime.session_from_token(runtime.session_token(alice) <> "00")
+  let assert Error(runtime.Denied) =
+    ask(a, forged, b, team, "sum 2 and 3", "refused-forged")
+  assert probe.counts() == before
+  probe.create_card("card-ref-open", "ref-open", "sum 9", "", [])
+  probe.create_card(
+    "card-refused-blocked",
+    "refused-blocked",
+    "sum 4 and 5",
+    "",
+    ["card-ref-open"],
+  )
+  let with_blockers = probe.counts()
+  let assert Error(runtime.Blocked) =
+    ask(a, alice, b, team, "sum 4 and 5", "refused-blocked")
+  assert probe.counts() == with_blockers
+  probe.set_card_done("card-ref-open")
+  let assert Ok(runtime.Answer("9")) =
+    ask(a, alice, b, team, "sum 4 and 5", "refused-blocked")
+  let assert probe.Counts(
+    calls: 2,
+    cards: 3,
+    runs: 2,
+    reservations: 2,
+    queue: 2,
+    results: 2,
+    inbox: 2,
+    charges: 2,
+    steps: 6,
+    active_slots: 0,
+  ) = probe.counts()
+  runtime.stop(rt)
 }

@@ -26,6 +26,9 @@ durable state machine:
   sees only `shared` events.
 - A lost acknowledgement is recovered after an actual process restart without
   duplicate results, inbox entries, or charges.
+- On restart an orphaned slot whose run never finished is rolled back (run
+  `rolled_back`, reservation `released`, queue `cancelled`, card `todo`), and
+  the next ask is admitted.
 - The public Exchange API admits through a short transaction and runs
   execution in a worker. `info(B)` and a competing public `ask` therefore do
   not queue behind an executing B; the shared slot still rejects the loser as

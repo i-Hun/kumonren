@@ -8,7 +8,9 @@
          binding_allowed/3, create_session/5, set_session_signature/2,
          session_lookup/1,
          list_view/1, counts_view/1, events_view/3, stream_view/3,
-         card_view/2, range_view/4]).
+         card_view/2, range_view/4,
+         side_counts/0, admission_state/1, agent_info/1, recover_orphans/0,
+         simultaneous_asks/8, with_locked_execution/7]).
 
 %% Every user value reaches PostgreSQL as a bind parameter. The psql meta
 %% argument is a single-line quoted literal; control characters, backslash and
@@ -358,9 +360,14 @@ admit_new(P, Mode, CallId, Caller, Target, Principal, PlannerOwner,
     case scalar(P, Lock, [hp(Target)]) of
         {ok, <<>>} ->
             case blockers(P, CardId) of
-                {ok, 0} -> admit_inserts(P, Mode, CallId, CardId, Caller, Target,
-                                         Principal, PlannerOwner, Question, Payer,
-                                         Model, Maximum, Parent);
+                {ok, 0} ->
+                    case admit_gate(CallId) of
+                        ok -> admit_inserts(P, Mode, CallId, CardId, Caller,
+                                            Target, Principal, PlannerOwner,
+                                            Question, Payer, Model, Maximum,
+                                            Parent);
+                        Error -> Error
+                    end;
                 {ok, _} -> {error, blocked};
                 {error, _} -> {error, blocked}
             end;
@@ -1112,6 +1119,226 @@ receive_delivery(CallId, Principal, AgentId) ->
                 Error -> Error
             end
         end)
+    end).
+
+admit_gate(CallId) ->
+    case os:getenv("HANDOFF_ADMIT_GATE") of
+        false -> ok;
+        "" -> ok;
+        Dir ->
+            ok = file:write_file(filename:join(Dir, "entered"), CallId),
+            admit_gate_wait(filename:join(Dir, "release"), 6000)
+    end.
+
+admit_gate_wait(_Release, 0) -> {error, timeout};
+admit_gate_wait(Release, N) ->
+    case filelib:is_file(Release) of
+        true -> ok;
+        false -> timer:sleep(5), admit_gate_wait(Release, N - 1)
+    end.
+
+side_counts() ->
+    with_db(fun(P) ->
+        {ok, Row} = row(P,
+            "SELECT (SELECT count(*) FROM calls),"
+            "(SELECT count(*) FROM cards),"
+            "(SELECT count(*) FROM runs),"
+            "(SELECT count(*) FROM reservations),"
+            "(SELECT count(*) FROM queue),"
+            "(SELECT count(*) FROM results),"
+            "(SELECT count(*) FROM inbox),"
+            "(SELECT count(*) FROM charges),"
+            "(SELECT count(*) FROM slots WHERE active_call_id IS NOT NULL);", []),
+        [Calls, Cards, Runs, Reservations, Queue, Results, Inbox, Charges,
+         Slots] = Row,
+        {side_counts, to_int(Calls), to_int(Cards), to_int(Runs),
+         to_int(Reservations), to_int(Queue), to_int(Results), to_int(Inbox),
+         to_int(Charges), to_int(Slots)}
+    end).
+
+admission_state(CallId) ->
+    with_db(fun(P) ->
+        Sql = "SELECT c.state, coalesce(r.state,''), coalesce(res.state,''), "
+              "coalesce(q.state,''), coalesce(k.state,''), "
+              "coalesce((SELECT active_call_id FROM slots "
+              "WHERE agent_id=c.target_agent),'') "
+              "FROM calls c "
+              "LEFT JOIN runs r ON r.call_id=c.call_id "
+              "LEFT JOIN reservations res ON res.run_id=r.run_id "
+              "LEFT JOIN queue q ON q.run_id=r.run_id "
+              "LEFT JOIN cards k ON k.card_id=c.card_id "
+              "WHERE c.call_id=$1;",
+        case row(P, Sql, [hp(CallId)]) of
+            {ok, [CallState, RunState, ResState, QueueState, CardState, Active]} ->
+                {admission_state, CallState, RunState, ResState, QueueState,
+                 CardState, Active};
+            {error, none} ->
+                {admission_state, <<>>, <<>>, <<>>, <<>>, <<>>, <<>>};
+            _ ->
+                {admission_state, <<>>, <<>>, <<>>, <<>>, <<>>, <<>>}
+        end
+    end).
+
+agent_info(AgentId) ->
+    with_db(fun(P) ->
+        Sql = "SELECT a.agent_id, a.kind, coalesce(a.team_id,''), "
+              "coalesce(s.active_call_id,'') FROM agents a "
+              "LEFT JOIN slots s ON s.agent_id=a.agent_id "
+              "WHERE a.agent_id=$1;",
+        case row(P, Sql, [hp(AgentId)]) of
+            {ok, [Id, Kind, Team, Active]} ->
+                {agent_info, Id, Kind, Team, Active =/= <<>>, Active};
+            _ -> {error, denied}
+        end
+    end).
+
+recover_orphans() ->
+    with_db(fun(P) ->
+        tx(P, fun(T) ->
+            Sql = "SELECT s.agent_id, s.active_call_id, coalesce(c.run_id,''), "
+                  "coalesce(c.card_id,'') FROM slots s "
+                  "JOIN calls c ON c.call_id=s.active_call_id "
+                  "WHERE s.active_call_id IS NOT NULL AND c.state='running' "
+                  "FOR UPDATE OF s;",
+            case exec(T, Sql, []) of
+                {ok, Rows} ->
+                    Recovered = lists:foldl(fun(Row, Acc) ->
+                        recover_orphan_row(T, Row, Acc)
+                    end, [], Rows),
+                    {ok, lists:reverse(Recovered)};
+                {error, Reason} -> {error, Reason};
+                Error -> Error
+            end
+        end)
+    end).
+
+recover_orphan_row(T, [AgentId, CallId, RunId, CardId], Acc) ->
+    case RunId of
+        <<>> -> ok;
+        _ ->
+            {ok, _} = exec(T, "UPDATE runs SET state='rolled_back' "
+                              "WHERE run_id=$1 AND state='running';", [hp(RunId)]),
+            {ok, _} = exec(T, "UPDATE reservations SET state='released' "
+                              "WHERE run_id=$1 AND state='held';", [hp(RunId)]),
+            {ok, _} = exec(T, "UPDATE queue SET state='cancelled' "
+                              "WHERE run_id=$1 AND state='queued';", [hp(RunId)])
+    end,
+    {ok, _} = exec(T, "UPDATE calls SET state='rolled_back' "
+                      "WHERE call_id=$1 AND state='running';", [hp(CallId)]),
+    {ok, _} = exec(T, "UPDATE slots SET active_call_id=NULL, version=version+1 "
+                      "WHERE agent_id=$1 AND active_call_id=$2;",
+                   [hp(AgentId), hp(CallId)]),
+    case CardId of
+        <<>> -> ok;
+        _ ->
+            {ok, _} = exec(T, "UPDATE cards SET state='todo', current_run_id=NULL "
+                              "WHERE card_id=$1 AND state='in_progress';",
+                           [hp(CardId)]),
+            record_shared(T, CardId, <<"call.rolled_back">>, CallId)
+    end,
+    [CallId | Acc].
+
+simultaneous_asks(A, SA, B, SB, Q1, K1, Q2, K2) ->
+    Gate = filename:join("/tmp", "handoff-gate-" ++ os:getpid()
+                         ++ "-" ++ integer_to_list(erlang:unique_integer([positive]))),
+    ok = file:make_dir(Gate),
+    true = os:putenv("HANDOFF_ADMIT_GATE", Gate),
+    Parent = self(),
+    P1 = spawn(fun() ->
+        race_participant(A, SA, B, SB, Q1, K1, first, Parent)
+    end),
+    P2 = spawn(fun() ->
+        race_participant(A, SA, B, SB, Q2, K2, second, Parent)
+    end),
+    case collect_ready(Parent, [first, second], [P1, P2]) of
+        ready ->
+            P1 ! {go, first},
+            P2 ! {go, second};
+        _ -> ok
+    end,
+    _Entered = wait_file(filename:join(Gate, "entered"), 500),
+    Blocked = wait_blocked(200),
+    ok = file:write_file(filename:join(Gate, "release"), <<"1">>),
+    R1 = collect_done(Parent, first),
+    R2 = collect_done(Parent, second),
+    true = os:putenv("HANDOFF_ADMIT_GATE", ""),
+    catch file:del_dir_r(Gate),
+    {ask_race, Blocked, normalize_ask(R1), normalize_ask(R2)}.
+
+race_participant(A, SA, B, SB, Q, K, Tag, Parent) ->
+    Parent ! {race_ready, Tag, self()},
+    receive
+        {go, Tag} ->
+            R = try exchange:ask(A, SA, B, SB,
+                                 {ask_request, Q, K, <<>>, <<>>})
+                catch _:_ -> {error, unavailable}
+                end,
+            Parent ! {race_done, Tag, normalize_ask(R)};
+        _ ->
+            Parent ! {race_done, Tag, {error, unavailable}}
+    after 5000 ->
+        Parent ! {race_done, Tag, {error, unavailable}}
+    end.
+
+collect_ready(Parent, [Tag | Rest], Pids) ->
+    receive
+        {race_ready, Tag, _Pid} -> collect_ready(Parent, Rest, Pids)
+    after 5000 ->
+        lists:foreach(fun(Pid) -> exit(Pid, kill) end, Pids),
+        timeout
+    end;
+collect_ready(_Parent, [], _Pids) -> ready.
+
+collect_done(_Parent, Tag) ->
+    receive
+        {race_done, Tag, R} -> R
+    after 30000 -> {error, unavailable}
+    end.
+
+wait_file(_Path, 0) -> false;
+wait_file(Path, N) ->
+    case filelib:is_file(Path) of
+        true -> true;
+        false -> timer:sleep(10), wait_file(Path, N - 1)
+    end.
+
+normalize_ask({ok, {answer, Bin}}) -> {ok, {answer, Bin}};
+normalize_ask({error, Atom}) when is_atom(Atom) -> {error, Atom};
+normalize_ask({'EXIT', _}) -> {error, unavailable};
+normalize_ask(_) -> {error, unavailable}.
+
+with_locked_execution(A, SA, B, SB, Question, Key, ProbeFun) ->
+    with_db(fun(P) ->
+        {ok, _} = exec(P, "BEGIN;", []),
+        {ok, _} = exec(P, "LOCK TABLE planner_steps IN ACCESS EXCLUSIVE MODE;", []),
+        Parent = self(),
+        spawn(fun() ->
+            Parent ! {locked_first,
+                      (catch exchange:ask(A, SA, B, SB,
+                          {ask_request, Question, Key, <<>>, <<>>}))}
+        end),
+        _ = wait_blocked(500),
+        Ref = make_ref(),
+        ProbePid = spawn(fun() ->
+            try ProbeFun() of
+                V -> Parent ! {Ref, {ok, V}}
+            catch Class:Reason ->
+                Parent ! {Ref, {error, {Class, Reason}}}
+            end
+        end),
+        Probe = receive
+            {Ref, {ok, V}} -> {ok, V};
+            {Ref, {error, _}} -> {error, <<"probe_failed">>}
+        after 10000 ->
+            exit(ProbePid, kill),
+            {error, <<"probe_timeout">>}
+        end,
+        {ok, _} = exec(P, "ROLLBACK;", []),
+        R1 = receive
+            {locked_first, R} -> R
+        after 30000 -> {error, unavailable}
+        end,
+        {normalize_ask(R1), Probe}
     end).
 
 valid_field(Bin) ->

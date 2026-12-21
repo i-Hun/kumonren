@@ -1,3 +1,5 @@
+import runtime
+
 pub type Counts {
   Counts(
     calls: Int,
@@ -25,6 +27,71 @@ pub type Race {
 pub type WorkerResult {
   WorkerResult(mode: String, code: Int, output: String)
 }
+
+pub type AskRace {
+  AskRace(
+    blocked: Bool,
+    first: Result(runtime.Answer, runtime.Failure),
+    second: Result(runtime.Answer, runtime.Failure),
+  )
+}
+
+pub type SideCounts {
+  SideCounts(
+    calls: Int,
+    cards: Int,
+    runs: Int,
+    reservations: Int,
+    queue: Int,
+    results: Int,
+    inbox: Int,
+    charges: Int,
+    active_slots: Int,
+  )
+}
+
+pub type AdmissionState {
+  AdmissionState(
+    call: String,
+    run: String,
+    reservation: String,
+    queue: String,
+    card: String,
+    active_call_id: String,
+  )
+}
+
+@external(erlang, "db_ffi", "simultaneous_asks")
+pub fn ask_race(
+  caller: runtime.Agent,
+  caller_session: runtime.Session,
+  target: runtime.Agent,
+  target_session: runtime.Session,
+  first_question: String,
+  first_key: String,
+  second_question: String,
+  second_key: String,
+) -> AskRace
+
+@external(erlang, "db_ffi", "with_locked_execution")
+pub fn while_executing(
+  caller: runtime.Agent,
+  caller_session: runtime.Session,
+  target: runtime.Agent,
+  target_session: runtime.Session,
+  question: String,
+  key: String,
+  probe: fn() -> a,
+) -> #(Result(runtime.Answer, runtime.Failure), Result(a, String))
+
+@external(erlang, "db_ffi", "side_counts")
+pub fn side_counts() -> SideCounts
+
+@external(erlang, "db_ffi", "admission_state")
+pub fn admission_state(call_id: String) -> AdmissionState
+
+@external(erlang, "process_ffi", "monotonic_ms")
+pub fn now_ms() -> Int
 
 @external(erlang, "db_ffi", "reset")
 pub fn reset() -> Nil

@@ -6,6 +6,7 @@
 
 start() ->
     {ok, _Secret} = db_ffi:ensure_secret(),
+    {ok, _} = db_ffi:recover_orphans(),
     {ok, Exchange} = exchange_ffi:start(),
     {ok, Runtime} = gen_server:start(?MODULE, Exchange, []),
     Runtime.
