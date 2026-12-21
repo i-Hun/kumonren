@@ -13,11 +13,11 @@ Rules for coding agents. Read [docs/CODE.md](docs/CODE.md) before writing code.
 
 - **No Erlang, Elixir or JavaScript.** Take a Gleam package. If none exists, stop and ask.
 - **No `@external`** outside `packages/ffi`. That package needs the owner's approval.
-- **No `let assert`, `panic`, `todo`** in `src/`. Return a typed `Result`.
+- **No `let assert`, `assert`, `panic`, `todo`** in `src/`. Return a typed `Result`.
 - **No SQL in Gleam strings.** Write a `.sql` file and run squirrel.
 - **No default that hides an error.** Map it to a named variant or return it.
 - **No switch that disables a check**, by environment or otherwise.
-- **Do not edit** `scripts/code_rules.toml`, `scripts/check_code.py`, `.github/` or an applied migration to make a change pass. Ask the owner.
+- **Do not edit** `scripts/code_rules.toml`, `scripts/check_code.py`, `scripts/sql_tables.py`, `.github/` or an applied migration to make a change pass. Ask the owner.
 
 ## Always
 
