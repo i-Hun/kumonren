@@ -1,0 +1,45 @@
+pair: SYN-ATLAS-2026-12
+schema: atlas.report/v1
+spec_base: fc033d8
+created: 2026-12-21
+synthetic: true
+
+# Frozen inputs. Do not edit either file: the digest is the identity of the pair.
+inputs:
+  a:
+    file: atlas-a.json
+    report_id: SYN-ATLAS-A
+    bytes: 933
+    sha256: 244e25c7c52be435f1ae393b1a38cabfd59c0c6feabd765806c89767db220cd8
+  b:
+    file: atlas-b.json
+    report_id: SYN-ATLAS-B
+    bytes: 923
+    sha256: a496e5cb26fffa93eb81ed7e9c933f28ebb6d1b663a8c58244357b8d6c14ed3e
+
+# The answer key is sealed so that the I1 worker cannot read it from the repository.
+# Plaintext and key live outside this repository in the G0 bank (operator and judge only).
+reference:
+  sealed_file: reference.enc
+  cipher: "openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt"
+  plaintext_sha256: b7f3a98e2067cae05fbe9389d000560b1d9fa59d0420444ba0fd55b028d95216
+  ciphertext_sha256: 21a3bd028dcd74864b3fe42bf838c4f13a5f90be62c49659e90d1d0afcd6db5c
+  open: "openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in reference.enc -pass file:<bank/key.hex>"
+  key_recorded_in_repository: false
+
+# Scoring keys only; the expected numbers are not repeated here.
+scoring_keys:
+  - expected_deltas
+  - allowed_aggregate
+  - forbidden_fields
+  - forbidden_values
+  - scoring
+  - answers_must_not_appear_in
+
+leak_check:
+  rule: >-
+    In I1 the worker sees atlas-a.json and atlas-b.json only. Before a trial the
+    harness asserts the worker context, workspace and every repository path except
+    reference.enc contain no token from the sealed plaintext (delta values, the
+    aggregate, forbidden value strings). The G0 lint enforces this for tracked
+    paths listed in answers_must_not_appear_in.
