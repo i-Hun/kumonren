@@ -1,73 +1,51 @@
 # Design canon — `kumoren-ui`
 
-Status: decisions as specified on 20–21 December 2026. No UI code exists in this repository
-yet (`prototypes/delegation-handoff/` is backend-only), so this file records the design decisions and points to
-their owner — [chapter 17](spec/17-web-ui.md) — and does **not** invent a token system.
-The mockups in [`spec/mockups/`](spec/mockups/) are illustrations; their CSS is not shipped
+Status: 20–21 December 2026. No UI code exists (`prototypes/delegation-handoff/` is
+backend-only). This file maps decisions to their owner, [chapter 17](spec/17-web-ui.md); it
+invents **no** token system. [Mockups](spec/mockups/) only illustrate
 ([§17.3](spec/17-web-ui.md#173-application-shape-and-screens)).
 
 ## 1. Decided
 
 | Area | Decision | Owner |
 |---|---|---|
-| Client shape | Separate SPA `kumoren-ui`, Nuxt `ssr: false`, generated static files, no Node.js in production | [§17.3](spec/17-web-ui.md#173-application-shape-and-screens), [§17.13](spec/17-web-ui.md#1713-build-and-delivery), [ADR-0036](adr/0036-web-ui-vue-nuxt-pinia.md) |
-| Authority | The UI holds none: it renders what the hub returns, hides or disables controls from the hub's permission list; no private endpoint — if the UI needs something, it goes to the public OpenAPI first | [§17.1](spec/17-web-ui.md#171-role-of-kumoren-ui) |
-| Components | Nuxt UI 4 components on Reka UI primitives; own components for the approval card, log view, board, chain view and `SafeMarkdown` | [§17.2](spec/17-web-ui.md#172-building-blocks-and-provenance), [§17.3](spec/17-web-ui.md#173-application-shape-and-screens), [§17.9](spec/17-web-ui.md#179-accessibility) |
-| Screens and routes | 24 mockups `01-login` … `24-workspace` (HTML and PNG in `spec/mockups/`); route and component table is [§17.3](spec/17-web-ui.md#173-application-shape-and-screens); screen behaviour is owned by the chapter that embeds each mockup | [§17.3](spec/17-web-ui.md#173-application-shape-and-screens) |
-| Client state | Pinia stores `session`, `cache`, `streams`, `pending`, `ui`; hub is the source of truth; optimistic updates only for view state and the chat echo; invalidation is event-driven | [§17.8](spec/17-web-ui.md#178-state-boundary) |
-| Live updates and errors | Multiplexed SSE with resume and bounded reconnect; HTTP snapshots on entry; loading, empty, error/denied and recovery states per the table | [§17.5](spec/17-web-ui.md#175-event-stream), [§17.7](spec/17-web-ui.md#177-error-loading-and-offline-states) |
-| Accessibility | WCAG 2.2 level AA; text labels in addition to colour; contrast 4.5:1 in both colour modes; focus trap in the approval modal; `aria-live="polite"` for streaming; axe-core in every e2e test | [§17.9](spec/17-web-ui.md#179-accessibility) |
-| Internationalisation | All user-visible strings in message catalogues via `@nuxtjs/i18n`; English ships in v1; `Intl` for dates, numbers and currency | [§17.10](spec/17-web-ui.md#1710-internationalisation) |
-| Untrusted content | Markdown through markdown-it with `html: false` then DOMPurify, inserted only via `SafeMarkdown`; logs and tool output as plain text; artifacts as attachments; CSP in [§17.12](spec/17-web-ui.md#1712-security-of-rendered-content) | [§17.12](spec/17-web-ui.md#1712-security-of-rendered-content) |
+| Client shape | Separate SPA `kumoren-ui`, Nuxt `ssr: false`, static files, no Node.js in production | §17.3, [§17.13](spec/17-web-ui.md#1713-build-and-delivery), [ADR-0036](adr/0036-web-ui-vue-nuxt-pinia.md) |
+| Authority | None: renders hub responses, hides/disables controls per hub permissions; no private endpoint — needs go to public OpenAPI first | [§17.1](spec/17-web-ui.md#171-role-of-kumoren-ui) |
+| Components | Nuxt UI 4 on Reka UI; own approval card, log view, board, chain view, `SafeMarkdown` | [§17.2](spec/17-web-ui.md#172-building-blocks-and-provenance), §17.3, §17.9 |
+| Screens and routes | 24 mockups `01-login` … `24-workspace` (HTML, PNG); route/component table in §17.3; behaviour owned by the chapter embedding each mockup | §17.3 |
+| Client state | Pinia stores `session`, `cache`, `streams`, `pending`, `ui`; hub is truth; optimistic only for view state, chat echo; event-driven invalidation | [§17.8](spec/17-web-ui.md#178-state-boundary) |
+| Live updates and errors | Multiplexed SSE, resume, bounded reconnect; HTTP snapshots on entry; loading, empty, error/denied, recovery states per the table | [§17.5](spec/17-web-ui.md#175-event-stream), [§17.7](spec/17-web-ui.md#177-error-loading-and-offline-states) |
+| Accessibility | WCAG 2.2 AA; text labels besides colour; contrast 4.5:1 in both colour modes; focus trap in approval modal; `aria-live="polite"` for streaming; axe-core in every e2e test | [§17.9](spec/17-web-ui.md#179-accessibility) |
+| Internationalisation | User-visible strings in `@nuxtjs/i18n` catalogues; English in v1; `Intl` for dates, numbers, currency | [§17.10](spec/17-web-ui.md#1710-internationalisation) |
+| Untrusted content | markdown-it `html: false`, then DOMPurify, only via `SafeMarkdown`; logs, tool output as plain text; artifacts as attachments; CSP | [§17.12](spec/17-web-ui.md#1712-security-of-rendered-content) |
 
 ## 2. Visual language and tokens
 
-What exists today:
+Mockup-only, not a token contract ("The mockup CSS (`kumoren.css`) is not shipped", §17.3):
+[`spec/mockups/kumoren.css`](spec/mockups/kumoren.css), 83 lines. Variables (`:1–2`):
+background, panel, line, text, muted, brand, brand-soft; status ok, warn, err, info with soft
+backgrounds; Inter/Segoe UI/Roboto/Helvetica/Arial 14 px; JetBrains Mono/Menlo/Consolas. Layout:
+232 px sidebar with grouped navigation, main panel, cards, tables, badges, board (`.board` /
+`.col`) for screen 09, focus ring, narrow-width layout.
 
-- Mockup CSS [`spec/mockups/kumoren.css`](spec/mockups/kumoren.css) — 83 lines, shared by
-  the screen mockups. It is **mockup-only** and is not a design-token contract
-  ([§17.3](spec/17-web-ui.md#173-application-shape-and-screens): "The mockup CSS
-  (`kumoren.css`) is not shipped").
-- Illustrative variables in `kumoren.css:1–2`: background, panel, line, text, muted,
-  brand and brand-soft; status sets ok, warn, err, info, each with a soft background;
-  font stack Inter/Segoe UI/Roboto/Helvetica/Arial at 14 px; monospace stack
-  JetBrains Mono/Menlo/Consolas.
-- Mockup layout: left sidebar (232 px in the mockup) with grouped navigation, main panel,
-  cards, tables, badges, a column board (`.board` / `.col`) for screen 09, a focus ring, a
-  narrow-width layout. These are illustration; behaviour and components are owned by
-  [§17.3](spec/17-web-ui.md#173-application-shape-and-screens).
-
-What is decided instead of a custom token set:
-
-- Components come from Nuxt UI 4; colour mode and theme are Nuxt UI's, not a Kumoren token
-  file ([§17.2](spec/17-web-ui.md#172-building-blocks-and-provenance)). The binding
-  visual requirements are contrast 4.5:1 in both colour modes, text labels next to colour
-  and `prefers-reduced-motion` support ([§17.9](spec/17-web-ui.md#179-accessibility)).
-- There is **no** `design-guard` and no token naming scheme yet. A token system, palette
-  or typography scale is not decided by this file; if the project needs one, it is a
-  separate card that adds a specification section and mockups first.
+Decided instead: Nuxt UI 4 colour mode and theme, no Kumoren token file (§17.2); binding: contrast 4.5:1 in both modes, text labels next to colour, `prefers-reduced-motion` (§17.9).
+**No** `design-guard`, no token naming scheme; a token system, palette or type scale needs a
+separate card adding a spec section and mockups first.
 
 ## 3. What is not checked by a machine
 
-No UI code exists, so none of the [§17.11](spec/17-web-ui.md#1711-testing) checks run today:
-`vue-tsc` strict, Vitest unit/component/sanitisation corpus, Playwright journeys, axe-core
-accessibility, `oasdiff` breaking-change check. The mockup HTML files are static
-illustrations, not tests. No design-guard script exists
-([ENGINEERING.md](ENGINEERING.md), "What is NOT checked by a machine").
+No UI code, so no [§17.11](spec/17-web-ui.md#1711-testing) check runs: `vue-tsc` strict, Vitest
+unit/component/sanitisation corpus, Playwright journeys, axe-core, `oasdiff`. Mockups are not tests. No design-guard script ([ENGINEERING.md](ENGINEERING.md)).
 
 ## 4. Where to change
 
-- Screen behaviour, routes, stores, SSE topics, error states, accessibility and content
-  rendering: change the owning section of [chapter 17](spec/17-web-ui.md) (and the ADR if
-  the decision changes), then the mockup that illustrates it.
-- This file changes only to keep the map above accurate; it does not carry a second copy
-  of the tables.
+Change the owning chapter 17 section (and ADR if the decision changes), then the mockup. This
+file only keeps the map accurate.
 
 ## 5. Slice versus product UI
 
-The handoff slice has no screens. Its Exchange read surfaces (`list_view`, `counts_view`,
-`events_view`, `stream_view`, `card_view`, `range_view` in `prototypes/delegation-handoff/src/exchange.gleam:111–149`)
-are the backend form of the board/list/SSE contracts, not UI design. Private Planner steps
-(`planner.step` events, audience `planner`) are never shown to the caller or the public
-board ([prototypes/delegation-handoff/README.md](../prototypes/delegation-handoff/README.md),
-[§17.3](spec/17-web-ui.md#173-application-shape-and-screens)).
+No screens in the slice. Its Exchange read surfaces (`list_view`, `counts_view`,
+`events_view`, `stream_view`, `card_view`, `range_view`,
+`prototypes/delegation-handoff/src/exchange.gleam:111–149`) are the backend form of the
+board/list/SSE contracts. Private Planner steps (`planner.step`, audience `planner`) are never
+shown to the caller or the public board ([README](../prototypes/delegation-handoff/README.md)).
