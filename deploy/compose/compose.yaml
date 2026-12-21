@@ -1,0 +1,53 @@
+# One computer, plain Docker. Start with ./deploy/compose/up.sh
+name: kumoren
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: kumoren
+      POSTGRES_DB: kumoren
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run up.sh}
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "kumoren"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    image: postgres:18-alpine
+    environment:
+      DATABASE_URL: postgres://kumoren:${POSTGRES_PASSWORD:?run up.sh}@postgres:5432/kumoren
+    volumes:
+      - ../../migrations:/migrations:ro
+      - ../../scripts/migrate.sh:/migrate.sh:ro
+    entrypoint: ["sh", "/migrate.sh", "/migrations"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  hub:
+    build:
+      context: ../..
+      dockerfile: deploy/hub.Dockerfile
+    environment:
+      DATABASE_URL: postgres://kumoren:${POSTGRES_PASSWORD:?run up.sh}@postgres:5432/kumoren
+      KUMOREN_TOKEN: ${KUMOREN_TOKEN:?run up.sh}
+    ports:
+      - "127.0.0.1:4000:4000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4000/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  postgres:
