@@ -8,7 +8,7 @@ Job results and paused checkpoints arrive in any order and may repeat; atomic wr
 ## Decision
 - Schemas `hub` and `oban` share one PostgreSQL pool; Hindsight keeps its own.
 - Domain SQL and `Oban.insert` commit in one transaction.
-- [§10.14](../spec/10-models-and-compute.md#1014-job--checkpoint-join-b07) is the sole join contract.
+- [§10.14](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/10-models-and-compute.md#1014-job--checkpoint-join-b07) is the sole join contract.
 - `(subject, operation key)` unique, with a hash.
 
 ## Consequences

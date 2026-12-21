@@ -20,7 +20,7 @@ jobs:
       - run: python3 scripts/test_check_code.py
       - run: python3 scripts/check_code.py
       - run: python3 scripts/link_check.py
-      - run: python3 -m pip install --quiet pyyaml==6.0.3 jsonschema==4.26.0
+      - run: python3 -m pip install --quiet pyyaml==6.0.5 jsonschema==4.26.0
       - run: python3 scripts/check_compatibility.py
 
   gleam:

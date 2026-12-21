@@ -1,6 +1,6 @@
 # ADR-0015: Architecture template: Coder and JupyterHub for agents, GitLab Runner for jobs, Databricks for the plane split
 
-Status: proposed 2026-12-20. Comparison: [references.md](../references.md).
+Status: proposed 2026-12-20. Comparison: [references.md](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/references.md).
 
 ## Context
 Owner: reuse the architecture of mature self-hosted platforms run for a thousand people.

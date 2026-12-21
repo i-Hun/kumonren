@@ -1,13 +1,13 @@
 # ADR-0001: Control plane and agent runtime boundary
 
-Status: proposed 2026-12; revised 2026-12-20 (sleeping pod per agent; re-confirmed by [ADR-0019](0019-review-items-and-v1-guards.md)).
+Status: proposed 2026-12; revised 2026-12-20 (sleeping pod per agent; re-confirmed by [ADR-0019](0019-review-items-and-v1-guards.md)). [ADR-0041](0041-launcher-and-volumes.md) proposes changes.
 
 ## Context
 Personal agents need files and packages that survive between messages; the hub owns schedules, session state and recovery.
 
 ## Decision
 - Stateful **hub**: one actor per active agent; its mailbox serializes turns. Registry, access, schedules, quotas, audit, conversations in PostgreSQL.
-- One **agent pod** per agent runs Kumoren Engine with private `KUMOREN_HOME=/home/agent/.kumoren` and a short-lived turn token. Only personal pods have a `terminal` (no token, egress proxy); team and service pods have no terminal or writable shared state ([§6](../spec/06-hermes-lifecycle.md)).
+- One **agent pod** per agent runs Kumoren Engine with private `KUMOREN_HOME=/home/agent/.kumoren` and a short-lived turn token. Only personal pods have a `terminal` (no token, egress proxy); team and service pods have no terminal or writable shared state ([§6](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/06-hermes-lifecycle.md)).
 - Pods scale to zero under §6 sleep guards; snapshots per [ADR-0028](0028-workspace-snapshots-two-archives.md); wake restores only a signed, ACL-filtered view.
 - Heavy work: compute jobs ([ADR-0013](0013-control-and-compute-planes.md)).
 - MVP: one active hub plus standby; leadership by PostgreSQL advisory lock; leader epoch in turn tokens, checked on writes.

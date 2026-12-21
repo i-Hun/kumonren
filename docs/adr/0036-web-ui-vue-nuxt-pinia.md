@@ -10,7 +10,7 @@ Dense screens need client code anyway; the owner chose Vue.js, Nuxt and Pinia.
 - `openapi.yaml` alone defines `/api/v1`; generated client.
 - Read-only SSE; mutations are HTTP with CSRF and `Idempotency-Key`.
 - Tokens stay in the hub; no optimistic governed actions; strict CSP.
-- Rules: [§17](../spec/17-web-ui.md).
+- Rules: [§17](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/17-web-ui.md).
 
 ## Consequences
 - Two toolchains; API-first.

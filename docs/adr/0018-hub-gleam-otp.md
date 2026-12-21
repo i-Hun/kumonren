@@ -1,6 +1,6 @@
 # ADR-0018: Gleam hub, Wisp/Mist, Oban OSS and one PostgreSQL bridge
 
-Status: accepted for the backend 2026-12-20. UI part superseded by [ADR-0036](0036-web-ui-vue-nuxt-pinia.md).
+Status: accepted for the backend 2026-12-20. The Elixir bridge, Ecto and Oban are superseded by [ADR-0040](0040-one-repository-gleam-only.md). UI part superseded by [ADR-0036](0036-web-ui-vue-nuxt-pinia.md).
 
 ## Context
 A committed job without dispatch strands a checkpoint; dispatch before commit starts ownerless work.
@@ -13,4 +13,4 @@ A committed job without dispatch strands a checkpoint; dispatch before commit st
 - Delivery can repeat: recheck epochs, keys, permissions ([ADR-0026](0026-hub-leadership-sessions-epoch.md)).
 
 ## Consequences
-- Tests cover enqueue failure, duplicates, leader loss. Measurements: [§3](../spec/03-components.md).
+- Tests cover enqueue failure, duplicates, leader loss. Measurements: [§3](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/03-components.md).
