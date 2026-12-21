@@ -42,6 +42,7 @@ Short records of key decisions. Format: context, decision, rejected alternatives
 | [0036](0036-web-ui-vue-nuxt-pinia.md) | Web UI as a separate SPA (`kumoren-ui`) on Vue 3, Nuxt and Pinia |
 | [0037](0037-repository-boundaries.md) | Repository boundaries, N/N−1 contracts and a release train |
 | [0038](0038-module-contracts.md) | Bounded contexts, vertical slices and replaceable adapters |
+| [0039](0039-verification-reserve.md) | Protected verification reserve on the hold tree (Software Factory pack) |
 
 ## Post-probe amendments
 
