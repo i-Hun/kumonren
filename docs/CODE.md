@@ -6,12 +6,13 @@ One repository, one language, many small modules.
 apps/hub/            composition root: HTTP, configuration, supervision
 packages/storage/    connection pool, transactions, typed database failures
 packages/sessions/   sessions and their messages
+packages/audit/      append-only events of a turn
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
 scripts/             migrations and code checks
 ```
 
-Later modules get their own package when their first slice is written: `agent_loop`, `sandbox`, `models`, `usage`, `identity`, `approvals`, `audit`, `mcp_hub`, `skill_hub`, `tasks`, `memory`. No empty packages in advance.
+Later modules get their own package when their first slice is written: `agent_loop`, `sandbox`, `models`, `usage`, `identity`, `approvals`, `mcp_hub`, `skill_hub`, `tasks`, `memory`. No empty packages in advance.
 
 ## A module
 
