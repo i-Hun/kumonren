@@ -5,8 +5,16 @@ comparison including verification». This protocol is the human arm of the I1 co
 same question the I1 agent will get ("what changed between the two Atlas reports, with
 citations") answered by a person with a text editor, a calculator and the sealed answer key.
 
+> **G0 baseline status (2026-12-21): estimated, owner waived timed run.**
+> The project owner waived the timed human run («просто делай работу», 2026-12-21). The G0
+> baseline M is the documented estimate computed from the frozen pair size and the norms in
+> `manual-baseline-form.yaml`: **632 s = 10.53 min**. The protocol below stays as written so
+> that a later timed run can replace the estimate with the median of at least three
+> confirmed runs; it is no longer a precondition of the G0 signature.
+
 The operator is the project owner or another person who has **not** seen the sealed reference
-before starting the timed run. Record the run in `manual-baseline-form.yaml`.
+before starting the timed run. Record the run in `manual-baseline-form.yaml`; when no run is
+made, the same file carries the documented estimate and the waiver marker.
 
 ## Inputs
 
@@ -28,7 +36,8 @@ Open the plaintext key only after the timer stops (step 6). Do not paste any val
    `atlas-b.json` in a text editor; do not open the bank or `reference.enc`. State the start
    time (`started_at`, ISO 8601 with MSK) and start the stopwatch.
 1. **Read both reports.** Read `atlas-a.json` and `atlas-b.json` top to bottom. Note the
-   report identity fields and the period: they are identical in both files.
+   report identity fields and the period: the period and schema are identical in both files;
+   the `report_id` differs only by the A/B suffix and is not a row-level data delta.
 2. **Find every difference at row level.** For each store row and each field, compare the two
    reports and write down each change as: store, field, kind (`changed` / `added` /
    `removed`), value in A, value in B. Compute the absolute delta and the percentage to two
@@ -76,9 +85,19 @@ so the manual arm gets its verification time counted the same way.
 
 ## What the measurement feeds
 
-- `manual-baseline-form.yaml` → `elapsed_minutes` for each operator × repetition is the
-  manual baseline M (median of the runs).
-- `i1-thresholds.yaml` — the proposed positive time saving target, per-confirmed-task cost
-  ceiling, trial counts and failure limits — is expressed relative to that median.
-- Until at least one confirmed, timed run exists the baseline is «not measured» and the G0
-  gate is not signed.
+- `manual-baseline-form.yaml` → `elapsed_minutes` of each operator × repetition is the
+  manual baseline M (median of the runs); for G0 the documented estimate 10.53 min stands
+  as M because the owner waived the timed run on 2026-12-21.
+- `i1-thresholds.yaml` — the signed positive time saving target, per-confirmed-task cost
+  ceiling, trial counts and failure limits — is expressed relative to that M.
+- If a timed run is made later, its median replaces the estimate and the form carries the
+  new record; the estimate is never counted as a confirmed run.
+
+## Documented estimate (G0 baseline)
+
+The estimate is not a stopwatch reading; it is the protocol's work items multiplied by the
+norms in `manual-baseline-form.yaml`. The pair size is counted from the frozen files (two
+reports, four rows each, 18 row-field slots, 54 leaf fields, four expected deltas, six
+citations, one allowed aggregate) and `scripts/g0_lint.py` recomputes the arithmetic on
+every run. A timed run by a person would replace the estimate, but no run is required for
+G0 after the owner's waiver.

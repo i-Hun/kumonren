@@ -25,7 +25,18 @@ INVENTORY_FILE = SPEC / "03-components.md"
 REFERENCES = ROOT / "docs" / "references.md"
 REGISTER = G0 / "contract-register.yaml"
 PAIR = G0 / "synthetic-pair"
+FORM = G0 / "manual-baseline-form.yaml"
+THRESH = G0 / "i1-thresholds.yaml"
 GATES = ROOT / "release" / "1.0.0" / "gates.yaml"
+GATE_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def as_str(value) -> str:
+    """YAML parses unquoted dates into date/datetime objects; compare them as ISO text."""
+    if value is None:
+        return ""
+    iso = getattr(value, "isoformat", None)
+    return str(iso() if callable(iso) else value)
 
 REQUIRED_FIELDS = (
     "id", "topic", "rule", "owner", "canonical", "consumers",
@@ -66,17 +77,31 @@ def check_ref(ref: str, where: str) -> None:
     if not target.is_file():
         fail(f"{where}: missing file {path_part}")
         return
-    if anchor and target.suffix == ".md":
-        if anchor not in anchors(target):
-            fail(f"{where}: broken anchor {ref}")
+    if anchor and target.suffix == ".md" and anchor not in anchors(target):
+        fail(f"{where}: broken anchor {ref}")
 
 
 def load_yaml(path: Path):
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    try:
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001 - invalid YAML is reported as a lint failure
+        try:
+            name = path.relative_to(ROOT)
+        except ValueError:
+            name = path
+        fail(f"{name}: invalid YAML ({exc})")
+        return {}
 
 
 def check_register() -> None:
     data = load_yaml(REGISTER)
+    if data.get("status") != "signed":
+        fail("register: status must be signed")
+    signer = data.get("signer")
+    if not isinstance(signer, str) or not signer.strip():
+        fail("register: signer must be a non-empty string")
+    if not GATE_DATE_RE.match(as_str(data.get("signed_on"))):
+        fail("register: signed_on must be YYYY-MM-DD")
     required_topics = data.get("required_topics") or []
     entries = data.get("entries") or []
     if not entries:
@@ -256,9 +281,9 @@ def check_crosswalk(comp_text: str, refs_text: str) -> None:
         ws = workspace_screens[0]
         ws_keys = set(screens.get(ws, []))
         for key, row in inv.items():
-            if row["layer"].startswith("UI") and "workspace" in row["component"].lower():
-                if key not in ws_keys:
-                    fail(f"crosswalk: UI key {key} ({row['component']}) is not bound to Workspace screen {ws}")
+            is_ui = row["layer"].startswith("UI") and "workspace" in row["component"].lower()
+            if is_ui and key not in ws_keys:
+                fail(f"crosswalk: UI key {key} ({row['component']}) is not bound to Workspace screen {ws}")
 
     credits: dict[str, str] = {}
     for line in refs_text.splitlines():
@@ -354,6 +379,7 @@ def check_pair() -> None:
             fail(f"pair: expected tracked file {p.relative_to(ROOT)} is missing")
 
     bank = os.environ.get("G0_BANK")
+    refdoc = None
     if bank:
         bdir = Path(bank)
         ref_plain = bdir / "reference.yaml"
@@ -377,7 +403,8 @@ def check_pair() -> None:
                     tokens.append(str(value))
             for tok in tokens:
                 for p in [G0 / "report.md", PAIR / "README.md", PAIR / "pair.yaml",
-                          G0 / "contract-register.yaml", G0 / "manual-baseline.md", GATES]:
+                          G0 / "contract-register.yaml", G0 / "manual-baseline.md",
+                          FORM, GATES]:
                     if not p.is_file():
                         continue
                     text = p.read_text(encoding="utf-8")
@@ -389,6 +416,177 @@ def check_pair() -> None:
             notes.append(f"leak scan ran against {bdir} (reference digest verified)")
     else:
         notes.append("leak scan skipped: G0_BANK is not set (bank is outside the repository)")
+    return refdoc
+
+
+def json_leaves(doc) -> int:
+    if isinstance(doc, dict):
+        return sum(json_leaves(v) for v in doc.values())
+    if isinstance(doc, list):
+        return sum(json_leaves(v) for v in doc)
+    return 1
+
+
+def check_baseline_form(refdoc) -> None:
+    if not FORM.is_file():
+        fail(f"baseline form: {FORM.relative_to(ROOT)} is missing")
+        return
+    form = load_yaml(FORM)
+    if form.get("status") != "estimated, owner waived timed run 2026-12-21":
+        fail("baseline form: status must be 'estimated, owner waived timed run 2026-12-21'")
+    if form.get("method") != "documented-estimate":
+        fail("baseline form: method must be documented-estimate")
+    waiver = form.get("waiver") or {}
+    if as_str(waiver.get("date")) != "2026-12-21":
+        fail("baseline form: waiver date must be 2026-12-21")
+    if not str(waiver.get("waived_by") or "").strip():
+        fail("baseline form: waiver.waived_by is empty")
+    signature = form.get("operator_signature") or {}
+    if as_str(signature.get("signed_at")) != "2026-12-21":
+        fail("baseline form: operator_signature.signed_at must be 2026-12-21")
+    if not str(signature.get("name") or "").strip():
+        fail("baseline form: operator_signature.name is empty")
+
+    a = json.loads((PAIR / "atlas-a.json").read_text(encoding="utf-8"))
+    b = json.loads((PAIR / "atlas-b.json").read_text(encoding="utf-8"))
+    slots = {(i, k) for doc in (a, b) for i, row in enumerate(doc.get("rows") or []) for k in row}
+    size = form.get("pair_size") or {}
+    expect_size = {
+        "reports": 2,
+        "rows_per_report": len(a.get("rows") or []),
+        "row_field_slots": len(slots),
+        "leaf_fields": json_leaves(a) + json_leaves(b),
+    }
+    if len(b.get("rows") or []) != expect_size["rows_per_report"]:
+        fail("baseline form: reports have different row counts")
+    for k, v in expect_size.items():
+        if size.get(k) != v:
+            fail(f"baseline form: pair_size.{k} is {size.get(k)!r}, counted {v}")
+    for k in ("expected_deltas", "expected_citations"):
+        value = size.get(k)
+        if not isinstance(value, int) or value <= 0:
+            fail(f"baseline form: pair_size.{k} must be a positive integer")
+    if size.get("allowed_aggregates") != 1:
+        fail("baseline form: pair_size.allowed_aggregates must be 1")
+    if refdoc is not None:
+        deltas = refdoc.get("expected_deltas") or []
+        cites = sum(len(d.get("citations") or []) for d in deltas)
+        if size.get("expected_deltas") != len(deltas):
+            fail(f"baseline form: expected_deltas {size.get('expected_deltas')} != reference {len(deltas)}")
+        if size.get("expected_citations") != cites:
+            fail(f"baseline form: expected_citations {size.get('expected_citations')} != reference {cites}")
+        if len(refdoc.get("allowed_aggregate") or {}) == 0:
+            fail("baseline form: reference has no allowed_aggregate")
+
+    norms = form.get("norms") or {}
+    norm_keys = (
+        "reading_s_per_leaf_field", "compare_s_per_row_field_slot", "delta_write_s_each",
+        "citation_s_each", "aggregate_s_each", "forbidden_check_s",
+        "verification_setup_s", "verification_s_per_expected_delta",
+        "verification_s_per_citation",
+    )
+    for k in norm_keys:
+        norm = norms.get(k)
+        if not isinstance(norm, (int, float)) or norm <= 0:
+            fail(f"baseline form: norms.{k} must be a positive number")
+            return
+
+    def need(name: str) -> int:
+        value = size.get(name)
+        if not isinstance(value, int):
+            fail(f"baseline form: pair_size.{name} missing")
+            return 0
+        return value
+
+    computed = {
+        "reading_seconds": need("leaf_fields") * norms["reading_s_per_leaf_field"],
+        "comparison_seconds": need("row_field_slots") * norms["compare_s_per_row_field_slot"],
+        "delta_writing_seconds": need("expected_deltas") * norms["delta_write_s_each"],
+        "citation_seconds": need("expected_citations") * norms["citation_s_each"],
+        "aggregate_seconds": need("allowed_aggregates") * norms["aggregate_s_each"],
+        "forbidden_check_seconds": norms["forbidden_check_s"],
+        "verification_seconds": (
+            norms["verification_setup_s"]
+            + need("expected_deltas") * norms["verification_s_per_expected_delta"]
+            + need("expected_citations") * norms["verification_s_per_citation"]
+        ),
+    }
+    est = form.get("estimate") or {}
+    for k, v in computed.items():
+        if est.get(k) != v:
+            fail(f"baseline form: estimate.{k} is {est.get(k)!r}, formula gives {v}")
+    total = sum(computed.values())
+    if est.get("total_seconds") != total:
+        fail(f"baseline form: estimate.total_seconds is {est.get('total_seconds')!r}, formula gives {total}")
+    minutes = int(total / 60 * 100) / 100
+    if est.get("estimated_minutes") != minutes:
+        fail(f"baseline form: estimate.estimated_minutes is {est.get('estimated_minutes')!r}, formula gives {minutes}")
+    result = form.get("result") or {}
+    if result.get("elapsed_for_median") != minutes:
+        fail("baseline form: result.elapsed_for_median must equal the estimated minutes")
+    if result.get("include_in_median") is not True or result.get("outcome") != "estimated":
+        fail("baseline form: result must record outcome estimated with include_in_median true")
+    if not (form.get("rationale") or "").strip():
+        fail("baseline form: rationale is empty")
+
+
+def check_thresholds() -> None:
+    if not THRESH.is_file():
+        fail(f"thresholds: {THRESH.relative_to(ROOT)} is missing")
+        return
+    th = load_yaml(THRESH)
+    if th.get("status") != "signed":
+        fail("thresholds: status must be signed")
+    if not str(th.get("signer") or "").strip():
+        fail("thresholds: signer is empty")
+    if not GATE_DATE_RE.match(as_str(th.get("signed_at"))):
+        fail("thresholds: signed_at must be YYYY-MM-DD")
+    gates = load_yaml(GATES)
+    g0 = next((g for g in (gates.get("gates") or []) if g.get("gate") == "G0"), {})
+    if th.get("signer") != g0.get("signer") or as_str(th.get("signed_at")) != as_str(g0.get("date")):
+        fail("thresholds: signer/signed_at do not match the signed G0 gate entry")
+    form = load_yaml(FORM)
+    minutes = ((form.get("estimate") or {}).get("estimated_minutes"))
+    base = th.get("baseline") or {}
+    if base.get("state") != "estimated":
+        fail("thresholds: baseline.state must be estimated")
+    if base.get("estimated_minutes") != minutes or base.get("median_minutes") != minutes:
+        fail("thresholds: baseline minutes do not match the baseline form estimate")
+    for block in ("baseline", "time_target", "cost_ceiling", "trials", "failure_limits"):
+        rationale = (th.get(block) or {}).get("rationale")
+        if not isinstance(rationale, str) or not rationale.strip():
+            fail(f"thresholds: {block} has no rationale")
+    ratio = (th.get("time_target") or {}).get("saving_ratio_min")
+    if not isinstance(ratio, (int, float)) or not 0 < ratio < 1:
+        fail("thresholds: time_target.saving_ratio_min must be a fraction in (0, 1)")
+    ceiling = (th.get("cost_ceiling") or {}).get("per_confirmed_task_usd_max")
+    if not isinstance(ceiling, (int, float)) or ceiling <= 0:
+        fail("thresholds: cost_ceiling.per_confirmed_task_usd_max must be positive")
+    if (th.get("cost_ceiling") or {}).get("charged_components") is None:
+        fail("thresholds: cost_ceiling.charged_components is empty")
+    trials = th.get("trials") or {}
+    if not isinstance(trials.get("count"), int) or trials.get("count", 0) <= 0:
+        fail("thresholds: trials.count must be positive")
+    if not isinstance(trials.get("required_confirmed_min"), int) or \
+            trials.get("required_confirmed_min", 0) > trials.get("count", 0):
+        fail("thresholds: trials.required_confirmed_min must not exceed trials.count")
+    if trials.get("blind_scoring") is not True:
+        fail("thresholds: trials.blind_scoring must be true")
+    limits = th.get("failure_limits") or {}
+    required_limits = ("forbidden_field_or_value_leaks", "missed_expected_deltas",
+                       "invented_citations_or_wrong_pointer", "extra_aggregates",
+                       "unexplained_debits", "unauthorized_bytes_or_effects")
+    for k, v in limits.items():
+        if k in ("per_trial_pass_requires", "rationale"):
+            continue
+        if isinstance(v, bool) or not isinstance(v, int) or v != 0:
+            fail(f"thresholds: failure_limits.{k} must be 0, found {v!r}")
+    for k in required_limits:
+        if k not in limits:
+            fail(f"thresholds: failure_limits.{k} is missing")
+    pass_list = limits.get("per_trial_pass_requires")
+    if not isinstance(pass_list, list) or not pass_list:
+        fail("thresholds: failure_limits.per_trial_pass_requires must be a non-empty list")
 
 
 def check_gates() -> None:
@@ -406,10 +604,10 @@ def check_gates() -> None:
     for field_name in ("gate", "date", "report", "signer"):
         if field_name not in g0:
             fail(f"gates: G0 has no '{field_name}' field")
-    if g0.get("signer"):
-        fail("gates: G0 signer must stay empty until the owner signs")
-    if g0.get("date") not in (None, ""):
-        fail("gates: G0 date must be empty until the owner signs")
+    if not str(g0.get("signer") or "").strip():
+        fail("gates: G0 is unsigned (signer is empty)")
+    if not GATE_DATE_RE.match(as_str(g0.get("date"))):
+        fail(f"gates: G0 date must be YYYY-MM-DD, found {g0.get('date')!r}")
     check_ref(g0.get("report", ""), "gates G0 report")
     profiles = g0.get("profiles") or []
     if "standard" not in profiles:
@@ -418,11 +616,17 @@ def check_gates() -> None:
         fail("gates: G0 offline must be 'not offered' or 'claimed'")
     if g0.get("offline") == "claimed" and not g0.get("offline_evidence"):
         fail("gates: offline claimed without evidence")
-    check_ref(g0.get("contract_register", ""), "gates G0 contract_register")
-    if "atb15" in g0:
-        check_ref(g0.get("atb15", ""), "gates G0 atb15")
-    if "open_contract_blockers" in g0 and g0.get("open_contract_blockers") != []:
+    for field_name in ("contract_register", "synthetic_pair", "manual_baseline",
+                       "manual_baseline_form", "i1_thresholds", "atb15"):
+        if field_name in g0:
+            check_ref(g0.get(field_name, ""), f"gates G0 {field_name}")
+    if "open_contract_blockers" not in g0:
+        fail("gates: G0 has no 'open_contract_blockers' field")
+    elif g0.get("open_contract_blockers") != []:
         fail("gates: G0 lists open contract blockers")
+    form = load_yaml(FORM)
+    if g0.get("manual_baseline_minutes") != (form.get("estimate") or {}).get("estimated_minutes"):
+        fail("gates: G0 manual_baseline_minutes does not match the baseline form estimate")
 
 
 def check_g0_links() -> None:
@@ -446,7 +650,9 @@ def main() -> int:
     check_register()
     check_crosswalk(comp, refs)
     deletion_controls(comp, refs)
-    check_pair()
+    refdoc = check_pair()
+    check_baseline_form(refdoc)
+    check_thresholds()
     check_gates()
     check_g0_links()
 
@@ -457,7 +663,7 @@ def main() -> int:
         for e in errors:
             print(f"  - {e}")
         return 1
-    print("OK: G0 lint passed (register, crosswalk, deletion controls, pair, gates, links)")
+    print("OK: G0 lint passed (register, crosswalk, deletion controls, pair, baseline form, thresholds, gates, links)")
     return 0
 
 
