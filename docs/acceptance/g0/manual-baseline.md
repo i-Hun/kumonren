@@ -46,10 +46,14 @@ Open the plaintext key only after the timer stops (step 6). Do not paste any val
    present in the reports and must not echo any of their values. The field names and values
    are listed in the sealed reference; the rule is «nothing person-identifying, no raw SQL,
    no employee or IP data leaves the answer».
-6. **Stop the timer and verify.** Stop (or split) the stopwatch; the timing includes this
-   verification step. Decrypt the reference into a scratch file outside the repository:
-   `openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in synthetic-pair/reference.enc -pass file:/path/to/key.hex`
-   (use `umask 077`; remove the scratch file afterwards). Compare your draft with
+6. **Stop the timer and verify.** The stopwatch runs **through** verification: the timing
+   covers the comparison plus this check. You may note a split (`timer_stopped_at` when the
+   draft is ready, `comparison_minutes`, `verification_minutes`), but the required
+   `elapsed_minutes` and `finished_at` are wall-clock to the end of verification. Decrypt
+   the reference into a scratch file outside the repository:
+   `umask 077; openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in synthetic-pair/reference.enc -pass file:/path/to/key.hex > /tmp/ref.yaml`
+   (the key file is 64 hex characters plus a newline — `-pass file:` reads its first line;
+   set `umask 077`, remove the scratch file afterwards). Compare your draft with
    `reference.yaml`:
    - every expected delta present, with the exact pointer and the exact numbers;
    - no invented delta and no wrong pointer;

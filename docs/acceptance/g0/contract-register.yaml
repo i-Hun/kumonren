@@ -49,8 +49,9 @@ entries:
       the boundary; §3.2.1 states the same.
     negative_case: >-
       A change that opens a second Repo.transaction from Gleam code, or commits a
-      domain write outside the bridge, fails review; the lint re-checks that only
-      one owner phrase remains in the inventory and the §3.2.1 note.
+      domain write outside the bridge, fails review. The H10/H16 rows and the §3.2.1
+      note are the reviewed text of this rule; the proof is review, not an automated
+      phrase check.
     resolution: resolved-in-this-pr
 
   - id: CR-02

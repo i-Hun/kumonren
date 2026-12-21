@@ -607,7 +607,7 @@ Each wish of review §4 is either included here or rejected with a reason.
 ## 3.10 Acceptance
 
 1. G0: run the bidirectional [§3.2.1 check](#321-g0-crosswalk-at-b15) for
-   chapters 01–19, ADR-0038, credits and screens, including negative controls.
+   chapters 01–19, ADR-0038, credits and screens, including the AT-B15 deletion controls.
    G1 independently requires the §3.7 report and actual supply-chain evidence.
 2. Every row whose mode is not **own** has a URL that resolves (HTTP 200 after
    redirects) at release time; every **own** row links to the spec chapter

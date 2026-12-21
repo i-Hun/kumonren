@@ -296,14 +296,18 @@ def deletion_controls(comp_text: str, refs_text: str) -> None:
     m1 = "\n".join(ln for ln in lines if not ln.startswith("| Hub H38 |"))
     if m1 == comp_text:
         fail("deletion control 1: H38 row not found")
-    elif not any("H38" in e for e in run_checks(m1, refs_text)):
-        fail("deletion control 1 FAILED: removing H38 did not break the check")
+    else:
+        found = run_checks(m1, refs_text)
+        if not any("H38" in e for e in found):
+            fail("deletion control 1 FAILED: the error does not name H38")
 
     m2 = re.sub(r"^(\| \[24-[\w-]+\]\(mockups/24-[\w-]+\.html\) \|[^|]*?)\bU21\b", r"\1", comp_text, flags=re.MULTILINE)
     if m2 == comp_text:
         fail("deletion control 2: screen 24 row with U21 not found")
-    elif not run_checks(m2, refs_text):
-        fail("deletion control 2 FAILED: unlinking U21 from screen 24 did not break the check")
+    else:
+        found = run_checks(m2, refs_text)
+        if not any("U21" in e for e in found):
+            fail("deletion control 2 FAILED: the error does not name U21")
 
     m3 = comp_text.replace(
         "| Multica License (Apache-2.0 + additional conditions; idea only) |",
@@ -311,8 +315,10 @@ def deletion_controls(comp_text: str, refs_text: str) -> None:
     )
     if m3 == comp_text:
         fail("deletion control 3: Multica licence cell not found")
-    elif not run_checks(m3, refs_text):
-        fail("deletion control 3 FAILED: replacing Multica terms with plain Apache-2.0 did not break the check")
+    else:
+        found = run_checks(m3, refs_text)
+        if not any("H28" in e for e in found):
+            fail("deletion control 3 FAILED: the error does not name H28")
 
 
 def check_pair() -> None:
@@ -361,9 +367,14 @@ def check_pair() -> None:
             tokens: list[str] = list(refdoc.get("forbidden_fields") or [])
             tokens += [str(v) for v in (refdoc.get("forbidden_values") or [])]
             for d in refdoc.get("expected_deltas") or []:
-                for k in ("value_a", "value_b"):
-                    if d.get(k) is not None:
-                        tokens.append(str(d[k]))
+                for k in ("value_a", "value_b", "delta", "delta_pct"):
+                    value = d.get(k)
+                    if value is not None and not isinstance(value, (list, dict)):
+                        tokens.append(str(value))
+            for k in ("value", "value_a", "value_b", "delta_pct"):
+                value = (refdoc.get("allowed_aggregate") or {}).get(k)
+                if value is not None and not isinstance(value, (list, dict)):
+                    tokens.append(str(value))
             for tok in tokens:
                 for p in [G0 / "report.md", PAIR / "README.md", PAIR / "pair.yaml",
                           G0 / "contract-register.yaml", G0 / "manual-baseline.md", GATES]:
@@ -408,6 +419,10 @@ def check_gates() -> None:
     if g0.get("offline") == "claimed" and not g0.get("offline_evidence"):
         fail("gates: offline claimed without evidence")
     check_ref(g0.get("contract_register", ""), "gates G0 contract_register")
+    if "atb15" in g0:
+        check_ref(g0.get("atb15", ""), "gates G0 atb15")
+    if "open_contract_blockers" in g0 and g0.get("open_contract_blockers") != []:
+        fail("gates: G0 lists open contract blockers")
 
 
 def check_g0_links() -> None:
