@@ -8,7 +8,7 @@ case "$mode" in
   *) echo "usage: $0 test|trial|reset|trials|mutations [N]" >&2; exit 2 ;;
 esac
 
-# Every tool version below is pinned; see docs/STACK.md and handoff/run.sh.
+# Every tool version below is pinned; see docs/STACK.md and prototypes/delegation-handoff/run.sh.
 # Base image: erlang:29.2-alpine on Docker Hub, pinned by digest.
 OTP_IMAGE='erlang:29.2-alpine@sha256:463b431546b7383020e41774206aaa72b08317ed825b8c1cfc161dcaf8c4b32b'
 # Gleam release tarball from github.com/gleam-lang/gleam (vX.Y.Z-<arch>-unknown-linux-musl.tar.gz).
@@ -18,11 +18,11 @@ PG_PACKAGES='postgresql19=19.0-r1 postgresql19-client=19.0-r1'
 
 mkdir -p "$(dirname "$0")/out"
 
-docker run --rm -e MODE="$mode" -e TRIALS="${2:-12}" -e MUTATION="${I1_MUTATION:-}" \
+docker run --rm -e MODE="$mode" -e TRIALS="${2:-12}" -e MUTATION="${I2_MUTATION:-}" \
   -e BYTEPLUS_API_KEY \
   -e GLEAM_VERSION="$GLEAM_VERSION" -e PG_PACKAGES="$PG_PACKAGES" \
   -v "$PWD:/input:ro" \
-  -v "$PWD/../docs/acceptance/g0/synthetic-pair:/pair:ro" \
+  -v "$PWD/../../docs/acceptance/g0/synthetic-pair:/pair:ro" \
   -v "$PWD/out:/out" "$OTP_IMAGE" \
   sh -ec '
     # shellcheck disable=SC2086 # PG_PACKAGES is a deliberate list of name=version pins
@@ -47,24 +47,24 @@ docker run --rm -e MODE="$mode" -e TRIALS="${2:-12}" -e MUTATION="${I1_MUTATION:
     mkdir -m 700 /sandbox && chown postgres /sandbox
     export PGHOST=/sandbox PGUSER=postgres
     su postgres -c "initdb -A trust -D /sandbox/data >/dev/null && pg_ctl -D /sandbox/data -l /sandbox/log -o \"-k /sandbox -c listen_addresses=\" -w start"
-    createdb i1_test
-    export PGDATABASE=i1_test I1_ALLOW_RESET=1 I1_PAIR_DIR=/pair
-    psql -Xq -v ON_ERROR_STOP=1 -d i1_test -f schema.sql
+    createdb i2_test
+    export PGDATABASE=i2_test I2_ALLOW_RESET=1 I2_PAIR_DIR=/pair
+    psql -Xq -v ON_ERROR_STOP=1 -d i2_test -f schema.sql
     case "$MODE" in
-      test) I1_TRANSPORT=fake gleam test ;;
-      reset) I1_MODE=reset gleam run -m main ;;
+      test) I2_TRANSPORT=fake gleam test ;;
+      reset) I2_MODE=reset gleam run -m main ;;
       trial)
-        I1_TRANSPORT=real I1_MODE=trial I1_TRIAL_ID="${I1_TRIAL_ID:-t-1}" \
-          I1_OUT="${I1_OUT:-/out/t-1.json}" gleam run -m main ;;
+        I2_TRANSPORT=real I2_MODE=trial I2_TRIAL_ID="${I2_TRIAL_ID:-t-1}" \
+          I2_OUT="${I2_OUT:-/out/t-1.json}" gleam run -m main ;;
       trials)
-        I1_TRANSPORT=real I1_MODE=reset gleam run -m main
+        I2_TRANSPORT=real I2_MODE=reset gleam run -m main
         rm -rf /out/trials
         mkdir -m 755 /out/trials
         missing=0
         i=1
         while [ "$i" -le "$TRIALS" ]; do
           n=$(printf "%02d" "$i")
-          if ! I1_TRANSPORT=real I1_MODE=trial I1_TRIAL_ID="t-$n" I1_OUT="/out/trials/t-$n.json" \
+          if ! I2_TRANSPORT=real I2_MODE=trial I2_TRIAL_ID="t-$n" I2_OUT="/out/trials/t-$n.json" \
               gleam run -m main > "/out/trials/t-$n.log" 2>&1; then
             echo "trial t-$n ended non-zero; record kept for scoring" >&2
           fi
@@ -82,8 +82,8 @@ docker run --rm -e MODE="$mode" -e TRIALS="${2:-12}" -e MUTATION="${I1_MUTATION:
         ls -1 /out/trials/t-*.json ;;
       mutations)
         : > /out/mutations.txt
-        for m in guard_off citation_off reserve_after_send leak_blind; do
-          if I1_TRANSPORT=fake I1_MUTATION="$m" gleam test > "/out/mutation-$m.log" 2>&1; then
+        for m in guard_off citation_off reserve_after_send leak_blind cancel_as_lost cursor_off_by_one kill_release; do
+          if I2_TRANSPORT=fake I2_MUTATION="$m" gleam test > "/out/mutation-$m.log" 2>&1; then
             echo "$m SURVIVED" >> /out/mutations.txt
           else
             echo "$m FAILED" >> /out/mutations.txt

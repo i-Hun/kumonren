@@ -9,9 +9,9 @@ the documents it points to.
 - `docs/adr/` — decision records (read the README and the relevant numbered ADRs).
 - `docs/architecture.md` (+ `architecture.html`) — planes, trust zones, flows.
 - `docs/ENGINEERING.md`, `docs/SCHEMA.md`, `docs/STACK.md`, `docs/DESIGN.md` — canon per
-  engineering area: built and machine-checked facts, the `handoff/` data schema, pinned
+  engineering area: built and machine-checked facts, the `prototypes/delegation-handoff/` data schema, pinned
   stack, UI design decisions. They cite the spec and ADRs; they do not replace them.
-- `handoff/` — a synthetic, runnable Gleam/OTP + PostgreSQL slice of one delegation scenario.
+- `prototypes/delegation-handoff/` — a synthetic, runnable Gleam/OTP + PostgreSQL slice of one delegation scenario.
   It is not production code; it demonstrates the Exchange boundary, private Planner, WIP slot
   and recovery rules.
 
@@ -20,12 +20,12 @@ the documents it points to.
 There is no local Gleam toolchain assumed: everything runs in a pinned Docker image via `run.sh`.
 
 ```sh
-./handoff/run.sh test   # format check, deps, build, PostgreSQL, gleam test
-./handoff/run.sh demo   # A -> Exchange -> B scenario, prints PASS/FAIL lines
+./prototypes/delegation-handoff/run.sh test   # format check, deps, build, PostgreSQL, gleam test
+./prototypes/delegation-handoff/run.sh demo   # A -> Exchange -> B scenario, prints PASS/FAIL lines
 ```
 
 Inside the container the same steps are `gleam format --check src test`, `gleam deps download`,
-`gleam build`, `gleam test`. A change is done only when `./handoff/run.sh test` is green.
+`gleam build`, `gleam test`. A change is done only when `./prototypes/delegation-handoff/run.sh test` is green.
 
 ## Rules that the compiler does not enforce
 
@@ -43,11 +43,11 @@ Inside the container the same steps are `gleam format --check src test`, `gleam 
   starts with a comment saying why. `manifest.toml` pins what is actually built.
 - **One codebase.** A new slice extends the existing code; never copy a previous slice into a
   new directory.
-- **SQL is append-only.** `handoff/schema.sql` shows the durable state machine; existing
+- **SQL is append-only.** `prototypes/delegation-handoff/schema.sql` shows the durable state machine; existing
   statements and constraints are never rewritten in place without a card that says so.
 - **Tests go red.** Every new behaviour gets an assertion at a public surface. Where a test
   guards a refusal or a race, prove it can fail (mutation run) and record the failure count.
-- **Target is `erlang`.** Do not mix JavaScript FFI or other targets into `handoff/`.
+- **Target is `erlang`.** Do not mix JavaScript FFI or other targets into `prototypes/delegation-handoff/`.
 - **Commit author is Oleg Nagornyy.** Never set an agent identity in git author/committer.
 - **Scope.** Touch only the files named in the card; leave `docs/spec/` untouched unless the
   card is explicitly about the specification.

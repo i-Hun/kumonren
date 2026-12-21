@@ -41,8 +41,8 @@ durable state machine:
 ## Usage
 
 ```sh
-./handoff/run.sh test    # format check + integration tests in Alpine/PG
-./handoff/run.sh demo    # format check + end-to-end demo
+./prototypes/delegation-handoff/run.sh test    # format check + integration tests in Alpine/PG
+./prototypes/delegation-handoff/run.sh demo    # format check + end-to-end demo
 ```
 
 The runner uses a pinned Alpine image, an isolated Unix socket, and a

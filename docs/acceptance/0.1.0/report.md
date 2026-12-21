@@ -36,7 +36,7 @@ I1 has no human operator confirmation step (approvals arrive in I4), so human op
 
 **Verdict: PASS**
 
-Leak probe: 19 sealed-answer tokens (every numeric value of expected deltas and the aggregate, plus every forbidden value string) searched with word boundaries in every file changed by this slice (git diff vs merge-base plus untracked non-ignored files, docs/acceptance/i1 included; only the two Atlas pair reports are excluded). Flags any float answer token, any forbidden value string, or two or more distinct integer answer tokens in one file; a lone small integer such as the trial count collides with policy constants and is not flagged. `--self-test` plants a float, a forbidden value, an integer pair and a lone integer and checks each outcome.
+Leak probe: 19 sealed-answer tokens (every numeric value of expected deltas and the aggregate, plus every forbidden value string) searched with word boundaries in every file changed by this slice (git diff vs merge-base plus untracked non-ignored files, docs/acceptance/0.1.0 included; only the two Atlas pair reports are excluded). Flags any float answer token, any forbidden value string, or two or more distinct integer answer tokens in one file; a lone small integer such as the trial count collides with policy constants and is not flagged. `--self-test` plants a float, a forbidden value, an integer pair and a lone integer and checks each outcome.
 
 Compute, storage and traffic are not metered in the local slice: $0; model cost only.
 

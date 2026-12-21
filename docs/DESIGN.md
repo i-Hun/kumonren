@@ -1,7 +1,7 @@
 # Design canon — `kumoren-ui`
 
 Status: decisions as specified on 20–21 December 2026. No UI code exists in this repository
-yet (`handoff/` is backend-only), so this file records the design decisions and points to
+yet (`prototypes/delegation-handoff/` is backend-only), so this file records the design decisions and points to
 their owner — [chapter 17](spec/17-web-ui.md) — and does **not** invent a token system.
 The mockups in [`spec/mockups/`](spec/mockups/) are illustrations; their CSS is not shipped
 ([§17.3](spec/17-web-ui.md#173-application-shape-and-screens)).
@@ -66,8 +66,8 @@ illustrations, not tests. No design-guard script exists
 ## 5. Slice versus product UI
 
 The handoff slice has no screens. Its Exchange read surfaces (`list_view`, `counts_view`,
-`events_view`, `stream_view`, `card_view`, `range_view` in `handoff/src/exchange.gleam:111–149`)
+`events_view`, `stream_view`, `card_view`, `range_view` in `prototypes/delegation-handoff/src/exchange.gleam:111–149`)
 are the backend form of the board/list/SSE contracts, not UI design. Private Planner steps
 (`planner.step` events, audience `planner`) are never shown to the caller or the public
-board ([handoff/README.md](../handoff/README.md),
+board ([prototypes/delegation-handoff/README.md](../prototypes/delegation-handoff/README.md),
 [§17.3](spec/17-web-ui.md#173-application-shape-and-screens)).

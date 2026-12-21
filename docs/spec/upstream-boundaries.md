@@ -75,7 +75,7 @@ assert zero model requests, including from queued workers; with budget, reconcil
 
 ## 5. Local turn probes — evidence, not release tests
 
-Read the recorded results with `git show e679ed1c:spikes/agent_turn/README.md`
+Read the recorded results with `git show e679ed1c:prototypes/agent-turn-spike/README.md`
 (substitute each directory below). The common snapshot is
 `e679ed1c44de2185ede410a43483bddd939b18ff` in the local spike history,
 not a dependency, a checkout requirement for a release or a fresh run.

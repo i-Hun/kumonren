@@ -4,7 +4,7 @@ Gate: **G0 — text acceptance** (`docs/spec/16-acceptance-and-release.md` §16.
 Release: `1.0.0` (first distribution release). Gate file: `release/1.0.0/gates.yaml`.
 Status: **signed on 2026-12-21** by `Oleg Nagornyy (delegated: «просто делай работу», 2026-12-21)`.
 No unresolved contract conflicts and no open preconditions remain; the next gate is I1
-(`docs/acceptance/i1/`, separate card).
+(`docs/acceptance/0.1.0/`, separate card).
 
 ## What was checked
 

@@ -218,7 +218,7 @@ def changed_paths(base: str) -> list[str]:
 
 def skipped_path(path: str) -> bool:
     # Only the two synthetic Atlas reports themselves are skipped: they are the
-    # product input, not slice code. Reports and README under docs/acceptance/i1/
+    # product input, not slice code. Reports and README under docs/acceptance/0.1.0/
     # are scanned like every other changed file.
     return path in PAIR_SKIP
 
@@ -838,7 +838,7 @@ def write_reports(out_dir: Path, summary: dict[str, Any], gate_map: dict[str, di
                 f"Leak probe: {probe.get('tokens', 0)} sealed-answer tokens (every numeric value of "
                 "expected deltas and the aggregate, plus every forbidden value string) searched with "
                 "word boundaries in every file changed by this slice (git diff vs merge-base plus "
-                "untracked non-ignored files, docs/acceptance/i1 included; only the two Atlas pair "
+                "untracked non-ignored files, docs/acceptance/0.1.0 included; only the two Atlas pair "
                 "reports are excluded). Flags any float answer token, any forbidden value string, or "
                 "two or more distinct integer answer tokens in one file; a lone small integer such as "
                 "the trial count collides with policy constants and is not flagged. `--self-test` "

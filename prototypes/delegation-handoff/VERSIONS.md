@@ -2,7 +2,7 @@
 
 Проверка: 2026-12-21 02:00–03:05 UTC (05:00–06:05 МСК), карточка t_d042fec5.
 Обновлено 2026-12-21 02:55 UTC (05:55 МСК), карточка t_d6ddfcb0 — OTP 29 и пины версий в `run.sh`.
-`handoff/manifest.toml` и `handoff/gleam.toml` в ходе проверки не менялись.
+`prototypes/delegation-handoff/manifest.toml` и `prototypes/delegation-handoff/gleam.toml` в ходе проверки не менялись.
 
 ## Пакеты (факт = manifest.toml, это же скачано в build/packages)
 
@@ -15,7 +15,7 @@
 - `gleam_stdlib 1.3.2` требует `gleam >= 1.14.0`; в контейнере `gleam 1.19.2` — требование выполнено.
 - `security_advisories` у обоих пакетов в hex.pm API пусты. CVE/транзитивные зависимости — **не проверено** (вне объёма карточки).
 
-## Инструменты окружения (контейнер `./handoff/run.sh`)
+## Инструменты окружения (контейнер `./prototypes/delegation-handoff/run.sh`)
 
 База: `erlang:29.2-alpine@sha256:463b431546b7383020e41774206aaa72b08317ed825b8c1cfc161dcaf8c4b32b` (Docker Hub, тег обновлён 2026-12-18; внутри Alpine 3.25.1, репы v3.25 main+community).
 
@@ -42,6 +42,6 @@
 
 1. **Пакеты (gleam_stdlib, gleeunit): bump не нужен** — фактические версии из `manifest.toml` совпадают с `latest_stable_version` в hex.pm; диапазоны `>= 1.0.0 and < 2.0.0` в `gleam.toml` дрейфа не создали.
 2. **Gleam: bump не нужен** — в контейнере ровно последний релиз v1.19.2, теперь он ещё и запинен по версии и sha256.
-3. **Erlang/OTP: сделано (t_d6ddfcb0)** — база `erlang:29.2-alpine` по digest, OTP 29.2 (`otp_release` = 29). Было 28.5.0.10 (Alpine 3.25): `./handoff/run.sh test` до и после — 37 passed, `demo` PASS на OTP 29. На OTP 29 появились 14 предупреждений `'catch ...' is deprecated` в FFI `.erl` (не падения); их правка — отдельной карточкой, если решим.
+3. **Erlang/OTP: сделано (t_d6ddfcb0)** — база `erlang:29.2-alpine` по digest, OTP 29.2 (`otp_release` = 29). Было 28.5.0.10 (Alpine 3.25): `./prototypes/delegation-handoff/run.sh test` до и после — 37 passed, `demo` PASS на OTP 29. На OTP 29 появились 14 предупреждений `'catch ...' is deprecated` в FFI `.erl` (не падения); их правка — отдельной карточкой, если решим.
 4. **Пины apk: сделано (t_d6ddfcb0)** — `run.sh` больше не ставит незапиненные версии: база по digest, Gleam — версия + sha256 tarball из GitHub-релиза, PostgreSQL — `postgresql19=19.0-r1 postgresql19-client=19.0-r1`; `erlang`/`erlang-dev`/`rebar3` из apk не ставятся (уже в образе). Не запинены только транзитивные зависимости PostgreSQL (список выше) — если понадобится и они, это отдельная карточка про свой образ.
 5. CVE и транзитивные зависимости hex-пакетов — не проверялись (вне объёма).

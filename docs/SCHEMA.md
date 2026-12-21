@@ -1,6 +1,6 @@
 # Data schema — handoff slice
 
-Status: canon for `handoff/schema.sql` as of 21 December 2026.
+Status: canon for `prototypes/delegation-handoff/schema.sql` as of 21 December 2026.
 Scope: **this is the schema of the synthetic slice, not the hub schema.** The product's
 data model is owned by the specification — [§7.6.1](spec/07-team-agents-and-tasks.md#761-data-model),
 [§11.7](spec/11-company-infrastructure.md#117-postgresql),
@@ -9,7 +9,7 @@ data model is owned by the specification — [§7.6.1](spec/07-team-agents-and-t
 [ADR-0038](adr/0038-module-contracts.md). Where this slice simplifies a hub table, the
 "Slice versus hub" section says so. Do not read this file as the `kumoren-hub` schema.
 
-Source of truth: `handoff/schema.sql`. All writers are `handoff/src/db_ffi.erl` (data
+Source of truth: `prototypes/delegation-handoff/schema.sql`. All writers are `prototypes/delegation-handoff/src/db_ffi.erl` (data
 transitions, each in one transaction), `runtime_ffi.erl` (session bind/revoke) and test
 fixtures (`reset/0`, `db_ffi.erl:173`). SQL is **append-only**: existing statements and
 constraints in `schema.sql` are never rewritten in place without a card that says so
@@ -50,7 +50,7 @@ Each row is one transaction with `SELECT … FOR UPDATE` on the affected rows in
 | Transition | Function | Writes |
 |---|---|---|
 | Admit a call | `admit_call_session/10` :323 → `admit_inserts` :441 | Insert `calls` (`running`), `runs` (`running`), `reservations` (`held`), `queue` (`queued`); set `slots.active_call_id` and bump `slots.version`; set `cards.current_run_id`, `cards.state='in_progress'`, bump `cards.version` |
-| Refuse admission | same | No row: `busy`, `blocked` or `denied` returns before writes (a refusal leaves no `inbox`, `charges` or `runs` row, [handoff/README.md](../handoff/README.md)) |
+| Refuse admission | same | No row: `busy`, `blocked` or `denied` returns before writes (a refusal leaves no `inbox`, `charges` or `runs` row, [prototypes/delegation-handoff/README.md](../prototypes/delegation-handoff/README.md)) |
 | Commit a result | `commit_call/5` :729 → `insert_outcome` :759 | Insert `results`, `inbox` (`delivered_at` NULL), `charges`; `calls.state='committed'`, `ack=false`, `result_revision=1`; `runs.state='succeeded'`; `reservations.state='settled'`; `queue.state='done'`; release slot (`active_call_id=NULL`, version+1); card → `done` if no `reviewer`, else `in_review` + new `reviews` row (`requested`) |
 | Commit retry | `commit_call/5` :729 | Existing result with the same digest is returned; a different digest is `conflict` |
 | Change reviewer | `change_reviewer/4` :1030 | Pending `reviews` → `superseded`; card → `in_progress`, `review_revision` and `version` bumped; the old reviewer loses access ([§7.6.2 rule 1](spec/07-team-agents-and-tasks.md#762-rules)) |
@@ -74,18 +74,18 @@ Each row is one transaction with `SELECT … FOR UPDATE` on the affected rows in
 4. **A refusal writes nothing.** Authorization (`runtime_ffi.erl:57–81`,
    `exchange_ffi.erl:146`), slot, blocker and expected-version checks run before inserts.
 5. **Principals come from sessions.** `calls.principal`, `runs.principal`, `cards.principal`
-   come from the verified session, not from request fields ([handoff/README.md](../handoff/README.md)).
+   come from the verified session, not from request fields ([prototypes/delegation-handoff/README.md](../prototypes/delegation-handoff/README.md)).
 6. **Secrets are generated, not seeded.** `runtime_secret.secret` is produced by
-   `ensure_secret/0` at start ([handoff/README.md](../handoff/README.md)).
+   `ensure_secret/0` at start ([prototypes/delegation-handoff/README.md](../prototypes/delegation-handoff/README.md)).
 7. **History is append-only.** Rows change `state` or timestamps; `results`, `charges`,
    `reviews` (as new rows per revision) and `task_events` are never edited away.
 8. **Private Planner state is not shared.** `planner_steps` and `task_events` with
-   `audience='planner'` are readable only by the card's `planner_owner` ([handoff/README.md](../handoff/README.md),
+   `audience='planner'` are readable only by the card's `planner_owner` ([prototypes/delegation-handoff/README.md](../prototypes/delegation-handoff/README.md),
    `exchange.gleam:49`, `:111–149`).
 
 ## 4. Slice versus hub
 
-This file documents `handoff/schema.sql` only. The hub schema in the specification has
+This file documents `prototypes/delegation-handoff/schema.sql` only. The hub schema in the specification has
 more tables and a different owner model:
 
 | Slice table | Grows into (spec) |
@@ -105,4 +105,4 @@ Hub tables that do not exist in the slice at all: `boards`, `task_triggers`,
 (`hub` + `oban` schemas in one database, Elixir-owned `Ecto.Multi`, RLS, migration job)
 is [§11.7](spec/11-company-infrastructure.md#117-postgresql),
 [§13.6.2](spec/13-operations-and-recovery.md#1362-hub-and-oban-in-one-database) and
-[ADR-0038](adr/0038-module-contracts.md); it is not implemented in `handoff/`.
+[ADR-0038](adr/0038-module-contracts.md); it is not implemented in `prototypes/delegation-handoff/`.
