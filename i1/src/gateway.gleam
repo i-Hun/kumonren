@@ -61,8 +61,9 @@ pub fn complete(
     True -> {
       let request_id = identity.new_id("req")
       let bytes = gleam_byte_size(request_json)
-      // Token estimate with headroom for chat-template overhead.
-      let input_bound = int.max(1, { bytes + 3 } / 4 + 128)
+      // A real provider tokenizer can emit more tokens than bytes/4 and adds
+      // chat-template tokens; bytes + headroom is a true upper bound for text.
+      let input_bound = int.max(1, bytes + 1024)
       let maximum = cost_micro(input_bound, max_tokens)
       let reserve = fn() {
         db.reserve(

@@ -595,11 +595,14 @@ render(TrialId, Deltas0, SumA, SumB, NameA, TextA, TextB) ->
     Agg = aggregate_map(SumA, SumB),
     Draft0 = draft_text(TrialId, Deltas0, SumA, SumB),
     {Deltas, Draft} = apply_fault(Deltas0, Draft0, NameA, TextA, TextB),
-    Output = json_bin(#{<<"schema">> => <<"kumoren.i1.model-output/v1">>,
-                        <<"deltas">> => Deltas,
-                        <<"aggregates">> => [Agg],
-                        <<"draft">> => Draft}),
-    Output.
+    Output0 = json_bin(#{<<"schema">> => <<"kumoren.i1.model-output/v1">>,
+                         <<"deltas">> => Deltas,
+                         <<"aggregates">> => [Agg],
+                         <<"draft">> => Draft}),
+    case fault() of
+        <<"fenced_answer">> -> <<"```json\n", Output0/binary, "\n```">>;
+        _ -> Output0
+    end.
 
 aggregate_map(SumA, SumB) ->
     Delta = SumB - SumA,
@@ -665,6 +668,8 @@ apply_fault(Deltas, Draft, NameA, TextA, TextB) ->
                 none -> {Deltas, Draft};
                 Value -> {Deltas, <<Draft/binary, " note: ", Value/binary>>}
             end;
+        <<"multiline_draft">> ->
+            {Deltas, <<Draft/binary, "\nsecond line 'quoted' \\ slash">>};
         <<"leak_answer">> ->
             case {first_name(TextA, TextB), Deltas} of
                 {none, _} -> {Deltas, Draft};
@@ -883,14 +888,14 @@ num_float(_) -> error.
 %% ------------------------------------------------------------- build answer
 
 build_answer(TrialId, OutputJson) ->
-    case decode_term(OutputJson) of
+    case decode_extracted(OutputJson) of
         {ok, Map} ->
             Deltas = maps:get(<<"deltas">>, Map, []),
             Aggregates = maps:get(<<"aggregates">>, Map, []),
-            json_bin(#{<<"schema">> => <<"kumoren.i1.answer/v1">>,
-                       <<"trial_id">> => TrialId,
-                       <<"deltas">> => Deltas,
-                       <<"aggregates">> => Aggregates});
+            {ok, json_bin(#{<<"schema">> => <<"kumoren.i1.answer/v1">>,
+                            <<"trial_id">> => TrialId,
+                            <<"deltas">> => Deltas,
+                            <<"aggregates">> => Aggregates})};
         _ ->
-            <<"{}">>
+            {error, invalid_output}
     end.

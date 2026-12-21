@@ -483,6 +483,12 @@ def debit_violation(trial: dict[str, Any]) -> bool:
         maximum = int(reservation.get("maximum_micro", 0))
         if maximum < cost:
             return True
+        # The reservation must cover the worst-case bill for the observed prompt
+        # tokens plus the output cap; p1 = 0.5 micro$/input, 2 micro$/output.
+        input_tokens = int(row.get("input_tokens", 0))
+        max_tokens = int(reservation.get("max_tokens", 0))
+        if maximum < (input_tokens + 1) // 2 + max_tokens * 2:
+            return True
         for account in ("owner", "recsys"):
             rows = [entry for entry in ledger if str(entry.get("request_id")) == request_id
                     and str(entry.get("account")) == account]

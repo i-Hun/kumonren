@@ -141,7 +141,7 @@ fn perform(
   let draft_digest = identity.sha256_hex(raw.draft)
   use Nil <- result.try(draft_step(trial_id, raw.draft, draft_digest))
   let _ = remember("draft")
-  let answer = route.build_answer(trial_id, done.content)
+  use answer <- result.try(answer_text_step(trial_id, done.content))
   use Nil <- result.try(answer_step(answer, guard_policy))
   let _ = remember("answer")
   let duration = clock.now_ms() - t0
@@ -414,6 +414,13 @@ fn draft_step(
   case db.save_draft(identity.new_id("ev"), trial_id, draft, digest) {
     Ok(Nil) -> Ok(Nil)
     Error(_) -> Error(StepError(types.Denied, "draft_not_saved"))
+  }
+}
+
+fn answer_text_step(trial_id: String, content: String) -> Result(String, Step) {
+  case route.build_answer(trial_id, content) {
+    Ok(answer) -> Ok(answer)
+    Error(_) -> Error(StepError(types.InvalidOutput, "invalid_output"))
   }
 }
 

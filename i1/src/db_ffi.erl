@@ -11,19 +11,22 @@
 -define(ACCOUNTS, [<<"owner">>, <<"recsys">>]).
 
 %% Every user value reaches PostgreSQL as a bind parameter. The psql meta
-%% argument is a single-line quoted literal; control characters, backslash and
-%% DEL are rejected before any port_command.
+%% argument must stay on one line: quotes are doubled; control characters and
+%% DEL become three-digit octal escapes, backslash becomes a doubled backslash.
 hp(Bin) when is_atom(Bin) -> hp(atom_to_binary(Bin, utf8));
-hp(Bin) ->
-    Escaped = binary:replace(Bin, <<"'">>, <<"''">>, [global]),
-    case not valid_field(Bin) of
-        true -> erlang:error({unsafe_sql_value, Bin});
-        false -> [$', binary_to_list(Escaped), $']
-    end.
+hp(Bin) when is_binary(Bin) ->
+    Bytes = binary_to_list(Bin),
+    Escaped = [escape_byte(C) || C <- Bytes],
+    [$', Escaped, $'].
 
-valid_field(Bin) ->
-    not lists:any(fun(C) -> C < 32 orelse C =:= 92 orelse C =:= 127 end,
-                  binary_to_list(Bin)).
+escape_byte(39) -> "''";
+escape_byte(92) -> [92, 92];
+escape_byte(C) when C < 32; C =:= 127 ->
+    D2 = C div 64,
+    D1 = (C div 8) rem 8,
+    D0 = C rem 8,
+    [92, $0 + D2, $0 + D1, $0 + D0];
+escape_byte(C) -> C.
 
 open() ->
     open_port({spawn_executable, os:find_executable("psql")},
@@ -185,13 +188,16 @@ answer(TrialId) ->
 
 draft(TrialId) ->
     with_db(fun(P) ->
-        case row(P, "SELECT body, digest FROM drafts WHERE trial_id=$1 "
+        case row(P, "SELECT encode(convert_to(body,'UTF8'),'hex'), digest "
+                    "FROM drafts WHERE trial_id=$1 "
                     "ORDER BY draft_id DESC LIMIT 1;", [hp(TrialId)]) of
-            {ok, [Body, Digest]} -> {ok, {draft, Body, Digest}};
+            {ok, [BodyHex, Digest]} -> {ok, {draft, unhex(BodyHex), Digest}};
             {error, none} -> {error, denied};
             Error -> Error
         end
     end).
+
+unhex(Hex) -> binary:decode_hex(Hex).
 
 audit(TrialId) ->
     with_db(fun(P) ->
@@ -858,9 +864,11 @@ trial_meta(TrialId) ->
 
 draft_rows(TrialId) ->
     with_db(fun(P) ->
-        case exec(P, "SELECT digest, body FROM drafts WHERE trial_id=$1 "
+        case exec(P, "SELECT digest, encode(convert_to(body,'UTF8'),'hex') "
+                     "FROM drafts WHERE trial_id=$1 "
                      "ORDER BY draft_id;", [hp(TrialId)]) of
-            {ok, Rows} -> [{draft_row, Digest, Body} || [Digest, Body] <- Rows];
+            {ok, Rows} -> [{draft_row, Digest, unhex(BodyHex)}
+                           || [Digest, BodyHex] <- Rows];
             _ -> []
         end
     end).

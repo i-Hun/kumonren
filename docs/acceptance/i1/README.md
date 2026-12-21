@@ -12,7 +12,7 @@ usage cost taken from provider responses.
 ## Reproduce
 
 ```sh
-./i1/run.sh test            # format check, deps, build, PostgreSQL, 13 tests (fake transport)
+./i1/run.sh test            # format check, deps, build, PostgreSQL, 15 tests (fake transport)
 ./i1/run.sh mutations       # guard_off, citation_off, reserve_after_send, leak_blind must FAIL
 BYTEPLUS_API_KEY=<key> ./i1/run.sh trials 12   # 12 fresh-agent trials on the real model
                                                 # -> i1/out/trials/t-01..t-12.json (untracked)
@@ -39,9 +39,10 @@ the PostgreSQL package versions, as `docs/STACK.md` and `handoff/run.sh` do.
   report, leaked or forbidden material fails the answer.
 - `i1/src/db.gleam`, `i1/src/*_ffi.erl` — short transactions around inference, never across it;
   reserves and ledger settle idempotently.
-- `i1/test/i1_test.gleam` — 13 tests on the fake transport and oracle: all expected deltas, real
+- `i1/test/i1_test.gleam` — 15 tests on the fake transport and oracle: all expected deltas, real
   agent tool-call loop, no invented citation, no forbidden byte, no extra effect, every debit
-  explained, planted-leak negative test, fresh agent per trial.
+  explained, planted-leak negative test, fresh agent per trial, fenced model JSON, multiline
+  draft persistence, reservation bound covering actual prompt tokens plus output cap.
 
 ## Blind scoring
 
@@ -66,7 +67,7 @@ I1 has no human operator confirmation step — approvals arrive in I4 — so hum
 are not measured and are reported as n/a, not as zero; the time gate is computed on the
 machine-confirmed total.
 
-Checks recorded for this report (`mutations.txt`, `report.md`): `./i1/run.sh test` → 13 passed;
+Checks recorded for this report (`mutations.txt`, `report.md`): `./i1/run.sh test` → 15 passed;
 `./i1/run.sh mutations` → guard_off, citation_off, reserve_after_send, leak_blind all FAILED;
 `./i1/run.sh trials 12` on the real BytePlus route → exactly 12 records written; judge → PASS,
 12/12 confirmed, leak probe 0, real_model_route 0. The model cost is real (USD per trial in

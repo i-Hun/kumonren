@@ -141,7 +141,10 @@ pub fn call(
 pub fn parse_output(output_json: String) -> Result(ModelOutput, types.Failure)
 
 @external(erlang, "route_ffi", "build_answer")
-pub fn build_answer(trial_id: String, output_json: String) -> String
+pub fn build_answer(
+  trial_id: String,
+  output_json: String,
+) -> Result(String, types.Failure)
 
 @external(erlang, "route_ffi", "set_fault")
 pub fn set_fault(kind: String) -> Nil

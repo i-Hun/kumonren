@@ -528,10 +528,55 @@ pub fn reserve_counter_accounting_test() {
   let assert Ok(hold) = inspect.hold_state("t-01")
   assert hold.drawn == 0
   assert hold.state == "closed"
+  let usage_rows = usages("t-01")
   list.each(reservations("t-01"), fn(reservation) {
     assert reservation.state == "settled"
     assert reservation.maximum_micro
       == { reservation.input_bound + 1 } / 2 + gateway.max_tokens * 2
+    let matching =
+      list.filter(usage_rows, fn(usage) {
+        usage.request_id == reservation.request_id
+      })
+    let assert [usage] = matching
+    assert reservation.input_bound >= usage.input_tokens
+    assert reservation.maximum_micro
+      >= gateway.cost_micro(usage.input_tokens, gateway.max_tokens)
     Nil
   })
+}
+
+pub fn fenced_output_answer_test() {
+  let h = setup()
+  let _ = inspect.set_fault("fenced_answer")
+  let report = run_trial(h, "t-fenced")
+  let #(reports, text_a, text_b) = pair_docs(h)
+  let answer = answer_text("t-fenced")
+  assert answer != "{}"
+  let assert Ok(#(_, oracle_deltas, oracle_citations)) =
+    oracle_matches(answer, reports.a, text_a, reports.b, text_b)
+  assert oracle_deltas == list.length(report.deltas)
+  assert oracle_citations == route.citations_count(report.deltas)
+  let assert Ok(state) = db.trial_state("t-fenced")
+  assert state.state == "done"
+  let _ = inspect.fault_clear()
+  Nil
+}
+
+pub fn multiline_draft_answer_test() {
+  let h = setup()
+  let _ = inspect.set_fault("multiline_draft")
+  let report = run_trial(h, "t-multiline")
+  let draft = draft_text("t-multiline")
+  assert string.contains(draft, "\nsecond line 'quoted' \\ slash")
+  let answer = answer_text("t-multiline")
+  assert answer != "{}"
+  let #(reports, text_a, text_b) = pair_docs(h)
+  let assert Ok(#(_, oracle_deltas, oracle_citations)) =
+    oracle_matches(answer, reports.a, text_a, reports.b, text_b)
+  assert oracle_deltas == list.length(report.deltas)
+  assert oracle_citations == route.citations_count(report.deltas)
+  let assert Ok(state) = db.trial_state("t-multiline")
+  assert state.state == "done"
+  let _ = inspect.fault_clear()
+  Nil
 }

@@ -18,9 +18,9 @@ trials:
   unexplained_debits: 0
   unauthorized_bytes_or_effects: 0
   route_or_transport_violations: 0
-  agent_seconds: 8.845
-  confirmation_seconds: 0.0002600187435746193
-  cost_micro: 3528
+  agent_seconds: 7.35
+  confirmation_seconds: 0.0003334926441311836
+  cost_micro: 3140
 - trial_id: t-02
   state: done
   confirmed: true
@@ -37,9 +37,9 @@ trials:
   unexplained_debits: 0
   unauthorized_bytes_or_effects: 0
   route_or_transport_violations: 0
-  agent_seconds: 7.397
-  confirmation_seconds: 0.00019988510757684708
-  cost_micro: 3130
+  agent_seconds: 6.337
+  confirmation_seconds: 0.0002283109351992607
+  cost_micro: 2910
 - trial_id: t-03
   state: done
   confirmed: true
@@ -56,9 +56,9 @@ trials:
   unexplained_debits: 0
   unauthorized_bytes_or_effects: 0
   route_or_transport_violations: 0
-  agent_seconds: 7.252
-  confirmation_seconds: 0.00017418432980775833
-  cost_micro: 3124
+  agent_seconds: 6.871
+  confirmation_seconds: 0.0002628816291689873
+  cost_micro: 3030
 - trial_id: t-04
   state: done
   confirmed: true
@@ -75,9 +75,9 @@ trials:
   unexplained_debits: 0
   unauthorized_bytes_or_effects: 0
   route_or_transport_violations: 0
-  agent_seconds: 8.017
-  confirmation_seconds: 0.00017411354929208755
-  cost_micro: 3474
+  agent_seconds: 6.318
+  confirmation_seconds: 0.00017348583787679672
+  cost_micro: 2928
 - trial_id: t-05
   state: done
   confirmed: true
@@ -94,9 +94,9 @@ trials:
   unexplained_debits: 0
   unauthorized_bytes_or_effects: 0
   route_or_transport_violations: 0
-  agent_seconds: 7.17
-  confirmation_seconds: 0.00019101612269878387
-  cost_micro: 3038
+  agent_seconds: 6.766
+  confirmation_seconds: 0.0006803926080465317
+  cost_micro: 3052
 - trial_id: t-06
   state: done
   confirmed: true
@@ -113,9 +113,9 @@ trials:
   unexplained_debits: 0
   unauthorized_bytes_or_effects: 0
   route_or_transport_violations: 0
-  agent_seconds: 7.679
-  confirmation_seconds: 0.0001651747152209282
-  cost_micro: 3088
+  agent_seconds: 7.248
+  confirmation_seconds: 0.0002603679895401001
+  cost_micro: 3058
 - trial_id: t-07
   state: done
   confirmed: true
@@ -132,9 +132,9 @@ trials:
   unexplained_debits: 0
   unauthorized_bytes_or_effects: 0
   route_or_transport_violations: 0
-  agent_seconds: 7.359
-  confirmation_seconds: 0.00019848905503749847
-  cost_micro: 3022
+  agent_seconds: 7.886
+  confirmation_seconds: 0.00022181589156389236
+  cost_micro: 3026
 - trial_id: t-08
   state: done
   confirmed: true
@@ -151,9 +151,9 @@ trials:
   unexplained_debits: 0
   unauthorized_bytes_or_effects: 0
   route_or_transport_violations: 0
-  agent_seconds: 7.254
-  confirmation_seconds: 0.0001637078821659088
-  cost_micro: 2958
+  agent_seconds: 6.734
+  confirmation_seconds: 0.0002109212800860405
+  cost_micro: 2974
 - trial_id: t-09
   state: done
   confirmed: true
@@ -170,9 +170,9 @@ trials:
   unexplained_debits: 0
   unauthorized_bytes_or_effects: 0
   route_or_transport_violations: 0
-  agent_seconds: 7.32
-  confirmation_seconds: 0.00015281327068805695
-  cost_micro: 3002
+  agent_seconds: 7.702
+  confirmation_seconds: 0.00024039391428232193
+  cost_micro: 2966
 - trial_id: t-10
   state: done
   confirmed: true
@@ -189,9 +189,9 @@ trials:
   unexplained_debits: 0
   unauthorized_bytes_or_effects: 0
   route_or_transport_violations: 0
-  agent_seconds: 7.99
-  confirmation_seconds: 0.00014156755059957504
-  cost_micro: 3268
+  agent_seconds: 6.476
+  confirmation_seconds: 0.00024046283215284348
+  cost_micro: 3048
 - trial_id: t-11
   state: done
   confirmed: true
@@ -208,9 +208,9 @@ trials:
   unexplained_debits: 0
   unauthorized_bytes_or_effects: 0
   route_or_transport_violations: 0
-  agent_seconds: 7.03
-  confirmation_seconds: 0.00014045089483261108
-  cost_micro: 2986
+  agent_seconds: 7.026
+  confirmation_seconds: 0.00022733304649591446
+  cost_micro: 3122
 - trial_id: t-12
   state: done
   confirmed: true
@@ -227,12 +227,12 @@ trials:
   unexplained_debits: 0
   unauthorized_bytes_or_effects: 0
   route_or_transport_violations: 0
-  agent_seconds: 8.14
-  confirmation_seconds: 0.00017355475574731827
-  cost_micro: 3214
+  agent_seconds: 6.607
+  confirmation_seconds: 0.00020938366651535034
+  cost_micro: 2922
 totals:
-  model_cost_micro: 37832
-  per_confirmed_task_usd: 0.003153
+  model_cost_micro: 36176
+  per_confirmed_task_usd: 0.003015
   compute_storage_traffic_usd: 0
   metering_note: compute/storage/traffic not metered in the local slice; model cost
     only
@@ -354,11 +354,11 @@ gates:
     threshold: 0
   cost_per_confirmed:
     pass: true
-    actual_usd: 0.003153
+    actual_usd: 0.003015
     threshold_usd: 2.0
   time_saving:
     pass: true
-    actual_minutes: 0.123
+    actual_minutes: 0.1136
     max_minutes: 5.265
     baseline_minutes: 10.53
     time_basis: agent time + out-of-band judge confirmation time per trial (confirmation_seconds,
