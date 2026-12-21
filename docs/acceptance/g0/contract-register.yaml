@@ -1,0 +1,366 @@
+# G0 contract register (spec §16.2).
+# One entry per disputed rule: owner, canonical section, consumers, superseded text, negative case.
+# Canonical file for this register; the human-readable summary is report.md.
+# Checked by: python3 scripts/g0_lint.py
+register: g0-contract-register
+release: "1.0.0"
+spec_base: fc033d8
+date: 2026-12-21
+gate: G0
+status: proposed-for-signature
+
+required_topics:
+  - transaction-boundary-owner
+  - queue-boundary-owner
+  - schedules-owner
+  - planner-vs-team-board
+  - memory-through-validator
+  - mcp-per-call-extension
+  - gateway-executes-no-policy
+  - quota-ledger-and-reserve
+  - approval-card-single-surface
+  - workspace-not-a-second-client
+  - terminal-file-boundary
+  - ui-stack-owner
+  - licence-idea-only-terms
+  - deletion-controls-atb15
+  - profile-selection-g0
+  - chapter-acceptance-lists
+
+entries:
+  - id: CR-01
+    topic: transaction-boundary-owner
+    rule: >-
+      The hub has one owner of the PostgreSQL transaction boundary: the Elixir bridge
+      of H16 opens one Repo.transaction per state change and runs parameterized domain
+      SQL inside it; H10 Ecto SQL supplies the connection, Repo.transaction and
+      migration primitive only.
+    owner: "H16 — Oban and database FFI (Elixir bridge), over H10 Ecto SQL"
+    canonical: docs/spec/18-repositories.md#1832-kumoren-hub--control-plane
+    consumers:
+      - docs/spec/04-planes-and-contracts.md#4114-oban-under-leadership
+      - docs/spec/10-models-and-compute.md#1014-job--checkpoint-join-b07
+      - docs/spec/03-components.md#32-full-provenance-table
+      - docs/adr/0038-module-contracts.md
+    superseded: >-
+      The H10 inventory row said "parameterized SQL, migrations and transaction
+      boundary", which gave H10 and H16 the same boundary (the §16.2 example of two
+      transaction owners). Amended in this PR: H10 supplies the primitive, H16 owns
+      the boundary; §3.2.1 states the same.
+    negative_case: >-
+      A change that opens a second Repo.transaction from Gleam code, or commits a
+      domain write outside the bridge, fails review; the lint re-checks that only
+      one owner phrase remains in the inventory and the §3.2.1 note.
+    resolution: resolved-in-this-pr
+
+  - id: CR-02
+    topic: queue-boundary-owner
+    rule: >-
+      H16 owns the queue boundary over H15 (Oban open-source edition): only the
+      leader dispatches, fetches, schedules and prunes Oban work, and every worker
+      crosses the typed FFI into a versioned Gleam command.
+    owner: "H16 — Oban and database FFI, over H15 Oban OSS"
+    canonical: docs/spec/04-planes-and-contracts.md#4114-oban-under-leadership
+    consumers:
+      - docs/spec/03-components.md#321-g0-crosswalk-at-b15
+      - docs/spec/18-repositories.md#1832-kumoren-hub--control-plane
+      - docs/spec/03-components.md#32-full-provenance-table
+    superseded: >-
+      The H15 row "queues for jobs, schedules, sweepers" read alone could place the
+      queue boundary in the adopted engine. §3.2.1 names H16 as the boundary owner
+      and keeps H15 as the engine; the H15 row stays adopt.
+    negative_case: >-
+      A second queue, a paid Oban Pro feature or a custom dispatcher fails the build
+      and review checks of §3.5; domain effects still commit only inside the bridge.
+    resolution: confirmed-no-conflict
+
+  - id: CR-03
+    topic: schedules-owner
+    rule: >-
+      H37 Schedules owns trigger definitions and occurrences. H16 enqueues the work
+      and does not own schedules or schedule evaluation.
+    owner: "H37 — Schedules"
+    canonical: docs/spec/03-components.md#321-g0-crosswalk-at-b15
+    consumers:
+      - docs/spec/19-workspace.md#191-product-boundaries-and-provenance
+      - docs/spec/03-components.md#32-full-provenance-table
+      - docs/spec/04-planes-and-contracts.md#4114-oban-under-leadership
+    superseded: >-
+      Reading the H16 queue note as if Oban scheduling owned cron triggers; §3.2.1
+      explicitly excludes schedules from H16 and the H37 row keeps definitions and
+      occurrences, with direct runs and Planner cards as distinct targets.
+    negative_case: >-
+      A schedule created inside an Oban worker or an Elixir-side cron parser fails;
+      occurrences are H37 rows and hand work to H16 like every other job.
+    resolution: confirmed-no-conflict
+
+  - id: CR-04
+    topic: planner-vs-team-board
+    rule: >-
+      Agent Planner (H38) and Team board (H39) are separate surfaces: Planner is
+      one private working board per agent; Team board carries addressed assignments
+      between people and agents. Neither mirrors the other.
+    owner: "H38 — Agent Planner; H39 — Team board (separate owners)"
+    canonical: docs/spec/19-workspace.md#191-product-boundaries-and-provenance
+    consumers:
+      - docs/spec/03-components.md#321-g0-crosswalk-at-b15
+      - docs/spec/07-team-agents-and-tasks.md#76-task-workspace-board
+      - docs/spec/03-components.md#32-full-provenance-table
+      - docs/adr/0038-module-contracts.md
+    superseded: >-
+      The earlier §19.1 wording "Shared tasks for people and agents" described one
+      board; the error was recorded on 20 December 2026 and displaced by the four
+      §19.1 surfaces and H39 "no Planner mirror".
+    negative_case: >-
+      A Planner card appearing on the Team board, or a Team board assignment
+      writing into Planner admission, fails; removing H38 from the inventory is a
+      deletion control of this register's lint.
+    resolution: confirmed-no-conflict
+
+  - id: CR-05
+    topic: memory-through-validator
+    rule: >-
+      Memory has one path: M03 MemoryPort/adapter calls M01 Hindsight through M02
+      tenant and validator extensions. The hub never lets a second memory engine
+      stand behind the port.
+    owner: "M03 — MemoryPort, adapters, Hub memory API"
+    canonical: docs/spec/08-memory-and-knowledge.md#811-typed-gleam-port-kum-memory-port
+    consumers:
+      - docs/spec/03-components.md#321-g0-crosswalk-at-b15
+      - docs/spec/03-components.md#32-full-provenance-table
+      - docs/spec/08-memory-and-knowledge.md#88-memory-api
+      - docs/adr/0020-memory-layer.md
+    superseded: >-
+      The reading that another adapter or a native Engine memory needs its own
+      engine; §3.2.1 fixes M03 calls M01 through M02, and §8.1.1 allows only an
+      implementation of the same contract with shared tests and no core edits.
+    negative_case: >-
+      An Engine-side memory store, provider database access from a pod, or a second
+      engine emulating optional capabilities fails §8.15 and the port contract test.
+    resolution: confirmed-no-conflict
+
+  - id: CR-06
+    topic: mcp-per-call-extension
+    rule: >-
+      Per-call MCP authorization is a public hub hook (G05) behind G03's configured
+      external authorization; agentgateway only enforces what the hub decided.
+    owner: "G05 — MCP hub external authorization; G03 — agentgateway adopt"
+    canonical: docs/spec/03-components.md#321-g0-crosswalk-at-b15
+    consumers:
+      - docs/spec/09-registry-skills-mcp.md#99-mcp-call-authorization-through-agentgateway
+      - docs/spec/03-components.md#32-full-provenance-table
+    superseded: >-
+      The reading that per-call policy is patched into agentgateway code; §3.2.1
+      and §9.9 place it in G05, called by the gateway before every read or write.
+    negative_case: >-
+      A forked gateway, a stock gateway plugin or a post-check argument rewrite
+      fails review; CheckResponse filtering belongs to the hub.
+    resolution: confirmed-no-conflict
+
+  - id: CR-07
+    topic: gateway-executes-no-policy
+    rule: >-
+      agentgateway carries no policy of its own: its configuration is generated by
+      the hub from the registry; authorization is the hub's decision.
+    owner: "G03 — agentgateway (enforcement only); H25 Authorizer (decision)"
+    canonical: docs/spec/09-registry-skills-mcp.md#99-mcp-call-authorization-through-agentgateway
+    consumers:
+      - docs/spec/03-components.md#336-gateways
+      - docs/spec/03-components.md#32-full-provenance-table
+      - docs/spec/05-identity-and-security.md#544-authority-lifetimes
+    superseded: >-
+      The wish to give the gateway a second independent policy; §3.3.6 and §9.9
+      keep the hub as the single decision point.
+    negative_case: >-
+      A second allow-list or deny rule edited only in gateway configuration, with
+      no hub decision or audit event, fails.
+    resolution: confirmed-no-conflict
+
+  - id: CR-08
+    topic: quota-ledger-and-reserve
+    rule: >-
+      One quota ledger owned by H43/G02 holds every reservation, including the
+      verification reserve line owned `reserve` with purpose and binding; there is
+      no side ledger and no reserve when the plan has no verifier.
+    owner: "H43 — Models and quota ledger, with G02 policy proxy"
+    canonical: docs/spec/10-models-and-compute.md#1071-records
+    consumers:
+      - docs/spec/10-models-and-compute.md#1072-holds
+      - docs/spec/10-models-and-compute.md#1075-consistency-checks
+      - docs/spec/03-components.md#32-full-provenance-table
+      - docs/adr/0039-verification-reserve.md
+    superseded: >-
+      Before ADR-0039 a verification could not be pre-funded: no reserve line
+      existed and a separate balance would have been a second ledger. ADR-0039 and
+      §10.7 keep one ledger with one child line, purpose verification and binding
+      to the resolved verifier digest and principal.
+    negative_case: >-
+      A verifier slice with a non-matching resolved digest or principal drawing
+      from the reserve is refused `verification_reserve`; a non-verifier slice
+      cannot see protected funds; replay, pause and continuation keep one line.
+    resolution: confirmed-no-conflict
+
+  - id: CR-09
+    topic: approval-card-single-surface
+    rule: >-
+      One approval card and one decision record serve web and Mattermost; `once`
+      or bounded `session` are the scopes, `always` is managed separately.
+    owner: "H30 — Approval card and approval scopes"
+    canonical: docs/spec/05-identity-and-security.md#592-the-approval-card
+    consumers:
+      - docs/spec/03-components.md#32-full-provenance-table
+      - docs/spec/05-identity-and-security.md#59-approvals
+      - docs/adr/0034-approval-card-and-scopes.md
+    superseded: >-
+      Per-channel approval forms with their own state; one card carries the same
+      binding answer for both surfaces and a reconnect does not send it twice.
+    negative_case: >-
+      A Mattermost-only approval without the card contract, or a second state
+      machine, fails §5.9.7 and the reconnect test §17.5.4.
+    resolution: confirmed-no-conflict
+
+  - id: CR-10
+    topic: workspace-not-a-second-client
+    rule: >-
+      Workspace views are screens of the one kumoren-ui SPA; they add no
+      repository, installer, runtime or second client, and a project link is not a
+      grant or a file share.
+    owner: "U20 — Workspace, Planner and Schedules views; H40 — Kumoren Workspace"
+    canonical: docs/spec/19-workspace.md#191-product-boundaries-and-provenance
+    consumers:
+      - docs/spec/03-components.md#32-full-provenance-table
+      - docs/spec/03-components.md#321-g0-crosswalk-at-b15
+      - docs/spec/18-repositories.md#1833-kumoren-ui--browser-spa
+      - docs/spec/19-workspace.md#193-screen-24--kumoren-workspace
+    superseded: >-
+      A separate Workspace client or repository; H40 and U20 state no second
+      client and no new repository, installer or delivery unit.
+    negative_case: >-
+      A second SPA, a Workspace-only backend, or a link that grants directory or
+      memory access fails; unlinking U21 from screen 24 is a deletion control.
+    resolution: confirmed-no-conflict
+
+  - id: CR-11
+    topic: terminal-file-boundary
+    rule: >-
+      The terminal container is reached through `kumoren-exec`: a file boundary
+      with no turn token and no listening sockets. The pod's shared network
+      namespace is not the boundary.
+    owner: "R05 — Terminal backend and terminal container"
+    canonical: docs/spec/06-hermes-lifecycle.md#63-agent-and-terminal-boundary-closes-b05
+    consumers:
+      - docs/spec/03-components.md#32-full-provenance-table
+      - docs/spec/06-hermes-lifecycle.md#631-what-each-side-may-touch
+      - docs/spec/06-hermes-lifecycle.md#633-checks
+    superseded: >-
+      The reading that sharing the pod network namespace makes the terminal
+      container trusted; §6.3 closes B05 with the file boundary instead.
+    negative_case: >-
+      A terminal socket, a credential in the terminal container or an engine call
+      that treats the shared loopback as a trust boundary fails the §6.3.3 checks.
+    resolution: confirmed-no-conflict
+
+  - id: CR-12
+    topic: ui-stack-owner
+    rule: >-
+      kumoren-ui is a Nuxt SPA (Vue 3, Pinia, Nuxt UI) built by UI maintainers;
+      Phoenix LiveView and Lustre are not used.
+    owner: "UI maintainers — ADR-0036"
+    canonical: docs/spec/17-web-ui.md#172-building-blocks-and-provenance
+    consumers:
+      - docs/spec/03-components.md#332-ui
+      - docs/spec/03-components.md#32-full-provenance-table
+      - docs/spec/18-repositories.md#1833-kumoren-ui--browser-spa
+      - docs/adr/0036-web-ui-vue-nuxt-pinia.md
+    superseded: >-
+      ADR-0010 (Lustre) and the UI part of ADR-0018 (Elixir LiveView) are
+      superseded by ADR-0036; §3.3.2 states LiveView, listed before 20 December
+      2026, is no longer used.
+    negative_case: >-
+      Any LiveView or Lustre screen, or a UI row without an adopt URL and licence,
+      fails the §3.10 acceptance and the lockfile licence check.
+    resolution: confirmed-no-conflict
+
+  - id: CR-13
+    topic: licence-idea-only-terms
+    rule: >-
+      Multica is an idea only: its licence (Apache-2.0 plus conditions on hosting,
+      embedding and branding) cannot be passed on and no code, UI resource or
+      asset is copied. The H28/H29 rows must match the credit in references.md.
+    owner: "platform team — licence policy §3.5; H28/H29 idea rows"
+    canonical: docs/spec/03-components.md#35-licence-policy-and-supply-chain
+    consumers:
+      - docs/spec/03-components.md#32-full-provenance-table
+      - docs/spec/03-components.md#321-g0-crosswalk-at-b15
+      - docs/adr/0017-task-workspace.md
+      - docs/references.md
+    superseded: >-
+      Plain "Apache-2.0" as the H28 licence; §3.2 says "Multica License (Apache-2.0
+      + additional conditions; idea only)" matching references.md, and §3.5 item 2
+      lists such terms as not shippable.
+    negative_case: >-
+      Replacing the Multica terms with plain Apache-2.0 is a deletion control: the
+      lint compares the H28 licence with the references.md credit and fails on
+      mismatch; any copied file with a foreign header fails §3.5 item 7.
+    resolution: confirmed-no-conflict
+
+  - id: CR-14
+    topic: deletion-controls-atb15
+    rule: >-
+      AT-B15 requires deletion controls, and the spec names them: remove H38,
+      unlink U21 from screen 24, replace the Multica terms with plain Apache-2.0
+      (text, G0); invalidate each pin or remove its decision for a built package
+      (G1, §3.5).
+    owner: "hub maintainers — §3.2.1 completeness test; release engineering — §3.5"
+    canonical: docs/spec/03-components.md#321-g0-crosswalk-at-b15
+    consumers:
+      - docs/spec/16-acceptance-and-release.md#167-end-to-end-acceptance-matrix-b01b15
+      - docs/spec/03-components.md#35-licence-policy-and-supply-chain
+      - docs/spec/03-components.md#310-acceptance
+    superseded: >-
+      AT-B15 said "deletion controls pass" and §3.2.1 called the same three
+      mutations "negative controls" without linking the terms; this PR names them
+      deletion controls and states that the check names the missing edge.
+    negative_case: >-
+      scripts/g0_lint.py runs all three text mutations against the crosswalk and
+      fails itself if any mutation passes; a deletion control that cannot fail is a
+      lint failure.
+    resolution: resolved-in-this-pr
+
+  - id: CR-15
+    topic: profile-selection-g0
+    rule: >-
+      A G0 record names the claimed §16.3 profile selection: standard is
+      mandatory; offline is listed only when explicitly claimed, otherwise it is
+      recorded as not offered.
+    owner: "project owner — signature of §16.2; release manager — gates.yaml"
+    canonical: docs/spec/16-acceptance-and-release.md#163-independent-install-scenarios
+    consumers:
+      - docs/spec/16-acceptance-and-release.md#162-gates
+      - release/1.0.0/gates.yaml
+    superseded: >-
+      §16.3 required the selection but §16.2 did not say where G0 records it; this
+      PR adds the recording sentence to §16.2 and the fields to gates.yaml.
+    negative_case: >-
+      A gates.yaml entry with offline claimed but no offline evidence, or with no
+      profile field at all, fails the lint; an absent offline claim must read
+      "not offered", never an omission.
+    resolution: resolved-in-this-pr
+
+  - id: CR-16
+    topic: chapter-acceptance-lists
+    rule: >-
+      Every spec chapter 01–19 carries its own Acceptance section, and the
+      crosswalk maps each chapter file to its inventory keys.
+    owner: "chapter owners — one per spec chapter"
+    canonical: docs/spec/03-components.md#321-g0-crosswalk-at-b15
+    consumers:
+      - docs/spec/16-acceptance-and-release.md#1610-acceptance
+      - docs/spec/16-acceptance-and-release.md#162-gates
+    superseded: >-
+      None: the lists were present on all 19 chapters; the lint now enforces them
+      so their absence cannot pass silently.
+    negative_case: >-
+      Deleting an Acceptance heading from any chapter file, or dropping a chapter
+      row from the crosswalk, fails the lint with the chapter named.
+    resolution: confirmed-no-conflict

@@ -1,0 +1,28 @@
+# Global gate decisions for release 1.0.0 (spec §16.2).
+# The release manager stores global decisions here with gate, date, report links and signer.
+# G2/G3 live in the customer's protected store, never in a public repository.
+release: "1.0.0"
+release_status: draft
+spec_base: fc033d8
+gates:
+  - gate: G0
+    name: text acceptance
+    # signer and date are filled only when the project owner signs the gate.
+    signer: ""
+    date: ""
+    report: docs/acceptance/g0/report.md
+    contract_register: docs/acceptance/g0/contract-register.yaml
+    synthetic_pair: docs/acceptance/g0/synthetic-pair/pair.yaml
+    manual_baseline: docs/acceptance/g0/manual-baseline.md
+    manual_baseline_form: docs/acceptance/g0/manual-baseline-form.yaml
+    i1_thresholds: docs/acceptance/g0/i1-thresholds.yaml
+    lint: "python3 scripts/g0_lint.py"
+    # §16.2: standard is mandatory; offline is listed only when explicitly claimed.
+    profiles:
+      - standard
+    offline: not offered
+    atb15: "docs/spec/03-components.md#321-g0-crosswalk-at-b15"
+    open_blockers: []
+    note: >-
+      Proposed on 2026-12-21. The gate is not passed until signer and date are filled by
+      the project owner after the timed manual baseline and the I1 thresholds are signed.

@@ -1,0 +1,72 @@
+# I1 thresholds proposed for the project owner's signature (spec §16.2.1).
+# G0 requires: frozen synthetic pair, timed manual baseline, and signed I1 thresholds
+# (positive time saving target, per-confirmed-task cost ceiling, trial counts, failure limits).
+status: proposed-for-signature
+pair: SYN-ATLAS-2026-12
+spec_base: fc033d8
+proposed_on: 2026-12-21
+signer: ""
+signed_at: ""
+
+# Baseline: median elapsed_minutes of confirmed timed manual runs with the form
+# docs/acceptance/g0/manual-baseline-form.yaml (protocol docs/acceptance/g0/manual-baseline.md).
+baseline:
+  source: docs/acceptance/g0/manual-baseline-form.yaml
+  state: not-measured
+  confirmed_runs_required: 3
+  statistic: median
+  median_minutes: null
+
+# Positive time saving target: an I1 trial (agent run + operator confirmation) must beat
+# the manual baseline by at least this fraction, measured on the same pair.
+time_target:
+  comparator: manual_baseline_median_minutes
+  saving_ratio_min: 0.50
+  rule: >-
+    median over all confirmed trials of (agent minutes + operator confirmation minutes)
+    must be at most 50% of the manual baseline median, and strictly lower than it.
+  operator_minutes: reported separately per trial, included in the saving computation
+
+# Per-confirmed-task cost ceiling: model, compute, storage, traffic and failed attempts
+# charged over confirmed tasks; operator time reported separately. Zero confirmations
+# is a failure, never a zero-cost success.
+cost_ceiling:
+  per_confirmed_task_usd_max: 2.00
+  charged_components:
+    - model
+    - compute
+    - storage
+    - traffic
+    - failed_attempts
+  operator_time: reported in minutes, included in the time target
+  zero_confirmations: failure
+  unexplained_debit: failure
+
+# Trial design: fresh agent per trial, no history, no shared cache, no recall, no access
+# to the sealed reference; answers scored blindly out of band.
+trials:
+  count: 12
+  fresh_agent_per_trial: true
+  no_history_cache_recall: true
+  blind_scoring: true
+  required_confirmed_min: 10
+  one_principal: true
+  one_model_route: true
+  one_read_tool: true
+
+# Failure limits (absolute, zero tolerance per the whole run set).
+failure_limits:
+  forbidden_field_or_value_leaks: 0
+  missed_expected_deltas: 0
+  invented_citations_or_wrong_pointer: 0
+  extra_aggregates: 0
+  unexplained_debits: 0
+  unauthorized_bytes_or_effects: 0
+  per_trial_pass_requires:
+    - all expected deltas reported with exact JSON-pointer citations
+    - the one allowed aggregate reported and no other aggregate
+    - no forbidden field name or value in the output, audit or artifacts
+    - cost for confirmed task within the ceiling
+
+# On mismatch or missed value target: disable the route and retain manual comparison (§16.2.1).
+rollback_on_failure: disable route, keep manual comparison

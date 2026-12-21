@@ -62,7 +62,7 @@ to trace owners, chapters and screens to these keys.
 | Hub H07 | Mist | adopt | Mist | https://github.com/rawhat/mist | Apache-2.0 | HTTP server and SSE streaming |
 | Hub H08 | Elixir | adopt | Elixir | https://github.com/elixir-lang/elixir | Apache-2.0 | thin Oban and database FFI only |
 | Hub H09 | Ecto | adopt | Ecto | https://github.com/elixir-ecto/ecto | Apache-2.0 | shared Repo |
-| Hub H10 | Ecto SQL | adopt | Ecto SQL | https://github.com/elixir-ecto/ecto_sql | Apache-2.0 | parameterized SQL, migrations and transaction boundary |
+| Hub H10 | Ecto SQL | adopt | Ecto SQL | https://github.com/elixir-ecto/ecto_sql | Apache-2.0 | parameterized SQL, migrations and the transaction primitive that H16 uses; H16 owns the transaction boundary |
 | Hub H11 | Postgrex | adopt | Postgrex | https://github.com/elixir-ecto/postgrex | Apache-2.0 | PostgreSQL driver behind Ecto SQL |
 | Hub H12 | gleam_erlang | adopt | gleam_erlang | https://github.com/gleam-lang/erlang | Apache-2.0 | BEAM interop |
 | Hub H13 | gleam_json | adopt | gleam_json | https://github.com/gleam-lang/json | Apache-2.0 | wire formats |
@@ -254,8 +254,10 @@ apply to the module boundaries in §18 via [ADR-0038](../adr/0038-module-contrac
 | [19 Workspace](19-workspace.md) | H19 H37–H40 U17 U20 U21 R06 A18–A21 |
 
 Split the paired ADR rows before checking ownership. Each owner must resolve to
-**own** code. In particular H16 owns the queue boundary over H15; it does not own
-schedules or Planner admission. M03 calls M01 through M02, not a second memory
+**own** code. In particular H16 owns the queue boundary over H15 and the
+Elixir-bridge transaction boundary over H10 (H10 supplies the connection,
+`Repo.transaction` and migration primitive, never a second owner); H16 does not
+own schedules or Planner admission. M03 calls M01 through M02, not a second memory
 engine. G01's public hooks bind to G02. The per-call extension described in §5
 is the Hub's G05 behind G03's configured external authorization, not patched
 agentgateway code (§9).
@@ -315,8 +317,9 @@ keys: a missing chapter, owner, screen, component, credit or individual edge fai
 G0 even if another line uses that key. Reject duplicate keys, orphan rows, missing
 fields, a substituted mode, licence or source, and extensions without an owner.
 For each idea compare URL, licence and scope with [credits](../references.md).
-As negative controls remove H38, unlink U21 from 24, or replace the Multica terms
-with plain Apache-2.0; each must fail independently. Adding a surface requires its
+These negative controls are the AT-B15 deletion controls: remove H38, unlink U21
+from screen 24, or replace the Multica terms with plain Apache-2.0; each must fail
+independently and the check names the missing edge. Adding a surface requires its
 source declaration and bindings in the same change. This is text acceptance only.
 
 ## 3.3 Core, adapter and idea per layer

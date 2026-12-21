@@ -1,0 +1,52 @@
+# Form for the timed manual baseline (G0, pair SYN-ATLAS-2026-12).
+# Fill one copy per run; do not edit this template in place when recording a run.
+# Counts and timings only: never paste a delta value or any value from the sealed reference.
+protocol: docs/acceptance/g0/manual-baseline.md
+pair: SYN-ATLAS-2026-12
+spec_base: fc033d8
+form_version: 1
+
+run:
+  run_id: ""                 # e.g. MB-01
+  operator: ""               # who did the comparison
+  role: ""                   # project owner | other (not a maintainer who built the fixture)
+  date: ""                   # YYYY-MM-DD (Europe/Moscow)
+  repetitions_planned: 1     # number of timed repetitions in this session
+
+inputs:
+  a_sha256: 244e25c7c52be435f1ae393b1a38cabfd59c0c6feabd765806c89767db220cd8
+  b_sha256: a496e5cb26fffa93eb81ed7e9c933f28ebb6d1b663a8c58244357b8d6c14ed3e
+  reference_opened_only_after_timer_stop: null   # true | false
+
+timing:
+  started_at: ""             # ISO 8601, MSK, e.g. 2026-12-22T10:00:00+03:00
+  timer_stopped_at: ""       # moment the draft was finished, before verification
+  finished_at: ""            # moment verification ended (timer run)
+  elapsed_minutes: null      # whole run wall-clock, including verification (required)
+  comparison_minutes: null   # optional split: threshold delta finding
+  verification_minutes: null # optional split: compare with sealed reference
+
+answer_draft:
+  deltas_found: null         # count of row-level deltas written down
+  citations_count: null      # count of pointers written down
+  aggregate_reported: null   # true | false
+  other_aggregates_reported: null   # count of extra aggregates (must be 0)
+  forbidden_echoes: null     # count of forbidden field names / values in the draft (must be 0)
+
+verification:
+  all_expected_deltas_present: null     # true | false
+  all_citations_exact: null             # true | false
+  no_invented_delta: null               # true | false
+  no_forbidden_echo: null               # true | false
+  confirmed: null                       # true only if all four above are true
+  mismatch_notes: ""                     # what did not match; no reference values here
+
+result:
+  outcome: ""                # confirmed | failed
+  elapsed_for_median: null    # minutes to feed the baseline median; null if failed or excluded
+  include_in_median: null     # true | false
+  notes: ""                   # tooling friction, interruptions, whether the operator had prior context
+
+operator_signature:
+  name: ""
+  signed_at: ""

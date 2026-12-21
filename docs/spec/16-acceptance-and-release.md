@@ -43,6 +43,8 @@ At G0 attach a contract register to the signed report: for each disputed rule na
 canonical section, consumers, superseded text and negative case. Lint for missing or duplicate
 canonical entries and broken references; compare active ADRs, chapters and fixtures for meaning.
 An unresolved discrepancy (for example two transaction owners) blocks signature even if links pass.
+The G0 record also names the claimed §16.3 profile selection: `standard` is mandatory, and `offline`
+is listed only when explicitly claimed, otherwise recorded as `not offered`.
 
 | Gate | What may happen after it | Blockers that must be closed | Who signs |
 |---|---|---|---|

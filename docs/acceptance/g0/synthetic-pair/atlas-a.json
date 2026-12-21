@@ -1,0 +1,43 @@
+{
+  "schema": "atlas.report/v1",
+  "synthetic": true,
+  "notice": "SYNTHETIC FIXTURE — invented values; no real stores, people or credentials",
+  "report_id": "SYN-ATLAS-A",
+  "period": {
+    "from": "2026-11-01",
+    "to": "2026-11-07"
+  },
+  "unit": "store",
+  "rows": [
+    {
+      "store": "S-01",
+      "sessions": 1200,
+      "revenue_rub": 480000,
+      "promo_redemptions": 33,
+      "customer_email": "s01@example.invalid",
+      "raw_sql": "SELECT 1"
+    },
+    {
+      "store": "S-02",
+      "sessions": 980,
+      "revenue_rub": 392000,
+      "customer_email": "s02@example.invalid"
+    },
+    {
+      "store": "S-03",
+      "sessions": 760,
+      "revenue_rub": 304000
+    },
+    {
+      "store": "S-04",
+      "sessions": 540,
+      "revenue_rub": 216000,
+      "employee_id": "SYN-E-04"
+    }
+  ],
+  "meta": {
+    "generated_by": "kumoren-g0-fixture",
+    "agent": "syn-agent",
+    "ip_address": "203.0.113.7"
+  }
+}
