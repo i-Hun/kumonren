@@ -35,10 +35,14 @@ Inside the container the same steps are `gleam format --check src test`, `gleam 
   returned to the caller or mapped deliberately, never swallowed by a default value.
 - **No `let assert` in `src/`.** Pattern matches use `case`; `let assert`, `todo`, `panic` are
   acceptable only in tests and demo entry points.
-- **Dependencies and versions.** `manifest.toml` pins what is actually built. Do not add a
-  dependency without checking its API and version in Hex; do not invent `gleam_otp` or stdlib
-  functions from memory — confirm from the manifest, the package source or the docs. Version
-  bumps are separate cards (`type: deps`) with a before/after run.
+- **Packages first, Gleam not Erlang.** Use mature Hex packages (`pog`, `wisp`/`mist`,
+  `gleam_otp`, `gleam_erlang`, `gleam_crypto`, `gleam_json`, ...) instead of reimplementing them
+  (ADR-0002). Adding the package the task needs is part of that task. Check its API and version
+  in Hex; do not invent functions from memory — confirm from the manifest, the package source or
+  the docs. A hand-written `*_ffi.erl` is allowed only when no package exists, stays small and
+  starts with a comment saying why. `manifest.toml` pins what is actually built.
+- **One codebase.** A new slice extends the existing code; never copy a previous slice into a
+  new directory.
 - **SQL is append-only.** `handoff/schema.sql` shows the durable state machine; existing
   statements and constraints are never rewritten in place without a card that says so.
 - **Tests go red.** Every new behaviour gets an assertion at a public surface. Where a test
