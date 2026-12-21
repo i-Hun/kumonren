@@ -8,6 +8,9 @@ the documents it points to.
 - `docs/spec/` — the 19-chapter specification. Canon for what the product is.
 - `docs/adr/` — decision records (read the README and the relevant numbered ADRs).
 - `docs/architecture.md` (+ `architecture.html`) — planes, trust zones, flows.
+- `docs/ENGINEERING.md`, `docs/SCHEMA.md`, `docs/STACK.md`, `docs/DESIGN.md` — canon per
+  engineering area: built and machine-checked facts, the `handoff/` data schema, pinned
+  stack, UI design decisions. They cite the spec and ADRs; they do not replace them.
 - `handoff/` — a synthetic, runnable Gleam/OTP + PostgreSQL slice of one delegation scenario.
   It is not production code; it demonstrates the Exchange boundary, private Planner, WIP slot
   and recovery rules.
