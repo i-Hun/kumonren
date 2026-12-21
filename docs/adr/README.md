@@ -8,4 +8,4 @@
 
 A new decision is one file up to a page: context, decision, alternatives with reasons, consequences. If a decision changes, add a new file and mark the old one.
 
-Decisions 0001–0039 were written together with a 19-chapter specification draft. Links to its chapters point to the last commit that has them. The draft is background, not a requirement: only [the current documents](../VISION.md) and accepted decisions count. Older wording is in commit `5d6d9df`.
+Decisions 0001–0039 were written together with a 19-chapter specification draft. Links to its chapters point to the last commit that has them. Where a chapter names Oban, Ecto or an Elixir bridge, [0040](0040-one-repository-gleam-only.md) replaces them. The draft is background, not a requirement: only [the current documents](../VISION.md) and accepted decisions count. Older wording is in commit `5d6d9df`.

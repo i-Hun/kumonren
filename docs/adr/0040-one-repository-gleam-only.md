@@ -1,6 +1,6 @@
 # ADR-0040: One repository, Gleam only
 
-Status: accepted when the skeleton pull request is merged. Supersedes [ADR-0037](0037-repository-boundaries.md) and the Elixir bridge of [ADR-0018](0018-hub-gleam-otp.md).
+Status: accepted 2026-12-21. Supersedes [ADR-0037](0037-repository-boundaries.md) and the Elixir bridge of [ADR-0018](0018-hub-gleam-otp.md). Amends 0004, 0013, 0026, 0027, 0029 and 0038, which relied on Oban and Ecto.
 
 ## Context
 Six repositories were planned before the first user. A split needs two reasons, such as another team or another release rhythm, and today there is neither. The last prototype was 58 % Erlang, so the compiler did not see most of its logic.
