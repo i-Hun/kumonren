@@ -2,7 +2,7 @@
 -export([secret/0, new_id/1, sha256_hex/1, session_mint/3, session_verify/1,
          session_revoke/1, token_mint/3, token_verify/1]).
 
--define(TOKEN_TTL, 600).
+-define(TOKEN_TTL, 900).
 
 %% ------------------------------------------------------------------ helpers
 

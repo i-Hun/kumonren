@@ -57,14 +57,27 @@ docker run --rm -e MODE="$mode" -e TRIALS="${2:-12}" -e MUTATION="${I1_MUTATION:
           I1_OUT="${I1_OUT:-/out/t-1.json}" gleam run -m main ;;
       trials)
         I1_MODE=reset gleam run -m main
-        mkdir -p /out/trials
+        rm -rf /out/trials
+        mkdir -m 755 /out/trials
+        missing=0
         i=1
         while [ "$i" -le "$TRIALS" ]; do
           n=$(printf "%02d" "$i")
-          I1_MODE=trial I1_TRIAL_ID="t-$n" I1_OUT="/out/trials/t-$n.json" \
-            gleam run -m main || true
+          if ! I1_MODE=trial I1_TRIAL_ID="t-$n" I1_OUT="/out/trials/t-$n.json" \
+              gleam run -m main > "/out/trials/t-$n.log" 2>&1; then
+            echo "trial t-$n ended non-zero; record kept for scoring" >&2
+          fi
+          if [ ! -s "/out/trials/t-$n.json" ]; then
+            echo "trial t-$n wrote no record" >&2
+            missing=$((missing+1))
+          fi
           i=$((i+1))
         done
+        written=$(find /out/trials -maxdepth 1 -name 't-*.json' | wc -l)
+        echo "trials written=$written expected=$TRIALS missing=$missing"
+        if [ "$missing" -ne 0 ] || [ "$written" -ne "$TRIALS" ]; then
+          exit 1
+        fi
         ls -1 /out/trials/t-*.json ;;
       mutations)
         : > /out/mutations.txt

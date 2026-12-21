@@ -66,9 +66,13 @@ fn run_admitted(
         }
         Error(StepError(failure, code)) -> {
           let duration = clock.now_ms() - t0
-          let _ = db.fail(identity.new_id("ev"), trial_id, code, duration)
+          let persisted =
+            db.fail(identity.new_id("ev"), trial_id, code, duration)
           let _ = engine_finish()
-          Error(failure)
+          case persisted {
+            Ok(Nil) -> Error(failure)
+            Error(_) -> Error(types.Unavailable)
+          }
         }
       }
   }

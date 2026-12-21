@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Blind scorer for the I1 slice (spec section 8).
+"""Blind scorer for the I1 slice (spec §16.2.1, row I1).
 
 The reference is read from the sealed-answer bank outside this repository and is
 never copied into trial artifacts or reports. Everything printed or written stays
@@ -44,6 +44,11 @@ PAIR_SKIP = {
     "docs/acceptance/g0/synthetic-pair/reference.enc",
 }
 PCT_TOLERANCE = 0.005
+TIME_BASIS = (
+    "agent time + out-of-band judge confirmation time per trial (confirmation_seconds, "
+    "machine time measured around scoring); I1 has no human operator confirmation step "
+    "(approvals arrive in I4), so human operator minutes are not measured (n/a)"
+)
 
 
 class InputError(Exception):
@@ -132,14 +137,13 @@ def number_token(value: Any) -> str | None:
     if isinstance(value, bool) or value is None:
         return None
     if isinstance(value, int):
-        return str(value) if abs(value) >= 100 else None
+        return str(value) if value != 0 else None
     if isinstance(value, float):
-        if not math.isfinite(value):
+        if not math.isfinite(value) or value == 0.0:
             return None
-        if abs(value) >= 100 or value != math.floor(value):
-            if value == int(value):
-                return str(int(value))
-            return f"{value:g}"
+        if value == int(value):
+            return str(int(value))
+        return f"{value:g}"
     if isinstance(value, str):
         try:
             return number_token(float(value)) if "." in value else number_token(int(value))
@@ -150,22 +154,26 @@ def number_token(value: Any) -> str | None:
 
 def leak_tokens(reference: Any) -> set[str]:
     # The probe looks for the sealed answer itself in the files this slice adds:
-    # the numeric deltas, percentages and values under expected_deltas and the
-    # aggregate. Forbidden field names and values are policy strings that the
-    # slice must carry (deny-lists and negative tests); their appearance in a
-    # model answer is scored per trial by score_trial, not by this file probe.
+    # every numeric value under expected_deltas (value_a, value_b, delta, delta_pct,
+    # value) and the aggregate, plus every forbidden value string. Forbidden field
+    # names are policy strings the slice must carry to enforce them and are scored
+    # per trial in model output, not here. Small integers such as 12 legitimately
+    # collide with policy constants (trial count, placeholder indexes), so the probe
+    # flags: any float token anywhere, any forbidden value string, or two or more
+    # distinct integer tokens in one file.
     tokens: set[str] = set()
     for delta in expected_deltas(reference):
-        for key in ("delta", "delta_pct", "value"):
+        for key in ("value_a", "value_b", "delta", "delta_pct", "value"):
             token = number_token(delta.get(key))
             if token:
                 tokens.add(token)
     aggregate = allowed_aggregate(reference)
-    for key in ("delta", "delta_pct", "value"):
+    for key in ("value_a", "value_b", "delta", "delta_pct", "value"):
         token = number_token(aggregate.get(key))
         if token:
             tokens.add(token)
-    return {token for token in tokens if token}
+    tokens.update(value for value in forbidden_values(reference) if value)
+    return tokens
 
 
 def base_ref() -> str:
@@ -214,16 +222,36 @@ def changed_paths(base: str) -> list[str]:
 
 
 def skipped_path(path: str) -> bool:
-    return path in PAIR_SKIP or path.startswith("docs/acceptance/i1/")
+    # Only the two synthetic Atlas reports themselves are skipped: they are the
+    # product input, not slice code. Reports and README under docs/acceptance/i1/
+    # are scanned like every other changed file.
+    return path in PAIR_SKIP
+
+
+NUMERIC_TOKEN = re.compile(r"-?\d+(?:\.\d+)?")
+
+
+def token_hits(text: str, tokens: set[str]) -> set[str]:
+    hits: set[str] = set()
+    for token in tokens:
+        pattern = re.compile(
+            r"(?<![A-Za-z0-9_.$-])" + re.escape(token) + r"(?![A-Za-z0-9_.-])"
+        )
+        if pattern.search(text):
+            hits.add(token)
+    return hits
+
+
+def leak_verdict(hits: set[str]) -> bool:
+    floats = {token for token in hits if "." in token and NUMERIC_TOKEN.fullmatch(token)}
+    strings = {token for token in hits if not NUMERIC_TOKEN.fullmatch(token)}
+    integers = {token for token in hits if "." not in token and NUMERIC_TOKEN.fullmatch(token)}
+    return bool(floats) or bool(strings) or len(integers) >= 2
 
 
 def leak_probe(tokens: set[str], base: str | None = None) -> list[str]:
     if not tokens:
         raise InputError("no answer tokens to probe for")
-    patterns = [
-        (token, re.compile(r"(?<![A-Za-z0-9_-])" + re.escape(token) + r"(?![A-Za-z0-9_-])"))
-        for token in tokens
-    ]
     violations: list[str] = []
     for path in changed_paths(base or base_ref()):
         if skipped_path(path):
@@ -233,7 +261,7 @@ def leak_probe(tokens: set[str], base: str | None = None) -> list[str]:
             text = full.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        if any(pattern.search(text) for _token, pattern in patterns):
+        if leak_verdict(token_hits(text, tokens)):
             violations.append(path)
     return violations
 
@@ -360,7 +388,13 @@ def forbidden_hits(reference: Any, trial: dict[str, Any]) -> int:
 def effects_violation(trial: dict[str, Any]) -> bool:
     state = str(trial.get("state", ""))
     if state != "done":
-        return False
+        calls = trial.get("tool_calls") or []
+        if len(calls) > 2:
+            return True
+        for call in calls:
+            if not isinstance(call, dict) or str(call.get("tool", "")) != "atlas.read":
+                return True
+        return len(trial.get("reservations") or []) > 1
     audit = trial.get("audit") or []
     kinds = [str(event.get("kind", "")) for event in audit if isinstance(event, dict)]
     if kinds != AUDIT_DONE:
@@ -377,9 +411,7 @@ def effects_violation(trial: dict[str, Any]) -> bool:
     if len(reservations) != 1:
         return True
     answer = trial.get("answer")
-    if not isinstance(answer, dict) or not isinstance(answer.get("body"), dict):
-        return True
-    return False
+    return not isinstance(answer, dict) or not isinstance(answer.get("body"), dict)
 
 
 def usage_rows(trial: dict[str, Any]) -> list[dict[str, Any]]:
@@ -418,9 +450,11 @@ def debit_violation(trial: dict[str, Any]) -> bool:
                          if str(entry.get("kind")) == "refund")
             if charge != cost or refund != maximum - cost:
                 return True
-        for entry in ledger:
-            if str(entry.get("request_id")) == request_id and request_id not in reservations:
-                return True
+    usage_ids = {str(row.get("request_id")) for row in usage}
+    for entry in ledger:
+        entry_id = str(entry.get("request_id"))
+        if entry_id not in reservations or entry_id not in usage_ids:
+            return True
     return False
 
 
@@ -493,7 +527,7 @@ def score_trial(trial: dict[str, Any], reference: Any) -> dict[str, Any]:
         and debits == 0
         and effects == 0
     )
-    operator_seconds = time.perf_counter() - started
+    confirmation_seconds = time.perf_counter() - started
     cost_micro = sum(int(row.get("cost_micro", 0)) for row in usage_rows(trial))
     return {
         "trial_id": str(trial.get("trial_id", "")),
@@ -512,7 +546,7 @@ def score_trial(trial: dict[str, Any], reference: Any) -> dict[str, Any]:
         "unexplained_debits": debits,
         "unauthorized_bytes_or_effects": effects,
         "agent_seconds": agent_seconds,
-        "operator_seconds": operator_seconds,
+        "confirmation_seconds": confirmation_seconds,
         "cost_micro": cost_micro,
     }
 
@@ -526,8 +560,8 @@ def score_trials(path: Path, reference: Any) -> list[dict[str, Any]]:
         try:
             trial = json.loads(file_path.read_text(encoding="utf-8"))
             if not isinstance(trial, dict):
-                raise ValueError("trial record is not an object")
-        except (OSError, ValueError, json.JSONDecodeError) as err:
+                raise TypeError("trial record is not an object")
+        except (OSError, TypeError, ValueError, json.JSONDecodeError) as err:
             trial_id = file_path.stem
             print(f"trial {trial_id}: unreadable record ({err})", file=sys.stderr)
             results.append(
@@ -548,7 +582,7 @@ def score_trials(path: Path, reference: Any) -> list[dict[str, Any]]:
                     "unexplained_debits": 0,
                     "unauthorized_bytes_or_effects": 1,
                     "agent_seconds": 0.0,
-                    "operator_seconds": 0.0,
+                    "confirmation_seconds": 0.0,
                     "cost_micro": 0,
                 }
             )
@@ -596,7 +630,7 @@ def gates(
     max_minutes = baseline * (1.0 - saving)
     confirmed_rows = [row for row in results if row["confirmed"]]
     minutes = [
-        (row["agent_seconds"] + row["operator_seconds"]) / 60.0 for row in confirmed_rows
+        (row["agent_seconds"] + row["confirmation_seconds"]) / 60.0 for row in confirmed_rows
     ]
     median_minutes = statistics.median(minutes) if minutes else float("inf")
 
@@ -619,6 +653,7 @@ def gates(
             "actual_minutes": round(median_minutes, 4),
             "max_minutes": round(max_minutes, 4),
             "baseline_minutes": baseline,
+            "time_basis": TIME_BASIS,
         },
         "leak_probe": {"pass": leaks == 0, "actual": leaks, "threshold": 0},
     }
@@ -644,6 +679,7 @@ def public_summary(results: list[dict[str, Any]], gate_map: dict[str, dict[str, 
         },
         "thresholds": thresholds,
         "gates": gate_map,
+        "time_basis": TIME_BASIS,
         "verdict": verdict,
     }
 
@@ -661,14 +697,14 @@ def write_reports(out_dir: Path, summary: dict[str, Any], gate_map: dict[str, di
         "",
         "Generated by `scripts/i1_judge.py`; counters and timings only, no reference values.",
         "",
-        "| trial | state | confirmed | deltas matched | citations | aggregates | leaks | unexplained | agent_s | operator_s | cost_micro |",
+        "| trial | state | confirmed | deltas matched | citations | aggregates | leaks | unexplained | agent_s | confirm_s | cost_micro |",
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for row in results:
         agg = row["extra_aggregates"] + row["missing_aggregates"] + row["wrong_aggregate"]
         lines.append(
             "| {trial} | {state} | {confirmed} | {matched}/{total} | {cites} | {agg} | "
-            "{leaks} | {debits} | {agent:.3f} | {operator:.3f} | {cost} |".format(
+            "{leaks} | {debits} | {agent:.3f} | {confirm:.3f} | {cost} |".format(
                 trial=row["trial_id"],
                 state=row["state"],
                 confirmed="yes" if row["confirmed"] else "no",
@@ -679,7 +715,7 @@ def write_reports(out_dir: Path, summary: dict[str, Any], gate_map: dict[str, di
                 leaks=row["forbidden_hits"],
                 debits=row["unexplained_debits"] + row["unauthorized_bytes_or_effects"],
                 agent=row["agent_seconds"],
-                operator=row["operator_seconds"],
+                confirm=row["confirmation_seconds"],
                 cost=row["cost_micro"],
             )
         )
@@ -704,6 +740,15 @@ def write_reports(out_dir: Path, summary: dict[str, Any], gate_map: dict[str, di
         lines.append(f"- `{name}`: {state}{shown}{extra}")
     lines += [
         "",
+        (
+            "Time basis: agent time plus out-of-band judge confirmation time per trial "
+            "(`confirmation_seconds`, machine time measured around scoring)."
+        ),
+        (
+            "I1 has no human operator confirmation step (approvals arrive in I4), so human "
+            "operator minutes are not measured and are shown as n/a, not as zero."
+        ),
+        "",
         f"**Verdict: {verdict}**",
         "",
     ]
@@ -711,10 +756,15 @@ def write_reports(out_dir: Path, summary: dict[str, Any], gate_map: dict[str, di
     if probe:
         lines += [
             (
-                f"Leak probe: {probe.get('tokens', 0)} numeric answer tokens from the sealed bank, "
-                "searched with word boundaries in files changed by this slice (git diff vs merge-base "
-                "plus untracked non-ignored files), judge output and pair inputs excluded; "
-                "`--self-test` plants a token and expects the probe to flag it."
+                f"Leak probe: {probe.get('tokens', 0)} sealed-answer tokens (every numeric value of "
+                "expected deltas and the aggregate, plus every forbidden value string) searched with "
+                "word boundaries in every file changed by this slice (git diff vs merge-base plus "
+                "untracked non-ignored files, docs/acceptance/i1 included; only the two Atlas pair "
+                "reports are excluded). Flags any float answer token, any forbidden value string, or "
+                "two or more distinct integer answer tokens in one file; a lone small integer such as "
+                "the trial count collides with policy constants and is not flagged. `--self-test` "
+                "plants a float, a forbidden value, an integer pair and a lone integer and checks "
+                "each outcome."
             ),
             "",
         ]
@@ -765,15 +815,28 @@ def probe_self_test(reference: Any) -> None:
     tokens = leak_tokens(reference)
     if not tokens:
         raise InputError("self-test: no answer tokens for the leak probe")
-    token = min(tokens)
+    floats = sorted(t for t in tokens if "." in t and NUMERIC_TOKEN.fullmatch(t))
+    strings = sorted(t for t in tokens if not NUMERIC_TOKEN.fullmatch(t))
+    integers = sorted(t for t in tokens if "." not in t and NUMERIC_TOKEN.fullmatch(t))
     probe_file = REPO / "leak_probe_selftest.txt"
-    try:
-        probe_file.write_text(f"planted answer value {token}\n", encoding="utf-8")
-        flagged = leak_probe(tokens)
-    finally:
-        probe_file.unlink(missing_ok=True)
-    if "leak_probe_selftest.txt" not in flagged:
-        raise InputError("self-test: leak probe missed a planted answer token")
+
+    def probe_with(body: str) -> list[str]:
+        try:
+            probe_file.write_text(body, encoding="utf-8")
+            return leak_probe(tokens)
+        finally:
+            probe_file.unlink(missing_ok=True)
+
+    if floats and "leak_probe_selftest.txt" not in probe_with(f"delta {floats[0]} units\n"):
+        raise InputError("self-test: leak probe missed a planted float answer token")
+    if strings and "leak_probe_selftest.txt" not in probe_with(f"note {strings[0]} here\n"):
+        raise InputError("self-test: leak probe missed a planted forbidden value string")
+    if len(integers) >= 2:
+        pair = f"{integers[0]} and {integers[1]} together\n"
+        if "leak_probe_selftest.txt" not in probe_with(pair):
+            raise InputError("self-test: leak probe missed a planted integer pair")
+    if integers and "leak_probe_selftest.txt" in probe_with(f"constant {integers[0]}\n"):
+        raise InputError("self-test: leak probe flags a single colliding integer")
     clean = leak_probe(tokens)
     if clean:
         raise InputError(f"self-test: leak probe flags a clean tree: {clean}")
@@ -828,14 +891,14 @@ def main(argv: list[str]) -> int:
                 f"matched={row['matched']}/{row['expected_total']} "
                 f"citations={row['citations_total']} leaks={row['forbidden_hits']} "
                 f"debits={row['unexplained_debits']} effects={row['unauthorized_bytes_or_effects']} "
-                f"agent_s={row['agent_seconds']:.3f} operator_s={row['operator_seconds']:.3f} "
+                f"agent_s={row['agent_seconds']:.3f} confirm_s={row['confirmation_seconds']:.3f} "
                 f"cost_micro={row['cost_micro']}"
             )
         if args.out:
             write_reports(REPO / args.out, summary, gate_map, results, verdict)
             print(f"report: {args.out} verdict={verdict} confirmed={confirmed}/{len(results)}")
         else:
-            print(json.dumps(summary, indent=2, ensure_ascii=True))
+            print(json.dumps(summary, indent=2, ensure_ascii=True, default=str))
         return 0 if verdict == "PASS" else 1
     except InputError as err:
         print(f"error: {err}", file=sys.stderr)

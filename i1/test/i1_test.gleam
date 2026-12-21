@@ -50,7 +50,7 @@ fn setup() -> hub.Hub {
 }
 
 fn session() -> String {
-  let assert Ok(token) = identity.session_mint("owner", "atlas-comparer", 600)
+  let assert Ok(token) = identity.session_mint("owner", "atlas-comparer", 900)
   token
 }
 

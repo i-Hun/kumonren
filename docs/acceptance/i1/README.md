@@ -2,7 +2,7 @@
 
 Acceptance evidence for step I1 of `docs/spec/16-acceptance-and-release.md` (§16.2.1).
 One principal (`owner`), one agent, one model route (`local/rule-compare-v1`), one read tool
-(`read_report`); the reference lives in a bank outside this repository.
+(`atlas.read`); the reference lives in a bank outside this repository.
 
 ## Reproduce
 
@@ -35,9 +35,27 @@ the PostgreSQL package versions, as `docs/STACK.md` and `handoff/run.sh` do.
 
 `scripts/i1_judge.py` reads the sealed bank out of band, scores `i1/out/trials` against the
 frozen pair and writes `report.md` / `trial-results.yaml` (counters, timings, cost only — no
-reference values). Its leak probe searches the numeric answer tokens (expected deltas, aggregate)
-with word boundaries in the files this slice adds or changes relative to `origin/main`, and
-`--self-test` plants one token to prove the probe fires.
+reference values).
+
+Leak probe: every sealed-answer token (all numeric values of expected deltas and the aggregate,
+plus every forbidden value string) is searched with word boundaries in every file this slice adds
+or changes relative to `origin/main`, including `docs/acceptance/i1/`; only the two Atlas pair
+reports (the product input) are excluded. A file is flagged on any float answer token, any
+forbidden value string, or two or more distinct integer answer tokens in the same file; a lone
+small integer such as the trial count collides with policy constants and is not flagged. No such
+collision remains in the slice after naming the session TTL and the SQL probes away from answer
+values. `--self-test` plants a float, a forbidden value, an integer pair and a lone integer and
+checks each outcome, then requires a clean tree.
+
+Time basis: a trial takes `agent_seconds` (measured wall time of the trial run) plus
+`confirmation_seconds` (the out-of-band judge's confirmation check, machine time around scoring).
+I1 has no human operator confirmation step — approvals arrive in I4 — so human operator minutes
+are not measured and are reported as n/a, not as zero; the time gate is computed on the
+machine-confirmed total.
+
+Checks recorded for this report (`mutations.txt`, `report.md`): `./i1/run.sh test` → 12 passed;
+`./i1/run.sh mutations` → guard_off, citation_off, reserve_after_send, leak_blind all FAILED;
+`./i1/run.sh trials 12` → exactly 12 records written; judge → PASS, 12/12 confirmed, leak probe 0.
 
 Compute, storage and traffic are not metered in the local slice: `$0`; model cost only.
 

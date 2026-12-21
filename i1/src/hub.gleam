@@ -51,7 +51,7 @@ pub const principal = "owner"
 
 pub const agent = "atlas-comparer"
 
-pub const session_ttl_seconds = 600
+pub const session_ttl_seconds = 900
 
 pub const hold_amount_micro = 200_000
 

@@ -7,6 +7,7 @@ import hub
 import identity
 import inspect
 import route
+import types
 
 pub fn main() {
   case env("I1_MODE", "") {
@@ -44,7 +45,7 @@ fn trial_mode() -> Nil {
       inspect.exit_code(1)
     }
     Ok(h) -> {
-      case identity.session_mint("owner", "atlas-comparer", 600) {
+      case identity.session_mint("owner", "atlas-comparer", 900) {
         Error(_) -> {
           let _ = hub.stop(h)
           inspect.exit_code(1)
@@ -52,33 +53,39 @@ fn trial_mode() -> Nil {
         Ok(token) -> {
           let result = engine.run(h, token, trial_id)
           let _ = hub.stop(h)
-          write_record(out_path, trial_id)
-          case result {
-            Ok(report) -> {
-              let audit_count = list.length(inspect.audit_rows(trial_id))
-              let citations_count = route.citations_count(report.deltas)
-              let reconcile_ok = inspect.reconcile() == []
-              io.println(
-                trial_id
-                <> " state=done duration_ms="
-                <> int.to_string(report.duration_ms)
-                <> " deltas="
-                <> int.to_string(list.length(report.deltas))
-                <> " citations="
-                <> int.to_string(citations_count)
-                <> " aggregates=1 cost_micro="
-                <> int.to_string(report.usage.cost_micro)
-                <> " audit="
-                <> int.to_string(audit_count)
-                <> " reconcile_ok="
-                <> bool_text(reconcile_ok),
-              )
-              inspect.exit_code(0)
-            }
+          case write_record(out_path, trial_id) {
             Error(_) -> {
-              io.println(trial_id <> " state=failed")
+              io.println(trial_id <> " state=write_failed")
               inspect.exit_code(1)
             }
+            Ok(Nil) ->
+              case result {
+                Ok(report) -> {
+                  let audit_count = list.length(inspect.audit_rows(trial_id))
+                  let citations_count = route.citations_count(report.deltas)
+                  let reconcile_ok = inspect.reconcile() == []
+                  io.println(
+                    trial_id
+                    <> " state=done duration_ms="
+                    <> int.to_string(report.duration_ms)
+                    <> " deltas="
+                    <> int.to_string(list.length(report.deltas))
+                    <> " citations="
+                    <> int.to_string(citations_count)
+                    <> " aggregates=1 cost_micro="
+                    <> int.to_string(report.usage.cost_micro)
+                    <> " audit="
+                    <> int.to_string(audit_count)
+                    <> " reconcile_ok="
+                    <> bool_text(reconcile_ok),
+                  )
+                  inspect.exit_code(0)
+                }
+                Error(_) -> {
+                  io.println(trial_id <> " state=failed")
+                  inspect.exit_code(1)
+                }
+              }
           }
         }
       }
@@ -86,14 +93,14 @@ fn trial_mode() -> Nil {
   }
 }
 
-fn write_record(out_path: String, trial_id: String) -> Nil {
+fn write_record(
+  out_path: String,
+  trial_id: String,
+) -> Result(Nil, types.Failure) {
   let record = inspect.record_json(trial_id)
   case record == "{}" {
-    True -> Nil
-    False -> {
-      let _ = inspect.write_file(out_path, record)
-      Nil
-    }
+    True -> Ok(Nil)
+    False -> inspect.write_file(out_path, record)
   }
 }
 

@@ -309,7 +309,7 @@ hold_state(TrialId) ->
 admit(EventId, TrialId, TurnId, Jti, ClaimsJson, HoldId, HoldAmount, Model) ->
     with_db(fun(P) ->
         tx(P, fun(T) ->
-            case exec(T, "SELECT 1 FROM trials WHERE trial_id=$1;", [hp(TrialId)]) of
+            case exec(T, "SELECT trial_id FROM trials WHERE trial_id=$1;", [hp(TrialId)]) of
                 {ok, []} ->
                     {ok, _} = exec(T,
                         "INSERT INTO trials(trial_id, principal, agent_id, model, state) "
@@ -339,7 +339,7 @@ admit(EventId, TrialId, TurnId, Jti, ClaimsJson, HoldId, HoldAmount, Model) ->
 
 turn_active(Jti, TrialId) ->
     with_db(fun(P) ->
-        case exec(P, "SELECT 1 FROM turns t JOIN trials r ON r.trial_id=t.trial_id "
+        case exec(P, "SELECT r.trial_id FROM turns t JOIN trials r ON r.trial_id=t.trial_id "
                      "WHERE t.jti=$1 AND t.trial_id=$2 AND t.state='running' "
                      "AND r.state='running' LIMIT 1;", [hp(Jti), hp(TrialId)]) of
             {ok, [_ | _]} -> true;
