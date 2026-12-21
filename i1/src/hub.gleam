@@ -43,7 +43,7 @@ fn policy_ffi() -> Policy
 @external(erlang, "hub_ffi", "reports")
 fn reports_ffi() -> Reports
 
-pub const model = "local/rule-compare-v1"
+pub const model = "byteplus/deepseek-v4-1-flash-economy-261214"
 
 pub const read_tool = "atlas.read"
 

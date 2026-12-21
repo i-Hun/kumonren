@@ -19,13 +19,14 @@ PG_PACKAGES='postgresql19=19.0-r1 postgresql19-client=19.0-r1'
 mkdir -p "$(dirname "$0")/out"
 
 docker run --rm -e MODE="$mode" -e TRIALS="${2:-12}" -e MUTATION="${I1_MUTATION:-}" \
+  -e BYTEPLUS_API_KEY \
   -e GLEAM_VERSION="$GLEAM_VERSION" -e PG_PACKAGES="$PG_PACKAGES" \
   -v "$PWD:/input:ro" \
   -v "$PWD/../docs/acceptance/g0/synthetic-pair:/pair:ro" \
   -v "$PWD/out:/out" "$OTP_IMAGE" \
   sh -ec '
     # shellcheck disable=SC2086 # PG_PACKAGES is a deliberate list of name=version pins
-    apk add -q --no-cache $PG_PACKAGES
+    apk add -q --no-cache ca-certificates $PG_PACKAGES
     case "$(uname -m)" in
       x86_64)  gleam_sha256=2ba2afb66ca9f6dcc01a4a6e9169b6942963bad6483bec9571ddc078cfe6f41f ;;
       aarch64) gleam_sha256=d1d1a9d53f6b317c0563a4806873c8ccace54291ead023373728af379402d4f1 ;;
@@ -50,20 +51,20 @@ docker run --rm -e MODE="$mode" -e TRIALS="${2:-12}" -e MUTATION="${I1_MUTATION:
     export PGDATABASE=i1_test I1_ALLOW_RESET=1 I1_PAIR_DIR=/pair
     psql -Xq -v ON_ERROR_STOP=1 -d i1_test -f schema.sql
     case "$MODE" in
-      test) gleam test ;;
+      test) I1_TRANSPORT=fake gleam test ;;
       reset) I1_MODE=reset gleam run -m main ;;
       trial)
-        I1_MODE=trial I1_TRIAL_ID="${I1_TRIAL_ID:-t-1}" \
+        I1_TRANSPORT=real I1_MODE=trial I1_TRIAL_ID="${I1_TRIAL_ID:-t-1}" \
           I1_OUT="${I1_OUT:-/out/t-1.json}" gleam run -m main ;;
       trials)
-        I1_MODE=reset gleam run -m main
+        I1_TRANSPORT=real I1_MODE=reset gleam run -m main
         rm -rf /out/trials
         mkdir -m 755 /out/trials
         missing=0
         i=1
         while [ "$i" -le "$TRIALS" ]; do
           n=$(printf "%02d" "$i")
-          if ! I1_MODE=trial I1_TRIAL_ID="t-$n" I1_OUT="/out/trials/t-$n.json" \
+          if ! I1_TRANSPORT=real I1_MODE=trial I1_TRIAL_ID="t-$n" I1_OUT="/out/trials/t-$n.json" \
               gleam run -m main > "/out/trials/t-$n.log" 2>&1; then
             echo "trial t-$n ended non-zero; record kept for scoring" >&2
           fi
@@ -82,7 +83,7 @@ docker run --rm -e MODE="$mode" -e TRIALS="${2:-12}" -e MUTATION="${I1_MUTATION:
       mutations)
         : > /out/mutations.txt
         for m in guard_off citation_off reserve_after_send leak_blind; do
-          if I1_MUTATION="$m" gleam test > "/out/mutation-$m.log" 2>&1; then
+          if I1_TRANSPORT=fake I1_MUTATION="$m" gleam test > "/out/mutation-$m.log" 2>&1; then
             echo "$m SURVIVED" >> /out/mutations.txt
           else
             echo "$m FAILED" >> /out/mutations.txt

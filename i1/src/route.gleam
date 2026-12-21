@@ -2,6 +2,18 @@ import gleam/list
 import gleam/result
 import types
 
+pub const model_route = "byteplus/deepseek-v4-1-flash-economy-261214"
+
+pub const provider_model = "deepseek-v4-1-flash-economy-261214"
+
+pub const real_route = "byteplus.modelark.chat.completions"
+
+pub const fake_model_actual = "fake/rule-compare-transport"
+
+pub const fake_route = "fake.rule_compare"
+
+pub const read_tool = "atlas.read"
+
 pub type RawDelta {
   RawDelta(
     kind: String,
@@ -31,6 +43,26 @@ pub type RawAggregate {
 
 pub type ModelOutput {
   ModelOutput(deltas: List(RawDelta), aggregate: RawAggregate, draft: String)
+}
+
+pub type ToolCall {
+  ToolCall(id: String, name: String, report: String)
+}
+
+pub type Message {
+  Message(content: String, tool_calls: List(ToolCall))
+}
+
+pub type Completion {
+  Completion(
+    message_json: String,
+    input_tokens: Int,
+    output_tokens: Int,
+    cache_tokens: Int,
+    model_actual: String,
+    route: String,
+    idle_tx: Int,
+  )
 }
 
 pub type Delta {
@@ -75,32 +107,35 @@ pub type Aggregate {
   )
 }
 
-pub type RouteOutput {
-  RouteOutput(
-    output: String,
-    input_bytes: Int,
-    output_bytes: Int,
-    model_actual: String,
-    route: String,
-    idle_tx: Int,
-  )
-}
+@external(erlang, "route_ffi", "build_messages")
+pub fn build_messages(name_a: String, name_b: String) -> String
 
-@external(erlang, "route_ffi", "build_input")
-pub fn build_input(
-  trial_id: String,
-  name_a: String,
-  text_a: String,
-  name_b: String,
-  text_b: String,
+@external(erlang, "route_ffi", "request_json")
+pub fn request_json(
+  model: String,
+  messages_json: String,
+  names: List(String),
 ) -> String
+
+@external(erlang, "route_ffi", "append_assistant")
+pub fn append_assistant(messages_json: String, message_json: String) -> String
+
+@external(erlang, "route_ffi", "append_tool")
+pub fn append_tool(
+  messages_json: String,
+  call_id: String,
+  content: String,
+) -> String
+
+@external(erlang, "route_ffi", "parse_message")
+pub fn parse_message(message_json: String) -> Result(Message, types.Failure)
 
 @external(erlang, "route_ffi", "call")
 pub fn call(
   request_id: String,
   model: String,
-  input_json: String,
-) -> Result(RouteOutput, types.Failure)
+  request_json: String,
+) -> Result(Completion, types.Failure)
 
 @external(erlang, "route_ffi", "parse_output")
 pub fn parse_output(output_json: String) -> Result(ModelOutput, types.Failure)

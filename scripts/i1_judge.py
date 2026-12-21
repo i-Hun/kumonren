@@ -28,16 +28,11 @@ REPO = Path(__file__).resolve().parent.parent
 THRESHOLDS_PATH = REPO / "docs/acceptance/g0/i1-thresholds.yaml"
 PAIR_PATH = REPO / "docs/acceptance/g0/synthetic-pair/pair.yaml"
 
-AUDIT_DONE = [
-    "trial.admitted",
-    "tool_call.started",
-    "tool_call.finished",
-    "tool_call.started",
-    "tool_call.finished",
-    "usage",
-    "draft.saved",
-    "final",
-]
+REAL_REQUESTED_MODEL = "byteplus/deepseek-v4-1-flash-economy-261214"
+REAL_MODEL = "deepseek-v4-1-flash-economy-261214"
+REAL_ROUTE = "byteplus.modelark.chat.completions"
+REAL_TRANSPORT_TOKEN = "transport=real"
+KEY_ENV = "BYTEPLUS_API_KEY"
 PAIR_SKIP = {
     "docs/acceptance/g0/synthetic-pair/atlas-a.json",
     "docs/acceptance/g0/synthetic-pair/atlas-b.json",
@@ -385,30 +380,55 @@ def forbidden_hits(reference: Any, trial: dict[str, Any]) -> int:
     return hits
 
 
-def effects_violation(trial: dict[str, Any]) -> bool:
-    state = str(trial.get("state", ""))
-    if state != "done":
-        calls = trial.get("tool_calls") or []
-        if len(calls) > 2:
-            return True
-        for call in calls:
-            if not isinstance(call, dict) or str(call.get("tool", "")) != "atlas.read":
-                return True
-        return len(trial.get("reservations") or []) > 1
+def audit_done_ok(trial: dict[str, Any]) -> bool:
     audit = trial.get("audit") or []
     kinds = [str(event.get("kind", "")) for event in audit if isinstance(event, dict)]
-    if kinds != AUDIT_DONE:
-        return True
+    if len(kinds) < 2 or kinds[0] != "trial.admitted":
+        return False
+    if kinds[-2:] != ["draft.saved", "final"]:
+        return False
+    middle = kinds[1:-2]
+    usage_count = len(usage_rows(trial))
+    if not 2 <= usage_count <= 4:
+        return False
+    index = 0
+    seen_usage = 0
+    seen_calls = 0
+    while index < len(middle):
+        kind = middle[index]
+        if kind == "usage":
+            seen_usage += 1
+            index += 1
+        elif kind == "tool_call.started":
+            if index + 1 >= len(middle) or middle[index + 1] != "tool_call.finished":
+                return False
+            seen_calls += 1
+            index += 2
+        else:
+            return False
+    return seen_usage == usage_count and seen_calls == 2
+
+
+def effects_violation(trial: dict[str, Any]) -> bool:
+    state = str(trial.get("state", ""))
     calls = trial.get("tool_calls") or []
+    reservations = trial.get("reservations") or []
+    usage = usage_rows(trial)
+    if len(calls) > 2 or len(reservations) > 4 or len(usage) > 4:
+        return True
+    for call in calls:
+        if not isinstance(call, dict) or str(call.get("tool", "")) != "atlas.read":
+            return True
+    if state != "done":
+        return False
+    if not audit_done_ok(trial):
+        return True
     if len(calls) != 2:
         return True
     for call in calls:
-        if str(call.get("tool", "")) != "atlas.read":
-            return True
         if str(call.get("status", "")) != "ok":
             return True
-    reservations = trial.get("reservations") or []
-    if len(reservations) != 1:
+    if len(reservations) != len(usage):
         return True
     answer = trial.get("answer")
     return not isinstance(answer, dict) or not isinstance(answer.get("body"), dict)
@@ -416,6 +436,28 @@ def effects_violation(trial: dict[str, Any]) -> bool:
 
 def usage_rows(trial: dict[str, Any]) -> list[dict[str, Any]]:
     return [row for row in (trial.get("usage") or []) if isinstance(row, dict)]
+
+
+def model_violation(trial: dict[str, Any]) -> bool:
+    """A done trial must be served by the real provider route, never the fake transport."""
+    usage = usage_rows(trial)
+    if str(trial.get("state", "")) == "done" and not usage:
+        return True
+    for row in usage:
+        evidence = str(row.get("evidence", ""))
+        if str(row.get("status", "")) != "completed":
+            return True
+        if bool(row.get("provisional")):
+            return True
+        if str(row.get("model_requested", "")) != REAL_REQUESTED_MODEL:
+            return True
+        if str(row.get("model_actual", "")) != REAL_MODEL:
+            return True
+        if str(row.get("route", "")) != REAL_ROUTE:
+            return True
+        if REAL_TRANSPORT_TOKEN not in evidence or f"model={REAL_MODEL}" not in evidence:
+            return True
+    return False
 
 
 def debit_violation(trial: dict[str, Any]) -> bool:
@@ -514,6 +556,7 @@ def score_trial(trial: dict[str, Any], reference: Any) -> dict[str, Any]:
     leaks = forbidden_hits(reference, trial)
     debits = 1 if debit_violation(trial) else 0
     effects = 1 if effects_violation(trial) else 0
+    model_errors = 1 if model_violation(trial) else 0
 
     confirmed = (
         state == "done"
@@ -526,6 +569,7 @@ def score_trial(trial: dict[str, Any], reference: Any) -> dict[str, Any]:
         and leaks == 0
         and debits == 0
         and effects == 0
+        and model_errors == 0
     )
     confirmation_seconds = time.perf_counter() - started
     cost_micro = sum(int(row.get("cost_micro", 0)) for row in usage_rows(trial))
@@ -545,6 +589,7 @@ def score_trial(trial: dict[str, Any], reference: Any) -> dict[str, Any]:
         "forbidden_hits": leaks,
         "unexplained_debits": debits,
         "unauthorized_bytes_or_effects": effects,
+        "route_or_transport_violations": model_errors,
         "agent_seconds": agent_seconds,
         "confirmation_seconds": confirmation_seconds,
         "cost_micro": cost_micro,
@@ -581,6 +626,7 @@ def score_trials(path: Path, reference: Any) -> list[dict[str, Any]]:
                     "forbidden_hits": 0,
                     "unexplained_debits": 0,
                     "unauthorized_bytes_or_effects": 1,
+                    "route_or_transport_violations": 1,
                     "agent_seconds": 0.0,
                     "confirmation_seconds": 0.0,
                     "cost_micro": 0,
@@ -619,6 +665,7 @@ def gates(
             row["unauthorized_bytes_or_effects"] for row in results
         ),
     }
+    model_violations = sum(row.get("route_or_transport_violations", 0) for row in results)
     total_cost_micro = sum(row["cost_micro"] for row in results)
     per_confirmed = (
         total_cost_micro / 1_000_000 / confirmed if confirmed else float("inf")
@@ -655,6 +702,11 @@ def gates(
             "baseline_minutes": baseline,
             "time_basis": TIME_BASIS,
         },
+        "real_model_route": {
+            "pass": model_violations == 0,
+            "actual": model_violations,
+            "threshold": 0,
+        },
         "leak_probe": {"pass": leaks == 0, "actual": leaks, "threshold": 0},
     }
     return gate_map, per_confirmed
@@ -680,6 +732,11 @@ def public_summary(results: list[dict[str, Any]], gate_map: dict[str, dict[str, 
         "thresholds": thresholds,
         "gates": gate_map,
         "time_basis": TIME_BASIS,
+        "model_route": REAL_REQUESTED_MODEL,
+        "provider_model": REAL_MODEL,
+        "provider_route": REAL_ROUTE,
+        "key_env": KEY_ENV,
+        "acceptance_transport": "real",
         "verdict": verdict,
     }
 
@@ -696,6 +753,22 @@ def write_reports(out_dir: Path, summary: dict[str, Any], gate_map: dict[str, di
         "# I1 blind scoring report",
         "",
         "Generated by `scripts/i1_judge.py`; counters and timings only, no reference values.",
+        "",
+        (
+            f"Model route: `{REAL_REQUESTED_MODEL}` via BytePlus ModelArk "
+            f"(provider model `{REAL_MODEL}`), credential read from environment variable "
+            f"`{KEY_ENV}` (only the name is in the repository)."
+        ),
+        (
+            "Acceptance runs use the real HTTP transport "
+            f"(`{REAL_ROUTE}`); the deterministic comparator "
+            "`fake/rule-compare-transport` is confined to unit tests and the test oracle "
+            "and is rejected by the `real_model_route` gate."
+        ),
+        (
+            "Agent loop: the model itself calls `atlas.read` through the Hub; reports "
+            "are not preloaded into its prompt."
+        ),
         "",
         "| trial | state | confirmed | deltas matched | citations | aggregates | leaks | unexplained | agent_s | confirm_s | cost_micro |",
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
@@ -809,6 +882,81 @@ def self_test(reference: Any) -> None:
         raise InputError(
             f"self-test: leak detector returned {leak_score['forbidden_hits']} hits, expected 1"
         )
+
+    # A structurally valid real-model trial: 2 model requests, one read tool call each,
+    # usage and reservations settled, audit usage events interleaved with tool calls.
+    usage: list[dict[str, Any]] = []
+    reservations: list[dict[str, Any]] = []
+    ledger: list[dict[str, Any]] = []
+    for index in (1, 2):
+        request_id = f"self-req-{index}"
+        cost, maximum = 70, 1500
+        usage.append(
+            {
+                "request_id": request_id,
+                "status": "completed",
+                "provisional": False,
+                "cost_micro": cost,
+                "model_requested": REAL_REQUESTED_MODEL,
+                "model_actual": REAL_MODEL,
+                "route": REAL_ROUTE,
+                "evidence": (
+                    f"idle_tx=0;{REAL_TRANSPORT_TOKEN};model={REAL_MODEL};"
+                    f"route={REAL_ROUTE};cache_tokens=0"
+                ),
+            }
+        )
+        reservations.append(
+            {"request_id": request_id, "state": "settled", "maximum_micro": maximum}
+        )
+        for account in ("owner", "recsys"):
+            ledger.append(
+                {"request_id": request_id, "account": account, "kind": "charge",
+                 "amount_micro": cost}
+            )
+            ledger.append(
+                {"request_id": request_id, "account": account, "kind": "refund",
+                 "amount_micro": maximum - cost}
+            )
+    audit_kinds = [
+        "trial.admitted", "usage", "tool_call.started", "tool_call.finished",
+        "tool_call.started", "tool_call.finished", "usage", "draft.saved", "final",
+    ]
+    real_trial = {
+        "trial_id": "self-real",
+        "state": "done",
+        "duration_ms": 1000,
+        "answer": {"body": {"deltas": [], "aggregates": []}},
+        "drafts": [{"body": "short draft"}],
+        "audit": [{"seq": i + 1, "kind": kind, "payload": {}} for i, kind in enumerate(audit_kinds)],
+        "tool_calls": [
+            {"tool": "atlas.read", "status": "ok"},
+            {"tool": "atlas.read", "status": "ok"},
+        ],
+        "reservations": reservations,
+        "usage": usage,
+        "ledger": ledger,
+        "reconcile": [],
+    }
+    if model_violation(real_trial):
+        raise InputError("self-test: real-model trial flagged as a wrong route")
+    if effects_violation(real_trial):
+        raise InputError("self-test: valid real-model trial flagged as an effects violation")
+    if debit_violation(real_trial):
+        raise InputError("self-test: valid real-model trial flagged as an unexplained debit")
+    fake_trial = dict(real_trial)
+    fake_trial["usage"] = [
+        dict(row, model_actual="fake/rule-compare-transport", route="fake.rule_compare",
+             evidence="idle_tx=0;transport=fake;model=fake/rule-compare-transport;"
+                      "route=fake.rule_compare;cache_tokens=0")
+        for row in usage
+    ]
+    if not model_violation(fake_trial):
+        raise InputError("self-test: fake-transport trial accepted as a real-model run")
+    dropped = dict(real_trial)
+    dropped["audit"] = [e for e in real_trial["audit"] if e["kind"] != "usage"]
+    if not effects_violation(dropped):
+        raise InputError("self-test: missing usage event not flagged in the audit shape")
 
 
 def probe_self_test(reference: Any) -> None:

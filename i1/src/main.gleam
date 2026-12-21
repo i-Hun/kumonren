@@ -73,7 +73,7 @@ fn trial_mode() -> Nil {
                     <> " citations="
                     <> int.to_string(citations_count)
                     <> " aggregates=1 cost_micro="
-                    <> int.to_string(report.usage.cost_micro)
+                    <> int.to_string(report.cost_micro)
                     <> " audit="
                     <> int.to_string(audit_count)
                     <> " reconcile_ok="

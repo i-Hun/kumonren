@@ -2,6 +2,7 @@ import citations
 import clock
 import db
 import gateway
+import gleam/list
 import gleam/result
 import guard
 import hub
@@ -15,7 +16,10 @@ pub type Report {
     trial_id: String,
     deltas: List(route.Delta),
     aggregate: route.Aggregate,
-    usage: db.Usage,
+    cost_micro: Int,
+    requests: Int,
+    input_tokens: Int,
+    output_tokens: Int,
     answer_digest: String,
     duration_ms: Int,
   )
@@ -24,6 +28,32 @@ pub type Report {
 type Step {
   StepError(failure: types.Failure, code: String)
 }
+
+type LoopState {
+  LoopState(
+    messages: String,
+    reads: List(hub.Doc),
+    cost_micro: Int,
+    requests: Int,
+    input_tokens: Int,
+    output_tokens: Int,
+  )
+}
+
+type LoopDone {
+  LoopDone(
+    content: String,
+    reads: List(hub.Doc),
+    cost_micro: Int,
+    requests: Int,
+    input_tokens: Int,
+    output_tokens: Int,
+  )
+}
+
+const max_model_requests = 4
+
+const max_reads = 2
 
 @external(erlang, "engine_ffi", "start")
 fn engine_start() -> Nil
@@ -86,29 +116,32 @@ fn perform(
   t0: Int,
 ) -> Result(Report, Step) {
   let reports = hub.reports(hub)
-  use doc_a <- result.try(read_step(hub, session_token, trial_id, reports.a))
-  let _ = remember("read:" <> doc_a.name)
-  use doc_b <- result.try(read_step(hub, session_token, trial_id, reports.b))
-  let _ = remember("read:" <> doc_b.name)
   let policy = hub.policy(hub)
   let guard_policy = guard.new(policy.names, policy.values)
-  let input =
-    route.build_input(trial_id, doc_a.name, doc_a.text, doc_b.name, doc_b.text)
+  let messages = route.build_messages(reports.a, reports.b)
   let _ = remember("model:" <> hub.model)
-  use output <- result.try(
-    gateway_step(gateway.complete(turn_token, trial_id, hub.model, input)),
-  )
-  let _ = remember("output")
-  use #(raw, deltas, aggregate) <- result.try(validate(
-    output,
-    doc_a,
-    doc_b,
-    guard_policy,
+  let state = LoopState(messages, [], 0, 0, 0, 0)
+  use done <- result.try(agent_loop(
+    hub,
+    session_token,
+    trial_id,
+    turn_token,
+    reports,
+    state,
   ))
+  let _ = remember("output")
+  use Nil <- result.try(assert_read_both(done.reads, reports))
+  use doc_a <- result.try(hub_doc(find_doc(done.reads, reports.a)))
+  use doc_b <- result.try(hub_doc(find_doc(done.reads, reports.b)))
+  use raw <- result.try(parse_step(done.content))
+  use #(deltas, aggregate) <- result.try(classify_step(raw))
+  use Nil <- result.try(citations_step(deltas, doc_a, doc_b))
+  use Nil <- result.try(draft_step_policy(raw.draft, guard_policy))
+  use Nil <- result.try(shape_step(deltas, aggregate))
   let draft_digest = identity.sha256_hex(raw.draft)
   use Nil <- result.try(draft_step(trial_id, raw.draft, draft_digest))
   let _ = remember("draft")
-  let answer = route.build_answer(trial_id, output.text)
+  let answer = route.build_answer(trial_id, done.content)
   use Nil <- result.try(answer_step(answer, guard_policy))
   let _ = remember("answer")
   let duration = clock.now_ms() - t0
@@ -117,10 +150,175 @@ fn perform(
     trial_id,
     deltas,
     aggregate,
-    output.usage,
+    done.cost_micro,
+    done.requests,
+    done.input_tokens,
+    done.output_tokens,
     identity.sha256_hex(answer),
     duration,
   ))
+}
+
+fn agent_loop(
+  hub: hub.Hub,
+  session_token: String,
+  trial_id: String,
+  turn_token: String,
+  reports: hub.Reports,
+  state: LoopState,
+) -> Result(LoopDone, Step) {
+  case state.requests >= max_model_requests {
+    True -> Error(StepError(types.InvalidOutput, "request_limit"))
+    False -> {
+      let request =
+        route.request_json(hub.model, state.messages, [reports.a, reports.b])
+      use out <- result.try(
+        gateway_step(gateway.complete(turn_token, trial_id, hub.model, request)),
+      )
+      let state =
+        LoopState(
+          state.messages,
+          state.reads,
+          state.cost_micro + out.usage.cost_micro,
+          state.requests + 1,
+          state.input_tokens + out.input_tokens,
+          state.output_tokens + out.output_tokens,
+        )
+      use message <- result.try(message_step(out.message_json))
+      case message.tool_calls {
+        [] ->
+          Ok(LoopDone(
+            message.content,
+            state.reads,
+            state.cost_micro,
+            state.requests,
+            state.input_tokens,
+            state.output_tokens,
+          ))
+        calls -> {
+          use new_reads <- result.try(handle_tool_calls(
+            hub,
+            session_token,
+            trial_id,
+            reports,
+            state.reads,
+            calls,
+          ))
+          let with_assistant =
+            route.append_assistant(state.messages, out.message_json)
+          let with_tools = append_tool_results(with_assistant, calls, new_reads)
+          agent_loop(
+            hub,
+            session_token,
+            trial_id,
+            turn_token,
+            reports,
+            LoopState(
+              with_tools,
+              new_reads,
+              state.cost_micro,
+              state.requests,
+              state.input_tokens,
+              state.output_tokens,
+            ),
+          )
+        }
+      }
+    }
+  }
+}
+
+fn message_step(message_json: String) -> Result(route.Message, Step) {
+  case route.parse_message(message_json) {
+    Ok(message) -> Ok(message)
+    Error(_) -> Error(StepError(types.InvalidOutput, "invalid_message"))
+  }
+}
+
+fn handle_tool_calls(
+  hub: hub.Hub,
+  session_token: String,
+  trial_id: String,
+  reports: hub.Reports,
+  reads: List(hub.Doc),
+  calls: List(route.ToolCall),
+) -> Result(List(hub.Doc), Step) {
+  let already = list.map(reads, fn(doc) { doc.name })
+  let ok_names = [reports.a, reports.b]
+  let ok_count = list.length(reads) + list.length(calls) <= max_reads
+  let names_ok =
+    list.all(calls, fn(call) {
+      call.name == hub.read_tool
+      && list.contains(ok_names, call.report)
+      && list.contains(already, call.report) == False
+    })
+  let distinct = distinct_reports(calls)
+  case ok_count && names_ok && distinct == list.length(calls) {
+    False -> Error(StepError(types.InvalidOutput, "invalid_tool_call"))
+    True -> collect_reads(hub, session_token, trial_id, calls, reads)
+  }
+}
+
+fn distinct_reports(calls: List(route.ToolCall)) -> Int {
+  list.fold(calls, [], fn(seen, call) {
+    case list.contains(seen, call.report) {
+      True -> seen
+      False -> [call.report, ..seen]
+    }
+  })
+  |> list.length
+}
+
+fn collect_reads(
+  hub: hub.Hub,
+  session_token: String,
+  trial_id: String,
+  calls: List(route.ToolCall),
+  acc: List(hub.Doc),
+) -> Result(List(hub.Doc), Step) {
+  case calls {
+    [] -> Ok(acc)
+    [call, ..rest] -> {
+      use doc <- result.try(read_step(hub, session_token, trial_id, call.report))
+      let _ = remember("read:" <> doc.name)
+      collect_reads(hub, session_token, trial_id, rest, [doc, ..acc])
+    }
+  }
+}
+
+fn append_tool_results(
+  messages: String,
+  calls: List(route.ToolCall),
+  docs: List(hub.Doc),
+) -> String {
+  list.fold(calls, messages, fn(acc, call) {
+    case list.find(docs, fn(doc) { doc.name == call.report }) {
+      Ok(doc) -> route.append_tool(acc, call.id, doc.text)
+      Error(_) -> acc
+    }
+  })
+}
+
+fn assert_read_both(
+  reads: List(hub.Doc),
+  reports: hub.Reports,
+) -> Result(Nil, Step) {
+  let names = list.map(reads, fn(doc) { doc.name })
+  case list.contains(names, reports.a) && list.contains(names, reports.b) {
+    True -> Ok(Nil)
+    False -> Error(StepError(types.InvalidOutput, "missing_reads"))
+  }
+}
+
+fn find_doc(reads: List(hub.Doc), name: String) -> Result(hub.Doc, Nil) {
+  list.find(reads, fn(doc) { doc.name == name })
+}
+
+fn hub_doc(result: Result(hub.Doc, Nil)) -> Result(hub.Doc, Step) {
+  case result {
+    Ok(doc) -> Ok(doc)
+    Error(_) -> Error(StepError(types.InvalidOutput, "missing_reads"))
+  }
 }
 
 fn read_step(
@@ -151,20 +349,6 @@ fn gateway_code(failure: types.Failure) -> String {
     types.Unavailable -> "transport_failed"
     _ -> "gateway_error"
   }
-}
-
-fn validate(
-  output: gateway.Output,
-  doc_a: hub.Doc,
-  doc_b: hub.Doc,
-  policy: guard.Policy,
-) -> Result(#(route.ModelOutput, List(route.Delta), route.Aggregate), Step) {
-  use raw <- result.try(parse_step(output.text))
-  use #(deltas, aggregate) <- result.try(classify_step(raw))
-  use Nil <- result.try(citations_step(deltas, doc_a, doc_b))
-  use Nil <- result.try(draft_step_policy(raw.draft, policy))
-  use Nil <- result.try(shape_step(deltas, aggregate))
-  Ok(#(raw, deltas, aggregate))
 }
 
 fn parse_step(text: String) -> Result(route.ModelOutput, Step) {

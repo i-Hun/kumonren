@@ -19,6 +19,7 @@ pub fn main() {
 
 const happy_kinds = [
   "trial.admitted",
+  "usage",
   "tool_call.started",
   "tool_call.finished",
   "tool_call.started",
@@ -90,14 +91,16 @@ fn draft_count(trial: String) -> Int {
   }
 }
 
-fn only_usage(trial: String) -> db.Usage {
-  let assert [usage] = inspect.usage_rows(trial)
-  usage
+fn usages(trial: String) -> List(db.Usage) {
+  inspect.usage_rows(trial)
 }
 
-fn only_reservation(trial: String) -> db.Reservation {
-  let assert [reservation] = inspect.reservation_rows(trial)
-  reservation
+fn reservations(trial: String) -> List(db.Reservation) {
+  inspect.reservation_rows(trial)
+}
+
+fn usage_cost(trial: String) -> Int {
+  list.fold(usages(trial), 0, fn(acc, usage) { acc + usage.cost_micro })
 }
 
 fn audit_kinds(trial: String) -> List(String) {
@@ -143,35 +146,85 @@ pub fn happy_trial_test() {
   assert oracle_citations == route.citations_count(report.deltas)
   assert oracle_deltas > 0
   assert oracle_citations > 0
+  assert report.requests == 2
   let kinds = audit_kinds("t-01")
   assert kinds == happy_kinds
-  assert list.length(kinds) == 8
-  assert inspect.counts() == db.Counts(1, 1, 2, 1, 1, 1, 4, 1, 1, 8, 1)
-  let usage = only_usage("t-01")
-  assert usage.status == "completed"
-  assert usage.provisional == False
-  assert usage.model_requested == hub.model
-  assert usage.model_actual == hub.model
-  assert string.contains(usage.evidence, "idle_tx=0")
-  let reservation = only_reservation("t-01")
-  assert reservation.state == "settled"
-  assert reservation.maximum_micro >= usage.cost_micro
-  assert usage.cost_micro > 0
+  assert list.length(kinds) == 9
+  assert inspect.counts() == db.Counts(1, 1, 2, 1, 2, 2, 8, 1, 1, 9, 1)
+  let usage_rows = usages("t-01")
+  assert list.length(usage_rows) == 2
+  list.each(usage_rows, fn(usage) {
+    assert usage.status == "completed"
+    assert usage.provisional == False
+    assert usage.model_requested == hub.model
+    assert usage.model_actual == route.fake_model_actual
+    assert usage.input_tokens > 0
+    assert usage.output_tokens > 0
+    assert string.contains(usage.evidence, "idle_tx=0")
+    assert string.contains(usage.evidence, "transport=fake")
+    assert usage.cost_micro > 0
+    Nil
+  })
+  let total_cost = usage_cost("t-01")
+  assert report.cost_micro == total_cost
+  let reservation_rows = reservations("t-01")
+  assert list.length(reservation_rows) == 2
+  list.each(reservation_rows, fn(reservation) {
+    assert reservation.state == "settled"
+    assert reservation.maximum_micro > 0
+    Nil
+  })
   let rows = inspect.ledger_rows("t-01")
-  assert list.length(rows) == 4
-  assert ledger_sum(rows, "owner", "charge") == usage.cost_micro
-  assert ledger_sum(rows, "recsys", "charge") == usage.cost_micro
-  assert ledger_sum(rows, "owner", "refund")
-    == reservation.maximum_micro - usage.cost_micro
-  assert ledger_sum(rows, "recsys", "refund")
-    == reservation.maximum_micro - usage.cost_micro
+  assert list.length(rows) == 8
+  assert ledger_sum(rows, "owner", "charge") == total_cost
+  assert ledger_sum(rows, "recsys", "charge") == total_cost
+  let max_sum =
+    list.fold(reservation_rows, 0, fn(acc, r) { acc + r.maximum_micro })
+  assert ledger_sum(rows, "owner", "refund") == max_sum - total_cost
+  assert ledger_sum(rows, "recsys", "refund") == max_sum - total_cost
   assert inspect.reconcile() == []
   let policy = policy_of(h)
   let assert Ok(Nil) = guard.check(answer, policy)
   let assert Ok(Nil) = guard.check(draft_text("t-01"), policy)
   let _ = check_audit_clean("t-01", policy)
+  let calls = inspect.tool_calls("t-01")
+  assert list.length(calls) == 2
+  list.each(calls, fn(call) {
+    assert call.tool == "atlas.read"
+    assert call.status == "ok"
+    Nil
+  })
   let assert Ok(state) = db.trial_state("t-01")
   assert state.state == "done"
+}
+
+pub fn prompt_has_no_report_content_test() {
+  let h = setup()
+  let policy = policy_of(h)
+  let reports = hub.reports(h)
+  let messages = route.build_messages(reports.a, reports.b)
+  list.each(policy.values, fn(value) {
+    assert string.contains(messages, value) == False
+    Nil
+  })
+  let req = route.request_json(hub.model, messages, [reports.a, reports.b])
+  assert string.contains(req, "atlas.read")
+  list.each(policy.values, fn(value) {
+    assert string.contains(req, value) == False
+    Nil
+  })
+  let #(_, text_a, text_b) = pair_docs(h)
+  assert string.contains(req, text_a) == False
+  assert string.contains(req, text_b) == False
+  let assert Ok(call) =
+    route.parse_message(
+      "{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"atlas.read\",\"arguments\":\"{\\\"report\\\":\\\"atlas-a.json\\\"}\"}}]}",
+    )
+  assert call.content == ""
+  let assert [tool_call] = call.tool_calls
+  assert tool_call.id == "c1"
+  assert tool_call.name == "atlas.read"
+  assert tool_call.report == "atlas-a.json"
 }
 
 pub fn fresh_agent_second_trial_test() {
@@ -180,8 +233,8 @@ pub fn fresh_agent_second_trial_test() {
   assert inspect.history_len() == 6
   let _ = run_trial(h, "t-02")
   assert inspect.history_len() == 6
-  assert list.length(audit_kinds("t-02")) == 8
-  assert inspect.counts() == db.Counts(2, 2, 4, 2, 2, 2, 8, 2, 2, 16, 2)
+  assert list.length(audit_kinds("t-02")) == 9
+  assert inspect.counts() == db.Counts(2, 2, 4, 2, 4, 4, 16, 2, 2, 18, 2)
   let token = session()
   let assert Error(types.Denied) =
     hub.read(h, token, "atlas.read", "answers", "t-02")
@@ -231,7 +284,11 @@ pub fn gateway_refuses_other_model_test() {
   let token = session()
   let assert Ok(admitted) = hub.admit(token, "t-1")
   let input =
-    route.build_input("t-1", "atlas-a.json", "{}", "atlas-b.json", "{}")
+    route.request_json(
+      hub.model,
+      route.build_messages("atlas-a.json", "atlas-b.json"),
+      ["atlas-a.json", "atlas-b.json"],
+    )
   let assert Error(types.Denied) =
     gateway.complete(admitted.turn_token, "t-1", "cloud/other-model-v1", input)
   assert route.call_count() == 0
@@ -282,14 +339,14 @@ pub fn quota_exhausted_before_transport_test() {
 pub fn settle_idempotent_and_conflict_test() {
   let h = setup()
   let _ = run_trial(h, "t-01")
-  let usage = only_usage("t-01")
+  let assert [usage, ..] = usages("t-01")
   let before = inspect.counts()
   let assert Ok(replayed) =
     inspect.settle_replay(usage.request_id, usage.cost_micro, usage.evidence)
   assert replayed.request_id == usage.request_id
   assert inspect.counts() == before
-  assert inspect.counts().ledger == 4
-  assert inspect.counts().usage == 1
+  assert inspect.counts().ledger == 8
+  assert inspect.counts().usage == 2
   let assert Error(types.Conflict) =
     inspect.settle_replay(
       usage.request_id,
@@ -306,12 +363,10 @@ pub fn transport_failure_provisional_test() {
   let _ = setup()
   let token = session()
   let assert Ok(admitted) = hub.admit(token, "t-1")
-  let input =
-    route.build_input("t-1", "atlas-a.json", "not-json", "atlas-b.json", "{}")
   let assert Error(types.Unavailable) =
-    gateway.complete(admitted.turn_token, "t-1", hub.model, input)
-  let usage = only_usage("t-1")
-  let reservation = only_reservation("t-1")
+    gateway.complete(admitted.turn_token, "t-1", hub.model, "{}")
+  let assert [usage] = usages("t-1")
+  let assert [reservation] = reservations("t-1")
   assert usage.status == "provisional"
   assert usage.provisional == True
   assert usage.cost_micro == reservation.maximum_micro
@@ -335,8 +390,13 @@ pub fn transport_failure_provisional_test() {
     db.fail(identity.new_id("ev"), "t-1", "transport_failed", 1)
   let assert Ok(state2) = db.trial_state("t-1")
   assert state2.state == "failed"
-  let provisional = only_usage("t-1")
-  assert provisional.status == "provisional"
+  let provisional = list.first(usages("t-1"))
+  case provisional {
+    Ok(usage_now) -> {
+      assert usage_now.status == "provisional"
+    }
+    Error(_) -> panic as "usage row missing"
+  }
   assert inspect.reconcile() == []
   assert audit_kinds("t-1") == ["trial.admitted", "usage", "error"]
 }
@@ -358,7 +418,7 @@ pub fn guard_blocks_leaks_and_faults_test() {
       types.ForbiddenMaterial,
       "forbidden_material",
       0,
-      7,
+      8,
     )
   let _ =
     fault_case(
@@ -367,7 +427,7 @@ pub fn guard_blocks_leaks_and_faults_test() {
       types.ForbiddenMaterial,
       "forbidden_material",
       1,
-      8,
+      9,
     )
   let _ =
     fault_case(
@@ -376,7 +436,7 @@ pub fn guard_blocks_leaks_and_faults_test() {
       types.InvalidCitation,
       "invalid_citation",
       0,
-      7,
+      8,
     )
 }
 
@@ -397,9 +457,10 @@ fn fault_case(
   assert state.failure == code
   assert inspect.counts().answers == 0
   assert draft_count(trial) == drafts
-  assert inspect.counts().usage == 1
-  assert only_usage(trial).cost_micro > 0
-  assert inspect.counts().ledger == 4
+  let usage_rows = usages(trial)
+  assert list.length(usage_rows) == 2
+  assert usage_cost(trial) > 0
+  assert inspect.counts().ledger == 8
   let kinds = audit_kinds(trial)
   assert list.length(kinds) == audit_len
   assert list.contains(kinds, "draft.saved") == { drafts == 1 }
@@ -449,7 +510,7 @@ pub fn audit_has_no_content_test() {
   list.each(inspect.audit_rows("t-01"), fn(row) {
     assert string.contains(row.payload_json, draft) == False
     assert string.contains(row.payload_json, answer) == False
-    assert string.length(row.payload_json) <= 400
+    assert string.length(row.payload_json) <= 600
     Nil
   })
 }
@@ -457,18 +518,20 @@ pub fn audit_has_no_content_test() {
 pub fn reserve_counter_accounting_test() {
   let h = setup()
   let _ = run_trial(h, "t-01")
-  let usage = only_usage("t-01")
-  let reservation = only_reservation("t-01")
+  let total_cost = usage_cost("t-01")
   let owner = budget("owner")
   let recsys = budget("recsys")
-  assert owner.settled == usage.cost_micro
-  assert recsys.settled == usage.cost_micro
+  assert owner.settled == total_cost
+  assert recsys.settled == total_cost
   assert owner.reserved == 0
   assert recsys.reserved == 0
   let assert Ok(hold) = inspect.hold_state("t-01")
   assert hold.drawn == 0
   assert hold.state == "closed"
-  assert reservation.state == "settled"
-  assert reservation.maximum_micro
-    == { reservation.input_bound + 1 } / 2 + 512 * 2
+  list.each(reservations("t-01"), fn(reservation) {
+    assert reservation.state == "settled"
+    assert reservation.maximum_micro
+      == { reservation.input_bound + 1 } / 2 + gateway.max_tokens * 2
+    Nil
+  })
 }
