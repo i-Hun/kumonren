@@ -31,6 +31,7 @@ fn failure_label(failure: runtime.Failure) -> String {
     runtime.Stale -> "stale"
     runtime.Conflict -> "conflict"
     runtime.Unavailable -> "unavailable"
+    runtime.Cancelled -> "cancelled"
   }
 }
 
@@ -1286,5 +1287,388 @@ pub fn refused_admissions_leave_queue_runs_charges_reservations_unchanged_test()
     steps: 6,
     active_slots: 0,
   ) = probe.counts()
+  runtime.stop(rt)
+}
+
+fn set_worker_env(
+  alice: runtime.Session,
+  team: runtime.Session,
+  key: String,
+  question: String,
+) -> Nil {
+  probe.put_env("HANDOFF_ALICE_TOKEN", runtime.session_token(alice))
+  probe.put_env("HANDOFF_TEAM_TOKEN", runtime.session_token(team))
+  probe.put_env("HANDOFF_KEY", key)
+  probe.put_env("HANDOFF_QUESTION", question)
+  Nil
+}
+
+fn migration_counts(
+  results: Int,
+  inbox: Int,
+  charges: Int,
+  steps: Int,
+) -> probe.Counts {
+  probe.Counts(
+    calls: 1,
+    cards: 1,
+    runs: 1,
+    reservations: 1,
+    queue: 1,
+    results: results,
+    inbox: inbox,
+    charges: charges,
+    steps: steps,
+    active_slots: 0,
+  )
+}
+
+fn frame_key(frame: exchange.SseFrame) -> String {
+  int.to_string(frame.seq) <> "|" <> frame.event <> "|" <> frame.data
+}
+
+fn event_key(event: exchange.TaskEvent) -> String {
+  int.to_string(event.seq) <> "|" <> event.kind <> "|" <> event.payload
+}
+
+fn sse_collect(
+  session: runtime.Session,
+  card: String,
+  cursor: Int,
+  limit: Int,
+  acc: List(String),
+  rounds: Int,
+) -> #(List(String), Int) {
+  case rounds > 200 {
+    True -> #(acc, rounds)
+    False -> {
+      let assert Ok(exchange.SsePage(next, frames)) =
+        exchange.stream_page(session, card, cursor, limit)
+      case frames {
+        [] -> #(acc, rounds)
+        _ -> {
+          // simulated reconnect: same cursor, same page must come back
+          let assert Ok(exchange.SsePage(next_again, again)) =
+            exchange.stream_page(session, card, cursor, limit)
+          assert again == frames
+          assert next_again == next
+          sse_collect(
+            session,
+            card,
+            next,
+            limit,
+            list.append(acc, list.map(frames, frame_key)),
+            rounds + 1,
+          )
+        }
+      }
+    }
+  }
+}
+
+pub fn crash_after_admission_sigkill_recovers_and_readmits_once_test() {
+  probe.reset()
+  let rt = runtime.start()
+  let alice = bind(rt, "alice", "analyst", "personal", 600)
+  let team = bind(rt, "team-beta", "review-agent", "team", 600)
+  set_worker_env(alice, team, "k4-admit", "sum 9 and 3")
+  let handle = probe.start_worker("ask_tokens", "after_admit")
+  let assert Ok(probe.Paused(point, os_pid)) = probe.wait_paused(handle, 30_000)
+  assert point == "after_admit"
+  let assert probe.Counts(
+    calls: 1,
+    cards: 1,
+    runs: 1,
+    reservations: 1,
+    queue: 1,
+    results: 0,
+    inbox: 0,
+    charges: 0,
+    steps: 0,
+    active_slots: 1,
+  ) = probe.counts()
+  let assert probe.AdmissionState(
+    call: "running",
+    run: "running",
+    reservation: "held",
+    queue: "queued",
+    card: "in_progress",
+    active_call_id: "k4-admit",
+  ) = probe.admission_state("k4-admit")
+  probe.kill9(handle, os_pid)
+  let assert probe.WorkerResult("ask_tokens", 137, _) =
+    probe.await_worker(handle)
+  probe.resume_after_restart()
+  let assert probe.AdmissionState(
+    call: "rolled_back",
+    run: "rolled_back",
+    reservation: "released",
+    queue: "cancelled",
+    card: "todo",
+    active_call_id: "",
+  ) = probe.admission_state("k4-admit")
+  let assert probe.Counts(
+    calls: 1,
+    cards: 1,
+    runs: 1,
+    reservations: 1,
+    queue: 1,
+    results: 0,
+    inbox: 0,
+    charges: 0,
+    steps: 0,
+    active_slots: 0,
+  ) = probe.counts()
+  let a = start(rt, alice, "analyst", "personal", "", [])
+  let b = start(rt, team, "review-agent", "team", "beta", ["alice"])
+  let assert Ok(runtime.Answer("12")) =
+    ask(a, alice, b, team, "sum 9 and 3", "k4-admit")
+  let assert probe.Counts(
+    calls: 1,
+    cards: 1,
+    runs: 1,
+    reservations: 1,
+    queue: 1,
+    results: 1,
+    inbox: 1,
+    charges: 1,
+    steps: 3,
+    active_slots: 0,
+  ) = probe.counts()
+  runtime.stop(rt)
+}
+
+pub fn crash_after_run_sigkill_rolls_back_and_retry_commits_once_test() {
+  probe.reset()
+  let rt = runtime.start()
+  let alice = bind(rt, "alice", "analyst", "personal", 600)
+  let team = bind(rt, "team-beta", "review-agent", "team", 600)
+  set_worker_env(alice, team, "k4-run", "sum 9 and 3")
+  let handle = probe.start_worker("ask_tokens", "after_run")
+  let assert Ok(probe.Paused(point, os_pid)) = probe.wait_paused(handle, 30_000)
+  assert point == "after_run"
+  let assert probe.Counts(
+    calls: 1,
+    cards: 1,
+    runs: 1,
+    reservations: 1,
+    queue: 1,
+    results: 0,
+    inbox: 0,
+    charges: 0,
+    steps: 3,
+    active_slots: 1,
+  ) = probe.counts()
+  probe.kill9(handle, os_pid)
+  let assert probe.WorkerResult("ask_tokens", 137, _) =
+    probe.await_worker(handle)
+  probe.resume_after_restart()
+  let assert probe.Counts(
+    calls: 1,
+    cards: 1,
+    runs: 1,
+    reservations: 1,
+    queue: 1,
+    results: 0,
+    inbox: 0,
+    charges: 0,
+    steps: 3,
+    active_slots: 0,
+  ) = probe.counts()
+  probe.put_env("HANDOFF_KEY", "k4-run")
+  let assert probe.WorkerResult("recover", 0, recover_output) =
+    probe.run_worker("recover")
+  assert string.contains(recover_output, "RECOVERED 0")
+  assert probe.counts() == migration_counts(0, 0, 0, 3)
+  let a = start(rt, alice, "analyst", "personal", "", [])
+  let b = start(rt, team, "review-agent", "team", "beta", ["alice"])
+  let assert Ok(runtime.Answer("12")) =
+    ask(a, alice, b, team, "sum 9 and 3", "k4-run")
+  assert probe.counts() == migration_counts(1, 1, 1, 3)
+  probe.put_env("HANDOFF_KEY", "")
+  runtime.stop(rt)
+}
+
+pub fn crash_after_commit_sigkill_lost_ack_recovers_single_delivery_test() {
+  probe.reset()
+  let rt = runtime.start()
+  let alice = bind(rt, "alice", "analyst", "personal", 600)
+  let team = bind(rt, "team-beta", "review-agent", "team", 600)
+  set_worker_env(alice, team, "k4-commit", "sum 9 and 3")
+  let handle = probe.start_worker("ask_tokens", "after_commit")
+  let assert Ok(probe.Paused(point, os_pid)) = probe.wait_paused(handle, 30_000)
+  assert point == "after_commit"
+  assert probe.counts() == migration_counts(1, 1, 1, 3)
+  let assert probe.DeliveryState(ack: False, delivered: False) =
+    probe.delivery_state("k4-commit")
+  probe.kill9(handle, os_pid)
+  let assert probe.WorkerResult("ask_tokens", 137, _) =
+    probe.await_worker(handle)
+  probe.put_env("HANDOFF_KEY", "k4-commit")
+  let assert probe.WorkerResult("recover", 0, first_output) =
+    probe.run_worker("recover")
+  assert string.contains(first_output, "RECOVERED 1")
+  assert string.contains(first_output, "A received: 12")
+  assert probe.counts() == migration_counts(1, 1, 1, 3)
+  let assert probe.DeliveryState(ack: True, delivered: True) =
+    probe.delivery_state("k4-commit")
+  let assert probe.WorkerResult("recover", 0, second_output) =
+    probe.run_worker("recover")
+  assert string.contains(second_output, "RECOVERED 0")
+  assert probe.counts() == migration_counts(1, 1, 1, 3)
+  let a = start(rt, alice, "analyst", "personal", "", [])
+  let b = start(rt, team, "review-agent", "team", "beta", ["alice"])
+  let assert Ok(runtime.Answer("12")) =
+    ask(a, alice, b, team, "sum 9 and 3", "k4-commit")
+  assert probe.counts() == migration_counts(1, 1, 1, 3)
+  probe.put_env("HANDOFF_KEY", "")
+  runtime.stop(rt)
+}
+
+pub fn stop_session_mid_run_cancels_without_partial_result_test() {
+  probe.reset()
+  let rt = runtime.start()
+  let alice = bind(rt, "alice", "analyst", "personal", 600)
+  let team = bind(rt, "team-beta", "review-agent", "team", 600)
+  set_worker_env(alice, team, "k4-stop-run", "sum 4 and 6")
+  let handle = probe.start_worker("ask_tokens", "after_run")
+  let assert Ok(probe.Paused(_, _os_pid)) = probe.wait_paused(handle, 30_000)
+  let assert Ok(Nil) = runtime.stop_session(alice)
+  probe.release(handle)
+  let assert probe.WorkerResult("ask_tokens", 0, output) =
+    probe.await_worker(handle)
+  assert string.contains(output, "ASK Error(cancelled)")
+  let assert probe.AdmissionState(
+    call: "cancelled",
+    run: "cancelled",
+    reservation: "released",
+    queue: "cancelled",
+    card: "todo",
+    active_call_id: "",
+  ) = probe.admission_state("k4-stop-run")
+  assert probe.counts() == migration_counts(0, 0, 0, 3)
+  let assert probe.DeliveryState(ack: False, delivered: False) =
+    probe.delivery_state("k4-stop-run")
+  let assert Error(runtime.Denied) =
+    runtime.start_agent(rt, alice, "analyst", "personal", "", [])
+  probe.put_env("HANDOFF_TOKEN", runtime.session_token(alice))
+  probe.put_env("HANDOFF_KEY", "k4-stop-run")
+  let assert probe.WorkerResult("deliver_token", 0, revoked_output) =
+    probe.run_worker("deliver_token")
+  assert string.contains(revoked_output, "START denied")
+  assert probe.counts() == migration_counts(0, 0, 0, 3)
+  let alice2 = bind(rt, "alice", "analyst", "personal", 600)
+  let a2 = start(rt, alice2, "analyst", "personal", "", [])
+  let b = start(rt, team, "review-agent", "team", "beta", ["alice"])
+  let assert Error(runtime.Cancelled) =
+    ask(a2, alice2, b, team, "sum 4 and 6", "k4-stop-run")
+  assert probe.counts() == migration_counts(0, 0, 0, 3)
+  let assert Ok(runtime.Answer("3")) =
+    ask(a2, alice2, b, team, "sum 1 and 2", "k4-next")
+  let assert probe.Counts(
+    calls: 2,
+    cards: 2,
+    runs: 2,
+    reservations: 2,
+    queue: 2,
+    results: 1,
+    inbox: 1,
+    charges: 1,
+    steps: 6,
+    active_slots: 0,
+  ) = probe.counts()
+  probe.put_env("HANDOFF_KEY", "")
+  runtime.stop(rt)
+}
+
+pub fn stop_session_after_commit_refuses_ack_and_second_delivery_test() {
+  probe.reset()
+  let rt = runtime.start()
+  let alice = bind(rt, "alice", "analyst", "personal", 600)
+  let team = bind(rt, "team-beta", "review-agent", "team", 600)
+  set_worker_env(alice, team, "k4-stop-commit", "sum 12, 7 and 3")
+  let handle = probe.start_worker("ask_tokens", "after_commit")
+  let assert Ok(probe.Paused(_, _os_pid)) = probe.wait_paused(handle, 30_000)
+  assert probe.counts() == migration_counts(1, 1, 1, 3)
+  let assert Ok(Nil) = runtime.stop_session(alice)
+  probe.release(handle)
+  let assert probe.WorkerResult("ask_tokens", 0, output) =
+    probe.await_worker(handle)
+  assert string.contains(output, "ASK Error(denied)")
+  assert probe.counts() == migration_counts(1, 1, 1, 3)
+  let assert probe.DeliveryState(ack: False, delivered: False) =
+    probe.delivery_state("k4-stop-commit")
+  let a = runtime.start_agent(rt, alice, "analyst", "personal", "", [])
+  assert a == Error(runtime.Denied)
+  probe.put_env("HANDOFF_TOKEN", runtime.session_token(alice))
+  probe.put_env("HANDOFF_KEY", "k4-stop-commit")
+  let assert probe.WorkerResult("deliver_token", 0, revoked_output) =
+    probe.run_worker("deliver_token")
+  assert string.contains(revoked_output, "START denied")
+  assert probe.counts() == migration_counts(1, 1, 1, 3)
+  let assert probe.DeliveryState(ack: False, delivered: False) =
+    probe.delivery_state("k4-stop-commit")
+  probe.put_env("HANDOFF_KEY", "")
+  runtime.stop(rt)
+}
+
+pub fn stop_session_with_dead_worker_recovers_orphan_as_cancelled_test() {
+  probe.reset()
+  let rt = runtime.start()
+  let alice = bind(rt, "alice", "analyst", "personal", 600)
+  let team = bind(rt, "team-beta", "review-agent", "team", 600)
+  set_worker_env(alice, team, "k4-stop-dead", "sum 2 and 3")
+  let handle = probe.start_worker("ask_tokens", "after_run")
+  let assert Ok(probe.Paused(_, os_pid)) = probe.wait_paused(handle, 30_000)
+  let assert Ok(Nil) = runtime.stop_session(alice)
+  probe.kill9(handle, os_pid)
+  let assert probe.WorkerResult("ask_tokens", 137, _) =
+    probe.await_worker(handle)
+  probe.resume_after_restart()
+  let assert probe.AdmissionState(
+    call: "cancelled",
+    run: "cancelled",
+    reservation: "released",
+    queue: "cancelled",
+    card: "todo",
+    active_call_id: "",
+  ) = probe.admission_state("k4-stop-dead")
+  assert probe.counts() == migration_counts(0, 0, 0, 3)
+  let assert probe.DeliveryState(ack: False, delivered: False) =
+    probe.delivery_state("k4-stop-dead")
+  let alice2 = bind(rt, "alice", "analyst", "personal", 600)
+  let a2 = start(rt, alice2, "analyst", "personal", "", [])
+  let b = start(rt, team, "review-agent", "team", "beta", ["alice"])
+  let assert Error(runtime.Cancelled) =
+    ask(a2, alice2, b, team, "sum 2 and 3", "k4-stop-dead")
+  assert probe.counts() == migration_counts(0, 0, 0, 3)
+  probe.put_env("HANDOFF_KEY", "")
+  runtime.stop(rt)
+}
+
+pub fn cursor_sse_interruption_has_no_duplicates_and_no_gaps_test() {
+  probe.reset()
+  let rt = runtime.start()
+  let alice = bind(rt, "alice", "analyst", "personal", 600)
+  let team = bind(rt, "team-beta", "review-agent", "team", 600)
+  let a = start(rt, alice, "analyst", "personal", "", [])
+  let b = start(rt, team, "review-agent", "team", "beta", ["alice"])
+  probe.create_card("card-k4-sse", "k4-sse", "sum 12, 7 and 3", "", [])
+  let assert Ok(runtime.Answer("22")) =
+    ask(a, alice, b, team, "sum 12, 7 and 3", "k4-sse")
+  let assert Ok(exchange.EventPage(next_seq, expected_events)) =
+    exchange.events_view(team, "card-k4-sse", 0)
+  assert next_seq > 0
+  let expected =
+    list.sort(list.map(expected_events, event_key), by: string.compare)
+  assert expected != []
+  let assert Ok(exchange.SsePage(full_cursor, full_frames)) =
+    exchange.stream_page(team, "card-k4-sse", 0, 50)
+  assert full_cursor == next_seq
+  assert list.sort(list.map(full_frames, frame_key), by: string.compare)
+    == expected
+  let #(keys, rounds) = sse_collect(team, "card-k4-sse", 0, 2, [], 0)
+  assert rounds > 1
+  assert list.sort(keys, by: string.compare) == expected
   runtime.stop(rt)
 }

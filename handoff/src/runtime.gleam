@@ -11,6 +11,7 @@ pub type Failure {
   Stale
   Conflict
   Unavailable
+  Cancelled
 }
 
 pub type Answer {
@@ -48,3 +49,6 @@ pub fn session_from_token(token: String) -> Session
 
 @external(erlang, "runtime_ffi", "stop")
 pub fn stop(runtime: Runtime) -> Nil
+
+@external(erlang, "runtime_ffi", "stop_session")
+pub fn stop_session(session: Session) -> Result(Nil, Failure)

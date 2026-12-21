@@ -3,7 +3,7 @@
 -export([start/0, ask/5, private_steps/3, receive_delivery/3,
          review_read/2, change_reviewer/4, resubmit/4, accept_review/3,
          list_view/1, counts_view/1, events_view/3, stream_view/3,
-         card_view/2, range_view/4, stop/1, agent_info/2]).
+         stream_page/4, card_view/2, range_view/4, stop/1, agent_info/2]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 start() -> gen_server:start(?MODULE, [], []).
@@ -37,9 +37,10 @@ receive_delivery(Agent, Session, CallId) ->
     try
         Info = agent_ffi:info(Agent),
         case authorize(Info, Session) of
-            {ok, _} ->
+            {ok, SessionInfo} ->
                 case db_ffi:receive_delivery(CallId, maps:get(principal, Info),
-                                             maps:get(id, Info)) of
+                                             maps:get(id, Info),
+                                             maps:get(session_id, SessionInfo)) of
                     {ok, Answer} -> {ok, {answer, Answer}};
                     {error, _} = Error -> normalize_error(Error);
                     _ -> {error, unavailable}
@@ -108,6 +109,9 @@ events_view(Session, CardId, AfterSeq) ->
 
 stream_view(Session, CardId, Cursor) ->
     view_call(Session, fun(User) -> db_ffi:stream_view(User, CardId, Cursor) end).
+
+stream_page(Session, CardId, Cursor, Limit) ->
+    view_call(Session, fun(User) -> db_ffi:stream_page(User, CardId, Cursor, Limit) end).
 
 card_view(Session, CardId) ->
     view_call(Session, fun(User) -> db_ffi:card_view(User, CardId) end).
@@ -223,7 +227,9 @@ do_ask(Caller, CallerSession, Target, TargetSession,
                         false -> {error, denied};
                         true -> admit_and_run(Target, CallerId, TargetId,
                                               CUser, TargetPrincipal, Question,
-                                              Key)
+                                              Key,
+                                              maps:get(session_id, SessionCaller),
+                                              maps:get(session_id, SessionTarget))
                     end
             end;
         _ -> {error, denied}
@@ -231,23 +237,28 @@ do_ask(Caller, CallerSession, Target, TargetSession,
 do_ask(_, _, _, _, _) ->
     {error, denied}.
 
-admit_and_run(Target, CallerId, TargetId, CUser, TUser, Question, Key) ->
-    case db_ffi:admit_call(Key, CallerId, TargetId, CUser, TUser, Question,
-                           CUser, <<"synthetic">>, 1) of
+admit_and_run(Target, CallerId, TargetId, CUser, TUser, Question, Key,
+              CallerSessionId, TargetSessionId) ->
+    case db_ffi:admit_call_session(Key, CallerId, TargetId, CUser, TUser, Question,
+                                   CUser, <<"synthetic">>, 1, CallerSessionId) of
         {ok, RunId} ->
             case os:getenv("HANDOFF_CRASH_AFTER_ADMIT") of
                 "1" -> erlang:halt(71);
                 _ -> ok
             end,
+            process_ffi:point(<<"after_admit">>),
             Call = #{call_id => Key, run_id => RunId,
                      card_id => <<"card-", Key/binary>>,
-                     question => Question, principal => CUser},
+                     question => Question, principal => CUser,
+                     sessions => [CallerSessionId, TargetSessionId]},
             case agent_ffi:execute(Target, Call) of
                 {ok, Answer} ->
-                    case db_ffi:receive_delivery(Key, CUser, CallerId) of
+                    case db_ffi:receive_delivery(Key, CUser, CallerId,
+                                                 CallerSessionId) of
                         {ok, _} -> {ok, {answer, Answer}};
                         %% Explicit idempotent replay reads the cached response.
                         {error, none} -> {ok, {answer, Answer}};
+                        {error, Reason} -> normalize_error({error, Reason});
                         _ -> {error, unavailable}
                     end;
                 {error, Reason} -> normalize_error({error, Reason})
@@ -255,6 +266,7 @@ admit_and_run(Target, CallerId, TargetId, CUser, TUser, Question, Key) ->
         {error, Reason} -> normalize_error({error, Reason})
     end.
 
+failure(cancelled) -> cancelled;
 failure(denied) -> denied;
 failure(busy) -> busy;
 failure(blocked) -> blocked;

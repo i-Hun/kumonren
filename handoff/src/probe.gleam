@@ -137,3 +137,45 @@ pub fn put_env(name: String, value: String) -> Nil
 
 @external(erlang, "process_ffi", "run_worker")
 pub fn run_worker(mode: String) -> WorkerResult
+
+pub type Paused {
+  Paused(point: String, os_pid: String)
+}
+
+pub type WorkerHandle
+
+pub type DeliveryState {
+  DeliveryState(ack: Bool, delivered: Bool)
+}
+
+@external(erlang, "process_ffi", "start_worker")
+pub fn start_worker(mode: String, point: String) -> WorkerHandle
+
+@external(erlang, "process_ffi", "wait_paused")
+pub fn wait_paused(
+  handle: WorkerHandle,
+  timeout_ms: Int,
+) -> Result(Paused, String)
+
+@external(erlang, "process_ffi", "kill9")
+pub fn kill9(handle: WorkerHandle, os_pid: String) -> Nil
+
+@external(erlang, "process_ffi", "release")
+pub fn release(handle: WorkerHandle) -> Nil
+
+@external(erlang, "process_ffi", "await_worker")
+pub fn await_worker(handle: WorkerHandle) -> WorkerResult
+
+@external(erlang, "db_ffi", "delivery_state")
+pub fn delivery_state(call_id: String) -> DeliveryState
+
+@external(erlang, "db_ffi", "recover_orphans")
+fn recover_orphans() -> List(String)
+
+/// A new worker process starts: runtime.start() runs orphan recovery before
+/// serving; the parent VM may still hold an older runtime, so call the same
+/// recovery step directly in the database.
+pub fn resume_after_restart() -> Nil {
+  let _ = recover_orphans()
+  Nil
+}

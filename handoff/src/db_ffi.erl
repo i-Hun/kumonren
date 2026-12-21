@@ -1,9 +1,13 @@
 -module(db_ffi).
--export([reset/0, counts/0, admit_call/9, prepare_steps/4, execute_steps/4,
-         commit_call/4, existing_answer/1, private_steps/3, race_claims/5, public_race/4,
+-export([reset/0, counts/0, admit_call/9, admit_call_session/10,
+         prepare_steps/4, execute_steps/4,
+         commit_call/4, commit_call/5, existing_answer/1, private_steps/3,
+         race_claims/5, public_race/4,
          claim_once/2, complete_claim/1, create_card/5, set_card_done/1,
          review_read/2, change_reviewer/4, resubmit/4, accept_review/3,
-         receive_delivery/3, valid_field/1,
+         receive_delivery/3, receive_delivery/4, valid_field/1,
+         revoke_session/1, stop_call/1, delivery_state/1,
+         stream_page/4,
          ensure_secret/0, secret/0, secret_length/0, session_count/0,
          binding_allowed/3, create_session/5, set_session_signature/2,
          session_lookup/1,
@@ -314,10 +318,15 @@ session_lookup(Id) ->
 
 admit_call(CallId, Caller, Target, Principal, PlannerOwner, Question, Payer, Model, Maximum) ->
     admit_mode(normal, CallId, Caller, Target, Principal, PlannerOwner,
-               Question, Payer, Model, Maximum, self()).
+               Question, Payer, Model, Maximum, self(), <<>>).
+
+admit_call_session(CallId, Caller, Target, Principal, PlannerOwner, Question,
+                   Payer, Model, Maximum, SessionId) ->
+    admit_mode(normal, CallId, Caller, Target, Principal, PlannerOwner,
+               Question, Payer, Model, Maximum, self(), SessionId).
 
 admit_mode(Mode, CallId, Caller, Target, Principal, PlannerOwner,
-           Question, Payer, Model, Maximum, Parent) ->
+           Question, Payer, Model, Maximum, Parent, SessionId) ->
     with_db(fun(P) ->
         tx(P, fun(T) ->
             {ok, _} = exec(T, "SELECT pg_advisory_xact_lock(hashtext($1));",
@@ -325,9 +334,11 @@ admit_mode(Mode, CallId, Caller, Target, Principal, PlannerOwner,
             case existing_call(T, CallId, Caller, Principal, PlannerOwner,
                                Question, Target) of
                 {ok, RunId} -> {ok, RunId};
+                {readmit, RunId, CardId} ->
+                    readmit_call(T, CallId, RunId, CardId, Target);
                 replay -> admit_new(T, Mode, CallId, Caller, Target, Principal,
                                     PlannerOwner, Question, Payer, Model,
-                                    Maximum, Parent);
+                                    Maximum, Parent, SessionId);
                 Error -> Error
             end
         end)
@@ -335,26 +346,68 @@ admit_mode(Mode, CallId, Caller, Target, Principal, PlannerOwner,
 
 existing_call(P, CallId, Caller, Principal, PlannerOwner, Question, Target) ->
     Sql = "SELECT coalesce(c.run_id,''), c.caller_agent, c.principal, "
-          "c.question, c.target_agent, coalesce(k.planner_owner,'') "
+          "c.question, c.target_agent, coalesce(k.planner_owner,''), "
+          "c.state, coalesce(c.card_id,'') "
           "FROM calls c LEFT JOIN cards k ON k.card_id=c.card_id "
           "WHERE c.call_id=$1;",
     case row(P, Sql, [hp(CallId)]) of
         {ok, [RunId, SavedCaller, SavedPrincipal, SavedQuestion, SavedTarget,
-              SavedOwner]} ->
+              SavedOwner, State, CardId]} ->
             Saved = {SavedCaller, SavedPrincipal, SavedQuestion, SavedTarget,
                      SavedOwner},
             Expected = {Caller, Principal, Question, Target, PlannerOwner},
             case Saved =:= Expected of
-                true when RunId =/= <<>> -> {ok, RunId};
-                true -> replay;
+                true ->
+                    case {RunId, State} of
+                        {<<>>, _} -> replay;
+                        {_, <<"rolled_back">>} -> {readmit, RunId, CardId};
+                        {_, <<"cancelled">>} -> {error, cancelled};
+                        {_, _} -> {ok, RunId}
+                    end;
                 false -> {error, conflict}
             end;
         {error, none} -> replay;
         Error -> Error
     end.
 
+%% A rolled-back call retried with the same key re-acquires its reservation,
+%% run and queue rows; nothing new is inserted for the call.
+readmit_call(P, CallId, RunId, CardId, Target) ->
+    Lock = "SELECT coalesce(active_call_id,'') FROM slots WHERE agent_id=$1 FOR UPDATE;",
+    case scalar(P, Lock, [hp(Target)]) of
+        {ok, <<>>} ->
+            case blockers(P, CardId) of
+                {ok, 0} ->
+                    {ok, _} = exec(P, "UPDATE calls SET state='running', ack=false "
+                                      "WHERE call_id=$1 AND state='rolled_back';",
+                                   [hp(CallId)]),
+                    {ok, _} = exec(P, "UPDATE runs SET state='running' "
+                                      "WHERE run_id=$1 AND state='rolled_back';",
+                                   [hp(RunId)]),
+                    {ok, _} = exec(P, "UPDATE reservations SET state='held' "
+                                      "WHERE run_id=$1 AND state='released';",
+                                   [hp(RunId)]),
+                    {ok, _} = exec(P, "UPDATE queue SET state='queued' "
+                                      "WHERE run_id=$1 AND state='cancelled';",
+                                   [hp(RunId)]),
+                    {ok, _} = exec(P, "UPDATE slots SET active_call_id=$1, "
+                                      "version=version+1 WHERE agent_id=$2;",
+                                   [hp(CallId), hp(Target)]),
+                    {ok, _} = exec(P, "UPDATE cards SET state='in_progress', "
+                                      "current_run_id=$1, version=version+1 "
+                                      "WHERE card_id=$2 AND state='todo';",
+                                   [hp(RunId), hp(CardId)]),
+                    {ok, RunId};
+                {ok, _} -> {error, blocked};
+                {error, _} -> {error, blocked}
+            end;
+        {ok, _} -> {error, busy};
+        {error, none} -> {error, denied};
+        Error -> Error
+    end.
+
 admit_new(P, Mode, CallId, Caller, Target, Principal, PlannerOwner,
-          Question, Payer, Model, Maximum, Parent) ->
+          Question, Payer, Model, Maximum, Parent, SessionId) ->
     CardId = <<"card-", CallId/binary>>,
     Lock = "SELECT coalesce(active_call_id,'') FROM slots WHERE agent_id=$1 FOR UPDATE;",
     case scalar(P, Lock, [hp(Target)]) of
@@ -365,7 +418,7 @@ admit_new(P, Mode, CallId, Caller, Target, Principal, PlannerOwner,
                         ok -> admit_inserts(P, Mode, CallId, CardId, Caller,
                                             Target, Principal, PlannerOwner,
                                             Question, Payer, Model, Maximum,
-                                            Parent);
+                                            Parent, SessionId);
                         Error -> Error
                     end;
                 {ok, _} -> {error, blocked};
@@ -386,7 +439,7 @@ blockers(P, CardId) ->
     end.
 
 admit_inserts(P, Mode, CallId, CardId, Caller, Target, Principal, PlannerOwner,
-              Question, Payer, Model, Maximum, Parent) ->
+              Question, Payer, Model, Maximum, Parent, SessionId) ->
     try
     RunId = <<"run-", CallId/binary>>,
     ReservationId = <<"res-", CallId/binary>>,
@@ -398,10 +451,11 @@ admit_inserts(P, Mode, CallId, CardId, Caller, Target, Principal, PlannerOwner,
         {error, StopReason} -> throw({stop, StopReason})
     end,
     CallSql = "INSERT INTO calls(call_id,chain_id,caller_agent,target_agent,"
-              "principal,question,state,card_id) "
-              "VALUES($1,$2,$3,$4,$5,$6,'running',$7);",
+              "principal,question,state,card_id,caller_session) "
+              "VALUES($1,$2,$3,$4,$5,$6,'running',$7,$8);",
     {ok, _} = exec(P, CallSql, [hp(CallId), hp(ChainId), hp(Caller), hp(Target),
-                                hp(Principal), hp(Question), hp(CardId)]),
+                                hp(Principal), hp(Question), hp(CardId),
+                                hp(SessionId)]),
     RunSql = "INSERT INTO runs(run_id,card_id,call_id,agent_id,principal,payer,"
              "model,maximum,state,intent_id) "
              "VALUES($1,$2,$3,$4,$5,$6,$7,$8,'running',$9);",
@@ -493,7 +547,7 @@ race_claims(FirstCall, FirstQuestion, SecondCall, SecondQuestion, Mode) ->
     spawn(fun() ->
         Parent ! {first, admit_mode(hold, FirstCall, <<"analyst">>, <<"review-agent">>,
             <<"alice">>, <<"team-beta">>, FirstQuestion, <<"alice">>,
-            <<"synthetic">>, 1, Parent)}
+            <<"synthetic">>, 1, Parent, <<>>)}
     end),
     FirstPid = receive {held, Pid} -> Pid after 5000 -> error(no_hold) end,
     spawn(fun() ->
@@ -670,22 +724,31 @@ existing_answer(CallId) ->
     end).
 
 commit_call(CallId, Answer, Digest, Amount) ->
+    commit_call(CallId, Answer, Digest, Amount, []).
+
+commit_call(CallId, Answer, Digest, Amount, Sessions) ->
     with_db(fun(P) ->
         tx(P, fun(T) ->
             Lock = "SELECT coalesce(run_id,''), card_id, state FROM calls "
                    "WHERE call_id=$1 FOR UPDATE;",
             case row(T, Lock, [hp(CallId)]) of
-                {ok, [RunId, CardId, _State]} ->
-                    case row(T, "SELECT digest, payload FROM results WHERE call_id=$1;",
-                             [hp(CallId)]) of
-                        {ok, [SavedDigest, SavedAnswer]} ->
-                            case SavedDigest =:= Digest of
-                                true -> {ok, SavedAnswer};
-                                false -> {error, conflict}
+                {ok, [RunId, CardId, State]} ->
+                    case {session_fence(T, Sessions), State} of
+                        {revoked, _} -> {error, cancelled};
+                        {ok, <<"cancelled">>} -> {error, cancelled};
+                        {ok, <<"running">>} ->
+                            case row(T, "SELECT digest, payload FROM results WHERE call_id=$1;",
+                                     [hp(CallId)]) of
+                                {ok, [SavedDigest, SavedAnswer]} ->
+                                    case SavedDigest =:= Digest of
+                                        true -> {ok, SavedAnswer};
+                                        false -> {error, conflict}
+                                    end;
+                                {error, none} -> insert_outcome(T, CallId, RunId, CardId,
+                                                                 Answer, Digest, Amount);
+                                Error -> Error
                             end;
-                        {error, none} -> insert_outcome(T, CallId, RunId, CardId,
-                                                         Answer, Digest, Amount);
-                        Error -> Error
+                        {ok, _} -> {error, conflict}
                     end;
                 {error, none} -> {error, denied};
                 Error -> Error
@@ -870,6 +933,10 @@ events_view(User, CardId, AfterSeq) ->
     end).
 
 stream_view(User, CardId, Cursor) ->
+    stream_page(User, CardId, Cursor, 50).
+
+stream_page(User, CardId, Cursor, Limit) ->
+    Clamped = max(1, min(50, Limit)),
     with_db(fun(P) ->
         case card_access(P, CardId, User) of
             {ok, Access} ->
@@ -879,8 +946,9 @@ stream_view(User, CardId, Cursor) ->
                 end,
                 Sql = "SELECT seq, kind, payload FROM task_events "
                       "WHERE card_id=$1 AND seq > $2" ++ Filter ++
-                      " ORDER BY seq LIMIT 50;",
-                case exec(P, Sql, [hp(CardId), integer_to_list(Cursor)]) of
+                      " ORDER BY seq LIMIT $3;",
+                case exec(P, Sql, [hp(CardId), integer_to_list(Cursor),
+                                   integer_to_list(Clamped)]) of
                     {ok, Rows} ->
                         Frames = [{sse_frame, binary_to_integer(Seq), Kind, Payload}
                                   || [Seq, Kind, Payload] <- Rows],
@@ -1101,24 +1169,111 @@ accept_review(ReviewId, Principal, ExpectedVersion) ->
     end.
 
 receive_delivery(CallId, Principal, AgentId) ->
+    receive_delivery(CallId, Principal, AgentId, <<>>).
+
+receive_delivery(CallId, Principal, AgentId, SessionId) ->
     with_db(fun(P) ->
         tx(P, fun(T) ->
-            Sql = "SELECT payload FROM inbox WHERE call_id=$1 AND principal=$2 "
-                  "AND agent_id=$3 AND delivered_at IS NULL FOR UPDATE;",
-            case row(T, Sql, [hp(CallId), hp(Principal), hp(AgentId)]) of
-                {ok, [Payload]} ->
-                    {ok, _} = exec(T,
-                        "UPDATE inbox SET delivered_at=now() WHERE call_id=$1 "
-                        "AND principal=$2 AND agent_id=$3;",
-                        [hp(CallId), hp(Principal), hp(AgentId)]),
-                    {ok, _} = exec(T,
-                        "UPDATE calls SET ack=true WHERE call_id=$1;",
-                        [hp(CallId)]),
-                    {ok, Payload};
-                {error, none} -> {error, none};
+            case session_fence(T, SessionId) of
+                revoked -> {error, denied};
+                ok ->
+                    Sql = "SELECT payload FROM inbox WHERE call_id=$1 AND principal=$2 "
+                          "AND agent_id=$3 AND delivered_at IS NULL FOR UPDATE;",
+                    case row(T, Sql, [hp(CallId), hp(Principal), hp(AgentId)]) of
+                        {ok, [Payload]} ->
+                            {ok, _} = exec(T,
+                                "UPDATE inbox SET delivered_at=now() WHERE call_id=$1 "
+                                "AND principal=$2 AND agent_id=$3;",
+                                [hp(CallId), hp(Principal), hp(AgentId)]),
+                            {ok, _} = exec(T,
+                                "UPDATE calls SET ack=true WHERE call_id=$1;",
+                                [hp(CallId)]),
+                            {ok, Payload};
+                        {error, none} -> {error, none};
+                        Error -> Error
+                    end
+            end
+        end)
+    end).
+
+session_fence(_P, []) -> ok;
+session_fence(P, Sessions) when is_binary(Sessions) ->
+    session_fence(P, [Sessions]);
+session_fence(P, Sessions) ->
+    case lists:all(fun(Sid) -> session_live(P, Sid) end, Sessions) of
+        true -> ok;
+        false -> revoked
+    end.
+
+session_live(_P, <<>>) -> true;
+session_live(P, Sid) ->
+    one(P, "SELECT 1 FROM sessions WHERE session_id=$1 "
+           "AND revoked_at IS NULL AND expires_at > now();", [hp(Sid)]).
+
+session_revoked(P, Sid) ->
+    not session_live(P, Sid).
+
+revoke_session(SessionId) ->
+    with_db(fun(P) ->
+        case exec(P, "UPDATE sessions SET revoked_at=now() "
+                     "WHERE session_id=$1 AND revoked_at IS NULL "
+                     "RETURNING session_id;", [hp(SessionId)]) of
+            {ok, [_ | _]} -> {ok, revoked};
+            {ok, []} -> {error, none};
+            Error -> Error
+        end
+    end).
+
+stop_call(CallId) ->
+    _ = with_db(fun(P) ->
+        tx(P, fun(T) ->
+            Lock = "SELECT coalesce(run_id,''), coalesce(card_id,''), state "
+                   "FROM calls WHERE call_id=$1 FOR UPDATE;",
+            case row(T, Lock, [hp(CallId)]) of
+                {ok, [RunId, CardId, <<"running">>]} ->
+                    cancel_call(T, CallId, RunId, CardId);
+                {ok, [_, _, State]} -> {ok, State};
+                {error, none} -> {error, denied};
                 Error -> Error
             end
         end)
+    end),
+    nil.
+
+cancel_call(T, CallId, RunId, CardId) ->
+    case RunId of
+        <<>> -> ok;
+        _ ->
+            {ok, _} = exec(T, "UPDATE runs SET state='cancelled' "
+                              "WHERE run_id=$1 AND state='running';", [hp(RunId)]),
+            {ok, _} = exec(T, "UPDATE reservations SET state='released' "
+                              "WHERE run_id=$1 AND state='held';", [hp(RunId)]),
+            {ok, _} = exec(T, "UPDATE queue SET state='cancelled' "
+                              "WHERE run_id=$1 AND state='queued';", [hp(RunId)])
+    end,
+    {ok, _} = exec(T, "UPDATE calls SET state='cancelled' "
+                      "WHERE call_id=$1 AND state='running';", [hp(CallId)]),
+    {ok, _} = exec(T, "UPDATE slots SET active_call_id=NULL, version=version+1 "
+                      "WHERE active_call_id=$1;", [hp(CallId)]),
+    case CardId of
+        <<>> -> ok;
+        _ ->
+            {ok, _} = exec(T, "UPDATE cards SET state='todo', current_run_id=NULL "
+                              "WHERE card_id=$1 AND state='in_progress';", [hp(CardId)]),
+            record_shared(T, CardId, <<"call.cancelled">>, CallId)
+    end,
+    {ok, cancelled}.
+
+delivery_state(CallId) ->
+    with_db(fun(P) ->
+        Sql = "SELECT (SELECT ack FROM calls WHERE call_id=$1), "
+              "coalesce((SELECT delivered_at IS NOT NULL FROM inbox "
+              "WHERE call_id=$1 LIMIT 1), false);",
+        case row(P, Sql, [hp(CallId)]) of
+            {ok, [Ack, Delivered]} ->
+                {delivery_state, Ack =:= <<"t">>, Delivered =:= <<"t">>};
+            _ -> {delivery_state, false, false}
+        end
     end).
 
 admit_gate(CallId) ->
@@ -1196,7 +1351,8 @@ recover_orphans() ->
     with_db(fun(P) ->
         tx(P, fun(T) ->
             Sql = "SELECT s.agent_id, s.active_call_id, coalesce(c.run_id,''), "
-                  "coalesce(c.card_id,'') FROM slots s "
+                  "coalesce(c.card_id,''), coalesce(c.caller_session,'') "
+                  "FROM slots s "
                   "JOIN calls c ON c.call_id=s.active_call_id "
                   "WHERE s.active_call_id IS NOT NULL AND c.state='running' "
                   "FOR UPDATE OF s;",
@@ -1212,31 +1368,43 @@ recover_orphans() ->
         end)
     end).
 
-recover_orphan_row(T, [AgentId, CallId, RunId, CardId], Acc) ->
-    case RunId of
-        <<>> -> ok;
-        _ ->
-            {ok, _} = exec(T, "UPDATE runs SET state='rolled_back' "
-                              "WHERE run_id=$1 AND state='running';", [hp(RunId)]),
-            {ok, _} = exec(T, "UPDATE reservations SET state='released' "
-                              "WHERE run_id=$1 AND state='held';", [hp(RunId)]),
-            {ok, _} = exec(T, "UPDATE queue SET state='cancelled' "
-                              "WHERE run_id=$1 AND state='queued';", [hp(RunId)])
-    end,
-    {ok, _} = exec(T, "UPDATE calls SET state='rolled_back' "
-                      "WHERE call_id=$1 AND state='running';", [hp(CallId)]),
-    {ok, _} = exec(T, "UPDATE slots SET active_call_id=NULL, version=version+1 "
-                      "WHERE agent_id=$1 AND active_call_id=$2;",
-                   [hp(AgentId), hp(CallId)]),
-    case CardId of
-        <<>> -> ok;
-        _ ->
-            {ok, _} = exec(T, "UPDATE cards SET state='todo', current_run_id=NULL "
-                              "WHERE card_id=$1 AND state='in_progress';",
-                           [hp(CardId)]),
-            record_shared(T, CardId, <<"call.rolled_back">>, CallId)
-    end,
-    [CallId | Acc].
+recover_orphan_row(T, [AgentId, CallId, RunId, CardId, SessionId], Acc) ->
+    case session_revoked(T, SessionId) of
+        true ->
+            %% The caller's session was stopped while the worker owned the slot:
+            %% the orphan can never commit, it is cancelled, not rolled back.
+            {ok, _} = cancel_call(T, CallId, RunId, CardId),
+            [CallId | Acc];
+        false ->
+            case RunId of
+                <<>> -> ok;
+                _ ->
+                    {ok, _} = exec(T, "UPDATE runs SET state='rolled_back' "
+                                      "WHERE run_id=$1 AND state='running';",
+                                   [hp(RunId)]),
+                    {ok, _} = exec(T, "UPDATE reservations SET state='released' "
+                                      "WHERE run_id=$1 AND state='held';",
+                                   [hp(RunId)]),
+                    {ok, _} = exec(T, "UPDATE queue SET state='cancelled' "
+                                      "WHERE run_id=$1 AND state='queued';",
+                                   [hp(RunId)])
+            end,
+            {ok, _} = exec(T, "UPDATE calls SET state='rolled_back' "
+                              "WHERE call_id=$1 AND state='running';",
+                           [hp(CallId)]),
+            {ok, _} = exec(T, "UPDATE slots SET active_call_id=NULL, version=version+1 "
+                              "WHERE agent_id=$1 AND active_call_id=$2;",
+                           [hp(AgentId), hp(CallId)]),
+            case CardId of
+                <<>> -> ok;
+                _ ->
+                    {ok, _} = exec(T, "UPDATE cards SET state='todo', current_run_id=NULL "
+                                      "WHERE card_id=$1 AND state='in_progress';",
+                                   [hp(CardId)]),
+                    record_shared(T, CardId, <<"call.rolled_back">>, CallId)
+            end,
+            [CallId | Acc]
+    end.
 
 simultaneous_asks(A, SA, B, SB, Q1, K1, Q2, K2) ->
     Gate = filename:join("/tmp", "handoff-gate-" ++ os:getpid()
