@@ -1,45 +1,16 @@
 # ADR-0017: Agent exchange and separate Planner as a hub module
 
-Status: proposed (20 December 2026). Comparison: [references.md](../references.md#2-agent-platforms-registries-and-building-blocks).
+Status: proposed 2026-12-20. Comparison: [references.md](../references.md).
 
 ## Context
-The project owner wants a team and process level that puts people and agents
-of any kind on one board: tasks, assignment, statuses, review, responsibility,
-like Multica. Multica v0.17.0 (Go, Next.js, PostgreSQL) has issues whose
-assignee is a member, an agent or a squad, runs, review, autopilots, skills and
-an MCP server. Its licence is Apache-2.0 with extra conditions: no hosting for
-third parties and no embedding in a distributed product without a commercial
-licence, the Multica name and logo must stay in any derived UI, and the terms
-may tighten in later versions. It signs in by e-mail code or Google only (no
-OIDC), sends daily telemetry by default, and runs agents as unsandboxed CLI
-processes on connected machines.
+People and agents need one board with tasks, assignment, review and responsibility, like Multica, whose licence (Apache-2.0 plus conditions on hosting, embedding and branding) cannot be passed on.
 
 ## Decision
-- A **task module in the hub**, Apache-2.0, ideas from Multica, no code or UI
-  from it. Place: between the control plane and execution; it uses the hub's
-  identity, `Authorizer`, audit, queue and scheduler, and a task links to agent
-  turns and compute jobs.
-- [§7.6–7.7](../spec/07-team-agents-and-tasks.md#76-task-workspace-board) own the schema,
-  assignment, launch, submission and review transitions. A addresses B; B clarifies in-thread,
-  plans privately in [Planner](../spec/19-workspace.md) and returns only the permitted result
-  to A. Humans can participate or submit without running an agent. Only the personal agent's
-  owner can accept its assignment. Neither assignment nor acceptance launches work. This is not
-  [synchronous delegation](0023-synchronous-delegation-v1.md) or a Planner replica.
-- Agents use the board through a hub MCP server (`tasks`), people through the
-  web UI and messengers.
-- Later (v1.5): an MCP adapter with an external tracker reference for companies that keep Jira,
-  GitLab issues or Plane. No mirroring in v1.
-
-## Rejected
-- Multica bundled in the Kumoren chart: its conditions would pass to every
-  Kumoren user (a service provider running Kumoren for clients would need
-  Multica's permission), plus a second user store without OIDC and default
-  telemetry. A customer may still run Multica for itself next to Kumoren.
-- Fork of Multica: inherits the same conditions; Go and Next.js beside Gleam.
-- Only an external tracker: approvals, agent checkpoints and the
-  `Authorizer` would live outside the platform.
-- [Orca](https://orca.dev/): rejected only for the Team board; primary UX reference for [Kumoren Workspace](../spec/19-workspace.md).
+- A **task module in the hub**, Apache-2.0, on hub identity, `Authorizer`, audit, queue, scheduler. Multica is an idea only: no code, UI resource or asset copied ([§3.5](../spec/03-components.md#35-licence-policy-and-supply-chain)).
+- [§7.6](../spec/07-team-agents-and-tasks.md#76-task-workspace-board) owns schema and transitions. A addresses B; B plans privately in [Planner](../spec/19-workspace.md), returns only the permitted result. Humans may submit without an agent. Only a personal agent's owner accepts its assignment; neither assignment nor acceptance launches work. Not [synchronous delegation](0023-synchronous-delegation-v1.md), not a Planner replica.
+- Agents: `tasks` MCP server; people: web UI and messengers.
+- External trackers via MCP adapter in v1.5; no mirroring in v1.
 
 ## Consequences
-- Board and task screens in `kumoren-ui` ([ADR-0036](0036-web-ui-vue-nuxt-pinia.md)); squads (an agent routing work to
-  agents) and custom workflows later.
+- Board screens in `kumoren-ui` ([ADR-0036](0036-web-ui-vue-nuxt-pinia.md)); squads and custom workflows later.
+- Customers may run Multica beside Kumoren; never bundled.
