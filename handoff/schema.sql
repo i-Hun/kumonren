@@ -83,6 +83,7 @@ CREATE TABLE calls (
   run_id text,
   card_id text,
   result_revision integer,
+  caller_session text,
   ack boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now()
 );

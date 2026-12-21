@@ -23,6 +23,7 @@ handle_call({execute, Call}, _From, State) ->
     CallId = maps:get(call_id, Call),
     CardId = maps:get(card_id, Call),
     Question = maps:get(question, Call),
+    Sessions = maps:get(sessions, Call, []),
     Reply = case db_ffi:existing_answer(CallId) of
         {ok, Answer} -> {ok, Answer};
         none ->
@@ -30,12 +31,18 @@ handle_call({execute, Call}, _From, State) ->
                 {ok, _} ->
                     case db_ffi:execute_steps(CardId, CallId, Question, Owner) of
                         {ok, Answer, Digest} ->
-                            case db_ffi:commit_call(CallId, Answer, Digest, 1) of
+                            process_ffi:point(<<"after_run">>),
+                            case db_ffi:commit_call(CallId, Answer, Digest, 1, Sessions) of
                                 {ok, _} ->
                                     case os:getenv("HANDOFF_CRASH_AFTER_COMMIT") of
                                         "1" -> erlang:halt(70);
-                                        _ -> {ok, Answer}
-                                    end;
+                                        _ -> ok
+                                    end,
+                                    process_ffi:point(<<"after_commit">>),
+                                    {ok, Answer};
+                                {error, cancelled} ->
+                                    db_ffi:stop_call(CallId),
+                                    {error, cancelled};
                                 {error, E} -> {error, E}
                             end;
                         {error, E} -> {error, E}

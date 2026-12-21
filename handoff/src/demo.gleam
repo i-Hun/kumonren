@@ -1,6 +1,7 @@
 import exchange
 import gleam/int
 import gleam/io
+import gleam/string
 import probe
 import runtime
 
@@ -123,7 +124,69 @@ pub fn main() {
     "Old reviewer denied after reviewer change: link=stale card=stale events=stale sse=stale range=stale list=empty reviews=0",
   )
   runtime.stop(rt)
+  restart_demo()
   io.println(
-    "PASS demo: application slice delegation, denial, forged session rejection, reviewer revocation",
+    "PASS demo: application slice delegation, denial, forged session rejection, reviewer revocation, restart recovery",
   )
+}
+
+fn counts_line(counts: probe.Counts) -> String {
+  "calls="
+  <> int.to_string(counts.calls)
+  <> " cards="
+  <> int.to_string(counts.cards)
+  <> " runs="
+  <> int.to_string(counts.runs)
+  <> " reservations="
+  <> int.to_string(counts.reservations)
+  <> " queue="
+  <> int.to_string(counts.queue)
+  <> " results="
+  <> int.to_string(counts.results)
+  <> " inbox="
+  <> int.to_string(counts.inbox)
+  <> " charges="
+  <> int.to_string(counts.charges)
+  <> " steps="
+  <> int.to_string(counts.steps)
+  <> " active_slots="
+  <> int.to_string(counts.active_slots)
+}
+
+fn restart_demo() {
+  probe.reset()
+  let rt = runtime.start()
+  let assert Ok(alice) =
+    runtime.bind(rt, runtime.BindRequest("alice", "analyst", "personal", 600))
+  let assert Ok(team) =
+    runtime.bind(
+      rt,
+      runtime.BindRequest("team-beta", "review-agent", "team", 600),
+    )
+  probe.put_env("HANDOFF_ALICE_TOKEN", runtime.session_token(alice))
+  probe.put_env("HANDOFF_TEAM_TOKEN", runtime.session_token(team))
+  probe.put_env("HANDOFF_KEY", "demo-restart")
+  probe.put_env("HANDOFF_QUESTION", "sum 12, 7 and 3")
+  let handle = probe.start_worker("ask_tokens", "after_commit")
+  let assert Ok(probe.Paused(point, os_pid)) = probe.wait_paused(handle, 30_000)
+  assert point == "after_commit"
+  let before = probe.counts()
+  io.println("Restart demo: worker pid " <> os_pid <> " paused at " <> point)
+  io.println("Counts before kill: " <> counts_line(before))
+  probe.kill9(handle, os_pid)
+  let assert probe.WorkerResult("ask_tokens", 137, _) =
+    probe.await_worker(handle)
+  probe.put_env("HANDOFF_KEY", "demo-restart")
+  let assert probe.WorkerResult("recover", 0, output) =
+    probe.run_worker("recover")
+  assert string.contains(output, "RECOVERED 1")
+  let after = probe.counts()
+  io.println("Counts after restart+recover: " <> counts_line(after))
+  assert before == after
+  let assert probe.DeliveryState(ack: True, delivered: True) =
+    probe.delivery_state("demo-restart")
+  io.println(
+    "Restart demo: SIGKILL exit=137 after commit before ack; new process delivered once; counts equal; ack=true delivered=true",
+  )
+  runtime.stop(rt)
 }

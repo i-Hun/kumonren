@@ -1,7 +1,7 @@
 -module(runtime_ffi).
 -behaviour(gen_server).
 -export([start/0, bind/2, principal/1, start_agent/6, session_token/1,
-         session_from_token/1, resolve/1, stop/1]).
+         session_from_token/1, resolve/1, stop_session/1, stop/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 start() ->
@@ -94,6 +94,18 @@ eq_bytes(A, _B, Index, Acc) when Index =:= byte_size(A) ->
 eq_bytes(A, B, Index, Acc) ->
     eq_bytes(A, B, Index + 1,
              Acc bor (binary:at(A, Index) bxor binary:at(B, Index))).
+
+stop_session({session, Token}) when is_binary(Token) ->
+    case resolve({session, Token}) of
+        {ok, Info} ->
+            case db_ffi:revoke_session(maps:get(session_id, Info)) of
+                {ok, revoked} -> {ok, nil};
+                _ -> {error, denied}
+            end;
+        _ -> {error, denied}
+    end;
+stop_session(_) ->
+    {error, denied}.
 
 kind_matches(<<"personal">>, <<"personal">>) -> true;
 kind_matches(<<"team">>, <<"team">>) -> true;

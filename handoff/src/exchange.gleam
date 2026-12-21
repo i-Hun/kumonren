@@ -131,6 +131,14 @@ pub fn stream_view(
   cursor: Int,
 ) -> Result(SsePage, runtime.Failure)
 
+@external(erlang, "exchange_ffi", "stream_page")
+pub fn stream_page(
+  session: runtime.Session,
+  card_id: String,
+  cursor: Int,
+  limit: Int,
+) -> Result(SsePage, runtime.Failure)
+
 @external(erlang, "exchange_ffi", "card_view")
 pub fn card_view(
   session: runtime.Session,

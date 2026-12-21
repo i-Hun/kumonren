@@ -19,6 +19,8 @@ pub fn main() {
     "crash_admission" -> crash_admission()
     "recover" -> recover()
     "reviewer_after_restart" -> reviewer_after_restart()
+    "ask_tokens" -> ask_tokens()
+    "deliver_token" -> deliver_token()
     _ -> {
       io.println("UNKNOWN WORKER MODE")
       halt(2)
@@ -90,12 +92,16 @@ fn crash_admission() {
 
 fn recover() {
   io.println("WORKER_PID " <> pid())
+  let key = case env("HANDOFF_KEY") {
+    "" -> "lost-ack"
+    k -> k
+  }
   let rt = runtime.start()
   let assert Ok(alice) =
     runtime.bind(rt, runtime.BindRequest("alice", "analyst", "personal", 600))
   let assert Ok(a) =
     runtime.start_agent(rt, alice, "analyst", "personal", "", [])
-  case exchange.receive_delivery(a, alice, "lost-ack") {
+  case exchange.receive_delivery(a, alice, key) {
     Ok(runtime.Answer(answer)) -> {
       io.println("RECOVERED 1")
       io.println("A received: " <> answer)
@@ -114,6 +120,7 @@ fn failure_label(f: runtime.Failure) -> String {
     runtime.Stale -> "stale"
     runtime.Conflict -> "conflict"
     runtime.Unavailable -> "unavailable"
+    runtime.Cancelled -> "cancelled"
   }
 }
 
@@ -168,6 +175,71 @@ fn reviewer_after_restart() {
         <> int.to_string(c.events),
       )
     Error(f) -> io.println("COUNTS " <> failure_label(f))
+  }
+  runtime.stop(rt)
+  halt(0)
+}
+
+fn ask_tokens() {
+  io.println("WORKER_PID " <> pid())
+  let rt = runtime.start()
+  let alice = runtime.session_from_token(env("HANDOFF_ALICE_TOKEN"))
+  let team = runtime.session_from_token(env("HANDOFF_TEAM_TOKEN"))
+  let key = env("HANDOFF_KEY")
+  let question = env("HANDOFF_QUESTION")
+  case runtime.start_agent(rt, alice, "analyst", "personal", "", []) {
+    Error(_) -> {
+      io.println("START denied")
+      runtime.stop(rt)
+      halt(0)
+    }
+    Ok(a) -> {
+      case
+        runtime.start_agent(rt, team, "review-agent", "team", "beta", ["alice"])
+      {
+        Error(_) -> {
+          io.println("START denied")
+          runtime.stop(rt)
+          halt(0)
+        }
+        Ok(b) -> {
+          case
+            exchange.ask(
+              a,
+              alice,
+              b,
+              team,
+              exchange.AskRequest(question, key, "", ""),
+            )
+          {
+            Ok(runtime.Answer(answer)) -> io.println("ASK Ok(" <> answer <> ")")
+            Error(f) -> io.println("ASK Error(" <> failure_label(f) <> ")")
+          }
+          case exchange.receive_delivery(a, alice, key) {
+            Ok(runtime.Answer(answer)) ->
+              io.println("DELIVERY Ok(" <> answer <> ")")
+            Error(f) -> io.println("DELIVERY Error(" <> failure_label(f) <> ")")
+          }
+          runtime.stop(rt)
+          halt(0)
+        }
+      }
+    }
+  }
+}
+
+fn deliver_token() {
+  io.println("WORKER_PID " <> pid())
+  let rt = runtime.start()
+  let session = runtime.session_from_token(env("HANDOFF_TOKEN"))
+  let key = env("HANDOFF_KEY")
+  case runtime.start_agent(rt, session, "analyst", "personal", "", []) {
+    Error(_) -> io.println("START denied")
+    Ok(a) ->
+      case exchange.receive_delivery(a, session, key) {
+        Ok(runtime.Answer(answer)) -> io.println("DELIVERED " <> answer)
+        Error(f) -> io.println("DELIVERY Error(" <> failure_label(f) <> ")")
+      }
   }
   runtime.stop(rt)
   halt(0)
