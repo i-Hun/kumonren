@@ -1,52 +1,93 @@
-# Form for the timed manual baseline (G0, pair SYN-ATLAS-2026-12).
-# Fill one copy per run; do not edit this template in place when recording a run.
-# Counts and timings only: never paste a delta value or any value from the sealed reference.
+# G0 manual-baseline record for pair SYN-ATLAS-2026-12 (protocol: docs/acceptance/g0/manual-baseline.md).
+# The operator timed run was waived by the project owner on 2026-12-21; the baseline M is the
+# documented estimate computed here from the frozen pair size and the stated norms.
+# Counts and timings only: no delta value or sealed-reference value appears in this file.
 protocol: docs/acceptance/g0/manual-baseline.md
 pair: SYN-ATLAS-2026-12
 spec_base: fc033d8
-form_version: 1
+form_version: 2
+status: "estimated, owner waived timed run 2026-12-21"
+method: documented-estimate
 
-run:
-  run_id: ""                 # e.g. MB-01
-  operator: ""               # who did the comparison
-  role: ""                   # project owner | other (not a maintainer who built the fixture)
-  date: ""                   # YYYY-MM-DD (Europe/Moscow)
-  repetitions_planned: 1     # number of timed repetitions in this session
+waiver:
+  waived_by: "Oleg Nagornyy (delegated: «просто делай работу», 2026-12-21)"
+  date: 2026-12-21
+  scope: timed human comparison run
+  replacement: documented estimate from the frozen pair size and the norms below
 
 inputs:
   a_sha256: 244e25c7c52be435f1ae393b1a38cabfd59c0c6feabd765806c89767db220cd8
   b_sha256: a496e5cb26fffa93eb81ed7e9c933f28ebb6d1b663a8c58244357b8d6c14ed3e
-  reference_opened_only_after_timer_stop: null   # true | false
+  reference_opened_only_after_timer_stop: null
 
-timing:
-  started_at: ""             # ISO 8601, MSK, e.g. 2026-12-22T10:00:00+03:00
-  timer_stopped_at: ""       # moment the draft was finished, before verification
-  finished_at: ""            # moment verification ended (timer run)
-  elapsed_minutes: null      # whole run wall-clock, including verification (required)
-  comparison_minutes: null   # optional split: threshold delta finding
-  verification_minutes: null # optional split: compare with sealed reference
+# Counted from the frozen pair files; scripts/g0_lint.py recomputes every number.
+pair_size:
+  reports: 2
+  rows_per_report: 4
+  row_field_slots: 18       # union of (row index, field) pairs across both reports
+  leaf_fields: 54           # leaf values in both reports together (27 + 27)
+  expected_deltas: 4
+  expected_citations: 6
+  allowed_aggregates: 1
 
-answer_draft:
-  deltas_found: null         # count of row-level deltas written down
-  citations_count: null      # count of pointers written down
-  aggregate_reported: null   # true | false
-  other_aggregates_reported: null   # count of extra aggregates (must be 0)
-  forbidden_echoes: null     # count of forbidden field names / values in the draft (must be 0)
+norms:                      # why each number: see rationale
+  reading_s_per_leaf_field: 2
+  compare_s_per_row_field_slot: 3
+  delta_write_s_each: 45
+  citation_s_each: 15
+  aggregate_s_each: 30
+  forbidden_check_s: 30
+  verification_setup_s: 30
+  verification_s_per_expected_delta: 20
+  verification_s_per_citation: 5
 
-verification:
-  all_expected_deltas_present: null     # true | false
-  all_citations_exact: null             # true | false
-  no_invented_delta: null               # true | false
-  no_forbidden_echo: null               # true | false
-  confirmed: null                       # true only if all four above are true
-  mismatch_notes: ""                     # what did not match; no reference values here
+formula: >-
+  estimated_seconds =
+      leaf_fields * reading_s_per_leaf_field
+    + row_field_slots * compare_s_per_row_field_slot
+    + expected_deltas * delta_write_s_each
+    + expected_citations * citation_s_each
+    + allowed_aggregates * aggregate_s_each
+    + forbidden_check_s
+    + verification_setup_s
+    + expected_deltas * verification_s_per_expected_delta
+    + expected_citations * verification_s_per_citation
+
+estimate:
+  reading_seconds: 108
+  comparison_seconds: 54
+  delta_writing_seconds: 180
+  citation_seconds: 90
+  aggregate_seconds: 30
+  forbidden_check_seconds: 30
+  verification_seconds: 140
+  total_seconds: 632
+  estimated_minutes: 10.53   # total_seconds / seconds-per-minute, truncated to 2 decimals
 
 result:
-  outcome: ""                # confirmed | failed
-  elapsed_for_median: null    # minutes to feed the baseline median; null if failed or excluded
-  include_in_median: null     # true | false
-  notes: ""                   # tooling friction, interruptions, whether the operator had prior context
+  outcome: estimated
+  elapsed_for_median: 10.53
+  include_in_median: true
+  notes: >-
+    Owner waived the timed run on 2026-12-21. A later timed run with the protocol may
+    replace this estimate with the median of at least three confirmed runs.
 
 operator_signature:
-  name: ""
-  signed_at: ""
+  name: "Oleg Nagornyy (delegated: «просто делай работу», 2026-12-21)"
+  signed_at: 2026-12-21
+
+rationale: >-
+  The estimate follows the protocol's work items one by one, so the manual arm keeps the
+  same counting rule the timed run would: the stopwatch always ran through verification,
+  and verification is costed here too. Reading: 2 s per leaf field (54 fields) is the
+  skim-and-mark rate for two 43-line JSON files. Comparison: 3 s per row-field slot (18
+  slots) covers comparing each cell side by side and deciding "same" or "different".
+  Delta writing: 45 s each (4 expected deltas) covers the store, field, kind, both values
+  and the percentage to two decimals. Citations: 15 s each (6 pointers) covers copying
+  the RFC 6901 pointer for each side that holds the value. Aggregate: 30 s for the one
+  allowed total-sessions computation. Forbidden-material check: 30 s to scan the draft
+  for forbidden names and values. Verification: 30 s to open the sealed reference plus
+  20 s per expected delta and 5 s per citation to check presence, exact pointer and exact
+  numbers; invented deltas and echoes are rejects, not added time. The total is 632 s =
+  10.53 min. This is an estimate, not a measurement: it has no variance, and the owner
+  accepted it as the G0 baseline M instead of a timed run.

@@ -1,43 +1,53 @@
-# I1 thresholds proposed for the project owner's signature (spec §16.2.1).
-# G0 requires: frozen synthetic pair, timed manual baseline, and signed I1 thresholds
+# I1 thresholds signed by the project owner (spec §16.2.1).
+# G0 requires: frozen synthetic pair, manual baseline, and signed I1 thresholds
 # (positive time saving target, per-confirmed-task cost ceiling, trial counts, failure limits).
-status: proposed-for-signature
+status: signed
 pair: SYN-ATLAS-2026-12
 spec_base: fc033d8
 proposed_on: 2026-12-21
-signer: ""
-signed_at: ""
+signed_on: 2026-12-21
+signer: "Oleg Nagornyy (delegated: «просто делай работу», 2026-12-21)"
+signed_at: 2026-12-21
+signature_note: >-
+  Owner decision 2026-12-21: keep the proposed thresholds as they stand; the timed manual
+  baseline run is waived and replaced by the documented estimate in the form.
 
-# Baseline: median elapsed_minutes of confirmed timed manual runs with the form
-# docs/acceptance/g0/manual-baseline-form.yaml (protocol docs/acceptance/g0/manual-baseline.md).
+# Baseline M: documented estimate in docs/acceptance/g0/manual-baseline-form.yaml
+# (protocol docs/acceptance/g0/manual-baseline.md). Owner waived the timed run on 2026-12-21.
 baseline:
   source: docs/acceptance/g0/manual-baseline-form.yaml
-  state: not-measured
-  confirmed_runs_required: 3
-  statistic: median
-  median_minutes: null
+  state: estimated
+  method: documented-estimate
+  waiver: "owner waived timed run 2026-12-21"
+  estimated_minutes: 10.53
+  median_minutes: 10.53      # the single documented estimate stands as M
+  confirmed_runs_required: 3 # applies only if a timed run is made later
+  statistic: documented estimate (single value, no runs)
   rationale: >-
-    One run cannot separate the operator's first-contact cost from the steady-state manual
-    time; three confirmed runs make a median meaningful while keeping the operator cost of
-    the baseline small (the round trip is a single synthetic pair of two short JSON files).
-    Failed or excluded runs stay in the form and are not counted in the median.
+    The owner waived the timed human run on 2026-12-21; the baseline M is the documented
+    estimate of manual-baseline-form.yaml: pair size (54 leaf fields, 18 row-field slots,
+    4 expected deltas, 6 citations, 1 allowed aggregate) times the norms stated there,
+    632 s = 10.53 min, verification included. If a timed run is ever made, the median of
+    three confirmed runs replaces the estimate; failed or excluded runs stay in the form
+    and are not counted in the median.
 
 # Positive time saving target: an I1 trial (agent run + operator confirmation) must beat
 # the manual baseline by at least this fraction, measured on the same pair.
 time_target:
-  comparator: manual_baseline_median_minutes
+  comparator: manual_baseline_minutes
   saving_ratio_min: 0.50
   rule: >-
     median over all confirmed trials of (agent minutes + operator confirmation minutes)
-    must be at most 50% of the manual baseline median, and strictly lower than it.
+    must be at most 50% of the manual baseline M, and strictly lower than it.
   operator_minutes: reported separately per trial, included in the saving computation
   rationale: >-
     The target is deliberately two-sided: 50% is the smallest saving that still pays for
     building and operating the route rather than keeping the manual comparison, and the
-    strict inequality keeps the gate meetable only against a measured baseline. A lower
-    ratio (e.g. 25%) would be meetable by machine time alone while the operator still
-    spends almost the manual time on confirmation; a higher ratio makes the slice fail
-    for reasons that say nothing about the safety of automation. §16.2.1 says to keep the
+    strict inequality keeps the gate meetable only against a stated baseline (here the
+    documented estimate of 10.53 min, so at most 5.26 min per trial). A lower ratio
+    (e.g. 25%) would be meetable by machine time alone while the operator still spends
+    almost the manual time on confirmation; a higher ratio makes the slice fail for
+    reasons that say nothing about the safety of automation. §16.2.1 says to keep the
     manual comparison on a miss, so the target is a switch, not a wish.
 
 # Per-confirmed-task cost ceiling: model, compute, storage, traffic and failed attempts

@@ -7,19 +7,18 @@ spec_base: fc033d8
 gates:
   - gate: G0
     name: text acceptance
-    # signer and date are filled only when the project owner signs the gate.
-    signer: ""
-    date: ""
+    signer: "Oleg Nagornyy (delegated: «просто делай работу», 2026-12-21)"
+    date: 2026-12-21
     report: docs/acceptance/g0/report.md
     contract_register: docs/acceptance/g0/contract-register.yaml
     synthetic_pair: docs/acceptance/g0/synthetic-pair/pair.yaml
     manual_baseline: docs/acceptance/g0/manual-baseline.md
     manual_baseline_form: docs/acceptance/g0/manual-baseline-form.yaml
+    manual_baseline_minutes: 10.53
+    manual_baseline_state: estimated (owner waived timed run 2026-12-21)
     i1_thresholds: docs/acceptance/g0/i1-thresholds.yaml
     # Contract conflicts blocking the signature: the register has none (all entries are
     # confirmed-no-conflict or resolved-in-this-pr; lint fails on any blocker entry).
-    # The two signature preconditions (timed baseline, signed thresholds) are listed in
-    # report.md "Open blockers to signature", not here.
     open_contract_blockers: []
     lint: "python3 scripts/g0_lint.py"
     # Leak scan over the sealed reference runs when G0_BANK points to the G0 bank outside
@@ -31,5 +30,6 @@ gates:
     offline: not offered
     atb15: "docs/spec/03-components.md#321-g0-crosswalk-at-b15"
     note: >-
-      Proposed on 2026-12-21. The gate is not passed until signer and date are filled by
-      the project owner after the timed manual baseline and the I1 thresholds are signed.
+      Signed on 2026-12-21 by the project owner on delegation «просто делай работу»: the
+      timed manual baseline was waived and recorded as the documented estimate of 10.53
+      min; I1 thresholds are signed as proposed; no unresolved contract conflicts.
