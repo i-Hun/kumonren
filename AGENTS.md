@@ -24,6 +24,7 @@ Rules for coding agents. Read [docs/CODE.md](docs/CODE.md) before writing code.
 - Name things by what they do, never by milestone (`i2`, `v0_2`).
 - Extend the existing code. Never copy a slice into a new directory.
 - Test behaviour through a public function. For a guard or a race, break the code once, see the test fail, and say so in the pull request.
+- Take a maintained Hex package when it saves code. Name each new one and the reason in the pull request.
 - Keep network calls out of database transactions.
 - Commit author is Oleg Nagornyy. Never set an agent identity in git author or committer.
 - Change documentation only where a fact in it changed. Every fact has one home; elsewhere link to it.

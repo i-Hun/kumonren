@@ -108,11 +108,10 @@ class Checker:
             self.report(toml, 1, f"package name must be {name}")
         for table in ("dependencies", "dev_dependencies"):
             for dependency, source in config.get(table, {}).items():
+                # Any Hex package is fine: manifest.toml pins its version and checksum.
                 local = isinstance(source, dict)
                 if local and (dependency not in self.packages or set(source) != {"path"}):
-                    self.report(toml, 1, f"{dependency}: only packages/* may be a path dependency")
-                if not local and dependency not in self.rules["dependencies"]["allowed"]:
-                    self.report(toml, 1, f"{dependency} is not an allowed dependency")
+                    self.report(toml, 1, f"{dependency}: take it from Hex or from packages/*")
 
     def source(self, name: str, home: Path, path: Path) -> None:
         raw = path.read_text()

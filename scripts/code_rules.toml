@@ -10,23 +10,6 @@ max_lines = 400
 [ffi]
 package = "packages/ffi"
 
-[dependencies]
-allowed = [
-  "envoy",
-  "gleam_crypto",
-  "gleam_erlang",
-  "gleam_http",
-  "gleam_json",
-  "gleam_otp",
-  "gleam_stdlib",
-  "gleam_time",
-  "gleeunit",
-  "mist",
-  "pog",
-  "squirrel",
-  "wisp",
-]
-
 # Word limits keep the documentation short. A document without one is refused.
 [documentation]
 "AGENTS.md" = 700
