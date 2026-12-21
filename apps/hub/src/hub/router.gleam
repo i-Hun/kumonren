@@ -8,11 +8,15 @@ import gleam/http
 import gleam/http/request
 import gleam/json
 import gleam/result
-import sessions.{type MessageStore}
+import sessions
 import wisp.{type Request, type Response}
 
+/// The use case behind the route: session id, request key and text.
+pub type AcceptMessage =
+  fn(String, String, String) -> Result(sessions.Receipt, sessions.Refusal)
+
 pub type Context {
-  Context(messages: MessageStore, access_token: String)
+  Context(accept_message: AcceptMessage, access_token: String)
 }
 
 const body_limit = 200_000
@@ -58,14 +62,7 @@ fn accept_message(
   case decode.run(body, decode.at(["text"], decode.string)) {
     Error(_) -> problem("invalid_body", 422)
     Ok(text) ->
-      case
-        sessions.accept_message(
-          context.messages,
-          session_id:,
-          request_key:,
-          text:,
-        )
-      {
+      case context.accept_message(session_id, request_key, text) {
         Ok(sessions.Accepted(sequence:)) -> receipt(sequence, False)
         Ok(sessions.Replayed(sequence:)) -> receipt(sequence, True)
         Error(refusal) -> refuse(refusal)
@@ -87,6 +84,7 @@ fn refuse(refusal: sessions.Refusal) -> Response {
     sessions.InvalidSessionId -> problem("invalid_session_id", 422)
     sessions.InvalidRequestKey -> problem("invalid_idempotency_key", 422)
     sessions.EmptyText -> problem("empty_text", 422)
+    sessions.NullCharacter -> problem("null_character", 422)
     sessions.TextTooLong(..) -> problem("text_too_long", 422)
     sessions.RequestKeyReused -> problem("idempotency_key_reused", 409)
     sessions.TryAgain -> problem("try_again", 503)

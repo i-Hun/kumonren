@@ -18,6 +18,7 @@ pub type Refusal {
   InvalidSessionId
   InvalidRequestKey
   EmptyText
+  NullCharacter
   TextTooLong(limit: Int)
   RequestKeyReused
   TryAgain
@@ -51,6 +52,7 @@ fn rejected(invalid: domain.Invalid) -> Refusal {
     domain.InvalidSessionId -> InvalidSessionId
     domain.InvalidRequestKey -> InvalidRequestKey
     domain.EmptyText -> EmptyText
+    domain.NullCharacter -> NullCharacter
     domain.TextTooLong(limit:) -> TextTooLong(limit)
   }
 }

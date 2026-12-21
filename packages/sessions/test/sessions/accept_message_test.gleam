@@ -45,6 +45,7 @@ pub fn invalid_input_never_reaches_the_store_test() {
   assert refused(Command(..hello, session_id: "a b")) == domain.InvalidSessionId
   assert refused(Command(..hello, request_key: "é")) == domain.InvalidRequestKey
   assert refused(Command(..hello, text: " \n")) == domain.EmptyText
+  assert refused(Command(..hello, text: "a\u{0000}b")) == domain.NullCharacter
   let long = string.repeat("a", domain.text_limit + 1)
   assert refused(Command(..hello, text: long))
     == domain.TextTooLong(domain.text_limit)
