@@ -1,4 +1,6 @@
 import exchange
+import gleam/int
+import gleam/list
 import gleam/string
 import gleeunit
 import planner
@@ -550,4 +552,321 @@ pub fn header_claim_is_denied_test() {
     )
   assert probe.counts() == before
   runtime.stop(rt)
+}
+
+fn event_contains(events: List(exchange.TaskEvent), needle: String) -> Bool {
+  list.any(events, fn(e) {
+    string.contains(e.kind, needle) || string.contains(e.payload, needle)
+  })
+}
+
+fn frame_contains(frames: List(exchange.SseFrame), needle: String) -> Bool {
+  list.any(frames, fn(f) {
+    string.contains(f.event, needle) || string.contains(f.data, needle)
+  })
+}
+
+pub fn private_planner_steps_are_hidden_from_caller_on_every_surface_test() {
+  probe.reset()
+  let rt = runtime.start()
+  let alice = bind(rt, "alice", "analyst", "personal", 600)
+  let team = bind(rt, "team-beta", "review-agent", "team", 600)
+  let a = start(rt, alice, "analyst", "personal", "", [])
+  let b = start(rt, team, "review-agent", "team", "beta", ["alice"])
+  let assert Ok(runtime.Answer("22")) =
+    ask(a, alice, b, team, "sum 12, 7 and 3", "privacy-1")
+  let assert Ok(steps) = exchange.private_steps(b, team, "privacy-1")
+  let assert [
+    exchange.PlannerStep(0, "extract", "12,7,3"),
+    exchange.PlannerStep(1, "sum", "22"),
+    exchange.PlannerStep(2, "render", "22"),
+  ] = steps
+  let assert Ok(exchange.ScopedCounts(1, 1, 1, 1, 1, 1, 3, 0, 4)) =
+    exchange.counts_view(team)
+  let assert Ok(exchange.EventPage(team_next, team_events)) =
+    exchange.events_view(team, "card-privacy-1", 0)
+  assert team_next > 0
+  assert event_contains(team_events, "12,7,3")
+  let assert Ok(exchange.SsePage(_, team_frames)) =
+    exchange.stream_view(team, "card-privacy-1", 0)
+  assert frame_contains(team_frames, "12,7,3")
+  let assert Ok(exchange.CardView(
+    "card-privacy-1",
+    "done",
+    1,
+    0,
+    1,
+    _,
+    "",
+    3,
+    True,
+  )) = exchange.card_view(team, "card-privacy-1")
+  let assert Error(runtime.Denied) =
+    exchange.private_steps(b, alice, "privacy-1")
+  let assert Error(runtime.Denied) =
+    exchange.private_steps(a, alice, "privacy-1")
+  let assert Ok([
+    exchange.CardSummary("card-privacy-1", "done", "owner", 0, "", 1),
+  ]) = exchange.list_view(alice)
+  let assert Ok(exchange.ScopedCounts(1, 1, 1, 1, 1, 1, 0, 0, 1)) =
+    exchange.counts_view(alice)
+  let assert Ok(exchange.EventPage(alice_next, alice_events)) =
+    exchange.events_view(alice, "card-privacy-1", 0)
+  assert alice_next > 0
+  assert alice_events != []
+  assert !event_contains(alice_events, "12,7,3")
+  assert !event_contains(alice_events, "planner")
+  let assert Ok(exchange.SsePage(_, alice_frames)) =
+    exchange.stream_view(alice, "card-privacy-1", 0)
+  assert alice_frames != []
+  assert !frame_contains(alice_frames, "12,7,3")
+  assert !frame_contains(alice_frames, "planner")
+  let assert Ok(exchange.CardView(
+    "card-privacy-1",
+    "done",
+    1,
+    0,
+    1,
+    _,
+    "",
+    0,
+    False,
+  )) = exchange.card_view(alice, "card-privacy-1")
+  let assert Ok("22") = exchange.range_view(alice, "card-privacy-1", 0, 2)
+  let assert Ok("2") = exchange.range_view(alice, "card-privacy-1", 0, 1)
+  let assert Error(runtime.Conflict) =
+    exchange.range_view(alice, "card-privacy-1", 0, 3)
+  runtime.stop(rt)
+}
+
+pub fn reviewer_change_revokes_old_access_on_every_surface_after_restart_test() {
+  probe.reset()
+  let rt = runtime.start()
+  let alice = bind(rt, "alice", "analyst", "personal", 600)
+  let team = bind(rt, "team-beta", "review-agent", "team", 600)
+  let rev1 = bind(rt, "rev-1", "board", "review", 600)
+  let rev2 = bind(rt, "rev-2", "board", "review", 600)
+  let a = start(rt, alice, "analyst", "personal", "", [])
+  let b = start(rt, team, "review-agent", "team", "beta", ["alice"])
+  probe.create_card(
+    "card-revoke-call",
+    "revoke-call",
+    "sum 12, 7 and 3",
+    "rev-1",
+    [],
+  )
+  let assert Ok(runtime.Answer("22")) =
+    ask(a, alice, b, team, "sum 12, 7 and 3", "revoke-call")
+  let assert Ok(exchange.Review(old_id, 1, _digest, "rev-1", "requested", v1)) =
+    exchange.review_read(rev1, "review-card-revoke-call-1")
+  let assert Ok([
+    exchange.CardSummary(
+      "card-revoke-call",
+      "in_review",
+      "reviewer",
+      0,
+      "rev-1",
+      1,
+    ),
+  ]) = exchange.list_view(rev1)
+  let assert Ok(exchange.ScopedCounts(1, 1, 1, 1, 1, 1, 0, 1, 2)) =
+    exchange.counts_view(rev1)
+  let assert Ok(exchange.CardView(
+    "card-revoke-call",
+    "in_review",
+    2,
+    1,
+    1,
+    _,
+    "rev-1",
+    0,
+    False,
+  )) = exchange.card_view(rev1, "card-revoke-call")
+  let assert Ok(exchange.EventPage(cursor, rev_events)) =
+    exchange.events_view(rev1, "card-revoke-call", 0)
+  assert cursor > 0
+  assert rev_events != []
+  assert !event_contains(rev_events, "12,7,3")
+  let assert Ok(exchange.SsePage(sse_cursor, rev_frames)) =
+    exchange.stream_view(rev1, "card-revoke-call", 0)
+  assert sse_cursor > 0
+  assert rev_frames != []
+  assert !frame_contains(rev_frames, "12,7,3")
+  let assert Ok("22") = exchange.range_view(rev1, "card-revoke-call", 0, 2)
+  let assert Error(runtime.Denied) =
+    exchange.private_steps(b, rev1, "revoke-call")
+  let before_change = probe.counts()
+  let assert Ok(#(2, _v2)) =
+    exchange.change_reviewer(alice, "card-revoke-call", rev2, v1)
+  assert probe.counts() == before_change
+  let assert Error(runtime.Stale) = exchange.review_read(rev1, old_id)
+  let assert Ok([]) = exchange.list_view(rev1)
+  let assert Ok(exchange.ScopedCounts(0, 0, 0, 0, 0, 0, 0, 0, 0)) =
+    exchange.counts_view(rev1)
+  let assert Error(runtime.Stale) = exchange.card_view(rev1, "card-revoke-call")
+  let assert Error(runtime.Stale) =
+    exchange.events_view(rev1, "card-revoke-call", 0)
+  let assert Error(runtime.Stale) =
+    exchange.stream_view(rev1, "card-revoke-call", cursor)
+  let assert Error(runtime.Stale) =
+    exchange.range_view(rev1, "card-revoke-call", 0, 2)
+  let assert Error(runtime.Denied) =
+    exchange.private_steps(b, rev1, "revoke-call")
+  probe.put_env("HANDOFF_TOKEN", runtime.session_token(rev1))
+  probe.put_env("HANDOFF_CARD", "card-revoke-call")
+  probe.put_env("HANDOFF_REVIEW", old_id)
+  probe.put_env("HANDOFF_CURSOR", int.to_string(cursor))
+  let assert probe.WorkerResult("reviewer_after_restart", 0, output) =
+    probe.run_worker("reviewer_after_restart")
+  assert string.contains(output, "LINK stale")
+  assert string.contains(output, "CARD stale")
+  assert string.contains(output, "EVENTS stale")
+  assert string.contains(output, "SSE stale")
+  assert string.contains(output, "RANGE stale")
+  assert string.contains(output, "LIST ALLOWED n=0")
+  assert string.contains(output, "COUNTS cards=0 reviews=0 steps=0 events=0")
+  runtime.stop(rt)
+}
+
+pub fn resubmit_same_evidence_after_reviewer_change_creates_new_review_without_rerun_or_charge_test() {
+  probe.reset()
+  let rt = runtime.start()
+  let alice = bind(rt, "alice", "analyst", "personal", 600)
+  let team = bind(rt, "team-beta", "review-agent", "team", 600)
+  let rev1 = bind(rt, "rev-1", "board", "review", 600)
+  let rev2 = bind(rt, "rev-2", "board", "review", 600)
+  let a = start(rt, alice, "analyst", "personal", "", [])
+  let b = start(rt, team, "review-agent", "team", "beta", ["alice"])
+  probe.create_card(
+    "card-resubmit-call",
+    "resubmit-call",
+    "sum 12, 7 and 3",
+    "rev-1",
+    [],
+  )
+  let assert Ok(runtime.Answer("22")) =
+    ask(a, alice, b, team, "sum 12, 7 and 3", "resubmit-call")
+  let assert Ok(exchange.Review(old_id, 1, digest, "rev-1", "requested", v1)) =
+    exchange.review_read(rev1, "review-card-resubmit-call-1")
+  let assert Ok(#(2, v2)) =
+    exchange.change_reviewer(alice, "card-resubmit-call", rev2, v1)
+  let before_counts = probe.counts()
+  assert before_counts.charges == 1
+  assert before_counts.runs == 1
+  assert before_counts.calls == 1
+  assert before_counts.steps == 3
+  let assert Ok(before_scope) = exchange.counts_view(alice)
+  let assert Ok(exchange.Review(new_id, 2, digest2, "rev-2", "requested", _v3)) =
+    exchange.resubmit(team, "card-resubmit-call", digest, v2)
+  assert digest2 == digest
+  assert new_id == "review-card-resubmit-call-2"
+  assert probe.counts() == before_counts
+  let assert Ok(after_scope) = exchange.counts_view(alice)
+  assert after_scope.charges == before_scope.charges
+  assert after_scope.runs == before_scope.runs
+  assert after_scope.calls == before_scope.calls
+  assert after_scope.results == before_scope.results
+  assert after_scope.steps == before_scope.steps
+  let assert Error(runtime.Stale) = exchange.review_read(rev1, old_id)
+  let assert Error(runtime.Stale) =
+    exchange.card_view(rev1, "card-resubmit-call")
+  let assert Error(runtime.Stale) =
+    exchange.range_view(rev1, "card-resubmit-call", 0, 2)
+  let assert Ok(exchange.Review(_, _, _, "rev-2", "requested", v3)) =
+    exchange.review_read(rev2, new_id)
+  let assert Ok([
+    exchange.CardSummary(
+      "card-resubmit-call",
+      "in_review",
+      "reviewer",
+      0,
+      "rev-2",
+      1,
+    ),
+  ]) = exchange.list_view(rev2)
+  let assert Ok(exchange.CardView(_, "in_review", _, _, 1, _, "rev-2", 0, False)) =
+    exchange.card_view(rev2, "card-resubmit-call")
+  let assert Ok(exchange.EventPage(_, events)) =
+    exchange.events_view(rev2, "card-resubmit-call", 0)
+  assert events != []
+  assert !event_contains(events, "12,7,3")
+  assert !event_contains(events, "planner")
+  let assert Ok(exchange.SsePage(_, frames)) =
+    exchange.stream_view(rev2, "card-resubmit-call", 0)
+  assert frames != []
+  assert !frame_contains(frames, "12,7,3")
+  let assert Ok("22") = exchange.range_view(rev2, "card-resubmit-call", 0, 2)
+  let assert Ok(exchange.ScopedCounts(1, _, _, _, _, _, 0, 1, _)) =
+    exchange.counts_view(rev2)
+  let assert Ok(Nil) = exchange.accept_review(rev2, new_id, v3)
+  assert probe.counts() == before_counts
+  runtime.stop(rt)
+}
+
+pub fn restart_recovery_does_not_duplicate_inbox_results_charges_test() {
+  probe.reset()
+  let crash = probe.run_worker("crash")
+  let assert probe.WorkerResult("crash", 70, crash_output) = crash
+  assert string.contains(crash_output, "WORKER_PID")
+  let assert probe.Counts(
+    calls: 1,
+    cards: 1,
+    runs: 1,
+    reservations: 1,
+    queue: 1,
+    results: 1,
+    inbox: 1,
+    charges: 1,
+    steps: 3,
+    active_slots: 0,
+  ) = probe.counts()
+  let rt = runtime.start()
+  let alice = bind(rt, "alice", "analyst", "personal", 600)
+  let team = bind(rt, "team-beta", "review-agent", "team", 600)
+  let assert Ok(team_before) = exchange.counts_view(team)
+  let assert Ok(alice_before) = exchange.counts_view(alice)
+  assert team_before.steps == 3
+  assert team_before.events == 4
+  assert alice_before.steps == 0
+  assert alice_before.events == 1
+  runtime.stop(rt)
+  let recovered = probe.run_worker("recover")
+  let assert probe.WorkerResult("recover", 0, recover_output) = recovered
+  assert string.contains(recover_output, "RECOVERED 1")
+  assert string.contains(recover_output, "A received: 12")
+  let assert probe.Counts(
+    calls: 1,
+    cards: 1,
+    runs: 1,
+    reservations: 1,
+    queue: 1,
+    results: 1,
+    inbox: 1,
+    charges: 1,
+    steps: 3,
+    active_slots: 0,
+  ) = probe.counts()
+  let rt = runtime.start()
+  let alice = bind(rt, "alice", "analyst", "personal", 600)
+  let team = bind(rt, "team-beta", "review-agent", "team", 600)
+  let assert Ok(team_after) = exchange.counts_view(team)
+  let assert Ok(alice_after) = exchange.counts_view(alice)
+  assert team_after == team_before
+  assert alice_after == alice_before
+  runtime.stop(rt)
+  let again = probe.run_worker("recover")
+  let assert probe.WorkerResult("recover", 0, again_output) = again
+  assert string.contains(again_output, "RECOVERED 0")
+  let assert probe.Counts(
+    calls: 1,
+    cards: 1,
+    runs: 1,
+    reservations: 1,
+    queue: 1,
+    results: 1,
+    inbox: 1,
+    charges: 1,
+    steps: 3,
+    active_slots: 0,
+  ) = probe.counts()
 }

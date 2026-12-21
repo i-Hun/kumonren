@@ -36,6 +36,99 @@ pub fn private_steps(
   call_id: String,
 ) -> Result(List(PlannerStep), runtime.Failure)
 
+pub type CardSummary {
+  CardSummary(
+    card_id: String,
+    state: String,
+    role: String,
+    step_count: Int,
+    reviewer: String,
+    result_revision: Int,
+  )
+}
+
+pub type ScopedCounts {
+  ScopedCounts(
+    cards: Int,
+    calls: Int,
+    runs: Int,
+    results: Int,
+    inbox: Int,
+    charges: Int,
+    steps: Int,
+    reviews: Int,
+    events: Int,
+  )
+}
+
+pub type TaskEvent {
+  TaskEvent(seq: Int, kind: String, payload: String)
+}
+
+pub type EventPage {
+  EventPage(next_seq: Int, events: List(TaskEvent))
+}
+
+pub type SseFrame {
+  SseFrame(seq: Int, event: String, data: String)
+}
+
+pub type SsePage {
+  SsePage(cursor: Int, frames: List(SseFrame))
+}
+
+pub type CardView {
+  CardView(
+    card_id: String,
+    state: String,
+    version: Int,
+    review_revision: Int,
+    result_revision: Int,
+    result_digest: String,
+    reviewer: String,
+    step_count: Int,
+    steps_visible: Bool,
+  )
+}
+
+@external(erlang, "exchange_ffi", "list_view")
+pub fn list_view(
+  session: runtime.Session,
+) -> Result(List(CardSummary), runtime.Failure)
+
+@external(erlang, "exchange_ffi", "counts_view")
+pub fn counts_view(
+  session: runtime.Session,
+) -> Result(ScopedCounts, runtime.Failure)
+
+@external(erlang, "exchange_ffi", "events_view")
+pub fn events_view(
+  session: runtime.Session,
+  card_id: String,
+  after_seq: Int,
+) -> Result(EventPage, runtime.Failure)
+
+@external(erlang, "exchange_ffi", "stream_view")
+pub fn stream_view(
+  session: runtime.Session,
+  card_id: String,
+  cursor: Int,
+) -> Result(SsePage, runtime.Failure)
+
+@external(erlang, "exchange_ffi", "card_view")
+pub fn card_view(
+  session: runtime.Session,
+  card_id: String,
+) -> Result(CardView, runtime.Failure)
+
+@external(erlang, "exchange_ffi", "range_view")
+pub fn range_view(
+  session: runtime.Session,
+  card_id: String,
+  from: Int,
+  to: Int,
+) -> Result(String, runtime.Failure)
+
 pub type Review {
   Review(
     review_id: String,

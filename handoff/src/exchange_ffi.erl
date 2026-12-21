@@ -2,7 +2,8 @@
 -behaviour(gen_server).
 -export([start/0, ask/5, private_steps/3, receive_delivery/3,
          review_read/2, change_reviewer/4, resubmit/4, accept_review/3,
-         stop/1]).
+         list_view/1, counts_view/1, events_view/3, stream_view/3,
+         card_view/2, range_view/4, stop/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 start() -> gen_server:start(?MODULE, [], []).
@@ -90,6 +91,35 @@ accept_review(Session, ReviewId, ExpectedVersion) ->
         {ok, User} ->
             try db_ffi:accept_review(ReviewId, User, ExpectedVersion) of
                 nil -> {ok, nil};
+                {error, _} = Error -> normalize_error(Error);
+                _ -> {error, unavailable}
+            catch _:_ -> {error, unavailable}
+            end;
+        {error, _} = Error -> normalize_error(Error)
+    end.
+list_view(Session) ->
+    view_call(Session, fun(User) -> db_ffi:list_view(User) end).
+
+counts_view(Session) ->
+    view_call(Session, fun(User) -> db_ffi:counts_view(User) end).
+
+events_view(Session, CardId, AfterSeq) ->
+    view_call(Session, fun(User) -> db_ffi:events_view(User, CardId, AfterSeq) end).
+
+stream_view(Session, CardId, Cursor) ->
+    view_call(Session, fun(User) -> db_ffi:stream_view(User, CardId, Cursor) end).
+
+card_view(Session, CardId) ->
+    view_call(Session, fun(User) -> db_ffi:card_view(User, CardId) end).
+
+range_view(Session, CardId, From, To) ->
+    view_call(Session, fun(User) -> db_ffi:range_view(User, CardId, From, To) end).
+
+view_call(Session, Fun) ->
+    case session_user(Session) of
+        {ok, User} ->
+            try Fun(User) of
+                {ok, _} = Ok -> Ok;
                 {error, _} = Error -> normalize_error(Error);
                 _ -> {error, unavailable}
             catch _:_ -> {error, unavailable}

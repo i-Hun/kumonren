@@ -167,3 +167,11 @@ CREATE TABLE reviews (
   revision integer NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE task_events (
+  seq bigserial PRIMARY KEY,
+  card_id text NOT NULL REFERENCES cards,
+  kind text NOT NULL,
+  audience text NOT NULL CHECK (audience IN ('shared', 'planner')),
+  payload text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);

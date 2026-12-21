@@ -65,5 +65,8 @@ pub fn create_card(
 @external(erlang, "db_ffi", "set_card_done")
 pub fn set_card_done(card_id: String) -> Nil
 
+@external(erlang, "process_ffi", "put_env")
+pub fn put_env(name: String, value: String) -> Nil
+
 @external(erlang, "process_ffi", "run_worker")
 pub fn run_worker(mode: String) -> WorkerResult

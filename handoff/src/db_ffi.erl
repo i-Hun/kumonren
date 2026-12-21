@@ -6,7 +6,9 @@
          receive_delivery/3, valid_field/1,
          ensure_secret/0, secret/0, secret_length/0, session_count/0,
          binding_allowed/3, create_session/5, set_session_signature/2,
-         session_lookup/1]).
+         session_lookup/1,
+         list_view/1, counts_view/1, events_view/3, stream_view/3,
+         card_view/2, range_view/4]).
 
 %% Every user value reaches PostgreSQL as a bind parameter. The psql meta
 %% argument is a single-line quoted literal; control characters, backslash and
@@ -100,6 +102,67 @@ one(P, Sql, Params) ->
         {ok, <<"1">>} -> true;
         _ -> false
     end.
+record_event(P, CardId, Kind, Audience, Payload) ->
+    Sql = "INSERT INTO task_events(card_id,kind,audience,payload) "
+          "VALUES($1,$2,$3,$4);",
+    {ok, _} = exec(P, Sql, [hp(CardId), hp(Kind), hp(Audience), hp(Payload)]),
+    ok.
+
+record_shared(P, CardId, Kind, Payload) ->
+    record_event(P, CardId, Kind, <<"shared">>, Payload).
+
+card_step_count(P, CardId) ->
+    case scalar(P, "SELECT count(*) FROM planner_steps WHERE card_id=$1;",
+                [hp(CardId)]) of
+        {ok, N} -> binary_to_integer(N);
+        _ -> 0
+    end.
+
+ever_reviewer(P, CardId, User) ->
+    one(P, "SELECT 1 FROM reviews WHERE card_id=$1 AND reviewer=$2 LIMIT 1;",
+        [hp(CardId), hp(User)]).
+
+card_access(P, CardId, User) ->
+    Sql = "SELECT principal, planner_owner, coalesce(reviewer,''), state, version, "
+          "review_revision, result_revision, coalesce(evidence_digest,''), "
+          "coalesce(call_id,''), question, coalesce(agent_id,'') "
+          "FROM cards WHERE card_id=$1;",
+    case row(P, Sql, [hp(CardId)]) of
+        {ok, [Principal, PlannerOwner, Reviewer, State, Version, ReviewRevision,
+              ResultRevision, Evidence, CallId, Question, AgentId]} ->
+            IsOwner = User =:= Principal,
+            IsPlanner = User =:= PlannerOwner,
+            IsReviewer = User =:= Reviewer andalso Reviewer =/= <<>>
+                         andalso State =:= <<"in_review">>,
+            case IsOwner orelse IsPlanner orelse IsReviewer of
+                true ->
+                    Role = if
+                        IsOwner -> <<"owner">>;
+                        IsPlanner -> <<"planner">>;
+                        true -> <<"reviewer">>
+                    end,
+                    StepCount = case IsPlanner of
+                        true -> card_step_count(P, CardId);
+                        false -> 0
+                    end,
+                    {ok, #{card_id => CardId, role => Role, state => State,
+                           principal => Principal, planner_owner => PlannerOwner,
+                           reviewer => Reviewer,
+                           version => binary_to_integer(Version),
+                           review_revision => binary_to_integer(ReviewRevision),
+                           result_revision => binary_to_integer(ResultRevision),
+                           digest => Evidence, call_id => CallId,
+                           question => Question, agent_id => AgentId,
+                           steps_visible => IsPlanner, step_count => StepCount}};
+                false ->
+                    case ever_reviewer(P, CardId, User) of
+                        true -> {error, stale};
+                        false -> {error, denied}
+                    end
+            end;
+        {error, none} -> {error, denied};
+        Error -> Error
+    end.
 
 reset() ->
     Db = os:getenv("PGDATABASE"),
@@ -117,8 +180,8 @@ reset_db() ->
     with_db(fun(P) ->
         {ok, _} = exec(P,
             "TRUNCATE cards, blockers, calls, runs, reservations, queue, "
-            "planner_steps, results, inbox, charges, reviews, slots, sessions, "
-            "bindings, agents RESTART IDENTITY CASCADE;"
+            "planner_steps, results, inbox, charges, reviews, task_events, "
+            "slots, sessions, bindings, agents RESTART IDENTITY CASCADE;"
             "INSERT INTO agents VALUES "
             "('analyst','personal',NULL,'alice'),"
             "('review-agent','team','beta',NULL),"
@@ -671,8 +734,17 @@ insert_outcome(P, CallId, RunId, CardId, Answer, Digest, Amount) ->
             {ok, _} = exec(P, "UPDATE cards SET state='in_review', result_revision=1, "
                               "review_revision=$1, evidence_digest=$2, "
                               "version=version+1 WHERE card_id=$3;",
-                           [integer_to_list(NewRevision), hp(Digest), hp(CardId)])
+                           [integer_to_list(NewRevision), hp(Digest), hp(CardId)]),
+            record_shared(P, CardId, <<"review.requested">>, ReviewId)
     end,
+    {ok, StepRows} = exec(P,
+        "SELECT op, coalesce(output,'') FROM planner_steps "
+        "WHERE card_id=$1 ORDER BY idx;", [hp(CardId)]),
+    lists:foreach(fun([Op, Output]) ->
+        record_event(P, CardId, <<"planner.step">>, <<"planner">>,
+                     <<Op/binary, ": ", Output/binary>>)
+    end, StepRows),
+    record_shared(P, CardId, <<"result.committed">>, Digest),
     {ok, Answer}.
 
 private_steps(CallId, AgentId, Principal) ->
@@ -695,6 +767,157 @@ private_steps(CallId, AgentId, Principal) ->
                 end;
             {error, none} -> {error, denied};
             Error -> Error
+        end
+    end).
+list_view(User) ->
+    with_db(fun(P) ->
+        Sql = "SELECT card_id, state, principal, planner_owner, "
+              "coalesce(reviewer,''), result_revision, "
+              "CASE WHEN planner_owner=$1 THEN "
+              "(SELECT count(*) FROM planner_steps ps "
+              " WHERE ps.card_id=cards.card_id) ELSE 0 END "
+              "FROM cards WHERE principal=$1 OR planner_owner=$1 "
+              "OR (reviewer=$1 AND state='in_review');",
+        case exec(P, Sql, [hp(User)]) of
+            {ok, Rows} ->
+                {ok, [list_summary(Row, User) || Row <- Rows]};
+            Error -> Error
+        end
+    end).
+
+list_summary([CardId, State, Principal, PlannerOwner, Reviewer, ResultRevision,
+              StepCount], User) ->
+    Role = if
+        User =:= Principal -> <<"owner">>;
+        User =:= PlannerOwner -> <<"planner">>;
+        true -> <<"reviewer">>
+    end,
+    {card_summary, CardId, State, Role, binary_to_integer(StepCount),
+     Reviewer, binary_to_integer(ResultRevision)}.
+
+counts_view(User) ->
+    with_db(fun(P) ->
+        Sql = "WITH visible AS ("
+              "SELECT card_id, principal, planner_owner FROM cards "
+              "WHERE principal=$1 OR planner_owner=$1 "
+              "OR (reviewer=$1 AND state='in_review')) "
+              "SELECT "
+              "(SELECT count(*) FROM visible), "
+              "(SELECT count(*) FROM calls c "
+              " JOIN visible v ON v.card_id=c.card_id), "
+              "(SELECT count(*) FROM runs r "
+              " JOIN visible v ON v.card_id=r.card_id), "
+              "(SELECT count(*) FROM results r "
+              " JOIN visible v ON v.card_id=r.card_id), "
+              "(SELECT count(*) FROM inbox i "
+              " JOIN calls c ON c.call_id=i.call_id "
+              " JOIN visible v ON v.card_id=c.card_id), "
+              "(SELECT count(*) FROM charges ch "
+              " JOIN calls c ON c.call_id=ch.call_id "
+              " JOIN visible v ON v.card_id=c.card_id), "
+              "(SELECT count(*) FROM planner_steps ps "
+              " JOIN cards k ON k.card_id=ps.card_id "
+              " WHERE k.planner_owner=$1), "
+              "(SELECT count(*) FROM reviews r "
+              " JOIN visible v ON v.card_id=r.card_id "
+              " WHERE r.state='requested' "
+              " AND (r.reviewer=$1 OR v.principal=$1)), "
+              "(SELECT count(*) FROM task_events e "
+              " JOIN visible v ON v.card_id=e.card_id "
+              " WHERE (v.planner_owner=$1 OR e.audience='shared'));",
+        case row(P, Sql, [hp(User)]) of
+            {ok, [C1, C2, C3, C4, C5, C6, C7, C8, C9]} ->
+                {ok, {scoped_counts, binary_to_integer(C1),
+                      binary_to_integer(C2), binary_to_integer(C3),
+                      binary_to_integer(C4), binary_to_integer(C5),
+                      binary_to_integer(C6), binary_to_integer(C7),
+                      binary_to_integer(C8), binary_to_integer(C9)}};
+            Error -> Error
+        end
+    end).
+
+events_view(User, CardId, AfterSeq) ->
+    with_db(fun(P) ->
+        case card_access(P, CardId, User) of
+            {ok, Access} ->
+                Filter = case maps:get(steps_visible, Access) of
+                    true -> "";
+                    false -> " AND audience='shared'"
+                end,
+                Sql = "SELECT seq, kind, payload FROM task_events "
+                      "WHERE card_id=$1 AND seq > $2" ++ Filter ++
+                      " ORDER BY seq LIMIT 200;",
+                case exec(P, Sql, [hp(CardId), integer_to_list(AfterSeq)]) of
+                    {ok, Rows} ->
+                        Events = [{task_event, binary_to_integer(Seq), Kind, Payload}
+                                  || [Seq, Kind, Payload] <- Rows],
+                        Next = case Events of
+                            [] -> AfterSeq;
+                            _ -> element(2, lists:last(Events))
+                        end,
+                        {ok, {event_page, Next, Events}};
+                    Error -> Error
+                end;
+            {error, _} = Error -> Error
+        end
+    end).
+
+stream_view(User, CardId, Cursor) ->
+    with_db(fun(P) ->
+        case card_access(P, CardId, User) of
+            {ok, Access} ->
+                Filter = case maps:get(steps_visible, Access) of
+                    true -> "";
+                    false -> " AND audience='shared'"
+                end,
+                Sql = "SELECT seq, kind, payload FROM task_events "
+                      "WHERE card_id=$1 AND seq > $2" ++ Filter ++
+                      " ORDER BY seq LIMIT 50;",
+                case exec(P, Sql, [hp(CardId), integer_to_list(Cursor)]) of
+                    {ok, Rows} ->
+                        Frames = [{sse_frame, binary_to_integer(Seq), Kind, Payload}
+                                  || [Seq, Kind, Payload] <- Rows],
+                        Next = case Frames of
+                            [] -> Cursor;
+                            _ -> element(2, lists:last(Frames))
+                        end,
+                        {ok, {sse_page, Next, Frames}};
+                    Error -> Error
+                end;
+            {error, _} = Error -> Error
+        end
+    end).
+
+card_view(User, CardId) ->
+    with_db(fun(P) ->
+        case card_access(P, CardId, User) of
+            {ok, A} ->
+                {ok, {card_view, maps:get(card_id, A), maps:get(state, A),
+                      maps:get(version, A), maps:get(review_revision, A),
+                      maps:get(result_revision, A), maps:get(digest, A),
+                      maps:get(reviewer, A), maps:get(step_count, A),
+                      maps:get(steps_visible, A)}};
+            {error, _} = Error -> Error
+        end
+    end).
+
+range_view(User, CardId, From, To) ->
+    with_db(fun(P) ->
+        case card_access(P, CardId, User) of
+            {ok, _} ->
+                Sql = "SELECT payload FROM results WHERE card_id=$1 "
+                      "ORDER BY revision DESC LIMIT 1;",
+                case scalar(P, Sql, [hp(CardId)]) of
+                    {ok, Payload} ->
+                        Size = byte_size(Payload),
+                        case From >= 0 andalso To >= From andalso To =< Size of
+                            true -> {ok, binary_part(Payload, From, To - From)};
+                            false -> {error, conflict}
+                        end;
+                    {error, none} -> {error, conflict};
+                    Error -> Error
+                end;
+            {error, _} = Error -> Error
         end
     end).
 
@@ -756,6 +979,8 @@ change_reviewer(CardId, Principal, NewReviewer, ExpectedVersion) ->
                                         "state='in_progress' WHERE card_id=$4;",
                                         [hp(NewReviewer), integer_to_list(NewRevision),
                                          integer_to_list(NewVersion), hp(CardId)]),
+                                    record_shared(T, CardId, <<"review.reassigned">>,
+                                                  NewReviewer),
                                     {ok, {NewRevision, NewVersion}}
                             end
                     end;
@@ -812,6 +1037,8 @@ resubmit(CardId, Principal, Digest, ExpectedVersion) ->
                                         "UPDATE cards SET state='in_review', version=$1 "
                                         "WHERE card_id=$2;",
                                         [integer_to_list(NewVersion), hp(CardId)]),
+                                    record_shared(T, CardId, <<"review.requested">>,
+                                                  ReviewId),
                                     {ok, revision_tuple(CardId, Revision, Digest,
                                                         Reviewer, <<"requested">>,
                                                         NewVersion)}
@@ -854,6 +1081,7 @@ accept_review(ReviewId, Principal, ExpectedVersion) ->
                                 "UPDATE cards SET state='done', version=version+1 "
                                 "WHERE card_id=$1;",
                                 [hp(CardId)]),
+                            record_shared(T, CardId, <<"review.accepted">>, ReviewId),
                             {ok, done}
                     end;
                 {error, none} -> {error, denied};

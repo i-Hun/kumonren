@@ -1,5 +1,5 @@
 -module(process_ffi).
--export([env/1, pid/0, halt/1, run_worker/1]).
+-export([env/1, pid/0, halt/1, put_env/2, run_worker/1]).
 
 env(Name) ->
     case os:getenv(binary_to_list(Name)) of
@@ -10,8 +10,12 @@ env(Name) ->
 pid() -> list_to_binary(os:getpid()).
 
 halt(Code) -> erlang:halt(Code).
+put_env(Name, Value) ->
+    os:putenv(binary_to_list(Name), binary_to_list(Value)),
+    nil.
 
-run_worker(Mode) when Mode =:= <<"crash">>; Mode =:= <<"recover">> ->
+run_worker(Mode) when Mode =:= <<"crash">>; Mode =:= <<"recover">>;
+                    Mode =:= <<"reviewer_after_restart">> ->
     Crash = case Mode of
         <<"crash">> -> "HANDOFF_CRASH_AFTER_COMMIT=1 ";
         _ -> ""

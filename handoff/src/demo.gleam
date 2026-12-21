@@ -55,8 +55,45 @@ pub fn main() {
     <> " charges="
     <> int.to_string(after.charges),
   )
+  let assert Ok(rev1) =
+    runtime.bind(rt, runtime.BindRequest("rev-1", "board", "review", 600))
+  let assert Ok(rev2) =
+    runtime.bind(rt, runtime.BindRequest("rev-2", "board", "review", 600))
+  probe.create_card(
+    "card-revoke-demo",
+    "revoke-demo",
+    "sum 4 and 6",
+    "rev-1",
+    [],
+  )
+  let assert Ok(runtime.Answer("10")) =
+    exchange.ask(
+      a,
+      alice,
+      b,
+      team,
+      exchange.AskRequest("sum 4 and 6", "revoke-demo", "", ""),
+    )
+  let assert Ok(exchange.Review(old_id, 1, _, "rev-1", "requested", v1)) =
+    exchange.review_read(rev1, "review-card-revoke-demo-1")
+  let assert Ok(#(2, _v2)) =
+    exchange.change_reviewer(alice, "card-revoke-demo", rev2, v1)
+  let assert Error(runtime.Stale) = exchange.review_read(rev1, old_id)
+  let assert Error(runtime.Stale) = exchange.card_view(rev1, "card-revoke-demo")
+  let assert Error(runtime.Stale) =
+    exchange.events_view(rev1, "card-revoke-demo", 0)
+  let assert Error(runtime.Stale) =
+    exchange.stream_view(rev1, "card-revoke-demo", 0)
+  let assert Error(runtime.Stale) =
+    exchange.range_view(rev1, "card-revoke-demo", 0, 2)
+  let assert Ok([]) = exchange.list_view(rev1)
+  let assert Ok(exchange.ScopedCounts(0, 0, 0, 0, 0, 0, 0, 0, 0)) =
+    exchange.counts_view(rev1)
+  io.println(
+    "Old reviewer denied after reviewer change: link=stale card=stale events=stale sse=stale range=stale list=empty reviews=0",
+  )
   runtime.stop(rt)
   io.println(
-    "PASS demo: application slice delegation, denial, and forged session rejection",
+    "PASS demo: application slice delegation, denial, forged session rejection, reviewer revocation",
   )
 }

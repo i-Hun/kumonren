@@ -20,6 +20,10 @@ durable state machine:
 - A reviewer change supersedes the old review and revokes old access.
 - Resubmitting the same immutable evidence at the new revision creates a new
   review without rerunning work or charging again.
+- The Exchange boundary exposes read surfaces (`list_view`, `counts_view`,
+  `events_view`, `stream_view`, `card_view`, `range_view`). Planner step events
+  (`planner.step`) are served only to the card's `planner_owner`; everyone else
+  sees only `shared` events.
 - A lost acknowledgement is recovered after an actual process restart without
   duplicate results, inbox entries, or charges.
 - The public Exchange API admits through a short transaction and runs
@@ -67,7 +71,12 @@ is exactly `handoff_test`; it is test scaffolding only.
   are rejected before any state write; a refusal leaves no `inbox`, `charges`,
   or `runs` rows.
 - The demo also shows a forged session being denied with unchanged side
-  records.
+  records, and an old reviewer losing access after `change_reviewer`.
+- After `change_reviewer` the old reviewer gets `stale` for the review link,
+  event cursor, card view and result range, and empty `list_view`/`counts_view`
+  results, including after a process restart.
+- `resubmit` of the same immutable digest at the new revision creates a new
+  review without a new run or charge.
 - There is still no real authentication/OIDC before `bind`, no RLS, sandbox,
   or policy service. The `bindings` table is a synthetic identity source.
 - Planner output is deterministic toy computation (`extract`, `sum`,
