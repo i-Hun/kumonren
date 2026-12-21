@@ -6,7 +6,7 @@ Draft, 20 December 2026; nothing implemented. Personal AI agent with memory per 
 
 Start at [Atlas comparison and build order](16-acceptance-and-release.md#1621-build-order-compare-two-atlas-runs). Session → 2, 5, 6, 4; scheduled work → 19, 7, 17; memory → 8, 9; jobs → 10, 11, 14; adapter replacement → [ADR-0038](../adr/0038-module-contracts.md), 3, 18; install → 12, 13, 15; verify → 16.
 
-[Upstream checks](upstream-boundaries.md), [Gleam probe](gleam-probe.md), [Oban probe](oban-probe.md), [historical Hermes probe](hermes-probe.md): named versions only, not release evidence. Acceptance tests are obligations, not results. Memory review trigger: personal turns losing persistence reach 20% → review design, never relax source checks ([§8.4](08-memory-and-knowledge.md#84-acl-model-and-derived-data-closes-b04)).
+[Upstream checks](upstream-boundaries.md), [Gleam probe](gleam-probe.md), [Oban probe](oban-probe.md), [historical Hermes probe](hermes-probe.md): named versions only, not release evidence. Acceptance tests are obligations, not results. Memory review trigger: ≥ 20 % of personal turns restricted by protected context → reopen the design, never relax source checks ([§8.4.3](08-memory-and-knowledge.md#843-context-tag-set-and-protected-context), [ADR-0019 §9](../adr/0019-review-items-and-v1-guards.md#9-stateless-chat-pod-only-for-code-rejected)).
 
 ## Chapters
 

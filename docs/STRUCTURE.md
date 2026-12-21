@@ -100,7 +100,7 @@ kumoren-hub/
 ## 5. Other repositories
 
 ```
-kumoren-runtime/          Kumoren Engine, Gleam/OTP (§18.3.4)
+kumoren-runtime/          Kumoren Engine, Gleam/OTP (§18.3)
     src/kumoren_runtime.gleam
     src/kumoren_runtime/
         loop/             model calls, tool proposals, Stop
@@ -122,7 +122,7 @@ kumoren-mcp/              gateway integration, not MCP servers (§18.3.5)
     transport/            isolated LiteLLM build
     conformance/          stub hub, Gateway API R and R−1
 
-kumoren-skills/           tooling, not a service (§18.4)
+kumoren-skills/           tooling, not a service (§18.3)
     src/kumoren_skills/   lint, pack, sign, publish
     packages/             non-executable skill data
     evals/                eval harness

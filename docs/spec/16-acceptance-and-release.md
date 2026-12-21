@@ -83,7 +83,7 @@ An outside installer uses only docs and kit; every help point is fixed before G5
 - IS-06 Helm only, then `POST /api/v1/admin/checks:run`: report identical to IS-01.
 - IS-06a unprivileged SA without Job creation, then without probe patch: fails before workloads,
   naming subject, namespace, resource and verb; no credential copied to the Job.
-- IS-07 §12.14 item 5 negatives: documented error before affected objects.
+- IS-07 §12.14 negatives: documented error before affected objects.
 - IS-08 restore on a new cluster: `kumoren restore` and [§13.9](13-operations-and-recovery.md#139-isolated-restore-drill) drill pass; RPO/RTO recorded.
 
 Profiles:

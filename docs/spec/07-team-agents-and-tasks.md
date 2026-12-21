@@ -25,7 +25,7 @@ See [§3.2](03-components.md#32-full-provenance-table).
 
 ### 7.2.1 Agent record
 
-`agent_id`, `kind`, `team_id` (`team_…`, null for personal), `owner_principal` (null for team), `accountable_admin_principal` (team only), `name`, `description` (shown to callers), `profile_version`, `runtime_pin`, `delegation` (§7.4.6), monthly `budget` `{soft, hard, alert_at}`, `state` (§6 plus `suspended`, `disabled`), `version`.
+`agent_id`, `kind`, `team_id` (`team_…`, null for personal), `owner_principal` (null for team), `accountable_admin_principal` (team only), `name`, `description` (shown to callers), `profile_version`, `runtime_pin`, `delegation` (§7.4.6), monthly `budget` `{soft, hard, alert_at}`, `state` (§6), `version`.
 
 ## 7.3 Screens: agents and team settings
 

@@ -40,7 +40,7 @@ See [§3.2](03-components.md#32-full-provenance-table).
 - Fallback: off by default; one named selectable model per conversation, at its price; team policy may forbid. Hub-only, before output or tool dispatch, after definitive primary failure and settlement: recheck policy and budget, fence old token, new token (`mdl` = fallback) and request ID; once.
 - Background work, model unavailable: `skipped` (`model_unavailable`), owner notified. Platform functions use `platform.models.<function>`; unset → off, admin screen says so.
 - Disabled/retired model: `model_state: unavailable`, banner, `409 model_unavailable`; running turn finishes current request, next refused.
-- Responses carry `x-kumoren-request-id`, `x-kumoren-model-actual`, `x-kumoren-route` (`gateway → <endpoint name> / <upstream name>`), if used `x-kumoren-fallback`; audit keeps route for audit retention (default 400 days).
+- Responses carry `x-kumoren-request-id`, `x-kumoren-model-actual`, `x-kumoren-route` (`gateway → <endpoint name> / <upstream name>`), if used `x-kumoren-fallback`; audit keeps route for the `audit.retention` window (§12).
 - User API: `GET /api/v1/models?conversation_id={id}` (capabilities, health, prices, disabled reasons); `GET /api/v1/model-endpoints` (no URLs/keys); `PUT /api/v1/conversations/{id}/model` (`model_id`, `confirm`, optional `fallback_model_id`, operation key); `GET /api/v1/turns/{turn_id}` (requested and actual model, route, fallback, latency, cost).
 - Screen `04-model-select` empty state: "No model selected — choose one to start."
 
