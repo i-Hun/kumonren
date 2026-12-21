@@ -1,6 +1,6 @@
 # Kumoren specification
 
-Status: draft for review, 20 December 2026. Nothing is implemented yet. Kumoren gives every employee a personal AI agent with memory, and teams shared agents, on the company's own infrastructure. It is **fully open source** (Apache-2.0, [ADR-0021](../adr/0021-fully-open-source.md)). Hub and Kumoren Engine use Gleam on BEAM/OTP from v1; Hermes is a functional reference only. Target: about 1,000 users per Kubernetes installation; the same code on one machine for pilots.
+Draft, 20 December 2026; nothing implemented. Kumoren gives every employee a personal AI agent with memory, and teams shared agents, on the company's own infrastructure. It is **fully open source** (Apache-2.0, [ADR-0021](../adr/0021-fully-open-source.md)). Hub and Kumoren Engine use Gleam on BEAM/OTP from v1; Hermes is a functional reference only. Target: about 1,000 users per Kubernetes installation; the same code on one machine for pilots.
 
 [Architecture](../architecture.md) explains the design; [ADRs](../adr/README.md) record decisions. Owning chapters specify each contract; this page only routes.
 

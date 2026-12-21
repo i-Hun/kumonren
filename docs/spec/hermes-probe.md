@@ -12,6 +12,6 @@
 | Intercept before mutation? | Yes for plugin dispatch (`pre_tool_call` saw arguments; block and raising callback both stopped it); not proof that every effect passes the hook. |
 | Enforce one model? | On the tested route only: configured fallback sent a second request, auxiliary calls used their own model, a mismatched response model was accepted. |
 
-Consequences, kept by the native Engine: bind a durable operation key to call, tool, authority and arguments digest at the sole effect gateway; yield at a durable checkpoint, not process death; resolve once with fenced writers and gate re-proposals against the ledger; enforce routing outside the agent.
+Native Engine rules for these gaps: [§6.7](06-hermes-lifecycle.md#67-resume-api).
 
 Not established: one synchronous Chat Completions route with a fake endpoint; no real jobs, MCP, providers, parallel dispatch, crash recovery or live migration.

@@ -36,11 +36,11 @@ Workspace is a surface of the one [`kumoren-ui`](17-web-ui.md) SPA, served by th
 |Stop|Fence this session's inputs, cancel its turn and jobs; keep committed effects; never stop a sibling.|
 |Handoff|One authorized output version to a named session (§19.5); starts no turn.|
 
-Offline: mutations disabled, detail cleared.
+Offline: mutations disabled; without fresh authority clear protected detail, keep an unavailable shell. Stream gap or unknown outcome: reconcile with the Hub before retry; never queue local approvals.
 
 ## 19.4 Walkthrough — Daily comparison
 
-1. A `card` schedule occurrence ([§5.8](05-identity-and-security.md#58-offline-grants-and-schedules)) creates one private Planner card; `job` goes to [§10](10-models-and-compute.md).
+1. A `card` schedule occurrence ([§5.8](05-identity-and-security.md#58-offline-grants-and-schedules)) creates one private Planner card; `job` goes to [§10](10-models-and-compute.md). Use the occurrence's actual card ref only with fresh card read access; never infer it from instruction text.
 2. Manual cards need Start; "Open in Workspace" executes nothing.
 3. Analyst and Reviewer launch independently, each with own admission; no card data crosses.
 4. Answer, handoff, Stop touch one session.
@@ -50,7 +50,7 @@ Offline: mutations disabled, detail cleared.
 
 - `Authorizer` checks each action separately; recheck at use and delivery; no browser-to-pod path.
 - One durable claim per card run: unique `(card_id, run_intent_id)`, principal, grant, model, payer, maximum, §10 admission, queue insert in one [§4.11.4](04-planes-and-contracts.md#4114-oban-under-leadership) transaction; identical retries find it; conflicts fail.
-- Launch needs human Start or offline grant (personal: owner); [BOARD](07-team-agents-and-tasks.md#762-rules) assignment delegates nothing.
+- Launch needs human Start or offline grant (personal: owner); creating a card or [BOARD](07-team-agents-and-tasks.md#762-rules) assignment never delegates launch grant or budget. Only explicit new intent advances the slot.
 - Stop fences future work; [§4.14](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome) resolves ambiguous handoff; no redelivery without proof.
 - Handoff transfers one approved, scanned, immutable artifact with provenance and taint; recipient treats it as data.
 - No asynchronous agent launch; [§7.4](07-team-agents-and-tasks.md#74-synchronous-delegation-closes-b02) only.
@@ -58,7 +58,7 @@ Offline: mutations disabled, detail cleared.
 
 ## 19.6 Execution and inspection
 
-- v1 runs only in the managed sandbox; isolated Git worktree per job; no shared writable state.
+- v1 runs only in the managed sandbox; isolated Git worktree per job; no shared writable state; inputs only declared artifacts or a committed `job_input`, never a live agent volume.
 - Viewers are read-only and inert: no apply, shell, macros, live kernel or live site; unsupported formats show metadata.
 - [ADR-0025](../adr/0025-terminal-file-boundary.md) and [§6.2](06-hermes-lifecycle.md#62-pod-composition) apply; missing terminal → `terminal_unavailable`, no substitute.
 - Local or third-party execution: later.
@@ -75,15 +75,15 @@ Part of the [final review](16-acceptance-and-release.md); check Hub records, not
 
 |Test|Pass when|
 |---|---|
-|WS-01 Navigation|Pivots keep IDs, start nothing.|
-|WS-02 Scheduling|`card` vs `job` distinct; replay, timezone, DST, failover: no duplicate.|
-|WS-03 Planner|One run, one charge; WIP enforced.|
-|WS-04 Parallelism|Separate admissions; no simultaneous same-agent turns.|
-|WS-05 Steering|One correction on the intended session; no implicit approval.|
-|WS-06 Stop|Real outcome, no duplicate settlement, sibling untouched.|
-|WS-07 Handoff|One delivery; substitutions denied; `AT-B02` separately.|
-|WS-08 Privacy|No leaked rows, counts or bytes after revoke.|
-|WS-09 Isolation|Independent diffs; escapes denied; `terminal_unavailable`.|
-|WS-10 Outputs|Inert previews; quarantine enforced.|
-|WS-11 Learning|Digest-bound publish; rollback; test adapter works.|
-|WS-12 Audit|Full reconstruction; no private payloads.|
+|WS-01 Navigation|Pivot project → agent → project, reopen a waiting session: same IDs and selection, no new turn; Team board and filesystem distinct; row revoked before pivot: cleared, refetched, no cached detail.|
+|WS-02 Scheduling|Identical text for `card` and `job`: one private card with no direct run or charge vs one job with no card. Replay across restart, lost ACK after commit, timezone change, DST gap/fold, failover: no duplicate; same occurrence ID, UTC instant, operation key. Queue failure rolls back. Missing template, mixed or unknown targets rejected. Grant disabled or IdP lost: no unchecked effect. Manual card: zero turns, jobs, ledger holds; crash before Start: same waiting card.|
+|WS-03 Planner|Only eligible work auto-starts. Automatic claim vs manual launch, double click, lost reply: one card run, one charge. Opening Atlas starts nothing. Launch authority revoked after creation: no automatic start or charge. WIP limit one enforced, then released. Conflicting payers, models, maxima: only the winner binding in ledger and queue; kill before and after commit.|
+|WS-04 Parallelism|Analyst and Reviewer overlap with separate admissions and ledger bindings; no simultaneous Analyst turns; denied second launch leaves the first intact; one of two queued decisions expires: no approval or duplicate resume.|
+|WS-05 Steering|Wait surfaced once; across an event gap a double correction gives one acknowledged input on the intended session; stale approval race: no implicit approval; session switch or turn closed before consumption: no misdelivery; keyboard focus return; offline controls disabled.|
+|WS-06 Stop|Queued, active and job-waiting work: real terminal outcome, no resume from late events, no duplicate settlement, sibling untouched. Stop after dispatch with lost ACK: maximum retained until receipt, reconciled once, never resumed.|
+|WS-07 Handoff|Approved aggregate delivered once. Substituted digest, recipient or revoked source, replay after failover, agent-initiated launch: no delivery, turn or asynchronous call. Lost ACK with probe denied then restored: pending until receipt, no duplicate. `AT-B02` separately.|
+|WS-08 Privacy|Observer control and unrelated direct reads denied; mid-stream revoke: no rows, counts, snippets, cached detail or downloads; old links and stream replay rechecked; publish only the approved summary, no Planner link, execution or inherited approval; offline → Back, notifications, messenger text, replay and range fetch after revoke: no protected bytes or metadata.|
+|WS-09 Isolation|Same path edited in two jobs at one commit: independent diffs, clean retry, no shared writes. Link escape, private home, loopback, local or third-party requests denied without fallback; §6 warm A→B and multi-caller restore: no team/service shell or shared writable state; missing terminal → `terminal_unavailable`, zero substitute jobs.|
+|WS-10 Outputs|Every §19.6 format with executable content, secrets, oversized and expired samples: inert previews or explicit omissions, quarantine enforced, no shell, kernel or browser session; unsupported types metadata only; view permission alone grants no tool.|
+|WS-11 Learning|Restricted draft and failing eval refused; clean passing version published; digest binding, team resolution and rollback without private recall; memory contract passes with a test adapter; digest changed between eval and promotion or dependency restricted after review: label unchanged.|
+|WS-12 Audit|Occurrence, both launches, correction, denial, handoff, Stop and publication reconstructed from restricted references; job outcomes and costs match; no private payload in audit or board; public reader finds no private correlation ID by board, links, export or search.|

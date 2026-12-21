@@ -28,9 +28,12 @@
 - Single source `kumoren-hub/contracts/openapi.yaml`; release digest is SHA-256 of RFC 8785 JSON and must match `GET /api/v1/openapi.json`.
 - UI types are generated (`openapi-typescript`) from the pinned verified asset; CI fails on drift.
 - Mutations carry `x-csrf-token`, `Idempotency-Key` per intent, `Kumoren-UI-Version`; cookies only.
+- Responses carry `Kumoren-Hub-Version`, `Kumoren-Min-UI-Version`; `GET /api/v1/session` and the SSE opening event return `hub_version`, `min_ui_version`.
 - Act on `error.retry` ([§4.9](04-planes-and-contracts.md#49-error-catalogue)).
 - v1 is additive ([§4.10](04-planes-and-contracts.md#410-versioning-and-compatibility)); `oasdiff breaking` fails hub CI.
 - Below `min_ui_version`: blocking reload dialog. Support R and R−1.
+- Unknown fields and event types are ignored; an unknown enum value renders as a neutral "unknown (value)" badge, never authorizing action.
+- Hide new actions when `/api/v1/meta` lacks the feature, including after reconnect.
 
 ## 17.5 Event stream
 
@@ -41,7 +44,7 @@
 - ≤ 8 streams per session; a ninth gets 429 `rate_limited`, never evicting a tab.
 - Writes go only over HTTP. Authorize each subscription before replay; revocation closes topics with `forbidden`.
 - Resume from snapshot `as_of_seq` in commit order ([§4.11.3](04-planes-and-contracts.md#4113-notifications-are-hints)); on gap, `lagged` or `resync_required` resnapshot.
-- Limits: tokens 50 ms/4 KiB; log frames 200 lines/100 ms; queue > 2 MiB or 1,000 frames → `lagged`; live log 5,000 lines; reconnect 5 attempts.
+- Limits: tokens 50 ms/4 KiB; log frames 200 lines/100 ms; queue > 2 MiB or 1,000 frames → `lagged`; live log 5,000 lines; reconnect 5 attempts; Presence diffs ≤ 1 per second per topic.
 - Targets: 500 lines/s, < 100 ms delay, heap < 150 MB; 500 rows < 200 ms; 2,000-line diff < 1 s.
 
 ### 17.5.4 Reconnect without re-sending an approval
@@ -54,7 +57,8 @@
 ## 17.6 Sessions and authentication
 
 - Hub is the OIDC client (code + PKCE); `__Host-kumoren_session` is `HttpOnly`, `Secure`, `SameSite=Lax`.
-- `csrf_token` stays in memory; no tokens in browser storage.
+- `/auth/login?return_to=<path>` redirects only to same-origin paths.
+- `csrf_token` stays in memory; nothing token-like in `localStorage`, `sessionStorage`, IndexedDB or a readable cookie.
 - Expiry `401 session_expired` closes streams; popup re-auth binds generation and principal; never auto-submit.
 - Step-up checks IdP `auth_time`, else `reauth_required`. `GET` never mutates.
 
@@ -89,8 +93,11 @@
 
 - Markdown: markdown-it `html: false`, DOMPurify, only via `SafeMarkdown`; no `v-html` elsewhere.
 - Links: only `https:`, `http:`, `mailto:`; `rel="noopener noreferrer nofollow"`; show the target host when it differs from the text.
-- Logs and tool output are text; images are not loaded; artifacts download only.
-- CSP: no `unsafe-eval`, hashed inline scripts, fail closed; COOP `same-origin`; no third-party origins; no CSP report collection in v1.
+- Logs and tool output are text; images are not loaded; artifacts use `Content-Disposition: attachment`; HTML and SVG never render inline.
+- CSP (enforced): `default-src 'none'; script-src 'self' <build hashes>; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'`. No `unsafe-eval`; no third-party origins; no CSP report collection in v1.
+- Both servers verify the image's `csp-hashes.json` against the inline bytes before readiness and serve policy and index atomically; mismatch fails closed. Never union release hashes or relax the policy on rollback; keep referenced immutable assets reachable through the compatibility window; revalidate the index on navigation.
+- Trusted Types: `Content-Security-Policy-Report-Only: require-trusted-types-for 'script'`, one policy for `SafeMarkdown`.
+- Headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy` denying camera, microphone, geolocation.
 
 ## 17.13 Build and delivery
 

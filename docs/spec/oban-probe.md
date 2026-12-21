@@ -8,8 +8,8 @@
 | `job.args` passed as `Dynamic` to a Gleam decoder | `{:ok, key}` or `{:error, errors}`; bad payload → `{:cancel, :bad_payload}` |
 | Effect committed, ack lost | retry hit `ON CONFLICT DO NOTHING`: 1 row, then 0 |
 
-Rules: use `Repo.rollback/1` (an error tuple is not a rollback); a separate pool does not share the transaction; external effects need a stable business key and reconciliation.
+Rules: use `Repo.rollback/1` (an error tuple is not a rollback); a separate pool does not share the transaction; external effects need a stable business key and reconciliation. Oban instance and migration use `prefix: "oban"`; the worker never writes queue tables directly.
 
-PubSub: glubsub local hints (received `7`) per the [Hub contract](04-planes-and-contracts.md#411-hub-leadership-and-sessions); recovery re-`LISTEN`s first, then reads the journal after the cursor (missed 11, 12 caught up before live 13). glyn decode errors returned fallback `{0, 0}` and reconnect did not replay the gap; it stays out of v1.
+PubSub: glubsub local hints (received `7`) per the [Hub contract](04-planes-and-contracts.md#411-hub-leadership-and-sessions); recovery re-`LISTEN`s first, then reads the journal after the cursor (missed 11, 12 caught up before live 13); deduplicate overlap and periodically check for gaps. The toy journal had one ordered writer: safe cursor allocation under concurrent commits is not established. glyn decode errors returned fallback `{0, 0}` (never advance the cursor on it) and reconnect did not replay the gap; it stays out of v1.
 
-Run: PostgreSQL 17.12, Elixir 1.18.4/OTP 27, Gleam 1.16.0, Oban OSS 2.24.3, Ecto SQL 3.15.0, Postgrex 0.23.1, glubsub 1.2.0, glyn 2.0.3. Not tested: failover, throughput, concurrent workers, rolling deploys.
+Run: PostgreSQL 17.12, Elixir 1.18.4/OTP 27, Gleam 1.16.0, Oban OSS 2.24.3, Ecto SQL 3.15.0, Postgrex 0.23.1, glubsub 1.2.0, glyn 2.0.3. Build: Gleam BEAMs via `ERL_LIBS`, so a release must explicitly package its runtime applications; Gleam 1.12 failed the stdlib requirement; configure the Repo in application env so Oban's notifier gets its database settings. Not tested: failover, throughput, concurrent workers, rolling deploys.

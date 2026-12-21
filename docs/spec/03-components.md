@@ -11,7 +11,7 @@ Labels are binding ([ADR-0035](../adr/0035-provenance-modes.md)); no other label
 
 - **adopt**: upstream code or protocol (OIDC, MCP, S3 API, OTLP), unmodified; URL, licence, pin in the release manifest; we bump the pin.
 - **adopt+extend**: upstream patched (patch proposed upstream); extension point plus a separate own row; re-test every bump.
-- **idea**: model or vocabulary only; no code, assets or UI copied; source URL, licence or "no reuse grant", revision or dated edition.
+- **idea**: model or vocabulary only; no code, assets or UI copied; source URL, licence or "no reuse grant", revision or dated edition, what exactly is borrowed (credit Scope).
 - **own**: our code; URL = the defining chapter.
 - No empty URLs. Idea rows without a revision use edition 2026-12-20; record the consulted revision before release.
 - Licence = SPDX id where one exists. `Docs` = a document; rights unverified, no copying or redistribution.
@@ -67,7 +67,7 @@ One row per block; see the [G0 crosswalk](#321-g0-crosswalk-at-b15).
 | Hub H42 | Registry and skill bundles |own|[§09](09-registry-skills-mcp.md)|| Apache-2.0 (ours) |
 | Hub H43 | Models and quota ledger |own|[§10](10-models-and-compute.md)|| Apache-2.0 (ours) |
 | Hub H44 | Compute job state |own|[§10](10-models-and-compute.md)|| Apache-2.0 (ours) |
-| UI U01 | TypeScript |adopt|https://github.com/microsoft/TypeScript|| Apache-2.0 |
+| UI U01 | TypeScript |adopt|https://github.com/microsoft/TypeScript|all `kumoren-ui` code, strict mode| Apache-2.0 |
 | UI U02 | Vue 3 |adopt|https://github.com/vuejs/core|| MIT |
 | UI U03 | Nuxt (SPA mode, `ssr: false`) |adopt|https://github.com/nuxt/nuxt|| MIT |
 | UI U04 | Pinia |adopt|https://github.com/vuejs/pinia|| MIT |
@@ -95,7 +95,7 @@ One row per block; see the [G0 crosswalk](#321-g0-crosswalk-at-b15).
 | Data D02 | pgvector |adopt|https://github.com/pgvector/pgvector|| PostgreSQL |
 | Data D03 | CloudNativePG (option, bundled database) |adopt|https://github.com/cloudnative-pg/cloudnative-pg|| Apache-2.0 |
 | Data D04 | S3 API (object store protocol) |adopt|https://docs.aws.amazon.com/AmazonS3/latest/API/Welcome.html|| Docs (protocol) |
-| Data D05 | SeaweedFS (option, bundled object store for pilots and single node) |adopt|https://github.com/seaweedfs/seaweedfs|| Apache-2.0 |
+| Data D05 | SeaweedFS (option, bundled object store for pilots and single node) |adopt|https://github.com/seaweedfs/seaweedfs|production uses the customer's S3| Apache-2.0 |
 | Data D06 | Kubernetes Secrets |adopt|https://kubernetes.io/docs/concepts/configuration/secret/|| Apache-2.0 |
 | Data D07 | External Secrets Operator (option) |adopt|https://github.com/external-secrets/external-secrets|| Apache-2.0 |
 | Data D08 | KMS adapter and key wrapping |own|[§05](05-identity-and-security.md)|| Apache-2.0 (ours) |
@@ -124,7 +124,7 @@ One row per block; see the [G0 crosswalk](#321-g0-crosswalk-at-b15).
 | Gateways G03 | agentgateway (MCP gateway) |adopt|https://github.com/agentgateway/agentgateway|| Apache-2.0 |
 | Gateways G04 | Model Context Protocol |adopt|https://modelcontextprotocol.io/|| Apache-2.0 (new contributions; older parts MIT) |
 | Gateways G05 | MCP hub: vault, catalog, `search → describe → call`, output truncation |own|[§09](09-registry-skills-mcp.md)|| Apache-2.0 (ours) |
-| Gateways G06 | Egress proxy (Smokescreen) |adopt|https://github.com/stripe/smokescreen|| MIT |
+| Gateways G06 | Egress proxy (Smokescreen) |adopt|https://github.com/stripe/smokescreen|allow-list by domain name per agent profile and job| MIT |
 | Gateways G07 | DSSE |adopt|https://github.com/secure-systems-lab/dsse|| Docs (specification only; no implementation rights assumed) |
 | Gateways G08 | OCI distribution |adopt|https://github.com/opencontainers/distribution-spec|| Apache-2.0 |
 | Gateways G09 | Chat completions wire format |adopt|https://platform.openai.com/docs/api-reference/chat|| Docs (API) |
@@ -195,7 +195,8 @@ One row per block; see the [G0 crosswalk](#321-g0-crosswalk-at-b15).
 ### 3.2.1 G0 crosswalk (AT-B15)
 
 Each line is a set of required bindings; ranges include both ends. Cedar and O03
-are later options, not in a v1 bill of materials.
+are later options, not in a v1 bill of materials. Rejected products go in §3.4, never in a
+release manifest; bindings document provenance, not installation.
 
 | Chapter | Required inventory keys |
 |---|---|
@@ -240,7 +241,8 @@ external authorization, not patched agentgateway code.
 | Audit | H32 |
 | work infrastructure | H16 |
 
-A screen row is not a read grant. Screen 24 links sessions, not R06 archives; no
+A screen row is not a read grant. Screen 12 edits an agent schedule and grant; 23 lists
+accessible schedules; 22 is not 09. Screen 24 links sessions, not R06 archives; no
 project link or preview enables a team shell.
 
 | Screen | Required inventory keys |
@@ -271,10 +273,11 @@ project link or preview enables a team shell.
 | [24-workspace](mockups/24-workspace.html) | U17 H40 U20 U21 |
 
 **Completeness test (G0, text only).** Enumerate chapters, ADR owners, §19.1
-surfaces and paired HTML/PNG screens independently; resolve aliases to one upstream.
-Every edge is checked. Reject duplicate keys, orphan rows, missing fields,
-substituted mode, licence or source, and extensions without an owner; ideas match
-[credits](../references.md). Deletion controls, each failing alone with the edge
+surfaces and paired HTML/PNG screens independently, before reading this index; resolve
+aliases to one upstream. Compare edges: a missing chapter, owner, screen, component,
+credit or edge fails G0 even if another line uses that key. Reject duplicate keys, orphan rows, missing fields,
+substituted mode, licence or source, and extensions without an owner; ideas match URL,
+licence and scope in [credits](../references.md). Deletion controls, each failing alone with the edge
 named: remove H38; unlink U21 from screen 24; replace the Multica terms with plain
 Apache-2.0. A new surface adds its bindings in the same change.
 
@@ -285,6 +288,9 @@ Extension is not a fork.
 ### 3.3.1 Hub
 
 - Own code on libraries pinned by `manifest.toml` and `mix.lock`; no fork. Oban rules: [§4.11.4](04-planes-and-contracts.md#4114-oban-under-leadership).
+- Gleam decoder rejects malformed `Oban.Worker` payloads without effects; permanent errors discard, transient ones retry (bounded).
+- Domain SQL and `Oban.insert` run on the same Repo in one process; explicit rollback on either error. No spawned task, second driver or custom queue.
+- Delivery can repeat: fence domain writes by current epoch, operation identity and expected state, never by job uniqueness alone.
 - A paid Oban feature dependency fails the §3.5 build check. No JupyterHub, Coder or Databricks code.
 
 ### 3.3.2 UI
@@ -296,13 +302,16 @@ Extension is not a fork.
 
 - `hub` and `oban` share one database; Hindsight has its own. CloudNativePG CRDs are a prior cluster-admin step.
 - Only the hub speaks S3, also during install. Restore (`ListBucketVersions`, `GetObjectVersion`) and purge (`ListBucketVersions`, `DeleteObjectVersion`) are scoped to authorized prefixes; no other version administration.
-- A hub probe role tests both on an isolated prefix (write twice, read old version, delete both by ID, nothing left) and names each missing permission.
+- Ordinary hub ([identities per operation](11-company-infrastructure.md#118-object-storage)): `ListBucket` (installation prefix), `GetBucketVersioning` (bucket), `GetObject`, `PutObject`, `DeleteObject`, `AbortMultipartUpload` (owned keys). No S3 keys or signed S3 URLs to pods, jobs, browsers or installer clients.
+- A hub probe role tests both plus current-object operations on an isolated prefix (write twice, read old version, delete both by ID, no versions or markers left) and names each missing permission.
 
 ### 3.3.4 Agent runtime
 
 - Kumoren Engine is **own**. Hermes is a historical reference ([probe](hermes-probe.md)): no embedding, fork, second engine, hooks, plugins or self-update.
-- The platform enforces audit, budgets, approvals and checkpoints; no default model, no silent fallback. Boundary: [§6.3](06-hermes-lifecycle.md#63-agent-and-terminal-boundary-closes-b05).
-- Engine images pinned by digest, globally or per team; changes pass replay, continuation and eval gates.
+- The platform enforces audit, budgets, approvals and checkpoints; users select and may request a model change; no default model, no silent fallback.
+- The hub verifies the original snapshot, filters it before pod delivery and signs the view (source manifest digest, generation, exclusions, output digests); ACLs rechecked at delivery, unknown denies; no original reaches the pod. Boundary: [§6.3](06-hermes-lifecycle.md#63-agent-and-terminal-boundary-closes-b05).
+- Engine images pinned by digest, globally or per team; changes pass replay, continuation and eval gates (eval before global rollout).
+- Upgrade gates (platform team unless noted): Hindsight tag (v1.3.3, [ADR-0020](../adr/0020-memory-layer.md)) + digest, migrations a separate step; LiteLLM quota tests before rollout; agentgateway configuration only (JWT providers, routes, authorization rules); Nuxt/Nuxt UI/Vue/Pinia: UI maintainers run [§17.11](17-web-ui.md#1711-testing) before each bump.
 
 ### 3.3.5 Memory and knowledge
 
@@ -327,49 +336,61 @@ Never re-add silently: MinIO (AGPL-3.0), Multica server, Unity Catalog and Nacos
 ## 3.5 Licence policy and supply chain
 
 1. Shipped licences: Apache-2.0, MIT, BSD-2/3-Clause, PostgreSQL, ISC, MPL-2.0 (file-level, unmodified); others need an ADR.
-2. AGPL, SSPL, BSL, source-available, Elastic, field-of-use or hosting conditions, LiteLLM `enterprise/`: **idea** rows only.
-3. Multica is idea only: its licence (Apache-2.0 plus hosting, embedding and branding conditions) cannot be passed on; no code, UI resource or asset is copied. H28/H29 match the [credit](../references.md).
-4. A clean public build without private registries succeeds on every release branch.
-5. Manifest per image: digest, licence, SBOMs (SPDX, CycloneDX), model files with URL, licence and digest, outbound-call switch.
-6. Telemetry and update calls are off by default; postflight sees no egress outside the allow-list.
-7. CI licence scan (Gleam manifests, `mix.lock`, UI lockfile, Hindsight and LiteLLM images) fails on unknown licences.
-8. Idea-derived modules: no foreign copyright header; CI similarity check.
-9. At G1 reconcile every shipped file, transitive package, image and model with inventory, SBOM, `LICENSES/` and `NOTICE` ([§16.5](16-acceptance-and-release.md)); check weights apart from loaders.
-10. **standard** and claimed **offline** profiles deny egress by default; offline passes IS-04.
-11. R03, K04, X05 (also §13 backups and offline media) are not bundled without an ADR on exact pin, redistribution and source obligations, or an approved replacement; release engineering and legal decide before the first candidate build (hard G1 prerequisite). They never silently leave restore or install tests; removing a decision fails affected builds.
-13. PostgreSQL/pgvector use the PostgreSQL licence; also check §18.10.
-12. Ideas pin a revision or dated edition; no grant, no copying.
+2. AGPL, SSPL, BSL, source-available, Elastic, field-of-use or hosting conditions, LiteLLM `enterprise/`: **idea** rows only. Multica is idea only: its licence (Apache-2.0 plus hosting, embedding and branding conditions) cannot be passed on; no code, UI resource or asset is copied. H28/H29 match the [credit](../references.md).
+3. A clean public build without private registries succeeds on every release branch.
+4. Manifest per image: digest, licence, SBOMs (SPDX, CycloneDX), model files with URL, licence and digest, outbound-call switch.
+5. Telemetry and update calls are off by default; postflight sees no egress outside the allow-list.
+6. CI licence scan (Gleam manifests, `mix.lock`, UI lockfile, Hindsight and LiteLLM images) fails on unknown licences.
+7. Idea-derived modules: no foreign copyright header; CI similarity check.
+8. At G1 reconcile every shipped file, transitive package, build output, image and model with inventory, manifest, SBOM, `LICENSES/` and `NOTICE` ([§16.5](16-acceptance-and-release.md)); check weights apart from loaders. Fail on missing grants, unknown terms or mismatches.
+9. **standard** and claimed **offline** profiles deny egress by default; offline also contains every required artifact and passes IS-04.
+10. PostgreSQL/pgvector use the PostgreSQL licence; also check §18.10. A shorter allow-list is not an implicit exception.
+11. SQLite's public-domain dedication is not an allow-listed SPDX licence; Git and Barman are not permissive because they run as separate tools. R03, K04, X05 (also §13 backups and offline media) are not bundled without an ADR on exact pin, redistribution and source obligations, or an approved replacement; release engineering and legal decide before the first candidate build (hard G1 prerequisite). They never silently leave restore or install tests. Test an approved build, then invalidate each pin or remove its decision: all affected builds fail.
+12. Ideas pin a revision or dated edition before borrowing; a URL alone is not a pin; recheck mixed or changing terms at the pin. No grant, no copying.
 
 ## 3.6 Versions and pinning
 
-- Pins: hub `manifest.toml`, `mix.lock`, digest; Engine digest per team; services tag + digest; models file digest; charts `Chart.lock`.
+- Pins: hub `manifest.toml`, `mix.lock`, digest; Engine digest per team; services tag + digest; models file digest; charts `Chart.lock`; tools and protocol revisions too.
+- Idea sources: revision at borrowing (UC `b71d00c6`, Multica v0.17.0); changed only when revisited; our code does not follow upstream.
 - Owners: hub maintainers (Hub, Identity, Channels), UI, runtime, platform (other layers).
 - No `latest` or floating ranges; one tested change per upgrade; downgrade path for schema migrations ([§13](13-operations-and-recovery.md)).
 
 ## 3.7 Backend measurements (ADR-0018)
 
-Before G1 hub maintainers attach a dated report under `docs/spec/measurements/` (OIDC, pod watch, token stream, reconnect without duplicate approval, 5,000-line log) with preset baseline, memory budget and targets; a missing row or miss blocks G1 ([ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md)).
+Three-day backend slice ([ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md)); UI checks are [§17.11](17-web-ui.md#1711-testing).
+
+| Probe | Passes when |
+|---|---|
+| OIDC | code flow against a real issuer in the hub (BFF), cookie session, refresh and expiry |
+| Pod watch | agent pod state changes reach an SSE topic from the Kubernetes watch |
+| Token stream | model tokens arrive on SSE at stream speed; Stop works mid-stream |
+| Reconnect | after a drop the client resyncs by cursor; a pending approval is **not** sent twice |
+| Log stream | 5,000 log lines over SSE without the client falling behind |
+
+Before G1 hub maintainers attach a dated report under `docs/spec/measurements/`, recording upfront revisions, hardware, load, session count, baseline, memory budget, numeric throughput and recovery targets. Per row: procedure, trace, expected and observed outcome, pass/fail; report peak memory per session, events/s and reconnect-to-resync time with units. A missing row, failed check or budget miss blocks G1 until a successful repeat; misses mean tuning and remeasurement, not another stack selection.
 
 ## 3.8 Review §4 wishes: decisions
 
-Applied in §3.2–§3.5.
+Applied in §3.2–§3.6.
 
 ## 3.9 Open items
 
-- MCP spec licence transition (MIT → Apache-2.0, docs CC-BY-4.0): re-check before release.
-- Smokescreen allow-list before first install; UI licences at each lockfile bump.
-- Runtime SBOM vs locked Gleam graph each runtime upgrade; reject foreign runtimes and plugin loaders.
+- MCP spec licence transition (MIT → Apache-2.0, docs CC-BY-4.0): integrator, before release.
+- Smokescreen allow-list and denied destinations: platform team, before first install.
+- UI licences: UI maintainers, each lockfile bump.
+- Runtime SBOM vs locked Gleam graph, reject foreign runtimes and plugin loaders: platform team, each runtime upgrade.
+- Per-session memory and stream lag under load: hub maintainers, three-day slice before G1.
 
 ## 3.10 Acceptance
 
-1. G0: [§3.2.1](#321-g0-crosswalk-at-b15) passes for chapters, ADR-0038, credits and screens, with deletion controls. G1 also needs the §3.7 report and supply-chain evidence.
+1. G0: bidirectional [§3.2.1](#321-g0-crosswalk-at-b15) check passes for chapters 01–19, ADR-0038, credits and screens, with deletion controls. G1 also needs the §3.7 report and supply-chain evidence.
 2. Non-own URLs return HTTP 200 after redirects at release; own rows link a chapter.
 3. adopt+extend rows name an extension point and have an own row.
 4. Clean public build produces all images; licence scan clean.
 5. No LiteLLM `enterprise/` or Multica files; similarity check clean.
-6. Manifest per §3.5 item 5 for each image and model file.
+6. Manifest per §3.5 item 4 for each image and model file.
 7. Postflight: no egress outside the allow-list with default telemetry.
-8. §3.7 report compares memory, event throughput and reconnect to baseline.
+8. §3.7 report: all five probes pass; memory, event throughput and reconnect compared to baseline.
 
 ## 3.11 Decision records
 

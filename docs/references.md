@@ -17,32 +17,23 @@ features (groups, SCIM, audit, custom roles) are free in Kumoren.
 
 ### 1.1 Mechanism → Kumoren: what we take
 
-| Mechanism | Kumoren analogue | Verdict |
-|---|---|---|
-| server per user, templates, groups from IdP, autostop/dormancy | agent pod per agent (ADR-0001, ADR-0003), agent templates, OIDC teams, sleep/wake | take |
-| idle-culler, PVC, scopes | snapshot to object store; `Authorizer` + turn tokens (ADR-0005) | adapt |
-| runners by tags, job-lifetime token | executors by labels (ADR-0013), job grants | take |
-| catalog entities with owners | registry records, knowledge as code (ADR-0020) | adapt |
-| warm pools, single-process hub, group inheritance | — | not in v1 / do not copy |
+Per-agent pod, templates, OIDC teams, sleep/wake; executors by labels with job grants;
+owned registry records. Not copied: warm pools, single-process hub
+([ADR-0015](adr/0015-reference-platforms.md)).
 
 ### 1.2 Databricks: architecture patterns only
 
-Both planes run at the customer (ADR-0013); compute dials out, no inbound ports;
-service principals for team agents and jobs; admission policies and one hard cap
-(§10); real-time `usage` and `audit_events`; one `Authorizer`. Not DBU billing.
+Plane split, dial-out compute, service principals, usage tables
+([ADR-0013](adr/0013-control-and-compute-planes.md)); not DBU billing.
 
 ### 1.3 Telegram Dictator: wrapping Hermes safely
 
-No model key in the pod (ADR-0007); every tool through the hub with per-call policy
-(ADR-0006, ADR-0019); `deny < confirm < allow`, the agent never approves itself;
-unanswered approval = deny, `once` consumed on authorization; changes apply when idle;
-data-only skills reviewed (ADR-0020); delegation depth ≤ 2 with inherited taint
-([ADR-0023](adr/0023-synchronous-delegation-v1.md)).
+Keys outside the agent and `deny < confirm < allow` (ADR-0007, ADR-0006, ADR-0019);
+delegation depth ≤ 2 ([§7.4.2](spec/07-team-agents-and-tasks.md#742-chain-depth-and-identifiers)).
 
 ## 2. Agent platforms, registries and building blocks
 
-- **Use:** agentgateway (ADR-0006), LiteLLM core with telemetry off (ADR-0007), Hindsight and pgvector (ADR-0020), SeaweedFS; optional CloudNativePG, Kueue, Cedar.
-- **Ideas only:** see §2.1; Multica is never bundled (ADR-0017); Orca shapes Workspace sessions only, not the Team board; Nacos registry model (ADR-0016); agent-sandbox an optional backend (ADR-0011). Plane: optional tracker over MCP.
+- **Use / ideas:** see [§3.2](spec/03-components.md#32-full-provenance-table) and §2.1; Multica never bundled (ADR-0017); Orca shapes Workspace sessions only, not the Team board.
 - **Rejected:** Consul (BSL 1.1); Open WebUI, Dify, n8n, LobeHub (licence terms); Flowise (archived, open core); etcd, Temporal (PostgreSQL/Oban cover them, ADR-0018); ContextForge (overlaps agentgateway); CrewAI, Microsoft Agent Framework, Conductor (frameworks); Coder (ADR-0015).
 
 ### 2.1 Idea credits for release review
@@ -64,7 +55,7 @@ are ours; Orca informs screen 24 only, Multica informs assignment only.
 | H34 | [GitLab Runner](https://docs.gitlab.com/runner/) | Docs | nothing in v1; job spec runner-neutral |
 | U18 | [LibreChat](https://github.com/LibreChat-AI/LibreChat) | MIT | layout ideas; no code |
 | U19 | [Dictator architecture](https://github.com/TelegramMessenger/Dictator/blob/main/docs/architecture.md) | MIT | approvals, mediated calls, limits, idle-only restarts; no code |
-| R01 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | MIT | historical reference; no dependency ([ADR-0014](adr/0014-agent-runtime-hermes-python.md)) |
+| R01 | [Hermes Agent (historical source `1a58f091`)](https://github.com/NousResearch/hermes-agent) | MIT | historical reference; no dependency ([ADR-0014](adr/0014-agent-runtime-hermes-python.md)) |
 | R02 | [FreeHand](https://github.com/microsoft/FreeHand/blob/deb58939a78916349ffe50c50deeae555c7e770f/src/freehand/runtime/agent.py#L1869-L2000) | MIT (no code shipped) | model-directed action selection |
 | K05 | [Databricks Unity Ontology](https://docs.databricks.com/aws/en/unity-ontology/) | 2026-12-20 consulted edition; rights unverified; no redistribution | typed objects, actions, dependencies |
 | K06 | [Andrej Karpathy LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) | 2026-12-20 consulted edition; rights unverified; no redistribution | linked drafts, citation lint |
@@ -97,11 +88,8 @@ are ours; Orca informs screen 24 only, Multica informs assignment only.
 
 ## 3. Hub and UI stack candidates
 
-Gleam on BEAM OTP (Wisp, Mist; thin Elixir FFI for Oban and Ecto SQL); UI Vue 3,
-Nuxt, Pinia ([ADR-0036](adr/0036-web-ui-vue-nuxt-pinia.md)). See the
-[Gleam probe](spec/gleam-probe.md) and [Oban probe](spec/oban-probe.md).
+Gleam/OTP hub, Vue 3/Nuxt/Pinia UI ([ADR-0036](adr/0036-web-ui-vue-nuxt-pinia.md)).
 
 ## 4. Memory stores
 
-Hindsight chosen over Mem0, Graphiti/Zep, Letta and own pgvector ([ADR-0020](adr/0020-memory-layer.md)).
-Review-thread claims were used only after checking docs or code ([ADR-0019](adr/0019-review-items-and-v1-guards.md)).
+Hindsight chosen ([ADR-0020](adr/0020-memory-layer.md)).

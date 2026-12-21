@@ -72,54 +72,74 @@ Pilot members succeed day one unaided ([§15](15-pilot-and-rollout.md)).
 |Id|Actor|Trigger|Outcome|Acceptance|
 |---|---|---|---|---|
 |J1|new member|pilot invite|answer with model and cost; next-day recall|2.12-1|
-|J2|member|action needing approval|one decision ([§5.9](05-identity-and-security.md#59-approvals)); unknowns reconciled ([§4.14](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome))|2.12-3|
+|J2|member|action needing approval|one decision ([§5.9](05-identity-and-security.md#59-approvals)); consumed `once` never reused, even after failover ([§5.9.7](05-identity-and-security.md#597-approval-state-machine)); unknowns reconciled ([§4.14](04-planes-and-contracts.md#414-reconciliation-on-unknown-outcome))|2.12-3|
 |J3|member|heavy compute|one result, one continuation ([§10.14](10-models-and-compute.md#1014-job--checkpoint-join-b07))|AT-B07|
 |J4|team member|Mattermost thread|narrowed, caller-paid chain ([§7.4](07-team-agents-and-tasks.md#74-synchronous-delegation-closes-b02))|AT-B02|
 |J5|member, steward|propose a fact|recall only after approval ([§8.6](08-memory-and-knowledge.md#86-single-steward-and-proposals))|§8|
 |J6|member, IdP|daily schedule|no duplicates; revocation ([§5.8](05-identity-and-security.md#58-offline-grants-and-schedules))|2.12-8|
 |J7|member|export or delete|nothing found after erasure|2.12-7|
-|J8|IdP|group removed|no team recall; past reads not revoked|2.12-6|
+|J8|IdP|group removed|no team recall; own past team-agent messages read-only; mixed derived data filtered by source-ACL intersection at every reuse; past reads not revoked|2.12-6|
 |J9|team admin|tool or budget|applied at wake, audited|2.12-6|
 |J10|platform admin|install or release|same CLI and Helm checks; RPO/RTO measured ([§12](12-installation.md), [§13](13-operations-and-recovery.md))|§12|
-|J11|auditor|unexpected action|chain rebuilt without content|2.12-6|
+|J11|auditor|unexpected action|chain rebuilt without content; every break-glass read audited, owner notified|2.12-6|
 
 ## 2.9 Role, screen, permission matrix
 
 M member, TA team admin, S steward, SO service owner, PA platform admin, AU auditor.
 
-|Screen|Roles|Action|Negative test|
-|---|---|---|---|
-|01-login|anyone|`session.create`|unmapped: no agent|
-|02-home|M|`data.erase`|A cannot erase B|
-|03-chat|M|`turn.create`|no foreign conversation|
-|04-model-select|M|`model.select`|off-policy refused; no default|
-|05-approval|M, SO, TA|`approval.answer`|outsider, stale, late rejected|
-|06-agents|M, TA, PA|`agent.list`|PA sees no content|
-|07-team|TA|`team.manage`|budget above limit refused|
-|08-delegation|M, AU|`chain.read`|third hop, cycle, personal target denied|
-|09-board, 10-task|M, TA|`task.review`|agent cannot accept own result|
-|11-job|M|`job.cancel`|no foreign job|
-|12-schedules|M, SO, TA|`schedule.write`|revoked person's schedule cancelled|
-|13-memory|M|`memory.read`|no foreign `u:`/`ta:`|
-|14-steward|S|`memory.approve`|unassigned cannot publish|
-|15-knowledge|M|`knowledge.publish`|hidden-source snippet absent|
-|16-skills|M, TA|`skill.publish`|no publish without eval|
-|17-mcp|M|`credential.revoke`|revoked credentials fail|
-|18-quotas|TA, PA|`quota.manage`|M sees own usage only|
-|19-audit|AU, PA|`audit.read`|masked without break-glass|
-|20-admin-install|PA|`platform.manage`|TA denied|
-|21-runtime-rollout|PA, TA|`runtime.pin`|failed-eval pin refused|
-|22-planner|M|`planner.start`|read cannot launch|
-|23-schedules|M, SO, TA|`schedule.read`|no counts leak|
-|24-workspace|M|`workspace.control`|observers cannot act|
+|Screen|Roles|Actions|Main operation|Negative test|
+|---|---|---|---|---|
+|01-login|anyone|`session.create`|`GET /auth/callback`|unmapped: no agent|
+|02-home|M|`agent.read`, `data.export`, `memory.export`, `data.erase`|`DELETE /api/v1/me/data`|A cannot export or erase B|
+|03-chat|M|`turn.create`, `turn.cancel`|`POST /api/v1/conversations/{id}/messages`|no foreign conversation|
+|04-model-select|M; PA endpoints|`model.select`|`PUT /api/v1/conversations/{id}/model`|off-policy refused; no default|
+|05-approval|M, SO, TA|`approval.read`, `approval.answer`|`POST /api/v1/approvals/{id}:answer`|outsider, stale, late rejected|
+|06-agents|M, TA, PA|`agent.list`|`GET /api/v1/agents`|PA sees no content|
+|07-team|TA; M read|`team.manage`|`PUT /api/v1/teams/{team_id}/budget`|budget above limit refused|
+|08-delegation|M, AU|`chain.read`|`GET /api/v1/delegation/chains/{chain_id}`|third hop, cycle, personal target denied|
+|09-board, 10-task|M, TA|`task.review`|`POST /api/v1/tasks/{task_id}/reviews/{review_id}:accept`|only the current human reviewer accepts|
+|11-job|M|`job.submit`, `job.cancel`|`POST /api/v1/jobs/{id}:cancel`|no foreign job|
+|12-schedules|M, SO, TA|`grant.offline.issue`, `agent.schedule`, `schedule.write`|`POST /api/v1/agents/{agent_id}/schedules`|revoked person's schedule cancelled|
+|13-memory|M|`memory.read`, `memory.forget`, `memory.propose`|`POST /api/v1/memory/proposals`|no foreign `u:`/`ta:`|
+|14-steward|S or scoped substitute|`memory.approve`|`POST /api/v1/memory/proposals/{id}:approve`|unassigned cannot publish|
+|15-knowledge|M read; domain steward publish|`knowledge.read`, `knowledge.publish`|`POST /api/v1/knowledge/pages/{id}:publish`|hidden-source snippet absent|
+|16-skills|M read; TA publish|`skill.publish`|`POST /api/v1/skills/{id}/versions/{v}:label`|no publish without eval|
+|17-mcp|M|`credential.connect`, `credential.revoke`|`POST /api/v1/connections/{connection_id}:revoke`|revoked credentials fail|
+|18-quotas|TA, PA; M own|`quota.read`, `quota.manage`|`GET /api/v1/teams/{id}/usage`|M sees own usage only|
+|19-audit|AU, PA|`audit.read`, `audit.export`|`GET /api/v1/audit/events?chain_id=`|masked without break-glass|
+|20-admin-install|PA|`platform.manage`|`POST /api/v1/admin/checks:run`|TA denied|
+|21-runtime-rollout|PA; TA team pin|`runtime.rollout`, `runtime.pin`|`PUT /api/v1/teams/{team_id}/runtime-pin`|failed-eval pin refused|
+|22-planner|M|`planner.read`, `planner.start`|`/planner`, card claim (§19)|read cannot launch|
+|23-schedules|M, SO, TA|`schedule.read`|`GET /api/v1/agents/{agent_id}/schedules`|no counts leak|
+|24-workspace|M|`workspace.read`, `workspace.control`, `workspace.handoff`, `workspace.publish`|`/workspace`, session, handoff (§19)|observers cannot act|
 
 ## 2.10 Failure and recovery catalogue
 
-Every message names cause, kept state and next action. IdP down: schedules defer, then skip. Endpoint down or budget out: no send; uncertain maximum held (§10.7). Restore digest fails: previous generation. Busy delegate: `target_busy`.
+Every message names cause, kept state and next action.
+
+|Situation|System does|Recovery|
+|---|---|---|
+|IdP down at sign-in|no new session; access ends at §5.5.1 freshness|retry|
+|IdP down at schedule|defer, no action|backoff; skip at the limit|
+|Session expired|drafts, checkpoints, approvals kept server-side|re-sign in; screen resumes|
+|SSE drop|events kept by sequence|resume from last sequence; approvals not re-sent|
+|Pod fails to start|snapshot untouched; audited|after two failures escalate to admin|
+|Proven unbilled 429|same route, reservation kept|wait, Stop or pick a model|
+|Endpoint down|release only proven unused funds; hold uncertain maximum (§10.7)|pick another model|
+|Budget exhausted|no send or new draw|ask team admin; period reset|
+|Tool not granted|refusal audited; turn continues|request grant|
+|Tool error|error passed to agent|Stop|
+|Approval timeout|card "expired — denied"|reconcile unknown effects first|
+|Job failed|logs and exit code|resubmit with a new operation key|
+|Unsaved files at sleep|`work` saved; pointer after both digests|save failure keeps old generation and warning|
+|Restore digest fails|newer manifest unused|previous generation|
+|Delegate busy|`target_busy`|retry later|
+|Group removed|next token without team claims|ask team admin|
+|Mattermost down|notifications queued; dedup by id|use web UI|
 
 ## 2.11 Accessibility
 
-WCAG 2.2 AA: keyboard order, visible focus; `Enter` sends, `Shift+Enter` newline, Stop one key; approval never default-focused; live region per sentence; state text beside colour; 4.5:1 contrast; reduced motion, ≤3 flashes/s; reflow at 400 % and 320 px; 24 px targets; personal time zone; English v1 in one string catalogue; answers keep question language; Mattermost text labels; errors tied to their field. Automated checks on all screens; manual pass on 01–03 and approval.
+WCAG 2.2 AA: keyboard order, visible focus; `Enter` sends, `Shift+Enter` newline, Stop one key; approval never default-focused; live region per sentence; state text beside colour; 4.5:1 contrast; reduced motion, ≤3 flashes/s; reflow at 400 % and 320 px (tables and diffs scroll in their own container); 24 px targets; personal time zone, deadlines also as remaining time; English v1 in one string catalogue; answers keep question language; every Mattermost approval and notification has a text equivalent, a web link and text-labelled buttons; errors tied to their field. Automated checks on all screens; manual pass on 01–03 and approval.
 
 ## 2.12 Acceptance
 
@@ -129,11 +149,11 @@ WCAG 2.2 AA: keyboard order, visible focus; `Enter` sends, `Shift+Enter` newline
 4. Ambiguous 429: no resend, maximum held; proven unbilled: same endpoint.
 5. Unsaved warning clears after the new manifest.
 6. All 2.9 negative tests automated.
-7. Erasure survives backup restore; outstanding maximum not reused.
+7. Export only currently readable §8.11 entries; source revoked before download: no disclosure. Erase, restore a prior backup: no personal or caller-private marker in search, recall or derivatives. §2.6 retention limits shown. Disconnect after provider acceptance, cross midnight, race a job: outstanding maximum not reused (§10.7).
 8. IdP disable cancels runs, revokes grants; timeout defers.
 9. 2.10 messages reviewed.
 10. 2.11 checks pass.
-11. WS-01–03, WS-08.
+11. Home → Schedules → Daily comparison → Compare runs → Atlas, also as observer and after revocation incl. Back and SSE reconnect: no unauthorized controls, cached previews, counts or launch (WS-01–03, WS-08).
 
 ## 2.13 Decision records
 
