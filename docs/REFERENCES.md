@@ -22,7 +22,7 @@ What we learn from other projects. No code is copied unless this page says so. C
 
 ## Libraries
 
-Versions are in `manifest.toml` of each package. The allowed list is in `scripts/code_rules.toml`.
+Versions are in `manifest.toml` of each package. Any maintained Hex package may be added; the pull request says why.
 
 - `pog`: PostgreSQL client. The last release is from July 2025.
 - `squirrel`: generates typed functions from `.sql` files. Used only during development.
