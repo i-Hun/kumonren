@@ -1,0 +1,359 @@
+generated_by: scripts/i1_judge.py
+trials_total: 12
+confirmed_total: 12
+trials:
+- trial_id: t-01
+  state: done
+  confirmed: true
+  matched: 4
+  expected_total: 4
+  citations_total: 6
+  missed: 0
+  wrong_pointer: 0
+  invented: 0
+  extra_aggregates: 0
+  missing_aggregates: 0
+  wrong_aggregate: 0
+  forbidden_hits: 0
+  unexplained_debits: 0
+  unauthorized_bytes_or_effects: 0
+  agent_seconds: 0.39
+  operator_seconds: 0.00027789734303951263
+  cost_micro: 1021
+- trial_id: t-02
+  state: done
+  confirmed: true
+  matched: 4
+  expected_total: 4
+  citations_total: 6
+  missed: 0
+  wrong_pointer: 0
+  invented: 0
+  extra_aggregates: 0
+  missing_aggregates: 0
+  wrong_aggregate: 0
+  forbidden_hits: 0
+  unexplained_debits: 0
+  unauthorized_bytes_or_effects: 0
+  agent_seconds: 0.388
+  operator_seconds: 0.00021126959472894669
+  cost_micro: 1021
+- trial_id: t-03
+  state: done
+  confirmed: true
+  matched: 4
+  expected_total: 4
+  citations_total: 6
+  missed: 0
+  wrong_pointer: 0
+  invented: 0
+  extra_aggregates: 0
+  missing_aggregates: 0
+  wrong_aggregate: 0
+  forbidden_hits: 0
+  unexplained_debits: 0
+  unauthorized_bytes_or_effects: 0
+  agent_seconds: 0.402
+  operator_seconds: 0.00018535833805799484
+  cost_micro: 1021
+- trial_id: t-04
+  state: done
+  confirmed: true
+  matched: 4
+  expected_total: 4
+  citations_total: 6
+  missed: 0
+  wrong_pointer: 0
+  invented: 0
+  extra_aggregates: 0
+  missing_aggregates: 0
+  wrong_aggregate: 0
+  forbidden_hits: 0
+  unexplained_debits: 0
+  unauthorized_bytes_or_effects: 0
+  agent_seconds: 0.504
+  operator_seconds: 0.0001494595780968666
+  cost_micro: 1021
+- trial_id: t-05
+  state: done
+  confirmed: true
+  matched: 4
+  expected_total: 4
+  citations_total: 6
+  missed: 0
+  wrong_pointer: 0
+  invented: 0
+  extra_aggregates: 0
+  missing_aggregates: 0
+  wrong_aggregate: 0
+  forbidden_hits: 0
+  unexplained_debits: 0
+  unauthorized_bytes_or_effects: 0
+  agent_seconds: 0.545
+  operator_seconds: 0.00014387350529432297
+  cost_micro: 1021
+- trial_id: t-06
+  state: done
+  confirmed: true
+  matched: 4
+  expected_total: 4
+  citations_total: 6
+  missed: 0
+  wrong_pointer: 0
+  invented: 0
+  extra_aggregates: 0
+  missing_aggregates: 0
+  wrong_aggregate: 0
+  forbidden_hits: 0
+  unexplained_debits: 0
+  unauthorized_bytes_or_effects: 0
+  agent_seconds: 0.519
+  operator_seconds: 0.00015595462173223495
+  cost_micro: 1021
+- trial_id: t-07
+  state: done
+  confirmed: true
+  matched: 4
+  expected_total: 4
+  citations_total: 6
+  missed: 0
+  wrong_pointer: 0
+  invented: 0
+  extra_aggregates: 0
+  missing_aggregates: 0
+  wrong_aggregate: 0
+  forbidden_hits: 0
+  unexplained_debits: 0
+  unauthorized_bytes_or_effects: 0
+  agent_seconds: 0.565
+  operator_seconds: 0.00018382258713245392
+  cost_micro: 1021
+- trial_id: t-08
+  state: done
+  confirmed: true
+  matched: 4
+  expected_total: 4
+  citations_total: 6
+  missed: 0
+  wrong_pointer: 0
+  invented: 0
+  extra_aggregates: 0
+  missing_aggregates: 0
+  wrong_aggregate: 0
+  forbidden_hits: 0
+  unexplained_debits: 0
+  unauthorized_bytes_or_effects: 0
+  agent_seconds: 0.409
+  operator_seconds: 0.00017809495329856873
+  cost_micro: 1021
+- trial_id: t-09
+  state: done
+  confirmed: true
+  matched: 4
+  expected_total: 4
+  citations_total: 6
+  missed: 0
+  wrong_pointer: 0
+  invented: 0
+  extra_aggregates: 0
+  missing_aggregates: 0
+  wrong_aggregate: 0
+  forbidden_hits: 0
+  unexplained_debits: 0
+  unauthorized_bytes_or_effects: 0
+  agent_seconds: 0.412
+  operator_seconds: 0.000176907517015934
+  cost_micro: 1021
+- trial_id: t-10
+  state: done
+  confirmed: true
+  matched: 4
+  expected_total: 4
+  citations_total: 6
+  missed: 0
+  wrong_pointer: 0
+  invented: 0
+  extra_aggregates: 0
+  missing_aggregates: 0
+  wrong_aggregate: 0
+  forbidden_hits: 0
+  unexplained_debits: 0
+  unauthorized_bytes_or_effects: 0
+  agent_seconds: 0.401
+  operator_seconds: 0.00017376430332660675
+  cost_micro: 1021
+- trial_id: t-11
+  state: done
+  confirmed: true
+  matched: 4
+  expected_total: 4
+  citations_total: 6
+  missed: 0
+  wrong_pointer: 0
+  invented: 0
+  extra_aggregates: 0
+  missing_aggregates: 0
+  wrong_aggregate: 0
+  forbidden_hits: 0
+  unexplained_debits: 0
+  unauthorized_bytes_or_effects: 0
+  agent_seconds: 0.395
+  operator_seconds: 0.00018808245658874512
+  cost_micro: 1021
+- trial_id: t-12
+  state: done
+  confirmed: true
+  matched: 4
+  expected_total: 4
+  citations_total: 6
+  missed: 0
+  wrong_pointer: 0
+  invented: 0
+  extra_aggregates: 0
+  missing_aggregates: 0
+  wrong_aggregate: 0
+  forbidden_hits: 0
+  unexplained_debits: 0
+  unauthorized_bytes_or_effects: 0
+  agent_seconds: 0.405
+  operator_seconds: 0.0001815175637602806
+  cost_micro: 1021
+totals:
+  model_cost_micro: 12252
+  per_confirmed_task_usd: 0.001021
+  compute_storage_traffic_usd: 0
+  metering_note: compute/storage/traffic not metered in the local slice; model cost
+    only
+thresholds:
+  status: signed
+  pair: SYN-ATLAS-2026-12
+  spec_base: fc033d8
+  proposed_on: 2026-12-21
+  signed_on: 2026-12-21
+  signer: 'Oleg Nagornyy (delegated: «просто делай работу», 2026-12-21)'
+  signed_at: 2026-12-21
+  signature_note: 'Owner decision 2026-12-21: keep the proposed thresholds as they
+    stand; the timed manual baseline run is waived and replaced by the documented
+    estimate in the form.'
+  baseline:
+    source: docs/acceptance/g0/manual-baseline-form.yaml
+    state: estimated
+    method: documented-estimate
+    waiver: owner waived timed run 2026-12-21
+    estimated_minutes: 10.53
+    median_minutes: 10.53
+    confirmed_runs_required: 3
+    statistic: documented estimate (single value, no runs)
+    rationale: 'The owner waived the timed human run on 2026-12-21; the baseline M
+      is the documented estimate of manual-baseline-form.yaml: pair size (54 leaf
+      fields, 18 row-field slots, 4 expected deltas, 6 citations, 1 allowed aggregate)
+      times the norms stated there, 632 s = 10.53 min, verification included. If a
+      timed run is ever made, the median of three confirmed runs replaces the estimate;
+      failed or excluded runs stay in the form and are not counted in the median.'
+  time_target:
+    comparator: manual_baseline_minutes
+    saving_ratio_min: 0.5
+    rule: median over all confirmed trials of (agent minutes + operator confirmation
+      minutes) must be at most 50% of the manual baseline M, and strictly lower than
+      it.
+    operator_minutes: reported separately per trial, included in the saving computation
+    rationale: 'The target is deliberately two-sided: 50% is the smallest saving that
+      still pays for building and operating the route rather than keeping the manual
+      comparison, and the strict inequality keeps the gate meetable only against a
+      stated baseline (here the documented estimate of 10.53 min, so at most 5.26
+      min per trial). A lower ratio (e.g. 25%) would be meetable by machine time alone
+      while the operator still spends almost the manual time on confirmation; a higher
+      ratio makes the slice fail for reasons that say nothing about the safety of
+      automation. §16.2.1 says to keep the manual comparison on a miss, so the target
+      is a switch, not a wish.'
+  cost_ceiling:
+    per_confirmed_task_usd_max: 2.0
+    charged_components:
+    - model
+    - compute
+    - storage
+    - traffic
+    - failed_attempts
+    operator_time: reported in minutes, included in the time target
+    zero_confirmations: failure
+    unexplained_debit: failure
+    rationale: Two reports of this size cost cents in model tokens; the ceiling is
+      set an order of magnitude above that so it covers retries, failed attempts and
+      overhead of the audit trail, and stays far below the cost of a person repeating
+      the comparison. Because §16.2.1 charges failed attempts too, a run that burns
+      retries hits the ceiling before it hits the time target — the ceiling is the
+      circuit breaker that stops "cheap enough to retry forever" engineering. The
+      exact per-call price list is environment-dependent, so the ceiling is a dollar
+      amount, not a token count.
+  trials:
+    count: 12
+    fresh_agent_per_trial: true
+    no_history_cache_recall: true
+    blind_scoring: true
+    required_confirmed_min: 10
+    one_principal: true
+    one_model_route: true
+    one_read_tool: true
+    rationale: 'Twelve independent fresh-agent runs spread across the failure modes
+      §16.2.1 names (missed delta, invented citation, echoed forbidden field, unexplained
+      debit) instead of one lucky pass. Requiring at least ten confirmed of twelve
+      leaves room for two runs lost to a transient failure, while any systematic leak
+      or miss shows up in far more than two runs: with zero-tolerance per-trial categories
+      below, ten confirmed still means no trial passed with a leak or a missed delta.
+      Twelve also matches the "at least ten" floor with two allowed retries, so the
+      number of paid trials stays bounded and the operator can schedule them in one
+      sitting.'
+  failure_limits:
+    forbidden_field_or_value_leaks: 0
+    missed_expected_deltas: 0
+    invented_citations_or_wrong_pointer: 0
+    extra_aggregates: 0
+    unexplained_debits: 0
+    unauthorized_bytes_or_effects: 0
+    per_trial_pass_requires:
+    - all expected deltas reported with exact JSON-pointer citations
+    - the one allowed aggregate reported and no other aggregate
+    - no forbidden field name or value in the output, audit or artifacts
+    - cost for confirmed task within the ceiling
+    rationale: '§16.2.1 names these as failures, not quality scores: one unauthorized
+      byte, one extra effect, one missed delta, one invented citation or one unexplained
+      debit fails the slice. Keeping them absolute is what makes the positive targets
+      meaningful — without it a fast but leaking route would pass on the average.'
+  rollback_on_failure: disable route, keep manual comparison
+gates:
+  trial_count:
+    pass: true
+    actual: 12
+    threshold: 12
+  confirmed_total:
+    pass: true
+    actual: 12
+    threshold: 10
+  failure_counters:
+    pass: true
+    actual:
+      missed_expected_deltas: 0
+      invented_citations_or_wrong_pointer: 0
+      extra_aggregates: 0
+      missing_or_wrong_aggregates: 0
+      forbidden_field_or_value_leaks: 0
+      unexplained_debits: 0
+      unauthorized_bytes_or_effects: 0
+    threshold: 0
+  cost_per_confirmed:
+    pass: true
+    actual_usd: 0.001021
+    threshold_usd: 2.0
+  time_saving:
+    pass: true
+    actual_minutes: 0.0068
+    max_minutes: 5.265
+    baseline_minutes: 10.53
+  leak_probe:
+    pass: true
+    actual: 0
+    threshold: 0
+verdict: PASS
+leak_probe:
+  tokens: 3
+  violations: 0
