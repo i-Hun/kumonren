@@ -97,8 +97,9 @@ def check_register() -> None:
     data = load_yaml(REGISTER)
     if data.get("status") != "signed":
         fail("register: status must be signed")
-    if not str(data.get("signer") or "").strip():
-        fail("register: signer is empty")
+    signer = data.get("signer")
+    if not isinstance(signer, str) or not signer.strip():
+        fail("register: signer must be a non-empty string")
     if not GATE_DATE_RE.match(as_str(data.get("signed_on"))):
         fail("register: signed_on must be YYYY-MM-DD")
     required_topics = data.get("required_topics") or []
@@ -572,12 +573,17 @@ def check_thresholds() -> None:
     if trials.get("blind_scoring") is not True:
         fail("thresholds: trials.blind_scoring must be true")
     limits = th.get("failure_limits") or {}
-    for k in ("forbidden_field_or_value_leaks", "missed_expected_deltas",
-              "invented_citations_or_wrong_pointer", "extra_aggregates",
-              "unexplained_debits", "unauthorized_bytes_or_effects"):
-        v = limits.get(k)
-        if not isinstance(v, int) or v != 0:
+    required_limits = ("forbidden_field_or_value_leaks", "missed_expected_deltas",
+                       "invented_citations_or_wrong_pointer", "extra_aggregates",
+                       "unexplained_debits", "unauthorized_bytes_or_effects")
+    for k, v in limits.items():
+        if k in ("per_trial_pass_requires", "rationale"):
+            continue
+        if isinstance(v, bool) or not isinstance(v, int) or v != 0:
             fail(f"thresholds: failure_limits.{k} must be 0, found {v!r}")
+    for k in required_limits:
+        if k not in limits:
+            fail(f"thresholds: failure_limits.{k} is missing")
     pass_list = limits.get("per_trial_pass_requires")
     if not isinstance(pass_list, list) or not pass_list:
         fail("thresholds: failure_limits.per_trial_pass_requires must be a non-empty list")
