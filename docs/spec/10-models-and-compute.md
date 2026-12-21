@@ -305,9 +305,15 @@ Disable transparent retries and rerouting that could incur additional charges.
 | Record | Key | Contents |
 |---|---|---|
 | `budget_counters` | `(account, period)` | `limit`, `reserved`, `settled`; one row per person, team, platform account; updated with `SELECT … FOR UPDATE` |
-| `holds` | `hold_id` | `root_id`, `parent_id`, owner (`turn_id`, `call_id` or `job_id`), payer accounts, `amount`, `drawn`, `state` (`open`, `closed`) |
+| `holds` | `hold_id` | `root_id`, `parent_id`, owner (`turn_id`, `call_id`, `job_id` or `reserve` with `purpose` and `binding`), payer accounts, `amount`, `drawn`, `state` (`open`, `closed`) |
 | `reservations` | `request_id` unique | `hold_id`, model and price version, period, maximum cost, `max_tokens`, `state`, `expires_at` |
 | `usage` | `request_id` unique | evidence reference, provisional flag, observed or final tokens (input, output, cache), cost, `model_requested`, `model_actual`, route, status, chain ids, payer, person, team, agent, skill |
+
+Owner kind `reserve` is a protected sub-allocation in the same tree: `purpose` is the closed v1
+value `verification`, and `binding` is the resolved verifier image digest (plus the verifier agent
+principal for an agent turn). The caller copies the binding from the pinned plan at root creation
+([ADR-0039](../adr/0039-verification-reserve.md)); one ledger, same accounts and lock, no second
+charge, no new endpoint.
 
 Bind the immutable root at intent creation, independently of the configurator. Lock account-period
 rows in platform, team, person order (then ID), then descendant holds root first. Charge the same
@@ -344,6 +350,26 @@ allocation in this tree, never another balance. Pin currency, tariffs and period
   extend that same root **only by the shortfall** within account headroom and all enclosing
   grant and chain caps, or refuse before dispatch. Never enlarge a delegated slice; apply
   §7.4.4 to the funded parent before transfer. Never increase a model turn fuse this way.
+- **Verification reserve.** When the pinned plan has a verifier, root creation may add one child
+  line owned `reserve` with `purpose: verification` and `binding` equal to the resolved verifier
+  image digest plus the verifier agent principal for an agent turn (§10.7.1); no reserve line
+  exists when the plan has no verifier. Open protected sub-allocations are excluded from free
+  funds available to any other slice: `root free − open protected sub-allocations`, and the
+  shortfall extension above is computed only against unreserved free funds. A slice declaring
+  `purpose: verification` draws from the reserve first, then ordinary free funds, then by the
+  shortfall extension, only when its resolved job spec matches the binding (resolved digest,
+  never the submitted tag; principal for an agent turn). A non-verification slice, or a slice
+  whose resolved spec does not match the binding, that is blocked only by the protected minimum
+  is refused before dispatch with `verification_reserve` (details: root, purpose, reserved
+  amount); a verifier that exhausts the reserve and ordinary funds gets the ordinary
+  `quota_exhausted`. The verifier runs inside the same root as a job of the run or a delegated
+  call; a separate execution opens its own root and gains nothing. The reserve stays open until
+  root close or an explicit audited release by the run owner, a failed verifier attempt does not
+  release it, a pause pins it, replay returns the same line, and a continuation inherits it like
+  any outstanding allocation. Preview computes the reserve without opening it or any hold.
+  Test an implementation job tagged `verification` with a non-matching resolved digest or
+  principal refused from the reserve, a verifier retry after an infrastructure failure that
+  still fits, and pause → continuation keeping the reserve.
 - Key transfers by operation and owner; replay returns the same slice. Pause pins descendants;
   return only free funds at close. A continuation inherits outstanding allocations and caps;
   reallocate its turn slice under the same locks, never reset chain spend or reclaim job exposure.
@@ -653,6 +679,19 @@ Rules:
   can page logs with `job.logs`.
 - A job never writes back into a live workspace. The agent applies results deliberately (unpack an
   artifact, apply a patch, read a report).
+- **Verification receipt.** A verification receipt is a versioned declared artifact of a verifier
+  job, not an extension of `result.json`: the job declares its path in `outputs` and the receipt
+  is collected like any other output. The receipt schema (criterion, run and attempt, immutable
+  input and plan digests, check definition, executor/toolchain and environment identity, issuer,
+  timestamps, outcome, evidence refs) is pack data. The Hub stores and ACLs it and does not
+  interpret it; it is returned only through the existing artifact checks. A cancelled or lost
+  attempt may produce no receipt, and absence is never a pass: the pack verifier and the human
+  reviewer treat missing, expired, untrusted or conflicting evidence as no evidence. Raw
+  environment values are never written to the receipt — they are hashed, as in a comparable-input
+  fingerprint. Check definitions and the resolved plan come only from the pinned trusted pack or
+  project revision, delivered as declared artifact inputs, never from a path inside the candidate
+  checkout; a receipt whose check-definition digest differs from the pinned plan no longer
+  qualifies ([ADR-0039](../adr/0039-verification-reserve.md)).
 
 ## 10.14 Job ↔ checkpoint join (B07)
 
@@ -909,7 +948,8 @@ continuation of 10.14.4). Another member opening the URL gets `403`.
 Error codes used by this chapter are those of [4.9](04-planes-and-contracts.md#49-error-catalogue)
 including `model_not_selected`
 (409), `model_not_allowed` (403, already used by [chapter 7](07-team-agents-and-tasks.md)),
-`model_unavailable` (409) and `budget_exceeded` (job outcome, not an HTTP error).
+`model_unavailable` (409), `verification_reserve` (429, protected verification reserve only
+remains, §10.7.2) and `budget_exceeded` (job outcome, not an HTTP error).
 
 ## 10.17 Failure modes
 
@@ -963,6 +1003,22 @@ including `model_not_selected`
     `429`, lost settlement and hold closure. Race expiry with a lower verified receipt, duplicate
     it after rollover and replay the estimate: one adjustment in the original period, none in the
     new one. Proven non-dispatch releases the full amount. Reject an unbounded tariff before I/O.
+19. A root with a planned verifier keeps its reserve after implementation exhausts the remaining
+    funds: an implementation slice blocked only by the protected minimum is refused before
+    dispatch with `verification_reserve` and the verifier still fits. An implementation job
+    tagged `purpose: verification` whose resolved image digest or agent principal differs from
+    the binding is an ordinary slice and gets `verification_reserve` when blocked only by the
+    protected minimum; a verifier that exhausts reserve and ordinary funds gets
+    `quota_exhausted`. No root without a planned verifier has a reserve line.
+20. A verifier job fails on an infrastructure failure and retries: the reserve survives the
+    failed attempt and the retry still fits; only root close or an audited release by the run
+    owner returns it. Pause → continuation keeps the reserve; replay of root or job submit
+    returns the same lines; preview computes the reserve and opens no hold.
+21. The candidate changes a check definition: a receipt whose check-definition digest differs
+    from the pinned plan no longer qualifies, and check definitions and the resolved plan are
+    never read from the candidate checkout. A missing, cancelled or lost-attempt receipt is not a
+    pass; raw environment values appear only hashed; the receipt is returned through artifact
+    ACLs without Hub interpretation.
 
 ## 10.19 Decision records
 
@@ -970,6 +1026,7 @@ Created:
 
 - [ADR-0027: Job/checkpoint join, hub and Oban in one database](../adr/0027-job-checkpoint-join-one-database.md) — closes B07.
 - [ADR-0030: Model endpoints, mandatory gateway, no default model](../adr/0030-model-endpoints-gateway-no-default.md) — closes B10.
+- [ADR-0039: Protected verification reserve on the hold tree](../adr/0039-verification-reserve.md) — Software Factory pack agreement (#2).
 
 Used: [ADR-0007](../adr/0007-model-gateway.md), [ADR-0013](../adr/0013-control-and-compute-planes.md),
 [ADR-0019](../adr/0019-review-items-and-v1-guards.md), [ADR-0021](../adr/0021-fully-open-source.md),

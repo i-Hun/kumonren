@@ -453,6 +453,7 @@ or epoch, then repeat), `reconcile` (do not repeat; start reconciliation, 4.14).
 | `runtime_version_blocked` | 426 | runtime image blocked by an operator | `never` | exit; operator must select an eligible image |
 | `stale_restore` | 409 | wake, source or view binding expired or mismatched | `never` | destroy pod; repeat filtering on a fresh wake |
 | `quota_exhausted` | 429 | budget or quota reached | `never` | show the limit; ask the user or admin |
+| `verification_reserve` | 429 | only the protected verification reserve remains | `never` | show the protected reserve; verifier capacity is not shared with other slices (§10.7.2) |
 | `rate_limited` | 429 | per-principal rate limit | `after` | wait |
 | `model_busy` | 429 | provider 429 after bounded wait or with uncertain billing | `never` | no automatic resend; show busy and cost status (§10) |
 | `process_closed` | 409 | registration closed or expired | `never` | do not launch |

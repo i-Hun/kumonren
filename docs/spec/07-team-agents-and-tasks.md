@@ -460,6 +460,12 @@ expected version and live reviewer rights; reject an old ID even with a fresh ve
 ### 7.6.3 Task workspace and artifacts
 
 Pin immutable `workspace_ref` inputs and outputs per execution, not just on the mutable task.
+`task_runs` carries `plan_digest` in addition to `result_digest`: the SHA-256 of the resolved plan
+artifact pinned for that execution and referenced from its evidence and job `inputs.artifacts`
+([ADR-0039](../adr/0039-verification-reserve.md)). Pack tooling resolves the plan from read-only
+Registry reads; preview opens no run, job or reservation. Check definitions and the resolved plan
+come only from the pinned trusted pack or project revision, never from a path inside the candidate
+checkout; a receipt whose check-definition digest differs from the pinned plan no longer qualifies.
 For personal task directories `/work/tasks/<task_number>` require a verified committed explicit
 save of the exact final bytes **before** run success or submission; on failure withhold both,
 never fall back to the last sleep ([§6.6.5](06-hermes-lifecycle.md#665-durability-promises)).
