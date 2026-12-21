@@ -29,7 +29,8 @@ replaces the estimate without changing the thresholds file shape.
 The estimate counts the pair from the frozen files and multiplies by the norms stated in the
 form: 54 leaf fields × 2 s (reading) + 18 row-field slots × 3 s (comparison) + 4 expected
 deltas × 45 s (writing) + 6 expected citations × 15 s + 1 allowed aggregate × 30 s + 30 s
-(forbidden-field check) + 140 s (verification: 30 s setup + 4 × 15 s + 6 × 10 s) = 632 s =
+(forbidden-field check) + 140 s (verification: 30 s setup + 4 × 20 s per delta + 6 × 5 s per
+citation) = 632 s =
 **10.53 min**. The counts of deltas, citations and allowed aggregates are checked against the
 sealed reference when `G0_BANK` is set; the arithmetic and the leaf/slot counts are checked
 on every lint run.

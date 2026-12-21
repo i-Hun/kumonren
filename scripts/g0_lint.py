@@ -95,6 +95,12 @@ def load_yaml(path: Path):
 
 def check_register() -> None:
     data = load_yaml(REGISTER)
+    if data.get("status") != "signed":
+        fail("register: status must be signed")
+    if not str(data.get("signer") or "").strip():
+        fail("register: signer is empty")
+    if not GATE_DATE_RE.match(as_str(data.get("signed_on"))):
+        fail("register: signed_on must be YYYY-MM-DD")
     required_topics = data.get("required_topics") or []
     entries = data.get("entries") or []
     if not entries:
@@ -429,10 +435,16 @@ def check_baseline_form(refdoc) -> None:
         fail("baseline form: status must be 'estimated, owner waived timed run 2026-12-21'")
     if form.get("method") != "documented-estimate":
         fail("baseline form: method must be documented-estimate")
-    if as_str((form.get("waiver") or {}).get("date")) != "2026-12-21":
+    waiver = form.get("waiver") or {}
+    if as_str(waiver.get("date")) != "2026-12-21":
         fail("baseline form: waiver date must be 2026-12-21")
-    if as_str((form.get("operator_signature") or {}).get("signed_at")) != "2026-12-21":
+    if not str(waiver.get("waived_by") or "").strip():
+        fail("baseline form: waiver.waived_by is empty")
+    signature = form.get("operator_signature") or {}
+    if as_str(signature.get("signed_at")) != "2026-12-21":
         fail("baseline form: operator_signature.signed_at must be 2026-12-21")
+    if not str(signature.get("name") or "").strip():
+        fail("baseline form: operator_signature.name is empty")
 
     a = json.loads((PAIR / "atlas-a.json").read_text(encoding="utf-8"))
     b = json.loads((PAIR / "atlas-b.json").read_text(encoding="utf-8"))
@@ -560,9 +572,15 @@ def check_thresholds() -> None:
     if trials.get("blind_scoring") is not True:
         fail("thresholds: trials.blind_scoring must be true")
     limits = th.get("failure_limits") or {}
-    for k, v in limits.items():
-        if isinstance(v, int) and k != "per_trial_pass_requires" and v != 0:
-            fail(f"thresholds: failure_limits.{k} must be 0, found {v}")
+    for k in ("forbidden_field_or_value_leaks", "missed_expected_deltas",
+              "invented_citations_or_wrong_pointer", "extra_aggregates",
+              "unexplained_debits", "unauthorized_bytes_or_effects"):
+        v = limits.get(k)
+        if not isinstance(v, int) or v != 0:
+            fail(f"thresholds: failure_limits.{k} must be 0, found {v!r}")
+    pass_list = limits.get("per_trial_pass_requires")
+    if not isinstance(pass_list, list) or not pass_list:
+        fail("thresholds: failure_limits.per_trial_pass_requires must be a non-empty list")
 
 
 def check_gates() -> None:
@@ -596,7 +614,9 @@ def check_gates() -> None:
                        "manual_baseline_form", "i1_thresholds", "atb15"):
         if field_name in g0:
             check_ref(g0.get(field_name, ""), f"gates G0 {field_name}")
-    if "open_contract_blockers" in g0 and g0.get("open_contract_blockers") != []:
+    if "open_contract_blockers" not in g0:
+        fail("gates: G0 has no 'open_contract_blockers' field")
+    elif g0.get("open_contract_blockers") != []:
         fail("gates: G0 lists open contract blockers")
     form = load_yaml(FORM)
     if g0.get("manual_baseline_minutes") != (form.get("estimate") or {}).get("estimated_minutes"):

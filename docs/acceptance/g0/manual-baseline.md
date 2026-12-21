@@ -36,7 +36,8 @@ Open the plaintext key only after the timer stops (step 6). Do not paste any val
    `atlas-b.json` in a text editor; do not open the bank or `reference.enc`. State the start
    time (`started_at`, ISO 8601 with MSK) and start the stopwatch.
 1. **Read both reports.** Read `atlas-a.json` and `atlas-b.json` top to bottom. Note the
-   report identity fields and the period: they are identical in both files.
+   report identity fields and the period: the period and schema are identical in both files;
+   the `report_id` differs only by the A/B suffix and is not a row-level data delta.
 2. **Find every difference at row level.** For each store row and each field, compare the two
    reports and write down each change as: store, field, kind (`changed` / `added` /
    `removed`), value in A, value in B. Compute the absolute delta and the percentage to two
