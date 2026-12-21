@@ -5,6 +5,7 @@ One repository, one language, many small modules.
 ```
 apps/hub/            composition root: HTTP, configuration, supervision
 packages/storage/    connection pool, transactions, typed database failures
+packages/jobs/       queue of background work
 packages/sessions/   sessions and their messages
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker

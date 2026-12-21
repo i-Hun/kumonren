@@ -7,13 +7,11 @@ A stage ends when its acceptance runs in CI or was shown to the owner. Only the 
 - [x] One repository, code rules in CI, short documents
 - [x] Sample slice: a message is stored exactly once
 - [x] Hub in Compose on plain Docker
-- [ ] Check of `pog` under failure and a decision on the job queue ([ADR-0040](adr/0040-one-repository-gleam-only.md))
+- [x] Check of `pog` under failure and a decision on the job queue ([ADR-0043](adr/0043-job-queue-in-postgres.md))
 - [ ] Engine as a second container; a model answer through a port
 - [ ] Helm chart and the same smoke test in `kind`
 
 **Acceptance:** one command starts the hub and the engine on Docker and in `kind`. A message gets a model answer. Killing the engine in the middle gives one answer and one recorded cost.
-
-**Queue check.** One transaction reserves money, writes an event and enqueues a job, and the node dies in the middle. We stay on Gleam if typed errors, timeouts, retries and unique jobs need no Erlang of our own. Otherwise the owner decides again.
 
 ## 2. Harness
 

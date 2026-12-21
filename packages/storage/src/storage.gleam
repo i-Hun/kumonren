@@ -35,7 +35,11 @@ pub fn failure(error: pog.QueryError) -> Failure {
   case error {
     pog.QueryTimeout | pog.ConnectionUnavailable -> Unavailable
     pog.ConstraintViolated(constraint:, ..) -> Constraint(constraint)
-    pog.PostgresqlError(code:, name:, ..) -> Defect(code <> " " <> name)
+    pog.PostgresqlError(code:, name:, ..) ->
+      case is_temporary(code) {
+        True -> Unavailable
+        False -> Defect(code <> " " <> name)
+      }
     pog.UnexpectedArgumentCount(..) -> Defect("argument count")
     pog.UnexpectedArgumentType(expected:, got:) ->
       Defect("argument type: expected " <> expected <> ", got " <> got)
@@ -44,7 +48,22 @@ pub fn failure(error: pog.QueryError) -> Failure {
   }
 }
 
-/// Runs `work` in one transaction. An `Error` rolls everything back.
+/// PostgreSQL refused the work because of the moment, not because of the query.
+fn is_temporary(code: String) -> Bool {
+  case code {
+    // Lost connection.
+    "08" <> _ -> True
+    // Two transactions met: serialization failure, deadlock, lock timeout.
+    "40001" | "40P01" | "55P03" -> True
+    // Too many connections, statement timeout, shutdown or start of the server.
+    "53300" | "57014" | "57P01" | "57P02" | "57P03" -> True
+    _ -> False
+  }
+}
+
+/// Runs `work` in one transaction. An `Error` rolls everything back, and so
+/// does the death of the calling process. After five seconds the pool cuts the
+/// connection and the result is `Unavailable`.
 /// Never call a model, a tool or any other network service inside `work`.
 pub fn transaction(
   db: pog.Connection,
