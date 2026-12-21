@@ -14,7 +14,7 @@ distinct money outcome per §10.7.4.
 ./prototypes/hub-0.2/run.sh test            # format check, deps, build, PostgreSQL, 21 tests (fake transport)
 ./prototypes/hub-0.2/run.sh mutations       # 7 mutations, each must FAIL (be caught by a test)
 BYTEPLUS_API_KEY=<key> ./prototypes/hub-0.2/run.sh trials 2   # real-route happy-path regression
-# local run: set -a; . ~/.hermes/profiles/secretary/.env; set +a; ./prototypes/hub-0.2/run.sh trials 2
+# local run: set -a; . <env file>; set +a; ./prototypes/hub-0.2/run.sh trials 2
 ```
 
 `prototypes/hub-0.2/run.sh` pins the image by digest (`erlang:29.2-alpine`), Gleam 1.19.2 and PostgreSQL versions,

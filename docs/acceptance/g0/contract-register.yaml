@@ -326,9 +326,9 @@ entries:
       mutations "negative controls" without linking the terms; this PR names them
       deletion controls and states that the check names the missing edge.
     negative_case: >-
-      The G0 lint runs all three text mutations against the crosswalk and
-      fails itself if any mutation passes; a deletion control that cannot fail is a
-      lint failure.
+      At signature the G0 lint script ran all three text mutations against the
+      crosswalk and failed itself if any mutation passed; a deletion control that
+      could not fail was a lint failure. PR #27 removed the script (ADR-0040).
     resolution: resolved-in-this-pr
 
   - id: CR-15

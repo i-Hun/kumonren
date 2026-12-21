@@ -67,7 +67,7 @@ Environment: Python 3 and PyYAML (the only non-stdlib import of the script).
   block, limits zero, count ≥ confirmed minimum, blind scoring); the gate file (signer must
   be non-empty, date `YYYY-MM-DD`, references and profile selection); markdown links in this
   directory.
-- Leak scan: the G0 lint script with `G0_BANK=/home/hun/.hermes/profiles/secretary/bank/kumoren-g0`
+- Leak scan: the G0 lint script with `G0_BANK=<private bank>`
   — **exit 0**. With `G0_BANK` set, the scan verifies the plaintext reference digest against
   `pair.yaml` and scans seven tracked files (`report.md`, `synthetic-pair/README.md`,
   `synthetic-pair/pair.yaml`, `contract-register.yaml`, `manual-baseline.md`,
