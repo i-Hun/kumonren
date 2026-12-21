@@ -1,7 +1,8 @@
 # G0 contract register (spec §16.2).
 # One entry per disputed rule: owner, canonical section, consumers, superseded text, negative case.
 # Canonical file for this register; the human-readable summary is report.md.
-# Checked by: python3 scripts/g0_lint.py
+# Checked at signature by the G0 lint script, which PR #27 removed (ADR-0040). "The lint" below
+# means that script; nothing runs it now.
 register: g0-contract-register
 release: "1.0.0"
 spec_base: fc033d8
@@ -325,7 +326,7 @@ entries:
       mutations "negative controls" without linking the terms; this PR names them
       deletion controls and states that the check names the missing edge.
     negative_case: >-
-      scripts/g0_lint.py runs all three text mutations against the crosswalk and
+      The G0 lint runs all three text mutations against the crosswalk and
       fails itself if any mutation passes; a deletion control that cannot fail is a
       lint failure.
     resolution: resolved-in-this-pr

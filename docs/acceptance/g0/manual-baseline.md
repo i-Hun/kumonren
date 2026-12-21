@@ -98,6 +98,6 @@ so the manual arm gets its verification time counted the same way.
 The estimate is not a stopwatch reading; it is the protocol's work items multiplied by the
 norms in `manual-baseline-form.yaml`. The pair size is counted from the frozen files (two
 reports, four rows each, 18 row-field slots, 54 leaf fields, four expected deltas, six
-citations, one allowed aggregate) and `scripts/g0_lint.py` recomputes the arithmetic on
-every run. A timed run by a person would replace the estimate, but no run is required for
-G0 after the owner's waiver.
+citations, one allowed aggregate). The G0 lint script recomputed the arithmetic at signature;
+PR #27 removed it ([ADR-0040](../../adr/0040-one-repository-gleam-only.md)). A timed run by a
+person would replace the estimate, but no run is required for G0 after the owner's waiver.

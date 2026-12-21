@@ -20,7 +20,8 @@ inputs:
   b_sha256: a496e5cb26fffa93eb81ed7e9c933f28ebb6d1b663a8c58244357b8d6c14ed3e
   reference_opened_only_after_timer_stop: null
 
-# Counted from the frozen pair files; scripts/g0_lint.py recomputes every number.
+# Counted from the frozen pair files. The G0 lint script recomputed every number at signature;
+# PR #27 removed it (ADR-0040).
 pair_size:
   reports: 2
   rows_per_report: 4
