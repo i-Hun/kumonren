@@ -169,7 +169,7 @@ Screens 13 (memory), 14 (steward queue), 15 (knowledge).
 - Service down: recall per §8.7; retain queued in Oban by `Idempotency-Key`, retried only on original adapter after fresh authorization, reported pending, never saved.
 - Validator extension missing/older ⇒ no memory requests, postflight fails. Unsigned request to Hindsight ⇒ refused, logged, alert. Adapter lacking required controls rejected at startup.
 - Connector/IdP down ⇒ deny affected writes, hide items and derivatives. Protected write denied before file/tool access.
-- Publish failure ⇒ no retain; after commit retry only winning version. Backup restore/redelivery ⇒ deny head and §13.8.3 replay barrier first.
+- Publish failure ⇒ no retain; after commit retry only winning version. Backup restore/redelivery ⇒ deny head and §13.8 replay barrier first.
 - Steward revoked mid-review ⇒ `steward_unassigned` on publish. Interrupted erasure resumes by idempotent step; crash tested after each step.
 
 ## 8.15 Acceptance

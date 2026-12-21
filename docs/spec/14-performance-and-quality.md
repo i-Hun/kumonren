@@ -26,10 +26,10 @@ Building blocks: [§3.2](03-components.md#32-full-provenance-table); test tools 
   reserve (`1,000 / 14`).
 - Disk in bytes: 100 GB → 19 requests; 100 GiB leaves 84 GiB → 21; 14 requests reserve 56 GiB but
   14 limits need 154 GiB (7 fit). Measure real usage, else lower density.
-- IP sign-off needs a dated cluster-team report (§11.13); `PF-K8S-04` checks quota only. Compare
-  free IPs with extra peak demand (reserve, control, jobs, rollout overlap, node-loss replacements,
-  still-addressed `Terminating` pods); refresh each wave; missing evidence blocks sign-off; the
-  installer never gets cluster access.
+- IP sign-off needs a dated cluster-team report (§11.13); `PF-K8S-04` checks quota and LimitRange,
+  not IP capacity. Compare free IPs with extra peak demand (reserve, control, jobs, rollout overlap,
+  node-loss replacements, still-addressed `Terminating` pods); refresh each wave; missing evidence
+  blocks sign-off; the installer never gets cluster access.
 - A 1 Gbit/s node fails with a named capacity error.
 - Control: 16.5 vCPU / 31.5 GiB → **4 control nodes**; bundled database +3 (4 vCPU, 16 GiB each);
   `max_connections` ≥ 100. Request per replica, 2 replicas each: hub 2 vCPU, 4 GiB; model gateway
@@ -151,7 +151,7 @@ Format: id: setup → pass.
 - `TP-SC-03` / `TP-SC-04`: 100 / 170 awake → SLOs for 1 h; pool CPU ≤ 85 %.
 - `TP-SC-05`: §14.4 burst → wait p95 ≤ 30 s; zero failed wakes.
 - `TP-SC-06`: 500 jobs from 5 teams during `TP-SC-04` → chat SLOs unaffected; fairness as `TP-Q-04`.
-- `TP-SC-07`: node loss at 170 → turns `interrupted`; wake elsewhere ≤ 60 s.
+- `TP-SC-07`: node loss at 170 → turns `lost`; wake elsewhere ≤ 60 s.
 - `TP-SC-08`: model double `429` for 30 s and 90 s → uncertain billing holds the maximum, no
   automatic retry; one `model_busy`; no duplicate charge.
 - `TP-SC-09`: leader CPU > 70 %, Oban wait p95 > 5 s or PostgreSQL CPU > 60 % at 170 → opens a

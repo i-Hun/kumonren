@@ -12,4 +12,4 @@ Sizing checked only CPU and counted accounts as turns.
 - Rules: [§14](../spec/14-performance-and-quality.md).
 
 ## Consequences
-- Preflight reports pod IP limits (`PF-K8S-04`).
+- Preflight checks quota and LimitRange (`PF-K8S-04`); pod IP capacity needs a dated cluster-team report (§11.13).

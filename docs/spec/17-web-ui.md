@@ -54,7 +54,7 @@ Nuxt SPA (Vue 3, Pinia, Nuxt UI, TypeScript) built by UI maintainers; Phoenix Li
 
 ### 17.5.1 Choice: multiplexed SSE
 
-- One same-origin `GET /api/v1/events` per tab; envelopes `{topic, seq, type, ts, data}` ([§4.7](04-planes-and-contracts.md#47-event-schema)).
+- One same-origin `GET /api/v1/events` per tab; envelopes `{topic, seq, type, ts, data}`; `turn:` topic `type` and `data` follow [§4.7](04-planes-and-contracts.md#47-event-schema).
 - `Kumoren-Topics` (topic → `after_seq`): > 32 topics or > 8 KiB → 400. ≤ 8 streams per session; ninth gets 429 `rate_limited`, never evicting a tab.
 - Topic-set change replaces the stream with current per-topic cursors; late frames from the old connection ignored (one `Last-Event-ID` cannot cover the map).
 - Writes only over HTTP. Authorize each subscription before replay; revocation closes topics with `forbidden`.
@@ -83,7 +83,7 @@ Nuxt SPA (Vue 3, Pinia, Nuxt UI, TypeScript) built by UI maintainers; Phoenix Li
 
 - Hub is the OIDC client (code + PKCE); `__Host-kumoren_session` is `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, no `Domain`. `/auth/login?return_to=<path>` redirects only to same-origin paths.
 - `csrf_token` in memory only; nothing token-like in `localStorage`, `sessionStorage`, IndexedDB or a readable cookie.
-- `401 session_expired` closes streams; popup re-auth binds generation and principal; `window.opener`, `postMessage`, popup closure or focus are not proof; never auto-submit.
+- `401 unauthenticated` closes streams; popup re-auth binds generation and principal; `window.opener`, `postMessage`, popup closure or focus are not proof; never auto-submit.
 - Step-up checks IdP `auth_time`, else `reauth_required`; repeat with `prompt=login`. `GET` never mutates.
 - `POST /auth/logout` (CSRF) ends hub and, if supported, IdP session; UI clears all stores.
 

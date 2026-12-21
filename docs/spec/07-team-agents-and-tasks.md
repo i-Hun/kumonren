@@ -25,7 +25,7 @@ See [§3.2](03-components.md#32-full-provenance-table).
 
 ### 7.2.1 Agent record
 
-`agent_id`, `kind`, `team_id` (`team_…`, null for personal), `owner_principal` (null for team), `accountable_admin_principal` (team only), `name`, `description` (shown to callers), `profile_version`, `runtime_pin`, `delegation` (§7.4.6), monthly `budget` `{soft, hard, alert_at}`, `state` (§6 plus `suspended`, `disabled`), `version`.
+`agent_id`, `kind`, `team_id` (`team_…`, null for personal), `owner_principal` (null for team), `accountable_admin_principal` (team only), `name`, `description` (shown to callers), `profile_version`, `runtime_pin`, `delegation` (§7.4.6), monthly `budget` `{soft, hard, alert_at}`, `state` (§6), `version`.
 
 ## 7.3 Screens: agents and team settings
 
@@ -232,4 +232,4 @@ DMs on assignment, review, return, approval, suspension. Commands: `/kumoren lin
 
 ## 7.11 Decision records
 
-Used: [ADR-0005](../adr/0005-access-layer-and-policy-engine.md), [ADR-0006](../adr/0006-mcp-hub.md), [ADR-0017](../adr/0017-task-workspace.md), [ADR-0018](../adr/0018-hub-and-ui-elixir-liveview.md), [ADR-0022](../adr/0022-background-start-check-and-revocation.md), [ADR-0024](../adr/0024-private-team-agent-state-single-steward.md), [ADR-0026](../adr/0026-hub-leadership-sessions-epoch.md), [ADR-0034](../adr/0034-approval-card-and-scopes.md). Created: [ADR-0023](../adr/0023-synchronous-delegation-v1.md).
+Used: [ADR-0005](../adr/0005-access-layer-and-policy-engine.md), [ADR-0006](../adr/0006-mcp-hub.md), [ADR-0017](../adr/0017-task-workspace.md), [ADR-0018](../adr/0018-hub-gleam-otp.md), [ADR-0022](../adr/0022-background-start-check-and-revocation.md), [ADR-0024](../adr/0024-private-team-agent-state-single-steward.md), [ADR-0026](../adr/0026-hub-leadership-sessions-epoch.md), [ADR-0034](../adr/0034-approval-card-and-scopes.md). Created: [ADR-0023](../adr/0023-synchronous-delegation-v1.md).

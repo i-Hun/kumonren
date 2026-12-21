@@ -8,7 +8,7 @@ An external review proposed scope cuts and guards; the owner decided item 9.
 ## Decision
 
 ### 6. Hub and UI stack: amended
-Backend: [ADR-0018](0018-hub-and-ui-elixir-liveview.md); UI: [ADR-0036](0036-web-ui-vue-nuxt-pinia.md).
+Backend: [ADR-0018](0018-hub-gleam-otp.md); UI: [ADR-0036](0036-web-ui-vue-nuxt-pinia.md).
 
 ### 7. Smaller v1
 Snapshots: two size-limited archives ([ADR-0028](0028-workspace-snapshots-two-archives.md)); executors are hub modules, `local` stays; MCP auth: PAT or static IdP client; rolling Helm upgrades; runtime image global plus optional team pin.

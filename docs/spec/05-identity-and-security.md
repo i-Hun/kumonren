@@ -28,7 +28,7 @@ Team roles: IdP groups (`team_group_mappings`: `team_id`, `group_claim_value`, `
 |`session.*`|`session.create`|
 |`data.*`|`data.export`, `data.erase`|
 |`turn.*`|`turn.create`, `turn.cancel`|
-|`model.*`|`model.select`|
+|`model.*`|`model.select`, `model.endpoint.read`, `model.endpoint.manage`, `model.price.manage`|
 |`chain.*`|`chain.read`|
 |`skill.*`|`skill.publish`|
 |`registry.*`|`registry.read`, `registry.upload`, `registry.publish`, `registry.pin`, `registry.attest` within §9 scope and role limits|
@@ -38,7 +38,7 @@ Team roles: IdP groups (`team_group_mappings`: `team_id`, `group_claim_value`, `
 |`platform.*`|`platform.manage`|
 |`runtime.*`|`runtime.rollout`, `runtime.pin`|
 |`knowledge.*`|`knowledge.read`, `knowledge.draft`, `knowledge.publish` (operation map §8)|
-|`agent.*`|`agent.read`, `agent.list`, `agent.chat`, `agent.configure`, `agent.schedule`, `agent.delegate`, `agent.suspend`|
+|`agent.*`|`agent.read`, `agent.list`, `agent.call`, `agent.chat`, `agent.configure`, `agent.schedule`, `agent.delegate`, `agent.suspend`|
 |`tool.*`|`tool.read`, `tool.write` per MCP server and tool, with resource patterns|
 |`memory.*`|`memory.read`, `memory.retain`, `memory.propose`, `memory.approve`, `memory.forget`, `memory.export`, `memory.read_foreign`|
 |`job.*`|`job.submit`, `job.cancel`, `job.read`|
@@ -96,7 +96,7 @@ No SCIM. Groups read at refresh, background start, "sync now" and the §8.5 swee
 |`active`|start; changed groups: apply 5.5.2 in the same transaction, re-evaluate scopes, else `skipped` with `scope_lost` (owner notified)|`running`/`skipped`|
 |`disabled`/`not_found`|no start; 5.7 revocation, all its grants revoked; notify team admin and owner|`cancelled`|
 |`error: reauthentication_required`|no start or automatic refresh retry; dependent authority blocked until fresh verification|`skipped`|
-|`error: timeout` or `unavailable`|defer 1, 2, 4… min up to `background.idpDeferMax` (6 h), then `skipped`; owner notified after the first deferral of a run older than 30 min; alert `KumorenIdpStatusUnavailable`|`deferred` → `skipped`|
+|`error: timeout` or `unavailable`|defer 1, 2, 4… min up to `background.idpDeferMax` (6 h), then `skipped`; owner notified after the first deferral of a run older than 30 min; alert `KumorenIdpStatusErrors`|`deferred` → `skipped`|
 |`error: misconfigured`|background off platform-wide until fixed; critical admin alert|`deferred`|
 
 Never start from cache.
@@ -177,7 +177,7 @@ Timeout is deny: Oban `ApprovalExpiry` sets `expired` under the locked deadline 
 
 ### 5.11.1 What is a secret and where it lives
 
-Vault: refresh tokens, signing keys (30-day rotation), Mattermost secrets. Provider keys only in the model gateway; DB and object store credentials only in the hub. None reach pods, logs or plaintext backups. Pod credential: `agent` memory and a `0400` file not mounted into `terminal`.
+Vault: refresh tokens, signing keys (30-day rotation), Mattermost secrets. Provider keys only in the model gateway; DB and object store credentials only in the hub. None reach pods, logs or plaintext backups. Pod credential: `agent` memory and a `0440` file not mounted into `terminal`.
 
 ### 5.11.2 Envelope encryption
 

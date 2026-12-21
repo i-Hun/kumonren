@@ -88,7 +88,7 @@ From agent and job pods, direct or proxied: object store incl. virtual-host alia
 - Hub database (schemas `hub`, `oban`), owner `kumoren_owner` NOLOGIN, assumed only by the isolated migration Job. Serving `kumoren_hub`: no ownership or owner membership, DDL, BYPASSRLS or grant option; audit INSERT and scoped SELECT only. Migration credentials never in serving pod templates.
 - Hindsight `kumoren_memory` in another database (`PF-DB-05`); Keycloak `kumoren_keycloak` only with `idp.mode: keycloak`.
 - `PO-DB-01`, after every migration, checks effective inherited and PUBLIC privileges: as runtime, SET ROLE to owner, self-grant, UPDATE, DELETE, TRUNCATE and audit trigger removal all fail (`db_role_invalid`, [§12](12-installation.md)).
-- PostgreSQL 16+, `sslmode=verify-full`, `pgvector` (Hindsight), `pgcrypto` (hub) (`PF-DB-02`), PITR (`PF-DB-07`), synchronous HA ([ADR-0029](../adr/0029-backup-and-restore-topology.md)); connections sized per §14.3.6 (reject a shared HA server sized only for the hub).
+- PostgreSQL 16+, `sslmode=verify-full`, `pgvector` (Hindsight), `pgcrypto` (hub) (`PF-DB-02`), PITR (`PF-DB-07`), synchronous HA ([ADR-0029](../adr/0029-backup-and-restore-topology.md)); connections sized per §14.3 (reject a shared HA server sized only for the hub).
 - Leadership and `LISTEN` use a direct endpoint; a pooler fronts only `database.url`, never `database.directUrl` (`PF-DB-04`).
 - Every mutation path has nonzero `statement_timeout` and `idle_in_transaction_session_timeout`, incl. `SET LOCAL` in pooled transactions. An independent watchdog, without superuser, terminates verified Hub backends (backend and transaction identity, not PID) on reserved connections. Without enforcement fenced writes block; the fence is never bypassed for the 30 s dispatch target.
 - One `Repo.transaction` per change (SQL, outbox, `Oban.insert`, no network I/O): [§18.3.2](18-repositories.md#1832-kumoren-hub--control-plane).
@@ -151,7 +151,7 @@ One "A" per activity; R named where different.
 `kumoren preflight --handover handover.yaml` refuses empty required fields. Owners and fields:
 
 - Network, cluster: `hub.host`, ingress class, TLS secret; gateway and proxy source addresses.
-- Cluster: pod ranges, gateway egress method, CNI/IPAM capacity evidence §14.3.3; StorageClass, RuntimeClasses, GPU labels.
+- Cluster: pod ranges, gateway egress method, CNI/IPAM capacity evidence §14.3; StorageClass, RuntimeClasses, GPU labels.
 - Security: CA ConfigMap and fingerprints; KMS endpoint and key; recovery authority §13.6.6; with operator: platform allow-list, `audit.retention`, `backup.retention`.
 - Identity: IdP issuer, client id, admin and auditor groups, test principal, adapter.
 - Database: endpoints, names, PITR. Storage: bucket, endpoint, path style, versioning, lifecycle, backup location, role and prefix mappings.
@@ -161,12 +161,12 @@ One "A" per activity; R named where different.
 
 Codes: [§4.9](04-planes-and-contracts.md#49-error-catalogue).
 
-- IdP: no logins; browser sessions end at next refresh; background starts deferred up to `background.idpDeferMax`, then cancelled.
+- IdP: no logins; browser sessions end at next refresh; background starts deferred up to `background.idpDeferMax`, then `skipped`.
 - PostgreSQL: hub refuses turns (`503`); standby cannot take over; agents finish the current model call, then wait; nothing written elsewhere.
 - Object store: agents run but cannot sleep; jobs finish, uploads retried; `save_failed` past the retry window.
 - KMS: credentialed tool calls fail `credential_unavailable`; model calls and chat continue.
 - DNS: gateways and proxy fail per request; admin screen names the host.
-- Model endpoint: `degraded` or `unreachable`; turns fail clearly; no fallback.
+- Model endpoint: `degraded` or `failing`; turns fail clearly; no fallback.
 - Egress upstream proxy: only proxied tool calls fail.
 
 ## 11.15 Acceptance
