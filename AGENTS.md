@@ -1,0 +1,46 @@
+# AGENTS.md — Kumoren
+
+Entry point for any coding agent working in this repository. Keep it short; details live in
+the documents it points to.
+
+## Layout
+
+- `docs/spec/` — the 19-chapter specification. Canon for what the product is.
+- `docs/adr/` — decision records (read the README and the relevant numbered ADRs).
+- `docs/architecture.md` (+ `architecture.html`) — planes, trust zones, flows.
+- `handoff/` — a synthetic, runnable Gleam/OTP + PostgreSQL slice of one delegation scenario.
+  It is not production code; it demonstrates the Exchange boundary, private Planner, WIP slot
+  and recovery rules.
+
+## Commands
+
+There is no local Gleam toolchain assumed: everything runs in a pinned Docker image via `run.sh`.
+
+```sh
+./handoff/run.sh test   # format check, deps, build, PostgreSQL, gleam test
+./handoff/run.sh demo   # A -> Exchange -> B scenario, prints PASS/FAIL lines
+```
+
+Inside the container the same steps are `gleam format --check src test`, `gleam deps download`,
+`gleam build`, `gleam test`. A change is done only when `./handoff/run.sh test` is green.
+
+## Rules that the compiler does not enforce
+
+- **Canon first.** `docs/spec/` and accepted ADRs are the source of truth. If code and spec
+  disagree, fix the code or raise the conflict in the card; do not silently redesign.
+- **Errors are domain types.** Name error variants explicitly (no string errors); an `Error` is
+  returned to the caller or mapped deliberately, never swallowed by a default value.
+- **No `let assert` in `src/`.** Pattern matches use `case`; `let assert`, `todo`, `panic` are
+  acceptable only in tests and demo entry points.
+- **Dependencies and versions.** `manifest.toml` pins what is actually built. Do not add a
+  dependency without checking its API and version in Hex; do not invent `gleam_otp` or stdlib
+  functions from memory — confirm from the manifest, the package source or the docs. Version
+  bumps are separate cards (`type: deps`) with a before/after run.
+- **SQL is append-only.** `handoff/schema.sql` shows the durable state machine; existing
+  statements and constraints are never rewritten in place without a card that says so.
+- **Tests go red.** Every new behaviour gets an assertion at a public surface. Where a test
+  guards a refusal or a race, prove it can fail (mutation run) and record the failure count.
+- **Target is `erlang`.** Do not mix JavaScript FFI or other targets into `handoff/`.
+- **Commit author is Oleg Nagornyy.** Never set an agent identity in git author/committer.
+- **Scope.** Touch only the files named in the card; leave `docs/spec/` untouched unless the
+  card is explicitly about the specification.
