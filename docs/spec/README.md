@@ -1,16 +1,12 @@
 # Kumoren specification
 
-Draft, 20 December 2026; nothing implemented. Kumoren gives every employee a personal AI agent with memory, and teams shared agents, on the company's own infrastructure. It is **fully open source** (Apache-2.0, [ADR-0021](../adr/0021-fully-open-source.md)). Hub and Kumoren Engine use Gleam on BEAM/OTP from v1; Hermes is a functional reference only. Target: about 1,000 users per Kubernetes installation; the same code on one machine for pilots.
-
-[Architecture](../architecture.md) explains the design; [ADRs](../adr/README.md) record decisions. Owning chapters specify each contract; this page only routes.
+Draft, 20 December 2026; nothing implemented. Personal AI agent with memory per employee, shared team agents, on company infrastructure; **fully open source** (Apache-2.0, [ADR-0021](../adr/0021-fully-open-source.md)). Hub and Kumoren Engine: Gleam on BEAM/OTP from v1; Hermes is a functional reference only. ~1,000 users per Kubernetes installation; same code on one machine for pilots. Design: [Architecture](../architecture.md); decisions: [ADRs](../adr/README.md); owning chapters specify contracts.
 
 ## Read by scenario
 
-Start at [the Atlas comparison and build order](16-acceptance-and-release.md#1621-build-order-compare-two-atlas-runs). Then: session → chapters 2, 5, 6, 4; scheduled work → 19, 7, 17; memory → 8, 9; jobs → 10, 11, 14; replacing an adapter → [ADR-0038](../adr/0038-module-contracts.md), 3, 18; install → 12, 13, 15; verify everything in 16.
+Start at [Atlas comparison and build order](16-acceptance-and-release.md#1621-build-order-compare-two-atlas-runs). Session → 2, 5, 6, 4; scheduled work → 19, 7, 17; memory → 8, 9; jobs → 10, 11, 14; adapter replacement → [ADR-0038](../adr/0038-module-contracts.md), 3, 18; install → 12, 13, 15; verify → 16.
 
-Evidence in [upstream checks](upstream-boundaries.md), the [Gleam probe](gleam-probe.md), [Oban probe](oban-probe.md) and [historical Hermes probe](hermes-probe.md) is limited to the named versions and is not release evidence. Acceptance tests are obligations, not results.
-
-Memory review trigger: measure personal turns losing persistence; at 20% review the design, never relax source checks ([§8.4](08-memory-and-knowledge.md#84-acl-model-and-derived-data-closes-b04)).
+[Upstream checks](upstream-boundaries.md), [Gleam probe](gleam-probe.md), [Oban probe](oban-probe.md), [historical Hermes probe](hermes-probe.md): named versions only, not release evidence. Acceptance tests are obligations, not results. Memory review trigger: personal turns losing persistence reach 20% → review design, never relax source checks ([§8.4](08-memory-and-knowledge.md#84-acl-model-and-derived-data-closes-b04)).
 
 ## Chapters
 

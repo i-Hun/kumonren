@@ -10,9 +10,9 @@ Apache-2.0 platform: personal and team agents on company infrastructure; hub and
 
 | Scenario | "Works" in v1 means |
 |---|---|
-|Employee (any IdP member)|first sign-in creates a working personal agent; after choosing an allowed model, a first answer in web UI or Mattermost; memory across days; risky actions ask for approval; can export or delete everything they own|
-|Team (team admin + one steward)|team agent with team credentials and budget, called from web UI or a Mattermost thread; knowledge shared only after steward approves a proposal; people and agent tasks on one board|
-|Operator (platform admin)|one-command install with external checks before, in-cluster checks after; upgrade and rollback; backup and isolated restore drill; quotas and cost by person, team, model; audit trail an auditor can search|
+|Employee (any IdP member)|first sign-in creates a working personal agent; after choosing an allowed model, a first answer in web UI or Mattermost; memory across days; risky actions need approval; export or delete all they own|
+|Team (team admin + one steward)|team agent with team credentials and budget, called from web UI or a Mattermost thread; knowledge shared only after steward approval of a proposal; people and agent tasks on one board|
+|Operator (platform admin)|one-command install, external checks before, in-cluster after; upgrade, rollback; backup, isolated restore drill; quotas and cost by person, team, model; searchable audit trail|
 
 ### 1.1.2 Building blocks named in this chapter
 
@@ -25,9 +25,9 @@ Owner's ML team (~10), replacing its self-built agent hub; Mattermost ([§15](15
 ## 1.2 Principles (binding)
 
 1. Apache-2.0, DCO, no paid tier, licence key or enterprise edition.
-2. No mandatory closed or cloud service: every dependency has a self-hosted default and is replaceable; no telemetry; update checks off.
-3. One engine, a pod per agent; the platform keeps full results separately under ACLs, immutable audit, budgets, approvals, durable checkpoints; no adapters, third-party hooks, plugins, forks, self-update ([ADR-0014](../adr/0014-agent-runtime-hermes-python.md)).
-4. Hub `Authorizer` decides; model gateway, MCP gateway and memory validator enforce claims and mandatory live Hub decisions, never claims alone.
+2. No mandatory closed or cloud service: every dependency self-hosted by default, replaceable; no telemetry; update checks off.
+3. One engine, a pod per agent; full results kept separately under ACLs, immutable audit, budgets, approvals, durable checkpoints; no adapters, third-party hooks, plugins, forks, self-update ([ADR-0014](../adr/0014-agent-runtime-hermes-python.md)).
+4. Hub `Authorizer` decides; model gateway, MCP gateway and memory validator enforce claims plus mandatory live Hub decisions, never claims alone.
 5. Durable waits checkpoint and release slots; inline completion without a checkpoint never queues a continuation (§10.14); outstanding liabilities stay reserved.
 6. Revocation stops future actions incl. scheduled and continued ones ([§5](05-identity-and-security.md)).
 7. No default model, silent fallback, automatic memory promotion or hidden widening in delegation.
@@ -35,37 +35,31 @@ Owner's ML team (~10), replacing its self-built agent hub; Mattermost ([§15](15
 
 ## 1.3 Glossary
 
-Terms are used exactly as defined here; new terms only via the integrator.
+Terms mean exactly this; new terms only via the integrator.
 
 | Term | Definition |
 |---|---|
 |hub|Gleam/BEAM control plane (Wisp/Mist, SSE, `gleam_otp`, PostgreSQL, Oban OSS): identity, teams, sessions, scheduling, registry, task workspace, quotas, usage, audit, runtime rollout; one active replica + standby; `kumoren-ui` is a separate SPA|
-|agent pod|pod (or host container set, single-node) of one agent; created on wake, stopped on sleep|
-|`agent` / `terminal` container|`agent` runs the Engine, holds `KUMOREN_HOME` and turn token; `terminal` runs light shell for personal agents only, no token, shared data volume only, cannot write config or skills ([§6](06-hermes-lifecycle.md))|
+|agent pod|one agent's pod (single-node: host container set); created on wake, stopped on sleep|
+|`agent` / `terminal` container|`agent` runs the Engine, holds `KUMOREN_HOME` and turn token; `terminal`: light shell, personal agents only, no token, shared data volume only, cannot write config or skills ([§6](06-hermes-lifecycle.md))|
 |`kumoren-runtime`|Engine repo; `config.yaml` trusted, ro; skills are data; `state.db` disposable cache, not recovery state|
-|compute plane|where jobs run, separate from agent pods|
-|executor|hub-release module running jobs: `kubernetes` or `local` (rootless Podman); not a separate runner process in v1|
-|job|heavy work per `kumoren.dev/job/v1`, queued in Oban, run by an executor|
+|compute plane / executor / job|where jobs run, apart from agent pods / hub-release module running jobs: `kubernetes` or `local` (rootless Podman), no separate runner process in v1 / heavy work per `kumoren.dev/job/v1`, queued in Oban|
 |turn|input in, model and tool steps, events out; ends `final`, `error` or a checkpoint|
 |turn token|per-turn (and per-hop) JWT ([§5.4.4](05-identity-and-security.md#544-authority-lifetimes)): agent subject, user actor, teams, tool scopes, model policy, banks, hub epoch|
 |checkpoint|durable pause: `pending_approval`, `pending_job`, `pending_call`|
-|wake / sleep|start pod and restore snapshot / stop after idle|
+|wake / sleep|start pod, restore snapshot / stop after idle|
 |snapshot|two archives, one manifest, a generation: `home` (eligible `KUMOREN_HOME`, no cache or trusted config; every turn end) and `work` (rest; sleep, explicit save)|
 |restore view|only the hub accesses S3; it verifies the original and signs a filtered view bound to source manifest digest, generation, exclusions, output digests; ACLs rechecked on delivery, unknown denies; original never sent|
-|bank|Hindsight bank: `u:` personal; `ta:` team-agent private, never readable by other users' agents; `t:` team governed, written only by the hub after steward approval; `o:` organisation learned; `o-pages` organisation governed|
-|steward|the one approver of proposals into `t:` or organisation pages of a domain|
-|proposal|draft shared memory with provenance awaiting a steward|
-|approval card|single approval request in web and Mattermost: initiator, target, arguments, changes, deadline, scope|
+|bank|Hindsight bank: `u:` personal; `ta:` team-agent private, unreadable by other users' agents; `t:` team governed, hub-written only after steward approval; `o:` organisation learned; `o-pages` organisation governed|
+|steward / proposal|the one approver of proposals into `t:` or a domain's organisation pages / draft shared memory with provenance awaiting a steward|
+|approval card|one approval request in web and Mattermost: initiator, target, arguments, changes, deadline, scope|
 |offline grant|explicit revocable permission to act while the user is absent|
 |background start check|`IdpStatus` status-and-groups query before every background start, retry, continuation|
 |delegation chain|synchronous call path (`chain_id`, `parent_call_id`, `call_id`); depth ≤ 2 edges from root 0|
-|epoch|hub leadership generation, checked before every mutation|
-|operation key|idempotency key of an external action; retries reuse it|
+|epoch / operation key|hub leadership generation, checked before every mutation / idempotency key of an external action, reused by retries|
 |`Authorizer`|`check(principal, action, resource, context)` behind every access decision|
-|model endpoint|operator-registered OpenAI-compatible endpoint|
-|model gateway|Gleam policy proxy before LiteLLM MIT core; mandatory in the company profile|
-|MCP gateway|agentgateway, MCP data plane|
-|vault|only home of tool credentials, inside the MCP hub|
+|model endpoint / gateway|operator-registered OpenAI-compatible endpoint / Gleam policy proxy before LiteLLM MIT core, mandatory in the company profile|
+|MCP gateway / vault|agentgateway, MCP data plane / only home of tool credentials, inside the MCP hub|
 |registry|hub tables of skills, MCP servers, tool/agent profiles, model policies, knowledge domains; immutable versions, labels|
 |task workspace (board)|hub module for shared tasks, runs, reviews|
 |preflight / postflight|external checks before install (IdP, DNS, endpoints, CA, S3, DB, quotas) / in-cluster after (bundled services, probe PVC, probe pod with RuntimeClass)|
@@ -87,11 +81,11 @@ Requirements, not open questions.
 
 ## 1.5 In v1
 
-Every release passes **standard**; **offline** only when claimed (full disconnected bundle, IS-04) ([§16.3](16-acceptance-and-release.md)). Both deny egress by default; standard may use explicitly approved destinations, not implicit Internet access. An offline grant authorizes unattended work, not network access or a delivery profile. Hub ([4](04-planes-and-contracts.md)), identity and approvals ([5](05-identity-and-security.md)), Engine ([6](06-hermes-lifecycle.md)), Planner and Workspace ([19](19-workspace.md)), team agents, board, no team shell ([7](07-team-agents-and-tasks.md)), memory ([8](08-memory-and-knowledge.md)), registry ([9](09-registry-skills-mcp.md)), models and jobs ([10](10-models-and-compute.md)), install (Helm, `docker compose`) and operations ([12](12-installation.md), [13](13-operations-and-recovery.md)), observability ([14](14-performance-and-quality.md)).
+Every release passes **standard**; **offline** only when claimed (full disconnected bundle, IS-04) ([§16.3](16-acceptance-and-release.md)). Both deny egress by default; standard only explicitly approved destinations, no implicit Internet access. An offline grant authorizes unattended work, not network access or a delivery profile. Hub ([4](04-planes-and-contracts.md)), identity and approvals ([5](05-identity-and-security.md)), Engine ([6](06-hermes-lifecycle.md)), Planner and Workspace ([19](19-workspace.md)), team agents, board, no team shell ([7](07-team-agents-and-tasks.md)), memory ([8](08-memory-and-knowledge.md)), registry ([9](09-registry-skills-mcp.md)), models and jobs ([10](10-models-and-compute.md)), install (Helm, `docker compose`) and operations ([12](12-installation.md), [13](13-operations-and-recovery.md)), observability ([14](14-performance-and-quality.md)).
 
 ## 1.6 Out of v1 (review §5 cuts)
 
-- **Excluded:** second agent loop or external runtime adapter. **Not run, in v1 or later:** Nacos, Multica, Unity Catalog (ideas only). **Not run:** a second IdP for the pilot.
+- **Excluded:** second agent loop or external runtime adapter. **Never run:** Nacos, Multica, Unity Catalog (ideas only). **Not run:** a second pilot IdP.
 - **Out of v1, mention only as "later":** network runner, nested teams, GPU sessions, board customisation, snapshot dedup/lazy restore (also out of sizing), SCIM, Cedar, DCR, bundled analytics, multi-region, DB per team, multi-active hub, warm pools, per-user encryption, RFC 8693 token exchange, more messengers, semantic tool discovery, DLP routing, chargeback invoices, knowledge citation metrics and gap queue, RDF/OWL export, connectors beyond Markdown and git, `slurm`/`ssh` executors, Kueue, gVisor or Kata as a default (optional via `runtimeClassName`), all-in-one image, automatic memory promotion, second team-memory approver, asynchronous or background delegation, personal agents as delegation targets, stateless chat worker pool ([ADR-0019](../adr/0019-review-items-and-v1-guards.md), [ADR-0017](../adr/0017-task-workspace.md)).
 - **Not cut:** background start check and offline-grant revocation; restore and restore drill; negative tests: denied foreign-bank reads, denied third delegation hop, denied cycles, approval invalidated by changed arguments, revoked user's schedule cancelled.
 
@@ -101,11 +95,11 @@ No hosting, model serving, general workflows, IDE, tracker replacement, injectio
 
 ## 1.8 Status of earlier records
 
-Gleam backend ([ADR-0002](../adr/0002-language-gleam-on-beam.md), [Gleam probe](gleam-probe.md), [Oban probe](oban-probe.md)): parameterized SQL and `Oban.insert` share one same-process `Repo.transaction` in one database (`hub`, `oban`); Hindsight separate. ADR-0010, ADR-0012 and LiveView are historical; amendment notes in ADR-0004–0007, 0013–0014 are binding. Rejected platforms: [references.md](../references.md).
+Gleam backend ([ADR-0002](../adr/0002-language-gleam-on-beam.md), [Gleam probe](gleam-probe.md), [Oban probe](oban-probe.md)): parameterized SQL and `Oban.insert` share one same-process `Repo.transaction` in one database (`hub`, `oban`); Hindsight separate. ADR-0010, ADR-0012 and LiveView are historical; amendment notes in ADR-0004–0007, 0013–0014 bind. Rejected platforms: [references.md](../references.md).
 
 ## 1.9 How to read this specification
 
-Chapters 2–19; "must" binds, "should" is a default an operator may change with a recorded reason, "may" optional.
+"Must" binds; "should" is a default an operator may change with a recorded reason; "may" is optional.
 
 ## 1.10 Acceptance
 

@@ -1,6 +1,6 @@
 # ADR-0037: Repository boundaries, N/N−1 contracts and a release train
 
-Status: accepted (20 December 2026). Post-probe amendment to `5d6d9df`.
+Status: accepted 2026-12-20.
 
 ## Context
 Sleeping pods and stepwise upgrades force version skew; repositories follow existing contracts.

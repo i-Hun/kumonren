@@ -1,5 +1,5 @@
 # ADR-0012: License and open-core boundary
 
-Status: Superseded by [ADR-0021](0021-fully-open-source.md) (20 December 2026).
+Status: Superseded by [ADR-0021](0021-fully-open-source.md) (2026-12-20).
 
-Nothing remains valid: Kumoren is fully open source with no enterprise edition; this record cannot set a release gate.
+Nothing remains valid: Kumoren is fully open source, no enterprise edition; this record sets no release gate.
