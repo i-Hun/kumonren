@@ -4,6 +4,7 @@ import agent_loop/compare_reports/output
 import agent_loop/compare_reports/prompt
 import agent_loop/domain
 import agent_loop/ports
+import gleam/bit_array
 import gleam/dict
 import gleam/dynamic/decode
 import gleam/json
@@ -12,7 +13,8 @@ import gleam/list
 pub type Failure {
   /// The turn failed and the hub knows it.
   Refused(domain.Refusal)
-  /// The outcome did not reach the hub; the turn is still running there.
+  /// `finish` was not confirmed; the state of the turn in the hub may be
+  /// unknown.
   NotFinished(ports.PortError)
 }
 
@@ -196,6 +198,16 @@ fn remove_report(unread: List(String), report: String) -> List(String) {
 }
 
 fn read_report(arguments: String) -> Result(String, Nil) {
+  case
+    bit_array.byte_size(bit_array.from_string(arguments))
+    > domain.arguments_byte_limit
+  {
+    True -> Error(Nil)
+    False -> parse_arguments(arguments)
+  }
+}
+
+fn parse_arguments(arguments: String) -> Result(String, Nil) {
   case
     json.parse(
       from: arguments,

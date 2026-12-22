@@ -15,6 +15,13 @@ pub const read_tool = "atlas.read"
 /// The largest integer an answer may carry.
 pub const int_limit = 1_000_000_000_000_000
 
+/// The final text may not be larger. Erlang `json:decode` raises
+/// `system_limit` on a JSON integer of about 1.3 million digits.
+pub const answer_byte_limit = 200_000
+
+/// Tool arguments may not be larger, for the same reason.
+pub const arguments_byte_limit = 10_000
+
 const percent_tolerance = 0.005_000_001
 
 pub type Task {
@@ -56,6 +63,7 @@ pub type Refusal {
   UnknownReport
   ReportsNotRead
   OutputNotJson
+  OutputTooLong
   InvalidOutput
   WrongArithmetic
   ModelUnavailable
@@ -74,6 +82,7 @@ pub fn refusal_code(refusal: Refusal) -> String {
     UnknownReport -> "unknown_report"
     ReportsNotRead -> "reports_not_read"
     OutputNotJson -> "output_not_json"
+    OutputTooLong -> "output_too_long"
     InvalidOutput -> "invalid_output"
     WrongArithmetic -> "wrong_arithmetic"
     ModelUnavailable -> "model_unavailable"
@@ -238,7 +247,7 @@ fn percent_matches(
 ) -> Result(Nil, Refusal) {
   case base {
     0 ->
-      case percent == 0.0 {
+      case percent >=. 0.0 && percent <=. 0.0 {
         True -> Ok(Nil)
         False -> Error(WrongArithmetic)
       }

@@ -1,7 +1,9 @@
-//// Parse the final text of the model into an answer. The text may hold prose
-//// and a code fence; the JSON object lies between the first "{" and last "}".
+//// Parse the final text of the model into an answer. The JSON object lies
+//// between the first "{" and last "}". A code fence and prose around it are
+//// allowed, as long as the prose has no braces.
 
 import agent_loop/domain
+import gleam/bit_array
 import gleam/dynamic/decode
 import gleam/int
 import gleam/json
@@ -13,13 +15,20 @@ pub fn parse(
   text: String,
   task: domain.Task,
 ) -> Result(domain.Answer, domain.Refusal) {
-  use payload <- result.try(object_text(text))
-  case json.parse(from: payload, using: answer_decoder(task)) {
-    Ok(answer) -> Ok(answer)
-    Error(json.UnexpectedEndOfInput) -> Error(domain.OutputNotJson)
-    Error(json.UnexpectedByte(_)) -> Error(domain.OutputNotJson)
-    Error(json.UnexpectedSequence(_)) -> Error(domain.OutputNotJson)
-    Error(json.UnableToDecode(_)) -> Error(domain.InvalidOutput)
+  case
+    bit_array.byte_size(bit_array.from_string(text)) > domain.answer_byte_limit
+  {
+    True -> Error(domain.OutputTooLong)
+    False -> {
+      use payload <- result.try(object_text(text))
+      case json.parse(from: payload, using: answer_decoder(task)) {
+        Ok(answer) -> Ok(answer)
+        Error(json.UnexpectedEndOfInput) -> Error(domain.OutputNotJson)
+        Error(json.UnexpectedByte(_)) -> Error(domain.OutputNotJson)
+        Error(json.UnexpectedSequence(_)) -> Error(domain.OutputNotJson)
+        Error(json.UnableToDecode(_)) -> Error(domain.InvalidOutput)
+      }
+    }
   }
 }
 

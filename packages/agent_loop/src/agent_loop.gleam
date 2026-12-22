@@ -44,7 +44,8 @@ pub type Refusal =
 pub type Failure {
   /// The turn failed and the hub knows it.
   Refused(Refusal)
-  /// The outcome did not reach the hub; the turn is still running there.
+  /// `finish` was not confirmed; the state of the turn in the hub may be
+  /// unknown.
   NotFinished(PortError)
 }
 

@@ -12,7 +12,8 @@ pub fn tools_json(tools: List(ports.Tool)) -> String {
   json.to_string(json.array(from: tools, of: tool_json))
 }
 
-/// The answer as the hub sees it. The draft stays private, so it is not here.
+/// The public part of the answer. The private draft is not in it; an adapter
+/// sends `answer.draft` separately.
 pub fn answer_json(answer: domain.Answer) -> String {
   json.to_string(
     json.object([

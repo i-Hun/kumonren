@@ -330,6 +330,8 @@ pub fn finish_error_on_success_test() {
   let model = script.finish_error_ports(events, replies, ports.Unavailable)
   let result = handler.handle(model, support.task(), domain.request_limit)
   assert result == Error(handler.NotFinished(ports.Unavailable))
+  assert script.finished(script.drain_events(events))
+    == [ports.Answered(expected)]
 }
 
 pub fn finish_error_on_refusal_test() {
@@ -345,6 +347,8 @@ pub fn finish_error_on_refusal_test() {
     script.finish_error_ports(events, replies, ports.Denied("hub-403"))
   let result = handler.handle(model, support.task(), domain.request_limit)
   assert result == Error(handler.NotFinished(ports.Denied("hub-403")))
+  assert script.finished(script.drain_events(events))
+    == [ports.Failed(domain.UnknownTool)]
 }
 
 pub fn public_compare_reports_test() {
