@@ -1,0 +1,79 @@
+//// Ported from oh-my-pi (MIT, © Mario Zechner, Can Bölük,
+//// Stencil Labs, Inc.):
+//// packages/agent/src/output-budget.ts, commit 268d05b.
+////
+//// How much output a request may ask for, so prompt plus output fits.
+
+import agent_loop/ports
+import agent_loop/run_turn/domain
+import gleam/bit_array
+import gleam/int
+import gleam/json
+import gleam/list
+
+pub const min_fitted_output_tokens = 1024
+
+pub const message_framing_tokens = 16
+
+pub const output_fit_headway_tokens = 64
+
+const margin_divisor = 10
+
+const bytes_per_token = 4
+
+pub fn max_output_tokens(
+  config: domain.Config,
+  messages: List(ports.Message),
+) -> Int {
+  let estimated = estimate_prompt_tokens(messages, config.tools)
+  let room = config.context_window - estimated - output_fit_headway_tokens
+  int.max(min_fitted_output_tokens, room)
+  |> int.min(config.max_output_tokens)
+}
+
+/// Rough prompt size: bytes of messages and tool definitions over four, ten
+/// percent for tokenizer drift, and framing per message.
+pub fn estimate_prompt_tokens(
+  messages: List(ports.Message),
+  tools: List(domain.Tool),
+) -> Int {
+  let bytes = message_bytes(messages) + tool_bytes(tools)
+  let local = bytes / bytes_per_token
+  let margin = { local + margin_divisor - 1 } / margin_divisor
+  local + margin + message_framing_tokens * list.length(messages)
+}
+
+fn message_bytes(messages: List(ports.Message)) -> Int {
+  list.fold(messages, 0, fn(total, message) {
+    total
+    + case message {
+      ports.System(text) -> text_bytes(text)
+      ports.User(text) -> text_bytes(text)
+      ports.Assistant(text, calls) -> text_bytes(text) + call_bytes(calls)
+      ports.ToolResult(call_id, content) ->
+        text_bytes(call_id) + text_bytes(content)
+    }
+  })
+}
+
+fn call_bytes(calls: List(ports.ToolCall)) -> Int {
+  list.fold(calls, 0, fn(total, call) {
+    total
+    + text_bytes(call.id)
+    + text_bytes(call.name)
+    + text_bytes(call.arguments)
+  })
+}
+
+fn tool_bytes(tools: List(domain.Tool)) -> Int {
+  list.fold(tools, 0, fn(total, tool) {
+    total
+    + text_bytes(tool.name)
+    + text_bytes(tool.description)
+    + text_bytes(json.to_string(tool.parameters))
+  })
+}
+
+fn text_bytes(text: String) -> Int {
+  bit_array.byte_size(bit_array.from_string(text))
+}

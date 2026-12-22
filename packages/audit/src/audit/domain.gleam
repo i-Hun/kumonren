@@ -3,6 +3,7 @@
 import gleam/bool
 import gleam/dict.{type Dict}
 import gleam/dynamic/decode
+import gleam/int
 import gleam/json
 import gleam/list
 import gleam/result
@@ -91,6 +92,27 @@ pub fn facts_from_json(text: String) -> Result(Dict(String, Fact), Nil) {
     ])
   json.parse(from: text, using: decode.dict(decode.string, fact_decoder))
   |> result.replace_error(Nil)
+}
+
+/// The stored columns of an event, or the defect of an impossible row.
+pub fn recorded(
+  turn_id turn_id: String,
+  sequence sequence: Int,
+  kind kind: String,
+  facts facts: String,
+  created_at created_at: Timestamp,
+) -> Result(Recorded, String) {
+  let defect = fn(detail) {
+    "audit event " <> int.to_string(sequence) <> ": " <> detail
+  }
+  use facts <- result.try(
+    facts_from_json(facts) |> result.replace_error(defect("facts")),
+  )
+  use event <- result.map(
+    event(turn_id:, kind:, facts:)
+    |> result.map_error(fn(invalid) { defect(describe(invalid)) }),
+  )
+  Recorded(sequence:, event:, created_at:)
 }
 
 fn check_fact(fact: #(String, Fact)) -> Result(Nil, Invalid) {

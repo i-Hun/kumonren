@@ -42,7 +42,7 @@ Personal fields are removed where data enters the model request, not in the answ
 
 ## Agent loop (planned)
 
-The loop follows [FreeHand](REFERENCES.md): one short prompt, few tools, the model manages its own context.
+The loop is a port of the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loop-amended-2026-12-22)): one short prompt, few tools, the model manages its own context.
 
 1. The hub accepts a message and opens a turn with a budget.
 2. The engine sends the context to the model through the gateway.
