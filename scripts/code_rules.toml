@@ -6,9 +6,11 @@ max_lines = 400
 # Foreign source files: { path = "reason" }. Empty on purpose.
 [foreign_code]
 
-# The only package that may contain `@external`. It does not exist yet.
+# The only package that may contain `@external` and Elixir files: bridges to
+# packages, never logic. The limit counts all its Elixir files together.
 [ffi]
 package = "packages/ffi"
+max_elixir_lines = 300
 
 # Word limits keep the documentation short. A document without one is refused.
 [documentation]

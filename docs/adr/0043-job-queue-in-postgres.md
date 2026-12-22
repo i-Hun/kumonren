@@ -3,7 +3,7 @@
 Status: proposed, the owner chooses. Closes the queue check of the [roadmap](../ROADMAP.md).
 
 ## Context
-A change and its job must be stored together or not at all. ADR-0040 ruled Oban out because it is written in Elixir. The owner has taken that ban back, so the choice is about cost and risk only.
+A change and its job must be stored together or not at all. ADR-0040 ruled Oban out because it is written in Elixir. The owner never meant that ban ([ADR-0044](0044-gleam-core-elixir-packages.md)), so the choice is about cost and risk only.
 
 ## The trial
 Both went through the same failures on a real PostgreSQL. Our table is the code of this pull request, and its tests run in CI. Oban 2.24.3 was tried in a separate project that is not kept.

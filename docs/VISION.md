@@ -29,7 +29,7 @@ Kubernetes is the main target. One computer with plain Docker runs the same imag
 
 ## Principles
 
-1. **Gleam only** for the hub and the engine. The compiler sees all of our logic.
+1. **A Gleam core.** The compiler sees all of our logic. Ready packages may be in Elixir or Erlang.
 2. **PostgreSQL holds the state.** Any process may die at any moment.
 3. **The hub decides, the agent proposes.** A model never grants itself rights or budget.
 4. **No hidden choices:** no default model, no silent fallback, no automatic sharing of memory.
