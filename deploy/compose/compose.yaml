@@ -17,13 +17,11 @@ services:
       retries: 30
 
   migrate:
-    image: postgres:18-alpine
+    build:
+      context: ../..
+      dockerfile: deploy/migrate.Dockerfile
     environment:
       DATABASE_URL: postgres://kumoren:${POSTGRES_PASSWORD:?run up.sh}@postgres:5432/kumoren
-    volumes:
-      - ../../migrations:/migrations:ro
-      - ../../scripts/migrate.sh:/migrate.sh:ro
-    entrypoint: ["sh", "/migrate.sh", "/migrations"]
     depends_on:
       postgres:
         condition: service_healthy

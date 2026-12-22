@@ -15,6 +15,15 @@ You need Docker with Compose.
 
 The hub listens on `127.0.0.1:4000` only. The first start writes random secrets to `deploy/compose/.env`.
 
+The same in Kubernetes, in a throwaway cluster on your computer. You also need kind, kubectl and Helm.
+
+```sh
+./deploy/kind/up.sh         # creates the cluster, builds and installs the chart
+./deploy/kind/smoke.sh      # the same check
+```
+
+For a real cluster, build the two images of `deploy/`, make the Secret that [values.yaml](deploy/helm/kumoren/values.yaml) describes, and run `helm install kumoren deploy/helm/kumoren` with your image names. There are no published images yet.
+
 ## Develop
 
 You need Gleam 1.19.2, Erlang/OTP 29, Elixir 1.20, rebar3, Python 3.11+ and a disposable PostgreSQL 18.

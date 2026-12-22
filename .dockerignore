@@ -1,4 +1,6 @@
 *
 !packages
 !apps
+!migrations
+!scripts/migrate.sh
 **/build

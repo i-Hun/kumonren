@@ -80,3 +80,17 @@ jobs:
       - run: deploy/compose/smoke.sh
       - if: failure()
         run: docker compose --project-directory deploy/compose logs
+
+  kind:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: helm lint --strict deploy/helm/kumoren
+      - run: deploy/kind/up.sh
+      - run: deploy/kind/smoke.sh
+      - name: A second run upgrades the release
+        run: deploy/kind/up.sh && deploy/kind/smoke.sh
+      - if: failure()
+        run: |
+          kubectl --context kind-kumoren --namespace kumoren describe pods
+          kubectl --context kind-kumoren --namespace kumoren logs --prefix --tail 100 -l app.kubernetes.io/instance=kumoren

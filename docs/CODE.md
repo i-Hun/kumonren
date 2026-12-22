@@ -11,6 +11,8 @@ packages/agent_loop/ the agent loop: asks the model, reads reports, checks the a
 packages/identity/   the short-lived token of a turn
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
+deploy/helm/         the chart for Kubernetes
+deploy/kind/         the chart in a throwaway cluster
 scripts/             migrations and code checks
 ```
 

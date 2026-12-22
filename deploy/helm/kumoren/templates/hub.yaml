@@ -1,0 +1,54 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-hub
+  labels:
+    {{- include "kumoren.labels" . | nindent 4 }}
+    app.kubernetes.io/component: hub
+spec:
+  replicas: {{ .Values.hub.replicas }}
+  selector:
+    matchLabels:
+      {{- include "kumoren.hub" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kumoren.hub" . | nindent 8 }}
+    spec:
+      {{- include "kumoren.pod" . | nindent 6 }}
+      containers:
+        - name: hub
+          image: {{ .Values.images.hub | quote }}
+          {{- include "kumoren.container" . | nindent 10 }}
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: DATABASE_URL}
+            - name: KUMOREN_TOKEN
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMOREN_TOKEN}
+          ports:
+            - {name: http, containerPort: 4000}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.hub.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-hub
+  labels:
+    {{- include "kumoren.labels" . | nindent 4 }}
+    app.kubernetes.io/component: hub
+spec:
+  selector:
+    {{- include "kumoren.hub" . | nindent 4 }}
+  ports:
+    - {name: http, port: 4000, targetPort: http}

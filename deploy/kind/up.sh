@@ -1,0 +1,49 @@
+#!/bin/sh
+# Starts Kumoren in a throwaway Kubernetes cluster on this computer.
+# Needs Docker, kind, kubectl and Helm. Run it again to install your changes.
+set -eu
+cd "$(dirname "$0")/../.."
+node="kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0"
+tag="$(date +%s)"
+secret() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
+kube() { kubectl --context kind-kumoren --namespace kumoren "$@"; }
+
+kind get clusters 2>/dev/null | grep -qx kumoren ||
+  kind create cluster --name kumoren --image "$node" --wait 120s
+for part in hub migrate; do
+  docker build -f "deploy/$part.Dockerfile" -t "kumoren-$part:$tag" .
+  kind load docker-image --name kumoren "kumoren-$part:$tag"
+done
+
+if ! kube get secret kumoren >/dev/null 2>&1; then
+  password="$(secret)"
+  kube apply -f - <<END
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kumoren
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: postgres
+stringData:
+  POSTGRES_PASSWORD: $password
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: kumoren
+stringData:
+  DATABASE_URL: postgres://kumoren:$password@postgres:5432/kumoren
+  KUMOREN_TOKEN: $(secret)
+END
+fi
+kube apply -f deploy/kind/postgres.yaml
+kube rollout status deployment/postgres --timeout 180s
+helm upgrade --install kumoren deploy/helm/kumoren \
+  --kube-context kind-kumoren --namespace kumoren --wait --timeout 2m \
+  --set "images.hub=kumoren-hub:$tag" --set "images.migrate=kumoren-migrate:$tag"
+echo "Kumoren runs in kind. Check it: deploy/kind/smoke.sh. Remove it: kind delete cluster --name kumoren"
