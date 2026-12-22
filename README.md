@@ -25,7 +25,13 @@ The same in Kubernetes, in a throwaway cluster on your computer. You also need k
 ./deploy/kind/smoke.sh      # checks the hub and the sandboxes
 ```
 
-For a real cluster, build the images of `deploy/`, make the Secret that [values.yaml](deploy/helm/kumoren/values.yaml) describes, and run `helm install kumoren deploy/helm/kumoren` with your image names. There are no published images yet. For `launcher.enabled`, use a dedicated namespace, install the administrator policy first and [check admission before use](deploy/dev.example.yaml). They need a network plugin that enforces NetworkPolicy, and only the cluster can limit their processes, with `podPidsLimit` of the kubelet.
+For a real cluster, make the Secret that [values.yaml](deploy/helm/kumoren/values.yaml) describes and install a release:
+
+```sh
+helm install kumoren oci://ghcr.io/i-hun/charts/kumoren --version 0.1.0 --namespace kumoren
+```
+
+Every tag `v*.*.*` publishes this chart and its images, `ghcr.io/i-hun/kumoren-{hub,engine,launcher,migrate,sandbox}`, for linux/amd64. For `launcher.enabled`, use a dedicated namespace, install the administrator policy first and [check admission before use](deploy/dev.example.yaml). They need a network plugin that enforces NetworkPolicy, and only the cluster can limit their processes, with `podPidsLimit` of the kubelet.
 
 ## Develop
 

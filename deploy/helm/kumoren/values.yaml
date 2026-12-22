@@ -9,6 +9,8 @@
 #   KUMOREN_MAX_OUTPUT_TOKENS, KUMOREN_BUDGET_MICRO, KUMOREN_TURN_LIMIT_MICRO
 #   KUMOREN_CONTEXT_TOKENS   context of the model with its answer; a byte is a token
 #   KUMOREN_TURN_REQUEST_LIMIT   model requests of one turn
+#   KUMOREN_CLAIM_SECONDS   optional, 3 to 900, 60 without it: how long a turn stays
+#     with a silent engine
 #   LAUNCHER_TOKEN   only with launcher.enabled: one more such random value
 # The chart never takes a secret as a value: Helm would keep it in its history.
 secret: kumoren
@@ -27,10 +29,15 @@ images:
 
 hub:
   replicas: 1
+  # A ConfigMap with the two reports to compare, under the keys a.json and b.json.
+  # The hub reads them at start. Without reports a turn needs launcher.enabled,
+  # which runs the personal agent.
+  reportsConfigMap: ""
   resources:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {memory: 512Mi}
 
+# Each copy runs one turn at a time.
 engine:
   replicas: 1
   resources:
