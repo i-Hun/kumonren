@@ -23,8 +23,9 @@ pub type Invalid {
   Invalid(field: String)
 }
 
-/// One model request. `input` is the JSON of messages and tools; it never names
-/// a model or a token limit.
+/// One model request. `input` is the JSON of messages and tools and must hold
+/// text only; it never names a model or a token limit. The upper bound counts
+/// bytes, so an adapter must refuse images and other parts that are not text.
 pub type Request {
   Request(
     request_id: String,
@@ -34,6 +35,8 @@ pub type Request {
   )
 }
 
+/// An adapter without a token count passes 0; the answer is then held and the
+/// maximum stays counted.
 pub type Answer {
   Answer(model: String, output: String, input_tokens: Int, output_tokens: Int)
 }
@@ -41,7 +44,10 @@ pub type Answer {
 /// No complete answer came. The provider may have counted the request, so the
 /// caller keeps the maximum.
 pub type Interrupted {
-  Interrupted(code: String)
+  Interrupted(
+    /// A short code, never the body or a header of the reply of the provider.
+    code: String,
+  )
 }
 
 pub type Completion {
@@ -50,13 +56,15 @@ pub type Completion {
 
 pub type Billing {
   Charged(cost_micro: Int)
-  /// The answer is paid; its real price is unknown or not recorded, so the
-  /// maximum stays counted.
+  /// The answer is paid. The maximum stays counted, unless the settlement was
+  /// stored and only its reply was lost; then the real price is.
   Held(maximum_micro: Int, reason: HoldReason)
 }
 
 pub type HoldReason {
   NoUsage
+  /// The settlement may be stored. If it was, the real price is counted,
+  /// otherwise the maximum stays counted.
   NotRecorded(detail: String)
 }
 
@@ -122,7 +130,9 @@ pub fn provider(send: fn(Request) -> Result(Answer, Interrupted)) -> Provider {
 }
 
 /// The provider is called at most once per request id. Every refusal except
-/// `OutcomeUnknown` means this call did not send anything.
+/// `OutcomeUnknown` means this call did not send anything. The input is text
+/// only: the byte bound is not a bound for images or other parts, so the
+/// adapter must refuse them.
 pub fn complete(
   meter: Meter,
   provider: Provider,

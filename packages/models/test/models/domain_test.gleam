@@ -1,6 +1,7 @@
 //// Rules of the models module, without any infrastructure.
 
 import gleam/list
+import gleam/string
 import models/domain
 
 fn valid_route(
@@ -65,6 +66,24 @@ pub fn route_refuses_bad_configuration_test() {
       max_output_tokens: 0,
     ))
     == "max_output_tokens"
+}
+
+pub fn route_names_follow_the_identifier_rule_test() {
+  let route = fn(name: String, price_version: String) {
+    domain.route(
+      name: name,
+      price_version: price_version,
+      input_price: 1,
+      output_price: 1,
+      max_output_tokens: 1,
+    )
+  }
+  assert field_of(route("@cf/x", "v1")) == "name"
+  assert field_of(route("vendor model", "v1")) == "name"
+  assert field_of(route(string.repeat("a", 129), "v1")) == "name"
+  assert field_of(route("model-a", "v 1")) == "price_version"
+  let assert Ok(accepted) = route("vendor/model-1.5:free", "v1")
+  assert domain.name(accepted) == "vendor/model-1.5:free"
 }
 
 pub fn rounding_charges_at_least_one_test() {

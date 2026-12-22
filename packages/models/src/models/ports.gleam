@@ -17,7 +17,10 @@ pub type Request {
 /// No complete answer came. Whatever the reason, the provider may have counted
 /// the request, so the caller keeps the maximum.
 pub type Interrupted {
-  Interrupted(code: String)
+  Interrupted(
+    /// A short code, never the body or a header of the reply of the provider.
+    code: String,
+  )
 }
 
 pub type Provider {

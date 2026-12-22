@@ -207,7 +207,7 @@ pub fn interrupted_answer_is_outcome_unknown_test() {
 pub fn answer_without_usage_is_held_test() {
   let route = allowed_route()
   let maximum = domain.maximum_micro(route, input)
-  list.each([#(0, 5), #(5, -1)], fn(pair) {
+  list.each([#(0, 5), #(5, -1), #(5, 0)], fn(pair) {
     let inbox: Subject(String) = process.new_subject()
     let meter = fake_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil))
     let provider =

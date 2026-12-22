@@ -2,10 +2,16 @@
 
 import gleam/bit_array
 import gleam/crypto
+import gleam/list
 import gleam/result
 import gleam/string
 
 const per_million = 1_000_000
+
+const id_limit = 128
+
+const id_characters =
+  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.:/"
 
 /// Room for the tokens of the chat template. A token is at least one byte, so
 /// the bytes of the input are an upper bound for its tokens.
@@ -27,6 +33,8 @@ pub type Invalid {
   InvalidField(field: String)
 }
 
+/// An adapter without a token count passes 0; the answer is then held and the
+/// maximum stays counted.
 pub type Answer {
   Answer(model: String, output: String, input_tokens: Int, output_tokens: Int)
 }
@@ -40,8 +48,8 @@ pub fn route(
   output_price output_price: Int,
   max_output_tokens max_output_tokens: Int,
 ) -> Result(Route, Invalid) {
-  use _ <- result.try(check_text(name, "name"))
-  use _ <- result.try(check_text(price_version, "price_version"))
+  use _ <- result.try(check_identifier(name, "name"))
+  use _ <- result.try(check_identifier(price_version, "price_version"))
   use _ <- result.try(check_positive(input_price, "input_price"))
   use _ <- result.try(check_positive(output_price, "output_price"))
   use _ <- result.try(check_positive(max_output_tokens, "max_output_tokens"))
@@ -100,11 +108,20 @@ pub fn digest(input: String) -> String {
   |> string.lowercase
 }
 
-fn check_text(value: String, field: String) -> Result(Nil, Invalid) {
-  case value == "" {
-    True -> Error(InvalidField(field: field))
-    False -> Ok(Nil)
+/// An identifier is 1..128 characters from `A-Za-z0-9-_.:/`.
+fn check_identifier(value: String, field: String) -> Result(Nil, Invalid) {
+  case is_identifier(value) {
+    True -> Ok(Nil)
+    False -> Error(InvalidField(field: field))
   }
+}
+
+fn is_identifier(value: String) -> Bool {
+  let characters = string.to_graphemes(value)
+  let length = list.length(characters)
+  length > 0
+  && length <= id_limit
+  && list.all(characters, string.contains(id_characters, _))
 }
 
 fn check_positive(value: Int, field: String) -> Result(Nil, Invalid) {

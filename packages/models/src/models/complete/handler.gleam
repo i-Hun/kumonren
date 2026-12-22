@@ -23,13 +23,16 @@ pub type Completion {
 
 pub type Billing {
   Charged(cost_micro: Int)
+  /// The answer is paid. The maximum stays counted, unless the settlement was
+  /// stored and only its reply was lost; then the real price is.
   Held(maximum_micro: Int, reason: HoldReason)
 }
 
 pub type HoldReason {
   /// The answer came without usable token counts, so its price is not known.
   NoUsage
-  /// The price is known but not recorded. The maximum stays counted.
+  /// The settlement may be stored. If it was, the real price is counted,
+  /// otherwise the maximum stays counted.
   NotRecorded(detail: String)
 }
 
@@ -130,10 +133,10 @@ fn complete(
   Completion(model: answer.model, output: answer.output, billing: billing)
 }
 
-/// Input tokens above zero mean the request was paid. A negative output count
-/// is nonsense, and a zero input would make a paid request free.
+/// A complete answer has at least one input and one output token. Zero or a
+/// negative count is a broken usage report, not a price.
 fn usable(answer: domain.Answer) -> Bool {
-  answer.input_tokens >= 1 && answer.output_tokens >= 0
+  answer.input_tokens >= 1 && answer.output_tokens >= 1
 }
 
 fn meter_refusal(error: ports.MeterError) -> Refusal {
@@ -147,8 +150,9 @@ fn meter_refusal(error: ports.MeterError) -> Refusal {
   }
 }
 
-/// A settle that failed leaves the answer paid but its price unrecorded, so the
-/// maximum stays counted.
+/// A settle that failed leaves the answer paid. The maximum stays counted,
+/// unless the settlement was stored and only its reply was lost; then the real
+/// price is.
 fn settle_failure(error: ports.MeterError) -> HoldReason {
   case error {
     ports.BudgetExhausted -> NotRecorded(detail: "budget exhausted")
