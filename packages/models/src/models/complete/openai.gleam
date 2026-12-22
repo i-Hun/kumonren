@@ -184,12 +184,22 @@ fn message_json(message: input.Message) -> Json {
         #("role", json.string(role)),
         #("content", json.string(content)),
       ])
-    input.Calls(content:, calls:) ->
+    input.Assistant(content:, reasoning:, calls:) -> {
+      let calls = case calls {
+        [] -> []
+        _ -> [#("tool_calls", json.array(calls, call_json))]
+      }
+      // A model that did not think may not know the field.
+      let rest = case reasoning {
+        "" -> calls
+        _ -> [#("reasoning_content", json.string(reasoning)), ..calls]
+      }
       json.object([
         #("role", json.string("assistant")),
         #("content", json.string(content)),
-        #("tool_calls", json.array(calls, call_json)),
+        ..rest
       ])
+    }
     input.ToolResult(call_id:, content:) ->
       json.object([
         #("role", json.string("tool")),
@@ -227,6 +237,7 @@ type Completion {
   Completion(
     model: String,
     content: String,
+    reasoning: String,
     calls: List(input.ToolCall),
     input_tokens: Int,
     output_tokens: Int,
@@ -261,6 +272,7 @@ fn read(
   let output =
     json.object([
       #("content", json.string(completion.content)),
+      #("reasoning", json.string(completion.reasoning)),
       #("tool_calls", calls),
     ])
   Ok(domain.Answer(
@@ -287,7 +299,7 @@ fn output_call_json(call: input.ToolCall, tools: List(input.Tool)) -> Json {
 /// Exactly one choice. A reply without token counts keeps the maximum counted:
 /// the counts are then 0.
 fn completion_decoder() -> Decoder(Completion) {
-  let no_message = #("", [])
+  let no_message = #("", "", [])
   use model <- decode.field("model", decode.string)
   use choices <- decode.field(
     "choices",
@@ -299,21 +311,33 @@ fn completion_decoder() -> Decoder(Completion) {
     decode.optional(usage_decoder()),
   )
   let #(input_tokens, output_tokens) = option.unwrap(usage, #(0, 0))
-  let #(content, calls) = case choices {
+  let #(content, reasoning, calls) = case choices {
     [choice] -> choice
     _ -> no_message
   }
   let completion =
-    Completion(model:, content:, calls:, input_tokens:, output_tokens:)
+    Completion(
+      model:,
+      content:,
+      reasoning:,
+      calls:,
+      input_tokens:,
+      output_tokens:,
+    )
   case choices {
     [_] -> decode.success(completion)
     _ -> decode.failure(completion, "one choice")
   }
 }
 
-fn reply_decoder() -> Decoder(#(String, List(input.ToolCall))) {
+fn reply_decoder() -> Decoder(#(String, String, List(input.ToolCall))) {
   use content <- decode.optional_field(
     "content",
+    None,
+    decode.optional(decode.string),
+  )
+  use reasoning <- decode.optional_field(
+    "reasoning_content",
     None,
     decode.optional(decode.string),
   )
@@ -322,7 +346,11 @@ fn reply_decoder() -> Decoder(#(String, List(input.ToolCall))) {
     None,
     decode.optional(decode.list(reply_call_decoder())),
   )
-  decode.success(#(option.unwrap(content, ""), option.unwrap(calls, [])))
+  decode.success(#(
+    option.unwrap(content, ""),
+    option.unwrap(reasoning, ""),
+    option.unwrap(calls, []),
+  ))
 }
 
 fn reply_call_decoder() -> Decoder(input.ToolCall) {

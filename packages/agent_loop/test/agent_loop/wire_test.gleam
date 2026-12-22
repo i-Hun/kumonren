@@ -19,7 +19,7 @@ pub fn messages_json_test() {
     agent_loop.messages_json([
       ports.System("rules"),
       ports.User("read"),
-      ports.Assistant("calling", [call]),
+      ports.Assistant("calling", "", [call]),
       ports.ToolResult("c1", "{\"rows\":[]}"),
     ])
   parses(text)
@@ -34,6 +34,19 @@ pub fn messages_json_test() {
   assert string.contains(text, "\"role\":\"tool\"")
   assert string.contains(text, "\"tool_call_id\":\"c1\"")
   assert string.contains(text, "\"content\"")
+}
+
+/// A model that thinks refuses a request without the reasoning of its calls.
+pub fn only_a_message_with_reasoning_carries_it_test() {
+  let call = support.read_call("c1", support.report_a_name)
+  let text = fn(reasoning, calls) {
+    agent_loop.messages_json([ports.Assistant("said", reasoning, calls)])
+  }
+  let field = "\"reasoning_content\":\"because\""
+  assert string.contains(text("because", [call]), field)
+  assert string.contains(text("because", []), field)
+  assert !string.contains(text("", [call]), "reasoning_content")
+  assert !string.contains(text("", []), "reasoning_content")
 }
 
 pub fn tools_json_test() {

@@ -14,7 +14,7 @@ pub fn turn(made: List(#(ports.ToolCall, String))) -> List(ports.Message) {
   let results =
     list.map(made, fn(entry) { ports.ToolResult({ entry.0 }.id, entry.1) })
   list.append(prompt.messages(support.task()), [
-    ports.Assistant("I will read.", calls),
+    ports.Assistant("I will read.", "", calls),
     ..results
   ])
 }
