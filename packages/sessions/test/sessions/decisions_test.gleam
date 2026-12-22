@@ -68,7 +68,12 @@ pub fn claim_decisions_test() {
     == decisions.ClaimReplay("t-1", "s-1", "why?", 2)
   assert decisions.decide_claim(claimed(domain.Running, False), None)
     == write(3)
-  use state <- list.each([done, failed])
+  // A turn that must not run waits for no engine.
+  assert decisions.decide_claim(None, claimed(domain.Stopping, False))
+    == decisions.ClaimNothing
+  assert decisions.decide_claim(None, unclaimed(domain.Stopped))
+    == decisions.ClaimNothing
+  use state <- list.each([done, failed, domain.Stopping, domain.Stopped])
   use live <- list.each([True, False])
   assert decisions.decide_claim(claimed(state, live), None)
     == decisions.ClaimRefuse(domain.ClaimFinished)
@@ -141,7 +146,13 @@ pub fn renew_decisions_test() {
 /// Also with the content of the stored end: it belongs to another claim.
 pub fn another_number_has_lost_the_claim_in_every_state_test() {
   use number <- list.each([1, 3])
-  use state <- list.each([domain.Running, done, failed])
+  use state <- list.each([
+    domain.Running,
+    domain.Stopping,
+    domain.Stopped,
+    done,
+    failed,
+  ])
   use live <- list.each([True, False])
   let turn = claimed(state, live)
   assert decisions.decide_complete(complete(number, "answer", "draft"), turn)
@@ -162,6 +173,7 @@ pub fn impossible_claims_are_defects_test() {
       claim_key:,
       claim_number:,
       lease_live: False,
+      stop_requested: False,
       failure_code: None,
       answer: None,
       private_draft: None,

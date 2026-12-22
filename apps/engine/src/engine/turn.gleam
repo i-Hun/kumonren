@@ -1,4 +1,5 @@
-//// One claimed turn, from the first model request to `finish` or `fail`.
+//// One claimed turn, from the first model request to `finish`, `fail` or
+//// `stopped`.
 
 import agent_loop
 import engine/hub_client.{type Send, type Turn}
@@ -10,15 +11,33 @@ pub type End {
   Failed(code: String)
   /// The hub gave the turn to another engine, or will: nothing was stored.
   ClaimLost
-  /// The hub did not confirm the end: the turn may still run there.
+  /// A person stopped the turn and the hub knows that the engine stopped too.
+  Stopped
+  /// The hub did not confirm the end: the turn may still run there. It closes a
+  /// stopped one itself when the lease ends.
   Unconfirmed
 }
 
 pub fn run(send: Send, turn: Turn, model_pause_ms: Int) -> End {
-  use <- renewal.during(send, turn)
-  work(send, turn, model_pause_ms)
+  let end = {
+    use <- renewal.during(send, turn)
+    work(send, turn, model_pause_ms)
+  }
+  case end {
+    // Outside the work, so that a renewal cannot interrupt the report.
+    renewal.Interrupted | renewal.Finished(Stopped) -> confirm(send, turn)
+    renewal.Finished(end) -> end
+  }
 }
 
+fn confirm(send: Send, turn: Turn) -> End {
+  case hub_client.stopped(send, turn) {
+    Ok(Nil) -> Stopped
+    Error(error) -> ended_without(error, fn() { Unconfirmed })
+  }
+}
+
+/// `Stopped` means here that the hub refused a request because of a stop.
 fn work(send: Send, turn: Turn, model_pause_ms: Int) -> End {
   case turn.reports {
     [report_a, report_b] ->
@@ -53,9 +72,11 @@ fn ended_without(
 ) -> End {
   let unavailable = agent_loop.unavailable()
   let claim_lost = agent_loop.denied("claim_lost")
+  let turn_stopped = agent_loop.denied("turn_stopped")
   case error {
     _ if error == unavailable -> Unconfirmed
     _ if error == claim_lost -> ClaimLost
+    _ if error == turn_stopped -> Stopped
     _ -> refused()
   }
 }

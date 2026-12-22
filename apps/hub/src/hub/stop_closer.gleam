@@ -1,0 +1,76 @@
+//// Ends the turns that must stop and whose engine is silent. Without it such a
+//// turn would stay `stopping`: no engine may take it over.
+
+import gleam/erlang/process.{type Subject}
+import gleam/option.{None, Some}
+import gleam/otp/actor
+import gleam/otp/supervision
+import gleam/string
+import sessions
+import wisp
+
+const every_ms = 2000
+
+pub fn supervised(
+  turns: sessions.TurnStore,
+) -> supervision.ChildSpecification(Nil) {
+  supervision.worker(fn() { start(turns, period_ms: every_ms) })
+}
+
+pub fn start(
+  turns: sessions.TurnStore,
+  period_ms period_ms: Int,
+) -> actor.StartResult(Nil) {
+  actor.new_with_initialiser(1000, fn(tick: Subject(Nil)) {
+    process.send_after(tick, period_ms, Nil)
+    actor.initialised(tick) |> Ok
+  })
+  |> actor.on_message(fn(tick, _) {
+    guarded(fn() { report(pass(turns)) })
+    process.send_after(tick, period_ms, Nil)
+    actor.continue(tick)
+  })
+  |> actor.start
+}
+
+/// Ends such turns until none is left and returns their number.
+pub fn pass(turns: sessions.TurnStore) -> Result(Int, sessions.Refusal) {
+  close(turns, 0)
+}
+
+fn close(
+  turns: sessions.TurnStore,
+  closed: Int,
+) -> Result(Int, sessions.Refusal) {
+  case sessions.close_stopped(turns) {
+    Ok(Some(_)) -> close(turns, closed + 1)
+    Ok(None) -> Ok(closed)
+    Error(refusal) -> Error(refusal)
+  }
+}
+
+fn report(outcome: Result(Int, sessions.Refusal)) -> Nil {
+  case outcome {
+    Ok(_) -> Nil
+    Error(sessions.TryAgain) ->
+      wisp.log_warning("stopped turns not closed: the database is unavailable")
+    Error(refusal) ->
+      wisp.log_error("stopped turns not closed: " <> string.inspect(refusal))
+  }
+}
+
+/// The driver may crash on a broken connection. In a process of its own such a
+/// crash costs one pass; restarts would use up the limit of the supervisor and
+/// stop the hub.
+fn guarded(run: fn() -> Nil) -> Nil {
+  let monitor = process.spawn_unlinked(run) |> process.monitor
+  let down =
+    process.new_selector()
+    |> process.select_specific_monitor(monitor, fn(down) { down })
+    |> process.selector_receive_forever
+  case down.reason {
+    process.Normal -> Nil
+    reason ->
+      wisp.log_error("stopped turns not closed: " <> string.inspect(reason))
+  }
+}

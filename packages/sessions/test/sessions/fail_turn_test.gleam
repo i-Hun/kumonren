@@ -3,19 +3,13 @@
 import gleam/string
 import sessions/domain
 import sessions/fail_turn/handler
+import sessions/fake
 import sessions/ports
 
 fn store(
   fail: fn(domain.Fail) -> Result(domain.Failed, ports.StoreError),
 ) -> ports.TurnStore {
-  ports.TurnStore(
-    open: fn(_) { Error(ports.StoreDefect("unused")) },
-    claim: fn(_) { Error(ports.StoreDefect("unused")) },
-    renew: fn(_) { Error(ports.StoreDefect("unused")) },
-    complete: fn(_) { Error(ports.StoreDefect("unused")) },
-    fail: fail,
-    read: fn(_) { Error(ports.StoreDefect("unused")) },
-  )
+  ports.TurnStore(..fake.turns(), fail:)
 }
 
 fn unreachable() -> ports.TurnStore {
@@ -52,6 +46,8 @@ pub fn refusals_are_typed_test() {
     == Error(handler.ClaimLost)
   assert handler.handle(store(refusing(domain.TurnFinished)), command)
     == Error(handler.TurnFinished)
+  assert handler.handle(store(refusing(domain.TurnStopped)), command)
+    == Error(handler.TurnStopped)
   assert handler.handle(store(refusing(domain.UnknownTurn)), command)
     == Error(handler.UnknownTurn)
 }

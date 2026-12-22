@@ -113,6 +113,83 @@ done
 admin -X POST http://127.0.0.1:8080/__admin/mappings/reset
 echo "ok: another engine finished the turn of a killed one"
 
+# A person stops a turn while the provider works on its first model request.
+# About 8 s, below KUMOREN_MODEL_TIMEOUT_SECONDS, only on that request.
+read_session() {
+  curl -fsS --max-time 10 "$KUMOREN_URL/api/v1/sessions/$1" \
+    -H "authorization: Bearer $KUMOREN_TOKEN"
+}
+send_question() {
+  curl -fsS --max-time 10 "$KUMOREN_URL/api/v1/sessions/$1/messages" -o /dev/null \
+    -H "authorization: Bearer $KUMOREN_TOKEN" -H "idempotency-key: $2" \
+    -H "content-type: application/json" -d '{"text":"Compare the reports"}'
+}
+stop_turn() {
+  curl -fsS --max-time 10 -X POST \
+    "$KUMOREN_URL/api/v1/sessions/$1/turns/$2/stop" \
+    -H "authorization: Bearer $KUMOREN_TOKEN"
+}
+first_turn_id() { printf '%s' "$1" | sed -n 's/.*"turn_id":"\([^"]*\)".*/\1/p'; }
+# Reads the session $1 until it has the text $2, at most $3 times, and prints it.
+wait_for() {
+  for _ in $(seq "$3"); do
+    session="$(read_session "$1")" || fail "session $1 could not be read"
+    case "$session" in
+      *"$2"*) echo "$session"; return ;;
+    esac
+    sleep 1
+  done
+  fail "no $2 in time: $session"
+}
+slow="$(sed \
+  -e 's/"priority": 5,/"priority": 1, "scenarioName": "stopped-first", "requiredScenarioState": "Started", "newScenarioState": "after-first",/' \
+  -e 's/"status": 200,/"status": 200, "fixedDelayMilliseconds": 8000,/' \
+  "$normal")"
+admin -X POST http://127.0.0.1:8080/__admin/mappings -d "$slow"
+stop_session="stopped-$(date +%s)"
+before="$(provider_calls)"
+send_question "$stop_session" first || fail "the question was not accepted"
+for _ in $(seq 30); do
+  seen="$(provider_calls)"
+  [ "$seen" -gt "$before" ] && break
+  sleep 1
+done
+[ "$seen" -gt "$before" ] || fail "the provider got no request of the stopped turn"
+stopped="$(read_session "$stop_session")"
+turn_id="$(first_turn_id "$stopped")"
+[ -n "$turn_id" ] || fail "the stopped turn has no turn id: $stopped"
+reply="$(stop_turn "$stop_session" "$turn_id")" || fail "stop was refused"
+[ "$reply" = '{"state":"stopping"}' ] || fail "stop of a held turn: $reply"
+wait_for "$stop_session" '"state":"stopped"' 15 >/dev/null
+stopped="$(wait_for "$stop_session" '"settled_micro":110,"held_micro":0' 20)"
+case "$stopped" in
+  *'"answer"'*) fail "an answer after stop: $stopped" ;;
+esac
+after="$(provider_calls)"
+[ "$((after - before))" -eq 1 ] ||
+  fail "provider calls of the stopped turn: $((after - before))"
+reply="$(stop_turn "$stop_session" "$turn_id")" || fail "the second stop was refused"
+[ "$reply" = '{"state":"stopped"}' ] || fail "the second stop: $reply"
+# The stream of an ended turn closes by itself, before the limit of curl.
+events="$(curl -fsS --max-time 10 "$KUMOREN_URL/api/v1/turns/$turn_id/events" \
+  -H "authorization: Bearer $KUMOREN_TOKEN")" ||
+  fail "the events of the stopped turn did not end"
+echo "$events" | grep -q 'turn\.stopped' || fail "no event of the stop: $events"
+send_question "$stop_session" second || fail "the next question was not accepted"
+wait_for "$stop_session" '"state":"done"' 60 >/dev/null
+admin -X POST http://127.0.0.1:8080/__admin/mappings/reset
+echo "ok: a stopped turn has no answer, and the engine goes on"
+
+docker compose stop engine
+idle_session="idle-$(date +%s)"
+send_question "$idle_session" first || fail "the question was not accepted"
+turn_id="$(first_turn_id "$(read_session "$idle_session")")"
+[ -n "$turn_id" ] || fail "the waiting turn has no turn id"
+reply="$(stop_turn "$idle_session" "$turn_id")" || fail "stop was refused"
+[ "$reply" = '{"state":"stopped"}' ] || fail "stop without an engine: $reply"
+docker compose start engine
+echo "ok: a turn that no engine holds stops at once"
+
 # Later than KUMOREN_MODEL_TIMEOUT_SECONDS.
 admin -X POST http://127.0.0.1:8080/__admin/mappings -d '{"priority":1,
   "request":{"method":"POST","urlPath":"/v1/chat/completions"},

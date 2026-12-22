@@ -10,6 +10,7 @@ import hub/config.{type Config}
 import hub/context
 import hub/reports
 import hub/router
+import hub/stop_closer
 import hub/turn_events
 import mist
 import pog
@@ -49,6 +50,7 @@ fn start(config: Config) -> Result(Nil, String) {
       let tree =
         supervisor.new(supervisor.RestForOne)
         |> supervisor.add(pog.supervised(pool))
+        |> supervisor.add(stop_closer.supervised(context.turns))
         |> supervisor.add(mist.supervised(http))
         |> supervisor.start
       case tree {

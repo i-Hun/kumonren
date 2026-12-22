@@ -573,6 +573,7 @@ fn handle(
     quiet_timer(),
     route,
     command,
+    go_on: fn() { True },
   )
 }
 
@@ -666,6 +667,7 @@ pub fn retries_get_their_own_ids_and_growing_pauses_test() {
       fake_timer(inbox),
       route,
       command("model-a"),
+      go_on: fn() { True },
     )
     == Ok(
       handler.Completion(
@@ -685,6 +687,51 @@ pub fn retries_get_their_own_ids_and_growing_pauses_test() {
     ]
 }
 
+/// The caller may lose interest during the pause: then nothing more is reserved
+/// or sent. The first send needs no such question.
+pub fn a_repeat_asks_the_caller_after_the_pause_test() {
+  use #(answers, result, last_calls) <- list.each([
+    #([False], handler.OutcomeUnknown(code: "http_429", retries: []), [
+      "sleep 1000",
+      "go_on",
+    ]),
+    #(
+      [True, False],
+      handler.OutcomeUnknown(code: "http_503", retries: ["http_429"]),
+      [
+        "sleep 1000", "go_on", "reserve r-1/2", "mark_sent r-1/2", "send r-1/2",
+        "sleep 2000", "go_on",
+      ],
+    ),
+  ])
+  let inbox: Subject(String) = process.new_subject()
+  let rest: Subject(Bool) = process.new_subject()
+  list.each(answers, process.send(rest, _))
+  let provider =
+    scripted_provider(inbox, [
+      refused(429, domain.NotAsked),
+      refused(503, domain.NotAsked),
+      accepted(),
+    ])
+  assert handler.handle(
+      recording_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil)),
+      recording_answers(inbox),
+      provider,
+      policy(620_000),
+      fake_timer(inbox),
+      allowed_route(),
+      command("model-a"),
+      go_on: fn() {
+        process.send(inbox, "go_on")
+        let assert Ok(answer) = process.receive(rest, within: 0)
+        answer
+      },
+    )
+    == Error(result)
+  assert calls(inbox)
+    == ["find r-1", "reserve r-1", "mark_sent r-1", "send r-1", ..last_calls]
+}
+
 /// A permanent refusal is not repeated.
 pub fn a_permanent_refusal_is_sent_once_test() {
   let inbox: Subject(String) = process.new_subject()
@@ -699,6 +746,7 @@ pub fn a_permanent_refusal_is_sent_once_test() {
       fake_timer(inbox),
       allowed_route(),
       command("model-a"),
+      go_on: fn() { True },
     )
     == Error(handler.OutcomeUnknown(code: "http_401", retries: []))
   assert calls(inbox)
@@ -718,6 +766,7 @@ pub fn a_lost_answer_is_sent_once_test() {
       fake_timer(inbox),
       allowed_route(),
       command("model-a"),
+      go_on: fn() { True },
     )
     == Error(handler.OutcomeUnknown(code: "timeout", retries: []))
   assert calls(inbox)
@@ -743,6 +792,7 @@ pub fn an_endless_temporary_refusal_stops_after_the_limit_test() {
       fake_timer(inbox),
       allowed_route(),
       command("model-a"),
+      go_on: fn() { True },
     )
     == Error(
       handler.OutcomeUnknown(code: "http_503", retries: ["http_503", "http_503"]),
@@ -788,6 +838,7 @@ pub fn a_refused_second_reserve_sends_nothing_test() {
       fake_timer(inbox),
       allowed_route(),
       command("model-a"),
+      go_on: fn() { True },
     )
     == Error(handler.TurnLimitReached)
   assert calls(inbox)
@@ -816,6 +867,7 @@ pub fn a_retry_after_longer_than_the_window_sends_once_test() {
       fake_timer(inbox),
       allowed_route(),
       command("model-a"),
+      go_on: fn() { True },
     )
     == Error(handler.OutcomeUnknown(code: "http_503", retries: []))
   assert calls(inbox)
@@ -839,6 +891,7 @@ pub fn a_retry_after_longer_than_the_pause_is_obeyed_test() {
       fake_timer(inbox),
       allowed_route(),
       command("model-a"),
+      go_on: fn() { True },
     )
     == Ok(
       handler.Completion(
@@ -879,6 +932,7 @@ pub fn an_unreadable_retry_after_stops_the_series_test() {
       fake_timer(inbox),
       allowed_route(),
       command("model-a"),
+      go_on: fn() { True },
     )
     == Error(handler.OutcomeUnknown(code: "http_503", retries: []))
   assert calls(inbox)

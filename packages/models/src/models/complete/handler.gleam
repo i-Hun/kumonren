@@ -74,6 +74,8 @@ pub type Refusal {
   OutcomeUnknown(code: String, retries: List(String))
 }
 
+/// `go_on` is asked after the pause, before every repeated send: the caller may
+/// have no use for the answer any more.
 pub fn handle(
   meter: ports.Meter,
   answers: ports.Answers,
@@ -82,6 +84,7 @@ pub fn handle(
   timer: ports.Timer,
   allowed_route: domain.Route,
   command: Command,
+  go_on go_on: fn() -> Bool,
 ) -> Result(Completion, Refusal) {
   use <- bool.guard(
     when: command.route != domain.name(allowed_route),
@@ -118,6 +121,7 @@ pub fn handle(
         command,
         maximum_micro,
         digest,
+        go_on:,
         number: 1,
         started_ms: None,
         retries: [],
@@ -160,6 +164,7 @@ fn attempt(
   command: Command,
   maximum_micro: Int,
   digest: String,
+  go_on go_on: fn() -> Bool,
   number number: Int,
   started_ms started_ms: Option(Int),
   retries retries: List(String),
@@ -222,10 +227,12 @@ fn attempt(
     Error(ports.Interrupted(failure: failure)) -> {
       let code = domain.failure_code(failure)
       let elapsed_ms = timer.now_ms() - started_ms
+      let unknown = Error(OutcomeUnknown(code: code, retries: retries))
       case retry.decide(policy, number, elapsed_ms, failure) {
-        retry.Stop -> Error(OutcomeUnknown(code: code, retries: retries))
+        retry.Stop -> unknown
         retry.Repeat(after_ms:) -> {
           timer.sleep(after_ms)
+          use <- bool.guard(when: !go_on(), return: unknown)
           attempt(
             meter,
             answers,
@@ -236,6 +243,7 @@ fn attempt(
             command,
             maximum_micro,
             digest,
+            go_on:,
             number: number + 1,
             started_ms: Some(started_ms),
             retries: list.append(retries, [code]),

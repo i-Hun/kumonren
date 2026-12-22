@@ -29,7 +29,7 @@ type Hub {
 /// Replies by route, reports each call and signals each renewal. The model
 /// answers, without success, when `model` returns.
 fn hub(
-  model: fn(Subject(Nil)) -> Nil,
+  model: fn() -> Nil,
   renew: fn() -> Result(#(Int, String), Nil),
   end: Result(#(Int, String), Nil),
 ) -> Hub {
@@ -40,7 +40,7 @@ fn hub(
     process.send(calls, Seen(action, call, process.self()))
     case action {
       "model-calls" -> {
-        model(renewals)
+        model()
         Ok(#(502, "{\"error\":\"outcome_unknown\"}"))
       }
       "renew" -> {
@@ -55,14 +55,10 @@ fn hub(
 
 const stored = Ok(#(200, "{}"))
 
-/// The model works until that many renewals came.
-fn until_renewed(times: Int) -> fn(Subject(Nil)) -> Nil {
-  fn(renewals) {
-    list.repeat(Nil, times)
-    |> list.each(fn(_) {
-      let assert Ok(Nil) = process.receive(renewals, within: 4000)
-    })
-  }
+/// The model works until at least that many renewals came, one each second, with
+/// time to spare for a slow computer.
+fn until_renewed(times: Int) -> fn() -> Nil {
+  fn() { process.sleep(times * 1000 + 1500) }
 }
 
 fn received(calls: Subject(Seen)) -> List(Seen) {
@@ -90,6 +86,7 @@ pub fn the_lease_is_renewed_while_the_model_works_and_not_after_test() {
   let made = received(hub.calls)
   let #(renewals, others) = split(made)
   assert others == ["model-calls", "fail"]
+  assert list.length(renewals) >= 2
   // A renewal gives up before the next one, a model call may take minutes.
   assert list.all(renewals, fn(seen) {
     seen.call.token == "turn-token"
@@ -107,15 +104,13 @@ pub fn an_unknown_renewal_is_tried_again_test() {
   use reply <- list.each([Error(Nil), Ok(#(503, "{\"error\":\"try_again\"}"))])
   let hub = hub(until_renewed(2), fn() { reply }, stored)
   assert turn.run(hub.send, claimed, 0) == turn.Failed("model_unavailable")
+  let #(renewals, _) = split(received(hub.calls))
+  assert list.length(renewals) >= 2
 }
 
 /// The loop reports its own end once; the refusal of it is the last word.
 pub fn a_lost_claim_is_not_renewed_and_not_failed_again_test() {
-  let model = fn(renewals) {
-    until_renewed(1)(renewals)
-    process.sleep(1500)
-  }
-  let hub = hub(model, fn() { claim_lost }, claim_lost)
+  let hub = hub(until_renewed(2), fn() { claim_lost }, claim_lost)
   assert turn.run(hub.send, claimed, 0) == turn.ClaimLost
   let #(renewals, others) = split(received(hub.calls))
   assert list.length(renewals) == 1
@@ -130,13 +125,14 @@ pub fn a_turn_does_not_wait_for_a_renewal_test() {
 }
 
 pub fn a_renewal_does_not_outlive_a_killed_turn_test() {
-  let hub = hub(fn(_) { process.sleep(60_000) }, fn() { stored }, stored)
+  let hub = hub(fn() { process.sleep(60_000) }, fn() { stored }, stored)
   let engine = process.spawn_unlinked(fn() { turn.run(hub.send, claimed, 0) })
   let assert Ok(Nil) = process.receive(hub.renewals, within: 4000)
   process.kill(engine)
-  let assert #([renewal, ..], ["model-calls"]) = split(received(hub.calls))
+  let made = received(hub.calls)
+  let assert #([_, ..], ["model-calls"]) = split(made)
   process.sleep(1200)
-  assert !process.is_alive(renewal.by)
+  assert list.all(made, fn(seen) { !process.is_alive(seen.by) })
   assert received(hub.calls) == []
 }
 
@@ -145,6 +141,7 @@ pub fn a_renewal_is_done_lost_or_unknown_test() {
   assert renew(Ok(#(200, "{\"state\":\"running\"}"))) == hub_client.Renewed
   assert renew(claim_lost) == hub_client.Lost
   assert renew(Ok(#(401, "{}"))) == hub_client.Lost
+  assert renew(Ok(#(409, "{\"error\":\"turn_stopped\"}"))) == hub_client.Stopped
   assert renew(Error(Nil)) == hub_client.RenewalUnknown
   assert renew(Ok(#(500, "{}"))) == hub_client.RenewalUnknown
 }
@@ -153,7 +150,9 @@ pub fn a_renewal_comes_every_third_of_the_claim_test() {
   let period = fn(claim_seconds) {
     hub_client.renew_period_ms(hub_client.Turn(..claimed, claim_seconds:))
   }
-  assert period(60) == 20_000
   assert period(4) == 1333
   assert period(1) == 1000
+  // A person who stops the turn does not wait for a third of a long claim.
+  assert period(15) == 5000
+  assert period(60) == 5000
 }

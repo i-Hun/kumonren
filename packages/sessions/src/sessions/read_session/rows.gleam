@@ -9,6 +9,7 @@ pub type TurnRow {
   TurnRow(
     turn_id: String,
     state: String,
+    stop_requested: Bool,
     claim_key: Option(String),
     failure_code: Option(String),
     answer: Option(String),
@@ -26,6 +27,7 @@ pub fn entry(
     Some(row) -> {
       use state <- result.try(domain.state(
         row.state,
+        row.stop_requested,
         row.failure_code,
         row.answer,
         row.private_draft,

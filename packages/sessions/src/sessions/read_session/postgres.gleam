@@ -47,6 +47,7 @@ fn turn_row(
         Some(rows.TurnRow(
           turn_id:,
           state:,
+          stop_requested: row.stop_requested,
           claim_key: row.claim_key,
           failure_code: row.failure_code,
           answer: row.answer,
