@@ -112,7 +112,9 @@ pub fn start(driver: Driver, name name: String) -> Result(Nil, Refusal) {
   }
 }
 
-/// Keeps the files of the agent.
+/// Keeps the files of the agent. A command that runs is interrupted, with every
+/// program it left behind, and its caller gets `Unavailable`. The stop only
+/// begins here: they may still write for a moment, until `state` is `Stopped`.
 pub fn stop(driver: Driver, name name: String) -> Result(Nil, Refusal) {
   use refusal <- result.map_error(stop_sandbox.handle(driver, name))
   case refusal {
