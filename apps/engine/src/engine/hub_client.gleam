@@ -14,13 +14,15 @@ import gleam/result
 /// Longer than the longest model call that the hub allows.
 const timeout_ms = 630_000
 
+const shortest_renew_period_ms = 1000
+
 /// Repeats of `finish` and `fail` with the same key after an unknown outcome.
 const report_attempts = 3
 
 const report_pause_ms = 1000
 
 pub type Call {
-  Call(path: String, token: String, key: String, body: String)
+  Call(path: String, token: String, key: String, body: String, timeout_ms: Int)
 }
 
 /// Status and body of the reply. An error means that no reply came.
@@ -28,7 +30,14 @@ pub type Send =
   fn(Call) -> Result(#(Int, String), Nil)
 
 pub type Turn {
-  Turn(id: String, token: String, model: String, reports: List(String))
+  Turn(
+    id: String,
+    token: String,
+    model: String,
+    reports: List(String),
+    /// How long the hub keeps the turn for an engine that is silent.
+    claim_seconds: Int,
+  )
 }
 
 pub type Claim {
@@ -37,6 +46,14 @@ pub type Claim {
   /// No reply or `try_again`: repeat with the same key, it gives the same turn.
   Unknown
   ClaimRefused(code: String)
+}
+
+pub type Renewal {
+  Renewed
+  /// The hub refused: the turn belongs to another engine or has ended.
+  Lost
+  /// No clear reply. The claim may still hold.
+  RenewalUnknown
 }
 
 pub fn http(base_url: String) -> Send {
@@ -50,7 +67,7 @@ pub fn http(base_url: String) -> Send {
       ],
       content_type: "application/json",
       body: bit_array.from_string(call.body),
-      timeout_ms:,
+      timeout_ms: call.timeout_ms,
     )
     |> result.replace_error(Nil)
     |> result.try(fn(reply) {
@@ -61,7 +78,8 @@ pub fn http(base_url: String) -> Send {
 }
 
 pub fn claim(send: Send, engine_token: String, key: String) -> Claim {
-  let call = Call("/internal/v1/turns/claim", engine_token, key, "{}")
+  let call =
+    Call("/internal/v1/turns/claim", engine_token, key, "{}", timeout_ms:)
   case send(call) {
     Error(Nil) | Ok(#(503, _)) -> Unknown
     Ok(#(204, _)) -> NothingToClaim
@@ -79,7 +97,34 @@ fn turn_decoder() -> Decoder(Turn) {
   use token <- decode.field("token", decode.string)
   use model <- decode.field("model", decode.string)
   use reports <- decode.field("reports", decode.list(decode.string))
-  decode.success(Turn(id:, token:, model:, reports:))
+  use claim_seconds <- decode.field("claim_seconds", decode.int)
+  decode.success(Turn(id:, token:, model:, reports:, claim_seconds:))
+}
+
+/// Three renewals fit in one claim, so one of them may be lost.
+pub fn renew_period_ms(turn: Turn) -> Int {
+  int.max(turn.claim_seconds * 1000 / 3, shortest_renew_period_ms)
+}
+
+/// Asks for another lease. It gives up when the next renewal is due.
+pub fn renew(send: Send, turn: Turn) -> Renewal {
+  let call =
+    Call(
+      path: path(turn, "renew"),
+      token: turn.token,
+      key: "renew",
+      body: "{}",
+      timeout_ms: renew_period_ms(turn),
+    )
+  case send(call) {
+    Ok(#(200, _)) -> Renewed
+    Ok(#(status, _)) if status >= 400 && status < 500 -> Lost
+    Ok(_) | Error(Nil) -> RenewalUnknown
+  }
+}
+
+fn path(turn: Turn, action: String) -> String {
+  "/internal/v1/turns/" <> turn.id <> "/" <> action
 }
 
 pub fn ports(send: Send, turn: Turn) -> agent_loop.Ports {
@@ -198,9 +243,8 @@ fn post(
   body: List(#(String, Json)),
   decoder: Decoder(a),
 ) -> Result(a, PortError) {
-  let path = "/internal/v1/turns/" <> turn.id <> "/" <> action
   let text = json.object(body) |> json.to_string
-  case send(Call(path, turn.token, key, text)) {
+  case send(Call(path(turn, action), turn.token, key, text, timeout_ms:)) {
     // 502 is `outcome_unknown` of the provider, 503 is `try_again`.
     Error(Nil) | Ok(#(502, _)) | Ok(#(503, _)) ->
       Error(agent_loop.unavailable())

@@ -15,6 +15,8 @@ pub type Grant {
   Grant(
     turn_id: String,
     session_id: String,
+    /// Which claim of the turn holds this token.
+    claim_number: Int,
     agent: String,
     model: String,
     tools: List(String),
@@ -76,7 +78,7 @@ pub fn issue_turn_token(
 /// turn. Signature, payload, expiry and turn are checked in that order.
 ///
 /// This proves the signed right of the token only. The hub still checks in its
-/// database that the turn is running.
+/// database that the turn is running and that this claim still holds it.
 pub fn verify_turn_token(
   key: SigningKey,
   clock: Clock,
@@ -101,6 +103,7 @@ fn to_domain(grant: Grant) -> domain.Grant {
   domain.Grant(
     turn_id: grant.turn_id,
     session_id: grant.session_id,
+    claim_number: grant.claim_number,
     agent: grant.agent,
     model: grant.model,
     tools: grant.tools,
@@ -111,6 +114,7 @@ fn to_public(grant: domain.Grant) -> Grant {
   Grant(
     turn_id: grant.turn_id,
     session_id: grant.session_id,
+    claim_number: grant.claim_number,
     agent: grant.agent,
     model: grant.model,
     tools: grant.tools,

@@ -1,7 +1,6 @@
 import audit
 import gleam/bit_array
 import gleam/dict
-import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/http/request
 import gleam/json
@@ -13,7 +12,10 @@ import hub/config
 import hub/context.{type Context, Context}
 import hub/reports
 import hub/sql
-import hub/support.{post, send}
+import hub/support.{
+  type Turn, call, claimed, finish_body, first_sessions, model_body, post, send,
+  tool_body,
+}
 import identity
 import models
 import pog
@@ -22,63 +24,6 @@ import storage
 import wisp/internal
 
 const no_work = #(409, "{\"error\":\"turn_finished\"}")
-
-type Turn {
-  Turn(id: String, token: String, claim_key: String)
-}
-
-fn claimed(context: Context, session_id: String) -> Turn {
-  let #(claim_key, body) = support.open_and_claim(context, session_id)
-  Turn(
-    id: support.text_of(body, "turn_id"),
-    token: support.text_of(body, "token"),
-    claim_key:,
-  )
-}
-
-fn call(
-  context: Context,
-  turn: Turn,
-  token: String,
-  action: String,
-  key: String,
-  body: List(#(String, json.Json)),
-) -> #(Int, String) {
-  let path = "/internal/v1/turns/" <> turn.id <> "/" <> action
-  send(context, post(path, token, key, body))
-}
-
-fn model_body(model: String) {
-  [#("model", json.string(model)), #("input", json.string("{\"messages\":[]}"))]
-}
-
-fn tool_body(tool: String, document: String) {
-  [#("tool", json.string(tool)), #("document", json.string(document))]
-}
-
-fn finish_body(document: String, value: Int) {
-  let citation =
-    json.object([
-      #("report", json.string(document)),
-      #("pointer", json.string("/rows/0/sessions")),
-      #("value", json.int(value)),
-    ])
-  let delta = json.object([#("citations", json.array([citation], fn(c) { c }))])
-  let answer =
-    json.object([#("deltas", json.array([delta], fn(d) { d }))])
-    |> json.to_string
-  [
-    #("answer", json.string(answer)),
-    #("private_draft", json.string("private note")),
-  ]
-}
-
-fn first_sessions(source: String) -> Int {
-  let row = decode.at(["sessions"], decode.int)
-  let assert Ok([value, ..]) =
-    json.parse(source, decode.at(["rows"], decode.list(row)))
-  value
-}
 
 fn events(db: pog.Connection, turn: Turn, kind: String) -> Int {
   let assert Ok(events) = audit.events(db, turn.id)
@@ -168,6 +113,7 @@ pub fn a_turn_from_claim_to_answer_has_each_effect_once_test() {
   // The turn is finished: nothing more is accepted for it.
   assert model("m-2") == no_work
   assert tool() == no_work
+  assert call(context, turn, turn.token, "renew", "r-1", []) == no_work
   assert support.count(sends) == 0
   assert call(context, turn, turn.token, "finish", "f-2", finish_body(name, 0)).0
     != 200
@@ -191,6 +137,7 @@ pub fn the_token_of_another_turn_is_refused_test() {
   use #(action, body) <- list.each([
     #("model-calls", model_body(support.model)),
     #("tool-calls", tool_body("atlas.read", name)),
+    #("renew", []),
     #("finish", finish_body(name, first_sessions(source))),
     #("fail", [#("code", json.string("stolen"))]),
   ])
@@ -360,7 +307,9 @@ pub fn every_engine_request_needs_an_idempotency_key_test() {
   let context = support.hub(support.database(), None)
   let turn = claimed(context, support.fresh("s"))
   assert support.claim(context, "").0 == 422
-  use action <- list.each(["model-calls", "tool-calls", "finish", "fail"])
+  use action <- list.each([
+    "model-calls", "tool-calls", "renew", "finish", "fail",
+  ])
   assert call(context, turn, turn.token, action, "", [])
     == #(422, "{\"error\":\"invalid_idempotency_key\"}")
 }

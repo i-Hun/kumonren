@@ -27,6 +27,7 @@ pub fn concurrent_completions_store_one_answer_test() {
     sessions.complete_turn(
       turns,
       turn_id:,
+      claim_number: 1,
       answer: "same answer",
       private_draft: "same draft",
     )
@@ -50,7 +51,13 @@ pub fn different_answers_at_once_leave_one_answer_test() {
   let jobs =
     list.map(answers, fn(answer) {
       fn() {
-        sessions.complete_turn(turns, turn_id:, answer:, private_draft: "draft")
+        sessions.complete_turn(
+          turns,
+          turn_id:,
+          claim_number: 1,
+          answer:,
+          private_draft: "draft",
+        )
       }
     })
   let results = support.at_once(jobs)
@@ -74,12 +81,18 @@ pub fn complete_and_fail_at_once_agree_test() {
         Answer(sessions.complete_turn(
           turns,
           turn_id:,
+          claim_number: 1,
           answer: "the answer",
           private_draft: "the draft",
         ))
       },
       fn() {
-        Failure(sessions.fail_turn(turns, turn_id:, code: "engine_crashed"))
+        Failure(sessions.fail_turn(
+          turns,
+          turn_id:,
+          claim_number: 1,
+          code: "engine_crashed",
+        ))
       },
     ])
   let completions =
@@ -108,6 +121,7 @@ pub fn complete_refusals_test() {
   assert sessions.complete_turn(
       turns,
       turn_id:,
+      claim_number: 1,
       answer: "too early",
       private_draft: "",
     )
@@ -115,18 +129,29 @@ pub fn complete_refusals_test() {
   assert sessions.complete_turn(
       turns,
       turn_id: support.fresh("turn"),
+      claim_number: 1,
       answer: "unknown",
       private_draft: "",
     )
     == Error(sessions.UnknownTurn)
   let assert Ok(sessions.Claimed(turn_id: failed_id, ..)) =
-    sessions.claim_turn(turns, claim_key: support.fresh("worker"))
+    sessions.claim_turn(
+      turns,
+      claim_key: support.fresh("worker"),
+      lease_seconds: 60,
+    )
   assert failed_id == turn_id
-  assert sessions.fail_turn(turns, turn_id: failed_id, code: "engine_crashed")
+  assert sessions.fail_turn(
+      turns,
+      turn_id: failed_id,
+      claim_number: 1,
+      code: "engine_crashed",
+    )
     == Ok(sessions.TurnFailed)
   assert sessions.complete_turn(
       turns,
       turn_id: failed_id,
+      claim_number: 1,
       answer: "late",
       private_draft: "",
     )
@@ -141,22 +166,57 @@ pub fn fail_refusals_test() {
   assert sessions.complete_turn(
       turns,
       turn_id: done_id,
+      claim_number: 1,
       answer: "the answer",
       private_draft: "",
     )
     == Ok(sessions.Completed)
-  assert sessions.fail_turn(turns, turn_id: done_id, code: "engine_crashed")
+  assert sessions.fail_turn(
+      turns,
+      turn_id: done_id,
+      claim_number: 1,
+      code: "engine_crashed",
+    )
     == Error(sessions.TurnFinished)
   let failed_id =
     support.claimed_turn(turns, messages, session_id, "fail twice")
-  assert sessions.fail_turn(turns, turn_id: failed_id, code: "engine_crashed")
+  assert sessions.fail_turn(
+      turns,
+      turn_id: failed_id,
+      claim_number: 1,
+      code: "engine_crashed",
+    )
     == Ok(sessions.TurnFailed)
-  assert sessions.fail_turn(turns, turn_id: failed_id, code: "engine_crashed")
+  assert sessions.fail_turn(
+      turns,
+      turn_id: failed_id,
+      claim_number: 1,
+      code: "engine_crashed",
+    )
     == Ok(sessions.TurnFailedBefore)
-  assert sessions.fail_turn(turns, turn_id: failed_id, code: "engine_timeout")
+  assert sessions.fail_turn(
+      turns,
+      turn_id: failed_id,
+      claim_number: 1,
+      code: "engine_timeout",
+    )
     == Error(sessions.TurnFinished)
-  assert sessions.fail_turn(turns, turn_id: support.fresh("turn"), code: "x")
+  assert sessions.fail_turn(
+      turns,
+      turn_id: support.fresh("turn"),
+      claim_number: 1,
+      code: "x",
+    )
     == Error(sessions.UnknownTurn)
+  let sequence = support.message(messages, session_id, "never claimed")
+  let waiting_id = support.open_turn(turns, session_id, sequence)
+  assert sessions.fail_turn(
+      turns,
+      turn_id: waiting_id,
+      claim_number: 1,
+      code: "x",
+    )
+    == Error(sessions.NotClaimed)
 }
 
 pub fn multiline_draft_answer_test() {
@@ -167,7 +227,13 @@ pub fn multiline_draft_answer_test() {
     support.claimed_turn(turns, messages, session_id, "the question")
   let answer = "line one\nline \"two\" and 'three' with \\ slash"
   let draft = "draft\n\"quoted\" 'single' \\ end"
-  assert sessions.complete_turn(turns, turn_id:, answer:, private_draft: draft)
+  assert sessions.complete_turn(
+      turns,
+      turn_id:,
+      claim_number: 1,
+      answer:,
+      private_draft: draft,
+    )
     == Ok(sessions.Completed)
   let assert Ok([entry]) = sessions.read_session(turns, session_id:)
   let assert Some(sessions.Turn(
@@ -186,7 +252,13 @@ pub fn audit_has_no_content_test() {
   let answer = "ответ-marker-xyz"
   let draft = "черновик-marker-xyz"
   let turn_id = support.claimed_turn(turns, messages, session_id, question)
-  assert sessions.complete_turn(turns, turn_id:, answer:, private_draft: draft)
+  assert sessions.complete_turn(
+      turns,
+      turn_id:,
+      claim_number: 1,
+      answer:,
+      private_draft: draft,
+    )
     == Ok(sessions.Completed)
   let events = support.events(db, turn_id)
   assert support.kinds(events) == ["turn.opened", "turn.claimed", "turn.done"]
@@ -204,6 +276,8 @@ pub fn audit_has_no_content_test() {
   }
   assert list.all(events, hides)
   let assert [_, _, done_event] = events
+  let assert [_, claimed_event, _] = events
+  assert support.number_fact(claimed_event, "claim_number") == Ok(1)
   // Computed outside Gleam, so the test does not repeat the code.
   assert support.code_fact(done_event, "answer_sha256")
     == Ok("9494fdbe8edaf888c9edffe21c2a723d0d12f59c2e8c59a269fe939a704e3a68")
@@ -220,11 +294,16 @@ pub fn fresh_agent_second_trial_test() {
   let first_sequence = support.message(messages, session_id, "first question")
   let first_turn = support.open_turn(turns, session_id, first_sequence)
   let assert Ok(sessions.Claimed(turn_id: claimed, ..)) =
-    sessions.claim_turn(turns, claim_key: support.fresh("worker"))
+    sessions.claim_turn(
+      turns,
+      claim_key: support.fresh("worker"),
+      lease_seconds: 60,
+    )
   assert claimed == first_turn
   assert sessions.complete_turn(
       turns,
       turn_id: first_turn,
+      claim_number: 1,
       answer: "first answer",
       private_draft: "first draft",
     )
@@ -232,7 +311,11 @@ pub fn fresh_agent_second_trial_test() {
   let second_sequence = support.message(messages, session_id, "second question")
   let second_turn = support.open_turn(turns, session_id, second_sequence)
   let assert Ok(sessions.Claimed(turn_id: claimed, question: asked, ..)) =
-    sessions.claim_turn(turns, claim_key: support.fresh("worker"))
+    sessions.claim_turn(
+      turns,
+      claim_key: support.fresh("worker"),
+      lease_seconds: 60,
+    )
   assert claimed == second_turn
   assert asked == "second question"
   let assert Ok(entries) = sessions.read_session(turns, session_id:)
@@ -257,6 +340,7 @@ pub fn refused_operation_writes_no_event_test() {
   assert sessions.complete_turn(
       turns,
       turn_id:,
+      claim_number: 1,
       answer: "too early",
       private_draft: "",
     )

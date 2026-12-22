@@ -10,6 +10,7 @@ fn sample() -> payload.Payload {
     grant: domain.Grant(
       turn_id: "turn-1",
       session_id: "session-1",
+      claim_number: 3,
       agent: "agent-1",
       model: "model-1",
       tools: ["atlas.read"],
@@ -38,6 +39,7 @@ pub fn missing_use_is_refused_test() {
     json.object([
       #("turn", json.string(grant.turn_id)),
       #("session", json.string(grant.session_id)),
+      #("claim", json.int(grant.claim_number)),
       #("agent", json.string(grant.agent)),
       #("model", json.string(grant.model)),
       #("tools", json.array(grant.tools, json.string)),

@@ -22,6 +22,7 @@ fn payload_json(
     #("use", json.string(use_mark)),
     #("turn", json.string(grant.turn_id)),
     #("session", json.string(grant.session_id)),
+    #("claim", json.int(grant.claim_number)),
     #("agent", json.string(grant.agent)),
     #("model", json.string(grant.model)),
     #("tools", json.array(grant.tools, json.string)),
@@ -145,6 +146,7 @@ pub fn signed_without_use_is_forged_test() {
     json.object([
       #("turn", json.string("turn-1")),
       #("session", json.string("session-1")),
+      #("claim", json.int(3)),
       #("agent", json.string("agent-1")),
       #("model", json.string("model-1")),
       #("tools", json.array(["atlas.read"], json.string)),
@@ -165,6 +167,16 @@ pub fn signed_with_invalid_grant_is_forged_test() {
   let grant =
     identity.Grant(..fixtures.grant(), tools: ["atlas.read", "atlas.read"])
   forged(signed(payload_json(grant, 1100, "kumoren.turn.v1"), crypto.Sha256))
+  let grant = identity.Grant(..fixtures.grant(), claim_number: 0)
+  forged(signed(payload_json(grant, 1100, "kumoren.turn.v1"), crypto.Sha256))
+}
+
+/// A token from before claims had numbers names no claim.
+pub fn signed_without_a_claim_is_forged_test() {
+  let text = payload_json(fixtures.grant(), 1100, "kumoren.turn.v1")
+  let without = string.replace(text, "\"claim\":3,", "")
+  assert without != text
+  forged(signed(without, crypto.Sha256))
 }
 
 pub fn signed_with_another_shape_is_forged_test() {

@@ -42,6 +42,8 @@ pub type Context {
     turn_key: identity.SigningKey,
     clock: identity.Clock,
     turn_seconds: Int,
+    /// The lease of a claim, and of each renewal.
+    claim_seconds: Int,
     /// Names of the documents that a turn compares.
     reports: List(String),
     turn_cost: fn(String) -> Result(usage.TurnCost, storage.Failure),
@@ -71,6 +73,7 @@ pub fn build(
     turn_key: config.turn_key,
     clock: identity.clock(now: unix_seconds),
     turn_seconds: config.turn_seconds,
+    claim_seconds: config.claim_seconds,
     reports: list.map(config.report_files, reports.name),
     turn_cost: fn(turn_id) { usage.turn_cost(db, turn_id:) },
   )

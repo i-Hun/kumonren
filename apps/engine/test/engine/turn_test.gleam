@@ -8,7 +8,13 @@ import gleam/list
 import gleam/string
 
 fn claimed(reports: List(String)) -> hub_client.Turn {
-  hub_client.Turn(id: "t1", token: "turn-token", model: "m", reports:)
+  hub_client.Turn(
+    id: "t1",
+    token: "turn-token",
+    model: "m",
+    reports:,
+    claim_seconds: 60,
+  )
 }
 
 /// Replies by route, and reports each call.
@@ -104,6 +110,24 @@ pub fn a_refused_answer_fails_the_turn_test() {
   assert string.contains(last.body, "answer_refused")
 }
 
+pub fn an_answer_after_a_lost_claim_is_not_failed_test() {
+  let calls = process.new_subject()
+  let send =
+    hub(calls, fn(action, call) {
+      case action {
+        "finish" -> Ok(#(409, "{\"error\":\"claim_lost\"}"))
+        _ -> honest(action, call)
+      }
+    })
+  assert turn.run(send, claimed(["a", "b"])) == turn.ClaimLost
+  assert list.drop(keys(received(calls)), 4) == ["finish"]
+}
+
+pub fn a_turn_without_reports_may_be_lost_too_test() {
+  let send = fn(_) { Ok(#(409, "{\"error\":\"claim_lost\"}")) }
+  assert turn.run(send, claimed([])) == turn.ClaimLost
+}
+
 pub fn a_lost_finish_is_repeated_with_the_same_key_test() {
   let calls = process.new_subject()
   let send =
@@ -126,7 +150,7 @@ pub fn a_turn_without_two_reports_asks_no_model_test() {
 pub fn claim_tells_apart_a_turn_nothing_and_no_reply_test() {
   let claim = fn(reply) { hub_client.claim(fn(_) { reply }, "token", "k") }
   let body =
-    "{\"turn_id\":\"t1\",\"question\":\"q\",\"model\":\"m\",\"tools\":[],\"token\":\"turn-token\",\"reports\":[\"a\",\"b\"]}"
+    "{\"turn_id\":\"t1\",\"question\":\"q\",\"model\":\"m\",\"tools\":[],\"token\":\"turn-token\",\"reports\":[\"a\",\"b\"],\"claim_seconds\":60}"
   assert claim(Ok(#(200, body))) == hub_client.Claimed(claimed(["a", "b"]))
   assert claim(Ok(#(204, ""))) == hub_client.NothingToClaim
   assert claim(Error(Nil)) == hub_client.Unknown

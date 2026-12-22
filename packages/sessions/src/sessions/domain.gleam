@@ -3,7 +3,6 @@
 import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import gleam/result
 import gleam/string
 
 pub const text_limit = 32_000
@@ -13,6 +12,8 @@ pub const answer_limit = 200_000
 const id_limit = 64
 
 const code_limit = 64
+
+const lease_limit = 3600
 
 const id_characters =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
@@ -30,6 +31,10 @@ pub type Invalid {
   InvalidTurnId
   InvalidClaimKey
   InvalidCode
+  /// The number of a claim is positive.
+  InvalidClaimNumber
+  /// A lease lasts from one second to one hour.
+  InvalidLease
   /// A message sequence is a positive number.
   InvalidSequence
   EmptyText
@@ -111,28 +116,58 @@ pub fn open_parts(request: Open) -> #(String, String, Int) {
 }
 
 pub opaque type Claim {
-  Claim(claim_key: String)
+  Claim(claim_key: String, lease_seconds: Int)
 }
 
-pub fn claim(claim_key claim_key: String) -> Result(Claim, Invalid) {
+pub fn claim(
+  claim_key claim_key: String,
+  lease_seconds lease_seconds: Int,
+) -> Result(Claim, Invalid) {
   use <- bool.guard(!is_id(claim_key), Error(InvalidClaimKey))
-  Ok(Claim(claim_key:))
+  use <- bool.guard(!is_lease(lease_seconds), Error(InvalidLease))
+  Ok(Claim(claim_key:, lease_seconds:))
 }
 
-pub fn claim_key(request: Claim) -> String {
-  request.claim_key
+pub fn claim_parts(request: Claim) -> #(String, Int) {
+  #(request.claim_key, request.lease_seconds)
+}
+
+pub opaque type Renew {
+  Renew(turn_id: String, claim_number: Int, lease_seconds: Int)
+}
+
+pub fn renew(
+  turn_id turn_id: String,
+  claim_number claim_number: Int,
+  lease_seconds lease_seconds: Int,
+) -> Result(Renew, Invalid) {
+  use <- bool.guard(!is_id(turn_id), Error(InvalidTurnId))
+  use <- bool.guard(claim_number < 1, Error(InvalidClaimNumber))
+  use <- bool.guard(!is_lease(lease_seconds), Error(InvalidLease))
+  Ok(Renew(turn_id:, claim_number:, lease_seconds:))
+}
+
+pub fn renew_parts(request: Renew) -> #(String, Int, Int) {
+  #(request.turn_id, request.claim_number, request.lease_seconds)
 }
 
 pub opaque type Complete {
-  Complete(turn_id: String, answer: String, private_draft: String)
+  Complete(
+    turn_id: String,
+    claim_number: Int,
+    answer: String,
+    private_draft: String,
+  )
 }
 
 pub fn complete(
   turn_id turn_id: String,
+  claim_number claim_number: Int,
   answer answer: String,
   private_draft private_draft: String,
 ) -> Result(Complete, Invalid) {
   use <- bool.guard(!is_id(turn_id), Error(InvalidTurnId))
+  use <- bool.guard(claim_number < 1, Error(InvalidClaimNumber))
   use <- bool.guard(string.trim(answer) == "", Error(EmptyAnswer))
   use <- bool.guard(string.contains(answer, "\u{0000}"), Error(NullCharacter))
   use <- bool.guard(
@@ -147,28 +182,35 @@ pub fn complete(
     string.length(private_draft) > answer_limit,
     Error(TextTooLong(answer_limit)),
   )
-  Ok(Complete(turn_id:, answer:, private_draft:))
+  Ok(Complete(turn_id:, claim_number:, answer:, private_draft:))
 }
 
-pub fn complete_parts(request: Complete) -> #(String, String, String) {
-  #(request.turn_id, request.answer, request.private_draft)
+pub fn complete_parts(request: Complete) -> #(String, Int, String, String) {
+  #(
+    request.turn_id,
+    request.claim_number,
+    request.answer,
+    request.private_draft,
+  )
 }
 
 pub opaque type Fail {
-  Fail(turn_id: String, code: String)
+  Fail(turn_id: String, claim_number: Int, code: String)
 }
 
 pub fn fail(
   turn_id turn_id: String,
+  claim_number claim_number: Int,
   code code: String,
 ) -> Result(Fail, Invalid) {
   use <- bool.guard(!is_id(turn_id), Error(InvalidTurnId))
+  use <- bool.guard(claim_number < 1, Error(InvalidClaimNumber))
   use <- bool.guard(!is_code(code), Error(InvalidCode))
-  Ok(Fail(turn_id:, code:))
+  Ok(Fail(turn_id:, claim_number:, code:))
 }
 
-pub fn fail_parts(request: Fail) -> #(String, String) {
-  #(request.turn_id, request.code)
+pub fn fail_parts(request: Fail) -> #(String, Int, String) {
+  #(request.turn_id, request.claim_number, request.code)
 }
 
 pub opaque type Read {
@@ -192,7 +234,12 @@ pub type Opened {
 }
 
 pub type Claimed {
-  Claimed(turn_id: String, session_id: String, question: String)
+  Claimed(
+    turn_id: String,
+    session_id: String,
+    question: String,
+    claim_number: Int,
+  )
   NothingToClaim
 }
 
@@ -229,20 +276,11 @@ pub type Refusal {
   UnknownTurn
   UnknownSession
   NotClaimed
+  /// Another engine has the turn, or the lease of this claim ran out.
+  ClaimLost
   TurnFinished
   /// The same claim key raced another claim. Repeat with the same key.
   Retry
-}
-
-/// Every fact of the turn that a decision needs, read under its lock.
-pub type TurnContent {
-  TurnContent(
-    turn_id: String,
-    session_id: String,
-    question: String,
-    state: State,
-    claim_key: Option(String),
-  )
 }
 
 /// The state stored as text, or the defect of an impossible row.
@@ -273,122 +311,16 @@ pub fn state(
   }
 }
 
-pub fn content(
-  turn_id turn_id: String,
-  session_id session_id: String,
-  question question: String,
-  state_text state_text: String,
-  claim_key claim_key: Option(String),
-  failure_code failure_code: Option(String),
-  answer answer: Option(String),
-  private_draft private_draft: Option(String),
-) -> Result(TurnContent, String) {
-  use state <- result.try(state(state_text, failure_code, answer, private_draft))
-  Ok(TurnContent(turn_id:, session_id:, question:, state:, claim_key:))
-}
-
-pub type OpenDecision {
-  OpenWrite
-  OpenReplay(turn_id: String)
-  OpenRefuse(Refusal)
-}
-
-/// `same_message` is the turn of this message, `same_turn` the turn with this
-/// id, if either exists.
-pub fn decide_open(
-  same_message: Option(String),
-  same_turn: Option(#(String, Int)),
-) -> OpenDecision {
-  case same_message {
-    Some(turn_id) -> OpenReplay(turn_id)
-    None ->
-      case same_turn {
-        Some(_) -> OpenRefuse(TurnIdReused)
-        None -> OpenWrite
-      }
-  }
-}
-
-pub type ClaimDecision {
-  ClaimWrite
-  ClaimNothing
-  ClaimReplay(turn_id: String, session_id: String, question: String)
-  ClaimRefuse(Refusal)
-}
-
-pub fn decide_claim(
-  claimed: Option(TurnContent),
-  waiting: Option(TurnContent),
-) -> ClaimDecision {
-  case claimed {
-    Some(content) ->
-      case content.state {
-        Running ->
-          ClaimReplay(content.turn_id, content.session_id, content.question)
-        _ -> ClaimRefuse(ClaimFinished)
-      }
-    None ->
-      case waiting {
-        Some(_) -> ClaimWrite
-        None -> ClaimNothing
-      }
-  }
-}
-
-pub type CompleteDecision {
-  CompleteWrite
-  CompleteReplay
-  CompleteRefuse(Refusal)
-}
-
-pub fn decide_complete(
-  request: Complete,
-  content: Option(TurnContent),
-) -> CompleteDecision {
-  case content {
-    None -> CompleteRefuse(UnknownTurn)
-    Some(content) ->
-      case content.state {
-        Running ->
-          case content.claim_key {
-            Some(_) -> CompleteWrite
-            None -> CompleteRefuse(NotClaimed)
-          }
-        Done(answer:, private_draft:)
-          if answer == request.answer && private_draft == request.private_draft
-        -> CompleteReplay
-        _ -> CompleteRefuse(TurnFinished)
-      }
-  }
-}
-
-pub type FailDecision {
-  FailWrite
-  FailReplay
-  FailRefuse(Refusal)
-}
-
-pub fn decide_fail(
-  request: Fail,
-  content: Option(TurnContent),
-) -> FailDecision {
-  case content {
-    None -> FailRefuse(UnknownTurn)
-    Some(content) ->
-      case content.state {
-        Running -> FailWrite
-        Failed(code:) if code == request.code -> FailReplay
-        _ -> FailRefuse(TurnFinished)
-      }
-  }
-}
-
 fn is_id(value: String) -> Bool {
   let characters = string.to_graphemes(value)
   let length = list.length(characters)
   length > 0
   && length <= id_limit
   && list.all(characters, string.contains(id_characters, _))
+}
+
+fn is_lease(seconds: Int) -> Bool {
+  seconds >= 1 && seconds <= lease_limit
 }
 
 fn is_code(value: String) -> Bool {

@@ -6,6 +6,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 import sessions/claim_turn/sql
+import sessions/decisions
 import sessions/domain
 import sessions/ports.{type StoreError, StoreRefused}
 import sessions/store
@@ -17,108 +18,58 @@ pub fn adapter(
   claim(db, _)
 }
 
+/// Both queries lock the turn, so of many engines one gets it.
 fn claim(
   db: pog.Connection,
   request: domain.Claim,
 ) -> Result(domain.Claimed, StoreError) {
-  let key = domain.claim_key(request)
+  let #(key, lease_seconds) = domain.claim_parts(request)
   storage.transaction(db, on_failure: store.store_error, run: fn(tx) {
-    use claimed <- result.try(store.query(sql.find_claimed_turn(tx, key)))
-    use claimed_content <- result.try(case claimed.rows {
-      [row] -> row_content(row) |> result.map(Some)
-      _ -> Ok(None)
-    })
-    use waiting <- result.try(case claimed_content {
+    use claimed <- result.try(claimed_turn(tx, key))
+    use waiting <- result.try(case claimed {
       Some(_) -> Ok(None)
-      None -> waiting_content(tx)
+      None -> waiting_turn(tx)
     })
-    case domain.decide_claim(claimed_content, waiting) {
-      domain.ClaimReplay(turn_id, session_id, question) ->
-        Ok(domain.Claimed(turn_id, session_id, question))
-      domain.ClaimNothing -> Ok(domain.NothingToClaim)
-      domain.ClaimRefuse(refusal) -> Error(StoreRefused(refusal))
-      domain.ClaimWrite ->
-        case waiting {
-          Some(content) -> give(tx, content, key)
-          None -> Error(store.defect("claim decision without a waiting turn"))
-        }
+    case decisions.decide_claim(claimed, waiting) {
+      decisions.ClaimReplay(turn_id:, session_id:, question:, claim_number:) ->
+        Ok(domain.Claimed(turn_id:, session_id:, question:, claim_number:))
+      decisions.ClaimNothing -> Ok(domain.NothingToClaim)
+      decisions.ClaimRefuse(refusal) -> Error(StoreRefused(refusal))
+      decisions.ClaimWrite(turn_id:, session_id:, question:, claim_number:) -> {
+        use _ <- result.try(store.query_or(
+          sql.start_lease(tx, turn_id, key, claim_number, lease_seconds),
+          "turn_claim_key_once",
+          domain.Retry,
+        ))
+        use _ <- result.map(
+          store.record(tx, turn_id, "turn.claimed", [
+            #("claim_key", audit.Code(key)),
+            #("claim_number", audit.Number(claim_number)),
+          ]),
+        )
+        domain.Claimed(turn_id:, session_id:, question:, claim_number:)
+      }
     }
   })
 }
 
-fn waiting_content(
+fn claimed_turn(
   tx: pog.Connection,
-) -> Result(Option(domain.TurnContent), StoreError) {
-  use waiting <- result.try(store.query(sql.take_waiting_turn(tx)))
-  case waiting.rows {
-    [row] ->
-      content(
-        row.turn_id,
-        row.session_id,
-        row.question,
-        row.state,
-        row.claim_key,
-        row.failure_code,
-        row.answer,
-        row.private_draft,
-      )
-      |> result.map(Some)
+  key: String,
+) -> Result(Option(decisions.TurnContent), StoreError) {
+  use found <- result.try(store.query(sql.find_claimed_turn(tx, key)))
+  case found.rows {
+    [row] -> store.read_turn(tx, row.turn_id) |> result.map(Some)
     _ -> Ok(None)
   }
 }
 
-fn give(
+fn waiting_turn(
   tx: pog.Connection,
-  content: domain.TurnContent,
-  key: String,
-) -> Result(domain.Claimed, StoreError) {
-  use _ <- result.try(store.query_or(
-    sql.set_claim_key(tx, content.turn_id, key),
-    "turn_claim_key_once",
-    domain.Retry,
-  ))
-  use _ <- result.try(
-    store.record(tx, content.turn_id, "turn.claimed", [
-      #("claim_key", audit.Code(key)),
-    ]),
-  )
-  Ok(domain.Claimed(content.turn_id, content.session_id, content.question))
-}
-
-fn row_content(
-  row: sql.FindClaimedTurnRow,
-) -> Result(domain.TurnContent, StoreError) {
-  content(
-    row.turn_id,
-    row.session_id,
-    row.question,
-    row.state,
-    row.claim_key,
-    row.failure_code,
-    row.answer,
-    row.private_draft,
-  )
-}
-
-fn content(
-  turn_id: String,
-  session_id: String,
-  question: String,
-  state: String,
-  claim_key: Option(String),
-  failure_code: Option(String),
-  answer: Option(String),
-  private_draft: Option(String),
-) -> Result(domain.TurnContent, StoreError) {
-  domain.content(
-    turn_id,
-    session_id,
-    question,
-    state,
-    claim_key,
-    failure_code,
-    answer,
-    private_draft,
-  )
-  |> result.map_error(store.defect)
+) -> Result(Option(decisions.TurnContent), StoreError) {
+  use found <- result.try(store.query(sql.take_waiting_turn(tx)))
+  case found.rows {
+    [row] -> store.read_turn(tx, row.turn_id) |> result.map(Some)
+    _ -> Ok(None)
+  }
 }
