@@ -7,6 +7,7 @@ import gleam/option.{Some}
 import gleam/string
 import sessions
 import sessions/support
+import storage
 
 fn count(results: List(Result(a, b)), value: Result(a, b)) -> Int {
   list.count(results, fn(result) { result == value })
@@ -347,4 +348,32 @@ pub fn refused_operation_writes_no_event_test() {
     == Error(sessions.NotClaimed)
   assert support.kinds(support.events(db, turn_id)) == ["turn.opened"]
   assert support.events(db, support.fresh("turn")) == []
+}
+
+/// A finished turn ends its journal, so no module can add a step to it.
+pub fn a_finished_turn_takes_no_event_test() {
+  use turns, messages, db <- support.with_turns
+  support.drain(turns, 1)
+  let done = support.claimed_turn(turns, messages, support.fresh("s"), "first")
+  assert support.add_event(db, done) == Ok(Nil)
+  assert sessions.complete_turn(
+      turns,
+      turn_id: done,
+      claim_number: 1,
+      answer: "answer",
+      private_draft: "",
+    )
+    == Ok(sessions.Completed)
+  let failed =
+    support.claimed_turn(turns, messages, support.fresh("s"), "second")
+  assert sessions.fail_turn(
+      turns,
+      turn_id: failed,
+      claim_number: 1,
+      code: "engine_stopped",
+    )
+    == Ok(sessions.TurnFailed)
+  let refused = Error(storage.Constraint("turn_has_ended"))
+  assert support.add_event(db, done) == refused
+  assert support.add_event(db, failed) == refused
 }

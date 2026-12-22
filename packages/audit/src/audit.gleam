@@ -32,12 +32,41 @@ pub type Recorded {
 /// Called by the postgres adapter of another module inside ITS transaction, so
 /// the event and the change it describes are stored or rolled back together.
 /// The counter row of the turn stays locked until that transaction ends.
+/// After the final event it answers `Constraint("turn_has_ended")`, and the
+/// caller must roll back.
 pub fn record(
   tx: pog.Connection,
   event: Event,
 ) -> Result(Nil, storage.Failure) {
+  checked(event, record_event.append(tx, _))
+}
+
+/// The event that ends the turn: the journal is closed under it for good.
+/// Any later `record` answers `Constraint("turn_has_ended")`. Rules of `record`.
+pub fn record_final(
+  tx: pog.Connection,
+  event: Event,
+) -> Result(Nil, storage.Failure) {
+  checked(event, record_event.append_final(tx, _))
+}
+
+/// Money of a request that was admitted while the turn ran: its price may
+/// become known after the final event, and losing it would falsify the budget.
+/// While the turn runs it is a step of the journal, rules of `record`; after
+/// the final event it goes to the late series and never opens the journal.
+pub fn record_late(
+  tx: pog.Connection,
+  event: Event,
+) -> Result(Nil, storage.Failure) {
+  checked(event, record_event.append_late(tx, _))
+}
+
+fn checked(
+  event: Event,
+  append: fn(domain.Event) -> Result(Nil, storage.Failure),
+) -> Result(Nil, storage.Failure) {
   case domain.event(event.turn_id, event.kind, to_domain_facts(event.facts)) {
-    Ok(domain_event) -> record_event.append(tx, domain_event)
+    Ok(domain_event) -> append(domain_event)
     Error(invalid) -> Error(refused(invalid))
   }
 }
@@ -48,6 +77,17 @@ pub fn events(
   turn_id: String,
 ) -> Result(List(Recorded), storage.Failure) {
   read_turn.read(db, turn_id)
+  |> result.map(list.map(_, to_public))
+}
+
+/// Money of an admitted request recorded after the final event of its turn, in
+/// order. These events are no steps of the turn: `events` does not hold them,
+/// and they have numbers of their own series.
+pub fn late_events(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(List(Recorded), storage.Failure) {
+  read_turn.read_late(db, turn_id)
   |> result.map(list.map(_, to_public))
 }
 
