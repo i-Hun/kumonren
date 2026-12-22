@@ -87,11 +87,19 @@ pub fn kubernetes(
   memory_mb memory_mb: Int,
   cpus cpus: Int,
   disk_gb disk_gb: Int,
+  placement placement: Placement,
   storage_class storage_class: Option(String),
 ) -> Driver {
   kubernetes_driver.driver(
     api.Api(host:, port:, account:, namespace:),
-    manifest.Settings(image:, memory_mb:, cpus:, disk_gb:, storage_class:),
+    manifest.Settings(
+      placement:,
+      image:,
+      memory_mb:,
+      cpus:,
+      disk_gb:,
+      storage_class:,
+    ),
   )
 }
 
@@ -155,4 +163,15 @@ fn driver_refusal(error: ports.DriverError) -> Refusal {
     ports.NotRunning -> NotRunning
     ports.Refused(detail:) -> Failed(detail)
   }
+}
+
+pub type Placement =
+  manifest.Placement
+
+pub fn default_placement() -> Placement {
+  manifest.defaults()
+}
+
+pub fn placement(text: String) -> Result(Placement, Nil) {
+  manifest.placement(text)
 }

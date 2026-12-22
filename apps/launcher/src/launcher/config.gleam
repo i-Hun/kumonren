@@ -5,6 +5,7 @@ import gleam/int
 import gleam/option.{type Option}
 import gleam/result
 import gleam/string
+import sandbox
 
 pub type Config {
   Config(
@@ -34,6 +35,7 @@ pub type Driver {
     account: String,
     namespace: String,
     disk_gb: Int,
+    placement: sandbox.Placement,
     storage_class: Option(String),
   )
 }
@@ -77,10 +79,24 @@ pub fn read(
     use host <- result.try(required("KUBERNETES_SERVICE_HOST"))
     use port <- result.try(number("KUBERNETES_SERVICE_PORT", 443))
     use namespace <- result.try(required("SANDBOX_NAMESPACE"))
+    use placement <- result.try(case get("SANDBOX_PLACEMENT") {
+      Error(_) -> Ok(sandbox.default_placement())
+      Ok(text) ->
+        sandbox.placement(text)
+        |> result.replace_error(Invalid("SANDBOX_PLACEMENT"))
+    })
     use disk_gb <- result.map(number("SANDBOX_DISK_GB", 2))
     let account = get("KUBERNETES_ACCOUNT") |> result.unwrap(account)
     let storage_class = get("SANDBOX_STORAGE_CLASS") |> option.from_result
-    Kubernetes(host:, port:, account:, namespace:, disk_gb:, storage_class:)
+    Kubernetes(
+      host:,
+      port:,
+      account:,
+      namespace:,
+      disk_gb:,
+      placement:,
+      storage_class:,
+    )
   }
   use driver <- result.try(case get("SANDBOX_DRIVER") {
     Error(Nil) | Ok("openshell") -> openshell()

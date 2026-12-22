@@ -17,7 +17,6 @@ images:
   hub: kumoren-hub:dev
   migrate: kumoren-migrate:dev
   launcher: kumoren-launcher:dev
-  # Nodes pull it without pullSecrets.
   sandbox: kumoren-sandbox:dev
   pullPolicy: IfNotPresent
   # Names of Secrets with registry passwords.
@@ -29,8 +28,8 @@ hub:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {memory: 512Mi}
 
-# Starts a pod with a disk for every agent. Off, because nothing calls it yet and
-# because its Role gives rights over pods that not every installer may give.
+# Use a dedicated namespace. Install the admin policy first and check admission
+# before use (deploy/dev.example.yaml). The Role grants access to other pods.
 # Sandboxes are closed by a NetworkPolicy, so the network plugin must enforce it.
 launcher:
   enabled: false
@@ -42,5 +41,9 @@ launcher:
     memoryMb: 1024
     cpus: 1
     diskGb: 2
+    nodeSelector: {}
+    tolerations: []
+    imagePullSecrets: []
+    imagePullPolicy: IfNotPresent
     # Empty: the default class of the cluster.
     storageClass: ""

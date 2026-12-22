@@ -61,6 +61,7 @@ fn driver(config: Config) -> Result(sandbox.Driver, String) {
       account:,
       namespace:,
       disk_gb:,
+      placement:,
       storage_class:,
     ) ->
       Ok(sandbox.kubernetes(
@@ -72,6 +73,7 @@ fn driver(config: Config) -> Result(sandbox.Driver, String) {
         memory_mb:,
         cpus:,
         disk_gb:,
+        placement:,
         storage_class:,
       ))
   }
