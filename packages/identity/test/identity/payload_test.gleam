@@ -1,0 +1,54 @@
+//// The payload codec shared by the two slices.
+
+import gleam/json
+import gleam/string
+import identity/domain
+import identity/payload
+
+fn sample() -> payload.Payload {
+  payload.Payload(
+    grant: domain.Grant(
+      turn_id: "turn-1",
+      session_id: "session-1",
+      agent: "agent-1",
+      model: "model-1",
+      tools: ["atlas.read"],
+    ),
+    expires_at: 1065,
+  )
+}
+
+pub fn payload_survives_json_test() {
+  let original = sample()
+  let text = payload.encode(original)
+  let assert Ok(decoded) = payload.decode(text)
+  assert decoded.grant == original.grant
+  assert decoded.expires_at == original.expires_at
+}
+
+pub fn another_use_is_refused_test() {
+  let text = payload.encode(sample())
+  let assert Error(Nil) =
+    payload.decode(string.replace(text, "kumoren.turn.v1", "kumoren.other.v1"))
+}
+
+pub fn missing_use_is_refused_test() {
+  let grant = sample().grant
+  let text =
+    json.object([
+      #("turn", json.string(grant.turn_id)),
+      #("session", json.string(grant.session_id)),
+      #("agent", json.string(grant.agent)),
+      #("model", json.string(grant.model)),
+      #("tools", json.array(grant.tools, json.string)),
+      #("exp", json.int(1065)),
+    ])
+    |> json.to_string
+  assert payload.decode(text) == Error(Nil)
+}
+
+pub fn wrong_shape_is_refused_test() {
+  assert payload.decode("{\"use\": \"kumoren.turn.v1\"}") == Error(Nil)
+  assert payload.decode("null") == Error(Nil)
+  assert payload.decode("") == Error(Nil)
+}
