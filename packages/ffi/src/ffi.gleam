@@ -1,6 +1,6 @@
 //// Bridges to packages without types. No logic of ours lives here.
 ////
-//// gRPC goes through `grpcbox`: messages go in and out as bytes.
+//// HTTP goes through `httpc`, gRPC through `grpcbox`: messages go in and out as bytes.
 
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode
@@ -8,6 +8,7 @@ import gleam/erlang/atom.{type Atom}
 import gleam/erlang/charlist.{type Charlist}
 import gleam/erlang/process
 import gleam/int
+import gleam/list
 import gleam/result
 import gleam/string
 import gleam/uri
@@ -182,6 +183,120 @@ type GrpcboxDef {
 fn now() -> Int {
   monotonic_time(atom.create("millisecond"))
 }
+
+pub type HttpFailure {
+  HttpTimeout
+  /// The certificate or the handshake was refused.
+  HttpTls
+  /// No connection.
+  HttpUnreachable
+  /// The connection broke or the reply was not HTTP.
+  HttpBroken
+}
+
+/// One POST request with `httpc`, the client of Erlang. `gleam_httpc` wraps it
+/// too, but cannot switch off its repeat after a `Retry-After` reply. The
+/// request is sent once and no redirect is followed. TLS is
+/// verified against the certificates of the system. Returns status and body.
+pub fn http_post(
+  url url: String,
+  headers headers: List(#(String, String)),
+  content_type content_type: String,
+  body body: BitArray,
+  timeout_ms timeout_ms: Int,
+) -> Result(#(Int, BitArray), HttpFailure) {
+  use _ <- result.try(
+    ensure_all_started(atom.create("inets")) |> result.replace_error(HttpBroken),
+  )
+  use _ <- result.try(
+    ensure_all_started(atom.create("ssl")) |> result.replace_error(HttpBroken),
+  )
+  let text = charlist.from_string
+  let headers =
+    list.map(headers, fn(header) { #(text(header.0), text(header.1)) })
+  let http_options = [
+    http_option("timeout", dynamic.int(timeout_ms)),
+    http_option("autoredirect", dynamic.bool(False)),
+    http_option("autoretry", dynamic.int(0)),
+  ]
+  let options = [
+    http_option("body_format", atom.to_dynamic(atom.create("binary"))),
+    // IPv6 first, as `gleam_httpc` does.
+    http_option(
+      "socket_opts",
+      dynamic.list([
+        dynamic.array([
+          atom.to_dynamic(atom.create("ipfamily")),
+          atom.to_dynamic(atom.create("inet6fb4")),
+        ]),
+      ]),
+    ),
+  ]
+  let sent =
+    httpc_request(
+      atom.create("post"),
+      #(text(url), headers, text(content_type), body),
+      http_options,
+      options,
+    )
+  case decode.run(sent, http_reply_decoder()) {
+    Ok(reply) -> reply
+    Error(_) -> Error(HttpBroken)
+  }
+}
+
+fn http_option(name: String, value: Dynamic) -> #(Atom, Dynamic) {
+  #(atom.create(name), value)
+}
+
+/// `{ok, {{Version, Status, Reason}, Headers, Body}}` or `{error, Reason}`.
+fn http_reply_decoder() -> decode.Decoder(Result(#(Int, BitArray), HttpFailure)) {
+  use tag <- decode.field(0, atom.decoder())
+  case atom.to_string(tag) {
+    "ok" -> {
+      use status <- decode.subfield([1, 0, 1], decode.int)
+      use body <- decode.subfield([1, 2], decode.bit_array)
+      decode.success(Ok(#(status, body)))
+    }
+    _ -> {
+      use reason <- decode.field(1, decode.dynamic)
+      decode.success(Error(http_failure(reason)))
+    }
+  }
+}
+
+/// `timeout`, `{failed_connect, [_, {inet, _, Reason}]}` or anything else.
+fn http_failure(reason: Dynamic) -> HttpFailure {
+  let tag = decode.one_of(atom.decoder(), [decode.at([0], atom.decoder())])
+  case decode.run(reason, tag) |> result.map(atom.to_string) {
+    Ok("timeout") -> HttpTimeout
+    Ok("failed_connect") -> connect_failure(reason)
+    _ -> HttpBroken
+  }
+}
+
+fn connect_failure(reason: Dynamic) -> HttpFailure {
+  let attempts =
+    decode.run(reason, decode.at([1], decode.list(decode.dynamic)))
+    |> result.unwrap([])
+  let alert =
+    list.any(attempts, fn(attempt) {
+      decode.run(attempt, decode.at([2, 0], atom.decoder()))
+      == Ok(atom.create("tls_alert"))
+    })
+  case alert {
+    True -> HttpTls
+    False -> HttpUnreachable
+  }
+}
+
+@external(erlang, "httpc", "request")
+fn httpc_request(
+  method: Atom,
+  request: #(Charlist, List(#(Charlist, Charlist)), Charlist, BitArray),
+  http_options: List(#(Atom, Dynamic)),
+  options: List(#(Atom, Dynamic)),
+) -> Dynamic
 
 @external(erlang, "erlang", "monotonic_time")
 fn monotonic_time(unit: Atom) -> Int

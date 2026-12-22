@@ -25,7 +25,8 @@ pub fn keys_model_price_and_limits_have_no_default_test() {
     "DATABASE_URL", "KUMOREN_TOKEN", "KUMOREN_ENGINE_TOKEN", "KUMOREN_TURN_KEY",
     "KUMOREN_MODEL", "KUMOREN_PRICE_VERSION", "KUMOREN_INPUT_PRICE",
     "KUMOREN_OUTPUT_PRICE", "KUMOREN_MAX_OUTPUT_TOKENS", "KUMOREN_BUDGET_MICRO",
-    "KUMOREN_TURN_LIMIT_MICRO",
+    "KUMOREN_TURN_LIMIT_MICRO", "KUMOREN_MODEL_URL", "KUMOREN_MODEL_KEY",
+    "KUMOREN_MODEL_TIMEOUT_SECONDS",
   ])
   let rest = list.filter(support.settings(), fn(entry) { entry.0 != name })
   assert read(rest) == Error(Missing(name))
@@ -46,6 +47,21 @@ pub fn the_engine_does_not_share_the_token_of_the_user_test() {
 pub fn the_turn_key_is_no_bearer_token_test() {
   use token <- list.each([support.access_token, support.engine_token])
   assert with("KUMOREN_TURN_KEY", token) == Error(Invalid("KUMOREN_TURN_KEY"))
+}
+
+pub fn the_key_of_the_provider_is_its_own_secret_test() {
+  assert with("KUMOREN_MODEL_KEY", support.engine_token)
+    == Error(Invalid("KUMOREN_MODEL_KEY"))
+}
+
+pub fn an_unusable_provider_is_refused_test() {
+  use #(name, value) <- list.each([
+    #("KUMOREN_MODEL_URL", "ftp://provider/v1"),
+    #("KUMOREN_MODEL_URL", "http://provider/v1?key=1"),
+    #("KUMOREN_MODEL_KEY", "a\r\nx-other: 1"),
+    #("KUMOREN_MODEL_TIMEOUT_SECONDS", "601"),
+  ])
+  assert with(name, value) == Error(Invalid(name))
 }
 
 pub fn broken_numbers_are_refused_test() {

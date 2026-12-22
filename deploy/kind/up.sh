@@ -42,7 +42,10 @@ stringData:
   KUMOREN_TOKEN: $(secret)
   KUMOREN_ENGINE_TOKEN: $(secret)
   KUMOREN_TURN_KEY: $(secret)
-  # Synthetic values: the hub calls no provider yet.
+  # Synthetic values: no provider answers at this address.
+  KUMOREN_MODEL_URL: "http://provider.invalid/v1"
+  KUMOREN_MODEL_KEY: $(secret)
+  KUMOREN_MODEL_TIMEOUT_SECONDS: "30"
   KUMOREN_MODEL: "synthetic-model"
   KUMOREN_PRICE_VERSION: "synthetic-1"
   KUMOREN_INPUT_PRICE: "1000000"

@@ -3,6 +3,7 @@
 import gleam/bool
 import gleam/result
 import models/domain
+import models/input
 import models/ports
 
 pub type Command {
@@ -38,6 +39,8 @@ pub type HoldReason {
 
 pub type Refusal {
   RouteNotAllowed
+  /// The input is not text messages and tools. Nothing was reserved.
+  InvalidInput
   BudgetExhausted
   TurnLimitReached
   RequestIdReused
@@ -57,6 +60,10 @@ pub fn handle(
   use <- bool.guard(
     when: command.route != domain.name(allowed_route),
     return: Error(RouteNotAllowed),
+  )
+  use <- bool.guard(
+    when: result.is_error(input.parse(command.input)),
+    return: Error(InvalidInput),
   )
   let maximum_micro = domain.maximum_micro(allowed_route, command.input)
   use _ <- result.try(

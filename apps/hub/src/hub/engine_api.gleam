@@ -72,7 +72,8 @@ fn grant(
   }
 }
 
-/// One paid model request. `input` is the JSON text of messages and tools.
+/// One paid model request. `input` is the JSON text of `messages` and `tools`,
+/// `output` the one of `content` and `tool_calls`.
 pub fn model_call(
   request: Request,
   context: Context,
@@ -158,6 +159,7 @@ fn billed(billing: models.Billing) -> #(String, json.Json) {
 fn refused_call(refusal: models.Refusal) -> Response {
   case refusal {
     models.RouteNotAllowed -> reply.problem("model_not_allowed", 403)
+    models.InvalidInput -> reply.problem("invalid_input", 422)
     models.BudgetExhausted -> reply.problem("budget_exhausted", 409)
     models.TurnLimitReached -> reply.problem("turn_limit_reached", 409)
     models.RequestIdReused -> reply.problem("idempotency_key_reused", 409)

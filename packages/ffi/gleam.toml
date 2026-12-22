@@ -10,3 +10,6 @@ grpcbox = ">= 0.18.0 and < 1.0.0"
 
 [dev_dependencies]
 gleeunit = ">= 1.11.0 and < 2.0.0"
+
+[erlang]
+extra_applications = ["inets", "ssl"]

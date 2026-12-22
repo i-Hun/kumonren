@@ -257,3 +257,22 @@ pub fn failed_settlement_keeps_the_hold_test() {
     assert calls(inbox) == ["reserve", "mark_sent", "send", "settle"]
   })
 }
+
+/// Images would break the byte bound of the price, and a field such as `n`
+/// would change what is bought.
+pub fn anything_but_text_and_tools_is_refused_before_money_test() {
+  use refused <- list.each([
+    "{\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"https://x\"}}]}]}",
+    "{\"messages\":[],\"n\":2}",
+    "{\"messages\":[{\"role\":\"user\",\"content\":\"a\",\"audio\":{}}]}",
+    "{\"messages\":[],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"a.b\",\"description\":\"\",\"parameters\":{}}},{\"type\":\"function\",\"function\":{\"name\":\"a_b\",\"description\":\"\",\"parameters\":{}}}]}",
+    "not json",
+  ])
+  let inbox: Subject(String) = process.new_subject()
+  let meter = fake_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil))
+  let provider = fake_provider(inbox, Ok(answer()))
+  let asked = handler.Command(..command("model-a"), input: refused)
+  assert handler.handle(meter, provider, allowed_route(), asked)
+    == Error(handler.InvalidInput)
+  assert calls(inbox) == []
+}

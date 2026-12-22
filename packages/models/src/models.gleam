@@ -2,6 +2,7 @@
 
 import gleam/result
 import models/complete/handler
+import models/complete/openai
 import models/complete/usage as usage_adapter
 import models/domain
 import models/ports
@@ -23,9 +24,10 @@ pub type Invalid {
   Invalid(field: String)
 }
 
-/// One model request. `input` is the JSON of messages and tools and must hold
-/// text only; it never names a model or a token limit. The upper bound counts
-/// bytes, so an adapter must refuse images and other parts that are not text.
+/// One model request. `input` is a JSON object with `messages` and `tools` in
+/// the OpenAI shape, text only; it never names a model or a token limit. The
+/// upper bound counts bytes, so `complete` refuses images and other parts that
+/// are not text.
 pub type Request {
   Request(
     request_id: String,
@@ -70,6 +72,7 @@ pub type HoldReason {
 
 pub type Refusal {
   RouteNotAllowed
+  InvalidInput
   BudgetExhausted
   TurnLimitReached
   RequestIdReused
@@ -129,10 +132,21 @@ pub fn provider(send: fn(Request) -> Result(Answer, Interrupted)) -> Provider {
   })
 }
 
+/// A provider behind an OpenAI-compatible URL, the only one in production
+/// (ADR-0042). Its output is `{"content":"…","tool_calls":[{"id":"…",
+/// "name":"…","arguments":"…"}]}`. A dot in a tool name travels as `_`.
+pub fn openai_provider(
+  url url: String,
+  key key: String,
+  timeout_ms timeout_ms: Int,
+) -> Result(Provider, Invalid) {
+  openai.endpoint(url:, key:, timeout_ms:)
+  |> result.map(openai.provider)
+  |> result.map_error(Invalid)
+}
+
 /// The provider is called at most once per request id. Every refusal except
-/// `OutcomeUnknown` means this call did not send anything. The input is text
-/// only: the byte bound is not a bound for images or other parts, so the
-/// adapter must refuse them.
+/// `OutcomeUnknown` means this call did not send anything.
 pub fn complete(
   meter: Meter,
   provider: Provider,
@@ -188,6 +202,7 @@ fn to_hold_reason(reason: handler.HoldReason) -> HoldReason {
 fn to_refusal(refusal: handler.Refusal) -> Refusal {
   case refusal {
     handler.RouteNotAllowed -> RouteNotAllowed
+    handler.InvalidInput -> InvalidInput
     handler.BudgetExhausted -> BudgetExhausted
     handler.TurnLimitReached -> TurnLimitReached
     handler.RequestIdReused -> RequestIdReused

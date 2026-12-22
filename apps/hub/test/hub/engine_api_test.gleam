@@ -46,7 +46,7 @@ fn call(
 }
 
 fn model_body(model: String) {
-  [#("model", json.string(model)), #("input", json.string("{}"))]
+  [#("model", json.string(model)), #("input", json.string("{\"messages\":[]}"))]
 }
 
 fn tool_body(tool: String, document: String) {
@@ -295,7 +295,7 @@ pub fn an_interrupted_call_is_shown_at_its_maximum_test() {
     == #(502, "{\"error\":\"outcome_unknown\"}")
   // Two input bytes and 1024 spare tokens at 1, 1000 output tokens at 2.
   let assert #(200, body) = support.read(context, session)
-  assert string.contains(body, "\"settled_micro\":0,\"held_micro\":3026")
+  assert string.contains(body, "\"settled_micro\":0,\"held_micro\":3039")
 }
 
 pub fn a_false_citation_leaves_the_turn_running_test() {

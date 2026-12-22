@@ -9,8 +9,12 @@ add() { grep -q "^$1=" .env || printf '%s=%s\n' "$1" "$2" >> .env; }
 for name in POSTGRES_PASSWORD KUMOREN_TOKEN LAUNCHER_TOKEN KUMOREN_ENGINE_TOKEN KUMOREN_TURN_KEY; do
   add "$name" "$(secret)"
 done
-# The hub calls no provider yet. These synthetic values only let it start: put
-# the real model, its price and your limits (microdollars) into .env.
+# These synthetic values only let the hub start: no provider answers at that
+# address. Put the OpenAI-compatible URL and its key, the model, its price and
+# your limits (microdollars) into .env.
+add KUMOREN_MODEL_URL http://provider.invalid/v1
+add KUMOREN_MODEL_KEY "$(secret)"
+add KUMOREN_MODEL_TIMEOUT_SECONDS 120
 add KUMOREN_MODEL synthetic-model
 add KUMOREN_PRICE_VERSION synthetic-1
 add KUMOREN_INPUT_PRICE 1000000

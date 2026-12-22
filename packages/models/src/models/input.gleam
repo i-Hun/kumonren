@@ -1,0 +1,177 @@
+//// What a paid request may hold: chat messages with text and the declared
+//// tools. Pure. Everything else is refused before money is reserved: images
+//// would break the byte bound of the price, and a field such as `n` or `model`
+//// would change what is bought.
+
+import gleam/dict
+import gleam/dynamic/decode.{type Decoder}
+import gleam/json.{type Json}
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/string
+
+const name_limit = 64
+
+const name_characters =
+  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."
+
+pub type Input {
+  Input(messages: List(Message), tools: List(Tool))
+}
+
+pub type Message {
+  /// A `system`, `user` or `assistant` message with text only.
+  Text(role: String, content: String)
+  Calls(content: String, calls: List(ToolCall))
+  ToolResult(call_id: String, content: String)
+}
+
+pub type ToolCall {
+  ToolCall(id: String, name: String, arguments: String)
+}
+
+pub type Tool {
+  Tool(name: String, description: String, parameters: Json)
+}
+
+/// Providers allow no dot in the name of a tool.
+pub fn wire_name(name: String) -> String {
+  string.replace(name, ".", "_")
+}
+
+pub fn parse(text: String) -> Result(Input, Nil) {
+  case json.parse(from: text, using: input_decoder()) {
+    Ok(input) -> check(input)
+    Error(_) -> Error(Nil)
+  }
+}
+
+/// Tool names must be usable on the wire and stay apart there.
+fn check(input: Input) -> Result(Input, Nil) {
+  let declared = list.map(input.tools, fn(tool) { tool.name })
+  let called =
+    list.flat_map(input.messages, fn(message) {
+      case message {
+        Calls(calls:, ..) -> list.map(calls, fn(call) { call.name })
+        Text(..) | ToolResult(..) -> []
+      }
+    })
+  let wire = list.map(declared, wire_name)
+  let apart = list.length(list.unique(wire)) == list.length(wire)
+  case apart && list.all(list.append(declared, called), is_name) {
+    True -> Ok(input)
+    False -> Error(Nil)
+  }
+}
+
+fn is_name(name: String) -> Bool {
+  let characters = string.to_graphemes(name)
+  let length = list.length(characters)
+  length > 0
+  && length <= name_limit
+  && list.all(characters, string.contains(name_characters, _))
+}
+
+/// An object with no other keys than these.
+fn only(keys: List(String), zero: a, then decoder: Decoder(a)) -> Decoder(a) {
+  use fields <- decode.then(decode.dict(decode.string, decode.dynamic))
+  case list.all(dict.keys(fields), list.contains(keys, _)) {
+    True -> decoder
+    False -> decode.failure(zero, "no other fields")
+  }
+}
+
+fn input_decoder() -> Decoder(Input) {
+  only(["messages", "tools"], Input([], []), {
+    use messages <- decode.field("messages", decode.list(message_decoder()))
+    use tools <- decode.optional_field("tools", [], decode.list(tool_decoder()))
+    decode.success(Input(messages:, tools:))
+  })
+}
+
+fn message_decoder() -> Decoder(Message) {
+  use role <- decode.field("role", decode.string)
+  case role {
+    "system" | "user" ->
+      only(["role", "content"], Text(role, ""), {
+        use content <- decode.field("content", decode.string)
+        decode.success(Text(role:, content:))
+      })
+    "assistant" ->
+      only(["role", "content", "tool_calls"], Text(role, ""), {
+        use content <- decode.field("content", decode.string)
+        use calls <- decode.optional_field(
+          "tool_calls",
+          [],
+          decode.list(call_decoder()),
+        )
+        case calls {
+          [] -> decode.success(Text(role:, content:))
+          _ -> decode.success(Calls(content:, calls:))
+        }
+      })
+    "tool" ->
+      only(["role", "tool_call_id", "content"], ToolResult("", ""), {
+        use call_id <- decode.field("tool_call_id", decode.string)
+        use content <- decode.field("content", decode.string)
+        decode.success(ToolResult(call_id:, content:))
+      })
+    _ -> decode.failure(Text("", ""), "a known role")
+  }
+}
+
+fn call_decoder() -> Decoder(ToolCall) {
+  only(["id", "type", "function"], ToolCall("", "", ""), {
+    use id <- decode.field("id", decode.string)
+    use kind <- decode.field("type", decode.string)
+    use #(name, arguments) <- decode.field("function", {
+      only(["name", "arguments"], #("", ""), {
+        use name <- decode.field("name", decode.string)
+        use arguments <- decode.field("arguments", decode.string)
+        decode.success(#(name, arguments))
+      })
+    })
+    case kind {
+      "function" -> decode.success(ToolCall(id:, name:, arguments:))
+      _ -> decode.failure(ToolCall("", "", ""), "a function call")
+    }
+  })
+}
+
+fn tool_decoder() -> Decoder(Tool) {
+  let zero = Tool("", "", json.null())
+  only(["type", "function"], zero, {
+    use kind <- decode.field("type", decode.string)
+    use tool <- decode.field("function", {
+      only(["name", "description", "parameters"], zero, {
+        use name <- decode.field("name", decode.string)
+        use description <- decode.field("description", decode.string)
+        use parameters <- decode.field("parameters", tree_decoder())
+        decode.success(Tool(name:, description:, parameters:))
+      })
+    })
+    case kind {
+      "function" -> decode.success(tool)
+      _ -> decode.failure(zero, "a function tool")
+    }
+  })
+}
+
+/// The JSON schema of a tool, written again as it was read.
+fn tree_decoder() -> Decoder(Json) {
+  use <- decode.recursive
+  let value =
+    decode.one_of(decode.string |> decode.map(json.string), [
+      decode.int |> decode.map(json.int),
+      decode.float |> decode.map(json.float),
+      decode.bool |> decode.map(json.bool),
+      decode.list(tree_decoder()) |> decode.map(json.preprocessed_array),
+      decode.dict(decode.string, tree_decoder())
+        |> decode.map(fn(fields) { json.object(dict.to_list(fields)) }),
+    ])
+  use found <- decode.map(decode.optional(value))
+  case found {
+    Some(found) -> found
+    None -> json.null()
+  }
+}

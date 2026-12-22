@@ -41,6 +41,9 @@ pub fn settings() -> List(#(String, String)) {
     #("KUMOREN_INPUT_PRICE", "1000000"),
     #("KUMOREN_OUTPUT_PRICE", "2000000"),
     #("KUMOREN_MAX_OUTPUT_TOKENS", "1000"),
+    #("KUMOREN_MODEL_URL", "http://provider.invalid/v1"),
+    #("KUMOREN_MODEL_KEY", "provider-key"),
+    #("KUMOREN_MODEL_TIMEOUT_SECONDS", "30"),
     #("KUMOREN_BUDGET_MICRO", "1000000000"),
     #("KUMOREN_TURN_LIMIT_MICRO", "1000000"),
   ]
