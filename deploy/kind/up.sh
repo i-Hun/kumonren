@@ -57,6 +57,7 @@ stringData:
   KUMOREN_MAX_OUTPUT_TOKENS: "1000"
   KUMOREN_BUDGET_MICRO: "1000000"
   KUMOREN_TURN_LIMIT_MICRO: "100000"
+  KUMOREN_TURN_REQUEST_LIMIT: "12"
 END
 fi
 kube apply -f deploy/kind/postgres.yaml

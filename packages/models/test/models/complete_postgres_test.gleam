@@ -18,6 +18,8 @@ const period = "2026-12"
 
 const turn_limit_micro = 1_000_000_000
 
+const turn_request_limit = 2
+
 fn with_db(run: fn(pog.Connection) -> Nil) -> Nil {
   let assert Ok(url) = envoy.get("DATABASE_URL")
   let assert Ok(config) =
@@ -119,6 +121,7 @@ fn complete(
     route: "model-a",
     input: input,
     turn_limit_micro: turn_limit_micro,
+    turn_request_limit: turn_request_limit,
   )
 }
 
@@ -299,4 +302,30 @@ pub fn only_five_of_twenty_different_requests_fit_test() {
       settled_micro: 0,
     ))
   assert drift_of(db, account) == []
+}
+
+/// An interrupted request may have been paid, so it still counts.
+pub fn a_turn_without_requests_left_sends_nothing_test() {
+  use db <- with_db
+  let store = usage.postgres(db)
+  let meter = models.meter(store)
+  let route = allowed_route()
+  let account = fresh("a")
+  let turn = fresh("t")
+  assert usage.set_budget(
+      store,
+      account: account,
+      period: period,
+      limit_micro: 10 * maximum(route),
+    )
+    == Ok(Nil)
+  let inbox: Subject(String) = process.new_subject()
+  let interrupted = scripted(inbox, Error(models.Interrupted(code: "timeout")))
+  assert complete(meter, interrupted, route, fresh("r"), account, turn)
+    == Error(models.OutcomeUnknown(code: "timeout"))
+  let provider = scripted(inbox, Ok(answer()))
+  let assert Ok(_) = complete(meter, provider, route, fresh("r"), account, turn)
+  assert complete(meter, provider, route, fresh("r"), account, turn)
+    == Error(models.TurnRequestsExhausted)
+  assert calls(inbox) == ["send", "send"]
 }

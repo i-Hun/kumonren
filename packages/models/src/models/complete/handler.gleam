@@ -15,6 +15,7 @@ pub type Command {
     route: String,
     input: String,
     turn_limit_micro: Int,
+    turn_request_limit: Int,
   )
 }
 
@@ -43,6 +44,7 @@ pub type Refusal {
   InvalidInput
   BudgetExhausted
   TurnLimitReached
+  TurnRequestsExhausted
   RequestIdReused
   AlreadyRequested
   MeterUnavailable
@@ -77,6 +79,7 @@ pub fn handle(
       price_version: domain.price_version(allowed_route),
       maximum_micro: maximum_micro,
       turn_limit_micro: command.turn_limit_micro,
+      turn_request_limit: command.turn_request_limit,
     ))
     |> result.map_error(meter_refusal),
   )
@@ -150,6 +153,7 @@ fn meter_refusal(error: ports.MeterError) -> Refusal {
   case error {
     ports.BudgetExhausted -> BudgetExhausted
     ports.TurnLimitReached -> TurnLimitReached
+    ports.TurnRequestsExhausted -> TurnRequestsExhausted
     ports.RequestIdReused -> RequestIdReused
     ports.AlreadyRequested -> AlreadyRequested
     ports.MeterUnavailable -> MeterUnavailable
@@ -164,6 +168,8 @@ fn settle_failure(error: ports.MeterError) -> HoldReason {
   case error {
     ports.BudgetExhausted -> NotRecorded(detail: "budget exhausted")
     ports.TurnLimitReached -> NotRecorded(detail: "turn limit reached")
+    ports.TurnRequestsExhausted ->
+      NotRecorded(detail: "turn requests exhausted")
     ports.RequestIdReused -> NotRecorded(detail: "request id reused")
     ports.AlreadyRequested -> NotRecorded(detail: "already requested")
     ports.MeterUnavailable -> NotRecorded(detail: "meter unavailable")

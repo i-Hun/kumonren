@@ -1,5 +1,5 @@
--- A replay is explained by the reservation stored under this request id. Its
--- turn limit is not stored, so only the fields that were written are compared.
+-- A replay is explained by the reservation stored under this request id. The
+-- limits of the turn are not stored, so only the written fields are compared.
 select
   turn_id,
   account,

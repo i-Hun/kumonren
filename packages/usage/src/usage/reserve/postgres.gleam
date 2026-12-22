@@ -92,11 +92,13 @@ fn create(
 ) -> Result(domain.Step, ports.StoreError) {
   let turn_id = domain.turn_id(request)
   use _ <- result.try(shared.query(sql.lock_turn(tx, turn_id)))
-  use turn_used <- result.try(
-    shared.one(sql.turn_used(tx, turn_id), fn(row) { row.used_micro }),
+  use turn <- result.try(
+    shared.one(sql.turn_used(tx, turn_id), fn(row) {
+      domain.Turn(used_micro: row.used_micro, requests: row.requests)
+    }),
   )
   use _ <- result.try(
-    domain.admit(budget, turn_used, request)
+    domain.admit(budget, turn, request)
     |> result.map_error(fn(refusal) { ports.Refused(refusal) }),
   )
   let maximum = domain.maximum_micro(request)

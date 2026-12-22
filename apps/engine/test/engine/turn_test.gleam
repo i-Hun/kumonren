@@ -96,6 +96,23 @@ pub fn an_unknown_outcome_of_the_provider_fails_the_turn_test() {
   assert keys(made) == ["model-1", "fail"]
 }
 
+pub fn a_turn_over_its_limit_ends_with_the_code_of_the_hub_test() {
+  let calls = process.new_subject()
+  let send =
+    hub(calls, fn(action, _) {
+      case action {
+        "model-calls" -> Ok(#(409, "{\"error\":\"turn_limit_reached\"}"))
+        _ -> Ok(#(200, "{}"))
+      }
+    })
+  assert turn.run(send, claimed(["a", "b"]))
+    == turn.Failed("turn_limit_reached")
+  let assert [asked, failed] = received(calls)
+  assert asked.key == "model-1"
+  assert failed.key == "fail"
+  assert failed.body == "{\"code\":\"turn_limit_reached\"}"
+}
+
 pub fn a_refused_answer_fails_the_turn_test() {
   let calls = process.new_subject()
   let send =

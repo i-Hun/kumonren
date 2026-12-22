@@ -39,6 +39,7 @@ fn command(route: String) -> handler.Command {
     route: route,
     input: input,
     turn_limit_micro: 1_000_000,
+    turn_request_limit: 12,
   )
 }
 
@@ -121,6 +122,7 @@ pub fn each_call_gets_the_exact_values_test() {
         assert request.request_digest == digest
         assert request.price_version == "v1"
         assert request.turn_limit_micro == 1_000_000
+        assert request.turn_request_limit == 12
         Ok(Nil)
       },
       mark_sent: fn(request_id) {
@@ -161,6 +163,7 @@ pub fn reserve_refusals_never_send_test() {
   let refusals = [
     #(ports.BudgetExhausted, handler.BudgetExhausted),
     #(ports.TurnLimitReached, handler.TurnLimitReached),
+    #(ports.TurnRequestsExhausted, handler.TurnRequestsExhausted),
     #(ports.RequestIdReused, handler.RequestIdReused),
     #(ports.AlreadyRequested, handler.AlreadyRequested),
     #(ports.MeterUnavailable, handler.MeterUnavailable),
@@ -180,6 +183,7 @@ pub fn mark_sent_refusals_never_send_test() {
   let refusals = [
     #(ports.BudgetExhausted, handler.BudgetExhausted),
     #(ports.TurnLimitReached, handler.TurnLimitReached),
+    #(ports.TurnRequestsExhausted, handler.TurnRequestsExhausted),
     #(ports.RequestIdReused, handler.RequestIdReused),
     #(ports.AlreadyRequested, handler.AlreadyRequested),
     #(ports.MeterUnavailable, handler.MeterUnavailable),
@@ -238,6 +242,7 @@ pub fn failed_settlement_keeps_the_hold_test() {
     #(ports.MeterUnavailable, "meter unavailable"),
     #(ports.BudgetExhausted, "budget exhausted"),
     #(ports.TurnLimitReached, "turn limit reached"),
+    #(ports.TurnRequestsExhausted, "turn requests exhausted"),
     #(ports.RequestIdReused, "request id reused"),
     #(ports.AlreadyRequested, "already requested"),
   ]

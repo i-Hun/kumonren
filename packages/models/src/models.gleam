@@ -75,6 +75,7 @@ pub type Refusal {
   InvalidInput
   BudgetExhausted
   TurnLimitReached
+  TurnRequestsExhausted
   RequestIdReused
   AlreadyRequested
   MeterUnavailable
@@ -158,6 +159,7 @@ pub fn complete(
   route route: String,
   input input: String,
   turn_limit_micro turn_limit_micro: Int,
+  turn_request_limit turn_request_limit: Int,
 ) -> Result(Completion, Refusal) {
   handler.handle(
     meter,
@@ -171,6 +173,7 @@ pub fn complete(
       route: route,
       input: input,
       turn_limit_micro: turn_limit_micro,
+      turn_request_limit: turn_request_limit,
     ),
   )
   |> result.map(to_completion)
@@ -205,6 +208,7 @@ fn to_refusal(refusal: handler.Refusal) -> Refusal {
     handler.InvalidInput -> InvalidInput
     handler.BudgetExhausted -> BudgetExhausted
     handler.TurnLimitReached -> TurnLimitReached
+    handler.TurnRequestsExhausted -> TurnRequestsExhausted
     handler.RequestIdReused -> RequestIdReused
     handler.AlreadyRequested -> AlreadyRequested
     handler.MeterUnavailable -> MeterUnavailable
