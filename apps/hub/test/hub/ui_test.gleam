@@ -4,6 +4,7 @@ import gleam/option
 import gleam/string
 import hub/router
 import hub/support
+import identity
 import sessions
 import wisp
 import wisp/simulate
@@ -93,8 +94,21 @@ pub fn comparison_test() {
   assert support.text_of(claimed, "turn_id") == turn.turn_id
   let answer =
     "{\"aggregates\":[],\"deltas\":[{\"store\":\"<script>bad</script>\",\"field\":\"sessions\",\"kind\":\"added\",\"citations\":[{\"report\":\"A\",\"pointer\":\"/rows/0/sessions\",\"value\":1}]}]}"
+  let assert Ok(grant) =
+    identity.verify_turn_token(
+      ctx.turn_key,
+      ctx.clock,
+      support.text_of(claimed, "token"),
+      turn.turn_id,
+    )
   let assert Ok(_) =
-    sessions.complete_turn(ctx.turns, turn.turn_id, answer, "<draft>")
+    sessions.complete_turn(
+      ctx.turns,
+      turn.turn_id,
+      grant.claim_number,
+      answer,
+      "<draft>",
+    )
   let page = get(path, user)
   let assert Ok(csp) = response.get_header(page, "content-security-policy")
   assert csp
