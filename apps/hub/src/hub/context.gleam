@@ -1,5 +1,6 @@
 //// What the routes need, and how the hub connects its modules for it.
 
+import audit
 import gleam/bit_array
 import gleam/crypto
 import gleam/list
@@ -38,6 +39,8 @@ pub type Context {
     history: history.HistoryStore,
     /// What a model request may hold: its messages and its tools.
     input_tokens: Int,
+    /// The journal of a turn, read by number.
+    journal: audit.Journal,
     documents: mcp_hub.DocumentStore,
     meter: models.Meter,
     answers: models.Answers,
@@ -47,6 +50,10 @@ pub type Context {
     route: models.Route,
     turn_limit_micro: Int,
     turn_request_limit: Int,
+    /// How often and how long a refused model request may be sent again.
+    retry: models.Policy,
+    /// The clock and the pause of the attempts between sends.
+    timer: models.Timer,
     turn_key: identity.SigningKey,
     clock: identity.Clock,
     turn_seconds: Int,
@@ -75,6 +82,7 @@ pub fn build(
     db:,
     history: history.postgres(db),
     input_tokens: config.input_tokens,
+    journal: audit.postgres(db),
     documents: mcp_hub.postgres(db),
     meter: models.meter(usage.postgres(db)),
     answers: models.postgres(db),
@@ -83,6 +91,8 @@ pub fn build(
     route: config.route,
     turn_limit_micro: config.turn_limit_micro,
     turn_request_limit: config.turn_request_limit,
+    retry: config.retry,
+    timer: models.timer(),
     turn_key: config.turn_key,
     clock: identity.clock(now: unix_seconds),
     turn_seconds: config.turn_seconds,

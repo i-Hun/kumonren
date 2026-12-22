@@ -7,6 +7,7 @@
 import agent_loop/ports
 import agent_loop/run_turn/domain
 import agent_loop/run_turn_support as support
+import agent_loop/tools
 import gleam/dict
 import gleam/list
 import gleam/string
@@ -152,7 +153,7 @@ pub fn every_call_gets_one_result_test() {
     support.run(
       support.Script(
         ..support.base(support.start("go")),
-        reports: fn(_) { [domain.Returned("a", "A")] },
+        reports: fn(_) { [tools.Returned("a", "A")] },
         replies: replies([
           #(1, Ok(support.completion("", calls, domain.ToolUse))),
           #(2, Ok(support.stop("done"))),
@@ -210,7 +211,7 @@ pub fn aborted_report_does_not_fail_the_turn_test() {
     support.run(
       support.Script(
         ..support.base(support.start("go")),
-        reports: fn(_) { [domain.Aborted("r1")] },
+        reports: fn(_) { [tools.Aborted("r1")] },
         replies: replies([
           #(1, Ok(support.completion("", [call], domain.ToolUse))),
           #(2, Ok(support.stop("done"))),

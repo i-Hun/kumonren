@@ -6,6 +6,7 @@
 
 import agent_loop/ports
 import agent_loop/run_turn/domain
+import agent_loop/tools
 import gleam/bit_array
 import gleam/int
 import gleam/json
@@ -35,7 +36,7 @@ pub fn max_output_tokens(
 /// percent for tokenizer drift, and framing per message.
 pub fn estimate_prompt_tokens(
   messages: List(ports.Message),
-  tools: List(domain.Tool),
+  tools: List(tools.Tool),
 ) -> Int {
   let bytes = message_bytes(messages) + tool_bytes(tools)
   let local = bytes / bytes_per_token
@@ -65,7 +66,7 @@ fn call_bytes(calls: List(ports.ToolCall)) -> Int {
   })
 }
 
-fn tool_bytes(tools: List(domain.Tool)) -> Int {
+fn tool_bytes(tools: List(tools.Tool)) -> Int {
   list.fold(tools, 0, fn(total, tool) {
     total
     + text_bytes(tool.name)

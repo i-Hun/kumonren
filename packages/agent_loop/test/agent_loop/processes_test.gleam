@@ -4,9 +4,9 @@
 //// Behaviour of the process adapter: parallel calls, stop, crash.
 
 import agent_loop/ports
-import agent_loop/run_turn/domain
 import agent_loop/run_turn/processes
 import agent_loop/run_turn_support as support
+import agent_loop/tools
 import gleam/erlang/process
 
 pub fn calls_of_a_batch_run_at_the_same_time_test() {
@@ -32,15 +32,15 @@ pub fn calls_of_a_batch_run_at_the_same_time_test() {
         let go = process.new_subject()
         process.send(process.named_subject(meeting), go)
         case process.receive(go, 500) {
-          Ok(Nil) -> domain.Returned(call.id, "met")
-          Error(Nil) -> domain.Errored(call.id, "alone")
+          Ok(Nil) -> tools.Returned(call.id, "met")
+          Error(Nil) -> tools.Errored(call.id, "alone")
         }
       },
       fn() { False },
       10,
     )
   assert execute([support.read_call("a"), support.read_call("b")])
-    == [domain.Returned("a", "met"), domain.Returned("b", "met")]
+    == [tools.Returned("a", "met"), tools.Returned("b", "met")]
 }
 
 pub fn stop_kills_the_unfinished_call_before_its_effect_test() {
@@ -53,13 +53,13 @@ pub fn stop_kills_the_unfinished_call_before_its_effect_test() {
         case call.id {
           "fast" -> {
             process.send(started, Nil)
-            domain.Returned(call.id, "kept")
+            tools.Returned(call.id, "kept")
           }
           _ -> {
             process.sleep(300)
             process.send(effects, Nil)
             finished.set(True)
-            domain.Returned(call.id, "late")
+            tools.Returned(call.id, "late")
           }
         }
       },
@@ -75,7 +75,7 @@ pub fn stop_kills_the_unfinished_call_before_its_effect_test() {
       20,
     )
   assert execute([support.read_call("fast"), support.write_call("slow")])
-    == [domain.Returned("fast", "kept"), domain.Aborted("slow")]
+    == [tools.Returned("fast", "kept"), tools.Aborted("slow")]
   assert process.receive(effects, 500) == Error(Nil)
   assert !finished.get()
 }
@@ -85,7 +85,7 @@ pub fn crashed_call_is_an_error_and_leaves_no_message_test() {
     processes.execute(
       fn(_) {
         process.kill(process.self())
-        domain.Returned("a", "never")
+        tools.Returned("a", "never")
       },
       fn() { False },
       10,
@@ -93,7 +93,7 @@ pub fn crashed_call_is_an_error_and_leaves_no_message_test() {
   let outsider = process.spawn_unlinked(fn() { Nil })
   let monitor = process.monitor(outsider)
   process.sleep(20)
-  let assert [domain.Errored("a", _)] = execute([support.read_call("a")])
+  let assert [tools.Errored("a", _)] = execute([support.read_call("a")])
   let selector =
     process.new_selector()
     |> process.select_specific_monitor(monitor, fn(down) { down })
@@ -110,7 +110,7 @@ pub fn death_of_the_caller_kills_the_call_before_its_effect_test() {
         process.send(started, Nil)
         process.sleep(200)
         process.send(effects, Nil)
-        domain.Returned(call.id, "late")
+        tools.Returned(call.id, "late")
       },
       fn() { False },
       10,
@@ -128,12 +128,12 @@ pub fn stop_before_launch_starts_no_call_test() {
     processes.execute(
       fn(call: ports.ToolCall) {
         process.send(started, Nil)
-        domain.Returned(call.id, "ran")
+        tools.Returned(call.id, "ran")
       },
       fn() { True },
       10,
     )
   assert execute([support.read_call("a"), support.read_call("b")])
-    == [domain.Aborted("a"), domain.Aborted("b")]
+    == [tools.Aborted("a"), tools.Aborted("b")]
   assert process.receive(started, 200) == Error(Nil)
 }

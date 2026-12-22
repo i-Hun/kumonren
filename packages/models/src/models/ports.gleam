@@ -15,13 +15,17 @@ pub type Request {
   )
 }
 
-/// No complete answer came. Whatever the reason, the provider may have counted
-/// the request, so the caller keeps the maximum.
+/// No complete answer came. The kind of failure decides whether the same
+/// request may be sent again; the provider may have counted it, so the caller
+/// keeps the maximum.
 pub type Interrupted {
-  Interrupted(
-    /// A short code, never the body or a header of the reply of the provider.
-    code: String,
-  )
+  Interrupted(failure: domain.Failure)
+}
+
+/// A clock and a pause for the waits between attempts. The handler stays pure:
+/// tests pass a fake that moves the clock instead of sleeping.
+pub type Timer {
+  Timer(now_ms: fn() -> Int, sleep: fn(Int) -> Nil)
 }
 
 pub type Provider {
