@@ -109,8 +109,9 @@ pub fn fresh_agent_second_trial_test() {
 }
 
 /// Every white-listed integer of both frozen reports reaches the reader and
-/// may be cited, the rare `promo_redemptions` and `returns` too.
-pub fn every_white_listed_value_is_read_and_cited_test() {
+/// may be cited, the rare `promo_redemptions` and `returns` too. Nothing else
+/// of the source leaves through the public read.
+pub fn only_white_listed_values_are_read_and_cited_test() {
   use store, _ <- support.with_store
   let turn = support.fresh_turn()
   let pointers =
@@ -121,6 +122,9 @@ pub fn every_white_listed_value_is_read_and_cited_test() {
       let assert Ok(read) = reads(store, turn, document)
       let expected = support.source_pointers(source)
       assert support.source_pointers(read.content) == expected
+      let forbidden = support.forbidden_tokens(source)
+      assert forbidden != []
+      assert support.scan(read.content, forbidden) == []
       let citations =
         list.map(expected, fn(entry) {
           mcp_hub.Citation(document:, pointer: entry.0, value: entry.1)

@@ -103,6 +103,20 @@ pub fn invalid_reports_never_reach_the_store_test() {
   )
 }
 
+pub fn a_body_over_the_limit_never_reaches_the_store_test() {
+  // Valid JSON, so only the size can refuse it.
+  let padded = fn(size: Int) {
+    body <> string.repeat(" ", size - string.code_unit_size(body))
+  }
+  let assert Ok(_) =
+    handler.handle(
+      answering(domain.Inserted),
+      command("atlas-a", padded(262_144)),
+    )
+  assert handler.handle(unreachable(), command("atlas-a", padded(262_145)))
+    == Error(handler.InvalidReport)
+}
+
 pub fn store_errors_stay_typed_test() {
   assert handler.handle(fails(ports.StoreUnavailable), command("atlas-a", body))
     == Error(handler.TryAgain)

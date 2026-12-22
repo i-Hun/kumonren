@@ -3,6 +3,7 @@
 //// Only the white-listed fields leave this module, so a forbidden field of the
 //// source can never reach an answer.
 
+import gleam/bool
 import gleam/dict.{type Dict}
 import gleam/dynamic/decode
 import gleam/int
@@ -10,8 +11,13 @@ import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
 
 pub const value_limit = 1_000_000_000_000_000
+
+/// Bytes. A larger body is refused before parsing, because the VM crashes on a
+/// number of a million digits.
+pub const body_limit = 262_144
 
 /// A report whose only fields are the white-listed ones. Only `parse` builds one.
 pub opaque type Report {
@@ -35,6 +41,7 @@ pub type Row {
 /// Everything outside the white list is dropped here. A white-listed field with
 /// a wrong type refuses the whole document instead of copying or skipping it.
 pub fn parse(body: String) -> Result(Report, Nil) {
+  use <- bool.guard(string.code_unit_size(body) > body_limit, Error(Nil))
   json.parse(from: body, using: report_decoder())
   |> result.replace_error(Nil)
 }
