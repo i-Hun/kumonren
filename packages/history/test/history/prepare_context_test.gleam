@@ -32,7 +32,11 @@ pub fn an_overflow_is_an_outcome_test() {
       reply(["a"]),
       step,
     ])
-  let assert Ok(Summarize(..)) = handler.handle(holding(events), command)
+  let assert Ok(Summarize(..)) =
+    handler.handle(
+      holding(events),
+      Command(turn_id: "turn", limits: Limits(3000, 1000)),
+    )
 }
 
 pub fn a_reply_without_its_results_is_not_sent_test() {

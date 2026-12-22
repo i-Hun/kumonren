@@ -168,7 +168,7 @@ pub fn the_copy_shrinks_and_the_history_stays_test() {
     history.prepare_context(
       store,
       turn_id:,
-      input_tokens: 700,
+      input_tokens: 1500,
       result_bytes: 300,
     )
   }
@@ -186,7 +186,7 @@ pub fn the_copy_shrinks_and_the_history_stays_test() {
   let assert Ok(Ready(messages: [User("task"), User(summary), ..rest], tokens:)) =
     prepare(restored)
   assert summary == "Summary of the earlier work:\nread four times"
-  assert tokens <= 700
+  assert tokens <= 1500
   let assert Ok(ToolResult("a", short)) = list.last(rest)
   assert string.length(short) < string.length(content)
   assert history.read_result(

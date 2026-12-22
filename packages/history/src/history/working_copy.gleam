@@ -25,7 +25,12 @@ pub type WorkingCopy {
   )
 }
 
-/// `result_bytes` bounds every tool result, edited or not.
+/// The message that carries a summary. The prefix tells the model what it is.
+pub const summary_prefix = "Summary of the earlier work:\n"
+
+/// A tool result longer than `result_bytes` is shortened, edited or not. The
+/// notice that says so and an edit add a few bytes of their own, and neither
+/// makes a result longer than it was.
 pub fn project(events: List(Recorded), result_bytes: Int) -> WorkingCopy {
   let edits = list.filter_map(events, edit)
   let #(opening, later) = list.split_while(events, is_opening)
@@ -33,7 +38,7 @@ pub fn project(events: List(Recorded), result_bytes: Int) -> WorkingCopy {
     list.fold(events, #(0, []), fn(found, recorded) {
       case recorded.event {
         Compacted(Summarized(through:, summary:)) -> #(through, [
-          Line(through, User("Summary of the earlier work:\n" <> summary)),
+          Line(through, User(summary_prefix <> summary)),
         ])
         Said(_) | Compacted(_) -> found
       }
@@ -101,9 +106,12 @@ fn edited(
     ResultShortened(bytes:, ..) ->
       shortened(sequence, content, int.min(bytes, result_bytes))
     ResultRetold(text:, ..) ->
-      notice(sequence, "retold")
-      <> "\n"
-      <> shortened(sequence, text, result_bytes)
+      smaller(
+        notice(sequence, "retold")
+          <> "\n"
+          <> shortened(sequence, text, result_bytes),
+        content,
+      )
     // Not an edit of one result.
     Summarized(..) -> shortened(sequence, content, result_bytes)
   }

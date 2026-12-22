@@ -64,9 +64,15 @@ pub type Receipt {
 pub type Context {
   /// Send these messages.
   Ready(messages: List(Message), tokens: Int)
-  /// Let a model summarise `source` within `summary_tokens`, record it as
+  /// Let a model summarise `source` within `summary_tokens` output tokens.
+  /// Record the text, at most `summary_bytes` of its bytes, as
   /// `Summarized(through, ..)`, then prepare the context again.
-  Summarize(through: Int, source: List(Message), summary_tokens: Int)
+  Summarize(
+    through: Int,
+    source: List(Message),
+    summary_tokens: Int,
+    summary_bytes: Int,
+  )
   /// What must stay is larger than the limit. Send nothing.
   TooLarge(tokens: Int, limit: Int)
 }
@@ -143,7 +149,8 @@ pub fn read_history(
 }
 
 /// `input_tokens` is what the model accepts, without the tools and the room
-/// for its answer. A tool result longer than `result_bytes` is shortened.
+/// for its answer. A tool result longer than `result_bytes` is shortened in
+/// the working copy; the notice around the excerpt takes a few more bytes.
 pub fn prepare_context(
   store: HistoryStore,
   turn_id turn_id: String,
@@ -154,8 +161,13 @@ pub fn prepare_context(
   case prepare.handle(store, prepare.Command(turn_id:, limits:)) {
     Ok(planner.Fits(messages:, tokens:)) ->
       Ok(Ready(list.map(messages, to_message), tokens))
-    Ok(planner.Summarize(through:, source:, summary_tokens:)) ->
-      Ok(Summarize(through, list.map(source, to_message), summary_tokens))
+    Ok(planner.Summarize(through:, source:, summary_tokens:, summary_bytes:)) ->
+      Ok(Summarize(
+        through,
+        list.map(source, to_message),
+        summary_tokens,
+        summary_bytes,
+      ))
     Ok(planner.TooLarge(tokens:, limit:)) -> Ok(TooLarge(tokens, limit))
     Error(prepare.Rejected(invalid)) -> Error(rejected(invalid))
     Error(prepare.CallsOpen) -> Error(CallsOpen)

@@ -1,8 +1,8 @@
 import gleam/list
 import gleam/string
 import history/domain.{
-  Compacted, ModelReply, ResultRemoved, ResultRetold, ResultShortened, Said,
-  Summarized, System, ToolCall, ToolResult, User,
+  Compacted, ModelReply, Recorded, ResultRemoved, ResultRetold, ResultShortened,
+  Said, Summarized, System, ToolCall, ToolResult, User,
 }
 import history/excerpt
 import history/support.{numbered, reply}
@@ -87,6 +87,32 @@ pub fn the_model_edits_one_result_test() {
 pub fn an_edit_never_makes_a_result_longer_test() {
   assert result_after([ResultRemoved(3)], "ok") == "ok"
   assert result_after([ResultShortened(3, 1)], "ok!") == "ok!"
+  assert result_after([ResultRetold(3, "ok")], "ok") == "ok"
+}
+
+/// Whatever the edits and the shortening, a result in the copy is never
+/// longer than the one stored in the history.
+pub fn a_result_in_the_copy_is_never_longer_than_stored_test() {
+  use #(events, result_bytes) <- qcheck.given(qcheck.tuple2(
+    support.histories(),
+    qcheck.bounded_int(1, 500),
+  ))
+  let copy = working_copy.project(events, result_bytes)
+  list.each(list.append(copy.opening, copy.rest), fn(line) {
+    case line.message {
+      ToolResult(_, content) -> {
+        case
+          list.find(events, fn(recorded) { recorded.sequence == line.sequence })
+        {
+          Ok(Recorded(event: Said(ToolResult(_, original)), ..)) -> {
+            assert excerpt.size(content) <= excerpt.size(original)
+          }
+          _ -> Nil
+        }
+      }
+      System(_) | User(_) | ModelReply(..) -> Nil
+    }
+  })
 }
 
 pub fn an_excerpt_never_splits_a_character_test() {

@@ -37,8 +37,10 @@ pub type Checkpoint {
   /// `through`.
   Summarized(through: Int, summary: String)
   ResultRemoved(result: Int)
-  /// Only the beginning and the end stay, together at most `bytes`.
+  /// Only the beginning and the end stay, together at most `bytes`; the
+  /// notice that says what was left out is added to them.
   ResultShortened(result: Int, bytes: Int)
+  /// The result is replaced by this text, and a notice says so.
   ResultRetold(result: Int, text: String)
 }
 

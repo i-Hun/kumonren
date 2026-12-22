@@ -9,7 +9,8 @@ pub type StoreError {
   StoreUnavailable
   /// A defect. Sending again will not help.
   StoreDefect(detail: String)
-  /// The transaction refused the event. The decision is final.
+  /// The transaction refused the event in the state of the turn it saw. A
+  /// later try may pass once that state changes.
   StoreRefused(domain.Refusal)
 }
 
