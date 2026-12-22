@@ -106,7 +106,7 @@ pub fn a_turn_over_its_limit_ends_with_the_code_of_the_hub_test() {
         _ -> Ok(#(200, "{}"))
       }
     })
-  assert turn.run(send, claimed(["a", "b"]))
+  assert turn.run(send, claimed(["a", "b"]), 0)
     == turn.Failed("turn_limit_reached")
   let assert [asked, failed] = received(calls)
   assert asked.key == "model-1"
@@ -256,7 +256,8 @@ pub fn an_already_requested_model_call_gives_up_at_the_timeout_test() {
         _ -> Ok(#(200, "{}"))
       }
     })
-  assert turn.run(send, claimed(["a", "b"]), 0) == turn.Failed("model_denied")
+  assert turn.run(send, claimed(["a", "b"]), 0)
+    == turn.Failed("already_requested")
   let made = received(calls)
   let model_calls =
     list.filter(made, fn(call) { string.ends_with(call.path, "/model-calls") })
@@ -278,7 +279,7 @@ pub fn only_already_requested_repeats_a_model_call_test() {
         _ -> Ok(#(200, "{}"))
       }
     })
-  assert turn.run(send, claimed(["a", "b"]), 0) == turn.Failed("model_denied")
+  assert turn.run(send, claimed(["a", "b"]), 0) == turn.Failed("claim_lost")
   assert keys(received(calls)) == ["model-1", "fail"]
 
   let calls = process.new_subject()
@@ -289,7 +290,8 @@ pub fn only_already_requested_repeats_a_model_call_test() {
         _ -> Ok(#(200, "{}"))
       }
     })
-  assert turn.run(send, claimed(["a", "b"]), 0) == turn.Failed("model_denied")
+  assert turn.run(send, claimed(["a", "b"]), 0)
+    == turn.Failed("budget_exhausted")
   assert keys(received(calls)) == ["model-1", "fail"]
 }
 

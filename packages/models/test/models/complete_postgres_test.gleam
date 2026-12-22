@@ -340,6 +340,7 @@ pub fn an_answer_saved_before_settlement_is_settled_at_the_replay_test() {
       price_version: "v1",
       maximum_micro: maximum(route),
       turn_limit_micro: turn_limit_micro,
+      turn_request_limit: turn_request_limit,
     )
     == Ok(usage.Done)
   assert usage.mark_sent(store, request_id: id) == Ok(Nil)
@@ -607,6 +608,7 @@ pub fn a_turn_without_requests_left_sends_nothing_test() {
   use db <- with_db
   let store = usage.postgres(db)
   let meter = models.meter(store)
+  let answers = models.postgres(db)
   let route = allowed_route()
   let account = fresh("a")
   let turn = fresh("t")
@@ -619,11 +621,12 @@ pub fn a_turn_without_requests_left_sends_nothing_test() {
     == Ok(Nil)
   let inbox: Subject(String) = process.new_subject()
   let interrupted = scripted(inbox, Error(models.Interrupted(code: "timeout")))
-  assert complete(meter, interrupted, route, fresh("r"), account, turn)
+  assert complete(meter, answers, interrupted, route, fresh("r"), account, turn)
     == Error(models.OutcomeUnknown(code: "timeout"))
   let provider = scripted(inbox, Ok(answer()))
-  let assert Ok(_) = complete(meter, provider, route, fresh("r"), account, turn)
-  assert complete(meter, provider, route, fresh("r"), account, turn)
+  let assert Ok(_) =
+    complete(meter, answers, provider, route, fresh("r"), account, turn)
+  assert complete(meter, answers, provider, route, fresh("r"), account, turn)
     == Error(models.TurnRequestsExhausted)
   assert calls(inbox) == ["send", "send"]
 }
