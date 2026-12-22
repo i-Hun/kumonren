@@ -362,7 +362,7 @@ pub type SandboxOutput =
 pub type SandboxFailure =
   sandbox.Failure
 
-pub const unknown_outcome_text = turn.unknown_outcome_text
+pub const sandbox_outcome_unknown = turn.uncertain
 
 pub fn sandbox_tools() -> List(TurnTool) {
   sandbox_handler.tools()

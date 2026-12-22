@@ -83,11 +83,9 @@ fn unfinished(entries: List(TurnEntry)) -> List(String) {
           #(list.append(ours, asked), open)
         },
         tool_result: fn(call_id, content) {
-          case content {
-            "no answer from the sandbox: the call may have run, check before you repeat it" ->
-              state
-            _ if content == agent_loop.unknown_outcome_text -> state
-            _ -> ended(call_id)
+          case agent_loop.sandbox_outcome_unknown(content) {
+            True -> state
+            False -> ended(call_id)
           }
         },
       ),

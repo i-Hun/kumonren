@@ -21,7 +21,15 @@ pub fn stop_after_a_known_result_and_restart_test() {
   assert !stops_after_restart(fake_sandbox.printed("done"))
 }
 
+pub fn stop_after_tool_crash_and_engine_restart_test() {
+  assert recover(Hang, True)
+}
+
 fn stops_after_restart(answer: fake_sandbox.Answer) -> Bool {
+  recover(answer, False)
+}
+
+fn recover(answer: fake_sandbox.Answer, crash: Bool) -> Bool {
   let seen = process.new_subject()
   let recorded = process.new_subject()
   let fake =
@@ -40,14 +48,23 @@ fn stops_after_restart(answer: fake_sandbox.Answer) -> Bool {
       },
       renew: fn() { renewed },
     )
-  let start = fn() { process.spawn_unlinked(fn() { run(kept, fake.launcher) }) }
-  case answer {
-    Hang -> {
+  let port = case crash {
+    False -> fake.launcher
+    True ->
+      launcher.Launcher(..fake.launcher, run: fn(command, seconds) {
+        process.spawn_unlinked(fn() { fake.launcher.run(command, seconds) })
+        wait_for(fake, 1)
+        panic as "tool died after dispatch"
+      })
+  }
+  let start = fn() { process.spawn_unlinked(fn() { run(kept, port) }) }
+  case answer, crash {
+    Hang, False -> {
       let first = start()
       wait_for(fake, 1)
       process.kill(first)
     }
-    Now(_) -> Nil
+    _, _ -> Nil
   }
   let engine = start()
   let assert Ok(Nil) = process.receive(recorded, 5000)
@@ -59,5 +76,5 @@ fn stops_after_restart(answer: fake_sandbox.Answer) -> Bool {
     }
   }
   assert run(stopping, fake.launcher) == turn.Stopped
-  list.contains(received(seen), "stop")
+  list.contains(received(seen), "stop") && fake.hanging() == 0
 }

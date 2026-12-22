@@ -56,8 +56,7 @@ fn fitting(command: String) -> Result(String, String) {
 
 fn failure(failure: sandbox.Failure) -> String {
   case failure {
-    sandbox.Unavailable ->
-      "no answer from the sandbox: the call may have run, check before you repeat it"
+    sandbox.Unavailable -> tools.sandbox_unavailable_text
     sandbox.NotRunning -> "the sandbox is not running: the call did not run"
     sandbox.Refused(detail:) -> "the sandbox refused: " <> detail
   }
