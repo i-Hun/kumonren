@@ -7,8 +7,9 @@ output="$(mktemp)"
 trap 'rm -f "$output"' EXIT
 
 # A program left in the background keeps the pipe open, so nobody waits for the
-# end of the pipe. A program that prints without end stops when `head` is full.
-exec 3> >(stdbuf -o0 head -c "$bytes" > "$output")
+# end of the pipe, and the reader must not hold the output of this script. A
+# program that prints without end stops when `head` is full.
+exec 3> >(exec stdbuf -o0 head -c "$bytes" > "$output" 2>/dev/null)
 reader=$!
 SECONDS=0
 timeout --kill-after=2 "$seconds" bash -c "$command" </dev/null >&3 2>&1 3>&-

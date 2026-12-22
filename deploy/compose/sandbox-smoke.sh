@@ -32,6 +32,9 @@ expect "running" '{"state":"running"} 200' "$(api GET "$one")"
 expect "output and exit code" '{"exit_code":3,"timed_out":false,"cut":false,"output":"привет\nerr\n"} 200' \
   "$(run "$one" 10 'echo привет; echo err >&2; exit 3')"
 expect "a hanging command" 'true' "$(run "$one" 2 'sleep 60' | sed 's/ 200$//' | jq .timed_out)"
+SECONDS=0
+expect "a program left behind" started "$(out 'sleep 25 & echo started')"
+[ "$SECONDS" -lt 10 ] || { echo "a program left behind holds the answer" >&2; exit 1; }
 expect "endless output" 'true 200000' "$(run "$one" 20 yes | sed 's/ 200$//' | jq -r '"\(.cut) \(.output | length)"')"
 
 expect "an ordinary user" 10001 "$(out 'id -u')"
