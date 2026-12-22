@@ -22,6 +22,7 @@ migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
 deploy/helm/         the chart for Kubernetes
 deploy/kind/         the chart in a throwaway cluster
+test/scenarios/      end-to-end scenarios in Compose
 scripts/             migrations and code checks
 ```
 
@@ -70,7 +71,7 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 | A slice has a test | A sample without a test is not a sample |
 | Files up to 400 lines, documents up to their word limit, a new document gets one | Both people and agents can read them |
 
-CI also runs `gleam format --check`, a build with warnings as errors, all tests on a real PostgreSQL and `squirrel check`. It finds the projects and their SQL by itself, a new package needs no change there. It then starts Compose and sends a message.
+CI also runs `gleam format --check`, a build with warnings as errors, all tests on a real PostgreSQL and `squirrel check`. It finds the projects and their SQL by itself, a new package needs no change there. It then starts Compose, sends a message and runs the scenarios.
 
 The one allowed `panic` is in the `main` of an application, when it cannot start.
 
