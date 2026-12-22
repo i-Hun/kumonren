@@ -15,6 +15,11 @@
 # The chart never takes a secret as a value: Helm would keep it in its history.
 secret: kumoren
 
+# Where the hub, engine, migrate and launcher pods run. Empty: the scheduler of
+# the cluster decides. Sandboxes have their own under launcher.sandbox.
+nodeSelector: {}
+tolerations: []
+
 # Built by deploy/app.Dockerfile, deploy/migrate.Dockerfile and
 # deploy/sandbox.Dockerfile of the same commit.
 images:
