@@ -25,13 +25,17 @@ The same in Kubernetes, in a throwaway cluster on your computer. You also need k
 ./deploy/kind/smoke.sh      # checks the hub and the sandboxes
 ```
 
-For a real cluster, make the Secret that [values.yaml](deploy/helm/kumoren/values.yaml) describes and install a release:
+For a real cluster you need PostgreSQL 18. Make the namespace and in it the Secret that [values.yaml](deploy/helm/kumoren/values.yaml) describes, then install a release with two reports to compare, in the format of [these examples](deploy/compose/reports):
 
 ```sh
-helm install kumoren oci://ghcr.io/i-hun/charts/kumoren --version 0.1.0 --namespace kumoren
+kubectl --namespace kumoren create configmap reports --from-file=a.json --from-file=b.json
+helm install kumoren oci://ghcr.io/i-hun/charts/kumoren --version 0.1.0 --namespace kumoren \
+  --set hub.reportsConfigMap=reports
 ```
 
 A turn needs `hub.reportsConfigMap` or `launcher.enabled`: with neither, every turn fails.
+
+GitHub makes a new package private. After the first release, the owner makes the chart and the five image packages public, or the cluster needs registry credentials.
 
 Every tag `v*.*.*` publishes this chart and its images, `ghcr.io/i-hun/kumoren-{hub,engine,launcher,migrate,sandbox}`, for linux/amd64. For `launcher.enabled`, use a dedicated namespace, install the administrator policy first and [check admission before use](deploy/dev.example.yaml). They need a network plugin that enforces NetworkPolicy, and only the cluster can limit their processes, with `podPidsLimit` of the kubelet.
 
