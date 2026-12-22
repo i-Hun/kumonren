@@ -45,7 +45,7 @@ provider_calls() {
     http://127.0.0.1:8080/__admin/requests/count \
     -H 'content-type: application/json' \
     -d '{"method":"POST","urlPath":"/v1/chat/completions"}' |
-    sed -n 's/.*"count":\([0-9][0-9]*\).*/\1/p')"
+    sed -n 's/.*"count"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')"
   case "$count" in
     '' | *[!0-9]*) fail "no count of provider calls" ;;
   esac
