@@ -11,6 +11,7 @@ fn store(
   ports.TurnStore(
     open: fn(_) { Error(ports.StoreDefect("unused")) },
     claim: fn(_) { Error(ports.StoreDefect("unused")) },
+    renew: fn(_) { Error(ports.StoreDefect("unused")) },
     complete: complete,
     fail: fn(_) { Error(ports.StoreDefect("unused")) },
     read: fn(_) { Error(ports.StoreDefect("unused")) },
@@ -22,7 +23,12 @@ fn unreachable() -> ports.TurnStore {
 }
 
 const command =
-  handler.Command(turn_id: "turn-1", answer: "the answer", private_draft: "")
+  handler.Command(
+    turn_id: "turn-1",
+    claim_number: 7,
+    answer: "the answer",
+    private_draft: "",
+  )
 
 fn refused(command) -> domain.Invalid {
   let assert Error(handler.Rejected(invalid)) =
@@ -32,7 +38,7 @@ fn refused(command) -> domain.Invalid {
 
 pub fn the_answer_is_completed_test() {
   let seen = fn(request) {
-    let assert #(_, "the answer", "") = domain.complete_parts(request)
+    let assert #("turn-1", 7, "the answer", "") = domain.complete_parts(request)
     Ok(domain.Completed)
   }
   assert handler.handle(store(seen), command) == Ok(domain.Completed)
@@ -47,6 +53,8 @@ pub fn refusals_are_typed_test() {
   let refusing = fn(refusal) { fn(_) { Error(ports.StoreRefused(refusal)) } }
   assert handler.handle(store(refusing(domain.NotClaimed)), command)
     == Error(handler.NotClaimed)
+  assert handler.handle(store(refusing(domain.ClaimLost)), command)
+    == Error(handler.ClaimLost)
   assert handler.handle(store(refusing(domain.TurnFinished)), command)
     == Error(handler.TurnFinished)
   assert handler.handle(store(refusing(domain.UnknownTurn)), command)
@@ -64,6 +72,8 @@ pub fn store_errors_stay_typed_test() {
 pub fn invalid_input_never_reaches_the_store_test() {
   assert refused(handler.Command(..command, turn_id: ""))
     == domain.InvalidTurnId
+  assert refused(handler.Command(..command, claim_number: 0))
+    == domain.InvalidClaimNumber
   assert refused(handler.Command(..command, answer: "")) == domain.EmptyAnswer
   assert refused(handler.Command(..command, answer: "  \n "))
     == domain.EmptyAnswer

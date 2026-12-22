@@ -1,11 +1,11 @@
-//// Slice: an engine claims the oldest waiting turn.
+//// Slice: an engine claims the oldest turn that no engine holds.
 
 import gleam/result
 import sessions/domain
 import sessions/ports.{type StoreError, type TurnStore}
 
 pub type Command {
-  Command(claim_key: String)
+  Command(claim_key: String, lease_seconds: Int)
 }
 
 pub type Refusal {
@@ -20,7 +20,8 @@ pub fn handle(
   command: Command,
 ) -> Result(domain.Claimed, Refusal) {
   use request <- result.try(
-    domain.claim(command.claim_key) |> result.map_error(Rejected),
+    domain.claim(command.claim_key, command.lease_seconds)
+    |> result.map_error(Rejected),
   )
   store.claim(request) |> result.map_error(store_refusal)
 }

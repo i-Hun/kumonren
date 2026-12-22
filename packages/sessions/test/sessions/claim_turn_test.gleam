@@ -10,6 +10,7 @@ fn store(
   ports.TurnStore(
     open: fn(_) { Error(ports.StoreDefect("unused")) },
     claim: claim,
+    renew: fn(_) { Error(ports.StoreDefect("unused")) },
     complete: fn(_) { Error(ports.StoreDefect("unused")) },
     fail: fn(_) { Error(ports.StoreDefect("unused")) },
     read: fn(_) { Error(ports.StoreDefect("unused")) },
@@ -20,7 +21,7 @@ fn unreachable() -> ports.TurnStore {
   store(fn(_) { Error(ports.StoreDefect("the store must not be called")) })
 }
 
-const command = handler.Command(claim_key: "worker-1")
+const command = handler.Command(claim_key: "worker-1", lease_seconds: 60)
 
 fn refused(command) -> domain.Invalid {
   let assert Error(handler.Rejected(invalid)) =
@@ -29,11 +30,22 @@ fn refused(command) -> domain.Invalid {
 }
 
 pub fn the_waiting_turn_is_claimed_with_its_question_test() {
-  let seen = fn(_) {
-    Ok(domain.Claimed(turn_id: "t-1", session_id: "s-1", question: "why?"))
+  let seen = fn(request) {
+    let assert #("worker-1", 60) = domain.claim_parts(request)
+    Ok(domain.Claimed(
+      turn_id: "t-1",
+      session_id: "s-1",
+      question: "why?",
+      claim_number: 1,
+    ))
   }
   assert handler.handle(store(seen), command)
-    == Ok(domain.Claimed(turn_id: "t-1", session_id: "s-1", question: "why?"))
+    == Ok(domain.Claimed(
+      turn_id: "t-1",
+      session_id: "s-1",
+      question: "why?",
+      claim_number: 1,
+    ))
 }
 
 pub fn nothing_to_claim_is_an_answer_test() {
@@ -61,8 +73,16 @@ pub fn store_errors_stay_typed_test() {
 }
 
 pub fn invalid_input_never_reaches_the_store_test() {
-  assert refused(handler.Command(claim_key: "")) == domain.InvalidClaimKey
-  assert refused(handler.Command(claim_key: "a b")) == domain.InvalidClaimKey
-  assert refused(handler.Command(claim_key: "ж")) == domain.InvalidClaimKey
-  assert refused(handler.Command(claim_key: "a\nb")) == domain.InvalidClaimKey
+  assert refused(handler.Command(..command, claim_key: ""))
+    == domain.InvalidClaimKey
+  assert refused(handler.Command(..command, claim_key: "a b"))
+    == domain.InvalidClaimKey
+  assert refused(handler.Command(..command, claim_key: "ж"))
+    == domain.InvalidClaimKey
+  assert refused(handler.Command(..command, claim_key: "a\nb"))
+    == domain.InvalidClaimKey
+  assert refused(handler.Command(..command, lease_seconds: 0))
+    == domain.InvalidLease
+  assert refused(handler.Command(..command, lease_seconds: 3601))
+    == domain.InvalidLease
 }

@@ -5,12 +5,18 @@ import sessions/domain
 import sessions/ports.{type StoreError, type TurnStore}
 
 pub type Command {
-  Command(turn_id: String, answer: String, private_draft: String)
+  Command(
+    turn_id: String,
+    claim_number: Int,
+    answer: String,
+    private_draft: String,
+  )
 }
 
 pub type Refusal {
   Rejected(domain.Invalid)
   NotClaimed
+  ClaimLost
   TurnFinished
   UnknownTurn
   TryAgain
@@ -22,7 +28,12 @@ pub fn handle(
   command: Command,
 ) -> Result(domain.Completed, Refusal) {
   use request <- result.try(
-    domain.complete(command.turn_id, command.answer, command.private_draft)
+    domain.complete(
+      command.turn_id,
+      command.claim_number,
+      command.answer,
+      command.private_draft,
+    )
     |> result.map_error(Rejected),
   )
   store.complete(request) |> result.map_error(store_refusal)
@@ -33,6 +44,7 @@ fn store_refusal(error: StoreError) -> Refusal {
     ports.StoreUnavailable -> TryAgain
     ports.StoreDefect(detail:) -> StoreDefect(detail)
     ports.StoreRefused(domain.NotClaimed) -> NotClaimed
+    ports.StoreRefused(domain.ClaimLost) -> ClaimLost
     ports.StoreRefused(domain.TurnFinished) -> TurnFinished
     ports.StoreRefused(domain.UnknownTurn) -> UnknownTurn
     ports.StoreRefused(_) -> StoreDefect("unexpected refusal")

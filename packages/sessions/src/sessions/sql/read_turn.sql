@@ -1,0 +1,19 @@
+-- Every fact of a turn whose row lock the caller holds. It is a statement of
+-- its own: a statement that waits for the lock may read the clock and the
+-- answer before the wait.
+select
+  t.turn_id,
+  t.session_id,
+  t.state,
+  t.claim_key,
+  t.claim_number,
+  coalesce(t.lease_expires_at > clock_timestamp(), false) as lease_live,
+  t.failure_code,
+  m.body as question,
+  a.body as answer,
+  a.private_draft
+from sessions.turn t
+join sessions.message m
+  on m.session_id = t.session_id and m.sequence = t.message_sequence
+left join sessions.answer a on a.turn_id = t.turn_id
+where t.turn_id = $1;

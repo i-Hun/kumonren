@@ -42,6 +42,7 @@ pub fn handle(request: Request, context: Context) -> Response {
       case action {
         "model-calls" -> engine_api.model_call(request, context, turn_id)
         "tool-calls" -> engine_api.tool_call(request, context, turn_id)
+        "renew" -> engine_api.renew(request, context, turn_id)
         "finish" -> engine_api.finish(request, context, turn_id)
         "fail" -> engine_api.fail(request, context, turn_id)
         _ -> wisp.not_found()

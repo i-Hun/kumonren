@@ -20,6 +20,8 @@ pub type Config {
     /// Signs the token of one turn.
     turn_key: identity.SigningKey,
     turn_seconds: Int,
+    /// How long a claimed turn stays with an engine that is silent.
+    claim_seconds: Int,
     /// The one allowed model and its price.
     model: String,
     route: models.Route,
@@ -43,6 +45,13 @@ const token_minimum = 32
 
 /// The longest lifetime that `identity` issues.
 const turn_seconds_maximum = 900
+
+const claim_seconds_default = 60
+
+/// A renewal comes every third of it, and that takes at least a second.
+const claim_seconds_minimum = 3
+
+const claim_seconds_maximum = 900
 
 /// The engine waits longer than this for the answer of the hub.
 const model_seconds_maximum = 600
@@ -73,7 +82,20 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     identity.signing_key(secret)
     |> result.replace_error(Invalid("KUMOREN_TURN_KEY")),
   )
-  use turn_seconds <- result.try(turn_seconds(get))
+  use turn_seconds <- result.try(seconds(
+    get,
+    "KUMOREN_TURN_SECONDS",
+    default: turn_seconds_maximum,
+    from: 1,
+    to: turn_seconds_maximum,
+  ))
+  use claim_seconds <- result.try(seconds(
+    get,
+    "KUMOREN_CLAIM_SECONDS",
+    default: claim_seconds_default,
+    from: claim_seconds_minimum,
+    to: claim_seconds_maximum,
+  ))
   use model <- result.try(required(get, "KUMOREN_MODEL"))
   use route <- result.try(route(get, model))
   use provider <- result.try(
@@ -93,6 +115,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     engine_token:,
     turn_key:,
     turn_seconds:,
+    claim_seconds:,
     model:,
     route:,
     provider:,
@@ -124,14 +147,20 @@ fn positive(get: Get, name: String) -> Result(Int, ConfigError) {
   }
 }
 
-fn turn_seconds(get: Get) -> Result(Int, ConfigError) {
-  case get("KUMOREN_TURN_SECONDS") {
-    Error(Nil) -> Ok(turn_seconds_maximum)
+fn seconds(
+  get: Get,
+  name: String,
+  default default: Int,
+  from minimum: Int,
+  to maximum: Int,
+) -> Result(Int, ConfigError) {
+  case get(name) {
+    Error(Nil) -> Ok(default)
     Ok(_) -> {
-      use seconds <- result.try(positive(get, "KUMOREN_TURN_SECONDS"))
-      case seconds <= turn_seconds_maximum {
+      use seconds <- result.try(positive(get, name))
+      case seconds >= minimum && seconds <= maximum {
         True -> Ok(seconds)
-        False -> Error(Invalid("KUMOREN_TURN_SECONDS"))
+        False -> Error(Invalid(name))
       }
     }
   }

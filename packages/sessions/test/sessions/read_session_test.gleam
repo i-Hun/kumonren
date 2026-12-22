@@ -11,6 +11,7 @@ fn store(
   ports.TurnStore(
     open: fn(_) { Error(ports.StoreDefect("unused")) },
     claim: fn(_) { Error(ports.StoreDefect("unused")) },
+    renew: fn(_) { Error(ports.StoreDefect("unused")) },
     complete: fn(_) { Error(ports.StoreDefect("unused")) },
     fail: fn(_) { Error(ports.StoreDefect("unused")) },
     read: read,

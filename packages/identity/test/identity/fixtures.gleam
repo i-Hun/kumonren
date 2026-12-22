@@ -24,6 +24,7 @@ pub fn grant() -> identity.Grant {
   identity.Grant(
     turn_id: "turn-1",
     session_id: "session-1",
+    claim_number: 3,
     agent: "agent-1",
     model: "model-1",
     tools: ["atlas.read"],

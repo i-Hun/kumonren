@@ -5,6 +5,7 @@ import audit
 import gleam/option.{None, Some}
 import gleam/result
 import pog
+import sessions/decisions
 import sessions/domain
 import sessions/open_turn/sql
 import sessions/ports.{type StoreError, StoreRefused}
@@ -61,8 +62,8 @@ fn open_turn(
     [row] -> Some(#(row.session_id, row.message_sequence))
     _ -> None
   }
-  case domain.decide_open(same_message_id, same_turn_place) {
-    domain.OpenWrite -> {
+  case decisions.decide_open(same_message_id, same_turn_place) {
+    decisions.OpenWrite -> {
       use _ <- result.try(store.query_or(
         sql.insert_turn(tx, turn_id, session_id, sequence),
         "turn_pkey",
@@ -76,7 +77,7 @@ fn open_turn(
       )
       Ok(domain.Opened(turn_id))
     }
-    domain.OpenReplay(turn_id) -> Ok(domain.AlreadyOpen(turn_id))
-    domain.OpenRefuse(refusal) -> Error(StoreRefused(refusal))
+    decisions.OpenReplay(turn_id) -> Ok(domain.AlreadyOpen(turn_id))
+    decisions.OpenRefuse(refusal) -> Error(StoreRefused(refusal))
   }
 }
