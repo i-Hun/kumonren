@@ -6,7 +6,7 @@ One repository, one language, many small modules.
 apps/hub/            composition root: HTTP, configuration, supervision
 apps/launcher/       starts sandboxes and runs commands in them
 packages/storage/    connection pool, transactions, typed database failures
-packages/sessions/   sessions and their messages
+packages/sessions/   sessions, their messages and turns
 packages/audit/      append-only events of a turn
 packages/agent_loop/ the agent loop: asks the model, reads reports, checks the answer
 packages/identity/   the short-lived token of a turn

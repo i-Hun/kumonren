@@ -6,6 +6,7 @@ import pog
 import sessions/accept_message/sql
 import sessions/domain.{type Message, type Stored, Added, AlreadyThere}
 import sessions/ports.{type MessageStore, type StoreError, MessageStore}
+import sessions/store
 import storage
 
 pub fn store(db: pog.Connection) -> MessageStore {
@@ -17,17 +18,19 @@ pub fn store(db: pog.Connection) -> MessageStore {
 fn append(db: pog.Connection, message: Message) -> Result(Stored, StoreError) {
   let session_id = domain.session_id(message)
   let request_key = domain.request_key(message)
-  use tx <- storage.transaction(db, on_failure: store_error)
+  use tx <- storage.transaction(db, on_failure: store.store_error)
   use last_sequence <- result.try(
-    one(sql.lock_session(tx, session_id), fn(row) { row.last_sequence }),
+    store.one(sql.lock_session(tx, session_id), fn(row) { row.last_sequence }),
   )
-  use found <- result.try(query(sql.find_message(tx, session_id, request_key)))
+  use found <- result.try(
+    store.query(sql.find_message(tx, session_id, request_key)),
+  )
   case found.rows {
     [row, ..] -> Ok(AlreadyThere(sequence: row.sequence, text: row.body))
     [] -> {
       let sequence = last_sequence + 1
       use _ <- result.try(
-        query(sql.insert_message(
+        store.query(sql.insert_message(
           tx,
           session_id,
           sequence,
@@ -35,31 +38,10 @@ fn append(db: pog.Connection, message: Message) -> Result(Stored, StoreError) {
           domain.text(message),
         )),
       )
-      use _ <- result.map(query(sql.advance_session(tx, session_id, sequence)))
+      use _ <- result.map(
+        store.query(sql.advance_session(tx, session_id, sequence)),
+      )
       Added(sequence:)
     }
-  }
-}
-
-fn query(result: Result(value, pog.QueryError)) -> Result(value, StoreError) {
-  result.map_error(result, fn(error) { store_error(storage.failure(error)) })
-}
-
-fn one(
-  result: Result(pog.Returned(row), pog.QueryError),
-  read: fn(row) -> value,
-) -> Result(value, StoreError) {
-  use returned <- result.try(query(result))
-  case returned.rows {
-    [row] -> Ok(read(row))
-    _ -> Error(ports.StoreDefect("expected exactly one row"))
-  }
-}
-
-fn store_error(failure: storage.Failure) -> StoreError {
-  case failure {
-    storage.Unavailable -> ports.StoreUnavailable
-    storage.Constraint(name:) -> ports.StoreDefect("constraint " <> name)
-    storage.Defect(detail:) -> ports.StoreDefect(detail)
   }
 }

@@ -88,10 +88,23 @@ fn refuse(refusal: sessions.Refusal) -> Response {
     sessions.TextTooLong(..) -> problem("text_too_long", 422)
     sessions.RequestKeyReused -> problem("idempotency_key_reused", 409)
     sessions.TryAgain -> problem("try_again", 503)
-    sessions.Failed(detail:) -> {
+    sessions.StoreDefect(detail:) -> {
       wisp.log_error("accept_message: " <> detail)
       problem("internal", 500)
     }
+    // The turn refusals never come from accept_message, but the list is one.
+    sessions.InvalidTurnId
+    | sessions.InvalidClaimKey
+    | sessions.InvalidCode
+    | sessions.InvalidSequence
+    | sessions.EmptyAnswer -> problem("invalid_request", 422)
+    sessions.TurnIdReused
+    | sessions.UnknownMessage
+    | sessions.UnknownTurn
+    | sessions.UnknownSession
+    | sessions.NotClaimed
+    | sessions.TurnFinished
+    | sessions.ClaimFinished -> problem("turn_refused", 409)
   }
 }
 
