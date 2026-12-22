@@ -7,6 +7,7 @@
 import agent_loop/ports
 import agent_loop/run_turn/domain
 import agent_loop/run_turn/handler
+import agent_loop/tools
 import gleam/dict
 import gleam/erlang/process
 import gleam/json
@@ -21,7 +22,7 @@ pub type Script {
     entries: List(domain.Entry),
     replies: dict.Dict(Int, Result(domain.Completion, ports.PortError)),
     fail_record: fn(List(domain.Entry)) -> Bool,
-    reports: fn(List(ports.ToolCall)) -> List(domain.ToolReport),
+    reports: fn(List(ports.ToolCall)) -> List(tools.ToolReport),
     control: fn() -> domain.Control,
     steering: fn() -> List(String),
     follow_up: fn() -> List(String),
@@ -45,19 +46,19 @@ pub fn start(text: String) -> List(domain.Entry) {
   ]
 }
 
-pub fn tools() -> List(domain.Tool) {
+pub fn tools() -> List(tools.Tool) {
   [
-    domain.Tool(
+    tools.Tool(
       name: read_tool,
       description: "Read a file.",
       parameters: json.object([]),
-      mode: domain.Shared,
+      mode: tools.Shared,
     ),
-    domain.Tool(
+    tools.Tool(
       name: write_tool,
       description: "Write a file.",
       parameters: json.object([]),
-      mode: domain.Exclusive,
+      mode: tools.Exclusive,
     ),
   ]
 }
@@ -78,7 +79,7 @@ pub fn base(entries: List(domain.Entry)) -> Script {
     fail_record: fn(_) { False },
     reports: fn(calls) {
       list.map(calls, fn(call) {
-        domain.Returned(call.id, "result:" <> call.name)
+        tools.Returned(call.id, "result:" <> call.name)
       })
     },
     control: fn() { domain.Continue },

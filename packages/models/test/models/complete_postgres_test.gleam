@@ -105,6 +105,21 @@ fn drift_of(db: pog.Connection, account: String) -> List(usage.Drift) {
   list.filter(drift, fn(entry) { entry.account == account })
 }
 
+fn policy() -> models.Policy {
+  let assert Ok(policy) =
+    models.retry_policy(
+      max_attempts: 3,
+      first_pause_ms: 1000,
+      send_ms: 1000,
+      window_ms: 620_000,
+    )
+  policy
+}
+
+fn quiet_timer() -> models.Timer {
+  ports.Timer(now_ms: fn() { 0 }, sleep: fn(_) { Nil })
+}
+
 fn complete(
   meter: models.Meter,
   answers: models.Answers,
@@ -140,6 +155,8 @@ fn complete_input(
     meter,
     answers,
     provider,
+    policy(),
+    quiet_timer(),
     route,
     request_id: request_id,
     turn_id: turn_id,
@@ -217,9 +234,10 @@ pub fn transport_failure_provisional_test() {
     )
     == Ok(Nil)
   let inbox: Subject(String) = process.new_subject()
-  let provider = scripted(inbox, Error(models.Interrupted(code: "timeout")))
+  let provider =
+    scripted(inbox, Error(models.Interrupted(failure: models.Lost("timeout"))))
   assert complete(meter, answers, provider, route, id, account, turn)
-    == Error(models.OutcomeUnknown(code: "timeout"))
+    == Error(models.OutcomeUnknown(code: "timeout", retries: []))
   assert budget_of(db, account, period)
     == Some(usage.Budget(
       limit_micro: limit_micro,
@@ -251,12 +269,15 @@ pub fn answer_with_usage_is_charged_test() {
   let provider = scripted(inbox, Ok(answer()))
   let expected = domain.cost_micro(route, 5, 7)
   assert complete(meter, answers, provider, route, id, account, fresh("t"))
-    == Ok(models.Completion(
-      model: "model-a",
-      output: "hi",
-      billing: models.Charged(cost_micro: expected),
-      save_failure: None,
-    ))
+    == Ok(
+      models.Completion(
+        model: "model-a",
+        output: "hi",
+        billing: models.Charged(cost_micro: expected),
+        save_failure: None,
+        retries: [],
+      ),
+    )
   assert answers.find(id) == Ok(Some(saved_answer(answer())))
   assert budget_of(db, account, period)
     == Some(usage.Budget(
@@ -289,12 +310,15 @@ pub fn a_saved_answer_is_replayed_without_another_send_test() {
   let inbox: Subject(String) = process.new_subject()
   let provider = scripted(inbox, Ok(answer()))
   let completed =
-    Ok(models.Completion(
-      model: "model-a",
-      output: "hi",
-      billing: models.Charged(cost_micro: expected),
-      save_failure: None,
-    ))
+    Ok(
+      models.Completion(
+        model: "model-a",
+        output: "hi",
+        billing: models.Charged(cost_micro: expected),
+        save_failure: None,
+        retries: [],
+      ),
+    )
   assert complete(meter, answers, provider, route, id, account, turn)
     == completed
   assert complete(meter, answers, provider, route, id, account, turn)
@@ -348,12 +372,15 @@ pub fn an_answer_saved_before_settlement_is_settled_at_the_replay_test() {
   let inbox: Subject(String) = process.new_subject()
   let provider = scripted(inbox, Ok(answer()))
   let completed =
-    Ok(models.Completion(
-      model: "model-a",
-      output: "hi",
-      billing: models.Charged(cost_micro: expected),
-      save_failure: None,
-    ))
+    Ok(
+      models.Completion(
+        model: "model-a",
+        output: "hi",
+        billing: models.Charged(cost_micro: expected),
+        save_failure: None,
+        retries: [],
+      ),
+    )
   assert complete(meter, answers, provider, route, id, account, turn)
     == completed
   assert complete(meter, answers, provider, route, id, account, turn)
@@ -389,12 +416,15 @@ pub fn another_input_under_the_same_request_id_is_reused_test() {
   let inbox: Subject(String) = process.new_subject()
   let provider = scripted(inbox, Ok(answer()))
   assert complete(meter, answers, provider, route, id, account, turn)
-    == Ok(models.Completion(
-      model: "model-a",
-      output: "hi",
-      billing: models.Charged(cost_micro: expected),
-      save_failure: None,
-    ))
+    == Ok(
+      models.Completion(
+        model: "model-a",
+        output: "hi",
+        billing: models.Charged(cost_micro: expected),
+        save_failure: None,
+        retries: [],
+      ),
+    )
   assert complete_input(
       meter,
       answers,
@@ -442,15 +472,18 @@ pub fn an_answer_without_usage_is_saved_and_stays_held_test() {
     )
   let provider = scripted(inbox, Ok(made))
   let held =
-    Ok(models.Completion(
-      model: "model-a",
-      output: "hi",
-      billing: models.Held(
-        maximum_micro: maximum(route),
-        reason: models.NoUsage,
+    Ok(
+      models.Completion(
+        model: "model-a",
+        output: "hi",
+        billing: models.Held(
+          maximum_micro: maximum(route),
+          reason: models.NoUsage,
+        ),
+        save_failure: None,
+        retries: [],
       ),
-      save_failure: None,
-    ))
+    )
   assert complete(meter, answers, provider, route, id, account, turn) == held
   assert complete(meter, answers, provider, route, id, account, turn) == held
   assert calls(inbox) == ["send"]
@@ -491,12 +524,15 @@ pub fn a_wrong_model_answer_is_saved_and_mismatches_again_test() {
     )
   let provider = scripted(inbox, Ok(wrong))
   let completed =
-    Ok(models.Completion(
-      model: "swapped-model",
-      output: "hi",
-      billing: models.Charged(cost_micro: expected),
-      save_failure: None,
-    ))
+    Ok(
+      models.Completion(
+        model: "swapped-model",
+        output: "hi",
+        billing: models.Charged(cost_micro: expected),
+        save_failure: None,
+        retries: [],
+      ),
+    )
   assert complete(meter, answers, provider, route, id, account, turn)
     == completed
   assert complete(meter, answers, provider, route, id, account, turn)
@@ -532,12 +568,15 @@ pub fn equal_requests_send_once_test() {
     })
   let results = at_once(jobs)
   let completed =
-    Ok(models.Completion(
-      model: "model-a",
-      output: "hi",
-      billing: models.Charged(cost_micro: expected),
-      save_failure: None,
-    ))
+    Ok(
+      models.Completion(
+        model: "model-a",
+        output: "hi",
+        billing: models.Charged(cost_micro: expected),
+        save_failure: None,
+        retries: [],
+      ),
+    )
   let answered = list.count(results, fn(result) { result == completed })
   let refused =
     list.count(results, fn(result) { result == Error(models.AlreadyRequested) })
@@ -568,7 +607,8 @@ pub fn only_five_of_twenty_different_requests_fit_test() {
     )
     == Ok(Nil)
   let inbox: Subject(String) = process.new_subject()
-  let provider = scripted(inbox, Error(models.Interrupted(code: "timeout")))
+  let provider =
+    scripted(inbox, Error(models.Interrupted(failure: models.Lost("timeout"))))
   let jobs =
     numbers(20)
     |> list.map(fn(_) {
@@ -586,7 +626,7 @@ pub fn only_five_of_twenty_different_requests_fit_test() {
     })
   let results = at_once(jobs)
   assert list.count(results, fn(result) {
-      result == Error(models.OutcomeUnknown(code: "timeout"))
+      result == Error(models.OutcomeUnknown(code: "timeout", retries: []))
     })
     == 5
   assert list.count(results, fn(result) {
@@ -620,9 +660,10 @@ pub fn a_turn_without_requests_left_sends_nothing_test() {
     )
     == Ok(Nil)
   let inbox: Subject(String) = process.new_subject()
-  let interrupted = scripted(inbox, Error(models.Interrupted(code: "timeout")))
+  let interrupted =
+    scripted(inbox, Error(models.Interrupted(failure: models.Lost("timeout"))))
   assert complete(meter, answers, interrupted, route, fresh("r"), account, turn)
-    == Error(models.OutcomeUnknown(code: "timeout"))
+    == Error(models.OutcomeUnknown(code: "timeout", retries: []))
   let provider = scripted(inbox, Ok(answer()))
   let assert Ok(_) =
     complete(meter, answers, provider, route, fresh("r"), account, turn)

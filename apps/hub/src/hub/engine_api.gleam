@@ -127,6 +127,8 @@ fn send(
       context.meter,
       context.answers,
       provider,
+      context.retry,
+      context.timer,
       context.route,
       request_id:,
       turn_id: grant.turn_id,
@@ -152,11 +154,18 @@ fn send(
         Ok(_) -> reply.problem("model_mismatch", 502)
         Error(refusal) -> reply.refuse(refusal)
       }
-    Ok(models.Completion(output:, billing:, save_failure:, ..)) -> {
+    Ok(models.Completion(output:, billing:, save_failure:, retries:, ..)) -> {
       case save_failure {
         None -> Nil
         Some(error) ->
           wisp.log_error("answer not saved: " <> answer_error(error))
+      }
+      case retries {
+        [] -> Nil
+        _ ->
+          wisp.log_warning(
+            "model request repeated after: " <> string.join(retries, ", "),
+          )
       }
       reply.ok([#("output", json.string(output)), billed(billing)], 200)
     }
@@ -198,8 +207,12 @@ fn refused_call(refusal: models.Refusal) -> Response {
     models.MeterUnavailable -> reply.problem("try_again", 503)
     models.MeterRefused(detail:) -> reply.defect("meter: " <> detail)
     models.AnswersUnavailable -> reply.problem("try_again", 503)
-    models.OutcomeUnknown(code:) -> {
-      wisp.log_warning("provider interrupted: " <> code)
+    models.OutcomeUnknown(code:, retries:) -> {
+      let repeated = case retries {
+        [] -> ""
+        _ -> "; repeated after: " <> string.join(retries, ", ")
+      }
+      wisp.log_warning("provider interrupted: " <> code <> repeated)
       reply.problem("outcome_unknown", 502)
     }
   }

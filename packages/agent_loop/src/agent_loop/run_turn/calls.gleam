@@ -6,6 +6,7 @@
 
 import agent_loop/ports
 import agent_loop/run_turn/domain
+import agent_loop/tools
 import gleam/dict
 import gleam/dynamic/decode
 import gleam/int
@@ -162,7 +163,7 @@ fn minted_id(taken: List(String), number: Int) -> String {
 /// one. An unknown tool counts as shared because it has no effect.
 pub fn plan(
   calls: List(ports.ToolCall),
-  tools: List(domain.Tool),
+  tools: List(tools.Tool),
 ) -> List(List(ports.ToolCall)) {
   list.chunk(calls, fn(call) {
     case asks_exclusive(tools, call.name) {
@@ -172,17 +173,17 @@ pub fn plan(
   })
 }
 
-fn asks_exclusive(tools: List(domain.Tool), name: String) -> Bool {
+fn asks_exclusive(tools: List(tools.Tool), name: String) -> Bool {
   case find_tool(tools, name) {
-    Ok(tool) -> tool.mode == domain.Exclusive
+    Ok(tool) -> tool.mode == tools.Exclusive
     Error(_) -> False
   }
 }
 
 pub fn find_tool(
-  tools: List(domain.Tool),
+  tools: List(tools.Tool),
   name: String,
-) -> Result(domain.Tool, Nil) {
+) -> Result(tools.Tool, Nil) {
   list.find(tools, fn(tool) { tool.name == name })
 }
 
@@ -190,7 +191,7 @@ pub fn find_tool(
 /// exclusive one. Read from the transcript, so it is the same after a restart.
 pub fn effect_call(
   messages: List(ports.Message),
-  tools: List(domain.Tool),
+  tools: List(tools.Tool),
 ) -> Option(String) {
   case last_assistant(messages) {
     Ok(ports.Assistant(_, calls)) ->
@@ -205,7 +206,7 @@ pub fn effect_call(
 
 fn refusal(
   call: ports.ToolCall,
-  tools: List(domain.Tool),
+  tools: List(tools.Tool),
   effect: Option(String),
 ) -> Option(String) {
   case tool_problem(call, tools) {
@@ -221,7 +222,7 @@ fn refusal(
 /// Why a call cannot run, or that it can. Invalid calls still get a result.
 pub fn tool_problem(
   call: ports.ToolCall,
-  tools: List(domain.Tool),
+  tools: List(tools.Tool),
 ) -> Option(String) {
   case find_tool(tools, call.name) {
     Error(_) -> Some(unknown_tool_text(call.name, tools))
@@ -233,7 +234,7 @@ pub fn tool_problem(
   }
 }
 
-fn unknown_tool_text(name: String, tools: List(domain.Tool)) -> String {
+fn unknown_tool_text(name: String, tools: List(tools.Tool)) -> String {
   let names = list.map(tools, fn(tool) { tool.name }) |> string.join(", ")
   let available = case names {
     "" -> "none"
@@ -256,7 +257,7 @@ fn arguments_object(arguments: String) -> Bool {
 
 pub fn executable(
   calls: List(ports.ToolCall),
-  tools: List(domain.Tool),
+  tools: List(tools.Tool),
   effect: Option(String),
 ) -> List(ports.ToolCall) {
   list.filter(calls, fn(call) { refusal(call, tools, effect) == None })
@@ -266,9 +267,9 @@ pub fn executable(
 /// person. A missing or aborted report is a result too; none fails the turn.
 pub fn outcomes(
   calls: List(ports.ToolCall),
-  tools: List(domain.Tool),
+  tools: List(tools.Tool),
   effect: Option(String),
-  reports: List(domain.ToolReport),
+  reports: List(tools.ToolReport),
 ) -> List(domain.Entry) {
   let found =
     dict.from_list(list.map(reports, fn(report) { #(report.call_id, report) }))
@@ -276,10 +277,10 @@ pub fn outcomes(
     let said = fn(content) { domain.Said(ports.ToolResult(call.id, content)) }
     case refusal(call, tools, effect), dict.get(found, call.id) {
       Some(problem), _ -> said(problem)
-      None, Ok(domain.Returned(_, content)) -> said(content)
-      None, Ok(domain.Errored(_, message)) -> said(message)
-      None, Ok(domain.Aborted(_)) -> said(domain.aborted_text)
-      None, Ok(domain.NeedsHuman(_)) -> domain.Held(call.id)
+      None, Ok(tools.Returned(_, content)) -> said(content)
+      None, Ok(tools.Errored(_, message)) -> said(message)
+      None, Ok(tools.Aborted(_)) -> said(domain.aborted_text)
+      None, Ok(tools.NeedsHuman(_)) -> domain.Held(call.id)
       None, Error(_) -> said(domain.missing_report_text)
     }
   })

@@ -5,7 +5,7 @@
 //// What one turn exchanges with the outside, and what it decides.
 
 import agent_loop/ports
-import gleam/json
+import agent_loop/tools
 
 /// One line of the journal. The transcript is every `Said` in order.
 /// `Dispatched` marks a call as started; `Held` says it did nothing yet because
@@ -14,15 +14,6 @@ pub type Entry {
   Said(ports.Message)
   Dispatched(call_id: String)
   Held(call_id: String)
-}
-
-pub type ToolMode {
-  Shared
-  Exclusive
-}
-
-pub type Tool {
-  Tool(name: String, description: String, parameters: json.Json, mode: ToolMode)
 }
 
 pub type Finish {
@@ -40,7 +31,7 @@ pub type ModelRequest {
   ModelRequest(
     number: Int,
     messages: List(ports.Message),
-    tools: List(Tool),
+    tools: List(tools.Tool),
     max_output_tokens: Int,
   )
 }
@@ -51,20 +42,12 @@ pub type Control {
   PauseRequested
 }
 
-pub type ToolReport {
-  Returned(call_id: String, content: String)
-  Errored(call_id: String, message: String)
-  Aborted(call_id: String)
-  /// Nothing was done: the call waits for a person.
-  NeedsHuman(call_id: String)
-}
-
 pub type Ports {
   Ports(
     complete: fn(ModelRequest) -> Result(Completion, ports.PortError),
     /// Stores the whole list or nothing.
     record: fn(List(Entry)) -> Result(Nil, ports.PortError),
-    execute: fn(List(ports.ToolCall)) -> List(ToolReport),
+    execute: fn(List(ports.ToolCall)) -> List(tools.ToolReport),
     control: fn() -> Control,
     steering: fn() -> List(String),
     follow_up: fn() -> List(String),
@@ -73,7 +56,7 @@ pub type Ports {
 
 pub type Config {
   Config(
-    tools: List(Tool),
+    tools: List(tools.Tool),
     request_limit: Int,
     context_window: Int,
     max_output_tokens: Int,

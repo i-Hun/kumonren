@@ -8,6 +8,7 @@
 
 import agent_loop/ports
 import agent_loop/run_turn/domain
+import agent_loop/tools
 import gleam/dict
 import gleam/erlang/process
 import gleam/int
@@ -19,12 +20,12 @@ type Running {
     call_id: String,
     pid: process.Pid,
     monitor: process.Monitor,
-    subject: process.Subject(#(Int, domain.ToolReport)),
+    subject: process.Subject(#(Int, tools.ToolReport)),
   )
 }
 
 type Event {
-  Done(index: Int, report: domain.ToolReport)
+  Done(index: Int, report: tools.ToolReport)
   ChildExit(pid: process.Pid)
 }
 
@@ -32,10 +33,10 @@ type Event {
 /// `stop` is polled every `poll_ms`; once true, unfinished calls are killed and
 /// reported as aborted, while finished ones keep their result.
 pub fn execute(
-  run_one: fn(ports.ToolCall) -> domain.ToolReport,
+  run_one: fn(ports.ToolCall) -> tools.ToolReport,
   stop: fn() -> Bool,
   poll_ms: Int,
-) -> fn(List(ports.ToolCall)) -> List(domain.ToolReport) {
+) -> fn(List(ports.ToolCall)) -> List(tools.ToolReport) {
   fn(calls) {
     case stop() {
       True -> list.map(calls, fn(call: ports.ToolCall) { aborted(call.id) })
@@ -50,7 +51,7 @@ pub fn execute(
 }
 
 fn start(
-  run_one: fn(ports.ToolCall) -> domain.ToolReport,
+  run_one: fn(ports.ToolCall) -> tools.ToolReport,
   call: ports.ToolCall,
   index: Int,
 ) -> Running {
@@ -105,10 +106,10 @@ fn collect(
   calls: List(ports.ToolCall),
   selector: process.Selector(Event),
   pending: List(Running),
-  results: List(#(Int, domain.ToolReport)),
+  results: List(#(Int, tools.ToolReport)),
   poll_ms: Int,
   stop: fn() -> Bool,
-) -> List(domain.ToolReport) {
+) -> List(tools.ToolReport) {
   case pending {
     [] -> assemble(calls, results)
     _ ->
@@ -142,7 +143,7 @@ fn collect(
                 selector,
                 rest,
                 [
-                  #(run.index, domain.Errored(run.call_id, crashed_text)),
+                  #(run.index, tools.Errored(run.call_id, crashed_text)),
                   ..results
                 ],
                 poll_ms,
@@ -159,9 +160,9 @@ fn terminate(
   calls: List(ports.ToolCall),
   selector: process.Selector(Event),
   pending: List(Running),
-  results: List(#(Int, domain.ToolReport)),
+  results: List(#(Int, tools.ToolReport)),
   poll_ms: Int,
-) -> List(domain.ToolReport) {
+) -> List(tools.ToolReport) {
   list.each(pending, fn(run) { process.kill(run.pid) })
   await(calls, selector, pending, results, poll_ms)
 }
@@ -170,9 +171,9 @@ fn await(
   calls: List(ports.ToolCall),
   selector: process.Selector(Event),
   pending: List(Running),
-  results: List(#(Int, domain.ToolReport)),
+  results: List(#(Int, tools.ToolReport)),
   poll_ms: Int,
-) -> List(domain.ToolReport) {
+) -> List(tools.ToolReport) {
   case pending {
     [] -> assemble(calls, results)
     _ ->
@@ -210,13 +211,13 @@ fn await(
 
 fn assemble(
   calls: List(ports.ToolCall),
-  results: List(#(Int, domain.ToolReport)),
-) -> List(domain.ToolReport) {
+  results: List(#(Int, tools.ToolReport)),
+) -> List(tools.ToolReport) {
   let found = dict.from_list(results)
   list.index_map(calls, fn(call, index) {
     case dict.get(found, index) {
       Ok(report) -> report
-      Error(_) -> domain.Errored(call.id, domain.missing_report_text)
+      Error(_) -> tools.Errored(call.id, domain.missing_report_text)
     }
   })
 }
@@ -242,8 +243,8 @@ fn take_pid(
   }
 }
 
-fn aborted(call_id: String) -> domain.ToolReport {
-  domain.Aborted(call_id)
+fn aborted(call_id: String) -> tools.ToolReport {
+  tools.Aborted(call_id)
 }
 
 const crashed_text = "инструмент упал в своём процессе"

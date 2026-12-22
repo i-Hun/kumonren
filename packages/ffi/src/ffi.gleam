@@ -194,17 +194,24 @@ pub type HttpFailure {
   HttpBroken
 }
 
+/// Milliseconds of a clock that never goes back. It counts from an arbitrary
+/// point, so only a difference of two readings means anything.
+pub fn monotonic_ms() -> Int {
+  monotonic_time(atom.create("millisecond"))
+}
+
 /// One POST request with `httpc`, the client of Erlang. `gleam_httpc` wraps it
 /// too, but cannot switch off its repeat after a `Retry-After` reply. The
 /// request is sent once and no redirect is followed. TLS is
-/// verified against the certificates of the system. Returns status and body.
+/// verified against the certificates of the system. Returns status, headers
+/// with lower-case names and body.
 pub fn http_post(
   url url: String,
   headers headers: List(#(String, String)),
   content_type content_type: String,
   body body: BitArray,
   timeout_ms timeout_ms: Int,
-) -> Result(#(Int, BitArray), HttpFailure) {
+) -> Result(#(Int, List(#(String, String)), BitArray), HttpFailure) {
   use _ <- result.try(
     ensure_all_started(atom.create("inets")) |> result.replace_error(HttpBroken),
   )
@@ -250,19 +257,59 @@ fn http_option(name: String, value: Dynamic) -> #(Atom, Dynamic) {
 }
 
 /// `{ok, {{Version, Status, Reason}, Headers, Body}}` or `{error, Reason}`.
-fn http_reply_decoder() -> decode.Decoder(Result(#(Int, BitArray), HttpFailure)) {
+fn http_reply_decoder() -> decode.Decoder(
+  Result(#(Int, List(#(String, String)), BitArray), HttpFailure),
+) {
   use tag <- decode.field(0, atom.decoder())
   case atom.to_string(tag) {
     "ok" -> {
       use status <- decode.subfield([1, 0, 1], decode.int)
+      use headers <- decode.subfield([1, 1], decode.dynamic)
       use body <- decode.subfield([1, 2], decode.bit_array)
-      decode.success(Ok(#(status, body)))
+      // A header that does not decode costs only that header.
+      let headers =
+        decode.run(headers, http_headers_decoder()) |> result.unwrap([])
+      decode.success(Ok(#(status, headers, body)))
     }
     _ -> {
       use reason <- decode.field(1, decode.dynamic)
       decode.success(Error(http_failure(reason)))
     }
   }
+}
+
+/// `[{Field, Value}]`, where `httpc` gives both as charlists, as lower-case
+/// names.
+fn http_headers_decoder() -> decode.Decoder(List(#(String, String))) {
+  decode.list(http_header_decoder())
+}
+
+fn http_header_decoder() -> decode.Decoder(#(String, String)) {
+  decode.at([0], http_text())
+  |> decode.then(fn(name) {
+    decode.at([1], http_text())
+    |> decode.map(fn(value) { #(string.lowercase(name), value) })
+  })
+}
+
+/// A header of `httpc` is a charlist, a binary or already a string.
+fn http_text() -> decode.Decoder(String) {
+  decode.dynamic
+  |> decode.then(fn(value) {
+    case decode.run(value, decode.string) {
+      Ok(text) -> decode.success(text)
+      Error(_) ->
+        case decode.run(value, decode.list(decode.int)) {
+          Ok(codes) ->
+            case list.try_map(codes, string.utf_codepoint) {
+              Ok(codepoints) ->
+                decode.success(string.from_utf_codepoints(codepoints))
+              Error(_) -> decode.failure("", "header")
+            }
+          Error(_) -> decode.failure("", "header")
+        }
+    }
+  })
 }
 
 /// `timeout`, `{failed_connect, [_, {inet, _, Reason}]}` or anything else.
