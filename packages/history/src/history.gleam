@@ -66,7 +66,7 @@ pub type Context {
   Ready(messages: List(Message), tokens: Int)
   /// Let a model summarise `source` within `summary_tokens` output tokens.
   /// Record the text, at most `summary_bytes` of its bytes in the JSON
-  /// message (the escapes count, see `planner.escaped_bytes`), as
+  /// message (the escapes count, see `escaped_bytes`), as
   /// `Summarized(through, ..)`, then prepare the context again.
   Summarize(
     through: Int,
@@ -147,6 +147,12 @@ pub fn read_history(
     Error(read.TryAgain) -> Error(TryAgain)
     Error(read.Failed(detail:)) -> Error(Failed(detail))
   }
+}
+
+/// Bytes the text takes in the JSON message, without the quotes around it.
+/// The caller keeps the summary text within `summary_bytes` by this count.
+pub fn escaped_bytes(text: String) -> Int {
+  planner.escaped_bytes(text)
 }
 
 /// `input_tokens` is what the model accepts, without the tools and the room

@@ -1,6 +1,7 @@
 import gleam/int
 import gleam/list
 import gleam/string
+import history
 import history/domain.{
   type Message, Compacted, ModelReply, Recorded, Said, Summarized, System,
   ToolCall, ToolResult, User,
@@ -389,4 +390,11 @@ pub fn a_crash_anywhere_leaves_a_state_the_planner_handles_test() {
         <= prefix_room + summary_bytes
     }
   }
+}
+
+pub fn the_public_budget_counts_escapes_test() {
+  assert history.escaped_bytes("") == 0
+  assert history.escaped_bytes("a") == 1
+  assert history.escaped_bytes("a\n\"\\") == 7
+  assert history.escaped_bytes("\u{0000}") == 6
 }
