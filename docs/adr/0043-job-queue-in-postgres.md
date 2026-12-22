@@ -1,35 +1,39 @@
-# ADR-0043: The job queue is our own PostgreSQL table
+# ADR-0043: The job queue: Oban behind our own interface
 
-Status: accepted when its pull request is merged. Closes the exit criterion of [ADR-0040](0040-one-repository-gleam-only.md).
+Status: proposed, the owner chooses. Closes the queue check of the [roadmap](../ROADMAP.md).
 
 ## Context
-ADR-0040 gave up Oban and asked for a check before anything depends on that. One transaction makes three writes and enqueues a job, and the process or the node dies in the middle. Gleam stays if typed errors, timeouts, retries and unique jobs need no Erlang of our own.
+A change and its job must be stored together or not at all. ADR-0040 ruled Oban out because it is written in Elixir. The owner has taken that ban back, so the choice is about cost and risk only.
 
-## Result of the check
-The tests of `packages/storage` and `packages/jobs` run it in CI on a real PostgreSQL.
+## The trial
+Both went through the same failures on a real PostgreSQL. Our table is the code of this pull request, and its tests run in CI. Oban 2.24.3 was tried in a separate project that is not kept.
 
-| Question | Answer |
-|---|---|
-| Process or node dies in the middle | Nothing is left, the pool gives a new connection |
-| Unique jobs, 20 at the same time | One is added, 19 are told it is there |
-| Worker dies or hangs | The lease runs out, another worker takes the job, the old one can no longer finish it |
-| Transaction that never ends | Cut after five seconds, reported as *unavailable* |
-| Deadlock, statement timeout, server shutdown | Reported as *unavailable* |
-| Connection lost inside a transaction | Usually *unavailable*. In about one of ten cases `pog` 4.1.0 crashes the calling process, because its `convert_error` has no case for `einval` |
-
-The last line is the only gap. It is safe: the transaction is rolled back, a job is retried and an HTTP request gets 500 instead of 503. The repair is one line in `pog`, not Erlang in this repository.
+| Question | Our table | Oban |
+|---|---|---|
+| A job in the same transaction as our `pog` writes | Yes | Yes. Oban documents adding a job with plain SQL, so Ecto stays out of our transactions |
+| Process dies in the middle | Nothing is left | Nothing is left |
+| 20 equal jobs at the same time | One is added | One is added, through a unique index of ours |
+| Crash, hang, refusal of a job | Retried or closed | Retried or closed |
+| Node killed during a job | Free when its own lease ends | Free after one common time, which must be longer than the longest job |
+| Late write of the old worker | Refused | Refused, by its code; not tried |
+| Schedules, cleanup, history of errors, several workers | To be written | Ready; schedules and cleanup not tried |
+| View of failed jobs | To be written | A table to query; the ready web page needs Phoenix |
+| Code of ours | 590 lines of Gleam, 66 of SQL | About 65 lines of Elixir, 50 of Gleam, and its tables as a migration |
+| Other cost | None | A second connection pool, eight more packages, Elixir in the build |
+| Maturity | New | 31 million downloads, released this month |
 
 ## Decision
-- We stay on Gleam and `pog`.
-- `packages/jobs` owns one table. A claim uses `for update skip locked` and holds the job for a lease. The number of the attempt proves the holder in every write.
-- A job is delivered at least once, so its work must be safe to repeat.
-- Each attempt runs in its own process with a time limit. Pauses between attempts grow from two seconds to five minutes.
-- A finished job keeps its key, so a late repeat adds nothing.
+- Take Oban for running jobs. Retries, cleanup and schedules are where queues usually go wrong, and [ADR-0004](0004-state-in-postgres.md) already counts on schedules.
+- `pog` and `squirrel` stay for our own tables. Ecto is used by Oban alone.
+- The public functions of `packages/jobs` stay as they are: `enqueue` in the caller's transaction and `worker` with a typed outcome. Only the inside changes, and the tests of this pull request become its acceptance.
+- The time limit of a job is set for its queue. Orphans are freed a little after the longest limit.
 
 ## Alternatives
-- **`grind` 0.4.0 or `m25` 1.0.0 from Hex.** Less code of our own, but both are young: 3,700 and 1,000 downloads. The part we need is six short queries.
-- **Oban through an Elixir bridge.** Mature. The check gave no reason to pay for a second language.
+- **Our own table.** It works and is easy to read. It is the better choice if jobs stay few and never need schedules. Its price is that every later feature and every rare failure is ours.
+- **`grind` or `m25`.** Written in Gleam, but young: 3,700 and 1,000 downloads.
+- **Ecto for everything.** One pool, but `squirrel` and its types would go.
 
-## Consequences
-- Schedules and a view of failed jobs are ours to add when something needs them.
-- Finished jobs are not deleted yet. Add that before the pilot.
+## Found on the way
+- `pog` 4.1.0 reports a lost connection inside a transaction as *unavailable*, but in about one of ten cases it crashes the calling process, because its `convert_error` has no case for `einval`. Nothing is stored wrongly. The caller of the hub sees 500 instead of 503.
+- A transaction that never ends is cut after five seconds.
+- The worker module of a bridge must be loaded before Oban starts, or its jobs fail as *unknown worker*.
