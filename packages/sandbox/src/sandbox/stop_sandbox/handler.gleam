@@ -16,6 +16,6 @@ pub fn handle(driver: Driver, name: String) -> Result(Nil, Refusal) {
   case state {
     domain.Absent | domain.Stopped -> Ok(Nil)
     domain.Running | domain.Changing | domain.Broken ->
-      driver.stop(name) |> result.map_error(Driver)
+      Ok(Nil)
   }
 }
