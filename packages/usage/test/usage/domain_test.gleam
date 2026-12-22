@@ -1,0 +1,270 @@
+//// Rules of the usage module, without a database.
+
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/string
+import usage/domain
+
+const id_limit = 128
+
+fn valid_request() -> domain.Request {
+  let assert Ok(request) =
+    domain.request(
+      request_id: "r-1",
+      turn_id: "t-1",
+      account: "a-1",
+      period: "2026-12",
+      route: "chat",
+      request_digest: "sha256:abc",
+      price_version: "v1",
+      maximum_micro: 100,
+      turn_limit_micro: 1000,
+    )
+  request
+}
+
+fn refused(result: Result(a, domain.Refusal)) -> domain.Refusal {
+  let assert Error(invalid) = result
+  invalid
+}
+
+fn field_of(result: Result(a, domain.Refusal)) -> String {
+  let assert domain.Invalid(field:) = refused(result)
+  field
+}
+
+fn measured() -> domain.Measured {
+  let assert Ok(measured) =
+    domain.measured(
+      model_actual: "model-1",
+      input_tokens: 10,
+      output_tokens: 20,
+      cost_micro: 50,
+    )
+  measured
+}
+
+fn other_measured(cost_micro: Int) -> domain.Measured {
+  let assert Ok(measured) =
+    domain.measured(
+      model_actual: "model-1",
+      input_tokens: 10,
+      output_tokens: 20,
+      cost_micro:,
+    )
+  measured
+}
+
+fn budget(
+  limit_micro limit_micro: Int,
+  reserved_micro reserved_micro: Int,
+  settled_micro settled_micro: Int,
+) -> domain.Budget {
+  domain.Budget(limit_micro:, reserved_micro:, settled_micro:)
+}
+
+pub fn valid_request_keeps_its_fields_test() {
+  let request = valid_request()
+  assert domain.request_id(request) == "r-1"
+  assert domain.turn_id(request) == "t-1"
+  assert domain.account(request) == "a-1"
+  assert domain.period(request) == "2026-12"
+  assert domain.route(request) == "chat"
+  assert domain.request_digest(request) == "sha256:abc"
+  assert domain.price_version(request) == "v1"
+  assert domain.maximum_micro(request) == 100
+  assert domain.turn_limit_micro(request) == 1000
+}
+
+pub fn invalid_identifiers_are_named_test() {
+  let too_long = string.repeat("a", id_limit + 1)
+  let request = fn(field, value) {
+    let assert Ok(valid) = request_raw()
+    domain.request(
+      request_id: case field == "request_id" {
+        True -> value
+        False -> domain.request_id(valid)
+      },
+      turn_id: case field == "turn_id" {
+        True -> value
+        False -> domain.turn_id(valid)
+      },
+      account: case field == "account" {
+        True -> value
+        False -> domain.account(valid)
+      },
+      period: case field == "period" {
+        True -> value
+        False -> domain.period(valid)
+      },
+      route: case field == "route" {
+        True -> value
+        False -> domain.route(valid)
+      },
+      request_digest: case field == "request_digest" {
+        True -> value
+        False -> domain.request_digest(valid)
+      },
+      price_version: case field == "price_version" {
+        True -> value
+        False -> domain.price_version(valid)
+      },
+      maximum_micro: 100,
+      turn_limit_micro: 1000,
+    )
+  }
+  list.each(
+    [
+      "request_id",
+      "turn_id",
+      "account",
+      "period",
+      "route",
+      "request_digest",
+      "price_version",
+    ],
+    fn(field) {
+      assert field_of(request(field, "")) == field
+      assert field_of(request(field, "a b")) == field
+      assert field_of(request(field, "ж")) == field
+      assert field_of(request(field, too_long)) == field
+    },
+  )
+}
+
+fn request_raw() -> Result(domain.Request, domain.Refusal) {
+  domain.request(
+    request_id: "r-1",
+    turn_id: "t-1",
+    account: "a-1",
+    period: "2026-12",
+    route: "chat",
+    request_digest: "sha256:abc",
+    price_version: "v1",
+    maximum_micro: 100,
+    turn_limit_micro: 1000,
+  )
+}
+
+pub fn invalid_amounts_are_named_test() {
+  let request_with = fn(maximum_micro, turn_limit_micro) {
+    domain.request(
+      request_id: "r-1",
+      turn_id: "t-1",
+      account: "a-1",
+      period: "2026-12",
+      route: "chat",
+      request_digest: "sha256:abc",
+      price_version: "v1",
+      maximum_micro:,
+      turn_limit_micro:,
+    )
+  }
+  assert field_of(request_with(0, 1000)) == "maximum_micro"
+  assert field_of(request_with(-1, 1000)) == "maximum_micro"
+  assert field_of(request_with(domain.max_micro + 1, 1000)) == "maximum_micro"
+  assert field_of(request_with(1, -1)) == "turn_limit_micro"
+  assert field_of(request_with(1, domain.max_micro + 1)) == "turn_limit_micro"
+  let assert Ok(zero_limit) = request_with(1, 0)
+  assert domain.turn_limit_micro(zero_limit) == 0
+}
+
+pub fn invalid_measure_is_named_test() {
+  let measure = fn(model_actual, input_tokens, output_tokens, cost_micro) {
+    domain.measured(model_actual:, input_tokens:, output_tokens:, cost_micro:)
+  }
+  assert field_of(measure("", 10, 20, 50)) == "model_actual"
+  assert field_of(measure("a b", 10, 20, 50)) == "model_actual"
+  assert field_of(measure("model-1", 0, 20, 50)) == "input_tokens"
+  assert field_of(measure("model-1", 10, -1, 50)) == "output_tokens"
+  assert field_of(measure("model-1", 10, 20, 0)) == "cost_micro"
+  let assert Ok(zero_output) = measure("model-1", 10, 0, 50)
+  assert domain.output_tokens(zero_output) == 0
+}
+
+pub fn check_id_names_the_request_field_test() {
+  assert domain.check_id("r-1") == Ok(Nil)
+  assert domain.check_id("") == Error(domain.Invalid(field: "request_id"))
+}
+
+pub fn check_limit_covers_zero_test() {
+  assert domain.check_limit(0) == Ok(Nil)
+  assert domain.check_limit(domain.max_micro) == Ok(Nil)
+  assert domain.check_limit(-1) == Error(domain.Invalid(field: "limit_micro"))
+}
+
+pub fn admit_fits_under_the_limit_test() {
+  let request = valid_request()
+  assert domain.admit(budget(100, 0, 0), 0, request) == Ok(Nil)
+  assert domain.admit(budget(350, 100, 150), 0, request) == Ok(Nil)
+  assert domain.admit(budget(349, 100, 150), 0, request)
+    == Error(domain.BudgetExhausted)
+}
+
+pub fn admit_checks_the_turn_test() {
+  let request = valid_request()
+  assert domain.admit(budget(1000, 0, 0), 900, request) == Ok(Nil)
+  assert domain.admit(budget(1000, 0, 0), 901, request)
+    == Error(domain.TurnLimitReached)
+}
+
+pub fn mark_sent_succeeds_once_test() {
+  assert domain.mark_sent(domain.Reserved) == Ok(Nil)
+  assert domain.mark_sent(domain.Sent) == Error(domain.AlreadySent)
+  assert domain.mark_sent(domain.Settled) == Error(domain.AlreadySettled)
+  assert domain.mark_sent(domain.Released) == Error(domain.AlreadyReleased)
+}
+
+pub fn release_only_an_unsent_reservation_test() {
+  assert domain.release(domain.Reserved) == Ok(domain.Apply)
+  assert domain.release(domain.Released) == Ok(domain.AlreadyDone)
+  assert domain.release(domain.Sent) == Error(domain.AlreadySent)
+  assert domain.release(domain.Settled) == Error(domain.AlreadySettled)
+}
+
+pub fn settle_only_a_sent_reservation_test() {
+  let measured = measured()
+  assert domain.settle(domain.Reserved, None, measured) == Error(domain.NotSent)
+  assert domain.settle(domain.Released, None, measured)
+    == Error(domain.AlreadyReleased)
+  assert domain.settle(domain.Sent, None, measured) == Ok(domain.Apply)
+}
+
+pub fn settle_is_idempotent_and_refuses_another_cost_test() {
+  let measured = measured()
+  assert domain.settle(domain.Settled, Some(measured), measured)
+    == Ok(domain.AlreadyDone)
+  assert domain.settle(domain.Settled, Some(measured), other_measured(51))
+    == Error(domain.SettledDifferently)
+  assert domain.settle(domain.Settled, None, measured)
+    == Error(domain.SettledDifferently)
+}
+
+pub fn a_request_replay_needs_equal_data_test() {
+  let request = valid_request()
+  let stored = fn(maximum_micro) {
+    domain.Stored(
+      turn_id: "t-1",
+      account: "a-1",
+      period: "2026-12",
+      route: "chat",
+      request_digest: "sha256:abc",
+      price_version: "v1",
+      maximum_micro:,
+    )
+  }
+  assert domain.matches(request, stored(100))
+  assert !domain.matches(request, stored(101))
+  assert !domain.matches(
+    request,
+    domain.Stored(
+      turn_id: "t-2",
+      account: "a-1",
+      period: "2026-12",
+      route: "chat",
+      request_digest: "sha256:abc",
+      price_version: "v1",
+      maximum_micro: 100,
+    ),
+  )
+}

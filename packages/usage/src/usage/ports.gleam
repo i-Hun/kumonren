@@ -1,0 +1,23 @@
+//// What this module needs from the outside. A port is a record of functions;
+//// tests pass a fake, the application passes an adapter.
+
+import usage/domain
+
+pub type StoreError {
+  /// A rule refused the request. Nothing was written.
+  Refused(domain.Refusal)
+  /// Not stored, or unknown. Safe to send again with the same request key.
+  StoreUnavailable
+  /// A defect. Sending again will not help.
+  StoreDefect(detail: String)
+}
+
+pub type Store {
+  Store(
+    set_budget: fn(String, String, Int) -> Result(Nil, StoreError),
+    reserve: fn(domain.Request) -> Result(domain.Step, StoreError),
+    mark_sent: fn(String) -> Result(Nil, StoreError),
+    settle: fn(String, domain.Measured) -> Result(domain.Step, StoreError),
+    release: fn(String) -> Result(domain.Step, StoreError),
+  )
+}

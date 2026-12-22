@@ -1,0 +1,227 @@
+//// Public entry of the usage module. Other packages import only this file.
+////
+//// The types are repeated in `usage/domain`, because the slices need them and
+//// cannot import this file.
+
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import pog
+import storage
+import usage/domain
+import usage/find_drift/postgres as find_drift_postgres
+import usage/mark_sent/handler as mark_sent_handler
+import usage/mark_sent/postgres as mark_sent_postgres
+import usage/ports
+import usage/read_budget/postgres as read_budget_postgres
+import usage/release/handler as release_handler
+import usage/release/postgres as release_postgres
+import usage/reserve/handler as reserve_handler
+import usage/reserve/postgres as reserve_postgres
+import usage/set_budget/handler as set_budget_handler
+import usage/set_budget/postgres as set_budget_postgres
+import usage/settle/handler as settle_handler
+import usage/settle/postgres as settle_postgres
+
+pub type Refusal {
+  /// A value refused before it reached a table. The field is named.
+  Invalid(field: String)
+  UnknownBudget
+  BudgetExhausted
+  TurnLimitReached
+  RequestIdReused
+  UnknownRequest
+  NotSent
+  AlreadySent
+  AlreadySettled
+  AlreadyReleased
+  SettledDifferently
+  TryAgain
+  Failed(detail: String)
+}
+
+/// A step that was written now, or was already written.
+pub type Outcome {
+  Done
+  Repeated
+}
+
+pub type Store =
+  ports.Store
+
+pub type Budget {
+  Budget(limit_micro: Int, reserved_micro: Int, settled_micro: Int)
+}
+
+/// A budget whose counters are not explained by its records.
+pub type Drift {
+  Drift(
+    account: String,
+    period: String,
+    settled_micro: Int,
+    charged_micro: Int,
+    reserved_micro: Int,
+    held_micro: Int,
+  )
+}
+
+pub fn postgres(db: pog.Connection) -> Store {
+  ports.Store(
+    set_budget: fn(account, period, limit_micro) {
+      set_budget_postgres.set_budget(db, account, period, limit_micro)
+    },
+    reserve: fn(request) { reserve_postgres.reserve(db, request) },
+    mark_sent: fn(request_id) { mark_sent_postgres.mark_sent(db, request_id) },
+    settle: fn(request_id, measured) {
+      settle_postgres.settle(db, request_id, measured)
+    },
+    release: fn(request_id) { release_postgres.release(db, request_id) },
+  )
+}
+
+pub fn set_budget(
+  store: Store,
+  account account: String,
+  period period: String,
+  limit_micro limit_micro: Int,
+) -> Result(Nil, Refusal) {
+  set_budget_handler.handle(
+    store,
+    set_budget_handler.Command(account:, period:, limit_micro:),
+  )
+  |> result.map_error(to_refusal)
+}
+
+pub fn reserve(
+  store: Store,
+  request_id request_id: String,
+  turn_id turn_id: String,
+  account account: String,
+  period period: String,
+  route route: String,
+  request_digest request_digest: String,
+  price_version price_version: String,
+  maximum_micro maximum_micro: Int,
+  turn_limit_micro turn_limit_micro: Int,
+) -> Result(Outcome, Refusal) {
+  reserve_handler.handle(
+    store,
+    reserve_handler.Command(
+      request_id:,
+      turn_id:,
+      account:,
+      period:,
+      route:,
+      request_digest:,
+      price_version:,
+      maximum_micro:,
+      turn_limit_micro:,
+    ),
+  )
+  |> result.map(outcome)
+  |> result.map_error(to_refusal)
+}
+
+pub fn mark_sent(
+  store: Store,
+  request_id request_id: String,
+) -> Result(Nil, Refusal) {
+  mark_sent_handler.handle(store, mark_sent_handler.Command(request_id:))
+  |> result.map_error(to_refusal)
+}
+
+pub fn settle(
+  store: Store,
+  request_id request_id: String,
+  model_actual model_actual: String,
+  input_tokens input_tokens: Int,
+  output_tokens output_tokens: Int,
+  cost_micro cost_micro: Int,
+) -> Result(Outcome, Refusal) {
+  settle_handler.handle(
+    store,
+    settle_handler.Command(
+      request_id:,
+      model_actual:,
+      input_tokens:,
+      output_tokens:,
+      cost_micro:,
+    ),
+  )
+  |> result.map(outcome)
+  |> result.map_error(to_refusal)
+}
+
+pub fn release(
+  store: Store,
+  request_id request_id: String,
+) -> Result(Outcome, Refusal) {
+  release_handler.handle(store, release_handler.Command(request_id:))
+  |> result.map(outcome)
+  |> result.map_error(to_refusal)
+}
+
+/// Budgets whose counters are not explained by their records. Empty is healthy.
+pub fn drift(db: pog.Connection) -> Result(List(Drift), storage.Failure) {
+  find_drift_postgres.drift(db)
+  |> result.map(
+    list.map(_, fn(drift) {
+      Drift(
+        account: drift.account,
+        period: drift.period,
+        settled_micro: drift.settled_micro,
+        charged_micro: drift.charged_micro,
+        reserved_micro: drift.reserved_micro,
+        held_micro: drift.held_micro,
+      )
+    }),
+  )
+}
+
+pub fn budget(
+  db: pog.Connection,
+  account account: String,
+  period period: String,
+) -> Result(Option(Budget), storage.Failure) {
+  read_budget_postgres.budget(db, account, period)
+  |> result.map(public_budget)
+}
+
+fn public_budget(budget: Option(domain.Budget)) -> Option(Budget) {
+  case budget {
+    Some(domain.Budget(limit_micro:, reserved_micro:, settled_micro:)) ->
+      Some(Budget(limit_micro:, reserved_micro:, settled_micro:))
+    None -> None
+  }
+}
+
+fn outcome(step: domain.Step) -> Outcome {
+  case step {
+    domain.Apply -> Done
+    domain.AlreadyDone -> Repeated
+  }
+}
+
+fn to_refusal(error: ports.StoreError) -> Refusal {
+  case error {
+    ports.Refused(refusal) -> refused(refusal)
+    ports.StoreUnavailable -> TryAgain
+    ports.StoreDefect(detail:) -> Failed(detail:)
+  }
+}
+
+fn refused(refusal: domain.Refusal) -> Refusal {
+  case refusal {
+    domain.Invalid(field:) -> Invalid(field:)
+    domain.UnknownBudget -> UnknownBudget
+    domain.BudgetExhausted -> BudgetExhausted
+    domain.TurnLimitReached -> TurnLimitReached
+    domain.RequestIdReused -> RequestIdReused
+    domain.UnknownRequest -> UnknownRequest
+    domain.NotSent -> NotSent
+    domain.AlreadySent -> AlreadySent
+    domain.AlreadySettled -> AlreadySettled
+    domain.AlreadyReleased -> AlreadyReleased
+    domain.SettledDifferently -> SettledDifferently
+  }
+}
