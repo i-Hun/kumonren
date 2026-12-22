@@ -28,7 +28,7 @@ Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when the
 - **Launcher**. A small service: start, stop, remove, status, and one command. Only it talks to OpenShell, which owns the Docker socket, or creates pods in Kubernetes, and it starts only the approved image.
 - **Gateway** (*planned*). agentgateway is the single exit for models and MCP: it checks the hub token, limits and logs every call. Behind it LiteLLM holds provider keys. Money stays in the hub, which reserves before the call ([ADR-0042](adr/0042-models-through-agentgateway-and-litellm.md)).
 
-**Stop.** A person may stop a turn at any moment before it ends. The hub stores the wish, and from then on the turn can get no answer. The engine learns of it at its next request or renewal, which comes within five seconds, interrupts its model call or tool and confirms. Without an engine the hub ends the turn at once; when the engine is silent, it does so after the claim expires. A model request that was already sent is paid at its true price.
+**Stop.** A person may stop a turn at any moment before it ends. The hub stores the wish, and from then on the turn can get no answer. The engine learns of it at its next request or renewal, which comes within five seconds, interrupts its model call or tool and confirms. Without an engine the hub ends the turn at once; when the engine is silent, it does so after the claim expires. A model request that was already sent is paid at its true price. To interrupt a command, the engine will stop the sandbox, which keeps its files (*planned*: the engine runs no commands yet).
 
 ## Trust borders
 

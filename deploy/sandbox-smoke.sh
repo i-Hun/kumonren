@@ -86,6 +86,23 @@ expect "stop" ' 204' "$(api POST "$one/stop")"
 expect "start after a stop" ' 204' "$(api PUT "$one")"
 expect "files survive a stop" kept "$(out 'cat ~/file')"
 
+# How a command ends when a person stops its turn.
+answer="$(mktemp)"
+SECONDS=0
+run "$one" 60 '(sleep 20; touch ~/left-went-on) & touch ~/began; sleep 20; touch ~/went-on' >"$answer" &
+running=$!
+for _ in {1..20}; do [ "$(out 'cat ~/began && echo yes')" = yes ] && break; sleep 0.5; done
+expect "a command is running" yes "$(out 'cat ~/began && echo yes')"
+expect "stop during a command" ' 204' "$(api POST "$one/stop")"
+wait "$running"
+[ "$SECONDS" -lt 18 ] || { echo "a stop waits for the command: $SECONDS s" >&2; exit 1; }
+expect "a stopped command has no result" '{"error":"outcome_unknown"} 503' "$(cat "$answer")"
+rm "$answer"
+revive "start after a stopped command"
+[ "$SECONDS" -gt 22 ] || sleep "$((23 - SECONDS))"
+expect "a stopped command does not go on, nor what it left behind" began \
+  "$(out 'cd && ls began went-on left-went-on 2>/dev/null')"
+
 crash "$one"
 revive "start after a crash"
 expect "files survive a crash" kept "$(out 'cat ~/file')"
