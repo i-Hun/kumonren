@@ -8,6 +8,7 @@ import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/json
 import gleam/list
+import gleam/option.{None}
 import gleam/string
 
 const claimed =
@@ -17,6 +18,8 @@ const claimed =
     model: "m",
     reports: ["a", "b"],
     claim_seconds: 900,
+    question: "Compare",
+    sandbox: None,
   )
 
 const final =

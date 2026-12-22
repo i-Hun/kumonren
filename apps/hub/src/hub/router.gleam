@@ -6,6 +6,7 @@ import hub/engine_api
 import hub/history_api
 import hub/reply
 import hub/session_api
+import hub/turn_end
 import hub/ui
 import wisp.{type Request, type Response}
 
@@ -62,9 +63,9 @@ pub fn handle(request: Request, context: Context) -> Response {
         "read-result" -> history_api.read_result(request, context, turn_id)
         "edit-result" -> history_api.edit_result(request, context, turn_id)
         "renew" -> engine_api.renew(request, context, turn_id)
-        "finish" -> engine_api.finish(request, context, turn_id)
-        "fail" -> engine_api.fail(request, context, turn_id)
-        "stopped" -> engine_api.stopped(request, context, turn_id)
+        "finish" -> turn_end.finish(request, context, turn_id)
+        "fail" -> turn_end.fail(request, context, turn_id)
+        "stopped" -> turn_end.stopped(request, context, turn_id)
         _ -> wisp.not_found()
       }
     }

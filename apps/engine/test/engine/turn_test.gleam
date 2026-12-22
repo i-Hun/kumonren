@@ -6,6 +6,7 @@ import engine/turn
 import gleam/erlang/process.{type Subject}
 import gleam/json
 import gleam/list
+import gleam/option.{None}
 import gleam/string
 
 fn claimed(reports: List(String)) -> hub_client.Turn {
@@ -15,6 +16,8 @@ fn claimed(reports: List(String)) -> hub_client.Turn {
     model: "m",
     reports:,
     claim_seconds: 60,
+    question: "Compare",
+    sandbox: None,
   )
 }
 
@@ -303,7 +306,7 @@ pub fn only_already_requested_repeats_a_model_call_test() {
 pub fn claim_tells_apart_a_turn_nothing_and_no_reply_test() {
   let claim = fn(reply) { hub_client.claim(fn(_) { reply }, "token", "k") }
   let body =
-    "{\"turn_id\":\"t1\",\"question\":\"q\",\"model\":\"m\",\"tools\":[],\"token\":\"turn-token\",\"reports\":[\"a\",\"b\"],\"claim_seconds\":60}"
+    "{\"turn_id\":\"t1\",\"question\":\"Compare\",\"model\":\"m\",\"tools\":[],\"token\":\"turn-token\",\"reports\":[\"a\",\"b\"],\"claim_seconds\":60,\"sandbox\":null}"
   assert claim(Ok(#(200, body))) == hub_client.Claimed(claimed(["a", "b"]))
   assert claim(Ok(#(204, ""))) == hub_client.NothingToClaim
   assert claim(Error(Nil)) == hub_client.Unknown

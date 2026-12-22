@@ -28,6 +28,10 @@ pub const period = "all"
 pub type AcceptMessage =
   fn(String, String, String) -> Result(sessions.Receipt, sessions.Refusal)
 
+pub type Sandbox {
+  Sandbox(url: String, name: String, key: String)
+}
+
 pub type Context {
   Context(
     access_token: String,
@@ -61,6 +65,7 @@ pub type Context {
     claim_seconds: Int,
     /// Names of the documents that a turn compares.
     reports: List(String),
+    sandbox: Option(Sandbox),
     turn_cost: fn(String) -> Result(usage.TurnCost, storage.Failure),
   )
 }
@@ -98,6 +103,13 @@ pub fn build(
     turn_seconds: config.turn_seconds,
     claim_seconds: config.claim_seconds,
     reports: list.map(config.report_files, reports.name),
+    sandbox: option.map(config.launcher, fn(launcher) {
+      Sandbox(
+        launcher.url,
+        account,
+        identity.sandbox_key(secret: launcher.token, name: account),
+      )
+    }),
     turn_cost: fn(turn_id) { usage.turn_cost(db, turn_id:) },
   )
 }

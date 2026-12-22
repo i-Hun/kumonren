@@ -11,6 +11,7 @@ gleam_http = ">= 4.5.0 and < 5.0.0"
 gleam_json = ">= 3.1.0 and < 4.0.0"
 gleam_otp = ">= 1.3.0 and < 2.0.0"
 gleam_stdlib = ">= 1.0.0 and < 2.0.0"
+identity = { path = "../../packages/identity" }
 mist = ">= 6.0.3 and < 7.0.0"
 sandbox = { path = "../../packages/sandbox" }
 wisp = ">= 2.2.2 and < 3.0.0"

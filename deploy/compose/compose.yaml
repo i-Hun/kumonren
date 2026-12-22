@@ -51,6 +51,8 @@ services:
       KUMOREN_BUDGET_MICRO: ${KUMOREN_BUDGET_MICRO:?run up.sh}
       KUMOREN_TURN_LIMIT_MICRO: ${KUMOREN_TURN_LIMIT_MICRO:?run up.sh}
       KUMOREN_TURN_REQUEST_LIMIT: ${KUMOREN_TURN_REQUEST_LIMIT:?run up.sh}
+      KUMOREN_LAUNCHER_URL: http://launcher:4100
+      LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run up.sh}
       KUMOREN_REPORT_A: /reports/smoke-a.json
       KUMOREN_REPORT_B: /reports/smoke-b.json
     volumes:
@@ -70,8 +72,8 @@ services:
       timeout: 3s
       retries: 30
 
-  # Runs the agent loop. It reaches the hub and nothing else: no database, no
-  # provider, no key of either.
+  # The engine reaches the hub and launcher. Its sandbox key opens only
+  # the sandbox of its turn.
   engine:
     build:
       context: ../..
@@ -114,7 +116,7 @@ services:
       SANDBOX_IMAGE: kumoren-sandbox
       SANDBOX_MEMORY_MB: 1024
       SANDBOX_CPUS: 1
-    networks: [default, openshell]
+    networks: [default, openshell, engine]
     ports:
       - "127.0.0.1:4100:4100"
     volumes:

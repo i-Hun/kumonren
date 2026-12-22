@@ -10,6 +10,25 @@ import gleam/result
 import gleam/string
 import mcp_hub
 
+pub fn personal(answer: String) -> Result(String, Nil) {
+  let fields = decode.dict(decode.string, decode.string)
+  use values <- result.try(
+    json.parse(answer, fields) |> result.replace_error(Nil),
+  )
+  use text <- result.try(dict.get(values, "text"))
+  // JSON decoding merges duplicate keys. A single string pair has exactly
+  // four unescaped quotes, even when the text itself contains JSON.
+  let parts =
+    answer
+    |> string.replace("\\\\", "")
+    |> string.replace("\\\"", "")
+    |> string.split("\"")
+  case parts, string.trim(text) {
+    [_, _, _, _, _], trimmed if trimmed != "" -> Ok(text)
+    _, _ -> Error(Nil)
+  }
+}
+
 /// The same answer written again. A reader of JSON may take another of two
 /// equal keys than the hub, so only one of them may be left. `null` is refused.
 pub fn normalize(answer: String) -> Result(String, Nil) {

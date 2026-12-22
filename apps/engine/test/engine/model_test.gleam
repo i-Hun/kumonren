@@ -6,6 +6,7 @@ import engine/model
 import engine/turn
 import gleam/erlang/process
 import gleam/list
+import gleam/option.{None}
 import gleam/string
 
 const claimed =
@@ -15,6 +16,8 @@ const claimed =
     model: "m",
     reports: ["a", "b"],
     claim_seconds: 900,
+    question: "Compare",
+    sandbox: None,
   )
 
 const ready =

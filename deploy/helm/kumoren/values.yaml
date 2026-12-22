@@ -17,6 +17,7 @@ secret: kumoren
 # deploy/sandbox.Dockerfile of the same commit.
 images:
   hub: kumoren-hub:dev
+  engine: kumoren-engine:dev
   migrate: kumoren-migrate:dev
   launcher: kumoren-launcher:dev
   sandbox: kumoren-sandbox:dev
@@ -30,6 +31,14 @@ hub:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {memory: 512Mi}
 
+engine:
+  replicas: 1
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+
+# Enable the launcher for the personal agent. Only the hub and launcher share
+# LAUNCHER_TOKEN. The engine gets a key for one sandbox from the hub.
 # Use a dedicated namespace. Install the admin policy first and check admission
 # before use (deploy/dev.example.yaml). The Role grants access to other pods.
 # Sandboxes are closed by a NetworkPolicy, so the network plugin must enforce it.

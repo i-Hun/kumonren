@@ -8,6 +8,7 @@ import engine/renewal
 import engine/turn
 import gleam/erlang/process.{type Pid, type Subject}
 import gleam/list
+import gleam/option.{None}
 
 const claimed =
   hub_client.Turn(
@@ -16,6 +17,8 @@ const claimed =
     model: "m",
     reports: ["a", "b"],
     claim_seconds: 3,
+    question: "Compare",
+    sandbox: None,
   )
 
 const turn_stopped = Ok(#(409, "{\"error\":\"turn_stopped\"}"))

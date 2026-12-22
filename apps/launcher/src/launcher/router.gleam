@@ -8,6 +8,7 @@ import gleam/http.{Delete, Get, Post, Put}
 import gleam/http/request
 import gleam/json.{type Json}
 import gleam/result
+import identity
 import sandbox.{type Output, type Refusal, type State}
 import wisp.{type Request, type Response}
 
@@ -31,7 +32,7 @@ pub fn handle(request: Request, context: Context) -> Response {
   case wisp.path_segments(request) {
     ["readyz"] -> ready(context)
     ["v1", "sandboxes", name, ..rest] -> {
-      use <- require_token(request, context.token)
+      use <- require_access(request, context.token, name)
       case request.method, rest {
         Get, [] -> state(context, name)
         Put, [] -> done(context.start(name))
@@ -46,19 +47,29 @@ pub fn handle(request: Request, context: Context) -> Response {
   }
 }
 
-fn require_token(
+/// The token of the launcher opens everything. The key of a sandbox opens that
+/// one alone, and cannot remove it: its disk belongs to the agent, not to one
+/// turn.
+fn require_access(
   request: Request,
   token: String,
+  name: String,
   next: fn() -> Response,
 ) -> Response {
-  let given = request.get_header(request, "authorization") |> result.unwrap("")
-  let matches =
-    crypto.secure_compare(
-      bit_array.from_string(given),
-      bit_array.from_string("Bearer " <> token),
-    )
-  use <- bool.lazy_guard(!matches, fn() { problem("unauthorized", 401) })
+  let key = identity.sandbox_key(secret: token, name:)
+  let allowed =
+    carries(request, token)
+    || { request.method != Delete && carries(request, key) }
+  use <- bool.lazy_guard(!allowed, fn() { problem("unauthorized", 401) })
   next()
+}
+
+fn carries(request: Request, token: String) -> Bool {
+  let given = request.get_header(request, "authorization") |> result.unwrap("")
+  crypto.secure_compare(
+    bit_array.from_string(given),
+    bit_array.from_string("Bearer " <> token),
+  )
 }
 
 /// Ready means that whoever runs the sandboxes answers, for any name.

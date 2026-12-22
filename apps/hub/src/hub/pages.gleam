@@ -98,7 +98,10 @@ fn entry(priced: Priced) -> Element(Nil) {
         sessions.Failed(code) -> [h.p([], [h.text("Failed: " <> code)])]
         sessions.Done(answer, draft) -> [
           h.h3([], [h.text("Done — answer")]),
-          comparison(answer),
+          case answer.personal(answer) {
+            Ok(text) -> h.pre([], [h.text(text)])
+            Error(Nil) -> comparison(answer)
+          },
           h.h3([], [h.text("Private draft")]),
           h.p([], [h.text(draft)]),
         ]

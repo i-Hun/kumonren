@@ -8,6 +8,7 @@ import gleam/dynamic/decode.{type Decoder}
 import gleam/erlang/process
 import gleam/int
 import gleam/json.{type Json}
+import gleam/option.{type Option}
 import gleam/result
 
 /// Longer than the longest model call that the hub allows.
@@ -42,7 +43,16 @@ pub type Turn {
     reports: List(String),
     /// How long the hub keeps the turn for an engine that is silent.
     claim_seconds: Int,
+    question: String,
+    /// Only a turn of the personal agent has one.
+    sandbox: Option(Sandbox),
   )
+}
+
+/// Where the launcher listens, without a trailing slash, and the one sandbox
+/// that the key opens there.
+pub type Sandbox {
+  Sandbox(url: String, name: String, key: String)
 }
 
 pub type Claim {
@@ -105,7 +115,24 @@ fn turn_decoder() -> Decoder(Turn) {
   use model <- decode.field("model", decode.string)
   use reports <- decode.field("reports", decode.list(decode.string))
   use claim_seconds <- decode.field("claim_seconds", decode.int)
-  decode.success(Turn(id:, token:, model:, reports:, claim_seconds:))
+  use question <- decode.field("question", decode.string)
+  use sandbox <- decode.field("sandbox", decode.optional(sandbox_decoder()))
+  decode.success(Turn(
+    id:,
+    token:,
+    model:,
+    reports:,
+    claim_seconds:,
+    question:,
+    sandbox:,
+  ))
+}
+
+fn sandbox_decoder() -> Decoder(Sandbox) {
+  use url <- decode.field("url", decode.string)
+  use name <- decode.field("name", decode.string)
+  use key <- decode.field("key", decode.string)
+  decode.success(Sandbox(url:, name:, key:))
 }
 
 /// At least three renewals fit in one claim, so one of them may be lost.
@@ -183,15 +210,20 @@ pub fn call_decoder() -> Decoder(ToolCall) {
   decode.success(agent_loop.tool_call(id:, name:, arguments:))
 }
 
-/// Ends the turn with its answer. The hub checks every citation of it.
+/// The end of a turn that succeeded. `text` is JSON; the hub checks it as the
+/// agent of the turn requires.
+pub type Answer {
+  Answer(text: String, private_draft: String)
+}
+
 pub fn finish(
   send: Send,
   turn: Turn,
-  answer: agent_loop.Answer,
+  answer: Answer,
 ) -> Result(Nil, PortError) {
   report(send, turn, "finish", [
-    #("answer", json.string(agent_loop.answer_json(answer))),
-    #("private_draft", json.string(answer.draft)),
+    #("answer", json.string(answer.text)),
+    #("private_draft", json.string(answer.private_draft)),
   ])
 }
 
@@ -311,7 +343,8 @@ fn decode_reply(
   }
 }
 
-fn code_of(status: Int, body: String) -> String {
+/// The code of a refusal, also of the launcher.
+pub fn code_of(status: Int, body: String) -> String {
   json.parse(body, decode.at(["error"], decode.string))
   |> result.lazy_unwrap(fn() { "http_" <> int.to_string(status) })
 }

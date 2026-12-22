@@ -1,5 +1,5 @@
-//// The tools of a turn. Every call goes to the hub under the token of the turn:
-//// the engine itself has nothing to read or to change.
+//// The tools that the hub serves. Every call goes there under the token of the
+//// turn: the engine itself has nothing to read or to change.
 
 import agent_loop.{type PortError, type Task, type ToolCall, type ToolReport}
 import engine/hub_client.{type Send, type Turn}
@@ -18,11 +18,15 @@ const read_result = "read_result"
 
 const edit_result = "edit_result"
 
-/// All of them are shared: an edit changes only what the model sees, and the
-/// hub does it once for one call.
 pub fn all(task: Task) -> List(agent_loop.TurnTool) {
+  [agent_loop.report_tool(task), ..results()]
+}
+
+/// The tools with which any agent looks after its context. All of them are
+/// shared: an edit changes only what the model sees, and the hub does it once
+/// for one call.
+pub fn results() -> List(agent_loop.TurnTool) {
   [
-    agent_loop.report_tool(task),
     agent_loop.shared_tool(
       list_results,
       "List the tool results of this task: the number, the call and the size of each.",
@@ -82,15 +86,31 @@ fn field(kind: String, description: String) -> Json {
 
 /// A refusal is a result too: the model reads it and decides what to do.
 pub fn run(send: Send, turn: Turn, task: Task, call: ToolCall) -> ToolReport {
-  let outcome = case call.name {
-    name if name == list_results -> listed(send, turn)
+  // The loop runs no call of a tool that it was not given.
+  use <- run_or(send, turn, call)
+  report(send, turn, task, call) |> reported(call)
+}
+
+/// Runs a call of `results`, and leaves any other to the agent.
+pub fn run_or(
+  send: Send,
+  turn: Turn,
+  call: ToolCall,
+  otherwise: fn() -> ToolReport,
+) -> ToolReport {
+  case call.name {
+    name if name == list_results -> listed(send, turn) |> reported(call)
     name if name == read_result ->
       with_arguments(call, read_decoder(), read(send, turn, _))
+      |> reported(call)
     name if name == edit_result ->
       with_arguments(call, edit_decoder(), edit(send, turn, call, _))
-    // The loop runs no call of a tool that it was not given.
-    _ -> report(send, turn, task, call)
+      |> reported(call)
+    _ -> otherwise()
   }
+}
+
+fn reported(outcome: Result(String, String), call: ToolCall) -> ToolReport {
   case outcome {
     Ok(content) -> agent_loop.returned(call.id, content)
     Error(message) -> agent_loop.errored(call.id, message)

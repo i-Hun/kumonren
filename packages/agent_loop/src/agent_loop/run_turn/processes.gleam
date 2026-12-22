@@ -143,7 +143,7 @@ fn collect(
                 selector,
                 rest,
                 [
-                  #(run.index, tools.Errored(run.call_id, crashed_text)),
+                  #(run.index, tools.Errored(run.call_id, domain.crashed_text)),
                   ..results
                 ],
                 poll_ms,
@@ -246,5 +246,3 @@ fn take_pid(
 fn aborted(call_id: String) -> tools.ToolReport {
   tools.Aborted(call_id)
 }
-
-const crashed_text = "инструмент упал в своём процессе"

@@ -2,13 +2,19 @@
 
 import envoy
 import gleam/bool
+import gleam/http/request
 import gleam/int
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/reports
 import identity
 import models
+
+pub type Launcher {
+  Launcher(url: String, token: String)
+}
 
 pub type Config {
   Config(
@@ -38,6 +44,7 @@ pub type Config {
     retry: models.Policy,
     /// The files of the two reports to compare, or none.
     report_files: List(String),
+    launcher: Option(Launcher),
     bind: String,
     port: Int,
   )
@@ -138,6 +145,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     "KUMOREN_TURN_REQUEST_LIMIT",
   ))
   use report_files <- result.try(report_files(get))
+  use launcher <- result.try(launcher(get))
   use port <- result.map(case get("PORT") {
     Ok(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
     Error(Nil) -> Ok(4000)
@@ -159,9 +167,31 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     turn_request_limit:,
     retry:,
     report_files:,
+    launcher:,
     bind:,
     port:,
   )
+}
+
+fn launcher(get: Get) -> Result(Option(Launcher), ConfigError) {
+  let name = "KUMOREN_LAUNCHER_URL"
+  case get(name) {
+    Error(Nil) -> Ok(None)
+    Ok(url) -> {
+      use base <- result.try(
+        request.to(url) |> result.replace_error(Invalid(name)),
+      )
+      use <- bool.guard(
+        when: base.host == ""
+          || base.query != None
+          || string.contains(url, "#")
+          || string.ends_with(url, "/"),
+        return: Error(Invalid(name)),
+      )
+      use secret <- result.map(token(get, "LAUNCHER_TOKEN"))
+      Some(Launcher(url, secret))
+    }
+  }
 }
 
 fn required(get: Get, name: String) -> Result(String, ConfigError) {

@@ -5,6 +5,7 @@ import engine/hub_client.{type Call}
 import engine/tools
 import gleam/erlang/process
 import gleam/list
+import gleam/option.{None}
 import gleam/string
 
 const claimed =
@@ -14,6 +15,8 @@ const claimed =
     model: "m",
     reports: ["a", "b"],
     claim_seconds: 900,
+    question: "Compare",
+    sandbox: None,
   )
 
 /// The report of the call, and what the hub was asked for it.

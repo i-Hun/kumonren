@@ -3,7 +3,8 @@
 # deploy/sandbox-smoke.sh for the Kubernetes driver. Needs jq.
 set -euo pipefail
 cd "$(dirname "$0")"
-kube() { kubectl --context kind-kumoren --namespace kumoren "$@"; }
+kubectl_cmd=(kubectl --context kind-kumoren --namespace kumoren)
+kube() { "${kubectl_cmd[@]}" "$@"; }
 secret() { kube get secret kumoren -o "go-template={{.data.$1 | base64decode}}"; }
 tunnels=()
 leave() {
@@ -14,7 +15,7 @@ trap leave EXIT
 # Right after an upgrade a tunnel may lead to the old pod, so try a new one.
 tunnel() { # SERVICE LOCAL_PORT PORT PATH
   for _ in {1..10}; do
-    kube port-forward "service/$1" "$2:$3" >/dev/null 2>&1 &
+    "${kubectl_cmd[@]}" port-forward "service/$1" "$2:$3" >/dev/null 2>&1 &
     tunnels+=("$!")
     sleep 2
     if curl -fsS -m 10 -o /dev/null "http://127.0.0.1:$2$4"; then return; fi
@@ -26,7 +27,9 @@ tunnel() { # SERVICE LOCAL_PORT PORT PATH
 
 ../admission/check.sh kind-kumoren kumoren kumoren
 tunnel kumoren-hub 4001 4000 /healthz
-KUMOREN_TOKEN="$(secret KUMOREN_TOKEN)" KUMOREN_URL=http://127.0.0.1:4001 ../smoke.sh
+KUMOREN_TOKEN="$(secret KUMOREN_TOKEN)"
+KUMOREN_URL=http://127.0.0.1:4001
+( export KUMOREN_TOKEN KUMOREN_URL; ../smoke.sh )
 
 tunnel kumoren-launcher 4101 4100 /readyz
 LAUNCHER_URL=http://127.0.0.1:4101
@@ -91,10 +94,25 @@ extra() {
   may no create deployments
   may no get pods --namespace default
 }
-. ../sandbox-smoke.sh
+(
+  leave() { :; }
+  . ../sandbox-smoke.sh
+  expect "remove the disk" ' 204' "$(api DELETE "$one")"
+  claim() { kube get pvc "sandbox-$one" --ignore-not-found -o name; }
+  for _ in {1..30}; do [ -z "$(claim)" ] && break; sleep 1; done
+  expect "no claim is left" '' "$(claim)"
+)
 
-expect "remove the disk" ' 204' "$(api DELETE "$one")"
-claim() { kube get pvc "sandbox-$one" --ignore-not-found -o name; }
-for _ in {1..30}; do [ -z "$(claim)" ] && break; sleep 1; done
-expect "no claim is left" '' "$(claim)"
+provider_admin() {
+  kube exec deployment/provider -- curl -fsS -m 15 -X "$1" "http://127.0.0.1:8080$2" \
+    -H 'content-type: application/json' ${3:+-d "$3"}
+}
+kill_engine() {
+  kube delete pod --grace-period=0 --force \
+    -l app.kubernetes.io/instance=kumoren,app.kubernetes.io/component=engine
+}
+revive_engine() { kube rollout status deployment/kumoren-engine --timeout 60s; }
+kube exec deployment/kumoren-engine -- sh -ec 'test -n "$KUMOREN_HUB_URL" && test -z "${LAUNCHER_TOKEN+x}"'
+echo "ok: the engine has no launcher token"
+( . ../agent-smoke.sh )
 echo "kind smoke: ok"

@@ -96,6 +96,15 @@ pub const skipped_text = "пропущено: пришло новое сообщ
 
 pub const length_text = "не выполнено: ответ обрезан лимитом вывода"
 
+pub fn uncertain(content: String) -> Bool {
+  content == tools.sandbox_unavailable_text
+  || content == unknown_outcome_text
+  || content == crashed_text
+  || content == missing_report_text
+}
+
+pub const crashed_text = "инструмент упал в своём процессе"
+
 pub const unknown_outcome_text =
   "исход неизвестен: движок прервался во время вызова, повторно не выполнялся"
 

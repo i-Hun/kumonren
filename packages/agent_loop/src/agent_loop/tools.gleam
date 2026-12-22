@@ -7,6 +7,9 @@
 
 import gleam/json
 
+pub const sandbox_unavailable_text =
+  "no answer from the sandbox: the call may have run, check before you repeat it"
+
 pub type ToolMode {
   Shared
   Exclusive
