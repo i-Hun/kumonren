@@ -172,7 +172,7 @@ fn path(turn: Turn, action: String) -> String {
 
 /// What the model answered: a text, or calls of tools.
 pub type Reply {
-  Reply(text: String, tool_calls: List(ToolCall))
+  Reply(text: String, reasoning: String, tool_calls: List(ToolCall))
 }
 
 /// One paid model request. The hub answers a repeat of the same key and input
@@ -198,8 +198,10 @@ pub fn ask_model(
 
 fn reply_decoder() -> Decoder(Reply) {
   use text <- decode.field("content", decode.string)
+  // An answer saved before the reasoning was kept has none.
+  use reasoning <- decode.optional_field("reasoning", "", decode.string)
   use tool_calls <- decode.field("tool_calls", decode.list(call_decoder()))
-  decode.success(Reply(text:, tool_calls:))
+  decode.success(Reply(text:, reasoning:, tool_calls:))
 }
 
 /// A call as the hub writes it, in a model answer and in the journal.

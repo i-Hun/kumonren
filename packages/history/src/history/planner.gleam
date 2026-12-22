@@ -224,12 +224,18 @@ fn message_json(message: Message) -> Json {
         #("role", json.string("user")),
         #("content", json.string(text)),
       ])
-    ModelReply(text:, tool_calls:) ->
+    ModelReply(text:, reasoning:, tool_calls:) -> {
+      let calls = [#("tool_calls", json.array(tool_calls, call_json))]
+      let rest = case reasoning {
+        "" -> calls
+        _ -> [#("reasoning_content", json.string(reasoning)), ..calls]
+      }
       json.object([
         #("role", json.string("assistant")),
         #("content", json.string(text)),
-        #("tool_calls", json.array(tool_calls, call_json)),
+        ..rest
       ])
+    }
     ToolResult(call_id:, content:) ->
       json.object([
         #("role", json.string("tool")),

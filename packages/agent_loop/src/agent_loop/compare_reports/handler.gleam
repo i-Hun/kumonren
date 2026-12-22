@@ -57,7 +57,7 @@ fn read_reports(
     list.fold(messages, #([], []), fn(state, message) {
       let #(calls, read) = state
       case message {
-        ports.Assistant(_, calls) -> #(calls, read)
+        ports.Assistant(tool_calls: calls, ..) -> #(calls, read)
         ports.ToolResult(call_id, "{" <> _) -> #(
           calls,
           list.find(calls, fn(call: ports.ToolCall) { call.id == call_id })

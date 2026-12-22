@@ -10,6 +10,7 @@ import gleam/option.{None}
 import gleam/string
 import history
 import hub/context.{type Context, Context}
+import hub/history_wire
 import hub/support.{type Turn, call}
 import storage
 
@@ -35,6 +36,7 @@ fn reply(text: String, call_ids: List(String)) -> Json {
   }
   event("assistant", [
     #("text", json.string(text)),
+    #("reasoning", json.string("I must read")),
     #("tool_calls", json.array(call_ids, call)),
   ])
 }
@@ -115,6 +117,17 @@ pub fn the_events_of_a_turn_are_read_back_in_order_test() {
   // The reply was lost: the same request writes nothing.
   assert record(context, turn, "k", events) == recorded
   assert journal(context, turn) == written
+}
+
+/// An engine from before the reasoning was kept writes none.
+pub fn an_entry_without_reasoning_is_accepted_test() {
+  let old = "{\"kind\":\"assistant\",\"text\":\"a\",\"tool_calls\":[]}"
+  assert json.parse(old, history_wire.event_decoder())
+    == Ok(history.Said(history.ModelReply("a", "", [])))
+  let event = json.to_string(reply("a", ["c"]))
+  let assert Ok(history.Said(message)) =
+    json.parse(event, history_wire.event_decoder())
+  assert json.to_string(history_wire.messages([message])) == "[" <> event <> "]"
 }
 
 pub fn a_refused_list_leaves_nothing_test() {

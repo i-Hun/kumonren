@@ -4,6 +4,7 @@ import agent_loop
 import gleam/erlang/process
 import gleam/json
 import gleam/list
+import gleam/string
 
 pub fn a_turn_runs_a_call_and_finishes_test() {
   let call = agent_loop.tool_call(id: "r1", name: "read", arguments: "{}")
@@ -12,8 +13,8 @@ pub fn a_turn_runs_a_call_and_finishes_test() {
     agent_loop.turn_ports(
       complete: fn(request) {
         case request.number {
-          1 -> Ok(agent_loop.completion("", [call], agent_loop.tool_use()))
-          _ -> Ok(agent_loop.completion("done", [], agent_loop.stopped()))
+          1 -> Ok(agent_loop.completion("", "", [call], agent_loop.tool_use()))
+          _ -> Ok(agent_loop.completion("done", "", [], agent_loop.stopped()))
         }
       },
       record: fn(position, entries) {
@@ -56,6 +57,58 @@ pub fn a_turn_runs_a_call_and_finishes_test() {
     ]
 }
 
+/// The requests of a turn whose first reply has a call and this reasoning.
+fn requests(reasoning: String) -> List(#(String, Int)) {
+  let call = agent_loop.tool_call(id: "r1", name: "read", arguments: "{}")
+  let asked = process.new_subject()
+  let ports =
+    agent_loop.turn_ports(
+      complete: fn(request) {
+        let messages = agent_loop.messages_json(request.messages)
+        process.send(asked, #(messages, request.max_output_tokens))
+        case request.number {
+          1 ->
+            agent_loop.completion("", reasoning, [call], agent_loop.tool_use())
+          _ -> agent_loop.completion("done", "", [], agent_loop.stopped())
+        }
+        |> Ok
+      },
+      record: fn(_, _) { Ok(Nil) },
+      execute: list.map(_, fn(call: agent_loop.ToolCall) {
+        agent_loop.returned(call.id, "content")
+      }),
+      control: agent_loop.continue_turn,
+      steering: fn() { [] },
+      follow_up: fn() { [] },
+    )
+  let config =
+    agent_loop.turn_config(
+      tools: [agent_loop.shared_tool("read", "Read.", json.object([]))],
+      request_limit: 2,
+      context_window: 10_000,
+      max_output_tokens: 10_000,
+    )
+  let go = agent_loop.said(agent_loop.user_message("go"))
+  assert agent_loop.run_turn(ports, config, [go]).end
+    == agent_loop.TurnFinished("done")
+  let assert Ok(first) = process.receive(asked, within: 0)
+  let assert Ok(second) = process.receive(asked, within: 0)
+  [first, second]
+}
+
+pub fn the_next_request_gives_the_reasoning_back_test() {
+  let assert [#(first, _), #(second, _)] = requests("I must read")
+  assert !string.contains(first, "reasoning_content")
+  assert string.contains(second, "\"reasoning_content\":\"I must read\"")
+}
+
+pub fn the_reasoning_takes_room_of_the_output_test() {
+  let assert [_, #(_, without)] = requests("")
+  let assert [_, #(_, with)] = requests(string.repeat("x", 4000))
+  // A thousand tokens and a tenth for the tokenizer.
+  assert without - with == 1100
+}
+
 fn read_journal(entries: List(agent_loop.TurnEntry)) -> List(String) {
   case entries {
     [] -> []
@@ -67,7 +120,7 @@ fn read_journal(entries: List(agent_loop.TurnEntry)) -> List(String) {
             message,
             system: fn(text) { "system " <> text },
             user: fn(text) { "user " <> text },
-            assistant: fn(text, _) { "assistant " <> text },
+            assistant: fn(text, _, _) { "assistant " <> text },
             tool_result: fn(_, content) { "result " <> content },
           )
         },
