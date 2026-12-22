@@ -1,5 +1,6 @@
 //// What the routes need, and how the hub connects its modules for it.
 
+import audit
 import gleam/bit_array
 import gleam/crypto
 import gleam/list
@@ -32,6 +33,8 @@ pub type Context {
     engine_token: String,
     accept_message: AcceptMessage,
     turns: sessions.TurnStore,
+    /// The journal of a turn, read by number.
+    journal: audit.Journal,
     documents: mcp_hub.DocumentStore,
     meter: models.Meter,
     answers: models.Answers,
@@ -66,6 +69,7 @@ pub fn build(
       accept_and_open(messages, turns, session_id, request_key, text)
     },
     turns:,
+    journal: audit.postgres(db),
     documents: mcp_hub.postgres(db),
     meter: models.meter(usage.postgres(db)),
     answers: models.postgres(db),
