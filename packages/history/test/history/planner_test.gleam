@@ -224,6 +224,30 @@ pub fn a_summary_is_sized_by_the_room_left_in_the_copy_test() {
   assert tokens <= 8000
 }
 
+/// A short tail is kept as it is, so the first round may use the room the
+/// copy has left; the summary still cannot be larger than that room.
+pub fn a_summary_of_a_short_tail_respects_the_room_in_the_copy_test() {
+  let opening = Said(User(string.repeat("x", 5700)))
+  let step = [reply(["a"]), Said(ToolResult("a", string.repeat("y", 1000)))]
+  let events = numbered([opening, ..list.flatten(list.repeat(step, 2))])
+  // Opening 5744, each step 148 + 1063 = 1211, the prefix 74. After the first
+  // step the kept tail takes 1211, leaving 8000 - 5744 - 74 - 1211 = 971
+  // bytes for the summary, less than its share of 1000.
+  let assert Summarize(through:, summary_bytes:, ..) =
+    planner.plan(events, Limits(8000, 10_000))
+  assert through == 3
+  assert summary_bytes == 971
+  let next =
+    list.append(events, [
+      Recorded(
+        6,
+        Compacted(Summarized(through, string.repeat("x", summary_bytes))),
+      ),
+    ])
+  let assert Fits(tokens:, ..) = planner.plan(next, Limits(8000, 10_000))
+  assert tokens <= 8000
+}
+
 /// A call and its result stay together in every copy the planner leads to.
 pub fn compaction_never_breaks_a_call_from_its_result_test() {
   use #(events, limit, result_bytes) <- qcheck.given(qcheck.tuple3(
