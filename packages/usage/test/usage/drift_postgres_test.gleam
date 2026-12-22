@@ -2,7 +2,7 @@
 //// puts it back at the end.
 
 import usage
-import usage/db.{drift_for, fresh, reserve, with_db}
+import usage/db.{drift_for, fresh, mark_sent, reserve, settle, with_db}
 import usage/sql
 
 pub fn unexplained_debit_is_detected_test() {
@@ -39,7 +39,7 @@ pub fn a_settled_request_without_a_charge_is_drift_test() {
   let maximum = 100
   assert usage.set_budget(store, account:, period:, limit_micro: 1000)
     == Ok(Nil)
-  assert reserve(store, id, turn, account, period, maximum, 10_000)
+  assert reserve(store, id, turn, account, period, maximum, 150)
     == Ok(usage.Done)
   let assert Ok(_) = sql.set_reservation_state(db, id, "settled")
   let assert Ok(_) = sql.drop_reservation_hold(db, account, period, maximum)
@@ -56,7 +56,44 @@ pub fn a_settled_request_without_a_charge_is_drift_test() {
       held_micro: 0,
       mismatched_requests: 1,
     )
+  // The missing charge still holds the maximum for the turn: 100 + 51 does
+  // not fit under 150. The failed calls must not change the drift entry.
+  assert settle(store, id, 50)
+    == Error(usage.Failed("a settled reservation has no charge"))
+  assert reserve(store, fresh("r"), turn, account, period, 51, 150)
+    == Error(usage.TurnLimitReached)
+  assert drift_for(db, account) == [entry]
   let assert Ok(_) = sql.set_reservation_state(db, id, "released")
+  assert drift_for(db, account) == []
+}
+
+pub fn a_charge_without_settlement_is_drift_test() {
+  use db <- with_db
+  let store = usage.postgres(db)
+  let account = fresh("a")
+  let period = "2026-12"
+  let turn = fresh("t")
+  let id = fresh("r")
+  assert usage.set_budget(store, account:, period:, limit_micro: 1000)
+    == Ok(Nil)
+  assert reserve(store, id, turn, account, period, 100, 10_000)
+    == Ok(usage.Done)
+  assert mark_sent(store, id) == Ok(Nil)
+  assert settle(store, id, 40) == Ok(usage.Done)
+  // The charge stays, but its reservation no longer says it was settled.
+  let assert Ok(_) = sql.set_reservation_state(db, id, "released")
+  let assert [entry] = drift_for(db, account)
+  assert entry
+    == usage.Drift(
+      account:,
+      period:,
+      settled_micro: 40,
+      charged_micro: 40,
+      reserved_micro: 0,
+      held_micro: 0,
+      mismatched_requests: 1,
+    )
+  let assert Ok(_) = sql.set_reservation_state(db, id, "settled")
   assert drift_for(db, account) == []
 }
 
