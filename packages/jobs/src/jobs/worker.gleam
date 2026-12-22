@@ -1,105 +1,75 @@
-//// A supervised process that takes jobs of one queue and runs them one by one.
-////
-//// Every attempt runs in a process of its own. A crash or a hang ends that
-//// attempt and nothing else.
+//// Runs jobs with Oban. It takes and closes them itself, through connections
+//// of its own.
 
-import gleam/erlang/process.{type Subject}
-import gleam/option.{None, Some}
+import ffi
+import gleam/erlang/process
+import gleam/list
+import gleam/option
 import gleam/otp/actor
-import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
-import jobs/claim/handler as claiming
-import jobs/domain.{type Claim, type Outcome, Retry}
-import jobs/finish/handler as finishing
-import jobs/ports.{type JobStore}
+import jobs/domain.{type Worker, Claim, Done, GiveUp, Retry}
+import pog
+import storage
 
-/// Time to record the outcome before another worker may take the job.
-const reserve_ms = 1000
-
-pub type Settings {
-  Settings(
-    queue: String,
-    /// How long one attempt may take. At least two seconds.
-    lease_seconds: Int,
-    /// Pause after an empty queue or an unavailable database.
-    idle_ms: Int,
-  )
-}
-
-pub opaque type Message {
-  Look
-}
-
-pub fn supervised(
-  store: JobStore,
-  settings: Settings,
-  run: fn(Claim) -> Outcome,
-) -> ChildSpecification(Nil) {
-  supervision.worker(fn() { start(store, settings, run) })
-}
+const connections = 5
 
 pub fn start(
-  store: JobStore,
-  settings: Settings,
-  run: fn(Claim) -> Outcome,
+  instance: String,
+  database_url: String,
+  workers: List(Worker),
 ) -> actor.StartResult(Nil) {
-  actor.new_with_initialiser(1000, fn(self) {
-    case settings.lease_seconds >= 2 && settings.idle_ms > 0 {
-      False -> Error("a worker needs a lease of 2 seconds and a pause")
-      True -> {
-        process.send(self, Look)
-        Ok(actor.initialised(self) |> actor.returning(Nil))
-      }
-    }
-  })
-  |> actor.on_message(fn(self, _look) {
-    look(store, settings, run, self)
-    actor.continue(self)
-  })
-  |> actor.start
-}
-
-fn look(
-  store: JobStore,
-  settings: Settings,
-  run: fn(Claim) -> Outcome,
-  self: Subject(Message),
-) -> Nil {
-  let command = claiming.Command(settings.queue, settings.lease_seconds)
-  case claiming.handle(store, command) {
-    Ok(Some(claim)) -> {
-      let limit = settings.lease_seconds * 1000 - reserve_ms
-      let outcome = attempt(fn() { run(claim) }, limit)
-      // Nothing to do on an error: the lease runs out and the job is free.
-      let _ = finishing.handle(store, claim, outcome)
-      process.send(self, Look)
-    }
-    Ok(None) | Error(_) -> {
-      process.send_after(self, settings.idle_ms, Look)
-      Nil
-    }
+  let started = {
+    use timing <- result.try(
+      domain.timing(workers) |> result.map_error(domain.describe),
+    )
+    use database <- result.try(database(database_url))
+    let domain.Timing(rescue_after_ms:, rescue_every_ms:, look_every_ms:) =
+      timing
+    let plan =
+      ffi.QueuePlan(
+        connections:,
+        rescue_after_ms:,
+        rescue_every_ms:,
+        look_every_ms:,
+        pause: domain.pause_seconds,
+      )
+    ffi.start_queues(instance, database, plan, list.map(workers, queue))
+  }
+  case started {
+    Ok(pid) -> Ok(actor.Started(pid:, data: Nil))
+    Error(reason) -> Error(actor.InitFailed(reason))
   }
 }
 
-type Report {
-  Finished(Outcome)
-  Died
+fn queue(worker: Worker) -> ffi.Queue {
+  let limit_ms = domain.attempt_limit_ms(worker)
+  use job <- ffi.Queue(name: worker.queue, limit_ms:)
+  let ffi.QueueJob(key:, payload:, attempt:, attempts:) = job
+  case
+    worker.run(Claim(queue: worker.queue, key:, payload:, attempt:, attempts:))
+  {
+    Done -> ffi.Completed
+    Retry(reason:) -> ffi.Repeat(reason)
+    GiveUp(reason:) -> ffi.Stop(reason)
+  }
 }
 
-fn attempt(run: fn() -> Outcome, limit_ms: Int) -> Outcome {
-  let answer = process.new_subject()
-  let pid = process.spawn_unlinked(fn() { process.send(answer, run()) })
-  let monitor = process.monitor(pid)
-  let report =
-    process.new_selector()
-    |> process.select_map(answer, Finished)
-    |> process.select_specific_monitor(monitor, fn(_) { Died })
-    |> process.selector_receive(within: limit_ms)
-  process.demonitor_process(monitor)
-  process.kill(pid)
-  case report |> result.replace_error(Retry("the attempt took too long")) {
-    Ok(Finished(outcome)) -> outcome
-    Ok(Died) -> Retry("the attempt crashed")
-    Error(outcome) -> outcome
-  }
+/// `storage` reads the URL, so both pools understand it in the same way.
+fn database(url: String) -> Result(ffi.QueueDatabase, String) {
+  use config <- result.map(
+    storage.pool(process.new_name("jobs_address"), url, connections)
+    |> result.replace_error("the URL of the database is not valid"),
+  )
+  ffi.QueueDatabase(
+    host: config.host,
+    port: config.port,
+    name: config.database,
+    user: config.user,
+    password: option.unwrap(config.password, ""),
+    tls: case config.ssl {
+      pog.SslVerified -> ffi.TlsVerified
+      pog.SslUnverified -> ffi.TlsUnverified
+      pog.SslDisabled -> ffi.TlsOff
+    },
+  )
 }

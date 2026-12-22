@@ -3,20 +3,22 @@
 
 import envoy
 import gleam/dynamic/decode
+import gleam/erlang/atom
 import gleam/erlang/process
 import gleam/int
 import gleam/list
-import gleam/option.{None, Some}
 import gleam/otp/static_supervisor as supervisor
-import gleam/result
+import gleam/string
 import jobs.{type Claim, Enqueued, Repeated}
 import pog
 import storage
 
-fn pool() -> pog.Connection {
+/// Pools stay open until the end of all tests, and PostgreSQL takes a hundred
+/// connections.
+fn pool(size: Int) -> pog.Connection {
   let assert Ok(url) = envoy.get("DATABASE_URL")
   let name = process.new_name("jobs_test")
-  let assert Ok(config) = storage.pool(name, url, 10)
+  let assert Ok(config) = storage.pool(name, url, size)
   let assert Ok(started) = pog.start(config)
   started.data
 }
@@ -29,25 +31,94 @@ fn add(db: pog.Connection, queue: String, key: String, attempts: Int) {
   jobs.enqueue(db, queue:, key:, payload: "p-" <> key, attempts:)
 }
 
-fn take(db: pog.Connection, queue: String, lease: Int) -> option.Option(Claim) {
-  let assert Ok(claim) =
-    jobs.claim(jobs.postgres(db), queue:, lease_seconds: lease)
-  claim
+/// Starts one Oban instance in this process. Two of them are two copies of the
+/// worker, so each has a name of its own.
+fn start(workers: List(jobs.Worker)) -> process.Pid {
+  let assert Ok(url) = envoy.get("DATABASE_URL")
+  let instance = "jobs_test_" <> int.to_string(int.random(1_000_000_000))
+  let assert Ok(started) =
+    supervisor.new(supervisor.OneForOne)
+    |> supervisor.add(jobs.supervised_as(instance, url, workers))
+    |> supervisor.start
+  started.pid
 }
 
-fn state(db: pog.Connection, queue: String, key: String) -> #(String, Int) {
+/// The next test must not meet workers of this one.
+fn stop(supervisor: process.Pid) -> Nil {
+  let monitor = process.monitor(supervisor)
+  process.unlink(supervisor)
+  process.send_abnormal_exit(supervisor, atom.create("shutdown"))
+  let assert Ok(Nil) =
+    process.new_selector()
+    |> process.select_specific_monitor(monitor, fn(_) { Nil })
+    |> process.selector_receive(within: 20_000)
+  Nil
+}
+
+/// A copy that hangs in its first job and is killed. Its lease is so long that
+/// it cannot record the end of the attempt: only a rescue frees the job.
+fn die_in_a_job(db: pog.Connection, queue: String, attempts: Int) -> Nil {
+  let inbox = process.new_subject()
+  let dead =
+    start([
+      jobs.worker(queue:, lease_seconds: 60, idle_ms: 50, run: fn(claim) {
+        process.send(inbox, claim.attempt)
+        process.sleep_forever()
+        jobs.done
+      }),
+    ])
+  assert add(db, queue, "a", attempts) == Ok(Enqueued)
+  assert process.receive(inbox, within: 5000) == Ok(1)
+  process.unlink(dead)
+  process.kill(dead)
+}
+
+fn worker(queue: String, run: fn(Claim) -> jobs.Outcome) -> jobs.Worker {
+  jobs.worker(queue:, lease_seconds: 2, idle_ms: 50, run:)
+}
+
+/// State, attempt and all errors of a job.
+fn stored(
+  db: pog.Connection,
+  queue: String,
+  key: String,
+) -> #(String, Int, String) {
   let row = {
     use state <- decode.field(0, decode.string)
     use attempt <- decode.field(1, decode.int)
-    decode.success(#(state, attempt))
+    use errors <- decode.field(2, decode.string)
+    decode.success(#(state, attempt, errors))
   }
   let assert Ok(pog.Returned(rows: [found], ..)) =
     pog.query(
-      "select state, attempt from jobs.job where queue = $1 and job_key = $2",
+      "select state::text, attempt, errors::text from jobs.oban_jobs
+       where queue = $1 and args ->> 'key' = $2",
     )
     |> pog.parameter(pog.text(queue))
     |> pog.parameter(pog.text(key))
     |> pog.returning(row)
+    |> pog.execute(db)
+  found
+}
+
+fn state(db: pog.Connection, queue: String, key: String) -> #(String, Int) {
+  let #(state, attempt, _) = stored(db, queue, key)
+  #(state, attempt)
+}
+
+fn errors(db: pog.Connection, queue: String, key: String) -> String {
+  stored(db, queue, key).2
+}
+
+/// How many copies of the worker took jobs of the queue.
+fn copies(db: pog.Connection, queue: String) -> Int {
+  let assert Ok(pog.Returned(rows: [found], ..)) =
+    pog.query(
+      "select count(distinct attempted_by)::integer from jobs.oban_jobs
+       where queue = $1",
+    )
+    |> pog.parameter(pog.text(queue))
+    |> pog.returning(decode.at([0], decode.int))
     |> pog.execute(db)
   found
 }
@@ -62,7 +133,7 @@ fn at_once(jobs: List(fn() -> result)) -> List(result) {
   })
 }
 
-/// Waits until `check` holds, at most five seconds.
+/// Waits until `check` holds, `tries` times 50 ms.
 fn eventually(check: fn() -> Bool, tries: Int) -> Bool {
   case check(), tries {
     True, _ -> True
@@ -75,48 +146,67 @@ fn eventually(check: fn() -> Bool, tries: Int) -> Bool {
 }
 
 pub fn jobs_are_done_in_order_and_once_test() {
-  let db = pool()
+  let db = pool(2)
   let queue = fresh_queue()
   assert add(db, queue, "a", 3) == Ok(Enqueued)
   assert add(db, queue, "b", 3) == Ok(Enqueued)
   assert add(db, queue, "a", 3) == Ok(Repeated)
   assert jobs.enqueue(db, queue:, key: "a", payload: "other", attempts: 3)
     == Error(jobs.KeyReused)
-  let assert Some(first) = take(db, queue, 30)
-  let assert Some(second) = take(db, queue, 30)
-  assert #(first.key, first.payload, second.key) == #("a", "p-a", "b")
-  assert take(db, queue, 30) == None
-  assert jobs.finish(jobs.postgres(db), first, jobs.done) == Ok(Nil)
-  assert state(db, queue, "a") == #("done", 1)
+  let inbox = process.new_subject()
+  let running =
+    start([
+      worker(queue, fn(claim) {
+        process.send(inbox, #(claim.key, claim.payload, claim.attempt))
+        jobs.done
+      }),
+    ])
+  assert process.receive(inbox, within: 5000) == Ok(#("a", "p-a", 1))
+  assert process.receive(inbox, within: 5000) == Ok(#("b", "p-b", 1))
+  assert eventually(fn() { state(db, queue, "b") == #("completed", 1) }, 100)
+  assert state(db, queue, "a") == #("completed", 1)
   assert add(db, queue, "a", 3) == Ok(Repeated)
+  assert process.receive(inbox, within: 500) == Error(Nil)
+  stop(running)
 }
 
 /// The check of ADR-0040: three writes and a job in one transaction, and the
 /// process that makes them dies in the middle.
 pub fn death_in_the_middle_leaves_nothing_test() {
-  let db = pool()
+  let db = pool(2)
   let queue = fresh_queue()
+  let keys = ["money", "event", "job"]
+  let taken = process.new_subject()
+  let running =
+    start([
+      worker(queue, fn(claim) {
+        process.send(taken, claim.key)
+        jobs.done
+      }),
+    ])
   let inside = process.new_subject()
   let caller =
     process.spawn_unlinked(fn() {
       storage.transaction(db, on_failure: fn(_) { Nil }, run: fn(tx) {
-        let written = list.map(["money", "event", "job"], add(tx, queue, _, 3))
-        process.send(inside, written)
+        process.send(inside, list.map(keys, add(tx, queue, _, 3)))
         process.sleep_forever()
         Ok(Nil)
       })
     })
   assert process.receive(inside, within: 1000)
     == Ok([Ok(Enqueued), Ok(Enqueued), Ok(Enqueued)])
-  assert take(db, queue, 30) == None
+  assert process.receive(taken, within: 500) == Error(Nil)
   process.kill(caller)
   // The same request comes again and finds nothing of the first one.
-  assert list.map(["money", "event", "job"], add(db, queue, _, 3))
+  assert list.map(keys, add(db, queue, _, 3))
     == [Ok(Enqueued), Ok(Enqueued), Ok(Enqueued)]
+  assert list.map(keys, fn(_) { process.receive(taken, within: 5000) })
+    == list.map(keys, Ok)
+  stop(running)
 }
 
 pub fn equal_jobs_at_once_are_added_once_test() {
-  let db = pool()
+  let db = pool(10)
   let queue = fresh_queue()
   let results = at_once(list.repeat(fn() { add(db, queue, "same", 3) }, 20))
   assert list.count(results, fn(result) { result == Ok(Enqueued) }) == 1
@@ -124,75 +214,157 @@ pub fn equal_jobs_at_once_are_added_once_test() {
 }
 
 pub fn workers_never_share_a_job_test() {
-  let db = pool()
+  let db = pool(2)
   let queue = fresh_queue()
-  let keys = list.map(int.range(1, 21, [], list.prepend), int.to_string)
+  let keys = list.map(int.range(1, 25, [], list.prepend), int.to_string)
+  let inbox = process.new_subject()
+  let copy = fn(name) {
+    start([
+      worker(queue, fn(claim) {
+        process.send(inbox, #(name, claim.key))
+        process.sleep(50)
+        jobs.done
+      }),
+    ])
+  }
+  let running = [copy("first"), copy("second")]
   list.each(keys, add(db, queue, _, 3))
   let taken =
-    at_once(list.repeat(fn() { take(db, queue, 30) }, 30))
-    |> option.values
-    |> list.map(fn(claim) { claim.key })
-  assert list.sort(taken, by_name) == list.sort(keys, by_name)
-}
-
-fn by_name(a: String, b: String) {
-  int.compare(
-    int.parse(a) |> result.unwrap(0),
-    int.parse(b) |> result.unwrap(0),
-  )
+    list.map(keys, fn(_) {
+      let assert Ok(taken) = process.receive(inbox, within: 10_000)
+      taken
+    })
+  assert process.receive(inbox, within: 500) == Error(Nil)
+  assert list.sort(list.map(taken, fn(job) { job.1 }), string.compare)
+    == list.sort(keys, string.compare)
+  assert list.unique(list.map(taken, fn(job) { job.0 })) |> list.length == 2
+  assert list.all(keys, fn(key) { state(db, queue, key) == #("completed", 1) })
+  assert copies(db, queue) == 2
+  list.each(running, stop)
 }
 
 pub fn job_of_a_dead_worker_goes_to_another_test() {
-  let db = pool()
-  let store = jobs.postgres(db)
+  let db = pool(2)
   let queue = fresh_queue()
+  let inbox = process.new_subject()
+  die_in_a_job(db, queue, 3)
+  let alive =
+    start([
+      worker(queue, fn(claim) {
+        process.send(inbox, claim.attempt)
+        jobs.done
+      }),
+    ])
+  assert process.receive(inbox, within: 10_000) == Ok(2)
+  assert eventually(fn() { state(db, queue, "a") == #("completed", 2) }, 100)
+  assert errors(db, queue, "a") == "{}"
+  stop(alive)
+}
+
+/// The first copy believes in a long lease and still works when the second one,
+/// with a short lease, takes its job. That is a worker whose node was asleep.
+pub fn late_write_of_an_old_attempt_is_refused_test() {
+  let db = pool(2)
+  let queue = fresh_queue()
+  let inbox = process.new_subject()
+  let copy = fn(name, lease_seconds, outcome) {
+    start([
+      jobs.worker(queue:, lease_seconds:, idle_ms: 50, run: fn(claim) {
+        let release = process.new_subject()
+        process.send(inbox, #(name, claim.attempt, release))
+        let _ = process.receive(release, within: 60_000)
+        outcome
+      }),
+    ])
+  }
+  let first = copy("first", 60, jobs.give_up("too late"))
   assert add(db, queue, "a", 3) == Ok(Enqueued)
-  let assert Some(dead) = take(db, queue, 1)
-  assert take(db, queue, 1) == None
-  process.sleep(1100)
-  let assert Some(alive) = take(db, queue, 30)
-  assert alive.attempt == 2
-  assert jobs.finish(store, dead, jobs.done) == Error(jobs.ClaimLost)
-  assert state(db, queue, "a") == #("open", 2)
-  assert jobs.finish(store, alive, jobs.done) == Ok(Nil)
-  assert jobs.finish(store, alive, jobs.done) == Error(jobs.ClaimLost)
+  let assert Ok(#("first", 1, old)) = process.receive(inbox, within: 5000)
+  let second = copy("second", 4, jobs.done)
+  let assert Ok(#("second", 2, new)) = process.receive(inbox, within: 10_000)
+  process.send(old, Nil)
+  process.sleep(500)
+  assert stored(db, queue, "a") == #("executing", 2, "{}")
+  process.send(new, Nil)
+  assert eventually(fn() { state(db, queue, "a") == #("completed", 2) }, 100)
+  assert errors(db, queue, "a") == "{}"
+  list.each([first, second], stop)
 }
 
 pub fn job_that_only_dies_is_closed_test() {
-  let db = pool()
+  let db = pool(2)
   let queue = fresh_queue()
-  assert add(db, queue, "a", 1) == Ok(Enqueued)
-  let assert Some(_) = take(db, queue, 1)
-  process.sleep(1100)
-  assert take(db, queue, 1) == None
-  assert state(db, queue, "a") == #("failed", 1)
+  let inbox = process.new_subject()
+  die_in_a_job(db, queue, 1)
+  let alive =
+    start([
+      worker(queue, fn(claim) {
+        process.send(inbox, claim.attempt)
+        jobs.done
+      }),
+    ])
+  assert eventually(fn() { state(db, queue, "a") == #("discarded", 1) }, 200)
+  assert errors(db, queue, "a") == "{}"
+  assert process.receive(inbox, within: 500) == Error(Nil)
+  stop(alive)
 }
 
 pub fn supervised_worker_survives_crash_and_hang_test() {
-  let db = pool()
+  let db = pool(2)
   let queue = fresh_queue()
-  let run = fn(claim: Claim) {
-    case claim.key {
-      "crash" -> panic as "a crash on purpose"
-      "hang" -> process.sleep_forever()
-      _ -> Nil
-    }
-    jobs.done
-  }
-  let assert Ok(_) =
-    supervisor.new(supervisor.OneForOne)
-    |> supervisor.add(jobs.worker(
-      jobs.postgres(db),
-      queue:,
-      lease_seconds: 2,
-      idle_ms: 50,
-      run:,
-    ))
-    |> supervisor.start
+  let running =
+    start([
+      // Three seconds for an attempt: a slow machine must not cut the crash.
+      jobs.worker(queue:, lease_seconds: 4, idle_ms: 50, run: fn(claim) {
+        case claim.key {
+          "crash" -> panic as "a crash on purpose"
+          "hang" -> process.sleep_forever()
+          _ -> Nil
+        }
+        jobs.done
+      }),
+    ])
   assert add(db, queue, "crash", 1) == Ok(Enqueued)
   assert add(db, queue, "hang", 1) == Ok(Enqueued)
   assert add(db, queue, "good", 1) == Ok(Enqueued)
-  assert eventually(fn() { state(db, queue, "good") == #("done", 1) }, 100)
-  assert state(db, queue, "crash") == #("failed", 1)
-  assert state(db, queue, "hang") == #("failed", 1)
+  assert eventually(fn() { state(db, queue, "good") == #("completed", 1) }, 200)
+  assert state(db, queue, "crash") == #("discarded", 1)
+  assert string.contains(errors(db, queue, "crash"), "a crash on purpose")
+  assert eventually(fn() { state(db, queue, "hang") == #("discarded", 1) }, 20)
+  assert string.contains(errors(db, queue, "hang"), "timed out after 3000ms")
+  stop(running)
+}
+
+pub fn retry_and_give_up_keep_their_reason_test() {
+  let db = pool(2)
+  let queue = fresh_queue()
+  let inbox = process.new_subject()
+  let running =
+    start([
+      worker(queue, fn(claim) {
+        process.send(inbox, #(claim.key, claim.attempt))
+        case claim.key, claim.attempt {
+          "busy", 1 -> jobs.retry("the desk is busy")
+          "bad", _ -> jobs.give_up("the page is torn")
+          "never", _ -> jobs.retry("the shop is closed")
+          _, _ -> jobs.done
+        }
+      }),
+    ])
+  assert add(db, queue, "bad", 3) == Ok(Enqueued)
+  assert process.receive(inbox, within: 5000) == Ok(#("bad", 1))
+  assert eventually(fn() { state(db, queue, "bad") == #("cancelled", 1) }, 20)
+  assert string.contains(errors(db, queue, "bad"), "the page is torn")
+  assert add(db, queue, "never", 1) == Ok(Enqueued)
+  assert process.receive(inbox, within: 5000) == Ok(#("never", 1))
+  assert eventually(fn() { state(db, queue, "never") == #("discarded", 1) }, 20)
+  assert string.contains(errors(db, queue, "never"), "the shop is closed")
+  assert add(db, queue, "busy", 3) == Ok(Enqueued)
+  assert process.receive(inbox, within: 5000) == Ok(#("busy", 1))
+  assert process.receive(inbox, within: 1700) == Error(Nil)
+  assert state(db, queue, "busy") == #("retryable", 1)
+  assert string.contains(errors(db, queue, "busy"), "the desk is busy")
+  assert process.receive(inbox, within: 2000) == Ok(#("busy", 2))
+  assert eventually(fn() { state(db, queue, "busy") == #("completed", 2) }, 20)
+  stop(running)
 }

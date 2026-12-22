@@ -2,28 +2,22 @@
 ////
 //// A job is delivered at least once. Its work must be safe to repeat.
 
-import gleam/option.{type Option}
 import gleam/otp/supervision.{type ChildSpecification}
-import gleam/result
-import jobs/claim/handler as claiming
-import jobs/claim/postgres as claim_postgres
 import jobs/domain
 import jobs/enqueue/handler as enqueueing
 import jobs/enqueue/postgres as enqueue_postgres
-import jobs/finish/handler as finishing
-import jobs/finish/postgres as finish_postgres
 import jobs/ports
 import jobs/worker
 import pog
-
-pub type JobStore =
-  ports.JobStore
 
 pub type Claim =
   domain.Claim
 
 pub type Outcome =
   domain.Outcome
+
+pub type Worker =
+  domain.Worker
 
 pub type Receipt {
   Enqueued
@@ -46,12 +40,6 @@ pub type EnqueueRefusal {
   NotEnqueued(Failure)
 }
 
-pub type FinishRefusal {
-  /// The lease ran out and another worker took the job, or it is closed.
-  ClaimLost
-  NotRecorded(Failure)
-}
-
 /// The work is finished.
 pub const done = domain.Done
 
@@ -63,13 +51,6 @@ pub fn retry(reason: String) -> Outcome {
 /// Trying again will not help.
 pub fn give_up(reason: String) -> Outcome {
   domain.GiveUp(reason)
-}
-
-pub fn postgres(db: pog.Connection) -> JobStore {
-  ports.JobStore(
-    claim: fn(queue, seconds) { claim_postgres.claim(db, queue, seconds) },
-    finish: fn(claim, ending) { finish_postgres.finish(db, claim, ending) },
-  )
 }
 
 /// Adds a job. Pass the connection of the transaction that makes the change,
@@ -91,46 +72,37 @@ pub fn enqueue(
   }
 }
 
-pub fn claim(
-  store: JobStore,
-  queue queue: String,
-  lease_seconds lease_seconds: Int,
-) -> Result(Option(Claim), Failure) {
-  use refusal <- result.map_error(claiming.handle(
-    store,
-    claiming.Command(queue:, lease_seconds:),
-  ))
-  case refusal {
-    claiming.LeaseTooShort -> Failed("a lease lasts at least one second")
-    claiming.Store(error) -> failure(error)
-  }
-}
-
-pub fn finish(
-  store: JobStore,
-  claim: Claim,
-  outcome: Outcome,
-) -> Result(Nil, FinishRefusal) {
-  use refusal <- result.map_error(finishing.handle(store, claim, outcome))
-  case refusal {
-    finishing.ClaimLost -> ClaimLost
-    finishing.Store(error) -> NotRecorded(failure(error))
-  }
-}
-
-/// A process for a supervision tree that runs jobs of one queue one by one.
+/// Describes who runs the jobs of one queue, one by one. An attempt is cut one
+/// second before `lease_seconds` end, so a lease lasts at least two seconds.
+/// The cut is an exit signal: `run` must not trap exits.
+/// `idle_ms` is the pause between two looks for new jobs.
 pub fn worker(
-  store: JobStore,
   queue queue: String,
   lease_seconds lease_seconds: Int,
   idle_ms idle_ms: Int,
   run run: fn(Claim) -> Outcome,
+) -> Worker {
+  domain.Worker(queue:, lease_seconds:, idle_ms:, run:)
+}
+
+/// All workers of this node, for its supervision tree. Every node of one
+/// database starts the same workers: a job of a dead node goes to another one
+/// after the longest lease, and any node may be the one that decides it.
+pub fn supervised(
+  database_url: String,
+  workers: List(Worker),
 ) -> ChildSpecification(Nil) {
-  worker.supervised(
-    store,
-    worker.Settings(queue:, lease_seconds:, idle_ms:),
-    run,
-  )
+  supervised_as("kumoren_jobs", database_url, workers)
+}
+
+/// Like `supervised`, for tests with several copies of the workers in one VM:
+/// each copy needs a name of its own. The name becomes an atom.
+pub fn supervised_as(
+  instance: String,
+  database_url: String,
+  workers: List(Worker),
+) -> ChildSpecification(Nil) {
+  supervision.supervisor(fn() { worker.start(instance, database_url, workers) })
 }
 
 fn failure(error: ports.StoreError) -> Failure {

@@ -33,9 +33,9 @@ pub fn find_job(
   }
 
   "-- The payload stored earlier under this key.
-select payload
-from jobs.job
-where queue = $1 and job_key = $2;
+select args ->> 'payload' as payload
+from jobs.oban_jobs
+where queue = $1 and args ->> 'key' = $2;
 "
   |> pog.query
   |> pog.parameter(pog.text(queue))
@@ -51,7 +51,7 @@ where queue = $1 and job_key = $2;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type InsertJobRow {
-  InsertJobRow(job_key: String)
+  InsertJobRow(id: Int)
 }
 
 /// Adds a job once. Nothing is returned when the key is already taken.
@@ -64,24 +64,26 @@ pub fn insert_job(
   arg_1: String,
   arg_2: String,
   arg_3: String,
-  arg_4: Int,
+  arg_4: String,
+  arg_5: Int,
 ) -> Result(pog.Returned(InsertJobRow), pog.QueryError) {
   let decoder = {
-    use job_key <- decode.field(0, decode.string)
-    decode.success(InsertJobRow(job_key:))
+    use id <- decode.field(0, decode.int)
+    decode.success(InsertJobRow(id:))
   }
 
   "-- Adds a job once. Nothing is returned when the key is already taken.
-insert into jobs.job (queue, job_key, payload, attempt_limit)
-values ($1, $2, $3, $4)
-on conflict (queue, job_key) do nothing
-returning job_key;
+insert into jobs.oban_jobs (queue, worker, args, max_attempts)
+values ($1, $2, jsonb_build_object('key', $3::text, 'payload', $4::text), $5)
+on conflict (queue, (args ->> 'key')) do nothing
+returning id;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.text(arg_3))
-  |> pog.parameter(pog.int(arg_4))
+  |> pog.parameter(pog.text(arg_4))
+  |> pog.parameter(pog.int(arg_5))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

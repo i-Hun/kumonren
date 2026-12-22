@@ -2,9 +2,19 @@
 
 import gleam/bool
 import gleam/int
+import gleam/list
+import gleam/result
 import gleam/string
 
-const name_limit = 200
+/// Oban refuses a longer name of a queue.
+const queue_limit = 127
+
+const key_limit = 200
+
+/// Time to record the outcome before the job counts as an orphan.
+const reserve_ms = 1000
+
+const longest_rescue_pause_ms = 60_000
 
 const longest_pause = 300
 
@@ -26,7 +36,7 @@ pub type Stored {
   AlreadyThere(payload: String)
 }
 
-/// One attempt to do a job. `attempt` proves who holds the job.
+/// One attempt to do a job.
 pub type Claim {
   Claim(
     queue: String,
@@ -46,15 +56,29 @@ pub type Outcome {
   GiveUp(reason: String)
 }
 
-/// How the attempt ends in the store.
-pub type Ending {
-  Close(state: State, error: String)
-  Postpone(seconds: Int, error: String)
+/// Runs the jobs of one queue one by one.
+pub type Worker {
+  Worker(
+    queue: String,
+    /// After this time a job of a dead node may go to another one.
+    lease_seconds: Int,
+    /// How often to look for new jobs.
+    idle_ms: Int,
+    run: fn(Claim) -> Outcome,
+  )
 }
 
-pub type State {
-  Succeeded
-  Failed
+/// Oban looks for orphans and for new jobs once for all queues.
+pub type Timing {
+  Timing(rescue_after_ms: Int, rescue_every_ms: Int, look_every_ms: Int)
+}
+
+pub type InvalidWorkers {
+  NoWorkers
+  WrongQueueName
+  SharedQueue(queue: String)
+  LeaseTooShort(queue: String)
+  NoPause(queue: String)
 }
 
 pub fn new_job(
@@ -63,8 +87,8 @@ pub fn new_job(
   payload payload: String,
   attempts attempts: Int,
 ) -> Result(NewJob, Invalid) {
-  use <- bool.guard(!is_name(queue), Error(InvalidQueue))
-  use <- bool.guard(!is_name(key), Error(InvalidKey))
+  use <- bool.guard(!is_name(queue, queue_limit), Error(InvalidQueue))
+  use <- bool.guard(!is_name(key, key_limit), Error(InvalidKey))
   use <- bool.guard(has_null(payload), Error(InvalidPayload))
   use <- bool.guard(attempts < 1, Error(InvalidAttempts))
   Ok(NewJob(queue:, key:, payload:, attempts:))
@@ -86,26 +110,73 @@ pub fn attempts(job: NewJob) -> Int {
   job.attempts
 }
 
-pub fn ending(claim: Claim, outcome: Outcome) -> Ending {
-  case outcome {
-    Done -> Close(Succeeded, "")
-    GiveUp(reason:) -> Close(Failed, reason)
-    Retry(reason:) if claim.attempt >= claim.attempts -> Close(Failed, reason)
-    Retry(reason:) -> Postpone(pause(claim.attempt), reason)
+/// An orphan is older than the longest lease, so no attempt that still runs is
+/// taken away.
+pub fn timing(workers: List(Worker)) -> Result(Timing, InvalidWorkers) {
+  case workers {
+    [] -> Error(NoWorkers)
+    [first, ..others] -> {
+      use _queues <- result.map(list.try_fold(workers, [], add_queue))
+      let lease_seconds =
+        list.fold(others, first.lease_seconds, fn(longest, worker) {
+          int.max(longest, worker.lease_seconds)
+        })
+      let rescue_after_ms = lease_seconds * 1000
+      Timing(
+        rescue_after_ms:,
+        rescue_every_ms: int.min(rescue_after_ms / 2, longest_rescue_pause_ms),
+        look_every_ms: list.fold(others, first.idle_ms, fn(shortest, worker) {
+          int.min(shortest, worker.idle_ms)
+        }),
+      )
+    }
   }
 }
 
-/// 2, 4, 8 seconds and so on, up to five minutes.
-fn pause(attempt: Int) -> Int {
+fn add_queue(
+  known: List(String),
+  worker: Worker,
+) -> Result(List(String), InvalidWorkers) {
+  let Worker(queue:, lease_seconds:, idle_ms:, ..) = worker
+  use <- bool.guard(!is_name(queue, queue_limit), Error(WrongQueueName))
+  use <- bool.guard(list.contains(known, queue), Error(SharedQueue(queue)))
+  use <- bool.guard(lease_seconds < 2, Error(LeaseTooShort(queue)))
+  use <- bool.guard(idle_ms < 1, Error(NoPause(queue)))
+  Ok([queue, ..known])
+}
+
+pub fn describe(invalid: InvalidWorkers) -> String {
+  case invalid {
+    NoWorkers -> "there is no worker to start"
+    WrongQueueName -> "the name of a queue has 1 to 127 characters"
+    SharedQueue(queue:) -> "two workers of the queue " <> queue
+    LeaseTooShort(queue:) ->
+      "the worker of the queue "
+      <> queue
+      <> " needs a lease of at least 2 seconds"
+    NoPause(queue:) ->
+      "the worker of the queue " <> queue <> " needs a pause of at least 1 ms"
+  }
+}
+
+/// How long one attempt may take.
+pub fn attempt_limit_ms(worker: Worker) -> Int {
+  worker.lease_seconds * 1000 - reserve_ms
+}
+
+/// The pause after a failed attempt: 2, 4, 8 seconds and so on, up to five
+/// minutes.
+pub fn pause_seconds(attempt: Int) -> Int {
   case attempt < 9 {
     True -> int.min(int.bitwise_shift_left(1, attempt), longest_pause)
     False -> longest_pause
   }
 }
 
-fn is_name(value: String) -> Bool {
-  let length = string.length(value)
-  length > 0 && length <= name_limit && !has_null(value)
+fn is_name(value: String, limit: Int) -> Bool {
+  // PostgreSQL counts code points, `string.length` counts visible letters.
+  let length = list.length(string.to_utf_codepoints(value))
+  length > 0 && length <= limit && !has_null(value)
 }
 
 /// PostgreSQL text cannot hold the null character.

@@ -1,5 +1,6 @@
 //// PostgreSQL adapter: inserts through the connection of a transaction.
 
+import ffi
 import gleam/result
 import jobs/domain.{type NewJob, type Stored, Added, AlreadyThere}
 import jobs/enqueue/sql
@@ -15,7 +16,14 @@ fn insert(tx: pog.Connection, job: NewJob) -> Result(Stored, StoreError) {
   let queue = domain.queue(job)
   let key = domain.key(job)
   use added <- result.try(
-    sql.insert_job(tx, queue, key, domain.payload(job), domain.attempts(job))
+    sql.insert_job(
+      tx,
+      queue,
+      ffi.queue_worker,
+      key,
+      domain.payload(job),
+      domain.attempts(job),
+    )
     |> failure.typed,
   )
   case added.rows {

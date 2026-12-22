@@ -1,7 +1,9 @@
 //// Bridges to packages without types. No logic of ours lives here.
 ////
-//// HTTP goes through `httpc`, gRPC through `grpcbox`: messages go in and out as bytes.
+//// HTTP goes through `httpc`, gRPC through `grpcbox`: messages go in and out as
+//// bytes. Jobs go through `Oban`, see `ffi/queue.ex`.
 
+import ffi/grpc
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode
 import gleam/erlang/atom.{type Atom}
@@ -11,7 +13,6 @@ import gleam/int
 import gleam/list
 import gleam/result
 import gleam/string
-import gleam/uri
 
 /// A named connection. It connects at the first call and again after a loss.
 pub opaque type Channel {
@@ -78,8 +79,8 @@ pub fn call_grpc(
   let reply = process.new_subject()
   let caller =
     process.spawn_unlinked(fn() {
-      let selector = process.new_selector() |> process.select_other(event)
-      let answer = case start(channel, path, message, timeout_ms) {
+      let selector = process.new_selector() |> process.select_other(grpc.event)
+      let answer = case grpc.start(channel.name, path, message, timeout_ms) {
         Ok(_) -> collect(selector, monotonic_ms() + timeout_ms, state, fold)
         Error(reason) -> Error(Unreachable(string.inspect(reason)))
       }
@@ -103,15 +104,8 @@ pub fn call_grpc(
   }
 }
 
-type Event {
-  Data(BitArray)
-  Ended(status: Int, message: String)
-  Lost
-  Other
-}
-
 fn collect(
-  selector: process.Selector(Event),
+  selector: process.Selector(grpc.Event),
   deadline: Int,
   state: state,
   fold: fn(state, BitArray) -> state,
@@ -119,67 +113,14 @@ fn collect(
   case
     process.selector_receive(selector, int.max(0, deadline - monotonic_ms()))
   {
-    Ok(Data(bytes)) -> collect(selector, deadline, fold(state, bytes), fold)
-    Ok(Ended(status: 0, ..)) -> Ok(state)
-    Ok(Ended(status: 4, ..)) | Error(Nil) -> Error(Timeout)
-    Ok(Ended(status:, message:)) -> Error(Refused(status:, message:))
-    Ok(Lost) -> Error(Unreachable("the stream ended without a status"))
-    Ok(Other) -> collect(selector, deadline, state, fold)
+    Ok(grpc.Data(bytes)) ->
+      collect(selector, deadline, fold(state, bytes), fold)
+    Ok(grpc.Ended(status: 0, ..)) -> Ok(state)
+    Ok(grpc.Ended(status: 4, ..)) | Error(Nil) -> Error(Timeout)
+    Ok(grpc.Ended(status:, message:)) -> Error(Refused(status:, message:))
+    Ok(grpc.Lost) -> Error(Unreachable("the stream ended without a status"))
+    Ok(grpc.Other) -> collect(selector, deadline, state, fold)
   }
-}
-
-/// `{data, Id, Bytes}`, `{trailers, Id, {Status, Message, Metadata}}`,
-/// `{eos, Id}` and `{'DOWN', ...}`, see `grpcbox_client_stream`.
-fn event(message: Dynamic) -> Event {
-  let decoder = {
-    use tag <- decode.field(0, atom.decoder())
-    case atom.to_string(tag) {
-      "data" -> decode.at([2], decode.bit_array) |> decode.map(Data)
-      "trailers" -> {
-        use status <- decode.subfield([2, 0], decode.string)
-        use message <- decode.subfield(
-          [2, 1],
-          decode.one_of(decode.string, [decode.success("")]),
-        )
-        decode.success(Ended(
-          status: int.parse(status) |> result.unwrap(2),
-          message: uri.percent_decode(message) |> result.unwrap(message),
-        ))
-      }
-      "eos" | "DOWN" -> decode.success(Lost)
-      _ -> decode.success(Other)
-    }
-  }
-  decode.run(message, decoder) |> result.unwrap(Other)
-}
-
-fn start(
-  channel: Channel,
-  path: String,
-  message: BitArray,
-  timeout_ms: Int,
-) -> Result(Dynamic, Dynamic) {
-  stream(
-    with_deadline_after(timeout_ms, atom.create("millisecond")),
-    path,
-    message,
-    GrpcboxDef(atom.create("bytes"), "", fn(bytes) { bytes }, fn(bytes) {
-      bytes
-    }),
-    dynamic.properties([
-      #(atom.to_dynamic(atom.create("channel")), dynamic.string(channel.name)),
-    ]),
-  )
-}
-
-/// The record `#grpcbox_def{}`: how to turn messages into bytes and back.
-type GrpcboxDef {
-  GrpcboxDef(
-    service: Atom,
-    message_type: String,
-    marshal: fn(BitArray) -> BitArray,
-    unmarshal: fn(BitArray) -> BitArray,
-  )
 }
 
 pub type HttpFailure {
@@ -362,6 +303,72 @@ fn connect_failure(reason: Dynamic) -> HttpFailure {
   }
 }
 
+/// The worker that Oban calls for every job of ours.
+pub const queue_worker = "Ffi.Queue.Worker"
+
+pub type QueueDatabase {
+  QueueDatabase(
+    host: String,
+    port: Int,
+    name: String,
+    user: String,
+    password: String,
+    tls: QueueTls,
+  )
+}
+
+pub type QueueTls {
+  TlsVerified
+  TlsUnverified
+  TlsOff
+}
+
+/// `pause` gives the seconds to wait after an attempt with this number.
+pub type QueuePlan {
+  QueuePlan(
+    connections: Int,
+    rescue_after_ms: Int,
+    rescue_every_ms: Int,
+    look_every_ms: Int,
+    pause: fn(Int) -> Int,
+  )
+}
+
+pub type Queue {
+  Queue(name: String, limit_ms: Int, run: fn(QueueJob) -> QueueAnswer)
+}
+
+pub type QueueJob {
+  QueueJob(key: String, payload: String, attempt: Int, attempts: Int)
+}
+
+pub type QueueAnswer {
+  Completed
+  Repeat(reason: String)
+  Stop(reason: String)
+}
+
+/// Starts one instance of Oban on the schema `jobs`, linked to the caller. All
+/// nodes give it the same name, and one VM gives each instance its own. Every
+/// name becomes an atom, so names never come from users.
+pub fn start_queues(
+  instance: String,
+  database: QueueDatabase,
+  plan: QueuePlan,
+  queues: List(Queue),
+) -> Result(process.Pid, String) {
+  start_oban(atom.create(instance), database, plan, queues)
+  |> result.map_error(string.inspect)
+}
+
+@external(erlang, "Elixir.Ffi.Queue", "start")
+fn start_oban(
+  instance: Atom,
+  database: QueueDatabase,
+  plan: QueuePlan,
+  queues: List(Queue),
+) -> Result(process.Pid, Dynamic)
+
 /// `{Url, Headers}` for GET, `{Url, Headers, ContentType, Body}` for the others.
 @external(erlang, "httpc", "request")
 fn httpc_request(
@@ -386,15 +393,3 @@ fn start_child(
 
 @external(erlang, "gleam_stdlib", "identity")
 fn charlist_to_dynamic(text: Charlist) -> Dynamic
-
-@external(erlang, "ctx", "with_deadline_after")
-fn with_deadline_after(time: Int, unit: Atom) -> Dynamic
-
-@external(erlang, "grpcbox_client", "stream")
-fn stream(
-  context: Dynamic,
-  path: String,
-  message: BitArray,
-  definition: GrpcboxDef,
-  options: Dynamic,
-) -> Result(Dynamic, Dynamic)

@@ -1,0 +1,83 @@
+//// The part of the gRPC bridge that speaks the language of `grpcbox`.
+
+import gleam/dynamic.{type Dynamic}
+import gleam/dynamic/decode
+import gleam/erlang/atom.{type Atom}
+import gleam/int
+import gleam/result
+import gleam/uri
+
+pub type Event {
+  Data(BitArray)
+  Ended(status: Int, message: String)
+  Lost
+  Other
+}
+
+/// `{data, Id, Bytes}`, `{trailers, Id, {Status, Message, Metadata}}`,
+/// `{eos, Id}` and `{'DOWN', ...}`, see `grpcbox_client_stream`.
+pub fn event(message: Dynamic) -> Event {
+  let decoder = {
+    use tag <- decode.field(0, atom.decoder())
+    case atom.to_string(tag) {
+      "data" -> decode.at([2], decode.bit_array) |> decode.map(Data)
+      "trailers" -> {
+        use status <- decode.subfield([2, 0], decode.string)
+        use message <- decode.subfield(
+          [2, 1],
+          decode.one_of(decode.string, [decode.success("")]),
+        )
+        decode.success(Ended(
+          status: int.parse(status) |> result.unwrap(2),
+          message: uri.percent_decode(message) |> result.unwrap(message),
+        ))
+      }
+      "eos" | "DOWN" -> decode.success(Lost)
+      _ -> decode.success(Other)
+    }
+  }
+  decode.run(message, decoder) |> result.unwrap(Other)
+}
+
+/// Opens a stream and sends the only message. The answer comes as messages to
+/// the calling process.
+pub fn start(
+  channel: String,
+  path: String,
+  message: BitArray,
+  timeout_ms: Int,
+) -> Result(Dynamic, Dynamic) {
+  stream(
+    with_deadline_after(timeout_ms, atom.create("millisecond")),
+    path,
+    message,
+    GrpcboxDef(atom.create("bytes"), "", fn(bytes) { bytes }, fn(bytes) {
+      bytes
+    }),
+    dynamic.properties([
+      #(atom.to_dynamic(atom.create("channel")), dynamic.string(channel)),
+    ]),
+  )
+}
+
+/// The record `#grpcbox_def{}`: how to turn messages into bytes and back.
+type GrpcboxDef {
+  GrpcboxDef(
+    service: Atom,
+    message_type: String,
+    marshal: fn(BitArray) -> BitArray,
+    unmarshal: fn(BitArray) -> BitArray,
+  )
+}
+
+@external(erlang, "ctx", "with_deadline_after")
+fn with_deadline_after(time: Int, unit: Atom) -> Dynamic
+
+@external(erlang, "grpcbox_client", "stream")
+fn stream(
+  context: Dynamic,
+  path: String,
+  message: BitArray,
+  definition: GrpcboxDef,
+  options: Dynamic,
+) -> Result(Dynamic, Dynamic)

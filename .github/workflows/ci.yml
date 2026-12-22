@@ -93,6 +93,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 test/scenarios/compare_reports/run.py
 
+  queue-nodes:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s --health-retries 30
+    env:
+      DATABASE_URL: postgres://postgres:ci@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          otp-version: "29.2"
+          elixir-version: "1.20.5"
+          gleam-version: "1.19.2"
+          rebar3-version: "3"
+      - run: scripts/migrate.sh
+      - run: python3 test/scenarios/queue_nodes/run.py
+
   kind:
     runs-on: ubuntu-24.04
     steps:
