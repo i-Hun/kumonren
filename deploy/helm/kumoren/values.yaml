@@ -17,7 +17,6 @@ images:
   hub: kumoren-hub:dev
   migrate: kumoren-migrate:dev
   launcher: kumoren-launcher:dev
-  # Nodes pull it without pullSecrets.
   sandbox: kumoren-sandbox:dev
   pullPolicy: IfNotPresent
   # Names of Secrets with registry passwords.
@@ -42,5 +41,9 @@ launcher:
     memoryMb: 1024
     cpus: 1
     diskGb: 2
+    nodeSelector: {}
+    tolerations: []
+    imagePullSecrets: []
+    imagePullPolicy: IfNotPresent
     # Empty: the default class of the cluster.
     storageClass: ""

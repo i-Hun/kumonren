@@ -73,6 +73,8 @@ spec:
             - {name: SANDBOX_NAMESPACE, value: {{ .Release.Namespace | quote }}}
             - {name: SANDBOX_IMAGE, value: {{ .Values.images.sandbox | quote }}}
             {{- with .Values.launcher.sandbox }}
+            - name: SANDBOX_PLACEMENT
+              value: {{ pick . "nodeSelector" "tolerations" "imagePullSecrets" "imagePullPolicy" | mustToJson | quote }}
             - {name: SANDBOX_MEMORY_MB, value: {{ .memoryMb | quote }}}
             - {name: SANDBOX_CPUS, value: {{ .cpus | quote }}}
             - {name: SANDBOX_DISK_GB, value: {{ .diskGb | quote }}}

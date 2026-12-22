@@ -9,14 +9,16 @@ import gleam/string
 import sandbox/domain
 import sandbox/kubernetes/manifest.{Settings}
 
-const settings =
+fn settings() {
   Settings(
+    placement: manifest.defaults(),
     image: "sandbox:1",
     memory_mb: 1024,
     cpus: 2,
     disk_gb: 3,
     storage_class: None,
   )
+}
 
 fn name() -> domain.Name {
   let assert Ok(name) = domain.name("a-1")
@@ -30,7 +32,7 @@ fn look(object: Json, path: List(String), decoder: Decoder(a)) -> a {
 }
 
 fn pod(path: List(String), decoder: Decoder(a)) -> a {
-  look(manifest.pod(settings, name()), path, decoder)
+  look(manifest.pod(settings(), name()), path, decoder)
 }
 
 /// The pod has one container; the decoder looks inside it.
@@ -52,8 +54,8 @@ pub fn both_objects_carry_the_name_of_the_agent_test() {
     let label = ["metadata", "labels", "kumoren.dev/sandbox"]
     assert look(object, label, decode.string) == "a-1"
   }
-  check(manifest.pod(settings, name()), "Pod")
-  check(manifest.claim(settings, name()), "PersistentVolumeClaim")
+  check(manifest.pod(settings(), name()), "Pod")
+  check(manifest.claim(settings(), name()), "PersistentVolumeClaim")
 }
 
 pub fn pod_has_no_rights_test() {
@@ -86,8 +88,8 @@ pub fn nothing_else_reaches_the_pod_test() {
   assert pod(["spec"], fields())
     == [
       "automountServiceAccountToken", "containers", "enableServiceLinks",
-      "restartPolicy", "securityContext", "terminationGracePeriodSeconds",
-      "volumes",
+      "imagePullSecrets", "nodeSelector", "restartPolicy", "securityContext",
+      "terminationGracePeriodSeconds", "tolerations", "volumes",
     ]
   assert container([], fields())
     == [
@@ -127,7 +129,7 @@ pub fn limits_come_from_the_operator_test() {
 }
 
 pub fn claim_holds_the_disk_test() {
-  let claim = manifest.claim(settings, name())
+  let claim = manifest.claim(settings(), name())
   let modes = decode.list(decode.string)
   assert look(claim, ["spec", "accessModes"], modes) == ["ReadWriteOnce"]
   let size = ["spec", "resources", "requests", "storage"]
@@ -135,6 +137,6 @@ pub fn claim_holds_the_disk_test() {
   // Without the field the cluster takes its default class.
   assert look(claim, ["spec"], fields()) == ["accessModes", "resources"]
   let chosen =
-    manifest.claim(Settings(..settings, storage_class: Some("fast")), name())
+    manifest.claim(Settings(..settings(), storage_class: Some("fast")), name())
   assert look(chosen, ["spec", "storageClassName"], decode.string) == "fast"
 }

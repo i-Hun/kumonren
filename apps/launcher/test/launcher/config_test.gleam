@@ -1,6 +1,7 @@
 import gleam/dict
 import gleam/option.{None, Some}
 import launcher/config.{Config, Invalid, Kubernetes, Missing, OpenShell}
+import sandbox
 
 const token = "0123456789abcdef0123456789abcdef"
 
@@ -54,6 +55,11 @@ fn read_kubernetes(changes: List(#(String, String))) {
   ])
 }
 
+pub fn malformed_placement_fails_closed_test() {
+  assert read_kubernetes([#("SANDBOX_PLACEMENT", "bad")])
+    == Error(Invalid("SANDBOX_PLACEMENT"))
+}
+
 pub fn kubernetes_defaults_test() {
   let assert Ok(config) = read_kubernetes([])
   assert config.driver
@@ -63,6 +69,7 @@ pub fn kubernetes_defaults_test() {
       account: "/var/run/secrets/kubernetes.io/serviceaccount",
       namespace: "agents",
       disk_gb: 2,
+      placement: sandbox.default_placement(),
       storage_class: None,
     )
 }
@@ -82,6 +89,7 @@ pub fn kubernetes_settings_test() {
       account: "/account",
       namespace: "agents",
       disk_gb: 5,
+      placement: sandbox.default_placement(),
       storage_class: Some("fast"),
     )
 }

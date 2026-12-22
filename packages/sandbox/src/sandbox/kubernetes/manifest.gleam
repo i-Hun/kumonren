@@ -1,12 +1,54 @@
 //// The two objects of a sandbox: a pod and the claim of its disk. Pure.
 
+import gleam/dict.{type Dict}
+import gleam/dynamic/decode
 import gleam/int
 import gleam/json.{type Json}
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import sandbox/domain.{type Name}
+
+pub type Placement {
+  Placement(
+    selector: Dict(String, String),
+    tolerations: List(Dict(String, String)),
+    secrets: List(String),
+    pull: String,
+  )
+}
+
+pub fn defaults() -> Placement {
+  Placement(dict.new(), [], [], "IfNotPresent")
+}
+
+pub fn placement(text: String) -> Result(Placement, Nil) {
+  let strings = decode.dict(decode.string, decode.string)
+  let decoder = {
+    use selector <- decode.field("nodeSelector", strings)
+    use tolerations <- decode.field("tolerations", decode.list(strings))
+    use secrets <- decode.field(
+      "imagePullSecrets",
+      decode.list(decode.at(["name"], decode.string)),
+    )
+    use pull <- decode.field("imagePullPolicy", decode.string)
+    decode.success(Placement(selector, tolerations, secrets, pull))
+  }
+  use settings <- result.try(
+    json.parse(text, decoder) |> result.replace_error(Nil),
+  )
+  case settings.pull {
+    "Always" | "IfNotPresent" | "Never" -> Ok(settings)
+    _ -> Error(Nil)
+  }
+}
+
+fn labels(values: Dict(String, String)) -> Json {
+  json.dict(values, fn(key) { key }, json.string)
+}
 
 pub type Settings {
   Settings(
+    placement: Placement,
     image: String,
     memory_mb: Int,
     cpus: Int,
@@ -34,6 +76,14 @@ pub fn object_name(name: Name) -> String {
 
 pub fn pod(settings: Settings, name: Name) -> Json {
   object("Pod", name, [
+    #("nodeSelector", labels(settings.placement.selector)),
+    #("tolerations", json.array(settings.placement.tolerations, labels)),
+    #(
+      "imagePullSecrets",
+      json.array(settings.placement.secrets, fn(name) {
+        json.object([#("name", json.string(name))])
+      }),
+    ),
     #("restartPolicy", json.string("Never")),
     #("terminationGracePeriodSeconds", json.int(1)),
     #("automountServiceAccountToken", json.bool(False)),
@@ -74,7 +124,7 @@ fn main_container(settings: Settings) -> Json {
   json.object([
     #("name", json.string(container)),
     #("image", json.string(settings.image)),
-    #("imagePullPolicy", json.string("IfNotPresent")),
+    #("imagePullPolicy", json.string(settings.placement.pull)),
     #("command", json.array(main_process, json.string)),
     #(
       "securityContext",

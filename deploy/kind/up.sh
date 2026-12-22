@@ -61,6 +61,10 @@ END
 fi
 kube apply -f deploy/kind/postgres.yaml
 kube rollout status deployment/postgres --timeout 180s
+# Here the operator is also the cluster administrator. Keep the two installs separate.
+helm template kumoren deploy/admission --namespace kumoren --kube-version 1.35.8 \
+  -f deploy/helm/kumoren/values.yaml --set "images.sandbox=kumoren-sandbox:$tag" |
+  kube apply -f -
 helm upgrade --install kumoren deploy/helm/kumoren \
   --kube-context kind-kumoren --namespace kumoren --wait --timeout 2m \
   --set "images.hub=kumoren-hub:$tag" --set "images.migrate=kumoren-migrate:$tag" \

@@ -24,6 +24,7 @@ tunnel() { # SERVICE LOCAL_PORT PORT PATH
   exit 1
 }
 
+../admission/check.sh kind-kumoren kumoren kumoren
 tunnel kumoren-hub 4001 4000 /healthz
 KUMOREN_TOKEN="$(secret KUMOREN_TOKEN)" KUMOREN_URL=http://127.0.0.1:4001 ../smoke.sh
 
