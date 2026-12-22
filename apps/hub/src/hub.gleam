@@ -10,6 +10,7 @@ import hub/config.{type Config}
 import hub/context
 import hub/reports
 import hub/router
+import hub/turn_events
 import mist
 import pog
 import storage
@@ -38,8 +39,10 @@ fn start(config: Config) -> Result(Nil, String) {
     Ok(pool) -> {
       let db = pog.named_connection(name)
       let context = context.build(db, config, Some(config.provider))
-      let http =
+      let wisp =
         wisp_mist.handler(router.handle(_, context), wisp.random_string(64))
+      let http =
+        turn_events.handler(wisp, context)
         |> mist.new
         |> mist.bind(config.bind)
         |> mist.port(config.port)

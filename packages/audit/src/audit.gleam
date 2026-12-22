@@ -4,6 +4,9 @@
 //// cannot import this file.
 
 import audit/domain
+import audit/follow_turn/handler as follow_handler
+import audit/follow_turn/postgres as follow_postgres
+import audit/ports
 import audit/read_turn/postgres as read_turn
 import audit/record_event/postgres as record_event
 import gleam/dict.{type Dict}
@@ -27,6 +30,35 @@ pub type Event {
 
 pub type Recorded {
   Recorded(sequence: Int, event: Event, created_at: Timestamp)
+}
+
+pub type Journal =
+  ports.Journal
+
+/// Events of a turn after a number.
+pub type Page {
+  Page(events: List(Recorded), next: Next)
+}
+
+pub type Next {
+  /// More events are already stored.
+  ReadOn(after: Int)
+  /// The page reaches the last stored event, and the turn still runs.
+  Wait(after: Int)
+  /// The page reaches the final event. Nothing follows it.
+  Ended
+}
+
+pub type Refusal {
+  UnknownTurn
+  /// No event of this turn has this number.
+  UnknownSequence
+  TryAgain
+  Failed(detail: String)
+}
+
+pub fn postgres(db: pog.Connection) -> Journal {
+  ports.Journal(read_after: follow_postgres.adapter(db))
 }
 
 /// Called by the postgres adapter of another module inside ITS transaction, so
@@ -89,6 +121,38 @@ pub fn late_events(
 ) -> Result(List(Recorded), storage.Failure) {
   read_turn.read_late(db, turn_id)
   |> result.map(list.map(_, to_public))
+}
+
+/// The next events after a number, at most a hundred. Start with 0 and go on
+/// with the number in `next`: no event is missed or repeated, because numbers
+/// of a turn have no gaps and become visible in order. Late money events are
+/// not a part of this reading.
+pub fn events_after(
+  journal: Journal,
+  turn_id turn_id: String,
+  after after: Int,
+) -> Result(Page, Refusal) {
+  case
+    follow_handler.handle(journal, follow_handler.Command(turn_id:, after:))
+  {
+    Ok(page) ->
+      Ok(Page(
+        events: list.map(page.events, to_public),
+        next: to_next(page.next),
+      ))
+    Error(follow_handler.UnknownTurn) -> Error(UnknownTurn)
+    Error(follow_handler.UnknownSequence) -> Error(UnknownSequence)
+    Error(follow_handler.TryAgain) -> Error(TryAgain)
+    Error(follow_handler.Failed(detail:)) -> Error(Failed(detail))
+  }
+}
+
+fn to_next(next: follow_handler.Next) -> Next {
+  case next {
+    follow_handler.ReadOn(after:) -> ReadOn(after)
+    follow_handler.Wait(after:) -> Wait(after)
+    follow_handler.Ended -> Ended
+  }
 }
 
 fn refused(invalid: domain.Invalid) -> storage.Failure {
