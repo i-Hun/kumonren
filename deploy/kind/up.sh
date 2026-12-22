@@ -44,6 +44,6 @@ fi
 kube apply -f deploy/kind/postgres.yaml
 kube rollout status deployment/postgres --timeout 180s
 helm upgrade --install kumoren deploy/helm/kumoren \
-  --kube-context kind-kumoren --namespace kumoren --wait --timeout 5m \
+  --kube-context kind-kumoren --namespace kumoren --wait --timeout 2m \
   --set "images.hub=kumoren-hub:$tag" --set "images.migrate=kumoren-migrate:$tag"
 echo "Kumoren runs in kind. Check it: deploy/kind/smoke.sh. Remove it: kind delete cluster --name kumoren"

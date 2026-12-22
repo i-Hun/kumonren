@@ -92,5 +92,5 @@ jobs:
         run: deploy/kind/up.sh && deploy/kind/smoke.sh
       - if: failure()
         run: |
-          kubectl --context kind-kumoren --namespace kumoren get pods,jobs,events
+          kubectl --context kind-kumoren --namespace kumoren describe pods
           kubectl --context kind-kumoren --namespace kumoren logs --prefix --tail 100 -l app.kubernetes.io/instance=kumoren

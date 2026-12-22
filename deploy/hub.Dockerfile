@@ -22,6 +22,8 @@ FROM erlang:29.2-alpine@sha256:463b431546b7383020e41774206aaa72b08317ed825b8c1cf
 RUN adduser -D -u 10001 kumoren
 COPY --from=build /src/apps/hub/build/erlang-shipment /app
 USER 10001
-ENV BIND=0.0.0.0 PORT=4000
+# Without +Q Erlang sizes its port table by the limit of open files. Kubernetes
+# nodes often set none, and an idle hub then takes 2 GB.
+ENV BIND=0.0.0.0 PORT=4000 ERL_FLAGS="+Q 65536"
 EXPOSE 4000
 ENTRYPOINT ["/app/entrypoint.sh", "run"]
