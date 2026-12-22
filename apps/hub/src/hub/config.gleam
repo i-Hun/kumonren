@@ -29,6 +29,8 @@ pub type Config {
     provider: models.Provider,
     budget_micro: Int,
     turn_limit_micro: Int,
+    /// Model requests of one turn.
+    turn_request_limit: Int,
     /// The files of the two reports to compare, or none.
     report_files: List(String),
     bind: String,
@@ -103,6 +105,10 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   )
   use budget_micro <- result.try(positive(get, "KUMOREN_BUDGET_MICRO"))
   use turn_limit_micro <- result.try(positive(get, "KUMOREN_TURN_LIMIT_MICRO"))
+  use turn_request_limit <- result.try(positive(
+    get,
+    "KUMOREN_TURN_REQUEST_LIMIT",
+  ))
   use report_files <- result.try(report_files(get))
   use port <- result.map(case get("PORT") {
     Ok(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
@@ -121,6 +127,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     provider:,
     budget_micro:,
     turn_limit_micro:,
+    turn_request_limit:,
     report_files:,
     bind:,
     port:,

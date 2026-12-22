@@ -46,6 +46,7 @@ pub fn settings() -> List(#(String, String)) {
     #("KUMOREN_MODEL_TIMEOUT_SECONDS", "30"),
     #("KUMOREN_BUDGET_MICRO", "1000000000"),
     #("KUMOREN_TURN_LIMIT_MICRO", "1000000"),
+    #("KUMOREN_TURN_REQUEST_LIMIT", "12"),
   ]
 }
 

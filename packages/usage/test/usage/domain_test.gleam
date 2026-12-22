@@ -19,6 +19,7 @@ fn valid_request() -> domain.Request {
       price_version: "v1",
       maximum_micro: 100,
       turn_limit_micro: 1000,
+      turn_request_limit: 3,
     )
   request
 }
@@ -74,6 +75,7 @@ pub fn valid_request_keeps_its_fields_test() {
   assert domain.price_version(request) == "v1"
   assert domain.maximum_micro(request) == 100
   assert domain.turn_limit_micro(request) == 1000
+  assert domain.turn_request_limit(request) == 3
 }
 
 pub fn invalid_identifiers_are_named_test() {
@@ -111,6 +113,7 @@ pub fn invalid_identifiers_are_named_test() {
       },
       maximum_micro: 100,
       turn_limit_micro: 1000,
+      turn_request_limit: 3,
     )
   }
   list.each(
@@ -143,11 +146,12 @@ fn request_raw() -> Result(domain.Request, domain.Refusal) {
     price_version: "v1",
     maximum_micro: 100,
     turn_limit_micro: 1000,
+    turn_request_limit: 3,
   )
 }
 
 pub fn invalid_amounts_are_named_test() {
-  let request_with = fn(maximum_micro, turn_limit_micro) {
+  let request_with = fn(maximum_micro, turn_limit_micro, turn_request_limit) {
     domain.request(
       request_id: "r-1",
       turn_id: "t-1",
@@ -158,15 +162,24 @@ pub fn invalid_amounts_are_named_test() {
       price_version: "v1",
       maximum_micro:,
       turn_limit_micro:,
+      turn_request_limit:,
     )
   }
-  assert field_of(request_with(0, 1000)) == "maximum_micro"
-  assert field_of(request_with(-1, 1000)) == "maximum_micro"
-  assert field_of(request_with(domain.max_micro + 1, 1000)) == "maximum_micro"
-  assert field_of(request_with(1, -1)) == "turn_limit_micro"
-  assert field_of(request_with(1, domain.max_micro + 1)) == "turn_limit_micro"
-  let assert Ok(zero_limit) = request_with(1, 0)
+  assert field_of(request_with(0, 1000, 3)) == "maximum_micro"
+  assert field_of(request_with(-1, 1000, 3)) == "maximum_micro"
+  assert field_of(request_with(domain.max_micro + 1, 1000, 3))
+    == "maximum_micro"
+  assert field_of(request_with(1, -1, 3)) == "turn_limit_micro"
+  assert field_of(request_with(1, domain.max_micro + 1, 3))
+    == "turn_limit_micro"
+  let assert Ok(zero_limit) = request_with(1, 0, 3)
   assert domain.turn_limit_micro(zero_limit) == 0
+  assert field_of(request_with(1, 0, 0)) == "turn_request_limit"
+  assert field_of(request_with(1, 0, -1)) == "turn_request_limit"
+  assert field_of(request_with(1, 0, domain.max_micro + 1))
+    == "turn_request_limit"
+  let assert Ok(one_request) = request_with(1, 0, 1)
+  assert domain.turn_request_limit(one_request) == 1
 }
 
 pub fn invalid_measure_is_named_test() {
@@ -195,17 +208,69 @@ pub fn check_limit_covers_zero_test() {
 
 pub fn admit_fits_under_the_limit_test() {
   let request = valid_request()
-  assert domain.admit(budget(100, 0, 0), 0, request) == Ok(Nil)
-  assert domain.admit(budget(350, 100, 150), 0, request) == Ok(Nil)
-  assert domain.admit(budget(349, 100, 150), 0, request)
+  assert domain.admit(
+      budget(100, 0, 0),
+      domain.Turn(used_micro: 0, requests: 0),
+      request,
+    )
+    == Ok(Nil)
+  assert domain.admit(
+      budget(350, 100, 150),
+      domain.Turn(used_micro: 0, requests: 0),
+      request,
+    )
+    == Ok(Nil)
+  assert domain.admit(
+      budget(349, 100, 150),
+      domain.Turn(used_micro: 0, requests: 0),
+      request,
+    )
     == Error(domain.BudgetExhausted)
 }
 
 pub fn admit_checks_the_turn_test() {
   let request = valid_request()
-  assert domain.admit(budget(1000, 0, 0), 900, request) == Ok(Nil)
-  assert domain.admit(budget(1000, 0, 0), 901, request)
+  assert domain.admit(
+      budget(1000, 0, 0),
+      domain.Turn(used_micro: 900, requests: 0),
+      request,
+    )
+    == Ok(Nil)
+  assert domain.admit(
+      budget(1000, 0, 0),
+      domain.Turn(used_micro: 901, requests: 0),
+      request,
+    )
     == Error(domain.TurnLimitReached)
+}
+
+pub fn admit_counts_the_requests_of_the_turn_test() {
+  let request = valid_request()
+  let admit = fn(requests) {
+    domain.admit(
+      budget(1000, 0, 0),
+      domain.Turn(used_micro: 0, requests:),
+      request,
+    )
+  }
+  assert admit(2) == Ok(Nil)
+  assert admit(3) == Error(domain.TurnRequestsExhausted)
+  assert admit(4) == Error(domain.TurnRequestsExhausted)
+}
+
+pub fn admit_names_the_first_limit_that_is_reached_test() {
+  let request = valid_request()
+  let exhausted = domain.Turn(used_micro: 901, requests: 3)
+  assert domain.admit(budget(99, 0, 0), exhausted, request)
+    == Error(domain.BudgetExhausted)
+  assert domain.admit(budget(1000, 0, 0), exhausted, request)
+    == Error(domain.TurnLimitReached)
+  assert domain.admit(
+      budget(1000, 0, 0),
+      domain.Turn(..exhausted, used_micro: 900),
+      request,
+    )
+    == Error(domain.TurnRequestsExhausted)
 }
 
 pub fn mark_sent_succeeds_once_test() {

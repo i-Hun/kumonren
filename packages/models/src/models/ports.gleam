@@ -40,6 +40,7 @@ pub type Reserve {
     price_version: String,
     maximum_micro: Int,
     turn_limit_micro: Int,
+    turn_request_limit: Int,
   )
 }
 
@@ -55,6 +56,7 @@ pub type Usage {
 pub type MeterError {
   BudgetExhausted
   TurnLimitReached
+  TurnRequestsExhausted
   RequestIdReused
   /// The request was sent, settled or released before.
   AlreadyRequested

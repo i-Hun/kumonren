@@ -86,7 +86,8 @@ pub fn refusal_code(refusal: Refusal) -> String {
     InvalidOutput -> "invalid_output"
     WrongArithmetic -> "wrong_arithmetic"
     ModelUnavailable -> "model_unavailable"
-    ModelDenied(_) -> "model_denied"
+    // The hub names the reason, such as a limit of the turn.
+    ModelDenied(code) -> code
     ToolUnavailable -> "tool_unavailable"
     ToolDenied(_) -> "tool_denied"
   }

@@ -134,6 +134,7 @@ fn send(
       route: grant.model,
       input:,
       turn_limit_micro: context.turn_limit_micro,
+      turn_request_limit: context.turn_request_limit,
     )
   case completion {
     Error(refusal) -> refused_call(refusal)
@@ -175,6 +176,8 @@ fn refused_call(refusal: models.Refusal) -> Response {
     models.InvalidInput -> reply.problem("invalid_input", 422)
     models.BudgetExhausted -> reply.problem("budget_exhausted", 409)
     models.TurnLimitReached -> reply.problem("turn_limit_reached", 409)
+    models.TurnRequestsExhausted ->
+      reply.problem("turn_request_limit_reached", 409)
     models.RequestIdReused -> reply.problem("idempotency_key_reused", 409)
     models.AlreadyRequested -> reply.problem("already_requested", 409)
     models.MeterUnavailable -> reply.problem("try_again", 503)

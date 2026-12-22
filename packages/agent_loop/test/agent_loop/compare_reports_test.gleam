@@ -301,6 +301,14 @@ pub fn model_denied_test() {
   script.assert_finish_failed(events, domain.ModelDenied("model-403"))
 }
 
+/// The turn ends with the reason that the hub gave.
+pub fn a_denied_model_keeps_the_code_of_the_hub_test() {
+  assert domain.refusal_code(domain.ModelDenied("turn_limit_reached"))
+    == "turn_limit_reached"
+  assert domain.refusal_code(domain.ToolDenied("tool_denied_by_hub"))
+    == "tool_denied"
+}
+
 pub fn tool_unavailable_test() {
   let events = process.new_subject()
   let model = script.tool_error_ports(events, ports.Unavailable)

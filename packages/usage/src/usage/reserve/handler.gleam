@@ -15,6 +15,7 @@ pub type Command {
     price_version: String,
     maximum_micro: Int,
     turn_limit_micro: Int,
+    turn_request_limit: Int,
   )
 }
 
@@ -33,6 +34,7 @@ pub fn handle(
       price_version: command.price_version,
       maximum_micro: command.maximum_micro,
       turn_limit_micro: command.turn_limit_micro,
+      turn_request_limit: command.turn_request_limit,
     )
     |> result.map_error(ports.Refused),
   )
