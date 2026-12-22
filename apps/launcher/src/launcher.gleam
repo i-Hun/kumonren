@@ -28,6 +28,7 @@ fn start(config: Config) -> Result(Nil, String) {
   use driver <- result.try(sandbox.openshell(
     host: config.openshell_host,
     port: config.openshell_port,
+    certificates: config.openshell_certificates,
     image: config.image,
     memory_mb: config.memory_mb,
     cpus: config.cpus,

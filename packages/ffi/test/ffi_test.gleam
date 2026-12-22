@@ -6,7 +6,9 @@ pub fn main() -> Nil {
 }
 
 pub fn no_server_is_a_typed_failure_test() {
-  let assert Ok(channel) = ffi.open_grpc("nobody", host: "127.0.0.1", port: 1)
+  let certificates = ffi.Certificates("no-ca", "no-certificate", "no-key")
+  let assert Ok(channel) =
+    ffi.open_grpc("nobody", host: "127.0.0.1", port: 1, certificates:)
   let answer =
     ffi.call_grpc(
       channel,

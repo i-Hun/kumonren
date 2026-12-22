@@ -43,15 +43,28 @@ pub type Refusal {
 /// apart.
 const looks = 240
 
-/// Runs sandboxes through the gateway of OpenShell.
+/// Runs sandboxes through the gateway of OpenShell. The directory holds
+/// `ca.crt`, `tls.crt` and `tls.key`: whoever has the key may start sandboxes.
 pub fn openshell(
   host host: String,
   port port: Int,
+  certificates directory: String,
   image image: String,
   memory_mb memory_mb: Int,
   cpus cpus: Int,
 ) -> Result(Driver, String) {
-  use channel <- result.map(ffi.open_grpc(name: "openshell", host:, port:))
+  let certificates =
+    ffi.Certificates(
+      authority: directory <> "/ca.crt",
+      certificate: directory <> "/tls.crt",
+      key: directory <> "/tls.key",
+    )
+  use channel <- result.map(ffi.open_grpc(
+    name: "openshell",
+    host:,
+    port:,
+    certificates:,
+  ))
   openshell_driver.driver(
     channel,
     openshell_driver.Settings(image:, memory_mb:, cpus:),

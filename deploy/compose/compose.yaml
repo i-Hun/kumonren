@@ -56,16 +56,23 @@ services:
     environment:
       LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run up.sh}
       OPENSHELL_HOST: openshell
+      OPENSHELL_CERTIFICATES: /certificates
       SANDBOX_IMAGE: kumoren-sandbox
       SANDBOX_MEMORY_MB: 1024
       SANDBOX_CPUS: 1
     networks: [default, openshell]
     ports:
       - "127.0.0.1:4100:4100"
+    volumes:
+      - launcher-certificates:/certificates:ro
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    depends_on: [openshell]
+    depends_on:
+      openshell:
+        condition: service_started
+      launcher-certificates:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4100/readyz"]
       interval: 2s
@@ -101,7 +108,7 @@ services:
   openshell-keys:
     image: *openshell
     user: "0"
-    command: ["generate-certs", "--output-dir", "/var/lib/kumoren-openshell/tls"]
+    command: ["generate-certs", "--output-dir", "/var/lib/kumoren-openshell/tls", "--server-san", "openshell"]
     environment:
       HOME: /var/lib/kumoren-openshell
       OPENSHELL_TELEMETRY_ENABLED: "false"
@@ -109,8 +116,26 @@ services:
     volumes:
       - *openshell-data
 
+  # The launcher is an ordinary user and sees its own certificate, no other key.
+  launcher-certificates:
+    image: postgres:18-alpine
+    entrypoint:
+      - sh
+      - -c
+      - |
+        cd /var/lib/kumoren-openshell/tls
+        install -o 10001 -m 0400 ca.crt client/tls.crt client/tls.key /certificates/
+    network_mode: none
+    volumes:
+      - /var/lib/kumoren-openshell:/var/lib/kumoren-openshell:ro
+      - launcher-certificates:/certificates
+    depends_on:
+      openshell-keys:
+        condition: service_completed_successfully
+
 networks:
   openshell:
 
 volumes:
   postgres:
+  launcher-certificates:

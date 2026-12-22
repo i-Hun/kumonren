@@ -25,6 +25,6 @@ We had a draft of our own: a Docker driver and an HTTP server inside every sandb
 ## Consequences
 - Needs Docker 28 or newer and Linux 6.2 or newer with Landlock. Without it a sandbox does not start.
 - OpenShell is at 0.1. We pin its version, and the check with real sandboxes in CI runs before every change of it.
-- Its port is open to programs on the same computer, on `127.0.0.1` only, because the supervisor of a sandbox uses the network of the host. Whoever has an account there can run commands in any sandbox and read its files. Kubernetes and shared machines need client certificates, which OpenShell supports.
+- Its port is open to programs on the same computer, on `127.0.0.1` only, because the supervisor of a sandbox uses the network of the host. So OpenShell asks for a client certificate, and only the launcher has one. The certificates are made at the first start and stay in `/var/lib/kumoren-openshell/tls`.
 - The gateway keeps its list of sandboxes in SQLite on the host, in `/var/lib/kumoren-openshell`. Backups must include it.
 - The root file system of the container is not read-only. The kernel refuses writes outside `/sandbox` and `/tmp` instead.

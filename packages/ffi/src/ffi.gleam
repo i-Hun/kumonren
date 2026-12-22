@@ -17,6 +17,11 @@ pub opaque type Channel {
   Channel(name: String)
 }
 
+/// PEM files. Both sides prove who they are.
+pub type Certificates {
+  Certificates(authority: String, certificate: String, key: String)
+}
+
 pub type Failure {
   /// The server answered with a status other than OK.
   Refused(status: Int, message: String)
@@ -29,14 +34,28 @@ pub fn open_grpc(
   name name: String,
   host host: String,
   port port: Int,
+  certificates certificates: Certificates,
 ) -> Result(Channel, String) {
   use _ <- result.try(
     ensure_all_started(atom.create("grpcbox"))
     |> result.map_error(string.inspect),
   )
+  let file = fn(option, path) {
+    #(atom.create(option), charlist_to_dynamic(charlist.from_string(path)))
+  }
+  let tls = [
+    #(atom.create("verify"), atom.to_dynamic(atom.create("verify_peer"))),
+    file("cacertfile", certificates.authority),
+    file("certfile", certificates.certificate),
+    file("keyfile", certificates.key),
+    #(
+      atom.create("alpn_advertised_protocols"),
+      dynamic.list([dynamic.string("h2")]),
+    ),
+  ]
   start_child(
     name,
-    [#(atom.create("http"), charlist.from_string(host), port, [])],
+    [#(atom.create("https"), charlist.from_string(host), port, tls)],
     dynamic.properties([]),
   )
   |> result.replace(Channel(name:))
@@ -173,9 +192,12 @@ fn ensure_all_started(application: Atom) -> Result(Dynamic, Dynamic)
 @external(erlang, "grpcbox_channel_sup", "start_child")
 fn start_child(
   name: String,
-  endpoints: List(#(Atom, Charlist, Int, List(Dynamic))),
+  endpoints: List(#(Atom, Charlist, Int, List(#(Atom, Dynamic)))),
   options: Dynamic,
 ) -> Result(Dynamic, Dynamic)
+
+@external(erlang, "gleam_stdlib", "identity")
+fn charlist_to_dynamic(text: Charlist) -> Dynamic
 
 @external(erlang, "ctx", "with_deadline_after")
 fn with_deadline_after(time: Int, unit: Atom) -> Dynamic

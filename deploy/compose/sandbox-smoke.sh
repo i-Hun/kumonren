@@ -26,6 +26,11 @@ expect "a foreign token" '{"error":"unauthorized"} 401' "$(token=wrong api GET "
 expect "nothing there yet" '{"state":"absent"} 200' "$(api GET "$one")"
 expect "a command without a sandbox" '{"error":"not_running"} 409' "$(run "$one" 5 true)"
 expect "start" ' 204' "$(api PUT "$one")"
+# An empty ListSandboxes straight to OpenShell, as any program here could send.
+direct="$(printf '\0\0\0\0\0' | curl -skS -m 10 --http2 -D - -o /dev/null --data-binary @- \
+  -H 'content-type: application/grpc' -H 'te: trailers' \
+  https://127.0.0.1:17670/openshell.v1.OpenShell/ListSandboxes | tr -d '\r' | sed -n 's/^grpc-status: //p')"
+expect "OpenShell without a certificate" 16 "$direct"
 expect "start again" ' 204' "$(api PUT "$one")"
 expect "running" '{"state":"running"} 200' "$(api GET "$one")"
 
