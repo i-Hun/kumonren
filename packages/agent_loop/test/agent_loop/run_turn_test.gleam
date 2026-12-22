@@ -45,6 +45,18 @@ pub fn denied_model_has_no_tools_and_no_retry_test() {
   assert list.length(support.requested(logs)) == 1
 }
 
+pub fn spent_turn_money_is_an_exhausted_budget_test() {
+  let #(result, logs) =
+    support.run(
+      support.Script(
+        ..support.base(support.start("go")),
+        replies: replies([#(1, Error(ports.Denied("turn_limit_reached")))]),
+      ),
+    )
+  assert result.outcome == domain.BudgetExhausted
+  assert list.length(support.requested(logs)) == 1
+}
+
 pub fn steering_between_batches_skips_the_rest_test() {
   let counter = support.cell(0)
   let steering = fn() {
@@ -303,6 +315,26 @@ pub fn small_context_falls_back_to_the_floor_test() {
   let assert domain.RunResult(outcome: domain.Finished("done"), ..) = result
   let assert [request] = support.requested(logs)
   assert request.max_output_tokens == 1024
+}
+
+pub fn the_floor_never_exceeds_the_configured_output_test() {
+  let tight =
+    domain.Config(
+      tools: support.tools(),
+      request_limit: 5,
+      context_window: 100,
+      max_output_tokens: 300,
+    )
+  let #(_, logs) =
+    support.run(
+      support.Script(
+        ..support.base(support.start("go")),
+        replies: replies([#(1, Ok(support.stop("done")))]),
+        config: tight,
+      ),
+    )
+  let assert [request] = support.requested(logs)
+  assert request.max_output_tokens == 300
 }
 
 fn replies(

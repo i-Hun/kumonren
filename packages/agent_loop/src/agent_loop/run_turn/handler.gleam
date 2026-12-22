@@ -16,6 +16,7 @@ type State {
 }
 
 /// Start a new turn or continue a saved transcript with the same call.
+/// `entries` is the journal of one turn: `request_limit` counts its answers.
 pub fn run(
   ports: domain.Ports,
   config: domain.Config,
@@ -134,13 +135,17 @@ fn send_request(
   let request =
     domain.ModelRequest(
       number: number,
-      messages: state.messages,
+      messages: calls.paired(state.messages),
       tools: config.tools,
       max_output_tokens: output_budget.max_output_tokens(config, state.messages),
     )
   case ports.complete(request) {
     Error(ports.Unavailable) -> #(domain.Failed(domain.ModelUnavailable), state)
-    Error(ports.Denied("budget_exhausted")) -> #(domain.BudgetExhausted, state)
+    Error(ports.Denied("budget_exhausted"))
+    | Error(ports.Denied("turn_limit_reached")) -> #(
+      domain.BudgetExhausted,
+      state,
+    )
     Error(ports.Denied("turn_request_limit_reached")) -> #(
       domain.Failed(domain.TooManyRequests),
       state,

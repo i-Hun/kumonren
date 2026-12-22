@@ -24,6 +24,27 @@ pub fn messages(entries: List(domain.Entry)) -> List(ports.Message) {
   })
 }
 
+/// Messages as a model accepts them: the results of an answer directly follow
+/// it. The journal may hold a user message that came while a call waited.
+pub fn paired(messages: List(ports.Message)) -> List(ports.Message) {
+  case messages {
+    [] -> []
+    [ports.Assistant(_, calls) as answer, ..rest] -> {
+      let #(results, others) = list.partition(rest, answers(_, calls))
+      [answer, ..list.append(results, paired(others))]
+    }
+    [message, ..rest] -> [message, ..paired(rest)]
+  }
+}
+
+fn answers(message: ports.Message, calls: List(ports.ToolCall)) -> Bool {
+  case message {
+    ports.ToolResult(call_id, _) ->
+      list.any(calls, fn(call) { call.id == call_id })
+    _ -> False
+  }
+}
+
 /// Calls that were started and not handed back as held.
 pub fn started(entries: List(domain.Entry)) -> List(String) {
   list.fold(entries, [], fn(ids, entry) {

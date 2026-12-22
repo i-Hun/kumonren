@@ -165,6 +165,36 @@ pub fn waiting_for_human_ends_the_turn_and_resumes_the_call_test() {
   assert support.contents_for(entries, "w1") == ["result:write"]
 }
 
+pub fn results_follow_their_answer_when_a_message_came_during_a_wait_test() {
+  let calls = [support.read_call("r1"), support.write_call("w1")]
+  let saved =
+    list.append(support.start("go"), [
+      support.assistant("", calls),
+      domain.Dispatched("r1"),
+      support.result("r1", "read before"),
+      domain.Dispatched("w1"),
+      domain.Held("w1"),
+      domain.Said(ports.User("new")),
+    ])
+  let #(_, logs) =
+    support.run(
+      support.Script(
+        ..support.base(saved),
+        replies: replies([#(2, Ok(support.stop("done")))]),
+      ),
+    )
+  let assert [request] = support.requested(logs)
+  assert request.messages
+    == [
+      ports.System("You are a test agent."),
+      ports.User("go"),
+      ports.Assistant("", calls),
+      ports.ToolResult("r1", "read before"),
+      ports.ToolResult("w1", "result:write"),
+      ports.User("new"),
+    ]
+}
+
 pub fn cut_answer_is_journaled_with_its_results_test() {
   let #(_, logs) =
     support.run(

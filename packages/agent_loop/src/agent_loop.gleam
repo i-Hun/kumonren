@@ -168,7 +168,9 @@ pub type TurnResult {
   TurnResult(end: TurnEnd, entries: List(TurnEntry))
 }
 
-/// Start a turn or continue its saved journal.
+/// Start a turn or continue its saved journal. `entries` is the journal of ONE
+/// turn, never of a whole session: `request_limit` counts every assistant
+/// answer in it.
 pub fn run_turn(
   ports: TurnPorts,
   config: TurnConfig,

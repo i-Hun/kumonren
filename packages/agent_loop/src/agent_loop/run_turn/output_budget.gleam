@@ -27,10 +27,8 @@ pub fn max_output_tokens(
 ) -> Int {
   let estimated = estimate_prompt_tokens(messages, config.tools)
   let room = config.context_window - estimated - output_fit_headway_tokens
-  case room >= config.max_output_tokens {
-    True -> config.max_output_tokens
-    False -> int.max(min_fitted_output_tokens, room)
-  }
+  int.max(min_fitted_output_tokens, room)
+  |> int.min(config.max_output_tokens)
 }
 
 /// Rough prompt size: bytes of messages and tool definitions over four, ten

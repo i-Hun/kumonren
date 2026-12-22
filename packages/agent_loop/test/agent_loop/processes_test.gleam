@@ -100,3 +100,40 @@ pub fn crashed_call_is_an_error_and_leaves_no_message_test() {
   let assert Ok(_) = process.selector_receive(selector, 100)
   assert process.selector_receive(process.new_selector(), 0) == Error(Nil)
 }
+
+pub fn death_of_the_caller_kills_the_call_before_its_effect_test() {
+  let started = process.new_subject()
+  let effects = process.new_subject()
+  let execute =
+    processes.execute(
+      fn(call: ports.ToolCall) {
+        process.send(started, Nil)
+        process.sleep(200)
+        process.send(effects, Nil)
+        domain.Returned(call.id, "late")
+      },
+      fn() { False },
+      10,
+    )
+  let caller =
+    process.spawn_unlinked(fn() { execute([support.write_call("w1")]) })
+  let assert Ok(Nil) = process.receive(started, 1000)
+  process.kill(caller)
+  assert process.receive(effects, 500) == Error(Nil)
+}
+
+pub fn stop_before_launch_starts_no_call_test() {
+  let started = process.new_subject()
+  let execute =
+    processes.execute(
+      fn(call: ports.ToolCall) {
+        process.send(started, Nil)
+        domain.Returned(call.id, "ran")
+      },
+      fn() { True },
+      10,
+    )
+  assert execute([support.read_call("a"), support.read_call("b")])
+    == [domain.Aborted("a"), domain.Aborted("b")]
+  assert process.receive(started, 200) == Error(Nil)
+}

@@ -3,7 +3,8 @@
 //// packages/agent/src/agent-loop.ts, commit 268d05b.
 ////
 //// Run one batch of tool calls: one unlinked process per call, results in
-//// call order, and a stop that kills whatever has not finished.
+//// call order. A stop or the death of the caller kills whatever has not
+//// finished.
 
 import agent_loop/ports
 import agent_loop/run_turn/domain
@@ -54,8 +55,10 @@ fn start(
   index: Int,
 ) -> Running {
   let subject = process.new_subject()
+  let caller = process.self()
   let pid =
     process.spawn_unlinked(fn() {
+      watch(caller)
       let report = run_one(call)
       process.send(subject, #(index, report))
       Nil
@@ -67,6 +70,24 @@ fn start(
     monitor: process.monitor(pid),
     subject: subject,
   )
+}
+
+/// Start a process that kills this one when the caller dies. Returns once both
+/// are monitored, so no call runs unwatched.
+fn watch(caller: process.Pid) -> Nil {
+  let worker = process.self()
+  let ready = process.new_subject()
+  process.spawn_unlinked(fn() {
+    let selector =
+      process.new_selector()
+      |> process.select_specific_monitor(process.monitor(caller), fn(_) {
+        process.kill(worker)
+      })
+      |> process.select_specific_monitor(process.monitor(worker), fn(_) { Nil })
+    process.send(ready, Nil)
+    process.selector_receive_forever(selector)
+  })
+  process.receive_forever(ready)
 }
 
 /// Only the monitors of this batch: other messages of the caller stay.
