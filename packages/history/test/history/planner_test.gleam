@@ -115,7 +115,7 @@ fn rounds(
         + summary_tokens
         <= limits.input_tokens
       let event =
-        Compacted(Summarized(through, string.repeat("x", summary_bytes)))
+        Compacted(Summarized(through, budget_summary("\u{0000}", summary_bytes)))
       assert support.decision(events, event) == domain.Write
       let next = list.length(events) + 1
       rounds(list.append(events, [Recorded(next, event)]), limits, left - 1)
@@ -135,11 +135,14 @@ pub fn a_summary_never_spends_more_than_it_reserved_test() {
   case planner.plan(events, Limits(limit, result_bytes)) {
     Summarize(through:, summary_bytes:, ..) -> {
       let before = copy_tokens(events, result_bytes)
+      // The largest text the budget allows in the JSON message: control
+      // characters take six bytes each.
+      let text = budget_summary("\u{0000}", summary_bytes)
       let next =
         list.append(events, [
           Recorded(
             list.length(events) + 1,
-            Compacted(Summarized(through, string.repeat("x", summary_bytes))),
+            Compacted(Summarized(through, text)),
           ),
         ])
       let after = working_copy.project(next, result_bytes)
@@ -149,8 +152,7 @@ pub fn a_summary_never_spends_more_than_it_reserved_test() {
         |> line_tokens
       let fixed =
         line_tokens(after.opening)
-        + planner.estimate(User(working_copy.summary_prefix))
-        + summary_bytes
+        + planner.estimate(User(working_copy.summary_prefix <> text))
       case fixed + kept <= limit {
         True -> {
           let assert Fits(tokens:, ..) =
@@ -206,7 +208,8 @@ pub fn a_summary_is_sized_by_the_room_left_in_the_copy_test() {
   let events = numbered([opening, ..list.flatten(list.repeat(step, 2))])
   // Opening 4044, each step 148 + 3063 = 3211, limit 8000. After a summary
   // through the first step the copy keeps 3211 and has 8000 - 4044 - 74 -
-  // 3211 = 671 bytes for the summary text, less than the share of 1000.
+  // 3211 = 671 bytes for the summary text in the JSON message, less than the
+  // share of 1000.
   let assert Summarize(through:, summary_bytes:, summary_tokens:, ..) =
     planner.plan(events, Limits(8000, 10_000))
   assert through == 3
@@ -230,9 +233,10 @@ pub fn a_summary_of_a_short_tail_respects_the_room_in_the_copy_test() {
   let opening = Said(User(string.repeat("x", 5700)))
   let step = [reply(["a"]), Said(ToolResult("a", string.repeat("y", 1000)))]
   let events = numbered([opening, ..list.flatten(list.repeat(step, 2))])
-  // Opening 5744, each step 148 + 1063 = 1211, the prefix 74. After the first
-  // step the kept tail takes 1211, leaving 8000 - 5744 - 74 - 1211 = 971
-  // bytes for the summary, less than its share of 1000.
+  // Opening 5744, each step 148 + 1063 = 1211, the prefix 74. After the
+  // first step the kept tail takes 1211, leaving 8000 - 5744 - 74 - 1211 =
+  // 971 bytes for the summary text in the JSON message, less than its share
+  // of 1000.
   let assert Summarize(through:, summary_bytes:, ..) =
     planner.plan(events, Limits(8000, 10_000))
   assert through == 3
@@ -246,6 +250,47 @@ pub fn a_summary_of_a_short_tail_respects_the_room_in_the_copy_test() {
     ])
   let assert Fits(tokens:, ..) = planner.plan(next, Limits(8000, 10_000))
   assert tokens <= 8000
+  // The budget counts the text in the JSON message. A trailing newline takes
+  // two bytes, so the largest valid text has one byte fewer; it still fits.
+  let newline = string.repeat("x", summary_bytes - 2) <> "\n"
+  assert planner.escaped_bytes(newline) == summary_bytes
+  let prefix = working_copy.summary_prefix
+  assert planner.estimate(User(prefix <> newline))
+    == planner.estimate(User(prefix)) + summary_bytes
+  let next_newline =
+    list.append(events, [
+      Recorded(6, Compacted(Summarized(through, newline))),
+    ])
+  let assert Fits(tokens:, ..) =
+    planner.plan(next_newline, Limits(8000, 10_000))
+  assert tokens <= 8000
+  // Newlines, quotes, slashes and control characters all count by their
+  // escaped size, not by the number of characters in the text.
+  let mixed = budget_summary("a\n\"\\", summary_bytes)
+  assert planner.escaped_bytes(mixed) == summary_bytes
+  let next_mixed =
+    list.append(events, [
+      Recorded(6, Compacted(Summarized(through, mixed))),
+    ])
+  let assert Fits(tokens:, ..) = planner.plan(next_mixed, Limits(8000, 10_000))
+  assert tokens <= 8000
+  let control = budget_summary("\u{0000}", summary_bytes)
+  assert planner.escaped_bytes(control) == summary_bytes
+  let next_control =
+    list.append(events, [
+      Recorded(6, Compacted(Summarized(through, control))),
+    ])
+  let assert Fits(tokens:, ..) =
+    planner.plan(next_control, Limits(8000, 10_000))
+  assert tokens <= 8000
+}
+
+/// A text whose JSON-escaped form takes exactly `bytes`: repetitions of
+/// `unit`, whose escaped size is known, and ASCII `x` for the rest.
+fn budget_summary(unit: String, bytes: Int) -> String {
+  let width = planner.escaped_bytes(unit)
+  let count = bytes / width
+  string.repeat(unit, count) <> string.repeat("x", bytes - count * width)
 }
 
 /// A call and its result stay together in every copy the planner leads to.
@@ -336,11 +381,11 @@ pub fn a_crash_anywhere_leaves_a_state_the_planner_handles_test() {
       assert summary_bytes >= 4
       assert summary_bytes <= int.min(limit / 8, 500_000)
       // The reserve is the room the stored summary takes: the prefix and the
-      // text of the reserved size stay within the reservation.
+      // text at the whole reserved escaped size stay within the reservation.
       let prefix_room = planner.estimate(User(working_copy.summary_prefix))
-      assert planner.estimate(User(
-          working_copy.summary_prefix <> string.repeat("x", summary_bytes),
-        ))
+      let text = budget_summary("\u{0000}", summary_bytes)
+      assert planner.escaped_bytes(text) == summary_bytes
+      assert planner.estimate(User(working_copy.summary_prefix <> text))
         <= prefix_room + summary_bytes
     }
   }

@@ -65,7 +65,8 @@ pub type Context {
   /// Send these messages.
   Ready(messages: List(Message), tokens: Int)
   /// Let a model summarise `source` within `summary_tokens` output tokens.
-  /// Record the text, at most `summary_bytes` of its bytes, as
+  /// Record the text, at most `summary_bytes` of its bytes in the JSON
+  /// message (the escapes count, see `planner.escaped_bytes`), as
   /// `Summarized(through, ..)`, then prepare the context again.
   Summarize(
     through: Int,

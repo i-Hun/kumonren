@@ -26,7 +26,8 @@ pub type Limits {
 pub type Plan {
   Fits(messages: List(Message), tokens: Int)
   /// Summarise `source` within `summary_tokens`, record the text, at most
-  /// `summary_bytes` bytes of it, through `through`, then plan again.
+  /// `summary_bytes` bytes of it in the JSON message (the escapes count),
+  /// through `through`, then plan again.
   Summarize(
     through: Int,
     source: List(Message),
@@ -86,7 +87,8 @@ type Offer {
     through: Int,
     kept: Int,
     source: Int,
-    /// Bytes a summary may take so that the working copy fits the limit.
+    /// Bytes a summary may take in the JSON message so that the working
+    /// copy fits the limit.
     room: Int,
     /// Bytes a summary may take so that the request for it fits the limit.
     request: Int,
@@ -192,6 +194,13 @@ fn after(lines: List(Line), cut: Int) -> List(Line) {
 
 fn tokens(lines: List(Line)) -> Int {
   list.fold(lines, 0, fn(total, line) { total + estimate(line.message) })
+}
+
+/// Bytes the text takes in the JSON message, without the quotes around it.
+/// The caller keeps the stored summary within `summary_bytes` by this count.
+pub fn escaped_bytes(text: String) -> Int {
+  let quoted = json.to_string(json.string(text))
+  bit_array.byte_size(bit_array.from_string(quoted)) - 2
 }
 
 /// The most tokens a message can take. Every token holds at least one byte,
