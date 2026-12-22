@@ -5,20 +5,18 @@ import gleam/option.{type Option, None, Some}
 import pog
 import sessions/accept_message/handler
 import sessions/accept_message/postgres as message_postgres
+import sessions/adapters
 import sessions/claim_turn/handler as claim_handler
-import sessions/claim_turn/postgres as claim_postgres
+import sessions/close_stopped/handler as close_handler
 import sessions/complete_turn/handler as complete_handler
-import sessions/complete_turn/postgres as complete_postgres
+import sessions/confirm_stop/handler as confirm_handler
 import sessions/domain
 import sessions/fail_turn/handler as fail_handler
-import sessions/fail_turn/postgres as fail_postgres
 import sessions/open_turn/handler as open_handler
-import sessions/open_turn/postgres as open_postgres
 import sessions/ports
 import sessions/read_session/handler as read_handler
-import sessions/read_session/postgres as read_postgres
 import sessions/renew_claim/handler as renew_handler
-import sessions/renew_claim/postgres as renew_postgres
+import sessions/stop_turn/handler as stop_handler
 
 pub type MessageStore =
   ports.MessageStore
@@ -59,9 +57,24 @@ pub type Failed {
   TurnFailedBefore
 }
 
+pub type StopOutcome {
+  /// The engine that holds the turn still has to stop.
+  StopAsked
+  /// The turn is stopped.
+  StoppedNow
+}
+
+pub type StopConfirmed {
+  StopConfirmed
+  StopConfirmedBefore
+}
+
 /// What a turn is now.
 pub type State {
   Running
+  /// A person asked to stop, and an engine may still work on it.
+  Stopping
+  Stopped
   Done(answer: String, private_draft: String)
   Failed(code: String)
 }
@@ -96,6 +109,9 @@ pub type Refusal {
   /// Another engine has the turn, or the lease of this claim ran out.
   ClaimLost
   TurnFinished
+  /// A person stopped the turn: it is stopping or stopped.
+  TurnStopped
+  StopNotRequested
   ClaimFinished
   TryAgain
   StoreDefect(detail: String)
@@ -106,14 +122,7 @@ pub fn postgres(db: pog.Connection) -> MessageStore {
 }
 
 pub fn postgres_turns(db: pog.Connection) -> TurnStore {
-  ports.TurnStore(
-    open: open_postgres.adapter(db),
-    claim: claim_postgres.adapter(db),
-    renew: renew_postgres.adapter(db),
-    complete: complete_postgres.adapter(db),
-    fail: fail_postgres.adapter(db),
-    read: read_postgres.adapter(db),
-  )
+  adapters.turns(db)
 }
 
 pub fn accept_message(
@@ -201,6 +210,7 @@ pub fn renew_claim(
     Error(renew_handler.NotClaimed) -> Error(NotClaimed)
     Error(renew_handler.ClaimLost) -> Error(ClaimLost)
     Error(renew_handler.TurnFinished) -> Error(TurnFinished)
+    Error(renew_handler.TurnStopped) -> Error(TurnStopped)
     Error(renew_handler.UnknownTurn) -> Error(UnknownTurn)
     Error(renew_handler.TryAgain) -> Error(TryAgain)
     Error(renew_handler.StoreDefect(detail:)) -> Error(StoreDefect(detail))
@@ -226,6 +236,7 @@ pub fn complete_turn(
     Error(complete_handler.NotClaimed) -> Error(NotClaimed)
     Error(complete_handler.ClaimLost) -> Error(ClaimLost)
     Error(complete_handler.TurnFinished) -> Error(TurnFinished)
+    Error(complete_handler.TurnStopped) -> Error(TurnStopped)
     Error(complete_handler.UnknownTurn) -> Error(UnknownTurn)
     Error(complete_handler.TryAgain) -> Error(TryAgain)
     Error(complete_handler.StoreDefect(detail:)) -> Error(StoreDefect(detail))
@@ -250,9 +261,64 @@ pub fn fail_turn(
     Error(fail_handler.NotClaimed) -> Error(NotClaimed)
     Error(fail_handler.ClaimLost) -> Error(ClaimLost)
     Error(fail_handler.TurnFinished) -> Error(TurnFinished)
+    Error(fail_handler.TurnStopped) -> Error(TurnStopped)
     Error(fail_handler.UnknownTurn) -> Error(UnknownTurn)
     Error(fail_handler.TryAgain) -> Error(TryAgain)
     Error(fail_handler.StoreDefect(detail:)) -> Error(StoreDefect(detail))
+  }
+}
+
+/// A person stops the turn. From now on it gets no answer: an engine that holds
+/// it learns that at its next request, and without one the turn ends at once.
+/// A repeat changes nothing.
+pub fn stop_turn(
+  store: TurnStore,
+  session_id session_id: String,
+  turn_id turn_id: String,
+) -> Result(StopOutcome, Refusal) {
+  case stop_handler.handle(store, stop_handler.Command(session_id:, turn_id:)) {
+    Ok(domain.StopAsked) -> Ok(StopAsked)
+    Ok(domain.StoppedNow) -> Ok(StoppedNow)
+    Error(stop_handler.Rejected(invalid)) -> Error(rejected(invalid))
+    Error(stop_handler.TurnFinished) -> Error(TurnFinished)
+    Error(stop_handler.UnknownTurn) -> Error(UnknownTurn)
+    Error(stop_handler.TryAgain) -> Error(TryAgain)
+    Error(stop_handler.StoreDefect(detail:)) -> Error(StoreDefect(detail))
+  }
+}
+
+/// The engine says that it stopped, also after its lease ran out.
+pub fn confirm_stop(
+  store: TurnStore,
+  turn_id turn_id: String,
+  claim_number claim_number: Int,
+) -> Result(StopConfirmed, Refusal) {
+  case
+    confirm_handler.handle(
+      store,
+      confirm_handler.Command(turn_id:, claim_number:),
+    )
+  {
+    Ok(domain.StopConfirmed) -> Ok(StopConfirmed)
+    Ok(domain.StopConfirmedBefore) -> Ok(StopConfirmedBefore)
+    Error(confirm_handler.Rejected(invalid)) -> Error(rejected(invalid))
+    Error(confirm_handler.NotClaimed) -> Error(NotClaimed)
+    Error(confirm_handler.ClaimLost) -> Error(ClaimLost)
+    Error(confirm_handler.StopNotRequested) -> Error(StopNotRequested)
+    Error(confirm_handler.TurnFinished) -> Error(TurnFinished)
+    Error(confirm_handler.UnknownTurn) -> Error(UnknownTurn)
+    Error(confirm_handler.TryAgain) -> Error(TryAgain)
+    Error(confirm_handler.StoreDefect(detail:)) -> Error(StoreDefect(detail))
+  }
+}
+
+/// Ends at most one turn that must stop and whose engine is silent, and returns
+/// its id. Call it again until none is left.
+pub fn close_stopped(store: TurnStore) -> Result(Option(String), Refusal) {
+  case close_handler.handle(store) {
+    Ok(closed) -> Ok(closed)
+    Error(close_handler.TryAgain) -> Error(TryAgain)
+    Error(close_handler.StoreDefect(detail:)) -> Error(StoreDefect(detail))
   }
 }
 
@@ -286,6 +352,8 @@ fn to_turn(turn: domain.Turn) -> Turn {
 fn to_state(state: domain.State) -> State {
   case state {
     domain.Running -> Running
+    domain.Stopping -> Stopping
+    domain.Stopped -> Stopped
     domain.Done(answer:, private_draft:) -> Done(answer:, private_draft:)
     domain.Failed(code:) -> Failed(code:)
   }

@@ -1,20 +1,14 @@
 //// Behaviour of the open slice with a fake store. No database needed.
 
 import sessions/domain
+import sessions/fake
 import sessions/open_turn/handler
 import sessions/ports
 
 fn store(
   open: fn(domain.Open) -> Result(domain.Opened, ports.StoreError),
 ) -> ports.TurnStore {
-  ports.TurnStore(
-    open: open,
-    claim: fn(_) { Error(ports.StoreDefect("unused")) },
-    renew: fn(_) { Error(ports.StoreDefect("unused")) },
-    complete: fn(_) { Error(ports.StoreDefect("unused")) },
-    fail: fn(_) { Error(ports.StoreDefect("unused")) },
-    read: fn(_) { Error(ports.StoreDefect("unused")) },
-  )
+  ports.TurnStore(..fake.turns(), open:)
 }
 
 fn unreachable() -> ports.TurnStore {

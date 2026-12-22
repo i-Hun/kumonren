@@ -1,0 +1,27 @@
+//// The PostgreSQL adapters of all slices of a turn, as one store.
+
+import pog
+import sessions/claim_turn/postgres as claim
+import sessions/close_stopped/postgres as close
+import sessions/complete_turn/postgres as complete
+import sessions/confirm_stop/postgres as confirm
+import sessions/fail_turn/postgres as fail
+import sessions/open_turn/postgres as open
+import sessions/ports
+import sessions/read_session/postgres as read
+import sessions/renew_claim/postgres as renew
+import sessions/stop_turn/postgres as stop
+
+pub fn turns(db: pog.Connection) -> ports.TurnStore {
+  ports.TurnStore(
+    open: open.adapter(db),
+    claim: claim.adapter(db),
+    renew: renew.adapter(db),
+    complete: complete.adapter(db),
+    fail: fail.adapter(db),
+    read: read.adapter(db),
+    stop: stop.adapter(db),
+    confirm_stop: confirm.adapter(db),
+    close_stopped: close.adapter(db),
+  )
+}

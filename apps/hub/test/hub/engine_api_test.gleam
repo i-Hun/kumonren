@@ -140,6 +140,7 @@ pub fn the_token_of_another_turn_is_refused_test() {
     #("renew", []),
     #("finish", finish_body(name, first_sessions(source))),
     #("fail", [#("code", json.string("stolen"))]),
+    #("stopped", []),
   ])
   assert call(context, turn, other.token, action, "k", body)
     == #(403, "{\"error\":\"other_turn\"}")
@@ -367,7 +368,7 @@ pub fn every_engine_request_needs_an_idempotency_key_test() {
   let turn = claimed(context, support.fresh("s"))
   assert support.claim(context, "").0 == 422
   use action <- list.each([
-    "model-calls", "tool-calls", "renew", "finish", "fail",
+    "model-calls", "tool-calls", "renew", "finish", "fail", "stopped",
   ])
   assert call(context, turn, turn.token, action, "", [])
     == #(422, "{\"error\":\"invalid_idempotency_key\"}")

@@ -18,6 +18,7 @@ pub type Refusal {
   NotClaimed
   ClaimLost
   TurnFinished
+  TurnStopped
   UnknownTurn
   TryAgain
   StoreDefect(detail: String)
@@ -46,6 +47,7 @@ fn store_refusal(error: StoreError) -> Refusal {
     ports.StoreRefused(domain.NotClaimed) -> NotClaimed
     ports.StoreRefused(domain.ClaimLost) -> ClaimLost
     ports.StoreRefused(domain.TurnFinished) -> TurnFinished
+    ports.StoreRefused(domain.TurnStopped) -> TurnStopped
     ports.StoreRefused(domain.UnknownTurn) -> UnknownTurn
     ports.StoreRefused(_) -> StoreDefect("unexpected refusal")
   }

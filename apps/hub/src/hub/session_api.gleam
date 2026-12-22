@@ -1,4 +1,4 @@
-//// Routes of the user: send a message and read a session.
+//// Routes of the user: send a message, stop its turn and read a session.
 
 import gleam/dynamic/decode
 import gleam/http/request
@@ -37,6 +37,19 @@ fn receipt(sequence: Int, replayed: Bool) -> Response {
     [#("sequence", json.int(sequence)), #("replayed", json.bool(replayed))],
     202,
   )
+}
+
+/// It needs no idempotency key: a repeat changes nothing.
+pub fn stop_turn(
+  context: Context,
+  session_id: String,
+  turn_id: String,
+) -> Response {
+  case sessions.stop_turn(context.turns, session_id:, turn_id:) {
+    Ok(sessions.StopAsked) -> reply.ok(state(sessions.Stopping), 200)
+    Ok(sessions.StoppedNow) -> reply.ok(state(sessions.Stopped), 200)
+    Error(refusal) -> reply.refuse(refusal)
+  }
 }
 
 /// The private draft belongs to the owner of the session: the one local user.
@@ -116,6 +129,8 @@ fn message(priced: Priced) -> json.Json {
 fn state(state: sessions.State) -> List(#(String, json.Json)) {
   case state {
     sessions.Running -> [#("state", json.string("running"))]
+    sessions.Stopping -> [#("state", json.string("stopping"))]
+    sessions.Stopped -> [#("state", json.string("stopped"))]
     sessions.Done(answer:, private_draft:) -> [
       #("state", json.string("done")),
       #("answer", json.string(answer)),

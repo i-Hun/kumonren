@@ -213,6 +213,40 @@ pub fn fail_parts(request: Fail) -> #(String, Int, String) {
   #(request.turn_id, request.claim_number, request.code)
 }
 
+pub opaque type Stop {
+  Stop(session_id: String, turn_id: String)
+}
+
+pub fn stop(
+  session_id session_id: String,
+  turn_id turn_id: String,
+) -> Result(Stop, Invalid) {
+  use <- bool.guard(!is_id(session_id), Error(InvalidSessionId))
+  use <- bool.guard(!is_id(turn_id), Error(InvalidTurnId))
+  Ok(Stop(session_id:, turn_id:))
+}
+
+pub fn stop_parts(request: Stop) -> #(String, String) {
+  #(request.session_id, request.turn_id)
+}
+
+pub opaque type Confirm {
+  Confirm(turn_id: String, claim_number: Int)
+}
+
+pub fn confirm(
+  turn_id turn_id: String,
+  claim_number claim_number: Int,
+) -> Result(Confirm, Invalid) {
+  use <- bool.guard(!is_id(turn_id), Error(InvalidTurnId))
+  use <- bool.guard(claim_number < 1, Error(InvalidClaimNumber))
+  Ok(Confirm(turn_id:, claim_number:))
+}
+
+pub fn confirm_parts(request: Confirm) -> #(String, Int) {
+  #(request.turn_id, request.claim_number)
+}
+
 pub opaque type Read {
   Read(session_id: String)
 }
@@ -253,9 +287,24 @@ pub type Failed {
   TurnFailedBefore
 }
 
+pub type StopOutcome {
+  /// The wish is stored. The engine that holds the turn still has to stop.
+  StopAsked
+  /// The turn is stopped.
+  StoppedNow
+}
+
+pub type StopConfirmed {
+  StopConfirmed
+  StopConfirmedBefore
+}
+
 /// What a turn is now. `answer` and `private_draft` exist only when done.
 pub type State {
   Running
+  /// A person asked to stop, and an engine may still work on it.
+  Stopping
+  Stopped
   Done(answer: String, private_draft: String)
   Failed(code: String)
 }
@@ -279,6 +328,9 @@ pub type Refusal {
   /// Another engine has the turn, or the lease of this claim ran out.
   ClaimLost
   TurnFinished
+  /// A person stopped the turn: it is stopping or stopped.
+  TurnStopped
+  StopNotRequested
   /// The same claim key raced another claim. Repeat with the same key.
   Retry
 }
@@ -286,28 +338,26 @@ pub type Refusal {
 /// The state stored as text, or the defect of an impossible row.
 pub fn state(
   state_text state_text: String,
+  stop_requested stop_requested: Bool,
   failure_code failure_code: Option(String),
   answer answer: Option(String),
   private_draft private_draft: Option(String),
 ) -> Result(State, String) {
-  case state_text {
-    "running" ->
-      case failure_code, answer, private_draft {
-        None, None, None -> Ok(Running)
-        _, _, _ -> Error("running turn has an answer or a failure code")
-      }
-    "done" ->
-      case failure_code, answer, private_draft {
-        None, Some(body), Some(draft) -> Ok(Done(body, draft))
-        _, _, _ ->
-          Error("done turn needs an answer and a draft, without a code")
-      }
-    "failed" ->
-      case failure_code, answer, private_draft {
-        Some(code), None, None -> Ok(Failed(code))
-        _, _, _ -> Error("failed turn needs exactly one code and no answer")
-      }
-    _ -> Error("unknown turn state")
+  case state_text, stop_requested, failure_code, answer, private_draft {
+    "running", False, None, None, None -> Ok(Running)
+    "running", True, None, None, None -> Ok(Stopping)
+    "running", _, _, _, _ ->
+      Error("running turn has an answer or a failure code")
+    "done", False, None, Some(body), Some(draft) -> Ok(Done(body, draft))
+    "done", _, _, _, _ ->
+      Error("done turn needs an answer and a draft, without a code or a stop")
+    "failed", False, Some(code), None, None -> Ok(Failed(code))
+    "failed", _, _, _, _ ->
+      Error("failed turn needs exactly one code, no answer and no stop")
+    "stopped", True, None, None, None -> Ok(Stopped)
+    "stopped", _, _, _, _ ->
+      Error("stopped turn needs a stop request, without an answer or a code")
+    _, _, _, _, _ -> Error("unknown turn state")
   }
 }
 

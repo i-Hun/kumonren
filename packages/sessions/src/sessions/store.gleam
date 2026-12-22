@@ -85,6 +85,7 @@ pub fn read_turn(
     claim_key: row.claim_key,
     claim_number: row.claim_number,
     lease_live: row.lease_live,
+    stop_requested: row.stop_requested,
     failure_code: row.failure_code,
     answer: row.answer,
     private_draft: row.private_draft,
@@ -116,6 +117,31 @@ pub fn record_final(
     audit.Event(turn_id:, kind:, facts: dict.from_list(facts)),
   )
   |> result.map_error(store_error)
+}
+
+/// Who ended a stopped turn.
+pub type StoppedBy {
+  /// Nobody held the turn when the person asked.
+  User
+  /// The engine confirmed that it stopped.
+  Engine
+  /// The engine was silent until its lease ran out.
+  Lease
+}
+
+/// Ends the turn as stopped. The turn row must be locked before this call.
+pub fn end_stopped(
+  tx: pog.Connection,
+  turn_id: String,
+  by: StoppedBy,
+) -> Result(Nil, StoreError) {
+  use _ <- result.try(query(sql.mark_stopped(tx, turn_id)))
+  let by = case by {
+    User -> "user"
+    Engine -> "engine"
+    Lease -> "lease"
+  }
+  record_final(tx, turn_id, "turn.stopped", [#("by", audit.Code(by))])
 }
 
 /// The lower-case hex of the SHA-256 digest of the text.

@@ -31,6 +31,11 @@ pub fn handle(request: Request, context: Context) -> Response {
       use <- wisp.require_method(request, http.Get)
       session_api.read_session(context, session_id)
     }
+    ["api", "v1", "sessions", session_id, "turns", turn_id, "stop"] -> {
+      use <- reply.require_token(request, context.access_token)
+      use <- wisp.require_method(request, http.Post)
+      session_api.stop_turn(context, session_id, turn_id)
+    }
     ["internal", "v1", "turns", "claim"] -> {
       use <- reply.require_token(request, context.engine_token)
       use <- wisp.require_method(request, http.Post)
@@ -45,6 +50,7 @@ pub fn handle(request: Request, context: Context) -> Response {
         "renew" -> engine_api.renew(request, context, turn_id)
         "finish" -> engine_api.finish(request, context, turn_id)
         "fail" -> engine_api.fail(request, context, turn_id)
+        "stopped" -> engine_api.stopped(request, context, turn_id)
         _ -> wisp.not_found()
       }
     }

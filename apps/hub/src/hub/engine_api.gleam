@@ -331,6 +331,27 @@ pub fn fail(request: Request, context: Context, turn_id: String) -> Response {
   }
 }
 
+/// The engine stopped the work of a turn that a person stopped.
+pub fn stopped(
+  request: Request,
+  context: Context,
+  turn_id: String,
+) -> Response {
+  use grant <- require_turn(request, context, turn_id)
+  use _ <- require_key(request)
+  case
+    sessions.confirm_stop(
+      context.turns,
+      turn_id:,
+      claim_number: grant.claim_number,
+    )
+  {
+    Ok(sessions.StopConfirmed) -> finished("stopped", False)
+    Ok(sessions.StopConfirmedBefore) -> finished("stopped", True)
+    Error(refusal) -> reply.refuse(refusal)
+  }
+}
+
 fn finished(state: String, replayed: Bool) -> Response {
   reply.ok(
     [#("state", json.string(state)), #("replayed", json.bool(replayed))],

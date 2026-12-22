@@ -1,6 +1,7 @@
 //// What this module needs from the outside. A port is a record of functions;
 //// tests pass a fake, the application passes an adapter.
 
+import gleam/option.{type Option}
 import sessions/domain
 
 pub type StoreError {
@@ -24,5 +25,9 @@ pub type TurnStore {
     complete: fn(domain.Complete) -> Result(domain.Completed, StoreError),
     fail: fn(domain.Fail) -> Result(domain.Failed, StoreError),
     read: fn(domain.Read) -> Result(List(domain.Entry), StoreError),
+    stop: fn(domain.Stop) -> Result(domain.StopOutcome, StoreError),
+    confirm_stop: fn(domain.Confirm) -> Result(domain.StopConfirmed, StoreError),
+    /// Ends at most one turn whose engine is silent and returns its id.
+    close_stopped: fn() -> Result(Option(String), StoreError),
   )
 }

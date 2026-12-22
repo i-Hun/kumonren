@@ -19,8 +19,21 @@ pub fn main() -> Nil {
     // The one allowed panic: the process must stop with an error status.
     Error(error) ->
       panic as { "engine did not start: " <> config.describe(error) }
-    Ok(config) -> serve(hub_client.http(config.hub_url), config, new_key())
+    Ok(config) ->
+      watched(fn() { serve(hub_client.http(config.hub_url), config, new_key()) })
   }
+}
+
+/// A turn runs in a linked process, and an exit signal from it ends its caller
+/// but not the program. So the main process waits here and fails with it: then
+/// the program stops with an error status and is started again.
+fn watched(run: fn() -> Nil) -> Nil {
+  let monitor = process.spawn_unlinked(run) |> process.monitor
+  let down =
+    process.new_selector()
+    |> process.select_specific_monitor(monitor, fn(down) { down })
+    |> process.selector_receive_forever
+  panic as { "engine stopped: " <> string.inspect(down.reason) }
 }
 
 fn serve(send: Send, config: Config, key: String) -> Nil {
