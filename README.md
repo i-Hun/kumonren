@@ -25,7 +25,7 @@ The same in Kubernetes, in a throwaway cluster on your computer. You also need k
 ./deploy/kind/smoke.sh      # checks the hub and the sandboxes
 ```
 
-For a real cluster you need PostgreSQL 18. Make the namespace and in it the Secret that [values.yaml](deploy/helm/kumoren/values.yaml) describes, then install a release with two reports to compare, in the format of [these examples](deploy/compose/reports):
+A real cluster needs PostgreSQL 18. Make the namespace and in it the Secret that [values.yaml](deploy/helm/kumoren/values.yaml) describes, then install a release with two reports to compare, in the format of [these examples](deploy/compose/reports):
 
 ```sh
 kubectl --namespace kumoren create configmap reports --from-file=a.json --from-file=b.json
