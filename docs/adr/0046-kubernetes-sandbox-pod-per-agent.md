@@ -10,7 +10,7 @@ The first installation is a shared cluster where we own one namespace and add no
 - One pod per agent: approved image and labels, fixed limits, non-root, no capabilities, seccomp `RuntimeDefault`, no service account token, no Secret, `enableServiceLinks: false`. A NetworkPolicy gives it no traffic. Policies add up, so the installer checks that no other one selects the pod.
 - A command goes through `pods/exec` to `run-command.sh`, the script of the Docker sandbox.
 - `/sandbox` is a claim per agent. Where claims are limited, it is a directory of the agent on a claim the installation already has. Stop deletes the pod and keeps the files; remove also deletes them, on a shared claim through a last pod of that shape.
-- In a shared namespace a ValidatingAdmissionPolicy and its binding limit the launcher. It creates and deletes only pods of that shape, without other volumes, directories or host network, and reaches only their names with exec, attach and port-forward. RBAC cannot do this. Both objects are cluster-scoped, so the cluster owner applies them once, with the Role where installers may not create roles. If the owner refuses, the variant needs a namespace of its own.
+- In a shared namespace a ValidatingAdmissionPolicy and its binding limit the launcher. It creates and deletes only its own claims and pods of that shape, without other volumes, directories or host network, and reaches only their names with exec, attach and port-forward. RBAC cannot do this. Both objects are cluster-scoped, so the cluster owner applies them once, with the Role where installers may not create roles. If the owner refuses, the variant needs a namespace of its own.
 
 ## What each variant needs from the cluster
 OpenShell links are 0.1.11, [our pin](../../deploy/compose/compose.yaml).
@@ -52,7 +52,7 @@ Tried on kind 1.32.1: a policy on `pods/exec` admits sandbox names and refuses o
 - `get` and `list` on pods show the launcher every pod specification of the namespace. Others who may create or exec pods there can read the files of agents.
 - Without the policy the launcher can read any Secret of the namespace through a new pod and run commands in any pod.
 - Isolation is a container on a shared kernel: no Landlock, no network rules per host, no keys put in from outside.
-- Both drivers pass the same tests.
+- Both drivers pass one test set.
 
 ## When to decide again
 The cluster allows the CRD and ClusterRole on Linux 6.2, or a sandbox needs network.
