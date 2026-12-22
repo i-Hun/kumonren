@@ -130,14 +130,16 @@ pub fn a_refusal_is_sent_once_test() {
   assert count(seen, 1500) == 1
 }
 
-/// A whole number of seconds is an ask; anything else is unreadable, and a
-/// huge one is still just a number that the policy will refuse to wait for.
+/// A whole number of seconds within the timer of the BEAM is an ask; anything
+/// else, a huge value included, is unreadable.
 pub fn retry_after_is_read_as_a_wait_test() {
   use #(value, wait) <- list.each([
     #("1", domain.AskedMs(1000)),
     #(" 7 ", domain.AskedMs(7000)),
     #("0", domain.AskedMs(0)),
-    #("999999999999999999999", domain.AskedMs(999_999_999_999_999_999_999_000)),
+    #("4294967", domain.AskedMs(4_294_967_000)),
+    #("4294968", domain.Unreadable),
+    #("999999999999999999999", domain.Unreadable),
     #("-1", domain.Unreadable),
     #("3.5", domain.Unreadable),
     #("soon", domain.Unreadable),

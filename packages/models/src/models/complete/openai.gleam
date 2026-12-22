@@ -23,6 +23,10 @@ import models/ports
 /// A longer reply is not read as JSON: Erlang cannot decode huge numbers.
 const reply_byte_limit = 1_000_000
 
+/// The longest sleep the BEAM accepts is `2^32 - 1` ms, so a larger number of
+/// seconds cannot be waited for and its `Retry-After` is unreadable.
+const max_retry_after_seconds = 4_294_967
+
 /// Time on top of the timeout of the client before the call is given up.
 pub const grace_ms = 1000
 
@@ -145,14 +149,16 @@ fn failure(error: ffi.HttpFailure) -> domain.Failure {
   }
 }
 
-/// A whole number of seconds of `Retry-After`. Anything else the provider put
-/// there, a date included, is unreadable and stops the series.
+/// A whole number of seconds of `Retry-After` that fits the timer of the BEAM.
+/// Anything else the provider put there, a date or a huge value included, is
+/// unreadable and stops the series.
 fn retry_after(headers: List(#(String, String))) -> domain.Wait {
   case list.find(headers, fn(header) { header.0 == "retry-after" }) {
     Error(Nil) -> domain.NotAsked
     Ok(#(_, value)) ->
       case int.parse(string.trim(value)) {
-        Ok(seconds) if seconds >= 0 -> domain.AskedMs(seconds * 1000)
+        Ok(seconds) if seconds >= 0 && seconds <= max_retry_after_seconds ->
+          domain.AskedMs(seconds * 1000)
         _ -> domain.Unreadable
       }
   }
