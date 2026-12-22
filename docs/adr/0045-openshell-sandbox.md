@@ -1,6 +1,6 @@
 # ADR-0045: Sandboxes run in OpenShell, behind our launcher
 
-Status: accepted when its pull request is merged, for plain Docker. Kubernetes waits for a separate decision of the owner. Changes the drivers of [ADR-0041](0041-launcher-and-volumes.md), and replaces the socket of [ADR-0025](0025-terminal-file-boundary.md) and the egress proxy of [ADR-0008](0008-code-sandbox.md).
+Status: accepted when its pull request is merged, for plain Docker. For Kubernetes see [ADR-0046](0046-kubernetes-sandbox-pod-per-agent.md). Changes the drivers of [ADR-0041](0041-launcher-and-volumes.md), and replaces the socket of [ADR-0025](0025-terminal-file-boundary.md) and the egress proxy of [ADR-0008](0008-code-sandbox.md).
 
 ## Context
 On 22 December 2026 the owner chose to take suitable parts of OpenClaw Enterprise. Its sandbox is not its own: it runs [OpenShell](https://github.com/ai-openshell/openshell), a separate service in Rust, Apache-2.0. OpenShell starts sandboxes on Docker, Podman and Kubernetes through one gRPC API, closes the network with rules per host, method and path, and puts keys into requests outside the sandbox.
