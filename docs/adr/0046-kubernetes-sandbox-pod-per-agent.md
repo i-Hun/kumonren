@@ -23,7 +23,7 @@ OpenShell links are 0.1.11, [our pin](../../deploy/compose/compose.yaml).
 | Rights in the namespace | [Sandbox objects, pods, services, Secrets, NetworkPolicies][role] | pods: get, create, delete; `pods/exec`: get, create; claims: the same as pods, if one per agent |
 | Node kernel | [Landlock ABI 3, Linux 6.2+][kernel]; [the sandbox refuses to start below][abi] | nothing special |
 | NetworkPolicy | [enforced for ingress and egress][cni] | enforced for ingress and egress |
-| Kubernetes version | [1.33 tested, older untested][matrix] | 1.33+ for the charts |
+| Kubernetes version | [1.33 tested, older untested][matrix] | 1.32+ for the charts; CI runs 1.32.1 and 1.35.8 |
 | Pods and disk per agent | by default [a workload pod and a supervisor pod][twopods], [a claim of 2 GiB][claim] | one pod; one claim |
 
 [crd]: https://github.com/ai-openshell/openshell/blob/v0.1.11/deploy/helm/openshell/README.md?plain=1#L153
@@ -38,7 +38,7 @@ OpenShell links are 0.1.11, [our pin](../../deploy/compose/compose.yaml).
 [twopods]: https://github.com/ai-openshell/openshell/blob/v0.1.11/crates/openshell-driver-kubernetes/README.md?plain=1#L68-L82
 [claim]: https://github.com/ai-openshell/openshell/blob/v0.1.11/crates/openshell-driver-kubernetes/src/config.rs#L75
 
-On kind 1.35.8 the pod policy rejects a missing network label even if the request has no labels at all.
+On kind 1.32.1 and 1.35.8 the pod policy rejects a missing network label even if the request has no labels at all.
 
 ## Alternatives
 - **OpenShell driver.** Network rules per host and keys added outside the sandbox, but it needs an administrator and newer nodes. Our sandbox has no network and models and tools go through agentgateway ([ADR-0042](0042-models-through-agentgateway-and-litellm.md)), so neither gain is used now.
