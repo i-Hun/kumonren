@@ -18,7 +18,7 @@ expect() { # WHAT WANTED GOT
   echo "ok: $1"
 }
 refused() { # WHAT COMMAND: the command must fail inside the sandbox
-  expect "$1" no "$(out "($2) >/dev/null 2>&1 && echo yes || echo no")"
+  expect "$1" no "$(out "($2) >/dev/null 2>&1 && echo yes || echo no" | tail -1)"
 }
 trap 'api DELETE "$one" >/dev/null; api DELETE "$two" >/dev/null' EXIT
 
@@ -37,6 +37,7 @@ expect "endless output" 'true 200000' "$(run "$one" 20 yes | sed 's/ 200$//' | j
 expect "an ordinary user" 10001 "$(out 'id -u')"
 expect "no capabilities" 0000000000000000 "$(out "awk '/CapEff/ {print \$2}' /proc/self/status")"
 expect "own files" yes "$(out 'echo kept > ~/file && cat ~/file >/dev/null && echo yes')"
+expect "tools for the checks below" yes "$(out 'curl --version >/dev/null && python3 -c "b = bytearray(200 << 20)" && echo yes')"
 refused "system files stay as they are" 'touch /usr/x || touch /etc/x || touch /var/x || touch /x'
 refused "no Docker socket" 'test -e /var/run/docker.sock || test -e /run/docker.sock'
 refused "no secrets of ours" 'env | grep -E "TOKEN|PASSWORD|SECRET|DATABASE"'

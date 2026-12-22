@@ -8,6 +8,8 @@ version = 2
 bind_address = "0.0.0.0:8080"
 health_bind_address = "0.0.0.0:8081"
 compute_driver = "docker"
+# At "info" the log holds the beginning of every command.
+log_level = "warn"
 disable_tls = true
 enable_gateway_service_routing = false
 

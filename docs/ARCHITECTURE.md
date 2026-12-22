@@ -17,15 +17,15 @@ Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when the
  Kubernetes    agent loop
  or Docker       |
     |            v
-    +-------> Sandbox: bash, /work
+    +-------> Sandbox: bash, /sandbox
 ```
 
 ## Parts
 
 - **Hub.** The only writer to PostgreSQL. It decides what is allowed and records what happened. One copy runs; a standby comes later.
 - **Engine** (*planned*). Runs the agent loop and keeps nothing important. After a crash the turn continues from the records of the hub. It has no database access.
-- **Sandbox** (*planned*). A container where the model runs commands. It has no keys and reaches the network only through a proxy.
-- **Launcher** (*planned*). A small service with three operations: start, stop, status. Only it can reach the Kubernetes API or the Docker socket, and it starts only approved images.
+- **Sandbox**. A container where the model runs commands. It has no keys and no network. [OpenShell](adr/0045-openshell-sandbox.md) runs it.
+- **Launcher**. A small service: start, stop, remove, status, and one command. Only it talks to OpenShell, which owns the Docker socket, and it starts only the approved image.
 - **Gateway** (*planned*). Our proxy adds provider keys and counts money. agentgateway carries MCP traffic and asks the hub before every call.
 
 ## Trust borders
@@ -73,7 +73,7 @@ The model is [JupyterHub](REFERENCES.md): one hub and a replaceable spawner.
 |---|---|---|
 | Hub, engine, gateway | Deployments | Compose services |
 | Sandbox | Pod | Container |
-| `/work` of a personal agent | PersistentVolumeClaim | Docker volume |
+| `/sandbox` of a personal agent | PersistentVolumeClaim | Docker volume |
 | Sign-in | Company OIDC | One local user |
 
 Idle sandboxes stop; the disk stays. Team agents get a one-time sandbox without shared files or secrets. The decision and its price are in [ADR-0041](adr/0041-launcher-and-volumes.md).
