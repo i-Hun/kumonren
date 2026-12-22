@@ -1,17 +1,22 @@
 import audit
+import gleam/bit_array
 import gleam/dynamic/decode
 import gleam/erlang/process
+import gleam/http/request
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
-import hub/context.{type Context}
+import gleam/time/timestamp
+import hub/context.{type Context, Context}
 import hub/sql
 import hub/support.{post, send}
+import identity
 import models
 import pog
 import sessions
 import storage
+import wisp/internal
 
 const no_work = #(409, "{\"error\":\"turn_finished\"}")
 
@@ -334,6 +339,84 @@ pub fn every_engine_request_needs_an_idempotency_key_test() {
   use action <- list.each(["model-calls", "tool-calls", "finish", "fail"])
   assert call(context, turn, turn.token, action, "", [])
     == #(422, "{\"error\":\"invalid_idempotency_key\"}")
+}
+
+/// `during` runs when the hub reads the body: the headers are already checked.
+fn send_slowly(
+  context: Context,
+  turn: Turn,
+  action: String,
+  body: List(#(String, json.Json)),
+  during: fn() -> Nil,
+) -> #(Int, String) {
+  let text = json.object(body) |> json.to_string
+  let reader = fn(_) {
+    during()
+    Ok(
+      internal.Chunk(bit_array.from_string(text), fn(_) {
+        Ok(internal.ReadingFinished)
+      }),
+    )
+  }
+  let path = "/internal/v1/turns/" <> turn.id <> "/" <> action
+  post(path, turn.token, "slow", body)
+  |> request.set_body(internal.make_connection(reader, "secret-key-base"))
+  |> send(context, _)
+}
+
+pub fn a_turn_that_ends_while_the_body_arrives_gets_nothing_test() {
+  let db = support.database()
+  let sends = process.new_subject()
+  let context =
+    support.hub(db, Some(support.provider(sends, support.model, fn() { Nil })))
+  let #(name, _) = support.document(context)
+
+  use #(action, body) <- list.each([
+    #("model-calls", model_body(support.model)),
+    #("tool-calls", tool_body("atlas.read", name)),
+  ])
+  let turn = claimed(context, support.fresh("s"))
+  let fail = fn() {
+    let assert #(200, _) =
+      call(context, turn, turn.token, "fail", "x", [
+        #("code", json.string("engine_stopped")),
+      ])
+    Nil
+  }
+  assert send_slowly(context, turn, action, body, fail) == no_work
+  assert support.count(sends) == 0
+  assert events(db, turn, "tool.read") == 0
+}
+
+pub fn a_token_that_expires_while_the_body_arrives_is_refused_test() {
+  let db = support.database()
+  let sends = process.new_subject()
+  let context =
+    support.hub(db, Some(support.provider(sends, support.model, fn() { Nil })))
+  let turn = claimed(context, support.fresh("s"))
+  let expired = process.new_subject()
+  let clock =
+    identity.clock(now: fn() {
+      case process.receive(expired, within: 0) {
+        Ok(Nil) -> 9_999_999_999
+        Error(Nil) -> {
+          let #(seconds, _) =
+            timestamp.system_time()
+            |> timestamp.to_unix_seconds_and_nanoseconds
+          seconds
+        }
+      }
+    })
+  let answer =
+    send_slowly(
+      Context(..context, clock:),
+      turn,
+      "model-calls",
+      model_body(support.model),
+      fn() { process.send(expired, Nil) },
+    )
+  assert answer == #(401, "{\"error\":\"unauthorized\"}")
+  assert support.count(sends) == 0
 }
 
 fn open_transactions(db: pog.Connection) -> Int {

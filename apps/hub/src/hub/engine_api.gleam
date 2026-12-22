@@ -78,10 +78,10 @@ pub fn model_call(
   context: Context,
   turn_id: String,
 ) -> Response {
-  use grant <- require_turn(request, context, turn_id)
+  use _ <- require_turn(request, context, turn_id)
   use key <- require_key(request)
-  use <- require_running(context, grant)
   use body <- wisp.require_json(request)
+  use grant <- require_running(request, context, turn_id)
   let decoder = {
     use model <- decode.field("model", decode.string)
     use input <- decode.field("input", decode.string)
@@ -177,10 +177,10 @@ pub fn tool_call(
   context: Context,
   turn_id: String,
 ) -> Response {
-  use grant <- require_turn(request, context, turn_id)
+  use _ <- require_turn(request, context, turn_id)
   use _ <- require_key(request)
-  use <- require_running(context, grant)
   use body <- wisp.require_json(request)
+  use grant <- require_running(request, context, turn_id)
   let decoder = {
     use tool <- decode.field("tool", decode.string)
     use document <- decode.field("document", decode.string)
@@ -318,12 +318,14 @@ fn require_turn(
 }
 
 /// The token proves a signed right; whether the turn still runs is in the
-/// database.
+/// database. Call it after the body is read: a slow body can outlive both.
 fn require_running(
+  request: Request,
   context: Context,
-  grant: identity.Grant,
-  next: fn() -> Response,
+  turn_id: String,
+  next: fn(identity.Grant) -> Response,
 ) -> Response {
+  use grant <- require_turn(request, context, turn_id)
   case sessions.read_session(context.turns, session_id: grant.session_id) {
     Error(refusal) -> reply.refuse(refusal)
     Ok(entries) -> {
@@ -332,7 +334,7 @@ fn require_running(
           entry.turn == Some(sessions.Turn(grant.turn_id, sessions.Running))
         })
       case running {
-        True -> next()
+        True -> next(grant)
         False -> reply.problem("turn_finished", 409)
       }
     }
