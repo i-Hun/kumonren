@@ -20,3 +20,16 @@ The model picks the next step but must not rewrite evidence; waits may outlive t
 ## Consequences
 - We own tool dispatch, context management and conformance to providers. The loop itself is described in [ARCHITECTURE.md](../ARCHITECTURE.md#agent-loop-planned).
 - Release check: pod replaced mid-approval or mid-job resumes once, no replayed effect.
+
+## Loop (amended 2026-12-22)
+The loop is a port of the [oh-my-pi](https://github.com/can1357/oh-my-pi) turn loop, not our own design after FreeHand: the owner chose a mature and capable one ([NOTICE](../../NOTICE)). On conflict, Kumoren ADRs come first, then the executor architecture of Omnara, then oh-my-pi behaviour.
+
+**Taken:** the turn loop, parallel batches of reads, steering and follow-up, pause and stop, one result per call, continuation from the journal, the output budget. Context compaction is the next slice.
+
+**Left out:** telemetry (we have OTel); speculative execution (no effect before the journal); live steering and provider branches (one OpenAI-compatible gateway, no streaming); soft tool requirements, harmony and cursor (tied to single providers and CLIs); TUI and extensions.
+
+**Differences:**
+- A model answer may hold several calls, at most one of them effectful; further effects are refused.
+- Every call that starts, reads included, is journaled before its batch. After a crash a started call without a result has an unknown outcome and is not run again; a call not started may run.
+- The journal stores each list of entries whole or not at all, so an answer cut by the output limit is saved together with the refusals of its calls.
+- A turn ends with a typed reason; an empty budget and a wait for a person are their own ends. A call held for a person has done nothing and runs when the turn continues.
