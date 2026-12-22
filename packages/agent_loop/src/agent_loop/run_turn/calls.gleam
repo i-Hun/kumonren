@@ -1,4 +1,5 @@
-//// Ported from oh-my-pi (MIT, © Mario Zechner, Can Bölük):
+//// Ported from oh-my-pi (MIT, © Mario Zechner, Can Bölük,
+//// Stencil Labs, Inc.):
 //// packages/agent/src/agent-loop.ts, commit 268d05b.
 ////
 //// Rules about calls: pairing, unique ids, batches and their results. Pure.
@@ -11,22 +12,25 @@ import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 
 pub fn messages(entries: List(domain.Entry)) -> List(ports.Message) {
   list.filter_map(entries, fn(entry) {
     case entry {
       domain.Said(message) -> Ok(message)
-      domain.Dispatched(_) -> Error(Nil)
+      domain.Dispatched(_) | domain.Held(_) -> Error(Nil)
     }
   })
 }
 
-pub fn dispatched(entries: List(domain.Entry)) -> List(String) {
-  list.filter_map(entries, fn(entry) {
+/// Calls that were started and not handed back as held.
+pub fn started(entries: List(domain.Entry)) -> List(String) {
+  list.fold(entries, [], fn(ids, entry) {
     case entry {
-      domain.Dispatched(call_id) -> Ok(call_id)
-      domain.Said(_) -> Error(Nil)
+      domain.Dispatched(call_id) -> [call_id, ..ids]
+      domain.Held(call_id) -> list.filter(ids, fn(id) { id != call_id })
+      domain.Said(_) -> ids
     }
   })
 }
@@ -71,13 +75,6 @@ pub fn ended(messages: List(ports.Message)) -> Option(String) {
   case list.last(messages) {
     Ok(ports.Assistant(text, [])) -> Some(text)
     _ -> None
-  }
-}
-
-pub fn last_text(messages: List(ports.Message)) -> String {
-  case last_assistant(messages) {
-    Ok(ports.Assistant(text, _)) -> text
-    _ -> ""
   }
 }
 
@@ -145,38 +142,13 @@ fn minted_id(taken: List(String), number: Int) -> String {
 pub fn plan(
   calls: List(ports.ToolCall),
   tools: List(domain.Tool),
-) -> List(domain.Batch) {
-  plan_loop(calls, tools, [], [])
-}
-
-fn plan_loop(
-  calls: List(ports.ToolCall),
-  tools: List(domain.Tool),
-  shared: List(ports.ToolCall),
-  batches: List(domain.Batch),
-) -> List(domain.Batch) {
-  case calls {
-    [] -> list.reverse(finish_shared(shared, batches))
-    [call, ..rest] ->
-      case asks_exclusive(tools, call.name) {
-        True ->
-          plan_loop(rest, tools, [], [
-            domain.ExclusiveCall(call),
-            ..finish_shared(shared, batches)
-          ])
-        False -> plan_loop(rest, tools, [call, ..shared], batches)
-      }
-  }
-}
-
-fn finish_shared(
-  shared: List(ports.ToolCall),
-  batches: List(domain.Batch),
-) -> List(domain.Batch) {
-  case shared {
-    [] -> batches
-    _ -> [domain.SharedCalls(list.reverse(shared)), ..batches]
-  }
+) -> List(List(ports.ToolCall)) {
+  list.chunk(calls, fn(call) {
+    case asks_exclusive(tools, call.name) {
+      True -> Some(call.id)
+      False -> None
+    }
+  })
 }
 
 fn asks_exclusive(tools: List(domain.Tool), name: String) -> Bool {
@@ -193,14 +165,36 @@ pub fn find_tool(
   list.find(tools, fn(tool) { tool.name == name })
 }
 
-pub fn flatten(batches: List(domain.Batch)) -> List(ports.ToolCall) {
-  list.filter_map(batches, fn(batch) {
-    case batch {
-      domain.SharedCalls(calls) -> Ok(calls)
-      domain.ExclusiveCall(call) -> Ok([call])
-    }
-  })
-  |> list.flatten
+/// The one call of the last reply that may have an effect: the first valid
+/// exclusive one. Read from the transcript, so it is the same after a restart.
+pub fn effect_call(
+  messages: List(ports.Message),
+  tools: List(domain.Tool),
+) -> Option(String) {
+  case last_assistant(messages) {
+    Ok(ports.Assistant(_, calls)) ->
+      list.find(calls, fn(call) {
+        asks_exclusive(tools, call.name) && tool_problem(call, tools) == None
+      })
+      |> result.map(fn(call) { call.id })
+      |> option.from_result
+    _ -> None
+  }
+}
+
+fn refusal(
+  call: ports.ToolCall,
+  tools: List(domain.Tool),
+  effect: Option(String),
+) -> Option(String) {
+  case tool_problem(call, tools) {
+    Some(problem) -> Some(problem)
+    None ->
+      case asks_exclusive(tools, call.name) && effect != Some(call.id) {
+        True -> Some(domain.effect_limit_text)
+        False -> None
+      }
+  }
 }
 
 /// Why a call cannot run, or that it can. Invalid calls still get a result.
@@ -242,65 +236,30 @@ fn arguments_object(arguments: String) -> Bool {
 pub fn executable(
   calls: List(ports.ToolCall),
   tools: List(domain.Tool),
+  effect: Option(String),
 ) -> List(ports.ToolCall) {
-  list.filter(calls, fn(call) { tool_problem(call, tools) == None })
+  list.filter(calls, fn(call) { refusal(call, tools, effect) == None })
 }
 
-/// One tool result per call, in call order. A missing or aborted report is a
-/// result too; none of them fails the turn.
-pub fn results(
+/// One entry per call, in call order: its result, or `Held` when it waits for a
+/// person. A missing or aborted report is a result too; none fails the turn.
+pub fn outcomes(
   calls: List(ports.ToolCall),
   tools: List(domain.Tool),
+  effect: Option(String),
   reports: List(domain.ToolReport),
-) -> List(ports.Message) {
+) -> List(domain.Entry) {
   let found =
-    dict.from_list(
-      list.map(reports, fn(report) { #(report_call_id(report), report) }),
-    )
+    dict.from_list(list.map(reports, fn(report) { #(report.call_id, report) }))
   list.map(calls, fn(call) {
-    ports.ToolResult(call.id, content_for(call, tools, found))
+    let said = fn(content) { domain.Said(ports.ToolResult(call.id, content)) }
+    case refusal(call, tools, effect), dict.get(found, call.id) {
+      Some(problem), _ -> said(problem)
+      None, Ok(domain.Returned(_, content)) -> said(content)
+      None, Ok(domain.Errored(_, message)) -> said(message)
+      None, Ok(domain.Aborted(_)) -> said(domain.aborted_text)
+      None, Ok(domain.NeedsHuman(_)) -> domain.Held(call.id)
+      None, Error(_) -> said(domain.missing_report_text)
+    }
   })
-}
-
-pub fn content_for_call(
-  call: ports.ToolCall,
-  tools: List(domain.Tool),
-  reports: List(domain.ToolReport),
-) -> String {
-  let found =
-    dict.from_list(
-      list.map(reports, fn(report) { #(report_call_id(report), report) }),
-    )
-  content_for(call, tools, found)
-}
-
-fn content_for(
-  call: ports.ToolCall,
-  tools: List(domain.Tool),
-  found: dict.Dict(String, domain.ToolReport),
-) -> String {
-  case tool_problem(call, tools) {
-    Some(problem) -> problem
-    None ->
-      case dict.get(found, call.id) {
-        Ok(report) -> report_text(report)
-        Error(_) -> domain.missing_report_text
-      }
-  }
-}
-
-fn report_call_id(report: domain.ToolReport) -> String {
-  case report {
-    domain.Returned(call_id, _) -> call_id
-    domain.Errored(call_id, _) -> call_id
-    domain.Aborted(call_id) -> call_id
-  }
-}
-
-fn report_text(report: domain.ToolReport) -> String {
-  case report {
-    domain.Returned(_, content) -> content
-    domain.Errored(_, message) -> message
-    domain.Aborted(_) -> domain.aborted_text
-  }
 }

@@ -1,4 +1,5 @@
-//// Ported from oh-my-pi (MIT, © Mario Zechner, Can Bölük):
+//// Ported from oh-my-pi (MIT, © Mario Zechner, Can Bölük,
+//// Stencil Labs, Inc.):
 //// packages/agent/src/agent-loop.ts, commit 268d05b.
 ////
 //// Recording fake ports and a cell for scripts. Tests only.
@@ -126,10 +127,7 @@ pub fn run(script: Script) -> #(domain.RunResult, List(Log)) {
   #(result, drain(log))
 }
 
-fn recording_ports(
-  log: process.Subject(Log),
-  script: Script,
-) -> domain.Ports {
+fn recording_ports(log: process.Subject(Log), script: Script) -> domain.Ports {
   domain.Ports(
     complete: fn(request) {
       process.send(log, Requested(request))
@@ -171,10 +169,7 @@ pub fn drain(subject: process.Subject(a)) -> List(a) {
   drain_loop(subject, [])
 }
 
-fn drain_loop(
-  subject: process.Subject(a),
-  collected: List(a),
-) -> List(a) {
+fn drain_loop(subject: process.Subject(a), collected: List(a)) -> List(a) {
   case process.receive(subject, 0) {
     Ok(item) -> drain_loop(subject, [item, ..collected])
     Error(_) -> list.reverse(collected)
@@ -280,16 +275,12 @@ pub fn cell(initial: a) -> Cell(a) {
   })
   process.receive_forever(ready)
   let subject = process.named_subject(name)
-  Cell(
-    get: fn() { process.call(subject, 1000, GetCell(_)) },
-    set: fn(value) { process.call(subject, 1000, SetCell(value, _)) },
-  )
+  Cell(get: fn() { process.call(subject, 1000, GetCell) }, set: fn(value) {
+    process.call(subject, 1000, SetCell(value, _))
+  })
 }
 
-fn serve(
-  subject: process.Subject(CellCommand(a)),
-  state: a,
-) -> Nil {
+fn serve(subject: process.Subject(CellCommand(a)), state: a) -> Nil {
   case process.receive(subject, 1000) {
     Ok(GetCell(reply)) -> {
       process.send(reply, state)

@@ -1,4 +1,5 @@
-//// Ported from oh-my-pi (MIT, © Mario Zechner, Can Bölük):
+//// Ported from oh-my-pi (MIT, © Mario Zechner, Can Bölük,
+//// Stencil Labs, Inc.):
 //// packages/agent/src/output-budget.ts, commit 268d05b.
 ////
 //// How much output a request may ask for, so prompt plus output fits.

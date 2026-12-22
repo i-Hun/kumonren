@@ -1,4 +1,5 @@
-//// Ported from oh-my-pi (MIT, © Mario Zechner, Can Bölük):
+//// Ported from oh-my-pi (MIT, © Mario Zechner, Can Bölük,
+//// Stencil Labs, Inc.):
 //// packages/agent/src/agent-loop.ts, commit 268d05b.
 ////
 //// One turn: journal first, then the effect; pair every call with one result.
@@ -38,9 +39,33 @@ fn start(
         Some(text) -> stop_turn(ports, config, state, text)
         None -> first_request(ports, config, state)
       }
-    pending ->
-      run_batches(ports, config, state, calls.plan(pending, config.tools))
+    pending -> resume(ports, config, state, pending)
   }
+}
+
+/// A started call without a result may have run: it is never run again.
+fn resume(
+  ports: domain.Ports,
+  config: domain.Config,
+  state: State,
+  pending: List(ports.ToolCall),
+) -> #(domain.Outcome, State) {
+  let started = calls.started(state.entries)
+  let #(unknown, unstarted) =
+    list.partition(pending, fn(call) { list.contains(started, call.id) })
+  let batch = results_for(unknown, domain.unknown_outcome_text)
+  case commit(ports, state, batch) {
+    Error(error) -> #(domain.JournalLost(error), state)
+    Ok(next) ->
+      run_batches(ports, config, next, calls.plan(unstarted, config.tools))
+  }
+}
+
+fn results_for(
+  made: List(ports.ToolCall),
+  content: String,
+) -> List(domain.Entry) {
+  list.map(made, fn(call) { domain.Said(ports.ToolResult(call.id, content)) })
 }
 
 fn first_request(
@@ -48,7 +73,7 @@ fn first_request(
   config: domain.Config,
   state: State,
 ) -> #(domain.Outcome, State) {
-  inject_and_request(ports, config, state, ports.steering())
+  inject_and_request(ports, config, state, [], ports.steering())
 }
 
 /// The model replied without calls. Queued input opens the next request;
@@ -63,18 +88,20 @@ fn stop_turn(
   let follow_up = ports.follow_up()
   case list.append(steering, follow_up) {
     [] -> #(domain.Finished(text), state)
-    texts -> inject_and_request(ports, config, state, texts)
+    texts -> inject_and_request(ports, config, state, [], texts)
   }
 }
 
+/// `before` and the new user messages are journaled together.
 fn inject_and_request(
   ports: domain.Ports,
   config: domain.Config,
   state: State,
+  before: List(domain.Entry),
   texts: List(String),
 ) -> #(domain.Outcome, State) {
-  let batch = list.map(texts, fn(text) { domain.Said(ports.User(text)) })
-  case commit(ports, state, batch) {
+  let said = list.map(texts, fn(text) { domain.Said(ports.User(text)) })
+  case commit(ports, state, list.append(before, said)) {
     Error(error) -> #(domain.JournalLost(error), state)
     Ok(next) -> request(ports, config, next)
   }
@@ -113,6 +140,11 @@ fn send_request(
     )
   case ports.complete(request) {
     Error(ports.Unavailable) -> #(domain.Failed(domain.ModelUnavailable), state)
+    Error(ports.Denied("budget_exhausted")) -> #(domain.BudgetExhausted, state)
+    Error(ports.Denied("turn_request_limit_reached")) -> #(
+      domain.Failed(domain.TooManyRequests),
+      state,
+    )
     Error(ports.Denied(code)) -> #(
       domain.Failed(domain.ModelDenied(code)),
       state,
@@ -121,6 +153,9 @@ fn send_request(
   }
 }
 
+/// The reply is journaled before any call of it runs. A reply cut by the
+/// output limit is journaled together with its refusals, so no restart can find
+/// its calls unanswered.
 fn dispatch(
   ports: domain.Ports,
   config: domain.Config,
@@ -128,44 +163,22 @@ fn dispatch(
   completion: domain.Completion,
 ) -> #(domain.Outcome, State) {
   let taken =
-    list.append(calls.call_ids(state.messages), calls.dispatched(state.entries))
+    list.append(calls.call_ids(state.messages), calls.started(state.entries))
   let unique = calls.unique_calls(completion.tool_calls, taken)
-  let batch = [domain.Said(ports.Assistant(completion.text, unique))]
-  case commit(ports, state, batch) {
+  let reply = domain.Said(ports.Assistant(completion.text, unique))
+  let cut = case completion.finish {
+    domain.Length -> results_for(unique, domain.length_text)
+    domain.Stop | domain.ToolUse -> []
+  }
+  case commit(ports, state, [reply, ..cut]) {
     Error(error) -> #(domain.JournalLost(error), state)
     Ok(next) ->
-      case unique {
-        [] -> stop_turn(ports, config, next, completion.text)
-        calls_made ->
-          case completion.finish {
-            domain.Length -> length_turn(ports, config, next, calls_made)
-            _ ->
-              run_batches(
-                ports,
-                config,
-                next,
-                calls.plan(calls_made, config.tools),
-              )
-          }
+      case unique, cut {
+        [], _ -> stop_turn(ports, config, next, completion.text)
+        _, [] ->
+          run_batches(ports, config, next, calls.plan(unique, config.tools))
+        _, _ -> after_batch(ports, config, next, [])
       }
-  }
-}
-
-/// A response cut by the output limit is never executed. The next request sees
-/// why each call has no result.
-fn length_turn(
-  ports: domain.Ports,
-  config: domain.Config,
-  state: State,
-  calls_made: List(ports.ToolCall),
-) -> #(domain.Outcome, State) {
-  let batch =
-    list.map(calls_made, fn(call) {
-      domain.Said(ports.ToolResult(call.id, domain.length_text))
-    })
-  case commit(ports, state, batch) {
-    Error(error) -> #(domain.JournalLost(error), state)
-    Ok(next) -> after_batch(ports, config, next, [])
   }
 }
 
@@ -173,7 +186,7 @@ fn run_batches(
   ports: domain.Ports,
   config: domain.Config,
   state: State,
-  batches: List(domain.Batch),
+  batches: List(List(ports.ToolCall)),
 ) -> #(domain.Outcome, State) {
   case batches {
     [] -> request(ports, config, state)
@@ -181,7 +194,8 @@ fn run_batches(
       case ports.control() {
         domain.Continue -> execute_batch(ports, config, state, batch, rest)
         domain.PauseRequested -> #(domain.Paused, state)
-        domain.StopRequested -> stop_remaining(ports, state, batches)
+        domain.StopRequested ->
+          stop_remaining(ports, state, list.flatten(batches))
       }
   }
 }
@@ -189,109 +203,49 @@ fn run_batches(
 fn stop_remaining(
   ports: domain.Ports,
   state: State,
-  batches: List(domain.Batch),
+  remaining: List(ports.ToolCall),
 ) -> #(domain.Outcome, State) {
-  let batch =
-    list.map(calls.flatten(batches), fn(call) {
-      domain.Said(ports.ToolResult(call.id, domain.aborted_text))
-    })
-  case commit(ports, state, batch) {
+  case commit(ports, state, results_for(remaining, domain.aborted_text)) {
     Error(error) -> #(domain.JournalLost(error), state)
     Ok(next) -> #(domain.Stopped, next)
   }
 }
 
+/// Mark every call that will start, then start them.
 fn execute_batch(
   ports: domain.Ports,
   config: domain.Config,
   state: State,
-  batch: domain.Batch,
-  rest: List(domain.Batch),
+  batch: List(ports.ToolCall),
+  rest: List(List(ports.ToolCall)),
 ) -> #(domain.Outcome, State) {
-  case batch {
-    domain.SharedCalls(shared) -> run_shared(ports, config, state, shared, rest)
-    domain.ExclusiveCall(call) ->
-      run_exclusive(ports, config, state, call, rest)
-  }
-}
-
-fn run_shared(
-  ports: domain.Ports,
-  config: domain.Config,
-  state: State,
-  shared: List(ports.ToolCall),
-  rest: List(domain.Batch),
-) -> #(domain.Outcome, State) {
-  let runnable = calls.executable(shared, config.tools)
-  let reports = case runnable {
-    [] -> []
-    _ -> ports.execute(runnable)
-  }
-  let batch =
-    calls.results(shared, config.tools, reports)
-    |> list.map(fn(result) { domain.Said(result) })
-  case commit(ports, state, batch) {
+  let effect = calls.effect_call(state.messages, config.tools)
+  let runnable = calls.executable(batch, config.tools, effect)
+  let markers = list.map(runnable, fn(call) { domain.Dispatched(call.id) })
+  case commit(ports, state, markers) {
     Error(error) -> #(domain.JournalLost(error), state)
-    Ok(next) -> after_batch(ports, config, next, rest)
-  }
-}
-
-fn run_exclusive(
-  ports: domain.Ports,
-  config: domain.Config,
-  state: State,
-  call: ports.ToolCall,
-  rest: List(domain.Batch),
-) -> #(domain.Outcome, State) {
-  case list.contains(calls.dispatched(state.entries), call.id) {
-    // A journaled dispatch without a result may have had an effect.
-    True ->
-      finish_one(
-        ports,
-        config,
-        state,
-        call.id,
-        domain.unknown_outcome_text,
-        rest,
-      )
-    False ->
-      case calls.tool_problem(call, config.tools) {
-        Some(problem) ->
-          finish_one(ports, config, state, call.id, problem, rest)
-        None -> dispatch_effect(ports, config, state, call, rest)
+    Ok(marked) -> {
+      let reports = case runnable {
+        [] -> []
+        _ -> ports.execute(runnable)
       }
-  }
-}
-
-fn dispatch_effect(
-  ports: domain.Ports,
-  config: domain.Config,
-  state: State,
-  call: ports.ToolCall,
-  rest: List(domain.Batch),
-) -> #(domain.Outcome, State) {
-  case commit(ports, state, [domain.Dispatched(call.id)]) {
-    Error(error) -> #(domain.JournalLost(error), state)
-    Ok(next) -> {
-      let reports = ports.execute([call])
-      let content = calls.content_for_call(call, config.tools, reports)
-      finish_one(ports, config, next, call.id, content, rest)
+      let outcomes = calls.outcomes(batch, config.tools, effect, reports)
+      case commit(ports, marked, outcomes) {
+        Error(error) -> #(domain.JournalLost(error), marked)
+        Ok(next) ->
+          case list.any(outcomes, is_held) {
+            True -> #(domain.WaitingForHuman, next)
+            False -> after_batch(ports, config, next, rest)
+          }
+      }
     }
   }
 }
 
-fn finish_one(
-  ports: domain.Ports,
-  config: domain.Config,
-  state: State,
-  call_id: String,
-  content: String,
-  rest: List(domain.Batch),
-) -> #(domain.Outcome, State) {
-  let batch = [domain.Said(ports.ToolResult(call_id, content))]
-  case commit(ports, state, batch) {
-    Error(error) -> #(domain.JournalLost(error), state)
-    Ok(next) -> after_batch(ports, config, next, rest)
+fn is_held(entry: domain.Entry) -> Bool {
+  case entry {
+    domain.Held(_) -> True
+    domain.Said(_) | domain.Dispatched(_) -> False
   }
 }
 
@@ -301,26 +255,14 @@ fn after_batch(
   ports: domain.Ports,
   config: domain.Config,
   state: State,
-  rest: List(domain.Batch),
+  rest: List(List(ports.ToolCall)),
 ) -> #(domain.Outcome, State) {
-  let steering = ports.steering()
-  case steering {
+  case ports.steering() {
     [] -> run_batches(ports, config, state, rest)
-    texts ->
-      case rest {
-        [] -> inject_and_request(ports, config, state, texts)
-        _ -> {
-          let skipped =
-            calls.flatten(rest)
-            |> list.map(fn(call) {
-              domain.Said(ports.ToolResult(call.id, domain.skipped_text))
-            })
-          case commit(ports, state, skipped) {
-            Error(error) -> #(domain.JournalLost(error), state)
-            Ok(next) -> inject_and_request(ports, config, next, texts)
-          }
-        }
-      }
+    texts -> {
+      let skipped = results_for(list.flatten(rest), domain.skipped_text)
+      inject_and_request(ports, config, state, skipped, texts)
+    }
   }
 }
 
@@ -329,7 +271,11 @@ fn commit(
   state: State,
   batch: List(domain.Entry),
 ) -> Result(State, ports.PortError) {
-  case ports.record(batch) {
+  let stored = case batch {
+    [] -> Ok(Nil)
+    _ -> ports.record(batch)
+  }
+  case stored {
     Ok(Nil) ->
       Ok(State(
         messages: list.append(state.messages, calls.messages(batch)),

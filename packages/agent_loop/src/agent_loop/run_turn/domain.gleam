@@ -1,4 +1,5 @@
-//// Ported from oh-my-pi (MIT, © Mario Zechner, Can Bölük):
+//// Ported from oh-my-pi (MIT, © Mario Zechner, Can Bölük,
+//// Stencil Labs, Inc.):
 //// packages/agent/src/types.ts, commit 268d05b.
 ////
 //// What one turn exchanges with the outside, and what it decides.
@@ -7,9 +8,12 @@ import agent_loop/ports
 import gleam/json
 
 /// One line of the journal. The transcript is every `Said` in order.
+/// `Dispatched` marks a call as started; `Held` says it did nothing yet because
+/// a person has to answer first.
 pub type Entry {
   Said(ports.Message)
   Dispatched(call_id: String)
+  Held(call_id: String)
 }
 
 pub type ToolMode {
@@ -51,11 +55,14 @@ pub type ToolReport {
   Returned(call_id: String, content: String)
   Errored(call_id: String, message: String)
   Aborted(call_id: String)
+  /// Nothing was done: the call waits for a person.
+  NeedsHuman(call_id: String)
 }
 
 pub type Ports {
   Ports(
     complete: fn(ModelRequest) -> Result(Completion, ports.PortError),
+    /// Stores the whole list or nothing.
     record: fn(List(Entry)) -> Result(Nil, ports.PortError),
     execute: fn(List(ports.ToolCall)) -> List(ToolReport),
     control: fn() -> Control,
@@ -73,11 +80,6 @@ pub type Config {
   )
 }
 
-pub type Batch {
-  SharedCalls(List(ports.ToolCall))
-  ExclusiveCall(ports.ToolCall)
-}
-
 pub type Failure {
   ModelUnavailable
   ModelDenied(code: String)
@@ -88,6 +90,8 @@ pub type Outcome {
   Finished(text: String)
   Stopped
   Paused
+  WaitingForHuman
+  BudgetExhausted
   Failed(Failure)
   JournalLost(ports.PortError)
 }
@@ -95,6 +99,9 @@ pub type Outcome {
 pub type RunResult {
   RunResult(outcome: Outcome, entries: List(Entry))
 }
+
+pub const effect_limit_text =
+  "не выполнено: один вызов с эффектом на ответ модели"
 
 pub const aborted_text = "прервано"
 

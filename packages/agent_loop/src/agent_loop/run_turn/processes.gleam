@@ -1,4 +1,5 @@
-//// Ported from oh-my-pi (MIT, © Mario Zechner, Can Bölük):
+//// Ported from oh-my-pi (MIT, © Mario Zechner, Can Bölük,
+//// Stencil Labs, Inc.):
 //// packages/agent/src/agent-loop.ts, commit 268d05b.
 ////
 //// Run one batch of tool calls: one unlinked process per call, results in
@@ -24,7 +25,6 @@ type Running {
 type Event {
   Done(index: Int, report: domain.ToolReport)
   ChildExit(pid: process.Pid)
-  Ignored
 }
 
 /// `run_one` runs in its own process, so a crash or a slow call stays there.
@@ -69,17 +69,14 @@ fn start(
   )
 }
 
+/// Only the monitors of this batch: other messages of the caller stay.
 fn selector_for(running: List(Running)) -> process.Selector(Event) {
   list.fold(running, process.new_selector(), fn(selector, run) {
-    process.select_map(selector, run.subject, fn(message) {
+    selector
+    |> process.select_map(run.subject, fn(message) {
       Done(message.0, message.1)
     })
-  })
-  |> process.select_monitors(fn(down) {
-    case down {
-      process.ProcessDown(_, pid, _) -> ChildExit(pid)
-      process.PortDown(..) -> Ignored
-    }
+    |> process.select_specific_monitor(run.monitor, fn(_) { ChildExit(run.pid) })
   })
 }
 
@@ -133,7 +130,6 @@ fn collect(
             Error(_) ->
               collect(calls, selector, pending, results, poll_ms, stop)
           }
-        Ok(Ignored) -> collect(calls, selector, pending, results, poll_ms, stop)
       }
   }
 }
@@ -187,7 +183,6 @@ fn await(
               )
             Error(_) -> await(calls, selector, pending, results, poll_ms)
           }
-        Ok(Ignored) -> await(calls, selector, pending, results, poll_ms)
       }
   }
 }
