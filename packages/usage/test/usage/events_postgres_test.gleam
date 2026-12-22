@@ -92,4 +92,14 @@ pub fn an_ended_turn_settles_and_reserves_nothing_test() {
         settled_micro: 120,
       )),
     )
+  // The journal of the turn ends with its final event. The money known after
+  // it is a series of its own, in the order it was recorded.
+  let assert Ok(journal) = audit.events(db, turn)
+  assert list.map(journal, fn(event) { event.event.kind })
+    == ["usage.reserved", "usage.reserved", "turn.failed"]
+  assert list.map(journal, fn(event) { event.sequence }) == [1, 2, 3]
+  let assert Ok(late) = audit.late_events(db, turn)
+  assert list.map(late, fn(event) { event.event.kind })
+    == ["usage.sent", "usage.settled", "usage.released"]
+  assert list.map(late, fn(event) { event.sequence }) == [1, 2, 3]
 }

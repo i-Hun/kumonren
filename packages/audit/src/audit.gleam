@@ -41,7 +41,8 @@ pub fn record(
   checked(event, record_event.append(tx, _))
 }
 
-/// The event that ends the turn. Rules of `record`.
+/// The event that ends the turn: the journal is closed under it for good.
+/// Any later `record` answers `Constraint("turn_has_ended")`. Rules of `record`.
 pub fn record_final(
   tx: pog.Connection,
   event: Event,
@@ -51,7 +52,8 @@ pub fn record_final(
 
 /// Money of a request that was admitted while the turn ran: its price may
 /// become known after the final event, and losing it would falsify the budget.
-/// Rules of `record`, except that the end of the turn does not refuse it.
+/// While the turn runs it is a step of the journal, rules of `record`; after
+/// the final event it goes to the late series and never opens the journal.
 pub fn record_late(
   tx: pog.Connection,
   event: Event,
@@ -75,6 +77,17 @@ pub fn events(
   turn_id: String,
 ) -> Result(List(Recorded), storage.Failure) {
   read_turn.read(db, turn_id)
+  |> result.map(list.map(_, to_public))
+}
+
+/// Money of an admitted request recorded after the final event of its turn, in
+/// order. These events are no steps of the turn: `events` does not hold them,
+/// and they have numbers of their own series.
+pub fn late_events(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(List(Recorded), storage.Failure) {
+  read_turn.read_late(db, turn_id)
   |> result.map(list.map(_, to_public))
 }
 

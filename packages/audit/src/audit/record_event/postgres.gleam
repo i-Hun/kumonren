@@ -4,6 +4,7 @@
 import audit/domain
 import audit/record_event/sql
 import gleam/json
+import gleam/option.{None, Some}
 import gleam/result
 import pog
 import storage
@@ -27,11 +28,46 @@ pub fn append_final(
   store(tx, event, sql.append_final_event)
 }
 
+/// Money of an admitted request. While the turn runs it is a step of its
+/// journal like any other event; once the turn has a final event it goes to
+/// the late series instead. The counter row is locked before the choice, so
+/// two writers of one turn never see different answers.
 pub fn append_late(
   tx: pog.Connection,
   event: domain.Event,
 ) -> Result(Nil, storage.Failure) {
-  store(tx, event, sql.append_late_event)
+  use returned <- result.try(
+    sql.lock_counter(tx, domain.turn_id(event))
+    |> result.map_error(storage.failure),
+  )
+  case returned.rows {
+    [] -> Error(storage.Defect("audit late event: unknown turn"))
+    [counter] ->
+      case counter.final_sequence {
+        None -> store(tx, event, sql.append_event)
+        Some(_) -> store_late(tx, event)
+      }
+    _ -> Error(storage.Defect("audit late event: expected one counter row"))
+  }
+}
+
+fn store_late(
+  tx: pog.Connection,
+  event: domain.Event,
+) -> Result(Nil, storage.Failure) {
+  use returned <- result.try(
+    sql.append_late_event(
+      tx,
+      domain.turn_id(event),
+      domain.kind(event),
+      domain.facts_to_json(domain.facts(event)),
+    )
+    |> result.map_error(storage.failure),
+  )
+  case returned.count {
+    0 -> Error(storage.Defect("audit late event was not stored"))
+    _ -> Ok(Nil)
+  }
 }
 
 fn store(

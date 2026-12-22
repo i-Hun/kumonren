@@ -1,10 +1,10 @@
--- Stores the event even if the turn has a final event.
-with next as (
-  insert into audit.turn_counter (turn_id, last_sequence)
-  values ($1, 1)
-  on conflict (turn_id) do update set last_sequence = turn_counter.last_sequence + 1
-  returning last_sequence
-)
-insert into audit.event (turn_id, sequence, kind, facts)
-select $1, next.last_sequence, $2, $3
-from next;
+-- Stores money of an admitted request that became known after the final event.
+-- The journal of the turn stays closed; the event gets a number of its own
+-- series under the counter row the caller already locked.
+insert into audit.late_event (turn_id, sequence, kind, facts)
+values (
+  $1,
+  (select coalesce(max(sequence), 0) + 1 from audit.late_event where turn_id = $1),
+  $2,
+  $3
+);

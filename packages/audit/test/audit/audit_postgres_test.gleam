@@ -8,6 +8,7 @@ import gleam/dict.{type Dict}
 import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
+import gleam/option.{type Option, Some}
 import gleam/order
 import gleam/result
 import gleam/string
@@ -17,9 +18,16 @@ import storage
 
 const code = "sha256:abc-123"
 
+/// One pool per test, and gleeunit runs tests at the same time: the pool stays
+/// at 3 so a whole run keeps inside the default PostgreSQL limit of 100
+/// clients. A test that starts 20 jobs at once still does real contention,
+/// its jobs queue on the pool, so the queue target is raised far above the
+/// 50 ms default that would drop them.
 fn with_db(run: fn(pog.Connection) -> Nil) -> Nil {
   let assert Ok(url) = envoy.get("DATABASE_URL")
-  let assert Ok(config) = storage.pool(process.new_name("test_pool"), url, 10)
+  let assert Ok(config) =
+    storage.pool(process.new_name("test_pool"), url, 3)
+    |> result.map(pog.queue_target(_, 5000))
   let assert Ok(started) = pog.start(config)
   run(started.data)
 }
@@ -247,14 +255,111 @@ pub fn nothing_follows_the_final_event_test() {
   let ended = Error(storage.Constraint("turn_has_ended"))
   assert record_number(db, turn_id, 2) == ended
   assert end(db, turn_id, "second-end") == ended
-  let assert Ok(events) = audit.events(db, turn_id)
-  assert list.map(events, fn(event) { #(event.sequence, event.event.kind) })
-    == [#(1, "number"), #(2, "end")]
-  // Money of an admitted request is still recorded, and opens nothing again.
+  // Money of an admitted request is still recorded, in its own series, and
+  // opens the journal again to no one.
+  assert late(db, turn_id) == Ok(Nil)
   assert late(db, turn_id) == Ok(Nil)
   assert record_number(db, turn_id, 3) == ended
-  let assert Ok([_, _, money]) = audit.events(db, turn_id)
-  assert #(money.sequence, money.event.kind) == #(3, "late")
+  assert journal(db, turn_id) == [#(1, "number"), #(2, "end")]
+  assert late_series(db, turn_id) == [#(1, "late"), #(2, "late")]
+}
+
+pub fn money_of_a_running_turn_is_a_step_of_its_journal_test() {
+  use db <- with_db
+  let turn_id = fresh_turn()
+  assert record_number(db, turn_id, 1) == Ok(Nil)
+  assert late(db, turn_id) == Ok(Nil)
+  assert journal(db, turn_id) == [#(1, "number"), #(2, "late")]
+  assert audit.late_events(db, turn_id) == Ok([])
+  assert end(db, turn_id, "end") == Ok(Nil)
+  assert late(db, turn_id) == Ok(Nil)
+  assert journal(db, turn_id) == [#(1, "number"), #(2, "late"), #(3, "end")]
+  assert late_series(db, turn_id) == [#(1, "late")]
+}
+
+pub fn a_single_final_event_closes_the_turn_test() {
+  use db <- with_db
+  let turn_id = fresh_turn()
+  assert end(db, turn_id, "end") == Ok(Nil)
+  assert journal(db, turn_id) == [#(1, "end")]
+  assert record_number(db, turn_id, 1)
+    == Error(storage.Constraint("turn_has_ended"))
+  assert late(db, turn_id) == Ok(Nil)
+  assert journal(db, turn_id) == [#(1, "end")]
+  assert late_series(db, turn_id) == [#(1, "late")]
+}
+
+pub fn the_final_event_is_the_last_number_of_the_journal_test() {
+  use db <- with_db
+  let turn_id = fresh_turn()
+  assert record_number(db, turn_id, 1) == Ok(Nil)
+  assert end(db, turn_id, "end") == Ok(Nil)
+  assert counter(db, turn_id) == #(2, Some(2))
+  // A late event keeps both numbers of the counter where they were.
+  assert late(db, turn_id) == Ok(Nil)
+  assert counter(db, turn_id) == #(2, Some(2))
+  let single = fresh_turn()
+  assert end(db, single, "end") == Ok(Nil)
+  assert counter(db, single) == #(1, Some(1))
+}
+
+pub fn late_events_of_an_ended_turn_are_numbered_test() {
+  use db <- with_db
+  let turn_id = fresh_turn()
+  assert end(db, turn_id, "end") == Ok(Nil)
+  let jobs =
+    numbers(20)
+    |> list.map(fn(_) { fn() { late(db, turn_id) } })
+  assert list.all(at_once(jobs), result.is_ok)
+  let assert Ok(events) = audit.late_events(db, turn_id)
+  assert list.map(events, fn(event) { event.sequence }) == numbers(20)
+  assert list.all(events, fn(event) { event.event.kind == "late" })
+  assert journal(db, turn_id) == [#(1, "end")]
+}
+
+pub fn an_end_among_late_writers_test() {
+  use db <- with_db
+  let turn_id = fresh_turn()
+  assert record_number(db, turn_id, 0) == Ok(Nil)
+  let writers =
+    numbers(20)
+    |> list.map(fn(_) { fn() { late(db, turn_id) } })
+  let #(before, after) = list.split(writers, 10)
+  let results =
+    at_once(list.flatten([before, [fn() { end(db, turn_id, "end") }], after]))
+  assert list.all(results, result.is_ok)
+  let assert Ok(events) = audit.events(db, turn_id)
+  let assert Ok(late) = audit.late_events(db, turn_id)
+  // Every late event is stored once, in one of the two series.
+  assert list.length(events) + list.length(late) == 22
+  let assert Ok(last) = list.last(events)
+  assert last.event.kind == "end"
+  let assert [first, ..steps] = events
+  assert first.event.kind == "number"
+  assert list.last(steps) == Ok(last)
+  assert list.count(steps, fn(event) { event.event.kind == "late" })
+    == list.length(events) - 2
+  assert list.map(events, fn(event) { event.sequence })
+    == numbers(list.length(events))
+  assert list.map(late, fn(event) { event.sequence })
+    == numbers(list.length(late))
+  assert list.all(late, fn(event) { event.event.kind == "late" })
+}
+
+pub fn late_events_are_append_only_test() {
+  use db <- with_db
+  let turn_id = fresh_turn()
+  assert end(db, turn_id, "end") == Ok(Nil)
+  assert late(db, turn_id) == Ok(Nil)
+  let refused = storage.Defect("P0001 raise_exception")
+  assert refused_change(db, fn(tx) { sql.change_late_event(tx, turn_id) })
+    == refused
+  assert refused_change(db, fn(tx) { sql.delete_late_event(tx, turn_id) })
+    == refused
+  assert refused_change(db, fn(tx) { sql.truncate_late_events(tx) }) == refused
+  assert late_series(db, turn_id) == [#(1, "late")]
+  assert late(db, turn_id) == Ok(Nil)
+  assert late_series(db, turn_id) == [#(1, "late"), #(2, "late")]
 }
 
 pub fn an_end_among_other_writers_is_the_last_event_test() {
@@ -288,4 +393,20 @@ fn late(db: pog.Connection, turn_id: String) -> Result(Nil, storage.Failure) {
   storage.transaction(db, on_failure: keep, run: fn(tx) {
     audit.record_late(tx, event(turn_id, "late", dict.new()))
   })
+}
+
+fn journal(db: pog.Connection, turn_id: String) -> List(#(Int, String)) {
+  let assert Ok(events) = audit.events(db, turn_id)
+  list.map(events, fn(event) { #(event.sequence, event.event.kind) })
+}
+
+fn late_series(db: pog.Connection, turn_id: String) -> List(#(Int, String)) {
+  let assert Ok(events) = audit.late_events(db, turn_id)
+  list.map(events, fn(event) { #(event.sequence, event.event.kind) })
+}
+
+fn counter(db: pog.Connection, turn_id: String) -> #(Int, Option(Int)) {
+  let assert Ok(returned) = sql.read_counter(db, turn_id)
+  let assert [row] = returned.rows
+  #(row.last_sequence, row.final_sequence)
 }
