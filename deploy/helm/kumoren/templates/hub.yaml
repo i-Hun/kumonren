@@ -37,6 +37,15 @@ spec:
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: LAUNCHER_TOKEN}
             {{- end }}
+            - name: KUMOREN_CLAIM_SECONDS
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMOREN_CLAIM_SECONDS, optional: true}
+            {{- if .Values.hub.reportsConfigMap }}
+            - {name: KUMOREN_REPORT_A, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 0) | quote }}}
+            - {name: KUMOREN_REPORT_B, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 1) | quote }}}
+          volumeMounts:
+            - {name: reports, mountPath: /reports, readOnly: true}
+            {{- end }}
           ports:
             - {name: http, containerPort: 4000}
           readinessProbe:
@@ -49,6 +58,11 @@ spec:
             failureThreshold: 6
           resources:
             {{- toYaml .Values.hub.resources | nindent 12 }}
+      {{- with .Values.hub.reportsConfigMap }}
+      volumes:
+        - name: reports
+          configMap: {name: {{ . | quote }}}
+      {{- end }}
 ---
 apiVersion: v1
 kind: Service

@@ -8,18 +8,19 @@
 #
 # set -euo pipefail
 # rev=$(git rev-parse HEAD)
-# for app in hub launcher; do
+# for app in hub engine launcher; do
 #   docker build --build-arg APP="$app" -f deploy/app.Dockerfile -t "$repo/$app:$rev" .
 # done
 # for app in migrate sandbox; do
 #   docker build -f "deploy/$app.Dockerfile" -t "$repo/$app:$rev" .
 # done
-# for app in hub launcher migrate sandbox; do docker push "$repo/$app:$rev"; done
+# for app in hub engine launcher migrate sandbox; do docker push "$repo/$app:$rev"; done
 #
 # Use immutable tags or the resulting digest references. Copy this file to `dev.yaml` outside version control with the actual references and existing pull Secret names (no credentials in values). The application Secret and PostgreSQL must meet deploy/helm/kumoren/values.yaml. Reserve one claim per agent. Check that the storage class can provision on the target nodes, the CNI enforces NetworkPolicy and no other policy grants traffic to these pods. Exclude sidecar and annotation injection. The default service account must not inject pull secrets.
 #
 images:
   hub: registry.example/dev/hub:REV
+  engine: registry.example/dev/engine:REV
   migrate: registry.example/dev/migrate:REV
   launcher: registry.example/dev/launcher:REV
   sandbox: registry.example/dev/sandbox:REV

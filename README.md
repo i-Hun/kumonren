@@ -25,7 +25,19 @@ The same in Kubernetes, in a throwaway cluster on your computer. You also need k
 ./deploy/kind/smoke.sh      # checks the hub and the sandboxes
 ```
 
-For a real cluster, build the images of `deploy/`, make the Secret that [values.yaml](deploy/helm/kumoren/values.yaml) describes, and run `helm install kumoren deploy/helm/kumoren` with your image names. There are no published images yet. For `launcher.enabled`, use a dedicated namespace, install the administrator policy first and [check admission before use](deploy/dev.example.yaml). They need a network plugin that enforces NetworkPolicy, and only the cluster can limit their processes, with `podPidsLimit` of the kubelet.
+A real cluster needs PostgreSQL 18. Make the namespace and in it the Secret that [values.yaml](deploy/helm/kumoren/values.yaml) describes, then install a release with two reports to compare, in the format of [these examples](deploy/compose/reports):
+
+```sh
+kubectl --namespace kumoren create configmap reports --from-file=a.json --from-file=b.json
+helm install kumoren oci://ghcr.io/i-hun/charts/kumoren --version 0.1.0 --namespace kumoren \
+  --set hub.reportsConfigMap=reports
+```
+
+A turn needs `hub.reportsConfigMap` or `launcher.enabled`: with neither, every turn fails.
+
+GitHub makes a new package private. After the first release, the owner makes the chart and the five image packages public, or the cluster needs registry credentials.
+
+Every tag `v*.*.*` publishes this chart and its images, `ghcr.io/i-hun/kumoren-{hub,engine,launcher,migrate,sandbox}`, for linux/amd64. For `launcher.enabled`, use a dedicated namespace, install the administrator policy first and [check admission before use](deploy/dev.example.yaml). They need a network plugin that enforces NetworkPolicy, and only the cluster can limit their processes, with `podPidsLimit` of the kubelet.
 
 ## Develop
 
