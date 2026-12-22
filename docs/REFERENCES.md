@@ -18,7 +18,8 @@ What we learn from other projects. No code is copied unless this page says so. C
 |---|---|---|
 | PostgreSQL | All state | Used now |
 | [OpenShell](https://github.com/ai-openshell/openshell) | Sandboxes | Apache-2.0, used now, not changed by us, telemetry off ([ADR-0045](adr/0045-openshell-sandbox.md)) |
-| [agentgateway](https://github.com/agentgateway/agentgateway) | MCP traffic | Check mTLS to the policy server; the examples use plain h2c |
+| [agentgateway](https://github.com/agentgateway/agentgateway) | Model and MCP traffic | Check mTLS to the policy server; the examples use plain h2c |
+| [LiteLLM](https://github.com/BerriAI/litellm) | Provider keys and formats | MIT core only; routing, retries, fallback and spend database off; pinned by digest ([ADR-0042](adr/0042-models-through-agentgateway-and-litellm.md)) |
 | [Hindsight](https://github.com/vectorize-io/hindsight) | Memory | Tenant checks are Python extensions, so a small Python plugin outside this code base is needed |
 | Mattermost | Chat | The company's own server |
 
@@ -30,9 +31,5 @@ Versions are in `manifest.toml` of each package. Any maintained Hex package may 
 - `squirrel`: generates typed functions from `.sql` files. Used only during development.
 - `wisp` and `mist`: HTTP.
 - `grpcbox`: gRPC, for OpenShell.
-
-## Rejected
-
-- **LiteLLM.** It was compromised twice in 2026, and with routing and fallback switched off it only forwards requests. See [ADR-0042](adr/0042-no-litellm.md), still a proposal.
 
 The reasons for older choices are in the [decisions](adr/README.md).
