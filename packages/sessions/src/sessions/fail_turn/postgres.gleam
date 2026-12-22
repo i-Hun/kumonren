@@ -30,7 +30,7 @@ fn fail(
       decisions.FailWrite -> {
         use _ <- result.try(store.query(sql.mark_failed(tx, turn_id, code)))
         use _ <- result.try(
-          store.record(tx, turn_id, "turn.failed", [
+          store.record_final(tx, turn_id, "turn.failed", [
             #("code", audit.Code(code)),
           ]),
         )

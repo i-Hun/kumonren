@@ -45,7 +45,7 @@ fn change(
     |> result.map_error(fn(refusal) { ports.Refused(refusal) }),
   )
   use _ <- result.try(shared.query(sql.mark_reservation_sent(tx, request_id)))
-  use _ <- result.try(shared.record_audit(
+  use _ <- result.try(shared.record_late_audit(
     tx,
     row.turn_id,
     "usage.sent",

@@ -53,3 +53,14 @@ pub fn record_audit(
   audit.record(tx, audit.Event(turn_id: turn_id, kind: kind, facts: facts))
   |> result.map_error(store_error)
 }
+
+/// For the steps after the admission of a request: the turn may have ended.
+pub fn record_late_audit(
+  tx: pog.Connection,
+  turn_id: String,
+  kind: String,
+  facts: Dict(String, audit.Fact),
+) -> Result(Nil, ports.StoreError) {
+  audit.record_late(tx, audit.Event(turn_id:, kind:, facts:))
+  |> result.map_error(store_error)
+}

@@ -32,12 +32,39 @@ pub type Recorded {
 /// Called by the postgres adapter of another module inside ITS transaction, so
 /// the event and the change it describes are stored or rolled back together.
 /// The counter row of the turn stays locked until that transaction ends.
+/// After the final event it answers `Constraint("turn_has_ended")`, and the
+/// caller must roll back.
 pub fn record(
   tx: pog.Connection,
   event: Event,
 ) -> Result(Nil, storage.Failure) {
+  checked(event, record_event.append(tx, _))
+}
+
+/// The event that ends the turn. Rules of `record`.
+pub fn record_final(
+  tx: pog.Connection,
+  event: Event,
+) -> Result(Nil, storage.Failure) {
+  checked(event, record_event.append_final(tx, _))
+}
+
+/// Money of a request that was admitted while the turn ran: its price may
+/// become known after the final event, and losing it would falsify the budget.
+/// Rules of `record`, except that the end of the turn does not refuse it.
+pub fn record_late(
+  tx: pog.Connection,
+  event: Event,
+) -> Result(Nil, storage.Failure) {
+  checked(event, record_event.append_late(tx, _))
+}
+
+fn checked(
+  event: Event,
+  append: fn(domain.Event) -> Result(Nil, storage.Failure),
+) -> Result(Nil, storage.Failure) {
   case domain.event(event.turn_id, event.kind, to_domain_facts(event.facts)) {
-    Ok(domain_event) -> record_event.append(tx, domain_event)
+    Ok(domain_event) -> append(domain_event)
     Error(invalid) -> Error(refused(invalid))
   }
 }

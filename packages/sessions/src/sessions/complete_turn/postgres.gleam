@@ -35,7 +35,7 @@ fn complete(
         )
         use _ <- result.try(store.query(sql.finish_turn(tx, turn_id)))
         use _ <- result.try(
-          store.record(tx, turn_id, "turn.done", [
+          store.record_final(tx, turn_id, "turn.done", [
             #("answer_sha256", audit.Code(store.digest(answer))),
             #("answer_bytes", audit.Number(store.bytes(answer))),
             #("draft_sha256", audit.Code(store.digest(draft))),

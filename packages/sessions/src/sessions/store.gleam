@@ -104,6 +104,20 @@ pub fn record(
   |> result.map_error(store_error)
 }
 
+/// The same for the event that ends the turn.
+pub fn record_final(
+  tx: pog.Connection,
+  turn_id: String,
+  kind: String,
+  facts: List(#(String, audit.Fact)),
+) -> Result(Nil, StoreError) {
+  audit.record_final(
+    tx,
+    audit.Event(turn_id:, kind:, facts: dict.from_list(facts)),
+  )
+  |> result.map_error(store_error)
+}
+
 /// The lower-case hex of the SHA-256 digest of the text.
 pub fn digest(text: String) -> String {
   crypto.hash(crypto.Sha256, <<text:utf8>>)

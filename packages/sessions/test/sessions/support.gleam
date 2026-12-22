@@ -133,3 +133,13 @@ pub fn entry_at(
 ) -> Result(sessions.Entry, Nil) {
   list.find(entries, fn(entry) { entry.sequence == sequence })
 }
+
+/// An event of another module that reaches the journal of the turn.
+pub fn add_event(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(Nil, storage.Failure) {
+  storage.transaction(db, on_failure: fn(failure) { failure }, run: fn(tx) {
+    audit.record(tx, audit.Event(turn_id:, kind: "step", facts: dict.new()))
+  })
+}

@@ -3,9 +3,13 @@
 
 import audit/domain
 import audit/record_event/sql
+import gleam/json
 import gleam/result
 import pog
 import storage
+
+/// The name of the refusal of an event after the final one.
+const turn_has_ended = "turn_has_ended"
 
 /// Call inside the caller's transaction: the counter row stays locked until
 /// that transaction ends, so the events of one turn get ordered numbers.
@@ -13,12 +17,40 @@ pub fn append(
   tx: pog.Connection,
   event: domain.Event,
 ) -> Result(Nil, storage.Failure) {
-  sql.append_event(
-    tx,
-    domain.turn_id(event),
-    domain.kind(event),
-    domain.facts_to_json(domain.facts(event)),
+  store(tx, event, sql.append_event)
+}
+
+pub fn append_final(
+  tx: pog.Connection,
+  event: domain.Event,
+) -> Result(Nil, storage.Failure) {
+  store(tx, event, sql.append_final_event)
+}
+
+pub fn append_late(
+  tx: pog.Connection,
+  event: domain.Event,
+) -> Result(Nil, storage.Failure) {
+  store(tx, event, sql.append_late_event)
+}
+
+fn store(
+  tx: pog.Connection,
+  event: domain.Event,
+  query: fn(pog.Connection, String, String, json.Json) ->
+    Result(pog.Returned(Nil), pog.QueryError),
+) -> Result(Nil, storage.Failure) {
+  use returned <- result.try(
+    query(
+      tx,
+      domain.turn_id(event),
+      domain.kind(event),
+      domain.facts_to_json(domain.facts(event)),
+    )
+    |> result.map_error(storage.failure),
   )
-  |> result.map(fn(_) { Nil })
-  |> result.map_error(storage.failure)
+  case returned.count {
+    0 -> Error(storage.Constraint(turn_has_ended))
+    _ -> Ok(Nil)
+  }
 }

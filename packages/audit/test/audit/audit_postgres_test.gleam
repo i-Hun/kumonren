@@ -238,3 +238,54 @@ pub fn prose_is_refused_and_not_stored_test() {
   assert !string.contains(detail, prose)
   assert audit.events(db, turn_id) == Ok([])
 }
+
+pub fn nothing_follows_the_final_event_test() {
+  use db <- with_db
+  let turn_id = fresh_turn()
+  assert record_number(db, turn_id, 1) == Ok(Nil)
+  assert end(db, turn_id, "end") == Ok(Nil)
+  let ended = Error(storage.Constraint("turn_has_ended"))
+  assert record_number(db, turn_id, 2) == ended
+  assert end(db, turn_id, "second-end") == ended
+  let assert Ok(events) = audit.events(db, turn_id)
+  assert list.map(events, fn(event) { #(event.sequence, event.event.kind) })
+    == [#(1, "number"), #(2, "end")]
+  // Money of an admitted request is still recorded, and opens nothing again.
+  assert late(db, turn_id) == Ok(Nil)
+  assert record_number(db, turn_id, 3) == ended
+  let assert Ok([_, _, money]) = audit.events(db, turn_id)
+  assert #(money.sequence, money.event.kind) == #(3, "late")
+}
+
+pub fn an_end_among_other_writers_is_the_last_event_test() {
+  use db <- with_db
+  let turn_id = fresh_turn()
+  assert record_number(db, turn_id, 0) == Ok(Nil)
+  let writers =
+    numbers(20)
+    |> list.map(fn(number) { fn() { record_number(db, turn_id, number) } })
+  let #(before, after) = list.split(writers, 10)
+  let results =
+    at_once(list.flatten([before, [fn() { end(db, turn_id, "end") }], after]))
+  let assert Ok(events) = audit.events(db, turn_id)
+  let assert Ok(last) = list.last(events)
+  assert last.event.kind == "end"
+  // Every accepted event is stored, every other one was refused.
+  assert list.count(results, result.is_ok) + 1 == list.length(events)
+}
+
+fn end(
+  db: pog.Connection,
+  turn_id: String,
+  kind: String,
+) -> Result(Nil, storage.Failure) {
+  storage.transaction(db, on_failure: keep, run: fn(tx) {
+    audit.record_final(tx, event(turn_id, kind, dict.new()))
+  })
+}
+
+fn late(db: pog.Connection, turn_id: String) -> Result(Nil, storage.Failure) {
+  storage.transaction(db, on_failure: keep, run: fn(tx) {
+    audit.record_late(tx, event(turn_id, "late", dict.new()))
+  })
+}

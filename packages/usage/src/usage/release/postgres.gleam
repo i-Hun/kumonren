@@ -58,7 +58,7 @@ fn apply(
   use _ <- result.try(
     shared.query(sql.drop_hold(tx, row.account, row.period, row.maximum_micro)),
   )
-  use _ <- result.try(shared.record_audit(
+  use _ <- result.try(shared.record_late_audit(
     tx,
     row.turn_id,
     "usage.released",
