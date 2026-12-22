@@ -18,7 +18,7 @@ pub fn an_event_is_checked_by_itself_test() {
   assert domain.entry("turn", "", reply([])) == Error(domain.InvalidRequestKey)
   assert invalid(reply(["a", "a"])) == domain.InvalidToolCall
   assert invalid(reply([""])) == domain.InvalidToolCall
-  assert invalid(Said(domain.ModelReply("", [ToolCall("a", "", "")])))
+  assert invalid(Said(domain.ModelReply("", "", [ToolCall("a", "", "")])))
     == domain.InvalidToolCall
   assert invalid(Compacted(Summarized(1, " \n"))) == domain.EmptySummary
   assert invalid(Compacted(ResultShortened(1, 0))) == domain.InvalidNumber

@@ -524,6 +524,8 @@ pub fn anything_but_text_and_tools_is_refused_before_money_test() {
     "{\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"https://x\"}}]}]}",
     "{\"messages\":[],\"n\":2}",
     "{\"messages\":[{\"role\":\"user\",\"content\":\"a\",\"audio\":{}}]}",
+    "{\"messages\":[{\"role\":\"assistant\",\"content\":\"a\",\"reasoning_content\":1}]}",
+    "{\"messages\":[{\"role\":\"user\",\"content\":\"a\",\"reasoning_content\":\"b\"}]}",
     "{\"messages\":[],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"a.b\",\"description\":\"\",\"parameters\":{}}},{\"type\":\"function\",\"function\":{\"name\":\"a_b\",\"description\":\"\",\"parameters\":{}}}]}",
     "not json",
   ])

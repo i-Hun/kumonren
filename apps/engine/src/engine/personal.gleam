@@ -76,7 +76,7 @@ fn unfinished(entries: List(TurnEntry)) -> List(String) {
         _,
         system: fn(_) { state },
         user: fn(_) { state },
-        assistant: fn(_, calls) {
+        assistant: fn(_, _, calls) {
           let ours =
             list.filter(calls, fn(call) { list.contains(names, call.name) })
             |> list.map(fn(call) { call.id })

@@ -56,7 +56,7 @@ pub fn complete(
     [] -> agent_loop.stopped()
     [_, ..] -> agent_loop.tool_use()
   }
-  agent_loop.completion(reply.text, reply.tool_calls, finish)
+  agent_loop.completion(reply.text, reply.reasoning, reply.tool_calls, finish)
 }
 
 /// Keeps an unreachable hub apart from an unknown outcome of a paid request,

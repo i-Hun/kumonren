@@ -29,11 +29,11 @@ pub opaque type Stream {
     line_bytes: Int,
     /// The first model that the reply names.
     model: String,
-    foreign: Bool,
     /// The newest piece first.
     content: List(String),
+    reasoning: List(String),
     calls: Dict(Int, Call),
-    /// Bytes of the content and of the arguments.
+    /// Bytes of the content, reasoning and arguments.
     bytes: Int,
     usage: #(Int, Int),
     chosen: Bool,
@@ -56,8 +56,8 @@ pub fn new(route: String, byte_limit: Int) -> Stream {
     line: [],
     line_bytes: 0,
     model: "",
-    foreign: False,
     content: [],
+    reasoning: [],
     calls: dict.new(),
     bytes: 0,
     usage: #(0, 0),
@@ -113,7 +113,14 @@ pub fn finish(stream: Stream) -> Result(#(Reply, String), domain.Failure) {
   let #(input_tokens, output_tokens) = stream.usage
   let content = joined(stream.content)
   #(
-    Reply(model: stream.model, content:, calls:, input_tokens:, output_tokens:),
+    Reply(
+      model: stream.model,
+      content:,
+      reasoning: joined(stream.reasoning),
+      calls:,
+      input_tokens:,
+      output_tokens:,
+    ),
     visible(stream),
   )
 }
@@ -127,7 +134,7 @@ fn complete_call(call: Call) -> Result(input.ToolCall, Nil) {
 }
 
 fn visible(stream: Stream) -> String {
-  let trusted = stream.model == stream.route && !stream.foreign
+  let trusted = stream.model == stream.route
   case trusted && stream.failure == None {
     True -> joined(stream.hidden)
     False -> ""
@@ -201,6 +208,10 @@ fn fail(stream: Stream, code: String) -> Stream {
 }
 
 fn add(stream: Stream, chunk: Chunk) -> Stream {
+  use <- bool.lazy_guard(
+    stream.model != "" && chunk.model != "" && stream.model != chunk.model,
+    fn() { fail(stream, "invalid_reply") },
+  )
   let named = case stream.model {
     "" -> chunk.model
     model -> model
@@ -209,8 +220,6 @@ fn add(stream: Stream, chunk: Chunk) -> Stream {
     Stream(
       ..stream,
       model: named,
-      foreign: stream.foreign
-        || { chunk.model != "" && chunk.model != stream.route },
       usage: option.unwrap(chunk.usage, stream.usage),
     )
   case chunk.broken, chunk.choices {
@@ -223,9 +232,11 @@ fn add(stream: Stream, chunk: Chunk) -> Stream {
 fn choose(stream: Stream, choice: Choice) -> Stream {
   let size = fn(text) { bit_array.byte_size(<<text:utf8>>) }
   let bytes =
-    list.fold(choice.pieces, size(choice.content), fn(total, piece) {
-      total + size(piece.arguments)
-    })
+    list.fold(
+      choice.pieces,
+      size(choice.content) + size(choice.reasoning),
+      fn(total, piece) { total + size(piece.arguments) },
+    )
   let stream =
     Stream(
       ..stream,
@@ -234,6 +245,7 @@ fn choose(stream: Stream, choice: Choice) -> Stream {
       bytes: stream.bytes + bytes,
       calls: list.fold(choice.pieces, stream.calls, add_piece),
       content: [choice.content, ..stream.content],
+      reasoning: [choice.reasoning, ..stream.reasoning],
       hidden: [choice.content, ..stream.hidden],
     )
   case stream.bytes > stream.byte_limit {
@@ -268,7 +280,13 @@ type Chunk {
 }
 
 type Choice {
-  Choice(index: Int, content: String, pieces: List(Piece), ended: Bool)
+  Choice(
+    index: Int,
+    content: String,
+    reasoning: String,
+    pieces: List(Piece),
+    ended: Bool,
+  )
 }
 
 /// A piece of a tool call.
@@ -289,21 +307,22 @@ fn chunk_decoder() -> Decoder(Chunk) {
 }
 
 fn choice_decoder() -> Decoder(Choice) {
-  let nothing = #("", [])
+  let nothing = #("", "", [])
   use index <- maybe("index", 0, decode.int)
-  use #(content, pieces) <- maybe("delta", nothing, delta_decoder())
+  use #(content, reasoning, pieces) <- maybe("delta", nothing, delta_decoder())
   use ended <- maybe(
     "finish_reason",
     False,
     decode.map(decode.string, fn(_) { True }),
   )
-  decode.success(Choice(index:, content:, pieces:, ended:))
+  decode.success(Choice(index:, content:, reasoning:, pieces:, ended:))
 }
 
-fn delta_decoder() -> Decoder(#(String, List(Piece))) {
+fn delta_decoder() -> Decoder(#(String, String, List(Piece))) {
   use content <- maybe("content", "", decode.string)
+  use reasoning <- maybe("reasoning_content", "", decode.string)
   use pieces <- maybe("tool_calls", [], decode.list(piece_decoder()))
-  decode.success(#(content, pieces))
+  decode.success(#(content, reasoning, pieces))
 }
 
 fn piece_decoder() -> Decoder(Piece) {

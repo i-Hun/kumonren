@@ -44,15 +44,8 @@ pub fn show(
 ) -> Result(Nil, Nil) {
   let stored = {
     use tx <- storage.transaction(context.db, on_failure: EventRefused)
-    // The turn stays locked until the part is stored. The lease is held for one
-    // second for the reason given in `turn_access.still_holds`.
     use _ <- result.try(
-      sessions.hold_claim(
-        tx,
-        turn_id: grant.turn_id,
-        claim_number: grant.claim_number,
-        lease_seconds: 1,
-      )
+      sessions.lock_claim(tx, grant.turn_id, grant.claim_number)
       |> result.map_error(ClaimRefused),
     )
     use part <- result.try(

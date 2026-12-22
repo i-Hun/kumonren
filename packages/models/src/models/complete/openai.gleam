@@ -300,12 +300,22 @@ fn message_json(message: input.Message) -> Json {
         #("role", json.string(role)),
         #("content", json.string(content)),
       ])
-    input.Calls(content:, calls:) ->
+    input.Assistant(content:, reasoning:, calls:) -> {
+      let calls = case calls {
+        [] -> []
+        _ -> [#("tool_calls", json.array(calls, call_json))]
+      }
+      // A model that did not think may not know the field.
+      let rest = case reasoning {
+        "" -> calls
+        _ -> [#("reasoning_content", json.string(reasoning)), ..calls]
+      }
       json.object([
         #("role", json.string("assistant")),
         #("content", json.string(content)),
-        #("tool_calls", json.array(calls, call_json)),
+        ..rest
       ])
+    }
     input.ToolResult(call_id:, content:) ->
       json.object([
         #("role", json.string("tool")),

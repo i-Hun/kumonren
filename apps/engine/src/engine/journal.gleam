@@ -80,9 +80,10 @@ fn message_json(message: Message) -> Json {
     message,
     system: text("system", _),
     user: text("user", _),
-    assistant: fn(text, calls) {
+    assistant: fn(text, reasoning, calls) {
       object("assistant", [
         #("text", json.string(text)),
+        #("reasoning", json.string(reasoning)),
         #("tool_calls", json.array(calls, call_json)),
       ])
     },
@@ -125,11 +126,13 @@ pub fn message_decoder() -> Decoder(Message) {
     "user" -> text |> decode.map(agent_loop.user_message)
     "assistant" -> {
       use text <- decode.field("text", decode.string)
+      // Entries written before the reasoning was kept have none.
+      use reasoning <- decode.optional_field("reasoning", "", decode.string)
       use calls <- decode.field(
         "tool_calls",
         decode.list(hub_client.call_decoder()),
       )
-      decode.success(agent_loop.assistant_message(text, calls))
+      decode.success(agent_loop.assistant_message(text, reasoning, calls))
     }
     "tool_result" -> {
       use call_id <- decode.field("call_id", decode.string)

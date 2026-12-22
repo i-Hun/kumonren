@@ -148,7 +148,7 @@ pub fn serve(context: Context) -> String {
   |> start
 }
 
-fn curl(arguments: List(String)) -> String {
+fn curl(arguments: List(String)) -> #(String, Bool) {
   let result =
     shellout.command(
       run: "curl",
@@ -157,16 +157,16 @@ fn curl(arguments: List(String)) -> String {
       opt: [],
     )
   case result {
-    Ok(output) -> output
+    Ok(output) -> #(output, False)
     // The time given by `--max-time` is over: the reader hung up.
-    Error(#(28, output)) -> output
+    Error(#(28, output)) -> #(output, True)
     Error(#(code, output)) ->
       panic as { "curl " <> int.to_string(code) <> ": " <> output }
   }
 }
 
 fn post(url: String, token: String, body: String) -> #(Int, String) {
-  let output =
+  let assert #(output, False) =
     curl([
       "--max-time",
       "30",
@@ -223,7 +223,7 @@ pub type Event {
 }
 
 pub type Read {
-  Read(status: Int, events: List(Event))
+  Read(status: Int, events: List(Event), timed_out: Bool)
 }
 
 /// Reads the events after a number until the hub ends the stream or the time is
@@ -239,7 +239,7 @@ pub fn read(
     None -> []
     Some(id) -> ["--header", "last-event-id: " <> int.to_string(id)]
   }
-  let output =
+  let #(output, timed_out) =
     curl(
       list.append(resumed, [
         "--max-time",
@@ -267,7 +267,7 @@ pub fn read(
       let assert Ok(event) = json.parse(data, event_decoder(id))
       event
     })
-  Read(status:, events:)
+  Read(status:, events:, timed_out:)
 }
 
 fn event_decoder(id: Int) -> decode.Decoder(Event) {

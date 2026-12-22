@@ -94,7 +94,7 @@ fn grant(
 }
 
 /// One paid model request. `input` is the JSON text of `messages` and `tools`,
-/// `output` the one of `content` and `tool_calls`. With `show_text` the text goes
+/// `output` the one of `content`, `reasoning` and `tool_calls`. With `show_text` the text goes
 /// to the events of the turn while the model writes it, if its agent allows it.
 pub fn model_call(
   request: Request,

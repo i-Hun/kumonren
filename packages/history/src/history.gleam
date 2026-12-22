@@ -32,7 +32,9 @@ pub type ToolCall {
 pub type Message {
   System(text: String)
   User(text: String)
-  ModelReply(text: String, tool_calls: List(ToolCall))
+  /// `reasoning` is what the model thought before it answered, "" when it did
+  /// not say. The next request has to give it back.
+  ModelReply(text: String, reasoning: String, tool_calls: List(ToolCall))
   ToolResult(call_id: String, content: String)
 }
 
@@ -292,9 +294,10 @@ fn to_domain_event(event: Event) -> domain.Event {
   case event {
     Said(System(text)) -> domain.Said(domain.System(text))
     Said(User(text)) -> domain.Said(domain.User(text))
-    Said(ModelReply(text:, tool_calls:)) ->
+    Said(ModelReply(text:, reasoning:, tool_calls:)) ->
       domain.Said(domain.ModelReply(
         text:,
+        reasoning:,
         tool_calls: list.map(tool_calls, fn(call) {
           domain.ToolCall(call.id, call.name, call.arguments)
         }),
@@ -334,9 +337,10 @@ fn to_message(message: domain.Message) -> Message {
   case message {
     domain.System(text) -> System(text)
     domain.User(text) -> User(text)
-    domain.ModelReply(text:, tool_calls:) ->
+    domain.ModelReply(text:, reasoning:, tool_calls:) ->
       ModelReply(
         text:,
+        reasoning:,
         tool_calls: list.map(tool_calls, fn(call) {
           ToolCall(call.id, call.name, call.arguments)
         }),

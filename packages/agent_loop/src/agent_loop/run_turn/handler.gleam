@@ -174,7 +174,8 @@ fn dispatch(
   let taken =
     list.append(calls.call_ids(state.messages), calls.started(state.entries))
   let unique = calls.unique_calls(completion.tool_calls, taken)
-  let reply = domain.Said(ports.Assistant(completion.text, unique))
+  let reply =
+    domain.Said(ports.Assistant(completion.text, completion.reasoning, unique))
   let cut = case completion.finish {
     domain.Length -> results_for(unique, domain.length_text)
     domain.Stop | domain.ToolUse -> []

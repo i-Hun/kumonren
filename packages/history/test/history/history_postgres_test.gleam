@@ -55,7 +55,11 @@ fn at_once(jobs: List(fn() -> result)) -> List(result) {
 }
 
 fn call(id: String) -> history.Event {
-  Said(ModelReply("I read \"it\"", [ToolCall(id, "atlas.read", "{\"a\": 1}")]))
+  Said(
+    ModelReply("I read \"it\"", "I must \"read\"", [
+      ToolCall(id, "atlas.read", "{\"a\": 1}"),
+    ]),
+  )
 }
 
 pub fn every_kind_of_event_is_read_back_unchanged_test() {
@@ -74,7 +78,7 @@ pub fn every_kind_of_event_is_read_back_unchanged_test() {
     Compacted(ResultRemoved(6)),
     Compacted(Summarized(4, "summary")),
     Said(ToolResult("a", "")),
-    Said(ModelReply("", [])),
+    Said(ModelReply("", "", [])),
   ]
   record_all(store, turn_id, events)
   assert history.read_history(store, turn_id:)

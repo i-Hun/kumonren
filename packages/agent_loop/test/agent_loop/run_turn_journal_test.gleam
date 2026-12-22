@@ -189,7 +189,7 @@ pub fn results_follow_their_answer_when_a_message_came_during_a_wait_test() {
     == [
       ports.System("You are a test agent."),
       ports.User("go"),
-      ports.Assistant("", calls),
+      ports.Assistant("", "", calls),
       ports.ToolResult("r1", "read before"),
       ports.ToolResult("w1", "result:write"),
       ports.User("new"),

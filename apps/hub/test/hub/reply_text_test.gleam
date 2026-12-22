@@ -81,11 +81,13 @@ pub fn a_reader_follows_the_text_and_resumes_anywhere_test() {
   // The provider has not finished, and the turn runs.
   let first = read(hub, turn, None)
   assert first.status == 200
+  assert first.timed_out
   assert parts(first.events) == [#(request_id, "При")]
   assert support.states(context, session) == [sessions.Running]
   process.send(steps, Say("вет"))
   let assert Ok(cut) = list.last(first.events)
   let second = read(hub, turn, Some(cut.id))
+  assert second.timed_out
   assert parts(second.events) == [#(request_id, "вет")]
   assert process.receive(answers, within: 0) == Error(Nil)
 
@@ -93,8 +95,8 @@ pub fn a_reader_follows_the_text_and_resumes_anywhere_test() {
   process.send(steps, Say("конец"))
   process.send(steps, End)
   let assert Ok(#(200, body)) = process.receive(answers, within: 5000)
-  let text = "Привет 😀\nконец"
-  assert string.contains(body, "Привет 😀")
+  let text = support.text_of(support.text_of(body, "output"), "content")
+  assert text == "Привет 😀\nконец"
   // A repeat gets the saved answer and shows nothing again.
   let shown_once = stored(context, turn)
   let assert Ok(#(200, _)) =
@@ -103,6 +105,7 @@ pub fn a_reader_follows_the_text_and_resumes_anywhere_test() {
   let assert #(200, _) = live.engine(hub, turn, "finish", answer(text))
 
   let whole = read(hub, turn, None)
+  assert !whole.timed_out
   assert last_text(whole.events) == text
   let assert [sessions.Done(saved, _)] = support.states(context, session)
   assert saved
@@ -127,7 +130,7 @@ pub fn a_reader_follows_the_text_and_resumes_anywhere_test() {
     assert ids(resumed.events) == numbers(after + 1, last.id)
     assert resumed.events == list.drop(whole.events, after)
   })
-  assert read(hub, turn, Some(last.id)) == Read(204, [])
+  assert read(hub, turn, Some(last.id)) == Read(204, [], False)
 }
 
 pub fn nothing_is_written_after_the_end_of_the_turn_test() {
@@ -165,7 +168,7 @@ pub fn nothing_is_written_after_the_end_of_the_turn_test() {
   assert parts(after.events) == parts(before.events)
   let assert Ok(last) = list.last(after.events)
   assert list.contains(["turn.done", "turn.stopped"], last.kind)
-  assert read(hub, turn, Some(last.id)) == Read(204, [])
+  assert read(hub, turn, Some(last.id)) == Read(204, [], False)
 }
 
 pub fn an_engine_that_lost_the_turn_shows_nothing_test() {
@@ -177,14 +180,20 @@ pub fn an_engine_that_lost_the_turn_shows_nothing_test() {
   let turn = support.claimed(short, session)
   let answers = live.ask_model(hub, turn, shown())
   let steps = live.stream(requests)
-  // The lease ends while the model is silent, and another engine takes over.
-  process.sleep(1200)
+  // Publishing parts cannot keep a dead engine’s claim alive.
+  process.send(steps, Say("first"))
+  process.sleep(600)
+  process.send(steps, Say("second"))
+  process.sleep(600)
+  process.send(steps, Say("expired"))
+  process.sleep(200)
+  assert stored(context, turn) == ["first", "second"]
   let #(_, body) = support.claim_until(context, "Compare " <> session, 1000)
   assert support.text_of(body, "turn_id") == turn.id
   process.send(steps, Say("text"))
   process.send(steps, End)
   let assert Ok(#(200, _)) = process.receive(answers, within: 5000)
-  assert stored(context, turn) == []
+  assert stored(context, turn) == ["first", "second"]
 }
 
 pub fn a_repeated_request_starts_a_new_text_test() {
@@ -292,7 +301,7 @@ pub fn only_the_user_reads_the_text_test() {
   let hub = live.serve(context)
   let turn = support.claimed(context, support.fresh("s"))
   use token <- list.each([support.engine_token, turn.token, "other", ""])
-  assert live.read(hub, turn.id, token, None, 1) == Read(401, [])
+  assert live.read(hub, turn.id, token, None, 1) == Read(401, [], False)
 }
 
 /// The text is a temporary copy: the journal may name a part that is gone.

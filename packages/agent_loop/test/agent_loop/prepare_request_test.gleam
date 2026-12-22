@@ -13,7 +13,7 @@ pub type Seen {
   Recorded(through: Int, summary: String)
 }
 
-const source = [Assistant("I read", []), ToolResult("a", "A")]
+const source = [Assistant("I read", "", []), ToolResult("a", "A")]
 
 /// Gives the plans one after another and repeats the last one.
 fn run(
@@ -67,8 +67,11 @@ pub fn a_long_copy_is_summarised_recorded_and_prepared_again_test() {
     Recorded(9, "short"),
   ] = seen
   // The work first, then the request to retell it.
-  let assert [Assistant("I read", []), ToolResult("a", "A"), User(instruction)] =
-    messages
+  let assert [
+    Assistant("I read", "", []),
+    ToolResult("a", "A"),
+    User(instruction),
+  ] = messages
   assert string.contains(instruction, "25 tokens")
 }
 

@@ -91,13 +91,17 @@ const invalid = Error(domain.Lost("invalid_reply"))
 pub fn a_reply_cut_at_any_byte_is_the_same_test() {
   let source =
     ": keep-alive\r\n\r\nevent: message\r\nid: 1\r\n"
-    <> chunk(route, "{\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}", "")
+    <> chunk(
+      route,
+      "{\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"private\",\"content\":\"\"}}",
+      "",
+    )
     <> said("Привет, ")
     <> string.replace(said("мир 😀"), "\n", "\r\n")
     <> finished("stop")
     <> chunk(route, "", usage)
     <> done
-  let expected = Ok(Reply(route, "Привет, мир 😀", [], 5, 7))
+  let expected = Ok(Reply(route, "Привет, мир 😀", "private", [], 5, 7))
   let bytes = <<source:utf8>>
   let size = bit_array.byte_size(bytes)
   list.each(list.repeat(Nil, size) |> list.index_map(fn(_, at) { at }), fn(at) {
@@ -159,7 +163,7 @@ pub fn usage_may_come_in_any_chunk_or_not_at_all_test() {
 }
 
 pub fn either_mark_ends_a_reply_test() {
-  let expected = Ok(Reply(route, "a", [], 0, 0))
+  let expected = Ok(Reply(route, "a", "", [], 0, 0))
   assert read_text(said("a") <> finished("length")).outcome == expected
   assert read_text(said("a") <> done).outcome == expected
   assert read_text(said("a") <> "data: [DONE]").outcome == expected
@@ -177,6 +181,7 @@ pub fn a_reply_that_broke_off_is_lost_test() {
     read([#(0, <<said("a"):utf8>>), #(1, <<said("b"):utf8>>)])
   assert outcome == invalid
   assert shown == ["a"]
+  assert outcome == invalid
 }
 
 pub fn a_broken_chunk_loses_the_reply_test() {
@@ -195,11 +200,12 @@ pub fn a_broken_chunk_loses_the_reply_test() {
     ])
   assert outcome == invalid
   assert shown == ["a"]
+  assert outcome == invalid
 }
 
 pub fn an_absent_error_is_no_error_test() {
   let source = said("a") <> chunk(route, "", ",\"error\":null") <> done
-  assert read_text(source).outcome == Ok(Reply(route, "a", [], 0, 0))
+  assert read_text(source).outcome == Ok(Reply(route, "a", "", [], 0, 0))
 }
 
 pub fn only_the_text_and_the_arguments_count_against_the_limit_test() {
@@ -212,7 +218,7 @@ pub fn only_the_text_and_the_arguments_count_against_the_limit_test() {
     )
   let noise = string.repeat(": a comment\n", limit)
   assert read_text(noise <> said(half) <> arguments <> done).outcome
-    == Ok(Reply(route, half, [input.ToolCall("c", "n", half)], 0, 0))
+    == Ok(Reply(route, half, "", [input.ToolCall("c", "n", half)], 0, 0))
   assert read_text(said(half) <> arguments <> said("a") <> done).outcome
     == Error(domain.Lost("reply_too_large"))
 }
@@ -252,13 +258,14 @@ pub fn the_model_is_the_first_one_named_test() {
 
 pub fn a_model_that_changes_is_shown_no_further_test() {
   let other = chunk("model-b", "{\"delta\":{\"content\":\"b\"}}", "")
-  let Read(shown:, ..) =
+  let Read(outcome:, shown:) =
     read([
       #(0, <<said("a"):utf8>>),
       #(600, <<other:utf8>>),
       #(1200, <<said("c"):utf8, done:utf8>>),
     ])
   assert shown == ["a"]
+  assert outcome == invalid
 }
 
 pub fn text_is_shown_at_once_and_then_twice_a_second_test() {

@@ -50,7 +50,8 @@ fn message_bytes(messages: List(ports.Message)) -> Int {
     + case message {
       ports.System(text) -> text_bytes(text)
       ports.User(text) -> text_bytes(text)
-      ports.Assistant(text, calls) -> text_bytes(text) + call_bytes(calls)
+      ports.Assistant(text, reasoning, calls) ->
+        text_bytes(text) + text_bytes(reasoning) + call_bytes(calls)
       ports.ToolResult(call_id, content) ->
         text_bytes(call_id) + text_bytes(content)
     }
