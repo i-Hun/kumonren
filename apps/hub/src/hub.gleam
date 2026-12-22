@@ -2,13 +2,18 @@
 //// modules and starts the supervision tree.
 
 import gleam/erlang/process
+import gleam/option.{Some}
 import gleam/otp/static_supervisor as supervisor
+import gleam/result
 import gleam/string
 import hub/config.{type Config}
-import hub/router.{Context}
+import hub/context
+import hub/reports
+import hub/router
+import hub/stop_closer
+import hub/turn_events
 import mist
 import pog
-import sessions
 import storage
 import wisp
 import wisp/wisp_mist
@@ -33,26 +38,30 @@ fn start(config: Config) -> Result(Nil, String) {
   case storage.pool(name, config.database_url, pool_size) {
     Error(storage.InvalidDatabaseUrl) -> Error("DATABASE_URL is not valid")
     Ok(pool) -> {
-      let messages = sessions.postgres(pog.named_connection(name))
-      let context =
-        Context(
-          accept_message: fn(session_id, request_key, text) {
-            sessions.accept_message(messages, session_id:, request_key:, text:)
-          },
-          access_token: config.access_token,
-        )
-      let http =
+      let db = pog.named_connection(name)
+      let context = context.build(db, config, Some(config.provider))
+      let wisp =
         wisp_mist.handler(router.handle(_, context), wisp.random_string(64))
+      let http =
+        turn_events.handler(wisp, context)
         |> mist.new
         |> mist.bind(config.bind)
         |> mist.port(config.port)
       let tree =
         supervisor.new(supervisor.RestForOne)
         |> supervisor.add(pog.supervised(pool))
+        |> supervisor.add(stop_closer.supervised(context.turns))
         |> supervisor.add(mist.supervised(http))
         |> supervisor.start
       case tree {
-        Ok(_) -> Ok(Nil)
+        Ok(_) ->
+          context.set_budget(db, config)
+          |> result.map_error(fn(refusal) {
+            "budget: " <> string.inspect(refusal)
+          })
+          |> result.try(fn(_) {
+            reports.load(context.documents, config.report_files)
+          })
         Error(error) -> Error(string.inspect(error))
       }
     }

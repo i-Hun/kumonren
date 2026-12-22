@@ -1,0 +1,240 @@
+//// One claimed turn, from its first step or the one where another engine left
+//// it, to `finish`, `fail` or `stopped`.
+
+import agent_loop.{type PortError, type TurnEntry}
+import engine/assignment.{type Assignment}
+import engine/commands
+import engine/comparison
+import engine/hub_client.{type Send, type Turn}
+import engine/journal
+import engine/launcher.{type Launcher}
+import engine/model
+import engine/personal
+import engine/renewal
+import engine/sandbox
+import gleam/list
+import gleam/option.{Some}
+import gleam/result
+
+pub type End {
+  Answered
+  /// The turn failed and the hub knows it.
+  Failed(code: String)
+  /// The hub gave the turn to another engine, or will: nothing was stored.
+  ClaimLost
+  /// A person stopped the turn and the hub knows that the engine stopped too.
+  Stopped
+  /// The hub did not confirm the end, or a command of a stopped turn did not end
+  /// in time: the turn may still run there. The hub closes a stopped one itself
+  /// when the lease ends.
+  Unconfirmed
+}
+
+/// The hub holds the limit of a turn; this one only ends a loop without it.
+const request_limit = 100
+
+/// How often a running batch of calls is looked at.
+const poll_ms = 1000
+
+/// How long a person waits at most until the commands of a stopped turn end.
+const stop_limit_ms = 30_000
+
+pub fn run(send: Send, turn: Turn, model_pause_ms: Int) -> End {
+  run_with(send, launcher.http, turn, model_pause_ms:, stop_limit_ms:)
+}
+
+/// `connect` gives the launcher of the one sandbox that the hub named.
+pub fn run_with(
+  send: Send,
+  connect: fn(hub_client.Sandbox) -> Launcher,
+  turn: Turn,
+  model_pause_ms model_pause_ms: Int,
+  stop_limit_ms stop_limit_ms: Int,
+) -> End {
+  let nothing_runs = fn() { Ok(Nil) }
+  case turn.reports, turn.sandbox {
+    [report_a, report_b], _ -> {
+      use <- conduct(send, turn, nothing_runs)
+      let task = agent_loop.task(report_a:, report_b:)
+      work(send, turn, comparison.assignment(send, turn, task), model_pause_ms)
+    }
+    [], Some(sandbox) -> {
+      let launcher = connect(sandbox)
+      // Another engine may have left a command running. Until the journal tells,
+      // one counts as open.
+      let door = commands.start(open: 1)
+      let end = {
+        use <- conduct(send, turn, fn() {
+          sandbox.silence(launcher, door, stop_limit_ms)
+        })
+        work(
+          send,
+          turn,
+          personal.assignment(send, turn, launcher, door),
+          model_pause_ms,
+        )
+      }
+      commands.end(door)
+      end
+    }
+    _, _ -> {
+      use <- conduct(send, turn, nothing_runs)
+      give_up(send, turn, "no_reports")
+    }
+  }
+}
+
+/// `silence` succeeds when nothing of the turn runs any more. The hub hears of a
+/// stop only then.
+fn conduct(
+  send: Send,
+  turn: Turn,
+  silence: fn() -> Result(Nil, Nil),
+  work: fn() -> End,
+) -> End {
+  case renewal.during(send, turn, work) {
+    // Outside the work, so that a renewal cannot interrupt the report.
+    renewal.Interrupted | renewal.Finished(Stopped) ->
+      case silence() {
+        Ok(Nil) -> confirm(send, turn)
+        Error(Nil) -> Unconfirmed
+      }
+    renewal.ClaimLost -> ClaimLost
+    renewal.Finished(end) -> end
+  }
+}
+
+fn confirm(send: Send, turn: Turn) -> End {
+  case hub_client.stopped(send, turn) {
+    Ok(Nil) -> Stopped
+    Error(error) -> ended_without(error, fn() { Unconfirmed })
+  }
+}
+
+/// `Stopped` means here and below that the hub refused a request because of a
+/// stop; `run` confirms it.
+fn work(
+  send: Send,
+  turn: Turn,
+  assignment: Assignment,
+  model_pause_ms: Int,
+) -> End {
+  case opened(send, turn, assignment) {
+    Ok(entries) -> continue(send, turn, assignment, entries, model_pause_ms)
+    Error(error) -> without_journal(send, turn, error)
+  }
+}
+
+/// The journal of the turn. A new turn gets its first messages.
+fn opened(
+  send: Send,
+  turn: Turn,
+  assignment: Assignment,
+) -> Result(List(TurnEntry), PortError) {
+  use entries <- result.try(journal.read(send, turn))
+  assignment.journal_read(entries)
+  case entries {
+    [] -> {
+      let opening = list.map(assignment.opening, agent_loop.said)
+      journal.record(send, turn, 0, opening) |> result.replace(opening)
+    }
+    [_, ..] -> Ok(entries)
+  }
+}
+
+fn continue(
+  send: Send,
+  turn: Turn,
+  assignment: Assignment,
+  entries: List(TurnEntry),
+  model_pause_ms: Int,
+) -> End {
+  let ports =
+    agent_loop.turn_ports(
+      complete: model.complete(send, turn, _, model_pause_ms),
+      record: fn(position, entries) {
+        journal.record(send, turn, position, entries)
+      },
+      execute: agent_loop.execute_in_processes(
+        assignment.execute,
+        fn() { False },
+        poll_ms,
+      ),
+      // A stop needs no port: the hub refuses the next request of the loop,
+      // and a renewal interrupts the loop with its running calls. Nothing
+      // pauses or steers a turn yet.
+      control: agent_loop.continue_turn,
+      steering: fn() { [] },
+      follow_up: fn() { [] },
+    )
+  // The hub plans the context and sets the output limit of its route, so the
+  // estimate of the loop has nothing to say here.
+  let config =
+    agent_loop.turn_config(
+      tools: assignment.tools,
+      request_limit:,
+      context_window: 0,
+      max_output_tokens: 0,
+    )
+  let result = agent_loop.run_turn(ports, config, entries)
+  case result.end {
+    agent_loop.TurnFinished(text) ->
+      answer(send, turn, assignment, result.entries, text)
+    agent_loop.TurnBudgetExhausted(code) -> give_up(send, turn, code)
+    agent_loop.TurnRequestLimitReached ->
+      give_up(send, turn, "turn_request_limit_reached")
+    agent_loop.TurnContextTooLarge -> give_up(send, turn, "context_too_large")
+    agent_loop.TurnModelUnavailable -> give_up(send, turn, "model_unavailable")
+    agent_loop.TurnModelDenied(code) if code == model.hub_unavailable ->
+      Unconfirmed
+    // Before the model request or its summary. There is nothing to fail.
+    agent_loop.TurnModelDenied("turn_stopped") | agent_loop.TurnStopped ->
+      Stopped
+    agent_loop.TurnModelDenied(code) -> give_up(send, turn, code)
+    agent_loop.TurnJournalLost(error) -> without_journal(send, turn, error)
+    // The turn stays open in the hub. No port of ours asks for these ends yet.
+    agent_loop.TurnPaused | agent_loop.TurnWaitingForHuman -> Unconfirmed
+  }
+}
+
+fn answer(
+  send: Send,
+  turn: Turn,
+  assignment: Assignment,
+  entries: List(TurnEntry),
+  text: String,
+) -> End {
+  case assignment.answer(entries, text) {
+    Error(code) -> give_up(send, turn, code)
+    Ok(answer) ->
+      case hub_client.finish(send, turn, answer) {
+        Ok(Nil) -> Answered
+        // The hub refused the end, so the turn would stay open.
+        Error(error) ->
+          ended_without(error, fn() { give_up(send, turn, "answer_refused") })
+      }
+  }
+}
+
+/// Without a record nothing more may be done. The next engine continues from
+/// what was stored, unless the hub refuses the record itself.
+fn without_journal(send: Send, turn: Turn, error: PortError) -> End {
+  ended_without(error, fn() { give_up(send, turn, "journal_refused") })
+}
+
+fn give_up(send: Send, turn: Turn, code: String) -> End {
+  case hub_client.fail(send, turn, code) {
+    Ok(Nil) -> Failed(code)
+    Error(error) -> ended_without(error, fn() { Unconfirmed })
+  }
+}
+
+/// The end of a turn whose report did not succeed.
+fn ended_without(error: PortError, otherwise refused: fn() -> End) -> End {
+  case agent_loop.denied_code(error) {
+    Error(Nil) -> Unconfirmed
+    Ok("claim_lost") -> ClaimLost
+    Ok("turn_stopped") -> Stopped
+    Ok(_) -> refused()
+  }
+}

@@ -1,0 +1,94 @@
+//// Answers that several routes share.
+
+import gleam/bit_array
+import gleam/bool
+import gleam/crypto
+import gleam/http/request
+import gleam/json
+import gleam/result
+import mcp_hub
+import sessions
+import wisp.{type Request, type Response}
+
+pub fn ok(fields: List(#(String, json.Json)), status: Int) -> Response {
+  json.object(fields)
+  |> json.to_string
+  |> wisp.json_response(status)
+}
+
+pub fn problem(code: String, status: Int) -> Response {
+  ok([#("error", json.string(code))], status)
+}
+
+/// The caller sees only a code; the detail goes to the log.
+pub fn defect(detail: String) -> Response {
+  wisp.log_error(detail)
+  problem("internal", 500)
+}
+
+pub fn bearer(request: Request) -> Result(String, Nil) {
+  case request.get_header(request, "authorization") {
+    Ok("Bearer " <> token) -> Ok(token)
+    _ -> Error(Nil)
+  }
+}
+
+pub fn require_token(
+  request: Request,
+  token: String,
+  next: fn() -> Response,
+) -> Response {
+  let given = bearer(request) |> result.unwrap("")
+  let matches =
+    crypto.secure_compare(
+      bit_array.from_string(given),
+      bit_array.from_string(token),
+    )
+  use <- bool.lazy_guard(!matches, fn() { problem("unauthorized", 401) })
+  next()
+}
+
+pub fn refuse(refusal: sessions.Refusal) -> Response {
+  case refusal {
+    sessions.InvalidSessionId -> problem("invalid_session_id", 422)
+    sessions.InvalidRequestKey | sessions.InvalidClaimKey ->
+      problem("invalid_idempotency_key", 422)
+    sessions.EmptyText -> problem("empty_text", 422)
+    sessions.EmptyAnswer -> problem("empty_answer", 422)
+    sessions.InvalidCode -> problem("invalid_code", 422)
+    sessions.NullCharacter -> problem("null_character", 422)
+    sessions.TextTooLong(..) -> problem("text_too_long", 422)
+    sessions.RequestKeyReused -> problem("idempotency_key_reused", 409)
+    sessions.TryAgain -> problem("try_again", 503)
+    sessions.StoreDefect(detail:) -> defect("sessions: " <> detail)
+    sessions.UnknownSession -> problem("unknown_session", 404)
+    sessions.TurnFinished | sessions.ClaimFinished ->
+      problem("turn_finished", 409)
+    sessions.ClaimLost -> problem("claim_lost", 409)
+    sessions.TurnStopped -> problem("turn_stopped", 409)
+    sessions.StopNotRequested -> problem("stop_not_requested", 409)
+    sessions.InvalidTurnId -> problem("invalid_turn_id", 422)
+    sessions.UnknownTurn -> problem("unknown_turn", 404)
+    // The hub makes these values itself, so a refusal of them is its defect.
+    sessions.InvalidSequence
+    | sessions.InvalidClaimNumber
+    | sessions.InvalidLease
+    | sessions.TurnIdReused
+    | sessions.UnknownMessage
+    | sessions.NotClaimed -> problem("turn_refused", 409)
+  }
+}
+
+pub fn refused_document(refusal: mcp_hub.Refusal) -> Response {
+  case refusal {
+    mcp_hub.ToolDenied -> problem("tool_denied", 403)
+    mcp_hub.UnknownDocument -> problem("unknown_document", 404)
+    mcp_hub.InvalidCitation(..) -> problem("invalid_citation", 422)
+    mcp_hub.TryAgain -> problem("try_again", 503)
+    mcp_hub.Failed(detail:) -> defect("documents: " <> detail)
+    mcp_hub.InvalidTurnId
+    | mcp_hub.InvalidName
+    | mcp_hub.InvalidReport
+    | mcp_hub.NameTaken -> defect("documents: unexpected refusal")
+  }
+}

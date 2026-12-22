@@ -1,0 +1,119 @@
+//// The only place in the launcher that reads the environment.
+
+import envoy
+import gleam/int
+import gleam/option.{type Option}
+import gleam/result
+import gleam/string
+import sandbox
+
+pub type Config {
+  Config(
+    /// Bearer token of the hub. The keys of single sandboxes come from it.
+    token: String,
+    driver: Driver,
+    image: String,
+    memory_mb: Int,
+    cpus: Int,
+    bind: String,
+    port: Int,
+  )
+}
+
+/// What runs the sandboxes.
+pub type Driver {
+  OpenShell(
+    host: String,
+    port: Int,
+    /// Directory with `ca.crt`, `tls.crt` and `tls.key`.
+    certificates: String,
+  )
+  Kubernetes(
+    host: String,
+    port: Int,
+    /// Directory with `ca.crt` and `token` of the service account.
+    account: String,
+    namespace: String,
+    disk_gb: Int,
+    placement: sandbox.Placement,
+    storage_class: Option(String),
+  )
+}
+
+pub type ConfigError {
+  Missing(name: String)
+  Invalid(name: String)
+}
+
+const token_minimum = 32
+
+/// Where Kubernetes puts the token of a pod.
+const account = "/var/run/secrets/kubernetes.io/serviceaccount"
+
+pub fn load() -> Result(Config, ConfigError) {
+  read(envoy.get)
+}
+
+pub fn read(
+  get: fn(String) -> Result(String, Nil),
+) -> Result(Config, ConfigError) {
+  let required = fn(name) { get(name) |> result.replace_error(Missing(name)) }
+  let number = fn(name, default) {
+    case get(name) |> result.unwrap(int.to_string(default)) |> int.parse {
+      Ok(number) if number > 0 -> Ok(number)
+      _ -> Error(Invalid(name))
+    }
+  }
+  use token <- result.try(required("LAUNCHER_TOKEN"))
+  use token <- result.try(case string.length(token) >= token_minimum {
+    True -> Ok(token)
+    False -> Error(Invalid("LAUNCHER_TOKEN"))
+  })
+  let openshell = fn() {
+    use host <- result.try(required("OPENSHELL_HOST"))
+    use port <- result.try(number("OPENSHELL_PORT", 8080))
+    use certificates <- result.map(required("OPENSHELL_CERTIFICATES"))
+    OpenShell(host:, port:, certificates:)
+  }
+  let kubernetes = fn() {
+    use host <- result.try(required("KUBERNETES_SERVICE_HOST"))
+    use port <- result.try(number("KUBERNETES_SERVICE_PORT", 443))
+    use namespace <- result.try(required("SANDBOX_NAMESPACE"))
+    use placement <- result.try(case get("SANDBOX_PLACEMENT") {
+      Error(_) -> Ok(sandbox.default_placement())
+      Ok(text) ->
+        sandbox.placement(text)
+        |> result.replace_error(Invalid("SANDBOX_PLACEMENT"))
+    })
+    use disk_gb <- result.map(number("SANDBOX_DISK_GB", 2))
+    let account = get("KUBERNETES_ACCOUNT") |> result.unwrap(account)
+    let storage_class = get("SANDBOX_STORAGE_CLASS") |> option.from_result
+    Kubernetes(
+      host:,
+      port:,
+      account:,
+      namespace:,
+      disk_gb:,
+      placement:,
+      storage_class:,
+    )
+  }
+  use driver <- result.try(case get("SANDBOX_DRIVER") {
+    Error(Nil) | Ok("openshell") -> openshell()
+    Ok("kubernetes") -> kubernetes()
+    Ok(_) -> Error(Invalid("SANDBOX_DRIVER"))
+  })
+  use image <- result.try(required("SANDBOX_IMAGE"))
+  use memory_mb <- result.try(number("SANDBOX_MEMORY_MB", 1024))
+  use cpus <- result.try(number("SANDBOX_CPUS", 1))
+  use port <- result.map(number("PORT", 4100))
+  let bind = get("BIND") |> result.unwrap("127.0.0.1")
+  Config(token:, driver:, image:, memory_mb:, cpus:, bind:, port:)
+}
+
+pub fn describe(error: ConfigError) -> String {
+  case error {
+    Missing(name:) -> name <> " is not set"
+    Invalid(name:) -> name <> " has an invalid value"
+  }
+}

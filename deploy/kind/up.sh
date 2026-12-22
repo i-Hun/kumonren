@@ -1,0 +1,79 @@
+#!/bin/sh
+# Starts Kumoren in a throwaway Kubernetes cluster on this computer.
+# Needs Docker, kind, kubectl and Helm. Run it again to install your changes.
+set -eu
+cd "$(dirname "$0")/../.."
+node="kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0"
+tag="$(date +%s)"
+secret() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
+kube() { kubectl --context kind-kumoren --namespace kumoren "$@"; }
+
+kind get clusters 2>/dev/null | grep -qx kumoren ||
+  kind create cluster --name kumoren --image "$node" --config deploy/kind/cluster.yaml --wait 120s
+for app in hub engine launcher; do
+  docker build -f deploy/app.Dockerfile --build-arg "APP=$app" -t "kumoren-$app:$tag" .
+done
+docker build -f deploy/migrate.Dockerfile -t "kumoren-migrate:$tag" .
+docker build -f deploy/sandbox.Dockerfile -t "kumoren-sandbox:$tag" .
+for part in hub engine launcher migrate sandbox; do
+  kind load docker-image --name kumoren "kumoren-$part:$tag"
+done
+
+if ! kube get secret kumoren >/dev/null 2>&1; then
+  password="$(secret)"
+  kube apply -f - <<END
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kumoren
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: postgres
+stringData:
+  POSTGRES_PASSWORD: $password
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: kumoren
+stringData:
+  DATABASE_URL: postgres://kumoren:$password@postgres:5432/kumoren
+  KUMOREN_TOKEN: $(secret)
+  KUMOREN_ENGINE_TOKEN: $(secret)
+  KUMOREN_TURN_KEY: $(secret)
+  LAUNCHER_TOKEN: $(secret)
+  KUMOREN_MODEL_URL: "http://provider:8080/v1"
+  KUMOREN_MODEL_KEY: $(secret)
+  KUMOREN_MODEL_TIMEOUT_SECONDS: "30"
+  KUMOREN_MODEL: "synthetic-model"
+  KUMOREN_PRICE_VERSION: "synthetic-1"
+  KUMOREN_INPUT_PRICE: "1000000"
+  KUMOREN_OUTPUT_PRICE: "1000000"
+  KUMOREN_MAX_OUTPUT_TOKENS: "1000"
+  KUMOREN_CONTEXT_TOKENS: "32000"
+  KUMOREN_BUDGET_MICRO: "1000000"
+  KUMOREN_TURN_LIMIT_MICRO: "100000"
+  KUMOREN_TURN_REQUEST_LIMIT: "12"
+END
+else
+  kube patch secret kumoren --type=merge -p '{"stringData":{"KUMOREN_MODEL_URL":"http://provider:8080/v1","KUMOREN_CONTEXT_TOKENS":"32000","KUMOREN_TURN_REQUEST_LIMIT":"12"}}'
+fi
+kube apply -f deploy/kind/provider.yaml
+kube apply -f deploy/kind/postgres.yaml
+kube rollout status deployment/provider --timeout 180s
+kube rollout status deployment/postgres --timeout 180s
+# Here the operator is also the cluster administrator. Keep the two installs separate.
+helm template kumoren deploy/admission --namespace kumoren --kube-version 1.35.8 \
+  -f deploy/helm/kumoren/values.yaml --set "images.sandbox=kumoren-sandbox:$tag" |
+  kube apply -f -
+helm upgrade --install kumoren deploy/helm/kumoren \
+  --kube-context kind-kumoren --namespace kumoren --wait --timeout 2m \
+  --set "images.hub=kumoren-hub:$tag" --set "images.migrate=kumoren-migrate:$tag" \
+  --set "images.engine=kumoren-engine:$tag" \
+  --set launcher.enabled=true --set "images.launcher=kumoren-launcher:$tag" \
+  --set "images.sandbox=kumoren-sandbox:$tag"
+echo "Kumoren runs in kind. Check it: deploy/kind/smoke.sh. Remove it: kind delete cluster --name kumoren"

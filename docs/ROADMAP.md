@@ -1,15 +1,16 @@
 # Roadmap
 
-A stage ends when its acceptance runs in CI or was shown to the owner. Only the current stage is described in detail.
+A stage ends when its acceptance runs in CI or was shown to the owner. Only the current stage is described in detail. A stage closes with a clean-up of unused decisions; where we must be ahead of others and how it is tested is in [ADR-0047](adr/0047-where-we-must-be-better.md).
 
 ## 1. Skeleton (current)
 
 - [x] One repository, code rules in CI, short documents
 - [x] Sample slice: a message is stored exactly once
 - [x] Hub in Compose on plain Docker
-- [ ] Check of `pog` under failure (done) and a decision on the job queue ([ADR-0043](adr/0043-job-queue-in-postgres.md))
-- [ ] Engine as a second container; a model answer through a port
-- [ ] Helm chart and the same smoke test in `kind`
+- [ ] Check of `pog` under failure and a decision on the job queue ([ADR-0044](adr/0044-gleam-core-elixir-packages.md))
+- [x] Engine as a second container; a model answer through a port
+- [x] Comparison of two reports from end to end: a [scenario](../test/scenarios/compare_reports/run.py) in CI and an [accepted run](acceptance/0.1.0/README.md) on a real model
+- [x] Helm chart of the hub and the engine and the same smoke test in `kind`
 
 **Acceptance:** one command starts the hub and the engine on Docker and in `kind`. A message gets a model answer. Killing the engine in the middle gives one answer and one recorded cost.
 

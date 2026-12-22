@@ -1,0 +1,120 @@
+//// Runs every sandbox as a pod with a claim of its own, in one namespace.
+
+import gleam/bit_array
+import gleam/erlang/process
+import gleam/json.{type Json}
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import sandbox/domain.{type Command, type Name, type Output, type State}
+import sandbox/kubernetes/api.{type Answer, type Api, type Failure}
+import sandbox/kubernetes/manifest.{type Settings}
+import sandbox/kubernetes/status.{Claim}
+import sandbox/ports.{type Driver, type DriverError, Driver}
+
+const pods = "pods"
+
+const claims = "persistentvolumeclaims"
+
+/// Added to the time of a command, for the way there and back.
+const spare_ms = 30_000
+
+/// The last line of the script, with space to spare. The script never makes
+/// the output itself longer than its limit.
+const spare_bytes = 1000
+
+pub fn driver(api: Api, settings: Settings) -> Driver {
+  let start = fn(name) { create(api, pods, manifest.pod(settings, name)) }
+  let stop = fn(name) { delete(api, pods, name) }
+  Driver(
+    state: state(api, _),
+    // The claim first, so a pod without one has lost its disk.
+    create: fn(name) {
+      use _ <- result.try(create(api, claims, manifest.claim(settings, name)))
+      start(name)
+    },
+    start:,
+    stop:,
+    // Kubernetes keeps the claim until its pod is gone.
+    remove: fn(name) {
+      use _ <- result.try(stop(name))
+      delete(api, claims, name)
+    },
+    run: fn(name, command) { run(api, name, command) },
+    wait: fn() { process.sleep(250) },
+  )
+}
+
+/// The pod first: `create` makes the claim before it, so a pod that is seen
+/// already has its claim.
+fn state(api: Api, name: Name) -> Result(State, DriverError) {
+  use pod <- result.try(find(api, pods, name, status.read_pod))
+  use claim <- result.map(find(api, claims, name, status.read_claim))
+  status.state(pod, claim)
+}
+
+fn run(api: Api, name: Name, command: Command) -> Result(Output, DriverError) {
+  use pod <- result.try(find(api, pods, name, status.read_pod))
+  use printed <- result.try(
+    case status.state(pod, Some(Claim(deleting: False))) {
+      domain.Running ->
+        api.exec(
+          api,
+          manifest.object_name(name),
+          command,
+          limit_ms: domain.seconds(command) * 1000 + spare_ms,
+          limit_bytes: domain.output_limit + spare_bytes,
+        )
+        |> result.map_error(status.command_failure)
+      _ -> Error(ports.NotRunning)
+    },
+  )
+  bit_array.to_string(printed)
+  |> result.try(domain.read_output)
+  |> result.replace_error(status.command_failure(api.Lost))
+}
+
+fn find(
+  api: Api,
+  kind: String,
+  name: Name,
+  read: fn(String) -> Result(a, Nil),
+) -> Result(Option(a), DriverError) {
+  let answer = api.get(api, path(kind, name))
+  use answer <- result.try(expect(answer, [200, 404]))
+  case answer.status {
+    404 -> Ok(None)
+    _ ->
+      read(answer.body)
+      |> result.map(Some)
+      |> result.replace_error(ports.Refused("Kubernetes: unreadable " <> kind))
+  }
+}
+
+/// A 409 means that another caller was faster.
+fn create(api: Api, kind: String, object: Json) -> Result(Nil, DriverError) {
+  api.create(api, kind, object)
+  |> expect([200, 201, 202, 409])
+  |> result.replace(Nil)
+}
+
+fn delete(api: Api, kind: String, name: Name) -> Result(Nil, DriverError) {
+  api.delete(api, path(kind, name))
+  |> expect([200, 202, 404])
+  |> result.replace(Nil)
+}
+
+fn path(kind: String, name: Name) -> String {
+  kind <> "/" <> manifest.object_name(name)
+}
+
+fn expect(
+  answer: Result(Answer, Failure),
+  statuses: List(Int),
+) -> Result(Answer, DriverError) {
+  use answer <- result.try(answer |> result.map_error(status.failure))
+  case list.contains(statuses, answer.status) {
+    True -> Ok(answer)
+    False -> Error(status.refusal(answer))
+  }
+}

@@ -1,0 +1,275 @@
+//// The lease of a claim on a real PostgreSQL. A lease runs out here as it does
+//// in life: it lasts one second and the test waits.
+
+import gleam/erlang/process
+import gleam/list
+import gleam/option.{Some}
+import gleam/result
+import pog
+import sessions
+import sessions/lock_holder/sql as lock_holder
+import sessions/support
+import storage
+
+const second = 1
+
+const minute = 60
+
+fn wait_for_the_end_of_a_short_lease() -> Nil {
+  process.sleep(1100)
+}
+
+/// A new turn, alone in the queue and not claimed yet.
+fn waiting_turn(
+  turns: sessions.TurnStore,
+  messages: sessions.MessageStore,
+  session_id: String,
+) -> String {
+  support.drain(turns, 1)
+  let sequence = support.message(messages, session_id, "the question")
+  support.open_turn(turns, session_id, sequence)
+}
+
+fn claim(
+  turns: sessions.TurnStore,
+  key: String,
+  lease_seconds: Int,
+) -> Result(#(String, Int), Nil) {
+  case sessions.claim_turn(turns, claim_key: key, lease_seconds:) {
+    Ok(sessions.Claimed(turn_id:, claim_number:, ..)) ->
+      Ok(#(turn_id, claim_number))
+    Ok(sessions.NothingToClaim) -> Error(Nil)
+    Error(refusal) -> panic as { "claim refused: " <> describe(refusal) }
+  }
+}
+
+fn describe(refusal: sessions.Refusal) -> String {
+  case refusal {
+    sessions.StoreDefect(detail:) -> detail
+    sessions.TryAgain -> "try again"
+    _ -> "a rule"
+  }
+}
+
+fn complete(turns: sessions.TurnStore, turn_id: String, claim_number: Int) {
+  sessions.complete_turn(
+    turns,
+    turn_id:,
+    claim_number:,
+    answer: "the answer",
+    private_draft: "",
+  )
+}
+
+fn fail(turns: sessions.TurnStore, turn_id: String, claim_number: Int) {
+  sessions.fail_turn(turns, turn_id:, claim_number:, code: "engine_crashed")
+}
+
+fn renew(
+  turns: sessions.TurnStore,
+  turn_id: String,
+  claim_number: Int,
+  lease_seconds: Int,
+) {
+  sessions.renew_claim(turns, turn_id:, claim_number:, lease_seconds:)
+}
+
+pub fn an_expired_turn_goes_to_another_engine_test() {
+  use turns, messages, db <- support.with_turns
+  let session_id = support.fresh("session")
+  let turn_id = waiting_turn(turns, messages, session_id)
+  assert claim(turns, support.fresh("old"), second) == Ok(#(turn_id, 1))
+  wait_for_the_end_of_a_short_lease()
+  assert claim(turns, support.fresh("new"), minute) == Ok(#(turn_id, 2))
+
+  assert complete(turns, turn_id, 1) == Error(sessions.ClaimLost)
+  assert fail(turns, turn_id, 1) == Error(sessions.ClaimLost)
+  assert renew(turns, turn_id, 1, minute) == Error(sessions.ClaimLost)
+
+  assert complete(turns, turn_id, 2) == Ok(sessions.Completed)
+  assert complete(turns, turn_id, 1) == Error(sessions.ClaimLost)
+  let assert Ok([entry]) = sessions.read_session(turns, session_id:)
+  assert entry.turn
+    == Some(sessions.Turn(
+      turn_id,
+      sessions.Done(answer: "the answer", private_draft: ""),
+    ))
+  let events = support.events(db, turn_id)
+  assert support.kinds(events)
+    == ["turn.opened", "turn.claimed", "turn.claimed", "turn.done"]
+  assert list.filter_map(events, support.number_fact(_, "claim_number"))
+    == [1, 2]
+}
+
+pub fn an_expired_lease_is_lost_before_anyone_takes_it_test() {
+  use turns, messages, db <- support.with_turns
+  let turn_id = waiting_turn(turns, messages, support.fresh("session"))
+  assert claim(turns, support.fresh("engine"), second) == Ok(#(turn_id, 1))
+  wait_for_the_end_of_a_short_lease()
+  assert complete(turns, turn_id, 1) == Error(sessions.ClaimLost)
+  assert fail(turns, turn_id, 1) == Error(sessions.ClaimLost)
+  assert renew(turns, turn_id, 1, minute) == Error(sessions.ClaimLost)
+  assert support.kinds(support.events(db, turn_id))
+    == ["turn.opened", "turn.claimed"]
+}
+
+/// The request arrives in time and waits for the row lock until the lease is
+/// over, so only a clock read under the lock refuses it.
+pub fn a_lease_that_ends_during_the_wait_for_the_lock_is_lost_test() {
+  use turns, messages, db <- support.with_turns
+  let turn_id = waiting_turn(turns, messages, support.fresh("session"))
+  assert claim(turns, support.fresh("engine"), second) == Ok(#(turn_id, 1))
+  let locked = process.new_subject()
+  process.spawn(fn() {
+    storage.transaction(db, on_failure: fn(_) { Nil }, run: fn(tx) {
+      let assert Ok(_) = lock_holder.hold_turn(tx, turn_id)
+      process.send(locked, Nil)
+      wait_for_the_end_of_a_short_lease()
+      Ok(Nil)
+    })
+  })
+  let assert Ok(Nil) = process.receive(locked, within: 900)
+  assert complete(turns, turn_id, 1) == Error(sessions.ClaimLost)
+}
+
+pub fn one_of_many_engines_takes_an_expired_turn_test() {
+  use turns, messages, _ <- support.with_turns
+  let turn_id = waiting_turn(turns, messages, support.fresh("session"))
+  assert claim(turns, support.fresh("old"), second) == Ok(#(turn_id, 1))
+  wait_for_the_end_of_a_short_lease()
+  let results =
+    support.ids("engine", 20)
+    |> list.map(fn(key) { fn() { claim(turns, key, minute) } })
+    |> support.at_once
+  assert list.count(results, fn(result) { result == Ok(#(turn_id, 2)) }) == 1
+  assert list.count(results, fn(result) { result == Error(Nil) }) == 19
+}
+
+pub fn a_renewed_lease_outlives_the_first_limit_test() {
+  use turns, messages, db <- support.with_turns
+  let turn_id = waiting_turn(turns, messages, support.fresh("session"))
+  assert claim(turns, support.fresh("engine"), second) == Ok(#(turn_id, 1))
+  assert renew(turns, turn_id, 1, minute) == Ok(Nil)
+  // A shorter renewal does not bring the end closer.
+  assert renew(turns, turn_id, 1, second) == Ok(Nil)
+  wait_for_the_end_of_a_short_lease()
+  assert claim(turns, support.fresh("other"), minute) == Error(Nil)
+  assert complete(turns, turn_id, 1) == Ok(sessions.Completed)
+  assert support.kinds(support.events(db, turn_id))
+    == ["turn.opened", "turn.claimed", "turn.done"]
+}
+
+pub fn renew_refusals_test() {
+  use turns, messages, _ <- support.with_turns
+  let turn_id = waiting_turn(turns, messages, support.fresh("session"))
+  assert renew(turns, support.fresh("turn"), 1, minute)
+    == Error(sessions.UnknownTurn)
+  assert renew(turns, turn_id, 1, minute) == Error(sessions.NotClaimed)
+  assert claim(turns, support.fresh("engine"), minute) == Ok(#(turn_id, 1))
+  assert renew(turns, turn_id, 2, minute) == Error(sessions.ClaimLost)
+  assert complete(turns, turn_id, 1) == Ok(sessions.Completed)
+  assert renew(turns, turn_id, 1, minute) == Error(sessions.TurnFinished)
+}
+
+pub fn a_live_turn_is_not_given_away_test() {
+  use turns, messages, db <- support.with_turns
+  let turn_id = waiting_turn(turns, messages, support.fresh("session"))
+  let key = support.fresh("engine")
+  assert claim(turns, key, second) == Ok(#(turn_id, 1))
+  assert claim(turns, support.fresh("other"), minute) == Error(Nil)
+  // A repeat gets the same claim and writes nothing, not even a longer lease.
+  assert claim(turns, key, minute) == Ok(#(turn_id, 1))
+  assert support.kinds(support.events(db, turn_id))
+    == ["turn.opened", "turn.claimed"]
+  wait_for_the_end_of_a_short_lease()
+  // The same key after the end is a new claim.
+  assert claim(turns, key, minute) == Ok(#(turn_id, 2))
+  assert complete(turns, turn_id, 1) == Error(sessions.ClaimLost)
+  assert support.kinds(support.events(db, turn_id))
+    == ["turn.opened", "turn.claimed", "turn.claimed"]
+  assert complete(turns, turn_id, 2) == Ok(sessions.Completed)
+}
+
+type Race {
+  Claim(Result(#(String, Int), Nil))
+  Answer(Result(sessions.Completed, sessions.Refusal))
+}
+
+/// The old owner answers at the very end of its lease, while others already ask
+/// for the turn.
+pub fn takeover_and_the_old_answer_never_both_win_test() {
+  use turns, messages, _ <- support.with_turns
+  use offset_ms <- list.each([980, 990, 995, 1000, 1005, 1010])
+  let turn_id = waiting_turn(turns, messages, support.fresh("session"))
+  assert claim(turns, support.fresh("old"), second) == Ok(#(turn_id, 1))
+  process.sleep(offset_ms)
+  let takeover = fn(key) { fn() { Claim(claim(turns, key, minute)) } }
+  let results =
+    support.at_once([
+      fn() { Answer(complete(turns, turn_id, 1)) },
+      ..list.map(support.ids("new", 4), takeover)
+    ])
+  let answered = list.contains(results, Answer(Ok(sessions.Completed)))
+  let refused = list.contains(results, Answer(Error(sessions.ClaimLost)))
+  let taken =
+    list.count(results, fn(result) { result == Claim(Ok(#(turn_id, 2))) })
+  case answered {
+    True -> {
+      assert taken == 0
+      assert claim(turns, support.fresh("late"), minute) == Error(Nil)
+    }
+    False -> {
+      assert refused
+      // Every engine may have asked just before the end of the lease.
+      let late = case taken {
+        0 -> {
+          wait_for_the_end_of_a_short_lease()
+          claim(turns, support.fresh("late"), minute)
+        }
+        _ -> Error(Nil)
+      }
+      assert taken == 1 || late == Ok(#(turn_id, 2))
+      assert complete(turns, turn_id, 2) == Ok(sessions.Completed)
+    }
+  }
+}
+
+fn hold(db: pog.Connection, turn_id: String, claim_number: Int, during) {
+  storage.transaction(db, on_failure: fn(_) { sessions.TryAgain }, run: fn(tx) {
+    use _ <- result.try(sessions.hold_claim(
+      tx,
+      turn_id:,
+      claim_number:,
+      lease_seconds: minute,
+    ))
+    Ok(during())
+  })
+}
+
+pub fn a_held_claim_extends_the_lease_and_a_lost_one_is_refused_test() {
+  use turns, messages, db <- support.with_turns
+  let turn_id = waiting_turn(turns, messages, support.fresh("session"))
+  assert claim(turns, support.fresh("old"), second) == Ok(#(turn_id, 1))
+  assert hold(db, turn_id, 1, fn() { Nil }) == Ok(Nil)
+  wait_for_the_end_of_a_short_lease()
+  assert renew(turns, turn_id, 1, second) == Ok(Nil)
+  assert hold(db, turn_id, 2, fn() { Nil }) == Error(sessions.ClaimLost)
+
+  assert fail(turns, turn_id, 1) == Ok(sessions.TurnFailed)
+  assert hold(db, turn_id, 1, fn() { Nil }) == Error(sessions.TurnFinished)
+}
+
+/// What the caller writes belongs to the claim: nobody ends the turn between
+/// the check and the end of the transaction.
+pub fn the_turn_stays_locked_until_the_transaction_ends_test() {
+  use turns, messages, db <- support.with_turns
+  let turn_id = waiting_turn(turns, messages, support.fresh("session"))
+  assert claim(turns, support.fresh("engine"), minute) == Ok(#(turn_id, 1))
+  let ended = process.new_subject()
+  let during = fn() {
+    process.spawn(fn() { process.send(ended, fail(turns, turn_id, 1)) })
+    process.receive(ended, within: 300)
+  }
+  assert hold(db, turn_id, 1, during) == Ok(Error(Nil))
+  assert process.receive(ended, within: 5000) == Ok(Ok(sessions.TurnFailed))
+}

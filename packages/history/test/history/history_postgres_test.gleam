@@ -1,0 +1,310 @@
+//// The module through its public file on a real PostgreSQL. `DATABASE_URL`
+//// must point at a disposable database with every migration applied; without
+//// it the tests fail.
+
+import envoy
+import gleam/erlang/process.{type Subject}
+import gleam/int
+import gleam/list
+import gleam/option.{None}
+import gleam/string
+import history.{
+  type HistoryStore, Added, AlreadyThere, CallHeld, CallStarted, Compacted,
+  ModelReply, Ready, Recorded, ResultRemoved, ResultRetold, ResultShortened,
+  Said, Summarize, Summarized, System, ToolCall, ToolResult, User,
+}
+import history/sql
+import pog
+import storage
+
+fn with_store(run: fn(HistoryStore, pog.Connection) -> Nil) -> Nil {
+  let assert Ok(url) = envoy.get("DATABASE_URL")
+  let assert Ok(config) = storage.pool(process.new_name("test_pool"), url, 10)
+  let assert Ok(started) = pog.start(config)
+  run(history.postgres(started.data), started.data)
+  // Without this every test keeps its connections until the module ends.
+  process.send_exit(started.pid)
+}
+
+fn fresh_turn() -> String {
+  "turn-" <> int.to_string(int.random(1_000_000_000))
+}
+
+/// Records the events with their positions as keys. Returns nothing: a refusal
+/// fails the test.
+fn record_all(
+  store: HistoryStore,
+  turn_id: String,
+  events: List(history.Event),
+) -> Nil {
+  list.index_map(events, fn(event, index) {
+    let request_key = "event-" <> int.to_string(index + 1)
+    assert history.record_event(store, turn_id:, request_key:, event:)
+      == Ok(Added(index + 1))
+  })
+  Nil
+}
+
+fn at_once(jobs: List(fn() -> result)) -> List(result) {
+  let inbox: Subject(result) = process.new_subject()
+  list.each(jobs, fn(job) { process.spawn(fn() { process.send(inbox, job()) }) })
+  list.map(jobs, fn(_) {
+    let assert Ok(result) = process.receive(inbox, within: 10_000)
+    result
+  })
+}
+
+fn call(id: String) -> history.Event {
+  Said(ModelReply("I read \"it\"", [ToolCall(id, "atlas.read", "{\"a\": 1}")]))
+}
+
+pub fn every_kind_of_event_is_read_back_unchanged_test() {
+  use store, _ <- with_store
+  let turn_id = fresh_turn()
+  let events = [
+    Said(System("rules")),
+    Said(User("задача 😀")),
+    call("a"),
+    Said(ToolResult("a", "null \u{0000} character\r\n\t\\")),
+    call("a"),
+    Said(ToolResult("a", "second")),
+    call("a"),
+    Compacted(ResultShortened(6, 2)),
+    Compacted(ResultRetold(6, "told")),
+    Compacted(ResultRemoved(6)),
+    Compacted(Summarized(4, "summary")),
+    Said(ToolResult("a", "")),
+    Said(ModelReply("", [])),
+  ]
+  record_all(store, turn_id, events)
+  assert history.read_history(store, turn_id:)
+    == Ok(
+      list.index_map(events, fn(event, index) { Recorded(index + 1, event) }),
+    )
+}
+
+pub fn a_repeat_writes_nothing_test() {
+  use store, _ <- with_store
+  let turn_id = fresh_turn()
+  let record = fn(request_key, event) {
+    history.record_event(store, turn_id:, request_key:, event:)
+  }
+  assert record("a", Said(User("task"))) == Ok(Added(1))
+  assert record("b", call("x")) == Ok(Added(2))
+  assert record("c", Said(ToolResult("x", "X"))) == Ok(Added(3))
+  // The call has its result, but the same request is not a second result.
+  assert record("c", Said(ToolResult("x", "X"))) == Ok(AlreadyThere(3))
+  assert record("b", call("x")) == Ok(AlreadyThere(2))
+  assert record("c", Said(ToolResult("x", "Y")))
+    == Error(history.RequestKeyReused)
+  let assert Ok(events) = history.read_history(store, turn_id:)
+  assert list.length(events) == 3
+}
+
+pub fn a_refused_event_leaves_no_trace_test() {
+  use store, _ <- with_store
+  let turn_id = fresh_turn()
+  let record = fn(request_key, event) {
+    history.record_event(store, turn_id:, request_key:, event:)
+  }
+  assert record("a", Said(ToolResult("x", ""))) == Error(history.UnknownCall)
+  assert history.read_history(store, turn_id:) == Ok([])
+  record_all(store, turn_id, [Said(User("task")), call("x")])
+  assert record("b", Said(User("more"))) == Error(history.CallsOpen)
+  assert record("c", Compacted(Summarized(2, "s"))) == Error(history.UnsafeCut)
+  assert record("d", Compacted(ResultRemoved(2)))
+    == Error(history.UnknownResult)
+  assert record("e", Said(ToolResult("x", ""))) == Ok(Added(3))
+}
+
+pub fn equal_requests_at_once_store_one_event_test() {
+  use store, _ <- with_store
+  let turn_id = fresh_turn()
+  let job = fn() {
+    history.record_event(
+      store,
+      turn_id:,
+      request_key: "same",
+      event: Said(User("task")),
+    )
+  }
+  let results = at_once(list.repeat(job, 20))
+  assert list.count(results, fn(result) { result == Ok(Added(1)) }) == 1
+  assert list.count(results, fn(result) { result == Ok(AlreadyThere(1)) }) == 19
+}
+
+pub fn different_results_at_once_give_the_call_one_result_test() {
+  use store, _ <- with_store
+  let turn_id = fresh_turn()
+  record_all(store, turn_id, [Said(User("task")), call("x")])
+  let jobs =
+    list.repeat(Nil, 10)
+    |> list.index_map(fn(_, index) {
+      fn() {
+        history.record_event(
+          store,
+          turn_id:,
+          request_key: "result-" <> int.to_string(index),
+          event: Said(ToolResult("x", int.to_string(index))),
+        )
+      }
+    })
+  let results = at_once(jobs)
+  assert list.count(results, fn(result) { result == Ok(Added(3)) }) == 1
+  assert list.count(results, fn(result) { result == Error(history.UnknownCall) })
+    == 9
+}
+
+/// The whole cycle: too long, summarised, restored by a store that knows
+/// nothing but the database, and the full history as it was.
+pub fn the_copy_shrinks_and_the_history_stays_test() {
+  use store, db <- with_store
+  let turn_id = fresh_turn()
+  let content = string.repeat("0123456789", 60)
+  let step = [call("a"), Said(ToolResult("a", content))]
+  let events = [Said(User("task")), ..list.flatten(list.repeat(step, 5))]
+  record_all(store, turn_id, events)
+  let prepare = fn(store) {
+    history.prepare_context(
+      store,
+      turn_id:,
+      input_tokens: 1500,
+      result_bytes: 300,
+    )
+  }
+  let assert Ok(before) = history.read_history(store, turn_id:)
+  // One summary at a time: each round pays for what fits into its request.
+  let _ = summarize_rounds(store, turn_id, prepare, 1)
+  let restored = history.postgres(db)
+  let assert Ok(Ready(messages: [User("task"), User(summary), ..rest], tokens:)) =
+    prepare(restored)
+  assert summary == "Summary of the earlier work:\nread four times"
+  assert tokens <= 1500
+  let assert Ok(ToolResult("a", short)) = list.last(rest)
+  assert string.length(short) < string.length(content)
+  assert history.read_result(
+      restored,
+      turn_id:,
+      result: 11,
+      offset: 0,
+      bytes: 10_000,
+    )
+    == Ok(history.Part(content:, next: None, total_bytes: 600))
+  let assert Ok(after) = history.read_history(restored, turn_id:)
+  assert list.take(after, 11) == before
+}
+
+/// Plans, records the summary the planner asked for, and plans again: the
+/// copy shrinks by one summary round each time.
+fn summarize_rounds(
+  store: HistoryStore,
+  turn_id: String,
+  prepare: fn(HistoryStore) -> Result(history.Context, history.Refusal),
+  round: Int,
+) -> #(List(history.Message), Int) {
+  assert round < 10
+  case prepare(store) {
+    Ok(Ready(messages:, tokens:)) -> #(messages, tokens)
+    Ok(Summarize(through:, source:, ..)) -> {
+      assert source != []
+      let assert Ok(Added(_)) =
+        history.record_event(
+          store,
+          turn_id:,
+          request_key: "summary-" <> int.to_string(round),
+          event: Compacted(Summarized(through, "read four times")),
+        )
+      summarize_rounds(store, turn_id, prepare, round + 1)
+    }
+    Ok(history.TooLarge(..)) -> panic as "too large"
+    Error(_) -> panic as "refused"
+  }
+}
+
+pub fn a_turn_does_not_see_another_test() {
+  use store, _ <- with_store
+  let turn_id = fresh_turn()
+  record_all(store, turn_id, [
+    Said(User("task")),
+    call("a"),
+    Said(ToolResult("a", "secret")),
+  ])
+  let read = fn(turn_id) {
+    history.read_result(store, turn_id:, result: 3, offset: 0, bytes: 100)
+  }
+  let assert Ok(_) = read(turn_id)
+  assert read(fresh_turn()) == Error(history.UnknownResult)
+}
+
+pub fn the_database_refuses_a_change_test() {
+  use store, db <- with_store
+  let turn_id = fresh_turn()
+  record_all(store, turn_id, [Said(User("task"))])
+  let assert Error(pog.PostgresqlError(message: changed, ..)) =
+    sql.change_event(db, turn_id)
+  let assert Error(pog.PostgresqlError(message: deleted, ..)) =
+    sql.delete_event(db, turn_id)
+  let assert Error(pog.PostgresqlError(message: emptied, ..)) =
+    sql.truncate_events(db)
+  assert [changed, deleted, emptied]
+    == list.repeat("history.event is append-only", 3)
+  assert history.read_history(store, turn_id:)
+    == Ok([Recorded(1, Said(User("task")))])
+}
+
+fn record_list(
+  db: pog.Connection,
+  turn_id: String,
+  request_key: String,
+  events: List(history.Event),
+) -> Result(Nil, history.Refusal) {
+  storage.transaction(db, on_failure: fn(_) { history.TryAgain }, run: fn(tx) {
+    history.record_events(tx, turn_id:, request_key:, events:)
+  })
+}
+
+pub fn a_list_is_stored_whole_or_not_at_all_test() {
+  use store, db <- with_store
+  let turn_id = fresh_turn()
+  let step = [
+    Said(User("task")),
+    call("a"),
+    CallStarted("a"),
+    CallHeld("a"),
+    CallStarted("a"),
+    Said(ToolResult("a", "A")),
+  ]
+  // The last event has no open call, so the whole list is refused.
+  assert record_list(
+      db,
+      turn_id,
+      "k",
+      list.append(step, [Said(ToolResult("a", "again"))]),
+    )
+    == Error(history.UnknownCall)
+  assert history.read_history(store, turn_id:) == Ok([])
+  assert record_list(db, turn_id, "k", step) == Ok(Nil)
+  // A repeat after a lost reply writes nothing, and a longer list is refused.
+  assert record_list(db, turn_id, "k", step) == Ok(Nil)
+  assert record_list(db, turn_id, "k", list.append(step, [call("b")]))
+    == Error(history.RequestKeyReused)
+  assert history.read_history(store, turn_id:)
+    == Ok(list.index_map(step, fn(event, index) { Recorded(index + 1, event) }))
+}
+
+pub fn the_list_belongs_to_the_transaction_of_the_caller_test() {
+  use store, db <- with_store
+  let turn_id = fresh_turn()
+  assert storage.transaction(
+      db,
+      on_failure: fn(_) { history.TryAgain },
+      run: fn(tx) {
+        let events = [Said(User("task"))]
+        let assert Ok(Nil) =
+          history.record_events(tx, turn_id:, request_key: "k", events:)
+        Error(history.CallsOpen)
+      },
+    )
+    == Error(history.CallsOpen)
+  assert history.read_history(store, turn_id:) == Ok([])
+}

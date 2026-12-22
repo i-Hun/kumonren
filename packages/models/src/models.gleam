@@ -1,0 +1,368 @@
+//// Public entry of the models module. Other packages import only this file.
+
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import models/complete/handler
+import models/complete/openai
+import models/complete/retry
+import models/complete/timer as timer_adapter
+import models/complete/usage as usage_adapter
+import models/domain
+import models/find_answer/postgres as find_answer_postgres
+import models/ports
+import models/save_answer/postgres as save_answer_postgres
+import pog
+import usage
+
+pub type Route =
+  domain.Route
+
+pub type Meter =
+  ports.Meter
+
+/// The adapter must send `max_output_tokens` from the request. It must not
+/// retry by itself: a second send under a new key could pay twice.
+pub type Provider =
+  ports.Provider
+
+/// How often and how long a refused request may be sent again. Built only by
+/// `retry_policy`.
+pub type Policy =
+  retry.Policy
+
+/// The clock and the pause of the attempts. Built by `timer` in production,
+/// passed as a fake in tests.
+pub type Timer =
+  ports.Timer
+
+/// Time on top of the timeout of the client before a send is given up. The
+/// caller of `complete` waits this long more than the timeout of the model.
+pub const send_grace_ms = openai.grace_ms
+
+/// How a model call ended without a complete answer. The kind decides whether
+/// a second send could buy the same answer twice.
+pub type Failure {
+  NotConnected
+  Refused(status: Int, wait: Wait)
+  Lost(code: String)
+  Unusable(code: String)
+}
+
+pub type Wait {
+  NotAsked
+  AskedMs(Int)
+  Unreadable
+}
+
+pub type SavedAnswer {
+  SavedAnswer(
+    input_digest: String,
+    model: String,
+    output: String,
+    input_tokens: Int,
+    output_tokens: Int,
+  )
+}
+
+pub type AnswerError {
+  /// The store is not reachable; the outcome may be unknown.
+  AnswerUnavailable
+  /// A rule or a defect refused the step.
+  AnswerFailed(detail: String)
+}
+
+/// The saved answers of provider calls. An answer is stored before it is
+/// settled, so a replay repeats the charge, never the call.
+pub type Answers =
+  ports.Answers
+
+pub type Invalid {
+  /// A configuration value no request can use. The field is named.
+  Invalid(field: String)
+}
+
+/// One model request. `input` is a JSON object with `messages` and `tools` in
+/// the OpenAI shape, text only; it never names a model or a token limit. The
+/// upper bound counts bytes, so `complete` refuses images and other parts that
+/// are not text.
+pub type Request {
+  Request(
+    request_id: String,
+    route: String,
+    input: String,
+    max_output_tokens: Int,
+  )
+}
+
+/// An adapter without a token count passes 0; the answer is then held and the
+/// maximum stays counted.
+pub type Answer {
+  Answer(model: String, output: String, input_tokens: Int, output_tokens: Int)
+}
+
+/// No complete answer came. The kind of failure decides whether the same
+/// request may be sent again; the provider may have counted it, so the caller
+/// keeps the maximum.
+pub type Interrupted {
+  Interrupted(failure: Failure)
+}
+
+pub type Completion {
+  Completion(
+    model: String,
+    output: String,
+    billing: Billing,
+    save_failure: Option(AnswerError),
+    /// Codes of the interrupted attempts after which the request was sent
+    /// again, in the order of the attempts.
+    retries: List(String),
+  )
+}
+
+pub type Billing {
+  Charged(cost_micro: Int)
+  /// The answer is paid. The maximum stays counted, unless the settlement was
+  /// stored and only its reply was lost; then the real price is.
+  Held(maximum_micro: Int, reason: HoldReason)
+}
+
+pub type HoldReason {
+  NoUsage
+  /// The settlement may be stored. If it was, the real price is counted,
+  /// otherwise the maximum stays counted.
+  NotRecorded(detail: String)
+}
+
+pub type Refusal {
+  RouteNotAllowed
+  InvalidInput
+  BudgetExhausted
+  TurnLimitReached
+  TurnRequestsExhausted
+  RequestIdReused
+  AlreadyRequested
+  AlreadyReleased
+  MeterUnavailable
+  MeterRefused(detail: String)
+  /// The answers store could not be read. Nothing was reserved or sent.
+  AnswersUnavailable
+  /// It may have been paid; the maximum stays counted. `retries` are the
+  /// interrupted attempts that were sent again before this one.
+  OutcomeUnknown(code: String, retries: List(String))
+}
+
+pub fn route(
+  name name: String,
+  price_version price_version: String,
+  input_price input_price: Int,
+  output_price output_price: Int,
+  max_output_tokens max_output_tokens: Int,
+) -> Result(Route, Invalid) {
+  case
+    domain.route(
+      name: name,
+      price_version: price_version,
+      input_price: input_price,
+      output_price: output_price,
+      max_output_tokens: max_output_tokens,
+    )
+  {
+    Ok(route) -> Ok(route)
+    Error(domain.InvalidField(field:)) -> Error(Invalid(field: field))
+  }
+}
+
+pub fn meter(store: usage.Store) -> Meter {
+  usage_adapter.meter(store)
+}
+
+pub fn postgres(db: pog.Connection) -> Answers {
+  ports.Answers(
+    find: fn(request_id) { find_answer_postgres.find(db, request_id) },
+    save: fn(request_id, saved) {
+      save_answer_postgres.save(db, request_id, saved)
+    },
+  )
+}
+
+/// The adapter sends `max_output_tokens` and does not retry by itself: a
+/// second send under a new key could pay twice.
+pub fn provider(send: fn(Request) -> Result(Answer, Interrupted)) -> Provider {
+  ports.Provider(send: fn(request) {
+    case
+      send(Request(
+        request_id: request.request_id,
+        route: request.route,
+        input: request.input,
+        max_output_tokens: request.max_output_tokens,
+      ))
+    {
+      Ok(answer) ->
+        Ok(domain.Answer(
+          model: answer.model,
+          output: answer.output,
+          input_tokens: answer.input_tokens,
+          output_tokens: answer.output_tokens,
+        ))
+      Error(Interrupted(failure:)) ->
+        Error(ports.Interrupted(failure: to_domain_failure(failure)))
+    }
+  })
+}
+
+fn to_domain_failure(failure: Failure) -> domain.Failure {
+  case failure {
+    NotConnected -> domain.NotConnected
+    Refused(status:, wait:) ->
+      domain.Refused(status:, wait: to_domain_wait(wait))
+    Lost(code:) -> domain.Lost(code:)
+    Unusable(code:) -> domain.Unusable(code:)
+  }
+}
+
+fn to_domain_wait(wait: Wait) -> domain.Wait {
+  case wait {
+    NotAsked -> domain.NotAsked
+    AskedMs(ms) -> domain.AskedMs(ms)
+    Unreadable -> domain.Unreadable
+  }
+}
+
+/// How often and how long a refused request may be sent again: at most
+/// `max_attempts` (1..3) sends, the first pause `first_pause_ms` and every next
+/// one twice longer, one send taking `send_ms`, all of them inside `window_ms`
+/// counted from the first send.
+pub fn retry_policy(
+  max_attempts max_attempts: Int,
+  first_pause_ms first_pause_ms: Int,
+  send_ms send_ms: Int,
+  window_ms window_ms: Int,
+) -> Result(Policy, Invalid) {
+  retry.policy(max_attempts:, first_pause_ms:, send_ms:, window_ms:)
+  |> result.map_error(fn(invalid) {
+    case invalid {
+      retry.InvalidField(field:) -> Invalid(field:)
+    }
+  })
+}
+
+/// The real clock and the real sleep. Tests pass a fake timer to `complete`.
+pub fn timer() -> Timer {
+  timer_adapter.timer()
+}
+
+/// A provider behind an OpenAI-compatible URL, the only one in production
+/// (ADR-0042). Its output is `{"content":"…","tool_calls":[{"id":"…",
+/// "name":"…","arguments":"…"}]}`. A dot in a tool name travels as `_`.
+pub fn openai_provider(
+  url url: String,
+  key key: String,
+  timeout_ms timeout_ms: Int,
+) -> Result(Provider, Invalid) {
+  openai.endpoint(url:, key:, timeout_ms:)
+  |> result.map(openai.provider)
+  |> result.map_error(Invalid)
+}
+
+/// The provider is called once per attempt: a temporary failure may be
+/// followed by another send under the next request id, at most
+/// `policy.max_attempts` sends. The answer of every attempt is saved before
+/// it is settled; a replay of the caller's request id gets its saved answer.
+/// `go_on` is asked after the pause, before every repeated send; `False` ends
+/// the series with nothing more reserved or sent.
+/// Every refusal except `OutcomeUnknown` means this call did not send the last
+/// attempt.
+pub fn complete(
+  meter: Meter,
+  answers: Answers,
+  provider: Provider,
+  policy: Policy,
+  timer: Timer,
+  allowed_route: Route,
+  request_id request_id: String,
+  turn_id turn_id: String,
+  account account: String,
+  period period: String,
+  route route: String,
+  input input: String,
+  turn_limit_micro turn_limit_micro: Int,
+  turn_request_limit turn_request_limit: Int,
+  go_on go_on: fn() -> Bool,
+) -> Result(Completion, Refusal) {
+  handler.handle(
+    meter,
+    answers,
+    provider,
+    policy,
+    timer,
+    allowed_route,
+    handler.Command(
+      request_id: request_id,
+      turn_id: turn_id,
+      account: account,
+      period: period,
+      route: route,
+      input: input,
+      turn_limit_micro: turn_limit_micro,
+      turn_request_limit: turn_request_limit,
+    ),
+    go_on:,
+  )
+  |> result.map(to_completion)
+  |> result.map_error(to_refusal)
+}
+
+fn to_completion(completion: handler.Completion) -> Completion {
+  case completion {
+    handler.Completion(model:, output:, billing:, save_failure:, retries:) ->
+      Completion(
+        model:,
+        output:,
+        billing: to_billing(billing),
+        save_failure: case save_failure {
+          None -> None
+          Some(error) -> Some(to_answer_error(error))
+        },
+        retries:,
+      )
+  }
+}
+
+fn to_answer_error(error: ports.AnswerError) -> AnswerError {
+  case error {
+    ports.AnswersUnavailable -> AnswerUnavailable
+    ports.AnswersFailed(detail:) -> AnswerFailed(detail:)
+  }
+}
+
+fn to_billing(billing: handler.Billing) -> Billing {
+  case billing {
+    handler.Charged(cost_micro:) -> Charged(cost_micro:)
+    handler.Held(maximum_micro:, reason:) ->
+      Held(maximum_micro:, reason: to_hold_reason(reason))
+  }
+}
+
+fn to_hold_reason(reason: handler.HoldReason) -> HoldReason {
+  case reason {
+    handler.NoUsage -> NoUsage
+    handler.NotRecorded(detail:) -> NotRecorded(detail:)
+  }
+}
+
+fn to_refusal(refusal: handler.Refusal) -> Refusal {
+  case refusal {
+    handler.RouteNotAllowed -> RouteNotAllowed
+    handler.InvalidInput -> InvalidInput
+    handler.BudgetExhausted -> BudgetExhausted
+    handler.TurnLimitReached -> TurnLimitReached
+    handler.TurnRequestsExhausted -> TurnRequestsExhausted
+    handler.RequestIdReused -> RequestIdReused
+    handler.AlreadyRequested -> AlreadyRequested
+    handler.AlreadyReleased -> AlreadyReleased
+    handler.MeterUnavailable -> MeterUnavailable
+    handler.MeterRefused(detail:) -> MeterRefused(detail:)
+    handler.AnswersUnavailable -> AnswersUnavailable
+    handler.OutcomeUnknown(code:, retries:) -> OutcomeUnknown(code:, retries:)
+  }
+}

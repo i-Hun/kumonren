@@ -1,4 +1,7 @@
 *
 !packages
 !apps
+!migrations
+!scripts/migrate.sh
+!deploy/sandbox
 **/build

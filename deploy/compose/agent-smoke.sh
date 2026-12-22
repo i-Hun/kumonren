@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+. ./.env
+KUMOREN_URL=http://127.0.0.1:4000
+LAUNCHER_URL=http://127.0.0.1:4100
+personal() { docker compose -f compose.yaml -f personal.yaml "$@"; }
+provider_admin() {
+  personal exec -T provider curl -fsS -m 15 -X "$1" "http://127.0.0.1:8080$2" \
+    -H 'content-type: application/json' ${3:+-d "$3"}
+}
+kill_engine() { personal kill engine; }
+revive_engine() { personal up --detach --no-deps --force-recreate --wait engine; }
+
+trap 'docker compose up --detach --no-deps --force-recreate --wait hub engine' EXIT
+personal up --detach --no-deps --force-recreate --wait hub engine
+personal exec -T engine sh -ec 'test -n "$KUMOREN_HUB_URL" && test -z "${LAUNCHER_TOKEN+x}"'
+echo "ok: the engine has no launcher token"
+( . ../agent-smoke.sh )

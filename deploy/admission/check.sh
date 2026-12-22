@@ -1,0 +1,57 @@
+#!/bin/bash
+# CONTEXT NAMESPACE RELEASE. The operator must be able to impersonate the launcher.
+set -euo pipefail
+context=${1:?} ns=${2:?} release=${3:?}
+kube() { kubectl --context "$context" -n "$ns" "$@"; }
+policy="sandbox.$ns.$release"
+sa="system:serviceaccount:$ns:$release-launcher"
+dry() { kube create --dry-run=server -f - --as="$sa"; }
+pod=$(kube get deploy "$release-launcher" -o json | jq -ce '
+  .spec.template.spec.containers[0].env | map({key:.name,value:.value}) | from_entries as $env |
+  ($env.SANDBOX_PLACEMENT | fromjson) as $p | ($env.SANDBOX_MEMORY_MB + "Mi") as $mem |
+  {apiVersion:"v1",kind:"Pod",metadata:{name:"sandbox-probe",labels:{"kumoren.dev/sandbox":"probe"}},
+   spec:{restartPolicy:"Never",terminationGracePeriodSeconds:1,automountServiceAccountToken:false,
+    enableServiceLinks:false,nodeSelector:$p.nodeSelector,tolerations:$p.tolerations,imagePullSecrets:$p.imagePullSecrets,
+    securityContext:{runAsNonRoot:true,runAsUser:10001,runAsGroup:10001,fsGroup:10001,fsGroupChangePolicy:"OnRootMismatch",seccompProfile:{type:"RuntimeDefault"}},
+    volumes:[{name:"files",persistentVolumeClaim:{claimName:"sandbox-probe"}}],
+    containers:[{name:"sandbox",image:$env.SANDBOX_IMAGE,imagePullPolicy:$p.imagePullPolicy,
+      command:["bash","-c","trap \u0027exit 0\u0027 TERM; sleep infinity & wait"],
+      securityContext:{allowPrivilegeEscalation:false,capabilities:{drop:["ALL"]}},
+      resources:{limits:{cpu:$env.SANDBOX_CPUS,memory:$mem,"ephemeral-storage":"2Gi"},requests:{cpu:"100m",memory:$mem}},
+      volumeMounts:[{name:"files",mountPath:"/sandbox"}]}]}}')
+dry <<<"$pod"
+# A different subject in the same namespace must be outside the binding.
+jq 'del(.metadata.labels)' <<<"$pod" | kube create --dry-run=server -f -
+reject() {
+  local answer changed
+  changed=$(jq -ce "$1" <<<"$pod")
+  if answer=$(dry <<<"$changed" 2>&1); then echo "unexpected admission: $1" >&2; exit 1; fi
+  [[ $answer == *"ValidatingAdmissionPolicy '$policy'"* && $answer == *"denied request: sandbox $2"* ]] || { echo "$answer" >&2; exit 1; }
+  echo "ok: $policy denied $1"
+}
+reject 'del(.metadata.labels)' identity
+reject '.metadata.labels.other="yes"' identity
+reject '.spec.automountServiceAccountToken=true' identity
+reject '.spec.serviceAccountName="'"$release"'-launcher"' identity
+reject '.metadata.labels["kumoren.dev/sandbox"]=("x"*41) | .metadata.name=("sandbox-"+("x"*41)) | .spec.volumes[0].persistentVolumeClaim.claimName=.metadata.name' identity
+# Use valid, restricted-compatible changes; earlier gates must not mask the VAP.
+reject '.spec.securityContext.fsGroup=1234' privileges
+reject '.spec.dnsPolicy="Default"' network
+reject '.spec.containers[0].env=[{name:"KEY",valueFrom:{secretKeyRef:{name:"other",key:"x"}}}]' container
+reject '.spec.containers+=[(.spec.containers[0] | .name="other")]' container
+reject '.spec.containers[0].image="example.invalid/other:1"' container
+reject '.spec.containers[0].args=["more"]' container
+reject '.spec.containers[0].envFrom=[{secretRef:{name:"other"}}]' container
+reject '.spec.containers[0].securityContext.runAsUser=1234' privileges
+reject '.spec.containers[0].resources.limits.cpu="999"' resources
+reject '.spec.volumes[0].persistentVolumeClaim.claimName="other"' disk
+reject '.spec.volumes+=[{name:"more",secret:{secretName:"other"}}]' disk
+reject '.spec.containers[0].volumeMounts[0].subPath="x"' disk
+reject '.spec.hostAliases=[{ip:"127.0.0.1",hostnames:["other"]}]' network
+reject '.spec.nodeName="other"' placement
+reject '.spec.tolerations+=[{operator:"Exists"}]' placement
+reject '.spec.imagePullSecrets+=[{name:"other"}]' registry
+reject '.spec.activeDeadlineSeconds=2' identity
+reject '.spec.schedulingGates=[{name:"example.org/wait"}]' placement
+reject '.spec.volumes[0].persistentVolumeClaim.readOnly=true' disk
+reject '.spec.containers[0].volumeMounts[0].readOnly=true' disk

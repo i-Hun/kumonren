@@ -15,15 +15,15 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+    networks: [database]
 
   migrate:
-    image: postgres:18-alpine
+    build:
+      context: ../..
+      dockerfile: deploy/migrate.Dockerfile
+    networks: [database]
     environment:
       DATABASE_URL: postgres://kumoren:${POSTGRES_PASSWORD:?run up.sh}@postgres:5432/kumoren
-    volumes:
-      - ../../migrations:/migrations:ro
-      - ../../scripts/migrate.sh:/migrate.sh:ro
-    entrypoint: ["sh", "/migrate.sh", "/migrations"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -31,10 +31,33 @@ services:
   hub:
     build:
       context: ../..
-      dockerfile: deploy/hub.Dockerfile
+      dockerfile: deploy/app.Dockerfile
+      args: {APP: hub}
     environment:
       DATABASE_URL: postgres://kumoren:${POSTGRES_PASSWORD:?run up.sh}@postgres:5432/kumoren
       KUMOREN_TOKEN: ${KUMOREN_TOKEN:?run up.sh}
+      KUMOREN_ENGINE_TOKEN: ${KUMOREN_ENGINE_TOKEN:?run up.sh}
+      KUMOREN_TURN_KEY: ${KUMOREN_TURN_KEY:?run up.sh}
+      KUMOREN_MODEL: ${KUMOREN_MODEL:?run up.sh}
+      KUMOREN_PRICE_VERSION: ${KUMOREN_PRICE_VERSION:?run up.sh}
+      KUMOREN_INPUT_PRICE: ${KUMOREN_INPUT_PRICE:?run up.sh}
+      KUMOREN_OUTPUT_PRICE: ${KUMOREN_OUTPUT_PRICE:?run up.sh}
+      KUMOREN_MAX_OUTPUT_TOKENS: ${KUMOREN_MAX_OUTPUT_TOKENS:?run up.sh}
+      KUMOREN_CONTEXT_TOKENS: ${KUMOREN_CONTEXT_TOKENS:?run up.sh}
+      KUMOREN_MODEL_URL: ${KUMOREN_MODEL_URL:?run up.sh}
+      KUMOREN_MODEL_KEY: ${KUMOREN_MODEL_KEY:?run up.sh}
+      KUMOREN_MODEL_TIMEOUT_SECONDS: ${KUMOREN_MODEL_TIMEOUT_SECONDS:?run up.sh}
+      KUMOREN_CLAIM_SECONDS: ${KUMOREN_CLAIM_SECONDS:?run up.sh}
+      KUMOREN_BUDGET_MICRO: ${KUMOREN_BUDGET_MICRO:?run up.sh}
+      KUMOREN_TURN_LIMIT_MICRO: ${KUMOREN_TURN_LIMIT_MICRO:?run up.sh}
+      KUMOREN_TURN_REQUEST_LIMIT: ${KUMOREN_TURN_REQUEST_LIMIT:?run up.sh}
+      KUMOREN_LAUNCHER_URL: http://launcher:4100
+      LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run up.sh}
+      KUMOREN_REPORT_A: /reports/smoke-a.json
+      KUMOREN_REPORT_B: /reports/smoke-b.json
+    volumes:
+      - ./reports:/reports:ro
+    networks: [default, database, engine]
     ports:
       - "127.0.0.1:4000:4000"
     read_only: true
@@ -49,5 +72,130 @@ services:
       timeout: 3s
       retries: 30
 
+  # The engine reaches the hub and launcher. Its sandbox key opens only
+  # the sandbox of its turn.
+  engine:
+    build:
+      context: ../..
+      dockerfile: deploy/app.Dockerfile
+      args: {APP: engine}
+    environment:
+      KUMOREN_HUB_URL: http://hub:4000
+      KUMOREN_ENGINE_TOKEN: ${KUMOREN_ENGINE_TOKEN:?run up.sh}
+    networks: [engine]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: on-failure
+    depends_on:
+      hub:
+        condition: service_healthy
+
+  # A stand-in for the OpenAI-compatible endpoint of a gateway, with fixed
+  # synthetic replies. Set KUMOREN_MODEL_URL in .env to use a real one.
+  # WireMock, Apache-2.0: github.com/wiremock/wiremock.
+  provider:
+    image: wiremock/wiremock:3.13.1@sha256:d61e7720f89483fdef5366843b58d1dfd06bcce5828179c9f2f54de5c28354b0
+    volumes:
+      - ./provider:/home/wiremock/mappings:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/__admin/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  launcher:
+    build:
+      context: ../..
+      dockerfile: deploy/app.Dockerfile
+      args: {APP: launcher}
+    environment:
+      LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run up.sh}
+      OPENSHELL_HOST: openshell
+      OPENSHELL_CERTIFICATES: /certificates
+      SANDBOX_IMAGE: kumoren-sandbox
+      SANDBOX_MEMORY_MB: 1024
+      SANDBOX_CPUS: 1
+    networks: [default, openshell, engine]
+    ports:
+      - "127.0.0.1:4100:4100"
+    volumes:
+      - launcher-certificates:/certificates:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      openshell:
+        condition: service_started
+      launcher-certificates:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4100/readyz"]
+      interval: 2s
+      timeout: 5s
+      retries: 90
+
+  # Someone else's service, Apache-2.0: github.com/ai-openshell/openshell.
+  # It owns the Docker socket and with it this computer, so nothing of ours but
+  # the launcher shares a network with it.
+  openshell:
+    image: &openshell quay.io/ai-openshell/gateway:0.1.11
+    user: "0"
+    command: []
+    environment:
+      OPENSHELL_GATEWAY_CONFIG: /etc/openshell/gateway.toml
+      OPENSHELL_DB_URL: sqlite:/var/lib/kumoren-openshell/gateway.db?mode=rwc
+      OPENSHELL_TELEMETRY_ENABLED: "false"
+      XDG_DATA_HOME: /var/lib/kumoren-openshell
+      HOME: /var/lib/kumoren-openshell
+    networks: [openshell]
+    ports:
+      # The supervisor of each sandbox uses the network of this computer.
+      - "127.0.0.1:17670:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # The same path on both sides: Docker mounts files from here into sandboxes.
+      - &openshell-data /var/lib/kumoren-openshell:/var/lib/kumoren-openshell
+      - ./openshell/gateway.toml:/etc/openshell/gateway.toml:ro
+    depends_on:
+      openshell-keys:
+        condition: service_completed_successfully
+
+  openshell-keys:
+    image: *openshell
+    user: "0"
+    command: ["generate-certs", "--output-dir", "/var/lib/kumoren-openshell/tls", "--server-san", "openshell"]
+    environment:
+      HOME: /var/lib/kumoren-openshell
+      OPENSHELL_TELEMETRY_ENABLED: "false"
+    network_mode: none
+    volumes:
+      - *openshell-data
+
+  # The launcher is an ordinary user and sees its own certificate, no other key.
+  launcher-certificates:
+    image: postgres:18-alpine
+    entrypoint:
+      - sh
+      - -c
+      - |
+        cd /var/lib/kumoren-openshell/tls
+        install -o 10001 -m 0400 ca.crt client/tls.crt client/tls.key /certificates/
+    network_mode: none
+    volumes:
+      - /var/lib/kumoren-openshell:/var/lib/kumoren-openshell:ro
+      - launcher-certificates:/certificates
+    depends_on:
+      openshell-keys:
+        condition: service_completed_successfully
+
+networks:
+  openshell:
+  database:
+    internal: true
+  engine:
+    internal: true
+
 volumes:
   postgres:
+  launcher-certificates:

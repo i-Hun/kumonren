@@ -1,0 +1,179 @@
+//// Public entry of the sandbox module. Other packages import only this file.
+
+import ffi
+import gleam/option.{type Option}
+import gleam/result
+import sandbox/domain
+import sandbox/kubernetes/api
+import sandbox/kubernetes/driver as kubernetes_driver
+import sandbox/kubernetes/manifest
+import sandbox/openshell/driver as openshell_driver
+import sandbox/ports
+import sandbox/remove_sandbox/handler as remove_sandbox
+import sandbox/run_command/handler as run_command
+import sandbox/sandbox_state/handler as sandbox_state
+import sandbox/start_sandbox/handler as start_sandbox
+import sandbox/stop_sandbox/handler as stop_sandbox
+
+pub type Driver =
+  ports.Driver
+
+pub type State {
+  Absent
+  Running
+  Changing
+  Stopped
+  Broken
+}
+
+pub type Output {
+  /// `text` holds standard output and errors together.
+  Output(text: String, exit_code: Int, timed_out: Bool, cut: Bool)
+}
+
+pub type Refusal {
+  InvalidName
+  InvalidCommand
+  /// The outcome is unknown. Everything but a command may be repeated.
+  Unavailable(detail: String)
+  /// Start the sandbox, then repeat. The command did not run.
+  NotRunning
+  /// The start takes longer than usual. Ask again.
+  NotReady
+  Failed(detail: String)
+}
+
+/// How often `start` looks at the state: about a minute, a quarter of a second
+/// apart.
+const looks = 240
+
+/// Runs sandboxes through the gateway of OpenShell. The directory holds
+/// `ca.crt`, `tls.crt` and `tls.key`: whoever has the key may start sandboxes.
+pub fn openshell(
+  host host: String,
+  port port: Int,
+  certificates directory: String,
+  image image: String,
+  memory_mb memory_mb: Int,
+  cpus cpus: Int,
+) -> Result(Driver, String) {
+  let certificates =
+    ffi.Certificates(
+      authority: directory <> "/ca.crt",
+      certificate: directory <> "/tls.crt",
+      key: directory <> "/tls.key",
+    )
+  use channel <- result.map(ffi.open_grpc(
+    name: "openshell",
+    host:,
+    port:,
+    certificates:,
+  ))
+  openshell_driver.driver(
+    channel,
+    openshell_driver.Settings(image:, memory_mb:, cpus:),
+  )
+}
+
+/// Runs every sandbox as a pod with a disk of its own in one namespace. The
+/// directory holds `ca.crt` and `token` of a service account that may create
+/// pods there: whoever has the token may start sandboxes.
+pub fn kubernetes(
+  host host: String,
+  port port: Int,
+  account account: String,
+  namespace namespace: String,
+  image image: String,
+  memory_mb memory_mb: Int,
+  cpus cpus: Int,
+  disk_gb disk_gb: Int,
+  placement placement: Placement,
+  storage_class storage_class: Option(String),
+) -> Driver {
+  kubernetes_driver.driver(
+    api.Api(host:, port:, account:, namespace:),
+    manifest.Settings(
+      placement:,
+      image:,
+      memory_mb:,
+      cpus:,
+      disk_gb:,
+      storage_class:,
+    ),
+  )
+}
+
+pub fn start(driver: Driver, name name: String) -> Result(Nil, Refusal) {
+  use refusal <- result.map_error(start_sandbox.handle(driver, name, looks:))
+  case refusal {
+    start_sandbox.InvalidName -> InvalidName
+    start_sandbox.NotReady -> NotReady
+    start_sandbox.Driver(error) -> driver_refusal(error)
+  }
+}
+
+/// Keeps the files of the agent. A command that runs is interrupted, with every
+/// program it left behind, and its caller gets `Unavailable`. The stop only
+/// begins here: they may still write for a moment, until `state` is `Stopped`.
+pub fn stop(driver: Driver, name name: String) -> Result(Nil, Refusal) {
+  use refusal <- result.map_error(stop_sandbox.handle(driver, name))
+  case refusal {
+    stop_sandbox.InvalidName -> InvalidName
+    stop_sandbox.Driver(error) -> driver_refusal(error)
+  }
+}
+
+/// Removes the files of the agent too.
+pub fn remove(driver: Driver, name name: String) -> Result(Nil, Refusal) {
+  use refusal <- result.map_error(remove_sandbox.handle(driver, name))
+  case refusal {
+    remove_sandbox.InvalidName -> InvalidName
+    remove_sandbox.Driver(error) -> driver_refusal(error)
+  }
+}
+
+pub fn state(driver: Driver, name name: String) -> Result(State, Refusal) {
+  case sandbox_state.handle(driver, name) {
+    Ok(domain.Absent) -> Ok(Absent)
+    Ok(domain.Running) -> Ok(Running)
+    Ok(domain.Changing) -> Ok(Changing)
+    Ok(domain.Stopped) -> Ok(Stopped)
+    Ok(domain.Broken) -> Ok(Broken)
+    Error(sandbox_state.InvalidName) -> Error(InvalidName)
+    Error(sandbox_state.Driver(error)) -> Error(driver_refusal(error))
+  }
+}
+
+pub fn run(
+  driver: Driver,
+  name name: String,
+  command command: String,
+  seconds seconds: Int,
+) -> Result(Output, Refusal) {
+  case run_command.handle(driver, name, text: command, seconds:) {
+    Ok(domain.Output(text:, exit_code:, timed_out:, cut:)) ->
+      Ok(Output(text:, exit_code:, timed_out:, cut:))
+    Error(run_command.InvalidName) -> Error(InvalidName)
+    Error(run_command.InvalidCommand(_)) -> Error(InvalidCommand)
+    Error(run_command.Driver(error)) -> Error(driver_refusal(error))
+  }
+}
+
+fn driver_refusal(error: ports.DriverError) -> Refusal {
+  case error {
+    ports.Unavailable(detail:) -> Unavailable(detail)
+    ports.NotRunning -> NotRunning
+    ports.Refused(detail:) -> Failed(detail)
+  }
+}
+
+pub type Placement =
+  manifest.Placement
+
+pub fn default_placement() -> Placement {
+  manifest.defaults()
+}
+
+pub fn placement(text: String) -> Result(Placement, Nil) {
+  manifest.placement(text)
+}

@@ -1,0 +1,97 @@
+//// What a request of an engine must prove before a route serves it.
+
+import gleam/http/request
+import gleam/list
+import gleam/result
+import gleam/string
+import hub/context.{type Context}
+import hub/reply
+import identity
+import sessions
+import wisp.{type Request, type Response}
+
+const key_limit = 64
+
+const key_characters =
+  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
+
+pub fn require_turn(
+  request: Request,
+  context: Context,
+  turn_id: String,
+  next: fn(identity.Grant) -> Response,
+) -> Response {
+  let token = reply.bearer(request) |> result.unwrap("")
+  case
+    identity.verify_turn_token(
+      context.turn_key,
+      context.clock,
+      token:,
+      turn_id:,
+    )
+  {
+    Ok(grant) -> next(grant)
+    Error(identity.OtherTurn) -> reply.problem("other_turn", 403)
+    Error(identity.Forged) | Error(identity.Expired) ->
+      reply.problem("unauthorized", 401)
+  }
+}
+
+/// The token proves a signed right; whether the engine still holds the turn is
+/// in the database. Call it after the body is read: a slow body can outlive both.
+pub fn require_running(
+  request: Request,
+  context: Context,
+  turn_id: String,
+  next: fn(identity.Grant) -> Response,
+) -> Response {
+  use grant <- require_turn(request, context, turn_id)
+  use <- require_claim(context, grant)
+  next(grant)
+}
+
+/// Checks the claim and extends its lease: an engine at work is not silent.
+pub fn require_claim(
+  context: Context,
+  grant: identity.Grant,
+  next: fn() -> Response,
+) -> Response {
+  case
+    sessions.renew_claim(
+      context.turns,
+      turn_id: grant.turn_id,
+      claim_number: grant.claim_number,
+      lease_seconds: context.claim_seconds,
+    )
+  {
+    Ok(Nil) -> next()
+    Error(refusal) -> reply.refuse(refusal)
+  }
+}
+
+/// Whether a refused request may be sent again: not after Stop or a lost claim.
+/// A lease is never shortened, so one second only asks. More would let a hub
+/// that repeats keep the turn of a dead engine.
+pub fn still_holds(context: Context, grant: identity.Grant) -> Bool {
+  sessions.renew_claim(
+    context.turns,
+    turn_id: grant.turn_id,
+    claim_number: grant.claim_number,
+    lease_seconds: 1,
+  )
+  == Ok(Nil)
+}
+
+pub fn require_key(request: Request, next: fn(String) -> Response) -> Response {
+  let key = request.get_header(request, "idempotency-key") |> result.unwrap("")
+  let characters = string.to_graphemes(key)
+  let length = list.length(characters)
+  let valid =
+    length > 0
+    && length <= key_limit
+    && list.all(characters, string.contains(key_characters, _))
+  case valid {
+    True -> next(key)
+    False -> reply.problem("invalid_idempotency_key", 422)
+  }
+}

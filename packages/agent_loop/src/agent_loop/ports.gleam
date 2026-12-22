@@ -1,0 +1,25 @@
+//// What the slices exchange with the outside: messages, calls and failures.
+
+import gleam/json
+
+pub type Message {
+  System(text: String)
+  User(text: String)
+  Assistant(text: String, tool_calls: List(ToolCall))
+  ToolResult(call_id: String, content: String)
+}
+
+pub type Tool {
+  Tool(name: String, description: String, parameters: json.Json)
+}
+
+/// A call the model wrote. `arguments` is JSON text as the model wrote it.
+pub type ToolCall {
+  ToolCall(id: String, name: String, arguments: String)
+}
+
+pub type PortError {
+  /// The outcome may be unknown. Repeat only with the same request key.
+  Unavailable
+  Denied(code: String)
+}

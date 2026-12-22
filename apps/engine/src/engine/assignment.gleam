@@ -1,0 +1,21 @@
+//// What one agent does in a turn. The turn itself runs the same way for all of
+//// them.
+
+import agent_loop.{
+  type Message, type ToolCall, type ToolReport, type TurnEntry, type TurnTool,
+}
+import engine/hub_client.{type Answer}
+
+pub type Assignment {
+  Assignment(
+    /// The first messages of a new turn.
+    opening: List(Message),
+    tools: List(TurnTool),
+    /// Runs one call, in a process of its own.
+    execute: fn(ToolCall) -> ToolReport,
+    /// Gets the journal as the last engine left it, before anything is done.
+    journal_read: fn(List(TurnEntry)) -> Nil,
+    /// Turns the final text into an answer, or tells the code of the failure.
+    answer: fn(List(TurnEntry), String) -> Result(Answer, String),
+  )
+}

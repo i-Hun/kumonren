@@ -3,9 +3,14 @@
 
 import audit/domain
 import audit/record_event/sql
+import gleam/json
+import gleam/option.{None, Some}
 import gleam/result
 import pog
 import storage
+
+/// The name of the refusal of an event after the final one.
+const turn_has_ended = "turn_has_ended"
 
 /// Call inside the caller's transaction: the counter row stays locked until
 /// that transaction ends, so the events of one turn get ordered numbers.
@@ -13,12 +18,75 @@ pub fn append(
   tx: pog.Connection,
   event: domain.Event,
 ) -> Result(Nil, storage.Failure) {
-  sql.append_event(
-    tx,
-    domain.turn_id(event),
-    domain.kind(event),
-    domain.facts_to_json(domain.facts(event)),
+  store(tx, event, sql.append_event)
+}
+
+pub fn append_final(
+  tx: pog.Connection,
+  event: domain.Event,
+) -> Result(Nil, storage.Failure) {
+  store(tx, event, sql.append_final_event)
+}
+
+/// Money of an admitted request. While the turn runs it is a step of its
+/// journal like any other event; once the turn has a final event it goes to
+/// the late series instead. The counter row is locked before the choice, so
+/// two writers of one turn never see different answers.
+pub fn append_late(
+  tx: pog.Connection,
+  event: domain.Event,
+) -> Result(Nil, storage.Failure) {
+  use returned <- result.try(
+    sql.lock_counter(tx, domain.turn_id(event))
+    |> result.map_error(storage.failure),
   )
-  |> result.map(fn(_) { Nil })
-  |> result.map_error(storage.failure)
+  case returned.rows {
+    [] -> Error(storage.Defect("audit late event: unknown turn"))
+    [counter] ->
+      case counter.final_sequence {
+        None -> store(tx, event, sql.append_event)
+        Some(_) -> store_late(tx, event)
+      }
+    _ -> Error(storage.Defect("audit late event: expected one counter row"))
+  }
+}
+
+fn store_late(
+  tx: pog.Connection,
+  event: domain.Event,
+) -> Result(Nil, storage.Failure) {
+  use returned <- result.try(
+    sql.append_late_event(
+      tx,
+      domain.turn_id(event),
+      domain.kind(event),
+      domain.facts_to_json(domain.facts(event)),
+    )
+    |> result.map_error(storage.failure),
+  )
+  case returned.count {
+    0 -> Error(storage.Defect("audit late event was not stored"))
+    _ -> Ok(Nil)
+  }
+}
+
+fn store(
+  tx: pog.Connection,
+  event: domain.Event,
+  query: fn(pog.Connection, String, String, json.Json) ->
+    Result(pog.Returned(Nil), pog.QueryError),
+) -> Result(Nil, storage.Failure) {
+  use returned <- result.try(
+    query(
+      tx,
+      domain.turn_id(event),
+      domain.kind(event),
+      domain.facts_to_json(domain.facts(event)),
+    )
+    |> result.map_error(storage.failure),
+  )
+  case returned.count {
+    0 -> Error(storage.Constraint(turn_has_ended))
+    _ -> Ok(Nil)
+  }
 }

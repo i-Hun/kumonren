@@ -1,0 +1,319 @@
+//// Public entry of the history module. Other packages import only this file.
+////
+//// The history of a turn holds every message in full and never changes. The
+//// model works with a copy that is computed from it. The types are repeated in
+//// `history/domain`, because the slices cannot import this file.
+
+import gleam/list
+import gleam/option.{type Option}
+import gleam/result
+import history/domain
+import history/planner
+import history/ports
+import history/prepare_context/handler as prepare
+import history/read_history/handler as read
+import history/read_history/postgres as read_postgres
+import history/read_result/handler as read_result
+import history/read_result/postgres as result_postgres
+import history/record_event/handler as record
+import history/record_event/postgres as record_postgres
+import pog
+
+pub type HistoryStore =
+  ports.HistoryStore
+
+/// `arguments` is JSON text as the model wrote it.
+pub type ToolCall {
+  ToolCall(id: String, name: String, arguments: String)
+}
+
+pub type Message {
+  System(text: String)
+  User(text: String)
+  ModelReply(text: String, tool_calls: List(ToolCall))
+  ToolResult(call_id: String, content: String)
+}
+
+/// One change of the working copy. `result` is the number of a tool result.
+pub type Checkpoint {
+  /// The summary replaces every message after the opening ones and up to
+  /// `through`.
+  Summarized(through: Int, summary: String)
+  ResultRemoved(result: Int)
+  /// Only the beginning and the end stay, together at most `bytes`.
+  ResultShortened(result: Int, bytes: Int)
+  ResultRetold(result: Int, text: String)
+}
+
+pub type Event {
+  Said(Message)
+  Compacted(Checkpoint)
+  /// The call is about to run. Without a result later, nobody knows whether it
+  /// did. The model sees neither this mark nor the next one.
+  CallStarted(call_id: String)
+  /// The started call did nothing: it waits for a person and may start again.
+  CallHeld(call_id: String)
+}
+
+pub type Recorded {
+  Recorded(sequence: Int, event: Event)
+}
+
+pub type Receipt {
+  Added(sequence: Int)
+  /// The same request came again. Nothing was written.
+  AlreadyThere(sequence: Int)
+}
+
+/// What to do before the next model request.
+pub type Context {
+  /// Send these messages.
+  Ready(messages: List(Message), tokens: Int)
+  /// Let a model summarise `source` within `summary_tokens` output tokens.
+  /// Record the text, at most `summary_bytes` of its bytes in the JSON
+  /// message (the escapes count, see `escaped_bytes`), as
+  /// `Summarized(through, ..)`, then prepare the context again.
+  Summarize(
+    through: Int,
+    source: List(Message),
+    summary_tokens: Int,
+    summary_bytes: Int,
+  )
+  /// What must stay is larger than the limit. Send nothing.
+  TooLarge(tokens: Int, limit: Int)
+}
+
+pub type Part {
+  /// `next` is the offset of the part after this one.
+  Part(content: String, next: Option(Int), total_bytes: Int)
+}
+
+pub type Refusal {
+  InvalidTurnId
+  InvalidRequestKey
+  InvalidToolCall
+  EmptySummary
+  InvalidNumber
+  EventTooLarge(limit: Int)
+  RequestKeyReused
+  /// The last reply still waits for a tool result.
+  CallsOpen
+  /// No open call has this id: it was never made, or it has a result.
+  UnknownCall
+  /// The call has started, so it may have run: it must not start again.
+  CallStartedBefore
+  CallNotStarted
+  /// The summary would cut a call from its result, or hide what the model has
+  /// not answered yet, or cover nothing new.
+  UnsafeCut
+  UnknownResult
+  TryAgain
+  Failed(detail: String)
+}
+
+pub fn postgres(db: pog.Connection) -> HistoryStore {
+  ports.HistoryStore(
+    record: record_postgres.record(db, _),
+    read: read_postgres.read(db, _),
+    find: fn(turn_id, sequence) { result_postgres.find(db, turn_id, sequence) },
+  )
+}
+
+/// Adds an event to the end of the history. The caller has checked that the
+/// turn may still be written to.
+pub fn record_event(
+  store: HistoryStore,
+  turn_id turn_id: String,
+  request_key request_key: String,
+  event event: Event,
+) -> Result(Receipt, Refusal) {
+  let command =
+    record.Command(turn_id:, request_key:, event: to_domain_event(event))
+  case record.handle(store, command) {
+    Ok(ports.Added(sequence:)) -> Ok(Added(sequence))
+    Ok(ports.AlreadyThere(sequence:)) -> Ok(AlreadyThere(sequence))
+    Error(refusal) -> Error(not_recorded(refusal))
+  }
+}
+
+/// Adds the events in order inside the transaction of the caller, so they are
+/// stored together with what the caller checked there. After an error the
+/// caller must roll back: then none of them is stored. A repeat with the same
+/// key brings the same list and writes nothing.
+pub fn record_events(
+  tx: pog.Connection,
+  turn_id turn_id: String,
+  request_key request_key: String,
+  events events: List(Event),
+) -> Result(Nil, Refusal) {
+  record.handle_all(
+    list.try_map(_, record_postgres.append(tx, _)),
+    turn_id,
+    request_key,
+    list.map(events, to_domain_event),
+  )
+  |> result.replace(Nil)
+  |> result.map_error(not_recorded)
+}
+
+fn not_recorded(refusal: record.Refusal) -> Refusal {
+  case refusal {
+    record.Rejected(invalid) -> rejected(invalid)
+    record.Refused(refusal) -> refused(refusal)
+    record.TryAgain -> TryAgain
+    record.Failed(detail:) -> Failed(detail)
+  }
+}
+
+/// Every event in order, checkpoints included. An unknown turn has none.
+pub fn read_history(
+  store: HistoryStore,
+  turn_id turn_id: String,
+) -> Result(List(Recorded), Refusal) {
+  case read.handle(store, turn_id:) {
+    Ok(events) ->
+      Ok(
+        list.map(events, fn(recorded) {
+          Recorded(recorded.sequence, to_event(recorded.event))
+        }),
+      )
+    Error(read.Rejected(invalid)) -> Error(rejected(invalid))
+    Error(read.TryAgain) -> Error(TryAgain)
+    Error(read.Failed(detail:)) -> Error(Failed(detail))
+  }
+}
+
+/// Bytes the text takes in the JSON message, without the quotes around it.
+/// The caller keeps the summary text within `summary_bytes` by this count.
+pub fn escaped_bytes(text: String) -> Int {
+  planner.escaped_bytes(text)
+}
+
+/// `input_tokens` is what the model accepts, without the tools and the room
+/// for its answer. A tool result longer than `result_bytes` is shortened in
+/// the working copy; the notice around the excerpt takes a few more bytes.
+pub fn prepare_context(
+  store: HistoryStore,
+  turn_id turn_id: String,
+  input_tokens input_tokens: Int,
+  result_bytes result_bytes: Int,
+) -> Result(Context, Refusal) {
+  let limits = planner.Limits(input_tokens:, result_bytes:)
+  case prepare.handle(store, prepare.Command(turn_id:, limits:)) {
+    Ok(planner.Fits(messages:, tokens:)) ->
+      Ok(Ready(list.map(messages, to_message), tokens))
+    Ok(planner.Summarize(through:, source:, summary_tokens:, summary_bytes:)) ->
+      Ok(Summarize(
+        through,
+        list.map(source, to_message),
+        summary_tokens,
+        summary_bytes,
+      ))
+    Ok(planner.TooLarge(tokens:, limit:)) -> Ok(TooLarge(tokens, limit))
+    Error(prepare.Rejected(invalid)) -> Error(rejected(invalid))
+    Error(prepare.CallsOpen) -> Error(CallsOpen)
+    Error(prepare.TryAgain) -> Error(TryAgain)
+    Error(prepare.Failed(detail:)) -> Error(Failed(detail))
+  }
+}
+
+/// A part of a tool result in full, from the byte `offset` on.
+pub fn read_result(
+  store: HistoryStore,
+  turn_id turn_id: String,
+  result result: Int,
+  offset offset: Int,
+  bytes bytes: Int,
+) -> Result(Part, Refusal) {
+  let command = read_result.Command(turn_id:, result:, offset:, bytes:)
+  use refusal <- result.map_error(
+    read_result.handle(store, command)
+    |> result.map(fn(part) { Part(part.content, part.next, part.total_bytes) }),
+  )
+  case refusal {
+    read_result.Rejected(invalid) -> rejected(invalid)
+    read_result.UnknownResult -> UnknownResult
+    read_result.TryAgain -> TryAgain
+    read_result.Failed(detail:) -> Failed(detail)
+  }
+}
+
+fn to_domain_event(event: Event) -> domain.Event {
+  case event {
+    Said(System(text)) -> domain.Said(domain.System(text))
+    Said(User(text)) -> domain.Said(domain.User(text))
+    Said(ModelReply(text:, tool_calls:)) ->
+      domain.Said(domain.ModelReply(
+        text:,
+        tool_calls: list.map(tool_calls, fn(call) {
+          domain.ToolCall(call.id, call.name, call.arguments)
+        }),
+      ))
+    Said(ToolResult(call_id:, content:)) ->
+      domain.Said(domain.ToolResult(call_id:, content:))
+    Compacted(Summarized(through:, summary:)) ->
+      domain.Compacted(domain.Summarized(through:, summary:))
+    Compacted(ResultRemoved(result:)) ->
+      domain.Compacted(domain.ResultRemoved(result:))
+    Compacted(ResultShortened(result:, bytes:)) ->
+      domain.Compacted(domain.ResultShortened(result:, bytes:))
+    Compacted(ResultRetold(result:, text:)) ->
+      domain.Compacted(domain.ResultRetold(result:, text:))
+    CallStarted(call_id:) -> domain.CallStarted(call_id:)
+    CallHeld(call_id:) -> domain.CallHeld(call_id:)
+  }
+}
+
+fn to_event(event: domain.Event) -> Event {
+  case event {
+    domain.Said(message) -> Said(to_message(message))
+    domain.Compacted(domain.Summarized(through:, summary:)) ->
+      Compacted(Summarized(through:, summary:))
+    domain.Compacted(domain.ResultRemoved(result:)) ->
+      Compacted(ResultRemoved(result:))
+    domain.Compacted(domain.ResultShortened(result:, bytes:)) ->
+      Compacted(ResultShortened(result:, bytes:))
+    domain.Compacted(domain.ResultRetold(result:, text:)) ->
+      Compacted(ResultRetold(result:, text:))
+    domain.CallStarted(call_id:) -> CallStarted(call_id:)
+    domain.CallHeld(call_id:) -> CallHeld(call_id:)
+  }
+}
+
+fn to_message(message: domain.Message) -> Message {
+  case message {
+    domain.System(text) -> System(text)
+    domain.User(text) -> User(text)
+    domain.ModelReply(text:, tool_calls:) ->
+      ModelReply(
+        text:,
+        tool_calls: list.map(tool_calls, fn(call) {
+          ToolCall(call.id, call.name, call.arguments)
+        }),
+      )
+    domain.ToolResult(call_id:, content:) -> ToolResult(call_id:, content:)
+  }
+}
+
+fn rejected(invalid: domain.Invalid) -> Refusal {
+  case invalid {
+    domain.InvalidTurnId -> InvalidTurnId
+    domain.InvalidRequestKey -> InvalidRequestKey
+    domain.InvalidToolCall -> InvalidToolCall
+    domain.EmptySummary -> EmptySummary
+    domain.InvalidNumber -> InvalidNumber
+    domain.EventTooLarge(limit:) -> EventTooLarge(limit)
+  }
+}
+
+fn refused(refusal: domain.Refusal) -> Refusal {
+  case refusal {
+    domain.RequestKeyReused -> RequestKeyReused
+    domain.CallsOpen -> CallsOpen
+    domain.UnknownCall -> UnknownCall
+    domain.CallStartedBefore -> CallStartedBefore
+    domain.CallNotStarted -> CallNotStarted
+    domain.UnsafeCut -> UnsafeCut
+    domain.UnknownResult -> UnknownResult
+  }
+}

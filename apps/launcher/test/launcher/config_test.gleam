@@ -1,0 +1,113 @@
+import gleam/dict
+import gleam/option.{None, Some}
+import launcher/config.{Config, Invalid, Kubernetes, Missing, OpenShell}
+import sandbox
+
+const token = "0123456789abcdef0123456789abcdef"
+
+fn read(changes: List(#(String, String))) {
+  let values =
+    dict.from_list([
+      #("LAUNCHER_TOKEN", token),
+      #("OPENSHELL_HOST", "openshell"),
+      #("OPENSHELL_CERTIFICATES", "/keys"),
+      #("SANDBOX_IMAGE", "sandbox:1"),
+    ])
+    |> dict.merge(dict.from_list(changes))
+    |> dict.filter(fn(_, value) { value != "" })
+  config.read(dict.get(values, _))
+}
+
+pub fn defaults_test() {
+  assert read([])
+    == Ok(Config(
+      token:,
+      driver: OpenShell(host: "openshell", port: 8080, certificates: "/keys"),
+      image: "sandbox:1",
+      memory_mb: 1024,
+      cpus: 1,
+      bind: "127.0.0.1",
+      port: 4100,
+    ))
+}
+
+pub fn every_problem_names_its_variable_test() {
+  assert read([#("LAUNCHER_TOKEN", "")]) == Error(Missing("LAUNCHER_TOKEN"))
+  assert read([#("LAUNCHER_TOKEN", "short")])
+    == Error(Invalid("LAUNCHER_TOKEN"))
+  assert read([#("OPENSHELL_CERTIFICATES", "")])
+    == Error(Missing("OPENSHELL_CERTIFICATES"))
+  assert read([#("SANDBOX_IMAGE", "")]) == Error(Missing("SANDBOX_IMAGE"))
+  assert read([#("SANDBOX_MEMORY_MB", "0")])
+    == Error(Invalid("SANDBOX_MEMORY_MB"))
+  assert read([#("SANDBOX_CPUS", "two")]) == Error(Invalid("SANDBOX_CPUS"))
+}
+
+/// Only what Kubernetes needs: nothing of OpenShell is set.
+fn read_kubernetes(changes: List(#(String, String))) {
+  read([
+    #("SANDBOX_DRIVER", "kubernetes"),
+    #("OPENSHELL_HOST", ""),
+    #("OPENSHELL_CERTIFICATES", ""),
+    #("KUBERNETES_SERVICE_HOST", "10.96.0.1"),
+    #("SANDBOX_NAMESPACE", "agents"),
+    ..changes
+  ])
+}
+
+pub fn malformed_placement_fails_closed_test() {
+  assert read_kubernetes([#("SANDBOX_PLACEMENT", "bad")])
+    == Error(Invalid("SANDBOX_PLACEMENT"))
+}
+
+pub fn kubernetes_defaults_test() {
+  let assert Ok(config) = read_kubernetes([])
+  assert config.driver
+    == Kubernetes(
+      host: "10.96.0.1",
+      port: 443,
+      account: "/var/run/secrets/kubernetes.io/serviceaccount",
+      namespace: "agents",
+      disk_gb: 2,
+      placement: sandbox.default_placement(),
+      storage_class: None,
+    )
+}
+
+pub fn kubernetes_settings_test() {
+  let assert Ok(config) =
+    read_kubernetes([
+      #("KUBERNETES_SERVICE_PORT", "6443"),
+      #("KUBERNETES_ACCOUNT", "/account"),
+      #("SANDBOX_DISK_GB", "5"),
+      #("SANDBOX_STORAGE_CLASS", "fast"),
+    ])
+  assert config.driver
+    == Kubernetes(
+      host: "10.96.0.1",
+      port: 6443,
+      account: "/account",
+      namespace: "agents",
+      disk_gb: 5,
+      placement: sandbox.default_placement(),
+      storage_class: Some("fast"),
+    )
+}
+
+pub fn driver_is_chosen_by_name_test() {
+  let assert Ok(config) = read([#("SANDBOX_DRIVER", "openshell")])
+  let assert OpenShell(..) = config.driver
+  assert read([#("SANDBOX_DRIVER", "docker")])
+    == Error(Invalid("SANDBOX_DRIVER"))
+}
+
+pub fn every_problem_of_kubernetes_names_its_variable_test() {
+  assert read_kubernetes([#("KUBERNETES_SERVICE_HOST", "")])
+    == Error(Missing("KUBERNETES_SERVICE_HOST"))
+  assert read_kubernetes([#("SANDBOX_NAMESPACE", "")])
+    == Error(Missing("SANDBOX_NAMESPACE"))
+  assert read_kubernetes([#("KUBERNETES_SERVICE_PORT", "https")])
+    == Error(Invalid("KUBERNETES_SERVICE_PORT"))
+  assert read_kubernetes([#("SANDBOX_DISK_GB", "0")])
+    == Error(Invalid("SANDBOX_DISK_GB"))
+}

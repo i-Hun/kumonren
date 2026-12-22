@@ -1,7 +1,8 @@
 import gleam/http
 import gleam/json
 import gleam/list
-import hub/router.{Context}
+import hub/router
+import hub/support
 import sessions
 import wisp.{type Request, type Response}
 import wisp/simulate
@@ -17,7 +18,7 @@ fn call(
     assert #(session_id, request_key, text) == #("s-1", "r-1", "Hello")
     answer
   }
-  router.handle(request, Context(accept_message:, access_token: token))
+  router.handle(request, support.without_database(token, accept_message))
 }
 
 fn message() -> Request {
@@ -57,7 +58,7 @@ pub fn each_refusal_has_its_status_and_code_test() {
     #(sessions.RequestKeyReused, 409, "idempotency_key_reused"),
     #(sessions.TryAgain, 503, "try_again"),
     // The caller must not see the detail of a defect.
-    #(sessions.Failed("relation is missing"), 500, "internal"),
+    #(sessions.StoreDefect("relation is missing"), 500, "internal"),
   ])
   assert seen(call(message(), Error(refusal)))
     == #(status, "{\"error\":\"" <> code <> "\"}")
@@ -69,8 +70,8 @@ pub fn missing_request_key_reaches_the_module_as_empty_test() {
     assert request_key == ""
     Error(sessions.InvalidRequestKey)
   }
-  assert router.handle(request, Context(accept_message:, access_token: token)).status
-    == 422
+  let context = support.without_database(token, accept_message)
+  assert router.handle(request, context).status == 422
 }
 
 pub fn health_needs_no_token_test() {

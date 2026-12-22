@@ -4,6 +4,7 @@ target = "erlang"
 licences = ["Apache-2.0"]
 
 [dependencies]
+audit = { path = "../../packages/audit" }
 envoy = ">= 1.2.0 and < 2.0.0"
 gleam_crypto = ">= 1.6.0 and < 2.0.0"
 gleam_erlang = ">= 1.3.0 and < 2.0.0"
@@ -11,11 +12,20 @@ gleam_http = ">= 4.5.0 and < 5.0.0"
 gleam_json = ">= 3.1.0 and < 4.0.0"
 gleam_otp = ">= 1.3.0 and < 2.0.0"
 gleam_stdlib = ">= 1.0.0 and < 2.0.0"
+gleam_time = ">= 1.0.0 and < 2.0.0"
+history = { path = "../../packages/history" }
+identity = { path = "../../packages/identity" }
+mcp_hub = { path = "../../packages/mcp_hub" }
+models = { path = "../../packages/models" }
 mist = ">= 6.0.3 and < 7.0.0"
 pog = ">= 4.1.0 and < 5.0.0"
 sessions = { path = "../../packages/sessions" }
+simplifile = ">= 2.7.0 and < 3.0.0"
 storage = { path = "../../packages/storage" }
+usage = { path = "../../packages/usage" }
 wisp = ">= 2.2.2 and < 3.0.0"
+lustre = ">= 5.8.0 and < 6.0.0"
 
 [dev_dependencies]
 gleeunit = ">= 1.11.0 and < 2.0.0"
+squirrel = ">= 4.7.0 and < 5.0.0"

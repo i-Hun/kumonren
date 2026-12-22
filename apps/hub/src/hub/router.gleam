@@ -1,102 +1,74 @@
-//// HTTP surface of the hub. It translates; it decides nothing.
+//// HTTP surface of the hub: which request goes where.
 
-import gleam/bit_array
-import gleam/bool
-import gleam/crypto
-import gleam/dynamic/decode
 import gleam/http
-import gleam/http/request
-import gleam/json
-import gleam/result
-import sessions
+import hub/context.{type Context}
+import hub/engine_api
+import hub/history_api
+import hub/reply
+import hub/session_api
+import hub/turn_end
+import hub/ui
 import wisp.{type Request, type Response}
 
-/// The use case behind the route: session id, request key and text.
-pub type AcceptMessage =
-  fn(String, String, String) -> Result(sessions.Receipt, sessions.Refusal)
-
-pub type Context {
-  Context(accept_message: AcceptMessage, access_token: String)
-}
-
+/// Bytes of a request of the user.
 const body_limit = 200_000
+
+/// Bytes of a request of the engine: messages with documents, or an answer.
+const engine_body_limit = 1_000_000
+
+/// Bytes of a list of events: the results of several calls at once.
+const events_body_limit = 8_000_000
 
 pub fn handle(request: Request, context: Context) -> Response {
   use <- wisp.log_request(request)
   use <- wisp.rescue_crashes
   let request = wisp.set_max_body_size(request, body_limit)
   case wisp.path_segments(request) {
+    [] | ["login"] | ["ask"] | ["session", _] -> ui.handle(request, context)
     ["healthz"] -> wisp.ok()
     ["api", "v1", "sessions", session_id, "messages"] -> {
-      use <- require_token(request, context.access_token)
+      use <- reply.require_token(request, context.access_token)
       use <- wisp.require_method(request, http.Post)
-      accept_message(request, context, session_id)
+      session_api.accept_message(request, context, session_id)
+    }
+    ["api", "v1", "sessions", session_id] -> {
+      use <- reply.require_token(request, context.access_token)
+      use <- wisp.require_method(request, http.Get)
+      session_api.read_session(context, session_id)
+    }
+    ["api", "v1", "sessions", session_id, "turns", turn_id, "stop"] -> {
+      use <- reply.require_token(request, context.access_token)
+      use <- wisp.require_method(request, http.Post)
+      session_api.stop_turn(context, session_id, turn_id)
+    }
+    ["internal", "v1", "turns", "claim"] -> {
+      use <- reply.require_token(request, context.engine_token)
+      use <- wisp.require_method(request, http.Post)
+      engine_api.claim(request, context)
+    }
+    ["internal", "v1", "turns", turn_id, action] -> {
+      use <- wisp.require_method(request, http.Post)
+      let limit = case action {
+        "events" -> events_body_limit
+        _ -> engine_body_limit
+      }
+      let request = wisp.set_max_body_size(request, limit)
+      case action {
+        "model-calls" -> engine_api.model_call(request, context, turn_id)
+        "tool-calls" -> engine_api.tool_call(request, context, turn_id)
+        "events" -> history_api.record(request, context, turn_id)
+        "history" -> history_api.read(request, context, turn_id)
+        "context" -> history_api.prepare(request, context, turn_id)
+        "list-results" -> history_api.list_results(request, context, turn_id)
+        "read-result" -> history_api.read_result(request, context, turn_id)
+        "edit-result" -> history_api.edit_result(request, context, turn_id)
+        "renew" -> engine_api.renew(request, context, turn_id)
+        "finish" -> turn_end.finish(request, context, turn_id)
+        "fail" -> turn_end.fail(request, context, turn_id)
+        "stopped" -> turn_end.stopped(request, context, turn_id)
+        _ -> wisp.not_found()
+      }
     }
     _ -> wisp.not_found()
   }
-}
-
-fn require_token(
-  request: Request,
-  token: String,
-  next: fn() -> Response,
-) -> Response {
-  let given = request.get_header(request, "authorization") |> result.unwrap("")
-  let matches =
-    crypto.secure_compare(
-      bit_array.from_string(given),
-      bit_array.from_string("Bearer " <> token),
-    )
-  use <- bool.lazy_guard(!matches, fn() { problem("unauthorized", 401) })
-  next()
-}
-
-fn accept_message(
-  request: Request,
-  context: Context,
-  session_id: String,
-) -> Response {
-  let request_key =
-    request.get_header(request, "idempotency-key") |> result.unwrap("")
-  use body <- wisp.require_json(request)
-  case decode.run(body, decode.at(["text"], decode.string)) {
-    Error(_) -> problem("invalid_body", 422)
-    Ok(text) ->
-      case context.accept_message(session_id, request_key, text) {
-        Ok(sessions.Accepted(sequence:)) -> receipt(sequence, False)
-        Ok(sessions.Replayed(sequence:)) -> receipt(sequence, True)
-        Error(refusal) -> refuse(refusal)
-      }
-  }
-}
-
-fn receipt(sequence: Int, replayed: Bool) -> Response {
-  json.object([
-    #("sequence", json.int(sequence)),
-    #("replayed", json.bool(replayed)),
-  ])
-  |> json.to_string
-  |> wisp.json_response(202)
-}
-
-fn refuse(refusal: sessions.Refusal) -> Response {
-  case refusal {
-    sessions.InvalidSessionId -> problem("invalid_session_id", 422)
-    sessions.InvalidRequestKey -> problem("invalid_idempotency_key", 422)
-    sessions.EmptyText -> problem("empty_text", 422)
-    sessions.NullCharacter -> problem("null_character", 422)
-    sessions.TextTooLong(..) -> problem("text_too_long", 422)
-    sessions.RequestKeyReused -> problem("idempotency_key_reused", 409)
-    sessions.TryAgain -> problem("try_again", 503)
-    sessions.Failed(detail:) -> {
-      wisp.log_error("accept_message: " <> detail)
-      problem("internal", 500)
-    }
-  }
-}
-
-fn problem(code: String, status: Int) -> Response {
-  json.object([#("error", json.string(code))])
-  |> json.to_string
-  |> wisp.json_response(status)
 }

@@ -3,11 +3,16 @@
 
 import audit/domain
 import audit/read_turn/sql
-import gleam/int
 import gleam/list
 import gleam/result
+import gleam/time/timestamp.{type Timestamp}
 import pog
 import storage
+
+/// The columns of a stored event, whichever series it comes from.
+type Row {
+  Row(sequence: Int, kind: String, facts: String, created_at: Timestamp)
+}
 
 /// The events of one turn in order. An unknown turn is an empty list.
 pub fn read(
@@ -18,34 +23,36 @@ pub fn read(
     sql.list_events(db, turn_id)
     |> result.map_error(storage.failure),
   )
-  list.try_map(returned.rows, read_row(turn_id, _))
+  list.try_map(returned.rows, fn(row) {
+    read_row(turn_id, Row(row.sequence, row.kind, row.facts, row.created_at))
+  })
+}
+
+/// Money of one turn recorded after its final event, in order. An unknown
+/// turn is an empty list.
+pub fn read_late(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(List(domain.Recorded), storage.Failure) {
+  use returned <- result.try(
+    sql.list_late_events(db, turn_id)
+    |> result.map_error(storage.failure),
+  )
+  list.try_map(returned.rows, fn(row) {
+    read_row(turn_id, Row(row.sequence, row.kind, row.facts, row.created_at))
+  })
 }
 
 fn read_row(
   turn_id: String,
-  row: sql.ListEventsRow,
+  row: Row,
 ) -> Result(domain.Recorded, storage.Failure) {
-  use facts <- result.try(
-    domain.facts_from_json(row.facts)
-    |> result.replace_error(defect(facts_detail(row.sequence))),
+  domain.recorded(
+    turn_id:,
+    sequence: row.sequence,
+    kind: row.kind,
+    facts: row.facts,
+    created_at: row.created_at,
   )
-  use event <- result.try(
-    domain.event(turn_id, row.kind, facts)
-    |> result.map_error(fn(invalid) {
-      defect(event_detail(row.sequence, invalid))
-    }),
-  )
-  Ok(domain.Recorded(sequence: row.sequence, event:, created_at: row.created_at))
-}
-
-fn defect(detail: String) -> storage.Failure {
-  storage.Defect(detail)
-}
-
-fn facts_detail(sequence: Int) -> String {
-  "audit event " <> int.to_string(sequence) <> ": facts"
-}
-
-fn event_detail(sequence: Int, invalid: domain.Invalid) -> String {
-  "audit event " <> int.to_string(sequence) <> ": " <> domain.describe(invalid)
+  |> result.map_error(storage.Defect)
 }

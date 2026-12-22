@@ -1,0 +1,180 @@
+import gleam/list
+import gleam/string
+import history/domain.{
+  CallHeld, CallStarted, Compacted, ModelReply, Recorded, ResultRemoved,
+  ResultRetold, ResultShortened, Said, Summarized, System, ToolCall, ToolResult,
+  User,
+}
+import history/excerpt
+import history/support.{numbered, reply}
+import history/working_copy
+import qcheck
+
+const no_limit = 1_000_000
+
+fn copy(events: List(domain.Event), result_bytes: Int) -> List(domain.Message) {
+  working_copy.messages(working_copy.project(numbered(events), result_bytes))
+}
+
+pub fn without_checkpoints_the_copy_is_the_history_test() {
+  let events = [
+    Said(System("rules")),
+    Said(User("task")),
+    reply(["a"]),
+    Said(ToolResult("a", "A")),
+  ]
+  assert list.map(copy(events, no_limit), Said) == events
+}
+
+pub fn a_summary_replaces_the_steps_before_it_test() {
+  let events = [
+    Said(System("rules")),
+    Said(User("task")),
+    reply(["a"]),
+    Said(ToolResult("a", "A")),
+    reply(["a"]),
+    Said(ToolResult("a", "B")),
+    reply([]),
+    Compacted(Summarized(4, "read A")),
+  ]
+  assert copy(events, no_limit)
+    == [
+      System("rules"),
+      User("task"),
+      User("Summary of the earlier work:\nread A"),
+      ModelReply("reply", [ToolCall("a", "atlas.read", "{}")]),
+      ToolResult("a", "B"),
+      ModelReply("reply", []),
+    ]
+}
+
+fn result_after(edits: List(domain.Checkpoint), content: String) -> String {
+  let events = [
+    Said(User("task")),
+    reply(["a"]),
+    Said(ToolResult("a", content)),
+    ..list.map(edits, Compacted)
+  ]
+  let assert Ok(ToolResult("a", content)) = list.last(copy(events, 1000))
+  content
+}
+
+pub fn a_large_result_is_shortened_test() {
+  let content = "first" <> string.repeat("x", 5000) <> "last"
+  let short = result_after([], content)
+  assert string.starts_with(short, "first")
+  assert string.ends_with(short, "last")
+  assert string.contains(
+    short,
+    "[tool result 3: 4009 bytes left out here; the hub keeps the full text]",
+  )
+  assert excerpt.size(short) < 1100
+  assert result_after([], string.repeat("x", 1000)) == string.repeat("x", 1000)
+}
+
+pub fn the_model_edits_one_result_test() {
+  let content = string.repeat("x", 900)
+  let removed = "[tool result 3: removed; the hub keeps the full text]"
+  assert result_after([ResultRemoved(3)], content) == removed
+  assert result_after([ResultRetold(3, "all x")], content)
+    == "[tool result 3: retold; the hub keeps the full text]\nall x"
+  let short = result_after([ResultShortened(3, 30)], content)
+  assert string.starts_with(short, string.repeat("x", 20) <> "\n[tool result 3")
+  // The latest edit wins.
+  assert result_after([ResultRetold(3, "all x"), ResultRemoved(3)], content)
+    == removed
+}
+
+pub fn an_edit_never_makes_a_result_longer_test() {
+  assert result_after([ResultRemoved(3)], "ok") == "ok"
+  assert result_after([ResultShortened(3, 1)], "ok!") == "ok!"
+  assert result_after([ResultRetold(3, "ok")], "ok") == "ok"
+}
+
+/// Whatever the edits and the shortening, a result in the copy is never
+/// longer than the one stored in the history.
+pub fn a_result_in_the_copy_is_never_longer_than_stored_test() {
+  use #(events, result_bytes) <- qcheck.given(qcheck.tuple2(
+    support.histories(),
+    qcheck.bounded_int(1, 500),
+  ))
+  let copy = working_copy.project(events, result_bytes)
+  list.each(list.append(copy.opening, copy.rest), fn(line) {
+    case line.message {
+      ToolResult(_, content) -> {
+        case
+          list.find(events, fn(recorded) { recorded.sequence == line.sequence })
+        {
+          Ok(Recorded(event: Said(ToolResult(_, original)), ..)) -> {
+            assert excerpt.size(content) <= excerpt.size(original)
+          }
+          _ -> Nil
+        }
+      }
+      System(_) | User(_) | ModelReply(..) -> Nil
+    }
+  })
+}
+
+pub fn an_excerpt_never_splits_a_character_test() {
+  use #(text, bytes) <- qcheck.given(qcheck.tuple2(
+    support.text(),
+    qcheck.bounded_int(0, 2000),
+  ))
+  let head = excerpt.head(text, bytes)
+  assert string.starts_with(text, head)
+  assert excerpt.size(head) <= bytes
+  assert head == text || excerpt.size(head) > bytes - 4
+  let tail = excerpt.tail(text, bytes)
+  assert string.ends_with(text, tail)
+  assert excerpt.size(tail) <= bytes
+  assert tail == text || excerpt.size(tail) > bytes - 4
+}
+
+/// The main property: whatever happened, every result in the copy follows its
+/// call, and a call without a result is still there.
+pub fn a_call_and_its_result_stay_together_test() {
+  use #(events, result_bytes) <- qcheck.given(qcheck.tuple2(
+    support.histories(),
+    qcheck.bounded_int(1, 500),
+  ))
+  let messages =
+    working_copy.messages(working_copy.project(events, result_bytes))
+  let open =
+    list.fold(messages, [], fn(open, message) {
+      case message {
+        ToolResult(call_id:, ..) -> {
+          assert list.contains(open, call_id)
+          list.filter(open, fn(id) { id != call_id })
+        }
+        ModelReply(tool_calls:, ..) -> {
+          assert open == []
+          list.map(tool_calls, fn(call) { call.id })
+        }
+        System(_) | User(_) -> {
+          assert open == []
+          []
+        }
+      }
+    })
+  assert open == domain.open_calls(events)
+  let assert Ok(User("task")) = list.first(messages)
+  Nil
+}
+
+pub fn the_model_does_not_see_the_marks_of_calls_test() {
+  let said = [
+    Said(User("task")),
+    reply(["a"]),
+    Said(ToolResult("a", "A")),
+  ]
+  let marked = [
+    Said(User("task")),
+    reply(["a"]),
+    CallStarted("a"),
+    CallHeld("a"),
+    CallStarted("a"),
+    Said(ToolResult("a", "A")),
+  ]
+  assert copy(marked, no_limit) == copy(said, no_limit)
+}

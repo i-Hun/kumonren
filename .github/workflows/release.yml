@@ -1,0 +1,59 @@
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io/i-hun
+  SOURCE: org.opencontainers.image.source=https://github.com/i-Hun/kumoren
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The tag and the chart name the same version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          app="$(helm show chart deploy/helm/kumoren | sed -n 's/^appVersion: *//p' | tr -d '"')"
+          if [ "$app" != "$version" ]; then
+            echo "appVersion of Chart.yaml is $app, the tag is $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Sign in to the registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          echo "$TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Build the images
+        run: |
+          for app in hub engine launcher; do
+            docker build --platform linux/amd64 --label "$SOURCE" -f deploy/app.Dockerfile --build-arg "APP=$app" \
+              -t "$REGISTRY/kumoren-$app:$VERSION" .
+          done
+          for part in migrate sandbox; do
+            docker build --platform linux/amd64 --label "$SOURCE" -f "deploy/$part.Dockerfile" \
+              -t "$REGISTRY/kumoren-$part:$VERSION" .
+          done
+      - name: Push the images
+        run: |
+          for part in hub engine launcher migrate sandbox; do
+            docker push "$REGISTRY/kumoren-$part:$VERSION"
+          done
+      - name: Publish the chart with these images
+        run: |
+          values=deploy/helm/kumoren/values.yaml
+          for part in hub engine launcher migrate sandbox; do
+            sed -i "s#^  $part: kumoren-$part:dev\$#  $part: $REGISTRY/kumoren-$part:$VERSION#" "$values"
+            grep -qxF "  $part: $REGISTRY/kumoren-$part:$VERSION" "$values"
+          done
+          helm lint --strict deploy/helm/kumoren
+          helm package deploy/helm/kumoren --version "$VERSION" --app-version "$VERSION" --destination "$RUNNER_TEMP"
+          helm push "$RUNNER_TEMP/kumoren-$VERSION.tgz" "oci://$REGISTRY/charts"

@@ -1,15 +1,50 @@
 //// The only place in the hub that reads the environment.
 
 import envoy
+import gleam/bool
+import gleam/http/request
 import gleam/int
+import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/reports
+import identity
+import models
+
+pub type Launcher {
+  Launcher(url: String, token: String)
+}
 
 pub type Config {
   Config(
     database_url: String,
     /// Bearer token of the single local user, until sign-in exists.
     access_token: String,
+    /// Bearer token with which an engine claims turns.
+    engine_token: String,
+    /// Signs the token of one turn.
+    turn_key: identity.SigningKey,
+    turn_seconds: Int,
+    /// How long a claimed turn stays with an engine that is silent.
+    claim_seconds: Int,
+    /// The one allowed model and its price.
+    model: String,
+    route: models.Route,
+    /// What a model request may hold: the context of the model without the
+    /// room for its answer. A byte counts as a token.
+    input_tokens: Int,
+    /// The OpenAI-compatible endpoint that serves the model.
+    provider: models.Provider,
+    budget_micro: Int,
+    turn_limit_micro: Int,
+    /// Model requests of one turn.
+    turn_request_limit: Int,
+    /// How often and how long a refused model request may be sent again.
+    retry: models.Policy,
+    /// The files of the two reports to compare, or none.
+    report_files: List(String),
+    launcher: Option(Launcher),
     bind: String,
     port: Int,
   )
@@ -22,28 +57,270 @@ pub type ConfigError {
 
 const token_minimum = 32
 
+/// The longest lifetime that `identity` issues.
+const turn_seconds_maximum = 900
+
+const claim_seconds_default = 60
+
+/// A renewal comes every third of it, and that takes at least a second.
+const claim_seconds_minimum = 3
+
+const claim_seconds_maximum = 900
+
+/// Room for the tools, the task and a few steps beside the answer.
+const input_tokens_minimum = 8192
+
+/// A request is JSON inside JSON, at most twice as long, and has to stay under
+/// the body limit of the engine routes.
+const context_tokens_maximum = 450_000
+
+/// The engine waits longer than this for the answer of the hub.
+const model_seconds_maximum = 600
+
+/// The wait of the engine for one model request is 630 s (`timeout_ms` in
+/// `hub_client`). A series of sends must end ten seconds before it, or the
+/// engine gives the turn up while the hub is still sleeping between sends.
+const model_wait_ms = 620_000
+
+/// ADR-0026 allows no more than three sends of one request after temporary
+/// refusals; the pause doubles before every next one.
+const retry_attempts_maximum = 3
+
+const retry_pause_ms = 1000
+
+type Get =
+  fn(String) -> Result(String, Nil)
+
 pub fn load() -> Result(Config, ConfigError) {
   read(envoy.get)
 }
 
-pub fn read(
-  get: fn(String) -> Result(String, Nil),
-) -> Result(Config, ConfigError) {
-  let required = fn(name) { get(name) |> result.replace_error(Missing(name)) }
-  use database_url <- result.try(required("DATABASE_URL"))
-  use access_token <- result.try(required("KUMOREN_TOKEN"))
-  use access_token <- result.try(
-    case string.length(access_token) >= token_minimum {
-      True -> Ok(access_token)
-      False -> Error(Invalid("KUMOREN_TOKEN"))
-    },
+pub fn read(get: Get) -> Result(Config, ConfigError) {
+  use database_url <- result.try(required(get, "DATABASE_URL"))
+  use access_token <- result.try(token(get, "KUMOREN_TOKEN"))
+  use engine_token <- result.try(token(get, "KUMOREN_ENGINE_TOKEN"))
+  // One secret for both would let the user act as an engine.
+  use _ <- result.try(case engine_token == access_token {
+    True -> Error(Invalid("KUMOREN_ENGINE_TOKEN"))
+    False -> Ok(Nil)
+  })
+  use secret <- result.try(required(get, "KUMOREN_TURN_KEY"))
+  // A holder of a bearer token must not be able to sign turn tokens.
+  use _ <- result.try(case secret == access_token || secret == engine_token {
+    True -> Error(Invalid("KUMOREN_TURN_KEY"))
+    False -> Ok(Nil)
+  })
+  use turn_key <- result.try(
+    identity.signing_key(secret)
+    |> result.replace_error(Invalid("KUMOREN_TURN_KEY")),
   )
+  use turn_seconds <- result.try(seconds(
+    get,
+    "KUMOREN_TURN_SECONDS",
+    default: turn_seconds_maximum,
+    from: 1,
+    to: turn_seconds_maximum,
+  ))
+  use claim_seconds <- result.try(seconds(
+    get,
+    "KUMOREN_CLAIM_SECONDS",
+    default: claim_seconds_default,
+    from: claim_seconds_minimum,
+    to: claim_seconds_maximum,
+  ))
+  use model <- result.try(required(get, "KUMOREN_MODEL"))
+  use route <- result.try(route(get, model))
+  use input_tokens <- result.try(input_tokens(get))
+  use timeout_seconds <- result.try(model_timeout_seconds(get))
+  use provider <- result.try(provider(
+    get,
+    [access_token, engine_token, secret],
+    timeout_seconds,
+  ))
+  use retry <- result.try(retry_policy(timeout_seconds))
+  use budget_micro <- result.try(positive(get, "KUMOREN_BUDGET_MICRO"))
+  use turn_limit_micro <- result.try(positive(get, "KUMOREN_TURN_LIMIT_MICRO"))
+  use turn_request_limit <- result.try(positive(
+    get,
+    "KUMOREN_TURN_REQUEST_LIMIT",
+  ))
+  use report_files <- result.try(report_files(get))
+  use launcher <- result.try(launcher(get))
   use port <- result.map(case get("PORT") {
     Ok(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
     Error(Nil) -> Ok(4000)
   })
   let bind = get("BIND") |> result.unwrap("127.0.0.1")
-  Config(database_url:, access_token:, bind:, port:)
+  Config(
+    database_url:,
+    access_token:,
+    engine_token:,
+    turn_key:,
+    turn_seconds:,
+    claim_seconds:,
+    model:,
+    route:,
+    input_tokens:,
+    provider:,
+    budget_micro:,
+    turn_limit_micro:,
+    turn_request_limit:,
+    retry:,
+    report_files:,
+    launcher:,
+    bind:,
+    port:,
+  )
+}
+
+fn launcher(get: Get) -> Result(Option(Launcher), ConfigError) {
+  let name = "KUMOREN_LAUNCHER_URL"
+  case get(name) {
+    Error(Nil) -> Ok(None)
+    Ok(url) -> {
+      use base <- result.try(
+        request.to(url) |> result.replace_error(Invalid(name)),
+      )
+      use <- bool.guard(
+        when: base.host == ""
+          || base.query != None
+          || string.contains(url, "#")
+          || string.ends_with(url, "/"),
+        return: Error(Invalid(name)),
+      )
+      use secret <- result.map(token(get, "LAUNCHER_TOKEN"))
+      Some(Launcher(url, secret))
+    }
+  }
+}
+
+fn required(get: Get, name: String) -> Result(String, ConfigError) {
+  get(name) |> result.replace_error(Missing(name))
+}
+
+fn token(get: Get, name: String) -> Result(String, ConfigError) {
+  use value <- result.try(required(get, name))
+  case string.length(value) >= token_minimum {
+    True -> Ok(value)
+    False -> Error(Invalid(name))
+  }
+}
+
+fn positive(get: Get, name: String) -> Result(Int, ConfigError) {
+  use value <- result.try(required(get, name))
+  case int.parse(value) {
+    Ok(number) if number > 0 -> Ok(number)
+    _ -> Error(Invalid(name))
+  }
+}
+
+fn seconds(
+  get: Get,
+  name: String,
+  default default: Int,
+  from minimum: Int,
+  to maximum: Int,
+) -> Result(Int, ConfigError) {
+  case get(name) {
+    Error(Nil) -> Ok(default)
+    Ok(_) -> {
+      use seconds <- result.try(positive(get, name))
+      case seconds >= minimum && seconds <= maximum {
+        True -> Ok(seconds)
+        False -> Error(Invalid(name))
+      }
+    }
+  }
+}
+
+/// Prices are microdollars per million tokens. None of them has a default.
+fn route(get: Get, model: String) -> Result(models.Route, ConfigError) {
+  use price_version <- result.try(required(get, "KUMOREN_PRICE_VERSION"))
+  use input_price <- result.try(positive(get, "KUMOREN_INPUT_PRICE"))
+  use output_price <- result.try(positive(get, "KUMOREN_OUTPUT_PRICE"))
+  use max_output_tokens <- result.try(positive(get, "KUMOREN_MAX_OUTPUT_TOKENS"))
+  models.route(
+    name: model,
+    price_version:,
+    input_price:,
+    output_price:,
+    max_output_tokens:,
+  )
+  |> result.map_error(fn(invalid) {
+    case invalid.field {
+      "price_version" -> Invalid("KUMOREN_PRICE_VERSION")
+      _ -> Invalid("KUMOREN_MODEL")
+    }
+  })
+}
+
+fn input_tokens(get: Get) -> Result(Int, ConfigError) {
+  use context <- result.try(positive(get, "KUMOREN_CONTEXT_TOKENS"))
+  use output <- result.try(positive(get, "KUMOREN_MAX_OUTPUT_TOKENS"))
+  let input = context - output
+  case input >= input_tokens_minimum && context <= context_tokens_maximum {
+    True -> Ok(input)
+    False -> Error(Invalid("KUMOREN_CONTEXT_TOKENS"))
+  }
+}
+
+fn model_timeout_seconds(get: Get) -> Result(Int, ConfigError) {
+  use seconds <- result.try(positive(get, "KUMOREN_MODEL_TIMEOUT_SECONDS"))
+  use <- bool.guard(
+    when: seconds > model_seconds_maximum,
+    return: Error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")),
+  )
+  Ok(seconds)
+}
+
+/// The pause is one second before the second send and two before the third; a
+/// `Retry-After` longer than that is obeyed. One send may last the model
+/// timeout plus the adapter grace, and the series must end inside the wait of
+/// the engine.
+fn retry_policy(timeout_seconds: Int) -> Result(models.Policy, ConfigError) {
+  models.retry_policy(
+    max_attempts: retry_attempts_maximum,
+    first_pause_ms: retry_pause_ms,
+    send_ms: timeout_seconds * 1000 + models.send_grace_ms,
+    window_ms: model_wait_ms,
+  )
+  |> result.replace_error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS"))
+}
+
+/// The key of the provider is its own secret: the engine must not hold it.
+fn provider(
+  get: Get,
+  other_secrets: List(String),
+  timeout_seconds: Int,
+) -> Result(models.Provider, ConfigError) {
+  use url <- result.try(required(get, "KUMOREN_MODEL_URL"))
+  use key <- result.try(required(get, "KUMOREN_MODEL_KEY"))
+  use <- bool.guard(
+    when: list.contains(other_secrets, key),
+    return: Error(Invalid("KUMOREN_MODEL_KEY")),
+  )
+  models.openai_provider(url:, key:, timeout_ms: timeout_seconds * 1000)
+  |> result.map_error(fn(invalid) {
+    case invalid.field {
+      "url" -> Invalid("KUMOREN_MODEL_URL")
+      "key" -> Invalid("KUMOREN_MODEL_KEY")
+      _ -> Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")
+    }
+  })
+}
+
+/// Both or none: a comparison takes two reports.
+fn report_files(get: Get) -> Result(List(String), ConfigError) {
+  case get("KUMOREN_REPORT_A"), get("KUMOREN_REPORT_B") {
+    Error(Nil), Error(Nil) -> Ok([])
+    Ok(_), Error(Nil) -> Error(Missing("KUMOREN_REPORT_B"))
+    Error(Nil), Ok(_) -> Error(Missing("KUMOREN_REPORT_A"))
+    Ok(a), Ok(b) ->
+      case reports.name(a) == reports.name(b) {
+        True -> Error(Invalid("KUMOREN_REPORT_B"))
+        False -> Ok([a, b])
+      }
+  }
 }
 
 pub fn describe(error: ConfigError) -> String {

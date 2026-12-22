@@ -1,0 +1,194 @@
+//// Server-rendered HTML. All untrusted strings are text nodes.
+
+import gleam/dynamic/decode
+import gleam/int
+import gleam/json
+import gleam/list
+import gleam/option.{None, Some}
+import hub/answer
+import hub/session_api.{type Priced}
+import lustre/attribute as a
+import lustre/element.{type Element}
+import lustre/element/html as h
+import mcp_hub
+import sessions
+import wisp.{type Response}
+
+fn page(title: String, body: List(Element(Nil)), status: Int) -> Response {
+  h.html([a.lang("en")], [
+    h.head([], [
+      h.meta([
+        a.name("viewport"),
+        a.attribute("content", "width=device-width, initial-scale=1"),
+      ]),
+      h.title([], title),
+    ]),
+    h.body([], [h.main([], [h.h1([], [h.text(title)]), ..body])]),
+  ])
+  |> element.to_document_string
+  |> wisp.html_response(status)
+}
+
+pub fn denied() -> Response {
+  page("Sign in required", [h.a([a.href("/")], [h.text("Sign in")])], 401)
+}
+
+fn hidden(name: String, value: String) -> Element(Nil) {
+  h.input([a.type_("hidden"), a.name(name), a.value(value)])
+}
+
+pub fn login(csrf: String) -> Response {
+  page(
+    "Kumoren",
+    [
+      h.form([a.method("post"), a.action("/login")], [
+        hidden("csrf", csrf),
+        h.label([], [
+          h.text("Local access token "),
+          h.input([a.type_("password"), a.name("token"), a.required(True)]),
+        ]),
+        h.button([], [h.text("Sign in")]),
+      ]),
+    ],
+    200,
+  )
+}
+
+pub fn question(csrf: String, id: String) -> Response {
+  page(
+    "Compare reports",
+    [
+      h.form([a.method("post"), a.action("/ask")], [
+        hidden("csrf", csrf),
+        hidden("id", id),
+        h.label([], [
+          h.text("Question "),
+          h.input([a.name("question"), a.required(True)]),
+        ]),
+        h.button([], [h.text("Compare")]),
+      ]),
+    ],
+    200,
+  )
+}
+
+pub fn session(entries: List(Priced)) -> Response {
+  page(
+    "Comparison",
+    list.append(list.map(entries, entry), [
+      h.a([a.href("/")], [h.text("New comparison")]),
+    ]),
+    200,
+  )
+}
+
+fn entry(priced: Priced) -> Element(Nil) {
+  let cost = priced.cost
+  let body = case priced.entry.turn {
+    None -> [h.text("No turn")]
+    Some(turn) ->
+      case turn.state {
+        sessions.Running -> [
+          h.p([], [h.text("Running — reload to check progress.")]),
+        ]
+        sessions.Stopping -> [
+          h.p([], [h.text("Stopping — reload to check progress.")]),
+        ]
+        sessions.Stopped -> [h.p([], [h.text("Stopped.")])]
+        sessions.Failed(code) -> [h.p([], [h.text("Failed: " <> code)])]
+        sessions.Done(answer, draft) -> [
+          h.h3([], [h.text("Done — answer")]),
+          case answer.personal(answer) {
+            Ok(text) -> h.pre([], [h.text(text)])
+            Error(Nil) -> comparison(answer)
+          },
+          h.h3([], [h.text("Private draft")]),
+          h.p([], [h.text(draft)]),
+        ]
+      }
+  }
+  h.article([], [
+    h.h2([], [h.text(priced.entry.text)]),
+    h.p([], [
+      h.text(
+        "Cost (microdollars): settled "
+        <> int.to_string(cost.settled_micro)
+        <> ", held "
+        <> int.to_string(cost.held_micro),
+      ),
+    ]),
+    ..body
+  ])
+}
+
+// A valid stored answer can have a different shape from the comparison
+// engine's. Keep all of it visible even if it has no comparison fields.
+fn comparison(value: String) -> Element(Nil) {
+  let raw = h.pre([], [h.text(value)])
+  case json.parse(value, comparison_decoder()) {
+    Ok(rows) ->
+      h.section([], [
+        rows,
+        h.details([], [h.summary([], [h.text("Full answer")]), raw]),
+      ])
+    Error(_) ->
+      case answer.citations(value) {
+        Ok(items) -> h.section([], [raw, sources(items)])
+        Error(_) -> h.section([], [raw, h.text("Cannot read citations")])
+      }
+  }
+}
+
+fn comparison_decoder() -> decode.Decoder(Element(Nil)) {
+  use changes <- decode.field("deltas", decode.list(change_decoder()))
+  use totals <- decode.field("aggregates", decode.list(total_decoder()))
+  decode.success(h.section([], [h.ul([], totals), h.ol([], changes)]))
+}
+
+fn total_decoder() -> decode.Decoder(Element(Nil)) {
+  use name <- decode.field("name", decode.string)
+  use before <- decode.field("value_a", decode.int)
+  use after <- decode.field("value_b", decode.int)
+  use difference <- decode.field("value", decode.int)
+  decode.success(
+    h.li([], [
+      h.text(
+        name
+        <> ": "
+        <> int.to_string(before)
+        <> " → "
+        <> int.to_string(after)
+        <> " (change: "
+        <> int.to_string(difference)
+        <> ")",
+      ),
+    ]),
+  )
+}
+
+fn change_decoder() -> decode.Decoder(Element(Nil)) {
+  use store <- decode.field("store", decode.string)
+  use field <- decode.field("field", decode.string)
+  use kind <- decode.field("kind", decode.string)
+  use items <- decode.then(answer.delta_decoder())
+  decode.success(
+    h.li([], [h.text(store <> " · " <> field <> ": " <> kind), sources(items)]),
+  )
+}
+
+fn sources(items: List(mcp_hub.Citation)) -> Element(Nil) {
+  h.ul(
+    [],
+    list.map(items, fn(item) {
+      h.li([], [
+        h.text(
+          item.document
+          <> " · "
+          <> item.pointer
+          <> " = "
+          <> int.to_string(item.value),
+        ),
+      ])
+    }),
+  )
+}

@@ -5,6 +5,7 @@
 ////
 
 import gleam/dynamic/decode
+import gleam/option.{type Option}
 import pog
 
 /// Changes an event of one turn. The trigger must refuse this.
@@ -20,6 +21,28 @@ pub fn change_event(
 
   "-- Changes an event of one turn. The trigger must refuse this.
 update audit.event
+set kind = 'changed'
+where turn_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Changes an event of the late series. The trigger must refuse this.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn change_late_event(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Changes an event of the late series. The trigger must refuse this.
+update audit.late_event
 set kind = 'changed'
 where turn_id = $1;
 "
@@ -50,6 +73,63 @@ where turn_id = $1;
   |> pog.execute(db)
 }
 
+/// Deletes the late events of one turn. The trigger must refuse this.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn delete_late_event(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Deletes the late events of one turn. The trigger must refuse this.
+delete from audit.late_event
+where turn_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `read_counter` query
+/// defined in `./test/audit/sql/read_counter.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ReadCounterRow {
+  ReadCounterRow(last_sequence: Int, final_sequence: Option(Int))
+}
+
+/// The counter of one turn: the number of its last event and of its final one.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn read_counter(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(ReadCounterRow), pog.QueryError) {
+  let decoder = {
+    use last_sequence <- decode.field(0, decode.int)
+    use final_sequence <- decode.field(1, decode.optional(decode.int))
+    decode.success(ReadCounterRow(last_sequence:, final_sequence:))
+  }
+
+  "-- The counter of one turn: the number of its last event and of its final one.
+select last_sequence, final_sequence
+from audit.turn_counter
+where turn_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Empties the journal. The trigger must refuse this.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -62,6 +142,24 @@ pub fn truncate_events(
 
   "-- Empties the journal. The trigger must refuse this.
 truncate audit.event;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Empties the late series. The trigger must refuse this.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn truncate_late_events(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Empties the late series. The trigger must refuse this.
+truncate audit.late_event;
 "
   |> pog.query
   |> pog.returning(decoder)

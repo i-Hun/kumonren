@@ -4,16 +4,30 @@ One repository, one language, many small modules.
 
 ```
 apps/hub/            composition root: HTTP, configuration, supervision
+apps/engine/         runs one turn at a time against the hub
+apps/launcher/       starts sandboxes and runs commands in them
 packages/storage/    connection pool, transactions, typed database failures
-packages/jobs/       queue of background work
-packages/sessions/   sessions and their messages
-packages/audit/      append-only events of a turn
+packages/jobs/       queue of background work, on Oban
+packages/sessions/   sessions, their messages and turns
+packages/audit/      append-only events of a turn, without their text
+packages/history/    full messages of a turn, the working copy of the model
+packages/agent_loop/ the agent loop and its base tools: asks the model, runs calls, checks the answer
+packages/identity/   the short-lived token of a turn
+packages/sandbox/    sandboxes through OpenShell or as Kubernetes pods
+packages/ffi/        bridges to packages without types
+packages/mcp_hub/    documents, the read tool, the check of citations
+packages/usage/      budgets, reservations and the charge journal
+packages/models/     one paid model request: reserve, send, save its answer, settle
+packages/approvals/  one yes of a person permits one action
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
+deploy/helm/         the chart for Kubernetes
+deploy/kind/         the chart in a throwaway cluster
+test/scenarios/      end-to-end scenarios in Compose
 scripts/             migrations and code checks
 ```
 
-Later modules get their own package when their first slice is written: `agent_loop`, `sandbox`, `models`, `usage`, `identity`, `approvals`, `mcp_hub`, `skill_hub`, `tasks`, `memory`. A bridge to an Elixir package goes to `ffi`. No empty packages in advance.
+Later modules get their own package when their first slice is written: `skill_hub`, `tasks`, `memory`. No empty packages in advance.
 
 ## A module
 
@@ -58,7 +72,7 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 | A slice has a test | A sample without a test is not a sample |
 | Files up to 400 lines, documents up to their word limit, a new document gets one | Both people and agents can read them |
 
-CI also runs `gleam format --check`, a build with warnings as errors, all tests on a real PostgreSQL and `squirrel check`. It finds the projects and their SQL by itself, a new package needs no change there. It then starts Compose and sends a message.
+CI also runs `gleam format --check`, a build with warnings as errors, all tests on a real PostgreSQL and `squirrel check`. It finds the projects and their SQL by itself, a new package needs no change there. It then starts Compose, sends a message and runs the scenarios.
 
 The one allowed `panic` is in the `main` of an application, when it cannot start.
 

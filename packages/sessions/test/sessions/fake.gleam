@@ -1,0 +1,21 @@
+//// A turn store for the slice tests: each test gives the one port it needs.
+
+import sessions/ports
+
+pub fn turns() -> ports.TurnStore {
+  ports.TurnStore(
+    open: unused,
+    claim: unused,
+    renew: unused,
+    complete: unused,
+    fail: unused,
+    read: unused,
+    stop: unused,
+    confirm_stop: unused,
+    close_stopped: fn() { unused(Nil) },
+  )
+}
+
+fn unused(_) -> Result(a, ports.StoreError) {
+  Error(ports.StoreDefect("unused"))
+}

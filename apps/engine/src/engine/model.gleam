@@ -1,0 +1,100 @@
+//// The model port of the turn loop. The messages of a request are the working
+//// copy that the hub prepares, not those the loop holds: the copy is what the
+//// model edited and what fits its context.
+
+import agent_loop.{type Completion, type ModelRequest, type PortError}
+import engine/hub_client.{type Send, type Turn}
+import engine/journal
+import gleam/bit_array
+import gleam/dynamic/decode.{type Decoder}
+import gleam/int
+import gleam/json
+import gleam/result
+
+/// The hub could not prepare a request. The turn has not failed: its lease runs
+/// out and another engine continues it.
+pub const hub_unavailable = "hub_unavailable"
+
+pub fn complete(
+  send: Send,
+  turn: Turn,
+  request: ModelRequest,
+  pause_ms: Int,
+) -> Result(Completion, PortError) {
+  let tools = agent_loop.tools_json(request.tools)
+  let ask = fn(key, messages) {
+    // Both parts are JSON already.
+    let input =
+      "{\"messages\":"
+      <> agent_loop.messages_json(messages)
+      <> ",\"tools\":"
+      <> tools
+      <> "}"
+    hub_client.ask_model(send, turn, key:, input:, pause_ms:)
+  }
+  use messages <- result.try(
+    agent_loop.prepare_request(
+      prepare: fn() {
+        prepare(send, turn, bit_array.byte_size(<<tools:utf8>>))
+        |> known
+      },
+      summarize: fn(through, messages) {
+        ask("summary-" <> int.to_string(through), messages)
+        |> result.map(fn(reply) { reply.text })
+      },
+      record: fn(through, text) {
+        journal.record_summary(send, turn, through, text) |> known
+      },
+    ),
+  )
+  use reply <- result.map(ask(
+    "model-" <> int.to_string(request.number),
+    messages,
+  ))
+  let finish = case reply.tool_calls {
+    [] -> agent_loop.stopped()
+    [_, ..] -> agent_loop.tool_use()
+  }
+  agent_loop.completion(reply.text, reply.tool_calls, finish)
+}
+
+/// Keeps an unreachable hub apart from an unknown outcome of a paid request,
+/// which ends the turn.
+fn known(outcome: Result(a, PortError)) -> Result(a, PortError) {
+  use error <- result.map_error(outcome)
+  case agent_loop.denied_code(error) {
+    Ok(_) -> error
+    Error(Nil) -> agent_loop.denied(hub_unavailable)
+  }
+}
+
+fn prepare(
+  send: Send,
+  turn: Turn,
+  tools_bytes: Int,
+) -> Result(agent_loop.Prepared, PortError) {
+  hub_client.post(
+    send,
+    turn,
+    "context",
+    "context",
+    [#("tools_bytes", json.int(tools_bytes))],
+    prepared_decoder(),
+  )
+}
+
+fn prepared_decoder() -> Decoder(agent_loop.Prepared) {
+  let messages = decode.list(journal.message_decoder())
+  use state <- decode.field("state", decode.string)
+  case state {
+    "ready" -> decode.at(["messages"], messages) |> decode.map(agent_loop.ready)
+    "summarize" -> {
+      use through <- decode.field("through", decode.int)
+      use source <- decode.field("source", messages)
+      use tokens <- decode.field("summary_tokens", decode.int)
+      use bytes <- decode.field("summary_bytes", decode.int)
+      decode.success(agent_loop.summarize(through:, source:, tokens:, bytes:))
+    }
+    _ -> decode.failure(agent_loop.ready([]), "a known state")
+  }
+}

@@ -1,0 +1,106 @@
+//// What this module needs from the outside. A port is a record of functions;
+//// tests pass a fake, the application passes an adapter.
+
+import gleam/option.{type Option}
+import models/domain
+
+/// One model request. `input` is the JSON of messages and tools; it never names
+/// a model or a token limit.
+pub type Request {
+  Request(
+    request_id: String,
+    route: String,
+    input: String,
+    max_output_tokens: Int,
+  )
+}
+
+/// No complete answer came. The kind of failure decides whether the same
+/// request may be sent again; the provider may have counted it, so the caller
+/// keeps the maximum.
+pub type Interrupted {
+  Interrupted(failure: domain.Failure)
+}
+
+/// A clock and a pause for the waits between attempts. The handler stays pure:
+/// tests pass a fake that moves the clock instead of sleeping.
+pub type Timer {
+  Timer(now_ms: fn() -> Int, sleep: fn(Int) -> Nil)
+}
+
+pub type Provider {
+  /// The adapter must send `max_output_tokens` from the request. It must not
+  /// retry by itself: a second send under a new key could pay twice.
+  Provider(send: fn(Request) -> Result(domain.Answer, Interrupted))
+}
+
+pub type SavedAnswer {
+  SavedAnswer(
+    input_digest: String,
+    model: String,
+    output: String,
+    input_tokens: Int,
+    output_tokens: Int,
+  )
+}
+
+pub type AnswerError {
+  /// The store is not reachable; the outcome may be unknown.
+  AnswersUnavailable
+  /// A rule or a defect refused the step.
+  AnswersFailed(detail: String)
+}
+
+pub type Answers {
+  Answers(
+    find: fn(String) -> Result(Option(SavedAnswer), AnswerError),
+    save: fn(String, SavedAnswer) -> Result(Nil, AnswerError),
+  )
+}
+
+pub type Reserve {
+  Reserve(
+    request_id: String,
+    turn_id: String,
+    account: String,
+    period: String,
+    route: String,
+    request_digest: String,
+    price_version: String,
+    maximum_micro: Int,
+    turn_limit_micro: Int,
+    turn_request_limit: Int,
+  )
+}
+
+pub type Usage {
+  Usage(
+    model_actual: String,
+    input_tokens: Int,
+    output_tokens: Int,
+    cost_micro: Int,
+  )
+}
+
+pub type MeterError {
+  BudgetExhausted
+  TurnLimitReached
+  TurnRequestsExhausted
+  RequestIdReused
+  /// The request was sent, settled or released before.
+  AlreadyRequested
+  /// The reservation was released before it was sent.
+  AlreadyReleased
+  /// The step may or may not be stored. Repeat only with the same request key.
+  MeterUnavailable
+  /// A rule or a defect refused the step.
+  MeterRefused(detail: String)
+}
+
+pub type Meter {
+  Meter(
+    reserve: fn(Reserve) -> Result(Nil, MeterError),
+    mark_sent: fn(String) -> Result(Nil, MeterError),
+    settle: fn(String, Usage) -> Result(Nil, MeterError),
+  )
+}

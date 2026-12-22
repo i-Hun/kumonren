@@ -1,0 +1,287 @@
+//// Ported from oh-my-pi (MIT, © Mario Zechner, Can Bölük,
+//// Stencil Labs, Inc.):
+//// packages/agent/src/agent-loop.ts, commit 268d05b.
+////
+//// Rules about calls: pairing, unique ids, batches and their results. Pure.
+
+import agent_loop/ports
+import agent_loop/run_turn/domain
+import agent_loop/tools
+import gleam/dict
+import gleam/dynamic/decode
+import gleam/int
+import gleam/json
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import gleam/string
+
+pub fn messages(entries: List(domain.Entry)) -> List(ports.Message) {
+  list.filter_map(entries, fn(entry) {
+    case entry {
+      domain.Said(message) -> Ok(message)
+      domain.Dispatched(_) | domain.Held(_) -> Error(Nil)
+    }
+  })
+}
+
+/// Messages as a model accepts them: the results of an answer directly follow
+/// it. The journal may hold a user message that came while a call waited.
+pub fn paired(messages: List(ports.Message)) -> List(ports.Message) {
+  case messages {
+    [] -> []
+    [ports.Assistant(_, calls) as answer, ..rest] -> {
+      let #(results, others) = list.partition(rest, answers(_, calls))
+      [answer, ..list.append(results, paired(others))]
+    }
+    [message, ..rest] -> [message, ..paired(rest)]
+  }
+}
+
+fn answers(message: ports.Message, calls: List(ports.ToolCall)) -> Bool {
+  case message {
+    ports.ToolResult(call_id, _) ->
+      list.any(calls, fn(call) { call.id == call_id })
+    _ -> False
+  }
+}
+
+/// Calls that were started and not handed back as held.
+pub fn started(entries: List(domain.Entry)) -> List(String) {
+  list.fold(entries, [], fn(ids, entry) {
+    case entry {
+      domain.Dispatched(call_id) -> [call_id, ..ids]
+      domain.Held(call_id) -> list.filter(ids, fn(id) { id != call_id })
+      domain.Said(_) -> ids
+    }
+  })
+}
+
+pub fn assistant_count(messages: List(ports.Message)) -> Int {
+  list.fold(messages, 0, fn(count, message) {
+    case message {
+      ports.Assistant(..) -> count + 1
+      _ -> count
+    }
+  })
+}
+
+pub fn call_ids(messages: List(ports.Message)) -> List(String) {
+  list.filter_map(messages, fn(message) {
+    case message {
+      ports.Assistant(_, calls) -> Ok(list.map(calls, fn(call) { call.id }))
+      _ -> Error(Nil)
+    }
+  })
+  |> list.flatten
+}
+
+/// Calls of the last assistant reply that have no result yet.
+pub fn pending(messages: List(ports.Message)) -> List(ports.ToolCall) {
+  let answered =
+    list.filter_map(messages, fn(message) {
+      case message {
+        ports.ToolResult(call_id, _) -> Ok(call_id)
+        _ -> Error(Nil)
+      }
+    })
+  case last_assistant(messages) {
+    Ok(ports.Assistant(_, calls)) ->
+      list.filter(calls, fn(call) { !list.contains(answered, call.id) })
+    _ -> []
+  }
+}
+
+/// The reply text when the transcript ends with an assistant reply without calls.
+pub fn ended(messages: List(ports.Message)) -> Option(String) {
+  case list.last(messages) {
+    Ok(ports.Assistant(text, [])) -> Some(text)
+    _ -> None
+  }
+}
+
+fn last_assistant(messages: List(ports.Message)) -> Result(ports.Message, Nil) {
+  list.reverse(messages)
+  |> list.find(fn(message) {
+    case message {
+      ports.Assistant(..) -> True
+      _ -> False
+    }
+  })
+}
+
+/// Rename ids that repeat a reply, another call of this reply or a dispatched
+/// call. Empty ids get minted.
+pub fn unique_calls(
+  calls: List(ports.ToolCall),
+  taken: List(String),
+) -> List(ports.ToolCall) {
+  unique_calls_loop(calls, taken)
+}
+
+fn unique_calls_loop(
+  calls: List(ports.ToolCall),
+  taken: List(String),
+) -> List(ports.ToolCall) {
+  case calls {
+    [] -> []
+    [call, ..rest] -> {
+      let id = unique_id(call.id, taken)
+      [ports.ToolCall(..call, id: id), ..unique_calls_loop(rest, [id, ..taken])]
+    }
+  }
+}
+
+fn unique_id(id: String, taken: List(String)) -> String {
+  case string.trim(id) {
+    "" -> minted_id(taken, 1)
+    clean ->
+      case list.contains(taken, clean) {
+        False -> clean
+        True -> duplicate_id(clean, taken, 1)
+      }
+  }
+}
+
+fn duplicate_id(base: String, taken: List(String), suffix: Int) -> String {
+  let candidate = base <> "_dup" <> int.to_string(suffix)
+  case list.contains(taken, candidate) {
+    True -> duplicate_id(base, taken, suffix + 1)
+    False -> candidate
+  }
+}
+
+fn minted_id(taken: List(String), number: Int) -> String {
+  let candidate = "call_" <> int.to_string(number)
+  case list.contains(taken, candidate) {
+    True -> minted_id(taken, number + 1)
+    False -> candidate
+  }
+}
+
+/// Consecutive shared calls form one batch; every exclusive call is a batch of
+/// one. An unknown tool counts as shared because it has no effect.
+pub fn plan(
+  calls: List(ports.ToolCall),
+  tools: List(tools.Tool),
+) -> List(List(ports.ToolCall)) {
+  list.chunk(calls, fn(call) {
+    case asks_exclusive(tools, call.name) {
+      True -> Some(call.id)
+      False -> None
+    }
+  })
+}
+
+fn asks_exclusive(tools: List(tools.Tool), name: String) -> Bool {
+  case find_tool(tools, name) {
+    Ok(tool) -> tool.mode == tools.Exclusive
+    Error(_) -> False
+  }
+}
+
+pub fn find_tool(
+  tools: List(tools.Tool),
+  name: String,
+) -> Result(tools.Tool, Nil) {
+  list.find(tools, fn(tool) { tool.name == name })
+}
+
+/// The one call of the last reply that may have an effect: the first valid
+/// exclusive one. Read from the transcript, so it is the same after a restart.
+pub fn effect_call(
+  messages: List(ports.Message),
+  tools: List(tools.Tool),
+) -> Option(String) {
+  case last_assistant(messages) {
+    Ok(ports.Assistant(_, calls)) ->
+      list.find(calls, fn(call) {
+        asks_exclusive(tools, call.name) && tool_problem(call, tools) == None
+      })
+      |> result.map(fn(call) { call.id })
+      |> option.from_result
+    _ -> None
+  }
+}
+
+fn refusal(
+  call: ports.ToolCall,
+  tools: List(tools.Tool),
+  effect: Option(String),
+) -> Option(String) {
+  case tool_problem(call, tools) {
+    Some(problem) -> Some(problem)
+    None ->
+      case asks_exclusive(tools, call.name) && effect != Some(call.id) {
+        True -> Some(domain.effect_limit_text)
+        False -> None
+      }
+  }
+}
+
+/// Why a call cannot run, or that it can. Invalid calls still get a result.
+pub fn tool_problem(
+  call: ports.ToolCall,
+  tools: List(tools.Tool),
+) -> Option(String) {
+  case find_tool(tools, call.name) {
+    Error(_) -> Some(unknown_tool_text(call.name, tools))
+    Ok(_) ->
+      case arguments_object(call.arguments) {
+        True -> None
+        False -> Some(domain.invalid_arguments_text)
+      }
+  }
+}
+
+fn unknown_tool_text(name: String, tools: List(tools.Tool)) -> String {
+  let names = list.map(tools, fn(tool) { tool.name }) |> string.join(", ")
+  let available = case names {
+    "" -> "none"
+    _ -> names
+  }
+  "unknown tool \"" <> name <> "\"; available tools: " <> available
+}
+
+fn arguments_object(arguments: String) -> Bool {
+  case json.parse(from: arguments, using: decode.dynamic) {
+    Ok(value) -> {
+      case decode.run(value, decode.dict(decode.string, decode.dynamic)) {
+        Ok(_) -> True
+        Error(_) -> False
+      }
+    }
+    Error(_) -> False
+  }
+}
+
+pub fn executable(
+  calls: List(ports.ToolCall),
+  tools: List(tools.Tool),
+  effect: Option(String),
+) -> List(ports.ToolCall) {
+  list.filter(calls, fn(call) { refusal(call, tools, effect) == None })
+}
+
+/// One entry per call, in call order: its result, or `Held` when it waits for a
+/// person. A missing or aborted report is a result too; none fails the turn.
+pub fn outcomes(
+  calls: List(ports.ToolCall),
+  tools: List(tools.Tool),
+  effect: Option(String),
+  reports: List(tools.ToolReport),
+) -> List(domain.Entry) {
+  let found =
+    dict.from_list(list.map(reports, fn(report) { #(report.call_id, report) }))
+  list.map(calls, fn(call) {
+    let said = fn(content) { domain.Said(ports.ToolResult(call.id, content)) }
+    case refusal(call, tools, effect), dict.get(found, call.id) {
+      Some(problem), _ -> said(problem)
+      None, Ok(tools.Returned(_, content)) -> said(content)
+      None, Ok(tools.Errored(_, message)) -> said(message)
+      None, Ok(tools.Aborted(_)) -> said(domain.aborted_text)
+      None, Ok(tools.NeedsHuman(_)) -> domain.Held(call.id)
+      None, Error(_) -> said(domain.missing_report_text)
+    }
+  })
+}

@@ -1,0 +1,64 @@
+//// This module contains the code to run the sql queries defined in
+//// `./src/models/find_answer/sql`.
+//// > 🐿️ This module was generated automatically using v4.7.0 of
+//// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+////
+
+import gleam/dynamic/decode
+import pog
+
+/// A row you get from running the `find_answer` query
+/// defined in `./src/models/find_answer/sql/find_answer.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FindAnswerRow {
+  FindAnswerRow(
+    input_digest: String,
+    model: String,
+    output: String,
+    input_tokens: Int,
+    output_tokens: Int,
+  )
+}
+
+/// The saved answer of one request id, if it was saved.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn find_answer(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(FindAnswerRow), pog.QueryError) {
+  let decoder = {
+    use input_digest <- decode.field(0, decode.string)
+    use model <- decode.field(1, decode.string)
+    use output <- decode.field(2, decode.string)
+    use input_tokens <- decode.field(3, decode.int)
+    use output_tokens <- decode.field(4, decode.int)
+    decode.success(FindAnswerRow(
+      input_digest:,
+      model:,
+      output:,
+      input_tokens:,
+      output_tokens:,
+    ))
+  }
+
+  "-- The saved answer of one request id, if it was saved.
+select
+  input_digest,
+  model,
+  output,
+  input_tokens,
+  output_tokens
+from models.answer
+where request_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

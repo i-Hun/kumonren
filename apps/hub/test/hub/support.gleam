@@ -1,0 +1,263 @@
+//// Helpers of the hub tests: settings, a hub over the test database and
+//// requests of the user and of the engine.
+
+import envoy
+import gleam/dict
+import gleam/dynamic/decode
+import gleam/erlang/process.{type Subject}
+import gleam/http
+import gleam/int
+import gleam/json
+import gleam/list
+import gleam/option.{type Option}
+import gleam/result
+import gleam/string
+import hub/config.{type Config}
+import hub/context.{type Context, Context}
+import hub/router
+import mcp_hub
+import models
+import pog
+import sessions
+import simplifile
+import storage
+import wisp.{type Request, type Response}
+import wisp/simulate
+
+pub const access_token = "user-0123456789abcdef0123456789abcdef"
+
+pub const engine_token = "engine-0123456789abcdef0123456789abcdef"
+
+pub const model = "synthetic-model"
+
+pub fn settings() -> List(#(String, String)) {
+  [
+    #("DATABASE_URL", "postgres://localhost/kumoren"),
+    #("KUMOREN_TOKEN", access_token),
+    #("KUMOREN_ENGINE_TOKEN", engine_token),
+    #("KUMOREN_TURN_KEY", string.repeat("k", 32)),
+    #("KUMOREN_MODEL", model),
+    #("KUMOREN_PRICE_VERSION", "test-1"),
+    #("KUMOREN_INPUT_PRICE", "1000000"),
+    #("KUMOREN_OUTPUT_PRICE", "2000000"),
+    #("KUMOREN_MAX_OUTPUT_TOKENS", "1000"),
+    #("KUMOREN_CONTEXT_TOKENS", "100000"),
+    #("KUMOREN_MODEL_URL", "http://provider.invalid/v1"),
+    #("KUMOREN_MODEL_KEY", "provider-key"),
+    #("KUMOREN_MODEL_TIMEOUT_SECONDS", "30"),
+    #("KUMOREN_BUDGET_MICRO", "1000000000"),
+    #("KUMOREN_TURN_LIMIT_MICRO", "1000000"),
+    #("KUMOREN_TURN_REQUEST_LIMIT", "12"),
+  ]
+}
+
+pub fn configuration() -> Config {
+  let values = dict.from_list(settings())
+  let assert Ok(config) = config.read(dict.get(values, _))
+  config
+}
+
+/// A hub whose database is never reached: only the message route works.
+pub fn without_database(
+  token: String,
+  accept_message: context.AcceptMessage,
+) -> Context {
+  let db = pog.named_connection(process.new_name("no_database"))
+  Context(
+    ..context.build(db, configuration(), option.None),
+    access_token: token,
+    accept_message:,
+  )
+}
+
+/// Every test starts its own pool and none of them is closed, so all of them
+/// together must stay under the 100 connections of PostgreSQL.
+pub fn database() -> pog.Connection {
+  let assert Ok(url) = envoy.get("DATABASE_URL")
+  let assert Ok(pool) = storage.pool(process.new_name("test_pool"), url, 1)
+  let assert Ok(started) = pog.start(pool)
+  started.data
+}
+
+pub fn hub(db: pog.Connection, provider: Option(models.Provider)) -> Context {
+  let config = configuration()
+  let assert Ok(Nil) = context.set_budget(db, config)
+  // Turns that a test leaves behind must not come back while others run.
+  Context(..context.build(db, config, provider), claim_seconds: 900)
+}
+
+/// A provider that answers as `answering` and reports each send.
+pub fn provider(
+  sends: Subject(String),
+  answering: String,
+  during: fn() -> Nil,
+) -> models.Provider {
+  models.provider(fn(request) {
+    during()
+    process.send(sends, request.request_id)
+    Ok(models.Answer(
+      model: answering,
+      output: "synthetic output",
+      input_tokens: 100,
+      output_tokens: 10,
+    ))
+  })
+}
+
+pub fn count(sends: Subject(String)) -> Int {
+  case process.receive(sends, within: 0) {
+    Ok(_) -> 1 + count(sends)
+    Error(Nil) -> 0
+  }
+}
+
+pub fn fresh(prefix: String) -> String {
+  prefix <> "-" <> int.to_string(int.random(1_000_000_000))
+}
+
+pub fn send(context: Context, request: Request) -> #(Int, String) {
+  let response: Response = router.handle(request, context)
+  #(response.status, simulate.read_body(response))
+}
+
+pub fn post(
+  path: String,
+  token: String,
+  key: String,
+  body: List(#(String, json.Json)),
+) -> Request {
+  simulate.request(http.Post, path)
+  |> simulate.header("authorization", "Bearer " <> token)
+  |> simulate.header("idempotency-key", key)
+  |> simulate.json_body(json.object(body))
+}
+
+pub fn read(context: Context, session_id: String) -> #(Int, String) {
+  let request =
+    simulate.request(http.Get, "/api/v1/sessions/" <> session_id)
+    |> simulate.header("authorization", "Bearer " <> access_token)
+  send(context, request)
+}
+
+pub fn message(
+  context: Context,
+  session_id: String,
+  text: String,
+) -> #(Int, String) {
+  let path = "/api/v1/sessions/" <> session_id <> "/messages"
+  send(context, post(path, access_token, "r-1", [#("text", json.string(text))]))
+}
+
+pub fn claim(context: Context, key: String) -> #(Int, String) {
+  send(context, post("/internal/v1/turns/claim", engine_token, key, []))
+}
+
+/// Sends the message and claims until its own turn comes: turns that other
+/// tests left waiting are taken on the way. Returns the key and the answer.
+pub fn open_and_claim(
+  context: Context,
+  session_id: String,
+) -> #(String, String) {
+  let assert #(202, _) = message(context, session_id, "Compare " <> session_id)
+  claim_until(context, "Compare " <> session_id, 1000)
+}
+
+pub fn claim_until(
+  context: Context,
+  question: String,
+  left: Int,
+) -> #(String, String) {
+  let assert True = left > 0
+  let key = fresh("claim")
+  let assert #(200, body) = claim(context, key)
+  case text_of(body, "question") == question {
+    True -> #(key, body)
+    False -> claim_until(context, question, left - 1)
+  }
+}
+
+pub type Turn {
+  Turn(id: String, token: String, claim_key: String)
+}
+
+pub fn claimed(context: Context, session_id: String) -> Turn {
+  let #(claim_key, body) = open_and_claim(context, session_id)
+  Turn(id: text_of(body, "turn_id"), token: text_of(body, "token"), claim_key:)
+}
+
+pub fn call(
+  context: Context,
+  turn: Turn,
+  token: String,
+  action: String,
+  key: String,
+  body: List(#(String, json.Json)),
+) -> #(Int, String) {
+  let path = "/internal/v1/turns/" <> turn.id <> "/" <> action
+  send(context, post(path, token, key, body))
+}
+
+pub fn model_body(model: String) {
+  model_body_with(model, "{\"messages\":[]}")
+}
+
+pub fn model_body_with(model: String, input: String) {
+  [#("model", json.string(model)), #("input", json.string(input))]
+}
+
+pub fn tool_body(tool: String, document: String) {
+  [#("tool", json.string(tool)), #("document", json.string(document))]
+}
+
+pub fn finish_body(document: String, value: Int) {
+  let citation =
+    json.object([
+      #("report", json.string(document)),
+      #("pointer", json.string("/rows/0/sessions")),
+      #("value", json.int(value)),
+    ])
+  let delta = json.object([#("citations", json.array([citation], fn(c) { c }))])
+  let answer =
+    json.object([#("deltas", json.array([delta], fn(d) { d }))])
+    |> json.to_string
+  [
+    #("answer", json.string(answer)),
+    #("private_draft", json.string("private note")),
+  ]
+}
+
+pub fn first_sessions(source: String) -> Int {
+  let row = decode.at(["sessions"], decode.int)
+  let assert Ok([value, ..]) =
+    json.parse(source, decode.at(["rows"], decode.list(row)))
+  value
+}
+
+/// Takes every turn that other tests left, so the next claim gets a new one.
+pub fn drain(context: Context) -> Nil {
+  case claim(context, fresh("drain")) {
+    #(200, _) -> drain(context)
+    _ -> Nil
+  }
+}
+
+pub fn text_of(body: String, field: String) -> String {
+  let assert Ok(value) = json.parse(body, decode.at([field], decode.string))
+  value
+}
+
+pub fn document(context: Context) -> #(String, String) {
+  let assert Ok(body) =
+    simplifile.read("../../docs/acceptance/g0/synthetic-pair/atlas-a.json")
+  let name = fresh("report")
+  let assert Ok(mcp_hub.Added(..)) =
+    mcp_hub.add_document(context.documents, name:, body:)
+  #(name, body)
+}
+
+pub fn states(context: Context, session_id: String) -> List(sessions.State) {
+  let assert Ok(entries) = sessions.read_session(context.turns, session_id:)
+  list.filter_map(entries, fn(entry) {
+    option.to_result(entry.turn, Nil) |> result.map(fn(turn) { turn.state })
+  })
+}
