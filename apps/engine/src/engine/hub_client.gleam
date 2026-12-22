@@ -74,7 +74,7 @@ pub fn http(base_url: String) -> Send {
     )
     |> result.replace_error(Nil)
     |> result.try(fn(reply) {
-      bit_array.to_string(reply.1)
+      bit_array.to_string(reply.2)
       |> result.map(fn(text) { #(reply.0, text) })
     })
   }

@@ -31,6 +31,8 @@ pub type Config {
     turn_limit_micro: Int,
     /// Model requests of one turn.
     turn_request_limit: Int,
+    /// How often and how long a refused model request may be sent again.
+    retry: models.Policy,
     /// The files of the two reports to compare, or none.
     report_files: List(String),
     bind: String,
@@ -57,6 +59,17 @@ const claim_seconds_maximum = 900
 
 /// The engine waits longer than this for the answer of the hub.
 const model_seconds_maximum = 600
+
+/// The wait of the engine for one model request is 630 s (`timeout_ms` in
+/// `hub_client`). A series of sends must end ten seconds before it, or the
+/// engine gives the turn up while the hub is still sleeping between sends.
+const model_wait_ms = 620_000
+
+/// ADR-0026 allows no more than three sends of one request after temporary
+/// refusals; the pause doubles before every next one.
+const retry_attempts_maximum = 3
+
+const retry_pause_ms = 1000
 
 type Get =
   fn(String) -> Result(String, Nil)
@@ -100,9 +113,13 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   ))
   use model <- result.try(required(get, "KUMOREN_MODEL"))
   use route <- result.try(route(get, model))
-  use provider <- result.try(
-    provider(get, [access_token, engine_token, secret]),
-  )
+  use timeout_seconds <- result.try(model_timeout_seconds(get))
+  use provider <- result.try(provider(
+    get,
+    [access_token, engine_token, secret],
+    timeout_seconds,
+  ))
+  use retry <- result.try(retry_policy(timeout_seconds))
   use budget_micro <- result.try(positive(get, "KUMOREN_BUDGET_MICRO"))
   use turn_limit_micro <- result.try(positive(get, "KUMOREN_TURN_LIMIT_MICRO"))
   use turn_request_limit <- result.try(positive(
@@ -128,6 +145,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     budget_micro:,
     turn_limit_micro:,
     turn_request_limit:,
+    retry:,
     report_files:,
     bind:,
     port:,
@@ -194,10 +212,34 @@ fn route(get: Get, model: String) -> Result(models.Route, ConfigError) {
   })
 }
 
+fn model_timeout_seconds(get: Get) -> Result(Int, ConfigError) {
+  use seconds <- result.try(positive(get, "KUMOREN_MODEL_TIMEOUT_SECONDS"))
+  use <- bool.guard(
+    when: seconds > model_seconds_maximum,
+    return: Error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")),
+  )
+  Ok(seconds)
+}
+
+/// The pause is one second before the second send and two before the third; a
+/// `Retry-After` longer than that is obeyed. One send may last the model
+/// timeout plus the adapter grace, and the series must end inside the wait of
+/// the engine.
+fn retry_policy(timeout_seconds: Int) -> Result(models.Policy, ConfigError) {
+  models.retry_policy(
+    max_attempts: retry_attempts_maximum,
+    first_pause_ms: retry_pause_ms,
+    send_ms: timeout_seconds * 1000 + models.send_grace_ms,
+    window_ms: model_wait_ms,
+  )
+  |> result.replace_error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS"))
+}
+
 /// The key of the provider is its own secret: the engine must not hold it.
 fn provider(
   get: Get,
   other_secrets: List(String),
+  timeout_seconds: Int,
 ) -> Result(models.Provider, ConfigError) {
   use url <- result.try(required(get, "KUMOREN_MODEL_URL"))
   use key <- result.try(required(get, "KUMOREN_MODEL_KEY"))
@@ -205,12 +247,7 @@ fn provider(
     when: list.contains(other_secrets, key),
     return: Error(Invalid("KUMOREN_MODEL_KEY")),
   )
-  use seconds <- result.try(positive(get, "KUMOREN_MODEL_TIMEOUT_SECONDS"))
-  use <- bool.guard(
-    when: seconds > model_seconds_maximum,
-    return: Error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")),
-  )
-  models.openai_provider(url:, key:, timeout_ms: seconds * 1000)
+  models.openai_provider(url:, key:, timeout_ms: timeout_seconds * 1000)
   |> result.map_error(fn(invalid) {
     case invalid.field {
       "url" -> Invalid("KUMOREN_MODEL_URL")

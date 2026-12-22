@@ -1,8 +1,15 @@
-//// Slice: reserve a paid model request, send it once and settle it once.
+//// Slice: reserve a paid model request, send it and settle it once. A
+//// temporary refusal of the provider may be followed by another send under the
+//// next request id; every interrupted attempt keeps its maximum counted. The
+//// answer of each attempt is stored before it is settled, so a replay repeats
+//// the charge, never the call.
 
 import gleam/bool
+import gleam/int
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import models/complete/retry
 import models/domain
 import models/input
 import models/ports
@@ -26,6 +33,9 @@ pub type Completion {
     output: String,
     billing: Billing,
     save_failure: Option(ports.AnswerError),
+    /// Codes of the interrupted attempts after which the request was sent
+    /// again, in the order of the attempts.
+    retries: List(String),
   )
 }
 
@@ -59,13 +69,17 @@ pub type Refusal {
   /// The answers store could not be read. Nothing was reserved or sent.
   AnswersUnavailable
   /// No complete answer came. The reservation keeps its full maximum.
-  OutcomeUnknown(code: String)
+  /// `retries` are the interrupted attempts that were sent again before this
+  /// one.
+  OutcomeUnknown(code: String, retries: List(String))
 }
 
 pub fn handle(
   meter: ports.Meter,
   answers: ports.Answers,
   provider: ports.Provider,
+  policy: retry.Policy,
+  timer: ports.Timer,
   allowed_route: domain.Route,
   command: Command,
 ) -> Result(Completion, Refusal) {
@@ -94,14 +108,19 @@ pub fn handle(
         saved,
       )
     None ->
-      send(
+      attempt(
         meter,
         answers,
         provider,
+        policy,
+        timer,
         allowed_route,
         command,
         maximum_micro,
         digest,
+        number: 1,
+        started_ms: None,
+        retries: [],
       )
   }
 }
@@ -125,21 +144,30 @@ fn replay(
       input_tokens: saved.input_tokens,
       output_tokens: saved.output_tokens,
     )
-  Ok(finish(meter, allowed_route, request_id, maximum_micro, answer, None))
+  Ok(finish(meter, allowed_route, request_id, maximum_micro, answer, None, []))
 }
 
-fn send(
+/// One send: its own request id, its own reservation, its own answer and its
+/// own settlement. `started_ms` is the start of the first send of the series;
+/// the pause and the window count from it.
+fn attempt(
   meter: ports.Meter,
   answers: ports.Answers,
   provider: ports.Provider,
+  policy: retry.Policy,
+  timer: ports.Timer,
   allowed_route: domain.Route,
   command: Command,
   maximum_micro: Int,
   digest: String,
+  number number: Int,
+  started_ms started_ms: Option(Int),
+  retries retries: List(String),
 ) -> Result(Completion, Refusal) {
+  let request_id = attempt_id(command.request_id, number)
   use _ <- result.try(
     meter.reserve(ports.Reserve(
-      request_id: command.request_id,
+      request_id: request_id,
       turn_id: command.turn_id,
       account: command.account,
       period: command.period,
@@ -153,18 +181,21 @@ fn send(
     |> result.map_error(meter_refusal),
   )
   use _ <- result.try(
-    meter.mark_sent(command.request_id)
+    meter.mark_sent(request_id)
     |> result.map_error(meter_refusal),
   )
+  let started_ms = case started_ms {
+    Some(at) -> at
+    None -> timer.now_ms()
+  }
   case
     provider.send(ports.Request(
-      request_id: command.request_id,
+      request_id: request_id,
       route: domain.name(allowed_route),
       input: command.input,
       max_output_tokens: domain.max_output_tokens(allowed_route),
     ))
   {
-    Error(ports.Interrupted(code:)) -> Error(OutcomeUnknown(code: code))
     Ok(answer) -> {
       let saved =
         ports.SavedAnswer(
@@ -174,19 +205,54 @@ fn send(
           input_tokens: answer.input_tokens,
           output_tokens: answer.output_tokens,
         )
-      let save_failure = case answers.save(command.request_id, saved) {
+      let save_failure = case answers.save(request_id, saved) {
         Ok(Nil) -> None
         Error(error) -> Some(error)
       }
       Ok(finish(
         meter,
         allowed_route,
-        command.request_id,
+        request_id,
         maximum_micro,
         answer,
         save_failure,
+        retries,
       ))
     }
+    Error(ports.Interrupted(failure: failure)) -> {
+      let code = domain.failure_code(failure)
+      let elapsed_ms = timer.now_ms() - started_ms
+      case retry.decide(policy, number, elapsed_ms, failure) {
+        retry.Stop -> Error(OutcomeUnknown(code: code, retries: retries))
+        retry.Repeat(after_ms:) -> {
+          timer.sleep(after_ms)
+          attempt(
+            meter,
+            answers,
+            provider,
+            policy,
+            timer,
+            allowed_route,
+            command,
+            maximum_micro,
+            digest,
+            number: number + 1,
+            started_ms: Some(started_ms),
+            retries: list.append(retries, [code]),
+          )
+        }
+      }
+    }
+  }
+}
+
+/// The first attempt keeps the request id of the caller, every next one adds
+/// its number. The engine key has no `/`, so a repeat of the caller can only
+/// meet attempt 1 and never starts the series again.
+fn attempt_id(request_id: String, number: Int) -> String {
+  case number {
+    1 -> request_id
+    _ -> request_id <> "/" <> int.to_string(number)
   }
 }
 
@@ -197,6 +263,7 @@ fn finish(
   maximum_micro: Int,
   answer: domain.Answer,
   save_failure: Option(ports.AnswerError),
+  retries: List(String),
 ) -> Completion {
   let billing = case usable(answer) {
     False -> Held(maximum_micro: maximum_micro, reason: NoUsage)
@@ -229,6 +296,7 @@ fn finish(
     output: answer.output,
     billing:,
     save_failure:,
+    retries:,
   )
 }
 
