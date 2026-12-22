@@ -47,7 +47,7 @@ The loop is a port of the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine
 1. The hub accepts a message and opens a turn with a budget.
 2. The engine sends the context to the model through the gateway.
 3. The model answers or proposes a tool call.
-4. A command goes to the sandbox. Any other call goes to the hub, which allows it, refuses it or asks a person.
+4. A command goes to the sandbox, and so do the [base tools](adr/0014-kumoren-engine.md#base-tools-amended-2026-12-22) for files. Any other call goes to the hub, which allows it, refuses it or asks a person.
 5. The result returns to the context. The full result stays in the hub.
 6. The loop ends with an answer, Stop, an empty budget or a wait for a person.
 

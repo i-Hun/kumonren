@@ -33,3 +33,12 @@ The loop is a port of the [oh-my-pi](https://github.com/can1357/oh-my-pi) turn l
 - Every call that starts, reads included, is journaled before its batch. After a crash a started call without a result has an unknown outcome and is not run again; a call not started may run.
 - The journal stores each list of entries whole or not at all, so an answer cut by the output limit is saved together with the refusals of its calls.
 - A turn ends with a typed reason; an empty budget and a wait for a person are their own ends. A call held for a person has done nothing and runs when the turn continues.
+
+## Base tools (amended 2026-12-22)
+`read`, `search`, `write`, `edit` and `bash` are ports of the oh-my-pi tools. Each call is one command in the sandbox, through one port.
+
+**Taken:** numbered lines with offset and limit, search by regular expression with a limit, replacement of an exact and unique text, a time limit and an exit code for bash, reports bounded in bytes.
+
+**Left out:** hashline and patch edits, fuzzy matching and `replace_all` (one exact way to edit); LSP, images, archives, databases and internal URLs (bash has programs for files); background jobs and terminals (a turn waits for its call); `.gitignore` in search.
+
+**Differences:** arguments of the model reach a constant script as quoted positional arguments. `write`, `edit` and `bash` count as effects, so an answer holds at most one of them.

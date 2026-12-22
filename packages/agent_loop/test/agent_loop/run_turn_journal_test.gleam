@@ -7,6 +7,7 @@
 import agent_loop/ports
 import agent_loop/run_turn/domain
 import agent_loop/run_turn_support as support
+import agent_loop/tools
 import gleam/dict
 import gleam/list
 
@@ -143,7 +144,7 @@ pub fn waiting_for_human_ends_the_turn_and_resumes_the_call_test() {
         replies: replies([
           #(1, Ok(support.completion("", [call], domain.ToolUse))),
         ]),
-        reports: fn(_) { [domain.NeedsHuman("w1")] },
+        reports: fn(_) { [tools.NeedsHuman("w1")] },
       ),
     )
   let assert domain.RunResult(outcome: domain.WaitingForHuman, entries: saved) =
