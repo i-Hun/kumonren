@@ -21,6 +21,9 @@ pub fn with_turns(
     sessions.postgres(started.data),
     started.data,
   )
+  // Without this every test keeps its connections until the module ends, and
+  // PostgreSQL runs out of them.
+  process.send_exit(started.pid)
 }
 
 pub fn fresh(prefix: String) -> String {
