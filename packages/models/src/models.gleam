@@ -1,0 +1,189 @@
+//// Public entry of the models module. Other packages import only this file.
+
+import gleam/result
+import models/complete/handler
+import models/complete/usage as usage_adapter
+import models/domain
+import models/ports
+import usage
+
+pub type Route =
+  domain.Route
+
+pub type Meter =
+  ports.Meter
+
+/// The adapter must send `max_output_tokens` from the request. It must not
+/// retry by itself: a second send under a new key could pay twice.
+pub type Provider =
+  ports.Provider
+
+pub type Invalid {
+  /// A configuration value no request can use. The field is named.
+  Invalid(field: String)
+}
+
+/// One model request. `input` is the JSON of messages and tools; it never names
+/// a model or a token limit.
+pub type Request {
+  Request(
+    request_id: String,
+    route: String,
+    input: String,
+    max_output_tokens: Int,
+  )
+}
+
+pub type Answer {
+  Answer(model: String, output: String, input_tokens: Int, output_tokens: Int)
+}
+
+/// No complete answer came. The provider may have counted the request, so the
+/// caller keeps the maximum.
+pub type Interrupted {
+  Interrupted(code: String)
+}
+
+pub type Completion {
+  Completion(model: String, output: String, billing: Billing)
+}
+
+pub type Billing {
+  Charged(cost_micro: Int)
+  /// The answer is paid; its real price is unknown or not recorded, so the
+  /// maximum stays counted.
+  Held(maximum_micro: Int, reason: HoldReason)
+}
+
+pub type HoldReason {
+  NoUsage
+  NotRecorded(detail: String)
+}
+
+pub type Refusal {
+  RouteNotAllowed
+  BudgetExhausted
+  TurnLimitReached
+  RequestIdReused
+  AlreadyRequested
+  MeterUnavailable
+  MeterRefused(detail: String)
+  /// It may have been paid; the maximum stays counted.
+  OutcomeUnknown(code: String)
+}
+
+pub fn route(
+  name name: String,
+  price_version price_version: String,
+  input_price input_price: Int,
+  output_price output_price: Int,
+  max_output_tokens max_output_tokens: Int,
+) -> Result(Route, Invalid) {
+  case
+    domain.route(
+      name: name,
+      price_version: price_version,
+      input_price: input_price,
+      output_price: output_price,
+      max_output_tokens: max_output_tokens,
+    )
+  {
+    Ok(route) -> Ok(route)
+    Error(domain.InvalidField(field:)) -> Error(Invalid(field: field))
+  }
+}
+
+pub fn meter(store: usage.Store) -> Meter {
+  usage_adapter.meter(store)
+}
+
+/// The adapter sends `max_output_tokens` and does not retry by itself: a
+/// second send under a new key could pay twice.
+pub fn provider(send: fn(Request) -> Result(Answer, Interrupted)) -> Provider {
+  ports.Provider(send: fn(request) {
+    case
+      send(Request(
+        request_id: request.request_id,
+        route: request.route,
+        input: request.input,
+        max_output_tokens: request.max_output_tokens,
+      ))
+    {
+      Ok(answer) ->
+        Ok(domain.Answer(
+          model: answer.model,
+          output: answer.output,
+          input_tokens: answer.input_tokens,
+          output_tokens: answer.output_tokens,
+        ))
+      Error(Interrupted(code:)) -> Error(ports.Interrupted(code: code))
+    }
+  })
+}
+
+/// The provider is called at most once per request id. Every refusal except
+/// `OutcomeUnknown` means this call did not send anything.
+pub fn complete(
+  meter: Meter,
+  provider: Provider,
+  allowed_route: Route,
+  request_id request_id: String,
+  turn_id turn_id: String,
+  account account: String,
+  period period: String,
+  route route: String,
+  input input: String,
+  turn_limit_micro turn_limit_micro: Int,
+) -> Result(Completion, Refusal) {
+  handler.handle(
+    meter,
+    provider,
+    allowed_route,
+    handler.Command(
+      request_id: request_id,
+      turn_id: turn_id,
+      account: account,
+      period: period,
+      route: route,
+      input: input,
+      turn_limit_micro: turn_limit_micro,
+    ),
+  )
+  |> result.map(to_completion)
+  |> result.map_error(to_refusal)
+}
+
+fn to_completion(completion: handler.Completion) -> Completion {
+  case completion {
+    handler.Completion(model:, output:, billing:) ->
+      Completion(model:, output:, billing: to_billing(billing))
+  }
+}
+
+fn to_billing(billing: handler.Billing) -> Billing {
+  case billing {
+    handler.Charged(cost_micro:) -> Charged(cost_micro:)
+    handler.Held(maximum_micro:, reason:) ->
+      Held(maximum_micro:, reason: to_hold_reason(reason))
+  }
+}
+
+fn to_hold_reason(reason: handler.HoldReason) -> HoldReason {
+  case reason {
+    handler.NoUsage -> NoUsage
+    handler.NotRecorded(detail:) -> NotRecorded(detail:)
+  }
+}
+
+fn to_refusal(refusal: handler.Refusal) -> Refusal {
+  case refusal {
+    handler.RouteNotAllowed -> RouteNotAllowed
+    handler.BudgetExhausted -> BudgetExhausted
+    handler.TurnLimitReached -> TurnLimitReached
+    handler.RequestIdReused -> RequestIdReused
+    handler.AlreadyRequested -> AlreadyRequested
+    handler.MeterUnavailable -> MeterUnavailable
+    handler.MeterRefused(detail:) -> MeterRefused(detail:)
+    handler.OutcomeUnknown(code:) -> OutcomeUnknown(code:)
+  }
+}
