@@ -1,4 +1,5 @@
-# Hub image. Build from the repository root: docker build -f deploy/hub.Dockerfile .
+# Image of one application of apps/. Build from the repository root:
+#   docker build -f deploy/app.Dockerfile --build-arg APP=hub .
 # Elixir is needed only to build packages written in it.
 FROM elixir:1.20.5-otp-29-alpine@sha256:abe52639bd088d302f8ee0ffdea81cc4d4e9323394292f286f031bb42d37ddaa AS build
 RUN mix local.hex 2.8.0 --force
@@ -14,16 +15,16 @@ RUN set -eu; \
     echo "$sum  /tmp/gleam.tar.gz" | sha256sum -c -; \
     tar -xzf /tmp/gleam.tar.gz -C /usr/local/bin gleam
 COPY packages /src/packages
-COPY apps/hub /src/apps/hub
-WORKDIR /src/apps/hub
-RUN gleam export erlang-shipment
+ARG APP
+COPY apps/${APP} /src/apps/${APP}
+WORKDIR /src/apps/${APP}
+RUN gleam export erlang-shipment && mv build/erlang-shipment /app
 
 FROM erlang:29.2-alpine@sha256:463b431546b7383020e41774206aaa72b08317ed825b8c1cfc161dcaf8c4b32b
 RUN adduser -D -u 10001 kumoren
-COPY --from=build /src/apps/hub/build/erlang-shipment /app
+COPY --from=build /app /app
 USER 10001
 # Without +Q Erlang sizes its port table by the limit of open files. Kubernetes
-# nodes often set none, and an idle hub then takes 2 GB.
-ENV BIND=0.0.0.0 PORT=4000 ERL_FLAGS="+Q 65536"
-EXPOSE 4000
+# nodes often set none, and an idle application then takes 2 GB.
+ENV BIND=0.0.0.0 ERL_FLAGS="+Q 65536"
 ENTRYPOINT ["/app/entrypoint.sh", "run"]

@@ -1,0 +1,37 @@
+# The gateway of OpenShell: it starts sandboxes on this computer. Only the
+# launcher talks to it. Settings: docs/how-it-works/gateways/configuration.mdx
+# in github.com/ai-openshell/openshell, version 0.1.11.
+[openshell]
+version = 2
+
+[openshell.gateway]
+bind_address = "0.0.0.0:8080"
+health_bind_address = "0.0.0.0:8081"
+compute_driver = "docker"
+# At "info" the log holds the beginning of every command.
+log_level = "warn"
+disable_tls = true
+enable_gateway_service_routing = false
+
+# Whoever reaches the port may start sandboxes. In Compose that is the launcher
+# and this computer itself: the port is published on 127.0.0.1 only.
+[openshell.gateway.auth]
+allow_unauthenticated_users = true
+
+# Sandboxes prove who they are with tokens signed by this key.
+[openshell.gateway.gateway_jwt]
+signing_key_path = "/var/lib/kumoren-openshell/tls/jwt/signing.pem"
+public_key_path = "/var/lib/kumoren-openshell/tls/jwt/public.pem"
+kid_path = "/var/lib/kumoren-openshell/tls/jwt/kid"
+gateway_id = "kumoren"
+
+[openshell.drivers.docker]
+sandbox_label = "kumoren"
+grpc_endpoint = "http://127.0.0.1:17670"
+sandbox_runtime_image = "quay.io/ai-openshell/sandbox:0.1.11"
+supervisor_image = "quay.io/ai-openshell/supervisor:0.1.11"
+image_pull_policy = "if_not_present"
+# The files of an agent live on a volume that survives a stop.
+persist_workspace = true
+enable_bind_mounts = false
+sandbox_pids_limit = 512

@@ -1,0 +1,30 @@
+# ADR-0045: Sandboxes run in OpenShell, behind our launcher
+
+Status: accepted when its pull request is merged, for plain Docker. Kubernetes waits for a separate decision of the owner. Changes the drivers of [ADR-0041](0041-launcher-and-volumes.md), and replaces the socket of [ADR-0025](0025-terminal-file-boundary.md) and the egress proxy of [ADR-0008](0008-code-sandbox.md).
+
+## Context
+On 22 December 2026 the owner chose to take suitable parts of OpenClaw Enterprise. Its sandbox is not its own: it runs [OpenShell](https://github.com/ai-openshell/openshell), a separate service in Rust, Apache-2.0. OpenShell starts sandboxes on Docker, Podman and Kubernetes through one gRPC API, closes the network with rules per host, method and path, and puts keys into requests outside the sandbox.
+
+We had a draft of our own: a Docker driver and an HTTP server inside every sandbox. It had no network rules, no keys outside the sandbox and no Kubernetes.
+
+## Decision
+- OpenShell runs as its own container and is the only one with the Docker socket. We change nothing in it.
+- Our launcher is its only client. It offers start, stop, remove, state and one command, and takes no image, limit, path or network rule from a caller.
+- The hub and the engine know only the launcher. Another driver fits behind the same port in `packages/sandbox`.
+- A sandbox has no network at all. Rules for single hosts come with their own task.
+- `/sandbox` is the disk of an agent: it survives a stop and a crash, and goes away with `remove`. A one-time sandbox is one that is removed after its turn.
+- A lost sandbox comes back at the next start, without a person. In OpenClaw Enterprise it does not.
+- Telemetry of OpenShell is switched off.
+- We write the few protobuf messages by hand, about 130 lines. The Gleam packages for it either only read or do not build, and generated Elixir would break the limit of [ADR-0044](0044-gleam-core-elixir-packages.md). gRPC itself is `grpcbox`.
+
+## Alternatives
+- **Finish our own drivers.** Fewer moving parts and no foreign release cycle, but we would write and guard network rules, key injection and a Kubernetes driver ourselves.
+- **Call the OpenShell command line.** No protocol code, but one more binary in our image and its text to parse.
+- **Let the hub talk to OpenShell.** One service less, but a break-in into the hub could then start any image.
+
+## Consequences
+- Needs Docker 28 or newer and Linux 6.2 or newer with Landlock. Without it a sandbox does not start.
+- OpenShell is at 0.1. We pin its version, and the check with real sandboxes in CI runs before every change of it.
+- Its port is open to programs on the same computer, on `127.0.0.1` only, because the supervisor of a sandbox uses the network of the host. Whoever has an account there can run commands in any sandbox and read its files. Kubernetes and shared machines need client certificates, which OpenShell supports.
+- The gateway keeps its list of sandboxes in SQLite on the host, in `/var/lib/kumoren-openshell`. Backups must include it.
+- The root file system of the container is not read-only. The kernel refuses writes outside `/sandbox` and `/tmp` instead.

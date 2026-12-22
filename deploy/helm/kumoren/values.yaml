@@ -4,7 +4,7 @@
 # The chart never takes a secret as a value: Helm would keep it in its history.
 secret: kumoren
 
-# Built by deploy/hub.Dockerfile and deploy/migrate.Dockerfile of the same commit.
+# Built by deploy/app.Dockerfile and deploy/migrate.Dockerfile of the same commit.
 images:
   hub: kumoren-hub:dev
   migrate: kumoren-migrate:dev

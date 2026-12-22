@@ -10,8 +10,9 @@ kube() { kubectl --context kind-kumoren --namespace kumoren "$@"; }
 
 kind get clusters 2>/dev/null | grep -qx kumoren ||
   kind create cluster --name kumoren --image "$node" --wait 120s
+docker build -f deploy/app.Dockerfile --build-arg APP=hub -t "kumoren-hub:$tag" .
+docker build -f deploy/migrate.Dockerfile -t "kumoren-migrate:$tag" .
 for part in hub migrate; do
-  docker build -f "deploy/$part.Dockerfile" -t "kumoren-$part:$tag" .
   kind load docker-image --name kumoren "kumoren-$part:$tag"
 done
 
