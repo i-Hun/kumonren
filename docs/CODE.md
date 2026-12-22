@@ -12,6 +12,7 @@ packages/agent_loop/ the agent loop: asks the model, reads reports, checks the a
 packages/identity/   the short-lived token of a turn
 packages/sandbox/    sandboxes through OpenShell
 packages/ffi/        bridges to packages without types
+packages/mcp_hub/    documents, the read tool, the check of citations
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
 deploy/helm/         the chart for Kubernetes
@@ -19,7 +20,7 @@ deploy/kind/         the chart in a throwaway cluster
 scripts/             migrations and code checks
 ```
 
-Later modules get their own package when their first slice is written: `models`, `usage`, `approvals`, `mcp_hub`, `skill_hub`, `tasks`, `memory`. No empty packages in advance.
+Later modules get their own package when their first slice is written: `models`, `usage`, `approvals`, `skill_hub`, `tasks`, `memory`. No empty packages in advance.
 
 ## A module
 
