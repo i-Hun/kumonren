@@ -36,7 +36,7 @@ spec:
         !has(object.metadata.annotations) && variables.p.serviceAccountName == 'default' &&
         has(variables.p.automountServiceAccountToken) && !variables.p.automountServiceAccountToken &&
         !variables.p.enableServiceLinks && variables.p.restartPolicy == 'Never' &&
-        variables.p.terminationGracePeriodSeconds == 1
+        !has(variables.p.activeDeadlineSeconds) && variables.p.terminationGracePeriodSeconds == 1
     - message: sandbox container
       expression: >-
         size(variables.p.containers) == 1 && !has(variables.p.initContainers) &&
@@ -77,6 +77,7 @@ spec:
         size(variables.p.volumes) == 1 && variables.p.volumes[0].name == 'files' &&
         has(variables.p.volumes[0].persistentVolumeClaim) &&
         variables.p.volumes[0].persistentVolumeClaim.claimName == object.metadata.name &&
+        !has(variables.p.volumes[0].persistentVolumeClaim.readOnly) && !has(variables.mount.readOnly) &&
         size(variables.c.volumeMounts) == 1 && variables.mount.name == 'files' &&
         variables.mount.mountPath == '/sandbox' && !has(variables.mount.subPath) &&
         !has(variables.mount.subPathExpr) && !has(variables.mount.mountPropagation) && !has(variables.c.volumeDevices)
@@ -88,7 +89,7 @@ spec:
         variables.p.dnsPolicy == 'ClusterFirst' && !has(variables.p.dnsConfig)
     - message: sandbox placement
       expression: >-
-        !has(variables.p.nodeName) && !has(variables.p.affinity) && !has(variables.p.priorityClassName) &&
+        !has(variables.p.schedulingGates) && !has(variables.p.nodeName) && !has(variables.p.affinity) && !has(variables.p.priorityClassName) &&
         !has(variables.p.topologySpreadConstraints) && variables.p.schedulerName == 'default-scheduler' &&
         {{ if $s.nodeSelector }}variables.p.nodeSelector == {{ $s.nodeSelector | mustToJson }}{{ else }}!has(variables.p.nodeSelector){{ end }} &&
         (!has(variables.p.tolerations) || variables.p.tolerations.all(t,

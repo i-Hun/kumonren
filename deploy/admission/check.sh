@@ -51,3 +51,7 @@ reject '.spec.hostAliases=[{ip:"127.0.0.1",hostnames:["other"]}]' network
 reject '.spec.nodeName="other"' placement
 reject '.spec.tolerations+=[{operator:"Exists"}]' placement
 reject '.spec.imagePullSecrets+=[{name:"other"}]' registry
+reject '.spec.activeDeadlineSeconds=2' identity
+reject '.spec.schedulingGates=[{name:"example.org/wait"}]' placement
+reject '.spec.volumes[0].persistentVolumeClaim.readOnly=true' disk
+reject '.spec.containers[0].volumeMounts[0].readOnly=true' disk
