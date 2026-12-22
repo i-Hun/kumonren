@@ -1,5 +1,6 @@
 import audit
 import gleam/bit_array
+import gleam/dict
 import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/http/request
@@ -8,7 +9,9 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import gleam/time/timestamp
+import hub/config
 import hub/context.{type Context, Context}
+import hub/reports
 import hub/sql
 import hub/support.{post, send}
 import identity
@@ -90,6 +93,7 @@ pub fn claim_gives_the_turn_once_and_repeats_with_the_same_key_test() {
   assert support.text_of(first, "question") == "Compare " <> session
   assert support.text_of(first, "model") == support.model
   assert string.contains(first, "\"tools\":[\"atlas.read\"]")
+  assert string.contains(first, "\"reports\":[]")
 
   let assert #(200, second) = support.claim(context, claim_key)
   assert support.text_of(second, "turn_id") == support.text_of(first, "turn_id")
@@ -475,4 +479,35 @@ pub fn no_transaction_is_open_while_the_provider_is_called_test() {
       },
     )
     == Ok(1)
+}
+
+pub fn configured_reports_are_stored_and_named_to_the_engine_test() {
+  let db = support.database()
+  let files = [
+    "../../deploy/compose/reports/smoke-a.json",
+    "../../deploy/compose/reports/smoke-b.json",
+  ]
+  let settings =
+    dict.from_list([
+      #("KUMOREN_REPORT_A", "/reports/smoke-a.json"),
+      #("KUMOREN_REPORT_B", "/reports/smoke-b.json"),
+      ..support.settings()
+    ])
+  let assert Ok(config) = config.read(dict.get(settings, _))
+  let context = context.build(db, config, None)
+  // A restart of the hub loads the same files again.
+  assert reports.load(context.documents, files) == Ok(Nil)
+  assert reports.load(context.documents, files) == Ok(Nil)
+  let #(_, body) = support.open_and_claim(context, support.fresh("s"))
+  assert string.contains(body, "\"reports\":[\"smoke-a\",\"smoke-b\"]")
+}
+
+pub fn one_report_alone_is_refused_test() {
+  let settings =
+    dict.from_list([
+      #("KUMOREN_REPORT_A", "/reports/smoke-a.json"),
+      ..support.settings()
+    ])
+  assert config.read(dict.get(settings, _))
+    == Error(config.Missing("KUMOREN_REPORT_B"))
 }

@@ -8,7 +8,7 @@ A stage ends when its acceptance runs in CI or was shown to the owner. Only the 
 - [x] Sample slice: a message is stored exactly once
 - [x] Hub in Compose on plain Docker
 - [ ] Check of `pog` under failure and a decision on the job queue ([ADR-0044](adr/0044-gleam-core-elixir-packages.md))
-- [ ] Engine as a second container; a model answer through a port
+- [x] Engine as a second container; a model answer through a port
 - [x] Helm chart of the hub and the same smoke test in `kind`; the engine joins it with its container
 
 **Acceptance:** one command starts the hub and the engine on Docker and in `kind`. A message gets a model answer. Killing the engine in the middle gives one answer and one recorded cost.

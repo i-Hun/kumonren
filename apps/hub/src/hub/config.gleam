@@ -6,6 +6,7 @@ import gleam/int
 import gleam/list
 import gleam/result
 import gleam/string
+import hub/reports
 import identity
 import models
 
@@ -26,6 +27,8 @@ pub type Config {
     provider: models.Provider,
     budget_micro: Int,
     turn_limit_micro: Int,
+    /// The files of the two reports to compare, or none.
+    report_files: List(String),
     bind: String,
     port: Int,
   )
@@ -78,6 +81,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   )
   use budget_micro <- result.try(positive(get, "KUMOREN_BUDGET_MICRO"))
   use turn_limit_micro <- result.try(positive(get, "KUMOREN_TURN_LIMIT_MICRO"))
+  use report_files <- result.try(report_files(get))
   use port <- result.map(case get("PORT") {
     Ok(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
     Error(Nil) -> Ok(4000)
@@ -94,6 +98,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     provider:,
     budget_micro:,
     turn_limit_micro:,
+    report_files:,
     bind:,
     port:,
   )
@@ -177,6 +182,20 @@ fn provider(
       _ -> Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")
     }
   })
+}
+
+/// Both or none: a comparison takes two reports.
+fn report_files(get: Get) -> Result(List(String), ConfigError) {
+  case get("KUMOREN_REPORT_A"), get("KUMOREN_REPORT_B") {
+    Error(Nil), Error(Nil) -> Ok([])
+    Ok(_), Error(Nil) -> Error(Missing("KUMOREN_REPORT_B"))
+    Error(Nil), Ok(_) -> Error(Missing("KUMOREN_REPORT_A"))
+    Ok(a), Ok(b) ->
+      case reports.name(a) == reports.name(b) {
+        True -> Error(Invalid("KUMOREN_REPORT_B"))
+        False -> Ok([a, b])
+      }
+  }
 }
 
 pub fn describe(error: ConfigError) -> String {

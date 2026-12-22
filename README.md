@@ -2,15 +2,15 @@
 
 An open-source agent harness for companies. Every employee gets a personal agent with memory, teams get shared agents, and the company keeps control of rights, spending and actions. It runs on the company's own Kubernetes, or on one computer with plain Docker. Apache-2.0, no paid edition.
 
-**State: skeleton.** The hub accepts a message, opens its turn, gives it to an engine and shows the session. The hub calls a model through any OpenAI-compatible URL. There is no engine yet. The next steps are in the [roadmap](docs/ROADMAP.md).
+**State: skeleton.** The hub accepts a message, opens its turn, gives it to an engine and shows the session. The hub calls a model through any OpenAI-compatible URL. In Compose an engine in its own container answers, through a stand-in for the model with fixed synthetic replies; the chart has no engine yet. The next steps are in the [roadmap](docs/ROADMAP.md).
 
 ## Run it
 
 You need Docker 28 with Compose, on Linux 6.2 or newer.
 
 ```sh
-./deploy/compose/up.sh      # builds and starts PostgreSQL and the hub
-./deploy/compose/smoke.sh   # sends one message twice
+./deploy/compose/up.sh      # builds and starts PostgreSQL, the hub and the engine
+./deploy/compose/smoke.sh   # sends messages and checks the answers
 ./deploy/compose/sandbox-smoke.sh   # tries what a sandbox allows; needs jq
 ```
 

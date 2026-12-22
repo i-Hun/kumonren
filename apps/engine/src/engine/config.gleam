@@ -1,0 +1,60 @@
+//// The only place in the engine that reads the environment. It has no database
+//// URL and no key of a provider: the engine needs neither.
+
+import envoy
+import gleam/http/request
+import gleam/result
+import gleam/string
+
+pub type Config {
+  Config(
+    /// Where the hub listens, without a trailing slash.
+    hub_url: String,
+    /// Bearer token with which the engine claims turns.
+    engine_token: String,
+  )
+}
+
+pub type ConfigError {
+  Missing(name: String)
+  Invalid(name: String)
+}
+
+pub fn load() -> Result(Config, ConfigError) {
+  read(envoy.get)
+}
+
+pub fn read(
+  get: fn(String) -> Result(String, Nil),
+) -> Result(Config, ConfigError) {
+  let required = fn(name) {
+    case get(name) {
+      Ok(value) if value != "" -> Ok(value)
+      _ -> Error(Missing(name))
+    }
+  }
+  use url <- result.try(required("KUMOREN_HUB_URL"))
+  use _ <- result.try(
+    request.to(url) |> result.replace_error(Invalid("KUMOREN_HUB_URL")),
+  )
+  use <- reject_slash(url)
+  use engine_token <- result.map(required("KUMOREN_ENGINE_TOKEN"))
+  Config(hub_url: url, engine_token:)
+}
+
+fn reject_slash(
+  url: String,
+  next: fn() -> Result(Config, ConfigError),
+) -> Result(Config, ConfigError) {
+  case string.ends_with(url, "/") {
+    True -> Error(Invalid("KUMOREN_HUB_URL"))
+    False -> next()
+  }
+}
+
+pub fn describe(error: ConfigError) -> String {
+  case error {
+    Missing(name:) -> name <> " is not set"
+    Invalid(name:) -> name <> " has an invalid value"
+  }
+}

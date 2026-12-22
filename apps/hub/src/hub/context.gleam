@@ -2,11 +2,13 @@
 
 import gleam/bit_array
 import gleam/crypto
+import gleam/list
 import gleam/option.{type Option}
 import gleam/result
 import gleam/string
 import gleam/time/timestamp
 import hub/config.{type Config}
+import hub/reports
 import identity
 import mcp_hub
 import models
@@ -40,6 +42,8 @@ pub type Context {
     turn_key: identity.SigningKey,
     clock: identity.Clock,
     turn_seconds: Int,
+    /// Names of the documents that a turn compares.
+    reports: List(String),
     turn_cost: fn(String) -> Result(usage.TurnCost, storage.Failure),
   )
 }
@@ -67,6 +71,7 @@ pub fn build(
     turn_key: config.turn_key,
     clock: identity.clock(now: unix_seconds),
     turn_seconds: config.turn_seconds,
+    reports: list.map(config.report_files, reports.name),
     turn_cost: fn(turn_id) { usage.turn_cost(db, turn_id:) },
   )
 }

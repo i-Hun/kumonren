@@ -65,6 +65,7 @@ fn grant(
           #("question", json.string(question)),
           #("model", json.string(context.model)),
           #("tools", json.array(tools, json.string)),
+          #("reports", json.array(context.reports, json.string)),
           #("token", json.string(token)),
         ],
         200,
