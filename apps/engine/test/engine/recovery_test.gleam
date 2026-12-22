@@ -80,7 +80,7 @@ fn serve(action: String, call: Call) -> fake_hub.Reply {
 fn run_until(hub: Hub, at: Int, cut: Cut) -> Result(turn.End, Nil) {
   let died = process.new_subject()
   let ended = process.new_subject()
-  let counter = counter()
+  let counter = fake_hub.counter()
   let engine =
     process.spawn_unlinked(fn() {
       let send = fn(call) {
@@ -112,23 +112,6 @@ fn run_until(hub: Hub, at: Int, cut: Cut) -> Result(turn.End, Nil) {
   process.kill(engine)
   process.sleep(5)
   outcome
-}
-
-fn counter() -> fn() -> Int {
-  let ready = process.new_subject()
-  process.spawn_unlinked(fn() {
-    let inbox = process.new_subject()
-    process.send(ready, inbox)
-    count(inbox, 1)
-  })
-  let assert Ok(inbox) = process.receive(ready, within: 1000)
-  fn() { process.call(inbox, 1000, fn(reply) { reply }) }
-}
-
-fn count(inbox: process.Subject(process.Subject(Int)), number: Int) -> Nil {
-  let reply = process.receive_forever(inbox)
-  process.send(reply, number)
-  count(inbox, number + 1)
 }
 
 fn of(calls: List(Call), action: String) -> List(Call) {

@@ -2,19 +2,13 @@
 
 import sessions/claim_turn/handler
 import sessions/domain
+import sessions/fake
 import sessions/ports
 
 fn store(
   claim: fn(domain.Claim) -> Result(domain.Claimed, ports.StoreError),
 ) -> ports.TurnStore {
-  ports.TurnStore(
-    open: fn(_) { Error(ports.StoreDefect("unused")) },
-    claim: claim,
-    renew: fn(_) { Error(ports.StoreDefect("unused")) },
-    complete: fn(_) { Error(ports.StoreDefect("unused")) },
-    fail: fn(_) { Error(ports.StoreDefect("unused")) },
-    read: fn(_) { Error(ports.StoreDefect("unused")) },
-  )
+  ports.TurnStore(..fake.turns(), claim:)
 }
 
 fn unreachable() -> ports.TurnStore {

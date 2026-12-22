@@ -2,20 +2,14 @@
 
 import gleam/option.{None, Some}
 import sessions/domain
+import sessions/fake
 import sessions/ports
 import sessions/read_session/handler
 
 fn store(
   read: fn(domain.Read) -> Result(List(domain.Entry), ports.StoreError),
 ) -> ports.TurnStore {
-  ports.TurnStore(
-    open: fn(_) { Error(ports.StoreDefect("unused")) },
-    claim: fn(_) { Error(ports.StoreDefect("unused")) },
-    renew: fn(_) { Error(ports.StoreDefect("unused")) },
-    complete: fn(_) { Error(ports.StoreDefect("unused")) },
-    fail: fn(_) { Error(ports.StoreDefect("unused")) },
-    read: read,
-  )
+  ports.TurnStore(..fake.turns(), read:)
 }
 
 fn unreachable() -> ports.TurnStore {

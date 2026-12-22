@@ -15,6 +15,9 @@ const timeout_ms = 630_000
 
 const shortest_renew_period_ms = 1000
 
+/// A stop reaches the engine with the next renewal, and a person waits for it.
+const longest_renew_period_ms = 5000
+
 /// The first model try plus one each second of the model timeout.
 const model_attempts = 631
 
@@ -54,6 +57,8 @@ pub type Renewal {
   Renewed
   /// The hub refused: the turn belongs to another engine or has ended.
   Lost
+  /// A person stopped the turn.
+  Stopped
   /// No clear reply. The claim may still hold.
   RenewalUnknown
 }
@@ -103,9 +108,13 @@ fn turn_decoder() -> Decoder(Turn) {
   decode.success(Turn(id:, token:, model:, reports:, claim_seconds:))
 }
 
-/// Three renewals fit in one claim, so one of them may be lost.
+/// At least three renewals fit in one claim, so one of them may be lost.
 pub fn renew_period_ms(turn: Turn) -> Int {
-  int.max(turn.claim_seconds * 1000 / 3, shortest_renew_period_ms)
+  int.clamp(
+    turn.claim_seconds * 1000 / 3,
+    min: shortest_renew_period_ms,
+    max: longest_renew_period_ms,
+  )
 }
 
 /// Asks for another lease. It gives up when the next renewal is due.
@@ -120,6 +129,11 @@ pub fn renew(send: Send, turn: Turn) -> Renewal {
     )
   case send(call) {
     Ok(#(200, _)) -> Renewed
+    Ok(#(409, body)) ->
+      case code_of(409, body) {
+        "turn_stopped" -> Stopped
+        _ -> Lost
+      }
     Ok(#(status, _)) if status >= 400 && status < 500 -> Lost
     Ok(_) | Error(Nil) -> RenewalUnknown
   }
@@ -183,6 +197,11 @@ pub fn finish(
 
 pub fn fail(send: Send, turn: Turn, code: String) -> Result(Nil, PortError) {
   report(send, turn, "fail", [#("code", json.string(code))])
+}
+
+/// Tells the hub that the work of a stopped turn is over.
+pub fn stopped(send: Send, turn: Turn) -> Result(Nil, PortError) {
+  report(send, turn, "stopped", [])
 }
 
 /// The end of a turn.

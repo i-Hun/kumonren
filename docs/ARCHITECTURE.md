@@ -28,6 +28,8 @@ Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when the
 - **Launcher**. A small service: start, stop, remove, status, and one command. Only it talks to OpenShell, which owns the Docker socket, or creates pods in Kubernetes, and it starts only the approved image.
 - **Gateway** (*planned*). agentgateway is the single exit for models and MCP: it checks the hub token, limits and logs every call. Behind it LiteLLM holds provider keys. Money stays in the hub, which reserves before the call ([ADR-0042](adr/0042-models-through-agentgateway-and-litellm.md)).
 
+**Stop.** A person may stop a turn at any moment before it ends. The hub stores the wish, and from then on the turn can get no answer. The engine learns of it at its next request or renewal, which comes within five seconds, interrupts its model call, summary or tool and confirms. Without an engine the hub ends the turn at once; when the engine is silent, it does so after the claim expires. A model request that was already sent is paid at its true price.
+
 ## Trust borders
 
 | From | To | Rule |
@@ -42,7 +44,7 @@ Personal fields are removed where data enters the model request, not in the answ
 
 ## Agent loop
 
-The loop is a port of the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loop-amended-2026-12-22)): one short prompt, few tools, the model manages its own context. Today its tools read the two reports of the turn and manage the context; the gateway, the sandbox, Stop and asking a person are *planned*.
+The loop is a port of the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loop-amended-2026-12-22)): one short prompt, few tools, the model manages its own context. Today its tools read the two reports of the turn and manage the context; the gateway, the sandbox and asking a person are *planned*.
 
 1. The hub accepts a message and opens a turn with a budget.
 2. The engine sends the context to the model through the gateway.

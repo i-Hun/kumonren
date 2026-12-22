@@ -19,7 +19,8 @@ pub fn adapter(
   }
 }
 
-/// Inside the transaction of the caller, which keeps the turn locked. It writes no audit event: a long turn would fill the journal with them.
+/// Inside the transaction of the caller, which keeps the turn locked. It writes
+/// no audit event: a long turn would fill the journal with them.
 pub fn renew(
   tx: pog.Connection,
   request: domain.Renew,

@@ -91,6 +91,10 @@ fn entry(priced: Priced) -> Element(Nil) {
         sessions.Running -> [
           h.p([], [h.text("Running — reload to check progress.")]),
         ]
+        sessions.Stopping -> [
+          h.p([], [h.text("Stopping — reload to check progress.")]),
+        ]
+        sessions.Stopped -> [h.p([], [h.text("Stopped.")])]
         sessions.Failed(code) -> [h.p([], [h.text("Failed: " <> code)])]
         sessions.Done(answer, draft) -> [
           h.h3([], [h.text("Done — answer")]),

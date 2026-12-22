@@ -76,6 +76,7 @@ fn answer(serve, state: State, call: Call) -> #(Reply, State) {
       let said =
         list.filter(events, fn(list) {
           !string.starts_with(list, "{\"kind\":\"started\"")
+          && !string.starts_with(list, "{\"kind\":\"summary\"")
         })
       let messages = string.join(said, ",")
       #(
@@ -111,4 +112,22 @@ fn answer(serve, state: State, call: Call) -> #(Reply, State) {
     }
     _, _ -> #(serve(action, call), state)
   }
+}
+
+/// Gives 1, 2 and so on, to whichever process asks.
+pub fn counter() -> fn() -> Int {
+  let ready = process.new_subject()
+  process.spawn_unlinked(fn() {
+    let inbox = process.new_subject()
+    process.send(ready, inbox)
+    count(inbox, 1)
+  })
+  let assert Ok(inbox) = process.receive(ready, within: 1000)
+  fn() { process.call(inbox, 1000, fn(reply) { reply }) }
+}
+
+fn count(inbox: Subject(Subject(Int)), number: Int) -> Nil {
+  let reply = process.receive_forever(inbox)
+  process.send(reply, number)
+  count(inbox, number + 1)
 }

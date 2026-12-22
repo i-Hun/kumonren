@@ -1,5 +1,5 @@
-//// One claimed turn, from its first step or the one where another engine
-//// stopped, to `finish` or `fail`.
+//// One claimed turn, from its first step or the one where another engine left
+//// it, to `finish`, `fail` or `stopped`.
 
 import agent_loop.{type PortError, type Task, type TurnEntry}
 import engine/hub_client.{type Send, type Turn}
@@ -16,7 +16,10 @@ pub type End {
   Failed(code: String)
   /// The hub gave the turn to another engine, or will: nothing was stored.
   ClaimLost
-  /// The hub did not confirm the end: the turn may still run there.
+  /// A person stopped the turn and the hub knows that the engine stopped too.
+  Stopped
+  /// The hub did not confirm the end: the turn may still run there. It closes a
+  /// stopped one itself when the lease ends.
   Unconfirmed
 }
 
@@ -27,12 +30,32 @@ const request_limit = 100
 const poll_ms = 1000
 
 pub fn run(send: Send, turn: Turn, model_pause_ms: Int) -> End {
-  use <- renewal.during(send, turn)
+  let end = {
+    use <- renewal.during(send, turn)
+    work(send, turn, model_pause_ms)
+  }
+  case end {
+    // Outside the work, so that a renewal cannot interrupt the report.
+    renewal.Interrupted | renewal.Finished(Stopped) -> confirm(send, turn)
+    renewal.Finished(end) -> end
+  }
+}
+
+fn confirm(send: Send, turn: Turn) -> End {
+  case hub_client.stopped(send, turn) {
+    Ok(Nil) -> Stopped
+    Error(error) -> ended_without(error, fn() { Unconfirmed })
+  }
+}
+
+/// `Stopped` means here and below that the hub refused a request because of a
+/// stop; `run` confirms it.
+fn work(send: Send, turn: Turn, model_pause_ms: Int) -> End {
   case turn.reports {
     [report_a, report_b] -> {
       let task = agent_loop.task(report_a:, report_b:)
       case opened(send, turn, task) {
-        Ok(entries) -> work(send, turn, task, entries, model_pause_ms)
+        Ok(entries) -> continue(send, turn, task, entries, model_pause_ms)
         Error(error) -> without_journal(send, turn, error)
       }
     }
@@ -56,7 +79,7 @@ fn opened(
   }
 }
 
-fn work(
+fn continue(
   send: Send,
   turn: Turn,
   task: Task,
@@ -74,7 +97,9 @@ fn work(
         fn() { False },
         poll_ms,
       ),
-      // Nothing stops, pauses or steers a turn yet.
+      // A stop needs no port: the hub refuses the next request of the loop,
+      // and a renewal interrupts the loop with its running calls. Nothing
+      // pauses or steers a turn yet.
       control: agent_loop.continue_turn,
       steering: fn() { [] },
       follow_up: fn() { [] },
@@ -99,12 +124,13 @@ fn work(
     agent_loop.TurnModelUnavailable -> give_up(send, turn, "model_unavailable")
     agent_loop.TurnModelDenied(code) if code == model.hub_unavailable ->
       Unconfirmed
+    // Before the model request or its summary. There is nothing to fail.
+    agent_loop.TurnModelDenied("turn_stopped") | agent_loop.TurnStopped ->
+      Stopped
     agent_loop.TurnModelDenied(code) -> give_up(send, turn, code)
     agent_loop.TurnJournalLost(error) -> without_journal(send, turn, error)
     // The turn stays open in the hub. No port of ours asks for these ends yet.
-    agent_loop.TurnStopped
-    | agent_loop.TurnPaused
-    | agent_loop.TurnWaitingForHuman -> Unconfirmed
+    agent_loop.TurnPaused | agent_loop.TurnWaitingForHuman -> Unconfirmed
   }
 }
 
@@ -145,6 +171,7 @@ fn ended_without(error: PortError, otherwise refused: fn() -> End) -> End {
   case agent_loop.denied_code(error) {
     Error(Nil) -> Unconfirmed
     Ok("claim_lost") -> ClaimLost
+    Ok("turn_stopped") -> Stopped
     Ok(_) -> refused()
   }
 }

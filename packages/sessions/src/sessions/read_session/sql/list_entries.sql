@@ -4,6 +4,7 @@ select
   m.body as text,
   t.turn_id,
   t.state,
+  t.stop_requested_at is not null as stop_requested,
   t.claim_key,
   t.failure_code,
   a.body as answer,

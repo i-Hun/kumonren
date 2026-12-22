@@ -44,6 +44,31 @@ for update;
   |> pog.execute(db)
 }
 
+/// Marks the turn stopped and keeps the time of the first request to stop.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn mark_stopped(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Marks the turn stopped and keeps the time of the first request to stop.
+update sessions.turn
+set
+  state = 'stopped',
+  stop_requested_at = coalesce(stop_requested_at, clock_timestamp()),
+  finished_at = clock_timestamp()
+where turn_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `read_turn` query
 /// defined in `./src/sessions/sql/read_turn.sql`.
 ///
@@ -58,6 +83,7 @@ pub type ReadTurnRow {
     claim_key: Option(String),
     claim_number: Int,
     lease_live: Bool,
+    stop_requested: Bool,
     failure_code: Option(String),
     question: String,
     answer: Option(String),
@@ -83,10 +109,11 @@ pub fn read_turn(
     use claim_key <- decode.field(3, decode.optional(decode.string))
     use claim_number <- decode.field(4, decode.int)
     use lease_live <- decode.field(5, decode.bool)
-    use failure_code <- decode.field(6, decode.optional(decode.string))
-    use question <- decode.field(7, decode.string)
-    use answer <- decode.field(8, decode.optional(decode.string))
-    use private_draft <- decode.field(9, decode.optional(decode.string))
+    use stop_requested <- decode.field(6, decode.bool)
+    use failure_code <- decode.field(7, decode.optional(decode.string))
+    use question <- decode.field(8, decode.string)
+    use answer <- decode.field(9, decode.optional(decode.string))
+    use private_draft <- decode.field(10, decode.optional(decode.string))
     decode.success(ReadTurnRow(
       turn_id:,
       session_id:,
@@ -94,6 +121,7 @@ pub fn read_turn(
       claim_key:,
       claim_number:,
       lease_live:,
+      stop_requested:,
       failure_code:,
       question:,
       answer:,
@@ -111,6 +139,7 @@ select
   t.claim_key,
   t.claim_number,
   coalesce(t.lease_expires_at > clock_timestamp(), false) as lease_live,
+  t.stop_requested_at is not null as stop_requested,
   t.failure_code,
   m.body as question,
   a.body as answer,

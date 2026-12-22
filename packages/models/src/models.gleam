@@ -268,6 +268,8 @@ pub fn openai_provider(
 /// followed by another send under the next request id, at most
 /// `policy.max_attempts` sends. The answer of every attempt is saved before
 /// it is settled; a replay of the caller's request id gets its saved answer.
+/// `go_on` is asked after the pause, before every repeated send; `False` ends
+/// the series with nothing more reserved or sent.
 /// Every refusal except `OutcomeUnknown` means this call did not send the last
 /// attempt.
 pub fn complete(
@@ -285,6 +287,7 @@ pub fn complete(
   input input: String,
   turn_limit_micro turn_limit_micro: Int,
   turn_request_limit turn_request_limit: Int,
+  go_on go_on: fn() -> Bool,
 ) -> Result(Completion, Refusal) {
   handler.handle(
     meter,
@@ -303,6 +306,7 @@ pub fn complete(
       turn_limit_micro: turn_limit_micro,
       turn_request_limit: turn_request_limit,
     ),
+    go_on:,
   )
   |> result.map(to_completion)
   |> result.map_error(to_refusal)

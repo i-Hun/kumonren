@@ -8,6 +8,7 @@ select
   t.claim_key,
   t.claim_number,
   coalesce(t.lease_expires_at > clock_timestamp(), false) as lease_live,
+  t.stop_requested_at is not null as stop_requested,
   t.failure_code,
   m.body as question,
   a.body as answer,

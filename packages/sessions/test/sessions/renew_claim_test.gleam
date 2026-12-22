@@ -2,20 +2,14 @@
 
 import gleam/list
 import sessions/domain
+import sessions/fake
 import sessions/ports
 import sessions/renew_claim/handler
 
 fn store(
   renew: fn(domain.Renew) -> Result(Nil, ports.StoreError),
 ) -> ports.TurnStore {
-  ports.TurnStore(
-    open: fn(_) { Error(ports.StoreDefect("unused")) },
-    claim: fn(_) { Error(ports.StoreDefect("unused")) },
-    renew: renew,
-    complete: fn(_) { Error(ports.StoreDefect("unused")) },
-    fail: fn(_) { Error(ports.StoreDefect("unused")) },
-    read: fn(_) { Error(ports.StoreDefect("unused")) },
-  )
+  ports.TurnStore(..fake.turns(), renew:)
 }
 
 const command =
@@ -47,6 +41,7 @@ pub fn refusals_are_typed_test() {
     #(domain.NotClaimed, handler.NotClaimed),
     #(domain.ClaimLost, handler.ClaimLost),
     #(domain.TurnFinished, handler.TurnFinished),
+    #(domain.TurnStopped, handler.TurnStopped),
   ])
   assert answered(ports.StoreRefused(refusal)) == Error(expected)
 }

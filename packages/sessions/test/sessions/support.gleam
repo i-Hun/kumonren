@@ -6,6 +6,7 @@ import gleam/dict
 import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
+import gleam/option.{None, Some}
 import pog
 import sessions
 import storage
@@ -77,6 +78,41 @@ pub fn claimed_turn(
     sessions.claim_turn(turns, claim_key: fresh("worker"), lease_seconds: 60)
   assert claimed == turn_id
   turn_id
+}
+
+/// Claims the only waiting turn for one second. It is the first claim.
+pub fn claimed_briefly(
+  turns: sessions.TurnStore,
+  messages: sessions.MessageStore,
+  session_id: String,
+) -> String {
+  let sequence = message(messages, session_id, "the question")
+  let turn_id = open_turn(turns, session_id, sequence)
+  let assert Ok(sessions.Claimed(turn_id: claimed, claim_number: 1, ..)) =
+    sessions.claim_turn(turns, claim_key: fresh("worker"), lease_seconds: 1)
+  assert claimed == turn_id
+  turn_id
+}
+
+pub fn wait_for_the_end_of_a_short_lease() -> Nil {
+  process.sleep(1100)
+}
+
+/// Ends every turn whose engine must stop and is silent.
+pub fn close_all(turns: sessions.TurnStore) -> Nil {
+  case sessions.close_stopped(turns) {
+    Ok(Some(_)) -> close_all(turns)
+    other -> {
+      assert other == Ok(None)
+      Nil
+    }
+  }
+}
+
+pub fn state(turns: sessions.TurnStore, session_id: String) -> sessions.State {
+  let assert Ok([sessions.Entry(turn: Some(turn), ..)]) =
+    sessions.read_session(turns, session_id:)
+  turn.state
 }
 
 /// Claims the turns left by other tests, each with its own key, until none

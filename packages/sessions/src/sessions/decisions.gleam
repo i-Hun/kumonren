@@ -3,7 +3,9 @@
 
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import sessions/domain.{type Refusal, type State, Done, Failed, Running}
+import sessions/domain.{
+  type Refusal, type State, Done, Failed, Running, Stopped, Stopping,
+}
 
 /// The last claim of a turn. `live` is the clock of the database compared with
 /// the end of the lease.
@@ -31,12 +33,14 @@ pub fn content(
   claim_key claim_key: Option(String),
   claim_number claim_number: Int,
   lease_live live: Bool,
+  stop_requested stop_requested: Bool,
   failure_code failure_code: Option(String),
   answer answer: Option(String),
   private_draft private_draft: Option(String),
 ) -> Result(TurnContent, String) {
   use state <- result.try(domain.state(
     state_text,
+    stop_requested,
     failure_code,
     answer,
     private_draft,
@@ -97,9 +101,8 @@ pub fn decide_claim(
   waiting: Option(TurnContent),
 ) -> ClaimDecision {
   case claimed, waiting {
-    Some(TurnContent(state: Done(..), ..)), _
-    | Some(TurnContent(state: Failed(..), ..)), _
-    -> ClaimRefuse(domain.ClaimFinished)
+    Some(TurnContent(state:, ..)), _ if state != Running ->
+      ClaimRefuse(domain.ClaimFinished)
     Some(TurnContent(
       turn_id:,
       session_id:,
@@ -109,6 +112,7 @@ pub fn decide_claim(
     )),
       _
     -> ClaimReplay(turn_id:, session_id:, question:, claim_number: number)
+    None, Some(TurnContent(state:, ..)) if state != Running -> ClaimNothing
     Some(turn), _ | None, Some(turn) ->
       ClaimWrite(
         turn_id: turn.turn_id,
@@ -136,7 +140,8 @@ pub type Standing {
 }
 
 /// Whether this number holds the claim. An expired lease is lost, even when
-/// nobody took the turn over yet.
+/// nobody took the turn over yet. After Stop nothing is written, whatever the
+/// lease.
 pub fn standing(
   content: Option(TurnContent),
   claim_number: Int,
@@ -146,6 +151,8 @@ pub fn standing(
     Some(TurnContent(claim: None, ..)) -> Error(domain.NotClaimed)
     Some(TurnContent(claim: Some(claim), ..)) if claim.number != claim_number ->
       Error(domain.ClaimLost)
+    Some(TurnContent(state: Stopping, ..))
+    | Some(TurnContent(state: Stopped, ..)) -> Error(domain.TurnStopped)
     Some(TurnContent(state: Running, claim: Some(claim), ..)) ->
       case claim.live {
         True -> Ok(Holding)
@@ -207,5 +214,75 @@ pub fn decide_renew(
     Error(refusal) -> RenewRefuse(refusal)
     Ok(Holding) -> RenewWrite
     Ok(Ended(_)) -> RenewRefuse(domain.TurnFinished)
+  }
+}
+
+pub type StopDecision {
+  /// An engine holds the turn: store the wish for it.
+  StopAsk
+  /// Nobody holds the turn: end it.
+  StopNow
+  StopReplay(domain.StopOutcome)
+  StopRefuse(Refusal)
+}
+
+pub fn decide_stop(
+  request: domain.Stop,
+  content: Option(TurnContent),
+) -> StopDecision {
+  let #(session_id, _) = domain.stop_parts(request)
+  case content {
+    Some(turn) if turn.session_id == session_id ->
+      case turn.state, is_held(turn) {
+        Running, True -> StopAsk
+        Stopping, True -> StopReplay(domain.StopAsked)
+        Running, False | Stopping, False -> StopNow
+        Stopped, _ -> StopReplay(domain.StoppedNow)
+        Done(..), _ | Failed(..), _ -> StopRefuse(domain.TurnFinished)
+      }
+    _ -> StopRefuse(domain.UnknownTurn)
+  }
+}
+
+fn is_held(turn: TurnContent) -> Bool {
+  case turn.claim {
+    Some(claim) -> claim.live
+    None -> False
+  }
+}
+
+pub type ConfirmDecision {
+  ConfirmWrite
+  ConfirmReplay
+  ConfirmRefuse(Refusal)
+}
+
+/// The engine says that it stopped, so the end of its lease does not matter.
+pub fn decide_confirm(
+  request: domain.Confirm,
+  content: Option(TurnContent),
+) -> ConfirmDecision {
+  let #(_, claim_number) = domain.confirm_parts(request)
+  case content {
+    None -> ConfirmRefuse(domain.UnknownTurn)
+    Some(TurnContent(claim: None, ..)) -> ConfirmRefuse(domain.NotClaimed)
+    Some(TurnContent(claim: Some(claim), ..)) if claim.number != claim_number ->
+      ConfirmRefuse(domain.ClaimLost)
+    Some(TurnContent(state:, ..)) ->
+      case state {
+        Stopping -> ConfirmWrite
+        Stopped -> ConfirmReplay
+        Running -> ConfirmRefuse(domain.StopNotRequested)
+        Done(..) | Failed(..) -> ConfirmRefuse(domain.TurnFinished)
+      }
+  }
+}
+
+/// Whether the hub ends the turn itself: a person asked to stop, and the engine
+/// that had to do it is silent.
+pub fn closes(content: Option(TurnContent)) -> Bool {
+  case content {
+    Some(turn) -> turn.state == Stopping && !is_held(turn)
+    None -> False
   }
 }

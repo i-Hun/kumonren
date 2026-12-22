@@ -20,6 +20,7 @@ pub type ListEntriesRow {
     text: String,
     turn_id: Option(String),
     state: Option(String),
+    stop_requested: Bool,
     claim_key: Option(String),
     failure_code: Option(String),
     answer: Option(String),
@@ -41,15 +42,17 @@ pub fn list_entries(
     use text <- decode.field(1, decode.string)
     use turn_id <- decode.field(2, decode.optional(decode.string))
     use state <- decode.field(3, decode.optional(decode.string))
-    use claim_key <- decode.field(4, decode.optional(decode.string))
-    use failure_code <- decode.field(5, decode.optional(decode.string))
-    use answer <- decode.field(6, decode.optional(decode.string))
-    use private_draft <- decode.field(7, decode.optional(decode.string))
+    use stop_requested <- decode.field(4, decode.bool)
+    use claim_key <- decode.field(5, decode.optional(decode.string))
+    use failure_code <- decode.field(6, decode.optional(decode.string))
+    use answer <- decode.field(7, decode.optional(decode.string))
+    use private_draft <- decode.field(8, decode.optional(decode.string))
     decode.success(ListEntriesRow(
       sequence:,
       text:,
       turn_id:,
       state:,
+      stop_requested:,
       claim_key:,
       failure_code:,
       answer:,
@@ -63,6 +66,7 @@ select
   m.body as text,
   t.turn_id,
   t.state,
+  t.stop_requested_at is not null as stop_requested,
   t.claim_key,
   t.failure_code,
   a.body as answer,
