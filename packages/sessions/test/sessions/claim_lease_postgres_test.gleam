@@ -4,6 +4,8 @@
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{Some}
+import gleam/result
+import pog
 import sessions
 import sessions/lock_holder/sql as lock_holder
 import sessions/support
@@ -230,4 +232,44 @@ pub fn takeover_and_the_old_answer_never_both_win_test() {
       assert complete(turns, turn_id, 2) == Ok(sessions.Completed)
     }
   }
+}
+
+fn hold(db: pog.Connection, turn_id: String, claim_number: Int, during) {
+  storage.transaction(db, on_failure: fn(_) { sessions.TryAgain }, run: fn(tx) {
+    use _ <- result.try(sessions.hold_claim(
+      tx,
+      turn_id:,
+      claim_number:,
+      lease_seconds: minute,
+    ))
+    Ok(during())
+  })
+}
+
+pub fn a_held_claim_extends_the_lease_and_a_lost_one_is_refused_test() {
+  use turns, messages, db <- support.with_turns
+  let turn_id = waiting_turn(turns, messages, support.fresh("session"))
+  assert claim(turns, support.fresh("old"), second) == Ok(#(turn_id, 1))
+  assert hold(db, turn_id, 1, fn() { Nil }) == Ok(Nil)
+  wait_for_the_end_of_a_short_lease()
+  assert renew(turns, turn_id, 1, second) == Ok(Nil)
+  assert hold(db, turn_id, 2, fn() { Nil }) == Error(sessions.ClaimLost)
+
+  assert fail(turns, turn_id, 1) == Ok(sessions.TurnFailed)
+  assert hold(db, turn_id, 1, fn() { Nil }) == Error(sessions.TurnFinished)
+}
+
+/// What the caller writes belongs to the claim: nobody ends the turn between
+/// the check and the end of the transaction.
+pub fn the_turn_stays_locked_until_the_transaction_ends_test() {
+  use turns, messages, db <- support.with_turns
+  let turn_id = waiting_turn(turns, messages, support.fresh("session"))
+  assert claim(turns, support.fresh("engine"), minute) == Ok(#(turn_id, 1))
+  let ended = process.new_subject()
+  let during = fn() {
+    process.spawn(fn() { process.send(ended, fail(turns, turn_id, 1)) })
+    process.receive(ended, within: 300)
+  }
+  assert hold(db, turn_id, 1, during) == Ok(Error(Nil))
+  assert process.receive(ended, within: 5000) == Ok(Ok(sessions.TurnFailed))
 }

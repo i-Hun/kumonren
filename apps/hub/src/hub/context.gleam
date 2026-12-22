@@ -8,6 +8,7 @@ import gleam/option.{type Option}
 import gleam/result
 import gleam/string
 import gleam/time/timestamp
+import history
 import hub/config.{type Config}
 import hub/reports
 import identity
@@ -33,6 +34,11 @@ pub type Context {
     engine_token: String,
     accept_message: AcceptMessage,
     turns: sessions.TurnStore,
+    /// For a write of two modules in one transaction.
+    db: pog.Connection,
+    history: history.HistoryStore,
+    /// What a model request may hold: its messages and its tools.
+    input_tokens: Int,
     /// The journal of a turn, read by number.
     journal: audit.Journal,
     documents: mcp_hub.DocumentStore,
@@ -73,6 +79,9 @@ pub fn build(
       accept_and_open(messages, turns, session_id, request_key, text)
     },
     turns:,
+    db:,
+    history: history.postgres(db),
+    input_tokens: config.input_tokens,
     journal: audit.postgres(db),
     documents: mcp_hub.postgres(db),
     meter: models.meter(usage.postgres(db)),

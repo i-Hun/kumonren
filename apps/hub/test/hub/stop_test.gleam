@@ -9,6 +9,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import history
 import hub/context.{type Context, Context}
 import hub/pages
 import hub/session_api
@@ -144,6 +145,61 @@ pub fn an_answered_turn_does_not_stop_test() {
   assert stop(context, session, turn.id)
     == #(409, "{\"error\":\"turn_finished\"}")
   let assert [sessions.Done(..)] = support.states(context, session)
+}
+
+/// The steps of the turn stay as they were, whoever writes the next one: the
+/// engine, or the one that took the turn over before the stop.
+pub fn after_stop_the_history_takes_and_gives_nothing_test() {
+  use taken_over <- list.each([False, True])
+  let db = support.database()
+  let context = support.hub(db, None)
+  let session = support.fresh("s")
+  support.drain(context)
+  let first = case taken_over {
+    True -> Context(..context, claim_seconds: 1)
+    False -> context
+  }
+  let turn = support.claimed(first, session)
+  let events = fn(text) {
+    let event = [#("kind", json.string("user")), #("text", json.string(text))]
+    [#("events", json.array([event], json.object))]
+  }
+  let assert #(200, _) =
+    call(first, turn, turn.token, "events", "before", events("task"))
+  let turn = case taken_over {
+    False -> turn
+    True -> {
+      process.sleep(1100)
+      let #(claim_key, body) =
+        support.claim_until(context, "Compare " <> session, 1000)
+      support.Turn(..turn, token: support.text_of(body, "token"), claim_key:)
+    }
+  }
+  let kept = history.read_history(context.history, turn_id: turn.id)
+  let assert Ok([_]) = kept
+  assert stop(context, session, turn.id) == stopping
+
+  let everything_is_refused = fn() {
+    use #(action, body) <- list.each([
+      #("events", events("late")),
+      #("history", []),
+      #("context", [#("tools_bytes", json.int(0))]),
+      #("list-results", []),
+      #("read-result", [#("result", json.int(1)), #("offset", json.int(0))]),
+      #("edit-result", [
+        #("result", json.int(1)),
+        #("action", json.string("remove")),
+      ]),
+    ])
+    assert call(context, turn, turn.token, action, "late", body) == refused
+  }
+  everything_is_refused()
+  // The lost reply of a stored record is no way around the stop.
+  assert call(context, turn, turn.token, "events", "before", events("task"))
+    == refused
+  let assert #(200, _) = confirm(context, turn)
+  everything_is_refused()
+  assert history.read_history(context.history, turn_id: turn.id) == kept
 }
 
 /// The hub has already sent the request, so it is paid at its true price, also

@@ -1,0 +1,169 @@
+//// The history of a turn as JSON, the same for writing and for reading. The
+//// engine never sees the numbers and the checkpoints of the history: its
+//// journal is every other event in order.
+
+import gleam/bit_array
+import gleam/dynamic/decode.{type Decoder}
+import gleam/json.{type Json}
+import gleam/list
+
+import history.{
+  type Event, type Message, type Recorded, type ToolCall, CallHeld, CallStarted,
+  Compacted, ModelReply, Said, Summarized, System, ToolCall, ToolResult, User,
+}
+
+pub fn journal(events: List(Recorded)) -> Json {
+  list.filter_map(events, fn(recorded) {
+    case recorded.event {
+      Said(message) -> Ok(message_json(message))
+      CallStarted(call_id:) -> Ok(mark("started", call_id))
+      CallHeld(call_id:) -> Ok(mark("held", call_id))
+      Compacted(_) -> Error(Nil)
+    }
+  })
+  |> json.preprocessed_array
+}
+
+pub fn messages(messages: List(Message)) -> Json {
+  json.array(messages, message_json)
+}
+
+fn message_json(message: Message) -> Json {
+  case message {
+    System(text) -> object("system", [#("text", json.string(text))])
+    User(text) -> object("user", [#("text", json.string(text))])
+    ModelReply(text:, tool_calls:) ->
+      object("assistant", [
+        #("text", json.string(text)),
+        #("tool_calls", json.array(tool_calls, call_json)),
+      ])
+    ToolResult(call_id:, content:) ->
+      object("tool_result", [
+        #("call_id", json.string(call_id)),
+        #("content", json.string(content)),
+      ])
+  }
+}
+
+fn mark(kind: String, call_id: String) -> Json {
+  object(kind, [#("call_id", json.string(call_id))])
+}
+
+fn object(kind: String, fields: List(#(String, Json))) -> Json {
+  json.object([#("kind", json.string(kind)), ..fields])
+}
+
+fn call_json(call: ToolCall) -> Json {
+  json.object([
+    #("id", json.string(call.id)),
+    #("name", json.string(call.name)),
+    #("arguments", json.string(call.arguments)),
+  ])
+}
+
+/// What the engine may write. An edit of a result has a route of its own.
+pub fn event_decoder() -> Decoder(Event) {
+  use kind <- decode.field("kind", decode.string)
+  case kind {
+    "system" -> text() |> decode.map(fn(text) { Said(System(text)) })
+    "user" -> text() |> decode.map(fn(text) { Said(User(text)) })
+    "assistant" -> {
+      use text <- decode.field("text", decode.string)
+      use tool_calls <- decode.field("tool_calls", decode.list(call_decoder()))
+      decode.success(Said(ModelReply(text:, tool_calls:)))
+    }
+    "tool_result" -> {
+      use call_id <- decode.field("call_id", decode.string)
+      use content <- decode.field("content", decode.string)
+      decode.success(Said(ToolResult(call_id:, content:)))
+    }
+    "started" -> call_id() |> decode.map(CallStarted)
+    "held" -> call_id() |> decode.map(CallHeld)
+    "summary" -> {
+      use through <- decode.field("through", decode.int)
+      use summary <- decode.field("text", decode.string)
+      decode.success(Compacted(Summarized(through:, summary:)))
+    }
+    _ -> decode.failure(CallHeld(""), "a known kind of event")
+  }
+}
+
+fn text() -> Decoder(String) {
+  decode.at(["text"], decode.string)
+}
+
+fn call_id() -> Decoder(String) {
+  decode.at(["call_id"], decode.string)
+}
+
+fn call_decoder() -> Decoder(ToolCall) {
+  use id <- decode.field("id", decode.string)
+  use name <- decode.field("name", decode.string)
+  use arguments <- decode.field("arguments", decode.string)
+  decode.success(ToolCall(id:, name:, arguments:))
+}
+
+pub fn edit_decoder() -> Decoder(Event) {
+  use result <- decode.field("result", decode.int)
+  use action <- decode.field("action", decode.string)
+  case action {
+    "remove" -> decode.success(Compacted(history.ResultRemoved(result:)))
+    "shorten" -> {
+      use bytes <- decode.field("bytes", decode.int)
+      decode.success(Compacted(history.ResultShortened(result:, bytes:)))
+    }
+    "retell" -> {
+      use text <- decode.field("text", decode.string)
+      decode.success(Compacted(history.ResultRetold(result:, text:)))
+    }
+    _ -> decode.failure(CallHeld(""), "remove, shorten or retell")
+  }
+}
+
+type Listing {
+  Listing(calls: List(ToolCall), results: List(#(Int, ToolCall, Int)))
+}
+
+/// Every tool result of the turn: its number, its call and its full size.
+/// A result under a summary can be read but no longer edited.
+pub fn results(events: List(Recorded)) -> Json {
+  let covered =
+    list.fold(events, 0, fn(covered, recorded) {
+      case recorded.event {
+        Compacted(Summarized(through:, ..)) -> through
+        _ -> covered
+      }
+    })
+  let listing =
+    list.fold(events, Listing([], []), fn(listing, recorded) {
+      case recorded.event {
+        Said(ModelReply(tool_calls:, ..)) ->
+          Listing(..listing, calls: tool_calls)
+        Said(ToolResult(call_id:, content:)) ->
+          case list.find(listing.calls, fn(call) { call.id == call_id }) {
+            Ok(call) ->
+              Listing(..listing, results: [
+                #(
+                  recorded.sequence,
+                  call,
+                  bit_array.byte_size(<<content:utf8>>),
+                ),
+                ..listing.results
+              ])
+            Error(Nil) -> listing
+          }
+        _ -> listing
+      }
+    })
+  list.reverse(listing.results)
+  |> json.array(fn(result) {
+    let #(sequence, call, bytes) = result
+    json.object([
+      #("result", json.int(sequence)),
+      #("tool", json.string(call.name)),
+      #("arguments", json.string(call.arguments)),
+      #("bytes", json.int(bytes)),
+      #("in_summary", json.bool(sequence <= covered)),
+    ])
+  })
+}

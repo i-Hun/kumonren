@@ -45,8 +45,9 @@ pub type Control {
 pub type Ports {
   Ports(
     complete: fn(ModelRequest) -> Result(Completion, ports.PortError),
-    /// Stores the whole list or nothing.
-    record: fn(List(Entry)) -> Result(Nil, ports.PortError),
+    /// Stores the whole list or nothing. The number is that of the entries
+    /// before it; the adapter builds its idempotency key from it.
+    record: fn(Int, List(Entry)) -> Result(Nil, ports.PortError),
     execute: fn(List(ports.ToolCall)) -> List(tools.ToolReport),
     control: fn() -> Control,
     steering: fn() -> List(String),
@@ -67,6 +68,8 @@ pub type Failure {
   ModelUnavailable
   ModelDenied(code: String)
   TooManyRequests
+  /// The working copy cannot be made to fit the model. Nothing was sent.
+  ContextTooLarge
 }
 
 pub type Outcome {
@@ -74,7 +77,8 @@ pub type Outcome {
   Stopped
   Paused
   WaitingForHuman
-  BudgetExhausted
+  /// `code` says which budget: of the user or of the turn.
+  BudgetExhausted(code: String)
   Failed(Failure)
   JournalLost(ports.PortError)
 }

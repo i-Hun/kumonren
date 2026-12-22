@@ -20,15 +20,17 @@ pub fn hub_listens_only_locally_by_default_test() {
   assert config.turn_seconds == 900
   assert config.claim_seconds == 60
   assert config.turn_request_limit == 12
+  assert config.input_tokens == 99_000
 }
 
 pub fn keys_model_price_and_limits_have_no_default_test() {
   use name <- list.each([
     "DATABASE_URL", "KUMOREN_TOKEN", "KUMOREN_ENGINE_TOKEN", "KUMOREN_TURN_KEY",
     "KUMOREN_MODEL", "KUMOREN_PRICE_VERSION", "KUMOREN_INPUT_PRICE",
-    "KUMOREN_OUTPUT_PRICE", "KUMOREN_MAX_OUTPUT_TOKENS", "KUMOREN_BUDGET_MICRO",
-    "KUMOREN_TURN_LIMIT_MICRO", "KUMOREN_TURN_REQUEST_LIMIT",
-    "KUMOREN_MODEL_URL", "KUMOREN_MODEL_KEY", "KUMOREN_MODEL_TIMEOUT_SECONDS",
+    "KUMOREN_OUTPUT_PRICE", "KUMOREN_MAX_OUTPUT_TOKENS",
+    "KUMOREN_CONTEXT_TOKENS", "KUMOREN_BUDGET_MICRO", "KUMOREN_TURN_LIMIT_MICRO",
+    "KUMOREN_TURN_REQUEST_LIMIT", "KUMOREN_MODEL_URL", "KUMOREN_MODEL_KEY",
+    "KUMOREN_MODEL_TIMEOUT_SECONDS",
   ])
   let rest = list.filter(support.settings(), fn(entry) { entry.0 != name })
   assert read(rest) == Error(Missing(name))
@@ -85,6 +87,8 @@ pub fn broken_numbers_are_refused_test() {
     #("KUMOREN_CLAIM_SECONDS", "901"),
     #("KUMOREN_CLAIM_SECONDS", "one"),
     #("KUMOREN_TURN_REQUEST_LIMIT", "0"),
+    #("KUMOREN_CONTEXT_TOKENS", "9191"),
+    #("KUMOREN_CONTEXT_TOKENS", "450001"),
   ])
   assert with(name, value) == Error(Invalid(name))
 }

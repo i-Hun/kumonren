@@ -18,13 +18,13 @@ The model picks the next step but must not rewrite evidence; waits may outlive t
 - **Two engines:** double the matrix of policy and replay tests.
 
 ## Consequences
-- We own tool dispatch, context management and conformance to providers. The loop itself is described in [ARCHITECTURE.md](../ARCHITECTURE.md#agent-loop-planned).
+- We own tool dispatch, context management and conformance to providers. The loop itself is described in [ARCHITECTURE.md](../ARCHITECTURE.md#agent-loop).
 - Release check: pod replaced mid-approval or mid-job resumes once, no replayed effect.
 
 ## Loop (amended 2026-12-22)
 The loop is a port of the [oh-my-pi](https://github.com/can1357/oh-my-pi) turn loop, not our own design after FreeHand: the owner chose a mature and capable one ([NOTICE](../../NOTICE)). On conflict, Kumoren ADRs come first, then the executor architecture of Omnara, then oh-my-pi behaviour.
 
-**Taken:** the turn loop, parallel batches of reads, steering and follow-up, pause and stop, one result per call, continuation from the journal, the output budget. Context compaction is the next slice.
+**Taken:** the turn loop, parallel batches of reads, steering and follow-up, pause and stop, one result per call, continuation from the journal, the output budget, context compaction (the hub plans it, the engine pays for the summary).
 
 **Left out:** telemetry (we have OTel); speculative execution (no effect before the journal); live steering and provider branches (one OpenAI-compatible gateway, no streaming); soft tool requirements, harmony and cursor (tied to single providers and CLIs); TUI and extensions.
 

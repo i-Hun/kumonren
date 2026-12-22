@@ -25,3 +25,8 @@ pub fn turns(db: pog.Connection) -> ports.TurnStore {
     close_stopped: close.adapter(db),
   )
 }
+
+/// The same store, but a renewal belongs to the open transaction of the caller.
+pub fn turns_within(tx: pog.Connection) -> ports.TurnStore {
+  ports.TurnStore(..turns(tx), renew: renew.renew(tx, _))
+}

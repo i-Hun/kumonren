@@ -1,0 +1,143 @@
+//// The model sees the working copy of the hub, never the messages of the loop.
+
+import agent_loop
+import engine/hub_client.{type Call}
+import engine/model
+import engine/turn
+import gleam/erlang/process
+import gleam/list
+import gleam/string
+
+const claimed =
+  hub_client.Turn(
+    id: "t1",
+    token: "turn-token",
+    model: "m",
+    reports: ["a", "b"],
+    claim_seconds: 900,
+  )
+
+const ready =
+  "{\"state\":\"ready\",\"messages\":[{\"kind\":\"user\",\"text\":\"the copy\"}]}"
+
+const summarize =
+  "{\"state\":\"summarize\",\"through\":4,\"source\":[{\"kind\":\"assistant\",\"text\":\"\",\"tool_calls\":[{\"id\":\"c\",\"name\":\"atlas.read\",\"arguments\":\"{}\"}]},{\"kind\":\"tool_result\",\"call_id\":\"c\",\"content\":\"old\"}],\"summary_tokens\":30,\"summary_bytes\":10}"
+
+fn answer(text: String) {
+  Ok(#(
+    200,
+    "{\"output\":\"{\\\"content\\\":\\\""
+      <> text
+      <> "\\\",\\\"tool_calls\\\":[]}\"}",
+  ))
+}
+
+/// Replies in order and gives back every call.
+fn script(
+  replies: List(Result(#(Int, String), Nil)),
+) -> #(hub_client.Send, fn() -> List(Call)) {
+  let left = process.new_subject()
+  list.each(replies, process.send(left, _))
+  let calls = process.new_subject()
+  let send = fn(call) {
+    process.send(calls, call)
+    let assert Ok(reply) = process.receive(left, within: 0)
+    reply
+  }
+  #(send, fn() { received(calls) })
+}
+
+fn received(calls: process.Subject(Call)) -> List(Call) {
+  case process.receive(calls, within: 0) {
+    Ok(call) -> [call, ..received(calls)]
+    Error(Nil) -> []
+  }
+}
+
+/// One request of a loop that holds its own messages.
+fn ask(send: hub_client.Send) -> agent_loop.TurnEnd {
+  let ports =
+    agent_loop.turn_ports(
+      complete: model.complete(send, claimed, _, 0),
+      record: fn(_, _) { Ok(Nil) },
+      execute: fn(_) { [] },
+      control: agent_loop.continue_turn,
+      steering: fn() { [] },
+      follow_up: fn() { [] },
+    )
+  let config =
+    agent_loop.turn_config(
+      tools: [],
+      request_limit: 1,
+      context_window: 0,
+      max_output_tokens: 0,
+    )
+  let entries = [agent_loop.said(agent_loop.user_message("of the loop"))]
+  agent_loop.run_turn(ports, config, entries).end
+}
+
+fn keys(calls: List(Call)) -> List(String) {
+  list.map(calls, fn(call) { call.key })
+}
+
+pub fn the_working_copy_is_sent_test() {
+  let #(send, calls) = script([Ok(#(200, ready)), answer("done")])
+  assert ask(send) == agent_loop.TurnFinished("done")
+  let assert [context, asked] = calls()
+  // The tools are no part of the copy, so the hub hears their size.
+  assert context.body == "{\"tools_bytes\":2}"
+  assert asked.key == "model-1"
+  assert string.contains(asked.body, "the copy")
+  assert !string.contains(asked.body, "of the loop")
+}
+
+pub fn a_long_copy_is_summarised_through_the_paid_route_test() {
+  let #(send, calls) =
+    script([
+      Ok(#(200, summarize)),
+      answer("a summary of old"),
+      Ok(#(200, "{\"state\":\"recorded\"}")),
+      Ok(#(200, ready)),
+      answer("done"),
+    ])
+  assert ask(send) == agent_loop.TurnFinished("done")
+  let calls = calls()
+  assert keys(calls)
+    == ["context", "summary-4", "summary-4", "context", "model-1"]
+  let assert [_, asked, stored, ..] = calls
+  assert string.ends_with(asked.path, "/model-calls")
+  assert string.contains(asked.body, "old")
+  assert string.contains(asked.body, "at most 30 tokens")
+  assert string.ends_with(stored.path, "/events")
+  // Ten bytes of it fit the copy.
+  assert stored.body
+    == "{\"events\":[{\"kind\":\"summary\",\"through\":4,\"text\":\"a summary \"}]}"
+}
+
+pub fn a_summary_without_money_ends_the_turn_test() {
+  let #(send, calls) =
+    script([
+      Ok(#(200, summarize)),
+      Ok(#(409, "{\"error\":\"turn_limit_reached\"}")),
+    ])
+  assert ask(send) == agent_loop.TurnBudgetExhausted("turn_limit_reached")
+  assert keys(calls()) == ["context", "summary-4"]
+}
+
+pub fn a_context_over_the_limit_fails_the_turn_and_sends_nothing_test() {
+  let calls = process.new_subject()
+  let send = fn(call: Call) {
+    process.send(calls, call)
+    case
+      string.ends_with(call.path, "/history"),
+      string.ends_with(call.path, "/context")
+    {
+      True, _ -> Ok(#(200, "{\"entries\":[]}"))
+      _, True -> Ok(#(409, "{\"error\":\"context_too_large\"}"))
+      _, _ -> Ok(#(200, "{}"))
+    }
+  }
+  assert turn.run(send, claimed, 0) == turn.Failed("context_too_large")
+  let calls = received(calls)
+  assert keys(calls) == ["history", "journal-0", "context", "fail"]
+}

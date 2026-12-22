@@ -217,6 +217,20 @@ pub fn renew_claim(
   }
 }
 
+/// `renew_claim` inside the transaction of the caller, as `audit.record` does
+/// it: what the caller writes there is stored only while the claim holds. The
+/// turn stays locked until that transaction ends. After a refusal the caller
+/// must roll back.
+pub fn hold_claim(
+  tx: pog.Connection,
+  turn_id turn_id: String,
+  claim_number claim_number: Int,
+  lease_seconds lease_seconds: Int,
+) -> Result(Nil, Refusal) {
+  adapters.turns_within(tx)
+  |> renew_claim(turn_id:, claim_number:, lease_seconds:)
+}
+
 pub fn complete_turn(
   store: TurnStore,
   turn_id turn_id: String,

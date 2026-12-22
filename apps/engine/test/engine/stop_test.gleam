@@ -1,12 +1,13 @@
 //// A person stops the turn while the engine works on it, against a scripted
-//// hub. Three seconds of a claim give a renewal every second.
+//// hub. Three seconds of a claim give a renewal every second. What the journal
+//// has to do with a stop is in `stop_steps_test`.
 
+import engine/fake_hub
 import engine/hub_client.{type Call}
 import engine/renewal
 import engine/turn
 import gleam/erlang/process.{type Pid, type Subject}
 import gleam/list
-import gleam/string
 
 const claimed =
   hub_client.Turn(
@@ -32,11 +33,17 @@ type Seen {
 type Reply =
   Result(#(Int, String), Nil)
 
+/// Keeps the journal, and replies to every other route and reports it.
 fn hub(calls: Subject(Seen), reply: fn(String) -> Reply) -> hub_client.Send {
+  let kept = fake_hub.start(fn(_, _) { Error(Nil) })
   fn(call: Call) {
-    let assert Ok(action) = string.split(call.path, "/") |> list.last
-    process.send(calls, Seen(action, call, process.self()))
-    reply(action)
+    case fake_hub.action(call) {
+      "events" | "history" | "context" -> kept.send(call)
+      action -> {
+        process.send(calls, Seen(action, call, process.self()))
+        reply(action)
+      }
+    }
   }
 }
 
@@ -96,26 +103,13 @@ pub fn stop_interrupts_a_tool_call_test() {
     })
   assert ends_as(send, turn.Stopped)
   let made = received(calls)
-  assert actions(made) == ["model-calls", "tool-calls", "renew", "stopped"]
-  let assert [_, working, ..] = made
-  assert !process.is_alive(working.by)
-}
-
-/// The agent loop reports its end once, and the refusal of that is no failure.
-pub fn a_step_refused_after_stop_ends_the_turn_as_stopped_test() {
-  use refused <- list.each(["model-calls", "tool-calls"])
-  let calls = process.new_subject()
-  let send =
-    hub(calls, fn(action) {
-      case action {
-        "stopped" -> stored
-        "model-calls" if refused != "model-calls" -> Ok(#(200, reads))
-        _ -> turn_stopped
-      }
-    })
-  assert turn.run(send, claimed, 0) == turn.Stopped
-  let made = actions(received(calls))
-  assert list.drop(made, list.length(made) - 3) == [refused, "fail", "stopped"]
+  assert actions(made)
+    == ["model-calls", "tool-calls", "tool-calls", "renew", "stopped"]
+  let assert [_, first, second, ..] = made
+  // Each call has a process of its own, which dies right after the loop.
+  process.sleep(100)
+  assert !process.is_alive(first.by)
+  assert !process.is_alive(second.by)
 }
 
 pub fn a_turn_without_reports_may_be_stopped_too_test() {
@@ -150,8 +144,7 @@ pub fn a_stop_that_the_hub_does_not_confirm_test() {
     })
   assert turn.run(send, claimed, 0) == end
   let made = received(calls)
-  assert actions(made)
-    == list.append(["model-calls", "fail"], list.repeat("stopped", times))
+  assert actions(made) == ["model-calls", ..list.repeat("stopped", times)]
 }
 
 pub fn work_that_ends_leaves_no_process_test() {

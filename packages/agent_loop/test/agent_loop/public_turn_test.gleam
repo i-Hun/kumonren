@@ -1,10 +1,13 @@
 //// The turn loop through the public file only, as another package sees it.
 
 import agent_loop
+import gleam/erlang/process
 import gleam/json
+import gleam/list
 
 pub fn a_turn_runs_a_call_and_finishes_test() {
   let call = agent_loop.tool_call(id: "r1", name: "read", arguments: "{}")
+  let recorded = process.new_subject()
   let ports =
     agent_loop.turn_ports(
       complete: fn(request) {
@@ -13,7 +16,10 @@ pub fn a_turn_runs_a_call_and_finishes_test() {
           _ -> Ok(agent_loop.completion("done", [], agent_loop.stopped()))
         }
       },
-      record: fn(_) { Ok(Nil) },
+      record: fn(position, entries) {
+        process.send(recorded, #(position, list.length(entries)))
+        Ok(Nil)
+      },
       execute: agent_loop.execute_in_processes(
         fn(call) { agent_loop.returned(call.id, "content") },
         fn() { False },
@@ -36,6 +42,10 @@ pub fn a_turn_runs_a_call_and_finishes_test() {
   let go = agent_loop.said(agent_loop.user_message("go"))
   let result = agent_loop.run_turn(ports, config, [go])
   assert result.end == agent_loop.TurnFinished("done")
+  // The reply after the first message, the mark, the result, the last reply.
+  list.each([#(1, 1), #(2, 1), #(3, 1), #(4, 1)], fn(expected) {
+    assert process.receive(recorded, within: 0) == Ok(expected)
+  })
   assert read_journal(result.entries)
     == [
       "user go",

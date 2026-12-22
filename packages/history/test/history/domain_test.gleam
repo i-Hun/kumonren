@@ -2,8 +2,8 @@ import gleam/list
 import gleam/option.{Some}
 import gleam/string
 import history/domain.{
-  Compacted, Recorded, Refuse, Replay, ResultRemoved, ResultShortened, Said,
-  Summarized, System, ToolCall, ToolResult, User, Write,
+  CallHeld, CallStarted, Compacted, Recorded, Refuse, Replay, ResultRemoved,
+  ResultShortened, Said, Summarized, System, ToolCall, ToolResult, User, Write,
 }
 import history/support.{decision, numbered, reply}
 
@@ -97,4 +97,36 @@ pub fn only_a_visible_result_is_edited_test() {
   assert decision(events, Compacted(ResultRemoved(3)))
     == Refuse(domain.UnknownResult)
   assert decision(events, Compacted(ResultRemoved(6))) == Write
+}
+
+pub fn a_call_starts_once_until_it_is_held_test() {
+  let events = numbered([Said(User("task")), reply(["a", "b"])])
+  assert decision(events, CallStarted("x")) == Refuse(domain.UnknownCall)
+  assert decision(events, CallHeld("a")) == Refuse(domain.CallNotStarted)
+  let events = support.add(events, CallStarted("a"))
+  assert decision(events, CallStarted("a")) == Refuse(domain.CallStartedBefore)
+  assert decision(events, CallStarted("b")) == Write
+  // A mark is no result: the call stays open.
+  assert domain.open_calls(events) == ["a", "b"]
+  let held = support.add(events, CallHeld("a"))
+  assert decision(held, CallHeld("a")) == Refuse(domain.CallNotStarted)
+  assert decision(held, CallStarted("a")) == Write
+  let done = support.add(events, Said(ToolResult("a", "A")))
+  assert decision(done, CallStarted("a")) == Refuse(domain.UnknownCall)
+  assert decision(done, CallHeld("a")) == Refuse(domain.UnknownCall)
+  assert invalid(CallStarted("")) == domain.InvalidToolCall
+}
+
+/// An id may come again in a later reply: that is another call.
+pub fn a_new_reply_forgets_the_started_calls_test() {
+  let events =
+    numbered([
+      Said(User("task")),
+      reply(["a"]),
+      CallStarted("a"),
+      Said(ToolResult("a", "A")),
+      reply(["a"]),
+    ])
+  assert decision(events, CallStarted("a")) == Write
+  assert domain.safe_cuts(events) == [4]
 }

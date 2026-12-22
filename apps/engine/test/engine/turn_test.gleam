@@ -1,5 +1,6 @@
 //// A turn against a scripted hub.
 
+import engine/fake_hub
 import engine/hub_client.{type Call}
 import engine/turn
 import gleam/erlang/process.{type Subject}
@@ -17,16 +18,20 @@ fn claimed(reports: List(String)) -> hub_client.Turn {
   )
 }
 
-/// Replies by route, and reports each call.
+/// Keeps the journal in memory, replies by route, and reports each call but
+/// those about the journal: they are tested in `recovery_test`.
 fn hub(
   calls: Subject(Call),
   reply: fn(String, Call) -> Result(#(Int, String), Nil),
 ) -> hub_client.Send {
+  let kept = fake_hub.start(fn(_, _) { Error(Nil) })
   fn(call: Call) {
-    process.send(calls, call)
-    case string.split(call.path, "/") |> list.last {
-      Ok(action) -> reply(action, call)
-      Error(Nil) -> Error(Nil)
+    case fake_hub.action(call) {
+      "events" | "history" | "context" -> kept.send(call)
+      action -> {
+        process.send(calls, call)
+        reply(action, call)
+      }
     }
   }
 }

@@ -13,19 +13,24 @@ import storage
 pub fn adapter(
   db: pog.Connection,
 ) -> fn(domain.Renew) -> Result(Nil, StoreError) {
-  renew(db, _)
+  fn(request) {
+    use tx <- storage.transaction(db, on_failure: store.store_error)
+    renew(tx, request)
+  }
 }
 
-/// It writes no audit event: a long turn would fill the journal with them.
-fn renew(db: pog.Connection, request: domain.Renew) -> Result(Nil, StoreError) {
+/// Inside the transaction of the caller, which keeps the turn locked. It writes
+/// no audit event: a long turn would fill the journal with them.
+pub fn renew(
+  tx: pog.Connection,
+  request: domain.Renew,
+) -> Result(Nil, StoreError) {
   let #(turn_id, _, lease_seconds) = domain.renew_parts(request)
-  storage.transaction(db, on_failure: store.store_error, run: fn(tx) {
-    use content <- result.try(store.locked_turn(tx, turn_id))
-    case decisions.decide_renew(request, content) {
-      decisions.RenewRefuse(refusal) -> Error(StoreRefused(refusal))
-      decisions.RenewWrite ->
-        store.query(sql.extend_lease(tx, turn_id, lease_seconds))
-        |> result.replace(Nil)
-    }
-  })
+  use content <- result.try(store.locked_turn(tx, turn_id))
+  case decisions.decide_renew(request, content) {
+    decisions.RenewRefuse(refusal) -> Error(StoreRefused(refusal))
+    decisions.RenewWrite ->
+      store.query(sql.extend_lease(tx, turn_id, lease_seconds))
+      |> result.replace(Nil)
+  }
 }

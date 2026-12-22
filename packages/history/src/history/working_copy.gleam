@@ -4,9 +4,9 @@
 import gleam/int
 import gleam/list
 import history/domain.{
-  type Checkpoint, type Message, type Recorded, Compacted, ModelReply,
-  ResultRemoved, ResultRetold, ResultShortened, Said, Summarized, System,
-  ToolResult, User,
+  type Checkpoint, type Message, type Recorded, CallHeld, CallStarted, Compacted,
+  ModelReply, ResultRemoved, ResultRetold, ResultShortened, Said, Summarized,
+  System, ToolResult, User,
 }
 import history/excerpt
 
@@ -40,7 +40,7 @@ pub fn project(events: List(Recorded), result_bytes: Int) -> WorkingCopy {
         Compacted(Summarized(through:, summary:)) -> #(through, [
           Line(through, User(summary_prefix <> summary)),
         ])
-        Said(_) | Compacted(_) -> found
+        Said(_) | Compacted(_) | CallStarted(_) | CallHeld(_) -> found
       }
     })
   let kept =
@@ -59,7 +59,11 @@ pub fn messages(copy: WorkingCopy) -> List(Message) {
 fn is_opening(recorded: Recorded) -> Bool {
   case recorded.event {
     Said(System(_)) | Said(User(_)) -> True
-    Said(ModelReply(..)) | Said(ToolResult(..)) | Compacted(_) -> False
+    Said(ModelReply(..))
+    | Said(ToolResult(..))
+    | Compacted(_)
+    | CallStarted(_)
+    | CallHeld(_) -> False
   }
 }
 
@@ -68,7 +72,8 @@ fn edit(recorded: Recorded) -> Result(#(Int, Checkpoint), Nil) {
     Compacted(ResultRemoved(result:) as edit)
     | Compacted(ResultShortened(result:, ..) as edit)
     | Compacted(ResultRetold(result:, ..) as edit) -> Ok(#(result, edit))
-    Compacted(Summarized(..)) | Said(_) -> Error(Nil)
+    Compacted(Summarized(..)) | Said(_) | CallStarted(_) | CallHeld(_) ->
+      Error(Nil)
   }
 }
 
@@ -90,7 +95,7 @@ fn lines(
         Ok(Line(sequence, ToolResult(call_id:, content:)))
       }
       Said(message) -> Ok(Line(sequence, message))
-      Compacted(_) -> Error(Nil)
+      Compacted(_) | CallStarted(_) | CallHeld(_) -> Error(Nil)
     }
   })
 }

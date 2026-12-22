@@ -1,8 +1,7 @@
-//// The hub as the engine sees it: claim a turn, then connect the ports of the
-//// agent loop to the routes of that turn. Each request carries an idempotency
-//// key.
+//// The hub as the engine sees it: claim a turn, then call the routes of that
+//// turn. Each request carries an idempotency key.
 
-import agent_loop.{type PortError}
+import agent_loop.{type PortError, type ToolCall}
 import ffi
 import gleam/bit_array
 import gleam/dynamic/decode.{type Decoder}
@@ -22,7 +21,7 @@ const longest_renew_period_ms = 5000
 /// The first model try plus one each second of the model timeout.
 const model_attempts = 631
 
-/// Repeats of `finish`, `fail` and `stopped` with the same key after an unknown outcome.
+/// Tries of `post` with the same key after an unknown outcome.
 const report_attempts = 3
 
 const report_pause_ms = 1000
@@ -144,31 +143,24 @@ fn path(turn: Turn, action: String) -> String {
   "/internal/v1/turns/" <> turn.id <> "/" <> action
 }
 
-pub fn ports(send: Send, turn: Turn, model_pause_ms: Int) -> agent_loop.Ports {
-  agent_loop.ports(
-    complete: fn(request) { complete(send, turn, request, model_pause_ms) },
-    call_tool: fn(request) { call_tool(send, turn, request) },
-    finish: fn(outcome) { finish(send, turn, outcome) },
-  )
+/// What the model answered: a text, or calls of tools.
+pub type Reply {
+  Reply(text: String, tool_calls: List(ToolCall))
 }
 
-fn complete(
+/// One paid model request. The hub answers a repeat of the same key and input
+/// with the saved answer and pays once.
+pub fn ask_model(
   send: Send,
   turn: Turn,
-  request: agent_loop.Request,
-  model_pause_ms: Int,
-) -> Result(agent_loop.Reply, PortError) {
-  // Both parts are JSON already.
-  let input =
-    "{\"messages\":"
-    <> agent_loop.messages_json(request.messages)
-    <> ",\"tools\":"
-    <> agent_loop.tools_json(request.tools)
-    <> "}"
+  key key: String,
+  input input: String,
+  pause_ms model_pause_ms: Int,
+) -> Result(Reply, PortError) {
   use output <- result.try(model_post(
     send,
     turn,
-    "model-" <> int.to_string(request.number),
+    key,
     [#("model", json.string(turn.model)), #("input", json.string(input))],
     decode.at(["output"], decode.string),
     model_pause_ms,
@@ -177,50 +169,30 @@ fn complete(
   |> result.replace_error(agent_loop.denied("invalid_reply"))
 }
 
-fn reply_decoder() -> Decoder(agent_loop.Reply) {
-  let call = {
-    use id <- decode.field("id", decode.string)
-    use name <- decode.field("name", decode.string)
-    use arguments <- decode.field("arguments", decode.string)
-    decode.success(agent_loop.tool_call(id:, name:, arguments:))
-  }
+fn reply_decoder() -> Decoder(Reply) {
   use text <- decode.field("content", decode.string)
-  use tool_calls <- decode.field("tool_calls", decode.list(call))
-  decode.success(agent_loop.reply(text:, tool_calls:))
+  use tool_calls <- decode.field("tool_calls", decode.list(call_decoder()))
+  decode.success(Reply(text:, tool_calls:))
 }
 
-fn call_tool(
-  send: Send,
-  turn: Turn,
-  request: agent_loop.ReadRequest,
-) -> Result(String, PortError) {
-  // A read repeats safely, and the call id of the model is not a safe key.
-  post(
-    send,
-    turn,
-    "tool-calls",
-    "tool",
-    [
-      #("tool", json.string(request.tool)),
-      #("document", json.string(request.report)),
-    ],
-    decode.at(["content"], decode.string),
-  )
+/// A call as the hub writes it, in a model answer and in the journal.
+pub fn call_decoder() -> Decoder(ToolCall) {
+  use id <- decode.field("id", decode.string)
+  use name <- decode.field("name", decode.string)
+  use arguments <- decode.field("arguments", decode.string)
+  decode.success(agent_loop.tool_call(id:, name:, arguments:))
 }
 
-fn finish(
+/// Ends the turn with its answer. The hub checks every citation of it.
+pub fn finish(
   send: Send,
   turn: Turn,
-  outcome: agent_loop.Outcome,
+  answer: agent_loop.Answer,
 ) -> Result(Nil, PortError) {
-  case agent_loop.outcome(outcome) {
-    Ok(answer) ->
-      report(send, turn, "finish", [
-        #("answer", json.string(agent_loop.answer_json(answer))),
-        #("private_draft", json.string(answer.draft)),
-      ])
-    Error(refusal) -> fail(send, turn, agent_loop.refusal_code(refusal))
-  }
+  report(send, turn, "finish", [
+    #("answer", json.string(agent_loop.answer_json(answer))),
+    #("private_draft", json.string(answer.draft)),
+  ])
 }
 
 pub fn fail(send: Send, turn: Turn, code: String) -> Result(Nil, PortError) {
@@ -232,22 +204,20 @@ pub fn stopped(send: Send, turn: Turn) -> Result(Nil, PortError) {
   report(send, turn, "stopped", [])
 }
 
-/// The end of a turn. The same key makes a repeat safe.
+/// The end of a turn.
 fn report(
   send: Send,
   turn: Turn,
   action: String,
   body: List(#(String, Json)),
 ) -> Result(Nil, PortError) {
-  repeat(report_attempts, fn() {
-    post(send, turn, action, action, body, decode.success(Nil))
-  })
+  post(send, turn, action, action, body, decode.success(Nil))
 }
 
 fn repeat(
   attempts: Int,
-  run: fn() -> Result(Nil, PortError),
-) -> Result(Nil, PortError) {
+  run: fn() -> Result(a, PortError),
+) -> Result(a, PortError) {
   let outcome = run()
   case outcome == Error(agent_loop.unavailable()) && attempts > 1 {
     True -> {
@@ -258,7 +228,9 @@ fn repeat(
   }
 }
 
-fn post(
+/// A request that the hub serves once for one key, or that changes nothing: it
+/// is repeated with the same key when no clear reply came.
+pub fn post(
   send: Send,
   turn: Turn,
   action: String,
@@ -267,6 +239,7 @@ fn post(
   decoder: Decoder(a),
 ) -> Result(a, PortError) {
   let text = json.object(body) |> json.to_string
+  use <- repeat(report_attempts)
   decode_reply(
     send(Call(path(turn, action), turn.token, key, text, timeout_ms:)),
     decoder,

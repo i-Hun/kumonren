@@ -1,4 +1,4 @@
-//// The first messages of a turn, and the only tool the model may call.
+//// The first messages of the turn, and the tool that reads its reports.
 
 import agent_loop/domain
 import agent_loop/ports.{type Message, type Tool, System, Tool, User}

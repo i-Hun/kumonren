@@ -44,11 +44,7 @@ pub fn tools_json_test() {
     ])
   let text =
     agent_loop.tools_json([
-      ports.Tool(
-        name: domain.read_tool,
-        description: "Read one report.",
-        parameters:,
-      ),
+      agent_loop.shared_tool(domain.read_tool, "Read one report.", parameters),
     ])
   parses(text)
   assert string.contains(text, "\"type\":\"function\"")
