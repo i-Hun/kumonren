@@ -1,6 +1,6 @@
 # ADR-0046: On Kubernetes the launcher creates one pod per agent itself
 
-Status: proposed, the Kubernetes decision that [ADR-0045](0045-openshell-sandbox.md) left to the owner. Docker stays on OpenShell. Where claims are limited, it changes the disk of [ADR-0041](0041-launcher-and-volumes.md).
+Status: accepted for now by the owner, 22 December 2026. OpenShell stays on Docker ([ADR-0045](0045-openshell-sandbox.md)) and is the goal here. Where claims are limited, this changes the disk of [ADR-0041](0041-launcher-and-volumes.md).
 
 ## Context
 The first installation is a shared cluster where we own one namespace and add no CRD, no ClusterRole and no gVisor. Its nodes run a kernel older than Linux 6.2, and the quota of the namespace leaves no free volume claim.
@@ -47,7 +47,7 @@ Tried on kind 1.32.1: a policy on `pods/exec` admits sandbox names and refuses o
 
 ## Price
 - Estimated three slices: driver with a kind test, chart, installation manifests.
-- Capacity: the first installation allows 20 pods for all its services, so only a few sandboxes run at once. A larger quota is a request to the cluster owner.
+- Capacity: the first installation allows 20 pods for all its services, so few sandboxes run at once. A larger quota needs the cluster owner.
 - On a shared claim an agent can fill the disk of its neighbours, and a ReadWriteOnce disk keeps every sandbox on its node.
 - `get` and `list` on pods show the launcher every pod specification of the namespace. Others who may create or exec pods there can read the files of agents.
 - Without the policy the launcher can read any Secret of the namespace through a new pod and run commands in any pod.
