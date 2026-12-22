@@ -6,6 +6,9 @@ import agent_loop/ports
 import agent_loop/run_turn/domain as turn
 import agent_loop/run_turn/handler as turn_handler
 import agent_loop/run_turn/processes
+import agent_loop/sandbox_tools/handler as sandbox_handler
+import agent_loop/sandbox_tools/ports as sandbox
+import agent_loop/tools
 import agent_loop/wire
 import gleam/json
 
@@ -128,7 +131,7 @@ pub type TurnEntry =
   turn.Entry
 
 pub type TurnTool =
-  turn.Tool
+  tools.Tool
 
 pub type Completion =
   turn.Completion
@@ -143,7 +146,7 @@ pub type Control =
   turn.Control
 
 pub type ToolReport =
-  turn.ToolReport
+  tools.ToolReport
 
 pub type TurnPorts =
   turn.Ports
@@ -218,7 +221,7 @@ pub fn shared_tool(
   description: String,
   parameters: json.Json,
 ) -> TurnTool {
-  turn.Tool(name:, description:, parameters:, mode: turn.Shared)
+  tools.Tool(name:, description:, parameters:, mode: tools.Shared)
 }
 
 /// A tool with an effect.
@@ -227,7 +230,7 @@ pub fn exclusive_tool(
   description: String,
   parameters: json.Json,
 ) -> TurnTool {
-  turn.Tool(name:, description:, parameters:, mode: turn.Exclusive)
+  tools.Tool(name:, description:, parameters:, mode: tools.Exclusive)
 }
 
 /// Each call in its own process; `stop` kills the unfinished ones.
@@ -272,19 +275,19 @@ pub fn pause_turn() -> Control {
 }
 
 pub fn returned(call_id: String, content: String) -> ToolReport {
-  turn.Returned(call_id, content)
+  tools.Returned(call_id, content)
 }
 
 pub fn errored(call_id: String, message: String) -> ToolReport {
-  turn.Errored(call_id, message)
+  tools.Errored(call_id, message)
 }
 
 pub fn aborted(call_id: String) -> ToolReport {
-  turn.Aborted(call_id)
+  tools.Aborted(call_id)
 }
 
 pub fn needs_human(call_id: String) -> ToolReport {
-  turn.NeedsHuman(call_id)
+  tools.NeedsHuman(call_id)
 }
 
 pub fn system_message(text: String) -> Message {
@@ -342,4 +345,46 @@ pub fn read_entry(
     turn.Dispatched(call_id) -> dispatched(call_id)
     turn.Held(call_id) -> held(call_id)
   }
+}
+
+// The base tools. Not yet connected to the engine.
+
+pub type SandboxOutput =
+  sandbox.Output
+
+pub type SandboxFailure =
+  sandbox.Failure
+
+pub fn sandbox_tools() -> List(TurnTool) {
+  sandbox_handler.tools()
+}
+
+/// `run` runs the text of a command in the sandbox for so many seconds.
+pub fn run_sandbox_tool(
+  run: fn(String, Int) -> Result(SandboxOutput, SandboxFailure),
+  call: ToolCall,
+) -> ToolReport {
+  sandbox_handler.run(sandbox.Sandbox(run:), call)
+}
+
+pub fn sandbox_output(
+  text text: String,
+  exit_code exit_code: Int,
+  timed_out timed_out: Bool,
+  cut cut: Bool,
+) -> SandboxOutput {
+  sandbox.Output(text:, exit_code:, timed_out:, cut:)
+}
+
+/// The command may have run.
+pub fn sandbox_unavailable() -> SandboxFailure {
+  sandbox.Unavailable
+}
+
+pub fn sandbox_not_running() -> SandboxFailure {
+  sandbox.NotRunning
+}
+
+pub fn sandbox_refused(detail: String) -> SandboxFailure {
+  sandbox.Refused(detail)
 }
