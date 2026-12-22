@@ -16,6 +16,9 @@ const timeout_ms = 630_000
 
 const shortest_renew_period_ms = 1000
 
+/// The first model try plus one each second of the model timeout.
+const model_attempts = 631
+
 /// Repeats of `finish` and `fail` with the same key after an unknown outcome.
 const report_attempts = 3
 
@@ -127,9 +130,9 @@ fn path(turn: Turn, action: String) -> String {
   "/internal/v1/turns/" <> turn.id <> "/" <> action
 }
 
-pub fn ports(send: Send, turn: Turn) -> agent_loop.Ports {
+pub fn ports(send: Send, turn: Turn, model_pause_ms: Int) -> agent_loop.Ports {
   agent_loop.ports(
-    complete: fn(request) { complete(send, turn, request) },
+    complete: fn(request) { complete(send, turn, request, model_pause_ms) },
     call_tool: fn(request) { call_tool(send, turn, request) },
     finish: fn(outcome) { finish(send, turn, outcome) },
   )
@@ -139,6 +142,7 @@ fn complete(
   send: Send,
   turn: Turn,
   request: agent_loop.Request,
+  model_pause_ms: Int,
 ) -> Result(agent_loop.Reply, PortError) {
   // Both parts are JSON already.
   let input =
@@ -147,13 +151,13 @@ fn complete(
     <> ",\"tools\":"
     <> agent_loop.tools_json(request.tools)
     <> "}"
-  use output <- result.try(post(
+  use output <- result.try(model_post(
     send,
     turn,
-    "model-calls",
     "model-" <> int.to_string(request.number),
     [#("model", json.string(turn.model)), #("input", json.string(input))],
     decode.at(["output"], decode.string),
+    model_pause_ms,
   ))
   json.parse(output, reply_decoder())
   |> result.replace_error(agent_loop.denied("invalid_reply"))
@@ -244,7 +248,67 @@ fn post(
   decoder: Decoder(a),
 ) -> Result(a, PortError) {
   let text = json.object(body) |> json.to_string
-  case send(Call(path(turn, action), turn.token, key, text, timeout_ms:)) {
+  decode_reply(
+    send(Call(path(turn, action), turn.token, key, text, timeout_ms:)),
+    decoder,
+  )
+}
+
+/// A repeat of a model call that already reached the hub waits for the first
+/// answer to be saved. Only `already_requested` is repeated, with the same key
+/// and body; every other refusal stops at once.
+fn model_post(
+  send: Send,
+  turn: Turn,
+  key: String,
+  body: List(#(String, Json)),
+  decoder: Decoder(a),
+  pause_ms: Int,
+) -> Result(a, PortError) {
+  let text = json.object(body) |> json.to_string
+  model_try(send, turn, key, text, decoder, model_attempts, pause_ms)
+}
+
+fn model_try(
+  send: Send,
+  turn: Turn,
+  key: String,
+  text: String,
+  decoder: Decoder(a),
+  attempts: Int,
+  pause_ms: Int,
+) -> Result(a, PortError) {
+  let outcome =
+    send(Call(path(turn, "model-calls"), turn.token, key, text, timeout_ms:))
+  case outcome {
+    Ok(#(409, reply)) ->
+      case code_of(409, reply) {
+        "already_requested" ->
+          case attempts > 1 {
+            True -> {
+              pause(pause_ms)
+              model_try(send, turn, key, text, decoder, attempts - 1, pause_ms)
+            }
+            False -> Error(agent_loop.denied("already_requested"))
+          }
+        _ -> decode_reply(outcome, decoder)
+      }
+    _ -> decode_reply(outcome, decoder)
+  }
+}
+
+fn pause(ms: Int) -> Nil {
+  case ms > 0 {
+    True -> process.sleep(ms)
+    False -> Nil
+  }
+}
+
+fn decode_reply(
+  outcome: Result(#(Int, String), Nil),
+  decoder: Decoder(a),
+) -> Result(a, PortError) {
+  case outcome {
     // 502 is `outcome_unknown` of the provider, 503 is `try_again`.
     Error(Nil) | Ok(#(502, _)) | Ok(#(503, _)) ->
       Error(agent_loop.unavailable())

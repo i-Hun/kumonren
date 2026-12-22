@@ -1,6 +1,7 @@
 //// Slice: reserve a paid model request, send it once and settle it once.
 
 import gleam/bool
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import models/domain
 import models/input
@@ -19,7 +20,12 @@ pub type Command {
 }
 
 pub type Completion {
-  Completion(model: String, output: String, billing: Billing)
+  Completion(
+    model: String,
+    output: String,
+    billing: Billing,
+    save_failure: Option(ports.AnswerError),
+  )
 }
 
 pub type Billing {
@@ -45,14 +51,18 @@ pub type Refusal {
   TurnLimitReached
   RequestIdReused
   AlreadyRequested
+  AlreadyReleased
   MeterUnavailable
   MeterRefused(detail: String)
+  /// The answers store could not be read. Nothing was reserved or sent.
+  AnswersUnavailable
   /// No complete answer came. The reservation keeps its full maximum.
   OutcomeUnknown(code: String)
 }
 
 pub fn handle(
   meter: ports.Meter,
+  answers: ports.Answers,
   provider: ports.Provider,
   allowed_route: domain.Route,
   command: Command,
@@ -66,6 +76,65 @@ pub fn handle(
     return: Error(InvalidInput),
   )
   let maximum_micro = domain.maximum_micro(allowed_route, command.input)
+  let digest = domain.digest(command.input)
+  use found <- result.try(
+    answers.find(command.request_id)
+    |> result.map_error(fn(_) { AnswersUnavailable }),
+  )
+  case found {
+    Some(saved) ->
+      replay(
+        meter,
+        allowed_route,
+        command.request_id,
+        maximum_micro,
+        digest,
+        saved,
+      )
+    None ->
+      send(
+        meter,
+        answers,
+        provider,
+        allowed_route,
+        command,
+        maximum_micro,
+        digest,
+      )
+  }
+}
+
+fn replay(
+  meter: ports.Meter,
+  allowed_route: domain.Route,
+  request_id: String,
+  maximum_micro: Int,
+  digest: String,
+  saved: ports.SavedAnswer,
+) -> Result(Completion, Refusal) {
+  use <- bool.guard(
+    when: saved.input_digest != digest,
+    return: Error(RequestIdReused),
+  )
+  let answer =
+    domain.Answer(
+      model: saved.model,
+      output: saved.output,
+      input_tokens: saved.input_tokens,
+      output_tokens: saved.output_tokens,
+    )
+  Ok(finish(meter, allowed_route, request_id, maximum_micro, answer, None))
+}
+
+fn send(
+  meter: ports.Meter,
+  answers: ports.Answers,
+  provider: ports.Provider,
+  allowed_route: domain.Route,
+  command: Command,
+  maximum_micro: Int,
+  digest: String,
+) -> Result(Completion, Refusal) {
   use _ <- result.try(
     meter.reserve(ports.Reserve(
       request_id: command.request_id,
@@ -73,7 +142,7 @@ pub fn handle(
       account: command.account,
       period: command.period,
       route: domain.name(allowed_route),
-      request_digest: domain.digest(command.input),
+      request_digest: digest,
       price_version: domain.price_version(allowed_route),
       maximum_micro: maximum_micro,
       turn_limit_micro: command.turn_limit_micro,
@@ -93,23 +162,38 @@ pub fn handle(
     ))
   {
     Error(ports.Interrupted(code:)) -> Error(OutcomeUnknown(code: code))
-    Ok(answer) ->
-      Ok(complete(
+    Ok(answer) -> {
+      let saved =
+        ports.SavedAnswer(
+          input_digest: digest,
+          model: answer.model,
+          output: answer.output,
+          input_tokens: answer.input_tokens,
+          output_tokens: answer.output_tokens,
+        )
+      let save_failure = case answers.save(command.request_id, saved) {
+        Ok(Nil) -> None
+        Error(error) -> Some(error)
+      }
+      Ok(finish(
         meter,
         allowed_route,
         command.request_id,
         maximum_micro,
         answer,
+        save_failure,
       ))
+    }
   }
 }
 
-fn complete(
+fn finish(
   meter: ports.Meter,
   allowed_route: domain.Route,
   request_id: String,
   maximum_micro: Int,
   answer: domain.Answer,
+  save_failure: Option(ports.AnswerError),
 ) -> Completion {
   let billing = case usable(answer) {
     False -> Held(maximum_micro: maximum_micro, reason: NoUsage)
@@ -137,7 +221,12 @@ fn complete(
       }
     }
   }
-  Completion(model: answer.model, output: answer.output, billing: billing)
+  Completion(
+    model: answer.model,
+    output: answer.output,
+    billing:,
+    save_failure:,
+  )
 }
 
 /// A complete answer has at least one input and one output token. Zero or a
@@ -152,6 +241,7 @@ fn meter_refusal(error: ports.MeterError) -> Refusal {
     ports.TurnLimitReached -> TurnLimitReached
     ports.RequestIdReused -> RequestIdReused
     ports.AlreadyRequested -> AlreadyRequested
+    ports.AlreadyReleased -> AlreadyReleased
     ports.MeterUnavailable -> MeterUnavailable
     ports.MeterRefused(detail:) -> MeterRefused(detail: detail)
   }
@@ -166,6 +256,7 @@ fn settle_failure(error: ports.MeterError) -> HoldReason {
     ports.TurnLimitReached -> NotRecorded(detail: "turn limit reached")
     ports.RequestIdReused -> NotRecorded(detail: "request id reused")
     ports.AlreadyRequested -> NotRecorded(detail: "already requested")
+    ports.AlreadyReleased -> NotRecorded(detail: "already released")
     ports.MeterUnavailable -> NotRecorded(detail: "meter unavailable")
     ports.MeterRefused(detail:) -> NotRecorded(detail: detail)
   }

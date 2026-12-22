@@ -34,6 +34,7 @@ pub type Context {
     turns: sessions.TurnStore,
     documents: mcp_hub.DocumentStore,
     meter: models.Meter,
+    answers: models.Answers,
     /// Without an adapter no model call reserves or sends anything.
     provider: Option(models.Provider),
     model: String,
@@ -66,6 +67,7 @@ pub fn build(
     turns:,
     documents: mcp_hub.postgres(db),
     meter: models.meter(usage.postgres(db)),
+    answers: models.postgres(db),
     provider:,
     model: config.model,
     route: config.route,

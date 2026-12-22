@@ -15,7 +15,7 @@ packages/sandbox/    sandboxes through OpenShell or as Kubernetes pods
 packages/ffi/        bridges to packages without types
 packages/mcp_hub/    documents, the read tool, the check of citations
 packages/usage/      budgets, reservations and the charge journal
-packages/models/     one paid model request: reserve, send, settle
+packages/models/     one paid model request: reserve, send, save its answer, settle
 packages/approvals/  one yes of a person permits one action
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker

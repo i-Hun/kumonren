@@ -80,6 +80,56 @@ pub fn the_engine_that_lost_the_claim_changes_nothing_test() {
   let assert [sessions.Done(..)] = support.states(context, session)
 }
 
+pub fn another_engine_replays_the_saved_answer_and_pays_once_test() {
+  let db = support.database()
+  let sends = process.new_subject()
+  let provider = support.provider(sends, support.model, fn() { Nil })
+  let context = support.hub(db, Some(provider))
+  let #(name, source) = support.document(context)
+  let body = support.model_body(support.model)
+  let session = waiting(context)
+  let short = Context(..context, claim_seconds: 1)
+  let a = claim(short, 1)
+  let assert #(200, answered) =
+    call(short, a, a.token, "model-calls", "m-1", body)
+  assert support.text_of(answered, "output") == "synthetic output"
+  assert support.count(sends) == 1
+
+  wait_for_the_end_of_a_short_lease()
+  let b = claim(context, 900)
+  assert b.id == a.id
+  assert call(context, b, b.token, "model-calls", "m-1", body)
+    == #(200, answered)
+  assert support.count(sends) == 0
+
+  let other =
+    support.model_body_with(
+      support.model,
+      "{\"messages\":[{\"role\":\"user\",\"content\":\"other\"}]}",
+    )
+  assert call(context, b, b.token, "model-calls", "m-1", other)
+    == #(409, "{\"error\":\"idempotency_key_reused\"}")
+  assert support.count(sends) == 0
+
+  let assert #(200, _) =
+    call(
+      context,
+      b,
+      b.token,
+      "tool-calls",
+      "t",
+      support.tool_body("atlas.read", name),
+    )
+  let finish = support.finish_body(name, support.first_sessions(source))
+  assert call(context, b, b.token, "finish", "f", finish)
+    == #(200, "{\"state\":\"done\",\"replayed\":false}")
+  let assert #(200, session_body) = support.read(context, session)
+  assert string.contains(session_body, "\"settled_micro\":120,\"held_micro\":0")
+  let states = support.states(context, session)
+  assert list.length(states) == 1
+  let assert [sessions.Done(..)] = states
+}
+
 pub fn an_accepted_request_extends_the_lease_test() {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })

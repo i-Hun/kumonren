@@ -1,6 +1,7 @@
 //// What this module needs from the outside. A port is a record of functions;
 //// tests pass a fake, the application passes an adapter.
 
+import gleam/option.{type Option}
 import models/domain
 
 /// One model request. `input` is the JSON of messages and tools; it never names
@@ -27,6 +28,30 @@ pub type Provider {
   /// The adapter must send `max_output_tokens` from the request. It must not
   /// retry by itself: a second send under a new key could pay twice.
   Provider(send: fn(Request) -> Result(domain.Answer, Interrupted))
+}
+
+pub type SavedAnswer {
+  SavedAnswer(
+    input_digest: String,
+    model: String,
+    output: String,
+    input_tokens: Int,
+    output_tokens: Int,
+  )
+}
+
+pub type AnswerError {
+  /// The store is not reachable; the outcome may be unknown.
+  AnswersUnavailable
+  /// A rule or a defect refused the step.
+  AnswersFailed(detail: String)
+}
+
+pub type Answers {
+  Answers(
+    find: fn(String) -> Result(Option(SavedAnswer), AnswerError),
+    save: fn(String, SavedAnswer) -> Result(Nil, AnswerError),
+  )
 }
 
 pub type Reserve {
@@ -58,6 +83,8 @@ pub type MeterError {
   RequestIdReused
   /// The request was sent, settled or released before.
   AlreadyRequested
+  /// The reservation was released before it was sent.
+  AlreadyReleased
   /// The step may or may not be stored. Repeat only with the same request key.
   MeterUnavailable
   /// A rule or a defect refused the step.

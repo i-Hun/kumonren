@@ -77,7 +77,7 @@ pub fn a_turn_from_claim_to_answer_has_each_effect_once_test() {
   }
   let assert #(200, answered) = model("m-1")
   assert support.text_of(answered, "output") == "synthetic output"
-  assert model("m-1") == #(409, "{\"error\":\"already_requested\"}")
+  assert model("m-1") == #(200, answered)
   assert support.count(sends) == 1
 
   let tool = fn() {
@@ -188,6 +188,65 @@ pub fn another_model_and_another_tool_are_refused_test() {
   assert events(db, turn, "tool.read") == 0
   let assert #(200, body) = support.read(context, session)
   assert string.contains(body, "\"settled_micro\":0,\"held_micro\":0")
+}
+
+pub fn a_saved_answer_that_cannot_be_saved_still_answers_and_charges_once_test() {
+  let db = support.database()
+  let seed_sends = process.new_subject()
+  let seed_context =
+    support.hub(
+      db,
+      Some(support.provider(seed_sends, support.model, fn() { Nil })),
+    )
+  let seed_turn = claimed(seed_context, support.fresh("s"))
+  let assert #(200, _) =
+    call(
+      seed_context,
+      seed_turn,
+      seed_turn.token,
+      "model-calls",
+      "seed",
+      model_body(support.model),
+    )
+  let seed_id = seed_turn.id <> "/seed"
+
+  let sends = process.new_subject()
+  let answers = models.postgres(db)
+  let provider =
+    models.provider(fn(request) {
+      process.send(sends, request.request_id)
+      let assert Ok(Some(saved)) = answers.find(seed_id)
+      // Another row for this request wins the race before the step saves.
+      let assert Ok(Nil) = answers.save(request.request_id, saved)
+      Ok(models.Answer(
+        model: support.model,
+        output: "synthetic output",
+        input_tokens: 100,
+        output_tokens: 10,
+      ))
+    })
+  let context = support.hub(db, Some(provider))
+  let session = support.fresh("s")
+  let turn = claimed(context, session)
+  let model = fn() {
+    call(
+      context,
+      turn,
+      turn.token,
+      "model-calls",
+      "m-1",
+      model_body(support.model),
+    )
+  }
+  let assert #(200, answered) = model()
+  assert support.text_of(answered, "output") == "synthetic output"
+  assert support.count(sends) == 1
+  // The answer is still returned and settled, and a replay sends nothing.
+  let assert #(200, replayed) = model()
+  assert replayed == answered
+  assert support.count(sends) == 0
+  let assert #(200, body) = support.read(context, session)
+  assert string.contains(body, "\"settled_micro\":120,\"held_micro\":0")
 }
 
 pub fn an_answer_of_another_model_fails_the_turn_test() {

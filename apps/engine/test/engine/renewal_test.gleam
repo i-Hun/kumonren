@@ -86,7 +86,7 @@ fn never() -> Result(#(Int, String), Nil) {
 
 pub fn the_lease_is_renewed_while_the_model_works_and_not_after_test() {
   let hub = hub(until_renewed(2), fn() { stored }, stored)
-  assert turn.run(hub.send, claimed) == turn.Failed("model_unavailable")
+  assert turn.run(hub.send, claimed, 0) == turn.Failed("model_unavailable")
   let made = received(hub.calls)
   let #(renewals, others) = split(made)
   assert others == ["model-calls", "fail"]
@@ -106,7 +106,7 @@ pub fn the_lease_is_renewed_while_the_model_works_and_not_after_test() {
 pub fn an_unknown_renewal_is_tried_again_test() {
   use reply <- list.each([Error(Nil), Ok(#(503, "{\"error\":\"try_again\"}"))])
   let hub = hub(until_renewed(2), fn() { reply }, stored)
-  assert turn.run(hub.send, claimed) == turn.Failed("model_unavailable")
+  assert turn.run(hub.send, claimed, 0) == turn.Failed("model_unavailable")
 }
 
 /// The loop reports its own end once; the refusal of it is the last word.
@@ -116,7 +116,7 @@ pub fn a_lost_claim_is_not_renewed_and_not_failed_again_test() {
     process.sleep(1500)
   }
   let hub = hub(model, fn() { claim_lost }, claim_lost)
-  assert turn.run(hub.send, claimed) == turn.ClaimLost
+  assert turn.run(hub.send, claimed, 0) == turn.ClaimLost
   let #(renewals, others) = split(received(hub.calls))
   assert list.length(renewals) == 1
   assert others == ["model-calls", "fail"]
@@ -124,14 +124,14 @@ pub fn a_lost_claim_is_not_renewed_and_not_failed_again_test() {
 
 pub fn a_turn_does_not_wait_for_a_renewal_test() {
   let hub = hub(until_renewed(1), never, stored)
-  assert turn.run(hub.send, claimed) == turn.Failed("model_unavailable")
+  assert turn.run(hub.send, claimed, 0) == turn.Failed("model_unavailable")
   let assert #([renewal], ["model-calls", "fail"]) = split(received(hub.calls))
   assert !process.is_alive(renewal.by)
 }
 
 pub fn a_renewal_does_not_outlive_a_killed_turn_test() {
   let hub = hub(fn(_) { process.sleep(60_000) }, fn() { stored }, stored)
-  let engine = process.spawn_unlinked(fn() { turn.run(hub.send, claimed) })
+  let engine = process.spawn_unlinked(fn() { turn.run(hub.send, claimed, 0) })
   let assert Ok(Nil) = process.receive(hub.renewals, within: 4000)
   process.kill(engine)
   let assert #([renewal, ..], ["model-calls"]) = split(received(hub.calls))
