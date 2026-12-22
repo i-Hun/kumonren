@@ -4,8 +4,9 @@ import gleam/dynamic/decode.{type Decoder}
 import gleam/json.{type Json}
 import gleam/result
 import history/domain.{
-  type Event, type ToolCall, Compacted, ModelReply, ResultRemoved, ResultRetold,
-  ResultShortened, Said, Summarized, System, ToolCall, ToolResult, User,
+  type Event, type ToolCall, CallHeld, CallStarted, Compacted, ModelReply,
+  ResultRemoved, ResultRetold, ResultShortened, Said, Summarized, System,
+  ToolCall, ToolResult, User,
 }
 
 pub fn encode(event: Event) -> #(String, String) {
@@ -37,6 +38,10 @@ pub fn encode(event: Event) -> #(String, String) {
         #("result", json.int(result)),
         #("text", json.string(text)),
       ])
+    CallStarted(call_id:) -> #("call_started", [
+      #("call_id", json.string(call_id)),
+    ])
+    CallHeld(call_id:) -> #("call_held", [#("call_id", json.string(call_id))])
   }
   #(kind, json.to_string(json.object(fields)))
 }
@@ -64,6 +69,8 @@ pub fn decode(kind: String, body: String) -> Result(Event, Nil) {
     "model_reply" -> Ok(reply())
     "tool_result" -> Ok(tool_result())
     "checkpoint" -> Ok(change())
+    "call_started" -> Ok(call_id() |> decode.map(CallStarted))
+    "call_held" -> Ok(call_id() |> decode.map(CallHeld))
     _ -> Error(Nil)
   })
   json.parse(body, decoder) |> result.replace_error(Nil)
@@ -71,6 +78,10 @@ pub fn decode(kind: String, body: String) -> Result(Event, Nil) {
 
 fn text() -> Decoder(String) {
   decode.at(["text"], decode.string)
+}
+
+fn call_id() -> Decoder(String) {
+  decode.at(["call_id"], decode.string)
 }
 
 fn reply() -> Decoder(Event) {

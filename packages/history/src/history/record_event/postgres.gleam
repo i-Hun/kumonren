@@ -5,19 +5,26 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import history/codec
-import history/domain.{type Entry, type Recorded, Compacted, Said}
+import history/domain.{
+  type Entry, type Recorded, CallHeld, CallStarted, Compacted, Said,
+}
 import history/ports.{type Receipt, type StoreError}
 import history/record_event/sql
 import history/store
 import pog
 import storage
 
+pub fn record(db: pog.Connection, entry: Entry) -> Result(Receipt, StoreError) {
+  use tx <- storage.transaction(db, on_failure: store.store_error)
+  append(tx, entry)
+}
+
+/// Runs inside the transaction of the caller, which rolls back on an error.
 /// Locking the turn first orders its writers: the decision sees every earlier
 /// event, and two equal requests cannot both insert.
-pub fn record(db: pog.Connection, entry: Entry) -> Result(Receipt, StoreError) {
+pub fn append(tx: pog.Connection, entry: Entry) -> Result(Receipt, StoreError) {
   let turn_id = domain.turn_id(entry)
   let request_key = domain.request_key(entry)
-  use tx <- storage.transaction(db, on_failure: store.store_error)
   use locked <- result.try(store.query(sql.lock_turn(tx, turn_id)))
   use last_sequence <- result.try(case locked.rows {
     [row] -> Ok(row.last_sequence)
@@ -60,7 +67,7 @@ fn known(
 ) -> Result(List(Recorded), StoreError) {
   let turn_id = domain.turn_id(entry)
   case domain.event(entry) {
-    Said(_) -> {
+    Said(_) | CallStarted(_) | CallHeld(_) -> {
       use found <- result.try(
         store.query(sql.list_from_last_reply(tx, turn_id)),
       )

@@ -1,8 +1,9 @@
 import gleam/list
 import gleam/string
 import history/domain.{
-  Compacted, ModelReply, Recorded, ResultRemoved, ResultRetold, ResultShortened,
-  Said, Summarized, System, ToolCall, ToolResult, User,
+  CallHeld, CallStarted, Compacted, ModelReply, Recorded, ResultRemoved,
+  ResultRetold, ResultShortened, Said, Summarized, System, ToolCall, ToolResult,
+  User,
 }
 import history/excerpt
 import history/support.{numbered, reply}
@@ -159,4 +160,21 @@ pub fn a_call_and_its_result_stay_together_test() {
   assert open == domain.open_calls(events)
   let assert Ok(User("task")) = list.first(messages)
   Nil
+}
+
+pub fn the_model_does_not_see_the_marks_of_calls_test() {
+  let said = [
+    Said(User("task")),
+    reply(["a"]),
+    Said(ToolResult("a", "A")),
+  ]
+  let marked = [
+    Said(User("task")),
+    reply(["a"]),
+    CallStarted("a"),
+    CallHeld("a"),
+    CallStarted("a"),
+    Said(ToolResult("a", "A")),
+  ]
+  assert copy(marked, no_limit) == copy(said, no_limit)
 }

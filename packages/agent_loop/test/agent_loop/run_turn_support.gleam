@@ -136,7 +136,7 @@ fn recording_ports(log: process.Subject(Log), script: Script) -> domain.Ports {
         Error(_) -> Error(ports.Denied("no scripted reply"))
       }
     },
-    record: fn(entries) {
+    record: fn(_, entries) {
       case script.fail_record(entries) {
         True -> Error(ports.Unavailable)
         False -> {

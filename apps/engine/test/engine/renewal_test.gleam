@@ -1,11 +1,11 @@
 //// The lease of a turn while the engine works on it, against a scripted hub.
 //// Three seconds of a claim give a renewal every second.
 
+import engine/fake_hub
 import engine/hub_client.{type Call}
 import engine/turn
 import gleam/erlang/process.{type Pid, type Subject}
 import gleam/list
-import gleam/string
 
 const claimed =
   hub_client.Turn(
@@ -26,7 +26,7 @@ type Hub {
   Hub(send: hub_client.Send, calls: Subject(Seen), renewals: Subject(Nil))
 }
 
-/// Replies by route, reports each call and signals each renewal. The model
+/// Replies by route, reports each call but those about the journal, and signals each renewal. The model
 /// answers, without success, when `model` returns.
 fn hub(
   model: fn(Subject(Nil)) -> Nil,
@@ -35,10 +35,15 @@ fn hub(
 ) -> Hub {
   let calls = process.new_subject()
   let renewals = process.new_subject()
+  let kept = fake_hub.start(fn(_, _) { Error(Nil) })
   let send = fn(call: Call) {
-    let assert Ok(action) = string.split(call.path, "/") |> list.last
-    process.send(calls, Seen(action, call, process.self()))
+    let action = fake_hub.action(call)
     case action {
+      "events" | "history" | "context" -> Nil
+      _ -> process.send(calls, Seen(action, call, process.self()))
+    }
+    case action {
+      "events" | "history" | "context" -> kept.send(call)
       "model-calls" -> {
         model(renewals)
         Ok(#(502, "{\"error\":\"outcome_unknown\"}"))

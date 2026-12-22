@@ -1,4 +1,4 @@
-//// Rules of the agent loop. Pure: no model, network, database or process.
+//// Rules of the answer about two reports. Pure: no model, network, database or process.
 
 import gleam/float
 import gleam/int
@@ -6,10 +6,7 @@ import gleam/list
 import gleam/result
 import gleam/string
 
-/// A turn may ask the model at most this many times.
-pub const request_limit = 4
-
-/// The only tool the loop knows.
+/// The tool that reads a report.
 pub const read_tool = "atlas.read"
 
 /// The largest integer an answer may carry.
@@ -53,43 +50,22 @@ pub type Answer {
   Answer(deltas: List(Delta), total_sessions_delta: Aggregate, draft: String)
 }
 
-/// Why a turn failed. A refusal never carries model text.
+/// Why the final text is no answer. A refusal never carries model text.
 pub type Refusal {
-  TooManyRequests
-  UnknownTool
-  InvalidToolArguments
-  ExtraToolCall
-  RepeatedRead
-  UnknownReport
   ReportsNotRead
   OutputNotJson
   OutputTooLong
   InvalidOutput
   WrongArithmetic
-  ModelUnavailable
-  ModelDenied(code: String)
-  ToolUnavailable
-  ToolDenied(code: String)
 }
 
 pub fn refusal_code(refusal: Refusal) -> String {
   case refusal {
-    TooManyRequests -> "too_many_requests"
-    UnknownTool -> "unknown_tool"
-    InvalidToolArguments -> "invalid_tool_arguments"
-    ExtraToolCall -> "extra_tool_call"
-    RepeatedRead -> "repeated_read"
-    UnknownReport -> "unknown_report"
     ReportsNotRead -> "reports_not_read"
     OutputNotJson -> "output_not_json"
     OutputTooLong -> "output_too_long"
     InvalidOutput -> "invalid_output"
     WrongArithmetic -> "wrong_arithmetic"
-    ModelUnavailable -> "model_unavailable"
-    // The hub names the reason, such as a limit of the turn.
-    ModelDenied(code) -> code
-    ToolUnavailable -> "tool_unavailable"
-    ToolDenied(_) -> "tool_denied"
   }
 }
 

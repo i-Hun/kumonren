@@ -25,6 +25,9 @@ pub type Config {
     /// The one allowed model and its price.
     model: String,
     route: models.Route,
+    /// What a model request may hold: the context of the model without the
+    /// room for its answer. A byte counts as a token.
+    input_tokens: Int,
     /// The OpenAI-compatible endpoint that serves the model.
     provider: models.Provider,
     budget_micro: Int,
@@ -54,6 +57,13 @@ const claim_seconds_default = 60
 const claim_seconds_minimum = 3
 
 const claim_seconds_maximum = 900
+
+/// Room for the tools, the task and a few steps beside the answer.
+const input_tokens_minimum = 8192
+
+/// A request is JSON inside JSON, at most twice as long, and has to stay under
+/// the body limit of the engine routes.
+const context_tokens_maximum = 450_000
 
 /// The engine waits longer than this for the answer of the hub.
 const model_seconds_maximum = 600
@@ -100,6 +110,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   ))
   use model <- result.try(required(get, "KUMOREN_MODEL"))
   use route <- result.try(route(get, model))
+  use input_tokens <- result.try(input_tokens(get))
   use provider <- result.try(
     provider(get, [access_token, engine_token, secret]),
   )
@@ -124,6 +135,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     claim_seconds:,
     model:,
     route:,
+    input_tokens:,
     provider:,
     budget_micro:,
     turn_limit_micro:,
@@ -192,6 +204,16 @@ fn route(get: Get, model: String) -> Result(models.Route, ConfigError) {
       _ -> Invalid("KUMOREN_MODEL")
     }
   })
+}
+
+fn input_tokens(get: Get) -> Result(Int, ConfigError) {
+  use context <- result.try(positive(get, "KUMOREN_CONTEXT_TOKENS"))
+  use output <- result.try(positive(get, "KUMOREN_MAX_OUTPUT_TOKENS"))
+  let input = context - output
+  case input >= input_tokens_minimum && context <= context_tokens_maximum {
+    True -> Ok(input)
+    False -> Error(Invalid("KUMOREN_CONTEXT_TOKENS"))
+  }
 }
 
 /// The key of the provider is its own secret: the engine must not hold it.

@@ -141,9 +141,13 @@ fn send_request(
     )
   case ports.complete(request) {
     Error(ports.Unavailable) -> #(domain.Failed(domain.ModelUnavailable), state)
-    Error(ports.Denied("budget_exhausted"))
-    | Error(ports.Denied("turn_limit_reached")) -> #(
-      domain.BudgetExhausted,
+    Error(ports.Denied("budget_exhausted" as code))
+    | Error(ports.Denied("turn_limit_reached" as code)) -> #(
+      domain.BudgetExhausted(code),
+      state,
+    )
+    Error(ports.Denied("context_too_large")) -> #(
+      domain.Failed(domain.ContextTooLarge),
       state,
     )
     Error(ports.Denied("turn_request_limit_reached")) -> #(
@@ -278,7 +282,7 @@ fn commit(
 ) -> Result(State, ports.PortError) {
   let stored = case batch {
     [] -> Ok(Nil)
-    _ -> ports.record(batch)
+    _ -> ports.record(list.length(state.entries), batch)
   }
   case stored {
     Ok(Nil) ->

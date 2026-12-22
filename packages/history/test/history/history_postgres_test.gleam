@@ -9,9 +9,9 @@ import gleam/list
 import gleam/option.{None}
 import gleam/string
 import history.{
-  type HistoryStore, Added, AlreadyThere, Compacted, ModelReply, Ready, Recorded,
-  ResultRemoved, ResultRetold, ResultShortened, Said, Summarize, Summarized,
-  System, ToolCall, ToolResult, User,
+  type HistoryStore, Added, AlreadyThere, CallHeld, CallStarted, Compacted,
+  ModelReply, Ready, Recorded, ResultRemoved, ResultRetold, ResultShortened,
+  Said, Summarize, Summarized, System, ToolCall, ToolResult, User,
 }
 import history/sql
 import pog
@@ -250,4 +250,61 @@ pub fn the_database_refuses_a_change_test() {
     == list.repeat("history.event is append-only", 3)
   assert history.read_history(store, turn_id:)
     == Ok([Recorded(1, Said(User("task")))])
+}
+
+fn record_list(
+  db: pog.Connection,
+  turn_id: String,
+  request_key: String,
+  events: List(history.Event),
+) -> Result(Nil, history.Refusal) {
+  storage.transaction(db, on_failure: fn(_) { history.TryAgain }, run: fn(tx) {
+    history.record_events(tx, turn_id:, request_key:, events:)
+  })
+}
+
+pub fn a_list_is_stored_whole_or_not_at_all_test() {
+  use store, db <- with_store
+  let turn_id = fresh_turn()
+  let step = [
+    Said(User("task")),
+    call("a"),
+    CallStarted("a"),
+    CallHeld("a"),
+    CallStarted("a"),
+    Said(ToolResult("a", "A")),
+  ]
+  // The last event has no open call, so the whole list is refused.
+  assert record_list(
+      db,
+      turn_id,
+      "k",
+      list.append(step, [Said(ToolResult("a", "again"))]),
+    )
+    == Error(history.UnknownCall)
+  assert history.read_history(store, turn_id:) == Ok([])
+  assert record_list(db, turn_id, "k", step) == Ok(Nil)
+  // A repeat after a lost reply writes nothing, and a longer list is refused.
+  assert record_list(db, turn_id, "k", step) == Ok(Nil)
+  assert record_list(db, turn_id, "k", list.append(step, [call("b")]))
+    == Error(history.RequestKeyReused)
+  assert history.read_history(store, turn_id:)
+    == Ok(list.index_map(step, fn(event, index) { Recorded(index + 1, event) }))
+}
+
+pub fn the_list_belongs_to_the_transaction_of_the_caller_test() {
+  use store, db <- with_store
+  let turn_id = fresh_turn()
+  assert storage.transaction(
+      db,
+      on_failure: fn(_) { history.TryAgain },
+      run: fn(tx) {
+        let events = [Said(User("task"))]
+        let assert Ok(Nil) =
+          history.record_events(tx, turn_id:, request_key: "k", events:)
+        Error(history.CallsOpen)
+      },
+    )
+    == Error(history.CallsOpen)
+  assert history.read_history(store, turn_id:) == Ok([])
 }

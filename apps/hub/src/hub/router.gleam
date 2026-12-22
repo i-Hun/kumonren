@@ -3,6 +3,7 @@
 import gleam/http
 import hub/context.{type Context}
 import hub/engine_api
+import hub/history_api
 import hub/reply
 import hub/session_api
 import hub/ui
@@ -13,6 +14,9 @@ const body_limit = 200_000
 
 /// Bytes of a request of the engine: messages with documents, or an answer.
 const engine_body_limit = 1_000_000
+
+/// Bytes of a list of events: the results of several calls at once.
+const events_body_limit = 8_000_000
 
 pub fn handle(request: Request, context: Context) -> Response {
   use <- wisp.log_request(request)
@@ -38,10 +42,20 @@ pub fn handle(request: Request, context: Context) -> Response {
     }
     ["internal", "v1", "turns", turn_id, action] -> {
       use <- wisp.require_method(request, http.Post)
-      let request = wisp.set_max_body_size(request, engine_body_limit)
+      let limit = case action {
+        "events" -> events_body_limit
+        _ -> engine_body_limit
+      }
+      let request = wisp.set_max_body_size(request, limit)
       case action {
         "model-calls" -> engine_api.model_call(request, context, turn_id)
         "tool-calls" -> engine_api.tool_call(request, context, turn_id)
+        "events" -> history_api.record(request, context, turn_id)
+        "history" -> history_api.read(request, context, turn_id)
+        "context" -> history_api.prepare(request, context, turn_id)
+        "list-results" -> history_api.list_results(request, context, turn_id)
+        "read-result" -> history_api.read_result(request, context, turn_id)
+        "edit-result" -> history_api.edit_result(request, context, turn_id)
         "renew" -> engine_api.renew(request, context, turn_id)
         "finish" -> engine_api.finish(request, context, turn_id)
         "fail" -> engine_api.fail(request, context, turn_id)

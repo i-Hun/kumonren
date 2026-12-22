@@ -1,5 +1,6 @@
 //// Checks of answers that the loop must accept or refuse.
 
+import agent_loop/compare_reports/handler
 import agent_loop/compare_reports/output
 import agent_loop/domain
 import agent_loop/ports
@@ -244,18 +245,15 @@ pub fn too_long_text_test() {
     <> "\"field\":\"b\",\"path_b\":\"/rows/0/b\",\"value_b\":"
     <> huge
     <> "}],\"aggregates\":[],\"draft\":\"\"}"
-  let #(result, events) = script.run(script.both_reads(text))
-  assert script.refusal(result) == domain.OutputTooLong
+  assert script.answered(text) == Error(domain.OutputTooLong)
   assert domain.refusal_code(domain.OutputTooLong) == "output_too_long"
-  assert script.finished(events) == [ports.Failed(domain.OutputTooLong)]
 }
 
 pub fn too_long_arguments_test() {
   let huge = "{\"report\":\"" <> string.repeat("9", 1_300_000) <> "\"}"
   let call = ports.ToolCall(id: "c1", name: domain.read_tool, arguments: huge)
-  let #(result, events) = script.run([Ok(support.reply("Read.", [call]))])
-  assert script.refusal(result) == domain.InvalidToolArguments
-  assert script.finished(events) == [ports.Failed(domain.InvalidToolArguments)]
+  let assert Error(_) = handler.requested(support.task(), call)
+  Nil
 }
 
 pub fn negative_zero_percent_test() {
@@ -291,19 +289,14 @@ pub fn rounded_percents_test() {
   let original = delta_percent(script.sessions_delta(expected))
   let changed = delta_percent(script.sessions_delta(rounded))
   assert changed != original
-  let #(result, events) =
-    script.run(script.both_reads(support.answer_text(rounded)))
-  assert script.answer_or(result) == rounded
-  assert script.finished(events) == [ports.Answered(rounded)]
+  assert script.answered(support.answer_text(rounded)) == Ok(rounded)
 }
 
 pub fn percent_off_by_cent_test() {
   let rounded = round_percents(support.expected_answer(draft))
   let bumped = bump_percent(rounded)
-  let #(result, events) =
-    script.run(script.both_reads(support.answer_text(bumped)))
-  assert script.refusal(result) == domain.WrongArithmetic
-  assert script.finished(events) == [ports.Failed(domain.WrongArithmetic)]
+  assert script.answered(support.answer_text(bumped))
+    == Error(domain.WrongArithmetic)
 }
 
 pub fn sessions_sum_test() {

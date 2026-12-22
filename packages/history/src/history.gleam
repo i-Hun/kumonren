@@ -48,6 +48,11 @@ pub type Checkpoint {
 pub type Event {
   Said(Message)
   Compacted(Checkpoint)
+  /// The call is about to run. Without a result later, nobody knows whether it
+  /// did. The model sees neither this mark nor the next one.
+  CallStarted(call_id: String)
+  /// The started call did nothing: it waits for a person and may start again.
+  CallHeld(call_id: String)
 }
 
 pub type Recorded {
@@ -95,6 +100,9 @@ pub type Refusal {
   CallsOpen
   /// No open call has this id: it was never made, or it has a result.
   UnknownCall
+  /// The call has started, so it may have run: it must not start again.
+  CallStartedBefore
+  CallNotStarted
   /// The summary would cut a call from its result, or hide what the model has
   /// not answered yet, or cover nothing new.
   UnsafeCut
@@ -124,10 +132,36 @@ pub fn record_event(
   case record.handle(store, command) {
     Ok(ports.Added(sequence:)) -> Ok(Added(sequence))
     Ok(ports.AlreadyThere(sequence:)) -> Ok(AlreadyThere(sequence))
-    Error(record.Rejected(invalid)) -> Error(rejected(invalid))
-    Error(record.Refused(refusal)) -> Error(refused(refusal))
-    Error(record.TryAgain) -> Error(TryAgain)
-    Error(record.Failed(detail:)) -> Error(Failed(detail))
+    Error(refusal) -> Error(not_recorded(refusal))
+  }
+}
+
+/// Adds the events in order inside the transaction of the caller, so they are
+/// stored together with what the caller checked there. After an error the
+/// caller must roll back: then none of them is stored. A repeat with the same
+/// key brings the same list and writes nothing.
+pub fn record_events(
+  tx: pog.Connection,
+  turn_id turn_id: String,
+  request_key request_key: String,
+  events events: List(Event),
+) -> Result(Nil, Refusal) {
+  record.handle_all(
+    list.try_map(_, record_postgres.append(tx, _)),
+    turn_id,
+    request_key,
+    list.map(events, to_domain_event),
+  )
+  |> result.replace(Nil)
+  |> result.map_error(not_recorded)
+}
+
+fn not_recorded(refusal: record.Refusal) -> Refusal {
+  case refusal {
+    record.Rejected(invalid) -> rejected(invalid)
+    record.Refused(refusal) -> refused(refusal)
+    record.TryAgain -> TryAgain
+    record.Failed(detail:) -> Failed(detail)
   }
 }
 
@@ -225,6 +259,8 @@ fn to_domain_event(event: Event) -> domain.Event {
       domain.Compacted(domain.ResultShortened(result:, bytes:))
     Compacted(ResultRetold(result:, text:)) ->
       domain.Compacted(domain.ResultRetold(result:, text:))
+    CallStarted(call_id:) -> domain.CallStarted(call_id:)
+    CallHeld(call_id:) -> domain.CallHeld(call_id:)
   }
 }
 
@@ -239,6 +275,8 @@ fn to_event(event: domain.Event) -> Event {
       Compacted(ResultShortened(result:, bytes:))
     domain.Compacted(domain.ResultRetold(result:, text:)) ->
       Compacted(ResultRetold(result:, text:))
+    domain.CallStarted(call_id:) -> CallStarted(call_id:)
+    domain.CallHeld(call_id:) -> CallHeld(call_id:)
   }
 }
 
@@ -273,6 +311,8 @@ fn refused(refusal: domain.Refusal) -> Refusal {
     domain.RequestKeyReused -> RequestKeyReused
     domain.CallsOpen -> CallsOpen
     domain.UnknownCall -> UnknownCall
+    domain.CallStartedBefore -> CallStartedBefore
+    domain.CallNotStarted -> CallNotStarted
     domain.UnsafeCut -> UnsafeCut
     domain.UnknownResult -> UnknownResult
   }

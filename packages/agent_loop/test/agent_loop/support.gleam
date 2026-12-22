@@ -60,10 +60,6 @@ pub fn report_b() -> List(Row) {
   ]
 }
 
-pub fn reply(text: String, tool_calls: List(ports.ToolCall)) -> ports.Reply {
-  ports.Reply(text:, tool_calls:)
-}
-
 pub fn read_call(id: String, report: String) -> ports.ToolCall {
   ports.ToolCall(
     id:,

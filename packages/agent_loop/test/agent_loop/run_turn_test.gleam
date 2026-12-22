@@ -38,8 +38,10 @@ pub fn denied_model_has_no_tools_and_no_retry_test() {
         replies: replies([#(1, Error(ports.Denied("budget_exhausted")))]),
       ),
     )
-  let assert domain.RunResult(outcome: domain.BudgetExhausted, entries: entries) =
-    result
+  let assert domain.RunResult(
+    outcome: domain.BudgetExhausted("budget_exhausted"),
+    entries: entries,
+  ) = result
   assert entries == support.start("go")
   assert support.executed(logs) == []
   assert list.length(support.requested(logs)) == 1
@@ -53,8 +55,19 @@ pub fn spent_turn_money_is_an_exhausted_budget_test() {
         replies: replies([#(1, Error(ports.Denied("turn_limit_reached")))]),
       ),
     )
-  assert result.outcome == domain.BudgetExhausted
+  assert result.outcome == domain.BudgetExhausted("turn_limit_reached")
   assert list.length(support.requested(logs)) == 1
+}
+
+pub fn a_context_over_the_limit_is_an_end_of_its_own_test() {
+  let #(result, _) =
+    support.run(
+      support.Script(
+        ..support.base(support.start("go")),
+        replies: replies([#(1, Error(ports.Denied("context_too_large")))]),
+      ),
+    )
+  assert result.outcome == domain.Failed(domain.ContextTooLarge)
 }
 
 pub fn steering_between_batches_skips_the_rest_test() {

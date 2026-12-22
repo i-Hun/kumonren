@@ -47,6 +47,11 @@ pub type Checkpoint {
 pub type Event {
   Said(Message)
   Compacted(Checkpoint)
+  /// The call is about to run. Without a result later, nobody knows whether it
+  /// did. The model sees neither this mark nor the next one.
+  CallStarted(call_id: String)
+  /// The started call did nothing: it waits for a person and may start again.
+  CallHeld(call_id: String)
 }
 
 pub type Recorded {
@@ -120,6 +125,8 @@ fn check_event(event: Event) -> Result(Nil, Invalid) {
       valid(string.trim(text) != "", EmptySummary)
     Compacted(ResultRemoved(_)) -> Ok(Nil)
     Compacted(ResultShortened(bytes:, ..)) -> valid(bytes > 0, InvalidNumber)
+    CallStarted(call_id:) | CallHeld(call_id:) ->
+      valid(call_id != "", InvalidToolCall)
   }
 }
 
@@ -129,6 +136,7 @@ fn byte_size(event: Event) -> Int {
     Compacted(Summarized(summary: text, ..))
     | Compacted(ResultRetold(text:, ..)) -> excerpt.size(text)
     Compacted(ResultRemoved(_)) | Compacted(ResultShortened(..)) -> 0
+    CallStarted(call_id:) | CallHeld(call_id:) -> excerpt.size(call_id)
   }
 }
 
@@ -155,6 +163,10 @@ pub type Refusal {
   CallsOpen
   /// No open call has this id: it was never made, or it has a result.
   UnknownCall
+  /// The call has started, so it may have run: it must not start again.
+  CallStartedBefore
+  /// Only a started call can be held.
+  CallNotStarted
   /// The summary would cut a call from its result, or hide what the model has
   /// not answered yet, or cover nothing new.
   UnsafeCut
@@ -196,6 +208,20 @@ fn admit(event: Event, known: List(Recorded)) -> Result(Nil, Refusal) {
       require(list.contains(open_calls(known), call_id), UnknownCall)
     Said(System(_)) | Said(User(_)) | Said(ModelReply(..)) ->
       require(open_calls(known) == [], CallsOpen)
+    CallStarted(call_id:) -> {
+      use _ <- result.try(require(
+        list.contains(open_calls(known), call_id),
+        UnknownCall,
+      ))
+      require(!list.contains(started_calls(known), call_id), CallStartedBefore)
+    }
+    CallHeld(call_id:) -> {
+      use _ <- result.try(require(
+        list.contains(open_calls(known), call_id),
+        UnknownCall,
+      ))
+      require(list.contains(started_calls(known), call_id), CallNotStarted)
+    }
     Compacted(Summarized(through:, ..)) ->
       require(list.contains(safe_cuts(known), through), UnsafeCut)
     Compacted(ResultRemoved(result:))
@@ -214,7 +240,7 @@ fn admit(event: Event, known: List(Recorded)) -> Result(Nil, Refusal) {
 fn is_result(event: Event) -> Bool {
   case event {
     Said(ToolResult(..)) -> True
-    Said(_) | Compacted(_) -> False
+    Said(_) | Compacted(_) | CallStarted(_) | CallHeld(_) -> False
   }
 }
 
@@ -229,8 +255,24 @@ fn open_after(open: List(String), recorded: Recorded) -> List(String) {
       list.map(tool_calls, fn(call) { call.id })
     Said(ToolResult(call_id:, ..)) ->
       list.filter(open, fn(id) { id != call_id })
-    Said(System(_)) | Said(User(_)) | Compacted(_) -> open
+    Said(System(_))
+    | Said(User(_))
+    | Compacted(_)
+    | CallStarted(_)
+    | CallHeld(_) -> open
   }
+}
+
+/// Ids of the calls of the last reply that started and were not held since.
+fn started_calls(events: List(Recorded)) -> List(String) {
+  list.fold(events, [], fn(started, recorded) {
+    case recorded.event {
+      Said(ModelReply(..)) -> []
+      CallStarted(call_id:) -> [call_id, ..started]
+      CallHeld(call_id:) -> list.filter(started, fn(id) { id != call_id })
+      Said(_) | Compacted(_) -> started
+    }
+  })
 }
 
 /// The last event that a summary already covers, or 0.
@@ -238,7 +280,7 @@ pub fn summarized_through(events: List(Recorded)) -> Int {
   list.fold(events, 0, fn(through, recorded) {
     case recorded.event {
       Compacted(Summarized(through: newer, ..)) -> newer
-      Said(_) | Compacted(_) -> through
+      Said(_) | Compacted(_) | CallStarted(_) | CallHeld(_) -> through
     }
   })
 }
@@ -252,7 +294,7 @@ pub fn safe_cuts(events: List(Recorded)) -> List(Int) {
     list.fold(events, 0, fn(last, recorded) {
       case recorded.event {
         Said(ModelReply(..)) -> recorded.sequence
-        Said(_) | Compacted(_) -> last
+        Said(_) | Compacted(_) | CallStarted(_) | CallHeld(_) -> last
       }
     })
   let #(_, cuts) =
@@ -261,7 +303,11 @@ pub fn safe_cuts(events: List(Recorded)) -> List(Int) {
       let open = open_after(open, recorded)
       let ends = case recorded.event {
         Said(ModelReply(..)) | Said(ToolResult(..)) -> open == []
-        Said(System(_)) | Said(User(_)) | Compacted(_) -> False
+        Said(System(_))
+        | Said(User(_))
+        | Compacted(_)
+        | CallStarted(_)
+        | CallHeld(_) -> False
       }
       case
         ends && recorded.sequence > covered && recorded.sequence < last_reply

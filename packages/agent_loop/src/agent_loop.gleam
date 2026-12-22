@@ -1,43 +1,29 @@
 //// Public entry of the agent loop. Other packages import only this file.
 
-import agent_loop/compare_reports/handler
+import agent_loop/compare_reports/handler as compare_reports
+import agent_loop/compare_reports/prompt
 import agent_loop/domain
 import agent_loop/ports
+import agent_loop/prepare_request/handler as prepare_request
+import agent_loop/run_turn/calls
 import agent_loop/run_turn/domain as turn
 import agent_loop/run_turn/handler as turn_handler
 import agent_loop/run_turn/processes
 import agent_loop/wire
 import gleam/json
+import gleam/list
 
 pub type Task =
   domain.Task
 
-pub type Ports =
-  ports.Ports
-
-pub type Request =
-  ports.Request
-
 pub type Message =
   ports.Message
-
-pub type Tool =
-  ports.Tool
 
 pub type ToolCall =
   ports.ToolCall
 
-pub type Reply =
-  ports.Reply
-
-pub type ReadRequest =
-  ports.ReadRequest
-
 pub type PortError =
   ports.PortError
-
-pub type Outcome =
-  ports.Outcome
 
 pub type Answer =
   domain.Answer
@@ -45,31 +31,8 @@ pub type Answer =
 pub type Refusal =
   domain.Refusal
 
-pub type Failure {
-  /// The turn failed and the hub knows it.
-  Refused(Refusal)
-  /// `finish` was not confirmed; the state of the turn in the hub may be
-  /// unknown.
-  NotFinished(PortError)
-}
-
 pub fn task(report_a report_a: String, report_b report_b: String) -> Task {
   domain.Task(report_a:, report_b:)
-}
-
-pub fn ports(
-  complete complete: fn(Request) -> Result(Reply, PortError),
-  call_tool call_tool: fn(ReadRequest) -> Result(String, PortError),
-  finish finish: fn(Outcome) -> Result(Nil, PortError),
-) -> Ports {
-  ports.Ports(complete:, call_tool:, finish:)
-}
-
-pub fn reply(
-  text text: String,
-  tool_calls tool_calls: List(ToolCall),
-) -> Reply {
-  ports.Reply(text:, tool_calls:)
 }
 
 pub fn tool_call(
@@ -88,41 +51,88 @@ pub fn denied(code code: String) -> PortError {
   ports.Denied(code)
 }
 
-pub fn outcome(outcome: Outcome) -> Result(Answer, Refusal) {
-  case outcome {
-    ports.Answered(answer) -> Ok(answer)
-    ports.Failed(refusal) -> Error(refusal)
+/// `Error(Nil)` when the outcome may be unknown.
+pub fn denied_code(error: PortError) -> Result(String, Nil) {
+  case error {
+    ports.Denied(code:) -> Ok(code)
+    ports.Unavailable -> Error(Nil)
   }
-}
-
-pub fn refusal_code(refusal: Refusal) -> String {
-  domain.refusal_code(refusal)
 }
 
 pub fn messages_json(messages: List(Message)) -> String {
   wire.messages_json(messages)
 }
 
-pub fn tools_json(tools: List(Tool)) -> String {
-  wire.tools_json(tools)
+pub fn tools_json(tools: List(TurnTool)) -> String {
+  list.map(tools, fn(tool) {
+    ports.Tool(tool.name, tool.description, tool.parameters)
+  })
+  |> wire.tools_json
+}
+
+// The task of comparing two reports, run by the turn loop.
+
+/// The first messages of the turn.
+pub fn report_messages(task: Task) -> List(Message) {
+  prompt.messages(task)
+}
+
+pub fn report_tool(task: Task) -> TurnTool {
+  let ports.Tool(name:, description:, parameters:) = prompt.tool(task)
+  shared_tool(name, description, parameters)
+}
+
+/// The report that a call of `report_tool` asks for, or what to tell the model.
+pub fn requested_report(task: Task, call: ToolCall) -> Result(String, String) {
+  compare_reports.requested(task, call)
+}
+
+/// Checks the final text of the turn against its journal.
+pub fn report_answer(
+  task: Task,
+  entries entries: List(TurnEntry),
+  text text: String,
+) -> Result(Answer, Refusal) {
+  compare_reports.handle(task, calls.messages(entries), text)
+}
+
+pub fn refusal_code(refusal: Refusal) -> String {
+  domain.refusal_code(refusal)
 }
 
 pub fn answer_json(answer: Answer) -> String {
   wire.answer_json(answer)
 }
 
-pub fn compare_reports(
-  ports ports: Ports,
-  task task: Task,
-) -> Result(Answer, Failure) {
-  case handler.handle(ports, task, domain.request_limit) {
-    Ok(answer) -> Ok(answer)
-    Error(handler.Refused(refusal)) -> Error(Refused(refusal))
-    Error(handler.NotFinished(error)) -> Error(NotFinished(error))
-  }
+// The working copy of the model.
+
+pub type Prepared =
+  prepare_request.Prepared
+
+pub fn ready(messages: List(Message)) -> Prepared {
+  prepare_request.Ready(messages)
 }
 
-// The turn loop. Not yet connected to the engine.
+pub fn summarize(
+  through through: Int,
+  source source: List(Message),
+  tokens tokens: Int,
+  bytes bytes: Int,
+) -> Prepared {
+  prepare_request.Summarize(through:, source:, tokens:, bytes:)
+}
+
+/// The messages of the next model request. The older steps are retold and
+/// recorded first when the working copy does not fit.
+pub fn prepare_request(
+  prepare prepare: fn() -> Result(Prepared, PortError),
+  summarize summarize: fn(Int, List(Message)) -> Result(String, PortError),
+  record record: fn(Int, String) -> Result(Nil, PortError),
+) -> Result(List(Message), PortError) {
+  prepare_request.handle(prepare_request.Ports(prepare:, summarize:, record:))
+}
+
+// The turn loop.
 
 pub type TurnEntry =
   turn.Entry
@@ -157,8 +167,9 @@ pub type TurnEnd {
   TurnStopped
   TurnPaused
   TurnWaitingForHuman
-  TurnBudgetExhausted
+  TurnBudgetExhausted(code: String)
   TurnRequestLimitReached
+  TurnContextTooLarge
   TurnModelUnavailable
   TurnModelDenied(code: String)
   TurnJournalLost(PortError)
@@ -182,8 +193,9 @@ pub fn run_turn(
     turn.Stopped -> TurnStopped
     turn.Paused -> TurnPaused
     turn.WaitingForHuman -> TurnWaitingForHuman
-    turn.BudgetExhausted -> TurnBudgetExhausted
+    turn.BudgetExhausted(code) -> TurnBudgetExhausted(code)
     turn.Failed(turn.TooManyRequests) -> TurnRequestLimitReached
+    turn.Failed(turn.ContextTooLarge) -> TurnContextTooLarge
     turn.Failed(turn.ModelUnavailable) -> TurnModelUnavailable
     turn.Failed(turn.ModelDenied(code)) -> TurnModelDenied(code)
     turn.JournalLost(error) -> TurnJournalLost(error)
@@ -191,10 +203,11 @@ pub fn run_turn(
   TurnResult(end:, entries: result.entries)
 }
 
-/// `record` stores the whole list or nothing.
+/// `record` stores the whole list or nothing. Its number is that of the entries
+/// before the list: the adapter builds its idempotency key from it.
 pub fn turn_ports(
   complete complete: fn(ModelRequest) -> Result(Completion, PortError),
-  record record: fn(List(TurnEntry)) -> Result(Nil, PortError),
+  record record: fn(Int, List(TurnEntry)) -> Result(Nil, PortError),
   execute execute: fn(List(ToolCall)) -> List(ToolReport),
   control control: fn() -> Control,
   steering steering: fn() -> List(String),
