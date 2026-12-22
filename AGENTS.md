@@ -31,7 +31,7 @@ Rules for coding agents. Read [docs/CODE.md](docs/CODE.md) before writing code.
 
 ## Commands
 
-Run them inside the package you changed. Tests of `packages/sessions` need `DATABASE_URL` and `scripts/migrate.sh`.
+Run them inside the package you changed. Tests of `packages/audit` and `packages/sessions` need `DATABASE_URL` and `scripts/migrate.sh`.
 
 ```sh
 gleam format src test
