@@ -42,6 +42,6 @@ pub fn name_cannot_reach_another_container_test() {
 }
 
 pub fn driver_error_stays_typed_test() {
-  assert handler.handle(failing(ports.Unavailable), "a", looks: 9)
-    == Error(handler.Driver(ports.Unavailable))
+  assert handler.handle(failing(ports.Unavailable("lost")), "a", looks: 9)
+    == Error(handler.Driver(ports.Unavailable("lost")))
 }

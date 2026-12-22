@@ -73,6 +73,6 @@ pub fn refusals_keep_details_inside_test() {
     == #(500, "{\"error\":\"internal\"}")
   assert call_as(token, Post, "/commands", Error(sandbox.NotRunning))
     == #(409, "{\"error\":\"not_running\"}")
-  assert call_as(token, Post, "/commands", Error(sandbox.Unavailable))
+  assert call_as(token, Post, "/commands", Error(sandbox.Unavailable("lost")))
     == #(503, "{\"error\":\"outcome_unknown\"}")
 }

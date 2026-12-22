@@ -6,7 +6,7 @@ import sandbox/domain.{type Command, type Name, type Output, type State}
 
 pub type DriverError {
   /// No answer, so the outcome is unknown. Everything but `run` may be repeated.
-  Unavailable
+  Unavailable(detail: String)
   /// The sandbox is not ready for commands.
   NotRunning
   /// A defect or a refusal. Repeating will not help.

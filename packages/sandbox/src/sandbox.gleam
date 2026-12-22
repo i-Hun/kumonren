@@ -31,7 +31,7 @@ pub type Refusal {
   InvalidName
   InvalidCommand
   /// The outcome is unknown. Everything but a command may be repeated.
-  Unavailable
+  Unavailable(detail: String)
   /// Start the sandbox, then repeat. The command did not run.
   NotRunning
   /// The start takes longer than usual. Ask again.
@@ -114,7 +114,7 @@ pub fn run(
 
 fn driver_refusal(error: ports.DriverError) -> Refusal {
   case error {
-    ports.Unavailable -> Unavailable
+    ports.Unavailable(detail:) -> Unavailable(detail)
     ports.NotRunning -> NotRunning
     ports.Refused(detail:) -> Failed(detail)
   }

@@ -12,6 +12,6 @@ pub fn remove_reaches_the_driver_test() {
 pub fn refusals_stay_typed_test() {
   assert handler.handle(world(domain.Running).driver, "")
     == Error(handler.InvalidName)
-  assert handler.handle(failing(ports.Unavailable), "a")
-    == Error(handler.Driver(ports.Unavailable))
+  assert handler.handle(failing(ports.Unavailable("lost")), "a")
+    == Error(handler.Driver(ports.Unavailable("lost")))
 }

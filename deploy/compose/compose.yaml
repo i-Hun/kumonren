@@ -67,10 +67,10 @@ services:
     security_opt: ["no-new-privileges:true"]
     depends_on: [openshell]
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4100/healthz"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4100/readyz"]
       interval: 2s
-      timeout: 3s
-      retries: 30
+      timeout: 5s
+      retries: 90
 
   # Someone else's service, Apache-2.0: github.com/ai-openshell/openshell.
   # It owns the Docker socket and with it this computer, so nothing of ours but

@@ -160,7 +160,9 @@ fn run(
   bit_array.to_string(printed)
   |> result.try(domain.read_output)
   // The sandbox died in the middle, so nobody knows what the command did.
-  |> result.replace_error(ports.Unavailable)
+  |> result.replace_error(ports.Unavailable(
+    "the command ended without a result",
+  ))
 }
 
 /// `ExecSandboxEvent`: keeps what goes to standard output.
@@ -209,8 +211,10 @@ fn inner(fields: Fields, field: Int) -> Result(Fields, DriverError) {
 
 fn driver_error(failure: ffi.Failure) -> DriverError {
   case failure {
-    ffi.Timeout | ffi.Unreachable(_) | ffi.Refused(status: 14, ..) ->
-      ports.Unavailable
+    ffi.Timeout -> ports.Unavailable("OpenShell did not answer in time")
+    ffi.Unreachable(detail:) -> ports.Unavailable("OpenShell: " <> detail)
+    ffi.Refused(status: 14, message:) ->
+      ports.Unavailable("OpenShell: " <> message)
     // Not found or not ready.
     ffi.Refused(status: 5, ..) | ffi.Refused(status: 9, ..) -> ports.NotRunning
     ffi.Refused(status:, message:) ->

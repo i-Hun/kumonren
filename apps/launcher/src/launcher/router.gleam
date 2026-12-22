@@ -29,7 +29,7 @@ pub fn handle(request: Request, context: Context) -> Response {
   use <- wisp.rescue_crashes
   let request = wisp.set_max_body_size(request, body_limit)
   case wisp.path_segments(request) {
-    ["healthz"] -> wisp.ok()
+    ["readyz"] -> ready(context)
     ["v1", "sandboxes", name, ..rest] -> {
       use <- require_token(request, context.token)
       case request.method, rest {
@@ -59,6 +59,14 @@ fn require_token(
     )
   use <- bool.lazy_guard(!matches, fn() { problem("unauthorized", 401) })
   next()
+}
+
+/// Ready means that OpenShell answers, for any name.
+fn ready(context: Context) -> Response {
+  case context.state("ready") {
+    Ok(_) -> wisp.ok()
+    Error(refusal) -> refuse(refusal)
+  }
 }
 
 fn state(context: Context, name: String) -> Response {
@@ -114,7 +122,10 @@ fn refuse(refusal: Refusal) -> Response {
     sandbox.InvalidCommand -> problem("invalid_command", 422)
     sandbox.NotRunning -> problem("not_running", 409)
     sandbox.NotReady -> problem("not_ready", 503)
-    sandbox.Unavailable -> problem("outcome_unknown", 503)
+    sandbox.Unavailable(detail:) -> {
+      wisp.log_warning(detail)
+      problem("outcome_unknown", 503)
+    }
     sandbox.Failed(detail:) -> {
       wisp.log_error(detail)
       problem("internal", 500)
