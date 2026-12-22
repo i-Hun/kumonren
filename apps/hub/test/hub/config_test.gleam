@@ -58,6 +58,8 @@ pub fn an_unusable_provider_is_refused_test() {
   use #(name, value) <- list.each([
     #("KUMOREN_MODEL_URL", "ftp://provider/v1"),
     #("KUMOREN_MODEL_URL", "http://provider/v1?key=1"),
+    #("KUMOREN_MODEL_URL", "http://[::1]:4000/v1"),
+    #("KUMOREN_MODEL_URL", "http://provider:99999/v1"),
     #("KUMOREN_MODEL_KEY", "a\r\nx-other: 1"),
     #("KUMOREN_MODEL_TIMEOUT_SECONDS", "601"),
   ])

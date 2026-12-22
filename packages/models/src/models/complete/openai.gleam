@@ -38,7 +38,11 @@ pub fn endpoint(
 ) -> Result(Endpoint, String) {
   use base <- result.try(request.to(url) |> result.replace_error("url"))
   use <- bool.guard(
-    when: base.host == "" || base.query != None,
+    // The client gets a URL, where an IPv6 address would need brackets.
+    when: base.host == ""
+      || string.contains(base.host, ":")
+      || base.query != None
+      || option.unwrap(base.port, 1) > 65_535,
     return: Error("url"),
   )
   use <- bool.guard(when: !is_key(key), return: Error("key"))
