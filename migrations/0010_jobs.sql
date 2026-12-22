@@ -1,7 +1,8 @@
 -- Owner: packages/jobs. Applied migrations are never edited; add a new file.
 -- The tables of Oban, version 14, as its own migration creates them: a dump of
--- `Oban.Migration.up(prefix: "jobs", version: 14)`. Oban refuses to start when
--- the version in the comment is older than it needs. Only `job_key` is ours.
+-- `Oban.Migration.up(prefix: "jobs", version: 14)`. The comment on the table
+-- is that version, and a test compares it with the one Oban needs. Only
+-- `job_key` is ours.
 create schema jobs;
 
 create type jobs.oban_job_state as enum (

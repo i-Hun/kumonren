@@ -20,10 +20,13 @@ pub fn deadlock_and_shutdown_may_be_tried_again_test() {
   assert refused("40P01") == storage.Unavailable
   assert refused("57P01") == storage.Unavailable
   assert refused("08006") == storage.Unavailable
+  assert refused("53200") == storage.Unavailable
+  assert refused("25P03") == storage.Unavailable
 }
 
 pub fn wrong_sql_is_a_defect_test() {
   assert refused("42P01") == storage.Defect("42P01 name")
+  assert refused("08P01") == storage.Defect("08P01 name")
 }
 
 pub fn constraint_keeps_its_name_test() {

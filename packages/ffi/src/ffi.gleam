@@ -369,6 +369,10 @@ fn start_oban(
   queues: List(Queue),
 ) -> Result(process.Pid, Dynamic)
 
+/// The version of its tables that this Oban needs.
+@external(erlang, "Elixir.Oban.Migrations.Postgres", "current_version")
+pub fn queue_schema_version() -> Int
+
 /// `{Url, Headers}` for GET, `{Url, Headers, ContentType, Body}` for the others.
 @external(erlang, "httpc", "request")
 fn httpc_request(

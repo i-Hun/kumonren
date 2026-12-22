@@ -2,6 +2,7 @@
 //// database with every migration applied.
 
 import envoy
+import ffi
 import gleam/dynamic/decode
 import gleam/erlang/atom
 import gleam/erlang/process
@@ -367,4 +368,29 @@ pub fn retry_and_give_up_keep_their_reason_test() {
   assert process.receive(inbox, within: 2000) == Ok(#("busy", 2))
   assert eventually(fn() { state(db, queue, "busy") == #("completed", 2) }, 20)
   stop(running)
+}
+
+/// Oban starts on old tables too and fails later, so an update of the package
+/// without its migration must be seen here.
+pub fn tables_have_the_version_that_oban_needs_test() {
+  let assert Ok(pog.Returned(rows: [version], ..)) =
+    pog.query("select obj_description('jobs.oban_jobs'::regclass, 'pg_class')")
+    |> pog.returning(decode.at([0], decode.string))
+    |> pog.execute(pool(1))
+  assert version == int.to_string(ffi.queue_schema_version())
+}
+
+pub fn second_start_of_a_name_leaves_the_first_one_alone_test() {
+  let db = pool(2)
+  let queue = fresh_queue()
+  let assert Ok(url) = envoy.get("DATABASE_URL")
+  let name = "jobs_test_" <> int.to_string(int.random(1_000_000_000))
+  let copy = fn(queue) {
+    jobs.supervised_as(name, url, [worker(queue, fn(_) { jobs.done })]).start()
+  }
+  let assert Ok(first) = copy(queue)
+  let assert Error(_) = copy(fresh_queue())
+  assert add(db, queue, "a", 1) == Ok(Enqueued)
+  assert eventually(fn() { state(db, queue, "a") == #("completed", 1) }, 100)
+  stop(first.pid)
 }

@@ -23,7 +23,7 @@ Our own table and Oban 2.24.3 went through the same failures on a real PostgreSQ
 ## Decision
 - Oban OSS runs the jobs. Retries, cleanup and schedules are where queues usually go wrong, and [ADR-0004](0004-state-in-postgres.md) already counts on schedules.
 - `pog` and `squirrel` stay for our own tables. Ecto is used by Oban alone.
-- The tables of Oban live in the schema `jobs` of the same database. Our migration holds its version 14, and Oban refuses to start on an older one than it needs.
+- The tables of Oban live in the schema `jobs` of the same database. Our migration holds its version 14. Oban does not check the version when it starts, so a test compares the two: an update of Oban that needs a new migration fails in CI.
 - Other packages see `enqueue` in the transaction of the caller, and a worker with a typed outcome. Taking and closing a job is the work of Oban, so `claim` and `finish` are no longer public.
 - One application starts one Oban with all its queues. Orphans are freed after the longest limit among them.
 - Finished jobs are kept. A deleted job would free its key, and the same request would run again. Cleanup is switched on together with a rule for how long a key is remembered.

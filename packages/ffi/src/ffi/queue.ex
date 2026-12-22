@@ -25,11 +25,17 @@ defmodule Ffi.Queue do
       lifeline: [rescue_after: rescue_after, interval: rescue_every]
     ]
 
-    with {:ok, _} <- Application.ensure_all_started([:oban, :postgrex]) do
+    # The options of a running instance must survive a second start of its name.
+    with {:ok, _} <- Application.ensure_all_started([:oban, :postgrex]),
+         :ok <- free(name) do
       Application.put_env(:ffi, name, options)
       children = [{Ffi.Queue.Repo, name: name, pool_size: connections}, {Oban, oban}]
       Supervisor.start_link(children, strategy: :rest_for_one)
     end
+  end
+
+  defp free(name) do
+    if Process.whereis(name), do: {:error, {:already_started, name}}, else: :ok
   end
 
   defp address({:queue_database, host, port, name, user, password, tls}) do

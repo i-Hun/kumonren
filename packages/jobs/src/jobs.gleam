@@ -43,12 +43,13 @@ pub type EnqueueRefusal {
 /// The work is finished.
 pub const done = domain.Done
 
-/// Try again later, if an attempt is left.
+/// Try again later, if an attempt is left. The reason is stored with the job
+/// and stays there: no secrets or personal data.
 pub fn retry(reason: String) -> Outcome {
   domain.Retry(reason)
 }
 
-/// Trying again will not help.
+/// Trying again will not help. The reason is stored as in `retry`.
 pub fn give_up(reason: String) -> Outcome {
   domain.GiveUp(reason)
 }

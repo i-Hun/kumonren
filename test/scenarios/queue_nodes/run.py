@@ -123,6 +123,7 @@ def death_inside_a_transaction():
     node = Node("hold", queue)
     node.wait_for("inside")
     node.crash()
+    # An open transaction would look the same, so the same request comes again.
     same(rows(queue), [], "rows of a dead node")
     check("stored" not in node.output().split(), "the node ended its transaction before it died")
     finish("request", queue)
@@ -135,11 +136,10 @@ def death_inside_a_job():
     finish("fill", queue, NODE_JOBS="1")
     first = Node("work", queue, "first", NODE_WORK_MS="8000")
     until(lambda: runs() == ["first:1"], 60, "the first node takes the job")
-    second = Node("work", queue, "second", NODE_WORK_MS="0")
-    second.wait_for("working")
     first.crash()
     state = lambda: sql(f"select state || ':' || attempt from jobs.oban_jobs where queue = '{queue}'")
     same(state(), ["executing:1"], "the job of the dead node")
+    Node("work", queue, "second", NODE_WORK_MS="0").wait_for("working")
     until(lambda: state() == ["completed:2"], TAKEOVER_SECONDS, "the second node finishes the job")
     same(runs(), ["first:1", "second:2"], "runs of the job")
 
