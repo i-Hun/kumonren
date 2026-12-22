@@ -206,7 +206,7 @@ pub fn a_call_with_an_unknown_outcome_stays_held_after_stop_test() {
   let interrupted =
     models.provider(fn(_) {
       assert stop(context, session, turn.id) == stopping
-      Error(models.Interrupted(code: "timeout"))
+      Error(models.Interrupted(failure: models.Lost("timeout")))
     })
   let assert #(502, _) =
     call(
@@ -220,6 +220,47 @@ pub fn a_call_with_an_unknown_outcome_stays_held_after_stop_test() {
   let assert #(200, _) = confirm(context, turn)
   let #(_, body) = support.read(context, session)
   assert string.contains(body, "\"state\":\"stopped\"")
+  assert string.contains(body, "\"settled_micro\":0,\"held_micro\":3039")
+}
+
+/// The hub repeats a refused request without the engine, so it must notice the
+/// stop itself. The pause of one millisecond keeps the test short.
+pub fn a_refused_request_is_not_repeated_after_stop_test() {
+  let assert Ok(retry) =
+    models.retry_policy(
+      max_attempts: 3,
+      first_pause_ms: 1,
+      send_ms: 1000,
+      window_ms: 60_000,
+    )
+  let context = Context(..support.hub(support.database(), None), retry:)
+  let session = support.fresh("s")
+  let turn = support.claimed(context, session)
+  let sends = process.new_subject()
+  let refusing =
+    models.provider(fn(request) {
+      process.send(sends, request.request_id)
+      assert stop(context, session, turn.id) == stopping
+      Error(
+        models.Interrupted(failure: models.Refused(
+          status: 503,
+          wait: models.NotAsked,
+        )),
+      )
+    })
+  assert call(
+      Context(..context, provider: Some(refusing)),
+      turn,
+      turn.token,
+      "model-calls",
+      "m",
+      support.model_body(support.model),
+    )
+    == #(502, "{\"error\":\"outcome_unknown\"}")
+  assert support.count(sends) == 1
+  let assert #(200, _) = confirm(context, turn)
+  assert support.states(context, session) == [sessions.Stopped]
+  let #(_, body) = support.read(context, session)
   assert string.contains(body, "\"settled_micro\":0,\"held_micro\":3039")
 }
 

@@ -69,6 +69,19 @@ pub fn require_claim(
   }
 }
 
+/// Whether a refused request may be sent again: not after Stop or a lost claim.
+/// A lease is never shortened, so one second only asks. More would let a hub
+/// that repeats keep the turn of a dead engine.
+pub fn still_holds(context: Context, grant: identity.Grant) -> Bool {
+  sessions.renew_claim(
+    context.turns,
+    turn_id: grant.turn_id,
+    claim_number: grant.claim_number,
+    lease_seconds: 1,
+  )
+  == Ok(Nil)
+}
+
 pub fn require_key(request: Request, next: fn(String) -> Response) -> Response {
   let key = request.get_header(request, "idempotency-key") |> result.unwrap("")
   let characters = string.to_graphemes(key)

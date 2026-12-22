@@ -145,6 +145,7 @@ fn complete_on(
     input: input,
     turn_limit_micro: turn_limit_micro,
     turn_request_limit: turn_request_limit,
+    go_on: fn() { True },
   )
 }
 

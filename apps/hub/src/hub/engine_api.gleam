@@ -14,7 +14,7 @@ import hub/answer
 import hub/context.{type Context} as hub
 import hub/reply
 import hub/turn_access.{
-  require_claim, require_key, require_running, require_turn,
+  require_claim, require_key, require_running, require_turn, still_holds,
 }
 import identity
 import mcp_hub
@@ -138,6 +138,7 @@ fn send(
       input:,
       turn_limit_micro: context.turn_limit_micro,
       turn_request_limit: context.turn_request_limit,
+      go_on: fn() { still_holds(context, grant) },
     )
   case completion {
     Error(refusal) -> refused_call(refusal)
