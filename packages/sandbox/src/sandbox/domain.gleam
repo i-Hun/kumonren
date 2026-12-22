@@ -1,0 +1,114 @@
+//// Rules of a sandbox. Pure: no OpenShell, network or clock.
+
+import gleam/bool
+import gleam/int
+import gleam/list
+import gleam/result
+import gleam/string
+
+const name_limit = 40
+
+const name_characters = "abcdefghijklmnopqrstuvwxyz0123456789-"
+
+/// Longest run of one command.
+pub const seconds_limit = 600
+
+/// Most output that is kept, in bytes.
+pub const output_limit = 200_000
+
+const command_limit = 100_000
+
+/// The name of the agent that owns the sandbox. It becomes a part of container
+/// and disk names, so it allows little. Only `name` can build one.
+pub opaque type Name {
+  Name(value: String)
+}
+
+/// A command that passed every rule. Only `command` can build one.
+pub opaque type Command {
+  Command(text: String, seconds: Int)
+}
+
+pub type InvalidCommand {
+  EmptyCommand
+  CommandTooLong
+  NullCharacter
+  InvalidTimeout
+}
+
+pub type Output {
+  Output(text: String, exit_code: Int, timed_out: Bool, cut: Bool)
+}
+
+pub type State {
+  Absent
+  /// Ready for commands.
+  Running
+  /// On its way to another state.
+  Changing
+  /// Its disk is there, nothing runs.
+  Stopped
+  /// It died. A stop and a start bring it back with its disk.
+  Broken
+}
+
+pub fn name(value: String) -> Result(Name, Nil) {
+  let characters = string.to_graphemes(value)
+  let allowed = list.all(characters, string.contains(name_characters, _))
+  let length = list.length(characters)
+  use <- bool.guard(!allowed || length == 0 || length > name_limit, Error(Nil))
+  use first <- result.try(list.first(characters))
+  use last <- result.try(list.last(characters))
+  case first == "-" || last == "-" {
+    True -> Error(Nil)
+    False -> Ok(Name(value))
+  }
+}
+
+pub fn value(name: Name) -> String {
+  name.value
+}
+
+pub fn command(
+  text text: String,
+  seconds seconds: Int,
+) -> Result(Command, InvalidCommand) {
+  use <- bool.guard(string.trim(text) == "", Error(EmptyCommand))
+  use <- bool.guard(
+    string.code_unit_size(text) > command_limit,
+    Error(CommandTooLong),
+  )
+  use <- bool.guard(string.contains(text, "\u{0000}"), Error(NullCharacter))
+  use <- bool.guard(
+    seconds < 1 || seconds > seconds_limit,
+    Error(InvalidTimeout),
+  )
+  Ok(Command(text:, seconds:))
+}
+
+pub fn text(command: Command) -> String {
+  command.text
+}
+
+pub fn seconds(command: Command) -> Int {
+  command.seconds
+}
+
+/// Reads what `run-command.sh` prints: the output and a last line with three
+/// numbers. An error means that the script itself did not work.
+pub fn read_output(printed: String) -> Result(Output, Nil) {
+  case string.split(printed, "\n") |> list.reverse {
+    [last, ..lines] ->
+      case string.split(last, " ") |> list.try_map(int.parse) {
+        Ok([exit_code, timed_out, cut]) ->
+          Ok(Output(
+            text: lines |> list.reverse |> string.join("\n"),
+            exit_code:,
+            timed_out: timed_out == 1,
+            cut: cut == 1,
+          ))
+        _ -> Error(Nil)
+      }
+    [] -> Error(Nil)
+  }
+}

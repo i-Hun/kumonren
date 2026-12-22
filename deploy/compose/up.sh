@@ -3,8 +3,11 @@
 set -eu
 cd "$(dirname "$0")"
 secret() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
-if [ ! -f .env ]; then
-  (umask 077; printf 'POSTGRES_PASSWORD=%s\nKUMOREN_TOKEN=%s\n' "$(secret)" "$(secret)" > .env)
-fi
-docker compose up --build --detach --wait hub
+touch .env
+chmod 600 .env
+for name in POSTGRES_PASSWORD KUMOREN_TOKEN LAUNCHER_TOKEN; do
+  grep -q "^$name=" .env || printf '%s=%s\n' "$name" "$(secret)" >> .env
+done
+docker build -f ../sandbox.Dockerfile -t kumoren-sandbox ../..
+docker compose up --build --detach --wait hub launcher
 echo "Kumoren hub: http://127.0.0.1:4000 (token: KUMOREN_TOKEN in $(pwd)/.env)"

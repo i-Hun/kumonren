@@ -78,8 +78,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: deploy/compose/up.sh
       - run: deploy/compose/smoke.sh
+      - run: deploy/compose/sandbox-smoke.sh
       - if: failure()
-        run: docker compose --project-directory deploy/compose logs
+        run: |
+          docker compose --project-directory deploy/compose logs
+          docker ps --all
+          for name in $(docker ps --all --format '{{.Names}}' | grep smoke-); do
+            echo "== $name" && docker logs --tail 50 "$name"
+          done
 
   kind:
     runs-on: ubuntu-24.04

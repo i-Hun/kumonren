@@ -1,0 +1,121 @@
+//// Public entry of the sandbox module. Other packages import only this file.
+
+import ffi
+import gleam/result
+import sandbox/domain
+import sandbox/openshell/driver as openshell_driver
+import sandbox/ports
+import sandbox/remove_sandbox/handler as remove_sandbox
+import sandbox/run_command/handler as run_command
+import sandbox/sandbox_state/handler as sandbox_state
+import sandbox/start_sandbox/handler as start_sandbox
+import sandbox/stop_sandbox/handler as stop_sandbox
+
+pub type Driver =
+  ports.Driver
+
+pub type State {
+  Absent
+  Running
+  Changing
+  Stopped
+  Broken
+}
+
+pub type Output {
+  /// `text` holds standard output and errors together.
+  Output(text: String, exit_code: Int, timed_out: Bool, cut: Bool)
+}
+
+pub type Refusal {
+  InvalidName
+  InvalidCommand
+  /// The outcome is unknown. Everything but a command may be repeated.
+  Unavailable
+  /// Start the sandbox, then repeat. The command did not run.
+  NotRunning
+  /// The start takes longer than usual. Ask again.
+  NotReady
+  Failed(detail: String)
+}
+
+/// How often `start` looks at the state: about a minute, a quarter of a second
+/// apart.
+const looks = 240
+
+/// Runs sandboxes through the gateway of OpenShell.
+pub fn openshell(
+  host host: String,
+  port port: Int,
+  image image: String,
+  memory_mb memory_mb: Int,
+  cpus cpus: Int,
+) -> Result(Driver, String) {
+  use channel <- result.map(ffi.open_grpc(name: "openshell", host:, port:))
+  openshell_driver.driver(
+    channel,
+    openshell_driver.Settings(image:, memory_mb:, cpus:),
+  )
+}
+
+pub fn start(driver: Driver, name name: String) -> Result(Nil, Refusal) {
+  use refusal <- result.map_error(start_sandbox.handle(driver, name, looks:))
+  case refusal {
+    start_sandbox.InvalidName -> InvalidName
+    start_sandbox.NotReady -> NotReady
+    start_sandbox.Driver(error) -> driver_refusal(error)
+  }
+}
+
+/// Keeps the files of the agent.
+pub fn stop(driver: Driver, name name: String) -> Result(Nil, Refusal) {
+  use refusal <- result.map_error(stop_sandbox.handle(driver, name))
+  case refusal {
+    stop_sandbox.InvalidName -> InvalidName
+    stop_sandbox.Driver(error) -> driver_refusal(error)
+  }
+}
+
+/// Removes the files of the agent too.
+pub fn remove(driver: Driver, name name: String) -> Result(Nil, Refusal) {
+  use refusal <- result.map_error(remove_sandbox.handle(driver, name))
+  case refusal {
+    remove_sandbox.InvalidName -> InvalidName
+    remove_sandbox.Driver(error) -> driver_refusal(error)
+  }
+}
+
+pub fn state(driver: Driver, name name: String) -> Result(State, Refusal) {
+  case sandbox_state.handle(driver, name) {
+    Ok(domain.Absent) -> Ok(Absent)
+    Ok(domain.Running) -> Ok(Running)
+    Ok(domain.Changing) -> Ok(Changing)
+    Ok(domain.Stopped) -> Ok(Stopped)
+    Ok(domain.Broken) -> Ok(Broken)
+    Error(sandbox_state.InvalidName) -> Error(InvalidName)
+    Error(sandbox_state.Driver(error)) -> Error(driver_refusal(error))
+  }
+}
+
+pub fn run(
+  driver: Driver,
+  name name: String,
+  command command: String,
+  seconds seconds: Int,
+) -> Result(Output, Refusal) {
+  case run_command.handle(driver, name, text: command, seconds:) {
+    Ok(domain.Output(text:, exit_code:, timed_out:, cut:)) ->
+      Ok(Output(text:, exit_code:, timed_out:, cut:))
+    Error(run_command.InvalidName) -> Error(InvalidName)
+    Error(run_command.InvalidCommand(_)) -> Error(InvalidCommand)
+    Error(run_command.Driver(error)) -> Error(driver_refusal(error))
+  }
+}
+
+fn driver_refusal(error: ports.DriverError) -> Refusal {
+  case error {
+    ports.Unavailable -> Unavailable
+    ports.NotRunning -> NotRunning
+    ports.Refused(detail:) -> Failed(detail)
+  }
+}

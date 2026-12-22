@@ -29,7 +29,8 @@ services:
   hub:
     build:
       context: ../..
-      dockerfile: deploy/hub.Dockerfile
+      dockerfile: deploy/app.Dockerfile
+      args: {APP: hub}
     environment:
       DATABASE_URL: postgres://kumoren:${POSTGRES_PASSWORD:?run up.sh}@postgres:5432/kumoren
       KUMOREN_TOKEN: ${KUMOREN_TOKEN:?run up.sh}
@@ -46,6 +47,70 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+
+  launcher:
+    build:
+      context: ../..
+      dockerfile: deploy/app.Dockerfile
+      args: {APP: launcher}
+    environment:
+      LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run up.sh}
+      OPENSHELL_HOST: openshell
+      SANDBOX_IMAGE: kumoren-sandbox
+      SANDBOX_MEMORY_MB: 1024
+      SANDBOX_CPUS: 1
+    networks: [default, openshell]
+    ports:
+      - "127.0.0.1:4100:4100"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: [openshell]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4100/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Someone else's service, Apache-2.0: github.com/ai-openshell/openshell.
+  # It owns the Docker socket and with it this computer, so nothing of ours but
+  # the launcher shares a network with it.
+  openshell:
+    image: &openshell quay.io/ai-openshell/gateway:0.1.11
+    user: "0"
+    command: []
+    environment:
+      OPENSHELL_GATEWAY_CONFIG: /etc/openshell/gateway.toml
+      OPENSHELL_DB_URL: sqlite:/var/lib/kumoren-openshell/gateway.db?mode=rwc
+      OPENSHELL_TELEMETRY_ENABLED: "false"
+      XDG_DATA_HOME: /var/lib/kumoren-openshell
+      HOME: /var/lib/kumoren-openshell
+    networks: [openshell]
+    ports:
+      # The supervisor of each sandbox uses the network of this computer.
+      - "127.0.0.1:17670:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # The same path on both sides: Docker mounts files from here into sandboxes.
+      - &openshell-data /var/lib/kumoren-openshell:/var/lib/kumoren-openshell
+      - ./openshell/gateway.toml:/etc/openshell/gateway.toml:ro
+    depends_on:
+      openshell-keys:
+        condition: service_completed_successfully
+
+  openshell-keys:
+    image: *openshell
+    user: "0"
+    command: ["generate-certs", "--output-dir", "/var/lib/kumoren-openshell/tls"]
+    environment:
+      HOME: /var/lib/kumoren-openshell
+      OPENSHELL_TELEMETRY_ENABLED: "false"
+    network_mode: none
+    volumes:
+      - *openshell-data
+
+networks:
+  openshell:
 
 volumes:
   postgres:
