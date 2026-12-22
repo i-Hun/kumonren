@@ -31,6 +31,8 @@ For a real cluster, make the Secret that [values.yaml](deploy/helm/kumoren/value
 helm install kumoren oci://ghcr.io/i-hun/charts/kumoren --version 0.1.0 --namespace kumoren
 ```
 
+A turn needs `hub.reportsConfigMap` or `launcher.enabled`: with neither, every turn fails.
+
 Every tag `v*.*.*` publishes this chart and its images, `ghcr.io/i-hun/kumoren-{hub,engine,launcher,migrate,sandbox}`, for linux/amd64. For `launcher.enabled`, use a dedicated namespace, install the administrator policy first and [check admission before use](deploy/dev.example.yaml). They need a network plugin that enforces NetworkPolicy, and only the cluster can limit their processes, with `podPidsLimit` of the kubelet.
 
 ## Develop

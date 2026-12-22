@@ -29,10 +29,12 @@ images:
 
 hub:
   replicas: 1
-  # A ConfigMap with the two reports to compare, under the keys a.json and b.json.
+  # A ConfigMap with the two reports to compare, under the keys reportKeys names.
   # The hub reads them at start. Without reports a turn needs launcher.enabled,
-  # which runs the personal agent.
+  # which runs the personal agent. A report is stored once under its key without
+  # .json: changed text needs a new key, or the hub does not start.
   reportsConfigMap: ""
+  reportKeys: [a.json, b.json]
   resources:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {memory: 512Mi}
