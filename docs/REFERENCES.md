@@ -10,6 +10,7 @@ What we learn from other projects. No code is copied unless this page says so. C
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | MIT | Board columns, links, claims with a timeout, reasons for a block; quarantine and check of a skill before installation | PostgreSQL instead of SQLite; one private board per agent |
 | [Nacos](https://nacos.io/en/) | Apache-2.0 | One registry model for skills, MCP servers, prompts and agents: versions that never change, labels that move, one draft and one version in review at a time, an invisible record looks absent | A module of the hub in PostgreSQL ([ADR-0016](adr/0016-registry-in-hub-postgres.md)); we do not run a Nacos server |
 | [Multica](https://github.com/multica-ai/multica) | Apache-2.0 with extra conditions | Assigning tasks to people and agents, runs, human review | Ideas only: the licence limits hosting and embedding |
+| [Omnara](https://github.com/omnara-ai/omnara) | Apache-2.0 | Leases on a turn, a step and its event in one transaction, no blind repeat of a call with an unknown outcome | Money, approvals, delegated rights and restore, each with a test ([ADR-0047](adr/0047-where-we-must-be-better.md)) |
 | [Orca](https://github.com/stablyai/orca) | MIT | A lead agent that splits work between workers in separate workspaces | A worker's rights are not wider than those of the person who asked |
 
 ## Components we plan to run
