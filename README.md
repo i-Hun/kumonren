@@ -2,7 +2,7 @@
 
 An open-source agent harness for companies. Every employee gets a personal agent with memory, teams get shared agents, and the company keeps control of rights, spending and actions. It runs on the company's own Kubernetes, or on one computer with plain Docker. Apache-2.0, no paid edition.
 
-**State: skeleton.** The hub accepts a message and stores it exactly once. There is no agent yet. The next steps are in the [roadmap](docs/ROADMAP.md).
+**State: skeleton.** The hub accepts a message, opens its turn, gives it to an engine and shows the session. There is no engine and no model provider yet. The next steps are in the [roadmap](docs/ROADMAP.md).
 
 ## Run it
 
@@ -14,7 +14,7 @@ You need Docker 28 with Compose, on Linux 6.2 or newer.
 ./deploy/compose/sandbox-smoke.sh   # tries what a sandbox allows; needs jq
 ```
 
-The hub listens on `127.0.0.1:4000` only. The first start writes random secrets to `deploy/compose/.env`.
+The hub listens on `127.0.0.1:4000` only. The first start writes random secrets and synthetic model settings to `deploy/compose/.env`.
 
 The same in Kubernetes, in a throwaway cluster on your computer. You also need kind, kubectl and Helm.
 

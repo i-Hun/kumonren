@@ -12,8 +12,8 @@ import mcp_hub/store
 import pog
 import storage
 
-/// One transaction: select the document, mark the read, audit it. The audit
-/// event holds a digest and a size, never content.
+/// One transaction: select the document, mark the read, audit the first read of
+/// the turn. The audit event holds a digest and a size, never content.
 pub fn read(
   db: pog.Connection,
   name: String,
@@ -35,14 +35,20 @@ pub fn read(
       )
       let content = report.to_json(parsed)
       let bytes = bit_array.byte_size(bit_array.from_string(content))
-      use _ <- result.try(record_read(tx, turn_id, row.name))
-      use _ <- result.try(
-        audit.record(
-          tx,
-          audit.Event(turn_id, "tool.read", facts(row.name, row.sha256, bytes)),
-        )
-        |> result.map_error(store.failure),
-      )
+      use first <- result.try(record_read(tx, turn_id, row.name))
+      use _ <- result.try(case first {
+        False -> Ok(Nil)
+        True ->
+          audit.record(
+            tx,
+            audit.Event(
+              turn_id,
+              "tool.read",
+              facts(row.name, row.sha256, bytes),
+            ),
+          )
+          |> result.map_error(store.failure)
+      })
       Ok(ports.Read(name: row.name, sha256: row.sha256, content: content))
     }
   }
@@ -52,9 +58,9 @@ fn record_read(
   tx: pog.Connection,
   turn_id: String,
   name: String,
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Bool, ports.StoreError) {
   sql.record_read(tx, turn_id, name)
-  |> result.map(fn(_) { Nil })
+  |> result.map(fn(returned) { returned.count > 0 })
   |> result.map_error(fn(error) { store.failure(storage.failure(error)) })
 }
 

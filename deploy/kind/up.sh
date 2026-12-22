@@ -40,6 +40,16 @@ metadata:
 stringData:
   DATABASE_URL: postgres://kumoren:$password@postgres:5432/kumoren
   KUMOREN_TOKEN: $(secret)
+  KUMOREN_ENGINE_TOKEN: $(secret)
+  KUMOREN_TURN_KEY: $(secret)
+  # Synthetic values: the hub calls no provider yet.
+  KUMOREN_MODEL: "synthetic-model"
+  KUMOREN_PRICE_VERSION: "synthetic-1"
+  KUMOREN_INPUT_PRICE: "1000000"
+  KUMOREN_OUTPUT_PRICE: "1000000"
+  KUMOREN_MAX_OUTPUT_TOKENS: "1000"
+  KUMOREN_BUDGET_MICRO: "1000000"
+  KUMOREN_TURN_LIMIT_MICRO: "100000"
 END
 fi
 kube apply -f deploy/kind/postgres.yaml

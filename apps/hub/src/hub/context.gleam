@@ -1,0 +1,121 @@
+//// What the routes need, and how the hub connects its modules for it.
+
+import gleam/bit_array
+import gleam/crypto
+import gleam/option.{type Option}
+import gleam/result
+import gleam/string
+import gleam/time/timestamp
+import hub/config.{type Config}
+import identity
+import mcp_hub
+import models
+import pog
+import sessions
+import storage
+import usage
+
+/// The one budget of the single local user.
+pub const account = "local"
+
+pub const period = "all"
+
+/// The use case behind the message route: session id, request key and text.
+pub type AcceptMessage =
+  fn(String, String, String) -> Result(sessions.Receipt, sessions.Refusal)
+
+pub type Context {
+  Context(
+    access_token: String,
+    engine_token: String,
+    accept_message: AcceptMessage,
+    turns: sessions.TurnStore,
+    documents: mcp_hub.DocumentStore,
+    meter: models.Meter,
+    /// Without an adapter no model call reserves or sends anything.
+    provider: Option(models.Provider),
+    model: String,
+    route: models.Route,
+    turn_limit_micro: Int,
+    turn_key: identity.SigningKey,
+    clock: identity.Clock,
+    turn_seconds: Int,
+    turn_cost: fn(String) -> Result(usage.TurnCost, storage.Failure),
+  )
+}
+
+pub fn build(
+  db: pog.Connection,
+  config: Config,
+  provider: Option(models.Provider),
+) -> Context {
+  let messages = sessions.postgres(db)
+  let turns = sessions.postgres_turns(db)
+  Context(
+    access_token: config.access_token,
+    engine_token: config.engine_token,
+    accept_message: fn(session_id, request_key, text) {
+      accept_and_open(messages, turns, session_id, request_key, text)
+    },
+    turns:,
+    documents: mcp_hub.postgres(db),
+    meter: models.meter(usage.postgres(db)),
+    provider:,
+    model: config.model,
+    route: config.route,
+    turn_limit_micro: config.turn_limit_micro,
+    turn_key: config.turn_key,
+    clock: identity.clock(now: unix_seconds),
+    turn_seconds: config.turn_seconds,
+    turn_cost: fn(turn_id) { usage.turn_cost(db, turn_id:) },
+  )
+}
+
+/// Writes the configured limit of the budget.
+pub fn set_budget(
+  db: pog.Connection,
+  config: Config,
+) -> Result(Nil, usage.Refusal) {
+  usage.set_budget(
+    usage.postgres(db),
+    account:,
+    period:,
+    limit_micro: config.budget_micro,
+  )
+}
+
+/// An accepted message opens its turn. The two writes are two transactions: a
+/// repeat of the same request opens a turn that a failure left out.
+fn accept_and_open(
+  messages: sessions.MessageStore,
+  turns: sessions.TurnStore,
+  session_id: String,
+  request_key: String,
+  text: String,
+) -> Result(sessions.Receipt, sessions.Refusal) {
+  use receipt <- result.try(sessions.accept_message(
+    messages,
+    session_id:,
+    request_key:,
+    text:,
+  ))
+  sessions.open_turn(
+    turns,
+    turn_id: new_turn_id(),
+    session_id:,
+    message_sequence: receipt.sequence,
+  )
+  |> result.replace(receipt)
+}
+
+fn new_turn_id() -> String {
+  crypto.strong_random_bytes(16)
+  |> bit_array.base16_encode
+  |> string.lowercase
+}
+
+fn unix_seconds() -> Int {
+  let #(seconds, _) =
+    timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
+  seconds
+}

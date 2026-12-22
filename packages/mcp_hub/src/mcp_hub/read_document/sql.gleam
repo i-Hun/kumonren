@@ -44,7 +44,18 @@ where name = $1;
   |> pog.execute(db)
 }
 
-/// Marks that this turn has read this document. Repeats keep one row.
+/// A row you get from running the `record_read` query
+/// defined in `./src/mcp_hub/read_document/sql/record_read.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type RecordReadRow {
+  RecordReadRow(document_name: String)
+}
+
+/// Marks that this turn has read this document. A repeat keeps one row and
+/// returns none, so it is not recorded twice.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -53,13 +64,18 @@ pub fn record_read(
   db: pog.Connection,
   arg_1: String,
   arg_2: String,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+) -> Result(pog.Returned(RecordReadRow), pog.QueryError) {
+  let decoder = {
+    use document_name <- decode.field(0, decode.string)
+    decode.success(RecordReadRow(document_name:))
+  }
 
-  "-- Marks that this turn has read this document. Repeats keep one row.
+  "-- Marks that this turn has read this document. A repeat keeps one row and
+-- returns none, so it is not recorded twice.
 insert into mcp_hub.document_read (turn_id, document_name)
 values ($1, $2)
-on conflict (turn_id, document_name) do nothing;
+on conflict (turn_id, document_name) do nothing
+returning document_name;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))

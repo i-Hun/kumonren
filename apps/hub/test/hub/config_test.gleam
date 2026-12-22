@@ -1,30 +1,60 @@
 import gleam/dict
+import gleam/list
 import hub/config.{Invalid, Missing}
+import hub/support
 
 fn read(values: List(#(String, String))) {
   let values = dict.from_list(values)
   config.read(dict.get(values, _))
 }
 
-const database = #("DATABASE_URL", "postgres://localhost/kumoren")
-
-const token = #("KUMOREN_TOKEN", "0123456789abcdef0123456789abcdef")
+/// The settings with one of them changed.
+fn with(name: String, value: String) {
+  read(list.append(support.settings(), [#(name, value)]))
+}
 
 pub fn hub_listens_only_locally_by_default_test() {
-  let assert Ok(config) = read([database, token])
+  let assert Ok(config) = read(support.settings())
   assert config.bind == "127.0.0.1"
   assert config.port == 4000
+  assert config.turn_seconds == 900
 }
 
-pub fn there_is_no_default_token_test() {
-  assert read([database]) == Error(Missing("KUMOREN_TOKEN"))
+pub fn keys_model_price_and_limits_have_no_default_test() {
+  use name <- list.each([
+    "DATABASE_URL", "KUMOREN_TOKEN", "KUMOREN_ENGINE_TOKEN", "KUMOREN_TURN_KEY",
+    "KUMOREN_MODEL", "KUMOREN_PRICE_VERSION", "KUMOREN_INPUT_PRICE",
+    "KUMOREN_OUTPUT_PRICE", "KUMOREN_MAX_OUTPUT_TOKENS", "KUMOREN_BUDGET_MICRO",
+    "KUMOREN_TURN_LIMIT_MICRO",
+  ])
+  let rest = list.filter(support.settings(), fn(entry) { entry.0 != name })
+  assert read(rest) == Error(Missing(name))
 }
 
-pub fn short_token_is_refused_test() {
-  assert read([database, #("KUMOREN_TOKEN", "secret")])
-    == Error(Invalid("KUMOREN_TOKEN"))
+pub fn short_secrets_are_refused_test() {
+  use name <- list.each([
+    "KUMOREN_TOKEN", "KUMOREN_ENGINE_TOKEN", "KUMOREN_TURN_KEY",
+  ])
+  assert with(name, "secret") == Error(Invalid(name))
 }
 
-pub fn broken_port_is_refused_test() {
-  assert read([database, token, #("PORT", "http")]) == Error(Invalid("PORT"))
+pub fn the_engine_does_not_share_the_token_of_the_user_test() {
+  assert with("KUMOREN_ENGINE_TOKEN", support.access_token)
+    == Error(Invalid("KUMOREN_ENGINE_TOKEN"))
+}
+
+pub fn the_turn_key_is_no_bearer_token_test() {
+  use token <- list.each([support.access_token, support.engine_token])
+  assert with("KUMOREN_TURN_KEY", token) == Error(Invalid("KUMOREN_TURN_KEY"))
+}
+
+pub fn broken_numbers_are_refused_test() {
+  use #(name, value) <- list.each([
+    #("PORT", "http"),
+    #("KUMOREN_INPUT_PRICE", "0"),
+    #("KUMOREN_OUTPUT_PRICE", "-1"),
+    #("KUMOREN_BUDGET_MICRO", "1.5"),
+    #("KUMOREN_TURN_SECONDS", "901"),
+  ])
+  assert with(name, value) == Error(Invalid(name))
 }

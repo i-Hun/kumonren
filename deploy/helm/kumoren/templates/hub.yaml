@@ -24,9 +24,11 @@ spec:
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: DATABASE_URL}
-            - name: KUMOREN_TOKEN
+            {{- range list "KUMOREN_TOKEN" "KUMOREN_ENGINE_TOKEN" "KUMOREN_TURN_KEY" "KUMOREN_MODEL" "KUMOREN_PRICE_VERSION" "KUMOREN_INPUT_PRICE" "KUMOREN_OUTPUT_PRICE" "KUMOREN_MAX_OUTPUT_TOKENS" "KUMOREN_BUDGET_MICRO" "KUMOREN_TURN_LIMIT_MICRO" }}
+            - name: {{ . }}
               valueFrom:
-                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMOREN_TOKEN}
+                secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}}
+            {{- end }}
           ports:
             - {name: http, containerPort: 4000}
           readinessProbe:

@@ -4,12 +4,24 @@ import envoy
 import gleam/int
 import gleam/result
 import gleam/string
+import identity
+import models
 
 pub type Config {
   Config(
     database_url: String,
     /// Bearer token of the single local user, until sign-in exists.
     access_token: String,
+    /// Bearer token with which an engine claims turns.
+    engine_token: String,
+    /// Signs the token of one turn.
+    turn_key: identity.SigningKey,
+    turn_seconds: Int,
+    /// The one allowed model and its price.
+    model: String,
+    route: models.Route,
+    budget_micro: Int,
+    turn_limit_micro: Int,
     bind: String,
     port: Int,
   )
@@ -22,28 +34,112 @@ pub type ConfigError {
 
 const token_minimum = 32
 
+/// The longest lifetime that `identity` issues.
+const turn_seconds_maximum = 900
+
+type Get =
+  fn(String) -> Result(String, Nil)
+
 pub fn load() -> Result(Config, ConfigError) {
   read(envoy.get)
 }
 
-pub fn read(
-  get: fn(String) -> Result(String, Nil),
-) -> Result(Config, ConfigError) {
-  let required = fn(name) { get(name) |> result.replace_error(Missing(name)) }
-  use database_url <- result.try(required("DATABASE_URL"))
-  use access_token <- result.try(required("KUMOREN_TOKEN"))
-  use access_token <- result.try(
-    case string.length(access_token) >= token_minimum {
-      True -> Ok(access_token)
-      False -> Error(Invalid("KUMOREN_TOKEN"))
-    },
+pub fn read(get: Get) -> Result(Config, ConfigError) {
+  use database_url <- result.try(required(get, "DATABASE_URL"))
+  use access_token <- result.try(token(get, "KUMOREN_TOKEN"))
+  use engine_token <- result.try(token(get, "KUMOREN_ENGINE_TOKEN"))
+  // One secret for both would let the user act as an engine.
+  use _ <- result.try(case engine_token == access_token {
+    True -> Error(Invalid("KUMOREN_ENGINE_TOKEN"))
+    False -> Ok(Nil)
+  })
+  use secret <- result.try(required(get, "KUMOREN_TURN_KEY"))
+  // A holder of a bearer token must not be able to sign turn tokens.
+  use _ <- result.try(case secret == access_token || secret == engine_token {
+    True -> Error(Invalid("KUMOREN_TURN_KEY"))
+    False -> Ok(Nil)
+  })
+  use turn_key <- result.try(
+    identity.signing_key(secret)
+    |> result.replace_error(Invalid("KUMOREN_TURN_KEY")),
   )
+  use turn_seconds <- result.try(turn_seconds(get))
+  use model <- result.try(required(get, "KUMOREN_MODEL"))
+  use route <- result.try(route(get, model))
+  use budget_micro <- result.try(positive(get, "KUMOREN_BUDGET_MICRO"))
+  use turn_limit_micro <- result.try(positive(get, "KUMOREN_TURN_LIMIT_MICRO"))
   use port <- result.map(case get("PORT") {
     Ok(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
     Error(Nil) -> Ok(4000)
   })
   let bind = get("BIND") |> result.unwrap("127.0.0.1")
-  Config(database_url:, access_token:, bind:, port:)
+  Config(
+    database_url:,
+    access_token:,
+    engine_token:,
+    turn_key:,
+    turn_seconds:,
+    model:,
+    route:,
+    budget_micro:,
+    turn_limit_micro:,
+    bind:,
+    port:,
+  )
+}
+
+fn required(get: Get, name: String) -> Result(String, ConfigError) {
+  get(name) |> result.replace_error(Missing(name))
+}
+
+fn token(get: Get, name: String) -> Result(String, ConfigError) {
+  use value <- result.try(required(get, name))
+  case string.length(value) >= token_minimum {
+    True -> Ok(value)
+    False -> Error(Invalid(name))
+  }
+}
+
+fn positive(get: Get, name: String) -> Result(Int, ConfigError) {
+  use value <- result.try(required(get, name))
+  case int.parse(value) {
+    Ok(number) if number > 0 -> Ok(number)
+    _ -> Error(Invalid(name))
+  }
+}
+
+fn turn_seconds(get: Get) -> Result(Int, ConfigError) {
+  case get("KUMOREN_TURN_SECONDS") {
+    Error(Nil) -> Ok(turn_seconds_maximum)
+    Ok(_) -> {
+      use seconds <- result.try(positive(get, "KUMOREN_TURN_SECONDS"))
+      case seconds <= turn_seconds_maximum {
+        True -> Ok(seconds)
+        False -> Error(Invalid("KUMOREN_TURN_SECONDS"))
+      }
+    }
+  }
+}
+
+/// Prices are microdollars per million tokens. None of them has a default.
+fn route(get: Get, model: String) -> Result(models.Route, ConfigError) {
+  use price_version <- result.try(required(get, "KUMOREN_PRICE_VERSION"))
+  use input_price <- result.try(positive(get, "KUMOREN_INPUT_PRICE"))
+  use output_price <- result.try(positive(get, "KUMOREN_OUTPUT_PRICE"))
+  use max_output_tokens <- result.try(positive(get, "KUMOREN_MAX_OUTPUT_TOKENS"))
+  models.route(
+    name: model,
+    price_version:,
+    input_price:,
+    output_price:,
+    max_output_tokens:,
+  )
+  |> result.map_error(fn(invalid) {
+    case invalid.field {
+      "price_version" -> Invalid("KUMOREN_PRICE_VERSION")
+      _ -> Invalid("KUMOREN_MODEL")
+    }
+  })
 }
 
 pub fn describe(error: ConfigError) -> String {
