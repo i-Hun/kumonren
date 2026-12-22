@@ -23,7 +23,12 @@ pub type Finish {
 }
 
 pub type Completion {
-  Completion(text: String, tool_calls: List(ports.ToolCall), finish: Finish)
+  Completion(
+    text: String,
+    reasoning: String,
+    tool_calls: List(ports.ToolCall),
+    finish: Finish,
+  )
 }
 
 /// `number` runs from 1 and counts assistant replies, so it survives a restart.

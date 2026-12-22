@@ -40,6 +40,7 @@ pub fn numbered(events: List(Event)) -> List(Recorded) {
 pub fn reply(ids: List(String)) -> Event {
   Said(ModelReply(
     "reply",
+    "",
     list.map(ids, fn(id) { ToolCall(id, "atlas.read", "{}") }),
   ))
 }

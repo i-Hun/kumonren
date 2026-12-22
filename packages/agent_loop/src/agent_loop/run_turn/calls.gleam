@@ -30,7 +30,7 @@ pub fn messages(entries: List(domain.Entry)) -> List(ports.Message) {
 pub fn paired(messages: List(ports.Message)) -> List(ports.Message) {
   case messages {
     [] -> []
-    [ports.Assistant(_, calls) as answer, ..rest] -> {
+    [ports.Assistant(tool_calls: calls, ..) as answer, ..rest] -> {
       let #(results, others) = list.partition(rest, answers(_, calls))
       [answer, ..list.append(results, paired(others))]
     }
@@ -69,7 +69,8 @@ pub fn assistant_count(messages: List(ports.Message)) -> Int {
 pub fn call_ids(messages: List(ports.Message)) -> List(String) {
   list.filter_map(messages, fn(message) {
     case message {
-      ports.Assistant(_, calls) -> Ok(list.map(calls, fn(call) { call.id }))
+      ports.Assistant(tool_calls: calls, ..) ->
+        Ok(list.map(calls, fn(call) { call.id }))
       _ -> Error(Nil)
     }
   })
@@ -86,7 +87,7 @@ pub fn pending(messages: List(ports.Message)) -> List(ports.ToolCall) {
       }
     })
   case last_assistant(messages) {
-    Ok(ports.Assistant(_, calls)) ->
+    Ok(ports.Assistant(tool_calls: calls, ..)) ->
       list.filter(calls, fn(call) { !list.contains(answered, call.id) })
     _ -> []
   }
@@ -95,7 +96,7 @@ pub fn pending(messages: List(ports.Message)) -> List(ports.ToolCall) {
 /// The reply text when the transcript ends with an assistant reply without calls.
 pub fn ended(messages: List(ports.Message)) -> Option(String) {
   case list.last(messages) {
-    Ok(ports.Assistant(text, [])) -> Some(text)
+    Ok(ports.Assistant(text:, tool_calls: [], ..)) -> Some(text)
     _ -> None
   }
 }
@@ -194,7 +195,7 @@ pub fn effect_call(
   tools: List(tools.Tool),
 ) -> Option(String) {
   case last_assistant(messages) {
-    Ok(ports.Assistant(_, calls)) ->
+    Ok(ports.Assistant(tool_calls: calls, ..)) ->
       list.find(calls, fn(call) {
         asks_exclusive(tools, call.name) && tool_problem(call, tools) == None
       })

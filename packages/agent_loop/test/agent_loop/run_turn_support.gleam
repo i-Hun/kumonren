@@ -94,7 +94,7 @@ pub fn completion(
   calls: List(ports.ToolCall),
   finish: domain.Finish,
 ) -> domain.Completion {
-  domain.Completion(text:, tool_calls: calls, finish:)
+  domain.Completion(text:, reasoning: "", tool_calls: calls, finish:)
 }
 
 pub fn stop(text: String) -> domain.Completion {
@@ -114,7 +114,7 @@ pub fn write_call(id: String) -> ports.ToolCall {
 }
 
 pub fn assistant(text: String, calls: List(ports.ToolCall)) -> domain.Entry {
-  domain.Said(ports.Assistant(text, calls))
+  domain.Said(ports.Assistant(text, "", calls))
 }
 
 pub fn result(call_id: String, content: String) -> domain.Entry {
@@ -246,7 +246,7 @@ pub fn has_dispatched(entries: List(domain.Entry), call_id: String) -> Bool {
 pub fn assistant_calls(entries: List(domain.Entry)) -> List(ports.ToolCall) {
   list.filter_map(entries, fn(entry) {
     case entry {
-      domain.Said(ports.Assistant(_, calls)) -> Ok(calls)
+      domain.Said(ports.Assistant(tool_calls: calls, ..)) -> Ok(calls)
       _ -> Error(Nil)
     }
   })

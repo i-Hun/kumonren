@@ -20,9 +20,11 @@ pub type Input {
 }
 
 pub type Message {
-  /// A `system`, `user` or `assistant` message with text only.
+  /// A `system` or `user` message.
   Text(role: String, content: String)
-  Calls(content: String, calls: List(ToolCall))
+  /// `reasoning` is what the model thought before it answered, "" when it did
+  /// not say.
+  Assistant(content: String, reasoning: String, calls: List(ToolCall))
   ToolResult(call_id: String, content: String)
 }
 
@@ -52,7 +54,7 @@ fn check(input: Input) -> Result(Input, Nil) {
   let called =
     list.flat_map(input.messages, fn(message) {
       case message {
-        Calls(calls:, ..) -> list.map(calls, fn(call) { call.name })
+        Assistant(calls:, ..) -> list.map(calls, fn(call) { call.name })
         Text(..) | ToolResult(..) -> []
       }
     })
@@ -98,18 +100,24 @@ fn message_decoder() -> Decoder(Message) {
         decode.success(Text(role:, content:))
       })
     "assistant" ->
-      only(["role", "content", "tool_calls"], Text(role, ""), {
-        use content <- decode.field("content", decode.string)
-        use calls <- decode.optional_field(
-          "tool_calls",
-          [],
-          decode.list(call_decoder()),
-        )
-        case calls {
-          [] -> decode.success(Text(role:, content:))
-          _ -> decode.success(Calls(content:, calls:))
-        }
-      })
+      only(
+        ["role", "content", "reasoning_content", "tool_calls"],
+        Text(role, ""),
+        {
+          use content <- decode.field("content", decode.string)
+          use reasoning <- decode.optional_field(
+            "reasoning_content",
+            "",
+            decode.string,
+          )
+          use calls <- decode.optional_field(
+            "tool_calls",
+            [],
+            decode.list(call_decoder()),
+          )
+          decode.success(Assistant(content:, reasoning:, calls:))
+        },
+      )
     "tool" ->
       only(["role", "tool_call_id", "content"], ToolResult("", ""), {
         use call_id <- decode.field("tool_call_id", decode.string)

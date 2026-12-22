@@ -1,7 +1,7 @@
 //// Behaviour of the slice with a fake store. No database needed.
 
 import gleam/string
-import history/domain.{Said, ToolResult, User}
+import history/domain.{ModelReply, Said, ToolCall, ToolResult, User}
 import history/planner.{Fits, Limits, Summarize, TooLarge}
 import history/ports
 import history/prepare_context/handler.{Command}
@@ -37,6 +37,21 @@ pub fn an_overflow_is_an_outcome_test() {
       holding(events),
       Command(turn_id: "turn", limits: Limits(3000, 1000)),
     )
+}
+
+/// The reasoning goes back to the model, so it takes room in the request:
+/// `,"reasoning_content":""` is 23 bytes, and two quotes take two more.
+pub fn the_estimate_grows_with_the_reasoning_test() {
+  let tokens = fn(reasoning) {
+    let step = [
+      Said(ModelReply("", reasoning, [ToolCall("a", "atlas.read", "{}")])),
+      Said(ToolResult("a", "A")),
+    ]
+    let events = holding(numbered([Said(User("task")), ..step]))
+    let assert Ok(Fits(tokens:, ..)) = handler.handle(events, command)
+    tokens
+  }
+  assert tokens("say \"yes\"") - tokens("") == 23 + 9 + 2
 }
 
 pub fn a_reply_without_its_results_is_not_sent_test() {

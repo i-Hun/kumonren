@@ -27,7 +27,9 @@ pub type ToolCall {
 pub type Message {
   System(text: String)
   User(text: String)
-  ModelReply(text: String, tool_calls: List(ToolCall))
+  /// `reasoning` is what the model thought before it answered, "" when it did
+  /// not say. The next request has to give it back.
+  ModelReply(text: String, reasoning: String, tool_calls: List(ToolCall))
   ToolResult(call_id: String, content: String)
 }
 
@@ -145,13 +147,15 @@ pub fn message_bytes(message: Message) -> Int {
     System(text) | User(text) -> excerpt.size(text)
     ToolResult(call_id:, content:) ->
       excerpt.size(call_id) + excerpt.size(content)
-    ModelReply(text:, tool_calls:) ->
-      list.fold(tool_calls, excerpt.size(text), fn(total, call) {
+    ModelReply(text:, reasoning:, tool_calls:) -> {
+      let texts = excerpt.size(text) + excerpt.size(reasoning)
+      list.fold(tool_calls, texts, fn(total, call) {
         total
         + excerpt.size(call.id)
         + excerpt.size(call.name)
         + excerpt.size(call.arguments)
       })
+    }
   }
 }
 

@@ -184,15 +184,15 @@ fn line_tokens(lines: List(working_copy.Line)) -> Int {
 pub fn the_estimate_charges_every_byte_test() {
   assert planner.estimate(User(string.repeat("7,", 400))) == 844
   assert planner.estimate(User("task")) == 48
-  assert planner.estimate(ModelReply("", [ToolCall("c", "atlas.read", "{}")]))
-    == 143
+  let reply = ModelReply("", "", [ToolCall("c", "atlas.read", "{}")])
+  assert planner.estimate(reply) == 143
 }
 
 /// The old estimate charged eight bytes around the texts of a tool call and
 /// its result: the skeleton of the call, its id, type and function took more
 /// tokens than the texts themselves.
 pub fn a_tool_call_is_charged_with_its_whole_json_test() {
-  let reply = ModelReply("", [ToolCall("c", "atlas.read", "{}")])
+  let reply = ModelReply("", "", [ToolCall("c", "atlas.read", "{}")])
   // `{"role":"assistant","content":"","tool_calls":[{"id":"c","type":
   // "function","function":{"name":"atlas_read","arguments":"{}"}}]}` is 127
   // bytes; a token holds at least one byte, so the message takes at most 127.

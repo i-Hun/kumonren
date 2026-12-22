@@ -38,17 +38,21 @@ fn message_json(message: ports.Message) -> json.Json {
         #("role", json.string("user")),
         #("content", json.string(text)),
       ])
-    ports.Assistant(text, []) ->
+    ports.Assistant(text, reasoning, tool_calls) -> {
+      let calls = case tool_calls {
+        [] -> []
+        _ -> [#("tool_calls", json.array(from: tool_calls, of: tool_call_json))]
+      }
+      let rest = case reasoning {
+        "" -> calls
+        _ -> [#("reasoning_content", json.string(reasoning)), ..calls]
+      }
       json.object([
         #("role", json.string("assistant")),
         #("content", json.string(text)),
+        ..rest
       ])
-    ports.Assistant(text, tool_calls) ->
-      json.object([
-        #("role", json.string("assistant")),
-        #("content", json.string(text)),
-        #("tool_calls", json.array(from: tool_calls, of: tool_call_json)),
-      ])
+    }
     ports.ToolResult(call_id, content) ->
       json.object([
         #("role", json.string("tool")),

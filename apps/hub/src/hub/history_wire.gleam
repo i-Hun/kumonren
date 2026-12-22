@@ -32,9 +32,10 @@ fn message_json(message: Message) -> Json {
   case message {
     System(text) -> object("system", [#("text", json.string(text))])
     User(text) -> object("user", [#("text", json.string(text))])
-    ModelReply(text:, tool_calls:) ->
+    ModelReply(text:, reasoning:, tool_calls:) ->
       object("assistant", [
         #("text", json.string(text)),
+        #("reasoning", json.string(reasoning)),
         #("tool_calls", json.array(tool_calls, call_json)),
       ])
     ToolResult(call_id:, content:) ->
@@ -69,8 +70,10 @@ pub fn event_decoder() -> Decoder(Event) {
     "user" -> text() |> decode.map(fn(text) { Said(User(text)) })
     "assistant" -> {
       use text <- decode.field("text", decode.string)
+      // An engine from before the reasoning was kept writes none.
+      use reasoning <- decode.optional_field("reasoning", "", decode.string)
       use tool_calls <- decode.field("tool_calls", decode.list(call_decoder()))
-      decode.success(Said(ModelReply(text:, tool_calls:)))
+      decode.success(Said(ModelReply(text:, reasoning:, tool_calls:)))
     }
     "tool_result" -> {
       use call_id <- decode.field("call_id", decode.string)
