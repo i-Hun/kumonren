@@ -2,8 +2,8 @@ apiVersion: v2
 name: kumoren
 description: An open-source agent harness for companies
 type: application
-version: 0.2.0
-appVersion: "0.1.0"
+version: 0.1.1
+appVersion: "0.1.1"
 kubeVersion: ">=1.33.0-0"
 sources:
   - https://github.com/i-Hun/kumoren
