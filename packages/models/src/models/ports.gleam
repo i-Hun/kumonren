@@ -1,0 +1,73 @@
+//// What this module needs from the outside. A port is a record of functions;
+//// tests pass a fake, the application passes an adapter.
+
+import models/domain
+
+/// One model request. `input` is the JSON of messages and tools; it never names
+/// a model or a token limit.
+pub type Request {
+  Request(
+    request_id: String,
+    route: String,
+    input: String,
+    max_output_tokens: Int,
+  )
+}
+
+/// No complete answer came. Whatever the reason, the provider may have counted
+/// the request, so the caller keeps the maximum.
+pub type Interrupted {
+  Interrupted(
+    /// A short code, never the body or a header of the reply of the provider.
+    code: String,
+  )
+}
+
+pub type Provider {
+  /// The adapter must send `max_output_tokens` from the request. It must not
+  /// retry by itself: a second send under a new key could pay twice.
+  Provider(send: fn(Request) -> Result(domain.Answer, Interrupted))
+}
+
+pub type Reserve {
+  Reserve(
+    request_id: String,
+    turn_id: String,
+    account: String,
+    period: String,
+    route: String,
+    request_digest: String,
+    price_version: String,
+    maximum_micro: Int,
+    turn_limit_micro: Int,
+  )
+}
+
+pub type Usage {
+  Usage(
+    model_actual: String,
+    input_tokens: Int,
+    output_tokens: Int,
+    cost_micro: Int,
+  )
+}
+
+pub type MeterError {
+  BudgetExhausted
+  TurnLimitReached
+  RequestIdReused
+  /// The request was sent, settled or released before.
+  AlreadyRequested
+  /// The step may or may not be stored. Repeat only with the same request key.
+  MeterUnavailable
+  /// A rule or a defect refused the step.
+  MeterRefused(detail: String)
+}
+
+pub type Meter {
+  Meter(
+    reserve: fn(Reserve) -> Result(Nil, MeterError),
+    mark_sent: fn(String) -> Result(Nil, MeterError),
+    settle: fn(String, Usage) -> Result(Nil, MeterError),
+  )
+}
