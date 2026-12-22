@@ -1,6 +1,6 @@
 # ADR-0046: On Kubernetes the launcher creates one pod per agent itself
 
-Status: accepted for now by the owner, 22 December 2026. OpenShell stays on Docker ([ADR-0045](0045-openshell-sandbox.md)) and is not ruled out here. Where claims are limited, this changes the disk of [ADR-0041](0041-launcher-and-volumes.md).
+Status: accepted for now by the owner, 22 December 2026. OpenShell stays on Docker ([ADR-0045](0045-openshell-sandbox.md)) and remains an option here. Where claims are limited, this changes the disk of [ADR-0041](0041-launcher-and-volumes.md).
 
 ## Context
 The first installation is a shared cluster where we own one namespace and add no CRD, no ClusterRole and no gVisor. Its nodes run a kernel older than Linux 6.2, and the quota of the namespace leaves no free volume claim.
