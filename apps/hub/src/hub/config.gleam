@@ -1,7 +1,9 @@
 //// The only place in the hub that reads the environment.
 
 import envoy
+import gleam/bool
 import gleam/int
+import gleam/list
 import gleam/result
 import gleam/string
 import identity
@@ -20,6 +22,8 @@ pub type Config {
     /// The one allowed model and its price.
     model: String,
     route: models.Route,
+    /// The OpenAI-compatible endpoint that serves the model.
+    provider: models.Provider,
     budget_micro: Int,
     turn_limit_micro: Int,
     bind: String,
@@ -36,6 +40,9 @@ const token_minimum = 32
 
 /// The longest lifetime that `identity` issues.
 const turn_seconds_maximum = 900
+
+/// The engine waits longer than this for the answer of the hub.
+const model_seconds_maximum = 600
 
 type Get =
   fn(String) -> Result(String, Nil)
@@ -66,6 +73,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use turn_seconds <- result.try(turn_seconds(get))
   use model <- result.try(required(get, "KUMOREN_MODEL"))
   use route <- result.try(route(get, model))
+  use provider <- result.try(
+    provider(get, [access_token, engine_token, secret]),
+  )
   use budget_micro <- result.try(positive(get, "KUMOREN_BUDGET_MICRO"))
   use turn_limit_micro <- result.try(positive(get, "KUMOREN_TURN_LIMIT_MICRO"))
   use port <- result.map(case get("PORT") {
@@ -81,6 +91,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     turn_seconds:,
     model:,
     route:,
+    provider:,
     budget_micro:,
     turn_limit_micro:,
     bind:,
@@ -138,6 +149,32 @@ fn route(get: Get, model: String) -> Result(models.Route, ConfigError) {
     case invalid.field {
       "price_version" -> Invalid("KUMOREN_PRICE_VERSION")
       _ -> Invalid("KUMOREN_MODEL")
+    }
+  })
+}
+
+/// The key of the provider is its own secret: the engine must not hold it.
+fn provider(
+  get: Get,
+  other_secrets: List(String),
+) -> Result(models.Provider, ConfigError) {
+  use url <- result.try(required(get, "KUMOREN_MODEL_URL"))
+  use key <- result.try(required(get, "KUMOREN_MODEL_KEY"))
+  use <- bool.guard(
+    when: list.contains(other_secrets, key),
+    return: Error(Invalid("KUMOREN_MODEL_KEY")),
+  )
+  use seconds <- result.try(positive(get, "KUMOREN_MODEL_TIMEOUT_SECONDS"))
+  use <- bool.guard(
+    when: seconds > model_seconds_maximum,
+    return: Error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")),
+  )
+  models.openai_provider(url:, key:, timeout_ms: seconds * 1000)
+  |> result.map_error(fn(invalid) {
+    case invalid.field {
+      "url" -> Invalid("KUMOREN_MODEL_URL")
+      "key" -> Invalid("KUMOREN_MODEL_KEY")
+      _ -> Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")
     }
   })
 }

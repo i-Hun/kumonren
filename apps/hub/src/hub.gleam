@@ -2,7 +2,7 @@
 //// modules and starts the supervision tree.
 
 import gleam/erlang/process
-import gleam/option.{None}
+import gleam/option.{Some}
 import gleam/otp/static_supervisor as supervisor
 import gleam/result
 import gleam/string
@@ -16,10 +16,6 @@ import wisp
 import wisp/wisp_mist
 
 const pool_size = 10
-
-/// The HTTP adapter of the provider is not written yet, so a model call is
-/// refused before it reserves money.
-const no_provider = None
 
 pub fn main() -> Nil {
   wisp.configure_logger()
@@ -40,7 +36,7 @@ fn start(config: Config) -> Result(Nil, String) {
     Error(storage.InvalidDatabaseUrl) -> Error("DATABASE_URL is not valid")
     Ok(pool) -> {
       let db = pog.named_connection(name)
-      let context = context.build(db, config, no_provider)
+      let context = context.build(db, config, Some(config.provider))
       let http =
         wisp_mist.handler(router.handle(_, context), wisp.random_string(64))
         |> mist.new
