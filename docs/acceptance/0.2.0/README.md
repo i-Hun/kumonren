@@ -1,7 +1,7 @@
 # I2 — прерывания: SSE-курсор, Stop, kill Engine, смена лидера
 
 Acceptance evidence for step I2 of `docs/spec/16-acceptance-and-release.md` (§16.2.1).
-Builds directly on the I1 slice (`prototypes/hub-0.1/`, untouched): same principal (`owner`), same agent
+Builds directly on the I1 slice (the prototype `hub-0.1`, since removed): same principal (`owner`), same agent
 (`atlas-comparer`), same model route (`byteplus/deepseek-v4-1-flash-economy-261214` via BytePlus
 ModelArk, credential read from `BYTEPLUS_API_KEY` — only the variable name is in the repository),
 same single read tool (`atlas.read`). New in this slice: a durable per-turn event stream with a
@@ -18,7 +18,7 @@ BYTEPLUS_API_KEY=<key> ./prototypes/hub-0.2/run.sh trials 2   # real-route happy
 ```
 
 `prototypes/hub-0.2/run.sh` pins the image by digest (`erlang:29.2-alpine`), Gleam 1.19.2 and PostgreSQL versions,
-as `prototypes/hub-0.1/run.sh` does.
+as the I1 prototype did.
 
 ## What is in the slice
 
@@ -86,7 +86,7 @@ returns drifts if a settlement, refund or hold state disagrees.
 
 Approvals (I4), a second user (I3), UI/SSE HTTP endpoint and browser (the durable stream and cursor
 semantics are the slice; the wire transport arrives with the web UI), checkpoints and automatic
-recovery turns, a second model route, `AGENTS.md` changes. `prototypes/hub-0.1/` is untouched.
+recovery turns, a second model route, `AGENTS.md` changes. The I1 prototype was left untouched.
 
 Known limitation, documented: `turn_events` seq assignment relies on the single delivery loop per
 trial (the slice has one Engine per turn); concurrent writers to one trial stream are not exercised.
