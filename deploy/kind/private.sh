@@ -45,7 +45,8 @@ launcher:
     imagePullPolicy: Always
 END
 values=(-n kumoren -f deploy/helm/kumoren/values.yaml -f "$d/base" -f "$d/override")
-helm template kumoren deploy/admission --kube-version 1.35.8 "${values[@]}" | k apply -f -
+version=$(k version -o json | jq -er .serverVersion.gitVersion)
+helm template kumoren deploy/admission --kube-version "$version" "${values[@]}" | k apply -f -
 helm upgrade kumoren deploy/helm/kumoren --kube-context kind-kumoren --wait "${values[@]}"
 deploy/admission/check.sh kind-kumoren kumoren kumoren
 k port-forward service/kumoren-launcher 14101:4100 >/dev/null & pid=$!
