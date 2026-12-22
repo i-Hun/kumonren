@@ -47,4 +47,4 @@ python3 scripts/check_code.py
 5. [References](docs/REFERENCES.md): what we take from other projects.
 6. [Decisions](docs/adr/README.md): why it is so.
 
-`prototypes/` and `docs/acceptance/` are evidence of the first experiments. Do not extend or copy them.
+`prototypes/` is evidence of the first experiments. Do not extend or copy it. Acceptance reports are in [`docs/acceptance/`](docs/acceptance/README.md).
