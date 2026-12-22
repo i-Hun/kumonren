@@ -157,7 +157,7 @@ pub fn open_and_claim(
   claim_until(context, "Compare " <> session_id, 1000)
 }
 
-fn claim_until(
+pub fn claim_until(
   context: Context,
   question: String,
   left: Int,
