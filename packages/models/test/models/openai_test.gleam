@@ -118,22 +118,41 @@ pub fn a_reply_without_usage_has_no_tokens_test() {
 
 /// A client that repeats a refused request would pay twice.
 pub fn a_refusal_is_sent_once_test() {
-  use #(status, headers) <- list.each([
-    #(429, [#("retry-after", "1")]),
-    #(503, [#("retry-after", "1")]),
-    #(307, [#("location", "/elsewhere")]),
+  use #(status, headers, wait) <- list.each([
+    #(429, [#("retry-after", "1")], domain.AskedMs(1000)),
+    #(503, [#("Retry-After", "1")], domain.AskedMs(1000)),
+    #(307, [#("location", "/elsewhere")], domain.NotAsked),
   ])
   let seen = process.new_subject()
   let port = serve(seen, status, headers, "secret-key", 0)
   assert call(local(port), 5000)
-    == Error(ports.Interrupted("http_" <> string.inspect(status)))
+    == Error(ports.Interrupted(failure: domain.Refused(status:, wait:)))
   assert count(seen, 1500) == 1
+}
+
+/// A whole number of seconds is an ask; anything else is unreadable, and a
+/// huge one is still just a number that the policy will refuse to wait for.
+pub fn retry_after_is_read_as_a_wait_test() {
+  use #(value, wait) <- list.each([
+    #("1", domain.AskedMs(1000)),
+    #(" 7 ", domain.AskedMs(7000)),
+    #("0", domain.AskedMs(0)),
+    #("999999999999999999999", domain.AskedMs(999_999_999_999_999_999_999_000)),
+    #("-1", domain.Unreadable),
+    #("3.5", domain.Unreadable),
+    #("soon", domain.Unreadable),
+    #("Wed, 21 Oct 2015 07:28:00 GMT", domain.Unreadable),
+  ])
+  let port = serve(process.new_subject(), 429, [#("Retry-After", value)], "", 0)
+  assert call(local(port), 5000)
+    == Error(ports.Interrupted(failure: domain.Refused(status: 429, wait:)))
 }
 
 pub fn a_slow_provider_times_out_test() {
   let seen = process.new_subject()
   let port = serve(seen, 200, [], reply, 1000)
-  assert call(local(port), 100) == Error(ports.Interrupted("timeout"))
+  assert call(local(port), 100)
+    == Error(ports.Interrupted(failure: domain.Lost("timeout")))
   assert count(seen, 1500) == 1
 }
 
@@ -142,18 +161,20 @@ pub fn an_unreadable_reply_is_named_test() {
     "not json", "{\"model\":\"m\",\"choices\":[]}", "{\"choices\":[]}",
   ])
   let port = serve(process.new_subject(), 200, [], body, 0)
-  assert call(local(port), 5000) == Error(ports.Interrupted("invalid_reply"))
+  assert call(local(port), 5000)
+    == Error(ports.Interrupted(failure: domain.Lost("invalid_reply")))
 }
 
 pub fn a_huge_reply_is_not_decoded_test() {
   let body = string.repeat("1", 1_000_001)
   let port = serve(process.new_subject(), 200, [], body, 0)
-  assert call(local(port), 5000) == Error(ports.Interrupted("reply_too_large"))
+  assert call(local(port), 5000)
+    == Error(ports.Interrupted(failure: domain.Lost("reply_too_large")))
 }
 
 pub fn nobody_listening_is_named_test() {
   assert call("http://127.0.0.1:1/v1", 5000)
-    == Error(ports.Interrupted("connect"))
+    == Error(ports.Interrupted(failure: domain.NotConnected))
 }
 
 pub fn an_untrusted_certificate_is_refused_test() {
@@ -183,6 +204,7 @@ pub fn an_untrusted_certificate_is_refused_test() {
     |> mist.start
   let assert Ok(number) = process.receive(port, within: 5000)
   let url = "https://127.0.0.1:" <> string.inspect(number) <> "/v1"
-  assert call(url, 5000) == Error(ports.Interrupted("tls"))
+  assert call(url, 5000)
+    == Error(ports.Interrupted(failure: domain.Unusable("tls")))
   assert count(seen, 100) == 0
 }

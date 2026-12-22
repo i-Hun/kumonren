@@ -2,6 +2,7 @@
 
 import gleam/bit_array
 import gleam/crypto
+import gleam/int
 import gleam/list
 import gleam/result
 import gleam/string
@@ -37,6 +38,40 @@ pub type Invalid {
 /// maximum stays counted.
 pub type Answer {
   Answer(model: String, output: String, input_tokens: Int, output_tokens: Int)
+}
+
+/// How a model call ended without a complete answer. The kind decides whether
+/// a second send could buy the same answer twice.
+pub type Failure {
+  /// No connection was made, so the request did not leave.
+  NotConnected
+  /// The provider answered with a status other than 200. `wait` is what its
+  /// `Retry-After` header asked for.
+  Refused(status: Int, wait: Wait)
+  /// The answer may have been made and paid for, but was not received or not
+  /// read: `timeout`, `connection`, `invalid_reply`, `reply_too_large`.
+  Lost(code: String)
+  /// The request did not leave and a repeat would not help: `tls`,
+  /// `invalid_input`.
+  Unusable(code: String)
+}
+
+pub type Wait {
+  NotAsked
+  AskedMs(Int)
+  /// The header is there but is neither a whole number of seconds nor absent.
+  Unreadable
+}
+
+/// A short code of a failure, never the body or a header of the reply of the
+/// provider.
+pub fn failure_code(failure: Failure) -> String {
+  case failure {
+    NotConnected -> "connect"
+    Refused(status:, ..) -> "http_" <> int.to_string(status)
+    Lost(code:) -> code
+    Unusable(code:) -> code
+  }
 }
 
 /// Prices are microdollars per million tokens. There is no default: every value

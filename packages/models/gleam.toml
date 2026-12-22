@@ -17,6 +17,7 @@ storage = { path = "../storage" }
 [dev_dependencies]
 envoy = ">= 1.2.0 and < 2.0.0"
 gleeunit = ">= 1.11.0 and < 2.0.0"
+qcheck = ">= 1.0.5 and < 2.0.0"
 shellout = ">= 1.8.0 and < 2.0.0"
 mist = ">= 6.0.3 and < 7.0.0"
 simplifile = ">= 2.7.0 and < 3.0.0"

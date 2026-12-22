@@ -4,6 +4,8 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import models/complete/handler
 import models/complete/openai
+import models/complete/retry
+import models/complete/timer as timer_adapter
 import models/complete/usage as usage_adapter
 import models/domain
 import models/find_answer/postgres as find_answer_postgres
@@ -22,6 +24,35 @@ pub type Meter =
 /// retry by itself: a second send under a new key could pay twice.
 pub type Provider =
   ports.Provider
+
+/// How often and how long a refused request may be sent again. Built only by
+/// `retry_policy`.
+pub type Policy =
+  retry.Policy
+
+/// The clock and the pause of the attempts. Built by `timer` in production,
+/// passed as a fake in tests.
+pub type Timer =
+  ports.Timer
+
+/// Time on top of the timeout of the client before a send is given up. The
+/// caller of `complete` waits this long more than the timeout of the model.
+pub const send_grace_ms = openai.grace_ms
+
+/// How a model call ended without a complete answer. The kind decides whether
+/// a second send could buy the same answer twice.
+pub type Failure {
+  NotConnected
+  Refused(status: Int, wait: Wait)
+  Lost(code: String)
+  Unusable(code: String)
+}
+
+pub type Wait {
+  NotAsked
+  AskedMs(Int)
+  Unreadable
+}
 
 pub type SavedAnswer {
   SavedAnswer(
@@ -69,13 +100,11 @@ pub type Answer {
   Answer(model: String, output: String, input_tokens: Int, output_tokens: Int)
 }
 
-/// No complete answer came. The provider may have counted the request, so the
-/// caller keeps the maximum.
+/// No complete answer came. The kind of failure decides whether the same
+/// request may be sent again; the provider may have counted it, so the caller
+/// keeps the maximum.
 pub type Interrupted {
-  Interrupted(
-    /// A short code, never the body or a header of the reply of the provider.
-    code: String,
-  )
+  Interrupted(failure: Failure)
 }
 
 pub type Completion {
@@ -84,6 +113,9 @@ pub type Completion {
     output: String,
     billing: Billing,
     save_failure: Option(AnswerError),
+    /// Codes of the interrupted attempts after which the request was sent
+    /// again, in the order of the attempts.
+    retries: List(String),
   )
 }
 
@@ -114,8 +146,9 @@ pub type Refusal {
   MeterRefused(detail: String)
   /// The answers store could not be read. Nothing was reserved or sent.
   AnswersUnavailable
-  /// It may have been paid; the maximum stays counted.
-  OutcomeUnknown(code: String)
+  /// It may have been paid; the maximum stays counted. `retries` are the
+  /// interrupted attempts that were sent again before this one.
+  OutcomeUnknown(code: String, retries: List(String))
 }
 
 pub fn route(
@@ -171,9 +204,51 @@ pub fn provider(send: fn(Request) -> Result(Answer, Interrupted)) -> Provider {
           input_tokens: answer.input_tokens,
           output_tokens: answer.output_tokens,
         ))
-      Error(Interrupted(code:)) -> Error(ports.Interrupted(code: code))
+      Error(Interrupted(failure:)) ->
+        Error(ports.Interrupted(failure: to_domain_failure(failure)))
     }
   })
+}
+
+fn to_domain_failure(failure: Failure) -> domain.Failure {
+  case failure {
+    NotConnected -> domain.NotConnected
+    Refused(status:, wait:) ->
+      domain.Refused(status:, wait: to_domain_wait(wait))
+    Lost(code:) -> domain.Lost(code:)
+    Unusable(code:) -> domain.Unusable(code:)
+  }
+}
+
+fn to_domain_wait(wait: Wait) -> domain.Wait {
+  case wait {
+    NotAsked -> domain.NotAsked
+    AskedMs(ms) -> domain.AskedMs(ms)
+    Unreadable -> domain.Unreadable
+  }
+}
+
+/// How often and how long a refused request may be sent again: at most
+/// `max_attempts` (1..3) sends, the first pause `first_pause_ms` and every next
+/// one twice longer, one send taking `send_ms`, all of them inside `window_ms`
+/// counted from the first send.
+pub fn retry_policy(
+  max_attempts max_attempts: Int,
+  first_pause_ms first_pause_ms: Int,
+  send_ms send_ms: Int,
+  window_ms window_ms: Int,
+) -> Result(Policy, Invalid) {
+  retry.policy(max_attempts:, first_pause_ms:, send_ms:, window_ms:)
+  |> result.map_error(fn(invalid) {
+    case invalid {
+      retry.InvalidField(field:) -> Invalid(field:)
+    }
+  })
+}
+
+/// The real clock and the real sleep. Tests pass a fake timer to `complete`.
+pub fn timer() -> Timer {
+  timer_adapter.timer()
 }
 
 /// A provider behind an OpenAI-compatible URL, the only one in production
@@ -189,12 +264,18 @@ pub fn openai_provider(
   |> result.map_error(Invalid)
 }
 
-/// The provider is called at most once per request id. Every refusal except
-/// `OutcomeUnknown` means this call did not send anything.
+/// The provider is called once per attempt: a temporary failure may be
+/// followed by another send under the next request id, at most
+/// `policy.max_attempts` sends. The answer of every attempt is saved before
+/// it is settled; a replay of the caller's request id gets its saved answer.
+/// Every refusal except `OutcomeUnknown` means this call did not send the last
+/// attempt.
 pub fn complete(
   meter: Meter,
   answers: Answers,
   provider: Provider,
+  policy: Policy,
+  timer: Timer,
   allowed_route: Route,
   request_id request_id: String,
   turn_id turn_id: String,
@@ -209,6 +290,8 @@ pub fn complete(
     meter,
     answers,
     provider,
+    policy,
+    timer,
     allowed_route,
     handler.Command(
       request_id: request_id,
@@ -227,7 +310,7 @@ pub fn complete(
 
 fn to_completion(completion: handler.Completion) -> Completion {
   case completion {
-    handler.Completion(model:, output:, billing:, save_failure:) ->
+    handler.Completion(model:, output:, billing:, save_failure:, retries:) ->
       Completion(
         model:,
         output:,
@@ -236,6 +319,7 @@ fn to_completion(completion: handler.Completion) -> Completion {
           None -> None
           Some(error) -> Some(to_answer_error(error))
         },
+        retries:,
       )
   }
 }
@@ -275,6 +359,6 @@ fn to_refusal(refusal: handler.Refusal) -> Refusal {
     handler.MeterUnavailable -> MeterUnavailable
     handler.MeterRefused(detail:) -> MeterRefused(detail:)
     handler.AnswersUnavailable -> AnswersUnavailable
-    handler.OutcomeUnknown(code:) -> OutcomeUnknown(code:)
+    handler.OutcomeUnknown(code:, retries:) -> OutcomeUnknown(code:, retries:)
   }
 }

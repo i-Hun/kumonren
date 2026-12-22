@@ -24,7 +24,7 @@ import models/ports
 const reply_byte_limit = 1_000_000
 
 /// Time on top of the timeout of the client before the call is given up.
-const grace_ms = 1000
+pub const grace_ms = 1000
 
 pub opaque type Endpoint {
   Endpoint(request: Request(String), timeout_ms: Int)
@@ -85,7 +85,7 @@ fn send(
 ) -> Result(domain.Answer, ports.Interrupted) {
   use asked <- result.try(
     input.parse(wanted.input)
-    |> result.replace_error(ports.Interrupted("invalid_input")),
+    |> result.replace_error(ports.Interrupted(domain.Unusable("invalid_input"))),
   )
   let http_request =
     request.set_body(endpoint.request, body(wanted, asked) |> json.to_string)
@@ -98,7 +98,7 @@ fn send(
 fn dispatch(
   http_request: Request(String),
   timeout_ms: Int,
-) -> Result(#(Int, BitArray), ports.Interrupted) {
+) -> Result(#(Int, List(#(String, String)), BitArray), ports.Interrupted) {
   let inbox = process.new_subject()
   let caller =
     process.spawn_unlinked(fn() {
@@ -126,20 +126,35 @@ fn dispatch(
   case received {
     Ok(Some(Ok(response))) -> Ok(response)
     Ok(Some(Error(error))) -> Error(ports.Interrupted(failure(error)))
-    Ok(None) -> Error(ports.Interrupted("connection"))
+    Ok(None) -> Error(ports.Interrupted(domain.Lost("connection")))
     Error(Nil) -> {
       process.kill(caller)
-      Error(ports.Interrupted("timeout"))
+      Error(ports.Interrupted(domain.Lost("timeout")))
     }
   }
 }
 
-fn failure(error: ffi.HttpFailure) -> String {
+/// `tls` did not let the request leave and a repeat cannot fix a certificate;
+/// no connection at all may be repeated.
+fn failure(error: ffi.HttpFailure) -> domain.Failure {
   case error {
-    ffi.HttpTimeout -> "timeout"
-    ffi.HttpTls -> "tls"
-    ffi.HttpUnreachable -> "connect"
-    ffi.HttpBroken -> "connection"
+    ffi.HttpTimeout -> domain.Lost("timeout")
+    ffi.HttpTls -> domain.Unusable("tls")
+    ffi.HttpUnreachable -> domain.NotConnected
+    ffi.HttpBroken -> domain.Lost("connection")
+  }
+}
+
+/// A whole number of seconds of `Retry-After`. Anything else the provider put
+/// there, a date included, is unreadable and stops the series.
+fn retry_after(headers: List(#(String, String))) -> domain.Wait {
+  case list.find(headers, fn(header) { header.0 == "retry-after" }) {
+    Error(Nil) -> domain.NotAsked
+    Ok(#(_, value)) ->
+      case int.parse(string.trim(value)) {
+        Ok(seconds) if seconds >= 0 -> domain.AskedMs(seconds * 1000)
+        _ -> domain.Unreadable
+      }
   }
 }
 
@@ -212,19 +227,22 @@ type Completion {
   )
 }
 
-/// Neither the body nor a header of a refusal leaves this module.
+/// Neither the body nor a header of a refusal leaves this module: a header is
+/// read only as `Retry-After`.
 fn read(
-  reply: #(Int, BitArray),
+  reply: #(Int, List(#(String, String)), BitArray),
   tools: List(input.Tool),
 ) -> Result(domain.Answer, ports.Interrupted) {
-  let invalid = ports.Interrupted("invalid_reply")
-  let #(status, bytes) = reply
+  let invalid = ports.Interrupted(domain.Lost("invalid_reply"))
+  let #(status, headers, bytes) = reply
   use <- bool.lazy_guard(status != 200, fn() {
-    Error(ports.Interrupted("http_" <> int.to_string(status)))
+    Error(
+      ports.Interrupted(domain.Refused(status:, wait: retry_after(headers))),
+    )
   })
   use <- bool.guard(
     when: bit_array.byte_size(bytes) > reply_byte_limit,
-    return: Error(ports.Interrupted("reply_too_large")),
+    return: Error(ports.Interrupted(domain.Lost("reply_too_large"))),
   )
   use text <- result.try(
     bit_array.to_string(bytes) |> result.replace_error(invalid),

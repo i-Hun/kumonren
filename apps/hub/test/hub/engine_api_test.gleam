@@ -290,7 +290,9 @@ pub fn without_a_provider_nothing_is_reserved_test() {
 /// No complete answer came, so the price is not known: the maximum is counted.
 pub fn an_interrupted_call_is_shown_at_its_maximum_test() {
   let interrupted =
-    models.provider(fn(_) { Error(models.Interrupted(code: "timeout")) })
+    models.provider(fn(_) {
+      Error(models.Interrupted(failure: models.Lost("timeout")))
+    })
   let context = support.hub(support.database(), Some(interrupted))
   let session = support.fresh("s")
   let turn = claimed(context, session)
@@ -306,6 +308,49 @@ pub fn an_interrupted_call_is_shown_at_its_maximum_test() {
   // Two input bytes and 1024 spare tokens at 1, 1000 output tokens at 2.
   let assert #(200, body) = support.read(context, session)
   assert string.contains(body, "\"settled_micro\":0,\"held_micro\":3039")
+}
+
+/// A temporary refusal is sent once more under the next request id. The first
+/// attempt keeps its maximum counted and the second is charged at its price.
+pub fn a_temporary_refusal_is_sent_once_more_test() {
+  let first = process.new_subject()
+  process.send(first, Nil)
+  let sends = process.new_subject()
+  let provider =
+    models.provider(fn(request) {
+      process.send(sends, request.request_id)
+      case process.receive(first, within: 0) {
+        Ok(_) ->
+          Error(
+            models.Interrupted(failure: models.Refused(
+              status: 503,
+              wait: models.NotAsked,
+            )),
+          )
+        Error(Nil) ->
+          Ok(models.Answer(
+            model: support.model,
+            output: "synthetic output",
+            input_tokens: 100,
+            output_tokens: 10,
+          ))
+      }
+    })
+  let context = support.hub(support.database(), Some(provider))
+  let session = support.fresh("s")
+  let turn = claimed(context, session)
+  assert call(
+      context,
+      turn,
+      turn.token,
+      "model-calls",
+      "m",
+      model_body(support.model),
+    )
+    == #(200, "{\"output\":\"synthetic output\",\"charged_micro\":120}")
+  assert support.count(sends) == 2
+  let assert #(200, body) = support.read(context, session)
+  assert string.contains(body, "\"settled_micro\":120,\"held_micro\":3039")
 }
 
 pub fn a_false_citation_leaves_the_turn_running_test() {
