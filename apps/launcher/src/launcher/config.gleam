@@ -11,6 +11,8 @@ pub type Config {
     token: String,
     openshell_host: String,
     openshell_port: Int,
+    /// Directory with `ca.crt`, `tls.crt` and `tls.key`.
+    openshell_certificates: String,
     image: String,
     memory_mb: Int,
     cpus: Int,
@@ -47,6 +49,7 @@ pub fn read(
   })
   use openshell_host <- result.try(required("OPENSHELL_HOST"))
   use openshell_port <- result.try(number("OPENSHELL_PORT", 8080))
+  use openshell_certificates <- result.try(required("OPENSHELL_CERTIFICATES"))
   use image <- result.try(required("SANDBOX_IMAGE"))
   use memory_mb <- result.try(number("SANDBOX_MEMORY_MB", 1024))
   use cpus <- result.try(number("SANDBOX_CPUS", 1))
@@ -56,6 +59,7 @@ pub fn read(
     token:,
     openshell_host:,
     openshell_port:,
+    openshell_certificates:,
     image:,
     memory_mb:,
     cpus:,
