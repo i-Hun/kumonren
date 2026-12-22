@@ -1,0 +1,74 @@
+//// Answers that several routes share.
+
+import gleam/bit_array
+import gleam/bool
+import gleam/crypto
+import gleam/http/request
+import gleam/json
+import gleam/result
+import sessions
+import wisp.{type Request, type Response}
+
+pub fn ok(fields: List(#(String, json.Json)), status: Int) -> Response {
+  json.object(fields)
+  |> json.to_string
+  |> wisp.json_response(status)
+}
+
+pub fn problem(code: String, status: Int) -> Response {
+  ok([#("error", json.string(code))], status)
+}
+
+/// The caller sees only a code; the detail goes to the log.
+pub fn defect(detail: String) -> Response {
+  wisp.log_error(detail)
+  problem("internal", 500)
+}
+
+pub fn bearer(request: Request) -> Result(String, Nil) {
+  case request.get_header(request, "authorization") {
+    Ok("Bearer " <> token) -> Ok(token)
+    _ -> Error(Nil)
+  }
+}
+
+pub fn require_token(
+  request: Request,
+  token: String,
+  next: fn() -> Response,
+) -> Response {
+  let given = bearer(request) |> result.unwrap("")
+  let matches =
+    crypto.secure_compare(
+      bit_array.from_string(given),
+      bit_array.from_string(token),
+    )
+  use <- bool.lazy_guard(!matches, fn() { problem("unauthorized", 401) })
+  next()
+}
+
+pub fn refuse(refusal: sessions.Refusal) -> Response {
+  case refusal {
+    sessions.InvalidSessionId -> problem("invalid_session_id", 422)
+    sessions.InvalidRequestKey | sessions.InvalidClaimKey ->
+      problem("invalid_idempotency_key", 422)
+    sessions.EmptyText -> problem("empty_text", 422)
+    sessions.EmptyAnswer -> problem("empty_answer", 422)
+    sessions.InvalidCode -> problem("invalid_code", 422)
+    sessions.NullCharacter -> problem("null_character", 422)
+    sessions.TextTooLong(..) -> problem("text_too_long", 422)
+    sessions.RequestKeyReused -> problem("idempotency_key_reused", 409)
+    sessions.TryAgain -> problem("try_again", 503)
+    sessions.StoreDefect(detail:) -> defect("sessions: " <> detail)
+    sessions.UnknownSession -> problem("unknown_session", 404)
+    sessions.TurnFinished | sessions.ClaimFinished ->
+      problem("turn_finished", 409)
+    // The hub makes these values itself, so a refusal of them is its defect.
+    sessions.InvalidTurnId
+    | sessions.InvalidSequence
+    | sessions.TurnIdReused
+    | sessions.UnknownMessage
+    | sessions.UnknownTurn
+    | sessions.NotClaimed -> problem("turn_refused", 409)
+  }
+}

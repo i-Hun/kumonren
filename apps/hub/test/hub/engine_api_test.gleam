@@ -1,0 +1,375 @@
+import audit
+import gleam/dynamic/decode
+import gleam/erlang/process
+import gleam/json
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/string
+import hub/context.{type Context}
+import hub/sql
+import hub/support.{post, send}
+import models
+import pog
+import sessions
+import storage
+
+const no_work = #(409, "{\"error\":\"turn_finished\"}")
+
+type Turn {
+  Turn(id: String, token: String, claim_key: String)
+}
+
+fn claimed(context: Context, session_id: String) -> Turn {
+  let #(claim_key, body) = support.open_and_claim(context, session_id)
+  Turn(
+    id: support.text_of(body, "turn_id"),
+    token: support.text_of(body, "token"),
+    claim_key:,
+  )
+}
+
+fn call(
+  context: Context,
+  turn: Turn,
+  token: String,
+  action: String,
+  key: String,
+  body: List(#(String, json.Json)),
+) -> #(Int, String) {
+  let path = "/internal/v1/turns/" <> turn.id <> "/" <> action
+  send(context, post(path, token, key, body))
+}
+
+fn model_body(model: String) {
+  [#("model", json.string(model)), #("input", json.string("{}"))]
+}
+
+fn tool_body(tool: String, document: String) {
+  [#("tool", json.string(tool)), #("document", json.string(document))]
+}
+
+fn finish_body(document: String, value: Int) {
+  let citation =
+    json.object([
+      #("report", json.string(document)),
+      #("pointer", json.string("/rows/0/sessions")),
+      #("value", json.int(value)),
+    ])
+  let delta = json.object([#("citations", json.array([citation], fn(c) { c }))])
+  let answer =
+    json.object([#("deltas", json.array([delta], fn(d) { d }))])
+    |> json.to_string
+  [
+    #("answer", json.string(answer)),
+    #("private_draft", json.string("private note")),
+  ]
+}
+
+fn first_sessions(source: String) -> Int {
+  let row = decode.at(["sessions"], decode.int)
+  let assert Ok([value, ..]) =
+    json.parse(source, decode.at(["rows"], decode.list(row)))
+  value
+}
+
+fn events(db: pog.Connection, turn: Turn, kind: String) -> Int {
+  let assert Ok(events) = audit.events(db, turn.id)
+  list.count(events, fn(event) { event.event.kind == kind })
+}
+
+pub fn claim_gives_the_turn_once_and_repeats_with_the_same_key_test() {
+  let db = support.database()
+  let context = support.hub(db, None)
+  let session = support.fresh("s")
+  let #(claim_key, first) = support.open_and_claim(context, session)
+  assert support.text_of(first, "question") == "Compare " <> session
+  assert support.text_of(first, "model") == support.model
+  assert string.contains(first, "\"tools\":[\"atlas.read\"]")
+
+  let assert #(200, second) = support.claim(context, claim_key)
+  assert support.text_of(second, "turn_id") == support.text_of(first, "turn_id")
+
+  // Every other waiting turn was taken before this one.
+  assert support.claim(context, support.fresh("claim")) == #(204, "")
+}
+
+pub fn a_repeated_message_opens_no_second_turn_test() {
+  let db = support.database()
+  let context = support.hub(db, None)
+  let session = support.fresh("s")
+  let assert #(202, _) = support.message(context, session, "Hello")
+  let assert #(202, _) = support.message(context, session, "Hello")
+  assert support.states(context, session) == [sessions.Running]
+}
+
+pub fn a_turn_from_claim_to_answer_has_each_effect_once_test() {
+  let db = support.database()
+  let sends = process.new_subject()
+  let context =
+    support.hub(db, Some(support.provider(sends, support.model, fn() { Nil })))
+  let session = support.fresh("s")
+  let turn = claimed(context, session)
+  let #(name, source) = support.document(context)
+
+  let model = fn(key) {
+    call(
+      context,
+      turn,
+      turn.token,
+      "model-calls",
+      key,
+      model_body(support.model),
+    )
+  }
+  let assert #(200, answered) = model("m-1")
+  assert support.text_of(answered, "output") == "synthetic output"
+  assert model("m-1") == #(409, "{\"error\":\"already_requested\"}")
+  assert support.count(sends) == 1
+
+  let tool = fn() {
+    call(
+      context,
+      turn,
+      turn.token,
+      "tool-calls",
+      "t-1",
+      tool_body("atlas.read", name),
+    )
+  }
+  let assert #(200, read) = tool()
+  assert tool() == #(200, read)
+  assert events(db, turn, "tool.read") == 1
+
+  let body = finish_body(name, first_sessions(source))
+  let finish = fn() { call(context, turn, turn.token, "finish", "f-1", body) }
+  assert finish() == #(200, "{\"state\":\"done\",\"replayed\":false}")
+  let assert #(200, session_body) = support.read(context, session)
+  assert finish() == #(200, "{\"state\":\"done\",\"replayed\":true}")
+  assert support.read(context, session) == #(200, session_body)
+
+  assert string.contains(session_body, "\"state\":\"done\"")
+  assert string.contains(session_body, "/rows/0/sessions")
+  assert string.contains(session_body, "\"private_draft\":\"private note\"")
+  // 100 input tokens at 1 and 10 output tokens at 2 microdollars.
+  assert string.contains(
+    session_body,
+    "\"cost\":{\"settled_micro\":120,\"held_micro\":0}",
+  )
+
+  // The turn is finished: nothing more is accepted for it.
+  assert model("m-2") == no_work
+  assert tool() == no_work
+  assert support.count(sends) == 0
+  assert call(context, turn, turn.token, "finish", "f-2", finish_body(name, 0)).0
+    != 200
+  assert call(context, turn, turn.token, "fail", "x-1", [
+      #("code", json.string("late")),
+    ])
+    == no_work
+  assert support.claim(context, turn.claim_key) == no_work
+}
+
+pub fn the_token_of_another_turn_is_refused_test() {
+  let db = support.database()
+  let sends = process.new_subject()
+  let context =
+    support.hub(db, Some(support.provider(sends, support.model, fn() { Nil })))
+  let session = support.fresh("s")
+  let turn = claimed(context, session)
+  let other = claimed(context, support.fresh("s"))
+  let #(name, source) = support.document(context)
+
+  use #(action, body) <- list.each([
+    #("model-calls", model_body(support.model)),
+    #("tool-calls", tool_body("atlas.read", name)),
+    #("finish", finish_body(name, first_sessions(source))),
+    #("fail", [#("code", json.string("stolen"))]),
+  ])
+  assert call(context, turn, other.token, action, "k", body)
+    == #(403, "{\"error\":\"other_turn\"}")
+  // Neither key of the hub opens a turn.
+  assert call(context, turn, support.engine_token, action, "k", body).0 == 401
+  assert call(context, turn, support.access_token, action, "k", body).0 == 401
+  assert support.count(sends) == 0
+  assert support.states(context, session) == [sessions.Running]
+}
+
+pub fn only_the_engine_claims_test() {
+  let context = support.hub(support.database(), None)
+  let request =
+    post("/internal/v1/turns/claim", support.access_token, "claim-user", [])
+  assert send(context, request).0 == 401
+}
+
+pub fn another_model_and_another_tool_are_refused_test() {
+  let db = support.database()
+  let sends = process.new_subject()
+  let context =
+    support.hub(db, Some(support.provider(sends, support.model, fn() { Nil })))
+  let session = support.fresh("s")
+  let turn = claimed(context, session)
+  let #(name, _) = support.document(context)
+
+  assert call(
+      context,
+      turn,
+      turn.token,
+      "model-calls",
+      "m",
+      model_body("other"),
+    )
+    == #(403, "{\"error\":\"model_not_allowed\"}")
+  assert call(
+      context,
+      turn,
+      turn.token,
+      "tool-calls",
+      "t",
+      tool_body("atlas.write", name),
+    )
+    == #(403, "{\"error\":\"tool_denied\"}")
+  assert support.count(sends) == 0
+  assert events(db, turn, "tool.read") == 0
+  let assert #(200, body) = support.read(context, session)
+  assert string.contains(body, "\"settled_micro\":0,\"held_micro\":0")
+}
+
+pub fn an_answer_of_another_model_fails_the_turn_test() {
+  let sends = process.new_subject()
+  let context =
+    support.hub(
+      support.database(),
+      Some(support.provider(sends, "swapped-model", fn() { Nil })),
+    )
+  let session = support.fresh("s")
+  let turn = claimed(context, session)
+  assert call(
+      context,
+      turn,
+      turn.token,
+      "model-calls",
+      "m",
+      model_body(support.model),
+    )
+    == #(502, "{\"error\":\"model_mismatch\"}")
+  assert support.states(context, session) == [sessions.Failed("model_mismatch")]
+}
+
+pub fn without_a_provider_nothing_is_reserved_test() {
+  let context = support.hub(support.database(), None)
+  let session = support.fresh("s")
+  let turn = claimed(context, session)
+  assert call(
+      context,
+      turn,
+      turn.token,
+      "model-calls",
+      "m",
+      model_body(support.model),
+    )
+    == #(503, "{\"error\":\"provider_not_configured\"}")
+  let assert #(200, body) = support.read(context, session)
+  assert string.contains(body, "\"settled_micro\":0,\"held_micro\":0")
+}
+
+/// No complete answer came, so the price is not known: the maximum is counted.
+pub fn an_interrupted_call_is_shown_at_its_maximum_test() {
+  let interrupted =
+    models.provider(fn(_) { Error(models.Interrupted(code: "timeout")) })
+  let context = support.hub(support.database(), Some(interrupted))
+  let session = support.fresh("s")
+  let turn = claimed(context, session)
+  assert call(
+      context,
+      turn,
+      turn.token,
+      "model-calls",
+      "m",
+      model_body(support.model),
+    )
+    == #(502, "{\"error\":\"outcome_unknown\"}")
+  // Two input bytes and 1024 spare tokens at 1, 1000 output tokens at 2.
+  let assert #(200, body) = support.read(context, session)
+  assert string.contains(body, "\"settled_micro\":0,\"held_micro\":3026")
+}
+
+pub fn a_false_citation_leaves_the_turn_running_test() {
+  let context = support.hub(support.database(), None)
+  let session = support.fresh("s")
+  let turn = claimed(context, session)
+  let #(name, source) = support.document(context)
+  let assert #(200, _) =
+    call(
+      context,
+      turn,
+      turn.token,
+      "tool-calls",
+      "t",
+      tool_body("atlas.read", name),
+    )
+  let body = finish_body(name, first_sessions(source) + 1)
+  assert call(context, turn, turn.token, "finish", "f", body)
+    == #(422, "{\"error\":\"invalid_citation\"}")
+  assert support.states(context, session) == [sessions.Running]
+}
+
+pub fn a_repeated_failure_is_stored_once_test() {
+  let context = support.hub(support.database(), None)
+  let session = support.fresh("s")
+  let turn = claimed(context, session)
+  let fail = fn() {
+    call(context, turn, turn.token, "fail", "x", [
+      #("code", json.string("engine_stopped")),
+    ])
+  }
+  assert fail() == #(200, "{\"state\":\"failed\",\"replayed\":false}")
+  assert fail() == #(200, "{\"state\":\"failed\",\"replayed\":true}")
+  assert support.states(context, session) == [sessions.Failed("engine_stopped")]
+}
+
+pub fn every_engine_request_needs_an_idempotency_key_test() {
+  let context = support.hub(support.database(), None)
+  let turn = claimed(context, support.fresh("s"))
+  assert support.claim(context, "").0 == 422
+  use action <- list.each(["model-calls", "tool-calls", "finish", "fail"])
+  assert call(context, turn, turn.token, action, "", [])
+    == #(422, "{\"error\":\"invalid_idempotency_key\"}")
+}
+
+fn open_transactions(db: pog.Connection) -> Int {
+  let assert Ok(returned) = sql.count_open_transactions(db)
+  let assert [row] = returned.rows
+  row.open
+}
+
+pub fn no_transaction_is_open_while_the_provider_is_called_test() {
+  let db = support.database()
+  let sends = process.new_subject()
+  let seen = process.new_subject()
+  let during = fn() { process.send(seen, open_transactions(db)) }
+  let context =
+    support.hub(db, Some(support.provider(sends, support.model, during)))
+  let turn = claimed(context, support.fresh("s"))
+  let assert #(200, _) =
+    call(
+      context,
+      turn,
+      turn.token,
+      "model-calls",
+      "m",
+      model_body(support.model),
+    )
+  assert process.receive(seen, within: 0) == Ok(0)
+
+  // The probe does see a transaction that is open on another connection.
+  let observer = support.database()
+  assert storage.transaction(
+      db,
+      on_failure: fn(failure) { failure },
+      run: fn(tx) {
+        let assert Ok(_) = sql.count_open_transactions(tx)
+        Ok(open_transactions(observer))
+      },
+    )
+    == Ok(1)
+}

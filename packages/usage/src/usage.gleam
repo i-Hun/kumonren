@@ -14,6 +14,7 @@ import usage/mark_sent/handler as mark_sent_handler
 import usage/mark_sent/postgres as mark_sent_postgres
 import usage/ports
 import usage/read_budget/postgres as read_budget_postgres
+import usage/read_turn_cost/postgres as read_turn_cost_postgres
 import usage/release/handler as release_handler
 import usage/release/postgres as release_postgres
 import usage/reserve/handler as reserve_handler
@@ -51,6 +52,12 @@ pub type Store =
 
 pub type Budget {
   Budget(limit_micro: Int, reserved_micro: Int, settled_micro: Int)
+}
+
+/// What one turn cost. `held_micro` is the maximums of requests whose price is
+/// not known.
+pub type TurnCost {
+  TurnCost(settled_micro: Int, held_micro: Int)
 }
 
 /// A budget whose counters are not explained by its records.
@@ -193,6 +200,14 @@ pub fn budget(
 ) -> Result(Option(Budget), storage.Failure) {
   read_budget_postgres.budget(db, account, period)
   |> result.map(public_budget)
+}
+
+pub fn turn_cost(
+  db: pog.Connection,
+  turn_id turn_id: String,
+) -> Result(TurnCost, storage.Failure) {
+  read_turn_cost_postgres.turn_cost(db, turn_id)
+  |> result.map(fn(cost) { TurnCost(settled_micro: cost.0, held_micro: cost.1) })
 }
 
 fn public_budget(budget: Option(domain.Budget)) -> Option(Budget) {

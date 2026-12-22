@@ -34,6 +34,15 @@ services:
     environment:
       DATABASE_URL: postgres://kumoren:${POSTGRES_PASSWORD:?run up.sh}@postgres:5432/kumoren
       KUMOREN_TOKEN: ${KUMOREN_TOKEN:?run up.sh}
+      KUMOREN_ENGINE_TOKEN: ${KUMOREN_ENGINE_TOKEN:?run up.sh}
+      KUMOREN_TURN_KEY: ${KUMOREN_TURN_KEY:?run up.sh}
+      KUMOREN_MODEL: ${KUMOREN_MODEL:?run up.sh}
+      KUMOREN_PRICE_VERSION: ${KUMOREN_PRICE_VERSION:?run up.sh}
+      KUMOREN_INPUT_PRICE: ${KUMOREN_INPUT_PRICE:?run up.sh}
+      KUMOREN_OUTPUT_PRICE: ${KUMOREN_OUTPUT_PRICE:?run up.sh}
+      KUMOREN_MAX_OUTPUT_TOKENS: ${KUMOREN_MAX_OUTPUT_TOKENS:?run up.sh}
+      KUMOREN_BUDGET_MICRO: ${KUMOREN_BUDGET_MICRO:?run up.sh}
+      KUMOREN_TURN_LIMIT_MICRO: ${KUMOREN_TURN_LIMIT_MICRO:?run up.sh}
     ports:
       - "127.0.0.1:4000:4000"
     read_only: true

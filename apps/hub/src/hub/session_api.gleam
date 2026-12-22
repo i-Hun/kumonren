@@ -1,0 +1,129 @@
+//// Routes of the user: send a message and read a session.
+
+import gleam/dynamic/decode
+import gleam/http/request
+import gleam/json
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/result
+import hub/context.{type Context}
+import hub/reply
+import sessions
+import storage
+import usage
+import wisp.{type Request, type Response}
+
+pub fn accept_message(
+  request: Request,
+  context: Context,
+  session_id: String,
+) -> Response {
+  let request_key =
+    request.get_header(request, "idempotency-key") |> result.unwrap("")
+  use body <- wisp.require_json(request)
+  case decode.run(body, decode.at(["text"], decode.string)) {
+    Error(_) -> reply.problem("invalid_body", 422)
+    Ok(text) ->
+      case context.accept_message(session_id, request_key, text) {
+        Ok(sessions.Accepted(sequence:)) -> receipt(sequence, False)
+        Ok(sessions.Replayed(sequence:)) -> receipt(sequence, True)
+        Error(refusal) -> reply.refuse(refusal)
+      }
+  }
+}
+
+fn receipt(sequence: Int, replayed: Bool) -> Response {
+  reply.ok(
+    [#("sequence", json.int(sequence)), #("replayed", json.bool(replayed))],
+    202,
+  )
+}
+
+/// The private draft belongs to the owner of the session: the one local user.
+pub fn read_session(context: Context, session_id: String) -> Response {
+  case sessions.read_session(context.turns, session_id:) {
+    Error(refusal) -> reply.refuse(refusal)
+    Ok(entries) ->
+      case list.try_map(entries, with_cost(context, _)) {
+        Error(storage.Unavailable) -> reply.problem("try_again", 503)
+        Error(storage.Constraint(name:)) -> reply.defect("cost: " <> name)
+        Error(storage.Defect(detail:)) -> reply.defect("cost: " <> detail)
+        Ok(priced) -> session(session_id, priced)
+      }
+  }
+}
+
+type Priced {
+  Priced(entry: sessions.Entry, cost: usage.TurnCost)
+}
+
+fn with_cost(
+  context: Context,
+  entry: sessions.Entry,
+) -> Result(Priced, storage.Failure) {
+  case entry.turn {
+    None -> Ok(Priced(entry, usage.TurnCost(0, 0)))
+    Some(turn) ->
+      context.turn_cost(turn.turn_id) |> result.map(Priced(entry, _))
+  }
+}
+
+fn session(session_id: String, entries: List(Priced)) -> Response {
+  let total =
+    list.fold(entries, usage.TurnCost(0, 0), fn(total, priced) {
+      usage.TurnCost(
+        total.settled_micro + priced.cost.settled_micro,
+        total.held_micro + priced.cost.held_micro,
+      )
+    })
+  reply.ok(
+    [
+      #("session_id", json.string(session_id)),
+      #("messages", json.array(entries, message)),
+      #("cost", cost(total)),
+    ],
+    200,
+  )
+}
+
+fn message(priced: Priced) -> json.Json {
+  let Priced(entry, spent) = priced
+  json.object([
+    #("sequence", json.int(entry.sequence)),
+    #("text", json.string(entry.text)),
+    #(
+      "turn",
+      json.nullable(entry.turn, fn(turn) {
+        json.object([
+          #("turn_id", json.string(turn.turn_id)),
+          #("cost", cost(spent)),
+          ..state(turn.state)
+        ])
+      }),
+    ),
+  ])
+}
+
+/// `answer` is the JSON text that the hub checked, with its citations.
+fn state(state: sessions.State) -> List(#(String, json.Json)) {
+  case state {
+    sessions.Running -> [#("state", json.string("running"))]
+    sessions.Done(answer:, private_draft:) -> [
+      #("state", json.string("done")),
+      #("answer", json.string(answer)),
+      #("private_draft", json.string(private_draft)),
+    ]
+    sessions.Failed(code:) -> [
+      #("state", json.string("failed")),
+      #("code", json.string(code)),
+    ]
+  }
+}
+
+/// Microdollars. `held_micro` is counted at the maximum: the price is unknown.
+fn cost(spent: usage.TurnCost) -> json.Json {
+  json.object([
+    #("settled_micro", json.int(spent.settled_micro)),
+    #("held_micro", json.int(spent.held_micro)),
+  ])
+}

@@ -1,6 +1,10 @@
-# A Secret of the release namespace with two keys, made before the install:
+# A Secret of the release namespace with these keys, made before the install:
 #   DATABASE_URL    postgres://user:password@host:5432/database, PostgreSQL 18
-#   KUMOREN_TOKEN   random, at least 32 characters
+#   KUMOREN_TOKEN, KUMOREN_ENGINE_TOKEN, KUMOREN_TURN_KEY
+#     three different random values, at least 32 characters each
+#   KUMOREN_MODEL, KUMOREN_PRICE_VERSION   the one allowed model and its price
+#   KUMOREN_INPUT_PRICE, KUMOREN_OUTPUT_PRICE   microdollars per million tokens
+#   KUMOREN_MAX_OUTPUT_TOKENS, KUMOREN_BUDGET_MICRO, KUMOREN_TURN_LIMIT_MICRO
 # The chart never takes a secret as a value: Helm would keep it in its history.
 secret: kumoren
 

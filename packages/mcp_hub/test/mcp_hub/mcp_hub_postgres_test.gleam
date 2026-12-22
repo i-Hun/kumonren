@@ -249,7 +249,8 @@ pub fn a_document_never_changes_test() {
     == storage.Constraint("document_digest_matches_body")
 }
 
-pub fn equal_reads_at_once_are_audited_test() {
+/// A repeated request has no second effect: one event per turn and document.
+pub fn equal_reads_at_once_are_audited_once_test() {
   use store, db <- support.with_store
   let source = support.frozen("atlas-a.json")
   let document = support.fresh_name()
@@ -264,8 +265,7 @@ pub fn equal_reads_at_once_are_audited_test() {
     }
   })
   let assert Ok(events) = audit.events(db, turn)
-  assert list.length(events) == 20
-  assert list.all(events, fn(event) { event.event.kind == "tool.read" })
+  assert list.map(events, fn(event) { event.event.kind }) == ["tool.read"]
   let value = support.value_at(source, pointer)
   assert mcp_hub.verify_citations(store, turn_id: turn, citations: [
       citation(document, value),

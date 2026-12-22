@@ -11,11 +11,19 @@ gleam_http = ">= 4.5.0 and < 5.0.0"
 gleam_json = ">= 3.1.0 and < 4.0.0"
 gleam_otp = ">= 1.3.0 and < 2.0.0"
 gleam_stdlib = ">= 1.0.0 and < 2.0.0"
+gleam_time = ">= 1.0.0 and < 2.0.0"
+identity = { path = "../../packages/identity" }
+mcp_hub = { path = "../../packages/mcp_hub" }
+models = { path = "../../packages/models" }
 mist = ">= 6.0.3 and < 7.0.0"
 pog = ">= 4.1.0 and < 5.0.0"
 sessions = { path = "../../packages/sessions" }
 storage = { path = "../../packages/storage" }
+usage = { path = "../../packages/usage" }
 wisp = ">= 2.2.2 and < 3.0.0"
 
 [dev_dependencies]
+audit = { path = "../../packages/audit" }
 gleeunit = ">= 1.11.0 and < 2.0.0"
+simplifile = ">= 2.7.0 and < 3.0.0"
+squirrel = ">= 4.7.0 and < 5.0.0"
