@@ -22,6 +22,7 @@ Rules for coding agents. Read [docs/CODE.md](docs/CODE.md) before writing code.
 ## Always
 
 - Name things by what they do, never by milestone (`i2`, `v0_2`).
+- Add a port, table, setting or package only with the code that uses it, in the same pull request. An ADR marked "proposed" is not a task ([ADR-0047](docs/adr/0047-where-we-must-be-better.md)).
 - Extend the existing code. Never copy a slice into a new directory.
 - Test behaviour through a public function. For a guard or a race, break the code once, see the test fail, and say so in the pull request.
 - Take a maintained Hex package when it saves code. Name each new one and the reason in the pull request.
@@ -31,7 +32,7 @@ Rules for coding agents. Read [docs/CODE.md](docs/CODE.md) before writing code.
 
 ## Commands
 
-Run them inside the package you changed. Tests of `packages/audit`, `packages/models`, `packages/sessions` and `packages/usage` need `DATABASE_URL` and `scripts/migrate.sh`.
+Run them inside the package you changed. Tests of `packages/approvals`, `packages/audit`, `packages/models`, `packages/sessions` and `packages/usage` need `DATABASE_URL` and `scripts/migrate.sh`.
 
 ```sh
 gleam format src test

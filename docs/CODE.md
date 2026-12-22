@@ -16,6 +16,7 @@ packages/ffi/        bridges to packages without types
 packages/mcp_hub/    documents, the read tool, the check of citations
 packages/usage/      budgets, reservations and the charge journal
 packages/models/     one paid model request: reserve, send, settle
+packages/approvals/  one yes of a person permits one action
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
 deploy/helm/         the chart for Kubernetes
@@ -23,7 +24,7 @@ deploy/kind/         the chart in a throwaway cluster
 scripts/             migrations and code checks
 ```
 
-Later modules get their own package when their first slice is written: `approvals`, `skill_hub`, `tasks`, `memory`. No empty packages in advance.
+Later modules get their own package when their first slice is written: `skill_hub`, `tasks`, `memory`. No empty packages in advance.
 
 ## A module
 

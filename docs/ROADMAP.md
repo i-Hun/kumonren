@@ -1,6 +1,6 @@
 # Roadmap
 
-A stage ends when its acceptance runs in CI or was shown to the owner. Only the current stage is described in detail.
+A stage ends when its acceptance runs in CI or was shown to the owner. Only the current stage is described in detail. A stage closes with a clean-up of unused decisions; where we must be ahead of others and how it is tested is in [ADR-0047](adr/0047-where-we-must-be-better.md).
 
 ## 1. Skeleton (current)
 
