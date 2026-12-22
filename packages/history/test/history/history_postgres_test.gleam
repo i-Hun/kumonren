@@ -173,15 +173,8 @@ pub fn the_copy_shrinks_and_the_history_stays_test() {
     )
   }
   let assert Ok(before) = history.read_history(store, turn_id:)
-  let assert Ok(Summarize(through:, source:, ..)) = prepare(store)
-  assert source != []
-  assert history.record_event(
-      store,
-      turn_id:,
-      request_key: "summary",
-      event: Compacted(Summarized(through, "read four times")),
-    )
-    == Ok(Added(12))
+  // One summary at a time: each round pays for what fits into its request.
+  let _ = summarize_rounds(store, turn_id, prepare, 1)
   let restored = history.postgres(db)
   let assert Ok(Ready(messages: [User("task"), User(summary), ..rest], tokens:)) =
     prepare(restored)
@@ -199,6 +192,33 @@ pub fn the_copy_shrinks_and_the_history_stays_test() {
     == Ok(history.Part(content:, next: None, total_bytes: 600))
   let assert Ok(after) = history.read_history(restored, turn_id:)
   assert list.take(after, 11) == before
+}
+
+/// Plans, records the summary the planner asked for, and plans again: the
+/// copy shrinks by one summary round each time.
+fn summarize_rounds(
+  store: HistoryStore,
+  turn_id: String,
+  prepare: fn(HistoryStore) -> Result(history.Context, history.Refusal),
+  round: Int,
+) -> #(List(history.Message), Int) {
+  assert round < 10
+  case prepare(store) {
+    Ok(Ready(messages:, tokens:)) -> #(messages, tokens)
+    Ok(Summarize(through:, source:, ..)) -> {
+      assert source != []
+      let assert Ok(Added(_)) =
+        history.record_event(
+          store,
+          turn_id:,
+          request_key: "summary-" <> int.to_string(round),
+          event: Compacted(Summarized(through, "read four times")),
+        )
+      summarize_rounds(store, turn_id, prepare, round + 1)
+    }
+    Ok(history.TooLarge(..)) -> panic as "too large"
+    Error(_) -> panic as "refused"
+  }
 }
 
 pub fn a_turn_does_not_see_another_test() {

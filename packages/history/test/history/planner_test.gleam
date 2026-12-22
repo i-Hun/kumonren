@@ -2,9 +2,10 @@ import gleam/int
 import gleam/list
 import gleam/string
 import history/domain.{
-  Compacted, ModelReply, Recorded, Said, Summarized, ToolCall, ToolResult, User,
+  type Message, Compacted, ModelReply, Recorded, Said, Summarized, System,
+  ToolCall, ToolResult, User,
 }
-import history/planner.{Fits, Limits, Summarize, TooLarge}
+import history/planner.{type Limits, Fits, Limits, Summarize, TooLarge}
 import history/support.{numbered, reply}
 import history/working_copy
 import qcheck
@@ -24,12 +25,13 @@ pub fn a_short_history_fits_test() {
 }
 
 pub fn the_oldest_steps_are_summarised_and_the_last_ones_kept_test() {
-  // One step is 26 + 309 = 335 bytes of texts plus the room around two
-  // messages, so of ten steps the summary request pays for two.
+  // A step takes 148 + 363 = 511 tokens; the request for the summary leaves
+  // 1125 - 511 = 614 tokens for its source after the instruction, so of ten
+  // steps it pays for two.
   let events = numbered(steps(10, 300))
   let assert Summarize(through:, source:, summary_tokens:, summary_bytes:) =
     planner.plan(events, Limits(1200, 1000))
-  assert through == 7
+  assert through == 5
   assert summary_bytes == 150
   assert summary_tokens == 37
   // The task stays as it is, so it is not a part of the source.
@@ -59,7 +61,7 @@ pub fn what_cannot_shrink_is_too_large_test() {
       numbered([Said(User(string.repeat("x", 3000)))]),
       Limits(500, 1000),
     )
-    == TooLarge(tokens: 3008, limit: 500)
+    == TooLarge(tokens: 3044, limit: 500)
   // The last step alone is over the limit, a summary of the first cannot help.
   let events = numbered(list.append(steps(1, 30), list.drop(steps(1, 3000), 1)))
   let assert TooLarge(limit: 500, ..) = planner.plan(events, Limits(500, 5000))
@@ -173,9 +175,149 @@ fn line_tokens(lines: List(working_copy.Line)) -> Int {
 
 /// A token holds at least one byte: numbers, hex and base64 take more tokens
 /// per byte than English, so every byte of the text is charged as a token.
+/// The serialized JSON message is counted whole, with the role, the call
+/// skeleton and the escapes of the content; `message_room` covers the chat
+/// template and the request envelope.
 pub fn the_estimate_charges_every_byte_test() {
-  assert planner.estimate(User(string.repeat("7,", 400))) == 808
-  assert planner.estimate(User("task")) == 12
+  assert planner.estimate(User(string.repeat("7,", 400))) == 844
+  assert planner.estimate(User("task")) == 48
   assert planner.estimate(ModelReply("", [ToolCall("c", "atlas.read", "{}")]))
-    == 1 + 10 + 2 + 8
+    == 143
+}
+
+/// The old estimate charged eight bytes around the texts of a tool call and
+/// its result: the skeleton of the call, its id, type and function took more
+/// tokens than the texts themselves.
+pub fn a_tool_call_is_charged_with_its_whole_json_test() {
+  let reply = ModelReply("", [ToolCall("c", "atlas.read", "{}")])
+  // `{"role":"assistant","content":"","tool_calls":[{"id":"c","type":
+  // "function","function":{"name":"atlas_read","arguments":"{}"}}]}` is 127
+  // bytes; a token holds at least one byte, so the message takes at most 127.
+  assert planner.estimate(reply) == 127 + 16
+  assert planner.estimate(ToolResult("c", "")) == 47 + 16
+}
+
+/// A summary is sized by the room the copy has left, not by a fixed share of
+/// the limit: with the opening and the kept tail taking most of the limit, a
+/// smaller summary still helps, and refusing it would be wrong.
+pub fn a_summary_is_sized_by_the_room_left_in_the_copy_test() {
+  let opening = Said(User(string.repeat("x", 4000)))
+  let step = [reply(["a"]), Said(ToolResult("a", string.repeat("y", 3000)))]
+  let events = numbered([opening, ..list.flatten(list.repeat(step, 2))])
+  // Opening 4044, each step 148 + 3063 = 3211, limit 8000. After a summary
+  // through the first step the copy keeps 3211 and has 8000 - 4044 - 74 -
+  // 3211 = 671 bytes for the summary text, less than the share of 1000.
+  let assert Summarize(through:, summary_bytes:, summary_tokens:, ..) =
+    planner.plan(events, Limits(8000, 10_000))
+  assert through == 3
+  assert summary_bytes == 671
+  assert summary_tokens == 671 / 4
+  // The reserved text is what the caller may store, and then the copy fits.
+  let next =
+    list.append(events, [
+      Recorded(
+        6,
+        Compacted(Summarized(through, string.repeat("x", summary_bytes))),
+      ),
+    ])
+  let assert Fits(tokens:, ..) = planner.plan(next, Limits(8000, 10_000))
+  assert tokens <= 8000
+}
+
+/// A call and its result stay together in every copy the planner leads to.
+pub fn compaction_never_breaks_a_call_from_its_result_test() {
+  use #(events, limit, result_bytes) <- qcheck.given(qcheck.tuple3(
+    support.histories(),
+    qcheck.bounded_int(8, 3000),
+    qcheck.bounded_int(1, 1500),
+  ))
+  pairs_kept(events, Limits(limit, result_bytes), 30)
+}
+
+fn pairs_kept(events: List(domain.Recorded), limits: Limits, left: Int) -> Nil {
+  assert left > 0
+  let copy = working_copy.project(events, limits.result_bytes)
+  assert pairs_whole(working_copy.messages(copy), [])
+  case planner.plan(events, limits) {
+    Summarize(through:, source:, summary_bytes: _, ..) -> {
+      assert source != []
+      let event = Compacted(Summarized(through, "s"))
+      assert support.decision(events, event) == domain.Write
+      let next =
+        list.append(events, [
+          Recorded(list.length(events) + 1, event),
+        ])
+      pairs_kept(next, limits, left - 1)
+    }
+    Fits(..) | TooLarge(..) -> Nil
+  }
+}
+
+/// Every reply's calls are answered before the next reply, and no result
+/// answers an unknown call. A call still waiting at the end is fine.
+fn pairs_whole(messages: List(Message), open: List(String)) -> Bool {
+  case messages {
+    [] -> True
+    [message, ..rest] ->
+      case message {
+        System(_) | User(_) -> pairs_whole(rest, open)
+        ToolResult(call_id:, ..) ->
+          case list.contains(open, call_id) {
+            True ->
+              pairs_whole(rest, list.filter(open, fn(id) { id != call_id }))
+            False -> False
+          }
+        ModelReply(tool_calls:, ..) ->
+          case open {
+            [] -> pairs_whole(rest, list.map(tool_calls, fn(call) { call.id }))
+            _ -> False
+          }
+      }
+  }
+}
+
+/// A crash leaves any prefix of the history, and the planner still keeps the
+/// budget: the request fits, the reserve agrees with its text, and the plan
+/// is either within the limit or says why no summary can help.
+pub fn a_crash_anywhere_leaves_a_state_the_planner_handles_test() {
+  use #(events, upto, limit, result_bytes) <- qcheck.given(qcheck.tuple4(
+    support.histories(),
+    qcheck.bounded_int(0, 100),
+    qcheck.bounded_int(8, 3000),
+    qcheck.bounded_int(1, 1500),
+  ))
+  let left = list.length(events) * upto / 100
+  let prefix = list.take(events, left)
+  let limits = Limits(limit, result_bytes)
+  let copy = working_copy.project(prefix, result_bytes)
+  assert pairs_whole(working_copy.messages(copy), [])
+  case planner.plan(prefix, limits) {
+    Fits(tokens:, ..) -> {
+      assert tokens <= limit
+    }
+    TooLarge(tokens:, limit: reported) -> {
+      assert reported == limit
+      assert tokens > limit
+    }
+    Summarize(through:, source:, summary_tokens:, summary_bytes:) -> {
+      assert list.contains(domain.safe_cuts(prefix), through)
+      assert source != []
+      let source_tokens =
+        list.fold(source, 0, fn(total, message) {
+          total + planner.estimate(message)
+        })
+      assert source_tokens + planner.instruction_tokens(limit) + summary_tokens
+        <= limit
+      assert summary_tokens == summary_bytes / 4
+      assert summary_bytes >= 4
+      assert summary_bytes <= int.min(limit / 8, 500_000)
+      // The reserve is the room the stored summary takes: the prefix and the
+      // text of the reserved size stay within the reservation.
+      let prefix_room = planner.estimate(User(working_copy.summary_prefix))
+      assert planner.estimate(User(
+          working_copy.summary_prefix <> string.repeat("x", summary_bytes),
+        ))
+        <= prefix_room + summary_bytes
+    }
+  }
 }

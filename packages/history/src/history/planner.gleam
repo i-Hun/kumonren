@@ -1,11 +1,17 @@
 //// Decides whether the working copy fits the model and what to summarise when
 //// it does not. Pure: it neither calls a model nor stores anything.
 
+import gleam/bit_array
 import gleam/bool
 import gleam/int
+import gleam/json.{type Json}
 import gleam/list
 import gleam/result
-import history/domain.{type Message, type Recorded, User}
+import gleam/string
+import history/domain.{
+  type Message, type Recorded, type ToolCall, ModelReply, System, ToolResult,
+  User,
+}
 import history/working_copy.{type Line}
 
 pub type Limits {
@@ -43,6 +49,9 @@ const summary_bytes_limit = 500_000
 /// many tokens when its text may take `summary_bytes` bytes.
 const summary_bytes_per_token = 4
 
+/// A summary of this many bytes is one token: less cannot hold a summary.
+const summary_floor_bytes = 4
+
 /// Room for the instruction that asks for the summary: it is not a part of the
 /// history, and the request has to fit the same limit. A sixteenth of the
 /// limit, and no more than the instruction itself takes.
@@ -52,7 +61,11 @@ const instruction_limit = 256
 
 const verbatim_limit = 20_000
 
-const message_room = 8
+/// Room around one serialized message: the chat template markers and the
+/// envelope of the request (`model`, `max_tokens`, the separators). The bytes
+/// of the message JSON are charged separately, so a token, which holds at
+/// least one byte, stays within the estimate.
+const message_room = 16
 
 /// Room kept in the request for the instruction that asks for the summary.
 pub fn instruction_tokens(limit: Int) -> Int {
@@ -67,6 +80,21 @@ pub fn check(limits: Limits) -> Result(Nil, domain.Invalid) {
   }
 }
 
+type Offer {
+  /// The tail that stays after the summary and the part that is summarised.
+  Offer(
+    through: Int,
+    kept: Int,
+    source: Int,
+    /// Bytes a summary may take so that the working copy fits the limit.
+    room: Int,
+    /// Bytes a summary may take so that the request for it fits the limit.
+    request: Int,
+    /// The share of the limit the summary may take at most.
+    share: Int,
+  )
+}
+
 pub fn plan(events: List(Recorded), limits: Limits) -> Plan {
   let limit = limits.input_tokens
   let copy = working_copy.project(events, limits.result_bytes)
@@ -74,51 +102,83 @@ pub fn plan(events: List(Recorded), limits: Limits) -> Plan {
   use <- bool.lazy_guard(total <= limit, fn() {
     Fits(working_copy.messages(copy), total)
   })
-  let summary_bytes = int.min(limit / summary_share, summary_bytes_limit)
-  let summary_tokens = summary_bytes / summary_bytes_per_token
+  let opening = tokens(copy.opening)
   // The summary message is the prefix, the text of the reserved size and the
-  // room around the message. Nothing smaller can hold a summary.
-  let summary_room = estimate(User(working_copy.summary_prefix)) + summary_bytes
-  let fixed = tokens(copy.opening) + summary_room
+  // room around the message.
+  let prefix = estimate(User(working_copy.summary_prefix))
+  let share = int.min(limit / summary_share, summary_bytes_limit)
+  let instruction = instruction_tokens(limit)
   let cuts = domain.safe_cuts(events)
+  // The smallest context a summary could lead to: the opening, a minimal
+  // summary and the tail after the last safe cut.
   let smallest =
     list.last(cuts)
-    |> result.map(fn(cut) { fixed + tokens(after(copy.rest, cut)) })
+    |> result.map(fn(cut) {
+      opening + prefix + summary_floor_bytes + tokens(after(copy.rest, cut))
+    })
     |> result.unwrap(total)
   // Checked first: a summary that cannot help must not be paid for.
   use <- bool.guard(smallest > limit, TooLarge(smallest, limit))
-  // The request for the summary has the same limit: its source, the
-  // instruction and the room for the summary text itself.
-  let budget = limit - summary_tokens - instruction_tokens(limit)
-  let affordable =
-    list.filter(cuts, fn(cut) { tokens(up_to(copy.rest, cut)) <= budget })
-  let verbatim = int.min(limit / 4, verbatim_limit)
-  let chosen = case
-    list.find(affordable, fn(cut) {
+  let offers =
+    list.map(cuts, fn(cut) {
       let kept = tokens(after(copy.rest, cut))
-      kept <= verbatim && fixed + kept <= limit
+      let source = tokens(up_to(copy.rest, cut))
+      Offer(
+        through: cut,
+        kept:,
+        source:,
+        room: limit - opening - prefix - kept,
+        request: { limit - instruction - source } * summary_bytes_per_token,
+        share:,
+      )
+    })
+  let verbatim = int.min(limit / 4, verbatim_limit)
+  // Prefer the earliest cut that leaves the tail short enough to stay as it
+  // is and lets the summary fit both the request and the copy.
+  let chosen = case
+    list.find(offers, fn(offer) {
+      offer.kept <= verbatim && fits(offer) >= summary_floor_bytes
     })
   {
-    Ok(through) -> Ok(through)
+    Ok(offer) -> Ok(#(offer.through, fits(offer)))
     Error(Nil) ->
-      // A step towards what fits: the summary of the reserved size must be
-      // smaller than what it replaces, so every such round shrinks the copy
-      // and moves the edge forward. What does not fit into one request is
-      // summarised in the next round.
-      list.filter(affordable, fn(cut) {
-        tokens(up_to(copy.rest, cut)) > summary_room
+      // A step towards what fits: the summary must be smaller than what it
+      // replaces, so every such round shrinks the copy and moves the edge
+      // forward. What does not fit into one request is summarised in the next
+      // round. The room for the copy is used when there is any, so the round
+      // may end with a copy that fits.
+      list.filter(offers, fn(offer) {
+        let bytes = step(offer)
+        offer.request >= summary_floor_bytes
+        && bytes >= summary_floor_bytes
+        && offer.source > prefix + bytes
       })
       |> list.last
+      |> result.map(fn(offer) { #(offer.through, step(offer)) })
   }
   case chosen {
-    Ok(through) ->
+    Ok(#(through, summary_bytes)) ->
       Summarize(
         through:,
         source: list.map(up_to(copy.rest, through), fn(line) { line.message }),
-        summary_tokens:,
+        summary_tokens: summary_bytes / summary_bytes_per_token,
         summary_bytes:,
       )
     Error(Nil) -> TooLarge(total, limit)
+  }
+}
+
+/// The summary the copy has room for, within the share.
+fn fits(offer: Offer) -> Int {
+  int.min(offer.share, int.min(offer.room, offer.request))
+}
+
+/// A summary for a step that may still leave the copy over the limit: the
+/// largest the request and the share allow, or less when the copy has room.
+fn step(offer: Offer) -> Int {
+  case offer.room >= summary_floor_bytes {
+    True -> int.min(offer.share, int.min(offer.room, offer.request))
+    False -> int.min(offer.share, offer.request)
   }
 }
 
@@ -135,9 +195,51 @@ fn tokens(lines: List(Line)) -> Int {
 }
 
 /// The most tokens a message can take. Every token holds at least one byte,
-/// so the bytes of the texts are the bound; the constant covers the role and
-/// the separators that the chat template adds. The same rule as
-/// `models.maximum_micro`.
+/// so the serialized JSON message is the bound; the room covers the chat
+/// template and the request envelope. The same shape as
+/// `models.complete.openai.message_json`.
 pub fn estimate(message: Message) -> Int {
-  domain.message_bytes(message) + message_room
+  let encoded = json.to_string(message_json(message))
+  bit_array.byte_size(bit_array.from_string(encoded)) + message_room
+}
+
+fn message_json(message: Message) -> Json {
+  case message {
+    System(text) ->
+      json.object([
+        #("role", json.string("system")),
+        #("content", json.string(text)),
+      ])
+    User(text) ->
+      json.object([
+        #("role", json.string("user")),
+        #("content", json.string(text)),
+      ])
+    ModelReply(text:, tool_calls:) ->
+      json.object([
+        #("role", json.string("assistant")),
+        #("content", json.string(text)),
+        #("tool_calls", json.array(tool_calls, call_json)),
+      ])
+    ToolResult(call_id:, content:) ->
+      json.object([
+        #("role", json.string("tool")),
+        #("tool_call_id", json.string(call_id)),
+        #("content", json.string(content)),
+      ])
+  }
+}
+
+fn call_json(call: ToolCall) -> Json {
+  json.object([
+    #("id", json.string(call.id)),
+    #("type", json.string("function")),
+    #(
+      "function",
+      json.object([
+        #("name", json.string(string.replace(call.name, ".", "_"))),
+        #("arguments", json.string(call.arguments)),
+      ]),
+    ),
+  ])
 }
