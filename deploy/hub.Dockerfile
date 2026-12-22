@@ -1,6 +1,7 @@
 # Hub image. Build from the repository root: docker build -f deploy/hub.Dockerfile .
 # Elixir is needed only to build packages written in it.
 FROM elixir:1.20.5-otp-29-alpine@sha256:abe52639bd088d302f8ee0ffdea81cc4d4e9323394292f286f031bb42d37ddaa AS build
+RUN mix local.hex 2.8.0 --force
 ARG GLEAM_VERSION=1.19.2
 RUN set -eu; \
     arch="$(uname -m)"; \
