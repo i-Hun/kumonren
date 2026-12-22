@@ -11,9 +11,15 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/component: hub
 {{- end }}
 
-{{- /* No process of ours talks to the Kubernetes API or runs as root. */ -}}
+{{- define "kumoren.launcher" -}}
+app.kubernetes.io/name: kumoren
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/component: launcher
+{{- end }}
+
+{{- /* No process of ours runs as root. Whether a pod gets a token of the
+Kubernetes API is said next to this include: only the launcher needs one. */ -}}
 {{- define "kumoren.pod" -}}
-automountServiceAccountToken: false
 enableServiceLinks: false
 securityContext:
   runAsNonRoot: true

@@ -1,22 +1,99 @@
-#!/bin/sh
-# The check of deploy/smoke.sh against the hub in kind.
-set -eu
+#!/bin/bash
+# The check of deploy/smoke.sh against the hub in kind, then the checks of
+# deploy/sandbox-smoke.sh for the Kubernetes driver. Needs jq.
+set -euo pipefail
 cd "$(dirname "$0")"
 kube() { kubectl --context kind-kumoren --namespace kumoren "$@"; }
-KUMOREN_TOKEN="$(kube get secret kumoren -o 'go-template={{.data.KUMOREN_TOKEN | base64decode}}')"
-KUMOREN_URL=http://127.0.0.1:4001
-export KUMOREN_TOKEN KUMOREN_URL
-# Right after an upgrade the tunnel may lead to the old pod, so try a new one.
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-  kube port-forward service/kumoren-hub 4001:4000 >/dev/null 2>&1 &
-  tunnel=$!
-  trap 'kill "$tunnel" 2>/dev/null || true' EXIT
-  sleep 2
-  if curl -fsS -m 5 -o /dev/null "$KUMOREN_URL/healthz"; then
-    ../smoke.sh
-    exit
-  fi
-  kill "$tunnel" 2>/dev/null || true
+secret() { kube get secret kumoren -o "go-template={{.data.$1 | base64decode}}"; }
+tunnels=()
+leave() {
+  kube delete pod smoke-control --ignore-not-found --wait=false >/dev/null || true
+  kill "${tunnels[@]}" 2>/dev/null || true
+}
+trap leave EXIT
+# Right after an upgrade a tunnel may lead to the old pod, so try a new one.
+tunnel() { # SERVICE LOCAL_PORT PORT PATH
+  for _ in {1..10}; do
+    kube port-forward "service/$1" "$2:$3" >/dev/null 2>&1 &
+    tunnels+=("$!")
+    sleep 2
+    if curl -fsS -m 10 -o /dev/null "http://127.0.0.1:$2$4"; then return; fi
+    kill "${tunnels[-1]}" 2>/dev/null || true
+  done
+  echo "$1 does not answer" >&2
+  exit 1
+}
+
+tunnel kumoren-hub 4001 4000 /healthz
+KUMOREN_TOKEN="$(secret KUMOREN_TOKEN)" KUMOREN_URL=http://127.0.0.1:4001 ../smoke.sh
+
+tunnel kumoren-launcher 4101 4100 /readyz
+LAUNCHER_URL=http://127.0.0.1:4101
+LAUNCHER_TOKEN="$(secret LAUNCHER_TOKEN)"
+hub="http://$(kube get service kumoren-hub -o 'jsonpath={.spec.clusterIP}'):4000/healthz"
+named="http://kumoren-hub.kumoren.svc.cluster.local:4000/healthz"
+cluster="https://$(kube get service kubernetes --namespace default -o 'jsonpath={.spec.clusterIP}')/version"
+node="https://$(kube get nodes -o 'jsonpath={.items[0].status.addresses[?(@.type=="InternalIP")].address}'):10250/healthz"
+FORBIDDEN="$hub $named $cluster $node http://169.254.169.254/ https://1.1.1.1/ https://example.com/"
+
+# A closed way proves nothing if nobody can go it. So a pod like a sandbox, but
+# without its label, must reach the addresses inside the cluster first.
+image="$(kube get deployment kumoren-launcher \
+  -o 'jsonpath={.spec.template.spec.containers[0].env[?(@.name=="SANDBOX_IMAGE")].value}')"
+kube delete pod smoke-control --ignore-not-found >/dev/null
+kube apply -f - >/dev/null <<END
+apiVersion: v1
+kind: Pod
+metadata:
+  name: smoke-control
+spec:
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 1
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: control
+      image: $image
+      command: [sleep, infinity]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL]}
+END
+kube wait --for=condition=Ready pod/smoke-control --timeout 60s >/dev/null
+for address in "$hub" "$named" "$cluster" "$node"; do
+  kube exec smoke-control -- curl -ksS -m 10 -o /dev/null "$address" ||
+    { echo "a pod that is no sandbox cannot reach $address" >&2; exit 1; }
+  echo "ok: another pod reaches $address"
 done
-echo "the hub does not answer" >&2
-exit 1
+kube delete pod smoke-control >/dev/null
+
+crash() {
+  # The connection may end together with the process.
+  kube exec "sandbox-$1" -- bash -c 'kill -TERM 1' >/dev/null 2>&1 || true
+  kube wait --for=jsonpath='{.status.phase}'=Succeeded "pod/sandbox-$1" --timeout 30s >/dev/null
+}
+may() { # WANTED VERB RESOURCE [OPTION...]: the rights of the launcher
+  local wanted="$1" answer
+  shift
+  # The status is an error when the answer is no.
+  answer="$(kube auth can-i "$@" --as=system:serviceaccount:kumoren:kumoren-launcher 2>/dev/null || true)"
+  expect "may the launcher $*" "$wanted" "${answer%% *}"
+}
+extra() {
+  refused "no token of Kubernetes" 'test -e /var/run/secrets/kubernetes.io/serviceaccount'
+  may yes create pods
+  may no get secrets
+  may no list pods
+  may no create deployments
+  may no get pods --namespace default
+}
+. ../sandbox-smoke.sh
+
+expect "remove the disk" ' 204' "$(api DELETE "$one")"
+claim() { kube get pvc "sandbox-$one" --ignore-not-found -o name; }
+for _ in {1..30}; do [ -z "$(claim)" ] && break; sleep 1; done
+expect "no claim is left" '' "$(claim)"
+echo "kind smoke: ok"

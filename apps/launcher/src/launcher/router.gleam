@@ -61,7 +61,7 @@ fn require_token(
   next()
 }
 
-/// Ready means that OpenShell answers, for any name.
+/// Ready means that whoever runs the sandboxes answers, for any name.
 fn ready(context: Context) -> Response {
   case context.state("ready") {
     Ok(_) -> wisp.ok()

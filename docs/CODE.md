@@ -11,7 +11,7 @@ packages/sessions/   sessions, their messages and turns
 packages/audit/      append-only events of a turn
 packages/agent_loop/ the agent loop: asks the model, reads reports, checks the answer
 packages/identity/   the short-lived token of a turn
-packages/sandbox/    sandboxes through OpenShell
+packages/sandbox/    sandboxes through OpenShell or as Kubernetes pods
 packages/ffi/        bridges to packages without types
 packages/mcp_hub/    documents, the read tool, the check of citations
 packages/usage/      budgets, reservations and the charge journal
