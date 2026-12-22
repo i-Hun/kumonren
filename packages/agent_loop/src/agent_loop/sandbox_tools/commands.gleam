@@ -117,14 +117,25 @@ fn with_arguments(script: String, arguments: List(String)) -> String {
 }
 
 /// Inside single quotes bash reads everything as text but the quote itself.
+/// The quote is escaped code point by code point: `string.replace` works on
+/// graphemes and leaves a quote that a combining mark or a joiner follows.
 fn quote(text: String) -> String {
-  "'" <> string.replace(text, "'", "'\\''") <> "'"
+  let escaped =
+    string.to_utf_codepoints(text)
+    |> list.map(fn(point) {
+      case string.utf_codepoint_to_int(point) {
+        // The code point of the single quote.
+        39 -> "'\\''"
+        _ -> string.from_utf_codepoints([point])
+      }
+    })
+  "'" <> string.concat(escaped) <> "'"
 }
 
 /// Programs take `-` for standard input even after `--`.
 fn file(path: String) -> String {
-  case string.starts_with(path, "-") {
-    True -> "./" <> path
-    False -> path
+  case <<path:utf8>> {
+    <<"-":utf8, _:bytes>> -> "./" <> path
+    _ -> path
   }
 }

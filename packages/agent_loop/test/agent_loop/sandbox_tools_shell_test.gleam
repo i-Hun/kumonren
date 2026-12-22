@@ -14,7 +14,8 @@ import shellout
 const hostile = [
   "plain.txt", "two words.txt", "it's \"quoted\".txt", "$(touch pwned).txt",
   "`touch pwned`.txt", "; touch pwned #.txt", "-n", "--help", "-",
-  "a\\b*?[x].txt", "new\nline.txt", "папка/файл.txt", "-dir/-file",
+  "'\u{0301};touch pwned;'\u{0301}", "'\u{200D};touch pwned;'\u{200D}",
+  "-\u{0301}", "a\\b*?[x].txt", "new\nline.txt", "папка/файл.txt", "-dir/-file",
 ]
 
 /// Runs the test in a new directory and removes it.
@@ -118,7 +119,8 @@ pub fn hostile_names_are_only_names_test() {
 
 pub fn hostile_text_is_only_text_test() {
   use directory <- in_directory
-  let old = "'\"$(touch pwned)`touch pwned`\\n%s\n--x"
+  let old =
+    "'\"$(touch pwned)`touch pwned`\\n%s\n--x '\u{0301};touch pwned;'\u{200D}"
   let new = "&\\1 '$HOME' \\\\ %d\n\n"
   let assert Returned(_, _) = write(directory, "f", "a " <> old <> " z")
   let assert Returned(_, _) = edit(directory, "f", old, new)
