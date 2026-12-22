@@ -18,6 +18,7 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
         app.kubernetes.io/component: migrate
     spec:
+      automountServiceAccountToken: false
       {{- include "kumoren.pod" . | nindent 6 }}
       restartPolicy: Never
       containers:

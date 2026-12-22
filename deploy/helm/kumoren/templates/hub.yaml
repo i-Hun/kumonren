@@ -15,6 +15,7 @@ spec:
       labels:
         {{- include "kumoren.hub" . | nindent 8 }}
     spec:
+      automountServiceAccountToken: false
       {{- include "kumoren.pod" . | nindent 6 }}
       containers:
         - name: hub

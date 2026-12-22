@@ -7,13 +7,18 @@
 #   KUMOREN_MODEL_URL   OpenAI-compatible base URL, such as https://gateway/v1
 #   KUMOREN_MODEL_KEY, KUMOREN_MODEL_TIMEOUT_SECONDS   its key; at most 600
 #   KUMOREN_MAX_OUTPUT_TOKENS, KUMOREN_BUDGET_MICRO, KUMOREN_TURN_LIMIT_MICRO
+#   LAUNCHER_TOKEN   only with launcher.enabled: one more such random value
 # The chart never takes a secret as a value: Helm would keep it in its history.
 secret: kumoren
 
-# Built by deploy/app.Dockerfile and deploy/migrate.Dockerfile of the same commit.
+# Built by deploy/app.Dockerfile, deploy/migrate.Dockerfile and
+# deploy/sandbox.Dockerfile of the same commit.
 images:
   hub: kumoren-hub:dev
   migrate: kumoren-migrate:dev
+  launcher: kumoren-launcher:dev
+  # Nodes pull it without pullSecrets.
+  sandbox: kumoren-sandbox:dev
   pullPolicy: IfNotPresent
   # Names of Secrets with registry passwords.
   pullSecrets: []
@@ -23,3 +28,19 @@ hub:
   resources:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {memory: 512Mi}
+
+# Starts a pod with a disk for every agent. Off, because nothing calls it yet and
+# because its Role gives rights over pods that not every installer may give.
+# Sandboxes are closed by a NetworkPolicy, so the network plugin must enforce it.
+launcher:
+  enabled: false
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+  # Limits of one sandbox. The limit of processes is podPidsLimit of the kubelet.
+  sandbox:
+    memoryMb: 1024
+    cpus: 1
+    diskGb: 2
+    # Empty: the default class of the cluster.
+    storageClass: ""

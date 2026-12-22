@@ -9,10 +9,13 @@ secret() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
 kube() { kubectl --context kind-kumoren --namespace kumoren "$@"; }
 
 kind get clusters 2>/dev/null | grep -qx kumoren ||
-  kind create cluster --name kumoren --image "$node" --wait 120s
-docker build -f deploy/app.Dockerfile --build-arg APP=hub -t "kumoren-hub:$tag" .
+  kind create cluster --name kumoren --image "$node" --config deploy/kind/cluster.yaml --wait 120s
+for app in hub launcher; do
+  docker build -f deploy/app.Dockerfile --build-arg "APP=$app" -t "kumoren-$app:$tag" .
+done
 docker build -f deploy/migrate.Dockerfile -t "kumoren-migrate:$tag" .
-for part in hub migrate; do
+docker build -f deploy/sandbox.Dockerfile -t "kumoren-sandbox:$tag" .
+for part in hub launcher migrate sandbox; do
   kind load docker-image --name kumoren "kumoren-$part:$tag"
 done
 
@@ -42,6 +45,7 @@ stringData:
   KUMOREN_TOKEN: $(secret)
   KUMOREN_ENGINE_TOKEN: $(secret)
   KUMOREN_TURN_KEY: $(secret)
+  LAUNCHER_TOKEN: $(secret)
   # Synthetic values: no provider answers at this address.
   KUMOREN_MODEL_URL: "http://provider.invalid/v1"
   KUMOREN_MODEL_KEY: $(secret)
@@ -59,5 +63,7 @@ kube apply -f deploy/kind/postgres.yaml
 kube rollout status deployment/postgres --timeout 180s
 helm upgrade --install kumoren deploy/helm/kumoren \
   --kube-context kind-kumoren --namespace kumoren --wait --timeout 2m \
-  --set "images.hub=kumoren-hub:$tag" --set "images.migrate=kumoren-migrate:$tag"
+  --set "images.hub=kumoren-hub:$tag" --set "images.migrate=kumoren-migrate:$tag" \
+  --set launcher.enabled=true --set "images.launcher=kumoren-launcher:$tag" \
+  --set "images.sandbox=kumoren-sandbox:$tag"
 echo "Kumoren runs in kind. Check it: deploy/kind/smoke.sh. Remove it: kind delete cluster --name kumoren"

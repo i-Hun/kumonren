@@ -1,4 +1,4 @@
-//// Rules of a sandbox. Pure: no OpenShell, network or clock.
+//// Rules of a sandbox. Pure: no driver, network or clock.
 
 import gleam/bool
 import gleam/int

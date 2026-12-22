@@ -1,8 +1,12 @@
 //// Public entry of the sandbox module. Other packages import only this file.
 
 import ffi
+import gleam/option.{type Option}
 import gleam/result
 import sandbox/domain
+import sandbox/kubernetes/api
+import sandbox/kubernetes/driver as kubernetes_driver
+import sandbox/kubernetes/manifest
 import sandbox/openshell/driver as openshell_driver
 import sandbox/ports
 import sandbox/remove_sandbox/handler as remove_sandbox
@@ -68,6 +72,26 @@ pub fn openshell(
   openshell_driver.driver(
     channel,
     openshell_driver.Settings(image:, memory_mb:, cpus:),
+  )
+}
+
+/// Runs every sandbox as a pod with a disk of its own in one namespace. The
+/// directory holds `ca.crt` and `token` of a service account that may create
+/// pods there: whoever has the token may start sandboxes.
+pub fn kubernetes(
+  host host: String,
+  port port: Int,
+  account account: String,
+  namespace namespace: String,
+  image image: String,
+  memory_mb memory_mb: Int,
+  cpus cpus: Int,
+  disk_gb disk_gb: Int,
+  storage_class storage_class: Option(String),
+) -> Driver {
+  kubernetes_driver.driver(
+    api.Api(host:, port:, account:, namespace:),
+    manifest.Settings(image:, memory_mb:, cpus:, disk_gb:, storage_class:),
   )
 }
 

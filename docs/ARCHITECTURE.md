@@ -24,8 +24,8 @@ Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when the
 
 - **Hub.** The only writer to PostgreSQL. It decides what is allowed and records what happened. One copy runs; a standby comes later.
 - **Engine**. Runs the agent loop and keeps nothing important. Continuing a turn after a crash from the records of the hub is *planned*; today such a turn stays running. It has no database access.
-- **Sandbox**. A container where the model runs commands. It has no keys and no network. [OpenShell](adr/0045-openshell-sandbox.md) runs it.
-- **Launcher**. A small service: start, stop, remove, status, and one command. Only it talks to OpenShell, which owns the Docker socket, and it starts only the approved image.
+- **Sandbox**. A container where the model runs commands. It has no keys and no network. On Docker [OpenShell](adr/0045-openshell-sandbox.md) runs it, on Kubernetes it is [a pod of its own](adr/0046-kubernetes-sandbox-pod-per-agent.md).
+- **Launcher**. A small service: start, stop, remove, status, and one command. Only it talks to OpenShell, which owns the Docker socket, or creates pods in Kubernetes, and it starts only the approved image.
 - **Gateway** (*planned*). agentgateway is the single exit for models and MCP: it checks the hub token, limits and logs every call. Behind it LiteLLM holds provider keys. Money stays in the hub, which reserves before the call ([ADR-0042](adr/0042-models-through-agentgateway-and-litellm.md)).
 
 ## Trust borders
