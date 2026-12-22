@@ -44,6 +44,7 @@ fn command(route: String) -> handler.Command {
     input: input,
     turn_limit_micro: 1_000_000,
     turn_request_limit: 12,
+    show: None,
   )
 }
 
@@ -937,4 +938,52 @@ pub fn an_unreadable_retry_after_stops_the_series_test() {
     == Error(handler.OutcomeUnknown(code: "http_503", retries: []))
   assert calls(inbox)
     == ["find r-1", "reserve r-1", "mark_sent r-1", "send r-1"]
+}
+
+/// The texts of two attempts must not run into one another: each carries the
+/// request id of its own attempt.
+pub fn each_attempt_shows_its_text_under_its_own_request_id_test() {
+  let inbox: Subject(String) = process.new_subject()
+  let shown = process.new_subject()
+  let provider =
+    ports.Provider(send: fn(request) {
+      let assert Some(show) = request.show
+      assert show("text of " <> request.request_id) == Error(Nil)
+      case request.request_id {
+        "r-1" -> refused(503, domain.NotAsked)
+        _ -> Ok(answer())
+      }
+    })
+  let show = fn(request_id, text) {
+    process.send(shown, #(request_id, text))
+    Error(Nil)
+  }
+  let assert Ok(_) =
+    handle(
+      fake_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil)),
+      empty_answers(inbox),
+      provider,
+      allowed_route(),
+      handler.Command(..command("model-a"), show: Some(show)),
+    )
+  assert process.receive(shown, within: 0) == Ok(#("r-1", "text of r-1"))
+  assert process.receive(shown, within: 0) == Ok(#("r-1/2", "text of r-1/2"))
+}
+
+pub fn an_unwatched_request_shows_nothing_test() {
+  let inbox: Subject(String) = process.new_subject()
+  let provider =
+    ports.Provider(send: fn(request) {
+      assert request.show == None
+      Ok(answer())
+    })
+  let meter = fake_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil))
+  let assert Ok(_) =
+    handle(
+      meter,
+      empty_answers(inbox),
+      provider,
+      allowed_route(),
+      command("model-a"),
+    )
 }

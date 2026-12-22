@@ -22,7 +22,7 @@ pub fn complete(
   pause_ms: Int,
 ) -> Result(Completion, PortError) {
   let tools = agent_loop.tools_json(request.tools)
-  let ask = fn(key, messages) {
+  let ask = fn(key, messages, show_text) {
     // Both parts are JSON already.
     let input =
       "{\"messages\":"
@@ -30,7 +30,7 @@ pub fn complete(
       <> ",\"tools\":"
       <> tools
       <> "}"
-    hub_client.ask_model(send, turn, key:, input:, pause_ms:)
+    hub_client.ask_model(send, turn, key:, input:, show_text:, pause_ms:)
   }
   use messages <- result.try(
     agent_loop.prepare_request(
@@ -39,7 +39,7 @@ pub fn complete(
         |> known
       },
       summarize: fn(through, messages) {
-        ask("summary-" <> int.to_string(through), messages)
+        ask("summary-" <> int.to_string(through), messages, False)
         |> result.map(fn(reply) { reply.text })
       },
       record: fn(through, text) {
@@ -50,6 +50,7 @@ pub fn complete(
   use reply <- result.map(ask(
     "model-" <> int.to_string(request.number),
     messages,
+    True,
   ))
   let finish = case reply.tool_calls {
     [] -> agent_loop.stopped()

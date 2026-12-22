@@ -2,8 +2,9 @@
 ////
 //// HTTP goes through `httpc`, gRPC through `grpcbox`: messages go in and out as bytes.
 
+import ffi/grpc_messages
+import ffi/http_messages
 import gleam/dynamic.{type Dynamic}
-import gleam/dynamic/decode
 import gleam/erlang/atom.{type Atom}
 import gleam/erlang/charlist.{type Charlist}
 import gleam/erlang/process
@@ -11,7 +12,6 @@ import gleam/int
 import gleam/list
 import gleam/result
 import gleam/string
-import gleam/uri
 
 /// A named connection. It connects at the first call and again after a loss.
 pub opaque type Channel {
@@ -78,7 +78,8 @@ pub fn call_grpc(
   let reply = process.new_subject()
   let caller =
     process.spawn_unlinked(fn() {
-      let selector = process.new_selector() |> process.select_other(event)
+      let selector =
+        process.new_selector() |> process.select_other(grpc_messages.event)
       let answer = case start(channel, path, message, timeout_ms) {
         Ok(_) -> collect(selector, monotonic_ms() + timeout_ms, state, fold)
         Error(reason) -> Error(Unreachable(string.inspect(reason)))
@@ -103,15 +104,8 @@ pub fn call_grpc(
   }
 }
 
-type Event {
-  Data(BitArray)
-  Ended(status: Int, message: String)
-  Lost
-  Other
-}
-
 fn collect(
-  selector: process.Selector(Event),
+  selector: process.Selector(grpc_messages.Event),
   deadline: Int,
   state: state,
   fold: fn(state, BitArray) -> state,
@@ -119,38 +113,16 @@ fn collect(
   case
     process.selector_receive(selector, int.max(0, deadline - monotonic_ms()))
   {
-    Ok(Data(bytes)) -> collect(selector, deadline, fold(state, bytes), fold)
-    Ok(Ended(status: 0, ..)) -> Ok(state)
-    Ok(Ended(status: 4, ..)) | Error(Nil) -> Error(Timeout)
-    Ok(Ended(status:, message:)) -> Error(Refused(status:, message:))
-    Ok(Lost) -> Error(Unreachable("the stream ended without a status"))
-    Ok(Other) -> collect(selector, deadline, state, fold)
+    Ok(grpc_messages.Data(bytes)) ->
+      collect(selector, deadline, fold(state, bytes), fold)
+    Ok(grpc_messages.Ended(status: 0, ..)) -> Ok(state)
+    Ok(grpc_messages.Ended(status: 4, ..)) | Error(Nil) -> Error(Timeout)
+    Ok(grpc_messages.Ended(status:, message:)) ->
+      Error(Refused(status:, message:))
+    Ok(grpc_messages.Lost) ->
+      Error(Unreachable("the stream ended without a status"))
+    Ok(grpc_messages.Other) -> collect(selector, deadline, state, fold)
   }
-}
-
-/// `{data, Id, Bytes}`, `{trailers, Id, {Status, Message, Metadata}}`,
-/// `{eos, Id}` and `{'DOWN', ...}`, see `grpcbox_client_stream`.
-fn event(message: Dynamic) -> Event {
-  let decoder = {
-    use tag <- decode.field(0, atom.decoder())
-    case atom.to_string(tag) {
-      "data" -> decode.at([2], decode.bit_array) |> decode.map(Data)
-      "trailers" -> {
-        use status <- decode.subfield([2, 0], decode.string)
-        use message <- decode.subfield(
-          [2, 1],
-          decode.one_of(decode.string, [decode.success("")]),
-        )
-        decode.success(Ended(
-          status: int.parse(status) |> result.unwrap(2),
-          message: uri.percent_decode(message) |> result.unwrap(message),
-        ))
-      }
-      "eos" | "DOWN" -> decode.success(Lost)
-      _ -> decode.success(Other)
-    }
-  }
-  decode.run(message, decoder) |> result.unwrap(Other)
 }
 
 fn start(
@@ -249,116 +221,122 @@ fn http_send(
   request: request,
   timeout_ms: Int,
 ) -> Result(HttpReply, HttpFailure) {
-  use _ <- result.try(
-    ensure_all_started(atom.create("inets")) |> result.replace_error(HttpBroken),
+  use _ <- result.try(start_http_client())
+  httpc_request(
+    atom.create(method),
+    request,
+    http_messages.request_options(timeout_ms),
+    http_messages.client_options([]),
   )
-  use _ <- result.try(
-    ensure_all_started(atom.create("ssl")) |> result.replace_error(HttpBroken),
-  )
-  let http_options = [
-    http_option("timeout", dynamic.int(timeout_ms)),
-    http_option("autoredirect", dynamic.bool(False)),
-    http_option("autoretry", dynamic.int(0)),
-  ]
-  let options = [
-    http_option("body_format", atom.to_dynamic(atom.create("binary"))),
-    // IPv6 first, as `gleam_httpc` does.
-    http_option(
-      "socket_opts",
-      dynamic.list([
-        dynamic.array([
-          atom.to_dynamic(atom.create("ipfamily")),
-          atom.to_dynamic(atom.create("inet6fb4")),
-        ]),
-      ]),
-    ),
-  ]
-  httpc_request(atom.create(method), request, http_options, options)
-  |> decode.run(http_reply_decoder())
-  |> result.replace_error(HttpBroken)
-  |> result.flatten
+  |> http_messages.reply
+  |> result.map_error(http_failure)
 }
 
-fn http_option(name: String, value: Dynamic) -> #(Atom, Dynamic) {
-  #(atom.create(name), value)
+/// What came back: a whole reply, or a reply with status 200 whose body went
+/// through the fold as it arrived.
+pub type HttpAnswer(state) {
+  HttpWhole(HttpReply)
+  HttpStreamed(state)
 }
 
-/// `{ok, {{Version, Status, Reason}, Headers, Body}}` or `{error, Reason}`.
-fn http_reply_decoder() -> decode.Decoder(Result(HttpReply, HttpFailure)) {
-  use tag <- decode.field(0, atom.decoder())
-  case atom.to_string(tag) {
-    "ok" -> {
-      use status <- decode.subfield([1, 0, 1], decode.int)
-      use headers <- decode.subfield([1, 1], decode.dynamic)
-      use body <- decode.subfield([1, 2], decode.bit_array)
-      // A header that does not decode costs only that header.
-      let headers =
-        decode.run(headers, http_headers_decoder()) |> result.unwrap([])
-      decode.success(Ok(#(status, headers, body)))
-    }
-    _ -> {
-      use reason <- decode.field(1, decode.dynamic)
-      decode.success(Error(http_failure(reason)))
-    }
-  }
-}
+/// Time on top of the timeout for a fold that still works on the last bytes.
+const fold_grace_ms = 1000
 
-/// `[{Field, Value}]`, where `httpc` gives both as charlists, as lower-case
-/// names.
-fn http_headers_decoder() -> decode.Decoder(List(#(String, String))) {
-  decode.list(http_header_decoder())
-}
-
-fn http_header_decoder() -> decode.Decoder(#(String, String)) {
-  decode.at([0], http_text())
-  |> decode.then(fn(name) {
-    decode.at([1], http_text())
-    |> decode.map(fn(value) { #(string.lowercase(name), value) })
-  })
-}
-
-/// A header of `httpc` is a charlist, a binary or already a string.
-fn http_text() -> decode.Decoder(String) {
-  decode.dynamic
-  |> decode.then(fn(value) {
-    case decode.run(value, decode.string) {
-      Ok(text) -> decode.success(text)
-      Error(_) ->
-        case decode.run(value, decode.list(decode.int)) {
-          Ok(codes) ->
-            case list.try_map(codes, string.utf_codepoint) {
-              Ok(codepoints) ->
-                decode.success(string.from_utf_codepoints(codepoints))
-              Error(_) -> decode.failure("", "header")
-            }
-          Error(_) -> decode.failure("", "header")
-        }
-    }
-  })
-}
-
-/// `timeout`, `{failed_connect, [_, {inet, _, Reason}]}` or anything else.
-fn http_failure(reason: Dynamic) -> HttpFailure {
-  let tag = decode.one_of(atom.decoder(), [decode.at([0], atom.decoder())])
-  case decode.run(reason, tag) |> result.map(atom.to_string) {
-    Ok("timeout") -> HttpTimeout
-    Ok("failed_connect") -> connect_failure(reason)
-    _ -> HttpBroken
-  }
-}
-
-fn connect_failure(reason: Dynamic) -> HttpFailure {
-  let attempts =
-    decode.run(reason, decode.at([1], decode.list(decode.dynamic)))
-    |> result.unwrap([])
-  let alert =
-    list.any(attempts, fn(attempt) {
-      decode.run(attempt, decode.at([2, 0], atom.decoder()))
-      == Ok(atom.create("tls_alert"))
+/// Like `http_post`, but the body of a reply with status 200 is folded while it
+/// arrives: `fold` gets the headers and the next bytes, cut anywhere. Bytes that
+/// came together with the headers may wait for the next ones. The end of a body
+/// without a length looks the same whether the server finished or broke off, so
+/// the caller must know from the bytes that they are complete. `fold` runs in a
+/// process of its own and is killed with it soon after the timeout.
+pub fn http_post_stream(
+  url url: String,
+  headers headers: List(#(String, String)),
+  content_type content_type: String,
+  body body: BitArray,
+  timeout_ms timeout_ms: Int,
+  from state: state,
+  with fold: fn(state, List(#(String, String)), BitArray) -> state,
+) -> Result(HttpAnswer(state), HttpFailure) {
+  use _ <- result.try(start_http_client())
+  let text = charlist.from_string
+  let answers = process.new_subject()
+  // The client writes to the mailbox of the reader, never to the one of the
+  // caller, also when it is late.
+  let reader =
+    process.spawn_unlinked(fn() {
+      let selector =
+        process.new_selector() |> process.select_other(http_messages.event)
+      let deadline = monotonic_ms() + timeout_ms
+      process.send(answers, read_stream(selector, deadline, [], state, fold))
     })
-  case alert {
-    True -> HttpTls
-    False -> HttpUnreachable
+  let monitor = process.monitor(reader)
+  let sent =
+    httpc_request(
+      atom.create("post"),
+      #(text(url), http_headers(headers), text(content_type), body),
+      http_messages.request_options(timeout_ms),
+      http_messages.client_options([
+        #("sync", dynamic.bool(False)),
+        #("stream", atom.to_dynamic(atom.create("self"))),
+        #("receiver", pid_to_dynamic(reader)),
+      ]),
+    )
+    |> http_messages.request_id
+    |> result.map_error(http_failure)
+  let answer = {
+    use request_id <- result.try(sent)
+    let answer =
+      process.new_selector()
+      |> process.select(answers)
+      |> process.select_specific_monitor(monitor, fn(_) { Error(HttpBroken) })
+      |> process.selector_receive(timeout_ms + fold_grace_ms)
+      |> result.unwrap(Error(HttpTimeout))
+    case answer {
+      Ok(_) -> Nil
+      Error(_) -> httpc_cancel(request_id)
+    }
+    answer
+  }
+  process.demonitor_process(monitor)
+  process.kill(reader)
+  answer
+}
+
+fn read_stream(
+  selector: process.Selector(http_messages.Event),
+  deadline: Int,
+  headers: List(#(String, String)),
+  state: state,
+  fold: fn(state, List(#(String, String)), BitArray) -> state,
+) -> Result(HttpAnswer(state), HttpFailure) {
+  let left = int.max(0, deadline - monotonic_ms())
+  case process.selector_receive(selector, left) {
+    Error(Nil) -> Error(HttpTimeout)
+    Ok(http_messages.Whole(reply)) -> Ok(HttpWhole(reply))
+    Ok(http_messages.Started(headers)) ->
+      read_stream(selector, deadline, headers, state, fold)
+    Ok(http_messages.Part(bytes)) ->
+      fold(state, headers, bytes)
+      |> read_stream(selector, deadline, headers, _, fold)
+    Ok(http_messages.Finished) -> Ok(HttpStreamed(state))
+    Ok(http_messages.Failed(failure)) -> Error(http_failure(failure))
+    Ok(http_messages.Unknown) ->
+      read_stream(selector, deadline, headers, state, fold)
+  }
+}
+
+fn start_http_client() -> Result(Nil, HttpFailure) {
+  ["inets", "ssl"]
+  |> list.try_each(fn(name) { ensure_all_started(atom.create(name)) })
+  |> result.replace_error(HttpBroken)
+}
+
+fn http_failure(failure: http_messages.Failure) -> HttpFailure {
+  case failure {
+    http_messages.TimedOut -> HttpTimeout
+    http_messages.TlsRefused -> HttpTls
+    http_messages.NotConnected -> HttpUnreachable
+    http_messages.Broken -> HttpBroken
   }
 }
 
@@ -370,6 +348,12 @@ fn httpc_request(
   http_options: List(#(Atom, Dynamic)),
   options: List(#(Atom, Dynamic)),
 ) -> Dynamic
+
+@external(erlang, "httpc", "cancel_request")
+fn httpc_cancel(request_id: Dynamic) -> Nil
+
+@external(erlang, "gleam_stdlib", "identity")
+fn pid_to_dynamic(pid: process.Pid) -> Dynamic
 
 @external(erlang, "erlang", "monotonic_time")
 fn monotonic_time(unit: Atom) -> Int

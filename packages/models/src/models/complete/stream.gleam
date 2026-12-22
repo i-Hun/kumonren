@@ -1,0 +1,329 @@
+//// A streamed reply of an OpenAI-compatible provider: from its bytes, cut
+//// anywhere, to one complete reply, and which of its text to show on the way.
+//// Pure: the caller brings the bytes and the time.
+
+import gleam/bit_array
+import gleam/bool
+import gleam/dict.{type Dict}
+import gleam/dynamic/decode.{type Decoder}
+import gleam/int
+import gleam/json
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import gleam/string
+import models/complete/reply.{type Reply, Reply}
+import models/domain
+import models/input
+
+/// The first text is shown at once, more of it not more often than this.
+const show_every_ms = 500
+
+pub opaque type Stream {
+  Stream(
+    /// The model that was asked. The text of another one is never shown.
+    route: String,
+    byte_limit: Int,
+    /// The bytes after the last line end, the newest piece first.
+    line: List(BitArray),
+    line_bytes: Int,
+    /// The first model that the reply names.
+    model: String,
+    foreign: Bool,
+    /// The newest piece first.
+    content: List(String),
+    calls: Dict(Int, Call),
+    /// Bytes of the content and of the arguments.
+    bytes: Int,
+    usage: #(Int, Int),
+    chosen: Bool,
+    ended: Bool,
+    failure: Option(domain.Failure),
+    /// Text that nobody saw yet, the newest piece first.
+    hidden: List(String),
+    shown_ms: Option(Int),
+  )
+}
+
+type Call {
+  Call(id: String, name: String, arguments: List(String))
+}
+
+pub fn new(route: String, byte_limit: Int) -> Stream {
+  Stream(
+    route:,
+    byte_limit:,
+    line: [],
+    line_bytes: 0,
+    model: "",
+    foreign: False,
+    content: [],
+    calls: dict.new(),
+    bytes: 0,
+    usage: #(0, 0),
+    chosen: False,
+    ended: False,
+    failure: None,
+    hidden: [],
+    shown_ms: None,
+  )
+}
+
+/// Takes the next bytes. The text is what to show now, often nothing.
+pub fn push(
+  stream: Stream,
+  bytes: BitArray,
+  now_ms now_ms: Int,
+) -> #(Stream, String) {
+  let stream = read_lines(stream, bytes)
+  let due = case stream.shown_ms {
+    None -> True
+    Some(at) -> now_ms - at >= show_every_ms
+  }
+  case due, visible(stream) {
+    False, _ | True, "" -> #(stream, "")
+    True, text -> #(Stream(..stream, hidden: [], shown_ms: Some(now_ms)), text)
+  }
+}
+
+/// The complete reply and the text that is still to show. A closed connection
+/// looks like the end of a reply, so the reply must have said that it ended.
+pub fn finish(stream: Stream) -> Result(#(Reply, String), domain.Failure) {
+  // The last line may lack its end. If it was cut off, it does not count.
+  let completed = end_line(stream)
+  let stream = case completed.failure {
+    None -> completed
+    Some(_) -> stream
+  }
+  let invalid = domain.Lost("invalid_reply")
+  use Nil <- result.try(case stream.failure {
+    Some(failure) -> Error(failure)
+    None -> Ok(Nil)
+  })
+  use <- bool.guard(
+    !stream.ended || !stream.chosen || stream.model == "",
+    Error(invalid),
+  )
+  use calls <- result.map(
+    dict.to_list(stream.calls)
+    |> list.sort(fn(left, right) { int.compare(left.0, right.0) })
+    |> list.try_map(fn(entry) { complete_call(entry.1) })
+    |> result.replace_error(invalid),
+  )
+  let #(input_tokens, output_tokens) = stream.usage
+  let content = joined(stream.content)
+  #(
+    Reply(model: stream.model, content:, calls:, input_tokens:, output_tokens:),
+    visible(stream),
+  )
+}
+
+fn complete_call(call: Call) -> Result(input.ToolCall, Nil) {
+  case call {
+    Call(id: "", ..) | Call(name: "", ..) -> Error(Nil)
+    Call(id:, name:, arguments:) ->
+      Ok(input.ToolCall(id:, name:, arguments: joined(arguments)))
+  }
+}
+
+fn visible(stream: Stream) -> String {
+  let trusted = stream.model == stream.route && !stream.foreign
+  case trusted && stream.failure == None {
+    True -> joined(stream.hidden)
+    False -> ""
+  }
+}
+
+fn joined(pieces: List(String)) -> String {
+  pieces |> list.reverse |> string.concat
+}
+
+/// A failed stream reads no further.
+fn read_lines(stream: Stream, bytes: BitArray) -> Stream {
+  use <- bool.guard(stream.failure != None, stream)
+  case split_line(bytes) {
+    Ok(#(head, rest)) -> keep(stream, head) |> end_line |> read_lines(rest)
+    Error(Nil) -> keep(stream, bytes)
+  }
+}
+
+/// The bytes before the first line end and those after it.
+fn split_line(bytes: BitArray) -> Result(#(BitArray, BitArray), Nil) {
+  use at <- result.try(line_end(bytes, 0))
+  let size = bit_array.byte_size(bytes)
+  use head <- result.try(bit_array.slice(bytes, 0, at))
+  use rest <- result.map(bit_array.slice(bytes, at + 1, size - at - 1))
+  #(head, rest)
+}
+
+fn line_end(bytes: BitArray, at: Int) -> Result(Int, Nil) {
+  case bytes {
+    <<"\n":utf8, _:bytes>> -> Ok(at)
+    <<_, rest:bytes>> -> line_end(rest, at + 1)
+    _ -> Error(Nil)
+  }
+}
+
+/// A line longer than a whole reply may be is refused: it might never end.
+fn keep(stream: Stream, bytes: BitArray) -> Stream {
+  let line_bytes = stream.line_bytes + bit_array.byte_size(bytes)
+  case line_bytes > stream.byte_limit {
+    True -> fail(stream, "reply_too_large")
+    False -> Stream(..stream, line: [bytes, ..stream.line], line_bytes:)
+  }
+}
+
+/// Everything but data is skipped: comments, empty lines and other fields.
+fn end_line(stream: Stream) -> Stream {
+  let line = stream.line |> list.reverse |> bit_array.concat
+  let stream = Stream(..stream, line: [], line_bytes: 0)
+  case line {
+    <<"data:":utf8, payload:bytes>> -> read_data(stream, payload)
+    _ -> stream
+  }
+}
+
+fn read_data(stream: Stream, payload: BitArray) -> Stream {
+  case bit_array.to_string(payload) |> result.map(string.trim) {
+    Ok("") -> stream
+    Ok("[DONE]") -> Stream(..stream, ended: True)
+    Ok(text) ->
+      case json.parse(from: text, using: chunk_decoder()) {
+        Ok(chunk) -> add(stream, chunk)
+        Error(_) -> fail(stream, "invalid_reply")
+      }
+    Error(Nil) -> fail(stream, "invalid_reply")
+  }
+}
+
+fn fail(stream: Stream, code: String) -> Stream {
+  Stream(..stream, failure: Some(domain.Lost(code)))
+}
+
+fn add(stream: Stream, chunk: Chunk) -> Stream {
+  let named = case stream.model {
+    "" -> chunk.model
+    model -> model
+  }
+  let stream =
+    Stream(
+      ..stream,
+      model: named,
+      foreign: stream.foreign
+        || { chunk.model != "" && chunk.model != stream.route },
+      usage: option.unwrap(chunk.usage, stream.usage),
+    )
+  case chunk.broken, chunk.choices {
+    False, [] -> stream
+    False, [Choice(index: 0, ..) as choice] -> choose(stream, choice)
+    _, _ -> fail(stream, "invalid_reply")
+  }
+}
+
+fn choose(stream: Stream, choice: Choice) -> Stream {
+  let size = fn(text) { bit_array.byte_size(<<text:utf8>>) }
+  let bytes =
+    list.fold(choice.pieces, size(choice.content), fn(total, piece) {
+      total + size(piece.arguments)
+    })
+  let stream =
+    Stream(
+      ..stream,
+      chosen: True,
+      ended: stream.ended || choice.ended,
+      bytes: stream.bytes + bytes,
+      calls: list.fold(choice.pieces, stream.calls, add_piece),
+      content: [choice.content, ..stream.content],
+      hidden: [choice.content, ..stream.hidden],
+    )
+  case stream.bytes > stream.byte_limit {
+    True -> fail(stream, "reply_too_large")
+    False -> stream
+  }
+}
+
+fn add_piece(calls: Dict(Int, Call), piece: Piece) -> Dict(Int, Call) {
+  use known <- dict.upsert(calls, piece.index)
+  let Call(id:, name:, arguments:) = option.unwrap(known, Call("", "", []))
+  let first = fn(old, new) {
+    case old {
+      "" -> new
+      _ -> old
+    }
+  }
+  Call(first(id, piece.id), first(name, piece.name), [
+    piece.arguments,
+    ..arguments
+  ])
+}
+
+type Chunk {
+  Chunk(
+    model: String,
+    choices: List(Choice),
+    usage: Option(#(Int, Int)),
+    /// The provider reports an error in the middle of the reply.
+    broken: Bool,
+  )
+}
+
+type Choice {
+  Choice(index: Int, content: String, pieces: List(Piece), ended: Bool)
+}
+
+/// A piece of a tool call.
+type Piece {
+  Piece(index: Int, id: String, name: String, arguments: String)
+}
+
+fn chunk_decoder() -> Decoder(Chunk) {
+  use model <- maybe("model", "", decode.string)
+  use choices <- maybe("choices", [], decode.list(choice_decoder()))
+  use usage <- maybe("usage", None, decode.map(reply.usage_decoder(), Some))
+  use broken <- maybe(
+    "error",
+    False,
+    decode.map(decode.dynamic, fn(_) { True }),
+  )
+  decode.success(Chunk(model:, choices:, usage:, broken:))
+}
+
+fn choice_decoder() -> Decoder(Choice) {
+  let nothing = #("", [])
+  use index <- maybe("index", 0, decode.int)
+  use #(content, pieces) <- maybe("delta", nothing, delta_decoder())
+  use ended <- maybe(
+    "finish_reason",
+    False,
+    decode.map(decode.string, fn(_) { True }),
+  )
+  decode.success(Choice(index:, content:, pieces:, ended:))
+}
+
+fn delta_decoder() -> Decoder(#(String, List(Piece))) {
+  use content <- maybe("content", "", decode.string)
+  use pieces <- maybe("tool_calls", [], decode.list(piece_decoder()))
+  decode.success(#(content, pieces))
+}
+
+fn piece_decoder() -> Decoder(Piece) {
+  use index <- decode.field("index", decode.int)
+  use id <- maybe("id", "", decode.string)
+  use #(name, arguments) <- maybe("function", #("", ""), {
+    use name <- maybe("name", "", decode.string)
+    use arguments <- maybe("arguments", "", decode.string)
+    decode.success(#(name, arguments))
+  })
+  decode.success(Piece(index:, id:, name:, arguments:))
+}
+
+/// A field that may be absent or null.
+fn maybe(
+  name: String,
+  absent: a,
+  decoder: Decoder(a),
+  next: fn(a) -> Decoder(b),
+) -> Decoder(b) {
+  use found <- decode.optional_field(name, None, decode.optional(decoder))
+  next(option.unwrap(found, absent))
+}

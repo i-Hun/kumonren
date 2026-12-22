@@ -11,7 +11,7 @@ import gleam/string
 import history.{
   type HistoryStore, Added, AlreadyThere, CallHeld, CallStarted, Compacted,
   ModelReply, Ready, Recorded, ResultRemoved, ResultRetold, ResultShortened,
-  Said, Summarize, Summarized, System, ToolCall, ToolResult, User,
+  Said, Summarize, Summarized, System, TextPart, ToolCall, ToolResult, User,
 }
 import history/sql
 import pog
@@ -250,6 +250,60 @@ pub fn the_database_refuses_a_change_test() {
     == list.repeat("history.event is append-only", 3)
   assert history.read_history(store, turn_id:)
     == Ok([Recorded(1, Said(User("task")))])
+}
+
+fn add_part(
+  db: pog.Connection,
+  turn_id: String,
+  text: String,
+) -> Result(Int, history.Refusal) {
+  storage.transaction(
+    db,
+    on_failure: fn(failure) { history.Failed(string.inspect(failure)) },
+    run: history.add_text_part(_, turn_id:, text:),
+  )
+}
+
+pub fn parts_of_a_text_are_numbered_within_their_turn_test() {
+  use store, db <- with_store
+  let #(turn_id, other) = #(fresh_turn(), fresh_turn())
+  assert history.text_parts(store, turn_id:, from: 1, to: 9) == Ok([])
+  assert add_part(db, turn_id, "При") == Ok(1)
+  assert add_part(db, turn_id, "вет 😀\n") == Ok(2)
+  assert add_part(db, other, "other") == Ok(1)
+  assert add_part(db, turn_id, " ") == Ok(3)
+  assert history.text_parts(store, turn_id:, from: 1, to: 2)
+    == Ok([TextPart(1, "При"), TextPart(2, "вет 😀\n")])
+  assert history.text_parts(store, turn_id:, from: 3, to: 100)
+    == Ok([TextPart(3, " ")])
+  assert add_part(db, turn_id, "\u{0000}") == Error(history.NullCharacter)
+  assert add_part(db, turn_id, "") == Error(history.EmptyText)
+  assert history.text_parts(store, turn_id:, from: 0, to: 1)
+    == Error(history.InvalidNumber)
+}
+
+pub fn a_part_is_rolled_back_with_its_transaction_test() {
+  use store, db <- with_store
+  let turn_id = fresh_turn()
+  let assert Error("later step") =
+    storage.transaction(db, on_failure: string.inspect, run: fn(tx) {
+      assert history.add_text_part(tx, turn_id:, text: "a") == Ok(1)
+      Error("later step")
+    })
+  assert history.text_parts(store, turn_id:, from: 1, to: 1) == Ok([])
+}
+
+pub fn a_part_never_changes_but_may_be_deleted_test() {
+  use store, db <- with_store
+  let turn_id = fresh_turn()
+  assert add_part(db, turn_id, "a") == Ok(1)
+  assert add_part(db, turn_id, "b") == Ok(2)
+  let assert Error(pog.PostgresqlError(message:, ..)) =
+    sql.change_text_part(db, turn_id)
+  assert message == "history.text_part is never changed, only deleted"
+  let assert Ok(_) = sql.delete_text_part(db, turn_id, 1)
+  assert history.text_parts(store, turn_id:, from: 1, to: 2)
+    == Ok([TextPart(2, "b")])
 }
 
 fn record_list(

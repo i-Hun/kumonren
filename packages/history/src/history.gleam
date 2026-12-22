@@ -17,6 +17,8 @@ import history/read_result/handler as read_result
 import history/read_result/postgres as result_postgres
 import history/record_event/handler as record
 import history/record_event/postgres as record_postgres
+import history/show_text/handler as show_text
+import history/show_text/postgres as show_postgres
 import pog
 
 pub type HistoryStore =
@@ -88,6 +90,11 @@ pub type Part {
   Part(content: String, next: Option(Int), total_bytes: Int)
 }
 
+/// A piece of the text of a reply, numbered within its turn from 1.
+pub type TextPart {
+  TextPart(number: Int, text: String)
+}
+
 pub type Refusal {
   InvalidTurnId
   InvalidRequestKey
@@ -95,6 +102,9 @@ pub type Refusal {
   EmptySummary
   InvalidNumber
   EventTooLarge(limit: Int)
+  EmptyText
+  /// PostgreSQL cannot store the null character in a text.
+  NullCharacter
   RequestKeyReused
   /// The last reply still waits for a tool result.
   CallsOpen
@@ -116,6 +126,9 @@ pub fn postgres(db: pog.Connection) -> HistoryStore {
     record: record_postgres.record(db, _),
     read: read_postgres.read(db, _),
     find: fn(turn_id, sequence) { result_postgres.find(db, turn_id, sequence) },
+    text_parts: fn(turn_id, from, to) {
+      show_postgres.read(db, turn_id, from, to)
+    },
   )
 }
 
@@ -238,6 +251,43 @@ pub fn read_result(
   }
 }
 
+/// Keeps the next part of the text that the model writes, for a person who
+/// watches the turn, and returns its number. Runs inside the transaction of the
+/// caller, who has locked the turn there and rolls back on an error.
+pub fn add_text_part(
+  tx: pog.Connection,
+  turn_id turn_id: String,
+  text text: String,
+) -> Result(Int, Refusal) {
+  show_text.add(
+    fn(turn_id, text) { show_postgres.append(tx, turn_id, text) },
+    turn_id:,
+    text:,
+  )
+  |> result.map_error(text_refused)
+}
+
+/// The parts from one number to another, both included. A part that was deleted
+/// is missing: this is a temporary copy, not the history.
+pub fn text_parts(
+  store: HistoryStore,
+  turn_id turn_id: String,
+  from from: Int,
+  to to: Int,
+) -> Result(List(TextPart), Refusal) {
+  show_text.read(store, turn_id:, from:, to:)
+  |> result.map(list.map(_, fn(part) { TextPart(part.number, part.text) }))
+  |> result.map_error(text_refused)
+}
+
+fn text_refused(refusal: show_text.Refusal) -> Refusal {
+  case refusal {
+    show_text.Rejected(invalid) -> rejected(invalid)
+    show_text.TryAgain -> TryAgain
+    show_text.Failed(detail:) -> Failed(detail)
+  }
+}
+
 fn to_domain_event(event: Event) -> domain.Event {
   case event {
     Said(System(text)) -> domain.Said(domain.System(text))
@@ -303,6 +353,8 @@ fn rejected(invalid: domain.Invalid) -> Refusal {
     domain.EmptySummary -> EmptySummary
     domain.InvalidNumber -> InvalidNumber
     domain.EventTooLarge(limit:) -> EventTooLarge(limit)
+    domain.EmptyText -> EmptyText
+    domain.NullCharacter -> NullCharacter
   }
 }
 
