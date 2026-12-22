@@ -1,0 +1,35 @@
+//// Slice: settle one sent reservation with its real cost.
+
+import gleam/result
+import usage/domain
+import usage/ports
+
+pub type Command {
+  Command(
+    request_id: String,
+    model_actual: String,
+    input_tokens: Int,
+    output_tokens: Int,
+    cost_micro: Int,
+  )
+}
+
+pub fn handle(
+  store: ports.Store,
+  command: Command,
+) -> Result(domain.Step, ports.StoreError) {
+  use _ <- result.try(
+    domain.check_id(command.request_id)
+    |> result.map_error(ports.Refused),
+  )
+  use measured <- result.try(
+    domain.measured(
+      model_actual: command.model_actual,
+      input_tokens: command.input_tokens,
+      output_tokens: command.output_tokens,
+      cost_micro: command.cost_micro,
+    )
+    |> result.map_error(ports.Refused),
+  )
+  store.settle(command.request_id, measured)
+}
