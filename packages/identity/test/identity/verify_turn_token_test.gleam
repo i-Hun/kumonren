@@ -96,6 +96,10 @@ pub fn expiry_is_exact_test() {
   assert fixtures.verify(token, 1060, "turn-1") == Error(identity.Expired)
   assert fixtures.verify(token, 1061, "turn-1") == Error(identity.Expired)
   assert fixtures.verify(token, 2000, "turn-1") == Error(identity.Expired)
+  let longer =
+    fixtures.issue_at(now: 1000, grant: fixtures.grant(), lifetime_seconds: 900)
+  assert fixtures.verify(longer, 1899, "turn-1") == Ok(fixtures.grant())
+  assert fixtures.verify(longer, 1900, "turn-1") == Error(identity.Expired)
 }
 
 pub fn every_changed_character_is_refused_test() {
@@ -203,8 +207,11 @@ pub fn garbage_tokens_are_forged_test() {
 }
 
 pub fn token_over_the_limit_is_forged_before_crypto_test() {
-  let token = fixtures.issued()
-  forged(token <> string.repeat("A", 8000))
+  // Correctly signed and valid JSON, so only the length limit can refuse it.
+  let text = payload_json(fixtures.grant(), 1100, "kumoren.turn.v1")
+  let accepted = signed(text <> string.repeat(" ", 100), crypto.Sha256)
+  assert fixtures.verify(accepted, 1000, "turn-1") == Ok(fixtures.grant())
+  forged(signed(text <> string.repeat(" ", 7000), crypto.Sha256))
 }
 
 pub fn tampered_payload_is_forged_test() {
