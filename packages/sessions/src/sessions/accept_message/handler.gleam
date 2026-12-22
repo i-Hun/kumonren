@@ -39,5 +39,7 @@ fn store_refusal(error: ports.StoreError) -> Refusal {
   case error {
     ports.StoreUnavailable -> TryAgain
     ports.StoreDefect(detail:) -> Failed(detail)
+    // The message store never refuses a decision; only the turn store does.
+    ports.StoreRefused(_) -> Failed("message store refused")
   }
 }
