@@ -6,11 +6,15 @@ Status: **signed on 2026-12-21** by `Oleg Nagornyy (delegated: «просто д
 No unresolved contract conflicts and no open preconditions remain; the next gate is I1
 (`docs/acceptance/0.1.0/`, separate card).
 
+> **Historical record.** PR #27 removed the G0 lint script and the specification chapters
+> under `docs/spec/` ([ADR-0040](../../adr/0040-one-repository-gleam-only.md)). The commands
+> and results below are as of the signature and cannot be rerun on the current tree.
+
 ## What was checked
 
 | §16.2 blocker | Artifact in this package | Result |
 |---|---|---|
-| Contract register: owner, canonical section, consumers, superseded text, negative case per disputed rule; lint | `contract-register.yaml` — 16 entries (CR-01…CR-16), one per required topic; `scripts/g0_lint.py` | lint exit 0; register `status: signed` |
+| Contract register: owner, canonical section, consumers, superseded text, negative case per disputed rule; lint | `contract-register.yaml` — 16 entries (CR-01…CR-16), one per required topic; the G0 lint script | lint exit 0; register `status: signed` |
 | Meaning comparison of active ADRs, chapters and fixtures; unresolved discrepancy blocks signature | §3.2.1 crosswalk of chapter 3 against all 19 chapters, 24 screens, ADR-0038 owners, `docs/references.md` licences; the one live discrepancy (two transaction owners H10/H16) fixed in this PR | 0 unresolved contract conflicts |
 | Frozen synthetic Atlas pair (§16.2.1) with digests, expected deltas, citations, forbidden fields and one allowed aggregate | `synthetic-pair/pair.yaml`, `atlas-a.json`, `atlas-b.json`, sealed `reference.enc`; the expected deltas, citations, forbidden fields and aggregate live inside the sealed reference (plaintext and key in the G0 bank outside the repository), not in repository files | digests match; key not in repository |
 | Manual baseline (protocol and measurement form) | `manual-baseline.md`, `manual-baseline-form.yaml` | **estimated, owner waived timed run 2026-12-21**: M = 10.53 min from the documented estimate |
@@ -48,7 +52,7 @@ on every lint run.
 
 Environment: Python 3 and PyYAML (the only non-stdlib import of the script).
 
-- `python3 scripts/g0_lint.py` — **exit 0**, prints
+- The G0 lint script — **exit 0**, prints
   `OK: G0 lint passed (register, crosswalk, deletion controls, pair, baseline form, thresholds, gates, links)`.
   The script checks, in one run: register schema (required fields, unique ids, every
   required topic exactly once, no duplicate owner+canonical entry, known resolution, no
@@ -63,7 +67,7 @@ Environment: Python 3 and PyYAML (the only non-stdlib import of the script).
   block, limits zero, count ≥ confirmed minimum, blind scoring); the gate file (signer must
   be non-empty, date `YYYY-MM-DD`, references and profile selection); markdown links in this
   directory.
-- Leak scan: `G0_BANK=/home/hun/.hermes/profiles/secretary/bank/kumoren-g0 python3 scripts/g0_lint.py`
+- Leak scan: the G0 lint script with `G0_BANK=<private bank>`
   — **exit 0**. With `G0_BANK` set, the scan verifies the plaintext reference digest against
   `pair.yaml` and scans seven tracked files (`report.md`, `synthetic-pair/README.md`,
   `synthetic-pair/pair.yaml`, `contract-register.yaml`, `manual-baseline.md`,

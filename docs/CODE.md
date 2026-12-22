@@ -7,12 +7,13 @@ apps/hub/            composition root: HTTP, configuration, supervision
 packages/storage/    connection pool, transactions, typed database failures
 packages/jobs/       queue of background work
 packages/sessions/   sessions and their messages
+packages/audit/      append-only events of a turn
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
 scripts/             migrations and code checks
 ```
 
-Later modules get their own package when their first slice is written: `agent_loop`, `sandbox`, `models`, `usage`, `identity`, `approvals`, `audit`, `mcp_hub`, `skill_hub`, `tasks`, `memory`. No empty packages in advance.
+Later modules get their own package when their first slice is written: `agent_loop`, `sandbox`, `models`, `usage`, `identity`, `approvals`, `mcp_hub`, `skill_hub`, `tasks`, `memory`. No empty packages in advance.
 
 ## A module
 
@@ -53,7 +54,7 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 | Other packages, their tests included, import only the public file | Internals can change freely |
 | `domain`, `ports`, `handler` import no adapter, database, HTTP or OTP | Rules can be tested without infrastructure |
 | The environment is read only in `config.gleam` of an application | No hidden switches |
-| Dependencies come from an allowed list | Supply chain is a decision |
+| A dependency comes from Hex or from `packages/` | `manifest.toml` pins its version and checksum, so a new one shows in the diff |
 | A slice has a test | A sample without a test is not a sample |
 | Files up to 400 lines, documents up to their word limit, a new document gets one | Both people and agents can read them |
 

@@ -11,7 +11,7 @@ from sql_tables import violations
 
 RULES = Path(__file__).with_name("code_rules.toml")
 GOOD = {
-    "packages/a/gleam.toml": 'name = "a"\n[dependencies]\npog = "1"\n',
+    "packages/a/gleam.toml": 'name = "a"\n[dependencies]\npog = "1"\nany_hex_package = "1"\n',
     "packages/a/src/a.gleam": "import a/one/handler\n",
     "packages/a/src/a/domain.gleam": "import gleam/list\n// panic in a comment is fine\n",
     "packages/a/src/a/one/handler.gleam": 'import a/domain\nconst x = "let assert"\n',
@@ -41,7 +41,7 @@ BROKEN = [
     ("handler knows its adapter", "packages/a/src/a/one/handler.gleam", "import a/one/postgres\n", "must not depend"),
     ("slice imports slice", "packages/a/src/a/two/x.gleam", "import a/one/handler\n", "must not import slice one"),
     ("environment read", "packages/a/src/a/x.gleam", "import envoy\n", "environment"),
-    ("unknown dependency", "packages/b/gleam.toml", 'name = "b"\n[dependencies]\nleftpad = "1"\n', "not an allowed"),
+    ("dependency without a checksum", "packages/b/gleam.toml", 'name = "b"\n[dependencies]\nx = { git = "https://x", ref = "1" }\n', "from Hex"),
     ("foreign table", "packages/a/src/a/one/sql/find.sql", "select 1 from b.t;", "does not belong to a"),
     ("table without schema", "packages/a/src/a/one/sql/find.sql", "delete from t;", "need their schema"),
     ("migration without owner", "migrations/0002_misc.sql", "select 1;", "name it"),

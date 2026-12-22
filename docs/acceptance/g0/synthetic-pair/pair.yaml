@@ -41,5 +41,6 @@ leak_check:
     In I1 the worker sees atlas-a.json and atlas-b.json only. Before a trial the
     harness asserts the worker context, workspace and every repository path except
     reference.enc contain no token from the sealed plaintext (delta values, the
-    aggregate, forbidden value strings). The G0 lint enforces this for tracked
-    paths listed in answers_must_not_appear_in.
+    aggregate, forbidden value strings). The G0 lint script enforced this
+    at signature for tracked paths listed in answers_must_not_appear_in; PR #27
+    removed the script (ADR-0040).
