@@ -225,10 +225,10 @@ pub fn finish(request: Request, context: Context, turn_id: String) -> Response {
   }
   case decode.run(body, decoder) {
     Error(_) -> reply.problem("invalid_body", 422)
-    Ok(#(text, private_draft)) ->
-      case answer.citations(text) {
+    Ok(#(sent, private_draft)) ->
+      case checked(sent) {
         Error(Nil) -> reply.problem("invalid_answer", 422)
-        Ok(citations) ->
+        Ok(#(text, citations)) ->
           case
             mcp_hub.verify_citations(context.documents, turn_id:, citations:)
           {
@@ -237,6 +237,13 @@ pub fn finish(request: Request, context: Context, turn_id: String) -> Response {
           }
       }
   }
+}
+
+/// The text to store and the citations of exactly that text.
+fn checked(sent: String) -> Result(#(String, List(mcp_hub.Citation)), Nil) {
+  use text <- result.try(answer.normalize(sent))
+  use citations <- result.map(answer.citations(text))
+  #(text, citations)
 }
 
 fn complete(

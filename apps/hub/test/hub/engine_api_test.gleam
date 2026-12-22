@@ -318,6 +318,26 @@ pub fn a_false_citation_leaves_the_turn_running_test() {
   assert support.states(context, session) == [sessions.Running]
 }
 
+/// Another reader may take the second of two equal keys, so only the checked
+/// one is stored.
+pub fn a_second_key_cannot_hide_an_unchecked_citation_test() {
+  let context = support.hub(support.database(), None)
+  let session = support.fresh("s")
+  let turn = claimed(context, session)
+  let hidden =
+    "[{\"citations\":[{\"report\":\"invented\",\"pointer\":\"/x\",\"value\":7}]}]"
+  let body = [
+    #("answer", json.string("{\"deltas\":[],\"deltas\":" <> hidden <> "}")),
+    #("private_draft", json.string("note")),
+  ]
+  let finish = fn() { call(context, turn, turn.token, "finish", "f", body) }
+  assert finish() == #(200, "{\"state\":\"done\",\"replayed\":false}")
+  let #(_, stored) = support.read(context, session)
+  assert !string.contains(stored, "invented")
+  // A repeat of an accepted answer is still the same answer.
+  assert finish() == #(200, "{\"state\":\"done\",\"replayed\":true}")
+}
+
 pub fn a_repeated_failure_is_stored_once_test() {
   let context = support.hub(support.database(), None)
   let session = support.fresh("s")

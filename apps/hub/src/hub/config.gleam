@@ -54,6 +54,11 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     False -> Ok(Nil)
   })
   use secret <- result.try(required(get, "KUMOREN_TURN_KEY"))
+  // A holder of a bearer token must not be able to sign turn tokens.
+  use _ <- result.try(case secret == access_token || secret == engine_token {
+    True -> Error(Invalid("KUMOREN_TURN_KEY"))
+    False -> Ok(Nil)
+  })
   use turn_key <- result.try(
     identity.signing_key(secret)
     |> result.replace_error(Invalid("KUMOREN_TURN_KEY")),

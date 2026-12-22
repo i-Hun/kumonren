@@ -1,11 +1,41 @@
-//// The citations of an answer. The engine is not trusted, so the hub takes them
-//// from the answer it stores, never from a list beside it.
+//// The answer of an engine. The engine is not trusted, so the hub stores its
+//// own encoding of what it parsed and takes the citations from that text,
+//// never from a list beside it.
 
+import gleam/dict.{type Dict}
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
 import gleam/result
+import gleam/string
 import mcp_hub
+
+/// The same answer written again. A reader of JSON may take another of two
+/// equal keys than the hub, so only one of them may be left. `null` is refused.
+pub fn normalize(answer: String) -> Result(String, Nil) {
+  json.parse(from: answer, using: tree_decoder())
+  |> result.replace_error(Nil)
+  |> result.map(json.to_string)
+}
+
+fn tree_decoder() -> decode.Decoder(json.Json) {
+  use <- decode.recursive
+  decode.one_of(decode.string |> decode.map(json.string), [
+    decode.int |> decode.map(json.int),
+    decode.float |> decode.map(json.float),
+    decode.bool |> decode.map(json.bool),
+    decode.list(tree_decoder()) |> decode.map(json.preprocessed_array),
+    decode.dict(decode.string, tree_decoder()) |> decode.map(object),
+  ])
+}
+
+/// Sorted keys: a repeated `finish` must give the same text.
+fn object(fields: Dict(String, json.Json)) -> json.Json {
+  fields
+  |> dict.to_list
+  |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
+  |> json.object
+}
 
 /// An answer is a JSON object with `deltas`, and every delta names at least one
 /// citation. Two equal reports have no delta and no citation.

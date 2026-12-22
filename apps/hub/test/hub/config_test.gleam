@@ -43,6 +43,11 @@ pub fn the_engine_does_not_share_the_token_of_the_user_test() {
     == Error(Invalid("KUMOREN_ENGINE_TOKEN"))
 }
 
+pub fn the_turn_key_is_no_bearer_token_test() {
+  use token <- list.each([support.access_token, support.engine_token])
+  assert with("KUMOREN_TURN_KEY", token) == Error(Invalid("KUMOREN_TURN_KEY"))
+}
+
 pub fn broken_numbers_are_refused_test() {
   use #(name, value) <- list.each([
     #("PORT", "http"),
