@@ -1,0 +1,130 @@
+//// Shared setup and helpers of the PostgreSQL tests.
+
+import audit
+import envoy
+import gleam/dict
+import gleam/erlang/process.{type Subject}
+import gleam/int
+import gleam/list
+import pog
+import sessions
+import storage
+
+pub fn with_turns(
+  run: fn(sessions.TurnStore, sessions.MessageStore, pog.Connection) -> Nil,
+) -> Nil {
+  let assert Ok(url) = envoy.get("DATABASE_URL")
+  let assert Ok(config) = storage.pool(process.new_name("test_pool"), url, 10)
+  let assert Ok(started) = pog.start(config)
+  run(
+    sessions.postgres_turns(started.data),
+    sessions.postgres(started.data),
+    started.data,
+  )
+}
+
+pub fn fresh(prefix: String) -> String {
+  prefix <> int.to_string(int.random(1_000_000_000))
+}
+
+pub fn ids(prefix: String, count: Int) -> List(String) {
+  int.range(from: 1, to: count + 1, with: [], run: list.prepend)
+  |> list.reverse
+  |> list.map(fn(number) { fresh(prefix) <> "-" <> int.to_string(number) })
+}
+
+pub fn message(
+  messages: sessions.MessageStore,
+  session_id: String,
+  text: String,
+) -> Int {
+  let assert Ok(sessions.Accepted(sequence:)) =
+    sessions.accept_message(
+      messages,
+      session_id:,
+      request_key: fresh("request"),
+      text:,
+    )
+  sequence
+}
+
+/// Opens a turn and returns its id. The message must exist.
+pub fn open_turn(
+  turns: sessions.TurnStore,
+  session_id: String,
+  sequence: Int,
+) -> String {
+  let turn_id = fresh("turn")
+  let assert Ok(sessions.Opened(turn_id:)) =
+    sessions.open_turn(turns, turn_id:, session_id:, message_sequence: sequence)
+  turn_id
+}
+
+/// Opens a message and claims it, so the turn is running and claimed.
+pub fn claimed_turn(
+  turns: sessions.TurnStore,
+  messages: sessions.MessageStore,
+  session_id: String,
+  question: String,
+) -> String {
+  let sequence = message(messages, session_id, question)
+  let turn_id = open_turn(turns, session_id, sequence)
+  let assert Ok(sessions.Claimed(turn_id: claimed, ..)) =
+    sessions.claim_turn(turns, claim_key: fresh("worker"))
+  assert claimed == turn_id
+  turn_id
+}
+
+/// Claims the turns left by other tests, each with its own key, until none
+/// waits. A test then starts from a known waiting queue.
+pub fn drain(turns: sessions.TurnStore, attempt: Int) -> Nil {
+  let key = fresh("drain") <> "-" <> int.to_string(attempt)
+  case sessions.claim_turn(turns, claim_key: key) {
+    Ok(sessions.Claimed(..)) -> drain(turns, attempt + 1)
+    _ -> Nil
+  }
+}
+
+/// Runs every job at the same time and returns all results.
+pub fn at_once(jobs: List(fn() -> a)) -> List(a) {
+  let inbox: Subject(a) = process.new_subject()
+  list.each(jobs, fn(job) { process.spawn(fn() { process.send(inbox, job()) }) })
+  list.map(jobs, fn(_) {
+    let assert Ok(value) = process.receive(inbox, within: 10_000)
+    value
+  })
+}
+
+pub fn events(db: pog.Connection, turn_id: String) -> List(audit.Recorded) {
+  let assert Ok(events) = audit.events(db, turn_id)
+  events
+}
+
+pub fn kinds(events: List(audit.Recorded)) -> List(String) {
+  list.map(events, fn(event) { event.event.kind })
+}
+
+pub fn code_fact(event: audit.Recorded, name: String) -> Result(String, Nil) {
+  case dict_get(event, name) {
+    Ok(audit.Code(value)) -> Ok(value)
+    _ -> Error(Nil)
+  }
+}
+
+pub fn number_fact(event: audit.Recorded, name: String) -> Result(Int, Nil) {
+  case dict_get(event, name) {
+    Ok(audit.Number(value)) -> Ok(value)
+    _ -> Error(Nil)
+  }
+}
+
+fn dict_get(event: audit.Recorded, name: String) -> Result(audit.Fact, Nil) {
+  dict.get(event.event.facts, name)
+}
+
+pub fn entry_at(
+  entries: List(sessions.Entry),
+  sequence: Int,
+) -> Result(sessions.Entry, Nil) {
+  list.find(entries, fn(entry) { entry.sequence == sequence })
+}

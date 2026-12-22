@@ -57,7 +57,7 @@ pub fn each_refusal_has_its_status_and_code_test() {
     #(sessions.RequestKeyReused, 409, "idempotency_key_reused"),
     #(sessions.TryAgain, 503, "try_again"),
     // The caller must not see the detail of a defect.
-    #(sessions.Failed("relation is missing"), 500, "internal"),
+    #(sessions.StoreDefect("relation is missing"), 500, "internal"),
   ])
   assert seen(call(message(), Error(refusal)))
     == #(status, "{\"error\":\"" <> code <> "\"}")
