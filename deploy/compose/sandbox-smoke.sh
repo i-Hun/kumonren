@@ -18,7 +18,7 @@ expect() { # WHAT WANTED GOT
   echo "ok: $1"
 }
 refused() { # WHAT COMMAND: the command must fail inside the sandbox
-  expect "$1" no "$(out "($2) >/dev/null 2>&1 && echo yes || echo no" | tail -1)"
+  expect "$1" no "$(out "($2) >/dev/null 2>&1 && echo yes || echo no" | grep . | tail -1)"
 }
 trap 'api DELETE "$one" >/dev/null; api DELETE "$two" >/dev/null' EXIT
 
