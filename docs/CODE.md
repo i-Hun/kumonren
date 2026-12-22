@@ -9,12 +9,13 @@ packages/sessions/   sessions and their messages
 packages/audit/      append-only events of a turn
 packages/agent_loop/ the agent loop: asks the model, reads reports, checks the answer
 packages/identity/   the short-lived token of a turn
+packages/mcp_hub/    documents, the read tool, the check of citations
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
 scripts/             migrations and code checks
 ```
 
-Later modules get their own package when their first slice is written: `sandbox`, `models`, `usage`, `approvals`, `mcp_hub`, `skill_hub`, `tasks`, `memory`. A bridge to an Elixir package goes to `ffi`. No empty packages in advance.
+Later modules get their own package when their first slice is written: `sandbox`, `models`, `usage`, `approvals`, `skill_hub`, `tasks`, `memory`. A bridge to an Elixir package goes to `ffi`. No empty packages in advance.
 
 ## A module
 

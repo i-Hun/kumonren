@@ -1,0 +1,45 @@
+//// Slice: add an immutable document. An operator's configuration calls it,
+//// never a model: a document is the report product's own file, not output.
+
+import gleam/result
+import mcp_hub/domain
+import mcp_hub/ports
+import mcp_hub/report
+
+pub type Command {
+  Command(name: String, body: String)
+}
+
+pub type Refusal {
+  InvalidName
+  InvalidReport
+  /// The name already holds another body. A document never changes.
+  NameTaken
+  TryAgain
+  Failed(detail: String)
+}
+
+pub fn handle(
+  store: ports.DocumentStore,
+  command: Command,
+) -> Result(domain.Receipt, Refusal) {
+  use name <- result.try(
+    domain.name(command.name) |> result.map_error(fn(_) { InvalidName }),
+  )
+  use _ <- result.try(
+    report.parse(command.body) |> result.replace_error(InvalidReport),
+  )
+  let sha256 = domain.digest(command.body)
+  use stored <- result.try(
+    store.add(domain.name_value(name), sha256, command.body)
+    |> result.map_error(store_refusal),
+  )
+  domain.receipt(sha256, stored) |> result.replace_error(NameTaken)
+}
+
+fn store_refusal(error: ports.StoreError) -> Refusal {
+  case error {
+    ports.StoreUnavailable -> TryAgain
+    ports.StoreDefect(detail:) -> Failed(detail)
+  }
+}
