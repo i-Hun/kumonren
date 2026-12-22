@@ -1,0 +1,280 @@
+//// Rules of the history of a turn. Pure: no database, clock, network, process.
+////
+//// The history holds every message of a turn in full and never changes. A
+//// checkpoint is an event too: it says how the working copy of the model
+//// differs from the messages before it.
+
+import gleam/bool
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import gleam/string
+import history/excerpt
+
+/// Bytes of all texts of one event.
+pub const event_byte_limit = 1_000_000
+
+const id_limit = 64
+
+const id_characters =
+  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
+
+/// `arguments` is JSON text as the model wrote it.
+pub type ToolCall {
+  ToolCall(id: String, name: String, arguments: String)
+}
+
+pub type Message {
+  System(text: String)
+  User(text: String)
+  ModelReply(text: String, tool_calls: List(ToolCall))
+  ToolResult(call_id: String, content: String)
+}
+
+/// One change of the working copy. `result` is the number of a tool result.
+pub type Checkpoint {
+  /// The summary replaces every message after the opening ones and up to
+  /// `through`.
+  Summarized(through: Int, summary: String)
+  ResultRemoved(result: Int)
+  /// Only the beginning and the end stay, together at most `bytes`.
+  ResultShortened(result: Int, bytes: Int)
+  ResultRetold(result: Int, text: String)
+}
+
+pub type Event {
+  Said(Message)
+  Compacted(Checkpoint)
+}
+
+pub type Recorded {
+  Recorded(sequence: Int, event: Event)
+}
+
+pub type Invalid {
+  InvalidTurnId
+  InvalidRequestKey
+  /// A call has no id or no name, or two calls of one reply share an id.
+  InvalidToolCall
+  EmptySummary
+  /// A size, a limit or a position is out of range.
+  InvalidNumber
+  EventTooLarge(limit: Int)
+}
+
+/// An event that passed every rule about itself. Only `entry` can build one.
+pub opaque type Entry {
+  Entry(turn_id: String, request_key: String, event: Event)
+}
+
+pub fn entry(
+  turn_id turn_id: String,
+  request_key request_key: String,
+  event event: Event,
+) -> Result(Entry, Invalid) {
+  use _ <- result.try(check_turn_id(turn_id))
+  use <- bool.guard(!is_id(request_key), Error(InvalidRequestKey))
+  use <- bool.guard(
+    byte_size(event) > event_byte_limit,
+    Error(EventTooLarge(event_byte_limit)),
+  )
+  use _ <- result.map(check_event(event))
+  Entry(turn_id:, request_key:, event:)
+}
+
+pub fn turn_id(entry: Entry) -> String {
+  entry.turn_id
+}
+
+pub fn request_key(entry: Entry) -> String {
+  entry.request_key
+}
+
+pub fn event(entry: Entry) -> Event {
+  entry.event
+}
+
+pub fn check_turn_id(turn_id: String) -> Result(Nil, Invalid) {
+  case is_id(turn_id) {
+    True -> Ok(Nil)
+    False -> Error(InvalidTurnId)
+  }
+}
+
+fn check_event(event: Event) -> Result(Nil, Invalid) {
+  let valid = fn(condition, invalid) {
+    bool.guard(condition, Ok(Nil), fn() { Error(invalid) })
+  }
+  case event {
+    Said(System(_)) | Said(User(_)) | Said(ToolResult(..)) -> Ok(Nil)
+    Said(ModelReply(tool_calls:, ..)) -> {
+      let ids = list.map(tool_calls, fn(call) { call.id })
+      let named =
+        list.all(tool_calls, fn(call) { call.id != "" && call.name != "" })
+      valid(named && list.unique(ids) == ids, InvalidToolCall)
+    }
+    Compacted(Summarized(summary: text, ..))
+    | Compacted(ResultRetold(text:, ..)) ->
+      valid(string.trim(text) != "", EmptySummary)
+    Compacted(ResultRemoved(_)) -> Ok(Nil)
+    Compacted(ResultShortened(bytes:, ..)) -> valid(bytes > 0, InvalidNumber)
+  }
+}
+
+fn byte_size(event: Event) -> Int {
+  case event {
+    Said(message) -> message_bytes(message)
+    Compacted(Summarized(summary: text, ..))
+    | Compacted(ResultRetold(text:, ..)) -> excerpt.size(text)
+    Compacted(ResultRemoved(_)) | Compacted(ResultShortened(..)) -> 0
+  }
+}
+
+pub fn message_bytes(message: Message) -> Int {
+  case message {
+    System(text) | User(text) -> excerpt.size(text)
+    ToolResult(call_id:, content:) ->
+      excerpt.size(call_id) + excerpt.size(content)
+    ModelReply(text:, tool_calls:) ->
+      list.fold(tool_calls, excerpt.size(text), fn(total, call) {
+        total
+        + excerpt.size(call.id)
+        + excerpt.size(call.name)
+        + excerpt.size(call.arguments)
+      })
+  }
+}
+
+/// Why the history refused an event. Decided under the lock of the turn.
+pub type Refusal {
+  /// The request key was already used for another event.
+  RequestKeyReused
+  /// The last reply still waits for a tool result.
+  CallsOpen
+  /// No open call has this id: it was never made, or it has a result.
+  UnknownCall
+  /// The summary would cut a call from its result, or hide what the model has
+  /// not answered yet, or cover nothing new.
+  UnsafeCut
+  /// The working copy holds no tool result with this number.
+  UnknownResult
+}
+
+pub type Decision {
+  Write
+  Replay(sequence: Int)
+  Refuse(Refusal)
+}
+
+/// `same_key` is the event stored under the request key. `known` are the
+/// events of the turn in order: all of them for a checkpoint, for a message
+/// at least those from the last reply on.
+pub fn decide(
+  entry: Entry,
+  same_key: Option(Recorded),
+  known: List(Recorded),
+) -> Decision {
+  case same_key {
+    Some(stored) if stored.event == entry.event -> Replay(stored.sequence)
+    Some(_) -> Refuse(RequestKeyReused)
+    None ->
+      case admit(entry.event, known) {
+        Ok(Nil) -> Write
+        Error(refusal) -> Refuse(refusal)
+      }
+  }
+}
+
+fn admit(event: Event, known: List(Recorded)) -> Result(Nil, Refusal) {
+  let require = fn(condition, refusal) {
+    bool.guard(condition, Ok(Nil), fn() { Error(refusal) })
+  }
+  case event {
+    Said(ToolResult(call_id:, ..)) ->
+      require(list.contains(open_calls(known), call_id), UnknownCall)
+    Said(System(_)) | Said(User(_)) | Said(ModelReply(..)) ->
+      require(open_calls(known) == [], CallsOpen)
+    Compacted(Summarized(through:, ..)) ->
+      require(list.contains(safe_cuts(known), through), UnsafeCut)
+    Compacted(ResultRemoved(result:))
+    | Compacted(ResultShortened(result:, ..))
+    | Compacted(ResultRetold(result:, ..)) ->
+      require(
+        result > summarized_through(known)
+          && list.any(known, fn(recorded) {
+          recorded.sequence == result && is_result(recorded.event)
+        }),
+        UnknownResult,
+      )
+  }
+}
+
+fn is_result(event: Event) -> Bool {
+  case event {
+    Said(ToolResult(..)) -> True
+    Said(_) | Compacted(_) -> False
+  }
+}
+
+/// Ids of the calls of the last reply that have no result yet.
+pub fn open_calls(events: List(Recorded)) -> List(String) {
+  list.fold(events, [], open_after)
+}
+
+fn open_after(open: List(String), recorded: Recorded) -> List(String) {
+  case recorded.event {
+    Said(ModelReply(tool_calls:, ..)) ->
+      list.map(tool_calls, fn(call) { call.id })
+    Said(ToolResult(call_id:, ..)) ->
+      list.filter(open, fn(id) { id != call_id })
+    Said(System(_)) | Said(User(_)) | Compacted(_) -> open
+  }
+}
+
+/// The last event that a summary already covers, or 0.
+pub fn summarized_through(events: List(Recorded)) -> Int {
+  list.fold(events, 0, fn(through, recorded) {
+    case recorded.event {
+      Compacted(Summarized(through: newer, ..)) -> newer
+      Said(_) | Compacted(_) -> through
+    }
+  })
+}
+
+/// Where a new summary may end, in order: after a reply whose calls all have
+/// results. The last reply and all that follows it stay, because the model has
+/// not answered them yet.
+pub fn safe_cuts(events: List(Recorded)) -> List(Int) {
+  let covered = summarized_through(events)
+  let last_reply =
+    list.fold(events, 0, fn(last, recorded) {
+      case recorded.event {
+        Said(ModelReply(..)) -> recorded.sequence
+        Said(_) | Compacted(_) -> last
+      }
+    })
+  let #(_, cuts) =
+    list.fold(events, #([], []), fn(state, recorded) {
+      let #(open, cuts) = state
+      let open = open_after(open, recorded)
+      let ends = case recorded.event {
+        Said(ModelReply(..)) | Said(ToolResult(..)) -> open == []
+        Said(System(_)) | Said(User(_)) | Compacted(_) -> False
+      }
+      case
+        ends && recorded.sequence > covered && recorded.sequence < last_reply
+      {
+        True -> #(open, [recorded.sequence, ..cuts])
+        False -> #(open, cuts)
+      }
+    })
+  list.reverse(cuts)
+}
+
+fn is_id(value: String) -> Bool {
+  let characters = string.to_graphemes(value)
+  let length = list.length(characters)
+  length > 0
+  && length <= id_limit
+  && list.all(characters, string.contains(id_characters, _))
+}

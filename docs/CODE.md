@@ -8,7 +8,8 @@ apps/engine/         runs one turn at a time against the hub
 apps/launcher/       starts sandboxes and runs commands in them
 packages/storage/    connection pool, transactions, typed database failures
 packages/sessions/   sessions, their messages and turns
-packages/audit/      append-only events of a turn
+packages/audit/      append-only events of a turn, without their text
+packages/history/    full messages of a turn, the working copy of the model
 packages/agent_loop/ the agent loop: asks the model, reads reports, checks the answer
 packages/identity/   the short-lived token of a turn
 packages/sandbox/    sandboxes through OpenShell or as Kubernetes pods
