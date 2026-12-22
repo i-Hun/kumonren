@@ -1,0 +1,19 @@
+# A Secret of the release namespace with two keys, made before the install:
+#   DATABASE_URL    postgres://user:password@host:5432/database, PostgreSQL 18
+#   KUMOREN_TOKEN   random, at least 32 characters
+# The chart never takes a secret as a value: Helm would keep it in its history.
+secret: kumoren
+
+# Built by deploy/hub.Dockerfile and deploy/migrate.Dockerfile of the same commit.
+images:
+  hub: kumoren-hub:dev
+  migrate: kumoren-migrate:dev
+  pullPolicy: IfNotPresent
+  # Names of Secrets with registry passwords.
+  pullSecrets: []
+
+hub:
+  replicas: 1
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 512Mi}
