@@ -22,6 +22,13 @@ running="$(kube version -o json | jq -r .serverVersion.gitVersion)"
   echo "The cluster runs $running, not v$version. Set KUBERNETES or remove it: kind delete cluster --name kumoren" >&2
   exit 1
 }
+# The network plugin in the 1.32.1 image lets a pod reach the Kubernetes API past
+# its NetworkPolicy. Take the plugin of the 1.35.8 image.
+if [ "$version" = 1.32.1 ]; then
+  kube -n kube-system set image daemonset/kindnet \
+    kindnet-cni=docker.io/kindest/kindnetd:v20260820-69b56db7@sha256:526969f0a1a7a788a7a96f53a4ad3b51607bde7bb2841edf52a02916e8d52650
+  kube -n kube-system rollout status daemonset/kindnet --timeout 180s
+fi
 for app in hub engine launcher; do
   docker build -f deploy/app.Dockerfile --build-arg "APP=$app" -t "kumoren-$app:$tag" .
 done
