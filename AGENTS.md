@@ -11,8 +11,8 @@ Rules for coding agents. Read [docs/CODE.md](docs/CODE.md) before writing code.
 
 ## Never
 
-- **No Erlang, Elixir or JavaScript.** Take a Gleam package. If none exists, stop and ask.
-- **No `@external`** outside `packages/ffi`. That package needs the owner's approval.
+- **No logic of ours outside Gleam.** Packages in Elixir or Erlang are welcome, code of ours in them is not. No JavaScript.
+- **No `@external` and no `.ex` file** outside `packages/ffi`. A bridge there only starts, calls and converts. It decides nothing and returns typed values.
 - **No `let assert`, `assert`, `panic`, `todo`** in `src/`. Return a typed `Result`.
 - **No SQL in Gleam strings.** Write a `.sql` file and run squirrel.
 - **No default that hides an error.** Map it to a named variant or return it.

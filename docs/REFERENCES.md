@@ -22,7 +22,7 @@ What we learn from other projects. No code is copied unless this page says so. C
 
 ## Libraries
 
-Versions are in `manifest.toml` of each package. Any maintained Hex package may be added; the pull request says why.
+Versions are in `manifest.toml` of each package. Any maintained Hex package may be added, Elixir included; the pull request says why.
 
 - `pog`: PostgreSQL client. The last release is from July 2025.
 - `squirrel`: generates typed functions from `.sql` files. Used only during development.
@@ -31,6 +31,5 @@ Versions are in `manifest.toml` of each package. Any maintained Hex package may 
 ## Rejected
 
 - **LiteLLM.** It was compromised twice in 2026, and with routing and fallback switched off it only forwards requests. See [ADR-0042](adr/0042-no-litellm.md), still a proposal.
-- **Oban and Ecto.** Mature, but they bring a second language. See [ADR-0040](adr/0040-one-repository-gleam-only.md).
 
 The reasons for older choices are in the [decisions](adr/README.md).

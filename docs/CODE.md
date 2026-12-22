@@ -11,7 +11,7 @@ deploy/compose/      one computer with Docker
 scripts/             migrations and code checks
 ```
 
-Later modules get their own package when their first slice is written: `agent_loop`, `sandbox`, `models`, `usage`, `identity`, `approvals`, `audit`, `mcp_hub`, `skill_hub`, `tasks`, `memory`. No empty packages in advance.
+Later modules get their own package when their first slice is written: `agent_loop`, `sandbox`, `models`, `usage`, `identity`, `approvals`, `audit`, `mcp_hub`, `skill_hub`, `tasks`, `memory`. A bridge to an Elixir package goes to `ffi`. No empty packages in advance.
 
 ## A module
 
@@ -43,8 +43,8 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 
 | Rule | Why |
 |---|---|
-| Only Gleam, and only in `apps/` and `packages/` | Types do not protect code in another language |
-| `@external` only in `packages/ffi` | Every hole in the types is in one place |
+| Our code is Gleam, and only in `apps/` and `packages/` | Types do not protect code in another language |
+| `@external` and Elixir files only in `packages/ffi`, together up to 300 lines of Elixir | A bridge to a package is fine, logic behind it is not, and every hole in the types is in one place |
 | No `let assert`, `assert`, `panic`, `todo` in `src/` | Errors stay visible in types |
 | SQL only in `.sql` files, `sql.gleam` only from squirrel | squirrel checks it against a real database and generates the types |
 | A table is named with its schema and used only by its owner | Modules stay separable |
@@ -52,7 +52,7 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 | Other packages, their tests included, import only the public file | Internals can change freely |
 | `domain`, `ports`, `handler` import no adapter, database, HTTP or OTP | Rules can be tested without infrastructure |
 | The environment is read only in `config.gleam` of an application | No hidden switches |
-| A dependency comes from Hex or from `packages/` | `manifest.toml` pins its version and checksum, so a new one shows in the diff |
+| A dependency comes from Hex, in Gleam, Erlang or Elixir, or from `packages/` | `manifest.toml` pins its version and checksum, so a new one shows in the diff |
 | A slice has a test | A sample without a test is not a sample |
 | Files up to 400 lines, documents up to their word limit, a new document gets one | Both people and agents can read them |
 

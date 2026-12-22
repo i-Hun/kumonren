@@ -17,7 +17,7 @@ The hub listens on `127.0.0.1:4000` only. The first start writes random secrets 
 
 ## Develop
 
-You need Gleam 1.19.2, Erlang/OTP 29, rebar3, Python 3.11+ and a disposable PostgreSQL 18.
+You need Gleam 1.19.2, Erlang/OTP 29, Elixir 1.20, rebar3, Python 3.11+ and a disposable PostgreSQL 18.
 
 ```sh
 export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres

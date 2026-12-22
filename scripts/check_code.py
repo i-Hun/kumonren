@@ -78,8 +78,16 @@ class Checker:
                 self.report(path, 1, "name it NNNN_<package>.sql or NNNN_<package>__<what>.sql")
             else:
                 self.tables(path, match[1])
+        self.bridges()
         self.documentation()
         return self.problems
+
+    def bridges(self) -> None:
+        files = sorted((self.root / self.rules["ffi"]["package"] / "src").rglob("*.ex"))
+        limit = self.rules["ffi"]["max_elixir_lines"]
+        lines = sum(path.read_text().count("\n") for path in files)
+        if lines > limit:
+            self.report(files[0], 1, f"{lines} lines of Elixir in all bridges, the limit is {limit}")
 
     def placement(self, path: Path, relative: Path, project: str | None) -> None:
         """Code outside the known projects would be seen by no other rule."""
@@ -87,10 +95,11 @@ class Checker:
         if str(relative) in self.rules["foreign_code"]:
             return
         if where[0] in ("apps", "packages"):
-            if kind not in PROJECT_FILES and path.name != ".gitignore":
-                self.report(path, 1, "only Gleam is allowed here")
+            bridge = kind == ".ex" and relative.is_relative_to(self.rules["ffi"]["package"] + "/src")
+            if kind not in PROJECT_FILES and path.name != ".gitignore" and not bridge:
+                self.report(path, 1, "our code is Gleam, a bridge in Elixir belongs to the ffi package")
         elif kind in FOREIGN:
-            self.report(path, 1, "only Gleam is allowed in this repository")
+            self.report(path, 1, "our code is Gleam and lives in apps/ and packages/")
         if kind == ".gleam" and not (project and where[2] in ("src", "test", "dev")):
             self.report(path, 1, "Gleam code lives in a package or an application")
         if path.name == "gleam.toml" and not (project and len(where) == 3):
