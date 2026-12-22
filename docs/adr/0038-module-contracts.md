@@ -1,6 +1,6 @@
 # ADR-0038: Bounded contexts and vertical slices
 
-Status: accepted; amended 2026-12-21 (no longer tied to Oban and Ecto, [ADR-0044](0044-gleam-core-elixir-packages.md)). Owner table mirrored in [chapter 3](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/03-components.md) §3.2.1.
+Status: accepted; amended 2026-12-21 (no longer tied to Oban and Ecto, [ADR-0044](0044-gleam-core-elixir-packages.md)), 2026-12-22 (History). Owner table mirrored in [chapter 3](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/03-components.md) §3.2.1.
 
 ## Context
 Product surfaces are not deployment boundaries: Control Plane policy and state stay apart from Compute Plane execution; contexts are Gleam modules per release, not a service, queue or database per feature.
@@ -11,7 +11,8 @@ Product surfaces are not deployment boundaries: Control Plane policy and state s
 | Owner | Exclusive internal state | Public example |
 |---|---|---|
 | Identity and policy | memberships, grants, approval decisions | authorize an exact operation |
-| Sessions | leases, epochs, turn history, checkpoints | claim a turn; check and lock a fence |
+| Sessions | leases, epochs | claim a turn; check and lock a fence |
+| History | events and checkpoints of a turn | record an event |
 | Schedules | triggers, occurrence records | occurrence due |
 | Planner | private cards, dependency graph, admission counters | admit a due card |
 | Team board | shared tasks, assignments | publish an authorized copy |
