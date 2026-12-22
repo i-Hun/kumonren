@@ -6,7 +6,9 @@ import usage/domain
 pub type StoreError {
   /// A rule refused the request. Nothing was written.
   Refused(domain.Refusal)
-  /// Not stored, or unknown. Safe to send again with the same request key.
+  /// Not stored, or unknown. Repeat only with the same request key: a repeat
+  /// may answer `AlreadySent`, and then the outcome is unknown, so the
+  /// provider is not called.
   StoreUnavailable
   /// A defect. Sending again will not help.
   StoreDefect(detail: String)

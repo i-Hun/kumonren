@@ -6,8 +6,8 @@ import gleam/list
 import gleam/option.{None, Some}
 import usage
 import usage/db.{
-  at_once, budget, drift_for, fresh, mark_sent, numbers, reserve, settle,
-  with_db,
+  at_once, budget, drift_for, fresh, mark_sent, numbers, release, reserve,
+  settle, with_db,
 }
 
 pub fn reserve_counter_accounting_test() {
@@ -225,4 +225,84 @@ pub fn a_cost_above_the_maximum_is_recorded_in_full_test() {
   // 150 settled plus 51 does not fit under 200.
   assert reserve(store, fresh("r"), turn, account, period, 51, 10_000)
     == Error(usage.BudgetExhausted)
+}
+
+pub fn one_request_id_through_two_budgets_at_once_test() {
+  use db <- with_db
+  let store = usage.postgres(db)
+  let period = "2026-12"
+  list.each(numbers(20), fn(_) {
+    let id = fresh("r")
+    let first_account = fresh("a")
+    let second_account = fresh("a")
+    let first_turn = fresh("t")
+    let second_turn = fresh("t")
+    assert usage.set_budget(
+        store,
+        account: first_account,
+        period:,
+        limit_micro: 1000,
+      )
+      == Ok(Nil)
+    assert usage.set_budget(
+        store,
+        account: second_account,
+        period:,
+        limit_micro: 1000,
+      )
+      == Ok(Nil)
+    let results =
+      at_once([
+        fn() {
+          usage.reserve(
+            store,
+            request_id: id,
+            turn_id: first_turn,
+            account: first_account,
+            period:,
+            route: "chat",
+            request_digest: "sha256:" <> id,
+            price_version: "v1",
+            maximum_micro: 100,
+            turn_limit_micro: 10_000,
+          )
+        },
+        fn() {
+          usage.reserve(
+            store,
+            request_id: id,
+            turn_id: second_turn,
+            account: second_account,
+            period:,
+            route: "chat",
+            request_digest: "sha256:" <> id,
+            price_version: "v1",
+            maximum_micro: 100,
+            turn_limit_micro: 10_000,
+          )
+        },
+      ])
+    assert list.count(results, fn(result) { result == Ok(usage.Done) }) == 1
+    assert list.count(results, fn(result) {
+        result == Error(usage.RequestIdReused)
+      })
+      == 1
+    let assert Some(first_budget) = budget(db, first_account, period)
+    let assert Some(second_budget) = budget(db, second_account, period)
+    // One budget holds the money; the other holds nothing.
+    assert first_budget.reserved_micro + second_budget.reserved_micro == 100
+  })
+}
+
+pub fn unknown_budget_and_request_are_typed_test() {
+  use db <- with_db
+  let store = usage.postgres(db)
+  let account = fresh("a")
+  let period = "2026-12"
+  let id = fresh("r")
+  assert reserve(store, id, fresh("t"), account, period, 100, 10_000)
+    == Error(usage.UnknownBudget)
+  assert mark_sent(store, id) == Error(usage.UnknownRequest)
+  assert settle(store, id, 50) == Error(usage.UnknownRequest)
+  assert release(store, id) == Error(usage.UnknownRequest)
 }

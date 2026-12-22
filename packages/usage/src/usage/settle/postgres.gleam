@@ -64,7 +64,8 @@ fn find_earlier(
     domain.Settled -> {
       use returned <- result.try(shared.query(sql.find_charge(tx, request_id)))
       case returned.rows {
-        [] -> Ok(None)
+        [] ->
+          Error(ports.StoreDefect(detail: "a settled reservation has no charge"))
         [row] ->
           domain.measured(
             model_actual: row.model_actual,

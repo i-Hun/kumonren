@@ -11,9 +11,10 @@ import usage/ports
 import usage/postgres as shared
 import usage/reserve/sql
 
-/// Lock order: the budget row, then the reservation id, then the turn row.
-/// The budget lock is what makes two reservations of one budget countable; the
-/// turn row orders the reservations of one turn across two periods.
+/// Lock order: the budget row, then the turn row, then the reservation id at
+/// the insert. The budget lock is what makes two reservations of one budget
+/// countable; the turn row orders the reservations of one turn across two
+/// periods; the unique id refuses a second reservation.
 pub fn reserve(
   db: pog.Connection,
   request: domain.Request,

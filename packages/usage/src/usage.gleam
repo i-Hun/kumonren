@@ -62,6 +62,9 @@ pub type Drift {
     charged_micro: Int,
     reserved_micro: Int,
     held_micro: Int,
+    /// Requests that are settled without a charge, or charged without being
+    /// settled.
+    mismatched_requests: Int,
   )
 }
 
@@ -92,6 +95,8 @@ pub fn set_budget(
   |> result.map_error(to_refusal)
 }
 
+/// `Repeated` says that the request is known, not that money is still held;
+/// `mark_sent` decides.
 pub fn reserve(
   store: Store,
   request_id request_id: String,
@@ -122,6 +127,8 @@ pub fn reserve(
   |> result.map_error(to_refusal)
 }
 
+/// Only `Ok(Nil)` permits sending. After `TryAgain` a repeat may answer
+/// `AlreadySent`: then the outcome is unknown and the provider is not called.
 pub fn mark_sent(
   store: Store,
   request_id request_id: String,
@@ -173,6 +180,7 @@ pub fn drift(db: pog.Connection) -> Result(List(Drift), storage.Failure) {
         charged_micro: drift.charged_micro,
         reserved_micro: drift.reserved_micro,
         held_micro: drift.held_micro,
+        mismatched_requests: drift.mismatched_requests,
       )
     }),
   )

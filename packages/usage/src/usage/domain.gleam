@@ -6,7 +6,8 @@ import gleam/option.{type Option, Some}
 import gleam/result
 import gleam/string
 
-/// The largest amount a column accepts without losing precision.
+/// The largest integer that a JSON reader keeps exactly. The columns hold more,
+/// but a reply that loses a microdollar is not worth it.
 pub const max_micro = 9_007_199_254_740_991
 
 const id_limit = 128
@@ -66,6 +67,9 @@ pub type Drift {
     charged_micro: Int,
     reserved_micro: Int,
     held_micro: Int,
+    /// Requests that are settled without a charge, or charged without being
+    /// settled.
+    mismatched_requests: Int,
   )
 }
 

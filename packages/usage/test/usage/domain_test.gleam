@@ -242,7 +242,7 @@ pub fn settle_is_idempotent_and_refuses_another_cost_test() {
 
 pub fn a_request_replay_needs_equal_data_test() {
   let request = valid_request()
-  let stored = fn(maximum_micro) {
+  let same =
     domain.Stored(
       turn_id: "t-1",
       account: "a-1",
@@ -250,21 +250,22 @@ pub fn a_request_replay_needs_equal_data_test() {
       route: "chat",
       request_digest: "sha256:abc",
       price_version: "v1",
-      maximum_micro:,
-    )
-  }
-  assert domain.matches(request, stored(100))
-  assert !domain.matches(request, stored(101))
-  assert !domain.matches(
-    request,
-    domain.Stored(
-      turn_id: "t-2",
-      account: "a-1",
-      period: "2026-12",
-      route: "chat",
-      request_digest: "sha256:abc",
-      price_version: "v1",
       maximum_micro: 100,
-    ),
+    )
+  assert domain.matches(request, same)
+  // One changed field is enough to make a stored request another request.
+  list.each(
+    [
+      domain.Stored(..same, turn_id: "t-2"),
+      domain.Stored(..same, account: "a-2"),
+      domain.Stored(..same, period: "2027-01"),
+      domain.Stored(..same, route: "other"),
+      domain.Stored(..same, request_digest: "sha256:other"),
+      domain.Stored(..same, price_version: "v2"),
+      domain.Stored(..same, maximum_micro: 101),
+    ],
+    fn(other) {
+      assert !domain.matches(request, other)
+    },
   )
 }

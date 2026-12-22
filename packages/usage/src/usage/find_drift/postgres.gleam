@@ -23,6 +23,7 @@ pub fn drift(
         charged_micro: row.charged_micro,
         reserved_micro: row.reserved_micro,
         held_micro: row.held_micro,
+        mismatched_requests: row.mismatched_requests,
       )
     }),
   )
