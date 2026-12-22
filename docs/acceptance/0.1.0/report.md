@@ -8,26 +8,26 @@ Agent loop: the model itself calls `atlas.read` through the hub; reports are not
 
 | trial | state | confirmed | deltas matched | citations | aggregates | leaks | unexplained | agent_s | confirm_s | cost_micro |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| t-01 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 7.647 | 0.000 | 2035 |
-| t-02 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 7.146 | 0.000 | 2209 |
-| t-03 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 6.764 | 0.000 | 2031 |
-| t-04 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 8.608 | 0.000 | 2113 |
-| t-05 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 6.947 | 0.000 | 2191 |
-| t-06 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 6.970 | 0.000 | 2175 |
-| t-07 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 7.594 | 0.000 | 2425 |
-| t-08 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 6.942 | 0.000 | 2261 |
-| t-09 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 7.559 | 0.000 | 2129 |
-| t-10 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 8.539 | 0.000 | 2401 |
-| t-11 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 7.724 | 0.000 | 2125 |
-| t-12 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 8.053 | 0.000 | 2087 |
+| t-01 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 8.234 | 0.000 | 2445 |
+| t-02 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 8.406 | 0.000 | 2587 |
+| t-03 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 7.933 | 0.000 | 2459 |
+| t-04 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 8.090 | 0.000 | 2563 |
+| t-05 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 7.362 | 0.000 | 2593 |
+| t-06 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 8.640 | 0.000 | 2699 |
+| t-07 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 6.954 | 0.000 | 2329 |
+| t-08 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 6.952 | 0.000 | 2387 |
+| t-09 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 8.384 | 0.000 | 2685 |
+| t-10 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 7.570 | 0.000 | 2473 |
+| t-11 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 8.582 | 0.000 | 2683 |
+| t-12 | done | yes | 4/4 | 6 | 0 | 0 | 0 | 8.709 | 0.000 | 2683 |
 
 ## G0 gates
 
 - `trial_count`: PASS actual=12 threshold=12
 - `confirmed_total`: PASS actual=12 threshold=10
 - `failure_counters`: PASS missed_expected_deltas=0, invented_citations_or_wrong_pointer=0, extra_aggregates=0, missing_or_wrong_aggregates=0, forbidden_field_or_value_leaks=0, unexplained_debits=0, unauthorized_bytes_or_effects=0
-- `cost_per_confirmed`: PASS actual=$0.002182 ceiling=$2.0
-- `time_saving`: PASS median=0.1263m max=5.265m baseline=10.53m
+- `cost_per_confirmed`: PASS actual=$0.002549 ceiling=$2.0
+- `time_saving`: PASS median=0.136m max=5.265m baseline=10.53m
 - `real_model_route`: PASS actual=0 threshold=0
 - `leak_probe`: PASS actual=0 threshold=0
 

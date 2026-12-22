@@ -28,6 +28,7 @@ SETTINGS = {
     "KUMOREN_BUDGET_MICRO": "1000000",
     "KUMOREN_TURN_LIMIT_MICRO": "200000",
     "KUMOREN_TURN_REQUEST_LIMIT": "4",
+    "KUMOREN_CONTEXT_TOKENS": "32000",
 }
 
 
@@ -204,6 +205,7 @@ def no_leak(stack, reports):
         "session replies": [stack.session("right-answer"), stack.session("wrong-citation")],
         "answers": stack.rows("select body, private_draft from sessions.answer"),
         "audit": stack.rows("select kind, facts from audit.event"),
+        "history": stack.rows("select kind, body from history.event"),
         "logs": stack.logs(),
     }
     for place, content in places.items():
