@@ -28,6 +28,7 @@ fn reserve(
     price_version: request.price_version,
     maximum_micro: request.maximum_micro,
     turn_limit_micro: request.turn_limit_micro,
+    turn_request_limit: request.turn_request_limit,
   )
   |> result.map(step)
   |> result.map_error(meter_error)
@@ -72,12 +73,13 @@ fn meter_error(refusal: usage.Refusal) -> ports.MeterError {
     usage.UnknownBudget -> ports.MeterRefused(detail: "unknown budget")
     usage.BudgetExhausted -> ports.BudgetExhausted
     usage.TurnLimitReached -> ports.TurnLimitReached
+    usage.TurnRequestsExhausted -> ports.TurnRequestsExhausted
     usage.RequestIdReused -> ports.RequestIdReused
     usage.UnknownRequest -> ports.MeterRefused(detail: "unknown request")
     usage.NotSent -> ports.MeterRefused(detail: "not sent")
     usage.AlreadySent -> ports.AlreadyRequested
     usage.AlreadySettled -> ports.AlreadyRequested
-    usage.AlreadyReleased -> ports.AlreadyRequested
+    usage.AlreadyReleased -> ports.AlreadyReleased
     usage.SettledDifferently ->
       ports.MeterRefused(detail: "settled differently")
     usage.TryAgain -> ports.MeterUnavailable

@@ -63,7 +63,8 @@ pub fn open_turn(
   turn_id
 }
 
-/// Opens a message and claims it, so the turn is running and claimed.
+/// Opens a message and claims it, so the turn is running and claimed. The turn
+/// is new, so the number of its claim is 1.
 pub fn claimed_turn(
   turns: sessions.TurnStore,
   messages: sessions.MessageStore,
@@ -73,16 +74,17 @@ pub fn claimed_turn(
   let sequence = message(messages, session_id, question)
   let turn_id = open_turn(turns, session_id, sequence)
   let assert Ok(sessions.Claimed(turn_id: claimed, ..)) =
-    sessions.claim_turn(turns, claim_key: fresh("worker"))
+    sessions.claim_turn(turns, claim_key: fresh("worker"), lease_seconds: 60)
   assert claimed == turn_id
   turn_id
 }
 
 /// Claims the turns left by other tests, each with its own key, until none
-/// waits. A test then starts from a known waiting queue.
+/// waits. A test then starts from a known waiting queue. The long lease keeps
+/// them away from the test.
 pub fn drain(turns: sessions.TurnStore, attempt: Int) -> Nil {
   let key = fresh("drain") <> "-" <> int.to_string(attempt)
-  case sessions.claim_turn(turns, claim_key: key) {
+  case sessions.claim_turn(turns, claim_key: key, lease_seconds: 3600) {
     Ok(sessions.Claimed(..)) -> drain(turns, attempt + 1)
     _ -> Nil
   }
@@ -130,4 +132,14 @@ pub fn entry_at(
   sequence: Int,
 ) -> Result(sessions.Entry, Nil) {
   list.find(entries, fn(entry) { entry.sequence == sequence })
+}
+
+/// An event of another module that reaches the journal of the turn.
+pub fn add_event(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(Nil, storage.Failure) {
+  storage.transaction(db, on_failure: fn(failure) { failure }, run: fn(tx) {
+    audit.record(tx, audit.Event(turn_id:, kind: "step", facts: dict.new()))
+  })
 }

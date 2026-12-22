@@ -1,11 +1,15 @@
 //// Public entry of the models module. Other packages import only this file.
 
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import models/complete/handler
 import models/complete/openai
 import models/complete/usage as usage_adapter
 import models/domain
+import models/find_answer/postgres as find_answer_postgres
 import models/ports
+import models/save_answer/postgres as save_answer_postgres
+import pog
 import usage
 
 pub type Route =
@@ -18,6 +22,28 @@ pub type Meter =
 /// retry by itself: a second send under a new key could pay twice.
 pub type Provider =
   ports.Provider
+
+pub type SavedAnswer {
+  SavedAnswer(
+    input_digest: String,
+    model: String,
+    output: String,
+    input_tokens: Int,
+    output_tokens: Int,
+  )
+}
+
+pub type AnswerError {
+  /// The store is not reachable; the outcome may be unknown.
+  AnswerUnavailable
+  /// A rule or a defect refused the step.
+  AnswerFailed(detail: String)
+}
+
+/// The saved answers of provider calls. An answer is stored before it is
+/// settled, so a replay repeats the charge, never the call.
+pub type Answers =
+  ports.Answers
 
 pub type Invalid {
   /// A configuration value no request can use. The field is named.
@@ -53,7 +79,12 @@ pub type Interrupted {
 }
 
 pub type Completion {
-  Completion(model: String, output: String, billing: Billing)
+  Completion(
+    model: String,
+    output: String,
+    billing: Billing,
+    save_failure: Option(AnswerError),
+  )
 }
 
 pub type Billing {
@@ -75,10 +106,14 @@ pub type Refusal {
   InvalidInput
   BudgetExhausted
   TurnLimitReached
+  TurnRequestsExhausted
   RequestIdReused
   AlreadyRequested
+  AlreadyReleased
   MeterUnavailable
   MeterRefused(detail: String)
+  /// The answers store could not be read. Nothing was reserved or sent.
+  AnswersUnavailable
   /// It may have been paid; the maximum stays counted.
   OutcomeUnknown(code: String)
 }
@@ -106,6 +141,15 @@ pub fn route(
 
 pub fn meter(store: usage.Store) -> Meter {
   usage_adapter.meter(store)
+}
+
+pub fn postgres(db: pog.Connection) -> Answers {
+  ports.Answers(
+    find: fn(request_id) { find_answer_postgres.find(db, request_id) },
+    save: fn(request_id, saved) {
+      save_answer_postgres.save(db, request_id, saved)
+    },
+  )
 }
 
 /// The adapter sends `max_output_tokens` and does not retry by itself: a
@@ -149,6 +193,7 @@ pub fn openai_provider(
 /// `OutcomeUnknown` means this call did not send anything.
 pub fn complete(
   meter: Meter,
+  answers: Answers,
   provider: Provider,
   allowed_route: Route,
   request_id request_id: String,
@@ -158,9 +203,11 @@ pub fn complete(
   route route: String,
   input input: String,
   turn_limit_micro turn_limit_micro: Int,
+  turn_request_limit turn_request_limit: Int,
 ) -> Result(Completion, Refusal) {
   handler.handle(
     meter,
+    answers,
     provider,
     allowed_route,
     handler.Command(
@@ -171,6 +218,7 @@ pub fn complete(
       route: route,
       input: input,
       turn_limit_micro: turn_limit_micro,
+      turn_request_limit: turn_request_limit,
     ),
   )
   |> result.map(to_completion)
@@ -179,8 +227,23 @@ pub fn complete(
 
 fn to_completion(completion: handler.Completion) -> Completion {
   case completion {
-    handler.Completion(model:, output:, billing:) ->
-      Completion(model:, output:, billing: to_billing(billing))
+    handler.Completion(model:, output:, billing:, save_failure:) ->
+      Completion(
+        model:,
+        output:,
+        billing: to_billing(billing),
+        save_failure: case save_failure {
+          None -> None
+          Some(error) -> Some(to_answer_error(error))
+        },
+      )
+  }
+}
+
+fn to_answer_error(error: ports.AnswerError) -> AnswerError {
+  case error {
+    ports.AnswersUnavailable -> AnswerUnavailable
+    ports.AnswersFailed(detail:) -> AnswerFailed(detail:)
   }
 }
 
@@ -205,10 +268,13 @@ fn to_refusal(refusal: handler.Refusal) -> Refusal {
     handler.InvalidInput -> InvalidInput
     handler.BudgetExhausted -> BudgetExhausted
     handler.TurnLimitReached -> TurnLimitReached
+    handler.TurnRequestsExhausted -> TurnRequestsExhausted
     handler.RequestIdReused -> RequestIdReused
     handler.AlreadyRequested -> AlreadyRequested
+    handler.AlreadyReleased -> AlreadyReleased
     handler.MeterUnavailable -> MeterUnavailable
     handler.MeterRefused(detail:) -> MeterRefused(detail:)
+    handler.AnswersUnavailable -> AnswersUnavailable
     handler.OutcomeUnknown(code:) -> OutcomeUnknown(code:)
   }
 }

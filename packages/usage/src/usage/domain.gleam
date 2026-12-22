@@ -27,6 +27,7 @@ pub opaque type Request {
     price_version: String,
     maximum_micro: Int,
     turn_limit_micro: Int,
+    turn_request_limit: Int,
   )
 }
 
@@ -58,6 +59,12 @@ pub type Budget {
   Budget(limit_micro: Int, reserved_micro: Int, settled_micro: Int)
 }
 
+/// What one turn already uses: its money and its requests, both without the
+/// released ones.
+pub type Turn {
+  Turn(used_micro: Int, requests: Int)
+}
+
 /// A budget whose counters are not explained by its records.
 pub type Drift {
   Drift(
@@ -86,6 +93,7 @@ pub type Refusal {
   UnknownBudget
   BudgetExhausted
   TurnLimitReached
+  TurnRequestsExhausted
   RequestIdReused
   UnknownRequest
   NotSent
@@ -132,6 +140,7 @@ pub fn request(
   price_version price_version: String,
   maximum_micro maximum_micro: Int,
   turn_limit_micro turn_limit_micro: Int,
+  turn_request_limit turn_request_limit: Int,
 ) -> Result(Request, Refusal) {
   use _ <- result.try(check_identifier(request_id, "request_id"))
   use _ <- result.try(check_identifier(turn_id, "turn_id"))
@@ -142,6 +151,7 @@ pub fn request(
   use _ <- result.try(check_identifier(price_version, "price_version"))
   use _ <- result.try(check_amount(maximum_micro, 1, "maximum_micro"))
   use _ <- result.try(check_amount(turn_limit_micro, 0, "turn_limit_micro"))
+  use _ <- result.try(check_amount(turn_request_limit, 1, "turn_request_limit"))
   Ok(Request(
     request_id:,
     turn_id:,
@@ -152,6 +162,7 @@ pub fn request(
     price_version:,
     maximum_micro:,
     turn_limit_micro:,
+    turn_request_limit:,
   ))
 }
 
@@ -189,6 +200,10 @@ pub fn maximum_micro(request: Request) -> Int {
 
 pub fn turn_limit_micro(request: Request) -> Int {
   request.turn_limit_micro
+}
+
+pub fn turn_request_limit(request: Request) -> Int {
+  request.turn_request_limit
 }
 
 /// A settlement that passed every rule. Input tokens are above zero, so a paid
@@ -232,8 +247,8 @@ pub fn state_from_text(text: String) -> Result(State, Nil) {
   }
 }
 
-/// A replay changes nothing when every field but the turn limit and the state
-/// is equal. The state may have moved on since the first call.
+/// A replay changes nothing when every field but the limits of the turn and
+/// the state is equal. The state may have moved on since the first call.
 pub fn matches(request: Request, stored: Stored) -> Bool {
   request.turn_id == stored.turn_id
   && request.account == stored.account
@@ -245,10 +260,10 @@ pub fn matches(request: Request, stored: Stored) -> Bool {
 }
 
 /// A reservation may use a new budget only if it fits under the limit and under
-/// the limit of the turn.
+/// both limits of the turn. The hub sets the limits, never the engine.
 pub fn admit(
   budget: Budget,
-  turn_used: Int,
+  turn: Turn,
   request: Request,
 ) -> Result(Nil, Refusal) {
   let used = budget.reserved_micro + budget.settled_micro
@@ -257,8 +272,12 @@ pub fn admit(
     return: Error(BudgetExhausted),
   )
   use <- bool.guard(
-    when: turn_used + request.maximum_micro > request.turn_limit_micro,
+    when: turn.used_micro + request.maximum_micro > request.turn_limit_micro,
     return: Error(TurnLimitReached),
+  )
+  use <- bool.guard(
+    when: turn.requests >= request.turn_request_limit,
+    return: Error(TurnRequestsExhausted),
   )
   Ok(Nil)
 }

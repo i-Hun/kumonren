@@ -20,6 +20,7 @@ pub type TurnStore {
   TurnStore(
     open: fn(domain.Open) -> Result(domain.Opened, StoreError),
     claim: fn(domain.Claim) -> Result(domain.Claimed, StoreError),
+    renew: fn(domain.Renew) -> Result(Nil, StoreError),
     complete: fn(domain.Complete) -> Result(domain.Completed, StoreError),
     fail: fn(domain.Fail) -> Result(domain.Failed, StoreError),
     read: fn(domain.Read) -> Result(List(domain.Entry), StoreError),

@@ -25,6 +25,7 @@ pub type Grant {
   Grant(
     turn_id: String,
     session_id: String,
+    claim_number: Int,
     agent: String,
     model: String,
     tools: List(String),
@@ -61,6 +62,7 @@ pub fn valid_lifetime(seconds: Int) -> Bool {
 pub fn validate(grant: Grant) -> Result(Grant, Invalid) {
   use <- bool.guard(!is_id(grant.turn_id), Error(InvalidField("turn_id")))
   use <- bool.guard(!is_id(grant.session_id), Error(InvalidField("session_id")))
+  use <- bool.guard(grant.claim_number < 1, Error(InvalidField("claim_number")))
   use <- bool.guard(!is_name(grant.agent), Error(InvalidField("agent")))
   use <- bool.guard(!is_name(grant.model), Error(InvalidField("model")))
   use <- bool.guard(

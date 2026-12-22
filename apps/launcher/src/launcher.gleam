@@ -1,6 +1,7 @@
-//// Starts sandboxes and runs commands in them. It is the only client of the
-//// OpenShell gateway, which owns the Docker socket, so it offers little and
-//// takes no image, limit, path or network rule from a caller.
+//// Starts sandboxes and runs commands in them. Only it may ask for one, from
+//// the OpenShell gateway, which owns the Docker socket, or from Kubernetes. So
+//// it offers little and takes no image, limit, path or network rule from a
+//// caller.
 
 import gleam/erlang/process
 import gleam/otp/static_supervisor as supervisor
@@ -25,14 +26,7 @@ pub fn main() -> Nil {
 }
 
 fn start(config: Config) -> Result(Nil, String) {
-  use driver <- result.try(sandbox.openshell(
-    host: config.openshell_host,
-    port: config.openshell_port,
-    certificates: config.openshell_certificates,
-    image: config.image,
-    memory_mb: config.memory_mb,
-    cpus: config.cpus,
-  ))
+  use driver <- result.try(driver(config))
   let context =
     Context(
       start: sandbox.start(driver, _),
@@ -54,4 +48,33 @@ fn start(config: Config) -> Result(Nil, String) {
   |> supervisor.start
   |> result.replace(Nil)
   |> result.map_error(string.inspect)
+}
+
+fn driver(config: Config) -> Result(sandbox.Driver, String) {
+  let config.Config(image:, memory_mb:, cpus:, ..) = config
+  case config.driver {
+    config.OpenShell(host:, port:, certificates:) ->
+      sandbox.openshell(host:, port:, certificates:, image:, memory_mb:, cpus:)
+    config.Kubernetes(
+      host:,
+      port:,
+      account:,
+      namespace:,
+      disk_gb:,
+      placement:,
+      storage_class:,
+    ) ->
+      Ok(sandbox.kubernetes(
+        host:,
+        port:,
+        account:,
+        namespace:,
+        image:,
+        memory_mb:,
+        cpus:,
+        disk_gb:,
+        placement:,
+        storage_class:,
+      ))
+  }
 }

@@ -63,9 +63,12 @@ pub fn refuse(refusal: sessions.Refusal) -> Response {
     sessions.UnknownSession -> problem("unknown_session", 404)
     sessions.TurnFinished | sessions.ClaimFinished ->
       problem("turn_finished", 409)
+    sessions.ClaimLost -> problem("claim_lost", 409)
     // The hub makes these values itself, so a refusal of them is its defect.
     sessions.InvalidTurnId
     | sessions.InvalidSequence
+    | sessions.InvalidClaimNumber
+    | sessions.InvalidLease
     | sessions.TurnIdReused
     | sessions.UnknownMessage
     | sessions.UnknownTurn

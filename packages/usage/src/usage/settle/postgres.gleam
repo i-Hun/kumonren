@@ -111,7 +111,7 @@ fn apply(
       cost,
     )),
   )
-  use _ <- result.try(shared.record_audit(
+  use _ <- result.try(shared.record_late_audit(
     tx,
     row.turn_id,
     "usage.settled",

@@ -46,6 +46,7 @@ pub fn settings() -> List(#(String, String)) {
     #("KUMOREN_MODEL_TIMEOUT_SECONDS", "30"),
     #("KUMOREN_BUDGET_MICRO", "1000000000"),
     #("KUMOREN_TURN_LIMIT_MICRO", "1000000"),
+    #("KUMOREN_TURN_REQUEST_LIMIT", "12"),
   ]
 }
 
@@ -68,9 +69,11 @@ pub fn without_database(
   )
 }
 
+/// Every test starts its own pool and none of them is closed, so all of them
+/// together must stay under the 100 connections of PostgreSQL.
 pub fn database() -> pog.Connection {
   let assert Ok(url) = envoy.get("DATABASE_URL")
-  let assert Ok(pool) = storage.pool(process.new_name("test_pool"), url, 5)
+  let assert Ok(pool) = storage.pool(process.new_name("test_pool"), url, 1)
   let assert Ok(started) = pog.start(pool)
   started.data
 }
@@ -78,7 +81,8 @@ pub fn database() -> pog.Connection {
 pub fn hub(db: pog.Connection, provider: Option(models.Provider)) -> Context {
   let config = configuration()
   let assert Ok(Nil) = context.set_budget(db, config)
-  context.build(db, config, provider)
+  // Turns that a test leaves behind must not come back while others run.
+  Context(..context.build(db, config, provider), claim_seconds: 900)
 }
 
 /// A provider that answers as `answering` and reports each send.
@@ -157,7 +161,7 @@ pub fn open_and_claim(
   claim_until(context, "Compare " <> session_id, 1000)
 }
 
-fn claim_until(
+pub fn claim_until(
   context: Context,
   question: String,
   left: Int,
@@ -168,6 +172,71 @@ fn claim_until(
   case text_of(body, "question") == question {
     True -> #(key, body)
     False -> claim_until(context, question, left - 1)
+  }
+}
+
+pub type Turn {
+  Turn(id: String, token: String, claim_key: String)
+}
+
+pub fn claimed(context: Context, session_id: String) -> Turn {
+  let #(claim_key, body) = open_and_claim(context, session_id)
+  Turn(id: text_of(body, "turn_id"), token: text_of(body, "token"), claim_key:)
+}
+
+pub fn call(
+  context: Context,
+  turn: Turn,
+  token: String,
+  action: String,
+  key: String,
+  body: List(#(String, json.Json)),
+) -> #(Int, String) {
+  let path = "/internal/v1/turns/" <> turn.id <> "/" <> action
+  send(context, post(path, token, key, body))
+}
+
+pub fn model_body(model: String) {
+  model_body_with(model, "{\"messages\":[]}")
+}
+
+pub fn model_body_with(model: String, input: String) {
+  [#("model", json.string(model)), #("input", json.string(input))]
+}
+
+pub fn tool_body(tool: String, document: String) {
+  [#("tool", json.string(tool)), #("document", json.string(document))]
+}
+
+pub fn finish_body(document: String, value: Int) {
+  let citation =
+    json.object([
+      #("report", json.string(document)),
+      #("pointer", json.string("/rows/0/sessions")),
+      #("value", json.int(value)),
+    ])
+  let delta = json.object([#("citations", json.array([citation], fn(c) { c }))])
+  let answer =
+    json.object([#("deltas", json.array([delta], fn(d) { d }))])
+    |> json.to_string
+  [
+    #("answer", json.string(answer)),
+    #("private_draft", json.string("private note")),
+  ]
+}
+
+pub fn first_sessions(source: String) -> Int {
+  let row = decode.at(["sessions"], decode.int)
+  let assert Ok([value, ..]) =
+    json.parse(source, decode.at(["rows"], decode.list(row)))
+  value
+}
+
+/// Takes every turn that other tests left, so the next claim gets a new one.
+pub fn drain(context: Context) -> Nil {
+  case claim(context, fresh("drain")) {
+    #(200, _) -> drain(context)
+    _ -> Nil
   }
 }
 

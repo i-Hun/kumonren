@@ -68,6 +68,14 @@ pub fn invalid_session_id_is_named_test() {
     == "session_id"
 }
 
+pub fn invalid_claim_number_is_named_test() {
+  let grant = fixtures.grant()
+  assert invalid_field(issue(identity.Grant(..grant, claim_number: 0), 60))
+    == "claim_number"
+  assert invalid_field(issue(identity.Grant(..grant, claim_number: -1), 60))
+    == "claim_number"
+}
+
 pub fn invalid_agent_is_named_test() {
   let grant = fixtures.grant()
   assert invalid_field(issue(identity.Grant(..grant, agent: ""), 60)) == "agent"
@@ -119,6 +127,7 @@ pub fn limits_pass_test() {
       identity.Grant(
         turn_id: string.repeat("a", 64),
         session_id: string.repeat("b", 64),
+        claim_number: 1,
         agent: "agent/1.0:beta",
         model: "model/1.0:beta",
         tools: [

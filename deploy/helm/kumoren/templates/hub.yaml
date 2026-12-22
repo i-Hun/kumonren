@@ -15,6 +15,7 @@ spec:
       labels:
         {{- include "kumoren.hub" . | nindent 8 }}
     spec:
+      automountServiceAccountToken: false
       {{- include "kumoren.pod" . | nindent 6 }}
       containers:
         - name: hub
@@ -24,7 +25,7 @@ spec:
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: DATABASE_URL}
-            {{- range list "KUMOREN_TOKEN" "KUMOREN_ENGINE_TOKEN" "KUMOREN_TURN_KEY" "KUMOREN_MODEL" "KUMOREN_PRICE_VERSION" "KUMOREN_INPUT_PRICE" "KUMOREN_OUTPUT_PRICE" "KUMOREN_MAX_OUTPUT_TOKENS" "KUMOREN_MODEL_URL" "KUMOREN_MODEL_KEY" "KUMOREN_MODEL_TIMEOUT_SECONDS" "KUMOREN_BUDGET_MICRO" "KUMOREN_TURN_LIMIT_MICRO" }}
+            {{- range list "KUMOREN_TOKEN" "KUMOREN_ENGINE_TOKEN" "KUMOREN_TURN_KEY" "KUMOREN_MODEL" "KUMOREN_PRICE_VERSION" "KUMOREN_INPUT_PRICE" "KUMOREN_OUTPUT_PRICE" "KUMOREN_MAX_OUTPUT_TOKENS" "KUMOREN_MODEL_URL" "KUMOREN_MODEL_KEY" "KUMOREN_MODEL_TIMEOUT_SECONDS" "KUMOREN_BUDGET_MICRO" "KUMOREN_TURN_LIMIT_MICRO" "KUMOREN_TURN_REQUEST_LIMIT" }}
             - name: {{ . }}
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}}

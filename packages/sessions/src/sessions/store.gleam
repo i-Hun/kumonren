@@ -1,15 +1,19 @@
 //// PostgreSQL helpers shared by the slices: driver errors become one typed
-//// failure, and audit events and digests are built in one place.
+//// failure; a turn is locked and read, and audit events and digests are built,
+//// in one place.
 
 import audit
 import gleam/bit_array
 import gleam/crypto
 import gleam/dict
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import pog
+import sessions/decisions
 import sessions/domain
 import sessions/ports.{type StoreError}
+import sessions/sql
 import storage
 
 pub fn query(
@@ -55,6 +59,39 @@ pub fn store_error(failure: storage.Failure) -> StoreError {
   }
 }
 
+/// Locks the turn until the end of the caller's transaction, then reads it.
+pub fn locked_turn(
+  tx: pog.Connection,
+  turn_id: String,
+) -> Result(Option(decisions.TurnContent), StoreError) {
+  use locked <- result.try(query(sql.lock_turn(tx, turn_id)))
+  case locked.rows {
+    [row] -> read_turn(tx, row.turn_id) |> result.map(Some)
+    _ -> Ok(None)
+  }
+}
+
+/// The turn row must be locked before this call.
+pub fn read_turn(
+  tx: pog.Connection,
+  turn_id: String,
+) -> Result(decisions.TurnContent, StoreError) {
+  use row <- result.try(one(sql.read_turn(tx, turn_id), fn(row) { row }))
+  decisions.content(
+    turn_id: row.turn_id,
+    session_id: row.session_id,
+    question: row.question,
+    state_text: row.state,
+    claim_key: row.claim_key,
+    claim_number: row.claim_number,
+    lease_live: row.lease_live,
+    failure_code: row.failure_code,
+    answer: row.answer,
+    private_draft: row.private_draft,
+  )
+  |> result.map_error(defect)
+}
+
 /// Records one audit event in the caller's transaction. The turn row must be
 /// locked before this call.
 pub fn record(
@@ -64,6 +101,20 @@ pub fn record(
   facts: List(#(String, audit.Fact)),
 ) -> Result(Nil, StoreError) {
   audit.record(tx, audit.Event(turn_id:, kind:, facts: dict.from_list(facts)))
+  |> result.map_error(store_error)
+}
+
+/// The same for the event that ends the turn.
+pub fn record_final(
+  tx: pog.Connection,
+  turn_id: String,
+  kind: String,
+  facts: List(#(String, audit.Fact)),
+) -> Result(Nil, StoreError) {
+  audit.record_final(
+    tx,
+    audit.Event(turn_id:, kind:, facts: dict.from_list(facts)),
+  )
   |> result.map_error(store_error)
 }
 

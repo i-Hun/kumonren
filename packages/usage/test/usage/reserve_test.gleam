@@ -16,6 +16,7 @@ fn command() -> Command {
     price_version: "v1",
     maximum_micro: 100,
     turn_limit_micro: 1000,
+    turn_request_limit: 3,
   )
 }
 
@@ -26,6 +27,7 @@ pub fn a_valid_request_is_reserved_test() {
       assert domain.turn_id(request) == "t-1"
       assert domain.maximum_micro(request) == 100
       assert domain.turn_limit_micro(request) == 1000
+      assert domain.turn_request_limit(request) == 3
       Ok(domain.Apply)
     })
   assert handler.handle(store, command()) == Ok(domain.Apply)
@@ -54,6 +56,7 @@ pub fn invalid_input_never_reaches_the_store_test() {
   assert refused(Command(..base, maximum_micro: domain.max_micro + 1))
     == "maximum_micro"
   assert refused(Command(..base, turn_limit_micro: -1)) == "turn_limit_micro"
+  assert refused(Command(..base, turn_request_limit: 0)) == "turn_request_limit"
 }
 
 pub fn store_errors_stay_typed_test() {

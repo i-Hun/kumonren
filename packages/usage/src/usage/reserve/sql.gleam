@@ -25,8 +25,8 @@ pub type FindReservationRow {
   )
 }
 
-/// A replay is explained by the reservation stored under this request id. Its
-/// turn limit is not stored, so only the fields that were written are compared.
+/// A replay is explained by the reservation stored under this request id. The
+/// limits of the turn are not stored, so only the written fields are compared.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -54,8 +54,8 @@ pub fn find_reservation(
     ))
   }
 
-  "-- A replay is explained by the reservation stored under this request id. Its
--- turn limit is not stored, so only the fields that were written are compared.
+  "-- A replay is explained by the reservation stored under this request id. The
+-- limits of the turn are not stored, so only the written fields are compared.
 select
   turn_id,
   account,
@@ -215,12 +215,12 @@ on conflict (turn_id) do update set turn_id = excluded.turn_id;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type TurnUsedRow {
-  TurnUsedRow(used_micro: Int)
+  TurnUsedRow(used_micro: Int, requests: Int)
 }
 
 /// What the turn already holds: a settled reservation counts its cost, or its
 /// maximum when no charge explains it; a sent or a reserved one counts its
-/// maximum; a released one counts nothing.
+/// maximum. A released one counts nothing, neither money nor a request.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -231,19 +231,22 @@ pub fn turn_used(
 ) -> Result(pog.Returned(TurnUsedRow), pog.QueryError) {
   let decoder = {
     use used_micro <- decode.field(0, decode.int)
-    decode.success(TurnUsedRow(used_micro:))
+    use requests <- decode.field(1, decode.int)
+    decode.success(TurnUsedRow(used_micro:, requests:))
   }
 
   "-- What the turn already holds: a settled reservation counts its cost, or its
 -- maximum when no charge explains it; a sent or a reserved one counts its
--- maximum; a released one counts nothing.
-select coalesce(sum(
-  case
-    when r.state = 'settled' then coalesce(c.cost_micro, r.maximum_micro)
-    when r.state in ('reserved', 'sent') then r.maximum_micro
-    else 0
-  end
-), 0)::bigint as used_micro
+-- maximum. A released one counts nothing, neither money nor a request.
+select
+  coalesce(sum(
+    case
+      when r.state = 'settled' then coalesce(c.cost_micro, r.maximum_micro)
+      when r.state in ('reserved', 'sent') then r.maximum_micro
+      else 0
+    end
+  ), 0)::bigint as used_micro,
+  count(*) filter (where r.state <> 'released') as requests
 from usage.reservation r
 left join usage.charge c on c.request_id = r.request_id
 where r.turn_id = $1;

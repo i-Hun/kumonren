@@ -12,6 +12,8 @@ import gleam/string
 
 const pause_ms = 1000
 
+const model_pause_ms = 1000
+
 pub fn main() -> Nil {
   case config.load() {
     // The one allowed panic: the process must stop with an error status.
@@ -24,7 +26,7 @@ pub fn main() -> Nil {
 fn serve(send: Send, config: Config, key: String) -> Nil {
   case hub_client.claim(send, config.engine_token, key) {
     hub_client.Claimed(claimed) -> {
-      let end = turn.run(send, claimed)
+      let end = turn.run(send, claimed, model_pause_ms)
       io.println("turn " <> claimed.id <> ": " <> string.inspect(end))
       serve(send, config, new_key())
     }

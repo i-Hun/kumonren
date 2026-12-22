@@ -15,6 +15,9 @@ pub fn with_db(run: fn(pog.Connection) -> Nil) -> Nil {
   let assert Ok(config) = storage.pool(process.new_name("test_pool"), url, 4)
   let assert Ok(started) = pog.start(config)
   run(started.data)
+  // The pools of all tests together would pass the 100 connections of
+  // PostgreSQL.
+  process.send_exit(started.pid)
 }
 
 pub fn fresh(prefix: String) -> String {
@@ -36,6 +39,7 @@ pub fn at_once(jobs: List(fn() -> a)) -> List(a) {
   })
 }
 
+/// A reservation that the number of requests never refuses.
 pub fn reserve(
   store: usage.Store,
   request_id: String,
@@ -44,6 +48,28 @@ pub fn reserve(
   period: String,
   maximum_micro: Int,
   turn_limit_micro: Int,
+) -> Result(usage.Outcome, usage.Refusal) {
+  reserve_counted(
+    store,
+    request_id,
+    turn_id,
+    account,
+    period,
+    maximum_micro,
+    turn_limit_micro,
+    1000,
+  )
+}
+
+pub fn reserve_counted(
+  store: usage.Store,
+  request_id: String,
+  turn_id: String,
+  account: String,
+  period: String,
+  maximum_micro: Int,
+  turn_limit_micro: Int,
+  turn_request_limit: Int,
 ) -> Result(usage.Outcome, usage.Refusal) {
   usage.reserve(
     store,
@@ -56,6 +82,7 @@ pub fn reserve(
     price_version: "v1",
     maximum_micro:,
     turn_limit_micro:,
+    turn_request_limit:,
   )
 }
 

@@ -17,6 +17,8 @@ import sessions/open_turn/postgres as open_postgres
 import sessions/ports
 import sessions/read_session/handler as read_handler
 import sessions/read_session/postgres as read_postgres
+import sessions/renew_claim/handler as renew_handler
+import sessions/renew_claim/postgres as renew_postgres
 
 pub type MessageStore =
   ports.MessageStore
@@ -37,7 +39,13 @@ pub type Opened {
 }
 
 pub type Claim {
-  Claimed(turn_id: String, session_id: String, question: String)
+  /// The engine holds the turn under this number until its lease runs out.
+  Claimed(
+    turn_id: String,
+    session_id: String,
+    question: String,
+    claim_number: Int,
+  )
   NothingToClaim
 }
 
@@ -72,6 +80,8 @@ pub type Refusal {
   InvalidTurnId
   InvalidClaimKey
   InvalidCode
+  InvalidClaimNumber
+  InvalidLease
   InvalidSequence
   EmptyText
   EmptyAnswer
@@ -83,6 +93,8 @@ pub type Refusal {
   UnknownTurn
   UnknownSession
   NotClaimed
+  /// Another engine has the turn, or the lease of this claim ran out.
+  ClaimLost
   TurnFinished
   ClaimFinished
   TryAgain
@@ -97,6 +109,7 @@ pub fn postgres_turns(db: pog.Connection) -> TurnStore {
   ports.TurnStore(
     open: open_postgres.adapter(db),
     claim: claim_postgres.adapter(db),
+    renew: renew_postgres.adapter(db),
     complete: complete_postgres.adapter(db),
     fail: fail_postgres.adapter(db),
     read: read_postgres.adapter(db),
@@ -143,16 +156,24 @@ pub fn open_turn(
   }
 }
 
-/// Takes the oldest waiting turn. An engine keeps its claim key until it gets a
-/// turn: a repeat with the same key returns that turn if the first reply was
-/// lost, and a repeat sent while the first claim still runs may see nothing.
+/// Takes the oldest turn that no engine holds: a waiting one, or one whose lease
+/// ran out. An engine keeps its claim key until it gets a turn: a repeat with
+/// the same key returns that turn if the first reply was lost, and a repeat sent
+/// while the first claim still runs may see nothing. After the lease ran out the
+/// same key is a new claim with the next number.
 pub fn claim_turn(
   store: TurnStore,
   claim_key claim_key: String,
+  lease_seconds lease_seconds: Int,
 ) -> Result(Claim, Refusal) {
-  case claim_handler.handle(store, claim_handler.Command(claim_key:)) {
-    Ok(domain.Claimed(turn_id:, session_id:, question:)) ->
-      Ok(Claimed(turn_id:, session_id:, question:))
+  case
+    claim_handler.handle(
+      store,
+      claim_handler.Command(claim_key:, lease_seconds:),
+    )
+  {
+    Ok(domain.Claimed(turn_id:, session_id:, question:, claim_number:)) ->
+      Ok(Claimed(turn_id:, session_id:, question:, claim_number:))
     Ok(domain.NothingToClaim) -> Ok(NothingToClaim)
     Error(claim_handler.Rejected(invalid)) -> Error(rejected(invalid))
     Error(claim_handler.ClaimFinished) -> Error(ClaimFinished)
@@ -161,22 +182,49 @@ pub fn claim_turn(
   }
 }
 
+/// Extends the lease of a claim that still holds its turn. It never shortens
+/// the lease, and an expired one stays lost.
+pub fn renew_claim(
+  store: TurnStore,
+  turn_id turn_id: String,
+  claim_number claim_number: Int,
+  lease_seconds lease_seconds: Int,
+) -> Result(Nil, Refusal) {
+  case
+    renew_handler.handle(
+      store,
+      renew_handler.Command(turn_id:, claim_number:, lease_seconds:),
+    )
+  {
+    Ok(Nil) -> Ok(Nil)
+    Error(renew_handler.Rejected(invalid)) -> Error(rejected(invalid))
+    Error(renew_handler.NotClaimed) -> Error(NotClaimed)
+    Error(renew_handler.ClaimLost) -> Error(ClaimLost)
+    Error(renew_handler.TurnFinished) -> Error(TurnFinished)
+    Error(renew_handler.UnknownTurn) -> Error(UnknownTurn)
+    Error(renew_handler.TryAgain) -> Error(TryAgain)
+    Error(renew_handler.StoreDefect(detail:)) -> Error(StoreDefect(detail))
+  }
+}
+
 pub fn complete_turn(
   store: TurnStore,
   turn_id turn_id: String,
+  claim_number claim_number: Int,
   answer answer: String,
   private_draft private_draft: String,
 ) -> Result(Completed, Refusal) {
   case
     complete_handler.handle(
       store,
-      complete_handler.Command(turn_id:, answer:, private_draft:),
+      complete_handler.Command(turn_id:, claim_number:, answer:, private_draft:),
     )
   {
     Ok(domain.Completed) -> Ok(Completed)
     Ok(domain.CompletedBefore) -> Ok(CompletedBefore)
     Error(complete_handler.Rejected(invalid)) -> Error(rejected(invalid))
     Error(complete_handler.NotClaimed) -> Error(NotClaimed)
+    Error(complete_handler.ClaimLost) -> Error(ClaimLost)
     Error(complete_handler.TurnFinished) -> Error(TurnFinished)
     Error(complete_handler.UnknownTurn) -> Error(UnknownTurn)
     Error(complete_handler.TryAgain) -> Error(TryAgain)
@@ -187,12 +235,20 @@ pub fn complete_turn(
 pub fn fail_turn(
   store: TurnStore,
   turn_id turn_id: String,
+  claim_number claim_number: Int,
   code code: String,
 ) -> Result(Failed, Refusal) {
-  case fail_handler.handle(store, fail_handler.Command(turn_id:, code:)) {
+  case
+    fail_handler.handle(
+      store,
+      fail_handler.Command(turn_id:, claim_number:, code:),
+    )
+  {
     Ok(domain.TurnFailed) -> Ok(TurnFailed)
     Ok(domain.TurnFailedBefore) -> Ok(TurnFailedBefore)
     Error(fail_handler.Rejected(invalid)) -> Error(rejected(invalid))
+    Error(fail_handler.NotClaimed) -> Error(NotClaimed)
+    Error(fail_handler.ClaimLost) -> Error(ClaimLost)
     Error(fail_handler.TurnFinished) -> Error(TurnFinished)
     Error(fail_handler.UnknownTurn) -> Error(UnknownTurn)
     Error(fail_handler.TryAgain) -> Error(TryAgain)
@@ -242,6 +298,8 @@ fn rejected(invalid: domain.Invalid) -> Refusal {
     domain.InvalidTurnId -> InvalidTurnId
     domain.InvalidClaimKey -> InvalidClaimKey
     domain.InvalidCode -> InvalidCode
+    domain.InvalidClaimNumber -> InvalidClaimNumber
+    domain.InvalidLease -> InvalidLease
     domain.InvalidSequence -> InvalidSequence
     domain.EmptyText -> EmptyText
     domain.EmptyAnswer -> EmptyAnswer

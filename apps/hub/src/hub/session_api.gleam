@@ -41,6 +41,14 @@ fn receipt(sequence: Int, replayed: Bool) -> Response {
 
 /// The private draft belongs to the owner of the session: the one local user.
 pub fn read_session(context: Context, session_id: String) -> Response {
+  with_session(context, session_id, session(session_id, _))
+}
+
+pub fn with_session(
+  context: Context,
+  session_id: String,
+  render: fn(List(Priced)) -> Response,
+) -> Response {
   case sessions.read_session(context.turns, session_id:) {
     Error(refusal) -> reply.refuse(refusal)
     Ok(entries) ->
@@ -48,12 +56,12 @@ pub fn read_session(context: Context, session_id: String) -> Response {
         Error(storage.Unavailable) -> reply.problem("try_again", 503)
         Error(storage.Constraint(name:)) -> reply.defect("cost: " <> name)
         Error(storage.Defect(detail:)) -> reply.defect("cost: " <> detail)
-        Ok(priced) -> session(session_id, priced)
+        Ok(priced) -> render(priced)
       }
   }
 }
 
-type Priced {
+pub type Priced {
   Priced(entry: sessions.Entry, cost: usage.TurnCost)
 }
 

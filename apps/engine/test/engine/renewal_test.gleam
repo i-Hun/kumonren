@@ -1,0 +1,159 @@
+//// The lease of a turn while the engine works on it, against a scripted hub.
+//// Three seconds of a claim give a renewal every second.
+
+import engine/hub_client.{type Call}
+import engine/turn
+import gleam/erlang/process.{type Pid, type Subject}
+import gleam/list
+import gleam/string
+
+const claimed =
+  hub_client.Turn(
+    id: "t1",
+    token: "turn-token",
+    model: "m",
+    reports: ["a", "b"],
+    claim_seconds: 3,
+  )
+
+const claim_lost = Ok(#(409, "{\"error\":\"claim_lost\"}"))
+
+type Seen {
+  Seen(action: String, call: Call, by: Pid)
+}
+
+type Hub {
+  Hub(send: hub_client.Send, calls: Subject(Seen), renewals: Subject(Nil))
+}
+
+/// Replies by route, reports each call and signals each renewal. The model
+/// answers, without success, when `model` returns.
+fn hub(
+  model: fn(Subject(Nil)) -> Nil,
+  renew: fn() -> Result(#(Int, String), Nil),
+  end: Result(#(Int, String), Nil),
+) -> Hub {
+  let calls = process.new_subject()
+  let renewals = process.new_subject()
+  let send = fn(call: Call) {
+    let assert Ok(action) = string.split(call.path, "/") |> list.last
+    process.send(calls, Seen(action, call, process.self()))
+    case action {
+      "model-calls" -> {
+        model(renewals)
+        Ok(#(502, "{\"error\":\"outcome_unknown\"}"))
+      }
+      "renew" -> {
+        process.send(renewals, Nil)
+        renew()
+      }
+      _ -> end
+    }
+  }
+  Hub(send:, calls:, renewals:)
+}
+
+const stored = Ok(#(200, "{}"))
+
+/// The model works until that many renewals came.
+fn until_renewed(times: Int) -> fn(Subject(Nil)) -> Nil {
+  fn(renewals) {
+    list.repeat(Nil, times)
+    |> list.each(fn(_) {
+      let assert Ok(Nil) = process.receive(renewals, within: 4000)
+    })
+  }
+}
+
+fn received(calls: Subject(Seen)) -> List(Seen) {
+  case process.receive(calls, within: 0) {
+    Ok(call) -> [call, ..received(calls)]
+    Error(Nil) -> []
+  }
+}
+
+/// The renewals, and the actions of all other calls.
+fn split(calls: List(Seen)) -> #(List(Seen), List(String)) {
+  let #(renewals, others) =
+    list.partition(calls, fn(seen) { seen.action == "renew" })
+  #(renewals, list.map(others, fn(seen) { seen.action }))
+}
+
+fn never() -> Result(#(Int, String), Nil) {
+  process.sleep(60_000)
+  Error(Nil)
+}
+
+pub fn the_lease_is_renewed_while_the_model_works_and_not_after_test() {
+  let hub = hub(until_renewed(2), fn() { stored }, stored)
+  assert turn.run(hub.send, claimed, 0) == turn.Failed("model_unavailable")
+  let made = received(hub.calls)
+  let #(renewals, others) = split(made)
+  assert others == ["model-calls", "fail"]
+  // A renewal gives up before the next one, a model call may take minutes.
+  assert list.all(renewals, fn(seen) {
+    seen.call.token == "turn-token"
+    && seen.call.key != ""
+    && seen.call.timeout_ms == 1000
+  })
+  let assert Ok(model) =
+    list.find(made, fn(seen) { seen.action == "model-calls" })
+  assert model.call.timeout_ms > 600_000
+  process.sleep(1200)
+  assert received(hub.calls) == []
+}
+
+pub fn an_unknown_renewal_is_tried_again_test() {
+  use reply <- list.each([Error(Nil), Ok(#(503, "{\"error\":\"try_again\"}"))])
+  let hub = hub(until_renewed(2), fn() { reply }, stored)
+  assert turn.run(hub.send, claimed, 0) == turn.Failed("model_unavailable")
+}
+
+/// The loop reports its own end once; the refusal of it is the last word.
+pub fn a_lost_claim_is_not_renewed_and_not_failed_again_test() {
+  let model = fn(renewals) {
+    until_renewed(1)(renewals)
+    process.sleep(1500)
+  }
+  let hub = hub(model, fn() { claim_lost }, claim_lost)
+  assert turn.run(hub.send, claimed, 0) == turn.ClaimLost
+  let #(renewals, others) = split(received(hub.calls))
+  assert list.length(renewals) == 1
+  assert others == ["model-calls", "fail"]
+}
+
+pub fn a_turn_does_not_wait_for_a_renewal_test() {
+  let hub = hub(until_renewed(1), never, stored)
+  assert turn.run(hub.send, claimed, 0) == turn.Failed("model_unavailable")
+  let assert #([renewal], ["model-calls", "fail"]) = split(received(hub.calls))
+  assert !process.is_alive(renewal.by)
+}
+
+pub fn a_renewal_does_not_outlive_a_killed_turn_test() {
+  let hub = hub(fn(_) { process.sleep(60_000) }, fn() { stored }, stored)
+  let engine = process.spawn_unlinked(fn() { turn.run(hub.send, claimed, 0) })
+  let assert Ok(Nil) = process.receive(hub.renewals, within: 4000)
+  process.kill(engine)
+  let assert #([renewal, ..], ["model-calls"]) = split(received(hub.calls))
+  process.sleep(1200)
+  assert !process.is_alive(renewal.by)
+  assert received(hub.calls) == []
+}
+
+pub fn a_renewal_is_done_lost_or_unknown_test() {
+  let renew = fn(reply) { hub_client.renew(fn(_) { reply }, claimed) }
+  assert renew(Ok(#(200, "{\"state\":\"running\"}"))) == hub_client.Renewed
+  assert renew(claim_lost) == hub_client.Lost
+  assert renew(Ok(#(401, "{}"))) == hub_client.Lost
+  assert renew(Error(Nil)) == hub_client.RenewalUnknown
+  assert renew(Ok(#(500, "{}"))) == hub_client.RenewalUnknown
+}
+
+pub fn a_renewal_comes_every_third_of_the_claim_test() {
+  let period = fn(claim_seconds) {
+    hub_client.renew_period_ms(hub_client.Turn(..claimed, claim_seconds:))
+  }
+  assert period(60) == 20_000
+  assert period(4) == 1333
+  assert period(1) == 1000
+}

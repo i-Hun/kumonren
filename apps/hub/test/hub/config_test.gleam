@@ -18,6 +18,8 @@ pub fn hub_listens_only_locally_by_default_test() {
   assert config.bind == "127.0.0.1"
   assert config.port == 4000
   assert config.turn_seconds == 900
+  assert config.claim_seconds == 60
+  assert config.turn_request_limit == 12
 }
 
 pub fn keys_model_price_and_limits_have_no_default_test() {
@@ -25,8 +27,8 @@ pub fn keys_model_price_and_limits_have_no_default_test() {
     "DATABASE_URL", "KUMOREN_TOKEN", "KUMOREN_ENGINE_TOKEN", "KUMOREN_TURN_KEY",
     "KUMOREN_MODEL", "KUMOREN_PRICE_VERSION", "KUMOREN_INPUT_PRICE",
     "KUMOREN_OUTPUT_PRICE", "KUMOREN_MAX_OUTPUT_TOKENS", "KUMOREN_BUDGET_MICRO",
-    "KUMOREN_TURN_LIMIT_MICRO", "KUMOREN_MODEL_URL", "KUMOREN_MODEL_KEY",
-    "KUMOREN_MODEL_TIMEOUT_SECONDS",
+    "KUMOREN_TURN_LIMIT_MICRO", "KUMOREN_TURN_REQUEST_LIMIT",
+    "KUMOREN_MODEL_URL", "KUMOREN_MODEL_KEY", "KUMOREN_MODEL_TIMEOUT_SECONDS",
   ])
   let rest = list.filter(support.settings(), fn(entry) { entry.0 != name })
   assert read(rest) == Error(Missing(name))
@@ -66,6 +68,12 @@ pub fn an_unusable_provider_is_refused_test() {
   assert with(name, value) == Error(Invalid(name))
 }
 
+pub fn a_claim_lasts_from_three_seconds_to_fifteen_minutes_test() {
+  use #(value, seconds) <- list.each([#("3", 3), #("900", 900)])
+  let assert Ok(config) = with("KUMOREN_CLAIM_SECONDS", value)
+  assert config.claim_seconds == seconds
+}
+
 pub fn broken_numbers_are_refused_test() {
   use #(name, value) <- list.each([
     #("PORT", "http"),
@@ -73,6 +81,10 @@ pub fn broken_numbers_are_refused_test() {
     #("KUMOREN_OUTPUT_PRICE", "-1"),
     #("KUMOREN_BUDGET_MICRO", "1.5"),
     #("KUMOREN_TURN_SECONDS", "901"),
+    #("KUMOREN_CLAIM_SECONDS", "2"),
+    #("KUMOREN_CLAIM_SECONDS", "901"),
+    #("KUMOREN_CLAIM_SECONDS", "one"),
+    #("KUMOREN_TURN_REQUEST_LIMIT", "0"),
   ])
   assert with(name, value) == Error(Invalid(name))
 }

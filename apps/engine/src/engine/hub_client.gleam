@@ -14,13 +14,18 @@ import gleam/result
 /// Longer than the longest model call that the hub allows.
 const timeout_ms = 630_000
 
+const shortest_renew_period_ms = 1000
+
+/// The first model try plus one each second of the model timeout.
+const model_attempts = 631
+
 /// Repeats of `finish` and `fail` with the same key after an unknown outcome.
 const report_attempts = 3
 
 const report_pause_ms = 1000
 
 pub type Call {
-  Call(path: String, token: String, key: String, body: String)
+  Call(path: String, token: String, key: String, body: String, timeout_ms: Int)
 }
 
 /// Status and body of the reply. An error means that no reply came.
@@ -28,7 +33,14 @@ pub type Send =
   fn(Call) -> Result(#(Int, String), Nil)
 
 pub type Turn {
-  Turn(id: String, token: String, model: String, reports: List(String))
+  Turn(
+    id: String,
+    token: String,
+    model: String,
+    reports: List(String),
+    /// How long the hub keeps the turn for an engine that is silent.
+    claim_seconds: Int,
+  )
 }
 
 pub type Claim {
@@ -37,6 +49,14 @@ pub type Claim {
   /// No reply or `try_again`: repeat with the same key, it gives the same turn.
   Unknown
   ClaimRefused(code: String)
+}
+
+pub type Renewal {
+  Renewed
+  /// The hub refused: the turn belongs to another engine or has ended.
+  Lost
+  /// No clear reply. The claim may still hold.
+  RenewalUnknown
 }
 
 pub fn http(base_url: String) -> Send {
@@ -50,7 +70,7 @@ pub fn http(base_url: String) -> Send {
       ],
       content_type: "application/json",
       body: bit_array.from_string(call.body),
-      timeout_ms:,
+      timeout_ms: call.timeout_ms,
     )
     |> result.replace_error(Nil)
     |> result.try(fn(reply) {
@@ -61,7 +81,8 @@ pub fn http(base_url: String) -> Send {
 }
 
 pub fn claim(send: Send, engine_token: String, key: String) -> Claim {
-  let call = Call("/internal/v1/turns/claim", engine_token, key, "{}")
+  let call =
+    Call("/internal/v1/turns/claim", engine_token, key, "{}", timeout_ms:)
   case send(call) {
     Error(Nil) | Ok(#(503, _)) -> Unknown
     Ok(#(204, _)) -> NothingToClaim
@@ -79,12 +100,39 @@ fn turn_decoder() -> Decoder(Turn) {
   use token <- decode.field("token", decode.string)
   use model <- decode.field("model", decode.string)
   use reports <- decode.field("reports", decode.list(decode.string))
-  decode.success(Turn(id:, token:, model:, reports:))
+  use claim_seconds <- decode.field("claim_seconds", decode.int)
+  decode.success(Turn(id:, token:, model:, reports:, claim_seconds:))
 }
 
-pub fn ports(send: Send, turn: Turn) -> agent_loop.Ports {
+/// Three renewals fit in one claim, so one of them may be lost.
+pub fn renew_period_ms(turn: Turn) -> Int {
+  int.max(turn.claim_seconds * 1000 / 3, shortest_renew_period_ms)
+}
+
+/// Asks for another lease. It gives up when the next renewal is due.
+pub fn renew(send: Send, turn: Turn) -> Renewal {
+  let call =
+    Call(
+      path: path(turn, "renew"),
+      token: turn.token,
+      key: "renew",
+      body: "{}",
+      timeout_ms: renew_period_ms(turn),
+    )
+  case send(call) {
+    Ok(#(200, _)) -> Renewed
+    Ok(#(status, _)) if status >= 400 && status < 500 -> Lost
+    Ok(_) | Error(Nil) -> RenewalUnknown
+  }
+}
+
+fn path(turn: Turn, action: String) -> String {
+  "/internal/v1/turns/" <> turn.id <> "/" <> action
+}
+
+pub fn ports(send: Send, turn: Turn, model_pause_ms: Int) -> agent_loop.Ports {
   agent_loop.ports(
-    complete: fn(request) { complete(send, turn, request) },
+    complete: fn(request) { complete(send, turn, request, model_pause_ms) },
     call_tool: fn(request) { call_tool(send, turn, request) },
     finish: fn(outcome) { finish(send, turn, outcome) },
   )
@@ -94,6 +142,7 @@ fn complete(
   send: Send,
   turn: Turn,
   request: agent_loop.Request,
+  model_pause_ms: Int,
 ) -> Result(agent_loop.Reply, PortError) {
   // Both parts are JSON already.
   let input =
@@ -102,13 +151,13 @@ fn complete(
     <> ",\"tools\":"
     <> agent_loop.tools_json(request.tools)
     <> "}"
-  use output <- result.try(post(
+  use output <- result.try(model_post(
     send,
     turn,
-    "model-calls",
     "model-" <> int.to_string(request.number),
     [#("model", json.string(turn.model)), #("input", json.string(input))],
     decode.at(["output"], decode.string),
+    model_pause_ms,
   ))
   json.parse(output, reply_decoder())
   |> result.replace_error(agent_loop.denied("invalid_reply"))
@@ -198,9 +247,68 @@ fn post(
   body: List(#(String, Json)),
   decoder: Decoder(a),
 ) -> Result(a, PortError) {
-  let path = "/internal/v1/turns/" <> turn.id <> "/" <> action
   let text = json.object(body) |> json.to_string
-  case send(Call(path, turn.token, key, text)) {
+  decode_reply(
+    send(Call(path(turn, action), turn.token, key, text, timeout_ms:)),
+    decoder,
+  )
+}
+
+/// A repeat of a model call that already reached the hub waits for the first
+/// answer to be saved. Only `already_requested` is repeated, with the same key
+/// and body; every other refusal stops at once.
+fn model_post(
+  send: Send,
+  turn: Turn,
+  key: String,
+  body: List(#(String, Json)),
+  decoder: Decoder(a),
+  pause_ms: Int,
+) -> Result(a, PortError) {
+  let text = json.object(body) |> json.to_string
+  model_try(send, turn, key, text, decoder, model_attempts, pause_ms)
+}
+
+fn model_try(
+  send: Send,
+  turn: Turn,
+  key: String,
+  text: String,
+  decoder: Decoder(a),
+  attempts: Int,
+  pause_ms: Int,
+) -> Result(a, PortError) {
+  let outcome =
+    send(Call(path(turn, "model-calls"), turn.token, key, text, timeout_ms:))
+  case outcome {
+    Ok(#(409, reply)) ->
+      case code_of(409, reply) {
+        "already_requested" ->
+          case attempts > 1 {
+            True -> {
+              pause(pause_ms)
+              model_try(send, turn, key, text, decoder, attempts - 1, pause_ms)
+            }
+            False -> Error(agent_loop.denied("already_requested"))
+          }
+        _ -> decode_reply(outcome, decoder)
+      }
+    _ -> decode_reply(outcome, decoder)
+  }
+}
+
+fn pause(ms: Int) -> Nil {
+  case ms > 0 {
+    True -> process.sleep(ms)
+    False -> Nil
+  }
+}
+
+fn decode_reply(
+  outcome: Result(#(Int, String), Nil),
+  decoder: Decoder(a),
+) -> Result(a, PortError) {
+  case outcome {
     // 502 is `outcome_unknown` of the provider, 503 is `try_again`.
     Error(Nil) | Ok(#(502, _)) | Ok(#(503, _)) ->
       Error(agent_loop.unavailable())

@@ -1,5 +1,3 @@
 # ADR-0010: Frontend: Lustre (historical, superseded)
 
-Status: Superseded by [ADR-0036](0036-web-ui-vue-nuxt-pinia.md) (via [ADR-0018](0018-hub-gleam-otp.md)).
-
-Nothing remains valid: the UI is a Vue 3/Nuxt/Pinia SPA; Lustre is not used.
+Status: superseded. See [ADR-0048](0048-server-rendered-lustre.md) for the current decision: Lustre renders HTML on the server; the original frontend proposal is not reinstated.

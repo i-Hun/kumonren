@@ -30,6 +30,8 @@ pub type Refusal {
   UnknownBudget
   BudgetExhausted
   TurnLimitReached
+  /// The turn has no model request left.
+  TurnRequestsExhausted
   RequestIdReused
   UnknownRequest
   NotSent
@@ -115,6 +117,7 @@ pub fn reserve(
   price_version price_version: String,
   maximum_micro maximum_micro: Int,
   turn_limit_micro turn_limit_micro: Int,
+  turn_request_limit turn_request_limit: Int,
 ) -> Result(Outcome, Refusal) {
   reserve_handler.handle(
     store,
@@ -128,6 +131,7 @@ pub fn reserve(
       price_version:,
       maximum_micro:,
       turn_limit_micro:,
+      turn_request_limit:,
     ),
   )
   |> result.map(outcome)
@@ -239,6 +243,7 @@ fn refused(refusal: domain.Refusal) -> Refusal {
     domain.UnknownBudget -> UnknownBudget
     domain.BudgetExhausted -> BudgetExhausted
     domain.TurnLimitReached -> TurnLimitReached
+    domain.TurnRequestsExhausted -> TurnRequestsExhausted
     domain.RequestIdReused -> RequestIdReused
     domain.UnknownRequest -> UnknownRequest
     domain.NotSent -> NotSent
