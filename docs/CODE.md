@@ -7,12 +7,13 @@ apps/hub/            composition root: HTTP, configuration, supervision
 packages/storage/    connection pool, transactions, typed database failures
 packages/sessions/   sessions and their messages
 packages/audit/      append-only events of a turn
+packages/agent_loop/ the agent loop: asks the model, reads reports, checks the answer
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
 scripts/             migrations and code checks
 ```
 
-Later modules get their own package when their first slice is written: `agent_loop`, `sandbox`, `models`, `usage`, `identity`, `approvals`, `mcp_hub`, `skill_hub`, `tasks`, `memory`. A bridge to an Elixir package goes to `ffi`. No empty packages in advance.
+Later modules get their own package when their first slice is written: `sandbox`, `models`, `usage`, `identity`, `approvals`, `mcp_hub`, `skill_hub`, `tasks`, `memory`. A bridge to an Elixir package goes to `ffi`. No empty packages in advance.
 
 ## A module
 
