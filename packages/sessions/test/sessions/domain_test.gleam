@@ -86,6 +86,8 @@ pub fn complete_decisions_test() {
     == domain.CompleteReplay
   assert domain.decide_complete(request, Some(done("other", "draft")))
     == domain.CompleteRefuse(domain.TurnFinished)
+  assert domain.decide_complete(request, Some(done("answer", "other")))
+    == domain.CompleteRefuse(domain.TurnFinished)
   assert domain.decide_complete(request, Some(failed("c")))
     == domain.CompleteRefuse(domain.TurnFinished)
   assert domain.decide_complete(request, None)
