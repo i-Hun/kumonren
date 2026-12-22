@@ -197,7 +197,11 @@ pub fn call(
 }
 
 pub fn model_body(model: String) {
-  [#("model", json.string(model)), #("input", json.string("{\"messages\":[]}"))]
+  model_body_with(model, "{\"messages\":[]}")
+}
+
+pub fn model_body_with(model: String, input: String) {
+  [#("model", json.string(model)), #("input", json.string(input))]
 }
 
 pub fn tool_body(tool: String, document: String) {

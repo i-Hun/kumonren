@@ -79,7 +79,7 @@ fn meter_error(refusal: usage.Refusal) -> ports.MeterError {
     usage.NotSent -> ports.MeterRefused(detail: "not sent")
     usage.AlreadySent -> ports.AlreadyRequested
     usage.AlreadySettled -> ports.AlreadyRequested
-    usage.AlreadyReleased -> ports.AlreadyRequested
+    usage.AlreadyReleased -> ports.AlreadyReleased
     usage.SettledDifferently ->
       ports.MeterRefused(detail: "settled differently")
     usage.TryAgain -> ports.MeterUnavailable

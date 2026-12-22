@@ -5,14 +5,17 @@ import envoy
 import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
-import gleam/option.{type Option, Some}
+import gleam/option.{type Option, None, Some}
 import models
 import models/domain
+import models/ports
 import pog
 import storage
 import usage
 
 const input = "{\"messages\":[]}"
+
+const other_input = "{\"messages\":[{\"role\":\"user\",\"content\":\"other\"}]}"
 
 const period = "2026-12"
 
@@ -104,14 +107,38 @@ fn drift_of(db: pog.Connection, account: String) -> List(usage.Drift) {
 
 fn complete(
   meter: models.Meter,
+  answers: models.Answers,
   provider: models.Provider,
   route: models.Route,
   request_id: String,
   account: String,
   turn_id: String,
 ) -> Result(models.Completion, models.Refusal) {
+  complete_input(
+    meter,
+    answers,
+    provider,
+    route,
+    request_id,
+    account,
+    turn_id,
+    input,
+  )
+}
+
+fn complete_input(
+  meter: models.Meter,
+  answers: models.Answers,
+  provider: models.Provider,
+  route: models.Route,
+  request_id: String,
+  account: String,
+  turn_id: String,
+  input: String,
+) -> Result(models.Completion, models.Refusal) {
   models.complete(
     meter,
+    answers,
     provider,
     route,
     request_id: request_id,
@@ -125,10 +152,21 @@ fn complete(
   )
 }
 
+fn saved_answer(answer: models.Answer) -> ports.SavedAnswer {
+  ports.SavedAnswer(
+    input_digest: domain.digest(input),
+    model: answer.model,
+    output: answer.output,
+    input_tokens: answer.input_tokens,
+    output_tokens: answer.output_tokens,
+  )
+}
+
 pub fn quota_exhausted_before_transport_test() {
   use db <- with_db
   let store = usage.postgres(db)
   let meter = models.meter(store)
+  let answers = models.postgres(db)
   let route = allowed_route()
   let account = fresh("a")
   let limit_micro = maximum(route) - 1
@@ -141,7 +179,15 @@ pub fn quota_exhausted_before_transport_test() {
     == Ok(Nil)
   let inbox: Subject(String) = process.new_subject()
   let provider = scripted(inbox, Ok(answer()))
-  assert complete(meter, provider, route, fresh("r"), account, fresh("t"))
+  assert complete(
+      meter,
+      answers,
+      provider,
+      route,
+      fresh("r"),
+      account,
+      fresh("t"),
+    )
     == Error(models.BudgetExhausted)
   assert calls(inbox) == []
   assert budget_of(db, account, period)
@@ -157,6 +203,7 @@ pub fn transport_failure_provisional_test() {
   use db <- with_db
   let store = usage.postgres(db)
   let meter = models.meter(store)
+  let answers = models.postgres(db)
   let route = allowed_route()
   let account = fresh("a")
   let limit_micro = 10 * maximum(route)
@@ -171,7 +218,7 @@ pub fn transport_failure_provisional_test() {
     == Ok(Nil)
   let inbox: Subject(String) = process.new_subject()
   let provider = scripted(inbox, Error(models.Interrupted(code: "timeout")))
-  assert complete(meter, provider, route, id, account, turn)
+  assert complete(meter, answers, provider, route, id, account, turn)
     == Error(models.OutcomeUnknown(code: "timeout"))
   assert budget_of(db, account, period)
     == Some(usage.Budget(
@@ -179,7 +226,7 @@ pub fn transport_failure_provisional_test() {
       reserved_micro: maximum(route),
       settled_micro: 0,
     ))
-  assert complete(meter, provider, route, id, account, turn)
+  assert complete(meter, answers, provider, route, id, account, turn)
     == Error(models.AlreadyRequested)
   assert calls(inbox) == ["send"]
 }
@@ -188,9 +235,11 @@ pub fn answer_with_usage_is_charged_test() {
   use db <- with_db
   let store = usage.postgres(db)
   let meter = models.meter(store)
+  let answers = models.postgres(db)
   let route = allowed_route()
   let account = fresh("a")
   let limit_micro = 10 * maximum(route)
+  let id = fresh("r")
   assert usage.set_budget(
       store,
       account: account,
@@ -201,12 +250,14 @@ pub fn answer_with_usage_is_charged_test() {
   let inbox: Subject(String) = process.new_subject()
   let provider = scripted(inbox, Ok(answer()))
   let expected = domain.cost_micro(route, 5, 7)
-  assert complete(meter, provider, route, fresh("r"), account, fresh("t"))
+  assert complete(meter, answers, provider, route, id, account, fresh("t"))
     == Ok(models.Completion(
       model: "model-a",
       output: "hi",
       billing: models.Charged(cost_micro: expected),
+      save_failure: None,
     ))
+  assert answers.find(id) == Ok(Some(saved_answer(answer())))
   assert budget_of(db, account, period)
     == Some(usage.Budget(
       limit_micro: limit_micro,
@@ -217,10 +268,247 @@ pub fn answer_with_usage_is_charged_test() {
   assert drift_of(db, account) == []
 }
 
+pub fn a_saved_answer_is_replayed_without_another_send_test() {
+  use db <- with_db
+  let store = usage.postgres(db)
+  let meter = models.meter(store)
+  let answers = models.postgres(db)
+  let route = allowed_route()
+  let account = fresh("a")
+  let limit_micro = 10 * maximum(route)
+  let id = fresh("r")
+  let turn = fresh("t")
+  let expected = domain.cost_micro(route, 5, 7)
+  assert usage.set_budget(
+      store,
+      account: account,
+      period: period,
+      limit_micro: limit_micro,
+    )
+    == Ok(Nil)
+  let inbox: Subject(String) = process.new_subject()
+  let provider = scripted(inbox, Ok(answer()))
+  let completed =
+    Ok(models.Completion(
+      model: "model-a",
+      output: "hi",
+      billing: models.Charged(cost_micro: expected),
+      save_failure: None,
+    ))
+  assert complete(meter, answers, provider, route, id, account, turn)
+    == completed
+  assert complete(meter, answers, provider, route, id, account, turn)
+    == completed
+  assert calls(inbox) == ["send"]
+  assert budget_of(db, account, period)
+    == Some(usage.Budget(
+      limit_micro: limit_micro,
+      reserved_micro: 0,
+      settled_micro: expected,
+    ))
+  assert drift_of(db, account) == []
+}
+
+/// A hub that dies after saving the answer but before settling it still charges
+/// once at the replay.
+pub fn an_answer_saved_before_settlement_is_settled_at_the_replay_test() {
+  use db <- with_db
+  let store = usage.postgres(db)
+  let meter = models.meter(store)
+  let answers = models.postgres(db)
+  let route = allowed_route()
+  let account = fresh("a")
+  let limit_micro = 10 * maximum(route)
+  let id = fresh("r")
+  let turn = fresh("t")
+  let expected = domain.cost_micro(route, 5, 7)
+  assert usage.set_budget(
+      store,
+      account: account,
+      period: period,
+      limit_micro: limit_micro,
+    )
+    == Ok(Nil)
+  assert usage.reserve(
+      store,
+      request_id: id,
+      turn_id: turn,
+      account: account,
+      period: period,
+      route: "model-a",
+      request_digest: domain.digest(input),
+      price_version: "v1",
+      maximum_micro: maximum(route),
+      turn_limit_micro: turn_limit_micro,
+    )
+    == Ok(usage.Done)
+  assert usage.mark_sent(store, request_id: id) == Ok(Nil)
+  assert models.postgres(db).save(id, saved_answer(answer())) == Ok(Nil)
+  let inbox: Subject(String) = process.new_subject()
+  let provider = scripted(inbox, Ok(answer()))
+  let completed =
+    Ok(models.Completion(
+      model: "model-a",
+      output: "hi",
+      billing: models.Charged(cost_micro: expected),
+      save_failure: None,
+    ))
+  assert complete(meter, answers, provider, route, id, account, turn)
+    == completed
+  assert complete(meter, answers, provider, route, id, account, turn)
+    == completed
+  assert calls(inbox) == []
+  assert budget_of(db, account, period)
+    == Some(usage.Budget(
+      limit_micro: limit_micro,
+      reserved_micro: 0,
+      settled_micro: expected,
+    ))
+  assert drift_of(db, account) == []
+}
+
+pub fn another_input_under_the_same_request_id_is_reused_test() {
+  use db <- with_db
+  let store = usage.postgres(db)
+  let meter = models.meter(store)
+  let answers = models.postgres(db)
+  let route = allowed_route()
+  let account = fresh("a")
+  let limit_micro = 10 * maximum(route)
+  let id = fresh("r")
+  let turn = fresh("t")
+  let expected = domain.cost_micro(route, 5, 7)
+  assert usage.set_budget(
+      store,
+      account: account,
+      period: period,
+      limit_micro: limit_micro,
+    )
+    == Ok(Nil)
+  let inbox: Subject(String) = process.new_subject()
+  let provider = scripted(inbox, Ok(answer()))
+  assert complete(meter, answers, provider, route, id, account, turn)
+    == Ok(models.Completion(
+      model: "model-a",
+      output: "hi",
+      billing: models.Charged(cost_micro: expected),
+      save_failure: None,
+    ))
+  assert complete_input(
+      meter,
+      answers,
+      provider,
+      route,
+      id,
+      account,
+      turn,
+      other_input,
+    )
+    == Error(models.RequestIdReused)
+  assert calls(inbox) == ["send"]
+  assert budget_of(db, account, period)
+    == Some(usage.Budget(
+      limit_micro: limit_micro,
+      reserved_micro: 0,
+      settled_micro: expected,
+    ))
+}
+
+pub fn an_answer_without_usage_is_saved_and_stays_held_test() {
+  use db <- with_db
+  let store = usage.postgres(db)
+  let meter = models.meter(store)
+  let answers = models.postgres(db)
+  let route = allowed_route()
+  let account = fresh("a")
+  let limit_micro = 10 * maximum(route)
+  let id = fresh("r")
+  let turn = fresh("t")
+  assert usage.set_budget(
+      store,
+      account: account,
+      period: period,
+      limit_micro: limit_micro,
+    )
+    == Ok(Nil)
+  let inbox: Subject(String) = process.new_subject()
+  let made =
+    models.Answer(
+      model: "model-a",
+      output: "hi",
+      input_tokens: 0,
+      output_tokens: 0,
+    )
+  let provider = scripted(inbox, Ok(made))
+  let held =
+    Ok(models.Completion(
+      model: "model-a",
+      output: "hi",
+      billing: models.Held(
+        maximum_micro: maximum(route),
+        reason: models.NoUsage,
+      ),
+      save_failure: None,
+    ))
+  assert complete(meter, answers, provider, route, id, account, turn) == held
+  assert complete(meter, answers, provider, route, id, account, turn) == held
+  assert calls(inbox) == ["send"]
+  assert answers.find(id) == Ok(Some(saved_answer(made)))
+  assert budget_of(db, account, period)
+    == Some(usage.Budget(
+      limit_micro: limit_micro,
+      reserved_micro: maximum(route),
+      settled_micro: 0,
+    ))
+}
+
+pub fn a_wrong_model_answer_is_saved_and_mismatches_again_test() {
+  use db <- with_db
+  let store = usage.postgres(db)
+  let meter = models.meter(store)
+  let answers = models.postgres(db)
+  let route = allowed_route()
+  let account = fresh("a")
+  let limit_micro = 10 * maximum(route)
+  let id = fresh("r")
+  let turn = fresh("t")
+  let expected = domain.cost_micro(route, 5, 7)
+  assert usage.set_budget(
+      store,
+      account: account,
+      period: period,
+      limit_micro: limit_micro,
+    )
+    == Ok(Nil)
+  let inbox: Subject(String) = process.new_subject()
+  let wrong =
+    models.Answer(
+      model: "swapped-model",
+      output: "hi",
+      input_tokens: 5,
+      output_tokens: 7,
+    )
+  let provider = scripted(inbox, Ok(wrong))
+  let completed =
+    Ok(models.Completion(
+      model: "swapped-model",
+      output: "hi",
+      billing: models.Charged(cost_micro: expected),
+      save_failure: None,
+    ))
+  assert complete(meter, answers, provider, route, id, account, turn)
+    == completed
+  assert complete(meter, answers, provider, route, id, account, turn)
+    == completed
+  assert calls(inbox) == ["send"]
+  assert answers.find(id) == Ok(Some(saved_answer(wrong)))
+}
+
 pub fn equal_requests_send_once_test() {
   use db <- with_db
   let store = usage.postgres(db)
   let meter = models.meter(store)
+  let answers = models.postgres(db)
   let route = allowed_route()
   let account = fresh("a")
   let limit_micro = 10 * maximum(route)
@@ -239,22 +527,21 @@ pub fn equal_requests_send_once_test() {
   let jobs =
     numbers(20)
     |> list.map(fn(_) {
-      fn() { complete(meter, provider, route, id, account, turn) }
+      fn() { complete(meter, answers, provider, route, id, account, turn) }
     })
   let results = at_once(jobs)
-  assert list.count(results, fn(result) {
-      result
-      == Ok(models.Completion(
-        model: "model-a",
-        output: "hi",
-        billing: models.Charged(cost_micro: expected),
-      ))
-    })
-    == 1
-  assert list.count(results, fn(result) {
-      result == Error(models.AlreadyRequested)
-    })
-    == 19
+  let completed =
+    Ok(models.Completion(
+      model: "model-a",
+      output: "hi",
+      billing: models.Charged(cost_micro: expected),
+      save_failure: None,
+    ))
+  let answered = list.count(results, fn(result) { result == completed })
+  let refused =
+    list.count(results, fn(result) { result == Error(models.AlreadyRequested) })
+  assert answered >= 1
+  assert answered + refused == 20
   assert calls(inbox) == ["send"]
   assert budget_of(db, account, period)
     == Some(usage.Budget(
@@ -268,6 +555,7 @@ pub fn only_five_of_twenty_different_requests_fit_test() {
   use db <- with_db
   let store = usage.postgres(db)
   let meter = models.meter(store)
+  let answers = models.postgres(db)
   let route = allowed_route()
   let account = fresh("a")
   let limit_micro = 5 * maximum(route)
@@ -283,7 +571,17 @@ pub fn only_five_of_twenty_different_requests_fit_test() {
   let jobs =
     numbers(20)
     |> list.map(fn(_) {
-      fn() { complete(meter, provider, route, fresh("r"), account, fresh("t")) }
+      fn() {
+        complete(
+          meter,
+          answers,
+          provider,
+          route,
+          fresh("r"),
+          account,
+          fresh("t"),
+        )
+      }
     })
   let results = at_once(jobs)
   assert list.count(results, fn(result) {

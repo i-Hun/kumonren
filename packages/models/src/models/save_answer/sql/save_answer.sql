@@ -1,0 +1,10 @@
+-- Saves the answer of one provider call before it is settled.
+insert into models.answer (
+  request_id,
+  input_digest,
+  model,
+  output,
+  input_tokens,
+  output_tokens
+)
+values ($1, $2, $3, $4, $5, $6);

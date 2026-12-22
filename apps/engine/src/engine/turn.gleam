@@ -14,17 +14,17 @@ pub type End {
   Unconfirmed
 }
 
-pub fn run(send: Send, turn: Turn) -> End {
+pub fn run(send: Send, turn: Turn, model_pause_ms: Int) -> End {
   use <- renewal.during(send, turn)
-  work(send, turn)
+  work(send, turn, model_pause_ms)
 }
 
-fn work(send: Send, turn: Turn) -> End {
+fn work(send: Send, turn: Turn, model_pause_ms: Int) -> End {
   case turn.reports {
     [report_a, report_b] ->
       case
         agent_loop.compare_reports(
-          hub_client.ports(send, turn),
+          hub_client.ports(send, turn, model_pause_ms),
           agent_loop.task(report_a:, report_b:),
         )
       {

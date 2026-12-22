@@ -125,6 +125,7 @@ fn send(
   let completion =
     models.complete(
       context.meter,
+      context.answers,
       provider,
       context.route,
       request_id:,
@@ -151,8 +152,21 @@ fn send(
         Ok(_) -> reply.problem("model_mismatch", 502)
         Error(refusal) -> reply.refuse(refusal)
       }
-    Ok(models.Completion(output:, billing:, ..)) ->
+    Ok(models.Completion(output:, billing:, save_failure:, ..)) -> {
+      case save_failure {
+        None -> Nil
+        Some(error) ->
+          wisp.log_error("answer not saved: " <> answer_error(error))
+      }
       reply.ok([#("output", json.string(output)), billed(billing)], 200)
+    }
+  }
+}
+
+fn answer_error(error: models.AnswerError) -> String {
+  case error {
+    models.AnswerUnavailable -> "AnswerUnavailable"
+    models.AnswerFailed(detail:) -> "AnswerFailed: " <> detail
   }
 }
 
@@ -180,8 +194,10 @@ fn refused_call(refusal: models.Refusal) -> Response {
       reply.problem("turn_request_limit_reached", 409)
     models.RequestIdReused -> reply.problem("idempotency_key_reused", 409)
     models.AlreadyRequested -> reply.problem("already_requested", 409)
+    models.AlreadyReleased -> reply.problem("already_released", 409)
     models.MeterUnavailable -> reply.problem("try_again", 503)
     models.MeterRefused(detail:) -> reply.defect("meter: " <> detail)
+    models.AnswersUnavailable -> reply.problem("try_again", 503)
     models.OutcomeUnknown(code:) -> {
       wisp.log_warning("provider interrupted: " <> code)
       reply.problem("outcome_unknown", 502)
