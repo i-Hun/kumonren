@@ -1,6 +1,6 @@
 # ADR-0038: Bounded contexts and vertical slices
 
-Status: accepted; amended 2026-12-21 (Gleam only, [ADR-0040](0040-one-repository-gleam-only.md)). Owner table mirrored in [chapter 3](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/03-components.md) §3.2.1.
+Status: accepted; amended 2026-12-21 (no longer tied to Oban and Ecto, [ADR-0044](0044-gleam-core-elixir-packages.md)). Owner table mirrored in [chapter 3](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/03-components.md) §3.2.1.
 
 ## Context
 Product surfaces are not deployment boundaries: Control Plane policy and state stay apart from Compute Plane execution; contexts are Gleam modules per release, not a service, queue or database per feature.

@@ -1,6 +1,6 @@
 # ADR-0029: Backup and restore topology
 
-Status: accepted 2026-12-20; amended after the recovery analysis and on 2026-12-21 (Gleam only, [ADR-0040](0040-one-repository-gleam-only.md)). Closes review B09.
+Status: accepted 2026-12-20; amended after the recovery analysis and on 2026-12-21 (no longer tied to Oban and Ecto, [ADR-0044](0044-gleam-core-elixir-packages.md)). Closes review B09.
 
 ## Context
 Backup covered one database and bucket; nothing stopped a restore from resending effects or reviving revoked access.

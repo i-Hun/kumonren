@@ -1,6 +1,6 @@
 # ADR-0026: Hub leadership, sessions and epoch-checked mutations
 
-Status: accepted 2026-12-20; amended 2026-12-21 (Gleam only, [ADR-0040](0040-one-repository-gleam-only.md)). Closes review B06.
+Status: accepted 2026-12-20; amended 2026-12-21 (no longer tied to Oban and Ecto, [ADR-0044](0044-gleam-core-elixir-packages.md)). Closes review B06.
 
 ## Context
 Poolers break advisory locks, nothing fenced an old leader, blind retries duplicated effects.
