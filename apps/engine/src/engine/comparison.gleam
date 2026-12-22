@@ -1,0 +1,26 @@
+//// The agent that compares two reports. It has no sandbox.
+
+import agent_loop.{type Task}
+import engine/assignment.{type Assignment, Assignment}
+import engine/hub_client.{type Send, type Turn}
+import engine/tools
+import gleam/result
+
+pub fn assignment(send: Send, turn: Turn, task: Task) -> Assignment {
+  Assignment(
+    opening: agent_loop.report_messages(task),
+    tools: tools.all(task),
+    execute: tools.run(send, turn, task, _),
+    journal_read: fn(_) { Nil },
+    answer: fn(entries, text) {
+      agent_loop.report_answer(task, entries:, text:)
+      |> result.map(fn(answer) {
+        hub_client.Answer(
+          text: agent_loop.answer_json(answer),
+          private_draft: answer.draft,
+        )
+      })
+      |> result.map_error(agent_loop.refusal_code)
+    },
+  )
+}

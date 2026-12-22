@@ -6,6 +6,7 @@ import gleam/crypto
 import gleam/http/request
 import gleam/json
 import gleam/result
+import mcp_hub
 import sessions
 import wisp.{type Request, type Response}
 
@@ -75,5 +76,19 @@ pub fn refuse(refusal: sessions.Refusal) -> Response {
     | sessions.TurnIdReused
     | sessions.UnknownMessage
     | sessions.NotClaimed -> problem("turn_refused", 409)
+  }
+}
+
+pub fn refused_document(refusal: mcp_hub.Refusal) -> Response {
+  case refusal {
+    mcp_hub.ToolDenied -> problem("tool_denied", 403)
+    mcp_hub.UnknownDocument -> problem("unknown_document", 404)
+    mcp_hub.InvalidCitation(..) -> problem("invalid_citation", 422)
+    mcp_hub.TryAgain -> problem("try_again", 503)
+    mcp_hub.Failed(detail:) -> defect("documents: " <> detail)
+    mcp_hub.InvalidTurnId
+    | mcp_hub.InvalidName
+    | mcp_hub.InvalidReport
+    | mcp_hub.NameTaken -> defect("documents: unexpected refusal")
   }
 }

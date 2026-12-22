@@ -10,12 +10,12 @@ kube() { kubectl --context kind-kumoren --namespace kumoren "$@"; }
 
 kind get clusters 2>/dev/null | grep -qx kumoren ||
   kind create cluster --name kumoren --image "$node" --config deploy/kind/cluster.yaml --wait 120s
-for app in hub launcher; do
+for app in hub engine launcher; do
   docker build -f deploy/app.Dockerfile --build-arg "APP=$app" -t "kumoren-$app:$tag" .
 done
 docker build -f deploy/migrate.Dockerfile -t "kumoren-migrate:$tag" .
 docker build -f deploy/sandbox.Dockerfile -t "kumoren-sandbox:$tag" .
-for part in hub launcher migrate sandbox; do
+for part in hub engine launcher migrate sandbox; do
   kind load docker-image --name kumoren "kumoren-$part:$tag"
 done
 
@@ -46,8 +46,7 @@ stringData:
   KUMOREN_ENGINE_TOKEN: $(secret)
   KUMOREN_TURN_KEY: $(secret)
   LAUNCHER_TOKEN: $(secret)
-  # Synthetic values: no provider answers at this address.
-  KUMOREN_MODEL_URL: "http://provider.invalid/v1"
+  KUMOREN_MODEL_URL: "http://provider:8080/v1"
   KUMOREN_MODEL_KEY: $(secret)
   KUMOREN_MODEL_TIMEOUT_SECONDS: "30"
   KUMOREN_MODEL: "synthetic-model"
@@ -60,8 +59,12 @@ stringData:
   KUMOREN_TURN_LIMIT_MICRO: "100000"
   KUMOREN_TURN_REQUEST_LIMIT: "12"
 END
+else
+  kube patch secret kumoren --type=merge -p '{"stringData":{"KUMOREN_MODEL_URL":"http://provider:8080/v1","KUMOREN_CONTEXT_TOKENS":"32000","KUMOREN_TURN_REQUEST_LIMIT":"12"}}'
 fi
+kube apply -f deploy/kind/provider.yaml
 kube apply -f deploy/kind/postgres.yaml
+kube rollout status deployment/provider --timeout 180s
 kube rollout status deployment/postgres --timeout 180s
 # Here the operator is also the cluster administrator. Keep the two installs separate.
 helm template kumoren deploy/admission --namespace kumoren --kube-version 1.35.8 \
@@ -70,6 +73,7 @@ helm template kumoren deploy/admission --namespace kumoren --kube-version 1.35.8
 helm upgrade --install kumoren deploy/helm/kumoren \
   --kube-context kind-kumoren --namespace kumoren --wait --timeout 2m \
   --set "images.hub=kumoren-hub:$tag" --set "images.migrate=kumoren-migrate:$tag" \
+  --set "images.engine=kumoren-engine:$tag" \
   --set launcher.enabled=true --set "images.launcher=kumoren-launcher:$tag" \
   --set "images.sandbox=kumoren-sandbox:$tag"
 echo "Kumoren runs in kind. Check it: deploy/kind/smoke.sh. Remove it: kind delete cluster --name kumoren"

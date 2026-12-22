@@ -2,12 +2,14 @@
 ////
 //// A turn token is a JSON payload signed with HMAC-SHA256. It grants one
 //// engine the right of one turn for a few minutes; it is not a session cookie.
+//// The key of a sandbox opens that sandbox at the launcher.
 
 import gleam/list
 import gleam/result
 import identity/domain
 import identity/issue_turn_token/handler as issue
 import identity/ports
+import identity/sandbox_key
 import identity/verify_turn_token/handler as verify
 
 /// The whole right of one engine for one turn.
@@ -97,6 +99,12 @@ pub fn allows_model(grant: Grant, model: String) -> Bool {
 
 pub fn allows_tool(grant: Grant, tool: String) -> Bool {
   list.contains(grant.tools, tool)
+}
+
+/// Opens one sandbox of the launcher and no other. `secret` is the token of the
+/// launcher, which the key does not reveal.
+pub fn sandbox_key(secret secret: String, name name: String) -> String {
+  sandbox_key.handle(secret, name)
 }
 
 fn to_domain(grant: Grant) -> domain.Grant {

@@ -1,0 +1,126 @@
+//// A sandbox in memory behind the port of the launcher. A command may hang, and
+//// then only a stop of the sandbox ends it, with an unknown outcome.
+
+import agent_loop.{type SandboxFailure, type SandboxOutput}
+import engine/launcher.{type Launcher, type State, Launcher}
+import gleam/erlang/process.{type Subject}
+import gleam/list
+
+pub type Outcome =
+  Result(SandboxOutput, SandboxFailure)
+
+pub type Answer {
+  Now(Outcome)
+  Hang
+}
+
+pub type Fake {
+  Fake(
+    launcher: Launcher,
+    /// How many commands run now.
+    hanging: fn() -> Int,
+  )
+}
+
+type Message {
+  Start(Subject(Nil))
+  Run(command: String, reply: Subject(Outcome))
+  Stop(Subject(Nil))
+  Look(Subject(State))
+  Count(Subject(Int))
+}
+
+type Sandbox {
+  Sandbox(state: State, hanging: List(Subject(Outcome)))
+}
+
+/// Every operation goes to `seen` before it has an effect: `start`, `stop`,
+/// `state` and the text of a command. After a stop the sandbox is `Changing` for
+/// one look.
+pub fn start(
+  in state: State,
+  seen seen: Subject(String),
+  answer answer: fn(String) -> Answer,
+) -> Fake {
+  let ready = process.new_subject()
+  process.spawn_unlinked(fn() {
+    let inbox = process.new_subject()
+    process.send(ready, inbox)
+    loop(inbox, seen, answer, Sandbox(state, []))
+  })
+  let assert Ok(inbox) = process.receive(ready, within: 1000)
+  Fake(
+    launcher: Launcher(
+      start: fn() { Ok(process.call(inbox, 1000, Start)) },
+      run: fn(command, _) { process.call(inbox, 60_000, Run(command, _)) },
+      stop: fn() { Ok(process.call(inbox, 1000, Stop)) },
+      state: fn() { Ok(process.call(inbox, 1000, Look)) },
+    ),
+    hanging: fn() { process.call(inbox, 1000, Count) },
+  )
+}
+
+fn loop(inbox, seen, answer: fn(String) -> Answer, sandbox: Sandbox) -> Nil {
+  let next = case process.receive_forever(inbox) {
+    Start(reply) -> {
+      process.send(seen, "start")
+      process.send(reply, Nil)
+      Sandbox(..sandbox, state: launcher.Running)
+    }
+    Run(command:, reply:) if sandbox.state == launcher.Running -> {
+      process.send(seen, command)
+      case answer(command) {
+        Now(outcome) -> {
+          process.send(reply, outcome)
+          sandbox
+        }
+        Hang -> Sandbox(..sandbox, hanging: [reply, ..sandbox.hanging])
+      }
+    }
+    Run(command:, reply:) -> {
+      process.send(seen, "not running: " <> command)
+      process.send(reply, Error(agent_loop.sandbox_not_running()))
+      sandbox
+    }
+    Stop(reply) -> {
+      process.send(seen, "stop")
+      process.send(reply, Nil)
+      list.each(sandbox.hanging, process.send(
+        _,
+        Error(agent_loop.sandbox_unavailable()),
+      ))
+      Sandbox(state: launcher.Changing, hanging: [])
+    }
+    Look(reply) -> {
+      process.send(seen, "state")
+      process.send(reply, sandbox.state)
+      case sandbox.state {
+        launcher.Changing -> Sandbox(..sandbox, state: launcher.Stopped)
+        _ -> sandbox
+      }
+    }
+    Count(reply) -> {
+      process.send(reply, list.length(sandbox.hanging))
+      sandbox
+    }
+  }
+  loop(inbox, seen, answer, next)
+}
+
+pub fn printed(text: String) -> Answer {
+  Now(
+    Ok(agent_loop.sandbox_output(
+      text:,
+      exit_code: 0,
+      timed_out: False,
+      cut: False,
+    )),
+  )
+}
+
+pub fn received(seen: Subject(a)) -> List(a) {
+  case process.receive(seen, within: 0) {
+    Ok(item) -> [item, ..received(seen)]
+    Error(Nil) -> []
+  }
+}

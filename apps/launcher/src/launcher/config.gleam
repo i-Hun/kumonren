@@ -9,7 +9,7 @@ import sandbox
 
 pub type Config {
   Config(
-    /// Bearer token of the hub.
+    /// Bearer token of the hub. The keys of single sandboxes come from it.
     token: String,
     driver: Driver,
     image: String,

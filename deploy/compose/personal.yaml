@@ -1,0 +1,5 @@
+services:
+  hub:
+    environment:
+      KUMOREN_REPORT_A: !reset null
+      KUMOREN_REPORT_B: !reset null

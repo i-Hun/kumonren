@@ -92,3 +92,21 @@ pub fn broken_numbers_are_refused_test() {
   ])
   assert with(name, value) == Error(Invalid(name))
 }
+
+pub fn launcher_requires_a_base_url_and_a_secret_test() {
+  let url = "KUMOREN_LAUNCHER_URL"
+  let token = "LAUNCHER_TOKEN"
+  let base = "http://launcher:4001"
+  assert with(url, base) == Error(Missing(token))
+  assert read([#(url, base), #(token, "short"), ..support.settings()])
+    == Error(Invalid(token))
+  let assert Ok(_) = with(token, "unused")
+  use bad <- list.each([
+    "not a URL",
+    "ftp://launcher",
+    base <> "/",
+    base <> "?a=b",
+    base <> "#fragment",
+  ])
+  assert with(url, bad) == Error(Invalid(url))
+}

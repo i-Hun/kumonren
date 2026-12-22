@@ -354,13 +354,15 @@ pub fn read_entry(
   }
 }
 
-// The base tools. Not yet connected to the engine.
+// The base tools.
 
 pub type SandboxOutput =
   sandbox.Output
 
 pub type SandboxFailure =
   sandbox.Failure
+
+pub const unknown_outcome_text = turn.unknown_outcome_text
 
 pub fn sandbox_tools() -> List(TurnTool) {
   sandbox_handler.tools()

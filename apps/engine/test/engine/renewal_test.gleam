@@ -2,10 +2,14 @@
 //// Three seconds of a claim give a renewal every second.
 
 import engine/fake_hub
+import engine/fake_sandbox
 import engine/hub_client.{type Call}
+import engine/launcher
+import engine/personal_script as personal
 import engine/turn
 import gleam/erlang/process.{type Pid, type Subject}
 import gleam/list
+import gleam/option.{None}
 
 const claimed =
   hub_client.Turn(
@@ -14,6 +18,8 @@ const claimed =
     model: "m",
     reports: ["a", "b"],
     claim_seconds: 3,
+    question: "Compare",
+    sandbox: None,
   )
 
 const claim_lost = Ok(#(409, "{\"error\":\"claim_lost\"}"))
@@ -59,6 +65,48 @@ fn hub(
 }
 
 const stored = Ok(#(200, "{}"))
+
+pub fn losing_the_lease_during_start_prevents_the_retry_test() {
+  assert during_start(claim_lost, 2000) == 1
+}
+
+pub fn unknown_renewals_do_not_extend_the_sandbox_lease_test() {
+  assert during_start(Error(Nil), 3500) >= 2
+}
+
+fn during_start(reply: fake_hub.Reply, delay: Int) -> Int {
+  let attempts = process.new_subject()
+  let seen = process.new_subject()
+  let fake =
+    fake_sandbox.start(in: launcher.Stopped, seen:, answer: fn(_) {
+      fake_sandbox.printed("ok")
+    })
+  let slow =
+    launcher.Launcher(..fake.launcher, start: fn() {
+      let result = fake.launcher.start()
+      process.sleep(delay)
+      result
+    })
+  let send =
+    personal.hub(
+      seen,
+      model: fn(call) {
+        case call.key {
+          "model-1" -> personal.bash("work")
+          _ -> personal.says("done")
+        }
+      },
+      renew: fn() {
+        process.send(attempts, Nil)
+        reply
+      },
+    )
+  let end = personal.run(send, slow)
+  assert personal.received(seen)
+    == ["model-1", "started", "not running: work", "start"]
+  assert end == turn.ClaimLost
+  list.length(personal.received(attempts))
+}
 
 /// The model works until at least that many renewals came, one each second, with
 /// time to spare for a slow computer.

@@ -30,6 +30,13 @@ spec:
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}}
             {{- end }}
+            {{- if .Values.launcher.enabled }}
+            - name: KUMOREN_LAUNCHER_URL
+              value: http://{{ .Release.Name }}-launcher:4100
+            - name: LAUNCHER_TOKEN
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: LAUNCHER_TOKEN}
+            {{- end }}
           ports:
             - {name: http, containerPort: 4000}
           readinessProbe:

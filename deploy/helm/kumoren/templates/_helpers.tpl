@@ -11,6 +11,12 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/component: hub
 {{- end }}
 
+{{- define "kumoren.engine" -}}
+app.kubernetes.io/name: kumoren
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/component: engine
+{{- end }}
+
 {{- define "kumoren.launcher" -}}
 app.kubernetes.io/name: kumoren
 app.kubernetes.io/instance: {{ .Release.Name }}

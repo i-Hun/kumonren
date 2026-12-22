@@ -80,7 +80,7 @@ pub fn call_grpc(
     process.spawn_unlinked(fn() {
       let selector = process.new_selector() |> process.select_other(event)
       let answer = case start(channel, path, message, timeout_ms) {
-        Ok(_) -> collect(selector, now() + timeout_ms, state, fold)
+        Ok(_) -> collect(selector, monotonic_ms() + timeout_ms, state, fold)
         Error(reason) -> Error(Unreachable(string.inspect(reason)))
       }
       process.send(reply, answer)
@@ -116,7 +116,9 @@ fn collect(
   state: state,
   fold: fn(state, BitArray) -> state,
 ) -> Result(state, Failure) {
-  case process.selector_receive(selector, int.max(0, deadline - now())) {
+  case
+    process.selector_receive(selector, int.max(0, deadline - monotonic_ms()))
+  {
     Ok(Data(bytes)) -> collect(selector, deadline, fold(state, bytes), fold)
     Ok(Ended(status: 0, ..)) -> Ok(state)
     Ok(Ended(status: 4, ..)) | Error(Nil) -> Error(Timeout)
@@ -180,10 +182,6 @@ type GrpcboxDef {
   )
 }
 
-fn now() -> Int {
-  monotonic_time(atom.create("millisecond"))
-}
-
 pub type HttpFailure {
   HttpTimeout
   /// The certificate or the handshake was refused.
@@ -200,27 +198,63 @@ pub fn monotonic_ms() -> Int {
   monotonic_time(atom.create("millisecond"))
 }
 
+/// Status, headers with lower-case names and body.
+pub type HttpReply =
+  #(Int, List(#(String, String)), BitArray)
+
 /// One POST request with `httpc`, the client of Erlang. `gleam_httpc` wraps it
 /// too, but cannot switch off its repeat after a `Retry-After` reply. The
 /// request is sent once and no redirect is followed. TLS is
-/// verified against the certificates of the system. Returns status, headers
-/// with lower-case names and body.
+/// verified against the certificates of the system.
 pub fn http_post(
   url url: String,
   headers headers: List(#(String, String)),
   content_type content_type: String,
   body body: BitArray,
   timeout_ms timeout_ms: Int,
-) -> Result(#(Int, List(#(String, String)), BitArray), HttpFailure) {
+) -> Result(HttpReply, HttpFailure) {
+  let text = charlist.from_string
+  #(text(url), http_headers(headers), text(content_type), body)
+  |> http_send("post", _, timeout_ms)
+}
+
+pub type HttpMethod {
+  HttpGet
+  HttpPut
+}
+
+/// Like `http_post`, without a body.
+pub fn http_request(
+  method method: HttpMethod,
+  url url: String,
+  headers headers: List(#(String, String)),
+  timeout_ms timeout_ms: Int,
+) -> Result(HttpReply, HttpFailure) {
+  let text = charlist.from_string
+  let headers = http_headers(headers)
+  case method {
+    HttpGet -> http_send("get", #(text(url), headers), timeout_ms)
+    HttpPut ->
+      http_send("put", #(text(url), headers, text(""), <<>>), timeout_ms)
+  }
+}
+
+fn http_headers(headers: List(#(String, String))) {
+  use header <- list.map(headers)
+  #(charlist.from_string(header.0), charlist.from_string(header.1))
+}
+
+fn http_send(
+  method: String,
+  request: request,
+  timeout_ms: Int,
+) -> Result(HttpReply, HttpFailure) {
   use _ <- result.try(
     ensure_all_started(atom.create("inets")) |> result.replace_error(HttpBroken),
   )
   use _ <- result.try(
     ensure_all_started(atom.create("ssl")) |> result.replace_error(HttpBroken),
   )
-  let text = charlist.from_string
-  let headers =
-    list.map(headers, fn(header) { #(text(header.0), text(header.1)) })
   let http_options = [
     http_option("timeout", dynamic.int(timeout_ms)),
     http_option("autoredirect", dynamic.bool(False)),
@@ -239,17 +273,10 @@ pub fn http_post(
       ]),
     ),
   ]
-  let sent =
-    httpc_request(
-      atom.create("post"),
-      #(text(url), headers, text(content_type), body),
-      http_options,
-      options,
-    )
-  case decode.run(sent, http_reply_decoder()) {
-    Ok(reply) -> reply
-    Error(_) -> Error(HttpBroken)
-  }
+  httpc_request(atom.create(method), request, http_options, options)
+  |> decode.run(http_reply_decoder())
+  |> result.replace_error(HttpBroken)
+  |> result.flatten
 }
 
 fn http_option(name: String, value: Dynamic) -> #(Atom, Dynamic) {
@@ -257,9 +284,7 @@ fn http_option(name: String, value: Dynamic) -> #(Atom, Dynamic) {
 }
 
 /// `{ok, {{Version, Status, Reason}, Headers, Body}}` or `{error, Reason}`.
-fn http_reply_decoder() -> decode.Decoder(
-  Result(#(Int, List(#(String, String)), BitArray), HttpFailure),
-) {
+fn http_reply_decoder() -> decode.Decoder(Result(HttpReply, HttpFailure)) {
   use tag <- decode.field(0, atom.decoder())
   case atom.to_string(tag) {
     "ok" -> {
@@ -337,10 +362,11 @@ fn connect_failure(reason: Dynamic) -> HttpFailure {
   }
 }
 
+/// `{Url, Headers}` for GET, `{Url, Headers, ContentType, Body}` for the others.
 @external(erlang, "httpc", "request")
 fn httpc_request(
   method: Atom,
-  request: #(Charlist, List(#(Charlist, Charlist)), Charlist, BitArray),
+  request: request,
   http_options: List(#(Atom, Dynamic)),
   options: List(#(Atom, Dynamic)),
 ) -> Dynamic

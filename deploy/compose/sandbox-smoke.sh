@@ -25,4 +25,5 @@ extra() {
   expect "files survive a restart of the gateway" kept "$(out 'cat ~/file')"
 }
 leave() { :; }
-. ../sandbox-smoke.sh
+( . ../sandbox-smoke.sh )
+./agent-smoke.sh

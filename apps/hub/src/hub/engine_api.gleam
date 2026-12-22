@@ -8,9 +8,7 @@ import gleam/bool
 import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{None, Some}
-import gleam/result
 import gleam/string
-import hub/answer
 import hub/context.{type Context} as hub
 import hub/reply
 import hub/turn_access.{
@@ -21,8 +19,6 @@ import mcp_hub
 import models
 import sessions
 import wisp.{type Request, type Response}
-
-const agent = "compare_reports"
 
 /// Gives the oldest turn that no engine holds, or 204. A repeat with the same
 /// key gets the same turn and a new token.
@@ -49,7 +45,18 @@ fn grant(
   claim_number: Int,
   question: String,
 ) -> Response {
-  let tools = [mcp_hub.read_tool]
+  let #(agent, tools, sandbox) = case context.reports, context.sandbox {
+    [], Some(access) -> #(
+      "personal",
+      [],
+      json.object([
+        #("url", json.string(access.url)),
+        #("name", json.string(access.name)),
+        #("key", json.string(access.key)),
+      ]),
+    )
+    _, _ -> #("compare_reports", [mcp_hub.read_tool], json.null())
+  }
   let grant =
     identity.Grant(
       turn_id:,
@@ -76,6 +83,7 @@ fn grant(
           #("model", json.string(context.model)),
           #("tools", json.array(tools, json.string)),
           #("reports", json.array(context.reports, json.string)),
+          #("sandbox", sandbox),
           #("token", json.string(token)),
           #("claim_seconds", json.int(context.claim_seconds)),
         ],
@@ -246,7 +254,7 @@ pub fn tool_call(
           document:,
         )
       {
-        Error(refusal) -> refused_document(refusal)
+        Error(refusal) -> reply.refused_document(refusal)
         Ok(mcp_hub.Document(name:, sha256:, content:)) ->
           reply.ok(
             [
@@ -266,123 +274,4 @@ pub fn renew(request: Request, context: Context, turn_id: String) -> Response {
   use _ <- require_key(request)
   use <- require_claim(context, grant)
   reply.ok([#("state", json.string("running"))], 200)
-}
-
-/// Stores the answer after the hub checked every citation of it. `sessions`
-/// decides whether a repeat is the same answer.
-pub fn finish(request: Request, context: Context, turn_id: String) -> Response {
-  use grant <- require_turn(request, context, turn_id)
-  use _ <- require_key(request)
-  use body <- wisp.require_json(request)
-  let decoder = {
-    use text <- decode.field("answer", decode.string)
-    use private_draft <- decode.field("private_draft", decode.string)
-    decode.success(#(text, private_draft))
-  }
-  case decode.run(body, decoder) {
-    Error(_) -> reply.problem("invalid_body", 422)
-    Ok(#(sent, private_draft)) ->
-      case checked(sent) {
-        Error(Nil) -> reply.problem("invalid_answer", 422)
-        Ok(#(text, citations)) ->
-          case
-            mcp_hub.verify_citations(context.documents, turn_id:, citations:)
-          {
-            Error(refusal) -> refused_document(refusal)
-            Ok(Nil) -> complete(context, grant, text, private_draft)
-          }
-      }
-  }
-}
-
-/// The text to store and the citations of exactly that text.
-fn checked(sent: String) -> Result(#(String, List(mcp_hub.Citation)), Nil) {
-  use text <- result.try(answer.normalize(sent))
-  use citations <- result.map(answer.citations(text))
-  #(text, citations)
-}
-
-fn complete(
-  context: Context,
-  grant: identity.Grant,
-  text: String,
-  private_draft: String,
-) -> Response {
-  case
-    sessions.complete_turn(
-      context.turns,
-      turn_id: grant.turn_id,
-      claim_number: grant.claim_number,
-      answer: text,
-      private_draft:,
-    )
-  {
-    Ok(sessions.Completed) -> finished("done", False)
-    Ok(sessions.CompletedBefore) -> finished("done", True)
-    Error(refusal) -> reply.refuse(refusal)
-  }
-}
-
-pub fn fail(request: Request, context: Context, turn_id: String) -> Response {
-  use grant <- require_turn(request, context, turn_id)
-  use _ <- require_key(request)
-  use body <- wisp.require_json(request)
-  case decode.run(body, decode.at(["code"], decode.string)) {
-    Error(_) -> reply.problem("invalid_body", 422)
-    Ok(code) ->
-      case
-        sessions.fail_turn(
-          context.turns,
-          turn_id:,
-          claim_number: grant.claim_number,
-          code:,
-        )
-      {
-        Ok(sessions.TurnFailed) -> finished("failed", False)
-        Ok(sessions.TurnFailedBefore) -> finished("failed", True)
-        Error(refusal) -> reply.refuse(refusal)
-      }
-  }
-}
-
-/// The engine stopped the work of a turn that a person stopped.
-pub fn stopped(
-  request: Request,
-  context: Context,
-  turn_id: String,
-) -> Response {
-  use grant <- require_turn(request, context, turn_id)
-  use _ <- require_key(request)
-  case
-    sessions.confirm_stop(
-      context.turns,
-      turn_id:,
-      claim_number: grant.claim_number,
-    )
-  {
-    Ok(sessions.StopConfirmed) -> finished("stopped", False)
-    Ok(sessions.StopConfirmedBefore) -> finished("stopped", True)
-    Error(refusal) -> reply.refuse(refusal)
-  }
-}
-
-fn finished(state: String, replayed: Bool) -> Response {
-  reply.ok(
-    [#("state", json.string(state)), #("replayed", json.bool(replayed))],
-    200,
-  )
-}
-
-fn refused_document(refusal: mcp_hub.Refusal) -> Response {
-  case refusal {
-    mcp_hub.ToolDenied -> reply.problem("tool_denied", 403)
-    mcp_hub.UnknownDocument -> reply.problem("unknown_document", 404)
-    mcp_hub.InvalidCitation(..) -> reply.problem("invalid_citation", 422)
-    mcp_hub.TryAgain -> reply.problem("try_again", 503)
-    mcp_hub.Failed(detail:) -> reply.defect("documents: " <> detail)
-    mcp_hub.InvalidTurnId
-    | mcp_hub.InvalidName
-    | mcp_hub.InvalidReport
-    | mcp_hub.NameTaken -> reply.defect("documents: unexpected refusal")
-  }
 }

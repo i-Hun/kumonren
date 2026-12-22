@@ -1,5 +1,8 @@
+import gleam/erlang/process.{type Subject}
 import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/json
+import gleam/list
+import identity
 import launcher/router.{Context}
 import sandbox.{type Refusal, Output}
 import wisp/simulate
@@ -75,4 +78,77 @@ pub fn refusals_keep_details_inside_test() {
     == #(409, "{\"error\":\"not_running\"}")
   assert call_as(token, Post, "/commands", Error(sandbox.Unavailable("lost")))
     == #(503, "{\"error\":\"outcome_unknown\"}")
+}
+
+/// The answer to a request about `name`, and how often it reached the driver.
+fn call_with_key(
+  key: String,
+  method: Method,
+  name: String,
+  path: String,
+) -> #(Int, Int) {
+  let reached = process.new_subject()
+  let answer = fn(given) {
+    assert given == name
+    process.send(reached, Nil)
+    Ok(Nil)
+  }
+  let context =
+    Context(
+      start: answer,
+      stop: answer,
+      remove: answer,
+      state: fn(name) {
+        let _ = answer(name)
+        Ok(sandbox.Running)
+      },
+      run: fn(name, _, _) {
+        let _ = answer(name)
+        Ok(Output("text", 0, False, False))
+      },
+      token:,
+    )
+  let body =
+    json.object([
+      #("command", json.string("ls")),
+      #("timeout_seconds", json.int(5)),
+    ])
+  let response =
+    simulate.request(method, "/v1/sandboxes/" <> name <> path)
+    |> simulate.header("authorization", "Bearer " <> key)
+    |> simulate.json_body(body)
+    |> router.handle(context)
+  #(response.status, count(reached))
+}
+
+fn count(reached: Subject(Nil)) -> Int {
+  case process.receive(reached, within: 0) {
+    Ok(Nil) -> 1 + count(reached)
+    Error(Nil) -> 0
+  }
+}
+
+const with_a_key = [
+  #(Put, "", 204),
+  #(Get, "", 200),
+  #(Post, "/stop", 204),
+  #(Post, "/commands", 200),
+]
+
+pub fn the_key_of_a_sandbox_opens_it_test() {
+  let key = identity.sandbox_key(secret: token, name: "a-1")
+  use #(method, path, status) <- list.each(with_a_key)
+  assert call_with_key(key, method, "a-1", path) == #(status, 1)
+}
+
+pub fn the_key_of_a_sandbox_opens_no_other_test() {
+  let key = identity.sandbox_key(secret: token, name: "a-1")
+  use #(method, path, _) <- list.each([#(Delete, "", 204), ..with_a_key])
+  assert call_with_key(key, method, "b-1", path) == #(401, 0)
+}
+
+pub fn the_key_of_a_sandbox_does_not_remove_it_test() {
+  let key = identity.sandbox_key(secret: token, name: "a-1")
+  assert call_with_key(key, Delete, "a-1", "") == #(401, 0)
+  assert call_with_key(token, Delete, "a-1", "") == #(204, 1)
 }
