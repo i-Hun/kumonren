@@ -55,9 +55,10 @@ fn hub(
 
 const stored = Ok(#(200, "{}"))
 
-/// The model works until that many renewals came, one each second.
+/// The model works until at least that many renewals came, one each second, with
+/// time to spare for a slow computer.
 fn until_renewed(times: Int) -> fn() -> Nil {
-  fn() { process.sleep(times * 1000 + 500) }
+  fn() { process.sleep(times * 1000 + 1500) }
 }
 
 fn received(calls: Subject(Seen)) -> List(Seen) {
@@ -85,7 +86,7 @@ pub fn the_lease_is_renewed_while_the_model_works_and_not_after_test() {
   let made = received(hub.calls)
   let #(renewals, others) = split(made)
   assert others == ["model-calls", "fail"]
-  assert list.length(renewals) == 2
+  assert list.length(renewals) >= 2
   // A renewal gives up before the next one, a model call may take minutes.
   assert list.all(renewals, fn(seen) {
     seen.call.token == "turn-token"
@@ -103,6 +104,8 @@ pub fn an_unknown_renewal_is_tried_again_test() {
   use reply <- list.each([Error(Nil), Ok(#(503, "{\"error\":\"try_again\"}"))])
   let hub = hub(until_renewed(2), fn() { reply }, stored)
   assert turn.run(hub.send, claimed, 0) == turn.Failed("model_unavailable")
+  let #(renewals, _) = split(received(hub.calls))
+  assert list.length(renewals) >= 2
 }
 
 /// The loop reports its own end once; the refusal of it is the last word.

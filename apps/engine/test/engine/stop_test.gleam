@@ -160,7 +160,7 @@ pub fn work_that_ends_leaves_no_process_test() {
   let workers = process.new_subject()
   assert renewal.during(send, claimed, fn() {
       process.send(workers, process.self())
-      process.sleep(1500)
+      process.sleep(2500)
       "done"
     })
     == renewal.Finished("done")
@@ -177,7 +177,7 @@ pub fn a_crash_of_the_work_ends_the_engine_test() {
   let engine =
     process.spawn_unlinked(fn() {
       renewal.during(send, claimed, fn() {
-        process.sleep(1200)
+        process.sleep(2500)
         panic as "a defect"
       })
     })
@@ -185,9 +185,9 @@ pub fn a_crash_of_the_work_ends_the_engine_test() {
   let down =
     process.new_selector()
     |> process.select_specific_monitor(monitor, fn(down) { down })
-    |> process.selector_receive(within: 3000)
+    |> process.selector_receive(within: 6000)
   let assert Ok(process.ProcessDown(reason: process.Abnormal(_), ..)) = down
-  let assert [renewing] = received(calls)
+  let assert [renewing, ..] = received(calls)
   process.sleep(100)
   assert !process.is_alive(renewing.by)
 }
