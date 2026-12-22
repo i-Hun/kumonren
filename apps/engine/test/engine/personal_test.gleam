@@ -7,7 +7,7 @@ import engine/fake_sandbox.{Hang, Now, printed}
 import engine/hub_client.{type Call}
 import engine/launcher
 import engine/personal_script.{
-  asks, bash, claimed, hub, received, renewed, run, says,
+  asks, bash, claimed, hub, received, renewed, run, says, says_half,
 }
 import engine/turn
 import gleam/dynamic/decode
@@ -100,6 +100,16 @@ pub fn an_answer_without_text_fails_the_turn_test() {
   assert run(send, fake.launcher) == turn.Failed("empty_answer")
   // Without a command nobody starts the sandbox.
   assert received(seen) == ["model-1", "fail"]
+}
+
+pub fn replies_cut_by_the_output_limit_fail_the_turn_test() {
+  let seen = process.new_subject()
+  let fake =
+    fake_sandbox.start(in: launcher.Stopped, seen:, answer: fn(_) { Hang })
+  let send =
+    hub(seen, model: fn(_) { says_half("half") }, renew: always_renewed)
+  assert run(send, fake.launcher) == turn.Failed("output_limit_reached")
+  assert received(seen) == ["model-1", "model-2", "model-3", "model-4", "fail"]
 }
 
 pub fn two_reports_are_compared_without_a_sandbox_test() {

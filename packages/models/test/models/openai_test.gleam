@@ -107,7 +107,7 @@ pub fn the_answer_carries_the_actual_model_and_tokens_test() {
   assert answer.input_tokens == 5
   assert answer.output_tokens == 7
   assert answer.output
-    == "{\"content\":\"\",\"reasoning\":\"\",\"tool_calls\":[{\"id\":\"c1\",\"name\":\"atlas.read\",\"arguments\":\"{}\"}]}"
+    == "{\"content\":\"\",\"reasoning\":\"\",\"tool_calls\":[{\"id\":\"c1\",\"name\":\"atlas.read\",\"arguments\":\"{}\"}],\"cut\":false}"
   let assert Ok(sent) = process.receive(seen, within: 0)
   assert sent.path == "/v1/chat/completions"
   assert sent.authorization == "Bearer secret-key"
@@ -134,6 +134,20 @@ pub fn the_reasoning_of_a_reply_is_kept_test() {
     answer.output,
     "{\"content\":\"\",\"reasoning\":\"" <> kept <> "\",\"tool_calls\":[{",
   )
+}
+
+pub fn a_reply_cut_by_the_output_limit_is_marked_test() {
+  use #(field, cut) <- list.each([
+    #("\"finish_reason\":\"length\",", "true"),
+    #("\"finish_reason\":\"stop\",", "false"),
+    #("\"finish_reason\":null,", "false"),
+    #("", "false"),
+  ])
+  let body =
+    string.replace(reply, "{\"message\"", "{" <> field <> "\"message\"")
+  let port = serve(process.new_subject(), 200, [], body, 0)
+  let assert Ok(answer) = call(local(port), 5000)
+  assert string.ends_with(answer.output, "],\"cut\":" <> cut <> "}")
 }
 
 /// An assistant message as the provider gets it.

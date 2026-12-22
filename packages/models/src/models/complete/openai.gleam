@@ -239,6 +239,8 @@ type Completion {
     content: String,
     reasoning: String,
     calls: List(input.ToolCall),
+    /// The output limit ended the reply.
+    cut: Bool,
     input_tokens: Int,
     output_tokens: Int,
   )
@@ -274,6 +276,7 @@ fn read(
       #("content", json.string(completion.content)),
       #("reasoning", json.string(completion.reasoning)),
       #("tool_calls", calls),
+      #("cut", json.bool(completion.cut)),
     ])
   Ok(domain.Answer(
     model: completion.model,
@@ -299,21 +302,18 @@ fn output_call_json(call: input.ToolCall, tools: List(input.Tool)) -> Json {
 /// Exactly one choice. A reply without token counts keeps the maximum counted:
 /// the counts are then 0.
 fn completion_decoder() -> Decoder(Completion) {
-  let no_message = #("", "", [])
+  let no_choice = #(#("", "", []), False)
   use model <- decode.field("model", decode.string)
-  use choices <- decode.field(
-    "choices",
-    decode.list(decode.at(["message"], reply_decoder())),
-  )
+  use choices <- decode.field("choices", decode.list(choice_decoder()))
   use usage <- decode.optional_field(
     "usage",
     None,
     decode.optional(usage_decoder()),
   )
   let #(input_tokens, output_tokens) = option.unwrap(usage, #(0, 0))
-  let #(content, reasoning, calls) = case choices {
+  let #(#(content, reasoning, calls), cut) = case choices {
     [choice] -> choice
-    _ -> no_message
+    _ -> no_choice
   }
   let completion =
     Completion(
@@ -321,6 +321,7 @@ fn completion_decoder() -> Decoder(Completion) {
       content:,
       reasoning:,
       calls:,
+      cut:,
       input_tokens:,
       output_tokens:,
     )
@@ -328,6 +329,17 @@ fn completion_decoder() -> Decoder(Completion) {
     [_] -> decode.success(completion)
     _ -> decode.failure(completion, "one choice")
   }
+}
+
+/// The message, and whether the output limit cut it.
+fn choice_decoder() -> Decoder(#(#(String, String, List(input.ToolCall)), Bool)) {
+  use message <- decode.field("message", reply_decoder())
+  use finish_reason <- decode.optional_field(
+    "finish_reason",
+    None,
+    decode.optional(decode.string),
+  )
+  decode.success(#(message, finish_reason == Some("length")))
 }
 
 fn reply_decoder() -> Decoder(#(String, String, List(input.ToolCall))) {

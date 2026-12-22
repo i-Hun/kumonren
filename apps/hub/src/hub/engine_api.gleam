@@ -93,7 +93,7 @@ fn grant(
 }
 
 /// One paid model request. `input` is the JSON text of `messages` and `tools`,
-/// `output` the one of `content`, `reasoning` and `tool_calls`.
+/// `output` the one of `content`, `reasoning`, `tool_calls` and `cut`.
 pub fn model_call(
   request: Request,
   context: Context,
