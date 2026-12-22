@@ -48,7 +48,7 @@ pub fn citations(answer: String) -> Result(List(mcp_hub.Citation), Nil) {
   |> result.map(list.flatten)
 }
 
-fn delta_decoder() -> decode.Decoder(List(mcp_hub.Citation)) {
+pub fn delta_decoder() -> decode.Decoder(List(mcp_hub.Citation)) {
   use citations <- decode.field("citations", decode.list(citation_decoder()))
   case citations {
     [] -> decode.failure(citations, "a citation")

@@ -1,6 +1,6 @@
 # ADR-0018: Gleam hub, Wisp/Mist, Oban OSS and one PostgreSQL bridge
 
-Status: accepted for the backend 2026-12-20. Ecto as the only way to the database is superseded by [ADR-0040](0040-one-repository-gleam-only.md), the choice of Oban is open again ([ADR-0044](0044-gleam-core-elixir-packages.md)). UI part superseded by [ADR-0036](0036-web-ui-vue-nuxt-pinia.md).
+Status: accepted for the backend 2026-12-20. Ecto as the only way to the database is superseded by [ADR-0040](0040-one-repository-gleam-only.md), the choice of Oban is open again ([ADR-0044](0044-gleam-core-elixir-packages.md)). UI part superseded by [ADR-0048](0048-server-rendered-lustre.md).
 
 ## Context
 A committed job without dispatch strands a checkpoint; dispatch before commit starts ownerless work.
