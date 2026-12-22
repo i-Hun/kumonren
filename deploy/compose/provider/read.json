@@ -1,0 +1,46 @@
+{
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/chat/completions"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "jsonBody": {
+      "model": "synthetic-model",
+      "choices": [
+        {
+          "message": {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+              {
+                "id": "read-smoke-a",
+                "type": "function",
+                "function": {
+                  "name": "atlas_read",
+                  "arguments": "{\"report\": \"smoke-a\"}"
+                }
+              },
+              {
+                "id": "read-smoke-b",
+                "type": "function",
+                "function": {
+                  "name": "atlas_read",
+                  "arguments": "{\"report\": \"smoke-b\"}"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 100,
+        "completion_tokens": 10
+      }
+    }
+  }
+}

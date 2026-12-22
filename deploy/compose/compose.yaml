@@ -15,11 +15,13 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+    networks: [database]
 
   migrate:
     build:
       context: ../..
       dockerfile: deploy/migrate.Dockerfile
+    networks: [database]
     environment:
       DATABASE_URL: postgres://kumoren:${POSTGRES_PASSWORD:?run up.sh}@postgres:5432/kumoren
     depends_on:
@@ -46,6 +48,11 @@ services:
       KUMOREN_MODEL_TIMEOUT_SECONDS: ${KUMOREN_MODEL_TIMEOUT_SECONDS:?run up.sh}
       KUMOREN_BUDGET_MICRO: ${KUMOREN_BUDGET_MICRO:?run up.sh}
       KUMOREN_TURN_LIMIT_MICRO: ${KUMOREN_TURN_LIMIT_MICRO:?run up.sh}
+      KUMOREN_REPORT_A: /reports/smoke-a.json
+      KUMOREN_REPORT_B: /reports/smoke-b.json
+    volumes:
+      - ./reports:/reports:ro
+    networks: [default, database, engine]
     ports:
       - "127.0.0.1:4000:4000"
     read_only: true
@@ -56,6 +63,38 @@ services:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4000/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Runs the agent loop. It reaches the hub and nothing else: no database, no
+  # provider, no key of either.
+  engine:
+    build:
+      context: ../..
+      dockerfile: deploy/app.Dockerfile
+      args: {APP: engine}
+    environment:
+      KUMOREN_HUB_URL: http://hub:4000
+      KUMOREN_ENGINE_TOKEN: ${KUMOREN_ENGINE_TOKEN:?run up.sh}
+    networks: [engine]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: on-failure
+    depends_on:
+      hub:
+        condition: service_healthy
+
+  # A stand-in for the OpenAI-compatible endpoint of a gateway, with fixed
+  # synthetic replies. Set KUMOREN_MODEL_URL in .env to use a real one.
+  # WireMock, Apache-2.0: github.com/wiremock/wiremock.
+  provider:
+    image: wiremock/wiremock:3.13.1@sha256:d61e7720f89483fdef5366843b58d1dfd06bcce5828179c9f2f54de5c28354b0
+    volumes:
+      - ./provider:/home/wiremock/mappings:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/__admin/health"]
       interval: 2s
       timeout: 3s
       retries: 30
@@ -147,6 +186,10 @@ services:
 
 networks:
   openshell:
+  database:
+    internal: true
+  engine:
+    internal: true
 
 volumes:
   postgres:

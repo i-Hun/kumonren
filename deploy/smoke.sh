@@ -1,6 +1,6 @@
 #!/bin/sh
 # Sends one message twice to the running hub: stored once, replayed once, and
-# its turn is running.
+# its turn is opened.
 # Then sends a text that PostgreSQL cannot store: refused, not an error 500.
 # deploy/compose/smoke.sh and deploy/kind/smoke.sh run it.
 set -eu
@@ -22,7 +22,7 @@ refused="$(curl -sS -w ' %{http_code}' "$KUMOREN_URL/api/v1/sessions/$session/me
 state="$(curl -fsS "$KUMOREN_URL/api/v1/sessions/$session" \
   -H "authorization: Bearer $KUMOREN_TOKEN")"
 case "$state" in
-  *'"state":"running"'*) ;;
+  *'"turn_id"'*) ;;
   *) echo "session: $state" >&2; exit 1 ;;
 esac
 echo "smoke: ok"

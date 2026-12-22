@@ -4,6 +4,7 @@ One repository, one language, many small modules.
 
 ```
 apps/hub/            composition root: HTTP, configuration, supervision
+apps/engine/         runs one turn at a time against the hub
 apps/launcher/       starts sandboxes and runs commands in them
 packages/storage/    connection pool, transactions, typed database failures
 packages/sessions/   sessions, their messages and turns

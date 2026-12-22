@@ -8,6 +8,7 @@ import gleam/result
 import gleam/string
 import hub/config.{type Config}
 import hub/context
+import hub/reports
 import hub/router
 import mist
 import pog
@@ -52,6 +53,9 @@ fn start(config: Config) -> Result(Nil, String) {
           context.set_budget(db, config)
           |> result.map_error(fn(refusal) {
             "budget: " <> string.inspect(refusal)
+          })
+          |> result.try(fn(_) {
+            reports.load(context.documents, config.report_files)
           })
         Error(error) -> Error(string.inspect(error))
       }
