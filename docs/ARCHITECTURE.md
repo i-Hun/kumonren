@@ -24,7 +24,7 @@ Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when the
 
 - **Hub.** The only writer to PostgreSQL. It decides what is allowed and records what happened. One copy runs; a standby comes later.
 - **Engine**. Runs the agent loop and keeps nothing important. A claim has a time limit; when it expires another engine takes the turn over. It continues from the records of the hub. Every step is written to the history there before the next one, in the transaction that checks the claim, so an engine that lost the turn writes nothing. A finished step is not repeated: a saved model answer comes back without another provider call, and the charge is recorded once. A tool call that started and has no result is not run again: the model is told that its outcome is unknown. The engine has no database access.
-- **Sandbox**. A container where the model runs commands. It has no keys and no network. On Docker [OpenShell](adr/0045-openshell-sandbox.md) runs it, on Kubernetes it is [a pod of its own](adr/0046-kubernetes-sandbox-pod-per-agent.md).
+- **Sandbox**. A container where the model runs commands. It has no keys, and it reaches only [the hosts that the operator lists](adr/0050-sandbox-egress.md), none at first. On Docker [OpenShell](adr/0045-openshell-sandbox.md) runs it, on Kubernetes it is [a pod of its own](adr/0046-kubernetes-sandbox-pod-per-agent.md).
 - **Launcher**. A small service: start, stop, remove, status, and one command. Only it talks to OpenShell, which owns the Docker socket, or creates pods in Kubernetes, and it starts only the approved image.
 - **Gateway** (*planned*). agentgateway is the single exit for models and MCP: it checks the hub token, limits and logs every call. Behind it LiteLLM holds provider keys. Money stays in the hub, which reserves before the call ([ADR-0042](adr/0042-models-through-agentgateway-and-litellm.md)).
 
@@ -38,7 +38,7 @@ Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when the
 | Engine | Hub | A short-lived token for one turn; the hub checks each action |
 | Model | Tools | A proposal, never a permission |
 | Engine | Launcher | The hub gives a key for one sandbox, never the launcher administrator token |
-| Sandbox | Anything | Nothing by default |
+| Sandbox | Anything | Nothing by default. Hosts on the list of the operator, through a proxy |
 | Tool result, page, file | Model | Data that may be hostile; it can never widen rights |
 
 Personal fields are removed where data enters the model request, not in the answer. Once a provider has the data, a check of the answer protects nothing.
@@ -47,7 +47,7 @@ Personal fields are removed where data enters the model request, not in the answ
 
 The loop is a port of the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loop-amended-2026-12-22)): one short prompt, few tools, the model manages its own context. With two reports the engine compares them without access to a sandbox. With a launcher URL and no reports the personal agent can run commands and work with files. Without that URL no sandbox tools are available. The gateway and asking a person are *planned*.
 
-1. The hub accepts a message and opens a turn with a budget.
+1. The hub accepts a message. If the session is idle it opens a turn with a budget; otherwise the message waits its turn.
 2. The engine sends the context to the model through the gateway.
 3. The model answers or proposes a tool call.
 4. A command goes to the sandbox, and so do the [base tools](adr/0014-kumoren-engine.md#base-tools-amended-2026-12-22) for files. Any other call goes to the hub, which allows it, refuses it or asks a person.
@@ -56,11 +56,15 @@ The loop is a port of the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine
 
 While the model writes, the text of the personal agent's answer comes in parts in the event stream of the turn. It is a temporary view: the answer that the session stores is the one that counts ([ADR-0049](adr/0049-reply-text-in-the-event-stream.md)).
 
-**Context.** The hub keeps the full history, which never changes, and builds the working copy of the model from it before every request. A large tool result is shortened in the copy; the model may remove, shorten or retell a result, and reads the full one back in parts. When the copy is too long, the model first summarises the older steps, a paid request like any other. A context that cannot fit ends the turn with `context_too_large`, and nothing is sent. The limit is `KUMOREN_CONTEXT_TOKENS`, counted as one token per byte: more than any real count. Losing the working copy loses no evidence.
+**Conversation.** Continue on the session page to ask another question. Each form has its own key, so resending it does not add another message. Questions wait in order, including while an engine is stopping. Success, failure or a completed stop lets the next question start. Losing a lease does not: another engine resumes the same turn.
+
+**Context.** Before each model request the hub puts earlier successful exchanges between the system instructions and the current task. Each exchange is the original question and the checked final answer. Failed and stopped turns, partial text, private drafts, reasoning, tool calls and results do not enter later turns. The full journal of each turn stays separate for recovery.
+
+A large tool result is shortened in the working copy; the model may remove, shorten or retell a result, and reads the full one back in parts. When the copy is too long, the model first summarises older work, a paid request like any other. The [session summary](adr/0014-kumoren-engine.md#conversation) carries forward. A context that cannot fit ends the turn with `context_too_large`, and nothing is sent. The limit is `KUMOREN_CONTEXT_TOKENS`, counted as one token per byte: more than any real count.
 
 **Two profiles** (*planned*). FreeHand reports that weak models do better with a guided harness. So there is a free profile for strong models and a guided profile, with more tools and automatic summaries, for weaker or local ones.
 
-**Waiting** (*planned*). A turn that waits for a person is saved and its process ends. A new process continues it after checking rights and budget again.
+**Waiting** (*planned*). A turn that waits for a person is saved and its process ends. A new process continues it after checking rights and budget again ([ADR-0051](adr/0051-held-call-continues-once.md)).
 
 ## Money
 
@@ -81,7 +85,7 @@ The model is [JupyterHub](REFERENCES.md): one hub and a replaceable spawner.
 | `/sandbox` of a personal agent | PersistentVolumeClaim | Docker volume |
 | Sign-in | Company OIDC | One local user |
 
-Idle sandboxes stop; the disk stays. Team agents get a one-time sandbox without shared files or secrets. The decision and its price are in [ADR-0041](adr/0041-launcher-and-volumes.md).
+A sandbox that nobody has used for `SANDBOX_IDLE_SECONDS`, half an hour by default, stops; the disk stays, and the next command starts it again. Team agents get a one-time sandbox without shared files or secrets. The decision and its price are in [ADR-0041](adr/0041-launcher-and-volumes.md).
 
 ## Data
 

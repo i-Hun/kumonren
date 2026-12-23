@@ -20,7 +20,8 @@ What we learn from other projects. No code is copied unless this page says so. C
 |---|---|---|
 | PostgreSQL | All state | Used now |
 | [OpenShell](https://github.com/ai-openshell/openshell) | Sandboxes | Apache-2.0, used now, not changed by us, telemetry off ([ADR-0045](adr/0045-openshell-sandbox.md)) |
-| [agentgateway](https://github.com/agentgateway/agentgateway) | Model and MCP traffic | Check mTLS to the policy server; the examples use plain h2c |
+| [Smokescreen](https://github.com/stripe/smokescreen) | The way out of sandboxes on Kubernetes | MIT, used now, not changed by us, pinned by digest ([ADR-0050](adr/0050-sandbox-egress.md)) |
+| [agentgateway](https://github.com/agentgateway/agentgateway) | Model and MCP traffic | Mutual TLS to the decision server works in 1.8.1; what the hub needs for it is in [ADR-0006](adr/0006-mcp-hub.md) |
 | [LiteLLM](https://github.com/BerriAI/litellm) | Provider keys and formats | MIT core only; routing, retries, fallback and spend database off; pinned by digest ([ADR-0042](adr/0042-models-through-agentgateway-and-litellm.md)) |
 | [Hindsight](https://github.com/vectorize-io/hindsight) | Memory | Tenant checks are Python extensions, so a small Python plugin outside this code base is needed |
 | Mattermost | Chat | The company's own server |
@@ -33,5 +34,16 @@ Versions are in `manifest.toml` of each package. Any maintained Hex package may 
 - `squirrel`: generates typed functions from `.sql` files. Used only during development.
 - `wisp` and `mist`: HTTP.
 - `grpcbox`: gRPC, for OpenShell.
+
+## Tried and not taken
+
+**[glinter](https://hex.pm/packages/glinter) 2.19.2**, a linter for Gleam, run on 23 December 2026 on `d620995`: 202 files of `src/`, without generated SQL.
+
+- It gave 1,376 findings with its default rules. 1,117 ask for argument labels. Of 72 "unused" exports 47 are used by another package, because it reads one package at a time. Its three errors are the `panic` that [CODE.md](CODE.md#rules) allows, so it would stop CI.
+- Three of its rules look for lost errors: 46 findings, one of them a real defect, a damaged saved answer reported as a passing failure. It does not look at `result.replace_error`, which hides an error the same way and stands in 75 lines.
+- The compiler and `check_code.py` already refuse `panic`, `todo`, `let assert`, duplicate imports, unused private code and unused results. Only glinter sees a forgotten `echo`, a division by a literal zero and `let _ =` on a result. We have none of the first two.
+- It has one author, and its last release is from July 2026. It would add ten packages.
+
+So it is no gate in CI. Look again when it reads several packages as one project.
 
 The reasons for older choices are in the [decisions](adr/README.md).

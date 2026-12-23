@@ -3,10 +3,12 @@
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/json
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import sandbox/domain.{type State}
+import sandbox/domain.{type Name, type State}
 import sandbox/kubernetes/api.{type Answer, type ExecFailure, type Failure}
+import sandbox/kubernetes/manifest
 import sandbox/ports.{type DriverError}
 
 pub type Pod {
@@ -99,6 +101,27 @@ fn container() -> Decoder(Container) {
     False, True -> Ready
     False, False -> Waiting
   })
+}
+
+/// The agents of the listed pods, without those that are on their way out.
+pub fn read_awake(body: String) -> Result(List(Name), Nil) {
+  let pod = {
+    use deleting <- decode.field("metadata", deleting())
+    use name <- decode.subfield(
+      ["metadata", "labels", manifest.label],
+      decode.string,
+    )
+    decode.success(#(name, deleting))
+  }
+  use pods <- result.map(
+    json.parse(body, decode.at(["items"], decode.list(pod)))
+    |> result.replace_error(Nil),
+  )
+  use #(name, deleting) <- list.filter_map(pods)
+  case deleting {
+    True -> Error(Nil)
+    False -> domain.name(name)
+  }
 }
 
 pub fn read_claim(body: String) -> Result(Claim, Nil) {

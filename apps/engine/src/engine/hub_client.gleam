@@ -176,6 +176,28 @@ pub type Reply {
   Reply(text: String, reasoning: String, tool_calls: List(ToolCall), cut: Bool)
 }
 
+/// The hub builds this paid input from successful exchanges and returns the
+/// text it has already saved. No tools or current-turn messages travel here.
+pub fn session_summary(
+  send: Send,
+  turn: Turn,
+  key: String,
+  tools_bytes: Int,
+  pause_ms: Int,
+) -> Result(String, PortError) {
+  model_post(
+    send,
+    turn,
+    key,
+    [
+      #("model", json.string(turn.model)),
+      #("tools_bytes", json.int(tools_bytes)),
+    ],
+    decode.at(["summary"], decode.string),
+    pause_ms,
+  )
+}
+
 /// One paid model request. The hub answers a repeat of the same key and input
 /// with the saved answer and pays once. With `show_text` a person who watches
 /// the turn may see the text while the model writes it.

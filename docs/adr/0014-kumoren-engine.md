@@ -1,17 +1,17 @@
 # ADR-0014: Kumoren Engine — one native Gleam agent loop from v1
 
-Status: accepted 2026-12-20.
+Status: accepted 2026-12-20; amended 2026-12-22 and 2026-12-23 ([ADR-0051](0051-held-call-continues-once.md)).
 
 ## Context
 The model picks the next step but must not rewrite evidence; waits may outlive the pod. Hermes is a historical reference only.
 
 ## Decision
-- **Kumoren Engine** (Gleam, `kumoren-runtime`) is the only engine: no Python adapter, fork, plugins or self-update.
+- **Kumoren Engine** (Gleam, `apps/engine`) is the only engine: no Python adapter, fork, plugins or self-update.
 - Full results stay at the hub under ACLs; summaries inherit restrictions and taint.
 - Platform owns audit, budgets, ACLs, checkpoints; at most one effectful call per invocation, persisted **before dispatch**, executed only by the gateway. The model cannot grant rights or raise limits.
 - Explicit model, no default; switch at next turn ([ADR-0030](0030-model-endpoints-gateway-no-default.md)).
 - At a wait: commit and yield; resume fresh after rechecking authority and budget ([ADR-0026](0026-hub-leadership-sessions-epoch.md)).
-- `KUMOREN_HOME` private, config read-only, skills are data, `state.db` disposable ([§6](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/06-hermes-lifecycle.md)).
+- The engine keeps no state ([ADR-0041](0041-launcher-and-volumes.md)); config read-only, skills are data.
 
 ## Alternatives
 - **Embed an existing personal agent:** ties recovery and permissions to its internal control flow.
@@ -24,15 +24,22 @@ The model picks the next step but must not rewrite evidence; waits may outlive t
 ## Loop (amended 2026-12-22)
 The loop is a port of the [oh-my-pi](https://github.com/can1357/oh-my-pi) turn loop, not our own design after FreeHand: the owner chose a mature and capable one ([NOTICE](../../NOTICE)). On conflict, Kumoren ADRs come first, then the executor architecture of Omnara, then oh-my-pi behaviour.
 
-**Taken:** the turn loop, parallel batches of reads, steering and follow-up, pause and stop, one result per call, continuation from the journal, the output budget, context compaction (the hub plans it, the engine pays for the summary).
+**Taken:** the turn loop, parallel batches of reads, steering and follow-up, pause and stop, one result per call, continuation from the journal, the output budget, context compaction (the hub plans it, the engine requests a paid summary).
 
 **Left out:** telemetry (we have OTel); speculative execution (no effect before the journal); live steering and provider branches (one OpenAI-compatible gateway, no streaming); soft tool requirements, harmony and cursor (tied to single providers and CLIs); TUI and extensions.
 
 **Differences:**
 - A model answer may hold several calls, at most one of them effectful; further effects are refused.
-- Every call that starts, reads included, is journaled before its batch. After a crash a started call without a result has an unknown outcome and is not run again; a call not started may run.
+- Every call that starts, reads included, is journaled before its batch. After a crash a started call without a result has an unknown outcome and is not run again; a call not started may run. For a call through the hub, the hub's record of the send decides ([ADR-0051](0051-held-call-continues-once.md)).
 - The journal stores each list of entries whole or not at all, so an answer cut by the output limit is saved together with the refusals of its calls.
 - A turn ends with a typed reason; an empty budget and a wait for a person are their own ends. A call held for a person has done nothing and runs when the turn continues.
+
+## Conversation
+One planner budgets the [conversation](../ARCHITECTURE.md#agent-loop) and current turn together. A session summary can replace only whole earlier exchanges, never the current task. The writing turn can resume from it; once that turn succeeds, later turns reuse it and read only the exchanges after its cut. They do not pay to summarise the same prefix again. A failed or stopped writer publishes nothing.
+
+Summaries of steps within a turn stay local. They may contain tool data and unfinished work, so promoting them to the session would bypass the checked answer. Neither kind of summary replaces the underlying evidence or changes the engine's recovery journal.
+
+For a session summary the hub builds the paid request from the planned exchanges, without tools. It checks the claim and plan again before saving the model's text. The engine can repeat the receipt but cannot publish its own text. The same key cannot also write a journal batch or edit a result.
 
 ## Base tools (amended 2026-12-22)
 `read`, `search`, `write`, `edit` and `bash` are ports of the oh-my-pi tools. Each call is one command in the sandbox, through one port.

@@ -1,7 +1,6 @@
-//// Public entry of the sessions module. Other packages import only this file.
-
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{type Option}
+import gleam/result
 import pog
 import sessions/accept_message/handler
 import sessions/accept_message/postgres as message_postgres
@@ -10,14 +9,17 @@ import sessions/claim_turn/handler as claim_handler
 import sessions/close_stopped/handler as close_handler
 import sessions/complete_turn/handler as complete_handler
 import sessions/confirm_stop/handler as confirm_handler
+import sessions/conversation
 import sessions/domain
 import sessions/fail_turn/handler as fail_handler
 import sessions/open_turn/handler as open_handler
 import sessions/ports
 import sessions/read_session/handler as read_handler
+import sessions/read_session/postgres as read_postgres
 import sessions/renew_claim/handler as renew
 import sessions/renew_claim/postgres as renewal
 import sessions/stop_turn/handler as stop_handler
+import storage
 
 pub type MessageStore =
   ports.MessageStore
@@ -31,14 +33,12 @@ pub type Receipt {
 }
 
 pub type Opened {
-  /// The turn is new.
   Opened(turn_id: String)
-  /// The message already had a turn. Nothing was written.
   AlreadyOpen(turn_id: String)
+  Queued
 }
 
 pub type Claim {
-  /// The engine holds the turn under this number until its lease runs out.
   Claimed(
     turn_id: String,
     session_id: String,
@@ -59,9 +59,7 @@ pub type Failed {
 }
 
 pub type StopOutcome {
-  /// The engine that holds the turn still has to stop.
   StopAsked
-  /// The turn is stopped.
   StoppedNow
 }
 
@@ -70,7 +68,6 @@ pub type StopConfirmed {
   StopConfirmedBefore
 }
 
-/// What a turn is now.
 pub type State {
   Running
   /// A person asked to stop, and an engine may still work on it.
@@ -126,15 +123,18 @@ pub fn postgres_turns(db: pog.Connection) -> TurnStore {
   adapters.turns(db)
 }
 
+pub fn in_transaction(tx: pog.Connection) -> #(MessageStore, TurnStore) {
+  adapters.inbox(tx)
+}
+
 pub fn accept_message(
   store: MessageStore,
   session_id session_id: String,
   request_key request_key: String,
   text text: String,
 ) -> Result(Receipt, Refusal) {
-  case
-    handler.handle(store, handler.Command(session_id:, request_key:, text:))
-  {
+  let command = handler.Command(session_id, request_key, text)
+  case handler.handle(store, command) {
     Ok(domain.Accepted(sequence:)) -> Ok(Accepted(sequence))
     Ok(domain.Replayed(sequence:)) -> Ok(Replayed(sequence))
     Error(handler.Rejected(invalid)) -> Error(rejected(invalid))
@@ -150,12 +150,9 @@ pub fn open_turn(
   session_id session_id: String,
   message_sequence message_sequence: Int,
 ) -> Result(Opened, Refusal) {
-  case
-    open_handler.handle(
-      store,
-      open_handler.Command(turn_id:, session_id:, message_sequence:),
-    )
-  {
+  let command = open_handler.Command(turn_id:, session_id:, message_sequence:)
+  case open_handler.handle(store, command) {
+    Ok(domain.Queued) -> Ok(Queued)
     Ok(domain.Opened(turn_id:)) -> Ok(Opened(turn_id))
     Ok(domain.AlreadyOpen(turn_id:)) -> Ok(AlreadyOpen(turn_id))
     Error(open_handler.Rejected(invalid)) -> Error(rejected(invalid))
@@ -166,22 +163,14 @@ pub fn open_turn(
   }
 }
 
-/// Takes the oldest turn that no engine holds: a waiting one, or one whose lease
-/// ran out. An engine keeps its claim key until it gets a turn: a repeat with
-/// the same key returns that turn if the first reply was lost, and a repeat sent
-/// while the first claim still runs may see nothing. After the lease ran out the
-/// same key is a new claim with the next number.
+/// A live key replays its claim; expiry starts a new lease.
 pub fn claim_turn(
   store: TurnStore,
   claim_key claim_key: String,
   lease_seconds lease_seconds: Int,
 ) -> Result(Claim, Refusal) {
-  case
-    claim_handler.handle(
-      store,
-      claim_handler.Command(claim_key:, lease_seconds:),
-    )
-  {
+  let command = claim_handler.Command(claim_key:, lease_seconds:)
+  case claim_handler.handle(store, command) {
     Ok(domain.Claimed(turn_id:, session_id:, question:, claim_number:)) ->
       Ok(Claimed(turn_id:, session_id:, question:, claim_number:))
     Ok(domain.NothingToClaim) -> Ok(NothingToClaim)
@@ -204,11 +193,7 @@ pub fn renew_claim(
 }
 
 /// Lock a live claim in this transaction without extending its lease.
-pub fn lock_claim(
-  tx: pog.Connection,
-  id: String,
-  number: Int,
-) -> Result(Nil, Refusal) {
+pub fn lock_claim(tx: pog.Connection, id: String, number: Int) {
   renewal.check(tx, id, number) |> claim_result
 }
 
@@ -244,12 +229,9 @@ pub fn complete_turn(
   answer answer: String,
   private_draft private_draft: String,
 ) -> Result(Completed, Refusal) {
-  case
-    complete_handler.handle(
-      store,
-      complete_handler.Command(turn_id:, claim_number:, answer:, private_draft:),
-    )
-  {
+  let command =
+    complete_handler.Command(turn_id, claim_number, answer, private_draft)
+  case complete_handler.handle(store, command) {
     Ok(domain.Completed) -> Ok(Completed)
     Ok(domain.CompletedBefore) -> Ok(CompletedBefore)
     Error(complete_handler.Rejected(invalid)) -> Error(rejected(invalid))
@@ -269,12 +251,8 @@ pub fn fail_turn(
   claim_number claim_number: Int,
   code code: String,
 ) -> Result(Failed, Refusal) {
-  case
-    fail_handler.handle(
-      store,
-      fail_handler.Command(turn_id:, claim_number:, code:),
-    )
-  {
+  let command = fail_handler.Command(turn_id:, claim_number:, code:)
+  case fail_handler.handle(store, command) {
     Ok(domain.TurnFailed) -> Ok(TurnFailed)
     Ok(domain.TurnFailedBefore) -> Ok(TurnFailedBefore)
     Error(fail_handler.Rejected(invalid)) -> Error(rejected(invalid))
@@ -288,9 +266,6 @@ pub fn fail_turn(
   }
 }
 
-/// A person stops the turn. From now on it gets no answer: an engine that holds
-/// it learns that at its next request, and without one the turn ends at once.
-/// A repeat changes nothing.
 pub fn stop_turn(
   store: TurnStore,
   session_id session_id: String,
@@ -307,18 +282,13 @@ pub fn stop_turn(
   }
 }
 
-/// The engine says that it stopped, also after its lease ran out.
 pub fn confirm_stop(
   store: TurnStore,
   turn_id turn_id: String,
   claim_number claim_number: Int,
 ) -> Result(StopConfirmed, Refusal) {
-  case
-    confirm_handler.handle(
-      store,
-      confirm_handler.Command(turn_id:, claim_number:),
-    )
-  {
+  let command = confirm_handler.Command(turn_id:, claim_number:)
+  case confirm_handler.handle(store, command) {
     Ok(domain.StopConfirmed) -> Ok(StopConfirmed)
     Ok(domain.StopConfirmedBefore) -> Ok(StopConfirmedBefore)
     Error(confirm_handler.Rejected(invalid)) -> Error(rejected(invalid))
@@ -332,8 +302,7 @@ pub fn confirm_stop(
   }
 }
 
-/// Ends at most one turn that must stop and whose engine is silent, and returns
-/// its id. Call it again until none is left.
+/// Close one stopped turn with a silent engine. Repeat until none remain.
 pub fn close_stopped(store: TurnStore) -> Result(Option(String), Refusal) {
   case close_handler.handle(store) {
     Ok(closed) -> Ok(closed)
@@ -342,31 +311,64 @@ pub fn close_stopped(store: TurnStore) -> Result(Option(String), Refusal) {
   }
 }
 
-/// Entries in message order. `Done` carries the answer and the private draft;
-/// the draft belongs to the owner of the session only, so the caller decides
-/// who may see it.
+pub fn prior_exchanges(db: pog.Connection, turn_id: String) {
+  conversation.read(db, turn_id)
+}
+
+pub fn find_summary(tx: pog.Connection, turn_id: String, key: String) {
+  conversation.find(tx, turn_id, key)
+}
+
+pub fn save_summary(
+  tx: pog.Connection,
+  turn_id: String,
+  key: String,
+  through: Int,
+  text: String,
+) -> Result(Nil, Refusal) {
+  case conversation.save(tx, turn_id, key, through, text) {
+    Ok(conversation.Saved) -> Ok(Nil)
+    Ok(conversation.KeyReused) -> Error(RequestKeyReused)
+    Ok(conversation.UnsafeCut) -> Error(InvalidSequence)
+    Error(storage.Unavailable) -> Error(TryAgain)
+    Error(storage.Constraint(name)) -> Error(StoreDefect(name))
+    Error(storage.Defect(detail)) -> Error(StoreDefect(detail))
+  }
+}
+
+/// Only the session owner may see the private draft in `Done`.
 pub fn read_session(
   store: TurnStore,
   session_id session_id: String,
 ) -> Result(List(Entry), Refusal) {
-  case read_handler.handle(store, read_handler.Command(session_id:)) {
-    Ok(entries) -> Ok(list.map(entries, to_entry))
-    Error(read_handler.Rejected(invalid)) -> Error(rejected(invalid))
-    Error(read_handler.UnknownSession) -> Error(UnknownSession)
-    Error(read_handler.TryAgain) -> Error(TryAgain)
-    Error(read_handler.StoreDefect(detail:)) -> Error(StoreDefect(detail))
+  read_handler.handle(store, read_handler.Command(session_id:))
+  |> result.map(list.map(_, to_entry))
+  |> result.map_error(read_refusal)
+}
+
+pub fn read_turn(
+  db: pog.Connection,
+  turn_id turn_id: String,
+) -> Result(State, Refusal) {
+  read_handler.turn(read_postgres.turn(db, _), turn_id)
+  |> result.map(to_state)
+  |> result.map_error(read_refusal)
+}
+
+fn read_refusal(reason: read_handler.Refusal) -> Refusal {
+  case reason {
+    read_handler.Rejected(invalid) -> rejected(invalid)
+    read_handler.UnknownSession -> UnknownSession
+    read_handler.UnknownTurn -> UnknownTurn
+    read_handler.TryAgain -> TryAgain
+    read_handler.StoreDefect(detail:) -> StoreDefect(detail)
   }
 }
 
 fn to_entry(entry: domain.Entry) -> Entry {
-  Entry(sequence: entry.sequence, text: entry.text, turn: case entry.turn {
-    Some(turn) -> Some(to_turn(turn))
-    None -> None
-  })
-}
-
-fn to_turn(turn: domain.Turn) -> Turn {
-  Turn(turn.turn_id, state: to_state(turn.state))
+  let turn =
+    option.map(entry.turn, fn(t) { Turn(t.turn_id, to_state(t.state)) })
+  Entry(entry.sequence, entry.text, turn)
 }
 
 fn to_state(state: domain.State) -> State {

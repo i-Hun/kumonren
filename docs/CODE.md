@@ -8,7 +8,7 @@ apps/engine/         runs one turn at a time against the hub
 apps/launcher/       starts sandboxes and runs commands in them
 packages/storage/    connection pool, transactions, typed database failures
 packages/jobs/       queue of background work, on Oban
-packages/sessions/   sessions, their messages and turns
+packages/sessions/   session inbox, turns, checked exchanges and session summaries
 packages/audit/      append-only events of a turn, without their text
 packages/history/    full messages of a turn, the working copy of the model, the text a reader watches
 packages/agent_loop/ the agent loop and its base tools: asks the model, runs calls, checks the answer
@@ -85,7 +85,8 @@ The one allowed `panic` is in the `main` of an application, when it cannot start
 ## Database
 
 - Every write that can be repeated has a request key and a unique constraint.
-- Lock the parent row first, then read and write its children. The concurrency tests of `accept_message` show why.
+- Lock the parent row first, then read and write its children. For a turn, lock the session before the turn, even on claim, reclaim and Stop. Read the lease again after waiting.
+- `sessions.message` is the only inbox. An unbound `next` message waits in sequence order; `current` is reserved and never opens a turn. Accept and schedule together. Record a terminal event and open the next turn in the same transaction.
 - One transaction is one decision. No model, tool or network call inside it.
 
 ## Tests
@@ -94,3 +95,33 @@ The one allowed `panic` is in the `main` of an application, when it cannot start
 - **Adapter test:** a real PostgreSQL, with equal and different requests at the same time.
 - **Composition test:** Compose with real containers.
 - A test of a guard counts only after someone saw it fail on broken code.
+
+## Offline turn replay
+
+From `apps/hub`, with dependencies already installed, set `DATABASE_URL` to a
+PostgreSQL copy you may read (prefer a read-only role). Use the turn id, not
+the session id:
+
+```sh
+gleam run -- replay "$TURN_ID"
+```
+
+This command only reads PostgreSQL. It starts neither server nor engine and
+needs no model, sandbox or service credentials. It runs the loop from its
+opening with recorded answers and tool outcomes. It checks the loop's ordered
+requests (including full messages, tools and output limits), dispatches,
+journal writes and final answer. It does not reproduce provider formatting,
+billing, context planning or tool effects. The finish is the one the engine
+gave the loop, not a provider stop reason.
+
+`finished` means a matching answer. `interrupted after event N` means only
+the durable prefix matched a stopped turn; a started call without a result
+has unknown outcome. Neither replay nor recovery should repeat such a call.
+A mismatch exits nonzero with the step, expected and actual, without printing
+private text. Step 0 covers loading and the opening. Missing or old inputs,
+unfinished or failed turns, retries without saved answers, checkpoints and
+held calls are not replayable.
+
+`gleam test` checks the [synthetic traces](../test/replay) without rewriting
+them. Only after an intentional behavior change, run `gleam run -m refresh_replay`
+from `apps/hub` and review the changed traces.

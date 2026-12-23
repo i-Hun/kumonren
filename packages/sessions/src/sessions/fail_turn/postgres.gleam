@@ -28,9 +28,13 @@ fn fail(
       decisions.FailReplay -> Ok(domain.TurnFailedBefore)
       decisions.FailRefuse(refusal) -> Error(StoreRefused(refusal))
       decisions.FailWrite -> {
-        use _ <- result.try(store.query(sql.mark_failed(tx, turn_id, code)))
+        use session_id <- result.try(
+          store.one(sql.mark_failed(tx, turn_id, code), fn(row) {
+            row.session_id
+          }),
+        )
         use _ <- result.try(
-          store.record_final(tx, turn_id, "turn.failed", [
+          store.record_final(tx, session_id, turn_id, "turn.failed", [
             #("code", audit.Code(code)),
           ]),
         )

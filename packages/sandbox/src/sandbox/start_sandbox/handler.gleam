@@ -1,5 +1,6 @@
-//// Slice: make the sandbox of one agent run, whatever state it is in. A lost
-//// sandbox comes back here, without a person.
+//// Slice: make the sandbox of one agent run, whatever state it is in, with the
+//// hosts that the operator allows now. A lost sandbox comes back here, without a
+//// person.
 
 import gleam/result
 import sandbox/domain.{type Name}
@@ -19,26 +20,29 @@ pub fn handle(
   looks looks: Int,
 ) -> Result(Nil, Refusal) {
   use name <- result.try(domain.name(name) |> result.replace_error(InvalidName))
+  driver.need(name)
   advance(driver, name, looks)
 }
 
 fn advance(driver: Driver, name: Name, looks: Int) -> Result(Nil, Refusal) {
   use state <- result.try(driver.state(name) |> result.map_error(Driver))
-  let next = case state {
-    domain.Running | domain.Changing -> Ok(Nil)
-    domain.Absent -> driver.create(name)
-    domain.Stopped -> driver.start(name)
-    domain.Broken -> driver.stop(name)
+  let done = fn(change) { result.replace(change, False) }
+  let ready = case state {
+    domain.Running -> driver.refresh(name)
+    domain.Changing -> Ok(False)
+    domain.Absent -> driver.create(name) |> done
+    domain.Stopped -> driver.start(name) |> done
+    domain.Broken -> driver.stop(name) |> done
   }
-  use _ <- result.try(case next {
+  use ready <- result.try(case ready {
     // Someone else changed it after the look, so this change no longer fits.
-    Error(ports.NotRunning) -> Ok(Nil)
-    _ -> next |> result.map_error(Driver)
+    Error(ports.NotRunning) -> Ok(False)
+    _ -> ready |> result.map_error(Driver)
   })
-  case state {
-    domain.Running -> Ok(Nil)
-    _ if looks <= 1 -> Error(NotReady)
-    _ -> {
+  case ready {
+    True -> Ok(Nil)
+    False if looks <= 1 -> Error(NotReady)
+    False -> {
       driver.wait()
       advance(driver, name, looks - 1)
     }

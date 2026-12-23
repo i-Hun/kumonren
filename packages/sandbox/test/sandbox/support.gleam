@@ -29,6 +29,8 @@ pub fn world(state: State) -> World {
   let driver =
     Driver(
       state: fn(_) { Ok(look()) },
+      awake: fn() { Ok([]) },
+      need: fn(_) { Nil },
       create: change("create", domain.Changing),
       start: change("start", domain.Changing),
       stop: change("stop", domain.Stopped),
@@ -36,6 +38,9 @@ pub fn world(state: State) -> World {
       run: fn(_, command) {
         Ok(domain.Output(domain.text(command), 0, False, False))
       },
+      refresh: fn(_) { Ok(True) },
+      recorded: fn() { Ok([]) },
+      denials: fn(_, _) { Ok([]) },
       wait: fn() {
         process.send(calls, "wait")
         case look() {
@@ -67,11 +72,16 @@ fn next(subject: Subject(String)) -> Option(String) {
 pub fn failing(error: DriverError) -> Driver {
   Driver(
     state: fn(_) { Error(error) },
+    awake: fn() { Error(error) },
+    need: fn(_) { Nil },
     create: fn(_) { Error(error) },
     start: fn(_) { Error(error) },
     stop: fn(_) { Error(error) },
     remove: fn(_) { Error(error) },
     run: fn(_, _) { Error(error) },
+    refresh: fn(_) { Error(error) },
+    recorded: fn() { Error(error) },
+    denials: fn(_, _) { Error(error) },
     wait: fn() { Nil },
   )
 }

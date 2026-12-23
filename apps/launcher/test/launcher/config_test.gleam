@@ -22,10 +22,16 @@ pub fn defaults_test() {
   assert read([])
     == Ok(Config(
       token:,
-      driver: OpenShell(host: "openshell", port: 8080, certificates: "/keys"),
+      driver: OpenShell(
+        host: "openshell",
+        port: 8080,
+        certificates: "/keys",
+        hosts: [],
+      ),
       image: "sandbox:1",
       memory_mb: 1024,
       cpus: 1,
+      idle_seconds: 1800,
       bind: "127.0.0.1",
       port: 4100,
     ))
@@ -41,6 +47,8 @@ pub fn every_problem_names_its_variable_test() {
   assert read([#("SANDBOX_MEMORY_MB", "0")])
     == Error(Invalid("SANDBOX_MEMORY_MB"))
   assert read([#("SANDBOX_CPUS", "two")]) == Error(Invalid("SANDBOX_CPUS"))
+  assert read([#("SANDBOX_IDLE_SECONDS", "0")])
+    == Error(Invalid("SANDBOX_IDLE_SECONDS"))
 }
 
 /// Only what Kubernetes needs: nothing of OpenShell is set.
@@ -51,6 +59,7 @@ fn read_kubernetes(changes: List(#(String, String))) {
     #("OPENSHELL_CERTIFICATES", ""),
     #("KUBERNETES_SERVICE_HOST", "10.96.0.1"),
     #("SANDBOX_NAMESPACE", "agents"),
+    #("SANDBOX_PROXY_HOST", "egress"),
     ..changes
   ])
 }
@@ -71,6 +80,8 @@ pub fn kubernetes_defaults_test() {
       disk_gb: 2,
       placement: sandbox.default_placement(),
       storage_class: None,
+      proxy_host: "egress",
+      proxy_port: 4750,
     )
 }
 
@@ -81,6 +92,7 @@ pub fn kubernetes_settings_test() {
       #("KUBERNETES_ACCOUNT", "/account"),
       #("SANDBOX_DISK_GB", "5"),
       #("SANDBOX_STORAGE_CLASS", "fast"),
+      #("SANDBOX_PROXY_PORT", "4751"),
     ])
   assert config.driver
     == Kubernetes(
@@ -91,7 +103,17 @@ pub fn kubernetes_settings_test() {
       disk_gb: 5,
       placement: sandbox.default_placement(),
       storage_class: Some("fast"),
+      proxy_host: "egress",
+      proxy_port: 4751,
     )
+}
+
+pub fn hosts_are_a_list_of_the_operator_test() {
+  let assert Ok(config) = read([#("SANDBOX_HOSTS", "pypi.org, example.com")])
+  let assert OpenShell(hosts:, ..) = config.driver
+  assert Ok(hosts) == sandbox.hosts("pypi.org,example.com")
+  assert read([#("SANDBOX_HOSTS", "pypi.org,*")])
+    == Error(Invalid("SANDBOX_HOSTS"))
 }
 
 pub fn driver_is_chosen_by_name_test() {
@@ -106,6 +128,8 @@ pub fn every_problem_of_kubernetes_names_its_variable_test() {
     == Error(Missing("KUBERNETES_SERVICE_HOST"))
   assert read_kubernetes([#("SANDBOX_NAMESPACE", "")])
     == Error(Missing("SANDBOX_NAMESPACE"))
+  assert read_kubernetes([#("SANDBOX_PROXY_HOST", "")])
+    == Error(Missing("SANDBOX_PROXY_HOST"))
   assert read_kubernetes([#("KUBERNETES_SERVICE_PORT", "https")])
     == Error(Invalid("KUBERNETES_SERVICE_PORT"))
   assert read_kubernetes([#("SANDBOX_DISK_GB", "0")])

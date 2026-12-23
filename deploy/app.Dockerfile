@@ -18,9 +18,16 @@ COPY packages /src/packages
 ARG APP
 COPY apps/${APP} /src/apps/${APP}
 WORKDIR /src/apps/${APP}
-# Compose builds three apps at once. Share downloads without racing the Hex rate limit.
+# Without build/packages from the checkout Gleam asks the Hex API about every
+# package. The API allows 100 requests a minute, the three apps need more, so they
+# take turns and a refused one waits for the next minute. It starts clean, or
+# Gleam would skip the check of the lock file. An API key raises the limit to 500
+# for all its users together. It is optional and stays out of the image and of the
+# build of the packages.
 RUN --mount=type=cache,target=/root/.cache/gleam,sharing=locked \
-    gleam export erlang-shipment && mv build/erlang-shipment /app
+    --mount=type=secret,id=HEXPM_READ_API_KEY,env=HEXPM_READ_API_KEY \
+    gleam deps download || { sleep 60; rm -rf build/packages; gleam deps download; }
+RUN gleam export erlang-shipment && mv build/erlang-shipment /app
 
 FROM erlang:29.2-alpine@sha256:463b431546b7383020e41774206aaa72b08317ed825b8c1cfc161dcaf8c4b32b
 RUN adduser -D -u 10001 kumoren

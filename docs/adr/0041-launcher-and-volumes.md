@@ -1,6 +1,6 @@
 # ADR-0041: Launcher with Kubernetes and Docker drivers, a disk per personal agent
 
-Status: accepted when its pull request is merged. Replaces the two archives of [ADR-0028](0028-workspace-snapshots-two-archives.md), item 9 of [ADR-0019](0019-review-items-and-v1-guards.md) and the ban on per-user volumes in [ADR-0001](0001-control-plane-and-runtime-boundary.md), and extends [ADR-0003](0003-two-deployment-modes.md) and [ADR-0008](0008-code-sandbox.md). The drivers are those of [ADR-0045](0045-openshell-sandbox.md) and [ADR-0046](0046-kubernetes-sandbox-pod-per-agent.md).
+Status: accepted 2026-12-23. Replaces the two archives of [ADR-0028](0028-workspace-snapshots-two-archives.md), item 9 of [ADR-0019](0019-review-items-and-v1-guards.md) and the ban on per-user volumes in [ADR-0001](0001-control-plane-and-runtime-boundary.md), and extends [ADR-0003](0003-two-deployment-modes.md) and [ADR-0008](0008-code-sandbox.md). The drivers are those of [ADR-0045](0045-openshell-sandbox.md) and [ADR-0046](0046-kubernetes-sandbox-pod-per-agent.md).
 
 ## Context
 The owner wants Kubernetes and plain Docker, with JupyterHub as the model. ADR-0003 has only a rootless Podman driver for one computer, so with plain Docker an agent has nowhere to run commands. Without volumes, state is saved as two archives with generations and a manifest.
@@ -9,6 +9,7 @@ The owner wants Kubernetes and plain Docker, with JupyterHub as the model. ADR-0
 - A separate launcher with start, stop and status, and two drivers: `kubernetes` and `docker`. Podman may come later behind the same port.
 - Only the launcher reaches the Kubernetes API or the Docker socket. It starts approved images with fixed limits and no host mounts.
 - `/sandbox` of a personal agent is a volume: a PersistentVolumeClaim or a Docker volume. It survives a stop and a crash. Only `remove` deletes it, and only the token of the launcher may ask for that, not the key of a turn.
+- The launcher stops a sandbox that nobody has used for a set time. It counts the commands that it runs, and a stop and a command exclude each other. A command whose end it does not know counts until its limit; so does everything that ran before a restart of the launcher. A program that a command left behind does not count and ends with the stop.
 - The engine keeps no state. History, checkpoints and memory belong to the hub, so the `home` archive disappears.
 - Team agents use a one-time sandbox without shared files or secrets.
 

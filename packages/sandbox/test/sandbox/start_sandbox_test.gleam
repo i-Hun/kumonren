@@ -1,3 +1,5 @@
+import gleam/erlang/process
+import gleam/list
 import sandbox/domain.{type State}
 import sandbox/ports
 import sandbox/start_sandbox/handler
@@ -50,6 +52,29 @@ pub fn change_by_another_caller_is_not_a_failure_test() {
   let driver = ports.Driver(..world.driver, start:)
   assert handler.handle(driver, "a-1", looks: 9) == Ok(Nil)
   assert calls(world) == ["start", "wait"]
+}
+
+pub fn start_waits_until_the_hosts_of_today_hold_test() {
+  let world = world(domain.Running)
+  let answers = process.new_subject()
+  list.each([Ok(False), Ok(False), Ok(True)], process.send(answers, _))
+  let refresh = fn(_) {
+    let assert Ok(answer) = process.receive(answers, 0)
+    answer
+  }
+  let driver = ports.Driver(..world.driver, refresh:)
+  assert handler.handle(driver, "a-1", looks: 9) == Ok(Nil)
+  assert calls(world) == ["wait", "wait"]
+}
+
+pub fn a_sandbox_with_old_hosts_is_not_ready_test() {
+  let world = world(domain.Running)
+  let old = ports.Driver(..world.driver, refresh: fn(_) { Ok(False) })
+  assert handler.handle(old, "a-1", looks: 5) == Error(handler.NotReady)
+  let lost = Error(ports.Unavailable("lost"))
+  let silent = ports.Driver(..world.driver, refresh: fn(_) { lost })
+  assert handler.handle(silent, "a-1", looks: 5)
+    == Error(handler.Driver(ports.Unavailable("lost")))
 }
 
 pub fn name_cannot_reach_another_container_test() {

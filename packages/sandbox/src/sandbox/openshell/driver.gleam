@@ -6,13 +6,18 @@ import ffi.{type Channel}
 import gleam/bit_array
 import gleam/erlang/process
 import gleam/int
+import gleam/list
 import gleam/result
-import sandbox/domain.{type Command, type Name, type Output, type State}
+import sandbox/domain.{
+  type Command, type Denial, type Host, type Name, type Output, type State,
+}
+import sandbox/openshell/journal
+import sandbox/openshell/policy
 import sandbox/openshell/wire.{type Fields}
 import sandbox/ports.{type Driver, type DriverError, Driver}
 
 pub type Settings {
-  Settings(image: String, memory_mb: Int, cpus: Int)
+  Settings(image: String, memory_mb: Int, cpus: Int, hosts: List(Host))
 }
 
 const service = "/openshell.v1.OpenShell/"
@@ -30,11 +35,17 @@ pub fn driver(channel: Channel, settings: Settings) -> Driver {
   }
   Driver(
     state: state(channel, _),
+    awake: fn() { names(channel, is_awake, <<>>, []) },
+    need: fn(_) { Nil },
     create: create(channel, settings, _),
     start: change("StartSandbox", _, []),
     stop: change("StopSandbox", _, []),
     remove: change("DeleteSandbox", _, [wire.flag(3, True)]),
     run: fn(name, command) { run(channel, name, command) },
+    refresh: refresh(channel, settings, _),
+    // A stopped one too: its last denials may be new.
+    recorded: fn() { names(channel, fn(_) { True }, <<>>, []) },
+    denials: fn(name, since) { denials(channel, name, since) },
     wait: fn() { process.sleep(250) },
   )
 }
@@ -50,11 +61,63 @@ fn state(channel: Channel, name: Name) -> Result(State, DriverError) {
     Error(ffi.Refused(status: 5, ..)) -> Ok(domain.Absent)
     Error(failure) -> Error(driver_error(failure))
     Ok(fields) -> {
-      // SandboxResponse.sandbox.status.phase
+      // SandboxResponse.sandbox
       use sandbox <- result.try(inner(fields, 1))
-      use status <- result.map(inner(sandbox, 3))
-      phase(wire.get_number(status, 6))
+      observed(sandbox) |> result.replace_error(unreadable)
     }
+  }
+}
+
+const unreadable = ports.Refused("unreadable sandbox")
+
+/// `Sandbox.status.phase`
+fn observed(sandbox: Fields) -> Result(State, Nil) {
+  use status <- result.map(wire.read(wire.get_bytes(sandbox, 3)))
+  phase(wire.get_number(status, 6))
+}
+
+/// The sandboxes in these states. `page` is the token of the page, empty for the
+/// first one.
+fn names(
+  channel: Channel,
+  wanted: fn(State) -> Bool,
+  page: BitArray,
+  before: List(Name),
+) -> Result(List(Name), DriverError) {
+  let message = [about(4), wire.number(1, 1000), wire.bytes(2, page)]
+  use fields <- result.try(ask(channel, "ListSandboxes", message))
+  use found <- result.try(
+    read_names(fields, wanted) |> result.replace_error(unreadable),
+  )
+  let found = list.append(before, found)
+  // ListSandboxesResponse.next_page_token
+  case wire.get_bytes(fields, 2) {
+    <<>> -> Ok(found)
+    page -> names(channel, wanted, page, found)
+  }
+}
+
+pub fn is_awake(state: State) -> Bool {
+  state != domain.Stopped
+}
+
+/// The names of the sandboxes in a `ListSandboxesResponse` that are in these
+/// states. One with a name that is not ours is none of our business.
+pub fn read_names(
+  fields: Fields,
+  wanted: fn(State) -> Bool,
+) -> Result(List(Name), Nil) {
+  let read = fn(sandbox) {
+    use sandbox <- result.try(wire.read(sandbox))
+    use metadata <- result.try(wire.read(wire.get_bytes(sandbox, 1)))
+    use state <- result.map(observed(sandbox))
+    #(bit_array.to_string(wire.get_bytes(metadata, 2)), state)
+  }
+  use sandboxes <- result.map(wire.get_all(fields, 1) |> list.try_map(read))
+  use #(name, state) <- list.filter_map(sandboxes)
+  case wanted(state) {
+    True -> result.try(name, domain.name)
+    False -> Error(Nil)
   }
 }
 
@@ -84,7 +147,7 @@ fn create(
   ]
   let specification = [
     wire.bytes(6, wire.message(template)),
-    wire.bytes(7, policy()),
+    wire.bytes(7, policy.policy(settings.hosts)),
     wire.texts(12, ["sleep", "infinity"]),
   ]
   let message = [
@@ -99,21 +162,48 @@ fn create(
   }
 }
 
-/// `SandboxPolicy`: writes only to its directory and `/tmp`, no network at all.
-/// Without the kernel's Landlock the sandbox does not start.
-fn policy() -> BitArray {
-  let files =
-    wire.message([
-      wire.flag(1, True),
-      wire.texts(2, ["/bin", "/usr", "/lib", "/lib64", "/etc", "/proc"]),
-      wire.texts(2, ["/dev/urandom"]),
-      wire.texts(3, ["/tmp", "/dev/null"]),
-    ])
-  wire.message([
-    wire.number(1, 1),
-    wire.bytes(2, files),
-    wire.bytes(3, wire.text(1, "hard_requirement")),
-  ])
+/// OpenShell numbers the policies of a sandbox and gives an equal one no new
+/// number. The policy holds when the sandbox says that it loaded this number.
+fn refresh(
+  channel: Channel,
+  settings: Settings,
+  name: Name,
+) -> Result(Bool, DriverError) {
+  let message = [
+    about(10),
+    wire.text(1, domain.value(name)),
+    wire.bytes(2, policy.policy(settings.hosts)),
+  ]
+  case send(channel, "UpdateConfig", message) {
+    // Another caller changed it at the same time.
+    Error(ffi.Refused(status: 10, ..)) -> Ok(False)
+    Error(failure) -> Error(driver_error(failure))
+    Ok(answer) -> {
+      let message = [about(2), wire.text(1, domain.value(name))]
+      use fields <- result.try(ask(channel, "GetSandbox", message))
+      use sandbox <- result.try(inner(fields, 1))
+      use status <- result.map(inner(sandbox, 3))
+      // SandboxStatus.current_policy_version
+      wire.get_number(status, 7) >= wire.get_number(answer, 1)
+    }
+  }
+}
+
+fn denials(
+  channel: Channel,
+  name: Name,
+  since: Int,
+) -> Result(List(Denial), DriverError) {
+  let message = [
+    about(6),
+    wire.text(1, domain.value(name)),
+    wire.bytes(103, journal.time(since)),
+    // Not what the gateway itself writes about the sandbox.
+    wire.text(4, "sandbox"),
+  ]
+  use answer <- result.try(ask(channel, "GetSandboxLogs", message))
+  journal.denials(answer)
+  |> result.replace_error(ports.Refused("unreadable log of a sandbox"))
 }
 
 /// `google.protobuf.Struct` of values that are encoded already.
@@ -206,7 +296,7 @@ fn send(
 
 fn inner(fields: Fields, field: Int) -> Result(Fields, DriverError) {
   wire.read(wire.get_bytes(fields, field))
-  |> result.replace_error(ports.Refused("unreadable sandbox"))
+  |> result.replace_error(unreadable)
 }
 
 fn driver_error(failure: ffi.Failure) -> DriverError {

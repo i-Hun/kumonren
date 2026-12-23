@@ -1,6 +1,6 @@
 # ADR-0021: Fully open source: no enterprise edition, no vendor dependencies
 
-Status: proposed 2026-12-20. Supersedes [ADR-0012](0012-license-open-core.md).
+Status: accepted 2026-12-23, proposed 2026-12-20. Supersedes [ADR-0012](0012-license-open-core.md). Not built yet: the licence scan in CI.
 
 ## Context
 Any company must install and run Kumoren itself, free, without the vendor or us.

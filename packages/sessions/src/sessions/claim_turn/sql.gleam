@@ -17,28 +17,63 @@ pub type FindClaimedTurnRow {
   FindClaimedTurnRow(turn_id: String)
 }
 
-/// Locks the turn last claimed with this key, if any.
+/// Replay locks the parent and turn separately, then verifies the key.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn find_claimed_turn(
   db: pog.Connection,
-  t_claim_key: String,
+  arg_1: String,
 ) -> Result(pog.Returned(FindClaimedTurnRow), pog.QueryError) {
   let decoder = {
     use turn_id <- decode.field(0, decode.string)
     decode.success(FindClaimedTurnRow(turn_id:))
   }
 
-  "-- Locks the turn last claimed with this key, if any.
-select t.turn_id
-from sessions.turn t
-where t.claim_key = $1
-for update of t;
+  "-- Replay locks the parent and turn separately, then verifies the key.
+select turn_id from sessions.turn where claim_key = $1;
 "
   |> pog.query
-  |> pog.parameter(pog.text(t_claim_key))
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `lock_waiting_turn` query
+/// defined in `./src/sessions/claim_turn/sql/lock_waiting_turn.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LockWaitingTurnRow {
+  LockWaitingTurnRow(turn_id: String)
+}
+
+/// Refresh eligibility after taking the parent lock. A candidate seen in an
+/// older snapshot might now have a live lease, a stop request or an answer.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn lock_waiting_turn(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(pog.Returned(LockWaitingTurnRow), pog.QueryError) {
+  let decoder = {
+    use turn_id <- decode.field(0, decode.string)
+    decode.success(LockWaitingTurnRow(turn_id:))
+  }
+
+  "-- Refresh eligibility after taking the parent lock. A candidate seen in an
+-- older snapshot might now have a live lease, a stop request or an answer.
+select turn_id from sessions.turn
+where turn_id = $1 and state = 'running' and stop_requested_at is null
+  and (claim_key is null or lease_expires_at <= clock_timestamp())
+for update skip locked;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -84,8 +119,8 @@ pub type TakeWaitingTurnRow {
   TakeWaitingTurnRow(turn_id: String)
 }
 
-/// Locks the oldest running turn that no engine holds: it was never claimed, or
-/// the lease of its claim ran out. A turn that must stop is given to nobody.
+/// Lock the parent of the oldest candidate; recheck eligibility in a fresh
+/// statement before giving the turn to an engine.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -98,16 +133,17 @@ pub fn take_waiting_turn(
     decode.success(TakeWaitingTurnRow(turn_id:))
   }
 
-  "-- Locks the oldest running turn that no engine holds: it was never claimed, or
--- the lease of its claim ran out. A turn that must stop is given to nobody.
+  "-- Lock the parent of the oldest candidate; recheck eligibility in a fresh
+-- statement before giving the turn to an engine.
 select t.turn_id
-from sessions.turn t
+from sessions.session s
+join sessions.turn t on t.session_id = s.session_id
 where t.state = 'running'
   and t.stop_requested_at is null
   and (t.claim_key is null or t.lease_expires_at <= clock_timestamp())
 order by t.created_at, t.turn_id
 limit 1
-for update of t skip locked;
+for update of s skip locked;
 "
   |> pog.query
   |> pog.returning(decoder)

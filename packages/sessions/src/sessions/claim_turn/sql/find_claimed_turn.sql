@@ -1,5 +1,2 @@
--- Locks the turn last claimed with this key, if any.
-select t.turn_id
-from sessions.turn t
-where t.claim_key = $1
-for update of t;
+-- Replay locks the parent and turn separately, then verifies the key.
+select turn_id from sessions.turn where claim_key = $1;

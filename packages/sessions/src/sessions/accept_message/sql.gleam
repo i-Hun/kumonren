@@ -38,7 +38,7 @@ where session_id = $1;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type FindMessageRow {
-  FindMessageRow(sequence: Int, body: String)
+  FindMessageRow(sequence: Int, body: String, delivery: String)
 }
 
 /// The message stored earlier under this request key, if any.
@@ -54,11 +54,12 @@ pub fn find_message(
   let decoder = {
     use sequence <- decode.field(0, decode.int)
     use body <- decode.field(1, decode.string)
-    decode.success(FindMessageRow(sequence:, body:))
+    use delivery <- decode.field(2, decode.string)
+    decode.success(FindMessageRow(sequence:, body:, delivery:))
   }
 
   "-- The message stored earlier under this request key, if any.
-select sequence, body
+select sequence, body, delivery
 from sessions.message
 where session_id = $1 and request_key = $2;
 "
@@ -84,8 +85,8 @@ pub fn insert_message(
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- Stores one accepted message.
-insert into sessions.message (session_id, sequence, request_key, body)
-values ($1, $2, $3, $4);
+insert into sessions.message (session_id, sequence, request_key, body, delivery)
+values ($1, $2, $3, $4, 'next');
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))

@@ -59,7 +59,23 @@ jobs:
           rebar3-version: "3"
       - run: $GITHUB_WORKSPACE/scripts/migrate.sh
       - run: gleam format --check src test
+      - uses: ./.github/actions/restore-packages
+        id: packages
+        with:
+          project: ${{ matrix.project }}
+      # Do not pass HEXPM_READ_API_KEY here. The Hex API allows 100 requests a minute
+      # from an address, but 500 to a key from all runners together, and a run without
+      # a cache needs about 1100. A project needs up to 60, the three images 128, so
+      # only the jobs that build images take the key.
       - run: gleam deps download
+      # With these packages a later run trusts the lock file, so check it first.
+      # Save them before a build, which adds its own output to them.
+      - run: git diff --exit-code
+      - if: steps.packages.outputs.hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ matrix.project }}/build/packages
+          key: ${{ steps.packages.outputs.key }}
       - run: gleam build --warnings-as-errors
       - run: gleam test
       - name: SQL and its generated types agree
@@ -76,7 +92,18 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/hub
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/engine
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/launcher
       - run: deploy/compose/up.sh
+        env:
+          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
       - run: deploy/compose/smoke.sh
       - run: deploy/compose/sandbox-smoke.sh
       - if: failure()
@@ -91,7 +118,18 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/hub
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/engine
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/launcher
       - run: python3 test/scenarios/compare_reports/run.py
+        env:
+          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
 
   queue-nodes:
     runs-on: ubuntu-24.04
@@ -115,6 +153,9 @@ jobs:
           gleam-version: "1.19.2"
           rebar3-version: "3"
       - run: scripts/migrate.sh
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: packages/jobs
       - run: python3 test/scenarios/queue_nodes/run.py
 
   kind:
@@ -128,7 +169,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: helm lint --strict deploy/helm/kumoren
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/hub
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/engine
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/launcher
       - run: deploy/kind/up.sh
+        env:
+          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
       - run: deploy/kind/smoke.sh
       - name: A second run upgrades the release
         run: deploy/kind/up.sh && deploy/kind/smoke.sh

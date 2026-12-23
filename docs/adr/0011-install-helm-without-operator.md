@@ -1,6 +1,6 @@
 # ADR-0011: Install: Helm chart and in-hub reconcile, no CRD operator
 
-Status: proposed 2026-12; amended 2026-12-20.
+Status: accepted 2026-12-23, proposed 2026-12; amended 2026-12-20. Sandboxes are started by the launcher, not the hub ([ADR-0041](0041-launcher-and-volumes.md)). Not built yet: `kumoren preflight` and `install`, compute jobs.
 
 ## Context
 Enterprise clusters approve CRDs and cluster-wide RBAC slowly.

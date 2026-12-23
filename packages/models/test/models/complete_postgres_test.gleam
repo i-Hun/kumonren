@@ -10,6 +10,7 @@ import models
 import models/domain
 import models/ports
 import pog
+import qcheck
 import storage
 import usage
 
@@ -29,6 +30,7 @@ fn with_db(run: fn(pog.Connection) -> Nil) -> Nil {
     storage.pool(process.new_name("models_test_pool"), url, 4)
   let assert Ok(started) = pog.start(config)
   run(started.data)
+  process.send_exit(started.pid)
 }
 
 fn fresh(prefix: String) -> String {
@@ -332,6 +334,74 @@ pub fn a_saved_answer_is_replayed_without_another_send_test() {
       reserved_micro: 0,
       settled_micro: expected,
     ))
+  assert drift_of(db, account) == []
+}
+
+/// Both request slots are full after two answers. Replaying either saved
+/// answer must still work, without another send, reservation or debit.
+pub fn replaying_paid_answers_preserves_the_remaining_budget_test() {
+  use db <- with_db
+  let config =
+    qcheck.default_config()
+    |> qcheck.with_seed(qcheck.seed(143))
+    |> qcheck.with_test_count(10)
+  let replays =
+    qcheck.generic_list(qcheck.bounded_int(1, 2), qcheck.bounded_int(1, 5))
+  use replays <- qcheck.run(config, replays)
+  let store = usage.postgres(db)
+  let meter = models.meter(store)
+  let answers = models.postgres(db)
+  let route = allowed_route()
+  let account = fresh("a")
+  let turn = fresh("t")
+  let prefix = fresh("r") <> "-"
+  let sent = process.new_subject()
+  let price = fn(tokens) { domain.cost_micro(route, 5, tokens) }
+  // The second reservation fits exactly.
+  let limit = maximum(route) + price(1)
+  assert usage.set_budget(store, account:, period:, limit_micro: limit)
+    == Ok(Nil)
+  let _ =
+    list.index_fold([1, 2, ..replays], 0, fn(debited, number, i) {
+      let text = int.to_string(number)
+      let reply = models.Answer(..answer(), output: text, output_tokens: number)
+      let provider = scripted(sent, Ok(reply))
+      let assert Ok(completed) =
+        complete(meter, answers, provider, route, prefix <> text, account, turn)
+      assert completed.output == text
+      assert completed.billing == models.Charged(price(number))
+      let expected = case i < 2 {
+        True -> {
+          assert calls(sent) == ["send"]
+          debited + price(number)
+        }
+        False -> {
+          assert calls(sent) == []
+          debited
+        }
+      }
+      let assert Some(budget) = budget_of(db, account, period)
+      assert budget.settled_micro == expected
+      assert budget.reserved_micro == 0
+      assert budget.limit_micro - budget.settled_micro - budget.reserved_micro
+        >= 0
+      assert usage.turn_cost(db, turn_id: turn)
+        == Ok(usage.TurnCost(expected, 0))
+      expected
+    })
+  // A fresh turn has request slots, but the account cannot fund another hold.
+  let provider = scripted(sent, Ok(answer()))
+  assert complete(
+      meter,
+      answers,
+      provider,
+      route,
+      prefix <> "3",
+      account,
+      fresh("t"),
+    )
+    == Error(models.BudgetExhausted)
+  assert calls(sent) == []
   assert drift_of(db, account) == []
 }
 

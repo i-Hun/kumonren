@@ -74,6 +74,9 @@ const main_process = ["bash", "-c", "trap 'exit 0' TERM; sleep infinity & wait"]
 /// disk of the node. Only root may enter `/root`.
 const termination_message = "/root/termination-log"
 
+/// Its value is the name of the agent.
+pub const label = "kumoren.dev/sandbox"
+
 /// The pod and its claim have the same name.
 pub fn object_name(name: Name) -> String {
   "sandbox-" <> domain.value(name)
@@ -205,7 +208,7 @@ fn object(
   specification: List(#(String, Json)),
 ) -> Json {
   // The NetworkPolicy of the chart selects sandboxes by this label.
-  let labels = [#("kumoren.dev/sandbox", json.string(domain.value(name)))]
+  let labels = [#(label, json.string(domain.value(name)))]
   json.object([
     #("apiVersion", json.string("v1")),
     #("kind", json.string(kind)),

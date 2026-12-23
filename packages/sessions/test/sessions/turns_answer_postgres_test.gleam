@@ -220,12 +220,21 @@ pub fn fail_refusals_test() {
     == Error(sessions.NotClaimed)
 }
 
+pub fn read_turn_refuses_invalid_and_unknown_ids_test() {
+  use _, _, db <- support.with_turns
+  assert sessions.read_turn(db, turn_id: "bad/id")
+    == Error(sessions.InvalidTurnId)
+  assert sessions.read_turn(db, turn_id: support.fresh("missing"))
+    == Error(sessions.UnknownTurn)
+}
+
 pub fn multiline_draft_answer_test() {
-  use turns, messages, _ <- support.with_turns
+  use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
   let turn_id =
     support.claimed_turn(turns, messages, session_id, "the question")
+  assert sessions.read_turn(db, turn_id:) == Ok(sessions.Running)
   let answer = "line one\nline \"two\" and 'three' with \\ slash"
   let draft = "draft\n\"quoted\" 'single' \\ end"
   assert sessions.complete_turn(
@@ -243,6 +252,9 @@ pub fn multiline_draft_answer_test() {
   )) = entry.turn
   assert stored_answer == answer
   assert stored_draft == draft
+  let events = support.events(db, turn_id)
+  assert sessions.read_turn(db, turn_id:) == Ok(sessions.Done(answer, draft))
+  assert support.events(db, turn_id) == events
 }
 
 pub fn audit_has_no_content_test() {

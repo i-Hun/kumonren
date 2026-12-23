@@ -5,3 +5,5 @@
 !scripts/migrate.sh
 !deploy/sandbox
 **/build
+!apps/*/build/packages
+**/_build

@@ -153,3 +153,22 @@ pub fn a_refused_command_did_not_run_test() {
   assert status.command_failure(api.Lost)
     == ports.Unavailable("the command ended without a result")
 }
+
+pub fn listed_pods_are_awake_until_they_are_deleted_test() {
+  let pod = fn(name, more) {
+    "{\"metadata\":{\"name\":\"sandbox-"
+    <> name
+    <> "\",\"labels\":{\"kumoren.dev/sandbox\":\""
+    <> name
+    <> "\"}"
+    <> more
+    <> "},\"status\":{\"phase\":\"Pending\"}}"
+  }
+  let leaving = ",\"deletionTimestamp\":\"2026-12-23T00:00:00Z\""
+  let body =
+    "{\"items\":[" <> pod("a-1", "") <> "," <> pod("a-2", leaving) <> "]}"
+  let assert Ok(name) = domain.name("a-1")
+  assert status.read_awake(body) == Ok([name])
+  assert status.read_awake("{\"items\":[]}") == Ok([])
+  assert status.read_awake("{}") == Error(Nil)
+}

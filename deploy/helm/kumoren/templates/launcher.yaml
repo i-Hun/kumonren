@@ -19,6 +19,10 @@ rules:
   - apiGroups: [""]
     resources: [pods, persistentvolumeclaims]
     verbs: [get, create, delete]
+  # To find idle sandboxes, also those from before a restart of the launcher.
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
   # A command goes through a WebSocket, which is a GET. Kubernetes 1.35 asks for
   # the right to create as well.
   - apiGroups: [""]
@@ -49,6 +53,7 @@ metadata:
     {{- include "kumoren.labels" . | nindent 4 }}
     app.kubernetes.io/component: launcher
 spec:
+  # One: only it knows which commands run, and so which sandboxes may stop.
   replicas: 1
   selector:
     matchLabels:
@@ -72,12 +77,14 @@ spec:
             - {name: SANDBOX_DRIVER, value: kubernetes}
             - {name: SANDBOX_NAMESPACE, value: {{ .Release.Namespace | quote }}}
             - {name: SANDBOX_IMAGE, value: {{ .Values.images.sandbox | quote }}}
+            - {name: SANDBOX_PROXY_HOST, value: {{ .Release.Name }}-egress}
             {{- with .Values.launcher.sandbox }}
             - name: SANDBOX_PLACEMENT
               value: {{ pick . "nodeSelector" "tolerations" "imagePullSecrets" "imagePullPolicy" | mustToJson | quote }}
             - {name: SANDBOX_MEMORY_MB, value: {{ .memoryMb | quote }}}
             - {name: SANDBOX_CPUS, value: {{ .cpus | quote }}}
             - {name: SANDBOX_DISK_GB, value: {{ .diskGb | quote }}}
+            - {name: SANDBOX_IDLE_SECONDS, value: {{ .idleSeconds | quote }}}
             {{- with .storageClass }}
             - {name: SANDBOX_STORAGE_CLASS, value: {{ . | quote }}}
             {{- end }}
@@ -111,7 +118,7 @@ spec:
   ports:
     - {name: http, port: 4100, targetPort: http}
 ---
-# No rules: nothing comes in and nothing goes out, not even a name lookup.
+# Nothing comes in. Nothing goes out but to the proxy, not even a name lookup.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -124,4 +131,11 @@ spec:
     matchExpressions:
       - {key: kumoren.dev/sandbox, operator: Exists}
   policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "kumoren.egress" . | nindent 14 }}
+      ports:
+        - {protocol: TCP, port: 4750}
 {{- end }}

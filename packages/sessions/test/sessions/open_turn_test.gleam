@@ -38,6 +38,11 @@ pub fn already_open_returns_the_first_id_test() {
     == Ok(domain.AlreadyOpen("first"))
 }
 
+pub fn another_message_waits_while_the_session_is_busy_test() {
+  assert handler.handle(store(fn(_) { Ok(domain.Queued) }), command)
+    == Ok(domain.Queued)
+}
+
 pub fn unknown_message_is_refused_test() {
   let refusing = fn(_) { Error(ports.StoreRefused(domain.UnknownMessage)) }
   assert handler.handle(store(refusing), command)

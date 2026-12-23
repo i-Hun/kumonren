@@ -1,0 +1,171 @@
+//// The process that keeps the ledger, and another one that looks for idle
+//// sandboxes. Every command asks the ledger first, so a stop and a command
+//// cannot meet: either the command is counted and the stop does not happen, or
+//// the command is refused before it ran and the caller starts the sandbox again.
+////
+//// The ledger is in memory. After a restart every sandbox counts as busy for as
+//// long as a command may take, because one of them may still run.
+
+import ffi
+import gleam/erlang/process.{type Subject}
+import gleam/otp/actor
+import gleam/otp/supervision.{type ChildSpecification}
+import gleam/result
+import sandbox/domain.{type Name}
+import sandbox/ports.{type Driver, type DriverError, Driver}
+import sandbox/stop_idle/handler.{Door}
+import sandbox/stop_idle/ledger.{type Ledger}
+
+pub opaque type Watch {
+  Watch(name: process.Name(Message))
+}
+
+type Message {
+  Need(Name)
+  Starting(Name)
+  Begin(Name, latest_ms: Int, reply: Subject(Result(Int, Nil)))
+  Finish(Name, Int)
+  IsStopping(Name, reply: Subject(Bool))
+  Claim(Name, reply: Subject(Bool))
+  Release
+}
+
+pub type Report =
+  Result(List(#(Name, Result(Nil, DriverError))), DriverError)
+
+/// The ledger answers at once. Longer means a defect.
+const answer_ms = 5000
+
+/// Added to the time of a command. More than every driver adds itself.
+const spare_ms = 60_000
+
+/// How long a start may take. Until then nobody expects a command.
+const start_ms = 90_000
+
+pub fn new() -> Watch {
+  Watch(process.new_name("sandbox_watch"))
+}
+
+/// The same driver, but everything that uses a sandbox is counted.
+pub fn counted(watch: Watch, driver: Driver) -> Driver {
+  let starting = fn(name) { process.send(inbox(watch), Starting(name)) }
+  Driver(
+    ..driver,
+    state: fn(name) {
+      case process.call(inbox(watch), answer_ms, IsStopping(name, _)) {
+        // So a start waits for the end of this stop.
+        True -> Ok(domain.Changing)
+        False -> driver.state(name)
+      }
+    },
+    need: fn(name) { process.send(inbox(watch), Need(name)) },
+    create: fn(name) {
+      starting(name)
+      driver.create(name)
+    },
+    start: fn(name) {
+      starting(name)
+      driver.start(name)
+    },
+    run: fn(name, command) {
+      let latest_ms = domain.seconds(command) * 1000 + spare_ms
+      case process.call(inbox(watch), answer_ms, Begin(name, latest_ms, _)) {
+        Error(Nil) -> Error(ports.NotRunning)
+        Ok(number) -> {
+          let outcome = driver.run(name, command)
+          case outcome {
+            // It may still run, so it counts until its time is over.
+            Error(ports.Unavailable(_)) -> Nil
+            _ -> process.send(inbox(watch), Finish(name, number))
+          }
+          outcome
+        }
+      }
+    },
+  )
+}
+
+pub fn supervised(
+  watch: Watch,
+  driver: Driver,
+  idle_ms idle_ms: Int,
+  every_ms every_ms: Int,
+  report report: fn(Report) -> Nil,
+) -> ChildSpecification(Nil) {
+  use <- supervision.worker
+  start(watch, driver, idle_ms:, every_ms:, report:)
+}
+
+pub fn start(
+  watch: Watch,
+  driver: Driver,
+  idle_ms idle_ms: Int,
+  every_ms every_ms: Int,
+  report report: fn(Report) -> Nil,
+) -> actor.StartResult(Nil) {
+  actor.new_with_initialiser(1000, fn(_) {
+    let door =
+      Door(
+        claim: fn(name) {
+          process.call(inbox(watch), answer_ms, Claim(name, _))
+        },
+        release: fn() { process.send(inbox(watch), Release) },
+      )
+    // The two are linked: without one the other starts anew too, so no claim
+    // stays without the stop that made it.
+    process.spawn(fn() { look(driver, door, every_ms, report) })
+    let longest_ms = domain.seconds_limit * 1000 + spare_ms
+    ledger.new(idle_ms:, longest_ms:, now: ffi.monotonic_ms())
+    |> actor.initialised
+    |> Ok
+  })
+  |> actor.named(watch.name)
+  |> actor.on_message(fn(book, message) {
+    actor.continue(answer(book, message, ffi.monotonic_ms()))
+  })
+  |> actor.start
+}
+
+fn look(
+  driver: Driver,
+  door: handler.Door,
+  every_ms: Int,
+  report: fn(Report) -> Nil,
+) -> Nil {
+  process.sleep(every_ms)
+  report(handler.handle(driver, door))
+  look(driver, door, every_ms, report)
+}
+
+fn answer(book: Ledger, message: Message, now: Int) -> Ledger {
+  case message {
+    Need(name) -> ledger.need(book, name, until: now)
+    Starting(name) -> ledger.starting(book, name, until: now + start_ms)
+    Begin(name, latest_ms:, reply:) ->
+      case ledger.begin(book, name, latest: now + latest_ms) {
+        Ok(#(book, number)) -> {
+          process.send(reply, Ok(number))
+          book
+        }
+        Error(Nil) -> {
+          process.send(reply, Error(Nil))
+          book
+        }
+      }
+    Finish(name, number) -> ledger.finish(book, name, number, now:)
+    IsStopping(name, reply:) -> {
+      process.send(reply, ledger.is_stopping(book, name))
+      book
+    }
+    Claim(name, reply:) -> {
+      let claimed = ledger.claim(book, name, now:)
+      process.send(reply, result.is_ok(claimed))
+      result.unwrap(claimed, book)
+    }
+    Release -> ledger.release(book)
+  }
+}
+
+fn inbox(watch: Watch) -> Subject(Message) {
+  process.named_subject(watch.name)
+}
