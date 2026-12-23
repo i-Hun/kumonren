@@ -1,4 +1,5 @@
-//// Slice: a scope that uses a skill of another proposes a change to it.
+//// Slice: whoever may use a skill of another scope proposes a change to it from
+//// a scope where they write.
 
 import gleam/bool
 import gleam/list
@@ -12,6 +13,8 @@ import skill_hub/ports
 pub type Command {
   Command(
     skill: domain.Key,
+    /// Where the person may use what is published.
+    using: List(String),
     from: String,
     id: String,
     base: Int,
@@ -27,7 +30,8 @@ pub fn handle(
   store: ports.Store(refusal),
   command: Command,
 ) -> Result(domain.Outcome, domain.Refusal(refusal)) {
-  let Command(skill:, from:, id:, base:, files:, note:, person:) = command
+  let Command(skill:, using:, from:, id:, base:, files:, note:, person:) =
+    command
   use _ <- result.try(checked(command))
   use base_digest <- result.try(find_base(store, command))
   let body = bundle.encode(files)
@@ -44,6 +48,7 @@ pub fn handle(
   add(
     store,
     skill.scopes,
+    using,
     ports.NewProposal(
       id:,
       scope: skill.scope,
@@ -71,19 +76,14 @@ fn checked(command: Command) -> Result(Nil, domain.Refusal(refusal)) {
 }
 
 /// The digest of the version that the proposal changes. Only a version that was
-/// in use counts: the others are not for the eyes of this scope.
+/// in use counts: the others are not for the eyes of this person.
 fn find_base(
   store: ports.Store(refusal),
   command: Command,
 ) -> Result(String, domain.Refusal(refusal)) {
-  let Command(skill:, from:, base:, ..) = command
-  use shared <- result.try(
-    store.list_shared([from]) |> result.map_error(domain.Refused),
-  )
-  use <- bool.guard(
-    when: !list.contains(shared, #(skill.scope, skill.name)),
-    return: Error(domain.NotFound),
-  )
+  let Command(skill:, using:, base:, ..) = command
+  use usable <- result.try(is_usable(store, skill, using))
+  use <- bool.guard(when: !usable, return: Error(domain.NotFound))
   let owner = domain.Key(..skill, scopes: [skill.scope])
   use found <- result.try(
     store.shown(owner, base) |> result.map_error(domain.Refused),
@@ -91,9 +91,21 @@ fn find_base(
   option.to_result(found, domain.NotFound)
 }
 
+fn is_usable(
+  store: ports.Store(refusal),
+  skill: domain.Key,
+  using: List(String),
+) -> Result(Bool, domain.Refusal(refusal)) {
+  use <- bool.guard(when: list.contains(using, skill.scope), return: Ok(True))
+  store.list_shared(using)
+  |> result.map(list.contains(_, #(skill.scope, skill.name)))
+  |> result.map_error(domain.Refused)
+}
+
 fn add(
   store: ports.Store(refusal),
   scopes: List(String),
+  using: List(String),
   new: ports.NewProposal,
 ) -> Result(domain.Outcome, domain.Refusal(refusal)) {
   use written <- result.try(
@@ -101,7 +113,8 @@ fn add(
   )
   use <- bool.guard(when: written, return: Ok(domain.Done))
   use found <- result.try(
-    store.find_proposal(scopes, new.id) |> result.map_error(domain.Refused),
+    store.find_proposal(scopes, using, new.id)
+    |> result.map_error(domain.Refused),
   )
   case found {
     Some(#(stored, _)) ->

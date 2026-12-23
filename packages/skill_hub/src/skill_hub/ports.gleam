@@ -71,11 +71,12 @@ pub type Store(refusal) {
     shown: fn(Key, Int) -> Result(Option(String), refusal),
     /// `False` when this id is taken already: nothing was written.
     add_proposal: fn(NewProposal) -> Result(Bool, refusal),
-    /// The proposals that one of these scopes got, and those that it sent and
-    /// whose skill it may still use.
-    list_proposals: fn(List(String)) -> Result(List(Proposal), refusal),
+    /// The proposals that one of the first scopes got, and those that it sent
+    /// while one of the second scopes may still use the skill.
+    list_proposals: fn(List(String), List(String)) ->
+      Result(List(Proposal), refusal),
     /// One of the same proposals with its text.
-    find_proposal: fn(List(String), String) ->
+    find_proposal: fn(List(String), List(String), String) ->
       Result(Option(#(Proposal, String)), refusal),
     /// Decides by `domain.decide`. A proposal that is taken and its draft are
     /// written together or not at all.

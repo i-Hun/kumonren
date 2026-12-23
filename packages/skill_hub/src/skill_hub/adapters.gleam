@@ -32,8 +32,10 @@ pub fn postgres(db: pog.Connection) -> ports.Store(registry.Refusal) {
     list_shared: fn(scopes) { shared.list_shared(db, scopes) },
     shown: fn(key, number) { versions.shown(store, key, number) },
     add_proposal: propose.add(db, _),
-    list_proposals: list_proposals.list(db, _),
-    find_proposal: fn(scopes, id) { shared.find_proposal(db, scopes, id) },
+    list_proposals: fn(scopes, using) { list_proposals.list(db, scopes, using) },
+    find_proposal: fn(scopes, using, id) {
+      shared.find_proposal(db, scopes, using, id)
+    },
     decide_proposal: decide_proposal.decide(db, _),
     list_label: fn(scopes, singles, label) {
       versions.list_label(store, scopes, singles, label)

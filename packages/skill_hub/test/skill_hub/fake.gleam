@@ -62,8 +62,8 @@ pub fn unreachable() -> skill_hub.Store {
     list_label: fn(_, _, _) { Error(unused) },
     shown: fn(_, _) { Error(unused) },
     add_proposal: fn(_) { Error(unused) },
-    list_proposals: fn(_) { Error(unused) },
-    find_proposal: fn(_, _) { Error(unused) },
+    list_proposals: fn(_, _) { Error(unused) },
+    find_proposal: fn(_, _, _) { Error(unused) },
     decide_proposal: fn(_) { Error(domain.Refused(unused)) },
   )
 }

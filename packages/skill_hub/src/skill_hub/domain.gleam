@@ -58,7 +58,7 @@ pub type Decided {
   Decided(result: Result(Int, String), by: String)
 }
 
-/// A change that a scope proposes to a skill that it uses but does not own.
+/// A change proposed from a scope to a skill that another scope owns.
 pub type Proposal {
   Proposal(
     id: String,

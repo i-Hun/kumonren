@@ -44,6 +44,8 @@ pub type Store {
     read_version: fn(domain.Target, domain.Selector) ->
       Result(#(domain.Version, String), StoreError),
     list_labelled: fn(Wanted) -> Result(List(domain.Listed), StoreError),
+    list_newest: fn(List(String), domain.Kind) ->
+      Result(List(domain.Listed), StoreError),
     read_history: fn(domain.Target) -> Result(domain.History, StoreError),
   )
 }

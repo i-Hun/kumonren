@@ -7,6 +7,7 @@ import skill_hub/ports
 pub fn handle(
   store: ports.Store(refusal),
   scopes: List(String),
+  using: List(String),
 ) -> Result(List(domain.Proposal), domain.Refusal(refusal)) {
-  store.list_proposals(scopes) |> result.map_error(domain.Refused)
+  store.list_proposals(scopes, using) |> result.map_error(domain.Refused)
 }

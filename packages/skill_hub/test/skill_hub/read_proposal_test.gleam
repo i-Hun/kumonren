@@ -12,12 +12,18 @@ fn read(
   found: Option(#(domain.Proposal, String)),
 ) -> Result(#(skill_hub.Proposal, List(skill_hub.File)), skill_hub.Refusal) {
   let store =
-    ports.Store(..fake.unreachable(), find_proposal: fn(scopes, id) {
+    ports.Store(..fake.unreachable(), find_proposal: fn(scopes, using, id) {
       assert scopes == ["team/finance"]
+      assert using == ["company"]
       assert id == "p1"
       Ok(found)
     })
-  skill_hub.read_proposal(store, scopes: ["team/finance"], id: "p1")
+  skill_hub.read_proposal(
+    store,
+    scopes: ["team/finance"],
+    using: ["company"],
+    id: "p1",
+  )
 }
 
 pub fn a_proposal_comes_with_its_files_test() {
@@ -28,6 +34,11 @@ pub fn a_proposal_comes_with_its_files_test() {
 
 pub fn an_unknown_proposal_is_absent_test() {
   assert read(None) == Error(skill_hub.Refused(registry.NotFound))
-  assert skill_hub.read_proposal(fake.unreachable(), scopes: [], id: "a b")
+  assert skill_hub.read_proposal(
+      fake.unreachable(),
+      scopes: [],
+      using: [],
+      id: "a b",
+    )
     == Error(skill_hub.Refused(registry.Invalid("id")))
 }

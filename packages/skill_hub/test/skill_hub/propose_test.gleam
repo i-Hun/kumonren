@@ -25,6 +25,7 @@ fn propose(
   skill_hub.propose(
     store,
     scopes: ["person/eve", "team/sales"],
+    using: ["company", "team/sales"],
     from: "team/sales",
     scope: "team/finance",
     name: "month-report",
@@ -41,7 +42,7 @@ fn using(base: Option(String)) -> skill_hub.Store {
   ports.Store(
     ..fake.unreachable(),
     list_shared: fn(scopes) {
-      assert scopes == ["team/sales"]
+      assert scopes == ["company", "team/sales"]
       Ok([#("team/finance", "month-report")])
     },
     shown: fn(key, number) {
@@ -78,8 +79,9 @@ pub fn a_known_id_is_a_repeat_or_another_proposal_test() {
     ports.Store(
       ..using(Some("old")),
       add_proposal: fn(_) { Ok(False) },
-      find_proposal: fn(scopes, id) {
+      find_proposal: fn(scopes, using, id) {
         assert scopes == ["person/eve", "team/sales"]
+        assert using == ["company", "team/sales"]
         assert id == "p1"
         Ok(option.map(found, fn(proposal) { #(proposal, "") }))
       },
@@ -99,12 +101,43 @@ pub fn a_known_id_is_a_repeat_or_another_proposal_test() {
   assert propose(store(other), files()) == Error(skill_hub.ProposalIdReused)
 }
 
-pub fn only_a_team_that_uses_the_skill_proposes_test() {
+pub fn only_who_may_use_the_skill_proposes_test() {
   let store =
     ports.Store(..using(Some("old")), list_shared: fn(_) {
       Ok([#("team/finance", "year-report")])
     })
   assert propose(store, files()) == Error(skill_hub.Refused(registry.NotFound))
+}
+
+/// A skill of the whole company is shared with nobody and used by everyone.
+pub fn a_skill_of_the_company_takes_proposals_test() {
+  let store =
+    ports.Store(
+      ..fake.unreachable(),
+      shown: fn(key: domain.Key, _) {
+        assert key.scope == "company"
+        assert key.scopes == ["company"]
+        Ok(Some("old"))
+      },
+      add_proposal: fn(new: ports.NewProposal) {
+        assert #(new.scope, new.from) == #("company", "personal/eve")
+        Ok(True)
+      },
+    )
+  assert skill_hub.propose(
+      store,
+      scopes: ["personal/eve"],
+      using: ["personal/eve", "company"],
+      from: "personal/eve",
+      scope: "company",
+      name: "month-report",
+      id: "p1",
+      base: 3,
+      files: files(),
+      note: "Adds the rates of May.",
+      person: "eve",
+    )
+    == Ok(registry.Done)
 }
 
 pub fn a_version_that_was_never_in_use_is_absent_test() {
@@ -134,6 +167,7 @@ pub fn invalid_input_never_reaches_the_store_test() {
     skill_hub.propose(
       fake.unreachable(),
       scopes: ["team/sales", "team/finance"],
+      using: ["team/sales", "team/finance"],
       from:,
       scope: "team/finance",
       name: "month-report",

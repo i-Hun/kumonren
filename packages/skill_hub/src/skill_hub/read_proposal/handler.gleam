@@ -8,17 +8,17 @@ import skill_hub/domain
 import skill_hub/ports
 
 pub type Command {
-  Command(scopes: List(String), id: String)
+  Command(scopes: List(String), using: List(String), id: String)
 }
 
 pub fn handle(
   store: ports.Store(refusal),
   command: Command,
 ) -> Result(#(domain.Proposal, List(domain.File)), domain.Refusal(refusal)) {
-  let Command(scopes:, id:) = command
+  let Command(scopes:, using:, id:) = command
   use _ <- result.try(domain.check_identifier(id, "id"))
   use found <- result.try(
-    store.find_proposal(scopes, id) |> result.map_error(domain.Refused),
+    store.find_proposal(scopes, using, id) |> result.map_error(domain.Refused),
   )
   case found {
     Some(#(proposal, body)) -> Ok(#(proposal, check.files(body)))

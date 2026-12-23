@@ -50,6 +50,7 @@ fn propose(
   skill_hub.propose(
     store,
     scopes: [from],
+    using: [from],
     from:,
     scope: owner,
     name: "month-report",
@@ -76,7 +77,8 @@ fn seen(
   store: skill_hub.Store,
   scope: String,
 ) -> List(#(String, option.Option(Result(Int, String)))) {
-  let assert Ok(found) = skill_hub.list_proposals(store, scopes: [scope])
+  let assert Ok(found) =
+    skill_hub.list_proposals(store, scopes: [scope], using: [scope])
   list.map(found, fn(proposal) {
     #(proposal.id, option.map(proposal.decided, fn(decided) { decided.result }))
   })
@@ -120,7 +122,7 @@ pub fn a_proposal_becomes_the_draft_of_the_owner_test() {
     == #([#(id, None)], [#(id, None)])
 
   let assert Ok(#(proposal, files)) =
-    skill_hub.read_proposal(store, scopes: [owner], id:)
+    skill_hub.read_proposal(store, scopes: [owner], using: [owner], id:)
   assert #(proposal.from, proposal.base, proposal.note, proposal.proposed_by)
     == #(other, 1, "a", "eve")
   assert files == changed(owner, "a")
@@ -169,13 +171,70 @@ pub fn strangers_see_and_decide_nothing_test() {
   assert propose(store, owner, third, id, "a") == absent()
   let assert Ok(_) = propose(store, owner, other, id, "a")
   assert seen(store, third) == []
-  assert skill_hub.read_proposal(store, scopes: [third], id:) == absent()
+  assert skill_hub.read_proposal(store, scopes: [third], using: [third], id:)
+    == absent()
   assert decide(store, third, id, Take(2), "eve") == absent()
   // The team that proposes does not decide either.
   assert decide(store, other, id, Take(2), "eve") == absent()
   assert decide(store, other, id, Decline("No."), "eve") == absent()
   assert seen(store, owner) == [#(id, None)]
   assert states(db, owner) == [registry.Published]
+}
+
+/// Everyone may use a skill that `everyone` owns or got, as with `company`, and
+/// proposes from a scope of their own.
+pub fn a_colleague_proposes_without_a_share_of_their_own_test() {
+  use db <- with_db
+  let store = skill_hub.postgres(db)
+  let #(everyone, eve, bob) = #(fresh(), fresh(), fresh())
+  let team = fresh()
+  in_use(db, everyone)
+  in_use(db, team)
+  share(store, team, everyone, True, 0)
+  let visible = fn(who) {
+    let assert Ok(found) =
+      skill_hub.list_proposals(store, scopes: [who], using: [who, everyone])
+    list.map(found, fn(proposal) {
+      let assert Ok(#(same, _)) =
+        skill_hub.read_proposal(
+          store,
+          scopes: [who],
+          using: [who, everyone],
+          id: proposal.id,
+        )
+      assert same == proposal
+      proposal.scope
+    })
+  }
+  list.each([everyone, team], fn(owner) {
+    let assert Ok(registry.Done) =
+      skill_hub.propose(
+        store,
+        scopes: [eve],
+        using: [eve, everyone],
+        from: eve,
+        scope: owner,
+        name: "month-report",
+        id: owner <> "/" <> eve,
+        base: 1,
+        files: changed(owner, "a"),
+        note: "a",
+        person: "eve",
+      )
+  })
+  assert visible(eve) == [everyone, team]
+  // To use a skill together opens no proposal of a colleague.
+  assert visible(bob) == []
+  assert skill_hub.read_proposal(
+      store,
+      scopes: [bob],
+      using: [bob, everyone],
+      id: everyone <> "/" <> eve,
+    )
+    == absent()
+  assert visible(everyone) == [everyone]
+  share(store, team, everyone, False, 1)
+  assert visible(eve) == [everyone]
 }
 
 pub fn without_access_a_team_loses_its_proposals_from_sight_test() {
@@ -185,7 +244,8 @@ pub fn without_access_a_team_loses_its_proposals_from_sight_test() {
   let assert Ok(_) = propose(store, owner, other, id, "a")
   share(store, owner, other, False, 1)
   assert seen(store, other) == []
-  assert skill_hub.read_proposal(store, scopes: [other], id:) == absent()
+  assert skill_hub.read_proposal(store, scopes: [other], using: [other], id:)
+    == absent()
   assert propose(store, owner, other, other <> "/2", "b") == absent()
   // The owner still has it.
   assert seen(store, owner) == [#(id, None)]

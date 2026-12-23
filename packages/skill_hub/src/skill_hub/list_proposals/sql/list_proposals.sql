@@ -1,5 +1,5 @@
--- Proposals to skills of these scopes, and those that these scopes sent and
--- whose skill they may still use.
+-- Proposals to skills of the scopes $1, and those that these scopes sent while
+-- one of the scopes $2 may still use the skill.
 select
   p.id,
   p.scope,
@@ -15,9 +15,15 @@ select
   p.decided_by
 from skill_hub.proposal p
 where p.scope = any($1)
-  or (p.scope, p.name, p.from_scope) in (
-    select s.scope, s.name, s.with_scope
-    from skill_hub.shared s
-    where s.with_scope = any($1)
+  or (
+    p.from_scope = any($1)
+    and (
+      p.scope = any($2)
+      or (p.scope, p.name) in (
+        select s.scope, s.name
+        from skill_hub.shared s
+        where s.with_scope = any($2)
+      )
+    )
   )
 order by p.proposed_at, p.id;
