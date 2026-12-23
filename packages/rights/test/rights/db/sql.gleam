@@ -7,6 +7,28 @@
 import gleam/dynamic/decode
 import pog
 
+/// A test gives a conversation to somebody else.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn change_owner(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A test gives a conversation to somebody else.
+update rights.session
+set person = 'eve'
+where session_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Runs the `change_role` query
 /// defined in `./test/rights/db/sql/change_role.sql`.
 ///
@@ -60,6 +82,26 @@ pub fn delete_scope(
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "delete from rights.scope where scope = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Runs the `delete_session` query
+/// defined in `./test/rights/db/sql/delete_session.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn delete_session(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "delete from rights.session where session_id = $1;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))

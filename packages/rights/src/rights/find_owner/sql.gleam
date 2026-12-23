@@ -1,0 +1,44 @@
+//// This module contains the code to run the sql queries defined in
+//// `./src/rights/find_owner/sql`.
+//// > 🐿️ This module was generated automatically using v4.7.0 of
+//// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+////
+
+import gleam/dynamic/decode
+import pog
+
+/// A row you get from running the `find_owner` query
+/// defined in `./src/rights/find_owner/sql/find_owner.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FindOwnerRow {
+  FindOwnerRow(person: String)
+}
+
+/// Whose conversation this session is.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn find_owner(
+  db: pog.Connection,
+  session_id: String,
+) -> Result(pog.Returned(FindOwnerRow), pog.QueryError) {
+  let decoder = {
+    use person <- decode.field(0, decode.string)
+    decode.success(FindOwnerRow(person:))
+  }
+
+  "-- Whose conversation this session is.
+select person
+from rights.session
+where session_id = $1
+limit 1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(session_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

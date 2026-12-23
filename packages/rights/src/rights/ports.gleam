@@ -24,6 +24,10 @@ pub type NewRole {
   )
 }
 
+pub type NewSession {
+  NewSession(person: String, name: String, id: String)
+}
+
 pub type RoleChange {
   RoleChange(
     member: String,
@@ -45,5 +49,10 @@ pub type Store {
     change_role: fn(NewRole) -> Result(domain.Outcome, StoreError),
     first_administrator: fn(String) -> Result(domain.Outcome, StoreError),
     list_roles: fn(domain.Scope) -> Result(List(RoleChange), StoreError),
+    /// The session that the person has under this name, a new one if none.
+    open_session: fn(NewSession) -> Result(String, StoreError),
+    /// Person and name.
+    find_session: fn(String, String) -> Result(String, StoreError),
+    find_owner: fn(String) -> Result(String, StoreError),
   )
 }

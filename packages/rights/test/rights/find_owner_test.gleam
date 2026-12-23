@@ -1,0 +1,24 @@
+//// Behaviour of the owner slice with a fake store.
+
+import gleam/list
+import rights
+import rights/fake
+import rights/ports
+
+pub fn a_session_has_an_owner_test() {
+  let store =
+    ports.Store(..fake.unreachable(), find_owner: fn(session_id) {
+      assert session_id == "s1"
+      Ok("ann")
+    })
+  assert rights.session_owner(store, session_id: "s1") == Ok("ann")
+  assert rights.session_owner(fake.unreachable(), session_id: "a b")
+    == Error(rights.Invalid("session_id"))
+}
+
+pub fn store_errors_stay_typed_test() {
+  use #(error, refusal) <- list.each(fake.errors())
+  let store =
+    ports.Store(..fake.unreachable(), find_owner: fn(_) { Error(error) })
+  assert rights.session_owner(store, session_id: "s1") == Error(refusal)
+}
