@@ -9,12 +9,15 @@ import gleam/crypto
 import gleam/erlang/process
 import gleam/io
 import gleam/string
+import logging
 
 const pause_ms = 1000
 
 const model_pause_ms = 1000
 
 pub fn main() -> Nil {
+  // The Logger of Elixir comes with `ffi` and would print debug messages.
+  logging.configure()
   let reason = case config.load() {
     Error(error) -> "engine did not start: " <> config.describe(error)
     Ok(config) ->

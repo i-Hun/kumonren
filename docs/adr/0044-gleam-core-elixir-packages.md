@@ -18,5 +18,5 @@ ADR-0040 said "Gleam only" and gave up Oban and Ecto for that reason. The owner 
 - **Allow Elixir everywhere.** No limits to explain, but agents would again write logic where the compiler does not see a missed case.
 
 ## Consequences
-- Ready packages against our own code is a question of cost in each case. The job queue is the first one.
+- Ready packages against our own code is a question of cost in each case. The job queue was the first one: [ADR-0043](0043-job-queue-in-postgres.md) takes Oban.
 - An optional requirement of an Elixir package must be named in our `gleam.toml`, for example `postgrex` for `ecto_sql`.
