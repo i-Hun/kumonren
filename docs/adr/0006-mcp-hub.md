@@ -1,6 +1,6 @@
 # ADR-0006: MCP hub: agentgateway plus our catalog and vault
 
-Status: proposed 2026-12; amended 2026-12-20 and 2026-12-23 (protocol revision, decision channel).
+Status: proposed 2026-12; amended 2026-12-20 and 2026-12-23 (protocol revision, decision channel, `cowboy`).
 
 ## Context
 Hundreds of tools, many destructive; full schemas flood the context.
@@ -48,10 +48,12 @@ Not checked: the container image, Kubernetes configuration, load.
 ## Before the first code
 agentgateway fits, on two conditions:
 
-1. **TLS in the hub.** The server of `grpcbox` 0.18.0 announces HTTP/2 by NPN, agentgateway needs ALPN, so mutual TLS fails; plain h2c works. With that one option changed in a copy, mutual TLS worked. In order of preference: the fix in a release of `grpcbox`; the gateway's HTTP protocol `extAuthz`, which passed the same checks but does not return the result, and needs client certificates in `mist`; a TLS proxy beside the hub. Plain h2c between machines is not an option.
+1. **A gRPC server with TLS in the hub: `cowboy`** (the owner's choice, 2026-12-23). Version 2.23.0 took the calls over mutual TLS as released; the handler was 55 lines of Gleam. `grpcbox` stays our client for OpenShell; its server announces HTTP/2 by NPN, the gateway needs ALPN. Plain h2c between machines is not an option.
 2. **A token the gateway can check.** It accepts RSA, EC and Ed25519 keys. The turn token is our own format with HMAC, so `identity` needs a JWT with a key pair.
 
 ## Alternatives
+- **`roadrunner`**, Erlang with a Gleam adapter. Its gRPC worked too, but only 0.17.0-rc.1 has it. Look again when 0.17 is stable.
+- **`ewe`**, a server in Gleam. No gRPC. It worked through the gateway's HTTP protocol `extAuthz`, which does not give the hub the result.
 - **A script for this check in CI.** It needs a gRPC package for Python and tests a stand-in, not our hub. The scenario of [#61](https://github.com/i-Hun/kumoren/issues/61) repeats the table with the real hub, and a new version of agentgateway runs it.
 
 ## Consequences
