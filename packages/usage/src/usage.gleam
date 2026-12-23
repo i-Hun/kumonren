@@ -14,13 +14,18 @@ import usage/mark_sent/handler as mark_sent_handler
 import usage/mark_sent/postgres as mark_sent_postgres
 import usage/ports
 import usage/read_budget/postgres as read_budget_postgres
+import usage/read_limits/postgres as read_limits_postgres
+import usage/read_spend/postgres as read_spend_postgres
 import usage/read_turn_cost/postgres as read_turn_cost_postgres
+import usage/read_unsettled/postgres as read_unsettled_postgres
 import usage/release/handler as release_handler
 import usage/release/postgres as release_postgres
 import usage/reserve/handler as reserve_handler
 import usage/reserve/postgres as reserve_postgres
 import usage/set_budget/handler as set_budget_handler
 import usage/set_budget/postgres as set_budget_postgres
+import usage/set_limit/handler as set_limit_handler
+import usage/set_limit/postgres as set_limit_postgres
 import usage/settle/handler as settle_handler
 import usage/settle/postgres as settle_postgres
 
@@ -29,6 +34,8 @@ pub type Refusal {
   Invalid(field: String)
   UnknownBudget
   BudgetExhausted
+  /// The limit of this person or team has no room for the request.
+  LimitReached(account: String)
   TurnLimitReached
   /// The turn has no model request left.
   TurnRequestsExhausted
@@ -62,6 +69,35 @@ pub type TurnCost {
   TurnCost(settled_micro: Int, held_micro: Int)
 }
 
+/// The limit of a person or a team in one period.
+pub type Limit {
+  Limit(account: String, period: String, limit_micro: Int)
+}
+
+/// What the spend is grouped by.
+pub type SpendBy {
+  ByAccount
+  ByModel
+  ByTurn
+}
+
+/// The sent and settled requests under one key. `unsettled_micro` is the
+/// maximums of the sent ones; it is never added to the settled money.
+pub type Spend {
+  Spend(key: String, requests: Int, settled_micro: Int, unsettled_micro: Int)
+}
+
+/// A request that is still running, or whose outcome is unknown.
+pub type Unsettled {
+  Unsettled(
+    request_id: String,
+    turn_id: String,
+    route: String,
+    maximum_micro: Int,
+    age_seconds: Int,
+  )
+}
+
 /// A budget whose counters are not explained by its records.
 pub type Drift {
   Drift(
@@ -81,6 +117,9 @@ pub fn postgres(db: pog.Connection) -> Store {
   ports.Store(
     set_budget: fn(account, period, limit_micro) {
       set_budget_postgres.set_budget(db, account, period, limit_micro)
+    },
+    set_limit: fn(account, period, limit_micro) {
+      set_limit_postgres.set_limit(db, account, period, limit_micro)
     },
     reserve: fn(request) { reserve_postgres.reserve(db, request) },
     mark_sent: fn(request_id) { mark_sent_postgres.mark_sent(db, request_id) },
@@ -119,6 +158,20 @@ pub fn set_budget(
   |> result.map_error(to_refusal)
 }
 
+/// Sets the limit of a person or a team; `None` removes it.
+pub fn set_limit(
+  store: Store,
+  account account: String,
+  period period: String,
+  limit_micro limit_micro: Option(Int),
+) -> Result(Nil, Refusal) {
+  set_limit_handler.handle(
+    store,
+    set_limit_handler.Command(account:, period:, limit_micro:),
+  )
+  |> result.map_error(to_refusal)
+}
+
 /// `Repeated` says that the request is known, not that money is still held;
 /// `mark_sent` decides.
 pub fn reserve(
@@ -133,6 +186,7 @@ pub fn reserve(
   maximum_micro maximum_micro: Int,
   turn_limit_micro turn_limit_micro: Int,
   turn_request_limit turn_request_limit: Int,
+  shares shares: List(String),
 ) -> Result(Outcome, Refusal) {
   reserve_handler.handle(
     store,
@@ -147,6 +201,7 @@ pub fn reserve(
       maximum_micro:,
       turn_limit_micro:,
       turn_request_limit:,
+      shares:,
     ),
   )
   |> result.map(outcome)
@@ -238,6 +293,53 @@ pub fn turn_cost(
   |> result.map(fn(cost) { TurnCost(settled_micro: cost.0, held_micro: cost.1) })
 }
 
+/// Every limit of a person or a team.
+pub fn limits(db: pog.Connection) -> Result(List(Limit), storage.Failure) {
+  read_limits_postgres.limits(db)
+  |> result.map(
+    list.map(_, fn(limit) {
+      Limit(limit.account, limit.period, limit.limit_micro)
+    }),
+  )
+}
+
+/// What was spent, from the settled and the sent requests. By account, a
+/// request counts for each of its shares, and `not recorded` has those without.
+pub fn spend(
+  db: pog.Connection,
+  by: SpendBy,
+) -> Result(List(Spend), storage.Failure) {
+  let rows = case by {
+    ByAccount -> read_spend_postgres.by_account(db)
+    ByModel -> read_spend_postgres.by_model(db)
+    ByTurn -> read_spend_postgres.by_turn(db)
+  }
+  result.map(
+    rows,
+    list.map(_, fn(row) {
+      Spend(row.key, row.requests, row.settled_micro, row.unsettled_micro)
+    }),
+  )
+}
+
+/// Every sent request that is not settled, oldest first.
+pub fn unsettled(
+  db: pog.Connection,
+) -> Result(List(Unsettled), storage.Failure) {
+  read_unsettled_postgres.unsettled(db)
+  |> result.map(
+    list.map(_, fn(entry) {
+      Unsettled(
+        request_id: entry.request_id,
+        turn_id: entry.turn_id,
+        route: entry.route,
+        maximum_micro: entry.maximum_micro,
+        age_seconds: entry.age_seconds,
+      )
+    }),
+  )
+}
+
 fn public_budget(budget: Option(domain.Budget)) -> Option(Budget) {
   case budget {
     Some(domain.Budget(limit_micro:, reserved_micro:, settled_micro:)) ->
@@ -266,6 +368,7 @@ fn refused(refusal: domain.Refusal) -> Refusal {
     domain.Invalid(field:) -> Invalid(field:)
     domain.UnknownBudget -> UnknownBudget
     domain.BudgetExhausted -> BudgetExhausted
+    domain.LimitReached(account:) -> LimitReached(account:)
     domain.TurnLimitReached -> TurnLimitReached
     domain.TurnRequestsExhausted -> TurnRequestsExhausted
     domain.RequestIdReused -> RequestIdReused

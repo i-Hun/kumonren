@@ -129,7 +129,9 @@ fn send_request(
   case ports.complete(request) {
     Error(ports.Unavailable) -> #(domain.Failed(domain.ModelUnavailable), state)
     Error(ports.Denied("budget_exhausted" as code))
-    | Error(ports.Denied("turn_limit_reached" as code)) -> #(
+    | Error(ports.Denied("turn_limit_reached" as code))
+    | Error(ports.Denied("person_limit_reached" as code))
+    | Error(ports.Denied("team_limit_reached" as code)) -> #(
       domain.BudgetExhausted(code),
       state,
     )

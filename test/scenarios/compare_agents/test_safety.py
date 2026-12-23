@@ -393,6 +393,41 @@ class TimeoutTest(unittest.TestCase):
         agent.execute.assert_not_called()
         self.assertEqual(json.loads((self.logs / "first.json").read_text())["state"], "stopping")
 
+    def restarting(self, *answers):
+        """A Kumoren whose database gives these pending operations, and what it did."""
+        agent = agents.Kumoren(MagicMock(), self.logs)
+        agent.stack = MagicMock()
+        done = []
+        rows = iter(answers)
+
+        def pending(sql):
+            found = next(rows)
+            done.append("pending" if found else "settled")
+            return found
+
+        agent.stack.rows.side_effect = pending
+        agent.launcher = lambda method, path="", *_: done.append(f"{method} {path}".strip())
+        agent.must = MagicMock()
+        return agent, done
+
+    def test_kumoren_starts_only_after_the_pending_operation_is_gone(self):
+        agent, done = self.restarting([{"operation_id": "one"}], [])
+        with patch.object(agents, "time") as clock:
+            clock.monotonic.return_value = 0
+            agent.restart()
+        self.assertEqual(done, ["POST /stop", "pending", "settled", "PUT"])
+
+    def test_kumoren_never_starts_while_an_operation_stays_unsettled(self):
+        agent, done = self.restarting(*[[{"operation_id": "one"}]] * 200)
+        with patch.object(agents, "time") as clock:
+            now = [0]
+            clock.monotonic.side_effect = lambda: now[0]
+            clock.sleep.side_effect = lambda seconds: now.__setitem__(0, now[0] + seconds)
+            with self.assertRaisesRegex(RuntimeError, "unsettled"):
+                agent.restart()
+        self.assertNotIn("PUT", done)
+        self.assertTrue(60 < now[0] <= 95, now[0])
+
 
 if __name__ == "__main__":
     unittest.main()

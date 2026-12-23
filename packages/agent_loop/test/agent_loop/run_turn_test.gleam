@@ -61,6 +61,19 @@ pub fn spent_turn_money_is_an_exhausted_budget_test() {
   assert list.length(support.requested(logs)) == 1
 }
 
+pub fn a_spent_limit_of_a_person_or_team_is_an_exhausted_budget_test() {
+  use code <- list.each(["person_limit_reached", "team_limit_reached"])
+  let #(result, logs) =
+    support.run(
+      support.Script(
+        ..support.base(support.start("go")),
+        replies: replies([#(1, Error(ports.Denied(code)))]),
+      ),
+    )
+  assert result.outcome == domain.BudgetExhausted(code)
+  assert list.length(support.requested(logs)) == 1
+}
+
 pub fn a_context_over_the_limit_is_an_end_of_its_own_test() {
   let #(result, _) =
     support.run(

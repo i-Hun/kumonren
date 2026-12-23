@@ -36,6 +36,7 @@ import rights/check_right/handler as check_right_handler
 import rights/create_team/handler as create_team_handler
 import rights/domain
 import rights/find_owner/handler as find_owner_handler
+import rights/find_scope/handler as find_scope_handler
 import rights/find_session/handler as find_session_handler
 import rights/first_administrator/handler as first_administrator_handler
 import rights/list_roles/handler as list_roles_handler
@@ -138,6 +139,15 @@ pub fn scopes(
   )
   |> result.map(list.map(_, domain.scope_to_text))
   |> result.map_error(refusal)
+}
+
+/// Whether there is such a scope. This checks no right: only the installation
+/// itself may call it.
+pub fn scope_exists(
+  store: Store,
+  scope scope: String,
+) -> Result(Bool, Refusal) {
+  find_scope_handler.handle(store, scope) |> result.map_error(refusal)
 }
 
 /// An administrator creates `team/<team>`. It starts empty, also for them.
