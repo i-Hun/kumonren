@@ -46,20 +46,49 @@ pub fn paid_answers_and_production_journal_round_trip_test() {
   let sends = process.new_subject()
   let provider =
     models.provider(fn(request) {
-      let assert Ok(reply) =
-        list.find(replies, fn(reply) {
-          string.ends_with(request.request_id, string.drop_start(reply.key, 4))
-        })
-      process.send(sends, request.request_id)
-      Ok(models.Answer(reply.model, reply.output, 10, 1))
+      case string.ends_with(request.request_id, "/summary--1-100") {
+        True ->
+          Ok(models.Answer(
+            support.model,
+            "{\"content\":\"Blue\",\"reasoning\":\"\",\"tool_calls\":[]}",
+            10,
+            1,
+          ))
+        False -> {
+          let assert Ok(reply) =
+            list.find(replies, fn(reply) {
+              string.ends_with(
+                request.request_id,
+                string.drop_start(reply.key, 4),
+              )
+            })
+          process.send(sends, request.request_id)
+          Ok(models.Answer(reply.model, reply.output, 10, 1))
+        }
+      }
     })
   let ctx =
     Context(
       ..support.hub(db, Some(provider)),
+      input_tokens: 3000,
       sandbox: Some(Sandbox("http://unused.invalid", "local", "unused")),
     )
   let session = support.fresh("replay")
+  case example {
+    examples.ToolError -> seed_dialogue(ctx, session)
+    _ -> Nil
+  }
   let turn = support.claimed(ctx, session)
+  let batches = case example, batches {
+    examples.ToolError, [history.Batch(meta, [system, _]), ..rest] -> [
+      history.Batch(meta, [
+        system,
+        history.Said(history.User(string.repeat("why ", 180) <> session)),
+      ]),
+      ..rest
+    ]
+    _, _ -> batches
+  }
   let send = fn(action, key, fields) {
     support.call(ctx, turn, turn.token, action, key, fields)
   }
@@ -69,6 +98,17 @@ pub fn paid_answers_and_production_journal_round_trip_test() {
       let assert Ok(input) = json.parse(metadata, answer.tree_decoder())
       case support.text_of(metadata, "kind") {
         "completion" -> {
+          case example, position {
+            examples.ToolError, 2 -> {
+              let assert #(200, _) =
+                send("model-calls", "summary--1-100", [
+                  #("model", json.string(support.model)),
+                  #("tools_bytes", json.int(100)),
+                ])
+              Nil
+            }
+            _, _ -> Nil
+          }
           let key = case position {
             2 -> "model-1"
             _ -> "model-2"
@@ -114,4 +154,38 @@ pub fn paid_answers_and_production_journal_round_trip_test() {
   assert audit.events(db, turn.id) == Ok(before)
   assert history.read_history(ctx.history, turn_id: turn.id) == Ok(saved)
   assert support.count(sends) == list.length(replies)
+}
+
+fn seed_dialogue(ctx: context.Context, session: String) {
+  let question = session
+  let request =
+    support.post(
+      "/api/v1/sessions/" <> session <> "/messages",
+      support.access_token,
+      "seed",
+      [#("text", json.string(question))],
+    )
+  let assert #(202, _) = support.send(ctx, request)
+  let #(claim_key, body) = support.claim_until(ctx, question, 1000)
+  let turn =
+    support.Turn(
+      support.text_of(body, "turn_id"),
+      support.text_of(body, "token"),
+      claim_key,
+    )
+  let opening =
+    history_wire.messages([history.System("rules"), history.User(question)])
+  let assert #(200, _) =
+    support.call(ctx, turn, turn.token, "events", "opening", [
+      #("events", opening),
+    ])
+  let answer =
+    json.object([#("text", json.string(string.repeat("blue ", 460)))])
+    |> json.to_string
+  let assert #(200, _) =
+    support.call(ctx, turn, turn.token, "finish", "end", [
+      #("answer", json.string(answer)),
+      #("private_draft", json.string("")),
+    ])
+  Nil
 }
