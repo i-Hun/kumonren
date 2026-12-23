@@ -10,15 +10,20 @@ import sessions/store
 import storage
 
 pub fn store(db: pog.Connection) -> MessageStore {
-  MessageStore(append: append(db, _))
+  MessageStore(append: fn(message) {
+    use tx <- storage.transaction(db, on_failure: store.store_error)
+    append(tx, message)
+  })
 }
 
 /// Locking the session row first orders concurrent messages of one session, so
 /// two equal requests cannot both insert.
-fn append(db: pog.Connection, message: Message) -> Result(Stored, StoreError) {
+pub fn append(
+  tx: pog.Connection,
+  message: Message,
+) -> Result(Stored, StoreError) {
   let session_id = domain.session_id(message)
   let request_key = domain.request_key(message)
-  use tx <- storage.transaction(db, on_failure: store.store_error)
   use last_sequence <- result.try(
     store.one(sql.lock_session(tx, session_id), fn(row) { row.last_sequence }),
   )
@@ -26,7 +31,9 @@ fn append(db: pog.Connection, message: Message) -> Result(Stored, StoreError) {
     store.query(sql.find_message(tx, session_id, request_key)),
   )
   case found.rows {
-    [row, ..] -> Ok(AlreadyThere(sequence: row.sequence, text: row.body))
+    [row, ..] if row.delivery == "next" ->
+      Ok(AlreadyThere(sequence: row.sequence, text: row.body))
+    [_, ..] -> Ok(domain.OtherDelivery)
     [] -> {
       let sequence = last_sequence + 1
       use _ <- result.try(

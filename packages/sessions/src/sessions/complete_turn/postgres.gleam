@@ -17,8 +17,7 @@ pub fn adapter(
   complete(db, _)
 }
 
-/// The turn row locks first, then its answer and the audit event follow in the
-/// same transaction.
+/// The answer, final event and any next turn share the session lock.
 fn complete(
   db: pog.Connection,
   request: domain.Complete,
@@ -33,9 +32,11 @@ fn complete(
         use _ <- result.try(
           store.query(sql.insert_answer(tx, turn_id, answer, draft)),
         )
-        use _ <- result.try(store.query(sql.finish_turn(tx, turn_id)))
+        use session_id <- result.try(
+          store.one(sql.finish_turn(tx, turn_id), fn(row) { row.session_id }),
+        )
         use _ <- result.try(
-          store.record_final(tx, turn_id, "turn.done", [
+          store.record_final(tx, session_id, turn_id, "turn.done", [
             #("answer_sha256", audit.Code(store.digest(answer))),
             #("answer_bytes", audit.Number(store.bytes(answer))),
             #("draft_sha256", audit.Code(store.digest(draft))),

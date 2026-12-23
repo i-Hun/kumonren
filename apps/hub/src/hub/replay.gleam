@@ -11,6 +11,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{Some}
 import gleam/result
+import gleam/string
 import history.{type Batch, CallStarted, ModelReply, Said, ToolResult}
 import hub/replay/input
 import hub/replay/run.{type Step, Ask, Execute, Save, difference}
@@ -53,14 +54,27 @@ pub fn saved(
       case dict.get(row.event.facts, "request_id") {
         Ok(audit.Code(id)) ->
           case answers.find(id) {
-            Ok(Some(answer)) -> Ok(Reply(id, answer.model, answer.output))
+            Ok(Some(answer)) -> {
+              // The hub pays for compaction outside the loop. Require a
+              // receipt for this exact turn and key before excluding it.
+              case string.starts_with(id, turn_id <> "/summary--") {
+                False -> Ok([Reply(id, answer.model, answer.output)])
+                True -> {
+                  let key = string.drop_start(id, string.length(turn_id) + 1)
+                  case sessions.find_summary(db, turn_id, key) {
+                    Ok(Some(_)) -> Ok([])
+                    _ -> missing
+                  }
+                }
+              }
+            }
             _ -> missing
           }
         _ -> missing
       }
     }),
   )
-  check(turn_id, batches, replies, terminal)
+  check(turn_id, batches, list.flatten(replies), terminal)
 }
 
 pub fn check(

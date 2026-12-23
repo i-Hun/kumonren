@@ -35,6 +35,10 @@ pub fn handle(
   store.record(entry) |> result.map_error(store_refusal)
 }
 
+pub fn event_key(request_key: String, index: Int) -> String {
+  request_key <> "-" <> int.to_string(index + 1)
+}
+
 /// `append` stores every entry or none. Each event has the request key of the
 /// list and its place in it, so a repeat of the list finds all of them.
 pub fn handle_all(
@@ -54,7 +58,7 @@ pub fn handle_all(
     })
   use entries <- result.try(
     list.index_map(events, fn(event, index) {
-      let request_key = request_key <> "-" <> int.to_string(index + 1)
+      let request_key = event_key(request_key, index)
       let member = case first {
         None -> None
         Some(_) if index == 0 -> first

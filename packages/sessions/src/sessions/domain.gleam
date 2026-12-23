@@ -49,6 +49,7 @@ pub type Invalid {
 pub type Stored {
   Added(sequence: Int)
   AlreadyThere(sequence: Int, text: String)
+  OtherDelivery
 }
 
 pub type Receipt {
@@ -92,7 +93,7 @@ pub fn receipt(message: Message, stored: Stored) -> Result(Receipt, Nil) {
     Added(sequence:) -> Ok(Accepted(sequence))
     AlreadyThere(sequence:, text:) if text == message.text ->
       Ok(Replayed(sequence))
-    AlreadyThere(..) -> Error(Nil)
+    AlreadyThere(..) | OtherDelivery -> Error(Nil)
   }
 }
 
@@ -270,6 +271,8 @@ pub type Opened {
   Opened(turn_id: String)
   /// The message already had a turn. Nothing was written.
   AlreadyOpen(turn_id: String)
+  /// A prior message or an active turn has the slot.
+  Queued
 }
 
 pub type Claimed {

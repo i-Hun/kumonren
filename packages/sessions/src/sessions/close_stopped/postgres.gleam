@@ -23,8 +23,8 @@ fn close(db: pog.Connection) -> Result(Option(String), StoreError) {
     use found <- result.try(store.query(sql.take_silent_turn(tx)))
     case found.rows {
       [row] -> {
-        use turn <- result.try(store.read_turn(tx, row.turn_id))
-        case decisions.closes(Some(turn)) {
+        use turn <- result.try(store.locked_turn(tx, row.turn_id))
+        case decisions.closes(turn) {
           True ->
             store.end_stopped(tx, row.turn_id, store.Lease)
             |> result.replace(Some(row.turn_id))

@@ -70,7 +70,6 @@ pub type Receipt {
   AlreadyThere(sequence: Int)
 }
 
-/// What to do before the next model request.
 pub type Context {
   /// Send these messages.
   Ready(messages: List(Message), tokens: Int)
@@ -93,7 +92,6 @@ pub type Part {
   Part(content: String, next: Option(Int), total_bytes: Int)
 }
 
-/// A piece of the text of a reply, numbered within its turn from 1.
 pub type TextPart {
   TextPart(number: Int, text: String)
 }
@@ -135,8 +133,7 @@ pub fn postgres(db: pog.Connection) -> HistoryStore {
   )
 }
 
-/// Adds an event to the end of the history. The caller has checked that the
-/// turn may still be written to.
+/// Caller must check write access.
 pub fn record_event(
   store: HistoryStore,
   turn_id turn_id: String,
@@ -150,6 +147,11 @@ pub fn record_event(
     Ok(ports.AlreadyThere(sequence:)) -> Ok(AlreadyThere(sequence))
     Error(refusal) -> Error(not_recorded(refusal))
   }
+}
+
+/// A committed batch always has a first event, including a one-result edit.
+pub fn has_batch(tx: pog.Connection, turn_id: String, key: String) {
+  record_postgres.exists(tx, turn_id, record.event_key(key, 0))
 }
 
 /// Like `record_batch` without replay input.
@@ -190,7 +192,6 @@ fn not_recorded(refusal: record.Refusal) -> Refusal {
   }
 }
 
-/// Every event in order, checkpoints included. An unknown turn has none.
 pub fn read_history(
   store: HistoryStore,
   turn_id turn_id: String,
@@ -219,8 +220,9 @@ fn not_read(refusal: read.Refusal) -> Refusal {
   }
 }
 
-/// Bytes the text takes in the JSON message, without the quotes around it.
-/// The caller keeps the summary text within `summary_bytes` by this count.
+pub const summary_bytes_limit = planner.summary_bytes_limit
+
+/// JSON bytes without quotes, also used for `summary_bytes`.
 pub fn escaped_bytes(text: String) -> Int {
   planner.escaped_bytes(text)
 }
@@ -228,14 +230,19 @@ pub fn escaped_bytes(text: String) -> Int {
 /// `input_tokens` is what the model accepts, without the tools and the room
 /// for its answer. A tool result longer than `result_bytes` is shortened in
 /// the working copy; the notice around the excerpt takes a few more bytes.
+/// Earlier successful exchanges are (message sequence, question, answer).
+/// A negative cut names a session message; positive cuts stay turn-local.
 pub fn prepare_context(
   store: HistoryStore,
   turn_id turn_id: String,
+  summary summary: Option(String),
+  exchanges exchanges: List(#(Int, String, String)),
   input_tokens input_tokens: Int,
   result_bytes result_bytes: Int,
 ) -> Result(Context, Refusal) {
   let limits = planner.Limits(input_tokens:, result_bytes:)
-  case prepare.handle(store, prepare.Command(turn_id:, limits:)) {
+  let command = prepare.Command(turn_id:, limits:, summary:, exchanges:)
+  case prepare.handle(store, command) {
     Ok(planner.Fits(messages:, tokens:)) ->
       Ok(Ready(list.map(messages, to_message), tokens))
     Ok(planner.Summarize(through:, source:, summary_tokens:, summary_bytes:)) ->
@@ -253,7 +260,6 @@ pub fn prepare_context(
   }
 }
 
-/// A part of a tool result in full, from the byte `offset` on.
 pub fn read_result(
   store: HistoryStore,
   turn_id turn_id: String,
@@ -274,9 +280,7 @@ pub fn read_result(
   }
 }
 
-/// Keeps the next part of the text that the model writes, for a person who
-/// watches the turn, and returns its number. Runs inside the transaction of the
-/// caller, who has locked the turn there and rolls back on an error.
+/// Caller locks the turn and rolls back on error.
 pub fn add_text_part(
   tx: pog.Connection,
   turn_id turn_id: String,
@@ -290,8 +294,7 @@ pub fn add_text_part(
   |> result.map_error(text_refused)
 }
 
-/// The parts from one number to another, both included. A part that was deleted
-/// is missing: this is a temporary copy, not the history.
+/// Inclusive range; deleted temporary parts are absent.
 pub fn text_parts(
   store: HistoryStore,
   turn_id turn_id: String,

@@ -6,16 +6,19 @@ import gleam/bool
 import gleam/dynamic/decode
 import gleam/int
 import gleam/json
-import gleam/option.{type Option, None}
+import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import history
+import hub/answer
 import hub/context.{type Context}
 import hub/history_wire
 import hub/replay/input
 import hub/reply
 import hub/turn_access.{require_key, require_running, require_turn}
 import identity
+import pog
 import sessions
 import storage
 import wisp.{type Request, type Response}
@@ -30,7 +33,7 @@ const part_room = 256
 /// A smaller input holds no message and no summary.
 const input_tokens_minimum = 8
 
-type NotRecorded {
+pub type NotRecorded {
   ClaimRefused(sessions.Refusal)
   EventRefused(history.Refusal)
 }
@@ -85,6 +88,52 @@ fn store(
   replay: Option(String),
   done: String,
 ) -> Response {
+  use tx <- with_claim(context, grant, fn(_) {
+    reply.ok([#("state", json.string(done))], 200)
+  })
+  let turn_id = grant.turn_id
+  case events {
+    [history.Compacted(history.Summarized(through, text))] if through < 0 -> {
+      // Only the paid route can create the receipt. An echo never publishes.
+      use saved <- result.try(summary_receipt(tx, turn_id, request_key))
+      let sequence = 0 - through
+      case saved {
+        Some(#(cut, body)) if cut == sequence && body == text -> Ok(Nil)
+        Some(_) -> Error(EventRefused(history.RequestKeyReused))
+        None -> Error(EventRefused(history.UnsafeCut))
+      }
+    }
+    _ -> {
+      use saved <- result.try(
+        sessions.find_summary(tx, turn_id, request_key)
+        |> result.map_error(unavailable),
+      )
+      use <- bool.guard(
+        saved != None,
+        Error(EventRefused(history.RequestKeyReused)),
+      )
+      history.record_batch(tx, turn_id:, request_key:, events:, replay:)
+      |> result.map_error(EventRefused)
+    }
+  }
+}
+
+pub fn summary_receipt(tx: pog.Connection, turn_id: String, key: String) {
+  use taken <- result.try(
+    history.has_batch(tx, turn_id, key) |> result.map_error(unavailable),
+  )
+  use <- bool.guard(taken, Error(EventRefused(history.RequestKeyReused)))
+  sessions.find_summary(tx, turn_id, key) |> result.map_error(unavailable)
+}
+
+/// All journal and summary writers take these same locks. `then` runs only
+/// after commit, so it can safely make a paid call.
+pub fn with_claim(
+  context: Context,
+  grant: identity.Grant,
+  then: fn(a) -> Response,
+  work: fn(pog.Connection) -> Result(a, NotRecorded),
+) -> Response {
   let written = {
     use tx <- storage.transaction(context.db, on_failure: unavailable)
     use _ <- result.try(
@@ -96,17 +145,10 @@ fn store(
       )
       |> result.map_error(ClaimRefused),
     )
-    history.record_batch(
-      tx,
-      turn_id: grant.turn_id,
-      request_key:,
-      events:,
-      replay:,
-    )
-    |> result.map_error(EventRefused)
+    work(tx)
   }
   case written {
-    Ok(Nil) -> reply.ok([#("state", json.string(done))], 200)
+    Ok(value) -> then(value)
     Error(ClaimRefused(refusal)) -> reply.refuse(refusal)
     Error(EventRefused(refusal)) -> refuse(refusal)
   }
@@ -166,20 +208,46 @@ pub fn prepare(
       use <- bool.lazy_guard(input_tokens < input_tokens_minimum, fn() {
         too_large(tools_bytes, context.input_tokens)
       })
-      let prepared =
-        history.prepare_context(
-          context.history,
-          turn_id:,
-          input_tokens:,
-          result_bytes: result_bytes(context),
-        )
-      case prepared {
+      case plan(context, turn_id, tools_bytes) {
         Ok(prepared) -> working_copy(prepared)
         Error(refusal) -> refuse(refusal)
       }
     }
     Ok(_) | Error(_) -> reply.problem("invalid_body", 422)
   }
+}
+
+/// Both /context and the paid summary request use the same planner. Under
+/// a claim lock both stores must read through the transaction connection.
+pub fn plan(context: Context, turn_id: String, tools_bytes: Int) {
+  use prior <- result.try(
+    sessions.prior_exchanges(context.db, turn_id)
+    |> result.map_error(fn(failure) {
+      case failure {
+        storage.Unavailable -> history.TryAgain
+        storage.Constraint(name) -> history.Failed("conversation: " <> name)
+        storage.Defect(detail) -> history.Failed("conversation: " <> detail)
+      }
+    }),
+  )
+  let exchanges =
+    list.map(prior.exchanges, fn(exchange) {
+      let #(sequence, question, stored) = exchange
+      // A comparison is itself structured content with checked citations.
+      let text = case answer.personal(stored) {
+        Ok(text) -> text
+        Error(Nil) -> stored
+      }
+      #(sequence, question, text)
+    })
+  history.prepare_context(
+    context.history,
+    turn_id:,
+    summary: prior.summary,
+    exchanges:,
+    input_tokens: context.input_tokens - tools_bytes,
+    result_bytes: result_bytes(context),
+  )
 }
 
 fn result_bytes(context: Context) -> Int {
@@ -274,8 +342,9 @@ fn refuse(refusal: history.Refusal) -> Response {
     history.UnknownResult -> reply.problem("unknown_result", 404)
     history.TryAgain -> reply.problem("try_again", 503)
     history.Failed(detail:) -> reply.defect("history: " <> detail)
+    history.NullCharacter -> reply.problem("null_character", 422)
     // The id comes from a verified token, and no route takes a part of a text.
-    history.InvalidTurnId | history.EmptyText | history.NullCharacter ->
+    history.InvalidTurnId | history.EmptyText ->
       reply.defect("history: " <> string.inspect(refusal))
   }
 }

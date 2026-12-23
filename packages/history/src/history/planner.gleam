@@ -6,13 +6,14 @@ import gleam/bool
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import history/domain.{
   type Message, type Recorded, type ToolCall, ModelReply, System, ToolResult,
   User,
 }
-import history/working_copy.{type Line}
+import history/working_copy.{type Line, Line}
 
 pub type Limits {
   Limits(
@@ -44,7 +45,7 @@ pub type Plan {
 const summary_share = 8
 
 /// The summary text is one event, and an event holds at most a million bytes.
-const summary_bytes_limit = 500_000
+pub const summary_bytes_limit = 500_000
 
 /// English text takes about four bytes per token. The model is asked for this
 /// many tokens when its text may take `summary_bytes` bytes.
@@ -98,46 +99,123 @@ type Offer {
 }
 
 pub fn plan(events: List(Recorded), limits: Limits) -> Plan {
+  plan_session(events, limits, None, [])
+}
+
+/// Keep the two kinds of summary independent: a session cut can never
+/// contain a partial reply, a tool result or the current task. The engine
+/// echoes the cut and uses it as part of its request key.
+pub fn plan_session(
+  events: List(Recorded),
+  limits: Limits,
+  summary: Option(String),
+  exchanges: List(#(Int, String, String)),
+) -> Plan {
   let limit = limits.input_tokens
   let copy = working_copy.project(events, limits.result_bytes)
-  let total = tokens(copy.opening) + tokens(copy.rest)
-  use <- bool.lazy_guard(total <= limit, fn() {
-    Fits(working_copy.messages(copy), total)
-  })
+  let pairs =
+    list.flat_map(exchanges, fn(exchange) {
+      let #(sequence, question, answer) = exchange
+      [
+        Line(sequence, User(question)),
+        Line(sequence, ModelReply(answer, "", [])),
+      ]
+    })
+  let past = case summary {
+    None -> pairs
+    Some(text) -> [Line(0, User(working_copy.summary_prefix <> text)), ..pairs]
+  }
   let opening = tokens(copy.opening)
+  let previous = tokens(past)
+  let steps = tokens(copy.rest)
+  let total = opening + previous + steps
+  use <- bool.lazy_guard(total <= limit, fn() {
+    use <- bool.lazy_guard(past == [], fn() {
+      Fits(working_copy.messages(copy), total)
+    })
+    let #(rules, task) =
+      list.split_while(copy.opening, fn(line) {
+        case line.message {
+          System(_) -> True
+          _ -> False
+        }
+      })
+    let lines = list.flatten([rules, past, task, copy.rest])
+    Fits(list.map(lines, fn(line) { line.message }), total)
+  })
+  let local = domain.safe_cuts(events)
+  let cuts = list.map(exchanges, fn(exchange) { exchange.0 })
+  let smallest =
+    opening + minimum(past, cuts, previous) + minimum(copy.rest, local, steps)
+  use <- bool.guard(smallest > limit, TooLarge(smallest, limit))
+  case compact(past, cuts, opening + steps, previous, limit) {
+    Ok(#(cut, bytes)) -> summarize(past, cut, 0 - cut, bytes)
+    Error(Nil) ->
+      case compact(copy.rest, local, opening + previous, steps, limit) {
+        Ok(#(cut, bytes)) -> summarize(copy.rest, cut, cut, bytes)
+        Error(Nil) -> TooLarge(total, limit)
+      }
+  }
+}
+
+fn summarize(lines: List(Line), cut: Int, through: Int, bytes: Int) -> Plan {
+  Summarize(
+    through:,
+    source: list.map(up_to(lines, cut), fn(line) { line.message }),
+    summary_tokens: bytes / summary_bytes_per_token,
+    summary_bytes: bytes,
+  )
+}
+
+fn minimum(lines: List(Line), cuts: List(Int), size: Int) -> Int {
+  case list.last(cuts) {
+    Error(Nil) -> size
+    Ok(cut) ->
+      int.min(
+        size,
+        estimate(User(working_copy.summary_prefix))
+          + summary_floor_bytes
+          + tokens(after(lines, cut)),
+      )
+  }
+}
+
+fn compact(
+  lines: List(Line),
+  cuts: List(Int),
+  opening: Int,
+  size: Int,
+  limit: Int,
+) -> Result(#(Int, Int), Nil) {
+  use <- bool.guard(cuts == [], Error(Nil))
   // The summary message is the prefix, the text of the reserved size and the
   // room around the message.
   let prefix = estimate(User(working_copy.summary_prefix))
   let share = int.min(limit / summary_share, summary_bytes_limit)
   let instruction = instruction_tokens(limit)
-  let cuts = domain.safe_cuts(events)
-  // The smallest context a summary could lead to: the opening, a minimal
-  // summary and the tail after the last safe cut.
-  let smallest =
-    list.last(cuts)
-    |> result.map(fn(cut) {
-      opening + prefix + summary_floor_bytes + tokens(after(copy.rest, cut))
+  let #(offers, _, _) =
+    list.fold(cuts, #([], lines, 0), fn(state, cut) {
+      let #(offers, remaining, source) = state
+      let #(batch, remaining) =
+        list.split_while(remaining, fn(line) { line.sequence <= cut })
+      let source = source + tokens(batch)
+      let kept = size - source
+      let offer =
+        Offer(
+          through: cut,
+          kept:,
+          source:,
+          room: limit - opening - prefix - kept,
+          request: { limit - instruction - source } * summary_bytes_per_token,
+          share:,
+        )
+      #([offer, ..offers], remaining, source)
     })
-    |> result.unwrap(total)
-  // Checked first: a summary that cannot help must not be paid for.
-  use <- bool.guard(smallest > limit, TooLarge(smallest, limit))
-  let offers =
-    list.map(cuts, fn(cut) {
-      let kept = tokens(after(copy.rest, cut))
-      let source = tokens(up_to(copy.rest, cut))
-      Offer(
-        through: cut,
-        kept:,
-        source:,
-        room: limit - opening - prefix - kept,
-        request: { limit - instruction - source } * summary_bytes_per_token,
-        share:,
-      )
-    })
+  let offers = list.reverse(offers)
   let verbatim = int.min(limit / 4, verbatim_limit)
   // Prefer the earliest cut that leaves the tail short enough to stay as it
   // is and lets the summary fit both the request and the copy.
-  let chosen = case
+  case
     list.find(offers, fn(offer) {
       offer.kept <= verbatim && fits(offer) >= summary_floor_bytes
     })
@@ -157,16 +235,6 @@ pub fn plan(events: List(Recorded), limits: Limits) -> Plan {
       })
       |> list.last
       |> result.map(fn(offer) { #(offer.through, step(offer)) })
-  }
-  case chosen {
-    Ok(#(through, summary_bytes)) ->
-      Summarize(
-        through:,
-        source: list.map(up_to(copy.rest, through), fn(line) { line.message }),
-        summary_tokens: summary_bytes / summary_bytes_per_token,
-        summary_bytes:,
-      )
-    Error(Nil) -> TooLarge(total, limit)
   }
 }
 

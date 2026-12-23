@@ -1,5 +1,6 @@
 //// Behaviour of the slice with a fake store. No database needed.
 
+import gleam/option.{None}
 import gleam/string
 import history/domain.{ModelReply, Said, ToolCall, ToolResult, User}
 import history/planner.{Fits, Limits, Summarize, TooLarge}
@@ -7,7 +8,7 @@ import history/ports
 import history/prepare_context/handler.{Command}
 import history/support.{holding, numbered, reply}
 
-const command = Command(turn_id: "turn", limits: Limits(1000, 1000))
+const command = Command("turn", Limits(1000, 1000), None, [])
 
 pub fn the_context_fits_test() {
   let events = numbered([Said(User("task"))])
@@ -35,7 +36,7 @@ pub fn an_overflow_is_an_outcome_test() {
   let assert Ok(Summarize(..)) =
     handler.handle(
       holding(events),
-      Command(turn_id: "turn", limits: Limits(3000, 1000)),
+      Command(..command, limits: Limits(3000, 1000)),
     )
 }
 

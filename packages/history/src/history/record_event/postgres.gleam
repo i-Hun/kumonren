@@ -14,6 +14,17 @@ import history/store
 import pog
 import storage
 
+pub fn exists(
+  tx: pog.Connection,
+  turn_id: String,
+  key: String,
+) -> Result(Bool, storage.Failure) {
+  use found <- result.map(
+    sql.find_by_key(tx, turn_id, key) |> result.map_error(storage.failure),
+  )
+  found.rows != []
+}
+
 pub fn record(db: pog.Connection, entry: Entry) -> Result(Receipt, StoreError) {
   use tx <- storage.transaction(db, on_failure: store.store_error)
   append(tx, entry)

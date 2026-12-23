@@ -68,12 +68,15 @@ pub fn comparison_test() {
   let form = get("/", user) |> simulate.read_body
   let csrf = hidden(form, "csrf")
   let id = hidden(form, "id")
+  let key = hidden(form, "key")
+  assert key != id
   let ask = fn(extra) {
     simulate.request(http.Post, "/ask")
     |> simulate.header("cookie", user)
     |> simulate.form_body([
       #("question", "<compare>" <> id),
       #("id", id),
+      #("key", key),
       ..extra
     ])
     |> router.handle(ctx)
@@ -87,11 +90,49 @@ pub fn comparison_test() {
   let assert Ok(path) = response.get_header(sent, "location")
   assert path == "/session/" <> id
   assert ask([#("csrf", csrf)]).status == 303
-  assert string.contains(simulate.read_body(get(path, user)), "Running")
+  let running = simulate.read_body(get(path, user))
+  assert string.contains(running, "Running")
+  assert hidden(running, "id") == id
+  let next = hidden(running, "key")
+  assert next != key
+  assert next != id
   let assert Ok([entry]) = sessions.read_session(ctx.turns, session_id: id)
   let assert option.Some(turn) = entry.turn
   let #(_, claimed) = support.claim_until(ctx, "<compare>" <> id, 1000)
   assert support.text_of(claimed, "turn_id") == turn.turn_id
+  let follow_up = fn(key, question) {
+    simulate.request(http.Post, "/ask")
+    |> simulate.header("cookie", user)
+    |> simulate.form_body([
+      #("csrf", hidden(running, "csrf")),
+      #("id", id),
+      #("key", key),
+      #("question", question),
+    ])
+    |> router.handle(ctx)
+  }
+  let missing =
+    simulate.request(http.Post, "/ask")
+    |> simulate.header("cookie", user)
+    |> simulate.form_body([
+      #("csrf", csrf),
+      #("id", id),
+      #("question", "missing"),
+    ])
+    |> router.handle(ctx)
+  assert missing.status == 400
+  assert follow_up("bad", "invalid key").status == 400
+  let follow = "Why " <> id <> "?"
+  let posted = follow_up(next, follow)
+  assert posted.status == 303
+  assert response.get_header(posted, "location") == Ok(path)
+  assert follow_up(next, follow).status == 303
+  assert follow_up(next, "Different").status == 409
+  let queued = simulate.read_body(get(path, user))
+  assert string.contains(queued, "Queued")
+  assert string.contains(queued, follow)
+  let assert Ok([_, waiting]) = sessions.read_session(ctx.turns, session_id: id)
+  assert waiting.turn == option.None
   let answer =
     "{\"aggregates\":[],\"deltas\":[{\"store\":\"<script>bad</script>\",\"field\":\"sessions\",\"kind\":\"added\",\"citations\":[{\"report\":\"A\",\"pointer\":\"/rows/0/sessions\",\"value\":1}]}]}"
   let assert Ok(grant) =
@@ -109,12 +150,20 @@ pub fn comparison_test() {
       answer,
       "<draft>",
     )
+  assert follow_up(next, follow).status == 303
+  let assert Ok([_, opened]) = sessions.read_session(ctx.turns, session_id: id)
+  let assert option.Some(sessions.Turn(state: sessions.Running, ..)) =
+    opened.turn
   let page = get(path, user)
   let assert Ok(csp) = response.get_header(page, "content-security-policy")
   assert csp
     == "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
   assert response.get_header(page, "cache-control") == Ok("no-store")
   let html = simulate.read_body(page)
+  assert hidden(html, "id") == id
+  assert hidden(html, "key") != next
+  assert string.contains(html, "Running")
+  assert !string.contains(html, "Queued")
   assert string.contains(html, "&lt;script&gt;bad")
   assert string.contains(html, " · sessions: added")
   assert !string.contains(html, "<script>")

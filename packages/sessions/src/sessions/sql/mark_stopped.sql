@@ -4,4 +4,5 @@ set
   state = 'stopped',
   stop_requested_at = coalesce(stop_requested_at, clock_timestamp()),
   finished_at = clock_timestamp()
-where turn_id = $1;
+where turn_id = $1
+returning session_id;

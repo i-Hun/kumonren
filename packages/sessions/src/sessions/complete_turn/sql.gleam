@@ -7,6 +7,16 @@
 import gleam/dynamic/decode
 import pog
 
+/// A row you get from running the `finish_turn` query
+/// defined in `./src/sessions/complete_turn/sql/finish_turn.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FinishTurnRow {
+  FinishTurnRow(session_id: String)
+}
+
 /// Marks the turn done.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -14,17 +24,21 @@ import pog
 ///
 pub fn finish_turn(
   db: pog.Connection,
-  arg_1: String,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+  turn_id: String,
+) -> Result(pog.Returned(FinishTurnRow), pog.QueryError) {
+  let decoder = {
+    use session_id <- decode.field(0, decode.string)
+    decode.success(FinishTurnRow(session_id:))
+  }
 
   "-- Marks the turn done.
 update sessions.turn
 set state = 'done', finished_at = clock_timestamp()
-where turn_id = $1;
+where turn_id = $1
+returning session_id;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(turn_id))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

@@ -1,13 +1,19 @@
 //// Slice: the messages for the next model request, computed from the history,
 //// or what has to be summarised before it.
 
+import gleam/option.{type Option}
 import gleam/result
 import history/domain
 import history/planner.{type Limits, type Plan}
 import history/ports.{type HistoryStore}
 
 pub type Command {
-  Command(turn_id: String, limits: Limits)
+  Command(
+    turn_id: String,
+    limits: Limits,
+    summary: Option(String),
+    exchanges: List(#(Int, String, String)),
+  )
 }
 
 pub type Refusal {
@@ -29,7 +35,13 @@ pub fn handle(store: HistoryStore, command: Command) -> Result(Plan, Refusal) {
     store.read(command.turn_id) |> result.map_error(store_refusal),
   )
   case domain.open_calls(events) {
-    [] -> Ok(planner.plan(events, command.limits))
+    [] ->
+      Ok(planner.plan_session(
+        events,
+        command.limits,
+        command.summary,
+        command.exchanges,
+      ))
     [_, ..] -> Error(CallsOpen)
   }
 }
