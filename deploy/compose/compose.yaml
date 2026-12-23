@@ -117,6 +117,7 @@ services:
       secrets: [HEXPM_READ_API_KEY]
     environment:
       LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run up.sh}
+      KUMOREN_HUB_URL: http://hub:4000
       OPENSHELL_HOST: openshell
       OPENSHELL_CERTIFICATES: /certificates
       SANDBOX_IMAGE: kumoren-sandbox

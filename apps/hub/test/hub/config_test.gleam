@@ -93,6 +93,31 @@ pub fn broken_numbers_are_refused_test() {
   assert with(name, value) == Error(Invalid(name))
 }
 
+pub fn no_user_engine_or_signing_secret_can_authorize_the_launcher_test() {
+  use secret <- list.each([
+    support.access_token,
+    support.engine_token,
+    "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+  ])
+  let values = [
+    #("KUMOREN_LAUNCHER_URL", "http://launcher:4001"),
+    #("LAUNCHER_TOKEN", secret),
+    ..support.settings()
+  ]
+  assert read(values) == Error(Invalid("LAUNCHER_TOKEN"))
+}
+
+pub fn the_launcher_token_is_not_sent_to_the_provider_test() {
+  let secret = "launcher-0123456789abcdef0123456789abcdef"
+  let values =
+    list.append(support.settings(), [
+      #("KUMOREN_LAUNCHER_URL", "http://launcher:4001"),
+      #("LAUNCHER_TOKEN", secret),
+      #("KUMOREN_MODEL_KEY", secret),
+    ])
+  assert read(values) == Error(Invalid("KUMOREN_MODEL_KEY"))
+}
+
 pub fn launcher_requires_a_base_url_and_a_secret_test() {
   let url = "KUMOREN_LAUNCHER_URL"
   let token = "LAUNCHER_TOKEN"

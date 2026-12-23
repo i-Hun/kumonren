@@ -56,6 +56,7 @@ fn claim(
           )) -> Error(StoreRefused(domain.SandboxBusy))
           other -> store.query_or(other, "claim_request_pkey", domain.Retry)
         })
+        use _ <- result.try(check_sandbox(tx, name, turn_id))
         use _ <- result.map(
           store.record(tx, turn_id, "turn.claimed", [
             #("claim_key", audit.Code(key)),
@@ -66,6 +67,23 @@ fn claim(
       }
     }
   })
+}
+
+/// The running index is ours now. Read a fresh snapshot before committing
+/// the claim: the previous owner may have ended with a driver still busy.
+fn check_sandbox(tx: pog.Connection, name: String, turn_id: String) {
+  case name {
+    "" -> Ok(Nil)
+    _ -> {
+      use pending <- result.try(
+        store.query(sql.pending_operation(tx, name, turn_id)),
+      )
+      case pending.rows {
+        [] -> Ok(Nil)
+        _ -> Error(StoreRefused(domain.SandboxBusy))
+      }
+    }
+  }
 }
 
 fn claimed_turn(

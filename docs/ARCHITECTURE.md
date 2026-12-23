@@ -43,7 +43,8 @@ Run `gleam export erlang-shipment` in `apps/engine`, then `python3 test/scenario
 | Person | Hub | Signed in; every request is checked again on the server |
 | Engine | Hub | A short-lived token for one turn; the hub checks each action |
 | Model | Tools | A proposal, never a permission |
-| Engine | Launcher | The hub gives a key for one sandbox, never the launcher administrator token |
+| Engine | Launcher | A sandbox key and the signed turn token, never the administrator token |
+| Launcher | Hub | `LAUNCHER_TOKEN` to [admit and finish sandbox operations](adr/0041-launcher-and-volumes.md#turn-access-and-recovery) |
 | Sandbox | Anything | Nothing by default. Hosts on the list of the operator, through a proxy |
 | Tool result, page, file | Model | Data that may be hostile; it can never widen rights |
 

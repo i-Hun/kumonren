@@ -9,6 +9,7 @@ fn read(changes: List(#(String, String))) {
   let values =
     dict.from_list([
       #("LAUNCHER_TOKEN", token),
+      #("KUMOREN_HUB_URL", "http://hub:4000"),
       #("OPENSHELL_HOST", "openshell"),
       #("OPENSHELL_CERTIFICATES", "/keys"),
       #("SANDBOX_IMAGE", "sandbox:1"),
@@ -22,6 +23,7 @@ pub fn defaults_test() {
   assert read([])
     == Ok(Config(
       token:,
+      hub_url: "http://hub:4000",
       driver: OpenShell(
         host: "openshell",
         port: 8080,
@@ -35,6 +37,18 @@ pub fn defaults_test() {
       bind: "127.0.0.1",
       port: 4100,
     ))
+}
+
+pub fn the_hub_address_is_required_for_admission_test() {
+  assert read([#("KUMOREN_HUB_URL", "")]) == Error(Missing("KUMOREN_HUB_URL"))
+  assert read([#("KUMOREN_HUB_URL", "hub")])
+    == Error(Invalid("KUMOREN_HUB_URL"))
+  assert read([#("KUMOREN_HUB_URL", "http://hub/")])
+    == Error(Invalid("KUMOREN_HUB_URL"))
+  assert read([#("KUMOREN_HUB_URL", "https://hub?x=1")])
+    == Error(Invalid("KUMOREN_HUB_URL"))
+  assert read([#("KUMOREN_HUB_URL", "http://hub#path")])
+    == Error(Invalid("KUMOREN_HUB_URL"))
 }
 
 pub fn every_problem_names_its_variable_test() {

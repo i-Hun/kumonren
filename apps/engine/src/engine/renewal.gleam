@@ -89,8 +89,8 @@ fn tool_send(send: Send, signals: Subject(Signal(a))) -> Send {
   }
 }
 
-// The hub fences comparison requests, but the launcher cannot check a claim.
-// Keep the deadline independent of a blocked renewal request.
+// Stop local work on a missed lease even when renewal is blocked.
+// The launcher independently fences requests already on the wire.
 fn await(
   signals: Subject(Signal(a)),
   sandbox: Bool,

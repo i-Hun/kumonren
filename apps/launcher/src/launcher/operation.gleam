@@ -1,0 +1,206 @@
+//// Scoped access is one durable admission per driver call. Only the worker
+//// making that call can report its end, even if the engine disconnects.
+
+import ffi
+import gleam/bit_array
+import gleam/crypto
+import gleam/erlang/process.{type Subject}
+import gleam/json.{type Json}
+import gleam/result
+import gleam/string
+import sandbox.{type Refusal}
+import wisp
+
+pub type Access {
+  Administrator
+  Turn(
+    hub_url: String,
+    secret: String,
+    name: String,
+    turn_id: String,
+    token: String,
+  )
+}
+
+pub type Action {
+  Command
+  Start
+  Stop
+  State
+}
+
+pub type Failure {
+  Denied
+  Unavailable
+  Driver(Refusal)
+}
+
+type Operation {
+  Operation(url: String, secret: String, name: String, id: String)
+}
+
+type Completion {
+  Finished
+  WaitForSilence
+  Unknown
+}
+
+/// Two short callbacks fit inside the engine's five-second state request.
+const callback_ms = 2000
+
+/// Stop usually takes a moment. This bounds polling, never the admission.
+const observe_ms = 60_000
+
+pub fn run(
+  access: Access,
+  action: Action,
+  state: fn(String) -> Result(sandbox.State, Refusal),
+  driver: fn() -> Result(a, Refusal),
+) -> Result(a, Failure) {
+  case access {
+    Administrator -> driver() |> result.map_error(Driver)
+    Turn(hub_url:, secret:, name:, turn_id:, token:) -> {
+      let operation =
+        Operation(
+          url: hub_url <> "/internal/v1/sandbox-operations/",
+          secret:,
+          name:,
+          id: crypto.strong_random_bytes(16)
+            |> bit_array.base16_encode
+            |> string.lowercase,
+        )
+      use reply <- independent
+      case admit(operation, action, turn_id, token) {
+        Error(failure) -> process.send(reply, Error(failure))
+        Ok(Nil) -> {
+          let outcome = driver()
+          let answer = result.map_error(outcome, Driver)
+          case completion(action, outcome) {
+            Finished -> {
+              let settled = result.try(finish(operation), fn(_) { answer })
+              process.send(reply, settled)
+            }
+            Unknown -> {
+              held(operation)
+              process.send(reply, answer)
+            }
+            WaitForSilence -> {
+              // Stop acknowledges acceptance, not completion. The engine can
+              // start polling now, without waiting for our own observation.
+              process.send(reply, answer)
+              observe(operation, state, ffi.monotonic_ms() + observe_ms)
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/// Losing a connection must not kill the owner of an admission. Losing that
+/// owner is not evidence that the work stopped: never finish on DOWN.
+fn independent(
+  work: fn(Subject(Result(a, Failure))) -> Nil,
+) -> Result(a, Failure) {
+  let reply = process.new_subject()
+  let worker = process.spawn_unlinked(fn() { work(reply) })
+  let monitor = process.monitor(worker)
+  let answer =
+    process.new_selector()
+    |> process.select(reply)
+    |> process.select_specific_monitor(monitor, fn(_) { Error(Unavailable) })
+    |> process.selector_receive_forever
+  process.demonitor_process(monitor)
+  answer
+}
+
+fn completion(action: Action, outcome: Result(a, Refusal)) -> Completion {
+  case action, outcome {
+    State, _
+    | _, Error(sandbox.InvalidName)
+    | Command, Error(sandbox.InvalidCommand)
+    | Command, Error(sandbox.NotRunning)
+    | Command, Ok(_)
+    | Start, Ok(_)
+    -> Finished
+    Stop, Ok(_) | Command, Error(_) -> WaitForSilence
+    // A lost change may still reach the driver *after* a state read.
+    Start, Error(_) | Stop, Error(_) -> Unknown
+  }
+}
+
+fn observe(
+  operation: Operation,
+  state: fn(String) -> Result(sandbox.State, Refusal),
+  deadline: Int,
+) -> Nil {
+  case state(operation.name) {
+    Ok(sandbox.Stopped) | Ok(sandbox.Absent) -> {
+      let _ = finish(operation)
+      Nil
+    }
+    _ ->
+      case ffi.monotonic_ms() >= deadline {
+        True -> held(operation)
+        False -> {
+          process.sleep(250)
+          observe(operation, state, deadline)
+        }
+      }
+  }
+}
+
+fn held(operation: Operation) -> Nil {
+  wisp.log_error("sandbox operation not confirmed finished: " <> operation.id)
+}
+
+fn admit(operation: Operation, action: Action, turn_id: String, token: String) {
+  let action = case action {
+    Command -> "command"
+    Start -> "start"
+    Stop -> "stop"
+    State -> "state"
+  }
+  case
+    post(operation, "admit", [
+      #("sandbox", json.string(operation.name)),
+      #("action", json.string(action)),
+      #("turn_id", json.string(turn_id)),
+      #("token", json.string(token)),
+    ])
+  {
+    Ok(204) -> Ok(Nil)
+    Ok(401) | Ok(403) | Ok(409) | Ok(422) -> Error(Denied)
+    Ok(_) | Error(_) -> {
+      // The hub may have committed. Neither retry nor claim it finished.
+      held(operation)
+      Error(Unavailable)
+    }
+  }
+}
+
+fn finish(operation: Operation) -> Result(Nil, Failure) {
+  case post(operation, "finish", []) {
+    Ok(204) -> Ok(Nil)
+    Ok(_) | Error(_) -> {
+      held(operation)
+      Error(Unavailable)
+    }
+  }
+}
+
+fn post(operation: Operation, path: String, fields: List(#(String, Json))) {
+  let body =
+    json.object([#("operation_id", json.string(operation.id)), ..fields])
+  ffi.http_post(
+    url: operation.url <> path,
+    headers: [
+      #("authorization", "Bearer " <> operation.secret),
+      #("connection", "close"),
+    ],
+    content_type: "application/json",
+    body: body |> json.to_string |> bit_array.from_string,
+    timeout_ms: callback_ms,
+  )
+  |> result.map(fn(reply) { reply.0 })
+}

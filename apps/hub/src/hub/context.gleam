@@ -36,6 +36,8 @@ pub type Context {
   Context(
     access_token: String,
     engine_token: String,
+    /// Authority for launcher callbacks only, never included in engine grants.
+    launcher_token: Option(String),
     accept_message: AcceptMessage,
     turns: sessions.TurnStore,
     /// For a write of two modules in one transaction.
@@ -79,6 +81,7 @@ pub fn build(
   Context(
     access_token: config.access_token,
     engine_token: config.engine_token,
+    launcher_token: option.map(config.launcher, fn(launcher) { launcher.token }),
     accept_message: fn(session_id, request_key, text) {
       accept_and_open(db, session_id, request_key, text)
     },

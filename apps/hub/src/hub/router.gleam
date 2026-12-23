@@ -5,6 +5,7 @@ import hub/context.{type Context}
 import hub/engine_api
 import hub/history_api
 import hub/reply
+import hub/sandbox_operations
 import hub/session_api
 import hub/turn_end
 import hub/ui
@@ -41,6 +42,9 @@ pub fn handle(request: Request, context: Context) -> Response {
       use <- wisp.require_method(request, http.Post)
       session_api.stop_turn(context, session_id, turn_id)
     }
+    ["internal", "v1", "sandbox-operations", path]
+      if path == "admit" || path == "finish"
+    -> sandbox_operations.handle(request, context, path)
     ["internal", "v1", "turns", "claim"] -> {
       use <- reply.require_token(request, context.engine_token)
       use <- wisp.require_method(request, http.Post)

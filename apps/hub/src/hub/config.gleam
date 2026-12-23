@@ -137,11 +137,13 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use route <- result.try(route(get, model))
   use input_tokens <- result.try(input_tokens(get))
   use timeout_seconds <- result.try(model_timeout_seconds(get))
-  use provider <- result.try(provider(
-    get,
-    [access_token, engine_token, secret],
-    timeout_seconds,
-  ))
+  let secrets = [access_token, engine_token, secret]
+  use launcher <- result.try(launcher(get, secrets))
+  let secrets = case launcher {
+    Some(launcher) -> [launcher.token, ..secrets]
+    None -> secrets
+  }
+  use provider <- result.try(provider(get, secrets, timeout_seconds))
   use retry <- result.try(retry_policy(timeout_seconds))
   use budget_micro <- result.try(positive(get, "KUMOREN_BUDGET_MICRO"))
   use turn_limit_micro <- result.try(positive(get, "KUMOREN_TURN_LIMIT_MICRO"))
@@ -150,7 +152,6 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     "KUMOREN_TURN_REQUEST_LIMIT",
   ))
   use report_files <- result.try(report_files(get))
-  use launcher <- result.try(launcher(get))
   use port <- result.map(case get("PORT") {
     Ok(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
     Error(Nil) -> Ok(4000)
@@ -178,7 +179,10 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   )
 }
 
-fn launcher(get: Get) -> Result(Option(Launcher), ConfigError) {
+fn launcher(
+  get: Get,
+  other_secrets: List(String),
+) -> Result(Option(Launcher), ConfigError) {
   let name = "KUMOREN_LAUNCHER_URL"
   case get(name) {
     Error(Nil) -> Ok(None)
@@ -193,8 +197,11 @@ fn launcher(get: Get) -> Result(Option(Launcher), ConfigError) {
           || string.ends_with(url, "/"),
         return: Error(Invalid(name)),
       )
-      use secret <- result.map(token(get, "LAUNCHER_TOKEN"))
-      Some(Launcher(url, secret))
+      use secret <- result.try(token(get, "LAUNCHER_TOKEN"))
+      case list.contains(other_secrets, secret) {
+        True -> Error(Invalid("LAUNCHER_TOKEN"))
+        False -> Ok(Some(Launcher(url, secret)))
+      }
     }
   }
 }

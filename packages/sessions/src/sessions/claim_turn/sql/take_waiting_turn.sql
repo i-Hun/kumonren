@@ -7,6 +7,12 @@ where t.state = 'running'
   and t.stop_requested_at is null
   and (t.claim_key is null or t.lease_expires_at <= clock_timestamp())
   and (t.sandbox_name is null or t.sandbox_name = $1)
+  -- Skip blocked candidates before taking locks or writing a provisional lease.
+  and ($1 = '' or not exists (
+    select 1 from sessions.sandbox_operation pending
+    where pending.sandbox_name = $1 and pending.finished_at is null
+      and pending.turn_id <> t.turn_id
+  ))
   -- Only this turn may resume in a busy sandbox. Reports use no sandbox.
   -- A pre-upgrade engine could only have held the local sandbox. Don't
   -- start another local turn behind it, even if its parent is locked.

@@ -44,6 +44,7 @@ fn start(config: Config) -> Result(Nil, String) {
         sandbox.run(driver, name:, command:, seconds:)
       },
       token: config.token,
+      hub_url: config.hub_url,
     )
   let http =
     wisp_mist.handler(router.handle(_, context), wisp.random_string(64))

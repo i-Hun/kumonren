@@ -34,7 +34,7 @@ def concurrency(local):
 
 
 def recover(local, *, blocked):
-    with Hub(["job"], output="receipt", lease=4 if blocked else 30) as hub:
+    with Hub(["job"], output="receipt", lease=4 if blocked else 30, shared=True) as hub:
         command = hub.hold("commands", "job")
         with engine(hub, 2, local) as old:
             old.until(lambda: hub.commands, "launcher command")
@@ -61,7 +61,9 @@ def recover(local, *, blocked):
                 check(19.5 <= elapsed < 23, f"wrong drain deadline: {elapsed:.2f} s")
                 check(not hub.releases, "released a command with unknown outcome")
                 check(events[-1]["kind"] == "started", "recorded a result without a reply")
-                command.set()
+                with hub.lock:
+                    hub.history["waiting"] = []
+                    hub.queue.append("waiting")
             else:
                 check(hub.releases == ["job"], f"expected one release, got {hub.releases}")
                 check(events[-1]["content"] == "receipt\n[exit code 0]", "lost tool reply")
@@ -84,6 +86,12 @@ def recover(local, *, blocked):
                 check("receipt" not in results[0], "recovered a reply that never arrived")
                 check(events[3]["kind"] == "started" and events[4]["kind"] == "tool_result",
                       "missing result for the interrupted dispatch")
+                new.until(hub.waiting.is_set, "successor blocked after recovery")
+                check(hub.running == {"job"} and hub.commands == ["job"],
+                      "successor overlapped a command of the dead engine")
+                command.set()
+                new.until(lambda: hub.finished == ["job", "waiting"], "successor after quiescence")
+                check(hub.commands == ["job", "waiting"], "unexpected dispatch after recovery")
 
 
 def handoff(local):

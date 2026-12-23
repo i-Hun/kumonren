@@ -1,0 +1,163 @@
+//// The launcher holds an operation independently of the engine's lease.
+
+import gleam/bit_array
+import gleam/crypto
+import gleam/http
+import gleam/json
+import gleam/list
+import gleam/option.{None, Some}
+import hub/config
+import hub/context.{type Context, Context}
+import hub/support.{type Turn}
+import identity
+import sessions
+import wisp/simulate
+
+const launcher = "launcher-0123456789abcdef0123456789abcdef"
+
+fn personal(run: fn(Context, String) -> Nil) {
+  use db <- support.with_database
+  let config =
+    config.Config(
+      ..support.configuration(),
+      launcher: Some(config.Launcher("http://launcher", launcher)),
+    )
+  let ctx = context.build(db, config, None)
+  support.drain(Context(..ctx, sandbox: None))
+  let name = support.fresh("sandbox")
+  let key = identity.sandbox_key(launcher, name)
+  run(
+    Context(..ctx, sandbox: Some(context.Sandbox("http://launcher", name, key))),
+    name,
+  )
+}
+
+fn operation() {
+  crypto.strong_random_bytes(16) |> bit_array.base16_encode
+}
+
+fn post(ctx: Context, bearer: String, path: String, fields) {
+  simulate.request(http.Post, "/internal/v1/sandbox-operations/" <> path)
+  |> simulate.header("authorization", "Bearer " <> bearer)
+  |> simulate.json_body(json.object(fields))
+  |> support.send(ctx, _)
+}
+
+fn proof(turn: Turn, name: String, action: String, id: String) {
+  [
+    #("operation_id", json.string(id)),
+    #("turn_id", json.string(turn.id)),
+    #("token", json.string(turn.token)),
+    #("sandbox", json.string(name)),
+    #("action", json.string(action)),
+  ]
+}
+
+fn finish(ctx: Context, bearer: String, id: String) {
+  post(ctx, bearer, "finish", [#("operation_id", json.string(id))])
+}
+
+pub fn a_completed_turn_keeps_the_sandbox_until_each_command_finishes_test() {
+  use ctx, name <- personal
+  let turn = support.claimed(ctx, support.fresh("session"))
+  let first = operation()
+  let second = operation()
+  let admit = fn(id) {
+    post(ctx, launcher, "admit", proof(turn, name, "command", id))
+  }
+  assert admit(first) == #(204, "")
+  assert admit(second) == #(204, "")
+  assert admit(first).0 == 409
+  let assert #(202, _) = support.message(ctx, support.fresh("other"), "waiting")
+  assert sessions.complete_turn(ctx.turns, turn.id, 1, "done", "")
+    == Ok(sessions.Completed)
+  let claim = fn() { support.claim(ctx, support.fresh("next")) }
+  assert claim() == #(204, "")
+  assert finish(ctx, launcher, second) == #(204, "")
+  assert finish(ctx, launcher, second).0 == 409
+  assert claim() == #(204, "")
+  assert finish(ctx, launcher, first) == #(204, "")
+  let assert #(200, body) = claim()
+  assert support.text_of(body, "question") == "waiting"
+}
+
+pub fn only_the_launcher_can_admit_and_finish_a_proven_personal_operation_test() {
+  use ctx, name <- personal
+  let turn = support.claimed(ctx, support.fresh("session"))
+  let id = operation()
+  let request = proof(turn, name, "command", id)
+  let key = identity.sandbox_key(launcher, name)
+  let others = [key, turn.token, support.access_token, support.engine_token]
+  list.each(others, fn(token) {
+    assert post(ctx, token, "admit", request).0 == 401
+  })
+  assert post(ctx, launcher, "admit", proof(turn, "other", "command", id)).0
+    == 403
+  let wrong = support.Turn(..turn, id: support.fresh("other"))
+  assert post(ctx, launcher, "admit", proof(wrong, name, "command", id)).0
+    == 403
+  let forged = support.Turn(..turn, token: key)
+  assert post(ctx, launcher, "admit", proof(forged, name, "command", id)).0
+    == 401
+  let expired =
+    Context(..ctx, clock: identity.clock(fn() { ctx.clock.now() + 1000 }))
+  assert post(expired, launcher, "admit", request).0 == 401
+  assert post(ctx, launcher, "admit", proof(turn, name, "command", "ab")).0
+    == 409
+  assert post(ctx, launcher, "admit", proof(turn, name, "remove", id)).0 == 409
+  assert post(ctx, launcher, "admit", request) == #(204, "")
+  list.each(others, fn(token) {
+    assert finish(ctx, token, id).0 == 401
+  })
+  assert finish(expired, launcher, id) == #(204, "")
+  assert post(ctx, launcher, "admit", request).0 == 409
+}
+
+pub fn late_stop_carries_no_authority_across_personal_sessions_test() {
+  use ctx, name <- personal
+  let session = support.fresh("old")
+  let old = support.claimed(ctx, session)
+  assert sessions.stop_turn(ctx.turns, session, old.id)
+    == Ok(sessions.StopAsked)
+  assert support.call(ctx, old, old.token, "renew", "renew", [])
+    == #(409, "{\"error\":\"turn_stopped\"}")
+  let stop = proof(old, name, "stop", operation())
+  let assert #(200, _) =
+    support.call(ctx, old, old.token, "stopped", "stopped", [])
+  let next = support.claimed(ctx, support.fresh("new"))
+  assert post(ctx, launcher, "admit", stop).0 == 409
+  let id = operation()
+  assert post(ctx, launcher, "admit", proof(next, name, "start", id))
+    == #(204, "")
+  assert post(ctx, launcher, "admit", stop).0 == 409
+  assert finish(ctx, launcher, id) == #(204, "")
+}
+
+pub fn a_signed_nonpersonal_grant_cannot_open_the_personal_sandbox_test() {
+  use ctx, name <- personal
+  let turn = support.claimed(ctx, support.fresh("session"))
+  let assert Ok(grant) =
+    identity.verify_turn_token(ctx.turn_key, ctx.clock, turn.token, turn.id)
+  let assert Ok(token) =
+    identity.issue_turn_token(
+      ctx.turn_key,
+      ctx.clock,
+      identity.Grant(..grant, agent: "compare_reports"),
+      60,
+    )
+  let comparison = support.Turn(..turn, token:)
+  let request = proof(comparison, name, "state", operation())
+  assert post(ctx, launcher, "admit", request).0 == 403
+}
+
+pub fn a_misdirected_admission_never_finishes_an_operation_test() {
+  use ctx, name <- personal
+  let turn = support.claimed(ctx, support.fresh("session"))
+  let id = operation()
+  let request = proof(turn, name, "command", id)
+  let asserted = [#("claim_number", json.int(1)), ..request]
+  assert post(ctx, launcher, "admit", asserted).0 == 422
+  assert post(ctx, launcher, "admit", request) == #(204, "")
+  assert post(ctx, launcher, "finish", request).0 == 422
+  assert finish(ctx, launcher, id) == #(204, "")
+}

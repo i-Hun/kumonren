@@ -32,7 +32,10 @@ class Request(BaseHTTPRequestHandler):
                 reply, gate = hub.script(self.path, self.headers, body)
             # A blocked model or command must not block another worker or renewal.
             if gate is not None:
-                check(gate.wait(40), f"unanswered {self.path}")
+                check(gate.wait(60), f"unanswered {self.path}")
+            if self.path.endswith("/commands"):
+                with hub.lock:
+                    hub.running.remove(self.headers["X-Kumoren-Turn-Id"])
             data = json.dumps(reply).encode() if reply is not None else b""
         except Exception as error:
             hub.error = error
@@ -50,7 +53,7 @@ class Request(BaseHTTPRequestHandler):
 
 
 class Hub(ThreadingHTTPServer):
-    def __init__(self, turns, *, output=None, lease=30, rounds=1):
+    def __init__(self, turns, *, output=None, lease=30, rounds=1, shared=False):
         super().__init__(("127.0.0.1", 0), Request)
         self.url = f"http://127.0.0.1:{self.server_port}"
         self.lock = threading.Lock()
@@ -66,6 +69,9 @@ class Hub(ThreadingHTTPServer):
         self.expiry = {}
         self.models = []
         self.commands = []
+        self.shared = shared
+        self.running = set()
+        self.waiting = threading.Event()
         self.releases = []
         self.finished = []
 
@@ -101,6 +107,18 @@ class Hub(ThreadingHTTPServer):
                     self.queue.append(turn)
             if not self.queue:
                 return None, None
+            if self.shared:
+                # A new engine may recover the old journal, not start another
+                # session on the same sandbox before the driver returns.
+                if self.owners:
+                    return None, None
+                if self.running:
+                    previous, = self.running
+                    if previous not in self.queue:
+                        self.waiting.set()
+                        return None, None
+                    self.queue.remove(previous)
+                    self.queue.insert(0, previous)
             turn = self.queue.pop(0)
             token = f"{turn}-{key}"
             self.owners[turn] = token
@@ -108,19 +126,28 @@ class Hub(ThreadingHTTPServer):
             return {
                 "turn_id": turn, "token": token, "claim_seconds": self.lease,
                 "model": "synthetic", "reports": [], "question": turn,
-                "sandbox": {"url": self.url, "name": turn, "key": "sandbox-key"},
+                "sandbox": {"url": self.url, "name": "local" if self.shared else turn,
+                            "key": "sandbox-key"},
             }, None
 
         _, turn, action = path.rsplit("/", 2)
-        gate = self.holds.get((action, turn))
-        events = self.history[turn]
         if path == f"/v1/sandboxes/{turn}/commands":
             check(auth == "Bearer sandbox-key", "wrong sandbox key")
+            sandbox, turn = turn, headers["X-Kumoren-Turn-Id"]
+            check(turn in self.owners and headers["X-Kumoren-Turn-Token"] == self.owners[turn],
+                  "missing or stale claim proof at launcher")
+            check(sandbox == ("local" if self.shared else turn), "wrong sandbox")
+            check(not self.shared or not self.running, "overlapping sessions")
+            self.running.add(turn)
+            events = self.history[turn]
+            gate = self.holds.get((action, turn))
             asked = events[-2]["tool_calls"][0]["id"]
             check(events[-1] == {"kind": "started", "call_id": asked}, "unrecorded dispatch")
             self.commands.append(turn)
             return {"exit_code": 0, "timed_out": False, "cut": False, "output": self.output}, gate
 
+        gate = self.holds.get((action, turn))
+        events = self.history[turn]
         check(path == f"/internal/v1/turns/{turn}/{action}", path)
         check(auth == "Bearer " + self.owners[turn], f"stale or wrong token: {path}")
         check(time.monotonic() < self.expiry[turn], f"expired: {path}")

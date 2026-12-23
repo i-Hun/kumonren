@@ -57,8 +57,8 @@ pub type Call {
 pub type Send =
   fn(Call) -> Result(#(Int, String), Nil)
 
-pub fn http(sandbox: Sandbox) -> Launcher {
-  over(send, sandbox)
+pub fn http(sandbox: Sandbox, turn_id: String, token: String) -> Launcher {
+  over(send(_, turn_id, token), sandbox)
 }
 
 pub fn over(send: Send, sandbox: Sandbox) -> Launcher {
@@ -145,10 +145,16 @@ fn state_decoder() -> Decoder(State) {
   }
 }
 
-fn send(call: Call) -> Result(#(Int, String), Nil) {
+fn send(
+  call: Call,
+  turn_id: String,
+  token: String,
+) -> Result(#(Int, String), Nil) {
   let Call(method:, url:, key:, body:, timeout_ms:) = call
   let headers = [
     #("authorization", "Bearer " <> key),
+    #("x-kumoren-turn-id", turn_id),
+    #("x-kumoren-turn-token", token),
     #("connection", "close"),
   ]
   let reply = case method {

@@ -86,6 +86,45 @@ for update skip locked;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `pending_operation` query
+/// defined in `./src/sessions/claim_turn/sql/pending_operation.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type PendingOperationRow {
+  PendingOperationRow(operation_id: String)
+}
+
+/// Recheck *after* winning the running-sandbox index. A rival unseen in the
+/// candidate snapshot could have acquired, used and ended its turn by now.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn pending_operation(
+  db: pog.Connection,
+  sandbox_name: String,
+  arg_2: String,
+) -> Result(pog.Returned(PendingOperationRow), pog.QueryError) {
+  let decoder = {
+    use operation_id <- decode.field(0, decode.string)
+    decode.success(PendingOperationRow(operation_id:))
+  }
+
+  "-- Recheck *after* winning the running-sandbox index. A rival unseen in the
+-- candidate snapshot could have acquired, used and ended its turn by now.
+select operation_id from sessions.sandbox_operation
+where sandbox_name = $1 and turn_id <> $2 and finished_at is null
+limit 1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(sandbox_name))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Reserve the key permanently. A concurrent different key can win the
 /// sandbox's unique index, in which case this whole transaction rolls back.
 ///
@@ -145,7 +184,7 @@ pub type TakeWaitingTurnRow {
 ///
 pub fn take_waiting_turn(
   db: pog.Connection,
-  arg_1: String,
+  pending_sandbox_name: String,
 ) -> Result(pog.Returned(TakeWaitingTurnRow), pog.QueryError) {
   let decoder = {
     use turn_id <- decode.field(0, decode.string)
@@ -161,6 +200,12 @@ where t.state = 'running'
   and t.stop_requested_at is null
   and (t.claim_key is null or t.lease_expires_at <= clock_timestamp())
   and (t.sandbox_name is null or t.sandbox_name = $1)
+  -- Skip blocked candidates before taking locks or writing a provisional lease.
+  and ($1 = '' or not exists (
+    select 1 from sessions.sandbox_operation pending
+    where pending.sandbox_name = $1 and pending.finished_at is null
+      and pending.turn_id <> t.turn_id
+  ))
   -- Only this turn may resume in a busy sandbox. Reports use no sandbox.
   -- A pre-upgrade engine could only have held the local sandbox. Don't
   -- start another local turn behind it, even if its parent is locked.
@@ -176,7 +221,7 @@ limit 1
 for update of s skip locked;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(pending_sandbox_name))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

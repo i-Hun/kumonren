@@ -13,6 +13,22 @@ The owner wants Kubernetes and plain Docker, with JupyterHub as the model. ADR-0
 - The engine keeps no state. History, checkpoints and memory belong to the hub, so the `home` archive disappears.
 - Team agents use a one-time sandbox without shared files or secrets.
 
+## Turn access and recovery
+
+A sandbox key alone grants nothing. Before driver access the launcher sends
+the signed turn token to the hub at `KUMOREN_HUB_URL`. The hub checks the
+live claim and records each operation separately. Commands can overlap;
+Stop can interrupt them. Another session waits until every operation ends,
+even after lease expiry, turn completion or launcher restart. An idle timeout
+is not proof of completion. Administrator access remains independent.
+
+If a launcher dies or loses an outcome, inspect `sessions.sandbox_operation`
+for rows with no `finished_at`. Fence all old launcher instances, drain pending
+driver requests and verify the sandbox is stopped. Only then POST
+`{"operation_id":"…"}` for each verified row to
+`/internal/v1/sandbox-operations/finish` with `Authorization: Bearer <LAUNCHER_TOKEN>`.
+Never clear an uncertain operation by age. Drain old launchers before upgrading.
+
 ## Alternatives
 - **Two archives in object storage.** No limit on attached disks and easy moves between nodes, but a complex commit protocol, and unsaved work is lost when a pod dies.
 - **Docker socket in the hub, as in the JupyterHub example.** Simpler, but a break-in into the hub would own the machine.

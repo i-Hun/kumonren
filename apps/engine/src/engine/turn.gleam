@@ -56,7 +56,7 @@ pub fn run(
 ) -> End {
   run_with(
     send,
-    launcher.http,
+    launcher.http(_, turn.id, turn.token),
     turn,
     model_pause_ms:,
     stop_limit_ms:,

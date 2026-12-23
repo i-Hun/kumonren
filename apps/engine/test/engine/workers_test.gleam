@@ -49,6 +49,33 @@ pub fn only_an_unknown_claim_keeps_its_key_test() {
   renewal.stop(tree)
 }
 
+/// The lease committed, but token issuance failed, a proxy timed out and then
+/// the body was truncated. Only the original request can recover that lease.
+pub fn a_committed_claim_survives_indeterminate_replies_test() {
+  let recovered = process.new_subject()
+  let #(tree, claims) =
+    start(1, fn(call) {
+      process.send(recovered, #(call.path, call.token))
+      personal.for_a_minute()
+    })
+  let first = next(claims)
+  process.send(first.reply, Ok(#(500, "{\"error\":\"internal\"}")))
+  let gateway = next(claims)
+  process.send(gateway.reply, Ok(#(504, "Gateway Timeout")))
+  let truncated = next(claims)
+  process.send(truncated.reply, Ok(#(200, "{\"turn_id\":\"committed\"")))
+  let replay = next(claims)
+  let keys = [gateway.key, truncated.key, replay.key]
+  case replay.key == first.key {
+    True -> grant(replay, "committed", "original")
+    False -> grant(replay, "different", "new")
+  }
+  let first_read = process.receive(recovered, 1000)
+  renewal.stop(tree)
+  assert keys == [first.key, first.key, first.key]
+  assert first_read == Ok(#("/internal/v1/turns/committed/history", "original"))
+}
+
 fn grant(attempt: Attempt, id: String, token: String) {
   let body =
     "{\"turn_id\":\""
