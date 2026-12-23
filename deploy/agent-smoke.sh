@@ -11,6 +11,20 @@ launcher() { # METHOD [SUFFIX] [BODY]
   curl -fsS -m 90 -X "$1" "$LAUNCHER_URL/v1/sandboxes/local${2:-}" \
     -H "authorization: Bearer $LAUNCHER_TOKEN" -H 'content-type: application/json' -d "${3:-{\}}"
 }
+# An unknown outcome of a start is no failure: the launcher lets a caller ask
+# again, and the engine does so up to three times.
+start_sandbox() {
+  local reply attempt
+  for attempt in 1 2 3; do
+    reply=$(curl -sS -m 90 -w ' %{http_code}' -X PUT "$LAUNCHER_URL/v1/sandboxes/local" \
+      -H "authorization: Bearer $LAUNCHER_TOKEN") || return 1
+    [[ $reply == ' 204' ]] && return
+    echo "start $attempt: $reply" >&2
+    [[ $reply == '{"error":"outcome_unknown"} 503' ]] || return 1
+    sleep 1
+  done
+  return 1
+}
 shell() {
   launcher POST /commands "$(jq -nc --arg c "$1" '{command:$c, timeout_seconds:10}')" |
     jq -er 'select(.exit_code == 0 and .timed_out == false and .cut == false) | .output'
@@ -18,7 +32,7 @@ shell() {
 cleanup() {
   local status=$?
   provider_admin POST /__admin/mappings/reset "{}" >/dev/null || status=1
-  launcher PUT >/dev/null && shell "rm -f $proof runs-$id ticks-$id went-on-$id busy-$id" >/dev/null || status=1
+  start_sandbox && shell "rm -f $proof runs-$id ticks-$id went-on-$id busy-$id" >/dev/null || status=1
   launcher POST /stop >/dev/null || status=1
   exit "$status"
 }
@@ -120,7 +134,7 @@ wait_turn stopped "$((start + 45))"
 elapsed=$((SECONDS - start))
 launcher GET | jq -e '.state == "stopped"' >/dev/null || fail 'sandbox still running after Stop'
 jq -e 'has("answer") | not' <<<"$turn" >/dev/null || fail 'stopped turn has an answer'
-launcher PUT
+start_sandbox
 ticks=$(shell "wc -l < ticks-$id")
 sleep 4
 later=$(shell "test ! -e went-on-$id && wc -l < ticks-$id")
@@ -134,7 +148,7 @@ echo 'ok: the next turn in the same session read the file after Stop'
 launcher POST /stop
 wait_state stopped 30
 idle 6
-launcher PUT
+start_sandbox
 # A start keeps the sandbox for a while. The end of a command ends that.
 shell 'true' >/dev/null
 stub busy '' bash "{\"command\":\"sleep 15; echo done > busy-$id\"}"
@@ -161,7 +175,7 @@ for pause in 6.3 6.9 7.5 8.1; do
     -d '{"command":"sleep 1; echo fine","timeout_seconds":10}')
   case $reply in
     *'"output":"fine\n"'*) ;;
-    '{"error":"not_running"}') asleep=$((asleep + 1)); launcher PUT ;;
+    '{"error":"not_running"}') asleep=$((asleep + 1)); start_sandbox ;;
     *) fail "a command during a stop: $reply" ;;
   esac
 done

@@ -22,7 +22,8 @@ pub type Settings {
 
 const service = "/openshell.v1.OpenShell/"
 
-/// The gateway stores the wish and answers; the work goes on behind it.
+/// A start and a stop answer when they are done, usually within three seconds.
+/// Without an answer the gateway goes on with them.
 const answer_ms = 30_000
 
 /// Added to the time of a command, for the way there and back.
@@ -288,7 +289,13 @@ fn send(
       timeout_ms: answer_ms,
       from: <<>>,
       with: fn(_, bytes) { bytes },
-    ),
+    )
+    |> result.map_error(fn(failure) {
+      case failure {
+        ffi.Timeout -> ffi.Unreachable(method <> " got no answer in time")
+        _ -> failure
+      }
+    }),
   )
   wire.read(answer)
   |> result.replace_error(ffi.Refused(2, "unreadable answer to " <> method))

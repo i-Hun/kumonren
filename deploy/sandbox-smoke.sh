@@ -18,6 +18,18 @@ api() { # METHOD PATH [BODY]: prints the body and the status
   curl -sS -m 120 -w ' %{http_code}' -X "$1" "$LAUNCHER_URL/v1/sandboxes/$2" \
     -H "authorization: Bearer ${token:-$LAUNCHER_TOKEN}" -H "content-type: application/json" -d "${3:-{\}}"
 }
+# An unknown outcome of a start is no failure: the launcher lets a caller ask
+# again, and the engine does so up to three times.
+start() { # NAME: prints the body and the status
+  local reply attempt
+  for attempt in 1 2 3; do
+    reply="$(api PUT "$1")"
+    [ "$reply" = '{"error":"outcome_unknown"} 503' ] || break
+    echo "start $attempt of $1: $reply" >&2
+    sleep 1
+  done
+  printf %s "$reply"
+}
 run() { # NAME SECONDS COMMAND: prints the answer of the launcher
   api POST "$1/commands" "$(jq -nc --arg c "$3" --argjson s "$2" '{command: $c, timeout_seconds: $s}')"
 }
@@ -103,8 +115,8 @@ trap 'api DELETE "$one" >/dev/null || true; api DELETE "$two" >/dev/null || true
 expect "a foreign token" '{"error":"unauthorized"} 401' "$(token=wrong api GET "$one")"
 expect "nothing there yet" '{"state":"absent"} 200' "$(api GET "$one")"
 expect "a command without a sandbox" '{"error":"not_running"} 409' "$(run "$one" 5 true)"
-expect "start" ' 204' "$(api PUT "$one")"
-expect "start again" ' 204' "$(api PUT "$one")"
+expect "start" ' 204' "$(start "$one")"
+expect "start again" ' 204' "$(start "$one")"
 expect "running" '{"state":"running"} 200' "$(api GET "$one")"
 
 expect "output and exit code" '{"exit_code":3,"timed_out":false,"cut":false,"output":"привет\nerr\n"} 200' \
@@ -141,12 +153,12 @@ revive "start after the memory limit"
 expect "files survive the memory limit" kept "$(out 'cat ~/file')"
 
 lost_start "$two"
-expect "another sandbox, after a start whose answer was lost" ' 204' "$(api PUT "$two")"
+expect "another sandbox, after a start whose answer was lost" ' 204' "$(start "$two")"
 expect "files of another agent" '' "$(run "$two" 10 'cat ~/file 2>/dev/null' | sed 's/ 200$//' | jq -r .output)"
 expect "only its own agent has a disk" "$one $two" "$(holders "$one") $(holders "$two")"
 
 expect "stop" ' 204' "$(api POST "$one/stop")"
-expect "start after a stop" ' 204' "$(api PUT "$one")"
+expect "start after a stop" ' 204' "$(start "$one")"
 expect "files survive a stop" kept "$(out 'cat ~/file')"
 for _ in 1 2 3; do
   api POST "$one/stop" >/dev/null &
@@ -180,7 +192,7 @@ expect "files survive a crash" kept "$(out 'cat ~/file')"
 extra
 
 allow "pypi.org,files.pythonhosted.org,$INSIDE"
-expect "start with hosts on the list" ' 204' "$(api PUT "$one")"
+expect "start with hosts on the list" ' 204' "$(start "$one")"
 expect "a host on the list" 200 "$(out "curl -sS -m 20 -o /dev/null -w '%{http_code}' https://pypi.org/simple/six/")"
 expect "a package of Python" yes "$(run "$one" 120 'cd /tmp && python3 -m venv v &&
   v/bin/pip download --quiet --no-deps --no-cache-dir six && ls six-*.whl >/dev/null && echo yes' |
@@ -192,11 +204,11 @@ refused "a host on the list without HTTPS" 'curl -sSf -m 15 http://pypi.org/'
 expect "a server of its own" yes "$(out 'cd /tmp && python3 -m http.server 8000 >/dev/null 2>&1 &
   sleep 1; curl -sSf -m 4 -o /dev/null http://localhost:8000/ && echo yes; kill $!')"
 allow ""
-expect "start without hosts" ' 204' "$(api PUT "$one")"
+expect "start without hosts" ' 204' "$(start "$one")"
 refused "a host that was taken off the list" 'curl -ksS -m 15 https://pypi.org/'
 
 expect "remove" ' 204' "$(api DELETE "$one")"
 for _ in {1..10}; do [ "$(api GET "$one")" = '{"state":"absent"} 200' ] && break; sleep 1; done
-expect "start from nothing" ' 204' "$(api PUT "$one")"
+expect "start from nothing" ' 204' "$(start "$one")"
 expect "removed files are gone" '' "$(out 'cat ~/file 2>/dev/null')"
 echo "sandbox smoke: ok"
