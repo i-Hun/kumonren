@@ -1,6 +1,7 @@
 //// The model sees the working copy of the hub, never the messages of the loop.
 
 import agent_loop
+import engine/fake_hub
 import engine/hub_client.{type Call}
 import engine/journal
 import engine/model
@@ -67,11 +68,11 @@ fn run(send: hub_client.Send) -> agent_loop.TurnResult {
   let ports =
     agent_loop.turn_ports(
       complete: model.complete(send, claimed, _, 0),
-      record: fn(_, _) { Ok(Nil) },
+      record: fn(_, _, _) { Ok(Nil) },
       execute: fn(_) { [] },
       control: agent_loop.continue_turn,
-      steering: fn() { [] },
-      follow_up: fn() { [] },
+      steering: fn() { Ok([]) },
+      finish_batches: False,
     )
   let config =
     agent_loop.turn_config(
@@ -116,7 +117,7 @@ pub fn the_journal_keeps_the_reasoning_test() {
   let entries = read(entry("\"reasoning\":\"I must read\","))
   let #(send, calls) = script([Ok(#(200, "{}"))])
   let replay = journal.Completion(1, 128, agent_loop.length_limit())
-  assert journal.record(send, claimed, 0, entries, replay) == Ok(Nil)
+  assert journal.record(send, claimed, 0, entries, replay, []) == Ok(Nil)
   let assert [stored] = calls()
   assert stored.body
     == "{\"events\":["
@@ -132,7 +133,7 @@ pub fn aborted_and_held_calls_keep_distinct_outcomes_test() {
   let replay =
     journal.Reports([agent_loop.aborted("a"), agent_loop.needs_human("b")])
   let #(send, calls) = script([Ok(#(200, "{}"))])
-  assert journal.record(send, claimed, 5, entries, replay) == Ok(Nil)
+  assert journal.record(send, claimed, 5, entries, replay, []) == Ok(Nil)
   let assert [stored] = calls()
   assert string.ends_with(
     stored.body,
@@ -233,16 +234,14 @@ pub fn a_context_over_the_limit_fails_the_turn_and_sends_nothing_test() {
   let calls = process.new_subject()
   let send = fn(call: Call) {
     process.send(calls, call)
-    case
-      string.ends_with(call.path, "/history"),
-      string.ends_with(call.path, "/context")
-    {
-      True, _ -> Ok(#(200, "{\"entries\":[]}"))
-      _, True -> Ok(#(409, "{\"error\":\"context_too_large\"}"))
-      _, _ -> Ok(#(200, "{}"))
+    case fake_hub.action(call) {
+      "history" -> Ok(#(200, "{\"entries\":[]}"))
+      "steering" -> Ok(#(200, "{\"messages\":[]}"))
+      "context" -> Ok(#(409, "{\"error\":\"context_too_large\"}"))
+      _ -> Ok(#(200, "{}"))
     }
   }
-  assert turn.run(send, claimed, 0) == turn.Failed("context_too_large")
+  assert fake_hub.run(send, claimed) == turn.Failed("context_too_large")
   let calls = received(calls)
-  assert keys(calls) == ["history", "journal-0", "context", "fail"]
+  assert keys(calls) == ["history", "journal-0", "steering", "context", "fail"]
 }

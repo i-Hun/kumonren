@@ -24,6 +24,8 @@ spec:
           env:
             - name: KUMOREN_HUB_URL
               value: http://{{ .Release.Name }}-hub:4000
+            - name: KUMOREN_ENGINE_STEER_POLICY
+              value: {{ .Values.engine.steerPolicy | quote }}
             - name: KUMOREN_ENGINE_TOKEN
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMOREN_ENGINE_TOKEN}

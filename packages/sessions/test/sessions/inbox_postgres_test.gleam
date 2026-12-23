@@ -45,16 +45,36 @@ pub fn concurrent_submissions_and_completion_keep_the_inbox_in_sequence_test() {
   let results =
     support.at_once([fn() { finish() |> result.replace(Nil) }, ..jobs])
   assert list.all(results, fn(value) { value == Ok(Nil) })
-  assert finish() == Ok(sessions.CompletedBefore)
   assert send(db, id, "first", "first") == Ok(sessions.Replayed(1))
-  let assert Ok([_, next, ..rest]) = sessions.read_session(turns, id)
-  let assert Some(sessions.Turn(state: sessions.Running, ..)) = next.turn
-  assert list.all(rest, fn(entry) { entry.turn == None })
+  let assert Ok([opening, next, ..rest]) = sessions.read_session(turns, id)
   assert list.length(rest) == 9
-  use entry <- list.each([next, ..rest])
-  let turn = take(turns, entry.text)
-  assert sessions.complete_turn(turns, turn, 1, "answer", "")
-    == Ok(sessions.Completed)
+  // Only the winner of the session lock decides which turn gets the edits.
+  let #(active, edits) = case opening.turn {
+    Some(sessions.Turn(_, sessions.Done("done", ""))) -> {
+      assert finish() == Ok(sessions.CompletedBefore)
+      #(take(turns, next.text), rest)
+    }
+    Some(sessions.Turn(_, sessions.Running)) -> {
+      assert finish() == Ok(sessions.SteeringPending)
+      #(first, [next, ..rest])
+    }
+    _ -> panic as "unexpected race outcome"
+  }
+  assert list.all(edits, fn(entry) {
+    entry.turn == None && entry.correction_read == Some(False)
+  })
+  assert sessions.complete_turn(turns, active, 1, "premature", "")
+    == Ok(sessions.SteeringPending)
+  // Failure gives the same ordered suffix back to the scheduler exactly once.
+  assert sessions.fail_turn(turns, active, 1, "failed")
+    == Ok(sessions.TurnFailed)
+  list.each(edits, fn(entry) {
+    let turn = take(turns, entry.text)
+    assert sessions.complete_turn(turns, turn, 1, "answer", "")
+      == Ok(sessions.Completed)
+  })
+  assert sessions.claim_turn(turns, support.fresh("worker"), 60)
+    == Ok(sessions.NothingToClaim)
 }
 
 pub fn a_reclaim_keeps_the_slot_and_fences_the_old_engine_test() {
@@ -75,7 +95,9 @@ pub fn a_reclaim_keeps_the_slot_and_fences_the_old_engine_test() {
   assert sessions.claim_turn(turns, support.fresh("other"), 60)
     == Ok(sessions.NothingToClaim)
   assert sessions.complete_turn(turns, turn_id, 2, "answer", "")
-    == Ok(sessions.Completed)
+    == Ok(sessions.SteeringPending)
+  assert sessions.fail_turn(turns, turn_id, 2, "failed")
+    == Ok(sessions.TurnFailed)
   let next = take(turns, "next")
   assert support.kinds(support.events(db, next))
     == ["turn.opened", "turn.claimed"]

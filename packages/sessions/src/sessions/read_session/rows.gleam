@@ -23,7 +23,8 @@ pub fn entry(
   row: Option(TurnRow),
 ) -> Result(domain.Entry, String) {
   case row {
-    None -> Ok(domain.Entry(sequence:, text:, turn: None))
+    None ->
+      Ok(domain.Entry(sequence:, text:, turn: None, correction_read: None))
     Some(row) -> {
       use state <- result.try(domain.state(
         row.state,
@@ -36,6 +37,7 @@ pub fn entry(
         sequence:,
         text:,
         turn: Some(domain.Turn(row.turn_id, state)),
+        correction_read: None,
       ))
     }
   }

@@ -41,7 +41,7 @@ fn hub(calls: Subject(Seen), reply: fn(String) -> Reply) -> hub_client.Send {
   let kept = fake_hub.start(fn(_, _) { Error(Nil) })
   fn(call: Call) {
     case fake_hub.action(call) {
-      "events" | "history" | "context" -> kept.send(call)
+      "events" | "history" | "context" | "steering" -> kept.send(call)
       action -> {
         process.send(calls, Seen(action, call, process.self()))
         reply(action)
@@ -69,7 +69,7 @@ fn for_a_minute() -> Reply {
 /// Only an interrupted turn ends before the test gives up after five seconds.
 fn ends_as(send: hub_client.Send, end: turn.End) -> Bool {
   let ends = process.new_subject()
-  process.spawn(fn() { process.send(ends, turn.run(send, claimed, 0)) })
+  process.spawn(fn() { process.send(ends, fake_hub.run(send, claimed)) })
   process.receive(ends, within: 5000) == Ok(end)
 }
 
@@ -124,7 +124,7 @@ pub fn a_turn_without_reports_may_be_stopped_too_test() {
         _ -> turn_stopped
       }
     })
-  assert turn.run(send, hub_client.Turn(..claimed, reports: []), 0)
+  assert fake_hub.run(send, hub_client.Turn(..claimed, reports: []))
     == turn.Stopped
   assert actions(received(calls)) == ["fail", "stopped"]
 }
@@ -145,7 +145,7 @@ pub fn a_stop_that_the_hub_does_not_confirm_test() {
         _ -> turn_stopped
       }
     })
-  assert turn.run(send, claimed, 0) == end
+  assert fake_hub.run(send, claimed) == end
   let made = received(calls)
   assert actions(made) == ["model-calls", ..list.repeat("stopped", times)]
 }

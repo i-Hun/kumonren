@@ -28,6 +28,7 @@ fn fail(
       decisions.FailReplay -> Ok(domain.TurnFailedBefore)
       decisions.FailRefuse(refusal) -> Error(StoreRefused(refusal))
       decisions.FailWrite -> {
+        use _ <- result.try(store.reroute(tx, turn_id))
         use session_id <- result.try(
           store.one(sql.mark_failed(tx, turn_id, code), fn(row) {
             row.session_id

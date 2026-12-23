@@ -18,6 +18,7 @@ import hub/replay/input
 import hub/reply
 import hub/turn_access.{require_key, require_running, require_turn}
 import identity
+import models
 import pog
 import sessions
 import storage
@@ -38,27 +39,70 @@ pub type NotRecorded {
   EventRefused(history.Refusal)
 }
 
+/// A poll is a snapshot, not a receipt. It neither renews nor consumes.
+pub fn steering(
+  request: Request,
+  context: Context,
+  turn_id: String,
+) -> Response {
+  use grant <- require_turn(request, context, turn_id)
+  use _ <- require_key(request)
+  let read = {
+    use tx <- storage.transaction(context.db, on_failure: unavailable)
+    use inbox <- result.try(
+      sessions.lock_claim(tx, turn_id, grant.claim_number)
+      |> result.map_error(ClaimRefused),
+    )
+    use messages <- result.try(inbox.pending() |> result.map_error(unavailable))
+    use <- bool.guard(messages == [] || grant.claim_number == 1, Ok(messages))
+    // A previous engine may have paid for model-N but died before journaling
+    // it. Replay its unchanged input first, then steer the recovered reply.
+    use count <- result.try(
+      history.reply_count(tx, turn_id) |> result.map_error(unavailable),
+    )
+    let key = turn_id <> "/model-" <> int.to_string(count + 1)
+    use saved <- result.map(
+      models.has_answer(tx, key) |> result.map_error(unavailable),
+    )
+    case saved {
+      True -> []
+      False -> messages
+    }
+  }
+  case read {
+    Error(ClaimRefused(reason)) -> reply.refuse(reason)
+    Error(EventRefused(reason)) -> refuse(reason)
+    Ok(messages) -> {
+      let items =
+        json.array(messages, fn(message) {
+          json.object([
+            #("sequence", json.int(message.0)),
+            #("text", json.string(message.1)),
+          ])
+        })
+      reply.ok([#("messages", items)], 200)
+    }
+  }
+}
+
 /// Adds the events of the list, all or none.
 pub fn record(request: Request, context: Context, turn_id: String) -> Response {
   use grant <- require_turn(request, context, turn_id)
   use key <- require_key(request)
   use body <- wisp.require_json(request)
   let decoder = {
-    use events <- decode.field(
-      "events",
-      decode.list(history_wire.event_decoder()),
-    )
+    use #(events, corrections) <- decode.then(history_wire.batch_decoder())
     use replay <- decode.optional_field(
       "replay",
       None,
       input.metadata(grant.model, grant.agent, context.reports),
     )
-    decode.success(#(events, replay))
+    decode.success(#(events, replay, corrections))
   }
   case decode.run(body, decoder) {
-    Error(_) | Ok(#([], _)) -> reply.problem("invalid_body", 422)
-    Ok(#(events, replay)) ->
-      store(context, grant, key, events, replay, "recorded")
+    Error(_) | Ok(#([], _, _)) -> reply.problem("invalid_body", 422)
+    Ok(#(events, replay, corrections)) ->
+      store(context, grant, key, events, replay, corrections, "recorded")
   }
 }
 
@@ -73,7 +117,7 @@ pub fn edit_result(
   use body <- wisp.require_json(request)
   case decode.run(body, history_wire.edit_decoder()) {
     Error(_) -> reply.problem("invalid_body", 422)
-    Ok(event) -> store(context, grant, key, [event], None, "edited")
+    Ok(event) -> store(context, grant, key, [event], None, [], "edited")
   }
 }
 
@@ -86,9 +130,10 @@ fn store(
   request_key: String,
   events: List(history.Event),
   replay: Option(String),
+  corrections: List(#(Int, String)),
   done: String,
 ) -> Response {
-  use tx <- with_claim(context, grant, fn(_) {
+  use tx, inbox <- with_claim(context, grant, fn(_) {
     reply.ok([#("state", json.string(done))], 200)
   })
   let turn_id = grant.turn_id
@@ -112,8 +157,18 @@ fn store(
         saved != None,
         Error(EventRefused(history.RequestKeyReused)),
       )
-      history.record_batch(tx, turn_id:, request_key:, events:, replay:)
-      |> result.map_error(EventRefused)
+      use batch <- result.try(
+        history.record_batch(tx, turn_id:, request_key:, events:, replay:)
+        |> result.map_error(EventRefused),
+      )
+      use matches <- result.try(
+        inbox.acknowledge(request_key, corrections, batch == history.Replayed)
+        |> result.map_error(unavailable),
+      )
+      case matches {
+        True -> Ok(Nil)
+        False -> Error(EventRefused(history.RequestKeyReused))
+      }
     }
   }
 }
@@ -132,11 +187,11 @@ pub fn with_claim(
   context: Context,
   grant: identity.Grant,
   then: fn(a) -> Response,
-  work: fn(pog.Connection) -> Result(a, NotRecorded),
+  work: fn(pog.Connection, sessions.Inbox) -> Result(a, NotRecorded),
 ) -> Response {
   let written = {
     use tx <- storage.transaction(context.db, on_failure: unavailable)
-    use _ <- result.try(
+    use inbox <- result.try(
       sessions.hold_claim(
         tx,
         turn_id: grant.turn_id,
@@ -145,7 +200,7 @@ pub fn with_claim(
       )
       |> result.map_error(ClaimRefused),
     )
-    work(tx)
+    work(tx, inbox)
   }
   case written {
     Ok(value) -> then(value)

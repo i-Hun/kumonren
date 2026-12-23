@@ -12,6 +12,8 @@ pub type Config {
     hub_url: String,
     /// Bearer token with which the engine claims turns.
     engine_token: String,
+    /// Finish the remaining tool batches before applying a correction.
+    finish_batches: Bool,
   )
 }
 
@@ -38,8 +40,15 @@ pub fn read(
     request.to(url) |> result.replace_error(Invalid("KUMOREN_HUB_URL")),
   )
   use <- reject_slash(url)
-  use engine_token <- result.map(required("KUMOREN_ENGINE_TOKEN"))
-  Config(hub_url: url, engine_token:)
+  use engine_token <- result.try(required("KUMOREN_ENGINE_TOKEN"))
+  let name = "KUMOREN_ENGINE_STEER_POLICY"
+  let policy = case get(name) {
+    Error(Nil) | Ok("skip") -> Ok(False)
+    Ok("finish") -> Ok(True)
+    Ok(_) -> Error(Invalid(name))
+  }
+  use finish_batches <- result.map(policy)
+  Config(hub_url: url, engine_token:, finish_batches:)
 }
 
 fn reject_slash(

@@ -18,11 +18,12 @@ fn unreachable() -> ports.TurnStore {
 
 pub fn entries_come_back_in_order_test() {
   let entries = [
-    domain.Entry(sequence: 1, text: "one", turn: None),
+    domain.Entry(sequence: 1, text: "one", turn: None, correction_read: None),
     domain.Entry(
       sequence: 2,
       text: "two",
       turn: Some(domain.Turn("t-2", domain.Running)),
+      correction_read: None,
     ),
   ]
   let seen = fn(request) {

@@ -8,6 +8,16 @@ import models/ports
 import pog
 import storage
 
+pub fn has_answer(
+  tx: pog.Connection,
+  request_id: String,
+) -> Result(Bool, storage.Failure) {
+  use found <- result.map(
+    sql.has_answer(tx, request_id) |> result.map_error(storage.failure),
+  )
+  found.rows != []
+}
+
 pub fn find(
   db: pog.Connection,
   request_id: String,

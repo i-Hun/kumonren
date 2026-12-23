@@ -55,8 +55,11 @@ fn read(
 
 fn entry(row: sql.ListEntriesRow) -> Result(domain.Entry, StoreError) {
   use turn <- result.try(turn_row(row))
-  rows.entry(row.sequence, row.text, turn)
-  |> result.map_error(store.defect)
+  use entry <- result.map(
+    rows.entry(row.sequence, row.text, turn) |> result.map_error(store.defect),
+  )
+  let read = option.map(row.target_turn_id, fn(_) { row.recorded })
+  domain.Entry(..entry, correction_read: read)
 }
 
 fn turn_row(

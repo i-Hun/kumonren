@@ -6,6 +6,7 @@ import engine/hub_client.{type Send, type Turn}
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/json.{type Json}
+import gleam/list
 
 pub fn read(send: Send, turn: Turn) -> Result(List(TurnEntry), PortError) {
   hub_client.post(
@@ -27,6 +28,26 @@ pub type Replay {
   Record
 }
 
+/// Only recording a correction as a user message takes it out of the inbox.
+pub fn steering(
+  send: Send,
+  turn: Turn,
+) -> Result(List(#(Int, String)), PortError) {
+  let message = {
+    use sequence <- decode.field("sequence", decode.int)
+    use text <- decode.field("text", decode.string)
+    decode.success(#(sequence, text))
+  }
+  hub_client.post(
+    send,
+    turn,
+    "steering",
+    "steering",
+    [],
+    decode.at(["messages"], decode.list(message)),
+  )
+}
+
 /// `position` is the number of the entries before these: the same place in the
 /// journal has the same key, so a repeat writes nothing twice.
 pub fn record(
@@ -35,10 +56,13 @@ pub fn record(
   position: Int,
   entries: List(TurnEntry),
   replay: Replay,
+  corrections: List(#(Int, String)),
 ) -> Result(Nil, PortError) {
   let key = "journal-" <> int.to_string(position)
+  let events =
+    list.append(list.map(entries, entry_json), list.map(corrections, user))
   write(send, turn, key, [
-    #("events", json.array(entries, entry_json)),
+    #("events", json.preprocessed_array(events)),
     #("replay", replay_json(turn, replay)),
   ])
 }
@@ -192,4 +216,12 @@ pub fn message_decoder() -> Decoder(Message) {
     }
     _ -> decode.failure(agent_loop.user_message(""), "a known kind")
   }
+}
+
+fn user(message: #(Int, String)) -> Json {
+  let #(sequence, text) = message
+  object("user", [
+    #("text", json.string(text)),
+    #("sequence", json.int(sequence)),
+  ])
 }

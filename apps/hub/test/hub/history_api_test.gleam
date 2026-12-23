@@ -213,7 +213,7 @@ pub fn a_turn_is_not_taken_while_its_event_is_written_test() {
     let release = process.new_subject()
     let assert Error(Nil) = {
       use tx <- storage.transaction(support.database(), fn(_) { Nil })
-      let assert Ok(Nil) =
+      let assert Ok(history.Written) =
         history.record_events(tx, turn_id: turn.id, request_key: "x", events: [
           history.Said(history.User("never stored")),
         ])

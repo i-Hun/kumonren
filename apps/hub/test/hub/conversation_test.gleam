@@ -45,6 +45,20 @@ fn ask(ctx: Context, session: String, question: String) -> Turn {
   turn
 }
 
+fn correct(ctx: Context, session: String, turn: Turn, text: String) {
+  assert ctx.accept_message(session, "edit", text) == Ok(sessions.Accepted(2))
+  let event =
+    json.object([
+      #("kind", json.string("user")),
+      #("sequence", json.int(2)),
+      #("text", json.string(text)),
+    ])
+  let assert #(200, _) =
+    support.call(ctx, turn, turn.token, "events", "edit", [
+      #("events", json.preprocessed_array([event])),
+    ])
+}
+
 fn finish(ctx: Context, turn: Turn, text: String) {
   let answer = json.object([#("text", json.string(text))]) |> json.to_string
   let assert #(200, _) =
@@ -74,6 +88,7 @@ pub fn second_model_request_sees_the_first_question_and_answer_test() {
   let question = "Remember the colour of " <> session
   let follow_up = "Which colour was " <> session <> "?"
   let first = ask(ctx, session, question)
+  correct(ctx, session, first, "Remember blue")
   finish(ctx, first, "Blue")
   let second = ask(ctx, session, follow_up)
   let assert #(200, journal) =
@@ -87,6 +102,7 @@ pub fn second_model_request_sees_the_first_question_and_answer_test() {
     == [
       history.Said(history.System("rules")),
       history.Said(history.User(question)),
+      history.Said(history.User("Remember blue")),
       history.Said(history.ModelReply("Blue", "", [])),
       history.Said(history.User(follow_up)),
     ]
@@ -192,6 +208,7 @@ pub fn a_paid_session_summary_survives_the_next_turn_test() {
   let ctx = Context(..personal(), input_tokens: 3000, provider: Some(provider))
   let session = support.fresh("summary")
   let first = ask(ctx, session, "Read " <> session)
+  correct(ctx, session, first, "Only the colour")
   let answer = string.repeat("blue ", 460)
   finish(ctx, first, answer)
   let question = string.repeat("why ", 180) <> session
@@ -202,6 +219,7 @@ pub fn a_paid_session_summary_survives_the_next_turn_test() {
   assert messages(plan, "source")
     == [
       history.Said(history.User("Read " <> session)),
+      history.Said(history.User("Only the colour")),
       history.Said(history.ModelReply(answer, "", [])),
     ]
   let assert Ok(through) = json.parse(plan, decode.at(["through"], decode.int))
@@ -231,6 +249,7 @@ pub fn a_paid_session_summary_survives_the_next_turn_test() {
   }
   let assert Ok([
     #("user", opening),
+    #("user", "Only the colour"),
     #("assistant", checked),
     #("user", instruction),
   ]) = json.parse(input, decode.at(["messages"], decode.list(message)))

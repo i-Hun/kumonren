@@ -1,6 +1,7 @@
 //// The history holds every message in full and never changes.
 //// The model works with a copy computed from it.
 
+import storage
 import gleam/list
 import gleam/option.{type Option, None}
 import gleam/result
@@ -154,13 +155,21 @@ pub fn has_batch(tx: pog.Connection, turn_id: String, key: String) {
   record_postgres.exists(tx, turn_id, record.event_key(key, 0))
 }
 
-/// Like `record_batch` without replay input.
+pub type WriteResult {
+  Written
+  Replayed
+}
+
+/// Adds the events in order inside the transaction of the caller, so they are
+/// stored together with what the caller checked there. After an error the
+/// caller must roll back: then none of them is stored. A repeat with the same
+/// key brings the same list and writes nothing.
 pub fn record_events(
   tx: pog.Connection,
   turn_id turn_id: String,
   request_key request_key: String,
   events events: List(Event),
-) -> Result(Nil, Refusal) {
+) -> Result(WriteResult, Refusal) {
   record_batch(tx, turn_id:, request_key:, events:, replay: None)
 }
 
@@ -171,7 +180,7 @@ pub fn record_batch(
   request_key request_key: String,
   events events: List(Event),
   replay replay: Option(String),
-) -> Result(Nil, Refusal) {
+) -> Result(WriteResult, Refusal) {
   record.handle_all(
     list.try_map(_, record_postgres.append(tx, _)),
     turn_id,
@@ -179,7 +188,12 @@ pub fn record_batch(
     list.map(events, to_domain_event),
     replay,
   )
-  |> result.replace(Nil)
+  |> result.map(fn(receipts) {
+    case receipts {
+      [ports.Added(_), ..] -> Written
+      _ -> Replayed
+    }
+  })
   |> result.map_error(not_recorded)
 }
 
@@ -192,6 +206,14 @@ fn not_recorded(refusal: record.Refusal) -> Refusal {
   }
 }
 
+pub fn reply_count(
+  tx: pog.Connection,
+  turn_id: String,
+) -> Result(Int, storage.Failure) {
+  read_postgres.reply_count(tx, turn_id)
+}
+
+/// Every event in order, checkpoints included. An unknown turn has none.
 pub fn read_history(
   store: HistoryStore,
   turn_id turn_id: String,
@@ -236,7 +258,7 @@ pub fn prepare_context(
   store: HistoryStore,
   turn_id turn_id: String,
   summary summary: Option(String),
-  exchanges exchanges: List(#(Int, String, String)),
+  exchanges exchanges: List(#(Int, List(String), String)),
   input_tokens input_tokens: Int,
   result_bytes result_bytes: Int,
 ) -> Result(Context, Refusal) {

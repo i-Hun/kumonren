@@ -57,6 +57,7 @@ pub fn handle(request: Request, context: Context) -> Response {
         "model-calls" -> engine_api.model_call(request, context, turn_id)
         "tool-calls" -> engine_api.tool_call(request, context, turn_id)
         "events" -> history_api.record(request, context, turn_id)
+        "steering" -> history_api.steering(request, context, turn_id)
         "history" -> history_api.read(request, context, turn_id)
         "context" -> history_api.prepare(request, context, turn_id)
         "list-results" -> history_api.list_results(request, context, turn_id)

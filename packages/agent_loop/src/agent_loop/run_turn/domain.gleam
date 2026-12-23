@@ -50,13 +50,14 @@ pub type Control {
 pub type Ports {
   Ports(
     complete: fn(ModelRequest) -> Result(Completion, ports.PortError),
-    /// Stores the whole list or nothing. The number is that of the entries
-    /// before it; the adapter builds its idempotency key from it.
-    record: fn(Int, List(Entry)) -> Result(Nil, ports.PortError),
+    /// Append ordinary entries and then corrections in one write. Only this
+    /// write acknowledges the sequences returned by `steering`.
+    record: fn(Int, List(Entry), List(#(Int, String))) ->
+      Result(Nil, ports.PortError),
     execute: fn(List(ports.ToolCall)) -> List(tools.ToolReport),
     control: fn() -> Control,
-    steering: fn() -> List(String),
-    follow_up: fn() -> List(String),
+    steering: fn() -> Result(List(#(Int, String)), ports.PortError),
+    finish_batches: Bool,
   )
 }
 
@@ -97,7 +98,7 @@ pub const effect_limit_text =
 
 pub const aborted_text = "прервано"
 
-pub const skipped_text = "пропущено: пришло новое сообщение пользователя"
+pub const skipped_text = "Skipped: the user sent a correction."
 
 pub const length_text = "не выполнено: ответ обрезан лимитом вывода"
 

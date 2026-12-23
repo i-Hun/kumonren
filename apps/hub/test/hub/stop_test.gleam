@@ -324,7 +324,7 @@ pub fn the_page_shows_a_stop_test() {
   let page = fn(state) {
     pages.session("csrf", "session", "key", [
       session_api.Priced(
-        sessions.Entry(1, "Compare", Some(sessions.Turn("t-1", state))),
+        sessions.Entry(1, "Compare", Some(sessions.Turn("t-1", state)), None),
         usage.TurnCost(0, 0),
       ),
     ])

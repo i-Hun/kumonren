@@ -176,9 +176,8 @@ pub type TurnResult {
   TurnResult(end: TurnEnd, entries: List(TurnEntry))
 }
 
-/// Start a turn or continue its saved journal. `entries` is the journal of ONE
-/// turn, never of a whole session: `request_limit` counts every assistant
-/// answer in it.
+/// Start or resume ONE turn, not a whole session: `request_limit` counts
+/// every assistant answer in `entries`.
 pub fn run_turn(
   ports: TurnPorts,
   config: TurnConfig,
@@ -200,17 +199,19 @@ pub fn run_turn(
   TurnResult(end:, entries: result.entries)
 }
 
-/// `record` stores the whole list or nothing. Its number is that of the entries
-/// before the list: the adapter builds its idempotency key from it.
+/// `record` appends entries then sequenced user messages atomically. Its
+/// idempotency key is the number of entries already stored, including both.
+/// `finish_batches` delays steering until all calls of the reply are done.
 pub fn turn_ports(
   complete complete: fn(ModelRequest) -> Result(Completion, PortError),
-  record record: fn(Int, List(TurnEntry)) -> Result(Nil, PortError),
+  record record: fn(Int, List(TurnEntry), List(#(Int, String))) ->
+    Result(Nil, PortError),
   execute execute: fn(List(ToolCall)) -> List(ToolReport),
   control control: fn() -> Control,
-  steering steering: fn() -> List(String),
-  follow_up follow_up: fn() -> List(String),
+  steering steering: fn() -> Result(List(#(Int, String)), PortError),
+  finish_batches finish_batches: Bool,
 ) -> TurnPorts {
-  turn.Ports(complete:, record:, execute:, control:, steering:, follow_up:)
+  turn.Ports(complete:, record:, execute:, control:, steering:, finish_batches:)
 }
 
 pub fn turn_config(

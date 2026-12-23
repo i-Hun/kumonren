@@ -2,6 +2,8 @@
 select
   m.sequence,
   m.body as text,
+  m.target_turn_id,
+  m.journal_key is not null as recorded,
   t.turn_id,
   t.state,
   t.stop_requested_at is not null as stop_requested,

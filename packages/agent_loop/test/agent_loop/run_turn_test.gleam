@@ -9,6 +9,7 @@ import agent_loop/run_turn/domain
 import agent_loop/run_turn_support as support
 import agent_loop/tools
 import gleam/dict
+import gleam/erlang/process
 import gleam/list
 import gleam/string
 
@@ -72,15 +73,7 @@ pub fn a_context_over_the_limit_is_an_end_of_its_own_test() {
 }
 
 pub fn steering_between_batches_skips_the_rest_test() {
-  let counter = support.cell(0)
-  let steering = fn() {
-    let seen = counter.get()
-    counter.set(seen + 1)
-    case seen {
-      1 -> ["new"]
-      _ -> []
-    }
-  }
+  let inbox = process.new_subject()
   let first = support.read_call("r1")
   let written = support.write_call("w1")
   let second = support.read_call("r2")
@@ -95,7 +88,11 @@ pub fn steering_between_batches_skips_the_rest_test() {
           ),
           #(2, Ok(support.stop("done"))),
         ]),
-        steering: steering,
+        reports: fn(_) {
+          process.send(inbox, #(2, "new"))
+          [tools.Returned("r1", "read")]
+        },
+        steering: fn() { Ok(support.drain(inbox)) },
       ),
     )
   let assert domain.RunResult(
@@ -107,8 +104,14 @@ pub fn steering_between_batches_skips_the_rest_test() {
   assert support.contents_for(entries, "r2") == [domain.skipped_text]
   assert !support.has_dispatched(entries, "w1")
   assert list.length(support.results(entries)) == 3
-  assert support.requested(logs) |> list.map(fn(request) { request.number })
-    == [1, 2]
+  let skipped = [
+    support.result("w1", domain.skipped_text),
+    support.result("r2", domain.skipped_text),
+  ]
+  assert list.contains(logs, support.Recorded(5, skipped, [#(2, "new")]))
+  let assert [_, next] = support.requested(logs)
+  assert next.number == 2
+  assert list.last(next.messages) == Ok(ports.User("new"))
 }
 
 pub fn duplicate_ids_are_renamed_before_the_journal_test() {
@@ -226,30 +229,22 @@ pub fn aborted_report_does_not_fail_the_turn_test() {
   assert list.length(support.requested(logs)) == 2
 }
 
-pub fn follow_up_opens_the_next_request_test() {
+pub fn steering_after_a_saved_answer_continues_the_turn_test() {
   let saved = list.append(support.start("go"), [support.assistant("done", [])])
-  let counter = support.cell(0)
-  let follow_up = fn() {
-    let seen = counter.get()
-    counter.set(seen + 1)
-    case seen {
-      0 -> ["more"]
-      _ -> []
-    }
-  }
+  let inbox = process.new_subject()
+  process.send(inbox, #(2, "more"))
   let #(result, logs) =
     support.run(
       support.Script(
         ..support.base(saved),
         replies: replies([#(2, Ok(support.stop("done2")))]),
-        follow_up: follow_up,
+        steering: fn() { Ok(support.drain(inbox)) },
       ),
     )
   let assert domain.RunResult(
     outcome: domain.Finished("done2"),
     entries: entries,
   ) = result
-  assert support.contents_for(entries, "r1") == []
   assert entries
     == list.append(saved, [
       domain.Said(ports.User("more")),
@@ -260,21 +255,14 @@ pub fn follow_up_opens_the_next_request_test() {
 }
 
 pub fn steering_before_the_first_request_is_recorded_test() {
-  let seen = support.cell(False)
-  let once = fn() {
-    let already = seen.get()
-    seen.set(True)
-    case already {
-      False -> ["hello"]
-      True -> []
-    }
-  }
+  let inbox = process.new_subject()
+  process.send(inbox, #(2, "hello"))
   let #(result, logs) =
     support.run(
       support.Script(
         ..support.base(support.start("go")),
         replies: replies([#(1, Ok(support.stop("done")))]),
-        steering: once,
+        steering: fn() { Ok(support.drain(inbox)) },
       ),
     )
   let assert domain.RunResult(
@@ -286,7 +274,8 @@ pub fn steering_before_the_first_request_is_recorded_test() {
       domain.Said(ports.User("hello")),
       support.assistant("done", []),
     ])
-  assert list.length(support.requested(logs)) == 1
+  let assert [request] = support.requested(logs)
+  assert list.last(request.messages) == Ok(ports.User("hello"))
 }
 
 pub fn request_limit_keeps_the_last_results_test() {

@@ -109,17 +109,19 @@ pub fn plan_session(
   events: List(Recorded),
   limits: Limits,
   summary: Option(String),
-  exchanges: List(#(Int, String, String)),
+  exchanges: List(#(Int, List(String), String)),
 ) -> Plan {
   let limit = limits.input_tokens
   let copy = working_copy.project(events, limits.result_bytes)
   let pairs =
     list.flat_map(exchanges, fn(exchange) {
-      let #(sequence, question, answer) = exchange
-      [
-        Line(sequence, User(question)),
-        Line(sequence, ModelReply(answer, "", [])),
-      ]
+      let #(sequence, questions, answer) = exchange
+      // One cut covers the opening, every correction and the checked answer.
+      list.fold_right(
+        questions,
+        [Line(sequence, ModelReply(answer, "", []))],
+        fn(lines, text) { [Line(sequence, User(text)), ..lines] },
+      )
     })
   let past = case summary {
     None -> pairs

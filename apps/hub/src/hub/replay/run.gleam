@@ -258,11 +258,13 @@ pub fn verify(
   let ports =
     agent_loop.turn_ports(
       complete: ask(tape, config, _),
-      record: fn(position, entries) { record(tape, position, entries) },
+      record: fn(position, entries, _corrections) {
+        record(tape, position, entries)
+      },
       execute: execute(tape, _, stopping),
       control: fn() { control(tape, stopping) },
-      steering: fn() { [] },
-      follow_up: fn() { [] },
+      steering: fn() { Ok([]) },
+      finish_batches: False,
     )
   let actual = agent_loop.run_turn(ports, config, initial)
   use cursor <- result.try(process.receive_forever(tape))

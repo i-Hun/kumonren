@@ -90,7 +90,14 @@ pub fn session(
 fn entry(priced: Priced) -> Element(Nil) {
   let cost = priced.cost
   let body = case priced.entry.turn {
-    None -> [h.p([], [h.text("Queued — waiting for the previous turn.")])]
+    None -> {
+      let status = case priced.entry.correction_read {
+        None -> "Queued — waiting for the previous turn."
+        Some(False) -> "Pending correction — reload to check progress."
+        Some(True) -> "Correction read."
+      }
+      [h.p([], [h.text(status)])]
+    }
     Some(turn) ->
       case turn.state {
         sessions.Running -> [

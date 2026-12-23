@@ -69,6 +69,7 @@ fn complete(
   {
     Ok(sessions.Completed) -> finished("done", False)
     Ok(sessions.CompletedBefore) -> finished("done", True)
+    Ok(sessions.SteeringPending) -> reply.problem("steering_pending", 409)
     Error(refusal) -> reply.refuse(refusal)
   }
 }

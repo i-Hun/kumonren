@@ -1,5 +1,6 @@
 import gleam/http
 import gleam/http/response
+import gleam/json
 import gleam/option
 import gleam/string
 import hub/router
@@ -128,11 +129,32 @@ pub fn comparison_test() {
   assert response.get_header(posted, "location") == Ok(path)
   assert follow_up(next, follow).status == 303
   assert follow_up(next, "Different").status == 409
-  let queued = simulate.read_body(get(path, user))
-  assert string.contains(queued, "Queued")
-  assert string.contains(queued, follow)
+  let pending = simulate.read_body(get(path, user))
+  assert string.contains(pending, "Pending correction")
+  assert string.contains(pending, follow)
   let assert Ok([_, waiting]) = sessions.read_session(ctx.turns, session_id: id)
   assert waiting.turn == option.None
+  let token = support.text_of(claimed, "token")
+  let event =
+    json.object([
+      #("kind", json.string("user")),
+      #("sequence", json.int(waiting.sequence)),
+      #("text", json.string(follow)),
+    ])
+  let assert #(200, _) =
+    support.call(
+      ctx,
+      support.Turn(turn.turn_id, token, ""),
+      token,
+      "events",
+      "edit",
+      [
+        #("events", json.preprocessed_array([event])),
+      ],
+    )
+  let read = simulate.read_body(get(path, user))
+  assert string.contains(read, "Correction read")
+  assert !string.contains(read, "Pending correction")
   let answer =
     "{\"aggregates\":[],\"deltas\":[{\"store\":\"<script>bad</script>\",\"field\":\"sessions\",\"kind\":\"added\",\"citations\":[{\"report\":\"A\",\"pointer\":\"/rows/0/sessions\",\"value\":1}]}]}"
   let assert Ok(grant) =
@@ -151,9 +173,10 @@ pub fn comparison_test() {
       "<draft>",
     )
   assert follow_up(next, follow).status == 303
-  let assert Ok([_, opened]) = sessions.read_session(ctx.turns, session_id: id)
-  let assert option.Some(sessions.Turn(state: sessions.Running, ..)) =
-    opened.turn
+  let assert Ok([_, delivered]) =
+    sessions.read_session(ctx.turns, session_id: id)
+  assert delivered.turn == option.None
+    && delivered.correction_read == option.Some(True)
   let page = get(path, user)
   let assert Ok(csp) = response.get_header(page, "content-security-policy")
   assert csp
@@ -162,7 +185,8 @@ pub fn comparison_test() {
   let html = simulate.read_body(page)
   assert hidden(html, "id") == id
   assert hidden(html, "key") != next
-  assert string.contains(html, "Running")
+  assert !string.contains(html, "Running")
+  assert string.contains(html, "Correction read")
   assert !string.contains(html, "Queued")
   assert string.contains(html, "&lt;script&gt;bad")
   assert string.contains(html, " · sessions: added")

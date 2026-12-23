@@ -11,6 +11,20 @@ import history/ports.{type StoreError}
 import history/read_history/sql
 import history/store
 import pog
+import storage
+
+pub fn reply_count(
+  tx: pog.Connection,
+  turn_id: String,
+) -> Result(Int, storage.Failure) {
+  use rows <- result.try(
+    sql.count_replies(tx, turn_id) |> result.map_error(storage.failure),
+  )
+  case rows.rows {
+    [row] -> Ok(row.replies)
+    _ -> Error(storage.Defect("expected a single reply count"))
+  }
+}
 
 pub fn read(
   db: pog.Connection,

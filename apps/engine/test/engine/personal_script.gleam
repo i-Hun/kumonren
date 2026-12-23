@@ -47,7 +47,7 @@ pub fn hub(
         }
         kept.send(call)
       }
-      "history" | "context" -> kept.send(call)
+      "history" | "context" | "steering" -> kept.send(call)
       "renew" -> renew()
       "model-calls" -> {
         process.send(seen, call.key)
@@ -76,6 +76,7 @@ pub fn run_within(
     claimed,
     model_pause_ms: 0,
     stop_limit_ms:,
+    finish_batches: False,
   )
 }
 

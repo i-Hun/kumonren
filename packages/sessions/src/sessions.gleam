@@ -18,6 +18,7 @@ import sessions/read_session/handler as read_handler
 import sessions/read_session/postgres as read_postgres
 import sessions/renew_claim/handler as renew
 import sessions/renew_claim/postgres as renewal
+import sessions/steering
 import sessions/stop_turn/handler as stop_handler
 import storage
 
@@ -51,6 +52,7 @@ pub type Claim {
 pub type Completed {
   Completed
   CompletedBefore
+  SteeringPending
 }
 
 pub type Failed {
@@ -70,7 +72,6 @@ pub type StopConfirmed {
 
 pub type State {
   Running
-  /// A person asked to stop, and an engine may still work on it.
   Stopping
   Stopped
   Done(answer: String, private_draft: String)
@@ -82,7 +83,12 @@ pub type Turn {
 }
 
 pub type Entry {
-  Entry(sequence: Int, text: String, turn: Option(Turn))
+  Entry(
+    sequence: Int,
+    text: String,
+    turn: Option(Turn),
+    correction_read: Option(Bool),
+  )
 }
 
 pub type Refusal {
@@ -107,7 +113,6 @@ pub type Refusal {
   /// Another engine has the turn, or the lease of this claim ran out.
   ClaimLost
   TurnFinished
-  /// A person stopped the turn: it is stopping or stopped.
   TurnStopped
   StopNotRequested
   ClaimFinished
@@ -193,8 +198,13 @@ pub fn renew_claim(
 }
 
 /// Lock a live claim in this transaction without extending its lease.
-pub fn lock_claim(tx: pog.Connection, id: String, number: Int) {
-  renewal.check(tx, id, number) |> claim_result
+pub fn lock_claim(
+  tx: pog.Connection,
+  id: String,
+  number: Int,
+) -> Result(steering.Inbox, Refusal) {
+  use _ <- result.map(renewal.check(tx, id, number) |> claim_result)
+  steering.locked(tx, id)
 }
 
 fn claim_result(res: Result(Nil, renew.Refusal)) -> Result(Nil, Refusal) {
@@ -217,9 +227,15 @@ pub fn hold_claim(
   turn_id turn_id: String,
   claim_number claim_number: Int,
   lease_seconds lease_seconds: Int,
-) -> Result(Nil, Refusal) {
-  adapters.turns_within(tx)
-  |> renew_claim(turn_id:, claim_number:, lease_seconds:)
+) -> Result(steering.Inbox, Refusal) {
+  let store = adapters.turns_within(tx)
+  use _ <- result.map(renew_claim(
+    store,
+    turn_id:,
+    claim_number:,
+    lease_seconds:,
+  ))
+  steering.locked(tx, turn_id)
 }
 
 pub fn complete_turn(
@@ -234,6 +250,7 @@ pub fn complete_turn(
   case complete_handler.handle(store, command) {
     Ok(domain.Completed) -> Ok(Completed)
     Ok(domain.CompletedBefore) -> Ok(CompletedBefore)
+    Ok(domain.SteeringPending) -> Ok(SteeringPending)
     Error(complete_handler.Rejected(invalid)) -> Error(rejected(invalid))
     Error(complete_handler.NotClaimed) -> Error(NotClaimed)
     Error(complete_handler.ClaimLost) -> Error(ClaimLost)
@@ -367,8 +384,8 @@ fn read_refusal(reason: read_handler.Refusal) -> Refusal {
 
 fn to_entry(entry: domain.Entry) -> Entry {
   let turn =
-    option.map(entry.turn, fn(t) { Turn(t.turn_id, to_state(t.state)) })
-  Entry(entry.sequence, entry.text, turn)
+    option.map(entry.turn, fn(turn) { Turn(turn.turn_id, to_state(turn.state)) })
+  Entry(entry.sequence, entry.text, turn, entry.correction_read)
 }
 
 fn to_state(state: domain.State) -> State {
@@ -397,3 +414,6 @@ fn rejected(invalid: domain.Invalid) -> Refusal {
     domain.TextTooLong(limit:) -> TextTooLong(limit)
   }
 }
+
+pub type Inbox =
+  steering.Inbox

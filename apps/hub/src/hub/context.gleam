@@ -126,8 +126,7 @@ pub fn set_budget(
   )
 }
 
-/// Commit receipt and scheduling together. A busy session keeps the message
-/// without a turn until its predecessor ends.
+/// Commit receipt and scheduling together. A correction already has a target.
 fn accept_and_open(
   db: pog.Connection,
   session_id: String,

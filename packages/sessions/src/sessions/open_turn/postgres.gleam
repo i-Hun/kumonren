@@ -36,7 +36,11 @@ pub fn within(
       )
       case message.rows {
         [] -> Error(StoreRefused(domain.UnknownMessage))
-        [_] -> open_turn(tx, turn_id, session_id, sequence)
+        [row] ->
+          case row.target_turn_id {
+            Some(target) -> Ok(domain.AlreadyOpen(target))
+            None -> open_turn(tx, turn_id, session_id, sequence)
+          }
         _ -> Error(store.defect("expected at most one message row"))
       }
     }

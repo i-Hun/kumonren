@@ -128,6 +128,7 @@ pub fn two_reports_are_compared_without_a_sandbox_test() {
         hub_client.Turn(..claimed, reports: ["a", "b"], sandbox:),
         model_pause_ms: 0,
         stop_limit_ms: 0,
+        finish_batches: False,
       )
     assert received(connected) == []
     assert received(seen) == ["model-1", "fail"]
@@ -144,7 +145,7 @@ pub fn two_reports_are_compared_without_a_sandbox_test() {
 pub fn without_reports_and_a_sandbox_nothing_is_asked_test() {
   let seen = process.new_subject()
   let send = hub(seen, model: fn(_) { says("text") }, renew: always_renewed)
-  assert turn.run(send, hub_client.Turn(..claimed, sandbox: None), 0)
+  assert fake_hub.run(send, hub_client.Turn(..claimed, sandbox: None))
     == turn.Failed("no_reports")
   assert received(seen) == ["fail"]
 }
@@ -191,6 +192,7 @@ pub fn the_model_cannot_name_another_sandbox_test() {
       claimed,
       model_pause_ms: 0,
       stop_limit_ms: 0,
+      finish_batches: False,
     )
   assert end == turn.Answered
   let sandbox = "http://launcher/v1/sandboxes/local"

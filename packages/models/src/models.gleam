@@ -12,6 +12,7 @@ import models/find_answer/postgres as find_answer_postgres
 import models/ports
 import models/save_answer/postgres as save_answer_postgres
 import pog
+import storage
 import usage
 
 pub type Route =
@@ -178,6 +179,13 @@ pub fn route(
 
 pub fn meter(store: usage.Store) -> Meter {
   usage_adapter.meter(store)
+}
+
+pub fn has_answer(
+  tx: pog.Connection,
+  request_id: String,
+) -> Result(Bool, storage.Failure) {
+  find_answer_postgres.has_answer(tx, request_id)
 }
 
 pub fn postgres(db: pog.Connection) -> Answers {
