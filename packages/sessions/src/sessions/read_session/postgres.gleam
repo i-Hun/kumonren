@@ -9,12 +9,34 @@ import sessions/domain
 import sessions/ports.{type StoreError, StoreRefused}
 import sessions/read_session/rows
 import sessions/read_session/sql
+import sessions/sql as turn_sql
 import sessions/store
 
 pub fn adapter(
   db: pog.Connection,
 ) -> fn(domain.Read) -> Result(List(domain.Entry), StoreError) {
   read(db, _)
+}
+
+/// A single snapshot, without locking or changing the turn.
+pub fn turn(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(domain.State, StoreError) {
+  use returned <- result.try(store.query(turn_sql.read_turn(db, turn_id)))
+  case returned.rows {
+    [] -> Error(StoreRefused(domain.UnknownTurn))
+    [row] ->
+      domain.state(
+        row.state,
+        row.stop_requested,
+        row.failure_code,
+        row.answer,
+        row.private_draft,
+      )
+      |> result.map_error(store.defect)
+    _ -> Error(store.defect("expected at most one turn"))
+  }
 }
 
 /// One query, so the messages and their turns come from one snapshot.

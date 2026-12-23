@@ -1,15 +1,33 @@
 //// Random histories for the property tests, and a store in memory.
 
+import envoy
+import gleam/erlang/process
 import gleam/int
 import gleam/list
 import gleam/option.{None}
 import gleam/string
+import history
 import history/domain.{
   type Event, type Recorded, Compacted, ModelReply, Recorded, ResultRemoved,
   ResultRetold, ResultShortened, Said, Summarized, ToolCall, ToolResult, User,
 }
 import history/ports.{type HistoryStore, HistoryStore}
+import pog
 import qcheck.{type Generator}
+import storage
+
+pub fn with_store(run: fn(history.HistoryStore, pog.Connection) -> Nil) -> Nil {
+  let assert Ok(url) = envoy.get("DATABASE_URL")
+  let assert Ok(config) = storage.pool(process.new_name("test_pool"), url, 10)
+  let assert Ok(started) = pog.start(config)
+  run(history.postgres(started.data), started.data)
+  // Without this every test keeps its connections until the module ends.
+  process.send_exit(started.pid)
+}
+
+pub fn fresh_turn() -> String {
+  "turn-" <> int.to_string(int.random(1_000_000_000))
+}
 
 /// A store that holds these events and takes no new one.
 pub fn holding(events: List(Recorded)) -> HistoryStore {

@@ -11,6 +11,7 @@ pub type Command {
 pub type Refusal {
   Rejected(domain.Invalid)
   UnknownSession
+  UnknownTurn
   TryAgain
   StoreDefect(detail: String)
 }
@@ -25,11 +26,20 @@ pub fn handle(
   store.read(request) |> result.map_error(store_refusal)
 }
 
+pub fn turn(
+  read: fn(String) -> Result(domain.State, StoreError),
+  turn_id: String,
+) -> Result(domain.State, Refusal) {
+  use id <- result.try(domain.read_turn(turn_id) |> result.map_error(Rejected))
+  read(id) |> result.map_error(store_refusal)
+}
+
 fn store_refusal(error: StoreError) -> Refusal {
   case error {
     ports.StoreUnavailable -> TryAgain
     ports.StoreDefect(detail:) -> StoreDefect(detail)
     ports.StoreRefused(domain.UnknownSession) -> UnknownSession
+    ports.StoreRefused(domain.UnknownTurn) -> UnknownTurn
     ports.StoreRefused(_) -> StoreDefect("unexpected refusal")
   }
 }

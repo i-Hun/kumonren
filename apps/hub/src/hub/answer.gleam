@@ -37,7 +37,7 @@ pub fn normalize(answer: String) -> Result(String, Nil) {
   |> result.map(json.to_string)
 }
 
-fn tree_decoder() -> decode.Decoder(json.Json) {
+pub fn tree_decoder() -> decode.Decoder(json.Json) {
   use <- decode.recursive
   decode.one_of(decode.string |> decode.map(json.string), [
     decode.int |> decode.map(json.int),

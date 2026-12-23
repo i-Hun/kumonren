@@ -2,14 +2,15 @@
 
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json.{type Json}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import history/domain.{
-  type Event, type ToolCall, CallHeld, CallStarted, Compacted, ModelReply,
-  ResultRemoved, ResultRetold, ResultShortened, Said, Summarized, System,
-  ToolCall, ToolResult, User,
+  type Event, type Member, type ToolCall, CallHeld, CallStarted, Compacted,
+  Member, ModelReply, ResultRemoved, ResultRetold, ResultShortened, Said,
+  Summarized, System, ToolCall, ToolResult, User,
 }
 
-pub fn encode(event: Event) -> #(String, String) {
+pub fn encode(event: Event, member: Option(Member)) -> #(String, String) {
   let #(kind, fields) = case event {
     Said(System(text)) -> #("system", [#("text", json.string(text))])
     Said(User(text)) -> #("user", [#("text", json.string(text))])
@@ -44,7 +45,35 @@ pub fn encode(event: Event) -> #(String, String) {
     ])
     CallHeld(call_id:) -> #("call_held", [#("call_id", json.string(call_id))])
   }
+  let fields = case member {
+    None -> fields
+    Some(member) -> [#("batch", member_json(member)), ..fields]
+  }
   #(kind, json.to_string(json.object(fields)))
+}
+
+fn member_json(member: Member) -> Json {
+  let fields = [
+    #("key", json.string(member.key)),
+    #("position", json.int(member.position)),
+    #("size", json.int(member.size)),
+  ]
+  case member.replay {
+    None -> json.object(fields)
+    Some(replay) -> json.object([#("replay", json.string(replay)), ..fields])
+  }
+}
+
+fn member() -> Decoder(Member) {
+  use key <- decode.field("key", decode.string)
+  use position <- decode.field("position", decode.int)
+  use size <- decode.field("size", decode.int)
+  use replay <- decode.optional_field(
+    "replay",
+    None,
+    decode.map(decode.string, Some),
+  )
+  decode.success(Member(key:, position:, size:, replay:))
 }
 
 fn checkpoint(
@@ -64,17 +93,38 @@ fn tool_call_json(call: ToolCall) -> Json {
 
 /// An error means a defect: only `encode` writes these rows.
 pub fn decode(kind: String, body: String) -> Result(Event, Nil) {
-  use decoder <- result.try(case kind {
+  use decoder <- result.try(event_decoder(kind, False))
+  json.parse(body, decoder) |> result.replace_error(Nil)
+}
+
+pub fn stored(
+  kind: String,
+  body: String,
+  replay: Bool,
+) -> Result(#(Event, Option(Member)), Nil) {
+  use event <- result.try(event_decoder(kind, replay))
+  let decoder = {
+    use batch <- decode.optional_field(
+      "batch",
+      None,
+      decode.map(member(), Some),
+    )
+    decode.map(event, fn(event) { #(event, batch) })
+  }
+  json.parse(body, decoder) |> result.replace_error(Nil)
+}
+
+fn event_decoder(kind: String, replay: Bool) -> Result(Decoder(Event), Nil) {
+  case kind {
     "system" -> Ok(text() |> decode.map(fn(text) { Said(System(text)) }))
     "user" -> Ok(text() |> decode.map(fn(text) { Said(User(text)) }))
-    "model_reply" -> Ok(reply())
+    "model_reply" -> Ok(reply(replay))
     "tool_result" -> Ok(tool_result())
     "checkpoint" -> Ok(change())
     "call_started" -> Ok(call_id() |> decode.map(CallStarted))
     "call_held" -> Ok(call_id() |> decode.map(CallHeld))
     _ -> Error(Nil)
-  })
-  json.parse(body, decoder) |> result.replace_error(Nil)
+  }
 }
 
 fn text() -> Decoder(String) {
@@ -85,7 +135,7 @@ fn call_id() -> Decoder(String) {
   decode.at(["call_id"], decode.string)
 }
 
-fn reply() -> Decoder(Event) {
+fn reply(replay: Bool) -> Decoder(Event) {
   let call = {
     use id <- decode.field("id", decode.string)
     use name <- decode.field("name", decode.string)
@@ -93,8 +143,12 @@ fn reply() -> Decoder(Event) {
     decode.success(ToolCall(id:, name:, arguments:))
   }
   use text <- decode.field("text", decode.string)
-  // Rows written before the reasoning was kept have none.
-  use reasoning <- decode.optional_field("reasoning", "", decode.string)
+  // Old rows without reasoning can still be read, but not replayed.
+  let reasoning = case replay {
+    True -> decode.at(["reasoning"], decode.string)
+    False -> decode.optionally_at(["reasoning"], "", decode.string)
+  }
+  use reasoning <- decode.then(reasoning)
   use tool_calls <- decode.field("tool_calls", decode.list(call))
   decode.success(Said(ModelReply(text:, reasoning:, tool_calls:)))
 }

@@ -87,10 +87,11 @@ fn answer(serve, state: State, call: Call) -> #(Reply, State) {
     "events", Ok(answer) -> #(answer, state)
     "events", Error(Nil) -> {
       let answer = Ok(#(200, "{\"state\":\"recorded\"}"))
-      let events =
-        call.body
-        |> string.drop_start(string.length("{\"events\":["))
-        |> string.drop_end(2)
+      let body = string.drop_start(call.body, string.length("{\"events\":["))
+      let events = case string.split_once(body, "],\"replay\":") {
+        Ok(#(events, _)) -> events
+        Error(Nil) -> string.drop_end(body, 2)
+      }
       #(
         answer,
         State(

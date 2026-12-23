@@ -39,6 +39,8 @@ named="http://kumoren-hub.kumoren.svc.cluster.local:4000/healthz"
 cluster="https://$(kube get service kubernetes --namespace default -o 'jsonpath={.spec.clusterIP}')/version"
 node="https://$(kube get nodes -o 'jsonpath={.items[0].status.addresses[?(@.type=="InternalIP")].address}'):10250/healthz"
 FORBIDDEN="$hub $named $cluster $node http://169.254.169.254/ https://1.1.1.1/ https://example.com/"
+# The two in /dev are memory of the pod, not files of the node.
+WRITABLE="/dev/mqueue /dev/shm /sandbox /tmp"
 
 # A closed way proves nothing if nobody can go it. So a pod like a sandbox, but
 # without its label, must reach the addresses inside the cluster first.
@@ -79,6 +81,11 @@ crash() {
   kube exec "sandbox-$1" -- bash -c 'kill -TERM 1' >/dev/null 2>&1 || true
   kube wait --for=jsonpath='{.status.phase}'=Succeeded "pod/sandbox-$1" --timeout 30s >/dev/null
 }
+holders() {
+  kube get pods -o json | jq -r --arg claim "sandbox-$1" '.items[]
+    | select(any(.spec.volumes[]?; .persistentVolumeClaim.claimName == $claim))
+    | .metadata.labels["kumoren.dev/sandbox"]'
+}
 may() { # WANTED VERB RESOURCE [OPTION...]: the rights of the launcher
   local wanted="$1" answer
   shift
@@ -87,6 +94,7 @@ may() { # WANTED VERB RESOURCE [OPTION...]: the rights of the launcher
   expect "may the launcher $*" "$wanted" "${answer%% *}"
 }
 extra() {
+  expect "the root is mounted read-only" ro "$(out "awk '\$2 == \"/\" {split(\$4, o, \",\"); print o[1]}' /proc/mounts")"
   refused "no token of Kubernetes" 'test -e /var/run/secrets/kubernetes.io/serviceaccount'
   may yes create pods
   may no get secrets
@@ -97,10 +105,28 @@ extra() {
 (
   leave() { :; }
   . ../sandbox-smoke.sh
+  # A removal that meets a start may delete the claim under a new pod.
+  expect "a file" yes "$(out 'echo lost > ~/file && echo yes')"
+  kube delete pvc "sandbox-$one" --wait=false >/dev/null
+  expect "a disk that goes away under its pod" '{"state":"broken"} 200' "$(api GET "$one")"
+  expect "start with a new disk" ' 204' "$(api PUT "$one")"
+  expect "the new disk is empty" '' "$(out 'cat ~/file 2>/dev/null')"
   expect "remove the disk" ' 204' "$(api DELETE "$one")"
   claim() { kube get pvc "sandbox-$one" --ignore-not-found -o name; }
   for _ in {1..30}; do [ -z "$(claim)" ] && break; sleep 1; done
   expect "no claim is left" '' "$(claim)"
+  # What a launcher leaves that dies in the middle of a first start.
+  kube create -f - >/dev/null <<END
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sandbox-$one
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 2Gi}}
+END
+  expect "a disk without a pod" '{"state":"stopped"} 200' "$(api GET "$one")"
+  expect "start with the disk that is there" ' 204' "$(api PUT "$one")"
 )
 
 provider_admin() {

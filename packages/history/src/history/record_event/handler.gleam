@@ -1,8 +1,10 @@
 //// Slice: add one event, or a list of them, to the history of a turn, exactly
 //// once.
 
+import gleam/bool
 import gleam/int
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import history/domain
 import history/ports.{type HistoryStore, type Receipt}
@@ -44,11 +46,26 @@ pub fn handle_all(
   turn_id: String,
   request_key: String,
   events: List(domain.Event),
+  replay: Option(String),
 ) -> Result(List(Receipt), Refusal) {
+  use <- bool.guard(
+    replay != None && events == [],
+    Error(Rejected(domain.InvalidNumber)),
+  )
+  let first =
+    option.map(replay, fn(input) {
+      domain.Member(request_key, 1, list.length(events), Some(input))
+    })
   use entries <- result.try(
     list.index_map(events, fn(event, index) {
       let request_key = event_key(request_key, index)
-      domain.entry(turn_id:, request_key:, event:)
+      let member = case first {
+        None -> None
+        Some(_) if index == 0 -> first
+        Some(member) ->
+          Some(domain.Member(..member, position: index + 1, replay: None))
+      }
+      domain.marked_entry(turn_id:, request_key:, event:, member:)
     })
     |> result.all
     |> result.map_error(Rejected),

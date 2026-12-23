@@ -241,13 +241,13 @@ pub fn exclusive_tool(
 }
 
 /// Each call in its own process; `stop` kills the unfinished ones.
-pub fn execute_in_processes(
-  run_one: fn(ToolCall) -> ToolReport,
-  stop: fn() -> Bool,
-  poll_ms: Int,
-) -> fn(List(ToolCall)) -> List(ToolReport) {
-  processes.execute(run_one, stop, poll_ms)
-}
+pub const execute_in_processes = processes.execute
+
+pub const exclusive = tools.Exclusive
+
+pub const finish_reason = wire.finish_reason
+
+pub const report_outcome = wire.report_outcome
 
 pub fn completion(
   text: String,

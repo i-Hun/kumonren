@@ -45,8 +45,15 @@ pub fn append(tx: pog.Connection, entry: Entry) -> Result(Receipt, StoreError) {
     store.query(sql.find_by_key(tx, turn_id, request_key)),
   )
   use same_key <- result.try(case found.rows {
-    [row, ..] ->
-      store.recorded(row.sequence, row.kind, row.body) |> result.map(Some)
+    [row, ..] -> {
+      let expected = domain.member(entry)
+      case codec.stored(row.kind, row.body, expected != None) {
+        Ok(#(event, actual)) if actual == expected ->
+          Ok(Some(domain.Recorded(row.sequence, event)))
+        Ok(_) -> Error(ports.StoreRefused(domain.RequestKeyReused))
+        Error(_) -> Error(ports.StoreDefect("cannot read stored event"))
+      }
+    }
     [] -> Ok(None)
   })
   use known <- result.try(known(tx, entry))
@@ -55,7 +62,8 @@ pub fn append(tx: pog.Connection, entry: Entry) -> Result(Receipt, StoreError) {
     domain.Refuse(refusal) -> Error(ports.StoreRefused(refusal))
     domain.Write -> {
       let sequence = last_sequence + 1
-      let #(kind, body) = codec.encode(domain.event(entry))
+      let #(kind, body) =
+        codec.encode(domain.event(entry), domain.member(entry))
       use _ <- result.try(
         store.query(sql.insert_event(
           tx,

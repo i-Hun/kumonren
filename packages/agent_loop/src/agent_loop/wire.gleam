@@ -2,7 +2,26 @@
 
 import agent_loop/domain
 import agent_loop/ports
+import agent_loop/run_turn/domain as turn
+import agent_loop/tools
 import gleam/json
+
+pub fn finish_reason(finish: turn.Finish) -> String {
+  case finish {
+    turn.Stop -> "stop"
+    turn.ToolUse -> "tool_use"
+    turn.Length -> "length"
+  }
+}
+
+pub fn report_outcome(report: tools.ToolReport) -> String {
+  case report {
+    tools.Returned(..) -> "returned"
+    tools.Errored(..) -> "errored"
+    tools.Aborted(_) -> "aborted"
+    tools.NeedsHuman(_) -> "held"
+  }
+}
 
 pub fn messages_json(messages: List(ports.Message)) -> String {
   json.to_string(json.array(from: messages, of: message_json))

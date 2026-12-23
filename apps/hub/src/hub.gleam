@@ -1,13 +1,18 @@
 //// Composition root of the hub: reads the configuration, wires adapters into
 //// modules and starts the supervision tree.
 
+import argv
 import gleam/erlang/process
+import gleam/int
+import gleam/io
 import gleam/option.{Some}
 import gleam/otp/static_supervisor as supervisor
 import gleam/result
 import gleam/string
 import hub/config.{type Config}
 import hub/context
+import hub/replay
+import hub/replay/run
 import hub/reports
 import hub/router
 import hub/stop_closer
@@ -21,15 +26,45 @@ import wisp/wisp_mist
 const pool_size = 10
 
 pub fn main() -> Nil {
+  let outcome = case argv.load().arguments {
+    [] -> serve()
+    ["replay", turn_id] -> offline(turn_id)
+    _ -> Error("usage: gleam run -- replay TURN_ID")
+  }
+  case outcome {
+    Ok(Nil) -> Nil
+    Error(reason) -> panic as reason
+  }
+}
+
+fn offline(turn_id: String) -> Result(Nil, String) {
+  use url <- result.try(config.replay_database())
+  let name = process.new_name("replay_database")
+  use pool <- result.try(
+    storage.pool(name, url, 1) |> result.replace_error("invalid DATABASE_URL"),
+  )
+  use started <- result.try(
+    pog.start(pool) |> result.replace_error("database unavailable"),
+  )
+  use outcome <- result.map(replay.saved(started.data, turn_id))
+  case outcome {
+    run.Finished -> io.println("Replay matched: finished")
+    run.Interrupted(position) ->
+      io.println(
+        "Replay matched: interrupted after event " <> int.to_string(position),
+      )
+  }
+}
+
+fn serve() -> Result(Nil, String) {
   wisp.configure_logger()
   let started = case config.load() {
     Error(error) -> Error(config.describe(error))
     Ok(config) -> start(config)
   }
   case started {
-    Ok(Nil) -> process.sleep_forever()
-    // The one allowed panic: the process must stop with an error status.
-    Error(reason) -> panic as { "hub did not start: " <> reason }
+    Ok(Nil) -> Ok(process.sleep_forever())
+    Error(reason) -> Error("hub did not start: " <> reason)
   }
 }
 
