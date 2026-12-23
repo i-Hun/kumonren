@@ -81,7 +81,7 @@ A large tool result is shortened in the working copy; the model reads it back in
 
 | | `free` | `guided` |
 |---|---|---|
-| Personal prompt | short, leaves the approach to the model | adds rules for tools, work and answer |
+| Personal prompt | short | adds working rules |
 | Sandbox tools | `bash` | all five |
 | Result tools | `list_results`, `read_result`, `edit_result` | `read_result` |
 | Results shortened above | input/4 | input/8 |
