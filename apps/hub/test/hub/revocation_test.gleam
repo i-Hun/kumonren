@@ -7,7 +7,9 @@ import gleam/option.{None}
 import gleam/string
 import hub/context.{type Context, Context}
 import hub/support
+import hub/turn_access
 import hub/turn_events/stream
+import identity
 import people
 import rights
 import sessions
@@ -87,4 +89,13 @@ pub fn an_open_stream_waits_while_a_right_is_unknown_test() {
   use ctx, _, turn <- with_correction
   assert next(silent(ctx), turn) == stream.Retry
   assert next(owned_by(ctx, Error(rights.TryAgain)), turn) == stream.Retry
+}
+
+pub fn a_refused_request_is_not_sent_again_for_a_person_who_left_test() {
+  use ctx, _, turn <- with_correction
+  let assert Ok(grant) =
+    identity.verify_turn_token(ctx.turn_key, ctx.clock, turn.token, turn.id)
+  assert turn_access.still_holds(ctx, grant)
+  assert !turn_access.still_holds(disabled(ctx), grant)
+  assert !turn_access.still_holds(silent(ctx), grant)
 }
