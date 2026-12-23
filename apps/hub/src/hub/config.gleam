@@ -11,6 +11,7 @@ import gleam/result
 import gleam/string
 import hub/company
 import hub/gateway
+import hub/model_profile.{type ModelProfile}
 import hub/reports
 import identity
 import models
@@ -37,6 +38,8 @@ pub type Config {
     claim_seconds: Int,
     /// The one allowed model and its price.
     model: String,
+    /// How much the personal agent guides that model.
+    model_profile: ModelProfile,
     route: models.Route,
     /// What a model request may hold: the context of the model without the
     /// room for its answer. A byte counts as a token.
@@ -158,6 +161,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     |> result.replace_error(Invalid("KUMOREN_SEND_URL")),
   )
   use model <- result.try(required(get, "KUMOREN_MODEL"))
+  use model_profile <- result.try(profile(get))
   use route <- result.try(route(get, model))
   use input_tokens <- result.try(input_tokens(get))
   use timeout_seconds <- result.try(model_timeout_seconds(get))
@@ -174,7 +178,15 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     get,
     "KUMOREN_TURN_REQUEST_LIMIT",
   ))
-  use report_files <- result.try(report_files(get))
+  use report_files <- result.try(
+    reports.pair(get, "KUMOREN_REPORT_A", "KUMOREN_REPORT_B")
+    |> result.map_error(fn(problem) {
+      case problem {
+        reports.NotSet(name) -> Missing(name)
+        reports.SameName(name) -> Invalid(name)
+      }
+    }),
+  )
   use port <- result.map(case get("PORT") {
     Ok(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
     Error(Nil) -> Ok(4000)
@@ -189,6 +201,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     turn_seconds:,
     claim_seconds:,
     model:,
+    model_profile:,
     route:,
     input_tokens:,
     provider:,
@@ -297,6 +310,12 @@ fn seconds(
   }
 }
 
+fn profile(get: Get) -> Result(ModelProfile, ConfigError) {
+  let name = "KUMOREN_MODEL_PROFILE"
+  use value <- result.try(required(get, name))
+  model_profile.read(value) |> result.replace_error(Invalid(name))
+}
+
 /// Prices are microdollars per million tokens. None of them has a default.
 fn route(get: Get, model: String) -> Result(models.Route, ConfigError) {
   use price_version <- result.try(required(get, "KUMOREN_PRICE_VERSION"))
@@ -371,20 +390,6 @@ fn provider(
       _ -> Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")
     }
   })
-}
-
-/// Both or none: a comparison takes two reports.
-fn report_files(get: Get) -> Result(List(String), ConfigError) {
-  case get("KUMOREN_REPORT_A"), get("KUMOREN_REPORT_B") {
-    Error(Nil), Error(Nil) -> Ok([])
-    Ok(_), Error(Nil) -> Error(Missing("KUMOREN_REPORT_B"))
-    Error(Nil), Ok(_) -> Error(Missing("KUMOREN_REPORT_A"))
-    Ok(a), Ok(b) ->
-      case reports.name(a) == reports.name(b) {
-        True -> Error(Invalid("KUMOREN_REPORT_B"))
-        False -> Ok([a, b])
-      }
-  }
 }
 
 pub fn describe(error: ConfigError) -> String {

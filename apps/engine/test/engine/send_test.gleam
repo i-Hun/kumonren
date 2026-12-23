@@ -3,6 +3,7 @@
 
 import engine/fake_hub.{type Hub}
 import engine/hub_client.{type Call}
+import engine/model_profile
 import engine/turn
 import gleam/erlang/process
 import gleam/json
@@ -20,6 +21,7 @@ const claimed =
     question: "Compare",
     tools: ["atlas.read", "send"],
     sandbox: None,
+    profile: model_profile.Guided,
   )
 
 const released = Ok(#(200, "{\"state\":\"released\"}"))

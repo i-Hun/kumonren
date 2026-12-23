@@ -3,6 +3,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/config.{Invalid, Missing}
+import hub/model_profile.{Free, Guided}
 import hub/support
 
 fn read(values: List(#(String, String))) {
@@ -28,14 +29,24 @@ pub fn hub_listens_only_locally_by_default_test() {
 pub fn keys_model_price_and_limits_have_no_default_test() {
   use name <- list.each([
     "DATABASE_URL", "KUMOREN_TOKEN", "KUMOREN_ENGINE_TOKEN", "KUMOREN_TURN_KEY",
-    "KUMOREN_MODEL", "KUMOREN_PRICE_VERSION", "KUMOREN_INPUT_PRICE",
-    "KUMOREN_OUTPUT_PRICE", "KUMOREN_MAX_OUTPUT_TOKENS",
+    "KUMOREN_MODEL", "KUMOREN_MODEL_PROFILE", "KUMOREN_PRICE_VERSION",
+    "KUMOREN_INPUT_PRICE", "KUMOREN_OUTPUT_PRICE", "KUMOREN_MAX_OUTPUT_TOKENS",
     "KUMOREN_CONTEXT_TOKENS", "KUMOREN_BUDGET_MICRO", "KUMOREN_TURN_LIMIT_MICRO",
     "KUMOREN_TURN_REQUEST_LIMIT", "KUMOREN_MODEL_URL", "KUMOREN_MODEL_KEY",
     "KUMOREN_MODEL_TIMEOUT_SECONDS",
   ])
   let rest = list.filter(support.settings(), fn(entry) { entry.0 != name })
   assert read(rest) == Error(Missing(name))
+}
+
+pub fn the_model_profile_is_free_or_guided_test() {
+  let name = "KUMOREN_MODEL_PROFILE"
+  let assert Ok(free) = with(name, "free")
+  assert free.model_profile == Free
+  let assert Ok(guided) = with(name, "guided")
+  assert guided.model_profile == Guided
+  use value <- list.each(["", "Free", "strict"])
+  assert with(name, value) == Error(Invalid(name))
 }
 
 pub fn short_secrets_are_refused_test() {

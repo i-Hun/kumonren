@@ -2,6 +2,7 @@
 
 import agent_loop
 import engine/hub_client.{type Call}
+import engine/model_profile
 import engine/tools
 import gleam/erlang/process
 import gleam/list
@@ -10,6 +11,7 @@ import gleam/string
 
 const claimed =
   hub_client.Turn(
+    profile: model_profile.Guided,
     id: "t1",
     token: "turn-token",
     model: "m",

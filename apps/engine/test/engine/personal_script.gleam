@@ -5,6 +5,7 @@ import engine/fake_hub
 import engine/fake_sandbox.{type Fake}
 import engine/hub_client.{type Call, type Send}
 import engine/launcher.{type Launcher}
+import engine/model_profile
 import engine/turn
 import gleam/erlang/process.{type Subject}
 import gleam/json
@@ -15,6 +16,7 @@ import gleam/string
 /// Its renewals come every second.
 pub const claimed =
   hub_client.Turn(
+    profile: model_profile.Guided,
     id: "t1",
     token: "turn-token",
     model: "m",

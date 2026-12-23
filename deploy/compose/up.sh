@@ -17,6 +17,8 @@ add KUMOREN_MODEL_KEY "$(secret)"
 add KUMOREN_MODEL_TIMEOUT_SECONDS 20
 add KUMOREN_CLAIM_SECONDS 10
 add KUMOREN_MODEL synthetic-model
+# `free` for a strong model, `guided` for a weaker or local one.
+add KUMOREN_MODEL_PROFILE guided
 add KUMOREN_PRICE_VERSION synthetic-1
 add KUMOREN_INPUT_PRICE 1000000
 add KUMOREN_OUTPUT_PRICE 1000000

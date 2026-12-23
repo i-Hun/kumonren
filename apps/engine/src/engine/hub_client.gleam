@@ -2,6 +2,8 @@
 //// turn. Each request carries an idempotency key.
 
 import agent_loop.{type PortError, type ToolCall}
+import engine/model_profile
+import engine/wire
 import ffi
 import gleam/bit_array
 import gleam/dynamic/decode.{type Decoder}
@@ -48,6 +50,7 @@ pub type Turn {
     tools: List(String),
     /// Only a turn of the personal agent has one.
     sandbox: Option(Sandbox),
+    profile: model_profile.ModelProfile,
   )
 }
 
@@ -123,6 +126,7 @@ fn turn_decoder() -> Decoder(Turn) {
   use question <- decode.field("question", decode.string)
   use tools <- decode.field("tools", decode.list(decode.string))
   use sandbox <- decode.field("sandbox", decode.optional(sandbox_decoder()))
+  use profile <- decode.field("model_profile", model_profile.decoder())
   decode.success(Turn(
     id:,
     token:,
@@ -132,6 +136,7 @@ fn turn_decoder() -> Decoder(Turn) {
     question:,
     tools:,
     sandbox:,
+    profile:,
   ))
 }
 
@@ -239,18 +244,10 @@ fn reply_decoder() -> Decoder(Reply) {
   use text <- decode.field("content", decode.string)
   // An answer saved before the reasoning was kept has none.
   use reasoning <- decode.optional_field("reasoning", "", decode.string)
-  use tool_calls <- decode.field("tool_calls", decode.list(call_decoder()))
+  use tool_calls <- decode.field("tool_calls", decode.list(wire.call_decoder()))
   // An answer saved before this field was kept counts as whole.
   use cut <- decode.optional_field("cut", False, decode.bool)
   decode.success(Reply(text:, reasoning:, tool_calls:, cut:))
-}
-
-/// A call as the hub writes it, in a model answer and in the journal.
-pub fn call_decoder() -> Decoder(ToolCall) {
-  use id <- decode.field("id", decode.string)
-  use name <- decode.field("name", decode.string)
-  use arguments <- decode.field("arguments", decode.string)
-  decode.success(agent_loop.tool_call(id:, name:, arguments:))
 }
 
 /// The end of a turn that succeeded. `text` is JSON; the hub checks it as the

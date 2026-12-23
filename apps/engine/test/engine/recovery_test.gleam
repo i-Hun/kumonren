@@ -3,6 +3,7 @@
 
 import engine/fake_hub.{type Hub}
 import engine/hub_client.{type Call}
+import engine/model_profile
 import engine/personal_script
 import engine/renewal
 import engine/turn
@@ -15,6 +16,7 @@ import gleam/string
 
 const claimed =
   hub_client.Turn(
+    profile: model_profile.Guided,
     id: "t1",
     token: "turn-token",
     model: "m",
@@ -322,7 +324,10 @@ pub fn a_lost_claim_reading_a_report_ends_at_the_read_test() {
 }
 
 pub fn a_lost_claim_on_a_result_tool_ends_both_kinds_of_turn_test() {
-  use turn <- list.each([personal_script.claimed, claimed])
+  // The free profile has all result tools.
+  let personal =
+    hub_client.Turn(..personal_script.claimed, profile: model_profile.Free)
+  use turn <- list.each([personal, claimed])
   use #(name, arguments, action) <- list.each([
     #("list_results", "{}", "list-results"),
     #("read_result", "{\"result\":1}", "read-result"),
@@ -338,14 +343,10 @@ pub fn other_tool_refusals_still_reach_the_model_test() {
     Ok(#(409, "{\"error\":\"unknown_result\"}")),
     Ok(#(404, "{\"error\":\"claim_lost\"}")),
   ])
+  let personal =
+    hub_client.Turn(..personal_script.claimed, profile: model_profile.Free)
   let #(end, trace) =
-    tool_turn(
-      personal_script.claimed,
-      "list_results",
-      "{}",
-      "list-results",
-      reply,
-    )
+    tool_turn(personal, "list_results", "{}", "list-results", reply)
   assert trace
     == list.append(before_tool, [
       "list-results", "journal-4", "steering", "context", "model-2", "journal-5",

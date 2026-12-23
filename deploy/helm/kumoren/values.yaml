@@ -6,6 +6,8 @@
 #     change keys without losing a turn: put the new key here, swap the two, then
 #     remove the old one. Restart the hub and wait 15 minutes after each step
 #   KUMOREN_MODEL, KUMOREN_PRICE_VERSION   the one allowed model and its price
+#   KUMOREN_MODEL_PROFILE   free for a strong model, guided for a weaker or local
+#     one: working rules, more tools and earlier summaries
 #   KUMOREN_INPUT_PRICE, KUMOREN_OUTPUT_PRICE   microdollars per million tokens
 #   KUMOREN_MODEL_URL   OpenAI-compatible base URL, such as https://gateway/v1
 #   KUMOREN_MODEL_KEY, KUMOREN_MODEL_TIMEOUT_SECONDS   its key; at most 600

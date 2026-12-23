@@ -125,7 +125,7 @@ class Hub(ThreadingHTTPServer):
             self.expiry[turn] = time.monotonic() + self.lease
             return {
                 "turn_id": turn, "token": token, "claim_seconds": self.lease,
-                "model": "synthetic", "reports": [], "question": turn,
+                "model": "synthetic", "model_profile": "guided", "reports": [], "question": turn,
                 "sandbox": {"url": self.url, "name": "local" if self.shared else turn,
                             "key": "sandbox-key"},
             }, None

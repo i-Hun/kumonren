@@ -12,6 +12,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/access
 import hub/context.{type Context} as hub
+import hub/model_profile
 import hub/reply
 import hub/reply_text
 import hub/send
@@ -133,6 +134,10 @@ fn grant(
           #("turn_id", json.string(turn_id)),
           #("question", json.string(question)),
           #("model", json.string(context.model)),
+          #(
+            "model_profile",
+            json.string(model_profile.name(context.model_profile)),
+          ),
           #("tools", json.array(tools, json.string)),
           #("reports", json.array(context.reports, json.string)),
           #("sandbox", sandbox),
@@ -267,7 +272,7 @@ fn ask(
             "model request repeated after: " <> string.join(retries, ", "),
           )
       }
-      respond(output, billed(billing))
+      respond(output, reply.billed(billing))
     }
   }
 }
@@ -276,20 +281,6 @@ fn answer_error(error: models.AnswerError) -> String {
   case error {
     models.AnswerUnavailable -> "AnswerUnavailable"
     models.AnswerFailed(detail:) -> "AnswerFailed: " <> detail
-  }
-}
-
-fn billed(billing: models.Billing) -> #(String, json.Json) {
-  case billing {
-    models.Charged(cost_micro:) -> #("charged_micro", json.int(cost_micro))
-    models.Held(maximum_micro:, reason:) -> {
-      case reason {
-        models.NoUsage -> wisp.log_warning("model call without token counts")
-        models.NotRecorded(detail:) ->
-          wisp.log_error("settlement not recorded: " <> detail)
-      }
-      #("held_micro", json.int(maximum_micro))
-    }
   }
 }
 

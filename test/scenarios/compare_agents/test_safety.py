@@ -121,7 +121,7 @@ class RunnerTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.options = SimpleNamespace(logs=folder.name, out=Path(folder.name) / "public.jsonl", agent="omp",
+        self.options = SimpleNamespace(logs=folder.name, out=Path(folder.name) / "public.jsonl", agent="omp", profile=None,
                                        budget_micro=10, task=["first", "second", "third"])
         self.enterContext(patch.dict(os.environ, {"DEEPSEEK_API_KEY": "offline-provider-key"}, clear=True))
         self.enterContext(patch.object(subprocess, "run", side_effect=AssertionError("unexpected subprocess")))
@@ -183,6 +183,32 @@ class RunnerTest(unittest.TestCase):
         logs, = self.options.out.parent.glob("omp-*")
         self.assertEqual(logs.stat().st_mode & 0o077, 0)
         return json.loads((logs / "incomplete.json").read_text())["meter"]
+
+    def test_rows_record_the_model_and_no_profile_for_omp(self):
+        self.options.task = ["first"]
+        _, rows, _ = self.compare()
+        self.assertEqual((rows[0]["model"], rows[0]["profile"]), ("deepseek-flash", None))
+
+    def test_rows_record_the_profile_of_kumoren(self):
+        kumoren = self.enterContext(patch.dict(run.AGENTS, {"kumoren": self.agent}))["kumoren"]
+        kumoren.name = "kumoren"
+        self.options.agent, self.options.profile, self.options.task = "kumoren", "free", ["first"]
+        _, rows, _ = self.compare()
+        self.assertEqual((rows[0]["model"], rows[0]["profile"]), ("deepseek-flash", "free"))
+        self.assertEqual(kumoren.call_args.args[2:], ("free",))
+
+    def test_profile_is_for_kumoren_and_required_there(self):
+        for agent, profile in (("kumoren", None), ("omp", "free"), ("omp", "guided")):
+            self.options.agent, self.options.profile = agent, profile
+            with self.subTest(agent=agent, profile=profile):
+                with self.assertRaisesRegex(SystemExit, "--profile"):
+                    run.run(self.options)
+        self.counter.assert_not_called()
+        self.assertFalse(self.options.out.exists())
+
+    def test_the_profile_sets_the_stack(self):
+        for profile in ("free", "guided"):
+            self.assertEqual(run.stack.Stack(profile).settings["KUMOREN_MODEL_PROFILE"], profile)
 
     def test_duplicate_tasks_rejected_before_startup(self):
         self.options.task = ["first", "second", "first"]
@@ -333,7 +359,7 @@ class TimeoutTest(unittest.TestCase):
 
     def test_compose_ignores_inherited_sandbox_access_and_idle_limit(self):
         with patch.dict(os.environ, {"SANDBOX_HOSTS": "external.example", "SANDBOX_IDLE_SECONDS": "10"}):
-            stack = run.stack.Stack()
+            stack = run.stack.Stack("guided")
             stack.env_file = stack.rendered = self.logs
             self.process.return_value.returncode = 0
             stack.compose("config")

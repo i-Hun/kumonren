@@ -56,7 +56,7 @@ People of a company sign in at its OpenID Connect provider (`KUMOREN_OIDC_*`, He
 
 ## Agent loop
 
-The loop is a port of the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loop-amended-2026-12-22)): one short prompt, few tools, the model manages its own context. With two reports the engine compares them without access to a sandbox. With a launcher URL and no reports the personal agent can run commands and work with files. Without that URL no sandbox tools are available. The gateway and asking a person are *planned*.
+The loop is a port of the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loop-amended-2026-12-22)): a short prompt and few tools. With two reports the engine compares them without access to a sandbox. With a launcher URL and no reports the personal agent can run commands and work with files. Without one it has no sandbox tools. The gateway and asking a person are *planned*.
 
 1. The hub accepts a message. It opens a turn if idle, steers the running turn or queues the message while stopping.
 2. The engine sends the context to the model through the gateway.
@@ -69,17 +69,27 @@ While the model writes, the text of the personal agent's answer comes in parts i
 
 **Conversation.** Use Continue on the session page to correct a running turn or ask the next question. Resending the same form does not add a message. Reload to see whether a correction is pending or read. Read means it is in the turn journal, not that the model has answered it. A correction that beats completion keeps the turn open. Stop and failure queue unread corrections in order; the next one starts when the turn ends. Losing a lease instead lets another engine resume the same turn.
 
-**Steering.** A correction never interrupts a running tool. With `KUMOREN_ENGINE_STEER_POLICY=skip` (the default), the engine returns a skipped result for each unstarted call of that reply. With `finish` it runs the remaining batches first. Either way, the next model request includes the correction. Stop, pause, waits for a person and the one-effect limit still apply. Other settings prevent startup. Set the variable in Compose or `engine.steerPolicy` in Helm.
+**Steering.** A correction never interrupts a running tool. With `KUMOREN_ENGINE_STEER_POLICY=skip` (the default), the engine returns a skipped result for each unstarted call of that reply. With `finish` it runs the remaining batches first. Both put the correction in the next request. Stop, pause, waits for a person and the one-effect limit still apply. Other settings prevent startup. Set the variable in Compose, or `engine.steerPolicy` in Helm.
 
-**Approvals.** `KUMOREN_SEND_URL` adds the tool `send`; its owner answers within `KUMOREN_APPROVAL_SECONDS` (default 3600) ([ADR-0051](adr/0051-held-call-continues-once.md)).
+Approvals: [ADR-0051](adr/0051-held-call-continues-once.md).
 
-**Context.** Before each model request the hub puts earlier successful exchanges between the system instructions and the current task. An exchange includes the opening question, its read corrections in order and the checked answer. Failed and stopped turns, partial text, private drafts, reasoning, tool calls and results do not enter later turns. The full journal of each turn stays separate for recovery.
+**Context.** Each model request carries earlier successful exchanges. An exchange includes the opening question, its read corrections in order and the checked answer. Nothing else from earlier turns enters; full journals stay.
 
-A large tool result is shortened in the working copy; the model may remove, shorten or retell a result, and reads the full one back in parts. When the copy is too long, the model first summarises older work, a paid request like any other. The [session summary](adr/0014-kumoren-engine.md#conversation) carries forward. A context that cannot fit ends the turn with `context_too_large`, and nothing is sent. The limit is `KUMOREN_CONTEXT_TOKENS`, counted as one token per byte: more than any real count.
+A large tool result is shortened in the working copy; the model reads it back in parts and, with `edit_result`, may remove, shorten or retell it. A long copy gets older work summarised, a paid request. The [session summary](adr/0014-kumoren-engine.md#conversation) carries forward. A context that cannot fit ends the turn with `context_too_large`, and nothing is sent. `KUMOREN_CONTEXT_TOKENS` limits it, counting a byte as a token, above real counts.
 
-**Two profiles** (*planned*). FreeHand reports that weak models do better with a guided harness. So there is a free profile for strong models and a guided profile, with more tools and automatic summaries, for weaker or local ones.
+**Two profiles.** Required `KUMOREN_MODEL_PROFILE`: `free` for strong models, `guided` for weaker or local ones. It changes no right or limit. The comparison agent keeps prompt and tools; shortening and summaries still follow the profile. Upgrade the hub first. Finish running turns before upgrading or switching.
 
-**Waiting** (*planned*). A turn that waits for a person is saved and its process ends. A new process continues it after checking rights and budget again ([ADR-0051](adr/0051-held-call-continues-once.md)).
+| | `free` | `guided` |
+|---|---|---|
+| Personal prompt | short | adds working rules |
+| Sandbox tools | `bash` | all five |
+| Result tools | `list_results`, `read_result`, `edit_result` | `read_result` |
+| Results shortened above | input/4 | input/8 |
+| Summaries start above | input | input/2 |
+
+`guided` summarises early only for a full-share summary (input/16) that also plans at input/4.
+
+**Waiting** (*planned*). A turn that waits for a person is saved and its process ends. A new process continues it, rechecking rights and budget ([ADR-0051](adr/0051-held-call-continues-once.md)).
 
 ## Money
 
