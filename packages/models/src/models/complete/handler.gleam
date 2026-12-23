@@ -58,6 +58,7 @@ pub type HoldReason {
 }
 
 pub type Refusal {
+  AdmissionDenied(code: String)
   RouteNotAllowed
   /// The input is not text messages and tools. Nothing was reserved.
   InvalidInput
@@ -322,6 +323,7 @@ fn usable(answer: domain.Answer) -> Bool {
 
 fn meter_refusal(error: ports.MeterError) -> Refusal {
   case error {
+    ports.AdmissionDenied(code) -> AdmissionDenied(code)
     ports.BudgetExhausted -> BudgetExhausted
     ports.TurnLimitReached -> TurnLimitReached
     ports.TurnRequestsExhausted -> TurnRequestsExhausted
@@ -338,6 +340,7 @@ fn meter_refusal(error: ports.MeterError) -> Refusal {
 /// price is.
 fn settle_failure(error: ports.MeterError) -> HoldReason {
   case error {
+    ports.AdmissionDenied(code) -> NotRecorded(detail: code)
     ports.BudgetExhausted -> NotRecorded(detail: "budget exhausted")
     ports.TurnLimitReached -> NotRecorded(detail: "turn limit reached")
     ports.TurnRequestsExhausted ->

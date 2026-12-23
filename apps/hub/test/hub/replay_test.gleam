@@ -61,6 +61,67 @@ pub fn replay_delivers_corrections_only_at_their_recorded_boundary_test() {
   let assert Error(_) = before_tools(users)
 }
 
+pub fn replay_resumes_between_corrections_or_stops_before_asking_test() {
+  let #(journal, replies) = examples.fixture(examples.Success)
+  let assert [opening, reply, marks, results, final] = journal
+  let assert [first, _] = replies
+  let edit = fn(text) {
+    history.Batch(marks.replay, [history.Said(history.User(text))])
+  }
+  let a = edit("A")
+  let b = edit("B")
+  let start = [opening, a, b, reply, marks, results, final]
+  assert replay.check("test", start, replies, examples.done) == Ok(run.Finished)
+  let tools = [opening, reply, marks, results, a, b, final]
+  assert replay.check("test", tools, replies, examples.done) == Ok(run.Finished)
+  let prefix = [opening, reply, marks, results, a]
+  assert replay.check("test", prefix, [first], sessions.Stopped)
+    == Ok(run.Interrupted(8))
+  assert replay.check("test", [opening, a, b], [], sessions.Stopped)
+    == Ok(run.Interrupted(4))
+  // A reply without calls also polls before finishing.
+  let after_answer = list.append(journal, [a, b])
+  assert replay.check("test", after_answer, replies, sessions.Stopped)
+    == Ok(run.Interrupted(10))
+  let assert Error(_) = replay.check("test", prefix, [first], examples.done)
+  let assert Error(_) = replay.check("test", prefix, replies, sessions.Stopped)
+  let wrong_limit =
+    history.Batch(
+      ..reply,
+      replay: string.replace(reply.replay, "tokens\":0", "tokens\":1"),
+    )
+  let invalid = [opening, a, b, wrong_limit, marks, results, final]
+  assert replay.check("test", invalid, replies, examples.done)
+    == Error(
+      "step 3: expected saved request output limit; actual different output limit",
+    )
+}
+
+pub fn replay_resumes_after_skipped_calls_but_cannot_skip_them_twice_test() {
+  let #(journal, replies) = examples.fixture(examples.Success)
+  let assert [opening, reply, marks, _, final] = journal
+  let assert [first, _] = replies
+  let skip = fn(id) {
+    history.Said(history.ToolResult(id, "Skipped: the user sent a correction."))
+  }
+  let a =
+    history.Batch(marks.replay, [
+      skip("a"),
+      skip("a_dup1"),
+      history.Said(history.User("A")),
+    ])
+  let b = history.Batch(marks.replay, [history.Said(history.User("B"))])
+  let resumed = [opening, reply, a, b, final]
+  assert replay.check("test", resumed, replies, examples.done)
+    == Ok(run.Finished)
+  assert replay.check("test", [opening, reply, a], [first], sessions.Stopped)
+    == Ok(run.Interrupted(6))
+  let duplicated = [opening, reply, a, a, final]
+  let assert Error(_) = replay.check("test", duplicated, replies, examples.done)
+  let misplaced = [opening, reply, b, a, final]
+  let assert Error(_) = replay.check("test", misplaced, replies, examples.done)
+}
+
 pub fn tool_error_test() {
   let #(journal, replies) = examples.fixture(examples.ToolError)
   assert replay.check("test", journal, replies, examples.done)

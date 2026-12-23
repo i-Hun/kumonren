@@ -3,6 +3,8 @@
 
 import gleam/result
 import models/ports
+import pog
+import storage
 import usage
 
 pub fn meter(store: usage.Store) -> ports.Meter {
@@ -11,6 +13,33 @@ pub fn meter(store: usage.Store) -> ports.Meter {
     mark_sent: fn(request_id) { mark_sent(store, request_id) },
     settle: fn(request_id, measured) { settle(store, request_id, measured) },
   )
+}
+
+/// Check authority under the same lock as each admission decision. Neither
+/// the provider nor the subsequent settlement runs under that lock.
+pub fn guarded_meter(
+  db: pog.Connection,
+  lock: fn(pog.Connection) -> Result(Nil, ports.MeterError),
+) -> ports.Meter {
+  let store = usage.postgres(db)
+  let admit = fn(work) {
+    use tx <- storage.transaction(db, on_failure: failed)
+    use Nil <- result.try(lock(tx))
+    work(usage.admission_in(store, tx))
+  }
+  ports.Meter(
+    reserve: fn(request) { admit(reserve(_, request)) },
+    mark_sent: fn(id) { admit(mark_sent(_, id)) },
+    settle: fn(id, measured) { settle(store, id, measured) },
+  )
+}
+
+fn failed(error: storage.Failure) -> ports.MeterError {
+  case error {
+    storage.Unavailable -> ports.MeterUnavailable
+    storage.Constraint(name) -> ports.MeterRefused("constraint " <> name)
+    storage.Defect(detail) -> ports.MeterRefused(detail)
+  }
 }
 
 fn reserve(

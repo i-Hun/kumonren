@@ -9,7 +9,10 @@ import history
 import hub/context.{type Context, Context}
 import hub/history_wire
 import hub/support.{type Turn, Turn, call}
+import identity
+import models
 import sessions
+import usage
 
 fn correct(ctx: Context, session: String, key: String, text: String) {
   support.send(
@@ -130,6 +133,142 @@ pub fn reclaim_replays_a_paid_reply_before_changing_its_input_test() {
   assert record(ctx, next, "edit", [correction(2, "new input")]).0 == 200
   assert journal(ctx, next)
     == [history.Said(reply), history.Said(history.User("new input"))]
+}
+
+fn reclaim(ctx: Context, id: String, turn: Turn) {
+  process.sleep(1100)
+  let #(key, body) = support.claim_until(ctx, "Compare " <> id, 1000)
+  assert support.text_of(body, "turn_id") == turn.id
+  Turn(turn.id, support.text_of(body, "token"), key)
+}
+
+/// The provider cannot return until the replacement has polled and retried.
+pub fn reclaim_keeps_the_input_of_an_in_flight_request_test() {
+  let sends = process.new_subject()
+  let entered = process.new_subject()
+  let done = process.new_subject()
+  let provider =
+    support.provider(sends, support.model, fn() {
+      let release = process.new_subject()
+      process.send(entered, release)
+      let assert Ok(Nil) = process.receive(release, within: 10_000)
+      Nil
+    })
+  let ctx = support.hub(support.database(), Some(provider))
+  support.drain(ctx)
+  let short = Context(..ctx, claim_seconds: 1)
+  let id = support.fresh("session")
+  let a = support.claimed(short, id)
+  let model = support.model_body(support.model)
+  let ask = fn(ctx, turn: Turn) {
+    call(ctx, turn, turn.token, "model-calls", "model-1", model)
+  }
+  process.spawn(fn() { process.send(done, ask(short, a)) })
+  let assert Ok(release) = process.receive(entered, within: 5000)
+  assert correct(ctx, id, "edit", "new input").0 == 202
+  let b = reclaim(ctx, id, a)
+  assert pending(ctx, b) == []
+  assert ask(ctx, b) == #(409, "{\"error\":\"already_requested\"}")
+  let assert Ok([_, unread]) = sessions.read_session(ctx.turns, id)
+  assert unread.correction_read == Some(False)
+  process.send(release, Nil)
+  let assert Ok(#(200, paid)) = process.receive(done, within: 5000)
+  assert pending(ctx, b) == []
+  assert ask(ctx, b) == #(200, paid)
+  assert support.count(sends) == 1
+  assert ctx.turn_cost(b.id) == Ok(usage.TurnCost(120, 0))
+  let reply = history.ModelReply(support.text_of(paid, "output"), "", [])
+  assert call(ctx, b, b.token, "events", "reply", [
+      #("events", history_wire.messages([reply])),
+    ]).0
+    == 200
+  assert pending(ctx, b) == [#(2, "new input")]
+  let edit = [correction(2, "new input")]
+  assert record(ctx, b, "edit", edit).0 == 200
+  assert record(ctx, b, "edit", edit).0 == 200
+  assert record(ctx, b, "another", edit).0 == 409
+  assert pending(ctx, b) == []
+  assert journal(ctx, b)
+    == [history.Said(reply), history.Said(history.User("new input"))]
+}
+
+pub fn a_reclaimed_request_cannot_reserve_after_the_new_engine_polls_test() {
+  let sends = process.new_subject()
+  let provider = support.provider(sends, support.model, fn() { Nil })
+  let ctx = support.hub(support.database(), Some(provider))
+  support.drain(ctx)
+  let id = support.fresh("session")
+  let short = Context(..ctx, claim_seconds: 1)
+  let a = support.claimed(short, id)
+  let replacement = process.new_subject()
+  // The route has accepted the claim, but has not reserved anything yet.
+  let stalled =
+    Context(..short, meter: fn(grant) {
+      assert correct(ctx, id, "edit", "updated").0 == 202
+      let b = reclaim(ctx, id, a)
+      assert pending(ctx, b) == [#(2, "updated")]
+      assert record(ctx, b, "edit", [correction(2, "updated")]).0 == 200
+      process.send(replacement, b)
+      ctx.meter(grant)
+    })
+  let model = support.model_body(support.model)
+  assert call(stalled, a, a.token, "model-calls", "model-1", model)
+    == #(409, "{\"error\":\"claim_lost\"}")
+  let assert Ok(b) = process.receive(replacement, within: 0)
+  assert usage.has_reservation(ctx.db, b.id <> "/model-1") == Ok(False)
+  assert support.count(sends) == 0
+  let changed =
+    support.model_body_with(
+      support.model,
+      "{\"messages\":[{\"role\":\"user\",\"content\":\"updated\"}]}",
+    )
+  assert call(ctx, b, b.token, "model-calls", "model-1", changed).0 == 200
+  assert support.count(sends) == 1
+  assert journal(ctx, b) == [history.Said(history.User("updated"))]
+}
+
+fn meter(ctx: Context, turn: Turn) {
+  let assert Ok(grant) =
+    identity.verify_turn_token(
+      ctx.turn_key,
+      ctx.clock,
+      token: turn.token,
+      turn_id: turn.id,
+    )
+  ctx.meter(grant)
+}
+
+pub fn an_unsent_reservation_already_pins_the_input_test() {
+  let ctx = support.hub(support.database(), None)
+  support.drain(ctx)
+  let id = support.fresh("session")
+  let a = support.claimed(Context(..ctx, claim_seconds: 1), id)
+  let old = meter(ctx, a)
+  let key = a.id <> "/model-1"
+  assert usage.reserve(
+      usage.postgres(ctx.db),
+      request_id: key,
+      turn_id: a.id,
+      account: context.account,
+      period: context.period,
+      route: support.model,
+      request_digest: "digest",
+      price_version: "test-1",
+      maximum_micro: 100,
+      turn_limit_micro: ctx.turn_limit_micro,
+      turn_request_limit: ctx.turn_request_limit,
+    )
+    == Ok(usage.Done)
+  assert correct(ctx, id, "edit", "wait").0 == 202
+  let b = reclaim(ctx, id, a)
+  assert pending(ctx, b) == []
+  let assert Ok([_, unread]) = sessions.read_session(ctx.turns, id)
+  assert unread.correction_read == Some(False)
+  assert journal(ctx, b) == []
+  assert old.mark_sent(key) == Error(models.admission_denied("claim_lost"))
+  let current = meter(ctx, b)
+  assert current.mark_sent(key) == Ok(Nil)
+  assert pending(ctx, b) == []
 }
 
 pub fn only_the_matching_journal_batch_acknowledges_the_read_prefix_test() {

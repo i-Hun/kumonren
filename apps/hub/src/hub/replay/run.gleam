@@ -1,5 +1,5 @@
 //// A single cursor for all ports: an otherwise valid action in the wrong
-//// order is a difference too. Only the opening is passed to run_turn.
+//// order is a difference too. Resume only from entries the loop reproduced.
 
 import agent_loop.{type Message, type ToolCall, type TurnEntry}
 import gleam/bool
@@ -30,6 +30,7 @@ type Cursor {
     remaining: List(Step),
     messages: List(Message),
     stopped: Bool,
+    corrected: Bool,
   )
 }
 
@@ -80,7 +81,14 @@ fn ask(
   config: agent_loop.TurnConfig,
   request: agent_loop.ModelRequest,
 ) -> Result(agent_loop.Completion, agent_loop.PortError) {
-  use cursor <- consume(tape)
+  consume(tape, next_request(_, config, request)) |> result.flatten
+}
+
+fn next_request(
+  cursor: Cursor,
+  config: agent_loop.TurnConfig,
+  request: agent_loop.ModelRequest,
+) {
   case cursor.remaining {
     [Ask(number, maximum, reply), ..rest] -> {
       let mismatch = fn(field) {
@@ -104,9 +112,16 @@ fn ask(
             request.messages != list.reverse(cursor.messages),
             mismatch("messages"),
           )
-          Ok(#(Cursor(..cursor, step: cursor.step + 1, remaining: rest), reply))
+          let next = Cursor(..cursor, step: cursor.step + 1, remaining: rest)
+          Ok(#(next, Ok(reply)))
         }
       }
+    }
+    // The engine can die after acknowledging corrections but before asking.
+    // Leave the next write (or Stop) for a fresh poll, without consuming it.
+    [Save(..), ..] | [] if cursor.corrected -> {
+      let resume = Error(agent_loop.denied("resume"))
+      Ok(#(Cursor(..cursor, corrected: False), resume))
     }
     _ -> Error(wrong(cursor, "model request"))
   }
@@ -174,7 +189,12 @@ fn steering(tape: Tape) {
   }
 }
 
-fn record(tape: Tape, position: Int, entries: List(TurnEntry)) {
+fn record(
+  tape: Tape,
+  position: Int,
+  entries: List(TurnEntry),
+  corrected: Bool,
+) {
   // A real engine cannot append after a stop. In particular, do not invent
   // results for pending calls just because the loop wants to close them.
   let stored = {
@@ -199,6 +219,7 @@ fn record(tape: Tape, position: Int, entries: List(TurnEntry)) {
             step: cursor.step + 1,
             position: position + list.length(saved),
             remaining: rest,
+            corrected:,
             messages: list.fold(messages, cursor.messages, fn(acc, message) {
               [message, ..acc]
             }),
@@ -263,6 +284,15 @@ fn control(tape: Tape, stopping: Bool) {
   }
 }
 
+fn replay(ports, config, entries) {
+  let actual = agent_loop.run_turn(ports, config, entries)
+  case actual.end {
+    agent_loop.TurnModelDenied("resume") ->
+      replay(ports, config, actual.entries)
+    _ -> actual
+  }
+}
+
 pub fn verify(
   opening: List(Message),
   config: agent_loop.TurnConfig,
@@ -273,22 +303,21 @@ pub fn verify(
   let tape = process.new_subject()
   let initial = list.map(opening, agent_loop.said)
   let stopping = terminal == sessions.Stopped
-  process.send(
-    tape,
-    Ok(Cursor(1, list.length(initial), steps, list.reverse(opening), False)),
-  )
+  let cursor =
+    Cursor(1, list.length(initial), steps, list.reverse(opening), False, False)
+  process.send(tape, Ok(cursor))
   let ports =
     agent_loop.turn_ports(
       complete: ask(tape, config, _),
       record: fn(position, entries, corrections) {
         case corrections {
-          [] -> record(tape, position, entries)
+          [] -> record(tape, position, entries, False)
           _ -> {
             let users =
               list.map(corrections, fn(message) {
                 agent_loop.said(agent_loop.user_message(message.1))
               })
-            record(tape, position, list.append(entries, users))
+            record(tape, position, list.append(entries, users), True)
           }
         }
       },
@@ -297,7 +326,7 @@ pub fn verify(
       steering: fn() { steering(tape) },
       finish_batches: False,
     )
-  let actual = agent_loop.run_turn(ports, config, initial)
+  let actual = replay(ports, config, initial)
   use cursor <- result.try(process.receive_forever(tape))
   use <- bool.guard(cursor.remaining != [], Error(wrong(cursor, "end")))
   let saved =

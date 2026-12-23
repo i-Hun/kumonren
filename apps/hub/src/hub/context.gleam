@@ -46,7 +46,7 @@ pub type Context {
     /// The journal of a turn, read by number.
     journal: audit.Journal,
     documents: mcp_hub.DocumentStore,
-    meter: models.Meter,
+    meter: fn(identity.Grant) -> models.Meter,
     answers: models.Answers,
     /// Without an adapter no model call reserves or sends anything.
     provider: Option(models.Provider),
@@ -88,7 +88,7 @@ pub fn build(
     input_tokens: config.input_tokens,
     journal: audit.postgres(db),
     documents: mcp_hub.postgres(db),
-    meter: models.meter(usage.postgres(db)),
+    meter: claimed_meter(db, _),
     answers: models.postgres(db),
     provider:,
     model: config.model,
@@ -111,6 +111,20 @@ pub fn build(
     }),
     turn_cost: fn(turn_id) { usage.turn_cost(db, turn_id:) },
   )
+}
+
+fn claimed_meter(db: pog.Connection, grant: identity.Grant) -> models.Meter {
+  use tx <- models.guarded_meter(db)
+  case sessions.lock_claim(tx, grant.turn_id, grant.claim_number) {
+    Ok(_) -> Ok(Nil)
+    Error(sessions.ClaimLost) -> Error(models.admission_denied("claim_lost"))
+    Error(sessions.TurnStopped) ->
+      Error(models.admission_denied("turn_stopped"))
+    Error(sessions.TurnFinished) ->
+      Error(models.admission_denied("turn_finished"))
+    Error(sessions.TryAgain) -> Error(models.meter_unavailable)
+    Error(reason) -> Error(models.meter_refused(string.inspect(reason)))
+  }
 }
 
 /// Writes the configured limit of the budget.

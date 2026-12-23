@@ -20,6 +20,7 @@ import models
 import pog
 import sessions
 import storage
+import usage
 import wisp.{type Request, type Response}
 
 /// Shorten results over a quarter of the input so two and the task fit.
@@ -51,20 +52,21 @@ pub fn steering(
       |> result.map_error(ClaimRefused),
     )
     use messages <- result.try(inbox.pending() |> result.map_error(unavailable))
-    use <- bool.guard(messages == [] || grant.claim_number == 1, Ok(messages))
-    // A previous engine may have paid for model-N but died before journaling
-    // it. Replay its unchanged input first, then steer the recovered reply.
+    use <- bool.guard(messages == [], Ok(messages))
+    // The next input is fixed at reservation, even before the provider returns.
     use count <- result.try(
       history.reply_count(tx, turn_id) |> result.map_error(unavailable),
     )
     let key = turn_id <> "/model-" <> int.to_string(count + 1)
-    use saved <- result.map(
+    use reserved <- result.try(
+      usage.has_reservation(tx, key) |> result.map_error(unavailable),
+    )
+    use <- bool.guard(reserved, Ok([]))
+    use saved <- result.try(
       models.has_answer(tx, key) |> result.map_error(unavailable),
     )
-    case saved {
-      True -> []
-      False -> messages
-    }
+    use <- bool.guard(saved, Ok([]))
+    Ok(messages)
   }
   case read {
     Error(ClaimRefused(reason)) -> reply.refuse(reason)
