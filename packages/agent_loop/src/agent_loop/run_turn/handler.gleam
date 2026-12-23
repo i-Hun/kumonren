@@ -237,7 +237,7 @@ fn execute_batch(
     Ok(marked) -> {
       let reports = case runnable {
         [] -> []
-        _ -> ports.execute(list.reverse(runnable))
+        _ -> ports.execute(runnable)
       }
       let outcomes = calls.outcomes(batch, config.tools, effect, reports)
       case commit(ports, marked, outcomes) {
