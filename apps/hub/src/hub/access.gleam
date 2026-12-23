@@ -125,6 +125,11 @@ fn session_of(events: List(audit.Recorded)) -> Result(String, Nil) {
   }
 }
 
+/// The person of a session, or nobody knows now.
+pub fn owner_of(context: Context, session_id: String) -> Result(String, Nil) {
+  owner(context, session_id) |> result.map_error(log)
+}
+
 /// Why no engine may work for the person of a session.
 pub type Obstacle {
   NotActive

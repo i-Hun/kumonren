@@ -100,6 +100,20 @@ pub fn read(
   }
 }
 
+/// A task has a block reason and a note together, or neither.
+pub fn block(
+  reason: Option(String),
+  note: Option(String),
+) -> Result(Option(#(domain.BlockReason, String)), ports.StoreError) {
+  case reason, note {
+    Some(reason), Some(note) ->
+      codec.reason_from_text(reason)
+      |> result.map(fn(reason) { Some(#(reason, note)) })
+      |> result.replace_error(ports.StoreDefect(detail: "unknown reason"))
+    _, _ -> Ok(None)
+  }
+}
+
 /// For a move without a lease and without a block reason.
 pub fn set_status(
   tx: pog.Connection,
