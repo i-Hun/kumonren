@@ -60,6 +60,11 @@ pub type Recorded {
   Recorded(sequence: Int, event: Event)
 }
 
+/// A piece of the text of a reply, numbered within its turn from 1.
+pub type TextPart {
+  TextPart(number: Int, text: String)
+}
+
 pub type Invalid {
   InvalidTurnId
   InvalidRequestKey
@@ -69,6 +74,10 @@ pub type Invalid {
   /// A size, a limit or a position is out of range.
   InvalidNumber
   EventTooLarge(limit: Int)
+  /// A part of a text has no text.
+  EmptyText
+  /// PostgreSQL cannot store the null character in a text.
+  NullCharacter
 }
 
 /// An event that passed every rule about itself. Only `entry` can build one.
@@ -108,6 +117,12 @@ pub fn check_turn_id(turn_id: String) -> Result(Nil, Invalid) {
     True -> Ok(Nil)
     False -> Error(InvalidTurnId)
   }
+}
+
+pub fn check_part_text(text: String) -> Result(Nil, Invalid) {
+  use <- bool.guard(text == "", Error(EmptyText))
+  use <- bool.guard(string.contains(text, "\u{0000}"), Error(NullCharacter))
+  Ok(Nil)
 }
 
 fn check_event(event: Event) -> Result(Nil, Invalid) {

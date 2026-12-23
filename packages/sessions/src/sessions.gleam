@@ -15,7 +15,8 @@ import sessions/fail_turn/handler as fail_handler
 import sessions/open_turn/handler as open_handler
 import sessions/ports
 import sessions/read_session/handler as read_handler
-import sessions/renew_claim/handler as renew_handler
+import sessions/renew_claim/handler as renew
+import sessions/renew_claim/postgres as renewal
 import sessions/stop_turn/handler as stop_handler
 
 pub type MessageStore =
@@ -191,36 +192,41 @@ pub fn claim_turn(
   }
 }
 
-/// Extends the lease of a claim that still holds its turn. It never shortens
-/// the lease, and an expired one stays lost.
+/// Extend a live lease without shortening it or reviving an expired one.
 pub fn renew_claim(
   store: TurnStore,
   turn_id turn_id: String,
   claim_number claim_number: Int,
   lease_seconds lease_seconds: Int,
 ) -> Result(Nil, Refusal) {
-  case
-    renew_handler.handle(
-      store,
-      renew_handler.Command(turn_id:, claim_number:, lease_seconds:),
-    )
-  {
+  renew.handle(store, renew.Command(turn_id:, claim_number:, lease_seconds:))
+  |> claim_result
+}
+
+/// Lock a live claim in this transaction without extending its lease.
+pub fn lock_claim(
+  tx: pog.Connection,
+  id: String,
+  number: Int,
+) -> Result(Nil, Refusal) {
+  renewal.check(tx, id, number) |> claim_result
+}
+
+fn claim_result(res: Result(Nil, renew.Refusal)) -> Result(Nil, Refusal) {
+  case res {
     Ok(Nil) -> Ok(Nil)
-    Error(renew_handler.Rejected(invalid)) -> Error(rejected(invalid))
-    Error(renew_handler.NotClaimed) -> Error(NotClaimed)
-    Error(renew_handler.ClaimLost) -> Error(ClaimLost)
-    Error(renew_handler.TurnFinished) -> Error(TurnFinished)
-    Error(renew_handler.TurnStopped) -> Error(TurnStopped)
-    Error(renew_handler.UnknownTurn) -> Error(UnknownTurn)
-    Error(renew_handler.TryAgain) -> Error(TryAgain)
-    Error(renew_handler.StoreDefect(detail:)) -> Error(StoreDefect(detail))
+    Error(renew.Rejected(invalid)) -> Error(rejected(invalid))
+    Error(renew.NotClaimed) -> Error(NotClaimed)
+    Error(renew.ClaimLost) -> Error(ClaimLost)
+    Error(renew.TurnFinished) -> Error(TurnFinished)
+    Error(renew.TurnStopped) -> Error(TurnStopped)
+    Error(renew.UnknownTurn) -> Error(UnknownTurn)
+    Error(renew.TryAgain) -> Error(TryAgain)
+    Error(renew.StoreDefect(detail:)) -> Error(StoreDefect(detail))
   }
 }
 
-/// `renew_claim` inside the transaction of the caller, as `audit.record` does
-/// it: what the caller writes there is stored only while the claim holds. The
-/// turn stays locked until that transaction ends. After a refusal the caller
-/// must roll back.
+/// Renew and lock until commit. Roll back on refusal.
 pub fn hold_claim(
   tx: pog.Connection,
   turn_id turn_id: String,

@@ -6,9 +6,26 @@ import pog
 import sessions/decisions
 import sessions/domain
 import sessions/ports.{type StoreError, StoreRefused}
+import sessions/renew_claim/handler
 import sessions/renew_claim/sql
 import sessions/store
 import storage
+
+/// Keep the row locked until commit, without renewing the engine's lease.
+pub fn check(
+  tx: pog.Connection,
+  id: String,
+  number: Int,
+) -> Result(Nil, handler.Refusal) {
+  use content <- result.try(
+    store.locked_turn(tx, id) |> result.map_error(handler.store_refusal),
+  )
+  case decisions.standing(content, number) {
+    Ok(decisions.Holding) -> Ok(Nil)
+    Ok(decisions.Ended(_)) -> Error(handler.TurnFinished)
+    Error(reason) -> Error(handler.store_refusal(StoreRefused(reason)))
+  }
+}
 
 pub fn adapter(
   db: pog.Connection,
