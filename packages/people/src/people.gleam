@@ -1,0 +1,362 @@
+//// Public entry of the module. Other packages import only this file.
+////
+//// People, how they sign in and the sessions of their browsers. A person of a
+//// company signs in at the provider of the company through OpenID Connect; an
+//// installation without a provider has one local user. This module says who
+//// somebody is, never what they may do.
+////
+//// Other modules keep `Person.id` and nothing else: the hub made it, and it never
+//// changes or goes to someone else.
+////
+//// A session lives in the database, and each request asks it again. It ends after
+//// 30 minutes without a request and after ten hours. Every 15 minutes the
+//// provider has to confirm the person (ADR-0022). It is not a turn token: that one
+//// is in `identity` and belongs to an engine.
+
+import gleam/bit_array
+import gleam/crypto
+import gleam/erlang/process
+import gleam/option.{type Option}
+import gleam/otp/actor
+import gleam/otp/supervision.{type ChildSpecification}
+import gleam/result
+import gleam/string
+import people/attempt
+import people/check_person/handler as check_person
+import people/disable_person/handler as disable_person
+import people/domain
+import people/ports
+import people/provider
+import people/resume_session/handler as resume_session
+import people/secret
+import people/sign_in_company/handler as sign_in_company
+import people/sign_in_local/handler as sign_in_local
+import people/sign_out/handler as sign_out
+import people/store/postgres
+import pog
+
+/// Seconds after which a browser may forget its cookies.
+pub const session_seconds = domain.age_limit
+
+pub const attempt_seconds = domain.attempt_limit
+
+pub type Person {
+  Person(
+    id: String,
+    issuer: String,
+    subject: String,
+    /// For the screen only: people choose it and change it.
+    name: String,
+  )
+}
+
+/// Whoever has the token of the local user.
+pub const local_user =
+  Person(
+    id: domain.local_issuer,
+    issuer: domain.local_issuer,
+    subject: domain.local_issuer,
+    name: domain.local_name,
+  )
+
+/// `cookie` is the secret of the session. Nobody but the browser gets it.
+pub type SignedIn {
+  SignedIn(person: Person, cookie: String)
+}
+
+/// Who sends a request. A form of this browser carries `form_key`, and a page of
+/// another site cannot know it.
+pub type Visit {
+  Visit(person: Person, form_key: String)
+}
+
+pub type Refusal {
+  NotSignedIn
+  /// The sign-in was begun in another browser, or it was used already.
+  AttemptRefused
+  /// The provider said no, or its answer did not pass a check.
+  ProviderRefused(detail: String)
+  PersonDisabled
+  UnknownPerson
+  /// The local user cannot be disabled.
+  LocalUser
+  /// The provider or the database gave no answer.
+  TryAgain(detail: String)
+  Failed(detail: String)
+}
+
+pub type Store =
+  ports.Store
+
+pub type Provider =
+  ports.Provider
+
+pub type Attempt =
+  attempt.Attempt
+
+/// One client of an OpenID Connect provider. `scopes` are added to `openid` and
+/// `profile`: some providers give a refresh token only for `offline_access`.
+pub type Settings {
+  Settings(
+    issuer: String,
+    client_id: String,
+    client_secret: String,
+    redirect_uri: String,
+    scopes: List(String),
+  )
+}
+
+pub fn postgres(db: pog.Connection) -> Store {
+  postgres.postgres(db)
+}
+
+/// The same store inside the open transaction of the caller, so that a person is
+/// disabled and loses their rights at the same moment.
+pub fn in_transaction(tx: pog.Connection) -> Store {
+  postgres.in_transaction(tx)
+}
+
+/// Loads the settings and keys of the provider in the background. The hub starts
+/// without them; until they come every sign-in gives `TryAgain`.
+pub fn supervised(settings: Settings) -> ChildSpecification(Nil) {
+  use <- supervision.worker
+  case provider.start(to_settings(settings)) {
+    Ok(pid) -> Ok(actor.Started(pid:, data: Nil))
+    Error(reason) -> Error(actor.InitFailed(reason))
+  }
+}
+
+pub fn provider(settings: Settings) -> Provider {
+  provider.provider(to_settings(settings))
+}
+
+/// What a provider says about a person.
+pub type Confirmed {
+  Confirmed(subject: String, name: String, refresh_token: Option(String))
+}
+
+/// A provider of another kind, and a stand-in for tests. `exchange` gets the code
+/// and the attempt, `refresh` the refresh token and the subject that it must
+/// belong to. `ProviderRefused` ends a session; any other refusal says nothing
+/// about the person.
+pub fn custom_provider(
+  issuer issuer: String,
+  sign_in_url sign_in_url: fn(Attempt) -> Result(String, Refusal),
+  exchange exchange: fn(String, Attempt) -> Result(Confirmed, Refusal),
+  refresh refresh: fn(String, String) -> Result(Confirmed, Refusal),
+) -> Provider {
+  let error = fn(refusal) {
+    case refusal {
+      ProviderRefused(detail:) -> ports.Denied(detail:)
+      _ -> ports.Unanswered(string.inspect(refusal))
+    }
+  }
+  let confirmed = fn(confirmed) {
+    let Confirmed(subject:, name:, refresh_token:) = confirmed
+    ports.Confirmed(subject:, name:, refresh_token:)
+  }
+  ports.Provider(
+    issuer:,
+    sign_in_url: fn(attempt) { sign_in_url(attempt) |> result.map_error(error) },
+    exchange: fn(code, attempt) {
+      exchange(code, attempt)
+      |> result.map(confirmed)
+      |> result.map_error(error)
+    },
+    refresh: fn(token, subject) {
+      refresh(token, subject)
+      |> result.map(confirmed)
+      |> result.map_error(error)
+    },
+  )
+}
+
+/// The value that the provider sends back with the browser.
+pub fn attempt_state(attempt: Attempt) -> String {
+  attempt.state(attempt)
+}
+
+pub fn new_attempt() -> Attempt {
+  attempt.new()
+}
+
+/// For the cookie of the browser that signs in.
+pub fn attempt_to_text(attempt: Attempt) -> String {
+  attempt.to_text(attempt)
+}
+
+pub fn attempt_from_text(text: String) -> Result(Attempt, Nil) {
+  attempt.from_text(text)
+}
+
+/// The page of the provider where this attempt goes on.
+pub fn sign_in_url(
+  provider: Provider,
+  attempt: Attempt,
+) -> Result(String, Refusal) {
+  provider.sign_in_url(attempt) |> result.map_error(provider_refusal)
+}
+
+/// What the `error` means that a provider sends back instead of a code.
+pub fn returned_error(error: String) -> Refusal {
+  provider.returned(error) |> provider_refusal
+}
+
+/// `state` and `code` are what the browser brought back.
+pub fn sign_in_company(
+  store: Store,
+  provider: Provider,
+  attempt attempt: Attempt,
+  state state: String,
+  code code: String,
+) -> Result(SignedIn, Refusal) {
+  let secret = secret.new()
+  sign_in_company.handle(
+    store,
+    provider,
+    secret,
+    sign_in_company.Command(attempt:, state:, code:, person_id: new_id()),
+  )
+  |> result.map(signed_in(_, secret))
+  |> result.map_error(fn(refusal) {
+    case refusal {
+      sign_in_company.NotYours -> AttemptRefused
+      sign_in_company.Disabled -> PersonDisabled
+      sign_in_company.Provider(error) -> provider_refusal(error)
+      sign_in_company.Store(error) -> store_refusal(error)
+    }
+  })
+}
+
+/// The caller has checked the token of the local user.
+pub fn sign_in_local(store: Store) -> Result(SignedIn, Refusal) {
+  let secret = secret.new()
+  sign_in_local.handle(store, secret)
+  |> result.map(signed_in(_, secret))
+  |> result.map_error(store_refusal)
+}
+
+const wait_ms = 500
+
+const waits = 20
+
+/// Who sends a request with this cookie. `provider` is the one that people of
+/// this installation use now, `None` for the local user.
+pub fn resume_session(
+  store: Store,
+  provider: Option(Provider),
+  cookie cookie: String,
+) -> Result(Visit, Refusal) {
+  use secret <- result.try(
+    secret.from_text(cookie) |> result.replace_error(NotSignedIn),
+  )
+  let wait = fn() { process.sleep(wait_ms) }
+  resume_session.handle(store, provider, secret, wait, waits)
+  |> result.map(fn(person) {
+    Visit(to_public(person), form_key: form_key(cookie))
+  })
+  |> result.map_error(fn(refusal) {
+    case refusal {
+      resume_session.NotSignedIn -> NotSignedIn
+      resume_session.TryAgain(detail:) -> TryAgain(detail:)
+      resume_session.Broken(detail:) -> Failed(detail:)
+    }
+  })
+}
+
+/// The `form_key` of the session with this cookie. It says nothing about whether
+/// the session lives.
+pub fn form_key(cookie: String) -> String {
+  case secret.from_text(cookie) {
+    Ok(secret) -> secret.value_for(secret, "form")
+    // Fits no form.
+    Error(Nil) -> secret.value_for(secret.new(), "form")
+  }
+}
+
+/// Ends the session of this browser. The person stays signed in at the provider.
+pub fn sign_out(store: Store, cookie cookie: String) -> Result(Nil, Refusal) {
+  case secret.from_text(cookie) {
+    Ok(secret) ->
+      sign_out.handle(store, secret) |> result.map_error(store_refusal)
+    Error(Nil) -> Ok(Nil)
+  }
+}
+
+/// May work without a browser go on for this person: a turn, an approval, a tool
+/// call. An unknown or disabled person is a no. A person of a company needs the
+/// word of the provider from the last ten hours, and a refusal of the provider
+/// takes it away. An error is not a yes: ask again, and do nothing until then.
+pub fn is_active(
+  store: Store,
+  person_id person_id: String,
+) -> Result(Bool, Refusal) {
+  check_person.handle(store, person_id) |> result.map_error(store_refusal)
+}
+
+/// Shuts a person out: their sessions end now, and the provider cannot sign them
+/// in.
+pub fn disable(
+  store: Store,
+  person_id person_id: String,
+) -> Result(Nil, Refusal) {
+  change(store, person_id, True)
+}
+
+/// Lets a person sign in again. It brings back no session.
+pub fn enable(
+  store: Store,
+  person_id person_id: String,
+) -> Result(Nil, Refusal) {
+  change(store, person_id, False)
+}
+
+fn change(
+  store: Store,
+  person_id: String,
+  disabled: Bool,
+) -> Result(Nil, Refusal) {
+  disable_person.handle(store, person_id, disabled)
+  |> result.map_error(fn(refusal) {
+    case refusal {
+      disable_person.UnknownPerson -> UnknownPerson
+      disable_person.LocalUser -> LocalUser
+      disable_person.Store(error) -> store_refusal(error)
+    }
+  })
+}
+
+fn new_id() -> String {
+  crypto.strong_random_bytes(16)
+  |> bit_array.base16_encode
+  |> string.lowercase
+}
+
+fn signed_in(person: domain.Person, secret: secret.Secret) -> SignedIn {
+  SignedIn(person: to_public(person), cookie: secret.to_text(secret))
+}
+
+fn to_public(person: domain.Person) -> Person {
+  let domain.Person(id:, issuer:, subject:, name:) = person
+  Person(id:, issuer:, subject:, name:)
+}
+
+fn to_settings(settings: Settings) -> provider.Settings {
+  let Settings(issuer:, client_id:, client_secret:, redirect_uri:, scopes:) =
+    settings
+  provider.Settings(issuer:, client_id:, client_secret:, redirect_uri:, scopes:)
+}
+
+fn provider_refusal(error: ports.ProviderError) -> Refusal {
+  case error {
+    ports.Denied(detail:) | ports.Untrusted(detail:) -> ProviderRefused(detail:)
+    ports.Unanswered(detail:) -> TryAgain("provider: " <> detail)
+  }
+}
+
+fn store_refusal(error: ports.StoreError) -> Refusal {
+  case error {
+    ports.StoreUnavailable -> TryAgain("database")
+    ports.StoreDefect(detail:) -> Failed(detail:)
+  }
+}

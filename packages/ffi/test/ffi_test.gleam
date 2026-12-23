@@ -65,3 +65,38 @@ pub fn ed25519_signs_as_the_standard_says_test() {
   assert ffi.ed25519_public_key(<<1>>) == Error(Nil)
   assert ffi.ed25519_sign(<<>>, <<1>>) == Error(Nil)
 }
+
+pub fn a_sealed_text_opens_with_its_own_key_only_test() {
+  let key = <<1:256>>
+  let assert Ok(sealed) = ffi.aes_seal(<<"text":utf8>>, key, <<"row":utf8>>)
+  assert ffi.aes_open(sealed, key, <<"row":utf8>>) == Ok(<<"text":utf8>>)
+  assert ffi.aes_open(sealed, <<2:256>>, <<"row":utf8>>) == Error(Nil)
+  assert ffi.aes_open(sealed, key, <<"other row":utf8>>) == Error(Nil)
+  assert ffi.aes_open(<<sealed:bits, 0>>, key, <<"row":utf8>>) == Error(Nil)
+  assert ffi.aes_open(<<1, 2, 3>>, key, <<"row":utf8>>) == Error(Nil)
+  assert ffi.aes_seal(<<"text":utf8>>, <<1:128>>, <<>>) == Error(Nil)
+  // The same text never looks the same.
+  assert ffi.aes_seal(<<"text":utf8>>, key, <<"row":utf8>>) != Ok(sealed)
+}
+
+pub fn no_provider_is_a_typed_failure_test() {
+  let assert Ok(_) =
+    ffi.oidc_start("nobody_there", "https://127.0.0.1:1", 1000, 0)
+  let client =
+    ffi.oidc_client(
+      "nobody_there",
+      "client",
+      "secret",
+      "https://hub.example/auth/callback",
+      1000,
+      fn(code) { "refused " <> code },
+      fn(detail) { "untrusted " <> detail },
+      fn(detail) { "unanswered " <> detail },
+    )
+  let ready = "unanswered provider_not_ready"
+  assert ffi.oidc_sign_in_url(client, ["openid"], "s", "n", "v") == Error(ready)
+  let assert Error("unanswered " <> _) =
+    ffi.oidc_exchange(client, "code", "n", "v")
+  let assert Error("unanswered " <> _) =
+    ffi.oidc_refresh(client, "token", "subject")
+}

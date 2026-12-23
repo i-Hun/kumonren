@@ -17,6 +17,7 @@ import hub/context.{type Context, Context}
 import hub/router
 import mcp_hub
 import models
+import people
 import pog
 import sessions
 import simplifile
@@ -29,6 +30,9 @@ pub const access_token = "user-0123456789abcdef0123456789abcdef"
 pub const engine_token = "engine-0123456789abcdef0123456789abcdef"
 
 pub const model = "synthetic-model"
+
+/// The local user in a browser.
+pub const visit = people.Visit(person: people.local_user, form_key: "form-key")
 
 pub fn settings() -> List(#(String, String)) {
   [

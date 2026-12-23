@@ -1,0 +1,78 @@
+//// Fakes of the ports. Every call is written down, so a test sees also what did
+//// not happen.
+
+import gleam/erlang/process.{type Subject}
+import gleam/option.{type Option, None, Some}
+import people/domain
+import people/ports
+
+pub const issuer = "https://login.example"
+
+pub const person =
+  domain.Person(
+    id: "0123456789abcdef0123456789abcdef",
+    issuer: issuer,
+    subject: "subject-1",
+    name: "Ada",
+  )
+
+pub type Calls =
+  Subject(String)
+
+pub fn calls(subject: Calls) -> List(String) {
+  case process.receive(subject, within: 0) {
+    Ok(call) -> [call, ..calls(subject)]
+    Error(Nil) -> []
+  }
+}
+
+/// Everything works and there is nobody yet.
+pub fn store(calls: Calls) -> ports.Store {
+  ports.Store(
+    use_attempt: fn(_) { done(calls, "use_attempt", True) },
+    start_session: fn(new, _) {
+      let ports.NewPerson(id:, issuer:, subject:, name:) = new
+      done(
+        calls,
+        "start_session",
+        Some(domain.Person(id:, issuer:, subject:, name:)),
+      )
+    },
+    read_session: fn(_) { done(calls, "read_session", None) },
+    ask_provider: fn(_) { done(calls, "ask_provider", True) },
+    stop_asking: fn(_) { done(calls, "stop_asking", Nil) },
+    confirm: fn(_, _) { done(calls, "confirm", True) },
+    refuse: fn(_) { done(calls, "refuse", Nil) },
+    seen: fn(_) { done(calls, "seen", Nil) },
+    end_session: fn(_) { done(calls, "end_session", Nil) },
+    set_disabled: fn(_, _) { done(calls, "set_disabled", True) },
+    read_person: fn(_) { done(calls, "read_person", None) },
+  )
+}
+
+fn done(calls: Calls, name: String, value: a) -> Result(a, ports.StoreError) {
+  process.send(calls, name)
+  Ok(value)
+}
+
+pub fn provider(
+  calls: Calls,
+  answer: Result(ports.Confirmed, ports.ProviderError),
+) -> ports.Provider {
+  ports.Provider(
+    issuer:,
+    sign_in_url: fn(_) { Ok(issuer <> "/authorize") },
+    exchange: fn(code, _) {
+      process.send(calls, "exchange " <> code)
+      answer
+    },
+    refresh: fn(token, subject) {
+      process.send(calls, "refresh " <> token <> " of " <> subject)
+      answer
+    },
+  )
+}
+
+pub fn confirmed(refresh_token: Option(String)) -> ports.Confirmed {
+  ports.Confirmed(subject: person.subject, name: "Ada", refresh_token:)
+}

@@ -1,0 +1,283 @@
+//// Sign-in of a person of a company through the routes, with a stand-in for the
+//// provider. `test/scenarios/sign_in` does the same with a real one.
+
+import gleam/bit_array
+import gleam/crypto
+import gleam/erlang/process.{type Subject}
+import gleam/http.{Get, Post}
+import gleam/http/response
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/result
+import gleam/string
+import gleam/uri
+import hub/context.{type Context, Context}
+import hub/router
+import hub/support
+import people
+import wisp.{type Response}
+import wisp/simulate
+
+const page = "https://login.example/authorize?state="
+
+/// A hub of a company. Codes that reach the provider are written down.
+fn company(codes: Subject(String)) -> Context {
+  let subject = crypto.strong_random_bytes(8) |> bit_array.base16_encode
+  let word =
+    people.Confirmed(subject:, name: "<b>Ada</b>", refresh_token: Some("r"))
+  let provider =
+    people.custom_provider(
+      issuer: "https://login.example",
+      sign_in_url: fn(attempt) {
+        Ok(page <> uri.percent_encode(people.attempt_state(attempt)))
+      },
+      exchange: fn(code, _) {
+        process.send(codes, code)
+        case code {
+          "good" -> Ok(word)
+          "silent" -> Error(people.TryAgain("no answer"))
+          _ -> Error(people.ProviderRefused("invalid_grant"))
+        }
+      },
+      refresh: fn(_, _) { Ok(word) },
+    )
+  let ctx = support.hub(support.database(), None)
+  Context(..ctx, company: Some(provider))
+}
+
+fn get(ctx: Context, path: String, cookies: String) -> Response {
+  simulate.request(Get, path)
+  |> simulate.header("cookie", cookies)
+  |> router.handle(ctx)
+}
+
+/// The whole header that sets a cookie of this name.
+fn set_cookie(response: Response, name: String) -> Result(String, Nil) {
+  list.key_filter(response.headers, "set-cookie")
+  |> list.find(string.starts_with(_, name <> "="))
+}
+
+fn cookie(response: Response, name: String) -> String {
+  let assert Ok(header) = set_cookie(response, name)
+  let lower = string.lowercase(header)
+  assert string.contains(lower, "; secure")
+  assert string.contains(lower, "; httponly")
+  assert string.contains(lower, "; samesite=lax")
+  assert string.contains(lower, "; path=/;")
+  assert !string.contains(lower, "domain=")
+  let assert Ok(#(value, _)) = string.split_once(header, ";")
+  value
+}
+
+/// The cookie of an attempt that has begun and its state.
+fn begin(ctx: Context) -> #(String, String) {
+  let response = get(ctx, "/login/company", "")
+  assert response.status == 303
+  let assert Ok(address) = response.get_header(response, "location")
+  let assert Ok(#("", state)) = string.split_once(address, page)
+  #(cookie(response, "__Host-kumoren_attempt"), state)
+}
+
+fn return(ctx: Context, attempt: String, state: String, code: String) {
+  let query = uri.query_to_string([#("state", state), #("code", code)])
+  get(ctx, "/auth/callback?" <> query, attempt)
+}
+
+fn sign_in(ctx: Context) -> String {
+  let #(attempt, state) = begin(ctx)
+  let response = return(ctx, attempt, state, "good")
+  assert response.status == 303
+  assert response.get_header(response, "location") == Ok("/")
+  cookie(response, "__Host-kumoren")
+}
+
+fn hidden(html: String, name: String) -> String {
+  let assert Ok(#(_, rest)) =
+    string.split_once(html, "name=\"" <> name <> "\" type=\"hidden\" value=\"")
+  let assert Ok(#(value, _)) = string.split_once(rest, "\"")
+  value
+}
+
+pub fn a_person_signs_in_and_out_test() {
+  let codes = process.new_subject()
+  let ctx = company(codes)
+  let first = get(ctx, "/", "")
+  assert first.status == 200
+  let html = simulate.read_body(first)
+  assert string.contains(html, "href=\"/login/company\"")
+  // Nobody of a company signs in with the token of the local user.
+  assert !string.contains(html, "<form")
+  let session = sign_in(ctx)
+  let page = get(ctx, "/", session)
+  assert page.status == 200
+  assert response.get_header(page, "cache-control") == Ok("no-store")
+  let html = simulate.read_body(page)
+  assert string.contains(html, "Signed in as &lt;b&gt;Ada&lt;/b&gt;")
+  let sign_out = fn(fields) {
+    simulate.request(Post, "/logout")
+    |> simulate.header("cookie", session)
+    |> simulate.form_body(fields)
+    |> router.handle(ctx)
+  }
+  assert sign_out([]).status == 403
+  assert sign_out([#("csrf", "wrong")]).status == 403
+  // Another person's form does not fit either.
+  let other = simulate.read_body(get(ctx, "/", sign_in(ctx)))
+  assert sign_out([#("csrf", hidden(other, "csrf"))]).status == 403
+  assert string.contains(
+    simulate.read_body(get(ctx, "/", session)),
+    "Signed in",
+  )
+  let out = sign_out([#("csrf", hidden(html, "csrf"))])
+  assert out.status == 303
+  let assert Ok(cleared) = set_cookie(out, "__Host-kumoren")
+  assert string.contains(cleared, "Max-Age=0")
+  // The old cookie opens nothing, also when a browser or a thief kept it.
+  let again = simulate.read_body(get(ctx, "/", session))
+  assert !string.contains(again, "Signed in")
+  assert string.contains(again, "href=\"/login/company\"")
+}
+
+pub fn a_return_without_its_own_attempt_is_refused_test() {
+  let codes = process.new_subject()
+  let ctx = company(codes)
+  let #(mine, state) = begin(ctx)
+  let #(_, foreign) = begin(ctx)
+  let refused = fn(response: Response) {
+    assert response.status == 400
+    assert set_cookie(response, "__Host-kumoren") == Error(Nil)
+  }
+  refused(return(ctx, "", state, "good"))
+  refused(return(ctx, mine, foreign, "good"))
+  refused(return(ctx, mine, "", "good"))
+  refused(return(ctx, mine <> "x", state, "good"))
+  refused(get(ctx, "/auth/callback?code=good", mine))
+  refused(get(ctx, "/auth/callback", mine))
+  assert process.receive(codes, 0) == Error(Nil)
+}
+
+/// A browser may keep a cookie longer than we asked, so the end is inside it.
+pub fn a_return_that_comes_too_late_is_refused_test() {
+  let ctx = company(process.new_subject())
+  let attempt = people.new_attempt()
+  let return_with_end = fn(end) {
+    let name = "__Host-kumoren_attempt"
+    let value = end <> ":" <> people.attempt_to_text(attempt)
+    let kept =
+      wisp.ok()
+      |> wisp.set_cookie(
+        simulate.request(Get, "/"),
+        name,
+        value,
+        wisp.Signed,
+        60,
+      )
+      |> cookie(name)
+    return(ctx, kept, people.attempt_state(attempt), "good").status
+  }
+  assert return_with_end("1700000000") == 400
+  assert return_with_end("99999999999") == 303
+}
+
+pub fn a_return_works_once_test() {
+  let codes = process.new_subject()
+  let ctx = company(codes)
+  let #(attempt, state) = begin(ctx)
+  let first = return(ctx, attempt, state, "good")
+  assert first.status == 303
+  let assert Ok(spent) = set_cookie(first, "__Host-kumoren_attempt")
+  assert string.contains(spent, "Max-Age=0")
+  // The browser forgets the cookie, a thief does not.
+  assert return(ctx, attempt, state, "good").status == 400
+  assert process.receive(codes, 0) == Ok("good")
+  assert process.receive(codes, 0) == Error(Nil)
+}
+
+pub fn a_refusal_of_the_provider_gives_no_session_test() {
+  let ctx = company(process.new_subject())
+  let outcome = fn(code) {
+    let #(attempt, state) = begin(ctx)
+    let response = return(ctx, attempt, state, code)
+    assert set_cookie(response, "__Host-kumoren") == Error(Nil)
+    response.status
+  }
+  assert outcome("replayed") == 403
+  assert outcome("silent") == 503
+  let error = fn(error) {
+    let #(attempt, state) = begin(ctx)
+    let query = uri.query_to_string([#("state", state), #("error", error)])
+    get(ctx, "/auth/callback?" <> query, attempt).status
+  }
+  assert error("access_denied") == 403
+  assert error("temporarily_unavailable") == 503
+}
+
+/// Nothing in the request chooses where a fresh session goes.
+pub fn no_address_from_outside_is_followed_test() {
+  let ctx = company(process.new_subject())
+  let #(attempt, state) = begin(ctx)
+  let query =
+    uri.query_to_string([
+      #("state", state),
+      #("code", "good"),
+      #("next", "https://evil.example"),
+      #("redirect_uri", "https://evil.example"),
+    ])
+  let response = get(ctx, "/auth/callback?" <> query, attempt)
+  assert response.get_header(response, "location") == Ok("/")
+}
+
+/// Until #56 gives rights, conversations belong to the local user alone, and to
+/// anybody else they look absent.
+pub fn a_person_of_a_company_sees_no_conversation_test() {
+  let ctx = company(process.new_subject())
+  let id = support.fresh("private")
+  let assert #(202, _) = support.message(ctx, id, "secret question")
+  let session = sign_in(ctx)
+  let foreign = get(ctx, "/session/" <> id, session)
+  let absent = get(ctx, "/session/" <> support.fresh("absent"), session)
+  assert foreign.status == 404
+  assert simulate.read_body(foreign) == simulate.read_body(absent)
+  let html = simulate.read_body(get(ctx, "/", session))
+  assert !string.contains(html, "/ask")
+  let asked =
+    simulate.request(Post, "/ask")
+    |> simulate.header("cookie", session)
+    |> simulate.form_body([
+      #("csrf", hidden(html, "csrf")),
+      #("id", id),
+      #("question", "let me in"),
+      #("key", string.repeat("AB", 32)),
+    ])
+    |> router.handle(ctx)
+  assert asked.status == 404
+  assert get(ctx, "/session/" <> id, "").status == 401
+}
+
+pub fn each_kind_of_installation_has_its_own_way_in_test() {
+  let company = company(process.new_subject())
+  let local = Context(..company, company: None)
+  assert get(local, "/login/company", "").status == 404
+  assert get(local, "/auth/callback?state=a&code=good", "").status == 404
+  let token = [#("token", support.access_token)]
+  let post =
+    simulate.request(Post, "/login")
+    |> simulate.form_body(token)
+    |> router.handle(company)
+  assert post.status == 404
+  // A cookie without the prefix may come from a neighbour host.
+  let assert Ok(#(_, value)) = string.split_once(sign_in(company), "=")
+  let planted = get(company, "/", "kumoren=" <> value)
+  assert !string.contains(simulate.read_body(planted), "Signed in")
+}
+
+pub fn a_cookie_that_we_never_gave_is_nobody_test() {
+  let ctx = company(process.new_subject())
+  let made_up =
+    crypto.strong_random_bytes(32) |> bit_array.base64_url_encode(False)
+  let as_cookie =
+    "__Host-kumoren=" <> bit_array.base64_encode(<<made_up:utf8>>, False)
+  use cookie <- list.each([as_cookie, "__Host-kumoren=", "__Host-kumoren=%%"])
+  assert get(ctx, "/session/any", cookie).status == 401
+  assert result.is_error(set_cookie(get(ctx, "/", cookie), "__Host-kumoren"))
+}

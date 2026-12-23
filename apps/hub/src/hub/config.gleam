@@ -8,9 +8,11 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/company
 import hub/reports
 import identity
 import models
+import people
 
 pub type Launcher {
   Launcher(url: String, token: String)
@@ -19,8 +21,11 @@ pub type Launcher {
 pub type Config {
   Config(
     database_url: String,
-    /// Bearer token of the single local user, until sign-in exists.
+    /// Bearer token of the local user.
     access_token: String,
+    /// Where the people of a company sign in. Without it the browser too takes
+    /// the token of the local user.
+    company: Option(people.Settings),
     /// Bearer token with which an engine claims turns.
     engine_token: String,
     /// Signs the token of one turn, and accepts one more key while keys change.
@@ -103,6 +108,15 @@ pub fn load() -> Result(Config, ConfigError) {
 pub fn read(get: Get) -> Result(Config, ConfigError) {
   use database_url <- result.try(required(get, "DATABASE_URL"))
   use access_token <- result.try(token(get, "KUMOREN_TOKEN"))
+  use company <- result.try(
+    company.read(get)
+    |> result.map_error(fn(problem) {
+      case problem {
+        company.Missing(name:) -> Missing(name:)
+        company.Invalid(name:) -> Invalid(name:)
+      }
+    }),
+  )
   use engine_token <- result.try(token(get, "KUMOREN_ENGINE_TOKEN"))
   // One secret for both would let the user act as an engine.
   use _ <- result.try(case engine_token == access_token {
@@ -152,6 +166,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   Config(
     database_url:,
     access_token:,
+    company:,
     engine_token:,
     turn_key:,
     turn_seconds:,

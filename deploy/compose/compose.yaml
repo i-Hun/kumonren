@@ -37,6 +37,12 @@ services:
     environment:
       DATABASE_URL: postgres://kumoren:${POSTGRES_PASSWORD:?run up.sh}@postgres:5432/kumoren
       KUMOREN_TOKEN: ${KUMOREN_TOKEN:?run up.sh}
+      # Sign-in at a company. Without it the browser takes KUMOREN_TOKEN.
+      KUMOREN_OIDC_ISSUER: ${KUMOREN_OIDC_ISSUER:-}
+      KUMOREN_OIDC_CLIENT_ID: ${KUMOREN_OIDC_CLIENT_ID:-}
+      KUMOREN_OIDC_CLIENT_SECRET: ${KUMOREN_OIDC_CLIENT_SECRET:-}
+      KUMOREN_OIDC_SCOPES: ${KUMOREN_OIDC_SCOPES:-}
+      KUMOREN_PUBLIC_URL: ${KUMOREN_PUBLIC_URL:-}
       KUMOREN_ENGINE_TOKEN: ${KUMOREN_ENGINE_TOKEN:?run up.sh}
       KUMOREN_TURN_KEY: ${KUMOREN_TURN_KEY:?run up.sh}
       KUMOREN_TURN_KEY_OTHER: ${KUMOREN_TURN_KEY_OTHER:-}

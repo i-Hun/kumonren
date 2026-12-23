@@ -14,5 +14,13 @@ Agents run without a live user and SCIM is after v1, so a disabled person's agen
 - A service agent has one human owner; on owner loss it is `orphaned`/`suspended`; grants never transfer.
 - Rules: [§5](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/05-identity-and-security.md).
 
+## Browser sessions (built 2026-12-23)
+- `packages/people` keeps people by `(issuer, subject)` and the sessions of their browsers; `oidcc` speaks to the provider.
+- Every request reads the session. The first one after 15 minutes refreshes at the provider, the others wait for it.
+- `invalid_grant` and similar answers end the session, and so does an answer that fails a check. No answer means no access, and the session stays for later. It ends then only if the answer was lost after the provider had replaced the refresh token.
+- A person without another live session then also loses the right to work without a browser, until they sign in again. Without a refusal the word of the provider holds for ten hours.
+- A session lives 15 minutes if the provider gives no refresh token or answers a refresh without an ID token.
+- Not built: `IdpStatus` for background starts, groups, sign-out at the provider, and a page where an administrator shuts a person out (`people.disable`, for #56).
+
 ## Consequences
 - IdP outages delay background work; re-enabling restores no grants.

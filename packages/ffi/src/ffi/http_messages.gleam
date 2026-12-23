@@ -1,9 +1,11 @@
 //// The options that `httpc` gets, and what it returns and sends as typed
 //// values. The public names are in `ffi`, which this file cannot import.
 
+import ffi/application
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode.{type Decoder}
 import gleam/erlang/atom.{type Atom}
+import gleam/erlang/charlist.{type Charlist}
 import gleam/erlang/process.{type Pid}
 import gleam/list
 import gleam/result
@@ -32,6 +34,18 @@ pub type Event {
   Finished
   Failed(Failure)
   Unknown
+}
+
+/// Time on top of the timeout for a fold that still works on the last bytes.
+pub const fold_grace_ms = 1000
+
+pub fn start() -> Result(Nil, String) {
+  application.start(["inets", "ssl"])
+}
+
+pub fn request_headers(headers: Headers) -> List(#(Charlist, Charlist)) {
+  use header <- list.map(headers)
+  #(charlist.from_string(header.0), charlist.from_string(header.1))
 }
 
 pub fn request_options(timeout_ms: Int) -> List(#(Atom, Dynamic)) {
@@ -173,3 +187,6 @@ fn connect_failure(reason: Dynamic) -> Failure {
 
 @external(erlang, "gleam_stdlib", "identity")
 pub fn pid_to_dynamic(pid: Pid) -> Dynamic
+
+@external(erlang, "httpc", "cancel_request")
+pub fn cancel(request_id: Dynamic) -> Nil
