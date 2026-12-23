@@ -1,6 +1,6 @@
 # ADR-0001: Control plane and agent runtime boundary
 
-Status: proposed 2026-12; revised 2026-12-20 (sleeping pod per agent; re-confirmed by [ADR-0019](0019-review-items-and-v1-guards.md)). [ADR-0041](0041-launcher-and-volumes.md) proposes changes.
+Status: proposed 2026-12; revised 2026-12-20 (sleeping pod per agent; re-confirmed by [ADR-0019](0019-review-items-and-v1-guards.md)). [ADR-0041](0041-launcher-and-volumes.md) changes it.
 
 ## Context
 Personal agents need files and packages that survive between messages; the hub owns schedules, session state and recovery.

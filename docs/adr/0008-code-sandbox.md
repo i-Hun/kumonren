@@ -1,6 +1,6 @@
 # ADR-0008: Where code runs: terminal container and compute plane
 
-Status: proposed 2026-12; revised 2026-12-20. [ADR-0041](0041-launcher-and-volumes.md) proposes changes.
+Status: proposed 2026-12; revised 2026-12-20. [ADR-0041](0041-launcher-and-volumes.md) changes it.
 
 ## Context
 Agents run untrusted commands; the engine and its turn token must stay out of reach.

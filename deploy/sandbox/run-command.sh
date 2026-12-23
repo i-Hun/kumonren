@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs one command of the model in /work and prints its output.
+# Runs one command of the model in /sandbox and prints its output.
 # Usage: run-command.sh SECONDS BYTES COMMAND
 # The last line is "EXIT_CODE TIMED_OUT CUT", the flags are 0 or 1.
 seconds="$1" bytes="$2" command="$3"

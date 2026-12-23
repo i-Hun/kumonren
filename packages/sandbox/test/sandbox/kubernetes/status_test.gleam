@@ -13,6 +13,7 @@ fn pod(phase: String, container: status.Container) -> Option(Pod) {
 pub fn state_table_test() {
   let ready = pod("Running", status.Ready)
   let deleting = Some(Pod(True, "Running", status.Ready, True))
+  let going = Some(Claim(deleting: True))
   let check = fn(pod: Option(Pod), claim: Option(Claim), wanted) {
     assert status.state(pod, claim) == wanted
   }
@@ -21,8 +22,11 @@ pub fn state_table_test() {
   check(ready, claim, domain.Running)
   check(deleting, claim, domain.Changing)
   check(deleting, None, domain.Changing)
-  check(None, Some(Claim(deleting: True)), domain.Changing)
-  check(ready, Some(Claim(deleting: True)), domain.Changing)
+  check(None, going, domain.Changing)
+  check(deleting, going, domain.Changing)
+  // The disk waits for the end of a pod that nobody ends.
+  check(ready, going, domain.Broken)
+  check(pod("Pending", status.Waiting), going, domain.Broken)
   // Its disk is gone. A stop and a start make both again.
   check(ready, None, domain.Broken)
   check(pod("Pending", status.Waiting), None, domain.Broken)

@@ -81,6 +81,11 @@ crash() {
   kube exec "sandbox-$1" -- bash -c 'kill -TERM 1' >/dev/null 2>&1 || true
   kube wait --for=jsonpath='{.status.phase}'=Succeeded "pod/sandbox-$1" --timeout 30s >/dev/null
 }
+holders() {
+  kube get pods -o json | jq -r --arg claim "sandbox-$1" '.items[]
+    | select(any(.spec.volumes[]?; .persistentVolumeClaim.claimName == $claim))
+    | .metadata.labels["kumoren.dev/sandbox"]'
+}
 may() { # WANTED VERB RESOURCE [OPTION...]: the rights of the launcher
   local wanted="$1" answer
   shift
@@ -100,10 +105,28 @@ extra() {
 (
   leave() { :; }
   . ../sandbox-smoke.sh
+  # A removal that meets a start may delete the claim under a new pod.
+  expect "a file" yes "$(out 'echo lost > ~/file && echo yes')"
+  kube delete pvc "sandbox-$one" --wait=false >/dev/null
+  expect "a disk that goes away under its pod" '{"state":"broken"} 200' "$(api GET "$one")"
+  expect "start with a new disk" ' 204' "$(api PUT "$one")"
+  expect "the new disk is empty" '' "$(out 'cat ~/file 2>/dev/null')"
   expect "remove the disk" ' 204' "$(api DELETE "$one")"
   claim() { kube get pvc "sandbox-$one" --ignore-not-found -o name; }
   for _ in {1..30}; do [ -z "$(claim)" ] && break; sleep 1; done
   expect "no claim is left" '' "$(claim)"
+  # What a launcher leaves that dies in the middle of a first start.
+  kube create -f - >/dev/null <<END
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sandbox-$one
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 2Gi}}
+END
+  expect "a disk without a pod" '{"state":"stopped"} 200' "$(api GET "$one")"
+  expect "start with the disk that is there" ' 204' "$(api PUT "$one")"
 )
 
 provider_admin() {

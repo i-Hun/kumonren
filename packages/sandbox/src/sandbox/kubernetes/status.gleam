@@ -31,12 +31,13 @@ pub type Claim {
 
 pub fn state(pod: Option(Pod), claim: Option(Claim)) -> State {
   case pod, claim {
-    Some(Pod(deleting: True, ..)), _ | _, Some(Claim(deleting: True)) ->
+    Some(Pod(deleting: True, ..)), _ | None, Some(Claim(deleting: True)) ->
       domain.Changing
     None, None -> domain.Absent
     None, Some(_) -> domain.Stopped
-    // Its disk is gone. A stop and a start make both again.
-    Some(_), None -> domain.Broken
+    // Its disk is gone, or goes as soon as the pod does: a removal that meets a
+    // start leaves that. A stop and a start make both again.
+    Some(_), None | Some(_), Some(Claim(deleting: True)) -> domain.Broken
     Some(pod), Some(_) -> pod_state(pod)
   }
 }

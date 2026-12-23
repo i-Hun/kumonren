@@ -5,6 +5,7 @@
 # set LAUNCHER_URL, LAUNCHER_TOKEN, FORBIDDEN, addresses that no sandbox may
 # reach, and WRITABLE, the only places it may write, and define these functions:
 #   crash NAME   kills the main process of the sandbox from the outside
+#   holders NAME prints every sandbox that has the disk of this one
 #   extra        checks of this driver, while the sandbox $one runs with ~/file
 #   leave        cleans up after the caller at the end
 : "${LAUNCHER_URL:?}" "${LAUNCHER_TOKEN:?}" "${FORBIDDEN:?}" "${WRITABLE:?}"
@@ -23,6 +24,10 @@ expect() { # WHAT WANTED GOT
 }
 refused() { # WHAT COMMAND: the command must fail inside the sandbox
   expect "$1" no "$(out "($2) >/dev/null 2>&1 && echo yes || echo no" | grep . | tail -1)"
+}
+lost_start() { # NAME: the caller is gone before the launcher answers
+  curl -sS -m 0.3 -o /dev/null -X PUT "$LAUNCHER_URL/v1/sandboxes/$1" \
+    -H "authorization: Bearer $LAUNCHER_TOKEN" 2>/dev/null || true
 }
 revive() { # WHAT: right after a crash the old state may still be reported
   local started
@@ -118,12 +123,22 @@ esac
 revive "start after the memory limit"
 expect "files survive the memory limit" kept "$(out 'cat ~/file')"
 
-expect "another sandbox" ' 204' "$(api PUT "$two")"
+lost_start "$two"
+expect "another sandbox, after a start whose answer was lost" ' 204' "$(api PUT "$two")"
 expect "files of another agent" '' "$(run "$two" 10 'cat ~/file 2>/dev/null' | sed 's/ 200$//' | jq -r .output)"
+expect "only its own agent has a disk" "$one $two" "$(holders "$one") $(holders "$two")"
 
 expect "stop" ' 204' "$(api POST "$one/stop")"
 expect "start after a stop" ' 204' "$(api PUT "$one")"
 expect "files survive a stop" kept "$(out 'cat ~/file')"
+for _ in 1 2 3; do
+  api POST "$one/stop" >/dev/null &
+  stopping=$!
+  api PUT "$one" >/dev/null
+  wait "$stopping"
+done
+revive "start after stops at the same time"
+expect "files survive stops and starts at the same time" kept "$(out 'cat ~/file')"
 
 # How a command ends when a person stops its turn.
 answer="$(mktemp)"
