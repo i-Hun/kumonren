@@ -37,7 +37,7 @@ pub fn the_owner_sees_every_change_test() {
   let store = ports.Store(..holding(), owned: fn(_) { Ok(Nil) })
   assert access(store)
     == Ok([
-      skill_hub.AccessChange(
+      domain.AccessChange(
         with: "team/sales",
         number: 1,
         given: True,

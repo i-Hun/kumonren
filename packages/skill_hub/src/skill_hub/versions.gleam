@@ -2,6 +2,7 @@
 //// words of this module into those of the registry and back.
 
 import gleam/list
+import gleam/option.{type Option, None}
 import gleam/result
 import registry
 import skill_hub/domain.{type Key, type Listed, type Outcome, type Stored}
@@ -88,6 +89,25 @@ pub fn list_label(
     version: version.number,
     sha256: version.sha256,
   )
+}
+
+pub fn shown(
+  versions: registry.Store,
+  key: Key,
+  number: Int,
+) -> Result(Option(String), registry.Refusal) {
+  use history <- result.map(registry.read_history(
+    versions,
+    scopes: key.scopes,
+    record: record(key),
+  ))
+  case list.any(history.moves, fn(move) { move.version == number }) {
+    True ->
+      list.find(history.versions, fn(version) { version.number == number })
+      |> result.map(fn(version) { version.sha256 })
+      |> option.from_result
+    False -> None
+  }
 }
 
 fn record(key: Key) -> registry.Record {
