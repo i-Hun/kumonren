@@ -171,7 +171,7 @@ idle 7
 sleep 15
 wait_state running 5
 echo 'ok: a new launcher does not stop a sandbox that may still be busy'
-idle 1800
+idle
 trap - EXIT
 cleanup
 )

@@ -144,11 +144,11 @@ kill_engine() {
   kube delete pod --grace-period=0 --force \
     -l app.kubernetes.io/instance=kumoren,app.kubernetes.io/component=engine
 }
-idle() { # SECONDS: starts a new launcher with this limit
+idle() { # [SECONDS]: starts a new launcher with this limit or the default one
   local old
   old="$(kube get pods -l app.kubernetes.io/component=launcher -o name)"
   helm upgrade kumoren ../helm/kumoren --kube-context kind-kumoren --namespace kumoren \
-    --reuse-values --wait --timeout 2m --set "launcher.sandbox.idleSeconds=$1" >/dev/null
+    --reuse-values --wait --timeout 2m --set "launcher.sandbox.idleSeconds=${1:-1800}" >/dev/null
   kube wait --for=delete "$old" --timeout 60s >/dev/null 2>&1 ||
     [ -z "$(kube get "$old" --ignore-not-found -o name)" ]
   tunnel kumoren-launcher 4101 4100 /readyz
