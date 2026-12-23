@@ -53,6 +53,28 @@ pub fn one_engine_releases_and_one_reclaims_test() {
     == ["turn.opened", "turn.claimed", "turn.released", "turn.claimed"]
 }
 
+pub fn release_waits_for_a_held_renewal_then_fences_late_packets_test() {
+  use turns, messages, db <- support.with_turns
+  support.drain(turns, 1)
+  let turn =
+    support.claimed_turn(turns, messages, support.fresh("session"), "task")
+  let reply = process.new_subject()
+  let assert Ok(Nil) =
+    storage.transaction(db, fn(_) { Nil }, fn(tx) {
+      let assert Ok(_) = sessions.hold_claim(tx, turn, 1, 60)
+      process.spawn(fn() {
+        process.send(reply, sessions.release_claim(db, turn, 1))
+      })
+      assert process.receive(reply, within: 100) == Error(Nil)
+      Ok(Nil)
+    })
+  assert process.receive(reply, within: 5000) == Ok(Ok(Nil))
+  assert sessions.renew_claim(turns, turn, 1, 60) == Error(sessions.ClaimLost)
+  let assert Ok(sessions.Claimed(turn_id:, claim_number: 2, ..)) =
+    sessions.claim_turn(turns, support.fresh("claim"), 60, None)
+  assert turn_id == turn
+}
+
 pub fn release_rechecks_the_lease_after_waiting_for_the_lock_test() {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)

@@ -138,6 +138,7 @@ pub fn the_token_of_another_turn_is_refused_test() {
     #("model-calls", model_body(support.model)),
     #("tool-calls", tool_body("atlas.read", name)),
     #("renew", []),
+    #("release", []),
     #("finish", finish_body(name, first_sessions(source))),
     #("fail", [#("code", json.string("stolen"))]),
     #("stopped", []),
@@ -413,7 +414,7 @@ pub fn every_engine_request_needs_an_idempotency_key_test() {
   let turn = claimed(context, support.fresh("s"))
   assert support.claim(context, "").0 == 422
   use action <- list.each([
-    "model-calls", "tool-calls", "renew", "finish", "fail", "stopped",
+    "model-calls", "tool-calls", "renew", "release", "finish", "fail", "stopped",
   ])
   assert call(context, turn, turn.token, action, "", [])
     == #(422, "{\"error\":\"invalid_idempotency_key\"}")
@@ -437,7 +438,7 @@ fn send_slowly(
     )
   }
   let path = "/internal/v1/turns/" <> turn.id <> "/" <> action
-  post(path, turn.token, "slow", body)
+  post(path, turn.token, action, body)
   |> request.set_body(internal.make_connection(reader, "secret-key-base"))
   |> send(context, _)
 }
@@ -452,6 +453,7 @@ pub fn a_turn_that_ends_while_the_body_arrives_gets_nothing_test() {
   use #(action, body) <- list.each([
     #("model-calls", model_body(support.model)),
     #("tool-calls", tool_body("atlas.read", name)),
+    #("release", []),
   ])
   let turn = claimed(context, support.fresh("s"))
   let fail = fn() {
@@ -485,14 +487,14 @@ pub fn a_token_that_expires_while_the_body_arrives_is_refused_test() {
         }
       }
     })
+  use #(action, body) <- list.each([
+    #("model-calls", model_body(support.model)),
+    #("release", []),
+  ])
   let answer =
-    send_slowly(
-      Context(..context, clock:),
-      turn,
-      "model-calls",
-      model_body(support.model),
-      fn() { process.send(expired, Nil) },
-    )
+    send_slowly(Context(..context, clock:), turn, action, body, fn() {
+      process.send(expired, Nil)
+    })
   assert answer == #(401, "{\"error\":\"unauthorized\"}")
   assert support.count(sends) == 0
 }

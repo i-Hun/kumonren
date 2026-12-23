@@ -36,15 +36,11 @@ fn take(ctx: Context) -> Turn {
 }
 
 pub fn only_the_live_signed_owner_can_hand_off_the_turn_test() {
-  let ctx = support.hub(support.database(), None)
+  use db <- support.with_database
+  let ctx = support.hub(db, None)
   support.drain(ctx)
-  let other = support.claimed(ctx, support.fresh("other"))
   let id = support.fresh("session")
   let turn = support.claimed(ctx, id)
-  assert call(ctx, turn, support.engine_token, "release", "release", []).0
-    == 401
-  assert call(ctx, turn, other.token, "release", "release", []).0 == 403
-  assert call(ctx, turn, turn.token, "release", "", []).0 == 422
   assert call(ctx, turn, turn.token, "release", "renew", []).0 == 422
   assert call(ctx, turn, turn.token, "release", "release", [
       #("claim_number", json.int(2)),
@@ -69,15 +65,45 @@ pub fn only_the_live_signed_owner_can_hand_off_the_turn_test() {
   // The previous claim key must not start an unrelated waiting turn either.
   let assert #(202, _) = support.message(ctx, support.fresh("queued"), "next")
   assert support.claim(ctx, turn.claim_key) == retired
-  let assert #(200, _) = support.claim(ctx, support.fresh("fresh"))
+  assert support.claim(ctx, support.fresh("fresh")).0 == 200
+}
+
+pub fn handoff_replays_the_paid_answer_without_restoring_the_request_budget_test() {
+  use db <- support.with_database
+  let sends = process.new_subject()
+  let provider = support.provider(sends, support.model, fn() { Nil })
+  let ctx = Context(..support.hub(db, Some(provider)), turn_request_limit: 1)
+  support.drain(ctx)
+  let ask = fn(turn: Turn, key) {
+    call(
+      ctx,
+      turn,
+      turn.token,
+      "model-calls",
+      key,
+      support.model_body(support.model),
+    )
+  }
+  let first = support.claimed(ctx, support.fresh("session"))
+  let assert #(200, paid) = ask(first, "first")
+  assert release(ctx, first) == released
+  assert ask(first, "second") == lost
+  let next = take(ctx)
+  assert next.id == first.id
+  assert ask(next, "first") == #(200, paid)
+  assert ask(next, "second")
+    == #(409, "{\"error\":\"turn_request_limit_reached\"}")
+  assert support.count(sends) == 1
 }
 
 pub fn personal_claims_serialize_across_hubs_until_stop_is_confirmed_test() {
-  let ctx = support.hub(support.database(), None)
+  use db <- support.with_database
+  let ctx = support.hub(db, None)
   support.drain(ctx)
   let sandbox = support.fresh("sandbox")
   let a = personal(ctx, sandbox)
-  let b = personal(support.hub(support.database(), None), sandbox)
+  use replica <- support.with_database
+  let b = personal(support.hub(replica, None), sandbox)
   let reports = Context(..a, reports: ["a", "b"])
   let other = personal(ctx, support.fresh("other"))
   list.each(["one", "two", "three", "four"], fn(question) {
@@ -124,7 +150,8 @@ pub fn personal_claims_serialize_across_hubs_until_stop_is_confirmed_test() {
 }
 
 pub fn a_silent_engine_cannot_release_or_replay_after_expiry_test() {
-  let ctx = support.hub(support.database(), None)
+  use db <- support.with_database
+  let ctx = support.hub(db, None)
   support.drain(ctx)
   let a = personal(ctx, support.fresh("sandbox"))
   let turn =
@@ -140,7 +167,8 @@ pub fn a_silent_engine_cannot_release_or_replay_after_expiry_test() {
 }
 
 pub fn a_short_lease_keeps_the_sandbox_during_stop_but_not_the_right_to_interrupt_test() {
-  let ctx = support.hub(support.database(), None)
+  use db <- support.with_database
+  let ctx = support.hub(db, None)
   support.drain(ctx)
   let a = personal(ctx, support.fresh("sandbox"))
   let id = support.fresh("session")
@@ -159,7 +187,8 @@ pub fn a_short_lease_keeps_the_sandbox_during_stop_but_not_the_right_to_interrup
 }
 
 pub fn a_stale_release_after_stop_cannot_interrupt_the_next_personal_session_test() {
-  let ctx = support.hub(support.database(), None)
+  use db <- support.with_database
+  let ctx = support.hub(db, None)
   support.drain(ctx)
   let a = personal(ctx, support.fresh("sandbox"))
   let id = support.fresh("session")
@@ -173,7 +202,8 @@ pub fn a_stale_release_after_stop_cannot_interrupt_the_next_personal_session_tes
 }
 
 pub fn a_handoff_does_not_change_the_sandbox_of_the_turn_test() {
-  let ctx = support.hub(support.database(), None)
+  use db <- support.with_database
+  let ctx = support.hub(db, None)
   support.drain(ctx)
   let a = personal(ctx, support.fresh("sandbox"))
   let turn = support.claimed(a, support.fresh("session"))
