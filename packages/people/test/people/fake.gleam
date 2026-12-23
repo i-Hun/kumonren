@@ -28,26 +28,31 @@ pub fn calls(subject: Calls) -> List(String) {
 
 /// Everything works and there is nobody yet.
 pub fn store(calls: Calls) -> ports.Store {
-  let done = fn(name, value) {
-    process.send(calls, name)
-    Ok(value)
-  }
   ports.Store(
-    use_attempt: fn(_) { done("use_attempt", True) },
+    use_attempt: fn(_) { done(calls, "use_attempt", True) },
     start_session: fn(new, _) {
       let ports.NewPerson(id:, issuer:, subject:, name:) = new
-      done("start_session", Some(domain.Person(id:, issuer:, subject:, name:)))
+      done(
+        calls,
+        "start_session",
+        Some(domain.Person(id:, issuer:, subject:, name:)),
+      )
     },
-    read_session: fn(_) { done("read_session", None) },
-    ask_provider: fn(_) { done("ask_provider", True) },
-    stop_asking: fn(_) { done("stop_asking", Nil) },
-    confirm: fn(_, _) { done("confirm", True) },
-    refuse: fn(_) { done("refuse", Nil) },
-    seen: fn(_) { done("seen", Nil) },
-    end_session: fn(_) { done("end_session", Nil) },
-    set_disabled: fn(_, _) { done("set_disabled", True) },
-    read_person: fn(_) { done("read_person", None) },
+    read_session: fn(_) { done(calls, "read_session", None) },
+    ask_provider: fn(_) { done(calls, "ask_provider", True) },
+    stop_asking: fn(_) { done(calls, "stop_asking", Nil) },
+    confirm: fn(_, _) { done(calls, "confirm", True) },
+    refuse: fn(_) { done(calls, "refuse", Nil) },
+    seen: fn(_) { done(calls, "seen", Nil) },
+    end_session: fn(_) { done(calls, "end_session", Nil) },
+    set_disabled: fn(_, _) { done(calls, "set_disabled", True) },
+    read_person: fn(_) { done(calls, "read_person", None) },
   )
+}
+
+fn done(calls: Calls, name: String, value: a) -> Result(a, ports.StoreError) {
+  process.send(calls, name)
+  Ok(value)
 }
 
 pub fn provider(

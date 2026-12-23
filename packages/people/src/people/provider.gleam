@@ -6,7 +6,6 @@ import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode
 import gleam/erlang/process.{type Pid}
 import gleam/list
-import gleam/option.{None, Some}
 import gleam/result
 import people/attempt
 import people/ports

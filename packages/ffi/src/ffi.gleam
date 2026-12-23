@@ -16,7 +16,6 @@ import gleam/erlang/atom.{type Atom}
 import gleam/erlang/charlist
 import gleam/erlang/process
 import gleam/int
-import gleam/list
 import gleam/result
 import gleam/string
 

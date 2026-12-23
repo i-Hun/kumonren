@@ -17,11 +17,11 @@ import storage
 
 pub const issuer = "https://login.example"
 
-pub fn with_db(run: fn(pog.Connection) -> Nil) -> Nil {
+pub fn with_db(run: fn(pog.Connection) -> a) -> Nil {
   let assert Ok(url) = envoy.get("DATABASE_URL")
   let assert Ok(config) = storage.pool(process.new_name("test_pool"), url, 6)
   let assert Ok(started) = pog.start(config)
-  run(started.data)
+  let _ = run(started.data)
   // Otherwise the pools of all tests together take every connection. After a
   // failed test the link does the same.
   process.send_exit(started.pid)
