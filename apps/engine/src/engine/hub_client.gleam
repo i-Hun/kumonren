@@ -176,19 +176,28 @@ pub type Reply {
 }
 
 /// One paid model request. The hub answers a repeat of the same key and input
-/// with the saved answer and pays once.
+/// with the saved answer and pays once. With `show_text` a person who watches
+/// the turn may see the text while the model writes it.
 pub fn ask_model(
   send: Send,
   turn: Turn,
   key key: String,
   input input: String,
+  show_text show_text: Bool,
   pause_ms model_pause_ms: Int,
 ) -> Result(Reply, PortError) {
+  let fields = [
+    #("model", json.string(turn.model)),
+    #("input", json.string(input)),
+  ]
   use output <- result.try(model_post(
     send,
     turn,
     key,
-    [#("model", json.string(turn.model)), #("input", json.string(input))],
+    case show_text {
+      True -> [#("show_text", json.bool(True)), ..fields]
+      False -> fields
+    },
     decode.at(["output"], decode.string),
     model_pause_ms,
   ))

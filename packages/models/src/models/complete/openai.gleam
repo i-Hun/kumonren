@@ -5,23 +5,21 @@
 import ffi
 import gleam/bit_array
 import gleam/bool
-import gleam/dynamic/decode.{type Decoder}
 import gleam/erlang/process
 import gleam/http
 import gleam/http/request.{type Request}
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/uri
+import models/complete/reply.{type Reply}
+import models/complete/stream
 import models/domain
 import models/input
 import models/ports
-
-/// A longer reply is not read as JSON: Erlang cannot decode huge numbers.
-const reply_byte_limit = 1_000_000
 
 /// The longest sleep the BEAM accepts is `2^32 - 1` ms, so a larger number of
 /// seconds cannot be waited for and its `Retry-After` is unreadable.
@@ -93,8 +91,18 @@ fn send(
   )
   let http_request =
     request.set_body(endpoint.request, body(wanted, asked) |> json.to_string)
-  use response <- result.try(dispatch(http_request, endpoint.timeout_ms))
-  read(response, asked.tools)
+  case wanted.show {
+    None -> {
+      use response <- result.try(dispatch(http_request, endpoint.timeout_ms))
+      use reply <- result.map(read(response))
+      reply.answer(reply, asked.tools)
+    }
+    Some(show) -> {
+      let watcher = Watcher(route: wanted.route, show: Some(show))
+      use reply <- result.map(watch(http_request, endpoint.timeout_ms, watcher))
+      reply.answer(reply, asked.tools)
+    }
+  }
 }
 
 /// A process of its own: a late message of the client does not reach the
@@ -109,10 +117,7 @@ fn dispatch(
       let sent =
         ffi.http_post(
           url: request.to_uri(http_request) |> uri.to_string,
-          // The content type is an argument of its own.
-          headers: list.filter(http_request.headers, fn(header) {
-            header.0 != "content-type"
-          }),
+          headers: headers(http_request),
           content_type: "application/json",
           body: bit_array.from_string(http_request.body),
           timeout_ms:,
@@ -135,6 +140,108 @@ fn dispatch(
       process.kill(caller)
       Error(ports.Interrupted(domain.Lost("timeout")))
     }
+  }
+}
+
+/// The content type is an argument of its own.
+fn headers(http_request: Request(String)) -> List(#(String, String)) {
+  list.filter(http_request.headers, fn(header) { header.0 != "content-type" })
+}
+
+/// Who sees the text while it arrives. After the first text that could not be
+/// shown nobody does, but the answer is paid and is read to its end.
+type Watcher {
+  Watcher(route: String, show: Option(fn(String) -> Result(Nil, Nil)))
+}
+
+type Body {
+  Unread
+  Events(stream.Stream)
+  /// The gateway answered with one JSON although a stream was asked for.
+  Whole(BitArray)
+}
+
+/// The bridge runs the fold in a process of its own, as `dispatch` does it.
+fn watch(
+  http_request: Request(String),
+  timeout_ms: Int,
+  watcher: Watcher,
+) -> Result(Reply, ports.Interrupted) {
+  use answered <- result.try(
+    ffi.http_post_stream(
+      url: request.to_uri(http_request) |> uri.to_string,
+      headers: headers(http_request),
+      content_type: "application/json",
+      body: bit_array.from_string(http_request.body),
+      timeout_ms:,
+      from: #(watcher, Unread),
+      with: take,
+    )
+    |> result.map_error(fn(error) { ports.Interrupted(failure(error)) }),
+  )
+  case answered {
+    ffi.HttpWhole(response) -> read(response)
+    ffi.HttpStreamed(#(_, Unread)) -> read(#(200, [], <<>>))
+    ffi.HttpStreamed(#(watcher, Whole(body))) -> {
+      use reply <- result.map(read(#(200, [], body)))
+      case reply.model == watcher.route {
+        True -> show(watcher, reply.content)
+        False -> watcher
+      }
+      reply
+    }
+    ffi.HttpStreamed(#(watcher, Events(stream))) -> {
+      use #(reply, rest) <- result.map(
+        stream.finish(stream) |> result.map_error(ports.Interrupted),
+      )
+      show(watcher, rest)
+      reply
+    }
+  }
+}
+
+fn take(
+  state: #(Watcher, Body),
+  headers: List(#(String, String)),
+  bytes: BitArray,
+) -> #(Watcher, Body) {
+  let #(watcher, body) = state
+  case body {
+    Unread ->
+      case is_event_stream(headers) {
+        True -> Events(stream.new(watcher.route, reply.byte_limit))
+        False -> Whole(<<>>)
+      }
+      |> fn(body) { take(#(watcher, body), headers, bytes) }
+    Events(stream) -> {
+      let #(stream, text) = stream.push(stream, bytes, ffi.monotonic_ms())
+      #(show(watcher, text), Events(stream))
+    }
+    // What is over the limit is enough to refuse the reply.
+    Whole(read) ->
+      case bit_array.byte_size(read) > reply.byte_limit {
+        True -> state
+        False -> #(watcher, Whole(<<read:bits, bytes:bits>>))
+      }
+  }
+}
+
+fn is_event_stream(headers: List(#(String, String))) -> Bool {
+  case list.key_find(headers, "content-type") {
+    Ok(value) ->
+      string.starts_with(string.lowercase(value), "text/event-stream")
+    Error(Nil) -> False
+  }
+}
+
+fn show(watcher: Watcher, text: String) -> Watcher {
+  case watcher.show, text {
+    None, _ | _, "" -> watcher
+    Some(show), _ ->
+      case show(text) {
+        Ok(Nil) -> watcher
+        Error(Nil) -> Watcher(..watcher, show: None)
+      }
   }
 }
 
@@ -171,10 +278,19 @@ fn body(wanted: ports.Request, asked: input.Input) -> Json {
     #("messages", json.array(asked.messages, message_json)),
   ]
   // Providers refuse an empty list of tools.
-  json.object(case asked.tools {
-    [] -> fields
-    tools -> list.append(fields, [#("tools", json.array(tools, tool_json))])
-  })
+  let tools = case asked.tools {
+    [] -> []
+    tools -> [#("tools", json.array(tools, tool_json))]
+  }
+  let stream = case wanted.show {
+    None -> []
+    // Without the option a stream carries no token counts.
+    Some(_) -> [
+      #("stream", json.bool(True)),
+      #("stream_options", json.object([#("include_usage", json.bool(True))])),
+    ]
+  }
+  json.object(list.flatten([fields, tools, stream]))
 }
 
 fn message_json(message: input.Message) -> Json {
@@ -233,135 +349,21 @@ fn tool_json(tool: input.Tool) -> Json {
   ])
 }
 
-type Completion {
-  Completion(
-    model: String,
-    content: String,
-    reasoning: String,
-    calls: List(input.ToolCall),
-    input_tokens: Int,
-    output_tokens: Int,
-  )
-}
-
 /// Neither the body nor a header of a refusal leaves this module: a header is
 /// read only as `Retry-After`.
-fn read(
-  reply: #(Int, List(#(String, String)), BitArray),
-  tools: List(input.Tool),
-) -> Result(domain.Answer, ports.Interrupted) {
-  let invalid = ports.Interrupted(domain.Lost("invalid_reply"))
-  let #(status, headers, bytes) = reply
+fn read(response: ffi.HttpReply) -> Result(Reply, ports.Interrupted) {
+  let #(status, headers, bytes) = response
   use <- bool.lazy_guard(status != 200, fn() {
-    Error(
-      ports.Interrupted(domain.Refused(status:, wait: retry_after(headers))),
-    )
+    lost(domain.Refused(status:, wait: retry_after(headers)))
   })
   use <- bool.guard(
-    when: bit_array.byte_size(bytes) > reply_byte_limit,
-    return: Error(ports.Interrupted(domain.Lost("reply_too_large"))),
+    when: bit_array.byte_size(bytes) > reply.byte_limit,
+    return: lost(domain.Lost("reply_too_large")),
   )
-  use text <- result.try(
-    bit_array.to_string(bytes) |> result.replace_error(invalid),
-  )
-  use completion <- result.try(
-    json.parse(from: text, using: completion_decoder())
-    |> result.replace_error(invalid),
-  )
-  let calls = json.array(completion.calls, output_call_json(_, tools))
-  let output =
-    json.object([
-      #("content", json.string(completion.content)),
-      #("reasoning", json.string(completion.reasoning)),
-      #("tool_calls", calls),
-    ])
-  Ok(domain.Answer(
-    model: completion.model,
-    output: json.to_string(output),
-    input_tokens: completion.input_tokens,
-    output_tokens: completion.output_tokens,
-  ))
+  reply.parse(bytes)
+  |> result.replace_error(ports.Interrupted(domain.Lost("invalid_reply")))
 }
 
-/// The name of the declared tool, not the one of the wire.
-fn output_call_json(call: input.ToolCall, tools: List(input.Tool)) -> Json {
-  let name =
-    list.find(tools, fn(tool) { input.wire_name(tool.name) == call.name })
-    |> result.map(fn(tool) { tool.name })
-    |> result.unwrap(call.name)
-  json.object([
-    #("id", json.string(call.id)),
-    #("name", json.string(name)),
-    #("arguments", json.string(call.arguments)),
-  ])
-}
-
-/// Exactly one choice. A reply without token counts keeps the maximum counted:
-/// the counts are then 0.
-fn completion_decoder() -> Decoder(Completion) {
-  let no_message = #("", "", [])
-  use model <- decode.field("model", decode.string)
-  use choices <- decode.field(
-    "choices",
-    decode.list(decode.at(["message"], reply_decoder())),
-  )
-  use usage <- decode.optional_field(
-    "usage",
-    None,
-    decode.optional(usage_decoder()),
-  )
-  let #(input_tokens, output_tokens) = option.unwrap(usage, #(0, 0))
-  let #(content, reasoning, calls) = case choices {
-    [choice] -> choice
-    _ -> no_message
-  }
-  let completion =
-    Completion(
-      model:,
-      content:,
-      reasoning:,
-      calls:,
-      input_tokens:,
-      output_tokens:,
-    )
-  case choices {
-    [_] -> decode.success(completion)
-    _ -> decode.failure(completion, "one choice")
-  }
-}
-
-fn reply_decoder() -> Decoder(#(String, String, List(input.ToolCall))) {
-  use content <- decode.optional_field(
-    "content",
-    None,
-    decode.optional(decode.string),
-  )
-  use reasoning <- decode.optional_field(
-    "reasoning_content",
-    None,
-    decode.optional(decode.string),
-  )
-  use calls <- decode.optional_field(
-    "tool_calls",
-    None,
-    decode.optional(decode.list(reply_call_decoder())),
-  )
-  decode.success(#(
-    option.unwrap(content, ""),
-    option.unwrap(reasoning, ""),
-    option.unwrap(calls, []),
-  ))
-}
-
-fn reply_call_decoder() -> Decoder(input.ToolCall) {
-  use id <- decode.field("id", decode.string)
-  use name <- decode.subfield(["function", "name"], decode.string)
-  use arguments <- decode.subfield(["function", "arguments"], decode.string)
-  decode.success(input.ToolCall(id:, name:, arguments:))
-}
-
-fn usage_decoder() -> Decoder(#(Int, Int)) {
-  use input_tokens <- decode.field("prompt_tokens", decode.int)
-  use output_tokens <- decode.field("completion_tokens", decode.int)
-  decode.success(#(input_tokens, output_tokens))
+fn lost(failure: domain.Failure) -> Result(a, ports.Interrupted) {
+  Error(ports.Interrupted(failure))
 }

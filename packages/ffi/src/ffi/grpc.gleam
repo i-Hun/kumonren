@@ -3,6 +3,7 @@
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode
 import gleam/erlang/atom.{type Atom}
+import gleam/erlang/charlist.{type Charlist}
 import gleam/int
 import gleam/result
 import gleam/uri
@@ -81,3 +82,41 @@ fn stream(
   definition: GrpcboxDef,
   options: Dynamic,
 ) -> Result(Dynamic, Dynamic)
+
+pub fn open(
+  name: String,
+  host: String,
+  port: Int,
+  authority: String,
+  certificate: String,
+  key: String,
+) -> Result(Dynamic, Dynamic) {
+  let file = fn(option, path) {
+    #(atom.create(option), charlist_to_dynamic(charlist.from_string(path)))
+  }
+  let tls = [
+    #(atom.create("verify"), atom.to_dynamic(atom.create("verify_peer"))),
+    file("cacertfile", authority),
+    file("certfile", certificate),
+    file("keyfile", key),
+    #(
+      atom.create("alpn_advertised_protocols"),
+      dynamic.list([dynamic.string("h2")]),
+    ),
+  ]
+  start_child(
+    name,
+    [#(atom.create("https"), charlist.from_string(host), port, tls)],
+    dynamic.properties([]),
+  )
+}
+
+@external(erlang, "grpcbox_channel_sup", "start_child")
+fn start_child(
+  name: String,
+  endpoints: List(#(Atom, Charlist, Int, List(#(Atom, Dynamic)))),
+  options: Dynamic,
+) -> Result(Dynamic, Dynamic)
+
+@external(erlang, "gleam_stdlib", "identity")
+fn charlist_to_dynamic(text: Charlist) -> Dynamic
