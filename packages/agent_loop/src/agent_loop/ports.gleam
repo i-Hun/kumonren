@@ -5,7 +5,9 @@ import gleam/json
 pub type Message {
   System(text: String)
   User(text: String)
-  Assistant(text: String, tool_calls: List(ToolCall))
+  /// `reasoning` is what the model thought before it answered, "" when it did
+  /// not say. The next request has to give it back.
+  Assistant(text: String, reasoning: String, tool_calls: List(ToolCall))
   ToolResult(call_id: String, content: String)
 }
 

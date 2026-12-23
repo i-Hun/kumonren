@@ -167,6 +167,7 @@ pub type TurnEnd {
   TurnBudgetExhausted(code: String)
   TurnRequestLimitReached
   TurnContextTooLarge
+  TurnOutputLimitReached
   TurnModelUnavailable
   TurnModelDenied(code: String)
   TurnJournalLost(PortError)
@@ -193,6 +194,7 @@ pub fn run_turn(
     turn.BudgetExhausted(code) -> TurnBudgetExhausted(code)
     turn.Failed(turn.TooManyRequests) -> TurnRequestLimitReached
     turn.Failed(turn.ContextTooLarge) -> TurnContextTooLarge
+    turn.Failed(turn.OutputLimitReached) -> TurnOutputLimitReached
     turn.Failed(turn.ModelUnavailable) -> TurnModelUnavailable
     turn.Failed(turn.ModelDenied(code)) -> TurnModelDenied(code)
     turn.JournalLost(error) -> TurnJournalLost(error)
@@ -251,10 +253,11 @@ pub fn execute_in_processes(
 
 pub fn completion(
   text: String,
+  reasoning: String,
   tool_calls: List(ToolCall),
   finish: Finish,
 ) -> Completion {
-  turn.Completion(text:, tool_calls:, finish:)
+  turn.Completion(text:, reasoning:, tool_calls:, finish:)
 }
 
 pub fn stopped() -> Finish {
@@ -305,25 +308,23 @@ pub fn user_message(text: String) -> Message {
   ports.User(text)
 }
 
-pub fn assistant_message(text: String, tool_calls: List(ToolCall)) -> Message {
-  ports.Assistant(text, tool_calls)
-}
+/// Takes the text, the reasoning ("" means none) and the calls.
+pub const assistant_message = ports.Assistant
 
-pub fn tool_result_message(call_id: String, content: String) -> Message {
-  ports.ToolResult(call_id, content)
-}
+/// Takes the id of the call and the content.
+pub const tool_result_message = ports.ToolResult
 
 pub fn read_message(
   message: Message,
   system system: fn(String) -> a,
   user user: fn(String) -> a,
-  assistant assistant: fn(String, List(ToolCall)) -> a,
+  assistant assistant: fn(String, String, List(ToolCall)) -> a,
   tool_result tool_result: fn(String, String) -> a,
 ) -> a {
   case message {
     ports.System(text) -> system(text)
     ports.User(text) -> user(text)
-    ports.Assistant(text, calls) -> assistant(text, calls)
+    ports.Assistant(text, reasoning, calls) -> assistant(text, reasoning, calls)
     ports.ToolResult(call_id, content) -> tool_result(call_id, content)
   }
 }

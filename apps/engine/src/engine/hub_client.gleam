@@ -170,9 +170,10 @@ fn path(turn: Turn, action: String) -> String {
   "/internal/v1/turns/" <> turn.id <> "/" <> action
 }
 
-/// What the model answered: a text, or calls of tools.
+/// What the model answered: a text, or calls of tools. `cut` when the output
+/// limit ended it.
 pub type Reply {
-  Reply(text: String, tool_calls: List(ToolCall))
+  Reply(text: String, reasoning: String, tool_calls: List(ToolCall), cut: Bool)
 }
 
 /// One paid model request. The hub answers a repeat of the same key and input
@@ -198,8 +199,12 @@ pub fn ask_model(
 
 fn reply_decoder() -> Decoder(Reply) {
   use text <- decode.field("content", decode.string)
+  // An answer saved before the reasoning was kept has none.
+  use reasoning <- decode.optional_field("reasoning", "", decode.string)
   use tool_calls <- decode.field("tool_calls", decode.list(call_decoder()))
-  decode.success(Reply(text:, tool_calls:))
+  // An answer saved before this field was kept counts as whole.
+  use cut <- decode.optional_field("cut", False, decode.bool)
+  decode.success(Reply(text:, reasoning:, tool_calls:, cut:))
 }
 
 /// A call as the hub writes it, in a model answer and in the journal.

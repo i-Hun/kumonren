@@ -27,9 +27,9 @@ pub fn the_reads_may_come_in_two_replies_test() {
   let #(a, content_a) = script.read_a()
   let #(b, content_b) = script.read_b()
   let messages = [
-    ports.Assistant("Read A.", [a]),
+    ports.Assistant("Read A.", "", [a]),
     ports.ToolResult(a.id, content_a),
-    ports.Assistant("Read B.", [b]),
+    ports.Assistant("Read B.", "", [b]),
     ports.ToolResult(b.id, content_b),
   ]
   assert handler.handle(support.task(), messages, expected_text())

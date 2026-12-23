@@ -1,4 +1,4 @@
 apiVersion: v2
 name: sandbox-admission
 version: 0.2.0
-kubeVersion: ">=1.33.0-0"
+kubeVersion: ">=1.32.0-0"

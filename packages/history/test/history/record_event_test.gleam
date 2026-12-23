@@ -1,7 +1,9 @@
 //// Behaviour of the slice with a fake store. No database needed.
 
 import gleam/list
-import history/domain.{Compacted, Said, Summarized, User}
+import gleam/string
+import history/codec
+import history/domain.{Compacted, ModelReply, Said, Summarized, ToolCall, User}
 import history/ports
 import history/record_event/handler.{Command}
 import history/support
@@ -72,4 +74,27 @@ pub fn a_list_known_in_part_is_refused_test() {
       Said(User("two")),
     ])
     == Error(handler.Refused(domain.RequestKeyReused))
+}
+
+pub fn a_stored_reply_keeps_its_reasoning_test() {
+  let reply = fn(reasoning) {
+    Said(ModelReply("said", reasoning, [ToolCall("a", "read", "{}")]))
+  }
+  let #(kind, body) = codec.encode(reply("I \"must\" read"))
+  assert codec.decode(kind, body) == Ok(reply("I \"must\" read"))
+}
+
+pub fn a_reply_stored_without_reasoning_is_still_read_test() {
+  assert codec.decode("model_reply", "{\"text\":\"said\",\"tool_calls\":[]}")
+    == Ok(Said(ModelReply("said", "", [])))
+}
+
+pub fn the_reasoning_counts_in_the_size_of_an_event_test() {
+  let half = string.repeat("a", domain.event_byte_limit / 2)
+  let entry = fn(reasoning) {
+    domain.entry("turn", "key", Said(ModelReply(half, reasoning, [])))
+  }
+  let assert Ok(_) = entry(half)
+  assert entry(half <> "a")
+    == Error(domain.EventTooLarge(domain.event_byte_limit))
 }

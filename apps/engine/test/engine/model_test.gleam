@@ -2,6 +2,7 @@
 
 import agent_loop
 import engine/hub_client.{type Call}
+import engine/journal
 import engine/model
 import engine/turn
 import gleam/erlang/process
@@ -19,6 +20,9 @@ const claimed =
     question: "Compare",
     sandbox: None,
   )
+
+const a_call =
+  "{\\\"id\\\":\\\"c\\\",\\\"name\\\":\\\"read\\\",\\\"arguments\\\":\\\"{}\\\"}"
 
 const ready =
   "{\"state\":\"ready\",\"messages\":[{\"kind\":\"user\",\"text\":\"the copy\"}]}"
@@ -59,9 +63,20 @@ fn received(calls: process.Subject(Call)) -> List(Call) {
 
 /// One request of a loop that holds its own messages.
 fn ask(send: hub_client.Send) -> agent_loop.TurnEnd {
+  run(send).end
+}
+
+fn run(send: hub_client.Send) -> agent_loop.TurnResult {
+  run_with(model.complete(send, claimed, _, 0))
+}
+
+fn run_with(
+  complete: fn(agent_loop.ModelRequest) ->
+    Result(agent_loop.Completion, agent_loop.PortError),
+) -> agent_loop.TurnResult {
   let ports =
     agent_loop.turn_ports(
-      complete: model.complete(send, claimed, _, 0),
+      complete:,
       record: fn(_, _) { Ok(Nil) },
       execute: fn(_) { [] },
       control: agent_loop.continue_turn,
@@ -76,7 +91,7 @@ fn ask(send: hub_client.Send) -> agent_loop.TurnEnd {
       max_output_tokens: 0,
     )
   let entries = [agent_loop.said(agent_loop.user_message("of the loop"))]
-  agent_loop.run_turn(ports, config, entries).end
+  agent_loop.run_turn(ports, config, entries)
 }
 
 fn keys(calls: List(Call)) -> List(String) {
@@ -92,6 +107,70 @@ pub fn the_working_copy_is_sent_test() {
   assert asked.key == "model-1"
   assert string.contains(asked.body, "the copy")
   assert !string.contains(asked.body, "of the loop")
+}
+
+/// One entry of the journal as the hub gives it back.
+fn entry(reasoning: String) -> String {
+  "{\"kind\":\"assistant\",\"text\":\"said\","
+  <> reasoning
+  <> "\"tool_calls\":[{\"id\":\"c\",\"name\":\"read\",\"arguments\":\"{}\"}]}"
+}
+
+fn read(entry: String) -> List(agent_loop.TurnEntry) {
+  let #(send, _) = script([Ok(#(200, "{\"entries\":[" <> entry <> "]}"))])
+  let assert Ok(entries) = journal.read(send, claimed)
+  entries
+}
+
+pub fn the_journal_keeps_the_reasoning_test() {
+  let entries = read(entry("\"reasoning\":\"I must read\","))
+  let #(send, calls) = script([Ok(#(200, "{}"))])
+  assert journal.record(send, claimed, 0, entries) == Ok(Nil)
+  let assert [stored] = calls()
+  assert stored.body
+    == "{\"events\":[" <> entry("\"reasoning\":\"I must read\",") <> "]}"
+}
+
+pub fn an_entry_without_reasoning_is_still_read_test() {
+  assert read(entry("")) == read(entry("\"reasoning\":\"\","))
+}
+
+/// The answer to the person is the text alone; the journal gets the reasoning.
+pub fn the_reasoning_of_an_answer_goes_to_the_loop_only_test() {
+  let output =
+    "{\"output\":\"{\\\"content\\\":\\\"done\\\",\\\"reasoning\\\":\\\"I thought\\\",\\\"tool_calls\\\":[]}\"}"
+  let #(send, _) = script([Ok(#(200, ready)), Ok(#(200, output))])
+  let result = run(send)
+  assert result.end == agent_loop.TurnFinished("done")
+  let assert Ok(last) = list.last(result.entries)
+  assert last
+    == agent_loop.said(agent_loop.assistant_message("done", "I thought", []))
+}
+
+pub fn a_cut_answer_ends_at_the_output_limit_test() {
+  use #(cut, calls, finish) <- list.each([
+    #(",\\\"cut\\\":true", "", agent_loop.length_limit()),
+    #(",\\\"cut\\\":true", a_call, agent_loop.length_limit()),
+    #(",\\\"cut\\\":false", "", agent_loop.stopped()),
+    #(",\\\"cut\\\":false", a_call, agent_loop.tool_use()),
+    // Saved before the field was there.
+    #("", "", agent_loop.stopped()),
+  ])
+  let output =
+    "{\"output\":\"{\\\"content\\\":\\\"half\\\",\\\"tool_calls\\\":["
+    <> calls
+    <> "]"
+    <> cut
+    <> "}\"}"
+  let #(send, _) = script([Ok(#(200, ready)), Ok(#(200, output))])
+  let finishes = process.new_subject()
+  let _ =
+    run_with(fn(request) {
+      let assert Ok(completion) = model.complete(send, claimed, request, 0)
+      process.send(finishes, completion.finish)
+      Error(agent_loop.unavailable())
+    })
+  assert process.receive(finishes, within: 0) == Ok(finish)
 }
 
 pub fn a_long_copy_is_summarised_through_the_paid_route_test() {

@@ -70,6 +70,14 @@ fn call(
   url: String,
   timeout_ms: Int,
 ) -> Result(domain.Answer, ports.Interrupted) {
+  call_with(url, timeout_ms, input)
+}
+
+fn call_with(
+  url: String,
+  timeout_ms: Int,
+  input: String,
+) -> Result(domain.Answer, ports.Interrupted) {
   let assert Ok(provider) =
     models.openai_provider(url:, key: "secret-key", timeout_ms:)
   provider.send(ports.Request(
@@ -99,7 +107,7 @@ pub fn the_answer_carries_the_actual_model_and_tokens_test() {
   assert answer.input_tokens == 5
   assert answer.output_tokens == 7
   assert answer.output
-    == "{\"content\":\"\",\"tool_calls\":[{\"id\":\"c1\",\"name\":\"atlas.read\",\"arguments\":\"{}\"}]}"
+    == "{\"content\":\"\",\"reasoning\":\"\",\"tool_calls\":[{\"id\":\"c1\",\"name\":\"atlas.read\",\"arguments\":\"{}\"}],\"cut\":false}"
   let assert Ok(sent) = process.receive(seen, within: 0)
   assert sent.path == "/v1/chat/completions"
   assert sent.authorization == "Bearer secret-key"
@@ -107,6 +115,64 @@ pub fn the_answer_carries_the_actual_model_and_tokens_test() {
   assert string.contains(sent.body, "\"max_tokens\":100")
   assert string.contains(sent.body, "\"name\":\"atlas_read\"")
   assert !string.contains(sent.body, "secret-key")
+}
+
+pub fn the_reasoning_of_a_reply_is_kept_test() {
+  use #(value, kept) <- list.each([
+    #("\"I must read\"", "I must read"),
+    #("null", ""),
+  ])
+  let body =
+    string.replace(
+      reply,
+      "\"content\":null",
+      "\"content\":null,\"reasoning_content\":" <> value,
+    )
+  let port = serve(process.new_subject(), 200, [], body, 0)
+  let assert Ok(answer) = call(local(port), 5000)
+  assert string.starts_with(
+    answer.output,
+    "{\"content\":\"\",\"reasoning\":\"" <> kept <> "\",\"tool_calls\":[{",
+  )
+}
+
+pub fn a_reply_cut_by_the_output_limit_is_marked_test() {
+  use #(field, cut) <- list.each([
+    #("\"finish_reason\":\"length\",", "true"),
+    #("\"finish_reason\":\"stop\",", "false"),
+    #("\"finish_reason\":null,", "false"),
+    #("", "false"),
+  ])
+  let body =
+    string.replace(reply, "{\"message\"", "{" <> field <> "\"message\"")
+  let port = serve(process.new_subject(), 200, [], body, 0)
+  let assert Ok(answer) = call(local(port), 5000)
+  assert string.ends_with(answer.output, "],\"cut\":" <> cut <> "}")
+}
+
+/// An assistant message as the provider gets it.
+fn sent_message(fields: String) -> String {
+  let seen = process.new_subject()
+  let port = serve(seen, 200, [], reply, 0)
+  let input =
+    "{\"messages\":[{\"role\":\"assistant\",\"content\":\"\"" <> fields <> "}]}"
+  let assert Ok(_) = call_with(local(port), 5000, input)
+  let assert Ok(sent) = process.receive(seen, within: 0)
+  sent.body
+}
+
+pub fn the_reasoning_of_a_message_is_sent_back_test() {
+  let calls =
+    ",\"tool_calls\":[{\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"read\",\"arguments\":\"{}\"}}]"
+  let reasoning = ",\"reasoning_content\":\"I must read\""
+  use calls <- list.each(["", calls])
+  assert string.contains(
+    sent_message(reasoning <> calls),
+    reasoning <> calls <> "}]",
+  )
+  assert !string.contains(sent_message(calls), "reasoning_content")
+  let empty = ",\"reasoning_content\":\"\""
+  assert !string.contains(sent_message(empty <> calls), "reasoning_content")
 }
 
 pub fn a_reply_without_usage_has_no_tokens_test() {

@@ -42,9 +42,9 @@ pub fn a_summary_replaces_the_steps_before_it_test() {
       System("rules"),
       User("task"),
       User("Summary of the earlier work:\nread A"),
-      ModelReply("reply", [ToolCall("a", "atlas.read", "{}")]),
+      ModelReply("reply", "", [ToolCall("a", "atlas.read", "{}")]),
       ToolResult("a", "B"),
-      ModelReply("reply", []),
+      ModelReply("reply", "", []),
     ]
 }
 

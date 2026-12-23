@@ -13,8 +13,9 @@ pub fn encode(event: Event) -> #(String, String) {
   let #(kind, fields) = case event {
     Said(System(text)) -> #("system", [#("text", json.string(text))])
     Said(User(text)) -> #("user", [#("text", json.string(text))])
-    Said(ModelReply(text:, tool_calls:)) -> #("model_reply", [
+    Said(ModelReply(text:, reasoning:, tool_calls:)) -> #("model_reply", [
       #("text", json.string(text)),
+      #("reasoning", json.string(reasoning)),
       #("tool_calls", json.array(tool_calls, tool_call_json)),
     ])
     Said(ToolResult(call_id:, content:)) -> #("tool_result", [
@@ -92,8 +93,10 @@ fn reply() -> Decoder(Event) {
     decode.success(ToolCall(id:, name:, arguments:))
   }
   use text <- decode.field("text", decode.string)
+  // Rows written before the reasoning was kept have none.
+  use reasoning <- decode.optional_field("reasoning", "", decode.string)
   use tool_calls <- decode.field("tool_calls", decode.list(call))
-  decode.success(Said(ModelReply(text:, tool_calls:)))
+  decode.success(Said(ModelReply(text:, reasoning:, tool_calls:)))
 }
 
 fn tool_result() -> Decoder(Event) {

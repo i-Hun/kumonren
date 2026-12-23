@@ -51,11 +51,12 @@ pub fn complete(
     "model-" <> int.to_string(request.number),
     messages,
   ))
-  let finish = case reply.tool_calls {
-    [] -> agent_loop.stopped()
-    [_, ..] -> agent_loop.tool_use()
+  let finish = case reply.cut, reply.tool_calls {
+    True, _ -> agent_loop.length_limit()
+    False, [] -> agent_loop.stopped()
+    False, [_, ..] -> agent_loop.tool_use()
   }
-  agent_loop.completion(reply.text, reply.tool_calls, finish)
+  agent_loop.completion(reply.text, reply.reasoning, reply.tool_calls, finish)
 }
 
 /// Keeps an unreachable hub apart from an unknown outcome of a paid request,

@@ -158,13 +158,39 @@ fn send_request(
       domain.Failed(domain.ModelDenied(code)),
       state,
     )
+    Ok(domain.Completion(text:, tool_calls: [], finish: domain.Length, ..)) ->
+      ask_again(ports, config, state, text)
     Ok(completion) -> dispatch(ports, config, state, completion)
   }
 }
 
-/// The reply is journaled before any call of it runs. A reply cut by the
-/// output limit is journaled together with its refusals, so no restart can find
-/// its calls unanswered.
+/// A reply without calls that the output limit cut is no answer. It is journaled
+/// together with what the model is told about it, so no restart can take it for
+/// one. Its reasoning is long and of no use for the next request.
+fn ask_again(
+  ports: domain.Ports,
+  config: domain.Config,
+  state: State,
+  text: String,
+) -> #(domain.Outcome, State) {
+  case calls.cut_replies(state.messages) >= domain.cut_replies_limit {
+    True -> #(domain.Failed(domain.OutputLimitReached), state)
+    False -> {
+      let batch = [
+        domain.Said(ports.Assistant(text, "", [])),
+        domain.Said(ports.User(domain.cut_reply_text)),
+      ]
+      case commit(ports, state, batch) {
+        Error(error) -> #(domain.JournalLost(error), state)
+        Ok(next) -> after_batch(ports, config, next, [])
+      }
+    }
+  }
+}
+
+/// The reply is journaled before any call of it runs. A reply with calls cut by
+/// the output limit is journaled together with its refusals, so no restart can
+/// find its calls unanswered.
 fn dispatch(
   ports: domain.Ports,
   config: domain.Config,
@@ -174,7 +200,8 @@ fn dispatch(
   let taken =
     list.append(calls.call_ids(state.messages), calls.started(state.entries))
   let unique = calls.unique_calls(completion.tool_calls, taken)
-  let reply = domain.Said(ports.Assistant(completion.text, unique))
+  let reply =
+    domain.Said(ports.Assistant(completion.text, completion.reasoning, unique))
   let cut = case completion.finish {
     domain.Length -> results_for(unique, domain.length_text)
     domain.Stop | domain.ToolUse -> []
