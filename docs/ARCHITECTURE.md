@@ -56,16 +56,16 @@ People of a company sign in at its OpenID Connect provider (`KUMOREN_OIDC_*`, He
 
 ## Agent loop
 
-The loop is a port of the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loop-amended-2026-12-22)): a short prompt and few tools. With two reports the engine compares them without access to a sandbox. With a launcher URL and no reports the personal agent can run commands and work with files. Without one it has no sandbox tools. The gateway and asking a person are *planned*.
+The loop is a port of the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loop-amended-2026-12-22)): a short prompt and few tools. With two reports the engine compares them without access to a sandbox. With a launcher URL and no reports the personal agent can run commands, work with files and plan on [its own task board](../packages/tasks/src/tasks.gleam). Without one it has no sandbox tools. The gateway and asking a person are *planned*.
 
 1. The hub accepts a message. It opens a turn if idle, steers the running turn or queues the message while stopping.
 2. The engine sends the context to the model through the gateway.
 3. The model answers or proposes a tool call.
 4. A command goes to the sandbox, and so do the [base tools](adr/0014-kumoren-engine.md#base-tools-amended-2026-12-22) for files. Any other call goes to the hub, which allows it, refuses it or asks a person.
-5. The result returns to the context. The full result stays in the hub.
+5. The result returns to the context. The hub keeps it in full.
 6. The loop ends with an answer, Stop, an empty budget or a wait for a person.
 
-While the model writes, the text of the personal agent's answer comes in parts in the event stream of the turn. It is a temporary view: the answer that the session stores is the one that counts ([ADR-0049](adr/0049-reply-text-in-the-event-stream.md)).
+While the model writes, the personal agent's answer comes in parts in the turn's event stream. It is a temporary view: the answer that the session stores is the one that counts ([ADR-0049](adr/0049-reply-text-in-the-event-stream.md)).
 
 **Conversation.** Use Continue on the session page to correct a running turn or ask the next question. Resending the same form does not add a message. Reload to see whether a correction is pending or read. Read means it is in the turn journal, not that the model has answered it. A correction that beats completion keeps the turn open. Stop and failure queue unread corrections in order; the next one starts when the turn ends. Losing a lease instead lets another engine resume the same turn.
 

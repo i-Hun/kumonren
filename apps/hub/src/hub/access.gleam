@@ -145,6 +145,11 @@ fn session_of(events: List(audit.Recorded)) -> Result(String, Nil) {
   }
 }
 
+/// The person of a session, or nobody knows now.
+pub fn owner_of(context: Context, session_id: String) -> Result(String, Nil) {
+  owner(context, session_id) |> result.map_error(log)
+}
+
 /// Why no engine may work for the person of a session.
 pub type Obstacle {
   NotActive
@@ -236,6 +241,20 @@ pub fn is_own_sandbox(
         log(refusal)
         Unknown
       })
+  }
+}
+
+/// For what belongs to the person's own agent, as their board: a turn of a team
+/// agent may neither read nor change it. `next` gets the owner.
+pub fn require_own_agent(
+  context: Context,
+  session_id: String,
+  next: fn(String) -> Response,
+) -> Response {
+  case team(context, session_id), owner_of(context, session_id) {
+    Ok(Some(_)), _ -> reply.problem("tool_denied", 403)
+    Ok(None), Ok(owner) -> next(owner)
+    _, _ -> reply.problem("try_again", 503)
   }
 }
 

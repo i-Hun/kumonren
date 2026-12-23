@@ -112,18 +112,14 @@ fn each(values: List(a), run: fn(a) -> Nil) -> Nil {
 }
 
 pub fn an_administrator_outside_the_team_gets_nothing_test() {
-  use db, admin, team <- with_team
+  use db, admin, _ <- with_team
   let ctx = hub(db)
+  let team =
+    company_people.team_of(db, admin, company_people.someone(db, "Bo").id)
   let person = people.Person(id: admin, issuer: "i", subject: "s", name: "A")
   let response =
     access.open_team_conversation(ctx, person, team, "plan", fn(_) { wisp.ok() })
-  // The local user is a member and may be the administrator too.
-  case admin == people.local_user.id {
-    True -> Nil
-    False -> {
-      assert response.status == 404
-    }
-  }
+  assert response.status == 404
 }
 
 pub fn without_sandboxes_a_team_message_is_refused_and_not_stored_test() {
@@ -231,4 +227,17 @@ pub fn two_members_in_a_row_share_nothing_test() {
   let response =
     access.require_conversation(ctx, second, a, fn(_) { wisp.ok() })
   assert response.status == 404
+}
+
+/// The board is personal: a turn of a team agent neither reads nor writes it.
+pub fn a_team_turn_has_no_board_test() {
+  use db, _, team <- with_team
+  let ctx = hub(db)
+  let turn = asked(ctx, team, support.fresh("plan"))
+  use action <- each(["list", "add"])
+  assert support.call(ctx, turn, turn.token, "tasks", "k-" <> action, [
+      #("action", json.string(action)),
+      #("title", json.string("x")),
+    ])
+    == #(403, "{\"error\":\"tool_denied\"}")
 }
