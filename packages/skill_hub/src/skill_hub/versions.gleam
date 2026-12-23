@@ -1,9 +1,10 @@
 //// Adapter to the registry, which owns versions and labels. It only turns the
 //// words of this module into those of the registry and back.
 
+import gleam/list
 import gleam/result
 import registry
-import skill_hub/domain.{type Key, type Outcome, type Stored}
+import skill_hub/domain.{type Key, type Listed, type Outcome, type Stored}
 import skill_hub/ports
 
 pub fn save_draft(
@@ -56,6 +57,37 @@ pub fn read(
     selector:,
   ))
   domain.Stored(version: version.number, sha256: version.sha256, text:)
+}
+
+/// The registry has no smaller question that tells an owner from a stranger.
+pub fn owned(
+  versions: registry.Store,
+  key: Key,
+) -> Result(Nil, registry.Refusal) {
+  registry.read_history(versions, scopes: key.scopes, record: record(key))
+  |> result.replace(Nil)
+}
+
+pub fn list_label(
+  versions: registry.Store,
+  scopes: List(String),
+  singles: List(#(String, String)),
+  label: String,
+) -> Result(List(Listed), registry.Refusal) {
+  use found <- result.map(registry.list_labelled(
+    versions,
+    scopes:,
+    kind: registry.Skill,
+    singles:,
+    label:,
+  ))
+  use #(record, version) <- list.map(found)
+  domain.Listed(
+    scope: record.scope,
+    name: record.name,
+    version: version.number,
+    sha256: version.sha256,
+  )
 }
 
 fn record(key: Key) -> registry.Record {

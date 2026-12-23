@@ -1,128 +1,16 @@
 //// Skills on a real PostgreSQL together with the registry. `DATABASE_URL` must
 //// point at a disposable database with every migration applied.
 
-import envoy
-import gleam/erlang/process
-import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import pog
 import registry
 import skill_hub
+import skill_hub/db.{
+  cards, fresh, inspect, label, read, record, save, skill, step, with_db,
+}
 import skill_hub/db/sql
 import skill_hub/fake
-import storage
-
-fn with_db(run: fn(pog.Connection) -> Nil) -> Nil {
-  let assert Ok(url) = envoy.get("DATABASE_URL")
-  let assert Ok(config) = storage.pool(process.new_name("test_pool"), url, 4)
-  let assert Ok(started) = pog.start(config)
-  run(started.data)
-  process.send_exit(started.pid)
-}
-
-/// A scope that no other test uses.
-fn fresh() -> String {
-  "team/" <> int.to_string(int.random(1_000_000_000))
-}
-
-/// Equal texts have one card, so a test that counts cards needs its own text.
-fn skill(scope: String) -> List(skill_hub.File) {
-  [
-    skill_hub.File("SKILL.md", fake.instructions),
-    skill_hub.File("docs/team.md", scope),
-  ]
-}
-
-fn save(
-  store: skill_hub.Store,
-  scope: String,
-  version: Int,
-  files: List(skill_hub.File),
-) -> Result(registry.Outcome, skill_hub.Refusal) {
-  skill_hub.save_draft(
-    store,
-    scopes: [scope],
-    scope:,
-    name: "month-report",
-    version:,
-    files:,
-    seen: None,
-    person: "ann",
-  )
-}
-
-fn inspect(
-  store: skill_hub.Store,
-  scope: String,
-  version: Int,
-) -> skill_hub.Inspection {
-  let assert Ok(found) =
-    skill_hub.inspect(
-      store,
-      scopes: [scope],
-      scope:,
-      name: "month-report",
-      version:,
-    )
-  found
-}
-
-fn step(
-  store: skill_hub.Store,
-  scope: String,
-  version: Int,
-  step: registry.Step,
-) -> Result(registry.Outcome, skill_hub.Refusal) {
-  skill_hub.change_state(
-    store,
-    scopes: [scope],
-    scope:,
-    name: "month-report",
-    version:,
-    sha256: inspect(store, scope, version).sha256,
-    step:,
-    person: "bob",
-  )
-}
-
-fn read(
-  store: skill_hub.Store,
-  scopes: List(String),
-  scope: String,
-) -> Result(skill_hub.Skill, skill_hub.Refusal) {
-  skill_hub.read_skill(
-    store,
-    scopes:,
-    scope:,
-    name: "month-report",
-    label: "production",
-  )
-}
-
-fn record(scope: String) -> registry.Record {
-  registry.Record(scope:, kind: registry.Skill, name: "month-report")
-}
-
-fn label(
-  db: pog.Connection,
-  scope: String,
-) -> Result(registry.Outcome, registry.Refusal) {
-  registry.move_label(
-    registry.postgres(db),
-    scopes: [scope],
-    record: record(scope),
-    label: "production",
-    version: 1,
-    seen: 0,
-    person: "ann",
-  )
-}
-
-fn cards(db: pog.Connection, sha256: String) -> Int {
-  let assert Ok(pog.Returned(rows: [row], ..)) = sql.count_cards(db, sha256)
-  row.found
-}
 
 pub fn a_checked_skill_is_published_and_read_test() {
   use db <- with_db
