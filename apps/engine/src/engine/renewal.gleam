@@ -22,12 +22,16 @@ type Signal(a) {
 /// Runs the work in a process of its own, because only that can be interrupted
 /// whatever it waits for, and renews the claim in another one. Both are linked,
 /// so they die with the engine and a crash of the work ends the engine. Both are
-/// gone when this function returns.
-pub fn during(send: Send, turn: Turn, work: fn() -> a) -> Outcome(a) {
+/// gone when this function returns. The send passed to work is for hub tools
+/// only: they cannot return a lost claim as a turn end themselves.
+pub fn during(send: Send, turn: Turn, work: fn(Send) -> a) -> Outcome(a) {
   let signals = process.new_subject()
   let deadline = ffi.monotonic_ms() + turn.claim_seconds * 1000
   let working =
-    process.spawn(fn() { process.send(signals, Done(Finished(work()))) })
+    process.spawn(fn() {
+      let result = work(tool_send(send, signals))
+      process.send(signals, Done(Finished(result)))
+    })
   let renewing = process.spawn(fn() { renew(send, turn, signals) })
   let sandbox = case turn.reports, turn.sandbox {
     [], Some(_) -> True
@@ -38,6 +42,26 @@ pub fn during(send: Send, turn: Turn, work: fn() -> a) -> Outcome(a) {
   stop(renewing)
   drain(signals)
   outcome
+}
+
+fn tool_send(send: Send, signals: Subject(Signal(a))) -> Send {
+  fn(call) {
+    let reply = send(call)
+    case reply {
+      Ok(#(409, body)) ->
+        case hub_client.code_of(409, body) {
+          "claim_lost" -> {
+            process.send(signals, Done(ClaimLost))
+            // Returning even an error would let the loop journal a report.
+            // Its watcher kills this worker when the supervisor stops the loop.
+            process.sleep_forever()
+          }
+          _ -> Nil
+        }
+      _ -> Nil
+    }
+    reply
+  }
 }
 
 // The hub fences comparison requests, but the launcher cannot check a claim.
@@ -55,7 +79,6 @@ fn await(
   }
   case signal {
     Error(Nil) -> ClaimLost
-    Ok(Done(ClaimLost)) if !sandbox -> await(signals, sandbox, deadline)
     Ok(Done(outcome)) -> outcome
     Ok(Extended(until)) -> await(signals, sandbox, until)
   }

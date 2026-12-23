@@ -161,13 +161,12 @@ pub fn an_unknown_renewal_is_tried_again_test() {
   assert list.length(renewals) >= 2
 }
 
-/// The loop reports its own end once; the refusal of it is the last word.
-pub fn a_lost_claim_is_not_renewed_and_not_failed_again_test() {
+pub fn a_lost_renewal_interrupts_the_comparison_without_reporting_failure_test() {
   let hub = hub(until_renewed(2), fn() { claim_lost }, claim_lost)
   assert turn.run(hub.send, claimed, 0) == turn.ClaimLost
-  let #(renewals, others) = split(received(hub.calls))
-  assert list.length(renewals) == 1
-  assert others == ["model-calls", "fail"]
+  let made = received(hub.calls)
+  assert list.map(made, fn(seen) { seen.action }) == ["model-calls", "renew"]
+  assert list.all(made, fn(seen) { !process.is_alive(seen.by) })
 }
 
 pub fn a_turn_does_not_wait_for_a_renewal_test() {

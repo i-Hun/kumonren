@@ -287,8 +287,8 @@ pub fn only_already_requested_repeats_a_model_call_test() {
         _ -> Ok(#(200, "{}"))
       }
     })
-  assert turn.run(send, claimed(["a", "b"]), 0) == turn.Failed("claim_lost")
-  assert keys(received(calls)) == ["model-1", "fail"]
+  assert turn.run(send, claimed(["a", "b"]), 0) == turn.ClaimLost
+  assert keys(received(calls)) == ["model-1"]
 
   let calls = process.new_subject()
   let send =
