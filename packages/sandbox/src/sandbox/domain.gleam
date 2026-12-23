@@ -87,6 +87,54 @@ pub fn command(
   Ok(Command(text:, seconds:))
 }
 
+/// A host of the internet that sandboxes may reach. Only `hosts` can build one.
+pub opaque type Host {
+  Host(name: String)
+}
+
+/// Reads the list of the operator: names with commas between them. No address
+/// and no wildcard, because the two proxies read a wildcard differently.
+pub fn hosts(text: String) -> Result(List(Host), Nil) {
+  string.split(text, ",")
+  |> list.map(string.trim)
+  |> list.filter(fn(name) { name != "" })
+  |> list.unique
+  |> list.try_map(host)
+}
+
+fn host(name: String) -> Result(Host, Nil) {
+  let labels = string.split(name, ".")
+  let label_fits = fn(label) {
+    let length = string.length(label)
+    let characters = string.to_graphemes(label)
+    length > 0
+    && length < 64
+    && list.all(characters, string.contains(name_characters, _))
+    && !string.starts_with(label, "-")
+    && !string.ends_with(label, "-")
+  }
+  let is_address = list.last(labels) |> result.try(int.parse) |> result.is_ok
+  let fits =
+    list.length(labels) > 1
+    && string.length(name) < 254
+    && list.all(labels, label_fits)
+    && !is_address
+  case fits {
+    True -> Ok(Host(name))
+    False -> Error(Nil)
+  }
+}
+
+pub fn host_name(host: Host) -> String {
+  host.name
+}
+
+/// A connection that the proxy of a sandbox refused.
+pub type Denial {
+  /// `at` counts nanoseconds from 1970.
+  Denial(at: Int, text: String)
+}
+
 pub fn text(command: Command) -> String {
   command.text
 }

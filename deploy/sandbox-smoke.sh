@@ -3,12 +3,16 @@
 # may not, and that files survive a stop and a crash. The same for every driver.
 # deploy/compose/sandbox-smoke.sh and deploy/kind/smoke.sh source it, after they
 # set LAUNCHER_URL, LAUNCHER_TOKEN, FORBIDDEN, addresses that no sandbox may
-# reach, and WRITABLE, the only places it may write, and define these functions:
+# reach, WRITABLE, the only places it may write, and INSIDE, a name that leads to
+# a private address, with INSIDE_DENIED, what the log says about it then. They
+# define these functions:
 #   crash NAME   kills the main process of the sandbox from the outside
 #   holders NAME prints every sandbox that has the disk of this one
+#   allow HOSTS  sets the hosts that sandboxes may reach, with commas between them
+#   denials      prints the log with the refused connections
 #   extra        checks of this driver, while the sandbox $one runs with ~/file
 #   leave        cleans up after the caller at the end
-: "${LAUNCHER_URL:?}" "${LAUNCHER_TOKEN:?}" "${FORBIDDEN:?}" "${WRITABLE:?}"
+: "${LAUNCHER_URL:?}" "${LAUNCHER_TOKEN:?}" "${FORBIDDEN:?}" "${WRITABLE:?}" "${INSIDE:?}" "${INSIDE_DENIED:?}"
 one="smoke-$(date +%s)" two="smoke-$(date +%s)-b"
 api() { # METHOD PATH [BODY]: prints the body and the status
   curl -sS -m 120 -w ' %{http_code}' -X "$1" "$LAUNCHER_URL/v1/sandboxes/$2" \
@@ -28,6 +32,23 @@ refused() { # WHAT COMMAND: the command must fail inside the sandbox
 lost_start() { # NAME: the caller is gone before the launcher answers
   curl -sS -m 0.3 -o /dev/null -X PUT "$LAUNCHER_URL/v1/sandboxes/$1" \
     -H "authorization: Bearer $LAUNCHER_TOKEN" 2>/dev/null || true
+}
+closed() { # WHAT: no sandbox may reach these, whatever is on the list
+  local address
+  for address in $FORBIDDEN; do
+    # Any answer straight from the address is a way out, an error or a foreign
+    # certificate too. The proxy answers with an error itself, so through it only
+    # a success counts.
+    refused "$1 to $address" "curl -ksS -m 4 --noproxy '*' $address || curl -ksSf -m 4 $address"
+  done
+}
+told() { # WHAT PATTERN: the log gets a refusal some seconds later
+  local found=no
+  for _ in {1..20}; do
+    if grep -q -- "$2" <<<"$(denials)"; then found=yes && break; fi
+    sleep 1
+  done
+  expect "$1" yes "$found"
 }
 revive() { # WHAT: right after a crash the old state may still be reported
   local started
@@ -102,12 +123,8 @@ expect "nothing else can be written" "$WRITABLE" "$(out "$everywhere")"
 refused "no Docker socket" 'test -e /var/run/docker.sock || test -e /run/docker.sock'
 refused "no secrets of ours" 'cat /proc/[0-9]*/environ | tr "\0" "\n" | grep -E "^[^=]*(TOKEN|PASSWORD|SECRET|DATABASE)"'
 refused "no private keys" 'grep -rlsE -e "-BEGIN [A-Z ]*PRIVATE KEY" /etc /run /var /opt /home /root /sandbox /tmp'
-for address in $FORBIDDEN; do
-  # Any answer straight from the address is a way out, an error or a foreign
-  # certificate too. The proxy of OpenShell answers 403 itself, so through it
-  # only a success counts.
-  refused "no way to $address" "curl -ksS -m 4 --noproxy '*' $address || curl -ksSf -m 4 $address"
-done
+closed "no way"
+told "a refused host is in the log" 'example\.com'
 refused "process limit" 'python3 -c "
 import subprocess
 running = [subprocess.Popen([\"sleep\", \"5\"]) for _ in range(1000)]"'
@@ -161,6 +178,22 @@ crash "$one"
 revive "start after a crash"
 expect "files survive a crash" kept "$(out 'cat ~/file')"
 extra
+
+allow "pypi.org,files.pythonhosted.org,$INSIDE"
+expect "start with hosts on the list" ' 204' "$(api PUT "$one")"
+expect "a host on the list" 200 "$(out "curl -sS -m 20 -o /dev/null -w '%{http_code}' https://pypi.org/simple/six/")"
+expect "a package of Python" yes "$(run "$one" 120 'cd /tmp && python3 -m venv v &&
+  v/bin/pip download --quiet --no-deps --no-cache-dir six && ls six-*.whl >/dev/null && echo yes' |
+  sed 's/ 200$//' | jq -r .output | grep . | tail -1)"
+closed "still no way"
+refused "a private address behind a name on the list" "curl -ksS -m 15 https://$INSIDE/"
+told "its refusal is in the log" "$INSIDE_DENIED"
+refused "a host on the list without HTTPS" 'curl -sSf -m 15 http://pypi.org/'
+expect "a server of its own" yes "$(out 'cd /tmp && python3 -m http.server 8000 >/dev/null 2>&1 &
+  sleep 1; curl -sSf -m 4 -o /dev/null http://localhost:8000/ && echo yes; kill $!')"
+allow ""
+expect "start without hosts" ' 204' "$(api PUT "$one")"
+refused "a host that was taken off the list" 'curl -ksS -m 15 https://pypi.org/'
 
 expect "remove" ' 204' "$(api DELETE "$one")"
 for _ in {1..10}; do [ "$(api GET "$one")" = '{"state":"absent"} 200' ] && break; sleep 1; done

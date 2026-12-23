@@ -45,6 +45,14 @@ node="https://$(kube get nodes -o 'jsonpath={.items[0].status.addresses[?(@.type
 FORBIDDEN="$hub $named $cluster $node http://169.254.169.254/ https://1.1.1.1/ https://example.com/"
 # The two in /dev are memory of the pod, not files of the node.
 WRITABLE="/dev/mqueue /dev/shm /sandbox /tmp"
+INSIDE=kubernetes.default.svc.cluster.local
+INSIDE_DENIED='Deny: Private Range.*kubernetes\.default'
+allow() {
+  helm upgrade kumoren ../helm/kumoren --kube-context kind-kumoren --namespace kumoren \
+    --reuse-values --wait --timeout 2m \
+    --set-json "launcher.hosts=$(jq -nc --arg hosts "$1" '$hosts | split(",")')" >/dev/null
+}
+denials() { kube logs deployment/kumoren-egress --tail=-1; }
 
 # A closed way proves nothing if nobody can go it. So a pod like a sandbox, but
 # without its label, must reach the addresses inside the cluster first.
@@ -73,7 +81,7 @@ spec:
         capabilities: {drop: [ALL]}
 END
 kube wait --for=condition=Ready pod/smoke-control --timeout 60s >/dev/null
-for address in "$hub" "$named" "$cluster" "$node"; do
+for address in "$hub" "$named" "$cluster" "$node" "https://$INSIDE/version"; do
   kube exec smoke-control -- curl -ksS -m 10 -o /dev/null "$address" ||
     { echo "a pod that is no sandbox cannot reach $address" >&2; exit 1; }
   echo "ok: another pod reaches $address"
@@ -118,6 +126,13 @@ extra() {
   expect "a disk that goes away under its pod" '{"state":"broken"} 200' "$(api GET "$one")"
   expect "start with a new disk" ' 204' "$(api PUT "$one")"
   expect "the new disk is empty" '' "$(out 'cat ~/file 2>/dev/null')"
+  allow pypi.org
+  expect "the proxy lets it out" 200 "$(out "curl -sS -m 20 -o /dev/null -w '%{http_code}' https://pypi.org/")"
+  kube scale deployment/kumoren-egress --replicas=0 >/dev/null
+  kube wait --for=delete pod -l app.kubernetes.io/component=egress --timeout 60s >/dev/null
+  refused "no way out without the proxy" 'curl -ksS -m 4 https://pypi.org/'
+  expect "commands do not need the proxy" fine "$(out 'echo fine')"
+  allow ""
   expect "remove the disk" ' 204' "$(api DELETE "$one")"
   claim() { kube get pvc "sandbox-$one" --ignore-not-found -o name; }
   for _ in {1..30}; do [ -z "$(claim)" ] && break; sleep 1; done

@@ -8,7 +8,7 @@ Agents run untrusted commands; the engine and its turn token must stay out of re
 ## Decision
 - Light commands: personal pod `terminal`, no turn token, non-root, read-only root except `/work` and scratch, no capabilities, seccomp `RuntimeDefault`, small limits, per-command timeout.
 - Heavy work, headless browsers: compute jobs ([ADR-0013](0013-control-and-compute-planes.md)).
-- Egress default-deny via proxy allow-list; gVisor/Kata optional.
+- Egress default-deny via proxy allow-list ([ADR-0050](0050-sandbox-egress.md)); gVisor/Kata optional.
 - Only the hub driver (namespaced Kubernetes or rootless Podman) controls lifecycle; access via the [ADR-0025](0025-terminal-file-boundary.md) exec socket. No warm pools in v1.
 
 ## Consequences

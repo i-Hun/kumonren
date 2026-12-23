@@ -4,6 +4,7 @@
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode.{type Decoder}
 import gleam/erlang/atom.{type Atom}
+import gleam/erlang/process.{type Pid}
 import gleam/list
 import gleam/result
 import gleam/string
@@ -169,3 +170,6 @@ fn connect_failure(reason: Dynamic) -> Failure {
     False -> NotConnected
   }
 }
+
+@external(erlang, "gleam_stdlib", "identity")
+pub fn pid_to_dynamic(pid: Pid) -> Dynamic

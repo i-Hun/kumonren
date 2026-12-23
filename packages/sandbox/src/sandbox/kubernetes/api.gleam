@@ -96,6 +96,7 @@ pub fn exec(
   api: Api,
   pod: String,
   command: Command,
+  proxy proxy: String,
   limit_ms limit_ms: Int,
   limit_bytes limit_bytes: Int,
 ) -> Result(BitArray, ExecFailure) {
@@ -107,7 +108,7 @@ pub fn exec(
     |> message.select(Gun)
   let outcome =
     connected(api, fn(connection, protocol, headers) {
-      let path = "pods/" <> pod <> "/exec?" <> command.query(command)
+      let path = "pods/" <> pod <> "/exec?" <> command.query(command, proxy:)
       Ok({
         let upgraded =
           upgrade(connection, protocol, address(api, path), headers)

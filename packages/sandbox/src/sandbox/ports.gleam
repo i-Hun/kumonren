@@ -1,8 +1,10 @@
 //// What this module needs from the outside: a place that runs sandboxes.
-//// Every sandbox has the same approved image, limits and closed network, set
+//// Every sandbox has the same approved image, limits and hosts it may reach, set
 //// by the operator, so no operation takes them.
 
-import sandbox/domain.{type Command, type Name, type Output, type State}
+import sandbox/domain.{
+  type Command, type Denial, type Name, type Output, type State,
+}
 
 pub type DriverError {
   /// No answer, so the outcome is unknown. Everything but `run` may be repeated.
@@ -28,6 +30,14 @@ pub type Driver {
     /// Removes the disk too. Fine if the sandbox is not there.
     remove: fn(Name) -> Result(Nil, DriverError),
     run: fn(Name, Command) -> Result(Output, DriverError),
+    /// Gives a running sandbox the hosts of today and tells whether they hold
+    /// already. An old sandbox may still have the list of its first start.
+    refresh: fn(Name) -> Result(Bool, DriverError),
+    /// The sandboxes whose refused connections `denials` tells. None if a proxy
+    /// of its own writes them to its log.
+    recorded: fn() -> Result(List(Name), DriverError),
+    /// The refused connections of one sandbox since a time, in their order.
+    denials: fn(Name, Int) -> Result(List(Denial), DriverError),
     /// Passes a moment between two looks at the state.
     wait: fn() -> Nil,
   )

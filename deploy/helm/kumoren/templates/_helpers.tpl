@@ -23,6 +23,12 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/component: launcher
 {{- end }}
 
+{{- define "kumoren.egress" -}}
+app.kubernetes.io/name: kumoren
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/component: egress
+{{- end }}
+
 {{- /* No process of ours runs as root. Whether a pod gets a token of the
 Kubernetes API is said next to this include: only the launcher needs one. */ -}}
 {{- define "kumoren.pod" -}}
