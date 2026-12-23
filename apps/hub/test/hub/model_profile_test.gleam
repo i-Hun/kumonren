@@ -6,10 +6,10 @@ import gleam/erlang/process
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{None}
 import gleam/string
 import history
-import hub/context.{type Context, Context, Sandbox}
+import hub/context.{type Context, Context}
 import hub/model_profile.{type ModelProfile, Free, Guided}
 import hub/support.{type Turn, call}
 import identity
@@ -187,20 +187,18 @@ pub fn a_guided_copy_is_not_summarised_for_little_gain_test() {
 
 /// The claim of one turn and its repeat by a hub with the other setting.
 fn claims(
-  db: pog.Connection,
-  sandbox,
+  context: Context,
 ) -> #(String, String, identity.Grant, identity.Grant) {
-  let free = Context(..hub(db, Free), sandbox:)
   // A sandbox takes one turn at a time: none that other tests left may take it.
-  support.drain(Context(..free, sandbox: None))
-  let #(key, first) = support.open_and_claim(free, support.fresh("s"))
-  let guided = Context(..free, model_profile: Guided)
+  support.drain(Context(..context, sandbox: None))
+  let #(key, first) = support.open_and_claim(context, support.fresh("s"))
+  let guided = Context(..context, model_profile: Guided)
   let assert #(200, second) = support.claim(guided, key)
   let grant = fn(body) {
     let assert Ok(grant) =
       identity.verify_turn_token(
-        free.turn_key,
-        free.clock,
+        context.turn_key,
+        context.clock,
         token: support.text_of(body, "token"),
         turn_id: support.text_of(body, "turn_id"),
       )
@@ -216,12 +214,10 @@ fn without_token(body: String) -> String {
 
 pub fn the_claim_names_the_profile_and_grants_the_same_in_both_test() {
   use db <- support.with_database
-  let box = support.fresh("box")
-  use sandbox <- list.each([
-    None,
-    Some(Sandbox("http://launcher", box, "key")),
-  ])
-  let #(free, guided, free_grant, guided_grant) = claims(db, sandbox)
+  let local = hub(db, Free)
+  let sandboxed = support.in_sandbox(local, support.fresh("box"))
+  use context <- list.each([local, sandboxed])
+  let #(free, guided, free_grant, guided_grant) = claims(context)
   assert support.text_of(free, "model_profile") == "free"
   assert support.text_of(guided, "model_profile") == "guided"
   assert without_token(free)
