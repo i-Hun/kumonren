@@ -8,7 +8,8 @@ import gleam/json
 import gleam/list
 import gleam/string
 
-const note = "The output limit cut your last reply."
+const note =
+  "The output limit cut your last reply. It was not accepted as the final answer. Give a short, self-contained answer or make one tool call."
 
 type Seen {
   Seen(

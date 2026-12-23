@@ -106,7 +106,7 @@ pub const length_text = "не выполнено: ответ обрезан ли
 /// Tells the model what became of a cut reply without calls. The journal counts
 /// such replies by this text.
 pub const cut_reply_text =
-  "The output limit cut your last reply. Nothing of it was done or shown to the person. Go on in smaller steps: give a short answer or make one tool call."
+  "The output limit cut your last reply. It was not accepted as the final answer. Give a short, self-contained answer or make one tool call."
 
 /// More cut replies in a row end the turn.
 pub const cut_replies_limit = 3
