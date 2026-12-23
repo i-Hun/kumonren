@@ -48,6 +48,8 @@ pub type Store {
     /// The right of the person is checked under the lock of the change.
     change_role: fn(NewRole) -> Result(domain.Outcome, StoreError),
     first_administrator: fn(String) -> Result(domain.Outcome, StoreError),
+    /// The person and who shuts them out.
+    remove_person: fn(String, String) -> Result(Nil, StoreError),
     list_roles: fn(domain.Scope) -> Result(List(RoleChange), StoreError),
     /// The session that the person has under this name, a new one if none.
     open_session: fn(NewSession) -> Result(String, StoreError),
