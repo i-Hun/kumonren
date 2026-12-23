@@ -3,6 +3,7 @@
 
 import envoy
 import gleam/dynamic/decode
+import gleam/erlang/atom
 import gleam/erlang/process
 import gleam/int
 import gleam/result
@@ -80,6 +81,25 @@ pub fn lost_connection_never_looks_like_success_test() {
     })
   assert process.receive(outcome, within: 2000) == Ok(Error(Unavailable))
   assert number(db, "select 1") == Ok(1)
+}
+
+pub fn failed_rollback_preserves_the_callback_panic_test() {
+  let db = pool()
+  let caller =
+    process.spawn_unlinked(fn() {
+      in_transaction(db, fn(_) {
+        // The pool closes the connection after five seconds.
+        process.sleep(5500)
+        panic as "callback failed"
+      })
+    })
+  let monitor = process.monitor(caller)
+  let assert Ok(process.ProcessDown(_, _, process.Abnormal(reason))) =
+    process.new_selector()
+    |> process.select_specific_monitor(monitor, fn(down) { down })
+    |> process.selector_receive(8000)
+  let message = decode.at([atom.create("message")], decode.string)
+  assert decode.run(reason, decode.at([0], message)) == Ok("callback failed")
 }
 
 pub fn endless_transaction_is_cut_by_the_pool_test() {

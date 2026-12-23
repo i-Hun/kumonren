@@ -1,8 +1,27 @@
 defmodule Ffi.Pog do
-  def connected(run) do
-    {:ok, run.()}
+  def connected(work, run) do
+    key = make_ref()
+
+    try do
+      {:ok, run.(fn connection -> call(key, work, connection) end)}
+    catch
+      kind, reason ->
+        case Process.get(key, {kind, reason, __STACKTRACE__}) do
+          {:error, error, stack} -> convert(error, stack)
+          {class, value, stack} -> :erlang.raise(class, value, stack)
+        end
+    after
+      Process.delete(key)
+    end
+  end
+
+  # A crash during pog's rollback can mask the original callback exception.
+  defp call(key, work, connection) do
+    work.(connection)
   catch
-    :error, reason -> convert(reason, __STACKTRACE__)
+    kind, reason ->
+      Process.put(key, {kind, reason, __STACKTRACE__})
+      :erlang.raise(kind, reason, __STACKTRACE__)
   end
 
   defp convert(:function_clause, [{:pog_ffi, :convert_error, [socket], _} | _])

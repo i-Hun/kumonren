@@ -78,7 +78,7 @@ pub fn transaction(
   run work: fn(pog.Connection) -> Result(value, error),
 ) -> Result(value, error) {
   use outcome <- result.try(
-    ffi.connected(fn() { pog.transaction(db, work) })
+    ffi.connected(work, fn(callback) { pog.transaction(db, callback) })
     |> result.map_error(fn(_) { to_error(Unavailable) }),
   )
   outcome

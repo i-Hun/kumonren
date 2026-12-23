@@ -16,7 +16,7 @@ import gleam/string
 
 /// Convert only lost sockets that pog 4.1 cannot represent as a QueryError.
 @external(erlang, "Elixir.Ffi.Pog", "connected")
-pub fn connected(run: fn() -> a) -> Result(a, Nil)
+pub fn connected(work: fn(c) -> r, run: fn(fn(c) -> r) -> a) -> Result(a, Nil)
 
 /// A named connection. It connects at the first call and again after a loss.
 pub opaque type Channel {
