@@ -119,6 +119,12 @@ pub fn late_stop_carries_no_authority_across_personal_sessions_test() {
   assert support.call(ctx, old, old.token, "renew", "renew", [])
     == #(409, "{\"error\":\"turn_stopped\"}")
   let stop = proof(old, name, "stop", operation())
+  // A person who left can still have their running command stopped.
+  let gone = Context(..ctx, is_active: fn(_) { Ok(False) })
+  let halt = operation()
+  assert post(gone, launcher, "admit", proof(old, name, "stop", halt))
+    == #(204, "")
+  assert finish(gone, launcher, halt) == #(204, "")
   let assert #(200, _) =
     support.call(ctx, old, old.token, "stopped", "stopped", [])
   let next = support.claimed(ctx, support.fresh("new"))
