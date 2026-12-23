@@ -1,0 +1,288 @@
+//// Reads `docs/openapi.json` and compares answers of the router with it. The
+//// validator knows only the keywords that the document uses, and fails on any
+//// other, so that nothing in the document is silently unchecked.
+
+import gleam/dict.{type Dict}
+import gleam/dynamic/decode
+import gleam/float
+import gleam/http.{type Method}
+import gleam/http/response
+import gleam/int
+import gleam/json
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/result
+import gleam/string
+import hub/context.{type Context}
+import hub/router
+import simplifile
+import wisp.{type Request}
+import wisp/simulate
+
+pub type Value {
+  Object(Dict(String, Value))
+  Array(List(Value))
+  Text(String)
+  Integer(Int)
+  Number(Float)
+  Flag(Bool)
+  Null
+}
+
+fn value() -> decode.Decoder(Value) {
+  use <- decode.recursive
+  decode.optional(
+    decode.one_of(decode.string |> decode.map(Text), [
+      decode.int |> decode.map(Integer),
+      decode.float |> decode.map(Number),
+      decode.bool |> decode.map(Flag),
+      decode.list(value()) |> decode.map(Array),
+      decode.dict(decode.string, value()) |> decode.map(Object),
+    ]),
+  )
+  |> decode.map(option.unwrap(_, Null))
+}
+
+pub fn parse(text: String) -> Value {
+  let assert Ok(parsed) = json.parse(text, value())
+  parsed
+}
+
+pub fn document() -> Value {
+  let assert Ok(text) = simplifile.read("../../docs/openapi.json")
+  parse(text)
+}
+
+pub fn get(node: Value, path: List(String)) -> Result(Value, Nil) {
+  case path, node {
+    [], _ -> Ok(node)
+    [key, ..rest], Object(fields) ->
+      dict.get(fields, key) |> result.try(get(_, rest))
+    _, _ -> Error(Nil)
+  }
+}
+
+pub fn at(node: Value, path: List(String)) -> Value {
+  case get(node, path) {
+    Ok(found) -> found
+    Error(Nil) -> panic as { "not in the value: " <> string.join(path, " ") }
+  }
+}
+
+pub fn fields(node: Value) -> List(#(String, Value)) {
+  let assert Object(found) = node
+  dict.to_list(found)
+}
+
+pub fn texts(node: Value) -> List(String) {
+  let assert Array(items) = node
+  list.map(items, fn(item) {
+    let assert Text(text) = item
+    text
+  })
+}
+
+pub fn number(node: Value) -> Int {
+  let assert Integer(found) = node
+  found
+}
+
+/// Follows `$ref` to the part of the document that it names.
+pub fn resolve(doc: Value, node: Value) -> Value {
+  case get(node, ["$ref"]) {
+    Ok(Text("#/" <> path)) -> resolve(doc, at(doc, string.split(path, "/")))
+    _ -> node
+  }
+}
+
+/// What in `data` does not fit `schema`. Empty when it fits.
+pub fn errors(doc: Value, schema: Value, data: Value) -> List(String) {
+  let schema = resolve(doc, schema)
+  list.flat_map(fields(schema), fn(keyword) {
+    case keyword.0 {
+      "type" -> has_type(keyword.1, data)
+      "enum" -> {
+        let assert Array(allowed) = keyword.1
+        check(list.contains(allowed, data), "not in enum: " <> show(data))
+      }
+      "required" ->
+        case data {
+          Object(given) ->
+            list.flat_map(texts(keyword.1), fn(name) {
+              check(dict.has_key(given, name), "missing: " <> name)
+            })
+          _ -> []
+        }
+      "properties" ->
+        case data {
+          Object(given) ->
+            list.flat_map(fields(keyword.1), fn(property) {
+              case dict.get(given, property.0) {
+                Ok(found) ->
+                  errors(doc, property.1, found)
+                  |> list.map(fn(error) { property.0 <> ": " <> error })
+                Error(Nil) -> []
+              }
+            })
+          _ -> []
+        }
+      "additionalProperties" -> {
+        assert keyword.1 == Flag(False)
+        case data {
+          Object(given) ->
+            list.flat_map(dict.keys(given), fn(name) {
+              check(
+                result.is_ok(get(schema, ["properties", name])),
+                "undeclared: " <> name,
+              )
+            })
+          _ -> []
+        }
+      }
+      "items" ->
+        case data {
+          Array(items) -> list.flat_map(items, errors(doc, keyword.1, _))
+          _ -> []
+        }
+      "oneOf" -> {
+        let assert Array(choices) = keyword.1
+        let fitting =
+          list.count(choices, fn(choice) { errors(doc, choice, data) == [] })
+        check(fitting == 1, "fits not exactly one choice: " <> show(data))
+      }
+      "minLength" ->
+        case data {
+          Text(text) ->
+            check(string.length(text) >= number(keyword.1), "too short")
+          _ -> []
+        }
+      "maxLength" ->
+        case data {
+          Text(text) ->
+            check(string.length(text) <= number(keyword.1), "too long")
+          _ -> []
+        }
+      "description" | "pattern" -> []
+      other -> ["unknown keyword: " <> other]
+    }
+  })
+}
+
+fn check(holds: Bool, message: String) -> List(String) {
+  case holds {
+    True -> []
+    False -> [message]
+  }
+}
+
+fn show(data: Value) -> String {
+  case data {
+    Text(text) -> text
+    Integer(found) -> int.to_string(found)
+    Number(found) -> float.to_string(found)
+    other -> string.inspect(other)
+  }
+}
+
+fn has_type(expected: Value, data: Value) -> List(String) {
+  let fits = case expected, data {
+    Text("object"), Object(_)
+    | Text("array"), Array(_)
+    | Text("string"), Text(_)
+    | Text("integer"), Integer(_)
+    | Text("boolean"), Flag(_)
+    | Text("null"), Null
+    -> True
+    Array(any), _ -> list.any(any, fn(one) { has_type(one, data) == [] })
+    _, _ -> False
+  }
+  check(fits, "wrong type: " <> show(data))
+}
+
+/// One operation of the document: its method and path template.
+pub type Operation {
+  Operation(method: Method, path: String)
+}
+
+pub fn operation(doc: Value, of: Operation) -> Value {
+  let method = string.lowercase(http.method_to_string(of.method))
+  at(doc, ["paths", of.path, method])
+}
+
+pub fn documented_statuses(doc: Value, of: Operation) -> List(Int) {
+  fields(at(operation(doc, of), ["responses"]))
+  |> list.map(fn(response) {
+    let assert Ok(status) = int.parse(response.0)
+    status
+  })
+  |> list.sort(int.compare)
+}
+
+/// Sends the request through the router. The status must be listed for the
+/// operation, and the body must fit the schema of its content type.
+pub fn call(
+  context: Context,
+  of: Operation,
+  request: Request,
+) -> #(Int, String) {
+  let doc = document()
+  let answer = router.handle(request, context)
+  let body = simulate.read_body(answer)
+  let name =
+    of.path <> " " <> int.to_string(answer.status) <> " " <> body <> ": "
+  let listed =
+    get(operation(doc, of), ["responses", int.to_string(answer.status)])
+  let assert Ok(listed) = listed as { name <> "status is not documented" }
+  let assert Ok(content_type) = response.get_header(answer, "content-type")
+  let content_type = case string.split_once(content_type, ";") {
+    Ok(#(plain, _)) -> plain
+    Error(Nil) -> content_type
+  }
+  let content = at(resolve(doc, listed), ["content"])
+  let assert Ok(media) = get(content, [content_type])
+    as { name <> "content type is not documented: " <> content_type }
+  let data = case content_type {
+    "application/json" -> parse(body)
+    _ -> Text(body)
+  }
+  let found = errors(doc, at(media, ["schema"]), data)
+  assert found == [] as { name <> string.join(found, ", ") }
+  #(answer.status, body)
+}
+
+/// The parameters in the path template.
+pub fn placeholders(path: String) -> List(String) {
+  string.split(path, "/")
+  |> list.filter_map(fn(segment) {
+    case segment {
+      "{" <> rest -> Ok(string.drop_end(rest, 1))
+      _ -> Error(Nil)
+    }
+  })
+}
+
+/// Every schema of an object in a response, wherever it is in the document.
+pub fn open_objects(node: Value) -> List(Value) {
+  case node {
+    Object(found) -> {
+      let here = case dict.get(found, "properties") {
+        Ok(_) ->
+          case dict.get(found, "additionalProperties") {
+            Ok(Flag(False)) -> []
+            _ -> [node]
+          }
+        Error(Nil) -> []
+      }
+      list.append(here, list.flat_map(dict.values(found), open_objects))
+    }
+    Array(items) -> list.flat_map(items, open_objects)
+    _ -> []
+  }
+}
+
+pub fn optional(node: Value, path: List(String)) -> option.Option(Value) {
+  case get(node, path) {
+    Ok(found) -> Some(found)
+    Error(Nil) -> None
+  }
+}
