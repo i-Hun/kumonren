@@ -1,0 +1,122 @@
+//// This module contains the code to run the sql queries defined in
+//// `./test/people/db/sql`.
+//// > 🐿️ This module was generated automatically using v4.7.0 of
+//// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+////
+
+import gleam/dynamic/decode
+import pog
+
+/// As if the session of this digest had begun, was last used and was confirmed so
+/// many seconds ago.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn age_session(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: Float,
+  arg_3: Float,
+  arg_4: Float,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- As if the session of this digest had begun, was last used and was confirmed so
+-- many seconds ago.
+update people.browser_session
+set
+  started_at = clock_timestamp() - make_interval(secs => $2),
+  seen_at = clock_timestamp() - make_interval(secs => $3),
+  confirmed_at = clock_timestamp() - make_interval(secs => $4)
+where id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.float(arg_2))
+  |> pog.parameter(pog.float(arg_3))
+  |> pog.parameter(pog.float(arg_4))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Runs the `age_word` query
+/// defined in `./test/people/db/sql/age_word.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn age_word(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: Float,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "update people.person
+set confirmed_at = clock_timestamp() - make_interval(secs => $2)
+where id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.float(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A request that began to ask the provider so many seconds ago and died.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn keep_asking(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: Float,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A request that began to ask the provider so many seconds ago and died.
+update people.browser_session
+set asking_since = clock_timestamp() - make_interval(secs => $2)
+where id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.float(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `read_row` query
+/// defined in `./test/people/db/sql/read_row.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ReadRowRow {
+  ReadRowRow(content: String)
+}
+
+/// The whole row as text, to look for a secret in it.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn read_row(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(ReadRowRow), pog.QueryError) {
+  let decoder = {
+    use content <- decode.field(0, decode.string)
+    decode.success(ReadRowRow(content:))
+  }
+
+  "-- The whole row as text, to look for a secret in it.
+select s::text as content from people.browser_session s where id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

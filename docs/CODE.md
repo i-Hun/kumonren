@@ -13,6 +13,7 @@ packages/audit/      append-only events of a turn, without their text
 packages/history/    turn messages, model working copy and streamed text
 packages/agent_loop/ model requests, base tools, calls and answer checks
 packages/identity/   the short-lived token of a turn
+packages/people/     people, sign-in at a company provider and browser sessions
 packages/sandbox/    sandboxes through OpenShell or as Kubernetes pods
 packages/ffi/        bridges to packages without types
 packages/mcp_hub/    documents, the read tool, the check of citations

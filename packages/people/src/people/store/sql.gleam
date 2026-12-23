@@ -1,0 +1,599 @@
+//// This module contains the code to run the sql queries defined in
+//// `./src/people/store/sql`.
+//// > 🐿️ This module was generated automatically using v4.7.0 of
+//// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+////
+
+import gleam/dynamic/decode
+import gleam/option.{type Option}
+import pog
+
+/// An empty refresh token means that the provider gave none.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn add_session(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: String,
+  arg_3: BitArray,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- An empty refresh token means that the provider gave none.
+insert into people.browser_session (id, person_id, refresh_token)
+values ($1, $2, nullif($3::bytea, ''::bytea));
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.bytea(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `ask_provider` query
+/// defined in `./src/people/store/sql/ask_provider.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type AskProviderRow {
+  AskProviderRow(mine: Bool)
+}
+
+/// One request at a time asks. One that died leaves the turn to the next after
+/// $2 seconds, longer than any call to the provider lasts. A session that was
+/// confirmed meanwhile needs no question.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn ask_provider(
+  db: pog.Connection,
+  id: String,
+  arg_2: Float,
+  arg_3: Float,
+) -> Result(pog.Returned(AskProviderRow), pog.QueryError) {
+  let decoder = {
+    use mine <- decode.field(0, decode.bool)
+    decode.success(AskProviderRow(mine:))
+  }
+
+  "-- One request at a time asks. One that died leaves the turn to the next after
+-- $2 seconds, longer than any call to the provider lasts. A session that was
+-- confirmed meanwhile needs no question.
+update people.browser_session
+set asking_since = clock_timestamp()
+where id = $1
+  and confirmed_at < clock_timestamp() - make_interval(secs => $3)
+  and (
+    asking_since is null
+    or asking_since < clock_timestamp() - make_interval(secs => $2)
+  )
+returning true as mine;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(id))
+  |> pog.parameter(pog.float(arg_2))
+  |> pog.parameter(pog.float(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `confirm_session` query
+/// defined in `./src/people/store/sql/confirm_session.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ConfirmSessionRow {
+  ConfirmSessionRow(kept: Bool)
+}
+
+/// The person comes first, as everywhere: two orders of locks could meet.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn confirm_session(
+  db: pog.Connection,
+  s_id: String,
+  arg_2: BitArray,
+  arg_3: String,
+) -> Result(pog.Returned(ConfirmSessionRow), pog.QueryError) {
+  let decoder = {
+    use kept <- decode.field(0, decode.bool)
+    decode.success(ConfirmSessionRow(kept:))
+  }
+
+  "-- The person comes first, as everywhere: two orders of locks could meet.
+with vouched as (
+  update people.person p
+  set
+    name = $3,
+    confirmed_at = clock_timestamp()
+  from people.browser_session s
+  where s.id = $1 and p.id = s.person_id
+  returning p.id
+)
+update people.browser_session s
+set
+  refresh_token = $2,
+  confirmed_at = clock_timestamp(),
+  seen_at = clock_timestamp(),
+  asking_since = null
+from vouched
+where s.id = $1 and s.person_id = vouched.id
+returning true as kept;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(s_id))
+  |> pog.parameter(pog.bytea(arg_2))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Runs the `end_session` query
+/// defined in `./src/people/store/sql/end_session.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn end_session(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "delete from people.browser_session where id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Runs the `end_sessions_of` query
+/// defined in `./src/people/store/sql/end_sessions_of.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn end_sessions_of(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "delete from people.browser_session where person_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// The cookie of an attempt is refused long before that.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn forget_attempts(
+  db: pog.Connection,
+  arg_1: Float,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The cookie of an attempt is refused long before that.
+delete from people.used_attempt
+where used_at < clock_timestamp() - make_interval(secs => $1);
+"
+  |> pog.query
+  |> pog.parameter(pog.float(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Sessions that are over and that no request will end any more.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn forget_sessions(
+  db: pog.Connection,
+  arg_1: Float,
+  arg_2: Float,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Sessions that are over and that no request will end any more.
+delete from people.browser_session
+where started_at < clock_timestamp() - make_interval(secs => $1)
+  or seen_at < clock_timestamp() - make_interval(secs => $2);
+"
+  |> pog.query
+  |> pog.parameter(pog.float(arg_1))
+  |> pog.parameter(pog.float(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `lock_person_of` query
+/// defined in `./src/people/store/sql/lock_person_of.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LockPersonOfRow {
+  LockPersonOfRow(id: String)
+}
+
+/// The person of a session. They stay locked, so of two sessions that end at the
+/// same moment one is seen as the last.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn lock_person_of(
+  db: pog.Connection,
+  s_id: String,
+) -> Result(pog.Returned(LockPersonOfRow), pog.QueryError) {
+  let decoder = {
+    use id <- decode.field(0, decode.string)
+    decode.success(LockPersonOfRow(id:))
+  }
+
+  "-- The person of a session. They stay locked, so of two sessions that end at the
+-- same moment one is seen as the last.
+select p.id
+from people.person p
+join people.browser_session s on s.person_id = p.id
+where s.id = $1
+for update of p;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(s_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `read_person` query
+/// defined in `./src/people/store/sql/read_person.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ReadPersonRow {
+  ReadPersonRow(
+    id: String,
+    issuer: String,
+    subject: String,
+    name: String,
+    disabled: Bool,
+    refused: Bool,
+    vouched: Int,
+  )
+}
+
+/// `vouched` counts from the last word of the provider, and means nothing after it
+/// refused the person.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn read_person(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(ReadPersonRow), pog.QueryError) {
+  let decoder = {
+    use id <- decode.field(0, decode.string)
+    use issuer <- decode.field(1, decode.string)
+    use subject <- decode.field(2, decode.string)
+    use name <- decode.field(3, decode.string)
+    use disabled <- decode.field(4, decode.bool)
+    use refused <- decode.field(5, decode.bool)
+    use vouched <- decode.field(6, decode.int)
+    decode.success(ReadPersonRow(
+      id:,
+      issuer:,
+      subject:,
+      name:,
+      disabled:,
+      refused:,
+      vouched:,
+    ))
+  }
+
+  "-- `vouched` counts from the last word of the provider, and means nothing after it
+-- refused the person.
+select
+  id,
+  issuer,
+  subject,
+  name,
+  disabled_at is not null as disabled,
+  confirmed_at is null as refused,
+  coalesce(floor(extract(epoch from clock_timestamp() - confirmed_at))::integer, 0)
+    as vouched
+from people.person
+where id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `read_session` query
+/// defined in `./src/people/store/sql/read_session.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ReadSessionRow {
+  ReadSessionRow(
+    person_id: String,
+    issuer: String,
+    subject: String,
+    name: String,
+    disabled: Bool,
+    age: Int,
+    idle: Int,
+    unconfirmed: Int,
+    refresh_token: Option(BitArray),
+  )
+}
+
+/// Runs the `read_session` query
+/// defined in `./src/people/store/sql/read_session.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn read_session(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(ReadSessionRow), pog.QueryError) {
+  let decoder = {
+    use person_id <- decode.field(0, decode.string)
+    use issuer <- decode.field(1, decode.string)
+    use subject <- decode.field(2, decode.string)
+    use name <- decode.field(3, decode.string)
+    use disabled <- decode.field(4, decode.bool)
+    use age <- decode.field(5, decode.int)
+    use idle <- decode.field(6, decode.int)
+    use unconfirmed <- decode.field(7, decode.int)
+    use refresh_token <- decode.field(8, decode.optional(decode.bit_array))
+    decode.success(ReadSessionRow(
+      person_id:,
+      issuer:,
+      subject:,
+      name:,
+      disabled:,
+      age:,
+      idle:,
+      unconfirmed:,
+      refresh_token:,
+    ))
+  }
+
+  "select
+  p.id as person_id,
+  p.issuer,
+  p.subject,
+  p.name,
+  p.disabled_at is not null as disabled,
+  floor(extract(epoch from clock_timestamp() - s.started_at))::integer as age,
+  floor(extract(epoch from clock_timestamp() - s.seen_at))::integer as idle,
+  floor(extract(epoch from clock_timestamp() - s.confirmed_at))::integer as unconfirmed,
+  s.refresh_token
+from people.browser_session s
+join people.person p on p.id = s.person_id
+where s.id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `save_person` query
+/// defined in `./src/people/store/sql/save_person.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type SavePersonRow {
+  SavePersonRow(id: String, name: String)
+}
+
+/// Locks the person until the session is written, so a person who is being
+/// disabled gets none.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn save_person(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: String,
+  arg_3: String,
+  arg_4: String,
+) -> Result(pog.Returned(SavePersonRow), pog.QueryError) {
+  let decoder = {
+    use id <- decode.field(0, decode.string)
+    use name <- decode.field(1, decode.string)
+    decode.success(SavePersonRow(id:, name:))
+  }
+
+  "-- Locks the person until the session is written, so a person who is being
+-- disabled gets none.
+insert into people.person (id, issuer, subject, name, confirmed_at)
+values ($1, $2, $3, $4, clock_timestamp())
+on conflict (issuer, subject) do update
+set
+  name = excluded.name,
+  confirmed_at = clock_timestamp()
+where people.person.disabled_at is null
+returning id, name;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(arg_4))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `set_disabled` query
+/// defined in `./src/people/store/sql/set_disabled.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type SetDisabledRow {
+  SetDisabledRow(id: String)
+}
+
+/// Letting a person in again brings back nothing: the provider has to vouch anew.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn set_disabled(
+  db: pog.Connection,
+  id: String,
+  arg_2: Bool,
+) -> Result(pog.Returned(SetDisabledRow), pog.QueryError) {
+  let decoder = {
+    use id <- decode.field(0, decode.string)
+    decode.success(SetDisabledRow(id:))
+  }
+
+  "-- Letting a person in again brings back nothing: the provider has to vouch anew.
+update people.person
+set
+  disabled_at = case when $2 then coalesce(disabled_at, clock_timestamp()) end,
+  confirmed_at = null
+where id = $1
+returning id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(id))
+  |> pog.parameter(pog.bool(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Runs the `stop_asking` query
+/// defined in `./src/people/store/sql/stop_asking.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn stop_asking(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "update people.browser_session set asking_since = null where id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Runs the `touch_session` query
+/// defined in `./src/people/store/sql/touch_session.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn touch_session(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "update people.browser_session set seen_at = clock_timestamp() where id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `use_attempt` query
+/// defined in `./src/people/store/sql/use_attempt.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type UseAttemptRow {
+  UseAttemptRow(first: Bool)
+}
+
+/// A second return of the same sign-in finds the row and adds nothing.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn use_attempt(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(UseAttemptRow), pog.QueryError) {
+  let decoder = {
+    use first <- decode.field(0, decode.bool)
+    decode.success(UseAttemptRow(first:))
+  }
+
+  "-- A second return of the same sign-in finds the row and adds nothing.
+insert into people.used_attempt (id) values ($1)
+on conflict (id) do nothing
+returning true as first;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// The provider refused the person. While another session of theirs lives, it asks
+/// for itself.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn withdraw_word(
+  db: pog.Connection,
+  id: String,
+  arg_2: Float,
+  arg_3: Float,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The provider refused the person. While another session of theirs lives, it asks
+-- for itself.
+update people.person
+set confirmed_at = null
+where id = $1
+  and not exists (
+    select 1 from people.browser_session
+    where person_id = $1
+      and started_at > clock_timestamp() - make_interval(secs => $2)
+      and seen_at > clock_timestamp() - make_interval(secs => $3)
+  );
+"
+  |> pog.query
+  |> pog.parameter(pog.text(id))
+  |> pog.parameter(pog.float(arg_2))
+  |> pog.parameter(pog.float(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

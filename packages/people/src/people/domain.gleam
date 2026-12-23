@@ -1,0 +1,98 @@
+//// Rules of people and their browser sessions. Pure: no database, clock,
+//// network or process. All ages are seconds by the clock of the database.
+
+import gleam/bool
+import gleam/option.{type Option, None, Some}
+import gleam/string
+
+/// The issuer of the one local user. A provider has an address instead.
+pub const local_issuer = "local"
+
+pub const local_name = "Local user"
+
+/// ADR-0022: a session ends after 30 minutes without a request and after ten
+/// hours, and the provider confirms the person every 15 minutes.
+pub const idle_limit = 1800
+
+pub const age_limit = 36_000
+
+pub const confirm_limit = 900
+
+/// Without a browser nobody asks the provider, so its last word holds as long as
+/// a session could have.
+pub const vouched_limit = age_limit
+
+/// A sign-in at the provider has to come back within ten minutes.
+pub const attempt_limit = 600
+
+const name_limit = 200
+
+pub type Person {
+  Person(id: String, issuer: String, subject: String, name: String)
+}
+
+/// A session as the database has it.
+pub type Session {
+  Session(
+    person: Person,
+    disabled: Bool,
+    age: Int,
+    idle: Int,
+    /// Since the provider confirmed the person.
+    unconfirmed: Int,
+    refresh_token: Option(BitArray),
+  )
+}
+
+pub type Verdict {
+  Good
+  /// The provider has to confirm the person before the next answer.
+  Unconfirmed(refresh_token: BitArray)
+  Over
+}
+
+/// `issuer` is where people of this installation sign in now. A session from
+/// before a change of it is over.
+pub fn judge(session: Session, issuer: String) -> Verdict {
+  let over =
+    session.disabled
+    || session.person.issuer != issuer
+    || session.age >= age_limit
+    || session.idle >= idle_limit
+  use <- bool.guard(over, Over)
+  use <- bool.guard(issuer == local_issuer, Good)
+  case session.unconfirmed < confirm_limit, session.refresh_token {
+    True, _ -> Good
+    False, Some(token) -> Unconfirmed(token)
+    // Nothing to ask the provider with: the person signs in again.
+    False, None -> Over
+  }
+}
+
+/// A person who can start or continue work without a browser.
+pub fn is_active(
+  person: Person,
+  disabled disabled: Bool,
+  vouched vouched: Option(Int),
+) -> Bool {
+  case vouched {
+    _ if disabled -> False
+    _ if person.issuer == local_issuer -> True
+    Some(age) -> age < vouched_limit
+    None -> False
+  }
+}
+
+/// The name is only shown. PostgreSQL cannot store the zero character.
+pub fn shown_name(name: String, subject: String) -> String {
+  let clean = fn(text) {
+    text
+    |> string.replace("\u{0000}", "")
+    |> string.trim
+    |> string.slice(0, name_limit)
+  }
+  case clean(name) {
+    "" -> clean(subject)
+    name -> name
+  }
+}

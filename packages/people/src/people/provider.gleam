@@ -1,0 +1,136 @@
+//// The adapter of a company provider: OpenID Connect through `oidcc`.
+
+import ffi
+import gleam/dict
+import gleam/dynamic.{type Dynamic}
+import gleam/dynamic/decode
+import gleam/erlang/process.{type Pid}
+import gleam/list
+import gleam/result
+import people/attempt
+import people/ports
+
+pub type Settings {
+  Settings(
+    issuer: String,
+    client_id: String,
+    client_secret: String,
+    /// Where the provider sends the browser back.
+    redirect_uri: String,
+    /// In addition to `openid` and `profile`.
+    scopes: List(String),
+  )
+}
+
+/// One request to the provider. A call makes at most two.
+const request_ms = 10_000
+
+/// Two computers never agree on the second.
+const clock_skew_seconds = 10
+
+/// The process that keeps the settings and keys of the provider. It becomes an
+/// atom, so the name is fixed: one provider for an installation.
+const worker = "kumoren_people_provider"
+
+pub fn start(settings: Settings) -> Result(Pid, String) {
+  ffi.oidc_start(worker, settings.issuer, request_ms, clock_skew_seconds)
+}
+
+pub fn provider(settings: Settings) -> ports.Provider {
+  let Settings(issuer:, client_id:, client_secret:, redirect_uri:, scopes:) =
+    settings
+  let client =
+    ffi.oidc_client(
+      worker,
+      client_id,
+      client_secret,
+      redirect_uri,
+      request_ms,
+      refused,
+      ports.Untrusted,
+      ports.Unanswered,
+    )
+  let scopes = list.unique(["openid", "profile", ..scopes])
+  ports.Provider(
+    issuer:,
+    sign_in_url: fn(attempt) {
+      ffi.oidc_sign_in_url(
+        client,
+        scopes,
+        attempt.state(attempt),
+        attempt.nonce(attempt),
+        attempt.verifier(attempt),
+      )
+    },
+    exchange: fn(code, attempt) {
+      ffi.oidc_exchange(
+        client,
+        code,
+        attempt.nonce(attempt),
+        attempt.verifier(attempt),
+      )
+      |> result.map(fn(confirmed) {
+        ports.Confirmed(
+          subject: confirmed.subject,
+          name: name(confirmed.claims),
+          refresh_token: confirmed.refresh_token,
+        )
+      })
+    },
+    refresh: fn(refresh_token, subject) {
+      ffi.oidc_refresh(client, refresh_token, subject)
+      |> result.map(fn(confirmed) {
+        ports.Confirmed(
+          subject: confirmed.subject,
+          name: name(confirmed.claims),
+          refresh_token: confirmed.refresh_token,
+        )
+      })
+    },
+  )
+}
+
+/// The error that the browser brought back instead of a code. Anybody can write
+/// one into an address, so only known words get further.
+pub fn returned(error: String) -> ports.ProviderError {
+  case refused(error) {
+    ports.Denied(_) as denied -> denied
+    _ ->
+      case error {
+        "invalid_request"
+        | "unauthorized_client"
+        | "unsupported_response_type"
+        | "invalid_scope"
+        | "server_error"
+        | "temporarily_unavailable" -> ports.Unanswered(error)
+        _ -> ports.Unanswered("unknown_error")
+      }
+  }
+}
+
+/// RFC 6749 and OpenID Connect: these mean the person or the grant. Any other
+/// code is about our client or the state of the provider, and says nothing about
+/// the person.
+fn refused(code: String) -> ports.ProviderError {
+  case code {
+    "invalid_grant"
+    | "access_denied"
+    | "interaction_required"
+    | "login_required"
+    | "consent_required" -> ports.Denied(code)
+    _ -> ports.Unanswered(code)
+  }
+}
+
+/// Empty when the provider tells none.
+fn name(claims: Dynamic) -> String {
+  let claims =
+    decode.run(claims, decode.dict(decode.string, decode.dynamic))
+    |> result.unwrap(dict.new())
+  ["name", "preferred_username"]
+  |> list.find_map(fn(claim) {
+    use value <- result.try(dict.get(claims, claim))
+    decode.run(value, decode.string) |> result.replace_error(Nil)
+  })
+  |> result.unwrap("")
+}
