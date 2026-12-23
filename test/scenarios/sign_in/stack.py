@@ -211,14 +211,21 @@ class Browser:
 
     def pass_keycloak(self, address, name, password):
         """Signs in at Keycloak and returns the address back to the hub."""
-        page = self.open(address)
-        if page.status == 302:  # Keycloak still knows this browser.
-            return page.location
-        same(page.status, 200, "the page of Keycloak")
-        action = html.unescape(re.search(r'action="([^"]+)"', page.text)[1])
-        reply = self.open(action, {"username": name, "password": password})
-        same(reply.status, 302, f"the sign-in of {name} at Keycloak")
+        reply = self.follow(self.open(address))
+        if reply.status == 200:  # Otherwise Keycloak still knows this browser.
+            action = html.unescape(re.search(r'action="([^"]+)"', reply.text)[1])
+            reply = self.follow(self.open(action, {"username": name, "password": password}))
+        title = re.search(r"<title>(.*?)</title>", reply.text, re.DOTALL)
+        check((reply.location or "").startswith(f"{HUB}/"),
+              f"{name} got no further at Keycloak than {title and title[1].strip()!r}, "
+              f"{reply.status}")
         return reply.location
+
+    def follow(self, reply):
+        """The next page of Keycloak, or its redirect to the hub."""
+        while (reply.location or "").startswith(f"{KEYCLOAK}/"):
+            reply = self.open(reply.location)
+        return reply
 
     def sign_in(self, name, password):
         back = self.pass_keycloak(self.begin(), name, password)
