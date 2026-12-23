@@ -1,0 +1,18 @@
+//// Slice: a living worker moves the end of its lease.
+
+import gleam/result
+import tasks/domain
+import tasks/ports
+
+pub fn handle(
+  store: ports.Store,
+  attempt: domain.Attempt,
+  ttl_seconds: Int,
+) -> Result(domain.Lease, ports.StoreError) {
+  let checked = {
+    use _ <- result.try(domain.check_attempt(attempt))
+    domain.check_ttl(ttl_seconds)
+  }
+  use _ <- result.try(result.map_error(checked, ports.Refused))
+  store.heartbeat(attempt, ttl_seconds)
+}

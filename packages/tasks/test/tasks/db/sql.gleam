@@ -1,0 +1,90 @@
+//// This module contains the code to run the sql queries defined in
+//// `./test/tasks/db/sql`.
+//// > 🐿️ This module was generated automatically using v4.7.0 of
+//// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+////
+
+import gleam/dynamic/decode
+import pog
+
+/// Moves the end of a lease into the past, instead of waiting for it.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn expire_lease(
+  db: pog.Connection,
+  task_id: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Moves the end of a lease into the past, instead of waiting for it.
+update tasks.task
+set lease_until = clock_timestamp() - interval '1 second'
+where task_id = $1 and status = 'running';
+"
+  |> pog.query
+  |> pog.parameter(pog.text(task_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Runs the `force_status` query
+/// defined in `./test/tasks/db/sql/force_status.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn force_status(
+  db: pog.Connection,
+  arg_1: String,
+  status: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "update tasks.task
+set status = $2
+where task_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(status))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `hold_task` query
+/// defined in `./test/tasks/db/sql/hold_task.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type HoldTaskRow {
+  HoldTaskRow(task_id: String)
+}
+
+/// Runs the `hold_task` query
+/// defined in `./test/tasks/db/sql/hold_task.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn hold_task(
+  db: pog.Connection,
+  task_id: String,
+) -> Result(pog.Returned(HoldTaskRow), pog.QueryError) {
+  let decoder = {
+    use task_id <- decode.field(0, decode.string)
+    decode.success(HoldTaskRow(task_id:))
+  }
+
+  "select task_id
+from tasks.task
+where task_id = $1
+for update;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(task_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
