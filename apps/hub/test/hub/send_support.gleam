@@ -166,7 +166,7 @@ fn cookie(page: wisp.Response) -> String {
   value
 }
 
-fn hidden(html: String, name: String) -> String {
+pub fn hidden(html: String, name: String) -> String {
   let assert Ok(#(_, rest)) =
     string.split_once(html, "name=\"" <> name <> "\" type=\"hidden\" value=\"")
   let assert Ok(#(value, _)) = string.split_once(rest, "\"")
@@ -174,7 +174,7 @@ fn hidden(html: String, name: String) -> String {
 }
 
 /// The cookie of the local user in a browser.
-fn login(context: Context) -> String {
+pub fn login(context: Context) -> String {
   let page = router.handle(simulate.request(http.Get, "/"), context)
   let guest = cookie(page)
   let csrf = hidden(simulate.read_body(page), "csrf")

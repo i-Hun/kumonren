@@ -5,10 +5,11 @@ import gleam/crypto
 import gleam/http.{Get}
 import gleam/http/response
 import gleam/list
-import gleam/option
+import gleam/option.{None, Some}
 import hub/access
 import hub/approval_api
 import hub/context.{type Context}
+import hub/mattermost/page as account_page
 import hub/model_profile
 import hub/pages
 import hub/reply
@@ -41,13 +42,22 @@ fn route(request: Request, ctx: Context) -> Response {
     [] -> {
       use <- wisp.require_method(request, Get)
       use visit <- sign_in.greet(request, ctx)
-      pages.question(visit, nonce(), nonce(), configured(ctx))
+      let linkable = option.is_some(ctx.mattermost)
+      pages.question(visit, nonce(), nonce(), configured(ctx), linkable)
     }
     ["ask"] -> {
       use visit <- sign_in.require_visit(request, ctx)
       use fields <- sign_in.form(request, visit.form_key)
       ask(ctx, visit.person, fields)
     }
+    ["mattermost"] ->
+      case ctx.mattermost {
+        Some(mattermost) -> {
+          use visit <- sign_in.require_visit(request, ctx)
+          account_page.handle(request, mattermost.store, visit)
+        }
+        None -> wisp.not_found()
+      }
     ["session", name] -> {
       use visit <- sign_in.require_visit(request, ctx)
       use <- wisp.require_method(request, Get)

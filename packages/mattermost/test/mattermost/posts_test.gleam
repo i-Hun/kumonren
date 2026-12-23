@@ -1,0 +1,55 @@
+import gleam/list
+import gleam/option.{None, Some}
+import mattermost
+import mattermost/database.{fresh, with_store}
+
+fn mine(store, post) {
+  let assert Ok(pending) = mattermost.pending(store)
+  list.filter(pending, fn(message: mattermost.Message) {
+    message.post_id == post
+  })
+}
+
+pub fn a_handled_post_stays_handled_test() {
+  use store, _ <- with_store
+  let post = fresh()
+  assert mattermost.is_handled(store, post) == Ok(False)
+  assert mattermost.handled(store, post, "c", "u") == Ok(Nil)
+  assert mattermost.handled(store, post, "c", "u") == Ok(Nil)
+  assert mattermost.is_handled(store, post) == Ok(True)
+  assert mine(store, post) == []
+}
+
+pub fn a_message_is_pending_until_it_is_done_test() {
+  use store, _ <- with_store
+  let #(post, channel, user) = #(fresh(), fresh(), fresh())
+  let assert Ok(Nil) =
+    mattermost.accepted(store, post, channel, user, "p", "s", 3)
+  let assert [message] = mine(store, post)
+  assert message.sequence == 3
+  assert message.approval_id == None
+  let id = "send:" <> fresh()
+  let assert Ok(Nil) = mattermost.card_sent(store, post, id, "digest")
+  let assert [card] = mattermost_cards(store, user, channel, id)
+  assert card.action_digest == Some("digest")
+  assert mattermost_cards(store, fresh(), channel, id) == []
+  assert mattermost_cards(store, user, fresh(), id) == []
+  assert mattermost.done(store, post) == Ok(Nil)
+  assert mine(store, post) == []
+  // An answer to an old card still finds it.
+  assert list.length(mattermost_cards(store, user, channel, id)) == 1
+}
+
+fn mattermost_cards(store, user, channel, prefix) {
+  let assert Ok(cards) = mattermost.cards(store, user, channel, prefix)
+  cards
+}
+
+pub fn a_cursor_only_moves_forward_test() {
+  use store, _ <- with_store
+  let channel = fresh()
+  assert mattermost.cursor(store, channel) == Ok(0)
+  assert mattermost.move_cursor(store, channel, 20) == Ok(Nil)
+  assert mattermost.move_cursor(store, channel, 10) == Ok(Nil)
+  assert mattermost.cursor(store, channel) == Ok(20)
+}

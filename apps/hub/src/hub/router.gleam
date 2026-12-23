@@ -39,6 +39,7 @@ pub fn handle(request: Request, context: Context) -> Response {
     | ["logout"]
     | ["ask"]
     | ["style.css"]
+    | ["mattermost"]
     | ["teams"]
     | ["teams", _]
     | ["session", _]
