@@ -46,9 +46,9 @@ The last case and "no answer" give the client the same error, so only the hub's 
 Not checked: the container image, Kubernetes configuration, load.
 
 ## Before the first code
-agentgateway fits, on two conditions:
+agentgateway needs two things:
 
-1. **A gRPC server with TLS in the hub: `cowboy`** (the owner's choice, 2026-12-23). Version 2.23.0 took the calls over mutual TLS as released. `grpcbox` stays our client for OpenShell; its server lacks ALPN, which the gateway needs. Plain h2c between machines is not an option.
+1. **A gRPC server with TLS in the hub: `cowboy`** (the owner's choice, 2026-12-23). Version 2.23.0 took the calls over mutual TLS. `grpcbox` stays our client for OpenShell; its server lacks ALPN, which the gateway needs. Plain h2c between machines is not an option.
 2. **A token the gateway can check.** Built: a JWT signed with Ed25519, public keys at `/.well-known/jwks.json` of the hub. The gateway must require the issuer `kumoren` and the audience `kumoren.turn`, and read the keys over TLS: whoever changes them can sign. It accepts a token a minute longer than the hub.
 
 ## Alternatives
