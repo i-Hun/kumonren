@@ -165,12 +165,12 @@ pub fn a_conversation_without_an_owner_is_the_local_users_test() {
   assert support.count(sends) == 0
 }
 
-pub fn with_a_company_a_conversation_without_an_owner_pays_for_nothing_test() {
+/// The API token stands for the local user also next to a company, and that
+/// user's conversations have no owner row.
+pub fn with_a_company_the_api_conversation_is_still_the_local_users_test() {
   use db <- support.with_database
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
-  let context = support.hub(db, Some(provider))
-  let turn = unowned(context)
   let company =
     people.Settings(
       issuer: "https://login.example",
@@ -181,7 +181,11 @@ pub fn with_a_company_a_conversation_without_an_owner_pays_for_nothing_test() {
     )
   let config = Config(..support.configuration(), company: Some(company))
   let meter = context.build(db, config, Some(provider)).meter
-  assert ask(Context(..context, meter:), turn)
-    == #(409, "{\"error\":\"session_without_owner\"}")
-  assert support.count(sends) == 0
+  let context = Context(..support.hub(db, Some(provider)), meter:)
+  let session = support.fresh("s")
+  let turn = support.claimed(context, session)
+  let assert #(200, _) = ask(context, turn)
+  assert support.count(sends) == 1
+  let assert Ok(spend) = usage.spend(db, usage.ByTurn)
+  assert list.any(spend, fn(row) { row.key == turn.id })
 }
