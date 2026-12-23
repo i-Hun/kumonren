@@ -2,14 +2,15 @@
 //// temporary refusal of the provider may be followed by another send under the
 //// next request id; every interrupted attempt keeps its maximum counted. The
 //// answer of each attempt is stored before it is settled, so a replay repeats
-//// the charge, never the call.
+//// the charge, never the call. A send that is too old to be in flight and has
+//// no saved answer was abandoned: the next id takes its place (ADR-0047).
 
 import gleam/bool
-import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import models/complete/retry
+import models/complete/series
 import models/domain
 import models/input
 import models/ports
@@ -37,7 +38,7 @@ pub type Completion {
     billing: Billing,
     save_failure: Option(ports.AnswerError),
     /// Codes of the interrupted attempts after which the request was sent
-    /// again, in the order of the attempts.
+    /// again, in the order of the attempts. `no_answer` is an abandoned one.
     retries: List(String),
   )
 }
@@ -70,8 +71,9 @@ pub type Refusal {
   AlreadyReleased
   MeterUnavailable
   MeterRefused(detail: String)
-  /// The answers store could not be read. Nothing was reserved or sent.
-  AnswersUnavailable
+  /// The answers store could not be read; `detail` says why. This call sent
+  /// nothing.
+  AnswersUnavailable(detail: String)
   /// No complete answer came. The reservation keeps its full maximum.
   /// `retries` are the interrupted attempts that were sent again before this
   /// one.
@@ -101,8 +103,8 @@ pub fn handle(
   let maximum_micro = domain.maximum_micro(allowed_route, command.input)
   let digest = domain.digest(command.input)
   use found <- result.try(
-    answers.find(command.request_id)
-    |> result.map_error(fn(_) { AnswersUnavailable }),
+    series.find(answers, command.request_id)
+    |> result.map_error(AnswersUnavailable),
   )
   case found {
     Some(saved) ->
@@ -113,6 +115,7 @@ pub fn handle(
         maximum_micro,
         digest,
         saved,
+        [],
       )
     None ->
       attempt(
@@ -127,6 +130,7 @@ pub fn handle(
         digest,
         go_on:,
         number: 1,
+        sends: 1,
         started_ms: None,
         retries: [],
       )
@@ -140,6 +144,7 @@ fn replay(
   maximum_micro: Int,
   digest: String,
   saved: ports.SavedAnswer,
+  retries: List(String),
 ) -> Result(Completion, Refusal) {
   use <- bool.guard(
     when: saved.input_digest != digest,
@@ -152,12 +157,21 @@ fn replay(
       input_tokens: saved.input_tokens,
       output_tokens: saved.output_tokens,
     )
-  Ok(finish(meter, allowed_route, request_id, maximum_micro, answer, None, []))
+  Ok(finish(
+    meter,
+    allowed_route,
+    request_id,
+    maximum_micro,
+    answer,
+    None,
+    retries,
+  ))
 }
 
 /// One send: its own request id, its own reservation, its own answer and its
-/// own settlement. `started_ms` is the start of the first send of the series;
-/// the pause and the window count from it.
+/// own settlement. `number` picks the id; `sends` counts the sends of this
+/// call, which the policy limits. `started_ms` is the start of the first of
+/// them; the pause and the window count from it.
 fn attempt(
   meter: ports.Meter,
   answers: ports.Answers,
@@ -170,10 +184,11 @@ fn attempt(
   digest: String,
   go_on go_on: fn() -> Bool,
   number number: Int,
+  sends sends: Int,
   started_ms started_ms: Option(Int),
   retries retries: List(String),
 ) -> Result(Completion, Refusal) {
-  let request_id = attempt_id(command.request_id, number)
+  let request_id = series.attempt_id(command.request_id, number)
   use _ <- result.try(
     meter.reserve(ports.Reserve(
       request_id: request_id,
@@ -189,10 +204,47 @@ fn attempt(
     ))
     |> result.map_error(meter_refusal),
   )
-  use _ <- result.try(
-    meter.mark_sent(request_id)
-    |> result.map_error(meter_refusal),
+  use permission <- result.try(
+    series.permit(meter, policy, request_id) |> result.map_error(meter_refusal),
   )
+  use <- bool.lazy_guard(when: permission == series.Abandoned, return: fn() {
+    use <- bool.guard(when: !go_on(), return: Error(AlreadyRequested))
+    let number = number + 1
+    let retries = list.append(retries, ["no_answer"])
+    let next_id = series.attempt_id(command.request_id, number)
+    use found <- result.try(
+      series.find(answers, next_id) |> result.map_error(AnswersUnavailable),
+    )
+    case found {
+      Some(saved) ->
+        replay(
+          meter,
+          allowed_route,
+          next_id,
+          maximum_micro,
+          digest,
+          saved,
+          retries,
+        )
+      None ->
+        attempt(
+          meter,
+          answers,
+          provider,
+          policy,
+          timer,
+          allowed_route,
+          command,
+          maximum_micro,
+          digest,
+          go_on:,
+          number:,
+          sends:,
+          started_ms:,
+          retries:,
+        )
+    }
+  })
   let started_ms = case started_ms {
     Some(at) -> at
     None -> timer.now_ms()
@@ -235,7 +287,7 @@ fn attempt(
       let code = domain.failure_code(failure)
       let elapsed_ms = timer.now_ms() - started_ms
       let unknown = Error(OutcomeUnknown(code: code, retries: retries))
-      case retry.decide(policy, number, elapsed_ms, failure) {
+      case retry.decide(policy, sends, elapsed_ms, failure) {
         retry.Stop -> unknown
         retry.Repeat(after_ms:) -> {
           timer.sleep(after_ms)
@@ -252,22 +304,13 @@ fn attempt(
             digest,
             go_on:,
             number: number + 1,
+            sends: sends + 1,
             started_ms: Some(started_ms),
             retries: list.append(retries, [code]),
           )
         }
       }
     }
-  }
-}
-
-/// The first attempt keeps the request id of the caller, every next one adds
-/// its number. The engine key has no `/`, so a repeat of the caller can only
-/// meet attempt 1 and never starts the series again.
-fn attempt_id(request_id: String, number: Int) -> String {
-  case number {
-    1 -> request_id
-    _ -> request_id <> "/" <> int.to_string(number)
   }
 }
 

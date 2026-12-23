@@ -84,6 +84,9 @@ pub fn postgres(db: pog.Connection) -> Store {
     },
     reserve: fn(request) { reserve_postgres.reserve(db, request) },
     mark_sent: fn(request_id) { mark_sent_postgres.mark_sent(db, request_id) },
+    sent_age_ms: fn(request_id) {
+      mark_sent_postgres.sent_age_ms(db, request_id)
+    },
     settle: fn(request_id, measured) {
       settle_postgres.settle(db, request_id, measured)
     },
@@ -158,6 +161,15 @@ pub fn mark_sent(
 ) -> Result(Nil, Refusal) {
   mark_sent_handler.handle(store, mark_sent_handler.Command(request_id:))
   |> result.map_error(to_refusal)
+}
+
+/// Milliseconds since the request was sent, by the clock of the database. A
+/// row without the time of its send counts from its reservation.
+pub fn sent_age_ms(
+  store: Store,
+  request_id request_id: String,
+) -> Result(Int, Refusal) {
+  store.sent_age_ms(request_id) |> result.map_error(to_refusal)
 }
 
 pub fn settle(

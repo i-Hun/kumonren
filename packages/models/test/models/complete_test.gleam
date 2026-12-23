@@ -67,6 +67,7 @@ fn fake_meter(
       process.send(inbox, "settle")
       settle_result
     },
+    sent_age_ms: fn(_) { Ok(0) },
   )
 }
 
@@ -180,6 +181,7 @@ pub fn each_call_gets_the_exact_values_test() {
         assert settled.cost_micro == answer_costs
         Ok(Nil)
       },
+      sent_age_ms: fn(_) { Ok(0) },
     )
   let answers =
     ports.Answers(
@@ -245,6 +247,7 @@ pub fn a_saved_answer_is_replayed_without_reserve_or_send_test() {
         assert settled.cost_micro == answer_costs
         Ok(Nil)
       },
+      sent_age_ms: fn(_) { Ok(0) },
     )
   let answers =
     fake_answers(
@@ -300,16 +303,16 @@ pub fn a_saved_answer_with_another_digest_is_a_reused_key_test() {
 }
 
 pub fn a_failed_find_is_retryable_and_sends_nothing_test() {
-  use failure <- list.each([
-    ports.AnswersUnavailable,
-    ports.AnswersFailed(detail: "db down"),
+  use #(failure, detail) <- list.each([
+    #(ports.AnswersUnavailable, "store unreachable"),
+    #(ports.AnswersFailed(detail: "bad stored answer"), "bad stored answer"),
   ])
   let inbox: Subject(String) = process.new_subject()
   let meter = fake_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil))
   let answers = fake_answers(inbox, Error(failure), Ok(Nil))
   let provider = fake_provider(inbox, Ok(answer()))
   assert handle(meter, answers, provider, allowed_route(), command("model-a"))
-    == Error(handler.AnswersUnavailable)
+    == Error(handler.AnswersUnavailable(detail:))
   assert calls(inbox) == ["find"]
 }
 
@@ -600,6 +603,7 @@ fn recording_meter(
       process.send(inbox, "settle " <> request_id)
       settle_result
     },
+    sent_age_ms: fn(_) { Ok(0) },
   )
 }
 
@@ -830,6 +834,7 @@ pub fn a_refused_second_reserve_sends_nothing_test() {
         process.send(inbox, "settle " <> request_id)
         Ok(Nil)
       },
+      sent_age_ms: fn(_) { Ok(0) },
     )
   let provider =
     scripted_provider(inbox, [refused(503, domain.NotAsked), accepted()])

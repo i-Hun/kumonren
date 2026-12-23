@@ -279,7 +279,27 @@ pub fn an_already_requested_model_call_gives_up_at_the_timeout_test() {
   assert last.key == "fail"
 }
 
-pub fn only_already_requested_repeats_a_model_call_test() {
+/// The hub was killed while the call waited: the same key and body go again.
+pub fn a_model_call_without_a_reply_is_repeated_with_the_same_key_and_body_test() {
+  let calls = process.new_subject()
+  let replies = then([Error(Nil), Error(Nil), output("", ["a", "b"])])
+  let send =
+    hub(calls, fn(action, call) {
+      case action, call.key {
+        "model-calls", "model-1" -> replies()
+        _, _ -> honest(action, call)
+      }
+    })
+  assert fake_hub.run(send, claimed(["a", "b"])) == turn.Answered
+  let made = received(calls)
+  assert keys(made)
+    == ["model-1", "model-1", "model-1", "tool", "tool", "model-2", "finish"]
+  let assert [first, second, ..] = made
+  assert first.path == second.path
+  assert first.body == second.body
+}
+
+pub fn only_already_requested_and_no_reply_repeat_a_model_call_test() {
   let calls = process.new_subject()
   let send =
     hub(calls, fn(action, _) {

@@ -22,6 +22,18 @@ pub fn mark_sent(
   })
 }
 
+pub fn sent_age_ms(
+  db: pog.Connection,
+  request_id: String,
+) -> Result(Int, ports.StoreError) {
+  use returned <- result.try(shared.query(sql.read_sent_age(db, request_id)))
+  case returned.rows {
+    [] -> Error(ports.Refused(domain.UnknownRequest))
+    [row] -> Ok(row.age_ms)
+    _ -> Error(ports.StoreDefect(detail: "expected at most one reservation"))
+  }
+}
+
 pub fn mark_in(
   tx: pog.Connection,
   request_id: String,

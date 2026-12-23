@@ -743,3 +743,81 @@ pub fn a_turn_without_requests_left_sends_nothing_test() {
     == Error(models.TurnRequestsExhausted)
   assert calls(inbox) == ["send", "send"]
 }
+
+/// The hub died between the send and the settlement: the first reservation
+/// stays `sent` with its maximum, and the repeat pays under its own.
+pub fn a_repeat_of_an_abandoned_send_has_its_own_reservation_test() {
+  use db <- with_db
+  let store = usage.postgres(db)
+  let meter = models.meter(store)
+  let answers = models.postgres(db)
+  let route = allowed_route()
+  let account = fresh("a")
+  let id = fresh("r")
+  let turn = fresh("t")
+  let limit_micro = 10 * maximum(route)
+  assert usage.set_budget(store, account:, period:, limit_micro:) == Ok(Nil)
+  // What a killed hub leaves behind.
+  assert meter.reserve(ports.Reserve(
+      request_id: id,
+      turn_id: turn,
+      account:,
+      period:,
+      route: "model-a",
+      request_digest: domain.digest(input),
+      price_version: "v1",
+      maximum_micro: maximum(route),
+      turn_limit_micro:,
+      turn_request_limit:,
+    ))
+    == Ok(Nil)
+  assert meter.mark_sent(id) == Ok(Nil)
+  let assert Ok(policy) =
+    models.retry_policy(
+      max_attempts: 3,
+      first_pause_ms: 1,
+      send_ms: 1,
+      window_ms: 620_000,
+    )
+  process.sleep(5100)
+  let inbox: Subject(String) = process.new_subject()
+  let provider = scripted(inbox, Ok(answer()))
+  let expected = domain.cost_micro(route, 5, 7)
+  assert models.complete(
+      meter,
+      answers,
+      provider,
+      policy,
+      quiet_timer(),
+      route,
+      request_id: id,
+      turn_id: turn,
+      account:,
+      period:,
+      route: "model-a",
+      input:,
+      turn_limit_micro:,
+      turn_request_limit:,
+      show: None,
+      go_on: fn() { True },
+    )
+    == Ok(
+      models.Completion(
+        model: "model-a",
+        output: "hi",
+        billing: models.Charged(cost_micro: expected),
+        save_failure: None,
+        retries: ["no_answer"],
+      ),
+    )
+  assert calls(inbox) == ["send"]
+  assert budget_of(db, account, period)
+    == Some(usage.Budget(
+      limit_micro:,
+      reserved_micro: maximum(route),
+      settled_micro: expected,
+    ))
+  assert usage.mark_sent(store, request_id: id) == Error(usage.AlreadySent)
+  assert usage.mark_sent(store, request_id: id <> "/2")
+    == Error(usage.AlreadySettled)
+}

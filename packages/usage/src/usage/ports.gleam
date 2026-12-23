@@ -19,6 +19,7 @@ pub type Store {
     set_budget: fn(String, String, Int) -> Result(Nil, StoreError),
     reserve: fn(domain.Request) -> Result(domain.Step, StoreError),
     mark_sent: fn(String) -> Result(Nil, StoreError),
+    sent_age_ms: fn(String) -> Result(Int, StoreError),
     settle: fn(String, domain.Measured) -> Result(domain.Step, StoreError),
     release: fn(String) -> Result(domain.Step, StoreError),
   )

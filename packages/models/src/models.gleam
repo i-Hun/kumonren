@@ -117,7 +117,7 @@ pub type Completion {
     billing: Billing,
     save_failure: Option(AnswerError),
     /// Codes of the interrupted attempts after which the request was sent
-    /// again, in the order of the attempts.
+    /// again, in the order of the attempts. `no_answer` is an abandoned one.
     retries: List(String),
   )
 }
@@ -148,8 +148,9 @@ pub type Refusal {
   AlreadyReleased
   MeterUnavailable
   MeterRefused(detail: String)
-  /// The answers store could not be read. Nothing was reserved or sent.
-  AnswersUnavailable
+  /// The answers store could not be read; `detail` says why. This call sent
+  /// nothing.
+  AnswersUnavailable(detail: String)
   /// It may have been paid; the maximum stays counted. `retries` are the
   /// interrupted attempts that were sent again before this one.
   OutcomeUnknown(code: String, retries: List(String))
@@ -283,6 +284,9 @@ pub fn openai_provider(
 /// followed by another send under the next request id, at most
 /// `policy.max_attempts` sends. The answer of every attempt is saved before
 /// it is settled; a replay of the caller's request id gets its saved answer.
+/// A repeat of a request that was sent, has no saved answer and is older than
+/// `send_ms + 5000` goes on under the next id with its own reservation; the
+/// abandoned one keeps its maximum counted and takes none of `max_attempts`.
 /// `go_on` is asked after the pause, before every repeated send; `False` ends
 /// the series with nothing more reserved or sent.
 /// `show` gets the text of an answer while the model writes it, with the request
@@ -383,7 +387,7 @@ fn to_refusal(refusal: handler.Refusal) -> Refusal {
     handler.AlreadyReleased -> AlreadyReleased
     handler.MeterUnavailable -> MeterUnavailable
     handler.MeterRefused(detail:) -> MeterRefused(detail:)
-    handler.AnswersUnavailable -> AnswersUnavailable
+    handler.AnswersUnavailable(detail:) -> AnswersUnavailable(detail:)
     handler.OutcomeUnknown(code:, retries:) -> OutcomeUnknown(code:, retries:)
   }
 }

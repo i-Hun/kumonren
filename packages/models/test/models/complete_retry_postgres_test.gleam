@@ -385,6 +385,7 @@ pub fn a_lost_settlement_reply_is_counted_at_the_real_price_test() {
           Error(error) -> Error(error)
         }
       },
+      sent_age_ms: inner.sent_age_ms,
     )
   let provider = models.provider(fn(_request) { Ok(answer()) })
   let assert Ok(completion) =
@@ -591,6 +592,7 @@ fn observed_meter(
       gate(steps, ack)
       result
     },
+    sent_age_ms: inner.sent_age_ms,
   )
 }
 

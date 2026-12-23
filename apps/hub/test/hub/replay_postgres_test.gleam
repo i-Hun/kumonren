@@ -1,4 +1,5 @@
 import audit
+import gleam/bool
 import gleam/erlang/process
 import gleam/int
 import gleam/json
@@ -36,6 +37,16 @@ pub fn malformed_replay_input_is_not_silently_dropped_test() {
 }
 
 pub fn paid_answers_and_production_journal_round_trip_test() {
+  round_trip(False)
+}
+
+/// The first send of every request has no answer, as after a killed hub or a
+/// refusal of the provider; the next id of the series has it.
+pub fn replay_skips_the_attempts_that_another_one_followed_test() {
+  round_trip(True)
+}
+
+fn round_trip(refuse_first: Bool) {
   let db = support.database()
   use example <- list.each([
     examples.ToolError,
@@ -46,7 +57,16 @@ pub fn paid_answers_and_production_journal_round_trip_test() {
   let sends = process.new_subject()
   let provider =
     models.provider(fn(request) {
-      case string.ends_with(request.request_id, "/summary--1-100") {
+      let first = !string.ends_with(request.request_id, "/2")
+      let id = case first {
+        True -> request.request_id
+        False -> string.drop_end(request.request_id, 2)
+      }
+      use <- bool.guard(
+        refuse_first && first,
+        Error(models.Interrupted(failure: models.Refused(429, models.NotAsked))),
+      )
+      case string.ends_with(id, "/summary--1-100") {
         True ->
           Ok(models.Answer(
             support.model,
@@ -57,10 +77,7 @@ pub fn paid_answers_and_production_journal_round_trip_test() {
         False -> {
           let assert Ok(reply) =
             list.find(replies, fn(reply) {
-              string.ends_with(
-                request.request_id,
-                string.drop_start(reply.key, 4),
-              )
+              string.ends_with(id, string.drop_start(reply.key, 4))
             })
           process.send(sends, request.request_id)
           Ok(models.Answer(reply.model, reply.output, 10, 1))

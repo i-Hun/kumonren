@@ -12,6 +12,7 @@ pub fn meter(store: usage.Store) -> ports.Meter {
     reserve: fn(request) { reserve(store, request) },
     mark_sent: fn(request_id) { mark_sent(store, request_id) },
     settle: fn(request_id, measured) { settle(store, request_id, measured) },
+    sent_age_ms: fn(request_id) { sent_age_ms(store, request_id) },
   )
 }
 
@@ -31,6 +32,7 @@ pub fn guarded_meter(
     reserve: fn(request) { admit(reserve(_, request)) },
     mark_sent: fn(id) { admit(mark_sent(_, id)) },
     settle: fn(id, measured) { settle(store, id, measured) },
+    sent_age_ms: fn(id) { sent_age_ms(store, id) },
   )
 }
 
@@ -68,6 +70,14 @@ fn mark_sent(
   request_id: String,
 ) -> Result(Nil, ports.MeterError) {
   usage.mark_sent(store, request_id: request_id)
+  |> result.map_error(meter_error)
+}
+
+fn sent_age_ms(
+  store: usage.Store,
+  request_id: String,
+) -> Result(Int, ports.MeterError) {
+  usage.sent_age_ms(store, request_id: request_id)
   |> result.map_error(meter_error)
 }
 

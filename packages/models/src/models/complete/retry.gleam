@@ -1,7 +1,8 @@
 //// Whether a refused model call may be sent again. Pure: the policy, the
 //// number of the attempt that just failed and its kind of failure decide; the
 //// handler only asks. A second send is refused when the answer may already be
-//// paid for (ADR-0026, ADR-0042).
+//// paid for (ADR-0026, ADR-0042). The exception is a repeat of an abandoned send,
+//// which `series` allows under a new reservation (ADR-0047).
 
 import gleam/bool
 import gleam/int
@@ -50,6 +51,12 @@ pub fn policy(
   use _ <- result.try(check_positive(send_ms, "send_ms"))
   use _ <- result.try(check_positive(window_ms, "window_ms"))
   Ok(Policy(max_attempts:, first_pause_ms:, send_ms:, window_ms:))
+}
+
+/// A send ends within `send_ms`, so an older one without a saved answer is in
+/// flight nowhere. The margin covers the save of the answer.
+pub fn abandoned_after_ms(policy: Policy) -> Int {
+  policy.send_ms + 5000
 }
 
 /// `attempt` is the number of the attempt that just failed, counting from 1.

@@ -60,7 +60,45 @@ pub fn mark_reservation_sent(
 
   "-- The permission to send. A repeat is refused by the decision, not here.
 update usage.reservation
-set state = 'sent'
+set state = 'sent', sent_at = clock_timestamp()
+where request_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `read_sent_age` query
+/// defined in `./src/usage/mark_sent/sql/read_sent_age.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ReadSentAgeRow {
+  ReadSentAgeRow(age_ms: Int)
+}
+
+/// How long ago the request was sent, by the clock of the database.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn read_sent_age(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(ReadSentAgeRow), pog.QueryError) {
+  let decoder = {
+    use age_ms <- decode.field(0, decode.int)
+    decode.success(ReadSentAgeRow(age_ms:))
+  }
+
+  "-- How long ago the request was sent, by the clock of the database.
+select
+  floor(
+    extract(epoch from clock_timestamp() - coalesce(sent_at, created_at)) * 1000
+  )::bigint as age_ms
+from usage.reservation
 where request_id = $1;
 "
   |> pog.query

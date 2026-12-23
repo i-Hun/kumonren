@@ -180,6 +180,80 @@ wait_for "$stop_session" '"state":"done"' 60 >/dev/null
 admin -X POST http://127.0.0.1:8080/__admin/mappings/reset
 echo "ok: a stopped turn has no answer, and the engine goes on"
 
+# The hub is killed while the provider works on a model request, so no reply
+# reaches the engine. It repeats the call; once the send is older than the
+# provider timeout allows, the hub sends again under its own reservation, and
+# the first one stays counted at its maximum.
+slow="$(sed \
+  -e 's/"priority": 5,/"priority": 1, "scenarioName": "killed-hub-first", "requiredScenarioState": "Started", "newScenarioState": "after-first",/' \
+  -e 's/"status": 200,/"status": 200, "fixedDelayMilliseconds": 6000,/' \
+  "$normal")"
+admin -X POST http://127.0.0.1:8080/__admin/mappings -d "$slow"
+hub_session="killed-hub-$(date +%s)"
+before="$(provider_calls)"
+send_question "$hub_session" first || fail "the question was not accepted"
+for _ in $(seq 30); do
+  seen="$(provider_calls)"
+  [ "$seen" -gt "$before" ] && break
+  sleep 1
+done
+[ "$seen" -gt "$before" ] || fail "the provider got no request before the kill"
+docker compose kill hub
+docker compose start hub
+for _ in $(seq 60); do
+  read_session "$hub_session" >/dev/null 2>&1 && break
+  sleep 1
+done
+# The repeat waits for KUMOREN_MODEL_TIMEOUT_SECONDS and 6 s more.
+orphaned="$(wait_for "$hub_session" '"state":"done"' \
+  "$((KUMOREN_MODEL_TIMEOUT_SECONDS + 70))")"
+echo "$orphaned" | grep -q '"settled_micro":220,"held_micro":[1-9]' ||
+  fail "the cost of the turn of a killed hub: $orphaned"
+answer_count="$(printf '%s' "$orphaned" | grep -o '"answer":' | wc -l | tr -d ' ')"
+[ "$answer_count" -eq 1 ] || fail "not one answer after a killed hub: $orphaned"
+after="$(provider_calls)"
+# Two requests of a whole turn, and the lost one.
+[ "$((after - before))" -eq 3 ] ||
+  fail "provider calls of the turn of a killed hub: $((after - before))"
+admin -X POST http://127.0.0.1:8080/__admin/mappings/reset
+echo "ok: a turn survives the death of the hub during a model request"
+
+# A reader whose connection breaks reads the events again, from the start and
+# from a cursor. Reading repeats no model request and no charge.
+slow="$(sed \
+  -e 's/"priority": 5,/"priority": 1, "scenarioName": "cut-stream", "requiredScenarioState": "Started", "newScenarioState": "after-first",/' \
+  -e 's/"status": 200,/"status": 200, "fixedDelayMilliseconds": 6000,/' \
+  "$normal")"
+admin -X POST http://127.0.0.1:8080/__admin/mappings -d "$slow"
+cut_session="cut-$(date +%s)"
+before="$(provider_calls)"
+send_question "$cut_session" first || fail "the question was not accepted"
+turn_id="$(first_turn_id "$(read_session "$cut_session")")"
+[ -n "$turn_id" ] || fail "the turn of the cut stream has no turn id"
+events() { # [curl options]
+  curl -fsS -N "$KUMOREN_URL/api/v1/turns/$turn_id/events" \
+    -H "authorization: Bearer $KUMOREN_TOKEN" "$@"
+}
+# The first model request is slower than this reader waits.
+cut_code=0
+cut="$(events --max-time 2)" || cut_code=$?
+# 28 is the time limit of curl: the stream was open when the reader left.
+[ "$cut_code" -eq 28 ] || fail "the stream was not cut: curl $cut_code: $cut"
+wait_for "$cut_session" '"state":"done"' 60 >/dev/null
+whole="$(events --max-time 10)" || fail "the events did not end"
+rest="$(events --max-time 10 -H 'last-event-id: 1')" ||
+  fail "the events from a cursor did not end"
+[ "$(printf '%s\n' "$whole" | grep -c '^id: ')" -gt 1 ] || fail "too few events: $whole"
+[ "$(printf '%s\n' "$rest" | grep '^id: ')" = "$(printf '%s\n' "$whole" | grep '^id: ' | sed 1d)" ] ||
+  fail "the cursor did not continue after the first event: $rest"
+read_again="$(read_session "$cut_session")"
+echo "$read_again" | grep -q '"settled_micro":220,"held_micro":0' ||
+  fail "the cost after reading again: $read_again"
+[ "$(($(provider_calls) - before))" -eq 2 ] ||
+  fail "reading again called the provider: $(($(provider_calls) - before))"
+admin -X POST http://127.0.0.1:8080/__admin/mappings/reset
+echo "ok: a cut stream is read again and repeats nothing"
+
 docker compose stop engine
 idle_session="idle-$(date +%s)"
 send_question "$idle_session" first || fail "the question was not accepted"

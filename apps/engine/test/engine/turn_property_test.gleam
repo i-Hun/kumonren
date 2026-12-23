@@ -16,6 +16,9 @@ import gleam/list
 import gleam/string
 import qcheck
 
+/// The first try of a model call and one each second of the model timeout.
+const model_tries = 631
+
 type Step {
   Work
   Fail
@@ -154,7 +157,12 @@ fn check(scenario: #(List(Step), Last)) -> Nil {
   let asked =
     list.filter(calls, fn(call) { fake_hub.action(call) == "model-calls" })
   let keys = list.index_map(steps, fn(_, i) { model(i) })
-  assert received(paid) == list.append(keys, [model(n)])
+  // A call without a reply goes again with the same key until the tries end.
+  let tries = case last {
+    Disconnect -> model_tries
+    _ -> 1
+  }
+  assert received(paid) == list.append(keys, list.repeat(model(n), tries))
   let assert Ok(entries) = journal
   let results = list.filter_map(entries, tool_result)
   assert list.length(results) == n
@@ -272,7 +280,8 @@ fn check_end(last: Last, i: Int, end: turn.End, tail: List(String)) -> Nil {
     }
     Disconnect -> {
       assert end == turn.Failed("model_unavailable")
-      assert tail == ["fail"]
+      assert tail
+        == list.append(list.repeat(model(i), model_tries - 1), ["fail"])
     }
     Exhausted -> {
       assert end == turn.Failed("turn_request_limit_reached")
