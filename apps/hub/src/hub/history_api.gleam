@@ -265,8 +265,7 @@ pub fn prepare(
   }
 }
 
-/// Both /context and the paid summary request use the same planner. Under
-/// a claim lock both stores must read through the transaction connection.
+/// Plans for /context and paid summaries; under a claim lock both stores use `tx`.
 pub fn plan(context: Context, turn_id: String, tools_bytes: Int) {
   use prior <- result.try(
     sessions.prior_exchanges(context.db, turn_id)

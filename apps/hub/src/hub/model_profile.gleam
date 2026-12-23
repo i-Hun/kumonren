@@ -43,8 +43,9 @@ pub fn result_bytes(profile: ModelProfile, input_tokens: Int) -> Int {
 /// `within` plans the working copy against a limit. A guided model has its
 /// older work summarised when the copy passes half of the input, if that is
 /// worth a paid request: the summary gets its full share of the half, a
-/// sixteenth of the input, and what must stay fits a quarter. Otherwise the
-/// copy is planned against the whole input. A copy that cannot get below half
+/// sixteenth of the input, and a plan against a quarter has room both for what
+/// stays and for the request that summarises the rest. Otherwise the copy is
+/// planned against the whole input. A copy that cannot get below half
 /// is planned so too, and no guided turn ends as too large where a free one
 /// would go on.
 pub fn plan(
