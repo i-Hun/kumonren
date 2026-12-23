@@ -173,7 +173,7 @@ fn send(
 ) -> Response {
   let completion =
     models.complete(
-      context.meter,
+      context.meter(grant),
       context.answers,
       provider,
       context.retry,
@@ -246,6 +246,7 @@ fn billed(billing: models.Billing) -> #(String, json.Json) {
 
 fn refused_call(refusal: models.Refusal) -> Response {
   case refusal {
+    models.AdmissionDenied(code) -> reply.problem(code, 409)
     models.RouteNotAllowed -> reply.problem("model_not_allowed", 403)
     models.InvalidInput -> reply.problem("invalid_input", 422)
     models.BudgetExhausted -> reply.problem("budget_exhausted", 409)

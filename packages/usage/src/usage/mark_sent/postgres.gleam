@@ -22,7 +22,7 @@ pub fn mark_sent(
   })
 }
 
-fn mark_in(
+pub fn mark_in(
   tx: pog.Connection,
   request_id: String,
 ) -> Result(Nil, ports.StoreError) {

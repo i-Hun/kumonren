@@ -2,6 +2,7 @@
 //// repeated key as the first time, and leaves the model to the test.
 
 import engine/hub_client.{type Call}
+import engine/turn
 import gleam/dict.{type Dict}
 import gleam/erlang/process.{type Subject}
 import gleam/list
@@ -12,6 +13,11 @@ pub type Reply =
 
 pub type Hub {
   Hub(send: hub_client.Send, calls: fn() -> List(Call), pid: process.Pid)
+}
+
+/// Run with the default steering policy and no delay between model retries.
+pub fn run(send: hub_client.Send, claimed: hub_client.Turn) -> turn.End {
+  turn.run(send, claimed, 0, finish_batches: False)
 }
 
 type State {
@@ -70,6 +76,7 @@ fn answer(serve, state: State, call: Call) -> #(Reply, State) {
   let id = action <> "/" <> call.key
   let events = list.reverse(state.events)
   case action, dict.get(state.answers, id) {
+    "steering", _ -> #(Ok(#(200, "{\"messages\":[]}")), state)
     "history", _ -> #(
       Ok(#(200, "{\"entries\":[" <> string.join(events, ",") <> "]}")),
       state,

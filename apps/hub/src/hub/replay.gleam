@@ -206,8 +206,11 @@ fn compile(
             [] -> Error(difference(step + 1, "tool outcomes", "none"))
           }
         }
-        // A refusal by the loop (for example invalid arguments) runs no tool.
-        Ok(input.Record), [Said(ToolResult(..)), ..], _ -> {
+        // Refusals and skipped calls run no tool. A correction may follow
+        // skipped results in this same write, or be the entire batch.
+        Ok(input.Record), [Said(ToolResult(..)), ..], _
+        | Ok(input.Record), [Said(history.User(_)), ..], _
+        -> {
           use write <- result.try(save(batch.events, step))
           compile(source, rest, replies, calls, step + 1, [write, ..acc])
         }
@@ -237,7 +240,8 @@ fn save(events: List(history.Event), step: Int) -> Result(Step, String) {
           ))
         Said(ToolResult(id, text)) ->
           Ok(agent_loop.tool_result_message(id, text))
-        _ -> Error(difference(step, "assistant or result", "unsupported event"))
+        Said(history.User(text)) -> Ok(agent_loop.user_message(text))
+        _ -> Error(difference(step, "journal message", "unsupported event"))
       }
     }),
   )

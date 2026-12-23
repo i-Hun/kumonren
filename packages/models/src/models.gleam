@@ -12,7 +12,6 @@ import models/find_answer/postgres as find_answer_postgres
 import models/ports
 import models/save_answer/postgres as save_answer_postgres
 import pog
-import usage
 
 pub type Route =
   domain.Route
@@ -138,6 +137,7 @@ pub type HoldReason {
 }
 
 pub type Refusal {
+  AdmissionDenied(code: String)
   RouteNotAllowed
   InvalidInput
   BudgetExhausted
@@ -176,9 +176,17 @@ pub fn route(
   }
 }
 
-pub fn meter(store: usage.Store) -> Meter {
-  usage_adapter.meter(store)
-}
+pub const meter = usage_adapter.meter
+
+pub const guarded_meter = usage_adapter.guarded_meter
+
+pub const admission_denied = ports.AdmissionDenied
+
+pub const meter_unavailable = ports.MeterUnavailable
+
+pub const meter_refused = ports.MeterRefused
+
+pub const has_answer = find_answer_postgres.has_answer
 
 pub fn postgres(db: pog.Connection) -> Answers {
   ports.Answers(
@@ -364,6 +372,7 @@ fn to_hold_reason(reason: handler.HoldReason) -> HoldReason {
 
 fn to_refusal(refusal: handler.Refusal) -> Refusal {
   case refusal {
+    handler.AdmissionDenied(code) -> AdmissionDenied(code)
     handler.RouteNotAllowed -> RouteNotAllowed
     handler.InvalidInput -> InvalidInput
     handler.BudgetExhausted -> BudgetExhausted

@@ -47,7 +47,7 @@ fn run(entries: List(TurnEntry), reply: fn(Int) -> Completion) -> Seen {
         process.send(requests, agent_loop.messages_json(request.messages))
         Ok(reply(request.number))
       },
-      record: fn(_, entries) {
+      record: fn(_, entries, _) {
         process.send(records, entries)
         Ok(Nil)
       },
@@ -55,8 +55,8 @@ fn run(entries: List(TurnEntry), reply: fn(Int) -> Completion) -> Seen {
         agent_loop.returned(call.id, "content")
       }),
       control: agent_loop.continue_turn,
-      steering: fn() { [] },
-      follow_up: fn() { [] },
+      steering: fn() { Ok([]) },
+      finish_batches: False,
     )
   let config =
     agent_loop.turn_config(

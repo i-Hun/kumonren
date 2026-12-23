@@ -6,6 +6,7 @@ import gleam/bit_array
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json.{type Json}
 import gleam/list
+import gleam/option.{None, Some}
 
 import history.{
   type Event, type Message, type Recorded, type ToolCall, CallHeld, CallStarted,
@@ -60,6 +61,37 @@ fn call_json(call: ToolCall) -> Json {
     #("name", json.string(call.name)),
     #("arguments", json.string(call.arguments)),
   ])
+}
+
+/// Only a suffix of user messages can acknowledge the inbox. Their text goes
+/// to the journal; their sequence numbers identify the exact rows to consume.
+pub fn batch_decoder() -> Decoder(#(List(Event), List(#(Int, String)))) {
+  let tagged = {
+    use event <- decode.then(event_decoder())
+    use sequence <- decode.optional_field(
+      "sequence",
+      None,
+      decode.map(decode.int, Some),
+    )
+    decode.success(#(event, sequence))
+  }
+  use items <- decode.then(decode.at(["events"], decode.list(tagged)))
+  let batch =
+    list.try_fold(items, #([], []), fn(acc, item) {
+      let #(events, corrections) = acc
+      let #(event, sequence) = item
+      case event, sequence, corrections {
+        _, None, [] -> Ok(#([event, ..events], []))
+        Said(User(text)), Some(n), _ if n > 0 ->
+          Ok(#([event, ..events], [#(n, text), ..corrections]))
+        _, _, _ -> Error(Nil)
+      }
+    })
+  case batch {
+    Ok(#(events, corrections)) ->
+      decode.success(#(list.reverse(events), list.reverse(corrections)))
+    Error(Nil) -> decode.failure(#([], []), "corrections at the end of a batch")
+  }
 }
 
 /// What the engine may write. An edit of a result has a route of its own.

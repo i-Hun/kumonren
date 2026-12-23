@@ -62,3 +62,36 @@ where request_id = $1;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `has_answer` query
+/// defined in `./src/models/find_answer/sql/has_answer.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type HasAnswerRow {
+  HasAnswerRow(request_id: String)
+}
+
+/// A paid answer may predate the journal entry of a killed engine.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn has_answer(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(HasAnswerRow), pog.QueryError) {
+  let decoder = {
+    use request_id <- decode.field(0, decode.string)
+    decode.success(HasAnswerRow(request_id:))
+  }
+
+  "-- A paid answer may predate the journal entry of a killed engine.
+select request_id from models.answer where request_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

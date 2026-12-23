@@ -1,5 +1,5 @@
 //// A single cursor for all ports: an otherwise valid action in the wrong
-//// order is a difference too. Only the opening is passed to run_turn.
+//// order is a difference too. Resume only from entries the loop reproduced.
 
 import agent_loop.{type Message, type ToolCall, type TurnEntry}
 import gleam/bool
@@ -30,6 +30,7 @@ type Cursor {
     remaining: List(Step),
     messages: List(Message),
     stopped: Bool,
+    corrected: Bool,
   )
 }
 
@@ -45,17 +46,14 @@ pub fn difference(step: Int, expected: String, actual: String) -> String {
   <> actual
 }
 
-fn expected(cursor: Cursor) -> String {
-  case cursor.remaining {
+fn wrong(cursor: Cursor, actual: String) -> String {
+  let expected = case cursor.remaining {
     [Ask(..), ..] -> "model request"
     [Execute(..), ..] -> "dispatch"
     [Save(..), ..] -> "journal write"
     [] -> "end"
   }
-}
-
-fn wrong(cursor: Cursor, actual: String) -> String {
-  difference(cursor.step, expected(cursor), actual)
+  difference(cursor.step, expected, actual)
 }
 
 /// Keep the first error even if the loop tries to record after a bad dispatch.
@@ -75,12 +73,11 @@ fn consume(
   }
 }
 
-fn ask(
-  tape: Tape,
+fn next_request(
+  cursor: Cursor,
   config: agent_loop.TurnConfig,
   request: agent_loop.ModelRequest,
-) -> Result(agent_loop.Completion, agent_loop.PortError) {
-  use cursor <- consume(tape)
+) {
   case cursor.remaining {
     [Ask(number, maximum, reply), ..rest] -> {
       let mismatch = fn(field) {
@@ -104,10 +101,13 @@ fn ask(
             request.messages != list.reverse(cursor.messages),
             mismatch("messages"),
           )
-          Ok(#(Cursor(..cursor, step: cursor.step + 1, remaining: rest), reply))
+          let next = Cursor(..cursor, step: cursor.step + 1, remaining: rest)
+          Ok(#(next, Ok(reply)))
         }
       }
     }
+    [Save(..), ..] | [] if cursor.corrected ->
+      Ok(#(cursor, Error(agent_loop.denied("resume"))))
     _ -> Error(wrong(cursor, "model request"))
   }
 }
@@ -152,7 +152,34 @@ fn changed(
   }
 }
 
-fn record(tape: Tape, position: Int, entries: List(TurnEntry)) {
+/// Peek only at the next write. The journal retains user text, not inbox
+/// sequence numbers, so use event positions as stable offline identities.
+fn steering(tape: Tape) {
+  use cursor <- consume(tape)
+  case cursor.remaining {
+    [Save(_, messages), ..] -> {
+      let reversed =
+        list.index_fold(messages, [], fn(acc, message, index) {
+          agent_loop.read_message(
+            message,
+            system: fn(_) { acc },
+            user: fn(text) { [#(cursor.position + index + 1, text), ..acc] },
+            assistant: fn(_, _, _) { acc },
+            tool_result: fn(_, _) { acc },
+          )
+        })
+      Ok(#(cursor, list.reverse(reversed)))
+    }
+    _ -> Ok(#(cursor, []))
+  }
+}
+
+fn record(
+  tape: Tape,
+  position: Int,
+  entries: List(TurnEntry),
+  corrected: Bool,
+) {
   // A real engine cannot append after a stop. In particular, do not invent
   // results for pending calls just because the loop wants to close them.
   let stored = {
@@ -177,6 +204,7 @@ fn record(tape: Tape, position: Int, entries: List(TurnEntry)) {
             step: cursor.step + 1,
             position: position + list.length(saved),
             remaining: rest,
+            corrected:,
             messages: list.fold(messages, cursor.messages, fn(acc, message) {
               [message, ..acc]
             }),
@@ -223,22 +251,41 @@ fn execute(tape: Tape, calls: List(ToolCall), stopping: Bool) {
 }
 
 fn control(tape: Tape, stopping: Bool) {
-  case stopping {
-    False -> agent_loop.continue_turn()
-    True -> {
-      let action = {
-        use cursor <- consume(tape)
-        case cursor.remaining {
-          [] -> Ok(#(Cursor(..cursor, stopped: True), agent_loop.stop_turn()))
-          _ -> Ok(#(cursor, agent_loop.continue_turn()))
-        }
-      }
-      case action {
-        Ok(value) -> value
-        Error(_) -> agent_loop.stop_turn()
-      }
+  use <- bool.lazy_guard(!stopping, agent_loop.continue_turn)
+  let action = {
+    use cursor <- consume(tape)
+    case cursor.remaining {
+      [] -> Ok(#(Cursor(..cursor, stopped: True), agent_loop.stop_turn()))
+      _ -> Ok(#(cursor, agent_loop.continue_turn()))
     }
   }
+  case action {
+    Ok(value) -> value
+    Error(_) -> agent_loop.stop_turn()
+  }
+}
+
+fn replay(tape: Tape, ports, config, entries, stopping) {
+  let actual = agent_loop.run_turn(ports, config, entries)
+  use cursor <- result.try(process.receive_forever(tape))
+  // The limit can end the run before the model port sees the request.
+  // Reset the flag on restart: only a new correction write can set it again.
+  let resume = case actual.end {
+    agent_loop.TurnModelDenied("resume")
+      | agent_loop.TurnRequestLimitReached
+      if cursor.corrected
+    ->
+      case cursor.remaining {
+        [] -> stopping
+        [Save([_, ..] as saved, _), ..] ->
+          list.all(saved, fn(entry) { kind(entry) == "user" })
+        _ -> False
+      }
+    _ -> False
+  }
+  use <- bool.guard(!resume, Ok(#(actual, cursor)))
+  process.send(tape, Ok(Cursor(..cursor, corrected: False)))
+  replay(tape, ports, config, actual.entries, stopping)
 }
 
 pub fn verify(
@@ -251,21 +298,33 @@ pub fn verify(
   let tape = process.new_subject()
   let initial = list.map(opening, agent_loop.said)
   let stopping = terminal == sessions.Stopped
-  process.send(
-    tape,
-    Ok(Cursor(1, list.length(initial), steps, list.reverse(opening), False)),
-  )
+  let cursor =
+    Cursor(1, list.length(initial), steps, list.reverse(opening), False, False)
+  process.send(tape, Ok(cursor))
   let ports =
     agent_loop.turn_ports(
-      complete: ask(tape, config, _),
-      record: fn(position, entries) { record(tape, position, entries) },
+      complete: fn(request) {
+        consume(tape, next_request(_, config, request)) |> result.flatten
+      },
+      record: fn(position, entries, corrections) {
+        case corrections {
+          [] -> record(tape, position, entries, False)
+          _ -> {
+            let users =
+              list.map(corrections, fn(message) {
+                agent_loop.said(agent_loop.user_message(message.1))
+              })
+            record(tape, position, list.append(entries, users), True)
+          }
+        }
+      },
       execute: execute(tape, _, stopping),
       control: fn() { control(tape, stopping) },
-      steering: fn() { [] },
-      follow_up: fn() { [] },
+      steering: fn() { steering(tape) },
+      finish_batches: False,
     )
-  let actual = agent_loop.run_turn(ports, config, initial)
-  use cursor <- result.try(process.receive_forever(tape))
+  let outcome = replay(tape, ports, config, initial, stopping)
+  use #(actual, cursor) <- result.try(outcome)
   use <- bool.guard(cursor.remaining != [], Error(wrong(cursor, "end")))
   let saved =
     list.flat_map(steps, fn(step) {

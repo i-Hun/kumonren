@@ -41,7 +41,7 @@ pub fn run(
       Pay(through, input, bytes) -> {
         use output <- ask(input)
         use text <- content(output, bytes)
-        use tx <- history_api.with_claim(context, grant, receipt)
+        use tx, _ <- history_api.with_claim(context, grant, receipt)
         // A journal write, Stop or another summary can win during the call.
         use current <- result.try(prepare(tx, context, request))
         case current {
@@ -57,7 +57,7 @@ pub fn run(
     }
   }
   // The callback runs after the claim transaction has committed.
-  use tx <- history_api.with_claim(context, grant, ready)
+  use tx, _ <- history_api.with_claim(context, grant, ready)
   prepare(tx, context, request)
 }
 

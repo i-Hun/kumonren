@@ -34,9 +34,10 @@ const final =
 /// The steps of the whole turn, each with the key of its request. The two reads
 /// run at once.
 const steps = [
-  "history", "journal-0", "context", "model-1", "journal-2", "journal-3", "tool",
-  "tool", "journal-5", "context", "summary-3", "summary-3", "context", "model-2",
-  "journal-7", "finish",
+  "history", "journal-0", "steering", "context", "model-1", "journal-2",
+  "steering", "journal-3", "tool", "tool", "journal-5", "steering", "context",
+  "summary-3", "summary-3", "context", "model-2", "journal-7", "steering",
+  "finish",
 ]
 
 fn output(content: String, reports: List(String)) -> fake_hub.Reply {
@@ -118,7 +119,7 @@ fn run_stopped(hub: Hub, at: Int) -> #(turn.End, List(String), List(String)) {
       _ -> hub.send(call)
     }
   }
-  let end = turn.run(send, claimed, 0)
+  let end = fake_hub.run(send, claimed)
   #(end, list.drop(keys(hub.calls()), before), received(refused))
 }
 
@@ -131,7 +132,7 @@ fn received(calls: process.Subject(a)) -> List(a) {
 
 pub fn a_stop_is_seen_at_every_step_test() {
   let whole = start()
-  assert turn.run(whole.send, claimed, 0) == turn.Answered
+  assert fake_hub.run(whole.send, claimed) == turn.Answered
   assert keys(whole.calls()) == steps
 
   use index <- list.each(list.index_map(steps, fn(_, index) { index }))
@@ -145,7 +146,7 @@ pub fn a_stop_is_seen_at_every_step_test() {
   let tried = case step {
     "tool" ->
       list.drop(steps, index)
-      |> list.take(8 - index)
+      |> list.take_while(fn(key) { key == "tool" })
       |> list.append(["journal-5"])
     _ -> [step]
   }
@@ -160,7 +161,7 @@ pub fn a_reclaimed_turn_is_stopped_too_test() {
   let reached = process.new_subject()
   let killed =
     process.spawn_unlinked(fn() {
-      turn.run(
+      fake_hub.run(
         fn(call: Call) {
           case fake_hub.action(call) {
             "tool-calls" -> {
@@ -172,7 +173,6 @@ pub fn a_reclaimed_turn_is_stopped_too_test() {
           }
         },
         claimed,
-        0,
       )
     })
   let assert Ok(Nil) = process.receive(reached, within: 5000)
@@ -186,7 +186,7 @@ pub fn a_reclaimed_turn_is_stopped_too_test() {
     }
     True -> {
       let before = list.length(keys(hub.calls()))
-      let end = turn.run(hanging(hub, "model-2"), short, 0)
+      let end = fake_hub.run(hanging(hub, "model-2"), short)
       #(end, list.drop(keys(hub.calls()), before))
     }
   }
@@ -214,11 +214,12 @@ pub fn a_stop_interrupts_a_summary_request_test() {
   let hub = start()
   let ends = process.new_subject()
   process.spawn(fn() {
-    process.send(ends, turn.run(hanging(hub, "summary-3"), short, 0))
+    process.send(ends, fake_hub.run(hanging(hub, "summary-3"), short))
   })
   assert process.receive(ends, within: 5000) == Ok(turn.Stopped)
   // Neither the summary is stored nor the next request sent.
-  assert keys(hub.calls()) == list.append(list.take(steps, 10), ["stopped"])
+  let before = list.take_while(steps, fn(key) { key != "summary-3" })
+  assert keys(hub.calls()) == list.append(before, ["stopped"])
   assert !string.contains(journal(hub), "the summary")
 }
 
@@ -241,7 +242,7 @@ pub fn a_stop_after_a_lost_reply_of_the_journal_test() {
       False -> hub.send(call)
     }
   }
-  assert turn.run(send, claimed, 0) == turn.Stopped
+  assert fake_hub.run(send, claimed) == turn.Stopped
   let made = keys(hub.calls())
   assert list.last(made) == Ok("stopped")
   assert !list.contains(made, "fail")

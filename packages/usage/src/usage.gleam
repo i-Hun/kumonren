@@ -91,6 +91,18 @@ pub fn postgres(db: pog.Connection) -> Store {
   )
 }
 
+pub const has_reservation = reserve_postgres.has_reservation
+
+/// Only admission joins the caller's claim transaction. A sent request
+/// must still settle after its claim expires.
+pub fn admission_in(store: Store, tx: pog.Connection) -> Store {
+  ports.Store(
+    ..store,
+    reserve: reserve_postgres.reserve_in(tx, _),
+    mark_sent: mark_sent_postgres.mark_in(tx, _),
+  )
+}
+
 pub fn set_budget(
   store: Store,
   account account: String,

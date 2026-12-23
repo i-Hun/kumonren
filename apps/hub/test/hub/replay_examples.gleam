@@ -184,15 +184,15 @@ pub fn trace(example: Example) {
           ]
         }
       },
-      record: fn(position, entries) {
+      record: fn(position, entries, _corrections) {
         case example == Interrupted && position == 5 {
           True -> Error(agent_loop.denied("turn_stopped"))
           False -> Ok(save(entries))
         }
       },
       control: agent_loop.continue_turn,
-      steering: fn() { [] },
-      follow_up: fn() { [] },
+      steering: fn() { Ok([]) },
+      finish_batches: False,
     )
   let config =
     agent_loop.turn_config(

@@ -85,8 +85,8 @@ pub fn open_refusals_test() {
       message_sequence: sequence + 5,
     )
     == Error(sessions.UnknownMessage)
-  let turn_id = support.open_turn(turns, session_id, sequence)
   let other_sequence = support.message(messages, session_id, "another question")
+  let turn_id = support.open_turn(turns, session_id, sequence)
   assert sessions.open_turn(
       turns,
       turn_id:,
@@ -265,6 +265,7 @@ pub fn read_session_shows_the_states_test() {
   assert list.length(entries) == 4
   let assert Ok(first) = support.entry_at(entries, without_turn)
   assert first.turn == None
+  assert first.correction_read == Some(False)
   let assert Ok(second) = support.entry_at(entries, 1)
   let assert Some(sessions.Turn(
     turn_id: second_turn,

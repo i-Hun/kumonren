@@ -40,8 +40,20 @@ const poll_ms = 1000
 /// How long a person waits at most until the commands of a stopped turn end.
 const stop_limit_ms = 30_000
 
-pub fn run(send: Send, turn: Turn, model_pause_ms: Int) -> End {
-  run_with(send, launcher.http, turn, model_pause_ms:, stop_limit_ms:)
+pub fn run(
+  send: Send,
+  turn: Turn,
+  model_pause_ms: Int,
+  finish_batches finish_batches: Bool,
+) -> End {
+  run_with(
+    send,
+    launcher.http,
+    turn,
+    model_pause_ms:,
+    stop_limit_ms:,
+    finish_batches:,
+  )
 }
 
 /// `connect` gives the launcher of the one sandbox that the hub named.
@@ -51,18 +63,15 @@ pub fn run_with(
   turn: Turn,
   model_pause_ms model_pause_ms: Int,
   stop_limit_ms stop_limit_ms: Int,
+  finish_batches finish_batches: Bool,
 ) -> End {
   let nothing_runs = fn() { Ok(Nil) }
   case turn.reports, turn.sandbox {
     [report_a, report_b], _ -> {
       use tool_send <- conduct(send, turn, nothing_runs)
       let task = agent_loop.task(report_a:, report_b:)
-      work(
-        send,
-        turn,
-        comparison.assignment(tool_send, turn, task),
-        model_pause_ms,
-      )
+      let assignment = comparison.assignment(tool_send, turn, task)
+      work(send, turn, assignment, model_pause_ms, finish_batches)
     }
     [], Some(sandbox) -> {
       let launcher = connect(sandbox)
@@ -78,6 +87,7 @@ pub fn run_with(
           turn,
           personal.assignment(tool_send, turn, launcher, door),
           model_pause_ms,
+          finish_batches,
         )
       }
       commands.end(door)
@@ -124,6 +134,7 @@ fn work(
   turn: Turn,
   assignment: Assignment,
   model_pause_ms: Int,
+  finish_batches: Bool,
 ) -> End {
   // The hub plans the context and sets the output limit of its route, so the
   // estimate of the loop has nothing to say here.
@@ -136,7 +147,15 @@ fn work(
     )
   case opened(send, turn, assignment, config) {
     Ok(entries) ->
-      continue(send, turn, assignment, config, entries, model_pause_ms)
+      continue(
+        send,
+        turn,
+        assignment,
+        config,
+        entries,
+        model_pause_ms,
+        finish_batches,
+      )
     Error(error) -> without_journal(send, turn, error)
   }
 }
@@ -153,7 +172,7 @@ fn opened(
   case entries {
     [] -> {
       let opening = list.map(assignment.opening, agent_loop.said)
-      journal.record(send, turn, 0, opening, journal.Opening(config))
+      journal.record(send, turn, 0, opening, journal.Opening(config), [])
       |> result.replace(opening)
     }
     [_, ..] -> Ok(entries)
@@ -167,6 +186,7 @@ fn continue(
   config: agent_loop.TurnConfig,
   entries: List(TurnEntry),
   model_pause_ms: Int,
+  finish_batches: Bool,
 ) -> End {
   // The loop calls record immediately after each completion or execution.
   // All three callbacks run in this process, even for parallel tool calls.
@@ -187,12 +207,12 @@ fn continue(
         process.send(pending, replay)
         reply
       },
-      record: fn(position, entries) {
+      record: fn(position, entries, corrections) {
         let replay = case process.receive(pending, within: 0) {
           Ok(replay) -> replay
           Error(Nil) -> journal.Record
         }
-        journal.record(send, turn, position, entries, replay)
+        journal.record(send, turn, position, entries, replay, corrections)
       },
       execute: fn(calls) {
         let reports = execute(calls)
@@ -200,16 +220,25 @@ fn continue(
         reports
       },
       // A stop needs no port: the hub refuses the next request of the loop,
-      // and a renewal interrupts the loop with its running calls. Nothing
-      // pauses or steers a turn yet.
+      // and a renewal interrupts the loop with its running calls.
       control: agent_loop.continue_turn,
-      steering: fn() { [] },
-      follow_up: fn() { [] },
+      steering: fn() { journal.steering(send, turn) },
+      finish_batches:,
     )
   let result = agent_loop.run_turn(ports, config, entries)
   case result.end {
-    agent_loop.TurnFinished(text) ->
-      answer(send, turn, assignment, result.entries, text)
+    agent_loop.TurnFinished(text) -> {
+      use <- answer(send, turn, assignment, result.entries, text)
+      continue(
+        send,
+        turn,
+        assignment,
+        config,
+        result.entries,
+        model_pause_ms,
+        finish_batches,
+      )
+    }
     agent_loop.TurnBudgetExhausted(code) -> give_up(send, turn, code)
     agent_loop.TurnRequestLimitReached ->
       give_up(send, turn, "turn_request_limit_reached")
@@ -236,12 +265,16 @@ fn answer(
   assignment: Assignment,
   entries: List(TurnEntry),
   text: String,
+  resume: fn() -> End,
 ) -> End {
+  let pending = agent_loop.denied("steering_pending")
   case assignment.answer(entries, text) {
     Error(code) -> give_up(send, turn, code)
     Ok(answer) ->
       case hub_client.finish(send, turn, answer) {
         Ok(Nil) -> Answered
+        // A correction arrived between the last poll and the finish.
+        Error(error) if error == pending -> resume()
         // The hub refused the end, so the turn would stay open.
         Error(error) ->
           ended_without(error, fn() { give_up(send, turn, "answer_refused") })

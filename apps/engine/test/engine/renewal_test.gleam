@@ -45,11 +45,11 @@ fn hub(
   let send = fn(call: Call) {
     let action = fake_hub.action(call)
     case action {
-      "events" | "history" | "context" -> Nil
+      "events" | "history" | "context" | "steering" -> Nil
       _ -> process.send(calls, Seen(action, call, process.self()))
     }
     case action {
-      "events" | "history" | "context" -> kept.send(call)
+      "events" | "history" | "context" | "steering" -> kept.send(call)
       "model-calls" -> {
         model()
         Ok(#(502, "{\"error\":\"outcome_unknown\"}"))
@@ -135,7 +135,7 @@ fn never() -> Result(#(Int, String), Nil) {
 
 pub fn the_lease_is_renewed_while_the_model_works_and_not_after_test() {
   let hub = hub(until_renewed(2), fn() { stored }, stored)
-  assert turn.run(hub.send, claimed, 0) == turn.Failed("model_unavailable")
+  assert fake_hub.run(hub.send, claimed) == turn.Failed("model_unavailable")
   let made = received(hub.calls)
   let #(renewals, others) = split(made)
   assert others == ["model-calls", "fail"]
@@ -156,14 +156,14 @@ pub fn the_lease_is_renewed_while_the_model_works_and_not_after_test() {
 pub fn an_unknown_renewal_is_tried_again_test() {
   use reply <- list.each([Error(Nil), Ok(#(503, "{\"error\":\"try_again\"}"))])
   let hub = hub(until_renewed(2), fn() { reply }, stored)
-  assert turn.run(hub.send, claimed, 0) == turn.Failed("model_unavailable")
+  assert fake_hub.run(hub.send, claimed) == turn.Failed("model_unavailable")
   let #(renewals, _) = split(received(hub.calls))
   assert list.length(renewals) >= 2
 }
 
 pub fn a_lost_renewal_interrupts_the_comparison_without_reporting_failure_test() {
   let hub = hub(until_renewed(2), fn() { claim_lost }, claim_lost)
-  assert turn.run(hub.send, claimed, 0) == turn.ClaimLost
+  assert fake_hub.run(hub.send, claimed) == turn.ClaimLost
   let made = received(hub.calls)
   assert list.map(made, fn(seen) { seen.action }) == ["model-calls", "renew"]
   assert list.all(made, fn(seen) { !process.is_alive(seen.by) })
@@ -171,14 +171,14 @@ pub fn a_lost_renewal_interrupts_the_comparison_without_reporting_failure_test()
 
 pub fn a_turn_does_not_wait_for_a_renewal_test() {
   let hub = hub(until_renewed(1), never, stored)
-  assert turn.run(hub.send, claimed, 0) == turn.Failed("model_unavailable")
+  assert fake_hub.run(hub.send, claimed) == turn.Failed("model_unavailable")
   let assert #([renewal], ["model-calls", "fail"]) = split(received(hub.calls))
   assert !process.is_alive(renewal.by)
 }
 
 pub fn a_renewal_does_not_outlive_a_killed_turn_test() {
   let hub = hub(fn() { process.sleep(60_000) }, fn() { stored }, stored)
-  let engine = process.spawn_unlinked(fn() { turn.run(hub.send, claimed, 0) })
+  let engine = process.spawn_unlinked(fn() { fake_hub.run(hub.send, claimed) })
   let assert Ok(Nil) = process.receive(hub.renewals, within: 4000)
   process.kill(engine)
   let made = received(hub.calls)

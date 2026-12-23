@@ -17,7 +17,7 @@ pub fn a_turn_runs_a_call_and_finishes_test() {
           _ -> Ok(agent_loop.completion("done", "", [], agent_loop.stopped()))
         }
       },
-      record: fn(position, entries) {
+      record: fn(position, entries, _) {
         process.send(recorded, #(position, list.length(entries)))
         Ok(Nil)
       },
@@ -27,8 +27,8 @@ pub fn a_turn_runs_a_call_and_finishes_test() {
         10,
       ),
       control: fn() { agent_loop.continue_turn() },
-      steering: fn() { [] },
-      follow_up: fn() { [] },
+      steering: fn() { Ok([]) },
+      finish_batches: False,
     )
   let config =
     agent_loop.turn_config(
@@ -57,6 +57,61 @@ pub fn a_turn_runs_a_call_and_finishes_test() {
     ]
 }
 
+pub fn steering_during_a_model_reply_skips_even_the_first_call_test() {
+  let call = agent_loop.tool_call(id: "w", name: "write", arguments: "{}")
+  let corrections = [#(3, "keep"), #(7, "both files")]
+  let inbox = process.new_subject()
+  let recorded = process.new_subject()
+  let ports =
+    agent_loop.turn_ports(
+      complete: fn(request) {
+        case request.number {
+          1 -> {
+            process.send(inbox, corrections)
+            Ok(agent_loop.completion("", "", [call], agent_loop.tool_use()))
+          }
+          _ -> {
+            assert list.drop(request.messages, 3)
+              == [
+                agent_loop.user_message("keep"),
+                agent_loop.user_message("both files"),
+              ]
+            Ok(agent_loop.completion("done", "", [], agent_loop.stopped()))
+          }
+        }
+      },
+      record: fn(position, entries, messages) {
+        process.send(recorded, #(position, entries, messages))
+        Ok(Nil)
+      },
+      execute: fn(_) { panic as "the write must not start" },
+      control: agent_loop.continue_turn,
+      steering: fn() {
+        case process.receive(inbox, 0) {
+          Ok(messages) -> Ok(messages)
+          Error(_) -> Ok([])
+        }
+      },
+      finish_batches: False,
+    )
+  let config =
+    agent_loop.turn_config(
+      tools: [agent_loop.exclusive_tool("write", "Write.", json.object([]))],
+      request_limit: 2,
+      context_window: 10_000,
+      max_output_tokens: 100,
+    )
+  let go = agent_loop.said(agent_loop.user_message("go"))
+  let result = agent_loop.run_turn(ports, config, [go])
+  assert result.end == agent_loop.TurnFinished("done")
+  let assert Ok(#(1, [_], [])) = process.receive(recorded, 0)
+  let assert Ok(#(2, [skipped], messages)) = process.receive(recorded, 0)
+  assert messages == corrections
+  let assert [_, _, third, _, _, last] = result.entries
+  assert third == skipped
+  assert process.receive(recorded, 0) == Ok(#(5, [last], []))
+}
+
 /// The requests of a turn whose first reply has a call and this reasoning.
 fn requests(reasoning: String) -> List(#(String, Int)) {
   let call = agent_loop.tool_call(id: "r1", name: "read", arguments: "{}")
@@ -73,13 +128,13 @@ fn requests(reasoning: String) -> List(#(String, Int)) {
         }
         |> Ok
       },
-      record: fn(_, _) { Ok(Nil) },
+      record: fn(_, _, _) { Ok(Nil) },
       execute: list.map(_, fn(call: agent_loop.ToolCall) {
         agent_loop.returned(call.id, "content")
       }),
       control: agent_loop.continue_turn,
-      steering: fn() { [] },
-      follow_up: fn() { [] },
+      steering: fn() { Ok([]) },
+      finish_batches: False,
     )
   let config =
     agent_loop.turn_config(

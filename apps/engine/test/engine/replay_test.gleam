@@ -44,6 +44,7 @@ pub fn opening_saves_only_the_model_profile_limits_and_tools_test() {
       hub_client.Turn(..claimed, reports:, sandbox: Some(sandbox)),
       model_pause_ms: 0,
       stop_limit_ms: 0,
+      finish_batches: False,
     )
   let assert [opening, ..] = records(hub)
   assert !string.contains(opening.body, claimed.token)

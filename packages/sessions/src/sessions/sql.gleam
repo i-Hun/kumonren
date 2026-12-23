@@ -8,6 +8,51 @@ import gleam/dynamic/decode
 import gleam/option.{type Option}
 import pog
 
+/// A row you get from running the `acknowledge_corrections` query
+/// defined in `./src/sessions/sql/acknowledge_corrections.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type AcknowledgeCorrectionsRow {
+  AcknowledgeCorrectionsRow(sequence: Int, body: String)
+}
+
+/// An arrival between poll and write stays unread. The caller compares the
+/// entire returned prefix with the journal batch and rolls back on mismatch.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn acknowledge_corrections(
+  db: pog.Connection,
+  target_turn_id: String,
+  journal_key: String,
+  arg_3: Int,
+) -> Result(pog.Returned(AcknowledgeCorrectionsRow), pog.QueryError) {
+  let decoder = {
+    use sequence <- decode.field(0, decode.int)
+    use body <- decode.field(1, decode.string)
+    decode.success(AcknowledgeCorrectionsRow(sequence:, body:))
+  }
+
+  "-- An arrival between poll and write stays unread. The caller compares the
+-- entire returned prefix with the journal batch and rolls back on mismatch.
+with delivered as (
+  update sessions.message set journal_key = $2
+  where target_turn_id = $1 and journal_key is null and sequence <= $3
+  returning sequence, body
+)
+select sequence, body from delivered order by sequence;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(target_turn_id))
+  |> pog.parameter(pog.text(journal_key))
+  |> pog.parameter(pog.int(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `find_summary` query
 /// defined in `./src/sessions/sql/find_summary.sql`.
 ///
@@ -119,7 +164,12 @@ limit 1;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type ListExchangesRow {
-  ListExchangesRow(sequence: Int, question: String, answer: String)
+  ListExchangesRow(
+    sequence: Int,
+    question: String,
+    answer: String,
+    corrections: List(String),
+  )
 }
 
 /// Only the unsummarized suffix of the working copy, never drafts or queued text.
@@ -136,11 +186,17 @@ pub fn list_exchanges(
     use sequence <- decode.field(0, decode.int)
     use question <- decode.field(1, decode.string)
     use answer <- decode.field(2, decode.string)
-    decode.success(ListExchangesRow(sequence:, question:, answer:))
+    use corrections <- decode.field(3, decode.list(decode.string))
+    decode.success(ListExchangesRow(sequence:, question:, answer:, corrections:))
   }
 
   "-- Only the unsummarized suffix of the working copy, never drafts or queued text.
-select m.sequence, m.body as question, a.body as answer
+select m.sequence, m.body as question, a.body as answer,
+       array(
+         select c.body from sessions.message c
+         where c.target_turn_id = previous.turn_id and c.journal_key is not null
+         order by c.sequence
+       ) as corrections
 from sessions.turn active
 join sessions.turn previous on previous.session_id = active.session_id
 join sessions.message m on m.session_id = previous.session_id and m.sequence = previous.message_sequence
@@ -313,6 +369,42 @@ limit 1;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `pending_corrections` query
+/// defined in `./src/sessions/sql/pending_corrections.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type PendingCorrectionsRow {
+  PendingCorrectionsRow(sequence: Int, body: String)
+}
+
+/// Caller holds a live claim. Reading does not take the messages out of the inbox.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn pending_corrections(
+  db: pog.Connection,
+  target_turn_id: String,
+) -> Result(pog.Returned(PendingCorrectionsRow), pog.QueryError) {
+  let decoder = {
+    use sequence <- decode.field(0, decode.int)
+    use body <- decode.field(1, decode.string)
+    decode.success(PendingCorrectionsRow(sequence:, body:))
+  }
+
+  "-- Caller holds a live claim. Reading does not take the messages out of the inbox.
+select sequence, body from sessions.message
+where target_turn_id = $1 and journal_key is null
+order by sequence;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(target_turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `read_turn` query
 /// defined in `./src/sessions/sql/read_turn.sql`.
 ///
@@ -396,6 +488,65 @@ where t.turn_id = $1;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `recorded_corrections` query
+/// defined in `./src/sessions/sql/recorded_corrections.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type RecordedCorrectionsRow {
+  RecordedCorrectionsRow(sequence: Int, body: String)
+}
+
+/// A replay must carry the original sequences even when texts are equal.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn recorded_corrections(
+  db: pog.Connection,
+  target_turn_id: String,
+  journal_key: String,
+) -> Result(pog.Returned(RecordedCorrectionsRow), pog.QueryError) {
+  let decoder = {
+    use sequence <- decode.field(0, decode.int)
+    use body <- decode.field(1, decode.string)
+    decode.success(RecordedCorrectionsRow(sequence:, body:))
+  }
+
+  "-- A replay must carry the original sequences even when texts are equal.
+select sequence, body from sessions.message
+where target_turn_id = $1 and journal_key = $2
+order by sequence;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(target_turn_id))
+  |> pog.parameter(pog.text(journal_key))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Called under the session and turn locks on Stop or failure.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn reroute_corrections(
+  db: pog.Connection,
+  target_turn_id: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Called under the session and turn locks on Stop or failure.
+update sessions.message set delivery = 'next', target_turn_id = null
+where target_turn_id = $1 and journal_key is null;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(target_turn_id))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

@@ -55,6 +55,7 @@ egress:
 # Each copy runs one turn at a time.
 engine:
   replicas: 1
+  steerPolicy: skip
   resources:
     requests: {cpu: 50m, memory: 128Mi}
     limits: {memory: 512Mi}

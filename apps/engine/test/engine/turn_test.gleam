@@ -30,7 +30,7 @@ fn hub(
   let kept = fake_hub.start(fn(_, _) { Error(Nil) })
   fn(call: Call) {
     case fake_hub.action(call) {
-      "events" | "history" | "context" -> kept.send(call)
+      "events" | "history" | "context" | "steering" -> kept.send(call)
       action -> {
         process.send(calls, call)
         reply(action, call)
@@ -79,7 +79,7 @@ fn honest(action: String, call: Call) -> Result(#(Int, String), Nil) {
 
 pub fn a_turn_reads_both_reports_and_finishes_with_the_draft_apart_test() {
   let calls = process.new_subject()
-  assert turn.run(hub(calls, honest), claimed(["a", "b"]), 0) == turn.Answered
+  assert fake_hub.run(hub(calls, honest), claimed(["a", "b"])) == turn.Answered
   let made = received(calls)
   assert keys(made) == ["model-1", "tool", "tool", "model-2", "finish"]
   assert list.all(made, fn(call) { call.token == "turn-token" })
@@ -98,7 +98,7 @@ pub fn an_unknown_outcome_of_the_provider_fails_the_turn_test() {
         _ -> Ok(#(200, "{}"))
       }
     })
-  assert turn.run(send, claimed(["a", "b"]), 0)
+  assert fake_hub.run(send, claimed(["a", "b"]))
     == turn.Failed("model_unavailable")
   let made = received(calls)
   // The model is not asked a second time: that could pay twice.
@@ -114,7 +114,7 @@ pub fn a_turn_over_its_limit_ends_with_the_code_of_the_hub_test() {
         _ -> Ok(#(200, "{}"))
       }
     })
-  assert turn.run(send, claimed(["a", "b"]), 0)
+  assert fake_hub.run(send, claimed(["a", "b"]))
     == turn.Failed("turn_limit_reached")
   let assert [asked, failed] = received(calls)
   assert asked.key == "model-1"
@@ -131,7 +131,8 @@ pub fn a_refused_answer_fails_the_turn_test() {
         _ -> honest(action, call)
       }
     })
-  assert turn.run(send, claimed(["a", "b"]), 0) == turn.Failed("answer_refused")
+  assert fake_hub.run(send, claimed(["a", "b"]))
+    == turn.Failed("answer_refused")
   let assert Ok(last) = list.last(received(calls))
   assert string.contains(last.body, "answer_refused")
 }
@@ -145,13 +146,13 @@ pub fn an_answer_after_a_lost_claim_is_not_failed_test() {
         _ -> honest(action, call)
       }
     })
-  assert turn.run(send, claimed(["a", "b"]), 0) == turn.ClaimLost
+  assert fake_hub.run(send, claimed(["a", "b"])) == turn.ClaimLost
   assert list.drop(keys(received(calls)), 4) == ["finish"]
 }
 
 pub fn a_turn_without_reports_may_be_lost_too_test() {
   let send = fn(_) { Ok(#(409, "{\"error\":\"claim_lost\"}")) }
-  assert turn.run(send, claimed([]), 0) == turn.ClaimLost
+  assert fake_hub.run(send, claimed([])) == turn.ClaimLost
 }
 
 pub fn a_lost_finish_is_repeated_with_the_same_key_test() {
@@ -163,13 +164,13 @@ pub fn a_lost_finish_is_repeated_with_the_same_key_test() {
         _ -> honest(action, call)
       }
     })
-  assert turn.run(send, claimed(["a", "b"]), 0) == turn.Unconfirmed
+  assert fake_hub.run(send, claimed(["a", "b"])) == turn.Unconfirmed
   assert list.drop(keys(received(calls)), 4) == ["finish", "finish", "finish"]
 }
 
 pub fn a_turn_without_two_reports_asks_no_model_test() {
   let calls = process.new_subject()
-  assert turn.run(hub(calls, honest), claimed([]), 0)
+  assert fake_hub.run(hub(calls, honest), claimed([]))
     == turn.Failed("no_reports")
   assert keys(received(calls)) == ["fail"]
 }
@@ -226,7 +227,7 @@ pub fn an_already_requested_model_call_is_repeated_with_the_same_key_and_body_te
         _, _ -> honest(action, call)
       }
     })
-  assert turn.run(send, claimed(["a", "b"]), 0) == turn.Answered
+  assert fake_hub.run(send, claimed(["a", "b"])) == turn.Answered
   let made = received(calls)
   assert keys(made)
     == ["model-1", "model-1", "tool", "tool", "model-2", "finish"]
@@ -250,7 +251,7 @@ pub fn an_already_requested_answer_model_call_is_repeated_too_test() {
         _, _ -> honest(action, call)
       }
     })
-  assert turn.run(send, claimed(["a", "b"]), 0) == turn.Answered
+  assert fake_hub.run(send, claimed(["a", "b"])) == turn.Answered
   assert keys(received(calls))
     == ["model-1", "tool", "tool", "model-2", "model-2", "finish"]
 }
@@ -264,7 +265,7 @@ pub fn an_already_requested_model_call_gives_up_at_the_timeout_test() {
         _ -> Ok(#(200, "{}"))
       }
     })
-  assert turn.run(send, claimed(["a", "b"]), 0)
+  assert fake_hub.run(send, claimed(["a", "b"]))
     == turn.Failed("already_requested")
   let made = received(calls)
   let model_calls =
@@ -287,7 +288,7 @@ pub fn only_already_requested_repeats_a_model_call_test() {
         _ -> Ok(#(200, "{}"))
       }
     })
-  assert turn.run(send, claimed(["a", "b"]), 0) == turn.ClaimLost
+  assert fake_hub.run(send, claimed(["a", "b"])) == turn.ClaimLost
   assert keys(received(calls)) == ["model-1"]
 
   let calls = process.new_subject()
@@ -298,7 +299,7 @@ pub fn only_already_requested_repeats_a_model_call_test() {
         _ -> Ok(#(200, "{}"))
       }
     })
-  assert turn.run(send, claimed(["a", "b"]), 0)
+  assert fake_hub.run(send, claimed(["a", "b"]))
     == turn.Failed("budget_exhausted")
   assert keys(received(calls)) == ["model-1", "fail"]
 }

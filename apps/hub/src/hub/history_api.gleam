@@ -1,6 +1,4 @@
-//// Routes of the history of a turn. The engine writes every step here before
-//// it acts on it, reads the steps back after a crash, and gets the working copy
-//// of the model before each request. The engine itself keeps nothing.
+//// The turn journal, steering and the model's working copy.
 
 import gleam/bool
 import gleam/dynamic/decode
@@ -18,13 +16,14 @@ import hub/replay/input
 import hub/reply
 import hub/turn_access.{require_key, require_running, require_turn}
 import identity
+import models
 import pog
 import sessions
 import storage
+import usage
 import wisp.{type Request, type Response}
 
-/// A tool result over a quarter of the model input is shortened in the working
-/// copy, so two of them and the task still fit.
+/// Shorten results over a quarter of the input so two and the task fit.
 const result_share = 4
 
 /// Room for what the engine writes around a part of a result.
@@ -38,27 +37,70 @@ pub type NotRecorded {
   EventRefused(history.Refusal)
 }
 
-/// Adds the events of the list, all or none.
+/// A poll is a snapshot, not a receipt. It neither renews nor consumes.
+pub fn steering(
+  request: Request,
+  context: Context,
+  turn_id: String,
+) -> Response {
+  use grant <- require_turn(request, context, turn_id)
+  use _ <- require_key(request)
+  let read = {
+    use tx <- storage.transaction(context.db, on_failure: unavailable)
+    use inbox <- result.try(
+      sessions.lock_claim(tx, turn_id, grant.claim_number)
+      |> result.map_error(ClaimRefused),
+    )
+    use messages <- result.try(inbox.pending() |> result.map_error(unavailable))
+    use <- bool.guard(messages == [], Ok(messages))
+    // The next input is fixed at reservation, even before the provider returns.
+    use count <- result.try(
+      history.reply_count(tx, turn_id) |> result.map_error(unavailable),
+    )
+    let key = turn_id <> "/model-" <> int.to_string(count + 1)
+    use reserved <- result.try(
+      usage.has_reservation(tx, key) |> result.map_error(unavailable),
+    )
+    use <- bool.guard(reserved, Ok([]))
+    use saved <- result.try(
+      models.has_answer(tx, key) |> result.map_error(unavailable),
+    )
+    use <- bool.guard(saved, Ok([]))
+    Ok(messages)
+  }
+  case read {
+    Error(ClaimRefused(reason)) -> reply.refuse(reason)
+    Error(EventRefused(reason)) -> refuse(reason)
+    Ok(messages) -> {
+      let items =
+        json.array(messages, fn(message) {
+          json.object([
+            #("sequence", json.int(message.0)),
+            #("text", json.string(message.1)),
+          ])
+        })
+      reply.ok([#("messages", items)], 200)
+    }
+  }
+}
+
 pub fn record(request: Request, context: Context, turn_id: String) -> Response {
   use grant <- require_turn(request, context, turn_id)
   use key <- require_key(request)
   use body <- wisp.require_json(request)
   let decoder = {
-    use events <- decode.field(
-      "events",
-      decode.list(history_wire.event_decoder()),
-    )
+    use #(events, corrections) <- decode.then(history_wire.batch_decoder())
     use replay <- decode.optional_field(
       "replay",
       None,
       input.metadata(grant.model, grant.agent, context.reports),
     )
-    decode.success(#(events, replay))
+    decode.success(#(events, replay, corrections))
   }
   case decode.run(body, decoder) {
-    Error(_) | Ok(#([], _)) -> reply.problem("invalid_body", 422)
-    Ok(#(events, replay)) ->
-      store(context, grant, key, events, replay, "recorded")
+    Error(_) | Ok(#([], _, _)) -> reply.problem("invalid_body", 422)
+    Ok(#(events, replay, corrections)) ->
+      store(context, grant, key, events, replay, corrections, "recorded")
   }
 }
 
@@ -73,22 +115,21 @@ pub fn edit_result(
   use body <- wisp.require_json(request)
   case decode.run(body, history_wire.edit_decoder()) {
     Error(_) -> reply.problem("invalid_body", 422)
-    Ok(event) -> store(context, grant, key, [event], None, "edited")
+    Ok(event) -> store(context, grant, key, [event], None, [], "edited")
   }
 }
 
-/// The claim is checked under the lock of the turn and the events are written
-/// in the same transaction: an engine that lost the turn writes nothing, not
-/// even when it loses it between the check and the write.
+/// Check the claim, journal the batch and acknowledge corrections atomically.
 fn store(
   context: Context,
   grant: identity.Grant,
   request_key: String,
   events: List(history.Event),
   replay: Option(String),
+  corrections: List(#(Int, String)),
   done: String,
 ) -> Response {
-  use tx <- with_claim(context, grant, fn(_) {
+  use tx, inbox <- with_claim(context, grant, fn(_) {
     reply.ok([#("state", json.string(done))], 200)
   })
   let turn_id = grant.turn_id
@@ -112,8 +153,18 @@ fn store(
         saved != None,
         Error(EventRefused(history.RequestKeyReused)),
       )
-      history.record_batch(tx, turn_id:, request_key:, events:, replay:)
-      |> result.map_error(EventRefused)
+      use batch <- result.try(
+        history.record_batch(tx, turn_id:, request_key:, events:, replay:)
+        |> result.map_error(EventRefused),
+      )
+      use matches <- result.try(
+        inbox.acknowledge(request_key, corrections, batch == history.Replayed)
+        |> result.map_error(unavailable),
+      )
+      case matches {
+        True -> Ok(Nil)
+        False -> Error(EventRefused(history.RequestKeyReused))
+      }
     }
   }
 }
@@ -132,11 +183,11 @@ pub fn with_claim(
   context: Context,
   grant: identity.Grant,
   then: fn(a) -> Response,
-  work: fn(pog.Connection) -> Result(a, NotRecorded),
+  work: fn(pog.Connection, sessions.Inbox) -> Result(a, NotRecorded),
 ) -> Response {
   let written = {
     use tx <- storage.transaction(context.db, on_failure: unavailable)
-    use _ <- result.try(
+    use inbox <- result.try(
       sessions.hold_claim(
         tx,
         turn_id: grant.turn_id,
@@ -145,7 +196,7 @@ pub fn with_claim(
       )
       |> result.map_error(ClaimRefused),
     )
-    work(tx)
+    work(tx, inbox)
   }
   case written {
     Ok(value) -> then(value)
@@ -162,7 +213,6 @@ fn unavailable(failure: storage.Failure) -> NotRecorded {
   })
 }
 
-/// The journal of the turn for an engine that starts or continues it.
 pub fn read(request: Request, context: Context, turn_id: String) -> Response {
   use events <- events(request, context, turn_id)
   reply.ok([#("entries", history_wire.journal(events))], 200)
@@ -191,8 +241,7 @@ fn events(
   }
 }
 
-/// What the next model request may hold, or what to summarise before it.
-/// `tools_bytes` is the size of the tools that the engine sends beside it.
+/// Plan the next request after reserving `tools_bytes` for its tools.
 pub fn prepare(
   request: Request,
   context: Context,
@@ -289,7 +338,6 @@ fn too_large(tokens: Int, limit: Int) -> Response {
   reply.problem("context_too_large", 409)
 }
 
-/// A part of a result in full, whatever the working copy shows of it.
 pub fn read_result(
   request: Request,
   context: Context,

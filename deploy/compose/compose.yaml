@@ -84,6 +84,7 @@ services:
     environment:
       KUMOREN_HUB_URL: http://hub:4000
       KUMOREN_ENGINE_TOKEN: ${KUMOREN_ENGINE_TOKEN:?run up.sh}
+      KUMOREN_ENGINE_STEER_POLICY: ${KUMOREN_ENGINE_STEER_POLICY-skip}
     networks: [engine]
     read_only: true
     cap_drop: [ALL]

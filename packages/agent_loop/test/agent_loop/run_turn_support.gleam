@@ -24,19 +24,18 @@ pub type Script {
     fail_record: fn(List(domain.Entry)) -> Bool,
     reports: fn(List(ports.ToolCall)) -> List(tools.ToolReport),
     control: fn() -> domain.Control,
-    steering: fn() -> List(String),
-    follow_up: fn() -> List(String),
+    steering: fn() -> Result(List(#(Int, String)), ports.PortError),
+    finish_batches: Bool,
     config: domain.Config,
   )
 }
 
 pub type Log {
   Requested(domain.ModelRequest)
-  Recorded(List(domain.Entry))
+  Recorded(Int, List(domain.Entry), List(#(Int, String)))
   Executed(List(ports.ToolCall))
   Controlled(domain.Control)
   SteeringRead
-  FollowUpRead
 }
 
 pub fn start(text: String) -> List(domain.Entry) {
@@ -83,8 +82,8 @@ pub fn base(entries: List(domain.Entry)) -> Script {
       })
     },
     control: fn() { domain.Continue },
-    steering: fn() { [] },
-    follow_up: fn() { [] },
+    steering: fn() { Ok([]) },
+    finish_batches: False,
     config: config(5),
   )
 }
@@ -137,11 +136,11 @@ fn recording_ports(log: process.Subject(Log), script: Script) -> domain.Ports {
         Error(_) -> Error(ports.Denied("no scripted reply"))
       }
     },
-    record: fn(_, entries) {
+    record: fn(position, entries, corrections) {
       case script.fail_record(entries) {
         True -> Error(ports.Unavailable)
         False -> {
-          process.send(log, Recorded(entries))
+          process.send(log, Recorded(position, entries, corrections))
           Ok(Nil)
         }
       }
@@ -159,10 +158,7 @@ fn recording_ports(log: process.Subject(Log), script: Script) -> domain.Ports {
       process.send(log, SteeringRead)
       script.steering()
     },
-    follow_up: fn() {
-      process.send(log, FollowUpRead)
-      script.follow_up()
-    },
+    finish_batches: script.finish_batches,
   )
 }
 
@@ -189,7 +185,7 @@ pub fn requested(logs: List(Log)) -> List(domain.ModelRequest) {
 pub fn recorded(logs: List(Log)) -> List(List(domain.Entry)) {
   list.filter_map(logs, fn(entry) {
     case entry {
-      Recorded(entries) -> Ok(entries)
+      Recorded(_, entries, _) -> Ok(entries)
       _ -> Error(Nil)
     }
   })

@@ -86,8 +86,9 @@ The one allowed `panic` is in the `main` of an application, when it cannot start
 ## Database
 
 - Every write that can be repeated has a request key and a unique constraint.
-- Lock the parent row first, then read and write its children. For a turn, lock the session before the turn, even on claim, reclaim and Stop. Read the lease again after waiting.
-- `sessions.message` is the only inbox. An unbound `next` message waits in sequence order; `current` is reserved and never opens a turn. Accept and schedule together. Record a terminal event and open the next turn in the same transaction.
+- Lock parents before accessing children: session before turn, including claim, reclaim and Stop. Recheck the lease after waiting.
+- `sessions.message` is the sole inbox. Accept and schedule atomically. Bind `current` to the running turn; preserve `next` order. Replay by key and text, not target.
+- Poll without consuming under a live claim. Atomically journal and acknowledge the exact ordered prefix. Check for unread corrections under both locks before success. Stop and failure move only unread rows to `next`. Commit terminal event and next opening together.
 - One transaction is one decision. No model, tool or network call inside it.
 
 ## Tests

@@ -5,6 +5,7 @@
 ////
 
 import gleam/dynamic/decode
+import gleam/option.{type Option}
 import pog
 
 /// A row you get from running the `find_message` query
@@ -14,7 +15,7 @@ import pog
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type FindMessageRow {
-  FindMessageRow(body: String)
+  FindMessageRow(target_turn_id: Option(String))
 }
 
 /// The message of the turn request, if it exists.
@@ -25,21 +26,21 @@ pub type FindMessageRow {
 pub fn find_message(
   db: pog.Connection,
   session_id: String,
-  sequence: Int,
+  arg_2: Int,
 ) -> Result(pog.Returned(FindMessageRow), pog.QueryError) {
   let decoder = {
-    use body <- decode.field(0, decode.string)
-    decode.success(FindMessageRow(body:))
+    use target_turn_id <- decode.field(0, decode.optional(decode.string))
+    decode.success(FindMessageRow(target_turn_id:))
   }
 
   "-- The message of the turn request, if it exists.
-select body
+select target_turn_id
 from sessions.message
-where session_id = $1 and sequence = $2 and delivery = 'next';
+where session_id = $1 and sequence = $2;
 "
   |> pog.query
   |> pog.parameter(pog.text(session_id))
-  |> pog.parameter(pog.int(sequence))
+  |> pog.parameter(pog.int(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

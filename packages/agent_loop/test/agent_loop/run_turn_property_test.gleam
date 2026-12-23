@@ -79,11 +79,25 @@ fn check(scenario: #(List(Step), Last)) -> Nil {
     KeepCalling -> next - 1
     _ -> next + 2
   }
-  // Count all port crossings, independently of the loop's request number.
-  // One call needs two controls, a request, three writes, execution and
-  // steering. Allow a restart per answer and the final control checks.
+  // Each round has two polls bracketed by controls, one request, three
+  // writes and one execution. Budget only the retries in this scenario.
+  let rounds =
+    list.fold(steps, 0, fn(total, step) {
+      case step {
+        DropAnswer -> total + 11 + 5
+        CrashRead | CrashWrite -> total + 11 + 1
+        _ -> total + 11
+      }
+    })
+  let final = case last {
+    KeepCalling -> 3
+    Disconnect -> 4
+    Finish -> 7
+    LoseClaim -> 9
+    Stop -> 13
+  }
   let fuel = process.new_subject()
-  process.send(fuel, 12 * limit + 6)
+  process.send(fuel, rounds + final)
   let tick = fn() {
     let left = process.receive_forever(fuel)
     assert left > 0 as "turn exceeded its step bound"
@@ -165,7 +179,7 @@ fn recording(
         [], KeepCalling | [], LoseClaim -> ask([call(Write, n)])
       }
     },
-    record: fn(_, batch) {
+    record: fn(_, batch, _) {
       tick()
       let assert [entry] = batch
       case
@@ -209,8 +223,8 @@ fn recording(
         Error(Nil) -> loop.continue_turn()
       }
     },
-    steering: quiet,
-    follow_up: quiet,
+    steering: fn() { Ok(quiet()) },
+    finish_batches: False,
   )
 }
 

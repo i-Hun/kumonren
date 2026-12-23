@@ -304,7 +304,7 @@ fn record_list(
   turn_id: String,
   request_key: String,
   events: List(history.Event),
-) -> Result(Nil, history.Refusal) {
+) -> Result(history.WriteResult, history.Refusal) {
   storage.transaction(db, on_failure: fn(_) { history.TryAgain }, run: fn(tx) {
     history.record_events(tx, turn_id:, request_key:, events:)
   })
@@ -330,9 +330,9 @@ pub fn a_list_is_stored_whole_or_not_at_all_test() {
     )
     == Error(history.UnknownCall)
   assert history.read_history(store, turn_id:) == Ok([])
-  assert record_list(db, turn_id, "k", step) == Ok(Nil)
+  assert record_list(db, turn_id, "k", step) == Ok(history.Written)
   // A repeat after a lost reply writes nothing, and a longer list is refused.
-  assert record_list(db, turn_id, "k", step) == Ok(Nil)
+  assert record_list(db, turn_id, "k", step) == Ok(history.Replayed)
   assert record_list(db, turn_id, "k", list.append(step, [call("b")]))
     == Error(history.RequestKeyReused)
   assert history.read_history(store, turn_id:)
@@ -347,7 +347,7 @@ pub fn the_list_belongs_to_the_transaction_of_the_caller_test() {
       on_failure: fn(_) { history.TryAgain },
       run: fn(tx) {
         let events = [Said(User("task"))]
-        let assert Ok(Nil) =
+        let assert Ok(history.Written) =
           history.record_events(tx, turn_id:, request_key: "k", events:)
         Error(history.CallsOpen)
       },

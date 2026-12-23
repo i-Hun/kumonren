@@ -9,7 +9,10 @@ import sessions/sql
 import storage
 
 pub type Conversation {
-  Conversation(summary: Option(String), exchanges: List(#(Int, String, String)))
+  Conversation(
+    summary: Option(String),
+    exchanges: List(#(Int, List(String), String)),
+  )
 }
 
 fn latest(db: pog.Connection, turn_id: String) {
@@ -33,7 +36,9 @@ pub fn read(
   )
   Conversation(
     summary,
-    list.map(rows.rows, fn(row) { #(row.sequence, row.question, row.answer) }),
+    list.map(rows.rows, fn(row) {
+      #(row.sequence, [row.question, ..row.corrections], row.answer)
+    }),
   )
 }
 

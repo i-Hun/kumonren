@@ -7,6 +7,40 @@
 import gleam/dynamic/decode
 import pog
 
+/// A row you get from running the `count_replies` query
+/// defined in `./src/history/read_history/sql/count_replies.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type CountRepliesRow {
+  CountRepliesRow(replies: Int)
+}
+
+/// A replay resumes at the next model request, not at a summary or tool event.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn count_replies(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(pog.Returned(CountRepliesRow), pog.QueryError) {
+  let decoder = {
+    use replies <- decode.field(0, decode.int)
+    decode.success(CountRepliesRow(replies:))
+  }
+
+  "-- A replay resumes at the next model request, not at a summary or tool event.
+select count(*) as replies from history.event
+where turn_id = $1 and kind = 'model_reply';
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `list_events` query
 /// defined in `./src/history/read_history/sql/list_events.sql`.
 ///

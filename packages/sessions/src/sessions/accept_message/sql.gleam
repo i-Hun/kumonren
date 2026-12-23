@@ -38,7 +38,7 @@ where session_id = $1;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type FindMessageRow {
-  FindMessageRow(sequence: Int, body: String, delivery: String)
+  FindMessageRow(sequence: Int, body: String)
 }
 
 /// The message stored earlier under this request key, if any.
@@ -54,12 +54,11 @@ pub fn find_message(
   let decoder = {
     use sequence <- decode.field(0, decode.int)
     use body <- decode.field(1, decode.string)
-    use delivery <- decode.field(2, decode.string)
-    decode.success(FindMessageRow(sequence:, body:, delivery:))
+    decode.success(FindMessageRow(sequence:, body:))
   }
 
   "-- The message stored earlier under this request key, if any.
-select sequence, body, delivery
+select sequence, body
 from sessions.message
 where session_id = $1 and request_key = $2;
 "
@@ -70,7 +69,8 @@ where session_id = $1 and request_key = $2;
   |> pog.execute(db)
 }
 
-/// Stores one accepted message.
+/// The parent is already locked. A stopping turn keeps the slot but cannot
+/// accept more corrections. A lease change does not change the target.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -84,9 +84,18 @@ pub fn insert_message(
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- Stores one accepted message.
-insert into sessions.message (session_id, sequence, request_key, body, delivery)
-values ($1, $2, $3, $4, 'next');
+  "-- The parent is already locked. A stopping turn keeps the slot but cannot
+-- accept more corrections. A lease change does not change the target.
+insert into sessions.message (session_id, sequence, request_key, body, delivery, target_turn_id)
+select s.session_id, $2, $3, $4,
+       case when active.turn_id is null then 'next' else 'current' end, active.turn_id
+from sessions.session s
+left join lateral (
+  select t.turn_id from sessions.turn t
+  where t.session_id = s.session_id and t.state = 'running' and t.stop_requested_at is null
+  for update
+) active on true
+where s.session_id = $1;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))

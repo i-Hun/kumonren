@@ -12,7 +12,7 @@ pub type Command {
     turn_id: String,
     limits: Limits,
     summary: Option(String),
-    exchanges: List(#(Int, String, String)),
+    exchanges: List(#(Int, List(String), String)),
   )
 }
 

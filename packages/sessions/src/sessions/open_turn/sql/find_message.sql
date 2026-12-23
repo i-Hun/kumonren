@@ -1,4 +1,4 @@
 -- The message of the turn request, if it exists.
-select body
+select target_turn_id
 from sessions.message
-where session_id = $1 and sequence = $2 and delivery = 'next';
+where session_id = $1 and sequence = $2;

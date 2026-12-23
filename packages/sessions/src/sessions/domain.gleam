@@ -49,7 +49,6 @@ pub type Invalid {
 pub type Stored {
   Added(sequence: Int)
   AlreadyThere(sequence: Int, text: String)
-  OtherDelivery
 }
 
 pub type Receipt {
@@ -93,7 +92,7 @@ pub fn receipt(message: Message, stored: Stored) -> Result(Receipt, Nil) {
     Added(sequence:) -> Ok(Accepted(sequence))
     AlreadyThere(sequence:, text:) if text == message.text ->
       Ok(Replayed(sequence))
-    AlreadyThere(..) | OtherDelivery -> Error(Nil)
+    AlreadyThere(..) -> Error(Nil)
   }
 }
 
@@ -288,6 +287,7 @@ pub type Claimed {
 pub type Completed {
   Completed
   CompletedBefore
+  SteeringPending
 }
 
 pub type Failed {
@@ -322,7 +322,12 @@ pub type Turn {
 }
 
 pub type Entry {
-  Entry(sequence: Int, text: String, turn: Option(Turn))
+  Entry(
+    sequence: Int,
+    text: String,
+    turn: Option(Turn),
+    correction_read: Option(Bool),
+  )
 }
 
 /// Why a decision under lock refused the request. It never carries the text.

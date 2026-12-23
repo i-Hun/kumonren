@@ -162,6 +162,11 @@ pub fn record_final(
   start_next(tx, session_id, None) |> result.replace(Nil)
 }
 
+/// A stop request closes delivery immediately, before engine confirmation.
+pub fn reroute(tx: pog.Connection, turn_id: String) -> Result(Nil, StoreError) {
+  query(sql.reroute_corrections(tx, turn_id)) |> result.replace(Nil)
+}
+
 /// Who ended a stopped turn.
 pub type StoppedBy {
   /// Nobody held the turn when the person asked.
@@ -178,6 +183,7 @@ pub fn end_stopped(
   turn_id: String,
   by: StoppedBy,
 ) -> Result(Nil, StoreError) {
+  use _ <- result.try(reroute(tx, turn_id))
   use session_id <- result.try(
     one(sql.mark_stopped(tx, turn_id), fn(row) { row.session_id }),
   )

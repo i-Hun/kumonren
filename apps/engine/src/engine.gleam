@@ -45,7 +45,13 @@ fn exit_of(run: fn() -> Nil) -> String {
 fn serve(send: Send, config: Config, key: String) -> Nil {
   case hub_client.claim(send, config.engine_token, key) {
     hub_client.Claimed(claimed) -> {
-      let end = turn.run(send, claimed, model_pause_ms)
+      let end =
+        turn.run(
+          send,
+          claimed,
+          model_pause_ms,
+          finish_batches: config.finish_batches,
+        )
       io.println("turn " <> claimed.id <> ": " <> string.inspect(end))
       serve(send, config, new_key())
     }

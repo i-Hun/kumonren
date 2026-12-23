@@ -31,9 +31,7 @@ pub fn append(
     store.query(sql.find_message(tx, session_id, request_key)),
   )
   case found.rows {
-    [row, ..] if row.delivery == "next" ->
-      Ok(AlreadyThere(sequence: row.sequence, text: row.body))
-    [_, ..] -> Ok(domain.OtherDelivery)
+    [row, ..] -> Ok(AlreadyThere(sequence: row.sequence, text: row.body))
     [] -> {
       let sequence = last_sequence + 1
       use _ <- result.try(

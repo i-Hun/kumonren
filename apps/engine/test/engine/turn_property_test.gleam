@@ -190,7 +190,7 @@ fn check(scenario: #(List(Step), Last)) -> Nil {
       }
       rest
     })
-  let assert ["context", key, ..tail] = remaining
+  let assert ["steering", "context", key, ..tail] = remaining
   assert key == model(n)
   check_end(last, n, end, tail)
 }
@@ -239,8 +239,16 @@ fn crash(
 fn work(step: Step, i: Int) -> List(String) {
   let key = model(i)
   let ask = case step {
-    DropReply -> ["context", key, "history", "context", key]
-    _ -> ["context", key]
+    DropReply -> [
+      "steering",
+      "context",
+      key,
+      "history",
+      "steering",
+      "context",
+      key,
+    ]
+    _ -> ["steering", "context", key]
   }
   let command = "run-" <> key
   let dispatch = case step {
@@ -248,14 +256,19 @@ fn work(step: Step, i: Int) -> List(String) {
     DieExecuted -> [command, record(i, 2), "history"]
     _ -> [command]
   }
-  list.flatten([ask, [record(i, 0), record(i, 1)], dispatch, [record(i, 2)]])
+  list.flatten([
+    ask,
+    [record(i, 0), "steering", record(i, 1)],
+    dispatch,
+    [record(i, 2)],
+  ])
 }
 
 fn check_end(last: Last, i: Int, end: turn.End, tail: List(String)) -> Nil {
   case last {
     Answer -> {
       assert end == turn.Answered
-      assert tail == [record(i, 0), "finish"]
+      assert tail == [record(i, 0), "steering", "finish"]
     }
     Disconnect -> {
       assert end == turn.Failed("model_unavailable")
@@ -272,15 +285,21 @@ fn check_end(last: Last, i: Int, end: turn.End, tail: List(String)) -> Nil {
     LoseClaim -> {
       assert end == turn.ClaimLost
       assert tail
-        == [record(i, 0), record(i, 1), "run-" <> model(i), record(i, 2)]
+        == [
+          record(i, 0),
+          "steering",
+          record(i, 1),
+          "run-" <> model(i),
+          record(i, 2),
+        ]
     }
     Stop -> {
       assert end == turn.Stopped
       // Only silencing a possibly open command and acknowledging the stop
       // are permitted after the refused marker.
-      let before = [record(i, 0), record(i, 1)]
-      assert list.take(tail, 2) == before
-      let after = list.drop(tail, 2)
+      let before = [record(i, 0), "steering", record(i, 1)]
+      let #(made, after) = list.split(tail, list.length(before))
+      assert made == before
       assert after == ["stopped"]
         || after == ["stop", "state", "state", "stopped"]
     }

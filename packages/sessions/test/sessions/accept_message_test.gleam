@@ -30,11 +30,6 @@ pub fn same_request_is_replayed_test() {
   assert handler.handle(store, hello) == Ok(domain.Replayed(7))
 }
 
-pub fn request_key_for_current_cannot_be_replayed_as_next_test() {
-  assert handler.handle(answers(domain.OtherDelivery), hello)
-    == Error(handler.RequestKeyReused)
-}
-
 pub fn request_key_with_another_text_is_refused_test() {
   let store = answers(domain.AlreadyThere(sequence: 7, text: "Bye"))
   assert handler.handle(store, hello) == Error(handler.RequestKeyReused)
