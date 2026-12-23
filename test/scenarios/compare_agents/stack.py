@@ -52,10 +52,10 @@ def sibling():
 reports = sibling()
 
 
-def docker(*arguments, text=None, seconds=None):
+def docker(*arguments, text=None, seconds=None, env=None):
     """Runs `docker` and returns what it printed."""
     done = subprocess.run(
-        ["docker", *arguments], input=text, text=True, capture_output=True, timeout=seconds)
+        ["docker", *arguments], input=text, text=True, capture_output=True, timeout=seconds, env=env)
     if done.returncode:
         raise RuntimeError(f"docker {arguments[0]} failed: {done.stderr.strip()}")
     return done.stdout

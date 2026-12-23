@@ -3,13 +3,14 @@
 
 Both agents get the same model, the same limits and the same count, whatever they
 write about themselves. Environment: UPSTREAM_URL, DEEPSEEK_API_KEY,
-METER_BUDGET_MICRO for the whole life of the process, METER_LOG, METER_PORT.
+METER_ADMIN_TOKEN, METER_BUDGET_MICRO for the whole life of the process, METER_LOG, METER_PORT.
 """
 
 import http.client
 import json
 import os
 import re
+import secrets
 import threading
 import time
 from datetime import datetime, timezone
@@ -47,20 +48,25 @@ class Task:
 class Meter:
     """Counts. `spent` is in thousandths of a microdollar."""
 
-    def __init__(self, budget_micro, folder, key):
+    def __init__(self, budget_micro, folder, key, admin_token):
+        if not admin_token or admin_token == key:
+            raise ValueError("a separate meter admin token is required")
+        self.admin_token = admin_token
         self.budget, self.folder, self.key = budget_micro * 1000, Path(folder), key
         self.lock = threading.Lock()
         self.task, self.names, self.spent = None, set(), 0
         (self.folder / "bodies").mkdir(parents=True, exist_ok=True)
 
     def open(self, name, requests, micro):
-        """False when the name was used: its files would be overwritten."""
+        """Do not overwrite logs or lose track of a request still being counted."""
         with self.lock:
+            if self.task and self.task.running:
+                return "upstream_pending"
             if name in self.names:
-                return False
+                return "name_was_used"
             self.names.add(name)
             self.task = Task(name, requests, micro)
-            return True
+            return None
 
     def totals(self):
         with self.lock:
@@ -110,7 +116,7 @@ class Meter:
             file.write(self.hide(json.dumps(line, ensure_ascii=False)) + "\n")
 
     def hide(self, text):
-        return text.replace(self.key, "<key>")
+        return text.replace(self.key, "<key>").replace(self.admin_token, "<admin>")
 
 
 def now():
@@ -174,13 +180,22 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *arguments):
         pass
 
+    def authorized(self):
+        values = self.headers.get_all("authorization", [])
+        expected = f"Bearer {self.meter.admin_token}".encode()
+        return len(values) == 1 and secrets.compare_digest(values[0].encode(), expected)
+
     def do_GET(self):
-        if self.path == "/admin/task":
-            self.answer(200, self.meter.totals())
-        else:
-            self.answer(404, {"error": {"code": "not_found"}})
+        if self.path != "/admin/task":
+            return self.answer(404, {"error": {"code": "not_found"}})
+        if not self.authorized():
+            return self.answer(403, {"error": {"code": "forbidden"}})
+        self.answer(200, self.meter.totals())
 
     def do_POST(self):
+        if self.path == "/admin/task" and not self.authorized():
+            self.close_connection = True  # The request body has not been consumed.
+            return self.answer(403, {"error": {"code": "forbidden"}})
         try:
             body = self.rfile.read(int(self.headers["content-length"]))
         except (TypeError, ValueError):
@@ -205,8 +220,8 @@ class Handler(BaseHTTPRequestHandler):
             name = ""
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", name):
             return self.answer(422, {"error": {"code": "invalid_task"}})
-        if not self.meter.open(name, requests, micro):
-            return self.answer(409, {"error": {"code": "name_was_used"}})
+        if conflict := self.meter.open(name, requests, micro):
+            return self.answer(409, {"error": {"code": conflict}})
         return self.answer(200, self.meter.totals())
 
     def answer(self, status, value):
@@ -317,13 +332,18 @@ class Exchange:
             body = json.dumps({"error": {"code": "upstream_failed"}}).encode()
             self.to_client(self.handler.reply, 502, "application/json", body)
         else:
-            self.to_client(self.handler.reply, self.status, self.kind, b"".join(self.parts))
+            body = b"".join(self.parts)
+            if self.status != 200:
+                # An upstream rejection can quote the credential it rejected.
+                body = self.handler.meter.hide(body.decode("utf-8", "replace")).encode()
+            self.to_client(self.handler.reply, self.status, self.kind, body)
 
 
 def main():
     Handler.upstream = os.environ.get("UPSTREAM_URL", "https://api.deepseek.com")
     Handler.meter = Meter(
-        int(os.environ["METER_BUDGET_MICRO"]), os.environ["METER_LOG"], os.environ["DEEPSEEK_API_KEY"])
+        int(os.environ["METER_BUDGET_MICRO"]), os.environ["METER_LOG"], os.environ["DEEPSEEK_API_KEY"],
+        os.environ["METER_ADMIN_TOKEN"])
     ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("METER_PORT", "8080"))), Handler).serve_forever()
 
 

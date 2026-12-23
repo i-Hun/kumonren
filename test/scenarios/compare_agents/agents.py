@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import secrets
 import shlex
 import subprocess
 import time
@@ -12,6 +13,7 @@ from contextlib import suppress
 from pathlib import Path
 
 import stack
+from meter import UPSTREAM_SECONDS
 from stack import HERE, IMAGE, NETWORK, docker
 
 # The files in the configuration directory of oh-my-pi, and its command line;
@@ -52,12 +54,15 @@ def http(method, url, body=None, headers=None, seconds=30):
     """JSON over HTTP, not through a proxy of this computer. A refusal is a RuntimeError."""
     request = urllib.request.Request(
         url, method=method, data=None if body is None else json.dumps(body).encode(),
-        headers={"content-type": "application/json"} | (headers or {}))
+        headers={"content-type": "application/json"})
+    for name, value in (headers or {}).items():
+        request.add_unredirected_header(name, value)
     try:
         with stack.reports.HTTP.open(request, timeout=seconds) as response:
             text = response.read().decode()
     except urllib.error.HTTPError as error:
-        raise RuntimeError(f"{method} {url}: HTTP {error.code} {error.read().decode(errors='replace')}") from error
+        with error:
+            raise RuntimeError(f"{method} {url}: HTTP {error.code} {error.read().decode(errors='replace')}") from error
     except OSError as error:
         raise RuntimeError(f"{method} {url}: {error}") from error
     return json.loads(text) if text else None
@@ -86,14 +91,16 @@ class Meter:
     def __enter__(self):
         self.remove()
         try:
-            # Without a value Docker takes the key from the environment, so it is
-            # in no list of arguments.
+            # Only this Docker invocation gets the token. Neither value is in argv.
+            token = secrets.token_hex(32)
+            self.headers = {"authorization": f"Bearer {token}"}
             docker("run", "--detach", "--name", self.container, "--user", f"{os.getuid()}:{os.getgid()}",
                    "--network", "bridge", "--publish", f"127.0.0.1:{self.port}:8080",
                    "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-                   "--env", "DEEPSEEK_API_KEY", "--env", f"METER_BUDGET_MICRO={self.budget}", "--env", "METER_LOG=/log",
+                   "--env", "DEEPSEEK_API_KEY", "--env", "METER_ADMIN_TOKEN",
+                   "--env", f"METER_BUDGET_MICRO={self.budget}", "--env", "METER_LOG=/log",
                    "--volume", f"{HERE / 'meter.py'}:/meter.py:ro", "--volume", f"{self.logs}:/log",
-                   IMAGE, "python3", "-B", "/meter.py")
+                   IMAGE, "python3", "-B", "/meter.py", env=os.environ | {"METER_ADMIN_TOKEN": token})
             docker("network", "connect", NETWORK, self.container)
             until(30, self.totals)
         except BaseException:
@@ -109,19 +116,23 @@ class Meter:
             docker("rm", "--force", self.container)
 
     def open(self, task):
-        http("POST", self.url, {"name": task, "requests": TASK_REQUESTS, "micro": TASK_MICRO})
+        http("POST", self.url, {"name": task, "requests": TASK_REQUESTS, "micro": TASK_MICRO}, self.headers)
 
     def totals(self):
-        return http("GET", self.url)
+        return http("GET", self.url, headers=self.headers)
 
-    def settled(self, seconds=300):
-        """The totals when upstream has ended the last reply, or after `seconds`."""
+    def settled(self, seconds=UPSTREAM_SECONDS + 30):
+        """Allow for the upstream timeout and accounting. A stream can still be pending."""
         deadline = time.monotonic() + seconds
         while True:
             found = self.totals()
-            if not found.get("running") or time.monotonic() > deadline:
+            if not found.get("running") or time.monotonic() >= deadline:
                 return found
             time.sleep(1)
+
+
+class UnconfirmedStop(RuntimeError):
+    """The agent may still send requests or change the sandbox."""
 
 
 class Agent:
@@ -142,10 +153,13 @@ class Agent:
         self.must(self.with_task(task, "build"), 300)
         self.meter.open(task)
         started = time.monotonic()
-        found = self.ask(task, prompt)
-        found["seconds"] = round(time.monotonic() - started, 1)
-        # Nothing that the agent started may change files during the check.
-        self.restart()
+        try:
+            found = self.ask(task, prompt)
+            found["seconds"] = round(time.monotonic() - started, 1)
+            # A timed-out docker exec does not stop the process inside the sandbox.
+            self.restart()
+        except Exception as error:
+            raise UnconfirmedStop(f"could not confirm the agent stopped: {error}") from error
         code, printed = self.execute(self.with_task(task, "check"), CHECK_SECONDS)
         reason = printed.strip()[-500:] or f"exit code {code}"
         return found | {"solved": code == 0, "reason": None if code == 0 else reason}
@@ -232,6 +246,8 @@ class Kumoren(Agent):
             turn = self.ended(session, 60)
             state = "timeout"
         (self.logs / f"{task}.json").write_text(json.dumps(turn, ensure_ascii=False, indent=1), encoding="utf-8")
+        if turn["state"] in ("running", "stopping"):
+            raise RuntimeError(f"the turn is still {turn['state']} after stop")
         return {"end": state, "failure": turn.get("code")}
 
 

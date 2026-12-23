@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 import stack
-from agents import AGENTS, Meter
+from agents import AGENTS, Meter, UnconfirmedStop
 from stack import HERE, IMAGE, NETWORK, REPOSITORY, docker
 
 TASKS = [
@@ -93,33 +93,33 @@ def run(options):
         out = open(options.out, "x", encoding="utf-8")
     except FileExistsError:
         raise SystemExit(f"{options.out} exists, results are never written over") from None
-    logs.mkdir(parents=True)
-    rows, stopped = [], False
-    try:
-        with out:
-            stack.build_image()
-            create_network()
+    rows = []
+    with out:
+        if options.budget_micro <= 0:
+            print("stopped: the budget is already used up")
+            return 3
+        logs.mkdir(mode=0o700, parents=True)
+        stack.build_image()
+        create_network()
+        try:
             with (Meter(kind.name, kind.meter_port, options.budget_micro, logs) as meter,
                   kind(meter, logs) as agent):
                 version = agent.version()
                 for task in options.task or TASKS:
-                    row = {"agent": kind.name, "version": version, "task": task} | one_task(agent, meter, task)
+                    result = one_task(agent, meter, task, logs)
+                    if result is None:
+                        return 3
+                    row = {"agent": kind.name, "version": version, "task": task} | result
                     rows.append(row)
                     out.write(json.dumps(row, ensure_ascii=False) + "\n")
                     out.flush()
                     print(f"{task}: {'solved' if row['solved'] else row['reason']}", flush=True)
-                    if meter.totals()["budget_used_up"]:
-                        stopped = True
-                        break
-    finally:
-        # The other agent may still use the network; then its run removes it.
-        with suppress(RuntimeError):
-            docker("network", "rm", NETWORK)
-        table(rows)
-    if stopped:
-        print(f"stopped: the budget of {options.budget_micro} microdollars was used up in {rows[-1]['task']}, "
-              "so that result does not count")
-    return 3 if stopped else 0
+        finally:
+            # The other agent may still use the network; then its run removes it.
+            with suppress(RuntimeError):
+                docker("network", "rm", NETWORK)
+            table(rows)
+    return 0
 
 
 def create_network():
@@ -129,19 +129,35 @@ def create_network():
         raise SystemExit(f"the network {NETWORK} exists and is not internal")
 
 
-def one_task(agent, meter, task):
-    """The result of one task. A failure here is a result too: the next task goes on."""
+def one_task(agent, meter, task, logs):
+    """Only a stopped agent and settled usage can produce a public result."""
     prompt = importlib.import_module(task).PROMPT
+    stop = None
     try:
         found = agent.attempt(task, prompt)
+    except UnconfirmedStop:
+        stop = "could not confirm the agent stopped"
     except Exception as error:
         found = {"solved": False, "reason": f"the comparison itself failed: {type(error).__name__}: {error}"[:500],
                  "end": "error", "failure": None, "seconds": None}
     try:
         totals = meter.settled()
-    except Exception as error:
+    except (RuntimeError, OSError, ValueError):
         totals = {}
-        found["reason"] = f"{found['reason'] or ''} [no numbers from the meter: {error}]".strip()
+        stop = "could not settle usage"
+    # The budget is a threshold, not a reservation. The last reply can cross it.
+    if totals.get("budget_used_up"):
+        stop = "the budget was used up"
+    elif totals.get("running"):
+        stop = "upstream requests are still pending"
+    elif not stop and found["end"] != "error" and (
+            totals.get("name") != task or totals.get("running") != 0 or totals.get("budget_used_up") is not False):
+        stop = "incomplete meter totals"
+    if stop:
+        partial = {"task": task, "reason": stop, "meter": totals}
+        (logs / "incomplete.json").write_text(json.dumps(partial) + "\n", encoding="utf-8")
+        print(f"stopped: {task}: {stop}; not scored", flush=True)
+        return None
     # When the task was never opened, the numbers belong to the task before it.
     mine = totals if totals.get("name") == task else {}
     cost = mine.get("cost_micro")
@@ -179,7 +195,8 @@ def main():
     running.add_argument("--task", nargs="+", choices=TASKS, metavar="NAME")
     running.add_argument("--logs", required=True, metavar="DIR")
     running.add_argument("--out", required=True, metavar="FILE.jsonl")
-    running.add_argument("--budget-micro", type=int, required=True, metavar="N")
+    running.add_argument("--budget-micro", type=int, required=True, metavar="N",
+                         help="soft stop in microdollars; requests already sent can exceed it")
     options = parser.parse_args()
     # So that `kill` cleans up like Ctrl-C.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped by a signal"))
