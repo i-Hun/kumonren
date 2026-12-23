@@ -103,14 +103,17 @@ pub fn a_disabled_person_is_out_at_once_test() {
   let resume = fn(cookie) {
     people.resume_session(store, Some(provider), cookie:)
   }
+  let assert Ok(other) = db.sign_in(store, provider)
   let assert Ok(_) = resume(cookie)
   assert people.disable(store, person_id: person.id) == Ok(Nil)
   assert resume(cookie) == Error(people.NotSignedIn)
   assert people.is_active(store, person_id: person.id) == Ok(False)
   assert db.sign_in(store, provider) == Error(people.PersonDisabled)
   assert people.enable(store, person_id: person.id) == Ok(Nil)
-  // It brings back neither the session nor the word of the provider.
+  // It brings back neither a session nor the word of the provider. Nobody used
+  // the other one meanwhile, so only the disabling can have ended it.
   assert resume(cookie) == Error(people.NotSignedIn)
+  assert resume(other.cookie) == Error(people.NotSignedIn)
   assert people.is_active(store, person_id: person.id) == Ok(False)
   let assert Ok(again) = db.sign_in(store, provider)
   assert again.person.id == person.id

@@ -115,7 +115,7 @@ with vouched as (
     name = $3,
     confirmed_at = clock_timestamp()
   from people.browser_session s
-  where s.id = $1 and p.id = s.person_id and p.disabled_at is null
+  where s.id = $1 and p.id = s.person_id
   returning p.id
 )
 update people.browser_session s
