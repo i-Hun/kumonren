@@ -72,12 +72,16 @@ pub fn company_login() -> Response {
   )
 }
 
-/// For a person who may use nothing here yet.
+/// For a person who cannot start a conversation: see `access.may_start`.
 pub fn nothing_yet(visit: Visit) -> Response {
   page(
     "Kumoren",
     [
-      h.p([], [h.text("You have no access to conversations yet.")]),
+      h.p([], [
+        h.text(
+          "You cannot ask here yet: this installation has one sandbox, and it belongs to its local user.",
+        ),
+      ]),
       sign_out(visit),
     ],
     200,

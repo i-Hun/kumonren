@@ -4,6 +4,7 @@ import gleam/http/request
 import gleam/list
 import gleam/result
 import gleam/string
+import hub/access
 import hub/context.{type Context}
 import hub/reply
 import identity
@@ -65,6 +66,7 @@ pub fn require_claim(
   grant: identity.Grant,
   next: fn() -> Response,
 ) -> Response {
+  use <- require_person(context, grant)
   case
     sessions.renew_claim(
       context.turns,
@@ -75,6 +77,25 @@ pub fn require_claim(
   {
     Ok(Nil) -> next()
     Error(refusal) -> reply.refuse(refusal)
+  }
+}
+
+/// A turn does not outlive the right of its person. It ends like one that they
+/// stopped, so the engine needs to know nothing about people.
+fn require_person(
+  context: Context,
+  grant: identity.Grant,
+  next: fn() -> Response,
+) -> Response {
+  let identity.Grant(session_id:, turn_id:, ..) = grant
+  case access.may_work(context, session_id) {
+    Ok(Nil) -> next()
+    Error(access.Unknown) -> reply.problem("try_again", 503)
+    Error(access.NotActive) | Error(access.NoOwnSandbox) ->
+      case sessions.stop_turn(context.turns, session_id:, turn_id:) {
+        Ok(_) -> reply.refuse(sessions.TurnStopped)
+        Error(refusal) -> reply.refuse(refusal)
+      }
   }
 }
 
