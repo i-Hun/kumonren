@@ -106,11 +106,13 @@ def the_provider_confirms(stack, ada, other):
 
 def a_silent_provider(stack, ada):
     stack.quarter_passes()
-    stack.compose("pause", "keycloak")
+    # Not "pause": Keycloak would read the question later and spend the refresh
+    # token, and the person would have to sign in again.
+    stack.compose("stop", "keycloak")
     try:
         same(ada.is_in(), 503, "without an answer of Keycloak")
     finally:
-        stack.compose("unpause", "keycloak")
+        stack.compose("start", "keycloak")
     stack.until(lambda: ada.is_in() is True, "session after the return of Keycloak")
     print("ok: no answer gives no access and ends nothing")
 
