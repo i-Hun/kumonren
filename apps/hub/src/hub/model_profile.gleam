@@ -12,8 +12,8 @@ pub type ModelProfile {
   Guided
 }
 
-/// Below it half of the input holds no message and no summary.
-const halved_tokens_minimum = 16
+/// Below it a quarter of the input holds no message and no summary.
+const halved_tokens_minimum = 32
 
 /// The name of the profile in the settings and in the claim reply.
 pub fn name(profile: ModelProfile) -> String {
@@ -41,9 +41,12 @@ pub fn result_bytes(profile: ModelProfile, input_tokens: Int) -> Int {
 }
 
 /// `within` plans the working copy against a limit. A guided model has its
-/// older work summarised when the copy passes half of the input. A copy that
-/// cannot get below that is planned against the whole input, so no guided turn
-/// ends as too large where a free one would go on.
+/// older work summarised when the copy passes half of the input, if that is
+/// worth a paid request: the summary gets its full share of the half, a
+/// sixteenth of the input, and what must stay fits a quarter. Otherwise the
+/// copy is planned against the whole input. A copy that cannot get below half
+/// is planned so too, and no guided turn ends as too large where a free one
+/// would go on.
 pub fn plan(
   profile: ModelProfile,
   input_tokens: Int,
@@ -55,6 +58,16 @@ pub fn plan(
   )
   case within(input_tokens / 2) {
     Ok(history.TooLarge(..)) -> within(input_tokens)
+    Ok(history.Summarize(summary_bytes:, ..)) as halved -> {
+      use <- bool.lazy_guard(summary_bytes < input_tokens / 16, fn() {
+        within(input_tokens)
+      })
+      case within(input_tokens / 4) {
+        Ok(history.TooLarge(..)) -> within(input_tokens)
+        Ok(_) -> halved
+        Error(refusal) -> Error(refusal)
+      }
+    }
     other -> other
   }
 }

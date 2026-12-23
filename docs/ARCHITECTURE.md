@@ -71,11 +71,11 @@ While the model writes, the text of the personal agent's answer comes in parts i
 
 **Steering.** A correction never interrupts a running tool. With `KUMOREN_ENGINE_STEER_POLICY=skip` (the default), the engine returns a skipped result for each unstarted call of that reply. With `finish` it runs the remaining batches first. Either way, the next model request includes the correction. Stop, pause, waits for a person and the one-effect limit still apply. Other settings prevent startup. Set the variable in Compose or `engine.steerPolicy` in Helm.
 
-**Context.** Before each model request the hub puts earlier successful exchanges between the system instructions and the current task. An exchange includes the opening question, its read corrections in order and the checked answer. Failed and stopped turns, partial text, private drafts, reasoning, tool calls and results do not enter later turns. The full journal of each turn stays separate for recovery.
+**Context.** Before each model request the hub puts earlier successful exchanges between the system instructions and the current task. An exchange includes the opening question, its read corrections in order and the checked answer. Failed and stopped turns, partial text, private drafts, reasoning, tool calls and results do not enter later turns. Each turn's full journal stays separate for recovery.
 
-A large tool result is shortened in the working copy, and the model reads the full one back in parts; where it has the tool, it may also remove, shorten or retell a result. When the copy is too long, the model first summarises older work, a paid request like any other. The [session summary](adr/0014-kumoren-engine.md#conversation) carries forward. A context that cannot fit ends the turn with `context_too_large`, and nothing is sent. The limit is `KUMOREN_CONTEXT_TOKENS`, counted as one token per byte: more than any real count.
+A large tool result is shortened in the working copy, and the model reads the full one back in parts; where it has the tool, it may also remove, shorten or retell a result. A too long copy first has older work summarised, a paid request. The [session summary](adr/0014-kumoren-engine.md#conversation) carries forward. A context that cannot fit ends the turn with `context_too_large`, and nothing is sent. The limit is `KUMOREN_CONTEXT_TOKENS`, counting a byte as a token, above real counts.
 
-**Two profiles.** The required `KUMOREN_MODEL_PROFILE` is `free` for strong models, `guided` for weaker or local ones. It changes no right or limit. The comparison agent keeps prompt and tools.
+**Two profiles.** The required `KUMOREN_MODEL_PROFILE` is `free` for strong models, `guided` for weaker or local ones. It changes no right or limit. The comparison agent keeps prompt and tools; shortening and summaries still follow the profile. Upgrade the hub before the engine. Finish running turns before upgrading or switching profiles.
 
 | | `free` | `guided` |
 |---|---|---|
@@ -85,7 +85,7 @@ A large tool result is shortened in the working copy, and the model reads the fu
 | Results shortened above | input/4 | input/8 |
 | Summaries start above | input | input/2 |
 
-A guided copy that cannot get below half uses the whole input.
+`guided` summarises at half only with a full-share summary (input/16) and required content within input/4, else at the whole input.
 
 **Waiting** (*planned*). A turn that waits for a person is saved and its process ends. A new process continues it after checking rights and budget again ([ADR-0051](adr/0051-held-call-continues-once.md)).
 

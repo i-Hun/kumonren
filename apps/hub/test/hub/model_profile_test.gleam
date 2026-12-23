@@ -13,6 +13,7 @@ import hub/context.{type Context, Context, Sandbox}
 import hub/model_profile.{type ModelProfile, Free, Guided}
 import hub/support.{type Turn, call}
 import identity
+import pog
 
 const profiles = [Free, Guided]
 
@@ -48,10 +49,33 @@ pub fn a_free_model_is_planned_against_the_whole_input_test() {
   assert planned(Free, 8000, ready) == #(history.Ready([], 8000), [8000])
 }
 
-pub fn a_guided_model_is_planned_against_half_of_the_input_test() {
-  let summarize = fn(limit) { history.Summarize(limit, [], 1, 4) }
-  assert planned(Guided, 8000, summarize)
-    == #(history.Summarize(4000, [], 1, 4), [4000])
+/// A summary of `bytes` below half of the input, and what a quarter of it gets.
+fn summary_at_half(bytes: Int, quarter: history.Context) {
+  fn(limit) {
+    case limit {
+      4000 -> history.Summarize(2, [], 1, bytes)
+      2000 -> quarter
+      _ -> history.Ready([], 5000)
+    }
+  }
+}
+
+pub fn a_guided_model_is_summarised_at_half_of_the_input_test() {
+  let answer = summary_at_half(500, history.Ready([], 1500))
+  assert planned(Guided, 8000, answer)
+    == #(history.Summarize(2, [], 1, 500), [4000, 2000])
+}
+
+pub fn a_summary_below_its_full_share_is_not_made_early_test() {
+  let answer = summary_at_half(499, history.Ready([], 1500))
+  assert planned(Guided, 8000, answer)
+    == #(history.Ready([], 5000), [4000, 8000])
+}
+
+pub fn no_early_summary_where_what_stays_is_over_a_quarter_test() {
+  let answer = summary_at_half(500, history.TooLarge(2500, 2000))
+  assert planned(Guided, 8000, answer)
+    == #(history.Ready([], 5000), [4000, 2000, 8000])
 }
 
 pub fn a_copy_that_stays_over_half_is_planned_against_the_whole_input_test() {
@@ -65,18 +89,14 @@ pub fn a_copy_that_stays_over_half_is_planned_against_the_whole_input_test() {
     == #(history.Ready([], 5000), [4000, 8000])
 }
 
-/// Below sixteen tokens half of the input has no room for any plan.
+/// Below 32 tokens a quarter of the input has no room for any plan.
 pub fn a_tiny_input_is_not_halved_test() {
   let ready = fn(limit) { history.Ready([], limit) }
-  assert planned(Guided, 15, ready) == #(history.Ready([], 15), [15])
+  assert planned(Guided, 31, ready) == #(history.Ready([], 31), [31])
 }
 
-fn hub(profile: ModelProfile) -> Context {
-  Context(
-    ..support.hub(support.database(), None),
-    model_profile: profile,
-    input_tokens: 8192,
-  )
+fn hub(db: pog.Connection, profile: ModelProfile) -> Context {
+  Context(..support.hub(db, None), model_profile: profile, input_tokens: 8192)
 }
 
 fn event(kind: String, fields: List(#(String, Json))) -> Json {
@@ -87,8 +107,11 @@ fn user(text: String) -> Json {
   event("user", [#("text", json.string(text))])
 }
 
-/// One call with a result of 1500 bytes.
 fn step(number: Int) -> List(Json) {
+  call_with_result(number, 1500)
+}
+
+fn call_with_result(number: Int, bytes: Int) -> List(Json) {
   let id = "c" <> int.to_string(number)
   let asked =
     json.object([
@@ -105,14 +128,14 @@ fn step(number: Int) -> List(Json) {
     event("started", [#("call_id", json.string(id))]),
     event("tool_result", [
       #("call_id", json.string(id)),
-      #("content", json.string(string.repeat("y", 1500))),
+      #("content", json.string(string.repeat("y", bytes))),
     ]),
   ]
 }
 
 /// The working copy that each profile gets of one and the same journal.
-fn copies(events: List(Json)) -> #(String, String) {
-  let context = hub(Free)
+fn copies(db: pog.Connection, events: List(Json)) -> #(String, String) {
+  let context = hub(db, Free)
   let turn = support.claimed(context, support.fresh("s"))
   let ask = fn(context, action, body) {
     let assert #(200, reply) =
@@ -128,28 +151,46 @@ fn copies(events: List(Json)) -> #(String, String) {
 }
 
 pub fn a_guided_copy_shortens_a_result_earlier_test() {
-  let #(free, guided) = copies([user("task"), ..step(1)])
+  use db <- support.with_database
+  let #(free, guided) = copies(db, [user("task"), ..step(1)])
   assert string.contains(free, string.repeat("y", 1500))
   assert !string.contains(guided, string.repeat("y", 1500))
   assert support.text_of(guided, "state") == "ready"
 }
 
 pub fn a_guided_copy_is_summarised_earlier_test() {
+  use db <- support.with_database
   let steps = list.flat_map([1, 2, 3, 4], step)
-  let #(free, guided) = copies([user("task"), ..steps])
+  let #(free, guided) = copies(db, [user("task"), ..steps])
   assert support.text_of(free, "state") == "ready"
   assert support.text_of(guided, "state") == "summarize"
 }
 
 pub fn a_guided_copy_that_cannot_reach_half_but_fits_is_sent_test() {
-  let #(free, guided) = copies([user(string.repeat("x", 5000))])
+  use db <- support.with_database
+  let #(free, guided) = copies(db, [user(string.repeat("x", 5000))])
+  assert support.text_of(free, "state") == "ready"
+  assert guided == free
+}
+
+/// Half of the input has room for only a few bytes beside this question, or
+/// for a summary but with over a quarter left to stay.
+pub fn a_guided_copy_is_not_summarised_for_little_gain_test() {
+  use db <- support.with_database
+  use question <- list.each([2000, 3000])
+  let steps = list.flat_map([1, 2, 3, 4], call_with_result(_, 600))
+  let #(free, guided) =
+    copies(db, [user(string.repeat("x", question)), ..steps])
   assert support.text_of(free, "state") == "ready"
   assert guided == free
 }
 
 /// The claim of one turn and its repeat by a hub with the other setting.
-fn claims(sandbox) -> #(String, String, identity.Grant, identity.Grant) {
-  let free = Context(..hub(Free), sandbox:)
+fn claims(
+  db: pog.Connection,
+  sandbox,
+) -> #(String, String, identity.Grant, identity.Grant) {
+  let free = Context(..hub(db, Free), sandbox:)
   // A sandbox takes one turn at a time: none that other tests left may take it.
   support.drain(Context(..free, sandbox: None))
   let #(key, first) = support.open_and_claim(free, support.fresh("s"))
@@ -174,12 +215,13 @@ fn without_token(body: String) -> String {
 }
 
 pub fn the_claim_names_the_profile_and_grants_the_same_in_both_test() {
+  use db <- support.with_database
   let box = support.fresh("box")
   use sandbox <- list.each([
     None,
     Some(Sandbox("http://launcher", box, "key")),
   ])
-  let #(free, guided, free_grant, guided_grant) = claims(sandbox)
+  let #(free, guided, free_grant, guided_grant) = claims(db, sandbox)
   assert support.text_of(free, "model_profile") == "free"
   assert support.text_of(guided, "model_profile") == "guided"
   assert without_token(free)
@@ -193,8 +235,9 @@ fn tool_reads(context: Context, turn: Turn) -> Int {
 }
 
 pub fn a_tool_outside_the_grant_is_refused_in_both_profiles_test() {
+  use db <- support.with_database
   use profile <- list.each(profiles)
-  let context = hub(profile)
+  let context = hub(db, profile)
   let turn = support.claimed(context, support.fresh("s"))
   let #(name, _) = support.document(context)
   assert call(
