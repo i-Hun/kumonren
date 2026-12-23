@@ -1,4 +1,5 @@
-//// Slice: a scope that uses a skill of another proposes a change to it.
+//// Slice: whoever may use a skill of another scope proposes a change to it from
+//// a scope where they write.
 
 import gleam/bool
 import gleam/list
