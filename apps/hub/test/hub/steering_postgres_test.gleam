@@ -257,6 +257,7 @@ pub fn an_unsent_reservation_already_pins_the_input_test() {
       maximum_micro: 100,
       turn_limit_micro: ctx.turn_limit_micro,
       turn_request_limit: ctx.turn_request_limit,
+      shares: [],
     )
     == Ok(usage.Done)
   assert correct(ctx, id, "edit", "wait").0 == 202

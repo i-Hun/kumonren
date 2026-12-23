@@ -163,7 +163,7 @@ fn conversations(db: pog.Connection) -> Conversations {
 fn claimed_meter(db: pog.Connection, grant: identity.Grant) -> models.Meter {
   use tx <- models.guarded_meter(db)
   case sessions.lock_claim(tx, grant.turn_id, grant.claim_number) {
-    Ok(_) -> Ok(Nil)
+    Ok(_) -> payers(tx, grant.session_id)
     Error(sessions.ClaimLost) -> Error(models.admission_denied("claim_lost"))
     Error(sessions.TurnStopped) ->
       Error(models.admission_denied("turn_stopped"))
@@ -172,6 +172,27 @@ fn claimed_meter(db: pog.Connection, grant: identity.Grant) -> models.Meter {
     Error(sessions.TryAgain) -> Error(models.meter_unavailable)
     Error(reason) -> Error(models.meter_refused(string.inspect(reason)))
   }
+}
+
+/// The accounts that a request of this session counts for: its owner and each
+/// of their teams at this moment. A session without an owner is the local
+/// user's, as in `hub/access`.
+fn payers(tx: pog.Connection, session_id: String) {
+  let store = rights.in_transaction(tx)
+  let found = {
+    use person <- result.try(case rights.session_owner(store, session_id:) {
+      Error(rights.NotFound) -> Ok(people.local_user.id)
+      other -> other
+    })
+    use scopes <- result.map(rights.scopes(store, person:, action: rights.Use))
+    ["person/" <> person, ..list.filter(scopes, string.starts_with(_, "team/"))]
+  }
+  result.map_error(found, fn(refusal) {
+    case refusal {
+      rights.TryAgain -> models.meter_unavailable
+      _ -> models.meter_refused(string.inspect(refusal))
+    }
+  })
 }
 
 /// Writes the configured limit of the budget.

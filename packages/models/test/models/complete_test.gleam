@@ -376,6 +376,8 @@ pub fn an_unusable_saved_answer_stays_held_on_replay_test() {
 pub fn reserve_refusals_never_send_test() {
   let refusals = [
     #(ports.BudgetExhausted, handler.BudgetExhausted),
+    #(ports.PersonLimitReached, handler.PersonLimitReached),
+    #(ports.TeamLimitReached, handler.TeamLimitReached),
     #(ports.TurnLimitReached, handler.TurnLimitReached),
     #(ports.TurnRequestsExhausted, handler.TurnRequestsExhausted),
     #(ports.RequestIdReused, handler.RequestIdReused),
@@ -403,6 +405,8 @@ pub fn reserve_refusals_never_send_test() {
 pub fn mark_sent_refusals_never_send_test() {
   let refusals = [
     #(ports.BudgetExhausted, handler.BudgetExhausted),
+    #(ports.PersonLimitReached, handler.PersonLimitReached),
+    #(ports.TeamLimitReached, handler.TeamLimitReached),
     #(ports.TurnLimitReached, handler.TurnLimitReached),
     #(ports.TurnRequestsExhausted, handler.TurnRequestsExhausted),
     #(ports.RequestIdReused, handler.RequestIdReused),
@@ -486,6 +490,8 @@ pub fn failed_settlement_keeps_the_hold_test() {
     #(ports.MeterRefused(detail: "db down"), "db down"),
     #(ports.MeterUnavailable, "meter unavailable"),
     #(ports.BudgetExhausted, "budget exhausted"),
+    #(ports.PersonLimitReached, "person limit reached"),
+    #(ports.TeamLimitReached, "team limit reached"),
     #(ports.TurnLimitReached, "turn limit reached"),
     #(ports.TurnRequestsExhausted, "turn requests exhausted"),
     #(ports.RequestIdReused, "request id reused"),

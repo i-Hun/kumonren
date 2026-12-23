@@ -16,6 +16,7 @@ pub type Command {
     maximum_micro: Int,
     turn_limit_micro: Int,
     turn_request_limit: Int,
+    shares: List(String),
   )
 }
 
@@ -35,6 +36,7 @@ pub fn handle(
       maximum_micro: command.maximum_micro,
       turn_limit_micro: command.turn_limit_micro,
       turn_request_limit: command.turn_request_limit,
+      shares: command.shares,
     )
     |> result.map_error(ports.Refused),
   )

@@ -1,6 +1,7 @@
 //// What this module needs from the outside. A port is a record of functions;
 //// tests pass a fake, the application passes an adapter.
 
+import gleam/option.{type Option}
 import usage/domain
 
 pub type StoreError {
@@ -17,6 +18,7 @@ pub type StoreError {
 pub type Store {
   Store(
     set_budget: fn(String, String, Int) -> Result(Nil, StoreError),
+    set_limit: fn(String, String, Option(Int)) -> Result(Nil, StoreError),
     reserve: fn(domain.Request) -> Result(domain.Step, StoreError),
     mark_sent: fn(String) -> Result(Nil, StoreError),
     sent_age_ms: fn(String) -> Result(Int, StoreError),
