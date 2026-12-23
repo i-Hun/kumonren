@@ -11,7 +11,8 @@ import wisp
 import wisp/simulate
 
 pub fn anonymous_test() {
-  let ctx = support.hub(support.database(), option.None)
+  use database <- support.with_database
+  let ctx = support.hub(database, option.None)
   let page = router.handle(simulate.request(http.Get, "/"), ctx)
   assert page.status == 200
   assert router.handle(simulate.request(http.Get, "/session/test"), ctx).status
@@ -59,7 +60,8 @@ fn login(ctx) {
 }
 
 pub fn comparison_test() {
-  let ctx = support.hub(support.database(), option.None)
+  use database <- support.with_database
+  let ctx = support.hub(database, option.None)
   let user = login(ctx)
   let get = fn(path, cookie) {
     simulate.request(http.Get, path)

@@ -129,7 +129,8 @@ fn in_order(html: String, parts: List(String)) -> Nil {
 pub fn steps_model_and_cost_of_a_turn_test() {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
-  let ctx = support.hub(support.database(), Some(provider))
+  use database <- support.with_database
+  let ctx = support.hub(database, Some(provider))
   let user = login(ctx)
   assert string.contains(
     page(ctx, "/", user),
@@ -210,7 +211,8 @@ pub fn steps_model_and_cost_of_a_turn_test() {
 pub fn a_turn_names_the_model_that_answered_test() {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
-  let ctx = support.hub(support.database(), Some(provider))
+  use database <- support.with_database
+  let ctx = support.hub(database, Some(provider))
   let user = login(ctx)
   let session = support.fresh("s")
   let turn = support.claimed(ctx, session)
@@ -222,6 +224,7 @@ pub fn a_turn_names_the_model_that_answered_test() {
   assert !string.contains(html, "<later-model>")
   let assert Ok(_) =
     sessions.stop_turn(ctx.turns, session_id: session, turn_id: turn.id)
+  Nil
 }
 
 pub fn a_model_call_without_an_answer_is_held_test() {
@@ -229,7 +232,8 @@ pub fn a_model_call_without_an_answer_is_held_test() {
     models.provider(fn(_) {
       Error(models.Interrupted(failure: models.Lost("timeout")))
     })
-  let ctx = support.hub(support.database(), Some(lost))
+  use database <- support.with_database
+  let ctx = support.hub(database, Some(lost))
   let user = login(ctx)
   let session = support.fresh("s")
   let turn = support.claimed(ctx, session)
@@ -251,7 +255,7 @@ pub fn a_model_call_without_an_answer_is_held_test() {
 }
 
 pub fn documents_and_approval_decisions_are_steps_test() {
-  let db = support.database()
+  use db <- support.with_database
   let ctx = support.hub(db, None)
   let user = login(ctx)
   let #(name, _) = support.document(ctx)
@@ -280,10 +284,12 @@ pub fn documents_and_approval_decisions_are_steps_test() {
   ])
   let assert Ok(_) =
     sessions.stop_turn(ctx.turns, session_id: session, turn_id: turn.id)
+  Nil
 }
 
 pub fn the_stop_button_stops_the_turn_of_its_owner_test() {
-  let ctx = support.hub(support.database(), None)
+  use database <- support.with_database
+  let ctx = support.hub(database, None)
   let user = login(ctx)
   let session = support.fresh("s")
   let other = support.fresh("s")
@@ -349,7 +355,8 @@ fn company_user(ctx: Context) -> #(Context, String) {
 }
 
 pub fn another_person_does_not_stop_the_turn_test() {
-  let base = support.hub(support.database(), None)
+  use database <- support.with_database
+  let base = support.hub(database, None)
   let #(ctx, ann) = company_user(base)
   let #(_, bob) = company_user(base)
   let name = support.fresh("s")
@@ -377,7 +384,8 @@ pub fn another_person_does_not_stop_the_turn_test() {
 }
 
 pub fn the_stylesheet_is_the_hubs_own_test() {
-  let ctx = support.hub(support.database(), None)
+  use database <- support.with_database
+  let ctx = support.hub(database, None)
   let style = get(ctx, "/style.css", "")
   assert style.status == 200
   assert response.get_header(style, "content-type")
