@@ -24,6 +24,7 @@ pub type ListEntriesRow {
     state: Option(String),
     stop_requested: Bool,
     claim_key: Option(String),
+    waiting: Bool,
     failure_code: Option(String),
     answer: Option(String),
     private_draft: Option(String),
@@ -48,9 +49,10 @@ pub fn list_entries(
     use state <- decode.field(5, decode.optional(decode.string))
     use stop_requested <- decode.field(6, decode.bool)
     use claim_key <- decode.field(7, decode.optional(decode.string))
-    use failure_code <- decode.field(8, decode.optional(decode.string))
-    use answer <- decode.field(9, decode.optional(decode.string))
-    use private_draft <- decode.field(10, decode.optional(decode.string))
+    use waiting <- decode.field(8, decode.bool)
+    use failure_code <- decode.field(9, decode.optional(decode.string))
+    use answer <- decode.field(10, decode.optional(decode.string))
+    use private_draft <- decode.field(11, decode.optional(decode.string))
     decode.success(ListEntriesRow(
       sequence:,
       text:,
@@ -60,6 +62,7 @@ pub fn list_entries(
       state:,
       stop_requested:,
       claim_key:,
+      waiting:,
       failure_code:,
       answer:,
       private_draft:,
@@ -76,6 +79,7 @@ select
   t.state,
   t.stop_requested_at is not null as stop_requested,
   t.claim_key,
+  coalesce(t.waiting_until > clock_timestamp(), false) as waiting,
   t.failure_code,
   a.body as answer,
   a.private_draft

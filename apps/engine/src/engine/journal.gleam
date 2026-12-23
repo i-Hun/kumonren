@@ -3,6 +3,7 @@
 
 import agent_loop.{type Message, type PortError, type TurnEntry}
 import engine/hub_client.{type Send, type Turn}
+import engine/wire
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/json.{type Json}
@@ -101,7 +102,7 @@ fn tool_json(tool: agent_loop.TurnTool) -> Json {
     #("name", json.string(tool.name)),
     #("description", json.string(tool.description)),
     #("parameters", json.string(json.to_string(tool.parameters))),
-    #("exclusive", json.bool(tool.mode == agent_loop.exclusive)),
+    #("exclusive", json.bool(tool.mode != agent_loop.shared)),
   ])
 }
 
@@ -203,10 +204,7 @@ pub fn message_decoder() -> Decoder(Message) {
       use text <- decode.field("text", decode.string)
       // Entries written before the reasoning was kept have none.
       use reasoning <- decode.optional_field("reasoning", "", decode.string)
-      use calls <- decode.field(
-        "tool_calls",
-        decode.list(hub_client.call_decoder()),
-      )
+      use calls <- decode.field("tool_calls", decode.list(wire.call_decoder()))
       decode.success(agent_loop.assistant_message(text, reasoning, calls))
     }
     "tool_result" -> {

@@ -326,6 +326,7 @@ pub fn the_page_shows_a_stop_test() {
       session_api.Priced(
         sessions.Entry(1, "Compare", Some(sessions.Turn("t-1", state)), None),
         usage.TurnCost(0, 0),
+        None,
       ),
     ])
     |> simulate.read_body

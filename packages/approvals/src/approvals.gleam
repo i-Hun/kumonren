@@ -14,8 +14,10 @@ import approvals/domain
 import approvals/ports
 import approvals/request/handler as request_handler
 import approvals/request/postgres as request_postgres
+import approvals/send/postgres as send_postgres
 import approvals/use_once/handler as use_once_handler
 import approvals/use_once/postgres as use_once_postgres
+import gleam/option.{type Option}
 import gleam/result
 import pog
 
@@ -67,6 +69,38 @@ pub type Refusal {
 
 pub type Store =
   ports.Store
+
+/// The longest a question may stay open.
+pub const max_ttl_seconds = domain.max_ttl_seconds
+
+/// Whether a question still takes an answer or permits its action. `Lapsed` is
+/// an unused one past its deadline.
+pub type QuestionState {
+  Open
+  Approved
+  Denial
+  Used
+  Withdrawn
+  Lapsed
+}
+
+pub type Question {
+  Question(
+    request_id: String,
+    turn_id: String,
+    tool: String,
+    arguments: String,
+    action_digest: String,
+    state: QuestionState,
+    /// RFC 3339 in UTC.
+    expires_at: String,
+  )
+}
+
+/// The record of one send. Without a result nobody knows what became of it.
+pub type Send {
+  Send(result: Option(String))
+}
 
 pub fn postgres(db: pog.Connection) -> Store {
   ports.Store(
@@ -159,6 +193,109 @@ pub fn use_once(
     use_once_handler.Command(request_id:, turn_id:, tool:, arguments:),
   )
   |> result.map_error(to_refusal)
+}
+
+/// Like `decide`, in the transaction of the caller, which locks the session and
+/// the turn first. On a refusal the caller rolls back.
+pub fn decide_in(
+  tx: pog.Connection,
+  request_id: String,
+  person: String,
+  action_digest: String,
+  decision: Decision,
+) -> Result(Outcome, Refusal) {
+  let store = ports.Store(..postgres(tx), decide: decide_postgres.within(tx, _))
+  decide(store, request_id:, person:, action_digest:, decision:)
+}
+
+/// Uses the yes and writes the send record, in the transaction of the caller,
+/// which locks the session and the turn first. Only after its commit may the
+/// action be sent, once. On a refusal the caller rolls back.
+pub fn use_for_send(
+  tx: pog.Connection,
+  request_id: String,
+  turn_id: String,
+  call_id: String,
+  tool: String,
+  arguments: String,
+) -> Result(Nil, Refusal) {
+  let store =
+    ports.Store(..postgres(tx), use_once: fn(id, action) {
+      use _ <- result.try(use_once_postgres.within(tx, id, action))
+      send_postgres.insert(tx, id, call_id, turn_id)
+    })
+  use_once(store, request_id:, turn_id:, tool:, arguments:)
+}
+
+pub fn find_send(
+  db: pog.Connection,
+  turn_id: String,
+  call_id: String,
+) -> Result(Option(Send), Refusal) {
+  send_postgres.find(db, turn_id, call_id)
+  |> result.map(option.map(_, Send))
+  |> result.map_error(to_refusal)
+}
+
+pub fn store_result(
+  db: pog.Connection,
+  turn_id: String,
+  call_id: String,
+  value: String,
+) -> Result(Nil, Refusal) {
+  send_postgres.store_result(db, turn_id, call_id, value)
+  |> result.map_error(to_refusal)
+}
+
+pub fn find_question(
+  db: pog.Connection,
+  request_id: String,
+) -> Result(Option(Question), Refusal) {
+  send_postgres.question(db, request_id)
+  |> result.map(option.map(_, to_question))
+  |> result.map_error(to_refusal)
+}
+
+/// The question of this turn that waits for an answer now.
+pub fn open_question(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(Option(Question), Refusal) {
+  send_postgres.open_question(db, turn_id)
+  |> result.map(option.map(_, to_question))
+  |> result.map_error(to_refusal)
+}
+
+/// Whether an earlier send of this turn with this tool, not the one of
+/// `request_id`, has no result.
+pub fn earlier_unknown(
+  db: pog.Connection,
+  turn_id: String,
+  tool: String,
+  request_id: String,
+) -> Result(Bool, Refusal) {
+  send_postgres.earlier_unknown(db, turn_id, tool, request_id)
+  |> result.map_error(to_refusal)
+}
+
+fn to_question(found: send_postgres.Question) -> Question {
+  let state = case found.state, found.expired {
+    domain.IsOpen, False -> Open
+    domain.IsApproved, False -> Approved
+    domain.IsOpen, True | domain.IsApproved, True -> Lapsed
+    domain.IsDenied, _ -> Denial
+    domain.IsUsed, _ -> Used
+    domain.IsCancelled, _ -> Withdrawn
+  }
+  Question(
+    request_id: found.request_id,
+    turn_id: found.turn_id,
+    tool: found.tool,
+    arguments: found.arguments,
+    action_digest: found.action_digest,
+    state:,
+    expires_at: found.expires_at,
+  )
 }
 
 /// Takes a question back, also after a yes that was not used.

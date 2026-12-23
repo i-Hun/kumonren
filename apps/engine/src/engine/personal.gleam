@@ -8,6 +8,7 @@ import engine/hub_client.{type Answer, type Send, type Turn}
 import engine/launcher.{type Launcher}
 import engine/model_profile
 import engine/sandbox
+import engine/sending
 import engine/tools
 import gleam/json
 import gleam/list
@@ -45,8 +46,9 @@ pub fn assignment(
       agent_loop.system_message(prompt),
       agent_loop.user_message(turn.question),
     ],
-    tools: offered,
+    tools: list.append(offered, sending.offered(turn)),
     execute: fn(call) {
+      use <- sending.run_or(send, turn, call)
       use <- tools.run_or(send, turn, call)
       agent_loop.run_sandbox_tool(run, call)
     },

@@ -242,10 +242,19 @@ pub fn exclusive_tool(
   tools.Tool(name:, description:, parameters:, mode: tools.Exclusive)
 }
 
+/// An exclusive tool whose calls are recorded by the one who serves them.
+pub fn recorded_tool(
+  name: String,
+  description: String,
+  parameters: json.Json,
+) -> TurnTool {
+  tools.Tool(name:, description:, parameters:, mode: tools.Recorded)
+}
+
 /// Each call in its own process; `stop` kills the unfinished ones.
 pub const execute_in_processes = processes.execute
 
-pub const exclusive = tools.Exclusive
+pub const shared = tools.Shared
 
 pub const finish_reason = wire.finish_reason
 
@@ -284,21 +293,13 @@ pub fn pause_turn() -> Control {
   turn.PauseRequested
 }
 
-pub fn returned(call_id: String, content: String) -> ToolReport {
-  tools.Returned(call_id, content)
-}
+pub const returned = tools.Returned
 
-pub fn errored(call_id: String, message: String) -> ToolReport {
-  tools.Errored(call_id, message)
-}
+pub const errored = tools.Errored
 
-pub fn aborted(call_id: String) -> ToolReport {
-  tools.Aborted(call_id)
-}
+pub const aborted = tools.Aborted
 
-pub fn needs_human(call_id: String) -> ToolReport {
-  tools.NeedsHuman(call_id)
-}
+pub const needs_human = tools.NeedsHuman
 
 pub fn system_message(text: String) -> Message {
   ports.System(text)
@@ -329,9 +330,7 @@ pub fn read_message(
   }
 }
 
-pub fn said(message: Message) -> TurnEntry {
-  turn.Said(message)
-}
+pub const said = turn.Said
 
 pub fn dispatched(call_id: String) -> TurnEntry {
   turn.Dispatched(call_id)

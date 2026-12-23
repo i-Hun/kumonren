@@ -12,6 +12,7 @@ import engine/model
 import engine/personal
 import engine/renewal
 import engine/sandbox
+import engine/sending
 import gleam/bool
 import gleam/erlang/process
 import gleam/list
@@ -22,6 +23,8 @@ pub type End {
   Answered
   /// The last step is durable. Relinquish the lease outside the renewal loop.
   Handoff
+  /// A call waits for a person. No engine keeps the turn while it does.
+  Waiting
   /// The turn failed and the hub knows it.
   Failed(code: String)
   /// The hub gave the turn to another engine, or will: nothing was stored.
@@ -121,17 +124,16 @@ fn conduct(
   silence: fn() -> Result(Nil, Nil),
   work: fn(Send) -> End,
 ) -> End {
-  let end = case renewal.during(send, turn, work, fn(end) { end == Handoff }) {
+  let gives_up_claim = fn(end) { end == Handoff || end == Waiting }
+  let end = case renewal.during(send, turn, work, gives_up_claim) {
     renewal.Interrupted -> Stopped
     renewal.ClaimLost -> ClaimLost
     renewal.Finished(Handoff) ->
-      case hub_client.release(send, turn) {
-        Ok(Nil) -> Handoff
-        Error(error) -> ended_without(error, fn() { Unconfirmed })
-      }
+      put_down(Handoff, hub_client.release(send, turn))
+    renewal.Finished(Waiting) -> put_down(Waiting, sending.wait(send, turn))
     renewal.Finished(end) -> end
   }
-  // Stop may also win the race with release.
+  // Stop may also win the race with release or wait.
   case end {
     Stopped ->
       case silence() {
@@ -139,6 +141,13 @@ fn conduct(
         Error(Nil) -> Unconfirmed
       }
     other -> other
+  }
+}
+
+fn put_down(end: End, reported: Result(Nil, PortError)) -> End {
+  case reported {
+    Ok(Nil) -> end
+    Error(error) -> ended_without(error, fn() { Unconfirmed })
   }
 }
 
@@ -273,7 +282,7 @@ fn continue(
     agent_loop.TurnModelDenied(code) -> give_up(send, turn, code)
     agent_loop.TurnJournalLost(error) -> without_journal(send, turn, error)
     agent_loop.TurnPaused -> Handoff
-    agent_loop.TurnWaitingForHuman -> Unconfirmed
+    agent_loop.TurnWaitingForHuman -> Waiting
   }
 }
 

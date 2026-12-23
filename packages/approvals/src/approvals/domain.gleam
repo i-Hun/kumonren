@@ -10,7 +10,7 @@ import gleam/result
 import gleam/string
 
 /// Seven days.
-const max_ttl_seconds = 604_800
+pub const max_ttl_seconds = 604_800
 
 const id_limit = 128
 

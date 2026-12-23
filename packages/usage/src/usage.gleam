@@ -285,6 +285,17 @@ pub fn budget(
   |> result.map(public_budget)
 }
 
+/// Whether nothing is left to spend: of the budget, or of the limit of one of
+/// `shares`. A budget that does not exist has nothing left.
+pub fn exhausted(
+  db: pog.Connection,
+  account account: String,
+  period period: String,
+  shares shares: List(String),
+) -> Result(Bool, storage.Failure) {
+  read_budget_postgres.exhausted(db, account, period, shares)
+}
+
 pub fn turn_cost(
   db: pog.Connection,
   turn_id turn_id: String,

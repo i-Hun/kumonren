@@ -21,6 +21,7 @@ const claimed =
     reports: ["a", "b"],
     claim_seconds: 3,
     question: "Compare",
+    tools: [],
     sandbox: None,
   )
 

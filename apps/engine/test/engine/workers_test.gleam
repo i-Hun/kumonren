@@ -126,7 +126,7 @@ fn grant(attempt: Attempt, id: String, token: String) {
     <> id
     <> "\",\"token\":\""
     <> token
-    <> "\",\"claim_seconds\":3,\"model\":\"m\",\"question\":\"task\",\"reports\":[\"a\",\"b\"],\"sandbox\":null,\"model_profile\":\"guided\"}"
+    <> "\",\"claim_seconds\":3,\"model\":\"m\",\"question\":\"task\",\"reports\":[\"a\",\"b\"],\"tools\":[],\"sandbox\":null,\"model_profile\":\"guided\"}"
   process.send(attempt.reply, Ok(#(200, body)))
 }
 

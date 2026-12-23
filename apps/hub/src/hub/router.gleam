@@ -3,11 +3,13 @@
 import gleam/http
 import gleam/http/response
 import hub/access
+import hub/approval_api
 import hub/context.{type Context}
 import hub/engine_api
 import hub/history_api
 import hub/reply
 import hub/sandbox_operations
+import hub/send
 import hub/session_api
 import hub/sign_in
 import hub/turn_end
@@ -35,7 +37,8 @@ pub fn handle(request: Request, context: Context) -> Response {
     | ["auth", "callback"]
     | ["logout"]
     | ["ask"]
-    | ["session", _] -> ui.handle(request, context)
+    | ["session", _]
+    | ["session", _, "turns", _, "approvals", _] -> ui.handle(request, context)
     ["healthz"] -> wisp.ok()
     // Public keys are no secret: a gateway checks turn tokens with them. It
     // asks again every minute, or a new key would stay unknown for longer.
@@ -61,6 +64,16 @@ pub fn handle(request: Request, context: Context) -> Response {
       use <- wisp.require_method(request, http.Post)
       use session_id <- access.require_conversation(context, person, name)
       session_api.stop_turn(context, session_id, turn_id)
+    }
+    ["api", "v1", "sessions", name, "turns", turn_id, "approvals", id] -> {
+      use person <- sign_in.require_token(request, context)
+      use <- wisp.require_method(request, http.Post)
+      use session_id <- access.require_conversation(context, person, name)
+      approval_api.answer(
+        request,
+        context,
+        approval_api.Answer(person.id, session_id, turn_id, id),
+      )
     }
     ["internal", "v1", "sandbox-operations", path]
       if path == "admit" || path == "finish"
@@ -89,6 +102,8 @@ pub fn handle(request: Request, context: Context) -> Response {
         "edit-result" -> history_api.edit_result(request, context, turn_id)
         "renew" -> engine_api.renew(request, context, turn_id)
         "release" -> engine_api.release(request, context, turn_id)
+        "send" -> send.handle(request, context, turn_id)
+        "wait" -> send.wait(request, context, turn_id)
         "finish" -> turn_end.finish(request, context, turn_id)
         "fail" -> turn_end.fail(request, context, turn_id)
         "stopped" -> turn_end.stopped(request, context, turn_id)

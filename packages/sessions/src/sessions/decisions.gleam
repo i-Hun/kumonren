@@ -4,7 +4,7 @@
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import sessions/domain.{
-  type Refusal, type State, Done, Failed, Running, Stopped, Stopping,
+  type Refusal, type State, Done, Failed, Running, Stopped, Stopping, Waiting,
 }
 
 /// The last claim of a turn. `live` is the clock of the database compared with
@@ -240,9 +240,9 @@ pub fn decide_stop(
   case content {
     Some(turn) if turn.session_id == session_id ->
       case turn.state, is_held(turn) {
-        Running, True -> StopAsk
+        Running, True | Waiting, True -> StopAsk
         Stopping, True -> StopReplay(domain.StopAsked)
-        Running, False | Stopping, False -> StopNow
+        Running, False | Waiting, False | Stopping, False -> StopNow
         Stopped, _ -> StopReplay(domain.StoppedNow)
         Done(..), _ | Failed(..), _ -> StopRefuse(domain.TurnFinished)
       }
@@ -278,7 +278,7 @@ pub fn decide_confirm(
       case state {
         Stopping -> ConfirmWrite
         Stopped -> ConfirmReplay
-        Running -> ConfirmRefuse(domain.StopNotRequested)
+        Running | Waiting -> ConfirmRefuse(domain.StopNotRequested)
         Done(..) | Failed(..) -> ConfirmRefuse(domain.TurnFinished)
       }
   }

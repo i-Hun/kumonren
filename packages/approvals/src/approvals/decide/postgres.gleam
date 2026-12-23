@@ -14,16 +14,23 @@ pub fn decide(
   db: pog.Connection,
   answer: domain.Answer,
 ) -> Result(domain.Step, ports.StoreError) {
-  storage.transaction(db, on_failure: shared.store_error, run: fn(tx) {
-    use stored <- result.try(shared.lock(tx, domain.answered_request_id(answer)))
-    use step <- result.try(
-      domain.decide(stored, answer) |> result.map_error(ports.Refused),
-    )
-    case step {
-      domain.AlreadyDone -> Ok(domain.AlreadyDone)
-      domain.Apply -> write(tx, stored, answer)
-    }
-  })
+  use tx <- storage.transaction(db, on_failure: shared.store_error)
+  within(tx, answer)
+}
+
+/// In the transaction of the caller.
+pub fn within(
+  tx: pog.Connection,
+  answer: domain.Answer,
+) -> Result(domain.Step, ports.StoreError) {
+  use stored <- result.try(shared.lock(tx, domain.answered_request_id(answer)))
+  use step <- result.try(
+    domain.decide(stored, answer) |> result.map_error(ports.Refused),
+  )
+  case step {
+    domain.AlreadyDone -> Ok(domain.AlreadyDone)
+    domain.Apply -> write(tx, stored, answer)
+  }
 }
 
 fn write(
