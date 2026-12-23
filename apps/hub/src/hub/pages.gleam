@@ -123,7 +123,12 @@ pub fn question(
   }
   page(
     "Ask a question",
-    [form(visit.form_key, id, key, "Ask"), link, sign_out(visit)],
+    [
+      form(visit.form_key, id, key, "Ask"),
+      link,
+      h.p([], [h.a([a.href("/teams")], [h.text("Teams")])]),
+      sign_out(visit),
+    ],
     200,
   )
 }
