@@ -1,0 +1,28 @@
+//// Slice: may this person do this in this scope?
+
+import gleam/result
+import rights/domain
+import rights/ports
+
+pub type Command {
+  Command(person: String, action: domain.Action, scope: String)
+}
+
+pub fn handle(
+  store: ports.Store,
+  command: Command,
+) -> Result(Nil, ports.StoreError) {
+  let Command(person:, action:, scope:) = command
+  use scope <- result.try(checked(person, scope))
+  use held <- result.try(store.held(person))
+  domain.allows(person, held, scope, action) |> result.map_error(ports.Refused)
+}
+
+fn checked(
+  person: String,
+  scope: String,
+) -> Result(domain.Scope, ports.StoreError) {
+  domain.check_person(person, "person")
+  |> result.try(fn(_) { domain.scope_from_text(scope) })
+  |> result.map_error(ports.Refused)
+}

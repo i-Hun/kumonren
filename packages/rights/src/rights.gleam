@@ -1,0 +1,247 @@
+//// Public entry of the rights module. Other packages import only this file.
+////
+//// Who may do what, and where. A person is the id that sign-in gave them; the
+//// caller has checked that they are signed in and active, this module knows no
+//// names and no sessions. A scope is `personal/<person>`, `team/<name>` or
+//// `company`, the same text that the registry and the skills keep as owner.
+////
+//// | | own scope | lead | member | everyone in `company` |
+//// |---|---|---|---|---|
+//// | `Use` | yes | yes | yes | yes |
+//// | `Write` | yes | yes | yes | no |
+//// | `Publish` | yes | yes | no | no |
+////
+//// Everything that is not in the table is refused. The lead of `company` is an
+//// administrator: they create teams and may change the roles in every team, but
+//// that gives them no look into a team.
+////
+//// Nothing is cached: every call reads the database, so a role that was taken
+//// away is gone for the next call. A step that already began is not undone.
+////
+//// The types are repeated in `rights/domain`, because the slices need them and
+//// cannot import this file.
+
+import gleam/list
+import gleam/option.{type Option}
+import gleam/result
+import gleam/time/timestamp.{type Timestamp}
+import pog
+import rights/adapters
+import rights/change_role/handler as change_role_handler
+import rights/check_right/handler as check_right_handler
+import rights/create_team/handler as create_team_handler
+import rights/domain
+import rights/first_administrator/handler as first_administrator_handler
+import rights/list_roles/handler as list_roles_handler
+import rights/list_scopes/handler as list_scopes_handler
+import rights/ports
+
+pub type Role {
+  Member
+  Lead
+}
+
+pub type Action {
+  /// Find and read what is published, and work with it.
+  Use
+  /// Also see drafts and history, save a draft, send it to review and propose
+  /// a change to a record of another scope.
+  Write
+  /// Also publish or reject, move a label, share with another scope and decide
+  /// on a proposal.
+  Publish
+}
+
+/// One change of the role of `member`. `None` took the role away.
+pub type RoleChange {
+  RoleChange(
+    member: String,
+    number: Int,
+    role: Option(Role),
+    changed_by: String,
+    changed_at: Timestamp,
+  )
+}
+
+/// A change that was written now, or was already written.
+pub type Outcome {
+  Done
+  Repeated
+}
+
+pub type Refusal {
+  /// A value refused before it reached a table. The field is named.
+  Invalid(field: String)
+  /// There is no such scope, or the person does not belong to it. Never tell
+  /// them which of the two.
+  NotFound
+  /// The person belongs to the scope, but their role does not allow the step.
+  Denied
+  TeamExists
+  /// Somebody changed the role after the caller saw it.
+  RoleChanged
+  /// Nobody could appoint the next one.
+  LastAdministrator
+  AdministratorExists
+  /// Unknown or not stored: no permission. The same call may be sent again.
+  TryAgain
+  Failed(detail: String)
+}
+
+pub type Store =
+  ports.Store
+
+pub fn postgres(db: pog.Connection) -> Store {
+  adapters.postgres(db)
+}
+
+/// Only `Ok(Nil)` permits the step.
+pub fn check(
+  store: Store,
+  person person: String,
+  action action: Action,
+  scope scope: String,
+) -> Result(Nil, Refusal) {
+  check_right_handler.handle(
+    store,
+    check_right_handler.Command(person:, action: to_action(action), scope:),
+  )
+  |> result.map_error(refusal)
+}
+
+/// Every scope in which the person may do this: what the registry and the
+/// skills take as `scopes`. The own scope comes first, then the company, then
+/// the teams by name.
+pub fn scopes(
+  store: Store,
+  person person: String,
+  action action: Action,
+) -> Result(List(String), Refusal) {
+  list_scopes_handler.handle(
+    store,
+    list_scopes_handler.Command(person:, action: to_action(action)),
+  )
+  |> result.map(list.map(_, domain.scope_to_text))
+  |> result.map_error(refusal)
+}
+
+/// An administrator creates `team/<team>`. It starts empty, also for them.
+pub fn create_team(
+  store: Store,
+  team team: String,
+  person person: String,
+) -> Result(Outcome, Refusal) {
+  create_team_handler.handle(store, create_team_handler.Command(team:, person:))
+  |> result.map(outcome)
+  |> result.map_error(refusal)
+}
+
+/// Gives `member` a role in a team or in `company`, changes it, or takes it
+/// away with `None`. The lead of the scope may do this, and in a team also an
+/// administrator. `seen` is the number of the last change of this member that
+/// the person saw, 0 when there was none.
+///
+/// The caller checks that `member` is a person of this installation.
+pub fn change_role(
+  store: Store,
+  scope scope: String,
+  member member: String,
+  role role: Option(Role),
+  seen seen: Int,
+  person person: String,
+) -> Result(Outcome, Refusal) {
+  change_role_handler.handle(
+    store,
+    change_role_handler.Command(
+      scope:,
+      member:,
+      role: option.map(role, to_role),
+      seen:,
+      person:,
+    ),
+  )
+  |> result.map(outcome)
+  |> result.map_error(refusal)
+}
+
+/// Every change of the roles in a scope, by member and number, for the same
+/// people who may change them.
+pub fn list_roles(
+  store: Store,
+  scope scope: String,
+  person person: String,
+) -> Result(List(RoleChange), Refusal) {
+  list_roles_handler.handle(store, list_roles_handler.Command(scope:, person:))
+  |> result.map(
+    list.map(_, fn(change) {
+      RoleChange(
+        member: change.member,
+        number: change.number,
+        role: option.map(change.role, role),
+        changed_by: change.changed_by,
+        changed_at: change.changed_at,
+      )
+    }),
+  )
+  |> result.map_error(refusal)
+}
+
+/// Makes the person an administrator when there is none. This checks no right:
+/// only the installation itself may call it, never a request of a person.
+pub fn first_administrator(
+  store: Store,
+  person person: String,
+) -> Result(Outcome, Refusal) {
+  first_administrator_handler.handle(store, person)
+  |> result.map(outcome)
+  |> result.map_error(refusal)
+}
+
+fn to_action(action: Action) -> domain.Action {
+  case action {
+    Use -> domain.Use
+    Write -> domain.Write
+    Publish -> domain.Publish
+  }
+}
+
+fn to_role(role: Role) -> domain.Role {
+  case role {
+    Member -> domain.Member
+    Lead -> domain.Lead
+  }
+}
+
+fn role(role: domain.Role) -> Role {
+  case role {
+    domain.Member -> Member
+    domain.Lead -> Lead
+  }
+}
+
+fn outcome(outcome: domain.Outcome) -> Outcome {
+  case outcome {
+    domain.Done -> Done
+    domain.Repeated -> Repeated
+  }
+}
+
+fn refusal(error: ports.StoreError) -> Refusal {
+  case error {
+    ports.Refused(refusal) -> refused(refusal)
+    ports.StoreUnavailable -> TryAgain
+    ports.StoreDefect(detail:) -> Failed(detail:)
+  }
+}
+
+fn refused(refusal: domain.Refusal) -> Refusal {
+  case refusal {
+    domain.Invalid(field:) -> Invalid(field:)
+    domain.NotFound -> NotFound
+    domain.Denied -> Denied
+    domain.TeamExists -> TeamExists
+    domain.RoleChanged -> RoleChanged
+    domain.LastAdministrator -> LastAdministrator
+    domain.AdministratorExists -> AdministratorExists
+  }
+}

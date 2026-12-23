@@ -1,0 +1,23 @@
+//// Slice: an administrator creates a team. It is empty until somebody gets a
+//// role in it.
+
+import gleam/result
+import rights/domain
+import rights/ports
+
+pub type Command {
+  Command(team: String, person: String)
+}
+
+pub fn handle(
+  store: ports.Store,
+  command: Command,
+) -> Result(domain.Outcome, ports.StoreError) {
+  use team <- result.try(checked(command) |> result.map_error(ports.Refused))
+  store.create_team(team, command.person)
+}
+
+fn checked(command: Command) -> Result(domain.Scope, domain.Refusal) {
+  use _ <- result.try(domain.check_person(command.person, "person"))
+  domain.team(command.team)
+}

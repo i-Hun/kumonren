@@ -21,7 +21,8 @@ packages/usage/      budgets, reservations and the charge journal
 packages/models/     one paid model request: reserve, send, save its answer, settle
 packages/approvals/  one yes of a person permits one action
 packages/registry/   versions and labels of skills, MCP servers and agent profiles
-packages/skill_hub/  the check of a skill, its use by other scopes and the changes they propose
+packages/skill_hub/  the check of skills, their sharing and proposed changes
+packages/rights/     roles of people and their conversations
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
 deploy/helm/         the chart for Kubernetes
