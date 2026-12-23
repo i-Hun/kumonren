@@ -48,7 +48,7 @@ pub type State {
   Changing
   /// Its disk is there, nothing runs.
   Stopped
-  /// It died. A stop and a start bring it back with its disk.
+  /// It died. A stop and a start bring it back, with its disk if that is there.
   Broken
 }
 

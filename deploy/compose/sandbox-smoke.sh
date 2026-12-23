@@ -20,8 +20,6 @@ holders() {
   docker ps --all --filter "volume=$(disk "$1")" --format '{{.Label "openshell.ai/sandbox-name"}}' | sort -u
 }
 crash() {
-  echo "DIAGNOSTIC, the old crash would kill the first of these, wanted $1:"
-  docker ps --format '{{.Names}}' | grep -- "$1" | grep -v supervisor
   docker kill "$(container "$1")" >/dev/null
   expect "it is dead" false "$(docker inspect --format '{{.State.Running}}' "$(container "$1")")"
   sleep 3
