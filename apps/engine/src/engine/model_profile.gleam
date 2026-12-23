@@ -4,7 +4,7 @@
 import gleam/dynamic/decode.{type Decoder}
 
 pub type ModelProfile {
-  /// Strong models: a short prompt and few tools.
+  /// Strong models: few tools; the model manages its context itself.
   Free
   /// Weaker or local models: more tools and earlier summaries.
   Guided
