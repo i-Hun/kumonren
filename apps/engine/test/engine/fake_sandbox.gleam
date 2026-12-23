@@ -19,6 +19,7 @@ pub type Fake {
     launcher: Launcher,
     /// How many commands run now.
     hanging: fn() -> Int,
+    pid: process.Pid,
   )
 }
 
@@ -43,11 +44,12 @@ pub fn start(
   answer answer: fn(String) -> Answer,
 ) -> Fake {
   let ready = process.new_subject()
-  process.spawn_unlinked(fn() {
-    let inbox = process.new_subject()
-    process.send(ready, inbox)
-    loop(inbox, seen, answer, Sandbox(state, []))
-  })
+  let pid =
+    process.spawn_unlinked(fn() {
+      let inbox = process.new_subject()
+      process.send(ready, inbox)
+      loop(inbox, seen, answer, Sandbox(state, []))
+    })
   let assert Ok(inbox) = process.receive(ready, within: 1000)
   Fake(
     launcher: Launcher(
@@ -57,6 +59,7 @@ pub fn start(
       state: fn() { Ok(process.call(inbox, 1000, Look)) },
     ),
     hanging: fn() { process.call(inbox, 1000, Count) },
+    pid:,
   )
 }
 

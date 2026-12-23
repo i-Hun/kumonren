@@ -12,7 +12,7 @@ pub type Reply =
   Result(#(Int, String), Nil)
 
 pub type Hub {
-  Hub(send: hub_client.Send, calls: fn() -> List(Call))
+  Hub(send: hub_client.Send, calls: fn() -> List(Call), pid: process.Pid)
 }
 
 /// Run with the default steering policy and no delay between model retries.
@@ -38,15 +38,17 @@ type Message {
 /// its key comes. Every action has keys of its own.
 pub fn start(serve: fn(String, Call) -> Reply) -> Hub {
   let ready = process.new_subject()
-  process.spawn_unlinked(fn() {
-    let inbox = process.new_subject()
-    process.send(ready, inbox)
-    loop(inbox, serve, State([], [], dict.new()))
-  })
+  let pid =
+    process.spawn_unlinked(fn() {
+      let inbox = process.new_subject()
+      process.send(ready, inbox)
+      loop(inbox, serve, State([], [], dict.new()))
+    })
   let assert Ok(inbox) = process.receive(ready, within: 1000)
   Hub(
     send: fn(call) { process.call(inbox, 60_000, Asked(call, _)) },
     calls: fn() { process.call(inbox, 5000, Read) },
+    pid:,
   )
 }
 

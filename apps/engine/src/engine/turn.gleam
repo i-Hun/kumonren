@@ -68,9 +68,9 @@ pub fn run_with(
   let nothing_runs = fn() { Ok(Nil) }
   case turn.reports, turn.sandbox {
     [report_a, report_b], _ -> {
-      use <- conduct(send, turn, nothing_runs)
+      use tool_send <- conduct(send, turn, nothing_runs)
       let task = agent_loop.task(report_a:, report_b:)
-      let assignment = comparison.assignment(send, turn, task)
+      let assignment = comparison.assignment(tool_send, turn, task)
       work(send, turn, assignment, model_pause_ms, finish_batches)
     }
     [], Some(sandbox) -> {
@@ -79,13 +79,13 @@ pub fn run_with(
       // one counts as open.
       let door = commands.start(open: 1)
       let end = {
-        use <- conduct(send, turn, fn() {
+        use tool_send <- conduct(send, turn, fn() {
           sandbox.silence(launcher, door, stop_limit_ms)
         })
         work(
           send,
           turn,
-          personal.assignment(send, turn, launcher, door),
+          personal.assignment(tool_send, turn, launcher, door),
           model_pause_ms,
           finish_batches,
         )
@@ -94,7 +94,7 @@ pub fn run_with(
       end
     }
     _, _ -> {
-      use <- conduct(send, turn, nothing_runs)
+      use _ <- conduct(send, turn, nothing_runs)
       give_up(send, turn, "no_reports")
     }
   }
@@ -106,7 +106,7 @@ fn conduct(
   send: Send,
   turn: Turn,
   silence: fn() -> Result(Nil, Nil),
-  work: fn() -> End,
+  work: fn(Send) -> End,
 ) -> End {
   case renewal.during(send, turn, work) {
     // Outside the work, so that a renewal cannot interrupt the report.
@@ -249,6 +249,7 @@ fn continue(
     // Before the model request or its summary. There is nothing to fail.
     agent_loop.TurnModelDenied("turn_stopped") | agent_loop.TurnStopped ->
       Stopped
+    agent_loop.TurnModelDenied("claim_lost") -> ClaimLost
     agent_loop.TurnModelDenied(code) -> give_up(send, turn, code)
     agent_loop.TurnJournalLost(error) -> without_journal(send, turn, error)
     // The turn stays open in the hub. No port of ours asks for these ends yet.

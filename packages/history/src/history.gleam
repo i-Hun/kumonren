@@ -1,7 +1,6 @@
 //// The history holds every message in full and never changes.
 //// The model works with a copy computed from it.
 
-import storage
 import gleam/list
 import gleam/option.{type Option, None}
 import gleam/result
@@ -18,6 +17,7 @@ import history/record_event/postgres as record_postgres
 import history/show_text/handler as show_text
 import history/show_text/postgres as show_postgres
 import pog
+import storage
 
 pub type HistoryStore =
   ports.HistoryStore

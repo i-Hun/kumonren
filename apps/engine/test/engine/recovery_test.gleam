@@ -3,6 +3,8 @@
 
 import engine/fake_hub.{type Hub}
 import engine/hub_client.{type Call}
+import engine/personal_script
+import engine/renewal
 import engine/turn
 import gleam/dynamic/decode
 import gleam/erlang/process
@@ -223,6 +225,108 @@ pub fn a_lost_claim_ends_the_work_at_the_next_record_test() {
       _ -> 0
     }
   assert of(hub.calls(), "fail") == []
+}
+
+const claim_lost = Ok(#(409, "{\"error\":\"claim_lost\"}"))
+
+/// Record the full trace, including attempts to journal a refused tool call.
+fn tool_turn(
+  turn: hub_client.Turn,
+  name: String,
+  arguments: String,
+  action: String,
+  reply: fake_hub.Reply,
+) -> #(turn.End, List(String)) {
+  let tool =
+    json.object([
+      #("id", json.string("call")),
+      #("name", json.string(name)),
+      #("arguments", json.string(arguments)),
+    ])
+  let hub =
+    fake_hub.start(fn(route, call) {
+      case route, call.key {
+        "model-calls", "model-1" -> output("", [tool])
+        "model-calls", _ -> output("done", [])
+        _, _ if route == action -> reply
+        _, _ -> Ok(#(200, "{}"))
+      }
+    })
+  let workers = process.new_subject()
+  let send = fn(call) {
+    case fake_hub.action(call) == action {
+      True -> process.send(workers, process.self())
+      False -> Nil
+    }
+    hub.send(call)
+  }
+  let end = fake_hub.run(send, turn)
+  let calls = hub.calls()
+  renewal.stop(hub.pid)
+  // The loop's watcher also ends a worker blocked on the lost claim.
+  let assert Ok(worker) = process.receive(workers, within: 0)
+  let down =
+    process.new_selector()
+    |> process.select_specific_monitor(process.monitor(worker), fn(_) { Nil })
+    |> process.selector_receive(within: 1000)
+  assert down == Ok(Nil)
+  let trace =
+    list.map(calls, fn(call) {
+      case fake_hub.action(call) {
+        "events" | "model-calls" -> call.key
+        route -> route
+      }
+    })
+  #(end, trace)
+}
+
+const before_tool = [
+  "history", "journal-0", "context", "model-1", "journal-2", "journal-3",
+]
+
+pub fn a_lost_claim_reading_a_report_ends_at_the_read_test() {
+  let #(end, trace) =
+    tool_turn(
+      claimed,
+      "atlas.read",
+      "{\"report\":\"a\"}",
+      "tool-calls",
+      claim_lost,
+    )
+  assert trace == list.append(before_tool, ["tool-calls"])
+  assert end == turn.ClaimLost
+}
+
+pub fn a_lost_claim_on_a_result_tool_ends_both_kinds_of_turn_test() {
+  use turn <- list.each([personal_script.claimed, claimed])
+  use #(name, arguments, action) <- list.each([
+    #("list_results", "{}", "list-results"),
+    #("read_result", "{\"result\":1}", "read-result"),
+    #("edit_result", "{\"result\":1,\"action\":\"remove\"}", "edit-result"),
+  ])
+  let #(end, trace) = tool_turn(turn, name, arguments, action, claim_lost)
+  assert trace == list.append(before_tool, [action])
+  assert end == turn.ClaimLost
+}
+
+pub fn other_tool_refusals_still_reach_the_model_test() {
+  use reply <- list.each([
+    Ok(#(409, "{\"error\":\"unknown_result\"}")),
+    Ok(#(404, "{\"error\":\"claim_lost\"}")),
+  ])
+  let #(end, trace) =
+    tool_turn(
+      personal_script.claimed,
+      "list_results",
+      "{}",
+      "list-results",
+      reply,
+    )
+  assert trace
+    == list.append(before_tool, [
+      "list-results", "journal-4", "context", "model-2", "journal-5", "finish",
+    ])
+  assert end == turn.Answered
 }
 
 /// The reply was lost, so the steps may be stored: the turn is left to the next
