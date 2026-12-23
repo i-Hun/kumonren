@@ -1,6 +1,8 @@
 //// The lease of a claim on a real PostgreSQL. A lease runs out here as it does
 //// in life: it lasts one second and the test waits.
 
+import audit
+import gleam/dict
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{None, Some}
@@ -185,6 +187,46 @@ pub fn renew_refusals_test() {
   assert renew(turns, turn_id, 2, minute) == Error(sessions.ClaimLost)
   assert complete(turns, turn_id, 1) == Ok(sessions.Completed)
   assert renew(turns, turn_id, 1, minute) == Error(sessions.TurnFinished)
+}
+
+fn await_blocked_claim(tx: pog.Connection, attempts: Int) {
+  let assert Ok(waiting) = lock_holder.waiting_on_us(tx)
+  case waiting.rows {
+    [] if attempts > 0 -> {
+      process.sleep(10)
+      await_blocked_claim(tx, attempts - 1)
+    }
+    _ -> {
+      assert waiting.count == 1
+    }
+  }
+}
+
+pub fn a_retry_before_commit_recovers_the_original_lease_test() {
+  use turns, messages, db <- support.with_turns
+  let session = support.fresh("session")
+  let turn = waiting_turn(turns, messages, session)
+  let key = support.fresh("worker")
+  let request = fn() { sessions.claim_turn(turns, key, minute, None) }
+  let first = process.new_subject()
+  let during = {
+    use tx <- storage.transaction(db, fn(_) { Nil })
+    // Hold the audit counter: the first claim reserves the only turn, then
+    // waits to record turn.claimed. A proxy times out before it commits.
+    let assert Ok(Nil) = audit.record(tx, audit.Event(turn, "step", dict.new()))
+    process.spawn(fn() { process.send(first, request()) })
+    await_blocked_claim(tx, 200)
+    let retry = request()
+    assert sessions.claim_turn(turns, support.fresh("other"), minute, None)
+      == Ok(sessions.NothingToClaim)
+    Ok(retry)
+  }
+  let lease = Ok(sessions.Claimed(turn, session, "the question", 1))
+  assert process.receive(first, within: 2000) == Ok(lease)
+  assert during == Ok(Error(sessions.TryAgain))
+  assert request() == lease
+  assert support.kinds(support.events(db, turn))
+    == ["turn.opened", "step", "turn.claimed"]
 }
 
 pub fn a_live_turn_is_not_given_away_test() {

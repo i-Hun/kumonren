@@ -225,3 +225,38 @@ for update of s skip locked;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `try_lock_claim_key` query
+/// defined in `./src/sessions/claim_turn/sql/try_lock_claim_key.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type TryLockClaimKeyRow {
+  TryLockClaimKeyRow(acquired: Bool)
+}
+
+/// A retry must not skip its own uncommitted lease. Read the key in a fresh
+/// statement after acquiring this lock; a hash collision only costs a retry.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn try_lock_claim_key(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(TryLockClaimKeyRow), pog.QueryError) {
+  let decoder = {
+    use acquired <- decode.field(0, decode.bool)
+    decode.success(TryLockClaimKeyRow(acquired:))
+  }
+
+  "-- A retry must not skip its own uncommitted lease. Read the key in a fresh
+-- statement after acquiring this lock; a hash collision only costs a retry.
+select pg_try_advisory_xact_lock(hashtextextended($1::text, 0)) as acquired;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

@@ -121,6 +121,9 @@ fn completion(action: Action, outcome: Result(a, Refusal)) -> Completion {
     | Command, Error(sandbox.InvalidCommand)
     | Command, Error(sandbox.NotRunning)
     | Command, Ok(_)
+    | // NotReady ends a polling attempt, not a driver call with a lost reply.
+      Start,
+      Error(sandbox.NotReady)
     | Start, Ok(_)
     -> Finished
     Stop, Ok(_) | Command, Error(_) -> WaitForSilence

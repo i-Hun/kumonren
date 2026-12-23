@@ -56,7 +56,7 @@ fn hub(events: Subject(Event), admit: Int, finish: Int) -> String {
             #("operation_id", id),
             #("sandbox", "a-1"),
             #("action", action),
-            #("turn_id", "turn-a"),
+            #("turn_id", "turn-" <> proof),
             #("token", proof),
           ])
         process.send(events, Admit(id, action, proof))
@@ -105,7 +105,7 @@ fn scoped(method: Method, path: String, proof: String) -> wisp.Request {
   let key = identity.sandbox_key(secret: token, name: "a-1")
   simulate.request(method, "/v1/sandboxes/a-1" <> path)
   |> simulate.header("authorization", "Bearer " <> key)
-  |> simulate.header("x-kumoren-turn-id", "turn-a")
+  |> simulate.header("x-kumoren-turn-id", "turn-" <> proof)
   |> simulate.header("x-kumoren-turn-token", proof)
 }
 
@@ -179,6 +179,30 @@ pub fn a_lost_finish_is_not_success_or_a_reason_to_repeat_the_command_test() {
   assert take(events) == Driver("command")
   assert take(events) == Finish(id)
   assert process.receive(events, within: 0) == Error(Nil)
+}
+
+pub fn a_slow_start_then_success_leaves_no_hold_for_the_next_session_test() {
+  let events = process.new_subject()
+  let ready = context(events, 204, 204)
+  let changing = Context(..ready, start: fn(_) { Error(sandbox.NotReady) })
+  let retry = router.handle(scoped(Put, "", "current"), changing)
+  assert retry.status == 503
+  assert simulate.read_body(retry) == "{\"error\":\"not_ready\"}"
+  assert call(ready, Put, "") == 204
+
+  // A successful retry only finishes its own ID. Both must be settled
+  // before the hub can grant the sandbox to another session.
+  let assert Admit(first, "start", "current") = take(events)
+  assert take(events) == Finish(first)
+  let assert Admit(second, "start", "current") = take(events)
+  assert second != first
+  assert take(events) == Driver("start")
+  assert take(events) == Finish(second)
+
+  assert router.handle(scoped(Put, "", "next"), ready).status == 204
+  let assert Admit(next, "start", "next") = take(events)
+  assert take(events) == Driver("start")
+  assert take(events) == Finish(next)
 }
 
 pub fn an_uncertain_start_or_stop_stays_held_even_after_another_state_read_test() {

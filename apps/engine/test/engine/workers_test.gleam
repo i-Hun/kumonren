@@ -41,7 +41,10 @@ pub fn only_an_unknown_claim_keeps_its_key_test() {
   process.send(first.reply, Error(Nil))
   let retry = next(claims)
   assert retry.key == first.key
-  process.send(retry.reply, Ok(#(204, "")))
+  process.send(retry.reply, Ok(#(503, "{\"error\":\"try_again\"}")))
+  let busy = next(claims)
+  assert busy.key == first.key
+  process.send(busy.reply, Ok(#(204, "")))
   let empty = next(claims)
   assert empty.key != first.key
   process.send(empty.reply, Ok(#(409, "{\"error\":\"turn_finished\"}")))
