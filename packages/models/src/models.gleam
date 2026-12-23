@@ -258,8 +258,9 @@ pub fn timer() -> Timer {
 
 /// A provider behind an OpenAI-compatible URL, the only one in production
 /// (ADR-0042). Its output is `{"content":"…","reasoning":"…",
-/// "tool_calls":[{"id":"…","name":"…","arguments":"…"}]}`. A dot in a
-/// tool name travels as `_`.
+/// "tool_calls":[{"id":"…","name":"…","arguments":"…"}],"cut":false}`. `cut`
+/// is true when the output limit ended the reply; an answer saved before has no
+/// such field. A dot in a tool name travels as `_`.
 pub fn openai_provider(
   url url: String,
   key key: String,

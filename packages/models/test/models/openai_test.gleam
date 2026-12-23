@@ -123,7 +123,7 @@ pub fn the_answer_carries_the_actual_model_and_tokens_test() {
   assert answer.input_tokens == 5
   assert answer.output_tokens == 7
   assert answer.output
-    == "{\"content\":\"\",\"reasoning\":\"\",\"tool_calls\":[{\"id\":\"c1\",\"name\":\"atlas.read\",\"arguments\":\"{}\"}]}"
+    == "{\"content\":\"\",\"reasoning\":\"\",\"tool_calls\":[{\"id\":\"c1\",\"name\":\"atlas.read\",\"arguments\":\"{}\"}],\"cut\":false}"
   let assert Ok(sent) = process.receive(seen, within: 0)
   assert sent.path == "/v1/chat/completions"
   assert sent.authorization == "Bearer secret-key"
@@ -150,6 +150,20 @@ pub fn the_reasoning_of_a_reply_is_kept_test() {
     answer.output,
     "{\"content\":\"\",\"reasoning\":\"" <> kept <> "\",\"tool_calls\":[{",
   )
+}
+
+pub fn a_reply_cut_by_the_output_limit_is_marked_test() {
+  use #(field, cut) <- list.each([
+    #("\"finish_reason\":\"length\",", "true"),
+    #("\"finish_reason\":\"stop\",", "false"),
+    #("\"finish_reason\":null,", "false"),
+    #("", "false"),
+  ])
+  let body =
+    string.replace(reply, "{\"message\"", "{" <> field <> "\"message\"")
+  let port = serve(process.new_subject(), 200, [], body, 0)
+  let assert Ok(answer) = call(local(port), 5000)
+  assert string.ends_with(answer.output, "],\"cut\":" <> cut <> "}")
 }
 
 /// An assistant message as the provider gets it.
@@ -347,6 +361,9 @@ fn in_background(ask: fn() -> answer) -> Subject(answer) {
   answers
 }
 
+const usage_and_done =
+  "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":7}}\n\ndata: [DONE]\n\n"
+
 pub fn a_watched_reply_is_shown_while_it_is_written_test() {
   let #(seen, shown) = #(process.new_subject(), process.new_subject())
   let #(port, replies) = serve_stream(seen)
@@ -360,18 +377,13 @@ pub fn a_watched_reply_is_shown_while_it_is_written_test() {
   assert next_shown(steps, shown) == "Привет"
   assert process.receive(answers, within: 0) == Error(Nil)
   process.send(steps, Send(said(" 😀")))
-  process.send(
-    steps,
-    Send(<<
-      "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":7}}\n\ndata: [DONE]\n\n":utf8,
-    >>),
-  )
+  process.send(steps, Send(<<usage_and_done:utf8>>))
   process.send(steps, End)
   assert process.receive(answers, within: 2000)
     == Ok(
       Ok(domain.Answer(
         model: "model-a",
-        output: "{\"content\":\"Привет 😀\",\"reasoning\":\"\",\"tool_calls\":[]}",
+        output: "{\"content\":\"Привет 😀\",\"reasoning\":\"\",\"tool_calls\":[],\"cut\":false}",
         input_tokens: 5,
         output_tokens: 7,
       )),
@@ -383,6 +395,33 @@ pub fn a_watched_reply_is_shown_while_it_is_written_test() {
     sent.body,
     "\"stream_options\":{\"include_usage\":true}",
   )
+}
+
+pub fn a_stream_keeps_the_output_limit_through_usage_and_done_test() {
+  use #(reason, cut) <- list.each([
+    #("\"length\"", "true"),
+    #("\"stop\"", "false"),
+    #("null", "false"),
+  ])
+  let #(port, replies) = serve_stream(process.new_subject())
+  let shown = process.new_subject()
+  let answers = in_background(fn() { watched(local(port), 5000, shown) })
+  let assert Ok(steps) = process.receive(replies, within: 5000)
+  process.send(steps, Send(said("half")))
+  let finish =
+    "data: {\"choices\":[{\"delta\":{},\"finish_reason\":"
+    <> reason
+    <> "}]}\n\n"
+  process.send(steps, Send(<<finish:utf8>>))
+  process.send(steps, Send(<<usage_and_done:utf8>>))
+  process.send(steps, End)
+  let assert Ok(Ok(answer)) = process.receive(answers, within: 2000)
+  assert answer.output
+    == "{\"content\":\"half\",\"reasoning\":\"\",\"tool_calls\":[],\"cut\":"
+    <> cut
+    <> "}"
+  assert #(answer.input_tokens, answer.output_tokens) == #(5, 7)
+  assert received(shown) == ["half"]
 }
 
 pub fn an_unwatched_request_asks_for_no_stream_test() {
@@ -454,7 +493,7 @@ pub fn a_whole_reply_is_shown_as_one_part_test() {
   let assert Ok(answer) = watched(local(port), 5000, shown)
   assert answer.model == model
   assert answer.output
-    == "{\"content\":\"hi\",\"reasoning\":\"\",\"tool_calls\":[]}"
+    == "{\"content\":\"hi\",\"reasoning\":\"\",\"tool_calls\":[],\"cut\":false}"
   assert received(shown) == texts
 }
 

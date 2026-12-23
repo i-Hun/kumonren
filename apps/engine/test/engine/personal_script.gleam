@@ -88,13 +88,17 @@ pub fn asks(
     list.map(arguments, fn(argument) { #(argument.0, json.string(argument.1)) })
     |> json.object
     |> json.to_string
-  output("", [
-    json.object([
-      #("id", json.string("call")),
-      #("name", json.string(name)),
-      #("arguments", json.string(arguments)),
-    ]),
-  ])
+  output(
+    "",
+    [
+      json.object([
+        #("id", json.string("call")),
+        #("name", json.string(name)),
+        #("arguments", json.string(arguments)),
+      ]),
+    ],
+    cut: False,
+  )
 }
 
 pub fn bash(command: String) -> fake_hub.Reply {
@@ -102,14 +106,24 @@ pub fn bash(command: String) -> fake_hub.Reply {
 }
 
 pub fn says(text: String) -> fake_hub.Reply {
-  output(text, [])
+  output(text, [], cut: False)
 }
 
-fn output(content: String, calls: List(json.Json)) -> fake_hub.Reply {
+/// A text that the output limit cut.
+pub fn says_half(text: String) -> fake_hub.Reply {
+  output(text, [], cut: True)
+}
+
+fn output(
+  content: String,
+  calls: List(json.Json),
+  cut cut: Bool,
+) -> fake_hub.Reply {
   let text =
     json.object([
       #("content", json.string(content)),
       #("tool_calls", json.preprocessed_array(calls)),
+      #("cut", json.bool(cut)),
     ])
     |> json.to_string
   Ok(#(200, json.to_string(json.object([#("output", json.string(text))]))))
