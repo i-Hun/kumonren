@@ -166,6 +166,7 @@ fn complete_input(
     input: input,
     turn_limit_micro: turn_limit_micro,
     turn_request_limit: turn_request_limit,
+    show: None,
     go_on: fn() { True },
   )
 }

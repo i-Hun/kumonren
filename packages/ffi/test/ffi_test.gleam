@@ -1,4 +1,5 @@
 import ffi
+import gleam/erlang/process
 import gleeunit
 
 pub fn main() -> Nil {
@@ -19,4 +20,21 @@ pub fn no_server_is_a_typed_failure_test() {
       with: fn(_, _) { Nil },
     )
   let assert Error(ffi.Unreachable(_)) = answer
+}
+
+pub fn a_stream_without_a_server_is_a_typed_failure_test() {
+  let answer =
+    ffi.http_post_stream(
+      url: "http://127.0.0.1:1/",
+      headers: [],
+      content_type: "application/json",
+      body: <<>>,
+      timeout_ms: 2000,
+      from: Nil,
+      with: fn(_, _, _) { Nil },
+    )
+  assert answer == Error(ffi.HttpUnreachable)
+  // The client wrote nothing to the mailbox of the caller.
+  let mailbox = process.new_selector() |> process.select_other(fn(_) { Nil })
+  assert process.selector_receive(mailbox, 50) == Error(Nil)
 }

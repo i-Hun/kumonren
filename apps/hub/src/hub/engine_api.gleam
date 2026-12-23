@@ -7,10 +7,11 @@
 import gleam/bool
 import gleam/dynamic/decode
 import gleam/json
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/context.{type Context} as hub
 import hub/reply
+import hub/reply_text
 import hub/turn_access.{
   require_claim, require_key, require_running, require_turn, still_holds,
 }
@@ -93,7 +94,8 @@ fn grant(
 }
 
 /// One paid model request. `input` is the JSON text of `messages` and `tools`,
-/// `output` the one of `content`, `reasoning` and `tool_calls`.
+/// `output` the one of `content`, `reasoning` and `tool_calls`. With `show_text` the text goes
+/// to the events of the turn while the model writes it, if its agent allows it.
 pub fn model_call(
   request: Request,
   context: Context,
@@ -106,18 +108,27 @@ pub fn model_call(
   let decoder = {
     use model <- decode.field("model", decode.string)
     use input <- decode.field("input", decode.string)
-    decode.success(#(model, input))
+    use show_text <- decode.optional_field("show_text", False, decode.bool)
+    decode.success(#(model, input, show_text))
   }
   case decode.run(body, decoder) {
     Error(_) -> reply.problem("invalid_body", 422)
-    Ok(#(model, input)) -> {
+    Ok(#(model, input, show_text)) -> {
       use <- bool.lazy_guard(!identity.allows_model(grant, model), fn() {
         reply.problem("model_not_allowed", 403)
       })
       case context.provider {
         None -> reply.problem("provider_not_configured", 503)
-        Some(provider) ->
-          send(context, provider, grant, turn_id <> "/" <> key, input)
+        Some(provider) -> {
+          let show = case show_text && reply_text.may_show(grant) {
+            True ->
+              Some(fn(request_id, text) {
+                reply_text.show(context, grant, request_id, text)
+              })
+            False -> None
+          }
+          send(context, provider, grant, turn_id <> "/" <> key, input, show)
+        }
       }
     }
   }
@@ -129,6 +140,7 @@ fn send(
   grant: identity.Grant,
   request_id: String,
   input: String,
+  show: Option(fn(String, String) -> Result(Nil, Nil)),
 ) -> Response {
   let completion =
     models.complete(
@@ -146,6 +158,7 @@ fn send(
       input:,
       turn_limit_micro: context.turn_limit_micro,
       turn_request_limit: context.turn_request_limit,
+      show:,
       go_on: fn() { still_holds(context, grant) },
     )
   case completion {

@@ -130,7 +130,7 @@ fn serve(
     NoContent ->
       response.new(204) |> response.set_body(mist.Bytes(bytes_tree.new()))
     Fail(status:, code:) -> fail(status, code)
-    Stream -> stream.open(request, context.journal, turn_id, after)
+    Stream -> stream.open(request, context, turn_id, after)
   }
 }
 

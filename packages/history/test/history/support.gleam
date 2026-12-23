@@ -22,6 +22,7 @@ pub fn holding(events: List(Recorded)) -> HistoryStore {
         |> option.from_result,
       )
     },
+    text_parts: fn(_, _, _) { Ok([]) },
   )
 }
 
@@ -30,6 +31,7 @@ pub fn failing(error: ports.StoreError) -> HistoryStore {
     record: fn(_) { Error(error) },
     read: fn(_) { Error(error) },
     find: fn(_, _) { Error(error) },
+    text_parts: fn(_, _, _) { Error(error) },
   )
 }
 

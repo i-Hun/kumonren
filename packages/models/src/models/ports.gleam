@@ -12,6 +12,10 @@ pub type Request {
     route: String,
     input: String,
     max_output_tokens: Int,
+    /// Gets the text of the answer in parts while the model writes it, all of it
+    /// before `send` returns. After an `Error` it is not called again; the
+    /// answer is not affected. `None` asks for the answer as a whole.
+    show: Option(fn(String) -> Result(Nil, Nil)),
   )
 }
 

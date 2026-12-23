@@ -24,6 +24,9 @@ pub type Command {
     input: String,
     turn_limit_micro: Int,
     turn_request_limit: Int,
+    /// Gets the request id of an attempt and the next part of its text. The
+    /// parts of two attempts never belong to one text. A replay shows nothing.
+    show: Option(fn(String, String) -> Result(Nil, Nil)),
   )
 }
 
@@ -199,6 +202,9 @@ fn attempt(
       route: domain.name(allowed_route),
       input: command.input,
       max_output_tokens: domain.max_output_tokens(allowed_route),
+      show: option.map(command.show, fn(show) {
+        fn(text) { show(request_id, text) }
+      }),
     ))
   {
     Ok(answer) -> {

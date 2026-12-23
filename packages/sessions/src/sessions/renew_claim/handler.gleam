@@ -27,7 +27,7 @@ pub fn handle(store: TurnStore, command: Command) -> Result(Nil, Refusal) {
   store.renew(request) |> result.map_error(store_refusal)
 }
 
-fn store_refusal(error: StoreError) -> Refusal {
+pub fn store_refusal(error: StoreError) -> Refusal {
   case error {
     ports.StoreUnavailable -> TryAgain
     ports.StoreDefect(detail:) -> StoreDefect(detail)

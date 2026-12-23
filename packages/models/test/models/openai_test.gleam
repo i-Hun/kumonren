@@ -7,6 +7,7 @@ import gleam/erlang/process.{type Subject}
 import gleam/http/request.{type Request}
 import gleam/http/response
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import mist
 import models
@@ -70,13 +71,27 @@ fn call(
   url: String,
   timeout_ms: Int,
 ) -> Result(domain.Answer, ports.Interrupted) {
-  call_with(url, timeout_ms, input)
+  ask(url, timeout_ms, input, None)
 }
 
-fn call_with(
+/// A call whose text a person watches. Every shown text goes to the subject.
+fn watched(
+  url: String,
+  timeout_ms: Int,
+  shown: Subject(String),
+) -> Result(domain.Answer, ports.Interrupted) {
+  let show = fn(text) {
+    process.send(shown, text)
+    Ok(Nil)
+  }
+  ask(url, timeout_ms, input, Some(show))
+}
+
+fn ask(
   url: String,
   timeout_ms: Int,
   input: String,
+  show: Option(fn(String) -> Result(Nil, Nil)),
 ) -> Result(domain.Answer, ports.Interrupted) {
   let assert Ok(provider) =
     models.openai_provider(url:, key: "secret-key", timeout_ms:)
@@ -85,6 +100,7 @@ fn call_with(
     route: "model-a",
     input:,
     max_output_tokens: 100,
+    show:,
   ))
 }
 
@@ -142,7 +158,7 @@ fn sent_message(fields: String) -> String {
   let port = serve(seen, 200, [], reply, 0)
   let input =
     "{\"messages\":[{\"role\":\"assistant\",\"content\":\"\"" <> fields <> "}]}"
-  let assert Ok(_) = call_with(local(port), 5000, input)
+  let assert Ok(_) = ask(local(port), 5000, input, None)
   let assert Ok(sent) = process.receive(seen, within: 0)
   sent.body
 }
@@ -261,4 +277,214 @@ pub fn an_untrusted_certificate_is_refused_test() {
   assert call(url, 5000)
     == Error(ports.Interrupted(failure: domain.Unusable("tls")))
   assert count(seen, 100) == 0
+}
+
+type Step {
+  Send(BitArray)
+  End
+  BreakOff
+}
+
+/// Serves a chunked reply. Every piece waits until the test asks for it, so the
+/// test decides where TCP cuts the reply and what was shown before the next one.
+fn serve_stream(seen: Subject(Seen)) -> #(Int, Subject(Subject(Step))) {
+  let port = process.new_subject()
+  let replies = process.new_subject()
+  let assert Ok(_) =
+    mist.new(fn(received: Request(mist.Connection)) {
+      let assert Ok(read) = mist.read_body(received, 100_000)
+      let assert Ok(text) = bit_array.to_string(read.body)
+      process.send(seen, Seen(read.path, "", text))
+      mist.chunked(
+        received,
+        response.new(200)
+          |> response.set_header("content-type", "text/event-stream"),
+        fn(steps) { process.send(replies, steps) },
+        fn(_, step, connection) {
+          case step {
+            End -> mist.chunk_stop()
+            BreakOff -> mist.chunk_stop_abnormal("broken off")
+            Send(piece) -> {
+              let assert Ok(Nil) = mist.send_chunk(connection, piece)
+              mist.chunk_continue(Nil)
+            }
+          }
+        },
+      )
+    })
+    |> mist.port(0)
+    |> mist.bind("127.0.0.1")
+    |> mist.after_start(fn(number, _, _) { process.send(port, number) })
+    |> mist.start
+  let assert Ok(number) = process.receive(port, within: 5000)
+  #(number, replies)
+}
+
+fn said(content: String) -> BitArray {
+  let line =
+    "data: {\"model\":\"model-a\",\"choices\":[{\"delta\":{\"content\":\""
+    <> content
+    <> "\"}}]}\n\n"
+  <<line:utf8>>
+}
+
+/// The next shown text. The client keeps a chunk that came together with the
+/// headers until more bytes come, so a comment follows it.
+fn next_shown(steps: Subject(Step), shown: Subject(String)) -> String {
+  case process.receive(shown, within: 100) {
+    Ok(text) -> text
+    Error(Nil) -> {
+      process.send(steps, Send(<<": keep-alive\n\n":utf8>>))
+      next_shown(steps, shown)
+    }
+  }
+}
+
+/// Asks in another process, so that the test can feed the reply meanwhile.
+fn in_background(ask: fn() -> answer) -> Subject(answer) {
+  let answers = process.new_subject()
+  process.spawn(fn() { process.send(answers, ask()) })
+  answers
+}
+
+pub fn a_watched_reply_is_shown_while_it_is_written_test() {
+  let #(seen, shown) = #(process.new_subject(), process.new_subject())
+  let #(port, replies) = serve_stream(seen)
+  let answers = in_background(fn() { watched(local(port), 5000, shown) })
+  let assert Ok(steps) = process.receive(replies, within: 5000)
+  // The first letter of the text is cut in two.
+  let assert <<head:bytes-size(56), tail:bytes>> = said("Привет")
+  process.send(steps, Send(head))
+  assert process.receive(shown, within: 100) == Error(Nil)
+  process.send(steps, Send(tail))
+  assert next_shown(steps, shown) == "Привет"
+  assert process.receive(answers, within: 0) == Error(Nil)
+  process.send(steps, Send(said(" 😀")))
+  process.send(
+    steps,
+    Send(<<
+      "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":7}}\n\ndata: [DONE]\n\n":utf8,
+    >>),
+  )
+  process.send(steps, End)
+  assert process.receive(answers, within: 2000)
+    == Ok(
+      Ok(domain.Answer(
+        model: "model-a",
+        output: "{\"content\":\"Привет 😀\",\"reasoning\":\"\",\"tool_calls\":[]}",
+        input_tokens: 5,
+        output_tokens: 7,
+      )),
+    )
+  assert process.receive(shown, within: 0) == Ok(" 😀")
+  let assert Ok(sent) = process.receive(seen, within: 0)
+  assert string.contains(sent.body, "\"stream\":true")
+  assert string.contains(
+    sent.body,
+    "\"stream_options\":{\"include_usage\":true}",
+  )
+}
+
+pub fn an_unwatched_request_asks_for_no_stream_test() {
+  let seen = process.new_subject()
+  let port = serve(seen, 200, [], reply, 0)
+  let assert Ok(_) = call(local(port), 5000)
+  let assert Ok(sent) = process.receive(seen, within: 0)
+  assert !string.contains(sent.body, "stream")
+}
+
+/// The connection may close cleanly in the middle, or break.
+pub fn a_reply_that_broke_off_is_lost_and_not_repeated_test() {
+  use #(last, code) <- list.each([
+    #(End, "invalid_reply"),
+    #(BreakOff, "connection"),
+  ])
+  let #(seen, shown) = #(process.new_subject(), process.new_subject())
+  let #(port, replies) = serve_stream(seen)
+  let answers = in_background(fn() { watched(local(port), 5000, shown) })
+  let assert Ok(steps) = process.receive(replies, within: 5000)
+  process.send(steps, Send(said("a")))
+  assert next_shown(steps, shown) == "a"
+  process.send(steps, Send(said("b")))
+  process.send(steps, last)
+  assert process.receive(answers, within: 2000)
+    == Ok(Error(ports.Interrupted(domain.Lost(code))))
+  assert process.receive(shown, within: 0) == Error(Nil)
+  assert count(seen, 100) == 1
+}
+
+pub fn a_stream_that_stops_times_out_test() {
+  let #(port, _) = serve_stream(process.new_subject())
+  assert watched(local(port), 300, process.new_subject())
+    == Error(ports.Interrupted(domain.Lost("timeout")))
+}
+
+pub fn a_text_that_cannot_be_shown_does_not_cost_the_answer_test() {
+  let #(port, replies) = serve_stream(process.new_subject())
+  let shown = process.new_subject()
+  let show = fn(text) {
+    process.send(shown, text)
+    Error(Nil)
+  }
+  let answers =
+    in_background(fn() { ask(local(port), 5000, input, Some(show)) })
+  let assert Ok(steps) = process.receive(replies, within: 5000)
+  process.send(steps, Send(said("a")))
+  assert next_shown(steps, shown) == "a"
+  process.sleep(600)
+  process.send(steps, Send(said("b")))
+  process.send(steps, Send(said("c")))
+  process.send(steps, Send(<<"data: [DONE]\n\n":utf8>>))
+  process.send(steps, End)
+  let assert Ok(Ok(answer)) = process.receive(answers, within: 2000)
+  assert string.contains(answer.output, "\"abc\"")
+  assert process.receive(shown, within: 0) == Error(Nil)
+}
+
+/// A gateway may answer with one JSON although a stream was asked for.
+pub fn a_whole_reply_is_shown_as_one_part_test() {
+  use #(model, texts) <- list.each([#("model-a", ["hi"]), #("model-b", [])])
+  let body =
+    "{\"model\":\""
+    <> model
+    <> "\",\"choices\":[{\"message\":{\"content\":\"hi\"}}]}"
+  let shown = process.new_subject()
+  let json = [#("content-type", "application/json")]
+  let port = serve(process.new_subject(), 200, json, body, 0)
+  let assert Ok(answer) = watched(local(port), 5000, shown)
+  assert answer.model == model
+  assert answer.output
+    == "{\"content\":\"hi\",\"reasoning\":\"\",\"tool_calls\":[]}"
+  assert received(shown) == texts
+}
+
+fn received(shown: Subject(String)) -> List(String) {
+  case process.receive(shown, within: 0) {
+    Ok(text) -> [text, ..received(shown)]
+    Error(Nil) -> []
+  }
+}
+
+pub fn a_whole_reply_keeps_its_rules_when_watched_test() {
+  let answer = fn(body) {
+    let port = serve(process.new_subject(), 200, [], body, 0)
+    watched(local(port), 5000, process.new_subject())
+  }
+  assert answer("") == Error(ports.Interrupted(domain.Lost("invalid_reply")))
+  assert answer("not json")
+    == Error(ports.Interrupted(domain.Lost("invalid_reply")))
+  assert answer(string.repeat("1", 1_000_001))
+    == Error(ports.Interrupted(domain.Lost("reply_too_large")))
+}
+
+pub fn a_refused_stream_is_read_as_any_refusal_test() {
+  let #(seen, shown) = #(process.new_subject(), process.new_subject())
+  let port = serve(seen, 429, [#("Retry-After", "2")], "secret", 0)
+  let wait = domain.AskedMs(2000)
+  assert watched(local(port), 5000, shown)
+    == Error(ports.Interrupted(domain.Refused(status: 429, wait:)))
+  assert received(shown) == []
+  assert count(seen, 100) == 1
+  assert watched("http://127.0.0.1:1/v1", 5000, shown)
+    == Error(ports.Interrupted(domain.NotConnected))
 }

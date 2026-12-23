@@ -1,26 +1,33 @@
 //// The server-sent event stream of one turn. A reader holds only its position:
 //// every page comes from the journal, never from memory, so a restart of the
 //// hub loses nothing and a slow or gone client holds no database connection.
+//// The text of a reply is not in the journal: it is read from the history for
+//// the parts that a page names.
 
 import audit
-import gleam/dict
+import gleam/dict.{type Dict}
 import gleam/erlang/process.{type Subject}
 import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
 import gleam/int
 import gleam/json
 import gleam/list
+import gleam/option
 import gleam/otp/actor
+import gleam/result
 import gleam/string
 import gleam/string_tree
 import gleam/time/calendar
 import gleam/time/timestamp
+import history
+import hub/context.{type Context}
+import hub/reply_text
 import mist
 import wisp
 
 /// How long a reader waits before it asks the journal for new events, and how
 /// soon a dropped client is asked to reconnect.
-pub const poll_milliseconds = 1000
+pub const poll_milliseconds = 500
 
 pub const reconnect_milliseconds = 2000
 
@@ -32,6 +39,10 @@ type State {
   State(subject: Subject(Message), after: Int)
 }
 
+/// Texts of the parts of a page by their number.
+pub type Texts =
+  Dict(Int, String)
+
 type Sending {
   Sent
   Gone
@@ -41,7 +52,7 @@ type Sending {
 /// come out page by page; the final event closes the stream.
 pub fn open(
   request: Request(mist.Connection),
-  journal: audit.Journal,
+  context: Context,
   turn_id: String,
   after: Int,
 ) -> Response(mist.ResponseData) {
@@ -52,29 +63,26 @@ pub fn open(
       process.send(subject, Tick)
       State(subject, after)
     },
-    loop_with(journal, turn_id),
+    loop_with(context, turn_id),
   )
 }
 
 fn loop_with(
-  journal: audit.Journal,
+  context: Context,
   turn_id: String,
 ) -> fn(State, Message, mist.SSEConnection) -> actor.Next(State, Message) {
   fn(state: State, _message: Message, conn: mist.SSEConnection) {
-    case audit.events_after(journal, turn_id:, after: state.after) {
-      Ok(audit.Page(events:, next:)) ->
-        case send_all(conn, events) {
-          Gone -> actor.stop()
-          Sent -> {
-            let reached = case list.last(events) {
-              Ok(recorded) -> recorded.sequence
-              Error(Nil) -> state.after
-            }
-            case next {
-              audit.ReadOn(_) -> next_tick(state, reached, 0)
-              audit.Wait(_) -> next_tick(state, reached, poll_milliseconds)
-              audit.Ended -> actor.stop()
-            }
+    case audit.events_after(context.journal, turn_id:, after: state.after) {
+      Ok(page) ->
+        case texts(context.history, turn_id, page.events) {
+          Ok(texts) -> send_page(state, conn, page, texts)
+          // Nothing of the page was sent, so the next try starts where this one
+          // did.
+          Error(history.TryAgain) ->
+            next_tick(state, state.after, poll_milliseconds)
+          Error(refusal) -> {
+            wisp.log_error("turn_events: " <> string.inspect(refusal))
+            actor.stop()
           }
         }
       Error(audit.TryAgain) -> next_tick(state, state.after, poll_milliseconds)
@@ -94,6 +102,56 @@ fn loop_with(
   }
 }
 
+fn send_page(
+  state: State,
+  conn: mist.SSEConnection,
+  page: audit.Page,
+  texts: Texts,
+) -> actor.Next(State, Message) {
+  let audit.Page(events:, next:) = page
+  case send_all(conn, events, texts) {
+    Gone -> actor.stop()
+    Sent -> {
+      let reached = case list.last(events) {
+        Ok(recorded) -> recorded.sequence
+        Error(Nil) -> state.after
+      }
+      case next {
+        audit.ReadOn(_) -> next_tick(state, reached, 0)
+        audit.Wait(_) -> next_tick(state, reached, poll_milliseconds)
+        audit.Ended -> actor.stop()
+      }
+    }
+  }
+}
+
+/// One query for all parts of the page. Their numbers grow with the events.
+fn texts(
+  store: history.HistoryStore,
+  turn_id: String,
+  events: List(audit.Recorded),
+) -> Result(Texts, history.Refusal) {
+  let numbers = list.filter_map(events, part_number)
+  case numbers {
+    [] -> Ok(dict.new())
+    [first, ..rest] -> {
+      let from = list.fold(rest, first, int.min)
+      let to = list.fold(rest, first, int.max)
+      use parts <- result.map(history.text_parts(store, turn_id:, from:, to:))
+      list.map(parts, fn(part) { #(part.number, part.text) })
+      |> dict.from_list
+    }
+  }
+}
+
+fn part_number(recorded: audit.Recorded) -> Result(Int, Nil) {
+  let audit.Event(kind:, facts:, ..) = recorded.event
+  case kind == reply_text.kind, dict.get(facts, reply_text.part_fact) {
+    True, Ok(audit.Number(number)) -> Ok(number)
+    _, _ -> Error(Nil)
+  }
+}
+
 fn next_tick(
   state: State,
   after: Int,
@@ -103,31 +161,43 @@ fn next_tick(
   actor.continue(State(state.subject, after))
 }
 
-fn send_all(conn: mist.SSEConnection, events: List(audit.Recorded)) -> Sending {
+fn send_all(
+  conn: mist.SSEConnection,
+  events: List(audit.Recorded),
+  texts: Texts,
+) -> Sending {
   case events {
     [] -> Sent
     [recorded, ..rest] ->
-      case mist.send_event(conn, frame(recorded)) {
-        Ok(_) -> send_all(conn, rest)
+      case mist.send_event(conn, frame(recorded, texts)) {
+        Ok(_) -> send_all(conn, rest, texts)
         Error(_) -> Gone
       }
   }
 }
 
 /// One event as SSE: its number for `Last-Event-ID`, the event as JSON.
-pub fn frame(recorded: audit.Recorded) -> mist.SSEEvent {
-  mist.event(string_tree.from_string(payload(recorded)))
+pub fn frame(recorded: audit.Recorded, texts: Texts) -> mist.SSEEvent {
+  mist.event(string_tree.from_string(payload(recorded, texts)))
   |> mist.event_id(int.to_string(recorded.sequence))
   |> mist.event_retry(reconnect_milliseconds)
 }
 
-/// The data of one event: the number, its kind, its facts and the time.
-pub fn payload(recorded: audit.Recorded) -> String {
+/// The data of one event: the number, its kind, its facts and the time. A part
+/// of a reply also has its `text`, null when the text was deleted.
+pub fn payload(recorded: audit.Recorded, texts: Texts) -> String {
   let audit.Recorded(
     sequence:,
     event: audit.Event(turn_id:, kind:, facts:),
     created_at:,
   ) = recorded
+  let text = case kind == reply_text.kind {
+    False -> []
+    True -> {
+      let text = part_number(recorded) |> result.try(dict.get(texts, _))
+      [#("text", json.nullable(option.from_result(text), json.string))]
+    }
+  }
   json.object([
     #("sequence", json.int(sequence)),
     #("turn_id", json.string(turn_id)),
@@ -137,11 +207,12 @@ pub fn payload(recorded: audit.Recorded) -> String {
       "created_at",
       json.string(timestamp.to_rfc3339(created_at, calendar.utc_offset)),
     ),
+    ..text
   ])
   |> json.to_string
 }
 
-fn facts_json(facts: dict.Dict(String, audit.Fact)) -> json.Json {
+fn facts_json(facts: Dict(String, audit.Fact)) -> json.Json {
   facts
   |> dict.to_list
   |> list.sort(fn(left, right) { string.compare(left.0, right.0) })
