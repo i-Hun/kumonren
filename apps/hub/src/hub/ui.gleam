@@ -12,6 +12,7 @@ import hub/pages
 import hub/reply
 import hub/session_api
 import hub/sign_in
+import hub/teams_ui
 import people.{type Person}
 import wisp.{type Request, type Response}
 
@@ -64,6 +65,7 @@ fn route(request: Request, ctx: Context) -> Response {
         _, _ -> wisp.bad_request("Missing decision or action")
       }
     }
+    ["teams", ..path] -> teams_ui.handle(request, ctx, path)
     _ -> sign_in.handle(request, ctx)
   }
 }
