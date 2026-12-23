@@ -64,7 +64,7 @@ pub fn replay_delivers_corrections_only_at_their_recorded_boundary_test() {
 pub fn replay_resumes_between_corrections_or_stops_before_asking_test() {
   let #(journal, replies) = examples.fixture(examples.Success)
   let assert [opening, reply, marks, results, final] = journal
-  let assert [first, _] = replies
+  let assert [first, last] = replies
   let edit = fn(text) {
     history.Batch(marks.replay, [history.Said(history.User(text))])
   }
@@ -83,6 +83,22 @@ pub fn replay_resumes_between_corrections_or_stops_before_asking_test() {
   let after_answer = list.append(journal, [a, b])
   assert replay.check("test", after_answer, replies, sessions.Stopped)
     == Ok(run.Interrupted(10))
+  let limit =
+    string.replace(opening.replay, "request_limit\":3", "request_limit\":2")
+  let limited = history.Batch(..opening, replay: limit)
+  let at_limit = [limited, ..list.drop(after_answer, 1)]
+  assert replay.check("test", at_limit, replies, sessions.Stopped)
+    == Ok(run.Interrupted(10))
+  let assert Error(_) = replay.check("test", at_limit, replies, examples.done)
+  let third =
+    history.Batch(
+      ..final,
+      replay: string.replace(final.replay, "number\":2", "number\":3"),
+    )
+  let extra = [first, last, replay.Reply(..last, key: "test/model-3")]
+  let over = list.append(at_limit, [third])
+  assert replay.check("test", over, extra, sessions.Stopped)
+    == Error("step 10: expected model request; actual end")
   let assert Error(_) = replay.check("test", prefix, [first], examples.done)
   let assert Error(_) = replay.check("test", prefix, replies, sessions.Stopped)
   let wrong_limit =

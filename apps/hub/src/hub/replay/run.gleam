@@ -46,17 +46,14 @@ pub fn difference(step: Int, expected: String, actual: String) -> String {
   <> actual
 }
 
-fn expected(cursor: Cursor) -> String {
-  case cursor.remaining {
+fn wrong(cursor: Cursor, actual: String) -> String {
+  let expected = case cursor.remaining {
     [Ask(..), ..] -> "model request"
     [Execute(..), ..] -> "dispatch"
     [Save(..), ..] -> "journal write"
     [] -> "end"
   }
-}
-
-fn wrong(cursor: Cursor, actual: String) -> String {
-  difference(cursor.step, expected(cursor), actual)
+  difference(cursor.step, expected, actual)
 }
 
 /// Keep the first error even if the loop tries to record after a bad dispatch.
@@ -74,14 +71,6 @@ fn consume(
       Error(agent_loop.denied("diverged"))
     }
   }
-}
-
-fn ask(
-  tape: Tape,
-  config: agent_loop.TurnConfig,
-  request: agent_loop.ModelRequest,
-) -> Result(agent_loop.Completion, agent_loop.PortError) {
-  consume(tape, next_request(_, config, request)) |> result.flatten
 }
 
 fn next_request(
@@ -117,12 +106,8 @@ fn next_request(
         }
       }
     }
-    // The engine can die after acknowledging corrections but before asking.
-    // Leave the next write (or Stop) for a fresh poll, without consuming it.
-    [Save(..), ..] | [] if cursor.corrected -> {
-      let resume = Error(agent_loop.denied("resume"))
-      Ok(#(Cursor(..cursor, corrected: False), resume))
-    }
+    [Save(..), ..] | [] if cursor.corrected ->
+      Ok(#(cursor, Error(agent_loop.denied("resume"))))
     _ -> Error(wrong(cursor, "model request"))
   }
 }
@@ -266,31 +251,41 @@ fn execute(tape: Tape, calls: List(ToolCall), stopping: Bool) {
 }
 
 fn control(tape: Tape, stopping: Bool) {
-  case stopping {
-    False -> agent_loop.continue_turn()
-    True -> {
-      let action = {
-        use cursor <- consume(tape)
-        case cursor.remaining {
-          [] -> Ok(#(Cursor(..cursor, stopped: True), agent_loop.stop_turn()))
-          _ -> Ok(#(cursor, agent_loop.continue_turn()))
-        }
-      }
-      case action {
-        Ok(value) -> value
-        Error(_) -> agent_loop.stop_turn()
-      }
+  use <- bool.lazy_guard(!stopping, agent_loop.continue_turn)
+  let action = {
+    use cursor <- consume(tape)
+    case cursor.remaining {
+      [] -> Ok(#(Cursor(..cursor, stopped: True), agent_loop.stop_turn()))
+      _ -> Ok(#(cursor, agent_loop.continue_turn()))
     }
+  }
+  case action {
+    Ok(value) -> value
+    Error(_) -> agent_loop.stop_turn()
   }
 }
 
-fn replay(ports, config, entries) {
+fn replay(tape: Tape, ports, config, entries, stopping) {
   let actual = agent_loop.run_turn(ports, config, entries)
-  case actual.end {
-    agent_loop.TurnModelDenied("resume") ->
-      replay(ports, config, actual.entries)
-    _ -> actual
+  use cursor <- result.try(process.receive_forever(tape))
+  // The limit can end the run before the model port sees the request.
+  // Reset the flag on restart: only a new correction write can set it again.
+  let resume = case actual.end {
+    agent_loop.TurnModelDenied("resume")
+      | agent_loop.TurnRequestLimitReached
+      if cursor.corrected
+    ->
+      case cursor.remaining {
+        [] -> stopping
+        [Save([_, ..] as saved, _), ..] ->
+          list.all(saved, fn(entry) { kind(entry) == "user" })
+        _ -> False
+      }
+    _ -> False
   }
+  use <- bool.guard(!resume, Ok(#(actual, cursor)))
+  process.send(tape, Ok(Cursor(..cursor, corrected: False)))
+  replay(tape, ports, config, actual.entries, stopping)
 }
 
 pub fn verify(
@@ -308,7 +303,9 @@ pub fn verify(
   process.send(tape, Ok(cursor))
   let ports =
     agent_loop.turn_ports(
-      complete: ask(tape, config, _),
+      complete: fn(request) {
+        consume(tape, next_request(_, config, request)) |> result.flatten
+      },
       record: fn(position, entries, corrections) {
         case corrections {
           [] -> record(tape, position, entries, False)
@@ -326,8 +323,8 @@ pub fn verify(
       steering: fn() { steering(tape) },
       finish_batches: False,
     )
-  let actual = replay(ports, config, initial)
-  use cursor <- result.try(process.receive_forever(tape))
+  let outcome = replay(tape, ports, config, initial, stopping)
+  use #(actual, cursor) <- result.try(outcome)
   use <- bool.guard(cursor.remaining != [], Error(wrong(cursor, "end")))
   let saved =
     list.flat_map(steps, fn(step) {
