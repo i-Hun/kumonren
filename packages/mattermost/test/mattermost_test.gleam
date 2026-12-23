@@ -1,0 +1,38 @@
+import gleam/list
+import gleam/string
+import gleeunit
+import mattermost
+
+pub fn main() -> Nil {
+  gleeunit.main()
+}
+
+pub fn commands_are_two_words_and_all_else_is_a_message_test() {
+  assert mattermost.command("LINK AbC1") == mattermost.Link("AbC1")
+  assert mattermost.command("  approve send:ab  ")
+    == mattermost.Approve("send:ab")
+  assert mattermost.command("Deny send:ab") == mattermost.Deny("send:ab")
+  assert mattermost.command("approve the new budget") == mattermost.Message
+  assert mattermost.command("link") == mattermost.Message
+}
+
+pub fn only_the_other_half_of_a_channel_with_the_bot_is_a_partner_test() {
+  assert mattermost.partner("bot__ann", bot: "bot") == Ok("ann")
+  assert mattermost.partner("ann__bot", bot: "bot") == Ok("ann")
+  assert mattermost.partner("ann__bob", bot: "bot") == Error(Nil)
+  assert mattermost.partner("bot__bot", bot: "bot") == Error(Nil)
+  assert mattermost.partner("town-square", bot: "bot") == Error(Nil)
+}
+
+pub fn a_long_message_is_cut_with_a_note_test() {
+  let short = string.repeat("a", 16_000)
+  assert mattermost.limit(short) == short
+  let cut = mattermost.limit(short <> "b")
+  assert list.length(string.to_utf_codepoints(cut)) == 16_000
+  assert string.ends_with(cut, "(truncated)")
+}
+
+pub fn a_code_block_cannot_be_closed_from_inside_test() {
+  assert mattermost.code_block("a") == "```\na\n```"
+  assert mattermost.code_block("````x") == "`````\n````x\n`````"
+}

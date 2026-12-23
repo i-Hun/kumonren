@@ -111,11 +111,21 @@ fn form(csrf: String, id: String, key: String, action: String) -> Element(Nil) {
   ])
 }
 
-pub fn question(visit: Visit, id: String, key: String) -> Response {
+pub fn question(
+  visit: Visit,
+  id: String,
+  key: String,
+  mattermost: Bool,
+) -> Response {
+  let link = case mattermost {
+    True -> h.p([], [h.a([a.href("/mattermost")], [h.text("Mattermost")])])
+    False -> element.none()
+  }
   page(
     "Ask a question",
     [
       form(visit.form_key, id, key, "Ask"),
+      link,
       h.p([], [h.a([a.href("/teams")], [h.text("Teams")])]),
       sign_out(visit),
     ],

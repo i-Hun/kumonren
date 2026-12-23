@@ -1,0 +1,46 @@
+//// What the module needs from outside: a store of codes, links and posts.
+
+import gleam/option.{type Option}
+
+pub type Failure {
+  /// Not executed, or the outcome is unknown.
+  Unavailable
+  Defect(detail: String)
+}
+
+/// A post that became a message of a session, and the card shown for it last.
+pub type Message {
+  Message(
+    post_id: String,
+    channel_id: String,
+    user_id: String,
+    person_id: String,
+    session_id: String,
+    sequence: Int,
+    approval_id: Option(String),
+    action_digest: Option(String),
+  )
+}
+
+pub type Store {
+  Store(
+    /// Person, digest of the code and its life in seconds.
+    add_code: fn(String, String, Int) -> Result(Nil, Failure),
+    /// Digest of a code and account; the person that is linked now.
+    link: fn(String, String) -> Result(Option(String), Failure),
+    person_of: fn(String) -> Result(Option(String), Failure),
+    unlink: fn(String) -> Result(Nil, Failure),
+    is_handled: fn(String) -> Result(Bool, Failure),
+    /// Post, channel and account.
+    handled: fn(String, String, String) -> Result(Nil, Failure),
+    accepted: fn(Message) -> Result(Nil, Failure),
+    pending: fn() -> Result(List(Message), Failure),
+    /// Account, channel and the beginning of an approval id.
+    cards: fn(String, String, String) -> Result(List(Message), Failure),
+    done: fn(String) -> Result(Nil, Failure),
+    /// Post, approval id and action digest.
+    card_sent: fn(String, String, String) -> Result(Nil, Failure),
+    cursor: fn(String) -> Result(Int, Failure),
+    move_cursor: fn(String, Int) -> Result(Nil, Failure),
+  )
+}
