@@ -2,6 +2,9 @@
 #   DATABASE_URL    postgres://user:password@host:5432/database, PostgreSQL 18
 #   KUMOREN_TOKEN, KUMOREN_ENGINE_TOKEN, KUMOREN_TURN_KEY
 #     three different random values, at least 32 characters each
+#   KUMOREN_TURN_KEY_OTHER   optional, one more turn key that is only accepted. To
+#     change keys without losing a turn: put the new key here, swap the two, then
+#     remove the old one. Restart the hub and wait 15 minutes after each step
 #   KUMOREN_MODEL, KUMOREN_PRICE_VERSION   the one allowed model and its price
 #   KUMOREN_INPUT_PRICE, KUMOREN_OUTPUT_PRICE   microdollars per million tokens
 #   KUMOREN_MODEL_URL   OpenAI-compatible base URL, such as https://gateway/v1

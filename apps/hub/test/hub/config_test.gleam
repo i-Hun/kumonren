@@ -1,5 +1,6 @@
 import gleam/dict
 import gleam/list
+import gleam/string
 import hub/config.{Invalid, Missing}
 import hub/support
 
@@ -51,6 +52,26 @@ pub fn the_engine_does_not_share_the_token_of_the_user_test() {
 pub fn the_turn_key_is_no_bearer_token_test() {
   use token <- list.each([support.access_token, support.engine_token])
   assert with("KUMOREN_TURN_KEY", token) == Error(Invalid("KUMOREN_TURN_KEY"))
+}
+
+pub fn another_turn_key_is_optional_and_a_secret_of_its_own_test() {
+  let name = "KUMOREN_TURN_KEY_OTHER"
+  let assert Ok(config) = read(support.settings())
+  let assert Ok(empty) = with(name, "")
+  assert empty.turn_key == config.turn_key
+  let other = string.repeat("o", 32)
+  let assert Ok(changed) = with(name, other)
+  assert changed.turn_key != config.turn_key
+  let repeated = [#(name, other), #("KUMOREN_MODEL_KEY", other)]
+  assert read(list.append(support.settings(), repeated))
+    == Error(Invalid("KUMOREN_MODEL_KEY"))
+  use value <- list.each([
+    "short",
+    support.access_token,
+    support.engine_token,
+    string.repeat("k", 32),
+  ])
+  assert with(name, value) == Error(Invalid(name))
 }
 
 pub fn the_key_of_the_provider_is_its_own_secret_test() {

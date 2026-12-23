@@ -1,6 +1,6 @@
 # ADR-0006: MCP hub: agentgateway plus our catalog and vault
 
-Status: accepted by the owner 2026-12-23, proposed 2026-12; amended 2026-12-20 and 2026-12-23 (protocol revision, decision channel, `cowboy`). Not built yet ([#61](https://github.com/i-Hun/kumoren/issues/61)).
+Status: accepted by the owner 2026-12-23, proposed 2026-12; amended 2026-12-20 and 2026-12-23 (protocol revision, decision channel, `cowboy`). Built so far: the token ([#61](https://github.com/i-Hun/kumoren/issues/61)).
 
 ## Context
 Hundreds of tools, many destructive; full schemas flood the context.
@@ -46,10 +46,10 @@ The last case and "no answer" give the client the same error, so only the hub's 
 Not checked: the container image, Kubernetes configuration, load.
 
 ## Before the first code
-agentgateway fits, on two conditions:
+agentgateway needs two things:
 
-1. **A gRPC server with TLS in the hub: `cowboy`** (the owner's choice, 2026-12-23). Version 2.23.0 took the calls over mutual TLS as released; the handler was 55 lines of Gleam. `grpcbox` stays our client for OpenShell; its server announces HTTP/2 by NPN, the gateway needs ALPN. Plain h2c between machines is not an option.
-2. **A token the gateway can check.** It accepts RSA, EC and Ed25519 keys. The turn token is our own format with HMAC, so `identity` needs a JWT with a key pair.
+1. **A gRPC server with TLS in the hub: `cowboy`** (the owner's choice, 2026-12-23). Version 2.23.0 took the calls over mutual TLS. `grpcbox` stays our client for OpenShell; its server lacks ALPN, which the gateway needs. Plain h2c between machines is not an option.
+2. **A token the gateway can check.** Built: a JWT signed with Ed25519, public keys at `/.well-known/jwks.json` of the hub. The gateway must require the issuer `kumoren` and the audience `kumoren.turn`, and read the keys over TLS: whoever changes them can sign. It accepts a token a minute longer than the hub.
 
 ## Alternatives
 - **`roadrunner`**, Erlang with a Gleam adapter. Its gRPC worked too, but only 0.17.0-rc.1 has it. Look again when 0.17 is stable.

@@ -1,8 +1,10 @@
 import gleam/http
+import gleam/http/response
 import gleam/json
 import gleam/list
 import hub/router
 import hub/support
+import identity
 import sessions
 import wisp.{type Request, type Response}
 import wisp/simulate
@@ -77,4 +79,16 @@ pub fn missing_request_key_reaches_the_module_as_empty_test() {
 pub fn health_needs_no_token_test() {
   let request = simulate.request(http.Get, "/healthz")
   assert call(request, Ok(sessions.Accepted(1))).status == 200
+}
+
+/// A gateway reads them without a token.
+pub fn public_turn_keys_are_open_test() {
+  let context =
+    support.without_database(token, fn(_, _, _) { Ok(sessions.Accepted(3)) })
+  let path = "/.well-known/jwks.json"
+  let response = router.handle(simulate.request(http.Get, path), context)
+  assert response.get_header(response, "cache-control") == Ok("max-age=60")
+  assert seen(response) == #(200, identity.public_keys(context.turn_key))
+  let response = router.handle(simulate.request(http.Post, path), context)
+  assert response.status == 405
 }

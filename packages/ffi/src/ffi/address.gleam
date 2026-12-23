@@ -8,6 +8,7 @@ import gleam/list
 import gleam/result
 import gleam/string
 
+/// The first IPv4 address of a host, as this computer resolves its name.
 pub fn ipv4(host: String) -> Result(String, String) {
   use #(a, b, c, d) <- result.map(
     getaddr(charlist.from_string(host), atom.create("inet"))

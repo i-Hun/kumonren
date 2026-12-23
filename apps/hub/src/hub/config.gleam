@@ -23,7 +23,7 @@ pub type Config {
     access_token: String,
     /// Bearer token with which an engine claims turns.
     engine_token: String,
-    /// Signs the token of one turn.
+    /// Signs the token of one turn, and accepts one more key while keys change.
     turn_key: identity.SigningKey,
     turn_seconds: Int,
     /// How long a claimed turn stays with an engine that is silent.
@@ -109,15 +109,8 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     True -> Error(Invalid("KUMOREN_ENGINE_TOKEN"))
     False -> Ok(Nil)
   })
-  use secret <- result.try(required(get, "KUMOREN_TURN_KEY"))
-  // A holder of a bearer token must not be able to sign turn tokens.
-  use _ <- result.try(case secret == access_token || secret == engine_token {
-    True -> Error(Invalid("KUMOREN_TURN_KEY"))
-    False -> Ok(Nil)
-  })
-  use turn_key <- result.try(
-    identity.signing_key(secret)
-    |> result.replace_error(Invalid("KUMOREN_TURN_KEY")),
+  use #(turn_key, secrets) <- result.try(
+    turn_key(get, [access_token, engine_token]),
   )
   use turn_seconds <- result.try(seconds(
     get,
@@ -137,7 +130,6 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use route <- result.try(route(get, model))
   use input_tokens <- result.try(input_tokens(get))
   use timeout_seconds <- result.try(model_timeout_seconds(get))
-  let secrets = [access_token, engine_token, secret]
   use launcher <- result.try(launcher(get, secrets))
   let secrets = case launcher {
     Some(launcher) -> [launcher.token, ..secrets]
@@ -202,6 +194,32 @@ fn launcher(
         True -> Error(Invalid("LAUNCHER_TOKEN"))
         False -> Ok(Some(Launcher(url, secret)))
       }
+    }
+  }
+}
+
+/// A holder of a bearer token must not be able to sign turn tokens, so none of
+/// `bearers` may be a turn key. Returns all these secrets too: no later one may
+/// repeat them.
+fn turn_key(
+  get: Get,
+  bearers: List(String),
+) -> Result(#(identity.SigningKey, List(String)), ConfigError) {
+  let name = "KUMOREN_TURN_KEY"
+  use secret <- result.try(required(get, name))
+  use <- bool.guard(list.contains(bearers, secret), Error(Invalid(name)))
+  use key <- result.try(
+    identity.signing_key(secret) |> result.replace_error(Invalid(name)),
+  )
+  let secrets = [secret, ..bearers]
+  let name = "KUMOREN_TURN_KEY_OTHER"
+  case get(name) {
+    Error(Nil) | Ok("") -> Ok(#(key, secrets))
+    Ok(other) -> {
+      use <- bool.guard(list.contains(secrets, other), Error(Invalid(name)))
+      identity.accept_other(key, other)
+      |> result.map(fn(key) { #(key, [other, ..secrets]) })
+      |> result.replace_error(Invalid(name))
     }
   }
 }

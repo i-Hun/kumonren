@@ -1,6 +1,7 @@
 //// HTTP surface of the hub: which request goes where.
 
 import gleam/http
+import gleam/http/response
 import hub/context.{type Context}
 import hub/engine_api
 import hub/history_api
@@ -9,6 +10,7 @@ import hub/sandbox_operations
 import hub/session_api
 import hub/turn_end
 import hub/ui
+import identity
 import wisp.{type Request, type Response}
 
 /// Bytes of a request of the user.
@@ -27,6 +29,13 @@ pub fn handle(request: Request, context: Context) -> Response {
   case wisp.path_segments(request) {
     [] | ["login"] | ["ask"] | ["session", _] -> ui.handle(request, context)
     ["healthz"] -> wisp.ok()
+    // Public keys are no secret: a gateway checks turn tokens with them. It
+    // asks again every minute, or a new key would stay unknown for longer.
+    [".well-known", "jwks.json"] -> {
+      use <- wisp.require_method(request, http.Get)
+      wisp.json_response(identity.public_keys(context.turn_key), 200)
+      |> response.set_header("cache-control", "max-age=60")
+    }
     ["api", "v1", "sessions", session_id, "messages"] -> {
       use <- reply.require_token(request, context.access_token)
       use <- wisp.require_method(request, http.Post)
