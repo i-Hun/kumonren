@@ -10,8 +10,8 @@ packages/storage/    connection pool, transactions, typed database failures
 packages/jobs/       queue of background work, on Oban
 packages/sessions/   session inbox, turns, checked exchanges and session summaries
 packages/audit/      append-only events of a turn, without their text
-packages/history/    full messages of a turn, the working copy of the model, the text a reader watches
-packages/agent_loop/ the agent loop and its base tools: asks the model, runs calls, checks the answer
+packages/history/    turn messages, model working copy and streamed text
+packages/agent_loop/ model requests, base tools, calls and answer checks
 packages/identity/   the short-lived token of a turn
 packages/sandbox/    sandboxes through OpenShell or as Kubernetes pods
 packages/ffi/        bridges to packages without types
