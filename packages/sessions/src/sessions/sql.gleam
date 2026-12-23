@@ -122,7 +122,7 @@ pub type ListExchangesRow {
   ListExchangesRow(sequence: Int, question: String, answer: String)
 }
 
-/// Only the unanswered suffix of the working copy, never drafts or queued text.
+/// Only the unsummarized suffix of the working copy, never drafts or queued text.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -139,7 +139,7 @@ pub fn list_exchanges(
     decode.success(ListExchangesRow(sequence:, question:, answer:))
   }
 
-  "-- Only the unanswered suffix of the working copy, never drafts or queued text.
+  "-- Only the unsummarized suffix of the working copy, never drafts or queued text.
 select m.sequence, m.body as question, a.body as answer
 from sessions.turn active
 join sessions.turn previous on previous.session_id = active.session_id
