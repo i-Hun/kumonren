@@ -1,6 +1,6 @@
 # ADR-0054: Rights come from a role in a scope
 
-Status: proposed 2026-12-23. Narrows the authorization part of [ADR-0005](0005-access-layer-and-policy-engine.md) to what [#56](https://github.com/i-Hun/kumoren/issues/56) needs.
+Status: accepted 2026-12-23. Narrows the authorization part of [ADR-0005](0005-access-layer-and-policy-engine.md) to what [#56](https://github.com/i-Hun/kumoren/issues/56) needs.
 
 ## Context
 The registry, the skills and the approvals ask the caller what a person may do and check no rights themselves. ADR-0005 lists about sixty actions and six roles for a company of a thousand. The pilot has ten people.
