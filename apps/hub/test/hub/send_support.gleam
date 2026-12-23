@@ -56,7 +56,7 @@ pub fn send(
   call_id: String,
   text: String,
 ) -> #(Int, String) {
-  call(context, turn, turn.token, "send", "send-" <> call_id, [
+  call(context, turn, turn.token, "send", "send", [
     #("call_id", json.string(call_id)),
     #("tool", json.string("send")),
     #("arguments", json.string(text)),

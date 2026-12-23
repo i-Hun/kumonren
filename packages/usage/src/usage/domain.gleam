@@ -28,6 +28,7 @@ pub opaque type Request {
     maximum_micro: Int,
     turn_limit_micro: Int,
     turn_request_limit: Int,
+    shares: List(String),
   )
 }
 
@@ -57,6 +58,32 @@ pub type Stored {
 /// The counters of one budget.
 pub type Budget {
   Budget(limit_micro: Int, reserved_micro: Int, settled_micro: Int)
+}
+
+/// The limit of one share of a request and what its reservations already hold.
+pub type Cap {
+  Cap(account: String, limit_micro: Int, used_micro: Int)
+}
+
+/// The limit of a person or a team in one period.
+pub type Limit {
+  Limit(account: String, period: String, limit_micro: Int)
+}
+
+/// The sent and settled requests under one key.
+pub type Spend {
+  Spend(key: String, requests: Int, settled_micro: Int, unsettled_micro: Int)
+}
+
+/// A request that was sent and is not settled.
+pub type Unsettled {
+  Unsettled(
+    request_id: String,
+    turn_id: String,
+    route: String,
+    maximum_micro: Int,
+    age_seconds: Int,
+  )
 }
 
 /// What one turn already uses: its money and its requests, both without the
@@ -92,6 +119,8 @@ pub type Refusal {
   Invalid(field: String)
   UnknownBudget
   BudgetExhausted
+  /// The limit of this person or team has no room for the request.
+  LimitReached(account: String)
   TurnLimitReached
   TurnRequestsExhausted
   RequestIdReused
@@ -141,6 +170,7 @@ pub fn request(
   maximum_micro maximum_micro: Int,
   turn_limit_micro turn_limit_micro: Int,
   turn_request_limit turn_request_limit: Int,
+  shares shares: List(String),
 ) -> Result(Request, Refusal) {
   use _ <- result.try(check_identifier(request_id, "request_id"))
   use _ <- result.try(check_identifier(turn_id, "turn_id"))
@@ -152,6 +182,7 @@ pub fn request(
   use _ <- result.try(check_amount(maximum_micro, 1, "maximum_micro"))
   use _ <- result.try(check_amount(turn_limit_micro, 0, "turn_limit_micro"))
   use _ <- result.try(check_amount(turn_request_limit, 1, "turn_request_limit"))
+  use _ <- result.try(list.try_each(shares, check_identifier(_, "share")))
   Ok(Request(
     request_id:,
     turn_id:,
@@ -163,7 +194,13 @@ pub fn request(
     maximum_micro:,
     turn_limit_micro:,
     turn_request_limit:,
+    shares: shares |> list.unique |> list.sort(string.compare),
   ))
+}
+
+/// Each once, in the order in which their caps are locked and checked.
+pub fn shares(request: Request) -> List(String) {
+  request.shares
 }
 
 pub fn request_id(request: Request) -> String {
@@ -259,10 +296,12 @@ pub fn matches(request: Request, stored: Stored) -> Bool {
   && request.maximum_micro == stored.maximum_micro
 }
 
-/// A reservation may use a new budget only if it fits under the limit and under
-/// both limits of the turn. The hub sets the limits, never the engine.
+/// A reservation may use a new budget only if it fits under the limit, under
+/// every cap, in the given order, and under both limits of the turn. The hub
+/// sets the limits, never the engine.
 pub fn admit(
   budget: Budget,
+  caps: List(Cap),
   turn: Turn,
   request: Request,
 ) -> Result(Nil, Refusal) {
@@ -270,6 +309,14 @@ pub fn admit(
   use <- bool.guard(
     when: used + request.maximum_micro > budget.limit_micro,
     return: Error(BudgetExhausted),
+  )
+  use _ <- result.try(
+    list.try_each(caps, fn(cap) {
+      case cap.used_micro + request.maximum_micro > cap.limit_micro {
+        True -> Error(LimitReached(cap.account))
+        False -> Ok(Nil)
+      }
+    }),
   )
   use <- bool.guard(
     when: turn.used_micro + request.maximum_micro > request.turn_limit_micro,

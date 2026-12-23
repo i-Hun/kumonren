@@ -32,6 +32,7 @@ where t.state = 'running'
       and (busy.sandbox_name = coalesce(t.sandbox_name, s.sandbox_name)
         or (coalesce(t.sandbox_name, s.sandbox_name) = 'local'
           and busy.sandbox_name is null and busy.claim_key is not null
+          and busy.waiting_until is null
           and (t.claim_key is null or busy.lease_expires_at > clock_timestamp())))
   ))
 order by t.created_at, t.turn_id

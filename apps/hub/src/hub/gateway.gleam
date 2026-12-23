@@ -4,6 +4,7 @@
 import ffi
 import gleam/bit_array
 import gleam/http/request
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 
@@ -53,5 +54,27 @@ fn text(reply: BitArray) -> String {
   case bit_array.to_string(reply) {
     Ok(text) if size <= reply_limit -> string.replace(text, "\u{0000}", "")
     _ -> "sent; the reply of the receiver is too long or not text"
+  }
+}
+
+/// Whether the text has a character that a person does not see, or that changes
+/// the order of what they see.
+pub fn hides(text: String) -> Bool {
+  string.to_utf_codepoints(text)
+  |> list.any(fn(point) { unseen(string.utf_codepoint_to_int(point)) })
+}
+
+fn unseen(code: Int) -> Bool {
+  case code {
+    // Tab, line feed and carriage return are seen as space.
+    9 | 10 | 13 -> False
+    0x061C | 0x200B | 0x200E | 0x200F | 0xFEFF -> True
+    _ ->
+      code < 32
+      || { code >= 0x7F && code <= 0x9F }
+      || { code >= 0x2028 && code <= 0x202E }
+      || { code >= 0x2060 && code <= 0x206F }
+      || { code >= 0xE0000 && code <= 0xE007F }
+      || { code >= 0xE0100 && code <= 0xE01EF }
   }
 }

@@ -3,6 +3,7 @@
 
 import audit
 import gleam/dict
+import gleam/list
 import gleam/result
 import pog
 import storage
@@ -11,8 +12,8 @@ import usage/ports
 import usage/postgres as shared
 import usage/reserve/sql
 
-/// Lock order: the budget row, then the turn row, then the reservation id at
-/// the insert. The budget lock is what makes two reservations of one budget
+/// Lock order: the budget row, then the cap rows of the shares by account, then
+/// the turn row, then the reservation id at the insert. The budget lock is what makes two reservations of one budget
 /// countable; the turn row orders the reservations of one turn across two
 /// periods; the unique id refuses a second reservation.
 pub fn reserve(
@@ -99,6 +100,7 @@ fn create(
   budget: domain.Budget,
 ) -> Result(domain.Step, ports.StoreError) {
   let turn_id = domain.turn_id(request)
+  use caps <- result.try(locked_caps(tx, request))
   use _ <- result.try(shared.query(sql.lock_turn(tx, turn_id)))
   use turn <- result.try(
     shared.one(sql.turn_used(tx, turn_id), fn(row) {
@@ -106,7 +108,7 @@ fn create(
     }),
   )
   use _ <- result.try(
-    domain.admit(budget, turn, request)
+    domain.admit(budget, caps, turn, request)
     |> result.map_error(fn(refusal) { ports.Refused(refusal) }),
   )
   let maximum = domain.maximum_micro(request)
@@ -132,6 +134,13 @@ fn create(
     )
     |> result.map_error(insert_error),
   )
+  use _ <- result.try(
+    shared.query(sql.insert_shares(
+      tx,
+      domain.request_id(request),
+      domain.shares(request),
+    )),
+  )
   use _ <- result.try(shared.record_audit(
     tx,
     turn_id,
@@ -147,6 +156,33 @@ fn create(
     ]),
   ))
   Ok(domain.Apply)
+}
+
+/// The sum runs after the locks, in its own statement, so it sees what the
+/// previous holder committed.
+fn locked_caps(
+  tx: pog.Connection,
+  request: domain.Request,
+) -> Result(List(domain.Cap), ports.StoreError) {
+  let shares = domain.shares(request)
+  let period = domain.period(request)
+  use caps <- result.try(shared.query(sql.lock_caps(tx, shares, period)))
+  use used <- result.map(shared.query(sql.share_used(tx, shares, period)))
+  let used =
+    used.rows
+    |> list.map(fn(row) { #(row.account, row.used_micro) })
+    |> dict.from_list
+  list.map(caps.rows, fn(cap) {
+    domain.Cap(
+      account: cap.account,
+      limit_micro: cap.limit_micro,
+      // A share without a reservation has no row in the sum.
+      used_micro: case dict.get(used, cap.account) {
+        Ok(used_micro) -> used_micro
+        Error(Nil) -> 0
+      },
+    )
+  })
 }
 
 /// The id may have been taken at the same moment through another budget.

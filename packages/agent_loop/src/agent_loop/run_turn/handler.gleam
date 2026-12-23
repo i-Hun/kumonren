@@ -55,8 +55,19 @@ fn resume(
   pending: List(ports.ToolCall),
 ) -> #(domain.Outcome, State) {
   let started = calls.started(state.entries)
+  // Only a call that was started before, held or not, has a record to look up.
+  // A new one keeps its place, and a correction may still skip it.
+  let marked =
+    list.filter_map(state.entries, fn(entry) {
+      case entry {
+        domain.Dispatched(call_id) -> Ok(call_id)
+        domain.Held(_) | domain.Said(_) -> Error(Nil)
+      }
+    })
   let #(recorded, others) =
-    list.partition(pending, calls.is_recorded(config.tools, _))
+    list.partition(pending, fn(call) {
+      list.contains(marked, call.id) && calls.is_recorded(config.tools, call)
+    })
   let #(unknown, unstarted) =
     list.partition(others, fn(call) { list.contains(started, call.id) })
   let batch = results_for(unknown, domain.unknown_outcome_text)
@@ -141,7 +152,9 @@ fn send_request(
   case ports.complete(request) {
     Error(ports.Unavailable) -> #(domain.Failed(domain.ModelUnavailable), state)
     Error(ports.Denied("budget_exhausted" as code))
-    | Error(ports.Denied("turn_limit_reached" as code)) -> #(
+    | Error(ports.Denied("turn_limit_reached" as code))
+    | Error(ports.Denied("person_limit_reached" as code))
+    | Error(ports.Denied("team_limit_reached" as code)) -> #(
       domain.BudgetExhausted(code),
       state,
     )

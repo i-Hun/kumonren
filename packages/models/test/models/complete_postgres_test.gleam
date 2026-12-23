@@ -437,6 +437,7 @@ pub fn an_answer_saved_before_settlement_is_settled_at_the_replay_test() {
       maximum_micro: maximum(route),
       turn_limit_micro: turn_limit_micro,
       turn_request_limit: turn_request_limit,
+      shares: [],
     )
     == Ok(usage.Done)
   assert usage.mark_sent(store, request_id: id) == Ok(Nil)

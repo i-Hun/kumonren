@@ -227,7 +227,14 @@ class Kumoren(Agent):
 
     def restart(self):
         until(60, lambda: self.launcher("POST", "/stop"))
+        # The launcher settles the command of a stopped turn only when it sees the
+        # sandbox stopped. A start before that blocks every later claim.
+        until(90, self.settled)
         self.start()
+
+    def settled(self):
+        if self.stack.rows("select operation_id from sessions.sandbox_operation where finished_at is null"):
+            raise RuntimeError("a sandbox operation is still unsettled")
 
     def fresh(self):
         self.start()

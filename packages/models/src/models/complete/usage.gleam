@@ -9,7 +9,7 @@ import usage
 
 pub fn meter(store: usage.Store) -> ports.Meter {
   ports.Meter(
-    reserve: fn(request) { reserve(store, request) },
+    reserve: fn(request) { reserve(store, request, []) },
     mark_sent: fn(request_id) { mark_sent(store, request_id) },
     settle: fn(request_id, measured) { settle(store, request_id, measured) },
     sent_age_ms: fn(request_id) { sent_age_ms(store, request_id) },
@@ -17,20 +17,23 @@ pub fn meter(store: usage.Store) -> ports.Meter {
 }
 
 /// Check authority under the same lock as each admission decision. Neither
-/// the provider nor the subsequent settlement runs under that lock.
+/// the provider nor the subsequent settlement runs under that lock. `lock`
+/// answers with the shares: the accounts that the request counts for.
 pub fn guarded_meter(
   db: pog.Connection,
-  lock: fn(pog.Connection) -> Result(Nil, ports.MeterError),
+  lock: fn(pog.Connection) -> Result(List(String), ports.MeterError),
 ) -> ports.Meter {
   let store = usage.postgres(db)
   let admit = fn(work) {
     use tx <- storage.transaction(db, on_failure: failed)
-    use Nil <- result.try(lock(tx))
-    work(usage.admission_in(store, tx))
+    use shares <- result.try(lock(tx))
+    work(usage.admission_in(store, tx), shares)
   }
   ports.Meter(
-    reserve: fn(request) { admit(reserve(_, request)) },
-    mark_sent: fn(id) { admit(mark_sent(_, id)) },
+    reserve: fn(request) {
+      admit(fn(store, shares) { reserve(store, request, shares) })
+    },
+    mark_sent: fn(id) { admit(fn(store, _) { mark_sent(store, id) }) },
     settle: fn(id, measured) { settle(store, id, measured) },
     sent_age_ms: fn(id) { sent_age_ms(store, id) },
   )
@@ -47,6 +50,7 @@ fn failed(error: storage.Failure) -> ports.MeterError {
 fn reserve(
   store: usage.Store,
   request: ports.Reserve,
+  shares: List(String),
 ) -> Result(Nil, ports.MeterError) {
   usage.reserve(
     store,
@@ -60,6 +64,7 @@ fn reserve(
     maximum_micro: request.maximum_micro,
     turn_limit_micro: request.turn_limit_micro,
     turn_request_limit: request.turn_request_limit,
+    shares:,
   )
   |> result.map(step)
   |> result.map_error(meter_error)
@@ -111,6 +116,10 @@ fn meter_error(refusal: usage.Refusal) -> ports.MeterError {
     usage.Invalid(field:) -> ports.MeterRefused(detail: "invalid " <> field)
     usage.UnknownBudget -> ports.MeterRefused(detail: "unknown budget")
     usage.BudgetExhausted -> ports.BudgetExhausted
+    usage.LimitReached(account: "person/" <> _) -> ports.PersonLimitReached
+    usage.LimitReached(account: "team/" <> _) -> ports.TeamLimitReached
+    usage.LimitReached(account:) ->
+      ports.MeterRefused(detail: "limit of " <> account)
     usage.TurnLimitReached -> ports.TurnLimitReached
     usage.TurnRequestsExhausted -> ports.TurnRequestsExhausted
     usage.RequestIdReused -> ports.RequestIdReused

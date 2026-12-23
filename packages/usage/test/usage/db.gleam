@@ -83,6 +83,31 @@ pub fn reserve_counted(
     maximum_micro:,
     turn_limit_micro:,
     turn_request_limit:,
+    shares: [],
+  )
+}
+
+/// A request in a turn of its own that only the caps can refuse.
+pub fn reserve_shared(
+  store: usage.Store,
+  request_id: String,
+  account: String,
+  shares: List(String),
+  maximum_micro: Int,
+) -> Result(usage.Outcome, usage.Refusal) {
+  usage.reserve(
+    store,
+    request_id:,
+    turn_id: "turn-" <> request_id,
+    account:,
+    period: "all",
+    route: "chat",
+    request_digest: "sha256:" <> request_id,
+    price_version: "v1",
+    maximum_micro:,
+    turn_limit_micro: 1_000_000,
+    turn_request_limit: 1000,
+    shares:,
   )
 }
 

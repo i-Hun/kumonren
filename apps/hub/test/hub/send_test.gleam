@@ -13,6 +13,7 @@ import hub/send_support.{
   wait, waiting,
 }
 import hub/support
+import people
 import pog
 import sessions
 import usage
@@ -295,4 +296,49 @@ pub fn a_call_held_after_its_start_mark_starts_again_test() {
   assert record("j2", mark("started")) == 409
   assert record("j3", mark("held")) == 200
   assert record("j4", mark("started")) == 200
+}
+
+pub fn a_text_that_the_person_cannot_see_as_sent_is_refused_test() {
+  let hub = send_support.hub(Ok("delivered"))
+  let context = hub.context
+  let #(session, turn) = claimed(context)
+  list.each(["\u{202E}", "\u{E0041}", "\u{200B}"], fn(mark) {
+    let text = "{\"text\":\"pay " <> mark <> "100\"}"
+    assert string.contains(
+      content(send(context, turn, "c1", text)),
+      "invisible",
+    )
+  })
+  assert cards(context, session) == []
+  assert received(hub.sends) == []
+}
+
+pub fn a_call_id_too_long_for_a_key_is_refused_test() {
+  let hub = send_support.hub(Ok("delivered"))
+  let context = hub.context
+  let #(_, turn) = claimed(context)
+  let reply = send(context, turn, string.repeat("x", 300), arguments)
+  assert reply == #(422, "{\"error\":\"invalid_body\"}")
+}
+
+pub fn a_person_over_their_limit_after_the_yes_sends_nothing_test() {
+  let hub = send_support.hub(Ok("delivered"))
+  let context = hub.context
+  let #(session, turn, card) = asked(context)
+  assert answer(context, session, turn.id, card, "approve") == approved
+  let turn = resume(context, session)
+  let limit = fn(micro) {
+    let assert Ok(Nil) =
+      usage.set_limit(
+        usage.postgres(hub.db),
+        account: "person/" <> people.local_user.id,
+        period: hub_context.period,
+        limit_micro: micro,
+      )
+  }
+  let _ = limit(Some(0))
+  let text = content(send(context, turn, "c1", arguments))
+  let _ = limit(None)
+  assert string.contains(text, "budget")
+  assert received(hub.sends) == []
 }

@@ -17,6 +17,7 @@ fn command() -> Command {
     maximum_micro: 100,
     turn_limit_micro: 1000,
     turn_request_limit: 3,
+    shares: [],
   )
 }
 

@@ -89,6 +89,8 @@ pub type Usage {
 pub type MeterError {
   AdmissionDenied(code: String)
   BudgetExhausted
+  PersonLimitReached
+  TeamLimitReached
   TurnLimitReached
   TurnRequestsExhausted
   RequestIdReused

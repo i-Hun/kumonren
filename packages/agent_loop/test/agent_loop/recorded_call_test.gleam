@@ -108,3 +108,10 @@ pub fn a_correction_does_not_skip_a_held_call_test() {
       agent_loop.said(agent_loop.tool_result_message(call_id, "sent")),
     ]
 }
+
+pub fn a_correction_skips_a_recorded_call_that_never_started_test() {
+  let report = agent_loop.returned(call_id, "sent")
+  let #(_, executed, _) =
+    run(agent_loop.recorded_tool, asked(), report, [#(2, "wait")])
+  assert executed == []
+}

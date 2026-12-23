@@ -104,3 +104,38 @@ pub fn stop_ends_a_waiting_turn_at_once_test() {
   assert wake(db, session, id)
     == Error(pog.TransactionRolledBack(sessions.TurnFinished))
 }
+
+pub fn a_waiting_turn_leaves_the_sandbox_of_its_person_free_test() {
+  use turns, messages, db <- support.with_turns
+  let box = support.fresh("box")
+  let first = support.fresh("wait")
+  let second = support.fresh("wait")
+  let ask = fn(session) {
+    support.open_turn(
+      turns,
+      session,
+      support.message_in(messages, session, "go", box),
+    )
+  }
+  let claim = fn() {
+    sessions.claim_turn(turns, support.fresh("claim"), 600, True)
+  }
+  support.drain(turns, 0)
+  let held = ask(first)
+  let assert Ok(sessions.Claimed(claim_number:, ..)) = claim()
+  let assert Ok(_) =
+    pog.transaction(db, fn(tx) {
+      sessions.wait_claim(tx, held, claim_number, Some(later))
+    })
+  let _ = ask(second)
+  let assert Ok(sessions.Claimed(session_id:, turn_id:, claim_number: other, ..)) =
+    claim()
+  assert session_id == second
+  // The answer does not take the sandbox from the turn that has it now.
+  assert wake(db, first, held) == Ok(Nil)
+  assert claim() == Ok(sessions.NothingToClaim)
+  let assert Ok(_) =
+    sessions.fail_turn(turns, turn_id:, claim_number: other, code: "over")
+  let assert Ok(sessions.Claimed(session_id:, ..)) = claim()
+  assert session_id == first
+}

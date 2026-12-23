@@ -14,7 +14,7 @@ import gleam/result
 import gleam/string
 import hub/access
 import hub/answer
-import hub/context.{type Context}
+import hub/context.{type Context} as hub
 import hub/gateway.{type Gateway}
 import hub/reply
 import hub/turn_access.{require_key, require_turn}
@@ -28,7 +28,7 @@ pub const tool = "send"
 
 const denied_text = "not sent: the person denied this call"
 
-const expired_text = "not sent: nobody answered before the deadline"
+const expired_text = "not sent: the deadline of the question passed"
 
 const cancelled_text = "not sent: the question was taken back"
 
@@ -38,6 +38,12 @@ const budget_text = "not sent: the budget is used up"
 
 const reused_text =
   "not sent: this call was made before with other arguments. Make a new call"
+
+const hidden_text =
+  "not sent: the text holds invisible or direction-changing characters, and the person could not see what they allow"
+
+/// Bytes of a call id: it is a key of the send record.
+const call_id_limit = 256
 
 const arguments_text =
   "not sent: the arguments must be an object with the string \"text\" alone"
@@ -72,7 +78,9 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(#(call_id, name, arguments)) -> {
       use <- bool.guard(
-        call_id == "" || string.contains(call_id, "\u{0000}"),
+        call_id == ""
+          || bit_array.byte_size(bit_array.from_string(call_id)) > call_id_limit
+          || string.contains(call_id, "\u{0000}"),
         reply.problem("invalid_body", 422),
       )
       case context.send, name == tool && list.contains(grant.tools, name) {
@@ -195,6 +203,7 @@ fn run(context: Context, gateway: Gateway, call: Call) -> Response {
     Error(Nil) -> content(arguments_text)
     Ok(text) -> {
       use <- recorded(context, call)
+      use <- bool.guard(gateway.hides(text), content(hidden_text))
       may_work(context, call, fn() { ask(context, gateway, call, text) })
     }
   }
@@ -259,7 +268,7 @@ fn answered(
   case option.map(question, fn(question) { question.state }) {
     Some(approvals.Open) -> reply.ok([#("state", json.string("waiting"))], 200)
     Some(approvals.Approved) -> {
-      use <- within_budget(context)
+      use <- within_budget(context, call)
       send_once(context, gateway, call, text, id)
     }
     Some(approvals.Denial) -> content(denied_text)
@@ -274,15 +283,28 @@ fn answered(
   }
 }
 
-fn within_budget(context: Context, next: fn() -> Response) -> Response {
-  let budget =
-    usage.budget(context.db, account: context.account, period: context.period)
-  case budget {
-    Ok(Some(budget))
-      if budget.limit_micro > budget.reserved_micro + budget.settled_micro
-    -> next()
-    Ok(_) -> content(budget_text)
+/// The budget of the installation, and the limits of the person and their
+/// teams.
+fn within_budget(
+  context: Context,
+  call: Call,
+  next: fn() -> Response,
+) -> Response {
+  case hub.payers(context.db, call.grant.session_id) {
     Error(_) -> reply.problem("try_again", 503)
+    Ok(payers) ->
+      case
+        usage.exhausted(
+          context.db,
+          account: context.account,
+          period: context.period,
+          shares: payers,
+        )
+      {
+        Ok(False) -> next()
+        Ok(True) -> content(budget_text)
+        Error(_) -> reply.problem("try_again", 503)
+      }
   }
 }
 

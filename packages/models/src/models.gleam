@@ -141,6 +141,8 @@ pub type Refusal {
   RouteNotAllowed
   InvalidInput
   BudgetExhausted
+  PersonLimitReached
+  TeamLimitReached
   TurnLimitReached
   TurnRequestsExhausted
   RequestIdReused
@@ -380,6 +382,8 @@ fn to_refusal(refusal: handler.Refusal) -> Refusal {
     handler.RouteNotAllowed -> RouteNotAllowed
     handler.InvalidInput -> InvalidInput
     handler.BudgetExhausted -> BudgetExhausted
+    handler.PersonLimitReached -> PersonLimitReached
+    handler.TeamLimitReached -> TeamLimitReached
     handler.TurnLimitReached -> TurnLimitReached
     handler.TurnRequestsExhausted -> TurnRequestsExhausted
     handler.RequestIdReused -> RequestIdReused
