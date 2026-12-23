@@ -107,7 +107,7 @@ pub fn personal_finish_stores_only_text_and_renders_it_safely_test() {
   assert support.states(ctx, id)
     == [sessions.Done("{\"text\":\"<script>\\nnext\"}", "")]
   let html =
-    session_api.with_session(ctx, id, pages.session("csrf", id, "key", _))
+    session_api.with_session(ctx, id, pages.session(support.visit, id, "key", _))
     |> simulate.read_body
   assert string.contains(html, "<pre>&lt;script&gt;\nnext</pre>")
   assert !string.contains(html, "Cannot read citations")

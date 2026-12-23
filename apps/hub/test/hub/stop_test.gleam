@@ -322,7 +322,7 @@ pub fn a_refused_request_is_not_repeated_after_stop_test() {
 
 pub fn the_page_shows_a_stop_test() {
   let page = fn(state) {
-    pages.session("csrf", "session", "key", [
+    pages.session(support.visit, "session", "key", [
       session_api.Priced(
         sessions.Entry(1, "Compare", Some(sessions.Turn("t-1", state)), None),
         usage.TurnCost(0, 0),

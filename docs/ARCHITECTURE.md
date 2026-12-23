@@ -40,7 +40,7 @@ Run `gleam export erlang-shipment` in `apps/engine`, then `python3 test/scenario
 
 | From | To | Rule |
 |---|---|---|
-| Person | Hub | Signed in; every request is checked again on the server |
+| Person | Hub | [Signed in](#sign-in); every request is checked again on the server |
 | Engine | Hub | A short-lived token for one turn; the hub checks each action |
 | Model | Tools | A proposal, never a permission |
 | Engine | Launcher | A sandbox key and the signed turn token, never the administrator token |
@@ -49,6 +49,10 @@ Run `gleam export erlang-shipment` in `apps/engine`, then `python3 test/scenario
 | Tool result, page, file | Model | Data that may be hostile; it can never widen rights |
 
 Personal fields are removed where data enters the model request, not in the answer. Once a provider has the data, a check of the answer protects nothing.
+
+## Sign-in
+
+People of a company sign in at its OpenID Connect provider (`KUMOREN_OIDC_*`, Helm `hub.signIn`). Without one the browser takes `KUMOREN_TOKEN`, the token of the local user. The browser holds a random secret, and the database its digest. How long a session lives and when the provider confirms it is in [ADR-0022](adr/0022-background-start-check-and-revocation.md#browser-sessions-built-2026-12-23). Conversations still belong to the local user, so a person of a company signs in and sees none until rights exist (#56).
 
 ## Agent loop
 

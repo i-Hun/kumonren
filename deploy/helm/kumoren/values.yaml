@@ -14,6 +14,7 @@
 #   KUMOREN_TURN_REQUEST_LIMIT   model requests of one turn
 #   KUMOREN_CLAIM_SECONDS   optional, 3 to 900, 60 without it: how long a turn stays
 #     with a silent engine
+#   KUMOREN_OIDC_CLIENT_SECRET   only with hub.signIn.issuer
 #   LAUNCHER_TOKEN   only with launcher.enabled: one more such random value
 # The chart never takes a secret as a value: Helm would keep it in its history.
 secret: kumoren
@@ -39,6 +40,20 @@ images:
 
 hub:
   replicas: 1
+  # Sign-in at the OpenID Connect provider of your company. Without an issuer the
+  # browser takes KUMOREN_TOKEN, the token of the one local user. Register a
+  # confidential client with the redirect address <publicUrl>/auth/callback.
+  signIn:
+    # Exactly as in <issuer>/.well-known/openid-configuration.
+    issuer: ""
+    clientId: ""
+    # Where browsers open the hub, https:// and a host, without a path.
+    publicUrl: ""
+    # In addition to openid and profile. The hub asks the provider about each
+    # person every 15 minutes with a refresh token. Some providers, such as
+    # Microsoft Entra ID, give one only for [offline_access]; without it people
+    # sign in again every 15 minutes.
+    scopes: []
   # A ConfigMap with the two reports to compare, under the keys reportKeys names.
   # The hub reads them at start. Without reports a turn needs launcher.enabled,
   # which runs the personal agent. A report is stored once under its key without

@@ -2,10 +2,12 @@
 //// modules and starts the supervision tree.
 
 import argv
+import gleam/bit_array
+import gleam/crypto
 import gleam/erlang/process
 import gleam/int
 import gleam/io
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/otp/static_supervisor as supervisor
 import gleam/result
 import gleam/string
@@ -18,6 +20,7 @@ import hub/router
 import hub/stop_closer
 import hub/turn_events
 import mist
+import people
 import pog
 import storage
 import wisp
@@ -68,6 +71,15 @@ fn serve() -> Result(Nil, String) {
   }
 }
 
+/// Signs the cookie of a sign-in that has begun. The same key in every hub and
+/// after a restart, because a person may come back from the provider to another one.
+fn cookie_key(config: Config) -> String {
+  crypto.hmac(<<"kumoren.hub.cookies":utf8>>, crypto.Sha256, <<
+    config.access_token:utf8,
+  >>)
+  |> bit_array.base16_encode
+}
+
 fn start(config: Config) -> Result(Nil, String) {
   let name = process.new_name("hub_database")
   case storage.pool(name, config.database_url, pool_size) {
@@ -76,17 +88,25 @@ fn start(config: Config) -> Result(Nil, String) {
       let db = pog.named_connection(name)
       let context = context.build(db, config, Some(config.provider))
       let wisp =
-        wisp_mist.handler(router.handle(_, context), wisp.random_string(64))
+        wisp_mist.handler(router.handle(_, context), cookie_key(config))
       let http =
         turn_events.handler(wisp, context)
         |> mist.new
         |> mist.bind(config.bind)
         |> mist.port(config.port)
+      let company = fn(tree) {
+        case config.company {
+          Some(settings) -> supervisor.add(tree, people.supervised(settings))
+          None -> tree
+        }
+      }
       let tree =
         supervisor.new(supervisor.RestForOne)
         |> supervisor.add(pog.supervised(pool))
         |> supervisor.add(stop_closer.supervised(context.turns))
         |> supervisor.add(mist.supervised(http))
+        // The last one: the pages of the hub do not restart with it.
+        |> company
         |> supervisor.start
       case tree {
         Ok(_) ->

@@ -14,6 +14,7 @@ import hub/reports
 import identity
 import mcp_hub
 import models
+import people
 import pog
 import sessions
 import storage
@@ -35,6 +36,9 @@ pub type Sandbox {
 pub type Context {
   Context(
     access_token: String,
+    people: people.Store,
+    /// The provider of the company, or none for one local user.
+    company: Option(people.Provider),
     engine_token: String,
     /// Authority for launcher callbacks only, never included in engine grants.
     launcher_token: Option(String),
@@ -80,6 +84,8 @@ pub fn build(
   let turns = sessions.postgres_turns(db)
   Context(
     access_token: config.access_token,
+    people: people.postgres(db),
+    company: option.map(config.company, people.provider),
     engine_token: config.engine_token,
     launcher_token: option.map(config.launcher, fn(launcher) { launcher.token }),
     accept_message: fn(session_id, request_key, text) {

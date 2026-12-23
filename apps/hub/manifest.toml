@@ -58,6 +58,7 @@ packages = [
   { name = "oban", version = "2.24.3", build_tools = ["mix"], requirements = ["ecto_sql", "ecto_sqlite3", "igniter", "jason", "myxql", "postgrex", "telemetry"], otp_app = "oban", source = "hex", outer_checksum = "486413F6059AAD4E26D9F295D5B9A1F9CBE408204601E732F32FC6F565050797" },
   { name = "oidcc", version = "3.9.2", build_tools = ["rebar3", "mix"], requirements = ["igniter", "jose", "telemetry", "telemetry_registry"], otp_app = "oidcc", source = "hex", outer_checksum = "E469213A2518904E805FF4F8325A405AC740A74A381E711968D32636C10D9C9B" },
   { name = "opentelemetry_api", version = "1.5.1", build_tools = ["rebar3", "mix"], requirements = [], otp_app = "opentelemetry_api", source = "hex", outer_checksum = "C9C5777BB00998927A5D8FAFAE7CD7825439B86880A5D1B8716E686BBC0F9043" },
+  { name = "people", version = "0.1.0", build_tools = ["gleam"], requirements = ["ffi", "gleam_crypto", "gleam_erlang", "gleam_otp", "gleam_stdlib", "pog", "storage"], source = "local", path = "../../packages/people" },
   { name = "pg_types", version = "0.6.0", build_tools = ["rebar3"], requirements = [], otp_app = "pg_types", source = "hex", outer_checksum = "9949A4849DD13408FA249AB7B745E0D2DFDB9532AEE2B9722326E33CD082A778" },
   { name = "pgo", version = "0.20.0", build_tools = ["rebar3"], requirements = ["backoff", "opentelemetry_api", "pg_types"], otp_app = "pgo", source = "hex", outer_checksum = "2F11E6649CEB38E569EF56B16BE1D04874AE5B11A02867080A2817CE423C683B" },
   { name = "platform", version = "1.0.0", build_tools = ["gleam"], requirements = [], otp_app = "platform", source = "hex", outer_checksum = "8339420A95AD89AAC0F82F4C3DB8DD401041742D6C3F46132A8739F6AEB75391" },
@@ -99,6 +100,7 @@ lustre = { version = ">= 5.8.0 and < 6.0.0" }
 mcp_hub = { path = "../../packages/mcp_hub" }
 mist = { version = ">= 6.0.3 and < 7.0.0" }
 models = { path = "../../packages/models" }
+people = { path = "../../packages/people" }
 pog = { version = ">= 4.1.0 and < 5.0.0" }
 sessions = { path = "../../packages/sessions" }
 shellout = { version = ">= 1.8.0 and < 2.0.0" }
