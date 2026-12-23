@@ -52,7 +52,13 @@ fn read(ctx: Context, person: Person, name: String) {
   let response = {
     use id <- access.require_conversation(ctx, person, name)
     let visit = people.Visit(person:, form_key: "f")
-    session_api.with_session(ctx, id, pages.session(visit, name, "k", _))
+    session_api.with_session(ctx, id, pages.session(
+      visit,
+      name,
+      "k",
+      support.nothing_shown(),
+      _,
+    ))
   }
   #(response.status, simulate.read_body(response))
 }
@@ -330,6 +336,7 @@ pub fn every_route_asks_who_it_is_test() {
     #(Post, "/api/v1/sessions/s-1/turns/t-1/stop"),
     #(Post, "/ask"),
     #(Get, "/session/s-1"),
+    #(Post, "/session/s-1/turns/t-1/stop"),
   ])
   let request =
     simulate.request(method, path) |> simulate.json_body(json.object(empty))

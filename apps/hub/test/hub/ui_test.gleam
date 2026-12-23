@@ -11,7 +11,8 @@ import wisp
 import wisp/simulate
 
 pub fn anonymous_test() {
-  let ctx = support.hub(support.database(), option.None)
+  use database <- support.with_database
+  let ctx = support.hub(database, option.None)
   let page = router.handle(simulate.request(http.Get, "/"), ctx)
   assert page.status == 200
   assert router.handle(simulate.request(http.Get, "/session/test"), ctx).status
@@ -59,7 +60,8 @@ fn login(ctx) {
 }
 
 pub fn comparison_test() {
-  let ctx = support.hub(support.database(), option.None)
+  use database <- support.with_database
+  let ctx = support.hub(database, option.None)
   let user = login(ctx)
   let get = fn(path, cookie) {
     simulate.request(http.Get, path)
@@ -180,7 +182,7 @@ pub fn comparison_test() {
   let page = get(path, user)
   let assert Ok(csp) = response.get_header(page, "content-security-policy")
   assert csp
-    == "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    == "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
   assert response.get_header(page, "cache-control") == Ok("no-store")
   let html = simulate.read_body(page)
   assert hidden(html, "id") == id
@@ -194,7 +196,7 @@ pub fn comparison_test() {
   assert string.contains(html, "&lt;draft&gt;")
   assert string.contains(html, "&lt;compare&gt;")
   assert string.contains(html, "A · /rows/0/sessions = 1")
-  assert string.contains(html, "settled 0, held 0")
+  assert string.contains(html, "settled $0.000000, held $0.000000")
   assert get(path, user <> "x").status == 401
   let anonymous = router.handle(simulate.request(http.Get, path), ctx)
   assert anonymous.status == 401

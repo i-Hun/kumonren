@@ -15,6 +15,7 @@ import gleam/string
 import hub/config.{type Config}
 import hub/context.{type Context, Context}
 import hub/router
+import hub/steps_view
 import identity
 import mcp_hub
 import models
@@ -35,6 +36,11 @@ pub const model = "synthetic-model"
 
 /// The local user in a browser.
 pub const visit = people.Visit(person: people.local_user, form_key: "form-key")
+
+/// A conversation page without steps.
+pub fn nothing_shown() -> steps_view.Shown {
+  steps_view.Shown(configured: "", traces: dict.new())
+}
 
 pub fn settings() -> List(#(String, String)) {
   [

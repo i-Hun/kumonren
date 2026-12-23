@@ -52,7 +52,8 @@ fn turn_id(context: Context, session: String) -> String {
 }
 
 pub fn a_waiting_turn_stops_at_once_test() {
-  let context = support.hub(support.database(), None)
+  use database <- support.with_database
+  let context = support.hub(database, None)
   let session = support.fresh("s")
   let assert #(202, _) = support.message(context, session, "Compare")
   let id = turn_id(context, session)
@@ -62,7 +63,8 @@ pub fn a_waiting_turn_stops_at_once_test() {
 }
 
 pub fn only_the_owner_of_the_session_stops_its_turn_test() {
-  let context = support.hub(support.database(), None)
+  use database <- support.with_database
+  let context = support.hub(database, None)
   let session = support.fresh("s")
   let turn = support.claimed(context, session)
   let unauthorized = #(401, "{\"error\":\"unauthorized\"}")
@@ -78,7 +80,7 @@ pub fn only_the_owner_of_the_session_stops_its_turn_test() {
 }
 
 pub fn after_stop_the_engine_gets_nothing_test() {
-  let db = support.database()
+  use db <- support.with_database
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   let context = support.hub(db, Some(provider))
@@ -127,7 +129,8 @@ pub fn after_stop_the_engine_gets_nothing_test() {
 }
 
 pub fn an_answered_turn_does_not_stop_test() {
-  let context = support.hub(support.database(), None)
+  use database <- support.with_database
+  let context = support.hub(database, None)
   let #(name, source) = support.document(context)
   let session = support.fresh("s")
   let turn = support.claimed(context, session)
@@ -145,13 +148,14 @@ pub fn an_answered_turn_does_not_stop_test() {
   assert stop(context, session, turn.id)
     == #(409, "{\"error\":\"turn_finished\"}")
   let assert [sessions.Done(..)] = support.states(context, session)
+  Nil
 }
 
 /// The steps of the turn stay as they were, whoever writes the next one: the
 /// engine, or the one that took the turn over before the stop.
 pub fn after_stop_the_history_takes_and_gives_nothing_test() {
   use taken_over <- list.each([False, True])
-  let db = support.database()
+  use db <- support.with_database
   let context = support.hub(db, None)
   let session = support.fresh("s")
   support.drain(context)
@@ -206,7 +210,7 @@ pub fn after_stop_the_history_takes_and_gives_nothing_test() {
 /// when the interrupted engine ends the turn before the provider answers.
 pub fn a_model_call_that_was_sent_is_settled_after_stop_test() {
   use confirmed_during <- list.each([False, True])
-  let db = support.database()
+  use db <- support.with_database
   let sends = process.new_subject()
   let context = support.hub(db, None)
   let #(name, source) = support.document(context)
@@ -256,7 +260,8 @@ pub fn a_model_call_that_was_sent_is_settled_after_stop_test() {
 }
 
 pub fn a_call_with_an_unknown_outcome_stays_held_after_stop_test() {
-  let context = support.hub(support.database(), None)
+  use database <- support.with_database
+  let context = support.hub(database, None)
   let session = support.fresh("s")
   let turn = support.claimed(context, session)
   let interrupted =
@@ -289,7 +294,8 @@ pub fn a_refused_request_is_not_repeated_after_stop_test() {
       send_ms: 1000,
       window_ms: 60_000,
     )
-  let context = Context(..support.hub(support.database(), None), retry:)
+  use database <- support.with_database
+  let context = Context(..support.hub(database, None), retry:)
   let session = support.fresh("s")
   let turn = support.claimed(context, session)
   let sends = process.new_subject()
@@ -322,7 +328,7 @@ pub fn a_refused_request_is_not_repeated_after_stop_test() {
 
 pub fn the_page_shows_a_stop_test() {
   let page = fn(state) {
-    pages.session(support.visit, "session", "key", [
+    pages.session(support.visit, "session", "key", support.nothing_shown(), [
       session_api.Priced(
         sessions.Entry(1, "Compare", Some(sessions.Turn("t-1", state)), None),
         usage.TurnCost(0, 0),
