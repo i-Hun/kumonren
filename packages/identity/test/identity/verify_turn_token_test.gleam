@@ -2,12 +2,14 @@
 
 import gleam/bit_array
 import gleam/crypto
+import gleam/dynamic/decode
 import gleam/json
 import gleam/list
 import gleam/result
 import gleam/string
 import identity
 import identity/fixtures
+import identity/jwt
 
 fn forged(token: String) -> Nil {
   assert fixtures.verify(token, 1000, "turn-1") == Error(identity.Forged)
@@ -16,10 +18,11 @@ fn forged(token: String) -> Nil {
 fn payload_json(
   grant: identity.Grant,
   expires_at: Int,
-  use_mark: String,
+  audience: String,
 ) -> String {
   json.object([
-    #("use", json.string(use_mark)),
+    #("iss", json.string("kumoren")),
+    #("aud", json.string(audience)),
     #("turn", json.string(grant.turn_id)),
     #("session", json.string(grant.session_id)),
     #("claim", json.int(grant.claim_number)),
@@ -31,12 +34,11 @@ fn payload_json(
   |> json.to_string
 }
 
-fn signed(text: String, algorithm: crypto.HashAlgorithm) -> String {
-  crypto.sign_message(
-    bit_array.from_string(text),
-    bit_array.from_string(fixtures.secret),
-    algorithm,
-  )
+/// Signed with the right key, whatever the claims say.
+fn signed(claims: String) -> String {
+  let assert Ok(key) = jwt.key(fixtures.secret)
+  let assert Ok(token) = jwt.sign(key, claims)
+  token
 }
 
 fn encoded(text: String) -> String {
@@ -137,11 +139,11 @@ pub fn wider_tools_glued_to_old_signature_are_forged_test() {
   let assert [header, _, signature] = string.split(token, on: ".")
   let wider =
     identity.Grant(..fixtures.grant(), tools: ["atlas.read", "atlas.write"])
-  let payload = payload_json(wider, 1060, "kumoren.turn.v1") |> encoded
+  let payload = payload_json(wider, 1060, "kumoren.turn") |> encoded
   forged(string.concat([header, ".", payload, ".", signature]))
 }
 
-pub fn signed_without_use_is_forged_test() {
+pub fn signed_without_issuer_and_audience_is_forged_test() {
   let json =
     json.object([
       #("turn", json.string("turn-1")),
@@ -153,60 +155,78 @@ pub fn signed_without_use_is_forged_test() {
       #("exp", json.int(1100)),
     ])
     |> json.to_string
-  forged(signed(json, crypto.Sha256))
+  forged(signed(json))
 }
 
-pub fn signed_with_another_use_is_forged_test() {
+pub fn signed_for_another_audience_is_forged_test() {
   let grant = fixtures.grant()
-  forged(signed(payload_json(grant, 1100, "kumoren.session.v1"), crypto.Sha256))
+  forged(signed(payload_json(grant, 1100, "kumoren.session")))
 }
 
 pub fn signed_with_invalid_grant_is_forged_test() {
   let grant = identity.Grant(..fixtures.grant(), agent: "")
-  forged(signed(payload_json(grant, 1100, "kumoren.turn.v1"), crypto.Sha256))
+  forged(signed(payload_json(grant, 1100, "kumoren.turn")))
   let grant =
     identity.Grant(..fixtures.grant(), tools: ["atlas.read", "atlas.read"])
-  forged(signed(payload_json(grant, 1100, "kumoren.turn.v1"), crypto.Sha256))
+  forged(signed(payload_json(grant, 1100, "kumoren.turn")))
   let grant = identity.Grant(..fixtures.grant(), claim_number: 0)
-  forged(signed(payload_json(grant, 1100, "kumoren.turn.v1"), crypto.Sha256))
+  forged(signed(payload_json(grant, 1100, "kumoren.turn")))
 }
 
 /// A token from before claims had numbers names no claim.
 pub fn signed_without_a_claim_is_forged_test() {
-  let text = payload_json(fixtures.grant(), 1100, "kumoren.turn.v1")
+  let text = payload_json(fixtures.grant(), 1100, "kumoren.turn")
   let without = string.replace(text, "\"claim\":3,", "")
   assert without != text
-  forged(signed(without, crypto.Sha256))
+  forged(signed(without))
 }
 
 pub fn signed_with_another_shape_is_forged_test() {
   let json =
     json.object([
-      #("use", json.string("kumoren.turn.v1")),
+      #("iss", json.string("kumoren")),
+      #("aud", json.string("kumoren.turn")),
       #("turn", json.string("turn-1")),
       #("exp", json.int(1100)),
     ])
     |> json.to_string
-  forged(signed(json, crypto.Sha256))
+  forged(signed(json))
 }
 
-pub fn signed_with_sha512_is_forged_test() {
-  let grant = fixtures.grant()
-  forged(signed(payload_json(grant, 1100, "kumoren.turn.v1"), crypto.Sha512))
-}
-
-pub fn signed_with_another_header_is_forged_test() {
-  let grant = fixtures.grant()
-  let payload = payload_json(grant, 1100, "kumoren.turn.v1") |> encoded
-  let header = bit_array.base64_url_encode(<<"HS384":utf8>>, False)
-  let signature =
-    crypto.hmac(
-      bit_array.from_string(header <> "." <> payload),
-      crypto.Sha384,
-      bit_array.from_string(fixtures.secret),
+/// The public key is known to everyone, so nothing made from it may pass.
+pub fn a_header_cannot_choose_the_algorithm_test() {
+  let assert [_, claims, signature] = string.split(fixtures.issued(), on: ".")
+  let assert Ok(x) =
+    json.parse(
+      identity.public_keys(fixtures.key()),
+      decode.at(["keys"], decode.list(decode.at(["x"], decode.string))),
     )
-    |> bit_array.base64_url_encode(False)
-  forged(string.concat([header, ".", payload, ".", signature]))
+    |> result.try(fn(keys) {
+      list.first(keys) |> result.replace_error(json.UnexpectedEndOfInput)
+    })
+  let assert Ok(public) = bit_array.base64_url_decode(x)
+  let hmac = fn(header, secret) {
+    let text = encoded(header) <> "." <> claims
+    let mac = crypto.hmac(<<text:utf8>>, crypto.Sha256, secret)
+    text <> "." <> bit_array.base64_url_encode(mac, False)
+  }
+  let hs256 = "{\"alg\":\"HS256\",\"typ\":\"JWT\"}"
+  forged(hmac(hs256, public))
+  forged(hmac(hs256, <<x:utf8>>))
+  forged(hmac(hs256, <<fixtures.secret:utf8>>))
+  let none = encoded("{\"alg\":\"none\"}")
+  forged(none <> "." <> claims <> ".")
+  forged(none <> "." <> claims <> "." <> signature)
+}
+
+/// The format before key pairs.
+pub fn a_token_of_the_shared_secret_is_forged_test() {
+  let text = payload_json(fixtures.grant(), 1100, "kumoren.turn")
+  forged(crypto.sign_message(
+    <<text:utf8>>,
+    <<fixtures.secret:utf8>>,
+    crypto.Sha256,
+  ))
 }
 
 pub fn garbage_tokens_are_forged_test() {
@@ -214,16 +234,20 @@ pub fn garbage_tokens_are_forged_test() {
   forged("..")
   forged("a.b.c")
   forged("токен")
+  let assert [header, claims, _] = string.split(fixtures.issued(), on: ".")
+  forged(header <> "." <> claims <> ".")
+  forged(header <> "." <> claims <> ".AAAA")
+  forged(header <> "." <> claims)
   forged(string.repeat("A", 8193))
   forged(fixtures.issued() <> string.repeat("A", 8193))
 }
 
 pub fn token_over_the_limit_is_forged_before_crypto_test() {
   // Correctly signed and valid JSON, so only the length limit can refuse it.
-  let text = payload_json(fixtures.grant(), 1100, "kumoren.turn.v1")
-  let accepted = signed(text <> string.repeat(" ", 100), crypto.Sha256)
+  let text = payload_json(fixtures.grant(), 1100, "kumoren.turn")
+  let accepted = signed(text <> string.repeat(" ", 100))
   assert fixtures.verify(accepted, 1000, "turn-1") == Ok(fixtures.grant())
-  forged(signed(text <> string.repeat(" ", 7000), crypto.Sha256))
+  forged(signed(text <> string.repeat(" ", 7000)))
 }
 
 pub fn tampered_payload_is_forged_test() {

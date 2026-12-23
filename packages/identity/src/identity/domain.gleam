@@ -4,8 +4,6 @@ import gleam/bool
 import gleam/list
 import gleam/string
 
-pub const key_bytes = 32
-
 pub const lifetime_limit = 900
 
 const id_limit = 64
@@ -36,23 +34,6 @@ pub type Invalid {
   InvalidField(field: String)
 }
 
-/// A key that may sign turn tokens. Only `signing_key` can build one.
-pub opaque type Key {
-  Key(secret: String)
-}
-
-pub type KeyRefusal {
-  KeyTooShort
-}
-
-pub fn signing_key(secret: String) -> Result(Key, KeyRefusal) {
-  use <- bool.guard(
-    string.code_unit_size(secret) < key_bytes,
-    Error(KeyTooShort),
-  )
-  Ok(Key(secret))
-}
-
 pub fn valid_lifetime(seconds: Int) -> Bool {
   seconds >= 1 && seconds <= lifetime_limit
 }
@@ -78,10 +59,6 @@ pub fn validate(grant: Grant) -> Result(Grant, Invalid) {
     Error(InvalidField("tools")),
   )
   Ok(grant)
-}
-
-pub fn secret(key: Key) -> String {
-  key.secret
 }
 
 fn is_id(value: String) -> Bool {

@@ -1,6 +1,7 @@
 //// The payload codec shared by the two slices.
 
 import gleam/json
+import gleam/list
 import gleam/string
 import identity/domain
 import identity/payload
@@ -27,13 +28,18 @@ pub fn payload_survives_json_test() {
   assert decoded.expires_at == original.expires_at
 }
 
-pub fn another_use_is_refused_test() {
+pub fn another_issuer_or_audience_is_refused_test() {
   let text = payload.encode(sample())
-  let assert Error(Nil) =
-    payload.decode(string.replace(text, "kumoren.turn.v1", "kumoren.other.v1"))
+  use #(claim, other) <- list.each([
+    #("\"iss\":\"kumoren\"", "\"iss\":\"other\""),
+    #("\"aud\":\"kumoren.turn\"", "\"aud\":\"kumoren.session\""),
+  ])
+  let changed = string.replace(text, claim, other)
+  assert changed != text
+  assert payload.decode(changed) == Error(Nil)
 }
 
-pub fn missing_use_is_refused_test() {
+pub fn missing_issuer_and_audience_are_refused_test() {
   let grant = sample().grant
   let text =
     json.object([
@@ -50,7 +56,8 @@ pub fn missing_use_is_refused_test() {
 }
 
 pub fn wrong_shape_is_refused_test() {
-  assert payload.decode("{\"use\": \"kumoren.turn.v1\"}") == Error(Nil)
+  assert payload.decode("{\"iss\": \"kumoren\", \"aud\": \"kumoren.turn\"}")
+    == Error(Nil)
   assert payload.decode("null") == Error(Nil)
   assert payload.decode("") == Error(Nil)
 }

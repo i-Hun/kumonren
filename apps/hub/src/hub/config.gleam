@@ -23,7 +23,7 @@ pub type Config {
     access_token: String,
     /// Bearer token with which an engine claims turns.
     engine_token: String,
-    /// Signs the token of one turn.
+    /// Signs the token of one turn, and accepts one more key while keys change.
     turn_key: identity.SigningKey,
     turn_seconds: Int,
     /// How long a claimed turn stays with an engine that is silent.
@@ -109,16 +109,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     True -> Error(Invalid("KUMOREN_ENGINE_TOKEN"))
     False -> Ok(Nil)
   })
-  use secret <- result.try(required(get, "KUMOREN_TURN_KEY"))
-  // A holder of a bearer token must not be able to sign turn tokens.
-  use _ <- result.try(case secret == access_token || secret == engine_token {
-    True -> Error(Invalid("KUMOREN_TURN_KEY"))
-    False -> Ok(Nil)
-  })
-  use turn_key <- result.try(
-    identity.signing_key(secret)
-    |> result.replace_error(Invalid("KUMOREN_TURN_KEY")),
-  )
+  use turn_key <- result.try(turn_key(get, [access_token, engine_token]))
   use turn_seconds <- result.try(seconds(
     get,
     "KUMOREN_TURN_SECONDS",
@@ -202,6 +193,29 @@ fn launcher(
         True -> Error(Invalid("LAUNCHER_TOKEN"))
         False -> Ok(Some(Launcher(url, secret)))
       }
+    }
+  }
+}
+
+/// A holder of a bearer token must not be able to sign turn tokens, so none of
+/// `bearers` may be a turn key.
+fn turn_key(
+  get: Get,
+  bearers: List(String),
+) -> Result(identity.SigningKey, ConfigError) {
+  let name = "KUMOREN_TURN_KEY"
+  use secret <- result.try(required(get, name))
+  use <- bool.guard(list.contains(bearers, secret), Error(Invalid(name)))
+  use key <- result.try(
+    identity.signing_key(secret) |> result.replace_error(Invalid(name)),
+  )
+  let name = "KUMOREN_TURN_KEY_OTHER"
+  case get(name) {
+    Error(Nil) | Ok("") -> Ok(key)
+    Ok(other) -> {
+      let known = list.contains([secret, ..bearers], other)
+      use <- bool.guard(known, Error(Invalid(name)))
+      identity.accept_other(key, other) |> result.replace_error(Invalid(name))
     }
   }
 }

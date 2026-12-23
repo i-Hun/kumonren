@@ -1,4 +1,5 @@
 import ffi
+import gleam/bit_array
 import gleam/erlang/process
 import gleeunit
 
@@ -43,4 +44,24 @@ pub fn a_stream_without_a_server_is_a_typed_failure_test() {
   // The client wrote nothing to the mailbox of the caller.
   let mailbox = process.new_selector() |> process.select_other(fn(_) { Nil })
   assert process.selector_receive(mailbox, 50) == Error(Nil)
+}
+
+/// The second example of RFC 8032, section 7.1.
+pub fn ed25519_signs_as_the_standard_says_test() {
+  let assert Ok(private) =
+    bit_array.base16_decode(
+      "4CCD089B28FF96DA9DB6C346EC114E0F5B8A319F35ABA624DA8CF6ED4FB8A6FB",
+    )
+  let assert Ok(public) = ffi.ed25519_public_key(private)
+  assert bit_array.base16_encode(public)
+    == "3D4017C3E843895A92B70AA74D1B7EBC9C982CCF2EC4968CC0CD55F12AF4660C"
+  let assert Ok(signature) = ffi.ed25519_sign(<<0x72>>, private)
+  assert bit_array.base16_encode(signature)
+    == "92A009A9F0D4CAB8720E820B5F642540A2B27B5416503F8FB3762223EBDB69DA085AC1E43E15996E458F3613D0F11D8C387B2EAEB4302AEEB00D291612BB0C00"
+  assert ffi.ed25519_verify(<<0x72>>, signature, public)
+  assert !ffi.ed25519_verify(<<0x73>>, signature, public)
+  assert !ffi.ed25519_verify(<<0x72>>, <<>>, public)
+  assert !ffi.ed25519_verify(<<0x72>>, signature, <<>>)
+  assert ffi.ed25519_public_key(<<1>>) == Error(Nil)
+  assert ffi.ed25519_sign(<<>>, <<1>>) == Error(Nil)
 }

@@ -1,4 +1,4 @@
-//// The JSON payload of a turn token, shared by the issue and verify slices.
+//// The claims of a turn token, shared by the issue and verify slices.
 
 import gleam/bool
 import gleam/dynamic/decode
@@ -6,7 +6,11 @@ import gleam/json
 import gleam/result
 import identity/domain
 
-pub const use_name = "kumoren.turn.v1"
+/// Who issues a turn token, and what it is for. A gateway in front of tools
+/// must require both: they keep a turn token apart from any other one.
+pub const issuer = "kumoren"
+
+pub const audience = "kumoren.turn"
 
 pub type Payload {
   Payload(grant: domain.Grant, expires_at: Int)
@@ -14,7 +18,8 @@ pub type Payload {
 
 pub fn encode(payload: Payload) -> String {
   json.object([
-    #("use", json.string(use_name)),
+    #("iss", json.string(issuer)),
+    #("aud", json.string(audience)),
     #("turn", json.string(payload.grant.turn_id)),
     #("session", json.string(payload.grant.session_id)),
     #("claim", json.int(payload.grant.claim_number)),
@@ -28,7 +33,8 @@ pub fn encode(payload: Payload) -> String {
 
 pub fn decode(text: String) -> Result(Payload, Nil) {
   let decoder = {
-    use use_mark <- decode.field("use", decode.string)
+    use issued_by <- decode.field("iss", decode.string)
+    use meant_for <- decode.field("aud", decode.string)
     use turn <- decode.field("turn", decode.string)
     use session <- decode.field("session", decode.string)
     use claim <- decode.field("claim", decode.int)
@@ -37,7 +43,7 @@ pub fn decode(text: String) -> Result(Payload, Nil) {
     use tools <- decode.field("tools", decode.list(decode.string))
     use expires_at <- decode.field("exp", decode.int)
     decode.success(#(
-      use_mark,
+      #(issued_by, meant_for),
       turn,
       session,
       claim,
@@ -47,10 +53,10 @@ pub fn decode(text: String) -> Result(Payload, Nil) {
       expires_at,
     ))
   }
-  use #(use_mark, turn, session, claim, agent, model, tools, expires_at) <- result.try(
+  use #(origin, turn, session, claim, agent, model, tools, expires_at) <- result.try(
     json.parse(from: text, using: decoder) |> result.replace_error(Nil),
   )
-  use <- bool.guard(use_mark != use_name, Error(Nil))
+  use <- bool.guard(origin != #(issuer, audience), Error(Nil))
   let grant =
     domain.Grant(
       turn_id: turn,

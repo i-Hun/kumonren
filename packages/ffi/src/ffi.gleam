@@ -3,6 +3,8 @@
 //// HTTP through `httpc`, gRPC through `grpcbox`, jobs through `Oban`.
 
 import ffi/address
+import ffi/clock
+import ffi/ed25519
 import ffi/grpc
 import ffi/http_messages
 import ffi/signal
@@ -18,6 +20,12 @@ import gleam/string
 pub const on_sigterm = signal.on_sigterm
 
 pub const halt = signal.halt
+
+pub const ed25519_public_key = ed25519.public_key
+
+pub const ed25519_sign = ed25519.sign
+
+pub const ed25519_verify = ed25519.verify
 
 /// Convert only lost sockets that pog 4.1 cannot represent as a QueryError.
 @external(erlang, "Elixir.Ffi.Pog", "connected")
@@ -131,11 +139,7 @@ pub type HttpFailure {
   HttpBroken
 }
 
-/// Milliseconds of a clock that never goes back. It counts from an arbitrary
-/// point, so only a difference of two readings means anything.
-pub fn monotonic_ms() -> Int {
-  monotonic_time(atom.create("millisecond"))
-}
+pub const monotonic_ms = clock.monotonic_ms
 
 pub type HttpReply =
   #(Int, List(#(String, String)), BitArray)
@@ -390,11 +394,7 @@ fn httpc_request(
 @external(erlang, "httpc", "cancel_request")
 fn httpc_cancel(request_id: Dynamic) -> Nil
 
-/// The first IPv4 address of a host, as this computer resolves its name.
 pub const ipv4 = address.ipv4
-
-@external(erlang, "erlang", "monotonic_time")
-fn monotonic_time(unit: Atom) -> Int
 
 @external(erlang, "application", "ensure_all_started")
 fn ensure_all_started(application: Atom) -> Result(Dynamic, Dynamic)

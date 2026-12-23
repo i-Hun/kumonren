@@ -37,9 +37,11 @@ spec:
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: LAUNCHER_TOKEN}
             {{- end }}
-            - name: KUMOREN_CLAIM_SECONDS
+            {{- range list "KUMOREN_CLAIM_SECONDS" "KUMOREN_TURN_KEY_OTHER" }}
+            - name: {{ . }}
               valueFrom:
-                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMOREN_CLAIM_SECONDS, optional: true}
+                secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}
+            {{- end }}
             {{- if .Values.hub.reportsConfigMap }}
             - {name: KUMOREN_REPORT_A, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 0) | quote }}}
             - {name: KUMOREN_REPORT_B, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 1) | quote }}}

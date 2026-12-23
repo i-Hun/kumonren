@@ -1,13 +1,19 @@
 //// Public entry of the identity module. Other packages import only this file.
 ////
-//// A turn token is a JSON payload signed with HMAC-SHA256. It grants one
-//// engine the right of one turn for a few minutes; it is not a session cookie.
+//// A turn token is a JWT signed with Ed25519. It grants one engine the right of
+//// one turn for a few minutes; it is not a session cookie. Whoever has the
+//// public keys can check it, and only the hub can sign it.
 //// The key of a sandbox opens that sandbox at the launcher.
 
+import gleam/bool
+import gleam/json
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
 import identity/domain
 import identity/issue_turn_token/handler as issue
+import identity/jwt
 import identity/ports
 import identity/sandbox_key
 import identity/verify_turn_token/handler as verify
@@ -30,16 +36,20 @@ pub type Clock =
 
 pub type KeyRefusal {
   KeyTooShort
+  /// `crypto` gave no pair for the secret.
+  NoKeyPair
 }
 
-/// A key that signs turn tokens. It never appears in an error.
+/// The key pair that signs turn tokens, and one more that is only accepted
+/// while keys change. They never appear in an error.
 pub opaque type SigningKey {
-  SigningKey(inner: domain.Key)
+  SigningKey(current: jwt.Key, other: Option(jwt.Key))
 }
 
 pub type IssueRefusal {
   InvalidGrant(field: String)
   InvalidLifetime
+  NotSigned
 }
 
 pub type TokenRefusal {
@@ -48,11 +58,42 @@ pub type TokenRefusal {
   OtherTurn
 }
 
-/// A secret of at least 32 bytes. There is no default key.
+const secret_bytes = 32
+
+/// A secret of at least 32 bytes gives the key pair. There is no default.
 pub fn signing_key(secret: String) -> Result(SigningKey, KeyRefusal) {
-  case domain.signing_key(secret) {
-    Ok(inner) -> Ok(SigningKey(inner))
-    Error(domain.KeyTooShort) -> Error(KeyTooShort)
+  key_pair(secret) |> result.map(SigningKey(_, other: None))
+}
+
+/// Tokens of the other secret are accepted too, and its public key is listed.
+/// So a new key is known everywhere before it signs, and an old one until its
+/// last token expires.
+pub fn accept_other(
+  key: SigningKey,
+  secret: String,
+) -> Result(SigningKey, KeyRefusal) {
+  key_pair(secret)
+  |> result.map(fn(other) { SigningKey(..key, other: Some(other)) })
+}
+
+fn key_pair(secret: String) -> Result(jwt.Key, KeyRefusal) {
+  use <- bool.guard(
+    string.code_unit_size(secret) < secret_bytes,
+    Error(KeyTooShort),
+  )
+  jwt.key(secret) |> result.replace_error(NoKeyPair)
+}
+
+/// The JSON Web Key Set with which a gateway checks turn tokens.
+pub fn public_keys(key: SigningKey) -> String {
+  json.object([#("keys", json.array(key_list(key), jwt.public))])
+  |> json.to_string
+}
+
+fn key_list(key: SigningKey) -> List(jwt.Key) {
+  case key.other {
+    Some(other) -> [key.current, other]
+    None -> [key.current]
   }
 }
 
@@ -67,9 +108,8 @@ pub fn issue_turn_token(
   grant grant: Grant,
   lifetime_seconds lifetime_seconds: Int,
 ) -> Result(String, IssueRefusal) {
-  let SigningKey(inner) = key
   issue.handle(
-    inner,
+    key.current,
     clock.now(),
     issue.Command(grant: to_domain(grant), lifetime_seconds:),
   )
@@ -87,8 +127,7 @@ pub fn verify_turn_token(
   token token: String,
   turn_id turn_id: String,
 ) -> Result(Grant, TokenRefusal) {
-  let SigningKey(inner) = key
-  verify.handle(inner, clock.now(), token, turn_id)
+  verify.handle(key_list(key), clock.now(), token, turn_id)
   |> result.map(to_public)
   |> result.map_error(token_refusal)
 }
@@ -133,6 +172,7 @@ fn issue_refusal(refusal: issue.Refusal) -> IssueRefusal {
   case refusal {
     issue.InvalidGrant(field:) -> InvalidGrant(field)
     issue.InvalidLifetime -> InvalidLifetime
+    issue.NotSigned -> NotSigned
   }
 }
 
