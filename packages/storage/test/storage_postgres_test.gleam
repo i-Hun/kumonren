@@ -62,31 +62,23 @@ pub fn death_of_the_caller_ends_its_transaction_test() {
   assert take_lock(db, key) == Ok(1)
 }
 
-/// `pog` 4.1.0 has no case for some socket errors. Then the caller crashes
-/// instead of getting `Unavailable`, see ADR-0043. It never sees a success.
+/// Even a socket error during rollback must reach the caller as Unavailable.
 pub fn lost_connection_never_looks_like_success_test() {
   let db = pool()
   let outcome = process.new_subject()
-  let caller =
+  let _caller =
     process.spawn_unlinked(fn() {
       let result =
         in_transaction(db, fn(tx) {
           use backend <- result.try(number(tx, "select pg_backend_pid()"))
           let kill =
             "select pg_terminate_backend(" <> int.to_string(backend) <> ")::int"
-          let _ = number(db, kill)
+          assert number(db, kill) == Ok(1)
           number(tx, "select 1 from pg_sleep(0.05)")
         })
       process.send(outcome, result)
     })
-  case process.receive(outcome, within: 2000) {
-    Ok(result) -> {
-      assert result == Error(Unavailable)
-    }
-    Error(Nil) -> {
-      assert !process.is_alive(caller)
-    }
-  }
+  assert process.receive(outcome, within: 2000) == Ok(Error(Unavailable))
   assert number(db, "select 1") == Ok(1)
 }
 

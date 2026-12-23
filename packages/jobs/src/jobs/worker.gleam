@@ -43,7 +43,10 @@ pub fn start(
 
 fn queue(worker: Worker) -> ffi.Queue {
   let limit_ms = domain.attempt_limit_ms(worker)
-  use job <- ffi.Queue(name: worker.queue, limit_ms:)
+  use job <- ffi.Queue(name: worker.queue, remaining_ms: domain.remaining_ms(
+    limit_ms,
+    _,
+  ))
   let ffi.QueueJob(key:, payload:, attempt:, attempts:) = job
   case
     worker.run(Claim(queue: worker.queue, key:, payload:, attempt:, attempts:))

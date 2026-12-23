@@ -332,7 +332,14 @@ pub fn supervised_worker_survives_crash_and_hang_test() {
   assert state(db, queue, "crash") == #("discarded", 1)
   assert string.contains(errors(db, queue, "crash"), "a crash on purpose")
   assert eventually(fn() { state(db, queue, "hang") == #("discarded", 1) }, 20)
-  assert string.contains(errors(db, queue, "hang"), "timed out after 3000ms")
+  let assert Ok(#(_, duration)) =
+    string.split_once(
+      errors(db, queue, "hang"),
+      "Oban.TimeoutError) Ffi.Queue.Worker timed out after ",
+    )
+  let assert Ok(#(ms, _)) = string.split_once(duration, "ms")
+  let assert Ok(limit) = int.parse(ms)
+  assert limit > 0 && limit <= 3000
   stop(running)
 }
 
@@ -393,4 +400,69 @@ pub fn second_start_of_a_name_leaves_the_first_one_alone_test() {
   assert add(db, queue, "a", 1) == Ok(Enqueued)
   assert eventually(fn() { state(db, queue, "a") == #("completed", 1) }, 100)
   stop(first.pid)
+}
+
+pub fn concurrent_starts_keep_the_winners_handler_test() {
+  let db = pool(2)
+  let queue = fresh_queue()
+  let assert Ok(url) = envoy.get("DATABASE_URL")
+  let name = "jobs_test_" <> queue
+  let inbox = process.new_subject()
+  let results =
+    [1, 2, 3, 4, 5, 6, 7, 8]
+    |> list.map(fn(id) {
+      fn() {
+        let w =
+          worker(queue, fn(_) {
+            process.send(inbox, id)
+            jobs.done
+          })
+        case jobs.supervised_as(name, url, [w]).start() {
+          Ok(started) -> {
+            process.unlink(started.pid)
+            Ok(#(id, started.pid))
+          }
+          Error(_) -> Error(Nil)
+        }
+      }
+    })
+    |> at_once
+  let assert [#(winner, pid)] = list.filter_map(results, fn(x) { x })
+  assert add(db, queue, "winner", 1) == Ok(Enqueued)
+  assert process.receive(inbox, within: 5000) == Ok(winner)
+  process.kill(pid)
+}
+
+/// A slow claim uses up the attempt before the handler can start.
+pub fn expired_claim_never_reaches_the_handler_test() {
+  let db = pool(2)
+  let queue = fresh_queue()
+  let inbox = process.new_subject()
+  let assert Ok(_) =
+    pog.query(
+      "create or replace function jobs.slow_claim() returns trigger language plpgsql as $$ begin perform pg_sleep(1.2); return new; end $$",
+    )
+    |> pog.execute(db)
+  let assert Ok(_) =
+    pog.query(
+      "create trigger slow_claim before update on jobs.oban_jobs for each row when (new.queue = '"
+      <> queue
+      <> "' and new.state = 'executing' and new.attempt = 1) execute function jobs.slow_claim()",
+    )
+    |> pog.execute(db)
+  let pid =
+    start([
+      worker(queue, fn(claim) {
+        process.send(inbox, claim.attempt)
+        jobs.done
+      }),
+    ])
+  assert add(db, queue, "slow", 2) == Ok(Enqueued)
+  let received = process.receive(inbox, within: 10_000)
+  let assert Ok(_) =
+    pog.query("drop trigger slow_claim on jobs.oban_jobs") |> pog.execute(db)
+  let assert Ok(_) =
+    pog.query("drop function jobs.slow_claim()") |> pog.execute(db)
+  stop(pid)
+  assert received == Ok(2)
 }

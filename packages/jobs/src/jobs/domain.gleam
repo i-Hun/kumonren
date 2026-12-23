@@ -87,7 +87,7 @@ pub fn new_job(
   payload payload: String,
   attempts attempts: Int,
 ) -> Result(NewJob, Invalid) {
-  use <- bool.guard(!is_name(queue, queue_limit), Error(InvalidQueue))
+  use <- bool.guard(!is_queue(queue), Error(InvalidQueue))
   use <- bool.guard(!is_name(key, key_limit), Error(InvalidKey))
   use <- bool.guard(has_null(payload), Error(InvalidPayload))
   use <- bool.guard(attempts < 1, Error(InvalidAttempts))
@@ -138,7 +138,7 @@ fn add_queue(
   worker: Worker,
 ) -> Result(List(String), InvalidWorkers) {
   let Worker(queue:, lease_seconds:, idle_ms:, ..) = worker
-  use <- bool.guard(!is_name(queue, queue_limit), Error(WrongQueueName))
+  use <- bool.guard(!is_queue(queue), Error(WrongQueueName))
   use <- bool.guard(list.contains(known, queue), Error(SharedQueue(queue)))
   use <- bool.guard(lease_seconds < 2, Error(LeaseTooShort(queue)))
   use <- bool.guard(idle_ms < 1, Error(NoPause(queue)))
@@ -148,7 +148,8 @@ fn add_queue(
 pub fn describe(invalid: InvalidWorkers) -> String {
   case invalid {
     NoWorkers -> "there is no worker to start"
-    WrongQueueName -> "the name of a queue has 1 to 127 characters"
+    WrongQueueName ->
+      "a queue needs 1 to 127 characters and cannot be named nil"
     SharedQueue(queue:) -> "two workers of the queue " <> queue
     LeaseTooShort(queue:) ->
       "the worker of the queue "
@@ -164,6 +165,11 @@ pub fn attempt_limit_ms(worker: Worker) -> Int {
   worker.lease_seconds * 1000 - reserve_ms
 }
 
+/// Oban dates an attempt before it waits for PostgreSQL to return the claim.
+pub fn remaining_ms(limit_ms: Int, elapsed_ms: Int) -> Int {
+  int.max(0, limit_ms - int.max(0, elapsed_ms))
+}
+
 /// The pause after a failed attempt: 2, 4, 8 seconds and so on, up to five
 /// minutes.
 pub fn pause_seconds(attempt: Int) -> Int {
@@ -171,6 +177,11 @@ pub fn pause_seconds(attempt: Int) -> Int {
     True -> int.min(int.bitwise_shift_left(1, attempt), longest_pause)
     False -> longest_pause
   }
+}
+
+// Elixir converts the atom nil to an empty string when Oban names a queue.
+fn is_queue(queue: String) -> Bool {
+  queue != "nil" && is_name(queue, queue_limit)
 }
 
 fn is_name(value: String, limit: Int) -> Bool {

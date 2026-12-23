@@ -1,6 +1,7 @@
 //// PostgreSQL access shared by every module: the pool, transactions and the
 //// one place where driver errors become typed failures.
 
+import ffi
 import gleam/erlang/process.{type Name}
 import gleam/result
 import gleam/string
@@ -76,7 +77,11 @@ pub fn transaction(
   on_failure to_error: fn(Failure) -> error,
   run work: fn(pog.Connection) -> Result(value, error),
 ) -> Result(value, error) {
-  pog.transaction(db, work)
+  use outcome <- result.try(
+    ffi.connected(fn() { pog.transaction(db, work) })
+    |> result.map_error(fn(_) { to_error(Unavailable) }),
+  )
+  outcome
   |> result.map_error(fn(error) {
     case error {
       pog.TransactionQueryError(error) -> to_error(failure(error))

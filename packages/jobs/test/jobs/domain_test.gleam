@@ -11,6 +11,11 @@ fn job(queue: String, key: String) -> Result(Nil, domain.Invalid) {
   |> result.replace(Nil)
 }
 
+pub fn nil_is_not_an_oban_queue_test() {
+  assert job("nil", "k") == Error(domain.InvalidQueue)
+  assert domain.timing([worker("nil", 2, 1)]) == Error(domain.WrongQueueName)
+}
+
 pub fn names_have_a_limit_test() {
   assert job(string.repeat("q", 127), string.repeat("k", 200)) == Ok(Nil)
   assert job(string.repeat("q", 128), "k") == Error(domain.InvalidQueue)
@@ -35,6 +40,8 @@ pub fn long_pause_has_a_limit_test() {
 
 pub fn attempt_ends_a_second_before_its_lease_test() {
   assert domain.attempt_limit_ms(worker("a", 30, 100)) == 29_000
+  assert domain.remaining_ms(3000, 2500) == 500
+  assert domain.remaining_ms(3000, 3500) == 0
 }
 
 pub fn longest_lease_and_shortest_pause_set_the_timing_test() {

@@ -25,7 +25,7 @@ Our own table and Oban 2.24.3 went through the same failures on a real PostgreSQ
 - `pog` and `squirrel` stay for our own tables. Ecto is used by Oban alone.
 - The tables of Oban live in the schema `jobs` of the same database. Our migration holds its version 14. Oban does not check the version when it starts, so a test compares the two: an update of Oban that needs a new migration fails in CI.
 - Other packages see `enqueue` in the transaction of the caller, and a worker with a typed outcome. On 2026-12-23 the owner approved replacing the prototype API without a compatibility layer. Oban takes and closes jobs, so `postgres`, `claim` and `finish` are gone and `worker` no longer needs a store.
-- One application starts one Oban with all its queues. Orphans are freed after the longest limit among them.
+- One application starts one Oban with all its queues. Orphans are freed after the longest limit among them. The attempt budget starts at `attempted_at`, before the claim returns. An expired claim never enters the handler. Workers require synchronised clocks and idempotent effects: rescue is at least once, not fencing.
 - Finished jobs are kept. A deleted job would free its key, and the same request would run again. Cleanup is switched on together with a rule for how long a key is remembered.
 
 ## Alternatives
@@ -35,7 +35,7 @@ Our own table and Oban 2.24.3 went through the same failures on a real PostgreSQ
 
 ## Found on the way
 - `pog.transaction` has no savepoints. Inside another transaction its commit ends the outer one. `usage.reserve` opens a transaction of its own, so today it cannot share one with a job. The first change that needs both must give `usage` an entry for an open transaction, as `audit.record` and `sessions` have.
-- `pog` 4.1.0 reports a lost connection inside a transaction as *unavailable*, but in about one of ten cases it crashes the calling process, because its `convert_error` has no case for `einval`. Nothing is stored wrongly. The caller of the hub sees 500 instead of 503.
+- `pog` 4.1.0 can raise on an unrecognised socket error or a failed rollback after disconnect. At the transaction boundary the FFI converts these driver failures to `Unavailable` (HTTP 503), not a successful write. Other exceptions propagate.
 - A transaction that never ends is cut after five seconds.
 - One node leads: it announces new jobs, retries and orphans. When it dies, another one leads after up to a minute, and until then jobs can wait. Nothing is lost.
 - An orphan is found by the clocks of the nodes, with a reserve of one second. If they differ by more, a job can run twice, which every job must stand anyway.
