@@ -36,7 +36,7 @@ launcher:
 #
 # Use string selector values and keyed tolerations with explicit effect and string fields only (no tolerationSeconds). The policy also allows the standard not-ready and unreachable NoExecute tolerations for 300 seconds. Use `Always`, `IfNotPresent` or `Never`. The launcher passes names to the kubelet, not credentials. Only the trusted deployment configuration supplies `SANDBOX_PLACEMENT`, not a sandbox request.
 #
-# Choose the same context, existing namespace, release name and reviewed values for both steps. Stop new launches during an upgrade. First, as cluster administrator (tested on Kubernetes 1.32.1 and 1.35.8; charts require 1.32+):
+# Choose the same context, existing namespace, release name and reviewed values for both steps. Stop new launches during an upgrade: a policy admits only the pods of a launcher of the same commit. First, as cluster administrator (tested on Kubernetes 1.32.1 and 1.35.8; charts require 1.32+):
 #
 # ctx=$(kubectl config current-context)
 # ns=kumoren-dev

@@ -83,6 +83,20 @@ pub fn pod_has_no_rights_test() {
   assert container(["securityContext", "capabilities"], fields()) == ["drop"]
 }
 
+pub fn only_the_disk_and_tmp_can_be_written_test() {
+  assert container(["securityContext", "readOnlyRootFilesystem"], decode.bool)
+  let mount = {
+    use name <- decode.field("name", decode.string)
+    use path <- decode.field("mountPath", decode.string)
+    decode.success(#(name, path))
+  }
+  assert container(["volumeMounts"], decode.list(mount))
+    == [#("files", "/sandbox"), #("temporary", "/tmp")]
+  // The file behind it is on the node and has no limit of its size.
+  assert container(["terminationMessagePath"], decode.string)
+    == "/root/termination-log"
+}
+
 pub fn nothing_else_reaches_the_pod_test() {
   // A field such as hostNetwork or env would show up here.
   assert pod(["spec"], fields())
@@ -94,20 +108,22 @@ pub fn nothing_else_reaches_the_pod_test() {
   assert container([], fields())
     == [
       "command", "image", "imagePullPolicy", "name", "resources",
-      "securityContext", "volumeMounts",
+      "securityContext", "terminationMessagePath", "volumeMounts",
     ]
   let volume = {
     use fields <- decode.then(fields())
-    use claim <- decode.subfield(
+    use claim <- decode.then(decode.optionally_at(
       ["persistentVolumeClaim", "claimName"],
+      "",
       decode.string,
-    )
+    ))
     decode.success(#(fields, claim))
   }
   assert pod(["spec", "volumes"], decode.list(volume))
-    == [#(["name", "persistentVolumeClaim"], "sandbox-a-1")]
-  let mount = decode.at(["mountPath"], decode.string)
-  assert container(["volumeMounts"], decode.list(mount)) == ["/sandbox"]
+    == [
+      #(["name", "persistentVolumeClaim"], "sandbox-a-1"),
+      #(["emptyDir", "name"], ""),
+    ]
 }
 
 pub fn a_dead_pod_stays_dead_and_ends_quickly_test() {
