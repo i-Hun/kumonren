@@ -183,6 +183,22 @@ def nothing_secret_is_logged(stack, backs):
     print("ok: the log has no token, code, cookie or client secret")
 
 
+def the_installation_shuts_a_person_out(stack, bob):
+    command = lambda *words: stack.compose(
+        "exec", "--no-TTY", "hub", "/app/entrypoint.sh", "run", *words)
+    [line] = [line for line in command("people").splitlines() if '"Bob Example"' in line]
+    person = line.split()[0]
+    command("administrator", person)
+    same(stack.sql("select person, role from rights.role_change where scope = 'company'"),
+         [f"{person}|lead"], "the administrator")
+    same(bob.is_in(), True, "the administrator in the browser")
+    command("disable", person)
+    same(bob.is_in(), False, "Bob after the command")
+    same(stack.sql("select role is null from rights.role_change order by change desc limit 1"),
+         ["t"], "the role of Bob")
+    print("ok: a command names the administrator, and another one shuts them out")
+
+
 def main():
     with Stack(realm) as stack:
         browser = Browser(stack)
@@ -200,6 +216,7 @@ def main():
         sign_out(stack, bob)
         code = bob.sign_in("bob", PASSWORDS["bob"])
         nothing_secret_is_logged(stack, [code])
+        the_installation_shuts_a_person_out(stack, bob)
         liar.scenario(stack)
 
 

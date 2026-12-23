@@ -47,6 +47,7 @@ pub fn store(calls: Calls) -> ports.Store {
     end_session: fn(_) { done(calls, "end_session", Nil) },
     set_disabled: fn(_, _) { done(calls, "set_disabled", True) },
     read_person: fn(_) { done(calls, "read_person", None) },
+    list_people: fn() { done(calls, "list_people", []) },
   )
 }
 

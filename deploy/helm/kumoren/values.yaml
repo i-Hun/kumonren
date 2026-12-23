@@ -40,6 +40,11 @@ images:
 
 hub:
   replicas: 1
+  # The commands of the hub for people of a company, in its pod:
+  #   /app/entrypoint.sh run people              everybody who has signed in
+  #   /app/entrypoint.sh run administrator ID    names the first administrator
+  #   /app/entrypoint.sh run disable ID          shuts a person out, ends their roles
+  #   /app/entrypoint.sh run enable ID           lets them sign in again
   # Sign-in at the OpenID Connect provider of your company. Without an issuer the
   # browser takes KUMOREN_TOKEN, the token of the one local user. Register a
   # confidential client with the redirect address <publicUrl>/auth/callback.
