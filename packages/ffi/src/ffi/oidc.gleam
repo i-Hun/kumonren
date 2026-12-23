@@ -91,7 +91,10 @@ pub fn start(
       #("backoff_type", atom.to_dynamic(atom.create("random_exponential"))),
       #(
         "provider_configuration_opts",
-        named([#("request_opts", request_options(timeout_ms))]),
+        named([
+          #("request_opts", request_options(timeout_ms)),
+          #("quirks", named([#("document_overrides", always_known())])),
+        ]),
       ),
     ]),
   )
@@ -237,6 +240,20 @@ fn failure(client: Client(failure), reason: Dynamic) -> failure {
     | "invalid_property" -> client.untrusted(name)
     _ -> client.unanswered(name)
   }
+}
+
+/// Some providers do what we need and do not say it: Microsoft Entra ID names
+/// neither refresh tokens nor PKCE, and `oidcc` would then use neither. A provider
+/// that really has no PKCE ignores its fields, as OAuth demands.
+fn always_known() -> Dynamic {
+  let texts = fn(values) { dynamic.list(list.map(values, dynamic.string)) }
+  dynamic.properties([
+    #(
+      dynamic.string("grant_types_supported"),
+      texts(["authorization_code", "refresh_token"]),
+    ),
+    #(dynamic.string("code_challenge_methods_supported"), texts(["S256"])),
+  ])
 }
 
 /// How the client proves its secret. By itself `oidcc` prefers a token signed

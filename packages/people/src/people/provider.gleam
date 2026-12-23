@@ -90,6 +90,24 @@ pub fn provider(settings: Settings) -> ports.Provider {
   )
 }
 
+/// The error that the browser brought back instead of a code. Anybody can write
+/// one into an address, so only known words get further.
+pub fn returned(error: String) -> ports.ProviderError {
+  case refused(error) {
+    ports.Denied(_) as denied -> denied
+    _ ->
+      case error {
+        "invalid_request"
+        | "unauthorized_client"
+        | "unsupported_response_type"
+        | "invalid_scope"
+        | "server_error"
+        | "temporarily_unavailable" -> ports.Unanswered(error)
+        _ -> ports.Unanswered("unknown_error")
+      }
+  }
+}
+
 /// RFC 6749 and OpenID Connect: these mean the person or the grant. Any other
 /// code is about our client or the state of the provider, and says nothing about
 /// the person.

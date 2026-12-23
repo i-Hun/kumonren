@@ -1,5 +1,6 @@
 import gleam/erlang/process
 import gleam/option.{None, Some}
+import people
 import people/attempt
 import people/fake
 import people/ports
@@ -116,4 +117,15 @@ pub fn a_disabled_person_gets_no_session_test() {
       command(attempt, attempt.state(attempt)),
     )
     == Error(handler.Disabled)
+}
+
+/// Only a word about the person is a refusal. The rest is about the settings or
+/// the state of the provider, and a made-up word never reaches the log.
+pub fn an_error_that_the_browser_brings_back_test() {
+  assert people.returned_error("access_denied")
+    == people.ProviderRefused("access_denied")
+  assert people.returned_error("invalid_scope")
+    == people.TryAgain("provider: invalid_scope")
+  assert people.returned_error("\n<script>")
+    == people.TryAgain("provider: unknown_error")
 }

@@ -42,6 +42,9 @@ fn store(scope: Scope, db: pog.Connection) -> ports.Store {
   ports.Store(
     use_attempt: use_attempt(db, _),
     start_session: fn(person, session) {
+      // Not in the transaction below: everybody else locks a person first and
+      // the sessions after that.
+      use _ <- result.try(forget_sessions(db))
       use tx <- together(scope)
       start_session(tx, person, session)
     },
@@ -86,20 +89,17 @@ fn use_attempt(db: pog.Connection, id: String) -> Result(Bool, StoreError) {
   sql.use_attempt(db, id) |> found
 }
 
+fn forget_sessions(db: pog.Connection) -> Result(Nil, StoreError) {
+  sql.forget_sessions(db, seconds(domain.age_limit), seconds(domain.idle_limit))
+  |> done
+}
+
 fn start_session(
   tx: pog.Connection,
   person: ports.NewPerson,
   session: ports.NewSession,
 ) -> Result(Option(domain.Person), StoreError) {
   let ports.NewPerson(id:, issuer:, subject:, name:) = person
-  use _ <- result.try(
-    sql.forget_sessions(
-      tx,
-      seconds(domain.age_limit),
-      seconds(domain.idle_limit),
-    )
-    |> done,
-  )
   use saved <- result.try(
     sql.save_person(tx, id, issuer, subject, name) |> query,
   )

@@ -197,6 +197,11 @@ pub fn sign_in_url(
   provider.sign_in_url(attempt) |> result.map_error(provider_refusal)
 }
 
+/// What the `error` means that a provider sends back instead of a code.
+pub fn returned_error(error: String) -> Refusal {
+  provider.returned(error) |> provider_refusal
+}
+
 /// `state` and `code` are what the browser brought back.
 pub fn sign_in_company(
   store: Store,
