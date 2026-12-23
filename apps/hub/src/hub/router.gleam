@@ -12,6 +12,7 @@ import hub/sandbox_operations
 import hub/send
 import hub/session_api
 import hub/sign_in
+import hub/tasks_api
 import hub/turn_end
 import hub/ui
 import identity
@@ -65,6 +66,11 @@ pub fn handle(request: Request, context: Context) -> Response {
       use session_id <- access.require_conversation(context, person, name)
       session_api.stop_turn(context, session_id, turn_id)
     }
+    ["api", "v1", "board"] -> {
+      use person <- sign_in.require_token(request, context)
+      use <- wisp.require_method(request, http.Get)
+      tasks_api.board(context, person.id)
+    }
     ["api", "v1", "sessions", name, "turns", turn_id, "approvals", id] -> {
       use person <- sign_in.require_token(request, context)
       use <- wisp.require_method(request, http.Post)
@@ -94,6 +100,7 @@ pub fn handle(request: Request, context: Context) -> Response {
         "model-calls" -> engine_api.model_call(request, context, turn_id)
         "tool-calls" -> engine_api.tool_call(request, context, turn_id)
         "events" -> history_api.record(request, context, turn_id)
+        "tasks" -> tasks_api.call(request, context, turn_id)
         "steering" -> history_api.steering(request, context, turn_id)
         "history" -> history_api.read(request, context, turn_id)
         "context" -> history_api.prepare(request, context, turn_id)

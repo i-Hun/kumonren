@@ -127,7 +127,7 @@ fn with_arguments(
   |> result.try(next)
 }
 
-fn described(outcome: Result(a, PortError)) -> Result(a, String) {
+pub fn described(outcome: Result(a, PortError)) -> Result(a, String) {
   use error <- result.map_error(outcome)
   "error: "
   <> result.unwrap(agent_loop.denied_code(error), "the hub did not answer")
