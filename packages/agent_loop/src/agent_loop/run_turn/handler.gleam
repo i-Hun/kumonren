@@ -81,13 +81,7 @@ fn stop_turn(
   case ports.steering() {
     Error(error) -> #(domain.JournalLost(error), state)
     Ok([]) -> #(domain.Finished(text), state)
-    Ok(corrections) ->
-      case ports.control() {
-        domain.StopRequested -> #(domain.Stopped, state)
-        domain.PauseRequested -> #(domain.Paused, state)
-        domain.Continue ->
-          inject_and_request(ports, config, state, [], corrections)
-      }
+    Ok(corrections) -> inject_and_request(ports, config, state, [], corrections)
   }
 }
 
@@ -98,6 +92,7 @@ fn inject_and_request(
   batches: List(List(ports.ToolCall)),
   corrections: List(#(Int, String)),
 ) -> #(domain.Outcome, State) {
+  use <- with_control(ports, state, batches)
   let skipped = results_for(list.flatten(batches), domain.skipped_text)
   case commit(ports, state, skipped, corrections) {
     Error(error) -> #(domain.JournalLost(error), state)
@@ -110,6 +105,7 @@ fn request(
   config: domain.Config,
   state: State,
 ) -> #(domain.Outcome, State) {
+  use <- with_control(ports, state, [])
   let number = 1 + calls.assistant_count(state.messages)
   case number > config.request_limit {
     True -> #(domain.Failed(domain.TooManyRequests), state)
@@ -209,31 +205,42 @@ fn dispatch(
   }
 }
 
-/// One boundary before each batch and before the next model request. Finishing
-/// a reply delays only steering, never control or a wait for a person.
+fn with_control(
+  ports: domain.Ports,
+  state: State,
+  batches: List(List(ports.ToolCall)),
+  proceed: fn() -> #(domain.Outcome, State),
+) -> #(domain.Outcome, State) {
+  case ports.control() {
+    domain.StopRequested -> stop_remaining(ports, state, list.flatten(batches))
+    domain.PauseRequested -> #(domain.Paused, state)
+    domain.Continue -> proceed()
+  }
+}
+
+/// A poll can outlive the control decision that allowed it. Finish mode
+/// skips the poll while calls remain, so the first check still applies.
 fn run_batches(
   ports: domain.Ports,
   config: domain.Config,
   state: State,
   batches: List(List(ports.ToolCall)),
 ) -> #(domain.Outcome, State) {
-  case ports.control() {
-    domain.StopRequested -> stop_remaining(ports, state, list.flatten(batches))
-    domain.PauseRequested -> #(domain.Paused, state)
-    domain.Continue -> {
-      let pending = case batches {
-        [_, ..] if ports.finish_batches -> Ok([])
-        _ -> ports.steering()
-      }
-      case pending, batches {
+  use <- with_control(ports, state, batches)
+  case batches {
+    [batch, ..rest] if ports.finish_batches ->
+      execute_batch(ports, config, state, batch, rest)
+    _ ->
+      case ports.steering(), batches {
         Error(error), _ -> #(domain.JournalLost(error), state)
         Ok([]), [] -> request(ports, config, state)
-        Ok([]), [batch, ..rest] ->
+        Ok([]), [batch, ..rest] -> {
+          use <- with_control(ports, state, batches)
           execute_batch(ports, config, state, batch, rest)
+        }
         Ok(corrections), _ ->
           inject_and_request(ports, config, state, batches, corrections)
       }
-    }
   }
 }
 

@@ -14,6 +14,96 @@ fn pending(calls: List(ports.ToolCall)) -> support.Script {
   )
 }
 
+const interruptions = [
+  #(domain.StopRequested, domain.Stopped),
+  #(domain.PauseRequested, domain.Paused),
+]
+
+fn interrupt_poll(
+  script: support.Script,
+  command: domain.Control,
+  corrections: List(#(Int, String)),
+) -> #(domain.RunResult, List(support.Log)) {
+  let signal = support.cell(domain.Continue)
+  support.run(
+    support.Script(..script, control: signal.get, steering: fn() {
+      signal.set(command)
+      Ok(corrections)
+    }),
+  )
+}
+
+pub fn control_during_a_poll_prevents_the_model_request_test() {
+  use #(command, outcome) <- list.each(interruptions)
+  use corrections <- list.each([[], [#(2, "change")]])
+  use finish_batches <- list.each([False, True])
+  let entries = support.start("go")
+  let script = support.Script(..support.base(entries), finish_batches:)
+  let #(result, logs) = interrupt_poll(script, command, corrections)
+  assert result.outcome == outcome
+  assert result.entries == entries
+  assert support.recorded(logs) == []
+  assert support.requested(logs) == []
+}
+
+pub fn control_during_a_poll_prevents_dispatch_and_skip_test() {
+  use #(command, outcome) <- list.each(interruptions)
+  use corrections <- list.each([[], [#(2, "change")]])
+  let script = pending([support.read_call("r"), support.write_call("w")])
+  let #(result, logs) = interrupt_poll(script, command, corrections)
+  assert result.outcome == outcome
+  assert support.executed(logs) == []
+  assert support.requested(logs) == []
+  case command {
+    domain.StopRequested -> {
+      let aborted = [
+        support.result("r", domain.aborted_text),
+        support.result("w", domain.aborted_text),
+      ]
+      assert result.entries == list.append(script.entries, aborted)
+      assert support.recorded(logs) == [aborted]
+    }
+    _ -> {
+      assert result.entries == script.entries
+      assert support.recorded(logs) == []
+    }
+  }
+}
+
+pub fn control_during_a_correction_write_preserves_only_the_commit_test() {
+  use #(command, outcome) <- list.each(interruptions)
+  let skipped = [support.result("w", domain.skipped_text)]
+  use #(script, results) <- list.each([
+    #(support.base(support.start("go")), []),
+    #(pending([]), []),
+    #(pending([support.write_call("w")]), skipped),
+  ])
+  let signal = support.cell(domain.Continue)
+  let corrections = [#(2, "change")]
+  let #(result, logs) =
+    support.run(
+      support.Script(
+        ..script,
+        control: signal.get,
+        steering: fn() { Ok(corrections) },
+        fail_record: fn(_) {
+          signal.set(command)
+          False
+        },
+      ),
+    )
+  assert result.outcome == outcome
+  assert support.executed(logs) == []
+  assert support.requested(logs) == []
+  let batch = list.append(results, [domain.Said(ports.User("change"))])
+  assert result.entries == list.append(script.entries, batch)
+  assert support.recorded(logs) == [results]
+  assert list.contains(
+    logs,
+    support.Recorded(list.length(script.entries), results, corrections),
+  )
+}
+
 pub fn recovery_preserves_unknown_results_and_skips_unstarted_calls_test() {
   let script = pending([support.read_call("r"), support.write_call("w")])
   let saved = list.append(script.entries, [domain.Dispatched("r")])
@@ -130,6 +220,7 @@ fn finish_until(control: domain.Control) -> domain.RunResult {
       ),
     )
   assert support.executed(logs) == [[read]]
+  assert support.controlled(logs) == [domain.Continue, control]
   assert !list.contains(logs, support.SteeringRead)
   assert support.requested(logs) == []
   result

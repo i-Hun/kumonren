@@ -183,7 +183,8 @@ pub fn stop_between_batches_aborts_the_rest_test() {
     let seen = control.get()
     control.set(seen + 1)
     case seen {
-      2 -> domain.StopRequested
+      // Both the model request and the read batch poll between checks.
+      4 -> domain.StopRequested
       _ -> domain.Continue
     }
   }

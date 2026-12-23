@@ -228,7 +228,8 @@ pub fn pause_then_continue_runs_the_unanswered_calls_test() {
     let seen = control.get()
     control.set(seen + 1)
     case seen {
-      1 -> domain.PauseRequested
+      // The first request checks control on both sides of its poll.
+      2 -> domain.PauseRequested
       _ -> domain.Continue
     }
   }
