@@ -1,6 +1,7 @@
 //// The PostgreSQL adapters of all slices of a turn, as one store.
 
 import pog
+import sessions/accept_message/postgres as message
 import sessions/claim_turn/postgres as claim
 import sessions/close_stopped/postgres as close
 import sessions/complete_turn/postgres as complete
@@ -23,6 +24,14 @@ pub fn turns(db: pog.Connection) -> ports.TurnStore {
     stop: stop.adapter(db),
     confirm_stop: confirm.adapter(db),
     close_stopped: close.adapter(db),
+  )
+}
+
+/// Acceptance and opening share one commit, including a replay after a lost response.
+pub fn inbox(tx: pog.Connection) -> #(ports.MessageStore, ports.TurnStore) {
+  #(
+    ports.MessageStore(append: message.append(tx, _)),
+    ports.TurnStore(..turns(tx), open: open.within(tx, _)),
   )
 }
 

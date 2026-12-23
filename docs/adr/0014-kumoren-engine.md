@@ -34,6 +34,11 @@ The loop is a port of the [oh-my-pi](https://github.com/can1357/oh-my-pi) turn l
 - The journal stores each list of entries whole or not at all, so an answer cut by the output limit is saved together with the refusals of its calls.
 - A turn ends with a typed reason; an empty budget and a wait for a person are their own ends. A call held for a person has done nothing and runs when the turn continues.
 
+## Conversation
+One planner budgets the [conversation](../ARCHITECTURE.md#agent-loop) and current turn together. A session summary can replace only whole earlier exchanges, never the current task. The writing turn can resume from it; once that turn succeeds, later turns reuse it and read only the exchanges after its cut. They do not pay to summarise the same prefix again. A failed or stopped writer publishes nothing.
+
+Summaries of steps within a turn stay local. They may contain tool data and unfinished work, so promoting them to the session would bypass the checked answer. Neither kind of summary replaces the underlying evidence or changes the engine's recovery journal.
+
 ## Base tools (amended 2026-12-22)
 `read`, `search`, `write`, `edit` and `bash` are ports of the oh-my-pi tools. Each call is one command in the sandbox, through one port.
 

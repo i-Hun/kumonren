@@ -198,6 +198,8 @@ pub fn read_history(
   }
 }
 
+pub const summary_bytes_limit = planner.summary_bytes_limit
+
 /// Bytes the text takes in the JSON message, without the quotes around it.
 /// The caller keeps the summary text within `summary_bytes` by this count.
 pub fn escaped_bytes(text: String) -> Int {
@@ -207,14 +209,19 @@ pub fn escaped_bytes(text: String) -> Int {
 /// `input_tokens` is what the model accepts, without the tools and the room
 /// for its answer. A tool result longer than `result_bytes` is shortened in
 /// the working copy; the notice around the excerpt takes a few more bytes.
+/// Earlier successful exchanges are (message sequence, question, answer).
+/// A negative cut names a session message; positive cuts stay turn-local.
 pub fn prepare_context(
   store: HistoryStore,
   turn_id turn_id: String,
+  summary summary: Option(String),
+  exchanges exchanges: List(#(Int, String, String)),
   input_tokens input_tokens: Int,
   result_bytes result_bytes: Int,
 ) -> Result(Context, Refusal) {
   let limits = planner.Limits(input_tokens:, result_bytes:)
-  case prepare.handle(store, prepare.Command(turn_id:, limits:)) {
+  let command = prepare.Command(turn_id:, limits:, summary:, exchanges:)
+  case prepare.handle(store, command) {
     Ok(planner.Fits(messages:, tokens:)) ->
       Ok(Ready(list.map(messages, to_message), tokens))
     Ok(planner.Summarize(through:, source:, summary_tokens:, summary_bytes:)) ->

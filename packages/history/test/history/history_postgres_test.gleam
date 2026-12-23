@@ -172,6 +172,8 @@ pub fn the_copy_shrinks_and_the_history_stays_test() {
     history.prepare_context(
       store,
       turn_id:,
+      summary: None,
+      exchanges: [],
       input_tokens: 1500,
       result_bytes: 300,
     )

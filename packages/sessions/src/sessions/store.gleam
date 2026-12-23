@@ -59,11 +59,12 @@ pub fn store_error(failure: storage.Failure) -> StoreError {
   }
 }
 
-/// Locks the turn until the end of the caller's transaction, then reads it.
+/// Lock the parent before any turn mutation, then read from a fresh snapshot.
 pub fn locked_turn(
   tx: pog.Connection,
   turn_id: String,
 ) -> Result(Option(decisions.TurnContent), StoreError) {
+  use _ <- result.try(query(sql.lock_parent(tx, turn_id)))
   use locked <- result.try(query(sql.lock_turn(tx, turn_id)))
   case locked.rows {
     [row] -> read_turn(tx, row.turn_id) |> result.map(Some)
@@ -105,18 +106,57 @@ pub fn record(
   |> result.map_error(store_error)
 }
 
-/// The same for the event that ends the turn.
+/// With the session locked, only the oldest unserved message can start. An
+/// explicit open supplies an id for its own message, never for an older one.
+pub fn start_next(
+  tx: pog.Connection,
+  session_id: String,
+  requested: Option(#(Int, String)),
+) -> Result(Option(String), StoreError) {
+  use waiting <- result.try(query(sql.next_message(tx, session_id)))
+  case waiting.rows {
+    [] -> Ok(None)
+    [row, ..] -> {
+      let sequence = row.sequence
+      let turn_id = case requested {
+        Some(#(number, id)) if number == sequence -> id
+        _ ->
+          crypto.strong_random_bytes(16)
+          |> bit_array.base16_encode
+          |> string.lowercase
+      }
+      use _ <- result.try(query_or(
+        sql.insert_turn(tx, turn_id, session_id, sequence),
+        "turn_pkey",
+        domain.TurnIdReused,
+      ))
+      use _ <- result.map(
+        record(tx, turn_id, "turn.opened", [
+          #("session_id", audit.Code(session_id)),
+          #("message_sequence", audit.Number(sequence)),
+        ]),
+      )
+      Some(turn_id)
+    }
+  }
+}
+
+/// A terminal event and the next opening commit or roll back together.
 pub fn record_final(
   tx: pog.Connection,
+  session_id: String,
   turn_id: String,
   kind: String,
   facts: List(#(String, audit.Fact)),
 ) -> Result(Nil, StoreError) {
-  audit.record_final(
-    tx,
-    audit.Event(turn_id:, kind:, facts: dict.from_list(facts)),
+  use _ <- result.try(
+    audit.record_final(
+      tx,
+      audit.Event(turn_id:, kind:, facts: dict.from_list(facts)),
+    )
+    |> result.map_error(store_error),
   )
-  |> result.map_error(store_error)
+  start_next(tx, session_id, None) |> result.replace(Nil)
 }
 
 /// Who ended a stopped turn.
@@ -135,13 +175,17 @@ pub fn end_stopped(
   turn_id: String,
   by: StoppedBy,
 ) -> Result(Nil, StoreError) {
-  use _ <- result.try(query(sql.mark_stopped(tx, turn_id)))
+  use session_id <- result.try(
+    one(sql.mark_stopped(tx, turn_id), fn(row) { row.session_id }),
+  )
   let by = case by {
     User -> "user"
     Engine -> "engine"
     Lease -> "lease"
   }
-  record_final(tx, turn_id, "turn.stopped", [#("by", audit.Code(by))])
+  record_final(tx, session_id, turn_id, "turn.stopped", [
+    #("by", audit.Code(by)),
+  ])
 }
 
 /// The lower-case hex of the SHA-256 digest of the text.

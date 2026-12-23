@@ -54,29 +54,34 @@ pub fn login(csrf: String) -> Response {
   )
 }
 
-pub fn question(csrf: String, id: String) -> Response {
-  page(
-    "Compare reports",
-    [
-      h.form([a.method("post"), a.action("/ask")], [
-        hidden("csrf", csrf),
-        hidden("id", id),
-        h.label([], [
-          h.text("Question "),
-          h.input([a.name("question"), a.required(True)]),
-        ]),
-        h.button([], [h.text("Compare")]),
-      ]),
-    ],
-    200,
-  )
+fn form(csrf: String, id: String, key: String, action: String) -> Element(Nil) {
+  h.form([a.method("post"), a.action("/ask")], [
+    hidden("csrf", csrf),
+    hidden("id", id),
+    hidden("key", key),
+    h.label([], [
+      h.text("Question "),
+      h.input([a.name("question"), a.required(True)]),
+    ]),
+    h.button([], [h.text(action)]),
+  ])
 }
 
-pub fn session(entries: List(Priced)) -> Response {
+pub fn question(csrf: String, id: String, key: String) -> Response {
+  page("Ask a question", [form(csrf, id, key, "Ask")], 200)
+}
+
+pub fn session(
+  csrf: String,
+  id: String,
+  key: String,
+  entries: List(Priced),
+) -> Response {
   page(
-    "Comparison",
+    "Conversation",
     list.append(list.map(entries, entry), [
-      h.a([a.href("/")], [h.text("New comparison")]),
+      form(csrf, id, key, "Continue"),
+      h.a([a.href("/")], [h.text("New conversation")]),
     ]),
     200,
   )
@@ -85,7 +90,7 @@ pub fn session(entries: List(Priced)) -> Response {
 fn entry(priced: Priced) -> Element(Nil) {
   let cost = priced.cost
   let body = case priced.entry.turn {
-    None -> [h.text("No turn")]
+    None -> [h.p([], [h.text("Queued — waiting for the previous turn.")])]
     Some(turn) ->
       case turn.state {
         sessions.Running -> [

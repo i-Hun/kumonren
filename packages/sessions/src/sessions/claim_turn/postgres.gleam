@@ -18,7 +18,7 @@ pub fn adapter(
   claim(db, _)
 }
 
-/// Both queries lock the turn, so of many engines one gets it.
+/// Lock the session before the turn, including replay and takeover.
 fn claim(
   db: pog.Connection,
   request: domain.Claim,
@@ -59,7 +59,15 @@ fn claimed_turn(
 ) -> Result(Option(decisions.TurnContent), StoreError) {
   use found <- result.try(store.query(sql.find_claimed_turn(tx, key)))
   case found.rows {
-    [row] -> store.read_turn(tx, row.turn_id) |> result.map(Some)
+    [row] -> {
+      use locked <- result.try(store.locked_turn(tx, row.turn_id))
+      case locked {
+        Some(decisions.TurnContent(claim: Some(claim), ..))
+          if claim.key == key
+        -> Ok(locked)
+        _ -> Error(StoreRefused(domain.Retry))
+      }
+    }
     _ -> Ok(None)
   }
 }
@@ -69,7 +77,15 @@ fn waiting_turn(
 ) -> Result(Option(decisions.TurnContent), StoreError) {
   use found <- result.try(store.query(sql.take_waiting_turn(tx)))
   case found.rows {
-    [row] -> store.read_turn(tx, row.turn_id) |> result.map(Some)
+    [row] -> {
+      use locked <- result.try(
+        store.query(sql.lock_waiting_turn(tx, row.turn_id)),
+      )
+      case locked.rows {
+        [turn] -> store.read_turn(tx, turn.turn_id) |> result.map(Some)
+        _ -> Ok(None)
+      }
+    }
     _ -> Ok(None)
   }
 }

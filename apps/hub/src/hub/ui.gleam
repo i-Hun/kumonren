@@ -71,7 +71,7 @@ fn route(request: Request, ctx: Context) -> Response {
   case wisp.path_segments(request), read(request) {
     [], Ok(#("user", csrf)) -> {
       use <- wisp.require_method(request, http.Get)
-      pages.question(csrf, nonce())
+      pages.question(csrf, nonce(), nonce())
     }
     [], _ -> {
       use <- wisp.require_method(request, http.Get)
@@ -93,9 +93,9 @@ fn route(request: Request, ctx: Context) -> Response {
       use fields <- form(request, csrf)
       ask(ctx, fields)
     }
-    ["session", id], Ok(#("user", _)) -> {
+    ["session", id], Ok(#("user", csrf)) -> {
       use <- wisp.require_method(request, http.Get)
-      session_api.with_session(ctx, id, pages.session)
+      session_api.with_session(ctx, id, pages.session(csrf, id, nonce(), _))
     }
     _, _ -> pages.denied()
   }
@@ -126,18 +126,23 @@ fn form(
   }
 }
 
-// One random session per form, so replaying a POST reuses the message key.
+// A rendered form owns one key, independent of the session and the CSRF nonce.
+// Only a validated session id reaches the redirect.
 fn ask(ctx: Context, fields: Fields) -> Response {
-  case list.key_find(fields, "id"), list.key_find(fields, "question") {
-    Ok(id), Ok(text) ->
-      case bit_array.base16_decode(id) {
+  case
+    list.key_find(fields, "id"),
+    list.key_find(fields, "question"),
+    list.key_find(fields, "key")
+  {
+    Ok(id), Ok(text), Ok(key) ->
+      case bit_array.base16_decode(key) {
         Ok(<<_:bytes-size(32)>>) ->
-          case ctx.accept_message(id, id, text) {
+          case ctx.accept_message(id, key, text) {
             Ok(_) -> wisp.redirect("/session/" <> id)
             Error(reason) -> reply.refuse(reason)
           }
-        _ -> wisp.bad_request("Invalid session")
+        _ -> wisp.bad_request("Invalid message key")
       }
-    _, _ -> wisp.bad_request("Missing question or session")
+    _, _, _ -> wisp.bad_request("Missing question, session or message key")
   }
 }

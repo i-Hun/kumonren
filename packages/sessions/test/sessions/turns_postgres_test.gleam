@@ -123,11 +123,11 @@ pub fn concurrent_claims_give_a_turn_to_one_engine_test() {
       result == Ok(sessions.NothingToClaim)
     })
     == 19
-  // Five waiting turns and twenty engines: five get one turn each.
-  let session_id = support.fresh("session")
+  // Five independent sessions and twenty engines: five get one turn each.
   let waiting =
     support.ids("question", 5)
     |> list.map(fn(text) {
+      let session_id = support.fresh("session")
       let sequence = support.message(messages, session_id, text)
       support.open_turn(turns, session_id, sequence)
     })
@@ -149,6 +149,7 @@ pub fn oldest_turn_waits_first_test() {
   let session_id = support.fresh("session")
   let first_sequence = support.message(messages, session_id, "first question")
   let first_turn = support.open_turn(turns, session_id, first_sequence)
+  let session_id = support.fresh("session")
   let second_sequence = support.message(messages, session_id, "second question")
   let second_turn = support.open_turn(turns, session_id, second_sequence)
   let assert Ok(sessions.Claimed(turn_id: claimed, question: asked, ..)) =
@@ -200,10 +201,10 @@ pub fn a_repeat_claim_returns_the_same_turn_test() {
 pub fn equal_claims_never_take_two_turns_test() {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
-  let session_id = support.fresh("session")
   let waiting =
     support.ids("question", 20)
     |> list.map(fn(text) {
+      let session_id = support.fresh("session")
       let sequence = support.message(messages, session_id, text)
       support.open_turn(turns, session_id, sequence)
     })
@@ -240,7 +241,6 @@ pub fn read_session_shows_the_states_test() {
   use turns, messages, _ <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
-  let without_turn = support.message(messages, session_id, "no turn yet")
   let done_turn = support.claimed_turn(turns, messages, session_id, "done")
   assert sessions.complete_turn(
       turns,
@@ -260,11 +260,12 @@ pub fn read_session_shows_the_states_test() {
     == Ok(sessions.TurnFailed)
   let running_sequence = support.message(messages, session_id, "running")
   let running_turn = support.open_turn(turns, session_id, running_sequence)
+  let without_turn = support.message(messages, session_id, "no turn yet")
   let assert Ok(entries) = sessions.read_session(turns, session_id:)
   assert list.length(entries) == 4
   let assert Ok(first) = support.entry_at(entries, without_turn)
   assert first.turn == None
-  let assert Ok(second) = support.entry_at(entries, 2)
+  let assert Ok(second) = support.entry_at(entries, 1)
   let assert Some(sessions.Turn(
     turn_id: second_turn,
     state: sessions.Done(answer: "the answer", private_draft: "the draft"),
@@ -274,7 +275,7 @@ pub fn read_session_shows_the_states_test() {
   let assert Some(sessions.Turn(turn_id: third_turn, state: sessions.Running)) =
     third.turn
   assert third_turn == running_turn
-  let assert Ok(fourth) = support.entry_at(entries, 3)
+  let assert Ok(fourth) = support.entry_at(entries, 2)
   let assert Some(sessions.Turn(
     turn_id: fourth_turn,
     state: sessions.Failed(code: "engine_crashed"),

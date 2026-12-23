@@ -7,7 +7,7 @@ apps/hub/            composition root: HTTP, configuration, supervision
 apps/engine/         runs one turn at a time against the hub
 apps/launcher/       starts sandboxes and runs commands in them
 packages/storage/    connection pool, transactions, typed database failures
-packages/sessions/   sessions, their messages and turns
+packages/sessions/   session inbox, turns, checked exchanges and session summaries
 packages/audit/      append-only events of a turn, without their text
 packages/history/    full messages of a turn, the working copy of the model, the text a reader watches
 packages/agent_loop/ the agent loop and its base tools: asks the model, runs calls, checks the answer
@@ -84,7 +84,8 @@ The one allowed `panic` is in the `main` of an application, when it cannot start
 ## Database
 
 - Every write that can be repeated has a request key and a unique constraint.
-- Lock the parent row first, then read and write its children. The concurrency tests of `accept_message` show why.
+- Lock the parent row first, then read and write its children. For a turn, lock the session before the turn, even on claim, reclaim and Stop. Read the lease again after waiting.
+- `sessions.message` is the only inbox. An unbound `next` message waits in sequence order; `current` is reserved and never opens a turn. Accept and schedule together. Record a terminal event and open the next turn in the same transaction.
 - One transaction is one decision. No model, tool or network call inside it.
 
 ## Tests

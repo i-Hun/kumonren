@@ -75,13 +75,12 @@ pub fn build(
   config: Config,
   provider: Option(models.Provider),
 ) -> Context {
-  let messages = sessions.postgres(db)
   let turns = sessions.postgres_turns(db)
   Context(
     access_token: config.access_token,
     engine_token: config.engine_token,
     accept_message: fn(session_id, request_key, text) {
-      accept_and_open(messages, turns, session_id, request_key, text)
+      accept_and_open(db, session_id, request_key, text)
     },
     turns:,
     db:,
@@ -127,15 +126,22 @@ pub fn set_budget(
   )
 }
 
-/// An accepted message opens its turn. The two writes are two transactions: a
-/// repeat of the same request opens a turn that a failure left out.
+/// Commit receipt and scheduling together. A busy session keeps the message
+/// without a turn until its predecessor ends.
 fn accept_and_open(
-  messages: sessions.MessageStore,
-  turns: sessions.TurnStore,
+  db: pog.Connection,
   session_id: String,
   request_key: String,
   text: String,
 ) -> Result(sessions.Receipt, sessions.Refusal) {
+  use tx <- storage.transaction(db, fn(failure) {
+    case failure {
+      storage.Unavailable -> sessions.TryAgain
+      storage.Constraint(name) -> sessions.StoreDefect(name)
+      storage.Defect(detail) -> sessions.StoreDefect(detail)
+    }
+  })
+  let #(messages, turns) = sessions.in_transaction(tx)
   use receipt <- result.try(sessions.accept_message(
     messages,
     session_id:,
