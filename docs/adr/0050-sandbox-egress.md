@@ -1,6 +1,6 @@
 # ADR-0050: Sandboxes reach the hosts of an operator through a proxy
 
-Status: accepted when its pull request is merged. Changes [ADR-0045](0045-openshell-sandbox.md) and [ADR-0046](0046-kubernetes-sandbox-pod-per-agent.md), where a sandbox had no network at all, and settles the proxy of [ADR-0008](0008-code-sandbox.md).
+Status: accepted 2026-12-23. Changes [ADR-0045](0045-openshell-sandbox.md) and [ADR-0046](0046-kubernetes-sandbox-pod-per-agent.md), where a sandbox had no network at all, and settles the proxy of [ADR-0008](0008-code-sandbox.md).
 
 ## Context
 Agents need packages and documentation, but not the whole network. OpenShell has network rules of its own. On Kubernetes there is no OpenShell, and a NetworkPolicy knows addresses, not names of hosts.

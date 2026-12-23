@@ -1,6 +1,6 @@
 # ADR-0001: Control plane and agent runtime boundary
 
-Status: proposed 2026-12; revised 2026-12-20 (sleeping pod per agent; re-confirmed by [ADR-0019](0019-review-items-and-v1-guards.md)). Replaced since: the ban on volumes and the snapshots by [ADR-0041](0041-launcher-and-volumes.md); the shared pod of engine and terminal by a sandbox of its own ([ADR-0045](0045-openshell-sandbox.md), [ADR-0046](0046-kubernetes-sandbox-pod-per-agent.md)).
+Status: superseded 2026-12-23. The engine and the sandbox no longer share a pod: [ADR-0041](0041-launcher-and-volumes.md), [ADR-0045](0045-openshell-sandbox.md), [ADR-0046](0046-kubernetes-sandbox-pod-per-agent.md). The leader of the hub is in [ADR-0026](0026-hub-leadership-sessions-epoch.md), heavy work in [ADR-0013](0013-control-and-compute-planes.md).
 
 ## Context
 Personal agents need files and packages that survive between messages; the hub owns schedules, session state and recovery.

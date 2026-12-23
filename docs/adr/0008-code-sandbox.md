@@ -1,6 +1,6 @@
 # ADR-0008: Where code runs: terminal container and compute plane
 
-Status: proposed 2026-12; revised 2026-12-20. Replaced since: the driver in the hub and Podman by the launcher ([ADR-0041](0041-launcher-and-volumes.md)); the terminal container and its socket by a sandbox of its own ([ADR-0045](0045-openshell-sandbox.md), [ADR-0046](0046-kubernetes-sandbox-pod-per-agent.md)).
+Status: superseded 2026-12-23 by [ADR-0041](0041-launcher-and-volumes.md) (launcher), [ADR-0045](0045-openshell-sandbox.md) and [ADR-0046](0046-kubernetes-sandbox-pod-per-agent.md) (sandbox) and [ADR-0050](0050-sandbox-egress.md) (network). Heavy work is in [ADR-0013](0013-control-and-compute-planes.md).
 
 ## Context
 Agents run untrusted commands; the engine and its turn token must stay out of reach.
