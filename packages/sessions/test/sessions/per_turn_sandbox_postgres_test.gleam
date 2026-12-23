@@ -55,7 +55,8 @@ pub fn a_turn_of_a_team_session_has_its_own_sandbox_through_a_wait_test() {
   use turns, messages, db <- support.with_turns
   let #(session, turn) = started(turns, messages, sessions.per_turn_sandbox)
   let #(claimed, number, name) = claim_own(turns, session)
-  assert #(claimed, name) == #(turn, sessions.turn_sandbox_name(turn))
+  assert #(claimed, name)
+    == #(turn, sessions.sandbox_operations.turn_name(turn))
   let assert Ok(_) =
     pog.transaction(db, fn(tx) {
       sessions.wait_claim(tx, turn, number, Some("2000-01-01T00:00:00Z"))
@@ -63,11 +64,12 @@ pub fn a_turn_of_a_team_session_has_its_own_sandbox_through_a_wait_test() {
   assert ended(db, turn) == []
   // The deadline passed, so the turn comes again with the same sandbox.
   let #(_, number, name) = claim_own(turns, session)
-  assert name == sessions.turn_sandbox_name(turn)
+  assert name == sessions.sandbox_operations.turn_name(turn)
   assert ended(db, turn) == []
   let assert Ok(_) =
     sessions.fail_turn(turns, turn_id: turn, claim_number: number, code: "x")
-  assert ended(db, turn) == [#(sessions.turn_sandbox_name(turn), True)]
+  assert ended(db, turn)
+    == [#(sessions.sandbox_operations.turn_name(turn), True)]
   let assert Ok([Some(mark)]) =
     sessions.sandbox_operations.ended(db)
     |> result.map(
@@ -125,6 +127,6 @@ pub fn the_name_of_a_turn_sandbox_fits_every_driver_test() {
   let assert Ok(_) =
     sessions.open_turn(turns, turn, session, message_sequence: sequence)
   let #(_, _, name) = claim_own(turns, session)
-  assert name == sessions.turn_sandbox_name(turn)
+  assert name == sessions.sandbox_operations.turn_name(turn)
   assert string.length(name) == 19
 }

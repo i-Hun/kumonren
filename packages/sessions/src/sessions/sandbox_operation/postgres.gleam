@@ -6,6 +6,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
+import sessions/domain
 import sessions/sandbox_operation/handler
 import sessions/sandbox_operation/sql
 import sessions/sql as turns
@@ -87,7 +88,10 @@ pub type Operations {
       Result(Bool, storage.Failure),
     finish: fn(pog.Connection, String) -> Result(Bool, storage.Failure),
     ended: fn(pog.Connection) -> Result(List(Ended), storage.Failure),
+    /// The name of the sandbox of one turn, by its id.
+    turn_name: fn(String) -> String,
   )
 }
 
-pub const operations = Operations(admit:, finish:, ended:)
+pub const operations =
+  Operations(admit:, finish:, ended:, turn_name: domain.turn_sandbox_name)
