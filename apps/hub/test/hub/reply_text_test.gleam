@@ -69,7 +69,8 @@ fn stored(context: Context, turn: Turn) -> List(String) {
 
 pub fn a_reader_follows_the_text_and_resumes_anywhere_test() {
   let requests = process.new_subject()
-  let context = live.personal(support.database(), live.provider(requests))
+  use database <- support.with_database
+  let context = live.personal(database, live.provider(requests))
   let hub = live.serve(context)
   let session = support.fresh("s")
   let turn = support.claimed(context, session)
@@ -145,7 +146,8 @@ pub fn nothing_is_written_after_the_end_of_the_turn_test() {
     },
   ])
   let requests = process.new_subject()
-  let context = live.personal(support.database(), live.provider(requests))
+  use database <- support.with_database
+  let context = live.personal(database, live.provider(requests))
   let hub = live.serve(context)
   let session = support.fresh("s")
   let turn = support.claimed(context, session)
@@ -173,7 +175,8 @@ pub fn nothing_is_written_after_the_end_of_the_turn_test() {
 
 pub fn an_engine_that_lost_the_turn_shows_nothing_test() {
   let requests = process.new_subject()
-  let context = live.personal(support.database(), live.provider(requests))
+  use database <- support.with_database
+  let context = live.personal(database, live.provider(requests))
   let short = Context(..context, claim_seconds: 1)
   let hub = live.serve(short)
   let session = support.fresh("s")
@@ -198,7 +201,8 @@ pub fn an_engine_that_lost_the_turn_shows_nothing_test() {
 
 pub fn a_repeated_request_starts_a_new_text_test() {
   let requests = process.new_subject()
-  let context = live.personal(support.database(), live.provider(requests))
+  use database <- support.with_database
+  let context = live.personal(database, live.provider(requests))
   let hub = live.serve(context)
   let turn = support.claimed(context, support.fresh("s"))
   let answers = live.ask_model(hub, turn, shown())
@@ -238,7 +242,8 @@ pub fn the_texts_of_two_attempts_stay_apart_test() {
         }
       }
     })
-  let context = live.personal(support.database(), provider)
+  use database <- support.with_database
+  let context = live.personal(database, provider)
   let hub = live.serve(context)
   let turn = support.claimed(context, support.fresh("s"))
   let assert Ok(#(200, _)) =
@@ -264,7 +269,8 @@ pub fn only_an_answer_of_the_personal_agent_is_shown_test() {
         output_tokens: 1,
       ))
     })
-  let personal = live.personal(support.database(), provider)
+  use database <- support.with_database
+  let personal = live.personal(database, provider)
   let comparison = Context(..personal, reports: ["a", "b"])
   use #(context, body, hidden) <- list.each([
     #(comparison, shown(), True),
@@ -287,7 +293,8 @@ pub fn only_an_answer_of_the_personal_agent_is_shown_test() {
 pub fn a_field_that_is_no_boolean_is_refused_test() {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
-  let context = live.personal(support.database(), provider)
+  use database <- support.with_database
+  let context = live.personal(database, provider)
   let hub = live.serve(context)
   let turn = support.claimed(context, support.fresh("s"))
   let body = [#(show_text, json.string("yes"))]
@@ -299,7 +306,8 @@ pub fn a_field_that_is_no_boolean_is_refused_test() {
 pub fn only_the_user_reads_the_text_test() {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
-  let context = live.personal(support.database(), provider)
+  use database <- support.with_database
+  let context = live.personal(database, provider)
   let hub = live.serve(context)
   let turn = support.claimed(context, support.fresh("s"))
   use token <- list.each([support.engine_token, turn.token, "other", ""])
@@ -310,7 +318,8 @@ pub fn only_the_user_reads_the_text_test() {
 pub fn a_part_without_its_text_does_not_break_the_stream_test() {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
-  let context = live.personal(support.database(), provider)
+  use database <- support.with_database
+  let context = live.personal(database, provider)
   let hub = live.serve(context)
   let turn = support.claimed(context, support.fresh("s"))
   let record = fn(tx, part) {
@@ -338,4 +347,5 @@ pub fn a_part_without_its_text_does_not_break_the_stream_test() {
     |> list.map(fn(event) { event.text })
   assert texts == [Some(None), Some(Some("a"))]
   let assert Ok(Event(kind: "turn.done", ..)) = list.last(events)
+  Nil
 }

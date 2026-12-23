@@ -36,7 +36,8 @@ fn waiting(context: Context) -> String {
 }
 
 pub fn the_reply_names_the_length_of_the_lease_test() {
-  let context = support.hub(support.database(), None)
+  use database <- support.with_database
+  let context = support.hub(database, None)
   let _ = waiting(context)
   let context = Context(..context, claim_seconds: 45)
   let assert #(200, body) = support.claim(context, support.fresh("claim"))
@@ -46,7 +47,8 @@ pub fn the_reply_names_the_length_of_the_lease_test() {
 pub fn the_engine_that_lost_the_claim_changes_nothing_test() {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
-  let context = support.hub(support.database(), Some(provider))
+  use database <- support.with_database
+  let context = support.hub(database, Some(provider))
   let #(name, source) = support.document(context)
   let model = support.model_body(support.model)
   let session = waiting(context)
@@ -78,10 +80,11 @@ pub fn the_engine_that_lost_the_claim_changes_nothing_test() {
   // The same answer from the old claim is no repeat of it.
   assert call(context, a, a.token, "finish", "f", finish) == claim_lost
   let assert [sessions.Done(..)] = support.states(context, session)
+  Nil
 }
 
 pub fn another_engine_replays_the_saved_answer_and_pays_once_test() {
-  let db = support.database()
+  use db <- support.with_database
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   let context = support.hub(db, Some(provider))
@@ -128,12 +131,14 @@ pub fn another_engine_replays_the_saved_answer_and_pays_once_test() {
   let states = support.states(context, session)
   assert list.length(states) == 1
   let assert [sessions.Done(..)] = states
+  Nil
 }
 
 pub fn an_accepted_request_extends_the_lease_test() {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
-  let context = support.hub(support.database(), Some(provider))
+  use database <- support.with_database
+  let context = support.hub(database, Some(provider))
   let #(name, _) = support.document(context)
   use #(action, body) <- list.each([
     #("model-calls", support.model_body(support.model)),
@@ -147,7 +152,8 @@ pub fn an_accepted_request_extends_the_lease_test() {
 }
 
 pub fn renew_keeps_the_turn_test() {
-  let context = support.hub(support.database(), None)
+  use database <- support.with_database
+  let context = support.hub(database, None)
   let session = waiting(context)
   let turn = claim(context, 1)
   assert call(context, turn, turn.token, "renew", "renew", [])
@@ -164,7 +170,7 @@ pub fn renew_keeps_the_turn_test() {
 /// The model took longer than the lease, and another engine has the turn: the
 /// late answer of a wrong model must not fail that turn.
 pub fn a_late_model_mismatch_does_not_fail_the_turn_of_another_test() {
-  let db = support.database()
+  use db <- support.with_database
   let sends = process.new_subject()
   let context = support.hub(db, None)
   let session = waiting(context)

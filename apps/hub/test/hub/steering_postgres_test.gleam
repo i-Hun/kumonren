@@ -62,7 +62,8 @@ fn journal(ctx: Context, turn: Turn) {
 }
 
 pub fn killed_reader_expiry_foreign_token_and_reclaim_test() {
-  let ctx = support.hub(support.database(), None)
+  use database <- support.with_database
+  let ctx = support.hub(database, None)
   support.drain(ctx)
   let other = support.claimed(ctx, support.fresh("other"))
   let id = support.fresh("session")
@@ -104,7 +105,8 @@ pub fn killed_reader_expiry_foreign_token_and_reclaim_test() {
 pub fn reclaim_replays_a_paid_reply_before_changing_its_input_test() {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
-  let ctx = support.hub(support.database(), Some(provider))
+  use database <- support.with_database
+  let ctx = support.hub(database, Some(provider))
   support.drain(ctx)
   let short = Context(..ctx, claim_seconds: 1)
   let id = support.fresh("session")
@@ -154,7 +156,8 @@ pub fn reclaim_keeps_the_input_of_an_in_flight_request_test() {
       let assert Ok(Nil) = process.receive(release, within: 10_000)
       Nil
     })
-  let ctx = support.hub(support.database(), Some(provider))
+  use database <- support.with_database
+  let ctx = support.hub(database, Some(provider))
   support.drain(ctx)
   let short = Context(..ctx, claim_seconds: 1)
   let id = support.fresh("session")
@@ -195,7 +198,8 @@ pub fn reclaim_keeps_the_input_of_an_in_flight_request_test() {
 pub fn a_reclaimed_request_cannot_reserve_after_the_new_engine_polls_test() {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
-  let ctx = support.hub(support.database(), Some(provider))
+  use database <- support.with_database
+  let ctx = support.hub(database, Some(provider))
   support.drain(ctx)
   let id = support.fresh("session")
   let short = Context(..ctx, claim_seconds: 1)
@@ -239,7 +243,8 @@ fn meter(ctx: Context, turn: Turn) {
 }
 
 pub fn an_unsent_reservation_already_pins_the_input_test() {
-  let ctx = support.hub(support.database(), None)
+  use database <- support.with_database
+  let ctx = support.hub(database, None)
   support.drain(ctx)
   let id = support.fresh("session")
   let a = support.claimed(Context(..ctx, claim_seconds: 1), id)
@@ -273,7 +278,8 @@ pub fn an_unsent_reservation_already_pins_the_input_test() {
 }
 
 pub fn only_the_matching_journal_batch_acknowledges_the_read_prefix_test() {
-  let ctx = support.hub(support.database(), None)
+  use database <- support.with_database
+  let ctx = support.hub(database, None)
   let id = support.fresh("session")
   let turn = support.claimed(ctx, id)
   let tool = history.ModelReply("", "", [history.ToolCall("a", "read", "{}")])
@@ -323,7 +329,8 @@ pub fn only_the_matching_journal_batch_acknowledges_the_read_prefix_test() {
 }
 
 pub fn stop_and_failure_pass_only_unread_corrections_to_the_next_turn_test() {
-  let ctx = support.hub(support.database(), None)
+  use database <- support.with_database
+  let ctx = support.hub(database, None)
   use stop <- list.each([True, False])
   let id = support.fresh("session")
   let turn = support.claimed(ctx, id)

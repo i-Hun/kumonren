@@ -37,10 +37,12 @@ pub fn handle(request: Request, context: Context) -> Response {
     | ["auth", "callback"]
     | ["logout"]
     | ["ask"]
+    | ["style.css"]
     | ["mattermost"]
     | ["teams"]
     | ["teams", _]
     | ["session", _]
+    | ["session", _, "turns", _, "stop"]
     | ["session", _, "turns", _, "approvals", _] -> ui.handle(request, context)
     ["healthz"] -> wisp.ok()
     // Public keys are no secret: a gateway checks turn tokens with them. It
