@@ -65,6 +65,8 @@ const person_limit = 100
 const person_characters =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
 
+const session_limit = 64
+
 const team_limit = 63
 
 const team_characters = "abcdefghijklmnopqrstuvwxyz0123456789-"
@@ -73,6 +75,11 @@ const team_characters = "abcdefghijklmnopqrstuvwxyz0123456789-"
 /// belong to two people.
 pub fn check_person(value: String, field: String) -> Result(Nil, Refusal) {
   check(value, field, person_characters, person_limit)
+}
+
+/// The rule of `sessions` for an id.
+pub fn check_session(value: String, field: String) -> Result(Nil, Refusal) {
+  check(value, field, person_characters, session_limit)
 }
 
 pub fn team(name: String) -> Result(Scope, Refusal) {

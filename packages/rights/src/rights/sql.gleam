@@ -49,6 +49,44 @@ order by a.person;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `find_session` query
+/// defined in `./src/rights/sql/find_session.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FindSessionRow {
+  FindSessionRow(session_id: String)
+}
+
+/// The conversation that this person calls so.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn find_session(
+  db: pog.Connection,
+  person: String,
+  name: String,
+) -> Result(pog.Returned(FindSessionRow), pog.QueryError) {
+  let decoder = {
+    use session_id <- decode.field(0, decode.string)
+    decode.success(FindSessionRow(session_id:))
+  }
+
+  "-- The conversation that this person calls so.
+select session_id
+from rights.session
+where person = $1 and name = $2
+limit 1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(person))
+  |> pog.parameter(pog.text(name))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `held_by` query
 /// defined in `./src/rights/sql/held_by.sql`.
 ///

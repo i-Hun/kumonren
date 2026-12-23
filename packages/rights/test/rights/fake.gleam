@@ -14,6 +14,9 @@ pub fn unreachable() -> ports.Store {
     change_role: fn(_) { Error(unused) },
     first_administrator: fn(_) { Error(unused) },
     list_roles: fn(_) { Error(unused) },
+    open_session: fn(_) { Error(unused) },
+    find_session: fn(_, _) { Error(unused) },
+    find_owner: fn(_) { Error(unused) },
   )
 }
 
