@@ -16,18 +16,15 @@ import gleam/list
 import gleam/option.{type Option}
 import gleam/time/timestamp.{type Timestamp}
 import pog
+import registry/adapters
 import registry/change_state/handler as change_state_handler
-import registry/change_state/postgres as change_state_postgres
 import registry/domain
+import registry/list_labelled/handler as list_labelled_handler
 import registry/move_label/handler as move_label_handler
-import registry/move_label/postgres as move_label_postgres
 import registry/ports
 import registry/read_history/handler as read_history_handler
-import registry/read_history/postgres as read_history_postgres
 import registry/read_version/handler as read_version_handler
-import registry/read_version/postgres as read_version_postgres
 import registry/save_draft/handler as save_draft_handler
-import registry/save_draft/postgres as save_draft_postgres
 
 pub type Kind {
   Skill
@@ -120,19 +117,15 @@ pub type Store =
   ports.Store
 
 pub fn postgres(db: pog.Connection) -> Store {
-  ports.Store(
-    save_draft: fn(target, draft) {
-      save_draft_postgres.save(db, target, draft)
-    },
-    change_state: fn(target, change) {
-      change_state_postgres.change(db, target, change)
-    },
-    move_label: fn(target, move) { move_label_postgres.move(db, target, move) },
-    read_version: fn(target, selector) {
-      read_version_postgres.read(db, target, selector)
-    },
-    read_history: fn(target) { read_history_postgres.read(db, target) },
-  )
+  adapters.postgres(db)
+}
+
+/// The same store inside the open transaction of the caller, so that a change
+/// of a record and the change it belongs to are stored or rolled back together.
+/// After an `Error` the caller must roll back. The record stays locked until
+/// the transaction ends.
+pub fn in_transaction(tx: pog.Connection) -> Store {
+  adapters.in_transaction(tx)
 }
 
 /// Starts the next version, the first one creates the record; or changes the
@@ -247,6 +240,36 @@ pub fn read_version(
     ),
   )
   |> answer(fn(found) { #(version(found.0), found.1) })
+}
+
+/// The version under a label of every record of one kind that the caller may
+/// use, without the texts: all records of `scopes` and the single records in
+/// `singles`. Records without this label are not in the list.
+///
+/// Whoever shares a record with another scope answers for `singles`: this
+/// module does not check them.
+pub fn list_labelled(
+  store: Store,
+  scopes scopes: List(String),
+  kind kind: Kind,
+  singles singles: List(#(String, String)),
+  label label: String,
+) -> Result(List(#(Record, Version)), Refusal) {
+  list_labelled_handler.handle(
+    store,
+    list_labelled_handler.Command(
+      scopes:,
+      kind: to_kind(kind),
+      singles:,
+      label:,
+    ),
+  )
+  |> answer(
+    list.map(_, fn(listed) {
+      let domain.Listed(scope:, name:, version: found) = listed
+      #(Record(scope:, kind:, name:), version(found))
+    }),
+  )
 }
 
 pub fn read_history(

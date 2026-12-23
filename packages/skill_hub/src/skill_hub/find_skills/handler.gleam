@@ -1,0 +1,46 @@
+//// Slice: the skills that a person may use, their own and the shared ones.
+
+import gleam/dict
+import gleam/list
+import gleam/result
+import gleam/string
+import skill_hub/domain
+import skill_hub/ports
+
+pub type Command {
+  Command(scopes: List(String), label: String, words: String)
+}
+
+/// A version that was published past the check has no card and is left out,
+/// because nobody can use it.
+pub fn handle(
+  store: ports.Store(refusal),
+  command: Command,
+) -> Result(List(#(domain.Listed, domain.Card)), domain.Refusal(refusal)) {
+  let Command(scopes:, label:, words:) = command
+  let found = {
+    use shared <- result.try(store.list_shared(scopes))
+    use listed <- result.try(store.list_label(scopes, shared, label))
+    use cards <- result.map(
+      store.find_cards(list.map(listed, fn(skill) { skill.sha256 })),
+    )
+    #(listed, cards)
+  }
+  use #(listed, cards) <- result.map(found |> result.map_error(domain.Refused))
+  let words = string.split(string.lowercase(words), " ")
+  use skill <- list.filter_map(listed)
+  case dict.get(cards, skill.sha256) {
+    Ok(card) if card.name == skill.name ->
+      case matches(card, words) {
+        True -> Ok(#(skill, card))
+        False -> Error(Nil)
+      }
+    _ -> Error(Nil)
+  }
+}
+
+/// Every word stands somewhere in the name or the description.
+fn matches(card: domain.Card, words: List(String)) -> Bool {
+  let text = string.lowercase(card.name <> " " <> card.description)
+  list.all(words, string.contains(text, _))
+}

@@ -22,6 +22,7 @@ pub fn unreachable() -> ports.Store {
     change_state: fn(_, _) { Error(unused) },
     move_label: fn(_, _) { Error(unused) },
     read_version: fn(_, _) { Error(unused) },
+    list_labelled: fn(_) { Error(unused) },
     read_history: fn(_) { Error(unused) },
   )
 }

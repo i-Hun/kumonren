@@ -8,14 +8,13 @@ import registry/domain
 import registry/move_label/sql
 import registry/ports
 import registry/postgres as shared
-import storage
 
+/// Runs in a transaction.
 pub fn move(
-  db: pog.Connection,
+  tx: pog.Connection,
   target: domain.Target,
   move: ports.LabelMove,
 ) -> Result(domain.Outcome, ports.StoreError) {
-  use tx <- storage.transaction(db, on_failure: shared.store_error)
   use versions <- result.try(shared.lock(tx, target))
   let scope = domain.scope(target)
   let kind = domain.kind_to_text(domain.kind(target))

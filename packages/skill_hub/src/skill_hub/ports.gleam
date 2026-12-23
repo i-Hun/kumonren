@@ -4,8 +4,12 @@
 //// `refusal` is the refusal of the registry. The handlers pass it on and never
 //// look into it, so they do not depend on the registry.
 
+import gleam/dict.{type Dict}
 import gleam/option.{type Option}
-import skill_hub/domain.{type Card, type Key, type Outcome, type Stored}
+import skill_hub/domain.{
+  type Access, type AccessChange, type Card, type Key, type Listed, type Outcome,
+  type Proposal, type Stored,
+}
 
 pub type Draft {
   Draft(version: Int, text: String, seen: Option(String), person: String)
@@ -13,6 +17,34 @@ pub type Draft {
 
 pub type Change {
   Change(version: Int, sha256: String, step: domain.Step, person: String)
+}
+
+pub type NewAccess {
+  NewAccess(with: String, number: Int, given: Bool, person: String)
+}
+
+pub type NewProposal {
+  NewProposal(
+    id: String,
+    scope: String,
+    name: String,
+    from: String,
+    base: Int,
+    body: String,
+    sha256: String,
+    note: String,
+    person: String,
+  )
+}
+
+pub type NewDecision {
+  NewDecision(
+    scopes: List(String),
+    id: String,
+    /// As in `domain.Decided`.
+    result: Result(Int, String),
+    person: String,
+  )
 }
 
 pub type Store(refusal) {
@@ -25,6 +57,32 @@ pub type Store(refusal) {
     read_label: fn(Key, String) -> Result(Stored, refusal),
     /// Keeps the card of a text that passed the check. A repeat changes nothing.
     keep_card: fn(String, Card) -> Result(Nil, refusal),
-    find_card: fn(String) -> Result(Option(Card), refusal),
+    /// The cards of these digests, for those that have one.
+    find_cards: fn(List(String)) -> Result(Dict(String, Card), refusal),
+    /// Refuses unless the skill exists and the person acts for its owner.
+    owned: fn(Key) -> Result(Nil, refusal),
+    last_access: fn(Key, String) -> Result(Option(Access), refusal),
+    /// `False` when this number is taken already: nothing was written.
+    add_access: fn(Key, NewAccess) -> Result(Bool, refusal),
+    list_access: fn(Key) -> Result(List(AccessChange), refusal),
+    /// Scope and name of the skills that are shared with one of these scopes.
+    list_shared: fn(List(String)) -> Result(List(#(String, String)), refusal),
+    /// The digest of a version that a label shows or has shown.
+    shown: fn(Key, Int) -> Result(Option(String), refusal),
+    /// `False` when this id is taken already: nothing was written.
+    add_proposal: fn(NewProposal) -> Result(Bool, refusal),
+    /// The proposals that one of these scopes got, and those that it sent and
+    /// whose skill it may still use.
+    list_proposals: fn(List(String)) -> Result(List(Proposal), refusal),
+    /// One of the same proposals with its text.
+    find_proposal: fn(List(String), String) ->
+      Result(Option(#(Proposal, String)), refusal),
+    /// Decides by `domain.decide`. A proposal that is taken and its draft are
+    /// written together or not at all.
+    decide_proposal: fn(NewDecision) -> Result(Outcome, domain.Refusal(refusal)),
+    /// The version under a label of every skill of these scopes and of these
+    /// single skills.
+    list_label: fn(List(String), List(#(String, String)), String) ->
+      Result(List(Listed), refusal),
   )
 }

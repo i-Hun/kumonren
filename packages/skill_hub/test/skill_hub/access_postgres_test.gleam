@@ -1,0 +1,158 @@
+//// Sharing on a real PostgreSQL. `DATABASE_URL` must point at a disposable
+//// database with every migration applied.
+
+import gleam/list
+import pog
+import registry
+import skill_hub
+import skill_hub/db.{at_once, fresh, in_use, read, with_db}
+import skill_hub/db/sql
+
+fn change(
+  store: skill_hub.Store,
+  scope: String,
+  with: String,
+  given: Bool,
+  seen: Int,
+  person: String,
+) -> Result(registry.Outcome, skill_hub.Refusal) {
+  skill_hub.change_access(
+    store,
+    scopes: [scope],
+    scope:,
+    name: "month-report",
+    with:,
+    given:,
+    seen:,
+    person:,
+  )
+}
+
+/// The access as given and person, by scope and number.
+fn changes(store: skill_hub.Store, scope: String) -> List(#(Bool, String)) {
+  let assert Ok(changes) =
+    skill_hub.list_access(store, scopes: [scope], scope:, name: "month-report")
+  list.map(changes, fn(change) { #(change.given, change.changed_by) })
+}
+
+fn found(store: skill_hub.Store, scope: String) -> List(String) {
+  let assert Ok(found) =
+    skill_hub.find_skills(
+      store,
+      scopes: [scope],
+      label: "production",
+      words: "month report",
+    )
+  list.map(found, fn(skill) { skill.scope })
+}
+
+fn absent() -> Result(a, skill_hub.Refusal) {
+  Error(skill_hub.Refused(registry.NotFound))
+}
+
+pub fn a_team_uses_a_skill_while_it_is_shared_test() {
+  use db <- with_db
+  let store = skill_hub.postgres(db)
+  let owner = fresh()
+  let other = fresh()
+  in_use(db, owner)
+  assert found(store, owner) == [owner]
+  assert #(read(store, [other], owner), found(store, other)) == #(absent(), [])
+
+  assert change(store, owner, other, True, 0, "ann") == Ok(registry.Done)
+  assert read(store, [other], owner) == read(store, [owner], owner)
+  assert found(store, other) == [owner]
+  // A third team still sees nothing.
+  let third = fresh()
+  assert #(read(store, [third], owner), found(store, third)) == #(absent(), [])
+
+  assert change(store, owner, other, False, 1, "bob") == Ok(registry.Done)
+  assert #(read(store, [other], owner), found(store, other)) == #(absent(), [])
+  assert found(store, owner) == [owner]
+  assert changes(store, owner) == [#(True, "ann"), #(False, "bob")]
+}
+
+pub fn a_shared_skill_shows_only_what_is_in_use_test() {
+  use db <- with_db
+  let store = skill_hub.postgres(db)
+  let owner = fresh()
+  let other = fresh()
+  in_use(db, owner)
+  let assert Ok(_) = change(store, owner, other, True, 0, "ann")
+  assert skill_hub.inspect(
+      store,
+      scopes: [other],
+      scope: owner,
+      name: "month-report",
+      version: 1,
+    )
+    == absent()
+  assert skill_hub.list_access(
+      store,
+      scopes: [other],
+      scope: owner,
+      name: "month-report",
+    )
+    == absent()
+  // Nor can the other team pass it on.
+  assert skill_hub.change_access(
+      store,
+      scopes: [other],
+      scope: owner,
+      name: "month-report",
+      with: fresh(),
+      given: True,
+      seen: 0,
+      person: "eve",
+    )
+    == absent()
+  assert changes(store, owner) == [#(True, "ann")]
+}
+
+pub fn equal_changes_at_once_are_one_test() {
+  use db <- with_db
+  let store = skill_hub.postgres(db)
+  let owner = fresh()
+  let other = fresh()
+  in_use(db, owner)
+  let answers =
+    at_once(list.repeat(
+      fn() { change(store, owner, other, True, 0, "ann") },
+      20,
+    ))
+  assert list.count(answers, fn(answer) { answer == Ok(registry.Done) }) == 1
+  assert list.count(answers, fn(answer) { answer == Ok(registry.Repeated) })
+    == 19
+  assert changes(store, owner) == [#(True, "ann")]
+}
+
+pub fn of_two_people_at_once_one_changes_the_access_test() {
+  use db <- with_db
+  let store = skill_hub.postgres(db)
+  let owner = fresh()
+  let other = fresh()
+  in_use(db, owner)
+  let assert Ok(_) = change(store, owner, other, True, 0, "ann")
+  let answers =
+    at_once([
+      fn() { change(store, owner, other, False, 1, "ann") },
+      fn() { change(store, owner, other, False, 1, "bob") },
+    ])
+  let last = case answers {
+    [Ok(registry.Done), Error(skill_hub.AccessChanged)] -> "ann"
+    [Error(skill_hub.AccessChanged), Ok(registry.Done)] -> "bob"
+    _ -> ""
+  }
+  assert changes(store, owner) == [#(True, "ann"), #(False, last)]
+}
+
+pub fn the_record_of_changes_is_append_only_test() {
+  use db <- with_db
+  let store = skill_hub.postgres(db)
+  let owner = fresh()
+  in_use(db, owner)
+  let assert Ok(_) = change(store, owner, fresh(), True, 0, "ann")
+  let assert Error(pog.PostgresqlError(..)) = sql.change_access(db, owner)
+  let assert Error(pog.PostgresqlError(..)) = sql.delete_access(db, owner)
+  assert changes(store, owner) == [#(True, "ann")]
+}
