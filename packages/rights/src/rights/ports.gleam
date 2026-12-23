@@ -43,6 +43,8 @@ pub type Store {
     /// The roles that a person has now, read from the database at every call.
     held: fn(String) -> Result(List(domain.Held), StoreError),
     find_scope: fn(domain.Scope) -> Result(Bool, StoreError),
+    /// Every team, by name.
+    list_teams: fn() -> Result(List(domain.Scope), StoreError),
     /// The team and the person who creates it.
     create_team: fn(domain.Scope, String) -> Result(domain.Outcome, StoreError),
     /// The right of the person is checked under the lock of the change.
