@@ -134,14 +134,15 @@ wait_turn stopped "$((start + 45))"
 elapsed=$((SECONDS - start))
 launcher GET | jq -e '.state == "stopped"' >/dev/null || fail 'sandbox still running after Stop'
 jq -e 'has("answer") | not' <<<"$turn" >/dev/null || fail 'stopped turn has an answer'
-start_sandbox
+# Resume through the hub. An administrative start can hide Stopped from
+# the launcher before it releases the interrupted command.
+read_back stop resume
 ticks=$(shell "wc -l < ticks-$id")
 sleep 4
 later=$(shell "test ! -e went-on-$id && wc -l < ticks-$id")
 [[ $ticks == "$later" ]] || fail 'command continued after Stop'
 echo "ok: Stop took $elapsed s; the command stopped and the turn has no answer"
 
-read_back stop resume
 echo 'ok: the next turn in the same session read the file after Stop'
 
 # A new launcher cannot know what already runs, so begin with a stopped sandbox.
