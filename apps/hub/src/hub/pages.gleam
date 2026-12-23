@@ -18,7 +18,7 @@ import sessions
 import usage
 import wisp.{type Response}
 
-fn page(title: String, body: List(Element(Nil)), status: Int) -> Response {
+pub fn page(title: String, body: List(Element(Nil)), status: Int) -> Response {
   h.html([a.lang("en")], [
     h.head([], [
       h.meta([
@@ -38,7 +38,7 @@ pub fn denied() -> Response {
   page("Sign in required", [h.a([a.href("/")], [h.text("Sign in")])], 401)
 }
 
-fn hidden(name: String, value: String) -> Element(Nil) {
+pub fn hidden(name: String, value: String) -> Element(Nil) {
   h.input([a.type_("hidden"), a.name(name), a.value(value)])
 }
 
@@ -125,6 +125,7 @@ pub fn question(
     [
       h.p([], [h.text(configured)]),
       form(visit.form_key, id, key, "Ask"),
+      h.p([], [h.a([a.href("/teams")], [h.text("Teams")])]),
       sign_out(visit),
     ],
     200,

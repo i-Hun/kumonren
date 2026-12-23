@@ -39,6 +39,8 @@ pub fn handle(request: Request, context: Context) -> Response {
     | ["logout"]
     | ["ask"]
     | ["style.css"]
+    | ["teams"]
+    | ["teams", _]
     | ["session", _]
     | ["session", _, "turns", _, "stop"]
     | ["session", _, "turns", _, "approvals", _] -> ui.handle(request, context)

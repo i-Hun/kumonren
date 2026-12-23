@@ -17,6 +17,7 @@ import hub/sign_in
 import hub/steps
 import hub/steps_view
 import hub/style
+import hub/teams_ui
 import people.{type Person, type Visit}
 import wisp.{type Request, type Response}
 
@@ -63,7 +64,8 @@ fn route(request: Request, ctx: Context) -> Response {
       use session_id <- access.require_conversation(ctx, visit.person, name)
       let stopped = session_api.stop_turn(ctx, session_id, turn_id)
       case stopped.status {
-        200 -> wisp.redirect("/session/" <> name)
+        // A turn that ended meanwhile is shown, not reported as a failure.
+        200 | 409 -> wisp.redirect("/session/" <> name)
         _ -> stopped
       }
     }
@@ -83,6 +85,7 @@ fn route(request: Request, ctx: Context) -> Response {
         _, _ -> wisp.bad_request("Missing decision or action")
       }
     }
+    ["teams", ..path] -> teams_ui.handle(request, ctx, path)
     _ -> sign_in.handle(request, ctx)
   }
 }
