@@ -11,7 +11,6 @@
 
 import audit
 import gleam/bit_array
-import gleam/bool
 import gleam/crypto
 import gleam/dict
 import gleam/list
@@ -25,19 +24,12 @@ import rights
 import sessions
 import wisp.{type Response}
 
-/// The sandbox of the personal agent. Turns that compare reports use none.
+/// The sandboxes of the personal agent. Turns that compare reports use none.
 pub fn sandbox(context: Context) -> Option(Sandbox) {
   case context.reports {
     [] -> context.sandbox
     _ -> None
   }
-}
-
-/// May the person start a conversation at all. There is one sandbox with one
-/// disk, and it belongs to the local user: a second person in it could read the
-/// files of the first.
-pub fn may_start(context: Context, person_id: String) -> Bool {
-  is_local(person_id) || sandbox(context) == None
 }
 
 /// For a message: the conversation may be a new one.
@@ -47,9 +39,6 @@ pub fn open_conversation(
   name: String,
   next: fn(String) -> Response,
 ) -> Response {
-  use <- bool.lazy_guard(!may_start(context, person.id), fn() {
-    reply.problem("no_own_sandbox", 403)
-  })
   case is_local(person.id) {
     True -> local_id(context, name)
     False -> context.conversations.open(person.id, name, new_id())
@@ -108,13 +97,12 @@ fn session_of(events: List(audit.Recorded)) -> Result(String, Nil) {
 /// Why no engine may work for the person of a session.
 pub type Obstacle {
   NotActive
-  NoOwnSandbox
   /// Nobody knows now.
   Unknown
 }
 
 /// Asked before a turn starts and at every step of it. The person may be gone
-/// since they asked, and the installation may have got a sandbox.
+/// since they asked.
 pub fn may_work(context: Context, session_id: String) -> Result(Nil, Obstacle) {
   use owner <- result.try(
     owner(context, session_id)
@@ -123,7 +111,6 @@ pub fn may_work(context: Context, session_id: String) -> Result(Nil, Obstacle) {
       Unknown
     }),
   )
-  use <- bool.guard(!may_start(context, owner), Error(NoOwnSandbox))
   case context.is_active(owner) {
     Ok(True) -> Ok(Nil)
     Ok(False) -> Error(NotActive)

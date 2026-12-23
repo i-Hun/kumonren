@@ -1,28 +1,22 @@
 //// Rules of a session and its turns. Pure: no database, clock, network, process.
 
 import gleam/bool
-import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import sessions/values
 
 pub const text_limit = 32_000
 
 pub const answer_limit = 200_000
 
-const id_limit = 64
-
-const code_limit = 64
-
-const lease_limit = 3600
-
-const id_characters =
-  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
-
-const code_characters = "abcdefghijklmnopqrstuvwxyz0123456789_"
-
 /// A user message that passed every rule. Only `message` can build one.
 pub opaque type Message {
-  Message(session_id: String, request_key: String, text: String)
+  Message(
+    session_id: String,
+    request_key: String,
+    text: String,
+    sandbox_name: String,
+  )
 }
 
 pub type Invalid {
@@ -31,6 +25,8 @@ pub type Invalid {
   InvalidTurnId
   InvalidClaimKey
   InvalidCode
+  /// Not a name that a sandbox can have.
+  InvalidSandboxName
   /// The number of a claim is positive.
   InvalidClaimNumber
   /// A lease lasts from one second to one hour.
@@ -62,16 +58,21 @@ pub fn message(
   session_id session_id: String,
   request_key request_key: String,
   text text: String,
+  sandbox_name sandbox_name: String,
 ) -> Result(Message, Invalid) {
-  use <- bool.guard(!is_id(session_id), Error(InvalidSessionId))
-  use <- bool.guard(!is_id(request_key), Error(InvalidRequestKey))
+  use <- bool.guard(!values.is_id(session_id), Error(InvalidSessionId))
+  use <- bool.guard(!values.is_id(request_key), Error(InvalidRequestKey))
   use <- bool.guard(string.trim(text) == "", Error(EmptyText))
   use <- bool.guard(string.contains(text, "\u{0000}"), Error(NullCharacter))
   use <- bool.guard(
     string.length(text) > text_limit,
     Error(TextTooLong(text_limit)),
   )
-  Ok(Message(session_id:, request_key:, text:))
+  use <- bool.guard(
+    !values.is_sandbox_name(sandbox_name),
+    Error(InvalidSandboxName),
+  )
+  Ok(Message(session_id:, request_key:, text:, sandbox_name:))
 }
 
 pub fn session_id(message: Message) -> String {
@@ -84,6 +85,10 @@ pub fn request_key(message: Message) -> String {
 
 pub fn text(message: Message) -> String {
   message.text
+}
+
+pub fn sandbox_name(message: Message) -> String {
+  message.sandbox_name
 }
 
 /// A request key belongs to one text. The same key with another text is refused.
@@ -105,8 +110,8 @@ pub fn open(
   session_id session_id: String,
   message_sequence message_sequence: Int,
 ) -> Result(Open, Invalid) {
-  use <- bool.guard(!is_id(turn_id), Error(InvalidTurnId))
-  use <- bool.guard(!is_id(session_id), Error(InvalidSessionId))
+  use <- bool.guard(!values.is_id(turn_id), Error(InvalidTurnId))
+  use <- bool.guard(!values.is_id(session_id), Error(InvalidSessionId))
   use <- bool.guard(message_sequence < 1, Error(InvalidSequence))
   Ok(Open(turn_id:, session_id:, message_sequence:))
 }
@@ -116,21 +121,21 @@ pub fn open_parts(request: Open) -> #(String, String, Int) {
 }
 
 pub opaque type Claim {
-  Claim(claim_key: String, lease_seconds: Int, sandbox: Option(String))
+  Claim(claim_key: String, lease_seconds: Int, per_session: Bool)
 }
 
 pub fn claim(
   claim_key claim_key: String,
   lease_seconds lease_seconds: Int,
-  sandbox sandbox: Option(String),
+  sandboxes per_session: Bool,
 ) -> Result(Claim, Invalid) {
-  use <- bool.guard(!is_id(claim_key), Error(InvalidClaimKey))
-  use <- bool.guard(!is_lease(lease_seconds), Error(InvalidLease))
-  Ok(Claim(claim_key:, lease_seconds:, sandbox:))
+  use <- bool.guard(!values.is_id(claim_key), Error(InvalidClaimKey))
+  use <- bool.guard(!values.is_lease(lease_seconds), Error(InvalidLease))
+  Ok(Claim(claim_key:, lease_seconds:, per_session:))
 }
 
-pub fn claim_parts(request: Claim) -> #(String, Int, Option(String)) {
-  #(request.claim_key, request.lease_seconds, request.sandbox)
+pub fn claim_parts(request: Claim) -> #(String, Int, Bool) {
+  #(request.claim_key, request.lease_seconds, request.per_session)
 }
 
 pub opaque type Renew {
@@ -142,9 +147,9 @@ pub fn renew(
   claim_number claim_number: Int,
   lease_seconds lease_seconds: Int,
 ) -> Result(Renew, Invalid) {
-  use <- bool.guard(!is_id(turn_id), Error(InvalidTurnId))
+  use <- bool.guard(!values.is_id(turn_id), Error(InvalidTurnId))
   use <- bool.guard(claim_number < 1, Error(InvalidClaimNumber))
-  use <- bool.guard(!is_lease(lease_seconds), Error(InvalidLease))
+  use <- bool.guard(!values.is_lease(lease_seconds), Error(InvalidLease))
   Ok(Renew(turn_id:, claim_number:, lease_seconds:))
 }
 
@@ -167,7 +172,7 @@ pub fn complete(
   answer answer: String,
   private_draft private_draft: String,
 ) -> Result(Complete, Invalid) {
-  use <- bool.guard(!is_id(turn_id), Error(InvalidTurnId))
+  use <- bool.guard(!values.is_id(turn_id), Error(InvalidTurnId))
   use <- bool.guard(claim_number < 1, Error(InvalidClaimNumber))
   use <- bool.guard(string.trim(answer) == "", Error(EmptyAnswer))
   use <- bool.guard(string.contains(answer, "\u{0000}"), Error(NullCharacter))
@@ -204,9 +209,9 @@ pub fn fail(
   claim_number claim_number: Int,
   code code: String,
 ) -> Result(Fail, Invalid) {
-  use <- bool.guard(!is_id(turn_id), Error(InvalidTurnId))
+  use <- bool.guard(!values.is_id(turn_id), Error(InvalidTurnId))
   use <- bool.guard(claim_number < 1, Error(InvalidClaimNumber))
-  use <- bool.guard(!is_code(code), Error(InvalidCode))
+  use <- bool.guard(!values.is_code(code), Error(InvalidCode))
   Ok(Fail(turn_id:, claim_number:, code:))
 }
 
@@ -222,8 +227,8 @@ pub fn stop(
   session_id session_id: String,
   turn_id turn_id: String,
 ) -> Result(Stop, Invalid) {
-  use <- bool.guard(!is_id(session_id), Error(InvalidSessionId))
-  use <- bool.guard(!is_id(turn_id), Error(InvalidTurnId))
+  use <- bool.guard(!values.is_id(session_id), Error(InvalidSessionId))
+  use <- bool.guard(!values.is_id(turn_id), Error(InvalidTurnId))
   Ok(Stop(session_id:, turn_id:))
 }
 
@@ -239,7 +244,7 @@ pub fn confirm(
   turn_id turn_id: String,
   claim_number claim_number: Int,
 ) -> Result(Confirm, Invalid) {
-  use <- bool.guard(!is_id(turn_id), Error(InvalidTurnId))
+  use <- bool.guard(!values.is_id(turn_id), Error(InvalidTurnId))
   use <- bool.guard(claim_number < 1, Error(InvalidClaimNumber))
   Ok(Confirm(turn_id:, claim_number:))
 }
@@ -253,7 +258,7 @@ pub opaque type Read {
 }
 
 pub fn read(session_id session_id: String) -> Result(Read, Invalid) {
-  use <- bool.guard(!is_id(session_id), Error(InvalidSessionId))
+  use <- bool.guard(!values.is_id(session_id), Error(InvalidSessionId))
   Ok(Read(session_id:))
 }
 
@@ -262,7 +267,7 @@ pub fn read_session_id(request: Read) -> String {
 }
 
 pub fn read_turn(turn_id turn_id: String) -> Result(String, Invalid) {
-  use <- bool.guard(!is_id(turn_id), Error(InvalidTurnId))
+  use <- bool.guard(!values.is_id(turn_id), Error(InvalidTurnId))
   Ok(turn_id)
 }
 
@@ -281,6 +286,8 @@ pub type Claimed {
     session_id: String,
     question: String,
     claim_number: Int,
+    /// Empty without a sandbox.
+    sandbox_name: String,
   )
   NothingToClaim
 }
@@ -374,24 +381,4 @@ pub fn state(
       Error("stopped turn needs a stop request, without an answer or a code")
     _, _, _, _, _ -> Error("unknown turn state")
   }
-}
-
-fn is_id(value: String) -> Bool {
-  let characters = string.to_graphemes(value)
-  let length = list.length(characters)
-  length > 0
-  && length <= id_limit
-  && list.all(characters, string.contains(id_characters, _))
-}
-
-fn is_lease(seconds: Int) -> Bool {
-  seconds >= 1 && seconds <= lease_limit
-}
-
-fn is_code(value: String) -> Bool {
-  let characters = string.to_graphemes(value)
-  let length = list.length(characters)
-  length > 0
-  && length <= code_limit
-  && list.all(characters, string.contains(code_characters, _))
 }

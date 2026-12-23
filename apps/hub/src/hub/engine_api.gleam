@@ -24,7 +24,8 @@ import models
 import sessions
 import wisp.{type Request, type Response}
 
-/// Only a live retry for the same sandbox may get a new signed token.
+/// Only a live retry may get a new signed token, and only while the
+/// installation has sandboxes as before.
 pub fn claim(request: Request, context: Context) -> Response {
   use key <- require_key(request)
   let sandbox = access.sandbox(context)
@@ -33,20 +34,31 @@ pub fn claim(request: Request, context: Context) -> Response {
       context.turns,
       claim_key: key,
       lease_seconds: context.claim_seconds,
-      sandbox: option.map(sandbox, fn(sandbox) { sandbox.name }),
+      sandboxed: option.is_some(sandbox),
     )
   case claim {
     Error(refusal) -> reply.refuse(refusal)
     Ok(sessions.NothingToClaim) -> wisp.response(204)
-    Ok(sessions.Claimed(turn_id:, session_id:, question:, claim_number:)) ->
+    Ok(sessions.Claimed(
+      turn_id:,
+      session_id:,
+      question:,
+      claim_number:,
+      sandbox_name:,
+    )) ->
       case access.may_work(context, session_id) {
         Ok(Nil) ->
-          grant(context, turn_id, session_id, claim_number, question, sandbox)
+          grant(
+            context,
+            turn_id,
+            session_id,
+            claim_number,
+            question,
+            option.map(sandbox, fn(sandbox) { #(sandbox, sandbox_name) }),
+          )
         Error(access.Unknown) -> reply.problem("try_again", 503)
         Error(access.NotActive) ->
           give_up(context, turn_id, claim_number, "person_not_active")
-        Error(access.NoOwnSandbox) ->
-          give_up(context, turn_id, claim_number, "no_own_sandbox")
       }
   }
 }
@@ -71,16 +83,16 @@ fn grant(
   session_id: String,
   claim_number: Int,
   question: String,
-  access: Option(hub.Sandbox),
+  access: Option(#(hub.Sandbox, String)),
 ) -> Response {
   let #(agent, tools, sandbox) = case access {
-    Some(access) -> #(
+    Some(#(launcher, name)) -> #(
       "personal",
       [],
       json.object([
-        #("url", json.string(access.url)),
-        #("name", json.string(access.name)),
-        #("key", json.string(access.key)),
+        #("url", json.string(launcher.url)),
+        #("name", json.string(name)),
+        #("key", json.string(launcher.key(name))),
       ]),
     )
     None -> #("compare_reports", [mcp_hub.read_tool], json.null())

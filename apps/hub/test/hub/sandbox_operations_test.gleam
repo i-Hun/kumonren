@@ -23,13 +23,9 @@ fn personal(run: fn(Context, String) -> Nil) {
       launcher: Some(config.Launcher("http://launcher", launcher)),
     )
   let ctx = context.build(db, config, None)
-  support.drain(Context(..ctx, sandbox: None))
+  support.drain(ctx)
   let name = support.fresh("sandbox")
-  let key = identity.sandbox_key(launcher, name)
-  run(
-    Context(..ctx, sandbox: Some(context.Sandbox("http://launcher", name, key))),
-    name,
-  )
+  run(support.in_sandbox(ctx, name), name)
 }
 
 fn operation() {
@@ -92,7 +88,7 @@ pub fn only_the_launcher_can_admit_and_finish_a_proven_personal_operation_test()
     assert post(ctx, token, "admit", request).0 == 401
   })
   assert post(ctx, launcher, "admit", proof(turn, "other", "command", id)).0
-    == 403
+    == 409
   let wrong = support.Turn(..turn, id: support.fresh("other"))
   assert post(ctx, launcher, "admit", proof(wrong, name, "command", id)).0
     == 403
@@ -160,4 +156,17 @@ pub fn a_misdirected_admission_never_finishes_an_operation_test() {
   assert post(ctx, launcher, "admit", request) == #(204, "")
   assert post(ctx, launcher, "finish", request).0 == 422
   assert finish(ctx, launcher, id) == #(204, "")
+}
+
+pub fn an_operation_in_the_sandbox_of_another_person_is_refused_test() {
+  use ctx, name <- personal
+  let other = support.fresh("other")
+  let mine = support.claimed(ctx, support.fresh("session"))
+  let theirs =
+    support.claimed(support.in_sandbox(ctx, other), support.fresh("session"))
+  let admit = fn(turn, name) {
+    post(ctx, launcher, "admit", proof(turn, name, "command", operation())).0
+  }
+  assert admit(mine, other) == 409
+  assert admit(theirs, name) == 409
 }

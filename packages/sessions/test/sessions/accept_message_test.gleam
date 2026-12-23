@@ -1,5 +1,6 @@
 //// Behaviour of the slice with a fake store. No database needed.
 
+import gleam/list
 import gleam/string
 import sessions/accept_message/handler.{Command}
 import sessions/domain
@@ -18,7 +19,13 @@ fn unreachable() -> MessageStore {
   fails(ports.StoreDefect("the store must not be called"))
 }
 
-const hello = Command(session_id: "s-1", request_key: "r-1", text: "Hello")
+const hello =
+  Command(
+    session_id: "s-1",
+    request_key: "r-1",
+    text: "Hello",
+    sandbox_name: "local",
+  )
 
 pub fn new_message_is_accepted_test() {
   assert handler.handle(answers(domain.Added(1)), hello)
@@ -44,6 +51,13 @@ pub fn invalid_input_never_reaches_the_store_test() {
   assert refused(Command(..hello, session_id: "")) == domain.InvalidSessionId
   assert refused(Command(..hello, session_id: "a b")) == domain.InvalidSessionId
   assert refused(Command(..hello, request_key: "é")) == domain.InvalidRequestKey
+  list.each(
+    ["", "A", "a b", "a_b", "-a", "a-", string.repeat("a", 41)],
+    fn(name) {
+      assert refused(Command(..hello, sandbox_name: name))
+        == domain.InvalidSandboxName
+    },
+  )
   assert refused(Command(..hello, text: " \n")) == domain.EmptyText
   assert refused(Command(..hello, text: "a\u{0000}b")) == domain.NullCharacter
   let long = string.repeat("a", domain.text_limit + 1)

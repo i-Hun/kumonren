@@ -135,15 +135,9 @@ pub fn personal(db: pog.Connection, provider: models.Provider) -> Context {
     )
   let assert Ok(Nil) = context.set_budget(db, config)
   let ctx = context.build(db, config, Some(provider))
-  support.drain(Context(..ctx, sandbox: None))
-  Context(
-    ..ctx,
-    sandbox: option.map(ctx.sandbox, fn(sandbox) {
-      context.Sandbox(..sandbox, name: support.fresh("sandbox"))
-    }),
-    claim_seconds: 900,
-    retry:,
-  )
+  support.drain(ctx)
+  let ctx = support.in_sandbox(ctx, support.fresh("sandbox"))
+  Context(..ctx, claim_seconds: 900, retry:)
 }
 
 /// The hub as `hub.gleam` puts it together. Returns its URL.

@@ -5,7 +5,13 @@ import sessions/domain.{type Invalid, type Receipt}
 import sessions/ports.{type MessageStore}
 
 pub type Command {
-  Command(session_id: String, request_key: String, text: String)
+  Command(
+    session_id: String,
+    request_key: String,
+    text: String,
+    /// The sandbox of the person. A session keeps the one of its first message.
+    sandbox_name: String,
+  )
 }
 
 pub type Refusal {
@@ -25,6 +31,7 @@ pub fn handle(
       session_id: command.session_id,
       request_key: command.request_key,
       text: command.text,
+      sandbox_name: command.sandbox_name,
     )
     |> result.map_error(Rejected),
   )

@@ -16,7 +16,7 @@ fn call(
   request: Request,
   answer: Result(sessions.Receipt, sessions.Refusal),
 ) -> Response {
-  let accept_message = fn(session_id, request_key, text) {
+  let accept_message = fn(session_id, request_key, text, _) {
     assert #(session_id, request_key, text) == #("s-1", "r-1", "Hello")
     answer
   }
@@ -68,7 +68,7 @@ pub fn each_refusal_has_its_status_and_code_test() {
 
 pub fn missing_request_key_reaches_the_module_as_empty_test() {
   let request = message() |> simulate.header("idempotency-key", "")
-  let accept_message = fn(_, request_key, _) {
+  let accept_message = fn(_, request_key, _, _) {
     assert request_key == ""
     Error(sessions.InvalidRequestKey)
   }
@@ -84,7 +84,7 @@ pub fn health_needs_no_token_test() {
 /// A gateway reads them without a token.
 pub fn public_turn_keys_are_open_test() {
   let context =
-    support.without_database(token, fn(_, _, _) { Ok(sessions.Accepted(3)) })
+    support.without_database(token, fn(_, _, _, _) { Ok(sessions.Accepted(3)) })
   let path = "/.well-known/jwks.json"
   let response = router.handle(simulate.request(http.Get, path), context)
   assert response.get_header(response, "cache-control") == Ok("max-age=60")

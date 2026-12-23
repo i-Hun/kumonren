@@ -17,6 +17,7 @@ pub fn accept_message(
   request: Request,
   context: Context,
   session_id: String,
+  sandbox_name: String,
 ) -> Response {
   let request_key =
     request.get_header(request, "idempotency-key") |> result.unwrap("")
@@ -24,7 +25,7 @@ pub fn accept_message(
   case decode.run(body, decode.at(["text"], decode.string)) {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(text) ->
-      case context.accept_message(session_id, request_key, text) {
+      case context.accept_message(session_id, request_key, text, sandbox_name) {
         Ok(sessions.Accepted(sequence:)) -> receipt(sequence, False)
         Ok(sessions.Replayed(sequence:)) -> receipt(sequence, True)
         Error(refusal) -> reply.refuse(refusal)

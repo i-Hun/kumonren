@@ -56,6 +56,7 @@ pub fn refuse(refusal: sessions.Refusal) -> Response {
     sessions.EmptyText -> problem("empty_text", 422)
     sessions.EmptyAnswer -> problem("empty_answer", 422)
     sessions.InvalidCode -> problem("invalid_code", 422)
+    sessions.InvalidSandboxName -> problem("invalid_sandbox_name", 422)
     sessions.NullCharacter -> problem("null_character", 422)
     sessions.TextTooLong(..) -> problem("text_too_long", 422)
     sessions.RequestKeyReused -> problem("idempotency_key_reused", 409)

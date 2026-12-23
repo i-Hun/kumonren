@@ -1,0 +1,126 @@
+//// Every session works in the sandbox of its first message.
+
+import sessions
+import sessions/forced_end/sql as forced
+import sessions/support
+
+fn open(turns, messages) {
+  let id = support.fresh("session")
+  let name = support.fresh("sandbox")
+  #(id, open_in(turns, messages, id, name), name)
+}
+
+fn open_in(turns, messages, id, name) {
+  let sequence = support.message_in(messages, id, name, "task")
+  support.open_turn(turns, id, sequence)
+}
+
+fn claim(turns, key) {
+  sessions.claim_turn(turns, key, 60, True)
+}
+
+fn next(turns) {
+  claim(turns, support.fresh("claim"))
+}
+
+pub fn two_sandboxes_run_turns_at_the_same_time_test() {
+  use turns, messages, _ <- support.with_turns
+  support.drain(turns, 1)
+  let #(a, first, one) = open(turns, messages)
+  let #(b, second, two) = open(turns, messages)
+  assert next(turns) == Ok(sessions.Claimed(first, a, "task", 1, one))
+  assert next(turns) == Ok(sessions.Claimed(second, b, "task", 1, two))
+  assert support.state(turns, a) == sessions.Running
+  assert support.state(turns, b) == sessions.Running
+}
+
+pub fn a_busy_sandbox_holds_back_only_its_own_turns_test() {
+  use turns, messages, _ <- support.with_turns
+  support.drain(turns, 1)
+  let #(a, first, one) = open(turns, messages)
+  assert next(turns) == Ok(sessions.Claimed(first, a, "task", 1, one))
+  // The older waiting turn needs the busy sandbox.
+  let c = support.fresh("session")
+  let held = open_in(turns, messages, c, one)
+  let #(b, second, two) = open(turns, messages)
+  assert next(turns) == Ok(sessions.Claimed(second, b, "task", 1, two))
+  assert next(turns) == Ok(sessions.NothingToClaim)
+  let assert Ok(_) = sessions.fail_turn(turns, first, 1, "failed")
+  assert next(turns) == Ok(sessions.Claimed(held, c, "task", 1, one))
+}
+
+pub fn an_open_operation_blocks_only_its_sandbox_test() {
+  use turns, messages, db <- support.with_turns
+  support.drain(turns, 1)
+  let #(a, first, one) = open(turns, messages)
+  assert next(turns) == Ok(sessions.Claimed(first, a, "task", 1, one))
+  let operation = support.operation()
+  assert sessions.admit_sandbox_operation(
+      db,
+      operation,
+      one,
+      "command",
+      first,
+      a,
+      1,
+    )
+    == Ok(True)
+  let assert Ok(_) = sessions.fail_turn(turns, first, 1, "failed")
+  let c = support.fresh("session")
+  let held = open_in(turns, messages, c, one)
+  let #(b, second, two) = open(turns, messages)
+  assert next(turns) == Ok(sessions.Claimed(second, b, "task", 1, two))
+  assert next(turns) == Ok(sessions.NothingToClaim)
+  assert sessions.finish_sandbox_operation(db, operation) == Ok(True)
+  assert next(turns) == Ok(sessions.Claimed(held, c, "task", 1, one))
+}
+
+pub fn a_replay_returns_the_same_turn_and_name_test() {
+  use turns, messages, _ <- support.with_turns
+  support.drain(turns, 1)
+  let #(a, first, one) = open(turns, messages)
+  let key = support.fresh("claim")
+  let claimed = Ok(sessions.Claimed(first, a, "task", 1, one))
+  assert claim(turns, key) == claimed
+  assert claim(turns, key) == claimed
+  assert sessions.claim_turn(turns, key, 60, False)
+    == Error(sessions.ClaimFinished)
+}
+
+pub fn a_claim_without_a_sandbox_is_not_replayed_with_one_test() {
+  use turns, messages, _ <- support.with_turns
+  support.drain(turns, 1)
+  let #(a, first, _) = open(turns, messages)
+  let key = support.fresh("claim")
+  assert sessions.claim_turn(turns, key, 60, False)
+    == Ok(sessions.Claimed(first, a, "task", 1, ""))
+  assert claim(turns, key) == Error(sessions.ClaimFinished)
+}
+
+pub fn a_turn_taken_over_keeps_its_name_test() {
+  use turns, messages, db <- support.with_turns
+  support.drain(turns, 1)
+  let #(a, first, one) = open(turns, messages)
+  assert next(turns) == Ok(sessions.Claimed(first, a, "task", 1, one))
+  let assert Ok(_) = forced.expire_lease(db, first)
+  assert next(turns) == Ok(sessions.Claimed(first, a, "task", 2, one))
+}
+
+pub fn a_session_keeps_its_first_name_test() {
+  use turns, messages, _ <- support.with_turns
+  support.drain(turns, 1)
+  let #(a, first, one) = open(turns, messages)
+  assert next(turns) == Ok(sessions.Claimed(first, a, "task", 1, one))
+  let _ = support.message_in(messages, a, "another", "more")
+  let assert Ok(_) = sessions.fail_turn(turns, first, 1, "failed")
+  let assert Ok(sessions.Claimed(session_id:, sandbox_name:, ..)) = next(turns)
+  assert #(session_id, sandbox_name) == #(a, one)
+}
+
+pub fn an_invalid_sandbox_name_is_not_stored_test() {
+  use turns, messages, _ <- support.with_turns
+  let id = support.fresh("session")
+  assert sessions.accept_message(messages, id, "r-1", "task", "")
+    == Error(sessions.InvalidSandboxName)
+  assert sessions.read_session(turns, id) == Error(sessions.UnknownSession)
+}

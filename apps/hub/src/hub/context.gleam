@@ -26,12 +26,16 @@ pub const account = "local"
 
 pub const period = "all"
 
-/// The use case behind the message route: session id, request key and text.
+/// The use case behind the message route: session id, request key, text and the
+/// name of the sandbox of the person.
 pub type AcceptMessage =
-  fn(String, String, String) -> Result(sessions.Receipt, sessions.Refusal)
+  fn(String, String, String, String) ->
+    Result(sessions.Receipt, sessions.Refusal)
 
+/// The launcher of the sandboxes, one for each person.
 pub type Sandbox {
-  Sandbox(url: String, name: String, key: String)
+  /// `key` gives the key that opens the sandbox of this name and no other.
+  Sandbox(url: String, key: fn(String) -> String)
 }
 
 /// Whose conversation is whose: the functions of `rights` for sessions.
@@ -106,8 +110,8 @@ pub fn build(
     is_active: fn(person_id) { people.is_active(person_store, person_id:) },
     engine_token: config.engine_token,
     launcher_token: option.map(config.launcher, fn(launcher) { launcher.token }),
-    accept_message: fn(session_id, request_key, text) {
-      accept_and_open(db, session_id, request_key, text)
+    accept_message: fn(session_id, request_key, text, sandbox_name) {
+      accept_and_open(db, session_id, request_key, text, sandbox_name)
     },
     turns:,
     db:,
@@ -130,11 +134,10 @@ pub fn build(
     claim_seconds: config.claim_seconds,
     reports: list.map(config.report_files, reports.name),
     sandbox: option.map(config.launcher, fn(launcher) {
-      Sandbox(
-        launcher.url,
-        account,
-        identity.sandbox_key(secret: launcher.token, name: account),
-      )
+      Sandbox(launcher.url, identity.sandbox_key(
+        secret: launcher.token,
+        name: _,
+      ))
     }),
     turn_cost: fn(turn_id) { usage.turn_cost(db, turn_id:) },
   )
@@ -184,6 +187,7 @@ fn accept_and_open(
   session_id: String,
   request_key: String,
   text: String,
+  sandbox_name: String,
 ) -> Result(sessions.Receipt, sessions.Refusal) {
   use tx <- storage.transaction(db, fn(failure) {
     case failure {
@@ -198,6 +202,7 @@ fn accept_and_open(
     session_id:,
     request_key:,
     text:,
+    sandbox_name:,
   ))
   sessions.open_turn(
     turns,

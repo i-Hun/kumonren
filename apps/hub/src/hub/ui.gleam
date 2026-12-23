@@ -34,10 +34,7 @@ fn route(request: Request, ctx: Context) -> Response {
     [] -> {
       use <- wisp.require_method(request, Get)
       use visit <- sign_in.greet(request, ctx)
-      case access.may_start(ctx, visit.person.id) {
-        True -> pages.question(visit, nonce(), nonce())
-        False -> pages.nothing_yet(visit)
-      }
+      pages.question(visit, nonce(), nonce())
     }
     ["ask"] -> {
       use visit <- sign_in.require_visit(request, ctx)
@@ -70,7 +67,7 @@ fn ask(
       case bit_array.base16_decode(key) {
         Ok(<<_:bytes-size(32)>>) -> {
           use id <- access.open_conversation(ctx, person, name)
-          case ctx.accept_message(id, key, text) {
+          case ctx.accept_message(id, key, text, person.id) {
             Ok(_) -> wisp.redirect("/session/" <> name)
             Error(reason) -> reply.refuse(reason)
           }

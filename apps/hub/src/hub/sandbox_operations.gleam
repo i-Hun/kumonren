@@ -47,7 +47,8 @@ fn admit(
     Ok(name), Ok(action), Ok(turn_id), Ok(token) -> {
       use grant <- turn_access.require_proof(ctx, token, turn_id)
       case ctx.sandbox {
-        Some(sandbox) if grant.agent == "personal" && sandbox.name == name ->
+        // The store admits only the sandbox of the turn itself.
+        Some(_) if grant.agent == "personal" ->
           respond(sessions.admit_sandbox_operation(
             ctx.db,
             id,

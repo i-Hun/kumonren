@@ -25,7 +25,7 @@ pub fn a_silent_engine_loses_the_turn_only_after_its_lease_test() {
       turns,
       claim_key: support.fresh("worker"),
       lease_seconds: 60,
-      sandbox: None,
+      sandboxed: False,
     )
   assert next == other
   assert sessions.close_stopped(turns) == Ok(Some(turn_id))
