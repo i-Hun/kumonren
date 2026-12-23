@@ -49,6 +49,7 @@ hub:
   #   /app/entrypoint.sh run administrator ID    names the first administrator
   #   /app/entrypoint.sh run disable ID          shuts a person out, ends their roles
   #   /app/entrypoint.sh run enable ID           lets them sign in again
+  #   /app/entrypoint.sh run team ADMIN_ID NAME PERSON_ID   a team and its member
   # Sign-in at the OpenID Connect provider of your company. Without an issuer the
   # browser takes KUMOREN_TOKEN, the token of the one local user. Register a
   # confidential client with the redirect address <publicUrl>/auth/callback.

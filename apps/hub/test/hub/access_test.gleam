@@ -300,6 +300,7 @@ pub fn without_an_answer_the_turn_goes_on_later_test() {
     Context(
       ..ctx,
       conversations: context.Conversations(
+        ..ctx.conversations,
         open: fn(_, _, _) { Error(rights.TryAgain) },
         find: fn(_, _) { Error(rights.TryAgain) },
         owner: fn(_) { Error(rights.TryAgain) },

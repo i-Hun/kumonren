@@ -55,7 +55,7 @@ pub fn an_open_operation_blocks_only_its_sandbox_test() {
   let #(a, first, one) = open(turns, messages)
   assert next(turns) == Ok(sessions.Claimed(first, a, "task", 1, one))
   let operation = support.operation()
-  assert sessions.admit_sandbox_operation(
+  assert sessions.sandbox_operations.admit(
       db,
       operation,
       one,
@@ -71,7 +71,7 @@ pub fn an_open_operation_blocks_only_its_sandbox_test() {
   let #(b, second, two) = open(turns, messages)
   assert next(turns) == Ok(sessions.Claimed(second, b, "task", 1, two))
   assert next(turns) == Ok(sessions.NothingToClaim)
-  assert sessions.finish_sandbox_operation(db, operation) == Ok(True)
+  assert sessions.sandbox_operations.finish(db, operation) == Ok(True)
   assert next(turns) == Ok(sessions.Claimed(held, c, "task", 1, one))
 }
 

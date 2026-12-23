@@ -19,6 +19,10 @@ pub opaque type Message {
   )
 }
 
+/// The sandbox of a team session: each turn gets one of its own. It is no name
+/// that a sandbox can have.
+pub const per_turn_sandbox = ":turn"
+
 pub type Invalid {
   InvalidSessionId
   InvalidRequestKey
@@ -69,7 +73,7 @@ pub fn message(
     Error(TextTooLong(text_limit)),
   )
   use <- bool.guard(
-    !values.is_sandbox_name(sandbox_name),
+    !values.is_sandbox_name(sandbox_name) && sandbox_name != per_turn_sandbox,
     Error(InvalidSandboxName),
   )
   Ok(Message(session_id:, request_key:, text:, sandbox_name:))

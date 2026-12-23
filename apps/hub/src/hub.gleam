@@ -19,6 +19,7 @@ import hub/replay
 import hub/replay/run
 import hub/reports
 import hub/router
+import hub/sandbox_reaper
 import hub/stop_closer
 import hub/turn_events
 import mist
@@ -123,10 +124,24 @@ fn start(config: Config) -> Result(Nil, String) {
           None -> tree
         }
       }
+      let reaper = fn(tree) {
+        case config.launcher {
+          Some(launcher) ->
+            supervisor.add(
+              tree,
+              sandbox_reaper.supervised(
+                db,
+                sandbox_reaper.launcher(launcher.url, launcher.token),
+              ),
+            )
+          None -> tree
+        }
+      }
       let tree =
         supervisor.new(supervisor.RestForOne)
         |> supervisor.add(pog.supervised(pool))
         |> supervisor.add(stop_closer.supervised(context.turns))
+        |> reaper
         |> supervisor.add(mist.supervised(http))
         // The last one: the pages of the hub do not restart with it.
         |> company

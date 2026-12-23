@@ -3,6 +3,7 @@
 (
 set -euo pipefail
 : "${KUMOREN_URL:?}" "${KUMOREN_TOKEN:?}" "${LAUNCHER_URL:?}" "${LAUNCHER_TOKEN:?}"
+# The caller also defines `hub_operator`: the operator commands of the hub.
 id="$(date +%s)-$RANDOM"
 proof="proof-$id"
 
@@ -191,6 +192,85 @@ sleep 15
 wait_state running 5
 echo 'ok: a new launcher does not stop a sandbox that may still be busy'
 idle
+
+# The team agent: a turn works in a sandbox of its own, which the hub removes.
+# `team` is safe to repeat.
+hub_operator team local smoke local >/dev/null
+team_api() {
+  local path=$1
+  shift
+  curl -fsS -m 10 "$KUMOREN_URL/api/v1/teams/smoke/sessions/$session$path" \
+    -H "authorization: Bearer $KUMOREN_TOKEN" -H 'content-type: application/json' "$@"
+}
+team_ask() { # SESSION QUESTION
+  session="$1-$id"
+  team_api /messages -H "idempotency-key: $2-$id" -d "{\"text\":\"$2-$id\"}" |
+    jq -e '.replayed == false' >/dev/null
+}
+team_turn() { # STATE: waits for it and sets turn_id
+  local state deadline=$((SECONDS + 150))
+  while (( SECONDS < deadline )); do
+    turn=$(team_api '' | jq -ce '.messages[-1].turn')
+    state=$(jq -r .state <<<"$turn")
+    if [[ $state == "$1" ]]; then turn_id=$(jq -er .turn_id <<<"$turn"); return; fi
+    [[ $state == running || $state == stopping ]] || fail "$session: $turn"
+    sleep 1
+  done
+  fail "$session: timed out waiting for $1"
+}
+turn_sandbox() { # STATE: of the sandbox of the turn $turn_id
+  local state deadline=$((SECONDS + 90))
+  while (( SECONDS < deadline )); do
+    state=$(curl -fsS -m 90 "$LAUNCHER_URL/v1/sandboxes/turn-$turn_id" \
+      -H "authorization: Bearer $LAUNCHER_TOKEN" | jq -r .state)
+    [[ $state != "$1" ]] || return 0
+    sleep 0.5
+  done
+  fail "the sandbox of turn $turn_id is $state, not $1"
+}
+team_file="team-$proof"
+
+stub team-write '' write "{\"path\":\"$team_file\",\"content\":\"secret $id\"}"
+stub team-write "bytes to $team_file"
+team_ask team-first team-write
+team_turn "done"
+jq -e --arg text "team-write-$id" '(.answer | fromjson) == {text:$text}' <<<"$turn" >/dev/null || fail "$turn"
+turn_sandbox absent
+echo 'ok: the team agent wrote a file, and its sandbox is gone'
+
+# The required text is printed by the command and is not part of its arguments.
+stub team-look '' bash "{\"command\":\"test ! -e $team_file && printf 'fresh-%s' $id\"}"
+stub team-look "fresh-$id"
+team_ask team-first team-look
+team_turn "done"
+turn_sandbox absent
+echo 'ok: the next team turn did not find the file'
+
+start_sandbox
+[[ $(shell "test ! -e $team_file && echo clean") == clean ]] || fail 'the personal sandbox has the file of the team'
+echo 'ok: the personal sandbox does not have the file of the team'
+
+stub team-long '' bash '{"command":"sleep 60"}'
+team_ask team-stop team-long
+team_turn running
+turn_sandbox running
+team_api "/turns/$turn_id/stop" -X POST >/dev/null
+team_turn stopped
+turn_sandbox absent
+echo 'ok: Stop of a team turn removed its sandbox'
+
+# Another model than the allowed one answers after a command: the turn fails.
+stub team-fail '' bash '{"command":"true"}'
+provider_admin POST /__admin/mappings "$(jq -nc --arg question "team-fail-$id" '
+  {priority:1, request:{method:"POST",urlPath:"/v1/chat/completions",bodyPatterns:[
+    {contains:$question}, {contains:("call-bash-" + $question)}]},
+   response:{status:200,headers:{"content-type":"application/json"},jsonBody:{
+     model:"another-model", usage:{prompt_tokens:100,completion_tokens:10},
+     choices:[{message:{role:"assistant",content:"no"}}]}}}')" >/dev/null
+team_ask team-fail team-fail
+team_turn failed
+turn_sandbox absent
+echo 'ok: a failed team turn removed its sandbox'
 trap - EXIT
 cleanup
 )

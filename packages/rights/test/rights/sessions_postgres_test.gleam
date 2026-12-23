@@ -2,7 +2,7 @@
 //// point at a disposable database with every migration applied.
 
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import pog
 import rights
 import rights/db.{at_once, change, fresh, team_of_ann, with_db}
@@ -79,4 +79,34 @@ pub fn a_conversation_keeps_its_person_test() {
   let assert Error(pog.PostgresqlError(..)) = sql.change_owner(db, id)
   let assert Error(pog.PostgresqlError(..)) = sql.delete_session(db, id)
   assert rights.session_owner(store, session_id: id) == Ok("ann")
+}
+
+pub fn a_team_conversation_is_apart_from_the_personal_one_and_other_teams_test() {
+  use db <- with_db
+  let store = rights.postgres(db)
+  let assert "team/" <> first = team_of_ann(store)
+  let second = fresh()
+  let assert Ok(rights.Done) =
+    rights.create_team(store, team: second, person: "eve")
+  let #(name, mine, a, b) = #(fresh(), fresh(), fresh(), fresh())
+  assert open(store, "ann", name, mine) == Ok(mine)
+  assert rights.find_team_session(store, person: "ann", team: first, name:)
+    == Error(rights.NotFound)
+  let open_in = fn(team, id) {
+    rights.open_team_session(store, person: "ann", team:, name:, new_id: id)
+  }
+  assert open_in(first, a) == Ok(a)
+  assert open_in(second, b) == Ok(b)
+  assert open_in(first, fresh()) == Ok(a)
+  assert find(store, "ann", name) == Ok(mine)
+  assert rights.find_team_session(store, person: "ann", team: second, name:)
+    == Ok(b)
+  // The same name of another person is another conversation.
+  assert rights.find_team_session(store, person: "bob", team: first, name:)
+    == Error(rights.NotFound)
+  assert rights.session_owner(store, session_id: a) == Ok("ann")
+  assert rights.session_team(store, session_id: a) == Ok(Some("team/" <> first))
+  assert rights.session_team(store, session_id: mine) == Ok(None)
+  assert rights.session_team(store, session_id: fresh())
+    == Error(rights.NotFound)
 }

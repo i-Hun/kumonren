@@ -26,7 +26,7 @@
 //// cannot import this file.
 
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/time/timestamp.{type Timestamp}
 import pog
@@ -232,7 +232,7 @@ pub fn open_session(
 ) -> Result(String, Refusal) {
   open_session_handler.handle(
     store,
-    open_session_handler.Command(person:, name:, new_id:),
+    open_session_handler.Command(person:, name:, new_id:, team: None),
   )
   |> result.map_error(refusal)
 }
@@ -245,9 +245,47 @@ pub fn find_session(
 ) -> Result(String, Refusal) {
   find_session_handler.handle(
     store,
-    find_session_handler.Command(person:, name:),
+    find_session_handler.Command(person:, name:, team: None),
   )
   |> result.map_error(refusal)
+}
+
+/// As `open_session`, for a conversation with the agent of the team `team`.
+/// It is private to the person. This checks no role: the caller does.
+pub fn open_team_session(
+  store: Store,
+  person person: String,
+  team team: String,
+  name name: String,
+  new_id new_id: String,
+) -> Result(String, Refusal) {
+  open_session_handler.handle(
+    store,
+    open_session_handler.Command(person:, name:, new_id:, team: Some(team)),
+  )
+  |> result.map_error(refusal)
+}
+
+/// The conversation of the person with the agent of this team under this name.
+pub fn find_team_session(
+  store: Store,
+  person person: String,
+  team team: String,
+  name name: String,
+) -> Result(String, Refusal) {
+  find_session_handler.handle(
+    store,
+    find_session_handler.Command(person:, name:, team: Some(team)),
+  )
+  |> result.map_error(refusal)
+}
+
+/// The scope `team/<name>` of a team conversation, `None` for a personal one.
+pub fn session_team(
+  store: Store,
+  session_id session_id: String,
+) -> Result(Option(String), Refusal) {
+  find_owner_handler.team(store, session_id) |> result.map_error(refusal)
 }
 
 /// Whose conversation it is, by the id of the session and not by its name.

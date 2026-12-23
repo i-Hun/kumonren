@@ -11,6 +11,7 @@ import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/json
 import gleam/list
+import gleam/option.{type Option, Some}
 import gleam/string
 
 const free_prompt =
@@ -25,6 +26,15 @@ const rules =
 /// Runs a turn whose model calls `first` and then answers. Gives the end, the
 /// model requests, all requests to the hub and the commands of the sandbox.
 fn run(profile: ModelProfile, reports: List(String), first: String) {
+  run_in(claimed.sandbox, profile, reports, first)
+}
+
+fn run_in(
+  sandbox: Option(hub_client.Sandbox),
+  profile: ModelProfile,
+  reports: List(String),
+  first: String,
+) {
   let seen = process.new_subject()
   let requests = process.new_subject()
   let commands = process.new_subject()
@@ -48,7 +58,7 @@ fn run(profile: ModelProfile, reports: List(String), first: String) {
     turn.run_with(
       send,
       fn(_) { fake.launcher },
-      hub_client.Turn(..claimed, profile:, reports:),
+      hub_client.Turn(..claimed, sandbox:, profile:, reports:),
       model_pause_ms: 0,
       stop_limit_ms: 0,
       finish_batches: False,
@@ -127,4 +137,18 @@ pub fn the_comparison_is_the_same_in_both_profiles_test() {
     first.body
   }
   assert ask(Free) == ask(Guided)
+}
+
+pub fn a_one_time_sandbox_is_not_said_to_keep_its_files_test() {
+  let sandbox =
+    Some(hub_client.Sandbox(url: "http://launcher", name: "turn-t1", key: "k"))
+  use profile <- list.each([Free, Guided])
+  let #(_, requests, _, _) = run_in(sandbox, profile, [], "bash")
+  let assert [first, ..] = requests
+  let prompt = system(first)
+  assert !string.contains(prompt, "is kept")
+  assert string.contains(
+    prompt,
+    "Its home directory is empty at the start of this turn and is deleted when the turn ends, so give the results in your answer.",
+  )
 }

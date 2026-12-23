@@ -52,7 +52,7 @@ fn personal(run: fn(Lease, sessions.MessageStore) -> Nil) {
 }
 
 fn admit(lease: Lease, action: String, id: String) {
-  sessions.admit_sandbox_operation(
+  sessions.sandbox_operations.admit(
     lease.db,
     id,
     lease.name,
@@ -94,7 +94,7 @@ pub fn a_stop_delayed_until_after_reaping_cannot_interrupt_the_successor_test() 
   let command = operation()
   assert admit(current, "command", command) == Ok(True)
   assert admit(old, "stop", operation()) == Ok(False)
-  assert sessions.finish_sandbox_operation(old.db, command) == Ok(True)
+  assert sessions.sandbox_operations.finish(old.db, command) == Ok(True)
 }
 
 pub fn a_stop_admitted_before_the_pause_survives_reaping_test() {
@@ -110,9 +110,9 @@ pub fn a_stop_admitted_before_the_pause_survives_reaping_test() {
   assert admit(old, "stop", operation()) == Ok(False)
   reap(old)
   assert claim(old.turns) == Ok(sessions.NothingToClaim)
-  assert sessions.finish_sandbox_operation(old.db, operation()) == Ok(False)
+  assert sessions.sandbox_operations.finish(old.db, operation()) == Ok(False)
   assert claim(old.turns) == Ok(sessions.NothingToClaim)
-  assert sessions.finish_sandbox_operation(old.db, stop) == Ok(True)
+  assert sessions.sandbox_operations.finish(old.db, stop) == Ok(True)
   assert claim(old.turns) == Ok(sessions.Claimed(next, id, "task", 1, old.name))
 }
 
@@ -140,10 +140,10 @@ fn wait_for_both(old: Lease, messages, a, b) {
   let key = support.fresh("next")
   let try_claim = fn() { sessions.claim_turn(old.turns, key, 60, True) }
   assert try_claim() == Ok(sessions.NothingToClaim)
-  assert sessions.finish_sandbox_operation(old.db, a) == Ok(True)
-  assert sessions.finish_sandbox_operation(old.db, a) == Ok(False)
+  assert sessions.sandbox_operations.finish(old.db, a) == Ok(True)
+  assert sessions.sandbox_operations.finish(old.db, a) == Ok(False)
   assert try_claim() == Ok(sessions.NothingToClaim)
-  assert sessions.finish_sandbox_operation(old.db, b) == Ok(True)
+  assert sessions.sandbox_operations.finish(old.db, b) == Ok(True)
   assert try_claim() == Ok(sessions.Claimed(next, id, "task", 1, old.name))
 }
 
@@ -169,7 +169,7 @@ pub fn silent_stop_does_not_free_orphan_commands_even_if_interruption_finished_t
   list.each(["state", "stop"], fn(action) {
     let id = operation()
     assert admit(current, action, id) == Ok(True)
-    assert sessions.finish_sandbox_operation(old.db, id) == Ok(True)
+    assert sessions.sandbox_operations.finish(old.db, id) == Ok(True)
   })
   expire(current)
   reap(current)
@@ -185,17 +185,17 @@ pub fn new_generation_can_inspect_but_not_launch_until_old_work_finishes_test() 
   })
   let state = operation()
   assert admit(current, "state", state) == Ok(True)
-  assert sessions.finish_sandbox_operation(old.db, state) == Ok(True)
-  assert sessions.finish_sandbox_operation(old.db, b) == Ok(True)
+  assert sessions.sandbox_operations.finish(old.db, state) == Ok(True)
+  assert sessions.sandbox_operations.finish(old.db, b) == Ok(True)
   list.each(["command", "start"], fn(action) {
     assert admit(current, action, operation()) == Ok(False)
   })
-  assert sessions.finish_sandbox_operation(old.db, a) == Ok(True)
+  assert sessions.sandbox_operations.finish(old.db, a) == Ok(True)
   assert admit(current, "command", a) == Ok(False)
   list.each(["start", "command"], fn(action) {
     let id = operation()
     assert admit(current, action, id) == Ok(True)
-    assert sessions.finish_sandbox_operation(old.db, id) == Ok(True)
+    assert sessions.sandbox_operations.finish(old.db, id) == Ok(True)
   })
 }
 
@@ -215,7 +215,7 @@ pub fn admission_rechecks_the_binding_and_lease_after_waiting_for_the_lock_test(
       Ok(Nil)
     })
   assert process.receive(reply, within: 5000) == Ok(Ok(False))
-  assert sessions.finish_sandbox_operation(old.db, command) == Ok(False)
+  assert sessions.sandbox_operations.finish(old.db, command) == Ok(False)
 }
 
 pub fn winning_the_running_index_rechecks_operations_hidden_from_the_candidate_snapshot_test() {
@@ -244,6 +244,6 @@ pub fn winning_the_running_index_rechecks_operations_hidden_from_the_candidate_s
       Ok(Nil)
     })
   assert process.receive(reply, within: 5000) == Ok(Ok(sessions.NothingToClaim))
-  assert sessions.finish_sandbox_operation(db, pending) == Ok(True)
+  assert sessions.sandbox_operations.finish(db, pending) == Ok(True)
   assert candidate() == Ok(sessions.Claimed(next, other, "task", 1, name))
 }

@@ -90,7 +90,9 @@ where writer_id = $1 and request_key = $2;
   |> pog.execute(db)
 }
 
-/// Starts a waiting turn for one message.
+/// Starts a waiting turn for one message. A turn of a team session, whose
+/// sandbox is ':turn', is named after itself; the others get their sandbox with
+/// the first claim.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -103,9 +105,14 @@ pub fn insert_turn(
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- Starts a waiting turn for one message.
-insert into sessions.turn (turn_id, session_id, message_sequence)
-values ($1, $2, $3);
+  "-- Starts a waiting turn for one message. A turn of a team session, whose
+-- sandbox is ':turn', is named after itself; the others get their sandbox with
+-- the first claim.
+insert into sessions.turn (turn_id, session_id, message_sequence, sandbox_name)
+select $1, s.session_id, $3,
+  case when s.sandbox_name = ':turn' then 'turn-' || $1 end
+from sessions.session s
+where s.session_id = $2;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))

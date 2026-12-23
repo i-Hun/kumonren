@@ -72,10 +72,22 @@ pub fn find_session(
   db: pog.Connection,
   person: String,
   name: String,
+  team: Option(String),
 ) -> Result(String, ports.StoreError) {
-  use found <- result.try(query(sql.find_session(db, person, name)))
-  case found.rows {
-    [row, ..] -> Ok(row.session_id)
+  use found <- result.try(case team {
+    None ->
+      query(sql.find_session(db, person, name))
+      |> result.map(fn(found) {
+        list.map(found.rows, fn(row) { row.session_id })
+      })
+    Some(team) ->
+      query(sql.find_team_session(db, person, name, team))
+      |> result.map(fn(found) {
+        list.map(found.rows, fn(row) { row.session_id })
+      })
+  })
+  case found {
+    [session_id, ..] -> Ok(session_id)
     [] -> Error(ports.Refused(domain.NotFound))
   }
 }
