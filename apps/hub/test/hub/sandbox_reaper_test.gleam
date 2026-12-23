@@ -79,7 +79,7 @@ fn received(asked: Subject(String)) -> List(String) {
 }
 
 fn removes(db: pog.Connection, turn: String) -> Bool {
-  list.contains(pass(db, fn(_) { Ok(Nil) }), "turn-" <> turn)
+  list.contains(pass(db, fn(_) { Ok(Nil) }), sessions.turn_sandbox_name(turn))
 }
 
 fn database(run: fn(pog.Connection, sessions.TurnStore) -> Nil) -> Nil {

@@ -135,6 +135,8 @@ pub const sandbox_operations = operations.operations
 
 pub const per_turn_sandbox = domain.per_turn_sandbox
 
+pub const turn_sandbox_name = domain.turn_sandbox_name
+
 pub fn accept_message(
   store: MessageStore,
   session_id id: String,

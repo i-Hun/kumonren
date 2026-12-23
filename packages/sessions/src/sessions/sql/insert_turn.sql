@@ -3,6 +3,6 @@
 -- the first claim.
 insert into sessions.turn (turn_id, session_id, message_sequence, sandbox_name)
 select $1, s.session_id, $3,
-  case when s.sandbox_name = ':turn' then 'turn-' || $1 end
+  case when s.sandbox_name = ':turn' then sessions.turn_sandbox($1) end
 from sessions.session s
 where s.session_id = $2;

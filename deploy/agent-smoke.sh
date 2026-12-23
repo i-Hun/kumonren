@@ -219,9 +219,9 @@ team_turn() { # STATE: waits for it and sets turn_id
   fail "$session: timed out waiting for $1"
 }
 turn_sandbox() { # STATE: of the sandbox of the turn $turn_id
-  local state deadline=$((SECONDS + 90))
+  local state deadline=$((SECONDS + 90)) name="t-${turn_id:0:17}"
   while (( SECONDS < deadline )); do
-    state=$(curl -fsS -m 90 "$LAUNCHER_URL/v1/sandboxes/turn-$turn_id" \
+    state=$(curl -fsS -m 90 "$LAUNCHER_URL/v1/sandboxes/$name" \
       -H "authorization: Bearer $LAUNCHER_TOKEN" | jq -r .state)
     [[ $state != "$1" ]] || return 0
     sleep 0.5

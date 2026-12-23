@@ -143,7 +143,7 @@ pub fn the_comparison_is_the_same_in_both_profiles_test() {
 
 pub fn a_one_time_sandbox_is_not_said_to_keep_its_files_test() {
   let sandbox =
-    Some(hub_client.Sandbox(url: "http://launcher", name: "turn-t1", key: "k"))
+    Some(hub_client.Sandbox(url: "http://launcher", name: "t-t1", key: "k"))
   use profile <- list.each([Free, Guided])
   let #(_, requests, _, _) = run_in(sandbox, profile, [], "bash")
   let assert [first, ..] = requests

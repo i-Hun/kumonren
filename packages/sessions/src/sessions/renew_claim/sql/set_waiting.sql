@@ -5,7 +5,7 @@
 update sessions.turn
 set waiting_until = $2::text::timestamptz,
   sandbox_name = case
-    when sandbox_name = '' or sandbox_name = 'turn-' || turn_id
+    when sandbox_name = '' or sandbox_name = sessions.turn_sandbox(turn_id)
     then sandbox_name
   end
 where turn_id = $1;

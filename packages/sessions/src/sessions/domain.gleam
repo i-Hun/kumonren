@@ -23,6 +23,12 @@ pub opaque type Message {
 /// that a sandbox can have.
 pub const per_turn_sandbox = ":turn"
 
+/// The name of the sandbox of one turn, as `sessions.turn_sandbox` in SQL.
+/// OpenShell takes no name longer than 19 characters.
+pub fn turn_sandbox_name(turn_id: String) -> String {
+  "t-" <> string.slice(turn_id, at_index: 0, length: 17)
+}
+
 pub type Invalid {
   InvalidSessionId
   InvalidRequestKey

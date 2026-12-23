@@ -78,7 +78,8 @@ pub fn assignment(
 /// A turn of a team agent: its sandbox is named after it and removed with it.
 fn one_time(turn: Turn) -> Bool {
   case turn.sandbox {
-    Some(sandbox) -> sandbox.name == "turn-" <> turn.id
+    Some(sandbox) ->
+      sandbox.name == "t-" <> string.slice(turn.id, at_index: 0, length: 17)
     None -> False
   }
 }

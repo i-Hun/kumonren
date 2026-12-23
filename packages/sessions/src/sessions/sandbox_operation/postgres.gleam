@@ -67,7 +67,7 @@ pub fn ended(db: pog.Connection) -> Result(List(Ended), storage.Failure) {
       True -> Some(fn() { removed(db, row.turn_id) })
       False -> None
     }
-    Ended(row.turn_id, "turn-" <> row.turn_id, mark)
+    Ended(row.turn_id, row.name, mark)
   })
   |> result.map_error(storage.failure)
 }

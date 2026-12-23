@@ -233,7 +233,7 @@ pub fn is_own_sandbox(
 ) -> Result(Bool, Obstacle) {
   use team <- result.try(team(context, session_id))
   case team {
-    Some(_) -> Ok(name == "turn-" <> turn_id)
+    Some(_) -> Ok(name == sessions.turn_sandbox_name(turn_id))
     None ->
       owner(context, session_id)
       |> result.map(fn(owner) { sandbox.name_of(owner) == name })
