@@ -1,11 +1,11 @@
 # ADR-0051: A held call continues once, an unknown one is never sent again
 
-Status: proposed 2026-12-23. If accepted, it amends [ADR-0014](0014-kumoren-engine.md) and [ADR-0026](0026-hub-leadership-sessions-epoch.md). Needed by [#57](https://github.com/i-Hun/kumoren/issues/57).
+Status: accepted by the owner 2026-12-23. Amends [ADR-0014](0014-kumoren-engine.md) and [ADR-0026](0026-hub-leadership-sessions-epoch.md). Needed by [#57](https://github.com/i-Hun/kumoren/issues/57).
 
 ## Context
 [ADR-0014](0014-kumoren-engine.md#loop-amended-2026-12-22) settles a crash: a call that started and has no result is not run again. A call held for a person did nothing and runs when the turn continues. The code does both. Open before the first tool asks a person:
 
-- ADR-0026 still allows up to three sends after an unknown outcome. ADR-0014, [ADR-0047](0047-where-we-must-be-better.md) and #57 allow no automatic repeat.
+- ADR-0026 allowed up to three sends after an unknown outcome. ADR-0014, [ADR-0047](0047-where-we-must-be-better.md) and #57 allow no automatic repeat.
 - No decision gives the order of the start mark, the use of the yes and the send.
 - A turn has no waiting state. It would stay running, and after each lease an engine would take it and ask again.
 
@@ -24,7 +24,7 @@ This covers calls that go through the hub. Sandbox commands keep the rule of ADR
 | Without a result | The outcome is unknown. Nothing is sent |
 | None | Nothing was sent. Step 4 goes on after its mark |
 
-6. **Unknown is final for this yes.** The model is told. To try again it makes a new call with a new card, which says that the first outcome is unknown. A class of idempotency gives no automatic repeat. This would replace the three sends of ADR-0026.
+6. **Unknown is final for this yes.** The model is told. To try again it makes a new call with a new card, which says that the first outcome is unknown. A class of idempotency gives no automatic repeat. This replaces the three sends of ADR-0026.
 7. **A no is a result.** A denial, a passed deadline, a lost right or an empty budget goes to the model as the result of the call, and nothing is sent.
 
 ## Alternatives
