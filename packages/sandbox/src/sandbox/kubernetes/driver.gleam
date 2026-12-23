@@ -28,6 +28,8 @@ pub fn driver(api: Api, settings: Settings) -> Driver {
   let stop = fn(name) { delete(api, pods, name) }
   Driver(
     state: state(api, _),
+    awake: fn() { awake(api) },
+    need: fn(_) { Nil },
     // The claim first, so a pod without one has lost its disk.
     create: fn(name) {
       use _ <- result.try(create(api, claims, manifest.claim(settings, name)))
@@ -51,6 +53,14 @@ fn state(api: Api, name: Name) -> Result(State, DriverError) {
   use pod <- result.try(find(api, pods, name, status.read_pod))
   use claim <- result.map(find(api, claims, name, status.read_claim))
   status.state(pod, claim)
+}
+
+/// Of the pods, because a claim without one takes no memory and no attachment.
+fn awake(api: Api) -> Result(List(Name), DriverError) {
+  let answer = api.get(api, pods <> "?labelSelector=" <> manifest.label)
+  use answer <- result.try(expect(answer, [200]))
+  status.read_awake(answer.body)
+  |> result.replace_error(ports.Refused("Kubernetes: unreadable list of pods"))
 }
 
 fn run(api: Api, name: Name, command: Command) -> Result(Output, DriverError) {

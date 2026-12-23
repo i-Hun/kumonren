@@ -19,6 +19,10 @@ rules:
   - apiGroups: [""]
     resources: [pods, persistentvolumeclaims]
     verbs: [get, create, delete]
+  # To find idle sandboxes, also those from before a restart of the launcher.
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
   # A command goes through a WebSocket, which is a GET. Kubernetes 1.35 asks for
   # the right to create as well.
   - apiGroups: [""]
@@ -49,6 +53,7 @@ metadata:
     {{- include "kumoren.labels" . | nindent 4 }}
     app.kubernetes.io/component: launcher
 spec:
+  # One: only it knows which commands run, and so which sandboxes may stop.
   replicas: 1
   selector:
     matchLabels:
@@ -78,6 +83,7 @@ spec:
             - {name: SANDBOX_MEMORY_MB, value: {{ .memoryMb | quote }}}
             - {name: SANDBOX_CPUS, value: {{ .cpus | quote }}}
             - {name: SANDBOX_DISK_GB, value: {{ .diskGb | quote }}}
+            - {name: SANDBOX_IDLE_SECONDS, value: {{ .idleSeconds | quote }}}
             {{- with .storageClass }}
             - {name: SANDBOX_STORAGE_CLASS, value: {{ . | quote }}}
             {{- end }}

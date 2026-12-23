@@ -1,7 +1,10 @@
 //// Public entry of the sandbox module. Other packages import only this file.
 
 import ffi
+import gleam/int
+import gleam/list
 import gleam/option.{type Option}
+import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import sandbox/domain
 import sandbox/kubernetes/api
@@ -13,6 +16,7 @@ import sandbox/remove_sandbox/handler as remove_sandbox
 import sandbox/run_command/handler as run_command
 import sandbox/sandbox_state/handler as sandbox_state
 import sandbox/start_sandbox/handler as start_sandbox
+import sandbox/stop_idle/watch
 import sandbox/stop_sandbox/handler as stop_sandbox
 
 pub type Driver =
@@ -101,6 +105,50 @@ pub fn kubernetes(
       storage_class:,
     ),
   )
+}
+
+/// What happened to idle sandboxes, for the log of the caller.
+pub type Idle {
+  IdleStopped(name: String)
+  /// It is tried again soon.
+  IdleNotStopped(name: String, refusal: Refusal)
+  /// Nobody knows which sandboxes run, so none was stopped.
+  IdleUnknown(refusal: Refusal)
+}
+
+/// Stops every sandbox that nobody has used for so many seconds. The files stay,
+/// programs that a command left behind do not. Supervise the second value, and
+/// use only the first one for sandboxes: what goes past it is not counted.
+pub fn stop_idle(
+  driver: Driver,
+  after_seconds after_seconds: Int,
+  report report: fn(Idle) -> Nil,
+) -> #(Driver, ChildSpecification(Nil)) {
+  let counter = watch.new()
+  let idle_ms = after_seconds * 1000
+  let child =
+    watch.supervised(
+      counter,
+      driver,
+      idle_ms:,
+      every_ms: int.clamp(idle_ms / 4, min: 1000, max: 60_000),
+      report: fn(outcome) { idle(outcome) |> list.each(report) },
+    )
+  #(watch.counted(counter, driver), child)
+}
+
+fn idle(outcome: watch.Report) -> List(Idle) {
+  case outcome {
+    Error(error) -> [IdleUnknown(driver_refusal(error))]
+    Ok(stops) -> {
+      use #(name, stop) <- list.map(stops)
+      case stop {
+        Ok(Nil) -> IdleStopped(domain.value(name))
+        Error(error) ->
+          IdleNotStopped(domain.value(name), driver_refusal(error))
+      }
+    }
+  }
 }
 
 pub fn start(driver: Driver, name name: String) -> Result(Nil, Refusal) {

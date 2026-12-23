@@ -15,6 +15,8 @@ pub type Config {
     image: String,
     memory_mb: Int,
     cpus: Int,
+    /// A sandbox that nobody has used for so long stops. Its disk stays.
+    idle_seconds: Int,
     bind: String,
     port: Int,
   )
@@ -106,9 +108,19 @@ pub fn read(
   use image <- result.try(required("SANDBOX_IMAGE"))
   use memory_mb <- result.try(number("SANDBOX_MEMORY_MB", 1024))
   use cpus <- result.try(number("SANDBOX_CPUS", 1))
+  use idle_seconds <- result.try(number("SANDBOX_IDLE_SECONDS", 1800))
   use port <- result.map(number("PORT", 4100))
   let bind = get("BIND") |> result.unwrap("127.0.0.1")
-  Config(token:, driver:, image:, memory_mb:, cpus:, bind:, port:)
+  Config(
+    token:,
+    driver:,
+    image:,
+    memory_mb:,
+    cpus:,
+    idle_seconds:,
+    bind:,
+    port:,
+  )
 }
 
 pub fn describe(error: ConfigError) -> String {

@@ -1,0 +1,132 @@
+//// Who needs which sandbox, and until when. Pure: the caller brings the clock,
+//// in milliseconds that never go back.
+
+import gleam/dict.{type Dict}
+import gleam/int
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import sandbox/domain.{type Name}
+
+pub opaque type Ledger {
+  Ledger(
+    idle_ms: Int,
+    opened: Int,
+    /// The latest end of a command that was sent before this ledger existed.
+    inherited: Int,
+    next: Int,
+    sandboxes: Dict(Name, Usage),
+    stopping: Option(Name),
+  )
+}
+
+type Usage {
+  Usage(
+    needed: Int,
+    /// The commands without a known end, each with its latest possible one.
+    open: Dict(Int, Int),
+  )
+}
+
+/// Stands for all commands of a sandbox that an earlier launcher may have left.
+const inherited_command = 0
+
+pub fn new(
+  idle_ms idle_ms: Int,
+  longest_ms longest_ms: Int,
+  now now: Int,
+) -> Ledger {
+  Ledger(
+    idle_ms:,
+    opened: now,
+    inherited: now + longest_ms,
+    next: inherited_command + 1,
+    sandboxes: dict.new(),
+    stopping: None,
+  )
+}
+
+/// Somebody needs the sandbox at least until this time.
+pub fn need(ledger: Ledger, name: Name, until until: Int) -> Ledger {
+  let usage = usage(ledger, name)
+  put(ledger, name, Usage(..usage, needed: int.max(usage.needed, until)))
+}
+
+/// A sandbox that has to start runs no command of an earlier launcher. It may
+/// run ours: another caller can be faster.
+pub fn starting(ledger: Ledger, name: Name, until until: Int) -> Ledger {
+  let usage = usage(ledger, name)
+  let open = dict.delete(usage.open, inherited_command)
+  need(put(ledger, name, Usage(..usage, open:)), name, until:)
+}
+
+/// Counts a command in, or refuses it because the sandbox is being stopped. The
+/// number is for `finish`. Without it the command counts until `latest`.
+pub fn begin(
+  ledger: Ledger,
+  name: Name,
+  latest latest: Int,
+) -> Result(#(Ledger, Int), Nil) {
+  case is_stopping(ledger, name) {
+    True -> Error(Nil)
+    False -> {
+      let usage = usage(ledger, name)
+      let open = dict.insert(usage.open, ledger.next, latest)
+      let counted = put(ledger, name, Usage(..usage, open:))
+      Ok(#(Ledger(..counted, next: ledger.next + 1), ledger.next))
+    }
+  }
+}
+
+pub fn finish(ledger: Ledger, name: Name, number: Int, now now: Int) -> Ledger {
+  let usage = usage(ledger, name)
+  // The command ran, so what was reserved for a start is not needed.
+  put(ledger, name, Usage(needed: now, open: dict.delete(usage.open, number)))
+}
+
+/// Takes the sandbox for a stop if nobody has needed it for long enough. Until
+/// `release` it lets no command in.
+pub fn claim(ledger: Ledger, name: Name, now now: Int) -> Result(Ledger, Nil) {
+  let idle = fn(usage) { needed_until(usage) + ledger.idle_ms <= now }
+  case idle(usage(ledger, name)) {
+    False -> Error(Nil)
+    True ->
+      Ok(Ledger(..ledger, sandboxes: kept(ledger, idle), stopping: Some(name)))
+  }
+}
+
+/// The ledger must not grow for ever. It forgets idle sandboxes as soon as one
+/// that it does not know counts as idle too, so that changes no answer.
+fn kept(ledger: Ledger, idle: fn(Usage) -> Bool) -> Dict(Name, Usage) {
+  case idle(unknown(ledger)) {
+    False -> ledger.sandboxes
+    True -> dict.filter(ledger.sandboxes, fn(_, usage) { !idle(usage) })
+  }
+}
+
+pub fn release(ledger: Ledger) -> Ledger {
+  Ledger(..ledger, stopping: None)
+}
+
+pub fn is_stopping(ledger: Ledger, name: Name) -> Bool {
+  ledger.stopping == Some(name)
+}
+
+fn needed_until(usage: Usage) -> Int {
+  use latest, _, end <- dict.fold(usage.open, usage.needed)
+  int.max(latest, end)
+}
+
+fn usage(ledger: Ledger, name: Name) -> Usage {
+  dict.get(ledger.sandboxes, name) |> result.unwrap(unknown(ledger))
+}
+
+fn unknown(ledger: Ledger) -> Usage {
+  Usage(
+    needed: ledger.opened,
+    open: dict.from_list([#(inherited_command, ledger.inherited)]),
+  )
+}
+
+fn put(ledger: Ledger, name: Name, usage: Usage) -> Ledger {
+  Ledger(..ledger, sandboxes: dict.insert(ledger.sandboxes, name, usage))
+}

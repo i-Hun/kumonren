@@ -18,7 +18,7 @@ shell() {
 cleanup() {
   local status=$?
   provider_admin POST /__admin/mappings/reset "{}" >/dev/null || status=1
-  launcher PUT >/dev/null && shell "rm -f $proof runs-$id ticks-$id went-on-$id" >/dev/null || status=1
+  launcher PUT >/dev/null && shell "rm -f $proof runs-$id ticks-$id went-on-$id busy-$id" >/dev/null || status=1
   launcher POST /stop >/dev/null || status=1
   exit "$status"
 }
@@ -76,6 +76,15 @@ wait_file() {
   done
   fail "$1 did not appear"
 }
+wait_state() { # STATE SECONDS
+  local deadline=$((SECONDS + $2)) state
+  while (( SECONDS < deadline )); do
+    state=$(launcher GET | jq -r .state)
+    [[ $state != "$1" ]] || return 0
+    sleep 0.5
+  done
+  fail "the sandbox is $state, not $1"
+}
 read_back() { # SESSION QUESTION [WRITE RESULT]
   stub "$2" "${3:-}" read "{\"path\":\"$proof\"}"
   stub "$2" "1|proof $id"
@@ -120,6 +129,49 @@ echo "ok: Stop took $elapsed s; the command stopped and the turn has no answer"
 
 read_back stop resume
 echo 'ok: the next turn in the same session read the file after Stop'
+
+# A new launcher cannot know what already runs, so begin with a stopped sandbox.
+launcher POST /stop
+wait_state stopped 30
+idle 6
+stub busy '' bash "{\"command\":\"sleep 15; echo done > busy-$id\"}"
+stub busy call-bash-
+ask idle busy
+answered busy
+[[ $(shell "cat busy-$id") == "done" ]] || fail 'a stop interrupted a running command'
+echo 'ok: a command longer than the idle limit ran to its end'
+wait_state stopped 40
+echo 'ok: the unused sandbox stopped by itself'
+start=$SECONDS
+read_back idle awake
+echo "ok: the next turn started it and read the file, $((SECONDS - start)) s in all"
+
+# Commands that come about when the sandbox stops: each runs or is refused, and
+# none is interrupted.
+asleep=0
+for pause in 6 6.3 6.6 6.9 7.2 7.5 7.8 8.1; do
+  shell 'true' >/dev/null
+  sleep "$pause"
+  reply=$(curl -sS -m 90 -X POST "$LAUNCHER_URL/v1/sandboxes/local/commands" \
+    -H "authorization: Bearer $LAUNCHER_TOKEN" -H 'content-type: application/json' \
+    -d '{"command":"sleep 1; echo fine","timeout_seconds":10}')
+  case $reply in
+    *'"output":"fine\n"'*) ;;
+    '{"error":"not_running"}') asleep=$((asleep + 1)); launcher PUT ;;
+    *) fail "a command during a stop: $reply" ;;
+  esac
+done
+((asleep > 0)) || fail 'no command met a stopped sandbox'
+echo "ok: commands at the moment of a stop, $asleep refused, none interrupted"
+
+# The command below may go on without its launcher, so the new one must wait.
+launcher POST /commands '{"command":"sleep 60","timeout_seconds":60}' >/dev/null 2>&1 &
+sleep 1
+idle 7
+sleep 15
+wait_state running 5
+echo 'ok: a new launcher does not stop a sandbox that may still be busy'
+idle 1800
 trap - EXIT
 cleanup
 )

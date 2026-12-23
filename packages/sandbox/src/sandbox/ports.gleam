@@ -16,6 +16,10 @@ pub type DriverError {
 pub type Driver {
   Driver(
     state: fn(Name) -> Result(State, DriverError),
+    /// Every sandbox that is not stopped, whatever else its state is.
+    awake: fn() -> Result(List(Name), DriverError),
+    /// Hears that somebody wants the sandbox to run. A driver has nothing to do.
+    need: fn(Name) -> Nil,
     /// These four only begin a change; `state` tells when it is done.
     create: fn(Name) -> Result(Nil, DriverError),
     start: fn(Name) -> Result(Nil, DriverError),

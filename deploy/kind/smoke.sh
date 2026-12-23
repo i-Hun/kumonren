@@ -6,20 +6,24 @@ cd "$(dirname "$0")"
 kubectl_cmd=(kubectl --context kind-kumoren --namespace kumoren)
 kube() { "${kubectl_cmd[@]}" "$@"; }
 secret() { kube get secret kumoren -o "go-template={{.data.$1 | base64decode}}"; }
-tunnels=()
+# In a file, because a subshell opens tunnels too.
+tunnels="$(mktemp)"
 leave() {
   kube delete pod smoke-control --ignore-not-found --wait=false >/dev/null || true
-  kill "${tunnels[@]}" 2>/dev/null || true
+  xargs -r kill <"$tunnels" 2>/dev/null || true
+  rm -f "$tunnels"
 }
 trap leave EXIT
 # Right after an upgrade a tunnel may lead to the old pod, so try a new one.
 tunnel() { # SERVICE LOCAL_PORT PORT PATH
+  local opened
   for _ in {1..10}; do
     "${kubectl_cmd[@]}" port-forward "service/$1" "$2:$3" >/dev/null 2>&1 &
-    tunnels+=("$!")
+    opened=$!
+    echo "$opened" >>"$tunnels"
     sleep 2
     if curl -fsS -m 10 -o /dev/null "http://127.0.0.1:$2$4"; then return; fi
-    kill "${tunnels[-1]}" 2>/dev/null || true
+    kill "$opened" 2>/dev/null || true
   done
   echo "$1 does not answer" >&2
   exit 1
@@ -98,7 +102,10 @@ extra() {
   refused "no token of Kubernetes" 'test -e /var/run/secrets/kubernetes.io/serviceaccount'
   may yes create pods
   may no get secrets
-  may no list pods
+  may yes list pods
+  may no watch pods
+  may no list persistentvolumeclaims
+  may no list secrets
   may no create deployments
   may no get pods --namespace default
 }
@@ -136,6 +143,15 @@ provider_admin() {
 kill_engine() {
   kube delete pod --grace-period=0 --force \
     -l app.kubernetes.io/instance=kumoren,app.kubernetes.io/component=engine
+}
+idle() { # SECONDS: starts a new launcher with this limit
+  local old
+  old="$(kube get pods -l app.kubernetes.io/component=launcher -o name)"
+  helm upgrade kumoren ../helm/kumoren --kube-context kind-kumoren --namespace kumoren \
+    --reuse-values --wait --timeout 2m --set "launcher.sandbox.idleSeconds=$1" >/dev/null
+  kube wait --for=delete "$old" --timeout 60s >/dev/null 2>&1 ||
+    [ -z "$(kube get "$old" --ignore-not-found -o name)" ]
+  tunnel kumoren-launcher 4101 4100 /readyz
 }
 revive_engine() { kube rollout status deployment/kumoren-engine --timeout 60s; }
 kube exec deployment/kumoren-engine -- sh -ec 'test -n "$KUMOREN_HUB_URL" && test -z "${LAUNCHER_TOKEN+x}"'
