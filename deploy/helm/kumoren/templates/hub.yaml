@@ -38,8 +38,8 @@ spec:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: LAUNCHER_TOKEN}
             {{- end }}
             {{- with .Values.hub.signIn }}
-            {{- if .issuer }}
-            - {name: KUMOREN_OIDC_ISSUER, value: {{ .issuer | quote }}}
+            {{- if or .issuer .clientId .publicUrl }}
+            - {name: KUMOREN_OIDC_ISSUER, value: {{ required "hub.signIn.issuer" .issuer | quote }}}
             - {name: KUMOREN_OIDC_CLIENT_ID, value: {{ required "hub.signIn.clientId" .clientId | quote }}}
             - name: KUMOREN_OIDC_CLIENT_SECRET
               valueFrom:

@@ -203,10 +203,13 @@ pub fn a_refusal_of_the_provider_gives_no_session_test() {
   }
   assert outcome("replayed") == 403
   assert outcome("silent") == 503
-  let #(attempt, state) = begin(ctx)
-  let query =
-    uri.query_to_string([#("state", state), #("error", "access_denied")])
-  assert get(ctx, "/auth/callback?" <> query, attempt).status == 403
+  let error = fn(error) {
+    let #(attempt, state) = begin(ctx)
+    let query = uri.query_to_string([#("state", state), #("error", error)])
+    get(ctx, "/auth/callback?" <> query, attempt).status
+  }
+  assert error("access_denied") == 403
+  assert error("temporarily_unavailable") == 503
 }
 
 /// Nothing in the request chooses where a fresh session goes.

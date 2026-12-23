@@ -2,6 +2,8 @@
 //// modules and starts the supervision tree.
 
 import argv
+import gleam/bit_array
+import gleam/crypto
 import gleam/erlang/process
 import gleam/int
 import gleam/io
@@ -69,6 +71,15 @@ fn serve() -> Result(Nil, String) {
   }
 }
 
+/// Signs the cookie of a sign-in that has begun. The same key in every hub and
+/// after a restart, because a person may come back from the provider to another one.
+fn cookie_key(config: Config) -> String {
+  crypto.hmac(<<"kumoren.hub.cookies":utf8>>, crypto.Sha256, <<
+    config.access_token:utf8,
+  >>)
+  |> bit_array.base16_encode
+}
+
 fn start(config: Config) -> Result(Nil, String) {
   let name = process.new_name("hub_database")
   case storage.pool(name, config.database_url, pool_size) {
@@ -77,7 +88,7 @@ fn start(config: Config) -> Result(Nil, String) {
       let db = pog.named_connection(name)
       let context = context.build(db, config, Some(config.provider))
       let wisp =
-        wisp_mist.handler(router.handle(_, context), wisp.random_string(64))
+        wisp_mist.handler(router.handle(_, context), cookie_key(config))
       let http =
         turn_events.handler(wisp, context)
         |> mist.new
@@ -92,9 +103,10 @@ fn start(config: Config) -> Result(Nil, String) {
       let tree =
         supervisor.new(supervisor.RestForOne)
         |> supervisor.add(pog.supervised(pool))
-        |> company
         |> supervisor.add(stop_closer.supervised(context.turns))
         |> supervisor.add(mist.supervised(http))
+        // The last one: the pages of the hub do not restart with it.
+        |> company
         |> supervisor.start
       case tree {
         Ok(_) ->

@@ -164,7 +164,11 @@ fn finish(
   {
     Ok(attempt), Ok(state), Ok(code) ->
       people.sign_in_company(ctx.people, provider, attempt:, state:, code:)
-    Ok(_), Ok(_), Error(Nil) -> Error(people.ProviderRefused("no code"))
+    Ok(_), Ok(_), Error(Nil) ->
+      list.key_find(query, "error")
+      |> result.unwrap("")
+      |> people.returned_error
+      |> Error
     _, _, _ -> Error(people.AttemptRefused)
   }
   case outcome {

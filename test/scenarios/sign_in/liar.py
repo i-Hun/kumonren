@@ -75,13 +75,12 @@ class Liar:
 
     def answer(self, path, form):
         if path == "/.well-known/openid-configuration":
+            # As Microsoft Entra ID, it names neither refresh tokens nor PKCE.
             return {
                 "issuer": ISSUER, "authorization_endpoint": f"{ISSUER}/authorize",
                 "token_endpoint": f"{ISSUER}/token", "jwks_uri": f"{ISSUER}/keys",
                 "response_types_supported": ["code"], "subject_types_supported": ["public"],
-                "grant_types_supported": ["authorization_code", "refresh_token"],
                 "id_token_signing_alg_values_supported": ["RS256"],
-                "code_challenge_methods_supported": ["S256"],
                 "scopes_supported": ["openid", "profile"],
             }
         if path == "/keys":
@@ -129,6 +128,7 @@ WRONG = (
 
 def return_with(liar, browser, case):
     asked = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(browser.begin()).query))
+    same(asked.get("code_challenge_method"), "S256", "PKCE")
     liar.nonce = asked["nonce"]
     return browser.open(f"{HUB}/auth/callback?" + urllib.parse.urlencode(
         {"state": asked["state"], "code": case})).status

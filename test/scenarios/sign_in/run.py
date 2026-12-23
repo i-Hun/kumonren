@@ -84,7 +84,7 @@ def a_stolen_code(stack):
     return mallory
 
 
-def the_provider_confirms(stack, ada):
+def the_provider_confirms(stack, ada, other):
     for _ in range(2):
         stack.quarter_passes()
         same(ada.is_in(), True, "after a quarter of an hour")
@@ -94,9 +94,14 @@ def the_provider_confirms(stack, ada):
     same(together, [True] * 10, "ten requests at once")
     print("ok: Keycloak confirms the person, once for many requests")
 
+    late = Browser(stack)
+    back = late.pass_keycloak(late.begin(), "bob", PASSWORDS["bob"])
     stack.compose("restart", "hub")
     stack.until(lambda: ada.is_in() is True, "session after a restart of the hub")
-    print("ok: a restart of the hub ends no session")
+    stack.until(lambda: other.open(f"{HUB}/login/company").status == 303,
+                "settings of Keycloak after a restart of the hub")
+    same(late.open(back).status, 303, "a sign-in that began before the restart")
+    print("ok: a restart of the hub ends no session and no sign-in")
 
 
 def a_silent_provider(stack, ada):
@@ -185,7 +190,7 @@ def main():
                     "settings of Keycloak in the hub")
         ada, other = a_person_signs_in(stack)
         bob = a_stolen_code(stack)
-        the_provider_confirms(stack, ada)
+        the_provider_confirms(stack, ada, other)
         a_silent_provider(stack, ada)
         access_is_taken_away(stack, ada, other)
         # Bob was there all the time and nobody touched him.
