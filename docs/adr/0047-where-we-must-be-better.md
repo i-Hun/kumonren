@@ -1,6 +1,6 @@
 # ADR-0047: Where Kumoren must be better, and how we avoid building too much
 
-Status: accepted when its pull request is merged.
+Status: accepted 2026-12-22.
 
 ## Context
 [Omnara](https://github.com/omnara-ai/omnara) is the closest working product: an open agent platform in Go with PostgreSQL. It works; most of Kumoren does not yet. The owner wants to be ahead of it and of the others in [References](../REFERENCES.md). "Better" needs a test. With forty decisions and little code, some design may be unnecessary.

@@ -3,6 +3,7 @@
 //// HTTP goes through `httpc`, gRPC through `grpcbox`: messages go in and out as
 //// bytes. Jobs go through `Oban`, see `ffi/queue.ex`.
 
+import ffi/address
 import ffi/grpc
 import ffi/http_messages
 import gleam/dynamic.{type Dynamic}
@@ -241,7 +242,7 @@ pub fn http_post_stream(
       http_messages.client_options([
         #("sync", dynamic.bool(False)),
         #("stream", atom.to_dynamic(atom.create("self"))),
-        #("receiver", pid_to_dynamic(reader)),
+        #("receiver", http_messages.pid_to_dynamic(reader)),
       ]),
     )
     |> http_messages.request_id
@@ -389,8 +390,8 @@ fn httpc_request(
 @external(erlang, "httpc", "cancel_request")
 fn httpc_cancel(request_id: Dynamic) -> Nil
 
-@external(erlang, "gleam_stdlib", "identity")
-fn pid_to_dynamic(pid: process.Pid) -> Dynamic
+/// The first IPv4 address of a host, as this computer resolves its name.
+pub const ipv4 = address.ipv4
 
 @external(erlang, "erlang", "monotonic_time")
 fn monotonic_time(unit: Atom) -> Int

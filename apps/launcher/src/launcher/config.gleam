@@ -29,6 +29,8 @@ pub type Driver {
     port: Int,
     /// Directory with `ca.crt`, `tls.crt` and `tls.key`.
     certificates: String,
+    /// What a sandbox may reach. The operator lists it.
+    hosts: List(sandbox.Host),
   )
   Kubernetes(
     host: String,
@@ -39,6 +41,9 @@ pub type Driver {
     disk_gb: Int,
     placement: sandbox.Placement,
     storage_class: Option(String),
+    /// The proxy that knows what a sandbox may reach.
+    proxy_host: String,
+    proxy_port: Int,
   )
 }
 
@@ -74,8 +79,15 @@ pub fn read(
   let openshell = fn() {
     use host <- result.try(required("OPENSHELL_HOST"))
     use port <- result.try(number("OPENSHELL_PORT", 8080))
-    use certificates <- result.map(required("OPENSHELL_CERTIFICATES"))
-    OpenShell(host:, port:, certificates:)
+    use certificates <- result.try(required("OPENSHELL_CERTIFICATES"))
+    // Without the variable a sandbox reaches nothing.
+    use hosts <- result.map(
+      get("SANDBOX_HOSTS")
+      |> result.unwrap("")
+      |> sandbox.hosts
+      |> result.replace_error(Invalid("SANDBOX_HOSTS")),
+    )
+    OpenShell(host:, port:, certificates:, hosts:)
   }
   let kubernetes = fn() {
     use host <- result.try(required("KUBERNETES_SERVICE_HOST"))
@@ -87,7 +99,9 @@ pub fn read(
         sandbox.placement(text)
         |> result.replace_error(Invalid("SANDBOX_PLACEMENT"))
     })
-    use disk_gb <- result.map(number("SANDBOX_DISK_GB", 2))
+    use disk_gb <- result.try(number("SANDBOX_DISK_GB", 2))
+    use proxy_host <- result.try(required("SANDBOX_PROXY_HOST"))
+    use proxy_port <- result.map(number("SANDBOX_PROXY_PORT", 4750))
     let account = get("KUBERNETES_ACCOUNT") |> result.unwrap(account)
     let storage_class = get("SANDBOX_STORAGE_CLASS") |> option.from_result
     Kubernetes(
@@ -98,6 +112,8 @@ pub fn read(
       disk_gb:,
       placement:,
       storage_class:,
+      proxy_host:,
+      proxy_port:,
     )
   }
   use driver <- result.try(case get("SANDBOX_DRIVER") {

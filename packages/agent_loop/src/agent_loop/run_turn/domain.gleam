@@ -76,6 +76,8 @@ pub type Failure {
   TooManyRequests
   /// The working copy cannot be made to fit the model. Nothing was sent.
   ContextTooLarge
+  /// The output limit cut one reply after another.
+  OutputLimitReached
 }
 
 pub type Outcome {
@@ -101,6 +103,14 @@ pub const aborted_text = "прервано"
 pub const skipped_text = "Skipped: the user sent a correction."
 
 pub const length_text = "не выполнено: ответ обрезан лимитом вывода"
+
+/// Tells the model what became of a cut reply without calls. The journal counts
+/// such replies by this text.
+pub const cut_reply_text =
+  "The output limit cut your last reply. It was not accepted as the final answer. Give a short, self-contained answer or make one tool call."
+
+/// More cut replies in a row end the turn.
+pub const cut_replies_limit = 3
 
 pub fn uncertain(content: String) -> Bool {
   content == tools.sandbox_unavailable_text

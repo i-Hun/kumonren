@@ -22,6 +22,9 @@ const claimed =
     sandbox: None,
   )
 
+const a_call =
+  "{\\\"id\\\":\\\"c\\\",\\\"name\\\":\\\"read\\\",\\\"arguments\\\":\\\"{}\\\"}"
+
 const ready =
   "{\"state\":\"ready\",\"messages\":[{\"kind\":\"user\",\"text\":\"the copy\"}]}"
 
@@ -65,9 +68,16 @@ fn ask(send: hub_client.Send) -> agent_loop.TurnEnd {
 }
 
 fn run(send: hub_client.Send) -> agent_loop.TurnResult {
+  run_with(model.complete(send, claimed, _, 0))
+}
+
+fn run_with(
+  complete: fn(agent_loop.ModelRequest) ->
+    Result(agent_loop.Completion, agent_loop.PortError),
+) -> agent_loop.TurnResult {
   let ports =
     agent_loop.turn_ports(
-      complete: model.complete(send, claimed, _, 0),
+      complete:,
       record: fn(_, _, _) { Ok(Nil) },
       execute: fn(_) { [] },
       control: agent_loop.continue_turn,
@@ -155,6 +165,32 @@ pub fn the_reasoning_of_an_answer_goes_to_the_loop_only_test() {
   let assert Ok(last) = list.last(result.entries)
   assert last
     == agent_loop.said(agent_loop.assistant_message("done", "I thought", []))
+}
+
+pub fn a_cut_answer_ends_at_the_output_limit_test() {
+  use #(cut, calls, finish) <- list.each([
+    #(",\\\"cut\\\":true", "", agent_loop.length_limit()),
+    #(",\\\"cut\\\":true", a_call, agent_loop.length_limit()),
+    #(",\\\"cut\\\":false", "", agent_loop.stopped()),
+    #(",\\\"cut\\\":false", a_call, agent_loop.tool_use()),
+    // Saved before the field was there.
+    #("", "", agent_loop.stopped()),
+  ])
+  let output =
+    "{\"output\":\"{\\\"content\\\":\\\"half\\\",\\\"tool_calls\\\":["
+    <> calls
+    <> "]"
+    <> cut
+    <> "}\"}"
+  let #(send, _) = script([Ok(#(200, ready)), Ok(#(200, output))])
+  let finishes = process.new_subject()
+  let _ =
+    run_with(fn(request) {
+      let assert Ok(completion) = model.complete(send, claimed, request, 0)
+      process.send(finishes, completion.finish)
+      Error(agent_loop.unavailable())
+    })
+  assert process.receive(finishes, within: 0) == Ok(finish)
 }
 
 pub fn a_long_copy_is_summarised_through_the_paid_route_test() {

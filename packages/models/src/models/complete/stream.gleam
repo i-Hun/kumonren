@@ -38,6 +38,7 @@ pub opaque type Stream {
     usage: #(Int, Int),
     chosen: Bool,
     ended: Bool,
+    cut: Bool,
     failure: Option(domain.Failure),
     /// Text that nobody saw yet, the newest piece first.
     hidden: List(String),
@@ -63,6 +64,7 @@ pub fn new(route: String, byte_limit: Int) -> Stream {
     usage: #(0, 0),
     chosen: False,
     ended: False,
+    cut: False,
     failure: None,
     hidden: [],
     shown_ms: None,
@@ -114,6 +116,7 @@ pub fn finish(stream: Stream) -> Result(#(Reply, String), domain.Failure) {
       content:,
       reasoning: joined(stream.reasoning),
       calls:,
+      cut: stream.cut,
       input_tokens:,
       output_tokens:,
     ),
@@ -239,7 +242,8 @@ fn choose(stream: Stream, choice: Choice) -> Stream {
     Stream(
       ..stream,
       chosen: True,
-      ended: stream.ended || choice.ended,
+      ended: stream.ended || choice.finish != reply.Pending,
+      cut: stream.cut || choice.finish == reply.Cut,
       bytes: stream.bytes + bytes,
       calls: list.fold(choice.pieces, stream.calls, add_piece),
       content: [choice.content, ..stream.content],
@@ -283,7 +287,7 @@ type Choice {
     content: String,
     reasoning: String,
     pieces: List(Piece),
-    ended: Bool,
+    finish: reply.Finish,
   )
 }
 
@@ -308,12 +312,8 @@ fn choice_decoder() -> Decoder(Choice) {
   let nothing = #("", "", [])
   use index <- maybe("index", 0, decode.int)
   use #(content, reasoning, pieces) <- maybe("delta", nothing, delta_decoder())
-  use ended <- maybe(
-    "finish_reason",
-    False,
-    decode.map(decode.string, fn(_) { True }),
-  )
-  decode.success(Choice(index:, content:, reasoning:, pieces:, ended:))
+  use finish <- reply.finish_reason()
+  decode.success(Choice(index:, content:, reasoning:, pieces:, finish:))
 }
 
 fn delta_decoder() -> Decoder(#(String, String, List(Piece))) {

@@ -167,6 +167,7 @@ pub type TurnEnd {
   TurnBudgetExhausted(code: String)
   TurnRequestLimitReached
   TurnContextTooLarge
+  TurnOutputLimitReached
   TurnModelUnavailable
   TurnModelDenied(code: String)
   TurnJournalLost(PortError)
@@ -192,6 +193,7 @@ pub fn run_turn(
     turn.BudgetExhausted(code) -> TurnBudgetExhausted(code)
     turn.Failed(turn.TooManyRequests) -> TurnRequestLimitReached
     turn.Failed(turn.ContextTooLarge) -> TurnContextTooLarge
+    turn.Failed(turn.OutputLimitReached) -> TurnOutputLimitReached
     turn.Failed(turn.ModelUnavailable) -> TurnModelUnavailable
     turn.Failed(turn.ModelDenied(code)) -> TurnModelDenied(code)
     turn.JournalLost(error) -> TurnJournalLost(error)
@@ -199,8 +201,7 @@ pub fn run_turn(
   TurnResult(end:, entries: result.entries)
 }
 
-/// `record` appends entries then sequenced user messages atomically. Its
-/// idempotency key is the number of entries already stored, including both.
+/// `record` appends entries and corrections atomically, keyed by prior count.
 /// `finish_batches` delays steering until all calls of the reply are done.
 pub fn turn_ports(
   complete complete: fn(ModelRequest) -> Result(Completion, PortError),
@@ -310,9 +311,8 @@ pub fn user_message(text: String) -> Message {
 /// Takes the text, the reasoning ("" means none) and the calls.
 pub const assistant_message = ports.Assistant
 
-pub fn tool_result_message(call_id: String, content: String) -> Message {
-  ports.ToolResult(call_id, content)
-}
+/// Takes the id of the call and the content.
+pub const tool_result_message = ports.ToolResult
 
 pub fn read_message(
   message: Message,

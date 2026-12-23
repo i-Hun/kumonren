@@ -1,6 +1,6 @@
 # ADR-0006: MCP hub: agentgateway plus our catalog and vault
 
-Status: proposed 2026-12; amended 2026-12-20.
+Status: proposed 2026-12; amended 2026-12-20 and 2026-12-23 (protocol revision, decision channel).
 
 ## Context
 Hundreds of tools, many destructive; full schemas flood the context.
@@ -11,6 +11,48 @@ Hundreds of tools, many destructive; full schemas flood the context.
 - Revoked grant or unreachable hub: no discovery, materialization or send.
 - External MCP clients: static IdP client or PAT in v1; no DCR.
 - Bounded previews to the model; a retry never revives consumed consent ([ADR-0034](0034-approval-card-and-scopes.md)).
+
+### Protocol revision
+We speak MCP [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog). It has no `initialize` and no session: each request carries its version and its token. So "one connection per turn" is replaced:
+
+- The right belongs to the request. The hub decides on each one by its token; a connection proves nothing and turns may share it.
+- `statefulMode: stateless`. A server that knows only 2025-11-25 is called with that version. The gateway then opens a new session for each call, so turns never share one. In stateful mode the token of one turn worked in the session of another.
+- A client may repeat a request after a broken stream. Ours does not ([ADR-0051](0051-held-call-continues-once.md)).
+
+### Decision channel
+agentgateway asks the hub through its gRPC service `ExtMcp` (`mcpGuardrails`, processor `remote`) over mutual TLS. Its configuration must have:
+
+- `failureMode: failClosed`, `methods: {"*": full}`, and a time limit longer than the hub's own. Without one it is 10 seconds.
+- An `authorization` rule that lists the allowed `mcp-method` values. `completion/complete` and resource subscriptions are never asked about, so without the rule they pass.
+- No `retry`. Failed calls were not repeated even with it, but a condition that matched an answer sent one call three times.
+- The token as `metadata` from `jwt.rawToken.unredacted()`: the gateway removes it from the request, so the receiver never gets it.
+
+The hub returns the receiver's key as a header with its yes. A question to a person is a no with a reason, not a slow answer.
+
+## Checked
+agentgateway 1.8.1 (`b22a72a`, release binary) between a test client, a decision server and a receiver that counts calls, with the configuration above, on 23 December 2026. For every refusal the guard was also switched off, and then the call was sent.
+
+| Case | Calls sent |
+|---|---|
+| Yes over mutual TLS; the hub sees tool, arguments, token | 1 |
+| No, late, broken or no answer | 0 |
+| Hub certificate of another CA, another name, or expired | 0 |
+| Gateway without a certificate, or with one of another CA | 0 |
+| Receiver answers 503 or drops the connection | 1 |
+| Hub fails when it gets the result | 1 |
+
+The last case and "no answer" give the client the same error, so only the hub's record tells whether a call was sent. The hub gets results but no errors of the receiver.
+
+Not checked: the container image, Kubernetes configuration, load.
+
+## Before the first code
+agentgateway fits, on two conditions:
+
+1. **TLS in the hub.** The server of `grpcbox` 0.18.0 announces HTTP/2 by NPN, agentgateway needs ALPN, so mutual TLS fails; plain h2c works. With that one option changed in a copy, mutual TLS worked. In order of preference: the fix in a release of `grpcbox`; the gateway's HTTP protocol `extAuthz`, which passed the same checks but does not return the result, and needs client certificates in `mist`; a TLS proxy beside the hub. Plain h2c between machines is not an option.
+2. **A token the gateway can check.** It accepts RSA, EC and Ed25519 keys. The turn token is our own format with HMAC, so `identity` needs a JWT with a key pair.
+
+## Alternatives
+- **A script for this check in CI.** It needs a gRPC package for Python and tests a stand-in, not our hub. The scenario of [#61](https://github.com/i-Hun/kumoren/issues/61) repeats the table with the real hub, and a new version of agentgateway runs it.
 
 ## Consequences
 - A second process with per-release config; revisit when Gleam MCP libraries mature.

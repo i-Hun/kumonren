@@ -65,6 +65,7 @@ fn world(idle_ms idle_ms: Int) -> World {
           _ -> done()
         }
       },
+      refresh: fn(_) { Ok(True) },
       wait: fn() { process.sleep(5) },
     )
   let counter = watch.new()

@@ -1,7 +1,9 @@
 //// Runs every sandbox as a pod with a claim of its own, in one namespace.
 
+import ffi
 import gleam/bit_array
 import gleam/erlang/process
+import gleam/int
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -23,7 +25,12 @@ const spare_ms = 30_000
 /// the output itself longer than its limit.
 const spare_bytes = 1000
 
-pub fn driver(api: Api, settings: Settings) -> Driver {
+/// The proxy that lets commands out to the hosts of the operator.
+pub type Proxy {
+  Proxy(host: String, port: Int)
+}
+
+pub fn driver(api: Api, settings: Settings, proxy: Proxy) -> Driver {
   let start = fn(name) { create(api, pods, manifest.pod(settings, name)) }
   let stop = fn(name) { delete(api, pods, name) }
   Driver(
@@ -42,7 +49,11 @@ pub fn driver(api: Api, settings: Settings) -> Driver {
       use _ <- result.try(stop(name))
       delete(api, claims, name)
     },
-    run: fn(name, command) { run(api, name, command) },
+    run: fn(name, command) { run(api, proxy, name, command) },
+    // The proxy has the hosts and writes down what it refuses.
+    refresh: fn(_) { Ok(True) },
+    recorded: fn() { Ok([]) },
+    denials: fn(_, _) { Ok([]) },
     wait: fn() { process.sleep(250) },
   )
 }
@@ -63,7 +74,12 @@ fn awake(api: Api) -> Result(List(Name), DriverError) {
   |> result.replace_error(ports.Refused("Kubernetes: unreadable list of pods"))
 }
 
-fn run(api: Api, name: Name, command: Command) -> Result(Output, DriverError) {
+fn run(
+  api: Api,
+  proxy: Proxy,
+  name: Name,
+  command: Command,
+) -> Result(Output, DriverError) {
   use pod <- result.try(find(api, pods, name, status.read_pod))
   use printed <- result.try(
     case status.state(pod, Some(Claim(deleting: False))) {
@@ -72,6 +88,7 @@ fn run(api: Api, name: Name, command: Command) -> Result(Output, DriverError) {
           api,
           manifest.object_name(name),
           command,
+          proxy: address(proxy),
           limit_ms: domain.seconds(command) * 1000 + spare_ms,
           limit_bytes: domain.output_limit + spare_bytes,
         )
@@ -82,6 +99,13 @@ fn run(api: Api, name: Name, command: Command) -> Result(Output, DriverError) {
   bit_array.to_string(printed)
   |> result.try(domain.read_output)
   |> result.replace_error(status.command_failure(api.Lost))
+}
+
+/// A sandbox cannot look up names, so it gets the address. Without one it gets
+/// the name: the command runs, and only its way out is closed.
+fn address(proxy: Proxy) -> String {
+  let host = ffi.ipv4(proxy.host) |> result.unwrap(proxy.host)
+  host <> ":" <> int.to_string(proxy.port)
 }
 
 fn find(

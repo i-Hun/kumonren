@@ -19,6 +19,8 @@ pub type Reply {
     content: String,
     reasoning: String,
     calls: List(input.ToolCall),
+    /// The output limit ended the reply.
+    cut: Bool,
     input_tokens: Int,
     output_tokens: Int,
   )
@@ -34,6 +36,7 @@ pub fn answer(reply: Reply, tools: List(input.Tool)) -> domain.Answer {
       #("content", json.string(reply.content)),
       #("reasoning", json.string(reply.reasoning)),
       #("tool_calls", json.array(reply.calls, call_json(_, tools))),
+      #("cut", json.bool(reply.cut)),
     ])
   domain.Answer(
     model: reply.model,
@@ -59,27 +62,57 @@ fn call_json(call: input.ToolCall, tools: List(input.Tool)) -> Json {
 /// Exactly one choice. A reply without token counts keeps the maximum counted:
 /// the counts are then 0.
 fn decoder() -> Decoder(Reply) {
-  let no_message = #("", "", [])
   use model <- decode.field("model", decode.string)
-  use choices <- decode.field(
-    "choices",
-    decode.list(decode.at(["message"], message_decoder())),
-  )
+  use choices <- decode.field("choices", decode.list(choice_decoder()))
   use usage <- decode.optional_field(
     "usage",
     None,
     decode.optional(usage_decoder()),
   )
   let #(input_tokens, output_tokens) = option.unwrap(usage, #(0, 0))
-  let #(content, reasoning, calls) = case choices {
+  let #(content, reasoning, calls, cut) = case choices {
     [choice] -> choice
-    _ -> no_message
+    _ -> #("", "", [], False)
   }
   let reply =
-    Reply(model:, content:, reasoning:, calls:, input_tokens:, output_tokens:)
+    Reply(
+      model:,
+      content:,
+      reasoning:,
+      calls:,
+      cut:,
+      input_tokens:,
+      output_tokens:,
+    )
   case choices {
     [_] -> decode.success(reply)
     _ -> decode.failure(reply, "one choice")
+  }
+}
+
+fn choice_decoder() -> Decoder(#(String, String, List(input.ToolCall), Bool)) {
+  use #(content, reasoning, calls) <- decode.field("message", message_decoder())
+  use finish <- finish_reason()
+  decode.success(#(content, reasoning, calls, finish == Cut))
+}
+
+pub type Finish {
+  Pending
+  Stopped
+  Cut
+}
+
+/// A missing or null reason does not end a stream or mark a whole reply as cut.
+pub fn finish_reason(next: fn(Finish) -> Decoder(a)) -> Decoder(a) {
+  use reason <- decode.optional_field(
+    "finish_reason",
+    None,
+    decode.optional(decode.string),
+  )
+  case reason {
+    None -> next(Pending)
+    option.Some("length") -> next(Cut)
+    option.Some(_) -> next(Stopped)
   }
 }
 

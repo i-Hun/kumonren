@@ -243,6 +243,8 @@ fn continue(
     agent_loop.TurnRequestLimitReached ->
       give_up(send, turn, "turn_request_limit_reached")
     agent_loop.TurnContextTooLarge -> give_up(send, turn, "context_too_large")
+    agent_loop.TurnOutputLimitReached ->
+      give_up(send, turn, "output_limit_reached")
     agent_loop.TurnModelUnavailable -> give_up(send, turn, "model_unavailable")
     agent_loop.TurnModelDenied(code) if code == model.hub_unavailable ->
       Unconfirmed

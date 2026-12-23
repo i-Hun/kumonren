@@ -22,6 +22,12 @@ pub fn no_server_is_a_typed_failure_test() {
   let assert Error(ffi.Unreachable(_)) = answer
 }
 
+pub fn a_name_becomes_an_address_or_a_typed_failure_test() {
+  assert ffi.ipv4("127.0.0.1") == Ok("127.0.0.1")
+  assert ffi.ipv4("localhost") == Ok("127.0.0.1")
+  let assert Error(_) = ffi.ipv4("nobody.invalid")
+}
+
 pub fn a_stream_without_a_server_is_a_typed_failure_test() {
   let answer =
     ffi.http_post_stream(

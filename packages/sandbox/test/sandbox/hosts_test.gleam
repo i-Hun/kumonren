@@ -1,0 +1,42 @@
+import gleam/list
+import gleam/string
+import sandbox/domain
+
+fn names(text: String) -> Result(List(String), Nil) {
+  case domain.hosts(text) {
+    Ok(hosts) -> Ok(list.map(hosts, domain.host_name))
+    Error(Nil) -> Error(Nil)
+  }
+}
+
+pub fn the_list_of_the_operator_is_read_test() {
+  assert names("") == Ok([])
+  assert names(" pypi.org,files.pythonhosted.org, pypi.org,")
+    == Ok(["pypi.org", "files.pythonhosted.org"])
+  assert names("a.xn--p1ai") == Ok(["a.xn--p1ai"])
+}
+
+pub fn one_wrong_name_refuses_the_whole_list_test() {
+  let wrong = [
+    "*",
+    "*.pypi.org",
+    "pypi.org:80",
+    "https://pypi.org",
+    "pypi.org/simple",
+    "10.0.0.1",
+    "1.1.1.1",
+    "::1",
+    "localhost",
+    "pypi..org",
+    "pypi.org.",
+    "-a.org",
+    "a-.org",
+    "Pypi.org",
+    "pypi.org files.org",
+    "a_b.org",
+    string.repeat("a", 64) <> ".org",
+    string.repeat("a.", 126) <> "org",
+  ]
+  use name <- list.each(wrong)
+  assert names("pypi.org," <> name) == Error(Nil)
+}

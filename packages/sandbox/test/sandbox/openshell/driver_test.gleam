@@ -21,6 +21,7 @@ fn listed(sandboxes: List(#(String, Int))) -> wire.Fields {
 
 pub fn only_stopped_sandboxes_are_not_awake_test() {
   let assert Ok(ready) = domain.name("ready")
+  let assert Ok(stopped) = domain.name("stopped")
   let assert Ok(failed) = domain.name("failed")
   let sandboxes = [
     #("ready", 2),
@@ -28,10 +29,14 @@ pub fn only_stopped_sandboxes_are_not_awake_test() {
     #("failed", 3),
     #("Not_Ours", 2),
   ]
-  assert driver.read_awake(listed(sandboxes)) == Ok([ready, failed])
-  assert driver.read_awake(listed([])) == Ok([])
+  let awake = fn(fields) { driver.read_names(fields, driver.is_awake) }
+  assert awake(listed(sandboxes)) == Ok([ready, failed])
+  assert awake(listed([])) == Ok([])
+  assert driver.read_names(listed(sandboxes), fn(_) { True })
+    == Ok([ready, stopped, failed])
 }
 
 pub fn unreadable_sandbox_is_not_skipped_test() {
-  assert driver.read_awake([#(1, wire.Bytes(<<0x12, 0x07>>))]) == Error(Nil)
+  let fields = [#(1, wire.Bytes(<<0x12, 0x07>>))]
+  assert driver.read_names(fields, driver.is_awake) == Error(Nil)
 }
