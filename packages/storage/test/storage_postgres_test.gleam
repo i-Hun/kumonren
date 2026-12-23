@@ -1,0 +1,120 @@
+//// What a caller sees when PostgreSQL or the caller itself fails in the middle
+//// of a transaction. `DATABASE_URL` must point at a disposable database.
+
+import envoy
+import gleam/dynamic/decode
+import gleam/erlang/atom
+import gleam/erlang/process
+import gleam/int
+import gleam/result
+import pog
+import storage.{Unavailable}
+
+fn pool() -> pog.Connection {
+  let assert Ok(url) = envoy.get("DATABASE_URL")
+  let name = process.new_name("storage_test")
+  let assert Ok(config) = storage.pool(name, url, 3)
+  let assert Ok(started) = pog.start(config)
+  started.data
+}
+
+fn number(db: pog.Connection, sql: String) -> Result(Int, storage.Failure) {
+  pog.query(sql)
+  |> pog.returning(decode.at([0], decode.int))
+  |> pog.execute(db)
+  |> result.map_error(storage.failure)
+  |> result.map(fn(returned) {
+    let assert [number] = returned.rows
+    number
+  })
+}
+
+fn in_transaction(
+  db: pog.Connection,
+  work: fn(pog.Connection) -> Result(value, storage.Failure),
+) -> Result(value, storage.Failure) {
+  storage.transaction(db, on_failure: fn(failure) { failure }, run: work)
+}
+
+/// An advisory lock lives exactly as long as its transaction.
+fn take_lock(db: pog.Connection, key: Int) -> Result(Int, storage.Failure) {
+  number(
+    db,
+    "select pg_try_advisory_xact_lock(" <> int.to_string(key) <> ")::int",
+  )
+}
+
+pub fn death_of_the_caller_ends_its_transaction_test() {
+  let db = pool()
+  let key = int.random(1_000_000_000)
+  let inside = process.new_subject()
+  let caller =
+    process.spawn_unlinked(fn() {
+      in_transaction(db, fn(tx) {
+        process.send(inside, take_lock(tx, key))
+        process.sleep_forever()
+        Ok(Nil)
+      })
+    })
+  assert process.receive(inside, within: 1000) == Ok(Ok(1))
+  assert take_lock(db, key) == Ok(0)
+  process.kill(caller)
+  process.sleep(200)
+  assert take_lock(db, key) == Ok(1)
+}
+
+/// Even a socket error during rollback must reach the caller as Unavailable.
+pub fn lost_connection_never_looks_like_success_test() {
+  let db = pool()
+  let outcome = process.new_subject()
+  let _caller =
+    process.spawn_unlinked(fn() {
+      let result =
+        in_transaction(db, fn(tx) {
+          use backend <- result.try(number(tx, "select pg_backend_pid()"))
+          let kill =
+            "select pg_terminate_backend(" <> int.to_string(backend) <> ")::int"
+          assert number(db, kill) == Ok(1)
+          number(tx, "select 1 from pg_sleep(0.05)")
+        })
+      process.send(outcome, result)
+    })
+  assert process.receive(outcome, within: 2000) == Ok(Error(Unavailable))
+  assert number(db, "select 1") == Ok(1)
+}
+
+pub fn failed_rollback_preserves_the_callback_panic_test() {
+  let db = pool()
+  let caller =
+    process.spawn_unlinked(fn() {
+      in_transaction(db, fn(_) {
+        // The pool closes the connection after five seconds.
+        process.sleep(5500)
+        panic as "callback failed"
+      })
+    })
+  let monitor = process.monitor(caller)
+  let assert Ok(process.ProcessDown(_, _, process.Abnormal(reason))) =
+    process.new_selector()
+    |> process.select_specific_monitor(monitor, fn(down) { down })
+    |> process.selector_receive(8000)
+  let message = decode.at([atom.create("message")], decode.string)
+  assert decode.run(reason, decode.at([0], message)) == Ok("callback failed")
+}
+
+pub fn endless_transaction_is_cut_by_the_pool_test() {
+  let db = pool()
+  assert in_transaction(db, number(_, "select 1 from pg_sleep(6)"))
+    == Error(Unavailable)
+  assert number(db, "select 1") == Ok(1)
+}
+
+pub fn statement_timeout_is_temporary_test() {
+  let result =
+    in_transaction(pool(), fn(tx) {
+      let assert Ok(_) =
+        pog.query("set local statement_timeout = '50ms'") |> pog.execute(tx)
+      number(tx, "select 1 from pg_sleep(1)")
+    })
+  assert result == Error(Unavailable)
+}

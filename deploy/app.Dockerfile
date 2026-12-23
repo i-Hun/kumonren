@@ -18,7 +18,9 @@ COPY packages /src/packages
 ARG APP
 COPY apps/${APP} /src/apps/${APP}
 WORKDIR /src/apps/${APP}
-RUN gleam export erlang-shipment && mv build/erlang-shipment /app
+# Compose builds three apps at once. Share downloads without racing the Hex rate limit.
+RUN --mount=type=cache,target=/root/.cache/gleam,sharing=locked \
+    gleam export erlang-shipment && mv build/erlang-shipment /app
 
 FROM erlang:29.2-alpine@sha256:463b431546b7383020e41774206aaa72b08317ed825b8c1cfc161dcaf8c4b32b
 RUN adduser -D -u 10001 kumoren

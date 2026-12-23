@@ -1,6 +1,6 @@
 # ADR-0003: Two deployment modes from one code base
 
-Status: proposed 2026-12 [ADR-0041](0041-launcher-and-volumes.md) proposes changes.
+Status: proposed 2026-12. [ADR-0041](0041-launcher-and-volumes.md) changes it.
 
 ## Context
 Main target: Kubernetes, ~1,000 users; trials and development need one machine.
