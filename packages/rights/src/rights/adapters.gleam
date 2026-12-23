@@ -7,6 +7,7 @@ import rights/create_team/postgres as create_team
 import rights/domain
 import rights/find_owner/postgres as find_owner
 import rights/first_administrator/postgres as first_administrator
+import rights/list_managed/postgres as list_managed
 import rights/list_roles/postgres as list_roles
 import rights/open_session/postgres as open_session
 import rights/ports
@@ -69,6 +70,7 @@ fn store(
   ports.Store(
     held: shared.held(db, _),
     find_scope: list_roles.find_scope(db, _),
+    list_teams: fn() { list_managed.teams(db) },
     create_team: fn(team, person) { run(create_team.create(_, team, person)) },
     change_role: fn(new) { run(change_role.change(_, new)) },
     first_administrator: fn(person) {
