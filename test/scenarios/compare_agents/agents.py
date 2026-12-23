@@ -62,9 +62,9 @@ def http(method, url, body=None, headers=None, seconds=30):
             text = response.read().decode()
     except urllib.error.HTTPError as error:
         with error:
-            raise RuntimeError(f"{method} {url}: HTTP {error.code} {error.read().decode(errors='replace')}") from error
-    except OSError as error:
-        raise RuntimeError(f"{method} {url}: {error}") from error
+            raise RuntimeError(f"{method} {url}: HTTP {error.code}") from None
+    except OSError:
+        raise RuntimeError(f"{method} {url}: connection failed") from None
     return json.loads(text) if text else None
 
 
@@ -135,6 +135,14 @@ class UnconfirmedStop(RuntimeError):
     """The agent may still send requests or change the sandbox."""
 
 
+class CheckerFailure(RuntimeError):
+    """Only a normal acceptance or refusal is a verdict."""
+
+    def __init__(self, code):
+        self.reason = "checker timeout" if code == "timeout" else "checker failed"
+        super().__init__(self.reason)
+
+
 class Agent:
     """The steps of a task. A subclass knows its sandbox."""
 
@@ -158,15 +166,19 @@ class Agent:
             found["seconds"] = round(time.monotonic() - started, 1)
             # A timed-out docker exec does not stop the process inside the sandbox.
             self.restart()
-        except Exception as error:
-            raise UnconfirmedStop(f"could not confirm the agent stopped: {error}") from error
+        except UnconfirmedStop:
+            raise
+        except Exception:
+            raise UnconfirmedStop("could not confirm the agent stopped") from None
         code, printed = self.execute(self.with_task(task, "check"), CHECK_SECONDS)
-        reason = printed.strip()[-500:] or f"exit code {code}"
-        return found | {"solved": code == 0, "reason": None if code == 0 else reason}
+        if code not in (0, 1):
+            raise CheckerFailure(code)
+        reason = None if code == 0 else printed.strip()[-500:] or "exit code 1"
+        return found | {"solved": code == 0, "reason": reason}
 
     def with_task(self, task, action):
         """Copies the task in and returns the command that uses and removes it."""
-        self.execute(f"rm -rf {TASK_FILES}; mkdir {TASK_FILES}", 30)
+        self.must(f"rm -rf {TASK_FILES} && mkdir {TASK_FILES}")
         for name in (f"{task}.py", "_cli.py"):
             self.put(f"{TASK_FILES}/{name}", (HERE / "tasks" / name).read_bytes())
         return f"python3 -B {TASK_FILES}/{task}.py {action} {WORK}; code=$?; rm -rf {TASK_FILES}; exit $code"
@@ -174,7 +186,7 @@ class Agent:
     def must(self, command, seconds=30):
         code, printed = self.execute(command, seconds)
         if code:
-            raise RuntimeError(f"exit code {code} in the sandbox: {printed.strip()[-500:]}")
+            raise RuntimeError(f"exit code {code} in the sandbox")
         return printed
 
 
@@ -221,11 +233,10 @@ class Kumoren(Agent):
         self.start()
         self.restart()
         # The output of a command of the launcher is a file /tmp/tmp.*, also now.
-        self.execute("chmod -R u+rwX /sandbox; find /sandbox -mindepth 1 -delete; "
-                     "find /tmp -mindepth 1 -maxdepth 1 -user $(id -u) ! -name 'tmp.*' -exec rm -rf {} +", 120)
-        left = self.must("ls -A /sandbox").strip()
-        if left:
-            raise RuntimeError(f"/sandbox is not empty: {left}")
+        self.must("chmod -R u+rwX /sandbox && find /sandbox -mindepth 1 -delete && "
+                  "find /tmp -mindepth 1 -maxdepth 1 -user $(id -u) ! -name 'tmp.*' -exec rm -rf {} +", 120)
+        if self.must("ls -A /sandbox").strip():
+            raise RuntimeError("/sandbox is not empty")
 
     def ended(self, session, seconds):
         """The turn when it has ended, or as it is after `seconds`. One lost answer is no end."""
@@ -247,7 +258,7 @@ class Kumoren(Agent):
             state = "timeout"
         (self.logs / f"{task}.json").write_text(json.dumps(turn, ensure_ascii=False, indent=1), encoding="utf-8")
         if turn["state"] in ("running", "stopping"):
-            raise RuntimeError(f"the turn is still {turn['state']} after stop")
+            raise UnconfirmedStop(f"the turn is still {turn['state']} after stop")
         return {"end": state, "failure": turn.get("code")}
 
 
@@ -285,7 +296,7 @@ class OhMyPi(Agent):
                "--security-opt", "no-new-privileges", "--tmpfs", "/tmp:rw,exec,nosuid,nodev,mode=1777",
                "--env", "HOME=/sandbox", "--env", "PI_CODING_AGENT_DIR=/tmp/omp",
                "--volume", f"{self.binary}:/usr/local/bin/omp:ro", IMAGE, "sleep", "infinity")
-        self.must("find /sandbox -mindepth 1 -delete; mkdir /tmp/omp")
+        self.must("find /sandbox -mindepth 1 -delete && mkdir /tmp/omp")
         for name, text in OMP_MODELS.items():
             self.put(f"/tmp/omp/{name}", text.encode())
 

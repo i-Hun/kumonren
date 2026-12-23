@@ -22,6 +22,8 @@ RENDERED = {
     "openshell/gateway.toml": (PORT, FOLDER, ('sandbox_label = "kumoren"', f'sandbox_label = "{LABEL}"')),
 }
 SETTINGS = {
+    "SANDBOX_HOSTS": "",
+    "SANDBOX_IDLE_SECONDS": "1800",
     "KUMOREN_MODEL": "deepseek-flash",
     "KUMOREN_MODEL_URL": "http://meter-kumoren:8080/v1",
     "KUMOREN_MODEL_TIMEOUT_SECONDS": "200",
@@ -57,7 +59,7 @@ def docker(*arguments, text=None, seconds=None, env=None):
     done = subprocess.run(
         ["docker", *arguments], input=text, text=True, capture_output=True, timeout=seconds, env=env)
     if done.returncode:
-        raise RuntimeError(f"docker {arguments[0]} failed: {done.stderr.strip()}")
+        raise RuntimeError(f"docker {arguments[0]} failed with exit code {done.returncode}")
     return done.stdout
 
 
@@ -123,7 +125,7 @@ class Stack(reports.Stack):
         done = subprocess.run(
             command, env=os.environ | self.settings, input=text, text=True, capture_output=True)
         if done.returncode:
-            raise RuntimeError(f"docker compose {arguments[0]} failed:\n{done.stderr}")
+            raise RuntimeError(f"docker compose {arguments[0]} failed with exit code {done.returncode}")
         return done.stdout
 
     def remove(self):

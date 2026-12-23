@@ -184,6 +184,82 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(logs.stat().st_mode & 0o077, 0)
         return json.loads((logs / "incomplete.json").read_text())["meter"]
 
+    def test_duplicate_tasks_rejected_before_startup(self):
+        self.options.task = ["first", "second", "first"]
+        with self.assertRaisesRegex(SystemExit, "duplicate"):
+            run.run(self.options)
+        self.counter.assert_not_called()
+        self.agent.assert_not_called()
+        self.assertFalse(self.options.out.exists())
+
+    def checker(self, *results):
+        agent = agents.Agent(self.client, Path(self.options.logs))
+        agent.fresh = MagicMock()
+        agent.with_task = lambda task, action: action
+        agent.must = MagicMock()
+        agent.ask = MagicMock(return_value={"end": 0, "failure": None})
+        agent.restart = MagicMock()
+        agent.execute = MagicMock(side_effect=results)
+        self.client.open.side_effect = self.attempts.append
+        self.agent.return_value.__enter__.return_value.attempt.side_effect = agent.attempt
+        return agent
+
+    def test_checker_refusal_and_success_are_both_scored(self):
+        self.options.task = ["first", "second"]
+        self.checker((1, "not solved"), (0, ""))
+        status, rows, _ = self.compare()
+        self.assertEqual(status, 0)
+        self.assertEqual([(row["solved"], row["reason"]) for row in rows], [(False, "not solved"), (True, None)])
+
+    def check_failure(self, reason, opened=True):
+        status, rows, output = self.compare()
+        self.assertNotEqual(status, 0)
+        self.assertEqual([row["task"] for row in rows], ["first"])
+        self.assertEqual(self.attempts, ["first", "second"] if opened else ["first"])
+        self.assertEqual(self.client.settled.call_count, 2)
+        self.assertIn("solved: 1 of 1", output)
+        partial, = self.options.out.parent.glob("omp-*/incomplete.json")
+        text = partial.read_text()
+        self.assertNotIn("offline-provider-key", output + text + self.options.out.read_text())
+        record = json.loads(text)
+        self.assertEqual(record["task"], "second")
+        self.assertIn(reason, record["reason"])
+        if opened:
+            self.assertEqual(record["meter"]["prompt_tokens"], 42)
+        else:
+            self.assertNotIn("prompt_tokens", record["meter"])
+
+    def test_checker_error_is_not_a_refusal(self):
+        self.checker((0, ""), (2, "offline-provider-key"))
+        self.check_failure("checker")
+
+    def test_checker_timeout_is_not_a_refusal(self):
+        self.checker((0, ""), ("timeout", "offline-provider-key"))
+        self.check_failure("timeout")
+
+    def test_unexpected_checker_exit_cannot_score(self):
+        self.checker((0, ""), (137, "offline-provider-key"))
+        self.check_failure("checker")
+
+    def test_checker_transport_failure_settles_without_exception_text(self):
+        self.checker((0, ""), OSError("offline-provider-key"))
+        self.check_failure("infrastructure")
+
+    def test_setup_failure_does_not_reuse_preceding_task_usage(self):
+        agent = self.checker((0, ""))
+        agent.fresh.side_effect = [None, RuntimeError("offline-provider-key")]
+        self.check_failure("infrastructure", opened=False)
+
+    def test_version_setup_failure_is_private(self):
+        self.agent.return_value.__enter__.return_value.version.side_effect = RuntimeError("offline-provider-key")
+        status, rows, output = self.compare()
+        self.assertNotEqual(status, 0)
+        self.assertEqual(rows, [])
+        self.client.settled.assert_called_once()
+        partial, = self.options.out.parent.glob("omp-*/incomplete.json")
+        self.assertEqual(json.loads(partial.read_text())["task"], "first")
+        self.assertNotIn("offline-provider-key", output + partial.read_text())
+
     def test_empty_budget_starts_and_removes_nothing(self):
         self.options.budget_micro = 0
         with redirect_stdout(io.StringIO()):
@@ -254,6 +330,23 @@ class TimeoutTest(unittest.TestCase):
             self.assertTrue(result["solved"])
             self.assertEqual(self.process.call_args_list[0].kwargs["timeout"], agents.TASK_SECONDS)
         self.assertEqual([call.args[0] for call in self.docker.call_args_list], ["restart", "rm"])
+
+    def test_compose_ignores_inherited_sandbox_access_and_idle_limit(self):
+        with patch.dict(os.environ, {"SANDBOX_HOSTS": "external.example", "SANDBOX_IDLE_SECONDS": "10"}):
+            stack = run.stack.Stack()
+            stack.env_file = stack.rendered = self.logs
+            self.process.return_value.returncode = 0
+            stack.compose("config")
+        env = self.process.call_args.kwargs["env"]
+        self.assertEqual((env["SANDBOX_HOSTS"], env["SANDBOX_IDLE_SECONDS"]), ("", "1800"))
+
+    def test_unconfirmed_stop_does_not_quote_the_exception(self):
+        agent = agents.Agent(MagicMock(), self.logs)
+        agent.fresh = agent.must = agent.with_task = MagicMock()
+        agent.ask = MagicMock(side_effect=RuntimeError("offline-provider-key"))
+        with self.assertRaises(agents.UnconfirmedStop) as caught:
+            agent.attempt("first", "offline")
+        self.assertNotIn("offline-provider-key", str(caught.exception))
 
     def test_failed_meter_start_removes_its_container(self):
         self.docker.side_effect = ["", "", RuntimeError("network unavailable"), ""]
