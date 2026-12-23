@@ -66,6 +66,9 @@ launcher:
     memoryMb: 1024
     cpus: 1
     diskGb: 2
+    # A sandbox that nobody has used for so long stops. Its files stay, programs
+    # that a command left behind do not.
+    idleSeconds: 1800
     nodeSelector: {}
     tolerations: []
     imagePullSecrets: []

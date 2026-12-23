@@ -21,7 +21,7 @@ OpenShell links are 0.1.11, [our pin](../../deploy/compose/compose.yaml).
 | CRD and controller | [Agent Sandbox, installed beforehand][crd]; the chart [fails without it][preflight] | none |
 | ClusterRole | [yes][clusterrole]: TokenReview, nodes, namespaces, RuntimeClasses, PriorityClasses; [TokenReview admits every sandbox][tokenreview] | none |
 | Other cluster-scoped objects | those of the CRD and the ClusterRole | an admission policy and its binding |
-| Rights in the namespace | [Sandbox objects, pods, services, Secrets, NetworkPolicies][role] | pods: get, create, delete; `pods/exec`: get, create; claims: the same as pods, if one per agent |
+| Rights in the namespace | [Sandbox objects, pods, services, Secrets, NetworkPolicies][role] | pods: get, list, create, delete; `pods/exec`: get, create; claims, if one per agent: get, create, delete |
 | Node kernel | [Landlock ABI 3, Linux 6.2+][kernel]; [the sandbox refuses to start below][abi] | nothing special |
 | NetworkPolicy | [enforced for ingress and egress][cni] | enforced for ingress and egress |
 | Kubernetes version | [1.33 tested, older untested][matrix] | 1.32+ for the charts; CI runs 1.32.1 and 1.35.8 |
@@ -50,7 +50,7 @@ On kind 1.32.1 and 1.35.8 the pod policy rejects a missing network label even if
 - Estimated three slices: driver with a kind test, chart, installation manifests.
 - Capacity: the first installation allows 20 pods for all its services, so few sandboxes run at once. A larger quota needs the cluster owner.
 - On a shared claim an agent can fill the disk of its neighbours, and a ReadWriteOnce disk keeps every sandbox on its node.
-- `get` on pods shows the launcher any known pod specification of the namespace. Others who may create or exec pods there can read the files of agents.
+- `get` and `list` on pods show the launcher every pod specification of the namespace. It lists pods to find idle ones. Others who may create or exec pods there can read the files of agents.
 - Without the policy the launcher can read any Secret of the namespace through a new pod. Even with the policy it can run commands in any pod.
 - Isolation is a container on a shared kernel: no Landlock, no network rules per host, no keys put in from outside.
 - Both drivers pass one test set.

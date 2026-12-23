@@ -19,6 +19,7 @@ pub fn handle(
   looks looks: Int,
 ) -> Result(Nil, Refusal) {
   use name <- result.try(domain.name(name) |> result.replace_error(InvalidName))
+  driver.need(name)
   advance(driver, name, looks)
 }
 

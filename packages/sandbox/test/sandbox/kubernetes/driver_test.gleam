@@ -10,7 +10,7 @@ import gleam/http/request.{type Request}
 import gleam/http/response
 import gleam/json
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{None, Some}
 import gleam/string
 import mist
 import sandbox/domain
@@ -37,6 +37,24 @@ pub fn ready_pod_with_a_pending_claim_is_running_test() {
   expect(server, Get, pod_path) |> answer(200, pod)
   expect(server, Get, claim_path) |> answer(200, claim)
   assert finish(server) == Ok(domain.Running)
+}
+
+pub fn awake_asks_for_the_pods_of_sandboxes_only_test() {
+  use server <- exercise(fn(driver, _) { driver.awake() })
+  let assert Ok(exchange) = process.receive(server.seen, within: 4000)
+  assert exchange.request.method == Get
+  assert exchange.request.path == "/api/v1/namespaces/workloads/pods"
+  assert exchange.request.query == Some("labelSelector=kumoren.dev/sandbox")
+  answer(exchange, 200, "{\"kind\":\"PodList\",\"items\":[]}")
+  assert finish(server) == Ok([])
+}
+
+pub fn a_forbidden_list_is_not_an_empty_one_test() {
+  use server <- exercise(fn(driver, _) { driver.awake() })
+  let assert Ok(exchange) = process.receive(server.seen, within: 4000)
+  failure(exchange, 403, "Forbidden", "cannot list pods")
+  assert finish(server)
+    == Error(ports.Refused("Kubernetes 403: cannot list pods"))
 }
 
 pub fn create_posts_the_claim_before_the_pod_test() {

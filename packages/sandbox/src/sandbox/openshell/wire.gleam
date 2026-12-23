@@ -127,6 +127,16 @@ pub fn get_number(fields: Fields, field: Int) -> Int {
   }
 }
 
+/// All values of a repeated field, in the order of the message.
+pub fn get_all(fields: Fields, field: Int) -> List(BitArray) {
+  list.filter_map(fields, fn(entry) {
+    case entry {
+      #(number, Bytes(value)) if number == field -> Ok(value)
+      _ -> Error(Nil)
+    }
+  })
+}
+
 pub fn get_bytes(fields: Fields, field: Int) -> BitArray {
   case list.key_find(list.reverse(fields), field) {
     Ok(Bytes(value)) -> value
