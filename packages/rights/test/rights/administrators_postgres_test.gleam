@@ -122,3 +122,12 @@ pub fn a_change_says_when_it_was_made_test() {
     timestamp.to_unix_seconds_and_nanoseconds(timestamp.system_time())
   assert seconds > now - 60 && seconds < now + 60
 }
+
+pub fn a_scope_exists_once_it_is_created_test() {
+  use db <- with_db
+  let store = rights.postgres(db)
+  let team = team_of_ann(store)
+  assert rights.scope_exists(store, scope: team) == Ok(True)
+  assert rights.scope_exists(store, scope: "team/never-created") == Ok(False)
+  assert rights.scope_exists(store, scope: "team/Not A Team") == Ok(False)
+}

@@ -184,6 +184,7 @@ pub fn a_replay_works_on_an_exhausted_budget_test() {
       maximum_micro: 100,
       turn_limit_micro: 10_000,
       turn_request_limit: 1000,
+      shares: [],
     )
     == Error(usage.RequestIdReused)
   // The same id through another budget is still the same row.
@@ -202,6 +203,7 @@ pub fn a_replay_works_on_an_exhausted_budget_test() {
       maximum_micro: 100,
       turn_limit_micro: 10_000,
       turn_request_limit: 1000,
+      shares: [],
     )
     == Error(usage.RequestIdReused)
 }
@@ -268,6 +270,7 @@ pub fn one_request_id_through_two_budgets_at_once_test() {
             maximum_micro: 100,
             turn_limit_micro: 10_000,
             turn_request_limit: 1000,
+            shares: [],
           )
         },
         fn() {
@@ -283,6 +286,7 @@ pub fn one_request_id_through_two_budgets_at_once_test() {
             maximum_micro: 100,
             turn_limit_micro: 10_000,
             turn_request_limit: 1000,
+            shares: [],
           )
         },
       ])

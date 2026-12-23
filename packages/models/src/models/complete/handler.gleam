@@ -64,6 +64,8 @@ pub type Refusal {
   /// The input is not text messages and tools. Nothing was reserved.
   InvalidInput
   BudgetExhausted
+  PersonLimitReached
+  TeamLimitReached
   TurnLimitReached
   TurnRequestsExhausted
   RequestIdReused
@@ -168,10 +170,9 @@ fn replay(
   ))
 }
 
-/// One send: its own request id, its own reservation, its own answer and its
-/// own settlement. `number` picks the id; `sends` counts the sends of this
-/// call, which the policy limits. `started_ms` is the start of the first of
-/// them; the pause and the window count from it.
+/// One send with its own request id, reservation, answer and settlement.
+/// `number` picks the id; `sends` counts the sends of this call, which the
+/// policy limits. The pause and the window count from `started_ms`, the first.
 fn attempt(
   meter: ports.Meter,
   answers: ports.Answers,
@@ -358,8 +359,7 @@ fn finish(
   )
 }
 
-/// A complete answer has at least one input and one output token. Zero or a
-/// negative count is a broken usage report, not a price.
+/// A report without an input or an output token is broken, not a price.
 fn usable(answer: domain.Answer) -> Bool {
   answer.input_tokens >= 1 && answer.output_tokens >= 1
 }
@@ -368,6 +368,8 @@ fn meter_refusal(error: ports.MeterError) -> Refusal {
   case error {
     ports.AdmissionDenied(code) -> AdmissionDenied(code)
     ports.BudgetExhausted -> BudgetExhausted
+    ports.PersonLimitReached -> PersonLimitReached
+    ports.TeamLimitReached -> TeamLimitReached
     ports.TurnLimitReached -> TurnLimitReached
     ports.TurnRequestsExhausted -> TurnRequestsExhausted
     ports.RequestIdReused -> RequestIdReused
@@ -378,13 +380,14 @@ fn meter_refusal(error: ports.MeterError) -> Refusal {
   }
 }
 
-/// A settle that failed leaves the answer paid. The maximum stays counted,
-/// unless the settlement was stored and only its reply was lost; then the real
-/// price is.
+/// A settle that failed leaves the answer paid. The maximum stays counted, or
+/// the real price if the settlement was stored and only its reply was lost.
 fn settle_failure(error: ports.MeterError) -> HoldReason {
   case error {
     ports.AdmissionDenied(code) -> NotRecorded(detail: code)
     ports.BudgetExhausted -> NotRecorded(detail: "budget exhausted")
+    ports.PersonLimitReached -> NotRecorded(detail: "person limit reached")
+    ports.TeamLimitReached -> NotRecorded(detail: "team limit reached")
     ports.TurnLimitReached -> NotRecorded(detail: "turn limit reached")
     ports.TurnRequestsExhausted ->
       NotRecorded(detail: "turn requests exhausted")

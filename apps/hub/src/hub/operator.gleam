@@ -1,11 +1,15 @@
-//// What whoever runs the installation does to its people from the command line:
-//// `people`, `administrator ID`, `disable ID` and `enable ID`. The database
-//// password is the only right that is asked for.
+//// What whoever runs the installation does from the command line: to its people
+//// (`people`, `administrator ID`, `disable ID`, `enable ID`, `team ...`) and,
+//// through `hub/spending`, to their limits and spend. The database password is
+//// the only right that is asked for.
 
 import gleam/bool
+import gleam/int
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/spending
 import people
 import pog
 import rights
@@ -19,6 +23,19 @@ pub type Command {
   NameAdministrator(person_id: String)
   Disable(person_id: String)
   Enable(person_id: String)
+  Spend(by_turn: Bool)
+  Limits
+  /// `None` removes the limit.
+  LimitPerson(person_id: String, limit_micro: Option(Int))
+  LimitTeam(name: String, limit_micro: Option(Int))
+  Settle(
+    request_id: String,
+    model: String,
+    input_tokens: Int,
+    output_tokens: Int,
+    cost_micro: Int,
+  )
+  AddToTeam(admin_id: String, name: String, person_id: String)
 }
 
 pub fn parse(arguments: List(String)) -> Result(Command, Nil) {
@@ -27,7 +44,29 @@ pub fn parse(arguments: List(String)) -> Result(Command, Nil) {
     ["administrator", person_id] -> Ok(NameAdministrator(person_id:))
     ["disable", person_id] -> Ok(Disable(person_id:))
     ["enable", person_id] -> Ok(Enable(person_id:))
+    ["spend"] -> Ok(Spend(by_turn: False))
+    ["spend", "turns"] -> Ok(Spend(by_turn: True))
+    ["limits"] -> Ok(Limits)
+    ["limit", "person", person_id, micro] ->
+      amount(micro) |> result.map(LimitPerson(person_id, _))
+    ["limit", "team", name, micro] ->
+      amount(micro) |> result.map(LimitTeam(name, _))
+    ["settle", request_id, model, input, output, cost] -> {
+      use input <- result.try(int.parse(input))
+      use output <- result.try(int.parse(output))
+      use cost <- result.map(int.parse(cost))
+      Settle(request_id, model, input, output, cost)
+    }
+    ["team", admin_id, name, person_id] ->
+      Ok(AddToTeam(admin_id:, name:, person_id:))
     _ -> Error(Nil)
+  }
+}
+
+fn amount(text: String) -> Result(Option(Int), Nil) {
+  case text {
+    "none" -> Ok(None)
+    _ -> int.parse(text) |> result.map(Some)
   }
 }
 
@@ -48,6 +87,82 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, String) {
         person_id <> " may sign in again. Their roles do not come back.",
       )
       |> result.map_error(person_refusal)
+    Spend(by_turn: False) -> spending.report(db)
+    Spend(by_turn: True) -> spending.turns(db)
+    Limits -> spending.limits(db)
+    LimitPerson(person_id:, limit_micro:) ->
+      spending.limit_person(db, person_id, limit_micro)
+    LimitTeam(name:, limit_micro:) -> spending.limit_team(db, name, limit_micro)
+    Settle(request_id:, model:, input_tokens:, output_tokens:, cost_micro:) ->
+      spending.settle(
+        db,
+        request_id,
+        model,
+        input_tokens,
+        output_tokens,
+        cost_micro,
+      )
+    AddToTeam(admin_id:, name:, person_id:) ->
+      add_to_team(db, admin_id, name, person_id)
+  }
+}
+
+/// Creates the team when there is none and makes the person a member. Whoever
+/// has a role in it already keeps that one.
+fn add_to_team(
+  db: pog.Connection,
+  admin_id: String,
+  name: String,
+  person_id: String,
+) -> Result(String, String) {
+  use tx <- storage.transaction(db, on_failure: string.inspect)
+  use active <- result.try(
+    people.is_active(people.in_transaction(tx), person_id:)
+    |> result.map_error(person_refusal),
+  )
+  use <- bool.guard(
+    !active,
+    Error("this person is unknown, disabled or has to sign in first"),
+  )
+  let store = rights.in_transaction(tx)
+  let scope = "team/" <> name
+  use exists <- result.try(
+    rights.scope_exists(store, scope:) |> result.map_error(string.inspect),
+  )
+  use _ <- result.try(case exists {
+    True -> Ok(Nil)
+    False ->
+      rights.create_team(store, team: name, person: admin_id)
+      |> result.replace(Nil)
+      |> result.map_error(string.inspect)
+  })
+  // Only those who may change the roles see them.
+  use changes <- result.try(
+    rights.list_roles(store, scope:, person: admin_id)
+    |> result.map_error(string.inspect),
+  )
+  let #(seen, role) =
+    changes
+    |> list.filter(fn(change) { change.member == person_id })
+    |> list.fold(#(0, None), fn(last, change) {
+      case change.number > last.0 {
+        True -> #(change.number, change.role)
+        False -> last
+      }
+    })
+  case role {
+    Some(_) -> Ok(person_id <> " belongs to " <> scope <> " already.")
+    None ->
+      rights.change_role(
+        store,
+        scope:,
+        member: person_id,
+        role: Some(rights.Member),
+        seen:,
+        person: admin_id,
+      )
+      |> result.replace(person_id <> " is a member of " <> scope <> ".")
+      |> result.map_error(string.inspect)
   }
 }
 

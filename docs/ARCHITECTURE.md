@@ -23,12 +23,12 @@ Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when the
 ## Parts
 
 - **Hub.** The only writer to PostgreSQL. It decides what is allowed and records what happened. One copy runs; a standby comes later.
-- **Engine**. Runs the agent loop and keeps nothing important. A claim has a time limit; when it expires another engine takes the turn over. It continues from the records of the hub. Every step is written to the history there before the next one, in the transaction that checks the claim, so an engine that lost the turn writes nothing. A finished step is not repeated: a saved model answer comes back without another provider call, and the charge is recorded once. A tool call that started and has no result is not run again: the model is told that its outcome is unknown. The engine has no database access.
-- **Sandbox**. A container where the model runs commands. It has no keys, and it reaches only [the hosts that the operator lists](adr/0050-sandbox-egress.md), none at first. On Docker [OpenShell](adr/0045-openshell-sandbox.md) runs it, on Kubernetes it is [a pod of its own](adr/0046-kubernetes-sandbox-pod-per-agent.md).
+- **Engine**. Runs the agent loop and keeps nothing important. When a claim expires, another engine takes the turn over. It continues from the records of the hub. Every step is written to the history there before the next one, in the transaction that checks the claim, so an engine that lost the turn writes nothing. A finished step is not repeated: a saved model answer comes back without another provider call, and the charge is recorded once. A tool call that started and has no result is not run again: the model is told that its outcome is unknown. The engine has no database access.
+- **Sandbox**. A container for the model's commands. It has no keys and reaches only [the hosts that the operator lists](adr/0050-sandbox-egress.md), none at first. On Docker [OpenShell](adr/0045-openshell-sandbox.md) runs it, on Kubernetes it is [a pod of its own](adr/0046-kubernetes-sandbox-pod-per-agent.md).
 - **Launcher**. A small service: start, stop, remove, status, and one command. Only it talks to OpenShell, which owns the Docker socket, or creates pods in Kubernetes, and it starts only the approved image.
-- **Gateway** (*planned*). agentgateway is the single exit for models and MCP: it checks the hub token, limits and logs every call. Behind it LiteLLM holds provider keys. Money stays in the hub, which reserves before the call ([ADR-0042](adr/0042-models-through-agentgateway-and-litellm.md)).
+- **Gateway** (*planned*). agentgateway is the single exit for models and MCP: it checks the hub token, limits and logs every call. Behind it LiteLLM holds provider keys. Money stays in the hub ([ADR-0042](adr/0042-models-through-agentgateway-and-litellm.md)).
 
-**Stop.** A person may stop a turn at any moment before it ends. The hub stores the wish, and from then on the turn can get no answer. The engine learns of it at its next request or renewal, which comes within five seconds, interrupts its model call, summary or tool and confirms. Without an engine the hub ends the turn at once; when the engine is silent, it does so after the claim expires. A model request that was already sent is paid at its true price. If a command may still run, the engine stops the sandbox and waits up to 30 seconds for it to stop before confirming. Files remain. Other sessions sharing the sandbox wait for their turn. If the engine dies, the command may run until its timeout (at most ten minutes for bash).
+**Stop.** A person may stop a turn before it ends; from then on it can get no answer. The engine learns of it at its next request or renewal, which comes within five seconds, interrupts its model call, summary or tool and confirms. The hub ends a turn without an engine at once, and one with a silent engine when the claim expires. A model request that was already sent is paid at its true price. If a command may still run, the engine stops the sandbox and waits up to 30 seconds for it to stop before confirming. Files remain. Other sessions sharing the sandbox wait for their turn. If the engine dies, the command may run until its timeout (at most ten minutes for bash).
 
 ### Shutdown
 
@@ -95,7 +95,7 @@ A large tool result is shortened in the working copy; the model reads it back in
 2. Mark the reservation as sent.
 3. Record the real price after the answer.
 
-A sent reservation is never released automatically. If the outcome is unknown, the maximum stays counted until someone reconciles it.
+Installation budget, person limit and team limits: each acts. A request counts for the conversation's owner and each of their teams. A sent reservation is never released automatically: an unknown outcome stays counted until `settle`. Operators use `spend`, `limit`, `limits` and `team`.
 
 ## Running on Kubernetes and Docker
 
