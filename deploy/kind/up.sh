@@ -70,6 +70,7 @@ stringData:
   KUMOREN_MODEL_KEY: $(secret)
   KUMOREN_MODEL_TIMEOUT_SECONDS: "30"
   KUMOREN_MODEL: "synthetic-model"
+  KUMOREN_MODEL_PROFILE: "guided"
   KUMOREN_PRICE_VERSION: "synthetic-1"
   KUMOREN_INPUT_PRICE: "1000000"
   KUMOREN_OUTPUT_PRICE: "1000000"
@@ -80,7 +81,7 @@ stringData:
   KUMOREN_TURN_REQUEST_LIMIT: "12"
 END
 else
-  kube patch secret kumoren --type=merge -p '{"stringData":{"KUMOREN_MODEL_URL":"http://provider:8080/v1","KUMOREN_CONTEXT_TOKENS":"32000","KUMOREN_TURN_REQUEST_LIMIT":"12"}}'
+  kube patch secret kumoren --type=merge -p '{"stringData":{"KUMOREN_MODEL_URL":"http://provider:8080/v1","KUMOREN_CONTEXT_TOKENS":"32000","KUMOREN_TURN_REQUEST_LIMIT":"12","KUMOREN_MODEL_PROFILE":"guided"}}'
 fi
 kube apply -f deploy/kind/provider.yaml
 kube apply -f deploy/kind/postgres.yaml

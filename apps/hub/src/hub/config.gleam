@@ -9,6 +9,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/company
+import hub/model_profile.{type ModelProfile}
 import hub/reports
 import identity
 import models
@@ -35,6 +36,8 @@ pub type Config {
     claim_seconds: Int,
     /// The one allowed model and its price.
     model: String,
+    /// How much the personal agent guides that model.
+    model_profile: ModelProfile,
     route: models.Route,
     /// What a model request may hold: the context of the model without the
     /// room for its answer. A byte counts as a token.
@@ -142,6 +145,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     to: claim_seconds_maximum,
   ))
   use model <- result.try(required(get, "KUMOREN_MODEL"))
+  use model_profile <- result.try(profile(get))
   use route <- result.try(route(get, model))
   use input_tokens <- result.try(input_tokens(get))
   use timeout_seconds <- result.try(model_timeout_seconds(get))
@@ -173,6 +177,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     turn_seconds:,
     claim_seconds:,
     model:,
+    model_profile:,
     route:,
     input_tokens:,
     provider:,
@@ -277,6 +282,12 @@ fn seconds(
       }
     }
   }
+}
+
+fn profile(get: Get) -> Result(ModelProfile, ConfigError) {
+  let name = "KUMOREN_MODEL_PROFILE"
+  use value <- result.try(required(get, name))
+  model_profile.read(value) |> result.replace_error(Invalid(name))
 }
 
 /// Prices are microdollars per million tokens. None of them has a default.

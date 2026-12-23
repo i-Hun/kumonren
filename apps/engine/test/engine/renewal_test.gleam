@@ -5,6 +5,7 @@ import engine/fake_hub
 import engine/fake_sandbox
 import engine/hub_client.{type Call}
 import engine/launcher
+import engine/model_profile
 import engine/personal_script as personal
 import engine/turn
 import gleam/erlang/process.{type Pid, type Subject}
@@ -13,6 +14,7 @@ import gleam/option.{None}
 
 const claimed =
   hub_client.Turn(
+    profile: model_profile.Guided,
     id: "t1",
     token: "turn-token",
     model: "m",

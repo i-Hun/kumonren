@@ -3,6 +3,7 @@ r"""Compares Kumoren with oh-my-pi: the same tasks, model, limits and count.
 
 run.py self-check                 the tasks themselves, without any model
 run.py run --agent AGENT ...      one agent through the tasks; costs money
+                                  kumoren also takes --profile free|guided
 
 Results: results.csv (one row per attempt). See PR #154 for the full report.
 The checker scores the workspace even if the agent timed out or failed.
@@ -30,9 +31,9 @@ Paid example (one round per agent; use a fresh output directory each round):
     umask 077
     out=$(mktemp -d)
     mkdir "$out/logs"
-    for agent in omp kumoren; do
-      python3 -B "$suite/run.py" run --agent "$agent" --logs "$out/logs" \
-        --out "$out/$agent.jsonl" --budget-micro 2000000 || break
+    for agent in omp "kumoren --profile free" "kumoren --profile guided"; do
+      python3 -B "$suite/run.py" run --agent $agent --logs "$out/logs" \
+        --out "$out/${agent##* }.jsonl" --budget-micro 2000000 || break
     done
 
 Append --task interval_bug for a pilot. Check the balance between runs.
@@ -56,6 +57,7 @@ from pathlib import Path
 
 import stack
 from agents import AGENTS, CheckerFailure, Meter, UnconfirmedStop
+from meter import MODEL
 from stack import HERE, IMAGE, NETWORK, REPOSITORY, docker
 
 TASKS = [
@@ -118,6 +120,8 @@ def outside(path):
 
 
 def run(options):
+    if (options.agent == "kumoren") != (options.profile is not None):
+        raise SystemExit("--profile is required for kumoren and refused for any other agent")
     tasks = options.task or TASKS
     if len(set(tasks)) != len(tasks):
         raise SystemExit("duplicate task names are not allowed")
@@ -145,7 +149,7 @@ def run(options):
             resources.callback(table, rows)
             resources.callback(remove_network)
             meter = resources.enter_context(Meter(kind.name, kind.meter_port, options.budget_micro, logs))
-            agent = resources.enter_context(kind(meter, logs))
+            agent = resources.enter_context(kind(meter, logs, options.profile))
             version = agent.version()
         except Exception:
             settle(meter, tasks[0], logs, "infrastructure setup failed")
@@ -154,7 +158,8 @@ def run(options):
             result = one_task(agent, meter, task, logs)
             if result is None:
                 return 3
-            row = {"agent": kind.name, "version": version, "task": task} | result
+            row = {"agent": kind.name, "version": version, "model": MODEL, "profile": options.profile,
+                   "task": task} | result
             rows.append(row)
             out.write(json.dumps(row, ensure_ascii=False) + "\n")
             out.flush()
@@ -246,6 +251,7 @@ def main():
     commands.add_parser("self-check")
     running = commands.add_parser("run")
     running.add_argument("--agent", choices=AGENTS, required=True)
+    running.add_argument("--profile", choices=["free", "guided"], help="model profile of kumoren")
     running.add_argument("--task", action="extend", nargs="+", choices=TASKS, metavar="NAME")
     running.add_argument("--logs", required=True, metavar="DIR")
     running.add_argument("--out", required=True, metavar="FILE.jsonl")

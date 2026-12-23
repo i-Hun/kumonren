@@ -12,6 +12,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/access
 import hub/context.{type Context} as hub
+import hub/model_profile
 import hub/reply
 import hub/reply_text
 import hub/session_summary
@@ -131,6 +132,10 @@ fn grant(
           #("turn_id", json.string(turn_id)),
           #("question", json.string(question)),
           #("model", json.string(context.model)),
+          #(
+            "model_profile",
+            json.string(model_profile.name(context.model_profile)),
+          ),
           #("tools", json.array(tools, json.string)),
           #("reports", json.array(context.reports, json.string)),
           #("sandbox", sandbox),

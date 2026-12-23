@@ -2,6 +2,7 @@
 //// turn. Each request carries an idempotency key.
 
 import agent_loop.{type PortError, type ToolCall}
+import engine/model_profile
 import ffi
 import gleam/bit_array
 import gleam/dynamic/decode.{type Decoder}
@@ -46,6 +47,7 @@ pub type Turn {
     question: String,
     /// Only a turn of the personal agent has one.
     sandbox: Option(Sandbox),
+    profile: model_profile.ModelProfile,
   )
 }
 
@@ -120,6 +122,7 @@ fn turn_decoder() -> Decoder(Turn) {
   use claim_seconds <- decode.field("claim_seconds", decode.int)
   use question <- decode.field("question", decode.string)
   use sandbox <- decode.field("sandbox", decode.optional(sandbox_decoder()))
+  use profile <- decode.field("model_profile", model_profile.decoder())
   decode.success(Turn(
     id:,
     token:,
@@ -128,6 +131,7 @@ fn turn_decoder() -> Decoder(Turn) {
     claim_seconds:,
     question:,
     sandbox:,
+    profile:,
   ))
 }
 
