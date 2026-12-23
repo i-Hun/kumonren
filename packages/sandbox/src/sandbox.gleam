@@ -1,6 +1,7 @@
 //// Public entry of the sandbox module. Other packages import only this file.
 
 import ffi
+import gleam/dict
 import gleam/int
 import gleam/list
 import gleam/option.{type Option}
@@ -12,6 +13,7 @@ import sandbox/kubernetes/driver as kubernetes_driver
 import sandbox/kubernetes/manifest
 import sandbox/openshell/driver as openshell_driver
 import sandbox/ports
+import sandbox/read_denials/handler as read_denials
 import sandbox/remove_sandbox/handler as remove_sandbox
 import sandbox/run_command/handler as run_command
 import sandbox/sandbox_state/handler as sandbox_state
@@ -53,6 +55,7 @@ const looks = 240
 
 /// Runs sandboxes through the gateway of OpenShell. The directory holds
 /// `ca.crt`, `tls.crt` and `tls.key`: whoever has the key may start sandboxes.
+/// A sandbox reaches these hosts, over HTTPS, and nothing else.
 pub fn openshell(
   host host: String,
   port port: Int,
@@ -60,6 +63,7 @@ pub fn openshell(
   image image: String,
   memory_mb memory_mb: Int,
   cpus cpus: Int,
+  hosts hosts: List(Host),
 ) -> Result(Driver, String) {
   let certificates =
     ffi.Certificates(
@@ -75,13 +79,14 @@ pub fn openshell(
   ))
   openshell_driver.driver(
     channel,
-    openshell_driver.Settings(image:, memory_mb:, cpus:),
+    openshell_driver.Settings(image:, memory_mb:, cpus:, hosts:),
   )
 }
 
 /// Runs every sandbox as a pod with a disk of its own in one namespace. The
 /// directory holds `ca.crt` and `token` of a service account that may create
-/// pods there: whoever has the token may start sandboxes.
+/// pods there: whoever has the token may start sandboxes. The proxy decides
+/// which hosts they reach.
 pub fn kubernetes(
   host host: String,
   port port: Int,
@@ -93,6 +98,8 @@ pub fn kubernetes(
   disk_gb disk_gb: Int,
   placement placement: Placement,
   storage_class storage_class: Option(String),
+  proxy_host proxy_host: String,
+  proxy_port proxy_port: Int,
 ) -> Driver {
   kubernetes_driver.driver(
     api.Api(host:, port:, account:, namespace:),
@@ -104,6 +111,7 @@ pub fn kubernetes(
       disk_gb:,
       storage_class:,
     ),
+    kubernetes_driver.Proxy(host: proxy_host, port: proxy_port),
   )
 }
 
@@ -207,12 +215,51 @@ pub fn run(
   }
 }
 
+/// A connection that a sandbox tried and was refused.
+pub type Denial {
+  /// `at` counts nanoseconds from 1970.
+  Denial(sandbox: String, at: Int, text: String)
+}
+
+/// What `denials` told already.
+pub type Seen =
+  read_denials.Seen
+
+pub fn nothing_seen() -> Seen {
+  dict.new()
+}
+
+/// What the sandboxes were refused since the last look, for the log of the
+/// caller: OpenShell forgets it. Empty on Kubernetes, where the proxy keeps a
+/// log. After an error repeat with the same `seen`.
+pub fn denials(
+  driver: Driver,
+  seen: Seen,
+) -> Result(#(List(Denial), Seen), Refusal) {
+  use #(told, seen) <- result.map(
+    read_denials.handle(driver, seen) |> result.map_error(driver_refusal),
+  )
+  let told = {
+    use #(sandbox, denial) <- list.map(told)
+    Denial(sandbox:, at: denial.at, text: denial.text)
+  }
+  #(told, seen)
+}
+
 fn driver_refusal(error: ports.DriverError) -> Refusal {
   case error {
     ports.Unavailable(detail:) -> Unavailable(detail)
     ports.NotRunning -> NotRunning
     ports.Refused(detail:) -> Failed(detail)
   }
+}
+
+pub type Host =
+  domain.Host
+
+/// Reads names of hosts with commas between them.
+pub fn hosts(text: String) -> Result(List(Host), Nil) {
+  domain.hosts(text)
 }
 
 pub type Placement =

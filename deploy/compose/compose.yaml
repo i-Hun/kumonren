@@ -118,6 +118,8 @@ services:
       SANDBOX_CPUS: 1
       # A sandbox that nobody has used for so long stops. Its files stay.
       SANDBOX_IDLE_SECONDS: ${SANDBOX_IDLE_SECONDS:-1800}
+      # Hosts that sandboxes may reach over HTTPS, with commas between them.
+      SANDBOX_HOSTS: ${SANDBOX_HOSTS:-}
     networks: [default, openshell, engine]
     ports:
       - "127.0.0.1:4100:4100"

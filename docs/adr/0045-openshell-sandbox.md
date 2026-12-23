@@ -11,7 +11,7 @@ We had a draft of our own: a Docker driver and an HTTP server inside every sandb
 - OpenShell runs as its own container and is the only one with the Docker socket. We change nothing in it.
 - Our launcher is its only client. It offers start, stop, remove, state and one command, and takes no image, limit, path or network rule from a caller.
 - The hub and the engine know only the launcher. Another driver fits behind the same port in `packages/sandbox`.
-- A sandbox has no network at all. Rules for single hosts come with their own task.
+- A sandbox reaches the hosts that the operator lists, none at first ([ADR-0050](0050-sandbox-egress.md)).
 - `/sandbox` is the disk of an agent: it survives a stop and a crash, and goes away with `remove`. A one-time sandbox is one that is removed after its turn.
 - A lost sandbox comes back at the next start, without a person. In OpenClaw Enterprise it does not.
 - Telemetry of OpenShell is switched off.

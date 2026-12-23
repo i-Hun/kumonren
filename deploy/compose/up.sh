@@ -25,6 +25,10 @@ add KUMOREN_CONTEXT_TOKENS 32000
 add KUMOREN_BUDGET_MICRO 1000000
 add KUMOREN_TURN_LIMIT_MICRO 100000
 add KUMOREN_TURN_REQUEST_LIMIT 12
+# Sandboxes reach nothing. To open hosts for all of them, over HTTPS and only at
+# public addresses, list them here: SANDBOX_HOSTS=pypi.org,files.pythonhosted.org
+# What was refused is in: docker compose logs launcher
+add SANDBOX_HOSTS ""
 docker build -f ../sandbox.Dockerfile -t kumoren-sandbox ../..
 docker compose up --build --detach --wait hub engine provider launcher
 echo "Kumoren hub: http://127.0.0.1:4000 (token: KUMOREN_TOKEN in $(pwd)/.env)"

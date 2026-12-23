@@ -38,6 +38,9 @@ pub fn world(state: State) -> World {
       run: fn(_, command) {
         Ok(domain.Output(domain.text(command), 0, False, False))
       },
+      refresh: fn(_) { Ok(True) },
+      recorded: fn() { Ok([]) },
+      denials: fn(_, _) { Ok([]) },
       wait: fn() {
         process.send(calls, "wait")
         case look() {
@@ -76,6 +79,9 @@ pub fn failing(error: DriverError) -> Driver {
     stop: fn(_) { Error(error) },
     remove: fn(_) { Error(error) },
     run: fn(_, _) { Error(error) },
+    refresh: fn(_) { Error(error) },
+    recorded: fn() { Error(error) },
+    denials: fn(_, _) { Error(error) },
     wait: fn() { Nil },
   )
 }

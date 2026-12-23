@@ -1,0 +1,36 @@
+import gleam/dict
+import gleam/erlang/process
+import launcher/denials
+import sandbox.{Denial}
+
+pub fn a_denial_reaches_the_log_once_test() {
+  let log = process.new_subject()
+  let read = fn(seen) {
+    case dict.is_empty(seen) {
+      True ->
+        Ok(#(
+          [Denial("one", at: 1_500_000_000, text: "NET:OPEN")],
+          dict.from_list([#("one", 1_500_000_000)]),
+        ))
+      False -> Ok(#([], seen))
+    }
+  }
+  let assert Ok(_) = denials.start(read, process.send(log, _), period_ms: 5)
+  assert process.receive(log, 1000)
+    == Ok("sandbox one denied at 1970-01-01T00:00:01.5Z: NET:OPEN")
+  assert process.receive(log, 100) == Error(Nil)
+}
+
+pub fn a_silent_gateway_is_asked_again_for_the_same_test() {
+  let log = process.new_subject()
+  let asked = process.new_subject()
+  let read = fn(seen) {
+    process.send(asked, seen)
+    Error(sandbox.Unavailable("lost"))
+  }
+  let assert Ok(_) = denials.start(read, process.send(log, _), period_ms: 5)
+  assert process.receive(asked, 1000) == Ok(sandbox.nothing_seen())
+  assert process.receive(asked, 1000) == Ok(sandbox.nothing_seen())
+  assert process.receive(log, 1000)
+    == Ok("denials of sandboxes not read: Unavailable(\"lost\")")
+}

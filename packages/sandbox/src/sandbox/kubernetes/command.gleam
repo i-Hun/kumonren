@@ -27,7 +27,30 @@ text=\"${text%x}\"
 exec \"$1\" \"$2\" \"$3\" \"$text\""
 
 /// What a pod runs for one command. `script` is the path of `run-command.sh`.
-pub fn arguments(command: Command, script script: String) -> List(String) {
+/// The programs of the command learn the only way out from the environment. A
+/// program that ignores it reaches nothing.
+pub fn arguments(
+  command: Command,
+  proxy proxy: String,
+  script script: String,
+) -> List(String) {
+  let way = "=http://" <> proxy
+  // A server that the agent runs itself is not behind the proxy.
+  let own = "=localhost,127.0.0.1,::1"
+  [
+    "env",
+    "HTTPS_PROXY" <> way,
+    "https_proxy" <> way,
+    "HTTP_PROXY" <> way,
+    "http_proxy" <> way,
+    "NO_PROXY" <> own,
+    "no_proxy" <> own,
+    "NODE_USE_ENV_PROXY=1",
+    ..start(command, script)
+  ]
+}
+
+fn start(command: Command, script: String) -> List(String) {
   [
     "bash",
     "-c",
@@ -41,8 +64,9 @@ pub fn arguments(command: Command, script script: String) -> List(String) {
 }
 
 /// The query of the exec request.
-pub fn query(command: Command) -> String {
-  let arguments = arguments(command, script: "/usr/local/bin/run-command.sh")
+pub fn query(command: Command, proxy proxy: String) -> String {
+  let arguments =
+    arguments(command, proxy:, script: "/usr/local/bin/run-command.sh")
   [
     #("container", manifest.container),
     #("stdin", "true"),

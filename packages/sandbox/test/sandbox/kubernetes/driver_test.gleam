@@ -260,8 +260,9 @@ fn exercise(
     manifest.Settings(manifest.defaults(), "sandbox:1", 1024, 2, 3, None)
   let assert Ok(name) = domain.name("a-1")
   let result = process.new_subject()
+  let proxy = driver.Proxy("127.0.0.1", 4750)
   process.spawn(fn() {
-    process.send(result, run(driver.driver(api, settings), name))
+    process.send(result, run(driver.driver(api, settings, proxy), name))
   })
   check(Server(server.pid, seen, result))
 }

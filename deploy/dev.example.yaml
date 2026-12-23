@@ -16,6 +16,8 @@
 # done
 # for app in hub engine launcher migrate sandbox; do docker push "$repo/$app:$rev"; done
 #
+# The proxy of the sandboxes comes from ghcr.io. If the nodes cannot pull from there, name a copy in `images.egress`. Its pod needs a direct way to the internet.
+#
 # Use immutable tags or the resulting digest references. Copy this file to `dev.yaml` outside version control with the actual references and existing pull Secret names (no credentials in values). The application Secret and PostgreSQL must meet deploy/helm/kumoren/values.yaml. Reserve one claim per agent and count the disks a node can attach (docs/adr/0041-launcher-and-volumes.md). Check that the storage class can provision on the target nodes, the CNI enforces NetworkPolicy and no other policy grants traffic to these pods. Exclude sidecar and annotation injection. The default service account must not inject pull secrets.
 #
 images:
@@ -27,6 +29,7 @@ images:
   pullSecrets: [app-pull]
 launcher:
   enabled: true
+  hosts: [] # what all sandboxes may reach over HTTPS, such as [pypi.org, files.pythonhosted.org]
   sandbox:
     nodeSelector: {example.org/pool: agents}
     tolerations: [{key: example.org/pool, operator: Equal, value: agents, effect: NoSchedule}]

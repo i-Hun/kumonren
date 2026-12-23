@@ -11,6 +11,8 @@ import shellout
 
 const script = "../../deploy/sandbox/run-command.sh"
 
+const proxy = "10.0.0.7:4750"
+
 fn build(text: String) -> domain.Command {
   let assert Ok(command) = domain.command(text:, seconds: 5)
   command
@@ -19,7 +21,7 @@ fn build(text: String) -> domain.Command {
 /// Runs the wrapper with `sent` on standard input, which stays open after it
 /// like the one of a pod.
 fn run(text: String, sent: String) -> Result(String, #(Int, String)) {
-  let arguments = command.arguments(build(text), script:)
+  let arguments = command.arguments(build(text), proxy:, script:)
   let feed = "sent=\"$1\"; shift; { printf %s \"$sent\"; sleep 1; } | \"$@\""
   shellout.command(
     run: "bash",
@@ -36,6 +38,16 @@ fn output(text: String) -> Result(domain.Output, Nil) {
 pub fn command_arrives_as_it_is_test() {
   assert output("printf '%s|' \"привет\" '$HOME' `echo \\\\`; exit 3")
     == Ok(Output("привет|$HOME|\\|", 3, False, False))
+}
+
+pub fn programs_learn_the_way_out_test() {
+  assert output("echo $HTTPS_PROXY $http_proxy; echo $NO_PROXY")
+    == Ok(Output(
+      "http://10.0.0.7:4750 http://10.0.0.7:4750\nlocalhost,127.0.0.1,::1\n",
+      0,
+      False,
+      False,
+    ))
 }
 
 pub fn trailing_newlines_survive_test() {
@@ -57,7 +69,7 @@ pub fn half_a_command_never_runs_test() {
 }
 
 pub fn text_is_not_in_the_address_test() {
-  let query = command.query(build("echo secret + more"))
+  let query = command.query(build("echo secret + more"), proxy:)
   assert !string.contains(query, "secret")
   let assert Ok(fields) = uri.parse_query(query)
   let argument = fn(field: #(String, String)) {
@@ -69,6 +81,7 @@ pub fn text_is_not_in_the_address_test() {
   assert list.filter_map(fields, argument)
     == command.arguments(
       build("echo secret + more"),
+      proxy:,
       script: "/usr/local/bin/run-command.sh",
     )
   assert list.key_find(fields, "container") == Ok("sandbox")
