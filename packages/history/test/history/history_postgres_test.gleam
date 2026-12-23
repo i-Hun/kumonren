@@ -2,7 +2,6 @@
 //// must point at a disposable database with every migration applied; without
 //// it the tests fail.
 
-import envoy
 import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
@@ -14,21 +13,9 @@ import history.{
   Said, Summarize, Summarized, System, TextPart, ToolCall, ToolResult, User,
 }
 import history/sql
+import history/support.{fresh_turn, with_store}
 import pog
 import storage
-
-fn with_store(run: fn(HistoryStore, pog.Connection) -> Nil) -> Nil {
-  let assert Ok(url) = envoy.get("DATABASE_URL")
-  let assert Ok(config) = storage.pool(process.new_name("test_pool"), url, 10)
-  let assert Ok(started) = pog.start(config)
-  run(history.postgres(started.data), started.data)
-  // Without this every test keeps its connections until the module ends.
-  process.send_exit(started.pid)
-}
-
-fn fresh_turn() -> String {
-  "turn-" <> int.to_string(int.random(1_000_000_000))
-}
 
 /// Records the events with their positions as keys. Returns nothing: a refusal
 /// fails the test.

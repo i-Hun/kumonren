@@ -115,10 +115,29 @@ fn read(entry: String) -> List(agent_loop.TurnEntry) {
 pub fn the_journal_keeps_the_reasoning_test() {
   let entries = read(entry("\"reasoning\":\"I must read\","))
   let #(send, calls) = script([Ok(#(200, "{}"))])
-  assert journal.record(send, claimed, 0, entries) == Ok(Nil)
+  let replay = journal.Completion(1, 128, agent_loop.length_limit())
+  assert journal.record(send, claimed, 0, entries, replay) == Ok(Nil)
   let assert [stored] = calls()
   assert stored.body
-    == "{\"events\":[" <> entry("\"reasoning\":\"I must read\",") <> "]}"
+    == "{\"events\":["
+    <> entry("\"reasoning\":\"I must read\",")
+    <> "],\"replay\":{\"kind\":\"completion\",\"number\":1,\"max_output_tokens\":128,\"finish\":\"length\"}}"
+}
+
+pub fn aborted_and_held_calls_keep_distinct_outcomes_test() {
+  let entries = [
+    agent_loop.said(agent_loop.tool_result_message("a", "aborted")),
+    agent_loop.held("b"),
+  ]
+  let replay =
+    journal.Reports([agent_loop.aborted("a"), agent_loop.needs_human("b")])
+  let #(send, calls) = script([Ok(#(200, "{}"))])
+  assert journal.record(send, claimed, 5, entries, replay) == Ok(Nil)
+  let assert [stored] = calls()
+  assert string.ends_with(
+    stored.body,
+    "\"replay\":{\"kind\":\"reports\",\"reports\":[{\"call_id\":\"a\",\"outcome\":\"aborted\"},{\"call_id\":\"b\",\"outcome\":\"held\"}]}}",
+  )
 }
 
 pub fn an_entry_without_reasoning_is_still_read_test() {

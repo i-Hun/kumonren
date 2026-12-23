@@ -94,3 +94,33 @@ The one allowed `panic` is in the `main` of an application, when it cannot start
 - **Adapter test:** a real PostgreSQL, with equal and different requests at the same time.
 - **Composition test:** Compose with real containers.
 - A test of a guard counts only after someone saw it fail on broken code.
+
+## Offline turn replay
+
+From `apps/hub`, with dependencies already installed, set `DATABASE_URL` to a
+PostgreSQL copy you may read (prefer a read-only role). Use the turn id, not
+the session id:
+
+```sh
+gleam run -- replay "$TURN_ID"
+```
+
+This command only reads PostgreSQL. It starts neither server nor engine and
+needs no model, sandbox or service credentials. It runs the loop from its
+opening with recorded answers and tool outcomes. It checks the loop's ordered
+requests (including full messages, tools and output limits), dispatches,
+journal writes and final answer. It does not reproduce provider formatting,
+billing, context planning or tool effects. The finish is the one the engine
+gave the loop, not a provider stop reason.
+
+`finished` means a matching answer. `interrupted after event N` means only
+the durable prefix matched a stopped turn; a started call without a result
+has unknown outcome. Neither replay nor recovery should repeat such a call.
+A mismatch exits nonzero with the step, expected and actual, without printing
+private text. Step 0 covers loading and the opening. Missing or old inputs,
+unfinished or failed turns, retries without saved answers, checkpoints and
+held calls are not replayable.
+
+`gleam test` checks the [synthetic traces](../test/replay) without rewriting
+them. Only after an intentional behavior change, run `gleam run -m refresh_replay`
+from `apps/hub` and review the changed traces.

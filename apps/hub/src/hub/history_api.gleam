@@ -6,11 +6,13 @@ import gleam/bool
 import gleam/dynamic/decode
 import gleam/int
 import gleam/json
+import gleam/option.{type Option, None}
 import gleam/result
 import gleam/string
 import history
 import hub/context.{type Context}
 import hub/history_wire
+import hub/replay/input
 import hub/reply
 import hub/turn_access.{require_key, require_running, require_turn}
 import identity
@@ -38,10 +40,22 @@ pub fn record(request: Request, context: Context, turn_id: String) -> Response {
   use grant <- require_turn(request, context, turn_id)
   use key <- require_key(request)
   use body <- wisp.require_json(request)
-  let events = decode.list(history_wire.event_decoder())
-  case decode.run(body, decode.at(["events"], events)) {
-    Error(_) | Ok([]) -> reply.problem("invalid_body", 422)
-    Ok(events) -> store(context, grant, key, events, "recorded")
+  let decoder = {
+    use events <- decode.field(
+      "events",
+      decode.list(history_wire.event_decoder()),
+    )
+    use replay <- decode.optional_field(
+      "replay",
+      None,
+      input.metadata(grant.model, grant.agent, context.reports),
+    )
+    decode.success(#(events, replay))
+  }
+  case decode.run(body, decoder) {
+    Error(_) | Ok(#([], _)) -> reply.problem("invalid_body", 422)
+    Ok(#(events, replay)) ->
+      store(context, grant, key, events, replay, "recorded")
   }
 }
 
@@ -56,7 +70,7 @@ pub fn edit_result(
   use body <- wisp.require_json(request)
   case decode.run(body, history_wire.edit_decoder()) {
     Error(_) -> reply.problem("invalid_body", 422)
-    Ok(event) -> store(context, grant, key, [event], "edited")
+    Ok(event) -> store(context, grant, key, [event], None, "edited")
   }
 }
 
@@ -68,6 +82,7 @@ fn store(
   grant: identity.Grant,
   request_key: String,
   events: List(history.Event),
+  replay: Option(String),
   done: String,
 ) -> Response {
   let written = {
@@ -81,7 +96,13 @@ fn store(
       )
       |> result.map_error(ClaimRefused),
     )
-    history.record_events(tx, turn_id: grant.turn_id, request_key:, events:)
+    history.record_batch(
+      tx,
+      turn_id: grant.turn_id,
+      request_key:,
+      events:,
+      replay:,
+    )
     |> result.map_error(EventRefused)
   }
   case written {

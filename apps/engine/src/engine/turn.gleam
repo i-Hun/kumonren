@@ -12,6 +12,7 @@ import engine/model
 import engine/personal
 import engine/renewal
 import engine/sandbox
+import gleam/erlang/process
 import gleam/list
 import gleam/option.{Some}
 import gleam/result
@@ -119,8 +120,18 @@ fn work(
   assignment: Assignment,
   model_pause_ms: Int,
 ) -> End {
-  case opened(send, turn, assignment) {
-    Ok(entries) -> continue(send, turn, assignment, entries, model_pause_ms)
+  // The hub plans the context and sets the output limit of its route, so the
+  // estimate of the loop has nothing to say here.
+  let config =
+    agent_loop.turn_config(
+      tools: assignment.tools,
+      request_limit:,
+      context_window: 0,
+      max_output_tokens: 0,
+    )
+  case opened(send, turn, assignment, config) {
+    Ok(entries) ->
+      continue(send, turn, assignment, config, entries, model_pause_ms)
     Error(error) -> without_journal(send, turn, error)
   }
 }
@@ -130,13 +141,15 @@ fn opened(
   send: Send,
   turn: Turn,
   assignment: Assignment,
+  config: agent_loop.TurnConfig,
 ) -> Result(List(TurnEntry), PortError) {
   use entries <- result.try(journal.read(send, turn))
   assignment.journal_read(entries)
   case entries {
     [] -> {
       let opening = list.map(assignment.opening, agent_loop.said)
-      journal.record(send, turn, 0, opening) |> result.replace(opening)
+      journal.record(send, turn, 0, opening, journal.Opening(config))
+      |> result.replace(opening)
     }
     [_, ..] -> Ok(entries)
   }
@@ -146,35 +159,47 @@ fn continue(
   send: Send,
   turn: Turn,
   assignment: Assignment,
+  config: agent_loop.TurnConfig,
   entries: List(TurnEntry),
   model_pause_ms: Int,
 ) -> End {
+  // The loop calls record immediately after each completion or execution.
+  // All three callbacks run in this process, even for parallel tool calls.
+  let pending = process.new_subject()
+  let execute =
+    agent_loop.execute_in_processes(assignment.execute, fn() { False }, poll_ms)
   let ports =
     agent_loop.turn_ports(
-      complete: model.complete(send, turn, _, model_pause_ms),
-      record: fn(position, entries) {
-        journal.record(send, turn, position, entries)
+      complete: fn(request) {
+        let answer = model.complete(send, turn, request, model_pause_ms)
+        use reply <- result.map(answer)
+        let replay =
+          journal.Completion(
+            request.number,
+            request.max_output_tokens,
+            reply.finish,
+          )
+        process.send(pending, replay)
+        reply
       },
-      execute: agent_loop.execute_in_processes(
-        assignment.execute,
-        fn() { False },
-        poll_ms,
-      ),
+      record: fn(position, entries) {
+        let replay = case process.receive(pending, within: 0) {
+          Ok(replay) -> replay
+          Error(Nil) -> journal.Record
+        }
+        journal.record(send, turn, position, entries, replay)
+      },
+      execute: fn(calls) {
+        let reports = execute(calls)
+        process.send(pending, journal.Reports(reports))
+        reports
+      },
       // A stop needs no port: the hub refuses the next request of the loop,
       // and a renewal interrupts the loop with its running calls. Nothing
       // pauses or steers a turn yet.
       control: agent_loop.continue_turn,
       steering: fn() { [] },
       follow_up: fn() { [] },
-    )
-  // The hub plans the context and sets the output limit of its route, so the
-  // estimate of the loop has nothing to say here.
-  let config =
-    agent_loop.turn_config(
-      tools: assignment.tools,
-      request_limit:,
-      context_window: 0,
-      max_output_tokens: 0,
     )
   let result = agent_loop.run_turn(ports, config, entries)
   case result.end {

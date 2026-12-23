@@ -18,6 +18,15 @@ pub fn read(send: Send, turn: Turn) -> Result(List(TurnEntry), PortError) {
   )
 }
 
+/// Only the inputs to the loop that cannot be read from the events or from
+/// the model's saved answer.
+pub type Replay {
+  Opening(agent_loop.TurnConfig)
+  Completion(number: Int, max_output_tokens: Int, finish: agent_loop.Finish)
+  Reports(List(agent_loop.ToolReport))
+  Record
+}
+
 /// `position` is the number of the entries before these: the same place in the
 /// journal has the same key, so a repeat writes nothing twice.
 pub fn record(
@@ -25,9 +34,58 @@ pub fn record(
   turn: Turn,
   position: Int,
   entries: List(TurnEntry),
+  replay: Replay,
 ) -> Result(Nil, PortError) {
   let key = "journal-" <> int.to_string(position)
-  write(send, turn, key, json.array(entries, entry_json))
+  write(send, turn, key, [
+    #("events", json.array(entries, entry_json)),
+    #("replay", replay_json(turn, replay)),
+  ])
+}
+
+fn replay_json(turn: Turn, replay: Replay) -> Json {
+  case replay {
+    Opening(config) -> {
+      let profile = case turn.reports {
+        [] -> "personal"
+        [_, ..] -> "compare_reports"
+      }
+      object("opening", [
+        #("model", json.string(turn.model)),
+        #("profile", json.string(profile)),
+        #("reports", json.array(turn.reports, json.string)),
+        #("request_limit", json.int(config.request_limit)),
+        #("context_window", json.int(config.context_window)),
+        #("max_output_tokens", json.int(config.max_output_tokens)),
+        #("tools", json.array(config.tools, tool_json)),
+      ])
+    }
+    Completion(number, max_output_tokens, finish) ->
+      object("completion", [
+        #("number", json.int(number)),
+        #("max_output_tokens", json.int(max_output_tokens)),
+        #("finish", json.string(agent_loop.finish_reason(finish))),
+      ])
+    Reports(reports) ->
+      object("reports", [#("reports", json.array(reports, report_json))])
+    Record -> object("record", [])
+  }
+}
+
+fn tool_json(tool: agent_loop.TurnTool) -> Json {
+  json.object([
+    #("name", json.string(tool.name)),
+    #("description", json.string(tool.description)),
+    #("parameters", json.string(json.to_string(tool.parameters))),
+    #("exclusive", json.bool(tool.mode == agent_loop.exclusive)),
+  ])
+}
+
+fn report_json(report: agent_loop.ToolReport) -> Json {
+  json.object([
+    #("call_id", json.string(report.call_id)),
+    #("outcome", json.string(agent_loop.report_outcome(report))),
+  ])
 }
 
 /// The summary that replaces the steps up to `through` in the working copy.
@@ -43,23 +101,16 @@ pub fn record_summary(
       #("text", json.string(text)),
     ])
   let key = "summary-" <> int.to_string(through)
-  write(send, turn, key, json.preprocessed_array([summary]))
+  write(send, turn, key, [#("events", json.preprocessed_array([summary]))])
 }
 
 fn write(
   send: Send,
   turn: Turn,
   key: String,
-  events: Json,
+  fields: List(#(String, Json)),
 ) -> Result(Nil, PortError) {
-  hub_client.post(
-    send,
-    turn,
-    "events",
-    key,
-    [#("events", events)],
-    decode.success(Nil),
-  )
+  hub_client.post(send, turn, "events", key, fields, decode.success(Nil))
 }
 
 fn entry_json(entry: TurnEntry) -> Json {

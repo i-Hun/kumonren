@@ -1,7 +1,8 @@
 //// Public entry of the sessions module. Other packages import only this file.
 
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{type Option}
+import gleam/result
 import pog
 import sessions/accept_message/handler
 import sessions/accept_message/postgres as message_postgres
@@ -15,6 +16,7 @@ import sessions/fail_turn/handler as fail_handler
 import sessions/open_turn/handler as open_handler
 import sessions/ports
 import sessions/read_session/handler as read_handler
+import sessions/read_session/postgres as read_postgres
 import sessions/renew_claim/handler as renew
 import sessions/renew_claim/postgres as renewal
 import sessions/stop_turn/handler as stop_handler
@@ -150,12 +152,8 @@ pub fn open_turn(
   session_id session_id: String,
   message_sequence message_sequence: Int,
 ) -> Result(Opened, Refusal) {
-  case
-    open_handler.handle(
-      store,
-      open_handler.Command(turn_id:, session_id:, message_sequence:),
-    )
-  {
+  let command = open_handler.Command(turn_id:, session_id:, message_sequence:)
+  case open_handler.handle(store, command) {
     Ok(domain.Opened(turn_id:)) -> Ok(Opened(turn_id))
     Ok(domain.AlreadyOpen(turn_id:)) -> Ok(AlreadyOpen(turn_id))
     Error(open_handler.Rejected(invalid)) -> Error(rejected(invalid))
@@ -176,12 +174,8 @@ pub fn claim_turn(
   claim_key claim_key: String,
   lease_seconds lease_seconds: Int,
 ) -> Result(Claim, Refusal) {
-  case
-    claim_handler.handle(
-      store,
-      claim_handler.Command(claim_key:, lease_seconds:),
-    )
-  {
+  let command = claim_handler.Command(claim_key:, lease_seconds:)
+  case claim_handler.handle(store, command) {
     Ok(domain.Claimed(turn_id:, session_id:, question:, claim_number:)) ->
       Ok(Claimed(turn_id:, session_id:, question:, claim_number:))
     Ok(domain.NothingToClaim) -> Ok(NothingToClaim)
@@ -269,12 +263,8 @@ pub fn fail_turn(
   claim_number claim_number: Int,
   code code: String,
 ) -> Result(Failed, Refusal) {
-  case
-    fail_handler.handle(
-      store,
-      fail_handler.Command(turn_id:, claim_number:, code:),
-    )
-  {
+  let command = fail_handler.Command(turn_id:, claim_number:, code:)
+  case fail_handler.handle(store, command) {
     Ok(domain.TurnFailed) -> Ok(TurnFailed)
     Ok(domain.TurnFailedBefore) -> Ok(TurnFailedBefore)
     Error(fail_handler.Rejected(invalid)) -> Error(rejected(invalid))
@@ -313,12 +303,8 @@ pub fn confirm_stop(
   turn_id turn_id: String,
   claim_number claim_number: Int,
 ) -> Result(StopConfirmed, Refusal) {
-  case
-    confirm_handler.handle(
-      store,
-      confirm_handler.Command(turn_id:, claim_number:),
-    )
-  {
+  let command = confirm_handler.Command(turn_id:, claim_number:)
+  case confirm_handler.handle(store, command) {
     Ok(domain.StopConfirmed) -> Ok(StopConfirmed)
     Ok(domain.StopConfirmedBefore) -> Ok(StopConfirmedBefore)
     Error(confirm_handler.Rejected(invalid)) -> Error(rejected(invalid))
@@ -349,24 +335,35 @@ pub fn read_session(
   store: TurnStore,
   session_id session_id: String,
 ) -> Result(List(Entry), Refusal) {
-  case read_handler.handle(store, read_handler.Command(session_id:)) {
-    Ok(entries) -> Ok(list.map(entries, to_entry))
-    Error(read_handler.Rejected(invalid)) -> Error(rejected(invalid))
-    Error(read_handler.UnknownSession) -> Error(UnknownSession)
-    Error(read_handler.TryAgain) -> Error(TryAgain)
-    Error(read_handler.StoreDefect(detail:)) -> Error(StoreDefect(detail))
+  read_handler.handle(store, read_handler.Command(session_id:))
+  |> result.map(list.map(_, to_entry))
+  |> result.map_error(read_refusal)
+}
+
+/// Like `read_session`, the caller controls who may see a private draft.
+pub fn read_turn(
+  db: pog.Connection,
+  turn_id turn_id: String,
+) -> Result(State, Refusal) {
+  read_handler.turn(read_postgres.turn(db, _), turn_id)
+  |> result.map(to_state)
+  |> result.map_error(read_refusal)
+}
+
+fn read_refusal(reason: read_handler.Refusal) -> Refusal {
+  case reason {
+    read_handler.Rejected(invalid) -> rejected(invalid)
+    read_handler.UnknownSession -> UnknownSession
+    read_handler.UnknownTurn -> UnknownTurn
+    read_handler.TryAgain -> TryAgain
+    read_handler.StoreDefect(detail:) -> StoreDefect(detail)
   }
 }
 
 fn to_entry(entry: domain.Entry) -> Entry {
-  Entry(sequence: entry.sequence, text: entry.text, turn: case entry.turn {
-    Some(turn) -> Some(to_turn(turn))
-    None -> None
-  })
-}
-
-fn to_turn(turn: domain.Turn) -> Turn {
-  Turn(turn.turn_id, state: to_state(turn.state))
+  let turn =
+    option.map(entry.turn, fn(t) { Turn(t.turn_id, to_state(t.state)) })
+  Entry(entry.sequence, entry.text, turn)
 }
 
 fn to_state(state: domain.State) -> State {

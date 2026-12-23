@@ -1,11 +1,8 @@
-//// Public entry of the history module. Other packages import only this file.
-////
-//// The history of a turn holds every message in full and never changes. The
-//// model works with a copy that is computed from it. The types are repeated in
-//// `history/domain`, because the slices cannot import this file.
+//// The history holds every message in full and never changes.
+//// The model works with a copy computed from it.
 
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None}
 import gleam/result
 import history/domain
 import history/planner
@@ -61,6 +58,10 @@ pub type Event {
 
 pub type Recorded {
   Recorded(sequence: Int, event: Event)
+}
+
+pub type Batch {
+  Batch(replay: String, events: List(Event))
 }
 
 pub type Receipt {
@@ -151,21 +152,30 @@ pub fn record_event(
   }
 }
 
-/// Adds the events in order inside the transaction of the caller, so they are
-/// stored together with what the caller checked there. After an error the
-/// caller must roll back: then none of them is stored. A repeat with the same
-/// key brings the same list and writes nothing.
+/// Like `record_batch` without replay input.
 pub fn record_events(
   tx: pog.Connection,
   turn_id turn_id: String,
   request_key request_key: String,
   events events: List(Event),
 ) -> Result(Nil, Refusal) {
+  record_batch(tx, turn_id:, request_key:, events:, replay: None)
+}
+
+/// The caller must roll back on error. A repeat must match the entire batch.
+pub fn record_batch(
+  tx: pog.Connection,
+  turn_id turn_id: String,
+  request_key request_key: String,
+  events events: List(Event),
+  replay replay: Option(String),
+) -> Result(Nil, Refusal) {
   record.handle_all(
     list.try_map(_, record_postgres.append(tx, _)),
     turn_id,
     request_key,
     list.map(events, to_domain_event),
+    replay,
   )
   |> result.replace(Nil)
   |> result.map_error(not_recorded)
@@ -185,16 +195,27 @@ pub fn read_history(
   store: HistoryStore,
   turn_id turn_id: String,
 ) -> Result(List(Recorded), Refusal) {
-  case read.handle(store, turn_id:) {
-    Ok(events) ->
-      Ok(
-        list.map(events, fn(recorded) {
-          Recorded(recorded.sequence, to_event(recorded.event))
-        }),
-      )
-    Error(read.Rejected(invalid)) -> Error(rejected(invalid))
-    Error(read.TryAgain) -> Error(TryAgain)
-    Error(read.Failed(detail:)) -> Error(Failed(detail))
+  let rows = read.handle(store, turn_id:) |> result.map_error(not_read)
+  use rows <- result.map(rows)
+  list.map(rows, fn(row) { Recorded(row.sequence, to_event(row.event)) })
+}
+
+pub fn read_batches(
+  db: pog.Connection,
+  turn_id turn_id: String,
+) -> Result(List(Batch), Refusal) {
+  let batches = read.batches(read_postgres.members(db, _), turn_id)
+  use batches <- result.map(result.map_error(batches, not_read))
+  list.map(batches, fn(batch) {
+    Batch(batch.replay, list.map(batch.events, to_event))
+  })
+}
+
+fn not_read(refusal: read.Refusal) -> Refusal {
+  case refusal {
+    read.Rejected(invalid) -> rejected(invalid)
+    read.TryAgain -> TryAgain
+    read.Failed(detail:) -> Failed(detail)
   }
 }
 
