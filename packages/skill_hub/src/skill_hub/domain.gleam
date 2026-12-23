@@ -1,0 +1,140 @@
+//// Words of the skill module. Pure: no database, clock, network or process.
+
+import gleam/int
+import gleam/list
+import gleam/option.{type Option}
+import gleam/string
+
+/// One text file of a skill. The path is relative to the skill.
+pub type File {
+  File(path: String, text: String)
+}
+
+/// What a person or a model reads to choose a skill. A card exists only for a
+/// text that passed the check.
+pub type Card {
+  Card(name: String, description: String)
+}
+
+/// The record of a skill and the scopes in which the person may act.
+pub type Key {
+  Key(scopes: List(String), scope: String, name: String)
+}
+
+/// A version as the registry stores it: all files in one text.
+pub type Stored {
+  Stored(version: Int, sha256: String, text: String)
+}
+
+pub type Step {
+  Submit
+  Publish
+  Reject
+}
+
+/// A step that was written now, or was already written.
+pub type Outcome {
+  Done
+  Repeated
+}
+
+pub type Finding {
+  Finding(file: String, problem: Problem)
+}
+
+/// Why a text is not a skill.
+pub type Problem {
+  /// The text was not written by this module.
+  NotASkill
+  TooManyFiles(limit: Int)
+  /// Only letters, digits, `.`, `-` and `_`; no hidden file, no dot in the name
+  /// of a directory, no way out of the skill.
+  BadPath
+  /// Two paths are equal, at least on a disk that ignores case.
+  PathTaken
+  /// Not on the list of text formats: a script, a picture, a program.
+  FormatNotAllowed
+  /// The first line asks an interpreter to run the file.
+  Script
+  EmptyFile
+  /// A person who reads the text does not see this character.
+  HiddenCharacter(code: Int)
+  /// There is no `SKILL.md` at the top.
+  NoInstructions
+  NoFrontMatter
+  FrontMatterTooLong(limit: Int)
+  /// Not YAML, or YAML with anchors, repeated keys or no keys.
+  FrontMatterUnreadable
+  FieldMissing(field: String)
+  /// Not a text, or longer than allowed.
+  FieldInvalid(field: String)
+  /// The field means nothing here. `allowed-tools` is one of them: a skill
+  /// gives no rights.
+  FieldUnknown(field: String)
+  /// The front matter names another skill.
+  OtherName(name: String)
+}
+
+pub type Refusal(refusal) {
+  CheckFailed(findings: List(Finding))
+  /// The text is not the one that the person saw.
+  TextChanged
+  /// A label shows a version that never passed the check: somebody published
+  /// it past this module.
+  NeverChecked
+  /// The answer of the store, passed on as it is.
+  Refused(refusal)
+}
+
+/// The problem as a code and the value that it is about.
+pub fn describe(problem: Problem) -> #(String, String) {
+  case problem {
+    NotASkill -> #("not_a_skill", "")
+    TooManyFiles(limit:) -> #("too_many_files", int.to_string(limit))
+    BadPath -> #("bad_path", "")
+    PathTaken -> #("path_taken", "")
+    FormatNotAllowed -> #("format_not_allowed", "")
+    Script -> #("script", "")
+    EmptyFile -> #("empty_file", "")
+    HiddenCharacter(code:) -> #("hidden_character", "U+" <> int.to_base16(code))
+    NoInstructions -> #("no_instructions", "")
+    NoFrontMatter -> #("no_front_matter", "")
+    FrontMatterTooLong(limit:) -> #(
+      "front_matter_too_long",
+      int.to_string(limit),
+    )
+    FrontMatterUnreadable -> #("front_matter_unreadable", "")
+    FieldMissing(field:) -> #("field_missing", field)
+    FieldInvalid(field:) -> #("field_invalid", field)
+    FieldUnknown(field:) -> #("field_unknown", field)
+    OtherName(name:) -> #("other_name", name)
+  }
+}
+
+/// The first character that a person does not see.
+pub fn hidden_character(text: String) -> Option(Int) {
+  string.to_utf_codepoints(text)
+  |> list.map(string.utf_codepoint_to_int)
+  |> list.find(is_hidden)
+  |> option.from_result
+}
+
+/// Characters that a model reads and a person does not see, and those that
+/// show a line in another order than it is stored. The two joiners U+200C and
+/// U+200D stay allowed: Persian, Hindi and many emoji need them.
+fn is_hidden(code: Int) -> Bool {
+  let within = fn(first: Int, last: Int) { code >= first && code <= last }
+  case code {
+    // Tab, line feed and carriage return.
+    0x09 | 0x0A | 0x0D -> False
+    0xAD | 0x180E | 0x200B | 0xFEFF -> True
+    _ ->
+      within(0x00, 0x1F)
+      || within(0x7F, 0x9F)
+      || within(0x200E, 0x200F)
+      || within(0x2028, 0x202E)
+      || within(0x2060, 0x206F)
+      || within(0xFFF9, 0xFFFB)
+      || within(0xE0000, 0xE0FFF)
+  }
+}

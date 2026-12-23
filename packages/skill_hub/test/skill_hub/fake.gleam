@@ -1,0 +1,56 @@
+//// A good skill and fake stores for handler tests. Every function that a test
+//// does not replace fails with a defect, so an unexpected call is visible in
+//// the result.
+
+import registry
+import skill_hub
+import skill_hub/bundle
+import skill_hub/domain
+import skill_hub/ports
+
+pub const instructions =
+  "---
+name: month-report
+description: Makes the report of a month from its tables.
+---
+# Steps
+
+Read `tables/rates.csv` first.
+"
+
+pub fn files() -> List(domain.File) {
+  [
+    domain.File("SKILL.md", instructions),
+    domain.File("tables/rates.csv", "currency,rate\neur,1\n"),
+  ]
+}
+
+pub fn stored(files: List(domain.File)) -> domain.Stored {
+  domain.Stored(version: 2, sha256: "abc", text: bundle.encode(files))
+}
+
+pub const card =
+  domain.Card(
+    name: "month-report",
+    description: "Makes the report of a month from its tables.",
+  )
+
+pub const key =
+  domain.Key(
+    scopes: ["team/finance"],
+    scope: "team/finance",
+    name: "month-report",
+  )
+
+pub const unused = registry.Failed(detail: "the store must not be called")
+
+pub fn unreachable() -> skill_hub.Store {
+  ports.Store(
+    save_draft: fn(_, _) { Error(unused) },
+    change_state: fn(_, _) { Error(unused) },
+    read_version: fn(_, _) { Error(unused) },
+    read_label: fn(_, _) { Error(unused) },
+    keep_card: fn(_, _) { Error(unused) },
+    find_card: fn(_) { Error(unused) },
+  )
+}

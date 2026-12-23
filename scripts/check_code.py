@@ -24,6 +24,8 @@ FOREIGN = {
 }
 IMPORT = re.compile(r"^[ \t]*import\s+([a-z0-9_/]+)", re.M)
 CRASH = re.compile(r"\blet\s+assert\b|\bassert\b|\bpanic\b|\btodo\b")
+# Debug output. The compiler lets it through.
+ECHO = re.compile(r"\becho\b")
 POG = re.compile(r"^[ \t]*import\s+pog\b(?!/)\s*(?:\.\s*\{([^}]*)\})?(\s*\bas\b)?", re.M)
 
 
@@ -138,6 +140,8 @@ class Checker:
         for match in CRASH.finditer(code):
             if not (entry and match.group() == "panic"):
                 self.report(path, line_of(match), f"no `{match.group()}` in src, return a Result")
+        for match in ECHO.finditer(code):
+            self.report(path, line_of(match), "no `echo` in src, it is debug output")
         if not generated:
             for match in re.finditer(r"\bpog\s*\.\s*query\b", code):
                 self.report(path, line_of(match), "write SQL in a .sql file and run squirrel")

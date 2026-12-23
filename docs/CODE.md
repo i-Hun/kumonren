@@ -20,6 +20,7 @@ packages/usage/      budgets, reservations and the charge journal
 packages/models/     one paid model request: reserve, send, save its answer, settle
 packages/approvals/  one yes of a person permits one action
 packages/registry/   versions and labels of skills, MCP servers and agent profiles
+packages/skill_hub/  the check that a skill passes before it is published
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
 deploy/helm/         the chart for Kubernetes
@@ -28,7 +29,7 @@ test/scenarios/      end-to-end scenarios in Compose
 scripts/             migrations and code checks
 ```
 
-Later modules get their own package when their first slice is written: `skill_hub`, `tasks`, `memory`. No empty packages in advance.
+Later modules get their own package when their first slice is written: `tasks`, `memory`. No empty packages in advance.
 
 ## A module
 
@@ -62,7 +63,7 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 |---|---|
 | Our code is Gleam, and only in `apps/` and `packages/` | Types do not protect code in another language |
 | `@external` and Elixir files only in `packages/ffi`, together up to 300 lines of Elixir | A bridge to a package is fine, logic behind it is not, and every hole in the types is in one place |
-| No `let assert`, `assert`, `panic`, `todo` in `src/` | Errors stay visible in types |
+| No `let assert`, `assert`, `panic`, `todo`, `echo` in `src/` | Errors stay visible in types |
 | SQL only in `.sql` files, `sql.gleam` only from squirrel | squirrel checks it against a real database and generates the types |
 | A table is named with its schema and used only by its owner | Modules stay separable |
 | No quoted names, dynamic SQL or `search_path` in SQL | The checker cannot see which table they use |
