@@ -54,3 +54,27 @@ where turn_id = $1;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// No use case changes the sandbox of a session. A test does, to show that a
+/// claimed turn does not follow it.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn rename_session(
+  db: pog.Connection,
+  arg_1: String,
+  sandbox_name: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- No use case changes the sandbox of a session. A test does, to show that a
+-- claimed turn does not follow it.
+update sessions.session set sandbox_name = $2 where session_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(sandbox_name))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

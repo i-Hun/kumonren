@@ -28,7 +28,7 @@ fn hub() {
     ])
   let assert Ok(config) = config.read(dict.get(settings, _))
   let ctx = context.build(support.database(), config, None)
-  support.drain(Context(..ctx, sandbox: None))
+  support.drain(ctx)
   Context(..ctx, claim_seconds: 900)
 }
 

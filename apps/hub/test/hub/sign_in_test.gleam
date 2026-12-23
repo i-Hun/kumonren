@@ -3,9 +3,11 @@
 
 import gleam/bit_array
 import gleam/crypto
+import gleam/dynamic/decode
 import gleam/erlang/process.{type Subject}
 import gleam/http.{Get, Post}
 import gleam/http/response
+import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
@@ -14,6 +16,7 @@ import gleam/uri
 import hub/context.{type Context, Context}
 import hub/router
 import hub/support
+import identity
 import people
 import wisp.{type Response}
 import wisp/simulate
@@ -261,16 +264,28 @@ fn ask(ctx: Context, session: String, html: String, id: String) -> Response {
   |> router.handle(ctx)
 }
 
-/// The one sandbox holds the files of the local user.
-pub fn a_person_of_a_company_cannot_ask_next_to_a_sandbox_test() {
-  let ctx = company(process.new_subject())
-  let sandbox = context.Sandbox(url: "http://launcher", name: "local", key: "k")
-  let ctx = Context(..ctx, sandbox: Some(sandbox))
-  let session = sign_in(ctx)
-  let html = simulate.read_body(get(ctx, "/", session))
-  assert !string.contains(html, "/ask")
-  assert string.contains(html, "one sandbox")
-  assert ask(ctx, session, html, "s-1").status == 403
+pub fn two_people_of_a_company_ask_next_to_a_sandbox_test() {
+  support.drain(company(process.new_subject()))
+  let claim_of_a_new_person = fn() {
+    // Each stand-in of a company confirms a person of its own.
+    let ctx = support.with_sandboxes(company(process.new_subject()))
+    let session = sign_in(ctx)
+    let html = simulate.read_body(get(ctx, "/", session))
+    assert ask(ctx, session, html, support.fresh("mine")).status == 303
+    let #(_, body) = support.claim_until(ctx, "let me in", 1)
+    let field = fn(name) {
+      let assert Ok(value) =
+        json.parse(body, decode.at(["sandbox", name], decode.string))
+      value
+    }
+    #(field("name"), field("key"))
+  }
+  let #(first, first_key) = claim_of_a_new_person()
+  let #(second, second_key) = claim_of_a_new_person()
+  assert first != "local" && second != "local" && first != second
+  assert first_key == identity.sandbox_key(secret: "test", name: first)
+  assert second_key == identity.sandbox_key(secret: "test", name: second)
+  assert first_key != second_key
 }
 
 pub fn each_kind_of_installation_has_its_own_way_in_test() {

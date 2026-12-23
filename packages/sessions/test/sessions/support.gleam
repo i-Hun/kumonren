@@ -2,11 +2,14 @@
 
 import audit
 import envoy
+import gleam/bit_array
+import gleam/crypto
 import gleam/dict
 import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/string
 import pog
 import sessions
 import storage
@@ -42,12 +45,23 @@ pub fn message(
   session_id: String,
   text: String,
 ) -> Int {
+  message_in(messages, session_id, "local", text)
+}
+
+/// A message of a person whose sandbox has this name.
+pub fn message_in(
+  messages: sessions.MessageStore,
+  session_id: String,
+  sandbox_name: String,
+  text: String,
+) -> Int {
   let assert Ok(sessions.Accepted(sequence:)) =
     sessions.accept_message(
       messages,
       session_id:,
       request_key: fresh("request"),
       text:,
+      sandbox_name:,
     )
   sequence
 }
@@ -75,7 +89,7 @@ pub fn claimed_turn(
   let sequence = message(messages, session_id, question)
   let turn_id = open_turn(turns, session_id, sequence)
   let assert Ok(sessions.Claimed(turn_id: claimed, ..)) =
-    sessions.claim_turn(turns, fresh("worker"), 60, None)
+    sessions.claim_turn(turns, fresh("worker"), 60, False)
   assert claimed == turn_id
   turn_id
 }
@@ -89,7 +103,7 @@ pub fn claimed_briefly(
   let sequence = message(messages, session_id, "the question")
   let turn_id = open_turn(turns, session_id, sequence)
   let assert Ok(sessions.Claimed(turn_id: claimed, claim_number: 1, ..)) =
-    sessions.claim_turn(turns, fresh("worker"), 1, None)
+    sessions.claim_turn(turns, fresh("worker"), 1, False)
   assert claimed == turn_id
   turn_id
 }
@@ -119,11 +133,23 @@ pub fn state(turns: sessions.TurnStore, session_id: String) -> sessions.State {
 /// waits. A test then starts from a known waiting queue. The long lease keeps
 /// them away from the test.
 pub fn drain(turns: sessions.TurnStore, attempt: Int) -> Nil {
+  drain_of(turns, True, attempt)
+  drain_of(turns, False, attempt)
+}
+
+fn drain_of(turns: sessions.TurnStore, sandboxed: Bool, attempt: Int) -> Nil {
   let key = fresh("drain") <> "-" <> int.to_string(attempt)
-  case sessions.claim_turn(turns, key, 3600, None) {
-    Ok(sessions.Claimed(..)) -> drain(turns, attempt + 1)
+  case sessions.claim_turn(turns, key, 3600, sandboxed) {
+    Ok(sessions.Claimed(..)) -> drain_of(turns, sandboxed, attempt + 1)
     _ -> Nil
   }
+}
+
+/// A new id of a sandbox operation.
+pub fn operation() -> String {
+  crypto.strong_random_bytes(16)
+  |> bit_array.base16_encode
+  |> string.lowercase
 }
 
 /// Runs every job at the same time and returns all results.

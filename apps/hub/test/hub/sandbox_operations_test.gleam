@@ -10,6 +10,7 @@ import hub/config
 import hub/context.{type Context, Context}
 import hub/support.{type Turn}
 import identity
+import people
 import sessions
 import wisp/simulate
 
@@ -23,13 +24,9 @@ fn personal(run: fn(Context, String) -> Nil) {
       launcher: Some(config.Launcher("http://launcher", launcher)),
     )
   let ctx = context.build(db, config, None)
-  support.drain(Context(..ctx, sandbox: None))
+  support.drain(ctx)
   let name = support.fresh("sandbox")
-  let key = identity.sandbox_key(launcher, name)
-  run(
-    Context(..ctx, sandbox: Some(context.Sandbox("http://launcher", name, key))),
-    name,
-  )
+  run(support.in_sandbox(ctx, name), name)
 }
 
 fn operation() {
@@ -92,7 +89,7 @@ pub fn only_the_launcher_can_admit_and_finish_a_proven_personal_operation_test()
     assert post(ctx, token, "admit", request).0 == 401
   })
   assert post(ctx, launcher, "admit", proof(turn, "other", "command", id)).0
-    == 403
+    == 409
   let wrong = support.Turn(..turn, id: support.fresh("other"))
   assert post(ctx, launcher, "admit", proof(wrong, name, "command", id)).0
     == 403
@@ -122,6 +119,12 @@ pub fn late_stop_carries_no_authority_across_personal_sessions_test() {
   assert support.call(ctx, old, old.token, "renew", "renew", [])
     == #(409, "{\"error\":\"turn_stopped\"}")
   let stop = proof(old, name, "stop", operation())
+  // A person who left can still have their running command stopped.
+  let gone = Context(..ctx, is_active: fn(_) { Ok(False) })
+  let halt = operation()
+  assert post(gone, launcher, "admit", proof(old, name, "stop", halt))
+    == #(204, "")
+  assert finish(gone, launcher, halt) == #(204, "")
   let assert #(200, _) =
     support.call(ctx, old, old.token, "stopped", "stopped", [])
   let next = support.claimed(ctx, support.fresh("new"))
@@ -160,4 +163,38 @@ pub fn a_misdirected_admission_never_finishes_an_operation_test() {
   assert post(ctx, launcher, "admit", request) == #(204, "")
   assert post(ctx, launcher, "finish", request).0 == 422
   assert finish(ctx, launcher, id) == #(204, "")
+}
+
+pub fn an_operation_in_the_sandbox_of_another_person_is_refused_test() {
+  use ctx, name <- personal
+  let other = support.fresh("other")
+  let mine = support.claimed(ctx, support.fresh("session"))
+  let theirs =
+    support.claimed(support.in_sandbox(ctx, other), support.fresh("session"))
+  let admit = fn(turn, name) {
+    post(ctx, launcher, "admit", proof(turn, name, "command", operation())).0
+  }
+  assert admit(mine, other) == 409
+  assert admit(theirs, name) == 409
+}
+
+pub fn a_person_who_left_gets_no_operation_admitted_test() {
+  use ctx, name <- personal
+  let turn = support.claimed(ctx, support.fresh("session"))
+  let id = operation()
+  let request = proof(turn, name, "command", id)
+  let gone = Context(..ctx, is_active: fn(_) { Ok(False) })
+  let silent =
+    Context(..ctx, is_active: fn(_) { Error(people.TryAgain("no answer")) })
+  assert post(gone, launcher, "admit", request).0 == 403
+  let look = operation()
+  assert post(gone, launcher, "admit", proof(turn, name, "state", look))
+    == #(204, "")
+  assert finish(gone, launcher, look) == #(204, "")
+  assert post(silent, launcher, "admit", request)
+    == #(503, "{\"error\":\"try_again\"}")
+  // Neither attempt left a row, or the same id could not be admitted now.
+  assert finish(ctx, launcher, id).0 == 409
+  assert post(ctx, launcher, "admit", request) == #(204, "")
+  assert finish(gone, launcher, id) == #(204, "")
 }

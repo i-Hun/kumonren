@@ -34,7 +34,13 @@ pub fn messages_are_numbered_and_replayed_test() {
   use store, _ <- with_store
   let id = fresh_session()
   let accept = fn(key, text) {
-    sessions.accept_message(store, session_id: id, request_key: key, text:)
+    sessions.accept_message(
+      store,
+      session_id: id,
+      request_key: key,
+      text:,
+      sandbox_name: "local",
+    )
   }
   assert accept("a", "one") == Ok(Accepted(1))
   assert accept("b", "two") == Ok(Accepted(2))
@@ -51,6 +57,7 @@ pub fn equal_requests_at_once_store_one_message_test() {
       session_id: id,
       request_key: "same",
       text: "one",
+      sandbox_name: "local",
     )
   }
   let results = at_once(list.repeat(job, 20))
@@ -71,6 +78,7 @@ pub fn different_requests_at_once_get_different_numbers_test() {
             session_id: id,
             request_key: int.to_string(number),
             text: "text",
+            sandbox_name: "local",
           )
         sequence
       }

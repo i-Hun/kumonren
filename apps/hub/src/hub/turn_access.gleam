@@ -91,7 +91,7 @@ fn require_person(
   case access.may_work(context, session_id) {
     Ok(Nil) -> next()
     Error(access.Unknown) -> reply.problem("try_again", 503)
-    Error(access.NotActive) | Error(access.NoOwnSandbox) ->
+    Error(access.NotActive) ->
       case sessions.stop_turn(context.turns, session_id:, turn_id:) {
         Ok(_) -> reply.refuse(sessions.TurnStopped)
         Error(refusal) -> reply.refuse(refusal)

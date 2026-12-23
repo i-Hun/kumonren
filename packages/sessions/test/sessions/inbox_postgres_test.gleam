@@ -17,16 +17,22 @@ fn send(db: pog.Connection, id: String, key: String, text: String) {
     }
   })
   let #(messages, turns) = sessions.in_transaction(tx)
-  use receipt <- result.try(sessions.accept_message(messages, id, key, text))
+  use receipt <- result.try(sessions.accept_message(
+    messages,
+    id,
+    key,
+    text,
+    "local",
+  ))
   sessions.open_turn(turns, support.fresh("turn"), id, receipt.sequence)
   |> result.replace(receipt)
 }
 
 fn take(turns, question) {
   let assert Ok(sessions.Claimed(turn_id:, question: asked, claim_number: 1, ..)) =
-    sessions.claim_turn(turns, support.fresh("worker"), 3600, None)
+    sessions.claim_turn(turns, support.fresh("worker"), 3600, False)
   assert asked == question
-  assert sessions.claim_turn(turns, support.fresh("worker"), 3600, None)
+  assert sessions.claim_turn(turns, support.fresh("worker"), 3600, False)
     == Ok(sessions.NothingToClaim)
   turn_id
 }
@@ -73,7 +79,7 @@ pub fn concurrent_submissions_and_completion_keep_the_inbox_in_sequence_test() {
     assert sessions.complete_turn(turns, turn, 1, "answer", "")
       == Ok(sessions.Completed)
   })
-  assert sessions.claim_turn(turns, support.fresh("worker"), 60, None)
+  assert sessions.claim_turn(turns, support.fresh("worker"), 60, False)
     == Ok(sessions.NothingToClaim)
 }
 
@@ -83,16 +89,16 @@ pub fn a_reclaim_keeps_the_slot_and_fences_the_old_engine_test() {
   let id = support.fresh("session")
   assert send(db, id, "a", "first") == Ok(sessions.Accepted(1))
   let assert Ok(sessions.Claimed(turn_id:, claim_number: 1, ..)) =
-    sessions.claim_turn(turns, support.fresh("old"), 1, None)
+    sessions.claim_turn(turns, support.fresh("old"), 1, False)
   assert send(db, id, "b", "next") == Ok(sessions.Accepted(2))
   support.wait_for_the_end_of_a_short_lease()
   let key = support.fresh("new")
-  let reclaimed = sessions.claim_turn(turns, key, 60, None)
-  assert reclaimed == Ok(sessions.Claimed(turn_id, id, "first", 2))
-  assert sessions.claim_turn(turns, key, 60, None) == reclaimed
+  let reclaimed = sessions.claim_turn(turns, key, 60, False)
+  assert reclaimed == Ok(sessions.Claimed(turn_id, id, "first", 2, ""))
+  assert sessions.claim_turn(turns, key, 60, False) == reclaimed
   assert sessions.complete_turn(turns, turn_id, 1, "late", "")
     == Error(sessions.ClaimLost)
-  assert sessions.claim_turn(turns, support.fresh("other"), 60, None)
+  assert sessions.claim_turn(turns, support.fresh("other"), 60, False)
     == Ok(sessions.NothingToClaim)
   assert sessions.complete_turn(turns, turn_id, 2, "answer", "")
     == Ok(sessions.SteeringPending)
@@ -121,7 +127,7 @@ pub fn queued_replay_failure_and_both_kinds_of_stop_test() {
   let b = take(turns, "b")
   assert sessions.stop_turn(turns, id, b) == Ok(sessions.StopAsked)
   assert send(db, id, "d", "d") == Ok(sessions.Accepted(4))
-  assert sessions.claim_turn(turns, support.fresh("worker"), 60, None)
+  assert sessions.claim_turn(turns, support.fresh("worker"), 60, False)
     == Ok(sessions.NothingToClaim)
   assert sessions.confirm_stop(turns, b, 1) == Ok(sessions.StopConfirmed)
   let assert Ok([_, _, c, d]) = sessions.read_session(turns, id)
@@ -140,7 +146,7 @@ pub fn the_silent_engine_closer_also_opens_the_next_turn_test() {
   let id = support.fresh("session")
   assert send(db, id, "a", "a") == Ok(sessions.Accepted(1))
   let assert Ok(sessions.Claimed(turn_id:, ..)) =
-    sessions.claim_turn(turns, support.fresh("worker"), 1, None)
+    sessions.claim_turn(turns, support.fresh("worker"), 1, False)
   assert sessions.stop_turn(turns, id, turn_id) == Ok(sessions.StopAsked)
   assert send(db, id, "b", "b") == Ok(sessions.Accepted(2))
   support.wait_for_the_end_of_a_short_lease()

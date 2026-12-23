@@ -9,12 +9,13 @@ import gleam/http
 import gleam/int
 import gleam/json
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, Some}
 import gleam/result
 import gleam/string
 import hub/config.{type Config}
 import hub/context.{type Context, Context}
 import hub/router
+import identity
 import mcp_hub
 import models
 import people
@@ -257,12 +258,54 @@ pub fn first_sessions(source: String) -> Int {
   value
 }
 
-/// Takes every turn that other tests left, so the next claim gets a new one.
+/// Ends every turn that other tests left waiting, so the next claim gets a new
+/// one and no sandbox is busy with an old one.
 pub fn drain(context: Context) -> Nil {
-  case claim(context, fresh("drain")) {
-    #(200, _) -> drain(context)
+  drain_of(context.turns, False)
+  drain_of(context.turns, True)
+}
+
+fn drain_of(turns: sessions.TurnStore, sandboxed: Bool) -> Nil {
+  case sessions.claim_turn(turns, fresh("drain"), 900, sandboxed) {
+    Ok(sessions.Claimed(turn_id:, claim_number:, ..)) -> {
+      let assert Ok(_) =
+        sessions.fail_turn(turns, turn_id:, claim_number:, code: "drained")
+      drain_of(turns, sandboxed)
+    }
     _ -> Nil
   }
+}
+
+pub const launcher_url = "http://launcher"
+
+/// The same hub with a launcher.
+pub fn with_sandboxes(context: Context) -> Context {
+  let key = identity.sandbox_key(secret: "test", name: _)
+  let name_of = fn(person_id) { person_id }
+  context.Context(
+    ..context,
+    sandbox: Some(context.Sandbox(url: launcher_url, name_of:, key:)),
+  )
+}
+
+/// A hub with a launcher whose new sessions of the local user work in the
+/// sandbox of this name, so that they do not wait for those of other tests.
+pub fn in_sandbox(context: Context, name: String) -> Context {
+  let accept = context.accept_message
+  let name_of = fn(person_id) {
+    case person_id == people.local_user.id {
+      True -> name
+      False -> person_id
+    }
+  }
+  let key = identity.sandbox_key(secret: "test", name: _)
+  context.Context(
+    ..context,
+    sandbox: Some(context.Sandbox(url: launcher_url, name_of:, key:)),
+    accept_message: fn(session_id, request_key, text, person_id) {
+      accept(session_id, request_key, text, name_of(person_id))
+    },
+  )
 }
 
 pub fn text_of(body: String, field: String) -> String {
