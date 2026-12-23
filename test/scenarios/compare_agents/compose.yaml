@@ -1,0 +1,23 @@
+# Laid over a rendered copy of deploy/compose/compose.yaml by stack.py: own
+# ports, no reports, and a way from the hub to its meter. Paths are relative to
+# deploy/compose.
+services:
+  hub:
+    environment:
+      KUMOREN_REPORT_A: !reset null
+      KUMOREN_REPORT_B: !reset null
+    networks: [compare]
+    ports: !override
+      - "127.0.0.1:4320:4000"
+  launcher:
+    ports: !override
+      - "127.0.0.1:4321:4100"
+  openshell:
+    volumes:
+      # The same target as in compose.yaml, so it takes the place of that file.
+      - ${COMPARE_GATEWAY:?run run.py}:/etc/openshell/gateway.toml:ro
+
+networks:
+  compare:
+    name: kumoren-compare
+    external: true
