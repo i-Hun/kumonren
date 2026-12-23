@@ -134,6 +134,9 @@ echo 'ok: the next turn in the same session read the file after Stop'
 launcher POST /stop
 wait_state stopped 30
 idle 6
+launcher PUT
+# A start keeps the sandbox for a while. The end of a command ends that.
+shell 'true' >/dev/null
 stub busy '' bash "{\"command\":\"sleep 15; echo done > busy-$id\"}"
 stub busy call-bash-
 ask idle busy
