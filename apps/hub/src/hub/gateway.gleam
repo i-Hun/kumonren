@@ -64,17 +64,27 @@ pub fn hides(text: String) -> Bool {
   |> list.any(fn(point) { unseen(string.utf_codepoint_to_int(point)) })
 }
 
+/// Controls, line separators and Unicode's Default_Ignorable_Code_Point, with
+/// the interlinear annotation marks. Emoji lose their variation selector and
+/// joiner too: the model can send them without.
 fn unseen(code: Int) -> Bool {
   case code {
     // Tab, line feed and carriage return are seen as space.
     9 | 10 | 13 -> False
-    0x061C | 0x200B | 0x200E | 0x200F | 0xFEFF -> True
+    0x00AD | 0x034F | 0x061C | 0x3164 | 0xFEFF | 0xFFA0 -> True
     _ ->
       code < 32
       || { code >= 0x7F && code <= 0x9F }
+      || { code >= 0x115F && code <= 0x1160 }
+      || { code >= 0x17B4 && code <= 0x17B5 }
+      || { code >= 0x180B && code <= 0x180F }
+      || { code >= 0x200B && code <= 0x200F }
       || { code >= 0x2028 && code <= 0x202E }
       || { code >= 0x2060 && code <= 0x206F }
-      || { code >= 0xE0000 && code <= 0xE007F }
-      || { code >= 0xE0100 && code <= 0xE01EF }
+      || { code >= 0xFE00 && code <= 0xFE0F }
+      || { code >= 0xFFF0 && code <= 0xFFFB }
+      || { code >= 0x1BCA0 && code <= 0x1BCA3 }
+      || { code >= 0x1D173 && code <= 0x1D17A }
+      || { code >= 0xE0000 && code <= 0xE0FFF }
   }
 }

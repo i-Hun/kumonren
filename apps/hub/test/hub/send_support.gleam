@@ -23,7 +23,7 @@ pub type Sent {
 
 /// The receiver keeps the body of each request and answers as `reply`.
 pub fn hub(reply: Result(String, Nil)) -> Sent {
-  let db = support.database()
+  let db = database()
   let sends = process.new_subject()
   let receiver = fn(body) {
     process.send(sends, body)
@@ -36,6 +36,20 @@ pub fn hub(reply: Result(String, Nil)) -> Sent {
       approval_seconds: 600,
     )
   Sent(sends:, context:, db:)
+}
+
+/// One connection, given back when the test ends: the server has few.
+fn database() -> pog.Connection {
+  let started = support.start_database()
+  let test_process = process.self()
+  process.spawn_unlinked(fn() {
+    let monitor = process.monitor(test_process)
+    process.new_selector()
+    |> process.select_specific_monitor(monitor, fn(_) { Nil })
+    |> process.selector_receive_forever
+    process.kill(started.pid)
+  })
+  started.data
 }
 
 pub fn received(sends: Subject(String)) -> List(String) {

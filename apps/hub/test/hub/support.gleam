@@ -87,7 +87,7 @@ fn nobody_owns() -> context.Conversations {
   )
 }
 
-fn start_database() {
+pub fn start_database() {
   let assert Ok(url) = envoy.get("DATABASE_URL")
   let assert Ok(pool) = storage.pool(process.new_name("test_pool"), url, 1)
   let assert Ok(started) = pog.start(pool)

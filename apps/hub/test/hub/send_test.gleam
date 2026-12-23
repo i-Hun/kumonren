@@ -302,13 +302,19 @@ pub fn a_text_that_the_person_cannot_see_as_sent_is_refused_test() {
   let hub = send_support.hub(Ok("delivered"))
   let context = hub.context
   let #(session, turn) = claimed(context)
-  list.each(["\u{202E}", "\u{E0041}", "\u{200B}"], fn(mark) {
-    let text = "{\"text\":\"pay " <> mark <> "100\"}"
-    assert string.contains(
-      content(send(context, turn, "c1", text)),
-      "invisible",
-    )
-  })
+  list.each(
+    [
+      "\u{202E}", "\u{E0041}", "\u{200B}", "\u{200D}", "\u{FE0F}", "\u{00AD}",
+      "\u{3164}", "\u{E0080}",
+    ],
+    fn(mark) {
+      let text = "{\"text\":\"pay " <> mark <> "100\"}"
+      assert string.contains(
+        content(send(context, turn, "c1", text)),
+        "invisible",
+      )
+    },
+  )
   assert cards(context, session) == []
   assert received(hub.sends) == []
 }
