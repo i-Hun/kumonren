@@ -51,14 +51,14 @@ pub fn a_refused_person_is_out_at_the_next_check_test() {
   assert resume(cookie) == Error(people.NotSignedIn)
   assert resume(cookie) == Error(people.NotSignedIn)
   // The other browser asks for itself, and until then its word holds.
-  assert people.is_active(store, person_id: person.id)
+  assert people.is_active(store, person_id: person.id) == Ok(True)
   let assert Ok(_) = resume(other.cookie)
   db.age(db, other.cookie, 1000.0, 0.0, 900.0)
   assert resume(other.cookie) == Error(people.NotSignedIn)
-  assert !people.is_active(store, person_id: person.id)
+  assert people.is_active(store, person_id: person.id) == Ok(False)
   // The provider lets them in again.
   let assert Ok(_) = db.sign_in(store, provider)
-  assert people.is_active(store, person_id: person.id)
+  assert people.is_active(store, person_id: person.id) == Ok(True)
 }
 
 pub fn a_silent_provider_keeps_the_session_for_later_test() {
@@ -106,15 +106,15 @@ pub fn a_disabled_person_is_out_at_once_test() {
   let assert Ok(_) = resume(cookie)
   assert people.disable(store, person_id: person.id) == Ok(Nil)
   assert resume(cookie) == Error(people.NotSignedIn)
-  assert !people.is_active(store, person_id: person.id)
+  assert people.is_active(store, person_id: person.id) == Ok(False)
   assert db.sign_in(store, provider) == Error(people.PersonDisabled)
   assert people.enable(store, person_id: person.id) == Ok(Nil)
   // It brings back neither the session nor the word of the provider.
   assert resume(cookie) == Error(people.NotSignedIn)
-  assert !people.is_active(store, person_id: person.id)
+  assert people.is_active(store, person_id: person.id) == Ok(False)
   let assert Ok(again) = db.sign_in(store, provider)
   assert again.person.id == person.id
-  assert people.is_active(store, person_id: person.id)
+  assert people.is_active(store, person_id: person.id) == Ok(True)
 }
 
 pub fn sign_in_and_disable_at_the_same_time_leave_no_session_test() {
@@ -151,18 +151,18 @@ pub fn the_word_of_the_provider_grows_old_test() {
   let assert Ok(signed_in) = db.sign_in(store, provider)
   let id = signed_in.person.id
   let assert Ok(_) = sql.age_word(db, id, 35_990.0)
-  assert people.is_active(store, person_id: id)
+  assert people.is_active(store, person_id: id) == Ok(True)
   let assert Ok(_) = sql.age_word(db, id, 36_000.0)
-  assert !people.is_active(store, person_id: id)
+  assert people.is_active(store, person_id: id) == Ok(False)
 }
 
 pub fn nobody_and_the_local_user_test() {
   use db <- db.with_db
   let store = people.postgres(db)
-  assert !people.is_active(store, person_id: "nobody")
+  assert people.is_active(store, person_id: "nobody") == Ok(False)
   assert people.disable(store, person_id: "nobody")
     == Error(people.UnknownPerson)
-  assert people.is_active(store, person_id: people.local_user.id)
+  assert people.is_active(store, person_id: people.local_user.id) == Ok(True)
   assert people.disable(store, person_id: people.local_user.id)
     == Error(people.LocalUser)
 }

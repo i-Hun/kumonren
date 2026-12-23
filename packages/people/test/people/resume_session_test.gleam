@@ -121,7 +121,7 @@ pub fn a_provider_without_a_new_token_keeps_the_old_one_test() {
   let stale = Session(..session(secret), unconfirmed: domain.confirm_limit)
   let #(outcome, _) =
     resume_with(secret, Some(stale), Ok(fake.confirmed(None)), fn(store) {
-      ports.Store(..store, confirm: fn(session, _) {
+      ports.Store(..store, confirm: fn(session: domain.Session, _) {
         let assert Some(sealed) = session.refresh_token
         assert secret.unseal(secret, sealed) == Ok("refresh-1")
         Ok(True)

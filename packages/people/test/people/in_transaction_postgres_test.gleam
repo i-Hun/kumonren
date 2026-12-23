@@ -16,9 +16,9 @@ pub fn a_rollback_of_the_caller_keeps_the_person_test() {
     pog.transaction(db, fn(tx) {
       let joined = people.in_transaction(tx)
       let assert Ok(Nil) = people.disable(joined, person_id: person.id)
-      assert !people.is_active(joined, person_id: person.id)
+      assert people.is_active(joined, person_id: person.id) == Ok(False)
       Error("changed my mind")
     })
-  assert people.is_active(store, person_id: person.id)
+  assert people.is_active(store, person_id: person.id) == Ok(True)
   let assert Ok(_) = people.resume_session(store, Some(provider), cookie:)
 }

@@ -279,11 +279,14 @@ pub fn sign_out(store: Store, cookie cookie: String) -> Result(Nil, Refusal) {
 }
 
 /// May work without a browser go on for this person: a turn, an approval, a tool
-/// call. An unknown or disabled person is a no, and so is a database without an
-/// answer. A person of a company needs the word of the provider from the last ten
-/// hours, and a refusal of the provider takes it away.
-pub fn is_active(store: Store, person_id person_id: String) -> Bool {
-  check_person.handle(store, person_id)
+/// call. An unknown or disabled person is a no. A person of a company needs the
+/// word of the provider from the last ten hours, and a refusal of the provider
+/// takes it away. An error is not a yes: ask again, and do nothing until then.
+pub fn is_active(
+  store: Store,
+  person_id person_id: String,
+) -> Result(Bool, Refusal) {
+  check_person.handle(store, person_id) |> result.map_error(store_refusal)
 }
 
 /// Shuts a person out: their sessions end now, and the provider cannot sign them
