@@ -12,6 +12,7 @@ import history
 import hub/answer
 import hub/context.{type Context}
 import hub/history_wire
+import hub/model_profile
 import hub/replay/input
 import hub/reply
 import hub/turn_access.{require_key, require_running, require_turn}
@@ -22,9 +23,6 @@ import sessions
 import storage
 import usage
 import wisp.{type Request, type Response}
-
-/// Shorten results over a quarter of the input so two and the task fit.
-const result_share = 4
 
 /// Room for what the engine writes around a part of a result.
 const part_room = 256
@@ -267,8 +265,7 @@ pub fn prepare(
   }
 }
 
-/// Both /context and the paid summary request use the same planner. Under
-/// a claim lock both stores must read through the transaction connection.
+/// Plans for /context and paid summaries; under a claim lock both stores use `tx`.
 pub fn plan(context: Context, turn_id: String, tools_bytes: Int) {
   use prior <- result.try(
     sessions.prior_exchanges(context.db, turn_id)
@@ -290,18 +287,22 @@ pub fn plan(context: Context, turn_id: String, tools_bytes: Int) {
       }
       #(sequence, question, text)
     })
+  use input_tokens <- model_profile.plan(
+    context.model_profile,
+    context.input_tokens - tools_bytes,
+  )
   history.prepare_context(
     context.history,
     turn_id:,
     summary: prior.summary,
     exchanges:,
-    input_tokens: context.input_tokens - tools_bytes,
+    input_tokens:,
     result_bytes: result_bytes(context),
   )
 }
 
 fn result_bytes(context: Context) -> Int {
-  context.input_tokens / result_share
+  model_profile.result_bytes(context.model_profile, context.input_tokens)
 }
 
 fn working_copy(prepared: history.Context) -> Response {

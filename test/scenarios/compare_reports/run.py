@@ -18,6 +18,7 @@ USAGES = [(100, 20), (200, 30)]  # input and output tokens of the two replies
 REPLY_DELAY_MS = 5000
 SETTINGS = {
     "KUMOREN_MODEL": MODEL,
+    "KUMOREN_MODEL_PROFILE": "guided",
     "KUMOREN_MODEL_URL": "http://provider:8080/v1",
     "KUMOREN_MODEL_TIMEOUT_SECONDS": "20",
     "KUMOREN_CLAIM_SECONDS": "30",

@@ -43,6 +43,7 @@ pub fn settings() -> List(#(String, String)) {
     #("KUMOREN_ENGINE_TOKEN", engine_token),
     #("KUMOREN_TURN_KEY", string.repeat("k", 32)),
     #("KUMOREN_MODEL", model),
+    #("KUMOREN_MODEL_PROFILE", "free"),
     #("KUMOREN_PRICE_VERSION", "test-1"),
     #("KUMOREN_INPUT_PRICE", "1000000"),
     #("KUMOREN_OUTPUT_PRICE", "2000000"),
