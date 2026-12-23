@@ -62,3 +62,36 @@ for update;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `waiting_on_us` query
+/// defined in `./test/sessions/lock_holder/sql/waiting_on_us.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type WaitingOnUsRow {
+  WaitingOnUsRow(pid: Int)
+}
+
+/// Synchronize with the claim blocked on our audit counter, not a timer.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn waiting_on_us(
+  db: pog.Connection,
+) -> Result(pog.Returned(WaitingOnUsRow), pog.QueryError) {
+  let decoder = {
+    use pid <- decode.field(0, decode.int)
+    decode.success(WaitingOnUsRow(pid:))
+  }
+
+  "-- Synchronize with the claim blocked on our audit counter, not a timer.
+select pid from pg_stat_get_activity(null)
+where pg_backend_pid() = any(pg_blocking_pids(pid))
+limit 1;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

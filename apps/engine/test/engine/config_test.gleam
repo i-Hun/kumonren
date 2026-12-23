@@ -1,5 +1,6 @@
 import engine/config
 import gleam/dict
+import gleam/list
 
 fn read(values: List(#(String, String))) {
   config.read(dict.get(dict.from_list(values), _))
@@ -8,6 +9,22 @@ fn read(values: List(#(String, String))) {
 const url = #("KUMOREN_HUB_URL", "http://hub:4000")
 
 const token = #("KUMOREN_ENGINE_TOKEN", "synthetic")
+
+pub fn invalid_worker_limits_prevent_startup_test() {
+  let name = "KUMOREN_ENGINE_CONCURRENCY"
+  use value <- list.each(["", "0", "-1", "9", "1.5", "many", " 2"])
+  assert read([url, token, #(name, value)]) == Error(config.Invalid(name))
+}
+
+pub fn bounded_workers_test() {
+  let name = "KUMOREN_ENGINE_CONCURRENCY"
+  let assert Ok(defaults) = read([url, token])
+  let assert Ok(one) = read([url, token, #(name, "1")])
+  let assert Ok(eight) = read([url, token, #(name, "8")])
+  assert defaults.concurrency == 2
+  assert one.concurrency == 1
+  assert eight.concurrency == 8
+}
 
 pub fn both_settings_are_needed_test() {
   let assert Ok(settings) = read([url, token])

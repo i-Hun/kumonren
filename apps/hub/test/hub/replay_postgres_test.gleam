@@ -67,9 +67,11 @@ pub fn paid_answers_and_production_journal_round_trip_test() {
         }
       }
     })
+  let base = support.hub(db, Some(provider))
+  support.drain(base)
   let ctx =
     Context(
-      ..support.hub(db, Some(provider)),
+      ..base,
       input_tokens: 3000,
       sandbox: Some(Sandbox("http://unused.invalid", "local", "unused")),
     )

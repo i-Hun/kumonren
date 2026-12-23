@@ -1,0 +1,107 @@
+//// This module contains the code to run the sql queries defined in
+//// `./src/sessions/sandbox_operation/sql`.
+//// > 🐿️ This module was generated automatically using v4.7.0 of
+//// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+////
+
+import gleam/dynamic/decode
+import pog
+
+/// A row you get from running the `admit` query
+/// defined in `./src/sessions/sandbox_operation/sql/admit.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type AdmitRow {
+  AdmitRow(operation_id: String)
+}
+
+/// A fresh statement after both locks: the lease may have expired while waiting.
+/// A new claim can inspect or interrupt older work, but cannot add to it.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn admit(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: String,
+  t_urn_id: String,
+  t_session_id: String,
+  t_claim_number: Int,
+  t_sandbox_name: String,
+) -> Result(pog.Returned(AdmitRow), pog.QueryError) {
+  let decoder = {
+    use operation_id <- decode.field(0, decode.string)
+    decode.success(AdmitRow(operation_id:))
+  }
+
+  "-- A fresh statement after both locks: the lease may have expired while waiting.
+-- A new claim can inspect or interrupt older work, but cannot add to it.
+insert into sessions.sandbox_operation
+  (operation_id, sandbox_name, turn_id, claim_number, action)
+select $1, t.sandbox_name, t.turn_id, t.claim_number, $2::text
+from sessions.turn t
+where t.turn_id = $3 and t.session_id = $4 and t.claim_number = $5
+  and t.sandbox_name = $6 and t.sandbox_name <> ''
+  and t.state = 'running' and t.lease_expires_at > clock_timestamp()
+  and (
+    $2 = 'state'
+    or ($2 = 'stop' and t.stop_requested_at is not null)
+    or ($2 in ('command', 'start') and t.stop_requested_at is null)
+  )
+  and not exists (
+    select 1 from sessions.sandbox_operation pending
+    where pending.sandbox_name = t.sandbox_name and pending.finished_at is null
+      and (pending.turn_id <> t.turn_id
+        or (pending.claim_number <> t.claim_number and $2 in ('command', 'start')))
+  )
+on conflict (operation_id) do nothing
+returning operation_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(t_urn_id))
+  |> pog.parameter(pog.text(t_session_id))
+  |> pog.parameter(pog.int(t_claim_number))
+  |> pog.parameter(pog.text(t_sandbox_name))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `finish` query
+/// defined in `./src/sessions/sandbox_operation/sql/finish.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FinishRow {
+  FinishRow(operation_id: String)
+}
+
+/// A late finish never looks up the current owner or clears any other operation.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn finish(
+  db: pog.Connection,
+  operation_id: String,
+) -> Result(pog.Returned(FinishRow), pog.QueryError) {
+  let decoder = {
+    use operation_id <- decode.field(0, decode.string)
+    decode.success(FinishRow(operation_id:))
+  }
+
+  "-- A late finish never looks up the current owner or clears any other operation.
+update sessions.sandbox_operation set finished_at = clock_timestamp()
+where operation_id = $1 and finished_at is null
+returning operation_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(operation_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

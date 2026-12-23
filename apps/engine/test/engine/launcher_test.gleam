@@ -151,7 +151,11 @@ pub fn every_operation_goes_over_http_test() {
     process.send(seen, #(
       read.method,
       read.path,
-      request.get_header(read, "authorization"),
+      #(
+        request.get_header(read, "authorization"),
+        request.get_header(read, "x-kumoren-turn-id"),
+        request.get_header(read, "x-kumoren-turn-token"),
+      ),
       body,
     ))
     let #(status, reply) = case read.path {
@@ -177,7 +181,8 @@ pub fn every_operation_goes_over_http_test() {
     |> mist.start
   let assert Ok(number) = process.receive(port, within: 5000)
   let url = "http://127.0.0.1:" <> int.to_string(number)
-  let launcher = launcher.http(hub_client.Sandbox(..sandbox, url:))
+  let launcher =
+    launcher.http(hub_client.Sandbox(..sandbox, url:), "t1", "signed-grant")
 
   assert launcher.start() == Ok(Nil)
   assert launcher.state() == Ok(launcher.Running)
@@ -185,7 +190,7 @@ pub fn every_operation_goes_over_http_test() {
   assert output.text == "é"
   assert launcher.stop() == Ok(Nil)
 
-  let key = Ok("Bearer sandbox-key")
+  let key = #(Ok("Bearer sandbox-key"), Ok("t1"), Ok("signed-grant"))
   assert received(seen)
     == [
       #(http.Put, "/v1/sandboxes/local", key, ""),

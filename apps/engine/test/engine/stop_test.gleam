@@ -154,11 +154,16 @@ pub fn work_that_ends_leaves_no_process_test() {
   let calls = process.new_subject()
   let send = hub(calls, fn(_) { for_a_minute() })
   let workers = process.new_subject()
-  assert renewal.during(send, claimed, fn(_) {
-      process.send(workers, process.self())
-      process.sleep(2500)
-      "done"
-    })
+  assert renewal.during(
+      send,
+      claimed,
+      fn(_) {
+        process.send(workers, process.self())
+        process.sleep(2500)
+        "done"
+      },
+      fn(_) { False },
+    )
     == renewal.Finished("done")
   let assert Ok(worker) = process.receive(workers, within: 0)
   let assert [renewing] = received(calls)
@@ -172,10 +177,15 @@ pub fn a_crash_of_the_work_ends_the_engine_test() {
   let send = hub(calls, fn(_) { stored })
   let engine =
     process.spawn_unlinked(fn() {
-      renewal.during(send, claimed, fn(_) {
-        process.sleep(2500)
-        panic as "a defect"
-      })
+      renewal.during(
+        send,
+        claimed,
+        fn(_) {
+          process.sleep(2500)
+          panic as "a defect"
+        },
+        fn(_) { False },
+      )
     })
   let monitor = process.monitor(engine)
   let down =

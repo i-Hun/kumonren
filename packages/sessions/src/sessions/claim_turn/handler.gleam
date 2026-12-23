@@ -1,11 +1,12 @@
 //// Slice: an engine claims the oldest turn that no engine holds.
 
+import gleam/option.{type Option}
 import gleam/result
 import sessions/domain
 import sessions/ports.{type StoreError, type TurnStore}
 
 pub type Command {
-  Command(claim_key: String, lease_seconds: Int)
+  Command(claim_key: String, lease_seconds: Int, sandbox: Option(String))
 }
 
 pub type Refusal {
@@ -20,10 +21,13 @@ pub fn handle(
   command: Command,
 ) -> Result(domain.Claimed, Refusal) {
   use request <- result.try(
-    domain.claim(command.claim_key, command.lease_seconds)
+    domain.claim(command.claim_key, command.lease_seconds, command.sandbox)
     |> result.map_error(Rejected),
   )
-  store.claim(request) |> result.map_error(store_refusal)
+  case store.claim(request) {
+    Error(ports.StoreRefused(domain.SandboxBusy)) -> Ok(domain.NothingToClaim)
+    result -> result.map_error(result, store_refusal)
+  }
 }
 
 fn store_refusal(error: StoreError) -> Refusal {

@@ -28,7 +28,13 @@ Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when the
 - **Launcher**. A small service: start, stop, remove, status, and one command. Only it talks to OpenShell, which owns the Docker socket, or creates pods in Kubernetes, and it starts only the approved image.
 - **Gateway** (*planned*). agentgateway is the single exit for models and MCP: it checks the hub token, limits and logs every call. Behind it LiteLLM holds provider keys. Money stays in the hub, which reserves before the call ([ADR-0042](adr/0042-models-through-agentgateway-and-litellm.md)).
 
-**Stop.** A person may stop a turn at any moment before it ends. The hub stores the wish, and from then on the turn can get no answer. The engine learns of it at its next request or renewal, which comes within five seconds, interrupts its model call, summary or tool and confirms. Without an engine the hub ends the turn at once; when the engine is silent, it does so after the claim expires. A model request that was already sent is paid at its true price. If a command may still run, the engine stops the sandbox and waits up to 30 seconds for it to stop before confirming. Files remain. This interrupts commands in other sessions of the same agent too. Those turns continue with an unknown outcome. If the engine dies, the command may run until its timeout (at most ten minutes for bash).
+**Stop.** A person may stop a turn at any moment before it ends. The hub stores the wish, and from then on the turn can get no answer. The engine learns of it at its next request or renewal, which comes within five seconds, interrupts its model call, summary or tool and confirms. Without an engine the hub ends the turn at once; when the engine is silent, it does so after the claim expires. A model request that was already sent is paid at its true price. If a command may still run, the engine stops the sandbox and waits up to 30 seconds for it to stop before confirming. Files remain. Other sessions sharing the sandbox wait for their turn. If the engine dies, the command may run until its timeout (at most ten minutes for bash).
+
+### Shutdown
+
+`KUMOREN_ENGINE_CONCURRENCY` sets workers per replica (Helm `engine.concurrency`). The default is 2; values outside 1–8 prevent startup. On SIGTERM the engine stops claiming, saves the current model step or tool batch and releases the lease. Another engine can resume immediately. All workers share 20 seconds. Unfinished work stays leased until expiry. The engine exits nonzero even after draining; Compose and Kubernetes allow 30 seconds.
+
+Run `gleam export erlang-shipment` in `apps/engine`, then `python3 test/scenarios/turn_workers/run.py` from the root for the [release scenarios](../test/scenarios/turn_workers/run.py), including peak RSS with one and two workers under 512 MiB.
 
 ## Trust borders
 
@@ -37,7 +43,8 @@ Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when the
 | Person | Hub | Signed in; every request is checked again on the server |
 | Engine | Hub | A short-lived token for one turn; the hub checks each action |
 | Model | Tools | A proposal, never a permission |
-| Engine | Launcher | The hub gives a key for one sandbox, never the launcher administrator token |
+| Engine | Launcher | A sandbox key and the signed turn token, never the administrator token |
+| Launcher | Hub | `LAUNCHER_TOKEN` to [admit and finish sandbox operations](adr/0041-launcher-and-volumes.md#turn-access-and-recovery) |
 | Sandbox | Anything | Nothing by default. Hosts on the list of the operator, through a proxy |
 | Tool result, page, file | Model | Data that may be hostile; it can never widen rights |
 

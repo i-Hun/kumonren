@@ -12,6 +12,7 @@ import engine/model
 import engine/personal
 import engine/renewal
 import engine/sandbox
+import gleam/bool
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{Some}
@@ -19,6 +20,8 @@ import gleam/result
 
 pub type End {
   Answered
+  /// The last step is durable. Relinquish the lease outside the renewal loop.
+  Handoff
   /// The turn failed and the hub knows it.
   Failed(code: String)
   /// The hub gave the turn to another engine, or will: nothing was stored.
@@ -29,6 +32,10 @@ pub type End {
   /// in time: the turn may still run there. The hub closes a stopped one itself
   /// when the lease ends.
   Unconfirmed
+}
+
+type Settings {
+  Settings(model_pause_ms: Int, finish_batches: Bool, draining: fn() -> Bool)
 }
 
 /// The hub holds the limit of a turn; this one only ends a loop without it.
@@ -45,14 +52,16 @@ pub fn run(
   turn: Turn,
   model_pause_ms: Int,
   finish_batches finish_batches: Bool,
+  draining draining: fn() -> Bool,
 ) -> End {
   run_with(
     send,
-    launcher.http,
+    launcher.http(_, turn.id, turn.token),
     turn,
     model_pause_ms:,
     stop_limit_ms:,
     finish_batches:,
+    draining:,
   )
 }
 
@@ -64,14 +73,16 @@ pub fn run_with(
   model_pause_ms model_pause_ms: Int,
   stop_limit_ms stop_limit_ms: Int,
   finish_batches finish_batches: Bool,
+  draining draining: fn() -> Bool,
 ) -> End {
+  let settings = Settings(model_pause_ms:, finish_batches:, draining:)
   let nothing_runs = fn() { Ok(Nil) }
   case turn.reports, turn.sandbox {
     [report_a, report_b], _ -> {
       use tool_send <- conduct(send, turn, nothing_runs)
       let task = agent_loop.task(report_a:, report_b:)
       let assignment = comparison.assignment(tool_send, turn, task)
-      work(send, turn, assignment, model_pause_ms, finish_batches)
+      work(send, turn, assignment, settings)
     }
     [], Some(sandbox) -> {
       let launcher = connect(sandbox)
@@ -86,8 +97,7 @@ pub fn run_with(
           send,
           turn,
           personal.assignment(tool_send, turn, launcher, door),
-          model_pause_ms,
-          finish_batches,
+          settings,
         )
       }
       commands.end(door)
@@ -95,7 +105,10 @@ pub fn run_with(
     }
     _, _ -> {
       use _ <- conduct(send, turn, nothing_runs)
-      give_up(send, turn, "no_reports")
+      case draining() {
+        True -> Handoff
+        False -> give_up(send, turn, "no_reports")
+      }
     }
   }
 }
@@ -108,15 +121,24 @@ fn conduct(
   silence: fn() -> Result(Nil, Nil),
   work: fn(Send) -> End,
 ) -> End {
-  case renewal.during(send, turn, work) {
-    // Outside the work, so that a renewal cannot interrupt the report.
-    renewal.Interrupted | renewal.Finished(Stopped) ->
+  let end = case renewal.during(send, turn, work, fn(end) { end == Handoff }) {
+    renewal.Interrupted -> Stopped
+    renewal.ClaimLost -> ClaimLost
+    renewal.Finished(Handoff) ->
+      case hub_client.release(send, turn) {
+        Ok(Nil) -> Handoff
+        Error(error) -> ended_without(error, fn() { Unconfirmed })
+      }
+    renewal.Finished(end) -> end
+  }
+  // Stop may also win the race with release.
+  case end {
+    Stopped ->
       case silence() {
         Ok(Nil) -> confirm(send, turn)
         Error(Nil) -> Unconfirmed
       }
-    renewal.ClaimLost -> ClaimLost
-    renewal.Finished(end) -> end
+    other -> other
   }
 }
 
@@ -133,9 +155,9 @@ fn work(
   send: Send,
   turn: Turn,
   assignment: Assignment,
-  model_pause_ms: Int,
-  finish_batches: Bool,
+  settings: Settings,
 ) -> End {
+  use <- bool.guard(settings.draining(), Handoff)
   // The hub plans the context and sets the output limit of its route, so the
   // estimate of the loop has nothing to say here.
   let config =
@@ -146,16 +168,7 @@ fn work(
       max_output_tokens: 0,
     )
   case opened(send, turn, assignment, config) {
-    Ok(entries) ->
-      continue(
-        send,
-        turn,
-        assignment,
-        config,
-        entries,
-        model_pause_ms,
-        finish_batches,
-      )
+    Ok(entries) -> continue(send, turn, assignment, config, entries, settings)
     Error(error) -> without_journal(send, turn, error)
   }
 }
@@ -185,8 +198,7 @@ fn continue(
   assignment: Assignment,
   config: agent_loop.TurnConfig,
   entries: List(TurnEntry),
-  model_pause_ms: Int,
-  finish_batches: Bool,
+  settings: Settings,
 ) -> End {
   // The loop calls record immediately after each completion or execution.
   // All three callbacks run in this process, even for parallel tool calls.
@@ -196,7 +208,14 @@ fn continue(
   let ports =
     agent_loop.turn_ports(
       complete: fn(request) {
-        let answer = model.complete(send, turn, request, model_pause_ms)
+        let answer =
+          model.complete(
+            send,
+            turn,
+            request,
+            settings.model_pause_ms,
+            settings.draining,
+          )
         use reply <- result.map(answer)
         let replay =
           journal.Completion(
@@ -221,23 +240,21 @@ fn continue(
       },
       // A stop needs no port: the hub refuses the next request of the loop,
       // and a renewal interrupts the loop with its running calls.
-      control: agent_loop.continue_turn,
+      control: fn() {
+        case settings.draining() {
+          True -> agent_loop.pause_turn()
+          False -> agent_loop.continue_turn()
+        }
+      },
       steering: fn() { journal.steering(send, turn) },
-      finish_batches:,
+      finish_batches: settings.finish_batches,
     )
   let result = agent_loop.run_turn(ports, config, entries)
   case result.end {
     agent_loop.TurnFinished(text) -> {
+      use <- bool.guard(settings.draining(), Handoff)
       use <- answer(send, turn, assignment, result.entries, text)
-      continue(
-        send,
-        turn,
-        assignment,
-        config,
-        result.entries,
-        model_pause_ms,
-        finish_batches,
-      )
+      continue(send, turn, assignment, config, result.entries, settings)
     }
     agent_loop.TurnBudgetExhausted(code) -> give_up(send, turn, code)
     agent_loop.TurnRequestLimitReached ->
@@ -246,6 +263,7 @@ fn continue(
     agent_loop.TurnOutputLimitReached ->
       give_up(send, turn, "output_limit_reached")
     agent_loop.TurnModelUnavailable -> give_up(send, turn, "model_unavailable")
+    agent_loop.TurnModelDenied(code) if code == model.draining -> Handoff
     agent_loop.TurnModelDenied(code) if code == model.hub_unavailable ->
       Unconfirmed
     // Before the model request or its summary. There is nothing to fail.
@@ -254,8 +272,8 @@ fn continue(
     agent_loop.TurnModelDenied("claim_lost") -> ClaimLost
     agent_loop.TurnModelDenied(code) -> give_up(send, turn, code)
     agent_loop.TurnJournalLost(error) -> without_journal(send, turn, error)
-    // The turn stays open in the hub. No port of ours asks for these ends yet.
-    agent_loop.TurnPaused | agent_loop.TurnWaitingForHuman -> Unconfirmed
+    agent_loop.TurnPaused -> Handoff
+    agent_loop.TurnWaitingForHuman -> Unconfirmed
   }
 }
 

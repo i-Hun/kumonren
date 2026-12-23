@@ -85,6 +85,8 @@ services:
       KUMOREN_HUB_URL: http://hub:4000
       KUMOREN_ENGINE_TOKEN: ${KUMOREN_ENGINE_TOKEN:?run up.sh}
       KUMOREN_ENGINE_STEER_POLICY: ${KUMOREN_ENGINE_STEER_POLICY-skip}
+      KUMOREN_ENGINE_CONCURRENCY: ${KUMOREN_ENGINE_CONCURRENCY-2}
+    stop_grace_period: 30s
     networks: [engine]
     read_only: true
     cap_drop: [ALL]
@@ -115,6 +117,7 @@ services:
       secrets: [HEXPM_READ_API_KEY]
     environment:
       LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run up.sh}
+      KUMOREN_HUB_URL: http://hub:4000
       OPENSHELL_HOST: openshell
       OPENSHELL_CERTIFICATES: /certificates
       SANDBOX_IMAGE: kumoren-sandbox

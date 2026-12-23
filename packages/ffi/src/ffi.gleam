@@ -1,11 +1,11 @@
 //// Bridges to packages without types. No logic of ours lives here.
 ////
-//// HTTP goes through `httpc`, gRPC through `grpcbox`: messages go in and out as
-//// bytes. Jobs go through `Oban`, see `ffi/queue.ex`.
+//// HTTP through `httpc`, gRPC through `grpcbox`, jobs through `Oban`.
 
 import ffi/address
 import ffi/grpc
 import ffi/http_messages
+import ffi/signal
 import gleam/dynamic.{type Dynamic}
 import gleam/erlang/atom.{type Atom}
 import gleam/erlang/charlist
@@ -15,11 +15,14 @@ import gleam/list
 import gleam/result
 import gleam/string
 
+pub const on_sigterm = signal.on_sigterm
+
+pub const halt = signal.halt
+
 /// Convert only lost sockets that pog 4.1 cannot represent as a QueryError.
 @external(erlang, "Elixir.Ffi.Pog", "connected")
 pub fn connected(work: fn(c) -> r, run: fn(fn(c) -> r) -> a) -> Result(a, Nil)
 
-/// A named connection. It connects at the first call and again after a loss.
 pub opaque type Channel {
   Channel(name: String)
 }
@@ -134,7 +137,6 @@ pub fn monotonic_ms() -> Int {
   monotonic_time(atom.create("millisecond"))
 }
 
-/// Status, headers with lower-case names and body.
 pub type HttpReply =
   #(Int, List(#(String, String)), BitArray)
 
@@ -374,11 +376,9 @@ fn start_oban(
   queues: List(Queue),
 ) -> Result(process.Pid, Dynamic)
 
-/// The version of its tables that this Oban needs.
 @external(erlang, "Elixir.Oban.Migrations.Postgres", "current_version")
 pub fn queue_schema_version() -> Int
 
-/// `{Url, Headers}` for GET, `{Url, Headers, ContentType, Body}` for the others.
 @external(erlang, "httpc", "request")
 fn httpc_request(
   method: Atom,

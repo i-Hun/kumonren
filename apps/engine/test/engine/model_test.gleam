@@ -68,7 +68,7 @@ fn ask(send: hub_client.Send) -> agent_loop.TurnEnd {
 }
 
 fn run(send: hub_client.Send) -> agent_loop.TurnResult {
-  run_with(model.complete(send, claimed, _, 0))
+  run_with(model.complete(send, claimed, _, 0, fn() { False }))
 }
 
 fn run_with(
@@ -186,7 +186,8 @@ pub fn a_cut_answer_ends_at_the_output_limit_test() {
   let finishes = process.new_subject()
   let _ =
     run_with(fn(request) {
-      let assert Ok(completion) = model.complete(send, claimed, request, 0)
+      let assert Ok(completion) =
+        model.complete(send, claimed, request, 0, fn() { False })
       process.send(finishes, completion.finish)
       Error(agent_loop.unavailable())
     })

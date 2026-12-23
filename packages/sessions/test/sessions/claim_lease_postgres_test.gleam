@@ -1,9 +1,11 @@
 //// The lease of a claim on a real PostgreSQL. A lease runs out here as it does
 //// in life: it lasts one second and the test waits.
 
+import audit
+import gleam/dict
 import gleam/erlang/process
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/result
 import pog
 import sessions
@@ -35,7 +37,7 @@ fn claim(
   key: String,
   lease_seconds: Int,
 ) -> Result(#(String, Int), Nil) {
-  case sessions.claim_turn(turns, claim_key: key, lease_seconds:) {
+  case sessions.claim_turn(turns, key, lease_seconds, None) {
     Ok(sessions.Claimed(turn_id:, claim_number:, ..)) ->
       Ok(#(turn_id, claim_number))
     Ok(sessions.NothingToClaim) -> Error(Nil)
@@ -187,6 +189,46 @@ pub fn renew_refusals_test() {
   assert renew(turns, turn_id, 1, minute) == Error(sessions.TurnFinished)
 }
 
+fn await_blocked_claim(tx: pog.Connection, attempts: Int) {
+  let assert Ok(waiting) = lock_holder.waiting_on_us(tx)
+  case waiting.rows {
+    [] if attempts > 0 -> {
+      process.sleep(10)
+      await_blocked_claim(tx, attempts - 1)
+    }
+    _ -> {
+      assert waiting.count == 1
+    }
+  }
+}
+
+pub fn a_retry_before_commit_recovers_the_original_lease_test() {
+  use turns, messages, db <- support.with_turns
+  let session = support.fresh("session")
+  let turn = waiting_turn(turns, messages, session)
+  let key = support.fresh("worker")
+  let request = fn() { sessions.claim_turn(turns, key, minute, None) }
+  let first = process.new_subject()
+  let during = {
+    use tx <- storage.transaction(db, fn(_) { Nil })
+    // Hold the audit counter: the first claim reserves the only turn, then
+    // waits to record turn.claimed. A proxy times out before it commits.
+    let assert Ok(Nil) = audit.record(tx, audit.Event(turn, "step", dict.new()))
+    process.spawn(fn() { process.send(first, request()) })
+    await_blocked_claim(tx, 200)
+    let retry = request()
+    assert sessions.claim_turn(turns, support.fresh("other"), minute, None)
+      == Ok(sessions.NothingToClaim)
+    Ok(retry)
+  }
+  let lease = Ok(sessions.Claimed(turn, session, "the question", 1))
+  assert process.receive(first, within: 2000) == Ok(lease)
+  assert during == Ok(Error(sessions.TryAgain))
+  assert request() == lease
+  assert support.kinds(support.events(db, turn))
+    == ["turn.opened", "step", "turn.claimed"]
+}
+
 pub fn a_live_turn_is_not_given_away_test() {
   use turns, messages, db <- support.with_turns
   let turn_id = waiting_turn(turns, messages, support.fresh("session"))
@@ -198,12 +240,26 @@ pub fn a_live_turn_is_not_given_away_test() {
   assert support.kinds(support.events(db, turn_id))
     == ["turn.opened", "turn.claimed"]
   wait_for_the_end_of_a_short_lease()
-  // The same key after the end is a new claim.
-  assert claim(turns, key, minute) == Ok(#(turn_id, 2))
+  assert sessions.claim_turn(turns, key, minute, None)
+    == Error(sessions.ClaimFinished)
+  assert claim(turns, support.fresh("new"), minute) == Ok(#(turn_id, 2))
   assert complete(turns, turn_id, 1) == Error(sessions.ClaimLost)
   assert support.kinds(support.events(db, turn_id))
     == ["turn.opened", "turn.claimed", "turn.claimed"]
   assert complete(turns, turn_id, 2) == Ok(sessions.Completed)
+}
+
+pub fn an_old_key_cannot_take_another_turn_after_takeover_test() {
+  use turns, messages, _ <- support.with_turns
+  let turn_id = waiting_turn(turns, messages, support.fresh("session"))
+  let old = support.fresh("old")
+  assert claim(turns, old, second) == Ok(#(turn_id, 1))
+  wait_for_the_end_of_a_short_lease()
+  assert claim(turns, support.fresh("new"), minute) == Ok(#(turn_id, 2))
+  let other = waiting_turn(turns, messages, support.fresh("session"))
+  assert sessions.claim_turn(turns, old, minute, None)
+    == Error(sessions.ClaimFinished)
+  assert claim(turns, support.fresh("fresh"), minute) == Ok(#(other, 1))
 }
 
 type Race {

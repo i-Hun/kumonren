@@ -14,9 +14,15 @@ import sessions
 import usage
 
 fn personal() -> Context {
+  let ctx = support.hub(support.database(), option.None)
+  support.drain(ctx)
   Context(
-    ..support.hub(support.database(), option.None),
-    sandbox: Some(context.Sandbox("http://launcher", "local", "test")),
+    ..ctx,
+    sandbox: Some(context.Sandbox(
+      "http://launcher",
+      support.fresh("sandbox"),
+      "test",
+    )),
   )
 }
 
@@ -170,6 +176,7 @@ pub fn a_journal_batch_or_edit_owns_its_key_before_a_summary_test() {
     assert summarize(ctx, turn, -1, "private result") == reused
     assert pay(ctx, turn) == reused
     assert support.count(sends) == 0
+    finish(ctx, turn, "checked")
   }
   check(False)
   check(True)

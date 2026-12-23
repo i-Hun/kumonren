@@ -75,12 +75,17 @@ pub fn locked_turn(
   }
 }
 
+/// Keep a personal sandbox reserved while the engine silences its commands.
+pub const silence_seconds = 30
+
 /// The turn row must be locked before this call.
 pub fn read_turn(
   tx: pog.Connection,
   turn_id: String,
 ) -> Result(decisions.TurnContent, StoreError) {
-  use row <- result.try(one(sql.read_turn(tx, turn_id), fn(row) { row }))
+  use row <- result.try(
+    one(sql.read_turn(tx, turn_id, silence_seconds), fn(row) { row }),
+  )
   decisions.content(
     turn_id: row.turn_id,
     session_id: row.session_id,
@@ -89,6 +94,7 @@ pub fn read_turn(
     claim_key: row.claim_key,
     claim_number: row.claim_number,
     lease_live: row.lease_live,
+    may_interrupt: row.may_interrupt,
     stop_requested: row.stop_requested,
     failure_code: row.failure_code,
     answer: row.answer,

@@ -2,15 +2,17 @@
 
 import envoy
 import gleam/int
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import gleam/uri
 import sandbox
 
 pub type Config {
   Config(
     /// Bearer token of the hub. The keys of single sandboxes come from it.
     token: String,
+    hub_url: String,
     driver: Driver,
     image: String,
     memory_mb: Int,
@@ -76,6 +78,8 @@ pub fn read(
     True -> Ok(token)
     False -> Error(Invalid("LAUNCHER_TOKEN"))
   })
+  use hub_url <- result.try(required("KUMOREN_HUB_URL"))
+  use _ <- result.try(check_hub_url(hub_url))
   let openshell = fn() {
     use host <- result.try(required("OPENSHELL_HOST"))
     use port <- result.try(number("OPENSHELL_PORT", 8080))
@@ -129,6 +133,7 @@ pub fn read(
   let bind = get("BIND") |> result.unwrap("127.0.0.1")
   Config(
     token:,
+    hub_url:,
     driver:,
     image:,
     memory_mb:,
@@ -137,6 +142,28 @@ pub fn read(
     bind:,
     port:,
   )
+}
+
+/// Both callback paths are appended to this URL, never to a query or fragment.
+fn check_hub_url(value: String) -> Result(Nil, ConfigError) {
+  let valid = case uri.parse(value) {
+    Ok(uri.Uri(
+      scheme: Some(scheme),
+      host: Some(host),
+      userinfo: None,
+      query: None,
+      fragment: None,
+      ..,
+    )) ->
+      { scheme == "http" || scheme == "https" }
+      && host != ""
+      && !string.ends_with(value, "/")
+    _ -> False
+  }
+  case valid {
+    True -> Ok(Nil)
+    False -> Error(Invalid("KUMOREN_HUB_URL"))
+  }
 }
 
 pub fn describe(error: ConfigError) -> String {

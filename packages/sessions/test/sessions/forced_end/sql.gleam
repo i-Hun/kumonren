@@ -7,6 +7,27 @@
 import gleam/dynamic/decode
 import pog
 
+/// Move the database deadline instead of sleeping through the silence window.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn expire_lease(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Move the database deadline instead of sleeping through the silence window.
+update sessions.turn set lease_expires_at = clock_timestamp()
+where turn_id = $1 and state = 'running' and claim_key is not null;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Ends a turn without the decisions, so only the table can refuse it.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of

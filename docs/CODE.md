@@ -4,14 +4,14 @@ One repository, one language, many small modules.
 
 ```
 apps/hub/            composition root: HTTP, configuration, supervision
-apps/engine/         runs one turn at a time against the hub
+apps/engine/         fixed turn workers, supervised independently
 apps/launcher/       starts sandboxes and runs commands in them
 packages/storage/    connection pool, transactions, typed database failures
 packages/jobs/       queue of background work, on Oban
 packages/sessions/   session inbox, turns, checked exchanges and session summaries
 packages/audit/      append-only events of a turn, without their text
-packages/history/    full messages of a turn, the working copy of the model, the text a reader watches
-packages/agent_loop/ the agent loop and its base tools: asks the model, runs calls, checks the answer
+packages/history/    turn messages, model working copy and streamed text
+packages/agent_loop/ model requests, base tools, calls and answer checks
 packages/identity/   the short-lived token of a turn
 packages/sandbox/    sandboxes through OpenShell or as Kubernetes pods
 packages/ffi/        bridges to packages without types
@@ -87,7 +87,7 @@ The one allowed `panic` is in the `main` of an application, when it cannot start
 ## Database
 
 - Every write that can be repeated has a request key and a unique constraint.
-- Lock parents before accessing children: session before turn, including claim, reclaim and Stop. Recheck the lease after waiting.
+- Lock session before turn, including claim, reclaim, release and Stop. Recheck the lease after waiting. Serialize claims per [sandbox](adr/0014-kumoren-engine.md#workers).
 - `sessions.message` is the sole inbox. Accept and schedule atomically. Bind `current` to the running turn; preserve `next` order. Replay by key and text, not target.
 - Poll without consuming under a live claim. Atomically journal and acknowledge the exact ordered prefix. Check for unread corrections under both locks before success. Stop and failure move only unread rows to `next`. Commit terminal event and next opening together.
 - One transaction is one decision. No model, tool or network call inside it.
@@ -123,7 +123,7 @@ has unknown outcome. Neither replay nor recovery should repeat such a call.
 A mismatch exits nonzero with the step, expected and actual, without printing
 private text. Step 0 covers loading and the opening. Missing or old inputs,
 unfinished or failed turns, retries without saved answers, checkpoints and
-held calls are not replayable.
+held calls are not replayable. Offline replay excludes synthesized unknown dispatch results.
 
 `gleam test` checks the [synthetic traces](../test/replay) without rewriting
 them. Only after an intentional behavior change, run `gleam run -m refresh_replay`

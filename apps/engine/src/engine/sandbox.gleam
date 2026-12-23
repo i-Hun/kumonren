@@ -52,13 +52,8 @@ fn send(
   }
 }
 
-/// After `Ok` no command of the turn runs, and none will. The sandbox stops only
-/// if one may still run, because other sessions of the agent work in it too.
-///
-/// The launcher can stop only the whole sandbox, so their commands are
-/// interrupted as well. Their turns go on: the model reads that the outcome is
-/// unknown, the next call starts the sandbox again, and the files are still
-/// there.
+/// After `Ok` no command of the turn runs, and none will. Only stop the whole
+/// sandbox if a command may still run. The hub serializes turns that share it.
 pub fn silence(
   launcher: Launcher,
   door: Commands,

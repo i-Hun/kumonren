@@ -116,20 +116,21 @@ pub fn open_parts(request: Open) -> #(String, String, Int) {
 }
 
 pub opaque type Claim {
-  Claim(claim_key: String, lease_seconds: Int)
+  Claim(claim_key: String, lease_seconds: Int, sandbox: Option(String))
 }
 
 pub fn claim(
   claim_key claim_key: String,
   lease_seconds lease_seconds: Int,
+  sandbox sandbox: Option(String),
 ) -> Result(Claim, Invalid) {
   use <- bool.guard(!is_id(claim_key), Error(InvalidClaimKey))
   use <- bool.guard(!is_lease(lease_seconds), Error(InvalidLease))
-  Ok(Claim(claim_key:, lease_seconds:))
+  Ok(Claim(claim_key:, lease_seconds:, sandbox:))
 }
 
-pub fn claim_parts(request: Claim) -> #(String, Int) {
-  #(request.claim_key, request.lease_seconds)
+pub fn claim_parts(request: Claim) -> #(String, Int, Option(String)) {
+  #(request.claim_key, request.lease_seconds, request.sandbox)
 }
 
 pub opaque type Renew {
@@ -335,6 +336,7 @@ pub type Refusal {
   UnknownMessage
   TurnIdReused
   ClaimFinished
+  SandboxBusy
   UnknownTurn
   UnknownSession
   NotClaimed

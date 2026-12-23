@@ -70,13 +70,22 @@ pub fn without_database(
   )
 }
 
-/// Every test starts its own pool and none of them is closed, so all of them
-/// together must stay under the 100 connections of PostgreSQL.
-pub fn database() -> pog.Connection {
+fn start_database() {
   let assert Ok(url) = envoy.get("DATABASE_URL")
   let assert Ok(pool) = storage.pool(process.new_name("test_pool"), url, 1)
   let assert Ok(started) = pog.start(pool)
-  started.data
+  started
+}
+
+pub fn database() -> pog.Connection {
+  start_database().data
+}
+
+/// Give the connection back when a test starts its own replicas.
+pub fn with_database(run: fn(pog.Connection) -> Nil) -> Nil {
+  let started = start_database()
+  run(started.data)
+  process.send_exit(started.pid)
 }
 
 pub fn hub(db: pog.Connection, provider: Option(models.Provider)) -> Context {

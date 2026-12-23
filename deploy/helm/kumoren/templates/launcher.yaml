@@ -71,6 +71,8 @@ spec:
           image: {{ .Values.images.launcher | quote }}
           {{- include "kumoren.container" . | nindent 10 }}
           env:
+            - name: KUMOREN_HUB_URL
+              value: http://{{ .Release.Name }}-hub:4000
             - name: LAUNCHER_TOKEN
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: LAUNCHER_TOKEN}

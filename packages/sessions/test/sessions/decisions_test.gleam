@@ -20,7 +20,10 @@ fn content(
 
 /// The turn is claimed for the second time.
 fn claimed(state: domain.State, live: Bool) -> Option(decisions.TurnContent) {
-  Some(content(state, Some(Current(key: "worker-2", number: 2, live:))))
+  Some(content(
+    state,
+    Some(Current(key: "worker-2", number: 2, live:, may_interrupt: True)),
+  ))
 }
 
 fn unclaimed(state: domain.State) -> Option(decisions.TurnContent) {
@@ -63,11 +66,11 @@ pub fn claim_decisions_test() {
   assert decisions.decide_claim(None, claimed(domain.Running, False))
     == write(3)
   assert decisions.decide_claim(None, None) == decisions.ClaimNothing
-  // The same key: a live claim is repeated, an expired one is a new claim.
+  // A retry only replays a live claim; it never starts a new lease.
   assert decisions.decide_claim(claimed(domain.Running, True), None)
     == decisions.ClaimReplay("t-1", "s-1", "why?", 2)
   assert decisions.decide_claim(claimed(domain.Running, False), None)
-    == write(3)
+    == decisions.ClaimRefuse(domain.ClaimFinished)
   // A turn that must not run waits for no engine.
   assert decisions.decide_claim(None, claimed(domain.Stopping, False))
     == decisions.ClaimNothing
@@ -173,6 +176,7 @@ pub fn impossible_claims_are_defects_test() {
       claim_key:,
       claim_number:,
       lease_live: False,
+      may_interrupt: False,
       stop_requested: False,
       failure_code: None,
       answer: None,
@@ -181,7 +185,7 @@ pub fn impossible_claims_are_defects_test() {
   }
   assert read(None, 0) == Ok(content(domain.Running, None))
   assert read(Some("k"), 1)
-    == Ok(content(domain.Running, Some(Current("k", 1, False))))
+    == Ok(content(domain.Running, Some(Current("k", 1, False, False))))
   let assert Error(_) = read(None, 1)
   let assert Error(_) = read(Some("k"), 0)
 }

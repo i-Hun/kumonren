@@ -52,9 +52,10 @@ egress:
     requests: {cpu: 50m, memory: 64Mi}
     limits: {memory: 256Mi}
 
-# Each copy runs one turn at a time.
 engine:
   replicas: 1
+  # Fixed turn workers per replica, from 1 to 8.
+  concurrency: 2
   steerPolicy: skip
   resources:
     requests: {cpu: 50m, memory: 128Mi}

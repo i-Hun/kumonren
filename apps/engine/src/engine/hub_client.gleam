@@ -58,7 +58,7 @@ pub type Sandbox {
 pub type Claim {
   Claimed(Turn)
   NothingToClaim
-  /// No reply or `try_again`: repeat with the same key, it gives the same turn.
+  /// The lease may have committed even if the grant never arrived.
   Unknown
   ClaimRefused(code: String)
 }
@@ -98,14 +98,17 @@ pub fn claim(send: Send, engine_token: String, key: String) -> Claim {
   let call =
     Call("/internal/v1/turns/claim", engine_token, key, "{}", timeout_ms:)
   case send(call) {
-    Error(Nil) | Ok(#(503, _)) -> Unknown
     Ok(#(204, _)) -> NothingToClaim
     Ok(#(200, body)) ->
       case json.parse(body, turn_decoder()) {
         Ok(turn) -> Claimed(turn)
-        Error(_) -> ClaimRefused("invalid_reply")
+        Error(_) -> Unknown
       }
-    Ok(#(status, body)) -> ClaimRefused(code_of(status, body))
+    // Only the hub's definite refusals retire a request. In particular,
+    // signing the token can fail after the claim transaction commits.
+    Ok(#(status, body)) if status == 401 || status == 409 || status == 422 ->
+      ClaimRefused(code_of(status, body))
+    Ok(_) | Error(Nil) -> Unknown
   }
 }
 
@@ -272,7 +275,11 @@ pub fn stopped(send: Send, turn: Turn) -> Result(Nil, PortError) {
   report(send, turn, "stopped", [])
 }
 
-/// The end of a turn.
+/// End this lease, not the turn. Its token fences late requests.
+pub fn release(send: Send, turn: Turn) -> Result(Nil, PortError) {
+  report(send, turn, "release", [])
+}
+
 fn report(
   send: Send,
   turn: Turn,

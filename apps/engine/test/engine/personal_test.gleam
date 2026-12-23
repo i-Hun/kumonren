@@ -139,6 +139,7 @@ pub fn two_reports_are_compared_without_a_sandbox_test() {
         model_pause_ms: 0,
         stop_limit_ms: 0,
         finish_batches: False,
+        draining: fn() { False },
       )
     assert received(connected) == []
     assert received(seen) == ["model-1", "fail"]
@@ -203,6 +204,7 @@ pub fn the_model_cannot_name_another_sandbox_test() {
       model_pause_ms: 0,
       stop_limit_ms: 0,
       finish_batches: False,
+      draining: fn() { False },
     )
   assert end == turn.Answered
   let sandbox = "http://launcher/v1/sandboxes/local"

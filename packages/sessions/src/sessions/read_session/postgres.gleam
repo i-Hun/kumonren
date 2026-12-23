@@ -23,7 +23,9 @@ pub fn turn(
   db: pog.Connection,
   turn_id: String,
 ) -> Result(domain.State, StoreError) {
-  use returned <- result.try(store.query(turn_sql.read_turn(db, turn_id)))
+  use returned <- result.try(
+    store.query(turn_sql.read_turn(db, turn_id, store.silence_seconds)),
+  )
   case returned.rows {
     [] -> Error(StoreRefused(domain.UnknownTurn))
     [row] ->

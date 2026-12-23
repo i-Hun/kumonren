@@ -16,6 +16,7 @@ spec:
         {{- include "kumoren.engine" . | nindent 8 }}
     spec:
       automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
       {{- include "kumoren.pod" . | nindent 6 }}
       containers:
         - name: engine
@@ -24,6 +25,8 @@ spec:
           env:
             - name: KUMOREN_HUB_URL
               value: http://{{ .Release.Name }}-hub:4000
+            - name: KUMOREN_ENGINE_CONCURRENCY
+              value: {{ .Values.engine.concurrency | quote }}
             - name: KUMOREN_ENGINE_STEER_POLICY
               value: {{ .Values.engine.steerPolicy | quote }}
             - name: KUMOREN_ENGINE_TOKEN
