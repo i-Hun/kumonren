@@ -8,9 +8,6 @@ on:
 permissions:
   contents: read
 
-# HEXPM_READ_API_KEY raises the limit of the Hex API. It may be absent, and a pull
-# request from a fork never has it. Give it only to a step that downloads packages.
-
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -66,9 +63,11 @@ jobs:
         id: packages
         with:
           project: ${{ matrix.project }}
+      # Do not pass HEXPM_READ_API_KEY here. The Hex API allows 100 requests a minute
+      # from an address, but 500 to a key from all runners together, and a run without
+      # a cache needs about 1100. A project needs up to 60, the three images 128, so
+      # only the jobs that build images take the key.
       - run: gleam deps download
-        env:
-          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
       # With these packages a later run trusts the lock file, so check it first.
       # Save them before a build, which adds its own output to them.
       - run: git diff --exit-code
@@ -157,10 +156,6 @@ jobs:
       - uses: ./.github/actions/restore-packages
         with:
           project: packages/jobs
-      - run: gleam deps download
-        working-directory: packages/jobs
-        env:
-          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
       - run: python3 test/scenarios/queue_nodes/run.py
 
   kind:
