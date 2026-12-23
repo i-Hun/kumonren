@@ -82,7 +82,7 @@ pub fn require_claim(
 
 /// A turn does not outlive the right of its person. It ends like one that they
 /// stopped, so the engine needs to know nothing about people.
-fn require_person(
+pub fn require_person(
   context: Context,
   grant: identity.Grant,
   next: fn() -> Response,
@@ -99,7 +99,8 @@ fn require_person(
   }
 }
 
-/// Whether a refused request may be sent again: not after Stop or a lost claim.
+/// Whether a refused request may be sent again: not after Stop, a lost claim or
+/// a right that is gone or unknown.
 /// A lease is never shortened, so one second only asks. More would let a hub
 /// that repeats keep the turn of a dead engine.
 pub fn still_holds(context: Context, grant: identity.Grant) -> Bool {
@@ -110,6 +111,7 @@ pub fn still_holds(context: Context, grant: identity.Grant) -> Bool {
     lease_seconds: 1,
   )
   == Ok(Nil)
+  && access.may_work(context, grant.session_id) == Ok(Nil)
 }
 
 pub fn require_key(request: Request, next: fn(String) -> Response) -> Response {

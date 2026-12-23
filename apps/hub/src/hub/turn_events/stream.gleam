@@ -5,6 +5,7 @@
 //// the parts that a page names.
 
 import audit
+import gleam/bool
 import gleam/dict.{type Dict}
 import gleam/erlang/process.{type Subject}
 import gleam/http/request.{type Request}
@@ -20,9 +21,11 @@ import gleam/string_tree
 import gleam/time/calendar
 import gleam/time/timestamp
 import history
+import hub/access
 import hub/context.{type Context}
 import hub/reply_text
 import mist
+import people.{type Person}
 import wisp
 
 /// How long a reader waits before it asks the journal for new events, and how
@@ -53,6 +56,7 @@ type Sending {
 pub fn open(
   request: Request(mist.Connection),
   context: Context,
+  reader: Person,
   turn_id: String,
   after: Int,
 ) -> Response(mist.ResponseData) {
@@ -63,42 +67,82 @@ pub fn open(
       process.send(subject, Tick)
       State(subject, after)
     },
-    loop_with(context, turn_id),
+    loop_with(context, reader, turn_id),
   )
 }
 
 fn loop_with(
   context: Context,
+  reader: Person,
   turn_id: String,
 ) -> fn(State, Message, mist.SSEConnection) -> actor.Next(State, Message) {
   fn(state: State, _message: Message, conn: mist.SSEConnection) {
-    case audit.events_after(context.journal, turn_id:, after: state.after) {
-      Ok(page) ->
-        case texts(context.history, turn_id, page.events) {
-          Ok(texts) -> send_page(state, conn, page, texts)
-          // Nothing of the page was sent, so the next try starts where this one
-          // did.
-          Error(history.TryAgain) ->
-            next_tick(state, state.after, poll_milliseconds)
-          Error(refusal) -> {
-            wisp.log_error("turn_events: " <> string.inspect(refusal))
-            actor.stop()
-          }
-        }
-      Error(audit.TryAgain) -> next_tick(state, state.after, poll_milliseconds)
-      Error(audit.UnknownTurn) -> {
-        wisp.log_error("turn_events: the turn is gone")
-        actor.stop()
-      }
-      Error(audit.UnknownSequence) -> {
-        wisp.log_error("turn_events: the journal lost the position")
-        actor.stop()
-      }
-      Error(audit.Failed(detail:)) -> {
-        wisp.log_error("audit: " <> detail)
-        actor.stop()
-      }
+    case next(context, reader, turn_id, state.after) {
+      Send(page:, texts:) -> send_page(state, conn, page, texts)
+      // Nothing of the page was sent, so the next try starts where this one
+      // did.
+      Retry -> next_tick(state, state.after, poll_milliseconds)
+      Stop -> actor.stop()
     }
+  }
+}
+
+/// What one tick of a stream does.
+pub type Next {
+  Send(page: audit.Page, texts: Texts)
+  /// Nobody knows now. Nothing goes out.
+  Retry
+  Stop
+}
+
+/// The page after a position, as far as this reader may have it. The right is
+/// asked after the reading, so nothing is sent on an older answer.
+pub fn next(
+  context: Context,
+  reader: Person,
+  turn_id: String,
+  after: Int,
+) -> Next {
+  case audit.events_after(context.journal, turn_id:, after:) {
+    Ok(page) ->
+      case texts(context.history, turn_id, page.events) {
+        Ok(texts) -> allowed(context, reader, turn_id, page, texts)
+        Error(history.TryAgain) -> Retry
+        Error(refusal) -> {
+          wisp.log_error("turn_events: " <> string.inspect(refusal))
+          Stop
+        }
+      }
+    Error(audit.TryAgain) -> Retry
+    Error(audit.UnknownTurn) -> {
+      wisp.log_error("turn_events: the turn is gone")
+      Stop
+    }
+    Error(audit.UnknownSequence) -> {
+      wisp.log_error("turn_events: the journal lost the position")
+      Stop
+    }
+    Error(audit.Failed(detail:)) -> {
+      wisp.log_error("audit: " <> detail)
+      Stop
+    }
+  }
+}
+
+/// A stream outlives the right that opened it. A page without events gives
+/// nothing away and needs no question.
+fn allowed(
+  context: Context,
+  reader: Person,
+  turn_id: String,
+  page: audit.Page,
+  texts: Texts,
+) -> Next {
+  use <- bool.guard(page.events == [], Send(page, texts))
+  case access.may_read_turn(context, reader, turn_id) {
+    Ok(True) -> Send(page, texts)
+    Ok(False) -> Stop
+    Error(Nil) -> Retry
   }
 }
 

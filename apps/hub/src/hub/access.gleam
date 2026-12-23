@@ -60,8 +60,8 @@ pub fn require_conversation(
   |> answer(next)
 }
 
-/// A plain answer, because the event stream has a response type of its own. An
-/// `Error` says that nobody knows now.
+/// Their own turn, and they have not left. A plain answer, because the event
+/// stream has a response type of its own. An `Error` says that nobody knows now.
 pub fn may_read_turn(
   context: Context,
   person: Person,
@@ -70,10 +70,15 @@ pub fn may_read_turn(
   case audit.events_after(context.journal, turn_id:, after: 0) {
     Ok(page) ->
       case session_of(page.events) {
-        Ok(session_id) ->
-          owner(context, session_id)
-          |> result.map(fn(owner) { owner == person.id })
-          |> result.map_error(log)
+        Ok(session_id) -> {
+          use owner <- result.try(
+            owner(context, session_id) |> result.map_error(log),
+          )
+          case owner == person.id {
+            True -> is_active(context, owner)
+            False -> Ok(False)
+          }
+        }
         // Every turn begins with the event that names its session.
         Error(Nil) -> Ok(False)
       }
@@ -111,15 +116,19 @@ pub fn may_work(context: Context, session_id: String) -> Result(Nil, Obstacle) {
       Unknown
     }),
   )
-  case context.is_active(owner) {
+  case is_active(context, owner) {
     Ok(True) -> Ok(Nil)
     Ok(False) -> Error(NotActive)
+    Error(Nil) -> Error(Unknown)
+  }
+}
+
+fn is_active(context: Context, person_id: String) -> Result(Bool, Nil) {
+  use refusal <- result.map_error(context.is_active(person_id))
+  case refusal {
     // A database that is away does not say that the person left.
-    Error(people.TryAgain(..)) -> Error(Unknown)
-    Error(refusal) -> {
-      wisp.log_error("people: " <> string.inspect(refusal))
-      Error(Unknown)
-    }
+    people.TryAgain(..) -> Nil
+    _ -> wisp.log_error("people: " <> string.inspect(refusal))
   }
 }
 
