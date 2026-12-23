@@ -6,7 +6,7 @@ import gleam/dynamic/decode.{type Decoder}
 pub type ModelProfile {
   /// Strong models: a short prompt and few tools.
   Free
-  /// Weaker or local models: working rules and more tools.
+  /// Weaker or local models: more tools and earlier summaries.
   Guided
 }
 
