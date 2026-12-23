@@ -21,7 +21,7 @@ import usage
 const approved = #(200, "{\"state\":\"approved\",\"replayed\":false}")
 
 pub fn one_yes_gives_exactly_one_send_test() {
-  let hub = send_support.hub(Ok("delivered"))
+  use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
   let #(session, turn) = claimed(context)
   assert send(context, turn, "c1", arguments) == waiting
@@ -47,7 +47,7 @@ fn cards_after_wait(context, session, turn) {
 }
 
 pub fn asking_again_keeps_the_card_and_its_deadline_test() {
-  let hub = send_support.hub(Ok("delivered"))
+  use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
   let #(session, turn, first) = asked(context)
   assert wait(context, turn) == #(409, "{\"error\":\"claim_lost\"}")
@@ -62,7 +62,7 @@ pub fn asking_again_keeps_the_card_and_its_deadline_test() {
 }
 
 pub fn an_engine_that_died_before_the_wait_asks_the_same_question_test() {
-  let hub = send_support.hub(Ok("delivered"))
+  use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
   let #(session, turn) = claimed(context)
   assert send(context, turn, "c1", arguments) == waiting
@@ -75,7 +75,7 @@ pub fn an_engine_that_died_before_the_wait_asks_the_same_question_test() {
 }
 
 pub fn a_no_sends_nothing_and_other_arguments_get_a_new_card_test() {
-  let hub = send_support.hub(Ok("delivered"))
+  use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
   let #(session, turn, first) = asked(context)
   assert answer(context, session, turn.id, first, "deny")
@@ -98,7 +98,7 @@ pub fn a_no_sends_nothing_and_other_arguments_get_a_new_card_test() {
 }
 
 pub fn no_answer_until_the_deadline_sends_nothing_test() {
-  let hub = send_support.hub(Ok("delivered"))
+  use hub <- send_support.hub(Ok("delivered"))
   let context = Context(..hub.context, approval_seconds: 1)
   let #(session, turn, card) = asked(context)
   process.sleep(1200)
@@ -113,7 +113,7 @@ pub fn no_answer_until_the_deadline_sends_nothing_test() {
 }
 
 pub fn a_stale_digest_or_an_unknown_card_is_refused_test() {
-  let hub = send_support.hub(Ok("delivered"))
+  use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
   let #(session, turn, card) = asked(context)
   let stale = send_support.Card(..card, digest: "sha256:00")
@@ -129,7 +129,7 @@ pub fn a_stale_digest_or_an_unknown_card_is_refused_test() {
 }
 
 pub fn a_right_that_is_gone_after_the_yes_sends_nothing_test() {
-  let hub = send_support.hub(Ok("delivered"))
+  use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
   let #(session, turn, card) = asked(context)
   assert answer(context, session, turn.id, card, "approve") == approved
@@ -140,7 +140,7 @@ pub fn a_right_that_is_gone_after_the_yes_sends_nothing_test() {
 }
 
 pub fn an_empty_budget_after_the_yes_sends_nothing_test() {
-  let hub = send_support.hub(Ok("delivered"))
+  use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
   let #(session, turn, card) = asked(context)
   assert answer(context, session, turn.id, card, "approve") == approved
@@ -162,7 +162,7 @@ pub fn an_empty_budget_after_the_yes_sends_nothing_test() {
 }
 
 pub fn a_hub_that_died_after_the_record_sends_nothing_test() {
-  let hub = send_support.hub(Ok("delivered"))
+  use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
   let #(session, turn, card) = asked(context)
   assert answer(context, session, turn.id, card, "approve") == approved
@@ -179,7 +179,7 @@ pub fn a_hub_that_died_after_the_record_sends_nothing_test() {
 }
 
 pub fn a_lost_reply_is_unknown_and_the_next_card_says_so_test() {
-  let hub = send_support.hub(Error(Nil))
+  use hub <- send_support.hub(Error(Nil))
   let context = hub.context
   let #(session, turn, card) = asked(context)
   assert answer(context, session, turn.id, card, "approve") == approved
@@ -194,7 +194,7 @@ pub fn a_lost_reply_is_unknown_and_the_next_card_says_so_test() {
 }
 
 pub fn twenty_same_calls_at_once_send_once_test() {
-  let hub = send_support.hub(Ok("delivered"))
+  use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
   let #(session, turn, card) = asked(context)
   assert answer(context, session, turn.id, card, "approve") == approved
@@ -212,7 +212,7 @@ pub fn twenty_same_calls_at_once_send_once_test() {
 }
 
 pub fn stop_ends_a_waiting_turn_and_refuses_the_answer_test() {
-  let hub = send_support.hub(Ok("delivered"))
+  use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
   let #(session, turn, card) = asked(context)
   let path = "/api/v1/sessions/" <> session <> "/turns/" <> turn.id <> "/stop"
@@ -227,7 +227,7 @@ pub fn stop_ends_a_waiting_turn_and_refuses_the_answer_test() {
 }
 
 pub fn a_message_to_a_waiting_turn_is_the_next_one_test() {
-  let hub = send_support.hub(Ok("delivered"))
+  use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
   let #(session, _, _) = asked(context)
   let path = "/api/v1/sessions/" <> session <> "/messages"
@@ -240,10 +240,11 @@ pub fn a_message_to_a_waiting_turn_is_the_next_one_test() {
     )
   let assert Ok([_, sessions.Entry(turn: None, correction_read: None, ..)]) =
     sessions.read_session(context.turns, session_id: session)
+  Nil
 }
 
 pub fn the_tool_is_granted_only_with_a_receiver_test() {
-  let hub = send_support.hub(Ok("delivered"))
+  use hub <- send_support.hub(Ok("delivered"))
   let #(_, body) = support.open_and_claim(hub.context, support.fresh("send"))
   assert string.contains(body, "\"tools\":[\"atlas.read\",\"send\"]")
   let without = Context(..hub.context, send: None)
@@ -255,7 +256,7 @@ pub fn the_tool_is_granted_only_with_a_receiver_test() {
 }
 
 pub fn the_page_shows_the_card_and_its_form_decides_test() {
-  let hub = send_support.hub(Ok("delivered"))
+  use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
   let #(session, turn, card) = asked(context)
   let page = send_support.page(context, session)
@@ -270,7 +271,7 @@ pub fn the_page_shows_the_card_and_its_form_decides_test() {
 /// The journal of a held call, as the engines write it: the next one marks the
 /// start again, and nobody marks a started call twice.
 pub fn a_call_held_after_its_start_mark_starts_again_test() {
-  let hub = send_support.hub(Ok("delivered"))
+  use hub <- send_support.hub(Ok("delivered"))
   let #(_, turn) = claimed(hub.context)
   let record = fn(key, event) {
     support.call(hub.context, turn, turn.token, "events", key, [
@@ -299,7 +300,7 @@ pub fn a_call_held_after_its_start_mark_starts_again_test() {
 }
 
 pub fn a_text_that_the_person_cannot_see_as_sent_is_refused_test() {
-  let hub = send_support.hub(Ok("delivered"))
+  use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
   let #(session, turn) = claimed(context)
   list.each(
@@ -320,7 +321,7 @@ pub fn a_text_that_the_person_cannot_see_as_sent_is_refused_test() {
 }
 
 pub fn a_call_id_too_long_for_a_key_is_refused_test() {
-  let hub = send_support.hub(Ok("delivered"))
+  use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
   let #(_, turn) = claimed(context)
   let reply = send(context, turn, string.repeat("x", 300), arguments)
@@ -328,7 +329,7 @@ pub fn a_call_id_too_long_for_a_key_is_refused_test() {
 }
 
 pub fn a_person_over_their_limit_after_the_yes_sends_nothing_test() {
-  let hub = send_support.hub(Ok("delivered"))
+  use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
   let #(session, turn, card) = asked(context)
   assert answer(context, session, turn.id, card, "approve") == approved
