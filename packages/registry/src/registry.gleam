@@ -1,0 +1,351 @@
+//// Public entry of the registry. Other packages import only this file.
+////
+//// One place for skills, MCP servers and agent profiles: a published version
+//// never changes, a label says which version is in use, and a rollback moves
+//// the label back.
+////
+//// `scopes` are the scopes in which the person may take this step: the caller
+//// takes them from the rights of the person, this module knows no users. A
+//// record of any other scope gives `NotFound`, exactly like a record that does
+//// not exist.
+////
+//// The types are repeated in `registry/domain`, because the slices need them
+//// and cannot import this file.
+
+import gleam/list
+import gleam/option.{type Option}
+import gleam/time/timestamp.{type Timestamp}
+import pog
+import registry/change_state/handler as change_state_handler
+import registry/change_state/postgres as change_state_postgres
+import registry/domain
+import registry/move_label/handler as move_label_handler
+import registry/move_label/postgres as move_label_postgres
+import registry/ports
+import registry/read_history/handler as read_history_handler
+import registry/read_history/postgres as read_history_postgres
+import registry/read_version/handler as read_version_handler
+import registry/read_version/postgres as read_version_postgres
+import registry/save_draft/handler as save_draft_handler
+import registry/save_draft/postgres as save_draft_postgres
+
+pub type Kind {
+  Skill
+  McpServer
+  AgentProfile
+}
+
+/// The key of a record. `scope` is its owner.
+pub type Record {
+  Record(scope: String, kind: Kind, name: String)
+}
+
+pub type State {
+  Draft
+  InReview
+  Published
+  Rejected
+}
+
+pub type Step {
+  Submit
+  Publish
+  Reject
+}
+
+pub type Version {
+  Version(
+    number: Int,
+    state: State,
+    sha256: String,
+    /// Who saved the text.
+    author: String,
+    /// Who made the last step.
+    changed_by: String,
+    changed_at: Timestamp,
+  )
+}
+
+pub type Move {
+  Move(
+    label: String,
+    number: Int,
+    version: Int,
+    moved_by: String,
+    moved_at: Timestamp,
+  )
+}
+
+/// Versions by number, and moves by label and number. A label points where its
+/// last move says.
+pub type History {
+  History(versions: List(Version), moves: List(Move))
+}
+
+pub type Selector {
+  /// A version in any state.
+  Numbered(Int)
+  /// The version under a label, always a published one.
+  Labelled(String)
+}
+
+/// A step that was written now, or was already written.
+pub type Outcome {
+  Done
+  Repeated
+}
+
+pub type Refusal {
+  /// A value refused before it reached a table. The field is named.
+  Invalid(field: String)
+  /// There is no such record, version or label, or it is not in `scopes`.
+  NotFound
+  /// The record has a draft already.
+  DraftExists(version: Int)
+  /// Another version is in review.
+  ReviewBusy(version: Int)
+  /// The next version of this record has another number.
+  VersionNotNext(next: Int)
+  /// The version is in a state that does not allow the step.
+  WrongState(state: State)
+  /// The text is not the one that the caller saw.
+  TextChanged
+  /// Somebody moved the label after the caller saw it.
+  LabelMoved
+  TryAgain
+  Failed(detail: String)
+}
+
+pub type Store =
+  ports.Store
+
+pub fn postgres(db: pog.Connection) -> Store {
+  ports.Store(
+    save_draft: fn(target, draft) {
+      save_draft_postgres.save(db, target, draft)
+    },
+    change_state: fn(target, change) {
+      change_state_postgres.change(db, target, change)
+    },
+    move_label: fn(target, move) { move_label_postgres.move(db, target, move) },
+    read_version: fn(target, selector) {
+      read_version_postgres.read(db, target, selector)
+    },
+    read_history: fn(target) { read_history_postgres.read(db, target) },
+  )
+}
+
+/// Starts the next version, the first one creates the record; or changes the
+/// draft. A record has one draft at a time.
+///
+/// `version` is the last number plus one for a new version, so a repeat starts
+/// nothing twice. `seen` is `None` for a new version and the digest of the
+/// draft that the person changed otherwise.
+pub fn save_draft(
+  store: Store,
+  scopes scopes: List(String),
+  record record: Record,
+  version version: Int,
+  body body: String,
+  seen seen: Option(String),
+  person person: String,
+) -> Result(Outcome, Refusal) {
+  save_draft_handler.handle(
+    store,
+    save_draft_handler.Command(
+      scopes:,
+      scope: record.scope,
+      kind: to_kind(record.kind),
+      name: record.name,
+      version:,
+      body:,
+      seen:,
+      person:,
+    ),
+  )
+  |> answer(outcome)
+}
+
+/// Sends a draft to review, publishes it or rejects it. One version is in
+/// review at a time; published and rejected are final. `sha256` names the text
+/// that the person or the check saw, so nothing else can be published.
+///
+/// Whether this person may publish, also their own text, is a right (issue
+/// #56) and is not checked here.
+pub fn change_state(
+  store: Store,
+  scopes scopes: List(String),
+  record record: Record,
+  version version: Int,
+  sha256 sha256: String,
+  step step: Step,
+  person person: String,
+) -> Result(Outcome, Refusal) {
+  change_state_handler.handle(
+    store,
+    change_state_handler.Command(
+      scopes:,
+      scope: record.scope,
+      kind: to_kind(record.kind),
+      name: record.name,
+      version:,
+      sha256:,
+      step: to_step(step),
+      person:,
+    ),
+  )
+  |> answer(outcome)
+}
+
+/// Points a label at a published version. `seen` is the number of the last
+/// move that the person saw in the history, 0 for a new label: of two people
+/// who saw the same place, the second gets `LabelMoved` and looks again.
+pub fn move_label(
+  store: Store,
+  scopes scopes: List(String),
+  record record: Record,
+  label label: String,
+  version version: Int,
+  seen seen: Int,
+  person person: String,
+) -> Result(Outcome, Refusal) {
+  move_label_handler.handle(
+    store,
+    move_label_handler.Command(
+      scopes:,
+      scope: record.scope,
+      kind: to_kind(record.kind),
+      name: record.name,
+      label:,
+      version:,
+      seen:,
+      person:,
+    ),
+  )
+  |> answer(outcome)
+}
+
+/// One version with its text. Whoever puts a version to use takes it by a
+/// label: a number also gives drafts and rejected versions.
+pub fn read_version(
+  store: Store,
+  scopes scopes: List(String),
+  record record: Record,
+  selector selector: Selector,
+) -> Result(#(Version, String), Refusal) {
+  read_version_handler.handle(
+    store,
+    read_version_handler.Command(
+      scopes:,
+      scope: record.scope,
+      kind: to_kind(record.kind),
+      name: record.name,
+      selector: case selector {
+        Numbered(number) -> domain.Numbered(number)
+        Labelled(label) -> domain.Labelled(label)
+      },
+    ),
+  )
+  |> answer(fn(found) { #(version(found.0), found.1) })
+}
+
+pub fn read_history(
+  store: Store,
+  scopes scopes: List(String),
+  record record: Record,
+) -> Result(History, Refusal) {
+  read_history_handler.handle(
+    store,
+    read_history_handler.Command(
+      scopes:,
+      scope: record.scope,
+      kind: to_kind(record.kind),
+      name: record.name,
+    ),
+  )
+  |> answer(fn(history) {
+    History(
+      versions: list.map(history.versions, version),
+      moves: list.map(history.moves, fn(move) {
+        let domain.Move(label:, number:, version:, moved_by:, moved_at:) = move
+        Move(label:, number:, version:, moved_by:, moved_at:)
+      }),
+    )
+  })
+}
+
+fn to_kind(kind: Kind) -> domain.Kind {
+  case kind {
+    Skill -> domain.Skill
+    McpServer -> domain.McpServer
+    AgentProfile -> domain.AgentProfile
+  }
+}
+
+fn to_step(step: Step) -> domain.Step {
+  case step {
+    Submit -> domain.Submit
+    Publish -> domain.Publish
+    Reject -> domain.Reject
+  }
+}
+
+fn state(state: domain.State) -> State {
+  case state {
+    domain.Draft -> Draft
+    domain.InReview -> InReview
+    domain.Published -> Published
+    domain.Rejected -> Rejected
+  }
+}
+
+fn version(version: domain.Version) -> Version {
+  let domain.Version(
+    number:,
+    state: from,
+    sha256:,
+    author:,
+    changed_by:,
+    changed_at:,
+  ) = version
+  Version(
+    number:,
+    state: state(from),
+    sha256:,
+    author:,
+    changed_by:,
+    changed_at:,
+  )
+}
+
+fn outcome(outcome: domain.Outcome) -> Outcome {
+  case outcome {
+    domain.Done -> Done
+    domain.Repeated -> Repeated
+  }
+}
+
+fn answer(
+  result: Result(a, ports.StoreError),
+  convert: fn(a) -> b,
+) -> Result(b, Refusal) {
+  case result {
+    Ok(value) -> Ok(convert(value))
+    Error(ports.Refused(refusal)) -> Error(refused(refusal))
+    Error(ports.StoreUnavailable) -> Error(TryAgain)
+    Error(ports.StoreDefect(detail:)) -> Error(Failed(detail:))
+  }
+}
+
+fn refused(refusal: domain.Refusal) -> Refusal {
+  case refusal {
+    domain.Invalid(field:) -> Invalid(field:)
+    domain.NotFound -> NotFound
+    domain.DraftExists(version:) -> DraftExists(version:)
+    domain.ReviewBusy(version:) -> ReviewBusy(version:)
+    domain.VersionNotNext(next:) -> VersionNotNext(next:)
+    domain.WrongState(state: from) -> WrongState(state: state(from))
+    domain.TextChanged -> TextChanged
+    domain.LabelMoved -> LabelMoved
+  }
+}

@@ -1,6 +1,6 @@
 # ADR-0016: Registry of skills, MCP servers and agent profiles in the hub's PostgreSQL, modelled on Nacos
 
-Status: proposed 2026-12-20. Comparison: [references.md](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/references.md).
+Status: accepted by the owner on 2026-12-23: versions, labels and profiles live in the PostgreSQL of the hub, without a separate registry service. Proposed 2026-12-20. Comparison: [references.md](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/references.md).
 
 ## Context
 Skills, MCP servers and profiles need versioned, labelled, owned records without a second stateful cluster.
@@ -14,3 +14,6 @@ Skills, MCP servers and profiles need versioned, labelled, owned records without
 
 ## Consequences
 - About three tables and a resolver.
+- `packages/registry` holds the three tables: versions with one draft and one version in review, labels whose moves are their own record, and reads limited to scopes. It knows the three types that [#60](https://github.com/i-Hun/kumoren/issues/60) names. Other types, `lifecycle`, bundles and import come with the code that uses them.
+- `scope` is the owner and never changes. Sharing with another scope is a grant beside the record, not a change of its scope.
+- Still open, a wish of the owner from 2026-12-23: a scope that uses a record of another can propose a change, and the owner takes or refuses it. A proposal is not a draft, so many may wait while one draft stands. It names the published version it started from and becomes a draft when it is taken. It belongs to [#63](https://github.com/i-Hun/kumoren/issues/63).
