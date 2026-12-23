@@ -35,21 +35,62 @@ fn next(claims: Subject(Attempt)) -> Attempt {
   attempt
 }
 
-pub fn only_an_unknown_claim_keeps_its_key_test() {
+pub fn ordinary_empty_polls_and_terminal_refusals_rotate_the_key_test() {
   let #(tree, claims) = start(1, fn(_) { Error(Nil) })
+  let empty = next(claims)
+  process.send(empty.reply, Ok(#(204, "")))
   let first = next(claims)
   process.send(first.reply, Error(Nil))
   let retry = next(claims)
-  assert retry.key == first.key
   process.send(retry.reply, Ok(#(503, "{\"error\":\"try_again\"}")))
   let busy = next(claims)
-  assert busy.key == first.key
-  process.send(busy.reply, Ok(#(204, "")))
-  let empty = next(claims)
-  assert empty.key != first.key
-  process.send(empty.reply, Ok(#(409, "{\"error\":\"turn_finished\"}")))
-  assert next(claims).key != empty.key
+  process.send(busy.reply, Ok(#(409, "{\"error\":\"turn_finished\"}")))
+  let fresh = next(claims)
   renewal.stop(tree)
+  assert first.key != empty.key
+  assert retry.key == first.key
+  assert busy.key == first.key
+  assert fresh.key != first.key
+}
+
+pub fn empty_retries_can_overtake_a_claim_before_it_acquires_a_turn_test() {
+  let reads = process.new_subject()
+  let #(tree, claims) =
+    start(1, fn(call) {
+      process.send(reads, #(call.path, call.token))
+      Ok(#(409, "{\"error\":\"claim_lost\"}"))
+    })
+  let original = next(claims)
+  // The proxy times out while the original request is still queued at the hub.
+  let queued = process.new_subject()
+  let acquired = process.new_subject()
+  process.spawn(fn() {
+    let eligible = process.new_subject()
+    process.send(queued, eligible)
+    let turn = process.receive_forever(eligible)
+    process.send(acquired, #(original.key, turn))
+  })
+  let assert Ok(eligible) = process.receive(queued, 1000)
+  process.send(original.reply, Ok(#(504, "Gateway Timeout")))
+  let empty = next(claims)
+  process.send(empty.reply, Ok(#(204, "")))
+  let busy = next(claims)
+  process.send(busy.reply, Ok(#(204, "")))
+
+  // The sandbox becomes free. Only a replay of the delayed request gets it.
+  process.send(eligible, "delayed")
+  let assert Ok(#(owner, turn)) = process.receive(acquired, 1000)
+  let replay = next(claims)
+  case replay.key == owner {
+    True -> grant(replay, turn, "original")
+    False -> grant(replay, "different", "new")
+  }
+  let read = process.receive(reads, 1000)
+  let fresh = next(claims)
+  renewal.stop(tree)
+  assert read == Ok(#("/internal/v1/turns/delayed/history", "original"))
+  assert [empty.key, busy.key, replay.key] == [owner, owner, owner]
+  assert fresh.key != owner
 }
 
 /// The lease committed, but token issuance failed, a proxy timed out and then

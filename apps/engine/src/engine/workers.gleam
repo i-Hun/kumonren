@@ -8,6 +8,7 @@ import gleam/crypto
 import gleam/erlang/process
 import gleam/io
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/otp/static_supervisor as supervisor
 import gleam/otp/supervision
@@ -24,7 +25,7 @@ pub fn start(
   // A normal return means drained, so the last such return ends the tree.
   let child =
     supervision.worker(fn() {
-      let pid = process.spawn(fn() { serve(config, send, draining, new_key()) })
+      let pid = process.spawn(fn() { serve(config, send, draining, None) })
       Ok(actor.Started(pid:, data: Nil))
     })
     |> supervision.restart(supervision.Transient)
@@ -41,11 +42,12 @@ fn serve(
   config: Config,
   send: Send,
   draining: fn() -> Bool,
-  key: String,
+  unresolved: Option(String),
 ) -> Nil {
   case draining() {
     True -> Nil
     False -> {
+      let key = option.lazy_unwrap(unresolved, new_key)
       let next = case hub_client.claim(send, config.engine_token, key) {
         hub_client.Claimed(claimed) -> {
           let end =
@@ -57,20 +59,21 @@ fn serve(
               draining:,
             )
           io.println("turn " <> claimed.id <> ": " <> string.inspect(end))
-          new_key()
+          None
         }
         hub_client.NothingToClaim -> {
+          // An empty retry can overtake the original request at the hub.
           process.sleep(pause_ms)
-          new_key()
+          unresolved
         }
         hub_client.Unknown -> {
           process.sleep(pause_ms)
-          key
+          Some(key)
         }
         hub_client.ClaimRefused(code:) -> {
           io.println("claim refused: " <> code)
           process.sleep(pause_ms)
-          new_key()
+          None
         }
       }
       serve(config, send, draining, next)

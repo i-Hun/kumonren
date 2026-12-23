@@ -22,7 +22,7 @@ The model picks the next step but must not rewrite evidence; waits may outlive t
 
 ## Workers
 
-Static `OneForOne` starts fixed claim loops; a factory needs dynamic starts. Restart a worker with a fresh key, never a turn. Only an unknown claim retries its key. The hub serializes sessions sharing a sandbox because Stop affects it all. [Shutdown](../ARCHITECTURE.md#shutdown) hands off between steps.
+Static `OneForOne` runs fixed claim loops. Workers restart with fresh keys, never turns. Ordinary empty polls rotate keys. After an unknown outcome, keep the key across all 204s until a grant or definitive refusal: retries can overtake the original. The hub serializes shared sandboxes because Stop affects every session. [Shutdown](../ARCHITECTURE.md#shutdown) hands off between steps.
 
 ## Loop (amended 2026-12-22)
 We ported the [oh-my-pi](https://github.com/can1357/oh-my-pi) loop ([NOTICE](../../NOTICE)). Kumoren ADRs take precedence over Omnara's executor architecture, then oh-my-pi behaviour.
