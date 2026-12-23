@@ -20,6 +20,7 @@ packages/usage/      budgets, reservations and the charge journal
 packages/models/     one paid model request: reserve, send, save its answer, settle
 packages/approvals/  one yes of a person permits one action
 packages/registry/   versions and labels of skills, MCP servers and agent profiles
+packages/skill_hub/  the check that a skill passes before it is published
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
 deploy/helm/         the chart for Kubernetes
@@ -28,7 +29,7 @@ test/scenarios/      end-to-end scenarios in Compose
 scripts/             migrations and code checks
 ```
 
-Later modules get their own package when their first slice is written: `skill_hub`, `tasks`, `memory`. No empty packages in advance.
+Later modules get their own package when their first slice is written: `tasks`, `memory`. No empty packages in advance.
 
 ## A module
 
