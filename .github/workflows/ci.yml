@@ -60,6 +60,8 @@ jobs:
       - run: $GITHUB_WORKSPACE/scripts/migrate.sh
       - run: gleam format --check src test
       - run: gleam deps download
+        env:
+          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
       - run: gleam build --warnings-as-errors
       - run: gleam test
       - name: SQL and its generated types agree
