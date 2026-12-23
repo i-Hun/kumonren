@@ -11,6 +11,7 @@ import lustre/attribute as a
 import lustre/element.{type Element}
 import lustre/element/html as h
 import mcp_hub
+import people.{type Visit}
 import sessions
 import wisp.{type Response}
 
@@ -37,7 +38,61 @@ fn hidden(name: String, value: String) -> Element(Nil) {
   h.input([a.type_("hidden"), a.name(name), a.value(value)])
 }
 
-pub fn login(csrf: String) -> Response {
+/// Why nobody got a session, in the words for the person.
+pub type Failure {
+  StartAgain
+  ProviderRefused
+  PersonDisabled
+  NoAnswer
+}
+
+pub fn sign_in_failed(failure: Failure) -> Response {
+  let #(text, status) = case failure {
+    StartAgain -> #("This sign-in is no longer valid. Please start again.", 400)
+    ProviderRefused -> #("Your company did not let you in.", 403)
+    PersonDisabled -> #("An administrator has closed your access.", 403)
+    NoAnswer -> #("Sign-in gives no answer now. Please try again soon.", 503)
+  }
+  page(
+    "Not signed in",
+    [h.p([], [h.text(text)]), h.a([a.href("/")], [h.text("Back")])],
+    status,
+  )
+}
+
+pub fn company_login() -> Response {
+  page(
+    "Kumoren",
+    [
+      h.a([a.href("/login/company")], [
+        h.text("Sign in with your company account"),
+      ]),
+    ],
+    200,
+  )
+}
+
+/// For a person who may use nothing here yet.
+pub fn nothing_yet(visit: Visit) -> Response {
+  page(
+    "Kumoren",
+    [
+      h.p([], [h.text("You have no access to conversations yet.")]),
+      sign_out(visit),
+    ],
+    200,
+  )
+}
+
+fn sign_out(visit: Visit) -> Element(Nil) {
+  h.form([a.method("post"), a.action("/logout")], [
+    hidden("csrf", visit.form_key),
+    h.text("Signed in as " <> visit.person.name <> " "),
+    h.button([], [h.text("Sign out")]),
+  ])
+}
+
+pub fn local_login(csrf: String) -> Response {
   page(
     "Kumoren",
     [
@@ -67,12 +122,16 @@ fn form(csrf: String, id: String, key: String, action: String) -> Element(Nil) {
   ])
 }
 
-pub fn question(csrf: String, id: String, key: String) -> Response {
-  page("Ask a question", [form(csrf, id, key, "Ask")], 200)
+pub fn question(visit: Visit, id: String, key: String) -> Response {
+  page(
+    "Ask a question",
+    [form(visit.form_key, id, key, "Ask"), sign_out(visit)],
+    200,
+  )
 }
 
 pub fn session(
-  csrf: String,
+  visit: Visit,
   id: String,
   key: String,
   entries: List(Priced),
@@ -80,8 +139,9 @@ pub fn session(
   page(
     "Conversation",
     list.append(list.map(entries, entry), [
-      form(csrf, id, key, "Continue"),
+      form(visit.form_key, id, key, "Continue"),
       h.a([a.href("/")], [h.text("New conversation")]),
+      sign_out(visit),
     ]),
     200,
   )

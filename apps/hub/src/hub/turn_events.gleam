@@ -12,9 +12,11 @@ import gleam/http/response.{type Response}
 import gleam/int
 import gleam/json
 import gleam/string
+import hub/access
 import hub/context.{type Context}
 import hub/turn_events/stream
 import mist
+import people
 import wisp
 
 /// Where a reader starts: at the first event, after a number, or the header is
@@ -111,13 +113,22 @@ fn handle(
   case authorized, request.method {
     False, _ -> fail(401, "unauthorized")
     True, Get ->
-      case cursor(request.get_header(request, "last-event-id")) {
-        Invalid -> fail(422, "invalid_last_event_id")
-        Start -> serve(request, context, turn_id, 0)
-        From(after) -> serve(request, context, turn_id, after)
+      case
+        may_read(context, turn_id),
+        cursor(request.get_header(request, "last-event-id"))
+      {
+        False, _ -> fail(404, "unknown_turn")
+        True, Invalid -> fail(422, "invalid_last_event_id")
+        True, Start -> serve(request, context, turn_id, 0)
+        True, From(after) -> serve(request, context, turn_id, after)
       }
     True, _ -> fail(405, "method_not_allowed")
   }
+}
+
+/// Whoever has the token acts as the local user.
+fn may_read(context: Context, turn_id: String) -> Bool {
+  access.allows(context, people.local_user, access.Turn(turn_id))
 }
 
 fn serve(

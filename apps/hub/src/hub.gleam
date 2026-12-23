@@ -5,7 +5,7 @@ import argv
 import gleam/erlang/process
 import gleam/int
 import gleam/io
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/otp/static_supervisor as supervisor
 import gleam/result
 import gleam/string
@@ -18,6 +18,7 @@ import hub/router
 import hub/stop_closer
 import hub/turn_events
 import mist
+import people
 import pog
 import storage
 import wisp
@@ -82,9 +83,16 @@ fn start(config: Config) -> Result(Nil, String) {
         |> mist.new
         |> mist.bind(config.bind)
         |> mist.port(config.port)
+      let company = fn(tree) {
+        case config.company {
+          Some(settings) -> supervisor.add(tree, people.supervised(settings))
+          None -> tree
+        }
+      }
       let tree =
         supervisor.new(supervisor.RestForOne)
         |> supervisor.add(pog.supervised(pool))
+        |> company
         |> supervisor.add(stop_closer.supervised(context.turns))
         |> supervisor.add(mist.supervised(http))
         |> supervisor.start

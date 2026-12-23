@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Sign-in of people of a company at a real Keycloak, and at a provider that lies.
+
+Criteria of #55: sign-in against a real server, and access that was taken away ends
+an open session. The unit tests of packages/people and apps/hub cover the rest.
+"""
+
+import json
+import secrets
+import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
+
+import liar
+from stack import HUB, KEYCLOAK, Browser, Stack, check, same
+
+PASSWORDS = {"ada": secrets.token_hex(16), "bob": secrets.token_hex(16)}
+
+
+def realm(client_secret):
+    person = lambda name: {
+        "username": name, "enabled": True, "emailVerified": True,
+        "firstName": name.capitalize(), "lastName": "Example",
+        "email": f"{name}@example.test",
+        "credentials": [{"type": "password", "value": PASSWORDS[name], "temporary": False}],
+    }
+    return {
+        "realm": "acme", "enabled": True, "sslRequired": "all",
+        # The strictest setting: each refresh token works once.
+        "revokeRefreshToken": True, "refreshTokenMaxReuse": 0,
+        "clients": [{
+            "clientId": "kumoren", "secret": client_secret, "publicClient": False,
+            "standardFlowEnabled": True, "directAccessGrantsEnabled": False,
+            "redirectUris": [f"{HUB}/auth/callback"],
+            "attributes": {"pkce.code.challenge.method": "S256"},
+        }],
+        "users": [person("ada"), person("bob")],
+    }
+
+
+def query(address):
+    return dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(address).query))
+
+
+def with_query(address, **changed):
+    parts = urllib.parse.urlsplit(address)
+    return parts._replace(query=urllib.parse.urlencode(query(address) | changed)).geturl()
+
+
+def a_person_signs_in(stack):
+    ada = Browser(stack)
+    first = ada.open(f"{HUB}/")
+    check('href="/login/company"' in first.text and "<form" not in first.text, "the first page")
+    back = ada.sign_in("ada", PASSWORDS["ada"])
+    page = ada.open(f"{HUB}/")
+    check("Signed in as Ada Example" in page.text, "the page does not know Ada")
+    same(stack.sql("select count(*) from people.person where issuer <> 'local'"), ["1"], "people")
+
+    # Again from another browser: the same person, and one more session.
+    other = Browser(stack)
+    other.sign_in("ada", PASSWORDS["ada"])
+    same(stack.sql("select count(*) from people.person where issuer <> 'local'"), ["1"], "people")
+    same(stack.sql("select count(*) from people.browser_session"), ["2"], "sessions")
+    print("ok: a person signs in at Keycloak and is one person in two browsers")
+
+    same(ada.open(back).status, 400, "the same return again")
+    same(other.open(back).status, 400, "the return in another browser")
+    print("ok: a return works once and only in its own browser")
+    return ada, other
+
+
+def forged_returns(stack):
+    mallory = Browser(stack)
+    # The code of one sign-in with the state of another: PKCE and nonce differ.
+    victim = Browser(stack)
+    stolen = query(victim.pass_keycloak(victim.begin(), "bob", PASSWORDS["bob"]))["code"]
+    state = query(mallory.begin())["state"]
+    reply = mallory.open(f"{HUB}/auth/callback?" + urllib.parse.urlencode(
+        {"state": state, "code": stolen}))
+    same(reply.status, 403, "a stolen code")
+    same(mallory.is_in(), False, "the browser with the stolen code")
+
+    # Keycloak signs another nonce into the token: everything else is right.
+    address = with_query(mallory.begin(), nonce="another-nonce")
+    back = mallory.pass_keycloak(address, "bob", PASSWORDS["bob"])
+    same(mallory.open(back).status, 403, "another nonce")
+    same(mallory.is_in(), False, "the browser with another nonce")
+
+    # The control: the same browser with nothing changed gets in.
+    mallory.sign_in("bob", PASSWORDS["bob"])
+    same(mallory.is_in(), True, "the control")
+    print("ok: a stolen code and another nonce give no session")
+    return mallory
+
+
+def the_provider_confirms(stack, ada):
+    for _ in range(2):
+        stack.quarter_passes()
+        same(ada.is_in(), True, "after a quarter of an hour")
+    stack.quarter_passes()
+    with ThreadPoolExecutor(10) as pool:
+        together = list(pool.map(lambda _: ada.is_in(), range(10)))
+    same(together, [True] * 10, "ten requests at once")
+    print("ok: Keycloak confirms the person, once for many requests")
+
+    stack.compose("restart", "hub")
+    stack.until(lambda: ada.is_in() is True, "session after a restart of the hub")
+    print("ok: a restart of the hub ends no session")
+
+
+def a_silent_provider(stack, ada):
+    stack.quarter_passes()
+    stack.compose("pause", "keycloak")
+    try:
+        same(ada.is_in(), 503, "without an answer of Keycloak")
+    finally:
+        stack.compose("unpause", "keycloak")
+    stack.until(lambda: ada.is_in() is True, "session after the return of Keycloak")
+    print("ok: no answer gives no access and ends nothing")
+
+
+def access_is_taken_away(stack, ada, other):
+    admin = Browser(stack)
+    keycloak = Keycloak(stack, admin)
+    keycloak.disable("ada")
+    stack.quarter_passes()
+    same(ada.is_in(), False, "Ada after Keycloak disabled the account")
+    same(ada.open(f"{HUB}/session/any").status, 401, "a page of Ada")
+    same(other.is_in(), False, "the other browser of Ada")
+    same(stack.sql("select confirmed_at is null from people.person where name like 'Ada%'"),
+         ["t"], "the word of the provider for work without a browser")
+    print("ok: a person removed at Keycloak is out of the open sessions")
+
+
+class Keycloak:
+    """The administration of the realm."""
+
+    def __init__(self, stack, browser):
+        self.stack = stack
+        reply = browser.open(
+            f"{KEYCLOAK}/realms/master/protocol/openid-connect/token",
+            {"grant_type": "password", "client_id": "admin-cli", "username": "admin",
+             "password": stack.settings["SCENARIO_ADMIN_PASSWORD"]})
+        same(reply.status, 200, "the sign-in of the administrator")
+        self.token = json.loads(reply.text)["access_token"]
+
+    def call(self, method, path, body=None):
+        connection = self.stack.connect("keycloak.test")
+        try:
+            connection.request(
+                method, f"/admin/realms/acme/{path}",
+                None if body is None else json.dumps(body),
+                {"authorization": f"Bearer {self.token}", "content-type": "application/json"})
+            response = connection.getresponse()
+            text = response.read()
+            check(response.status < 300, f"{method} {path}: {response.status}")
+            return json.loads(text) if text else None
+        finally:
+            connection.close()
+
+    def disable(self, name):
+        [person] = self.call("GET", f"users?username={name}&exact=true")
+        self.call("PUT", f"users/{person['id']}", person | {"enabled": False})
+
+
+def sign_out(stack, bob):
+    stolen = dict(bob.cookies["hub.test"])
+    page = bob.open(f"{HUB}/")
+    same(bob.open(f"{HUB}/logout", {"csrf": "wrong"}).status, 403, "a foreign form")
+    same(bob.is_in(), True, "after a foreign form")
+    same(bob.open(f"{HUB}/logout", {"csrf": page.field("csrf")}).status, 303, "sign-out")
+    same(bob.is_in(), False, "after the sign-out")
+    bob.cookies["hub.test"] = stolen
+    same(bob.is_in(), False, "the old cookie")
+    print("ok: sign-out ends the session, also for a copy of the cookie")
+
+
+def nothing_secret_is_logged(stack, backs):
+    logs = stack.compose("logs", "--no-color", "hub")
+    check("sign-in refused by the provider" in logs, "the log does not name the refusals")
+    words = [stack.settings["KUMOREN_OIDC_CLIENT_SECRET"], "eyJ", "set-cookie"]
+    words += [query(back)["code"] for back in backs]
+    for number, word in enumerate(words):
+        check(word not in logs, f"secret {number} is in the log")
+    print("ok: the log has no token, code, cookie or client secret")
+
+
+def main():
+    with Stack(realm) as stack:
+        browser = Browser(stack)
+        stack.until(
+            lambda: browser.open(f"{KEYCLOAK}/realms/acme").status == 200, "Keycloak")
+        stack.until(lambda: browser.open(f"{HUB}/login/company").status == 303,
+                    "settings of Keycloak in the hub")
+        ada, other = a_person_signs_in(stack)
+        bob = forged_returns(stack)
+        the_provider_confirms(stack, ada)
+        a_silent_provider(stack, ada)
+        access_is_taken_away(stack, ada, other)
+        # Bob was there all the time and nobody touched him.
+        same(bob.is_in(), True, "Bob")
+        sign_out(stack, bob)
+        code = bob.sign_in("bob", PASSWORDS["bob"])
+        nothing_secret_is_logged(stack, [code])
+        liar.scenario(stack)
+
+
+if __name__ == "__main__":
+    main()

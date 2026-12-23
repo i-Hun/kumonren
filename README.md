@@ -16,7 +16,7 @@ You need Docker 28 with Compose, on Linux 6.2 or newer.
 
 The hub listens on `127.0.0.1:4000` only. The first start writes random secrets and synthetic model settings to `deploy/compose/.env`.
 
-Open [the hub](http://127.0.0.1:4000/) and sign in with `KUMOREN_TOKEN` from that file. Ask for a comparison of the two synthetic reports. Reload the result page to see the answer, report pointers, private draft and cost. Sign in again after an hour or a hub restart.
+Open [the hub](http://127.0.0.1:4000/) and sign in with `KUMOREN_TOKEN` from that file. Ask for a comparison of the two reports. Reload the result page to see the answer, report pointers, private draft and cost. A session ends after 30 idle minutes. Company sign-in: `hub.signIn` in [values.yaml](deploy/helm/kumoren/values.yaml).
 
 The same in Kubernetes, in a throwaway cluster on your computer. You also need kind, kubectl, Helm and jq.
 
