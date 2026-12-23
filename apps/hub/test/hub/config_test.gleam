@@ -57,9 +57,14 @@ pub fn the_turn_key_is_no_bearer_token_test() {
 pub fn another_turn_key_is_optional_and_a_secret_of_its_own_test() {
   let name = "KUMOREN_TURN_KEY_OTHER"
   let assert Ok(config) = read(support.settings())
-  assert with(name, "") == Ok(config)
-  let assert Ok(changed) = with(name, string.repeat("o", 32))
+  let assert Ok(empty) = with(name, "")
+  assert empty.turn_key == config.turn_key
+  let other = string.repeat("o", 32)
+  let assert Ok(changed) = with(name, other)
   assert changed.turn_key != config.turn_key
+  let repeated = [#(name, other), #("KUMOREN_MODEL_KEY", other)]
+  assert read(list.append(support.settings(), repeated))
+    == Error(Invalid("KUMOREN_MODEL_KEY"))
   use value <- list.each([
     "short",
     support.access_token,
