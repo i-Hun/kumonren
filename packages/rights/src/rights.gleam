@@ -42,6 +42,7 @@ import rights/list_roles/handler as list_roles_handler
 import rights/list_scopes/handler as list_scopes_handler
 import rights/open_session/handler as open_session_handler
 import rights/ports
+import rights/remove_person/handler as remove_person_handler
 
 pub type Role {
   Member
@@ -100,6 +101,13 @@ pub type Store =
 
 pub fn postgres(db: pog.Connection) -> Store {
   adapters.postgres(db)
+}
+
+/// The same store inside the open transaction of the caller, so that a person is
+/// shut out and loses their roles at the same moment. After an `Error` the
+/// caller must roll back.
+pub fn in_transaction(tx: pog.Connection) -> Store {
+  adapters.in_transaction(tx)
 }
 
 /// Only `Ok(Nil)` permits the step.
@@ -238,6 +246,21 @@ pub fn session_owner(
   session_id session_id: String,
 ) -> Result(String, Refusal) {
   find_owner_handler.handle(store, session_id) |> result.map_error(refusal)
+}
+
+/// Takes every role of a person away, also the one of the last administrator.
+/// Their conversations stay theirs. This checks no right: only the installation
+/// itself may call it. `by` is who the record names.
+pub fn remove_person(
+  store: Store,
+  member member: String,
+  by by: String,
+) -> Result(Nil, Refusal) {
+  remove_person_handler.handle(
+    store,
+    remove_person_handler.Command(member:, by:),
+  )
+  |> result.map_error(refusal)
 }
 
 fn to_action(action: Action) -> domain.Action {

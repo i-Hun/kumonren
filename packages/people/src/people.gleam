@@ -16,6 +16,7 @@
 import gleam/bit_array
 import gleam/crypto
 import gleam/erlang/process
+import gleam/list
 import gleam/option.{type Option}
 import gleam/otp/actor
 import gleam/otp/supervision.{type ChildSpecification}
@@ -25,6 +26,7 @@ import people/attempt
 import people/check_person/handler as check_person
 import people/disable_person/handler as disable_person
 import people/domain
+import people/list_people/handler as list_people
 import people/ports
 import people/provider
 import people/resume_session/handler as resume_session
@@ -292,6 +294,23 @@ pub fn is_active(
   person_id person_id: String,
 ) -> Result(Bool, Refusal) {
   check_person.handle(store, person_id) |> result.map_error(store_refusal)
+}
+
+/// Somebody who signed in at least once. `active` is the answer of `is_active`.
+pub type Listed {
+  Listed(person: Person, disabled: Bool, active: Bool)
+}
+
+/// Everybody, by name. For the installation itself: this checks no right.
+pub fn everybody(store: Store) -> Result(List(Listed), Refusal) {
+  list_people.handle(store)
+  |> result.map(
+    list.map(_, fn(listed) {
+      let list_people.Listed(person:, disabled:, active:) = listed
+      Listed(person: to_public(person), disabled:, active:)
+    }),
+  )
+  |> result.map_error(store_refusal)
 }
 
 /// Shuts a person out: their sessions end now, and the provider cannot sign them

@@ -14,6 +14,7 @@ import gleam/result
 import gleam/string
 import hub/config.{type Config}
 import hub/context
+import hub/operator
 import hub/replay
 import hub/replay/run
 import hub/reports
@@ -34,7 +35,14 @@ pub fn main() -> Nil {
   let outcome = case argv.load().arguments {
     [] -> serve()
     ["replay", turn_id] -> offline(turn_id)
-    _ -> Error("usage: gleam run -- replay TURN_ID")
+    arguments ->
+      case operator.parse(arguments) {
+        Ok(command) -> operate(command)
+        Error(Nil) ->
+          Error(
+            "usage: gleam run -- replay TURN_ID | people | administrator ID | disable ID | enable ID",
+          )
+      }
   }
   case outcome {
     Ok(Nil) -> Nil
@@ -42,16 +50,26 @@ pub fn main() -> Nil {
   }
 }
 
-fn offline(turn_id: String) -> Result(Nil, String) {
-  use url <- result.try(config.replay_database())
-  let name = process.new_name("replay_database")
+fn operate(command: operator.Command) -> Result(Nil, String) {
+  use db <- result.try(one_connection())
+  operator.run(db, command) |> result.map(io.println)
+}
+
+/// The database for a command that does its work and ends.
+fn one_connection() -> Result(pog.Connection, String) {
+  use url <- result.try(config.command_database())
+  let name = process.new_name("command_database")
   use pool <- result.try(
     storage.pool(name, url, 1) |> result.replace_error("invalid DATABASE_URL"),
   )
-  use started <- result.try(
-    pog.start(pool) |> result.replace_error("database unavailable"),
-  )
-  use outcome <- result.map(replay.saved(started.data, turn_id))
+  pog.start(pool)
+  |> result.map(fn(started) { started.data })
+  |> result.replace_error("database unavailable")
+}
+
+fn offline(turn_id: String) -> Result(Nil, String) {
+  use db <- result.try(one_connection())
+  use outcome <- result.map(replay.saved(db, turn_id))
   case outcome {
     run.Finished -> io.println("Replay matched: finished")
     run.Interrupted(position) ->
