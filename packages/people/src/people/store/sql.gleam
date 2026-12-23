@@ -136,6 +136,16 @@ returning true as kept;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `end_session` query
+/// defined in `./src/people/store/sql/end_session.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type EndSessionRow {
+  EndSessionRow(person_id: String)
+}
+
 /// Runs the `end_session` query
 /// defined in `./src/people/store/sql/end_session.sql`.
 ///
@@ -144,14 +154,17 @@ returning true as kept;
 ///
 pub fn end_session(
   db: pog.Connection,
-  arg_1: String,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+  id: String,
+) -> Result(pog.Returned(EndSessionRow), pog.QueryError) {
+  let decoder = {
+    use person_id <- decode.field(0, decode.string)
+    decode.success(EndSessionRow(person_id:))
+  }
 
-  "delete from people.browser_session where id = $1;
+  "delete from people.browser_session where id = $1 returning person_id;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(id))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -232,6 +245,16 @@ where used_at < clock_timestamp() - make_interval(secs => $1);
   |> pog.execute(db)
 }
 
+/// A row you get from running the `forget_sessions` query
+/// defined in `./src/people/store/sql/forget_sessions.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ForgetSessionsRow {
+  ForgetSessionsRow(person_id: String)
+}
+
 /// Sessions that are over and that no request will end any more.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -241,13 +264,17 @@ pub fn forget_sessions(
   db: pog.Connection,
   arg_1: Float,
   arg_2: Float,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+) -> Result(pog.Returned(ForgetSessionsRow), pog.QueryError) {
+  let decoder = {
+    use person_id <- decode.field(0, decode.string)
+    decode.success(ForgetSessionsRow(person_id:))
+  }
 
   "-- Sessions that are over and that no request will end any more.
 delete from people.browser_session
 where started_at < clock_timestamp() - make_interval(secs => $1)
-  or seen_at < clock_timestamp() - make_interval(secs => $2);
+  or seen_at < clock_timestamp() - make_interval(secs => $2)
+returning person_id;
 "
   |> pog.query
   |> pog.parameter(pog.float(arg_1))
@@ -585,39 +612,6 @@ returning id;
   |> pog.query
   |> pog.parameter(pog.text(id))
   |> pog.parameter(pog.bool(arg_2))
-  |> pog.returning(decoder)
-  |> pog.execute(db)
-}
-
-/// A row you get from running the `sign_out_session` query
-/// defined in `./src/people/store/sql/sign_out_session.sql`.
-///
-/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
-/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub type SignOutSessionRow {
-  SignOutSessionRow(person_id: String)
-}
-
-/// Runs the `sign_out_session` query
-/// defined in `./src/people/store/sql/sign_out_session.sql`.
-///
-/// > 🐿️ This function was generated automatically using v4.7.0 of
-/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub fn sign_out_session(
-  db: pog.Connection,
-  id: String,
-) -> Result(pog.Returned(SignOutSessionRow), pog.QueryError) {
-  let decoder = {
-    use person_id <- decode.field(0, decode.string)
-    decode.success(SignOutSessionRow(person_id:))
-  }
-
-  "delete from people.browser_session where id = $1 returning person_id;
-"
-  |> pog.query
-  |> pog.parameter(pog.text(id))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

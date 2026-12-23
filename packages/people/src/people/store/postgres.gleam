@@ -47,7 +47,7 @@ fn store(scope: Scope, db: pog.Connection) -> ports.Store {
     start_session: fn(person, session) {
       // Not in the transaction below: everybody else locks a person first and
       // the sessions after that.
-      use _ <- result.try(forget_sessions(db))
+      use _ <- result.try(together(scope, forget_sessions))
       use tx <- together(scope)
       start_session(tx, person, session)
     },
@@ -72,7 +72,10 @@ fn store(scope: Scope, db: pog.Connection) -> ports.Store {
       refuse(tx, id)
     },
     seen: fn(id) { sql.touch_session(db, id) |> done },
-    end_session: fn(id) { sql.end_session(db, id) |> done },
+    end_session: fn(id) {
+      use tx <- together(scope)
+      end_session(tx, id)
+    },
     sign_out: fn(id) {
       use tx <- together(scope)
       sign_out(tx, id)
@@ -107,9 +110,18 @@ fn use_attempt(db: pog.Connection, id: String) -> Result(Bool, StoreError) {
   sql.use_attempt(db, id) |> found
 }
 
-fn forget_sessions(db: pog.Connection) -> Result(Nil, StoreError) {
-  sql.forget_sessions(db, seconds(domain.age_limit), seconds(domain.idle_limit))
-  |> done
+/// Sessions that are over and that no request will end any more.
+fn forget_sessions(tx: pog.Connection) -> Result(Nil, StoreError) {
+  use ended <- result.try(
+    sql.forget_sessions(
+      tx,
+      seconds(domain.age_limit),
+      seconds(domain.idle_limit),
+    )
+    |> query,
+  )
+  list.try_each(ended.rows, fn(row) { ended_by_hub(tx, row.person_id) })
+  |> result.replace(Nil)
 }
 
 fn start_session(
@@ -200,8 +212,22 @@ fn refuse(tx: pog.Connection, id: String) -> Result(Nil, StoreError) {
   }
 }
 
+/// The hub ends it: the person did not ask.
+fn end_session(tx: pog.Connection, id: String) -> Result(Nil, StoreError) {
+  use ended <- result.try(sql.end_session(tx, id) |> query)
+  list.try_each(ended.rows, fn(row) { ended_by_hub(tx, row.person_id) })
+  |> result.replace(Nil)
+}
+
+fn ended_by_hub(
+  tx: pog.Connection,
+  person_id: String,
+) -> Result(Nil, StoreError) {
+  record(tx, audit.Installation, "session.ended", person_id, audit.Done)
+}
+
 fn sign_out(tx: pog.Connection, id: String) -> Result(Nil, StoreError) {
-  use ended <- result.try(sql.sign_out_session(tx, id) |> query)
+  use ended <- result.try(sql.end_session(tx, id) |> query)
   list.try_each(ended.rows, fn(row) {
     record(
       tx,

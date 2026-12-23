@@ -3,9 +3,8 @@
 import audit
 import gleam/bit_array
 import gleam/crypto
-import gleam/dict
 import gleam/list
-import gleam/option.{type Option, Some}
+import gleam/option.{type Option}
 import gleam/result
 import gleam/string
 import gleam/time/timestamp
@@ -13,6 +12,7 @@ import history
 import hub/config.{type Config}
 import hub/gateway.{type Gateway}
 import hub/model_profile.{type ModelProfile}
+import hub/model_record
 import hub/reports
 import identity
 import mcp_hub
@@ -182,7 +182,12 @@ fn conversations(db: pog.Connection) -> Conversations {
 
 fn claimed_meter(db: pog.Connection, grant: identity.Grant) -> models.Meter {
   let lock = fn(tx) { lock_for_model(tx, grant) }
-  models.guarded_meter(db, lock, record_model_request(_, grant))
+  models.guarded_meter(
+    db,
+    lock,
+    model_record.admitted(_, grant),
+    model_record.refused(db, grant, _),
+  )
 }
 
 fn lock_for_model(tx: pog.Connection, grant: identity.Grant) {
@@ -196,40 +201,6 @@ fn lock_for_model(tx: pog.Connection, grant: identity.Grant) {
     Error(sessions.TryAgain) -> Error(models.meter_unavailable)
     Error(reason) -> Error(models.meter_refused(string.inspect(reason)))
   }
-}
-
-/// The entry of one admitted model request, in the transaction that admits it.
-fn record_model_request(tx: pog.Connection, grant: identity.Grant) {
-  use owner <- result.try(
-    case
-      rights.session_owner(
-        rights.in_transaction(tx),
-        session_id: grant.session_id,
-      )
-    {
-      Ok(owner) -> Ok(owner)
-      Error(rights.NotFound) -> Ok(people.local_user.id)
-      Error(rights.TryAgain) -> Error(models.meter_unavailable)
-      Error(refusal) -> Error(models.meter_refused(string.inspect(refusal)))
-    },
-  )
-  audit.record_action(
-    tx,
-    audit.Action(
-      actor: audit.Engine,
-      on_behalf_of: Some(owner),
-      name: "model.request",
-      target: "turn/" <> grant.turn_id,
-      outcome: audit.Allowed,
-      facts: dict.from_list([#("turn_id", audit.Code(grant.turn_id))]),
-    ),
-  )
-  |> result.map_error(fn(failure) {
-    case failure {
-      storage.Unavailable -> models.meter_unavailable
-      _ -> models.meter_refused(string.inspect(failure))
-    }
-  })
 }
 
 /// The accounts that a request of this session counts for: its owner and each

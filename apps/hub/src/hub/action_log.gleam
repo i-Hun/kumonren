@@ -1,6 +1,7 @@
 //// The command that prints the action log, one line for each entry.
 
 import audit
+import gleam/dict.{type Dict}
 import gleam/int
 import gleam/list
 import gleam/option
@@ -19,7 +20,7 @@ pub fn list(db: pog.Connection, after: Int) -> Result(String, String) {
     |> result.map_error(string.inspect),
   )
   [
-    "id  time  actor  on_behalf_of  name  target  outcome",
+    "id  time  actor  on_behalf_of  name  target  outcome  facts",
     ..list.map(entries, line)
   ]
   |> string.join("\n")
@@ -35,8 +36,23 @@ fn line(entry: audit.RecordedAction) -> String {
     action.name,
     action.target,
     outcome(action.outcome),
+    facts(action.facts),
   ]
   |> string.join("  ")
+}
+
+/// `name=value` by name. Both are codes, so neither holds a space.
+fn facts(facts: Dict(String, audit.Fact)) -> String {
+  dict.to_list(facts)
+  |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
+  |> list.map(fn(fact) {
+    let value = case fact.1 {
+      audit.Number(value) -> int.to_string(value)
+      audit.Code(value) -> value
+    }
+    fact.0 <> "=" <> value
+  })
+  |> string.join(" ")
 }
 
 fn actor(actor: audit.Actor) -> String {

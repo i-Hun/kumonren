@@ -5,9 +5,7 @@ import approvals
 import audit
 import gleam/bit_array
 import gleam/bool
-import gleam/crypto
 import gleam/dynamic/decode
-import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
@@ -141,8 +139,7 @@ fn failed(failure: Failure) -> Response {
   }
 }
 
-/// Keeps the turn with its engine. Whether the person may still act is asked
-/// where it matters, so the model can be told.
+/// Keeps the turn with its engine; the right to act is asked where it matters.
 fn holding(
   context: Context,
   grant: identity.Grant,
@@ -166,6 +163,16 @@ fn content(text: String) -> Response {
     [#("state", json.string("done")), #("content", json.string(text))],
     200,
   )
+}
+
+fn refuse(
+  context: Context,
+  call: Call,
+  reason: String,
+  text: String,
+) -> Response {
+  send_record.refused(context, call.grant, call.id, reason)
+  content(text)
 }
 
 fn read(
@@ -201,7 +208,9 @@ fn run(context: Context, gateway: Gateway, call: Call) -> Response {
     Error(Nil) -> content(arguments_text)
     Ok(text) -> {
       use <- recorded(context, call)
-      use <- bool.guard(gateway.hides(text), content(hidden_text))
+      use <- bool.lazy_guard(gateway.hides(text), fn() {
+        refuse(context, call, "hidden_characters", hidden_text)
+      })
       may_work(context, call, fn() { ask(context, gateway, call, text) })
     }
   }
@@ -215,15 +224,6 @@ fn may_work(context: Context, call: Call, next: fn() -> Response) -> Response {
   }
 }
 
-/// One question for one call: a digest of the turn and the call.
-fn request_id(turn_id: String, call_id: String) -> String {
-  // The length keeps two different pairs from giving the same text.
-  let size = bit_array.byte_size(bit_array.from_string(turn_id))
-  let parts = int.to_string(size) <> ":" <> turn_id <> call_id
-  let hash = crypto.hash(crypto.Sha256, bit_array.from_string(parts))
-  "send:" <> string.lowercase(bit_array.base16_encode(hash))
-}
-
 /// Asking again finds the same question and keeps its deadline.
 fn ask(
   context: Context,
@@ -234,7 +234,7 @@ fn ask(
   case access.owner(context, call.grant.session_id) {
     Error(_) -> reply.problem("try_again", 503)
     Ok(owner) -> {
-      let id = request_id(call.grant.turn_id, call.id)
+      let id = send_record.request_id(call.grant.turn_id, call.id)
       let asked =
         approvals.request(
           approvals.postgres(context.db),
@@ -301,7 +301,7 @@ fn within_budget(
         )
       {
         Ok(False) -> next()
-        Ok(True) -> content(budget_text)
+        Ok(True) -> refuse(context, call, "budget_exhausted", budget_text)
         Error(_) -> reply.problem("try_again", 503)
       }
   }

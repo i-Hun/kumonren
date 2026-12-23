@@ -37,7 +37,14 @@ pub fn a_full_cap_of_a_share_refuses_the_reservation_test() {
       period: "all",
       limit_micro: Some(100),
     )
-  let meter = models.guarded_meter(db, fn(_) { Ok([share]) }, fn(_) { Ok(Nil) })
+  let codes = process.new_subject()
+  let meter =
+    models.guarded_meter(
+      db,
+      fn(_) { Ok([share]) },
+      fn(_) { Ok(Nil) },
+      process.send(codes, _),
+    )
   let request = fn() {
     let id = fresh("r")
     ports.Reserve(
@@ -55,4 +62,11 @@ pub fn a_full_cap_of_a_share_refuses_the_reservation_test() {
   }
   assert meter.reserve(request()) == Ok(Nil)
   assert meter.reserve(request()) == Error(refusal)
+  // Only the refused reservation is reported, by its fixed code.
+  let code = case refusal {
+    ports.PersonLimitReached -> "person_limit_reached"
+    _ -> "team_limit_reached"
+  }
+  assert process.receive(codes, 0) == Ok(code)
+  assert process.receive(codes, 0) == Error(Nil)
 }

@@ -3,10 +3,17 @@
 
 import approvals
 import audit
+import gleam/bit_array
+import gleam/crypto
 import gleam/dict
+import gleam/int
 import gleam/option.{Some}
 import gleam/result
+import gleam/string
+import hub/access
 import hub/context.{type Context}
+import hub/record
+import identity
 import storage
 
 pub fn entry(
@@ -48,4 +55,36 @@ pub fn unavailable(failure: storage.Failure) -> approvals.Refusal {
     storage.Constraint(name:) -> approvals.Failed(name)
     storage.Defect(detail:) -> approvals.Failed(detail)
   }
+}
+
+/// One question for one call: a digest of the turn and the call.
+pub fn request_id(turn_id: String, call_id: String) -> String {
+  // The length keeps two different pairs from giving the same text.
+  let size = bit_array.byte_size(bit_array.from_string(turn_id))
+  let parts = int.to_string(size) <> ":" <> turn_id <> call_id
+  let hash = crypto.hash(crypto.Sha256, bit_array.from_string(parts))
+  "send:" <> string.lowercase(bit_array.base16_encode(hash))
+}
+
+/// A call that the hub does not send. `reason` is a fixed code.
+pub fn refused(
+  context: Context,
+  grant: identity.Grant,
+  call_id: String,
+  reason: String,
+) -> Nil {
+  record.keep(
+    context,
+    audit.Action(
+      actor: audit.Engine,
+      on_behalf_of: option.from_result(access.owner(context, grant.session_id)),
+      name: "send.refused",
+      target: request_id(grant.turn_id, call_id),
+      outcome: audit.Denied,
+      facts: dict.from_list([
+        #("turn_id", audit.Code(grant.turn_id)),
+        #("reason", audit.Code(reason)),
+      ]),
+    ),
+  )
 }

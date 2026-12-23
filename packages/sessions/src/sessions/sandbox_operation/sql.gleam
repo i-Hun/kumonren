@@ -71,6 +71,49 @@ returning operation_id;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `find_admission` query
+/// defined in `./src/sessions/sandbox_operation/sql/find_admission.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FindAdmissionRow {
+  FindAdmissionRow(operation_id: String)
+}
+
+/// Runs the `find_admission` query
+/// defined in `./src/sessions/sandbox_operation/sql/find_admission.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn find_admission(
+  db: pog.Connection,
+  operation_id: String,
+  sandbox_name: String,
+  arg_3: String,
+  turn_id: String,
+  arg_5: Int,
+) -> Result(pog.Returned(FindAdmissionRow), pog.QueryError) {
+  let decoder = {
+    use operation_id <- decode.field(0, decode.string)
+    decode.success(FindAdmissionRow(operation_id:))
+  }
+
+  "select operation_id from sessions.sandbox_operation
+where operation_id = $1 and sandbox_name = $2 and action = $3::text
+  and turn_id = $4 and claim_number = $5;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(operation_id))
+  |> pog.parameter(pog.text(sandbox_name))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.parameter(pog.int(arg_5))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `finish` query
 /// defined in `./src/sessions/sandbox_operation/sql/finish.sql`.
 ///

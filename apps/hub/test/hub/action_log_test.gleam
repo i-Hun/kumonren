@@ -3,6 +3,7 @@
 
 import approvals
 import audit
+import gleam/dict
 import gleam/erlang/process
 import gleam/http
 import gleam/list
@@ -296,6 +297,73 @@ pub fn an_allow_that_cannot_be_recorded_is_not_given_test() {
       support.post("/internal/v1/turns/claim", "wrong", "k", []),
     )
   Nil
+}
+
+pub fn a_refused_send_is_recorded_with_its_reason_test() {
+  use hub <- send_support.hub(Ok("delivered"))
+  let context = hub.context
+  let #(_, turn) = send_support.claimed(context)
+  let start = mark(hub.db)
+  let _ = content(send(context, turn, "c1", "{\"text\":\"a\u{202E}b\"}"))
+  let #(session, turn, card) = asked(context)
+  let assert #(200, _) = answer(context, session, turn.id, card, "approve")
+  let turn = resume(context, session)
+  // A budget that does not exist has nothing left.
+  let poor = Context(..context, account: support.fresh("empty"))
+  let _ = content(send(poor, turn, "c1", send_support.arguments))
+  let refused = named(after(hub.db, start), "send.refused")
+  assert list.map(refused, fn(entry) {
+      #(entry.action.actor, entry.action.on_behalf_of, entry.action.outcome)
+    })
+    |> list.unique
+    == [#(audit.Engine, Some(local), audit.Denied)]
+  let reason = fn(entry: audit.RecordedAction) {
+    dict.get(entry.action.facts, "reason")
+  }
+  assert list.any(refused, fn(entry) {
+    reason(entry) == Ok(audit.Code("hidden_characters"))
+  })
+  assert list.any(refused, fn(entry) {
+    entry.action.target == card.id
+    && reason(entry) == Ok(audit.Code("budget_exhausted"))
+  })
+}
+
+pub fn a_model_request_over_its_cap_is_recorded_test() {
+  use db <- support.with_database
+  let sends = process.new_subject()
+  let provider = support.provider(sends, support.model, fn() { Nil })
+  let context = support.hub(db, Some(provider))
+  let turn = support.claimed(context, support.fresh("model"))
+  let start = mark(db)
+  let #(status, _) =
+    support.call(
+      Context(..context, turn_limit_micro: 1),
+      turn,
+      turn.token,
+      "model-calls",
+      "model-1",
+      support.model_body(support.model),
+    )
+  assert status == 409
+  let entries = targeting(after(db, start), "turn/" <> turn.id)
+  let refused = named(entries, "model.request")
+  assert who(refused)
+    == [#("model.request", audit.Engine, Some(local), audit.Denied)]
+  let assert [entry] = refused
+  assert dict.get(entry.action.facts, "reason")
+    == Ok(audit.Code("turn_limit_reached"))
+}
+
+pub fn the_operator_sees_the_facts_of_a_change_test() {
+  use db <- support.with_database
+  use admin <- with_administrator(db)
+  let member = someone(db, "Ada").id
+  let start = mark(db)
+  let assert Ok(_) =
+    operator.run(db, operator.AddToTeam(admin, support.fresh("team"), member))
+  let assert Ok(text) = operator.run(db, operator.ListActions(start))
+  assert string.contains(text, "member=" <> member <> " role=member")
 }
 
 pub fn the_operator_reads_the_log_test() {

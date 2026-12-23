@@ -63,6 +63,7 @@ pub fn an_open_operation_blocks_only_its_sandbox_test() {
       first,
       a,
       1,
+      fn(_, _) { Ok(Nil) },
     )
     == Ok(True)
   let assert Ok(_) = sessions.fail_turn(turns, first, 1, "failed")
