@@ -5,6 +5,7 @@
 
 import gleam/dict.{type Dict}
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 import registry
@@ -15,8 +16,11 @@ import storage
 pub fn query(
   result: Result(value, pog.QueryError),
 ) -> Result(value, registry.Refusal) {
-  use error <- result.map_error(result)
-  case storage.failure(error) {
+  result.map_error(result, fn(error) { refusal(storage.failure(error)) })
+}
+
+pub fn refusal(failure: storage.Failure) -> registry.Refusal {
+  case failure {
     storage.Unavailable -> registry.TryAgain
     storage.Constraint(name:) -> registry.Failed(detail: "constraint " <> name)
     storage.Defect(detail:) -> registry.Failed(detail:)
@@ -40,4 +44,44 @@ pub fn list_shared(
 ) -> Result(List(#(String, String)), registry.Refusal) {
   use found <- result.map(query(sql.list_shared(db, scopes)))
   list.map(found.rows, fn(row) { #(row.scope, row.name) })
+}
+
+pub fn find_proposal(
+  db: pog.Connection,
+  scopes: List(String),
+  id: String,
+) -> Result(Option(#(domain.Proposal, String)), registry.Refusal) {
+  use found <- result.map(query(sql.find_proposal(db, id, scopes)))
+  list.first(found.rows)
+  |> option.from_result
+  |> option.map(fn(row) {
+    #(
+      domain.Proposal(
+        id: row.id,
+        scope: row.scope,
+        name: row.name,
+        from: row.from_scope,
+        base: row.base,
+        sha256: row.sha256,
+        note: row.note,
+        proposed_by: row.proposed_by,
+        proposed_at: row.proposed_at,
+        decided: decided(row.version, row.answer, row.decided_by),
+      ),
+      row.body,
+    )
+  })
+}
+
+/// The table allows no other mix of the three columns.
+pub fn decided(
+  version: Option(Int),
+  answer: Option(String),
+  by: Option(String),
+) -> Option(domain.Decided) {
+  case version, answer, by {
+    Some(version), _, Some(by) -> Some(domain.Decided(Ok(version), by))
+    _, Some(answer), Some(by) -> Some(domain.Decided(Error(answer), by))
+    _, _, _ -> None
+  }
 }

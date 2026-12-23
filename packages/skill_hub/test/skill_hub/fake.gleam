@@ -2,6 +2,8 @@
 //// does not replace fails with a defect, so an unexpected call is visible in
 //// the result.
 
+import gleam/option.{None}
+import gleam/time/timestamp
 import registry
 import skill_hub
 import skill_hub/bundle
@@ -58,5 +60,26 @@ pub fn unreachable() -> skill_hub.Store {
     list_access: fn(_) { Error(unused) },
     list_shared: fn(_) { Error(unused) },
     list_label: fn(_, _, _) { Error(unused) },
+    shown: fn(_, _) { Error(unused) },
+    add_proposal: fn(_) { Error(unused) },
+    list_proposals: fn(_) { Error(unused) },
+    find_proposal: fn(_, _) { Error(unused) },
+    decide_proposal: fn(_) { Error(domain.Refused(unused)) },
+  )
+}
+
+/// A proposal that waits, from a team that uses the skill.
+pub fn proposal(sha256: String) -> domain.Proposal {
+  domain.Proposal(
+    id: "p1",
+    scope: "team/finance",
+    name: "month-report",
+    from: "team/sales",
+    base: 3,
+    sha256:,
+    note: "Adds the rates of May.",
+    proposed_by: "eve",
+    proposed_at: timestamp.from_unix_seconds(0),
+    decided: None,
   )
 }

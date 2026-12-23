@@ -7,14 +7,13 @@ import registry/change_state/sql
 import registry/domain
 import registry/ports
 import registry/postgres as shared
-import storage
 
+/// Runs in a transaction.
 pub fn change(
-  db: pog.Connection,
+  tx: pog.Connection,
   target: domain.Target,
   change: ports.Change,
 ) -> Result(domain.Outcome, ports.StoreError) {
-  use tx <- storage.transaction(db, on_failure: shared.store_error)
   use versions <- result.try(shared.lock(tx, target))
   let ports.Change(version: number, sha256:, step:, person:) = change
   use outcome <- result.try(

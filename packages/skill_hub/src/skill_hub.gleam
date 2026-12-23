@@ -3,9 +3,8 @@
 //// A skill is a directory of text files with a `SKILL.md`. The registry keeps
 //// its versions and labels; this module decides which text may become one. A
 //// text that does not pass the check is neither reviewed nor published, and
-//// `read_skill` gives only texts that passed it.
-////
-//// A skill is data: nothing here runs any part of it, and it gives no right.
+//// `read_skill` gives only texts that passed it. A skill is data: nothing here
+//// runs any part of it, and it gives no right.
 ////
 //// `scopes` are the scopes in which the person may take this step, as in the
 //// registry. History and labels of a skill are read and moved through the
@@ -15,22 +14,29 @@
 //// find it and read the version under a label, and see neither drafts nor
 //// history. When the owner takes that back, the skill is absent for them again.
 ////
+//// A scope that may use a skill can propose a change to it. The owner compares
+//// the files with those of the version it was made from, and takes the proposal
+//// as the next draft or declines it. A taken one still has to be reviewed.
+////
 //// The types are repeated in `skill_hub/domain`, because the slices need them
 //// and cannot import this file.
 
 import gleam/list
 import gleam/option.{type Option}
-import gleam/time/timestamp.{type Timestamp}
 import pog
 import registry
 import skill_hub/adapters
 import skill_hub/change_access/handler as change_access_handler
 import skill_hub/change_state/handler as change_state_handler
+import skill_hub/decide_proposal/handler as decide_proposal_handler
 import skill_hub/domain
 import skill_hub/find_skills/handler as find_skills_handler
 import skill_hub/inspect/handler as inspect_handler
 import skill_hub/list_access/handler as list_access_handler
+import skill_hub/list_proposals/handler as list_proposals_handler
 import skill_hub/ports
+import skill_hub/propose/handler as propose_handler
+import skill_hub/read_proposal/handler as read_proposal_handler
 import skill_hub/read_skill/handler as read_skill_handler
 import skill_hub/save_draft/handler as save_draft_handler
 
@@ -73,15 +79,22 @@ pub type Found {
   )
 }
 
-/// Changes for one scope are numbered from 1, and the last one decides.
-pub type AccessChange {
-  AccessChange(
-    with: String,
-    number: Int,
-    given: Bool,
-    changed_by: String,
-    changed_at: Timestamp,
-  )
+/// One change of the access: `with` which scope, `number`, `given`,
+/// `changed_by`, `changed_at`. Changes for one scope are numbered from 1, and
+/// the last one decides. The record only comes out, so nobody else makes one.
+pub type AccessChange =
+  domain.AccessChange
+
+/// A proposal without its files, for reading like `AccessChange`. `decided` is
+/// `None` while it waits, then it says `by` whom and the `result`: `Ok` with
+/// the version it became, or `Error` with the answer.
+pub type Proposal =
+  domain.Proposal
+
+pub type Decision {
+  /// The files become the draft with this number.
+  Take(version: Int)
+  Decline(answer: String)
 }
 
 pub type Refusal {
@@ -91,7 +104,11 @@ pub type Refusal {
   NeverChecked
   /// Somebody changed the access after the person saw it.
   AccessChanged
-  /// The answer of the registry.
+  /// The id belongs to another proposal.
+  ProposalIdReused
+  /// Somebody decided about the proposal before.
+  AlreadyDecided
+  /// The answer of the registry, or one of this module in its words.
   Refused(registry.Refusal)
 }
 
@@ -120,9 +137,7 @@ pub fn save_draft(
     save_draft_handler.Command(
       skill: domain.Key(scopes:, scope:, name:),
       version:,
-      files: list.map(files, fn(file) {
-        domain.File(path: file.path, text: file.text)
-      }),
+      files: list.map(files, to_file),
       seen:,
       person:,
     ),
@@ -266,13 +281,86 @@ pub fn list_access(
   name name: String,
 ) -> Result(List(AccessChange), Refusal) {
   list_access_handler.handle(store, domain.Key(scopes:, scope:, name:))
-  |> answer(
-    list.map(_, fn(change) {
-      let domain.AccessChange(with:, number:, given:, changed_by:, changed_at:) =
-        change
-      AccessChange(with:, number:, given:, changed_by:, changed_at:)
+  |> answer(fn(changes) { changes })
+}
+
+/// Proposes other files for a skill that is shared with `from`, one of
+/// `scopes`. `base` is the version that the person changed: one that a label
+/// shows or has shown. `id` is chosen by the caller, so a repeat proposes
+/// nothing twice. A text that the check refuses gives `CheckFailed`, and equal
+/// files `Refused(registry.Invalid("files"))`.
+pub fn propose(
+  store: Store,
+  scopes scopes: List(String),
+  from from: String,
+  scope scope: String,
+  name name: String,
+  id id: String,
+  base base: Int,
+  files files: List(File),
+  note note: String,
+  person person: String,
+) -> Result(registry.Outcome, Refusal) {
+  propose_handler.handle(
+    store,
+    propose_handler.Command(
+      skill: domain.Key(scopes:, scope:, name:),
+      from:,
+      id:,
+      base:,
+      files: list.map(files, to_file),
+      note:,
+      person:,
+    ),
+  )
+  |> answer(outcome)
+}
+
+/// The proposals to the skills of `scopes`, and those that `scopes` sent and
+/// whose skill they may still use, the oldest first.
+pub fn list_proposals(
+  store: Store,
+  scopes scopes: List(String),
+) -> Result(List(Proposal), Refusal) {
+  list_proposals_handler.handle(store, scopes)
+  |> answer(fn(found) { found })
+}
+
+/// One of the same proposals with its files.
+pub fn read_proposal(
+  store: Store,
+  scopes scopes: List(String),
+  id id: String,
+) -> Result(#(Proposal, List(File)), Refusal) {
+  read_proposal_handler.handle(
+    store,
+    read_proposal_handler.Command(scopes:, id:),
+  )
+  |> answer(fn(found) { #(found.0, list.map(found.1, file)) })
+}
+
+/// The owner decides once. A wrong number or a draft that stands already is
+/// refused as in `save_draft`, and the proposal stays open. The base may be
+/// older than the version in use: the owner settles that in the draft.
+pub fn decide_proposal(
+  store: Store,
+  scopes scopes: List(String),
+  id id: String,
+  decision decision: Decision,
+  person person: String,
+) -> Result(registry.Outcome, Refusal) {
+  decide_proposal_handler.handle(
+    store,
+    ports.NewDecision(scopes:, id:, person:, result: case decision {
+      Take(version:) -> Ok(version)
+      Decline(answer:) -> Error(answer)
     }),
   )
+  |> answer(outcome)
+}
+
+fn to_file(file: File) -> domain.File {
+  domain.File(path: file.path, text: file.text)
 }
 
 fn file(file: domain.File) -> File {
@@ -300,6 +388,9 @@ fn answer(
     Error(domain.CheckFailed(findings:)) ->
       Error(CheckFailed(list.map(findings, finding)))
     Error(domain.Invalid(field:)) -> Error(Refused(registry.Invalid(field:)))
+    Error(domain.NotFound) -> Error(Refused(registry.NotFound))
+    Error(domain.ProposalIdReused) -> Error(ProposalIdReused)
+    Error(domain.AlreadyDecided) -> Error(AlreadyDecided)
     Error(domain.AccessChanged) -> Error(AccessChanged)
     Error(domain.TextChanged) -> Error(Refused(registry.TextChanged))
     Error(domain.NeverChecked) -> Error(NeverChecked)

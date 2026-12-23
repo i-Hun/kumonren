@@ -8,7 +8,7 @@ import gleam/dict.{type Dict}
 import gleam/option.{type Option}
 import skill_hub/domain.{
   type Access, type AccessChange, type Card, type Key, type Listed, type Outcome,
-  type Stored,
+  type Proposal, type Stored,
 }
 
 pub type Draft {
@@ -21,6 +21,30 @@ pub type Change {
 
 pub type NewAccess {
   NewAccess(with: String, number: Int, given: Bool, person: String)
+}
+
+pub type NewProposal {
+  NewProposal(
+    id: String,
+    scope: String,
+    name: String,
+    from: String,
+    base: Int,
+    body: String,
+    sha256: String,
+    note: String,
+    person: String,
+  )
+}
+
+pub type NewDecision {
+  NewDecision(
+    scopes: List(String),
+    id: String,
+    /// As in `domain.Decided`.
+    result: Result(Int, String),
+    person: String,
+  )
 }
 
 pub type Store(refusal) {
@@ -43,6 +67,19 @@ pub type Store(refusal) {
     list_access: fn(Key) -> Result(List(AccessChange), refusal),
     /// Scope and name of the skills that are shared with one of these scopes.
     list_shared: fn(List(String)) -> Result(List(#(String, String)), refusal),
+    /// The digest of a version that a label shows or has shown.
+    shown: fn(Key, Int) -> Result(Option(String), refusal),
+    /// `False` when this id is taken already: nothing was written.
+    add_proposal: fn(NewProposal) -> Result(Bool, refusal),
+    /// The proposals that one of these scopes got, and those that it sent and
+    /// whose skill it may still use.
+    list_proposals: fn(List(String)) -> Result(List(Proposal), refusal),
+    /// One of the same proposals with its text.
+    find_proposal: fn(List(String), String) ->
+      Result(Option(#(Proposal, String)), refusal),
+    /// Decides by `domain.decide`. A proposal that is taken and its draft are
+    /// written together or not at all.
+    decide_proposal: fn(NewDecision) -> Result(Outcome, domain.Refusal(refusal)),
     /// The version under a label of every skill of these scopes and of these
     /// single skills.
     list_label: fn(List(String), List(#(String, String)), String) ->

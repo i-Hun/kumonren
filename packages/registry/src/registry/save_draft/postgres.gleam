@@ -7,16 +7,14 @@ import registry/domain
 import registry/ports
 import registry/postgres as shared
 import registry/save_draft/sql
-import storage
 
-/// A record and its first draft are written together: a refused or broken call
-/// leaves no empty record behind.
+/// Runs in a transaction: a record and its first draft are written together, and
+/// a refused or broken call leaves no empty record behind.
 pub fn save(
-  db: pog.Connection,
+  tx: pog.Connection,
   target: domain.Target,
   draft: ports.Draft,
 ) -> Result(domain.Outcome, ports.StoreError) {
-  use tx <- storage.transaction(db, on_failure: shared.store_error)
   let scope = domain.scope(target)
   let kind = domain.kind_to_text(domain.kind(target))
   let name = domain.name(target)

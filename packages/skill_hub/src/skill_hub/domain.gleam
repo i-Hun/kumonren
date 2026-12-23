@@ -1,6 +1,8 @@
 //// Words of the skill module. Pure: no database, clock, network or process.
 
+import gleam/bit_array
 import gleam/bool
+import gleam/crypto
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -48,6 +50,31 @@ pub type AccessChange {
 /// What the last change of the access says.
 pub type Access {
   Access(number: Int, given: Bool, changed_by: String)
+}
+
+/// What the owner of a skill said to a proposal: `Ok` with the number of the
+/// draft that it became, or `Error` with the answer why not.
+pub type Decided {
+  Decided(result: Result(Int, String), by: String)
+}
+
+/// A change that a scope proposes to a skill that it uses but does not own.
+pub type Proposal {
+  Proposal(
+    id: String,
+    scope: String,
+    name: String,
+    from: String,
+    /// The version that the proposal changes.
+    base: Int,
+    sha256: String,
+    /// Why, in the words of the person who proposes it.
+    note: String,
+    proposed_by: String,
+    proposed_at: Timestamp,
+    /// `None` while it waits.
+    decided: Option(Decided),
+  )
 }
 
 pub type Step {
@@ -102,8 +129,14 @@ pub type Problem {
 pub type Refusal(refusal) {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
+  /// No such skill, version or proposal, or not for this person.
+  NotFound
   /// Somebody changed the access after the person saw it.
   AccessChanged
+  /// The id belongs to another proposal.
+  ProposalIdReused
+  /// Somebody decided about the proposal before.
+  AlreadyDecided
   CheckFailed(findings: List(Finding))
   /// The text is not the one that the person saw.
   TextChanged
@@ -212,4 +245,52 @@ pub fn check_identifier(
     True -> Ok(Nil)
     False -> Error(Invalid(field:))
   }
+}
+
+/// A decision is final. The same person may send the same one again after a
+/// lost answer.
+pub fn decide(
+  last: Option(Decided),
+  result result: Result(Int, String),
+  person person: String,
+) -> Result(Outcome, Refusal(refusal)) {
+  case last {
+    None -> Ok(Done)
+    Some(last) if last.result == result && last.by == person -> Ok(Repeated)
+    Some(_) -> Error(AlreadyDecided)
+  }
+}
+
+/// The limit of the registry for one version, where a proposal ends up.
+const body_byte_limit = 1_000_000
+
+pub fn check_size(body: String) -> Result(Nil, Refusal(refusal)) {
+  case bit_array.byte_size(bit_array.from_string(body)) <= body_byte_limit {
+    True -> Ok(Nil)
+    False -> Error(Invalid(field: "files"))
+  }
+}
+
+const sentence_limit = 2000
+
+/// A short text of a person for another one: seen in full, or refused.
+pub fn check_sentence(
+  text: String,
+  field: String,
+) -> Result(Nil, Refusal(refusal)) {
+  case
+    string.trim(text) != ""
+    && string.length(text) <= sentence_limit
+    && hidden_character(text) == None
+  {
+    True -> Ok(Nil)
+    False -> Error(Invalid(field:))
+  }
+}
+
+/// SHA-256 in hex, as the registry writes it.
+pub fn digest(body: String) -> String {
+  crypto.hash(crypto.Sha256, bit_array.from_string(body))
+  |> bit_array.base16_encode
+  |> string.lowercase
 }
