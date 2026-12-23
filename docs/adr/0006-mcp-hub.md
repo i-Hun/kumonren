@@ -1,6 +1,6 @@
 # ADR-0006: MCP hub: agentgateway plus our catalog and vault
 
-Status: proposed 2026-12; amended 2026-12-20 and 2026-12-23 (protocol revision, decision channel, `cowboy`).
+Status: accepted by the owner 2026-12-23, proposed 2026-12; amended 2026-12-20 and 2026-12-23 (protocol revision, decision channel, `cowboy`). Not built yet ([#61](https://github.com/i-Hun/kumoren/issues/61)).
 
 ## Context
 Hundreds of tools, many destructive; full schemas flood the context.
