@@ -1,0 +1,33 @@
+//// PostgreSQL adapter of the role slice.
+
+import gleam/bool
+import gleam/result
+import pog
+import rights/domain
+import rights/ports
+import rights/postgres as shared
+
+/// Runs in a transaction.
+pub fn change(
+  tx: pog.Connection,
+  new: ports.NewRole,
+) -> Result(domain.Outcome, ports.StoreError) {
+  let ports.NewRole(scope:, member:, role:, seen:, person:) = new
+  use known <- result.try(shared.lock(tx, scope))
+  use held <- result.try(shared.held(tx, person))
+  use _ <- result.try(
+    domain.manages(held, scope, known:) |> result.map_error(ports.Refused),
+  )
+  use last <- result.try(shared.last_change(tx, scope, member))
+  use outcome <- result.try(
+    domain.change(last, role:, seen:, person:)
+    |> result.map_error(ports.Refused),
+  )
+  use <- bool.guard(when: outcome == domain.Repeated, return: Ok(outcome))
+  use administrators <- result.try(shared.administrators(tx))
+  use _ <- result.try(
+    domain.keeps_administrator(administrators, scope, member, role)
+    |> result.map_error(ports.Refused),
+  )
+  shared.add_change(tx, scope, member:, number: seen + 1, role:, person:)
+}

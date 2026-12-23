@@ -1,0 +1,49 @@
+//// What this module needs from the outside. A port is a record of functions;
+//// tests pass a fake, the application passes an adapter.
+
+import gleam/option.{type Option}
+import gleam/time/timestamp.{type Timestamp}
+import rights/domain
+
+pub type StoreError {
+  /// A rule refused the call. Nothing was written.
+  Refused(domain.Refusal)
+  /// Not stored, or unknown. The same call may be sent again.
+  StoreUnavailable
+  /// A defect. Sending again will not help.
+  StoreDefect(detail: String)
+}
+
+pub type NewRole {
+  NewRole(
+    scope: domain.Scope,
+    member: String,
+    role: Option(domain.Role),
+    seen: Int,
+    person: String,
+  )
+}
+
+pub type RoleChange {
+  RoleChange(
+    member: String,
+    number: Int,
+    role: Option(domain.Role),
+    changed_by: String,
+    changed_at: Timestamp,
+  )
+}
+
+pub type Store {
+  Store(
+    /// The roles that a person has now, read from the database at every call.
+    held: fn(String) -> Result(List(domain.Held), StoreError),
+    find_scope: fn(domain.Scope) -> Result(Bool, StoreError),
+    /// The team and the person who creates it.
+    create_team: fn(domain.Scope, String) -> Result(domain.Outcome, StoreError),
+    /// The right of the person is checked under the lock of the change.
+    change_role: fn(NewRole) -> Result(domain.Outcome, StoreError),
+    first_administrator: fn(String) -> Result(domain.Outcome, StoreError),
+    list_roles: fn(domain.Scope) -> Result(List(RoleChange), StoreError),
+  )
+}

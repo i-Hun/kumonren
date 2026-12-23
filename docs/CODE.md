@@ -21,6 +21,7 @@ packages/models/     one paid model request: reserve, send, save its answer, set
 packages/approvals/  one yes of a person permits one action
 packages/registry/   versions and labels of skills, MCP servers and agent profiles
 packages/skill_hub/  the check of a skill, its use by other scopes and the changes they propose
+packages/rights/     roles of people and what they allow
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
 deploy/helm/         the chart for Kubernetes
