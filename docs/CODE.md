@@ -123,8 +123,7 @@ has unknown outcome. Neither replay nor recovery should repeat such a call.
 A mismatch exits nonzero with the step, expected and actual, without printing
 private text. Step 0 covers loading and the opening. Missing or old inputs,
 unfinished or failed turns, retries without saved answers, checkpoints and
-held calls are not replayable. Offline replay also cannot verify a recovered
-turn that synthesized an unknown result for an interrupted dispatch.
+held calls are not replayable. Offline replay excludes synthesized unknown dispatch results.
 
 `gleam test` checks the [synthetic traces](../test/replay) without rewriting
 them. Only after an intentional behavior change, run `gleam run -m refresh_replay`
