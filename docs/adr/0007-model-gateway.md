@@ -1,6 +1,6 @@
 # ADR-0007: Model gateway
 
-Status: proposed 2026-12; amended 2026-12-20. Amended by [ADR-0042](0042-models-through-agentgateway-and-litellm.md).
+Status: accepted 2026-12-23, proposed 2026-12; amended 2026-12-20. Amended by [ADR-0042](0042-models-through-agentgateway-and-litellm.md). Not built yet: both gateways, fallback, own keys of a user, local-only routing.
 
 ## Context
 Every model call must be authorized, metered and attributable, on-prem and air-gapped.

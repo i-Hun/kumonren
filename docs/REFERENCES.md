@@ -35,4 +35,15 @@ Versions are in `manifest.toml` of each package. Any maintained Hex package may 
 - `wisp` and `mist`: HTTP.
 - `grpcbox`: gRPC, for OpenShell.
 
+## Tried and not taken
+
+**[glinter](https://hex.pm/packages/glinter) 2.19.2**, a linter for Gleam, run on 23 December 2026 on `d620995`: 202 files of `src/`, without generated SQL.
+
+- It gave 1,376 findings with its default rules. 1,117 ask for argument labels. Of 72 "unused" exports 47 are used by another package, because it reads one package at a time. Its three errors are the `panic` that [CODE.md](CODE.md#rules) allows, so it would stop CI.
+- Three of its rules look for lost errors: 46 findings, one of them a real defect, a damaged saved answer reported as a passing failure. It does not look at `result.replace_error`, which hides an error the same way and stands in 75 lines.
+- The compiler and `check_code.py` already refuse `panic`, `todo`, `let assert`, duplicate imports, unused private code and unused results. Only glinter sees a forgotten `echo`, a division by a literal zero and `let _ =` on a result. We have none of the first two.
+- It has one author, and its last release is from July 2026. It would add ten packages.
+
+So it is no gate in CI. Look again when it reads several packages as one project.
+
 The reasons for older choices are in the [decisions](adr/README.md).

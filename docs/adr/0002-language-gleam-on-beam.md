@@ -17,4 +17,5 @@ Restored from the version before `5d6d9df` was trimmed.
 - **Own queue or protocol code to avoid FFI:** their failure modes become our responsibility. Do it only where a trial shows that it pays.
 
 ## Consequences
+- A smaller ecosystem costs more in learning and integration.
 - Types prove neither commits nor exactly-once effects: runtime checks stay; FFI needs decoder and packaging tests.

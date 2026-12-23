@@ -1,6 +1,6 @@
 # ADR-0044: A Gleam core, packages in Elixir are welcome
 
-Status: accepted when its pull request is merged. Supersedes the ban on Elixir and the choice of the job queue in [ADR-0040](0040-one-repository-gleam-only.md).
+Status: accepted 2026-12-22. Supersedes the ban on Elixir and the choice of the job queue in [ADR-0040](0040-one-repository-gleam-only.md).
 
 ## Context
 ADR-0040 said "Gleam only" and gave up Oban and Ecto for that reason. The owner never meant a ban: the core is written in Gleam, packages from Elixir are fine, and code of our own is fine where it pays. The danger that ADR-0040 saw is still real. The last prototype was 58 % Erlang, because agents wrote logic in it.
