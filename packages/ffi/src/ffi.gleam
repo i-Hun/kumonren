@@ -3,10 +3,13 @@
 //// HTTP through `httpc`, gRPC through `grpcbox`, jobs through `Oban`.
 
 import ffi/address
+import ffi/aes
+import ffi/application
 import ffi/clock
 import ffi/ed25519
 import ffi/grpc
 import ffi/http_messages
+import ffi/oidc
 import ffi/signal
 import gleam/dynamic.{type Dynamic}
 import gleam/erlang/atom.{type Atom}
@@ -26,6 +29,21 @@ pub const ed25519_public_key = ed25519.public_key
 pub const ed25519_sign = ed25519.sign
 
 pub const ed25519_verify = ed25519.verify
+
+/// Sign-in at an OpenID Connect provider through `oidcc`.
+pub const oidc_start = oidc.start
+
+pub const oidc_client = oidc.client
+
+pub const oidc_sign_in_url = oidc.sign_in_url
+
+pub const oidc_exchange = oidc.exchange
+
+pub const oidc_refresh = oidc.refresh
+
+pub const aes_seal = aes.seal
+
+pub const aes_open = aes.open
 
 /// Convert only lost sockets that pog 4.1 cannot represent as a QueryError.
 @external(erlang, "Elixir.Ffi.Pog", "connected")
@@ -54,10 +72,7 @@ pub fn open_grpc(
   port port: Int,
   certificates certificates: Certificates,
 ) -> Result(Channel, String) {
-  use _ <- result.try(
-    ensure_all_started(atom.create("grpcbox"))
-    |> result.map_error(string.inspect),
-  )
+  use _ <- result.try(application.start(["grpcbox"]))
   grpc.open(
     name,
     host,
@@ -142,7 +157,7 @@ pub type HttpFailure {
 pub const monotonic_ms = clock.monotonic_ms
 
 pub type HttpReply =
-  #(Int, List(#(String, String)), BitArray)
+  http_messages.Reply
 
 /// One POST request with `httpc`, the client of Erlang. `gleam_httpc` wraps it
 /// too, but cannot switch off its repeat after a `Retry-After` reply. The
@@ -156,7 +171,7 @@ pub fn http_post(
   timeout_ms timeout_ms: Int,
 ) -> Result(HttpReply, HttpFailure) {
   let text = charlist.from_string
-  #(text(url), http_headers(headers), text(content_type), body)
+  #(text(url), http_messages.request_headers(headers), text(content_type), body)
   |> http_send("post", _, timeout_ms)
 }
 
@@ -173,7 +188,7 @@ pub fn http_request(
   timeout_ms timeout_ms: Int,
 ) -> Result(HttpReply, HttpFailure) {
   let text = charlist.from_string
-  let headers = http_headers(headers)
+  let headers = http_messages.request_headers(headers)
   case method {
     HttpGet -> http_send("get", #(text(url), headers), timeout_ms)
     HttpPut ->
@@ -181,17 +196,12 @@ pub fn http_request(
   }
 }
 
-fn http_headers(headers: List(#(String, String))) {
-  use header <- list.map(headers)
-  #(charlist.from_string(header.0), charlist.from_string(header.1))
-}
-
 fn http_send(
   method: String,
   request: request,
   timeout_ms: Int,
 ) -> Result(HttpReply, HttpFailure) {
-  use _ <- result.try(start_http_client())
+  use _ <- result.try(http_messages.start() |> result.replace_error(HttpBroken))
   httpc_request(
     atom.create(method),
     request,
@@ -209,9 +219,6 @@ pub type HttpAnswer(state) {
   HttpStreamed(state)
 }
 
-/// Time on top of the timeout for a fold that still works on the last bytes.
-const fold_grace_ms = 1000
-
 /// Like `http_post`, but the body of a reply with status 200 is folded while it
 /// arrives: `fold` gets the headers and the next bytes, cut anywhere. Bytes that
 /// came together with the headers may wait for the next ones. The end of a body
@@ -227,7 +234,7 @@ pub fn http_post_stream(
   from state: state,
   with fold: fn(state, List(#(String, String)), BitArray) -> state,
 ) -> Result(HttpAnswer(state), HttpFailure) {
-  use _ <- result.try(start_http_client())
+  use _ <- result.try(http_messages.start() |> result.replace_error(HttpBroken))
   let text = charlist.from_string
   let answers = process.new_subject()
   // The client writes to the mailbox of the reader, never to the one of the
@@ -243,7 +250,12 @@ pub fn http_post_stream(
   let sent =
     httpc_request(
       atom.create("post"),
-      #(text(url), http_headers(headers), text(content_type), body),
+      #(
+        text(url),
+        http_messages.request_headers(headers),
+        text(content_type),
+        body,
+      ),
       http_messages.request_options(timeout_ms),
       http_messages.client_options([
         #("sync", dynamic.bool(False)),
@@ -259,11 +271,11 @@ pub fn http_post_stream(
       process.new_selector()
       |> process.select(answers)
       |> process.select_specific_monitor(monitor, fn(_) { Error(HttpBroken) })
-      |> process.selector_receive(timeout_ms + fold_grace_ms)
+      |> process.selector_receive(timeout_ms + http_messages.fold_grace_ms)
       |> result.unwrap(Error(HttpTimeout))
     case answer {
       Ok(_) -> Nil
-      Error(_) -> httpc_cancel(request_id)
+      Error(_) -> http_messages.cancel(request_id)
     }
     answer
   }
@@ -293,12 +305,6 @@ fn read_stream(
     Ok(http_messages.Unknown) ->
       read_stream(selector, deadline, headers, state, fold)
   }
-}
-
-fn start_http_client() -> Result(Nil, HttpFailure) {
-  ["inets", "ssl"]
-  |> list.try_each(fn(name) { ensure_all_started(atom.create(name)) })
-  |> result.replace_error(HttpBroken)
 }
 
 fn http_failure(failure: http_messages.Failure) -> HttpFailure {
@@ -391,10 +397,4 @@ fn httpc_request(
   options: List(#(Atom, Dynamic)),
 ) -> Dynamic
 
-@external(erlang, "httpc", "cancel_request")
-fn httpc_cancel(request_id: Dynamic) -> Nil
-
 pub const ipv4 = address.ipv4
-
-@external(erlang, "application", "ensure_all_started")
-fn ensure_all_started(application: Atom) -> Result(Dynamic, Dynamic)
