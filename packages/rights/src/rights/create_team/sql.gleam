@@ -48,7 +48,7 @@ pub type ReadCreatorRow {
 ///
 pub fn read_creator(
   db: pog.Connection,
-  scope: String,
+  arg_1: String,
 ) -> Result(pog.Returned(ReadCreatorRow), pog.QueryError) {
   let decoder = {
     use created_by <- decode.field(0, decode.string)
@@ -59,7 +59,7 @@ pub fn read_creator(
 select created_by from rights.scope where scope = $1;
 "
   |> pog.query
-  |> pog.parameter(pog.text(scope))
+  |> pog.parameter(pog.text(arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

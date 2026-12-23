@@ -26,7 +26,7 @@ pub type FindScopeRow {
 ///
 pub fn find_scope(
   db: pog.Connection,
-  scope: String,
+  arg_1: String,
 ) -> Result(pog.Returned(FindScopeRow), pog.QueryError) {
   let decoder = {
     use scope <- decode.field(0, decode.string)
@@ -37,7 +37,7 @@ pub fn find_scope(
 select scope from rights.scope where scope = $1;
 "
   |> pog.query
-  |> pog.parameter(pog.text(scope))
+  |> pog.parameter(pog.text(arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

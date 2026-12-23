@@ -15,14 +15,14 @@ import pog
 ///
 pub fn change_role(
   db: pog.Connection,
-  scope: String,
+  arg_1: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "update rights.role_change set role = 'lead' where scope = $1;
 "
   |> pog.query
-  |> pog.parameter(pog.text(scope))
+  |> pog.parameter(pog.text(arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -35,14 +35,14 @@ pub fn change_role(
 ///
 pub fn delete_roles(
   db: pog.Connection,
-  scope: String,
+  arg_1: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "delete from rights.role_change where scope = $1;
 "
   |> pog.query
-  |> pog.parameter(pog.text(scope))
+  |> pog.parameter(pog.text(arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -55,14 +55,14 @@ pub fn delete_roles(
 ///
 pub fn delete_scope(
   db: pog.Connection,
-  scope: String,
+  arg_1: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "delete from rights.scope where scope = $1;
 "
   |> pog.query
-  |> pog.parameter(pog.text(scope))
+  |> pog.parameter(pog.text(arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
