@@ -118,6 +118,7 @@ pub fn sign_in_url(
       #("state", dynamic.string(state)),
       #("nonce", dynamic.string(nonce)),
       #("pkce_verifier", dynamic.string(verifier)),
+      #("preferred_auth_methods", secret_methods()),
       #("request_opts", request_options(client.timeout_ms)),
     ]),
   )
@@ -148,6 +149,7 @@ pub fn exchange(
       #("nonce", dynamic.string(nonce)),
       #("pkce_verifier", dynamic.string(verifier)),
       #("trusted_audiences", dynamic.list([])),
+      #("preferred_auth_methods", secret_methods()),
       #("request_opts", request_options(client.timeout_ms)),
     ]),
   )
@@ -169,6 +171,7 @@ pub fn refresh(
     named([
       #("expected_subject", dynamic.string(subject)),
       #("trusted_audiences", dynamic.list([])),
+      #("preferred_auth_methods", secret_methods()),
       #("request_opts", request_options(client.timeout_ms)),
     ]),
   )
@@ -236,6 +239,16 @@ fn failure(client: Client(failure), reason: Dynamic) -> failure {
   }
 }
 
+/// How the client proves its secret. By itself `oidcc` prefers a token signed
+/// with the secret when the provider knows how to read one, and a provider such as
+/// Keycloak refuses it from a client that has only a secret.
+fn secret_methods() -> Dynamic {
+  list.map(["client_secret_post", "client_secret_basic"], fn(method) {
+    atom.to_dynamic(atom.create(method))
+  })
+  |> dynamic.list
+}
+
 fn request_options(timeout_ms: Int) -> Dynamic {
   named([#("timeout", dynamic.int(timeout_ms))])
 }
@@ -247,8 +260,8 @@ fn named(options: List(#(String, Dynamic))) -> Dynamic {
   |> dynamic.properties
 }
 
-/// Runs a call, at most two requests, in a process of its own: a late answer never reaches the mailbox
-/// of the caller, and a crash is a failure without its values.
+/// Runs a call, at most two requests, in a process of its own: a late answer never
+/// reaches the mailbox of the caller, and a crash is a failure without its values.
 fn apart(
   client: Client(failure),
   work: fn() -> Result(value, failure),
