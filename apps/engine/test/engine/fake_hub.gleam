@@ -17,7 +17,7 @@ pub type Hub {
 
 /// Run with the default steering policy and no delay between model retries.
 pub fn run(send: hub_client.Send, claimed: hub_client.Turn) -> turn.End {
-  turn.run(send, claimed, 0, finish_batches: False)
+  turn.run(send, claimed, 0, finish_batches: False, draining: fn() { False })
 }
 
 type State {

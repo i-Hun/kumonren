@@ -280,6 +280,8 @@ pub fn only_an_answer_of_the_personal_agent_is_shown_test() {
   assert !list.any(read(hub, turn, None).events, fn(event) {
     event.kind == "reply.text"
   })
+  let assert Ok(sessions.TurnFailed) =
+    sessions.fail_turn(context.turns, turn.id, 1, "ended")
 }
 
 pub fn a_field_that_is_no_boolean_is_refused_test() {

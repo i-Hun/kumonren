@@ -111,9 +111,7 @@ pub fn concurrent_claims_give_a_turn_to_one_engine_test() {
   let turn_id = support.open_turn(turns, session_id, sequence)
   let jobs =
     support.ids("worker", 20)
-    |> list.map(fn(key) {
-      fn() { sessions.claim_turn(turns, claim_key: key, lease_seconds: 60) }
-    })
+    |> list.map(fn(key) { fn() { sessions.claim_turn(turns, key, 60, None) } })
   let results = support.at_once(jobs)
   let winners = list.filter_map(results, taken)
   assert list.length(winners) == 1
@@ -133,9 +131,7 @@ pub fn concurrent_claims_give_a_turn_to_one_engine_test() {
     })
   let jobs =
     support.ids("worker", 20)
-    |> list.map(fn(key) {
-      fn() { sessions.claim_turn(turns, claim_key: key, lease_seconds: 60) }
-    })
+    |> list.map(fn(key) { fn() { sessions.claim_turn(turns, key, 60, None) } })
   let results = support.at_once(jobs)
   assert claimed_turns(results) == 5
   let winners = list.filter_map(results, taken)
@@ -157,6 +153,7 @@ pub fn oldest_turn_waits_first_test() {
       turns,
       claim_key: support.fresh("worker"),
       lease_seconds: 60,
+      sandbox: None,
     )
   assert claimed == first_turn
   assert asked == "first question"
@@ -165,6 +162,7 @@ pub fn oldest_turn_waits_first_test() {
       turns,
       claim_key: support.fresh("worker"),
       lease_seconds: 60,
+      sandbox: None,
     )
   assert next == second_turn
   assert next_asked == "second question"
@@ -178,11 +176,11 @@ pub fn a_repeat_claim_returns_the_same_turn_test() {
   let turn_id = support.open_turn(turns, session_id, sequence)
   let key = support.fresh("worker")
   let assert Ok(sessions.Claimed(turn_id: claimed, question: asked, ..)) =
-    sessions.claim_turn(turns, claim_key: key, lease_seconds: 60)
+    sessions.claim_turn(turns, key, 60, None)
   assert claimed == turn_id
   assert asked == "one question"
   let assert Ok(sessions.Claimed(turn_id: again, ..)) =
-    sessions.claim_turn(turns, claim_key: key, lease_seconds: 60)
+    sessions.claim_turn(turns, key, 60, None)
   assert again == turn_id
   assert support.kinds(support.events(db, turn_id))
     == ["turn.opened", "turn.claimed"]
@@ -194,7 +192,7 @@ pub fn a_repeat_claim_returns_the_same_turn_test() {
       private_draft: "",
     )
     == Ok(sessions.Completed)
-  assert sessions.claim_turn(turns, claim_key: key, lease_seconds: 60)
+  assert sessions.claim_turn(turns, key, 60, None)
     == Error(sessions.ClaimFinished)
 }
 
@@ -209,11 +207,7 @@ pub fn equal_claims_never_take_two_turns_test() {
       support.open_turn(turns, session_id, sequence)
     })
   let key = support.fresh("worker")
-  let jobs =
-    list.repeat(
-      fn() { sessions.claim_turn(turns, claim_key: key, lease_seconds: 60) },
-      20,
-    )
+  let jobs = list.repeat(fn() { sessions.claim_turn(turns, key, 60, None) }, 20)
   let results = support.at_once(jobs)
   assert list.all(results, fn(result) {
     case result {

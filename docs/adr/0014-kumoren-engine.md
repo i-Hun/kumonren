@@ -14,19 +14,22 @@ The model picks the next step but must not rewrite evidence; waits may outlive t
 - The engine keeps no state ([ADR-0041](0041-launcher-and-volumes.md)); config read-only, skills are data.
 
 ## Alternatives
-- **Embed an existing personal agent:** ties recovery and permissions to its internal control flow.
-- **Two engines:** double the matrix of policy and replay tests.
+- Embedding another agent couples recovery to its control flow. Two engines double replay tests.
 
 ## Consequences
 - We own tool dispatch, context management and conformance to providers. The loop itself is described in [ARCHITECTURE.md](../ARCHITECTURE.md#agent-loop).
 - Release check: pod replaced mid-approval or mid-job resumes once, no replayed effect.
+
+## Workers
+
+Static `OneForOne` starts fixed claim loops; a factory needs dynamic starts. Restart a worker with a fresh key, never a turn. Only an unknown claim retries its key. The hub serializes sessions sharing a sandbox because Stop affects it all. [Shutdown](../ARCHITECTURE.md#shutdown) hands off between steps.
 
 ## Loop (amended 2026-12-22)
 We ported the [oh-my-pi](https://github.com/can1357/oh-my-pi) loop ([NOTICE](../../NOTICE)). Kumoren ADRs take precedence over Omnara's executor architecture, then oh-my-pi behaviour.
 
 **Taken:** the turn loop, parallel batches of reads, live steering, pause and stop, one result per call, continuation from the journal, the output budget, context compaction (the hub plans it, the engine requests a paid summary).
 
-**Left out:** telemetry (we have OTel); speculative execution (no effect before the journal); provider branches (one OpenAI-compatible gateway); soft tool requirements, harmony and cursor (tied to single providers and CLIs); TUI and extensions.
+**Left out:** telemetry, speculation, provider branches, CLI features, TUI and extensions.
 
 **Differences:**
 - A model answer may hold several calls, at most one of them effectful; further effects are refused.

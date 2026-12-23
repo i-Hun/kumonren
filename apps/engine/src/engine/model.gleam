@@ -6,6 +6,7 @@ import agent_loop.{type Completion, type ModelRequest, type PortError}
 import engine/hub_client.{type Send, type Turn}
 import engine/journal
 import gleam/bit_array
+import gleam/bool
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/json
@@ -15,11 +16,14 @@ import gleam/result
 /// out and another engine continues it.
 pub const hub_unavailable = "hub_unavailable"
 
+pub const draining = "engine_draining"
+
 pub fn complete(
   send: Send,
   turn: Turn,
   request: ModelRequest,
   pause_ms: Int,
+  is_draining: fn() -> Bool,
 ) -> Result(Completion, PortError) {
   let tools = agent_loop.tools_json(request.tools)
   let tools_bytes = bit_array.byte_size(<<tools:utf8>>)
@@ -42,8 +46,12 @@ pub fn complete(
   }
   use messages <- result.try(
     agent_loop.prepare_request(
-      prepare: fn() { prepare(send, turn, tools_bytes) |> known },
+      prepare: fn() {
+        use <- bool.guard(is_draining(), Error(agent_loop.denied(draining)))
+        prepare(send, turn, tools_bytes) |> known
+      },
       summarize: fn(through, messages) {
+        use <- bool.guard(is_draining(), Error(agent_loop.denied(draining)))
         let key = summary_key(through)
         case through < 0 {
           True ->
@@ -58,6 +66,7 @@ pub fn complete(
       },
     ),
   )
+  use <- bool.guard(is_draining(), Error(agent_loop.denied(draining)))
   use reply <- result.map(ask(
     "model-" <> int.to_string(request.number),
     messages,

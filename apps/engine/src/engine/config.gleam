@@ -3,6 +3,7 @@
 
 import envoy
 import gleam/http/request
+import gleam/int
 import gleam/result
 import gleam/string
 
@@ -14,6 +15,7 @@ pub type Config {
     engine_token: String,
     /// Finish the remaining tool batches before applying a correction.
     finish_batches: Bool,
+    concurrency: Int,
   )
 }
 
@@ -47,8 +49,18 @@ pub fn read(
     Ok("finish") -> Ok(True)
     Ok(_) -> Error(Invalid(name))
   }
-  use finish_batches <- result.map(policy)
-  Config(hub_url: url, engine_token:, finish_batches:)
+  use finish_batches <- result.try(policy)
+  let limit = "KUMOREN_ENGINE_CONCURRENCY"
+  let workers = case get(limit) {
+    Error(Nil) -> Ok(2)
+    Ok(value) ->
+      case int.parse(value) {
+        Ok(n) if n >= 1 && n <= 8 -> Ok(n)
+        _ -> Error(Invalid(limit))
+      }
+  }
+  use concurrency <- result.map(workers)
+  Config(hub_url: url, engine_token:, finish_batches:, concurrency:)
 }
 
 fn reject_slash(

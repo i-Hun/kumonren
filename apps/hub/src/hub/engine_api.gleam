@@ -23,21 +23,25 @@ import models
 import sessions
 import wisp.{type Request, type Response}
 
-/// Gives the oldest turn that no engine holds, or 204. A repeat with the same
-/// key gets the same turn and a new token.
+/// Only a live retry for the same sandbox may get a new signed token.
 pub fn claim(request: Request, context: Context) -> Response {
   use key <- require_key(request)
+  let access = case context.reports {
+    [] -> context.sandbox
+    _ -> None
+  }
   let claim =
     sessions.claim_turn(
       context.turns,
       claim_key: key,
       lease_seconds: context.claim_seconds,
+      sandbox: option.map(access, fn(sandbox) { sandbox.name }),
     )
   case claim {
     Error(refusal) -> reply.refuse(refusal)
     Ok(sessions.NothingToClaim) -> wisp.response(204)
     Ok(sessions.Claimed(turn_id:, session_id:, question:, claim_number:)) ->
-      grant(context, turn_id, session_id, claim_number, question)
+      grant(context, turn_id, session_id, claim_number, question, access)
   }
 }
 
@@ -47,9 +51,10 @@ fn grant(
   session_id: String,
   claim_number: Int,
   question: String,
+  access: Option(hub.Sandbox),
 ) -> Response {
-  let #(agent, tools, sandbox) = case context.reports, context.sandbox {
-    [], Some(access) -> #(
+  let #(agent, tools, sandbox) = case access {
+    Some(access) -> #(
       "personal",
       [],
       json.object([
@@ -58,7 +63,7 @@ fn grant(
         #("key", json.string(access.key)),
       ]),
     )
-    _, _ -> #("compare_reports", [mcp_hub.read_tool], json.null())
+    None -> #("compare_reports", [mcp_hub.read_tool], json.null())
   }
   let grant =
     identity.Grant(
@@ -308,6 +313,31 @@ pub fn tool_call(
             200,
           )
       }
+  }
+}
+
+/// Drop the lease at a durable step boundary. The signed token alone names
+/// the owner: a slow body must not outlive either the token or the claim.
+pub fn release(
+  request: Request,
+  context: Context,
+  turn_id: String,
+) -> Response {
+  use _ <- require_turn(request, context, turn_id)
+  use key <- require_key(request)
+  use <- bool.lazy_guard(key != "release", fn() {
+    reply.problem("invalid_idempotency_key", 422)
+  })
+  use body <- wisp.require_json(request)
+  use grant <- require_turn(request, context, turn_id)
+  let empty = dict.new()
+  case decode.run(body, decode.dict(decode.string, decode.dynamic)) {
+    Ok(fields) if fields == empty ->
+      case sessions.release_claim(context.db, turn_id, grant.claim_number) {
+        Ok(Nil) -> reply.ok([#("state", json.string("released"))], 200)
+        Error(refusal) -> reply.refuse(refusal)
+      }
+    _ -> reply.problem("invalid_body", 422)
   }
 }
 

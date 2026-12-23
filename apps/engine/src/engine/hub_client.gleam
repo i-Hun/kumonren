@@ -272,7 +272,11 @@ pub fn stopped(send: Send, turn: Turn) -> Result(Nil, PortError) {
   report(send, turn, "stopped", [])
 }
 
-/// The end of a turn.
+/// End this lease, not the turn. Its token fences late requests.
+pub fn release(send: Send, turn: Turn) -> Result(Nil, PortError) {
+  report(send, turn, "release", [])
+}
+
 fn report(
   send: Send,
   turn: Turn,

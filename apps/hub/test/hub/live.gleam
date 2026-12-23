@@ -134,8 +134,13 @@ pub fn personal(db: pog.Connection, provider: models.Provider) -> Context {
       window_ms: 60_000,
     )
   let assert Ok(Nil) = context.set_budget(db, config)
+  let ctx = context.build(db, config, Some(provider))
+  support.drain(Context(..ctx, sandbox: None))
   Context(
-    ..context.build(db, config, Some(provider)),
+    ..ctx,
+    sandbox: option.map(ctx.sandbox, fn(sandbox) {
+      context.Sandbox(..sandbox, name: support.fresh("sandbox"))
+    }),
     claim_seconds: 900,
     retry:,
   )
@@ -165,7 +170,12 @@ fn curl(arguments: List(String)) -> #(String, Bool) {
   }
 }
 
-fn post(url: String, token: String, body: String) -> #(Int, String) {
+pub fn post(
+  url: String,
+  token: String,
+  key: String,
+  body: String,
+) -> #(Int, String) {
   let assert #(output, False) =
     curl([
       "--max-time",
@@ -173,7 +183,7 @@ fn post(url: String, token: String, body: String) -> #(Int, String) {
       "--header",
       "authorization: Bearer " <> token,
       "--header",
-      "idempotency-key: model-1",
+      "idempotency-key: " <> key,
       "--header",
       "content-type: application/json",
       "--data-binary",
@@ -194,13 +204,13 @@ pub fn engine(
   body: List(#(String, json.Json)),
 ) -> #(Int, String) {
   let url = hub <> "/internal/v1/turns/" <> turn.id <> "/" <> action
-  post(url, turn.token, json.to_string(json.object(body)))
+  post(url, turn.token, "model-1", json.to_string(json.object(body)))
 }
 
 pub fn stop(hub: String, session: String, turn: Turn) -> #(Int, String) {
   let url =
     hub <> "/api/v1/sessions/" <> session <> "/turns/" <> turn.id <> "/stop"
-  post(url, support.access_token, "{}")
+  post(url, support.access_token, "model-1", "{}")
 }
 
 /// Asks the model in another process: the answer comes when the reply ends.

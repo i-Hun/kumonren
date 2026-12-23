@@ -136,6 +136,7 @@ pub fn the_policy_decides_whether_the_remaining_command_runs_test() {
       model_pause_ms: 0,
       stop_limit_ms: 0,
       finish_batches:,
+      draining: fn() { False },
     )
   assert end == turn.Answered
   case finish_batches {

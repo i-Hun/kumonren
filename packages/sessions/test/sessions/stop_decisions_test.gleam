@@ -23,7 +23,10 @@ fn turn(
 }
 
 fn claimed(state: domain.State, live: Bool) -> Option(decisions.TurnContent) {
-  turn(state, Some(Current(key: "worker-2", number: 2, live:)))
+  turn(
+    state,
+    Some(Current(key: "worker-2", number: 2, live:, may_interrupt: True)),
+  )
 }
 
 fn stop(session_id: String) -> domain.Stop {

@@ -27,7 +27,9 @@ fn hub() {
       ..support.settings()
     ])
   let assert Ok(config) = config.read(dict.get(settings, _))
-  Context(..context.build(support.database(), config, None), claim_seconds: 900)
+  let ctx = context.build(support.database(), config, None)
+  support.drain(Context(..ctx, sandbox: None))
+  Context(..ctx, claim_seconds: 900)
 }
 
 fn grant(ctx: context.Context, body: String) {
@@ -55,6 +57,8 @@ pub fn personal_claim_only_grants_the_local_sandbox_test() {
   assert field("url") == Ok(url)
   assert field("name") == Ok("local")
   assert field("key") == Ok(identity.sandbox_key(secret:, name: "local"))
+  let assert Ok(sessions.TurnFailed) =
+    sessions.fail_turn(ctx.turns, signed.turn_id, signed.claim_number, "ended")
 }
 
 pub fn comparison_claim_has_no_sandbox_test() {

@@ -64,6 +64,7 @@ pub fn handle(request: Request, context: Context) -> Response {
         "read-result" -> history_api.read_result(request, context, turn_id)
         "edit-result" -> history_api.edit_result(request, context, turn_id)
         "renew" -> engine_api.renew(request, context, turn_id)
+        "release" -> engine_api.release(request, context, turn_id)
         "finish" -> turn_end.finish(request, context, turn_id)
         "fail" -> turn_end.fail(request, context, turn_id)
         "stopped" -> turn_end.stopped(request, context, turn_id)

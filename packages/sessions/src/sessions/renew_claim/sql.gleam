@@ -33,3 +33,41 @@ where turn_id = $1;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `release_lease` query
+/// defined in `./src/sessions/renew_claim/sql/release_lease.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ReleaseLeaseRow {
+  ReleaseLeaseRow(turn_id: String)
+}
+
+/// Expire the lease without clearing its fence, sandbox binding or request key.
+/// Stop, renewal and takeover all use the same session and turn locks.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn release_lease(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(pog.Returned(ReleaseLeaseRow), pog.QueryError) {
+  let decoder = {
+    use turn_id <- decode.field(0, decode.string)
+    decode.success(ReleaseLeaseRow(turn_id:))
+  }
+
+  "-- Expire the lease without clearing its fence, sandbox binding or request key.
+-- Stop, renewal and takeover all use the same session and turn locks.
+update sessions.turn
+set lease_expires_at = clock_timestamp()
+where turn_id = $1 and lease_expires_at > clock_timestamp()
+returning turn_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

@@ -7,7 +7,7 @@ import sessions/accept_message/postgres as message_postgres
 import sessions/adapters
 import sessions/claim_turn/handler as claim_handler
 import sessions/close_stopped/handler as close_handler
-import sessions/complete_turn/handler as complete_handler
+import sessions/complete_turn/handler as complete
 import sessions/confirm_stop/handler as confirm_handler
 import sessions/conversation
 import sessions/domain
@@ -162,13 +162,14 @@ pub fn open_turn(
   }
 }
 
-/// A live key replays its claim; expiry starts a new lease.
+/// Only a live key in the same sandbox replays its claim.
 pub fn claim_turn(
   store: TurnStore,
-  claim_key claim_key: String,
-  lease_seconds lease_seconds: Int,
+  claim_key key: String,
+  lease_seconds seconds: Int,
+  sandbox sandbox: Option(String),
 ) -> Result(Claim, Refusal) {
-  let command = claim_handler.Command(claim_key:, lease_seconds:)
+  let command = claim_handler.Command(key, seconds, sandbox)
   case claim_handler.handle(store, command) {
     Ok(domain.Claimed(turn_id:, session_id:, question:, claim_number:)) ->
       Ok(Claimed(turn_id:, session_id:, question:, claim_number:))
@@ -189,6 +190,10 @@ pub fn renew_claim(
 ) -> Result(Nil, Refusal) {
   renew.handle(store, renew.Command(turn_id:, claim_number:, lease_seconds:))
   |> claim_result
+}
+
+pub fn release_claim(db: pog.Connection, id: String, number: Int) {
+  renewal.release(db, id, number) |> claim_result
 }
 
 /// Lock a live claim in this transaction without extending its lease.
@@ -219,8 +224,7 @@ pub fn hold_claim(
   lease_seconds lease_seconds: Int,
 ) -> Result(steering.Inbox, Refusal) {
   let store = adapters.turns_within(tx)
-  let renewed = renew_claim(store, turn_id:, claim_number:, lease_seconds:)
-  use _ <- result.map(renewed)
+  use _ <- result.map(renew_claim(store, turn_id, claim_number, lease_seconds))
   steering.locked(tx, turn_id)
 }
 
@@ -231,20 +235,19 @@ pub fn complete_turn(
   answer answer: String,
   private_draft private_draft: String,
 ) -> Result(Completed, Refusal) {
-  let command =
-    complete_handler.Command(turn_id, claim_number, answer, private_draft)
-  case complete_handler.handle(store, command) {
+  let command = complete.Command(turn_id, claim_number, answer, private_draft)
+  case complete.handle(store, command) {
     Ok(domain.Completed) -> Ok(Completed)
     Ok(domain.CompletedBefore) -> Ok(CompletedBefore)
     Ok(domain.SteeringPending) -> Ok(SteeringPending)
-    Error(complete_handler.Rejected(invalid)) -> Error(rejected(invalid))
-    Error(complete_handler.NotClaimed) -> Error(NotClaimed)
-    Error(complete_handler.ClaimLost) -> Error(ClaimLost)
-    Error(complete_handler.TurnFinished) -> Error(TurnFinished)
-    Error(complete_handler.TurnStopped) -> Error(TurnStopped)
-    Error(complete_handler.UnknownTurn) -> Error(UnknownTurn)
-    Error(complete_handler.TryAgain) -> Error(TryAgain)
-    Error(complete_handler.StoreDefect(detail:)) -> Error(StoreDefect(detail))
+    Error(complete.Rejected(invalid)) -> Error(rejected(invalid))
+    Error(complete.NotClaimed) -> Error(NotClaimed)
+    Error(complete.ClaimLost) -> Error(ClaimLost)
+    Error(complete.TurnFinished) -> Error(TurnFinished)
+    Error(complete.TurnStopped) -> Error(TurnStopped)
+    Error(complete.UnknownTurn) -> Error(UnknownTurn)
+    Error(complete.TryAgain) -> Error(TryAgain)
+    Error(complete.StoreDefect(detail:)) -> Error(StoreDefect(detail))
   }
 }
 
@@ -361,10 +364,9 @@ fn read_refusal(reason: read_handler.Refusal) -> Refusal {
   }
 }
 
-fn to_entry(entry: domain.Entry) -> Entry {
-  let turn =
-    option.map(entry.turn, fn(turn) { Turn(turn.turn_id, to_state(turn.state)) })
-  Entry(entry.sequence, entry.text, turn, entry.correction_read)
+fn to_entry(row: domain.Entry) -> Entry {
+  let turn = option.map(row.turn, fn(t) { Turn(t.turn_id, to_state(t.state)) })
+  Entry(row.sequence, row.text, turn, row.correction_read)
 }
 
 fn to_state(state: domain.State) -> State {

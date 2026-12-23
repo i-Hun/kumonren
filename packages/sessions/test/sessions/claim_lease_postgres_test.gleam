@@ -3,7 +3,7 @@
 
 import gleam/erlang/process
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/result
 import pog
 import sessions
@@ -35,7 +35,7 @@ fn claim(
   key: String,
   lease_seconds: Int,
 ) -> Result(#(String, Int), Nil) {
-  case sessions.claim_turn(turns, claim_key: key, lease_seconds:) {
+  case sessions.claim_turn(turns, key, lease_seconds, None) {
     Ok(sessions.Claimed(turn_id:, claim_number:, ..)) ->
       Ok(#(turn_id, claim_number))
     Ok(sessions.NothingToClaim) -> Error(Nil)
@@ -198,12 +198,26 @@ pub fn a_live_turn_is_not_given_away_test() {
   assert support.kinds(support.events(db, turn_id))
     == ["turn.opened", "turn.claimed"]
   wait_for_the_end_of_a_short_lease()
-  // The same key after the end is a new claim.
-  assert claim(turns, key, minute) == Ok(#(turn_id, 2))
+  assert sessions.claim_turn(turns, key, minute, None)
+    == Error(sessions.ClaimFinished)
+  assert claim(turns, support.fresh("new"), minute) == Ok(#(turn_id, 2))
   assert complete(turns, turn_id, 1) == Error(sessions.ClaimLost)
   assert support.kinds(support.events(db, turn_id))
     == ["turn.opened", "turn.claimed", "turn.claimed"]
   assert complete(turns, turn_id, 2) == Ok(sessions.Completed)
+}
+
+pub fn an_old_key_cannot_take_another_turn_after_takeover_test() {
+  use turns, messages, _ <- support.with_turns
+  let turn_id = waiting_turn(turns, messages, support.fresh("session"))
+  let old = support.fresh("old")
+  assert claim(turns, old, second) == Ok(#(turn_id, 1))
+  wait_for_the_end_of_a_short_lease()
+  assert claim(turns, support.fresh("new"), minute) == Ok(#(turn_id, 2))
+  let other = waiting_turn(turns, messages, support.fresh("session"))
+  assert sessions.claim_turn(turns, old, minute, None)
+    == Error(sessions.ClaimFinished)
+  assert claim(turns, support.fresh("fresh"), minute) == Ok(#(other, 1))
 }
 
 type Race {

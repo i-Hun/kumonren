@@ -9,6 +9,11 @@ select
   t.claim_number,
   coalesce(t.lease_expires_at > clock_timestamp(), false) as lease_live,
   t.stop_requested_at is not null as stop_requested,
+  -- Never tell a late worker to interrupt a sandbox now used by another
+  -- turn. The final silence window is for finishing an interruption only.
+  (t.sandbox_name = '' or (t.state = 'running'
+    and t.lease_expires_at > clock_timestamp() + make_interval(secs => $2::int)))
+    is true as may_interrupt,
   t.failure_code,
   m.body as question,
   a.body as answer,

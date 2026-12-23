@@ -10,7 +10,7 @@ import sessions/domain.{
 /// The last claim of a turn. `live` is the clock of the database compared with
 /// the end of the lease.
 pub type Current {
-  Current(key: String, number: Int, live: Bool)
+  Current(key: String, number: Int, live: Bool, may_interrupt: Bool)
 }
 
 /// Every fact of the turn that a decision needs, read under its lock.
@@ -33,6 +33,7 @@ pub fn content(
   claim_key claim_key: Option(String),
   claim_number claim_number: Int,
   lease_live live: Bool,
+  may_interrupt may_interrupt: Bool,
   stop_requested stop_requested: Bool,
   failure_code failure_code: Option(String),
   answer answer: Option(String),
@@ -48,7 +49,7 @@ pub fn content(
   use claim <- result.map(case claim_key {
     None if claim_number == 0 -> Ok(None)
     Some(key) if claim_number > 0 ->
-      Ok(Some(Current(key:, number: claim_number, live:)))
+      Ok(Some(Current(key:, number: claim_number, live:, may_interrupt:)))
     _ -> Error("a claim needs a key and a number")
   })
   TurnContent(turn_id:, session_id:, question:, state:, claim:)
@@ -112,8 +113,9 @@ pub fn decide_claim(
     )),
       _
     -> ClaimReplay(turn_id:, session_id:, question:, claim_number: number)
+    Some(_), _ -> ClaimRefuse(domain.ClaimFinished)
     None, Some(TurnContent(state:, ..)) if state != Running -> ClaimNothing
-    Some(turn), _ | None, Some(turn) ->
+    None, Some(turn) ->
       ClaimWrite(
         turn_id: turn.turn_id,
         session_id: turn.session_id,
@@ -151,8 +153,12 @@ pub fn standing(
     Some(TurnContent(claim: None, ..)) -> Error(domain.NotClaimed)
     Some(TurnContent(claim: Some(claim), ..)) if claim.number != claim_number ->
       Error(domain.ClaimLost)
-    Some(TurnContent(state: Stopping, ..))
-    | Some(TurnContent(state: Stopped, ..)) -> Error(domain.TurnStopped)
+    Some(TurnContent(state: Stopping, claim: Some(claim), ..))
+    | Some(TurnContent(state: Stopped, claim: Some(claim), ..)) ->
+      case claim.may_interrupt {
+        True -> Error(domain.TurnStopped)
+        False -> Error(domain.ClaimLost)
+      }
     Some(TurnContent(state: Running, claim: Some(claim), ..)) ->
       case claim.live {
         True -> Ok(Holding)

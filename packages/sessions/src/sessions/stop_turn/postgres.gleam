@@ -27,7 +27,9 @@ fn stop(
       decisions.StopReplay(outcome) -> Ok(outcome)
       decisions.StopRefuse(refusal) -> Error(StoreRefused(refusal))
       decisions.StopAsk -> {
-        use _ <- result.try(store.query(sql.request_stop(tx, turn_id)))
+        use _ <- result.try(
+          store.query(sql.request_stop(tx, turn_id, store.silence_seconds)),
+        )
         use _ <- result.try(store.reroute(tx, turn_id))
         store.record(tx, turn_id, "turn.stop_requested", [])
         |> result.replace(domain.StopAsked)

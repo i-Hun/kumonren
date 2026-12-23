@@ -420,6 +420,7 @@ pub type ReadTurnRow {
     claim_number: Int,
     lease_live: Bool,
     stop_requested: Bool,
+    may_interrupt: Bool,
     failure_code: Option(String),
     question: String,
     answer: Option(String),
@@ -437,6 +438,7 @@ pub type ReadTurnRow {
 pub fn read_turn(
   db: pog.Connection,
   arg_1: String,
+  arg_2: Int,
 ) -> Result(pog.Returned(ReadTurnRow), pog.QueryError) {
   let decoder = {
     use turn_id <- decode.field(0, decode.string)
@@ -446,10 +448,11 @@ pub fn read_turn(
     use claim_number <- decode.field(4, decode.int)
     use lease_live <- decode.field(5, decode.bool)
     use stop_requested <- decode.field(6, decode.bool)
-    use failure_code <- decode.field(7, decode.optional(decode.string))
-    use question <- decode.field(8, decode.string)
-    use answer <- decode.field(9, decode.optional(decode.string))
-    use private_draft <- decode.field(10, decode.optional(decode.string))
+    use may_interrupt <- decode.field(7, decode.bool)
+    use failure_code <- decode.field(8, decode.optional(decode.string))
+    use question <- decode.field(9, decode.string)
+    use answer <- decode.field(10, decode.optional(decode.string))
+    use private_draft <- decode.field(11, decode.optional(decode.string))
     decode.success(ReadTurnRow(
       turn_id:,
       session_id:,
@@ -458,6 +461,7 @@ pub fn read_turn(
       claim_number:,
       lease_live:,
       stop_requested:,
+      may_interrupt:,
       failure_code:,
       question:,
       answer:,
@@ -476,6 +480,11 @@ select
   t.claim_number,
   coalesce(t.lease_expires_at > clock_timestamp(), false) as lease_live,
   t.stop_requested_at is not null as stop_requested,
+  -- Never tell a late worker to interrupt a sandbox now used by another
+  -- turn. The final silence window is for finishing an interruption only.
+  (t.sandbox_name = '' or (t.state = 'running'
+    and t.lease_expires_at > clock_timestamp() + make_interval(secs => $2::int)))
+    is true as may_interrupt,
   t.failure_code,
   m.body as question,
   a.body as answer,
@@ -488,6 +497,7 @@ where t.turn_id = $1;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.int(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

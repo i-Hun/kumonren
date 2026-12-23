@@ -1,0 +1,109 @@
+//// Stop, late writes and a new engine all use the same two locks.
+
+import gleam/erlang/process
+import gleam/list
+import gleam/option.{None, Some}
+import sessions
+import sessions/lock_holder/sql as locks
+import sessions/support
+import storage
+
+fn open(turns, messages) {
+  let id = support.fresh("session")
+  let n = support.message(messages, id, "task")
+  #(id, support.open_turn(turns, id, n))
+}
+
+pub fn one_engine_releases_and_one_reclaims_test() {
+  use turns, messages, db <- support.with_turns
+  support.drain(turns, 1)
+  let #(id, turn) = open(turns, messages)
+  let old = support.fresh("claim")
+  assert sessions.claim_turn(turns, old, 60, None)
+    == Ok(sessions.Claimed(turn, id, "task", 1))
+  let _ = support.message(messages, id, "edit")
+  let releases =
+    support.at_once(list.repeat(
+      fn() { sessions.release_claim(db, turn, 1) },
+      10,
+    ))
+  assert list.count(releases, fn(result) { result == Ok(Nil) }) == 1
+  assert list.count(releases, fn(result) { result == Error(sessions.ClaimLost) })
+    == 9
+  assert sessions.claim_turn(turns, old, 60, None)
+    == Error(sessions.ClaimFinished)
+  let results =
+    support.ids("new", 10)
+    |> list.map(fn(key) { fn() { sessions.claim_turn(turns, key, 60, None) } })
+    |> support.at_once
+  assert list.count(results, fn(result) {
+      result == Ok(sessions.Claimed(turn, id, "task", 2))
+    })
+    == 1
+  assert list.count(results, fn(result) {
+      result == Ok(sessions.NothingToClaim)
+    })
+    == 9
+  assert sessions.complete_turn(turns, turn, 2, "early", "")
+    == Ok(sessions.SteeringPending)
+  assert sessions.release_claim(db, turn, 1) == Error(sessions.ClaimLost)
+  assert sessions.renew_claim(turns, turn, 1, 60) == Error(sessions.ClaimLost)
+  assert sessions.renew_claim(turns, turn, 2, 60) == Ok(Nil)
+  assert support.kinds(support.events(db, turn))
+    == ["turn.opened", "turn.claimed", "turn.released", "turn.claimed"]
+}
+
+pub fn release_rechecks_the_lease_after_waiting_for_the_lock_test() {
+  use turns, messages, db <- support.with_turns
+  support.drain(turns, 1)
+  let turn = support.claimed_briefly(turns, messages, support.fresh("session"))
+  let reply = process.new_subject()
+  let assert Ok(Nil) =
+    storage.transaction(db, fn(_) { Nil }, fn(tx) {
+      let assert Ok(_) = locks.hold_turn(tx, turn)
+      process.spawn(fn() {
+        process.send(reply, sessions.release_claim(db, turn, 1))
+      })
+      assert process.receive(reply, within: 1100) == Error(Nil)
+      Ok(Nil)
+    })
+  assert process.receive(reply, within: 5000) == Ok(Error(sessions.ClaimLost))
+  assert support.kinds(support.events(db, turn))
+    == ["turn.opened", "turn.claimed"]
+}
+
+type Race {
+  Stop(Result(sessions.StopOutcome, sessions.Refusal))
+  Release(Result(Nil, sessions.Refusal))
+}
+
+pub fn a_stop_racing_release_never_reopens_the_turn_test() {
+  use turns, messages, db <- support.with_turns
+  support.drain(turns, 1)
+  let sandbox = Some(support.fresh("sandbox"))
+  let claim = fn() {
+    sessions.claim_turn(turns, support.fresh("claim"), 60, sandbox)
+  }
+  let #(id, turn) = open(turns, messages)
+  assert claim() == Ok(sessions.Claimed(turn, id, "task", 1))
+  let #(other, waiting) = open(turns, messages)
+  let results =
+    support.at_once([
+      fn() { Release(sessions.release_claim(db, turn, 1)) },
+      fn() { Stop(sessions.stop_turn(turns, id, turn)) },
+    ])
+  case list.contains(results, Stop(Ok(sessions.StopAsked))) {
+    True -> {
+      assert list.contains(results, Release(Error(sessions.TurnStopped)))
+      assert claim() == Ok(sessions.NothingToClaim)
+      assert sessions.confirm_stop(turns, turn, 1) == Ok(sessions.StopConfirmed)
+    }
+    False -> {
+      assert list.contains(results, Stop(Ok(sessions.StoppedNow)))
+      assert list.contains(results, Release(Ok(Nil)))
+    }
+  }
+  assert support.state(turns, id) == sessions.Stopped
+  assert claim() == Ok(sessions.Claimed(waiting, other, "task", 1))
+  assert sessions.release_claim(db, turn, 1) == Error(sessions.ClaimLost)
+}

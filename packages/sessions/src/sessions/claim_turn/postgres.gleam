@@ -23,12 +23,13 @@ fn claim(
   db: pog.Connection,
   request: domain.Claim,
 ) -> Result(domain.Claimed, StoreError) {
-  let #(key, lease_seconds) = domain.claim_parts(request)
+  let #(key, lease_seconds, sandbox) = domain.claim_parts(request)
+  let name = option.unwrap(sandbox, "")
   storage.transaction(db, on_failure: store.store_error, run: fn(tx) {
-    use claimed <- result.try(claimed_turn(tx, key))
+    use claimed <- result.try(claimed_turn(tx, key, name))
     use waiting <- result.try(case claimed {
       Some(_) -> Ok(None)
-      None -> waiting_turn(tx)
+      None -> waiting_turn(tx, name)
     })
     case decisions.decide_claim(claimed, waiting) {
       decisions.ClaimReplay(turn_id:, session_id:, question:, claim_number:) ->
@@ -44,11 +45,17 @@ fn claim(
       }
       decisions.ClaimRefuse(refusal) -> Error(StoreRefused(refusal))
       decisions.ClaimWrite(turn_id:, session_id:, question:, claim_number:) -> {
-        use _ <- result.try(store.query_or(
-          sql.start_lease(tx, turn_id, key, claim_number, lease_seconds),
-          "turn_claim_key_once",
-          domain.Retry,
-        ))
+        // Two replicas can lock different sessions from the same snapshot.
+        // The sandbox index arbitrates; losing rolls back the key as well.
+        let started =
+          sql.start_lease(tx, turn_id, key, claim_number, lease_seconds, name)
+        use _ <- result.try(case started {
+          Error(pog.ConstraintViolated(
+            constraint: "one_running_turn_per_sandbox",
+            ..,
+          )) -> Error(StoreRefused(domain.SandboxBusy))
+          other -> store.query_or(other, "claim_request_pkey", domain.Retry)
+        })
         use _ <- result.map(
           store.record(tx, turn_id, "turn.claimed", [
             #("claim_key", audit.Code(key)),
@@ -64,16 +71,19 @@ fn claim(
 fn claimed_turn(
   tx: pog.Connection,
   key: String,
+  name: String,
 ) -> Result(Option(decisions.TurnContent), StoreError) {
   use found <- result.try(store.query(sql.find_claimed_turn(tx, key)))
   case found.rows {
+    [row] if row.sandbox_name != Some(name) ->
+      Error(StoreRefused(domain.ClaimFinished))
     [row] -> {
       use locked <- result.try(store.locked_turn(tx, row.turn_id))
       case locked {
         Some(decisions.TurnContent(claim: Some(claim), ..))
           if claim.key == key
         -> Ok(locked)
-        _ -> Error(StoreRefused(domain.Retry))
+        _ -> Error(StoreRefused(domain.ClaimFinished))
       }
     }
     _ -> Ok(None)
@@ -82,12 +92,13 @@ fn claimed_turn(
 
 fn waiting_turn(
   tx: pog.Connection,
+  name: String,
 ) -> Result(Option(decisions.TurnContent), StoreError) {
-  use found <- result.try(store.query(sql.take_waiting_turn(tx)))
+  use found <- result.try(store.query(sql.take_waiting_turn(tx, name)))
   case found.rows {
     [row] -> {
       use locked <- result.try(
-        store.query(sql.lock_waiting_turn(tx, row.turn_id)),
+        store.query(sql.lock_waiting_turn(tx, row.turn_id, name)),
       )
       case locked.rows {
         [turn] -> store.read_turn(tx, turn.turn_id) |> result.map(Some)

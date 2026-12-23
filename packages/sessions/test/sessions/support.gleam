@@ -75,7 +75,7 @@ pub fn claimed_turn(
   let sequence = message(messages, session_id, question)
   let turn_id = open_turn(turns, session_id, sequence)
   let assert Ok(sessions.Claimed(turn_id: claimed, ..)) =
-    sessions.claim_turn(turns, claim_key: fresh("worker"), lease_seconds: 60)
+    sessions.claim_turn(turns, fresh("worker"), 60, None)
   assert claimed == turn_id
   turn_id
 }
@@ -89,7 +89,7 @@ pub fn claimed_briefly(
   let sequence = message(messages, session_id, "the question")
   let turn_id = open_turn(turns, session_id, sequence)
   let assert Ok(sessions.Claimed(turn_id: claimed, claim_number: 1, ..)) =
-    sessions.claim_turn(turns, claim_key: fresh("worker"), lease_seconds: 1)
+    sessions.claim_turn(turns, fresh("worker"), 1, None)
   assert claimed == turn_id
   turn_id
 }
@@ -120,7 +120,7 @@ pub fn state(turns: sessions.TurnStore, session_id: String) -> sessions.State {
 /// them away from the test.
 pub fn drain(turns: sessions.TurnStore, attempt: Int) -> Nil {
   let key = fresh("drain") <> "-" <> int.to_string(attempt)
-  case sessions.claim_turn(turns, claim_key: key, lease_seconds: 3600) {
+  case sessions.claim_turn(turns, key, 3600, None) {
     Ok(sessions.Claimed(..)) -> drain(turns, attempt + 1)
     _ -> Nil
   }

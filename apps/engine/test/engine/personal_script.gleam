@@ -77,6 +77,7 @@ pub fn run_within(
     model_pause_ms: 0,
     stop_limit_ms:,
     finish_batches: False,
+    draining: fn() { False },
   )
 }
 
