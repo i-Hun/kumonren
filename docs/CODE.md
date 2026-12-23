@@ -63,7 +63,7 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 |---|---|
 | Our code is Gleam, and only in `apps/` and `packages/` | Types do not protect code in another language |
 | `@external` and Elixir files only in `packages/ffi`, together up to 300 lines of Elixir | A bridge to a package is fine, logic behind it is not, and every hole in the types is in one place |
-| No `let assert`, `assert`, `panic`, `todo` in `src/` | Errors stay visible in types |
+| No `let assert`, `assert`, `panic`, `todo`, `echo` in `src/` | Errors stay visible in types |
 | SQL only in `.sql` files, `sql.gleam` only from squirrel | squirrel checks it against a real database and generates the types |
 | A table is named with its schema and used only by its owner | Modules stay separable |
 | No quoted names, dynamic SQL or `search_path` in SQL | The checker cannot see which table they use |
