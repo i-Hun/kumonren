@@ -30,7 +30,8 @@ if [ "$version" = 1.32.1 ]; then
   kube -n kube-system rollout status daemonset/kindnet --timeout 180s
 fi
 for app in hub engine launcher; do
-  docker build -f deploy/app.Dockerfile --build-arg "APP=$app" -t "kumoren-$app:$tag" .
+  docker build -f deploy/app.Dockerfile --build-arg "APP=$app" -t "kumoren-$app:$tag" \
+    --secret id=HEXPM_READ_API_KEY,env=HEXPM_READ_API_KEY .
 done
 docker build -f deploy/migrate.Dockerfile -t "kumoren-migrate:$tag" .
 docker build -f deploy/sandbox.Dockerfile -t "kumoren-sandbox:$tag" .

@@ -33,6 +33,7 @@ services:
       context: ../..
       dockerfile: deploy/app.Dockerfile
       args: {APP: hub}
+      secrets: [HEXPM_READ_API_KEY]
     environment:
       DATABASE_URL: postgres://kumoren:${POSTGRES_PASSWORD:?run up.sh}@postgres:5432/kumoren
       KUMOREN_TOKEN: ${KUMOREN_TOKEN:?run up.sh}
@@ -79,6 +80,7 @@ services:
       context: ../..
       dockerfile: deploy/app.Dockerfile
       args: {APP: engine}
+      secrets: [HEXPM_READ_API_KEY]
     environment:
       KUMOREN_HUB_URL: http://hub:4000
       KUMOREN_ENGINE_TOKEN: ${KUMOREN_ENGINE_TOKEN:?run up.sh}
@@ -109,6 +111,7 @@ services:
       context: ../..
       dockerfile: deploy/app.Dockerfile
       args: {APP: launcher}
+      secrets: [HEXPM_READ_API_KEY]
     environment:
       LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run up.sh}
       OPENSHELL_HOST: openshell
@@ -199,6 +202,11 @@ networks:
     internal: true
   engine:
     internal: true
+
+# Optional, only for the download of packages in a build.
+secrets:
+  HEXPM_READ_API_KEY:
+    environment: HEXPM_READ_API_KEY
 
 volumes:
   postgres:
