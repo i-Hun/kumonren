@@ -33,7 +33,15 @@ fn claim(
     case decisions.decide_claim(claimed, waiting) {
       decisions.ClaimReplay(turn_id:, session_id:, question:, claim_number:) ->
         Ok(domain.Claimed(turn_id:, session_id:, question:, claim_number:))
-      decisions.ClaimNothing -> Ok(domain.NothingToClaim)
+      decisions.ClaimNothing -> {
+        // A concurrent request may have won between the two snapshots.
+        // Never lock a second session while holding the candidate's parent.
+        use seen <- result.try(store.query(sql.find_claimed_turn(tx, key)))
+        case seen.rows {
+          [] -> Ok(domain.NothingToClaim)
+          _ -> Error(StoreRefused(domain.Retry))
+        }
+      }
       decisions.ClaimRefuse(refusal) -> Error(StoreRefused(refusal))
       decisions.ClaimWrite(turn_id:, session_id:, question:, claim_number:) -> {
         use _ <- result.try(store.query_or(

@@ -17,29 +17,25 @@ pub type FindClaimedTurnRow {
   FindClaimedTurnRow(turn_id: String)
 }
 
-/// The key may change while the parent lock waits. Recheck it on the turn.
+/// Replay locks the parent and turn separately, then verifies the key.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn find_claimed_turn(
   db: pog.Connection,
-  t_claim_key: String,
+  arg_1: String,
 ) -> Result(pog.Returned(FindClaimedTurnRow), pog.QueryError) {
   let decoder = {
     use turn_id <- decode.field(0, decode.string)
     decode.success(FindClaimedTurnRow(turn_id:))
   }
 
-  "-- The key may change while the parent lock waits. Recheck it on the turn.
-select t.turn_id
-from sessions.session s
-join sessions.turn t on t.session_id = s.session_id
-where t.claim_key = $1
-for update of s;
+  "-- Replay locks the parent and turn separately, then verifies the key.
+select turn_id from sessions.turn where claim_key = $1;
 "
   |> pog.query
-  |> pog.parameter(pog.text(t_claim_key))
+  |> pog.parameter(pog.text(arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
