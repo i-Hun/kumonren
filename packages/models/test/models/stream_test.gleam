@@ -181,7 +181,6 @@ pub fn a_reply_that_broke_off_is_lost_test() {
     read([#(0, <<said("a"):utf8>>), #(1, <<said("b"):utf8>>)])
   assert outcome == invalid
   assert shown == ["a"]
-  assert outcome == invalid
 }
 
 pub fn a_broken_chunk_loses_the_reply_test() {
@@ -200,7 +199,6 @@ pub fn a_broken_chunk_loses_the_reply_test() {
     ])
   assert outcome == invalid
   assert shown == ["a"]
-  assert outcome == invalid
 }
 
 pub fn an_absent_error_is_no_error_test() {
@@ -208,7 +206,7 @@ pub fn an_absent_error_is_no_error_test() {
   assert read_text(source).outcome == Ok(Reply(route, "a", "", [], 0, 0))
 }
 
-pub fn only_the_text_and_the_arguments_count_against_the_limit_test() {
+pub fn content_reasoning_and_arguments_count_against_the_limit_test() {
   let half = string.repeat("a", limit / 2)
   let arguments =
     called(
@@ -254,6 +252,16 @@ pub fn the_model_is_the_first_one_named_test() {
   // Nothing is shown before the model is known.
   assert shown == ["abc"]
   assert read_text(unnamed <> done).outcome == invalid
+}
+
+pub fn a_complete_last_chunk_is_checked_even_without_a_newline_test() {
+  let prefix = said("a") <> finished("stop")
+  use tail <- list.each([
+    "data: {\"model\":\"model-b\",\"choices\":[]}",
+    "data: {\"error\":{}}",
+    "data: {\"choices\":5}",
+  ])
+  assert read_text(prefix <> tail).outcome == invalid
 }
 
 pub fn a_model_that_changes_is_shown_no_further_test() {

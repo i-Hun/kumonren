@@ -89,12 +89,8 @@ pub fn push(
 /// The complete reply and the text that is still to show. A closed connection
 /// looks like the end of a reply, so the reply must have said that it ended.
 pub fn finish(stream: Stream) -> Result(#(Reply, String), domain.Failure) {
-  // The last line may lack its end. If it was cut off, it does not count.
-  let completed = end_line(stream)
-  let stream = case completed.failure {
-    None -> completed
-    Some(_) -> stream
-  }
+  // Only a truncated JSON suffix may be ignored after the end mark.
+  let stream = end_line(stream, eof: True)
   let invalid = domain.Lost("invalid_reply")
   use Nil <- result.try(case stream.failure {
     Some(failure) -> Error(failure)
@@ -149,7 +145,8 @@ fn joined(pieces: List(String)) -> String {
 fn read_lines(stream: Stream, bytes: BitArray) -> Stream {
   use <- bool.guard(stream.failure != None, stream)
   case split_line(bytes) {
-    Ok(#(head, rest)) -> keep(stream, head) |> end_line |> read_lines(rest)
+    Ok(#(head, rest)) ->
+      keep(stream, head) |> end_line(eof: False) |> read_lines(rest)
     Error(Nil) -> keep(stream, bytes)
   }
 }
@@ -181,22 +178,23 @@ fn keep(stream: Stream, bytes: BitArray) -> Stream {
 }
 
 /// Everything but data is skipped: comments, empty lines and other fields.
-fn end_line(stream: Stream) -> Stream {
+fn end_line(stream: Stream, eof eof: Bool) -> Stream {
   let line = stream.line |> list.reverse |> bit_array.concat
   let stream = Stream(..stream, line: [], line_bytes: 0)
   case line {
-    <<"data:":utf8, payload:bytes>> -> read_data(stream, payload)
+    <<"data:":utf8, payload:bytes>> -> read_data(stream, payload, eof)
     _ -> stream
   }
 }
 
-fn read_data(stream: Stream, payload: BitArray) -> Stream {
+fn read_data(stream: Stream, payload: BitArray, eof: Bool) -> Stream {
   case bit_array.to_string(payload) |> result.map(string.trim) {
     Ok("") -> stream
     Ok("[DONE]") -> Stream(..stream, ended: True)
     Ok(text) ->
       case json.parse(from: text, using: chunk_decoder()) {
         Ok(chunk) -> add(stream, chunk)
+        Error(json.UnexpectedEndOfInput) if eof && stream.ended -> stream
         Error(_) -> fail(stream, "invalid_reply")
       }
     Error(Nil) -> fail(stream, "invalid_reply")
