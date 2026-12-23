@@ -147,9 +147,10 @@ read_back idle awake
 echo "ok: the next turn started it and read the file, $((SECONDS - start)) s in all"
 
 # Commands that come about when the sandbox stops: each runs or is refused, and
-# none is interrupted.
+# none is interrupted. They seldom hit the very moment; the tests of
+# packages/sandbox do.
 asleep=0
-for pause in 6 6.3 6.6 6.9 7.2 7.5 7.8 8.1; do
+for pause in 6.3 6.9 7.5 8.1; do
   shell 'true' >/dev/null
   sleep "$pause"
   reply=$(curl -sS -m 90 -X POST "$LAUNCHER_URL/v1/sandboxes/local/commands" \
@@ -162,7 +163,7 @@ for pause in 6 6.3 6.6 6.9 7.2 7.5 7.8 8.1; do
   esac
 done
 ((asleep > 0)) || fail 'no command met a stopped sandbox'
-echo "ok: commands at the moment of a stop, $asleep refused, none interrupted"
+echo "ok: commands about the time of a stop, $asleep refused, none interrupted"
 
 # The command below may go on without its launcher, so the new one must wait.
 launcher POST /commands '{"command":"sleep 60","timeout_seconds":60}' >/dev/null 2>&1 &
