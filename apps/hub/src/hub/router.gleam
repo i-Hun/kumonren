@@ -44,22 +44,22 @@ pub fn handle(request: Request, context: Context) -> Response {
       wisp.json_response(identity.public_keys(context.turn_key), 200)
       |> response.set_header("cache-control", "max-age=60")
     }
-    ["api", "v1", "sessions", session_id, "messages"] -> {
+    ["api", "v1", "sessions", name, "messages"] -> {
       use person <- sign_in.require_token(request, context)
       use <- wisp.require_method(request, http.Post)
-      use <- access.require_conversation(context, person, session_id)
+      use session_id <- access.open_conversation(context, person, name)
       session_api.accept_message(request, context, session_id)
     }
-    ["api", "v1", "sessions", session_id] -> {
+    ["api", "v1", "sessions", name] -> {
       use person <- sign_in.require_token(request, context)
       use <- wisp.require_method(request, http.Get)
-      use <- access.require_conversation(context, person, session_id)
-      session_api.read_session(context, session_id)
+      use session_id <- access.require_conversation(context, person, name)
+      session_api.read_session(context, session_id, name)
     }
-    ["api", "v1", "sessions", session_id, "turns", turn_id, "stop"] -> {
+    ["api", "v1", "sessions", name, "turns", turn_id, "stop"] -> {
       use person <- sign_in.require_token(request, context)
       use <- wisp.require_method(request, http.Post)
-      use <- access.require_conversation(context, person, session_id)
+      use session_id <- access.require_conversation(context, person, name)
       session_api.stop_turn(context, session_id, turn_id)
     }
     ["internal", "v1", "sandbox-operations", path]

@@ -34,9 +34,8 @@ fn route(request: Request, ctx: Context) -> Response {
     [] -> {
       use <- wisp.require_method(request, Get)
       use visit <- sign_in.greet(request, ctx)
-      let id = nonce()
-      case access.allows(ctx, visit.person, access.Conversation(id)) {
-        True -> pages.question(visit, id, nonce())
+      case access.may_start(ctx, visit.person) {
+        True -> pages.question(visit, nonce(), nonce())
         False -> pages.nothing_yet(visit)
       }
     }
@@ -45,11 +44,11 @@ fn route(request: Request, ctx: Context) -> Response {
       use fields <- sign_in.form(request, visit.form_key)
       ask(ctx, visit.person, fields)
     }
-    ["session", id] -> {
+    ["session", name] -> {
       use visit <- sign_in.require_visit(request, ctx)
       use <- wisp.require_method(request, Get)
-      use <- access.require_conversation(ctx, visit.person, id)
-      session_api.with_session(ctx, id, pages.session(visit, id, nonce(), _))
+      use id <- access.require_conversation(ctx, visit.person, name)
+      session_api.with_session(ctx, id, pages.session(visit, name, nonce(), _))
     }
     _ -> sign_in.handle(request, ctx)
   }
@@ -67,12 +66,12 @@ fn ask(
     list.key_find(fields, "question"),
     list.key_find(fields, "key")
   {
-    Ok(id), Ok(text), Ok(key) ->
+    Ok(name), Ok(text), Ok(key) ->
       case bit_array.base16_decode(key) {
         Ok(<<_:bytes-size(32)>>) -> {
-          use <- access.require_conversation(ctx, person, id)
+          use id <- access.open_conversation(ctx, person, name)
           case ctx.accept_message(id, key, text) {
-            Ok(_) -> wisp.redirect("/session/" <> id)
+            Ok(_) -> wisp.redirect("/session/" <> name)
             Error(reason) -> reply.refuse(reason)
           }
         }

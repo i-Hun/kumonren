@@ -53,8 +53,12 @@ pub fn stop_turn(
 }
 
 /// The private draft belongs to the owner of the session: the one local user.
-pub fn read_session(context: Context, session_id: String) -> Response {
-  with_session(context, session_id, session(session_id, _))
+pub fn read_session(
+  context: Context,
+  session_id: String,
+  name: String,
+) -> Response {
+  with_session(context, session_id, session(name, _))
 }
 
 pub fn with_session(
@@ -89,7 +93,7 @@ fn with_cost(
   }
 }
 
-fn session(session_id: String, entries: List(Priced)) -> Response {
+fn session(name: String, entries: List(Priced)) -> Response {
   let total =
     list.fold(entries, usage.TurnCost(0, 0), fn(total, priced) {
       usage.TurnCost(
@@ -99,7 +103,7 @@ fn session(session_id: String, entries: List(Priced)) -> Response {
     })
   reply.ok(
     [
-      #("session_id", json.string(session_id)),
+      #("session_id", json.string(name)),
       #("messages", json.array(entries, message)),
       #("cost", cost(total)),
     ],

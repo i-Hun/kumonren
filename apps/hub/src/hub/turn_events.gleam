@@ -128,7 +128,7 @@ fn handle(
 
 /// Whoever has the token acts as the local user.
 fn may_read(context: Context, turn_id: String) -> Bool {
-  access.allows(context, people.local_user, access.Turn(turn_id))
+  access.may_read_turn(context, people.local_user, turn_id)
 }
 
 fn serve(
