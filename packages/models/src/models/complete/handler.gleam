@@ -208,6 +208,7 @@ fn attempt(
     series.permit(meter, policy, request_id) |> result.map_error(meter_refusal),
   )
   use <- bool.lazy_guard(when: permission == series.Abandoned, return: fn() {
+    use <- bool.guard(when: !go_on(), return: Error(AlreadyRequested))
     let number = number + 1
     let retries = list.append(retries, ["no_answer"])
     let next_id = series.attempt_id(command.request_id, number)

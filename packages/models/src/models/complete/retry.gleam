@@ -1,7 +1,8 @@
 //// Whether a refused model call may be sent again. Pure: the policy, the
 //// number of the attempt that just failed and its kind of failure decide; the
 //// handler only asks. A second send is refused when the answer may already be
-//// paid for (ADR-0026, ADR-0042).
+//// paid for (ADR-0026, ADR-0042). The exception is a repeat of an abandoned send,
+//// which `series` allows under a new reservation (ADR-0047).
 
 import gleam/bool
 import gleam/int

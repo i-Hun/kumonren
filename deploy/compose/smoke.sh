@@ -235,7 +235,10 @@ events() { # [curl options]
     -H "authorization: Bearer $KUMOREN_TOKEN" "$@"
 }
 # The first model request is slower than this reader waits.
-cut="$(events --max-time 2)" && fail "the stream ended before it was cut: $cut"
+cut_code=0
+cut="$(events --max-time 2)" || cut_code=$?
+# 28 is the time limit of curl: the stream was open when the reader left.
+[ "$cut_code" -eq 28 ] || fail "the stream was not cut: curl $cut_code: $cut"
 wait_for "$cut_session" '"state":"done"' 60 >/dev/null
 whole="$(events --max-time 10)" || fail "the events did not end"
 rest="$(events --max-time 10 -H 'last-event-id: 1')" ||
