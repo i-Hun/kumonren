@@ -19,6 +19,7 @@ import mcp_hub
 import models
 import people
 import pog
+import rights
 import sessions
 import simplifile
 import storage
@@ -71,6 +72,16 @@ pub fn without_database(
     ..context.build(db, configuration(), option.None),
     access_token: token,
     accept_message:,
+    conversations: nobody_owns(),
+  )
+}
+
+/// Every session belongs to the local user, as before there were people.
+fn nobody_owns() -> context.Conversations {
+  context.Conversations(
+    open: fn(_, _, _) { Error(rights.TryAgain) },
+    find: fn(_, _) { Error(rights.TryAgain) },
+    owner: fn(_) { Error(rights.NotFound) },
   )
 }
 

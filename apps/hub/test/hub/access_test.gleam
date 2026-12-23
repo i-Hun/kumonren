@@ -1,0 +1,264 @@
+//// Two people of a company and the local user on one hub: whatever belongs to
+//// one of them is absent for the others, on every route.
+
+import gleam/erlang/process
+import gleam/http.{Delete, Get, Post}
+import gleam/json
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/string
+import hub/access
+import hub/context.{type Context, Context}
+import hub/pages
+import hub/router
+import hub/session_api
+import hub/support
+import people.{type Person, Person}
+import rights
+import sessions
+import wisp
+import wisp/simulate
+
+/// A hub without a sandbox, so that everybody may start a conversation.
+fn with_hub(run: fn(Context) -> Nil) -> Nil {
+  use db <- support.with_database
+  run(Context(..support.hub(db, None), is_active: fn(_) { Ok(True) }))
+}
+
+fn with_sandbox(ctx: Context) -> Context {
+  let sandbox = context.Sandbox(url: "http://launcher", name: "local", key: "k")
+  Context(..ctx, sandbox: Some(sandbox))
+}
+
+fn someone(name: String) -> Person {
+  Person(
+    id: support.fresh(name),
+    issuer: "https://login.example",
+    subject: name,
+    name:,
+  )
+}
+
+/// What the pages do with a message of a signed-in person.
+fn ask(ctx: Context, person: Person, name: String, text: String) {
+  let response = {
+    use id <- access.open_conversation(ctx, person, name)
+    let assert Ok(_) = ctx.accept_message(id, support.fresh("r"), text)
+    wisp.ok()
+  }
+  #(response.status, simulate.read_body(response))
+}
+
+fn read(ctx: Context, person: Person, name: String) {
+  let response = {
+    use id <- access.require_conversation(ctx, person, name)
+    let visit = people.Visit(person:, form_key: "f")
+    session_api.with_session(ctx, id, pages.session(visit, name, "k", _))
+  }
+  #(response.status, simulate.read_body(response))
+}
+
+fn stop(ctx: Context, person: Person, name: String, turn_id: String) {
+  let response = {
+    use id <- access.require_conversation(ctx, person, name)
+    session_api.stop_turn(ctx, id, turn_id)
+  }
+  #(response.status, simulate.read_body(response))
+}
+
+fn stored_id(ctx: Context, person: Person, name: String) -> String {
+  let found = process.new_subject()
+  let _ = {
+    use id <- access.require_conversation(ctx, person, name)
+    process.send(found, id)
+    wisp.ok()
+  }
+  let assert Ok(id) = process.receive(found, within: 0)
+  id
+}
+
+/// The turn of the last message of a conversation.
+fn turn_of(ctx: Context, session_id: String) -> String {
+  let assert Ok(entries) = sessions.read_session(ctx.turns, session_id:)
+  let assert Ok(sessions.Entry(turn: Some(turn), ..)) = list.last(entries)
+  turn.turn_id
+}
+
+/// Leaves no turn behind for other tests.
+fn end(ctx: Context, session_id: String) -> Nil {
+  let turn_id = turn_of(ctx, session_id)
+  let assert Ok(_) = sessions.stop_turn(ctx.turns, session_id:, turn_id:)
+  Nil
+}
+
+pub fn one_name_is_two_conversations_test() {
+  use ctx <- with_hub
+  let #(ann, bob, name) = #(someone("ann"), someone("bob"), support.fresh("s"))
+  assert ask(ctx, ann, name, "private of ann").0 == 200
+  // Exactly the answers for a name that nobody uses.
+  let unused = support.fresh("s")
+  assert read(ctx, bob, name) == read(ctx, bob, unused)
+  assert read(ctx, bob, name) == #(404, "{\"error\":\"unknown_session\"}")
+  assert ask(ctx, bob, name, "private of bob") == ask(ctx, bob, unused, "x")
+  let #(_, of_ann) = read(ctx, ann, name)
+  let #(_, of_bob) = read(ctx, bob, name)
+  assert string.contains(of_ann, "private of ann")
+  assert !string.contains(of_ann, "private of bob")
+  assert string.contains(of_bob, "private of bob")
+  assert !string.contains(of_bob, "private of ann")
+  end(ctx, stored_id(ctx, ann, name))
+  end(ctx, stored_id(ctx, bob, name))
+  end(ctx, stored_id(ctx, bob, unused))
+}
+
+pub fn nobody_reaches_a_conversation_by_its_stored_id_test() {
+  use ctx <- with_hub
+  let #(ann, bob, name) = #(someone("ann"), someone("bob"), support.fresh("s"))
+  let assert #(200, _) = ask(ctx, ann, name, "Hello")
+  let id = stored_id(ctx, ann, name)
+  assert id != name
+  let absent = #(404, "{\"error\":\"unknown_session\"}")
+  assert read(ctx, bob, id) == absent
+  // The API acts as the local user: reading, a message and Stop.
+  assert support.read(ctx, id) == absent
+  assert support.message(ctx, id, "from outside") == absent
+  let path = "/api/v1/sessions/" <> id <> "/turns/" <> turn_of(ctx, id)
+  assert support.send(
+      ctx,
+      support.post(path <> "/stop", support.access_token, "k", []),
+    )
+    == absent
+  end(ctx, id)
+}
+
+pub fn a_turn_of_another_person_is_absent_test() {
+  use ctx <- with_hub
+  let #(ann, bob) = #(someone("ann"), someone("bob"))
+  let #(name, other) = #(support.fresh("s"), support.fresh("s"))
+  let assert #(200, _) = ask(ctx, ann, name, "Hello")
+  let assert #(200, _) = ask(ctx, bob, other, "Hello")
+  let id = stored_id(ctx, ann, name)
+  let turn = turn_of(ctx, id)
+  assert access.may_read_turn(ctx, ann, turn) == Ok(True)
+  assert access.may_read_turn(ctx, bob, turn) == Ok(False)
+  assert access.may_read_turn(ctx, people.local_user, turn) == Ok(False)
+  assert access.may_read_turn(ctx, bob, "no-such-turn") == Ok(False)
+  // Bob stops nothing of Ann through a conversation of his own.
+  assert stop(ctx, bob, other, turn) == stop(ctx, bob, other, "no-such-turn")
+  assert support.states(ctx, id) == [sessions.Running]
+  end(ctx, id)
+  end(ctx, stored_id(ctx, bob, other))
+}
+
+pub fn the_local_user_keeps_the_old_conversations_test() {
+  use ctx <- with_hub
+  let name = support.fresh("s")
+  // A session without an owner, as every one from before the people.
+  let assert Ok(_) = ctx.accept_message(name, "r-1", "old question")
+  assert support.read(ctx, name).0 == 200
+  assert access.may_read_turn(ctx, people.local_user, turn_of(ctx, name))
+    == Ok(True)
+  assert read(ctx, someone("bob"), name).0 == 404
+  end(ctx, name)
+}
+
+/// The sandbox keeps the files of the local user.
+pub fn a_second_person_gets_no_turn_in_the_shared_sandbox_test() {
+  use free <- with_hub
+  let ctx = with_sandbox(free)
+  let #(bob, name) = #(someone("bob"), support.fresh("s"))
+  assert ask(ctx, bob, name, "show me the files")
+    == #(403, "{\"error\":\"no_own_sandbox\"}")
+  assert read(ctx, bob, name).0 == 404
+  assert !access.may_start(ctx, bob.id)
+  assert access.may_start(ctx, people.local_user.id)
+  // Reports need no sandbox.
+  assert access.may_start(Context(..ctx, reports: ["a", "b"]), bob.id)
+}
+
+/// A turn that waited while the installation got a sandbox, or whose person
+/// left meanwhile.
+pub fn a_turn_without_a_right_is_never_given_to_an_engine_test() {
+  use free <- with_hub
+  support.drain(free)
+  use #(ctx, code) <- list.each([
+    #(with_sandbox(free), "no_own_sandbox"),
+    #(Context(..free, is_active: fn(_) { Ok(False) }), "person_not_active"),
+  ])
+  let #(bob, name) = #(someone("bob"), support.fresh("s"))
+  let assert #(200, _) = ask(free, bob, name, "Hello")
+  assert support.claim(ctx, support.fresh("claim")) == #(204, "")
+  let id = stored_id(free, bob, name)
+  assert support.states(free, id) == [sessions.Failed(code)]
+}
+
+fn claimed(ctx: Context, person: Person, name: String) -> support.Turn {
+  let text = "Question " <> name
+  let assert #(200, _) = ask(ctx, person, name, text)
+  let #(claim_key, body) = support.claim_until(ctx, text, 1000)
+  support.Turn(
+    id: support.text_of(body, "turn_id"),
+    token: support.text_of(body, "token"),
+    claim_key:,
+  )
+}
+
+/// The engine hears what it hears after Stop, and ends the turn.
+pub fn a_running_turn_ends_when_its_person_leaves_test() {
+  use ctx <- with_hub
+  let #(bob, name) = #(someone("bob"), support.fresh("s"))
+  let turn = claimed(ctx, bob, name)
+  let renew = fn(ctx) { support.call(ctx, turn, turn.token, "renew", "k", []) }
+  assert renew(ctx).0 == 200
+  let gone = Context(..ctx, is_active: fn(id) { Ok(id != bob.id) })
+  assert renew(gone) == #(409, "{\"error\":\"turn_stopped\"}")
+  assert support.states(ctx, stored_id(ctx, bob, name)) == [sessions.Stopping]
+  let stopped = support.call(gone, turn, turn.token, "stopped", "k", [])
+  assert stopped.0 == 200
+}
+
+/// A database that is away is not a person who left.
+pub fn without_an_answer_the_turn_goes_on_later_test() {
+  use ctx <- with_hub
+  let #(bob, name) = #(someone("bob"), support.fresh("s"))
+  let turn = claimed(ctx, bob, name)
+  let broken =
+    Context(
+      ..ctx,
+      conversations: context.Conversations(
+        open: fn(_, _, _) { Error(rights.TryAgain) },
+        find: fn(_, _) { Error(rights.TryAgain) },
+        owner: fn(_) { Error(rights.TryAgain) },
+      ),
+    )
+  let again = #(503, "{\"error\":\"try_again\"}")
+  let silent = fn(_) { Error(people.TryAgain("no answer")) }
+  let silent = Context(..ctx, is_active: silent)
+  assert support.call(silent, turn, turn.token, "renew", "k", []) == again
+  assert support.call(broken, turn, turn.token, "renew", "k", []) == again
+  assert read(broken, bob, name) == again
+  assert support.read(broken, name) == again
+  assert access.may_read_turn(broken, bob, turn.id) == Error(Nil)
+  let id = stored_id(ctx, bob, name)
+  assert support.states(ctx, id) == [sessions.Running]
+  end(ctx, id)
+}
+
+/// Every route that serves people. A new one has to be added here, and then it
+/// needs an answer for a foreign conversation.
+pub fn every_route_asks_who_it_is_test() {
+  use ctx <- with_hub
+  let empty = [#("text", json.string("x"))]
+  use #(method, path) <- list.each([
+    #(Post, "/api/v1/sessions/s-1/messages"),
+    #(Get, "/api/v1/sessions/s-1"),
+    #(Post, "/api/v1/sessions/s-1/turns/t-1/stop"),
+    #(Post, "/ask"),
+    #(Get, "/session/s-1"),
+  ])
+  let request =
+    simulate.request(method, path) |> simulate.json_body(json.object(empty))
+  assert router.handle(request, ctx).status == 401
+  let request = simulate.request(Delete, path)
+  assert router.handle(request, ctx).status == 401
+}

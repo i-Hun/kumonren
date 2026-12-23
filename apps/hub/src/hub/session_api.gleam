@@ -52,7 +52,8 @@ pub fn stop_turn(
   }
 }
 
-/// The private draft belongs to the owner of the session: the one local user.
+/// The private draft belongs to the owner of the session. The route has checked
+/// that it is this person, who knows the session by `name`.
 pub fn read_session(
   context: Context,
   session_id: String,

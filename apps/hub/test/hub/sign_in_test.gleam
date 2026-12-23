@@ -227,9 +227,9 @@ pub fn no_address_from_outside_is_followed_test() {
   assert response.get_header(response, "location") == Ok("/")
 }
 
-/// Until #56 gives rights, conversations belong to the local user alone, and to
-/// anybody else they look absent.
-pub fn a_person_of_a_company_sees_no_conversation_test() {
+/// The names of the local user are free for a person of the company: they lead
+/// to conversations of their own.
+pub fn a_person_of_a_company_sees_only_their_own_test() {
   let ctx = company(process.new_subject())
   let id = support.fresh("private")
   let assert #(202, _) = support.message(ctx, id, "secret question")
@@ -238,20 +238,39 @@ pub fn a_person_of_a_company_sees_no_conversation_test() {
   let absent = get(ctx, "/session/" <> support.fresh("absent"), session)
   assert foreign.status == 404
   assert simulate.read_body(foreign) == simulate.read_body(absent)
+  assert get(ctx, "/session/" <> id, "").status == 401
+  let html = simulate.read_body(get(ctx, "/", session))
+  assert string.contains(html, "/ask")
+  let asked = ask(ctx, session, html, id)
+  assert asked.status == 303
+  assert response.get_header(asked, "location") == Ok("/session/" <> id)
+  let own = simulate.read_body(get(ctx, "/session/" <> id, session))
+  assert string.contains(own, "let me in")
+  assert !string.contains(own, "secret question")
+}
+
+fn ask(ctx: Context, session: String, html: String, id: String) -> Response {
+  simulate.request(Post, "/ask")
+  |> simulate.header("cookie", session)
+  |> simulate.form_body([
+    #("csrf", hidden(html, "csrf")),
+    #("id", id),
+    #("question", "let me in"),
+    #("key", string.repeat("AB", 32)),
+  ])
+  |> router.handle(ctx)
+}
+
+/// The one sandbox holds the files of the local user.
+pub fn a_person_of_a_company_cannot_ask_next_to_a_sandbox_test() {
+  let ctx = company(process.new_subject())
+  let sandbox = context.Sandbox(url: "http://launcher", name: "local", key: "k")
+  let ctx = Context(..ctx, sandbox: Some(sandbox))
+  let session = sign_in(ctx)
   let html = simulate.read_body(get(ctx, "/", session))
   assert !string.contains(html, "/ask")
-  let asked =
-    simulate.request(Post, "/ask")
-    |> simulate.header("cookie", session)
-    |> simulate.form_body([
-      #("csrf", hidden(html, "csrf")),
-      #("id", id),
-      #("question", "let me in"),
-      #("key", string.repeat("AB", 32)),
-    ])
-    |> router.handle(ctx)
-  assert asked.status == 404
-  assert get(ctx, "/session/" <> id, "").status == 401
+  assert string.contains(html, "one sandbox")
+  assert ask(ctx, session, html, "s-1").status == 403
 }
 
 pub fn each_kind_of_installation_has_its_own_way_in_test() {
