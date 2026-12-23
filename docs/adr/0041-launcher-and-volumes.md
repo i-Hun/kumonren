@@ -1,6 +1,6 @@
 # ADR-0041: Launcher with Kubernetes and Docker drivers, a disk per personal agent
 
-Status: proposed. Would replace the two archives of [ADR-0028](0028-workspace-snapshots-two-archives.md), item 9 of [ADR-0019](0019-review-items-and-v1-guards.md) and the ban on per-user volumes in [ADR-0001](0001-control-plane-and-runtime-boundary.md), and extend [ADR-0003](0003-two-deployment-modes.md) and [ADR-0008](0008-code-sandbox.md).
+Status: accepted when its pull request is merged. Replaces the two archives of [ADR-0028](0028-workspace-snapshots-two-archives.md), item 9 of [ADR-0019](0019-review-items-and-v1-guards.md) and the ban on per-user volumes in [ADR-0001](0001-control-plane-and-runtime-boundary.md), and extends [ADR-0003](0003-two-deployment-modes.md) and [ADR-0008](0008-code-sandbox.md). The drivers are those of [ADR-0045](0045-openshell-sandbox.md) and [ADR-0046](0046-kubernetes-sandbox-pod-per-agent.md).
 
 ## Context
 The owner wants Kubernetes and plain Docker, with JupyterHub as the model. ADR-0003 has only a rootless Podman driver for one computer, so with plain Docker an agent has nowhere to run commands. Without volumes, state is saved as two archives with generations and a manifest.
@@ -8,7 +8,7 @@ The owner wants Kubernetes and plain Docker, with JupyterHub as the model. ADR-0
 ## Decision
 - A separate launcher with start, stop and status, and two drivers: `kubernetes` and `docker`. Podman may come later behind the same port.
 - Only the launcher reaches the Kubernetes API or the Docker socket. It starts approved images with fixed limits and no host mounts.
-- `/work` of a personal agent is a volume: a PersistentVolumeClaim or a Docker volume. It survives a stop.
+- `/sandbox` of a personal agent is a volume: a PersistentVolumeClaim or a Docker volume. It survives a stop and a crash. Only `remove` deletes it, and only the token of the launcher may ask for that, not the key of a turn.
 - The engine keeps no state. History, checkpoints and memory belong to the hub, so the `home` archive disappears.
 - Team agents use a one-time sandbox without shared files or secrets.
 
@@ -16,7 +16,30 @@ The owner wants Kubernetes and plain Docker, with JupyterHub as the model. ADR-0
 - **Two archives in object storage.** No limit on attached disks and easy moves between nodes, but a complex commit protocol, and unsaved work is lost when a pod dies.
 - **Docker socket in the hub, as in the JupyterHub example.** Simpler, but a break-in into the hub would own the machine.
 
+## Disks per node
+Only a running sandbox attaches its disk, so count active agents, not accounts. Nodes needed for the disks alone, plus one for the loss of a node:
+
+| Disks a node can attach for agents | 100 active | 170 active |
+|---|---|---|
+| 16, the [scheduler's default][limits] for Google and Azure disks | 7 + 1 | 11 + 1 |
+| 25, [AWS M5, C5, R5, T3][limits] | 4 + 1 | 7 + 1 |
+| 59, [vSphere with four paravirtual controllers][vsphere] | 2 + 1 | 3 + 1 |
+| 127, [the most on Google][limits] | 1 + 1 | 2 + 1 |
+
+A sandbox also reserves 1 GiB of memory by default: 100 to 170 GiB in all. So the disks are the tighter limit only on a node with more free GiB than free attachments. A node takes 110 pods by default, those of the system included.
+
+The real number of a cluster, from which disks of other services go off:
+
+```sh
+kubectl get csinode -o custom-columns='NODE:.metadata.name,DRIVER:.spec.drivers[*].name,DISKS:.spec.drivers[*].allocatable.count'
+```
+
+No number means that the driver names no limit. Above the limit the scheduler leaves the pod waiting, and a start answers `not_ready`. Every account keeps its claim, stopped or not, so the quotas for claims and storage count accounts: 2 GiB each by default. Plain Docker has no limit of attachments.
+
+[limits]: https://kubernetes.io/docs/concepts/storage/storage-limits/
+[vsphere]: https://docs.vmware.com/en/VMware-vSphere-Container-Storage-Plug-in/2.0/vmware-vsphere-csp-getting-started/GUID-C0350554-F5DB-4C27-9786-720AC0F0B28A.html
+
 ## Consequences
-- A Kubernetes node attaches a limited number of disks. Count it for 100–170 active agents before the pilot.
 - Volumes need their own backup.
+- A Docker volume has no size limit: one agent can fill the disk of the computer.
 - Both drivers pass the same tests.

@@ -19,7 +19,7 @@ Snapshots: two size-limited archives ([ADR-0028](0028-workspace-snapshots-two-ar
 - Turn timeout 15 minutes (jobs excluded); reaper; force reset. Secret scan; approval for external writes in tainted turns.
 
 ### 9. Stateless chat, pod only for code: rejected
-Reason: chat also needs working memory, skills and a private workspace. [ADR-0041](0041-launcher-and-volumes.md) proposes to reopen this item.
+Reason: chat also needs working memory, skills and a private workspace. Replaced by [ADR-0041](0041-launcher-and-volumes.md).
 
 One sleeping pod per agent ([ADR-0001](0001-control-plane-and-runtime-boundary.md)). Pilot: ≥ 100 personal turns before expansion; reopen if ≥ 20 % are restricted by protected context.
 
