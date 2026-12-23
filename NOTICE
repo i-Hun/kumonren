@@ -30,7 +30,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-The personal prompt in apps/engine/src/engine/personal.gleam is adapted from
+The prompt of the `guided` profile in apps/engine/src/engine/personal.gleam is
+adapted from the system prompt of the same coding-agent package, under the same
+license.
+
+The prompt of the `free` profile in that file is adapted from
 src/freehand/prompt.md of FreeHand (https://github.com/microsoft/FreeHand,
 commit c735295), used under this license:
 
