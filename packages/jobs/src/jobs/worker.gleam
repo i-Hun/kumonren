@@ -1,0 +1,78 @@
+//// Runs jobs with Oban. It takes and closes them itself, through connections
+//// of its own.
+
+import ffi
+import gleam/erlang/process
+import gleam/list
+import gleam/option
+import gleam/otp/actor
+import gleam/result
+import jobs/domain.{type Worker, Claim, Done, GiveUp, Retry}
+import pog
+import storage
+
+const connections = 5
+
+pub fn start(
+  instance: String,
+  database_url: String,
+  workers: List(Worker),
+) -> actor.StartResult(Nil) {
+  let started = {
+    use timing <- result.try(
+      domain.timing(workers) |> result.map_error(domain.describe),
+    )
+    use database <- result.try(database(database_url))
+    let domain.Timing(rescue_after_ms:, rescue_every_ms:, look_every_ms:) =
+      timing
+    let plan =
+      ffi.QueuePlan(
+        connections:,
+        rescue_after_ms:,
+        rescue_every_ms:,
+        look_every_ms:,
+        pause: domain.pause_seconds,
+      )
+    ffi.start_queues(instance, database, plan, list.map(workers, queue))
+  }
+  case started {
+    Ok(pid) -> Ok(actor.Started(pid:, data: Nil))
+    Error(reason) -> Error(actor.InitFailed(reason))
+  }
+}
+
+fn queue(worker: Worker) -> ffi.Queue {
+  let limit_ms = domain.attempt_limit_ms(worker)
+  use job <- ffi.Queue(name: worker.queue, remaining_ms: domain.remaining_ms(
+    limit_ms,
+    _,
+  ))
+  let ffi.QueueJob(key:, payload:, attempt:, attempts:) = job
+  case
+    worker.run(Claim(queue: worker.queue, key:, payload:, attempt:, attempts:))
+  {
+    Done -> ffi.Completed
+    Retry(reason:) -> ffi.Repeat(reason)
+    GiveUp(reason:) -> ffi.Stop(reason)
+  }
+}
+
+/// `storage` reads the URL, so both pools understand it in the same way.
+fn database(url: String) -> Result(ffi.QueueDatabase, String) {
+  use config <- result.map(
+    storage.pool(process.new_name("jobs_address"), url, connections)
+    |> result.replace_error("the URL of the database is not valid"),
+  )
+  ffi.QueueDatabase(
+    host: config.host,
+    port: config.port,
+    name: config.database,
+    user: config.user,
+    password: option.unwrap(config.password, ""),
+    tls: case config.ssl {
+      pog.SslVerified -> ffi.TlsVerified
+      pog.SslUnverified -> ffi.TlsUnverified
+      pog.SslDisabled -> ffi.TlsOff
+    },
+  )
+}
