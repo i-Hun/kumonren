@@ -82,7 +82,8 @@ pub fn missing_extra_and_reordered_inputs_are_refused_test() {
     replay.check("test", journal, [last, first], examples.done)
   let assert Error(_) =
     replay.check("test", journal, replies, sessions.Done("{}", ""))
-  let assert Error(_) = replay.check("test", journal, replies, sessions.Stopped)
+  assert replay.check("test", journal, replies, sessions.Stopped)
+    == Ok(run.Interrupted(8))
   let assert Error(_) =
     replay.check("test", [opening, reply, marks], replies, sessions.Stopped)
   let assert Error(_) =

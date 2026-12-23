@@ -37,7 +37,11 @@ pub fn malformed_replay_input_is_not_silently_dropped_test() {
 
 pub fn paid_answers_and_production_journal_round_trip_test() {
   let db = support.database()
-  use example <- list.each([examples.ToolError, examples.Interrupted])
+  use example <- list.each([
+    examples.ToolError,
+    examples.Interrupted,
+    examples.Success,
+  ])
   let #(batches, replies) = examples.fixture(example)
   let sends = process.new_subject()
   let provider =
@@ -85,13 +89,16 @@ pub fn paid_answers_and_production_journal_round_trip_test() {
       position + list.length(events)
     })
   let expected = case example {
-    examples.Interrupted -> {
+    examples.Interrupted | examples.Success -> {
       let assert Ok(sessions.StopAsked) =
         sessions.stop_turn(ctx.turns, session_id: session, turn_id: turn.id)
       let assert #(200, _) = send("stopped", "stopped", [])
-      run.Interrupted(5)
+      case example == examples.Success {
+        True -> run.Interrupted(8)
+        False -> run.Interrupted(5)
+      }
     }
-    _ -> {
+    examples.ToolError -> {
       let assert #(200, _) =
         send("finish", "finish", [
           #("answer", json.string("{\"text\":\"done\"}")),

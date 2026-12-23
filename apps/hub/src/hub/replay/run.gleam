@@ -286,6 +286,9 @@ pub fn verify(
         Ok("turn_stopped") -> Ok(Interrupted(cursor.position))
         _ -> Error(difference(cursor.step, "stop", "journal failure"))
       }
+    // A stop can reach the hub after the last journal write but before finish.
+    sessions.Stopped, agent_loop.TurnFinished(_), False ->
+      Ok(Interrupted(cursor.position))
     sessions.Done(body, draft), agent_loop.TurnFinished(text), False -> {
       case final_answer(reports, actual.entries, text) == Ok(#(body, draft)) {
         True -> Ok(Finished)
