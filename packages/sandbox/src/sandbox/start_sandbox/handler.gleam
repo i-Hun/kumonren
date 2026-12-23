@@ -30,7 +30,11 @@ fn advance(driver: Driver, name: Name, looks: Int) -> Result(Nil, Refusal) {
     domain.Stopped -> driver.start(name)
     domain.Broken -> driver.stop(name)
   }
-  use _ <- result.try(next |> result.map_error(Driver))
+  use _ <- result.try(case next {
+    // Someone else changed it after the look, so this change no longer fits.
+    Error(ports.NotRunning) -> Ok(Nil)
+    _ -> next |> result.map_error(Driver)
+  })
   case state {
     domain.Running -> Ok(Nil)
     _ if looks <= 1 -> Error(NotReady)

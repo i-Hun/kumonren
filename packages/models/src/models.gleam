@@ -91,6 +91,10 @@ pub type Request {
     route: String,
     input: String,
     max_output_tokens: Int,
+    /// Gets the text of the answer in parts while the model writes it, all of it
+    /// before the provider returns. After an `Error` it must not be called
+    /// again; the answer is not affected. `None` asks for the answer as a whole.
+    show: Option(fn(String) -> Result(Nil, Nil)),
   )
 }
 
@@ -195,6 +199,7 @@ pub fn provider(send: fn(Request) -> Result(Answer, Interrupted)) -> Provider {
         route: request.route,
         input: request.input,
         max_output_tokens: request.max_output_tokens,
+        show: request.show,
       ))
     {
       Ok(answer) ->
@@ -272,6 +277,9 @@ pub fn openai_provider(
 /// it is settled; a replay of the caller's request id gets its saved answer.
 /// `go_on` is asked after the pause, before every repeated send; `False` ends
 /// the series with nothing more reserved or sent.
+/// `show` gets the text of an answer while the model writes it, with the request
+/// id of the attempt: the parts of two attempts never belong to one text. A
+/// replay of a saved answer shows nothing.
 /// Every refusal except `OutcomeUnknown` means this call did not send the last
 /// attempt.
 pub fn complete(
@@ -289,6 +297,7 @@ pub fn complete(
   input input: String,
   turn_limit_micro turn_limit_micro: Int,
   turn_request_limit turn_request_limit: Int,
+  show show: Option(fn(String, String) -> Result(Nil, Nil)),
   go_on go_on: fn() -> Bool,
 ) -> Result(Completion, Refusal) {
   handler.handle(
@@ -307,6 +316,7 @@ pub fn complete(
       input: input,
       turn_limit_micro: turn_limit_micro,
       turn_request_limit: turn_request_limit,
+      show:,
     ),
     go_on:,
   )

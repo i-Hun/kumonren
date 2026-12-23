@@ -48,7 +48,8 @@ pub type State {
   Changing
   /// Its disk is there, nothing runs.
   Stopped
-  /// It died. A stop and a start bring it back with its disk.
+  /// It died, or it lacks a protection that every sandbox has now. A stop and a
+  /// start bring it back with its disk.
   Broken
 }
 

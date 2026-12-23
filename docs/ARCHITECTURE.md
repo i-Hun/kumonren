@@ -54,6 +54,8 @@ The loop is a port of the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine
 5. The result returns to the context. The full result stays in the hub.
 6. The loop ends with an answer, Stop, an empty budget or a wait for a person.
 
+While the model writes, the text of the personal agent's answer comes in parts in the event stream of the turn. It is a temporary view: the answer that the session stores is the one that counts ([ADR-0049](adr/0049-reply-text-in-the-event-stream.md)).
+
 **Context.** The hub keeps the full history, which never changes, and builds the working copy of the model from it before every request. A large tool result is shortened in the copy; the model may remove, shorten or retell a result, and reads the full one back in parts. When the copy is too long, the model first summarises the older steps, a paid request like any other. A context that cannot fit ends the turn with `context_too_large`, and nothing is sent. The limit is `KUMOREN_CONTEXT_TOKENS`, counted as one token per byte: more than any real count. Losing the working copy loses no evidence.
 
 **Two profiles** (*planned*). FreeHand reports that weak models do better with a guided harness. So there is a free profile for strong models and a guided profile, with more tools and automatic summaries, for weaker or local ones.

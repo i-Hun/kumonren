@@ -1,6 +1,6 @@
 # ADR-0028: Workspace snapshots — two archives, one manifest, generations
 
-Status: accepted 2026-12-20. Closes review B08. [ADR-0041](0041-launcher-and-volumes.md) proposes changes.
+Status: accepted 2026-12-20, superseded by [ADR-0041](0041-launcher-and-volumes.md). Closes review B08.
 
 ## Context
 No persistent volume in v1; `home` and `work` are saved at different times.

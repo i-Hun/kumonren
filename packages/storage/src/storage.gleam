@@ -1,6 +1,7 @@
 //// PostgreSQL access shared by every module: the pool, transactions and the
 //// one place where driver errors become typed failures.
 
+import ffi
 import gleam/erlang/process.{type Name}
 import gleam/result
 import gleam/string
@@ -35,7 +36,11 @@ pub fn failure(error: pog.QueryError) -> Failure {
   case error {
     pog.QueryTimeout | pog.ConnectionUnavailable -> Unavailable
     pog.ConstraintViolated(constraint:, ..) -> Constraint(constraint)
-    pog.PostgresqlError(code:, name:, ..) -> Defect(code <> " " <> name)
+    pog.PostgresqlError(code:, name:, ..) ->
+      case is_temporary(code) {
+        True -> Unavailable
+        False -> Defect(code <> " " <> name)
+      }
     pog.UnexpectedArgumentCount(..) -> Defect("argument count")
     pog.UnexpectedArgumentType(expected:, got:) ->
       Defect("argument type: expected " <> expected <> ", got " <> got)
@@ -44,14 +49,39 @@ pub fn failure(error: pog.QueryError) -> Failure {
   }
 }
 
-/// Runs `work` in one transaction. An `Error` rolls everything back.
+/// PostgreSQL refused the work because of the moment, not because of the query.
+fn is_temporary(code: String) -> Bool {
+  case code {
+    // Both sides disagree on the protocol: a defect.
+    "08P01" -> False
+    // Lost connection.
+    "08" <> _ -> True
+    // Two transactions met: serialization failure, deadlock, lock timeout.
+    "40001" | "40P01" | "55P03" -> True
+    // No connection, memory or disk left.
+    "53" <> _ -> True
+    // A timeout of the statement, the transaction or an idle session.
+    "57014" | "25P03" | "25P04" | "57P05" -> True
+    // Shutdown or start of the server.
+    "57P01" | "57P02" | "57P03" -> True
+    _ -> False
+  }
+}
+
+/// Runs `work` in one transaction. An `Error` rolls everything back, and so
+/// does the death of the calling process. After five seconds the pool cuts the
+/// connection and the result is `Unavailable`.
 /// Never call a model, a tool or any other network service inside `work`.
 pub fn transaction(
   db: pog.Connection,
   on_failure to_error: fn(Failure) -> error,
   run work: fn(pog.Connection) -> Result(value, error),
 ) -> Result(value, error) {
-  pog.transaction(db, work)
+  use outcome <- result.try(
+    ffi.connected(work, fn(callback) { pog.transaction(db, callback) })
+    |> result.map_error(fn(_) { to_error(Unavailable) }),
+  )
+  outcome
   |> result.map_error(fn(error) {
     case error {
       pog.TransactionQueryError(error) -> to_error(failure(error))

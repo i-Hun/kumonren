@@ -7,14 +7,12 @@ A stage ends when its acceptance runs in CI or was shown to the owner. Only the 
 - [x] One repository, code rules in CI, short documents
 - [x] Sample slice: a message is stored exactly once
 - [x] Hub in Compose on plain Docker
-- [ ] Check of `pog` under failure and a decision on the job queue ([ADR-0044](adr/0044-gleam-core-elixir-packages.md))
+- [x] Check of `pog` under failure and the job queue on Oban ([ADR-0043](adr/0043-job-queue-in-postgres.md))
 - [x] Engine as a second container; a model answer through a port
 - [x] Comparison of two reports from end to end: a [scenario](../test/scenarios/compare_reports/run.py) in CI and an [accepted run](acceptance/0.1.0/README.md) on a real model
 - [x] Helm chart of the hub and the engine and the same smoke test in `kind`
 
 **Acceptance:** one command starts the hub and the engine on Docker and in `kind`. A message gets a model answer. Killing the engine in the middle gives one answer and one recorded cost.
-
-**Queue check.** One transaction reserves money, writes an event and enqueues a job, and the node dies in the middle. Our own table and Oban go through the same failures: typed errors, timeouts, retries and unique jobs. The owner picks one.
 
 ## 2. Harness
 

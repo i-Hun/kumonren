@@ -18,5 +18,5 @@ Six repositories were planned before the first user. A split needs two reasons, 
 
 ## Consequences
 - We give up Oban: uniqueness, retries and schedules need our own tests.
-- **Exit criterion.** Stage 1 of the [roadmap](../ROADMAP.md) checks failure in the middle of a transaction, timeouts, retries and unique jobs. If they cannot be done without Erlang of our own, the bridge returns to the owner as a question.
+- **Exit criterion.** Stage 1 of the [roadmap](../ROADMAP.md) checks failure in the middle of a transaction, timeouts, retries and unique jobs. If they cannot be done without Erlang of our own, the bridge returns to the owner as a question. Closed 2026-12-22: the owner chose Oban ([ADR-0043](0043-job-queue-in-postgres.md)).
 - Split a repository when a second consumer or team appears.

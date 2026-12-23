@@ -253,8 +253,8 @@ fn refuse(refusal: history.Refusal) -> Response {
     history.UnknownResult -> reply.problem("unknown_result", 404)
     history.TryAgain -> reply.problem("try_again", 503)
     history.Failed(detail:) -> reply.defect("history: " <> detail)
-    // The id comes from a verified token.
-    history.InvalidTurnId ->
+    // The id comes from a verified token, and no route takes a part of a text.
+    history.InvalidTurnId | history.EmptyText | history.NullCharacter ->
       reply.defect("history: " <> string.inspect(refusal))
   }
 }

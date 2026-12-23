@@ -196,6 +196,26 @@ pub fn a_long_copy_is_summarised_through_the_paid_route_test() {
     == "{\"events\":[{\"kind\":\"summary\",\"through\":4,\"text\":\"a summary \"}]}"
 }
 
+/// A person reads the answer, never a summary that the model makes for itself.
+pub fn only_the_text_of_an_answer_is_shown_test() {
+  let #(send, calls) =
+    script([
+      Ok(#(200, summarize)),
+      answer("a summary of old"),
+      Ok(#(200, "{\"state\":\"recorded\"}")),
+      Ok(#(200, ready)),
+      answer("done"),
+    ])
+  assert ask(send) == agent_loop.TurnFinished("done")
+  let shown =
+    calls()
+    |> list.filter(fn(call) { string.ends_with(call.path, "/model-calls") })
+    |> list.map(fn(call) {
+      #(call.key, string.contains(call.body, "\"show_text\":true"))
+    })
+  assert shown == [#("summary-4", False), #("model-1", True)]
+}
+
 pub fn a_summary_without_money_ends_the_turn_test() {
   let #(send, calls) =
     script([

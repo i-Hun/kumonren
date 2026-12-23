@@ -28,5 +28,8 @@ pub type HistoryStore {
     read: fn(String) -> Result(List(domain.Recorded), StoreError),
     /// One event of a turn by its number.
     find: fn(String, Int) -> Result(Option(domain.Recorded), StoreError),
+    /// The parts of the text of a turn between two numbers, both included.
+    text_parts: fn(String, Int, Int) ->
+      Result(List(domain.TextPart), StoreError),
   )
 }

@@ -16,7 +16,7 @@
 # done
 # for app in hub engine launcher migrate sandbox; do docker push "$repo/$app:$rev"; done
 #
-# Use immutable tags or the resulting digest references. Copy this file to `dev.yaml` outside version control with the actual references and existing pull Secret names (no credentials in values). The application Secret and PostgreSQL must meet deploy/helm/kumoren/values.yaml. Reserve one claim per agent. Check that the storage class can provision on the target nodes, the CNI enforces NetworkPolicy and no other policy grants traffic to these pods. Exclude sidecar and annotation injection. The default service account must not inject pull secrets.
+# Use immutable tags or the resulting digest references. Copy this file to `dev.yaml` outside version control with the actual references and existing pull Secret names (no credentials in values). The application Secret and PostgreSQL must meet deploy/helm/kumoren/values.yaml. Reserve one claim per agent and count the disks a node can attach (docs/adr/0041-launcher-and-volumes.md). Check that the storage class can provision on the target nodes, the CNI enforces NetworkPolicy and no other policy grants traffic to these pods. Exclude sidecar and annotation injection. The default service account must not inject pull secrets.
 #
 images:
   hub: registry.example/dev/hub:REV
@@ -36,7 +36,7 @@ launcher:
 #
 # Use string selector values and keyed tolerations with explicit effect and string fields only (no tolerationSeconds). The policy also allows the standard not-ready and unreachable NoExecute tolerations for 300 seconds. Use `Always`, `IfNotPresent` or `Never`. The launcher passes names to the kubelet, not credentials. Only the trusted deployment configuration supplies `SANDBOX_PLACEMENT`, not a sandbox request.
 #
-# Choose the same context, existing namespace, release name and reviewed values for both steps. Stop new launches during an upgrade. First, as cluster administrator (tested on Kubernetes 1.32.1 and 1.35.8; charts require 1.32+):
+# Choose the same context, existing namespace, release name and reviewed values for both steps. Stop new launches during an upgrade: a policy admits only the pods of a launcher of the same commit. First, as cluster administrator (tested on Kubernetes 1.32.1 and 1.35.8; charts require 1.32+):
 #
 # ctx=$(kubectl config current-context)
 # ns=kumoren-dev
