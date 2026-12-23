@@ -40,11 +40,20 @@ pub fn open_conversation(
   name: String,
   next: fn(String) -> Response,
 ) -> Response {
-  case is_local(person.id) {
+  conversation(context, person.id, name) |> answer(next)
+}
+
+/// The session behind the conversation `name` of a person, a new one if they
+/// had none.
+pub fn conversation(
+  context: Context,
+  person_id: String,
+  name: String,
+) -> Result(String, rights.Refusal) {
+  case is_local(person_id) {
     True -> local_id(context, name)
-    False -> context.conversations.open(person.id, name, new_id())
+    False -> context.conversations.open(person_id, name, new_id())
   }
-  |> answer(next)
 }
 
 /// For everything else: the conversation is there already.

@@ -41,6 +41,9 @@ pub fn handle(request: Request, context: Context) -> Response {
     | ["auth", "callback"]
     | ["logout"]
     | ["ask"]
+    | ["mattermost"]
+    | ["teams"]
+    | ["teams", _]
     | ["session", _]
     | ["session", _, "turns", _, "approvals", _] -> ui.handle(request, context)
     ["healthz"] -> wisp.ok()

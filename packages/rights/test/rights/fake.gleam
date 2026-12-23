@@ -15,6 +15,7 @@ pub fn unreachable() -> ports.Store {
     first_administrator: fn(_) { Error(unused) },
     remove_person: fn(_, _) { Error(unused) },
     list_roles: fn(_) { Error(unused) },
+    list_teams: fn() { Error(unused) },
     open_session: fn(_) { Error(unused) },
     find_session: fn(_, _, _) { Error(unused) },
     find_owner: fn(_) { Error(unused) },

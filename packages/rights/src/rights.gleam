@@ -39,6 +39,7 @@ import rights/find_owner/handler as find_owner_handler
 import rights/find_scope/handler as find_scope_handler
 import rights/find_session/handler as find_session_handler
 import rights/first_administrator/handler as first_administrator_handler
+import rights/list_managed/handler as list_managed_handler
 import rights/list_roles/handler as list_roles_handler
 import rights/list_scopes/handler as list_scopes_handler
 import rights/open_session/handler as open_session_handler
@@ -69,6 +70,15 @@ pub type RoleChange {
     role: Option(Role),
     changed_by: String,
     changed_at: Timestamp,
+  )
+}
+
+/// What a person may manage.
+pub type Management {
+  Management(
+    creates_teams: Bool,
+    /// Names without `team/`, sorted.
+    teams: List(String),
   )
 }
 
@@ -148,6 +158,27 @@ pub fn scope_exists(
   scope scope: String,
 ) -> Result(Bool, Refusal) {
   find_scope_handler.handle(store, scope) |> result.map_error(refusal)
+}
+
+/// The teams in which the person may change roles, and whether they may create
+/// a team.
+pub fn management(
+  store: Store,
+  person person: String,
+) -> Result(Management, Refusal) {
+  list_managed_handler.handle(store, list_managed_handler.Command(person:))
+  |> result.map(fn(managed) {
+    Management(
+      creates_teams: managed.creates_teams,
+      teams: list.filter_map(managed.teams, fn(scope) {
+        case scope {
+          domain.Team(name:) -> Ok(name)
+          domain.Personal(_) | domain.Company -> Error(Nil)
+        }
+      }),
+    )
+  })
+  |> result.map_error(refusal)
 }
 
 /// An administrator creates `team/<team>`. It starts empty, also for them.

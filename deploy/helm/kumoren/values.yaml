@@ -18,6 +18,9 @@
 #     with a silent engine
 #   KUMOREN_SEND_URL   optional: the receiver of the tool `send`; without it no tool
 #   KUMOREN_APPROVAL_SECONDS   optional, 1 to 604800, 3600 without it
+#   KUMOREN_MATTERMOST_URL, KUMOREN_MATTERMOST_TOKEN   optional, both or none:
+#     the https address of the company's Mattermost and the token of its bot
+#     (docs/adr/0055-mattermost-direct-messages.md)
 #   KUMOREN_OIDC_CLIENT_SECRET   only with hub.signIn.issuer
 #   LAUNCHER_TOKEN   only with launcher.enabled: one more such random value
 # The chart never takes a secret as a value: Helm would keep it in its history.
