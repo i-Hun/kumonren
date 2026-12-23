@@ -25,6 +25,15 @@ pub type LabelMove {
   LabelMove(label: String, version: Int, seen: Int, person: String)
 }
 
+pub type Wanted {
+  Wanted(
+    scopes: List(String),
+    kind: domain.Kind,
+    singles: List(#(String, String)),
+    label: String,
+  )
+}
+
 pub type Store {
   Store(
     save_draft: fn(domain.Target, Draft) -> Result(domain.Outcome, StoreError),
@@ -34,6 +43,7 @@ pub type Store {
       Result(domain.Outcome, StoreError),
     read_version: fn(domain.Target, domain.Selector) ->
       Result(#(domain.Version, String), StoreError),
+    list_labelled: fn(Wanted) -> Result(List(domain.Listed), StoreError),
     read_history: fn(domain.Target) -> Result(domain.History, StoreError),
   )
 }

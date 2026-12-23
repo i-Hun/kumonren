@@ -1,7 +1,8 @@
 //// Slice: the skill under a label, for whoever puts it to use.
 
 import gleam/bool
-import gleam/option
+import gleam/dict
+import gleam/list
 import gleam/result
 import skill_hub/check
 import skill_hub/domain
@@ -27,13 +28,17 @@ pub fn handle(
   command: Command,
 ) -> Result(Skill, domain.Refusal(refusal)) {
   let Command(skill:, label:) = command
+  use reached <- result.try(reach(store, skill))
   use stored <- result.try(
-    store.read_label(skill, label) |> result.map_error(domain.Refused),
+    store.read_label(reached, label) |> result.map_error(domain.Refused),
   )
-  use found <- result.try(
-    store.find_card(stored.sha256) |> result.map_error(domain.Refused),
+  use cards <- result.try(
+    store.find_cards([stored.sha256]) |> result.map_error(domain.Refused),
   )
-  use card <- result.try(found |> option.to_result(domain.NeverChecked))
+  use card <- result.try(
+    dict.get(cards, stored.sha256)
+    |> result.replace_error(domain.NeverChecked),
+  )
   use <- bool.guard(
     when: card.name != skill.name,
     return: Error(domain.NeverChecked),
@@ -44,4 +49,24 @@ pub fn handle(
     sha256: stored.sha256,
     files: check.files(stored.text),
   ))
+}
+
+/// A skill that is shared with the person is read as its owner reads it. One
+/// that is not stays as it is, and the registry answers as for a skill that
+/// does not exist.
+fn reach(
+  store: ports.Store(refusal),
+  skill: domain.Key,
+) -> Result(domain.Key, domain.Refusal(refusal)) {
+  use <- bool.guard(
+    when: list.contains(skill.scopes, skill.scope),
+    return: Ok(skill),
+  )
+  use shared <- result.map(
+    store.list_shared(skill.scopes) |> result.map_error(domain.Refused),
+  )
+  case list.contains(shared, #(skill.scope, skill.name)) {
+    True -> domain.Key(..skill, scopes: [skill.scope])
+    False -> skill
+  }
 }

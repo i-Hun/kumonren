@@ -81,6 +81,11 @@ pub type History {
   History(versions: List(Version), moves: List(Move))
 }
 
+/// The version under a label of one of many records.
+pub type Listed {
+  Listed(scope: String, name: String, version: Version)
+}
+
 pub type Selector {
   Numbered(Int)
   Labelled(String)

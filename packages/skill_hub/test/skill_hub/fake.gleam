@@ -51,6 +51,12 @@ pub fn unreachable() -> skill_hub.Store {
     read_version: fn(_, _) { Error(unused) },
     read_label: fn(_, _) { Error(unused) },
     keep_card: fn(_, _) { Error(unused) },
-    find_card: fn(_) { Error(unused) },
+    find_cards: fn(_) { Error(unused) },
+    owned: fn(_) { Error(unused) },
+    last_access: fn(_, _) { Error(unused) },
+    add_access: fn(_, _) { Error(unused) },
+    list_access: fn(_) { Error(unused) },
+    list_shared: fn(_) { Error(unused) },
+    list_label: fn(_, _, _) { Error(unused) },
   )
 }

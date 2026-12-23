@@ -1,9 +1,11 @@
 //// Words of the skill module. Pure: no database, clock, network or process.
 
+import gleam/bool
 import gleam/int
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/string
+import gleam/time/timestamp.{type Timestamp}
 
 /// One text file of a skill. The path is relative to the skill.
 pub type File {
@@ -24,6 +26,28 @@ pub type Key {
 /// A version as the registry stores it: all files in one text.
 pub type Stored {
   Stored(version: Int, sha256: String, text: String)
+}
+
+/// The version under a label of one of many skills.
+pub type Listed {
+  Listed(scope: String, name: String, version: Int, sha256: String)
+}
+
+/// The owner gives another scope the use of a skill, or takes it back. Changes
+/// for one scope are numbered from 1 without gaps, and the last one decides.
+pub type AccessChange {
+  AccessChange(
+    with: String,
+    number: Int,
+    given: Bool,
+    changed_by: String,
+    changed_at: Timestamp,
+  )
+}
+
+/// What the last change of the access says.
+pub type Access {
+  Access(number: Int, given: Bool, changed_by: String)
 }
 
 pub type Step {
@@ -76,6 +100,10 @@ pub type Problem {
 }
 
 pub type Refusal(refusal) {
+  /// A value refused before it reached a table. The field is named.
+  Invalid(field: String)
+  /// Somebody changed the access after the person saw it.
+  AccessChanged
   CheckFailed(findings: List(Finding))
   /// The text is not the one that the person saw.
   TextChanged
@@ -136,5 +164,52 @@ fn is_hidden(code: Int) -> Bool {
       || within(0x2060, 0x206F)
       || within(0xFFF9, 0xFFFB)
       || within(0xE0000, 0xE0FFF)
+  }
+}
+
+/// `seen` is the number of the last change that the person saw, 0 when there
+/// was none: a late repeat must not give back what somebody took away since.
+pub fn change_access(
+  last: Option(Access),
+  given given: Bool,
+  seen seen: Int,
+  person person: String,
+) -> Result(Outcome, Refusal(refusal)) {
+  let last = case last {
+    Some(last) -> last
+    None -> Access(number: 0, given: False, changed_by: "")
+  }
+  let same = last.given == given
+  // The same person sends the same change again after a lost answer.
+  let repeated = last.number == seen + 1 && last.changed_by == person
+  use <- bool.guard(
+    when: same && { repeated || last.number == seen },
+    return: Ok(Repeated),
+  )
+  case last.number == seen {
+    True -> Ok(Done)
+    False -> Error(AccessChanged)
+  }
+}
+
+const identifier_limit = 128
+
+const identifier_characters =
+  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.:/"
+
+/// The rule of the registry for a scope or a person, for values that do not
+/// reach it.
+pub fn check_identifier(
+  value: String,
+  field: String,
+) -> Result(Nil, Refusal(refusal)) {
+  let characters = string.to_graphemes(value)
+  case
+    value != ""
+    && list.length(characters) <= identifier_limit
+    && list.all(characters, string.contains(identifier_characters, _))
+  {
+    True -> Ok(Nil)
+    False -> Error(Invalid(field:))
   }
 }

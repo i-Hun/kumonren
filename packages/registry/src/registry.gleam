@@ -19,6 +19,8 @@ import pog
 import registry/change_state/handler as change_state_handler
 import registry/change_state/postgres as change_state_postgres
 import registry/domain
+import registry/list_labelled/handler as list_labelled_handler
+import registry/list_labelled/postgres as list_labelled_postgres
 import registry/move_label/handler as move_label_handler
 import registry/move_label/postgres as move_label_postgres
 import registry/ports
@@ -131,6 +133,7 @@ pub fn postgres(db: pog.Connection) -> Store {
     read_version: fn(target, selector) {
       read_version_postgres.read(db, target, selector)
     },
+    list_labelled: fn(wanted) { list_labelled_postgres.list(db, wanted) },
     read_history: fn(target) { read_history_postgres.read(db, target) },
   )
 }
@@ -247,6 +250,36 @@ pub fn read_version(
     ),
   )
   |> answer(fn(found) { #(version(found.0), found.1) })
+}
+
+/// The version under a label of every record of one kind that the caller may
+/// use, without the texts: all records of `scopes` and the single records in
+/// `singles`. Records without this label are not in the list.
+///
+/// Whoever shares a record with another scope answers for `singles`: this
+/// module does not check them.
+pub fn list_labelled(
+  store: Store,
+  scopes scopes: List(String),
+  kind kind: Kind,
+  singles singles: List(#(String, String)),
+  label label: String,
+) -> Result(List(#(Record, Version)), Refusal) {
+  list_labelled_handler.handle(
+    store,
+    list_labelled_handler.Command(
+      scopes:,
+      kind: to_kind(kind),
+      singles:,
+      label:,
+    ),
+  )
+  |> answer(
+    list.map(_, fn(listed) {
+      let domain.Listed(scope:, name:, version: found) = listed
+      #(Record(scope:, kind:, name:), version(found))
+    }),
+  )
 }
 
 pub fn read_history(
