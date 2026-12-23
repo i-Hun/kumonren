@@ -156,6 +156,29 @@ pub fn a_return_without_its_own_attempt_is_refused_test() {
   assert process.receive(codes, 0) == Error(Nil)
 }
 
+/// A browser may keep a cookie longer than we asked, so the end is inside it.
+pub fn a_return_that_comes_too_late_is_refused_test() {
+  let ctx = company(process.new_subject())
+  let attempt = people.new_attempt()
+  let return_with_end = fn(end) {
+    let name = "__Host-kumoren_attempt"
+    let value = end <> ":" <> people.attempt_to_text(attempt)
+    let kept =
+      wisp.ok()
+      |> wisp.set_cookie(
+        simulate.request(Get, "/"),
+        name,
+        value,
+        wisp.Signed,
+        60,
+      )
+      |> cookie(name)
+    return(ctx, kept, people.attempt_state(attempt), "good").status
+  }
+  assert return_with_end("1700000000") == 400
+  assert return_with_end("99999999999") == 303
+}
+
 pub fn a_return_works_once_test() {
   let codes = process.new_subject()
   let ctx = company(codes)
