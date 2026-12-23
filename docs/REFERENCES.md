@@ -21,7 +21,7 @@ What we learn from other projects. No code is copied unless this page says so. C
 | PostgreSQL | All state | Used now |
 | [OpenShell](https://github.com/ai-openshell/openshell) | Sandboxes | Apache-2.0, used now, not changed by us, telemetry off ([ADR-0045](adr/0045-openshell-sandbox.md)) |
 | [Smokescreen](https://github.com/stripe/smokescreen) | The way out of sandboxes on Kubernetes | MIT, used now, not changed by us, pinned by digest ([ADR-0050](adr/0050-sandbox-egress.md)) |
-| [agentgateway](https://github.com/agentgateway/agentgateway) | Model and MCP traffic | Check mTLS to the policy server; the examples use plain h2c |
+| [agentgateway](https://github.com/agentgateway/agentgateway) | Model and MCP traffic | Mutual TLS to the decision server works in 1.8.1; what the hub needs for it is in [ADR-0006](adr/0006-mcp-hub.md) |
 | [LiteLLM](https://github.com/BerriAI/litellm) | Provider keys and formats | MIT core only; routing, retries, fallback and spend database off; pinned by digest ([ADR-0042](adr/0042-models-through-agentgateway-and-litellm.md)) |
 | [Hindsight](https://github.com/vectorize-io/hindsight) | Memory | Tenant checks are Python extensions, so a small Python plugin outside this code base is needed |
 | Mattermost | Chat | The company's own server |
