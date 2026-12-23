@@ -60,7 +60,7 @@ While the model writes, the text of the personal agent's answer comes in parts i
 
 **Two profiles** (*planned*). FreeHand reports that weak models do better with a guided harness. So there is a free profile for strong models and a guided profile, with more tools and automatic summaries, for weaker or local ones.
 
-**Waiting** (*planned*). A turn that waits for a person is saved and its process ends. A new process continues it after checking rights and budget again.
+**Waiting** (*planned*). A turn that waits for a person is saved and its process ends. A new process continues it after checking rights and budget again ([ADR-0051](adr/0051-held-call-continues-once.md)).
 
 ## Money
 

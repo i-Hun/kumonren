@@ -1,6 +1,6 @@
 # ADR-0014: Kumoren Engine — one native Gleam agent loop from v1
 
-Status: accepted 2026-12-20.
+Status: accepted 2026-12-20; amended 2026-12-22 and 2026-12-23 ([ADR-0051](0051-held-call-continues-once.md)).
 
 ## Context
 The model picks the next step but must not rewrite evidence; waits may outlive the pod. Hermes is a historical reference only.
@@ -30,7 +30,7 @@ The loop is a port of the [oh-my-pi](https://github.com/can1357/oh-my-pi) turn l
 
 **Differences:**
 - A model answer may hold several calls, at most one of them effectful; further effects are refused.
-- Every call that starts, reads included, is journaled before its batch. After a crash a started call without a result has an unknown outcome and is not run again; a call not started may run.
+- Every call that starts, reads included, is journaled before its batch. After a crash a started call without a result has an unknown outcome and is not run again; a call not started may run. For a call through the hub, the hub's record of the send decides ([ADR-0051](0051-held-call-continues-once.md)).
 - The journal stores each list of entries whole or not at all, so an answer cut by the output limit is saved together with the refusals of its calls.
 - A turn ends with a typed reason; an empty budget and a wait for a person are their own ends. A call held for a person has done nothing and runs when the turn continues.
 
