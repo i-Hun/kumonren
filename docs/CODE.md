@@ -19,6 +19,7 @@ packages/mcp_hub/    documents, the read tool, the check of citations
 packages/usage/      budgets, reservations and the charge journal
 packages/models/     one paid model request: reserve, send, save its answer, settle
 packages/approvals/  one yes of a person permits one action
+packages/registry/   versions and labels of skills, MCP servers and agent profiles
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
 deploy/helm/         the chart for Kubernetes
