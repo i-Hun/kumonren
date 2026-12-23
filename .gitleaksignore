@@ -1,0 +1,4 @@
+# The test token 0123456789abcdef..., not a secret.
+apps/hub/test/hub/router_test.gleam:generic-api-key:10
+apps/launcher/test/launcher/config_test.gleam:generic-api-key:6
+apps/launcher/test/launcher/router_test.gleam:generic-api-key:10
