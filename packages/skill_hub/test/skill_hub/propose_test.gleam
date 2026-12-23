@@ -114,12 +114,12 @@ pub fn a_skill_of_the_company_takes_proposals_test() {
   let store =
     ports.Store(
       ..fake.unreachable(),
-      shown: fn(key, _) {
+      shown: fn(key: domain.Key, _) {
         assert key.scope == "company"
         assert key.scopes == ["company"]
         Ok(Some("old"))
       },
-      add_proposal: fn(new) {
+      add_proposal: fn(new: ports.NewProposal) {
         assert #(new.scope, new.from) == #("company", "personal/eve")
         Ok(True)
       },

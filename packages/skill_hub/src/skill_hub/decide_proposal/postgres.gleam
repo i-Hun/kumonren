@@ -62,7 +62,7 @@ fn lock(
   )
   use <- bool.guard(when: locked.rows == [], return: Error(domain.NotFound))
   use found <- result.try(
-    shared.find_proposal(tx, scopes, id) |> result.map_error(domain.Refused),
+    shared.find_proposal(tx, scopes, [], id) |> result.map_error(domain.Refused),
   )
   case found {
     Some(found) -> Ok(found)
