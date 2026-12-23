@@ -41,5 +41,4 @@ No number means that the driver names no limit. Above the limit the scheduler le
 
 ## Consequences
 - Volumes need their own backup.
-- A Docker volume has no size limit: one agent can fill the disk of the computer.
 - Both drivers pass the same tests.

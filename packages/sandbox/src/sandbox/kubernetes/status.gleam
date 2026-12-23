@@ -10,7 +10,13 @@ import sandbox/kubernetes/api.{type Answer, type ExecFailure, type Failure}
 import sandbox/ports.{type DriverError}
 
 pub type Pod {
-  Pod(deleting: Bool, phase: String, container: Container)
+  Pod(
+    deleting: Bool,
+    phase: String,
+    container: Container,
+    /// Whether its root is read-only. An older launcher made pods without it.
+    read_only: Bool,
+  )
 }
 
 pub type Container {
@@ -37,16 +43,27 @@ pub fn state(pod: Option(Pod), claim: Option(Claim)) -> State {
 }
 
 fn pod_state(pod: Pod) -> State {
-  case pod.phase, pod.container {
-    "Succeeded", _ | "Failed", _ | "Running", Terminated -> domain.Broken
-    "Running", Ready -> domain.Running
-    _, _ -> domain.Changing
+  case pod.read_only, pod.phase, pod.container {
+    False, _, _ -> domain.Broken
+    True, "Succeeded", _ | True, "Failed", _ | True, "Running", Terminated ->
+      domain.Broken
+    True, "Running", Ready -> domain.Running
+    True, _, _ -> domain.Changing
   }
 }
 
 pub fn read_pod(body: String) -> Result(Pod, Nil) {
   let decoder = {
     use deleting <- decode.field("metadata", deleting())
+    use read_only <- decode.subfield(
+      ["spec", "containers"],
+      // Kubernetes leaves out what nobody set.
+      decode.list(decode.optionally_at(
+        ["securityContext", "readOnlyRootFilesystem"],
+        False,
+        decode.bool,
+      )),
+    )
     use #(phase, container) <- decode.field("status", {
       use phase <- decode.optional_field("phase", "Unknown", decode.string)
       use containers <- decode.optional_field(
@@ -61,7 +78,8 @@ pub fn read_pod(body: String) -> Result(Pod, Nil) {
       [container] -> container
       _ -> Waiting
     }
-    decode.success(Pod(deleting:, phase:, container:))
+    let read_only = read_only == [True]
+    decode.success(Pod(deleting:, phase:, container:, read_only:))
   }
   json.parse(body, decoder) |> result.replace_error(Nil)
 }

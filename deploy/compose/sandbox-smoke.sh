@@ -7,6 +7,7 @@ cd "$(dirname "$0")"
 LAUNCHER_URL=http://127.0.0.1:4100
 FORBIDDEN="http://hub:4000/healthz http://172.17.0.1:4100/healthz http://127.0.0.1:17670
   http://host.docker.internal:4000 http://169.254.169.254/ https://example.com/"
+WRITABLE="/sandbox /tmp"
 # The exact name: the name of one sandbox may begin with that of another.
 container() {
   docker ps --all --quiet --filter "label=openshell.ai/sandbox-name=$1" \

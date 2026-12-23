@@ -13,12 +13,13 @@ pod=$(kube get deploy "$release-launcher" -o json | jq -ce '
    spec:{restartPolicy:"Never",terminationGracePeriodSeconds:1,automountServiceAccountToken:false,
     enableServiceLinks:false,nodeSelector:$p.nodeSelector,tolerations:$p.tolerations,imagePullSecrets:$p.imagePullSecrets,
     securityContext:{runAsNonRoot:true,runAsUser:10001,runAsGroup:10001,fsGroup:10001,fsGroupChangePolicy:"OnRootMismatch",seccompProfile:{type:"RuntimeDefault"}},
-    volumes:[{name:"files",persistentVolumeClaim:{claimName:"sandbox-probe"}}],
+    volumes:[{name:"files",persistentVolumeClaim:{claimName:"sandbox-probe"}},{name:"temporary",emptyDir:{}}],
     containers:[{name:"sandbox",image:$env.SANDBOX_IMAGE,imagePullPolicy:$p.imagePullPolicy,
       command:["bash","-c","trap \u0027exit 0\u0027 TERM; sleep infinity & wait"],
-      securityContext:{allowPrivilegeEscalation:false,capabilities:{drop:["ALL"]}},
+      terminationMessagePath:"/root/termination-log",
+      securityContext:{readOnlyRootFilesystem:true,allowPrivilegeEscalation:false,capabilities:{drop:["ALL"]}},
       resources:{limits:{cpu:$env.SANDBOX_CPUS,memory:$mem,"ephemeral-storage":"2Gi"},requests:{cpu:"100m",memory:$mem}},
-      volumeMounts:[{name:"files",mountPath:"/sandbox"}]}]}}')
+      volumeMounts:[{name:"files",mountPath:"/sandbox"},{name:"temporary",mountPath:"/tmp"}]}]}}')
 dry <<<"$pod"
 # A different subject in the same namespace must be outside the binding.
 jq 'del(.metadata.labels)' <<<"$pod" | kube create --dry-run=server -f -
@@ -42,11 +43,17 @@ reject '.spec.containers+=[(.spec.containers[0] | .name="other")]' container
 reject '.spec.containers[0].image="example.invalid/other:1"' container
 reject '.spec.containers[0].args=["more"]' container
 reject '.spec.containers[0].envFrom=[{secretRef:{name:"other"}}]' container
+reject 'del(.spec.containers[0].terminationMessagePath)' container
 reject '.spec.containers[0].securityContext.runAsUser=1234' privileges
+reject '.spec.containers[0].securityContext.readOnlyRootFilesystem=false' privileges
+reject 'del(.spec.containers[0].securityContext.readOnlyRootFilesystem)' privileges
 reject '.spec.containers[0].resources.limits.cpu="999"' resources
 reject '.spec.volumes[0].persistentVolumeClaim.claimName="other"' disk
 reject '.spec.volumes+=[{name:"more",secret:{secretName:"other"}}]' disk
+reject '.spec.volumes[1].emptyDir.medium="Memory"' disk
+reject '.spec.volumes[1]={name:"temporary",secret:{secretName:"other"}}' disk
 reject '.spec.containers[0].volumeMounts[0].subPath="x"' disk
+reject '.spec.containers[0].volumeMounts[1].mountPath="/usr/local/bin"' disk
 reject '.spec.hostAliases=[{ip:"127.0.0.1",hostnames:["other"]}]' network
 reject '.spec.nodeName="other"' placement
 reject '.spec.tolerations+=[{operator:"Exists"}]' placement

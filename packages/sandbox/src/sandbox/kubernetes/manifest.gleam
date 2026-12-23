@@ -69,6 +69,11 @@ const user = 10_001
 /// for it, and every stop would wait for the kill.
 const main_process = ["bash", "-c", "trap 'exit 0' TERM; sleep infinity & wait"]
 
+/// The kubelet mounts a file of the node here that anyone may write, and counts
+/// it towards no limit. At its usual place in `/dev` an agent could fill the
+/// disk of the node. Only root may enter `/root`.
+const termination_message = "/root/termination-log"
+
 /// The pod and its claim have the same name.
 pub fn object_name(name: Name) -> String {
   "sandbox-" <> domain.value(name)
@@ -114,6 +119,11 @@ pub fn pod(settings: Settings, name: Name) -> Json {
             json.object([#("claimName", json.string(object_name(name)))]),
           ),
         ]),
+        // It counts towards the limit of `ephemeral-storage`.
+        json.object([
+          #("name", json.string("temporary")),
+          #("emptyDir", json.object([])),
+        ]),
       ]),
     ),
   ])
@@ -126,9 +136,11 @@ fn main_container(settings: Settings) -> Json {
     #("image", json.string(settings.image)),
     #("imagePullPolicy", json.string(settings.placement.pull)),
     #("command", json.array(main_process, json.string)),
+    #("terminationMessagePath", json.string(termination_message)),
     #(
       "securityContext",
       json.object([
+        #("readOnlyRootFilesystem", json.bool(True)),
         #("allowPrivilegeEscalation", json.bool(False)),
         #(
           "capabilities",
@@ -161,6 +173,10 @@ fn main_container(settings: Settings) -> Json {
         json.object([
           #("name", json.string("files")),
           #("mountPath", json.string("/sandbox")),
+        ]),
+        json.object([
+          #("name", json.string("temporary")),
+          #("mountPath", json.string("/tmp")),
         ]),
       ]),
     ),

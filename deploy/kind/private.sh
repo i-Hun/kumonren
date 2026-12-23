@@ -19,7 +19,8 @@ cleanup() {
 trap cleanup EXIT
 helm get values kumoren --kube-context kind-kumoren -n kumoren -o json >"$d/base"
 base=$(jq -er .images.sandbox "$d/base")
-printf 'FROM %s\nRUN printf %s > /tmp/proof\n' "$base" "$id" | docker build -q -t "$image" -
+# Not in /tmp: a volume covers it. Only root may write elsewhere in the image.
+printf 'FROM %s\nUSER root\nRUN printf %s > /usr/local/proof\nUSER 10001:10001\n' "$base" "$id" | docker build -q -t "$image" -
 openssl rand -hex 24 >"$d/key"
 docker run --rm -i httpd:2-alpine htpasswd -Bni reader <"$d/key" >"$d/users"
 serve() {
@@ -69,5 +70,5 @@ k create secret generic "$id" --type=kubernetes.io/dockerconfigjson --from-file=
 start
 k wait --for=condition=Ready pod/"$pod" --timeout=90s
 k get pod "$pod" -o json | jq -e --arg node "$node" --arg id "$id" '.spec.nodeName==$node and .spec.nodeSelector["kumoren.dev/pool"]==$id and .spec.imagePullSecrets==[{name:$id}] and any(.spec.tolerations[]; .key=="kumoren.dev/pool" and .value==$id and .effect=="NoSchedule")'
-[[ $(k exec "$pod" -- cat /tmp/proof) == "$id" ]]
+[[ $(k exec "$pod" -- cat /usr/local/proof) == "$id" ]]
 echo "ok: fresh private image on $node with NoSchedule"

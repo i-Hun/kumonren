@@ -7,8 +7,9 @@ The first installation is a shared cluster where we own one namespace and add no
 
 ## Decision
 - The `kubernetes` driver of the launcher creates, reads and deletes pods of its own namespace.
-- One pod per agent: approved image and labels, fixed limits, non-root, no capabilities, seccomp `RuntimeDefault`, no service account token, no mounted Secret, `enableServiceLinks: false`. A NetworkPolicy gives it no traffic. Policies add up, so the installer checks that no other one selects the pod.
+- One pod per agent: approved image and labels, fixed limits, non-root, a read-only root, no capabilities, seccomp `RuntimeDefault`, no service account token, no mounted Secret, `enableServiceLinks: false`. A NetworkPolicy gives it no traffic. Policies add up, so the installer checks that no other one selects the pod.
 - A command goes through `pods/exec` to `run-command.sh`, the script of the Docker sandbox.
+- A command writes only to `/sandbox`, `/tmp` and shared memory. `/tmp` lives as long as the pod and counts towards its disk limit. A pod from before this rule is replaced at its next start.
 - `/sandbox` is a claim per agent. Stop deletes the pod and keeps the files; remove deletes the claim. Shared disks are not implemented. The installation above needs quota first.
 - A cluster administrator installs the [pod policy and binding](../../deploy/dev.example.yaml) separately. They restrict pod creation by the launcher account in one namespace, not exec, deletion or claim creation. Use a dedicated namespace and trust the launcher with all its pods and claims.
 

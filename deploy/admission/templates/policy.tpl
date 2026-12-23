@@ -25,6 +25,7 @@ spec:
     - {name: podSecurity, expression: variables.p.securityContext}
     - {name: security, expression: variables.c.securityContext}
     - {name: mount, expression: 'variables.c.volumeMounts[0]'}
+    - {name: temporary, expression: 'variables.c.volumeMounts[1]'}
     - {name: limits, expression: variables.c.resources.limits}
   validations:
     - message: sandbox identity
@@ -44,6 +45,7 @@ spec:
         variables.c.image == {{ .Values.images.sandbox | mustToJson }} &&
         variables.c.imagePullPolicy == {{ $s.imagePullPolicy | mustToJson }} &&
         variables.c.command == ["bash", "-c", "trap 'exit 0' TERM; sleep infinity & wait"] &&
+        variables.c.terminationMessagePath == '/root/termination-log' &&
         !has(variables.c.args) && !has(variables.c.env) && !has(variables.c.envFrom) &&
         !has(variables.c.stdin) && !has(variables.c.tty) && !has(variables.c.lifecycle) && !has(variables.c.workingDir) &&
         !has(variables.c.livenessProbe) && !has(variables.c.readinessProbe) && !has(variables.c.startupProbe)
@@ -60,7 +62,8 @@ spec:
         !has(variables.security.runAsNonRoot) && !has(variables.security.seccompProfile) &&
         !has(variables.security.privileged) && !has(variables.security.procMount) &&
         !has(variables.security.seLinuxOptions) && !has(variables.security.windowsOptions) &&
-        !has(variables.security.appArmorProfile) && has(variables.security.allowPrivilegeEscalation) &&
+        !has(variables.security.appArmorProfile) && has(variables.security.readOnlyRootFilesystem) &&
+        variables.security.readOnlyRootFilesystem && has(variables.security.allowPrivilegeEscalation) &&
         !variables.security.allowPrivilegeEscalation &&
         variables.security.capabilities.drop == ['ALL'] && !has(variables.security.capabilities.add)
     - message: sandbox resources
@@ -74,13 +77,18 @@ spec:
         variables.c.resources.requests['ephemeral-storage'] == '2Gi' && size(variables.c.resources.requests) == 3
     - message: sandbox disk
       expression: >-
-        size(variables.p.volumes) == 1 && variables.p.volumes[0].name == 'files' &&
+        size(variables.p.volumes) == 2 && variables.p.volumes[0].name == 'files' &&
         has(variables.p.volumes[0].persistentVolumeClaim) &&
         variables.p.volumes[0].persistentVolumeClaim.claimName == object.metadata.name &&
         !has(variables.p.volumes[0].persistentVolumeClaim.readOnly) && !has(variables.mount.readOnly) &&
-        size(variables.c.volumeMounts) == 1 && variables.mount.name == 'files' &&
+        variables.p.volumes[1].name == 'temporary' && has(variables.p.volumes[1].emptyDir) &&
+        !has(variables.p.volumes[1].emptyDir.medium) && !has(variables.p.volumes[1].emptyDir.sizeLimit) &&
+        size(variables.c.volumeMounts) == 2 && variables.mount.name == 'files' &&
         variables.mount.mountPath == '/sandbox' && !has(variables.mount.subPath) &&
-        !has(variables.mount.subPathExpr) && !has(variables.mount.mountPropagation) && !has(variables.c.volumeDevices)
+        !has(variables.mount.subPathExpr) && !has(variables.mount.mountPropagation) && !has(variables.c.volumeDevices) &&
+        variables.temporary.name == 'temporary' && variables.temporary.mountPath == '/tmp' &&
+        !has(variables.temporary.readOnly) && !has(variables.temporary.subPath) &&
+        !has(variables.temporary.subPathExpr) && !has(variables.temporary.mountPropagation)
     - message: sandbox network
       expression: >-
         !has(variables.p.hostNetwork) && !has(variables.p.hostPID) && !has(variables.p.hostIPC) &&
