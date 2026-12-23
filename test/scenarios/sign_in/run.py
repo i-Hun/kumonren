@@ -41,11 +41,6 @@ def query(address):
     return dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(address).query))
 
 
-def with_query(address, **changed):
-    parts = urllib.parse.urlsplit(address)
-    return parts._replace(query=urllib.parse.urlencode(query(address) | changed)).geturl()
-
-
 def a_person_signs_in(stack):
     ada = Browser(stack)
     first = ada.open(f"{HUB}/")
@@ -68,27 +63,24 @@ def a_person_signs_in(stack):
     return ada, other
 
 
-def forged_returns(stack):
+def a_stolen_code(stack):
     mallory = Browser(stack)
-    # The code of one sign-in with the state of another: PKCE and nonce differ.
+    address = mallory.begin()
+    # The hub hands the request to Keycloak itself, so a browser cannot change it.
+    same(sorted(query(address)), ["client_id", "request_uri"], "the address of Keycloak")
+    # The code of one sign-in in the browser of another: the PKCE verifier differs.
     victim = Browser(stack)
     stolen = query(victim.pass_keycloak(victim.begin(), "bob", PASSWORDS["bob"]))["code"]
-    state = query(mallory.begin())["state"]
+    state = query(mallory.pass_keycloak(address, "bob", PASSWORDS["bob"]))["state"]
     reply = mallory.open(f"{HUB}/auth/callback?" + urllib.parse.urlencode(
         {"state": state, "code": stolen}))
     same(reply.status, 403, "a stolen code")
     same(mallory.is_in(), False, "the browser with the stolen code")
 
-    # Keycloak signs another nonce into the token: everything else is right.
-    address = with_query(mallory.begin(), nonce="another-nonce")
-    back = mallory.pass_keycloak(address, "bob", PASSWORDS["bob"])
-    same(mallory.open(back).status, 403, "another nonce")
-    same(mallory.is_in(), False, "the browser with another nonce")
-
     # The control: the same browser with nothing changed gets in.
     mallory.sign_in("bob", PASSWORDS["bob"])
     same(mallory.is_in(), True, "the control")
-    print("ok: a stolen code and another nonce give no session")
+    print("ok: a stolen code gives no session")
     return mallory
 
 
@@ -192,7 +184,7 @@ def main():
         stack.until(lambda: browser.open(f"{HUB}/login/company").status == 303,
                     "settings of Keycloak in the hub")
         ada, other = a_person_signs_in(stack)
-        bob = forged_returns(stack)
+        bob = a_stolen_code(stack)
         the_provider_confirms(stack, ada)
         a_silent_provider(stack, ada)
         access_is_taken_away(stack, ada, other)
