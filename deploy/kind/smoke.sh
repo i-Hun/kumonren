@@ -124,7 +124,7 @@ extra() {
   expect "a file" yes "$(out 'echo lost > ~/file && echo yes')"
   kube delete pvc "sandbox-$one" --wait=false >/dev/null
   expect "a disk that goes away under its pod" '{"state":"broken"} 200' "$(api GET "$one")"
-  expect "start with a new disk" ' 204' "$(api PUT "$one")"
+  expect "start with a new disk" ' 204' "$(start "$one")"
   expect "the new disk is empty" '' "$(out 'cat ~/file 2>/dev/null')"
   allow pypi.org
   expect "the proxy lets it out" 200 "$(out "curl -sS -m 20 -o /dev/null -w '%{http_code}' https://pypi.org/")"
@@ -148,7 +148,7 @@ spec:
   resources: {requests: {storage: 2Gi}}
 END
   expect "a disk without a pod" '{"state":"stopped"} 200' "$(api GET "$one")"
-  expect "start with the disk that is there" ' 204' "$(api PUT "$one")"
+  expect "start with the disk that is there" ' 204' "$(start "$one")"
 )
 
 provider_admin() {
