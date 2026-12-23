@@ -88,3 +88,37 @@ for update;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// Many waiting children of one task at once, without a call for each.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn insert_children(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: String,
+  arg_3: Int,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Many waiting children of one task at once, without a call for each.
+with child as (
+  insert into tasks.task (
+    task_id, board_id, title, body, review_required, created_parents, status
+  )
+  select $1::text || '/' || number, $2::text, 'Title', '', false, '{}', 'todo'
+  from generate_series(1, $3::int) as number
+  returning task_id, board_id
+)
+insert into tasks.link (parent_id, child_id, board_id)
+select $1::text, child.task_id, child.board_id
+from child;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.int(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

@@ -1,7 +1,9 @@
 import gleam/list
 import gleam/option.{None, Some}
+import pog
 import tasks
 import tasks/db.{at_once, fresh, status, task, with_db}
+import tasks/db/sql
 
 pub fn a_repeated_finish_is_repeated_test() {
   use db <- with_db
@@ -92,4 +94,50 @@ pub fn two_parents_finishing_at_once_free_their_children_test() {
     == [Ok(tasks.Applied), Ok(tasks.Applied)]
   assert list.map(children, status(store, board, _))
     == [tasks.Ready, tasks.Ready, tasks.Ready]
+}
+
+pub fn a_finish_frees_only_the_children_that_wait_for_nothing_else_test() {
+  use db <- with_db
+  let store = tasks.postgres(db)
+  let board = fresh("board")
+  let parent = task(store, board, [])
+  let done = task(store, board, [])
+  db.complete(store, board, done)
+  let open = task(store, board, [])
+  let dropped = task(store, board, [])
+  let free = task(store, board, [parent])
+  let after_done = task(store, board, [parent, done])
+  let after_open = task(store, board, [parent, open])
+  let after_dropped = task(store, board, [parent, dropped])
+  let cancelled = task(store, board, [parent])
+  let grandchild = task(store, board, [free])
+  let cancel = fn(id) { tasks.cancel(store, board_id: board, task_id: id) }
+  assert cancel(dropped) == Ok(tasks.Applied)
+  assert cancel(cancelled) == Ok(tasks.Applied)
+  db.complete(store, board, parent)
+  assert list.map(
+      [free, after_done, after_open, after_dropped, cancelled, grandchild],
+      status(store, board, _),
+    )
+    == [
+      tasks.Ready,
+      tasks.Ready,
+      tasks.Todo,
+      tasks.Todo,
+      tasks.Cancelled,
+      tasks.Todo,
+    ]
+}
+
+/// One call for each child would not fit in the time of a transaction.
+pub fn a_finish_with_very_many_children_is_in_time_test() {
+  use db <- with_db
+  let store = tasks.postgres(db)
+  let board = fresh("board")
+  let parent = task(store, board, [])
+  let assert Ok(pog.Returned(count: 20_000, ..)) =
+    sql.insert_children(db, parent, board, 20_000)
+  let claim_no = db.start(store, board, parent)
+  assert db.finish(store, board, parent, claim_no) == Ok(tasks.Applied)
+  assert status(store, board, parent <> "/20000") == tasks.Ready
 }

@@ -234,19 +234,21 @@ pub fn end_attempt(
   |> result.map(MoveTo)
 }
 
-/// `claim_no` is the attempt that the owner saw, so that a delayed call never
-/// acts on a newer one.
+/// `claim_no` is the attempt that the owner saw, and `answered` is the answer
+/// that this attempt already has. The same answer again is a repeat, whatever
+/// happened since. Else only the newest attempt takes an answer, so that a
+/// delayed call never acts on a newer one.
 pub fn answer_attempt(
   current: Current,
   claim_no: Int,
   answered: Option(Answer),
   answer: Answer,
 ) -> Result(Move, Refusal) {
+  use <- bool.guard(when: answered == Some(answer), return: Ok(Unchanged))
   use <- bool.guard(
     when: current.claim_no != claim_no,
     return: Error(StaleClaim),
   )
-  use <- bool.guard(when: answered == Some(answer), return: Ok(Unchanged))
   let event = case answer {
     Unblocked -> Unblock
     Accepted -> Accept

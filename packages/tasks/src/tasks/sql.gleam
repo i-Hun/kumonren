@@ -8,42 +8,6 @@ import gleam/dynamic/decode
 import gleam/option.{type Option}
 import pog
 
-/// A row you get from running the `children` query
-/// defined in `./src/tasks/sql/children.sql`.
-///
-/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
-/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub type ChildrenRow {
-  ChildrenRow(child_id: String)
-}
-
-/// In one order for every caller.
-///
-/// > 🐿️ This function was generated automatically using v4.7.0 of
-/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub fn children(
-  db: pog.Connection,
-  parent_id: String,
-) -> Result(pog.Returned(ChildrenRow), pog.QueryError) {
-  let decoder = {
-    use child_id <- decode.field(0, decode.string)
-    decode.success(ChildrenRow(child_id:))
-  }
-
-  "-- In one order for every caller.
-select child_id
-from tasks.link
-where parent_id = $1
-order by child_id;
-"
-  |> pog.query
-  |> pog.parameter(pog.text(parent_id))
-  |> pog.returning(decoder)
-  |> pog.execute(db)
-}
-
 /// How the attempt ended. The reason and the note are empty unless it blocked.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -70,6 +34,41 @@ where task_id = $1 and claim_no = $2 and outcome is null;
   |> pog.parameter(pog.text(arg_3))
   |> pog.parameter(pog.text(arg_4))
   |> pog.parameter(pog.text(arg_5))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// The set-based form of `domain.follow_parents` for the children of a task that
+/// became done: a `todo` child with no unfinished parent becomes `ready`. A child
+/// that changes meanwhile is checked again and left alone unless it is `todo`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn free_children(
+  db: pog.Connection,
+  freed_parent_id: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The set-based form of `domain.follow_parents` for the children of a task that
+-- became done: a `todo` child with no unfinished parent becomes `ready`. A child
+-- that changes meanwhile is checked again and left alone unless it is `todo`.
+update tasks.task as child
+set status = 'ready'
+from tasks.link as freed
+where freed.parent_id = $1
+  and child.task_id = freed.child_id
+  and child.status = 'todo'
+  and not exists (
+    select 1
+    from tasks.link as link
+    join tasks.task as parent on parent.task_id = link.parent_id
+    where link.child_id = child.task_id and parent.status <> 'done'
+  );
+"
+  |> pog.query
+  |> pog.parameter(pog.text(freed_parent_id))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -273,7 +272,8 @@ select
   task.status,
   task.claim_no,
   coalesce(task.lease_until <= clock_timestamp(), false) as lease_expired,
-  coalesce(
+  -- A second read of the clock: the lease may have ended since the first one.
+  greatest(
     floor(extract(epoch from task.lease_until - clock_timestamp())), 0
   )::int as seconds_left,
   task.block_reason,

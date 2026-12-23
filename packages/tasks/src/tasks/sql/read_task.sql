@@ -8,7 +8,8 @@ select
   task.status,
   task.claim_no,
   coalesce(task.lease_until <= clock_timestamp(), false) as lease_expired,
-  coalesce(
+  -- A second read of the clock: the lease may have ended since the first one.
+  greatest(
     floor(extract(epoch from task.lease_until - clock_timestamp())), 0
   )::int as seconds_left,
   task.block_reason,

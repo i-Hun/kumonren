@@ -88,8 +88,8 @@ pub fn a_parent_finishing_during_a_create_leaves_no_child_waiting_test() {
   assert status(store, board, child) == tasks.Ready
 }
 
-/// The new child locks both parents, and the finish of the first one locks the
-/// second one, its child: without the board the two wait for each other.
+/// The new child locks the keys of both parents, while the finish of the first
+/// one changes the second one, its child. The two must not wait for each other.
 pub fn a_create_and_a_finish_above_its_parents_do_not_deadlock_test() {
   use db <- with_db
   let store = tasks.postgres(db)

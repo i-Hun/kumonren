@@ -38,7 +38,7 @@ pub fn answer(
           codec.answer_to_text(answer),
         )),
       )
-      use _ <- result.map(shared.after_move(tx, board_id, task_id, status))
+      use _ <- result.map(shared.after_move(tx, task_id, status))
       domain.Apply
     }
   }

@@ -1,7 +1,8 @@
 //// Public entry of the tasks module. Other packages import only this file.
 ////
 //// A board holds tasks. A task may wait for parent tasks of the same board,
-//// and one worker at a time runs it under a lease.
+//// and one worker at a time runs it under a lease. The types are repeated in
+//// `tasks/domain`, because the slices cannot import this file.
 ////
 //// Statuses: `todo` (waits for unfinished parents), `ready`, `running`,
 //// `blocked`, `review`, `done`, `cancelled`. `done` and `cancelled` are final.
@@ -28,19 +29,21 @@
 //// A worker can never skip review. Where the owner returns a task, it is
 //// `todo` if a parent is unfinished, else `ready`. A cancelled parent is not
 //// done: its children wait until the link is removed.
-////
 //// Block reasons, only a worker blocks: `needs_input` (a person has to say
 //// something), `no_access` (a right or a credential is missing), `transient`
 //// (something outside failed and may work later). Each comes with a note.
 ////
-//// This module does not authenticate anybody: the caller knows who the owner
-//// or the worker is. Identifiers are 1..128 characters from
-//// `A-Za-z0-9-_.:/`, and a task of another board answers `UnknownTask`.
+//// This module does not authenticate anybody. `heartbeat`, `finish`, `block`
+//// and `release` are bound to the claim number, not to `worker_id`: whoever
+//// calls them has to check who the worker is.
+//// Identifiers are 1..128 characters from `A-Za-z0-9-_.:/`. Task ids and claim
+//// keys are unique across all boards, so the hub has to generate them: `create`
+//// with an id of another board answers `IdReused`, `claim` with its key
+//// `ClaimKeyReused`. Reading or changing its task answers `UnknownTask`.
 ////
-//// Every call is safe to repeat: after `TryAgain` send the same call.
-////
-//// The types are repeated in `tasks/domain`, because the slices need them and
-//// cannot import this file.
+//// After `TryAgain` send the same call again. The owner's `claim_no` is the
+//// attempt they saw: its earlier answer is `Repeated`, also after a newer
+//// claim, and another answer to an old attempt is `StaleClaim`.
 
 import gleam/option.{type Option}
 import gleam/result
@@ -263,7 +266,6 @@ pub fn release(
   end(store, domain.Attempt(board_id:, task_id:, claim_no:), domain.Released)
 }
 
-/// `claim_no` is the attempt that the owner saw.
 pub fn unblock(
   store: Store,
   board_id board_id: String,
@@ -273,7 +275,6 @@ pub fn unblock(
   owner(store, domain.Attempt(board_id:, task_id:, claim_no:), domain.Unblocked)
 }
 
-/// `claim_no` is the attempt that the owner saw.
 pub fn accept(
   store: Store,
   board_id board_id: String,
@@ -283,7 +284,6 @@ pub fn accept(
   owner(store, domain.Attempt(board_id:, task_id:, claim_no:), domain.Accepted)
 }
 
-/// `claim_no` is the attempt that the owner saw.
 pub fn send_back(
   store: Store,
   board_id board_id: String,

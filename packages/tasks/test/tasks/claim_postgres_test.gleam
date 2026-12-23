@@ -1,7 +1,9 @@
 import gleam/list
 import gleam/result
+import pog
 import tasks
 import tasks/db.{at_once, claim, expire, fresh, status, task, with_db}
+import tasks/sql
 
 pub fn of_claims_at_once_exactly_one_succeeds_test() {
   use db <- with_db
@@ -122,4 +124,16 @@ pub fn a_task_that_waits_cannot_be_claimed_test() {
   let parent = task(store, board, [])
   let child = task(store, board, [parent])
   assert claim(store, board, child, fresh("key")) == Error(tasks.NotAllowed)
+}
+
+/// The clock is read twice, so a lease may end between the check and the count.
+pub fn the_seconds_left_are_never_negative_test() {
+  use db <- with_db
+  let store = tasks.postgres(db)
+  let board = fresh("board")
+  let id = task(store, board, [])
+  let _ = db.start(store, board, id)
+  expire(db, id)
+  let assert Ok(pog.Returned(rows: [row], ..)) = sql.read_task(db, board, id)
+  assert row.seconds_left == 0
 }

@@ -6,7 +6,6 @@
 //// board first, then task rows. Who does not hold the board locks one task row.
 
 import gleam/bool
-import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
@@ -125,17 +124,14 @@ pub fn follow_parents(
 
 /// Frees the children of a task that just became done. The caller holds the
 /// board, so of two parents that finish at once the second one sees the first.
+/// One statement, however many children there are.
 pub fn after_move(
   tx: pog.Connection,
-  board_id: String,
   task_id: String,
   status: domain.Status,
 ) -> Result(Nil, ports.StoreError) {
   use <- bool.guard(when: status != domain.Done, return: Ok(Nil))
-  use returned <- result.try(query(sql.children(tx, task_id)))
-  list.try_each(returned.rows, fn(row) {
-    follow_parents(tx, board_id, row.child_id)
-  })
+  query(sql.free_children(tx, task_id)) |> result.replace(Nil)
 }
 
 /// How an attempt ended and what the owner did with that end.

@@ -30,7 +30,7 @@ pub fn end_attempt(
     domain.Unchanged -> Ok(domain.AlreadyDone)
     domain.MoveTo(status) -> {
       use _ <- result.try(write(tx, attempt, ending, status))
-      use _ <- result.map(shared.after_move(tx, board_id, task_id, status))
+      use _ <- result.map(shared.after_move(tx, task_id, status))
       domain.Apply
     }
   }
