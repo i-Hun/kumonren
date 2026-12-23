@@ -1,0 +1,20 @@
+//// What the PostgreSQL adapters of both slices share.
+
+import gleam/result
+import mattermost/ports.{type Failure}
+import pog
+import storage
+
+pub fn failure(failure: storage.Failure) -> Failure {
+  case failure {
+    storage.Unavailable -> ports.Unavailable
+    storage.Constraint(name:) -> ports.Defect(name)
+    storage.Defect(detail:) -> ports.Defect(detail)
+  }
+}
+
+pub fn query(
+  returned: Result(pog.Returned(row), pog.QueryError),
+) -> Result(pog.Returned(row), Failure) {
+  result.map_error(returned, fn(error) { failure(storage.failure(error)) })
+}

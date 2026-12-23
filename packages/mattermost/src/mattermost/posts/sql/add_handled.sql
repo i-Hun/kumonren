@@ -1,0 +1,4 @@
+-- A post with nothing left to do.
+insert into mattermost.post (post_id, channel_id, mattermost_user_id, done_at)
+values ($1, $2, $3, clock_timestamp())
+on conflict (post_id) do nothing;

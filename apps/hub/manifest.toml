@@ -51,6 +51,7 @@ packages = [
   { name = "logging", version = "1.5.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "logging", source = "hex", outer_checksum = "BC5F18CE5DD9686100229FE5409BDC3DD5C46D5A7DF2F804AD2D8F0DD6C5060E" },
   { name = "lustre", version = "5.8.0", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_json", "gleam_otp", "gleam_stdlib", "houdini"], otp_app = "lustre", source = "hex", outer_checksum = "185F61811A8796B93D28768CEB9D7CB67B4CCA8786CB8E5933E4998EE038356A" },
   { name = "marceau", version = "1.3.0", build_tools = ["gleam"], requirements = [], otp_app = "marceau", source = "hex", outer_checksum = "2D1C27504BEF45005F5DFB18591F8610FB4BFA91744878210BDC464412EC44E9" },
+  { name = "mattermost", version = "0.1.0", build_tools = ["gleam"], requirements = ["ffi", "gleam_crypto", "gleam_json", "gleam_stdlib", "pog", "storage"], source = "local", path = "../../packages/mattermost" },
   { name = "mcp_hub", version = "0.1.0", build_tools = ["gleam"], requirements = ["audit", "gleam_crypto", "gleam_json", "gleam_stdlib", "pog", "storage"], source = "local", path = "../../packages/mcp_hub" },
   { name = "mist", version = "6.0.3", build_tools = ["gleam"], requirements = ["exception", "gleam_erlang", "gleam_http", "gleam_otp", "gleam_stdlib", "glisten", "gramps", "hpack_erl", "logging"], otp_app = "mist", source = "hex", outer_checksum = "1B07F321D5FA0CB162D81496F2DE96AEB6EF8980F4F38230A4CC3F849497E020" },
   { name = "models", version = "0.1.0", build_tools = ["gleam"], requirements = ["ffi", "gleam_crypto", "gleam_erlang", "gleam_http", "gleam_json", "gleam_stdlib", "pog", "storage", "usage"], source = "local", path = "../../packages/models" },
@@ -102,6 +103,7 @@ gleeunit = { version = ">= 1.11.0 and < 2.0.0" }
 history = { path = "../../packages/history" }
 identity = { path = "../../packages/identity" }
 lustre = { version = ">= 5.8.0 and < 6.0.0" }
+mattermost = { path = "../../packages/mattermost" }
 mcp_hub = { path = "../../packages/mcp_hub" }
 mist = { version = ">= 6.0.3 and < 7.0.0" }
 models = { path = "../../packages/models" }

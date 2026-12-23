@@ -11,9 +11,11 @@ import gleam/time/timestamp
 import history
 import hub/config.{type Config}
 import hub/gateway.{type Gateway}
+import hub/mattermost/settings as mattermost_settings
 import hub/model_profile.{type ModelProfile}
 import hub/reports
 import identity
+import mattermost
 import mcp_hub
 import models
 import people
@@ -40,6 +42,11 @@ pub type Sandbox {
   /// `name_of` gives the name of the sandbox of a person, `key` the key that
   /// opens the sandbox of this name and no other.
   Sandbox(url: String, name_of: fn(String) -> String, key: fn(String) -> String)
+}
+
+/// The bot of the company's Mattermost and what the hub keeps about it.
+pub type Mattermost {
+  Mattermost(store: mattermost.Store, api: mattermost.Api)
 }
 
 /// Whose conversation is whose: the functions of `rights` for sessions.
@@ -104,6 +111,8 @@ pub type Context {
     send: Option(Gateway),
     /// How long a question to a person stays open.
     approval_seconds: Int,
+    /// The second surface of the personal agent, if it is configured.
+    mattermost: Option(Mattermost),
     /// The budget that all turns are paid from.
     account: String,
     period: String,
@@ -160,6 +169,10 @@ pub fn build(
     turn_cost: fn(turn_id) { usage.turn_cost(db, turn_id:) },
     send: option.map(config.send_url, gateway.http),
     approval_seconds: config.approval_seconds,
+    mattermost: option.map(config.mattermost, fn(settings) {
+      let mattermost_settings.Settings(url:, token:) = settings
+      Mattermost(mattermost.postgres(db), mattermost.http(url, token))
+    }),
     account:,
     period:,
   )

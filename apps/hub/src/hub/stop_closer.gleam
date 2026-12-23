@@ -6,6 +6,7 @@ import gleam/option.{None, Some}
 import gleam/otp/actor
 import gleam/otp/supervision
 import gleam/string
+import hub/guard
 import sessions
 import wisp
 
@@ -26,7 +27,7 @@ pub fn start(
     actor.initialised(tick) |> Ok
   })
   |> actor.on_message(fn(tick, _) {
-    guarded(fn() { report(pass(turns)) })
+    guard.run("stopped turns not closed", fn() { report(pass(turns)) })
     process.send_after(tick, period_ms, Nil)
     actor.continue(tick)
   })
@@ -56,21 +57,5 @@ fn report(outcome: Result(Int, sessions.Refusal)) -> Nil {
       wisp.log_warning("stopped turns not closed: the database is unavailable")
     Error(refusal) ->
       wisp.log_error("stopped turns not closed: " <> string.inspect(refusal))
-  }
-}
-
-/// The driver may crash on a broken connection. In a process of its own such a
-/// crash costs one pass; restarts would use up the limit of the supervisor and
-/// stop the hub.
-fn guarded(run: fn() -> Nil) -> Nil {
-  let monitor = process.spawn_unlinked(run) |> process.monitor
-  let down =
-    process.new_selector()
-    |> process.select_specific_monitor(monitor, fn(down) { down })
-    |> process.selector_receive_forever
-  case down.reason {
-    process.Normal -> Nil
-    reason ->
-      wisp.log_error("stopped turns not closed: " <> string.inspect(reason))
   }
 }
