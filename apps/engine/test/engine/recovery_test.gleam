@@ -281,8 +281,31 @@ fn tool_turn(
 }
 
 const before_tool = [
-  "history", "journal-0", "context", "model-1", "journal-2", "journal-3",
+  "history", "journal-0", "steering", "context", "model-1", "journal-2",
+  "steering", "journal-3",
 ]
+
+pub fn claim_loss_at_any_steering_read_ends_the_turn_immediately_test() {
+  // Refuse the poll after the opening, reply, tool results or final answer.
+  use length <- list.each([2, 6, 11, 15])
+  let hub = fake_hub.start(serve)
+  let send = fn(call: Call) {
+    case call.key == "steering" && list.length(hub.calls()) == length {
+      True -> claim_lost
+      False -> hub.send(call)
+    }
+  }
+  assert fake_hub.run(send, claimed) == turn.ClaimLost
+  let calls = hub.calls()
+  renewal.stop(hub.pid)
+  // No dispatch, model call, journal write or terminal report after loss.
+  let trace = list.map(calls, fn(call) { call.key })
+  let expected =
+    list.append(before_tool, [
+      "tool", "tool", "journal-5", "steering", "context", "model-2", "journal-7",
+    ])
+  assert trace == list.take(expected, length)
+}
 
 pub fn a_lost_claim_reading_a_report_ends_at_the_read_test() {
   let #(end, trace) =
@@ -324,7 +347,8 @@ pub fn other_tool_refusals_still_reach_the_model_test() {
     )
   assert trace
     == list.append(before_tool, [
-      "list-results", "journal-4", "context", "model-2", "journal-5", "finish",
+      "list-results", "journal-4", "steering", "context", "model-2", "journal-5",
+      "steering", "finish",
     ])
   assert end == turn.Answered
 }

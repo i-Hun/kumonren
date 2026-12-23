@@ -152,6 +152,28 @@ fn changed(
   }
 }
 
+/// Peek only at the next write. The journal retains user text, not inbox
+/// sequence numbers, so use event positions as stable offline identities.
+fn steering(tape: Tape) {
+  use cursor <- consume(tape)
+  case cursor.remaining {
+    [Save(_, messages), ..] -> {
+      let reversed =
+        list.index_fold(messages, [], fn(acc, message, index) {
+          agent_loop.read_message(
+            message,
+            system: fn(_) { acc },
+            user: fn(text) { [#(cursor.position + index + 1, text), ..acc] },
+            assistant: fn(_, _, _) { acc },
+            tool_result: fn(_, _) { acc },
+          )
+        })
+      Ok(#(cursor, list.reverse(reversed)))
+    }
+    _ -> Ok(#(cursor, []))
+  }
+}
+
 fn record(tape: Tape, position: Int, entries: List(TurnEntry)) {
   // A real engine cannot append after a stop. In particular, do not invent
   // results for pending calls just because the loop wants to close them.
@@ -258,12 +280,21 @@ pub fn verify(
   let ports =
     agent_loop.turn_ports(
       complete: ask(tape, config, _),
-      record: fn(position, entries, _corrections) {
-        record(tape, position, entries)
+      record: fn(position, entries, corrections) {
+        case corrections {
+          [] -> record(tape, position, entries)
+          _ -> {
+            let users =
+              list.map(corrections, fn(message) {
+                agent_loop.said(agent_loop.user_message(message.1))
+              })
+            record(tape, position, list.append(entries, users))
+          }
+        }
       },
       execute: execute(tape, _, stopping),
       control: fn() { control(tape, stopping) },
-      steering: fn() { Ok([]) },
+      steering: fn() { steering(tape) },
       finish_batches: False,
     )
   let actual = agent_loop.run_turn(ports, config, initial)

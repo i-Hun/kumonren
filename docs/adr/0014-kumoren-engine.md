@@ -22,7 +22,7 @@ The model picks the next step but must not rewrite evidence; waits may outlive t
 - Release check: pod replaced mid-approval or mid-job resumes once, no replayed effect.
 
 ## Loop (amended 2026-12-22)
-The loop is a port of the [oh-my-pi](https://github.com/can1357/oh-my-pi) turn loop, not our own design after FreeHand: the owner chose a mature and capable one ([NOTICE](../../NOTICE)). On conflict, Kumoren ADRs come first, then the executor architecture of Omnara, then oh-my-pi behaviour.
+We ported the [oh-my-pi](https://github.com/can1357/oh-my-pi) loop ([NOTICE](../../NOTICE)). Kumoren ADRs take precedence over Omnara's executor architecture, then oh-my-pi behaviour.
 
 **Taken:** the turn loop, parallel batches of reads, live steering, pause and stop, one result per call, continuation from the journal, the output budget, context compaction (the hub plans it, the engine requests a paid summary).
 
@@ -30,8 +30,8 @@ The loop is a port of the [oh-my-pi](https://github.com/can1357/oh-my-pi) turn l
 
 **Differences:**
 - A model answer may hold several calls, at most one of them effectful; further effects are refused.
-- Every call that starts, reads included, is journaled before its batch. After a crash a started call without a result has an unknown outcome and is not run again; a call not started may run.
-- The journal stores each list of entries whole or not at all, so an answer cut by the output limit is saved together with the refusals of its calls.
+- Journal every dispatch, including reads, before execution. After a crash, never repeat a started call with an unknown outcome. Unstarted calls may run.
+- Journal batches are atomic: a truncated answer and its call refusals commit together.
 - A turn ends with a typed reason; an empty budget and a wait for a person are their own ends. A call held for a person has done nothing and runs when the turn continues.
 
 ## Conversation

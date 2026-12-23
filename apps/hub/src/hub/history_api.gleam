@@ -1,6 +1,4 @@
-//// Routes of the history of a turn. The engine writes every step here before
-//// it acts on it, reads the steps back after a crash, and gets the working copy
-//// of the model before each request. The engine itself keeps nothing.
+//// The turn journal, steering and the model's working copy.
 
 import gleam/bool
 import gleam/dynamic/decode
@@ -24,8 +22,7 @@ import sessions
 import storage
 import wisp.{type Request, type Response}
 
-/// A tool result over a quarter of the model input is shortened in the working
-/// copy, so two of them and the task still fit.
+/// Shorten results over a quarter of the input so two and the task fit.
 const result_share = 4
 
 /// Room for what the engine writes around a part of a result.
@@ -85,7 +82,6 @@ pub fn steering(
   }
 }
 
-/// Adds the events of the list, all or none.
 pub fn record(request: Request, context: Context, turn_id: String) -> Response {
   use grant <- require_turn(request, context, turn_id)
   use key <- require_key(request)
@@ -121,9 +117,7 @@ pub fn edit_result(
   }
 }
 
-/// The claim is checked under the lock of the turn and the events are written
-/// in the same transaction: an engine that lost the turn writes nothing, not
-/// even when it loses it between the check and the write.
+/// Check the claim, journal the batch and acknowledge corrections atomically.
 fn store(
   context: Context,
   grant: identity.Grant,
@@ -217,7 +211,6 @@ fn unavailable(failure: storage.Failure) -> NotRecorded {
   })
 }
 
-/// The journal of the turn for an engine that starts or continues it.
 pub fn read(request: Request, context: Context, turn_id: String) -> Response {
   use events <- events(request, context, turn_id)
   reply.ok([#("entries", history_wire.journal(events))], 200)
@@ -246,8 +239,7 @@ fn events(
   }
 }
 
-/// What the next model request may hold, or what to summarise before it.
-/// `tools_bytes` is the size of the tools that the engine sends beside it.
+/// Plan the next request after reserving `tools_bytes` for its tools.
 pub fn prepare(
   request: Request,
   context: Context,
@@ -344,7 +336,6 @@ fn too_large(tokens: Int, limit: Int) -> Response {
   reply.problem("context_too_large", 409)
 }
 
-/// A part of a result in full, whatever the working copy shows of it.
 pub fn read_result(
   request: Request,
   context: Context,

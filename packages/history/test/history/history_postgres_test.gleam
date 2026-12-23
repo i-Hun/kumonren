@@ -304,7 +304,7 @@ fn record_list(
   turn_id: String,
   request_key: String,
   events: List(history.Event),
-) -> Result(history.Batch, history.Refusal) {
+) -> Result(history.WriteResult, history.Refusal) {
   storage.transaction(db, on_failure: fn(_) { history.TryAgain }, run: fn(tx) {
     history.record_events(tx, turn_id:, request_key:, events:)
   })

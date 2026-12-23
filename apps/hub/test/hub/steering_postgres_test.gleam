@@ -83,8 +83,7 @@ pub fn killed_reader_expiry_foreign_token_and_reclaim_test() {
   let lost = #(409, "{\"error\":\"claim_lost\"}")
   assert call(ctx, turn, turn.token, "steering", "read", []) == lost
   assert record(ctx, turn, "retry", batch) == lost
-  let key = support.fresh("new")
-  let assert #(200, body) = support.claim(ctx, key)
+  let #(key, body) = support.claim_until(ctx, "Compare " <> id, 1000)
   let next =
     Turn(support.text_of(body, "turn_id"), support.text_of(body, "token"), key)
   assert next.id == turn.id
@@ -114,8 +113,7 @@ pub fn reclaim_replays_a_paid_reply_before_changing_its_input_test() {
   // The engine died after paying but before recording the reply. Changing
   // model-1's input now would conflict with the saved request digest.
   process.sleep(1100)
-  let key = support.fresh("reclaim")
-  let assert #(200, body) = support.claim(ctx, key)
+  let #(key, body) = support.claim_until(ctx, "Compare " <> id, 1000)
   let next =
     Turn(support.text_of(body, "turn_id"), support.text_of(body, "token"), key)
   assert next.id == turn.id

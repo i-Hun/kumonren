@@ -17,7 +17,6 @@ import history/record_event/postgres as record_postgres
 import history/show_text/handler as show_text
 import history/show_text/postgres as show_postgres
 import pog
-import storage
 
 pub type HistoryStore =
   ports.HistoryStore
@@ -30,16 +29,14 @@ pub type ToolCall {
 pub type Message {
   System(text: String)
   User(text: String)
-  /// `reasoning` is what the model thought before it answered, "" when it did
-  /// not say. The next request has to give it back.
+  /// Return reasoning on the next request; "" means absent.
   ModelReply(text: String, reasoning: String, tool_calls: List(ToolCall))
   ToolResult(call_id: String, content: String)
 }
 
 /// One change of the working copy. `result` is the number of a tool result.
 pub type Checkpoint {
-  /// The summary replaces every message after the opening ones and up to
-  /// `through`.
+  /// Replace messages after the opening through `through`.
   Summarized(through: Int, summary: String)
   ResultRemoved(result: Int)
   /// Only the beginning and the end stay, together at most `bytes`.
@@ -50,8 +47,7 @@ pub type Checkpoint {
 pub type Event {
   Said(Message)
   Compacted(Checkpoint)
-  /// The call is about to run. Without a result later, nobody knows whether it
-  /// did. The model sees neither this mark nor the next one.
+  /// Invisible to the model. Without a result the outcome is unknown.
   CallStarted(call_id: String)
   /// The started call did nothing: it waits for a person and may start again.
   CallHeld(call_id: String)
@@ -72,12 +68,9 @@ pub type Receipt {
 }
 
 pub type Context {
-  /// Send these messages.
   Ready(messages: List(Message), tokens: Int)
-  /// Let a model summarise `source` within `summary_tokens` output tokens.
-  /// Record the text, at most `summary_bytes` of its bytes in the JSON
-  /// message (the escapes count, see `escaped_bytes`), as
-  /// `Summarized(through, ..)`, then prepare the context again.
+  /// Summarise within `summary_tokens`, store at most `summary_bytes`
+  /// escaped JSON bytes through the cut, then plan again.
   Summarize(
     through: Int,
     source: List(Message),
@@ -105,7 +98,6 @@ pub type Refusal {
   InvalidNumber
   EventTooLarge(limit: Int)
   EmptyText
-  /// PostgreSQL cannot store the null character in a text.
   NullCharacter
   RequestKeyReused
   /// The last reply still waits for a tool result.
@@ -115,8 +107,7 @@ pub type Refusal {
   /// The call has started, so it may have run: it must not start again.
   CallStartedBefore
   CallNotStarted
-  /// The summary would cut a call from its result, or hide what the model has
-  /// not answered yet, or cover nothing new.
+  /// Splits a call, hides unanswered input or covers nothing new.
   UnsafeCut
   UnknownResult
   TryAgain
@@ -160,10 +151,7 @@ pub type WriteResult {
   Replayed
 }
 
-/// Adds the events in order inside the transaction of the caller, so they are
-/// stored together with what the caller checked there. After an error the
-/// caller must roll back: then none of them is stored. A repeat with the same
-/// key brings the same list and writes nothing.
+/// Append in order in the caller's transaction. Roll back on error.
 pub fn record_events(
   tx: pog.Connection,
   turn_id turn_id: String,
@@ -206,12 +194,7 @@ fn not_recorded(refusal: record.Refusal) -> Refusal {
   }
 }
 
-pub fn reply_count(
-  tx: pog.Connection,
-  turn_id: String,
-) -> Result(Int, storage.Failure) {
-  read_postgres.reply_count(tx, turn_id)
-}
+pub const reply_count = read_postgres.reply_count
 
 /// Every event in order, checkpoints included. An unknown turn has none.
 pub fn read_history(
@@ -245,15 +228,10 @@ fn not_read(refusal: read.Refusal) -> Refusal {
 pub const summary_bytes_limit = planner.summary_bytes_limit
 
 /// JSON bytes without quotes, also used for `summary_bytes`.
-pub fn escaped_bytes(text: String) -> Int {
-  planner.escaped_bytes(text)
-}
+pub const escaped_bytes = planner.escaped_bytes
 
-/// `input_tokens` is what the model accepts, without the tools and the room
-/// for its answer. A tool result longer than `result_bytes` is shortened in
-/// the working copy; the notice around the excerpt takes a few more bytes.
-/// Earlier successful exchanges are (message sequence, question, answer).
-/// A negative cut names a session message; positive cuts stay turn-local.
+/// Input excludes tools and output. Results over `result_bytes` are shortened.
+/// Negative cuts name session messages; positive cuts stay turn-local.
 pub fn prepare_context(
   store: HistoryStore,
   turn_id turn_id: String,

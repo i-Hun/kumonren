@@ -120,17 +120,11 @@ pub type Refusal {
   StoreDefect(detail: String)
 }
 
-pub fn postgres(db: pog.Connection) -> MessageStore {
-  message_postgres.store(db)
-}
+pub const postgres = message_postgres.store
 
-pub fn postgres_turns(db: pog.Connection) -> TurnStore {
-  adapters.turns(db)
-}
+pub const postgres_turns = adapters.turns
 
-pub fn in_transaction(tx: pog.Connection) -> #(MessageStore, TurnStore) {
-  adapters.inbox(tx)
-}
+pub const in_transaction = adapters.inbox
 
 pub fn accept_message(
   store: MessageStore,
@@ -198,11 +192,7 @@ pub fn renew_claim(
 }
 
 /// Lock a live claim in this transaction without extending its lease.
-pub fn lock_claim(
-  tx: pog.Connection,
-  id: String,
-  number: Int,
-) -> Result(steering.Inbox, Refusal) {
+pub fn lock_claim(tx: pog.Connection, id: String, number: Int) {
   use _ <- result.map(renewal.check(tx, id, number) |> claim_result)
   steering.locked(tx, id)
 }
@@ -229,12 +219,8 @@ pub fn hold_claim(
   lease_seconds lease_seconds: Int,
 ) -> Result(steering.Inbox, Refusal) {
   let store = adapters.turns_within(tx)
-  use _ <- result.map(renew_claim(
-    store,
-    turn_id:,
-    claim_number:,
-    lease_seconds:,
-  ))
+  let renewed = renew_claim(store, turn_id:, claim_number:, lease_seconds:)
+  use _ <- result.map(renewed)
   steering.locked(tx, turn_id)
 }
 
@@ -328,13 +314,9 @@ pub fn close_stopped(store: TurnStore) -> Result(Option(String), Refusal) {
   }
 }
 
-pub fn prior_exchanges(db: pog.Connection, turn_id: String) {
-  conversation.read(db, turn_id)
-}
+pub const prior_exchanges = conversation.read
 
-pub fn find_summary(tx: pog.Connection, turn_id: String, key: String) {
-  conversation.find(tx, turn_id, key)
-}
+pub const find_summary = conversation.find
 
 pub fn save_summary(
   tx: pog.Connection,
@@ -363,10 +345,7 @@ pub fn read_session(
   |> result.map_error(read_refusal)
 }
 
-pub fn read_turn(
-  db: pog.Connection,
-  turn_id turn_id: String,
-) -> Result(State, Refusal) {
+pub fn read_turn(db: pog.Connection, turn_id turn_id: String) {
   read_handler.turn(read_postgres.turn(db, _), turn_id)
   |> result.map(to_state)
   |> result.map_error(read_refusal)

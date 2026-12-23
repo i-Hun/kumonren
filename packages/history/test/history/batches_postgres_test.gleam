@@ -17,7 +17,7 @@ fn append(
   request_key: String,
   events: List(history.Event),
   replay: Option(String),
-) -> Result(Nil, history.Refusal) {
+) -> Result(history.WriteResult, history.Refusal) {
   storage.transaction(db, on_failure: fn(_) { history.TryAgain }, run: fn(tx) {
     history.record_batch(tx, turn_id:, request_key:, events:, replay:)
   })
@@ -31,8 +31,9 @@ pub fn a_batch_round_trips_without_changing_the_normal_history_test() {
   let reply = Said(ModelReply("done", "reasoning", []))
   let metadata = "opaque \"text\"\n\u{0000}"
   assert append(db, turn_id, "open-1", [system, user], Some(metadata))
-    == Ok(Nil)
-  assert append(db, turn_id, "finish", [reply], Some("stop")) == Ok(Nil)
+    == Ok(history.Written)
+  assert append(db, turn_id, "finish", [reply], Some("stop"))
+    == Ok(history.Written)
   assert history.read_batches(db, turn_id:)
     == Ok([Batch(metadata, [system, user]), Batch("stop", [reply])])
   assert history.read_history(store, turn_id:)
@@ -45,9 +46,11 @@ pub fn a_call_and_its_result_keep_separate_boundaries_test() {
   let call = Said(ModelReply("", "", [ToolCall("a", "read", "{}")]))
   let started = [CallStarted("a")]
   let result = [Said(ToolResult("a", "ok"))]
-  assert append(db, turn_id, "call", [call], Some("reply")) == Ok(Nil)
-  assert append(db, turn_id, "start", started, Some("tool")) == Ok(Nil)
-  assert append(db, turn_id, "end", result, Some("tool")) == Ok(Nil)
+  assert append(db, turn_id, "call", [call], Some("reply"))
+    == Ok(history.Written)
+  assert append(db, turn_id, "start", started, Some("tool"))
+    == Ok(history.Written)
+  assert append(db, turn_id, "end", result, Some("tool")) == Ok(history.Written)
   assert history.read_batches(db, turn_id:)
     == Ok([
       Batch("reply", [call]),
@@ -61,8 +64,8 @@ pub fn a_repeat_must_match_the_replay_and_the_whole_batch_test() {
   let turn_id = fresh_turn()
   let events = [Said(System("rules")), Said(User("task"))]
   let record = fn(events, replay) { append(db, turn_id, "k", events, replay) }
-  assert record(events, Some("one")) == Ok(Nil)
-  assert record(events, Some("one")) == Ok(Nil)
+  assert record(events, Some("one")) == Ok(history.Written)
+  assert record(events, Some("one")) == Ok(history.Replayed)
   assert record(events, Some("two")) == Error(history.RequestKeyReused)
   assert record(events, None) == Error(history.RequestKeyReused)
   assert record([Said(System("rules"))], Some("one"))
@@ -78,12 +81,13 @@ pub fn missing_or_legacy_events_cannot_supply_a_replay_test() {
   assert history.read_batches(db, turn_id: "") == Error(history.InvalidTurnId)
   assert append(db, turn_id, "empty", [], Some("one"))
     == Error(history.InvalidNumber)
-  assert append(db, turn_id, "open", events, None) == Ok(Nil)
+  assert append(db, turn_id, "open", events, None) == Ok(history.Written)
   assert append(db, turn_id, "open", events, Some("new"))
     == Error(history.RequestKeyReused)
   let assert Error(history.Failed(_)) = history.read_batches(db, turn_id:)
   let reply = Said(ModelReply("done", "", []))
-  assert append(db, turn_id, "reply", [reply], Some("stop")) == Ok(Nil)
+  assert append(db, turn_id, "reply", [reply], Some("stop"))
+    == Ok(history.Written)
   let assert Error(history.Failed(_)) = history.read_batches(db, turn_id:)
   assert history.read_history(store, turn_id:)
     == Ok([Recorded(1, Said(User("task"))), Recorded(2, reply)])
@@ -94,7 +98,7 @@ pub fn unsupported_events_are_not_silently_dropped_test() {
   let call = Said(ModelReply("", "", [ToolCall("a", "read", "{}")]))
   let check = fn(events) {
     let turn_id = fresh_turn()
-    assert append(db, turn_id, "k", events, Some("one")) == Ok(Nil)
+    assert append(db, turn_id, "k", events, Some("one")) == Ok(history.Written)
     let assert Error(history.Failed(_)) = history.read_batches(db, turn_id:)
     Nil
   }

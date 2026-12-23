@@ -32,6 +32,35 @@ pub fn success_test() {
     == Ok(run.Finished)
 }
 
+pub fn replay_delivers_corrections_only_at_their_recorded_boundary_test() {
+  let #(journal, replies) = examples.fixture(examples.Success)
+  let assert [opening, reply, marks, results, final] = journal
+  let first = history.Said(history.User("keep"))
+  let second = history.Said(history.User("both"))
+  let users = [first, second]
+  let correction = history.Batch(marks.replay, users)
+  let before_model = [opening, correction, reply, marks, results, final]
+  assert replay.check("test", before_model, replies, examples.done)
+    == Ok(run.Finished)
+  let after_tools = [opening, reply, marks, results, correction, final]
+  assert replay.check("test", after_tools, replies, examples.done)
+    == Ok(run.Finished)
+
+  let skip = fn(id) {
+    history.Said(history.ToolResult(id, "Skipped: the user sent a correction."))
+  }
+  let skipped = [skip("a"), skip("a_dup1"), ..users]
+  let before_tools = fn(events) {
+    let batch = history.Batch(marks.replay, events)
+    replay.check("test", [opening, reply, batch, final], replies, examples.done)
+  }
+  assert before_tools(skipped) == Ok(run.Finished)
+  // The loop must reproduce the skipped results, not take them on trust.
+  let assert Error(_) = before_tools([skip("a_dup1"), skip("a"), ..users])
+  let assert Error(_) = before_tools([first, skip("a"), skip("a_dup1"), second])
+  let assert Error(_) = before_tools(users)
+}
+
 pub fn tool_error_test() {
   let #(journal, replies) = examples.fixture(examples.ToolError)
   assert replay.check("test", journal, replies, examples.done)
