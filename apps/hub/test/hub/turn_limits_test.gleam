@@ -103,7 +103,8 @@ pub fn a_turn_without_money_left_calls_no_provider_test() {
 pub fn the_engine_cannot_raise_a_limit_test() {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
-  let hub = support.hub(support.database(), Some(provider))
+  use database <- support.with_database
+  let hub = support.hub(database, Some(provider))
   use #(context, refused) <- list.each([
     #(Context(..hub, turn_request_limit: 1), no_requests_left),
     #(Context(..hub, turn_limit_micro: maximum_micro), no_money_left),

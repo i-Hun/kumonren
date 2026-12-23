@@ -31,7 +31,7 @@ fn events(db: pog.Connection, turn: Turn, kind: String) -> Int {
 }
 
 pub fn claim_gives_the_turn_once_and_repeats_with_the_same_key_test() {
-  let db = support.database()
+  use db <- support.with_database
   let context = support.hub(db, None)
   let session = support.fresh("s")
   let #(claim_key, first) = support.open_and_claim(context, session)
@@ -48,7 +48,7 @@ pub fn claim_gives_the_turn_once_and_repeats_with_the_same_key_test() {
 }
 
 pub fn a_repeated_message_opens_no_second_turn_test() {
-  let db = support.database()
+  use db <- support.with_database
   let context = support.hub(db, None)
   let session = support.fresh("s")
   let assert #(202, _) = support.message(context, session, "Hello")
@@ -57,7 +57,7 @@ pub fn a_repeated_message_opens_no_second_turn_test() {
 }
 
 pub fn a_turn_from_claim_to_answer_has_each_effect_once_test() {
-  let db = support.database()
+  use db <- support.with_database
   let sends = process.new_subject()
   let context =
     support.hub(db, Some(support.provider(sends, support.model, fn() { Nil })))
@@ -125,7 +125,7 @@ pub fn a_turn_from_claim_to_answer_has_each_effect_once_test() {
 }
 
 pub fn the_token_of_another_turn_is_refused_test() {
-  let db = support.database()
+  use db <- support.with_database
   let sends = process.new_subject()
   let context =
     support.hub(db, Some(support.provider(sends, support.model, fn() { Nil })))
@@ -153,14 +153,15 @@ pub fn the_token_of_another_turn_is_refused_test() {
 }
 
 pub fn only_the_engine_claims_test() {
-  let context = support.hub(support.database(), None)
+  use database <- support.with_database
+  let context = support.hub(database, None)
   let request =
     post("/internal/v1/turns/claim", support.access_token, "claim-user", [])
   assert send(context, request).0 == 401
 }
 
 pub fn another_model_and_another_tool_are_refused_test() {
-  let db = support.database()
+  use db <- support.with_database
   let sends = process.new_subject()
   let context =
     support.hub(db, Some(support.provider(sends, support.model, fn() { Nil })))
@@ -193,7 +194,7 @@ pub fn another_model_and_another_tool_are_refused_test() {
 }
 
 pub fn a_saved_answer_that_cannot_be_saved_still_answers_and_charges_once_test() {
-  let db = support.database()
+  use db <- support.with_database
   let seed_sends = process.new_subject()
   let seed_context =
     support.hub(
@@ -273,7 +274,8 @@ pub fn an_answer_of_another_model_fails_the_turn_test() {
 }
 
 pub fn without_a_provider_nothing_is_reserved_test() {
-  let context = support.hub(support.database(), None)
+  use database <- support.with_database
+  let context = support.hub(database, None)
   let session = support.fresh("s")
   let turn = claimed(context, session)
   assert call(
@@ -295,7 +297,8 @@ pub fn an_interrupted_call_is_shown_at_its_maximum_test() {
     models.provider(fn(_) {
       Error(models.Interrupted(failure: models.Lost("timeout")))
     })
-  let context = support.hub(support.database(), Some(interrupted))
+  use database <- support.with_database
+  let context = support.hub(database, Some(interrupted))
   let session = support.fresh("s")
   let turn = claimed(context, session)
   assert call(
@@ -338,7 +341,8 @@ pub fn a_temporary_refusal_is_sent_once_more_test() {
           ))
       }
     })
-  let context = support.hub(support.database(), Some(provider))
+  use database <- support.with_database
+  let context = support.hub(database, Some(provider))
   let session = support.fresh("s")
   let turn = claimed(context, session)
   assert call(
@@ -356,7 +360,8 @@ pub fn a_temporary_refusal_is_sent_once_more_test() {
 }
 
 pub fn a_false_citation_leaves_the_turn_running_test() {
-  let context = support.hub(support.database(), None)
+  use database <- support.with_database
+  let context = support.hub(database, None)
   let session = support.fresh("s")
   let turn = claimed(context, session)
   let #(name, source) = support.document(context)
@@ -378,7 +383,8 @@ pub fn a_false_citation_leaves_the_turn_running_test() {
 /// Another reader may take the second of two equal keys, so only the checked
 /// one is stored.
 pub fn a_second_key_cannot_hide_an_unchecked_citation_test() {
-  let context = support.hub(support.database(), None)
+  use database <- support.with_database
+  let context = support.hub(database, None)
   let session = support.fresh("s")
   let turn = claimed(context, session)
   let hidden =
@@ -396,7 +402,8 @@ pub fn a_second_key_cannot_hide_an_unchecked_citation_test() {
 }
 
 pub fn a_repeated_failure_is_stored_once_test() {
-  let context = support.hub(support.database(), None)
+  use database <- support.with_database
+  let context = support.hub(database, None)
   let session = support.fresh("s")
   let turn = claimed(context, session)
   let fail = fn() {
@@ -410,7 +417,8 @@ pub fn a_repeated_failure_is_stored_once_test() {
 }
 
 pub fn every_engine_request_needs_an_idempotency_key_test() {
-  let context = support.hub(support.database(), None)
+  use database <- support.with_database
+  let context = support.hub(database, None)
   let turn = claimed(context, support.fresh("s"))
   assert support.claim(context, "").0 == 422
   use action <- list.each([
@@ -444,7 +452,7 @@ fn send_slowly(
 }
 
 pub fn a_turn_that_ends_while_the_body_arrives_gets_nothing_test() {
-  let db = support.database()
+  use db <- support.with_database
   let sends = process.new_subject()
   let context =
     support.hub(db, Some(support.provider(sends, support.model, fn() { Nil })))
@@ -469,7 +477,7 @@ pub fn a_turn_that_ends_while_the_body_arrives_gets_nothing_test() {
 }
 
 pub fn a_token_that_expires_while_the_body_arrives_is_refused_test() {
-  let db = support.database()
+  use db <- support.with_database
   let sends = process.new_subject()
   let context =
     support.hub(db, Some(support.provider(sends, support.model, fn() { Nil })))
@@ -506,7 +514,7 @@ fn open_transactions(db: pog.Connection) -> Int {
 }
 
 pub fn no_transaction_is_open_while_the_provider_is_called_test() {
-  let db = support.database()
+  use db <- support.with_database
   let sends = process.new_subject()
   let seen = process.new_subject()
   let during = fn() { process.send(seen, open_transactions(db)) }
@@ -525,7 +533,7 @@ pub fn no_transaction_is_open_while_the_provider_is_called_test() {
   assert process.receive(seen, within: 0) == Ok(0)
 
   // The probe does see a transaction that is open on another connection.
-  let observer = support.database()
+  use observer <- support.with_database
   assert storage.transaction(
       db,
       on_failure: fn(failure) { failure },
@@ -538,7 +546,7 @@ pub fn no_transaction_is_open_while_the_provider_is_called_test() {
 }
 
 pub fn configured_reports_are_stored_and_named_to_the_engine_test() {
-  let db = support.database()
+  use db <- support.with_database
   let files = [
     "../../deploy/compose/reports/smoke-a.json",
     "../../deploy/compose/reports/smoke-b.json",
