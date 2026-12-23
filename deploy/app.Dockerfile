@@ -21,8 +21,9 @@ WORKDIR /src/apps/${APP}
 # Without build/packages from the checkout Gleam asks the Hex API about every
 # package. The API allows 100 requests a minute, the three apps need more, so they
 # take turns and a refused one waits for the next minute. It starts clean, or
-# Gleam would skip the check of the lock file. An API key raises the limit. It is
-# optional and stays out of the image and of the build of the packages.
+# Gleam would skip the check of the lock file. An API key raises the limit to 500
+# for all its users together. It is optional and stays out of the image and of the
+# build of the packages.
 RUN --mount=type=cache,target=/root/.cache/gleam,sharing=locked \
     --mount=type=secret,id=HEXPM_READ_API_KEY,env=HEXPM_READ_API_KEY \
     gleam deps download || { sleep 60; rm -rf build/packages; gleam deps download; }
