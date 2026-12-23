@@ -39,6 +39,8 @@ named="http://kumoren-hub.kumoren.svc.cluster.local:4000/healthz"
 cluster="https://$(kube get service kubernetes --namespace default -o 'jsonpath={.spec.clusterIP}')/version"
 node="https://$(kube get nodes -o 'jsonpath={.items[0].status.addresses[?(@.type=="InternalIP")].address}'):10250/healthz"
 FORBIDDEN="$hub $named $cluster $node http://169.254.169.254/ https://1.1.1.1/ https://example.com/"
+# The two in /dev are memory of the pod, not files of the node.
+WRITABLE="/dev/mqueue /dev/shm /sandbox /tmp"
 
 # A closed way proves nothing if nobody can go it. So a pod like a sandbox, but
 # without its label, must reach the addresses inside the cluster first.
@@ -87,6 +89,7 @@ may() { # WANTED VERB RESOURCE [OPTION...]: the rights of the launcher
   expect "may the launcher $*" "$wanted" "${answer%% *}"
 }
 extra() {
+  expect "the root is mounted read-only" ro "$(out "awk '\$2 == \"/\" {split(\$4, o, \",\"); print o[1]}' /proc/mounts")"
   refused "no token of Kubernetes" 'test -e /var/run/secrets/kubernetes.io/serviceaccount'
   may yes create pods
   may no get secrets

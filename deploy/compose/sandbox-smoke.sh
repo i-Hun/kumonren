@@ -7,6 +7,7 @@ cd "$(dirname "$0")"
 LAUNCHER_URL=http://127.0.0.1:4100
 FORBIDDEN="http://hub:4000/healthz http://172.17.0.1:4100/healthz http://127.0.0.1:17670
   http://host.docker.internal:4000 http://169.254.169.254/ https://example.com/"
+WRITABLE="/sandbox /tmp"
 crash() {
   local container
   container="$(docker ps --format '{{.Names}}' | grep -- "$1" | grep -v supervisor | head -1)"
