@@ -1,5 +1,6 @@
 import gleam/dict
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/string
 import hub/config.{Invalid, Missing}
 import hub/support
@@ -155,4 +156,30 @@ pub fn launcher_requires_a_base_url_and_a_secret_test() {
     base <> "#fragment",
   ])
   assert with(url, bad) == Error(Invalid(url))
+}
+
+pub fn the_receiver_and_the_approval_time_are_checked_test() {
+  let read = fn(extra) {
+    let values = dict.from_list(list.append(support.settings(), extra))
+    config.read(dict.get(values, _))
+  }
+  let assert Ok(config) = read([])
+  assert config.send_url == None
+  assert config.approval_seconds == 3600
+  let assert Ok(config) =
+    read([
+      #("KUMOREN_SEND_URL", "http://receiver:8080/send"),
+      #("KUMOREN_APPROVAL_SECONDS", "60"),
+    ])
+  assert config.send_url == Some("http://receiver:8080/send")
+  assert config.approval_seconds == 60
+  // Compose passes an unset variable as an empty one.
+  let assert Ok(config) = read([#("KUMOREN_SEND_URL", "")])
+  assert config.send_url == None
+  assert read([#("KUMOREN_SEND_URL", "receiver")])
+    == Error(config.Invalid("KUMOREN_SEND_URL"))
+  list.each(["0", "604801", "an hour"], fn(value) {
+    assert read([#("KUMOREN_APPROVAL_SECONDS", value)])
+      == Error(config.Invalid("KUMOREN_APPROVAL_SECONDS"))
+  })
 }

@@ -71,6 +71,8 @@ While the model writes, the text of the personal agent's answer comes in parts i
 
 **Steering.** A correction never interrupts a running tool. With `KUMOREN_ENGINE_STEER_POLICY=skip` (the default), the engine returns a skipped result for each unstarted call of that reply. With `finish` it runs the remaining batches first. Either way, the next model request includes the correction. Stop, pause, waits for a person and the one-effect limit still apply. Other settings prevent startup. Set the variable in Compose or `engine.steerPolicy` in Helm.
 
+**Approvals.** `KUMOREN_SEND_URL` adds the tool `send`; its owner answers within `KUMOREN_APPROVAL_SECONDS` (default 3600) ([ADR-0051](adr/0051-held-call-continues-once.md)).
+
 **Context.** Before each model request the hub puts earlier successful exchanges between the system instructions and the current task. An exchange includes the opening question, its read corrections in order and the checked answer. Failed and stopped turns, partial text, private drafts, reasoning, tool calls and results do not enter later turns. The full journal of each turn stays separate for recovery.
 
 A large tool result is shortened in the working copy; the model may remove, shorten or retell a result, and reads the full one back in parts. When the copy is too long, the model first summarises older work, a paid request like any other. The [session summary](adr/0014-kumoren-engine.md#conversation) carries forward. A context that cannot fit ends the turn with `context_too_large`, and nothing is sent. The limit is `KUMOREN_CONTEXT_TOKENS`, counted as one token per byte: more than any real count.

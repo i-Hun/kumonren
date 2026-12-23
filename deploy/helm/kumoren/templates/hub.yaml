@@ -48,7 +48,7 @@ spec:
             - {name: KUMOREN_PUBLIC_URL, value: {{ required "hub.signIn.publicUrl" .publicUrl | quote }}}
             {{- end }}
             {{- end }}
-            {{- range list "KUMOREN_CLAIM_SECONDS" "KUMOREN_TURN_KEY_OTHER" }}
+            {{- range list "KUMOREN_CLAIM_SECONDS" "KUMOREN_TURN_KEY_OTHER" "KUMOREN_SEND_URL" "KUMOREN_APPROVAL_SECONDS" }}
             - name: {{ . }}
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}

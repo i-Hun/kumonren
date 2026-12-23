@@ -318,6 +318,8 @@ pub type StopConfirmed {
 /// What a turn is now. `answer` and `private_draft` exist only when done.
 pub type State {
   Running
+  /// Runs no engine until a person answers or the deadline passes.
+  Waiting
   /// A person asked to stop, and an engine may still work on it.
   Stopping
   Stopped

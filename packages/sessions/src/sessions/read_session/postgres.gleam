@@ -61,7 +61,19 @@ fn entry(row: sql.ListEntriesRow) -> Result(domain.Entry, StoreError) {
     rows.entry(row.sequence, row.text, turn) |> result.map_error(store.defect),
   )
   let read = option.map(row.target_turn_id, fn(_) { row.recorded })
-  domain.Entry(..entry, correction_read: read)
+  let turn = case row.waiting {
+    True -> option.map(entry.turn, waiting)
+    False -> entry.turn
+  }
+  domain.Entry(..entry, turn:, correction_read: read)
+}
+
+/// Only a running turn waits: a stopped one ended its wait.
+fn waiting(turn: domain.Turn) -> domain.Turn {
+  case turn.state {
+    domain.Running -> domain.Turn(..turn, state: domain.Waiting)
+    _ -> turn
+  }
 }
 
 fn turn_row(

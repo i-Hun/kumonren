@@ -149,7 +149,8 @@ pub fn is_own_sandbox(
   })
 }
 
-fn owner(
+/// The person who owns a session, and answers its questions.
+pub fn owner(
   context: Context,
   session_id: String,
 ) -> Result(String, rights.Refusal) {

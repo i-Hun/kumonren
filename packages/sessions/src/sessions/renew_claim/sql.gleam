@@ -7,6 +7,28 @@
 import gleam/dynamic/decode
 import pog
 
+/// Runs the `clear_waiting` query
+/// defined in `./src/sessions/renew_claim/sql/clear_waiting.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn clear_waiting(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "update sessions.turn
+set waiting_until = null
+where turn_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Moves the end of the lease forward, never back.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -68,6 +90,30 @@ returning turn_id;
 "
   |> pog.query
   |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// The caller holds the turn lock. The time is RFC 3339.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn set_waiting(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The caller holds the turn lock. The time is RFC 3339.
+update sessions.turn
+set waiting_until = $2::text::timestamptz
+where turn_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

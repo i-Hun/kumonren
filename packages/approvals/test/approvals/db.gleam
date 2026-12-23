@@ -18,6 +18,8 @@ pub fn with_db(run: fn(pog.Connection) -> Nil) -> Nil {
   let assert Ok(config) = storage.pool(process.new_name("test_pool"), url, 4)
   let assert Ok(started) = pog.start(config)
   run(started.data)
+  // Each test would keep its connections, and PostgreSQL runs out of them.
+  process.send_exit(started.pid)
 }
 
 pub fn fresh(prefix: String) -> String {

@@ -21,6 +21,7 @@ pub const claimed =
     reports: [],
     claim_seconds: 3,
     question: "Prove it",
+    tools: [],
     sandbox: Some(
       hub_client.Sandbox(url: "http://launcher", name: "local", key: "key"),
     ),

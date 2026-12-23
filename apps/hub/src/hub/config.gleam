@@ -1,5 +1,6 @@
 //// The only place in the hub that reads the environment.
 
+import approvals
 import envoy
 import gleam/bool
 import gleam/http/request
@@ -9,6 +10,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/company
+import hub/gateway
 import hub/reports
 import identity
 import models
@@ -50,6 +52,9 @@ pub type Config {
     /// The files of the two reports to compare, or none.
     report_files: List(String),
     launcher: Option(Launcher),
+    /// Where the `send` tool posts, or no such tool.
+    send_url: Option(String),
+    approval_seconds: Int,
     bind: String,
     port: Int,
   )
@@ -141,6 +146,17 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     from: claim_seconds_minimum,
     to: claim_seconds_maximum,
   ))
+  use approval_seconds <- result.try(seconds(
+    get,
+    "KUMOREN_APPROVAL_SECONDS",
+    default: 3600,
+    from: 1,
+    to: approvals.max_ttl_seconds,
+  ))
+  use send_url <- result.try(
+    gateway.url(get("KUMOREN_SEND_URL"))
+    |> result.replace_error(Invalid("KUMOREN_SEND_URL")),
+  )
   use model <- result.try(required(get, "KUMOREN_MODEL"))
   use route <- result.try(route(get, model))
   use input_tokens <- result.try(input_tokens(get))
@@ -182,6 +198,8 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     retry:,
     report_files:,
     launcher:,
+    send_url:,
+    approval_seconds:,
     bind:,
     port:,
   )

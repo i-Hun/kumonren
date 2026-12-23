@@ -193,7 +193,14 @@ pub fn plan(
 
 fn asks_exclusive(tools: List(tools.Tool), name: String) -> Bool {
   case find_tool(tools, name) {
-    Ok(tool) -> tool.mode == tools.Exclusive
+    Ok(tool) -> tool.mode != tools.Shared
+    Error(_) -> False
+  }
+}
+
+pub fn is_recorded(tools: List(tools.Tool), call: ports.ToolCall) -> Bool {
+  case find_tool(tools, call.name) {
+    Ok(tool) -> tool.mode == tools.Recorded
     Error(_) -> False
   }
 }

@@ -101,7 +101,7 @@ fn tool_json(tool: agent_loop.TurnTool) -> Json {
     #("name", json.string(tool.name)),
     #("description", json.string(tool.description)),
     #("parameters", json.string(json.to_string(tool.parameters))),
-    #("exclusive", json.bool(tool.mode == agent_loop.exclusive)),
+    #("exclusive", json.bool(tool.mode != agent_loop.shared)),
   ])
 }
 

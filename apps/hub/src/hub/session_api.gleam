@@ -1,11 +1,14 @@
 //// Routes of the user: send a message, stop its turn and read a session.
 
+import approvals
 import gleam/dynamic/decode
 import gleam/http/request
 import gleam/json
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
+import hub/approval_api
 import hub/context.{type Context}
 import hub/reply
 import sessions
@@ -75,13 +78,23 @@ pub fn with_session(
         Error(storage.Unavailable) -> reply.problem("try_again", 503)
         Error(storage.Constraint(name:)) -> reply.defect("cost: " <> name)
         Error(storage.Defect(detail:)) -> reply.defect("cost: " <> detail)
-        Ok(priced) -> render(priced)
+        Ok(priced) ->
+          case list.try_map(priced, with_card(context, _)) {
+            Error(approvals.TryAgain) -> reply.problem("try_again", 503)
+            Error(refusal) ->
+              reply.defect("approvals: " <> string.inspect(refusal))
+            Ok(priced) -> render(priced)
+          }
       }
   }
 }
 
 pub type Priced {
-  Priced(entry: sessions.Entry, cost: usage.TurnCost)
+  Priced(
+    entry: sessions.Entry,
+    cost: usage.TurnCost,
+    card: Option(approval_api.Card),
+  )
 }
 
 fn with_cost(
@@ -89,9 +102,21 @@ fn with_cost(
   entry: sessions.Entry,
 ) -> Result(Priced, storage.Failure) {
   case entry.turn {
-    None -> Ok(Priced(entry, usage.TurnCost(0, 0)))
+    None -> Ok(Priced(entry, usage.TurnCost(0, 0), None))
     Some(turn) ->
-      context.turn_cost(turn.turn_id) |> result.map(Priced(entry, _))
+      context.turn_cost(turn.turn_id) |> result.map(Priced(entry, _, None))
+  }
+}
+
+fn with_card(
+  context: Context,
+  priced: Priced,
+) -> Result(Priced, approvals.Refusal) {
+  case priced.entry.turn {
+    Some(sessions.Turn(turn_id:, state: sessions.Waiting)) ->
+      approval_api.card(context, turn_id)
+      |> result.map(fn(card) { Priced(..priced, card:) })
+    _ -> Ok(priced)
   }
 }
 
@@ -114,7 +139,11 @@ fn session(name: String, entries: List(Priced)) -> Response {
 }
 
 fn message(priced: Priced) -> json.Json {
-  let Priced(entry, spent) = priced
+  let Priced(entry, spent, card) = priced
+  let approval = case card {
+    Some(card) -> [#("approval", approval_api.to_json(card))]
+    None -> []
+  }
   json.object([
     #("sequence", json.int(entry.sequence)),
     #("text", json.string(entry.text)),
@@ -122,11 +151,13 @@ fn message(priced: Priced) -> json.Json {
     #(
       "turn",
       json.nullable(entry.turn, fn(turn) {
-        json.object([
-          #("turn_id", json.string(turn.turn_id)),
-          #("cost", cost(spent)),
-          ..state(turn.state)
-        ])
+        json.object(
+          list.append(approval, [
+            #("turn_id", json.string(turn.turn_id)),
+            #("cost", cost(spent)),
+            ..state(turn.state)
+          ]),
+        )
       }),
     ),
   ])
@@ -136,6 +167,7 @@ fn message(priced: Priced) -> json.Json {
 fn state(state: sessions.State) -> List(#(String, json.Json)) {
   case state {
     sessions.Running -> [#("state", json.string("running"))]
+    sessions.Waiting -> [#("state", json.string("waiting"))]
     sessions.Stopping -> [#("state", json.string("stopping"))]
     sessions.Stopped -> [#("state", json.string("stopped"))]
     sessions.Done(answer:, private_draft:) -> [

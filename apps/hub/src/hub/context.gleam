@@ -10,6 +10,7 @@ import gleam/string
 import gleam/time/timestamp
 import history
 import hub/config.{type Config}
+import hub/gateway.{type Gateway}
 import hub/reports
 import identity
 import mcp_hub
@@ -93,6 +94,13 @@ pub type Context {
     reports: List(String),
     sandbox: Option(Sandbox),
     turn_cost: fn(String) -> Result(usage.TurnCost, storage.Failure),
+    /// The receiver of `send`; without it the tool is not offered.
+    send: Option(Gateway),
+    /// How long a question to a person stays open.
+    approval_seconds: Int,
+    /// The budget that all turns are paid from.
+    account: String,
+    period: String,
   )
 }
 
@@ -142,6 +150,10 @@ pub fn build(
       )
     }),
     turn_cost: fn(turn_id) { usage.turn_cost(db, turn_id:) },
+    send: option.map(config.send_url, gateway.http),
+    approval_seconds: config.approval_seconds,
+    account:,
+    period:,
   )
 }
 

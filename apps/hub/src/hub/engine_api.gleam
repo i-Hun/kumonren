@@ -14,6 +14,7 @@ import hub/access
 import hub/context.{type Context} as hub
 import hub/reply
 import hub/reply_text
+import hub/send
 import hub/session_summary
 import hub/turn_access.{
   require_claim, require_key, require_running, require_turn, still_holds,
@@ -107,6 +108,7 @@ fn grant(
     )
     None -> #("compare_reports", [mcp_hub.read_tool], json.null())
   }
+  let tools = send.granted(context, tools)
   let grant =
     identity.Grant(
       turn_id:,
@@ -185,7 +187,7 @@ pub fn model_call(
         None, _ -> reply.problem("provider_not_configured", 503)
         Some(provider), SessionSummary(bytes) -> {
           use input, publish <- session_summary.run(context, grant, key, bytes)
-          use output, _ <- send(context, provider, grant, id, input, None)
+          use output, _ <- ask(context, provider, grant, id, input, None)
           publish(output)
         }
         Some(provider), ModelInput(input, show_text) -> {
@@ -196,7 +198,7 @@ pub fn model_call(
               })
             False -> None
           }
-          use output, cost <- send(context, provider, grant, id, input, show)
+          use output, cost <- ask(context, provider, grant, id, input, show)
           reply.ok([#("output", json.string(output)), cost], 200)
         }
       }
@@ -209,7 +211,7 @@ type Call {
   ModelInput(input: String, show_text: Bool)
 }
 
-fn send(
+fn ask(
   context: Context,
   provider: models.Provider,
   grant: identity.Grant,

@@ -44,6 +44,8 @@ pub type Turn {
     /// How long the hub keeps the turn for an engine that is silent.
     claim_seconds: Int,
     question: String,
+    /// The tools of the hub that this turn may use.
+    tools: List(String),
     /// Only a turn of the personal agent has one.
     sandbox: Option(Sandbox),
   )
@@ -119,6 +121,7 @@ fn turn_decoder() -> Decoder(Turn) {
   use reports <- decode.field("reports", decode.list(decode.string))
   use claim_seconds <- decode.field("claim_seconds", decode.int)
   use question <- decode.field("question", decode.string)
+  use tools <- decode.field("tools", decode.list(decode.string))
   use sandbox <- decode.field("sandbox", decode.optional(sandbox_decoder()))
   decode.success(Turn(
     id:,
@@ -127,6 +130,7 @@ fn turn_decoder() -> Decoder(Turn) {
     reports:,
     claim_seconds:,
     question:,
+    tools:,
     sandbox:,
   ))
 }

@@ -6,6 +6,7 @@ import gleam/http.{Get}
 import gleam/http/response
 import gleam/list
 import hub/access
+import hub/approval_api
 import hub/context.{type Context}
 import hub/pages
 import hub/reply
@@ -46,6 +47,22 @@ fn route(request: Request, ctx: Context) -> Response {
       use <- wisp.require_method(request, Get)
       use id <- access.require_conversation(ctx, visit.person, name)
       session_api.with_session(ctx, id, pages.session(visit, name, nonce(), _))
+    }
+    ["session", name, "turns", turn_id, "approvals", id] -> {
+      use visit <- sign_in.require_visit(request, ctx)
+      use fields <- sign_in.form(request, visit.form_key)
+      use session_id <- access.require_conversation(ctx, visit.person, name)
+      let to = approval_api.Answer(visit.person.id, session_id, turn_id, id)
+      case
+        list.key_find(fields, "decision"),
+        list.key_find(fields, "action_digest")
+      {
+        Ok(decision), Ok(digest) -> {
+          use _, _ <- approval_api.decide(ctx, to, decision, digest)
+          wisp.redirect("/session/" <> name)
+        }
+        _, _ -> wisp.bad_request("Missing decision or action")
+      }
     }
     _ -> sign_in.handle(request, ctx)
   }

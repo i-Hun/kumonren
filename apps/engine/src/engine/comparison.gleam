@@ -3,14 +3,19 @@
 import agent_loop.{type Task}
 import engine/assignment.{type Assignment, Assignment}
 import engine/hub_client.{type Send, type Turn}
+import engine/sending
 import engine/tools
+import gleam/list
 import gleam/result
 
 pub fn assignment(send: Send, turn: Turn, task: Task) -> Assignment {
   Assignment(
     opening: agent_loop.report_messages(task),
-    tools: tools.all(task),
-    execute: tools.run(send, turn, task, _),
+    tools: list.append(tools.all(task), sending.offered(turn)),
+    execute: fn(call) {
+      use <- sending.run_or(send, turn, call)
+      tools.run(send, turn, task, call)
+    },
     journal_read: fn(_) { Nil },
     answer: fn(entries, text) {
       agent_loop.report_answer(task, entries:, text:)
