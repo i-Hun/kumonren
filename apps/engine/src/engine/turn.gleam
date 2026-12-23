@@ -190,6 +190,7 @@ fn continue(
     // Before the model request or its summary. There is nothing to fail.
     agent_loop.TurnModelDenied("turn_stopped") | agent_loop.TurnStopped ->
       Stopped
+    agent_loop.TurnModelDenied("claim_lost") -> ClaimLost
     agent_loop.TurnModelDenied(code) -> give_up(send, turn, code)
     agent_loop.TurnJournalLost(error) -> without_journal(send, turn, error)
     // The turn stays open in the hub. No port of ours asks for these ends yet.
