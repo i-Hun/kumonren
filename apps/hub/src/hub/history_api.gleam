@@ -45,6 +45,7 @@ pub fn steering(
 ) -> Response {
   use grant <- require_turn(request, context, turn_id)
   use _ <- require_key(request)
+  use <- turn_access.require_person(context, grant)
   let read = {
     use tx <- storage.transaction(context.db, on_failure: unavailable)
     use inbox <- result.try(

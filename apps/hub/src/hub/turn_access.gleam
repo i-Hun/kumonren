@@ -82,7 +82,7 @@ pub fn require_claim(
 
 /// A turn does not outlive the right of its person. It ends like one that they
 /// stopped, so the engine needs to know nothing about people.
-fn require_person(
+pub fn require_person(
   context: Context,
   grant: identity.Grant,
   next: fn() -> Response,
