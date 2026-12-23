@@ -1,41 +1,25 @@
 //// Public entry of the tasks module. Other packages import only this file.
+////
 //// A board holds tasks. A task may wait for parent tasks of the same board,
-//// and one worker at a time runs it under a lease. Statuses: `todo` (waits for
-//// unfinished parents), `ready`, `running`, `blocked`, `review`, `done`,
-//// `cancelled`. Actors: the owner of the board, the worker (holder of the
-//// current claim) and the system (this module itself). Other moves are
-//// refused.
+//// and one worker at a time runs it under a lease. The types are repeated in
+//// `tasks/domain`, because the slices cannot import this file.
 ////
-//// | From | To | Who | By |
-//// |---|---|---|---|
-//// | todo | ready | system | no unfinished parent is left |
-//// | ready | todo | system | an unfinished parent is added |
-//// | running | ready | system | the lease expired, seen at the next claim |
-//// | ready | running | worker | `claim` |
-//// | running | ready | worker | `release` |
-//// | running | blocked | worker | `block`, with a reason and a note |
-//// | running | done | worker | `finish` of a task without `review_required` |
-//// | running | review | worker | `finish` of a task with `review_required` |
-//// | blocked | ready or todo | owner | `unblock` |
-//// | review | done | owner | `accept` |
-//// | review | ready or todo | owner | `send_back` |
-//// | todo, ready, running, blocked, review | cancelled | owner | `cancel` |
+//// Statuses: `todo` (waits for unfinished parents), `ready`, `running`,
+//// `blocked`, `review`, `done`, `cancelled`. `done` and `cancelled` are final.
 ////
-//// Where the owner returns a task, it is `todo` if a parent is unfinished,
-//// else `ready`. A cancelled parent is not done: its children wait until the
-//// link is removed. Block reasons, only a worker blocks: `needs_input` (a
-//// person has to say something), `no_access` (a right or a credential is
-//// missing), `transient` (something outside failed and may work later).
+//// Who may move a task from which status to which: `tasks/domain`.
+////
 //// This module does not authenticate anybody. `heartbeat`, `finish`, `block`
-//// and `release` are bound to the claim number, not to `worker_id`: their
-//// caller checks who the worker is. Identifiers are 1..128 characters from
-//// `A-Za-z0-9-_.:/`. Task ids and claim keys are unique across all boards, so
-//// the hub has to generate them: `create` with an id of another board answers
-//// `IdReused`, `claim` with its key `ClaimKeyReused`. Reading or changing its
-//// task answers `UnknownTask`. After `TryAgain` send the same call again. The
-//// owner's `claim_no` is the attempt they saw: its earlier answer is
-//// `Repeated`, also after a newer claim, and another answer to an old attempt
-//// is `StaleClaim`.
+//// and `release` are bound to the claim number, not to `worker_id`: whoever
+//// calls them has to check who the worker is.
+//// Identifiers are 1..128 characters from `A-Za-z0-9-_.:/`. Task ids and claim
+//// keys are unique across all boards, so the hub has to generate them: `create`
+//// with an id of another board answers `IdReused`, `claim` with its key
+//// `ClaimKeyReused`. Reading or changing its task answers `UnknownTask`.
+////
+//// After `TryAgain` send the same call again. The owner's `claim_no` is the
+//// attempt they saw: its earlier answer is `Repeated`, also after a newer
+//// claim, and another answer to an old attempt is `StaleClaim`.
 
 import gleam/list
 import gleam/option.{type Option}
@@ -53,6 +37,7 @@ import tasks/get/handler as get_handler
 import tasks/heartbeat/handler as heartbeat_handler
 import tasks/list/handler as list_handler
 import tasks/ports
+import tasks/waiting_for/handler as waiting_for_handler
 
 pub type Status {
   Todo
@@ -105,7 +90,9 @@ pub type Refusal {
   UnknownTask
   /// The task id belongs to other content.
   IdReused
+  /// The table of transitions has no such move.
   NotAllowed
+  /// The link would make a task wait for itself.
   Cycle
   /// The attempt is not the current one, or its lease ended.
   StaleClaim
@@ -162,6 +149,16 @@ pub fn list(
   board_id board_id: String,
 ) -> Result(List(Task), Refusal) {
   list_handler.handle(store, board_id) |> answered(list.map(_, task))
+}
+
+/// The `todo` and `ready` tasks that wait for this one, all of them.
+pub fn waiting_for(
+  store: Store,
+  board_id board_id: String,
+  task_id task_id: String,
+) -> Result(List(String), Refusal) {
+  waiting_for_handler.handle(store, board_id, task_id)
+  |> answered(fn(ids) { ids })
 }
 
 /// The child has to be `todo` or `ready`. A link that exists is `Repeated`.

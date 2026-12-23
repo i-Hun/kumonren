@@ -11,12 +11,16 @@ import tasks/get/postgres as get_postgres
 import tasks/heartbeat/postgres as heartbeat_postgres
 import tasks/list/postgres as list_postgres
 import tasks/ports
+import tasks/waiting_for/postgres as waiting_for_postgres
 
 pub fn store(db: pog.Connection) -> ports.Store {
   ports.Store(
     create: fn(task) { create_postgres.create(db, task) },
     get: fn(board_id, task_id) { get_postgres.get(db, board_id, task_id) },
     list: fn(board_id) { list_postgres.list(db, board_id) },
+    waiting_for: fn(board_id, task_id) {
+      waiting_for_postgres.waiting_for(db, board_id, task_id)
+    },
     change_link: fn(link, change) {
       change_link_postgres.change_link(db, link, change)
     },

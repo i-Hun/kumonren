@@ -1,6 +1,32 @@
 //// Rules of the tasks module. Pure: no database, clock, network or process.
-//// The table of statuses and transitions is in the module doc of `tasks`, which
-//// repeats the types: the slices cannot import that file.
+//// The statuses and types are repeated in `tasks`, which the slices cannot
+//// import.
+////
+//// Actors: the owner of the board, the worker (holder of the current claim)
+//// and the system (this module itself). Every move that is not listed here is
+//// refused.
+////
+//// | From | To | Who | By |
+//// |---|---|---|---|
+//// | todo | ready | system | no unfinished parent is left |
+//// | ready | todo | system | an unfinished parent is added |
+//// | running | ready | system | the lease expired, seen at the next claim |
+//// | ready | running | worker | `claim` |
+//// | running | ready | worker | `release` |
+//// | running | blocked | worker | `block`, with a reason and a note |
+//// | running | done | worker | `finish` of a task without `review_required` |
+//// | running | review | worker | `finish` of a task with `review_required` |
+//// | blocked | ready or todo | owner | `unblock` |
+//// | review | done | owner | `accept` |
+//// | review | ready or todo | owner | `send_back` |
+//// | todo, ready, running, blocked, review | cancelled | owner | `cancel` |
+////
+//// A worker can never skip review. Where the owner returns a task, it is
+//// `todo` if a parent is unfinished, else `ready`. A cancelled parent is not
+//// done: its children wait until the link is removed.
+//// Block reasons, only a worker blocks: `needs_input` (a person has to say
+//// something), `no_access` (a right or a credential is missing), `transient`
+//// (something outside failed and may work later). Each comes with a note.
 
 import gleam/bool
 import gleam/list

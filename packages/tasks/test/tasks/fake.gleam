@@ -16,5 +16,6 @@ pub fn unreachable() -> ports.Store {
     answer: fn(_, _) { Error(called) },
     cancel: fn(_, _) { Error(called) },
     list: fn(_) { Error(called) },
+    waiting_for: fn(_, _) { Error(called) },
   )
 }

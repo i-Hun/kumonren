@@ -44,6 +44,8 @@ type Problem {
   Refused(tasks.Refusal)
   /// The task waits for parts that are not done.
   UnfinishedParts
+  /// A start of a task that runs: it is continued without one.
+  AlreadyRunning
 }
 
 type Answer {
@@ -154,7 +156,8 @@ fn derived(call: Call, prefix: String, parts: List(String)) -> String {
 }
 
 fn add(call: Call, wanted: Wanted) -> Result(tasks.Task, Problem) {
-  let id = derived(call, "task", [])
+  // Another whole is another request: it must not share the part.
+  let id = derived(call, "task", [option.unwrap(wanted.part_of, "")])
   let create = fn() {
     tasks.create(
       call.context.tasks,
@@ -260,8 +263,18 @@ fn release(call: Call, task: tasks.Task) -> Result(Nil, Problem) {
 
 fn start(call: Call, task_id: String) -> Result(tasks.Task, Problem) {
   let key = derived(call, "claim", ["start"])
-  use _ <- result.try(claim(call, task_id, key))
-  get(call, task_id)
+  case claim(call, task_id, key) {
+    Ok(_) -> get(call, task_id)
+    // The module does not say who holds a task, not even to that session.
+    Error(Refused(tasks.NotAllowed)) -> {
+      use task <- result.try(get(call, task_id))
+      Error(case task.status {
+        tasks.Running -> AlreadyRunning
+        _ -> Refused(tasks.NotAllowed)
+      })
+    }
+    Error(problem) -> Error(problem)
+  }
 }
 
 fn done(call: Call, task_id: String) -> Result(tasks.Task, Problem) {
@@ -301,22 +314,17 @@ fn drop(call: Call, task_id: String) -> Result(tasks.Task, Problem) {
     when: task.status == tasks.Done,
     return: Error(Refused(tasks.NotAllowed)),
   )
-  use board <- result.try(
-    tasks.list(call.context.tasks, board_id: call.board_id) |> refusable,
+  use waiting <- result.try(
+    tasks.waiting_for(call.context.tasks, board_id: call.board_id, task_id:)
+    |> refusable,
   )
-  // Only a task that has not started can wait, and only its links change.
-  let waiting =
-    list.filter(board, fn(other) {
-      list.contains(other.parents, task_id)
-      && { other.status == tasks.Todo || other.status == tasks.Ready }
-    })
   use _ <- result.try(
-    list.try_each(waiting, fn(other) {
+    list.try_each(waiting, fn(child_id) {
       tasks.unlink(
         call.context.tasks,
         board_id: call.board_id,
         parent_id: task_id,
-        child_id: other.task_id,
+        child_id:,
       )
       |> refusable
     }),
@@ -333,6 +341,7 @@ fn respond(answer: Result(Answer, Problem)) -> Response {
     Ok(One(task)) -> reply.ok([#("task", view(task, with_body: True))], 200)
     Ok(All(found)) -> reply.ok([#("tasks", json.array(found, listed))], 200)
     Error(UnfinishedParts) -> reply.problem("unfinished_parts", 409)
+    Error(AlreadyRunning) -> reply.problem("already_running", 409)
     Error(Refused(refusal)) -> refused(refusal)
   }
 }

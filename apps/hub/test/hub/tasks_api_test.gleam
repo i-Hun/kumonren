@@ -107,6 +107,10 @@ fn refused(code: String, status: Int) -> #(Int, String) {
   #(status, "{\"error\":\"" <> code <> "\"}")
 }
 
+fn board_id(board: Board) -> String {
+  "person/" <> board.person.id
+}
+
 /// The same hub, whose new claims of tasks end after a second.
 fn short_leases(board: Board) -> Board {
   Board(..board, context: Context(..board.context, turn_seconds: 1))
@@ -132,7 +136,7 @@ pub fn a_task_is_added_started_and_done_once_test() {
   let started = start()
   assert one(started).status == "running"
   assert start() == started
-  assert act(board, "start", task.id) == refused("not_allowed", 409)
+  assert act(board, "start", task.id) == refused("already_running", 409)
 
   let done = fn() {
     ask(board, "done-1", [#("action", "done"), #("task", task.id)])
@@ -210,16 +214,15 @@ pub fn a_split_is_finished_by_its_repeat_test() {
   let board = board(db)
   let whole = add(board, "Whole")
   let assert #(200, _) = act(board, "start", whole)
-  // The part is there, as the first step leaves it, and the whole was
+  let id = one(part(board, "part-1", whole)).id
+  // The state before the last step: the part is there and the whole was
   // released, but the link is missing.
-  let id =
-    one(ask(board, "part-1", [#("action", "add"), #("title", "Part")])).id
   let assert Ok(tasks.Applied) =
-    tasks.release(
+    tasks.unlink(
       board.context.tasks,
-      board_id: "person/" <> board.person.id,
-      task_id: whole,
-      claim_no: 1,
+      board_id: board_id(board),
+      parent_id: id,
+      child_id: whole,
     )
   let added = part(board, "part-1", whole)
   assert one(added).id == id
@@ -247,6 +250,44 @@ pub fn a_dropped_part_no_longer_holds_its_whole_test() {
   let assert #(200, _) = act(board, "done", whole)
   assert one(part(board, "part-1", whole)).id == first
   assert act(board, "done", first) == refused("not_allowed", 409)
+}
+
+/// A list holds only the first hundred open tasks.
+pub fn a_dropped_part_of_a_full_board_is_unlinked_test() {
+  use db <- support.with_database
+  let board = board(db)
+  list.each(list.repeat(Nil, 100), fn(_) {
+    let assert Ok(tasks.Applied) =
+      tasks.create(
+        board.context.tasks,
+        board_id: board_id(board),
+        task_id: support.fresh("old"),
+        title: "Old",
+        body: "",
+        review_required: False,
+        parents: [],
+      )
+  })
+  let whole = add(board, "Whole")
+  let id = one(part(board, "part-1", whole)).id
+  let assert #(200, _) = act(board, "drop", id)
+  let assert Ok(found) =
+    tasks.get(board.context.tasks, board_id: board_id(board), task_id: whole)
+  assert found.parents == []
+  assert found.status == tasks.Ready
+}
+
+pub fn a_repeat_with_another_whole_does_not_share_the_part_test() {
+  use db <- support.with_database
+  let board = board(db)
+  let first = add(board, "First")
+  let second = add(board, "Second")
+  let added = part(board, "part-1", first)
+  let other = one(part(board, "part-1", second))
+  assert other.id != one(added).id
+  assert found(board, first).parts == [one(added).id]
+  assert found(board, second).parts == [other.id]
+  assert part(board, "part-1", first) == added
 }
 
 pub fn a_done_task_is_not_dropped_test() {

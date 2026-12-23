@@ -139,6 +139,20 @@ pub fn an_empty_board_and_a_refusal_are_read_by_the_model_test() {
   assert string.contains(last_message(second), "unfinished_parts")
 }
 
+/// A task left running is continued without another start.
+pub fn a_refused_start_of_a_running_task_says_how_to_go_on_test() {
+  let arguments = [#("action", "start"), #("task", "task-a")]
+  let refusal = Ok(#(409, "{\"error\":\"already_running\"}"))
+  let #(_, models) = ask(Free, arguments, refusal)
+  let assert [first, second] = models
+  assert string.contains(
+    first.body,
+    "A running task is continued without start",
+  )
+  assert string.contains(last_message(second), "already_running")
+  assert string.contains(last_message(second), "Do not start it again")
+}
+
 /// The engine dies after a command with an effect outside and after its task
 /// was done. The next engine reads that and does not run the command again.
 pub fn a_restarted_turn_continues_from_the_board_test() {

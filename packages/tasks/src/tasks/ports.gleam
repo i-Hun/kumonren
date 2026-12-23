@@ -19,6 +19,8 @@ pub type Store {
     get: fn(String, String) -> Result(domain.Task, StoreError),
     /// The board id.
     list: fn(String) -> Result(List(domain.Task), StoreError),
+    /// The board id and the task id.
+    waiting_for: fn(String, String) -> Result(List(String), StoreError),
     change_link: fn(domain.Link, domain.LinkChange) ->
       Result(domain.Step, StoreError),
     claim: fn(domain.ClaimRequest) -> Result(domain.Lease, StoreError),

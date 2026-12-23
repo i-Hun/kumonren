@@ -1,7 +1,7 @@
 //// The `tasks` tool: the board of the person on whose behalf the agent works.
 //// The hub keeps it and decides which board it is.
 
-import agent_loop.{type ToolCall, type ToolReport}
+import agent_loop.{type PortError, type ToolCall, type ToolReport}
 import engine/hub_client.{type Send, type Turn}
 import engine/tools
 import gleam/dynamic/decode.{type Decoder}
@@ -14,7 +14,7 @@ import gleam/string
 const name = "tasks"
 
 const description =
-  "Your own board of tasks. It is kept between turns and restarts. Plan longer work here: add a task with a title; add parts of a task with part_of set to its id, and the whole waits for them. Start a task before you work on it, and call done right after you verified the result. A task left running may have been half done: check what already happened before you repeat an action with an effect outside. Never redo a done task. drop gives a task up. list shows the board."
+  "Your own board of tasks. It is kept between turns and restarts. Plan longer work here: add a task with a title; add parts of a task with part_of set to its id, and the whole waits for them. Start a task before you work on it. A running task is continued without start. Call done right after you verified the result. A task left running may have been half done: check what already happened before you repeat an action with an effect outside. Never redo a done task. drop gives a task up. list shows the board."
 
 pub fn tool() -> agent_loop.TurnTool {
   let actions = ["list", "add", "start", "done", "drop"]
@@ -85,7 +85,19 @@ fn run(send: Send, turn: Turn, call: ToolCall) -> Result(String, String) {
     body,
     answer(),
   )
-  |> tools.described
+  |> explained
+}
+
+/// Says how to go on where the code alone does not.
+fn explained(outcome: Result(String, PortError)) -> Result(String, String) {
+  let running = agent_loop.denied("already_running")
+  case outcome {
+    Error(error) if error == running ->
+      Error(
+        "error: already_running. Do not start it again: check what was already done, continue the work and call done.",
+      )
+    _ -> tools.described(outcome)
+  }
 }
 
 /// The fields that the model gave, as the hub takes them.
