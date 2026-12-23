@@ -4,6 +4,7 @@ import pog
 import registry/change_state/postgres as change_state
 import registry/domain
 import registry/list_labelled/postgres as list_labelled
+import registry/list_newest/postgres as list_newest
 import registry/move_label/postgres as move_label
 import registry/ports
 import registry/postgres as shared
@@ -39,6 +40,7 @@ fn store(
       read_version.read(db, target, selector)
     },
     list_labelled: list_labelled.list(db, _),
+    list_newest: fn(scopes, kind) { list_newest.list(db, scopes, kind) },
     read_history: read_history.read(db, _),
   )
 }

@@ -20,6 +20,7 @@ import registry/adapters
 import registry/change_state/handler as change_state_handler
 import registry/domain
 import registry/list_labelled/handler as list_labelled_handler
+import registry/list_newest/handler as list_newest_handler
 import registry/move_label/handler as move_label_handler
 import registry/ports
 import registry/read_history/handler as read_history_handler
@@ -264,12 +265,18 @@ pub fn list_labelled(
       label:,
     ),
   )
-  |> answer(
-    list.map(_, fn(listed) {
-      let domain.Listed(scope:, name:, version: found) = listed
-      #(Record(scope:, kind:, name:), version(found))
-    }),
-  )
+  |> answer(list.map(_, listed(_, kind)))
+}
+
+/// The newest version of every record of one kind in `scopes`, in any state and
+/// without its text: for those who write there, because a draft has no label.
+pub fn list_newest(
+  store: Store,
+  scopes scopes: List(String),
+  kind kind: Kind,
+) -> Result(List(#(Record, Version)), Refusal) {
+  list_newest_handler.handle(store, scopes, to_kind(kind))
+  |> answer(list.map(_, listed(_, kind)))
 }
 
 pub fn read_history(
@@ -295,6 +302,11 @@ pub fn read_history(
       }),
     )
   })
+}
+
+fn listed(listed: domain.Listed, kind: Kind) -> #(Record, Version) {
+  let domain.Listed(scope:, name:, version: found) = listed
+  #(Record(scope:, kind:, name:), version(found))
 }
 
 fn to_kind(kind: Kind) -> domain.Kind {

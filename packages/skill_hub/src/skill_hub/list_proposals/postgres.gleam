@@ -12,8 +12,9 @@ import skill_hub/postgres as shared
 pub fn list(
   db: pog.Connection,
   scopes: List(String),
+  using: List(String),
 ) -> Result(List(domain.Proposal), registry.Refusal) {
-  use found <- result.map(shared.query(sql.list_proposals(db, scopes)))
+  use found <- result.map(shared.query(sql.list_proposals(db, scopes, using)))
   use row <- list.map(found.rows)
   domain.Proposal(
     id: row.id,

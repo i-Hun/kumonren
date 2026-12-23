@@ -14,9 +14,9 @@
 //// find it and read the version under a label, and see neither drafts nor
 //// history. When the owner takes that back, the skill is absent for them again.
 ////
-//// A scope that may use a skill can propose a change to it. The owner compares
-//// the files with those of the version it was made from, and takes the proposal
-//// as the next draft or declines it. A taken one still has to be reviewed.
+//// Whoever may use a skill can propose a change to it. The owner compares it
+//// with the version it was made from, and takes it as the next draft or
+//// declines it. A taken one still has to be reviewed.
 ////
 //// The types are repeated in `skill_hub/domain`, because the slices need them
 //// and cannot import this file.
@@ -247,9 +247,6 @@ pub fn find_skills(
 /// Lets the scope `with` use the skill, or takes that back. `seen` is the
 /// number of the last change for this scope that the person saw, 0 when there
 /// was none: of two people who saw the same, the second gets `AccessChanged`.
-///
-/// Whether this person may share a skill of their scope is a right (issue #56)
-/// and is not checked here.
 pub fn change_access(
   store: Store,
   scopes scopes: List(String),
@@ -284,14 +281,15 @@ pub fn list_access(
   |> answer(fn(changes) { changes })
 }
 
-/// Proposes other files for a skill that is shared with `from`, one of
-/// `scopes`. `base` is the version that the person changed: one that a label
-/// shows or has shown. `id` is chosen by the caller, so a repeat proposes
-/// nothing twice. A text that the check refuses gives `CheckFailed`, and equal
-/// files `Refused(registry.Invalid("files"))`.
+/// Proposes, for the scope `from` of `scopes`, other files for a skill that the
+/// person may use in one of the scopes `using`. `base` is the version that they
+/// changed: one that a label shows or has shown. The caller chooses `id`, so a
+/// repeat proposes nothing twice. A text that the check refuses gives
+/// `CheckFailed`, and equal files `Refused(registry.Invalid("files"))`.
 pub fn propose(
   store: Store,
   scopes scopes: List(String),
+  using using: List(String),
   from from: String,
   scope scope: String,
   name name: String,
@@ -305,6 +303,7 @@ pub fn propose(
     store,
     propose_handler.Command(
       skill: domain.Key(scopes:, scope:, name:),
+      using:,
       from:,
       id:,
       base:,
@@ -316,13 +315,14 @@ pub fn propose(
   |> answer(outcome)
 }
 
-/// The proposals to the skills of `scopes`, and those that `scopes` sent and
-/// whose skill they may still use, the oldest first.
+/// The proposals to the skills of `scopes`, and those that `scopes` sent for a
+/// skill that may still be used in one of `using`, the oldest first.
 pub fn list_proposals(
   store: Store,
   scopes scopes: List(String),
+  using using: List(String),
 ) -> Result(List(Proposal), Refusal) {
-  list_proposals_handler.handle(store, scopes)
+  list_proposals_handler.handle(store, scopes, using)
   |> answer(fn(found) { found })
 }
 
@@ -330,11 +330,12 @@ pub fn list_proposals(
 pub fn read_proposal(
   store: Store,
   scopes scopes: List(String),
+  using using: List(String),
   id id: String,
 ) -> Result(#(Proposal, List(File)), Refusal) {
   read_proposal_handler.handle(
     store,
-    read_proposal_handler.Command(scopes:, id:),
+    read_proposal_handler.Command(scopes:, using:, id:),
   )
   |> answer(fn(found) { #(found.0, list.map(found.1, file)) })
 }

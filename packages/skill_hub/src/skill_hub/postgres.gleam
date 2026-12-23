@@ -49,9 +49,10 @@ pub fn list_shared(
 pub fn find_proposal(
   db: pog.Connection,
   scopes: List(String),
+  using: List(String),
   id: String,
 ) -> Result(Option(#(domain.Proposal, String)), registry.Refusal) {
-  use found <- result.map(query(sql.find_proposal(db, id, scopes)))
+  use found <- result.map(query(sql.find_proposal(db, id, scopes, using)))
   list.first(found.rows)
   |> option.from_result
   |> option.map(fn(row) {
