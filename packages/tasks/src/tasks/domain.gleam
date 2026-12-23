@@ -1,5 +1,6 @@
 //// Rules of the tasks module. Pure: no database, clock, network or process.
-//// The table of statuses and transitions is in the module doc of `tasks`.
+//// The table of statuses and transitions is in the module doc of `tasks`, which
+//// repeats the types: the slices cannot import that file.
 
 import gleam/bool
 import gleam/list

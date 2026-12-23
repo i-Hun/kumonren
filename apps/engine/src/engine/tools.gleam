@@ -127,7 +127,7 @@ fn with_arguments(
   |> result.try(next)
 }
 
-fn described(outcome: Result(a, PortError)) -> Result(a, String) {
+pub fn described(outcome: Result(a, PortError)) -> Result(a, String) {
   use error <- result.map_error(outcome)
   "error: "
   <> result.unwrap(agent_loop.denied_code(error), "the hub did not answer")
@@ -261,7 +261,7 @@ fn edit(
 
 /// The loop makes the ids of a turn unique, but a model may put anything into
 /// them; a key takes 64 safe characters.
-fn digest(id: String) -> String {
+pub fn digest(id: String) -> String {
   crypto.hash(crypto.Sha256, <<id:utf8>>)
   |> bit_array.base16_encode
   |> string.slice(0, 32)

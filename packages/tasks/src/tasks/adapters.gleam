@@ -9,12 +9,14 @@ import tasks/create/postgres as create_postgres
 import tasks/end_attempt/postgres as end_attempt_postgres
 import tasks/get/postgres as get_postgres
 import tasks/heartbeat/postgres as heartbeat_postgres
+import tasks/list/postgres as list_postgres
 import tasks/ports
 
 pub fn store(db: pog.Connection) -> ports.Store {
   ports.Store(
     create: fn(task) { create_postgres.create(db, task) },
     get: fn(board_id, task_id) { get_postgres.get(db, board_id, task_id) },
+    list: fn(board_id) { list_postgres.list(db, board_id) },
     change_link: fn(link, change) {
       change_link_postgres.change_link(db, link, change)
     },
