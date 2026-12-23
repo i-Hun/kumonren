@@ -1,6 +1,7 @@
 //// What goes to the hub beside the events of the real turn loop.
 
 import agent_loop
+import engine/board
 import engine/fake_hub
 import engine/fake_sandbox
 import engine/hub_client.{type Call}
@@ -33,7 +34,8 @@ pub fn opening_saves_only_the_model_profile_limits_and_tools_test() {
   let task = agent_loop.task(report_a: "a", report_b: "b")
   let read_result =
     list.filter(tools.results(), fn(tool) { tool.name == "read_result" })
-  let personal = list.append(agent_loop.sandbox_tools(), read_result)
+  let personal =
+    list.flatten([agent_loop.sandbox_tools(), [board.tool()], read_result])
   use #(reports, profile, offered) <- list.each([
     #([], "personal", personal),
     #(["a", "b"], "compare_reports", tools.all(task)),
@@ -87,7 +89,7 @@ pub fn opening_saves_only_the_model_profile_limits_and_tools_test() {
         tool.name,
         tool.description,
         json.to_string(tool.parameters),
-        list.contains(["write", "edit", "bash"], tool.name),
+        list.contains(["write", "edit", "bash", "tasks"], tool.name),
       )
     })
   assert json.parse(opening.body, decode.at(["replay"], snapshot))

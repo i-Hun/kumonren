@@ -29,6 +29,7 @@ pog = ">= 4.1.0 and < 5.0.0"
 sessions = { path = "../../packages/sessions" }
 simplifile = ">= 2.7.0 and < 3.0.0"
 storage = { path = "../../packages/storage" }
+tasks = { path = "../../packages/tasks" }
 usage = { path = "../../packages/usage" }
 wisp = ">= 2.2.2 and < 3.0.0"
 lustre = ">= 5.8.0 and < 6.0.0"
