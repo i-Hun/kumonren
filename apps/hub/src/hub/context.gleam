@@ -34,8 +34,9 @@ pub type AcceptMessage =
 
 /// The launcher of the sandboxes, one for each person.
 pub type Sandbox {
-  /// `key` gives the key that opens the sandbox of this name and no other.
-  Sandbox(url: String, key: fn(String) -> String)
+  /// `name_of` gives the name of the sandbox of a person, `key` the key that
+  /// opens the sandbox of this name and no other.
+  Sandbox(url: String, name_of: fn(String) -> String, key: fn(String) -> String)
 }
 
 /// Whose conversation is whose: the functions of `rights` for sessions.
@@ -134,10 +135,11 @@ pub fn build(
     claim_seconds: config.claim_seconds,
     reports: list.map(config.report_files, reports.name),
     sandbox: option.map(config.launcher, fn(launcher) {
-      Sandbox(launcher.url, identity.sandbox_key(
-        secret: launcher.token,
-        name: _,
-      ))
+      Sandbox(
+        url: launcher.url,
+        name_of: fn(person_id) { person_id },
+        key: identity.sandbox_key(secret: launcher.token, name: _),
+      )
     }),
     turn_cost: fn(turn_id) { usage.turn_cost(db, turn_id:) },
   )

@@ -9,6 +9,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/access
+import hub/config
 import hub/context.{type Context, Context}
 import hub/pages
 import hub/router
@@ -190,6 +191,67 @@ pub fn each_person_works_in_their_own_sandbox_test() {
   assert of_bob == #(bob.id, key(bob.id))
   assert of_local == #("local", key("local"))
   assert of_bob.1 != of_local.1
+}
+
+/// A conversation of a second person whose stored sandbox is the one of the
+/// local user: an old hub or an installation without sandboxes wrote it.
+fn stored_in_the_local_sandbox(ctx: Context) -> #(Context, String) {
+  support.drain(ctx)
+  let bob = someone("bob")
+  let name = support.fresh("s")
+  let response = {
+    use id <- access.open_conversation(ctx, bob, name)
+    let assert Ok(_) =
+      ctx.accept_message(id, support.fresh("r"), "show me", "local")
+    wisp.ok()
+  }
+  assert response.status == 200
+  #(ctx, stored_id(ctx, bob, name))
+}
+
+pub fn a_second_person_gets_no_key_of_the_local_sandbox_test() {
+  use free <- with_hub
+  let #(ctx, id) = stored_in_the_local_sandbox(support.with_sandboxes(free))
+  assert support.claim(ctx, support.fresh("claim")) == #(204, "")
+  assert support.states(ctx, id) == [sessions.Failed("no_own_sandbox")]
+}
+
+/// An old hub claimed the turn and died before it could end it. Its engine
+/// asks again with the same key.
+pub fn a_replayed_claim_gets_no_key_of_the_local_sandbox_test() {
+  use free <- with_hub
+  let #(ctx, id) = stored_in_the_local_sandbox(support.with_sandboxes(free))
+  let key = support.fresh("claim")
+  let assert Ok(sessions.Claimed(sandbox_name: "local", ..)) =
+    sessions.claim_turn(
+      ctx.turns,
+      claim_key: key,
+      lease_seconds: 900,
+      sandboxed: True,
+    )
+  assert support.claim(ctx, key) == #(204, "")
+  assert support.states(ctx, id) == [sessions.Failed("no_own_sandbox")]
+}
+
+/// The hub as `build` puts it together, with the token of its launcher.
+pub fn the_key_of_a_claim_opens_the_sandbox_of_the_person_test() {
+  use db <- support.with_database
+  let token = "launcher-0123456789abcdef0123456789abcdef"
+  let config =
+    config.Config(
+      ..support.configuration(),
+      launcher: Some(config.Launcher("http://launcher", token)),
+    )
+  let ctx =
+    Context(..context.build(db, config, None), is_active: fn(_) { Ok(True) })
+  support.drain(ctx)
+  let #(bob, text) = #(someone("bob"), support.fresh("question"))
+  let name = support.fresh("s")
+  let assert #(200, _) = ask(ctx, bob, name, text)
+  let #(_, body) = support.claim_until(ctx, text, 1)
+  assert sandbox_of(body)
+    == #(bob.id, identity.sandbox_key(secret: token, name: bob.id))
+  end(ctx, stored_id(ctx, bob, name))
 }
 
 /// A turn whose person left while it waited.

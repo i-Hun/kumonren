@@ -5,6 +5,7 @@ import gleam/dict
 import gleam/dynamic/decode
 import gleam/http
 import gleam/option.{None, Some}
+import hub/access
 import hub/context.{type Context}
 import hub/reply
 import hub/turn_access
@@ -48,7 +49,8 @@ fn admit(
       use grant <- turn_access.require_proof(ctx, token, turn_id)
       case ctx.sandbox {
         // The store admits only the sandbox of the turn itself.
-        Some(_) if grant.agent == "personal" ->
+        Some(_) if grant.agent == "personal" -> {
+          use <- require_person(ctx, grant.session_id, action)
           respond(sessions.admit_sandbox_operation(
             ctx.db,
             id,
@@ -58,10 +60,26 @@ fn admit(
             grant.session_id,
             grant.claim_number,
           ))
+        }
         _ -> reply.problem("sandbox_not_allowed", 403)
       }
     }
     _, _, _, _ -> reply.problem("invalid_body", 422)
+  }
+}
+
+/// Nothing new runs for a person who may not work any more. What already runs
+/// can still be inspected and stopped.
+fn require_person(
+  ctx: Context,
+  session_id: String,
+  action: String,
+  next: fn() -> Response,
+) -> Response {
+  case action, access.may_work(ctx, session_id) {
+    "state", _ | "stop", _ | _, Ok(Nil) -> next()
+    _, Error(access.Unknown) -> reply.problem("try_again", 503)
+    _, Error(access.NotActive) -> reply.problem("sandbox_not_allowed", 403)
   }
 }
 

@@ -142,7 +142,7 @@ pub fn personal_claims_serialize_across_hubs_until_stop_is_confirmed_test() {
   assert support.claim(b, support.fresh("wait")) == #(204, "")
   // Another sandbox is free.
   let assert #(202, _) = support.message(other, support.fresh("s"), "elsewhere")
-  assert take(b).id != turn.id
+  assert take(other).id != turn.id
   assert take(reports).id != turn.id
   let assert #(200, _) = call(a, turn, turn.token, "stopped", "stopped", [])
   assert take(b).id != turn.id

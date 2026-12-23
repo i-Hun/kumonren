@@ -10,6 +10,7 @@ import hub/config
 import hub/context.{type Context, Context}
 import hub/support.{type Turn}
 import identity
+import people
 import sessions
 import wisp/simulate
 
@@ -169,4 +170,25 @@ pub fn an_operation_in_the_sandbox_of_another_person_is_refused_test() {
   }
   assert admit(mine, other) == 409
   assert admit(theirs, name) == 409
+}
+
+pub fn a_person_who_left_gets_no_operation_admitted_test() {
+  use ctx, name <- personal
+  let turn = support.claimed(ctx, support.fresh("session"))
+  let id = operation()
+  let request = proof(turn, name, "command", id)
+  let gone = Context(..ctx, is_active: fn(_) { Ok(False) })
+  let silent =
+    Context(..ctx, is_active: fn(_) { Error(people.TryAgain("no answer")) })
+  assert post(gone, launcher, "admit", request).0 == 403
+  let look = operation()
+  assert post(gone, launcher, "admit", proof(turn, name, "state", look))
+    == #(204, "")
+  assert finish(gone, launcher, look) == #(204, "")
+  assert post(silent, launcher, "admit", request)
+    == #(503, "{\"error\":\"try_again\"}")
+  // Neither attempt left a row, or the same id could not be admitted now.
+  assert finish(ctx, launcher, id).0 == 409
+  assert post(ctx, launcher, "admit", request) == #(204, "")
+  assert finish(gone, launcher, id) == #(204, "")
 }

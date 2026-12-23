@@ -46,19 +46,29 @@ pub fn claim(request: Request, context: Context) -> Response {
       claim_number:,
       sandbox_name:,
     )) ->
-      case access.may_work(context, session_id) {
-        Ok(Nil) ->
-          grant(
-            context,
-            turn_id,
-            session_id,
-            claim_number,
-            question,
-            option.map(sandbox, fn(sandbox) { #(sandbox, sandbox_name) }),
-          )
-        Error(access.Unknown) -> reply.problem("try_again", 503)
-        Error(access.NotActive) ->
+      case access.may_work(context, session_id), sandbox {
+        Error(access.Unknown), _ -> reply.problem("try_again", 503)
+        Error(access.NotActive), _ ->
           give_up(context, turn_id, claim_number, "person_not_active")
+        Ok(Nil), None ->
+          grant(context, turn_id, session_id, claim_number, question, None)
+        Ok(Nil), Some(launcher) ->
+          case
+            access.is_own_sandbox(context, launcher, session_id, sandbox_name)
+          {
+            Ok(True) ->
+              grant(
+                context,
+                turn_id,
+                session_id,
+                claim_number,
+                question,
+                Some(#(launcher, sandbox_name)),
+              )
+            Ok(False) ->
+              give_up(context, turn_id, claim_number, "no_own_sandbox")
+            Error(_) -> reply.problem("try_again", 503)
+          }
       }
   }
 }

@@ -281,9 +281,10 @@ pub const launcher_url = "http://launcher"
 /// The same hub with a launcher.
 pub fn with_sandboxes(context: Context) -> Context {
   let key = identity.sandbox_key(secret: "test", name: _)
+  let name_of = fn(person_id) { person_id }
   context.Context(
     ..context,
-    sandbox: Some(context.Sandbox(url: launcher_url, key:)),
+    sandbox: Some(context.Sandbox(url: launcher_url, name_of:, key:)),
   )
 }
 
@@ -291,14 +292,18 @@ pub fn with_sandboxes(context: Context) -> Context {
 /// sandbox of this name, so that they do not wait for those of other tests.
 pub fn in_sandbox(context: Context, name: String) -> Context {
   let accept = context.accept_message
+  let name_of = fn(person_id) {
+    case person_id == people.local_user.id {
+      True -> name
+      False -> person_id
+    }
+  }
+  let key = identity.sandbox_key(secret: "test", name: _)
   context.Context(
-    ..with_sandboxes(context),
-    accept_message: fn(session_id, request_key, text, sandbox_name) {
-      let sandbox_name = case sandbox_name == people.local_user.id {
-        True -> name
-        False -> sandbox_name
-      }
-      accept(session_id, request_key, text, sandbox_name)
+    ..context,
+    sandbox: Some(context.Sandbox(url: launcher_url, name_of:, key:)),
+    accept_message: fn(session_id, request_key, text, person_id) {
+      accept(session_id, request_key, text, name_of(person_id))
     },
   )
 }

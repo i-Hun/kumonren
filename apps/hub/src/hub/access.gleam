@@ -123,6 +123,23 @@ pub fn may_work(context: Context, session_id: String) -> Result(Nil, Obstacle) {
   }
 }
 
+/// A key opens all files of a sandbox, so a turn gets one only for the sandbox
+/// of the owner of its session. The stored name may be another one: an old hub
+/// or an installation without sandboxes wrote the one of the local user.
+pub fn is_own_sandbox(
+  context: Context,
+  sandbox: Sandbox,
+  session_id: String,
+  name: String,
+) -> Result(Bool, Obstacle) {
+  owner(context, session_id)
+  |> result.map(fn(owner) { sandbox.name_of(owner) == name })
+  |> result.map_error(fn(refusal) {
+    log(refusal)
+    Unknown
+  })
+}
+
 fn owner(
   context: Context,
   session_id: String,

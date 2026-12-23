@@ -124,3 +124,13 @@ pub fn an_invalid_sandbox_name_is_not_stored_test() {
     == Error(sessions.InvalidSandboxName)
   assert sessions.read_session(turns, id) == Error(sessions.UnknownSession)
 }
+
+pub fn a_turn_keeps_the_sandbox_of_its_first_claim_test() {
+  use turns, messages, db <- support.with_turns
+  support.drain(turns, 1)
+  let #(a, first, one) = open(turns, messages)
+  assert next(turns) == Ok(sessions.Claimed(first, a, "task", 1, one))
+  let assert Ok(_) = forced.rename_session(db, a, support.fresh("sandbox"))
+  let assert Ok(_) = forced.expire_lease(db, first)
+  assert next(turns) == Ok(sessions.Claimed(first, a, "task", 2, one))
+}
