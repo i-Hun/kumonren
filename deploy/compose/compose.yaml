@@ -64,6 +64,9 @@ services:
       # Without a receiver there is no tool `send`.
       KUMOREN_SEND_URL: ${KUMOREN_SEND_URL:-}
       KUMOREN_APPROVAL_SECONDS: ${KUMOREN_APPROVAL_SECONDS:-3600}
+      # Without both there is no Mattermost bot.
+      KUMOREN_MATTERMOST_URL: ${KUMOREN_MATTERMOST_URL:-}
+      KUMOREN_MATTERMOST_TOKEN: ${KUMOREN_MATTERMOST_TOKEN:-}
       LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run up.sh}
       KUMOREN_REPORT_A: /reports/smoke-a.json
       KUMOREN_REPORT_B: /reports/smoke-b.json

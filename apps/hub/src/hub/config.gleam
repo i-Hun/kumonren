@@ -11,7 +11,9 @@ import gleam/result
 import gleam/string
 import hub/company
 import hub/gateway
+import hub/mattermost/settings as mattermost_settings
 import hub/model_profile.{type ModelProfile}
+import hub/model_retry
 import hub/reports
 import identity
 import models
@@ -58,6 +60,7 @@ pub type Config {
     /// Where the `send` tool posts, or no such tool.
     send_url: Option(String),
     approval_seconds: Int,
+    mattermost: Option(mattermost_settings.Settings),
     bind: String,
     port: Int,
   )
@@ -89,17 +92,6 @@ const context_tokens_maximum = 450_000
 
 /// The engine waits longer than this for the answer of the hub.
 const model_seconds_maximum = 600
-
-/// The wait of the engine for one model request is 630 s (`timeout_ms` in
-/// `hub_client`). A series of sends must end ten seconds before it, or the
-/// engine gives the turn up while the hub is still sleeping between sends.
-const model_wait_ms = 620_000
-
-/// ADR-0026 allows no more than three sends of one request after temporary
-/// refusals; the pause doubles before every next one.
-const retry_attempts_maximum = 3
-
-const retry_pause_ms = 1000
 
 type Get =
   fn(String) -> Result(String, Nil)
@@ -171,7 +163,13 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     None -> secrets
   }
   use provider <- result.try(provider(get, secrets, timeout_seconds))
-  use retry <- result.try(retry_policy(timeout_seconds))
+  use retry <- result.try(
+    model_retry.policy(timeout_seconds)
+    |> result.replace_error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")),
+  )
+  use mattermost <- result.try(
+    mattermost_settings.read(get) |> result.map_error(Invalid),
+  )
   use budget_micro <- result.try(positive(get, "KUMOREN_BUDGET_MICRO"))
   use turn_limit_micro <- result.try(positive(get, "KUMOREN_TURN_LIMIT_MICRO"))
   use turn_request_limit <- result.try(positive(
@@ -213,6 +211,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     launcher:,
     send_url:,
     approval_seconds:,
+    mattermost:,
     bind:,
     port:,
   )
@@ -354,20 +353,6 @@ fn model_timeout_seconds(get: Get) -> Result(Int, ConfigError) {
     return: Error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")),
   )
   Ok(seconds)
-}
-
-/// The pause is one second before the second send and two before the third; a
-/// `Retry-After` longer than that is obeyed. One send may last the model
-/// timeout plus the adapter grace, and the series must end inside the wait of
-/// the engine.
-fn retry_policy(timeout_seconds: Int) -> Result(models.Policy, ConfigError) {
-  models.retry_policy(
-    max_attempts: retry_attempts_maximum,
-    first_pause_ms: retry_pause_ms,
-    send_ms: timeout_seconds * 1000 + models.send_grace_ms,
-    window_ms: model_wait_ms,
-  )
-  |> result.replace_error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS"))
 }
 
 /// The key of the provider is its own secret: the engine must not hold it.

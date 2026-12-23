@@ -21,6 +21,7 @@ history = { path = "../../packages/history" }
 identity = { path = "../../packages/identity" }
 mcp_hub = { path = "../../packages/mcp_hub" }
 models = { path = "../../packages/models" }
+mattermost = { path = "../../packages/mattermost" }
 mist = ">= 6.0.3 and < 7.0.0"
 people = { path = "../../packages/people" }
 rights = { path = "../../packages/rights" }
