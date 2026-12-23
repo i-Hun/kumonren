@@ -15,6 +15,7 @@ pub fn set_budget(
     set_budget: answer,
     reserve: fn(_) { Error(unused()) },
     mark_sent: fn(_) { Error(unused()) },
+    sent_age_ms: fn(_) { Error(unused()) },
     settle: fn(_, _) { Error(unused()) },
     release: fn(_) { Error(unused()) },
   )
@@ -27,6 +28,7 @@ pub fn reserve(
     set_budget: fn(_, _, _) { Error(unused()) },
     reserve: answer,
     mark_sent: fn(_) { Error(unused()) },
+    sent_age_ms: fn(_) { Error(unused()) },
     settle: fn(_, _) { Error(unused()) },
     release: fn(_) { Error(unused()) },
   )
@@ -39,6 +41,7 @@ pub fn mark_sent(
     set_budget: fn(_, _, _) { Error(unused()) },
     reserve: fn(_) { Error(unused()) },
     mark_sent: answer,
+    sent_age_ms: fn(_) { Error(unused()) },
     settle: fn(_, _) { Error(unused()) },
     release: fn(_) { Error(unused()) },
   )
@@ -51,6 +54,7 @@ pub fn settle(
     set_budget: fn(_, _, _) { Error(unused()) },
     reserve: fn(_) { Error(unused()) },
     mark_sent: fn(_) { Error(unused()) },
+    sent_age_ms: fn(_) { Error(unused()) },
     settle: answer,
     release: fn(_) { Error(unused()) },
   )
@@ -63,6 +67,7 @@ pub fn release(
     set_budget: fn(_, _, _) { Error(unused()) },
     reserve: fn(_) { Error(unused()) },
     mark_sent: fn(_) { Error(unused()) },
+    sent_age_ms: fn(_) { Error(unused()) },
     settle: fn(_, _) { Error(unused()) },
     release: answer,
   )
@@ -74,6 +79,7 @@ pub fn unreachable() -> ports.Store {
     set_budget: fn(_, _, _) { Error(unused()) },
     reserve: fn(_) { Error(unused()) },
     mark_sent: fn(_) { Error(unused()) },
+    sent_age_ms: fn(_) { Error(unused()) },
     settle: fn(_, _) { Error(unused()) },
     release: fn(_) { Error(unused()) },
   )

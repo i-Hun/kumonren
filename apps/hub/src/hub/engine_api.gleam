@@ -283,7 +283,10 @@ fn refused_call(refusal: models.Refusal) -> Response {
     models.AlreadyReleased -> reply.problem("already_released", 409)
     models.MeterUnavailable -> reply.problem("try_again", 503)
     models.MeterRefused(detail:) -> reply.defect("meter: " <> detail)
-    models.AnswersUnavailable -> reply.problem("try_again", 503)
+    models.AnswersUnavailable(detail:) -> {
+      wisp.log_error("saved answers not read: " <> detail)
+      reply.problem("try_again", 503)
+    }
     models.OutcomeUnknown(code:, retries:) -> {
       let repeated = case retries {
         [] -> ""

@@ -52,6 +52,12 @@ pub fn policy(
   Ok(Policy(max_attempts:, first_pause_ms:, send_ms:, window_ms:))
 }
 
+/// A send ends within `send_ms`, so an older one without a saved answer is in
+/// flight nowhere. The margin covers the save of the answer.
+pub fn abandoned_after_ms(policy: Policy) -> Int {
+  policy.send_ms + 5000
+}
+
 /// `attempt` is the number of the attempt that just failed, counting from 1.
 /// `elapsed_ms` is the time since the start of the first send.
 pub fn decide(

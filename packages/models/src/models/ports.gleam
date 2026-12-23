@@ -107,5 +107,7 @@ pub type Meter {
     reserve: fn(Reserve) -> Result(Nil, MeterError),
     mark_sent: fn(String) -> Result(Nil, MeterError),
     settle: fn(String, Usage) -> Result(Nil, MeterError),
+    /// Milliseconds since the request of this id was sent.
+    sent_age_ms: fn(String) -> Result(Int, MeterError),
   )
 }

@@ -59,7 +59,7 @@ pub fn tools() -> List(Tool) {
     ),
     Tool(
       name: "bash",
-      description: "Run a bash command in the sandbox. There is no network and no standard input, and nothing but files stays between calls. Long output loses its middle.",
+      description: "Run a bash command in the sandbox. The network is closed but for hosts that an operator allowed; a refused request will not work later either. There is no standard input, and nothing but files stays between calls. Long output loses its middle.",
       parameters: object(["command"], [
         #("command", text("Command to run.")),
         #(

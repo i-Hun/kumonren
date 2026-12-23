@@ -322,8 +322,10 @@ pub fn post(
 }
 
 /// A repeat of a model call that already reached the hub waits for the first
-/// answer to be saved. Only `already_requested` is repeated, with the same key
-/// and body; every other refusal stops at once.
+/// answer to be saved. `already_requested` and a lost connection, which may
+/// hide a call that reached the hub, are repeated with the same key and body;
+/// every refusal stops at once. A second apart, the tries last longer than the
+/// hub takes to give a send up as abandoned.
 fn model_post(
   send: Send,
   turn: Turn,
@@ -347,20 +349,20 @@ fn model_try(
 ) -> Result(a, PortError) {
   let outcome =
     send(Call(path(turn, "model-calls"), turn.token, key, text, timeout_ms:))
+  case attempts > 1 && no_answer_yet(outcome) {
+    True -> {
+      pause(pause_ms)
+      model_try(send, turn, key, text, decoder, attempts - 1, pause_ms)
+    }
+    False -> decode_reply(outcome, decoder)
+  }
+}
+
+fn no_answer_yet(outcome: Result(#(Int, String), Nil)) -> Bool {
   case outcome {
-    Ok(#(409, reply)) ->
-      case code_of(409, reply) {
-        "already_requested" ->
-          case attempts > 1 {
-            True -> {
-              pause(pause_ms)
-              model_try(send, turn, key, text, decoder, attempts - 1, pause_ms)
-            }
-            False -> Error(agent_loop.denied("already_requested"))
-          }
-        _ -> decode_reply(outcome, decoder)
-      }
-    _ -> decode_reply(outcome, decoder)
+    Error(Nil) -> True
+    Ok(#(409, reply)) -> code_of(409, reply) == "already_requested"
+    Ok(_) -> False
   }
 }
 

@@ -9,7 +9,7 @@ import gleam/dynamic/decode
 import gleam/int
 import gleam/json
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import history.{type Batch, CallStarted, ModelReply, Said, ToolResult}
@@ -47,20 +47,28 @@ pub fn saved(
   )
   let answers = models.postgres(db)
   let sent = list.filter(events, fn(row) { row.event.kind == "usage.sent" })
+  let places =
+    list.filter_map(sent, fn(row) {
+      case dict.get(row.event.facts, "request_id") {
+        Ok(audit.Code(id)) -> Ok(place(id))
+        _ -> Error(Nil)
+      }
+    })
   use replies <- result.try(
     list.try_map(sent, fn(row) {
       let missing =
         Error(difference(row.sequence, "paid answer", "missing or unsupported"))
       case dict.get(row.event.facts, "request_id") {
-        Ok(audit.Code(id)) ->
+        Ok(audit.Code(id)) -> {
+          let #(base, number) = place(id)
           case answers.find(id) {
             Ok(Some(answer)) -> {
               // The hub pays for compaction outside the loop. Require a
               // receipt for this exact turn and key before excluding it.
-              case string.starts_with(id, turn_id <> "/summary--") {
-                False -> Ok([Reply(id, answer.model, answer.output)])
+              case string.starts_with(base, turn_id <> "/summary--") {
+                False -> Ok([Reply(base, answer.model, answer.output)])
                 True -> {
-                  let key = string.drop_start(id, string.length(turn_id) + 1)
+                  let key = string.drop_start(base, string.length(turn_id) + 1)
                   case sessions.find_summary(db, turn_id, key) {
                     Ok(Some(_)) -> Ok([])
                     _ -> missing
@@ -68,13 +76,36 @@ pub fn saved(
                 }
               }
             }
-            _ -> missing
+            // A later id of the same series took the place of this send.
+            Ok(None) ->
+              case
+                list.any(places, fn(other) {
+                  other.0 == base && other.1 > number
+                })
+              {
+                True -> Ok([])
+                False -> missing
+              }
+            Error(_) -> missing
           }
+        }
         _ -> missing
       }
     }),
   )
   check(turn_id, batches, list.flatten(replies), terminal)
+}
+
+/// The request id of the caller and the number of the send in its series.
+fn place(id: String) -> #(String, Int) {
+  case string.split(id, "/") {
+    [turn_id, key, number] ->
+      case int.parse(number) {
+        Ok(number) -> #(turn_id <> "/" <> key, number)
+        Error(Nil) -> #(id, 1)
+      }
+    _ -> #(id, 1)
+  }
 }
 
 pub fn check(
