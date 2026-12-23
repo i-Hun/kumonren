@@ -54,9 +54,14 @@ pub fn run_with(
   let nothing_runs = fn() { Ok(Nil) }
   case turn.reports, turn.sandbox {
     [report_a, report_b], _ -> {
-      use <- conduct(send, turn, nothing_runs)
+      use tool_send <- conduct(send, turn, nothing_runs)
       let task = agent_loop.task(report_a:, report_b:)
-      work(send, turn, comparison.assignment(send, turn, task), model_pause_ms)
+      work(
+        send,
+        turn,
+        comparison.assignment(tool_send, turn, task),
+        model_pause_ms,
+      )
     }
     [], Some(sandbox) -> {
       let launcher = connect(sandbox)
@@ -64,13 +69,13 @@ pub fn run_with(
       // one counts as open.
       let door = commands.start(open: 1)
       let end = {
-        use <- conduct(send, turn, fn() {
+        use tool_send <- conduct(send, turn, fn() {
           sandbox.silence(launcher, door, stop_limit_ms)
         })
         work(
           send,
           turn,
-          personal.assignment(send, turn, launcher, door),
+          personal.assignment(tool_send, turn, launcher, door),
           model_pause_ms,
         )
       }
@@ -78,7 +83,7 @@ pub fn run_with(
       end
     }
     _, _ -> {
-      use <- conduct(send, turn, nothing_runs)
+      use _ <- conduct(send, turn, nothing_runs)
       give_up(send, turn, "no_reports")
     }
   }
@@ -90,7 +95,7 @@ fn conduct(
   send: Send,
   turn: Turn,
   silence: fn() -> Result(Nil, Nil),
-  work: fn() -> End,
+  work: fn(Send) -> End,
 ) -> End {
   case renewal.during(send, turn, work) {
     // Outside the work, so that a renewal cannot interrupt the report.
