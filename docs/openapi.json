@@ -81,6 +81,23 @@
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
       }
+    },
+    "/api/v1/turns/{turn_id}/events": {
+      "get": {
+        "summary": "The events of a turn as server-sent events. It ends after the final event of the turn.",
+        "parameters": [{"$ref": "#/components/parameters/TurnId"}, {"$ref": "#/components/parameters/LastEventId"}],
+        "responses": {
+          "200": {"description": "Each event has the number as id and one JSON TurnEvent as data.", "content": {"text/event-stream": {"schema": {"type": "string"}, "x-event-data": {"$ref": "#/components/schemas/TurnEvent"}}}},
+          "204": {"description": "The turn has ended and nothing follows the position. A reader stops reconnecting."},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "unknown_turn", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_turn"]}}, "additionalProperties": false}}}},
+          "405": {"description": "method_not_allowed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["method_not_allowed"]}}, "additionalProperties": false}}}},
+          "409": {"description": "unknown_sequence", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_sequence"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid_last_event_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_last_event_id"]}}, "additionalProperties": false}}}},
+          "500": {"description": "internal", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["internal"]}}, "additionalProperties": false}}}},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
     }
   },
   "components": {
@@ -89,7 +106,8 @@
       "Name": {"name": "name", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "description": "Name of the conversation."},
       "TurnId": {"name": "turn_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$"}},
       "ApprovalId": {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 128}},
-      "IdempotencyKey": {"name": "idempotency-key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "description": "A repeat with the same key and text is accepted once."}
+      "IdempotencyKey": {"name": "idempotency-key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "description": "A repeat with the same key and text is accepted once."},
+      "LastEventId": {"name": "last-event-id", "in": "header", "required": false, "schema": {"type": "string", "pattern": "^ *[0-9]+ *$"}, "description": "The number of the last event that the reader has. Without it the stream starts at the first."}
     },
     "responses": {
       "BadRequest": {"description": "The body is not UTF-8 JSON.", "content": {"text/plain": {"schema": {"type": "string", "enum": ["Bad request: Invalid JSON", "Bad request: Invalid UTF-8"]}}}},
@@ -104,6 +122,7 @@
       "Approval": {"type": "object", "required": ["id", "tool", "arguments", "action_digest", "expires_at", "earlier_outcome_unknown"], "properties": {"id": {"type": "string"}, "tool": {"type": "string"}, "arguments": {"type": "string"}, "action_digest": {"type": "string"}, "expires_at": {"type": "string", "description": "RFC 3339, UTC"}, "earlier_outcome_unknown": {"type": "boolean"}}, "additionalProperties": false},
       "Turn": {"oneOf": [{"type": "object", "required": ["turn_id", "cost", "state"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["running", "stopping", "stopped"]}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["waiting"]}, "approval": {"$ref": "#/components/schemas/Approval"}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state", "answer", "private_draft"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["done"]}, "answer": {"type": "string"}, "private_draft": {"type": "string"}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state", "code"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["failed"]}, "code": {"type": "string"}}, "additionalProperties": false}, {"type": "null"}]},
       "Message": {"type": "object", "required": ["sequence", "text", "correction_read", "turn"], "properties": {"sequence": {"type": "integer"}, "text": {"type": "string"}, "correction_read": {"type": ["boolean", "null"]}, "turn": {"$ref": "#/components/schemas/Turn"}}, "additionalProperties": false},
+      "TurnEvent": {"type": "object", "required": ["sequence", "turn_id", "kind", "facts", "created_at"], "properties": {"sequence": {"type": "integer"}, "turn_id": {"type": "string"}, "kind": {"type": "string"}, "facts": {"type": "object", "description": "Numbers and codes by name, by kind of the event."}, "created_at": {"type": "string", "description": "RFC 3339, UTC"}, "text": {"type": ["string", "null"], "description": "Only of a part of a reply; null when the text was deleted."}}, "additionalProperties": false},
       "Task": {"type": "object", "required": ["id", "title", "status", "parts"], "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "body": {"type": "string", "description": "Left out of a done or cancelled task in a list."}, "status": {"type": "string", "enum": ["todo", "ready", "running", "blocked", "review", "done", "cancelled"]}, "parts": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false}
     }
   }

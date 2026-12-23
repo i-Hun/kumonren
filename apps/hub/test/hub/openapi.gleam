@@ -10,7 +10,7 @@ import gleam/http/response
 import gleam/int
 import gleam/json
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option
 import gleam/result
 import gleam/string
 import hub/context.{type Context}
@@ -218,27 +218,54 @@ pub fn documented_statuses(doc: Value, of: Operation) -> List(Int) {
   |> list.sort(int.compare)
 }
 
-/// Sends the request through the router. The status must be listed for the
-/// operation, and the body must fit the schema of its content type.
+/// Sends the request through the router and checks the answer.
 pub fn call(
   context: Context,
   of: Operation,
   request: Request,
 ) -> #(Int, String) {
-  let doc = document()
   let answer = router.handle(request, context)
-  let body = simulate.read_body(answer)
-  let name =
-    of.path <> " " <> int.to_string(answer.status) <> " " <> body <> ": "
-  let listed =
-    get(operation(doc, of), ["responses", int.to_string(answer.status)])
+  check_answer(
+    of,
+    answer.status,
+    response.get_header(answer, "content-type"),
+    simulate.read_body(answer),
+  )
+}
+
+/// The status must be listed for the operation, and the body must fit the
+/// schema of its content type. A status without content has an empty body.
+pub fn check_answer(
+  of: Operation,
+  status: Int,
+  content_type: Result(String, Nil),
+  body: String,
+) -> #(Int, String) {
+  let doc = document()
+  let name = of.path <> " " <> int.to_string(status) <> " " <> body <> ": "
+  let listed = get(operation(doc, of), ["responses", int.to_string(status)])
   let assert Ok(listed) = listed as { name <> "status is not documented" }
-  let assert Ok(content_type) = response.get_header(answer, "content-type")
+  case get(resolve(doc, listed), ["content"]) {
+    Error(Nil) -> {
+      assert body == "" as { name <> "no body is documented" }
+    }
+    Ok(content) -> check_content(doc, content, content_type, body, name)
+  }
+  #(status, body)
+}
+
+fn check_content(
+  doc: Value,
+  content: Value,
+  content_type: Result(String, Nil),
+  body: String,
+  name: String,
+) -> Nil {
+  let assert Ok(content_type) = content_type
   let content_type = case string.split_once(content_type, ";") {
     Ok(#(plain, _)) -> plain
     Error(Nil) -> content_type
   }
-  let content = at(resolve(doc, listed), ["content"])
   let assert Ok(media) = get(content, [content_type])
     as { name <> "content type is not documented: " <> content_type }
   let data = case content_type {
@@ -247,7 +274,15 @@ pub fn call(
   }
   let found = errors(doc, at(media, ["schema"]), data)
   assert found == [] as { name <> string.join(found, ", ") }
-  #(answer.status, body)
+  Nil
+}
+
+/// Every operation that the document describes.
+pub fn documented_operations(doc: Value) -> List(Operation) {
+  use path <- list.flat_map(fields(at(doc, ["paths"])))
+  use method <- list.map(fields(path.1))
+  let assert Ok(found) = http.parse_method(string.uppercase(method.0))
+  Operation(found, path.0)
 }
 
 /// The parameters in the path template.
@@ -277,12 +312,5 @@ pub fn open_objects(node: Value) -> List(Value) {
     }
     Array(items) -> list.flat_map(items, open_objects)
     _ -> []
-  }
-}
-
-pub fn optional(node: Value, path: List(String)) -> option.Option(Value) {
-  case get(node, path) {
-    Ok(found) -> Some(found)
-    Error(Nil) -> None
   }
 }
