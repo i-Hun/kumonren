@@ -3,6 +3,7 @@
 
 import argv
 import gleam/bit_array
+import gleam/bool
 import gleam/crypto
 import gleam/erlang/process
 import gleam/int
@@ -22,6 +23,7 @@ import hub/turn_events
 import mist
 import people
 import pog
+import rights
 import storage
 import wisp
 import wisp/wisp_mist
@@ -114,11 +116,27 @@ fn start(config: Config) -> Result(Nil, String) {
           |> result.map_error(fn(refusal) {
             "budget: " <> string.inspect(refusal)
           })
+          |> result.try(fn(_) { name_administrator(db, config) })
           |> result.try(fn(_) {
             reports.load(context.documents, config.report_files)
           })
         Error(error) -> Error(string.inspect(error))
       }
     }
+  }
+}
+
+/// Without a provider the local user is the only person, so they are the
+/// administrator.
+fn name_administrator(
+  db: pog.Connection,
+  config: Config,
+) -> Result(Nil, String) {
+  use <- bool.guard(config.company != None, Ok(Nil))
+  let person = people.local_user.id
+  case rights.first_administrator(rights.postgres(db), person:) {
+    // Whoever is one already has appointed others or not.
+    Ok(_) | Error(rights.AdministratorExists) -> Ok(Nil)
+    Error(refusal) -> Error("administrator: " <> string.inspect(refusal))
   }
 }

@@ -16,6 +16,7 @@ import mcp_hub
 import models
 import people
 import pog
+import rights
 import sessions
 import storage
 import usage
@@ -33,12 +34,26 @@ pub type Sandbox {
   Sandbox(url: String, name: String, key: String)
 }
 
+/// Whose conversation is whose: the functions of `rights` for sessions.
+pub type Conversations {
+  Conversations(
+    /// Person, name and the id of a new session.
+    open: fn(String, String, String) -> Result(String, rights.Refusal),
+    /// Person and name.
+    find: fn(String, String) -> Result(String, rights.Refusal),
+    owner: fn(String) -> Result(String, rights.Refusal),
+  )
+}
+
 pub type Context {
   Context(
     access_token: String,
     people: people.Store,
     /// The provider of the company, or none for one local user.
     company: Option(people.Provider),
+    conversations: Conversations,
+    /// May work go on for a person who is not here.
+    is_active: fn(String) -> Result(Bool, people.Refusal),
     engine_token: String,
     /// Authority for launcher callbacks only, never included in engine grants.
     launcher_token: Option(String),
@@ -82,10 +97,13 @@ pub fn build(
   provider: Option(models.Provider),
 ) -> Context {
   let turns = sessions.postgres_turns(db)
+  let person_store = people.postgres(db)
   Context(
     access_token: config.access_token,
-    people: people.postgres(db),
+    people: person_store,
     company: option.map(config.company, people.provider),
+    conversations: conversations(db),
+    is_active: fn(person_id) { people.is_active(person_store, person_id:) },
     engine_token: config.engine_token,
     launcher_token: option.map(config.launcher, fn(launcher) { launcher.token }),
     accept_message: fn(session_id, request_key, text) {
@@ -119,6 +137,17 @@ pub fn build(
       )
     }),
     turn_cost: fn(turn_id) { usage.turn_cost(db, turn_id:) },
+  )
+}
+
+fn conversations(db: pog.Connection) -> Conversations {
+  let store = rights.postgres(db)
+  Conversations(
+    open: fn(person, name, new_id) {
+      rights.open_session(store, person:, name:, new_id:)
+    },
+    find: fn(person, name) { rights.find_session(store, person:, name:) },
+    owner: fn(session_id) { rights.session_owner(store, session_id:) },
   )
 }
 

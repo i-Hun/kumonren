@@ -117,17 +117,18 @@ fn handle(
         may_read(context, turn_id),
         cursor(request.get_header(request, "last-event-id"))
       {
-        False, _ -> fail(404, "unknown_turn")
-        True, Invalid -> fail(422, "invalid_last_event_id")
-        True, Start -> serve(request, context, turn_id, 0)
-        True, From(after) -> serve(request, context, turn_id, after)
+        Error(Nil), _ -> fail(503, "try_again")
+        Ok(False), _ -> fail(404, "unknown_turn")
+        Ok(True), Invalid -> fail(422, "invalid_last_event_id")
+        Ok(True), Start -> serve(request, context, turn_id, 0)
+        Ok(True), From(after) -> serve(request, context, turn_id, after)
       }
     True, _ -> fail(405, "method_not_allowed")
   }
 }
 
 /// Whoever has the token acts as the local user.
-fn may_read(context: Context, turn_id: String) -> Bool {
+fn may_read(context: Context, turn_id: String) -> Result(Bool, Nil) {
   access.may_read_turn(context, people.local_user, turn_id)
 }
 

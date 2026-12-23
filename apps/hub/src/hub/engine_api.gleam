@@ -10,6 +10,7 @@ import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import hub/access
 import hub/context.{type Context} as hub
 import hub/reply
 import hub/reply_text
@@ -26,22 +27,41 @@ import wisp.{type Request, type Response}
 /// Only a live retry for the same sandbox may get a new signed token.
 pub fn claim(request: Request, context: Context) -> Response {
   use key <- require_key(request)
-  let access = case context.reports {
-    [] -> context.sandbox
-    _ -> None
-  }
+  let sandbox = access.sandbox(context)
   let claim =
     sessions.claim_turn(
       context.turns,
       claim_key: key,
       lease_seconds: context.claim_seconds,
-      sandbox: option.map(access, fn(sandbox) { sandbox.name }),
+      sandbox: option.map(sandbox, fn(sandbox) { sandbox.name }),
     )
   case claim {
     Error(refusal) -> reply.refuse(refusal)
     Ok(sessions.NothingToClaim) -> wisp.response(204)
     Ok(sessions.Claimed(turn_id:, session_id:, question:, claim_number:)) ->
-      grant(context, turn_id, session_id, claim_number, question, access)
+      case access.may_work(context, session_id) {
+        Ok(Nil) ->
+          grant(context, turn_id, session_id, claim_number, question, sandbox)
+        Error(access.Unknown) -> reply.problem("try_again", 503)
+        Error(access.NotActive) ->
+          give_up(context, turn_id, claim_number, "person_not_active")
+        Error(access.NoOwnSandbox) ->
+          give_up(context, turn_id, claim_number, "no_own_sandbox")
+      }
+  }
+}
+
+/// The person may not have this turn any more, so no engine gets it. The engine
+/// hears that there is nothing to do and asks for the next one.
+fn give_up(
+  context: Context,
+  turn_id: String,
+  claim_number: Int,
+  code: String,
+) -> Response {
+  case sessions.fail_turn(context.turns, turn_id:, claim_number:, code:) {
+    Ok(_) -> wisp.response(204)
+    Error(refusal) -> reply.refuse(refusal)
   }
 }
 
