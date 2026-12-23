@@ -113,6 +113,22 @@ pub fn an_expired_lease_is_lost_before_anyone_takes_it_test() {
     == ["turn.opened", "turn.claimed"]
 }
 
+pub fn a_missing_parent_ends_the_lookup_before_a_turn_lock_test() {
+  use turns, _, db <- support.with_turns
+  let missing = support.fresh("missing")
+  let result = process.new_subject()
+  let observed = {
+    use tx <- storage.transaction(db, on_failure: fn(_) { Nil })
+    let assert Ok(_) = lock_holder.block_turn_writes(tx)
+    process.spawn(fn() {
+      process.send(result, renew(turns, missing, 1, minute))
+    })
+    // A second SELECT FOR UPDATE would wait for this transaction to end.
+    process.receive(result, within: 2000)
+  }
+  assert observed == Ok(Error(sessions.UnknownTurn))
+}
+
 /// The request arrives in time and waits for the row lock until the lease is
 /// over, so only a clock read under the lock refuses it.
 pub fn a_lease_that_ends_during_the_wait_for_the_lock_is_lost_test() {

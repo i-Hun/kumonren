@@ -20,6 +20,7 @@ import history/record_event/postgres as record_postgres
 import history/show_text/handler as show_text
 import history/show_text/postgres as show_postgres
 import pog
+import storage
 
 pub type HistoryStore =
   ports.HistoryStore
@@ -149,6 +150,15 @@ pub fn record_event(
     Ok(ports.AlreadyThere(sequence:)) -> Ok(AlreadyThere(sequence))
     Error(refusal) -> Error(not_recorded(refusal))
   }
+}
+
+/// A committed batch always has a first event, including a one-result edit.
+pub fn has_batch(
+  tx: pog.Connection,
+  turn_id: String,
+  key: String,
+) -> Result(Bool, storage.Failure) {
+  record_postgres.exists(tx, turn_id, record.event_key(key, 0))
 }
 
 /// Adds the events in order inside the transaction of the caller, so they are

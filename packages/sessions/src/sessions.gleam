@@ -327,7 +327,10 @@ pub fn prior_exchanges(
   conversation.read(db, turn_id)
 }
 
-/// Save a summary under the lock acquired by hold_claim.
+pub fn find_summary(tx: pog.Connection, turn_id: String, key: String) {
+  conversation.find(tx, turn_id, key)
+}
+
 pub fn save_summary(
   tx: pog.Connection,
   turn_id: String,

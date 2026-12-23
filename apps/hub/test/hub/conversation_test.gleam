@@ -1,6 +1,7 @@
 //// The public working copy is the message list of the engine's model request.
 
 import gleam/dynamic/decode
+import gleam/erlang/process
 import gleam/json
 import gleam/option.{Some}
 import gleam/string
@@ -8,7 +9,9 @@ import history
 import hub/context.{type Context, Context}
 import hub/history_wire
 import hub/support.{type Turn}
+import models
 import sessions
+import usage
 
 fn personal() -> Context {
   Context(
@@ -89,6 +92,8 @@ pub fn second_model_request_sees_the_first_question_and_answer_test() {
     ]
 }
 
+const summary_key = "summary--1-100"
+
 fn summarize(ctx: Context, turn: Turn, through: Int, text: String) {
   let event =
     json.object([
@@ -96,19 +101,102 @@ fn summarize(ctx: Context, turn: Turn, through: Int, text: String) {
       #("through", json.int(through)),
       #("text", json.string(text)),
     ])
-  support.call(ctx, turn, turn.token, "events", "summary", [
+  support.call(ctx, turn, turn.token, "events", summary_key, [
     #("events", json.preprocessed_array([event])),
   ])
 }
 
+fn pay(ctx: Context, turn: Turn) {
+  support.call(ctx, turn, turn.token, "model-calls", summary_key, [
+    #("model", json.string(support.model)),
+    #("tools_bytes", json.int(100)),
+  ])
+}
+
+fn work(ctx: Context, turn: Turn, key: String) {
+  let events =
+    history_wire.messages([
+      history.ModelReply("", "private reasoning", [
+        history.ToolCall("a", "read", "{}"),
+      ]),
+      history.ToolResult("a", "private result"),
+    ])
+  support.call(ctx, turn, turn.token, "events", key, [#("events", events)])
+}
+
+fn edit(ctx: Context, turn: Turn, key: String) {
+  support.call(ctx, turn, turn.token, "edit-result", key, [
+    #("result", json.int(4)),
+    #("action", json.string("remove")),
+  ])
+}
+
+const reused = #(409, "{\"error\":\"idempotency_key_reused\"}")
+
+pub fn a_journal_batch_or_edit_owns_its_key_before_a_summary_test() {
+  let sends = process.new_subject()
+  let provider = support.provider(sends, support.model, fn() { Nil })
+  let ctx = Context(..personal(), provider: Some(provider), input_tokens: 3000)
+  let check = fn(is_edit) {
+    let session = support.fresh("keys")
+    finish(ctx, ask(ctx, session, session), string.repeat("blue ", 460))
+    let turn = ask(ctx, session, string.repeat("why ", 180) <> session)
+    case is_edit {
+      True -> {
+        assert work(ctx, turn, "work").0 == 200
+        assert edit(ctx, turn, summary_key).0 == 200
+      }
+      False -> {
+        assert work(ctx, turn, summary_key).0 == 200
+      }
+    }
+    assert support.text_of(prepare(ctx, turn), "state") == "summarize"
+    assert summarize(ctx, turn, -1, "private result") == reused
+    assert pay(ctx, turn) == reused
+    assert support.count(sends) == 0
+  }
+  check(False)
+  check(True)
+}
+
+pub fn an_engine_cannot_publish_a_summary_of_its_choice_test() {
+  let sends = process.new_subject()
+  let provider = support.provider(sends, support.model, fn() { Nil })
+  let ctx = Context(..personal(), provider: Some(provider))
+  let id = support.fresh("unsolicited")
+  finish(ctx, ask(ctx, id, id), "public")
+  let turn = ask(ctx, id, "follow " <> id)
+  assert work(ctx, turn, "work").0 == 200
+  assert summarize(ctx, turn, -1, "private result").0 == 409
+  assert pay(ctx, turn).0 == 409
+  assert support.count(sends) == 0
+  finish(ctx, turn, "checked")
+  let next = ask(ctx, id, "again " <> id)
+  let ready = prepare(ctx, next)
+  assert string.contains(ready, "public")
+  assert !string.contains(ready, "private result")
+}
+
 pub fn a_paid_session_summary_survives_the_next_turn_test() {
-  let ctx = Context(..personal(), input_tokens: 3000)
+  let sends = process.new_subject()
+  let provider =
+    models.provider(fn(request) {
+      process.send(sends, request.input)
+      Ok(models.Answer(
+        model: support.model,
+        output: "{\"content\":\"Blue\",\"reasoning\":\"private\",\"tool_calls\":[]}",
+        input_tokens: 100,
+        output_tokens: 10,
+      ))
+    })
+  let ctx = Context(..personal(), input_tokens: 3000, provider: Some(provider))
   let session = support.fresh("summary")
   let first = ask(ctx, session, "Read " <> session)
   let answer = string.repeat("blue ", 460)
   finish(ctx, first, answer)
   let question = string.repeat("why ", 180) <> session
   let second = ask(ctx, session, question)
+  assert work(ctx, second, "work").0 == 200
   let plan = prepare(ctx, second)
   assert support.text_of(plan, "state") == "summarize"
   assert messages(plan, "source")
@@ -117,15 +205,57 @@ pub fn a_paid_session_summary_survives_the_next_turn_test() {
       history.Said(history.ModelReply(answer, "", [])),
     ]
   let assert Ok(through) = json.parse(plan, decode.at(["through"], decode.int))
+  assert through == -1
   assert summarize(ctx, second, -2, "skip the task").0 == 409
-  assert summarize(ctx, second, through, "Blue").0 == 200
-  assert summarize(ctx, second, through, "Blue").0 == 200
-  assert summarize(ctx, second, through, "changed").0 == 409
+  assert summarize(ctx, second, through, "private result").0 == 409
+  let forged = [
+    #("tools_bytes", json.int(100)),
+    ..support.model_body_with(support.model, "{\"messages\":[]}")
+  ]
+  assert support.call(
+      ctx,
+      second,
+      second.token,
+      "model-calls",
+      summary_key,
+      forged,
+    ).0
+    == 422
+  let assert #(200, paid) = pay(ctx, second)
+  assert support.text_of(paid, "summary") == "Blue"
+  let assert Ok(input) = process.receive(sends, within: 0)
+  let message = {
+    use role <- decode.field("role", decode.string)
+    use content <- decode.field("content", decode.string)
+    decode.success(#(role, content))
+  }
+  let assert Ok([
+    #("user", opening),
+    #("assistant", checked),
+    #("user", instruction),
+  ]) = json.parse(input, decode.at(["messages"], decode.list(message)))
+  assert opening == "Read " <> session
+  assert checked == answer
+  assert string.contains(instruction, "Retell")
+  assert !string.contains(input, "private")
+  assert !string.contains(input, question)
+  // The paid route saved the summary, even if the engine lost the reply.
   assert support.text_of(prepare(ctx, second), "state") == "ready"
+  assert summarize(ctx, second, through, "Blue").0 == 200
+  assert summarize(ctx, second, through, "changed") == reused
+  assert summarize(ctx, second, -2, "Blue") == reused
+  assert work(ctx, second, summary_key) == reused
+  assert edit(ctx, second, summary_key) == reused
+  assert edit(ctx, second, "progress").0 == 200
+  assert pay(ctx, second) == #(200, paid)
+  assert summarize(ctx, second, through, "Blue").0 == 200
   finish(ctx, second, "Because")
   let third = ask(ctx, session, "Again " <> session)
   let ready = prepare(ctx, third)
   assert support.text_of(ready, "state") == "ready"
+  assert support.count(sends) == 0
+  assert ctx.turn_cost(second.id) == Ok(usage.TurnCost(120, 0))
+  assert ctx.turn_cost(third.id) == Ok(usage.TurnCost(0, 0))
   assert messages(ready, "messages")
     == [
       history.Said(history.System("rules")),
@@ -134,6 +264,43 @@ pub fn a_paid_session_summary_survives_the_next_turn_test() {
       history.Said(history.ModelReply("Because", "", [])),
       history.Said(history.User("Again " <> session)),
     ]
+}
+
+pub fn a_paid_retry_after_a_later_cut_does_not_rewind_or_charge_test() {
+  let sends = process.new_subject()
+  let provider =
+    models.provider(fn(request) {
+      process.send(sends, request.request_id)
+      let text = case string.ends_with(request.request_id, summary_key) {
+        True -> "first"
+        False -> "both"
+      }
+      Ok(models.Answer(
+        model: support.model,
+        output: "{\"content\":\"" <> text <> "\",\"tool_calls\":[]}",
+        input_tokens: 100,
+        output_tokens: 10,
+      ))
+    })
+  let ctx = Context(..personal(), input_tokens: 3000, provider: Some(provider))
+  let id = support.fresh("rounds")
+  let long = string.repeat("blue ", 440)
+  finish(ctx, ask(ctx, id, "one " <> id), long)
+  finish(ctx, ask(ctx, id, "two " <> id), long)
+  let turn = ask(ctx, id, string.repeat("why ", 180) <> id)
+  let assert #(200, first) = pay(ctx, turn)
+  assert support.text_of(first, "summary") == "first"
+  let assert #(200, second) =
+    support.call(ctx, turn, turn.token, "model-calls", "summary--2-100", [
+      #("model", json.string(support.model)),
+      #("tools_bytes", json.int(100)),
+    ])
+  assert support.text_of(second, "summary") == "both"
+  assert pay(ctx, turn) == #(200, first)
+  assert summarize(ctx, turn, -1, "first").0 == 200
+  assert summarize(ctx, turn, -1, "both") == reused
+  assert string.contains(prepare(ctx, turn), "earlier work:\\nboth")
+  assert support.count(sends) == 2
 }
 
 pub fn only_checked_answers_cross_turns_test() {

@@ -22,6 +22,14 @@ pub fn complete(
   pause_ms: Int,
 ) -> Result(Completion, PortError) {
   let tools = agent_loop.tools_json(request.tools)
+  let tools_bytes = bit_array.byte_size(<<tools:utf8>>)
+  let summary_key = fn(through) {
+    let key = "summary-" <> int.to_string(through)
+    case through < 0 {
+      True -> key <> "-" <> int.to_string(tools_bytes)
+      False -> key
+    }
+  }
   let ask = fn(key, messages, show_text) {
     // Both parts are JSON already.
     let input =
@@ -34,16 +42,19 @@ pub fn complete(
   }
   use messages <- result.try(
     agent_loop.prepare_request(
-      prepare: fn() {
-        prepare(send, turn, bit_array.byte_size(<<tools:utf8>>))
-        |> known
-      },
+      prepare: fn() { prepare(send, turn, tools_bytes) |> known },
       summarize: fn(through, messages) {
-        ask("summary-" <> int.to_string(through), messages, False)
-        |> result.map(fn(reply) { reply.text })
+        let key = summary_key(through)
+        case through < 0 {
+          True ->
+            hub_client.session_summary(send, turn, key, tools_bytes, pause_ms)
+          False ->
+            ask(key, messages, False) |> result.map(fn(reply) { reply.text })
+        }
       },
       record: fn(through, text) {
-        journal.record_summary(send, turn, through, text) |> known
+        journal.record_summary(send, turn, summary_key(through), through, text)
+        |> known
       },
     ),
   )

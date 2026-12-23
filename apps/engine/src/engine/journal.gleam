@@ -30,10 +30,11 @@ pub fn record(
   write(send, turn, key, json.array(entries, entry_json))
 }
 
-/// The summary that replaces the steps up to `through` in the working copy.
+/// A local checkpoint, or an exact echo of a session summary the hub saved.
 pub fn record_summary(
   send: Send,
   turn: Turn,
+  key: String,
   through: Int,
   text: String,
 ) -> Result(Nil, PortError) {
@@ -42,7 +43,6 @@ pub fn record_summary(
       #("through", json.int(through)),
       #("text", json.string(text)),
     ])
-  let key = "summary-" <> int.to_string(through)
   write(send, turn, key, json.preprocessed_array([summary]))
 }
 

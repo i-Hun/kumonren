@@ -7,6 +7,26 @@
 import gleam/dynamic/decode
 import pog
 
+/// Allows the parent lookup (ACCESS SHARE on turn), but not a fresh
+/// SELECT FOR UPDATE on turn (ROW SHARE), even for a missing id.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn block_turn_writes(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Allows the parent lookup (ACCESS SHARE on turn), but not a fresh
+-- SELECT FOR UPDATE on turn (ROW SHARE), even for a missing id.
+lock table sessions.turn in exclusive mode;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `hold_turn` query
 /// defined in `./test/sessions/lock_holder/sql/hold_turn.sql`.
 ///

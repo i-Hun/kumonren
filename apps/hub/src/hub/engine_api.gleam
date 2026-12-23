@@ -5,6 +5,7 @@
 //// returns, so none spans the call of the provider.
 
 import gleam/bool
+import gleam/dict
 import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{type Option, None, Some}
@@ -12,6 +13,7 @@ import gleam/string
 import hub/context.{type Context} as hub
 import hub/reply
 import hub/reply_text
+import hub/session_summary
 import hub/turn_access.{
   require_claim, require_key, require_running, require_turn, still_holds,
 }
@@ -107,19 +109,38 @@ pub fn model_call(
   use grant <- require_running(request, context, turn_id)
   let decoder = {
     use model <- decode.field("model", decode.string)
-    use input <- decode.field("input", decode.string)
-    use show_text <- decode.optional_field("show_text", False, decode.bool)
-    decode.success(#(model, input, show_text))
+    case key {
+      "summary--" <> _ -> {
+        use bytes <- decode.field("tools_bytes", decode.int)
+        use fields <- decode.then(decode.dict(decode.string, decode.dynamic))
+        case bytes >= 0 && dict.size(fields) == 2 {
+          True -> decode.success(#(model, SessionSummary(bytes)))
+          False ->
+            decode.failure(#(model, SessionSummary(0)), "summary request")
+        }
+      }
+      _ -> {
+        use input <- decode.field("input", decode.string)
+        use show <- decode.optional_field("show_text", False, decode.bool)
+        decode.success(#(model, ModelInput(input, show)))
+      }
+    }
   }
   case decode.run(body, decoder) {
     Error(_) -> reply.problem("invalid_body", 422)
-    Ok(#(model, input, show_text)) -> {
+    Ok(#(model, call)) -> {
       use <- bool.lazy_guard(!identity.allows_model(grant, model), fn() {
         reply.problem("model_not_allowed", 403)
       })
-      case context.provider {
-        None -> reply.problem("provider_not_configured", 503)
-        Some(provider) -> {
+      let id = turn_id <> "/" <> key
+      case context.provider, call {
+        None, _ -> reply.problem("provider_not_configured", 503)
+        Some(provider), SessionSummary(bytes) -> {
+          use input, publish <- session_summary.run(context, grant, key, bytes)
+          use output, _ <- send(context, provider, grant, id, input, None)
+          publish(output)
+        }
+        Some(provider), ModelInput(input, show_text) -> {
           let show = case show_text && reply_text.may_show(grant) {
             True ->
               Some(fn(request_id, text) {
@@ -127,11 +148,17 @@ pub fn model_call(
               })
             False -> None
           }
-          send(context, provider, grant, turn_id <> "/" <> key, input, show)
+          use output, cost <- send(context, provider, grant, id, input, show)
+          reply.ok([#("output", json.string(output)), cost], 200)
         }
       }
     }
   }
+}
+
+type Call {
+  SessionSummary(tools_bytes: Int)
+  ModelInput(input: String, show_text: Bool)
 }
 
 fn send(
@@ -141,6 +168,7 @@ fn send(
   request_id: String,
   input: String,
   show: Option(fn(String, String) -> Result(Nil, Nil)),
+  respond: fn(String, #(String, json.Json)) -> Response,
 ) -> Response {
   let completion =
     models.complete(
@@ -189,7 +217,7 @@ fn send(
             "model request repeated after: " <> string.join(retries, ", "),
           )
       }
-      reply.ok([#("output", json.string(output)), billed(billing)], 200)
+      respond(output, billed(billing))
     }
   }
 }

@@ -160,6 +160,26 @@ pub fn a_long_copy_is_summarised_through_the_paid_route_test() {
     == "{\"events\":[{\"kind\":\"summary\",\"through\":4,\"text\":\"a summary \"}]}"
 }
 
+pub fn the_hub_builds_the_paid_session_summary_request_test() {
+  let plan = string.replace(summarize, "\"through\":4", "\"through\":-1")
+  let #(send, calls) =
+    script([
+      Ok(#(200, plan)),
+      Ok(#(200, "{\"summary\":\"short\"}")),
+      Ok(#(200, "{\"state\":\"recorded\"}")),
+      Ok(#(200, ready)),
+      answer("done"),
+    ])
+  assert ask(send) == agent_loop.TurnFinished("done")
+  let assert [_, paid, receipt, _, _] = calls()
+  assert paid.key == "summary--1-2"
+  assert string.ends_with(paid.path, "/model-calls")
+  assert paid.body == "{\"model\":\"m\",\"tools_bytes\":2}"
+  assert receipt.key == paid.key
+  assert receipt.body
+    == "{\"events\":[{\"kind\":\"summary\",\"through\":-1,\"text\":\"short\"}]}"
+}
+
 /// A person reads the answer, never a summary that the model makes for itself.
 pub fn only_the_text_of_an_answer_is_shown_test() {
   let #(send, calls) =

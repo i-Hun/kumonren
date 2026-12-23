@@ -37,6 +37,20 @@ pub fn read(
   )
 }
 
+pub fn find(
+  tx: pog.Connection,
+  turn_id: String,
+  key: String,
+) -> Result(Option(#(Int, String)), storage.Failure) {
+  use found <- result.map(
+    sql.find_summary(tx, turn_id, key) |> result.map_error(storage.failure),
+  )
+  case found.rows {
+    [row, ..] -> Some(#(row.through_sequence, row.body))
+    [] -> None
+  }
+}
+
 pub type Outcome {
   Saved
   UnsafeCut
@@ -52,13 +66,11 @@ pub fn save(
   through: Int,
   text: String,
 ) -> Result(Outcome, storage.Failure) {
-  use found <- result.try(
-    sql.find_summary(tx, turn_id, key) |> result.map_error(storage.failure),
-  )
-  case found.rows {
-    [row, ..] if row.through_sequence == through && row.body == text -> Ok(Saved)
-    [_, ..] -> Ok(KeyReused)
-    [] -> {
+  use found <- result.try(find(tx, turn_id, key))
+  case found {
+    Some(#(cut, body)) if cut == through && body == text -> Ok(Saved)
+    Some(_) -> Ok(KeyReused)
+    None -> {
       use #(covered, _) <- result.try(latest(tx, turn_id))
       case through <= covered {
         True -> Ok(UnsafeCut)

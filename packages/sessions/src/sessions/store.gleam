@@ -4,6 +4,7 @@
 
 import audit
 import gleam/bit_array
+import gleam/bool
 import gleam/crypto
 import gleam/dict
 import gleam/option.{type Option, None, Some}
@@ -64,7 +65,9 @@ pub fn locked_turn(
   tx: pog.Connection,
   turn_id: String,
 ) -> Result(Option(decisions.TurnContent), StoreError) {
-  use _ <- result.try(query(sql.lock_parent(tx, turn_id)))
+  use parent <- result.try(query(sql.lock_parent(tx, turn_id)))
+  // A fresh snapshot could see a newly opened turn whose parent we never locked.
+  use <- bool.guard(parent.rows == [], Ok(None))
   use locked <- result.try(query(sql.lock_turn(tx, turn_id)))
   case locked.rows {
     [row] -> read_turn(tx, row.turn_id) |> result.map(Some)
