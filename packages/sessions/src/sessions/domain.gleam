@@ -260,6 +260,11 @@ pub fn read_session_id(request: Read) -> String {
   request.session_id
 }
 
+pub fn read_turn(turn_id turn_id: String) -> Result(String, Invalid) {
+  use <- bool.guard(!is_id(turn_id), Error(InvalidTurnId))
+  Ok(turn_id)
+}
+
 pub type Opened {
   /// The turn is new.
   Opened(turn_id: String)

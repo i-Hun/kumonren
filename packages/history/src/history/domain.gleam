@@ -80,15 +80,35 @@ pub type Invalid {
   NullCharacter
 }
 
-/// An event that passed every rule about itself. Only `entry` can build one.
+/// The first event carries the replay input. Every event identifies its place
+/// in the same request, even when it has no input of its own.
+pub type Member {
+  Member(key: String, position: Int, size: Int, replay: Option(String))
+}
+
+/// An event that passed every rule about itself.
 pub opaque type Entry {
-  Entry(turn_id: String, request_key: String, event: Event)
+  Entry(
+    turn_id: String,
+    request_key: String,
+    event: Event,
+    member: Option(Member),
+  )
 }
 
 pub fn entry(
   turn_id turn_id: String,
   request_key request_key: String,
   event event: Event,
+) -> Result(Entry, Invalid) {
+  marked_entry(turn_id:, request_key:, event:, member: None)
+}
+
+pub fn marked_entry(
+  turn_id turn_id: String,
+  request_key request_key: String,
+  event event: Event,
+  member member: Option(Member),
 ) -> Result(Entry, Invalid) {
   use _ <- result.try(check_turn_id(turn_id))
   use <- bool.guard(!is_id(request_key), Error(InvalidRequestKey))
@@ -97,7 +117,11 @@ pub fn entry(
     Error(EventTooLarge(event_byte_limit)),
   )
   use _ <- result.map(check_event(event))
-  Entry(turn_id:, request_key:, event:)
+  Entry(turn_id:, request_key:, event:, member:)
+}
+
+pub fn member(entry: Entry) -> Option(Member) {
+  entry.member
 }
 
 pub fn turn_id(entry: Entry) -> String {

@@ -1,0 +1,9 @@
+[{"kind":"system","text":"rules"},{"kind":"user","text":"task"}]
+{"request":1,"messages":[{"role":"system","content":"rules"},{"role":"user","content":"task"}]}
+[{"kind":"assistant","text":"","reasoning":"look","tool_calls":[{"id":"a","name":"read","arguments":"{}"},{"id":"a_dup1","name":"read","arguments":"{\"x\":2}"}]}]
+[{"kind":"started","call_id":"a"},{"kind":"started","call_id":"a_dup1"}]
+{"dispatch":[{"id":"a","name":"read","arguments":"{}"},{"id":"a_dup1","name":"read","arguments":"{\"x\":2}"}]}
+[{"kind":"tool_result","call_id":"a","content":"one"},{"kind":"tool_result","call_id":"a_dup1","content":"two"}]
+{"request":2,"messages":[{"role":"system","content":"rules"},{"role":"user","content":"task"},{"role":"assistant","content":"","reasoning_content":"look","tool_calls":[{"id":"a","type":"function","function":{"name":"read","arguments":"{}"}},{"id":"a_dup1","type":"function","function":{"name":"read","arguments":"{\"x\":2}"}}]},{"role":"tool","tool_call_id":"a","content":"one"},{"role":"tool","tool_call_id":"a_dup1","content":"two"}]}
+[{"kind":"assistant","text":"done","reasoning":"","tool_calls":[]}]
+{"end":"done"}

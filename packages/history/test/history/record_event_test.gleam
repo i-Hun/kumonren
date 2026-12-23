@@ -1,6 +1,7 @@
 //// Behaviour of the slice with a fake store. No database needed.
 
 import gleam/list
+import gleam/option.{None}
 import gleam/string
 import history/codec
 import history/domain.{Compacted, ModelReply, Said, Summarized, ToolCall, User}
@@ -50,29 +51,23 @@ pub fn every_event_of_a_list_has_a_key_of_its_own_test() {
     assert list.map(entries, domain.request_key) == ["key-1", "key-2"]
     Ok([ports.Added(1), ports.Added(2)])
   }
-  assert handler.handle_all(append, "turn", "key", [
-      Said(User("one")),
-      Said(User("two")),
-    ])
+  let events = [Said(User("one")), Said(User("two"))]
+  assert handler.handle_all(append, "turn", "key", events, None)
     == Ok([ports.Added(1), ports.Added(2)])
 }
 
 pub fn one_invalid_event_refuses_the_list_test() {
   let append = fn(_) { panic as "the store must not be written" }
-  assert handler.handle_all(append, "turn", "key", [
-      Said(User("one")),
-      Compacted(Summarized(1, "")),
-    ])
+  let events = [Said(User("one")), Compacted(Summarized(1, ""))]
+  assert handler.handle_all(append, "turn", "key", events, None)
     == Error(handler.Rejected(domain.EmptySummary))
 }
 
 /// A repeat brings the same list. One that is known in part is another list.
 pub fn a_list_known_in_part_is_refused_test() {
   let append = fn(_) { Ok([ports.AlreadyThere(1), ports.Added(9)]) }
-  assert handler.handle_all(append, "turn", "key", [
-      Said(User("one")),
-      Said(User("two")),
-    ])
+  let events = [Said(User("one")), Said(User("two"))]
+  assert handler.handle_all(append, "turn", "key", events, None)
     == Error(handler.Refused(domain.RequestKeyReused))
 }
 
@@ -80,13 +75,15 @@ pub fn a_stored_reply_keeps_its_reasoning_test() {
   let reply = fn(reasoning) {
     Said(ModelReply("said", reasoning, [ToolCall("a", "read", "{}")]))
   }
-  let #(kind, body) = codec.encode(reply("I \"must\" read"))
+  let #(kind, body) = codec.encode(reply("I \"must\" read"), None)
   assert codec.decode(kind, body) == Ok(reply("I \"must\" read"))
 }
 
 pub fn a_reply_stored_without_reasoning_is_still_read_test() {
-  assert codec.decode("model_reply", "{\"text\":\"said\",\"tool_calls\":[]}")
+  let body = "{\"text\":\"said\",\"tool_calls\":[]}"
+  assert codec.decode("model_reply", body)
     == Ok(Said(ModelReply("said", "", [])))
+  assert codec.stored("model_reply", body, True) == Error(Nil)
 }
 
 pub fn the_reasoning_counts_in_the_size_of_an_event_test() {
