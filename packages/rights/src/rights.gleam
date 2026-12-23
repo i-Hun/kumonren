@@ -15,6 +15,10 @@
 //// administrator: they create teams and may change the roles in every team, but
 //// that gives them no look into a team.
 ////
+//// A conversation belongs to the person who started it, and a role in a team
+//// opens none. People name their conversations, so a name that somebody else
+//// uses is as free as any other, and nobody learns that it is taken.
+////
 //// Nothing is cached: every call reads the database, so a role that was taken
 //// away is gone for the next call. A step that already began is not undone.
 ////
@@ -31,9 +35,12 @@ import rights/change_role/handler as change_role_handler
 import rights/check_right/handler as check_right_handler
 import rights/create_team/handler as create_team_handler
 import rights/domain
+import rights/find_owner/handler as find_owner_handler
+import rights/find_session/handler as find_session_handler
 import rights/first_administrator/handler as first_administrator_handler
 import rights/list_roles/handler as list_roles_handler
 import rights/list_scopes/handler as list_scopes_handler
+import rights/open_session/handler as open_session_handler
 import rights/ports
 
 pub type Role {
@@ -195,6 +202,42 @@ pub fn first_administrator(
   first_administrator_handler.handle(store, person)
   |> result.map(outcome)
   |> result.map_error(refusal)
+}
+
+/// The session in which the person goes on under this name. When they have none,
+/// it is started with the id `new_id`. `NotFound`: that id is somebody else's.
+pub fn open_session(
+  store: Store,
+  person person: String,
+  name name: String,
+  new_id new_id: String,
+) -> Result(String, Refusal) {
+  open_session_handler.handle(
+    store,
+    open_session_handler.Command(person:, name:, new_id:),
+  )
+  |> result.map_error(refusal)
+}
+
+/// The session that the person has under this name.
+pub fn find_session(
+  store: Store,
+  person person: String,
+  name name: String,
+) -> Result(String, Refusal) {
+  find_session_handler.handle(
+    store,
+    find_session_handler.Command(person:, name:),
+  )
+  |> result.map_error(refusal)
+}
+
+/// Whose conversation it is, by the id of the session and not by its name.
+pub fn session_owner(
+  store: Store,
+  session_id session_id: String,
+) -> Result(String, Refusal) {
+  find_owner_handler.handle(store, session_id) |> result.map_error(refusal)
 }
 
 fn to_action(action: Action) -> domain.Action {

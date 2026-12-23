@@ -68,6 +68,18 @@ pub fn lock(
   list.any(locked.rows, fn(row) { row.scope == name })
 }
 
+pub fn find_session(
+  db: pog.Connection,
+  person: String,
+  name: String,
+) -> Result(String, ports.StoreError) {
+  use found <- result.try(query(sql.find_session(db, person, name)))
+  case found.rows {
+    [row, ..] -> Ok(row.session_id)
+    [] -> Error(ports.Refused(domain.NotFound))
+  }
+}
+
 pub fn administrators(
   tx: pog.Connection,
 ) -> Result(List(String), ports.StoreError) {
