@@ -16,14 +16,7 @@ import usage
 fn personal() -> Context {
   let ctx = support.hub(support.database(), option.None)
   support.drain(ctx)
-  Context(
-    ..ctx,
-    sandbox: Some(context.Sandbox(
-      "http://launcher",
-      support.fresh("sandbox"),
-      "test",
-    )),
-  )
+  support.in_sandbox(ctx, support.fresh("sandbox"))
 }
 
 fn ask(ctx: Context, session: String, question: String) -> Turn {
@@ -52,7 +45,8 @@ fn ask(ctx: Context, session: String, question: String) -> Turn {
 }
 
 fn correct(ctx: Context, session: String, turn: Turn, text: String) {
-  assert ctx.accept_message(session, "edit", text) == Ok(sessions.Accepted(2))
+  assert ctx.accept_message(session, "edit", text, "local")
+    == Ok(sessions.Accepted(2))
   let event =
     json.object([
       #("kind", json.string("user")),

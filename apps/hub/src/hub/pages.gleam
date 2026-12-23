@@ -72,22 +72,6 @@ pub fn company_login() -> Response {
   )
 }
 
-/// For a person who cannot start a conversation: see `access.may_start`.
-pub fn nothing_yet(visit: Visit) -> Response {
-  page(
-    "Kumoren",
-    [
-      h.p([], [
-        h.text(
-          "You cannot ask here yet: this installation has one sandbox, and it belongs to its local user.",
-        ),
-      ]),
-      sign_out(visit),
-    ],
-    200,
-  )
-}
-
 fn sign_out(visit: Visit) -> Element(Nil) {
   h.form([a.method("post"), a.action("/logout")], [
     hidden("csrf", visit.form_key),

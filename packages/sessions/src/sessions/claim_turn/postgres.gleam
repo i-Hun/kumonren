@@ -24,21 +24,32 @@ fn claim(
   db: pog.Connection,
   request: domain.Claim,
 ) -> Result(domain.Claimed, StoreError) {
-  let #(key, lease_seconds, sandbox) = domain.claim_parts(request)
-  let name = option.unwrap(sandbox, "")
+  let #(key, lease_seconds, per_session) = domain.claim_parts(request)
   storage.transaction(db, on_failure: store.store_error, run: fn(tx) {
     use acquired <- result.try(
       store.one(sql.try_lock_claim_key(tx, key), fn(row) { row.acquired }),
     )
     use <- bool.guard(!acquired, Error(StoreRefused(domain.Retry)))
-    use claimed <- result.try(claimed_turn(tx, key, name))
-    use waiting <- result.try(case claimed {
-      Some(_) -> Ok(None)
-      None -> waiting_turn(tx, name)
+    use claimed <- result.try(claimed_turn(tx, key, per_session))
+    use found <- result.try(case claimed {
+      Some(_) -> Ok(claimed)
+      None -> waiting_turn(tx, per_session)
     })
+    let #(waiting, name) = case claimed, found {
+      Some(#(_, name)), _ -> #(None, name)
+      None, Some(#(turn, name)) -> #(Some(turn), name)
+      None, None -> #(None, "")
+    }
+    let claimed = option.map(claimed, fn(found) { found.0 })
     case decisions.decide_claim(claimed, waiting) {
       decisions.ClaimReplay(turn_id:, session_id:, question:, claim_number:) ->
-        Ok(domain.Claimed(turn_id:, session_id:, question:, claim_number:))
+        Ok(domain.Claimed(
+          turn_id:,
+          session_id:,
+          question:,
+          claim_number:,
+          sandbox_name: name,
+        ))
       decisions.ClaimNothing -> Ok(domain.NothingToClaim)
       decisions.ClaimRefuse(refusal) -> Error(StoreRefused(refusal))
       decisions.ClaimWrite(turn_id:, session_id:, question:, claim_number:) -> {
@@ -60,7 +71,13 @@ fn claim(
             #("claim_number", audit.Number(claim_number)),
           ]),
         )
-        domain.Claimed(turn_id:, session_id:, question:, claim_number:)
+        domain.Claimed(
+          turn_id:,
+          session_id:,
+          question:,
+          claim_number:,
+          sandbox_name: name,
+        )
       }
     }
   })
@@ -83,40 +100,49 @@ fn check_sandbox(tx: pog.Connection, name: String, turn_id: String) {
   }
 }
 
+/// The turn of this key and the name of its sandbox.
 fn claimed_turn(
   tx: pog.Connection,
   key: String,
-  name: String,
-) -> Result(Option(decisions.TurnContent), StoreError) {
+  per_session: Bool,
+) -> Result(Option(#(decisions.TurnContent, String)), StoreError) {
   use found <- result.try(store.query(sql.find_claimed_turn(tx, key)))
   case found.rows {
-    [row] if row.sandbox_name != Some(name) ->
-      Error(StoreRefused(domain.ClaimFinished))
-    [row] -> {
-      use locked <- result.try(store.locked_turn(tx, row.turn_id))
+    [sql.FindClaimedTurnRow(turn_id:, sandbox_name: Some(name))] -> {
+      // The installation may have got or lost its sandboxes since.
+      use <- bool.guard(
+        { name != "" } != per_session,
+        Error(StoreRefused(domain.ClaimFinished)),
+      )
+      use locked <- result.try(store.locked_turn(tx, turn_id))
       case locked {
-        Some(decisions.TurnContent(claim: Some(claim), ..))
+        Some(decisions.TurnContent(claim: Some(claim), ..) as turn)
           if claim.key == key
-        -> Ok(locked)
+        -> Ok(Some(#(turn, name)))
         _ -> Error(StoreRefused(domain.ClaimFinished))
       }
     }
+    [_] -> Error(StoreRefused(domain.ClaimFinished))
     _ -> Ok(None)
   }
 }
 
+/// The oldest turn that may start now and the name of its sandbox.
 fn waiting_turn(
   tx: pog.Connection,
-  name: String,
-) -> Result(Option(decisions.TurnContent), StoreError) {
-  use found <- result.try(store.query(sql.take_waiting_turn(tx, name)))
+  per_session: Bool,
+) -> Result(Option(#(decisions.TurnContent, String)), StoreError) {
+  use found <- result.try(store.query(sql.take_waiting_turn(tx, per_session)))
   case found.rows {
     [row] -> {
+      let name = row.sandbox_name
       use locked <- result.try(
         store.query(sql.lock_waiting_turn(tx, row.turn_id, name)),
       )
       case locked.rows {
-        [turn] -> store.read_turn(tx, turn.turn_id) |> result.map(Some)
+        [turn] ->
+          store.read_turn(tx, turn.turn_id)
+          |> result.map(fn(turn) { Some(#(turn, name)) })
         _ -> Ok(None)
       }
     }

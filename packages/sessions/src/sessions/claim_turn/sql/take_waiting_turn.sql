@@ -1,26 +1,35 @@
 -- Lock the parent of the oldest candidate; recheck eligibility in a fresh
--- statement before giving the turn to an engine.
-select t.turn_id
+-- statement before giving the turn to an engine. A turn keeps the sandbox of
+-- its first claim, before that it is the one of its session. Without sandboxes
+-- ($1 is false) every turn has the empty name.
+select
+  t.turn_id,
+  case when $1::bool
+    then coalesce(t.sandbox_name, s.sandbox_name)
+    else ''
+  end as sandbox_name
 from sessions.session s
 join sessions.turn t on t.session_id = s.session_id
 where t.state = 'running'
   and t.stop_requested_at is null
   and (t.claim_key is null or t.lease_expires_at <= clock_timestamp())
-  and (t.sandbox_name is null or t.sandbox_name = $1)
+  and (t.sandbox_name is null or (t.sandbox_name <> '') = $1::bool)
   -- Skip blocked candidates before taking locks or writing a provisional lease.
-  and ($1 = '' or not exists (
+  and (not $1::bool or not exists (
     select 1 from sessions.sandbox_operation pending
-    where pending.sandbox_name = $1 and pending.finished_at is null
+    where pending.sandbox_name = coalesce(t.sandbox_name, s.sandbox_name)
+      and pending.finished_at is null
       and pending.turn_id <> t.turn_id
   ))
   -- Only this turn may resume in a busy sandbox. Reports use no sandbox.
   -- A pre-upgrade engine could only have held the local sandbox. Don't
   -- start another local turn behind it, even if its parent is locked.
-  and ($1 = '' or not exists (
+  and (not $1::bool or not exists (
     select 1 from sessions.turn busy
     where busy.state = 'running' and busy.turn_id <> t.turn_id
-      and (busy.sandbox_name = $1
-        or ($1 = 'local' and busy.sandbox_name is null and busy.claim_key is not null
+      and (busy.sandbox_name = coalesce(t.sandbox_name, s.sandbox_name)
+        or (coalesce(t.sandbox_name, s.sandbox_name) = 'local'
+          and busy.sandbox_name is null and busy.claim_key is not null
           and (t.claim_key is null or busy.lease_expires_at > clock_timestamp())))
   ))
 order by t.created_at, t.turn_id

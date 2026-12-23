@@ -25,7 +25,10 @@ pub fn append(
   let session_id = domain.session_id(message)
   let request_key = domain.request_key(message)
   use last_sequence <- result.try(
-    store.one(sql.lock_session(tx, session_id), fn(row) { row.last_sequence }),
+    store.one(
+      sql.lock_session(tx, session_id, domain.sandbox_name(message)),
+      fn(row) { row.last_sequence },
+    ),
   )
   use found <- result.try(
     store.query(sql.find_message(tx, session_id, request_key)),

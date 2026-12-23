@@ -8,7 +8,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import history
 import hub/answer
-import hub/context.{Context, Sandbox}
+import hub/context.{Context}
 import hub/history_wire
 import hub/replay
 import hub/replay/run
@@ -87,11 +87,8 @@ fn round_trip(refuse_first: Bool) {
   let base = support.hub(db, Some(provider))
   support.drain(base)
   let ctx =
-    Context(
-      ..base,
-      input_tokens: 3000,
-      sandbox: Some(Sandbox("http://unused.invalid", "local", "unused")),
-    )
+    Context(..base, input_tokens: 3000)
+    |> support.in_sandbox(support.fresh("sandbox"))
   let session = support.fresh("replay")
   case example {
     examples.ToolError -> seed_dialogue(ctx, session)

@@ -48,7 +48,7 @@ pub fn handle(request: Request, context: Context) -> Response {
       use person <- sign_in.require_token(request, context)
       use <- wisp.require_method(request, http.Post)
       use session_id <- access.open_conversation(context, person, name)
-      session_api.accept_message(request, context, session_id)
+      session_api.accept_message(request, context, session_id, person.id)
     }
     ["api", "v1", "sessions", name] -> {
       use person <- sign_in.require_token(request, context)

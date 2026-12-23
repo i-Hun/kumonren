@@ -5,7 +5,7 @@ import audit
 import gleam/dict
 import gleam/erlang/process
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{Some}
 import gleam/result
 import pog
 import sessions
@@ -37,7 +37,7 @@ fn claim(
   key: String,
   lease_seconds: Int,
 ) -> Result(#(String, Int), Nil) {
-  case sessions.claim_turn(turns, key, lease_seconds, None) {
+  case sessions.claim_turn(turns, key, lease_seconds, False) {
     Ok(sessions.Claimed(turn_id:, claim_number:, ..)) ->
       Ok(#(turn_id, claim_number))
     Ok(sessions.NothingToClaim) -> Error(Nil)
@@ -207,7 +207,7 @@ pub fn a_retry_before_commit_recovers_the_original_lease_test() {
   let session = support.fresh("session")
   let turn = waiting_turn(turns, messages, session)
   let key = support.fresh("worker")
-  let request = fn() { sessions.claim_turn(turns, key, minute, None) }
+  let request = fn() { sessions.claim_turn(turns, key, minute, False) }
   let first = process.new_subject()
   let during = {
     use tx <- storage.transaction(db, fn(_) { Nil })
@@ -217,11 +217,11 @@ pub fn a_retry_before_commit_recovers_the_original_lease_test() {
     process.spawn(fn() { process.send(first, request()) })
     await_blocked_claim(tx, 200)
     let retry = request()
-    assert sessions.claim_turn(turns, support.fresh("other"), minute, None)
+    assert sessions.claim_turn(turns, support.fresh("other"), minute, False)
       == Ok(sessions.NothingToClaim)
     Ok(retry)
   }
-  let lease = Ok(sessions.Claimed(turn, session, "the question", 1))
+  let lease = Ok(sessions.Claimed(turn, session, "the question", 1, ""))
   assert process.receive(first, within: 2000) == Ok(lease)
   assert during == Ok(Error(sessions.TryAgain))
   assert request() == lease
@@ -240,7 +240,7 @@ pub fn a_live_turn_is_not_given_away_test() {
   assert support.kinds(support.events(db, turn_id))
     == ["turn.opened", "turn.claimed"]
   wait_for_the_end_of_a_short_lease()
-  assert sessions.claim_turn(turns, key, minute, None)
+  assert sessions.claim_turn(turns, key, minute, False)
     == Error(sessions.ClaimFinished)
   assert claim(turns, support.fresh("new"), minute) == Ok(#(turn_id, 2))
   assert complete(turns, turn_id, 1) == Error(sessions.ClaimLost)
@@ -257,7 +257,7 @@ pub fn an_old_key_cannot_take_another_turn_after_takeover_test() {
   wait_for_the_end_of_a_short_lease()
   assert claim(turns, support.fresh("new"), minute) == Ok(#(turn_id, 2))
   let other = waiting_turn(turns, messages, support.fresh("session"))
-  assert sessions.claim_turn(turns, old, minute, None)
+  assert sessions.claim_turn(turns, old, minute, False)
     == Error(sessions.ClaimFinished)
   assert claim(turns, support.fresh("fresh"), minute) == Ok(#(other, 1))
 }

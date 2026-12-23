@@ -108,6 +108,8 @@ The model is [JupyterHub](REFERENCES.md): one hub and a replaceable spawner.
 | `/sandbox` of a personal agent | PersistentVolumeClaim | Docker volume |
 | Sign-in | Company OIDC | One local user |
 
+Each person has a sandbox and a disk of their own. A session keeps the one of the person who sent its first message, and each sandbox runs one turn at a time. A turn whose stored sandbox is not the one of its owner gets no key and fails with `no_own_sandbox`.
+
 A sandbox that nobody has used for `SANDBOX_IDLE_SECONDS`, half an hour by default, stops; the disk stays, and the next command starts it again. Team agents get a one-time sandbox without shared files or secrets. The decision and its price are in [ADR-0041](adr/0041-launcher-and-volumes.md).
 
 ## Data

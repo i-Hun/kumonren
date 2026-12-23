@@ -46,6 +46,7 @@ pub type Claim {
     session_id: String,
     question: String,
     claim_number: Int,
+    sandbox_name: String,
   )
   NothingToClaim
 }
@@ -98,6 +99,7 @@ pub type Refusal {
   InvalidTurnId
   InvalidClaimKey
   InvalidCode
+  InvalidSandboxName
   InvalidClaimNumber
   InvalidLease
   InvalidSequence
@@ -133,12 +135,12 @@ pub const finish_sandbox_operation = operations.finish
 
 pub fn accept_message(
   store: MessageStore,
-  session_id session_id: String,
-  request_key request_key: String,
+  session_id id: String,
+  request_key key: String,
   text text: String,
+  sandbox_name name: String,
 ) -> Result(Receipt, Refusal) {
-  let command = handler.Command(session_id, request_key, text)
-  case handler.handle(store, command) {
+  case handler.handle(store, handler.Command(id, key, text, name)) {
     Ok(domain.Accepted(sequence:)) -> Ok(Accepted(sequence))
     Ok(domain.Replayed(sequence:)) -> Ok(Replayed(sequence))
     Error(handler.Rejected(invalid)) -> Error(rejected(invalid))
@@ -167,17 +169,15 @@ pub fn open_turn(
   }
 }
 
-/// Only a live key in the same sandbox replays its claim.
+/// A live key replays its claim, unless sandboxes were switched on or off.
 pub fn claim_turn(
   store: TurnStore,
   claim_key key: String,
   lease_seconds seconds: Int,
-  sandbox sandbox: Option(String),
+  sandboxed on: Bool,
 ) -> Result(Claim, Refusal) {
-  let command = claim_handler.Command(key, seconds, sandbox)
-  case claim_handler.handle(store, command) {
-    Ok(domain.Claimed(turn_id:, session_id:, question:, claim_number:)) ->
-      Ok(Claimed(turn_id:, session_id:, question:, claim_number:))
+  case claim_handler.handle(store, claim_handler.Command(key, seconds, on)) {
+    Ok(domain.Claimed(t, s, q, n, name)) -> Ok(Claimed(t, s, q, n, name))
     Ok(domain.NothingToClaim) -> Ok(NothingToClaim)
     Error(claim_handler.Rejected(invalid)) -> Error(rejected(invalid))
     Error(claim_handler.ClaimFinished) -> Error(ClaimFinished)
@@ -385,6 +385,7 @@ fn rejected(invalid: domain.Invalid) -> Refusal {
     domain.InvalidTurnId -> InvalidTurnId
     domain.InvalidClaimKey -> InvalidClaimKey
     domain.InvalidCode -> InvalidCode
+    domain.InvalidSandboxName -> InvalidSandboxName
     domain.InvalidClaimNumber -> InvalidClaimNumber
     domain.InvalidLease -> InvalidLease
     domain.InvalidSequence -> InvalidSequence

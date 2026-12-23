@@ -1,7 +1,6 @@
 //// The engine confirms a stop on a real PostgreSQL.
 
 import gleam/list
-import gleam/option.{None}
 import sessions
 import sessions/support
 
@@ -21,7 +20,7 @@ pub fn confirm_refusals_test() {
       turns,
       claim_key: support.fresh("worker"),
       lease_seconds: 60,
-      sandbox: None,
+      sandboxed: False,
     )
   // An engine cannot end the turn as stopped on its own.
   assert confirm(turn_id, 1) == Error(sessions.StopNotRequested)

@@ -3,7 +3,7 @@
 import audit
 import gleam/dict
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{Some}
 import gleam/string
 import sessions
 import sessions/support
@@ -140,7 +140,7 @@ pub fn complete_refusals_test() {
       turns,
       claim_key: support.fresh("worker"),
       lease_seconds: 60,
-      sandbox: None,
+      sandboxed: False,
     )
   assert failed_id == turn_id
   assert sessions.fail_turn(
@@ -312,7 +312,7 @@ pub fn fresh_agent_second_trial_test() {
       turns,
       claim_key: support.fresh("worker"),
       lease_seconds: 60,
-      sandbox: None,
+      sandboxed: False,
     )
   assert claimed == first_turn
   assert sessions.complete_turn(
@@ -330,7 +330,7 @@ pub fn fresh_agent_second_trial_test() {
       turns,
       claim_key: support.fresh("worker"),
       lease_seconds: 60,
-      sandbox: None,
+      sandboxed: False,
     )
   assert claimed == second_turn
   assert asked == "second question"

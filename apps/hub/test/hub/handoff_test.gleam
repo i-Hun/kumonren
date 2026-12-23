@@ -4,7 +4,8 @@ import gleam/erlang/process
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
-import hub/context.{type Context, Context, Sandbox}
+import gleam/string
+import hub/context.{type Context, Context}
 import hub/live
 import hub/stop_closer
 import hub/support.{type Turn, call}
@@ -16,10 +17,6 @@ const lost = #(409, "{\"error\":\"claim_lost\"}")
 const retired = #(409, "{\"error\":\"turn_finished\"}")
 
 const released = #(200, "{\"state\":\"released\"}")
-
-fn personal(ctx: Context, name: String) -> Context {
-  Context(..ctx, sandbox: Some(Sandbox("http://launcher", name, "test")))
-}
 
 fn release(ctx: Context, turn: Turn) {
   call(ctx, turn, turn.token, "release", "release", [])
@@ -46,7 +43,8 @@ pub fn only_the_live_signed_owner_can_hand_off_the_turn_test() {
       #("claim_number", json.int(2)),
     ]).0
     == 422
-  assert ctx.accept_message(id, "edit", "prefer B") == Ok(sessions.Accepted(2))
+  assert ctx.accept_message(id, "edit", "prefer B", "local")
+    == Ok(sessions.Accepted(2))
   assert support.claim(ctx, support.fresh("early")) == #(204, "")
 
   let url = live.serve(ctx) <> "/internal/v1/turns/" <> turn.id <> "/release"
@@ -101,11 +99,11 @@ pub fn personal_claims_serialize_across_hubs_until_stop_is_confirmed_test() {
   let ctx = support.hub(db, None)
   support.drain(ctx)
   let sandbox = support.fresh("sandbox")
-  let a = personal(ctx, sandbox)
+  let a = support.in_sandbox(ctx, sandbox)
   use replica <- support.with_database
-  let b = personal(support.hub(replica, None), sandbox)
+  let b = support.in_sandbox(support.hub(replica, None), sandbox)
   let reports = Context(..a, reports: ["a", "b"])
-  let other = personal(ctx, support.fresh("other"))
+  let other = support.in_sandbox(ctx, support.fresh("other"))
   list.each(["one", "two", "three", "four"], fn(question) {
     let assert #(202, _) = support.message(a, support.fresh("s"), question)
   })
@@ -137,12 +135,13 @@ pub fn personal_claims_serialize_across_hubs_until_stop_is_confirmed_test() {
     identity.verify_turn_token(a.turn_key, a.clock, turn.token, turn.id)
   let assert #(200, replay) = support.claim(b, key)
   assert support.text_of(replay, "turn_id") == turn.id
-  assert support.claim(other, key) == retired
   assert support.claim(reports, key) == retired
   assert sessions.stop_turn(a.turns, grant.session_id, turn.id)
     == Ok(sessions.StopAsked)
   assert release(b, turn) == #(409, "{\"error\":\"turn_stopped\"}")
   assert support.claim(b, support.fresh("wait")) == #(204, "")
+  // Another sandbox is free.
+  let assert #(202, _) = support.message(other, support.fresh("s"), "elsewhere")
   assert take(other).id != turn.id
   assert take(reports).id != turn.id
   let assert #(200, _) = call(a, turn, turn.token, "stopped", "stopped", [])
@@ -153,7 +152,7 @@ pub fn a_silent_engine_cannot_release_or_replay_after_expiry_test() {
   use db <- support.with_database
   let ctx = support.hub(db, None)
   support.drain(ctx)
-  let a = personal(ctx, support.fresh("sandbox"))
+  let a = support.in_sandbox(ctx, support.fresh("sandbox"))
   let turn =
     support.claimed(Context(..a, claim_seconds: 1), support.fresh("session"))
   process.sleep(1100)
@@ -170,7 +169,7 @@ pub fn a_short_lease_keeps_the_sandbox_during_stop_but_not_the_right_to_interrup
   use db <- support.with_database
   let ctx = support.hub(db, None)
   support.drain(ctx)
-  let a = personal(ctx, support.fresh("sandbox"))
+  let a = support.in_sandbox(ctx, support.fresh("sandbox"))
   let id = support.fresh("session")
   let turn = support.claimed(Context(..a, claim_seconds: 1), id)
   let assert #(202, _) = support.message(a, support.fresh("session"), "waiting")
@@ -190,7 +189,7 @@ pub fn a_stale_release_after_stop_cannot_interrupt_the_next_personal_session_tes
   use db <- support.with_database
   let ctx = support.hub(db, None)
   support.drain(ctx)
-  let a = personal(ctx, support.fresh("sandbox"))
+  let a = support.in_sandbox(ctx, support.fresh("sandbox"))
   let id = support.fresh("session")
   let turn = support.claimed(a, id)
   assert release(a, turn) == released
@@ -205,13 +204,13 @@ pub fn a_handoff_does_not_change_the_sandbox_of_the_turn_test() {
   use db <- support.with_database
   let ctx = support.hub(db, None)
   support.drain(ctx)
-  let a = personal(ctx, support.fresh("sandbox"))
+  let name = support.fresh("sandbox")
+  let a = support.in_sandbox(ctx, name)
   let turn = support.claimed(a, support.fresh("session"))
   assert release(a, turn) == released
-  let other = personal(ctx, support.fresh("other"))
-  assert support.claim(other, support.fresh("other")) == #(204, "")
   assert support.claim(ctx, support.fresh("report")) == #(204, "")
-  let next = take(a)
-  assert next.id == turn.id
+  let assert #(200, body) = support.claim(a, support.fresh("next"))
+  assert support.text_of(body, "turn_id") == turn.id
+  assert string.contains(body, "\"name\":\"" <> name <> "\"")
   assert release(a, turn) == lost
 }

@@ -1,6 +1,5 @@
 //// Behaviour of the claim slice with a fake store. No database needed.
 
-import gleam/option.{Some}
 import sessions/claim_turn/handler
 import sessions/domain
 import sessions/fake
@@ -17,11 +16,7 @@ fn unreachable() -> ports.TurnStore {
 }
 
 const command =
-  handler.Command(
-    claim_key: "worker-1",
-    lease_seconds: 60,
-    sandbox: Some("local"),
-  )
+  handler.Command(claim_key: "worker-1", lease_seconds: 60, per_session: True)
 
 fn refused(command) -> domain.Invalid {
   let assert Error(handler.Rejected(invalid)) =
@@ -31,12 +26,13 @@ fn refused(command) -> domain.Invalid {
 
 pub fn the_waiting_turn_is_claimed_with_its_question_test() {
   let seen = fn(request) {
-    let assert #("worker-1", 60, Some("local")) = domain.claim_parts(request)
+    let assert #("worker-1", 60, True) = domain.claim_parts(request)
     Ok(domain.Claimed(
       turn_id: "t-1",
       session_id: "s-1",
       question: "why?",
       claim_number: 1,
+      sandbox_name: "local",
     ))
   }
   assert handler.handle(store(seen), command)
@@ -45,6 +41,7 @@ pub fn the_waiting_turn_is_claimed_with_its_question_test() {
       session_id: "s-1",
       question: "why?",
       claim_number: 1,
+      sandbox_name: "local",
     ))
 }
 

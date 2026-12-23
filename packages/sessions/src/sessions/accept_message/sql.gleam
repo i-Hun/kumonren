@@ -116,7 +116,8 @@ pub type LockSessionRow {
   LockSessionRow(last_sequence: Int)
 }
 
-/// Creates the session on its first message and locks its row until commit.
+/// Creates the session on its first message and locks its row until commit. A
+/// later message does not change the sandbox of the session.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -124,20 +125,23 @@ pub type LockSessionRow {
 pub fn lock_session(
   db: pog.Connection,
   arg_1: String,
+  arg_2: String,
 ) -> Result(pog.Returned(LockSessionRow), pog.QueryError) {
   let decoder = {
     use last_sequence <- decode.field(0, decode.int)
     decode.success(LockSessionRow(last_sequence:))
   }
 
-  "-- Creates the session on its first message and locks its row until commit.
-insert into sessions.session (session_id)
-values ($1)
+  "-- Creates the session on its first message and locks its row until commit. A
+-- later message does not change the sandbox of the session.
+insert into sessions.session (session_id, sandbox_name)
+values ($1, $2)
 on conflict (session_id) do update set session_id = excluded.session_id
 returning last_sequence;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

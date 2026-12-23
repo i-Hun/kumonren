@@ -1,7 +1,6 @@
 //// Stop of a turn on a real PostgreSQL.
 
 import gleam/list
-import gleam/option.{None}
 import pog
 import sessions
 import sessions/forced_end/sql as forced_end
@@ -58,7 +57,7 @@ pub fn a_waiting_turn_stops_at_once_and_is_never_claimed_test() {
       turns,
       claim_key: support.fresh("worker"),
       lease_seconds: 60,
-      sandbox: None,
+      sandboxed: False,
     )
     == Ok(sessions.NothingToClaim)
   assert kinds(db, turn_id) == [opened, stopped]
@@ -72,7 +71,7 @@ pub fn a_held_turn_stops_when_its_engine_confirms_test() {
   let sequence = support.message(messages, session_id, "the question")
   let turn_id = support.open_turn(turns, session_id, sequence)
   let key = support.fresh("worker")
-  let claim = fn() { sessions.claim_turn(turns, key, 60, None) }
+  let claim = fn() { sessions.claim_turn(turns, key, 60, False) }
   let assert Ok(sessions.Claimed(claim_number: 1, ..)) = claim()
   let stop = fn() { sessions.stop_turn(turns, session_id:, turn_id:) }
   assert stop() == Ok(sessions.StopAsked)
