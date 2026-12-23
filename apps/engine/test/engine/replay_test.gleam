@@ -5,6 +5,7 @@ import engine/fake_hub
 import engine/fake_sandbox
 import engine/hub_client.{type Call}
 import engine/launcher
+import engine/model_profile
 import engine/personal_script.{asks, claimed, says}
 import engine/tools
 import engine/turn
@@ -30,7 +31,9 @@ fn fake_launcher() -> launcher.Launcher {
 
 pub fn opening_saves_only_the_model_profile_limits_and_tools_test() {
   let task = agent_loop.task(report_a: "a", report_b: "b")
-  let personal = list.append(agent_loop.sandbox_tools(), tools.results())
+  let read_result =
+    list.filter(tools.results(), fn(tool) { tool.name == "read_result" })
+  let personal = list.append(agent_loop.sandbox_tools(), read_result)
   use #(reports, profile, offered) <- list.each([
     #([], "personal", personal),
     #(["a", "b"], "compare_reports", tools.all(task)),
@@ -105,7 +108,18 @@ pub fn completions_and_reports_belong_to_their_own_journal_batches_test() {
         _, _ -> Ok(#(200, "{}"))
       }
     })
-  assert personal_script.run(hub.send, fake_launcher()) == turn.Answered
+  // The free profile has `list_results`.
+  let end =
+    turn.run_with(
+      hub.send,
+      fn(_) { fake_launcher() },
+      hub_client.Turn(..claimed, profile: model_profile.Free),
+      model_pause_ms: 0,
+      stop_limit_ms: 5000,
+      finish_batches: False,
+      draining: fn() { False },
+    )
+  assert end == turn.Answered
   let assert [_, ..batches] = records(hub)
   let actual =
     list.map(batches, fn(call) {

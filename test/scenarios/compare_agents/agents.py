@@ -146,8 +146,8 @@ class CheckerFailure(RuntimeError):
 class Agent:
     """The steps of a task. A subclass knows its sandbox."""
 
-    def __init__(self, meter, logs):
-        self.meter, self.logs = meter, logs
+    def __init__(self, meter, logs, profile=None):
+        self.meter, self.logs, self.profile = meter, logs, profile
 
     @staticmethod
     def missing():
@@ -194,7 +194,7 @@ class Kumoren(Agent):
     name, meter_port = "kumoren", 4322
 
     def __enter__(self):
-        self.stack = stack.Stack()
+        self.stack = stack.Stack(self.profile)
         self.stack.__enter__()
         return self
 

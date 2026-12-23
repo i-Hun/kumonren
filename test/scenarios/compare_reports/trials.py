@@ -18,6 +18,7 @@ PRICE = {"input": 500000, "output": 2000000}  # microdollars per million tokens
 TURN_SECONDS = 300
 SETTINGS = {
     "KUMOREN_MODEL": "deepseek-v4-1-flash-economy-261214",
+    "KUMOREN_MODEL_PROFILE": "guided",
     "KUMOREN_MODEL_URL": "https://ark.ap-southeast.bytepluses.com/api/v3",
     "KUMOREN_MODEL_TIMEOUT_SECONDS": "120",
     "KUMOREN_CLAIM_SECONDS": "30",

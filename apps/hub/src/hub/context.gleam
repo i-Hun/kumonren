@@ -10,6 +10,7 @@ import gleam/string
 import gleam/time/timestamp
 import history
 import hub/config.{type Config}
+import hub/model_profile.{type ModelProfile}
 import hub/reports
 import identity
 import mcp_hub
@@ -72,6 +73,8 @@ pub type Context {
     /// Without an adapter no model call reserves or sends anything.
     provider: Option(models.Provider),
     model: String,
+    /// Sent to the engine with a claim. No token holds it.
+    model_profile: ModelProfile,
     route: models.Route,
     turn_limit_micro: Int,
     turn_request_limit: Int,
@@ -119,6 +122,7 @@ pub fn build(
     answers: models.postgres(db),
     provider:,
     model: config.model,
+    model_profile: config.model_profile,
     route: config.route,
     turn_limit_micro: config.turn_limit_micro,
     turn_request_limit: config.turn_request_limit,

@@ -98,8 +98,9 @@ def labelled(*listing):
 class Stack(reports.Stack):
     """Sessions, logs and rows work as in compare_reports."""
 
-    def __init__(self):
+    def __init__(self, profile):
         self.settings = {name: secrets.token_hex(32) for name in reports.SECRETS} | SETTINGS
+        self.settings["KUMOREN_MODEL_PROFILE"] = profile
         self.hub = f"{HUB}/api/v1/sessions"
 
     def __enter__(self):

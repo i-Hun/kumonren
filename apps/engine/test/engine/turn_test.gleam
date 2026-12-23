@@ -2,6 +2,7 @@
 
 import engine/fake_hub
 import engine/hub_client.{type Call}
+import engine/model_profile
 import engine/turn
 import gleam/erlang/process.{type Subject}
 import gleam/json
@@ -11,6 +12,7 @@ import gleam/string
 
 fn claimed(reports: List(String)) -> hub_client.Turn {
   hub_client.Turn(
+    profile: model_profile.Guided,
     id: "t1",
     token: "turn-token",
     model: "m",
@@ -327,8 +329,11 @@ pub fn only_already_requested_and_no_reply_repeat_a_model_call_test() {
 pub fn claim_tells_apart_a_turn_nothing_and_no_reply_test() {
   let claim = fn(reply) { hub_client.claim(fn(_) { reply }, "token", "k") }
   let body =
-    "{\"turn_id\":\"t1\",\"question\":\"Compare\",\"model\":\"m\",\"tools\":[],\"token\":\"turn-token\",\"reports\":[\"a\",\"b\"],\"claim_seconds\":60,\"sandbox\":null}"
+    "{\"turn_id\":\"t1\",\"question\":\"Compare\",\"model\":\"m\",\"tools\":[],\"token\":\"turn-token\",\"reports\":[\"a\",\"b\"],\"claim_seconds\":60,\"sandbox\":null,\"model_profile\":\"guided\"}"
   assert claim(Ok(#(200, body))) == hub_client.Claimed(claimed(["a", "b"]))
+  // A profile that this engine does not know is no turn it may work on.
+  assert claim(Ok(#(200, string.replace(body, "guided", "careful"))))
+    == hub_client.Unknown
   assert claim(Ok(#(204, ""))) == hub_client.NothingToClaim
   assert claim(Error(Nil)) == hub_client.Unknown
   assert claim(Ok(#(401, "{\"error\":\"unauthorized\"}")))
