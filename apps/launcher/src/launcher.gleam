@@ -27,6 +27,12 @@ pub fn main() -> Nil {
 
 fn start(config: Config) -> Result(Nil, String) {
   use driver <- result.try(driver(config))
+  let #(driver, idle) =
+    sandbox.stop_idle(
+      driver,
+      after_seconds: config.idle_seconds,
+      report: log_idle,
+    )
   let context =
     Context(
       start: sandbox.start(driver, _),
@@ -44,10 +50,24 @@ fn start(config: Config) -> Result(Nil, String) {
     |> mist.bind(config.bind)
     |> mist.port(config.port)
   supervisor.new(supervisor.OneForOne)
+  |> supervisor.add(idle)
   |> supervisor.add(mist.supervised(http))
   |> supervisor.start
   |> result.replace(Nil)
   |> result.map_error(string.inspect)
+}
+
+fn log_idle(idle: sandbox.Idle) -> Nil {
+  case idle {
+    sandbox.IdleStopped(name:) ->
+      wisp.log_info("sandbox " <> name <> " stopped: nobody used it")
+    sandbox.IdleNotStopped(name:, refusal:) ->
+      wisp.log_error(
+        "idle sandbox " <> name <> " not stopped: " <> string.inspect(refusal),
+      )
+    sandbox.IdleUnknown(refusal:) ->
+      wisp.log_error("idle sandboxes not stopped: " <> string.inspect(refusal))
+  }
 }
 
 fn driver(config: Config) -> Result(sandbox.Driver, String) {

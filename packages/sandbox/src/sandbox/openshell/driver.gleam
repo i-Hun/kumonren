@@ -6,6 +6,7 @@ import ffi.{type Channel}
 import gleam/bit_array
 import gleam/erlang/process
 import gleam/int
+import gleam/list
 import gleam/result
 import sandbox/domain.{type Command, type Name, type Output, type State}
 import sandbox/openshell/wire.{type Fields}
@@ -30,6 +31,8 @@ pub fn driver(channel: Channel, settings: Settings) -> Driver {
   }
   Driver(
     state: state(channel, _),
+    awake: fn() { awake(channel, <<>>, []) },
+    need: fn(_) { Nil },
     create: create(channel, settings, _),
     start: change("StartSandbox", _, []),
     stop: change("StopSandbox", _, []),
@@ -50,11 +53,54 @@ fn state(channel: Channel, name: Name) -> Result(State, DriverError) {
     Error(ffi.Refused(status: 5, ..)) -> Ok(domain.Absent)
     Error(failure) -> Error(driver_error(failure))
     Ok(fields) -> {
-      // SandboxResponse.sandbox.status.phase
+      // SandboxResponse.sandbox
       use sandbox <- result.try(inner(fields, 1))
-      use status <- result.map(inner(sandbox, 3))
-      phase(wire.get_number(status, 6))
+      observed(sandbox) |> result.replace_error(unreadable)
     }
+  }
+}
+
+const unreadable = ports.Refused("unreadable sandbox")
+
+/// `Sandbox.status.phase`
+fn observed(sandbox: Fields) -> Result(State, Nil) {
+  use status <- result.map(wire.read(wire.get_bytes(sandbox, 3)))
+  phase(wire.get_number(status, 6))
+}
+
+/// `page` is the token of the page, empty for the first one.
+fn awake(
+  channel: Channel,
+  page: BitArray,
+  before: List(Name),
+) -> Result(List(Name), DriverError) {
+  let message = [about(4), wire.number(1, 1000), wire.bytes(2, page)]
+  use fields <- result.try(ask(channel, "ListSandboxes", message))
+  use names <- result.try(
+    read_awake(fields) |> result.replace_error(unreadable),
+  )
+  let names = list.append(before, names)
+  // ListSandboxesResponse.next_page_token
+  case wire.get_bytes(fields, 2) {
+    <<>> -> Ok(names)
+    page -> awake(channel, page, names)
+  }
+}
+
+/// The names of the sandboxes in a `ListSandboxesResponse` that are not stopped.
+/// One with a name that is not ours is not ours to stop.
+pub fn read_awake(fields: Fields) -> Result(List(Name), Nil) {
+  let read = fn(sandbox) {
+    use sandbox <- result.try(wire.read(sandbox))
+    use metadata <- result.try(wire.read(wire.get_bytes(sandbox, 1)))
+    use state <- result.map(observed(sandbox))
+    #(bit_array.to_string(wire.get_bytes(metadata, 2)), state)
+  }
+  use sandboxes <- result.map(wire.get_all(fields, 1) |> list.try_map(read))
+  use #(name, state) <- list.filter_map(sandboxes)
+  case state {
+    domain.Stopped -> Error(Nil)
+    _ -> result.try(name, domain.name)
   }
 }
 
@@ -206,7 +252,7 @@ fn send(
 
 fn inner(fields: Fields, field: Int) -> Result(Fields, DriverError) {
   wire.read(wire.get_bytes(fields, field))
-  |> result.replace_error(ports.Refused("unreadable sandbox"))
+  |> result.replace_error(unreadable)
 }
 
 fn driver_error(failure: ffi.Failure) -> DriverError {

@@ -29,6 +29,8 @@ pub fn world(state: State) -> World {
   let driver =
     Driver(
       state: fn(_) { Ok(look()) },
+      awake: fn() { Ok([]) },
+      need: fn(_) { Nil },
       create: change("create", domain.Changing),
       start: change("start", domain.Changing),
       stop: change("stop", domain.Stopped),
@@ -67,6 +69,8 @@ fn next(subject: Subject(String)) -> Option(String) {
 pub fn failing(error: DriverError) -> Driver {
   Driver(
     state: fn(_) { Error(error) },
+    awake: fn() { Error(error) },
+    need: fn(_) { Nil },
     create: fn(_) { Error(error) },
     start: fn(_) { Error(error) },
     stop: fn(_) { Error(error) },

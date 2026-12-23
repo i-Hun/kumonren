@@ -66,7 +66,7 @@ A large tool result is shortened in the working copy; the model may remove, shor
 
 **Two profiles** (*planned*). FreeHand reports that weak models do better with a guided harness. So there is a free profile for strong models and a guided profile, with more tools and automatic summaries, for weaker or local ones.
 
-**Waiting** (*planned*). A turn that waits for a person is saved and its process ends. A new process continues it after checking rights and budget again.
+**Waiting** (*planned*). A turn that waits for a person is saved and its process ends. A new process continues it after checking rights and budget again ([ADR-0051](adr/0051-held-call-continues-once.md)).
 
 ## Money
 
@@ -87,7 +87,7 @@ The model is [JupyterHub](REFERENCES.md): one hub and a replaceable spawner.
 | `/sandbox` of a personal agent | PersistentVolumeClaim | Docker volume |
 | Sign-in | Company OIDC | One local user |
 
-Idle sandboxes stop; the disk stays. Team agents get a one-time sandbox without shared files or secrets. The decision and its price are in [ADR-0041](adr/0041-launcher-and-volumes.md).
+A sandbox that nobody has used for `SANDBOX_IDLE_SECONDS`, half an hour by default, stops; the disk stays, and the next command starts it again. Team agents get a one-time sandbox without shared files or secrets. The decision and its price are in [ADR-0041](adr/0041-launcher-and-volumes.md).
 
 ## Data
 

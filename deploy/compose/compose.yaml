@@ -117,6 +117,8 @@ services:
       SANDBOX_IMAGE: kumoren-sandbox
       SANDBOX_MEMORY_MB: 1024
       SANDBOX_CPUS: 1
+      # A sandbox that nobody has used for so long stops. Its files stay.
+      SANDBOX_IDLE_SECONDS: ${SANDBOX_IDLE_SECONDS:-1800}
     networks: [default, openshell, engine]
     ports:
       - "127.0.0.1:4100:4100"

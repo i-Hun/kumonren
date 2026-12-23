@@ -26,6 +26,7 @@ pub fn defaults_test() {
       image: "sandbox:1",
       memory_mb: 1024,
       cpus: 1,
+      idle_seconds: 1800,
       bind: "127.0.0.1",
       port: 4100,
     ))
@@ -41,6 +42,8 @@ pub fn every_problem_names_its_variable_test() {
   assert read([#("SANDBOX_MEMORY_MB", "0")])
     == Error(Invalid("SANDBOX_MEMORY_MB"))
   assert read([#("SANDBOX_CPUS", "two")]) == Error(Invalid("SANDBOX_CPUS"))
+  assert read([#("SANDBOX_IDLE_SECONDS", "0")])
+    == Error(Invalid("SANDBOX_IDLE_SECONDS"))
 }
 
 /// Only what Kubernetes needs: nothing of OpenShell is set.
