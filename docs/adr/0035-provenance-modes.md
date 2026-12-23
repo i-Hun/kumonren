@@ -1,6 +1,6 @@
 # ADR-0035: Provenance modes for every component
 
-Status: accepted 2026-12-20. Closes review B15.
+Status: superseded 2026-12-23. Accepted 2026-12-20, closed review B15. Its table went with the specification draft. A pull request says why it takes a new package ([ADR-0044](0044-gleam-core-elixir-packages.md)), [References](../REFERENCES.md) lists projects and components, and the licences we may ship are in [ADR-0021](0021-fully-open-source.md).
 
 ## Context
 A fully open product ([ADR-0021](0021-fully-open-source.md)) needs a licence and upgrade owner per part.
