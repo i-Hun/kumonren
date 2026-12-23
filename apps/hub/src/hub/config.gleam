@@ -96,8 +96,9 @@ const retry_pause_ms = 1000
 type Get =
   fn(String) -> Result(String, Nil)
 
-/// Offline replay needs no service credentials or current model settings.
-pub fn replay_database() -> Result(String, String) {
+/// A command that does its work and ends needs no service credentials or current
+/// model settings.
+pub fn command_database() -> Result(String, String) {
   required(envoy.get, "DATABASE_URL") |> result.map_error(describe)
 }
 

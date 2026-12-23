@@ -40,6 +40,7 @@ pub type Store {
     /// `False` when there is no such person.
     set_disabled: fn(String, Bool) -> Result(Bool, StoreError),
     read_person: fn(String) -> Result(Option(Known), StoreError),
+    list_people: fn() -> Result(List(Known), StoreError),
   )
 }
 

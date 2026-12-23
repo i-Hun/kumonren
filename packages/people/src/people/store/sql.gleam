@@ -221,6 +221,71 @@ where started_at < clock_timestamp() - make_interval(secs => $1)
   |> pog.execute(db)
 }
 
+/// A row you get from running the `list_people` query
+/// defined in `./src/people/store/sql/list_people.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ListPeopleRow {
+  ListPeopleRow(
+    id: String,
+    issuer: String,
+    subject: String,
+    name: String,
+    disabled: Bool,
+    refused: Bool,
+    vouched: Int,
+  )
+}
+
+/// `vouched` counts from the last word of the provider, and means nothing after it
+/// refused the person.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn list_people(
+  db: pog.Connection,
+) -> Result(pog.Returned(ListPeopleRow), pog.QueryError) {
+  let decoder = {
+    use id <- decode.field(0, decode.string)
+    use issuer <- decode.field(1, decode.string)
+    use subject <- decode.field(2, decode.string)
+    use name <- decode.field(3, decode.string)
+    use disabled <- decode.field(4, decode.bool)
+    use refused <- decode.field(5, decode.bool)
+    use vouched <- decode.field(6, decode.int)
+    decode.success(ListPeopleRow(
+      id:,
+      issuer:,
+      subject:,
+      name:,
+      disabled:,
+      refused:,
+      vouched:,
+    ))
+  }
+
+  "-- `vouched` counts from the last word of the provider, and means nothing after it
+-- refused the person.
+select
+  id,
+  issuer,
+  subject,
+  name,
+  disabled_at is not null as disabled,
+  confirmed_at is null as refused,
+  coalesce(floor(extract(epoch from clock_timestamp() - confirmed_at))::integer, 0)
+    as vouched
+from people.person
+order by name, id;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `lock_person_of` query
 /// defined in `./src/people/store/sql/lock_person_of.sql`.
 ///
