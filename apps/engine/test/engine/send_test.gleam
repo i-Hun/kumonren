@@ -1,0 +1,166 @@
+//// The `send` tool in a turn: the engine asks the hub, puts a waiting turn
+//// down and takes it up again. A fake hub.
+
+import engine/fake_hub.{type Hub}
+import engine/hub_client.{type Call}
+import engine/model_profile
+import engine/turn
+import gleam/erlang/process
+import gleam/json
+import gleam/list
+import gleam/option.{None}
+import gleam/string
+
+const claimed =
+  hub_client.Turn(
+    id: "t1",
+    token: "turn-token",
+    model: "m",
+    reports: ["a", "b"],
+    claim_seconds: 900,
+    question: "Compare",
+    tools: ["atlas.read", "send"],
+    sandbox: None,
+    profile: model_profile.Guided,
+  )
+
+const released = Ok(#(200, "{\"state\":\"released\"}"))
+
+const waiting = Ok(#(200, "{\"state\":\"waiting\"}"))
+
+fn reply(text: String, calls: List(json.Json)) {
+  let output =
+    json.object([
+      #("content", json.string(text)),
+      #("tool_calls", json.preprocessed_array(calls)),
+    ])
+    |> json.to_string
+  Ok(#(200, json.to_string(json.object([#("output", json.string(output))]))))
+}
+
+fn send_reply() {
+  reply("", [
+    json.object([
+      #("id", json.string("c1")),
+      #("name", json.string("send")),
+      #("arguments", json.string("{\"text\":\"hi\"}")),
+    ]),
+  ])
+}
+
+/// The first model request asks for a send; a later one ends the turn.
+fn hub(send: fn() -> fake_hub.Reply, wait: fake_hub.Reply) -> Hub {
+  fake_hub.start(fn(action, call: Call) {
+    case action, call.key {
+      "model-calls", "model-1" -> send_reply()
+      "model-calls", _ -> reply("finished", [])
+      "send", _ -> send()
+      "wait", _ -> wait
+      "finish", _ | "stopped", _ | "fail", _ -> Ok(#(200, "{}"))
+      _, _ -> Error(Nil)
+    }
+  })
+}
+
+fn asked(hub: Hub, action: String) -> List(Call) {
+  list.filter(hub.calls(), fn(call) { fake_hub.action(call) == action })
+}
+
+fn journal(hub: Hub) -> String {
+  asked(hub, "events")
+  |> list.map(fn(call) { call.body })
+  |> string.concat
+}
+
+fn marks(hub: Hub, kind: String) -> Int {
+  list.length(string.split(journal(hub), "{\"kind\":\"" <> kind <> "\"")) - 1
+}
+
+pub fn a_call_that_waits_puts_the_turn_down_test() {
+  let hub = hub(fn() { waiting }, released)
+  assert fake_hub.run(hub.send, claimed) == turn.Waiting
+  let assert [sent] = asked(hub, "send")
+  assert string.contains(sent.body, "\"call_id\":\"c1\"")
+  assert string.contains(sent.body, "\"tool\":\"send\"")
+  assert list.length(asked(hub, "wait")) == 1
+  assert list.length(asked(hub, "model-calls")) == 1
+  assert marks(hub, "held") == 1
+  assert marks(hub, "tool_result") == 0
+  process.kill(hub.pid)
+}
+
+pub fn the_next_engine_runs_the_held_call_test() {
+  let numbers = fake_hub.counter()
+  let hub =
+    hub(
+      fn() {
+        case numbers() {
+          1 -> waiting
+          _ -> Ok(#(200, "{\"state\":\"done\",\"content\":\"delivered\"}"))
+        }
+      },
+      released,
+    )
+  assert fake_hub.run(hub.send, claimed) == turn.Waiting
+  // The answer of this agent needs both reports, which nobody read.
+  assert fake_hub.run(hub.send, claimed) == turn.Failed("reports_not_read")
+  let assert [first, second] = asked(hub, "send")
+  assert first.key == second.key
+  assert string.contains(journal(hub), "delivered")
+  assert marks(hub, "started") == 2
+  process.kill(hub.pid)
+}
+
+pub fn a_started_call_is_looked_up_without_a_second_mark_test() {
+  let gate = process.new_subject()
+  let hub =
+    hub(
+      fn() { Ok(#(200, "{\"state\":\"done\",\"content\":\"delivered\"}")) },
+      released,
+    )
+  // The first engine dies while the hub serves its call.
+  let dying = fn(call: Call) {
+    case fake_hub.action(call) {
+      "send" -> {
+        process.send(gate, Nil)
+        process.sleep_forever()
+        Error(Nil)
+      }
+      _ -> hub.send(call)
+    }
+  }
+  let engine =
+    process.spawn_unlinked(fn() {
+      let _ = fake_hub.run(dying, claimed)
+      Nil
+    })
+  let assert Ok(Nil) = process.receive(gate, 5000)
+  process.kill(engine)
+  let _ = fake_hub.run(hub.send, claimed)
+  assert string.contains(journal(hub), "delivered")
+  assert marks(hub, "started") == 1
+  process.kill(hub.pid)
+}
+
+pub fn stop_racing_the_wait_still_ends_the_turn_test() {
+  let hub = hub(fn() { waiting }, Ok(#(409, "{\"error\":\"turn_stopped\"}")))
+  assert fake_hub.run(hub.send, claimed) == turn.Stopped
+  assert list.length(asked(hub, "stopped")) == 1
+  process.kill(hub.pid)
+}
+
+pub fn the_tool_is_there_only_when_the_claim_lists_it_test() {
+  let hub = hub(fn() { waiting }, released)
+  let claimed = hub_client.Turn(..claimed, tools: ["atlas.read"])
+  let _ = fake_hub.run(hub.send, claimed)
+  assert asked(hub, "send") == []
+  assert string.contains(journal(hub), "unknown tool")
+  process.kill(hub.pid)
+}
+
+pub fn a_hub_that_does_not_answer_leaves_the_outcome_unknown_test() {
+  let hub = hub(fn() { Error(Nil) }, released)
+  let _ = fake_hub.run(hub.send, claimed)
+  assert string.contains(journal(hub), "outcome unknown")
+  process.kill(hub.pid)
+}

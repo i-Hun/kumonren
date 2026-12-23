@@ -16,6 +16,29 @@ pub fn name(path: String) -> String {
   }
 }
 
+pub type PairProblem {
+  NotSet(setting: String)
+  SameName(setting: String)
+}
+
+/// Both or none: a comparison takes two reports. `get` reads a setting.
+pub fn pair(
+  get: fn(String) -> Result(String, Nil),
+  first: String,
+  second: String,
+) -> Result(List(String), PairProblem) {
+  case get(first), get(second) {
+    Error(Nil), Error(Nil) -> Ok([])
+    Ok(_), Error(Nil) -> Error(NotSet(second))
+    Error(Nil), Ok(_) -> Error(NotSet(first))
+    Ok(a), Ok(b) ->
+      case name(a) == name(b) {
+        True -> Error(SameName(second))
+        False -> Ok([a, b])
+      }
+  }
+}
+
 pub fn load(
   documents: mcp_hub.DocumentStore,
   paths: List(String),

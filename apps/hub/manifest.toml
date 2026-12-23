@@ -9,6 +9,7 @@
 packages = [
   { name = "acceptor_pool", version = "1.0.1", build_tools = ["rebar3"], requirements = [], otp_app = "acceptor_pool", source = "hex", outer_checksum = "F172F3D74513E8EDD445C257D596FC84DBDD56D2C6FA287434269648AE5A421E" },
   { name = "agent_loop", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_json", "gleam_stdlib"], source = "local", path = "../../packages/agent_loop" },
+  { name = "approvals", version = "0.1.0", build_tools = ["gleam"], requirements = ["audit", "gleam_crypto", "gleam_stdlib", "pog", "storage"], source = "local", path = "../../packages/approvals" },
   { name = "argv", version = "1.1.0", build_tools = ["gleam"], requirements = [], otp_app = "argv", source = "hex", outer_checksum = "3277D100448BDB4A29B6D58C0F36F631CBC349E8BDD09766C6309DF202831140" },
   { name = "audit", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_json", "gleam_stdlib", "gleam_time", "pog", "storage"], source = "local", path = "../../packages/audit" },
   { name = "backoff", version = "1.1.6", build_tools = ["rebar3"], requirements = [], otp_app = "backoff", source = "hex", outer_checksum = "CF0CFFF8995FB20562F822E5CC47D8CCF664C5ECDC26A684CBE85C225F9D7C39" },
@@ -85,9 +86,11 @@ packages = [
 
 [requirements]
 agent_loop = { path = "../../packages/agent_loop" }
+approvals = { path = "../../packages/approvals" }
 argv = { version = ">= 1.1.0 and < 2.0.0" }
 audit = { path = "../../packages/audit" }
 envoy = { version = ">= 1.2.0 and < 2.0.0" }
+ffi = { path = "../../packages/ffi" }
 gleam_crypto = { version = ">= 1.6.0 and < 2.0.0" }
 gleam_erlang = { version = ">= 1.3.0 and < 2.0.0" }
 gleam_http = { version = ">= 4.5.0 and < 5.0.0" }

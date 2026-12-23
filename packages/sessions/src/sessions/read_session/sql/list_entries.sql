@@ -8,6 +8,7 @@ select
   t.state,
   t.stop_requested_at is not null as stop_requested,
   t.claim_key,
+  coalesce(t.waiting_until > clock_timestamp(), false) as waiting,
   t.failure_code,
   a.body as answer,
   a.private_draft

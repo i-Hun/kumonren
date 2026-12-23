@@ -85,6 +85,7 @@ fn answer(serve, state: State, call: Call) -> #(Reply, State) {
       let said =
         list.filter(events, fn(list) {
           !string.starts_with(list, "{\"kind\":\"started\"")
+          && !string.starts_with(list, "{\"kind\":\"held\"")
           && !string.starts_with(list, "{\"kind\":\"summary\"")
         })
       let messages = string.join(said, ",")

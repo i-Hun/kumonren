@@ -13,6 +13,9 @@ pub const sandbox_unavailable_text =
 pub type ToolMode {
   Shared
   Exclusive
+  /// Exclusive, and whoever serves it keeps a record of every call: a started
+  /// call without a result is looked up by running it again.
+  Recorded
 }
 
 pub type Tool {

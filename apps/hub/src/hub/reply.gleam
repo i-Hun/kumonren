@@ -7,6 +7,7 @@ import gleam/http/request
 import gleam/json
 import gleam/result
 import mcp_hub
+import models
 import sessions
 import wisp.{type Request, type Response}
 
@@ -91,5 +92,20 @@ pub fn refused_document(refusal: mcp_hub.Refusal) -> Response {
     | mcp_hub.InvalidName
     | mcp_hub.InvalidReport
     | mcp_hub.NameTaken -> defect("documents: unexpected refusal")
+  }
+}
+
+/// The field of a model answer that says what it cost.
+pub fn billed(billing: models.Billing) -> #(String, json.Json) {
+  case billing {
+    models.Charged(cost_micro:) -> #("charged_micro", json.int(cost_micro))
+    models.Held(maximum_micro:, reason:) -> {
+      case reason {
+        models.NoUsage -> wisp.log_warning("model call without token counts")
+        models.NotRecorded(detail:) ->
+          wisp.log_error("settlement not recorded: " <> detail)
+      }
+      #("held_micro", json.int(maximum_micro))
+    }
   }
 }

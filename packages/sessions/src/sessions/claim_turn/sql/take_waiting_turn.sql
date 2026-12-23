@@ -13,6 +13,8 @@ join sessions.turn t on t.session_id = s.session_id
 where t.state = 'running'
   and t.stop_requested_at is null
   and (t.claim_key is null or t.lease_expires_at <= clock_timestamp())
+  -- A turn that waits for a person is nobody's until the deadline.
+  and (t.waiting_until is null or t.waiting_until <= clock_timestamp())
   and (t.sandbox_name is null or (t.sandbox_name <> '') = $1::bool)
   -- Skip blocked candidates before taking locks or writing a provisional lease.
   and (not $1::bool or not exists (
@@ -30,6 +32,7 @@ where t.state = 'running'
       and (busy.sandbox_name = coalesce(t.sandbox_name, s.sandbox_name)
         or (coalesce(t.sandbox_name, s.sandbox_name) = 'local'
           and busy.sandbox_name is null and busy.claim_key is not null
+          and busy.waiting_until is null
           and (t.claim_key is null or busy.lease_expires_at > clock_timestamp())))
   ))
 order by t.created_at, t.turn_id

@@ -14,20 +14,28 @@ pub fn use_once(
   request_id: String,
   action: domain.Action,
 ) -> Result(Nil, ports.StoreError) {
-  storage.transaction(db, on_failure: shared.store_error, run: fn(tx) {
-    use stored <- result.try(shared.lock(tx, request_id))
-    use _ <- result.try(
-      domain.use_once(stored, action) |> result.map_error(ports.Refused),
-    )
-    use _ <- result.try(shared.changed(sql.use_request(tx, request_id)))
-    shared.record_audit(
-      tx,
-      "approval.used",
-      request_id:,
-      turn_id: stored.turn_id,
-      tool: stored.tool,
-      action_digest: stored.action_digest,
-      person: stored.decided_by,
-    )
-  })
+  use tx <- storage.transaction(db, on_failure: shared.store_error)
+  within(tx, request_id, action)
+}
+
+/// In the transaction of the caller.
+pub fn within(
+  tx: pog.Connection,
+  request_id: String,
+  action: domain.Action,
+) -> Result(Nil, ports.StoreError) {
+  use stored <- result.try(shared.lock(tx, request_id))
+  use _ <- result.try(
+    domain.use_once(stored, action) |> result.map_error(ports.Refused),
+  )
+  use _ <- result.try(shared.changed(sql.use_request(tx, request_id)))
+  shared.record_audit(
+    tx,
+    "approval.used",
+    request_id:,
+    turn_id: stored.turn_id,
+    tool: stored.tool,
+    action_digest: stored.action_digest,
+    person: stored.decided_by,
+  )
 }

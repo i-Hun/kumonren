@@ -30,3 +30,19 @@ pub fn budget(
     _ -> Error(storage.Defect(detail: "expected at most one budget"))
   }
 }
+
+pub fn exhausted(
+  db: pog.Connection,
+  account: String,
+  period: String,
+  shares: List(String),
+) -> Result(Bool, storage.Failure) {
+  use returned <- result.try(
+    sql.is_exhausted(db, account, period, shares)
+    |> result.map_error(storage.failure),
+  )
+  case returned.rows {
+    [row] -> Ok(row.exhausted)
+    _ -> Error(storage.Defect(detail: "expected one answer"))
+  }
+}

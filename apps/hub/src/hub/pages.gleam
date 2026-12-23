@@ -6,6 +6,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import hub/answer
+import hub/approval_api
 import hub/session_api.{type Priced}
 import lustre/attribute as a
 import lustre/element.{type Element}
@@ -126,7 +127,7 @@ pub fn session(
 ) -> Response {
   page(
     "Conversation",
-    list.append(list.map(entries, entry), [
+    list.append(list.map(entries, entry(_, visit, id)), [
       form(visit.form_key, id, key, "Continue"),
       h.a([a.href("/")], [h.text("New conversation")]),
       sign_out(visit),
@@ -135,7 +136,7 @@ pub fn session(
   )
 }
 
-fn entry(priced: Priced) -> Element(Nil) {
+fn entry(priced: Priced, visit: Visit, name: String) -> Element(Nil) {
   let cost = priced.cost
   let body = case priced.entry.turn {
     None -> {
@@ -150,6 +151,13 @@ fn entry(priced: Priced) -> Element(Nil) {
       case turn.state {
         sessions.Running -> [
           h.p([], [h.text("Running — reload to check progress.")]),
+        ]
+        sessions.Waiting -> [
+          h.p([], [h.text("Waiting for your answer.")]),
+          case priced.card {
+            Some(card) -> question_card(card, visit, name, turn.turn_id)
+            None -> h.p([], [h.text("Reload to check progress.")])
+          },
         ]
         sessions.Stopping -> [
           h.p([], [h.text("Stopping — reload to check progress.")]),
@@ -178,6 +186,50 @@ fn entry(priced: Priced) -> Element(Nil) {
       ),
     ]),
     ..body
+  ])
+}
+
+/// What the person allows or refuses, exactly as it would be sent.
+fn question_card(
+  card: approval_api.Card,
+  visit: Visit,
+  name: String,
+  turn_id: String,
+) -> Element(Nil) {
+  let question = card.question
+  let path =
+    "/session/"
+    <> name
+    <> "/turns/"
+    <> turn_id
+    <> "/approvals/"
+    <> question.request_id
+  let choice = fn(decision, label) {
+    h.form([a.method("post"), a.action(path)], [
+      hidden("csrf", visit.form_key),
+      hidden("decision", decision),
+      hidden("action_digest", question.action_digest),
+      h.button([], [h.text(label)]),
+    ])
+  }
+  let warning = case card.earlier_unknown {
+    True ->
+      h.p([], [
+        h.strong([], [
+          h.text(
+            "The outcome of an earlier call of this tool is unknown: it may have been sent.",
+          ),
+        ]),
+      ])
+    False -> element.none()
+  }
+  h.section([], [
+    h.h3([], [h.text("Allow " <> question.tool <> "?")]),
+    h.pre([], [h.text(question.arguments)]),
+    h.p([], [h.text("Answer before " <> question.expires_at)]),
+    warning,
+    choice("approve", "Approve"),
+    choice("deny", "Deny"),
   ])
 }
 

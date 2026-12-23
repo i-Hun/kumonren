@@ -10,6 +10,7 @@ import gleam/string
 import gleam/time/timestamp
 import history
 import hub/config.{type Config}
+import hub/gateway.{type Gateway}
 import hub/model_profile.{type ModelProfile}
 import hub/reports
 import identity
@@ -99,6 +100,13 @@ pub type Context {
     reports: List(String),
     sandbox: Option(Sandbox),
     turn_cost: fn(String) -> Result(usage.TurnCost, storage.Failure),
+    /// The receiver of `send`; without it the tool is not offered.
+    send: Option(Gateway),
+    /// How long a question to a person stays open.
+    approval_seconds: Int,
+    /// The budget that all turns are paid from.
+    account: String,
+    period: String,
   )
 }
 
@@ -150,6 +158,10 @@ pub fn build(
       )
     }),
     turn_cost: fn(turn_id) { usage.turn_cost(db, turn_id:) },
+    send: option.map(config.send_url, gateway.http),
+    approval_seconds: config.approval_seconds,
+    account:,
+    period:,
   )
 }
 
@@ -181,7 +193,7 @@ fn claimed_meter(db: pog.Connection, grant: identity.Grant) -> models.Meter {
 /// The accounts that a request of this session counts for: its owner and each
 /// of their teams at this moment. A session without an owner is the local
 /// user's, as in `hub/access`.
-fn payers(tx: pog.Connection, session_id: String) {
+pub fn payers(tx: pog.Connection, session_id: String) {
   let store = rights.in_transaction(tx)
   let found = {
     use person <- result.try(case rights.session_owner(store, session_id:) {

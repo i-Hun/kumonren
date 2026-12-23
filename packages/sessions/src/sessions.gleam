@@ -74,6 +74,7 @@ pub type StopConfirmed {
 
 pub type State {
   Running
+  Waiting
   Stopping
   Stopped
   Done(answer: String, private_draft: String)
@@ -221,6 +222,16 @@ fn claim_result(res: Result(Nil, renew.Refusal)) -> Result(Nil, Refusal) {
   }
 }
 
+/// Ends the lease like a release. With a time the turn waits until then.
+pub fn wait_claim(tx, turn_id, claim_number, until) {
+  renewal.wait(tx, turn_id, claim_number, until) |> claim_result
+}
+
+/// Ends the wait of a running turn, in the transaction that stores the answer.
+pub fn wake_turn(tx, session_id, turn_id) {
+  renewal.wake(tx, session_id, turn_id) |> claim_result
+}
+
 /// Renew and lock until commit. Roll back on refusal.
 pub fn hold_claim(
   tx: pog.Connection,
@@ -256,12 +267,7 @@ pub fn complete_turn(
   }
 }
 
-pub fn fail_turn(
-  store: TurnStore,
-  turn_id turn_id: String,
-  claim_number claim_number: Int,
-  code code: String,
-) -> Result(Failed, Refusal) {
+pub fn fail_turn(store, turn_id turn_id, claim_number claim_number, code code) {
   let command = fail_handler.Command(turn_id:, claim_number:, code:)
   case fail_handler.handle(store, command) {
     Ok(domain.TurnFailed) -> Ok(TurnFailed)
@@ -277,11 +283,7 @@ pub fn fail_turn(
   }
 }
 
-pub fn stop_turn(
-  store: TurnStore,
-  session_id session_id: String,
-  turn_id turn_id: String,
-) -> Result(StopOutcome, Refusal) {
+pub fn stop_turn(store, session_id session_id, turn_id turn_id) {
   case stop_handler.handle(store, stop_handler.Command(session_id:, turn_id:)) {
     Ok(domain.StopAsked) -> Ok(StopAsked)
     Ok(domain.StoppedNow) -> Ok(StoppedNow)
@@ -293,11 +295,7 @@ pub fn stop_turn(
   }
 }
 
-pub fn confirm_stop(
-  store: TurnStore,
-  turn_id turn_id: String,
-  claim_number claim_number: Int,
-) -> Result(StopConfirmed, Refusal) {
+pub fn confirm_stop(store, turn_id turn_id, claim_number claim_number) {
   let command = confirm_handler.Command(turn_id:, claim_number:)
   case confirm_handler.handle(store, command) {
     Ok(domain.StopConfirmed) -> Ok(StopConfirmed)
@@ -371,6 +369,7 @@ fn to_entry(row: domain.Entry) -> Entry {
 fn to_state(state: domain.State) -> State {
   case state {
     domain.Running -> Running
+    domain.Waiting -> Waiting
     domain.Stopping -> Stopping
     domain.Stopped -> Stopped
     domain.Done(answer:, private_draft:) -> Done(answer:, private_draft:)

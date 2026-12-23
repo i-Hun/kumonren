@@ -61,6 +61,9 @@ services:
       KUMOREN_TURN_LIMIT_MICRO: ${KUMOREN_TURN_LIMIT_MICRO:?run up.sh}
       KUMOREN_TURN_REQUEST_LIMIT: ${KUMOREN_TURN_REQUEST_LIMIT:?run up.sh}
       KUMOREN_LAUNCHER_URL: http://launcher:4100
+      # Without a receiver there is no tool `send`.
+      KUMOREN_SEND_URL: ${KUMOREN_SEND_URL:-}
+      KUMOREN_APPROVAL_SECONDS: ${KUMOREN_APPROVAL_SECONDS:-3600}
       LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run up.sh}
       KUMOREN_REPORT_A: /reports/smoke-a.json
       KUMOREN_REPORT_B: /reports/smoke-b.json

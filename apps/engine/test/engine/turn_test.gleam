@@ -19,6 +19,7 @@ fn claimed(reports: List(String)) -> hub_client.Turn {
     reports:,
     claim_seconds: 60,
     question: "Compare",
+    tools: [],
     sandbox: None,
   )
 }

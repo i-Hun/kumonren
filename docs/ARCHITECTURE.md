@@ -65,11 +65,13 @@ The loop is a port of the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine
 5. The result returns to the context. The hub keeps it in full.
 6. The loop ends with an answer, Stop, an empty budget or a wait for a person.
 
-While the model writes, the text of the personal agent's answer comes in parts in the turn's event stream. It is a temporary view: the answer that the session stores is the one that counts ([ADR-0049](adr/0049-reply-text-in-the-event-stream.md)).
+While the model writes, the personal agent's answer comes in parts in the turn's event stream. It is a temporary view: the answer that the session stores is the one that counts ([ADR-0049](adr/0049-reply-text-in-the-event-stream.md)).
 
 **Conversation.** Use Continue on the session page to correct a running turn or ask the next question. Resending the same form does not add a message. Reload to see whether a correction is pending or read. Read means it is in the turn journal, not that the model has answered it. A correction that beats completion keeps the turn open. Stop and failure queue unread corrections in order; the next one starts when the turn ends. Losing a lease instead lets another engine resume the same turn.
 
 **Steering.** A correction never interrupts a running tool. With `KUMOREN_ENGINE_STEER_POLICY=skip` (the default), the engine returns a skipped result for each unstarted call of that reply. With `finish` it runs the remaining batches first. Both put the correction in the next request. Stop, pause, waits for a person and the one-effect limit still apply. Other settings prevent startup. Set the variable in Compose, or `engine.steerPolicy` in Helm.
+
+Approvals: [ADR-0051](adr/0051-held-call-continues-once.md).
 
 **Context.** Each model request carries earlier successful exchanges. An exchange includes the opening question, its read corrections in order and the checked answer. Nothing else from earlier turns enters; full journals stay.
 

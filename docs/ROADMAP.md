@@ -24,7 +24,7 @@ Agent loop, sandbox, context management, Stop, budget, launcher for Docker and K
 
 Sign-in through OIDC, several users, approvals, MCP Hub, Skill Hub.
 
-**Acceptance:** a second user cannot see or call what belongs to the first. One approval gives exactly one action.
+**Acceptance:** a second user cannot see or call what belongs to the first. One approval gives at most one send.
 
 ## 4. Boards
 

@@ -45,7 +45,9 @@ fn start(
   }
 }
 
-/// A started call without a result may have run: it is never run again.
+/// A started call without a result may have run: it is never run again. Only a
+/// call of a recorded tool is looked up by running it, and it goes first, so no
+/// correction can turn it into a skipped one.
 fn resume(
   ports: domain.Ports,
   config: domain.Config,
@@ -53,13 +55,34 @@ fn resume(
   pending: List(ports.ToolCall),
 ) -> #(domain.Outcome, State) {
   let started = calls.started(state.entries)
+  // Only a call that was started before, held or not, has a record to look up.
+  // A new one keeps its place, and a correction may still skip it.
+  let marked =
+    list.filter_map(state.entries, fn(entry) {
+      case entry {
+        domain.Dispatched(call_id) -> Ok(call_id)
+        domain.Held(_) | domain.Said(_) -> Error(Nil)
+      }
+    })
+  let #(recorded, others) =
+    list.partition(pending, fn(call) {
+      list.contains(marked, call.id) && calls.is_recorded(config.tools, call)
+    })
   let #(unknown, unstarted) =
-    list.partition(pending, fn(call) { list.contains(started, call.id) })
+    list.partition(others, fn(call) { list.contains(started, call.id) })
   let batch = results_for(unknown, domain.unknown_outcome_text)
   case commit(ports, state, batch, []) {
     Error(error) -> #(domain.JournalLost(error), state)
     Ok(next) ->
-      run_batches(ports, config, next, calls.plan(unstarted, config.tools))
+      case recorded {
+        [] ->
+          run_batches(ports, config, next, calls.plan(unstarted, config.tools))
+        [first, ..more] -> {
+          let rest = calls.plan(list.append(more, unstarted), config.tools)
+          use <- with_control(ports, next, [[first], ..rest])
+          execute_batch(ports, config, next, [first], rest)
+        }
+      }
   }
 }
 
@@ -268,7 +291,15 @@ fn execute_batch(
 ) -> #(domain.Outcome, State) {
   let effect = calls.effect_call(state.messages, config.tools)
   let runnable = calls.executable(batch, config.tools, effect)
-  let markers = list.map(runnable, fn(call) { domain.Dispatched(call.id) })
+  // A recorded call that is looked up has its mark already.
+  let started = calls.started(state.entries)
+  let markers =
+    list.filter_map(runnable, fn(call) {
+      case list.contains(started, call.id) {
+        True -> Error(Nil)
+        False -> Ok(domain.Dispatched(call.id))
+      }
+    })
   case commit(ports, state, markers, []) {
     Error(error) -> #(domain.JournalLost(error), state)
     Ok(marked) -> {

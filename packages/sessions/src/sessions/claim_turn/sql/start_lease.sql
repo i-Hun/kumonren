@@ -10,5 +10,6 @@ set
   claim_key = (select claim_key from reserved),
   sandbox_name = $5,
   claim_number = $3,
+  waiting_until = null,
   lease_expires_at = clock_timestamp() + make_interval(secs => $4::int)
 where turn_id = $1;
