@@ -9,7 +9,7 @@ apps/launcher/       starts sandboxes and runs commands in them
 packages/storage/    connection pool, transactions, typed database failures
 packages/jobs/       queue of background work, on Oban
 packages/sessions/   session inbox, turns, checked exchanges and session summaries
-packages/audit/      append-only events of a turn, without their text
+packages/audit/      append-only turn events and action log, without text
 packages/history/    turn messages, model working copy and streamed text
 packages/agent_loop/ model requests, base tools, calls and answer checks
 packages/identity/   the short-lived token of a turn

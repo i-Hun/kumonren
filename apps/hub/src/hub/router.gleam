@@ -7,7 +7,7 @@ import hub/approval_api
 import hub/context.{type Context}
 import hub/engine_api
 import hub/history_api
-import hub/reply
+import hub/record
 import hub/sandbox_operations
 import hub/send
 import hub/session_api
@@ -79,7 +79,12 @@ pub fn handle(request: Request, context: Context) -> Response {
       if path == "admit" || path == "finish"
     -> sandbox_operations.handle(request, context, path)
     ["internal", "v1", "turns", "claim"] -> {
-      use <- reply.require_token(request, context.engine_token)
+      use <- record.require_token(
+        context,
+        request,
+        context.engine_token,
+        "engine/claim",
+      )
       use <- wisp.require_method(request, http.Post)
       engine_api.claim(request, context)
     }

@@ -37,7 +37,7 @@ pub fn a_full_cap_of_a_share_refuses_the_reservation_test() {
       period: "all",
       limit_micro: Some(100),
     )
-  let meter = models.guarded_meter(db, fn(_) { Ok([share]) })
+  let meter = models.guarded_meter(db, fn(_) { Ok([share]) }, fn(_) { Ok(Nil) })
   let request = fn() {
     let id = fresh("r")
     ports.Reserve(

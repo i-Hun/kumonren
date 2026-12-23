@@ -14,14 +14,16 @@ import gleam/bit_array
 import gleam/crypto
 import gleam/dict
 import gleam/list
-import gleam/option.{type Option, None}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/context.{type Context, type Sandbox}
+import hub/record
 import hub/reply
 import people.{type Person}
 import rights
 import sessions
+import storage
 import wisp.{type Response}
 
 /// The sandboxes of the personal agent. Turns that compare reports use none.
@@ -43,7 +45,7 @@ pub fn open_conversation(
     True -> local_id(context, name)
     False -> context.conversations.open(person.id, name, new_id())
   }
-  |> answer(next)
+  |> answer(context, person, next)
 }
 
 /// For everything else: the conversation is there already.
@@ -57,7 +59,31 @@ pub fn require_conversation(
     True -> local_id(context, name)
     False -> context.conversations.find(person.id, name)
   }
-  |> answer(next)
+  |> answer(context, person, next)
+}
+
+/// `may_read_turn` when a stream opens: the decision is recorded once, not at
+/// every page of it. An allowed one that cannot be recorded is not given.
+pub fn may_open_stream(
+  context: Context,
+  person: Person,
+  turn_id: String,
+) -> Result(Bool, Nil) {
+  use may <- result.try(may_read_turn(context, person, turn_id))
+  let entry = fn(target, outcome) {
+    record.action(audit.Person(person.id), None, "turn.read", target, outcome)
+  }
+  case may {
+    True ->
+      context.record(entry("turn/" <> turn_id, audit.Allowed))
+      |> result.replace(True)
+      |> result.map_error(not_recorded)
+    False -> {
+      // The id in the address may be any text, so it is not kept.
+      record.keep(context, entry("turn", audit.Denied))
+      Ok(False)
+    }
+  }
 }
 
 /// Their own turn, and they have not left. A plain answer, because the event
@@ -106,9 +132,28 @@ pub type Obstacle {
   Unknown
 }
 
-/// Asked before a turn starts and at every step of it. The person may be gone
-/// since they asked.
+/// Asked at every step of a turn. The person may be gone since they asked. A
+/// refusal is recorded here; a permission is recorded once, by `may_start_work`.
 pub fn may_work(context: Context, session_id: String) -> Result(Nil, Obstacle) {
+  work(context, session_id) |> result.replace(Nil)
+}
+
+/// `may_work` when a turn is claimed. A permission that cannot be recorded is
+/// not given.
+pub fn may_start_work(
+  context: Context,
+  session_id: String,
+) -> Result(Nil, Obstacle) {
+  use owner <- result.try(work(context, session_id))
+  context.record(work_entry(owner, session_id, audit.Allowed))
+  |> result.map_error(fn(failure) {
+    not_recorded(failure)
+    Unknown
+  })
+}
+
+/// The owner of the session, when an engine may work for them.
+fn work(context: Context, session_id: String) -> Result(String, Obstacle) {
   use owner <- result.try(
     owner(context, session_id)
     |> result.map_error(fn(refusal) {
@@ -117,10 +162,27 @@ pub fn may_work(context: Context, session_id: String) -> Result(Nil, Obstacle) {
     }),
   )
   case is_active(context, owner) {
-    Ok(True) -> Ok(Nil)
-    Ok(False) -> Error(NotActive)
+    Ok(True) -> Ok(owner)
+    Ok(False) -> {
+      record.keep(context, work_entry(owner, session_id, audit.Denied))
+      Error(NotActive)
+    }
     Error(Nil) -> Error(Unknown)
   }
+}
+
+fn work_entry(
+  owner: String,
+  session_id: String,
+  outcome: audit.Outcome,
+) -> audit.Action {
+  record.action(
+    audit.Engine,
+    Some(owner),
+    "engine.work",
+    record.session_target(owner, session_id),
+    outcome,
+  )
 }
 
 fn is_active(context: Context, person_id: String) -> Result(Bool, Nil) {
@@ -170,17 +232,50 @@ fn local_id(context: Context, name: String) -> Result(String, rights.Refusal) {
   }
 }
 
+/// An allowed conversation is given only when the entry is written.
 fn answer(
   found: Result(String, rights.Refusal),
+  context: Context,
+  person: Person,
   next: fn(String) -> Response,
 ) -> Response {
+  let entry = fn(target, outcome) {
+    record.action(
+      audit.Person(person.id),
+      None,
+      "conversation.access",
+      target,
+      outcome,
+    )
+  }
+  // The name that was asked for is the text of the caller and is not kept.
+  let deny = fn() { record.keep(context, entry("conversation", audit.Denied)) }
   case found {
-    Ok(session_id) -> next(session_id)
-    Error(rights.NotFound) -> reply.refuse(sessions.UnknownSession)
-    Error(rights.Invalid(_)) -> reply.refuse(sessions.InvalidSessionId)
+    Ok(session_id) -> {
+      let target = record.session_target(person.id, session_id)
+      case context.record(entry(target, audit.Allowed)) {
+        Ok(Nil) -> next(session_id)
+        Error(failure) -> {
+          not_recorded(failure)
+          reply.problem("try_again", 503)
+        }
+      }
+    }
+    Error(rights.NotFound) -> {
+      deny()
+      reply.refuse(sessions.UnknownSession)
+    }
+    Error(rights.Invalid(_)) -> {
+      deny()
+      reply.refuse(sessions.InvalidSessionId)
+    }
     Error(rights.TryAgain) -> reply.problem("try_again", 503)
     Error(refusal) -> reply.defect("rights: " <> string.inspect(refusal))
   }
+}
+
+fn not_recorded(failure: storage.Failure) -> Nil {
+  wisp.log_error("access not recorded: " <> string.inspect(failure))
 }
 
 fn log(refusal: rights.Refusal) -> Nil {

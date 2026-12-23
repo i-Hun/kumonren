@@ -7,6 +7,7 @@ import gleam/http
 import gleam/option.{None, Some}
 import hub/access
 import hub/context.{type Context}
+import hub/record
 import hub/reply
 import hub/turn_access
 import sessions
@@ -17,7 +18,7 @@ pub fn handle(request: Request, ctx: Context, path: String) -> Response {
   case ctx.launcher_token {
     None -> wisp.not_found()
     Some(secret) -> {
-      use <- reply.require_token(request, secret)
+      use <- record.require_token(ctx, request, secret, "launcher")
       use <- wisp.require_method(request, http.Post)
       use body <- wisp.require_json(request)
       case decode.run(body, decode.dict(decode.string, decode.string)) {
@@ -76,10 +77,14 @@ fn require_person(
   action: String,
   next: fn() -> Response,
 ) -> Response {
-  case action, access.may_work(ctx, session_id) {
-    "state", _ | "stop", _ | _, Ok(Nil) -> next()
-    _, Error(access.Unknown) -> reply.problem("try_again", 503)
-    _, Error(access.NotActive) -> reply.problem("sandbox_not_allowed", 403)
+  case action {
+    "state" | "stop" -> next()
+    _ ->
+      case access.may_work(ctx, session_id) {
+        Ok(Nil) -> next()
+        Error(access.Unknown) -> reply.problem("try_again", 503)
+        Error(access.NotActive) -> reply.problem("sandbox_not_allowed", 403)
+      }
   }
 }
 

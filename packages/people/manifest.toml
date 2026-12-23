@@ -9,6 +9,7 @@
 packages = [
   { name = "acceptor_pool", version = "1.0.1", build_tools = ["rebar3"], requirements = [], otp_app = "acceptor_pool", source = "hex", outer_checksum = "F172F3D74513E8EDD445C257D596FC84DBDD56D2C6FA287434269648AE5A421E" },
   { name = "argv", version = "1.1.0", build_tools = ["gleam"], requirements = [], otp_app = "argv", source = "hex", outer_checksum = "3277D100448BDB4A29B6D58C0F36F631CBC349E8BDD09766C6309DF202831140" },
+  { name = "audit", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_json", "gleam_stdlib", "gleam_time", "pog", "storage"], source = "local", path = "../audit" },
   { name = "backoff", version = "1.1.6", build_tools = ["rebar3"], requirements = [], otp_app = "backoff", source = "hex", outer_checksum = "CF0CFFF8995FB20562F822E5CC47D8CCF664C5ECDC26A684CBE85C225F9D7C39" },
   { name = "ctx", version = "0.6.0", build_tools = ["rebar3"], requirements = [], otp_app = "ctx", source = "hex", outer_checksum = "A14ED2D1B67723DBEBBE423B28D7615EB0BDCBA6FF28F2D1F1B0A7E1D4AA5FC2" },
   { name = "db_connection", version = "2.10.3", build_tools = ["mix"], requirements = ["telemetry"], otp_app = "db_connection", source = "hex", outer_checksum = "FF441940BFD9EF5CCED632E0E36D4AC823ABEB9CAE2767203FB9B4CCD1BD83CB" },
@@ -61,6 +62,7 @@ packages = [
 ]
 
 [requirements]
+audit = { path = "../audit" }
 envoy = { version = ">= 1.2.0 and < 2.0.0" }
 ffi = { path = "../ffi" }
 gleam_crypto = { version = ">= 1.6.0 and < 2.0.0" }

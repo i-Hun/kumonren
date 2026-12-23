@@ -75,6 +75,7 @@ pub fn without_database(
     access_token: token,
     accept_message:,
     conversations: nobody_owns(),
+    record: fn(_) { Ok(Nil) },
   )
 }
 

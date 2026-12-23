@@ -9,4 +9,5 @@ where r.person = $1
     from rights.role_change later
     where later.scope = r.scope and later.person = r.person
       and later.change > r.change
-  );
+  )
+returning scope;

@@ -39,7 +39,7 @@ fn route(request: Request, ctx: Context) -> Response {
     }
     ["ask"] -> {
       use visit <- sign_in.require_visit(request, ctx)
-      use fields <- sign_in.form(request, visit.form_key)
+      use fields <- sign_in.form(request, ctx, visit.form_key)
       ask(ctx, visit.person, fields)
     }
     ["session", name] -> {
@@ -50,7 +50,7 @@ fn route(request: Request, ctx: Context) -> Response {
     }
     ["session", name, "turns", turn_id, "approvals", id] -> {
       use visit <- sign_in.require_visit(request, ctx)
-      use fields <- sign_in.form(request, visit.form_key)
+      use fields <- sign_in.form(request, ctx, visit.form_key)
       use session_id <- access.require_conversation(ctx, visit.person, name)
       let to = approval_api.Answer(visit.person.id, session_id, turn_id, id)
       case

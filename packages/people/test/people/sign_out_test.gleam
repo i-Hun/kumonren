@@ -8,7 +8,7 @@ pub fn it_ends_the_session_of_this_cookie_test() {
   let calls = process.new_subject()
   let secret = secret.new()
   let store =
-    ports.Store(..fake.store(calls), end_session: fn(id) {
+    ports.Store(..fake.store(calls), sign_out: fn(id) {
       process.send(calls, id)
       Ok(Nil)
     })
@@ -19,7 +19,7 @@ pub fn it_ends_the_session_of_this_cookie_test() {
 pub fn a_session_that_may_live_on_is_not_a_success_test() {
   let calls = process.new_subject()
   let store =
-    ports.Store(..fake.store(calls), end_session: fn(_) {
+    ports.Store(..fake.store(calls), sign_out: fn(_) {
       Error(ports.StoreUnavailable)
     })
   assert handler.handle(store, secret.new()) == Error(ports.StoreUnavailable)

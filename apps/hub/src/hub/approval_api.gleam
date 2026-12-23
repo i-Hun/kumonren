@@ -1,12 +1,14 @@
 //// The side of the person: the card of a waiting turn and their answer.
 
 import approvals
+import audit
 import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/context.{type Context}
+import hub/record
 import hub/reply
 import sessions
 import storage
@@ -141,7 +143,23 @@ fn store(
     Ok(Nil) -> done(False)
     Error(Replayed) -> done(True)
     Error(Turn(refusal)) -> reply.refuse(refusal)
-    Error(Question(refusal)) -> refused(refusal)
+    Error(Question(refusal)) -> {
+      case refusal {
+        approvals.NotAnApprover ->
+          record.keep(
+            context,
+            record.action(
+              audit.Person(to.person),
+              None,
+              "approval.answer",
+              to.approval_id,
+              audit.Denied,
+            ),
+          )
+        _ -> Nil
+      }
+      refused(refusal)
+    }
   }
 }
 

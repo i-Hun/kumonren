@@ -135,6 +135,13 @@ pub fn postgres(db: pog.Connection) -> Store {
 
 pub const has_reservation = reserve_postgres.has_reservation
 
+/// For commands of the operator: their settlement is also in the action log.
+pub fn by_operator(db: pog.Connection) -> Store {
+  ports.Store(..postgres(db), settle: fn(request_id, measured) {
+    settle_postgres.settle_by_operator(db, request_id, measured)
+  })
+}
+
 /// Only admission joins the caller's claim transaction. A sent request
 /// must still settle after its claim expires.
 pub fn admission_in(store: Store, tx: pog.Connection) -> Store {

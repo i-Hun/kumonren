@@ -1,14 +1,18 @@
 //// What whoever runs the installation does from the command line: to its people
 //// (`people`, `administrator ID`, `disable ID`, `enable ID`, `team ...`) and,
-//// through `hub/spending`, to their limits and spend. The database password is
+//// through `hub/spending`, to their limits and spend; `audit [AFTER_ID]`
+//// prints the action log. The database password is
 //// the only right that is asked for.
 
+import audit
 import gleam/bool
+import gleam/dict
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/action_log
 import hub/spending
 import people
 import pog
@@ -36,6 +40,8 @@ pub type Command {
     cost_micro: Int,
   )
   AddToTeam(admin_id: String, name: String, person_id: String)
+  /// The action log after this id.
+  ListActions(after: Int)
 }
 
 pub fn parse(arguments: List(String)) -> Result(Command, Nil) {
@@ -59,6 +65,8 @@ pub fn parse(arguments: List(String)) -> Result(Command, Nil) {
     }
     ["team", admin_id, name, person_id] ->
       Ok(AddToTeam(admin_id:, name:, person_id:))
+    ["audit"] -> Ok(ListActions(0))
+    ["audit", after] -> int.parse(after) |> result.map(ListActions)
     _ -> Error(Nil)
   }
 }
@@ -104,6 +112,7 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, String) {
       )
     AddToTeam(admin_id:, name:, person_id:) ->
       add_to_team(db, admin_id, name, person_id)
+    ListActions(after:) -> action_log.list(db, after)
   }
 }
 
@@ -115,31 +124,81 @@ fn add_to_team(
   name: String,
   person_id: String,
 ) -> Result(String, String) {
-  use tx <- storage.transaction(db, on_failure: string.inspect)
+  let added =
+    storage.transaction(db, on_failure: Broken, run: fn(tx) {
+      join_team(tx, admin_id, name, person_id)
+    })
+  case added {
+    Ok(text) -> Ok(text)
+    Error(Broken(failure)) -> Error(string.inspect(failure))
+    Error(Told(text)) -> Error(text)
+    // The transaction is gone, and the refusal stays in the log.
+    Error(Denied(change)) -> {
+      let entry =
+        audit.Action(
+          actor: audit.Person(admin_id),
+          on_behalf_of: None,
+          name: change,
+          target: "team/" <> name,
+          outcome: audit.Denied,
+          facts: dict.new(),
+        )
+      case audit.record_action(db, entry) {
+        Ok(Nil) -> Error("Denied")
+        Error(failure) ->
+          Error("Denied, and not recorded: " <> string.inspect(failure))
+      }
+    }
+  }
+}
+
+type Stopped {
+  Told(String)
+  Denied(change: String)
+  Broken(storage.Failure)
+}
+
+/// The refusal of a change of rights; `change` names it in the action log.
+fn refused(change: String) -> fn(rights.Refusal) -> Stopped {
+  fn(refusal) {
+    case refusal {
+      rights.Denied -> Denied(change)
+      _ -> Told(string.inspect(refusal))
+    }
+  }
+}
+
+fn join_team(
+  tx: pog.Connection,
+  admin_id: String,
+  name: String,
+  person_id: String,
+) -> Result(String, Stopped) {
   use active <- result.try(
     people.is_active(people.in_transaction(tx), person_id:)
-    |> result.map_error(person_refusal),
+    |> result.map_error(fn(refusal) { Told(person_refusal(refusal)) }),
   )
   use <- bool.guard(
     !active,
-    Error("this person is unknown, disabled or has to sign in first"),
+    Error(Told("this person is unknown, disabled or has to sign in first")),
   )
   let store = rights.in_transaction(tx)
   let scope = "team/" <> name
   use exists <- result.try(
-    rights.scope_exists(store, scope:) |> result.map_error(string.inspect),
+    rights.scope_exists(store, scope:)
+    |> result.map_error(refused("team.created")),
   )
   use _ <- result.try(case exists {
     True -> Ok(Nil)
     False ->
       rights.create_team(store, team: name, person: admin_id)
       |> result.replace(Nil)
-      |> result.map_error(string.inspect)
+      |> result.map_error(refused("team.created"))
   })
   // Only those who may change the roles see them.
   use changes <- result.try(
     rights.list_roles(store, scope:, person: admin_id)
-    |> result.map_error(string.inspect),
+    |> result.map_error(refused("role.changed")),
   )
   let #(seen, role) =
     changes
@@ -162,7 +221,7 @@ fn add_to_team(
         person: admin_id,
       )
       |> result.replace(person_id <> " is a member of " <> scope <> ".")
-      |> result.map_error(string.inspect)
+      |> result.map_error(refused("role.changed"))
   }
 }
 

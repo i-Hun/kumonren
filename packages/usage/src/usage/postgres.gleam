@@ -3,6 +3,7 @@
 
 import audit
 import gleam/dict.{type Dict}
+import gleam/option.{None}
 import gleam/result
 import pog
 import storage
@@ -62,5 +63,26 @@ pub fn record_late_audit(
   facts: Dict(String, audit.Fact),
 ) -> Result(Nil, ports.StoreError) {
   audit.record_late(tx, audit.Event(turn_id:, kind:, facts:))
+  |> result.map_error(store_error)
+}
+
+/// An entry of the action log, in the transaction of the change it describes.
+pub fn record_action(
+  tx: pog.Connection,
+  name: String,
+  target: String,
+  facts: Dict(String, audit.Fact),
+) -> Result(Nil, ports.StoreError) {
+  audit.record_action(
+    tx,
+    audit.Action(
+      actor: audit.Installation,
+      on_behalf_of: None,
+      name:,
+      target:,
+      outcome: audit.Done,
+      facts:,
+    ),
+  )
   |> result.map_error(store_error)
 }

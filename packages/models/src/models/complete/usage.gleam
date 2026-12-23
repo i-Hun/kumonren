@@ -22,6 +22,7 @@ pub fn meter(store: usage.Store) -> ports.Meter {
 pub fn guarded_meter(
   db: pog.Connection,
   lock: fn(pog.Connection) -> Result(List(String), ports.MeterError),
+  admitted: fn(pog.Connection) -> Result(Nil, ports.MeterError),
 ) -> ports.Meter {
   let store = usage.postgres(db)
   let admit = fn(work) {
@@ -33,7 +34,12 @@ pub fn guarded_meter(
     reserve: fn(request) {
       admit(fn(store, shares) { reserve(store, request, shares) })
     },
-    mark_sent: fn(id) { admit(fn(store, _) { mark_sent(store, id) }) },
+    mark_sent: fn(id) {
+      use tx <- storage.transaction(db, on_failure: failed)
+      use _ <- result.try(lock(tx))
+      use _ <- result.try(mark_sent(usage.admission_in(store, tx), id))
+      admitted(tx)
+    },
     settle: fn(id, measured) { settle(store, id, measured) },
     sent_age_ms: fn(id) { sent_age_ms(store, id) },
   )

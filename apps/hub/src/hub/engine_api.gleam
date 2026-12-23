@@ -20,6 +20,7 @@ import hub/send
 import hub/session_summary
 import hub/turn_access.{
   require_claim, require_key, require_running, require_turn, still_holds,
+  tool_refused,
 }
 import identity
 import mcp_hub
@@ -49,7 +50,7 @@ pub fn claim(request: Request, context: Context) -> Response {
       claim_number:,
       sandbox_name:,
     )) ->
-      case access.may_work(context, session_id), sandbox {
+      case access.may_start_work(context, session_id), sandbox {
         Error(access.Unknown), _ -> reply.problem("try_again", 503)
         Error(access.NotActive), _ ->
           give_up(context, turn_id, claim_number, "person_not_active")
@@ -312,7 +313,13 @@ pub fn tool_call(
           document:,
         )
       {
-        Error(refusal) -> reply.refused_document(refusal)
+        Error(refusal) -> {
+          case refusal {
+            mcp_hub.ToolDenied -> tool_refused(context, grant)
+            _ -> Nil
+          }
+          reply.refused_document(refusal)
+        }
         Ok(mcp_hub.Document(name:, sha256:, content:)) ->
           reply.ok(
             [

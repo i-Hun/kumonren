@@ -176,6 +176,41 @@ pub fn end_sessions_of(
   |> pog.execute(db)
 }
 
+/// A row you get from running the `find_person_id` query
+/// defined in `./src/people/store/sql/find_person_id.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FindPersonIdRow {
+  FindPersonIdRow(id: String)
+}
+
+/// Runs the `find_person_id` query
+/// defined in `./src/people/store/sql/find_person_id.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn find_person_id(
+  db: pog.Connection,
+  issuer: String,
+  arg_2: String,
+) -> Result(pog.Returned(FindPersonIdRow), pog.QueryError) {
+  let decoder = {
+    use id <- decode.field(0, decode.string)
+    decode.success(FindPersonIdRow(id:))
+  }
+
+  "select id from people.person where issuer = $1 and subject = $2;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(issuer))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// The cookie of an attempt is refused long before that.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -550,6 +585,39 @@ returning id;
   |> pog.query
   |> pog.parameter(pog.text(id))
   |> pog.parameter(pog.bool(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `sign_out_session` query
+/// defined in `./src/people/store/sql/sign_out_session.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type SignOutSessionRow {
+  SignOutSessionRow(person_id: String)
+}
+
+/// Runs the `sign_out_session` query
+/// defined in `./src/people/store/sql/sign_out_session.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn sign_out_session(
+  db: pog.Connection,
+  id: String,
+) -> Result(pog.Returned(SignOutSessionRow), pog.QueryError) {
+  let decoder = {
+    use person_id <- decode.field(0, decode.string)
+    decode.success(SignOutSessionRow(person_id:))
+  }
+
+  "delete from people.browser_session where id = $1 returning person_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(id))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
