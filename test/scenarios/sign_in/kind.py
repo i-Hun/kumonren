@@ -87,9 +87,10 @@ class Cluster(Stack):
             "apiVersion": "v1", "kind": "List", "items": [
                 secret("postgres", {"POSTGRES_PASSWORD": password}),
                 secret("kumoren", {
-                    # The hub takes the address and the token of Mattermost only together.
-                    name: given[name] for name in (*SECRETS, *MODEL, "KUMOREN_MATTERMOST_URL")
-                    if name not in ("POSTGRES_PASSWORD", "SCENARIO_ADMIN_PASSWORD")
+                    name: given[name] for name in (*SECRETS, *MODEL)
+                    # The hub refuses a Mattermost token without an address.
+                    if name not in ("POSTGRES_PASSWORD", "SCENARIO_ADMIN_PASSWORD",
+                                    "KUMOREN_MATTERMOST_TOKEN")
                 } | {"DATABASE_URL": f"postgres://kumoren:{password}@postgres:5432/kumoren"}),
                 secret("keycloak", {
                     "server.crt": file("server.crt"), "server.key": file("server.key"),

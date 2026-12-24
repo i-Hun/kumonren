@@ -10,6 +10,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/approval_api
 import hub/context.{type Context}
+import hub/file_api
 import hub/reply
 import hub/steps.{type Trace}
 import hub/steps_json
@@ -35,11 +36,13 @@ pub fn accept_message(
       None,
       decode.optional(decode.string),
     )
-    decode.success(#(text, agent))
+    use files <- decode.optional_field("files", [], decode.list(decode.string))
+    decode.success(#(text, files, agent))
   }
   case decode.run(body, decoder) {
     Error(_) -> reply.problem("invalid_body", 422)
-    Ok(#(text, agent)) -> {
+    Ok(#(text, files, agent)) -> {
+      use text <- file_api.named(context, session_id, text, files)
       use choose <- written_agent.choose(context, session_id, agent)
       let accepted = case choose {
         None ->
