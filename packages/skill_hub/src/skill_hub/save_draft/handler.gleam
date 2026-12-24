@@ -26,7 +26,7 @@ pub fn handle(
 ) -> Result(domain.Outcome, domain.Refusal(refusal)) {
   let Command(skill:, version:, files:, seen:, person:) = command
   use <- bool.guard(
-    when: version == 0 && !front_matter.is_name(skill.name),
+    when: version == 1 && !front_matter.is_name(skill.name),
     return: Error(domain.Invalid(field: "name")),
   )
   store.save_draft(
