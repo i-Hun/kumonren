@@ -6,7 +6,7 @@ import tasks/domain
 import tasks/fake
 import tasks/ports
 
-pub fn a_bad_assignment_never_reaches_the_store_test() {
+pub fn a_bad_assignment_never_reaches_the_store_test() -> Nil {
   let store = fake.unreachable()
   let good = domain.Assignment("b", "t", 0, Some("person/a"), True)
   use #(given, field) <- list.each([
@@ -23,7 +23,7 @@ pub fn a_bad_assignment_never_reaches_the_store_test() {
     == Error(ports.Refused(domain.Invalid(field)))
 }
 
-pub fn an_assignment_to_nobody_reaches_the_store_test() {
+pub fn an_assignment_to_nobody_reaches_the_store_test() -> Nil {
   let store = fake.unreachable()
   assert handler.handle(store, domain.Assignment("b", "t", 0, None, False))
     == Error(fake.called)
