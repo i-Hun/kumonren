@@ -40,7 +40,7 @@ pub fn record_failure_stops_everything_test() {
   assert list.length(support.requested(logs)) == 1
 }
 
-pub fn resume_repeats_no_started_call_and_runs_unstarted_test() {
+pub fn resume_repeats_no_started_call_and_runs_nothing_after_it_test() {
   let written = support.write_call("w1")
   let started = support.read_call("r1")
   let unstarted = support.read_call("r2")
@@ -61,10 +61,10 @@ pub fn resume_repeats_no_started_call_and_runs_unstarted_test() {
     outcome: domain.Finished("done"),
     entries: entries,
   ) = result
-  assert support.executed(logs) == [[unstarted]]
+  assert support.executed(logs) == []
   assert support.contents_for(entries, "w1") == [domain.unknown_outcome_text]
   assert support.contents_for(entries, "r1") == [domain.unknown_outcome_text]
-  assert support.contents_for(entries, "r2") == ["result:read"]
+  assert support.contents_for(entries, "r2") == [domain.not_run_text]
 }
 
 pub fn every_started_call_is_marked_before_its_batch_test() {
@@ -114,25 +114,6 @@ pub fn lost_dispatch_marker_stops_the_effect_test() {
   let assert domain.RunResult(outcome: domain.JournalLost(_), ..) = result
   assert support.executed(logs) == []
   assert list.length(support.requested(logs)) == 1
-}
-
-pub fn one_effect_per_model_answer_test() {
-  let first = support.write_call("w1")
-  let second = support.write_call("w2")
-  let #(result, logs) =
-    support.run(
-      support.Script(
-        ..support.base(support.start("go")),
-        replies: replies([
-          #(1, Ok(support.completion("", [first, second], domain.ToolUse))),
-          #(2, Ok(support.stop("done"))),
-        ]),
-      ),
-    )
-  let domain.RunResult(entries: entries, ..) = result
-  assert support.executed(logs) == [[first]]
-  assert support.contents_for(entries, "w2") == [domain.effect_limit_text]
-  assert !support.has_dispatched(entries, "w2")
 }
 
 pub fn waiting_for_human_ends_the_turn_and_resumes_the_call_test() {

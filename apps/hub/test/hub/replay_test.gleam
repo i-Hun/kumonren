@@ -256,3 +256,74 @@ pub fn a_different_request_prefix_is_not_the_same_turn_test() {
     run.verify(opening, config, [], wrong, sessions.Stopped)
   assert string.contains(divergence, "step 4: expected saved dispatch batch")
 }
+
+pub fn replay_stops_the_queue_of_changes_at_the_failed_one_test() {
+  let calls =
+    list.map(["a", "b", "c"], fn(id) {
+      history.ToolCall(id:, name: "write", arguments: "{}")
+    })
+  let raw =
+    json.to_string(
+      json.object([
+        #("content", json.string("")),
+        #("reasoning", json.string("")),
+        #(
+          "tool_calls",
+          json.array(calls, fn(call) {
+            json.object([
+              #("id", json.string(call.id)),
+              #("name", json.string(call.name)),
+              #("arguments", json.string(call.arguments)),
+            ])
+          }),
+        ),
+      ]),
+    )
+  let #(journal, replies) = examples.fixture(examples.Success)
+  let assert [opening, reply, marks, _, final] = journal
+  let assert [first, last] = replies
+  let writing =
+    history.Batch(
+      ..opening,
+      replay: opening.replay
+        |> string.replace("\"name\":\"read\"", "\"name\":\"write\"")
+        |> string.replace("\"exclusive\":false", "\"exclusive\":true"),
+    )
+  let asked =
+    history.Batch(reply.replay, [
+      history.Said(history.ModelReply("", "", calls)),
+    ])
+  let reported = fn(id, outcome, events) {
+    history.Batch(
+      "v1:{\"kind\":\"reports\",\"reports\":[{\"call_id\":\""
+        <> id
+        <> "\",\"outcome\":\""
+        <> outcome
+        <> "\"}]}",
+      events,
+    )
+  }
+  let said = fn(id, text) { history.Said(history.ToolResult(id, text)) }
+  let started = fn(id) {
+    history.Batch(marks.replay, [history.CallStarted(id)])
+  }
+  let done_a = reported("a", "returned", [said("a", "ok")])
+  let not_run =
+    "Not run: an earlier call of this reply failed, was interrupted or has an unknown outcome."
+  let failed_b =
+    reported("b", "errored", [said("b", "no space"), said("c", not_run)])
+  let answers = [replay.Reply(..first, output: raw), last]
+  let before = [writing, asked, started("a"), done_a, started("b")]
+  let stopped = list.append(before, [failed_b, final])
+  assert replay.check("test", stopped, answers, examples.done)
+    == Ok(run.Finished)
+  // A journal in which the third change ran after the failure differs.
+  let went_on =
+    list.append(before, [
+      reported("b", "errored", [said("b", "no space")]),
+      started("c"),
+      reported("c", "returned", [said("c", "ok")]),
+      final,
+    ])
+  let assert Error(_) = replay.check("test", went_on, answers, examples.done)
+}

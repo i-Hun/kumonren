@@ -55,7 +55,7 @@ const guided_rules =
 
 # Tools
 - Every turn costs time and money. Put independent calls of read, search and read_result into one reply; wait for a result only when the next call depends on it.
-- Only one call that can change something (write, edit, bash, tasks) runs in one reply; the rest are refused. Make several changes one after another.
+- Put changes that you already know (write, edit, bash, tasks) into one reply: they run one after another in your order. A failed write, edit or tasks call, a bash time-out or an unknown outcome stops the calls after it; a non-zero exit code of bash does not, so a change that needs a command to succeed goes into that command after && or into a later reply.
 - The task names a file? Read it first. It names a word or a value? Search for it. Do not explore what the task does not need.
 - Use read, search, write and edit for files, and bash for other commands.
 - Do not open guessed paths. Do not read again what you already have.

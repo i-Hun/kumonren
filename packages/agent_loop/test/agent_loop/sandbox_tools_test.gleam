@@ -127,7 +127,7 @@ pub fn bash_reports_a_timeout_test() {
   let answer =
     Ok(Output(text: "half", exit_code: 124, timed_out: True, cut: False))
   assert run(bash("x"), answer).0
-    == tools.Returned("c1", "half\n[stopped after 300 seconds]")
+    == tools.Errored("c1", "half\n[stopped after 300 seconds]")
 }
 
 pub fn long_output_keeps_both_ends_and_whole_characters_test() {

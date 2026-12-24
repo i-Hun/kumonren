@@ -70,7 +70,16 @@ fn resume(
     })
   let #(unknown, unstarted) =
     list.partition(others, fn(call) { list.contains(started, call.id) })
-  let batch = results_for(unknown, domain.unknown_outcome_text)
+  // The calls of a reply are a queue: nothing runs after an unknown outcome.
+  let #(skipped, unstarted) = case unknown {
+    [] -> #([], unstarted)
+    _ -> #(unstarted, [])
+  }
+  let batch =
+    list.append(
+      results_for(unknown, domain.unknown_outcome_text),
+      results_for(skipped, domain.not_run_text),
+    )
   case commit(ports, state, batch, []) {
     Error(error) -> #(domain.JournalLost(error), state)
     Ok(next) ->
@@ -289,8 +298,7 @@ fn execute_batch(
   batch: List(ports.ToolCall),
   rest: List(List(ports.ToolCall)),
 ) -> #(domain.Outcome, State) {
-  let effect = calls.effect_call(state.messages, config.tools)
-  let runnable = calls.executable(batch, config.tools, effect)
+  let runnable = calls.executable(batch, config.tools)
   // A recorded call that is looked up has its mark already.
   let started = calls.started(state.entries)
   let markers =
@@ -307,7 +315,17 @@ fn execute_batch(
         [] -> []
         _ -> ports.execute(runnable)
       }
-      let outcomes = calls.outcomes(batch, config.tools, effect, reports)
+      let outcomes = calls.outcomes(batch, config.tools, reports)
+      // One write with the failure, so no restart can run what follows it.
+      let #(outcomes, rest) = case
+        calls.stops_queue(batch, config.tools, reports)
+      {
+        False -> #(outcomes, rest)
+        True -> {
+          let skipped = results_for(list.flatten(rest), domain.not_run_text)
+          #(list.append(outcomes, skipped), [])
+        }
+      }
       case commit(ports, marked, outcomes, []) {
         Error(error) -> #(domain.JournalLost(error), marked)
         Ok(next) ->
