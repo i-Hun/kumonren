@@ -52,7 +52,7 @@ Personal fields are removed where data enters the model request, not in the answ
 
 ## Sign-in
 
-People of a company sign in at its OpenID Connect provider (`KUMOREN_OIDC_*`, Helm `hub.signIn`). With `KUMOREN_ADMISSION=approval` a new person waits for an administrator. Without a provider the browser takes `KUMOREN_TOKEN`, the local user's token. The browser holds a random secret, the database its digest. Session lifetime: [ADR-0022](adr/0022-background-start-check-and-revocation.md#browser-sessions-built-2026-12-23). Each person sees their own conversations only ([ADR-0054](adr/0054-rights-of-a-person.md)).
+People of a company sign in at its OpenID Connect provider (`KUMOREN_OIDC_*`, `KUMOREN_GRANT_SECRET`, Helm `hub.signIn`). With `KUMOREN_ADMISSION=approval` newcomers wait for an administrator. Without a provider the browser takes the local token `KUMOREN_TOKEN`. The browser holds a random secret, the database a digest. Session life, provider checks and [work without a browser](adr/0022-background-start-check-and-revocation.md#work-without-a-browser-built-2026-12-24): [ADR-0022](adr/0022-background-start-check-and-revocation.md#browser-sessions-built-2026-12-23). People see only their own conversations ([ADR-0054](adr/0054-rights-of-a-person.md)).
 
 ## Agent loop
 

@@ -48,6 +48,9 @@ services:
       KUMOREN_ADMISSION: ${KUMOREN_ADMISSION:-}
       # The subject at the provider of the first administrator.
       KUMOREN_FIRST_ADMINISTRATOR: ${KUMOREN_FIRST_ADMINISTRATOR:-}
+      # At least 32 random characters. Seals the tokens with which the hub asks the
+      # provider about people who are away.
+      KUMOREN_GRANT_SECRET: ${KUMOREN_GRANT_SECRET:-}
       KUMOREN_ENGINE_TOKEN: ${KUMOREN_ENGINE_TOKEN:?run up.sh}
       KUMOREN_TURN_KEY: ${KUMOREN_TURN_KEY:?run up.sh}
       KUMOREN_TURN_KEY_OTHER: ${KUMOREN_TURN_KEY_OTHER:-}

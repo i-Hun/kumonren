@@ -278,8 +278,53 @@ pub fn a_wrong_callback_path_is_named_at_the_start_test() -> Nil {
     #("KUMOREN_OIDC_CLIENT_ID", "kumoren"),
     #("KUMOREN_OIDC_CLIENT_SECRET", "client-secret"),
     #("KUMOREN_PUBLIC_URL", "https://hub.example"),
+    #("KUMOREN_GRANT_SECRET", string.repeat("g", 32)),
     #(name, path),
   ]
   let assert Error(error) = read(list.append(support.settings(), company))
   assert config.describe(error) == message
+}
+
+/// Whoever holds one of the other secrets must not open the background grants.
+pub fn the_grant_secret_is_a_secret_of_its_own_test() -> Nil {
+  let name = "KUMOREN_GRANT_SECRET"
+  let grant = string.repeat("g", 32)
+  let company = [
+    #("KUMOREN_OIDC_ISSUER", "https://login.example"),
+    #("KUMOREN_OIDC_CLIENT_ID", "kumoren"),
+    #("KUMOREN_OIDC_CLIENT_SECRET", "client-secret"),
+    #("KUMOREN_PUBLIC_URL", "https://kumoren.example"),
+    #(name, grant),
+  ]
+  let with = fn(more) {
+    read(list.flatten([support.settings(), company, more]))
+  }
+  let assert Ok(config) = with([])
+  let assert Some(found) = config.company
+  assert found.settings.grant_secret == grant
+  list.each(
+    [
+      support.access_token,
+      support.engine_token,
+      string.repeat("k", 32),
+    ],
+    fn(other) {
+      assert with([#(name, other)]) == Error(Invalid(name))
+    },
+  )
+  let other = "KUMOREN_TURN_KEY_OTHER"
+  assert with([#(other, grant)]) == Error(Invalid(name))
+  let launcher = [#("KUMOREN_LAUNCHER_URL", "http://launcher:4001")]
+  assert with([#("LAUNCHER_TOKEN", grant), ..launcher])
+    == Error(Invalid("LAUNCHER_TOKEN"))
+  assert with([#("KUMOREN_MODEL_KEY", grant)])
+    == Error(Invalid("KUMOREN_MODEL_KEY"))
+  assert with([
+      #("KUMOREN_MCP_CERTIFICATES", "/certificates"),
+      #("KUMOREN_MCP_SECRET", grant),
+      #("KUMOREN_MCP_GATEWAY_CONFIG", "/gateway/config.json"),
+      #("KUMOREN_MCP_HOST", "hub"),
+      #("KUMOREN_MCP_GATEWAY_URL", "http://mcp-gateway:3000"),
+    ])
+    == Error(Invalid("KUMOREN_MCP_SECRET"))
 }

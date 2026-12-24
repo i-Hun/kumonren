@@ -1,0 +1,193 @@
+//// Slice: the word of the provider about a person whose browser is away
+//// (ADR-0022). The hub asks with a refresh token of its own, before new work and
+//// while old work goes on. Two decisions stand on the answer: new work needs a
+//// clear yes, and work that has begun stops only at a clear no.
+
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import people/domain
+import people/ports
+import people/vault
+
+pub type Refusal {
+  /// An administrator closed the access, or never opened it.
+  Disabled
+  /// Nothing says that the provider still knows this person, and only they can
+  /// change that.
+  NotSignedIn
+  /// The database gave no answer. It says nothing about the provider.
+  Store(ports.StoreError)
+}
+
+pub type Start {
+  MayStart
+  /// Somebody else asks the provider at this moment, so the answer comes soon.
+  AskAgain
+  /// The provider is silent.
+  NoAnswer(detail: String)
+}
+
+type Asked {
+  /// The word is fresh, or no question can be asked.
+  NothingToAsk
+  /// The person gave no grant, or it is lost.
+  WithoutGrant
+  Answered
+  /// Somebody else asks at this moment.
+  Busy
+  Silent(detail: String)
+}
+
+/// May new work begin. Only `MayStart` is a yes.
+pub fn may_start(
+  store: ports.Store,
+  provider: Option(ports.Provider),
+  person_id: String,
+) -> Result(Start, Refusal) {
+  use #(known, asked) <- result.try(ask(store, provider, person_id))
+  case known {
+    None -> Error(NotSignedIn)
+    Some(ports.Known(standing: domain.ShutOut, ..))
+    | Some(ports.Known(standing: domain.Waiting, ..)) -> Error(Disabled)
+    Some(ports.Known(person:, vouched:, ..)) -> {
+      let fresh = is_fresh(vouched, provider)
+      case vouched, asked {
+        _, _ if person.issuer == domain.local_issuer -> Ok(MayStart)
+        _, _ if fresh -> Ok(MayStart)
+        _, Busy -> Ok(AskAgain)
+        _, Silent(detail:) -> Ok(NoAnswer(detail:))
+        // A browser is open, or was a moment ago: its session asks.
+        Some(age), WithoutGrant if age < domain.confirm_limit -> Ok(MayStart)
+        _, WithoutGrant | _, Answered | _, NothingToAsk -> Error(NotSignedIn)
+      }
+    }
+  }
+}
+
+/// May open work go on. A provider that is silent does not stop it; one that
+/// refuses does, because that took its word away.
+pub fn may_go_on(
+  store: ports.Store,
+  provider: Option(ports.Provider),
+  person_id: String,
+) -> Result(Bool, Refusal) {
+  use #(known, _) <- result.map(ask(store, provider, person_id))
+  case known {
+    Some(ports.Known(person:, standing:, vouched:, ..)) ->
+      domain.is_active(person, standing:, vouched:)
+    None -> False
+  }
+}
+
+/// The person as they are after the question, if there was one.
+fn ask(
+  store: ports.Store,
+  provider: Option(ports.Provider),
+  person_id: String,
+) -> Result(#(Option(ports.Known), Asked), Refusal) {
+  let read = fn() { store.read_person(person_id) |> result.map_error(Store) }
+  use known <- result.try(read())
+  case known {
+    Some(ports.Known(person:, standing: domain.Admitted, vouched:, ..)) ->
+      case is_fresh(vouched, provider) || person.issuer == domain.local_issuer {
+        True -> Ok(#(known, NothingToAsk))
+        False -> {
+          use asked <- result.try(with_grant(store, provider, person))
+          case asked {
+            NothingToAsk | WithoutGrant -> Ok(#(known, asked))
+            // Whoever had the turn may have got an answer meanwhile.
+            Answered | Busy | Silent(_) -> {
+              use known <- result.map(read())
+              #(known, asked)
+            }
+          }
+        }
+      }
+    Some(ports.Known(standing: domain.ShutOut, ..))
+    | Some(ports.Known(standing: domain.Waiting, ..))
+    | None -> Ok(#(known, NothingToAsk))
+  }
+}
+
+fn is_fresh(vouched: Option(Int), provider: Option(ports.Provider)) -> Bool {
+  let limit = case provider {
+    Some(provider) -> provider.fresh_seconds
+    None -> domain.fresh_limit
+  }
+  case vouched {
+    Some(age) -> age < limit
+    None -> False
+  }
+}
+
+fn with_grant(
+  store: ports.Store,
+  provider: Option(ports.Provider),
+  person: domain.Person,
+) -> Result(Asked, Refusal) {
+  let grants = store.grants
+  use grant <- result.try(grants.read(person.id) |> result.map_error(Store))
+  case grant, provider {
+    ports.Absent, _ | ports.Withdrawn, _ -> Ok(WithoutGrant)
+    ports.Given, Some(provider) if provider.issuer == person.issuer -> {
+      use turn <- result.try(
+        grants.take_turn(person.id, provider.fresh_seconds)
+        |> result.map_error(Store),
+      )
+      case turn {
+        ports.Taken(sealed:) -> open(grants, provider, person, sealed)
+        ports.Busy -> Ok(Busy)
+        ports.Paused -> Ok(Silent("no answer a moment ago"))
+      }
+    }
+    // The installation has another provider now, or none.
+    ports.Given, _ -> Ok(NothingToAsk)
+  }
+}
+
+fn open(
+  grants: ports.Grants,
+  provider: ports.Provider,
+  person: domain.Person,
+  sealed: BitArray,
+) -> Result(Asked, Refusal) {
+  case vault.open(provider.vault, person.id, sealed) {
+    Ok(token) -> refresh(grants, provider, person, sealed, token)
+    // The secret of the hub changed.
+    Error(Nil) ->
+      grants.lose(person.id, sealed)
+      |> result.replace(WithoutGrant)
+      |> result.map_error(Store)
+  }
+}
+
+fn refresh(
+  grants: ports.Grants,
+  provider: ports.Provider,
+  person: domain.Person,
+  sealed: BitArray,
+  token: String,
+) -> Result(Asked, Refusal) {
+  case provider.refresh(token, person.subject) {
+    Ok(ports.Confirmed(refresh_token:, ..)) -> {
+      // A provider that sends no new token lets the old one be used again.
+      let token = option.unwrap(refresh_token, token)
+      use renewed <- result.try(
+        vault.seal(provider.vault, person.id, token)
+        |> result.replace_error(Store(ports.StoreDefect("not sealed"))),
+      )
+      grants.renew(person.id, renewed)
+      |> result.replace(Answered)
+      |> result.map_error(Store)
+    }
+    // After an answer that cannot be trusted the token may be spent.
+    Error(ports.Denied(_)) | Error(ports.Untrusted(_)) ->
+      grants.refuse(person.id, sealed)
+      |> result.replace(Answered)
+      |> result.map_error(Store)
+    Error(ports.Unanswered(detail:)) ->
+      grants.silent(person.id)
+      |> result.replace(Silent(detail))
+      |> result.map_error(Store)
+  }
+}

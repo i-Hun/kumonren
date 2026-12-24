@@ -10,12 +10,16 @@ import gleam/option.{None, Some}
 import people
 import people/attempt
 import people/db/sql
+import people/domain
 import people/ports
 import people/secret
+import people/vault
 import pog
 import storage
 
 pub const issuer = "https://login.example"
+
+pub const grant_secret = "the secret of the hub"
 
 pub fn with_db(run: fn(pog.Connection) -> a) -> Nil {
   let assert Ok(url) = envoy.get("DATABASE_URL")
@@ -39,7 +43,10 @@ pub fn provider(
 ) -> people.Provider {
   ports.Provider(
     issuer:,
+    fresh_seconds: domain.fresh_limit,
+    vault: vault.vault(grant_secret),
     sign_in_url: fn(_) { Ok(issuer) },
+    grant_url: fn(_, _) { Ok(issuer) },
     exchange: fn(_, _) { Ok(word(subject)) },
     refresh: fn(token, _) {
       process.send(asked, token)
@@ -67,6 +74,40 @@ pub fn sign_in_at(
   let attempt = people.new_attempt()
   let state = attempt.state(attempt)
   people.sign_in_company(store, provider, door:, attempt:, state:, code: "code")
+}
+
+/// The browser of a signed-in person comes back with a background grant.
+pub fn give(
+  store: people.Store,
+  provider: people.Provider,
+  person_id: String,
+) -> Result(Nil, people.Refusal) {
+  let attempt = people.new_attempt()
+  let state = attempt.state(attempt)
+  people.background(store, Some(provider)).keep_grant(
+    person_id,
+    attempt,
+    state,
+    "code",
+  )
+}
+
+/// As if the provider had vouched for the person so many seconds ago.
+pub fn age_word(db: pog.Connection, person_id: String, seconds: Float) -> Nil {
+  let assert Ok(returned) = sql.age_word(db, person_id, seconds)
+  assert returned.count == 1
+}
+
+/// As if the last question about the person had begun and had been left without
+/// an answer so many seconds ago.
+pub fn age_question(
+  db: pog.Connection,
+  person_id: String,
+  asked: Float,
+  silent: Float,
+) -> Nil {
+  let assert Ok(returned) = sql.age_question(db, person_id, asked, silent)
+  assert returned.count == 1
 }
 
 pub fn digest(cookie: String) -> String {
