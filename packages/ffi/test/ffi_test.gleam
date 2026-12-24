@@ -96,7 +96,9 @@ pub fn no_provider_is_a_typed_failure_test() -> Nil {
       fn(detail) { "unanswered " <> detail },
     )
   let ready = "unanswered provider_not_ready"
-  assert ffi.oidc_sign_in_url(client, ["openid"], "s", "n", "v") == Error(ready)
+  assert ffi.oidc_sign_in_url(client, ["openid"], "s", "n", "v", [])
+    == Error(ready)
+  assert ffi.oidc_scopes_supported(client) == Error(ready)
   let assert Error("unanswered " <> _) =
     ffi.oidc_exchange(client, "code", "n", "v")
   let assert Error("unanswered " <> _) =

@@ -5,10 +5,12 @@
 //// The label `production` says which version is in use. A publisher moves it
 //// to a published version, and moving it back is the rollback.
 
+import gleam/bool
 import gleam/int
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
 import hub/context.{type Context}
 import registry
 import rights
@@ -238,6 +240,50 @@ pub fn decide(
     id:,
     decision:,
     person:,
+  )
+  |> result.map_error(Skill)
+}
+
+/// The scopes whose skills work in a conversation of this person: those of the
+/// person, or in a conversation of `team` only the team and the company.
+pub fn working(
+  ctx: Context,
+  owner: String,
+  team: Option(String),
+) -> Result(List(String), Stop) {
+  use usable <- result.map(scopes(ctx, owner, rights.Use))
+  case team {
+    None -> usable
+    Some(team) ->
+      list.filter(usable, fn(scope) { scope == team || scope == "company" })
+  }
+}
+
+/// A person publishes in their own scope without a second pair of eyes, so what
+/// is there works for nobody else, shared or not.
+pub fn vouched(scope: String, owner: String, team: Option(String)) -> Bool {
+  !string.starts_with(scope, "personal/")
+  || { team == None && scope == "personal/" <> owner }
+}
+
+/// The version in use of one skill or agent, for the same conversation.
+pub fn read_working(
+  ctx: Context,
+  owner: String,
+  team: Option(String),
+  skill: Address,
+) -> Result(skill_hub.Skill, Stop) {
+  use <- bool.guard(
+    when: !vouched(skill.scope, owner, team),
+    return: Error(Skill(skill_hub.Refused(registry.NotFound))),
+  )
+  use scopes <- result.try(working(ctx, owner, team))
+  skill_hub.read_skill(
+    skill_hub.postgres(ctx.db),
+    scopes:,
+    scope: skill.scope,
+    name: skill.name,
+    label: in_use,
   )
   |> result.map_error(Skill)
 }
