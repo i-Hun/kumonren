@@ -6,6 +6,7 @@ const executablePath = process.env.E2E_CHROMIUM
 
 export default defineConfig({
   testDir: '.',
+  globalSetup: './stack.ts',
   workers: 1,
   timeout: 60_000,
   expect: { timeout: 15_000 },

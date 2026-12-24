@@ -1,5 +1,6 @@
 //// Routes of the user: send a message, stop its turn and read a session.
 
+import gleam/dict.{type Dict}
 import gleam/dynamic/decode
 import gleam/http/request
 import gleam/json
@@ -11,6 +12,8 @@ import hub/context.{type Context}
 import hub/file_api
 import hub/question_api
 import hub/reply
+import hub/steps.{type Trace}
+import hub/steps_json
 import hub/written_agent
 import questions
 import sessions
@@ -92,8 +95,17 @@ pub fn read_session(
 ) -> Response {
   use entries <- with_session(context, session_id)
   case written_agent.of_conversation(context, session_id) {
-    Ok(agent) -> session(name, agent, entries)
     Error(Nil) -> reply.problem("try_again", 503)
+    Ok(agent) -> {
+      let turns =
+        list.filter_map(entries, fn(priced) {
+          option.to_result(priced.entry.turn, Nil)
+        })
+      case steps.read(context, turns) {
+        Ok(traces) -> session(name, agent, entries, traces)
+        Error(response) -> response
+      }
+    }
   }
 }
 
@@ -167,6 +179,7 @@ fn session(
   name: String,
   agent: Option(String),
   entries: List(Priced),
+  traces: Dict(String, Trace),
 ) -> Response {
   let total =
     list.fold(entries, usage.TurnCost(0, 0), fn(total, priced) {
@@ -179,14 +192,14 @@ fn session(
     [
       #("session_id", json.string(name)),
       #("agent", json.nullable(agent, json.string)),
-      #("messages", json.array(entries, message)),
+      #("messages", json.array(entries, message(_, traces))),
       #("cost", cost(total)),
     ],
     200,
   )
 }
 
-fn message(priced: Priced) -> json.Json {
+fn message(priced: Priced, traces: Dict(String, Trace)) -> json.Json {
   let Priced(entry, spent, card, question) = priced
   let asks =
     option.values([
@@ -202,11 +215,17 @@ fn message(priced: Priced) -> json.Json {
     #(
       "turn",
       json.nullable(entry.turn, fn(turn) {
+        let trace =
+          dict.get(traces, turn.turn_id) |> result.unwrap(steps.Trace([], []))
         json.object(
-          list.append(asks, [
-            #("turn_id", json.string(turn.turn_id)),
-            #("cost", cost(spent)),
-            ..state(turn.state)
+          list.flatten([
+            asks,
+            [
+              #("turn_id", json.string(turn.turn_id)),
+              #("cost", cost(spent)),
+              ..steps_json.fields(trace)
+            ],
+            state(turn.state),
           ]),
         )
       }),
