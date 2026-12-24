@@ -81,8 +81,7 @@ pub fn lock_question(
 -- here: this statement may read the clock before it waits for the lock.
 select question_id
 from questions.question
-where question_id = $1
-for update;
+where question_id = $1;
 "
   |> pog.query
   |> pog.parameter(pog.text(question_id))

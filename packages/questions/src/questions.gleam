@@ -113,10 +113,6 @@ pub fn answer(
 ) -> Result(Outcome, Refusal) {
   use _ <- result.try(domain.check_answer(text) |> result.map_error(invalid))
   use question <- result.try(locked(tx, id))
-  use <- bool.guard(
-    when: question.turn_id != turn_id,
-    return: Error(UnknownQuestion),
-  )
   case question.state {
     Open ->
       postgres.answer(tx, id, turn_id, person, text)
