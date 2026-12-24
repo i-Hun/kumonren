@@ -100,7 +100,7 @@ fn gateway(
     let tool = string.replace(name, hub.server <> "_", hub.server <> "/")
     meanwhile(hub)
     let allowed = case answers {
-      Down | Fails(_) -> Ok(False)
+      Down | Fails(_) -> Ok(mcp_hub.not_approved)
       Works | Breaks | Pretends | Says(_) -> {
         let assert Ok(about) =
           mcp_hub.describe_tool(
@@ -112,29 +112,29 @@ fn gateway(
         approve(hub, token, tool, params(body), about.mode)
       }
     }
-    case allowed, answers {
-      Ok(True), Works -> {
+    case allowed == Ok(mcp_hub.approved), answers {
+      True, Works -> {
         process.send(hub.sent, Nil)
         Ok(result(Worked, "worked"))
       }
-      Ok(True), Says(result) -> {
+      True, Says(result) -> {
         process.send(hub.sent, Nil)
         Ok("{\"id\":1," <> result <> "}")
       }
-      Ok(True), Pretends -> {
+      True, Pretends -> {
         process.send(hub.sent, Nil)
         Ok(result(Failed, "kumoren refused: needs_yes"))
       }
-      Ok(True), Breaks | Ok(True), Down -> {
+      True, Breaks | True, Down -> {
         process.send(hub.sent, Nil)
         Error(mcp_calls.NoReply)
       }
-      _, Down -> Error(mcp_calls.NoReply)
-      _, Fails(message) ->
+      False, Down -> Error(mcp_calls.NoReply)
+      True, Fails(message) | False, Fails(message) ->
         Ok(
           "{\"id\":1,\"error\":{\"code\":1,\"message\":\"" <> message <> "\"}}",
         )
-      _, Works | _, Breaks | _, Pretends | _, Says(_) ->
+      False, Works | False, Breaks | False, Pretends | False, Says(_) ->
         Ok(result(Failed, "kumoren refused: needs_yes"))
     }
   }
@@ -146,7 +146,7 @@ pub fn approve(
   tool: String,
   params: String,
   mode: mcp_hub.Mode,
-) -> Result(Bool, mcp_hub.CallerRefusal) {
+) -> Result(mcp_hub.Approval, mcp_hub.CallerRefusal) {
   approval.approve(hub.context, token, tool, params, mode)
 }
 

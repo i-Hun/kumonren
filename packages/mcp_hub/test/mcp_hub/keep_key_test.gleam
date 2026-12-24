@@ -48,7 +48,7 @@ fn keep_in(
         process.send(kept, #(sealed, person))
         Ok(Nil)
       },
-      forget: fn(_, _) { Ok(False) },
+      forget: fn(_, _) { Ok(ports.NoKey) },
     )
   let outcome =
     mcp_hub.keep_server_key(

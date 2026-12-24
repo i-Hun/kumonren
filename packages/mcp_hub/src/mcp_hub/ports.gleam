@@ -48,6 +48,13 @@ pub type CallError {
   CallDefect(detail: String)
 }
 
+/// Whether a call may be sent, as far as people have a say in it.
+pub type Approval {
+  /// Nobody has to allow the call, or a person did.
+  Approved
+  NotApproved
+}
+
 /// What a decision about one call asks.
 pub type Calls {
   Calls(
@@ -55,11 +62,10 @@ pub type Calls {
     scopes: fn(String) -> Result(List(String), CallError),
     catalog: Catalog,
     keys: Keys,
-    /// Whether nobody has to allow the call with these `params` of a tool, by its
-    /// reference, or a person did; their yes is used up with that. The last
-    /// value is the mode of the tool now. A person who was asked decides also
-    /// when it asks no more.
-    approve: fn(String, String, String, Mode) -> Result(Bool, CallError),
+    /// Gets the token, the reference of the tool, the `params` and the mode of
+    /// the tool now. It uses up the yes of a person. A person who was asked
+    /// decides also when the tool asks no more.
+    approve: fn(String, String, String, Mode) -> Result(Approval, CallError),
   )
 }
 
@@ -78,6 +84,14 @@ pub type Published {
   SameVersion(Int)
 }
 
+/// Whether a server could be switched.
+pub type Switched {
+  /// It is so now, or was before.
+  Switched
+  /// This scope has no such server.
+  NoServer
+}
+
 /// The servers of the installation and their published texts.
 pub type Catalog {
   Catalog(
@@ -86,12 +100,18 @@ pub type Catalog {
     /// The text in use, or nothing when none was published.
     body: fn(Entry) -> Result(Option(String), StoreError),
     publish: fn(Entry, String, String) -> Result(Published, PublishError),
-    /// Whether this scope has such a server. Who did it comes last.
-    switch: fn(Entry, Switch, String) -> Result(Bool, StoreError),
+    /// Who did it comes last.
+    switch: fn(Entry, Switch, String) -> Result(Switched, StoreError),
     /// For a restored database: a server may have been switched off since the
     /// backup. How many were on. The installation did it.
     switch_all_off: fn() -> Result(Int, StoreError),
   )
+}
+
+/// Whether there was a key to forget.
+pub type KeyRemoval {
+  KeyForgotten
+  NoKey
 }
 
 /// The encrypted keys of servers, one for a server.
@@ -102,7 +122,7 @@ pub type Keys {
     find: fn(String) -> Result(Option(Sealed), StoreError),
     /// Replaces the last one. Who did it comes last.
     keep: fn(Sealed, Entry, String) -> Result(Nil, StoreError),
-    /// Whether there was one for a server of this scope.
-    forget: fn(Entry, String) -> Result(Bool, StoreError),
+    /// Of a server of this scope. Who did it comes last.
+    forget: fn(Entry, String) -> Result(KeyRemoval, StoreError),
   )
 }

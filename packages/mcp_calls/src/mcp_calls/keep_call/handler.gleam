@@ -8,7 +8,7 @@ import gleam/int
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
-import mcp_calls/ports.{type Records, type StoreError}
+import mcp_calls/ports.{type Passage, type Records, type StoreError}
 
 /// The call and its exact arguments: the record keeps only a digest of them.
 pub type Command {
@@ -31,15 +31,22 @@ pub fn start(
   command: Command,
 ) -> Result(Earlier, StoreError) {
   let Command(turn_id:, call_id:, ..) = command
-  use new <- result.try(records.start(turn_id, call_id, digest(command)))
-  use <- bool.guard(new, Ok(New))
-  use earlier <- result.try(find(records, command))
-  use <- bool.guard(earlier != New, Ok(earlier))
-  Error(ports.StoreDefect("a started call without a record"))
+  use started <- result.try(records.start(turn_id, call_id, digest(command)))
+  case started {
+    ports.StartedNow -> Ok(New)
+    ports.StartedBefore -> {
+      use earlier <- result.try(find(records, command))
+      use <- bool.guard(earlier != New, Ok(earlier))
+      Error(ports.StoreDefect("a started call without a record"))
+    }
+  }
 }
 
-/// `True` once for a call that was written down.
-pub fn allow(records: Records, command: Command) -> Result(Bool, StoreError) {
+/// `LetThrough` once for a call that was written down.
+pub fn allow(
+  records: Records,
+  command: Command,
+) -> Result(Passage, StoreError) {
   records.allow(command.turn_id, command.call_id, digest(command))
 }
 

@@ -4,7 +4,9 @@ import envoy
 import gleam/erlang/process
 import gleam/int
 import gleam/list
-import mcp_calls.{Finished, New, Reused, Unfinished}
+import mcp_calls.{
+  Closed, Finished, HeldBack, LetThrough, New, NotClosed, Reused, Unfinished,
+}
 import pog
 import storage
 
@@ -60,16 +62,16 @@ pub fn a_call_is_let_through_once_test() -> Nil {
     mcp_calls.allow_call(db, turn_id:, call_id:, tool:, arguments: "{}")
   }
   let close = mcp_calls.close_call(db, turn_id:, call_id: _, result: "not sent")
-  assert allow("c1", "t") == Ok(False)
+  assert allow("c1", "t") == Ok(HeldBack)
   let assert Ok(New) = start("c1")
-  assert allow("c1", "other") == Ok(False)
-  assert allow("c1", "t") == Ok(True)
-  assert allow("c1", "t") == Ok(False)
+  assert allow("c1", "other") == Ok(HeldBack)
+  assert allow("c1", "t") == Ok(LetThrough)
+  assert allow("c1", "t") == Ok(HeldBack)
   // Whoever closes it learns that it may have been sent.
-  assert close("c1") == Ok(False)
+  assert close("c1") == Ok(NotClosed)
   let assert Ok(New) = start("c2")
-  assert close("c2") == Ok(True)
-  assert allow("c2", "t") == Ok(False)
+  assert close("c2") == Ok(Closed)
+  assert allow("c2", "t") == Ok(HeldBack)
   assert start("c2") == Ok(Finished("not sent"))
 }
 

@@ -37,22 +37,22 @@ fn switch(
   entry: Entry,
   to: catalog.Switch,
   person: String,
-) -> Result(Bool, ports.StoreError) {
+) -> Result(ports.Switched, ports.StoreError) {
   let enabled = to == catalog.On
   use tx <- storage.transaction(db, on_failure: store.failure)
   use returned <- result.try(
     query(sql.switch_server(tx, entry.name, entry.scope, enabled)),
   )
   case returned.rows {
-    [] -> Ok(False)
-    [row, ..] if row.was_enabled == enabled -> Ok(True)
+    [] -> Ok(ports.NoServer)
+    [row, ..] if row.was_enabled == enabled -> Ok(ports.Switched)
     _ -> {
       let name = case to {
         catalog.On -> "mcp.server_on"
         catalog.Off -> "mcp.server_off"
       }
       records.changed(tx, name, audit.Person(person), entry)
-      |> result.replace(True)
+      |> result.replace(ports.Switched)
     }
   }
 }

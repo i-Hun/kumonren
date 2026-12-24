@@ -132,8 +132,8 @@ pub fn run(
         ForgetKey -> {
           use keys <- result.try(keys(db, secret))
           mcp_hub.forget_server_key(keys, scope:, server:, person:)
-          |> result.map(fn(forgotten) {
-            case forgotten {
+          |> result.map(fn(removal) {
+            case removal == mcp_hub.key_forgotten {
               True -> server <> " gets no key any more."
               False -> server <> " had no key."
             }

@@ -7,6 +7,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import mcp_hub
 import mcp_hub/catalog_support
+import mcp_hub/ports
 import mcp_hub/support
 import mcp_hub/vault
 
@@ -52,9 +53,9 @@ pub fn a_new_key_takes_the_place_of_the_last_test() -> Nil {
   assert sealed.url == "https://new.example/mcp"
   assert vault.open(keys.vault, sealed) == Ok("three")
   let forget = mcp_hub.forget_server_key(keys, scope: _, server:, person: "bob")
-  assert forget("team/other") == Ok(False)
-  assert forget("installation") == Ok(True)
-  assert forget("installation") == Ok(False)
+  assert forget("team/other") == Ok(ports.NoKey)
+  assert forget("installation") == Ok(mcp_hub.key_forgotten)
+  assert forget("installation") == Ok(ports.NoKey)
   assert keys.find(server) == Ok(None)
   // The log names who and which server, and nothing else.
   let assert Ok(actions) = audit.actions(db, after: 0, limit: 100_000)

@@ -201,7 +201,7 @@ pub fn a_call_without_a_question_that_was_not_sent_is_over_test() -> Nil {
       params,
       mcp_hub.allow,
     )
-    == Ok(False)
+    == Ok(mcp_hub.not_approved)
 }
 
 pub fn a_server_cannot_pretend_that_the_hub_refused_test() -> Nil {
@@ -317,10 +317,10 @@ pub fn a_late_question_of_the_gateway_gets_a_no_test() -> Nil {
   }
   // Neither for something else than the person allowed, nor for a call that the
   // hub did not make.
-  assert ask("drop", "{\"id\":8}") == Ok(False)
-  assert ask("find", "{}") == Ok(False)
+  assert ask("drop", "{\"id\":8}") == Ok(mcp_hub.not_approved)
+  assert ask("find", "{}") == Ok(mcp_hub.not_approved)
   let _ = tools_support.call(hub, turn, "c1", "drop", "{}")
-  assert ask("drop", "{}") == Ok(False)
+  assert ask("drop", "{}") == Ok(mcp_hub.not_approved)
 }
 
 /// Whoever was asked decides, also when the tool asks nobody any more.

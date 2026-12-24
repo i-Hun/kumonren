@@ -14,7 +14,7 @@ import hub/mcp/caller
 import hub/send_record
 import identity
 import mcp_calls
-import mcp_hub.{type CallerRefusal}
+import mcp_hub.{type Approval, type CallerRefusal}
 import sessions
 import storage
 
@@ -29,7 +29,7 @@ const no_yes = [
   approvals.AlreadyUsed,
 ]
 
-/// `True` once for a call that a person allowed, with this tool and these
+/// `approved` once for a call that a person allowed, with this tool and these
 /// arguments, and once for a call that the hub wrote down, when nobody was asked
 /// and the tool does not ask now.
 pub fn approve(
@@ -38,13 +38,13 @@ pub fn approve(
   reference: String,
   params: String,
   mode: mcp_hub.Mode,
-) -> Result(Bool, CallerRefusal) {
+) -> Result(Approval, CallerRefusal) {
   use grant <- result.try(
     identity.read_turn_token(context.turn_key, context.clock, token:)
     |> result.replace_error(mcp_hub.NotSignedIn),
   )
   case mcp_calls.read_params(params) {
-    Error(mcp_calls.UnreadableCall(_)) -> Ok(False)
+    Error(mcp_calls.UnreadableCall(_)) -> Ok(mcp_hub.not_approved)
     Ok(#(id, arguments)) -> {
       let call = Call(grant:, id:, tool: reference, arguments:)
       let request_id = send_record.request_id(grant.turn_id, id)
@@ -60,14 +60,14 @@ pub fn approve(
         |> result.replace_error(mcp_hub.Undecided),
       )
       case held_call.begin(context, call, Allowed(request_id:, person:)) {
-        Ok(Nil) -> Ok(True)
+        Ok(Nil) -> Ok(mcp_hub.approved)
         Error(failure) -> refused(failure)
       }
     }
   }
 }
 
-fn free(context: Context, call: Call) -> Result(Bool, CallerRefusal) {
+fn free(context: Context, call: Call) -> Result(Approval, CallerRefusal) {
   let turn_id = call.grant.turn_id
   use tx <- storage.transaction(context.db, fn(failure) {
     broken(send_record.unavailable(failure))
@@ -84,6 +84,12 @@ fn free(context: Context, call: Call) -> Result(Bool, CallerRefusal) {
     tool: call.tool,
     arguments: call.arguments,
   )
+  |> result.map(fn(passage) {
+    case passage {
+      mcp_calls.LetThrough -> mcp_hub.approved
+      mcp_calls.HeldBack -> mcp_hub.not_approved
+    }
+  })
   |> result.map_error(fn(refusal) {
     case refusal {
       mcp_calls.TryAgain -> mcp_hub.Undecided
@@ -92,12 +98,12 @@ fn free(context: Context, call: Call) -> Result(Bool, CallerRefusal) {
   })
 }
 
-fn refused(failure: Failure) -> Result(Bool, CallerRefusal) {
+fn refused(failure: Failure) -> Result(Approval, CallerRefusal) {
   case failure {
     held_call.Claim(refusal) -> Error(caller.claim_refused(refusal))
     held_call.Stored(refusal) ->
       case list.contains(no_yes, refusal) {
-        True -> Ok(False)
+        True -> Ok(mcp_hub.not_approved)
         False -> Error(broken(refusal))
       }
   }

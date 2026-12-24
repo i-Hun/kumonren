@@ -17,7 +17,10 @@ pub fn records(db: pog.Connection) -> Records {
       use started <- result.map(
         query(sql.start_call(db, turn_id, call_id, digest)),
       )
-      started.rows != []
+      case started.rows {
+        [] -> ports.StartedBefore
+        _ -> ports.StartedNow
+      }
     },
     find: fn(turn_id, call_id) {
       use found <- result.map(query(sql.find_call(db, turn_id, call_id)))
@@ -31,13 +34,19 @@ pub fn records(db: pog.Connection) -> Records {
       use allowed <- result.map(
         query(sql.allow_call(db, turn_id, call_id, digest)),
       )
-      allowed.rows != []
+      case allowed.rows {
+        [] -> ports.HeldBack
+        _ -> ports.LetThrough
+      }
     },
     close: fn(turn_id, call_id, text) {
       use closed <- result.map(
         query(sql.close_call(db, turn_id, call_id, text)),
       )
-      closed.rows != []
+      case closed.rows {
+        [] -> ports.NotClosed
+        _ -> ports.Closed
+      }
     },
     store_result: fn(turn_id, call_id, text) {
       use stored <- result.try(

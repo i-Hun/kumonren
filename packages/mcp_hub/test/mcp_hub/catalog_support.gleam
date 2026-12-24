@@ -53,7 +53,7 @@ pub fn keys(url: String) -> mcp_hub.Keys {
       }
     },
     keep: fn(_, _, _) { Ok(Nil) },
-    forget: fn(_, _) { Ok(True) },
+    forget: fn(_, _) { Ok(ports.KeyForgotten) },
   )
 }
 
@@ -89,7 +89,7 @@ pub fn store() -> mcp_hub.Catalog {
     },
     body: fn(entry) { Ok(dict.get(bodies, entry.name) |> option.from_result) },
     publish: fn(_, _, _) { Ok(ports.NewVersion(1)) },
-    switch: fn(_, _, _) { Ok(True) },
+    switch: fn(_, _, _) { Ok(ports.Switched) },
     switch_all_off: fn() { Ok(4) },
   )
 }

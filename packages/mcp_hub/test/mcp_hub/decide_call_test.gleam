@@ -47,7 +47,12 @@ fn calls() -> ports.Calls {
     },
     catalog: catalog_support.store(),
     keys: catalog_support.keys("https://crm.example/mcp"),
-    approve: fn(_, _, _, mode) { Ok(mode == catalog.Allow) },
+    approve: fn(_, _, _, mode) {
+      case mode {
+        catalog.Allow -> Ok(ports.Approved)
+        catalog.Ask -> Ok(ports.NotApproved)
+      }
+    },
   )
 }
 
@@ -152,12 +157,12 @@ pub fn a_yes_of_a_person_lets_this_call_through_test() -> Nil {
     ports.Calls(..calls(), approve:)
     |> ask_with(question(["crm"], "tools/call", params, "tok"))
   }
-  assert with(Ok(True), delete) == Ok(bytes(yes_with_key))
+  assert with(Ok(ports.Approved), delete) == Ok(bytes(yes_with_key))
   assert process.receive(asked, 0)
     == Ok(#("tok", "crm/delete_customer", delete, catalog.Ask))
-  assert with(Ok(False), delete) == no("needs_yes")
+  assert with(Ok(ports.NotApproved), delete) == no("needs_yes")
   // A person may have been asked before the tool stopped asking.
-  assert with(Ok(False), find) == no("needs_yes")
+  assert with(Ok(ports.NotApproved), find) == no("needs_yes")
   assert with(Error(ports.CallUndecided), delete) == no("try_again")
   assert with(Error(ports.TurnOver), delete) == no("turn_over")
   assert with(Error(ports.CallDefect("secret detail")), delete)
@@ -173,7 +178,7 @@ pub fn nobody_is_asked_for_a_yes_that_cannot_help_test() -> Nil {
       keys: catalog_support.keys("https://crm.example/old"),
       approve: fn(_, _, _, _) {
         process.send(asked, Nil)
-        Ok(True)
+        Ok(ports.Approved)
       },
     )
   assert ask_with(calls, question(["crm"], "tools/call", delete, "tok"))

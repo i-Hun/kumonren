@@ -71,7 +71,7 @@ pub fn handle(
   )
   use key <- result.try(key(calls, name, server))
   // Last: after a yes that is used up nothing may refuse the call.
-  use approved <- result.try(
+  use approval <- result.try(
     calls.approve(
       command.token,
       catalog.reference(name, tool_name),
@@ -80,8 +80,10 @@ pub fn handle(
     )
     |> result.map_error(Caller),
   )
-  use <- bool.guard(!approved, Error(NeedsYes))
-  Ok(key)
+  case approval {
+    ports.Approved -> Ok(key)
+    ports.NotApproved -> Error(NeedsYes)
+  }
 }
 
 fn key(

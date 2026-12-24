@@ -104,11 +104,11 @@ fn finish(
   let unsent = fn(why) {
     let result = "not sent: " <> why
     case mcp_calls.close_call(context.db, turn_id:, call_id: call.id, result:) {
-      Ok(True) -> {
+      Ok(mcp_calls.Closed) -> {
         log(audit.Denied)
         send_reply.done(result)
       }
-      Ok(False) -> {
+      Ok(mcp_calls.NotClosed) -> {
         log(audit.Unconfirmed)
         send_reply.unknown()
       }

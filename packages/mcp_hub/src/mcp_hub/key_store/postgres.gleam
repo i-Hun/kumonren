@@ -55,14 +55,14 @@ fn forget(
   db: pog.Connection,
   entry: Entry,
   person: String,
-) -> Result(Bool, ports.StoreError) {
+) -> Result(ports.KeyRemoval, ports.StoreError) {
   use tx <- storage.transaction(db, on_failure: store.failure)
   use returned <- result.try(query(sql.forget_key(tx, entry.name, entry.scope)))
   case returned.rows {
-    [] -> Ok(False)
+    [] -> Ok(ports.NoKey)
     _ ->
       records.changed(tx, "mcp.key_forgotten", audit.Person(person), entry)
-      |> result.replace(True)
+      |> result.replace(ports.KeyForgotten)
   }
 }
 

@@ -183,29 +183,54 @@ fn earlier(
   |> result.map_error(refusal)
 }
 
-/// Whether the gateway may send this call: once, when `start_call` wrote it down
-/// and nobody closed it.
+/// Whether the gateway may send a call.
+pub type Passage {
+  /// This once.
+  LetThrough
+  HeldBack
+}
+
+/// Lets a call through once, when `start_call` wrote it down and nobody closed
+/// it.
 pub fn allow_call(
   db: pog.Connection,
   turn_id turn_id: String,
   call_id call_id: String,
   tool tool: String,
   arguments arguments: String,
-) -> Result(Bool, Refusal) {
+) -> Result(Passage, Refusal) {
   keep_call.Command(turn_id:, call_id:, tool:, arguments:)
   |> keep_call.allow(postgres.records(db), _)
+  |> result.map(fn(passage) {
+    case passage {
+      ports.LetThrough -> LetThrough
+      ports.HeldBack -> HeldBack
+    }
+  })
   |> result.map_error(refusal)
 }
 
-/// Ends a call that was not sent, so that nothing can send it later. `False` when
-/// the hub had let it through.
+/// Whether a call was closed without being sent.
+pub type Closing {
+  Closed
+  /// The hub had let it through, so it may have been sent, or it has a result.
+  NotClosed
+}
+
+/// Ends a call that was not sent, so that nothing can send it later.
 pub fn close_call(
   db: pog.Connection,
   turn_id turn_id: String,
   call_id call_id: String,
   result result: String,
-) -> Result(Bool, Refusal) {
+) -> Result(Closing, Refusal) {
   postgres.records(db).close(turn_id, call_id, result)
+  |> result.map(fn(closing) {
+    case closing {
+      ports.Closed -> Closed
+      ports.NotClosed -> NotClosed
+    }
+  })
   |> result.map_error(refusal)
 }
 

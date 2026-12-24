@@ -27,17 +27,37 @@ pub type Record {
   Record(digest: String, result: Option(String))
 }
 
+/// Whether a call was written down now.
+pub type Started {
+  StartedNow
+  StartedBefore
+}
+
+/// Whether the gateway may send a call.
+pub type Passage {
+  /// This once.
+  LetThrough
+  HeldBack
+}
+
+/// Whether a call was closed without being sent.
+pub type Closing {
+  Closed
+  /// The call was let through before, has a result or was never started.
+  NotClosed
+}
+
 /// The records of calls that need no yes. The first texts are the turn and the
 /// call.
 pub type Records {
   Records(
-    /// Whether this is a new call. The third text is its digest.
-    start: fn(String, String, String) -> Result(Bool, StoreError),
+    /// Writes down a new call. The third text is its digest.
+    start: fn(String, String, String) -> Result(Started, StoreError),
     find: fn(String, String) -> Result(Option(Record), StoreError),
     /// Whether the gateway may send this call now. The third text is its digest.
-    allow: fn(String, String, String) -> Result(Bool, StoreError),
-    /// Stores a result in place of a permission. Whether there was none.
-    close: fn(String, String, String) -> Result(Bool, StoreError),
+    allow: fn(String, String, String) -> Result(Passage, StoreError),
+    /// Stores a result in place of a permission.
+    close: fn(String, String, String) -> Result(Closing, StoreError),
     store_result: fn(String, String, String) -> Result(Nil, StoreError),
   )
 }
