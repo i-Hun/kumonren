@@ -36,13 +36,18 @@ async function load() {
     }
     return
   }
-  mayDecide.value = history.data.may_publish
   inUse.value = history.data.in_use
   next.value = Math.max(0, ...history.data.versions.map((v) => v.version)) + 1
   const old = await api.GET('/api/v1/skills/{name}/versions/{version}', {
     params: { path: { name, version: base }, query: { scope } },
   })
-  before.value = old.data?.files
+  // Nobody should take a change without seeing what it replaces.
+  if (!old.data) {
+    problem.value = problemText(old.error, old.response.status)
+    return
+  }
+  before.value = old.data.files
+  mayDecide.value = history.data.may_publish
 }
 
 async function decide(decision: 'take' | 'decline') {

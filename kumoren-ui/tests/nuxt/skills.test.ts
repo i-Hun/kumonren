@@ -2,6 +2,7 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { clearNuxtState } from '#imports'
 import SkillFiles from '~/components/SkillFiles.vue'
+import ProposalPage from '~/pages/proposals/[id].vue'
 import VersionPage from '~/pages/skills/[name]/versions/[version].vue'
 import SkillsPage from '~/pages/skills/index.vue'
 
@@ -167,6 +168,38 @@ describe('skills', () => {
 
     await vi.waitFor(() => expect(page.text()).toContain('The hub is busy'))
     expect(page.find('textarea').exists()).toBe(false)
+  })
+
+  it('offers no decision when the text before a change cannot be read', async () => {
+    hub({
+      'GET /api/v1/me': signedIn,
+      'GET /api/v1/skill-proposals/c1': {
+        body: {
+          id: 'c1',
+          scope: 'team/ops',
+          name: 'invoices',
+          from: 'personal/p2',
+          base: 1,
+          note: 'shorter',
+          state: 'waiting',
+          files: [{ path: 'SKILL.md', text: 'y' }],
+        },
+      },
+      'GET /api/v1/skills/invoices/history': {
+        body: {
+          versions: [{ version: 1, state: 'published', sha256: 'abc' }],
+          in_use: 1,
+          moves: 1,
+          may_publish: true,
+        },
+      },
+      'GET /api/v1/skills/invoices/versions/1': { status: 503, body: { error: 'try_again' } },
+    })
+
+    const page = await mountSuspended(ProposalPage, { route: '/proposals/c1' })
+
+    await vi.waitFor(() => expect(page.text()).toContain('The hub is busy'))
+    expect(page.text()).not.toContain('Take as version')
   })
 
   it('shows the text of a skill as text, never as HTML', async () => {

@@ -7,6 +7,7 @@ const props = defineProps<{ scope: string; name: string; mayPublish: boolean }>(
 
 const api = useHubApi()
 const changes = ref<Change[]>([])
+const loaded = ref(false)
 const other = ref('')
 const problem = ref('')
 const busy = ref(false)
@@ -26,8 +27,10 @@ async function load() {
   const { data, error, response } = await api.GET('/api/v1/skills/{name}/access', {
     params: { path: { name: props.name }, query: { scope: props.scope } },
   })
-  if (data) changes.value = data.changes
-  else problem.value = problemText(error, response.status)
+  if (data) {
+    changes.value = data.changes
+    loaded.value = true
+  } else problem.value = problemText(error, response.status)
 }
 
 async function give(scope: string, given: boolean) {
@@ -49,7 +52,7 @@ onMounted(load)
 <template>
   <section class="space-y-2">
     <h2 class="text-lg font-semibold text-highlighted">Who else may use it</h2>
-    <p v-if="!shared.length">Nobody else.</p>
+    <p v-if="loaded && !shared.length">Nobody else.</p>
     <ul v-else class="space-y-1">
       <li v-for="change in shared" :key="change.with" class="flex items-center gap-2">
         <span class="font-mono">{{ change.with }}</span>
