@@ -22,6 +22,7 @@ import hub/openapi_event_calls
 import hub/openapi_file_calls
 import hub/openapi_key_calls
 import hub/openapi_memory_calls
+import hub/openapi_question_calls
 import hub/openapi_skill_calls
 import hub/openapi_skill_sharing_calls
 import hub/openapi_team_calls
@@ -110,6 +111,8 @@ fn other_operation(of: Operation) -> Nil {
     Post, "/api/v1/sessions/{name}/turns/{turn_id}/stop" -> stop_turn(of)
     Post, "/api/v1/sessions/{name}/turns/{turn_id}/approvals/{id}" ->
       openapi_card_calls.answer_card(of)
+    Post, "/api/v1/sessions/{name}/turns/{turn_id}/questions/{id}" ->
+      openapi_question_calls.answer_question(of)
     _, "/api/v1/sessions/{name}/files" <> _ -> own_files(of)
     Get, "/api/v1/board" -> read_board(of)
     Get, "/api/v1/turns/{turn_id}/events" -> openapi_event_calls.read_events(of)
