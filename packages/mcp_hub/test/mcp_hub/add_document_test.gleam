@@ -35,13 +35,13 @@ fn command(name: String, body: String) -> handler.Command {
   handler.Command(name:, body:)
 }
 
-pub fn a_new_body_is_added_test() {
+pub fn a_new_body_is_added_test() -> Nil {
   let digest = domain.digest(body)
   assert handler.handle(answering(domain.Inserted), command("atlas-a", body))
     == Ok(domain.Added(digest))
 }
 
-pub fn the_same_body_is_a_replay_test() {
+pub fn the_same_body_is_a_replay_test() -> Nil {
   let digest = domain.digest(body)
   assert handler.handle(
       answering(domain.Present(digest)),
@@ -50,7 +50,7 @@ pub fn the_same_body_is_a_replay_test() {
     == Ok(domain.AlreadyThere(digest))
 }
 
-pub fn another_body_under_a_name_is_refused_test() {
+pub fn another_body_under_a_name_is_refused_test() -> Nil {
   assert handler.handle(
       answering(domain.Present("one")),
       command("atlas-a", body),
@@ -58,7 +58,7 @@ pub fn another_body_under_a_name_is_refused_test() {
     == Error(handler.NameTaken)
 }
 
-pub fn the_digest_is_lower_case_hex_test() {
+pub fn the_digest_is_lower_case_hex_test() -> Nil {
   // Known answers of sha256 over UTF-8.
   assert domain.digest("")
     == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -66,7 +66,7 @@ pub fn the_digest_is_lower_case_hex_test() {
     == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 }
 
-pub fn invalid_names_never_reach_the_store_test() {
+pub fn invalid_names_never_reach_the_store_test() -> Nil {
   let refused = fn(name: String) {
     let assert Error(handler.InvalidName) =
       handler.handle(unreachable(), command(name, body))
@@ -81,14 +81,14 @@ pub fn invalid_names_never_reach_the_store_test() {
   refused(string.repeat("a", 129))
 }
 
-pub fn a_name_of_128_characters_passes_test() {
+pub fn a_name_of_128_characters_passes_test() -> Nil {
   let name = string.repeat("a", 128)
   let digest = domain.digest(body)
   assert handler.handle(answering(domain.Inserted), command(name, body))
     == Ok(domain.Added(digest))
 }
 
-pub fn invalid_reports_never_reach_the_store_test() {
+pub fn invalid_reports_never_reach_the_store_test() -> Nil {
   let refused = fn(body: String) {
     let assert Error(handler.InvalidReport) =
       handler.handle(unreachable(), command("atlas-a", body))
@@ -103,7 +103,7 @@ pub fn invalid_reports_never_reach_the_store_test() {
   )
 }
 
-pub fn a_body_over_the_limit_never_reaches_the_store_test() {
+pub fn a_body_over_the_limit_never_reaches_the_store_test() -> Nil {
   // Valid JSON, so only the size can refuse it.
   let padded = fn(size: Int) {
     body <> string.repeat(" ", size - string.code_unit_size(body))
@@ -117,7 +117,7 @@ pub fn a_body_over_the_limit_never_reaches_the_store_test() {
     == Error(handler.InvalidReport)
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   assert handler.handle(fails(ports.StoreUnavailable), command("atlas-a", body))
     == Error(handler.TryAgain)
   assert handler.handle(fails(ports.StoreDefect("x")), command("atlas-a", body))

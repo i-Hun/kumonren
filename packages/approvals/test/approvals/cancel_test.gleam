@@ -12,7 +12,7 @@ fn cancel(
   approvals.cancel(store, request_id: "r-1", turn_id:)
 }
 
-pub fn a_request_is_cancelled_test() {
+pub fn a_request_is_cancelled_test() -> Nil {
   let store = fn(step) {
     fake.cancel(fn(request_id, turn_id) {
       assert request_id == "r-1"
@@ -24,14 +24,14 @@ pub fn a_request_is_cancelled_test() {
   assert cancel(store(domain.AlreadyDone), "t-1") == Ok(approvals.Repeated)
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   assert cancel(fake.unreachable(), "")
     == Error(approvals.Invalid(field: "turn_id"))
   assert approvals.cancel(fake.unreachable(), request_id: "", turn_id: "t-1")
     == Error(approvals.Invalid(field: "request_id"))
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   let answer = fn(error) {
     cancel(fake.cancel(fn(_, _) { Error(error) }), "t-1")
   }

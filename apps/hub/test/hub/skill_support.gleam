@@ -5,7 +5,7 @@ import gleam/http.{type Method, Get, Post, Put}
 import gleam/http/request
 import gleam/json.{type Json}
 import gleam/option.{None}
-import hub/company_people.{someone}
+import hub/company_people
 import hub/context.{type Context}
 import hub/openapi
 import hub/support
@@ -42,7 +42,8 @@ pub fn with_skills(run: fn(Skills) -> Nil) -> Nil {
   use admin <- company_people.with_administrator(db)
   assert admin != people.local_user.id
   let team = company_people.team_of(db, admin, people.local_user.id)
-  let foreign = company_people.team_of(db, admin, someone(db, "Stranger").id)
+  let foreign =
+    company_people.team_of(db, admin, company_people.someone(db, "Stranger").id)
   let name = support.fresh("s")
   let foreign = "team/" <> foreign
   run(Skills(

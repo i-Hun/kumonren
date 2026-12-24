@@ -178,7 +178,7 @@ pub fn requested(logs: List(Log)) -> List(domain.ModelRequest) {
   list.filter_map(logs, fn(entry) {
     case entry {
       Requested(request) -> Ok(request)
-      _ -> Error(Nil)
+      Recorded(..) | Executed(_) | Controlled(_) | SteeringRead -> Error(Nil)
     }
   })
 }
@@ -187,7 +187,7 @@ pub fn recorded(logs: List(Log)) -> List(List(domain.Entry)) {
   list.filter_map(logs, fn(entry) {
     case entry {
       Recorded(_, entries, _) -> Ok(entries)
-      _ -> Error(Nil)
+      Requested(_) | Executed(_) | Controlled(_) | SteeringRead -> Error(Nil)
     }
   })
 }
@@ -196,7 +196,7 @@ pub fn executed(logs: List(Log)) -> List(List(ports.ToolCall)) {
   list.filter_map(logs, fn(entry) {
     case entry {
       Executed(calls) -> Ok(calls)
-      _ -> Error(Nil)
+      Requested(_) | Recorded(..) | Controlled(_) | SteeringRead -> Error(Nil)
     }
   })
 }
@@ -205,7 +205,7 @@ pub fn controlled(logs: List(Log)) -> List(domain.Control) {
   list.filter_map(logs, fn(entry) {
     case entry {
       Controlled(control) -> Ok(control)
-      _ -> Error(Nil)
+      Requested(_) | Recorded(..) | Executed(_) | SteeringRead -> Error(Nil)
     }
   })
 }
@@ -215,7 +215,12 @@ pub fn results(entries: List(domain.Entry)) -> List(#(String, String)) {
     case entry {
       domain.Said(ports.ToolResult(call_id, content, None)) ->
         Ok(#(call_id, content))
-      _ -> Error(Nil)
+      domain.Said(ports.System(_))
+      | domain.Said(ports.User(_))
+      | domain.Said(ports.Assistant(..))
+      | domain.Said(ports.ToolResult(..))
+      | domain.Dispatched(_)
+      | domain.Held(_) -> Error(Nil)
     }
   })
 }
@@ -236,7 +241,7 @@ pub fn has_dispatched(entries: List(domain.Entry), call_id: String) -> Bool {
   list.any(entries, fn(entry) {
     case entry {
       domain.Dispatched(id) -> id == call_id
-      _ -> False
+      domain.Said(_) | domain.Held(_) -> False
     }
   })
 }
@@ -245,7 +250,11 @@ pub fn assistant_calls(entries: List(domain.Entry)) -> List(ports.ToolCall) {
   list.filter_map(entries, fn(entry) {
     case entry {
       domain.Said(ports.Assistant(tool_calls: calls, ..)) -> Ok(calls)
-      _ -> Error(Nil)
+      domain.Said(ports.System(_))
+      | domain.Said(ports.User(_))
+      | domain.Said(ports.ToolResult(..))
+      | domain.Dispatched(_)
+      | domain.Held(_) -> Error(Nil)
     }
   })
   |> list.flatten

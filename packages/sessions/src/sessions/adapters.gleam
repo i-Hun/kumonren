@@ -6,6 +6,7 @@ import sessions/claim_turn/postgres as claim
 import sessions/close_stopped/postgres as close
 import sessions/complete_turn/postgres as complete
 import sessions/confirm_stop/postgres as confirm
+import sessions/end_unfinished/postgres as end_unfinished
 import sessions/fail_turn/postgres as fail
 import sessions/open_turn/postgres as open
 import sessions/ports
@@ -24,6 +25,7 @@ pub fn turns(db: pog.Connection) -> ports.TurnStore {
     stop: stop.adapter(db),
     confirm_stop: confirm.adapter(db),
     close_stopped: close.adapter(db),
+    end_unfinished: fn() { end_unfinished.end_all(db) },
   )
 }
 

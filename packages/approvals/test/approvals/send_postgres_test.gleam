@@ -2,7 +2,7 @@
 //// transaction of the caller.
 
 import approvals
-import approvals/db.{arguments, fresh}
+import approvals/db
 import gleam/list
 import gleam/option.{None, Some}
 import pog
@@ -25,7 +25,7 @@ fn use_in(
 ) -> Result(Nil, approvals.Refusal) {
   case
     pog.transaction(db, fn(tx) {
-      approvals.use_for_send(tx, id, turn, call, "mail.send", arguments)
+      approvals.use_for_send(tx, id, turn, call, "mail.send", db.arguments)
     })
   {
     Ok(Nil) -> Ok(Nil)
@@ -34,9 +34,9 @@ fn use_in(
   }
 }
 
-pub fn one_yes_writes_one_record_test() {
+pub fn one_yes_writes_one_record_test() -> Nil {
   use db <- db.with_db
-  let #(id, turn) = #(fresh("send"), fresh("turn"))
+  let #(id, turn) = #(db.fresh("send"), db.fresh("turn"))
   yes(db, id, turn)
   assert approvals.find_send(db, turn, "c1") == Ok(None)
   let jobs = list.repeat(fn() { use_in(db, id, turn, "c1") }, 20)
@@ -49,28 +49,28 @@ pub fn one_yes_writes_one_record_test() {
     == Ok(Some(approvals.Send(result: Some("ok"))))
 }
 
-pub fn a_rolled_back_transaction_keeps_the_yes_test() {
+pub fn a_rolled_back_transaction_keeps_the_yes_test() -> Nil {
   use db <- db.with_db
-  let #(id, turn) = #(fresh("send"), fresh("turn"))
+  let #(id, turn) = #(db.fresh("send"), db.fresh("turn"))
   yes(db, id, turn)
   let assert Error(_) =
     pog.transaction(db, fn(tx) {
       let assert Ok(Nil) =
-        approvals.use_for_send(tx, id, turn, "c1", "mail.send", arguments)
+        approvals.use_for_send(tx, id, turn, "c1", "mail.send", db.arguments)
       Error(Nil)
     })
   assert approvals.find_send(db, turn, "c1") == Ok(None)
   assert use_in(db, id, turn, "c1") == Ok(Nil)
 }
 
-pub fn a_question_is_read_and_an_unknown_send_is_remembered_test() {
+pub fn a_question_is_read_and_an_unknown_send_is_remembered_test() -> Nil {
   use db <- db.with_db
-  let #(id, turn) = #(fresh("send"), fresh("turn"))
+  let #(id, turn) = #(db.fresh("send"), db.fresh("turn"))
   let digest = db.ask(approvals.postgres(db), id, turn)
   let assert Ok(Some(question)) = approvals.open_question(db, turn)
   assert question.request_id == id
   assert question.action_digest == digest
-  assert question.arguments == arguments
+  assert question.arguments == db.arguments
   assert question.state == approvals.Open
   let assert Ok(approvals.Done) =
     db.decide(approvals.postgres(db), id, "ann", digest, approvals.Approve)
@@ -82,9 +82,9 @@ pub fn a_question_is_read_and_an_unknown_send_is_remembered_test() {
   assert approvals.earlier_unknown(db, turn, "mail.send", "other") == Ok(False)
 }
 
-pub fn a_deadline_that_passed_is_lapsed_test() {
+pub fn a_deadline_that_passed_is_lapsed_test() -> Nil {
   use db <- db.with_db
-  let #(id, turn) = #(fresh("send"), fresh("turn"))
+  let #(id, turn) = #(db.fresh("send"), db.fresh("turn"))
   let _ = db.ask(approvals.postgres(db), id, turn)
   db.expire(db, id)
   let assert Ok(Some(question)) = approvals.find_question(db, id)

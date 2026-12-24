@@ -7,7 +7,7 @@ import usage/release/handler.{Command}
 
 const command = Command(request_id: "r-1")
 
-pub fn a_reserved_request_is_released_test() {
+pub fn a_reserved_request_is_released_test() -> Nil {
   let store =
     fake.release(fn(request_id) {
       assert request_id == "r-1"
@@ -16,17 +16,18 @@ pub fn a_reserved_request_is_released_test() {
   assert handler.handle(store, command) == Ok(domain.Apply)
 }
 
-pub fn a_replay_is_reported_test() {
+pub fn a_replay_is_reported_test() -> Nil {
   let store = fake.release(fn(_) { Ok(domain.AlreadyDone) })
   assert handler.handle(store, command) == Ok(domain.AlreadyDone)
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   let assert Error(ports.Refused(domain.Invalid(field: "request_id"))) =
     handler.handle(fake.unreachable(), Command(request_id: "a b"))
+  Nil
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   let failing = fn(error) { fake.release(fn(_) { Error(error) }) }
   assert handler.handle(failing(ports.StoreUnavailable), command)
     == Error(ports.StoreUnavailable)

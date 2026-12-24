@@ -24,11 +24,16 @@ fn resume(
   secret: Secret,
   found: Option(domain.Session),
   answer: Result(ports.Confirmed, ports.ProviderError),
-) {
+) -> #(Result(domain.Person, handler.Refusal), List(String)) {
   resume_with(secret, found, answer, fn(store) { store })
 }
 
-fn resume_with(secret: Secret, found, answer, change) {
+fn resume_with(
+  secret: Secret,
+  found: Option(domain.Session),
+  answer: Result(ports.Confirmed, ports.ProviderError),
+  change: fn(ports.Store) -> ports.Store,
+) -> #(Result(domain.Person, handler.Refusal), List(String)) {
   let calls = process.new_subject()
   let store =
     ports.Store(..fake.store(calls), read_session: fn(id) {
@@ -44,7 +49,7 @@ fn resume_with(secret: Secret, found, answer, change) {
 
 const unused = Error(ports.Unanswered("unused"))
 
-pub fn a_fresh_session_needs_only_the_database_test() {
+pub fn a_fresh_session_needs_only_the_database_test() -> Nil {
   let secret = secret.new()
   let session = session(secret)
   assert resume(secret, Some(session), unused) == #(Ok(fake.person), [])
@@ -58,7 +63,7 @@ pub fn a_fresh_session_needs_only_the_database_test() {
   assert resume(secret, Some(later), unused) == #(Ok(fake.person), ["seen"])
 }
 
-pub fn a_session_that_is_over_ends_test() {
+pub fn a_session_that_is_over_ends_test() -> Nil {
   let secret = secret.new()
   let session = session(secret)
   let over = #(Error(handler.NotSignedIn), ["end_session"])
@@ -77,11 +82,11 @@ pub fn a_session_that_is_over_ends_test() {
   assert resume(secret, Some(session), unused) == over
 }
 
-pub fn an_unknown_cookie_is_nobody_test() {
+pub fn an_unknown_cookie_is_nobody_test() -> Nil {
   assert resume(secret.new(), None, unused) == #(Error(handler.NotSignedIn), [])
 }
 
-pub fn without_a_provider_only_the_local_user_has_sessions_test() {
+pub fn without_a_provider_only_the_local_user_has_sessions_test() -> Nil {
   let calls = process.new_subject()
   let secret = secret.new()
   let local = domain.Person("local", "local", "local", "Local user")
@@ -96,7 +101,7 @@ pub fn without_a_provider_only_the_local_user_has_sessions_test() {
   assert resume(session) == Error(handler.NotSignedIn)
 }
 
-pub fn the_provider_confirms_every_quarter_of_an_hour_test() {
+pub fn the_provider_confirms_every_quarter_of_an_hour_test() -> Nil {
   let secret = secret.new()
   let stale = Session(..session(secret), unconfirmed: domain.confirm_limit)
   let kept = process.new_subject()
@@ -116,7 +121,7 @@ pub fn the_provider_confirms_every_quarter_of_an_hour_test() {
   assert secret.unseal(secret, sealed) == Ok("refresh-2")
 }
 
-pub fn a_provider_without_a_new_token_keeps_the_old_one_test() {
+pub fn a_provider_without_a_new_token_keeps_the_old_one_test() -> Nil {
   let secret = secret.new()
   let stale = Session(..session(secret), unconfirmed: domain.confirm_limit)
   let #(outcome, _) =
@@ -131,7 +136,7 @@ pub fn a_provider_without_a_new_token_keeps_the_old_one_test() {
 }
 
 /// Criterion of #55: access that was taken away ends an open session.
-pub fn a_person_whom_the_provider_refuses_is_out_test() {
+pub fn a_person_whom_the_provider_refuses_is_out_test() -> Nil {
   let secret = secret.new()
   let stale = Session(..session(secret), unconfirmed: domain.confirm_limit)
   let out = #(Error(handler.NotSignedIn), [
@@ -143,7 +148,7 @@ pub fn a_person_whom_the_provider_refuses_is_out_test() {
     == out
 }
 
-pub fn a_silent_provider_gives_no_access_and_ends_nothing_test() {
+pub fn a_silent_provider_gives_no_access_and_ends_nothing_test() -> Nil {
   let secret = secret.new()
   let stale = Session(..session(secret), unconfirmed: domain.confirm_limit)
   assert resume(secret, Some(stale), Error(ports.Unanswered("timeout")))
@@ -152,7 +157,7 @@ pub fn a_silent_provider_gives_no_access_and_ends_nothing_test() {
     ])
 }
 
-pub fn one_request_asks_and_the_others_wait_test() {
+pub fn one_request_asks_and_the_others_wait_test() -> Nil {
   let secret = secret.new()
   let stale = Session(..session(secret), unconfirmed: domain.confirm_limit)
   let busy = fn(store) {
@@ -164,7 +169,7 @@ pub fn one_request_asks_and_the_others_wait_test() {
     ])
 }
 
-pub fn a_session_that_ended_meanwhile_stays_ended_test() {
+pub fn a_session_that_ended_meanwhile_stays_ended_test() -> Nil {
   let secret = secret.new()
   let stale = Session(..session(secret), unconfirmed: domain.confirm_limit)
   let gone = fn(store) { ports.Store(..store, confirm: fn(_, _) { Ok(False) }) }
@@ -173,7 +178,7 @@ pub fn a_session_that_ended_meanwhile_stays_ended_test() {
   assert outcome == Error(handler.NotSignedIn)
 }
 
-pub fn no_answer_of_the_database_gives_no_access_test() {
+pub fn no_answer_of_the_database_gives_no_access_test() -> Nil {
   let secret = secret.new()
   let down = fn(store) {
     ports.Store(..store, read_session: fn(_) { Error(ports.StoreUnavailable) })

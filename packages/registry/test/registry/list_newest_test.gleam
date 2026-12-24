@@ -6,7 +6,7 @@ import registry/domain
 import registry/fake
 import registry/ports
 
-pub fn records_come_with_their_newest_version_test() {
+pub fn records_come_with_their_newest_version_test() -> Nil {
   let stored = fake.stored(3, domain.Draft, "text")
   let store =
     ports.Store(..fake.unreachable(), list_newest: fn(scopes, kind) {
@@ -26,7 +26,7 @@ pub fn records_come_with_their_newest_version_test() {
   assert #(version.number, version.state) == #(3, registry.Draft)
 }
 
-pub fn an_invalid_scope_never_reaches_the_store_test() {
+pub fn an_invalid_scope_never_reaches_the_store_test() -> Nil {
   assert registry.list_newest(
       fake.unreachable(),
       scopes: ["a b"],
@@ -35,7 +35,7 @@ pub fn an_invalid_scope_never_reaches_the_store_test() {
     == Error(registry.Invalid("scopes"))
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   use #(error, refusal) <- list.each(fake.errors())
   let store =
     ports.Store(..fake.unreachable(), list_newest: fn(_, _) { Error(error) })

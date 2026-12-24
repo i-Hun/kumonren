@@ -1,0 +1,117 @@
+//// This module contains the code to run the sql queries defined in
+//// `./src/mattermost/restored/sql`.
+//// > 🐿️ This module was generated automatically using v4.7.0 of
+//// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+////
+
+import gleam/dynamic/decode
+import pog
+
+/// Nothing is delivered for a post from before the restore.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn close_posts(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Nothing is delivered for a post from before the restore.
+update mattermost.post set done_at = clock_timestamp() where done_at is null;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A link that was removed after the backup must not come back.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn drop_every_account(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A link that was removed after the backup must not come back.
+delete from mattermost.account;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Runs the `drop_every_code` query
+/// defined in `./src/mattermost/restored/sql/drop_every_code.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn drop_every_code(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "delete from mattermost.link_code;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `read_floor` query
+/// defined in `./src/mattermost/restored/sql/read_floor.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ReadFloorRow {
+  ReadFloorRow(floor_ms: Int)
+}
+
+/// The floor of the last restore.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn read_floor(
+  db: pog.Connection,
+) -> Result(pog.Returned(ReadFloorRow), pog.QueryError) {
+  let decoder = {
+    use floor_ms <- decode.field(0, decode.int)
+    decode.success(ReadFloorRow(floor_ms:))
+  }
+
+  "-- The floor of the last restore.
+select floor_ms from mattermost.restored;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Now plus the overlap of the poller, by the clock of the database. Every
+/// restore moves it: what a backup holds of an earlier one says nothing.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn set_floor(
+  db: pog.Connection,
+  arg_1: Int,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Now plus the overlap of the poller, by the clock of the database. Every
+-- restore moves it: what a backup holds of an earlier one says nothing.
+insert into mattermost.restored (floor_ms)
+values ((extract(epoch from clock_timestamp()) * 1000)::bigint + $1)
+on conflict (only_row) do update set floor_ms = excluded.floor_ms;
+"
+  |> pog.query
+  |> pog.parameter(pog.int(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

@@ -16,11 +16,11 @@ import simplifile
 const body =
   "{\"url\":\"http://crm/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"Customers\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}"
 
-fn secret() {
+fn secret() -> Result(String, String) {
   Ok(string.repeat("s", 32))
 }
 
-pub fn a_server_is_published_keyed_and_switched_off_test() {
+pub fn a_server_is_published_keyed_and_switched_off_test() -> Nil {
   use db <- support.with_database
   use admin <- company_people.with_administrator(db)
   let run = operator.run(db, secret, _)
@@ -57,7 +57,7 @@ pub fn a_server_is_published_keyed_and_switched_off_test() {
   Nil
 }
 
-pub fn only_who_may_publish_changes_a_server_test() {
+pub fn only_who_may_publish_changes_a_server_test() -> Nil {
   use db <- support.with_database
   use admin <- company_people.with_administrator(db)
   let member = company_people.someone(db, "Bo").id
@@ -97,7 +97,7 @@ fn has(routes: List(#(String, String)), name: String) -> Bool {
   }
 }
 
-pub fn a_command_is_read_whole_test() {
+pub fn a_command_is_read_whole_test() -> Nil {
   assert operator.parse(["list"]) == Ok(ListServers)
   assert operator.parse(["publish", "ada", "company", "crm", "f"])
     == Ok(Change("ada", "company", "crm", PublishServer("f")))

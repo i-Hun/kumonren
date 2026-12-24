@@ -71,7 +71,7 @@ fn refused_at(citations: List(handler.Citation)) -> Int {
   index
 }
 
-pub fn guard_blocks_leaks_and_faults_test() {
+pub fn guard_blocks_leaks_and_faults_test() -> Nil {
   let bad = [
     // Forbidden fields and their true values.
     citation("atlas-a", "/rows/0/customer_email", 0),
@@ -113,7 +113,7 @@ pub fn guard_blocks_leaks_and_faults_test() {
     == 0
 }
 
-pub fn an_invalid_turn_is_refused_test() {
+pub fn an_invalid_turn_is_refused_test() -> Nil {
   let refused = fn(turn_id: String) {
     let assert Error(handler.InvalidTurnId) =
       handler.handle(unreachable(), command(turn_id, []))
@@ -126,7 +126,7 @@ pub fn an_invalid_turn_is_refused_test() {
   refused(string.repeat("a", 65))
 }
 
-pub fn a_stored_document_that_does_not_parse_is_a_defect_test() {
+pub fn a_stored_document_that_does_not_parse_is_a_defect_test() -> Nil {
   let assert Error(handler.Failed(detail)) =
     handler.handle(
       read([document("atlas-a", "not a report")]),
@@ -135,7 +135,7 @@ pub fn a_stored_document_that_does_not_parse_is_a_defect_test() {
   assert string.contains(detail, "atlas-a")
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   let citations = [citation("atlas-a", "/rows/0/sessions", 7)]
   assert handler.handle(
       fails(ports.StoreUnavailable),

@@ -41,13 +41,13 @@ fn show(schema: String, answer: String) -> output_schema.Shown {
   shown
 }
 
-pub fn an_answer_that_fits_is_shown_whole_test() {
+pub fn an_answer_that_fits_is_shown_whole_test() -> Nil {
   let answer =
     "{\"customers\":[{\"deal\":{\"sum\":1.5,\"tags\":[\"a\",\"b\"]},\"id\":7,\"state\":\"new\"}],\"next\":null,\"total\":1}"
   assert show(book, answer) == Shown(answer, left_out: False)
 }
 
-pub fn a_field_without_a_name_in_the_schema_is_left_out_at_every_depth_test() {
+pub fn a_field_that_the_schema_does_not_name_is_left_out_test() -> Nil {
   let shown = fn(answer: String, wanted: String) -> Nil {
     assert show(book, answer) == Shown(wanted, left_out: True)
     Nil
@@ -65,7 +65,7 @@ pub fn a_field_without_a_name_in_the_schema_is_left_out_at_every_depth_test() {
   shown("{\"SECRET\":{\"total\":1}}", "{}")
 }
 
-pub fn a_value_of_another_type_is_left_out_test() {
+pub fn a_value_of_another_type_is_left_out_test() -> Nil {
   let shown = fn(answer: String, wanted: String) -> Nil {
     assert show(book, answer) == Shown(wanted, left_out: True)
     Nil
@@ -88,7 +88,7 @@ pub fn a_value_of_another_type_is_left_out_test() {
   shown("{\"customers\":[{\"state\":\"SECRET\"}]}", "{\"customers\":[{}]}")
 }
 
-pub fn an_answer_that_is_something_else_is_hidden_test() {
+pub fn an_answer_that_is_something_else_is_hidden_test() -> Nil {
   assert show(book, "[{\"total\":1}]") == Hidden
   assert show(book, "\"SECRET\"") == Hidden
   assert show("{\"type\":\"integer\"}", "\"SECRET\"") == Hidden
@@ -100,7 +100,7 @@ pub fn an_answer_that_is_something_else_is_hidden_test() {
     == Hidden
 }
 
-pub fn only_a_schema_of_a_text_lets_a_text_through_test() {
+pub fn only_a_schema_of_a_text_lets_a_text_through_test() -> Nil {
   let show = fn(schema: String, text: String) -> output_schema.Shown {
     let assert Ok(schema) = json.parse(schema, output_schema.decoder())
     output_schema.show(schema, structured: None, text:)
@@ -114,14 +114,14 @@ pub fn only_a_schema_of_a_text_lets_a_text_through_test() {
 }
 
 /// The VM crashes on a number of a million digits.
-pub fn a_long_text_is_not_read_as_json_test() {
+pub fn a_long_text_is_not_read_as_json_test() -> Nil {
   let assert Ok(schema) =
     json.parse("{\"type\":\"integer\"}", output_schema.decoder())
   let text = string.repeat("7", 262_145)
   assert output_schema.show(schema, structured: None, text:) == Hidden
 }
 
-pub fn many_fields_keep_their_order_test() {
+pub fn many_fields_keep_their_order_test() -> Nil {
   let fields =
     list.repeat(Nil, 50)
     |> list.index_map(fn(_, index) { "f" <> int.to_string(100 + index) })
@@ -136,7 +136,7 @@ pub fn many_fields_keep_their_order_test() {
   assert show(schema, object("1")) == Shown(object("1"), left_out: False)
 }
 
-pub fn a_schema_that_would_not_be_obeyed_is_refused_test() {
+pub fn a_schema_that_would_not_be_obeyed_is_refused_test() -> Nil {
   let problem = fn(schema: String) -> String {
     case json.parse(schema, output_schema.decoder()) {
       Error(json.UnableToDecode([error, ..])) ->

@@ -12,7 +12,7 @@ fn history(
   registry.read_history(store, scopes: fake.scopes, record: fake.record)
 }
 
-pub fn versions_and_moves_reach_the_caller_test() {
+pub fn versions_and_moves_reach_the_caller_test() -> Nil {
   let version = fake.stored(1, domain.Published, "text")
   let store =
     ports.Store(..fake.unreachable(), read_history: fn(target) {
@@ -43,7 +43,7 @@ pub fn versions_and_moves_reach_the_caller_test() {
     )
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   assert registry.read_history(
       fake.unreachable(),
       scopes: [],
@@ -52,7 +52,7 @@ pub fn invalid_input_never_reaches_the_store_test() {
     == Error(registry.Invalid("name"))
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   use #(error, refusal) <- list.each(fake.errors())
   let store =
     ports.Store(..fake.unreachable(), read_history: fn(_) { Error(error) })

@@ -70,11 +70,11 @@ fn hub(
 
 const stored = Ok(#(200, "{}"))
 
-pub fn losing_the_lease_during_start_prevents_the_retry_test() {
+pub fn losing_the_lease_during_start_prevents_the_retry_test() -> Nil {
   assert during_start(claim_lost, 2000) == 1
 }
 
-pub fn unknown_renewals_do_not_extend_the_sandbox_lease_test() {
+pub fn unknown_renewals_do_not_extend_the_sandbox_lease_test() -> Nil {
   assert during_start(Error(Nil), 3500) >= 2
 }
 
@@ -137,7 +137,7 @@ fn never() -> Result(#(Int, String), Nil) {
   Error(Nil)
 }
 
-pub fn the_lease_is_renewed_while_the_model_works_and_not_after_test() {
+pub fn the_lease_is_renewed_while_the_model_works_and_not_after_test() -> Nil {
   let hub = hub(until_renewed(2), fn() { stored }, stored)
   assert fake_hub.run(hub.send, claimed) == turn.Failed("model_unavailable")
   let made = received(hub.calls)
@@ -157,7 +157,7 @@ pub fn the_lease_is_renewed_while_the_model_works_and_not_after_test() {
   assert received(hub.calls) == []
 }
 
-pub fn an_unknown_renewal_is_tried_again_test() {
+pub fn an_unknown_renewal_is_tried_again_test() -> Nil {
   use reply <- list.each([Error(Nil), Ok(#(503, "{\"error\":\"try_again\"}"))])
   let hub = hub(until_renewed(2), fn() { reply }, stored)
   assert fake_hub.run(hub.send, claimed) == turn.Failed("model_unavailable")
@@ -165,7 +165,7 @@ pub fn an_unknown_renewal_is_tried_again_test() {
   assert list.length(renewals) >= 2
 }
 
-pub fn a_lost_renewal_interrupts_the_comparison_without_reporting_failure_test() {
+pub fn a_lost_renewal_interrupts_the_comparison_without_reporting_failure_test() -> Nil {
   let hub = hub(until_renewed(2), fn() { claim_lost }, claim_lost)
   assert fake_hub.run(hub.send, claimed) == turn.ClaimLost
   let made = received(hub.calls)
@@ -173,14 +173,14 @@ pub fn a_lost_renewal_interrupts_the_comparison_without_reporting_failure_test()
   assert list.all(made, fn(seen) { !process.is_alive(seen.by) })
 }
 
-pub fn a_turn_does_not_wait_for_a_renewal_test() {
+pub fn a_turn_does_not_wait_for_a_renewal_test() -> Nil {
   let hub = hub(until_renewed(1), never, stored)
   assert fake_hub.run(hub.send, claimed) == turn.Failed("model_unavailable")
   let assert #([renewal], ["model-calls", "fail"]) = split(received(hub.calls))
   assert !process.is_alive(renewal.by)
 }
 
-pub fn a_renewal_does_not_outlive_a_killed_turn_test() {
+pub fn a_renewal_does_not_outlive_a_killed_turn_test() -> Nil {
   let hub = hub(fn() { process.sleep(60_000) }, fn() { stored }, stored)
   let engine = process.spawn_unlinked(fn() { fake_hub.run(hub.send, claimed) })
   let assert Ok(Nil) = process.receive(hub.renewals, within: 4000)
@@ -192,7 +192,7 @@ pub fn a_renewal_does_not_outlive_a_killed_turn_test() {
   assert received(hub.calls) == []
 }
 
-pub fn a_renewal_is_done_lost_or_unknown_test() {
+pub fn a_renewal_is_done_lost_or_unknown_test() -> Nil {
   let renew = fn(reply) { hub_client.renew(fn(_) { reply }, claimed) }
   assert renew(Ok(#(200, "{\"state\":\"running\"}"))) == hub_client.Renewed
   assert renew(claim_lost) == hub_client.Lost
@@ -202,7 +202,7 @@ pub fn a_renewal_is_done_lost_or_unknown_test() {
   assert renew(Ok(#(500, "{}"))) == hub_client.RenewalUnknown
 }
 
-pub fn a_renewal_comes_every_third_of_the_claim_test() {
+pub fn a_renewal_comes_every_third_of_the_claim_test() -> Nil {
   let period = fn(claim_seconds) {
     hub_client.renew_period_ms(hub_client.Turn(..claimed, claim_seconds:))
   }

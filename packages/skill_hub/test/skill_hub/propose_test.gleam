@@ -53,7 +53,7 @@ fn using(base: Option(String)) -> skill_hub.Store {
   )
 }
 
-pub fn a_checked_proposal_reaches_the_store_test() {
+pub fn a_checked_proposal_reaches_the_store_test() -> Nil {
   let store =
     ports.Store(..using(Some("old")), add_proposal: fn(new) {
       assert new
@@ -73,7 +73,7 @@ pub fn a_checked_proposal_reaches_the_store_test() {
   assert propose(store, files()) == Ok(registry.Done)
 }
 
-pub fn a_known_id_is_a_repeat_or_another_proposal_test() {
+pub fn a_known_id_is_a_repeat_or_another_proposal_test() -> Nil {
   let same = fake.proposal(digest())
   let store = fn(found) {
     ports.Store(
@@ -101,7 +101,7 @@ pub fn a_known_id_is_a_repeat_or_another_proposal_test() {
   assert propose(store(other), files()) == Error(skill_hub.ProposalIdReused)
 }
 
-pub fn only_who_may_use_the_skill_proposes_test() {
+pub fn only_who_may_use_the_skill_proposes_test() -> Nil {
   let store =
     ports.Store(..using(Some("old")), list_shared: fn(_) {
       Ok([#("team/finance", "year-report")])
@@ -110,7 +110,7 @@ pub fn only_who_may_use_the_skill_proposes_test() {
 }
 
 /// A skill of the whole company is shared with nobody and used by everyone.
-pub fn a_skill_of_the_company_takes_proposals_test() {
+pub fn a_skill_of_the_company_takes_proposals_test() -> Nil {
   let store =
     ports.Store(
       ..fake.unreachable(),
@@ -140,12 +140,12 @@ pub fn a_skill_of_the_company_takes_proposals_test() {
     == Ok(registry.Done)
 }
 
-pub fn a_version_that_was_never_in_use_is_absent_test() {
+pub fn a_version_that_was_never_in_use_is_absent_test() -> Nil {
   assert propose(using(None), files())
     == Error(skill_hub.Refused(registry.NotFound))
 }
 
-pub fn a_bad_text_never_reaches_the_owner_test() {
+pub fn a_bad_text_never_reaches_the_owner_test() -> Nil {
   let bad = [skill_hub.File("notes.md", "a\u{202E}b"), ..files()]
   assert propose(using(Some("old")), bad)
     == Error(
@@ -155,14 +155,14 @@ pub fn a_bad_text_never_reaches_the_owner_test() {
     )
 }
 
-pub fn a_proposal_changes_something_and_fits_test() {
+pub fn a_proposal_changes_something_and_fits_test() -> Nil {
   let invalid = Error(skill_hub.Refused(registry.Invalid("files")))
   assert propose(using(Some(digest())), files()) == invalid
   let long = skill_hub.File("long.txt", string.repeat("a", 1_000_000))
   assert propose(using(Some("old")), [long, ..files()]) == invalid
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   let call = fn(from, id, note, person) {
     skill_hub.propose(
       fake.unreachable(),

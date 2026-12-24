@@ -82,7 +82,8 @@ pub fn post(person: Person, text: String) -> mattermost.Post {
     user_id: person.account,
     message: text,
     kind: "",
-    create_at: 1000,
+    // Far ahead, so that the floor of a restore in another test is below.
+    create_at: 9_000_000_000_000,
     delete_at: 0,
   )
 }

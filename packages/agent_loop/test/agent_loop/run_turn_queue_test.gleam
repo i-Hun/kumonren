@@ -11,7 +11,7 @@ import gleam/dict
 import gleam/json
 import gleam/list
 
-pub fn changes_run_one_after_another_around_a_read_test() {
+pub fn changes_run_one_after_another_around_a_read_test() -> Nil {
   let calls = [support.write_call("w1"), support.read_call("r"), second()]
   let #(result, logs) = support.run(answering(calls))
   assert result.outcome == domain.Finished("done")
@@ -19,7 +19,7 @@ pub fn changes_run_one_after_another_around_a_read_test() {
   assert support.contents_for(result.entries, "w2") == ["result:write"]
 }
 
-pub fn a_failed_change_stops_the_calls_after_it_test() {
+pub fn a_failed_change_stops_the_calls_after_it_test() -> Nil {
   let first = support.write_call("w1")
   let script = answering([first, support.read_call("r"), second()])
   let failing = fn(_) { [tools.Errored("w1", "no space left")] }
@@ -35,14 +35,14 @@ pub fn a_failed_change_stops_the_calls_after_it_test() {
   ])
 }
 
-pub fn a_change_with_bad_arguments_stops_the_calls_after_it_test() {
+pub fn a_change_with_bad_arguments_stops_the_calls_after_it_test() -> Nil {
   let bad = support.call("w1", support.write_tool, "not json")
   let #(result, logs) = support.run(answering([bad, second()]))
   assert support.executed(logs) == []
   assert support.contents_for(result.entries, "w2") == [domain.not_run_text]
 }
 
-pub fn a_failed_read_or_an_unknown_tool_does_not_stop_the_queue_test() {
+pub fn a_failed_read_or_an_unknown_tool_does_not_stop_the_queue_test() -> Nil {
   let unknown = support.call("u", "nothing", "{}")
   let script = answering([support.read_call("r"), unknown, second()])
   let reports = fn(calls: List(ports.ToolCall)) {
@@ -57,7 +57,7 @@ pub fn a_failed_read_or_an_unknown_tool_does_not_stop_the_queue_test() {
   assert support.contents_for(result.entries, "w2") == ["ok"]
 }
 
-pub fn an_unknown_outcome_stops_the_queue_test() {
+pub fn an_unknown_outcome_stops_the_queue_test() -> Nil {
   use report <- list.each([
     tools.Errored("r", tools.sandbox_unavailable_text),
     tools.Errored("r", domain.crashed_text),
@@ -71,7 +71,7 @@ pub fn an_unknown_outcome_stops_the_queue_test() {
 }
 
 /// The real `bash` tool in the loop: only a time-out stops what follows.
-pub fn a_bash_exit_code_does_not_stop_the_queue_but_a_time_out_does_test() {
+pub fn a_bash_exit_code_does_not_stop_the_queue_but_a_time_out_does_test() -> Nil {
   let after = fn(output) {
     let bash = fn(id) { support.call(id, "bash", "{\"command\":\"x\"}") }
     let script = answering([bash("b1"), bash("b2")])
@@ -86,7 +86,7 @@ pub fn a_bash_exit_code_does_not_stop_the_queue_but_a_time_out_does_test() {
     == [domain.not_run_text]
 }
 
-pub fn a_restart_between_two_changes_repeats_nothing_test() {
+pub fn a_restart_between_two_changes_repeats_nothing_test() -> Nil {
   let calls = [support.write_call("w1"), second()]
   let saved =
     list.append(support.start("go"), [
@@ -99,7 +99,7 @@ pub fn a_restart_between_two_changes_repeats_nothing_test() {
   assert support.contents_for(result.entries, "w1") == ["written"]
 }
 
-pub fn a_restart_during_a_change_runs_nothing_after_it_test() {
+pub fn a_restart_during_a_change_runs_nothing_after_it_test() -> Nil {
   let calls = [support.write_call("w1"), second(), support.write_call("w3")]
   let saved =
     list.append(support.start("go"), [
@@ -116,7 +116,7 @@ pub fn a_restart_during_a_change_runs_nothing_after_it_test() {
   assert support.contents_for(result.entries, "w3") == [domain.not_run_text]
 }
 
-pub fn stop_between_two_changes_aborts_the_second_test() {
+pub fn stop_between_two_changes_aborts_the_second_test() -> Nil {
   let #(script, ran) =
     after_the_first(answering([support.write_call("w1"), second()]))
   let control = fn() {
@@ -131,7 +131,7 @@ pub fn stop_between_two_changes_aborts_the_second_test() {
   assert support.contents_for(result.entries, "w2") == [domain.aborted_text]
 }
 
-pub fn pause_between_two_changes_keeps_the_second_for_later_test() {
+pub fn pause_between_two_changes_keeps_the_second_for_later_test() -> Nil {
   let #(script, ran) =
     after_the_first(answering([support.write_call("w1"), second()]))
   let control = fn() {
@@ -147,7 +147,7 @@ pub fn pause_between_two_changes_keeps_the_second_for_later_test() {
   assert support.executed(logs) == [[second()]]
 }
 
-pub fn a_correction_between_two_changes_skips_the_second_test() {
+pub fn a_correction_between_two_changes_skips_the_second_test() -> Nil {
   let #(script, ran) =
     after_the_first(answering([support.write_call("w1"), second()]))
   let steering = fn() {
@@ -164,7 +164,7 @@ pub fn a_correction_between_two_changes_skips_the_second_test() {
   assert support.contents_for(result.entries, "w2") == [domain.skipped_text]
 }
 
-pub fn the_request_limit_ends_the_turn_after_the_whole_queue_test() {
+pub fn the_request_limit_ends_the_turn_after_the_whole_queue_test() -> Nil {
   let script = answering([support.write_call("w1"), second()])
   let #(result, logs) =
     support.run(support.Script(..script, config: support.config(1)))
@@ -172,7 +172,7 @@ pub fn the_request_limit_ends_the_turn_after_the_whole_queue_test() {
   assert list.length(support.executed(logs)) == 2
 }
 
-pub fn nothing_runs_after_a_held_call_before_it_is_decided_test() {
+pub fn nothing_runs_after_a_held_call_before_it_is_decided_test() -> Nil {
   let send = support.call("s", "send", "{}")
   let script = with_send(answering([support.write_call("w1"), send, second()]))
   let waiting = fn(calls: List(ports.ToolCall)) {

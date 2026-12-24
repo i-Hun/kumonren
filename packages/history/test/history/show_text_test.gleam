@@ -6,7 +6,7 @@ import history/ports
 import history/show_text/handler
 import history/support
 
-fn add(turn_id: String, text: String) {
+fn add(turn_id: String, text: String) -> Result(Int, handler.Refusal) {
   handler.add(
     fn(turn_id, text) {
       assert #(turn_id, text) == #("turn", "часть 😀")
@@ -17,19 +17,19 @@ fn add(turn_id: String, text: String) {
   )
 }
 
-pub fn a_part_gets_the_number_of_the_store_test() {
+pub fn a_part_gets_the_number_of_the_store_test() -> Nil {
   assert add("turn", "часть 😀") == Ok(7)
 }
 
 /// The fake would fail on them: none of these reaches the store.
-pub fn what_cannot_be_stored_is_refused_before_the_store_test() {
+pub fn what_cannot_be_stored_is_refused_before_the_store_test() -> Nil {
   assert add("", "text") == Error(handler.Rejected(domain.InvalidTurnId))
   assert add("turn", "") == Error(handler.Rejected(domain.EmptyText))
   assert add("turn", "a\u{0000}b")
     == Error(handler.Rejected(domain.NullCharacter))
 }
 
-pub fn the_range_reaches_the_store_as_it_is_test() {
+pub fn the_range_reaches_the_store_as_it_is_test() -> Nil {
   let parts = [domain.TextPart(2, "b"), domain.TextPart(3, "c")]
   let store =
     ports.HistoryStore(..support.holding([]), text_parts: fn(turn_id, from, to) {
@@ -39,7 +39,7 @@ pub fn the_range_reaches_the_store_as_it_is_test() {
   assert handler.read(store, turn_id: "turn", from: 2, to: 3) == Ok(parts)
 }
 
-pub fn a_range_without_a_part_is_refused_test() {
+pub fn a_range_without_a_part_is_refused_test() -> Nil {
   let read = fn(turn_id, from, to) {
     handler.read(support.holding([]), turn_id:, from:, to:)
   }
@@ -48,7 +48,7 @@ pub fn a_range_without_a_part_is_refused_test() {
   assert read("turn", from, to) == Error(handler.Rejected(domain.InvalidNumber))
 }
 
-pub fn store_failures_are_typed_test() {
+pub fn store_failures_are_typed_test() -> Nil {
   use #(error, refusal) <- list.each([
     #(ports.StoreUnavailable, handler.TryAgain),
     #(ports.StoreDefect("x"), handler.Failed("x")),

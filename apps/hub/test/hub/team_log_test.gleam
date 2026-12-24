@@ -6,7 +6,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import hub/access
-import hub/action_log_support.{after, mark, named, targeting, who}
+import hub/action_log_support
 import hub/company_people
 import hub/context.{type Context}
 import hub/record
@@ -68,23 +68,27 @@ fn asked(
   #(session, turn)
 }
 
-pub fn somebody_outside_the_team_is_recorded_as_refused_test() {
+pub fn somebody_outside_the_team_is_recorded_as_refused_test() -> Nil {
   use db, ctx, _, _, admin <- with_member
   let stranger = company_people.someone(db, "Bo")
   let team =
     company_people.team_of(db, admin, company_people.someone(db, "Cy").id)
-  let from = mark(db)
+  let from = action_log_support.mark(db)
   let response = access.require_member(ctx, stranger, team, fn() { wisp.ok() })
   assert response.status == 404
   let actor = audit.Person(stranger.id)
   let found =
-    named(after(db, from), "conversation.access")
+    action_log_support.named(
+      action_log_support.after(db, from),
+      "conversation.access",
+    )
     |> list.filter(fn(entry) { entry.action.actor == actor })
-  assert who(found) == [#("conversation.access", actor, None, audit.Denied)]
-  assert targeting(found, "conversation") == found
+  assert action_log_support.who(found)
+    == [#("conversation.access", actor, None, audit.Denied)]
+  assert action_log_support.targeting(found, "conversation") == found
 }
 
-pub fn no_engine_work_for_somebody_who_left_the_team_is_recorded_test() {
+pub fn no_engine_work_for_somebody_who_left_the_team_is_recorded_test() -> Nil {
   use db, ctx, person, team, admin <- with_member
   let #(session, _) = asked(db, ctx, person, team)
   let assert Ok(_) =
@@ -96,16 +100,16 @@ pub fn no_engine_work_for_somebody_who_left_the_team_is_recorded_test() {
       seen: 1,
       person: admin,
     )
-  let from = mark(db)
+  let from = action_log_support.mark(db)
   assert access.may_work(ctx, session) == Error(access.NotActive)
   let found =
-    after(db, from)
-    |> targeting(record.session_target(person.id, session))
-  assert who(found)
+    action_log_support.after(db, from)
+    |> action_log_support.targeting(record.session_target(person.id, session))
+  assert action_log_support.who(found)
     == [#("engine.work", audit.Engine, Some(person.id), audit.Denied)]
 }
 
-pub fn the_board_refused_to_a_team_turn_is_recorded_test() {
+pub fn the_board_refused_to_a_team_turn_is_recorded_test() -> Nil {
   use db, ctx, person, team, _ <- with_member
   let #(_, turn) = asked(db, ctx, person, team)
   assert support.call(ctx, turn, turn.token, "tasks", "k", [
@@ -114,23 +118,27 @@ pub fn the_board_refused_to_a_team_turn_is_recorded_test() {
     ])
     == #(403, "{\"error\":\"tool_denied\"}")
   let found =
-    after(db, 0) |> targeting("turn/" <> turn.id) |> named("tool.refused")
-  assert who(found)
+    action_log_support.after(db, 0)
+    |> action_log_support.targeting("turn/" <> turn.id)
+    |> action_log_support.named("tool.refused")
+  assert action_log_support.who(found)
     == [#("tool.refused", audit.Engine, Some(person.id), audit.Denied)]
 }
 
-pub fn the_removal_of_a_sandbox_is_recorded_once_test() {
+pub fn the_removal_of_a_sandbox_is_recorded_once_test() -> Nil {
   use db, ctx, person, team, _ <- with_member
   let #(_, turn) = asked(db, ctx, person, team)
   let removals = fn() {
-    after(db, 0) |> targeting("turn/" <> turn.id) |> named("sandbox.remove")
+    action_log_support.after(db, 0)
+    |> action_log_support.targeting("turn/" <> turn.id)
+    |> action_log_support.named("sandbox.remove")
   }
   let assert Ok(_) = sessions.complete_turn(ctx.turns, turn.id, 1, "done", "")
   let assert Ok(Nil) = sandbox_reaper.pass(db, fn(_) { Error("away") })
   assert removals() == []
   let assert Ok(Nil) = sandbox_reaper.pass(db, fn(_) { Ok(Nil) })
   let assert Ok(Nil) = sandbox_reaper.pass(db, fn(_) { Ok(Nil) })
-  assert who(removals())
+  assert action_log_support.who(removals())
     == [
       #("sandbox.remove", audit.Installation, Some(person.id), audit.Done),
     ]

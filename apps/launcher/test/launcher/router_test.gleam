@@ -49,7 +49,7 @@ fn call(method: Method, path: String) -> #(Int, String) {
   call_as(token, method, path, Ok(Nil))
 }
 
-pub fn every_operation_has_an_answer_test() {
+pub fn every_operation_has_an_answer_test() -> Nil {
   assert call(Put, "") == #(204, "")
   assert call(Get, "") == #(200, "{\"state\":\"absent\"}")
   assert call(Post, "/stop") == #(204, "")
@@ -61,18 +61,18 @@ pub fn every_operation_has_an_answer_test() {
     )
 }
 
-pub fn wrong_token_is_refused_test() {
+pub fn wrong_token_is_refused_test() -> Nil {
   assert call_as("other", Post, "/commands", Ok(Nil))
     == #(401, "{\"error\":\"unauthorized\"}")
 }
 
-pub fn unknown_paths_are_refused_test() {
+pub fn unknown_paths_are_refused_test() -> Nil {
   assert call(Post, "").0 == 405
   assert call(Get, "/commands").0 == 404
   assert call(Post, "/commands/1").0 == 404
 }
 
-pub fn refusals_keep_details_inside_test() {
+pub fn refusals_keep_details_inside_test() -> Nil {
   assert call_as(token, Put, "", Error(sandbox.Failed("socket path")))
     == #(500, "{\"error\":\"internal\"}")
   assert call_as(token, Post, "/commands", Error(sandbox.NotRunning))
@@ -145,19 +145,19 @@ const with_a_key = [
   #(Post, "/commands"),
 ]
 
-pub fn the_key_of_a_sandbox_alone_is_not_a_claim_test() {
+pub fn the_key_of_a_sandbox_alone_is_not_a_claim_test() -> Nil {
   let key = identity.sandbox_key(secret: token, name: "a-1")
   use #(method, path) <- list.each(with_a_key)
   assert call_with_key(key, method, "a-1", path, False) == #(401, 0)
 }
 
-pub fn the_key_of_a_sandbox_opens_no_other_test() {
+pub fn the_key_of_a_sandbox_opens_no_other_test() -> Nil {
   let key = identity.sandbox_key(secret: token, name: "a-1")
   use #(method, path) <- list.each([#(Delete, ""), ..with_a_key])
   assert call_with_key(key, method, "b-1", path, True) == #(401, 0)
 }
 
-pub fn the_key_of_a_sandbox_does_not_remove_it_test() {
+pub fn the_key_of_a_sandbox_does_not_remove_it_test() -> Nil {
   let key = identity.sandbox_key(secret: token, name: "a-1")
   assert call_with_key(key, Delete, "a-1", "", True) == #(401, 0)
   assert call_with_key(token, Delete, "a-1", "", False) == #(204, 1)

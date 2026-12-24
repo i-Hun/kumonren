@@ -5,6 +5,7 @@ import sessions/domain
 import sessions/fail_turn/handler
 import sessions/fake
 import sessions/ports
+import sessions/refusal
 
 fn store(
   fail: fn(domain.Fail) -> Result(domain.Failed, ports.StoreError),
@@ -19,13 +20,13 @@ fn unreachable() -> ports.TurnStore {
 const command =
   handler.Command(turn_id: "turn-1", claim_number: 7, code: "engine_crashed")
 
-fn refused(command) -> domain.Invalid {
-  let assert Error(handler.Rejected(invalid)) =
+fn refused(command: handler.Command) -> domain.Invalid {
+  let assert Error(refusal.Rejected(invalid)) =
     handler.handle(unreachable(), command)
   invalid
 }
 
-pub fn a_running_turn_is_failed_test() {
+pub fn a_running_turn_is_failed_test() -> Nil {
   let seen = fn(request) {
     let assert #("turn-1", 7, "engine_crashed") = domain.fail_parts(request)
     Ok(domain.TurnFailed)
@@ -33,34 +34,34 @@ pub fn a_running_turn_is_failed_test() {
   assert handler.handle(store(seen), command) == Ok(domain.TurnFailed)
 }
 
-pub fn a_repeated_code_was_failed_before_test() {
+pub fn a_repeated_code_was_failed_before_test() -> Nil {
   let before = fn(_) { Ok(domain.TurnFailedBefore) }
   assert handler.handle(store(before), command) == Ok(domain.TurnFailedBefore)
 }
 
-pub fn refusals_are_typed_test() {
+pub fn refusals_are_typed_test() -> Nil {
   let refusing = fn(refusal) { fn(_) { Error(ports.StoreRefused(refusal)) } }
   assert handler.handle(store(refusing(domain.NotClaimed)), command)
-    == Error(handler.NotClaimed)
+    == Error(refusal.NotClaimed)
   assert handler.handle(store(refusing(domain.ClaimLost)), command)
-    == Error(handler.ClaimLost)
+    == Error(refusal.ClaimLost)
   assert handler.handle(store(refusing(domain.TurnFinished)), command)
-    == Error(handler.TurnFinished)
+    == Error(refusal.TurnFinished)
   assert handler.handle(store(refusing(domain.TurnStopped)), command)
-    == Error(handler.TurnStopped)
+    == Error(refusal.TurnStopped)
   assert handler.handle(store(refusing(domain.UnknownTurn)), command)
-    == Error(handler.UnknownTurn)
+    == Error(refusal.UnknownTurn)
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   assert handler.handle(store(fn(_) { Error(ports.StoreUnavailable) }), command)
-    == Error(handler.TryAgain)
+    == Error(refusal.TryAgain)
   let defect = fn(_) { Error(ports.StoreDefect("x")) }
   assert handler.handle(store(defect), command)
-    == Error(handler.StoreDefect("x"))
+    == Error(refusal.StoreDefect("x"))
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   assert refused(handler.Command(..command, turn_id: ""))
     == domain.InvalidTurnId
   assert refused(handler.Command(..command, claim_number: 0))

@@ -17,11 +17,11 @@ fn inner(fields: wire.Fields, field: Int) -> wire.Fields {
   fields
 }
 
-pub fn without_hosts_there_is_no_network_test() {
+pub fn without_hosts_there_is_no_network_test() -> Nil {
   assert wire.get_all(fields(""), 5) == []
 }
 
-pub fn every_host_is_open_for_https_and_public_addresses_only_test() {
+pub fn every_host_is_open_for_https_and_public_addresses_only_test() -> Nil {
   // SandboxPolicy.network_policies: one entry of a map
   let assert [_] = wire.get_all(fields("pypi.org,example.com"), 5)
   let rule = fields("pypi.org,example.com") |> inner(5) |> inner(2)
@@ -39,7 +39,7 @@ fn rest(endpoint: wire.Fields) -> #(Int, Int) {
   #(wire.get_number(endpoint, 2), wire.get_number(endpoint, 18))
 }
 
-pub fn a_new_list_changes_nothing_else_test() {
+pub fn a_new_list_changes_nothing_else_test() -> Nil {
   let without = fn(text) {
     list.filter(fields(text), fn(field) { field.0 != 5 })
   }
