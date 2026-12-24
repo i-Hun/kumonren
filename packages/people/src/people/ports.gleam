@@ -4,6 +4,7 @@
 import gleam/option.{type Option}
 import people/attempt.{type Attempt}
 import people/domain.{type Person, type Session}
+import people/vault.{type Vault}
 
 pub type StoreError {
   /// Not stored, or unknown.
@@ -43,6 +44,52 @@ pub type Store {
     set_disabled: fn(String, Bool) -> Result(Bool, StoreError),
     read_person: fn(String) -> Result(Option(Known), StoreError),
     list_people: fn() -> Result(List(Known), StoreError),
+    grants: Grants,
+  )
+}
+
+/// What lets the hub ask the provider about a person whose browser is away.
+pub type Grant {
+  Given
+  /// The person took it back, and a sign-in must not bring it again.
+  Withdrawn
+  /// Never given, or lost at the provider.
+  Absent
+}
+
+/// Who asks the provider about a person.
+pub type Turn {
+  /// This caller, with the sealed grant.
+  Taken(sealed: BitArray)
+  /// Somebody else at this moment, or they have just got an answer.
+  Busy
+  /// Nobody for a while: the provider gave no answer to the last question.
+  Paused
+}
+
+/// The background grants, by person. Sealed bytes go in and come out.
+pub type Grants {
+  Grants(
+    read: fn(String) -> Result(Grant, StoreError),
+    /// The grant that is valid now, and with it the turn to ask the provider,
+    /// unless its word is younger than these seconds.
+    take_turn: fn(String, Int) -> Result(Turn, StoreError),
+    /// The provider said yes: its word is fresh and this grant is the next one.
+    /// Counts for nothing without the turn or for a disabled person.
+    renew: fn(String, BitArray) -> Result(Nil, StoreError),
+    /// The provider said no: the grant and its word are gone, and every open
+    /// browser has to ask for itself.
+    refuse: fn(String) -> Result(Nil, StoreError),
+    /// It gave no answer. The turn stays taken for a while.
+    silent: fn(String) -> Result(Nil, StoreError),
+    /// Nothing can open the grant.
+    lose: fn(String) -> Result(Nil, StoreError),
+    /// `False` for a person who is disabled or withdrew it.
+    give: fn(String, BitArray) -> Result(Bool, StoreError),
+    /// `False` when there is no such person.
+    withdraw: fn(String) -> Result(Bool, StoreError),
+    /// Forgets that the person withdrew it.
+    allow: fn(String) -> Result(Nil, StoreError),
   )
 }
 
@@ -74,7 +121,14 @@ pub type ProviderError {
 pub type Provider {
   Provider(
     issuer: String,
+    /// How long its word about a person is enough to start work without asking.
+    fresh_seconds: Int,
+    /// Seals the background grants.
+    vault: Vault,
     sign_in_url: fn(Attempt) -> Result(String, ProviderError),
+    /// Like `sign_in_url`, for a person who has just signed in: the provider asks
+    /// them nothing, and its refresh token should outlive their session there.
+    grant_url: fn(Attempt) -> Result(String, ProviderError),
     exchange: fn(String, Attempt) -> Result(Confirmed, ProviderError),
     /// The refresh token and the subject it must still belong to.
     refresh: fn(String, String) -> Result(Confirmed, ProviderError),

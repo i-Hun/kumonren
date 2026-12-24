@@ -4,11 +4,14 @@ import gleam/result
 import hub/company.{Invalid, Missing}
 import people
 
+const grant_secret = "grant-0123456789abcdef0123456789abcdef"
+
 const settings = [
   #("KUMOREN_OIDC_ISSUER", "https://login.example/realms/acme"),
   #("KUMOREN_OIDC_CLIENT_ID", "kumoren"),
   #("KUMOREN_OIDC_CLIENT_SECRET", "client-secret"),
   #("KUMOREN_PUBLIC_URL", "https://kumoren.acme.example"),
+  #("KUMOREN_GRANT_SECRET", grant_secret),
 ]
 
 fn read(
@@ -34,6 +37,7 @@ pub fn a_company_has_its_provider_test() -> Nil {
       client_secret: "client-secret",
       redirect_uri: "https://kumoren.acme.example/auth/callback",
       scopes: ["offline_access", "email"],
+      grant_secret:,
     )
 }
 
@@ -63,4 +67,12 @@ pub fn the_hub_has_a_host_of_its_own_test() -> Nil {
   ])
   assert read(list.key_set(settings, "KUMOREN_PUBLIC_URL", address))
     == Error(Invalid("KUMOREN_PUBLIC_URL"))
+}
+
+pub fn the_grant_secret_is_long_and_not_the_one_of_the_client_test() -> Nil {
+  let name = "KUMOREN_GRANT_SECRET"
+  assert read(list.key_set(settings, name, "short")) == Error(Invalid(name))
+  let shared =
+    list.key_set(settings, "KUMOREN_OIDC_CLIENT_SECRET", grant_secret)
+  assert read(shared) == Error(Invalid(name))
 }

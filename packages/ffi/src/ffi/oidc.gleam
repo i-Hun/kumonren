@@ -6,6 +6,7 @@
 import exception
 import ffi/application
 import gleam/bit_array
+import gleam/bool
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode.{type Decoder}
 import gleam/erlang/atom.{type Atom}
@@ -102,13 +103,16 @@ pub fn start(
 }
 
 /// The address of the provider where the person signs in. The provider has to
-/// return `state` and prove that it saw `nonce`; `verifier` is for PKCE.
+/// return `state` and prove that it saw `nonce`; `verifier` is for PKCE. `others`
+/// are more parameters of the request. `oidcc` puts them also into a request that
+/// it pushes to the provider or signs.
 pub fn sign_in_url(
   client: Client(failure),
   scopes: List(String),
   state: String,
   nonce: String,
   verifier: String,
+  others: List(#(String, String)),
 ) -> Result(String, failure) {
   use <- apart(client)
   create_redirect_url(
@@ -121,6 +125,14 @@ pub fn sign_in_url(
       #("state", dynamic.string(state)),
       #("nonce", dynamic.string(nonce)),
       #("pkce_verifier", dynamic.string(verifier)),
+      #(
+        "url_extension",
+        dynamic.list(
+          list.map(others, fn(other) {
+            dynamic.array([dynamic.string(other.0), dynamic.string(other.1)])
+          }),
+        ),
+      ),
       #("preferred_auth_methods", secret_methods()),
       #("request_opts", request_options(client.timeout_ms)),
     ]),
@@ -131,6 +143,25 @@ pub fn sign_in_url(
     |> bit_array.to_string
     |> result.replace_error(client.untrusted("address"))
   })
+}
+
+/// The scopes that the provider names in its settings, none when it does not say.
+pub fn scopes_supported(
+  client: Client(failure),
+) -> Result(Option(List(String)), failure) {
+  use <- apart(client)
+  // `#oidcc_provider_configuration{}`, or `undefined` until it is loaded.
+  let settings = provider_settings(atom.create(client.name))
+  use <- bool.guard(
+    settings == atom.to_dynamic(atom.create("undefined")),
+    Error(client.unanswered("provider_not_ready")),
+  )
+  let named = decode.list(decode.string) |> decode.map(Some)
+  decode.run(
+    settings,
+    decode.at([8], decode.one_of(named, [decode.success(None)])),
+  )
+  |> result.replace_error(client.untrusted("provider_settings"))
 }
 
 /// Exchanges the code of a finished sign-in. Only this client may be named as
@@ -306,6 +337,9 @@ fn set_env(application: Atom, name: Atom, value: Int) -> Atom
 
 @external(erlang, "oidcc_provider_configuration_worker", "start_link")
 fn start_worker(options: Dynamic) -> Result(Pid, Dynamic)
+
+@external(erlang, "oidcc_provider_configuration_worker", "get_provider_configuration")
+fn provider_settings(worker: Atom) -> Dynamic
 
 @external(erlang, "erlang", "iolist_to_binary")
 fn iolist_to_binary(parts: Dynamic) -> BitArray

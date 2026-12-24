@@ -138,6 +138,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     turn_key_setting.read(get, [access_token, engine_token])
     |> result.map_error(problem),
   )
+  use secrets <- result.try(
+    company.secrets(company, secrets) |> result.map_error(problem),
+  )
   use turn_seconds <- result.try(seconds(
     get,
     "KUMOREN_TURN_SECONDS",

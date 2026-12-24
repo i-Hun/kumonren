@@ -22,6 +22,18 @@ pub const confirm_limit = 900
 /// a session could have.
 pub const vouched_limit = age_limit
 
+/// ADR-0022: before work without a browser the provider is asked, unless it
+/// vouched for the person within so many seconds.
+pub const fresh_limit = 300
+
+/// After a question about a person nobody asks again so soon. It is longer than
+/// any call to the provider lasts.
+pub const asking_pause = 60
+
+/// While the provider is silent about somebody, nobody asks about anybody:
+/// otherwise an outage would cost every person a whole timeout.
+pub const silence_pause = 10
+
 /// A sign-in at the provider has to come back within ten minutes.
 pub const attempt_limit = 600
 

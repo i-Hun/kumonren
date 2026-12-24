@@ -8,6 +8,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import hub/access
 import hub/approval_api
+import hub/background_page
 import hub/context.{type Context}
 import hub/mattermost/page as account_page
 import hub/model_profile
@@ -42,8 +43,14 @@ fn route(request: Request, ctx: Context) -> Response {
     [] -> {
       use <- wisp.require_method(request, Get)
       use visit <- sign_in.greet(request, ctx)
-      let linkable = option.is_some(ctx.mattermost)
-      pages.question(visit, nonce(), nonce(), configured(ctx), linkable)
+      pages.question(
+        visit,
+        nonce(),
+        nonce(),
+        configured(ctx),
+        mattermost: option.is_some(ctx.mattermost),
+        company: option.is_some(ctx.company),
+      )
     }
     ["ask"] -> {
       use visit <- sign_in.require_visit(request, ctx)
@@ -55,6 +62,14 @@ fn route(request: Request, ctx: Context) -> Response {
         Some(mattermost) -> {
           use visit <- sign_in.require_visit(request, ctx)
           account_page.handle(request, ctx, mattermost.store, visit)
+        }
+        None -> wisp.not_found()
+      }
+    ["background"] ->
+      case ctx.company {
+        Some(_) -> {
+          use visit <- sign_in.require_visit(request, ctx)
+          background_page.handle(request, ctx, visit)
         }
         None -> wisp.not_found()
       }

@@ -22,6 +22,19 @@ pub type Message {
   )
 }
 
+/// Why the posts of a channel wait.
+pub type Reason {
+  /// Their person has to sign in once.
+  SignIn
+  /// Nobody could say whether their person may start work.
+  NoAnswer
+}
+
+/// `seen_ms` is the last post of the channel when it was read.
+pub type Hold {
+  Hold(reason: Reason, seen_ms: Int)
+}
+
 pub type Store {
   Store(
     /// Person, digest of the code and its life in seconds.
@@ -44,5 +57,9 @@ pub type Store {
     move_cursor: fn(String, Int) -> Result(Nil, Failure),
     /// The floor of a restore, 0 without one.
     floor: fn() -> Result(Int, Failure),
+    /// Channel, reason and its last post. `True` when the reason is new.
+    hold: fn(String, Reason, Int) -> Result(Bool, Failure),
+    held: fn(String) -> Result(Option(Hold), Failure),
+    release: fn(String) -> Result(Nil, Failure),
   )
 }

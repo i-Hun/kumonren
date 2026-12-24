@@ -11,6 +11,7 @@ import gleam/result
 import gleam/string
 import mattermost/accounts/handler as accounts
 import mattermost/accounts/postgres as account_postgres
+import mattermost/hold/postgres as hold_postgres
 import mattermost/ports
 import mattermost/posts/postgres as post_postgres
 import mattermost/rest
@@ -56,6 +57,11 @@ pub fn postgres(db: pog.Connection) -> Store {
     cursor: post_postgres.cursor(db, _),
     move_cursor: fn(channel, ms) { post_postgres.move_cursor(db, channel, ms) },
     floor: fn() { restored_postgres.floor(db) },
+    hold: fn(channel, reason, ms) {
+      hold_postgres.hold(db, channel, reason, ms)
+    },
+    held: hold_postgres.held(db, _),
+    release: hold_postgres.release(db, _),
   )
 }
 
@@ -164,15 +170,46 @@ pub fn move_cursor(
   store.move_cursor(channel_id, cursor_ms)
 }
 
+/// Why the posts of a channel wait, `sign_in` or `no_answer`.
+pub type Reason =
+  ports.Reason
+
+pub type Hold =
+  ports.Hold
+
+pub const sign_in = ports.SignIn
+
+pub const no_answer = ports.NoAnswer
+
+/// The posts of this channel wait. `True` when it did not wait for this reason
+/// before, so that the bot says it once.
+pub fn hold(
+  store: Store,
+  channel_id: String,
+  reason: Reason,
+  seen_ms seen_ms: Int,
+) -> Result(Bool, Failure) {
+  store.hold(channel_id, reason, seen_ms)
+}
+
+pub fn held(store: Store, channel_id: String) -> Result(Option(Hold), Failure) {
+  store.held(channel_id)
+}
+
+pub fn release(store: Store, channel_id: String) -> Result(Nil, Failure) {
+  store.release(channel_id)
+}
+
 /// What `restored` did.
 pub type Restored {
   Restored(codes: Int, links: Int, posts: Int)
 }
 
 /// Drops every link code and every link of an account, closes every post that
-/// waits for a result and lets no post written before now be read again.
-/// `overlap_ms` is how far the reader looks back behind a cursor. A repeat only
-/// moves the floor forward. For a restored database, by the installation itself.
+/// waits for a result, forgets which channels wait and lets no post written
+/// before now be read again. `overlap_ms` is how far the reader looks back behind
+/// a cursor. A repeat only moves the floor forward. For a restored database, by
+/// the installation itself.
 pub fn restored(
   db: pog.Connection,
   overlap_ms overlap_ms: Int,

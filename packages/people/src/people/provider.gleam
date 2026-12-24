@@ -4,11 +4,15 @@ import ffi
 import gleam/dict
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode
-import gleam/erlang/process.{type Pid}
 import gleam/list
+import gleam/option.{type Option}
+import gleam/otp/actor
+import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
-import people/attempt
+import people/attempt.{type Attempt}
+import people/domain
 import people/ports
+import people/vault
 
 pub type Settings {
   Settings(
@@ -19,6 +23,8 @@ pub type Settings {
     redirect_uri: String,
     /// In addition to `openid` and `profile`.
     scopes: List(String),
+    /// Seals the background grants.
+    grant_secret: String,
   )
 }
 
@@ -32,13 +38,23 @@ const clock_skew_seconds = 10
 /// atom, so the name is fixed: one provider for an installation.
 const worker = "kumoren_people_provider"
 
-pub fn start(settings: Settings) -> Result(Pid, String) {
-  ffi.oidc_start(worker, settings.issuer, request_ms, clock_skew_seconds)
+pub fn supervised(settings: Settings) -> ChildSpecification(Nil) {
+  use <- supervision.worker
+  case ffi.oidc_start(worker, settings.issuer, request_ms, clock_skew_seconds) {
+    Ok(pid) -> Ok(actor.Started(pid:, data: Nil))
+    Error(reason) -> Error(actor.InitFailed(reason))
+  }
 }
 
 pub fn provider(settings: Settings) -> ports.Provider {
-  let Settings(issuer:, client_id:, client_secret:, redirect_uri:, scopes:) =
-    settings
+  let Settings(
+    issuer:,
+    client_id:,
+    client_secret:,
+    redirect_uri:,
+    scopes:,
+    grant_secret:,
+  ) = settings
   let client =
     ffi.oidc_client(
       worker,
@@ -51,16 +67,24 @@ pub fn provider(settings: Settings) -> ports.Provider {
       ports.Unanswered,
     )
   let scopes = list.unique(["openid", "profile", ..scopes])
+  let url = fn(attempt, scopes, others) {
+    ffi.oidc_sign_in_url(
+      client,
+      scopes,
+      attempt.state(attempt),
+      attempt.nonce(attempt),
+      attempt.verifier(attempt),
+      others,
+    )
+  }
   ports.Provider(
     issuer:,
-    sign_in_url: fn(attempt) {
-      ffi.oidc_sign_in_url(
-        client,
-        scopes,
-        attempt.state(attempt),
-        attempt.nonce(attempt),
-        attempt.verifier(attempt),
-      )
+    fresh_seconds: domain.fresh_limit,
+    vault: vault.vault(grant_secret),
+    sign_in_url: fn(attempt) { url(attempt, scopes, []) },
+    grant_url: fn(attempt) {
+      use supported <- result.try(ffi.oidc_scopes_supported(client))
+      url(attempt, grant_scopes(scopes, supported), [#("prompt", "none")])
     },
     exchange: fn(code, attempt) {
       ffi.oidc_exchange(
@@ -87,6 +111,47 @@ pub fn provider(settings: Settings) -> ports.Provider {
         )
       })
     },
+  )
+}
+
+/// A provider that does not know `offline_access` would refuse the whole request.
+/// One where it is configured already gets it either way.
+pub fn grant_scopes(
+  scopes: List(String),
+  supported: Option(List(String)),
+) -> List(String) {
+  case option.unwrap(supported, []) |> list.contains("offline_access") {
+    True -> list.unique(list.append(scopes, ["offline_access"]))
+    False -> scopes
+  }
+}
+
+/// A provider that somebody else speaks to. `failed` and `said` convert the types
+/// of the caller.
+pub fn custom(
+  issuer issuer: String,
+  fresh_seconds fresh_seconds: Int,
+  grant_secret grant_secret: String,
+  sign_in_url sign_in_url: fn(Attempt) -> Result(String, refusal),
+  grant_url grant_url: fn(Attempt) -> Result(String, refusal),
+  exchange exchange: fn(String, Attempt) -> Result(confirmed, refusal),
+  refresh refresh: fn(String, String) -> Result(confirmed, refusal),
+  said said: fn(confirmed) -> ports.Confirmed,
+  failed failed: fn(refusal) -> ports.ProviderError,
+) -> ports.Provider {
+  let answer = fn(answer) {
+    answer |> result.map(said) |> result.map_error(failed)
+  }
+  ports.Provider(
+    issuer:,
+    fresh_seconds:,
+    vault: vault.vault(grant_secret),
+    sign_in_url: fn(attempt) {
+      sign_in_url(attempt) |> result.map_error(failed)
+    },
+    grant_url: fn(attempt) { grant_url(attempt) |> result.map_error(failed) },
+    exchange: fn(code, attempt) { exchange(code, attempt) |> answer },
+    refresh: fn(token, subject) { refresh(token, subject) |> answer },
   )
 }
 

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Sign-in of people of a company at a real Keycloak, and at a provider that lies.
 
-Criteria of #55: sign-in against a real server, and access that was taken away ends
-an open session. The unit tests of packages/people and apps/hub cover the rest.
+Criteria of #55 and #225: sign-in against a real server, access that was taken away
+ends an open session, and work without a browser starts only while the server still
+knows the person. The unit tests of packages/people and apps/hub cover the rest.
 """
 
 import json
@@ -21,6 +22,8 @@ def realm(client_secret):
         "username": name, "enabled": True, "emailVerified": True,
         "firstName": name.capitalize(), "lastName": "Example",
         "email": f"{name}@example.test",
+        # Keycloak gives new accounts this role, and imported ones only by name.
+        "realmRoles": ["offline_access"],
         "credentials": [{"type": "password", "value": PASSWORDS[name], "temporary": False}],
     }
     return {
@@ -117,17 +120,60 @@ def a_silent_provider(stack, ada):
     print("ok: no answer gives no access and ends nothing")
 
 
+def ask(stack, person, question):
+    """Asks in a new conversation, as the form of the first page does."""
+    page = person.open(f"{HUB}/")
+    fields = {name: page.field(name) for name in ("csrf", "id", "key")}
+    same(person.open(f"{HUB}/ask", fields | {"question": question}).status, 303, question)
+    # Older than the hub takes without a question to Keycloak.
+    stack.sql("update people.person set confirmed_at = confirmed_at - interval '1 hour'")
+
+
+WORD = ("select confirmed_at > clock_timestamp() - interval '1 minute' "
+        "from people.person where name like 'Ada%'")
+GRANTS = ("select count(*) from people.background_grant g join people.person p "
+          "on p.id = g.person_id where p.name like 'Ada%' and g.sealed is not null")
+
+
+def work_without_a_browser(stack, ada):
+    same(stack.sql(GRANTS), ["1"], "the grant of Ada")
+    # A refresh token of Keycloak is a JWT, so it would begin with "eyJ".
+    same(stack.sql("select count(*) from people.background_grant "
+                   "where position('eyJ'::bytea in sealed) > 0"), ["0"], "open grants")
+    before = stack.sql("select md5(sealed) from people.background_grant order by person_id")
+    # Twice: each token works once, so the second time needs the one that came back.
+    for number in range(2):
+        question = f"away-{number}"
+        ask(stack, ada, question)
+        same(stack.sql(WORD), ["f"], "the word before the claim")
+        status, turn = stack.claim()
+        same((status, turn and turn["question"]), (200, question), "the claim")
+        same(stack.sql(WORD), ["t"], "the word after the claim")
+        same(stack.engine(f"{turn['turn_id']}/fail", turn["token"], {"code": "scenario"})[0],
+             200, "the end of the turn")
+        # The token of the browser is another one, and it still works too.
+        stack.quarter_passes()
+        same(ada.is_in(), True, "the browser of Ada")
+    after = stack.sql("select md5(sealed) from people.background_grant order by person_id")
+    check(before != after, "the grant did not change with its token")
+    print("ok: the hub asks Keycloak about a person who is away, beside their browser")
+
+
 def access_is_taken_away(stack, ada, other):
+    # Asked while Ada still had access. No browser of hers has met a refusal yet.
+    ask(stack, ada, "after the end")
     admin = Browser(stack)
     keycloak = Keycloak(stack, admin)
     keycloak.disable("ada")
+    same(stack.claim(), (204, None), "the claim for Ada")
+    same(stack.sql(GRANTS), ["0"], "the grant of Ada after the refusal")
     stack.quarter_passes()
     same(ada.is_in(), False, "Ada after Keycloak disabled the account")
     same(ada.open(f"{HUB}/session/any").status, 401, "a page of Ada")
     same(other.is_in(), False, "the other browser of Ada")
     same(stack.sql("select confirmed_at is null from people.person where name like 'Ada%'"),
          ["t"], "the word of the provider for work without a browser")
-    print("ok: a person removed at Keycloak is out of the open sessions")
+    print("ok: a person removed at Keycloak starts nothing and is out of the open sessions")
 
 
 class Keycloak:
@@ -176,7 +222,9 @@ def sign_out(stack, bob):
 def nothing_secret_is_logged(stack, backs):
     logs = stack.compose("logs", "--no-color", "hub")
     check("sign-in refused by the provider" in logs, "the log does not name the refusals")
-    words = [stack.settings["KUMOREN_OIDC_CLIENT_SECRET"], "eyJ", "set-cookie"]
+    words = [stack.settings[name] for name in (
+        "KUMOREN_OIDC_CLIENT_SECRET", "KUMOREN_GRANT_SECRET", "KUMOREN_MATTERMOST_TOKEN")]
+    words += ["eyJ", "set-cookie"]
     words += [query(back)["code"] for back in backs]
     for number, word in enumerate(words):
         check(word not in logs, f"secret {number} is in the log")
@@ -210,6 +258,7 @@ def main():
         bob = a_stolen_code(stack)
         the_provider_confirms(stack, ada, other)
         a_silent_provider(stack, ada)
+        work_without_a_browser(stack, ada)
         access_is_taken_away(stack, ada, other)
         # Bob was there all the time and nobody touched him.
         same(bob.is_in(), True, "Bob")
