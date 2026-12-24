@@ -171,7 +171,7 @@ fn entry(
   )
 }
 
-fn unstored(failure: storage.Failure) -> mcp_calls.Refusal {
+pub fn unstored(failure: storage.Failure) -> mcp_calls.Refusal {
   case failure {
     storage.Unavailable -> mcp_calls.TryAgain
     storage.Constraint(name:) -> mcp_calls.Broken(name)

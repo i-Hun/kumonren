@@ -31,6 +31,10 @@ type Part {
 /// Bytes that go to the model.
 const limit = 20_000
 
+/// Bytes that go to a file, where a program reads them. A cut file is worth
+/// nothing to it, so a longer answer is an error.
+const whole_limit = 262_144
+
 const code_limit = 40
 
 const left_out_text = "[the answer had more, which you may not see]"
@@ -41,9 +45,10 @@ const done_text =
 const failed_text =
   "the tool failed. Its message is not shown: it is not what the tool is allowed to show"
 
-/// The body is JSON, or a stream of events with the answer among them.
-pub fn read(body: String, schema: Schema) -> Result(Reply, Nil) {
-  case json.parse(body, decoder(schema)) {
+/// The body is JSON, or a stream of events with the answer among them. `whole`
+/// is for a program: JSON that says whether the text is the answer.
+pub fn read(body: String, schema: Schema, whole: Bool) -> Result(Reply, Nil) {
+  case json.parse(body, decoder(schema, whole)) {
     Ok(reply) -> Ok(reply)
     Error(_) ->
       string.replace(body, "\r\n", "\n")
@@ -57,21 +62,21 @@ pub fn read(body: String, schema: Schema) -> Result(Reply, Nil) {
           }
         })
         |> string.join("\n")
-        |> json.parse(decoder(schema))
+        |> json.parse(decoder(schema, whole))
       })
       |> result.replace_error(Nil)
   }
 }
 
 /// One of `result` and `error`. A notification has neither.
-fn decoder(schema: Schema) -> Decoder(Reply) {
-  decode.one_of(decode.at(["result"], result_decoder(schema)), [
+fn decoder(schema: Schema, whole: Bool) -> Decoder(Reply) {
+  decode.one_of(decode.at(["result"], result_decoder(schema, whole)), [
     decode.at(["error", "message"], decode.string)
     |> decode.map(fn(_) { Failed }),
   ])
 }
 
-fn result_decoder(schema: Schema) -> Decoder(Reply) {
+fn result_decoder(schema: Schema, whole: Bool) -> Decoder(Reply) {
   use parts <- decode.optional_field("content", [], decode.list(part_decoder()))
   use structured <- decode.optional_field(
     "structuredContent",
@@ -94,7 +99,11 @@ fn result_decoder(schema: Schema) -> Decoder(Reply) {
     // How a no of the hub begins (`mcp_hub`). A server can say the same, so only
     // the record of the call tells whether it was sent.
     "complete", True, "kumoren refused: " <> code -> Refused(known(code))
-    "complete", _, _ -> Answered(answer(schema, structured, failed, text))
+    "complete", _, _ if whole ->
+      list.contains(parts, Other)
+      |> for_program(schema, structured, failed, text, _)
+      |> Answered
+    "complete", _, _ -> Answered(for_model(schema, structured, failed, text))
     // The server wants something more from us before it does the work.
     _, _, _ -> Answered("the tool needs input that we cannot give")
   })
@@ -111,7 +120,58 @@ fn known(code: String) -> String {
   }
 }
 
-fn answer(
+/// `{"answer": ...}`, with `"left_out": true` when there was more, or
+/// `{"error": ...}`. `cannot_show` says that a part of it is not a text.
+fn for_program(
+  schema: Schema,
+  structured: Option(Value),
+  failed: Bool,
+  text: String,
+  cannot_show: Bool,
+) -> String {
+  let field = fn(name, text) { [#(name, json.string(text))] }
+  let is_empty = structured == None && text == ""
+  let answer = case failed, is_empty {
+    True, _ -> Error(for_model(schema, structured, failed, text))
+    False, True -> Ok(#("", False))
+    False, False -> shown(schema, structured, text)
+  }
+  case answer {
+    Error(problem) -> field("error", problem)
+    Ok(#(text, left_out)) if left_out || cannot_show -> [
+      #("left_out", json.bool(True)),
+      ..field("answer", text)
+    ]
+    Ok(#(text, _)) -> field("answer", text)
+  }
+  |> json.object
+  |> json.to_string
+}
+
+/// The whole text and whether there was more, or why there is none.
+fn shown(
+  schema: Schema,
+  structured: Option(Value),
+  text: String,
+) -> Result(#(String, Bool), String) {
+  case output_schema.show(schema, structured:, text:) {
+    output_schema.Hidden -> Error(done_text)
+    output_schema.Shown(text:, left_out:) -> {
+      let size = bit_array.byte_size(<<text:utf8>>)
+      // A schema for texts shows nothing of an answer that is only structured.
+      let left_out = left_out || { text == "" && structured != None }
+      use <- bool.guard(size <= whole_limit, Ok(#(text, left_out)))
+      Error(
+        "done. The answer is not here: it has "
+        <> int.to_string(size)
+        <> " bytes, the limit is "
+        <> int.to_string(whole_limit),
+      )
+    }
+  }
+}
+
+fn for_model(
   schema: Schema,
   structured: Option(Value),
   failed: Bool,

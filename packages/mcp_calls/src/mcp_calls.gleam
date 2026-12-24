@@ -55,6 +55,12 @@ pub fn read_call(text: String) -> Result(#(String, String), Nil) {
   arguments.read_call(text)
 }
 
+/// Reads a list of calls, one on each line that is not blank, each as `read_call`
+/// does. An error is the number of the first line that is not a call.
+pub fn read_calls(text: String) -> Result(List(#(String, String)), Int) {
+  arguments.read_calls(text)
+}
+
 /// The id of a call that `call_tool` made and its arguments, as `read_call`
 /// writes them, from what the gateway is about to send.
 pub fn read_params(params: String) -> Result(#(String, String), Nil) {
@@ -64,6 +70,8 @@ pub fn read_params(params: String) -> Result(#(String, String), Nil) {
 /// Sends one call through the gateway, once. `token` is that of the turn.
 /// `arguments` come from `read_call`, `protocol` and `output` from the catalog.
 /// `key` is a header for the gateway, if it wants the key of the server already.
+/// `whole` says that the answer goes to a program: it may be longer than what the
+/// model gets, and comes as `{"answer": ...}` or `{"error": ...}`.
 pub fn call_tool(
   gateway: Gateway,
   token token: String,
@@ -74,6 +82,7 @@ pub fn call_tool(
   key key: Option(#(String, String)),
   arguments arguments: String,
   output output: OutputSchema,
+  whole whole: Bool,
 ) -> Outcome {
   call_tool.Command(
     token:,
@@ -84,6 +93,7 @@ pub fn call_tool(
     key:,
     arguments:,
     output:,
+    whole:,
   )
   |> call_tool.handle(gateway, _)
   |> result.map(fn(reply) {

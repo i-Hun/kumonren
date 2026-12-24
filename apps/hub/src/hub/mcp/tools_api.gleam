@@ -1,8 +1,10 @@
-//// The tools of the model for MCP servers: find, describe and call. The model
-//// never gets a list of everything behind the gateway.
+//// The tools of the model for MCP servers: find, describe and call, one call or
+//// a list of them. The model never gets a list of everything behind the gateway.
 
 import approvals
+import gleam/bool
 import gleam/dynamic/decode
+import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -11,6 +13,7 @@ import gleam/string
 import hub/context.{type Context, type McpTools, McpTools}
 import hub/gateway
 import hub/held_call.{type Allowed, type Call, Call}
+import hub/mcp/call_list
 import hub/mcp/caller
 import hub/mcp/free_call
 import hub/mcp/opened
@@ -29,10 +32,16 @@ const describe_tool = "describe_tool"
 
 const no_such_tool = "there is no such tool. Find one with find_tools"
 
+const call_shape =
+  "{\"tool\": string, \"arguments\": object}, with numbers of up to 15 digits and no large exponent"
+
+/// A person can look through so many calls at the most.
+const list_limit = 1000
+
 /// The tools of a grant: these only when there is a gateway.
 pub fn granted(context: Context, tools: List(String)) -> List(String) {
   case context.mcp {
-    Some(_) -> list.append(tools, [find_tool, describe_tool, caller.call_tool])
+    Some(_) -> list.append(tools, ours())
     None -> tools
   }
 }
@@ -45,20 +54,28 @@ type Asker {
     grant: identity.Grant,
     token: String,
     scopes: List(String),
+    /// The answer goes to a file and not to the model.
+    whole: Bool,
   )
 }
 
-pub fn is_ours(tool: String) -> Bool {
-  tool == find_tool || tool == describe_tool || tool == caller.call_tool
+fn ours() -> List(String) {
+  [find_tool, describe_tool, caller.call_tool, caller.call_tools]
 }
 
-/// Runs a call of one of our three tools. For an agent that people wrote there
-/// are only the tools that it names. `arguments` are the text of the model.
+pub fn is_ours(tool: String) -> Bool {
+  list.contains(ours(), tool)
+}
+
+/// Runs a call of one of our tools. For an agent that people wrote there are only
+/// the tools that it names. `arguments` are the text of the model, or the text of
+/// its file for a list of calls.
 pub fn run(
   context: Context,
   mcp: McpTools,
   token: String,
   call: Call,
+  whole whole: Bool,
 ) -> Response {
   let grant = call.grant
   let agent =
@@ -71,7 +88,10 @@ pub fn run(
         Some(agent) ->
           McpTools(..mcp, catalog: mcp_hub.only(mcp.catalog, agent.tools))
       }
-      let asker = Asker(context:, mcp:, grant:, token:, scopes:)
+      let asker = Asker(context:, mcp:, grant:, token:, scopes:, whole:)
+      use <- bool.lazy_guard(call.tool == caller.call_tools, fn() {
+        allow_list(asker, call)
+      })
       let text = fn(name) {
         json.parse(call.arguments, decode.at([name], decode.string))
       }
@@ -79,11 +99,9 @@ pub fn run(
         True, _ -> with(text("text"), "{\"text\": string}", find(asker, _))
         _, True -> with(text("tool"), "{\"tool\": string}", describe(asker, _))
         _, _ -> {
-          let shape =
-            "{\"tool\": string, \"arguments\": object}, with numbers of up to 15 digits and no large exponent"
           use #(tool, arguments) <- with(
             mcp_calls.read_call(call.arguments),
-            shape,
+            call_shape,
           )
           call_once(asker, Call(..call, tool:, arguments:))
         }
@@ -173,6 +191,58 @@ fn unavailable(refusal: mcp_hub.CatalogRefusal) -> Response {
   }
 }
 
+/// Asks the person once about all calls of a list that need a yes. The number of
+/// a call counts the lines that are not blank.
+fn allow_list(asker: Asker, call: Call) -> Response {
+  let no = fn(why) { send_reply.done("not done: " <> why) }
+  case mcp_calls.read_calls(call.arguments) {
+    Error(line) ->
+      no("line " <> int.to_string(line) <> " must be " <> call_shape)
+    Ok([]) -> no("the file has no calls")
+    Ok(calls) -> {
+      use <- bool.lazy_guard(list.length(calls) > list_limit, fn() {
+        no("a file may have up to 1000 calls")
+      })
+      let last_id = call_list.row_id(call, list_limit)
+      use <- bool.lazy_guard(!held_call.valid_id(last_id), fn() {
+        reply.problem("invalid_body", 422)
+      })
+      let rows =
+        list.index_map(calls, fn(call, index) {
+          call_list.Row(number: index + 1, tool: call.0, arguments: call.1)
+        })
+      // What a list asks for is settled once: the catalog may change while the
+      // person decides, or after some of the calls were made.
+      use <- call_list.settled(asker.context, call, rows)
+      let tools = list.map(calls, fn(call) { call.0 }) |> list.unique
+      use asking <- those_that_ask(asker, tools, [])
+      list.filter(rows, fn(row) { list.contains(asking, row.tool) })
+      |> call_list.settle(asker.context, call, rows, _)
+    }
+  }
+}
+
+/// Those of the tools that ask a person. All of them have to exist.
+fn those_that_ask(
+  asker: Asker,
+  tools: List(String),
+  found: List(String),
+  next: fn(List(String)) -> Response,
+) -> Response {
+  case tools {
+    [] -> next(found)
+    [reference, ..rest] -> {
+      let missing = "not done: " <> reference <> ": " <> no_such_tool
+      use tool <- known(asker, reference, missing)
+      let found = case tool.asks {
+        True -> [reference, ..found]
+        False -> found
+      }
+      those_that_ask(asker, rest, found, next)
+    }
+  }
+}
+
 /// Sends a call through the gateway, at most once. The same `call_id` again
 /// gives what became of the first one.
 fn call_once(asker: Asker, call: Call) -> Response {
@@ -245,6 +315,7 @@ fn send(
     key:,
     arguments: call.arguments,
     output: tool.output,
+    whole: asker.whole,
   )
 }
 
