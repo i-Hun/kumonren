@@ -8,8 +8,8 @@ import gleam/dynamic/decode
 import gleam/option.{type Option}
 import pog
 
-/// The yes for a list becomes a yes for one of its calls: of the same person and
-/// until the same deadline.
+/// The yes for a list becomes a yes for one of its calls, of the same person. It
+/// lasts as long as the question could.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -24,8 +24,8 @@ pub fn allow_call(
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- The yes for a list becomes a yes for one of its calls: of the same person and
--- until the same deadline.
+  "-- The yes for a list becomes a yes for one of its calls, of the same person. It
+-- lasts as long as the question could.
 insert into approvals.request (
   request_id,
   turn_id,
@@ -50,7 +50,7 @@ select
   decided_by,
   decided_at,
   created_at,
-  expires_at
+  clock_timestamp() + (expires_at - created_at)
 from approvals.request
 where request_id = $1;
 "
@@ -74,7 +74,8 @@ pub type EarlierUnknownRow {
   EarlierUnknownRow(earlier_unknown: Bool)
 }
 
-/// Whether this turn has a send of this tool with no result, of another call.
+/// Whether this turn has a send of one of these tools with no result, of another
+/// call.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).

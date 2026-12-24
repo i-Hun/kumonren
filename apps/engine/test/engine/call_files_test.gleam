@@ -1,6 +1,7 @@
 //// The tool `call_tools` in a turn of the personal agent: the calls come out of
 //// a file, the person is asked before any of them, and the answers go to a file.
 
+import agent_loop
 import engine/fake_hub
 import engine/fake_sandbox
 import engine/hub_client.{type Call, Turn}
@@ -50,6 +51,12 @@ fn sandbox(content: String, written: Subject(String)) -> fake_sandbox.Fake {
       )
     _, _ -> fake_sandbox.printed(bit_array.base64_encode(bytes, True))
   }
+}
+
+/// What was written after the look whether the file can be written.
+fn saved(written: Subject(String)) -> List(String) {
+  fake_sandbox.received(written)
+  |> list.filter(fn(entry) { entry != "out.jsonl: " })
 }
 
 /// The model asks for the list once and ends the turn. `answer` gets every
@@ -130,8 +137,7 @@ pub fn the_calls_of_a_file_are_made_after_one_question_test() -> Nil {
     hub(fn(call) {
       case field(call, "call_id") {
         "call" -> ready
-        "call/1" ->
-          done("{\"answer\":\"{\\\"name\\\":\\\"Ann\\\"}\"}")
+        "call/1" -> done("{\"answer\":\"{\\\"name\\\":\\\"Ann\\\"}\"}")
         "call/2" ->
           Ok(#(200, "{\"state\":\"unknown\",\"content\":\"nobody knows\"}"))
         "call/3" -> done("not sent: the budget is used up")
@@ -146,13 +152,16 @@ pub fn the_calls_of_a_file_are_made_after_one_question_test() -> Nil {
   assert list.all(calls, fn(call) {
     string.contains(call.body, "\"whole\":true")
   })
-  assert fake_sandbox.received(written)
+  assert saved(written)
     == [
       "out.jsonl: {\"answer\":\"{\\\"name\\\":\\\"Ann\\\"}\"}\n"
       <> "{\"error\":\"nobody knows\"}\n"
       <> "{\"error\":\"not sent: the budget is used up\"}\n",
     ]
-  assert string.contains(told(hub), "3 calls, 1 of them with an error, 1 with an unknown outcome")
+  assert string.contains(
+    told(hub),
+    "3 calls, 1 of them with an error, 1 with an unknown outcome",
+  )
   assert string.contains(told(hub), "nobody knows")
 }
 
@@ -168,7 +177,7 @@ pub fn nothing_is_called_while_the_person_is_asked_test() -> Nil {
     })
   assert run(hub, fake) == turn.Waiting
   assert sent(hub, "call_tool") == []
-  assert fake_sandbox.received(written) == []
+  assert saved(written) == []
 }
 
 /// Its tool began to ask after the list was allowed. The turn waits, and what is
@@ -185,7 +194,27 @@ pub fn a_call_that_needs_a_person_after_all_waits_test() -> Nil {
       }
     })
   assert run(hub, fake) == turn.Waiting
-  assert fake_sandbox.received(written) == []
+  assert saved(written) == []
+}
+
+/// Otherwise the calls would be made and their answers lost.
+pub fn nothing_is_called_without_a_place_for_the_answers_test() -> Nil {
+  let seen = process.new_subject()
+  let fake = {
+    use _ <- fake_sandbox.start(in: launcher.Running, seen:)
+    fake_sandbox.Now(
+      Ok(agent_loop.sandbox_output(
+        text: "",
+        exit_code: 80,
+        timed_out: False,
+        cut: False,
+      )),
+    )
+  }
+  let hub = hub(fn(_) { ready })
+  assert run(hub, fake) == turn.Answered
+  assert sent(hub, "call_tools") == []
+  assert string.contains(told(hub), "out.jsonl is missing or not a regular file")
 }
 
 /// The sandbox may stop while the person decides, and forgets `/tmp`.
@@ -244,7 +273,7 @@ pub fn a_long_list_is_made_in_its_order_test() -> Nil {
       }
     })
   assert run(hub, fake) == turn.Answered
-  let assert [text] = fake_sandbox.received(written)
+  let assert [text] = saved(written)
   let answers =
     string.drop_start(text, string.length("out.jsonl: "))
     |> string.trim_end

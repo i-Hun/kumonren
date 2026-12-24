@@ -1,5 +1,5 @@
--- The yes for a list becomes a yes for one of its calls: of the same person and
--- until the same deadline.
+-- The yes for a list becomes a yes for one of its calls, of the same person. It
+-- lasts as long as the question could.
 insert into approvals.request (
   request_id,
   turn_id,
@@ -24,6 +24,6 @@ select
   decided_by,
   decided_at,
   created_at,
-  expires_at
+  clock_timestamp() + (expires_at - created_at)
 from approvals.request
 where request_id = $1;

@@ -69,7 +69,9 @@ pub fn what_cannot_be_read_or_written_is_told_test() -> Nil {
   let assert Error(missing) =
     agent_loop.read_sandbox_file(shell(directory), "missing", 5)
   assert string.contains(missing, "missing or not a regular file")
-  let write = agent_loop.write_sandbox_file(shell(directory), _, _)
+  let write = fn(path, content) {
+    agent_loop.write_sandbox_file(shell(directory), path, content)
+  }
   // Nothing else than a file is written to: a pipe would wait for a reader.
   use path <- list.each(["d", "/dev/null"])
   assert write(path, <<"a":utf8>>)
@@ -94,7 +96,9 @@ pub fn a_part_that_is_lost_leaves_the_old_file_test() -> Nil {
     }
     Ok(real_shell.shell(directory, arguments <> lose <> script, seconds))
   }
-  let write = agent_loop.write_sandbox_file(_, "a", _)
+  let write = fn(run, content) {
+    agent_loop.write_sandbox_file(run, "a", content)
+  }
   assert write(shell(directory), <<"old":utf8>>) == Ok(Nil)
   let content = crypto.strong_random_bytes(files.write_bytes * 2)
   let assert Error(message) = write(run, content)

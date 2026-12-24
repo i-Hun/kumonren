@@ -119,13 +119,14 @@ fn read(run: Run, call: ToolCall) -> Result(Asked, String) {
   // It is read again when the person has answered.
   use <- bool.guard(
     string.starts_with(calls, "/tmp/"),
-    Error(calls <> " may be gone after a person has answered. Use another place"),
+    Error(
+      calls <> " may be gone after a person has answered. Use another place",
+    ),
   )
-  use content <- result.try(agent_loop.read_sandbox_file(
-    run,
-    calls,
-    file_limit,
-  ))
+  // Nothing is sent whose answer has no place. This comes before the reading, so
+  // one file for both has no calls.
+  use _ <- result.try(agent_loop.write_sandbox_file(run, answers, <<>>))
+  use content <- result.try(agent_loop.read_sandbox_file(run, calls, file_limit))
   bit_array.to_string(content)
   |> result.map(Asked(_, answers:, in_order:))
   |> result.replace_error(calls <> " is not UTF-8 text")
