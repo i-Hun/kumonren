@@ -113,6 +113,7 @@ fn safe(entries: List(Entry)) -> Result(List(Entry), outside.PackageRefusal) {
         when: bit_array.byte_size(bit_array.from_string(clean)) > path_limit
           || domain.hidden_character(clean) != None
           || string.contains(clean, "\n")
+          || string.contains(clean, "\r")
           || string.contains(clean, "\t"),
         return: Error(UnreadablePath),
       )

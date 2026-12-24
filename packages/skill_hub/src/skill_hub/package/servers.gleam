@@ -191,7 +191,9 @@ fn add(
   // A path goes into the report and the database, so it is looked at first.
   let #(named, unseen) =
     list.partition(manifest.more, fn(other) {
-      string.length(other) <= path_limit && is_seen(other)
+      // Bytes: one grapheme can be of any size.
+      bit_array.byte_size(bit_array.from_string(other)) <= path_limit
+      && is_seen(other)
     })
   let about = case unseen {
     [] -> about
@@ -269,6 +271,7 @@ fn server(file: String, named: #(String, Dynamic)) -> Found {
 fn is_seen(text: String) -> Bool {
   domain.hidden_character(text) == None
   && !string.contains(text, "\n")
+  && !string.contains(text, "\r")
   && !string.contains(text, "\t")
 }
 

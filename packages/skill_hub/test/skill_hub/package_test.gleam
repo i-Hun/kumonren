@@ -227,7 +227,12 @@ pub fn a_large_or_binary_file_is_left_out_unread_test() -> Nil {
 }
 
 pub fn a_path_that_cannot_be_shown_refuses_the_package_test() -> Nil {
-  use path <- list.each([string.repeat("a", 501), "a\u{202e}.md", "a\nb.md"])
+  use path <- list.each([
+    string.repeat("a", 501),
+    "a\u{202e}.md",
+    "a\nb.md",
+    "a\rb.md",
+  ])
   assert skill_hub.read_package([file(path, "x")], under: "")
     == Error(PackageRefusal("unreadable_path", "", []))
 }
@@ -279,6 +284,13 @@ pub fn a_named_file_that_is_not_there_is_reported_and_hooks_stay_test() -> Nil {
 
 pub fn a_named_file_with_an_unseen_path_is_not_repeated_test() -> Nil {
   let manifest = "{\"mcpServers\":\"x\\u0000\\u202ey\"}"
+  assert left_of([file(".claude-plugin/plugin.json", manifest)])
+    == [#(".claude-plugin/plugin.json", "unreadable_manifest")]
+}
+
+pub fn a_named_file_with_a_return_or_of_many_bytes_is_not_repeated_test() -> Nil {
+  use path <- list.each(["x\\ry", "a" <> string.repeat("\u{301}", 300)])
+  let manifest = "{\"mcpServers\":\"" <> path <> "\"}"
   assert left_of([file(".claude-plugin/plugin.json", manifest)])
     == [#(".claude-plugin/plugin.json", "unreadable_manifest")]
 }
