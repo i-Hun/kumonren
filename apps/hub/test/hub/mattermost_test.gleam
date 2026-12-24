@@ -10,6 +10,7 @@ import hub/mattermost_support.{type Hub, type Person, Sent}
 import hub/send_support
 import hub/support
 import mattermost
+import people
 import sessions
 
 pub fn an_unlinked_account_is_refused_and_opens_no_turn_test() -> Nil {
@@ -49,7 +50,9 @@ pub fn a_person_who_left_is_refused_test() -> Nil {
   let gone =
     mattermost_support.Hub(
       ..hub,
-      context: Context(..hub.context, is_active: fn(_) { Ok(False) }),
+      context: Context(..hub.context, may_start: fn(_) {
+        Error(people.PersonDisabled)
+      }),
     )
   mattermost_support.pass(gone, person, [
     mattermost_support.post(person, "hello"),
