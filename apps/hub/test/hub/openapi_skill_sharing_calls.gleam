@@ -4,13 +4,15 @@
 import gleam/http.{Get, Post, Put}
 import gleam/http/request as http_request
 import gleam/json
+import gleam/list
 import gleam/string
 import hub/openapi.{type Operation}
 import hub/openapi_calls.{covered, expect, raw, without_token}
 import hub/openapi_skill_calls.{failures}
 import hub/skill_support.{
-  type Skills, access_request, call, draft, mine, proposal_call, propose_request,
-  published, published_by_others, send, shared_with_me, use_request, with_json,
+  type Skills, access_request, call, decision_request, decline, draft, mine,
+  proposal_call, propose_request, proposed_by_others, published,
+  published_by_others, send, shared_with_me, take, use_request, with_json,
   with_skills,
 }
 import hub/support
@@ -81,6 +83,10 @@ fn change_access(of: Operation, skills: Skills) {
 fn proposed(skills: Skills) -> String {
   published(skills, mine, "1", "Read the table.")
   let assert #(200, _) = send(skills, use_request(skills, mine, 1, 0))
+  proposed_again(skills)
+}
+
+fn proposed_again(skills: Skills) -> String {
   let id = support.fresh("p")
   let assert #(200, _) =
     send(
@@ -90,12 +96,24 @@ fn proposed(skills: Skills) -> String {
   id
 }
 
+/// Two changes between scopes that the person does not write in: one to a
+/// skill of another team, one to a skill of the company, which they only use.
+fn between_others(skills: Skills) -> List(String) {
+  let _ = published_by_others(skills.context.db, "company", skills.name)
+  [
+    proposed_by_others(skills, skills.foreign, "team/others"),
+    proposed_by_others(skills, "company", skills.foreign),
+  ]
+}
+
 fn proposals(of: Operation, skills: Skills) {
   let id = proposed(skills)
+  let others = between_others(skills)
   let request = proposal_call(Get, "")
   let shown = expect(skills.context, of, 200, request)
   assert string.contains(shown.1, id)
   assert string.contains(shown.1, "\"state\":\"waiting\"")
+  assert !list.any(others, string.contains(shown.1, _))
   covered(of, [
     shown,
     expect(skills.context, of, 401, without_token(request)),
@@ -104,16 +122,33 @@ fn proposals(of: Operation, skills: Skills) {
 }
 
 fn proposal(of: Operation, skills: Skills) {
-  let request = proposal_call(Get, "/" <> proposed(skills))
+  let id = proposed(skills)
+  let request = proposal_call(Get, "/" <> id)
   let ask = fn(status, request) { expect(skills.context, of, status, request) }
   let shown = ask(200, request)
   assert string.contains(shown.1, "Read both tables.")
+  let assert #(200, _) = send(skills, decision_request(id, take(2)))
+  let taken = ask(200, request)
+  assert string.contains(taken.1, "\"state\":\"taken\"")
+  assert string.contains(taken.1, "\"version\":2")
+  assert string.contains(taken.1, "\"decided_by\":\"local\"")
+  let other = proposed_again(skills)
+  let assert #(200, _) =
+    send(skills, decision_request(other, decline("No tables.")))
+  let declined = ask(200, proposal_call(Get, "/" <> other))
+  assert string.contains(declined.1, "\"state\":\"declined\"")
+  assert string.contains(declined.1, "\"answer\":\"No tables.\"")
   covered(of, [
     shown,
     ask(401, without_token(request)),
     ask(404, proposal_call(Get, "/" <> support.fresh("p"))),
-    ask(422, proposal_call(Get, "/a~b")),
-    ..failures(of, skills, request)
+    // What the person neither writes nor sent looks like nothing.
+    ..list.append(
+      list.map(between_others(skills), fn(id) {
+        ask(404, proposal_call(Get, "/" <> id))
+      }),
+      [ask(422, proposal_call(Get, "/a~b")), ..failures(of, skills, request)],
+    )
   ])
 }
 
@@ -141,11 +176,18 @@ fn propose(of: Operation, skills: Skills) {
     ])
   let refused = ask(422, unfit)
   assert string.contains(refused.1, "check_failed")
+  // More than a request may carry elsewhere.
+  let long = ask(200, of_team(support.fresh("p"), string.repeat("a", 300_000)))
+  // Nobody proposes from a scope in which they do not write.
+  let not_from = ask(422, propose_request(skills, id, mine, "company", "Ours."))
+  assert string.contains(not_from.1, "\"field\":\"from\"")
   // A skill that nobody shared with the person looks like none.
   let hidden =
     propose_request(skills, support.fresh("p"), skills.foreign, mine, "Mine.")
   covered(of, [
     stored,
+    long,
+    not_from,
     refused,
     ask(400, raw(proposal_call(Put, "/" <> id), "{")),
     ask(401, without_token(request)),
@@ -159,19 +201,9 @@ fn propose(of: Operation, skills: Skills) {
 
 fn decide(of: Operation, skills: Skills) {
   let id = proposed(skills)
-  let decision = fn(id, fields) {
-    proposal_call(Post, "/" <> id <> "/decision") |> with_json(fields)
-  }
-  let take = [
-    #("decision", json.string("take")),
-    #("version", json.int(2)),
-  ]
-  let decline = fn(answer) {
-    [#("decision", json.string("decline")), #("answer", json.string(answer))]
-  }
-  let request = decision(id, take)
+  let request = decision_request(id, take(2))
   let ask = fn(status, request) { expect(skills.context, of, status, request) }
-  let blank = ask(422, decision(id, decline(" ")))
+  let blank = ask(422, decision_request(id, decline(" ")))
   let taken = ask(200, request)
   assert taken.1 == "{\"replayed\":false}"
   assert ask(200, request).1 == "{\"replayed\":true}"
@@ -185,7 +217,7 @@ fn decide(of: Operation, skills: Skills) {
   let to_team = support.fresh("p")
   let assert #(200, _) =
     send(skills, propose_request(skills, to_team, skills.team, mine, "Ours."))
-  let denied = ask(403, decision(to_team, decline("No.")))
+  let denied = ask(403, decision_request(to_team, decline("No.")))
   // Whoever only sent it does not learn more about the owner.
   shared_with_me(skills, skills.foreign)
   let sent = support.fresh("p")
@@ -197,9 +229,9 @@ fn decide(of: Operation, skills: Skills) {
     denied,
     ask(400, raw(proposal_call(Post, "/" <> id <> "/decision"), "{")),
     ask(401, without_token(request)),
-    ask(404, decision(sent, decline("No."))),
-    ask(409, decision(id, decline("No."))),
-    ask(413, decision(id, decline(string.repeat("a", 200_000)))),
+    ask(404, decision_request(sent, decline("No."))),
+    ask(409, decision_request(id, decline("No."))),
+    ask(413, decision_request(id, decline(string.repeat("a", 200_000)))),
     ask(415, simulate.string_body(request, "Hello")),
     ..failures(of, skills, request)
   ])

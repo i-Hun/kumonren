@@ -222,6 +222,44 @@ pub fn propose_request(
   ])
 }
 
+pub fn decision_request(id: String, fields: List(#(String, Json))) -> Request {
+  proposal_call(Post, "/" <> id <> "/decision") |> with_json(fields)
+}
+
+pub fn take(version: Int) -> List(#(String, Json)) {
+  [#("decision", json.string("take")), #("version", json.int(version))]
+}
+
+pub fn decline(answer: String) -> List(#(String, Json)) {
+  [#("decision", json.string("decline")), #("answer", json.string(answer))]
+}
+
+/// A change that others propose from their scope `from` to the skill of this
+/// name in `scope`, and its id.
+pub fn proposed_by_others(
+  skills: Skills,
+  scope: String,
+  from: String,
+) -> String {
+  let id = support.fresh("p")
+  let text = instructions(skills.name, "Between the others.")
+  let assert Ok(_) =
+    skill_hub.propose(
+      skill_hub.postgres(skills.context.db),
+      scopes: [from],
+      using: [scope],
+      from:,
+      scope:,
+      name: skills.name,
+      id:,
+      base: 1,
+      files: [skill_hub.File("SKILL.md", text)],
+      note: "Ours.",
+      person: "other",
+    )
+  id
+}
+
 pub fn send(skills: Skills, request: Request) -> #(Int, String) {
   support.send(skills.context, request)
 }
