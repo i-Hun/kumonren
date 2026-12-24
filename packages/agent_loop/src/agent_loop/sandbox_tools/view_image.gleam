@@ -48,18 +48,24 @@ const part =
 tail -c \"+$2\" < \"$1\" 2>/dev/null | head -c \"$3\" | base64 -w 0"
 
 /// `keep` gives the bytes to the hub, which decides whether they are an image,
-/// and returns its type and its name. An error is what to tell the model behind
-/// the path.
+/// and returns its type and its name. `refusal_to_string` gives what to tell the
+/// model behind the path when it refused them.
 pub fn run(
   sandbox: sandbox.Sandbox,
-  keep: fn(BitArray) -> Result(#(String, String), String),
+  keep: fn(BitArray) -> Result(#(String, String), refusal),
+  refusal_to_string: fn(refusal) -> String,
   call: ToolCall,
 ) -> ToolReport {
   let shown = {
-    use path <- result.try(domain.parse_path(call))
+    use path <- result.try(
+      domain.parse_path(call) |> result.map_error(InvalidCall),
+    )
     use content <- result.try(read(sandbox, path))
     use #(media_type, name) <- result.map(
-      keep(content) |> result.map_error(fn(problem) { path <> problem }),
+      keep(content)
+      |> result.map_error(fn(refusal) {
+        NotKept(path:, reason: refusal_to_string(refusal))
+      }),
     )
     #(
       name,
@@ -75,12 +81,60 @@ pub fn run(
   case shown {
     Ok(#(image, content)) ->
       Showed(call.id, text.both_ends(content, handler.report_limit), image)
-    Error(message) ->
+    Error(problem) -> {
+      let message = problem_to_string(problem)
       Errored(call.id, text.both_ends(message, handler.report_limit))
+    }
   }
 }
 
-fn read(sandbox: sandbox.Sandbox, path: String) -> Result(BitArray, String) {
+/// Why no image is shown.
+type Problem {
+  InvalidCall(domain.InvalidCall)
+  NotSent(handler.CommandTooLong)
+  /// The sandbox gave no output.
+  NoOutput(sandbox.Failure)
+  TookTooLong(path: String)
+  NoFile(path: String)
+  /// `size` is what the sandbox printed.
+  TooLarge(path: String, size: String)
+  CommandFailed(printed: String, exit_code: Int)
+  NoSize(path: String, printed: String)
+  EmptyFile(path: String)
+  ChangedMeanwhile(path: String)
+  DamagedPart(path: String)
+  /// The hub refused the bytes.
+  NotKept(path: String, reason: String)
+}
+
+/// What to tell the model.
+fn problem_to_string(problem: Problem) -> String {
+  case problem {
+    InvalidCall(invalid) -> domain.invalid_call_to_string(invalid)
+    NotSent(too_long) -> handler.too_long_to_string(too_long)
+    NoOutput(failure) -> handler.failure_to_string(failure)
+    TookTooLong(path:) -> "reading " <> path <> " took too long"
+    NoFile(path:) -> path <> " is missing or not a regular file"
+    TooLarge(path:, size:) ->
+      path
+      <> " has "
+      <> size
+      <> " bytes, the limit is "
+      <> int.to_string(byte_limit)
+      <> ": make a smaller copy and look at that"
+    CommandFailed(printed:, exit_code:) ->
+      printed <> "\n[exit code " <> int.to_string(exit_code) <> "]"
+    NoSize(path:, printed:) -> "no size of " <> path <> ": " <> printed
+    EmptyFile(path:) -> path <> " is empty"
+    ChangedMeanwhile(path:) ->
+      path <> " changed while it was read: try again when nothing writes to it"
+    DamagedPart(path:) ->
+      "a part of " <> path <> " came back damaged: try again"
+    NotKept(path:, reason:) -> path <> reason
+  }
+}
+
+fn read(sandbox: sandbox.Sandbox, path: String) -> Result(BitArray, Problem) {
   use printed <- result.try(
     ask(sandbox, path, measure, [int.to_string(byte_limit)]),
   )
@@ -90,9 +144,9 @@ fn read(sandbox: sandbox.Sandbox, path: String) -> Result(BitArray, String) {
     #(size, string.slice(digest, 0, 64))
   }
   use #(size, digest) <- result.try(
-    measured |> result.replace_error("no size of " <> path <> ": " <> printed),
+    measured |> result.replace_error(NoSize(path:, printed:)),
   )
-  use <- bool.guard(size == 0, Error(path <> " is empty"))
+  use <- bool.guard(size == 0, Error(EmptyFile(path:)))
   use content <- result.try(parts(sandbox, path, size, <<>>))
   let actual =
     crypto.hash(crypto.Sha256, content)
@@ -100,7 +154,7 @@ fn read(sandbox: sandbox.Sandbox, path: String) -> Result(BitArray, String) {
     |> string.lowercase
   case actual == digest {
     True -> Ok(content)
-    False -> Error(changed(path))
+    False -> Error(ChangedMeanwhile(path:))
   }
 }
 
@@ -109,7 +163,7 @@ fn parts(
   path: String,
   size: Int,
   read: BitArray,
-) -> Result(BitArray, String) {
+) -> Result(BitArray, Problem) {
   let offset = bit_array.byte_size(read)
   use <- bool.guard(offset >= size, Ok(read))
   let wanted = int.min(part_bytes, size - offset)
@@ -121,14 +175,10 @@ fn parts(
       // A shorter part means a shorter file. It also must not repeat for ever.
       case bit_array.byte_size(bytes) == wanted {
         True -> parts(sandbox, path, size, <<read:bits, bytes:bits>>)
-        False -> Error(changed(path))
+        False -> Error(ChangedMeanwhile(path:))
       }
-    Error(Nil) -> Error("a part of " <> path <> " came back damaged: try again")
+    Error(Nil) -> Error(DamagedPart(path:))
   }
-}
-
-fn changed(path: String) -> String {
-  path <> " changed while it was read: try again when nothing writes to it"
 }
 
 fn ask(
@@ -136,29 +186,22 @@ fn ask(
   path: String,
   script: String,
   arguments: List(String),
-) -> Result(String, String) {
+) -> Result(String, Problem) {
   let command =
     commands.with_arguments(script, [commands.file(path), ..arguments])
-  use command <- result.try(handler.fitting(command))
+  use command <- result.try(
+    handler.fitting(command) |> result.map_error(NotSent),
+  )
   use output <- result.try(
     sandbox.run(command, commands.file_seconds)
-    |> result.map_error(handler.failure),
+    |> result.map_error(NoOutput),
   )
   case output.timed_out, output.exit_code {
-    True, _ -> Error("reading " <> path <> " took too long")
+    True, _ -> Error(TookTooLong(path:))
     False, 0 -> Ok(output.text)
-    False, code if code == commands.no_file ->
-      Error(path <> " is missing or not a regular file")
+    False, code if code == commands.no_file -> Error(NoFile(path:))
     False, code if code == too_large ->
-      Error(
-        path
-        <> " has "
-        <> string.trim(output.text)
-        <> " bytes, the limit is "
-        <> int.to_string(byte_limit)
-        <> ": make a smaller copy and look at that",
-      )
-    False, code ->
-      Error(output.text <> "\n[exit code " <> int.to_string(code) <> "]")
+      Error(TooLarge(path:, size: string.trim(output.text)))
+    False, code -> Error(CommandFailed(printed: output.text, exit_code: code))
   }
 }

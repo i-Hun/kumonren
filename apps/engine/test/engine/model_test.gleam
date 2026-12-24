@@ -46,7 +46,7 @@ fn answer(text: String) -> fake_hub.Reply {
 
 /// Replies in order and gives back every call.
 fn script(
-  replies: List(Result(#(Int, String), Nil)),
+  replies: List(fake_hub.Reply),
 ) -> #(hub_client.Send, fn() -> List(Call)) {
   let left = process.new_subject()
   list.each(replies, process.send(left, _))

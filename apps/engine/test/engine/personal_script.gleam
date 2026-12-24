@@ -41,7 +41,7 @@ pub fn hub(
   model model: fn(Call) -> fake_hub.Reply,
   renew renew: fn() -> fake_hub.Reply,
 ) -> Send {
-  let kept = fake_hub.start(fn(_, _) { Error(Nil) })
+  let kept = fake_hub.start(fn(_, _) { fake_hub.no_reply })
   fn(call: Call) {
     case fake_hub.action(call) {
       "events" -> {
@@ -137,7 +137,7 @@ fn output(
 
 pub fn for_a_minute() -> fake_hub.Reply {
   process.sleep(60_000)
-  Error(Nil)
+  fake_hub.no_reply
 }
 
 /// Waits until so many commands hang.

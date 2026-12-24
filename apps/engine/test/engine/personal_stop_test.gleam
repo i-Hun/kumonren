@@ -166,8 +166,12 @@ pub fn a_stop_before_the_journal_is_read_ends_a_possible_command_test() -> Nil {
 
 pub fn a_sandbox_that_does_not_stop_leaves_the_turn_unconfirmed_test() -> Nil {
   use broken <- list.each([
-    fn(launcher) { Launcher(..launcher, stop: fn() { Error(Nil) }) },
-    fn(launcher) { Launcher(..launcher, state: fn() { Error(Nil) }) },
+    fn(launcher: Launcher) {
+      Launcher(..launcher, stop: fn() { Error(launcher.Refused(503)) })
+    },
+    fn(launcher: Launcher) {
+      Launcher(..launcher, state: fn() { Error(launcher.Refused(503)) })
+    },
     fn(launcher: Launcher) {
       Launcher(..launcher, state: fn() { Ok(launcher.Running) })
     },
@@ -214,7 +218,7 @@ pub fn stop_and_state_must_reply_before_the_deadline_test() -> Nil {
     process.send(done, runtime.silence(launcher, door, 50))
     commands.end(door)
   })
-  assert process.receive(done, within: 300) == Ok(Error(Nil))
+  assert process.receive(done, within: 300) == Ok(Error(runtime.OutOfTime))
   assert list.last(personal_script.received(seen)) == Ok(slow)
 }
 
@@ -225,7 +229,7 @@ pub fn a_stop_that_the_launcher_missed_is_repeated_test() -> Nil {
   let launcher =
     Launcher(..fake.launcher, stop: fn() {
       case number() {
-        1 -> Error(Nil)
+        1 -> Error(launcher.Refused(503))
         _ -> fake.launcher.stop()
       }
     })

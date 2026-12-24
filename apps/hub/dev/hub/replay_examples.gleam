@@ -6,6 +6,7 @@ import gleam/erlang/process
 import gleam/int
 import gleam/json
 import gleam/list
+import gleam/option.{Some}
 import gleam/string
 import history
 import hub/history_wire
@@ -205,7 +206,7 @@ pub fn trace(example: Example) -> String {
   case actual.end {
     agent_loop.TurnFinished("done") -> emit("{\"end\":\"done\"}")
     agent_loop.TurnJournalLost(error) -> {
-      assert agent_loop.denied_code(error) == Ok("turn_stopped")
+      assert agent_loop.denied_code(error) == Some("turn_stopped")
       emit("{\"end\":\"interrupted\"}")
     }
     agent_loop.TurnFinished(_)

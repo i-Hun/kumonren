@@ -8,6 +8,7 @@ import engine/tools
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json.{type Json}
 import gleam/list
+import gleam/option.{None, Some}
 
 const unknown_text =
   "outcome unknown: the hub did not answer, so it may or may not have been done. Check what happened before you make a new call"
@@ -132,8 +133,8 @@ fn ask(send: Send, turn: Turn, call: ToolCall) -> ToolReport {
     Ok(Unknown(content)) -> agent_loop.errored(call.id, content)
     Error(error) ->
       case agent_loop.denied_code(error) {
-        Ok(code) -> agent_loop.errored(call.id, "error: " <> code)
-        Error(Nil) -> agent_loop.errored(call.id, unknown_text)
+        Some(code) -> agent_loop.errored(call.id, "error: " <> code)
+        None -> agent_loop.errored(call.id, unknown_text)
       }
   }
 }

@@ -2,7 +2,9 @@
 //// and commands in its sandbox.
 
 import agent_loop.{type SandboxFailure, type SandboxOutput, type TurnEntry}
-import engine/assignment.{type Assignment, Assignment}
+import engine/assignment.{
+  type Assignment, type NoAnswer, Assignment, EmptyAnswer,
+}
 import engine/board
 import engine/commands.{type Commands}
 import engine/hub_client.{type Answer, type Send, type Turn}
@@ -168,9 +170,9 @@ fn guidance(turn: Turn, team: Bool) -> #(String, List(agent_loop.TurnTool)) {
   }
 }
 
-fn answer(text: String) -> Result(Answer, String) {
+fn answer(text: String) -> Result(Answer, NoAnswer) {
   case string.trim(text) {
-    "" -> Error("empty_answer")
+    "" -> Error(EmptyAnswer)
     _ ->
       Ok(hub_client.Answer(
         text: json.object([#("text", json.string(text))]) |> json.to_string,

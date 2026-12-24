@@ -16,7 +16,7 @@ import engine/sending
 import gleam/bool
 import gleam/erlang/process
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/result
 
 pub type End {
@@ -121,7 +121,7 @@ pub fn run_with(
 fn conduct(
   send: Send,
   turn: Turn,
-  silence: fn() -> Result(Nil, Nil),
+  silence: fn() -> Result(Nil, sandbox.NotSilent),
   work: fn(Send) -> End,
 ) -> End {
   let gives_up_claim = fn(end) { end == Handoff || end == Waiting }
@@ -140,7 +140,7 @@ fn conduct(
     Stopped ->
       case silence() {
         Ok(Nil) -> confirm(send, turn)
-        Error(Nil) -> Unconfirmed
+        Error(_) -> Unconfirmed
       }
     Answered | Handoff | Waiting | Failed(_) | ClaimLost | Unconfirmed -> end
   }
@@ -298,7 +298,8 @@ fn answer(
 ) -> End {
   let pending = agent_loop.denied("steering_pending")
   case assignment.answer(entries, text) {
-    Error(code) -> give_up(send, turn, code)
+    Error(no_answer) ->
+      give_up(send, turn, assignment.no_answer_code(no_answer))
     Ok(answer) ->
       case hub_client.finish(send, turn, answer) {
         Ok(Nil) -> Answered
@@ -327,9 +328,9 @@ fn give_up(send: Send, turn: Turn, code: String) -> End {
 /// The end of a turn whose report did not succeed.
 fn ended_without(error: PortError, otherwise refused: fn() -> End) -> End {
   case agent_loop.denied_code(error) {
-    Error(Nil) -> Unconfirmed
-    Ok("claim_lost") -> ClaimLost
-    Ok("turn_stopped") -> Stopped
-    Ok(_) -> refused()
+    None -> Unconfirmed
+    Some("claim_lost") -> ClaimLost
+    Some("turn_stopped") -> Stopped
+    Some(_) -> refused()
   }
 }

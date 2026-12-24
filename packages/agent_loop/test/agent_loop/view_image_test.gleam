@@ -51,6 +51,7 @@ fn view(
         process.send(kept, content)
         Ok(#("image/png", string.repeat("ab", 32)))
       },
+      fn(refusal) { refusal },
       ToolCall("c", "view_image", arguments),
     )
   #(report, received(kept), list.length(received(waiting)))
@@ -156,6 +157,7 @@ pub fn a_refusal_of_the_hub_names_the_file_test() -> Nil {
         answer
       }),
       fn(_) { Error(" is not an image") },
+      fn(refusal) { refusal },
       ToolCall("c", "view_image", path("a.txt")),
     )
     == Errored("c", "a.txt is not an image")

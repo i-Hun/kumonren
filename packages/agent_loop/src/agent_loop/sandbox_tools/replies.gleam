@@ -19,30 +19,68 @@ import gleam/string
 /// Room for the notes of a report.
 const notes = 300
 
+/// Why a call is a failure for the model.
+pub type Problem {
+  /// Bash was stopped by its time limit. `room` is for its report.
+  BashStopped(output: Output, seconds: Int, room: Int)
+  /// Any other tool was.
+  Stopped(seconds: Int)
+  NotText(path: String)
+  NoFile(path: String)
+  EndsBefore(offset: Int)
+  OldTextNotFound(path: String)
+  OldTextNotUnique(path: String)
+  NoEditAnswer(printed: String)
+  CommandFailed(printed: String, exit_code: Int)
+}
+
+/// What to tell the model.
+pub fn problem_to_string(problem: Problem) -> String {
+  case problem {
+    BashStopped(output:, seconds:, room:) -> bash(output, seconds, room)
+    Stopped(seconds:) ->
+      "stopped after "
+      <> int.to_string(seconds)
+      <> " seconds; a change may be incomplete"
+    NotText(path:) -> path <> " is not UTF-8 text: use bash to inspect it"
+    NoFile(path:) -> path <> " is missing or not a regular file"
+    EndsBefore(offset:) ->
+      "the file ends before offset " <> int.to_string(offset)
+    OldTextNotFound(path:) ->
+      "old_text not found in "
+      <> path
+      <> ": it must match exactly, with spaces and line ends"
+    OldTextNotUnique(path:) ->
+      "old_text occurs more than once in "
+      <> path
+      <> ": add lines around it until it is unique"
+    NoEditAnswer(printed:) ->
+      "the edit gave no answer: read the file\n" <> printed
+    CommandFailed(printed:, exit_code:) ->
+      printed <> "\n[exit code " <> int.to_string(exit_code) <> "]"
+  }
+}
+
 pub fn reply(
   request: Request,
   output: Output,
   seconds: Int,
   limit: Int,
-) -> Result(String, String) {
+) -> Result(String, Problem) {
   case request, output.timed_out, output.exit_code {
     // A command stopped by its time limit is a failure, unlike any exit code.
-    domain.Bash(..), True, _ -> Error(bash(output, seconds, limit))
+    domain.Bash(..), True, _ ->
+      Error(BashStopped(output:, seconds:, room: limit))
     domain.Bash(..), False, _ -> Ok(bash(output, seconds, limit))
     domain.Read(..), True, _
     | domain.Search(..), True, _
     | domain.Write(..), True, _
     | domain.Edit(..), True, _
-    ->
-      Error(
-        "stopped after "
-        <> int.to_string(seconds)
-        <> " seconds; a change may be incomplete",
-      )
+    -> Error(Stopped(seconds:))
     domain.Read(offset:, limit: lines, ..), _, 0 ->
       read(output.text, offset, lines, limit)
     domain.Read(path:, ..), _, code if code == commands.not_text ->
-      Error(path <> " is not UTF-8 text: use bash to inspect it")
+      Error(NotText(path:))
     domain.Search(limit: matches, ..), _, 0
     | domain.Search(limit: matches, ..), _, 141
     -> Ok(search(output, matches, limit))
@@ -56,26 +94,18 @@ pub fn reply(
       )
     domain.Edit(path:, ..), _, 0 -> edited(path, output.text)
     domain.Edit(path:, ..), _, code if code == commands.not_found ->
-      Error(
-        "old_text not found in "
-        <> path
-        <> ": it must match exactly, with spaces and line ends",
-      )
+      Error(OldTextNotFound(path:))
     domain.Edit(path:, ..), _, code if code == commands.not_unique ->
-      Error(
-        "old_text occurs more than once in "
-        <> path
-        <> ": add lines around it until it is unique",
-      )
+      Error(OldTextNotUnique(path:))
     domain.Read(path:, ..), _, code
     | domain.Edit(path:, ..), _, code
       if code == commands.no_file
-    -> Error(path <> " is missing or not a regular file")
+    -> Error(NoFile(path:))
     domain.Read(..), _, code
     | domain.Search(..), _, code
     | domain.Write(..), _, code
     | domain.Edit(..), _, code
-    -> Error(output.text <> "\n[exit code " <> int.to_string(code) <> "]")
+    -> Error(CommandFailed(printed: output.text, exit_code: code))
   }
 }
 
@@ -104,7 +134,7 @@ fn read(
   offset: Int,
   count: Int,
   limit: Int,
-) -> Result(String, String) {
+) -> Result(String, Problem) {
   let all = whole_lines(printed)
   let complete = case
     string.code_unit_size(printed) > limit,
@@ -122,7 +152,7 @@ fn read(
   let next = offset + list.length(shown)
   case shown, numbered {
     [], [] if offset == 1 -> Ok("[the file is empty]")
-    [], [] -> Error("the file ends before offset " <> int.to_string(offset))
+    [], [] -> Error(EndsBefore(offset:))
     [], [first, ..] ->
       Ok(
         text.start(first, limit - notes)
@@ -156,11 +186,11 @@ fn search(output: Output, count: Int, limit: Int) -> String {
   }
 }
 
-fn edited(path: String, printed: String) -> Result(String, String) {
+fn edited(path: String, printed: String) -> Result(String, Problem) {
   case int.parse(string.trim(printed)) {
     Ok(lines) ->
       Ok("edited " <> path <> " at line " <> int.to_string(lines + 1))
-    Error(Nil) -> Error("the edit gave no answer: read the file\n" <> printed)
+    Error(Nil) -> Error(NoEditAnswer(printed:))
   }
 }
 

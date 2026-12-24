@@ -7,6 +7,7 @@
 
 import gleam/bit_array
 import gleam/int
+import gleam/result
 import gleam/string
 
 /// The start and the end of a text that is too long, and what is left out.
@@ -37,8 +38,8 @@ pub fn start(text: String, bytes: Int) -> String {
 fn start_loop(text: BitArray, bytes: Int) -> String {
   case whole(text, 0, bytes) {
     Ok(text) -> text
-    Error(Nil) if bytes > 0 -> start_loop(text, bytes - 1)
-    Error(Nil) -> ""
+    Error(SplitCharacter) if bytes > 0 -> start_loop(text, bytes - 1)
+    Error(SplitCharacter) -> ""
   }
 }
 
@@ -50,16 +51,23 @@ fn end(text: String, bytes: Int) -> String {
 fn end_loop(text: BitArray, size: Int, bytes: Int) -> String {
   case whole(text, size - bytes, bytes) {
     Ok(text) -> text
-    Error(Nil) if bytes > 0 -> end_loop(text, size, bytes - 1)
-    Error(Nil) -> ""
+    Error(SplitCharacter) if bytes > 0 -> end_loop(text, size, bytes - 1)
+    Error(SplitCharacter) -> ""
   }
 }
 
-fn whole(text: BitArray, at: Int, bytes: Int) -> Result(String, Nil) {
-  case bit_array.slice(text, at, bytes) {
-    Ok(part) -> bit_array.to_string(part)
-    Error(Nil) -> Error(Nil)
-  }
+type SplitCharacter {
+  SplitCharacter
+}
+
+fn whole(
+  text: BitArray,
+  at: Int,
+  bytes: Int,
+) -> Result(String, SplitCharacter) {
+  bit_array.slice(text, at, bytes)
+  |> result.try(bit_array.to_string)
+  |> result.replace_error(SplitCharacter)
 }
 
 /// The first lines that fit, and whether all of them did.

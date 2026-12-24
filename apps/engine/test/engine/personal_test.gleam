@@ -272,7 +272,7 @@ fn once(command: String, call: Call) -> fake_hub.Reply {
 pub fn a_sandbox_that_does_not_run_is_started_once_test() -> Nil {
   use #(start, tried) <- list.each([
     #(Ok(Nil), ["ls", "start", "ls"]),
-    #(Error(Nil), ["ls", "start"]),
+    #(Error(launcher.Refused(503)), ["ls", "start"]),
   ])
   let seen = process.new_subject()
   let requests = process.new_subject()
