@@ -108,6 +108,9 @@ pub fn a_claim_without_a_sandbox_is_replayed_without_one_test() -> Nil {
   assert sessions.claim_turn(turns, key, 60, False) == claimed
   assert claim(turns, key) == claimed
   assert sessions.claim_turn(turns, key, 60, False) == claimed
+  // Its lease must not end while the other tests claim turns.
+  let assert Ok(_) = sessions.fail_turn(turns, first, 1, "failed")
+  Nil
 }
 
 /// Sandboxes were switched on while two turns ran without one. Both go on as
@@ -128,6 +131,7 @@ pub fn a_turn_without_a_sandbox_goes_on_without_one_test() -> Nil {
   assert next(turns) == Ok(sessions.Claimed(first, a, "task", 2, ""))
   let assert Ok(_) = forced.expire_lease(db, second)
   assert next(turns) == Ok(sessions.Claimed(second, b, "task", 2, ""))
+  let assert Ok(_) = sessions.fail_turn(turns, second, 2, "failed")
 
   // The next turn of the session works in the sandbox of the session.
   let _ = support.message_in(messages, a, one, "more")
