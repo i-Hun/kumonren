@@ -5,6 +5,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import history
 import hub/replay
+import hub/replay/input
 import hub/replay/run
 import hub/replay_examples as examples
 import sessions
@@ -31,6 +32,15 @@ pub fn success_test() -> Nil {
   let #(journal, replies) = examples.fixture(examples.Success)
   assert replay.check("test", journal, replies, examples.done)
     == Ok(run.Finished)
+}
+
+/// An agent without a sandbox has only the tools of the hub.
+pub fn an_opening_without_sandbox_tools_is_read_test() -> Nil {
+  let assert #([opening, ..], _) = examples.fixture(examples.Success)
+  let without = string.replace(opening.replay, "\"read\"", "\"tasks\"")
+  assert without != opening.replay
+  let assert Ok(input.Opening(reports: [], ..)) = input.read(without)
+  Nil
 }
 
 pub fn replay_delivers_corrections_only_at_their_recorded_boundary_test() -> Nil {
