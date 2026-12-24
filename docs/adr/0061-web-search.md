@@ -3,7 +3,7 @@
 Status: proposed 2026-12-24, for [#245](https://github.com/i-Hun/kumoren/issues/245).
 
 ## Context
-An agent answers from what its model remembers. It has to search the web and read pages, with a sandbox and without one. A page is written by strangers: it can tell the model to do things, and its address can lead inside the company. An address that the agent opens can carry out what the agent knows.
+An agent answers from what its model remembers. It has to search the web and read pages, with and without a sandbox. A page is written by strangers: it can tell the model to do things, and its address can lead inside the company. An address that the agent opens can carry out what the agent knows.
 
 ## Decision
 - **No tool of ours.** Search and reading are two tools of an MCP server in the [catalog](0006-mcp-hub.md). The engine is unchanged, and the calls are in the journal with their query, address and answer.
