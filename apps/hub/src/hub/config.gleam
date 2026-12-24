@@ -20,7 +20,6 @@ import hub/reports
 import hub/turn_key_setting
 import hub/web_ui
 import identity
-import mcp_hub
 import models
 import people
 
@@ -112,8 +111,8 @@ pub fn command_database() -> Result(String, String) {
   required(envoy.get, "DATABASE_URL") |> result.map_error(describe)
 }
 
-pub fn command_mcp_vault() -> Result(mcp_hub.Vault, String) {
-  mcp_settings.vault(envoy.get)
+pub fn command_setting(read: fn(Get) -> value) -> value {
+  read(envoy.get)
 }
 
 fn problem(problem: company.Problem) -> ConfigError {
