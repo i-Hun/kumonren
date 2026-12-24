@@ -17,7 +17,7 @@ import sessions
 
 pub fn deliver(context: Context, bot: Mattermost) -> Nil {
   case mattermost.pending(bot.store) |> log.failed("the pending results") {
-    Error(Nil) -> Nil
+    Error(_) -> Nil
     Ok(messages) ->
       list.each(messages, fn(message) {
         let _ = one(context, bot, message)
@@ -30,7 +30,7 @@ fn one(
   context: Context,
   bot: Mattermost,
   message: Message,
-) -> Result(Nil, Nil) {
+) -> Result(Nil, log.Postponed) {
   use allowed <- result.try(still_theirs(context, bot, message))
   case allowed {
     False -> done(bot, message)
@@ -49,7 +49,7 @@ fn one(
           done(bot, message)
         Ok(sessions.Entry(turn: None, correction_read: Some(False), ..))
         | Ok(sessions.Entry(turn: None, correction_read: None, ..)) -> Ok(Nil)
-        Error(Nil) -> log.failed(Error("missing"), "a message of a session")
+        Error(Nil) -> log.missing("a message of a session")
       }
     }
   }
@@ -59,7 +59,7 @@ fn still_theirs(
   context: Context,
   bot: Mattermost,
   message: Message,
-) -> Result(Bool, Nil) {
+) -> Result(Bool, log.Postponed) {
   use person <- result.try(
     mattermost.person_of(bot.store, message.user_id)
     |> log.failed("the link of an account"),
@@ -85,7 +85,7 @@ fn turn_state(
   bot: Mattermost,
   message: Message,
   turn: sessions.Turn,
-) -> Result(Nil, Nil) {
+) -> Result(Nil, log.Postponed) {
   case turn.state {
     sessions.Done(answer:, private_draft:) ->
       finish(bot, message, answered(answer, private_draft))
@@ -107,16 +107,24 @@ fn answered(answer: String, private_draft: String) -> String {
   mattermost.code_block(text) <> draft
 }
 
-fn finish(bot: Mattermost, message: Message, text: String) -> Result(Nil, Nil) {
+fn finish(
+  bot: Mattermost,
+  message: Message,
+  text: String,
+) -> Result(Nil, log.Postponed) {
   use _ <- result.try(send(bot, message, mattermost.limit(text)))
   done(bot, message)
 }
 
-fn done(bot: Mattermost, message: Message) -> Result(Nil, Nil) {
+fn done(bot: Mattermost, message: Message) -> Result(Nil, log.Postponed) {
   mattermost.done(bot.store, message.post_id) |> log.failed("a result")
 }
 
-fn send(bot: Mattermost, message: Message, text: String) -> Result(Nil, Nil) {
+fn send(
+  bot: Mattermost,
+  message: Message,
+  text: String,
+) -> Result(Nil, log.Postponed) {
   bot.api.send(message.channel_id, text) |> log.failed("a result")
 }
 
@@ -126,7 +134,7 @@ fn card(
   bot: Mattermost,
   message: Message,
   turn_id: String,
-) -> Result(Nil, Nil) {
+) -> Result(Nil, log.Postponed) {
   use found <- result.try(
     approval_api.card(context, turn_id) |> log.failed("a card"),
   )

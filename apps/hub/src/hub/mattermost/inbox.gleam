@@ -47,7 +47,7 @@ fn read_channel(
   channel: Channel,
   account: String,
   oldest: Int,
-) -> Result(Nil, Nil) {
+) -> Result(Nil, log.Postponed) {
   use cursor <- result.try(
     mattermost.cursor(bot.store, channel.id) |> log.failed("the cursor"),
   )
@@ -86,7 +86,7 @@ fn handle(
   bot: Mattermost,
   channel: String,
   post: Post,
-) -> Result(Nil, Nil) {
+) -> Result(Nil, log.Postponed) {
   use before <- result.try(
     mattermost.is_handled(bot.store, post.id) |> log.failed("a post"),
   )
@@ -124,7 +124,7 @@ fn link(
   channel: String,
   post: Post,
   code: String,
-) -> Result(Nil, Nil) {
+) -> Result(Nil, log.Postponed) {
   use person <- result.try(
     mattermost.link(bot.store, code, post.user_id) |> log.failed("a link"),
   )
@@ -159,7 +159,7 @@ fn turn_away(
   post: Post,
   actor: audit.Actor,
   reply: String,
-) -> Result(Nil, Nil) {
+) -> Result(Nil, log.Postponed) {
   use _ <- result.map(settle(bot, channel, post, reply))
   keep(context, actor, "mattermost.post", audit.Denied)
 }
@@ -180,7 +180,7 @@ fn from_person(
   post: Post,
   person: String,
   command: mattermost.Command,
-) -> Result(Nil, Nil) {
+) -> Result(Nil, log.Postponed) {
   use active <- result.try(
     context.is_active(person) |> log.failed("whether a person is active"),
   )
@@ -212,7 +212,7 @@ fn confirmation(
   person: String,
   choice: confirm.Choice,
   code: String,
-) -> Result(Nil, Nil) {
+) -> Result(Nil, log.Postponed) {
   use said <- result.try(confirm.answer(
     context,
     bot,
@@ -233,7 +233,7 @@ fn message(
   channel: String,
   post: Post,
   person: String,
-) -> Result(Nil, Nil) {
+) -> Result(Nil, log.Postponed) {
   let found = access.conversation(context, person, conversation)
   // A permission that cannot be recorded is not given: the post is retried.
   use _ <- result.try(
@@ -298,7 +298,7 @@ fn settle(
   channel: String,
   post: Post,
   reply: String,
-) -> Result(Nil, Nil) {
+) -> Result(Nil, log.Postponed) {
   use _ <- result.map(
     mattermost.handled(bot.store, post.id, channel, post.user_id)
     |> log.failed("a post"),
