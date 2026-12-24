@@ -8,6 +8,8 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/context.{type Context}
+import hub/mcp/call_list
+import hub/mcp/caller
 import hub/record
 import hub/reply
 import sessions
@@ -30,11 +32,19 @@ pub fn card(
       use earlier <- result.map(approvals.earlier_unknown(
         context.db,
         turn_id,
-        question.tool,
+        tools(question),
         question.request_id,
       ))
       Some(Card(question, earlier))
     }
+  }
+}
+
+/// Whose earlier calls the person should know of.
+fn tools(question: approvals.Question) -> List(String) {
+  case question.tool == caller.call_tools {
+    True -> call_list.tools(question.arguments)
+    False -> [question.tool]
   }
 }
 
