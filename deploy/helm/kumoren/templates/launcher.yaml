@@ -62,6 +62,8 @@ spec:
     metadata:
       labels:
         {{- include "kumoren.launcher" . | nindent 8 }}
+        kumoren.dev/metrics: "true"
+      {{- include "kumoren.scrape" . | nindent 6 }}
     spec:
       serviceAccountName: {{ .Release.Name }}-launcher
       automountServiceAccountToken: true
@@ -71,6 +73,7 @@ spec:
           image: {{ .Values.images.launcher | quote }}
           {{- include "kumoren.container" . | nindent 10 }}
           env:
+            {{- include "kumoren.metricsEnv" . | nindent 12 }}
             - name: KUMOREN_HUB_URL
               value: http://{{ .Release.Name }}-hub:4000
             - name: LAUNCHER_TOKEN
@@ -93,6 +96,7 @@ spec:
             {{- end }}
           ports:
             - {name: http, containerPort: 4100}
+            {{- include "kumoren.metricsPort" . | nindent 12 }}
           readinessProbe:
             httpGet: {path: /readyz, port: http}
             periodSeconds: 5

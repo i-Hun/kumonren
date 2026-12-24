@@ -4,8 +4,10 @@
 import envoy
 import gleam/http/request
 import gleam/int
+import gleam/option.{type Option}
 import gleam/result
 import gleam/string
+import metrics
 
 pub type Config {
   Config(
@@ -16,6 +18,9 @@ pub type Config {
     /// Finish the remaining tool batches before applying a correction.
     finish_batches: Bool,
     concurrency: Int,
+    /// Where probes and the operator ask, or nowhere.
+    metrics_port: Option(Int),
+    bind: String,
   )
 }
 
@@ -59,8 +64,21 @@ pub fn read(
         _ -> Error(Invalid(limit))
       }
   }
-  use concurrency <- result.map(workers)
-  Config(hub_url: url, engine_token:, finish_batches:, concurrency:)
+  use concurrency <- result.try(workers)
+  use metrics_port <- result.map(
+    get("KUMOREN_METRICS_PORT")
+    |> metrics.port
+    |> result.replace_error(Invalid("KUMOREN_METRICS_PORT")),
+  )
+  let bind = get("BIND") |> result.unwrap("127.0.0.1")
+  Config(
+    hub_url: url,
+    engine_token:,
+    finish_batches:,
+    concurrency:,
+    metrics_port:,
+    bind:,
+  )
 }
 
 fn reject_slash(

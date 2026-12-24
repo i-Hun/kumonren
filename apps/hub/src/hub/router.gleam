@@ -7,8 +7,10 @@ import hub/context.{type Context}
 import hub/engine_api
 import hub/history_api
 import hub/image_api
+import hub/observe
 import hub/public_api
 import hub/record
+import hub/reply
 import hub/routes
 import hub/sandbox_operations
 import hub/send
@@ -39,6 +41,11 @@ pub fn handle(request: Request, context: Context) -> Response {
     Ok(routes.WebUi(path:)) -> web_ui.handle(request, context.web_ui, path)
     Ok(routes.Page) -> ui.handle(request, context)
     Ok(routes.Health) -> wisp.ok()
+    Ok(routes.Ready) ->
+      case observe.ready(context.db) {
+        True -> wisp.ok()
+        False -> reply.problem("database_unavailable", 503)
+      }
     // Public keys are no secret: a gateway checks turn tokens with them. It
     // asks again every minute, or a new key would stay unknown for longer.
     Ok(routes.PublicKeys) -> {

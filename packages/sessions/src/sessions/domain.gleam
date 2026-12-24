@@ -394,3 +394,17 @@ pub fn state(
     _, _, _, _, _ -> Error("unknown turn state")
   }
 }
+
+/// The turns of all sessions at one moment.
+pub type Load {
+  Load(
+    queued: Int,
+    claimed: Int,
+    waiting: Int,
+    done: Int,
+    failed: Int,
+    stopped: Int,
+    /// How long the oldest queued turn has been free for an engine.
+    queue_age_seconds: Int,
+  )
+}

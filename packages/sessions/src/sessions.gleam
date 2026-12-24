@@ -14,6 +14,7 @@ import sessions/confirm_stop/handler as confirm
 import sessions/conversation
 import sessions/domain
 import sessions/fail_turn/handler as fail
+import sessions/measure/postgres as measure_postgres
 import sessions/open_turn/handler as open_handler
 import sessions/ports
 import sessions/read_session/handler as read_handler
@@ -321,6 +322,15 @@ pub fn save_summary(
     Error(storage.Defect(detail)) -> Error(StoreDefect(detail))
   }
 }
+
+/// How the turns of all sessions do, for the operator.
+pub type Load =
+  domain.Load
+
+pub const load = measure_postgres.load
+
+/// Whether the database answers and holds the tables.
+pub const reachable = measure_postgres.reachable
 
 /// Only the session owner may see the private draft in `Done`.
 pub fn read_session(

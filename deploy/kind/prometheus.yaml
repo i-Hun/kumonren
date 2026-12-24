@@ -1,0 +1,80 @@
+# A throwaway Prometheus for the check of metrics and alerts. Kumoren ships no
+# monitoring stack. metrics-smoke.sh gives it the rules of the chart.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+spec:
+  selector:
+    matchLabels: {app: prometheus}
+  template:
+    metadata:
+      labels: {app: prometheus}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+          args: [--config.file=/config/prometheus.yml, --storage.tsdb.path=/prometheus]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          ports:
+            - {name: http, containerPort: 9090}
+          readinessProbe:
+            httpGet: {path: /-/ready, port: http}
+            periodSeconds: 2
+          volumeMounts:
+            - {name: config, mountPath: /config}
+            - {name: data, mountPath: /prometheus}
+      volumes:
+        - name: config
+          configMap: {name: prometheus}
+        - name: data
+          emptyDir: {}
+---
+# Also while its pod is not ready: that is when somebody wants to know why.
+apiVersion: v1
+kind: Service
+metadata:
+  name: kumoren-hub-metrics
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/instance: kumoren
+    app.kubernetes.io/component: hub
+  ports:
+    - port: 9464
+---
+# Also while its pod is not ready: that is when somebody wants to know why.
+apiVersion: v1
+kind: Service
+metadata:
+  name: kumoren-engine-metrics
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/instance: kumoren
+    app.kubernetes.io/component: engine
+  ports:
+    - port: 9464
+---
+# Also while its pod is not ready: that is when somebody wants to know why.
+apiVersion: v1
+kind: Service
+metadata:
+  name: kumoren-launcher-metrics
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/instance: kumoren
+    app.kubernetes.io/component: launcher
+  ports:
+    - port: 9464

@@ -14,6 +14,8 @@ spec:
     metadata:
       labels:
         {{- include "kumoren.hub" . | nindent 8 }}
+        kumoren.dev/metrics: "true"
+      {{- include "kumoren.scrape" . | nindent 6 }}
     spec:
       automountServiceAccountToken: false
       {{- include "kumoren.pod" . | nindent 6 }}
@@ -78,6 +80,7 @@ spec:
           image: {{ .Values.images.hub | quote }}
           {{- include "kumoren.container" . | nindent 10 }}
           env:
+            {{- include "kumoren.metricsEnv" . | nindent 12 }}
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: DATABASE_URL}
@@ -131,8 +134,11 @@ spec:
           {{- end }}
           ports:
             - {name: http, containerPort: 4000}
+            {{- include "kumoren.metricsPort" . | nindent 12 }}
+          # Not ready without the database. A restart would not bring it back, so
+          # liveness does not ask for it.
           readinessProbe:
-            httpGet: {path: /healthz, port: http}
+            httpGet: {path: /readyz, port: http}
             periodSeconds: 5
           livenessProbe:
             httpGet: {path: /healthz, port: http}

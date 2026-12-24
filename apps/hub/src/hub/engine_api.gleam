@@ -8,11 +8,13 @@ import gleam/bool
 import gleam/dict
 import gleam/dynamic/decode
 import gleam/json
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/context.{type Context} as hub
 import hub/image_api
 import hub/model_record
+import hub/observe
 import hub/refused_call
 import hub/reply
 import hub/reply_text
@@ -134,7 +136,8 @@ fn ask(
   case completion {
     Error(refusal) -> refused_call.response(context, grant, refusal)
     // Another model than the allowed one answered: the turn fails (ADR-0030).
-    Ok(models.Completion(model:, ..)) if model != grant.model ->
+    Ok(models.Completion(model:, ..)) if model != grant.model -> {
+      context.model_failed(observe.Mismatch, 1)
       case
         sessions.fail_turn(
           context.turns,
@@ -146,6 +149,7 @@ fn ask(
         Ok(_) -> reply.problem("model_mismatch", 502)
         Error(refusal) -> reply.refuse(refusal)
       }
+    }
     Ok(models.Completion(output:, billing:, save_failure:, retries:, ..)) -> {
       case save_failure {
         None -> Nil
@@ -159,6 +163,7 @@ fn ask(
             "model request repeated after: " <> string.join(retries, ", "),
           )
       }
+      context.model_failed(observe.Repeated, list.length(retries))
       respond(output, reply.billed(billing))
     }
   }

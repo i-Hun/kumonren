@@ -1,0 +1,87 @@
+//// What the operator sees of a hub: probes, values from the database and the
+//// errors of the model.
+
+import gleam/dict
+import gleam/erlang/process
+import gleam/http
+import gleam/option.{None, Some}
+import gleam/string
+import hub/context.{type Context, Context}
+import hub/observe
+import hub/support
+import metrics
+import models
+import wisp/simulate
+
+fn get(context: Context, path: String) -> Int {
+  support.send(context, simulate.request(http.Get, path)).0
+}
+
+fn text(context: Context) -> String {
+  observe.families(
+    context.db,
+    account: context.account,
+    period: context.period,
+    counted: dict.from_list([#("outcome_unknown", 3)]),
+  )
+  |> metrics.render
+}
+
+pub fn without_a_database_the_hub_is_alive_but_not_ready_test() -> Nil {
+  let context =
+    Context(..support.hub(support.database(), None), db: support.nowhere())
+  assert get(context, "/healthz") == 200
+  assert get(context, "/readyz") == 503
+  let text = text(context)
+  assert string.contains(text, "\nkumoren_database_up 0\n")
+  // Nothing old or made up stands in for what the database would say.
+  assert !string.contains(text, "kumoren_turns{")
+  assert !string.contains(text, "kumoren_budget_")
+}
+
+pub fn a_waiting_turn_and_the_money_are_read_from_the_database_test() -> Nil {
+  use database <- support.with_database
+  let context = support.hub(database, None)
+  support.drain(context)
+  let session = support.fresh("s")
+  let assert #(202, _) = support.message(context, session, "hello")
+  assert get(context, "/readyz") == 200
+  let text = text(context)
+  assert string.contains(text, "\nkumoren_database_up 1\n")
+  assert string.contains(text, "kumoren_turns{state=\"queued\"} 1\n")
+  assert string.contains(text, "\nkumoren_turn_queue_age_seconds ")
+  assert string.contains(text, "\nkumoren_budget_limit_microusd 1000000000\n")
+  assert string.contains(
+    text,
+    "kumoren_model_errors_total{kind=\"outcome_unknown\"} 3\n",
+  )
+  // No label carries a session, a person or a turn.
+  assert !string.contains(text, session)
+  support.drain(context)
+}
+
+pub fn an_interrupted_model_request_is_counted_test() -> Nil {
+  let interrupted =
+    models.provider(fn(_) {
+      Error(models.Interrupted(failure: models.Lost("timeout")))
+    })
+  use database <- support.with_database
+  let counted = process.new_subject()
+  let context =
+    Context(
+      ..support.hub(database, Some(interrupted)),
+      model_failed: fn(error, times) { process.send(counted, #(error, times)) },
+    )
+  let turn = support.claimed(context, support.fresh("s"))
+  let assert #(502, _) =
+    support.call(
+      context,
+      turn,
+      turn.token,
+      "model-calls",
+      "m",
+      support.model_body(support.model),
+    )
+  let assert Ok(#(observe.OutcomeUnknown, 1)) = process.receive(counted, 0)
+  Nil
+}

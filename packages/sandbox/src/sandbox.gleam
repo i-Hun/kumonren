@@ -188,6 +188,13 @@ pub fn remove(driver: Driver, name name: String) -> Result(Nil, Refusal) {
   }
 }
 
+/// How many sandboxes are not stopped.
+pub fn awake(driver: Driver) -> Result(Int, Refusal) {
+  driver.awake()
+  |> result.map(list.length)
+  |> result.map_error(driver_refusal)
+}
+
 pub fn state(driver: Driver, name name: String) -> Result(State, Refusal) {
   case sandbox_state.handle(driver, name) {
     Ok(domain.Absent) -> Ok(Absent)

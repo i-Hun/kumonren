@@ -5,6 +5,7 @@ import engine/personal_script as personal
 import engine/renewal
 import engine/workers
 import gleam/erlang/process.{type Pid, type Subject}
+import gleam/option.{None}
 import gleam/string
 
 // Keep claim replies in the test process. A worker can only learn of an
@@ -24,8 +25,10 @@ fn start(count: Int, serve: hub_client.Send) -> #(Pid, Subject(Attempt)) {
       _ -> serve(call)
     }
   }
-  let settings = config.Config("http://hub", "secret", False, count)
-  let assert Ok(tree) = workers.start(settings, send, fn() { False })
+  let settings =
+    config.Config("http://hub", "secret", False, count, None, "127.0.0.1")
+  let assert Ok(tree) =
+    workers.start(settings, send, fn() { False }, fn(_) { Nil })
   process.unlink(tree.pid)
   #(tree.pid, claims)
 }

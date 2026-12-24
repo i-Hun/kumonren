@@ -60,6 +60,24 @@ securityContext:
   capabilities: {drop: [ALL]}
 {{- end }}
 
+{{- /* The port that the operator reads, on every application of ours. */ -}}
+{{- define "kumoren.metricsEnv" -}}
+- {name: KUMOREN_METRICS_PORT, value: "9464"}
+{{- end }}
+
+{{- define "kumoren.metricsPort" -}}
+- {name: metrics, containerPort: 9464}
+{{- end }}
+
+{{- define "kumoren.scrape" -}}
+{{- if .Values.metrics.annotations }}
+annotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "9464"
+  prometheus.io/path: /metrics
+{{- end }}
+{{- end }}
+
 {{- /* The same container in the Job and in the pod of the hub. */ -}}
 {{- define "kumoren.migrate" -}}
 - name: migrate

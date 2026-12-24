@@ -4,12 +4,15 @@
 //// caller. It copies what OpenShell refused to sandboxes into its own log.
 
 import gleam/erlang/process
+import gleam/option.{None, Some}
 import gleam/otp/static_supervisor as supervisor
 import gleam/result
 import gleam/string
 import launcher/config.{type Config}
 import launcher/denials
+import launcher/observe
 import launcher/router.{Context}
+import metrics
 import mist
 import sandbox
 import wisp
@@ -34,6 +37,7 @@ fn start(config: Config) -> Result(Nil, String) {
       after_seconds: config.idle_seconds,
       report: log_idle,
     )
+  let tally = metrics.tally()
   let context =
     Context(
       start: sandbox.start(driver, _),
@@ -46,15 +50,36 @@ fn start(config: Config) -> Result(Nil, String) {
       token: config.token,
       hub_url: config.hub_url,
     )
+    |> observe.counted(tally)
+  let listener = fn(tree) {
+    case config.metrics_port {
+      Some(port) ->
+        supervisor.add(
+          tree,
+          metrics.listener(
+            bind: config.bind,
+            port:,
+            collect: fn() {
+              observe.families(sandbox.awake(driver), metrics.read(tally))
+            },
+            // The same question as `/readyz` of the API.
+            ready: fn() { result.is_ok(sandbox.state(driver, "ready")) },
+          ),
+        )
+      None -> tree
+    }
+  }
   let http =
     wisp_mist.handler(router.handle(_, context), wisp.random_string(64))
     |> mist.new
     |> mist.bind(config.bind)
     |> mist.port(config.port)
   supervisor.new(supervisor.OneForOne)
+  |> supervisor.add(metrics.supervised(tally))
   |> supervisor.add(idle)
   |> supervisor.add(mist.supervised(http))
   |> supervisor.add(denials.supervised(sandbox.denials(driver, _)))
+  |> listener
   |> supervisor.start
   |> result.replace(Nil)
   |> result.map_error(string.inspect)

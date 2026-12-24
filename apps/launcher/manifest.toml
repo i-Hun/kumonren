@@ -41,6 +41,7 @@ packages = [
   { name = "jose", version = "1.11.13", build_tools = ["mix", "rebar3"], requirements = [], otp_app = "jose", source = "hex", outer_checksum = "15D8BD0F01AB29D1771E8DA1F60F9C98725B23A17F7312CDD40E8E2757BD98C7" },
   { name = "logging", version = "1.5.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "logging", source = "hex", outer_checksum = "BC5F18CE5DD9686100229FE5409BDC3DD5C46D5A7DF2F804AD2D8F0DD6C5060E" },
   { name = "marceau", version = "1.3.0", build_tools = ["gleam"], requirements = [], otp_app = "marceau", source = "hex", outer_checksum = "2D1C27504BEF45005F5DFB18591F8610FB4BFA91744878210BDC464412EC44E9" },
+  { name = "metrics", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_http", "gleam_otp", "gleam_stdlib", "mist"], source = "local", path = "../../packages/metrics" },
   { name = "mist", version = "6.0.3", build_tools = ["gleam"], requirements = ["exception", "gleam_erlang", "gleam_http", "gleam_otp", "gleam_stdlib", "glisten", "gramps", "hpack_erl", "logging"], otp_app = "mist", source = "hex", outer_checksum = "1B07F321D5FA0CB162D81496F2DE96AEB6EF8980F4F38230A4CC3F849497E020" },
   { name = "oban", version = "2.24.3", build_tools = ["mix"], requirements = ["ecto_sql", "ecto_sqlite3", "igniter", "jason", "myxql", "postgrex", "telemetry"], otp_app = "oban", source = "hex", outer_checksum = "486413F6059AAD4E26D9F295D5B9A1F9CBE408204601E732F32FC6F565050797" },
   { name = "oidcc", version = "3.9.2", build_tools = ["rebar3", "mix"], requirements = ["igniter", "jose", "telemetry", "telemetry_registry"], otp_app = "oidcc", source = "hex", outer_checksum = "E469213A2518904E805FF4F8325A405AC740A74A381E711968D32636C10D9C9B" },
@@ -69,6 +70,7 @@ gleam_stdlib = { version = ">= 1.0.0 and < 2.0.0" }
 gleam_time = { version = ">= 1.12.0 and < 2.0.0" }
 gleeunit = { version = ">= 1.11.0 and < 2.0.0" }
 identity = { path = "../../packages/identity" }
+metrics = { path = "../../packages/metrics" }
 mist = { version = ">= 6.0.3 and < 7.0.0" }
 sandbox = { path = "../../packages/sandbox" }
 wisp = { version = ">= 2.2.2 and < 3.0.0" }

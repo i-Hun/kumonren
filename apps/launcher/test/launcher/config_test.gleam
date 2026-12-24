@@ -38,6 +38,7 @@ pub fn defaults_test() -> Nil {
       idle_seconds: 1800,
       bind: "127.0.0.1",
       port: 4100,
+      metrics_port: None,
     ))
 }
 
@@ -152,4 +153,13 @@ pub fn every_problem_of_kubernetes_names_its_variable_test() -> Nil {
     == Error(Invalid("KUBERNETES_SERVICE_PORT"))
   assert read_kubernetes([#("SANDBOX_DISK_GB", "0")])
     == Error(Invalid("SANDBOX_DISK_GB"))
+}
+
+pub fn the_metrics_port_is_off_without_the_variable_test() -> Nil {
+  let name = "KUMOREN_METRICS_PORT"
+  let assert Ok(off) = read([])
+  let assert Ok(on) = read([#(name, "9464")])
+  assert off.metrics_port == None
+  assert on.metrics_port == Some(9464)
+  assert read([#(name, "70000")]) == Error(config.Invalid(name))
 }

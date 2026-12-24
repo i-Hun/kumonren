@@ -1,6 +1,7 @@
 import engine/config
 import gleam/dict
 import gleam/list
+import gleam/option.{None, Some}
 
 fn read(
   values: List(#(String, String)),
@@ -48,4 +49,13 @@ pub fn only_skip_and_finish_are_steering_policies_test() -> Nil {
   assert finish.finish_batches
   assert policy("") == Error(config.Invalid(name))
   assert policy("Finish") == Error(config.Invalid(name))
+}
+
+pub fn the_listener_is_off_without_its_port_test() -> Nil {
+  let name = "KUMOREN_METRICS_PORT"
+  let assert Ok(off) = read([url, token])
+  let assert Ok(on) = read([url, token, #(name, "9464")])
+  assert off.metrics_port == None
+  assert on.metrics_port == Some(9464)
+  assert read([url, token, #(name, "no")]) == Error(config.Invalid(name))
 }

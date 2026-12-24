@@ -15,6 +15,7 @@ import hub/gateway.{type Gateway}
 import hub/mattermost/settings as mattermost_settings
 import hub/model_profile.{type ModelProfile}
 import hub/model_record
+import hub/observe
 import hub/person_answers
 import hub/reports
 import hub/web_ui
@@ -166,6 +167,8 @@ pub type Context {
     /// The budget that all turns are paid from.
     account: String,
     period: String,
+    /// Counts errors of the model for the operator.
+    model_failed: fn(observe.ModelError, Int) -> Nil,
   )
 }
 
@@ -246,6 +249,7 @@ pub fn build(
     }),
     account:,
     period:,
+    model_failed: fn(_, _) { Nil },
   )
 }
 

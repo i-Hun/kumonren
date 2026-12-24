@@ -19,6 +19,7 @@ import hub/mattermost/poller
 import hub/mcp/gateway as mcp_gateway
 import hub/mcp/operator as mcp_operator
 import hub/mcp/settings as mcp_settings
+import hub/observe
 import hub/operator
 import hub/public_api
 import hub/replay
@@ -28,6 +29,7 @@ import hub/router
 import hub/sandbox_reaper
 import hub/stop_closer
 import hub/team_board/settle
+import metrics
 import mist
 import people
 import pog
@@ -123,12 +125,45 @@ fn cookie_key(config: Config) -> String {
 }
 
 fn start(config: Config) -> Result(Nil, String) {
+  use metrics_port <- result.try(
+    config.command_setting(fn(get) { get("KUMOREN_METRICS_PORT") })
+    |> metrics.port
+    |> result.replace_error("KUMOREN_METRICS_PORT has an invalid value"),
+  )
+  let tally = metrics.tally()
   let name = process.new_name("hub_database")
   case storage.pool(name, config.database_url, pool_size) {
     Error(storage.InvalidDatabaseUrl) -> Error("DATABASE_URL is not valid")
     Ok(pool) -> {
       let db = pog.named_connection(name)
-      let context = context.build(db, config, Some(config.provider))
+      let context =
+        context.Context(
+          ..context.build(db, config, Some(config.provider)),
+          model_failed: fn(error, times) { observe.count(tally, error, times) },
+        )
+      // What the operator reads, on a port of its own.
+      let listener = fn(tree) {
+        case metrics_port {
+          Some(port) ->
+            supervisor.add(
+              tree,
+              metrics.listener(
+                bind: config.bind,
+                port:,
+                collect: fn() {
+                  observe.families(
+                    db,
+                    account: context.account,
+                    period: context.period,
+                    counted: metrics.read(tally),
+                  )
+                },
+                ready: fn() { observe.ready(db) },
+              ),
+            )
+          None -> tree
+        }
+      }
       let gateway = case config.mcp {
         Some(settings) -> mcp_gateway.supervised(context, settings, config.bind)
         None -> []
@@ -168,6 +203,7 @@ fn start(config: Config) -> Result(Nil, String) {
       let tree =
         supervisor.new(supervisor.RestForOne)
         |> supervisor.add(pog.supervised(pool))
+        |> supervisor.add(metrics.supervised(tally))
         |> supervisor.add(stop_closer.supervised(context.turns))
         |> supervisor.add(settle.supervised(context))
         |> reaper
@@ -177,6 +213,7 @@ fn start(config: Config) -> Result(Nil, String) {
         |> second_surface
         // The last one: the pages of the hub do not restart with it.
         |> company
+        |> listener
         |> supervisor.start
       case tree {
         Ok(_) ->

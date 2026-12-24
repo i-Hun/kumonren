@@ -8,6 +8,8 @@ pub type Route {
   /// A page of `hub/ui`.
   Page
   Health
+  /// Whether the hub can work now.
+  Ready
   PublicKeys
   SandboxOperation(step: String)
   ClaimTurn
@@ -34,6 +36,7 @@ pub fn find(path: List(String)) -> Result(Route, Nil) {
     | ["session", _, "turns", _, "stop"]
     | ["session", _, "turns", _, "approvals", _] -> Ok(Page)
     ["healthz"] -> Ok(Health)
+    ["readyz"] -> Ok(Ready)
     [".well-known", "jwks.json"] -> Ok(PublicKeys)
     ["internal", "v1", "sandbox-operations", step]
       if step == "admit" || step == "finish"

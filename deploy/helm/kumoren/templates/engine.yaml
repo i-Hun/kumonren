@@ -14,6 +14,8 @@ spec:
     metadata:
       labels:
         {{- include "kumoren.engine" . | nindent 8 }}
+        kumoren.dev/metrics: "true"
+      {{- include "kumoren.scrape" . | nindent 6 }}
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 30
@@ -23,6 +25,7 @@ spec:
           image: {{ .Values.images.engine | quote }}
           {{- include "kumoren.container" . | nindent 10 }}
           env:
+            {{- include "kumoren.metricsEnv" . | nindent 12 }}
             - name: KUMOREN_HUB_URL
               value: http://{{ .Release.Name }}-hub:4000
             - name: KUMOREN_ENGINE_CONCURRENCY
@@ -32,5 +35,16 @@ spec:
             - name: KUMOREN_ENGINE_TOKEN
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMOREN_ENGINE_TOKEN}
+          ports:
+            {{- include "kumoren.metricsPort" . | nindent 12 }}
+          # Ready while the hub answers its claims.
+          readinessProbe:
+            httpGet: {path: /readyz, port: metrics}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: metrics}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 6
           resources:
             {{- toYaml .Values.engine.resources | nindent 12 }}
