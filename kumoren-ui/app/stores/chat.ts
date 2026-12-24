@@ -131,7 +131,7 @@ export const useChatStore = defineStore('chat', () => {
       missing.value = false
       readProblem.value = null
       follow(now)
-      void readFiles(now)
+      await readFiles(now)
       return
     }
     if (read.status === 401) return
@@ -152,7 +152,10 @@ export const useChatStore = defineStore('chat', () => {
     const read = await listFiles(useHub(), now.address)
     if (now !== visit) return
     if (read.ok) files.value = read.data.files
-    else if (read.status !== 401) readProblem.value = problemText(read)
+    else if (read.status !== 401) {
+      readProblem.value = problemText(read)
+      if (mayRepeat(read.status)) readLater(now)
+    }
   }
 
   function readLater(now: Visit) {
@@ -200,11 +203,14 @@ export const useChatStore = defineStore('chat', () => {
   async function attach(address: Address, picked: File[]) {
     if (busy.value !== null) return
     const path = pathOf(address)
+    const [ofPerson, now] = [attached.value, visit]
     for (const file of picked) {
+      if (visit !== now) return
       const kept = await act<ChatFile>('attach', async () =>
         file.size > maxFileBytes ? tooLarge : uploadFile(useHub(), address, file),
       )
-      if (!kept.ok) return
+      // After a sign-out the rest may not go in the name of the next person.
+      if (!kept.ok || attached.value !== ofPerson) return
       detach(address, kept.data.id)
       attached.value[path] = [...(attached.value[path] ?? []), kept.data]
     }

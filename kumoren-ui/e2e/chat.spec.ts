@@ -89,6 +89,8 @@ test('a refused letter is not sent', async ({ page }) => {
 })
 
 test('a file goes to the agent and comes back', async ({ page }) => {
+  // The first sandbox of the stack waits for its images.
+  test.setTimeout(300_000)
   const content = Buffer.from([0, 255, 10, 13, 60, 98, 62])
   await page.goto('/app/')
   await signIn(page)
@@ -99,7 +101,7 @@ test('a file goes to the agent and comes back', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Remove отчёт.csv' })).toBeVisible()
   await write(page, 'Look at this')
 
-  await expect(page.getByText('Here is your file.')).toBeVisible()
+  await expect(page.getByText('Here is your file.')).toBeVisible({ timeout: 240_000 })
   await expect(page.getByRole('article').getByText('Look at this')).toBeVisible()
   for (const side of ['Files of the message', 'Files from the agent']) {
     const downloading = page.waitForEvent('download')

@@ -171,6 +171,21 @@ describe('the conversation', () => {
     expect(chat.attached['/c/one']).toEqual([])
   })
 
+  it('stops attaching when the person signs out', async () => {
+    let answer = (_: Response) => {}
+    const { chat, hub } = start({
+      'POST /api/v1/sessions/one/files': [() => new Promise((resolve) => (answer = resolve))],
+    })
+    const attaching = chat.attach(one, [new File(['a'], 'a'), new File(['b'], 'b')])
+    await settle()
+    chat.forget()
+    answer(json({ id: 'a'.repeat(32), name: 'a', bytes: 1, turn_id: null })())
+    await attaching
+
+    expect(chat.attached).toEqual({})
+    expect(hub.asked).toHaveLength(1)
+  })
+
   it('does not even send a file over the limit', async () => {
     const { chat, hub } = start({})
     await chat.attach(one, [new File([new Uint8Array(10_000_001)], 'big')])
