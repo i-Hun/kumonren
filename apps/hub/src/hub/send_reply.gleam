@@ -12,6 +12,11 @@ pub fn done(text: String) -> Response {
   answered("done", text)
 }
 
+/// The engine may make the calls of the list now, each as a call of its own.
+pub fn ready() -> Response {
+  answered("ready", "")
+}
+
 /// Nobody knows whether the call reached the receiver. The engine must not take
 /// this for a result: it stops the calls that follow.
 pub fn unknown() -> Response {
