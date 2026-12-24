@@ -3,11 +3,13 @@
 
 import audit
 import gleam/dynamic/decode
+import gleam/http
 import gleam/json
 import gleam/list
 import gleam/option
 import gleam/string
 import hub/action_log_support as log
+import hub/api_session_support
 import hub/company_people
 import hub/context.{Context}
 import hub/send_support
@@ -305,4 +307,31 @@ pub fn a_run_is_settled_after_its_starter_left_test() -> Nil {
       board.text(board.read(world, id), ["run", "conversation"]),
     )
   Nil
+}
+
+pub fn a_browser_changes_the_board_only_with_its_form_key_test() -> Nil {
+  use world <- board.with_world
+  let browser = api_session_support.sign_in(world.context)
+  let ask = fn(url, fields) {
+    support.post(url, "", support.fresh("k"), fields)
+    |> api_session_support.with_cookie(browser.cookie)
+  }
+  let send = fn(request) { support.send(world.context, request) }
+  let with_key = api_session_support.with_key(_, browser.form_key)
+  let refused = #(403, "{\"error\":\"invalid_form_key\"}")
+  let url = board.board_path(world.team)
+  let add = ask(url, [#("title", json.string("From a browser"))])
+  let shown = fn() { send(api_session_support.ask(browser, http.Get, url)) }
+  assert send(add) == refused
+  assert send(api_session_support.with_key(add, "wrong")) == refused
+  let assert #(200, empty) = shown()
+  assert !string.contains(empty, "From a browser")
+  let assert #(200, added) = send(with_key(add))
+  let id = board.text(added, ["task", "id"])
+  let cancel =
+    ask(url <> "/" <> id <> "/actions", [#("action", json.string("cancel"))])
+  assert send(cancel) == refused
+  assert board.status(world, id) == "ready"
+  let assert #(200, _) = send(with_key(cancel))
+  assert board.status(world, id) == "cancelled"
 }

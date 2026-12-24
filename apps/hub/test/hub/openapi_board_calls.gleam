@@ -6,6 +6,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{None}
 import gleam/string
+import hub/api_session_support
 import hub/context.{type Context}
 import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
@@ -92,6 +93,7 @@ fn bodies(
   let long = string.repeat("a", 200_000)
   [
     try(400, calls.raw(calls.post(url, "r", []), "{")),
+    try(403, api_session_support.without_form_key(context, valid)),
     try(413, calls.post(url, "r", [#("title", json.string(long))])),
     try(415, simulate.string_body(valid, "Hello")),
     try(422, calls.post(url, "r", [])),
