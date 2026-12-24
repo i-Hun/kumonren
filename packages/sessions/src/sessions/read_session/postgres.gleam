@@ -72,7 +72,11 @@ fn entry(row: sql.ListEntriesRow) -> Result(domain.Entry, StoreError) {
 fn waiting(turn: domain.Turn) -> domain.Turn {
   case turn.state {
     domain.Running -> domain.Turn(..turn, state: domain.Waiting)
-    _ -> turn
+    domain.Waiting
+    | domain.Stopping
+    | domain.Stopped
+    | domain.Done(..)
+    | domain.Failed(..) -> turn
   }
 }
 

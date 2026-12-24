@@ -38,7 +38,7 @@ pub fn metadata(
         False -> decode.failure(None, "the claimed profile")
       }
     }
-    _ -> encoded()
+    Completion(..) | Reports(_) | Record -> encoded()
   }
 }
 

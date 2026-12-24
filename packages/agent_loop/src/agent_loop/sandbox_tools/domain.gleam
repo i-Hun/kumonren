@@ -57,7 +57,7 @@ pub fn parse(call: ToolCall) -> Result(Request, String) {
   case request {
     Edit(old:, new:, ..) if old == new ->
       Error("old_text and new_text are equal: nothing to change")
-    _ -> Ok(request)
+    Read(..) | Search(..) | Write(..) | Edit(..) | Bash(..) -> Ok(request)
   }
 }
 

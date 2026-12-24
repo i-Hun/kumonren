@@ -6,9 +6,9 @@ import gleam/dict
 import gleam/option.{type Option, Some}
 import gleam/result
 import gleam/string
+import hub/person_answers
 import identity
 import models
-import people
 import pog
 import rights
 import storage
@@ -21,18 +21,30 @@ pub fn admitted(
   tx: pog.Connection,
   grant: identity.Grant,
 ) -> Result(Nil, models.MeterError) {
-  use owner <- result.try(case owner(tx, grant) {
-    Ok(owner) -> Ok(owner)
-    Error(rights.TryAgain) -> Error(models.meter_unavailable)
-    Error(refusal) -> Error(models.meter_refused(string.inspect(refusal)))
-  })
+  use owner <- result.try(owner(tx, grant) |> result.map_error(unknown_rights))
   audit.record_action(tx, entry(grant, Some(owner), audit.Allowed, []))
   |> result.map_error(fn(failure) {
     case failure {
       storage.Unavailable -> models.meter_unavailable
-      _ -> models.meter_refused(string.inspect(failure))
+      storage.Constraint(_) | storage.Defect(_) ->
+        models.meter_refused(string.inspect(failure))
     }
   })
+}
+
+/// Whom the request counts for is not known.
+pub fn unknown_rights(refusal: rights.Refusal) -> models.MeterError {
+  case refusal {
+    rights.TryAgain -> models.meter_unavailable
+    rights.Invalid(_)
+    | rights.NotFound
+    | rights.Denied
+    | rights.TeamExists
+    | rights.RoleChanged
+    | rights.LastAdministrator
+    | rights.AdministratorExists
+    | rights.Failed(_) -> models.meter_refused(string.inspect(refusal))
+  }
 }
 
 /// The refusal stands also when the entry cannot be written.
@@ -54,15 +66,9 @@ fn owner(
   db: pog.Connection,
   grant: identity.Grant,
 ) -> Result(String, rights.Refusal) {
-  case
-    rights.session_owner(
-      rights.in_transaction(db),
-      session_id: grant.session_id,
-    )
-  {
-    Error(rights.NotFound) -> Ok(people.local_user.id)
-    other -> other
-  }
+  rights.in_transaction(db)
+  |> rights.session_owner(session_id: grant.session_id)
+  |> person_answers.or_local
 }
 
 fn entry(

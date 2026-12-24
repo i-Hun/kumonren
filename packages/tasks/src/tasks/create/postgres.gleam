@@ -77,7 +77,17 @@ fn replay(
         True -> Ok(domain.AlreadyDone)
         False -> Error(reused)
       }
-    Error(ports.Refused(domain.UnknownTask)) -> Error(reused)
-    Error(error) -> Error(error)
+    Error(error) ->
+      case error {
+        ports.Refused(domain.UnknownTask) -> Error(reused)
+        ports.Refused(domain.Invalid(..))
+        | ports.Refused(domain.IdReused)
+        | ports.Refused(domain.NotAllowed)
+        | ports.Refused(domain.Cycle)
+        | ports.Refused(domain.StaleClaim)
+        | ports.Refused(domain.ClaimKeyReused)
+        | ports.StoreUnavailable
+        | ports.StoreDefect(..) -> Error(error)
+      }
   }
 }

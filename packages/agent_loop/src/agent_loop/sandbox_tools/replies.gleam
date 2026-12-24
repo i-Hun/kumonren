@@ -27,7 +27,11 @@ pub fn reply(
 ) -> Result(String, String) {
   case request, output.timed_out, output.exit_code {
     domain.Bash(..), _, _ -> Ok(bash(output, seconds, limit))
-    _, True, _ ->
+    domain.Read(..), True, _
+    | domain.Search(..), True, _
+    | domain.Write(..), True, _
+    | domain.Edit(..), True, _
+    ->
       Error(
         "stopped after "
         <> int.to_string(seconds)
@@ -65,8 +69,11 @@ pub fn reply(
     | domain.Edit(path:, ..), _, code
       if code == commands.no_file
     -> Error(path <> " is missing or not a regular file")
-    _, _, code ->
-      Error(output.text <> "\n[exit code " <> int.to_string(code) <> "]")
+    domain.Read(..), _, code
+    | domain.Search(..), _, code
+    | domain.Write(..), _, code
+    | domain.Edit(..), _, code
+    -> Error(output.text <> "\n[exit code " <> int.to_string(code) <> "]")
   }
 }
 

@@ -3,7 +3,9 @@
 
 import agent_loop.{type SandboxFailure, type SandboxOutput}
 import engine/commands.{type Commands}
-import engine/launcher.{type Launcher, Absent, Stopped}
+import engine/launcher.{
+  type Launcher, Absent, Broken, Changing, Running, Stopped,
+}
 import engine/renewal
 import ffi
 import gleam/bool
@@ -86,7 +88,7 @@ pub fn silence(
 fn stopped(launcher: Launcher) -> Result(Nil, Nil) {
   case launcher.state() {
     Ok(Stopped) | Ok(Absent) -> Ok(Nil)
-    Ok(_) | Error(Nil) -> Error(Nil)
+    Ok(Running) | Ok(Changing) | Ok(Broken) | Error(Nil) -> Error(Nil)
   }
 }
 

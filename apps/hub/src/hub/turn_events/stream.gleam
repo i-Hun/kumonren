@@ -107,11 +107,29 @@ pub fn next(
     Ok(page) ->
       case texts(context.history, turn_id, page.events) {
         Ok(texts) -> allowed(context, reader, turn_id, page, texts)
-        Error(history.TryAgain) -> Retry
-        Error(refusal) -> {
-          wisp.log_error("turn_events: " <> string.inspect(refusal))
-          Stop
-        }
+        Error(refusal) ->
+          case refusal {
+            history.TryAgain -> Retry
+            history.InvalidTurnId
+            | history.InvalidRequestKey
+            | history.InvalidToolCall
+            | history.EmptySummary
+            | history.InvalidNumber
+            | history.EventTooLarge(_)
+            | history.EmptyText
+            | history.NullCharacter
+            | history.RequestKeyReused
+            | history.CallsOpen
+            | history.UnknownCall
+            | history.CallStartedBefore
+            | history.CallNotStarted
+            | history.UnsafeCut
+            | history.UnknownResult
+            | history.Failed(_) -> {
+              wisp.log_error("turn_events: " <> string.inspect(refusal))
+              Stop
+            }
+          }
       }
     Error(audit.TryAgain) -> Retry
     Error(audit.UnknownTurn) -> {
@@ -190,9 +208,10 @@ fn texts(
 
 fn part_number(recorded: audit.Recorded) -> Result(Int, Nil) {
   let audit.Event(kind:, facts:, ..) = recorded.event
-  case kind == reply_text.kind, dict.get(facts, reply_text.part_fact) {
-    True, Ok(audit.Number(number)) -> Ok(number)
-    _, _ -> Error(Nil)
+  use <- bool.guard(kind != reply_text.kind, Error(Nil))
+  case dict.get(facts, reply_text.part_fact) {
+    Ok(audit.Number(number)) -> Ok(number)
+    Ok(audit.Code(_)) | Error(Nil) -> Error(Nil)
   }
 }
 

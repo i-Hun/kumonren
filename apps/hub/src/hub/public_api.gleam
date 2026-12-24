@@ -198,10 +198,11 @@ fn send_message(
   let accept = fn(sandbox_name) {
     session_api.accept_message(request, context, _, sandbox_name)
   }
-  case values, agent {
-    [name], Personal ->
+  use name <- only(values)
+  case agent {
+    Personal ->
       access.open_conversation(context, person, name, accept(person.id))
-    [name], Team(team) -> {
+    Team(team) -> {
       use <- access.require_member(context, person, team)
       case access.sandbox(context) {
         None -> reply.problem("no_sandbox", 409)
@@ -215,7 +216,13 @@ fn send_message(
           )
       }
     }
-    _, _ -> wisp.not_found()
+  }
+}
+
+fn only(values: List(String), next: fn(String) -> Response) -> Response {
+  case values {
+    [value] -> next(value)
+    _ -> wisp.not_found()
   }
 }
 

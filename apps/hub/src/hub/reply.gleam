@@ -1,10 +1,12 @@
 //// Answers that several routes share.
 
+import approvals
 import gleam/bit_array
 import gleam/crypto
 import gleam/http/request
 import gleam/json
 import gleam/result
+import gleam/string
 import mcp_hub
 import models
 import sessions
@@ -70,6 +72,26 @@ pub fn refuse(refusal: sessions.Refusal) -> Response {
     | sessions.TurnIdReused
     | sessions.UnknownMessage
     | sessions.NotClaimed -> problem("turn_refused", 409)
+  }
+}
+
+/// The hub asked for itself, so any refusal but a lost answer is its defect.
+pub fn approvals_failed(refusal: approvals.Refusal) -> Response {
+  case refusal {
+    approvals.TryAgain -> problem("try_again", 503)
+    approvals.Invalid(_)
+    | approvals.DeniedByMode
+    | approvals.RequestIdReused
+    | approvals.UnknownRequest
+    | approvals.NotAnApprover
+    | approvals.ApprovalStale
+    | approvals.Cancelled
+    | approvals.AlreadyUsed
+    | approvals.AlreadyDecided
+    | approvals.Expired
+    | approvals.Denied
+    | approvals.NotDecided
+    | approvals.Failed(_) -> defect("approvals: " <> string.inspect(refusal))
   }
 }
 

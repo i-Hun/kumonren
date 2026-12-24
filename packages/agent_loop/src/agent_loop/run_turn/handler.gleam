@@ -172,9 +172,12 @@ fn send_request(
       domain.Failed(domain.ModelDenied(code)),
       state,
     )
-    Ok(domain.Completion(text:, tool_calls: [], finish: domain.Length, ..)) ->
-      ask_again(ports, config, state, text)
-    Ok(completion) -> dispatch(ports, config, state, completion)
+    Ok(completion) ->
+      case completion.finish, completion.tool_calls {
+        domain.Length, [] -> ask_again(ports, config, state, completion.text)
+        domain.Length, [_, ..] | domain.Stop, _ | domain.ToolUse, _ ->
+          dispatch(ports, config, state, completion)
+      }
   }
 }
 

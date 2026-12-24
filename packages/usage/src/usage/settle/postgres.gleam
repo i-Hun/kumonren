@@ -104,7 +104,7 @@ fn find_earlier(
         _ -> Error(ports.StoreDefect(detail: "expected at most one charge"))
       }
     }
-    _ -> Ok(None)
+    domain.Reserved | domain.Sent | domain.Released -> Ok(None)
   }
 }
 

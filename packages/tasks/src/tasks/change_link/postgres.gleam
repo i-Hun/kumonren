@@ -23,7 +23,7 @@ pub fn change_link(
   use _ <- result.try(shared.read(tx, board_id, parent_id))
   case change, list.contains(row.parents, parent_id) {
     domain.Add, True | domain.Remove, False -> Ok(domain.AlreadyDone)
-    _, _ -> {
+    domain.Add, False | domain.Remove, True -> {
       use _ <- result.try(
         shared.rule(domain.check_links_may_change(current.status)),
       )

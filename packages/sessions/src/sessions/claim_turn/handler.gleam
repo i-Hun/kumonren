@@ -23,18 +23,25 @@ pub fn handle(
     domain.claim(command.claim_key, command.lease_seconds, command.per_session)
     |> result.map_error(Rejected),
   )
-  case store.claim(request) {
-    Error(ports.StoreRefused(domain.SandboxBusy)) -> Ok(domain.NothingToClaim)
-    result -> result.map_error(result, store_refusal)
-  }
+  store.claim(request) |> result.try_recover(store_refusal)
 }
 
-fn store_refusal(error: StoreError) -> Refusal {
+/// A busy sandbox is no error: the engine finds nothing to claim.
+fn store_refusal(error: StoreError) -> Result(domain.Claimed, Refusal) {
   case error {
-    ports.StoreUnavailable -> TryAgain
-    ports.StoreDefect(detail:) -> StoreDefect(detail)
-    ports.StoreRefused(domain.Retry) -> TryAgain
-    ports.StoreRefused(domain.ClaimFinished) -> ClaimFinished
-    ports.StoreRefused(_) -> StoreDefect("unexpected refusal")
+    ports.StoreRefused(domain.SandboxBusy) -> Ok(domain.NothingToClaim)
+    ports.StoreUnavailable | ports.StoreRefused(domain.Retry) -> Error(TryAgain)
+    ports.StoreDefect(detail:) -> Error(StoreDefect(detail))
+    ports.StoreRefused(domain.ClaimFinished) -> Error(ClaimFinished)
+    ports.StoreRefused(domain.UnknownMessage)
+    | ports.StoreRefused(domain.TurnIdReused)
+    | ports.StoreRefused(domain.UnknownTurn)
+    | ports.StoreRefused(domain.UnknownSession)
+    | ports.StoreRefused(domain.NotClaimed)
+    | ports.StoreRefused(domain.ClaimLost)
+    | ports.StoreRefused(domain.TurnFinished)
+    | ports.StoreRefused(domain.TurnStopped)
+    | ports.StoreRefused(domain.StopNotRequested) ->
+      Error(StoreDefect("unexpected refusal"))
   }
 }
