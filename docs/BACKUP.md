@@ -14,7 +14,7 @@ The scripts are in [deploy/backup](../deploy/backup). A backup is a directory on
 
 **Not copied**, so keep these yourself:
 
-- secrets: the key of the model, of sign-in, of Mattermost, of Hindsight, the address of `send`;
+- secrets: the key of the model, of sign-in, of grants (a new one works), Mattermost, Hindsight, the address of `send`;
 - `KUMOREN_MCP_SECRET`. A restore needs the same one: it opens the keys of MCP servers in the database;
 - in Kubernetes the values file and the Secret;
 - one-time sandboxes of teams, and what OpenShell or Kubernetes know about a sandbox. The launcher makes sandboxes anew, so no old credential of one survives;
@@ -57,7 +57,7 @@ It checks the backup, loads and migrates the database, makes it safe, restores t
 
 ## What a restore ends
 
-- Browser sessions and the sign-in of people of a company.
+- Browser sessions, company sign-ins and background grants.
 - Tokens of the user, engine, launcher and turns.
 - Approvals, open or not used yet, and every link and link code of Mattermost: link again.
 - Every MCP server: it is off, because it may have been switched off since. Look at its text and key, which are old too, and switch it on with `server on`.

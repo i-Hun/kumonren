@@ -35,7 +35,10 @@ pub fn someone(db: pog.Connection) -> String {
   let provider =
     people.custom_provider(
       issuer: "https://login.example",
+      fresh_seconds: 300,
+      grant_secret: "a secret for the grants of tests",
       sign_in_url: fn(_) { Ok("https://login.example") },
+      grant_url: fn(_, _) { Ok("https://login.example") },
       exchange: fn(_, _) { Ok(word) },
       refresh: fn(_, _) { Ok(word) },
     )

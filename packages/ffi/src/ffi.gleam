@@ -37,6 +37,8 @@ pub const oidc_client = oidc.client
 
 pub const oidc_sign_in_url = oidc.sign_in_url
 
+pub const oidc_scopes_supported = oidc.scopes_supported
+
 pub const oidc_exchange = oidc.exchange
 
 pub const oidc_refresh = oidc.refresh

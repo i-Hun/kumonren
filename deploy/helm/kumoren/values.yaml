@@ -34,7 +34,10 @@
 #   KUMOREN_MEMORY_ENGINE   optional: the search engine, hindsight without it.
 #     After a change of the engine run once in the pod of the hub:
 #     /app/entrypoint.sh run rebuild-memory-index
-#   KUMOREN_OIDC_CLIENT_SECRET   only with hub.signIn.issuer
+#   KUMOREN_OIDC_CLIENT_SECRET, KUMOREN_GRANT_SECRET   only with hub.signIn.issuer.
+#     The second is one more such random value: it seals the tokens with which the
+#     hub asks the provider about people who are away. After a change of it each
+#     person signs in once before work starts without their browser
 #   LAUNCHER_TOKEN   only with launcher.enabled: one more such random value
 # The chart never takes a secret as a value: Helm would keep it in its history.
 secret: kumoren
@@ -82,7 +85,10 @@ hub:
     # In addition to openid and profile. The hub asks the provider about each
     # person every 15 minutes with a refresh token. Some providers, such as
     # Microsoft Entra ID, give one only for [offline_access]; without it people
-    # sign in again every 15 minutes.
+    # sign in again every 15 minutes. For work without a browser the hub adds
+    # offline_access itself when the provider lists it in scopes_supported; the
+    # client and the people must be allowed to use it (in Keycloak the role
+    # offline_access). See docs/adr/0022-background-start-check-and-revocation.md
     scopes: []
   # A ConfigMap with the two reports to compare, under the keys reportKeys names.
   # The hub reads them at start. Without reports it runs the personal agent. A
