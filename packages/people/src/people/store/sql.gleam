@@ -245,6 +245,29 @@ where used_at < clock_timestamp() - make_interval(secs => $1);
   |> pog.execute(db)
 }
 
+/// A person who is let in again gives a new one at sign-in. That they withdrew it
+/// stays.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn forget_grant_of(
+  db: pog.Connection,
+  person_id: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A person who is let in again gives a new one at sign-in. That they withdrew it
+-- stays.
+delete from people.background_grant
+where person_id = $1 and sealed is not null;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(person_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `forget_sessions` query
 /// defined in `./src/people/store/sql/forget_sessions.sql`.
 ///

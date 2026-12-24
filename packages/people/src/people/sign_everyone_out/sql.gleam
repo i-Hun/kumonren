@@ -25,6 +25,24 @@ pub fn end_every_session(
   |> pog.execute(db)
 }
 
+/// The token of a backup may be spent. That somebody withdrew theirs stays.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn forget_every_grant(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The token of a backup may be spent. That somebody withdrew theirs stays.
+delete from people.background_grant where sealed is not null;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Nobody but the local user stays confirmed. The local user has no provider
 /// that could vouch for them again.
 ///
