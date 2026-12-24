@@ -180,7 +180,7 @@ fn make(
 }
 
 fn size(line: Line) -> Int {
-  string.byte_size(line.json)
+  string.code_unit_size(line.json)
 }
 
 fn is_answered(line: Line) -> Bool {
