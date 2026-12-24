@@ -2,6 +2,7 @@
 
 import gleam/list
 import gleam/option.{None, Some}
+import pog
 import usage
 import usage/db
 
@@ -80,6 +81,46 @@ pub fn a_limit_is_listed_and_checked_test() -> Nil {
     == Error(usage.Invalid("limit_micro"))
   assert spend_100(store, budgeted(store), ["bad share"])
     == Error(usage.Invalid("share"))
+}
+
+/// Counted as the limit itself counts it, in one period.
+pub fn what_a_limit_has_left_is_told_test() -> Nil {
+  use db <- db.with_db
+  let store = usage.postgres(db)
+  let account = budgeted(store)
+  let key = capped(store, "key/k", 1000)
+  let unused = capped(store, "key/k", 5)
+  let without = db.fresh("key/k")
+  let id = db.fresh("r")
+  let assert Ok(usage.Done) = db.reserve_shared(store, id, account, [key], 100)
+  let assert Ok(usage.Done) = spend_100(store, account, [key, without])
+  let assert Ok(Nil) = db.mark_sent(store, id)
+  let assert Ok(usage.Done) = db.settle(store, id, 30)
+  let assert Ok(used) = usage.used(db, [unused, key, without], period)
+  assert list.length(used) == 2
+  assert list.contains(used, #(key, 1000, 130))
+  assert list.contains(used, #(unused, 5, 0))
+  assert usage.used(db, [key], "another") == Ok([])
+}
+
+/// The limit and what it is for are written together or not at all.
+pub fn a_limit_goes_with_the_transaction_of_the_caller_test() -> Nil {
+  use db <- db.with_db
+  let store = usage.postgres(db)
+  let key = db.fresh("key/k")
+  let assert Error(pog.TransactionRolledBack("changed my mind")) =
+    pog.transaction(db, fn(tx) {
+      let assert Ok(Nil) =
+        usage.set_limit(
+          usage.limits_in(store, tx),
+          account: key,
+          period:,
+          limit_micro: Some(1),
+        )
+      assert usage.used(tx, [key], period) == Ok([#(key, 1, 0)])
+      Error("changed my mind")
+    })
+  assert usage.used(db, [key], period) == Ok([])
 }
 
 pub fn a_settled_request_frees_the_difference_test() -> Nil {

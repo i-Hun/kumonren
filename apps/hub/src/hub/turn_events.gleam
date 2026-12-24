@@ -3,16 +3,19 @@
 //// served by Mist directly: `public_api` says which path comes here.
 
 import audit
+import gleam/bool
 import gleam/bytes_tree
 import gleam/http.{Get}
 import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
 import gleam/int
 import gleam/json
+import gleam/result
 import gleam/string
 import hub/access
 import hub/api_caller.{type Caller}
 import hub/context.{type Context}
+import hub/key_access
 import hub/turn_events/stream
 import mist
 import wisp
@@ -82,7 +85,12 @@ fn read(
   caller: Caller,
   turn_id: String,
 ) -> Response(mist.ResponseData) {
-  case access.may_open_stream(context, api_caller.person(caller), turn_id) {
+  let may = {
+    use reached <- result.try(key_access.reaches_turn(context, caller, turn_id))
+    use <- bool.guard(!reached, Ok(False))
+    access.may_open_stream(context, api_caller.person(caller), turn_id)
+  }
+  case may {
     Error(Nil) -> fail(503, "try_again")
     Ok(False) -> fail(404, "unknown_turn")
     Ok(True) ->

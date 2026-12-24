@@ -8,8 +8,8 @@ apps/engine/         fixed turn workers, supervised independently
 apps/launcher/       starts sandboxes and runs commands in them
 kumoren-ui/          web UI
 packages/storage/    connection pool, transactions, typed database failures
-packages/jobs/       queue of background work, on Oban
-packages/sessions/   session inbox, turns, checked exchanges and session summaries
+packages/jobs/       background work, on Oban
+packages/sessions/   inbox, turns, checked exchanges and summaries
 packages/audit/      append-only turn events and action log, without text
 packages/history/    turn messages, model working copy and streamed text
 packages/images/     images shown to the model
@@ -24,6 +24,7 @@ packages/mcp_calls/  calls of MCP tools
 packages/protobuf/   the wire format of our gRPC messages
 packages/usage/      budgets, reservations and the charge journal
 packages/models/     one paid model request: reserve, send, save its answer, settle
+packages/api_keys/   keys of programs
 packages/approvals/  one yes of a person permits one action
 packages/tasks/      task boards
 packages/memory/     memory records of people and teams

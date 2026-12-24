@@ -58,7 +58,7 @@ pub fn scopes_of(
     access.may_work(context, session_id)
     |> result.map_error(fn(obstacle) {
       case obstacle {
-        access.NotActive -> mcp_hub.TurnOver
+        access.NotActive | access.KeyEnded -> mcp_hub.TurnOver
         access.Unknown -> mcp_hub.Undecided
       }
     }),

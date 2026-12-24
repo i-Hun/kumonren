@@ -16,6 +16,13 @@ const messages: Record<string, string> = {
   id_reused: 'An earlier try with other words arrived. Send again to propose these too.',
   already_decided: 'Somebody decided about it before.',
   check_failed: 'The text did not pass the check.',
+  unknown_key: 'There is no such key any more.',
+  unknown_team: 'There is no such team, or you are not in it.',
+  unknown_agent: 'There is no such agent, or it is not for you.',
+  too_many_keys: 'You have 50 keys that work. Revoke one first.',
+  invalid_name: 'The name is one line of up to 100 characters.',
+  invalid_days: 'A key works from 1 to 366 days.',
+  invalid_limit: 'This limit is too small or too big.',
   try_again: 'The hub is busy. Try again.',
 }
 

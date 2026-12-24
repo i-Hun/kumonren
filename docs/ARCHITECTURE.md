@@ -93,6 +93,8 @@ A large tool result is shortened in the working copy; the model reads it back in
 
 **Files** go both ways ([ADR-0058](adr/0058-files-of-a-conversation.md)).
 
+**Keys** for programs ([ADR-0065](adr/0065-keys-for-programs.md)).
+
 **Waiting** (*planned*). A turn that waits for a person is saved and its process ends. A new process continues it, rechecking rights and budget ([ADR-0051](adr/0051-held-call-continues-once.md)).
 
 ## Money

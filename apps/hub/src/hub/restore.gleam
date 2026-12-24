@@ -1,10 +1,11 @@
 //// What the operator does so that a restored database is safe to run. A backup
 //// is older than the world: it holds rights that were taken away since,
-//// signed-in browsers, unused approvals, MCP servers that were switched off since
-//// and turns that may have sent something already. `rights-now` writes down the
-//// newest rights of a running installation, and `restored` runs before any hub or
-//// engine starts.
+//// signed-in browsers, revoked keys of programs, unused approvals, MCP servers
+//// that were switched off since and turns that may have sent something
+//// already. `rights-now` writes down the newest rights of a running
+//// installation, and `restored` runs before any hub or engine starts.
 
+import api_keys
 import approvals
 import gleam/int
 import gleam/list
@@ -76,6 +77,8 @@ pub fn restored(
     Some(newer) -> withdraw(db, newer)
   })
   use signed_out <- result.try(told(people.sign_everyone_out(db)))
+  // Nobody knows which of them their owners revoked since the backup.
+  use keys <- result.try(told(api_keys.revoke_every(db)))
   use cancelled <- result.try(told(approvals.cancel_all(db)))
   use ended <- result.try(told(sessions.postgres_turns(db).end_unfinished()))
   use finished <- result.try(told(sessions.sandbox_operations.finish_all(db)))
@@ -90,6 +93,7 @@ pub fn restored(
       <> " browser sessions ended, "
       <> int.to_string(signed_out.people)
       <> " people have to sign in again",
+    "api keys: " <> int.to_string(keys) <> " revoked",
     "approvals: " <> int.to_string(cancelled) <> " cancelled",
     "turns: " <> int.to_string(ended) <> " ended",
     "sandbox operations: " <> int.to_string(finished) <> " finished",
