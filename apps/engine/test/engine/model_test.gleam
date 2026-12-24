@@ -14,6 +14,7 @@ import gleam/string
 
 const claimed =
   hub_client.Turn(
+    sees_images: False,
     profile: model_profile.Guided,
     id: "t1",
     token: "turn-token",
@@ -140,7 +141,7 @@ pub fn the_journal_keeps_the_reasoning_test() {
 
 pub fn aborted_and_held_calls_keep_distinct_outcomes_test() {
   let entries = [
-    agent_loop.said(agent_loop.tool_result_message("a", "aborted")),
+    agent_loop.said(agent_loop.tool_result_message("a", "aborted", None)),
     agent_loop.held("b"),
   ]
   let replay =

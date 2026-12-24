@@ -15,7 +15,10 @@ pub type Conversation {
   )
 }
 
-fn latest(db: pog.Connection, turn_id: String) {
+fn latest(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(#(Int, Option(String)), storage.Failure) {
   use rows <- result.map(
     sql.latest_summary(db, turn_id) |> result.map_error(storage.failure),
   )

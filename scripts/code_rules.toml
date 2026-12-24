@@ -23,3 +23,90 @@ max_elixir_lines = 300
 "docs/REFERENCES.md" = 900
 "docs/adr/*.md" = 750
 "docs/acceptance/**/*" = 1200 # evidence of finished milestones
+
+# Gleam conventions of https://gleam.run/documentation/conventions-patterns-and-anti-patterns/
+# that the compiler does not enforce. A number is how many places a file still
+# had when the rule came. A file not listed has none, and the check fails both
+# when a file has more and when it has fewer, so that a number only goes down.
+
+# Functions whose argument or result has no type. `sessions.gleam` is at the
+# line limit, so its functions cannot be annotated without splitting it.
+[unannotated]
+"packages/sessions/src/sessions.gleam" = 9
+# `of_turn` returns types that `models`, at the line limit, does not export.
+"apps/hub/src/hub/image_api.gleam" = 1
+
+# Clauses of a `case` where `_` or a name stands for constructors of our types.
+[catch_all]
+"apps/engine/src/engine/sandbox.gleam" = 1
+"apps/engine/src/engine/turn.gleam" = 2
+"apps/hub/src/hub.gleam" = 1
+"apps/hub/src/hub/access.gleam" = 9
+"apps/hub/src/hub/access_record.gleam" = 1
+"apps/hub/src/hub/approval_api.gleam" = 2
+"apps/hub/src/hub/context.gleam" = 3
+"apps/hub/src/hub/engine_api.gleam" = 3
+"apps/hub/src/hub/history_wire.gleam" = 4
+"apps/hub/src/hub/mattermost/confirm.gleam" = 2
+"apps/hub/src/hub/mattermost/delivery.gleam" = 1
+"apps/hub/src/hub/mattermost/inbox.gleam" = 5
+"apps/hub/src/hub/model_profile.gleam" = 2
+"apps/hub/src/hub/model_record.gleam" = 3
+"apps/hub/src/hub/operator.gleam" = 3
+"apps/hub/src/hub/public_api.gleam" = 1
+"apps/hub/src/hub/replay.gleam" = 9
+"apps/hub/src/hub/replay/input.gleam" = 1
+"apps/hub/src/hub/replay/run.gleam" = 4
+"apps/hub/src/hub/reply_text.gleam" = 1
+"apps/hub/src/hub/sandbox_reaper.gleam" = 2
+"apps/hub/src/hub/send.gleam" = 3
+"apps/hub/src/hub/session_api.gleam" = 2
+"apps/hub/src/hub/session_summary.gleam" = 2
+"apps/hub/src/hub/sign_in.gleam" = 2
+"apps/hub/src/hub/spending.gleam" = 1
+"apps/hub/src/hub/steps.gleam" = 4
+"apps/hub/src/hub/stop_closer.gleam" = 1
+"apps/hub/src/hub/tasks_api.gleam" = 5
+"apps/hub/src/hub/teams_ui.gleam" = 3
+"apps/hub/src/hub/turn_events.gleam" = 3
+"apps/hub/src/hub/turn_events/stream.gleam" = 2
+"apps/launcher/src/launcher/operation.gleam" = 4
+"packages/agent_loop/src/agent_loop/domain.gleam" = 1
+"packages/agent_loop/src/agent_loop/run_turn/calls.gleam" = 9
+"packages/agent_loop/src/agent_loop/run_turn/handler.gleam" = 1
+"packages/agent_loop/src/agent_loop/sandbox_tools/domain.gleam" = 1
+"packages/agent_loop/src/agent_loop/sandbox_tools/replies.gleam" = 2
+"packages/history/src/history/domain.gleam" = 4
+"packages/history/src/history/planner.gleam" = 2
+"packages/history/src/history/read_result/handler.gleam" = 1
+"packages/history/src/history/working_copy.gleam" = 5
+"packages/models/src/models/complete/series.gleam" = 1
+"packages/models/src/models/complete/usage.gleam" = 1
+"packages/people/src/people.gleam" = 1
+"packages/people/src/people/provider.gleam" = 1
+"packages/protobuf/src/protobuf.gleam" = 3
+"packages/sandbox/src/sandbox/kubernetes/api.gleam" = 1
+"packages/sandbox/src/sandbox/kubernetes/driver.gleam" = 1
+"packages/sandbox/src/sandbox/kubernetes/status.gleam" = 8
+"packages/sandbox/src/sandbox/openshell/driver.gleam" = 5
+"packages/sandbox/src/sandbox/read_denials/handler.gleam" = 1
+"packages/sandbox/src/sandbox/start_sandbox/handler.gleam" = 1
+"packages/sandbox/src/sandbox/stop_idle/handler.gleam" = 1
+"packages/sandbox/src/sandbox/stop_idle/watch.gleam" = 1
+"packages/sessions/src/sessions/claim_turn/handler.gleam" = 2
+"packages/sessions/src/sessions/claim_turn/postgres.gleam" = 1
+"packages/sessions/src/sessions/complete_turn/handler.gleam" = 1
+"packages/sessions/src/sessions/confirm_stop/handler.gleam" = 1
+"packages/sessions/src/sessions/decisions.gleam" = 4
+"packages/sessions/src/sessions/fail_turn/handler.gleam" = 1
+"packages/sessions/src/sessions/open_turn/handler.gleam" = 1
+"packages/sessions/src/sessions/read_session/handler.gleam" = 1
+"packages/sessions/src/sessions/read_session/postgres.gleam" = 1
+"packages/sessions/src/sessions/renew_claim/handler.gleam" = 1
+"packages/sessions/src/sessions/stop_turn/handler.gleam" = 1
+"packages/skill_hub/src/skill_hub/change_state/handler.gleam" = 1
+"packages/tasks/src/tasks/change_link/postgres.gleam" = 1
+"packages/tasks/src/tasks/create/postgres.gleam" = 1
+"packages/tasks/src/tasks/domain.gleam" = 1
+"packages/usage/src/usage/reserve/postgres.gleam" = 1
+"packages/usage/src/usage/settle/postgres.gleam" = 1

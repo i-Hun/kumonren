@@ -17,7 +17,10 @@ import wisp
 const name = "model.request"
 
 /// In the transaction that admits the request.
-pub fn admitted(tx: pog.Connection, grant: identity.Grant) {
+pub fn admitted(
+  tx: pog.Connection,
+  grant: identity.Grant,
+) -> Result(Nil, models.MeterError) {
   use owner <- result.try(case owner(tx, grant) {
     Ok(owner) -> Ok(owner)
     Error(rights.TryAgain) -> Error(models.meter_unavailable)

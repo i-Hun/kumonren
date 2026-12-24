@@ -24,6 +24,8 @@ pub type Tool {
 
 pub type ToolReport {
   Returned(call_id: String, content: String)
+  /// Returned with an image that the hub keeps under this name.
+  Showed(call_id: String, content: String, image: String)
   Errored(call_id: String, message: String)
   Aborted(call_id: String)
   /// Nothing was done: the call waits for a person.

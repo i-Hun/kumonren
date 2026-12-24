@@ -1,5 +1,6 @@
 import gleam/int
 import gleam/list
+import gleam/option.{None}
 import gleam/string
 import history
 import history/domain.{
@@ -13,14 +14,18 @@ import qcheck
 
 fn steps(count: Int, bytes: Int) -> List(domain.Event) {
   int.range(from: 1, to: count + 1, with: [], run: fn(events, _) {
-    [reply(["a"]), Said(ToolResult("a", string.repeat("x", bytes))), ..events]
+    [
+      reply(["a"]),
+      Said(ToolResult("a", string.repeat("x", bytes), None)),
+      ..events
+    ]
   })
   |> list.prepend(Said(User("task")))
 }
 
 pub fn a_short_history_fits_test() {
   let assert Fits(messages:, tokens:) =
-    planner.plan(numbered(steps(2, 100)), Limits(1000, 1000))
+    planner.plan(numbered(steps(2, 100)), Limits(1000, 1000, 0))
   assert list.length(messages) == 5
   assert tokens < 1000
 }
@@ -31,7 +36,7 @@ pub fn the_oldest_steps_are_summarised_and_the_last_ones_kept_test() {
   // steps it pays for two.
   let events = numbered(steps(10, 300))
   let assert Summarize(through:, source:, summary_tokens:, summary_bytes:) =
-    planner.plan(events, Limits(1200, 1000))
+    planner.plan(events, Limits(1200, 1000, 0))
   assert through == 5
   assert summary_bytes == 150
   assert summary_tokens == 37
@@ -39,20 +44,20 @@ pub fn the_oldest_steps_are_summarised_and_the_last_ones_kept_test() {
   assert !list.contains(source, User("task"))
   // The request for the summary has to fit too: the rest waits for a round.
   let assert Summarize(through: first, ..) =
-    planner.plan(events, Limits(800, 1000))
+    planner.plan(events, Limits(800, 1000, 0))
   assert first < 17
 }
 
 pub fn a_summary_is_sized_under_the_event_limit_test() {
   let big = string.repeat("x", 900_000)
-  let step = [reply(["a"]), Said(ToolResult("a", big))]
+  let step = [reply(["a"]), Said(ToolResult("a", big, None))]
   let events =
     numbered(list.prepend(
       list.flatten(list.repeat(step, 20)),
       Said(User("task")),
     ))
   let assert Summarize(summary_bytes:, ..) =
-    planner.plan(events, Limits(16_000_000, 1_000_000))
+    planner.plan(events, Limits(16_000_000, 1_000_000, 0))
   assert summary_bytes == 500_000
   assert summary_bytes <= domain.event_byte_limit
 }
@@ -60,18 +65,19 @@ pub fn a_summary_is_sized_under_the_event_limit_test() {
 pub fn what_cannot_shrink_is_too_large_test() {
   assert planner.plan(
       numbered([Said(User(string.repeat("x", 3000)))]),
-      Limits(500, 1000),
+      Limits(500, 1000, 0),
     )
     == TooLarge(tokens: 3044, limit: 500)
   // The last step alone is over the limit, a summary of the first cannot help.
   let events = numbered(list.append(steps(1, 30), list.drop(steps(1, 3000), 1)))
-  let assert TooLarge(limit: 500, ..) = planner.plan(events, Limits(500, 5000))
+  let assert TooLarge(limit: 500, ..) =
+    planner.plan(events, Limits(500, 5000, 0))
 }
 
 pub fn limits_without_room_are_refused_test() {
-  assert planner.check(Limits(8, 1)) == Ok(Nil)
-  assert planner.check(Limits(7, 1)) == Error(domain.InvalidNumber)
-  assert planner.check(Limits(8, 0)) == Error(domain.InvalidNumber)
+  assert planner.check(Limits(8, 1, 0)) == Ok(Nil)
+  assert planner.check(Limits(7, 1, 0)) == Error(domain.InvalidNumber)
+  assert planner.check(Limits(8, 0, 0)) == Error(domain.InvalidNumber)
 }
 
 /// Every plan is accepted by the history, the rounds end, and what is sent is
@@ -83,7 +89,7 @@ pub fn planning_ends_within_the_limit_test() {
     qcheck.bounded_int(8, 3000),
     qcheck.bounded_int(1, 1500),
   ))
-  rounds(events, Limits(limit, result_bytes), 50)
+  rounds(events, Limits(limit, result_bytes, 0), 50)
 }
 
 fn rounds(
@@ -133,7 +139,7 @@ pub fn a_summary_never_spends_more_than_it_reserved_test() {
     qcheck.bounded_int(8, 3000),
     qcheck.bounded_int(1, 1500),
   ))
-  case planner.plan(events, Limits(limit, result_bytes)) {
+  case planner.plan(events, Limits(limit, result_bytes, 0)) {
     Summarize(through:, summary_bytes:, ..) -> {
       let before = copy_tokens(events, result_bytes)
       // The largest text the budget allows in the JSON message: control
@@ -157,7 +163,7 @@ pub fn a_summary_never_spends_more_than_it_reserved_test() {
       case fixed + kept <= limit {
         True -> {
           let assert Fits(tokens:, ..) =
-            planner.plan(next, Limits(limit, result_bytes))
+            planner.plan(next, Limits(limit, result_bytes, 0))
           assert tokens <= limit
         }
         False -> Nil
@@ -197,7 +203,7 @@ pub fn a_tool_call_is_charged_with_its_whole_json_test() {
   // "function","function":{"name":"atlas_read","arguments":"{}"}}]}` is 127
   // bytes; a token holds at least one byte, so the message takes at most 127.
   assert planner.estimate(reply) == 127 + 16
-  assert planner.estimate(ToolResult("c", "")) == 47 + 16
+  assert planner.estimate(ToolResult("c", "", None)) == 47 + 16
 }
 
 /// A summary is sized by the room the copy has left, not by a fixed share of
@@ -205,14 +211,17 @@ pub fn a_tool_call_is_charged_with_its_whole_json_test() {
 /// smaller summary still helps, and refusing it would be wrong.
 pub fn a_summary_is_sized_by_the_room_left_in_the_copy_test() {
   let opening = Said(User(string.repeat("x", 4000)))
-  let step = [reply(["a"]), Said(ToolResult("a", string.repeat("y", 3000)))]
+  let step = [
+    reply(["a"]),
+    Said(ToolResult("a", string.repeat("y", 3000), None)),
+  ]
   let events = numbered([opening, ..list.flatten(list.repeat(step, 2))])
   // Opening 4044, each step 148 + 3063 = 3211, limit 8000. After a summary
   // through the first step the copy keeps 3211 and has 8000 - 4044 - 74 -
   // 3211 = 671 bytes for the summary text in the JSON message, less than the
   // share of 1000.
   let assert Summarize(through:, summary_bytes:, summary_tokens:, ..) =
-    planner.plan(events, Limits(8000, 10_000))
+    planner.plan(events, Limits(8000, 10_000, 0))
   assert through == 3
   assert summary_bytes == 671
   assert summary_tokens == 671 / 4
@@ -224,7 +233,7 @@ pub fn a_summary_is_sized_by_the_room_left_in_the_copy_test() {
         Compacted(Summarized(through, string.repeat("x", summary_bytes))),
       ),
     ])
-  let assert Fits(tokens:, ..) = planner.plan(next, Limits(8000, 10_000))
+  let assert Fits(tokens:, ..) = planner.plan(next, Limits(8000, 10_000, 0))
   assert tokens <= 8000
 }
 
@@ -232,14 +241,17 @@ pub fn a_summary_is_sized_by_the_room_left_in_the_copy_test() {
 /// copy has left; the summary still cannot be larger than that room.
 pub fn a_summary_of_a_short_tail_respects_the_room_in_the_copy_test() {
   let opening = Said(User(string.repeat("x", 5700)))
-  let step = [reply(["a"]), Said(ToolResult("a", string.repeat("y", 1000)))]
+  let step = [
+    reply(["a"]),
+    Said(ToolResult("a", string.repeat("y", 1000), None)),
+  ]
   let events = numbered([opening, ..list.flatten(list.repeat(step, 2))])
   // Opening 5744, each step 148 + 1063 = 1211, the prefix 74. After the
   // first step the kept tail takes 1211, leaving 8000 - 5744 - 74 - 1211 =
   // 971 bytes for the summary text in the JSON message, less than its share
   // of 1000.
   let assert Summarize(through:, summary_bytes:, ..) =
-    planner.plan(events, Limits(8000, 10_000))
+    planner.plan(events, Limits(8000, 10_000, 0))
   assert through == 3
   assert summary_bytes == 971
   let next =
@@ -249,7 +261,7 @@ pub fn a_summary_of_a_short_tail_respects_the_room_in_the_copy_test() {
         Compacted(Summarized(through, string.repeat("x", summary_bytes))),
       ),
     ])
-  let assert Fits(tokens:, ..) = planner.plan(next, Limits(8000, 10_000))
+  let assert Fits(tokens:, ..) = planner.plan(next, Limits(8000, 10_000, 0))
   assert tokens <= 8000
   // The budget counts the text in the JSON message. A trailing newline takes
   // two bytes, so the largest valid text has one byte fewer; it still fits.
@@ -263,7 +275,7 @@ pub fn a_summary_of_a_short_tail_respects_the_room_in_the_copy_test() {
       Recorded(6, Compacted(Summarized(through, newline))),
     ])
   let assert Fits(tokens:, ..) =
-    planner.plan(next_newline, Limits(8000, 10_000))
+    planner.plan(next_newline, Limits(8000, 10_000, 0))
   assert tokens <= 8000
   // Newlines, quotes, slashes and control characters all count by their
   // escaped size, not by the number of characters in the text.
@@ -273,7 +285,8 @@ pub fn a_summary_of_a_short_tail_respects_the_room_in_the_copy_test() {
     list.append(events, [
       Recorded(6, Compacted(Summarized(through, mixed))),
     ])
-  let assert Fits(tokens:, ..) = planner.plan(next_mixed, Limits(8000, 10_000))
+  let assert Fits(tokens:, ..) =
+    planner.plan(next_mixed, Limits(8000, 10_000, 0))
   assert tokens <= 8000
   let control = budget_summary("\u{0000}", summary_bytes)
   assert planner.escaped_bytes(control) == summary_bytes
@@ -282,7 +295,7 @@ pub fn a_summary_of_a_short_tail_respects_the_room_in_the_copy_test() {
       Recorded(6, Compacted(Summarized(through, control))),
     ])
   let assert Fits(tokens:, ..) =
-    planner.plan(next_control, Limits(8000, 10_000))
+    planner.plan(next_control, Limits(8000, 10_000, 0))
   assert tokens <= 8000
 }
 
@@ -301,7 +314,7 @@ pub fn compaction_never_breaks_a_call_from_its_result_test() {
     qcheck.bounded_int(8, 3000),
     qcheck.bounded_int(1, 1500),
   ))
-  pairs_kept(events, Limits(limit, result_bytes), 30)
+  pairs_kept(events, Limits(limit, result_bytes, 0), 30)
 }
 
 fn pairs_kept(events: List(domain.Recorded), limits: Limits, left: Int) -> Nil {
@@ -358,7 +371,7 @@ pub fn a_crash_anywhere_leaves_a_state_the_planner_handles_test() {
   ))
   let left = list.length(events) * upto / 100
   let prefix = list.take(events, left)
-  let limits = Limits(limit, result_bytes)
+  let limits = Limits(limit, result_bytes, 0)
   let copy = working_copy.project(prefix, result_bytes)
   assert pairs_whole(working_copy.messages(copy), [])
   case planner.plan(prefix, limits) {

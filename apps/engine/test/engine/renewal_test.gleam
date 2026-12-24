@@ -14,6 +14,7 @@ import gleam/option.{None}
 
 const claimed =
   hub_client.Turn(
+    sees_images: False,
     profile: model_profile.Guided,
     id: "t1",
     token: "turn-token",

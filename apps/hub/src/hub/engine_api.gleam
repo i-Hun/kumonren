@@ -12,6 +12,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/access
 import hub/context.{type Context} as hub
+import hub/image_api
 import hub/model_profile
 import hub/model_record
 import hub/refused_call
@@ -19,10 +20,7 @@ import hub/reply
 import hub/reply_text
 import hub/send
 import hub/session_summary
-import hub/turn_access.{
-  require_claim, require_key, require_running, require_turn, still_holds,
-  tool_refused,
-}
+import hub/turn_access
 import identity
 import mcp_hub
 import models
@@ -32,7 +30,7 @@ import wisp.{type Request, type Response}
 /// Only a live retry may get a new signed token, and only while the
 /// installation has sandboxes as before.
 pub fn claim(request: Request, context: Context) -> Response {
-  use key <- require_key(request)
+  use key <- turn_access.require_key(request)
   let sandbox = access.sandbox(context)
   let claim =
     sessions.claim_turn(
@@ -147,6 +145,7 @@ fn grant(
             "model_profile",
             json.string(model_profile.name(context.model_profile)),
           ),
+          #("sees_images", json.bool(models.image_tokens(context.route) > 0)),
           #("tools", json.array(tools, json.string)),
           #("reports", json.array(context.reports, json.string)),
           #("sandbox", sandbox),
@@ -167,10 +166,10 @@ pub fn model_call(
   context: Context,
   turn_id: String,
 ) -> Response {
-  use _ <- require_turn(request, context, turn_id)
-  use key <- require_key(request)
+  use _ <- turn_access.require_turn(request, context, turn_id)
+  use key <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
-  use grant <- require_running(request, context, turn_id)
+  use grant <- turn_access.require_running(request, context, turn_id)
   let decoder = {
     use model <- decode.field("model", decode.string)
     case key {
@@ -249,10 +248,11 @@ fn ask(
       period: hub.period,
       route: grant.model,
       input:,
+      image: image_api.of_turn(context, grant.turn_id),
       turn_limit_micro: context.turn_limit_micro,
       turn_request_limit: context.turn_request_limit,
       show:,
-      go_on: fn() { still_holds(context, grant) },
+      go_on: fn() { turn_access.still_holds(context, grant) },
     )
   case completion {
     Error(refusal) -> {
@@ -281,7 +281,7 @@ fn ask(
       case save_failure {
         None -> Nil
         Some(error) ->
-          wisp.log_error("answer not saved: " <> answer_error(error))
+          wisp.log_error("answer not saved: " <> models.answer_error(error))
       }
       case retries {
         [] -> Nil
@@ -295,23 +295,16 @@ fn ask(
   }
 }
 
-fn answer_error(error: models.AnswerError) -> String {
-  case error {
-    models.AnswerUnavailable -> "AnswerUnavailable"
-    models.AnswerFailed(detail:) -> "AnswerFailed: " <> detail
-  }
-}
-
 /// A repeat reads the same immutable document and records nothing new.
 pub fn tool_call(
   request: Request,
   context: Context,
   turn_id: String,
 ) -> Response {
-  use _ <- require_turn(request, context, turn_id)
-  use _ <- require_key(request)
+  use _ <- turn_access.require_turn(request, context, turn_id)
+  use _ <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
-  use grant <- require_running(request, context, turn_id)
+  use grant <- turn_access.require_running(request, context, turn_id)
   let decoder = {
     use tool <- decode.field("tool", decode.string)
     use document <- decode.field("document", decode.string)
@@ -331,7 +324,7 @@ pub fn tool_call(
       {
         Error(refusal) -> {
           case refusal {
-            mcp_hub.ToolDenied -> tool_refused(context, grant)
+            mcp_hub.ToolDenied -> turn_access.tool_refused(context, grant)
             _ -> Nil
           }
           reply.refused_document(refusal)
@@ -356,13 +349,13 @@ pub fn release(
   context: Context,
   turn_id: String,
 ) -> Response {
-  use _ <- require_turn(request, context, turn_id)
-  use key <- require_key(request)
+  use _ <- turn_access.require_turn(request, context, turn_id)
+  use key <- turn_access.require_key(request)
   use <- bool.lazy_guard(key != "release", fn() {
     reply.problem("invalid_idempotency_key", 422)
   })
   use body <- wisp.require_json(request)
-  use grant <- require_turn(request, context, turn_id)
+  use grant <- turn_access.require_turn(request, context, turn_id)
   let empty = dict.new()
   case decode.run(body, decode.dict(decode.string, decode.dynamic)) {
     Ok(fields) if fields == empty ->
@@ -376,8 +369,8 @@ pub fn release(
 
 /// Keeps the turn with its engine for another lease.
 pub fn renew(request: Request, context: Context, turn_id: String) -> Response {
-  use grant <- require_turn(request, context, turn_id)
-  use _ <- require_key(request)
-  use <- require_claim(context, grant)
+  use grant <- turn_access.require_turn(request, context, turn_id)
+  use _ <- turn_access.require_key(request)
+  use <- turn_access.require_claim(context, grant)
   reply.ok([#("state", json.string("running"))], 200)
 }

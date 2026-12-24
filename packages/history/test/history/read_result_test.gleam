@@ -12,7 +12,7 @@ fn events(content: String) -> List(Recorded) {
   support.numbered([
     Said(User("task")),
     support.reply(["a"]),
-    Said(ToolResult("a", content)),
+    Said(ToolResult("a", content, None)),
   ])
 }
 

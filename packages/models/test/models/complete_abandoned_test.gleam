@@ -135,6 +135,7 @@ fn complete(
       period: "2026-12",
       route: "model-a",
       input: input,
+      image: fn(_) { Error(ports.UnknownImage) },
       turn_limit_micro: 1_000_000,
       turn_request_limit: 12,
       show: None,

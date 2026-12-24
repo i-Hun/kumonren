@@ -45,7 +45,7 @@ pub fn a_call_and_its_result_keep_separate_boundaries_test() {
   let turn_id = fresh_turn()
   let call = Said(ModelReply("", "", [ToolCall("a", "read", "{}")]))
   let started = [CallStarted("a")]
-  let result = [Said(ToolResult("a", "ok"))]
+  let result = [Said(ToolResult("a", "ok", None))]
   assert append(db, turn_id, "call", [call], Some("reply"))
     == Ok(history.Written)
   assert append(db, turn_id, "start", started, Some("tool"))
@@ -103,7 +103,7 @@ pub fn unsupported_events_are_not_silently_dropped_test() {
     Nil
   }
   check([call, CallStarted("a"), CallHeld("a")])
-  check([call, Said(ToolResult("a", "ok")), Compacted(ResultRemoved(2))])
+  check([call, Said(ToolResult("a", "ok", None)), Compacted(ResultRemoved(2))])
 }
 
 pub fn a_missing_or_mismatched_member_invalidates_the_whole_batch_test() {

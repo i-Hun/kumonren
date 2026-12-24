@@ -21,6 +21,9 @@ pub type Limits {
     input_tokens: Int,
     /// A tool result longer than this is shortened in the working copy.
     result_bytes: Int,
+    /// The most tokens of one image, 0 when the model sees none. Then no
+    /// message of the copy names an image.
+    image_tokens: Int,
   )
 }
 
@@ -28,7 +31,8 @@ pub type Plan {
   Fits(messages: List(Message), tokens: Int)
   /// Summarise `source` within `summary_tokens`, record the text, at most
   /// `summary_bytes` bytes of it in the JSON message (the escapes count),
-  /// through `through`, then plan again.
+  /// through `through`, then plan again. The source names no image: the model
+  /// retells what it wrote about one, and may look again.
   Summarize(
     through: Int,
     source: List(Message),
@@ -69,6 +73,9 @@ const verbatim_limit = 20_000
 /// least one byte, stays within the estimate.
 const message_room = 16
 
+/// Room for the user message around an image: its role and its label.
+const image_room = 96
+
 /// Room kept in the request for the instruction that asks for the summary.
 pub fn instruction_tokens(limit: Int) -> Int {
   int.min(limit / instruction_share, instruction_limit)
@@ -76,7 +83,11 @@ pub fn instruction_tokens(limit: Int) -> Int {
 
 pub fn check(limits: Limits) -> Result(Nil, domain.Invalid) {
   // Below eight tokens neither a message nor a summary has room.
-  case limits.input_tokens >= 8 && limits.result_bytes > 0 {
+  case
+    limits.input_tokens >= 8
+    && limits.result_bytes > 0
+    && limits.image_tokens >= 0
+  {
     True -> Ok(Nil)
     False -> Error(domain.InvalidNumber)
   }
@@ -113,6 +124,15 @@ pub fn plan_session(
 ) -> Plan {
   let limit = limits.input_tokens
   let copy = working_copy.project(events, limits.result_bytes)
+  let copy = case limits.image_tokens {
+    0 ->
+      working_copy.WorkingCopy(
+        ..copy,
+        rest: list.map(copy.rest, working_copy.without_image),
+      )
+    _ -> copy
+  }
+  let tokens = tokens(_, limits.image_tokens)
   let pairs =
     list.flat_map(exchanges, fn(exchange) {
       let #(sequence, questions, answer) = exchange
@@ -148,12 +168,14 @@ pub fn plan_session(
   let local = domain.safe_cuts(events)
   let cuts = list.map(exchanges, fn(exchange) { exchange.0 })
   let smallest =
-    opening + minimum(past, cuts, previous) + minimum(copy.rest, local, steps)
+    opening
+    + minimum(past, cuts, previous, tokens)
+    + minimum(copy.rest, local, steps, tokens)
   use <- bool.guard(smallest > limit, TooLarge(smallest, limit))
-  case compact(past, cuts, opening + steps, previous, limit) {
+  case compact(past, cuts, opening + steps, previous, limit, tokens) {
     Ok(#(cut, bytes)) -> summarize(past, cut, 0 - cut, bytes)
     Error(Nil) ->
-      case compact(copy.rest, local, opening + previous, steps, limit) {
+      case compact(copy.rest, local, opening + previous, steps, limit, tokens) {
         Ok(#(cut, bytes)) -> summarize(copy.rest, cut, cut, bytes)
         Error(Nil) -> TooLarge(total, limit)
       }
@@ -163,13 +185,20 @@ pub fn plan_session(
 fn summarize(lines: List(Line), cut: Int, through: Int, bytes: Int) -> Plan {
   Summarize(
     through:,
-    source: list.map(up_to(lines, cut), fn(line) { line.message }),
+    source: list.map(up_to(lines, cut), fn(line) {
+      working_copy.without_image(line).message
+    }),
     summary_tokens: bytes / summary_bytes_per_token,
     summary_bytes: bytes,
   )
 }
 
-fn minimum(lines: List(Line), cuts: List(Int), size: Int) -> Int {
+fn minimum(
+  lines: List(Line),
+  cuts: List(Int),
+  size: Int,
+  tokens: fn(List(Line)) -> Int,
+) -> Int {
   case list.last(cuts) {
     Error(Nil) -> size
     Ok(cut) ->
@@ -188,6 +217,7 @@ fn compact(
   opening: Int,
   size: Int,
   limit: Int,
+  tokens: fn(List(Line)) -> Int,
 ) -> Result(#(Int, Int), Nil) {
   use <- bool.guard(cuts == [], Error(Nil))
   // The summary message is the prefix, the text of the reserved size and the
@@ -195,12 +225,13 @@ fn compact(
   let prefix = estimate(User(working_copy.summary_prefix))
   let share = int.min(limit / summary_share, summary_bytes_limit)
   let instruction = instruction_tokens(limit)
-  let #(offers, _, _) =
-    list.fold(cuts, #([], lines, 0), fn(state, cut) {
-      let #(offers, remaining, source) = state
+  let #(offers, _, _, _) =
+    list.fold(cuts, #([], lines, 0, 0), fn(state, cut) {
+      let #(offers, remaining, source, asked) = state
       let #(batch, remaining) =
         list.split_while(remaining, fn(line) { line.sequence <= cut })
       let source = source + tokens(batch)
+      let asked = asked + tokens(list.map(batch, working_copy.without_image))
       let kept = size - source
       let offer =
         Offer(
@@ -208,10 +239,10 @@ fn compact(
           kept:,
           source:,
           room: limit - opening - prefix - kept,
-          request: { limit - instruction - source } * summary_bytes_per_token,
+          request: { limit - instruction - asked } * summary_bytes_per_token,
           share:,
         )
-      #([offer, ..offers], remaining, source)
+      #([offer, ..offers], remaining, source, asked)
     })
   let offers = list.reverse(offers)
   let verbatim = int.min(limit / 4, verbatim_limit)
@@ -262,8 +293,14 @@ fn after(lines: List(Line), cut: Int) -> List(Line) {
   list.drop_while(lines, fn(line) { line.sequence <= cut })
 }
 
-fn tokens(lines: List(Line)) -> Int {
-  list.fold(lines, 0, fn(total, line) { total + estimate(line.message) })
+fn tokens(lines: List(Line), image_tokens: Int) -> Int {
+  list.fold(lines, 0, fn(total, line) {
+    let image = case line.message {
+      ToolResult(image: Some(_), ..) -> image_tokens + image_room
+      _ -> 0
+    }
+    total + estimate(line.message) + image
+  })
 }
 
 /// Bytes the text takes in the JSON message, without the quotes around it.
@@ -275,8 +312,8 @@ pub fn escaped_bytes(text: String) -> Int {
 
 /// The most tokens a message can take. Every token holds at least one byte,
 /// so the serialized JSON message is the bound; the room covers the chat
-/// template and the request envelope. The same shape as
-/// `models.complete.openai.message_json`.
+/// template and the request envelope. The same shape as in
+/// `models/complete/body`. An image of the message is not in it.
 pub fn estimate(message: Message) -> Int {
   let encoded = json.to_string(message_json(message))
   bit_array.byte_size(bit_array.from_string(encoded)) + message_room
@@ -306,7 +343,7 @@ fn message_json(message: Message) -> Json {
         ..rest
       ])
     }
-    ToolResult(call_id:, content:) ->
+    ToolResult(call_id:, content:, ..) ->
       json.object([
         #("role", json.string("tool")),
         #("tool_call_id", json.string(call_id)),

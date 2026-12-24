@@ -7,12 +7,13 @@ import agent_loop/ports
 import agent_loop/support
 import gleam/int
 import gleam/list
+import gleam/option.{None}
 
 /// The journal of a turn that made these calls and got these results.
 pub fn turn(made: List(#(ports.ToolCall, String))) -> List(ports.Message) {
   let calls = list.map(made, fn(entry) { entry.0 })
   let results =
-    list.map(made, fn(entry) { ports.ToolResult({ entry.0 }.id, entry.1) })
+    list.map(made, fn(entry) { ports.ToolResult({ entry.0 }.id, entry.1, None) })
   list.append(prompt.messages(support.task()), [
     ports.Assistant("I will read.", "", calls),
     ..results

@@ -5,6 +5,7 @@
 import agent_loop.{type Completion, type ModelRequest, type PortError}
 import engine/hub_client.{type Send, type Turn}
 import engine/journal
+import engine/model_calls
 import gleam/bit_array
 import gleam/bool
 import gleam/dynamic/decode.{type Decoder}
@@ -42,7 +43,7 @@ pub fn complete(
       <> ",\"tools\":"
       <> tools
       <> "}"
-    hub_client.ask_model(send, turn, key:, input:, show_text:, pause_ms:)
+    model_calls.ask_model(send, turn, key:, input:, show_text:, pause_ms:)
   }
   use messages <- result.try(
     agent_loop.prepare_request(
@@ -55,7 +56,7 @@ pub fn complete(
         let key = summary_key(through)
         case through < 0 {
           True ->
-            hub_client.session_summary(send, turn, key, tools_bytes, pause_ms)
+            model_calls.session_summary(send, turn, key, tools_bytes, pause_ms)
           False ->
             ask(key, messages, False) |> result.map(fn(reply) { reply.text })
         }

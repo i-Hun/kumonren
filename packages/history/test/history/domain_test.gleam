@@ -1,5 +1,5 @@
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/string
 import history/domain.{
   CallHeld, CallStarted, Compacted, Recorded, Refuse, Replay, ResultRemoved,
@@ -42,16 +42,16 @@ pub fn a_request_key_belongs_to_one_event_test() {
 
 pub fn results_answer_the_open_calls_only_test() {
   let events = numbered([Said(User("task")), reply(["a", "b"])])
-  assert decision(events, Said(ToolResult("b", ""))) == Write
-  assert decision(events, Said(ToolResult("x", "")))
+  assert decision(events, Said(ToolResult("b", "", None))) == Write
+  assert decision(events, Said(ToolResult("x", "", None)))
     == Refuse(domain.UnknownCall)
   assert decision(events, Said(User("hurry"))) == Refuse(domain.CallsOpen)
   assert decision(events, reply([])) == Refuse(domain.CallsOpen)
-  let events = support.add(events, Said(ToolResult("b", "")))
-  assert decision(events, Said(ToolResult("b", "")))
+  let events = support.add(events, Said(ToolResult("b", "", None)))
+  assert decision(events, Said(ToolResult("b", "", None)))
     == Refuse(domain.UnknownCall)
   assert domain.open_calls(events) == ["a"]
-  let events = support.add(events, Said(ToolResult("a", "")))
+  let events = support.add(events, Said(ToolResult("a", "", None)))
   assert decision(events, reply([])) == Write
 }
 
@@ -60,10 +60,10 @@ fn long_history() -> List(domain.Recorded) {
   numbered([
     Said(User("task")),
     reply(["a", "b"]),
-    Said(ToolResult("a", "A")),
-    Said(ToolResult("b", "B")),
+    Said(ToolResult("a", "A", None)),
+    Said(ToolResult("b", "B", None)),
     reply(["a"]),
-    Said(ToolResult("a", "C")),
+    Said(ToolResult("a", "C", None)),
     reply(["a"]),
   ])
 }
@@ -111,7 +111,7 @@ pub fn a_call_starts_once_until_it_is_held_test() {
   let held = support.add(events, CallHeld("a"))
   assert decision(held, CallHeld("a")) == Refuse(domain.CallNotStarted)
   assert decision(held, CallStarted("a")) == Write
-  let done = support.add(events, Said(ToolResult("a", "A")))
+  let done = support.add(events, Said(ToolResult("a", "A", None)))
   assert decision(done, CallStarted("a")) == Refuse(domain.UnknownCall)
   assert decision(done, CallHeld("a")) == Refuse(domain.UnknownCall)
   assert invalid(CallStarted("")) == domain.InvalidToolCall
@@ -124,7 +124,7 @@ pub fn a_new_reply_forgets_the_started_calls_test() {
       Said(User("task")),
       reply(["a"]),
       CallStarted("a"),
-      Said(ToolResult("a", "A")),
+      Said(ToolResult("a", "A", None)),
       reply(["a"]),
     ])
   assert decision(events, CallStarted("a")) == Write

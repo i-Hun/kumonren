@@ -42,6 +42,7 @@ fn command(route: String) -> handler.Command {
     period: "2026-12",
     route: route,
     input: input,
+    image: fn(_) { Error(ports.UnknownImage) },
     turn_limit_micro: 1_000_000,
     turn_request_limit: 12,
     show: None,
@@ -151,7 +152,7 @@ pub fn calls_happen_in_one_order_test() {
 
 pub fn each_call_gets_the_exact_values_test() {
   let route = allowed_route()
-  let maximum = domain.maximum_micro(route, input)
+  let maximum = domain.maximum_micro(route, input, images: 0)
   let digest = domain.digest(input)
   let answer_costs = domain.cost_micro(route, 5, 7)
   let meter =
@@ -343,7 +344,7 @@ pub fn a_failed_save_still_returns_and_settles_the_answer_test() {
 pub fn an_unusable_saved_answer_stays_held_on_replay_test() {
   let inbox: Subject(String) = process.new_subject()
   let route = allowed_route()
-  let maximum = domain.maximum_micro(route, input)
+  let maximum = domain.maximum_micro(route, input, images: 0)
   let meter = fake_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil))
   let answers =
     fake_answers(
@@ -449,7 +450,7 @@ pub fn interrupted_answer_is_outcome_unknown_test() {
 
 pub fn answer_without_usage_is_saved_and_held_test() {
   let route = allowed_route()
-  let maximum = domain.maximum_micro(route, input)
+  let maximum = domain.maximum_micro(route, input, images: 0)
   list.each([#(0, 5), #(5, -1), #(5, 0)], fn(pair) {
     let inbox: Subject(String) = process.new_subject()
     let meter = fake_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil))
@@ -485,7 +486,7 @@ pub fn answer_without_usage_is_saved_and_held_test() {
 
 pub fn failed_settlement_keeps_the_hold_test() {
   let route = allowed_route()
-  let maximum = domain.maximum_micro(route, input)
+  let maximum = domain.maximum_micro(route, input, images: 0)
   let failures = [
     #(ports.MeterRefused(detail: "db down"), "db down"),
     #(ports.MeterUnavailable, "meter unavailable"),
