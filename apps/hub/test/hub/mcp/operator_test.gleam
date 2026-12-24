@@ -3,6 +3,7 @@
 import audit
 import gleam/list
 import gleam/option.{None}
+import gleam/result
 import gleam/string
 import hub/action_log_support
 import hub/company_people
@@ -16,14 +17,14 @@ import simplifile
 const body =
   "{\"url\":\"http://crm/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"Customers\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}"
 
-fn secret() -> Result(String, String) {
-  Ok(string.repeat("s", 32))
+fn vault() -> Result(mcp_hub.Vault, String) {
+  mcp_hub.vault(string.repeat("s", 32)) |> result.replace_error("short")
 }
 
 pub fn a_server_is_published_keyed_and_switched_off_test() -> Nil {
   use db <- support.with_database
   use admin <- company_people.with_administrator(db)
-  let run = operator.run(db, secret, _)
+  let run = operator.run(db, vault, _)
   let file = "/tmp/" <> support.fresh("server")
   let name = support.fresh("crm")
   let change = fn(change) { run(Change(admin, "company", name, change)) }
@@ -66,7 +67,7 @@ pub fn only_who_may_publish_changes_a_server_test() -> Nil {
   let assert Ok(Nil) = simplifile.write(body, to: file)
   let name = support.fresh("crm")
   let run = fn(person, scope, change) {
-    operator.run(db, secret, Change(person, scope, name, change))
+    operator.run(db, vault, Change(person, scope, name, change))
   }
   let before = action_log_support.mark(db)
   let refused = Error(member <> " may not publish in " <> team)

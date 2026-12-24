@@ -32,10 +32,34 @@ pub fn a_checked_skill_is_published_and_read_test() -> Nil {
       version: 1,
       sha256: found.sha256,
       files: db.skill(scope),
+      agent: False,
     ))
   // For anyone else there is no such skill.
   assert db.read(store, ["team/other"], scope)
     == Error(skill_hub.Refused(registry.NotFound))
+}
+
+pub fn a_published_agent_stays_one_test() -> Nil {
+  use db <- db.with_db
+  let store = skill_hub.postgres(db)
+  let scope = db.fresh()
+  let text =
+    "---\nname: month-report\ndescription: Of " <> scope <> ".\n---\nDo it.\n"
+  let files = [skill_hub.File("AGENT.md", text)]
+  let assert Ok(_) = db.save(store, scope, 1, files)
+  let assert Ok(_) = db.step(store, scope, 1, registry.Submit)
+  let assert Ok(_) = db.step(store, scope, 1, registry.Publish)
+  let assert Ok(_) = db.label(db, scope)
+  let assert Ok(found) = db.read(store, [scope], scope)
+  assert #(found.agent, found.files) == #(True, files)
+  let assert Ok([listed]) =
+    skill_hub.find_skills(
+      store,
+      scopes: [scope],
+      label: "production",
+      words: "",
+    )
+  assert listed.agent
 }
 
 pub fn a_bad_draft_never_leaves_its_state_test() -> Nil {
