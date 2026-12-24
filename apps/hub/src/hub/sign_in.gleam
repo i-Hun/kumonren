@@ -32,7 +32,8 @@ pub fn handle(request: Request, ctx: Context) -> Response {
   case wisp.path_segments(request), ctx.company {
     ["login"], None -> local(request, ctx)
     ["login", "company"], Some(provider) -> begin(request, provider)
-    ["auth", "callback"], Some(provider) -> finish(request, ctx, provider)
+    path, Some(provider) if path == ctx.callback_path ->
+      finish(request, ctx, provider)
     ["logout"], _ -> sign_out(request, ctx)
     _, _ -> wisp.not_found()
   }
