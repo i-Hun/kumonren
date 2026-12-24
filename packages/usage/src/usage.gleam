@@ -130,8 +130,7 @@ pub fn admission_in(store: Store, tx: pog.Connection) -> Store {
   )
 }
 
-/// The same store that sets a limit in the open transaction of the caller,
-/// together with what it is for. The caller writes the action log.
+/// Sets a limit in the transaction of the caller, who writes the action log.
 pub fn limits_in(store: Store, tx: pog.Connection) -> Store {
   ports.Store(..store, set_limit: fn(account, period, limit_micro) {
     set_limit_postgres.set_in(tx, account, period, limit_micro)

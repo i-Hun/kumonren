@@ -148,7 +148,7 @@ pub fn a_program_cannot_answer_for_the_person_test() -> Nil {
   assert send_support.received(hub.sends) == []
   // The owner finds the card under the name of the conversation.
   assert answer(support.access_token, session).0 == 200
-  key_support.revoke(context, key, local)
+  key_support.revoke(context, key)
 }
 
 pub fn the_agent_of_a_key_answers_test() -> Nil {
@@ -230,10 +230,16 @@ pub fn a_program_follows_only_its_own_turns_test() -> Nil {
   let program =
     api_caller.Program(
       person: ann,
-      key: api_keys.Key(key.id, ann.id, "Nightly report", None, None),
+      key: api_keys.Key(
+        id: key.id,
+        owner: api_keys.Person(ann.id),
+        name: "Nightly report",
+        team: None,
+        agent: None,
+      ),
     )
   let assert stream.Send(..) = stream.next(context, program, turn.id, 0)
-  key_support.revoke(context, key, ann.id)
+  key_support.revoke(context, key)
   assert stream.next(context, program, turn.id, 0) == stream.Stop
   assert live.read(server, turn.id, key.secret, None, 2).status == 401
 }
@@ -292,7 +298,6 @@ pub fn the_secret_of_a_key_gets_into_no_log_test() -> Nil {
   assert string.contains(listed.1, id)
   assert string.contains(listed.1, "\"limit_micro\":5000")
   assert !string.contains(listed.1, secret)
-  let assert Ok(Some(_)) =
-    api_keys.revoke(context.db, person_id: people.local_user.id, key_id: id)
+  let assert Ok(Some(_)) = api_keys.revoke(context.db, key_id: id)
   Nil
 }

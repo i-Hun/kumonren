@@ -45,7 +45,7 @@ pub fn add_key(
 insert into api_keys.program_key as k (
   id,
   digest,
-  person_id,
+  owner,
   request_key,
   name,
   team,
@@ -62,7 +62,7 @@ values (
   nullif($7::text, ''),
   now() + make_interval(secs => $8)
 )
-on conflict (person_id, request_key) do update
+on conflict (owner, request_key) do update
 set
   digest = excluded.digest,
   expires_at = excluded.expires_at
@@ -96,14 +96,14 @@ pub type CountOthersRow {
   CountOthersRow(found: Int)
 }
 
-/// The keys of a person that work now, without the one of this request.
+/// The keys of an owner that work now, without the one of this request.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn count_others(
   db: pog.Connection,
-  person_id: String,
+  owner: String,
   arg_2: String,
 ) -> Result(pog.Returned(CountOthersRow), pog.QueryError) {
   let decoder = {
@@ -111,48 +111,48 @@ pub fn count_others(
     decode.success(CountOthersRow(found:))
   }
 
-  "-- The keys of a person that work now, without the one of this request.
+  "-- The keys of an owner that work now, without the one of this request.
 select count(*) as found
 from api_keys.program_key
-where person_id = $1
+where owner = $1
   and request_key <> $2
   and revoked_at is null
   and expires_at > now();
 "
   |> pog.query
-  |> pog.parameter(pog.text(person_id))
+  |> pog.parameter(pog.text(owner))
   |> pog.parameter(pog.text(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
 
-/// A row you get from running the `lock_person` query
-/// defined in `./src/api_keys/create_key/sql/lock_person.sql`.
+/// A row you get from running the `lock_owner` query
+/// defined in `./src/api_keys/create_key/sql/lock_owner.sql`.
 ///
 /// > 🐿️ This type definition was generated automatically using v4.7.0 of the
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
-pub type LockPersonRow {
-  LockPersonRow(locked: Int)
+pub type LockOwnerRow {
+  LockOwnerRow(locked: Int)
 }
 
-/// One new key of a person at a time, or two could pass the limit together.
+/// One new key of an owner at a time, or two could pass the limit together.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
-pub fn lock_person(
+pub fn lock_owner(
   db: pog.Connection,
   arg_1: String,
-) -> Result(pog.Returned(LockPersonRow), pog.QueryError) {
+) -> Result(pog.Returned(LockOwnerRow), pog.QueryError) {
   let decoder = {
     use locked <- decode.field(0, decode.int)
-    decode.success(LockPersonRow(locked:))
+    decode.success(LockOwnerRow(locked:))
   }
 
-  "-- One new key of a person at a time, or two could pass the limit together.
+  "-- One new key of an owner at a time, or two could pass the limit together.
 select 1 as locked
-from pg_advisory_xact_lock(hashtextextended('api_keys.person:' || $1::text, 0));
+from pg_advisory_xact_lock(hashtextextended('api_keys.owner:' || $1::text, 0));
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))

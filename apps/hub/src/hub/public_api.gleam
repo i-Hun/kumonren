@@ -14,6 +14,7 @@ import hub/conversation_api
 import hub/key_access
 import hub/keys_api
 import hub/memory_api
+import hub/new_key_api
 import hub/skill_access_api
 import hub/skill_proposals_api
 import hub/skills_api
@@ -66,7 +67,8 @@ pub fn routes() -> List(Route) {
     ),
     Route(Get, ["me"], AboutCaller(browser_session_api.me)),
     Route(Get, ["keys"], Answer(keys_api.index)),
-    Route(Post, ["keys"], Answer(keys_api.create)),
+    Route(Post, ["keys"], Answer(new_key_api.create)),
+    Route(Post, ["teams", "{team}", "keys"], Answer(new_key_api.create_of_team)),
     Route(Put, ["keys", "{id}"], Answer(keys_api.change)),
     Route(Delete, ["keys", "{id}"], Answer(keys_api.revoke)),
     Route(Get, ["board"], Answer(read_board)),

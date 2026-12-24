@@ -1,5 +1,6 @@
 //// PostgreSQL helper shared by the slices.
 
+import api_keys/domain.{type Owner}
 import api_keys/ports.{type StoreError}
 import gleam/result
 import pog
@@ -14,4 +15,9 @@ pub fn query(
     storage.Constraint(name:) -> ports.StoreDefect("constraint " <> name)
     storage.Defect(detail:) -> ports.StoreDefect(detail)
   }
+}
+
+pub fn owner(text: String) -> Result(Owner, StoreError) {
+  domain.owner_from_text(text)
+  |> result.replace_error(ports.StoreDefect("an owner of no known kind"))
 }

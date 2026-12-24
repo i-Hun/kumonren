@@ -5,10 +5,12 @@ import gleam/http.{type Method, Get}
 import gleam/json
 import gleam/option.{type Option, None, Some}
 import hub/context.{type Context}
+import hub/new_key_api
 import hub/support.{type Turn}
+import people
 import storage
 import usage
-import wisp.{type Request}
+import wisp.{type Request, type Response}
 import wisp/simulate
 
 pub const limit_micro = 1_000_000
@@ -32,7 +34,7 @@ pub fn key_for(
     })
     api_keys.create(
       tx,
-      person_id:,
+      owner: api_keys.Person(person_id),
       request_key: support.fresh("k"),
       name: "Nightly report",
       team:,
@@ -42,6 +44,31 @@ pub fn key_for(
   }
   limit(context, created, limit_micro)
   created
+}
+
+/// The same through the API, for a team and by this administrator.
+pub fn team_key(
+  context: Context,
+  admin: String,
+  team: String,
+) -> api_keys.Created {
+  let response = make_for_team(context, admin, team)
+  let body = simulate.read_body(response)
+  assert response.status == 200 as body
+  let id = support.text_of(body, "id")
+  let secret = support.text_of(body, "secret")
+  api_keys.Created(id:, principal: "service-" <> id, secret:, expires_at: 0)
+}
+
+pub fn make_for_team(context: Context, by: String, team: String) -> Response {
+  let person = people.Person(id: by, issuer: "i", subject: "s", name: "Someone")
+  let body = [
+    #("name", json.string("Alerts")),
+    #("days", json.int(30)),
+    #("limit_micro", json.int(limit_micro)),
+  ]
+  support.post("/", "", support.fresh("k"), body)
+  |> new_key_api.create_of_team(context, person, [team])
 }
 
 pub fn limit(context: Context, key: api_keys.Created, limit_micro: Int) -> Nil {
@@ -55,13 +82,9 @@ pub fn limit(context: Context, key: api_keys.Created, limit_micro: Int) -> Nil {
   Nil
 }
 
-pub fn revoke(
-  context: Context,
-  key: api_keys.Created,
-  person_id: String,
-) -> Nil {
+pub fn revoke(context: Context, key: api_keys.Created) -> Nil {
   let assert Ok(Some(api_keys.RevokedNow)) =
-    api_keys.revoke(context.db, person_id:, key_id: key.id)
+    api_keys.revoke(context.db, key_id: key.id)
   Nil
 }
 
@@ -90,7 +113,17 @@ pub fn say(
   name: String,
   text: String,
 ) -> #(Int, String) {
-  let path = "/api/v1/sessions/" <> name <> "/messages"
+  say_to(context, key, "sessions/" <> name, text)
+}
+
+/// The same with the path of the conversation, as one with a team.
+pub fn say_to(
+  context: Context,
+  key: api_keys.Created,
+  conversation: String,
+  text: String,
+) -> #(Int, String) {
+  let path = "/api/v1/" <> conversation <> "/messages"
   support.send(
     context,
     support.post(path, key.secret, text, [#("text", json.string(text))]),
@@ -99,8 +132,16 @@ pub fn say(
 
 /// A turn that answers a new message of the program.
 pub fn asked(context: Context, key: api_keys.Created, name: String) -> Turn {
+  asked_in(context, key, "sessions/" <> name)
+}
+
+pub fn asked_in(
+  context: Context,
+  key: api_keys.Created,
+  conversation: String,
+) -> Turn {
   let question = support.fresh("question")
-  let assert #(202, _) = say(context, key, name, question)
+  let assert #(202, _) = say_to(context, key, conversation, question)
   let #(claim_key, body) = support.claim_until(context, question, 1000)
   support.Turn(
     id: support.text_of(body, "turn_id"),

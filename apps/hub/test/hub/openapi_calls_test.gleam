@@ -49,6 +49,7 @@ fn area(path: String) -> Area {
   case path {
     "/api/v1/memories" <> _ | "/api/v1/teams/{team}/memories" <> _ -> Memories
     "/api/v1/teams/{team}/board" <> _ -> Board
+    "/api/v1/teams/{team}/keys" -> Keys
     "/api/v1/teams/" <> _ -> Teams
     "/api/v1/skills/{name}/access" | "/api/v1/skill-proposals" <> _ -> Sharing
     "/api/v1/skills" <> _ -> Skills

@@ -78,7 +78,7 @@ pub fn a_revoked_key_stops_what_its_program_has_begun_test() -> Nil {
   use context, ann <- with_ann
   let key = key_support.key(context, ann.id)
   use <- stops_everything(context, ann, key, "key_revoked")
-  key_support.revoke(context, key, ann.id)
+  key_support.revoke(context, key)
 }
 
 pub fn a_key_whose_time_is_over_stops_what_its_program_has_begun_test() -> Nil {
@@ -96,7 +96,7 @@ pub fn a_revoked_key_ends_alone_test() -> Nil {
   let key = key_support.key(context, ann.id)
   let other = key_support.key(context, ann.id)
   let turn = key_support.asked(context, other, "orders")
-  key_support.revoke(context, key, ann.id)
+  key_support.revoke(context, key)
   assert ask_model(context, turn).0 == 200
   assert key_support.say(context, other, "orders", "r-2").0 == 202
 }

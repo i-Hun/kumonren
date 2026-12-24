@@ -1,7 +1,7 @@
 //// Which keys are made and under what name, with a fake store.
 
 import api_keys/create_key/handler
-import api_keys/domain.{type Key, type NewKey, Key}
+import api_keys/domain.{type Key, type NewKey, Key, Person, Team}
 import api_keys/ports.{type Store, type Stored, Store, Stored}
 import gleam/list
 import gleam/option.{None, Some}
@@ -9,10 +9,10 @@ import gleam/result
 import gleam/string
 
 fn named(name: String) -> Key {
-  Key(id: "a", person_id: "p", name:, team: None, agent: None)
+  Key(id: "a", owner: Person("p"), name:, team: None, agent: None)
 }
 
-/// A person with so many other keys. The key comes back under its own name.
+/// An owner with so many other keys. The key comes back under its own name.
 fn having(others: Int) -> Store {
   let add = fn(new: NewKey) {
     Ok(Some(Stored(id: new.key.name, expires_at: new.seconds)))
@@ -55,9 +55,23 @@ pub fn a_key_has_an_end_within_a_year_test() -> Nil {
     == Error(handler.Rejected(domain.InvalidPeriod))
 }
 
-pub fn a_person_has_a_limited_number_of_keys_test() -> Nil {
-  let assert Ok(_) = create(having(domain.person_limit - 1), "n", 60)
-  assert create(having(domain.person_limit), "n", 60) == Error(handler.TooMany)
+pub fn an_owner_has_a_limited_number_of_keys_test() -> Nil {
+  let assert Ok(_) = create(having(domain.owner_limit - 1), "n", 60)
+  assert create(having(domain.owner_limit), "n", 60) == Error(handler.TooMany)
+}
+
+/// Whatever the request says: the key opens nothing outside of its team.
+pub fn a_key_of_a_team_asks_the_agent_of_this_team_test() -> Nil {
+  let asked = fn(owner, team) {
+    let key = Key(id: "a", owner:, name: "n", team:, agent: None)
+    let assert Ok(new) =
+      domain.new_key(key, digest: "d", request_key: "r", seconds: 60)
+    new.key.team
+  }
+  assert asked(Team("ops"), None) == Some("ops")
+  assert asked(Team("ops"), Some("sales")) == Some("ops")
+  assert asked(Person("p"), Some("sales")) == Some("sales")
+  assert asked(Person("p"), None) == None
 }
 
 pub fn a_request_key_of_another_key_is_refused_test() -> Nil {

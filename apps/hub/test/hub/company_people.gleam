@@ -6,6 +6,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import gleam/uri
 import hub/context.{type Context, Context}
+import hub/key_owner
 import people.{type Person}
 import pog
 import rights
@@ -112,7 +113,7 @@ pub fn hub_of(ctx: Context, provider: people.Provider) -> Context {
   Context(
     ..ctx,
     company:,
-    is_active: background.may_go_on,
-    may_start: background.may_start,
+    is_active: key_owner.active(ctx.db, background.may_go_on),
+    may_start: key_owner.start(ctx.db, background.may_start),
   )
 }

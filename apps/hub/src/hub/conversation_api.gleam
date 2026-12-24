@@ -24,10 +24,10 @@ pub type Agent {
 pub type Operation =
   fn(Request, Context, Person, Agent, List(String)) -> Response
 
-/// What a program with a key of the person may do with an operation, always in
+/// What a program with a key may do with an operation, always in
 /// a conversation of its key.
 pub type Reach {
-  /// The agent waits for a word of the person, and a program has none to give.
+  /// The agent waits for a word of a person, and a program has none to give.
   PersonOnly
   /// It works with a conversation that is there.
   InPlace

@@ -16,10 +16,10 @@ pub type Stored {
   Stored(id: String, expires_at: Int)
 }
 
-/// The keys of a person for whom no other request makes one now.
+/// The keys of an owner for whom no other request makes one now.
 pub type Store {
   Store(
-    /// The keys of the person that work, without the one of this request.
+    /// The keys of the owner that work, without the one of this request.
     others: fn(NewKey) -> Result(Int, StoreError),
     /// `None` when the request key belongs to another key, or to one that a
     /// program has used.

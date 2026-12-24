@@ -5,12 +5,16 @@ type Key = components['schemas']['Key']
 
 const api = useHubApi()
 const keys = ref<Key[]>()
+/** Of teams and of other people. */
+const managed = ref<Key[]>([])
+const makesTeamKeys = ref(false)
 const away = ref(true)
 const problem = ref('')
 const busy = ref(false)
 
 const name = ref('')
 const team = ref('')
+const ofTeam = ref(false)
 const agent = ref('')
 const days = ref('90')
 const limit = ref('5')
@@ -18,18 +22,16 @@ const limit = ref('5')
 /** The new key. Its secret is nowhere else, so it stays until the page is left. */
 const made = ref<{ name: string; secret: string; team: string }>()
 const copied = ref(false)
-/** The key that the person is about to revoke or to give another limit. */
-const chosen = ref<{ id: string; act: 'revoke' | 'limit' }>()
-const newLimit = ref('')
 
 // A try whose answer was lost is sent again with the same key, so it makes one key.
 let attempt = crypto.randomUUID()
-watch([name, team, agent, days, limit], () => (attempt = crypto.randomUUID()))
+watch([name, team, ofTeam, agent, days, limit], () => (attempt = crypto.randomUUID()))
 
 const valid = computed(() => {
   const count = Number(days.value)
   return (
     name.value.trim() !== '' &&
+    (!ofTeam.value || team.value.trim() !== '') &&
     Number.isInteger(count) &&
     count >= 1 &&
     count <= 366 &&
@@ -48,32 +50,25 @@ const example = computed(() => {
   ].join('\n')
 })
 
-function agentOf(key: Key): string {
-  if (key.agent) return key.team ? `${key.agent} in team ${key.team}` : key.agent
-  return key.team ? `the agent of team ${key.team}` : 'your own agent'
-}
-
-function day(time: string): string {
-  return new Date(time).toLocaleDateString()
-}
-
 async function load() {
   const { data, error, response } = await api.GET('/api/v1/keys')
   if (data) {
     keys.value = data.keys
+    managed.value = data.managed
+    makesTeamKeys.value = data.makes_team_keys
     away.value = data.works_while_away
   } else problem.value = problemText(error, response.status)
 }
 
-/** One change at a time. The list is read again whatever came of it. */
+/** One change at a time, and whether it was made. The list is read again either way. */
 async function change(send: () => Promise<{ error?: unknown; response: Response }>) {
   busy.value = true
   problem.value = ''
   const { error, response } = await send()
-  if (response.ok) chosen.value = undefined
-  else problem.value = problemText(error, response.status)
+  if (!response.ok) problem.value = problemText(error, response.status)
   await load()
   busy.value = false
+  return response.ok
 }
 
 function create() {
@@ -81,41 +76,30 @@ function create() {
   if (limitMicro === undefined) return
   const wanted = {
     name: name.value.trim(),
-    team: team.value.trim() || null,
     agent: agent.value.trim() || null,
     days: Number(days.value),
     limit_micro: limitMicro,
   }
+  const asked = team.value.trim()
+  const header = { 'idempotency-key': attempt }
   return change(async () => {
-    const answer = await api.POST('/api/v1/keys', {
-      params: { header: { 'idempotency-key': attempt } },
-      body: wanted,
-    })
+    const answer = ofTeam.value
+      ? await api.POST('/api/v1/teams/{team}/keys', {
+          params: { header, path: { team: asked } },
+          body: wanted,
+        })
+      : await api.POST('/api/v1/keys', {
+          params: { header },
+          body: { ...wanted, team: asked || null },
+        })
     if (answer.data) {
-      made.value = { name: wanted.name, secret: answer.data.secret, team: wanted.team ?? '' }
+      made.value = { name: wanted.name, secret: answer.data.secret, team: asked }
       copied.value = false
       name.value = ''
       attempt = crypto.randomUUID()
     }
     return answer
   })
-}
-
-function revoke(id: string) {
-  return change(() => api.DELETE('/api/v1/keys/{id}', { params: { path: { id } } }))
-}
-
-function setLimit(id: string) {
-  const limitMicro = microdollars(newLimit.value)
-  if (limitMicro === undefined) return
-  return change(() =>
-    api.PUT('/api/v1/keys/{id}', { params: { path: { id } }, body: { limit_micro: limitMicro } }),
-  )
-}
-
-function chooseLimit(key: Key) {
-  chosen.value = { id: key.id, act: 'limit' }
-  newLimit.value = key.limit_micro === null ? '' : String(key.limit_micro / 1_000_000)
 }
 
 async function copy() {
@@ -166,66 +150,33 @@ onMounted(load)
         <h2 class="text-lg font-semibold text-highlighted">Your keys</h2>
         <p v-if="keys && !keys.length">You have no keys.</p>
         <ul v-else class="space-y-3">
-          <li v-for="key in keys" :key="key.id" class="space-y-1">
-            <div class="flex items-center gap-3">
-              <div class="grow">
-                <span class="font-semibold">{{ key.name }}</span>
-                <p class="text-sm text-muted">
-                  Asks {{ agentOf(key) }}.
-                  {{ key.state === 'works' ? 'Works until' : 'Ended on' }}
-                  {{ day(key.expires_at) }}.
-                  <template v-if="key.limit_micro !== null && key.used_micro !== null">
-                    Spent {{ dollars(key.used_micro) }} of {{ dollars(key.limit_micro) }}.
-                  </template>
-                  {{ key.used_at ? `Last used on ${day(key.used_at)}.` : 'Never used.' }}
-                </p>
-                <p class="text-sm text-muted">
-                  Its conversations are named <span class="font-mono">key-{{ key.id }}-…</span>
-                </p>
-              </div>
-              <UButton
-                :aria-label="`Change the limit of ${key.name}`"
-                color="neutral"
-                variant="subtle"
-                :disabled="busy"
-                @click="chooseLimit(key)"
-              >
-                Change limit
-              </UButton>
-              <UButton
-                :aria-label="`Revoke ${key.name}`"
-                color="error"
-                variant="subtle"
-                :disabled="busy"
-                @click="chosen = { id: key.id, act: 'revoke' }"
-              >
-                Revoke
-              </UButton>
-            </div>
-            <form
-              v-if="chosen?.id === key.id && chosen.act === 'limit'"
-              class="flex gap-2"
-              @submit.prevent="setLimit(key.id)"
-            >
-              <UInput
-                v-model="newLimit"
-                type="number"
-                step="any"
-                aria-label="New limit in dollars"
-              />
-              <UButton type="submit" :disabled="busy || microdollars(newLimit) === undefined">
-                Save limit
-              </UButton>
-              <UButton color="neutral" variant="ghost" @click="chosen = undefined">Cancel</UButton>
-            </form>
-            <div v-if="chosen?.id === key.id && chosen.act === 'revoke'" class="flex gap-2">
-              <p class="grow">The program stops at once, and the key cannot come back.</p>
-              <UButton color="error" :disabled="busy" @click="revoke(key.id)">
-                Revoke for good
-              </UButton>
-              <UButton color="neutral" variant="ghost" @click="chosen = undefined">Cancel</UButton>
-            </div>
-          </li>
+          <KeyItem
+            v-for="entry in keys"
+            :key="entry.id"
+            :entry="entry"
+            :busy="busy"
+            limitable
+            :change="change"
+          />
+        </ul>
+      </section>
+
+      <section v-if="managed.length" class="space-y-2">
+        <h2 class="text-lg font-semibold text-highlighted">Keys that you manage</h2>
+        <p>
+          A lead of a team answers what the agent asks a program with a key of that team, and opens
+          its conversations by their names.
+        </p>
+        <ul class="space-y-3">
+          <KeyItem
+            v-for="entry in managed"
+            :key="entry.id"
+            :entry="entry"
+            :busy="busy"
+            :limitable="makesTeamKeys && entry.owner.startsWith('team/')"
+            :change="change"
+            managed
+          />
         </ul>
       </section>
 
@@ -238,6 +189,13 @@ onMounted(load)
           <UFormField label="Team" help="Empty: your own agent. Otherwise the agent of this team.">
             <UInput v-model="team" class="w-full" placeholder="ops" />
           </UFormField>
+          <UCheckbox
+            v-if="makesTeamKeys"
+            :model-value="ofTeam"
+            label="The key belongs to the team"
+            description="It goes on whoever leaves, and a lead of the team answers for it."
+            @update:model-value="ofTeam = $event === true"
+          />
           <UFormField label="Written agent" help="Empty: the usual agent. Otherwise scope/name.">
             <UInput v-model="agent" class="w-full" placeholder="team/ops/on-call" />
           </UFormField>

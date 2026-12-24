@@ -14,6 +14,7 @@ import gleam/result
 import gleam/string
 import hub/context.{type Context}
 import hub/cookies
+import hub/key_owner
 import hub/key_session
 import hub/record
 import hub/reply
@@ -28,8 +29,9 @@ pub type Caller {
   /// Whoever has the token acts as the local user.
   TokenHolder
   Browser(visit: Visit, cookie: String)
-  /// A program with a key of this person. It is not the person: only a route
-  /// that says so serves it, and only for what the key opens.
+  /// A program with a key of this person, or of a team: then `person` is the
+  /// principal of the key. It is not the person: only a route that says so
+  /// serves it, and only for what the key opens.
   Program(person: Person, key: Key)
 }
 
@@ -81,7 +83,8 @@ pub fn admit(
   }
 }
 
-/// The program with this key, as long as its owner may work.
+/// The program with this key, as long as its owner may work. Nobody has to be
+/// there for a key of a team.
 fn program(
   context: Context,
   target: String,
@@ -91,11 +94,13 @@ fn program(
     api_keys.admit(context.db, secret:)
     |> result.map_error(key_refused(_, context, target)),
   )
-  let owner = {
-    use active <- result.try(context.is_active(key.person_id))
-    use <- bool.guard(!active, Ok(None))
-    people.find_person(context.people, person_id: key.person_id)
-    |> result.map(Some)
+  let owner = case key.owner {
+    api_keys.Team(_) -> Ok(Some(key_owner.service(key)))
+    api_keys.Person(id:) -> {
+      use active <- result.try(context.is_active(id))
+      use <- bool.guard(!active, Ok(None))
+      people.find_person(context.people, person_id: id) |> result.map(Some)
+    }
   }
   case owner {
     Ok(Some(person)) -> Ok(Program(person:, key:))
@@ -215,8 +220,8 @@ pub fn still_admitted(context: Context, caller: Caller) -> Result(Bool, Nil) {
   case caller {
     TokenHolder -> Ok(True)
     Program(key:, ..) ->
-      case api_keys.state(context.db, key_id: key.id) {
-        Ok(state) -> Ok(state == Some(api_keys.Works))
+      case api_keys.find(context.db, key_id: key.id) {
+        Ok(found) -> Ok(found == Some(#(key, api_keys.Works)))
         Error(trouble) -> {
           key_session.log(trouble)
           Error(Nil)

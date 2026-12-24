@@ -5,8 +5,7 @@ import api_keys/admit_key/sql
 import api_keys/domain.{type Shown, Key, Shown}
 import api_keys/ports.{type StoreError}
 import api_keys/store
-import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 
@@ -16,20 +15,22 @@ pub fn shown(
   db: pog.Connection,
   digest: String,
 ) -> Result(Option(Shown), StoreError) {
-  use used <- result.map(store.query(sql.use_key(db, digest)))
-  list.first(used.rows)
-  |> option.from_result
-  |> option.map(fn(row) {
-    Shown(
-      key: Key(
-        id: row.id,
-        person_id: row.person_id,
-        name: row.name,
-        team: row.team,
-        agent: row.agent,
-      ),
-      state: domain.state(revoked: row.revoked, expired: row.expired),
-      requests: row.requests,
-    )
-  })
+  use used <- result.try(store.query(sql.use_key(db, digest)))
+  case used.rows {
+    [] -> Ok(None)
+    [row, ..] -> {
+      use owner <- result.map(store.owner(row.owner))
+      Some(Shown(
+        key: Key(
+          id: row.id,
+          owner:,
+          name: row.name,
+          team: row.team,
+          agent: row.agent,
+        ),
+        state: domain.state(revoked: row.revoked, expired: row.expired),
+        requests: row.requests,
+      ))
+    }
+  }
 }

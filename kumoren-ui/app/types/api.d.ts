@@ -2087,7 +2087,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The keys of the person that they did not revoke, the newest first. A secret is not among them. */
+        /** The keys of the person and those they manage, the newest first and without the revoked ones. Whoever manages a team manages its keys, an administrator those of everybody. A secret is not among them. */
         get: {
             parameters: {
                 query?: never;
@@ -2104,9 +2104,14 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @description False: a program is answered 503 or 401 person_not_active while the person has no browser signed in, until they let Kumoren work while they are away. */
+                            /** @description False: a program is answered 503 or 401 person_not_active while the person has no browser signed in, until they let Kumoren work while they are away. A key of a team needs nobody. */
                             works_while_away: boolean;
+                            /** @description Their own. */
                             keys: components["schemas"]["Key"][];
+                            /** @description Whether they are an administrator, who also changes the limits of these keys. */
+                            makes_team_keys: boolean;
+                            /** @description Keys of teams and of other people, which they may revoke. */
+                            managed: components["schemas"]["Key"][];
                         };
                     };
                 };
@@ -2210,6 +2215,121 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{team}/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a key that belongs to a team and to no person, as an administrator. It asks the agent of the team, and a lead of the team answers what that agent asks. The secret is only in this answer. A repeat gives the same key a new secret, as long as no program has used it. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description A repeat with the same key and text is accepted once. */
+                    "idempotency-key": components["parameters"]["IdempotencyKey"];
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description For people, one line of up to 100 characters. */
+                        name: string;
+                        /** @description The one written agent that answers, as scope/name. */
+                        agent?: string | null;
+                        /** @description From 1 to 366. */
+                        days: number;
+                        /** @description From 1 to 1000000000000 microdollars. */
+                        limit_micro: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description The key. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            secret: string;
+                            expires_at: string;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description invalid_form_key, forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_form_key" | "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_team, unknown_agent */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team" | "unknown_agent";
+                        };
+                    };
+                };
+                /** @description too_many_keys, idempotency_key_reused */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "too_many_keys" | "idempotency_key_reused";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_idempotency_key, invalid_name, invalid_days, invalid_limit */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_idempotency_key" | "invalid_name" | "invalid_days" | "invalid_limit";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/keys/{id}": {
         parameters: {
             query?: never;
@@ -2218,7 +2338,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Change the limit of a key. What it has spent already still counts. */
+        /** Change the limit of an own key, or as an administrator that of a key of a team. What it has spent already still counts. */
         put: {
             parameters: {
                 query?: never;
@@ -2282,7 +2402,7 @@ export interface paths {
             };
         };
         post?: never;
-        /** Revoke a key for good. A turn that its program started stops at its next step. */
+        /** Revoke a key for good: an own one, one of a team they manage, or as an administrator any. A turn that its program started stops at its next step. */
         delete: {
             parameters: {
                 query?: never;
@@ -4246,6 +4366,9 @@ export interface components {
         Key: {
             id: string;
             name: string;
+            /** @description person/ and an id, or team/ and a name. */
+            owner: string;
+            owner_name: string;
             /** @description The team whose agent it asks. Null for the person's own. */
             team: string | null;
             /** @description The one written agent that answers it, as scope/name. */
