@@ -45,7 +45,8 @@ pub fn main() -> Nil {
             "usage: gleam run -- replay TURN_ID | people | administrator ID | disable ID | enable ID"
             <> " | team ADMIN_ID NAME PERSON_ID | spend [turns] | limits"
             <> " | limit person ID MICRO|none | limit team NAME MICRO|none"
-            <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]",
+            <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]"
+            <> " | rights-now | restored RIGHTS_FILE | restored --without-rights",
           )
       }
   }
