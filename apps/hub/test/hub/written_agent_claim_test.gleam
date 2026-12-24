@@ -86,4 +86,5 @@ pub fn a_text_that_the_check_refuses_answers_nothing_test() -> Nil {
       claim_number: 1,
       code: "over",
     )
+  Nil
 }
