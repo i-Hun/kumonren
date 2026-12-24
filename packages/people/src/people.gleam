@@ -123,14 +123,14 @@ pub fn in_transaction(tx: pog.Connection) -> Store {
 /// without them; until they come every sign-in gives `TryAgain`.
 pub fn supervised(settings: Settings) -> ChildSpecification(Nil) {
   use <- supervision.worker
-  case provider.start(to_settings(settings)) {
+  case provider.start(settings_to_provider(settings)) {
     Ok(pid) -> Ok(actor.Started(pid:, data: Nil))
     Error(reason) -> Error(actor.InitFailed(reason))
   }
 }
 
 pub fn provider(settings: Settings) -> Provider {
-  provider.provider(to_settings(settings))
+  provider.provider(settings_to_provider(settings))
 }
 
 /// What a provider says about a person.
@@ -164,19 +164,12 @@ pub fn custom_provider(
     let Confirmed(subject:, name:, refresh_token:) = confirmed
     ports.Confirmed(subject:, name:, refresh_token:)
   }
+  let answer = fn(got) { result.map(got, confirmed) |> result.map_error(error) }
   ports.Provider(
     issuer:,
     sign_in_url: fn(attempt) { sign_in_url(attempt) |> result.map_error(error) },
-    exchange: fn(code, attempt) {
-      exchange(code, attempt)
-      |> result.map(confirmed)
-      |> result.map_error(error)
-    },
-    refresh: fn(token, subject) {
-      refresh(token, subject)
-      |> result.map(confirmed)
-      |> result.map_error(error)
-    },
+    exchange: fn(code, attempt) { exchange(code, attempt) |> answer },
+    refresh: fn(token, subject) { refresh(token, subject) |> answer },
   )
 }
 
@@ -262,7 +255,7 @@ pub fn resume_session(
   let wait = fn() { process.sleep(wait_ms) }
   resume_session.handle(store, provider, secret, wait, waits)
   |> result.map(fn(person) {
-    Visit(to_public(person), form_key: form_key(cookie))
+    Visit(domain_person_to_public(person), form_key: form_key(cookie))
   })
   |> result.map_error(fn(refusal) {
     case refusal {
@@ -303,9 +296,17 @@ pub fn is_active(
   check_person.handle(store, person_id) |> result.map_error(store_refusal)
 }
 
-/// Somebody who signed in at least once. `active` is the answer of `is_active`.
+/// Somebody who signed in at least once.
 pub type Listed {
-  Listed(person: Person, disabled: Bool, active: Bool)
+  Listed(person: Person, status: Status)
+}
+
+pub type Status {
+  /// `is_active` says yes.
+  Active
+  /// The person has to sign in first.
+  MustSignIn
+  Disabled
 }
 
 /// Everybody, by name. For the installation itself: this checks no right.
@@ -313,8 +314,8 @@ pub fn everybody(store: Store) -> Result(List(Listed), Refusal) {
   list_people.handle(store)
   |> result.map(
     list.map(_, fn(listed) {
-      let list_people.Listed(person:, disabled:, active:) = listed
-      Listed(person: to_public(person), disabled:, active:)
+      let status = handler_status_to_public(listed.status)
+      Listed(person: domain_person_to_public(listed.person), status:)
     }),
   )
   |> result.map_error(store_refusal)
@@ -371,15 +372,26 @@ fn new_id() -> String {
 }
 
 fn signed_in(person: domain.Person, secret: secret.Secret) -> SignedIn {
-  SignedIn(person: to_public(person), cookie: secret.to_text(secret))
+  SignedIn(
+    person: domain_person_to_public(person),
+    cookie: secret.to_text(secret),
+  )
 }
 
-fn to_public(person: domain.Person) -> Person {
+fn domain_person_to_public(person: domain.Person) -> Person {
   let domain.Person(id:, issuer:, subject:, name:) = person
   Person(id:, issuer:, subject:, name:)
 }
 
-fn to_settings(settings: Settings) -> provider.Settings {
+fn handler_status_to_public(status: list_people.Status) -> Status {
+  case status {
+    list_people.Active -> Active
+    list_people.MustSignIn -> MustSignIn
+    list_people.Disabled -> Disabled
+  }
+}
+
+fn settings_to_provider(settings: Settings) -> provider.Settings {
   let Settings(issuer:, client_id:, client_secret:, redirect_uri:, scopes:) =
     settings
   provider.Settings(issuer:, client_id:, client_secret:, redirect_uri:, scopes:)

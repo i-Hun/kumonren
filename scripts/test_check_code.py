@@ -252,6 +252,14 @@ class CheckerTest(unittest.TestCase):
                 self.assertTrue(any(line.startswith(name) and expected in line for line in found), found)
                 (self.root / name).unlink()
 
+    def test_only_a_listed_file_may_be_longer(self):
+        long = "// line\n" * 500
+        self.write("packages/sessions/src/sessions.gleam", long)
+        self.write("packages/sessions/gleam.toml", 'name = "sessions"\n[dependencies]\n')
+        self.assertFalse(any("longer than" in line for line in Checker(self.root).run()))
+        self.write("packages/a/src/a/x.gleam", long)
+        self.assertIn("longer than 400", " ".join(Checker(self.root).run()))
+
     def test_allowed_sql_is_green(self):
         for sql in GOOD_SQL:
             with self.subTest(sql):
