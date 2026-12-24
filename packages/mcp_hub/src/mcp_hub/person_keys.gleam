@@ -15,13 +15,8 @@ pub type Operations {
   Operations(
     /// The servers of these scopes that want a key of this person. Problems of
     /// other servers go to the last argument.
-    list: fn(
-      ports.Catalog,
-      ports.Keys,
-      List(String),
-      String,
-      fn(String) -> Nil,
-    ) -> Result(List(list_connections.Connection), storage.Failure),
+    list: fn(ports.Catalog, ports.Keys, List(String), String, fn(String) -> Nil) ->
+      Result(List(list_connections.Connection), storage.Failure),
     /// Begins the sign-in of a person at the provider of one of the servers of
     /// these scopes: server, person, and the address where the provider sends the
     /// browser back. What the cookie of the browser keeps, and where it goes on.
@@ -49,14 +44,8 @@ pub type Operations {
   )
 }
 
-pub const operations = Operations(
-  list:,
-  begin:,
-  finish:,
-  disconnect:,
-  forget:,
-  forget_all:,
-)
+pub const operations =
+  Operations(list:, begin:, finish:, disconnect:, forget:, forget_all:)
 
 fn list(
   store: ports.Catalog,
