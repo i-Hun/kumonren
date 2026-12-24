@@ -9,11 +9,13 @@ import gleam/crypto
 import gleam/erlang/process
 import gleam/int
 import gleam/list
+import gleam/option.{None}
 import gleam/result
 import gleam/string
 import protobuf.{type Fields} as wire
 import sandbox/domain.{
-  type Command, type Denial, type Host, type Name, type Output, type State,
+  type Allowed, type Command, type Denial, type Host, type Name, type Output,
+  type State,
 }
 import sandbox/openshell/journal
 import sandbox/openshell/policy
@@ -60,7 +62,7 @@ pub fn driver(channel: Channel, settings: Settings) -> Driver {
     state: state(channel, _),
     awake: fn() { names(channel, is_awake, <<>>, []) },
     need: fn(_) { Nil },
-    create: create(channel, settings, _),
+    create: fn(name, allowed) { create(channel, settings, name, allowed) },
     start: change("StartSandbox", _, []),
     stop: change("StopSandbox", _, []),
     remove: fn(name) {
@@ -72,7 +74,9 @@ pub fn driver(channel: Channel, settings: Settings) -> Driver {
       removal(send(channel, "DeleteSandbox", message))
     },
     run: fn(name, command) { run(channel, name, command) },
-    refresh: refresh(channel, settings, _),
+    refresh: fn(name, allowed) { refresh(channel, settings, name, allowed) },
+    // OpenShell asks nobody: its own proxy stands in the sandbox.
+    at: fn(_) { Ok(None) },
     // A stopped one too: its last denials may be new.
     recorded: fn() { names(channel, fn(_) { True }, <<>>, []) },
     denials: fn(name, since) { denials(channel, name, since) },
@@ -210,6 +214,7 @@ fn create(
   channel: Channel,
   settings: Settings,
   name: Name,
+  allowed: Allowed,
 ) -> Result(Nil, DriverError) {
   let limits =
     structure([
@@ -222,7 +227,7 @@ fn create(
   ]
   let specification = [
     wire.bytes(6, wire.message(template)),
-    wire.bytes(7, policy.policy(settings.hosts)),
+    wire.bytes(7, policy.policy(domain.narrow(settings.hosts, allowed))),
     wire.texts(12, ["sleep", "infinity"]),
   ]
   let short = called(name)
@@ -249,11 +254,12 @@ fn refresh(
   channel: Channel,
   settings: Settings,
   name: Name,
+  allowed: Allowed,
 ) -> Result(Bool, DriverError) {
   let message = [
     about(10),
     wire.text(1, called(name)),
-    wire.bytes(2, policy.policy(settings.hosts)),
+    wire.bytes(2, policy.policy(domain.narrow(settings.hosts, allowed))),
   ]
   case send(channel, "UpdateConfig", message) {
     // Another caller changed it at the same time.

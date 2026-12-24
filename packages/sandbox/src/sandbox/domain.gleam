@@ -3,6 +3,7 @@
 import gleam/bool
 import gleam/int
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 
@@ -127,6 +128,29 @@ fn host(name: String) -> Result(Host, Nil) {
 
 pub fn host_name(host: Host) -> String {
   host.name
+}
+
+/// The hosts that one operation asks for. `None` is all that the operator
+/// allows.
+pub type Allowed =
+  Option(List(String))
+
+/// What two lists both allow, so it is never more than either of them.
+pub fn both(one: Allowed, other: Allowed) -> Allowed {
+  case one, other {
+    None, any | any, None -> any
+    Some(names), Some(others) ->
+      Some(list.filter(names, list.contains(others, _)))
+  }
+}
+
+/// Those of the operator that the operation asks for, and never another one.
+pub fn narrow(ceiling: List(Host), allowed: Allowed) -> List(Host) {
+  case allowed {
+    None -> ceiling
+    Some(names) ->
+      list.filter(ceiling, fn(host) { list.contains(names, host.name) })
+  }
 }
 
 /// A connection that the proxy of a sandbox refused.

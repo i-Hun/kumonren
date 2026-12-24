@@ -26,19 +26,21 @@ pub fn world(state: State) -> World {
       Ok(Nil)
     }
   }
+  let create = change("create", domain.Changing)
   let driver =
     Driver(
       state: fn(_) { Ok(look()) },
       awake: fn() { Ok([]) },
       need: fn(_) { Nil },
-      create: change("create", domain.Changing),
+      create: fn(name, _) { create(name) },
       start: change("start", domain.Changing),
       stop: change("stop", domain.Stopped),
       remove: change("remove", domain.Absent),
       run: fn(_, command) {
         Ok(domain.Output(domain.text(command), 0, False, False))
       },
-      refresh: fn(_) { Ok(True) },
+      refresh: fn(_, _) { Ok(True) },
+      at: fn(_) { Ok(None) },
       recorded: fn() { Ok([]) },
       denials: fn(_, _) { Ok([]) },
       wait: fn() {
@@ -74,12 +76,13 @@ pub fn failing(error: DriverError) -> Driver {
     state: fn(_) { Error(error) },
     awake: fn() { Error(error) },
     need: fn(_) { Nil },
-    create: fn(_) { Error(error) },
+    create: fn(_, _) { Error(error) },
     start: fn(_) { Error(error) },
     stop: fn(_) { Error(error) },
     remove: fn(_) { Error(error) },
     run: fn(_, _) { Error(error) },
-    refresh: fn(_) { Error(error) },
+    refresh: fn(_, _) { Error(error) },
+    at: fn(_) { Error(error) },
     recorded: fn() { Error(error) },
     denials: fn(_, _) { Error(error) },
     wait: fn() { Nil },

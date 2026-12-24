@@ -1,4 +1,5 @@
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/string
 import sandbox/domain
 
@@ -39,4 +40,16 @@ pub fn one_wrong_name_refuses_the_whole_list_test() -> Nil {
   ]
   use name <- list.each(wrong)
   assert names("pypi.org," <> name) == Error(Nil)
+}
+
+pub fn a_list_of_an_operation_never_adds_a_host_test() -> Nil {
+  let assert Ok(ceiling) = domain.hosts("pypi.org,mirror.example.com")
+  let named = fn(allowed) {
+    domain.narrow(ceiling, allowed) |> list.map(domain.host_name)
+  }
+  assert named(None) == ["pypi.org", "mirror.example.com"]
+  assert named(Some(["mirror.example.com", "evil.example.com"]))
+    == ["mirror.example.com"]
+  assert named(Some(["evil.example.com"])) == []
+  assert named(Some([])) == []
 }

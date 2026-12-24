@@ -6,6 +6,7 @@ import gleam/dynamic/decode
 import gleam/http.{Delete, Get, Post, Put}
 import gleam/http/request
 import gleam/json.{type Json}
+import gleam/option.{type Option}
 import gleam/result
 import identity
 import launcher/operation.{type Access, type Action}
@@ -14,11 +15,13 @@ import wisp.{type Request, type Response}
 
 pub type Context {
   Context(
-    start: fn(String) -> Result(Nil, Refusal),
+    /// With the hosts that the operation may reach, `None` for all.
+    start: fn(String, Option(List(String))) -> Result(Nil, Refusal),
     stop: fn(String) -> Result(Nil, Refusal),
     remove: fn(String) -> Result(Nil, Refusal),
     state: fn(String) -> Result(State, Refusal),
-    run: fn(String, String, Int) -> Result(Output, Refusal),
+    run: fn(String, String, Int, Option(List(String))) ->
+      Result(Output, Refusal),
     token: String,
     hub_url: String,
   )
@@ -37,7 +40,7 @@ pub fn handle(request: Request, context: Context) -> Response {
       let done = fn(_) { wisp.no_content() }
       case request.method, rest {
         Get, [] -> {
-          use state <- execute(context, access, operation.State, fn() {
+          use state <- execute(context, access, operation.State, fn(_) {
             context.state(name)
           })
           answer(200, [#("state", json.string(state_name(state)))])
@@ -47,7 +50,7 @@ pub fn handle(request: Request, context: Context) -> Response {
             context,
             access,
             operation.Start,
-            fn() { context.start(name) },
+            fn(allowed) { context.start(name, allowed) },
             done,
           )
         Delete, [] ->
@@ -60,7 +63,7 @@ pub fn handle(request: Request, context: Context) -> Response {
             context,
             access,
             operation.Stop,
-            fn() { context.stop(name) },
+            fn(_) { context.stop(name) },
             done,
           )
         Post, ["commands"] -> run(request, context, name, access)
@@ -115,7 +118,7 @@ fn execute(
   context: Context,
   access: Access,
   action: Action,
-  driver: fn() -> Result(a, Refusal),
+  driver: fn(Option(List(String))) -> Result(a, Refusal),
   success: fn(a) -> Response,
 ) -> Response {
   case operation.run(access, action, context.state, driver) {
@@ -151,7 +154,7 @@ fn run(
   case decode.run(body, decoder) {
     Error(_) -> problem("invalid_body", 422)
     Ok(#(command, seconds)) -> {
-      let driver = fn() { context.run(name, command, seconds) }
+      let driver = fn(allowed) { context.run(name, command, seconds, allowed) }
       use output <- execute(context, access, operation.Command, driver)
       answer(200, [
         #("exit_code", json.int(output.exit_code)),

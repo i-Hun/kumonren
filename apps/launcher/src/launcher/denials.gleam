@@ -1,6 +1,7 @@
 //// Copies the connections that sandboxes were refused into the log of the
-//// launcher. OpenShell keeps them in memory only, for as long as it runs. After a
-//// restart of the launcher the log repeats what OpenShell still knows.
+//// launcher and tells the hub. OpenShell keeps them in memory only, for as long
+//// as it runs. After a restart of the launcher both repeat what OpenShell still
+//// knows, as they do after a report that the hub did not take.
 
 import gleam/erlang/process.{type Subject}
 import gleam/list
@@ -17,13 +18,23 @@ const every_ms = 5000
 pub type Read =
   fn(Seen) -> Result(#(List(Denial), Seen), Refusal)
 
-pub fn supervised(read: Read) -> supervision.ChildSpecification(Nil) {
-  supervision.worker(fn() { start(read, wisp.log_warning, period_ms: every_ms) })
+/// Sandbox and host.
+pub type Report =
+  fn(String, String) -> Result(Nil, Nil)
+
+pub fn supervised(
+  read: Read,
+  report: Report,
+) -> supervision.ChildSpecification(Nil) {
+  supervision.worker(fn() {
+    start(read, wisp.log_warning, report, period_ms: every_ms)
+  })
 }
 
 pub fn start(
   read: Read,
   write: fn(String) -> Nil,
+  report: Report,
   period_ms period_ms: Int,
 ) -> actor.StartResult(Nil) {
   actor.new_with_initialiser(1000, fn(tick: Subject(Nil)) {
@@ -32,7 +43,7 @@ pub fn start(
   })
   |> actor.on_message(fn(state, _) {
     let #(tick, seen) = state
-    let seen = pass(read, write, seen)
+    let seen = pass(read, write, report, seen)
     process.send_after(tick, period_ms, Nil)
     actor.continue(#(tick, seen))
   })
@@ -40,11 +51,23 @@ pub fn start(
 }
 
 /// After a failure the next look asks for the same again.
-fn pass(read: Read, write: fn(String) -> Nil, seen: Seen) -> Seen {
+fn pass(
+  read: Read,
+  write: fn(String) -> Nil,
+  report: Report,
+  seen: Seen,
+) -> Seen {
   case read(seen) {
-    Ok(#(denials, seen)) -> {
-      list.each(denials, fn(denial) { write(line(denial)) })
-      seen
+    Ok(#(denials, next)) -> {
+      let told =
+        list.try_each(denials, fn(denial) {
+          write(line(denial))
+          report(denial.sandbox, host(denial.text))
+        })
+      case told {
+        Ok(Nil) -> next
+        Error(Nil) -> seen
+      }
     }
     Error(refusal) -> {
       write("denials of sandboxes not read: " <> string.inspect(refusal))
@@ -58,4 +81,21 @@ fn line(denial: Denial) -> String {
     timestamp.from_unix_seconds_and_nanoseconds(0, denial.at)
     |> timestamp.to_rfc3339(calendar.utc_offset)
   "sandbox " <> denial.sandbox <> " denied at " <> at <> ": " <> denial.text
+}
+
+/// The host of a line such as `... -> example.com:443 [policy:- ...]`.
+pub fn host(text: String) -> String {
+  case string.split_once(text, "-> ") {
+    Ok(#(_, after)) -> {
+      let word = case string.split_once(after, " ") {
+        Ok(#(word, _)) -> word
+        Error(Nil) -> after
+      }
+      case string.split_once(word, ":") {
+        Ok(#(host, _)) -> host
+        Error(Nil) -> word
+      }
+    }
+    Error(Nil) -> "unknown"
+  }
 }

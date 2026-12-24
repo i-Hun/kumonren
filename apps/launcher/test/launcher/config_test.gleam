@@ -77,7 +77,8 @@ fn read_kubernetes(
     #("OPENSHELL_CERTIFICATES", ""),
     #("KUBERNETES_SERVICE_HOST", "10.96.0.1"),
     #("SANDBOX_NAMESPACE", "agents"),
-    #("SANDBOX_PROXY_HOST", "egress"),
+    #("SANDBOX_PROXY_HOST", "launcher"),
+    #("SANDBOX_UPSTREAM_HOST", "egress"),
     ..changes
   ])
 }
@@ -98,8 +99,11 @@ pub fn kubernetes_defaults_test() -> Nil {
       disk_gb: 2,
       placement: sandbox.default_placement(),
       storage_class: None,
-      proxy_host: "egress",
+      proxy_host: "launcher",
       proxy_port: 4750,
+      upstream_host: "egress",
+      upstream_port: 4750,
+      hosts: [],
     )
 }
 
@@ -121,8 +125,11 @@ pub fn kubernetes_settings_test() -> Nil {
       disk_gb: 5,
       placement: sandbox.default_placement(),
       storage_class: Some("fast"),
-      proxy_host: "egress",
+      proxy_host: "launcher",
       proxy_port: 4751,
+      upstream_host: "egress",
+      upstream_port: 4750,
+      hosts: [],
     )
 }
 

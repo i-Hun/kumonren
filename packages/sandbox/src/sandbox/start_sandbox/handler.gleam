@@ -1,9 +1,9 @@
 //// Slice: make the sandbox of one agent run, whatever state it is in, with the
-//// hosts that the operator allows now. A lost sandbox comes back here, without a
+//// hosts that are allowed now. A lost sandbox comes back here, without a
 //// person.
 
 import gleam/result
-import sandbox/domain.{type Name}
+import sandbox/domain.{type Allowed, type Name}
 import sandbox/ports.{type Driver, type DriverError}
 
 pub type Refusal {
@@ -17,20 +17,26 @@ pub type Refusal {
 pub fn handle(
   driver: Driver,
   name: String,
+  allowed: Allowed,
   looks looks: Int,
 ) -> Result(Nil, Refusal) {
   use name <- result.try(domain.name(name) |> result.replace_error(InvalidName))
   driver.need(name)
-  advance(driver, name, looks)
+  advance(driver, name, allowed, looks)
 }
 
-fn advance(driver: Driver, name: Name, looks: Int) -> Result(Nil, Refusal) {
+fn advance(
+  driver: Driver,
+  name: Name,
+  allowed: Allowed,
+  looks: Int,
+) -> Result(Nil, Refusal) {
   use state <- result.try(driver.state(name) |> result.map_error(Driver))
   let done = fn(change) { result.replace(change, False) }
   let ready = case state {
-    domain.Running -> driver.refresh(name)
+    domain.Running -> driver.refresh(name, allowed)
     domain.Changing -> Ok(False)
-    domain.Absent -> driver.create(name) |> done
+    domain.Absent -> driver.create(name, allowed) |> done
     domain.Stopped -> driver.start(name) |> done
     domain.Broken -> driver.stop(name) |> done
   }
@@ -45,7 +51,7 @@ fn advance(driver: Driver, name: Name, looks: Int) -> Result(Nil, Refusal) {
     False if looks <= 1 -> Error(NotReady)
     False -> {
       driver.wait()
-      advance(driver, name, looks - 1)
+      advance(driver, name, allowed, looks - 1)
     }
   }
 }

@@ -38,7 +38,7 @@ pub fn driver(api: Api, settings: Settings, proxy: Proxy) -> Driver {
     awake: fn() { awake(api) },
     need: fn(_) { Nil },
     // The claim first, so a pod without one has lost its disk.
-    create: fn(name) {
+    create: fn(name, _) {
       use _ <- result.try(create(api, claims, manifest.claim(settings, name)))
       start(name)
     },
@@ -50,8 +50,10 @@ pub fn driver(api: Api, settings: Settings, proxy: Proxy) -> Driver {
       delete(api, claims, name)
     },
     run: fn(name, command) { run(api, proxy, name, command) },
-    // The proxy has the hosts and writes down what it refuses.
-    refresh: fn(_) { Ok(True) },
+    // The proxy in front of the sandboxes has the list of each and asks who
+    // calls, so there is nothing to change here.
+    refresh: fn(_, _) { Ok(True) },
+    at: at(api, _),
     recorded: fn() { Ok([]) },
     denials: fn(_, _) { Ok([]) },
     wait: fn() { process.sleep(250) },
@@ -64,6 +66,25 @@ fn state(api: Api, name: Name) -> Result(State, DriverError) {
   use pod <- result.try(find(api, pods, name, status.read_pod))
   use claim <- result.map(find(api, claims, name, status.read_claim))
   status.state(pod, claim)
+}
+
+/// The sandbox whose pod has this address.
+fn at(api: Api, address: String) -> Result(Option(Name), DriverError) {
+  let answer =
+    api.get(
+      api,
+      pods
+        <> "?labelSelector="
+        <> manifest.label
+        <> "&fieldSelector=status.podIP%3D"
+        <> address,
+    )
+  use answer <- result.try(expect(answer, [200]))
+  case status.read_awake(answer.body) {
+    Ok([name]) -> Ok(Some(name))
+    Ok(_) -> Ok(None)
+    Error(Nil) -> Error(ports.Refused("Kubernetes: unreadable list of pods"))
+  }
 }
 
 /// Of the pods, because a claim without one takes no memory and no attachment.

@@ -1,9 +1,10 @@
 //// What this module needs from the outside: a place that runs sandboxes.
-//// Every sandbox has the same approved image, limits and hosts it may reach, set
-//// by the operator, so no operation takes them.
+//// Every sandbox has the same approved image and limits, and the operator sets
+//// the hosts that any of them may reach. An operation can only narrow those.
 
+import gleam/option.{type Option}
 import sandbox/domain.{
-  type Command, type Denial, type Name, type Output, type State,
+  type Allowed, type Command, type Denial, type Name, type Output, type State,
 }
 
 pub type DriverError {
@@ -23,16 +24,18 @@ pub type Driver {
     /// Hears that somebody wants the sandbox to run. A driver has nothing to do.
     need: fn(Name) -> Nil,
     /// These four only begin a change; `state` tells when it is done.
-    create: fn(Name) -> Result(Nil, DriverError),
+    create: fn(Name, Allowed) -> Result(Nil, DriverError),
     start: fn(Name) -> Result(Nil, DriverError),
     /// Keeps the disk.
     stop: fn(Name) -> Result(Nil, DriverError),
     /// Removes the disk too. Fine if the sandbox is not there.
     remove: fn(Name) -> Result(Nil, DriverError),
     run: fn(Name, Command) -> Result(Output, DriverError),
-    /// Gives a running sandbox the hosts of today and tells whether they hold
-    /// already. An old sandbox may still have the list of its first start.
-    refresh: fn(Name) -> Result(Bool, DriverError),
+    /// Gives a running sandbox these hosts and tells whether they hold already.
+    /// An old sandbox may still have the list of an earlier operation.
+    refresh: fn(Name, Allowed) -> Result(Bool, DriverError),
+    /// The sandbox that has this address, for a proxy that asks who calls.
+    at: fn(String) -> Result(Option(Name), DriverError),
     /// The sandboxes whose refused connections `denials` tells. None if a proxy
     /// of its own writes them to its log.
     recorded: fn() -> Result(List(Name), DriverError),

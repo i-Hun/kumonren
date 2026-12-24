@@ -1,5 +1,6 @@
 import gleam/erlang/process
 import gleam/list
+import gleam/option.{None}
 import sandbox/domain.{type State}
 import sandbox/ports
 import sandbox/start_sandbox/handler
@@ -7,7 +8,7 @@ import sandbox/support
 
 fn start_from(state: State) -> List(String) {
   let world = support.world(state)
-  assert handler.handle(world.driver, "a-1", looks: 9) == Ok(Nil)
+  assert handler.handle(world.driver, "a-1", None, looks: 9) == Ok(Nil)
   support.calls(world)
 }
 
@@ -25,20 +26,21 @@ pub fn lost_sandbox_comes_back_without_a_person_test() -> Nil {
 pub fn slow_start_ends_with_a_typed_answer_test() -> Nil {
   let world = support.world(domain.Absent)
   let driver = ports.Driver(..world.driver, wait: fn() { Nil })
-  assert handler.handle(driver, "a-1", looks: 5) == Error(handler.NotReady)
+  assert handler.handle(driver, "a-1", None, looks: 5)
+    == Error(handler.NotReady)
   assert support.calls(world) == ["create"]
 }
 
 pub fn create_with_a_lost_answer_is_not_made_twice_test() -> Nil {
   let world = support.world(domain.Absent)
-  let create = fn(name) {
-    let _ = world.driver.create(name)
+  let create = fn(name, allowed) {
+    let _ = world.driver.create(name, allowed)
     Error(ports.Unavailable("lost"))
   }
   let driver = ports.Driver(..world.driver, create:)
-  assert handler.handle(driver, "a-1", looks: 9)
+  assert handler.handle(driver, "a-1", None, looks: 9)
     == Error(handler.Driver(ports.Unavailable("lost")))
-  assert handler.handle(driver, "a-1", looks: 9) == Ok(Nil)
+  assert handler.handle(driver, "a-1", None, looks: 9) == Ok(Nil)
   assert support.calls(world) == ["create", "wait"]
 }
 
@@ -50,7 +52,7 @@ pub fn change_by_another_caller_is_not_a_failure_test() -> Nil {
     Error(ports.NotRunning)
   }
   let driver = ports.Driver(..world.driver, start:)
-  assert handler.handle(driver, "a-1", looks: 9) == Ok(Nil)
+  assert handler.handle(driver, "a-1", None, looks: 9) == Ok(Nil)
   assert support.calls(world) == ["start", "wait"]
 }
 
@@ -58,28 +60,28 @@ pub fn start_waits_until_the_hosts_of_today_hold_test() -> Nil {
   let world = support.world(domain.Running)
   let answers = process.new_subject()
   list.each([Ok(False), Ok(False), Ok(True)], process.send(answers, _))
-  let refresh = fn(_) {
+  let refresh = fn(_, _) {
     let assert Ok(answer) = process.receive(answers, 0)
     answer
   }
   let driver = ports.Driver(..world.driver, refresh:)
-  assert handler.handle(driver, "a-1", looks: 9) == Ok(Nil)
+  assert handler.handle(driver, "a-1", None, looks: 9) == Ok(Nil)
   assert support.calls(world) == ["wait", "wait"]
 }
 
 pub fn a_sandbox_with_old_hosts_is_not_ready_test() -> Nil {
   let world = support.world(domain.Running)
-  let old = ports.Driver(..world.driver, refresh: fn(_) { Ok(False) })
-  assert handler.handle(old, "a-1", looks: 5) == Error(handler.NotReady)
+  let old = ports.Driver(..world.driver, refresh: fn(_, _) { Ok(False) })
+  assert handler.handle(old, "a-1", None, looks: 5) == Error(handler.NotReady)
   let lost = Error(ports.Unavailable("lost"))
-  let silent = ports.Driver(..world.driver, refresh: fn(_) { lost })
-  assert handler.handle(silent, "a-1", looks: 5)
+  let silent = ports.Driver(..world.driver, refresh: fn(_, _) { lost })
+  assert handler.handle(silent, "a-1", None, looks: 5)
     == Error(handler.Driver(ports.Unavailable("lost")))
 }
 
 pub fn name_cannot_reach_another_container_test() -> Nil {
   let refused = fn(name) {
-    handler.handle(support.world(domain.Absent).driver, name, looks: 9)
+    handler.handle(support.world(domain.Absent).driver, name, None, looks: 9)
     == Error(handler.InvalidName)
   }
   assert refused("")
@@ -95,6 +97,7 @@ pub fn driver_error_stays_typed_test() -> Nil {
   assert handler.handle(
       support.failing(ports.Unavailable("lost")),
       "a",
+      None,
       looks: 9,
     )
     == Error(handler.Driver(ports.Unavailable("lost")))
