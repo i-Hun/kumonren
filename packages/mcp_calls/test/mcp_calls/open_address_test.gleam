@@ -123,6 +123,13 @@ pub fn a_found_page_is_opened_test() -> Nil {
   let found =
     "{\"data\":{\"results\":[{\"title\":\"A\",\"url\":\"https://ru.example/wiki/Кот?a=1&b=2\"}]}}"
   let may = may_open(_, [], [ports.Answer(address: None, text: found)])
+  // A call from a file keeps the text of its tool inside of JSON once more.
+  let wrapped = json.to_string(json.object([#("answer", json.string(found))]))
+  assert may_open(
+    "https://ru.example/wiki/Кот?a=1&b=2",
+    [],
+    [ports.Answer(address: None, text: wrapped)],
+  )
   assert may("https://ru.example/wiki/Кот?a=1&b=2")
   assert may("https://ru.example/wiki/%D0%9A%D0%BE%D1%82?a=1&b=2")
   assert !may("https://ru.example/wiki/Пёс")
