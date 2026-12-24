@@ -8,6 +8,7 @@ import hub/agent_support
 import hub/context.{type Context}
 import hub/support.{type Turn}
 import hub/written_agent.{Answering, NotThere, Unknown}
+import sessions
 import skill_hub
 
 /// A conversation with an agent, `scope/name`, and its next turn, which a hub
@@ -25,12 +26,12 @@ fn claimed_elsewhere(context: Context, agent: String) -> #(String, Turn) {
 pub fn a_hub_that_compares_reports_answers_as_itself_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
-  let agent = "company/" <> support.fresh("a")
-  let assert "company/" <> name = agent
+  let name = support.fresh("a")
+  let agent = "company/" <> name
   agent_support.publish(db, "company", name, 1, "", "Help.")
   let #(session, turn) = claimed_elsewhere(context, agent)
-  let at_claim = written_agent.at_claim(context, session, turn.id, _)
-  let assert Ok(Some(Answering(version:, ..))) = at_claim(1)
+  let assert Ok(Some(Answering(version:, ..))) =
+    written_agent.at_claim(context, session, turn.id, 1)
   assert version == agent <> ":1"
 }
 
@@ -48,14 +49,17 @@ pub fn a_claim_that_is_over_writes_no_version_test() -> Nil {
   assert audit.events(db, turn.id) == Ok(before)
 }
 
-/// A later hub may refuse a text that an earlier one published. Its turn ends,
-/// because another try would find the same.
+/// A later hub may refuse a text that an earlier one published: another try
+/// would find the same, so this is no reason to wait. A draft with an event in
+/// the journal stands in for such a version.
 pub fn a_text_that_the_check_refuses_answers_nothing_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
   let name = support.fresh("a")
   agent_support.publish(db, "company", name, 1, "", "Help.")
   let #(session, turn) = claimed_elsewhere(context, "company/" <> name)
+  let text =
+    "---\nname: " <> name <> "\ndescription: Helps.\ntools: [gone]\n---\nHelp."
   let assert Ok(_) =
     skill_hub.save_draft(
       skill_hub.postgres(db),
@@ -63,7 +67,7 @@ pub fn a_text_that_the_check_refuses_answers_nothing_test() -> Nil {
       scope: "company",
       name:,
       version: 2,
-      files: [skill_hub.File("AGENT.md", "---\ntools: [gone]\n---\nHelp.")],
+      files: [skill_hub.File("AGENT.md", text)],
       seen: None,
       person: "other",
     )
@@ -74,4 +78,12 @@ pub fn a_text_that_the_check_refuses_answers_nothing_test() -> Nil {
       audit.Event(turn_id: turn.id, kind: written_agent.kind, facts:),
     )
   assert written_agent.at_claim(context, session, turn.id, 1) == Error(NotThere)
+  // A later claim of it would end it and give no turn.
+  let assert Ok(_) =
+    sessions.fail_turn(
+      context.turns,
+      turn_id: turn.id,
+      claim_number: 1,
+      code: "over",
+    )
 }
