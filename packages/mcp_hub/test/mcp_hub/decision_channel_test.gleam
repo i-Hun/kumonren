@@ -143,7 +143,7 @@ fn without_a_certificate() -> String {
 }
 
 pub fn without_its_files_the_channel_does_not_start_test() -> Nil {
-  let child = channel("/nowhere", fn(_) { Ok([]) })
+  let child = channel("/nowhere", fn(_) { Ok(#("ada", [])) })
   process.trap_exits(True)
   let assert Error(_) =
     supervisor.new(supervisor.OneForOne)

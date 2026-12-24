@@ -79,7 +79,7 @@ fn finish(
         process.send(asked, #(url, fields))
         given
       },
-      keep: fn(sealed, seconds, entry, person) {
+      keep: fn(sealed: vault.Sealed, seconds, entry, person) {
         assert sealed.owner == vault.Person(person)
         assert sealed.url == "https://crm.example/mcp"
         let assert Ok(text) = vault.open(catalog_support.vault(), sealed)

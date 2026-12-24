@@ -124,7 +124,8 @@ pub fn finish(request: Request, context: Context, server: String) -> Response {
 fn plain(word: String) -> String {
   let letters = "abcdefghijklmnopqrstuvwxyz_"
   let is_word =
-    string.length(word) <= 40
+    word != ""
+    && string.length(word) <= 40
     && list.all(string.to_graphemes(word), string.contains(letters, _))
   case is_word {
     True -> ": " <> word
