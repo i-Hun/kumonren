@@ -2,23 +2,17 @@
 
 import gleam/http
 import gleam/http/response
-import gleam/option.{None, Some}
-import hub/access
-import hub/approval_api
 import hub/context.{type Context}
 import hub/engine_api
 import hub/history_api
+import hub/public_api
 import hub/reply
 import hub/sandbox_operations
 import hub/send
-import hub/session_api
-import hub/sign_in
 import hub/tasks_api
 import hub/turn_end
 import hub/ui
 import identity
-import people.{type Person}
-import sessions
 import wisp.{type Request, type Response}
 
 /// Bytes of a request of the user.
@@ -35,6 +29,8 @@ pub fn handle(request: Request, context: Context) -> Response {
   use <- wisp.rescue_crashes
   let request = wisp.set_max_body_size(request, body_limit)
   case wisp.path_segments(request) {
+    // First, so that no other clause can serve a public route.
+    ["api", "v1", ..path] -> public_api.handle(request, context, path)
     []
     | ["login"]
     | ["login", "company"]
@@ -56,15 +52,6 @@ pub fn handle(request: Request, context: Context) -> Response {
       wisp.json_response(identity.public_keys(context.turn_key), 200)
       |> response.set_header("cache-control", "max-age=60")
     }
-    ["api", "v1", "board"] -> {
-      use person <- sign_in.require_token(request, context)
-      use <- wisp.require_method(request, http.Get)
-      tasks_api.board(context, person.id)
-    }
-    ["api", "v1", "sessions", name, ..rest] ->
-      conversation(request, context, Personal, name, rest)
-    ["api", "v1", "teams", team, "sessions", name, ..rest] ->
-      conversation(request, context, Team(team), name, rest)
     ["internal", "v1", "sandbox-operations", path]
       if path == "admit" || path == "finish"
     -> sandbox_operations.handle(request, context, path)
@@ -102,97 +89,5 @@ pub fn handle(request: Request, context: Context) -> Response {
       }
     }
     _ -> wisp.not_found()
-  }
-}
-
-/// Whose agent a conversation is with.
-type Agent {
-  Personal
-  Team(name: String)
-}
-
-/// The routes of one conversation, the same for both agents.
-fn conversation(
-  request: Request,
-  context: Context,
-  agent: Agent,
-  name: String,
-  rest: List(String),
-) -> Response {
-  case rest {
-    ["messages"] -> {
-      use person <- sign_in.require_token(request, context)
-      use <- wisp.require_method(request, http.Post)
-      message(request, context, agent, person, name)
-    }
-    [] -> {
-      use person <- sign_in.require_token(request, context)
-      use <- wisp.require_method(request, http.Get)
-      use session_id <- found(context, agent, person, name)
-      session_api.read_session(context, session_id, name)
-    }
-    ["turns", turn_id, "stop"] -> {
-      use person <- sign_in.require_token(request, context)
-      use <- wisp.require_method(request, http.Post)
-      use session_id <- found(context, agent, person, name)
-      session_api.stop_turn(context, session_id, turn_id)
-    }
-    ["turns", turn_id, "approvals", id] -> {
-      use person <- sign_in.require_token(request, context)
-      use <- wisp.require_method(request, http.Post)
-      use session_id <- found(context, agent, person, name)
-      approval_api.answer(
-        request,
-        context,
-        approval_api.Answer(person.id, session_id, turn_id, id),
-      )
-    }
-    _ -> wisp.not_found()
-  }
-}
-
-fn found(
-  context: Context,
-  agent: Agent,
-  person: Person,
-  name: String,
-  next: fn(String) -> Response,
-) -> Response {
-  case agent {
-    Personal -> access.require_conversation(context, person, name, next)
-    Team(team) ->
-      access.require_team_conversation(context, person, team, name, next)
-  }
-}
-
-/// A turn of a team gets a sandbox of its own, so without sandboxes its
-/// message is refused before anything is stored.
-fn message(
-  request: Request,
-  context: Context,
-  agent: Agent,
-  person: Person,
-  name: String,
-) -> Response {
-  let accept = fn(sandbox_name) {
-    session_api.accept_message(request, context, _, sandbox_name)
-  }
-  case agent {
-    Personal ->
-      access.open_conversation(context, person, name, accept(person.id))
-    Team(team) -> {
-      use <- access.require_member(context, person, team)
-      case access.sandbox(context) {
-        None -> reply.problem("no_sandbox", 409)
-        Some(_) ->
-          access.open_team_conversation(
-            context,
-            person,
-            team,
-            name,
-            accept(sessions.per_turn_sandbox),
-          )
-      }
-    }
   }
 }

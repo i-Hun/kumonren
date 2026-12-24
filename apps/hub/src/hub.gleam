@@ -16,13 +16,13 @@ import hub/config.{type Config}
 import hub/context
 import hub/mattermost/poller
 import hub/operator
+import hub/public_api
 import hub/replay
 import hub/replay/run
 import hub/reports
 import hub/router
 import hub/sandbox_reaper
 import hub/stop_closer
-import hub/turn_events
 import mist
 import people
 import pog
@@ -115,7 +115,7 @@ fn start(config: Config) -> Result(Nil, String) {
       let wisp =
         wisp_mist.handler(router.handle(_, context), cookie_key(config))
       let http =
-        turn_events.handler(wisp, context)
+        public_api.mist_handler(wisp, context)
         |> mist.new
         |> mist.bind(config.bind)
         |> mist.port(config.port)
