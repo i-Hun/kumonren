@@ -27,7 +27,12 @@ pub type Change {
   Change(at: Timestamp, by: String, member: String, role: Option(rights.Role))
 }
 
-pub fn index(visit: Visit, management: rights.Management) -> Response {
+/// `hosts` is the section about the hosts of sandboxes, for an administrator.
+pub fn index(
+  visit: Visit,
+  management: rights.Management,
+  hosts: Element(Nil),
+) -> Response {
   let teams = case management.teams {
     [] -> h.p([], [h.text("There is no team whose roles you may change.")])
     teams ->
@@ -49,7 +54,7 @@ pub fn index(visit: Visit, management: rights.Management) -> Response {
       ])
     False -> element.none()
   }
-  pages.page("Teams", [teams, create, home()], 200)
+  pages.page("Teams", [teams, create, hosts, home()], 200)
 }
 
 pub fn team(
@@ -58,6 +63,7 @@ pub fn team(
   members: List(Member),
   candidates: List(Candidate),
   history: List(Change),
+  hosts: Element(Nil),
 ) -> Response {
   let path = "/teams/" <> name
   let listed = case members {
@@ -71,6 +77,7 @@ pub fn team(
       listed,
       h.h2([], [h.text("Add a person")]),
       add(visit, path, candidates),
+      hosts,
       h.h2([], [h.text("History")]),
       h.ol([], list.map(history, past)),
       h.a([a.href("/teams")], [h.text("All teams")]),

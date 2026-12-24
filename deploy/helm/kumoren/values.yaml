@@ -134,12 +134,14 @@ engine:
 # Use a dedicated namespace. Install the admin policy first and check admission
 # before use (deploy/dev.example.yaml). The Role grants access to other pods.
 # Sandboxes are closed by a NetworkPolicy, so the network plugin must enforce it.
-# It leaves them one way: the pod <release>-egress, a proxy for the hosts below.
+# It leaves them one way: the proxy of the launcher, which sends on through the
+# pod <release>-egress.
 launcher:
   enabled: false
-  # The only hosts that all sandboxes may reach, over HTTPS and only at public
-  # addresses, such as [pypi.org, files.pythonhosted.org]. No wildcards. What was
-  # refused is in the log of the proxy.
+  # The most that any sandbox may reach, over HTTPS and only at public addresses,
+  # such as [pypi.org, files.pythonhosted.org]. No wildcards. Administrators
+  # narrow it for teams on the pages of teams. What was refused is in the log of
+  # the launcher, or of egress for a private address, and in the action log.
   hosts: []
   resources:
     requests: {cpu: 50m, memory: 128Mi}

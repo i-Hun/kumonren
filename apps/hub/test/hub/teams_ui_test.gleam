@@ -19,7 +19,7 @@ import rights
 import wisp
 import wisp/simulate
 
-type Signed {
+pub type Signed {
   Signed(person: Person, cookie: String)
 }
 
@@ -37,7 +37,7 @@ fn provider(name: String) -> people.Provider {
   )
 }
 
-fn sign_in(db: pog.Connection, name: String) -> Signed {
+pub fn sign_in(db: pog.Connection, name: String) -> Signed {
   let attempt = people.new_attempt()
   let assert Ok(people.SignedIn(person:, cookie:)) =
     people.sign_in_company(
@@ -50,7 +50,7 @@ fn sign_in(db: pog.Connection, name: String) -> Signed {
   Signed(person:, cookie:)
 }
 
-fn with_hub(run: fn(Context, pog.Connection) -> Nil) -> Nil {
+pub fn with_hub(run: fn(Context, pog.Connection) -> Nil) -> Nil {
   use db <- support.with_database
   let company = Some(provider("nobody"))
   run(Context(..support.hub(db, None), company:), db)
@@ -64,11 +64,11 @@ fn send(ctx: Context, who: Signed, request: wisp.Request) -> #(Int, String) {
   #(response.status, simulate.read_body(response))
 }
 
-fn get(ctx: Context, who: Signed, path: String) -> #(Int, String) {
+pub fn get(ctx: Context, who: Signed, path: String) -> #(Int, String) {
   send(ctx, who, simulate.request(Get, path))
 }
 
-fn post(
+pub fn post(
   ctx: Context,
   who: Signed,
   path: String,
@@ -105,7 +105,7 @@ fn may(
 }
 
 /// A team with a lead and a member, made by an administrator.
-fn with_team(
+pub fn with_team(
   db: pog.Connection,
   run: fn(String, Signed, Signed) -> Nil,
 ) -> Nil {

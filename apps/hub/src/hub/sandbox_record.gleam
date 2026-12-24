@@ -1,5 +1,6 @@
 //// What a sandbox operation leaves in the action log: its kind, a digest of
-//// its id and a fixed reason of a refusal. Never a command.
+//// its id and a fixed reason of a refusal. Of a refused connection the sandbox
+//// and the host. Never a command.
 
 import audit
 import gleam/bit_array
@@ -64,6 +65,31 @@ pub fn refused_finish(operation_id: String) -> audit.Action {
   )
 }
 
+/// A connection that the proxy of a sandbox refused.
+pub fn denied_host(sandbox: String, host: String) -> audit.Action {
+  audit.Action(
+    actor: audit.Engine,
+    on_behalf_of: None,
+    name: "sandbox.network",
+    target: "sandbox/" <> sandbox,
+    outcome: audit.Denied,
+    facts: dict.from_list([#("host", host_fact(host))]),
+  )
+}
+
+/// A host as a code of the action log, which takes 128 characters.
+pub fn host_fact(host: String) -> audit.Fact {
+  let characters = "abcdefghijklmnopqrstuvwxyz0123456789-."
+  let fits =
+    host != ""
+    && string.length(host) <= 128
+    && list.all(string.to_graphemes(host), string.contains(characters, _))
+  audit.Code(case fits {
+    True -> host
+    False -> "sha256:" <> digest(host)
+  })
+}
+
 /// The asked action is text of the caller unless it is one of these.
 fn kind(action: String) -> String {
   case action {
@@ -80,12 +106,8 @@ fn entry(
   codes: List(#(String, String)),
   operation_id: String,
 ) -> audit.Action {
-  let digest =
-    crypto.hash(crypto.Sha256, bit_array.from_string(operation_id))
-    |> bit_array.base16_encode
-    |> string.lowercase
   let facts =
-    [#("operation_id_digest", "sha256:" <> digest), ..codes]
+    [#("operation_id_digest", "sha256:" <> digest(operation_id)), ..codes]
     |> list.map(fn(code) { #(code.0, audit.Code(code.1)) })
     |> dict.from_list
   audit.Action(
@@ -96,4 +118,10 @@ fn entry(
     outcome:,
     facts:,
   )
+}
+
+fn digest(text: String) -> String {
+  crypto.hash(crypto.Sha256, bit_array.from_string(text))
+  |> bit_array.base16_encode
+  |> string.lowercase
 }

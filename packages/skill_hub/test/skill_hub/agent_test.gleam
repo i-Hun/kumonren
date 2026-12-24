@@ -2,6 +2,7 @@
 
 import gleam/int
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/string
 import skill_hub
 import skill_hub/agent
@@ -33,6 +34,7 @@ pub fn an_agent_names_its_tools_and_skills_test() -> Nil {
       domain.Agent(
         tools: ["sandbox", "monitoring/*", "jira/create_issue"],
         skills: ["team/ops/incident", "company/tone"],
+        hosts: None,
         instructions: "Look at the alert first.",
       ),
     ))
@@ -80,6 +82,25 @@ pub fn a_long_list_is_refused_test() -> Nil {
   }
   assert problems("tools: [" <> tools(50) <> "]") == []
   assert problems("tools: [" <> tools(51) <> "]") == [FieldInvalid("tools")]
+}
+
+pub fn an_agent_may_narrow_the_hosts_of_its_sandbox_test() -> Nil {
+  let hosts = fn(field) {
+    let assert Ok(#(_, found)) =
+      agent.read(
+        "---\nname: on-call\ndescription: a\n" <> field <> "---\nDo it.\n",
+      )
+    found.hosts
+  }
+  assert hosts("") == None
+  assert hosts("hosts: []\n") == Some([])
+  assert hosts("hosts: [pypi.org]\n") == Some(["pypi.org"])
+  list.each(
+    ["[\"*\"]", "[10.0.0.1]", "[\"a.org,b.org\"]", "[a.org:80]", "pypi.org"],
+    fn(value) {
+      assert problems("hosts: " <> value) == [FieldInvalid("hosts")]
+    },
+  )
 }
 
 pub fn a_field_that_means_nothing_is_refused_test() -> Nil {

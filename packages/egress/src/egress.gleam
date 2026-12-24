@@ -12,6 +12,12 @@ import storage
 /// The scope of everyone who has no list of their own.
 pub const company = "company"
 
+/// Reads names of hosts with commas between them, such as those of a form. No
+/// address and no wildcard.
+pub fn names(text: String) -> Result(List(String), Nil) {
+  sandbox.host_names(text)
+}
+
 /// The list of a scope, `None` when it has none.
 pub fn find(
   db: pog.Connection,

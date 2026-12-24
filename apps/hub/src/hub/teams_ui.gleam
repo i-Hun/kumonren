@@ -6,6 +6,7 @@
 //// every team and may create one, and the only person to add is themself.
 
 import audit
+import egress
 import gleam/bool
 import gleam/dict
 import gleam/http.{Get, Post}
@@ -17,14 +18,31 @@ import gleam/result
 import gleam/string
 import gleam/time/timestamp
 import hub/context.{type Context}
+import hub/hosts_ui
 import hub/record
 import hub/reply
 import hub/sign_in
 import hub/teams_pages.{Candidate, Change, Member}
+import lustre/element.{type Element}
 import people.{type Visit}
 import rights
 import storage
 import wisp.{type Request, type Response}
+
+/// Saves the list of hosts when the form is about it, else goes on.
+fn on_hosts(
+  ctx: Context,
+  visit: Visit,
+  fields: List(#(String, String)),
+  scope: String,
+  path: String,
+  next: fn() -> Response,
+) -> Response {
+  case hosts_ui.asked(fields) {
+    Ok(text) -> hosts_ui.save(ctx, visit, scope, text, path)
+    Error(Nil) -> next()
+  }
+}
 
 /// Why a change of a role was not made.
 type Unchanged {
@@ -50,13 +68,20 @@ pub fn handle(request: Request, ctx: Context, path: List(String)) -> Response {
 
 fn index(ctx: Context, visit: Visit) -> Response {
   case rights.management(rights.postgres(ctx.db), person: visit.person.id) {
-    Ok(management) -> teams_pages.index(visit, management)
+    Ok(management) -> {
+      let hosts = case management.creates_teams {
+        True -> hosts_ui.section(ctx, visit, egress.company)
+        False -> element.none()
+      }
+      teams_pages.index(visit, management, hosts)
+    }
     Error(refusal) -> refuse(refusal)
   }
 }
 
 fn create(request: Request, ctx: Context, visit: Visit) -> Response {
   use fields <- sign_in.form(request, ctx, visit.form_key)
+  use <- on_hosts(ctx, visit, fields, egress.company, "/teams")
   case list.key_find(fields, "team") {
     Error(Nil) -> wisp.bad_request("Missing team")
     Ok(name) ->
@@ -90,7 +115,10 @@ fn team(ctx: Context, visit: Visit, name: String) -> Response {
       // The page is given only when the entry is written.
       let entry = entry(visit, "team.read", "team/" <> name, audit.Allowed)
       case ctx.record(entry), people.everybody(ctx.people) {
-        Ok(Nil), Ok(everybody) -> show(visit, name, changes, everybody)
+        Ok(Nil), Ok(everybody) -> {
+          let hosts = hosts_ui.section(ctx, visit, "team/" <> name)
+          show(visit, name, changes, everybody, hosts)
+        }
         Ok(Nil), Error(refusal) -> refuse_people(refusal)
         Error(failure), _ -> {
           wisp.log_error("access not recorded: " <> string.inspect(failure))
@@ -134,6 +162,7 @@ fn show(
   name: String,
   changes: List(rights.RoleChange),
   everybody: List(people.Listed),
+  hosts: Element(Nil),
 ) -> Response {
   let names =
     everybody
@@ -186,7 +215,7 @@ fn show(
         role: change.role,
       )
     })
-  teams_pages.team(visit, name, members, candidates, history)
+  teams_pages.team(visit, name, members, candidates, history, hosts)
 }
 
 /// People choose their names, and two may choose the same one.
@@ -201,6 +230,7 @@ fn change(
   name: String,
 ) -> Response {
   use fields <- sign_in.form(request, ctx, visit.form_key)
+  use <- on_hosts(ctx, visit, fields, "team/" <> name, "/teams/" <> name)
   case target(fields), role(fields) {
     Ok(#(seen, member)), Ok(role) ->
       case apply(ctx, visit, name, member, role, seen) {

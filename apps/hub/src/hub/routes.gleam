@@ -36,7 +36,7 @@ pub fn find(path: List(String)) -> Result(Route, Nil) {
     ["healthz"] -> Ok(Health)
     [".well-known", "jwks.json"] -> Ok(PublicKeys)
     ["internal", "v1", "sandbox-operations", step]
-      if step == "admit" || step == "finish"
+      if step == "admit" || step == "finish" || step == "denied"
     -> Ok(SandboxOperation(step:))
     ["internal", "v1", "turns", "claim"] -> Ok(ClaimTurn)
     ["internal", "v1", "turns", id, action] -> Ok(Turn(id:, action:))

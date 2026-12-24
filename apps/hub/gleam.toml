@@ -8,6 +8,7 @@ agent_loop = { path = "../../packages/agent_loop" }
 approvals = { path = "../../packages/approvals" }
 argv = ">= 1.1.0 and < 2.0.0"
 audit = { path = "../../packages/audit" }
+egress = { path = "../../packages/egress" }
 envoy = ">= 1.2.0 and < 2.0.0"
 ffi = { path = "../../packages/ffi" }
 gleam_crypto = ">= 1.6.0 and < 2.0.0"

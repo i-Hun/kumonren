@@ -1,12 +1,16 @@
-//// Only the launcher can register or settle an operation. The engine's proof
-//// is needed at admission, not when the work eventually finishes.
+//// Only the launcher can register or settle an operation, and tell what a
+//// sandbox was refused. The engine's proof is needed at admission, not when the
+//// work eventually finishes.
 
 import audit
+import egress
 import gleam/bool
 import gleam/dict
 import gleam/dynamic/decode
 import gleam/http
-import gleam/option.{None, Some}
+import gleam/json
+import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import hub/access
 import hub/context.{type Context}
@@ -33,6 +37,7 @@ pub fn handle(request: Request, ctx: Context, path: String) -> Response {
           case path, dict.size(fields), dict.get(fields, "operation_id") {
             "admit", 5, Ok(id) -> admit(ctx, fields, id)
             "finish", 1, Ok(id) -> finish(ctx, id)
+            "denied", 2, _ -> denied(ctx, fields)
             _, _, _ -> reply.problem("invalid_body", 422)
           }
       }
@@ -67,7 +72,8 @@ fn admit(
         Some(_) if grant.agent == "personal" -> {
           use <- bool.lazy_guard(!written_agent.has_sandbox(grant), not_allowed)
           use <- require_person(ctx, grant.session_id, action, not_allowed)
-          store(ctx, grant, name, action, id)
+          use hosts <- require_hosts(ctx, grant, action)
+          store(ctx, grant, name, action, id, hosts)
         }
         _ -> not_allowed()
       }
@@ -83,6 +89,7 @@ fn store(
   name: String,
   action: String,
   id: String,
+  hosts: Option(List(String)),
 ) -> Response {
   case access.owner(ctx, grant.session_id) {
     Error(_) -> reply.problem("try_again", 503)
@@ -115,17 +122,70 @@ fn store(
           }
         }
       }
-      respond(sessions.sandbox_operations.admit(
-        ctx.db,
-        id,
-        name,
-        action,
-        grant.turn_id,
-        grant.session_id,
-        grant.claim_number,
-        note,
-      ))
+      let outcome =
+        sessions.sandbox_operations.admit(
+          ctx.db,
+          id,
+          name,
+          action,
+          grant.turn_id,
+          grant.session_id,
+          grant.claim_number,
+          note,
+        )
+      case outcome, hosts {
+        Ok(True), Some(hosts) ->
+          json.object([#("hosts", json.array(hosts, json.string))])
+          |> json.to_string
+          |> wisp.json_response(200)
+        _, _ -> respond(outcome)
+      }
     }
+  }
+}
+
+/// The hosts of an operation that runs something: those of the team or the
+/// company, narrowed by the agent. Read at every operation, so a change holds
+/// for the next one. Without them nothing runs.
+fn require_hosts(
+  ctx: Context,
+  grant: identity.Grant,
+  action: String,
+  next: fn(Option(List(String))) -> Response,
+) -> Response {
+  case action {
+    "command" | "start" -> {
+      let found = {
+        use team <- result.try(
+          access.team(ctx, grant.session_id) |> result.replace_error(Nil),
+        )
+        use agent <- result.try(written_agent.of(ctx, grant))
+        let named = option.then(agent, fn(agent) { agent.hosts })
+        egress.allowed(ctx.db, team:, agent: named)
+        |> result.map_error(fn(failure) {
+          wisp.log_error("hosts of a sandbox: " <> string.inspect(failure))
+        })
+      }
+      case found {
+        Ok(hosts) -> next(hosts)
+        Error(Nil) -> reply.problem("try_again", 503)
+      }
+    }
+    _ -> next(None)
+  }
+}
+
+/// A refusal of the proxy. The launcher sends it again until it is written.
+fn denied(ctx: Context, fields: dict.Dict(String, String)) -> Response {
+  case dict.get(fields, "sandbox"), dict.get(fields, "host") {
+    Ok(sandbox), Ok(host) ->
+      case ctx.record(sandbox_record.denied_host(sandbox, host)) {
+        Ok(Nil) -> wisp.response(204)
+        Error(storage.Unavailable) -> reply.problem("try_again", 503)
+        Error(storage.Constraint(_)) | Error(storage.Defect(_)) ->
+          reply.problem("invalid_body", 422)
+      }
+    _, _ -> reply.problem("invalid_body", 422)
   }
 }
 

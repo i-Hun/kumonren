@@ -90,8 +90,8 @@ pub type Found {
 }
 
 /// What an agent works with: `tools` of the hub by name and `server/tool` or
-/// `server/*` of MCP servers, `skills` as `scope/name`, and its `instructions`.
-/// It has nothing that it does not name.
+/// `server/*` of MCP servers, `skills` as `scope/name`, `hosts` that narrow those
+/// of its sandbox, and its `instructions`. It has nothing that it does not name.
 pub type Agent =
   domain.Agent
 

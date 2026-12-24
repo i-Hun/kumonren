@@ -79,7 +79,10 @@ spec:
             - {name: SANDBOX_DRIVER, value: kubernetes}
             - {name: SANDBOX_NAMESPACE, value: {{ .Release.Namespace | quote }}}
             - {name: SANDBOX_IMAGE, value: {{ .Values.images.sandbox | quote }}}
-            - {name: SANDBOX_PROXY_HOST, value: {{ .Release.Name }}-egress}
+            # Sandboxes come to the launcher, and it sends on to the egress proxy.
+            - {name: SANDBOX_PROXY_HOST, value: {{ .Release.Name }}-launcher}
+            - {name: SANDBOX_UPSTREAM_HOST, value: {{ .Release.Name }}-egress}
+            - {name: SANDBOX_HOSTS, value: {{ join "," .Values.launcher.hosts | quote }}}
             {{- with .Values.launcher.sandbox }}
             - name: SANDBOX_PLACEMENT
               value: {{ pick . "nodeSelector" "tolerations" "imagePullSecrets" "imagePullPolicy" | mustToJson | quote }}
@@ -93,6 +96,7 @@ spec:
             {{- end }}
           ports:
             - {name: http, containerPort: 4100}
+            - {name: proxy, containerPort: 4750}
           readinessProbe:
             httpGet: {path: /readyz, port: http}
             periodSeconds: 5
@@ -119,8 +123,10 @@ spec:
     {{- include "kumoren.launcher" . | nindent 4 }}
   ports:
     - {name: http, port: 4100, targetPort: http}
+    - {name: proxy, port: 4750, targetPort: proxy}
 ---
-# Nothing comes in. Nothing goes out but to the proxy, not even a name lookup.
+# Nothing comes in. Nothing goes out but to the proxy in the launcher, not even a
+# name lookup.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -137,7 +143,7 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              {{- include "kumoren.egress" . | nindent 14 }}
+              {{- include "kumoren.launcher" . | nindent 14 }}
       ports:
         - {protocol: TCP, port: 4750}
 {{- end }}
