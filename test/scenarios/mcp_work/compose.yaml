@@ -1,0 +1,14 @@
+# Laid over deploy/compose/compose.yaml by run.py: the provider is also an MCP
+# server with a repository, at http://code:8080/mcp.
+services:
+  hub:
+    environment:
+      # With reports the engine compares them and calls no other tools.
+      KUMOREN_REPORT_A: !reset null
+      KUMOREN_REPORT_B: !reset null
+
+  provider:
+    networks:
+      default:
+      mcp:
+        aliases: [code]
