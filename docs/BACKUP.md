@@ -20,7 +20,7 @@ The scripts are in [deploy/backup](../deploy/backup). A backup is a directory on
 - one-time sandboxes of teams, and what OpenShell or Kubernetes know about a sandbox. The launcher makes sandboxes anew, so no old credential of one survives;
 - a file that its owner may not read. The backup names it.
 
-These scripts use no WAL archive; that is your choice.
+A WAL archive is your choice; these scripts use none.
 
 ## Make one
 

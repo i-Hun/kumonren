@@ -270,13 +270,8 @@ fn guidance(turn: Turn, team: Bool) -> #(String, List(TurnTool)) {
     list.flatten([
       sandbox_tools,
       view_image,
-<<<<<<< HEAD
       files.offered(),
-      board,
-      [skills.tool()],
-=======
       own,
->>>>>>> origin/feat/web-chat
       results(turn.profile),
     ]),
   )

@@ -4,6 +4,7 @@
 
 import files.{type File, type Refusal}
 import gleam/bit_array
+import gleam/bool
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/json
@@ -16,6 +17,7 @@ import hub/file_api
 import hub/history_api
 import hub/reply
 import hub/turn_access
+import hub/written_agent
 import identity
 import wisp.{type Request, type Response}
 
@@ -33,6 +35,10 @@ type Wanted {
 
 pub fn call(request: Request, context: Context, turn_id: String) -> Response {
   use grant <- turn_access.require_turn(request, context, turn_id)
+  // The files go to a sandbox and come from one.
+  use <- bool.lazy_guard(!written_agent.has_sandbox(grant), fn() {
+    reply.problem("sandbox_not_allowed", 403)
+  })
   use _ <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
   case decode.run(body, decoder()) {
