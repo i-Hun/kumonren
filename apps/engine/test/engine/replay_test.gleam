@@ -8,6 +8,7 @@ import engine/hub_client.{type Call}
 import engine/launcher
 import engine/model_profile
 import engine/personal_script
+import engine/skills
 import engine/tools
 import engine/turn
 import gleam/dynamic/decode
@@ -35,7 +36,12 @@ pub fn opening_saves_only_the_model_profile_limits_and_tools_test() -> Nil {
   let read_result =
     list.filter(tools.results(), fn(tool) { tool.name == "read_result" })
   let personal =
-    list.flatten([agent_loop.sandbox_tools(), [board.tool()], read_result])
+    list.flatten([
+      agent_loop.sandbox_tools(),
+      [board.tool()],
+      [skills.tool()],
+      read_result,
+    ])
   use #(reports, profile, offered) <- list.each([
     #([], "personal", personal),
     #(["a", "b"], "compare_reports", tools.all(task)),
