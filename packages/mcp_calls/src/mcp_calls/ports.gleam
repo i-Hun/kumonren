@@ -45,8 +45,8 @@ pub type Start {
 }
 
 /// What a tool answered, and the address that it opened.
-pub type Answer {
-  Answer(address: Option(String), text: String)
+pub type Shown {
+  Shown(address: Option(String), text: String)
 }
 
 /// The records of calls that need no yes. The first texts are the turn and the
@@ -64,6 +64,6 @@ pub type Records {
     /// Keeps the answer to a call that has its record elsewhere.
     keep_answer: fn(Start, String) -> Result(Nil, StoreError),
     /// The last answers in a session of the tools of a server.
-    answers: fn(String, String) -> Result(List(Answer), StoreError),
+    answers: fn(String, String) -> Result(List(Shown), StoreError),
   )
 }

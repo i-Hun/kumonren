@@ -86,7 +86,7 @@ pub fn records(db: pog.Connection) -> Records {
       list.filter_map(found.rows, fn(row) {
         let sql.ListAnswersRow(address:, result: text) = row
         option.to_result(text, Nil)
-        |> result.map(ports.Answer(address:, text: _))
+        |> result.map(ports.Shown(address:, text: _))
       })
     },
   )

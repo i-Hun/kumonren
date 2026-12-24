@@ -10,7 +10,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import gleam/uri.{type Uri, Uri}
-import mcp_calls/ports.{type Answer, type Records, type StoreError}
+import mcp_calls/ports.{type Records, type Shown, type StoreError}
 
 pub type Command {
   Command(
@@ -82,7 +82,7 @@ fn names_in_capitals(text: String, page: String) -> Bool {
   && names(string.lowercase(text), string.lowercase(page))
 }
 
-fn shows(answer: Answer, page: String) -> Bool {
+fn shows(answer: Shown, page: String) -> Bool {
   // Markdown puts a backslash before the marks inside of an address, and JSON
   // writes the end of a line and a tab with one.
   let text =
