@@ -40,9 +40,9 @@ pub type OutputSchema =
   output_schema.Schema
 
 /// Reads the JSON schema of a result. `{"type": "string"}` lets every text of the
-/// tool through, its errors too. Any other lets through only the fields that it
-/// names, inside of objects and arrays too, and refuses a keyword that nobody
-/// would check, such as `pattern`.
+/// tool through, its errors too. Any other lets through only what it names of
+/// `structuredContent`, or of a text that is JSON, inside of objects and arrays
+/// too. A keyword that nobody would check, such as `pattern`, is refused.
 pub fn output_schema_decoder() -> Decoder(OutputSchema) {
   output_schema.decoder()
 }

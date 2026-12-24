@@ -100,6 +100,8 @@ pub fn the_texts_of_the_answer_go_to_the_model_test() {
       "{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"no such id\"}]}",
     )
     == Answered("the tool failed: no such id")
+  assert result("{\"content\":[],\"structuredContent\":{\"id\":7}}")
+    == Answered("done, without a text")
   assert result("{\"isError\":true,\"content\":[]}")
     == Answered("the tool failed, without a text")
   assert result("{\"resultType\":\"input_required\",\"content\":[]}")
@@ -117,6 +119,8 @@ pub fn a_no_of_the_hub_is_not_an_answer_of_the_tool_test() {
   let text = "kumoren refused: needs_yes"
   assert answered(body("true", text)) == Refused("needs_yes")
   assert answered(body("false", text)) == Answered(text)
+  assert answered(body("true", "kumoren refused: customer SECRET"))
+    == Refused("unknown")
 }
 
 pub fn an_error_says_nothing_about_the_server_test() {

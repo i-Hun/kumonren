@@ -8,7 +8,8 @@ import gleam/string
 import mcp_calls/output_schema.{Hidden, Shown}
 
 /// An address book with objects inside of objects and arrays.
-const book = "{
+const book =
+  "{
   \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",
   \"type\": \"object\",
   \"description\": \"A page of customers\",

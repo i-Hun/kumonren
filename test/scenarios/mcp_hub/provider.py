@@ -5,6 +5,7 @@ import json
 
 # What the servers know and no schema allows.
 SECRET = "Ivan-Secret-4711"
+# The last one ends without a clear answer, which stops the calls after it.
 NAMES = ("card", "lost", "refused")
 OUTPUT = {"type": "object", "properties": {
     "id": {"type": "integer"},

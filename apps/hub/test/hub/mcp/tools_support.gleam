@@ -26,6 +26,9 @@ pub type Answers {
   Says(String)
   /// The gateway does not ask the hub.
   Down
+  /// The gateway does not ask the hub either, and gives an error with this
+  /// message: a server of 2025-11-25 refused its greeting.
+  Fails(String)
 }
 
 pub type Hub {
@@ -97,7 +100,7 @@ fn gateway(
     let tool = string.replace(name, hub.server <> "_", hub.server <> "/")
     meanwhile(hub)
     let allowed = case answers {
-      Down -> Ok(False)
+      Down | Fails(_) -> Ok(False)
       Works | Breaks | Pretends | Says(_) -> {
         let assert Ok(about) =
           mcp_hub.describe_tool(
@@ -127,6 +130,10 @@ fn gateway(
         Error(Nil)
       }
       _, Down -> Error(Nil)
+      _, Fails(message) ->
+        Ok(
+          "{\"id\":1,\"error\":{\"code\":1,\"message\":\"" <> message <> "\"}}",
+        )
       _, _ -> Ok(result(True, "kumoren refused: needs_yes"))
     }
   }

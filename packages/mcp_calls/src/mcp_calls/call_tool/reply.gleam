@@ -31,11 +31,15 @@ type Part {
 /// Bytes that go to the model.
 const limit = 20_000
 
+const code_limit = 40
+
 const left_out_text = "[the answer had more, which you may not see]"
 
-const done_text = "done. The answer is not shown: it is not what the tool is allowed to show"
+const done_text =
+  "done. The answer is not shown: it is not what the tool is allowed to show"
 
-const failed_text = "the tool failed. Its message is not shown: it is not what the tool is allowed to show"
+const failed_text =
+  "the tool failed. Its message is not shown: it is not what the tool is allowed to show"
 
 /// The body is JSON, or a stream of events with the answer among them.
 pub fn read(body: String, schema: Schema) -> Result(Reply, Nil) {
@@ -87,11 +91,22 @@ fn result_decoder(schema: Schema) -> Decoder(Reply) {
   decode.success(case kind, failed, text {
     // How a no of the hub begins (`mcp_hub`). A server can say the same, so only
     // the record of the call tells whether it was sent.
-    "complete", True, "kumoren refused: " <> code -> Refused(cut(code))
+    "complete", True, "kumoren refused: " <> code -> Refused(known(code))
     "complete", _, _ -> Answered(answer(schema, structured, failed, text))
     // The server wants something more from us before it does the work.
     _, _, _ -> Answered("the tool needs input that we cannot give")
   })
+}
+
+/// A code of the hub is one word. A server that pretends may write anything.
+fn known(code: String) -> String {
+  let letters = string.to_graphemes("abcdefghijklmnopqrstuvwxyz_")
+  let characters = string.to_graphemes(string.slice(code, 0, code_limit + 1))
+  let short = list.length(characters) <= code_limit
+  case short && list.all(characters, list.contains(letters, _)) {
+    True -> code
+    False -> "unknown"
+  }
 }
 
 fn answer(
@@ -111,6 +126,7 @@ fn answer(
   use <- bool.guard(structured == None && text == "", silent)
   case output_schema.show(schema, structured:, text:) {
     output_schema.Hidden -> hidden
+    output_schema.Shown(text: "", ..) -> silent
     output_schema.Shown(text:, left_out: False) -> before <> cut(text)
     output_schema.Shown(text:, left_out: True) ->
       before <> cut(text) <> "\n" <> left_out_text

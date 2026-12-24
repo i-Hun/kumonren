@@ -12,8 +12,8 @@ import gleam/string
 import hub/action_log_support
 import hub/context.{Context}
 import hub/mcp/tools_support.{
-  Breaks, Down, Pretends, Says, Works, allowed, approve, call, decided, hub,
-  hub_that, publish, sends, text,
+  Breaks, Down, Fails, Pretends, Says, Works, allowed, approve, call, decided,
+  hub, hub_that, publish, sends, text,
 }
 import hub/send_record
 import hub/send_support.{claimed, content, waiting}
@@ -180,6 +180,14 @@ pub fn the_model_gets_no_field_that_the_schema_does_not_name_test() {
   assert string.starts_with(content(first), wanted)
   assert !string.contains(content(first), "SECRET")
   assert call(hub, turn, id, tool, "{}") == first
+}
+
+pub fn an_error_of_the_gateway_does_not_quote_the_server_test() {
+  use hub <- hub(Fails("customer SECRET"))
+  let #(_, turn) = allowed(hub, "c1", "{}")
+  let text = "not sent: the gateway failed"
+  assert content(call(hub, turn, "c1", "drop", "{}")) == text
+  assert content(call(hub, turn, "c2", "find", "{}")) == text
 }
 
 pub fn many_calls_at_once_do_not_wait_for_each_other_test() {

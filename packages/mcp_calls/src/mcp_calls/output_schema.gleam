@@ -37,8 +37,8 @@ const checked = ["type", "enum", "properties", "items", "additionalProperties"]
 
 /// Those that let no value through that `show` holds back.
 const remarks = [
-  "$schema", "$comment", "title", "description", "default", "examples",
-  "format", "deprecated", "readOnly", "writeOnly", "required",
+  "$schema", "$comment", "title", "description", "default", "format", "examples",
+  "deprecated", "readOnly", "writeOnly", "required",
 ]
 
 /// Takes a schema only when `show` obeys all of it: a `pattern` that nobody
@@ -67,7 +67,7 @@ fn known_keywords() -> Decoder(Schema) {
   use properties <- decode.optional_field(
     "properties",
     None,
-    optional(decode.dict(decode.string, decoder())),
+    optional(properties()),
   )
   use items <- decode.optional_field("items", None, optional(decoder()))
   use others <- decode.optional_field(
@@ -82,6 +82,16 @@ fn known_keywords() -> Decoder(Schema) {
   use <- bool.guard(is(Array) && items == None, refused("items for an array"))
   let properties = option.unwrap(properties, dict.new())
   decode.success(Schema(kinds:, only:, properties:, items:))
+}
+
+/// One by one, so that an error names the field.
+fn properties() -> Decoder(Dict(String, Schema)) {
+  use fields <- decode.then(decode.dict(decode.string, decode.dynamic))
+  let names = dict.keys(fields) |> list.sort(string.compare)
+  use schemas, name <- list.fold(names, decode.success(dict.new()))
+  use schemas <- decode.then(schemas)
+  use schema <- decode.field(name, decoder())
+  decode.success(dict.insert(schemas, name, schema))
 }
 
 fn optional(decoder: Decoder(a)) -> Decoder(Option(a)) {
@@ -199,14 +209,14 @@ pub fn show(
 fn allowed(schema: Schema, value: Value) -> Result(#(Json, Bool), Nil) {
   case value, schema.only {
     Scalar(kinds:, json:), only -> {
-      let fits =
-        list.any(kinds, list.contains(schema.kinds, _))
-        && case only {
-          Some(values) -> list.contains(values, json.to_string(json))
-          None -> True
-        }
-      use <- bool.guard(!fits, Error(Nil))
-      Ok(#(json, False))
+      let listed = case only {
+        Some(values) -> list.contains(values, json.to_string(json))
+        None -> True
+      }
+      case listed && list.any(kinds, list.contains(schema.kinds, _)) {
+        True -> Ok(#(json, False))
+        False -> Error(Nil)
+      }
     }
     // An `enum` names no objects and no arrays.
     Fields(_), Some(_) | Items(_), Some(_) -> Error(Nil)

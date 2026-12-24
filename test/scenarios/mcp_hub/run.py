@@ -4,8 +4,8 @@ count what reaches them.
 
 Repeats the table `Checked` of ADR-0006, and the criteria of #61: an approved call
 is sent at most once, only by the gateway and only with a yes of the hub. For the
-last case the real engine runs. Before it the scenario is the engine, and also somebody with the token of a turn who calls the
-gateway without the hub.
+last case the real engine runs. Before it the scenario is the engine, and also
+somebody with the token of a turn who calls the gateway without the hub.
 """
 
 import json
