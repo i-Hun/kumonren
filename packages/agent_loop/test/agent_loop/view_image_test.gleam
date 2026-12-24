@@ -2,6 +2,7 @@
 //// the answers. The scripts themselves run in `view_image_shell_test`.
 
 import agent_loop/ports.{ToolCall}
+import agent_loop/sandbox_tools/files
 import agent_loop/sandbox_tools/ports as sandbox
 import agent_loop/sandbox_tools/view_image
 import agent_loop/tools.{type ToolReport, Errored, Showed}
@@ -68,7 +69,7 @@ fn path(name: String) -> String {
 }
 
 pub fn a_large_file_comes_in_parts_test() -> Nil {
-  let first = <<1:size({ view_image.part_bytes * 8 })>>
+  let first = <<1:size({ files.read_bytes * 8 })>>
   let content = <<first:bits, "the end":utf8>>
   let #(report, kept, left) =
     view(
@@ -110,7 +111,7 @@ pub fn a_problem_of_the_sandbox_is_told_test() -> Nil {
   }
   use #(answer, expected) <- list.each([
     #(failed("", 80, False), "missing or not a regular file"),
-    #(failed("2000001\n", 84, False), "has 2000001 bytes, the limit is 2000000"),
+    #(printed("2000001\n"), "has 2000001 bytes, the limit is 2000000"),
     #(failed("denied", 1, False), "denied\n[exit code 1]"),
     #(failed("", 0, True), "took too long"),
     #(printed("0\nabc"), "is empty"),
