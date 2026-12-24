@@ -6,7 +6,7 @@ import rights/domain
 import rights/fake
 import rights/ports
 
-pub fn a_checked_person_reaches_the_store_test() {
+pub fn a_checked_person_reaches_the_store_test() -> Nil {
   let store =
     ports.Store(..fake.unreachable(), first_administrator: fn(person) {
       assert person == "local"
@@ -17,7 +17,7 @@ pub fn a_checked_person_reaches_the_store_test() {
     == Error(rights.Invalid("person"))
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   use #(error, refusal) <- list.each(fake.errors())
   let store =
     ports.Store(..fake.unreachable(), first_administrator: fn(_) {

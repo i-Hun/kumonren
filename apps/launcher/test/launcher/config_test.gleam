@@ -5,7 +5,9 @@ import sandbox
 
 const token = "0123456789abcdef0123456789abcdef"
 
-fn read(changes: List(#(String, String))) {
+fn read(
+  changes: List(#(String, String)),
+) -> Result(config.Config, config.ConfigError) {
   let values =
     dict.from_list([
       #("LAUNCHER_TOKEN", token),
@@ -19,7 +21,7 @@ fn read(changes: List(#(String, String))) {
   config.read(dict.get(values, _))
 }
 
-pub fn defaults_test() {
+pub fn defaults_test() -> Nil {
   assert read([])
     == Ok(Config(
       token:,
@@ -39,7 +41,7 @@ pub fn defaults_test() {
     ))
 }
 
-pub fn the_hub_address_is_required_for_admission_test() {
+pub fn the_hub_address_is_required_for_admission_test() -> Nil {
   assert read([#("KUMOREN_HUB_URL", "")]) == Error(Missing("KUMOREN_HUB_URL"))
   assert read([#("KUMOREN_HUB_URL", "hub")])
     == Error(Invalid("KUMOREN_HUB_URL"))
@@ -51,7 +53,7 @@ pub fn the_hub_address_is_required_for_admission_test() {
     == Error(Invalid("KUMOREN_HUB_URL"))
 }
 
-pub fn every_problem_names_its_variable_test() {
+pub fn every_problem_names_its_variable_test() -> Nil {
   assert read([#("LAUNCHER_TOKEN", "")]) == Error(Missing("LAUNCHER_TOKEN"))
   assert read([#("LAUNCHER_TOKEN", "short")])
     == Error(Invalid("LAUNCHER_TOKEN"))
@@ -66,7 +68,9 @@ pub fn every_problem_names_its_variable_test() {
 }
 
 /// Only what Kubernetes needs: nothing of OpenShell is set.
-fn read_kubernetes(changes: List(#(String, String))) {
+fn read_kubernetes(
+  changes: List(#(String, String)),
+) -> Result(config.Config, config.ConfigError) {
   read([
     #("SANDBOX_DRIVER", "kubernetes"),
     #("OPENSHELL_HOST", ""),
@@ -78,12 +82,12 @@ fn read_kubernetes(changes: List(#(String, String))) {
   ])
 }
 
-pub fn malformed_placement_fails_closed_test() {
+pub fn malformed_placement_fails_closed_test() -> Nil {
   assert read_kubernetes([#("SANDBOX_PLACEMENT", "bad")])
     == Error(Invalid("SANDBOX_PLACEMENT"))
 }
 
-pub fn kubernetes_defaults_test() {
+pub fn kubernetes_defaults_test() -> Nil {
   let assert Ok(config) = read_kubernetes([])
   assert config.driver
     == Kubernetes(
@@ -99,7 +103,7 @@ pub fn kubernetes_defaults_test() {
     )
 }
 
-pub fn kubernetes_settings_test() {
+pub fn kubernetes_settings_test() -> Nil {
   let assert Ok(config) =
     read_kubernetes([
       #("KUBERNETES_SERVICE_PORT", "6443"),
@@ -122,7 +126,7 @@ pub fn kubernetes_settings_test() {
     )
 }
 
-pub fn hosts_are_a_list_of_the_operator_test() {
+pub fn hosts_are_a_list_of_the_operator_test() -> Nil {
   let assert Ok(config) = read([#("SANDBOX_HOSTS", "pypi.org, example.com")])
   let assert OpenShell(hosts:, ..) = config.driver
   assert Ok(hosts) == sandbox.hosts("pypi.org,example.com")
@@ -130,14 +134,14 @@ pub fn hosts_are_a_list_of_the_operator_test() {
     == Error(Invalid("SANDBOX_HOSTS"))
 }
 
-pub fn driver_is_chosen_by_name_test() {
+pub fn driver_is_chosen_by_name_test() -> Nil {
   let assert Ok(config) = read([#("SANDBOX_DRIVER", "openshell")])
   let assert OpenShell(..) = config.driver
   assert read([#("SANDBOX_DRIVER", "docker")])
     == Error(Invalid("SANDBOX_DRIVER"))
 }
 
-pub fn every_problem_of_kubernetes_names_its_variable_test() {
+pub fn every_problem_of_kubernetes_names_its_variable_test() -> Nil {
   assert read_kubernetes([#("KUBERNETES_SERVICE_HOST", "")])
     == Error(Missing("KUBERNETES_SERVICE_HOST"))
   assert read_kubernetes([#("SANDBOX_NAMESPACE", "")])

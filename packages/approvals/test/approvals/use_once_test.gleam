@@ -19,7 +19,7 @@ fn use_it(
   )
 }
 
-pub fn the_exact_action_reaches_the_store_test() {
+pub fn the_exact_action_reaches_the_store_test() -> Nil {
   let store =
     fake.use_once(fn(request_id, action) {
       assert request_id == "r-1"
@@ -30,7 +30,7 @@ pub fn the_exact_action_reaches_the_store_test() {
   assert use_it(store, "mail.send") == Ok(Nil)
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   assert use_it(fake.unreachable(), "")
     == Error(approvals.Invalid(field: "tool"))
   assert approvals.use_once(
@@ -43,7 +43,7 @@ pub fn invalid_input_never_reaches_the_store_test() {
     == Error(approvals.Invalid(field: "request_id"))
 }
 
-pub fn refusals_stay_typed_test() {
+pub fn refusals_stay_typed_test() -> Nil {
   let answer = fn(error) {
     use_it(fake.use_once(fn(_, _) { Error(error) }), "mail.send")
   }

@@ -71,7 +71,7 @@ from unnest($3::text[]) as parent (id);
 }
 
 /// The same task id at the same moment waits here and then inserts nothing; the
-/// caller compares it with the stored row.
+/// caller compares it with the stored row. An empty assignee stands for nobody.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -84,15 +84,19 @@ pub fn insert_task(
   arg_4: String,
   arg_5: Bool,
   arg_6: List(String),
+  arg_7: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- The same task id at the same moment waits here and then inserts nothing; the
--- caller compares it with the stored row.
+-- caller compares it with the stored row. An empty assignee stands for nobody.
 insert into tasks.task (
-  task_id, board_id, title, body, review_required, created_parents, status
+  task_id, board_id, title, body, review_required, created_parents, status,
+  assignee, created_assignee, created_review_required
 )
-values ($1, $2, $3, $4, $5, $6, 'todo')
+values (
+  $1, $2, $3, $4, $5, $6, 'todo', nullif($7, ''), nullif($7, ''), $5
+)
 on conflict (task_id) do nothing;
 "
   |> pog.query
@@ -102,6 +106,7 @@ on conflict (task_id) do nothing;
   |> pog.parameter(pog.text(arg_4))
   |> pog.parameter(pog.bool(arg_5))
   |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_6))
+  |> pog.parameter(pog.text(arg_7))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

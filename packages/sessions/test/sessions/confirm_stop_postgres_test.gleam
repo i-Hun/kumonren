@@ -4,7 +4,7 @@ import gleam/list
 import sessions
 import sessions/support
 
-pub fn confirm_refusals_test() {
+pub fn confirm_refusals_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -38,7 +38,7 @@ pub fn confirm_refusals_test() {
     == ["turn.opened", "turn.claimed", "turn.failed"]
 }
 
-pub fn a_late_confirmation_still_ends_the_turn_test() {
+pub fn a_late_confirmation_still_ends_the_turn_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")

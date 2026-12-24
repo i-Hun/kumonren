@@ -7,10 +7,8 @@ import gleam/int
 import gleam/list
 import gleam/option.{None}
 import gleam/string
-import hub/action_log_support.{after, mark, targeting, who}
-import hub/api_session_support.{
-  type Browser, answer, ask, company, sign_in, with_key,
-} as browser
+import hub/action_log_support
+import hub/api_session_support.{type Browser}
 import hub/context.{type Context}
 import hub/live
 import hub/support
@@ -67,22 +65,22 @@ fn cookie(browser: Browser) -> List(String) {
 
 fn sign_out(context: Context, browser: Browser) -> Nil {
   let request =
-    ask(browser, http.Delete, "/api/v1/browser-session")
-    |> with_key(browser.form_key)
-  assert answer(context, request).status == 204
+    api_session_support.ask(browser, http.Delete, "/api/v1/browser-session")
+    |> api_session_support.with_key(browser.form_key)
+  assert api_session_support.answer(context, request).status == 204
 }
 
-pub fn a_browser_opens_the_stream_with_its_session_test() {
+pub fn a_browser_opens_the_stream_with_its_session_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
   let turn = support.claimed(context, support.fresh("s"))
   let server = live.serve(context)
-  let browser = sign_in(context)
+  let browser = api_session_support.sign_in(context)
   let shown = read(server, turn.id, cookie(browser))
   assert shown.status == 200
   assert shown.open
   assert string.contains(shown.body, "\"turn_id\":\"" <> turn.id <> "\"")
-  let start = mark(db)
+  let start = action_log_support.mark(db)
   let refused = fn(headers) {
     let answer = read(server, turn.id, headers)
     assert #(answer.status, answer.body)
@@ -96,28 +94,32 @@ pub fn a_browser_opens_the_stream_with_its_session_test() {
   refused(list.append(wrong, cookie(browser)))
   sign_out(context, browser)
   refused(cookie(browser))
-  let refusals = who(targeting(after(db, start), "api/events"))
+  let refusals =
+    action_log_support.who(action_log_support.targeting(
+      action_log_support.after(db, start),
+      "api/events",
+    ))
   assert refusals
     == list.repeat(#("token.refused", audit.Anonymous, None, audit.Denied), 5)
 }
 
-pub fn a_write_to_the_stream_needs_the_form_key_test() {
+pub fn a_write_to_the_stream_needs_the_form_key_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
   let turn = support.claimed(context, support.fresh("s"))
   let server = live.serve(context)
-  let browser = sign_in(context)
+  let browser = api_session_support.sign_in(context)
   let post = ["--request", "POST", ..cookie(browser)]
   assert read(server, turn.id, post).status == 403
   let with_key = list.append(post, header("x-form-key", browser.form_key))
   assert read(server, turn.id, with_key).status == 405
 }
 
-pub fn the_stream_of_somebody_else_is_absent_test() {
+pub fn the_stream_of_somebody_else_is_absent_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
   let turn = support.claimed(context, support.fresh("s"))
-  let #(context, ada, _) = company(context, "Ada")
+  let #(context, ada, _) = api_session_support.company(context, "Ada")
   assert read(live.serve(context), turn.id, cookie(ada)).status == 404
 }
 
@@ -143,24 +145,28 @@ fn ends_after(
   assert !read.open
 }
 
-pub fn an_open_stream_ends_when_the_person_signs_out_test() {
+pub fn an_open_stream_ends_when_the_person_signs_out_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
   let turn = support.claimed(context, support.fresh("s"))
-  let browser = sign_in(context)
+  let browser = api_session_support.sign_in(context)
   use <- ends_after(context, turn, browser)
   sign_out(context, browser)
 }
 
-pub fn an_open_stream_ends_when_the_person_is_disabled_test() {
+pub fn an_open_stream_ends_when_the_person_is_disabled_test() -> Nil {
   use db <- support.with_database
   // The right to the turn stays: only the session ends.
   let context =
     context.Context(..support.hub(db, None), is_active: fn(_) { Ok(True) })
-  let #(context, ada, id) = company(context, "Ada")
+  let #(context, ada, id) = api_session_support.company(context, "Ada")
   let name = support.fresh("s")
-  let request = browser.message(ada, name, "Question " <> name)
-  assert answer(context, with_key(request, ada.form_key)).status == 202
+  let request = api_session_support.message(ada, name, "Question " <> name)
+  assert api_session_support.answer(
+      context,
+      api_session_support.with_key(request, ada.form_key),
+    ).status
+    == 202
   let #(claim_key, body) =
     support.claim_until(context, "Question " <> name, 1000)
   let turn =

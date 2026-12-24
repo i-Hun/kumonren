@@ -54,11 +54,31 @@ pub fn document() -> Value {
 }
 
 pub fn get(node: Value, path: List(String)) -> Result(Value, Nil) {
-  case path, node {
-    [], _ -> Ok(node)
-    [key, ..rest], Object(fields) ->
-      dict.get(fields, key) |> result.try(get(_, rest))
-    _, _ -> Error(Nil)
+  case path {
+    [] -> Ok(node)
+    [key, ..rest] ->
+      object(node) |> result.try(dict.get(_, key)) |> result.try(get(_, rest))
+  }
+}
+
+fn object(node: Value) -> Result(Dict(String, Value), Nil) {
+  case node {
+    Object(found) -> Ok(found)
+    Array(_) | Text(_) | Integer(_) | Number(_) | Flag(_) | Null -> Error(Nil)
+  }
+}
+
+pub fn items(node: Value) -> Result(List(Value), Nil) {
+  case node {
+    Array(found) -> Ok(found)
+    Object(_) | Text(_) | Integer(_) | Number(_) | Flag(_) | Null -> Error(Nil)
+  }
+}
+
+fn text(node: Value) -> Result(String, Nil) {
+  case node {
+    Text(found) -> Ok(found)
+    Object(_) | Array(_) | Integer(_) | Number(_) | Flag(_) | Null -> Error(Nil)
   }
 }
 
@@ -89,9 +109,9 @@ pub fn number(node: Value) -> Int {
 
 /// Follows `$ref` to the part of the document that it names.
 pub fn resolve(doc: Value, node: Value) -> Value {
-  case get(node, ["$ref"]) {
-    Ok(Text("#/" <> path)) -> resolve(doc, at(doc, string.split(path, "/")))
-    _ -> node
+  case get(node, ["$ref"]) |> result.try(text) {
+    Ok("#/" <> path) -> resolve(doc, at(doc, string.split(path, "/")))
+    Ok(_) | Error(Nil) -> node
   }
 }
 
@@ -106,16 +126,16 @@ pub fn errors(doc: Value, schema: Value, data: Value) -> List(String) {
         check(list.contains(allowed, data), "not in enum: " <> show(data))
       }
       "required" ->
-        case data {
-          Object(given) ->
+        case object(data) {
+          Ok(given) ->
             list.flat_map(texts(keyword.1), fn(name) {
               check(dict.has_key(given, name), "missing: " <> name)
             })
-          _ -> []
+          Error(Nil) -> []
         }
       "properties" ->
-        case data {
-          Object(given) ->
+        case object(data) {
+          Ok(given) ->
             list.flat_map(fields(keyword.1), fn(property) {
               case dict.get(given, property.0) {
                 Ok(found) ->
@@ -124,25 +144,25 @@ pub fn errors(doc: Value, schema: Value, data: Value) -> List(String) {
                 Error(Nil) -> []
               }
             })
-          _ -> []
+          Error(Nil) -> []
         }
       "additionalProperties" -> {
         assert keyword.1 == Flag(False)
-        case data {
-          Object(given) ->
+        case object(data) {
+          Ok(given) ->
             list.flat_map(dict.keys(given), fn(name) {
               check(
                 result.is_ok(get(schema, ["properties", name])),
                 "undeclared: " <> name,
               )
             })
-          _ -> []
+          Error(Nil) -> []
         }
       }
       "items" ->
-        case data {
-          Array(items) -> list.flat_map(items, errors(doc, keyword.1, _))
-          _ -> []
+        case items(data) {
+          Ok(items) -> list.flat_map(items, errors(doc, keyword.1, _))
+          Error(Nil) -> []
         }
       "oneOf" -> {
         let assert Array(choices) = keyword.1
@@ -151,16 +171,16 @@ pub fn errors(doc: Value, schema: Value, data: Value) -> List(String) {
         check(fitting == 1, "fits not exactly one choice: " <> show(data))
       }
       "minLength" ->
-        case data {
-          Text(text) ->
+        case text(data) {
+          Ok(text) ->
             check(string.length(text) >= number(keyword.1), "too short")
-          _ -> []
+          Error(Nil) -> []
         }
       "maxLength" ->
-        case data {
-          Text(text) ->
+        case text(data) {
+          Ok(text) ->
             check(string.length(text) <= number(keyword.1), "too long")
-          _ -> []
+          Error(Nil) -> []
         }
       "description" | "pattern" -> []
       other -> ["unknown keyword: " <> other]
@@ -180,21 +200,25 @@ fn show(data: Value) -> String {
     Text(text) -> text
     Integer(found) -> int.to_string(found)
     Number(found) -> float.to_string(found)
-    other -> string.inspect(other)
+    Object(_) | Array(_) | Flag(_) | Null -> string.inspect(data)
   }
 }
 
 fn has_type(expected: Value, data: Value) -> List(String) {
-  let fits = case expected, data {
-    Text("object"), Object(_)
-    | Text("array"), Array(_)
-    | Text("string"), Text(_)
-    | Text("integer"), Integer(_)
-    | Text("boolean"), Flag(_)
-    | Text("null"), Null
-    -> True
-    Array(any), _ -> list.any(any, fn(one) { has_type(one, data) == [] })
-    _, _ -> False
+  let fits = case expected {
+    Text(name) ->
+      case data {
+        Object(_) -> name == "object"
+        Array(_) -> name == "array"
+        Text(_) -> name == "string"
+        Integer(_) -> name == "integer"
+        Flag(_) -> name == "boolean"
+        Null -> name == "null"
+        // No schema of the document has a number that is not whole.
+        Number(_) -> False
+      }
+    Array(any) -> list.any(any, fn(one) { has_type(one, data) == [] })
+    Object(_) | Integer(_) | Number(_) | Flag(_) | Null -> False
   }
   check(fits, "wrong type: " <> show(data))
 }
@@ -302,15 +326,15 @@ pub fn open_objects(node: Value) -> List(Value) {
     Object(found) -> {
       let here = case dict.get(found, "properties") {
         Ok(_) ->
-          case dict.get(found, "additionalProperties") {
-            Ok(Flag(False)) -> []
-            _ -> [node]
+          case dict.get(found, "additionalProperties") == Ok(Flag(False)) {
+            True -> []
+            False -> [node]
           }
         Error(Nil) -> []
       }
       list.append(here, list.flat_map(dict.values(found), open_objects))
     }
     Array(items) -> list.flat_map(items, open_objects)
-    _ -> []
+    Text(_) | Integer(_) | Number(_) | Flag(_) | Null -> []
   }
 }

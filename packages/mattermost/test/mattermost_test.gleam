@@ -7,7 +7,7 @@ pub fn main() -> Nil {
   gleeunit.main()
 }
 
-pub fn commands_are_two_words_and_all_else_is_a_message_test() {
+pub fn commands_are_two_words_and_all_else_is_a_message_test() -> Nil {
   assert mattermost.command("LINK AbC1") == mattermost.Link("AbC1")
   assert mattermost.command("  approve send:ab  ")
     == mattermost.Approve("send:ab")
@@ -16,7 +16,7 @@ pub fn commands_are_two_words_and_all_else_is_a_message_test() {
   assert mattermost.command("link") == mattermost.Message
 }
 
-pub fn only_the_other_half_of_a_channel_with_the_bot_is_a_partner_test() {
+pub fn only_the_other_half_of_a_channel_with_the_bot_is_a_partner_test() -> Nil {
   assert mattermost.partner("bot__ann", bot: "bot") == Ok("ann")
   assert mattermost.partner("ann__bot", bot: "bot") == Ok("ann")
   assert mattermost.partner("ann__bob", bot: "bot") == Error(Nil)
@@ -24,7 +24,7 @@ pub fn only_the_other_half_of_a_channel_with_the_bot_is_a_partner_test() {
   assert mattermost.partner("town-square", bot: "bot") == Error(Nil)
 }
 
-pub fn a_long_message_is_cut_with_a_note_test() {
+pub fn a_long_message_is_cut_with_a_note_test() -> Nil {
   let short = string.repeat("a", 16_000)
   assert mattermost.limit(short) == short
   let cut = mattermost.limit(short <> "b")
@@ -32,7 +32,7 @@ pub fn a_long_message_is_cut_with_a_note_test() {
   assert string.ends_with(cut, "(truncated)")
 }
 
-pub fn a_code_block_cannot_be_closed_from_inside_test() {
+pub fn a_code_block_cannot_be_closed_from_inside_test() -> Nil {
   assert mattermost.code_block("a") == "```\na\n```"
   assert mattermost.code_block("````x") == "`````\n````x\n`````"
 }

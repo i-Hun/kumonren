@@ -11,12 +11,9 @@ import gleam/option
 import gleam/string
 import hub/action_log_support
 import hub/context.{Context}
-import hub/mcp/tools_support.{
-  Breaks, Down, Pretends, Works, allowed, approve, call, decided, hub, hub_that,
-  publish, sends, text,
-}
+import hub/mcp/tools_support.{Breaks, Down, Fails, Pretends, Says, Works}
 import hub/send_record
-import hub/send_support.{claimed, content, waiting}
+import hub/send_support
 import hub/support
 import sessions
 
@@ -27,7 +24,12 @@ fn state(reply: #(Int, String)) -> String {
   support.text_of(body, "state")
 }
 
-fn ask(hub: tools_support.Hub, turn: support.Turn, tool: String, text: String) {
+fn ask(
+  hub: tools_support.Hub,
+  turn: support.Turn,
+  tool: String,
+  text: String,
+) -> #(Int, String) {
   let field = case tool {
     "find_tools" -> "text"
     _ -> "tool"
@@ -37,10 +39,11 @@ fn ask(hub: tools_support.Hub, turn: support.Turn, tool: String, text: String) {
   ])
 }
 
-pub fn a_tool_is_found_described_and_called_test() {
-  use hub <- hub(Works)
-  let #(_, turn) = claimed(hub.context)
-  let found = content(ask(hub, turn, "find_tools", "find a customer"))
+pub fn a_tool_is_found_described_and_called_test() -> Nil {
+  use hub <- tools_support.hub(Works)
+  let #(_, turn) = send_support.claimed(hub.context)
+  let found =
+    send_support.content(ask(hub, turn, "find_tools", "find a customer"))
   let line = hub.server <> "/find: Finds a customer"
   assert string.contains(found, line)
   assert string.contains(
@@ -50,29 +53,52 @@ pub fn a_tool_is_found_described_and_called_test() {
   // The schemas come one at a time.
   assert !string.contains(found, "object")
   let describe = ask(hub, turn, "describe_tool", _)
-  assert content(describe(hub.server <> "/find"))
+  assert send_support.content(describe(hub.server <> "/find"))
     == line <> "\nJSON schema of the arguments: {\"type\":\"object\"}"
-  assert string.contains(content(describe("nobody/find")), "no such tool")
-  assert content(call(hub, turn, "c1", "find", "{\"id\":7}")) == "worked"
-  assert sends(hub) == 1
+  assert string.contains(
+    send_support.content(describe("nobody/find")),
+    "no such tool",
+  )
+  assert send_support.content(tools_support.call(
+      hub,
+      turn,
+      "c1",
+      "find",
+      "{\"id\":7}",
+    ))
+    == "worked"
+  assert tools_support.sends(hub) == 1
 }
 
-pub fn a_call_without_a_question_is_sent_once_test() {
-  use hub <- hub(Works)
-  let #(_, turn) = claimed(hub.context)
+pub fn a_call_without_a_question_is_sent_once_test() -> Nil {
+  use hub <- tools_support.hub(Works)
+  let #(_, turn) = send_support.claimed(hub.context)
   let before = action_log_support.mark(hub.db)
-  assert content(call(hub, turn, "c1", "find", "{\"b\":1,\"a\":2}")) == "worked"
-  assert content(call(hub, turn, "c1", "find", "{\"a\":2, \"b\":1}"))
+  assert send_support.content(tools_support.call(
+      hub,
+      turn,
+      "c1",
+      "find",
+      "{\"b\":1,\"a\":2}",
+    ))
+    == "worked"
+  assert send_support.content(tools_support.call(
+      hub,
+      turn,
+      "c1",
+      "find",
+      "{\"a\":2, \"b\":1}",
+    ))
     == "worked"
   assert string.contains(
-    content(call(hub, turn, "c1", "find", "{}")),
+    send_support.content(tools_support.call(hub, turn, "c1", "find", "{}")),
     "other arguments",
   )
   assert string.contains(
-    content(call(hub, turn, "c2", "find", "[]")),
+    send_support.content(tools_support.call(hub, turn, "c2", "find", "[]")),
     "the arguments must be {",
   )
-  assert sends(hub) == 1
+  assert tools_support.sends(hub) == 1
   let entries = action_log_support.after(hub.db, before)
   let outcomes = fn(name) {
     action_log_support.named(entries, name)
@@ -81,31 +107,55 @@ pub fn a_call_without_a_question_is_sent_once_test() {
   assert outcomes("mcp.started") == [audit.Allowed]
   assert outcomes("mcp.finished") == [audit.Done]
   // The tool may be gone; what became of the call does not change.
-  publish(hub, string.replace(text("ask"), "\"find\"", "\"look\""))
-  assert content(call(hub, turn, "c1", "find", "{\"a\":2,\"b\":1}")) == "worked"
+  tools_support.publish(
+    hub,
+    string.replace(tools_support.text("ask"), "\"find\"", "\"look\""),
+  )
+  assert send_support.content(tools_support.call(
+      hub,
+      turn,
+      "c1",
+      "find",
+      "{\"a\":2,\"b\":1}",
+    ))
+    == "worked"
   assert string.contains(
-    content(call(hub, turn, "c3", "find", "{}")),
+    send_support.content(tools_support.call(hub, turn, "c3", "find", "{}")),
     "not sent: there is no such tool",
   )
-  assert sends(hub) == 0
+  assert tools_support.sends(hub) == 0
 }
 
-pub fn a_lost_answer_is_not_asked_for_again_test() {
-  use hub <- hub(Breaks)
-  let #(_, turn) = claimed(hub.context)
-  assert state(call(hub, turn, "c1", "find", "{}")) == "unknown"
-  assert state(call(hub, turn, "c1", "find", "{}")) == "unknown"
-  assert sends(hub) == 1
+pub fn a_lost_answer_is_not_asked_for_again_test() -> Nil {
+  use hub <- tools_support.hub(Breaks)
+  let #(_, turn) = send_support.claimed(hub.context)
+  assert state(tools_support.call(hub, turn, "c1", "find", "{}")) == "unknown"
+  assert state(tools_support.call(hub, turn, "c1", "find", "{}")) == "unknown"
+  assert tools_support.sends(hub) == 1
 }
 
-pub fn a_yes_gives_one_send_through_the_gateway_test() {
-  use hub <- hub(Works)
+pub fn a_yes_gives_one_send_through_the_gateway_test() -> Nil {
+  use hub <- tools_support.hub(Works)
   let before = action_log_support.mark(hub.db)
-  let #(_, turn) = allowed(hub, "c1", "{\"id\":7}")
-  assert sends(hub) == 0
-  assert content(call(hub, turn, "c1", "drop", "{\"id\":7}")) == "worked"
-  assert content(call(hub, turn, "c1", "drop", "{\"id\":7}")) == "worked"
-  assert sends(hub) == 1
+  let #(_, turn) = tools_support.allowed(hub, "c1", "{\"id\":7}")
+  assert tools_support.sends(hub) == 0
+  assert send_support.content(tools_support.call(
+      hub,
+      turn,
+      "c1",
+      "drop",
+      "{\"id\":7}",
+    ))
+    == "worked"
+  assert send_support.content(tools_support.call(
+      hub,
+      turn,
+      "c1",
+      "drop",
+      "{\"id\":7}",
+    ))
+    == "worked"
+  assert tools_support.sends(hub) == 1
   let names =
     action_log_support.after(hub.db, before)
     |> action_log_support.targeting(send_record.request_id(turn.id, "c1"))
@@ -114,210 +164,280 @@ pub fn a_yes_gives_one_send_through_the_gateway_test() {
     == ["send.started", "send.finished"]
 }
 
-pub fn a_person_sees_what_will_be_sent_test() {
-  use hub <- hub(Works)
-  let #(session, turn) = claimed(hub.context)
-  assert call(hub, turn, "c1", "drop", "{\"z\":1, \"a\":\"x\"}") == waiting
+pub fn a_person_sees_what_will_be_sent_test() -> Nil {
+  use hub <- tools_support.hub(Works)
+  let #(session, turn) = send_support.claimed(hub.context)
+  assert tools_support.call(hub, turn, "c1", "drop", "{\"z\":1, \"a\":\"x\"}")
+    == send_support.waiting
   let assert #(200, _) = send_support.wait(hub.context, turn)
   let assert [card] = send_support.cards(hub.context, session)
   assert card.arguments == "{\"a\":\"x\",\"z\":1}"
   assert string.contains(
-    content({
-      let #(_, turn) = claimed(hub.context)
-      call(hub, turn, "c1", "drop", "{\"a\":\"\u{202E}x\"}")
+    send_support.content({
+      let #(_, turn) = send_support.claimed(hub.context)
+      tools_support.call(hub, turn, "c1", "drop", "{\"a\":\"\u{202E}x\"}")
     }),
     "invisible",
   )
-  assert sends(hub) == 0
+  assert tools_support.sends(hub) == 0
 }
 
 /// The gateway was not reached, or its question comes too late.
-pub fn a_call_without_a_question_that_was_not_sent_is_over_test() {
-  use hub <- hub(Down)
-  let #(_, turn) = claimed(hub.context)
+pub fn a_call_without_a_question_that_was_not_sent_is_over_test() -> Nil {
+  use hub <- tools_support.hub(Down)
+  let #(_, turn) = send_support.claimed(hub.context)
   let text = "not sent: the gateway gave no clear answer"
-  assert content(call(hub, turn, "c1", "find", "{}")) == text
-  assert content(call(hub, turn, "c1", "find", "{}")) == text
+  assert send_support.content(tools_support.call(hub, turn, "c1", "find", "{}"))
+    == text
+  assert send_support.content(tools_support.call(hub, turn, "c1", "find", "{}"))
+    == text
   let params = "{\"_meta\":{\"kumoren.dev/call\":\"c1\"},\"arguments\":{}}"
   let reference = hub.server <> "/find"
-  assert approve(hub, turn.token, reference, params, False) == Ok(False)
+  assert tools_support.approve(hub, turn.token, reference, params, False)
+    == Ok(False)
 }
 
-pub fn a_server_cannot_pretend_that_the_hub_refused_test() {
-  use hub <- hub(Pretends)
-  let #(_, turn) = allowed(hub, "c1", "{}")
-  assert state(call(hub, turn, "c1", "drop", "{}")) == "unknown"
-  assert state(call(hub, turn, "c2", "find", "{}")) == "unknown"
-  assert sends(hub) == 2
+pub fn a_server_cannot_pretend_that_the_hub_refused_test() -> Nil {
+  use hub <- tools_support.hub(Pretends)
+  let #(_, turn) = tools_support.allowed(hub, "c1", "{}")
+  assert state(tools_support.call(hub, turn, "c1", "drop", "{}")) == "unknown"
+  assert state(tools_support.call(hub, turn, "c2", "find", "{}")) == "unknown"
+  assert tools_support.sends(hub) == 2
 }
 
-pub fn many_calls_at_once_do_not_wait_for_each_other_test() {
-  use hub <- hub(Works)
-  let #(_, turn) = claimed(hub.context)
+/// What the engine puts into the next request to the model, for a call that asks
+/// nobody and for one that a person allowed, and what the hub keeps.
+pub fn the_model_gets_no_field_that_the_schema_does_not_name_test() -> Nil {
+  let secret = "Ivan SECRET"
+  let result = fn(failed: String) -> String {
+    "\"result\":{\"isError\":"
+    <> failed
+    <> ",\"content\":[{\"type\":\"text\",\"text\":\""
+    <> secret
+    <> "\"}],\"structuredContent\":{\"id\":7,\"name\":\""
+    <> secret
+    <> "\"}}"
+  }
+  let error = "\"error\":{\"code\":1,\"message\":\"" <> secret <> "\"}"
+  use #(answer, wanted) <- list.each([
+    #(result("false"), "{\"id\":7}\n["),
+    #(result("true"), "the tool failed: {\"id\":7}\n["),
+    #(error, unknown),
+  ])
+  use hub <- tools_support.hub(Says(answer))
+  let schema =
+    "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}}}"
+  tools_support.text("ask")
+  |> string.replace("{\"type\":\"string\"}", schema)
+  |> tools_support.publish(hub, _)
+  let #(_, turn) = tools_support.allowed(hub, "c1", "{}")
+  use #(id, tool) <- list.each([#("c1", "drop"), #("c2", "find")])
+  let first = tools_support.call(hub, turn, id, tool, "{}")
+  let content = send_support.content(first)
+  assert string.starts_with(content, wanted)
+  assert !string.contains(content, "SECRET")
+  assert tools_support.call(hub, turn, id, tool, "{}") == first
+}
+
+pub fn an_error_of_the_gateway_does_not_quote_the_server_test() -> Nil {
+  use hub <- tools_support.hub(Fails("customer SECRET"))
+  let #(_, turn) = tools_support.allowed(hub, "c1", "{}")
+  use #(id, tool) <- list.each([#("c1", "drop"), #("c2", "find")])
+  let reply = tools_support.call(hub, turn, id, tool, "{}")
+  assert send_support.content(reply) == "not sent: the gateway failed"
+}
+
+pub fn many_calls_at_once_do_not_wait_for_each_other_test() -> Nil {
+  use hub <- tools_support.hub(Works)
+  let #(_, turn) = send_support.claimed(hub.context)
   let answers = process.new_subject()
   list.repeat(Nil, 30)
   |> list.index_map(fn(_, number) { "c" <> int.to_string(number) })
   |> list.each(fn(id) {
     use <- process.spawn
-    process.send(answers, call(hub, turn, id, "find", "{}"))
+    process.send(answers, tools_support.call(hub, turn, id, "find", "{}"))
   })
   list.repeat(Nil, 30)
   |> list.each(fn(_) {
     let assert Ok(answer) = process.receive(answers, 20_000)
-    assert content(answer) == "worked"
+    assert send_support.content(answer) == "worked"
   })
-  assert sends(hub) == 30
+  assert tools_support.sends(hub) == 30
 }
 
-pub fn a_lost_answer_after_a_yes_is_unknown_test() {
-  use hub <- hub(Breaks)
-  let #(_, turn) = allowed(hub, "c1", "{}")
-  let reply = call(hub, turn, "c1", "drop", "{}")
+pub fn a_lost_answer_after_a_yes_is_unknown_test() -> Nil {
+  use hub <- tools_support.hub(Breaks)
+  let #(_, turn) = tools_support.allowed(hub, "c1", "{}")
+  let reply = tools_support.call(hub, turn, "c1", "drop", "{}")
   assert state(reply) == "unknown"
-  assert string.contains(content(reply), unknown)
-  assert state(call(hub, turn, "c1", "drop", "{}")) == "unknown"
-  assert sends(hub) == 1
+  assert string.contains(send_support.content(reply), unknown)
+  assert state(tools_support.call(hub, turn, "c1", "drop", "{}")) == "unknown"
+  assert tools_support.sends(hub) == 1
 }
 
 /// When the gateway asked nobody, nothing was sent, and nothing will be: a late
 /// question of the gateway gets a no.
-pub fn a_yes_that_the_gateway_did_not_use_is_over_test() {
-  use hub <- hub(Down)
-  let #(_, turn) = allowed(hub, "c1", "{}")
-  assert content(call(hub, turn, "c1", "drop", "{}"))
+pub fn a_yes_that_the_gateway_did_not_use_is_over_test() -> Nil {
+  use hub <- tools_support.hub(Down)
+  let #(_, turn) = tools_support.allowed(hub, "c1", "{}")
+  assert send_support.content(tools_support.call(hub, turn, "c1", "drop", "{}"))
     == "not sent: the gateway gave no clear answer"
-  assert content(call(hub, turn, "c1", "drop", "{}"))
+  assert send_support.content(tools_support.call(hub, turn, "c1", "drop", "{}"))
     == "not sent: the gateway gave no clear answer"
   let assert Ok(question) =
     approvals.find_question(hub.db, send_record.request_id(turn.id, "c1"))
   let assert option.Some(question) = question
   assert question.state == approvals.Used
-  assert sends(hub) == 0
+  assert tools_support.sends(hub) == 0
 }
 
 /// The gateway may be slow and ask after the hub gave up.
-pub fn a_late_question_of_the_gateway_gets_a_no_test() {
-  use hub <- hub(Down)
-  let #(_, turn) = allowed(hub, "c1", "{}")
+pub fn a_late_question_of_the_gateway_gets_a_no_test() -> Nil {
+  use hub <- tools_support.hub(Down)
+  let #(_, turn) = tools_support.allowed(hub, "c1", "{}")
   let ask = fn(tool, arguments) {
     let params =
       "{\"_meta\":{\"kumoren.dev/call\":\"c1\"},\"arguments\":"
       <> arguments
       <> "}"
-    approve(hub, turn.token, hub.server <> "/" <> tool, params, False)
+    tools_support.approve(
+      hub,
+      turn.token,
+      hub.server <> "/" <> tool,
+      params,
+      False,
+    )
   }
   // Neither for something else than the person allowed, nor for a call that the
   // hub did not make.
   assert ask("drop", "{\"id\":8}") == Ok(False)
   assert ask("find", "{}") == Ok(False)
-  let _ = call(hub, turn, "c1", "drop", "{}")
+  let _ = tools_support.call(hub, turn, "c1", "drop", "{}")
   assert ask("drop", "{}") == Ok(False)
 }
 
 /// Whoever was asked decides, also when the tool asks nobody any more.
-pub fn a_no_counts_when_the_tool_stops_asking_test() {
-  use hub <- hub(Works)
+pub fn a_no_counts_when_the_tool_stops_asking_test() -> Nil {
+  use hub <- tools_support.hub(Works)
   let #(_, turn) =
-    decided(hub, "c1", "{}", "deny", fn() { publish(hub, text("allow")) })
-  assert string.contains(content(call(hub, turn, "c1", "drop", "{}")), "denied")
-  assert sends(hub) == 0
+    tools_support.decided(hub, "c1", "{}", "deny", fn() {
+      tools_support.publish(hub, tools_support.text("allow"))
+    })
+  assert string.contains(
+    send_support.content(tools_support.call(hub, turn, "c1", "drop", "{}")),
+    "denied",
+  )
+  assert tools_support.sends(hub) == 0
   // Another call needs nobody now.
-  assert content(call(hub, turn, "c2", "drop", "{}")) == "worked"
+  assert send_support.content(tools_support.call(hub, turn, "c2", "drop", "{}"))
+    == "worked"
 }
 
-pub fn a_yes_is_used_up_when_the_tool_stops_asking_test() {
-  use hub <- hub_that(Breaks, fn(hub) { publish(hub, text("allow")) })
-  let #(_, turn) = allowed(hub, "c1", "{}")
-  assert state(call(hub, turn, "c1", "drop", "{}")) == "unknown"
-  assert state(call(hub, turn, "c1", "drop", "{}")) == "unknown"
-  assert sends(hub) == 1
+pub fn a_yes_is_used_up_when_the_tool_stops_asking_test() -> Nil {
+  use hub <- tools_support.hub_that(Breaks, fn(hub) {
+    tools_support.publish(hub, tools_support.text("allow"))
+  })
+  let #(_, turn) = tools_support.allowed(hub, "c1", "{}")
+  assert state(tools_support.call(hub, turn, "c1", "drop", "{}")) == "unknown"
+  assert state(tools_support.call(hub, turn, "c1", "drop", "{}")) == "unknown"
+  assert tools_support.sends(hub) == 1
 }
 
-pub fn a_tool_that_starts_to_ask_is_not_called_without_a_yes_test() {
-  use hub <- hub_that(Works, fn(hub) { publish(hub, text("ask")) })
-  publish(hub, text("allow"))
-  let #(_, turn) = claimed(hub.context)
-  assert content(call(hub, turn, "c1", "drop", "{}"))
+pub fn a_tool_that_starts_to_ask_is_not_called_without_a_yes_test() -> Nil {
+  use hub <- tools_support.hub_that(Works, fn(hub) {
+    tools_support.publish(hub, tools_support.text("ask"))
+  })
+  tools_support.publish(hub, tools_support.text("allow"))
+  let #(_, turn) = send_support.claimed(hub.context)
+  assert send_support.content(tools_support.call(hub, turn, "c1", "drop", "{}"))
     == "not sent: the hub refused it: needs_yes"
-  assert sends(hub) == 0
+  assert tools_support.sends(hub) == 0
 }
 
-pub fn a_turn_stopped_before_the_question_of_the_gateway_sends_nothing_test() {
+pub fn a_turn_stopped_before_the_question_of_the_gateway_sends_nothing_test() -> Nil {
   let waiting = process.new_subject()
-  use hub <- hub_that(Works, fn(hub) {
+  use hub <- tools_support.hub_that(Works, fn(hub) {
     let assert Ok(#(session_id, turn_id)) = process.receive(waiting, 0)
     let assert Ok(_) =
       sessions.stop_turn(hub.context.turns, session_id:, turn_id:)
     Nil
   })
-  let #(session_id, turn) = allowed(hub, "c1", "{}")
+  let #(session_id, turn) = tools_support.allowed(hub, "c1", "{}")
   process.send(waiting, #(session_id, turn.id))
-  let assert #(200, _) = call(hub, turn, "c1", "drop", "{}")
-  assert sends(hub) == 0
-  let #(session_id, turn) = claimed(hub.context)
+  let assert #(200, _) = tools_support.call(hub, turn, "c1", "drop", "{}")
+  assert tools_support.sends(hub) == 0
+  let #(session_id, turn) = send_support.claimed(hub.context)
   process.send(waiting, #(session_id, turn.id))
   assert string.contains(
-    content(call(hub, turn, "c1", "find", "{}")),
+    send_support.content(tools_support.call(hub, turn, "c1", "find", "{}")),
     "not sent",
   )
-  assert sends(hub) == 0
+  assert tools_support.sends(hub) == 0
 }
 
-pub fn the_id_of_another_call_gives_no_result_of_it_test() {
-  use hub <- hub(Works)
-  let #(_, turn) = allowed(hub, "c1", "{}")
-  assert content(call(hub, turn, "c1", "drop", "{}")) == "worked"
+pub fn the_id_of_another_call_gives_no_result_of_it_test() -> Nil {
+  use hub <- tools_support.hub(Works)
+  let #(_, turn) = tools_support.allowed(hub, "c1", "{}")
+  assert send_support.content(tools_support.call(hub, turn, "c1", "drop", "{}"))
+    == "worked"
   assert string.contains(
-    content(call(hub, turn, "c1", "drop", "{\"id\":8}")),
+    send_support.content(tools_support.call(
+      hub,
+      turn,
+      "c1",
+      "drop",
+      "{\"id\":8}",
+    )),
     "other arguments",
   )
   assert string.contains(
-    content(call(hub, turn, "c1", "find", "{}")),
+    send_support.content(tools_support.call(hub, turn, "c1", "find", "{}")),
     "other arguments",
   )
-  assert sends(hub) == 1
+  assert tools_support.sends(hub) == 1
 }
 
-pub fn of_twenty_equal_calls_one_is_sent_test() {
-  use hub <- hub(Works)
-  let #(_, turn) = allowed(hub, "c1", "{}")
+pub fn of_twenty_equal_calls_one_is_sent_test() -> Nil {
+  use hub <- tools_support.hub(Works)
+  let #(_, turn) = tools_support.allowed(hub, "c1", "{}")
   let answers = process.new_subject()
   list.repeat(Nil, 20)
   |> list.each(fn(_) {
     use <- process.spawn
-    process.send(answers, call(hub, turn, "c1", "drop", "{}"))
+    process.send(answers, tools_support.call(hub, turn, "c1", "drop", "{}"))
   })
   let seen =
     list.repeat(Nil, 20)
     |> list.map(fn(_) {
       let assert Ok(answer) = process.receive(answers, 20_000)
-      content(answer)
+      send_support.content(answer)
     })
-  assert sends(hub) == 1
+  assert tools_support.sends(hub) == 1
   assert list.all(seen, fn(text) {
     text == "worked" || string.contains(text, unknown)
   })
   // Whoever lost the race did not write its no over the answer.
-  assert content(call(hub, turn, "c1", "drop", "{}")) == "worked"
+  assert send_support.content(tools_support.call(hub, turn, "c1", "drop", "{}"))
+    == "worked"
 }
 
-pub fn a_stopped_turn_uses_no_yes_test() {
-  use hub <- hub(Works)
-  let #(session_id, turn) = allowed(hub, "c1", "{}")
+pub fn a_stopped_turn_uses_no_yes_test() -> Nil {
+  use hub <- tools_support.hub(Works)
+  let #(session_id, turn) = tools_support.allowed(hub, "c1", "{}")
   let assert Ok(_) =
     sessions.stop_turn(hub.context.turns, session_id:, turn_id: turn.id)
-  let assert #(409, _) = call(hub, turn, "c1", "drop", "{}")
-  assert sends(hub) == 0
+  let assert #(409, _) = tools_support.call(hub, turn, "c1", "drop", "{}")
+  assert tools_support.sends(hub) == 0
 }
 
-pub fn without_a_gateway_there_are_no_tools_test() {
-  use hub <- hub(Works)
-  let #(_, turn) = claimed(hub.context)
+pub fn without_a_gateway_there_are_no_tools_test() -> Nil {
+  use hub <- tools_support.hub(Works)
+  let #(_, turn) = send_support.claimed(hub.context)
   let without =
     tools_support.Hub(..hub, context: Context(..hub.context, mcp: option.None))
   assert ask(without, turn, "find_tools", "customer")
     == #(403, "{\"error\":\"tool_denied\"}")
-  let #(_, turn) = claimed(without.context)
+  let #(_, turn) = send_support.claimed(without.context)
   // The token of the turn does not name them.
   assert ask(hub, turn, "find_tools", "customer")
     == #(403, "{\"error\":\"tool_denied\"}")

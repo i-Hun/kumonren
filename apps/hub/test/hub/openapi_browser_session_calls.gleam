@@ -5,14 +5,14 @@ import gleam/http.{Delete, Get, Post}
 import gleam/json
 import gleam/option.{None}
 import gleam/string
-import hub/api_session_support.{ask, company, sign_in, sign_in_request, with_key}
+import hub/api_session_support
 import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
-import hub/openapi_calls.{covered, expect, get, raw, without_token}
+import hub/openapi_calls
 import hub/support
 import wisp/simulate
 
-pub fn session_operation(of: Operation) {
+pub fn session_operation(of: Operation) -> Nil {
   case of.method, of.path {
     Get, "/api/v1/sign-in" -> ways(of)
     Post, "/api/v1/browser-session" -> start(of)
@@ -22,35 +22,35 @@ pub fn session_operation(of: Operation) {
   }
 }
 
-fn ways(of: Operation) {
+fn ways(of: Operation) -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
   let request = simulate.request(Get, of.path)
-  let #(of_company, _, _) = company(context, "Ada")
-  covered(of, [
-    expect(context, of, 200, request),
-    expect(of_company, of, 200, request),
+  let #(of_company, _, _) = api_session_support.company(context, "Ada")
+  openapi_calls.covered(of, [
+    openapi_calls.expect(context, of, 200, request),
+    openapi_calls.expect(of_company, of, 200, request),
   ])
 }
 
-fn start(of: Operation) {
+fn start(of: Operation) -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
-  let request = sign_in_request(support.access_token)
+  let request = api_session_support.sign_in_request(support.access_token)
   let try = fn(context, status, request) {
-    expect(context, of, status, request)
+    openapi_calls.expect(context, of, status, request)
   }
-  let #(of_company, _, _) = company(context, "Ada")
-  let long = sign_in_request(string.repeat("a", 200_000))
+  let #(of_company, _, _) = api_session_support.company(context, "Ada")
+  let long = api_session_support.sign_in_request(string.repeat("a", 200_000))
   let without = simulate.json_body(request, json.object([]))
   use away <- broken.database_away(context)
   let unavailable = try(away, 503, request)
   use defect <- broken.database_defect(context)
-  covered(of, [
+  openapi_calls.covered(of, [
     unavailable,
     try(context, 200, request),
-    try(context, 400, raw(request, "{")),
-    try(context, 401, sign_in_request("wrong")),
+    try(context, 400, openapi_calls.raw(request, "{")),
+    try(context, 401, api_session_support.sign_in_request("wrong")),
     try(of_company, 409, request),
     try(context, 413, long),
     try(context, 415, simulate.string_body(request, "Hello")),
@@ -59,24 +59,24 @@ fn start(of: Operation) {
   ])
 }
 
-fn end(of: Operation) {
+fn end(of: Operation) -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
-  let browser = sign_in(context)
-  let request = ask(browser, Delete, of.path)
-  let signed = with_key(request, browser.form_key)
+  let browser = api_session_support.sign_in(context)
+  let request = api_session_support.ask(browser, Delete, of.path)
+  let signed = api_session_support.with_key(request, browser.form_key)
   let try = fn(context, status, request) {
-    expect(context, of, status, request)
+    openapi_calls.expect(context, of, status, request)
   }
   let by_token =
     simulate.header(request, "authorization", "Bearer " <> support.access_token)
   use away <- broken.database_away(context)
   let unavailable = try(away, 503, signed)
   use defect <- broken.database_defect(context)
-  covered(of, [
+  openapi_calls.covered(of, [
     unavailable,
     try(defect, 500, signed),
-    try(context, 401, without_token(request)),
+    try(context, 401, openapi_calls.without_token(request)),
     try(context, 403, request),
     try(context, 409, by_token),
     try(context, 204, signed),
@@ -84,19 +84,20 @@ fn end(of: Operation) {
   ])
 }
 
-fn me(of: Operation) {
+fn me(of: Operation) -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
-  let request = ask(sign_in(context), Get, of.path)
+  let request =
+    api_session_support.ask(api_session_support.sign_in(context), Get, of.path)
   use away <- broken.database_away(context)
-  let unavailable = expect(away, of, 503, request)
+  let unavailable = openapi_calls.expect(away, of, 503, request)
   use defect <- broken.database_defect(context)
-  covered(of, [
+  openapi_calls.covered(of, [
     unavailable,
-    expect(defect, of, 500, request),
-    expect(context, of, 200, request),
-    expect(context, of, 200, get(of.path)),
-    expect(context, of, 401, without_token(request)),
+    openapi_calls.expect(defect, of, 500, request),
+    openapi_calls.expect(context, of, 200, request),
+    openapi_calls.expect(context, of, 200, openapi_calls.get(of.path)),
+    openapi_calls.expect(context, of, 401, openapi_calls.without_token(request)),
   ])
 }
 

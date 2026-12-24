@@ -40,7 +40,7 @@ type Cut {
   After
 }
 
-fn output(content: String, calls: List(json.Json)) {
+fn output(content: String, calls: List(json.Json)) -> fake_hub.Reply {
   let text =
     json.object([
       #("content", json.string(content)),
@@ -101,12 +101,12 @@ fn run_until(hub: Hub, at: Int, cut: Cut) -> Result(turn.End, Nil) {
             process.sleep_forever()
             Error(Nil)
           }
-          True, _ -> {
+          True, Before | True, After -> {
             process.send(died, Nil)
             process.sleep_forever()
             Error(Nil)
           }
-          False, _ -> hub.send(call)
+          False, Before | False, After -> hub.send(call)
         }
       }
       process.send(ended, fake_hub.run(send, claimed))
@@ -138,7 +138,7 @@ fn times(text: String, part: String) -> Int {
   list.length(string.split(text, part)) - 1
 }
 
-pub fn a_whole_turn_leaves_its_steps_in_the_journal_test() {
+pub fn a_whole_turn_leaves_its_steps_in_the_journal_test() -> Nil {
   let hub = fake_hub.start(serve)
   assert fake_hub.run(hub.send, claimed) == turn.Answered
   assert list.map(of(hub.calls(), "events"), fn(call) { call.key })
@@ -149,7 +149,7 @@ pub fn a_whole_turn_leaves_its_steps_in_the_journal_test() {
   assert !string.contains(journal(hub), unknown)
 }
 
-pub fn a_turn_continues_wherever_the_engine_died_test() {
+pub fn a_turn_continues_wherever_the_engine_died_test() -> Nil {
   let requests = {
     let hub = fake_hub.start(serve)
     assert fake_hub.run(hub.send, claimed) == turn.Answered
@@ -201,7 +201,7 @@ pub fn a_turn_continues_wherever_the_engine_died_test() {
 }
 
 /// Two crashes in one turn, each in the middle of its reads.
-pub fn a_turn_survives_a_second_crash_test() {
+pub fn a_turn_survives_a_second_crash_test() -> Nil {
   let hub = fake_hub.start(serve)
   assert run_until(hub, 9, Before) == Error(Nil)
   // Journal, unknown results, steering, context, model, reply, steering,
@@ -211,7 +211,7 @@ pub fn a_turn_survives_a_second_crash_test() {
   assert times(journal(hub), unknown) == 4
 }
 
-pub fn a_lost_claim_ends_the_work_at_the_next_record_test() {
+pub fn a_lost_claim_ends_the_work_at_the_next_record_test() -> Nil {
   use lost <- list.each(["journal-0", "journal-2", "journal-3", "journal-5"])
   let hub = fake_hub.start(serve)
   let send = fn(call: Call) {
@@ -289,7 +289,7 @@ const before_tool = [
   "steering", "journal-3",
 ]
 
-pub fn claim_loss_at_any_steering_read_ends_the_turn_immediately_test() {
+pub fn claim_loss_at_any_steering_read_ends_the_turn_immediately_test() -> Nil {
   // Refuse the poll after the opening, reply, tool results or final answer.
   use length <- list.each([2, 6, 11, 15])
   let hub = fake_hub.start(serve)
@@ -311,7 +311,7 @@ pub fn claim_loss_at_any_steering_read_ends_the_turn_immediately_test() {
   assert trace == list.take(expected, length)
 }
 
-pub fn a_lost_claim_reading_a_report_ends_at_the_read_test() {
+pub fn a_lost_claim_reading_a_report_ends_at_the_read_test() -> Nil {
   let #(end, trace) =
     tool_turn(
       claimed,
@@ -324,7 +324,7 @@ pub fn a_lost_claim_reading_a_report_ends_at_the_read_test() {
   assert end == turn.ClaimLost
 }
 
-pub fn a_lost_claim_on_a_result_tool_ends_both_kinds_of_turn_test() {
+pub fn a_lost_claim_on_a_result_tool_ends_both_kinds_of_turn_test() -> Nil {
   // The free profile has all result tools.
   let personal =
     hub_client.Turn(..personal_script.claimed, profile: model_profile.Free)
@@ -339,7 +339,7 @@ pub fn a_lost_claim_on_a_result_tool_ends_both_kinds_of_turn_test() {
   assert end == turn.ClaimLost
 }
 
-pub fn other_tool_refusals_still_reach_the_model_test() {
+pub fn other_tool_refusals_still_reach_the_model_test() -> Nil {
   use reply <- list.each([
     Ok(#(409, "{\"error\":\"unknown_result\"}")),
     Ok(#(404, "{\"error\":\"claim_lost\"}")),
@@ -358,7 +358,7 @@ pub fn other_tool_refusals_still_reach_the_model_test() {
 
 /// The reply was lost, so the steps may be stored: the turn is left to the next
 /// engine, never failed.
-pub fn a_silent_hub_leaves_the_turn_open_test() {
+pub fn a_silent_hub_leaves_the_turn_open_test() -> Nil {
   use silent <- list.each(["history", "journal-2", "steering", "context"])
   let hub = fake_hub.start(serve)
   let send = fn(call: Call) {
@@ -371,7 +371,7 @@ pub fn a_silent_hub_leaves_the_turn_open_test() {
   assert of(hub.calls(), "fail") == []
 }
 
-pub fn a_refused_record_fails_the_turn_test() {
+pub fn a_refused_record_fails_the_turn_test() -> Nil {
   let hub = fake_hub.start(serve)
   let send = fn(call: Call) {
     case call.key {

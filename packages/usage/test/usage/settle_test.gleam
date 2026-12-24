@@ -14,7 +14,7 @@ const command =
     cost_micro: 50,
   )
 
-pub fn a_sent_request_is_settled_test() {
+pub fn a_sent_request_is_settled_test() -> Nil {
   let store =
     fake.settle(fn(request_id, measured) {
       assert request_id == "r-1"
@@ -27,12 +27,12 @@ pub fn a_sent_request_is_settled_test() {
   assert handler.handle(store, command) == Ok(domain.Apply)
 }
 
-pub fn a_replay_is_reported_test() {
+pub fn a_replay_is_reported_test() -> Nil {
   let store = fake.settle(fn(_, _) { Ok(domain.AlreadyDone) })
   assert handler.handle(store, command) == Ok(domain.AlreadyDone)
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   let refused = fn(change) {
     let assert Error(ports.Refused(domain.Invalid(field:))) =
       handler.handle(fake.unreachable(), change)
@@ -45,7 +45,7 @@ pub fn invalid_input_never_reaches_the_store_test() {
   assert refused(Command(..command, cost_micro: 0)) == "cost_micro"
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   let failing = fn(error) { fake.settle(fn(_, _) { Error(error) }) }
   assert handler.handle(failing(ports.StoreUnavailable), command)
     == Error(ports.StoreUnavailable)

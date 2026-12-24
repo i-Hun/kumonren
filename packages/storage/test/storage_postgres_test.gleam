@@ -44,7 +44,7 @@ fn take_lock(db: pog.Connection, key: Int) -> Result(Int, storage.Failure) {
   )
 }
 
-pub fn death_of_the_caller_ends_its_transaction_test() {
+pub fn death_of_the_caller_ends_its_transaction_test() -> Nil {
   let db = pool()
   let key = int.random(1_000_000_000)
   let inside = process.new_subject()
@@ -64,7 +64,7 @@ pub fn death_of_the_caller_ends_its_transaction_test() {
 }
 
 /// Even a socket error during rollback must reach the caller as Unavailable.
-pub fn lost_connection_never_looks_like_success_test() {
+pub fn lost_connection_never_looks_like_success_test() -> Nil {
   let db = pool()
   let outcome = process.new_subject()
   let _caller =
@@ -83,7 +83,7 @@ pub fn lost_connection_never_looks_like_success_test() {
   assert number(db, "select 1") == Ok(1)
 }
 
-pub fn failed_rollback_preserves_the_callback_panic_test() {
+pub fn failed_rollback_preserves_the_callback_panic_test() -> Nil {
   let db = pool()
   let caller =
     process.spawn_unlinked(fn() {
@@ -102,14 +102,14 @@ pub fn failed_rollback_preserves_the_callback_panic_test() {
   assert decode.run(reason, decode.at([0], message)) == Ok("callback failed")
 }
 
-pub fn endless_transaction_is_cut_by_the_pool_test() {
+pub fn endless_transaction_is_cut_by_the_pool_test() -> Nil {
   let db = pool()
   assert in_transaction(db, number(_, "select 1 from pg_sleep(6)"))
     == Error(Unavailable)
   assert number(db, "select 1") == Ok(1)
 }
 
-pub fn statement_timeout_is_temporary_test() {
+pub fn statement_timeout_is_temporary_test() -> Nil {
   let result =
     in_transaction(pool(), fn(tx) {
       let assert Ok(_) =

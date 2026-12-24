@@ -165,7 +165,7 @@ fn calls(inbox: Subject(String)) -> List(String) {
   }
 }
 
-pub fn a_young_send_without_an_answer_may_still_answer_test() {
+pub fn a_young_send_without_an_answer_may_still_answer_test() -> Nil {
   let inbox = process.new_subject()
   let meter = meter(inbox, [#("r", longest_send_ms)])
   assert complete(inbox, meter, answers(inbox, []), 0)
@@ -174,7 +174,7 @@ pub fn a_young_send_without_an_answer_may_still_answer_test() {
 }
 
 /// The first reservation is neither settled nor released.
-pub fn an_abandoned_send_is_followed_by_one_under_the_next_id_test() {
+pub fn an_abandoned_send_is_followed_by_one_under_the_next_id_test() -> Nil {
   let inbox = process.new_subject()
   let meter = meter(inbox, [#("r", longest_send_ms + 1)])
   assert complete(inbox, meter, answers(inbox, []), 0)
@@ -186,7 +186,7 @@ pub fn an_abandoned_send_is_followed_by_one_under_the_next_id_test() {
     ]
 }
 
-pub fn a_saved_answer_of_a_later_id_is_replayed_test() {
+pub fn a_saved_answer_of_a_later_id_is_replayed_test() -> Nil {
   let inbox = process.new_subject()
   let meter = meter(inbox, [#("r", longest_send_ms + 1)])
   let answers = answers(inbox, [#("r/2", saved(domain.digest(input)))])
@@ -195,14 +195,14 @@ pub fn a_saved_answer_of_a_later_id_is_replayed_test() {
     == ["find r", "reserve r", "mark_sent r", "find r/2", "settle r/2"]
 }
 
-pub fn a_saved_answer_of_a_later_id_with_another_input_is_refused_test() {
+pub fn a_saved_answer_of_a_later_id_with_another_input_is_refused_test() -> Nil {
   let inbox = process.new_subject()
   let meter = meter(inbox, [#("r", longest_send_ms + 1)])
   let answers = answers(inbox, [#("r/2", saved("another"))])
   assert complete(inbox, meter, answers, 0) == Error(handler.RequestIdReused)
 }
 
-pub fn a_young_later_id_may_still_answer_test() {
+pub fn a_young_later_id_may_still_answer_test() -> Nil {
   let inbox = process.new_subject()
   let meter = meter(inbox, [#("r", longest_send_ms + 1), #("r/2", 10)])
   assert complete(inbox, meter, answers(inbox, []), 0)
@@ -212,7 +212,7 @@ pub fn a_young_later_id_may_still_answer_test() {
 
 /// Skipped ids are not sends of this call: the provider may still refuse it
 /// twice and answer the third time.
-pub fn abandoned_ids_do_not_use_up_the_attempts_test() {
+pub fn abandoned_ids_do_not_use_up_the_attempts_test() -> Nil {
   let inbox = process.new_subject()
   let meter =
     meter(inbox, [

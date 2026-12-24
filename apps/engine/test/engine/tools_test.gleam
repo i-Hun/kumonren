@@ -47,7 +47,7 @@ fn received(calls: process.Subject(Call)) -> List(Call) {
   }
 }
 
-pub fn a_result_is_read_from_the_asked_byte_test() {
+pub fn a_result_is_read_from_the_asked_byte_test() -> Nil {
   let #(report, asked) =
     run(
       "read_result",
@@ -73,7 +73,7 @@ pub fn a_result_is_read_from_the_asked_byte_test() {
   assert call.body == "{\"result\":3,\"offset\":0}"
 }
 
-pub fn an_edit_has_one_key_for_one_call_test() {
+pub fn an_edit_has_one_key_for_one_call_test() -> Nil {
   let edited = Ok(#(200, "{\"state\":\"edited\"}"))
   let #(report, asked) =
     run(
@@ -95,7 +95,7 @@ pub fn an_edit_has_one_key_for_one_call_test() {
   assert second.body == "{\"result\":4,\"action\":\"remove\"}"
 }
 
-pub fn the_results_are_listed_with_their_numbers_test() {
+pub fn the_results_are_listed_with_their_numbers_test() -> Nil {
   let body =
     "{\"results\":[{\"result\":3,\"tool\":\"atlas.read\",\"arguments\":\"{}\",\"bytes\":9,\"in_summary\":true},{\"result\":5,\"tool\":\"read_result\",\"arguments\":\"{}\",\"bytes\":7,\"in_summary\":false}]}"
   let #(report, _) = run("list_results", "{}", Ok(#(200, body)))
@@ -107,7 +107,7 @@ pub fn the_results_are_listed_with_their_numbers_test() {
 }
 
 /// The model reads the refusal and may try something else.
-pub fn a_refusal_is_a_result_test() {
+pub fn a_refusal_is_a_result_test() -> Nil {
   let refused = Ok(#(404, "{\"error\":\"unknown_result\"}"))
   let #(report, _) = run("read_result", "{\"result\":99}", refused)
   assert report == agent_loop.errored("c 1", "error: unknown_result")
@@ -115,7 +115,7 @@ pub fn a_refusal_is_a_result_test() {
   assert report == agent_loop.errored("c 1", "error: unknown_result")
 }
 
-pub fn a_broken_call_asks_the_hub_nothing_test() {
+pub fn a_broken_call_asks_the_hub_nothing_test() -> Nil {
   use #(name, arguments) <- list.each([
     #("read_result", "{\"result\":\"three\"}"),
     #("edit_result", "{\"result\":3}"),

@@ -141,7 +141,7 @@ fn drain_of(turns: sessions.TurnStore, sandboxed: Bool, attempt: Int) -> Nil {
   let key = fresh("drain") <> "-" <> int.to_string(attempt)
   case sessions.claim_turn(turns, key, 3600, sandboxed) {
     Ok(sessions.Claimed(..)) -> drain_of(turns, sandboxed, attempt + 1)
-    _ -> Nil
+    Ok(sessions.NothingToClaim) | Error(_) -> Nil
   }
 }
 
@@ -174,14 +174,14 @@ pub fn kinds(events: List(audit.Recorded)) -> List(String) {
 pub fn code_fact(event: audit.Recorded, name: String) -> Result(String, Nil) {
   case dict_get(event, name) {
     Ok(audit.Code(value)) -> Ok(value)
-    _ -> Error(Nil)
+    Ok(audit.Number(_)) | Error(Nil) -> Error(Nil)
   }
 }
 
 pub fn number_fact(event: audit.Recorded, name: String) -> Result(Int, Nil) {
   case dict_get(event, name) {
     Ok(audit.Number(value)) -> Ok(value)
-    _ -> Error(Nil)
+    Ok(audit.Code(_)) | Error(Nil) -> Error(Nil)
   }
 }
 

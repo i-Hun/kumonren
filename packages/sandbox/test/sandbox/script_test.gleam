@@ -18,36 +18,36 @@ fn run(text: String, seconds: Int) -> domain.Output {
   output
 }
 
-pub fn output_and_exit_code_come_back_test() {
+pub fn output_and_exit_code_come_back_test() -> Nil {
   assert run("echo out; echo err >&2; exit 2", 5)
     == Output(text: "out\nerr\n", exit_code: 2, timed_out: False, cut: False)
 }
 
-pub fn silent_failure_keeps_its_code_test() {
+pub fn silent_failure_keeps_its_code_test() -> Nil {
   assert run("exit 2", 5)
     == Output(text: "", exit_code: 2, timed_out: False, cut: False)
 }
 
-pub fn hanging_command_is_stopped_test() {
+pub fn hanging_command_is_stopped_test() -> Nil {
   let output = run("echo before; sleep 60", 1)
   assert output.timed_out
   assert output.text == "before\n"
 }
 
-pub fn endless_output_is_cut_test() {
+pub fn endless_output_is_cut_test() -> Nil {
   let output = run("yes", 20)
   assert output.cut
   assert !output.timed_out
   assert string.code_unit_size(output.text) == domain.output_limit
 }
 
-pub fn background_program_does_not_hold_the_answer_test() {
+pub fn background_program_does_not_hold_the_answer_test() -> Nil {
   let output = run("sleep 30 & echo started", 20)
   assert output.text == "started\n"
   assert output.exit_code == 0
   assert !output.timed_out
 }
 
-pub fn broken_bytes_do_not_break_the_answer_test() {
+pub fn broken_bytes_do_not_break_the_answer_test() -> Nil {
   assert run("printf 'a\\xff\\x00b'", 5).text == "ab"
 }

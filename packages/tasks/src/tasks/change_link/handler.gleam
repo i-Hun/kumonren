@@ -1,6 +1,7 @@
 //// Slice: make a task wait for another one, or stop waiting.
 
 import gleam/result
+import tasks/checks
 import tasks/domain
 import tasks/ports
 
@@ -10,7 +11,7 @@ pub fn handle(
   change: domain.LinkChange,
 ) -> Result(domain.Step, ports.StoreError) {
   use _ <- result.try(
-    domain.check_link(link) |> result.map_error(ports.Refused),
+    checks.check_link(link) |> result.map_error(ports.Refused),
   )
   store.change_link(link, change)
 }
