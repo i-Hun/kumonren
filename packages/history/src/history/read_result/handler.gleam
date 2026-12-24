@@ -4,7 +4,9 @@
 import gleam/bool
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import history/domain.{Recorded, Said, ToolResult}
+import history/domain.{
+  CallHeld, CallStarted, Compacted, ModelReply, Said, System, ToolResult, User,
+}
 import history/excerpt
 import history/ports.{type HistoryStore}
 
@@ -42,10 +44,19 @@ pub fn handle(store: HistoryStore, command: Command) -> Result(Part, Refusal) {
     |> result.map_error(store_refusal),
   )
   case found {
-    Some(Recorded(event: Said(ToolResult(content:, ..)), ..)) ->
-      part(content, command.offset, command.bytes)
-      |> result.replace_error(Rejected(domain.InvalidNumber))
-    Some(_) | None -> Error(UnknownResult)
+    None -> Error(UnknownResult)
+    Some(recorded) ->
+      case recorded.event {
+        Said(ToolResult(content:, ..)) ->
+          part(content, command.offset, command.bytes)
+          |> result.replace_error(Rejected(domain.InvalidNumber))
+        Said(System(_))
+        | Said(User(_))
+        | Said(ModelReply(..))
+        | Compacted(_)
+        | CallStarted(_)
+        | CallHeld(_) -> Error(UnknownResult)
+      }
   }
 }
 

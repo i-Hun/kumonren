@@ -63,13 +63,43 @@ pub fn show(
     |> result.map_error(EventRefused)
   }
   use not_shown <- result.map_error(stored)
+  let log = fn() {
+    wisp.log_error("reply text not shown: " <> string.inspect(not_shown))
+  }
   case not_shown {
-    // The turn ended or went to another engine while the model still wrote.
-    ClaimRefused(sessions.TurnStopped)
-    | ClaimRefused(sessions.ClaimLost)
-    | ClaimRefused(sessions.TurnFinished)
-    | EventRefused(storage.Constraint("turn_has_ended")) -> Nil
-    ClaimRefused(_) | TextRefused(_) | EventRefused(_) ->
-      wisp.log_error("reply text not shown: " <> string.inspect(not_shown))
+    TextRefused(_) -> log()
+    ClaimRefused(refusal) ->
+      case refusal {
+        // The turn ended or went to another engine while the model still wrote.
+        sessions.TurnStopped | sessions.ClaimLost | sessions.TurnFinished -> Nil
+        sessions.InvalidSessionId
+        | sessions.InvalidRequestKey
+        | sessions.InvalidTurnId
+        | sessions.InvalidClaimKey
+        | sessions.InvalidCode
+        | sessions.InvalidSandboxName
+        | sessions.InvalidClaimNumber
+        | sessions.InvalidLease
+        | sessions.InvalidSequence
+        | sessions.EmptyText
+        | sessions.EmptyAnswer
+        | sessions.NullCharacter
+        | sessions.TextTooLong(_)
+        | sessions.RequestKeyReused
+        | sessions.TurnIdReused
+        | sessions.UnknownMessage
+        | sessions.UnknownTurn
+        | sessions.UnknownSession
+        | sessions.NotClaimed
+        | sessions.StopNotRequested
+        | sessions.ClaimFinished
+        | sessions.TryAgain
+        | sessions.StoreDefect(_) -> log()
+      }
+    EventRefused(failure) ->
+      case failure {
+        storage.Constraint("turn_has_ended") -> Nil
+        storage.Constraint(_) | storage.Unavailable | storage.Defect(_) -> log()
+      }
   }
 }

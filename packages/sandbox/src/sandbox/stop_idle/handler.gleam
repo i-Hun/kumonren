@@ -28,7 +28,8 @@ pub fn handle(
       case outcome {
         // It was stopped or removed after the list was made.
         Error(ports.NotRunning) -> Ok(#(name, Ok(Nil)))
-        _ -> Ok(#(name, outcome))
+        Ok(Nil) | Error(ports.Unavailable(_)) | Error(ports.Refused(_)) ->
+          Ok(#(name, outcome))
       }
     }
   }

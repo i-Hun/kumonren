@@ -102,19 +102,8 @@ pub fn decide_claim(
   waiting: Option(TurnContent),
 ) -> ClaimDecision {
   case claimed, waiting {
-    Some(TurnContent(state:, ..)), _ if state != Running ->
-      ClaimRefuse(domain.ClaimFinished)
-    Some(TurnContent(
-      turn_id:,
-      session_id:,
-      question:,
-      claim: Some(Current(number:, live: True, ..)),
-      ..,
-    )),
-      _
-    -> ClaimReplay(turn_id:, session_id:, question:, claim_number: number)
-    Some(_), _ -> ClaimRefuse(domain.ClaimFinished)
-    None, Some(TurnContent(state:, ..)) if state != Running -> ClaimNothing
+    Some(turn), _ -> claim_again(turn)
+    None, Some(turn) if turn.state != Running -> ClaimNothing
     None, Some(turn) ->
       ClaimWrite(
         turn_id: turn.turn_id,
@@ -123,6 +112,20 @@ pub fn decide_claim(
         claim_number: next_number(turn.claim),
       )
     None, None -> ClaimNothing
+  }
+}
+
+/// The claim key came again: the answer is the same while its claim is live.
+fn claim_again(turn: TurnContent) -> ClaimDecision {
+  case turn.claim {
+    Some(claim) if turn.state == Running && claim.live ->
+      ClaimReplay(
+        turn_id: turn.turn_id,
+        session_id: turn.session_id,
+        question: turn.question,
+        claim_number: claim.number,
+      )
+    Some(Current(..)) | None -> ClaimRefuse(domain.ClaimFinished)
   }
 }
 
@@ -153,18 +156,20 @@ pub fn standing(
     Some(TurnContent(claim: None, ..)) -> Error(domain.NotClaimed)
     Some(TurnContent(claim: Some(claim), ..)) if claim.number != claim_number ->
       Error(domain.ClaimLost)
-    Some(TurnContent(state: Stopping, claim: Some(claim), ..))
-    | Some(TurnContent(state: Stopped, claim: Some(claim), ..)) ->
-      case claim.may_interrupt {
-        True -> Error(domain.TurnStopped)
-        False -> Error(domain.ClaimLost)
+    Some(TurnContent(state:, claim: Some(claim), ..)) ->
+      case state {
+        Stopping | Stopped ->
+          case claim.may_interrupt {
+            True -> Error(domain.TurnStopped)
+            False -> Error(domain.ClaimLost)
+          }
+        Running ->
+          case claim.live {
+            True -> Ok(Holding)
+            False -> Error(domain.ClaimLost)
+          }
+        Waiting | Done(..) | Failed(..) -> Ok(Ended(state))
       }
-    Some(TurnContent(state: Running, claim: Some(claim), ..)) ->
-      case claim.live {
-        True -> Ok(Holding)
-        False -> Error(domain.ClaimLost)
-      }
-    Some(TurnContent(state:, ..)) -> Ok(Ended(state))
   }
 }
 

@@ -197,14 +197,14 @@ pub fn model_call(
         reply.problem("model_not_allowed", 403)
       })
       let id = turn_id <> "/" <> key
-      case context.provider, call {
-        None, _ -> reply.problem("provider_not_configured", 503)
-        Some(provider), SessionSummary(bytes) -> {
+      use provider <- configured(context.provider)
+      case call {
+        SessionSummary(bytes) -> {
           use input, publish <- session_summary.run(context, grant, key, bytes)
           use output, _ <- ask(context, provider, grant, id, input, None)
           publish(output)
         }
-        Some(provider), ModelInput(input, show_text) -> {
+        ModelInput(input, show_text) -> {
           let show = case show_text && reply_text.may_show(grant) {
             True ->
               Some(fn(request_id, text) {
@@ -217,6 +217,16 @@ pub fn model_call(
         }
       }
     }
+  }
+}
+
+fn configured(
+  provider: Option(models.Provider),
+  next: fn(models.Provider) -> Response,
+) -> Response {
+  case provider {
+    None -> reply.problem("provider_not_configured", 503)
+    Some(provider) -> next(provider)
   }
 }
 
@@ -255,15 +265,7 @@ fn ask(
       go_on: fn() { turn_access.still_holds(context, grant) },
     )
   case completion {
-    Error(refusal) -> {
-      // The hub's route changed while the turn kept its token.
-      case refusal {
-        models.RouteNotAllowed ->
-          model_record.refused(context.db, grant, "model_not_allowed")
-        _ -> Nil
-      }
-      refused_call.response(refusal)
-    }
+    Error(refusal) -> refused_call.response(context, grant, refusal)
     // Another model than the allowed one answered: the turn fails (ADR-0030).
     Ok(models.Completion(model:, ..)) if model != grant.model ->
       case
@@ -325,7 +327,14 @@ pub fn tool_call(
         Error(refusal) -> {
           case refusal {
             mcp_hub.ToolDenied -> turn_access.tool_refused(context, grant)
-            _ -> Nil
+            mcp_hub.InvalidName
+            | mcp_hub.InvalidReport
+            | mcp_hub.NameTaken
+            | mcp_hub.InvalidTurnId
+            | mcp_hub.UnknownDocument
+            | mcp_hub.InvalidCitation(_)
+            | mcp_hub.TryAgain
+            | mcp_hub.Failed(_) -> Nil
           }
           reply.refused_document(refusal)
         }

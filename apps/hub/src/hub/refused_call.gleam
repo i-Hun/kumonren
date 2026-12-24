@@ -1,14 +1,25 @@
 //// What the engine is told when a model request is refused.
 
 import gleam/string
+import hub/context.{type Context}
+import hub/model_record
 import hub/reply
+import identity
 import models
 import wisp.{type Response}
 
-pub fn response(refusal: models.Refusal) -> Response {
+pub fn response(
+  context: Context,
+  grant: identity.Grant,
+  refusal: models.Refusal,
+) -> Response {
   case refusal {
     models.AdmissionDenied(code) -> reply.problem(code, 409)
-    models.RouteNotAllowed -> reply.problem("model_not_allowed", 403)
+    // The hub's route changed while the turn kept its token.
+    models.RouteNotAllowed -> {
+      model_record.refused(context.db, grant, "model_not_allowed")
+      reply.problem("model_not_allowed", 403)
+    }
     models.InvalidInput -> reply.problem("invalid_input", 422)
     models.ImagesNotAllowed -> reply.problem("images_not_allowed", 409)
     models.UnknownImage -> reply.problem("unknown_image", 409)
