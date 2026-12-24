@@ -38,7 +38,7 @@ pub fn accept_message(
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(#(text, agent)) -> {
       use choose <- written_agent.choose(context, session_id, agent)
-      let receipt = case choose {
+      let accepted = case choose {
         None ->
           context.accept_message(session_id, request_key, text, sandbox_name)
         Some(choose) ->
@@ -50,7 +50,7 @@ pub fn accept_message(
             choose,
           )
       }
-      case receipt {
+      case accepted {
         Ok(sessions.Accepted(sequence:)) -> receipt(sequence, False)
         Ok(sessions.Replayed(sequence:)) -> receipt(sequence, True)
         Error(refusal) -> reply.refuse(refusal)

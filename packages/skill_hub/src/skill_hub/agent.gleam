@@ -8,7 +8,7 @@ import gleam/result
 import gleam/string
 import skill_hub/domain.{
   type Agent, type Card, type Problem, Agent, FieldInvalid, FieldUnknown,
-  InstructionsTooLong, ToolUnknown,
+  InstructionsTooLong, NoInstructions, ToolUnknown,
 }
 import skill_hub/front_matter.{type Fields}
 import taffy/value
@@ -31,9 +31,12 @@ const tool_characters =
 pub fn read(text: String) -> Result(#(Card, Agent), List(Problem)) {
   use #(fields, below) <- result.try(front_matter.split(text))
   let instructions = string.trim(below)
-  let too_long = case string.length(instructions) > instructions_limit {
-    True -> [InstructionsTooLong(instructions_limit)]
-    False -> []
+  let wrong_text = case string.length(instructions) {
+    0 -> [NoInstructions]
+    length if length > instructions_limit -> [
+      InstructionsTooLong(instructions_limit),
+    ]
+    _ -> []
   }
   let unknown =
     list.filter(fields, fn(field) {
@@ -44,7 +47,7 @@ pub fn read(text: String) -> Result(#(Card, Agent), List(Problem)) {
     front_matter.card(
       fields,
       agent: True,
-      others: list.append(unknown, too_long),
+      others: list.append(unknown, wrong_text),
     )
   let tools = entries(fields, "tools", check_tool)
   let skills = entries(fields, "skills", check_skill)
@@ -124,14 +127,18 @@ fn check_tool(text: String) -> Result(Nil, Problem) {
 
 fn check_skill(text: String) -> Result(Nil, Problem) {
   let named = case string.split(text, "/") {
-    ["company", name] -> Ok(name)
-    ["team", team, name] | ["personal", team, name] if team != "" -> Ok(name)
+    ["company", name] -> Ok(#("company", name))
+    ["team" as kind, owner, name] | ["personal" as kind, owner, name]
+      if owner != ""
+    -> Ok(#(kind <> "/" <> owner, name))
     _ -> Error(Nil)
   }
-  let known = result.is_ok(domain.check_identifier(text, "skills"))
   case named {
-    Ok(name) ->
-      case known && front_matter.is_name(name) {
+    Ok(#(scope, name)) ->
+      case
+        result.is_ok(domain.check_identifier(scope, "skills"))
+        && front_matter.is_name(name)
+      {
         True -> Ok(Nil)
         False -> Error(FieldInvalid("skills"))
       }

@@ -9,7 +9,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/agent_support
-import hub/context.{type Context}
+import hub/context.{type Context, Context}
 import hub/mcp/tools_api
 import hub/mcp/tools_support.{Works}
 import hub/send
@@ -244,6 +244,44 @@ pub fn a_message_that_is_not_accepted_chooses_nothing_test() -> Nil {
   assert chosen() == Ok(None)
   assert agent_support.say(context, session, "again", agent).0 == 202
   assert chosen() == Ok(Some(agent))
+}
+
+/// A message finds that another one chose between its check and its write.
+pub fn the_faster_of_two_choices_stays_test() -> Nil {
+  use db <- support.with_database
+  let context = support.hub(db, None)
+  let name = support.fresh("a")
+  agent_support.publish(db, "company", name, 1, "", "Help.")
+  let session = support.fresh("s")
+  let accept = context.accept_for_agent
+  let slow =
+    Context(..context, accept_for_agent: fn(id, key, text, sandbox, choose) {
+      let assert Ok(True) =
+        skill_hub.choose_agent(
+          db,
+          conversation: id,
+          scope: "company",
+          name: "faster",
+        )
+      accept(id, key, text, sandbox, choose)
+    })
+  let agent = "company/" <> name
+  assert agent_support.say(slow, session, "hello", agent).0 == 503
+  // The message is not stored either.
+  assert support.read(context, session).0 == 404
+  assert agent_support.say(context, session, "hello", agent).0 == 409
+}
+
+pub fn a_hub_that_compares_reports_has_no_other_agent_test() -> Nil {
+  use db <- support.with_database
+  let context = support.hub(db, None)
+  let name = support.fresh("a")
+  agent_support.publish(db, "company", name, 1, "", "Help.")
+  let session = support.fresh("s")
+  let comparing = support.comparing(context)
+  assert agent_support.say(comparing, session, "hello", "company/" <> name).0
+    == 404
+  assert written_agent.of_conversation(context, session) == Ok(None)
 }
 
 pub fn a_turn_from_before_the_choice_goes_on_without_the_agent_test() -> Nil {

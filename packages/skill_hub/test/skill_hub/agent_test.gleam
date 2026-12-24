@@ -9,7 +9,7 @@ import skill_hub/bundle
 import skill_hub/check
 import skill_hub/domain.{
   type Problem, BesideAgent, FieldInvalid, FieldMissing, FieldUnknown, File,
-  Finding, InstructionsTooLong, OtherName, ToolUnknown,
+  Finding, InstructionsTooLong, NoInstructions, OtherName, ToolUnknown,
 }
 import skill_hub/fake
 
@@ -123,6 +123,19 @@ pub fn an_agent_is_one_file_with_the_name_of_its_record_test() -> Nil {
   let other = string.replace(fake.agent, "on-call", "standby")
   assert checked([File("AGENT.md", other)])
     == Error([Finding("AGENT.md", OtherName("standby"))])
+}
+
+pub fn an_agent_needs_an_instruction_test() -> Nil {
+  assert agent.read("---\nname: on-call\ndescription: a\n---\n \n")
+    == Error([NoInstructions])
+}
+
+pub fn the_longest_scope_and_name_fit_test() -> Nil {
+  let skill = fn(owner) {
+    "team/" <> string.repeat("t", owner) <> "/" <> string.repeat("s", 64)
+  }
+  assert problems("skills: [" <> skill(63) <> "]") == []
+  assert problems("skills: [" <> skill(200) <> "]") == [FieldInvalid("skills")]
 }
 
 pub fn only_the_file_of_an_agent_is_read_as_one_test() -> Nil {

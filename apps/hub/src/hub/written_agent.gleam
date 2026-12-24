@@ -286,7 +286,11 @@ fn load(context: Context, agent: Address, version: Int) -> Result(Agent, Stop) {
     |> result.map_error(skill_refused),
   )
   skill_hub.agent(found.files)
-  |> result.map_error(fn(_) { broken("a version that is no agent") })
+  |> result.map_error(fn(_) {
+    // The hub has a tool less than when it was published, for example.
+    wisp.log_error("written agent: the check refuses a version in use")
+    NotThere
+  })
 }
 
 /// Those of the `offered` tools of the hub that a turn gets. The three for MCP
