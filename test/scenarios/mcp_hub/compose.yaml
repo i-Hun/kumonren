@@ -4,6 +4,10 @@
 # deploy/compose.
 services:
   hub:
+    environment:
+      # With reports the engine compares them and calls no other tools.
+      KUMOREN_REPORT_A: !reset null
+      KUMOREN_REPORT_B: !reset null
     ports: !override
       - "127.0.0.1:${SCENARIO_HUB_PORT:?run run.py}:4000"
       - "127.0.0.1:${SCENARIO_CHANNEL_PORT:?run run.py}:4443"
@@ -12,6 +16,11 @@ services:
     networks: !override [mcp, mcp-servers]
     ports:
       - "127.0.0.1:${SCENARIO_GATEWAY_PORT:?run run.py}:3000"
+
+  provider:
+    volumes: !reset []
+    ports:
+      - "127.0.0.1:${SCENARIO_PROVIDER_PORT:?run run.py}:8080"
 
   mcp-servers:
     image: wiremock/wiremock:3.13.1@sha256:d61e7720f89483fdef5366843b58d1dfd06bcce5828179c9f2f54de5c28354b0

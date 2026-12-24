@@ -193,6 +193,7 @@ fn send(asker: Asker, tool: mcp_hub.Tool, call: Call) -> mcp_calls.Outcome {
     tool: tool.name,
     protocol: tool.protocol,
     arguments: call.arguments,
+    output: tool.output,
   )
 }
 
@@ -216,8 +217,8 @@ fn settle(
   }
   case outcome {
     mcp_calls.Answered(text:) -> finish(Ok(text))
-    mcp_calls.Failed(message:) -> {
-      use <- unsent("not sent: the gateway failed: " <> message)
+    mcp_calls.Failed -> {
+      use <- unsent("not sent: the gateway failed")
       finish(Error(Nil))
     }
     mcp_calls.NoAnswer -> {

@@ -22,8 +22,13 @@ pub type Answers {
   Breaks
   /// The server does the work and answers like the hub that refuses.
   Pretends
+  /// The server gets the call and answers with this JSON.
+  Says(String)
   /// The gateway does not ask the hub.
   Down
+  /// The gateway does not ask the hub either, and gives an error with this
+  /// message: a server of 2025-11-25 refused its greeting.
+  Fails(String)
 }
 
 pub type Hub {
@@ -32,8 +37,8 @@ pub type Hub {
 
 pub fn text(mode_of_drop: String) -> String {
   "{\"url\":\"http://crm/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"Customers\",\"tools\":["
-  <> "{\"name\":\"find\",\"description\":\"Finds a customer\",\"input_schema\":{\"type\":\"object\"},\"mode\":\"allow\"},"
-  <> "{\"name\":\"drop\",\"description\":\"Deletes a customer\",\"input_schema\":{},\"mode\":\""
+  <> "{\"name\":\"find\",\"description\":\"Finds a customer\",\"input_schema\":{\"type\":\"object\"},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"},"
+  <> "{\"name\":\"drop\",\"description\":\"Deletes a customer\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\""
   <> mode_of_drop
   <> "\"}]}"
 }
@@ -95,8 +100,8 @@ fn gateway(
     let tool = string.replace(name, hub.server <> "_", hub.server <> "/")
     meanwhile(hub)
     let allowed = case answers {
-      Down -> Ok(False)
-      Works | Breaks | Pretends -> {
+      Down | Fails(_) -> Ok(False)
+      Works | Breaks | Pretends | Says(_) -> {
         let assert Ok(about) =
           mcp_hub.describe_tool(
             mcp_hub.catalog(hub.db),
@@ -112,6 +117,10 @@ fn gateway(
         process.send(hub.sent, Nil)
         Ok(result(False, "worked"))
       }
+      Ok(True), Says(result) -> {
+        process.send(hub.sent, Nil)
+        Ok("{\"id\":1," <> result <> "}")
+      }
       Ok(True), Pretends -> {
         process.send(hub.sent, Nil)
         Ok(result(True, "kumoren refused: needs_yes"))
@@ -121,7 +130,11 @@ fn gateway(
         Error(Nil)
       }
       _, Down -> Error(Nil)
-      _, Works | _, Breaks | _, Pretends ->
+      _, Fails(message) ->
+        Ok(
+          "{\"id\":1,\"error\":{\"code\":1,\"message\":\"" <> message <> "\"}}",
+        )
+      _, Works | _, Breaks | _, Pretends | _, Says(_) ->
         Ok(result(True, "kumoren refused: needs_yes"))
     }
   }

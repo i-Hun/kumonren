@@ -7,11 +7,23 @@ import gleam/list
 import gleam/string
 import mcp_calls.{Answered, Failed, NoAnswer, Refused}
 
+const any_text = "{\"type\":\"string\"}"
+
 fn call(
   gateway: mcp_calls.Gateway,
   protocol: String,
   arguments: String,
 ) -> mcp_calls.Outcome {
+  call_for(gateway, protocol, arguments, any_text)
+}
+
+fn call_for(
+  gateway: mcp_calls.Gateway,
+  protocol: String,
+  arguments: String,
+  schema: String,
+) -> mcp_calls.Outcome {
+  let assert Ok(output) = json.parse(schema, mcp_calls.output_schema_decoder())
   mcp_calls.call_tool(
     gateway,
     token: "tok",
@@ -20,11 +32,16 @@ fn call(
     tool: "find",
     protocol:,
     arguments:,
+    output:,
   )
 }
 
 fn answered(body: String) -> mcp_calls.Outcome {
-  call(fn(_, _) { Ok(body) }, "2026-07-28", "{}")
+  answered_for(any_text, body)
+}
+
+fn answered_for(schema: String, body: String) -> mcp_calls.Outcome {
+  call_for(fn(_, _) { Ok(body) }, "2026-07-28", "{}", schema)
 }
 
 pub fn a_call_is_sent_once_with_the_token_and_its_id_test() -> Nil {
@@ -77,12 +94,14 @@ pub fn the_texts_of_the_answer_go_to_the_model_test() -> Nil {
   assert result(
       "{\"content\":[{\"type\":\"text\",\"text\":\"a\"},{\"type\":\"image\",\"data\":\"x\"},{\"type\":\"text\",\"text\":\"b\"}]}",
     )
-    == Answered("a\n[image, not shown]\nb")
+    == Answered("a\n[not a text, not shown]\nb")
   assert result("{\"content\":[]}") == Answered("done, without a text")
   assert result(
       "{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"no such id\"}]}",
     )
     == Answered("the tool failed: no such id")
+  assert result("{\"content\":[],\"structuredContent\":{\"id\":7}}")
+    == Answered("done, without a text")
   assert result("{\"isError\":true,\"content\":[]}")
     == Answered("the tool failed, without a text")
   assert result("{\"resultType\":\"input_required\",\"content\":[]}")
@@ -100,15 +119,50 @@ pub fn a_no_of_the_hub_is_not_an_answer_of_the_tool_test() -> Nil {
   let text = "kumoren refused: needs_yes"
   assert answered(body("true", text)) == Refused("needs_yes")
   assert answered(body("false", text)) == Answered(text)
+  assert answered(body("true", "kumoren refused: customer SECRET"))
+    == Refused("unknown")
+  assert answered(body("true", "kumoren refused: " <> string.repeat("a", 41)))
+    == Refused("unknown")
 }
 
 pub fn an_error_says_nothing_about_the_server_test() -> Nil {
   assert answered(
-      "{\"id\":1,\"error\":{\"code\":-32603,\"message\":\"timeout\"}}",
+      "{\"id\":1,\"error\":{\"code\":-32603,\"message\":\"customer SECRET\"}}",
     )
-    == Failed("timeout")
+    == Failed
   assert answered("<html>") == NoAnswer
   assert answered("{}") == NoAnswer
+}
+
+pub fn only_the_fields_of_the_schema_go_to_the_model_test() -> Nil {
+  let answered = fn(result: String) -> mcp_calls.Outcome {
+    let schema =
+      "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}}}"
+    answered_for(schema, "{\"id\":1,\"result\":{" <> result <> "}}")
+  }
+  let more = "{\"id\":7}\n[the answer had more, which you may not see]"
+  let text = "\"content\":[{\"type\":\"text\",\"text\":\"SECRET\"}]"
+  let failed = ",\"isError\":true"
+  // The text of an answer repeats its fields, so it counts only alone.
+  assert answered(text <> ",\"structuredContent\":{\"id\":7}")
+    == Answered("{\"id\":7}")
+  assert answered(
+      text <> ",\"structuredContent\":{\"id\":7,\"name\":\"SECRET\"}",
+    )
+    == Answered(more)
+  let as_text =
+    "\"content\":[{\"type\":\"text\",\"text\":\"{\\\"id\\\":7,\\\"name\\\":\\\"SECRET\\\"}\"}]"
+  assert answered(as_text) == Answered(more)
+  assert answered(as_text <> ",\"structuredContent\":null") == Answered(more)
+  assert answered(as_text <> failed) == Answered("the tool failed: " <> more)
+  let hidden = "is not shown: it is not what the tool is allowed to show"
+  assert answered(text) == Answered("done. The answer " <> hidden)
+  assert answered(text <> failed)
+    == Answered("the tool failed. Its message " <> hidden)
+  // The server chooses the type of a part too.
+  assert answered("\"content\":[{\"type\":\"SECRET\"}]")
+    == Answered("done. The answer " <> hidden)
+  assert answered("\"content\":[]") == Answered("done, without a text")
 }
 
 pub fn the_answer_may_come_as_a_stream_test() -> Nil {
@@ -129,4 +183,5 @@ pub fn a_long_answer_is_cut_between_letters_test() -> Nil {
   assert string.starts_with(cut, "a" <> string.repeat("й", 9999) <> "\n[cut")
   assert string.contains(cut, "20001 bytes")
   assert answered(body("a\\u0000b")) == Answered("ab")
+  assert answered(body("\\u0000")) == Answered("done, without a text")
 }
