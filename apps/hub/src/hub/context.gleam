@@ -97,8 +97,11 @@ pub type Context {
     conversations: Conversations,
     /// Adds an entry to the action log that describes no change of its own.
     record: fn(audit.Action) -> Result(Nil, storage.Failure),
-    /// May work go on for a person who is not here.
+    /// May work go on for a person who is not here. This and `may_start` can ask
+    /// the provider: never inside a transaction.
     is_active: fn(String) -> Result(Bool, people.Refusal),
+    /// May new work start for a person who is not here.
+    may_start: fn(String) -> Result(people.Start, people.Refusal),
     engine_token: String,
     /// Authority for launcher callbacks only, never included in engine grants.
     launcher_token: Option(String),
@@ -159,14 +162,17 @@ pub fn build(
 ) -> Context {
   let turns = sessions.postgres_turns(db)
   let person_store = people.postgres(db)
+  let provider_of_company = option.map(config.company, people.provider)
+  let background = people.background(person_store, provider_of_company)
   Context(
     access_token: config.access_token,
     people: person_store,
-    company: option.map(config.company, people.provider),
+    company: provider_of_company,
     callback_path: company.callback_path(config.company),
     conversations: conversations(db),
     record: audit.record_action(db, _),
-    is_active: fn(person_id) { people.is_active(person_store, person_id:) },
+    is_active: background.may_go_on,
+    may_start: background.may_start,
     engine_token: config.engine_token,
     launcher_token: option.map(config.launcher, fn(launcher) { launcher.token }),
     accept_message: fn(session_id, request_key, text, sandbox_name) {

@@ -21,6 +21,29 @@ pub type Message {
   )
 }
 
+/// Why the posts of a channel wait.
+pub type Reason {
+  /// Their person has to sign in once.
+  SignIn
+  /// Nobody could say whether their person may start work.
+  NoAnswer
+}
+
+/// `seen_ms` is the last post of the channel when it was read.
+pub type Hold {
+  Hold(reason: Reason, seen_ms: Int)
+}
+
+/// What became of a call that lets a channel wait.
+pub type Held {
+  Held(
+    /// It did not wait for this reason before.
+    is_new: Bool,
+    /// How long it has waited for it.
+    seconds: Int,
+  )
+}
+
 /// The question that a card shows, and the digest of the action it asks for.
 pub type Card {
   Card(approval_id: String, action_digest: String)
@@ -48,5 +71,9 @@ pub type Store {
     move_cursor: fn(String, Int) -> Result(Nil, Failure),
     /// The floor of a restore, 0 without one.
     floor: fn() -> Result(Int, Failure),
+    /// Channel, reason and its last post. `True` when the reason is new.
+    hold: fn(String, Reason, Int) -> Result(Held, Failure),
+    held: fn(String) -> Result(Option(Hold), Failure),
+    release: fn(String) -> Result(Nil, Failure),
   )
 }
