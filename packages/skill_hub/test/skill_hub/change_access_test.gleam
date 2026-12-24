@@ -49,7 +49,7 @@ fn writing(
     assert key == fake.key
     assert access
       == ports.NewAccess(with: "team/sales", number:, grant:, person: "ann")
-    Ok(True)
+    Ok(ports.AccessWritten)
   })
 }
 
@@ -105,7 +105,8 @@ pub fn a_late_change_is_refused_test() -> Nil {
 }
 
 pub fn a_lost_race_is_never_a_success_test() -> Nil {
-  let store = ports.Store(..holding(None), add_access: fn(_, _) { Ok(False) })
+  let store =
+    ports.Store(..holding(None), add_access: fn(_, _) { Ok(ports.NumberTaken) })
   assert change(store, skill_hub.given, 0) == Error(skill_hub.AccessChanged)
 }
 

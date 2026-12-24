@@ -71,8 +71,9 @@ fn change(
     |> result.map_error(domain.Refused),
   )
   case written, look {
-    True, FirstLook | True, SecondLook -> Ok(domain.Done)
-    False, FirstLook -> change(store, command, SecondLook)
-    False, SecondLook -> Error(domain.AccessChanged)
+    ports.AccessWritten, FirstLook | ports.AccessWritten, SecondLook ->
+      Ok(domain.Done)
+    ports.NumberTaken, FirstLook -> change(store, command, SecondLook)
+    ports.NumberTaken, SecondLook -> Error(domain.AccessChanged)
   }
 }

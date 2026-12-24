@@ -113,7 +113,19 @@ fn add(
   use written <- result.try(
     store.add_proposal(new) |> result.map_error(domain.Refused),
   )
-  use <- bool.guard(when: written, return: Ok(domain.Done))
+  case written {
+    ports.ProposalWritten -> Ok(domain.Done)
+    ports.IdTaken -> compare(store, scopes, using, new)
+  }
+}
+
+/// The proposal that has this id already: the same one, or another.
+fn compare(
+  store: ports.Store(refusal),
+  scopes: List(String),
+  using: List(String),
+  new: ports.NewProposal,
+) -> Result(domain.Outcome, domain.Refusal(refusal)) {
   use found <- result.try(
     store.find_proposal(scopes, using, new.id)
     |> result.map_error(domain.Refused),

@@ -32,12 +32,12 @@ pub fn last(
   })
 }
 
-/// `False` when another change took the number first: nothing was written.
+/// `NumberTaken` when another change was first.
 pub fn add(
   db: pog.Connection,
   skill: domain.Key,
   access: ports.NewAccess,
-) -> Result(Bool, registry.Refusal) {
+) -> Result(ports.AccessWrite, registry.Refusal) {
   let ports.NewAccess(with:, number:, grant:, person:) = access
   use written <- result.map(
     shared.query(sql.insert_change(
@@ -50,5 +50,8 @@ pub fn add(
       person,
     )),
   )
-  written.count == 1
+  case written.count == 1 {
+    True -> ports.AccessWritten
+    False -> ports.NumberTaken
+  }
 }
