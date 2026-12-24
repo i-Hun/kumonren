@@ -5,19 +5,20 @@ import webhooks/deliver/handler
 import webhooks/domain
 import webhooks/ports.{type Message, type Store, Message, Store}
 
-const message = Message(
-  notice: domain.Notice(
-    key_id: "k1",
-    number: 7,
-    turn_id: "t1",
-    conversation: "orders",
-    state: domain.Done,
-    created_at: "2027-01-01T00:00:00Z",
-  ),
-  url: "https://hooks.example.com/in",
-  salt: "salt",
-  sent_at: 1_798_761_600,
-)
+const message =
+  Message(
+    notice: domain.Notice(
+      key_id: "k1",
+      number: 7,
+      turn_id: "t1",
+      conversation: "orders",
+      state: domain.Done,
+      created_at: "2027-01-01T00:00:00Z",
+    ),
+    url: "https://hooks.example.com/in",
+    salt: "salt",
+    sent_at: 1_798_761_600,
+  )
 
 /// What the store and the program were asked to do, in order.
 fn asked(

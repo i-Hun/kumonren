@@ -50,19 +50,13 @@ fn read_host(entry: String) -> Result(Host, Nil) {
       int.parse(port) |> result.map(fn(port) { #(name, Some(port)) })
     _ -> Error(Nil)
   })
-  let known =
-    string.to_graphemes(name)
-    |> list.all(string.contains(name_characters, _))
-  use <- bool.guard(
-    !known || name == "" || string.starts_with(name, "."),
-    Error(Nil),
-  )
+  use <- bool.guard(!is_name(name) || string.starts_with(name, "."), Error(Nil))
   Ok(Host(name:, reach:, port:))
 }
 
 /// Whether notices may go to this address, and its host.
 pub fn check(url: String, hosts: List(Host)) -> Result(String, Refused) {
-  use <- bool.guard(!is_plain(url), Error(InvalidUrl))
+  use <- bool.guard(string.length(url) > url_limit, Error(InvalidUrl))
   case uri.parse(url) {
     Ok(Uri(
       scheme: Some(scheme),
@@ -77,8 +71,8 @@ pub fn check(url: String, hosts: List(Host)) -> Result(String, Refused) {
         "http" -> Ok(80)
         _ -> Error(InvalidUrl)
       })
-      use <- bool.guard(host == "", Error(InvalidUrl))
       let host = string.lowercase(host)
+      use <- bool.guard(!is_name(host), Error(InvalidUrl))
       let port = option.unwrap(port, usual)
       case list.any(hosts, covers(_, host, port, usual)) {
         True -> Ok(host)
@@ -97,15 +91,10 @@ fn covers(listed: Host, host: String, port: Int, usual: Int) -> Bool {
   named && port == option.unwrap(listed.port, usual)
 }
 
-/// Visible ASCII without the characters that one reader takes for the end of the
-/// host and another one does not.
-fn is_plain(url: String) -> Bool {
-  let length = string.length(url)
-  length <= url_limit
-  && !string.contains(url, "\\")
-  && !string.contains(url, "@")
-  && list.all(string.to_utf_codepoints(url), fn(point) {
-    let code = string.utf_codepoint_to_int(point)
-    code > 0x20 && code < 0x7F
-  })
+/// Without characters that one reader takes for the end of the host and another
+/// one does not.
+fn is_name(host: String) -> Bool {
+  host != ""
+  && string.to_graphemes(host)
+  |> list.all(string.contains(name_characters, _))
 }

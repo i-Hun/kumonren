@@ -222,11 +222,12 @@ fn revoke(key: api_keys.Created) -> Request {
 /// key once more when the change is through.
 pub fn a_key_that_is_revoked_meanwhile_gets_no_address_test() -> Nil {
   use context <- with_hub("hooks.example.com")
+  use other <- support.with_database
   let key = key_support.key(context, people.local_user.id)
   let request = webhook_support.turn_on(key.id, webhook_support.url)
   let done = process.new_subject()
   let revoked = {
-    use tx <- storage.transaction(context.db, on_failure: fn(_) { Nil })
+    use tx <- storage.transaction(other, on_failure: fn(_) { Nil })
     let assert Ok(Some(api_keys.RevokedNow)) =
       api_keys.revoke(tx, person_id: people.local_user.id, key_id: key.id)
     let assert Ok(Nil) = webhooks.turn_off(tx, key_id: key.id)
