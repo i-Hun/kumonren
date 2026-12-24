@@ -3,7 +3,7 @@
 Status: proposed 2026-12-24, for [#245](https://github.com/i-Hun/kumoren/issues/245).
 
 ## Context
-An agent answers from what its model remembers. It has to search the web and read pages, with a sandbox and without one. A page is written by strangers: it can tell the model to do things, and its address can lead inside the company. An address that the agent opens can carry out what the agent knows.
+An agent answers from what its model remembers. It has to search the web and read pages, with and without a sandbox. A page is written by strangers: it can tell the model to do things, and its address can lead inside the company. An address that the agent opens can carry out what the agent knows.
 
 ## Decision
 - **No tool of ours.** Search and reading are two tools of an MCP server in the [catalog](0006-mcp-hub.md). The engine is unchanged, and the calls are in the journal with their query, address and answer.
@@ -16,7 +16,7 @@ An agent answers from what its model remembers. It has to search the web and rea
 - **A page gives no rights.** It is an answer of a tool. A yes comes only from a person, through the [approval card](0034-approval-card-and-scopes.md).
 
 ## What still gets out
-- **Queries go to outside search engines.** The tool tells the model to leave out names, keys and private text, but nothing checks that. The engines learn a query, the author of a page does not. A company that cannot accept this publishes a search service of its own or sets the tool to `ask`.
+- **Queries go to outside search engines.** The tool tells the model to leave out names, keys and private text; nothing checks that. The engines learn a query, the author of a page does not: TinEye, which opens an address in a query, is out. Who cannot accept this publishes another service or sets the tool to `ask`.
 - **A choice is a message.** A hostile page with a thousand links learns about ten bits from the one that the model takes, so 20 pages can spell a short key. `turn_limit` caps that, `mode: ask` for pages closes it.
 - **A search engine that repeats a query inside of a result** could show a made-up address. A query with an address in it therefore shows nothing. One written another way might pass.
 

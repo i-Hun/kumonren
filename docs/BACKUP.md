@@ -44,7 +44,7 @@ The targets are those of [ADR-0029](adr/0029-backup-and-restore-topology.md): lo
 
 Only into a clean installation, with the code of the backup or newer. The scripts refuse a database in use and sandboxes that exist.
 
-**Compose.** Move the old `deploy/compose/.env` away, run `docker compose down --volumes`, and as root remove the containers of sandboxes and `/var/lib/kumoren-openshell`. Write the secrets that were not copied into a new `.env`; the restore names a missing one. It makes the other secrets itself.
+**Compose.** Move the old `deploy/compose/.env` away, run `docker compose --profile web down --volumes`, and as root remove the containers of sandboxes and `/var/lib/kumoren-openshell`. Write the secrets that were not copied into a new `.env`; the restore names a missing one. It makes the other secrets itself.
 
 **Kubernetes.** Make the namespace, an empty database, the admission policy and a Secret with **new** random values. Never take the old tokens, only a `KUMOREN_MCP_SECRET` if you had one. Set `KUMOREN_VALUES` to your values file.
 

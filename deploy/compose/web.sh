@@ -1,6 +1,6 @@
 #!/bin/sh
 # Lets agents search the web and read pages, or takes it away again. After up.sh,
-# and once more after a restore.
+# and once more after a restore or `docker compose down`.
 # The search engines are in web/searxng.yml. For another search service publish
 # the text of its MCP server in the place of web/server.json.
 set -eu

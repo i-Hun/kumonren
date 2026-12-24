@@ -3,6 +3,7 @@
 //// server showed it there. Any other one was made up by the model, and with it a
 //// page could make the model carry what it knows to the owner of a host.
 
+import gleam/bit_array
 import gleam/bool
 import gleam/list
 import gleam/option.{None, Some}
@@ -102,9 +103,10 @@ fn has_address(text: String, page: String) -> Bool {
 fn encoded(address: String) -> String {
   string.to_graphemes(address)
   |> list.map(fn(letter) {
-    case string.byte_size(letter) > 1 || string.contains("|{}^`[]", letter) {
-      True -> uri.percent_encode(letter)
-      False -> letter
+    let latin = bit_array.byte_size(<<letter:utf8>>) == 1
+    case latin && !string.contains("|{}^`[]", letter) {
+      True -> letter
+      False -> uri.percent_encode(letter)
     }
   })
   |> string.concat

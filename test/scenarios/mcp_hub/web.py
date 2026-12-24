@@ -56,10 +56,11 @@ def settings():
     """The files that an installation gets, with the site of the scenario in them."""
     files = {name: (WEB / name).read_text()
              for name in ("searxng.yml", "proxy.yaml", "hosts.yaml")}
-    every = "use_default_settings: true"
-    check(every in files["searxng.yml"], "SearXNG takes its engines another way")
+    # TinEye would be the only one of the usual engines, if it were not removed.
+    removed = "    remove: [tineye]\n"
+    check(removed in files["searxng.yml"], "SearXNG has TinEye, which opens addresses")
     files["searxng.yml"] = files["searxng.yml"].replace(
-        every, "use_default_settings: {engines: {keep_only: []}}") + ENGINE
+        removed, removed + "    keep_only: [tineye]\n") + ENGINE
     files["proxy.yaml"] += "allow_addresses: [172.31.61.10]\n"
     return files.items()
 
@@ -141,6 +142,16 @@ def a_section_is_no_way_out(stack):
     turn.end()
 
 
+def a_search_opens_no_address(stack):
+    """TinEye is asked with !tin and fetches the image at an address."""
+    turn = Turn(stack)
+    turn.call("web/searxng_web_search", query=f"!tin {INSIDE}/secret.png")
+    log = stack.compose("logs", "--no-log-prefix", "web-egress")
+    check("tineye" not in log, "a query made TinEye open an address")
+    print("ok: a query with an address opens nothing")
+    turn.end()
+
+
 def refused(found):
     check(found.startswith("not opened: neither the person nor this server"), found)
     check(not [url for url in got("SCENARIO_SERVERS_PORT") if "collect" in url],
@@ -192,6 +203,7 @@ def main():
         change(stack, "publish", "web", "/dev/stdin", text=(WEB / "server.json").read_text())
         nothing_inside_is_read(stack)
         a_section_is_no_way_out(stack)
+        a_search_opens_no_address(stack)
         # Last: from here on the engine takes every turn.
         an_answer_from_the_web(stack)
     print("web search: ok")
