@@ -29,7 +29,7 @@ agentgateway asks the hub through its gRPC service `ExtMcp` (`mcpGuardrails`, pr
 - No `retry`: it repeated no failed call, but a condition that matched an answer sent one call three times.
 - As `metadata`: server addresses (`routes`) and the token from `jwt.rawToken.unredacted()`: the receiver never gets the token.
 
-The hub returns the receiver's key as a header with its yes, but none to 2025-11-25 servers: the gateway greets them before asking. A question to a person is a no with a reason, not a slow answer.
+The hub returns the receiver's key as a header with its yes. The gateway greets a 2025-11-25 server before asking, so that key comes with the hub's call, marked with its address: the gateway passes it nowhere else. A question to a person is a no with a reason, not a slow answer.
 
 ### A call
 The model has three tools: find, describe and call. The hub is the client of the gateway. When the gateway asks, one transaction uses up the person's yes and writes the send record, then the hub says yes. A yes still there after the call is used up too, so a late question gets a no. A call that needs no person gets its record first. So each is sent at most once.
@@ -43,20 +43,20 @@ agentgateway 1.8.1 (`b22a72a`, release binary) between a test client, a decision
 | No, late, broken or no answer | 0 |
 | Hub certificate of another CA, another name, or expired | 0 |
 | Gateway without a certificate, or with one of another CA | 0 |
-| Receiver answers 503 or drops the connection | 1 |
+| Receiver answers 503 or drops it | 1 |
 | Hub fails when it gets the result | 1 |
 
-The last case and "no answer" look the same to the client: only the hub's record tells whether a call was sent. It gets no receiver errors.
+The last case and "no answer" look the same to the client: only the hub's record tells whether a call was sent.
 
 `test/scenarios/mcp_hub` repeats it with the real images. Not checked: Kubernetes, load.
 
 ## What the gateway needs from the hub
-1. **A gRPC server with TLS: `cowboy`** (owner's choice, 2026-12-23). `grpcbox` stays our client for OpenShell; its server lacks ALPN.
+1. **A gRPC server with TLS: `cowboy`** (owner's choice). `grpcbox` stays our client for OpenShell; its server lacks ALPN.
 2. **A token it can check:** a JWT signed with Ed25519. The gateway requires the issuer `kumoren` and the audience `kumoren.turn`; whoever changes its copy of the public keys can sign. It accepts a token a minute longer than the hub.
 
 ## Alternatives
 - **`roadrunner`**. Its gRPC worked, but only 0.17.0-rc.1 has it.
-- **`ewe`** has no gRPC. It worked through the gateway's HTTP protocol `extAuthz`, which does not give the hub the result.
+- **`ewe`** has no gRPC; `extAuthz` over HTTP gives the hub no result.
 
 ## Consequences
 - A second process with per-release config; revisit when Gleam MCP libraries mature.

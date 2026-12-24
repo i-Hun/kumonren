@@ -22,6 +22,8 @@ from stack import PORTS, Stack, ask, check, same, until
 TOOLS = {"find": "allow", "drop": "ask", "busy": "allow", "broken": "allow", "slow": "ask",
          **dict.fromkeys(provider.NAMES, "allow")}
 KEY = "key-of-new"
+# In the header that also brings the token of the turn to the gateway.
+OLD_KEY = "Bearer key-of-old"
 
 
 class Turn:
@@ -80,19 +82,22 @@ class Turn:
         same(status, 200, f"an answer: {text}")
         self.claim()
 
-    def straight(self, tool, call_id="c1", token=None, **arguments):
+    def straight(self, tool, call_id="c1", token=None, key=None, **arguments):
         """The gateway without the hub in front of it."""
         name = tool.replace("/", "_")
-        meta = {"io.modelcontextprotocol/protocolVersion": servers.NEW,
-                "io.modelcontextprotocol/clientCapabilities": {},
-                "io.modelcontextprotocol/clientInfo": {"name": "scenario", "version": "1"},
-                "kumoren.dev/call": call_id}
+        protocol = servers.OLD if tool.startswith("old/") else servers.NEW
+        meta = {"kumoren.dev/call": call_id}
+        if protocol == servers.NEW:
+            field = "io.modelcontextprotocol/"
+            meta |= {f"{field}protocolVersion": protocol, f"{field}clientCapabilities": {},
+                     f"{field}clientInfo": {"name": "scenario", "version": "1"}}
         return ask("SCENARIO_GATEWAY_PORT", "POST", "/mcp", {
             "jsonrpc": "2.0", "id": 1, "method": "tools/call",
             "params": {"name": name, "arguments": arguments, "_meta": meta}}, {
             "accept": "application/json, text/event-stream",
             "authorization": f"Bearer {token or self.token}",
-            "mcp-protocol-version": servers.NEW, "mcp-method": "tools/call", "mcp-name": name})
+            "mcp-protocol-version": protocol, "mcp-method": "tools/call", "mcp-name": name,
+            **({"x-kumoren-key": key} if key else {})})
 
     def end(self):
         same(self.engine("fail", {"code": "scenario_over"})[0], 200, "the end of a turn")
@@ -231,12 +236,22 @@ def an_older_server(stack):
     turn = Turn(stack)
     for number in (1, 2):
         same(turn.call("old/find", f"c{number}"), ("done", "find worked"), "an older server")
-    opened = len(seen("initialize"))
+    opened, greeted = seen("initialize"), seen("notifications/initialized")
     calls = sent(2, "two calls of a server of 2025-11-25")
     sessions = {header(call, "mcp-session-id") for call in calls}
-    check(None not in sessions and len(sessions) == 2 and opened == 2,
-          f"sessions {sessions}, opened {opened}")
+    check(None not in sessions and len(sessions) == 2 and len(opened) == 2,
+          f"sessions {sessions}, opened {len(opened)}")
     print("ok: each call of an older server has a session of its own")
+    same(len(greeted), 2, "greetings")
+    for request in opened + greeted + calls:
+        same(header(request, "authorization"), OLD_KEY, "the key of an older server")
+        same(header(request, "x-kumoren-key"), None, "the header of the gateway at a server")
+    # A key for another address, as when the gateway has not read of a move yet.
+    turn.straight("old/find", "c3", key="0123456789abcdef Bearer other")
+    [greeting] = seen("initialize")
+    same(header(greeting, "authorization"), None, "a key for another address")
+    same(header(greeting, "x-kumoren-key"), None, "the header of the gateway at a server")
+    sent(0, "a call of an older server past the hub, and no key for another address")
     turn.end()
 
 
@@ -313,6 +328,7 @@ def main():
             change(stack, "publish", name, "/dev/stdin",
                    text=servers.server(name, protocol, tools))
         stack.operator("key", "local", "company", "new", "x-key", "/dev/stdin", text=KEY)
+        change(stack, "key", "old", "authorization", "/dev/stdin", text=OLD_KEY)
         a_yes(stack)
         a_no(stack)
         one_yes(stack)

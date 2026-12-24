@@ -40,8 +40,9 @@ pub fn the_file_follows_the_catalog_test() -> Nil {
   use db <- support.with_database
   use settings, key <- with_file
   let catalog = mcp_hub.catalog(db)
+  let assert Ok(keys) = mcp_hub.keys(db, string.repeat("s", 32))
   let pass = fn(catalog) {
-    gateway_file.pass(settings, key, catalog, fn(_) { Nil })
+    gateway_file.pass(settings, key, catalog, keys, fn(_) { Nil })
   }
   let read = fn() {
     let assert Ok(content) = simplifile.read(settings.gateway_config)

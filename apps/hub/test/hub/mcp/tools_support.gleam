@@ -72,8 +72,8 @@ pub fn hub_that(
   let catalog = mcp_hub.catalog(plain.db)
   let hub = Hub(context: plain.context, db: plain.db, server:, sent:)
   let gateway = gateway(hub, answers, meanwhile)
-  let context =
-    Context(..plain.context, mcp: option.Some(McpTools(catalog:, gateway:)))
+  let tools = McpTools(catalog:, key: fn(_) { Ok(option.None) }, gateway:)
+  let context = Context(..plain.context, mcp: option.Some(tools))
   let hub = Hub(context:, db: plain.db, server:, sent:)
   publish(hub, text("ask"))
   run(hub)

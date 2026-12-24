@@ -38,5 +38,6 @@ pub fn supervised(
       },
       report: fn(detail) { wisp.log_error("mcp call: " <> detail) },
     )
-  [decisions, gateway_file.supervised(settings, context.turn_key, catalog)]
+  let file = gateway_file.supervised(settings, context.turn_key, catalog, keys)
+  [decisions, file]
 }

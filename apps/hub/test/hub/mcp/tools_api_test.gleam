@@ -10,11 +10,13 @@ import gleam/list
 import gleam/option
 import gleam/string
 import hub/action_log_support
-import hub/context.{Context}
+import hub/context.{Context, McpTools}
 import hub/mcp/tools_support.{Breaks, Down, Fails, Pretends, Says, Works}
 import hub/send_record
 import hub/send_support
 import hub/support
+import mcp_calls
+import mcp_hub
 import sessions
 
 const unknown = "outcome unknown"
@@ -441,4 +443,56 @@ pub fn without_a_gateway_there_are_no_tools_test() -> Nil {
   // The token of the turn does not name them.
   assert ask(hub, turn, "find_tools", "customer")
     == #(403, "{\"error\":\"tool_denied\"}")
+}
+
+/// With a key that the gateway needs before it asks the hub.
+fn keyed(
+  hub: tools_support.Hub,
+  key: Result(option.Option(#(String, String)), mcp_hub.CatalogRefusal),
+  gateway: mcp_calls.Gateway,
+) -> tools_support.Hub {
+  let assert option.Some(tools) = hub.context.mcp
+  let tools = McpTools(..tools, key: fn(_) { key }, gateway:)
+  let context = Context(..hub.context, mcp: option.Some(tools))
+  tools_support.Hub(..hub, context:)
+}
+
+pub fn a_key_goes_to_the_gateway_and_nowhere_else_test() -> Nil {
+  use plain <- tools_support.hub(Works)
+  let assert option.Some(tools) = plain.context.mcp
+  let seen = process.new_subject()
+  let header = #("x-kumoren-key", "s3cret")
+  let hub =
+    keyed(plain, Ok(option.Some(header)), fn(headers, body) {
+      process.send(seen, headers)
+      tools.gateway(headers, body)
+    })
+  let before = action_log_support.mark(hub.db)
+  let #(_, turn) = tools_support.allowed(hub, "c1", "{}")
+  use #(id, tool) <- list.each([#("c1", "drop"), #("c2", "find")])
+  let assert #(200, reply) = tools_support.call(hub, turn, id, tool, "{}")
+  assert !string.contains(reply, "s3cret")
+  let assert Ok(headers) = process.receive(seen, 0)
+  assert list.contains(headers, header)
+  let log = action_log_support.after(hub.db, before) |> string.inspect
+  assert !string.contains(log, "s3cret")
+}
+
+/// A question about a call that cannot go out would waste the time of a person.
+pub fn without_a_key_that_can_be_used_nobody_is_asked_test() -> Nil {
+  use hub <- tools_support.hub(Works)
+  let assert option.Some(tools) = hub.context.mcp
+  let with = keyed(hub, _, tools.gateway)
+  let #(_, turn) = send_support.claimed(hub.context)
+  let call = fn(hub, tool) { tools_support.call(hub, turn, "c1", tool, "{}") }
+  use tool <- list.each(["drop", "find"])
+  assert call(with(Error(mcp_hub.CatalogUnavailable)), tool)
+    == #(503, "{\"error\":\"try_again\"}")
+  assert string.contains(
+    send_support.content(call(with(Error(mcp_hub.CatalogBroken("key"))), tool)),
+    "not sent: the key of this server cannot be used",
+  )
+  let question = approvals.find_question(hub.db, _)
+  assert question(send_record.request_id(turn.id, "c1")) == Ok(option.None)
+  assert tools_support.sends(hub) == 0
 }

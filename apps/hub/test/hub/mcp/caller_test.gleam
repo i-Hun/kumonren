@@ -39,7 +39,8 @@ fn claimed_in_team(ctx: Context, team: String) -> support.Turn {
 fn with_servers(ctx: Context) -> Context {
   let catalog = mcp_hub.catalog(ctx.db)
   let gateway = fn(_, _) { Error(Nil) }
-  Context(..ctx, mcp: Some(McpTools(catalog:, gateway:)))
+  let key = fn(_) { Ok(None) }
+  Context(..ctx, mcp: Some(McpTools(catalog:, key:, gateway:)))
 }
 
 pub fn a_turn_uses_the_servers_of_its_person_or_its_team_test() -> Nil {

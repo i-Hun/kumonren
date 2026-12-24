@@ -5,7 +5,7 @@ import approvals
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/context.{type Context, type McpTools}
 import hub/gateway
@@ -171,20 +171,47 @@ fn call_once(asker: Asker, call: Call) -> Response {
   use <- held_call.recorded(context, call)
   use <- free_call.recorded(context, call)
   use about <- known(asker, call.tool, "not sent: " <> no_such_tool)
+  // Nobody is asked about a call that cannot go out.
+  use key <- keyed(asker, about)
   case asked || about.asks {
     True -> {
       let hides = gateway.hides(call.arguments)
       use allowed <- held_call.run(context, call, hides:)
-      send(asker, about, call) |> settle(context, call, allowed, _)
+      send(asker, about, key, call) |> settle(context, call, allowed, _)
     }
     False -> {
       use <- free_call.run(context, call)
-      send(asker, about, call)
+      send(asker, about, key, call)
     }
   }
 }
 
-fn send(asker: Asker, tool: mcp_hub.Tool, call: Call) -> mcp_calls.Outcome {
+/// The key that the gateway needs before it asks the hub. It is read for each
+/// try, so a key that was taken away while a person decided is not sent.
+fn keyed(
+  asker: Asker,
+  tool: mcp_hub.Tool,
+  next: fn(Option(#(String, String))) -> Response,
+) -> Response {
+  case asker.mcp.key(tool) {
+    Ok(key) -> next(key)
+    Error(refusal) if refusal == mcp_hub.CatalogUnavailable ->
+      reply.problem("try_again", 503)
+    Error(refusal) -> {
+      wisp.log_error("mcp key: " <> string.inspect(refusal))
+      send_reply.done(
+        "not sent: the key of this server cannot be used, and only who runs Kumoren can change that",
+      )
+    }
+  }
+}
+
+fn send(
+  asker: Asker,
+  tool: mcp_hub.Tool,
+  key: Option(#(String, String)),
+  call: Call,
+) -> mcp_calls.Outcome {
   mcp_calls.call_tool(
     asker.mcp.gateway,
     token: asker.token,
@@ -192,6 +219,7 @@ fn send(asker: Asker, tool: mcp_hub.Tool, call: Call) -> mcp_calls.Outcome {
     server: tool.server,
     tool: tool.name,
     protocol: tool.protocol,
+    key:,
     arguments: call.arguments,
     output: tool.output,
   )
