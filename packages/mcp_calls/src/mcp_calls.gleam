@@ -21,6 +21,7 @@ import pog
 pub type Gateway =
   fn(List(#(String, String)), String) -> Result(String, GatewayError)
 
+/// Why there is no reply. In both cases the call may have been sent.
 pub type GatewayError {
   NoReply
   ReplyNotText
@@ -49,6 +50,8 @@ fn gateway_to_port(gateway: Gateway) -> ports.Gateway {
   }
 }
 
+/// What became of a call. After `Failed` and `NoAnswer` nobody knows whether
+/// the server did the work.
 pub type Outcome {
   /// What the model may see of the answer, as text.
   Answered(text: String)
@@ -133,11 +136,13 @@ pub type Earlier {
   Reused
 }
 
+/// Why the record of a call could not be read or written.
 pub type Refusal {
   TryAgain
   Broken(detail: String)
 }
 
+/// Reads the record and writes nothing, so `New` permits no call.
 pub fn find_call(
   db: pog.Connection,
   turn_id turn_id: String,

@@ -12,6 +12,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 
+/// A JSON schema that this module can fully obey. Only `decoder` builds one.
 pub opaque type Schema {
   Schema(
     kinds: List(Kind),
@@ -131,6 +132,7 @@ pub opaque type Value {
   Items(List(Value))
 }
 
+/// Takes any JSON.
 pub fn value() -> Decoder(Value) {
   use <- decode.recursive
   let single = {
@@ -173,6 +175,7 @@ fn null() -> Decoder(Nil) {
 /// digits, and the gateway does not look into a text.
 const text_limit = 262_144
 
+/// What the model gets of an answer.
 pub type Shown {
   /// `left_out` says that there was more.
   Shown(text: String, left_out: Bool)

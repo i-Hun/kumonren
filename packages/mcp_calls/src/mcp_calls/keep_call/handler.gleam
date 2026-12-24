@@ -10,10 +10,12 @@ import gleam/result
 import gleam/string
 import mcp_calls/ports.{type Records, type StoreError}
 
+/// The call and its exact arguments: the record keeps only a digest of them.
 pub type Command {
   Command(turn_id: String, call_id: String, tool: String, arguments: String)
 }
 
+/// What the record says about this call id.
 pub type Earlier {
   New
   Finished(result: String)
@@ -41,6 +43,7 @@ pub fn allow(records: Records, command: Command) -> Result(Bool, StoreError) {
   records.allow(command.turn_id, command.call_id, digest(command))
 }
 
+/// Writes nothing, so `New` permits no call.
 pub fn find(records: Records, command: Command) -> Result(Earlier, StoreError) {
   let digest = digest(command)
   use record <- result.map(records.find(command.turn_id, command.call_id))

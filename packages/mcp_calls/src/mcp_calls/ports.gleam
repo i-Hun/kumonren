@@ -8,12 +8,14 @@ import gleam/option.{type Option}
 pub type Gateway =
   fn(List(#(String, String)), String) -> Result(String, GatewayError)
 
+/// Why there is no reply.
 pub type GatewayError {
   /// None came, or not in time. The call may have been sent.
   NoReply
   ReplyNotText
 }
 
+/// Why a record could not be read or written.
 pub type StoreError {
   /// Not stored, or unknown.
   StoreUnavailable
