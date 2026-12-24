@@ -50,7 +50,7 @@ pub fn decoder() -> Decoder(Schema) {
     dict.keys(fields)
     |> list.sort(string.compare)
     |> list.find(fn(keyword) {
-      list.contains(checked, keyword) && list.contains(remarks, keyword)
+      !list.contains(checked, keyword) && !list.contains(remarks, keyword)
     })
   case unknown {
     Ok(keyword) -> refused("a schema without \"" <> keyword <> "\"")
@@ -213,7 +213,7 @@ fn allowed(schema: Schema, value: Value) -> Result(#(Json, Bool), Nil) {
         Some(values) -> list.contains(values, json.to_string(json))
         None -> True
       }
-      case listed || list.any(kinds, list.contains(schema.kinds, _)) {
+      case listed && list.any(kinds, list.contains(schema.kinds, _)) {
         True -> Ok(#(json, False))
         False -> Error(Nil)
       }
