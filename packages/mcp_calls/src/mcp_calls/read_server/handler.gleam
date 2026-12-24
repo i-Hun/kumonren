@@ -41,10 +41,10 @@ pub fn handle(ask: Ask) -> Result(#(String, List(Offer)), String) {
     with_session(ask) |> result.map(fn(offers) { #(older, offers) })
   }
   case pages(ask, version_header(newer), meta(), None, [], pages_limit) {
-    Ok(#(True, offers)) -> Ok(#(newer, offers))
+    Ok(#(_, offers)) if offers != [] -> Ok(#(newer, offers))
     Error(Closed(problem)) -> Error(problem)
     // An older server may answer too, as if it had been greeted.
-    Ok(#(False, _)) -> with_session() |> result.map_error(told)
+    Ok(_) -> with_session() |> result.map_error(told)
     Error(Strange(problem)) ->
       with_session()
       |> result.map_error(fn(second) {

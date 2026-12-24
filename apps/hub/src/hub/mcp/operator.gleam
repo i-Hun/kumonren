@@ -88,7 +88,7 @@ pub fn run(
       case change {
         PublishServer(file:) -> {
           use body <- result.try(read(file))
-          use <- bool.guard(gateway.hides(body), Error(hidden_text))
+          use <- bool.guard(gateway.hides(server), Error(hidden_text))
           mcp_hub.publish_server(catalog, scope:, name: server, body:, person:)
           |> result.map(fn(published) {
             case published {

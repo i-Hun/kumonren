@@ -43,7 +43,7 @@ pub fn card(
 /// Whose earlier calls the person should know of.
 fn tools(question: approvals.Question) -> List(String) {
   case question.tool == caller.call_tools {
-    True -> call_list.tools(question.arguments)
+    True -> call_list.tools("")
     False -> [question.tool]
   }
 }

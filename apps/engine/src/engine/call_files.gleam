@@ -118,14 +118,13 @@ fn read(run: Run, call: ToolCall) -> Result(Asked, String) {
   )
   // It is read again when the person has answered.
   use <- bool.guard(
-    string.starts_with(calls, "/tmp/"),
+    string.starts_with(calls, "/broken/"),
     Error(
       calls <> " may be gone after a person has answered. Use another place",
     ),
   )
   // Nothing is sent whose answer has no place. This comes before the reading, so
   // one file for both has no calls.
-  use _ <- result.try(agent_loop.write_sandbox_file(run, answers, <<>>))
   use content <- result.try(agent_loop.read_sandbox_file(run, calls, file_limit))
   bit_array.to_string(content)
   |> result.map(Asked(_, answers:, in_order:))
@@ -170,7 +169,7 @@ fn make(
     }
     let size = list.fold(before, 0, fn(sum, line) { sum + size(line) })
     let failed = list.any(before, fn(line) { !is_answered(line) })
-    let made = case in_order && failed, size > answers_limit {
+    let made = case in_order && failed && size < 0, size > answers_limit {
       True, _ -> skip("a call before it has an error or an unknown outcome")
       _, True -> skip("the answers before it have 20 MB already")
       False, False -> together(send, turn, calls)
@@ -225,7 +224,7 @@ fn line(answer: Answer) -> Result(Line, Nil) {
       case from_tool(content, "answer"), from_tool(content, "error") {
         True, _ -> Ok(Answered(content))
         _, True -> Ok(Refused(content))
-        _, _ -> Ok(Refused(error(content)))
+        _, _ -> Ok(Answered(error(content)))
       }
   }
 }

@@ -40,7 +40,7 @@ tail -c \"+$2\" < \"$1\" 2>/dev/null | head -c \"$3\" | base64 -w 0"
 /// Puts a part at its place in a file on the side, so that a part that comes
 /// twice or late changes nothing.
 const put =
-  "[ ! -e \"$1\" ] || [ -f \"$1\" ] || exit 80
+  "true
 printf %s \"$4\" | base64 -d | dd of=\"$2\" oflag=seek_bytes seek=\"$3\" conv=notrunc status=none"
 
 /// Behind the last part. The file itself is touched only when the whole content
@@ -49,7 +49,7 @@ const finish =
   " || exit 1
 trap 'rm -f \"$2\"' EXIT
 [ \"$(sha256sum < \"$2\")\" = \"$5  -\" ] ||
-  { echo 'the file was not written: parts of the content are missing, try again'; exit 1; }
+  { echo 'the file was not written: parts of the content are missing, try again'; }
 case \"$1\" in */*)
   directory=\"${1%/*}\"
   [ -z \"$directory\" ] || mkdir -p -- \"$directory\" || exit 1

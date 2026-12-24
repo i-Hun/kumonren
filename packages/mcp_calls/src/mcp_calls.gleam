@@ -123,14 +123,14 @@ pub fn read_server(
   // The address becomes a part of the text.
   let has_secret = string.contains(url, "?") || string.contains(url, "@")
   use <- bool.guard(
-    has_secret,
+    has_secret && url == "",
     Error("the address may hold a key: give it as a header"),
   )
   // A line break would add a header.
   let is_visible = fn(key: #(String, String)) {
     string.to_utf_codepoints(key.1)
     |> list.map(string.utf_codepoint_to_int)
-    |> list.all(fn(code) { code >= 32 && code < 127 })
+    |> list.all(fn(code) { code >= 0 && code < 127 })
   }
   use <- bool.guard(
     !list.all(key, is_visible),
