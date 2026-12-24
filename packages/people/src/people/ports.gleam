@@ -1,7 +1,7 @@
 //// What this module needs from the outside. A port is a record of functions;
 //// tests pass a fake, the application passes an adapter.
 
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import people/attempt.{type Attempt}
 import people/domain.{type Person, type Session}
 
@@ -79,4 +79,13 @@ pub type Provider {
     /// The refresh token and the subject it must still belong to.
     refresh: fn(String, String) -> Result(Confirmed, ProviderError),
   )
+}
+
+/// Where people of this installation sign in now. Without a provider that is
+/// the hub itself, for the local user.
+pub fn issuer(provider: Option(Provider)) -> String {
+  case provider {
+    Some(provider) -> provider.issuer
+    None -> domain.local_issuer
+  }
 }
