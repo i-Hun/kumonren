@@ -39,18 +39,17 @@ fn holding(card: Option(domain.Card)) -> skill_hub.Store {
 
 pub fn a_skill_comes_with_its_card_and_files_test() -> Nil {
   assert read(holding(Some(fake.card)))
-    == Ok(
-      skill_hub.Skill(
-        name: "month-report",
-        description: "Makes the report of a month from its tables.",
-        version: 2,
-        sha256: "abc",
-        files: [
-          skill_hub.File("SKILL.md", fake.instructions),
-          skill_hub.File("tables/rates.csv", "currency,rate\neur,1\n"),
-        ],
-      ),
-    )
+    == Ok(skill_hub.Skill(
+      name: "month-report",
+      description: "Makes the report of a month from its tables.",
+      version: 2,
+      sha256: "abc",
+      files: [
+        skill_hub.File("SKILL.md", fake.instructions),
+        skill_hub.File("tables/rates.csv", "currency,rate\neur,1\n"),
+      ],
+      agent: False,
+    ))
 }
 
 pub fn a_text_without_its_card_is_not_given_out_test() -> Nil {

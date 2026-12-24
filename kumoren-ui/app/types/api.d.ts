@@ -2968,6 +2968,8 @@ export interface components {
             description: string;
             version: number;
             sha256: string;
+            /** @description An agent that people wrote: AGENT.md in place of SKILL.md. */
+            agent: boolean;
         };
         SkillAccessChange: {
             with: string;
