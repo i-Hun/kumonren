@@ -8,6 +8,7 @@
 
 import approvals/cancel/handler as cancel_handler
 import approvals/cancel/postgres as cancel_postgres
+import approvals/cancel_all/postgres as cancel_all_postgres
 import approvals/decide/handler as decide_handler
 import approvals/decide/postgres as decide_postgres
 import approvals/domain
@@ -307,6 +308,13 @@ pub fn cancel(
   cancel_handler.handle(store, cancel_handler.Command(request_id:, turn_id:))
   |> result.map(outcome)
   |> result.map_error(to_refusal)
+}
+
+/// Takes back every question that is open or approved and unused, so that no
+/// later yes and no `use_once` permits anything. The answer is how many. For a
+/// restored database, by the installation itself: this checks no turn.
+pub fn cancel_all(db: pog.Connection) -> Result(Int, Refusal) {
+  cancel_all_postgres.cancel_all(db) |> result.map_error(to_refusal)
 }
 
 fn to_mode(mode: Mode) -> domain.Mode {
