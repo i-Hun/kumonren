@@ -64,7 +64,7 @@ pub fn direct(context: Context) -> Call {
 pub fn hub(db: pog.Connection) -> Context {
   let provider =
     support.provider(process.new_subject(), support.model, fn() { Nil })
-  support.hub(db, Some(provider))
+  support.hub(db, Some(provider)) |> support.comparing
 }
 
 fn event(kind: String, fields: List(#(String, String))) -> Json {
