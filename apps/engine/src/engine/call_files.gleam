@@ -125,11 +125,29 @@ fn read(run: Run, call: ToolCall) -> Result(Asked, String) {
   )
   // Nothing is sent whose answer has no place. This comes before the reading, so
   // one file for both has no calls.
-  use _ <- result.try(agent_loop.write_sandbox_file(run, answers, <<>>))
-  use content <- result.try(agent_loop.read_sandbox_file(run, calls, file_limit))
+  use _ <- result.try(
+    agent_loop.write_sandbox_file(run, answers, <<>>) |> perhaps_begun,
+  )
+  use content <- result.try(
+    agent_loop.read_sandbox_file(run, calls, file_limit) |> perhaps_begun,
+  )
   bit_array.to_string(content)
   |> result.map(Asked(_, answers:, in_order:))
   |> result.replace_error(calls <> " is not UTF-8 text")
+  |> perhaps_begun
+}
+
+/// The list comes here again after a break or an answer of a person, and then
+/// the hub was not asked yet what it knows of its calls.
+fn perhaps_begun(read: Result(a, String)) -> Result(a, String) {
+  use problem <- result.map_error(read)
+  case agent_loop.sandbox_outcome_unknown(problem) {
+    // It says so itself, and is known by its text.
+    True -> problem
+    False ->
+      problem
+      <> ". If this list was interrupted before, some of its calls may have been made: check what happened before you make a new list"
+  }
 }
 
 /// One line of the file with the answers.
