@@ -123,7 +123,8 @@ fn is_text(text: String, limit: Int) -> Bool {
   && domain.hidden_character(text) == None
 }
 
-fn is_name(name: String) -> Bool {
+/// The rule for the name of a skill, in the address and in its front matter.
+pub fn is_name(name: String) -> Bool {
   is_text(name, name_limit)
   && list.all(string.to_graphemes(name), string.contains(name_characters, _))
   && !string.starts_with(name, "-")
