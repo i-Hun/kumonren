@@ -238,7 +238,6 @@ pub fn may_start_work(
   })
 }
 
-/// The owner of the session, when an engine may work for them.
 fn work(context: Context, session_id: String) -> Result(String, Obstacle) {
   use owner <- result.try(
     owner_of(context, session_id) |> result.replace_error(Unknown),
