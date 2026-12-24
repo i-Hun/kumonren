@@ -10,6 +10,7 @@ import skill_hub/list_proposals/postgres as list_proposals
 import skill_hub/ports
 import skill_hub/postgres as shared
 import skill_hub/propose/postgres as propose
+import skill_hub/restore_access/postgres as restore_access
 import skill_hub/versions
 
 pub fn postgres(db: pog.Connection) -> ports.Store(registry.Refusal) {
@@ -29,6 +30,8 @@ pub fn postgres(db: pog.Connection) -> ports.Store(registry.Refusal) {
     last_access: fn(key, with) { change_access.last(db, key, with) },
     add_access: fn(key, access) { change_access.add(db, key, access) },
     list_access: fn(key) { list_access.list(db, key) },
+    current_shares: fn() { restore_access.current(db) },
+    limit_shares: fn(keep, by) { restore_access.limit(db, keep:, by:) },
     list_shared: fn(scopes) { shared.list_shared(db, scopes) },
     shown: fn(key, number) { versions.shown(store, key, number) },
     add_proposal: propose.add(db, _),

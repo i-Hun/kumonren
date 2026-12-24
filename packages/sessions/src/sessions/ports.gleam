@@ -28,6 +28,9 @@ pub type TurnStore {
     stop: fn(domain.Stop) -> Result(domain.StopOutcome, StoreError),
     confirm_stop: fn(domain.Confirm) -> Result(domain.StopConfirmed, StoreError),
     /// Ends at most one turn whose engine is silent and returns its id.
+    /// For a restored database: ends every turn that has not ended, queued
+    /// messages included, and gives their number.
+    end_unfinished: fn() -> Result(Int, StoreError),
     close_stopped: fn() -> Result(Option(String), StoreError),
   )
 }

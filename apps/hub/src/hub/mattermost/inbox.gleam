@@ -20,16 +20,19 @@ import sessions
 const conversation = "mattermost"
 
 /// A post may be stored a little after a later one.
-const overlap_ms = 1000
+pub const overlap_ms = 1000
 
 pub fn read(context: Context, bot: Mattermost) -> Nil {
   let found = {
+    use floor <- result.try(
+      mattermost.floor(bot.store) |> log.failed("the floor"),
+    )
     use id <- result.try(bot.api.me() |> log.failed("who the bot is"))
     use channels <- result.map(bot.api.channels() |> log.failed("the channels"))
     use channel <- list.each(channels)
     case channel.kind, mattermost.partner(channel.name, bot: id) {
       "D", Ok(account) -> {
-        let _ = read_channel(context, bot, channel, account)
+        let _ = read_channel(context, bot, channel, account, floor - overlap_ms)
         Nil
       }
       _, _ -> Nil
@@ -43,6 +46,7 @@ fn read_channel(
   bot: Mattermost,
   channel: Channel,
   account: String,
+  oldest: Int,
 ) -> Result(Nil, Nil) {
   use cursor <- result.try(
     mattermost.cursor(bot.store, channel.id) |> log.failed("the cursor"),
@@ -57,7 +61,11 @@ fn read_channel(
       let posts =
         posts
         |> list.filter(fn(post) {
-          post.user_id == account && post.kind == "" && post.delete_at == 0
+          post.user_id == account
+          && post.kind == ""
+          && post.delete_at == 0
+          // Mattermost also lists an old post that was edited.
+          && post.create_at >= oldest
         })
         |> list.sort(fn(a, b) { int.compare(a.create_at, b.create_at) })
       use _ <- result.try(

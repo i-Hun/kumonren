@@ -45,6 +45,7 @@ import rights/list_scopes/handler as list_scopes_handler
 import rights/open_session/handler as open_session_handler
 import rights/ports
 import rights/remove_person/handler as remove_person_handler
+import rights/restore_roles/postgres as restore_roles
 
 pub type Role {
   Member
@@ -341,6 +342,12 @@ pub fn remove_person(
   )
   |> result.map_error(refusal)
 }
+
+/// For the installation only, these check no right: who has which role now,
+/// and withdrawing or lowering, in a transaction, what a list to keep has not.
+pub const current_roles = restore_roles.current
+
+pub const limit_roles_in = restore_roles.limit
 
 fn to_action(action: Action) -> domain.Action {
   case action {
