@@ -11,7 +11,7 @@ Rules for coding agents. Read [docs/CODE.md](docs/CODE.md) before writing code.
 
 ## Never
 
-- **No logic of ours outside Gleam.** Packages in Elixir or Erlang are welcome, code of ours in them is not. No JavaScript.
+- **No logic of ours outside Gleam.** Packages in Elixir or Erlang are welcome, code of ours in them is not. The one exception is the web UI in TypeScript ([ADR-0036](docs/adr/0036-web-ui-vue-nuxt-pinia.md)): it shows what the hub decides and decides nothing about rights, money or approvals.
 - **No `@external` and no `.ex` file** outside `packages/ffi`. A bridge there only starts, calls and converts. It decides nothing and returns typed values.
 - **No `let assert`, `assert`, `panic`, `todo`** in `src/`. Return a typed `Result`. No `echo` either.
 - **No SQL in Gleam strings.** Write a `.sql` file and run squirrel.
