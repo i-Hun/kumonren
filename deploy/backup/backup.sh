@@ -28,22 +28,44 @@ save_rights() { # FILE
   check_rights "$1"
 }
 
+# A running sandbox is read as it is: a start would count as use, and a backup
+# every few minutes would keep it from ever stopping for idleness.
 copy_disk() { # NAME
-  local name="$1" file="$partial/disks/$1.tar" before
-  before="$(sandbox_state "$name")"
-  case "$before" in
-    absent)
-      echo "disk $name: there is none"
+  local name="$1" file="$partial/disks/$1.tar" state
+  for _ in 1 2; do
+    state="$(settled_state "$name")"
+    case "$state" in
+      absent)
+        echo "disk $name: there is none"
+        return
+        ;;
+      running) ;;
+      *)
+        woken="$name"
+        start_sandbox "$name"
+        ;;
+    esac
+    # It may stop for idleness under our hands: then once more.
+    if in_sandbox "$name" bash -c "$pack" </dev/null >"$file"; then
+      stop_woken || fail "disk $name was copied, but its sandbox still runs"
+      check_disk "$file"
+      echo "disk $name: $(stat -c %s "$file") bytes"
       return
-      ;;
-    running | changing) ;;
-    *) woken="$name" ;;
-  esac
-  start_sandbox "$name"
-  in_sandbox "$name" bash -c "$pack" </dev/null >"$file" || fail "disk $name was not copied"
-  stop_woken || fail "disk $name was copied, but its sandbox still runs"
-  check_disk "$file"
-  echo "disk $name: $(stat -c %s "$file") bytes"
+    fi
+    stop_woken || fail "disk $name was not copied, and its sandbox still runs"
+  done
+  fail "disk $name was not copied"
+}
+
+# The state once a start or a stop that is under way has ended, or `changing`.
+settled_state() { # NAME
+  local state
+  for _ in {1..60}; do
+    state="$(sandbox_state "$1")"
+    [ "$state" = changing ] || break
+    sleep 1
+  done
+  echo "$state"
 }
 
 copy_disks() {

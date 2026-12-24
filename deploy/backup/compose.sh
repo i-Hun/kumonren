@@ -98,6 +98,8 @@ check_clean() {
   volume="$(docker volume ls --quiet --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-kumoren}" \
     --filter label=com.docker.compose.volume=postgres)"
   [ -z "$volume" ] || fail "there is a database already, in the volume $volume"
+  [ -z "$(docker ps --all --quiet --filter label=openshell.ai/sandbox-name)" ] ||
+    fail "there are containers of sandboxes: remove them first"
   # Its keys would let an old sandbox in.
   [ ! -e "$gateway_dir" ] || fail "$gateway_dir is left of an earlier installation"
 }

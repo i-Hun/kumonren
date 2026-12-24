@@ -24,7 +24,7 @@ An archive of the WAL is your choice. These scripts do not use one.
 
 ## Make one
 
-`backup.sh` needs GNU tools and curl, in Kubernetes also kubectl, Helm and jq. It starts a stopped sandbox to read its disk and stops it again. A command that comes at that moment may be interrupted. For Compose, in cron:
+`backup.sh` needs GNU tools and curl, in Kubernetes also kubectl, Helm and jq. It wakes a stopped sandbox to read its disk and stops it again, which may interrupt a command that comes meanwhile. A running one is read as it is. For Compose, in cron:
 
 ```
 KUMOREN_PLATFORM=compose
@@ -59,7 +59,7 @@ It checks the backup, loads and migrates the database, makes it safe, restores t
 
 - Browser sessions and the sign-in of people of a company.
 - Tokens of the user, engine, launcher and turns.
-- Approvals, open or not used yet, and codes that link Mattermost.
+- Approvals, open or not used yet, and every link and link code of Mattermost: link again.
 - Every MCP server: it is off, because it may have been switched off since. Look at its text and key, which are old too, and switch it on with `server on`.
 - Unfinished turns and queued messages: they fail with `restored`. Nothing is sent again. Ask once more, but first check what was already done.
 - Rights that the newer `rights.tsv` no longer holds. The restore gives no new ones.
