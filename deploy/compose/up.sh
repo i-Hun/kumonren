@@ -13,7 +13,6 @@ add KUMOREN_MCP_SECRET "$(secret)"
 add KUMOREN_MODEL_URL http://provider:8080/v1
 add KUMOREN_MODEL_KEY "$(secret)"
 add KUMOREN_MODEL_TIMEOUT_SECONDS 20
-add KUMOREN_CLAIM_SECONDS 10
 add KUMOREN_MODEL synthetic-model
 # `free` for a strong model, `guided` for a weaker or local one.
 add KUMOREN_MODEL_PROFILE guided

@@ -11,13 +11,13 @@ import gleam/result
 import gleam/string
 import hub/company
 import hub/gateway
-import hub/image_setting
 import hub/key_limits
 import hub/mattermost/settings as mattermost_settings
 import hub/mcp/settings as mcp_settings
 import hub/model_profile.{type ModelProfile}
 import hub/model_retry
 import hub/reports
+import hub/route_setting
 import hub/turn_key_setting
 import hub/web_ui
 import identity
@@ -87,7 +87,7 @@ const token_minimum = 32
 /// The longest lifetime that `identity` issues.
 const turn_seconds_maximum = 900
 
-const claim_seconds_default = 60
+const claim_seconds_default = 20
 
 /// A renewal comes every third of it, and that takes at least a second.
 const claim_seconds_minimum = 3
@@ -169,8 +169,8 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use route <- result.try(route(get, model))
   use input_tokens <- result.try(input_tokens(get))
   use route <- result.try(
-    image_setting.read(get("KUMOREN_MODEL_IMAGE_TOKENS"), route, input_tokens)
-    |> result.replace_error(Invalid("KUMOREN_MODEL_IMAGE_TOKENS")),
+    route_setting.read(get, route, input_tokens:)
+    |> result.map_error(Invalid),
   )
   use timeout_seconds <- result.try(model_timeout_seconds(get))
   use #(launcher, secrets) <- result.try(launcher(get, secrets))
