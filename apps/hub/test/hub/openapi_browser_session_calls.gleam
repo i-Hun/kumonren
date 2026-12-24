@@ -101,17 +101,17 @@ fn me(of: Operation) -> Nil {
   ])
 }
 
-pub fn agents(of: Operation) {
+pub fn agents(of: Operation) -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
-  let request = get(of.path)
+  let request = openapi_calls.get(of.path)
   use away <- broken.database_away(context)
-  let unavailable = expect(away, of, 503, request)
+  let unavailable = openapi_calls.expect(away, of, 503, request)
   use defect <- broken.database_defect(context)
-  covered(of, [
+  openapi_calls.covered(of, [
     unavailable,
-    expect(defect, of, 500, request),
-    expect(context, of, 200, request),
-    expect(context, of, 401, without_token(request)),
+    openapi_calls.expect(defect, of, 500, request),
+    openapi_calls.expect(context, of, 200, request),
+    openapi_calls.expect(context, of, 401, openapi_calls.without_token(request)),
   ])
 }

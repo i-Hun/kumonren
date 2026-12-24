@@ -10,24 +10,30 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/api_session_support
-import hub/company_people.{someone}
+import hub/company_people
 import hub/context.{type Context}
 import hub/openapi.{Operation}
-import hub/openapi_calls.{expect, get}
-import hub/support.{type Turn, call}
+import hub/openapi_calls
+import hub/support.{type Turn}
 import models
 import people
 import sessions
 
 fn read(ctx: Context, session: String) -> String {
   let of = Operation(Get, "/api/v1/sessions/{name}")
-  expect(ctx, of, 200, get("/api/v1/sessions/" <> session)).1
+  openapi_calls.expect(
+    ctx,
+    of,
+    200,
+    openapi_calls.get("/api/v1/sessions/" <> session),
+  ).1
 }
 
 fn record(ctx: Context, turn: Turn, events: List(Json)) -> Nil {
   let body = [#("events", json.preprocessed_array(events))]
   let key = support.fresh("e")
-  let assert #(200, _) = call(ctx, turn, turn.token, "events", key, body)
+  let assert #(200, _) =
+    support.call(ctx, turn, turn.token, "events", key, body)
   Nil
 }
 
@@ -60,13 +66,14 @@ fn result(id: String, content: String) -> Json {
 
 fn model_call(ctx: Context, turn: Turn, key: String) -> Int {
   let body = support.model_body(support.model)
-  call(ctx, turn, turn.token, "model-calls", key, body).0
+  support.call(ctx, turn, turn.token, "model-calls", key, body).0
 }
 
 fn stop(ctx: Context, session: String, turn: Turn) -> Nil {
   let assert Ok(_) =
     sessions.stop_turn(ctx.turns, session_id: session, turn_id: turn.id)
-  let assert #(200, _) = call(ctx, turn, turn.token, "stopped", "stopped", [])
+  let assert #(200, _) =
+    support.call(ctx, turn, turn.token, "stopped", "stopped", [])
   Nil
 }
 
@@ -92,7 +99,7 @@ fn model(outcome: String) -> String {
   <> "\"}"
 }
 
-pub fn the_api_tells_the_steps_and_models_of_a_turn_test() {
+pub fn the_api_tells_the_steps_and_models_of_a_turn_test() -> Nil {
   let provider =
     support.provider(process.new_subject(), support.model, fn() { Nil })
   use db <- support.with_database
@@ -130,7 +137,7 @@ pub fn the_api_tells_the_steps_and_models_of_a_turn_test() {
   assert steps(read(ctx, session)) == expected("unknown", "none")
 }
 
-pub fn a_model_call_without_an_answer_is_told_test() {
+pub fn a_model_call_without_an_answer_is_told_test() -> Nil {
   let lost =
     models.provider(fn(_) {
       Error(models.Interrupted(failure: models.Lost("timeout")))
@@ -145,7 +152,7 @@ pub fn a_model_call_without_an_answer_is_told_test() {
   assert steps(read(ctx, session)) == model("unknown")
 }
 
-pub fn documents_and_decisions_are_told_test() {
+pub fn documents_and_decisions_are_told_test() -> Nil {
   use db <- support.with_database
   let ctx = support.hub(db, None)
   let #(name, _) = support.document(ctx)
@@ -153,7 +160,7 @@ pub fn documents_and_decisions_are_told_test() {
   let turn = support.claimed(ctx, session)
   let document = support.tool_body("atlas.read", name)
   let assert #(200, _) =
-    call(ctx, turn, turn.token, "tool-calls", "t", document)
+    support.call(ctx, turn, turn.token, "tool-calls", "t", document)
   let kinds = ["requested", "approved", "denied", "used", "cancelled"]
   list.each(kinds, fn(kind) {
     let facts =
@@ -183,14 +190,16 @@ pub fn documents_and_decisions_are_told_test() {
   stop(ctx, session, turn)
 }
 
-pub fn the_api_tells_which_agents_a_person_may_ask_test() {
+pub fn the_api_tells_which_agents_a_person_may_ask_test() -> Nil {
   use db <- support.with_database
   use admin <- company_people.with_administrator(db)
   let ctx = support.hub(db, None)
   let own = company_people.team_of(db, admin, people.local_user.id)
-  let foreign = company_people.team_of(db, admin, someone(db, "Stranger").id)
+  let foreign =
+    company_people.team_of(db, admin, company_people.someone(db, "Stranger").id)
   let of = Operation(Get, "/api/v1/agents")
-  let told = expect(ctx, of, 200, get("/api/v1/agents")).1
+  let told =
+    openapi_calls.expect(ctx, of, 200, openapi_calls.get("/api/v1/agents")).1
   assert string.starts_with(
     told,
     "{\"model\":\"synthetic-model\",\"profile\":\"free\",\"teams\":[",
@@ -199,5 +208,8 @@ pub fn the_api_tells_which_agents_a_person_may_ask_test() {
   assert !string.contains(told, foreign)
   let #(company, newcomer, _) = api_session_support.company(ctx, "Ada")
   let request = api_session_support.ask(newcomer, Get, "/api/v1/agents")
-  assert string.ends_with(expect(company, of, 200, request).1, "\"teams\":[]}")
+  assert string.ends_with(
+    openapi_calls.expect(company, of, 200, request).1,
+    "\"teams\":[]}",
+  )
 }

@@ -259,7 +259,7 @@ pub fn no_address_from_outside_is_followed_test() -> Nil {
 }
 
 /// The new interface asks to be returned to. It can name itself and nothing else.
-pub fn a_sign_in_returns_to_the_interface_that_began_it_test() {
+pub fn a_sign_in_returns_to_the_interface_that_began_it_test() -> Nil {
   let ctx = company(process.new_subject())
   let returned_to = fn(query) {
     let begun = get(ctx, "/login/company" <> query, "")
