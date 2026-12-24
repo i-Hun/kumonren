@@ -8,7 +8,7 @@ import gleam/string
 import pog
 import task_assignments as assignments
 import tasks
-import tasks/db.{fresh, with_db}
+import tasks/db.{assign, fresh, with_db}
 
 const agent = Some("agent/team")
 
@@ -57,29 +57,14 @@ fn finish(
   tasks.finish(store, board_id: board, task_id: id, claim_no:, result:)
 }
 
-fn assign(
-  store: tasks.Store,
-  board: String,
-  id: String,
-  assignee: Option(String),
-  review_required: Bool,
-) -> Result(tasks.Outcome, tasks.Refusal) {
-  assignments.assign(
-    store,
-    board_id: board,
-    task_id: id,
-    assignee:,
-    review_required:,
-  )
-}
-
 pub fn a_repeated_create_compares_the_first_assignee_test() {
   use db <- with_db
   let store = tasks.postgres(db)
   let board = fresh("board")
   let id = fresh("task")
   assert add(store, board, id, agent) == Ok(tasks.Applied)
-  assert assign(store, board, id, Some("person/a"), True) == Ok(tasks.Applied)
+  assert assign(store, board, id, agent, Some("person/a"), True)
+    == Ok(tasks.Applied)
   assert add(store, board, id, agent) == Ok(tasks.Repeated)
   assert add(store, board, id, Some("person/a")) == Error(tasks.IdReused)
   let assert Ok(task) = tasks.get(store, board_id: board, task_id: id)
@@ -94,14 +79,14 @@ pub fn a_task_is_assigned_only_before_it_starts_test() {
   let board = fresh("board")
   let id = fresh("task")
   let assert Ok(_) = add(store, board, id, None)
-  assert assign(store, board, id, agent, False) == Ok(tasks.Applied)
-  assert assign(store, board, id, agent, False) == Ok(tasks.Repeated)
+  assert assign(store, board, id, None, agent, False) == Ok(tasks.Applied)
+  assert assign(store, board, id, None, agent, False) == Ok(tasks.Repeated)
   let assert Ok(task) = tasks.get(store, board_id: board, task_id: id)
   assert task.review_required == False
   let assert Ok(_) = claim(store, board, id, agent)
-  assert assign(store, board, id, agent, False) == Ok(tasks.Repeated)
-  assert assign(store, board, id, None, False) == Error(tasks.NotAllowed)
-  assert assign(store, fresh("board"), id, agent, False)
+  assert assign(store, board, id, None, agent, False) == Ok(tasks.Repeated)
+  assert assign(store, board, id, agent, None, False) == Error(tasks.NotAllowed)
+  assert assign(store, fresh("board"), id, agent, agent, False)
     == Error(tasks.UnknownTask)
 }
 
@@ -217,7 +202,7 @@ pub fn every_applied_change_is_audited_once_test() {
   }
   let assert Ok(_) = add_both()
   let assert Ok(tasks.Repeated) = add_both()
-  twice(fn() { assign(store, board, id, agent, True) })
+  twice(fn() { assign(store, board, id, None, agent, True) })
   twice(fn() {
     tasks.link(store, board_id: board, parent_id: parent, child_id: id)
   })
@@ -272,7 +257,13 @@ pub fn every_applied_change_is_audited_once_test() {
       "task.accept", "task.cancel",
     ]
   assert list.all(entries, fn(entry) { entry.outcome == audit.Done })
-  let assert [_, created, _, _, _, claimed, ..] = entries
+  let assert [_, created, assigned, _, _, claimed, ..] = entries
+  assert assigned.facts
+    == dict.from_list([
+      #("board", audit.Code(board)),
+      #("assignee", audit.Code("agent/team")),
+      #("review_required", audit.Code("true")),
+    ])
   assert created.target == "task/" <> id
   assert created.facts == dict.from_list([#("board", audit.Code(board))])
   assert claimed.facts
@@ -280,6 +271,22 @@ pub fn every_applied_change_is_audited_once_test() {
       #("board", audit.Code(board)),
       #("claim_no", audit.Number(1)),
     ])
+}
+
+pub fn an_audited_assignment_names_nobody_or_a_hash_test() {
+  use db <- with_db
+  let person = fresh("person")
+  let store = tasks.postgres_recorded(db, actor: audit.Person(person))
+  let board = fresh("board")
+  let id = fresh("task")
+  let name = Some("Анна Б")
+  assert add(store, board, id, None) == Ok(tasks.Applied)
+  assert assign(store, board, id, None, name, True) == Ok(tasks.Applied)
+  assert assign(store, board, id, name, None, False) == Ok(tasks.Applied)
+  let assert [_, named, cleared] = entries(db, person)
+  let assert Ok(audit.Code("sha256/" <> _)) = dict.get(named.facts, "assignee")
+  assert dict.get(cleared.facts, "assignee") == Ok(audit.Code("none"))
+  assert dict.get(cleared.facts, "review_required") == Ok(audit.Code("false"))
 }
 
 pub fn a_long_task_id_has_a_valid_target_test() {

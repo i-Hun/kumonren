@@ -21,3 +21,13 @@ pub fn bad_identifiers_never_reach_the_store_test() {
     )
     == Error(fake.called)
 }
+
+pub fn a_note_with_a_zero_character_is_refused_test() {
+  assert handler.handle(
+      fake.unreachable(),
+      Attempt("b", "t", 1),
+      domain.SentBack,
+      option.Some("a\u{0000}"),
+    )
+    == Error(ports.Refused(domain.Invalid("note")))
+}

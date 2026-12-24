@@ -7,6 +7,9 @@ select
   task.created_parents,
   task.assignee,
   task.created_assignee,
+  coalesce(
+    task.created_review_required, task.review_required
+  ) as created_review_required,
   task.status,
   task.claim_no,
   coalesce(task.lease_until <= clock_timestamp(), false) as lease_expired,

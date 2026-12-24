@@ -8,11 +8,12 @@ import tasks/ports
 
 pub fn a_bad_assignment_never_reaches_the_store_test() {
   let store = fake.unreachable()
-  let good = domain.Assignment("b", "t", Some("person/a"), True)
+  let good = domain.Assignment("b", "t", None, Some("person/a"), True)
   use #(given, field) <- list.each([
     #(domain.Assignment(..good, board_id: ""), "board_id"),
     #(domain.Assignment(..good, task_id: ""), "task_id"),
     #(domain.Assignment(..good, assignee: Some("")), "assignee"),
+    #(domain.Assignment(..good, assignee: Some("a\u{0000}")), "assignee"),
     #(
       domain.Assignment(..good, assignee: Some(string.repeat("a", 129))),
       "assignee",
@@ -24,6 +25,6 @@ pub fn a_bad_assignment_never_reaches_the_store_test() {
 
 pub fn an_assignment_to_nobody_reaches_the_store_test() {
   let store = fake.unreachable()
-  assert handler.handle(store, domain.Assignment("b", "t", None, False))
+  assert handler.handle(store, domain.Assignment("b", "t", None, None, False))
     == Error(fake.called)
 }
