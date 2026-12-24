@@ -152,6 +152,12 @@ fn policies(settings: Settings) -> Json {
   ])
 }
 
+/// Neither a name nor an address has a space or a quote.
+fn routes(servers: List(Server)) -> String {
+  list.map(servers, fn(server) { server.name <> "=" <> server.url })
+  |> string.join(" ")
+}
+
 fn hub(settings: Settings) -> Json {
   strings(
     [
@@ -163,7 +169,18 @@ fn hub(settings: Settings) -> Json {
       #("methods", strings([#("*", "full")], [])),
       // The gateway takes the token out of the request, so the server never
       // gets it.
-      #("metadata", strings([#("token", "jwt.rawToken.unredacted()")], [])),
+      #(
+        "metadata",
+        strings(
+          [
+            #("token", "jwt.rawToken.unredacted()"),
+            // Where this file sends each server, so that the hub sees when its
+            // catalog has moved on and gives no key for another address.
+            #("routes", "'" <> routes(settings.servers) <> "'"),
+          ],
+          [],
+        ),
+      ),
       #(
         "policies",
         json.object([

@@ -4,6 +4,7 @@
 import gleam/option.{type Option}
 import mcp_hub/catalog.{type Entry}
 import mcp_hub/domain
+import mcp_hub/vault.{type Sealed, type Vault}
 
 pub type StoreError {
   /// Not stored, or unknown. Safe to repeat the same request.
@@ -33,25 +34,24 @@ pub type DocumentStore {
   )
 }
 
+/// Why nobody can say who makes a call.
 pub type CallError {
   /// The token is not one of ours, or too old.
   NotSignedIn
   /// The turn of the token has ended, or another engine holds it.
   TurnOver
-  /// Not in the catalog, or not for this person. The two look the same.
-  UnknownTool
   /// Nobody could tell now.
   CallUndecided
   CallDefect(detail: String)
 }
 
-/// What a decision about one call asks. `caller` is whatever the application
-/// knows about the holder of a token.
-pub type Calls(caller) {
+/// What a decision about one call asks.
+pub type Calls {
   Calls(
-    caller: fn(String) -> Result(caller, CallError),
-    /// The server, then the tool.
-    may_call: fn(caller, String, String) -> Result(Nil, CallError),
+    /// The scopes whose records the holder of a token may use now.
+    scopes: fn(String) -> Result(List(String), CallError),
+    catalog: Catalog,
+    keys: Keys,
   )
 }
 
@@ -74,5 +74,18 @@ pub type Catalog {
     publish: fn(Entry, String, String) -> Result(#(Int, Bool), PublishError),
     /// Whether this scope has such a server. Who did it comes last.
     switch: fn(Entry, Bool, String) -> Result(Bool, StoreError),
+  )
+}
+
+/// The encrypted keys of servers, one for a server.
+pub type Keys {
+  Keys(
+    /// Opens and closes them.
+    vault: Vault,
+    find: fn(String) -> Result(Option(Sealed), StoreError),
+    /// Replaces the last one. Who did it comes last.
+    keep: fn(Sealed, Entry, String) -> Result(Nil, StoreError),
+    /// Whether there was one for a server of this scope.
+    forget: fn(Entry, String) -> Result(Bool, StoreError),
   )
 }

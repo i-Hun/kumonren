@@ -78,7 +78,7 @@ const decided =
             \"host\": \"hub:4443\",
             \"failureMode\": \"failClosed\",
             \"methods\": {\"*\": \"full\"},
-            \"metadata\": {\"token\": \"jwt.rawToken.unredacted()\"},
+            \"metadata\": {\"token\": \"jwt.rawToken.unredacted()\", \"routes\": \"'crm=https://crm.example/mcp mail=http://mail:8080/mcp'\"},
             \"policies\": {
               \"http\": {\"requestTimeout\": \"30s\"},
               \"backendTLS\": {
