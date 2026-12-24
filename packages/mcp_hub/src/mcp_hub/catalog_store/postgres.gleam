@@ -47,7 +47,7 @@ fn switch(
         True -> "mcp.server_on"
         False -> "mcp.server_off"
       }
-      records.changed(tx, name, person, entry, []) |> result.replace(True)
+      records.changed(tx, name, person, entry) |> result.replace(True)
     }
   }
 }

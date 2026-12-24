@@ -16,11 +16,7 @@ pub fn changed(
   name: String,
   person: String,
   entry: Entry,
-  facts: List(#(String, String)),
 ) -> Result(Nil, ports.StoreError) {
-  let facts =
-    dict.from_list([#("server", entry.name), ..facts])
-    |> dict.map_values(fn(_, value) { audit.Code(value) })
   audit.record_action(
     tx,
     audit.Action(
@@ -29,7 +25,7 @@ pub fn changed(
       name:,
       target: entry.scope,
       outcome: audit.Done,
-      facts:,
+      facts: dict.from_list([#("server", audit.Code(entry.name))]),
     ),
   )
   |> result.map_error(store.failure)

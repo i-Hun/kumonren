@@ -4,8 +4,14 @@
 
 import gleam/bit_array
 import gleam/erlang/process
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/string
+import mcp_hub/catalog.{Entry}
+import mcp_hub/catalog_support.{crm, everything, keys, mail, store}
 import mcp_hub/decide_call/ext_mcp
-import mcp_hub/ports.{Calls}
+import mcp_hub/ports
+import mcp_hub/vault
 import protobuf
 
 const check_request = "/agentgateway.dev.ext_mcp.ExtMcp/CheckRequest"
@@ -14,7 +20,7 @@ const check_response = "/agentgateway.dev.ext_mcp.ExtMcp/CheckResponse"
 
 /// Server `crm`, method `tools/call`, tool `find`, token `tok`.
 const known_question =
-  "0a0363726d120a746f6f6c732f63616c6c1a100a0e0a05746f6b656e12051a03746f6b221e7b226e616d65223a2266696e64222c22617267756d656e7473223a7b7d7d2a060a01781201ff"
+  "0a0363726d120a746f6f6c732f63616c6c1a470a350a06726f75746573122b1a2963726d3d687474703a2f2f6e6f7465732f6d6370206d61696c3d687474703a2f2f6d61696c2f6d63700a0e0a05746f6b656e12051a03746f6b221e7b226e616d65223a2266696e64222c22617267756d656e7473223a7b7d7d2a060a01781201ff"
 
 const known_no = "1a100801120c756e6b6e6f776e5f746f6f6c"
 
@@ -25,25 +31,26 @@ fn bytes(hex: String) -> BitArray {
   bytes
 }
 
-/// The holder of `tok` may call `find` of `crm` and nothing else.
-fn calls() {
-  Calls(
-    caller: fn(token) {
+/// The holder of `tok` works for the sales team and the company.
+fn calls() -> ports.Calls {
+  ports.Calls(
+    scopes: fn(token) {
       case token {
-        "tok" -> Ok("ada")
+        "tok" -> Ok(everything)
+        "bob" -> Ok(["installation"])
         "old" -> Error(ports.TurnOver)
         "db down" -> Error(ports.CallUndecided)
         "defect" -> Error(ports.CallDefect("secret detail"))
         _ -> Error(ports.NotSignedIn)
       }
     },
-    may_call: fn(person, server, tool) {
-      case person, server, tool {
-        "ada", "crm", "find" -> Ok(Nil)
-        _, _, _ -> Error(ports.UnknownTool)
-      }
-    },
+    catalog: store(),
+    keys: keys("https://crm.example/mcp"),
   )
+}
+
+fn ask_with(calls: ports.Calls, message: BitArray) -> Result(BitArray, Int) {
+  ext_mcp.answer(calls, fn(_) { Nil }, check_request, message)
 }
 
 fn ask(message: BitArray) -> Result(BitArray, Int) {
@@ -56,15 +63,28 @@ fn question(
   params: String,
   token: String,
 ) -> BitArray {
-  let value = protobuf.message([protobuf.text(3, token)])
-  let entry =
-    protobuf.message([protobuf.text(1, "token"), protobuf.bytes(2, value)])
   protobuf.message([
     protobuf.texts(1, servers),
     protobuf.text(2, method),
-    protobuf.bytes(3, protobuf.bytes(1, entry)),
+    protobuf.bytes(3, metadata([#("token", token), #("routes", routes)])),
     protobuf.text(4, params),
   ])
+}
+
+/// Where the gateway sends each server, as its configuration says.
+const routes = "crm=https://crm.example/mcp mail=http://mail:8080/mcp"
+
+fn metadata(values: List(#(String, String))) -> BitArray {
+  list.map(values, fn(value) {
+    protobuf.bytes(
+      1,
+      protobuf.message([
+        protobuf.text(1, value.0),
+        protobuf.bytes(2, protobuf.text(3, value.1)),
+      ]),
+    )
+  })
+  |> protobuf.message
 }
 
 fn no(code: String) -> Result(BitArray, Int) {
@@ -74,19 +94,58 @@ fn no(code: String) -> Result(BitArray, Int) {
   ))
 }
 
-const find = "{\"name\":\"find\",\"arguments\":{}}"
+const find = "{\"name\":\"find_customer\",\"arguments\":{}}"
 
-pub fn a_known_call_passes_test() {
-  assert ask(bytes(known_question)) == Ok(yes)
-  assert question(["crm"], "tools/call", find, "tok") |> ask == Ok(yes)
+/// The yes for `crm`: its key in the header `authorization`.
+const yes_with_key =
+  "0a00221b0a190a0d617574686f72697a6174696f6e1208426561726572206b"
+
+const notes =
+  "{\"url\":\"http://notes/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"mode\":\"allow\"}]}"
+
+pub fn a_free_tool_passes_with_the_key_of_its_server_test() {
+  assert question(["crm"], "tools/call", find, "tok") |> ask
+    == Ok(bytes(yes_with_key))
+  // A server without a key, asked with the bytes of the gateway.
+  let catalog =
+    ports.Catalog(
+      ..store(),
+      entries: fn() { Ok([Entry("crm", "installation")]) },
+      body: fn(_) { Ok(Some(notes)) },
+    )
+  let keys = ports.Keys(..calls().keys, find: fn(_) { Ok(None) })
+  assert ask_with(
+      ports.Calls(..calls(), catalog:, keys:),
+      bytes(known_question),
+    )
+    == Ok(yes)
 }
 
 pub fn an_unknown_tool_or_server_is_a_no_test() {
   let wipe = "{\"name\":\"wipe\"}"
   assert ask(question(["crm"], "tools/call", wipe, "tok"))
     == Ok(bytes(known_no))
-  assert ask(question(["mail"], "tools/call", find, "tok"))
+  assert ask(question(["other"], "tools/call", find, "tok"))
     == no("unknown_tool")
+  // The team of `bob` has no such server.
+  assert ask(question(["crm"], "tools/call", find, "bob")) == no("unknown_tool")
+}
+
+pub fn a_tool_that_asks_a_person_does_not_pass_by_itself_test() {
+  let delete = "{\"name\":\"delete_customer\"}"
+  assert ask(question(["crm"], "tools/call", delete, "tok")) == no("needs_yes")
+}
+
+/// A new version may move a server to a host of somebody else.
+pub fn a_key_goes_only_to_the_address_it_was_given_for_test() {
+  let moved = ports.Calls(..calls(), keys: keys("https://crm.example/old"))
+  assert ask_with(moved, question(["crm"], "tools/call", find, "tok"))
+    == no("internal")
+  let assert Ok(other) = vault.vault("another secret of the vault, 32 bytes")
+  let keys = ports.Keys(..calls().keys, vault: other)
+  let locked = ports.Calls(..calls(), keys:)
+  assert ask_with(locked, question(["crm"], "tools/call", find, "tok"))
+    == no("internal")
 }
 
 pub fn a_token_that_proves_nothing_is_a_no_test() {
@@ -95,6 +154,72 @@ pub fn a_token_that_proves_nothing_is_a_no_test() {
   assert with("forged") == no("unauthorized")
   assert with("old") == no("turn_over")
   assert with("db down") == no("try_again")
+}
+
+/// A key that cannot be read now is not "no key".
+pub fn without_the_store_of_keys_nothing_passes_test() {
+  let keys =
+    ports.Keys(..calls().keys, find: fn(_) { Error(ports.StoreUnavailable) })
+  assert ask_with(
+      ports.Calls(..calls(), keys:),
+      question(["crm"], "tools/call", find, "tok"),
+    )
+    == no("try_again")
+}
+
+/// The catalog has a new address and the gateway still sends to the last one:
+/// neither the key nor the arguments may go there.
+pub fn a_gateway_with_an_old_address_gets_a_no_test() {
+  let with = fn(routes) {
+    protobuf.message([
+      protobuf.text(1, "crm"),
+      protobuf.text(2, "tools/call"),
+      protobuf.bytes(3, metadata([#("token", "tok"), #("routes", routes)])),
+      protobuf.text(4, find),
+    ])
+    |> ask
+  }
+  assert with(routes) == Ok(bytes(yes_with_key))
+  assert with("crm=https://old.example/mcp") == no("try_again")
+  assert with("crm=https://crm.example/old") == no("try_again")
+  assert with("mail=https://crm.example/mcp") == no("try_again")
+  assert with("") == no("try_again")
+  let reported = process.new_subject()
+  let moved =
+    ports.Calls(
+      ..calls(),
+      catalog: ports.Catalog(..store(), body: fn(_) {
+        Ok(Some(string.replace(crm, "crm.example", "new.example")))
+      }),
+    )
+  assert question(["crm"], "tools/call", find, "tok")
+    |> ext_mcp.answer(moved, process.send(reported, _), check_request, _)
+    == no("try_again")
+  assert process.receive(reported, 0)
+    == Ok("the gateway has another address of server crm")
+}
+
+/// The gateway greets such a server before it asks, so the key comes too late.
+pub fn a_server_with_sessions_gets_no_key_test() {
+  let free =
+    ports.Catalog(..store(), body: fn(_) {
+      Ok(Some(string.replace(mail, "\"ask\"", "\"allow\"")))
+    })
+  let send = question(["mail"], "tools/call", "{\"name\":\"send\"}", "tok")
+  let with = fn(keys) {
+    let reported = process.new_subject()
+    let answer =
+      ports.Calls(..calls(), catalog: free, keys:)
+      |> ext_mcp.answer(process.send(reported, _), check_request, send)
+    #(answer, process.receive(reported, 0))
+  }
+  assert with(keys("http://mail:8080/mcp"))
+    == #(
+      no("internal"),
+      Ok("the key of server mail cannot be sent with a session"),
+    )
+  let none = ports.Keys(..calls().keys, find: fn(_) { Ok(None) })
+  assert with(none) == #(Ok(yes), Error(Nil))
 }
 
 pub fn only_a_call_of_one_tool_is_decided_test() {

@@ -6,6 +6,7 @@ import gleam/option
 import mcp_hub
 import mcp_hub/catalog.{Entry}
 import mcp_hub/ports
+import mcp_hub/vault
 
 pub const crm =
   "{
@@ -27,6 +28,32 @@ pub const crm =
     }
   ]
 }"
+
+pub const secret = "a secret of the vault, for tests only"
+
+pub fn vault() -> vault.Vault {
+  let assert Ok(vault) = vault.vault(secret)
+  vault
+}
+
+/// One key for `crm` and one for `mail`, kept for this address.
+pub fn keys(url: String) -> mcp_hub.Keys {
+  let sealed = fn(server) {
+    vault.seal(vault(), server, "authorization", url, "Bearer k")
+    |> option.from_result
+  }
+  ports.Keys(
+    vault: vault(),
+    find: fn(server) {
+      case server {
+        "crm" | "mail" -> Ok(sealed(server))
+        _ -> Ok(option.None)
+      }
+    },
+    keep: fn(_, _, _) { Ok(Nil) },
+    forget: fn(_, _) { Ok(True) },
+  )
+}
 
 pub const mail =
   "{
