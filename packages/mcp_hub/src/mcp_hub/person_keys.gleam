@@ -21,8 +21,7 @@ pub type Operations {
       List(String),
       String,
       fn(String) -> Nil,
-    ) ->
-      Result(List(list_connections.Connection), storage.Failure),
+    ) -> Result(List(list_connections.Connection), storage.Failure),
     /// Begins the sign-in of a person at the provider of one of the servers of
     /// these scopes: server, person, and the address where the provider sends the
     /// browser back. What the cookie of the browser keeps, and where it goes on.
@@ -39,8 +38,7 @@ pub type Operations {
       String,
       String,
       #(String, String, String),
-    ) ->
-      Result(String, storage.Failure),
+    ) -> Result(String, storage.Failure),
     /// Whether this person, the last argument, had a key for this server.
     disconnect: fn(pog.Connection, String, String) ->
       Result(Bool, storage.Failure),
