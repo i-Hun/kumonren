@@ -13,6 +13,7 @@ import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 
 pub fn messages(entries: List(domain.Entry)) -> List(ports.Message) {
