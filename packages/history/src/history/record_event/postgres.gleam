@@ -9,18 +9,21 @@ import history/domain.{
   type Entry, type Recorded, CallHeld, CallStarted, Compacted, Said,
 }
 import history/ports.{type Receipt, type StoreError}
+import history/record_event/handler
 import history/record_event/sql
 import history/store
 import pog
 import storage
 
-pub fn exists(
+/// A committed batch always has a first event, including a one-result edit.
+pub fn has_batch(
   tx: pog.Connection,
   turn_id: String,
   key: String,
 ) -> Result(Bool, storage.Failure) {
   use found <- result.map(
-    sql.find_by_key(tx, turn_id, key) |> result.map_error(storage.failure),
+    sql.find_by_key(tx, turn_id, handler.event_key(key, 0))
+    |> result.map_error(storage.failure),
   )
   found.rows != []
 }

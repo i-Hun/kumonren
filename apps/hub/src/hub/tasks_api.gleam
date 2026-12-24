@@ -12,7 +12,7 @@ import gleam/bool
 import gleam/crypto
 import gleam/dynamic/decode
 import gleam/int
-import gleam/json.{type Json}
+import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -20,7 +20,8 @@ import gleam/string
 import hub/access
 import hub/context.{type Context}
 import hub/reply
-import hub/turn_access.{require_key, require_running, require_turn}
+import hub/task_json
+import hub/turn_access
 import identity
 import tasks
 import wisp.{type Request, type Response}
@@ -54,10 +55,10 @@ type Answer {
 }
 
 pub fn call(request: Request, context: Context, turn_id: String) -> Response {
-  use _ <- require_turn(request, context, turn_id)
-  use key <- require_key(request)
+  use _ <- turn_access.require_turn(request, context, turn_id)
+  use key <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
-  use grant <- require_running(request, context, turn_id)
+  use grant <- turn_access.require_running(request, context, turn_id)
   case decode.run(body, decoder()) {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(wanted) -> {
@@ -193,7 +194,12 @@ fn add_part(
   case get(call, id) {
     Ok(tasks.Task(status: tasks.Done, ..))
     | Ok(tasks.Task(status: tasks.Cancelled, ..)) -> create()
-    Ok(_) | Error(Refused(tasks.UnknownTask)) -> {
+    Ok(tasks.Task(status: tasks.Todo, ..))
+    | Ok(tasks.Task(status: tasks.Ready, ..))
+    | Ok(tasks.Task(status: tasks.Running, ..))
+    | Ok(tasks.Task(status: tasks.Blocked, ..))
+    | Ok(tasks.Task(status: tasks.Review, ..))
+    | Error(Refused(tasks.UnknownTask)) -> {
       use _ <- result.try(case whole.status {
         tasks.Todo | tasks.Ready | tasks.Running -> Ok(Nil)
         tasks.Blocked | tasks.Review | tasks.Done | tasks.Cancelled ->
@@ -202,7 +208,12 @@ fn add_part(
       use _ <- result.try(create())
       use _ <- result.try(case whole.status {
         tasks.Running -> release(call, whole)
-        _ -> Ok(Nil)
+        tasks.Todo
+        | tasks.Ready
+        | tasks.Blocked
+        | tasks.Review
+        | tasks.Done
+        | tasks.Cancelled -> Ok(Nil)
       })
       use _ <- result.try(
         tasks.link(
@@ -270,7 +281,12 @@ fn start(call: Call, task_id: String) -> Result(tasks.Task, Problem) {
       use task <- result.try(get(call, task_id))
       Error(case task.status {
         tasks.Running -> AlreadyRunning
-        _ -> Refused(tasks.NotAllowed)
+        tasks.Todo
+        | tasks.Ready
+        | tasks.Blocked
+        | tasks.Review
+        | tasks.Done
+        | tasks.Cancelled -> Refused(tasks.NotAllowed)
       })
     }
     Error(problem) -> Error(problem)
@@ -339,8 +355,10 @@ fn drop(call: Call, task_id: String) -> Result(tasks.Task, Problem) {
 
 fn respond(answer: Result(Answer, Problem)) -> Response {
   case answer {
-    Ok(One(task)) -> reply.ok([#("task", view(task, with_body: True))], 200)
-    Ok(All(found)) -> reply.ok([#("tasks", json.array(found, listed))], 200)
+    Ok(One(task)) ->
+      reply.ok([#("task", task_json.view(task, with_body: True))], 200)
+    Ok(All(found)) ->
+      reply.ok([#("tasks", json.array(found, task_json.listed))], 200)
     Error(UnfinishedParts) -> reply.problem("unfinished_parts", 409)
     Error(AlreadyRunning) -> reply.problem("already_running", 409)
     Error(Refused(refusal)) -> refused(refusal)
@@ -358,43 +376,5 @@ fn refused(refusal: tasks.Refusal) -> Response {
     tasks.StaleClaim -> reply.problem("stale_claim", 409)
     tasks.TryAgain -> reply.problem("try_again", 503)
     tasks.Failed(detail:) -> reply.defect("tasks: " <> detail)
-  }
-}
-
-/// A closed task in a list is only a line.
-fn listed(task: tasks.Task) -> Json {
-  let closed = task.status == tasks.Done || task.status == tasks.Cancelled
-  view(task, with_body: !closed)
-}
-
-fn view(task: tasks.Task, with_body with_body: Bool) -> Json {
-  let body = case with_body {
-    True -> [#("body", json.string(task.body))]
-    False -> []
-  }
-  json.object(
-    list.flatten([
-      [
-        #("id", json.string(task.task_id)),
-        #("title", json.string(task.title)),
-      ],
-      body,
-      [
-        #("status", json.string(status(task.status))),
-        #("parts", json.array(task.parents, json.string)),
-      ],
-    ]),
-  )
-}
-
-fn status(status: tasks.Status) -> String {
-  case status {
-    tasks.Todo -> "todo"
-    tasks.Ready -> "ready"
-    tasks.Running -> "running"
-    tasks.Blocked -> "blocked"
-    tasks.Review -> "review"
-    tasks.Done -> "done"
-    tasks.Cancelled -> "cancelled"
   }
 }

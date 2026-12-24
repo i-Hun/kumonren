@@ -26,7 +26,10 @@ pub fn reserve(
 }
 
 /// The request digest remains bound to the key through send and settlement.
-pub fn has_reservation(tx: pog.Connection, request_id: String) {
+pub fn has_reservation(
+  tx: pog.Connection,
+  request_id: String,
+) -> Result(Bool, storage.Failure) {
   use found <- result.map(
     sql.find_reservation(tx, request_id) |> result.map_error(storage.failure),
   )
