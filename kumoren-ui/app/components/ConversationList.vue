@@ -4,7 +4,11 @@ import { pathOf } from '~/utils/conversationApi'
 import { byDay } from '~/utils/days'
 
 const conversations = useConversationsStore()
-const days = computed(() => byDay(conversations.entries ?? [], new Date()))
+// The day also ends in a tab that nobody touches.
+const now = shallowRef(new Date())
+const clock = setInterval(() => (now.value = new Date()), 60_000)
+onBeforeUnmount(() => clearInterval(clock))
+const days = computed(() => byDay(conversations.entries ?? [], now.value))
 
 const list = useTemplateRef<HTMLElement>('list')
 const readingOlder = ref(false)

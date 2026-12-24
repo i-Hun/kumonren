@@ -27,6 +27,16 @@ describe('the days of the list', () => {
     expect(days(now, evening)).toEqual([['Today', 1]])
   })
 
+  it('know a yesterday of 23 hours', () => {
+    vi.stubEnv('TZ', 'Europe/Berlin')
+    // The clocks went forward on 29 March, so it began 23 hours before the 30th.
+    const times = ['2026-03-28T23:00:00Z', '2026-03-28T22:30:00Z']
+    expect(days('2026-03-29T22:30:00Z', ...times)).toEqual([
+      ['Yesterday', 1],
+      ['Earlier', 1],
+    ])
+  })
+
   it('know a day of 25 hours and the new year', () => {
     vi.stubEnv('TZ', 'Europe/Berlin')
     // The clocks went back on 25 October: 24 hours before is still the same day.

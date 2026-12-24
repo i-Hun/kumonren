@@ -9,6 +9,7 @@ const open = defineModel<boolean>('open', { required: true })
 const conversations = useConversationsStore()
 const problem = ref<string | null>(null)
 const removing = ref(false)
+const button = useTemplateRef('button')
 /** Grows when the dialog opens: a late answer does not speak in the next one. */
 let opening = 0
 
@@ -30,8 +31,14 @@ async function remove() {
   const done = await conversations.remove(entry)
   if (now !== opening) return
   removing.value = false
-  if (done.ok) open.value = false
-  else problem.value = problemText(done)
+  if (done.ok) {
+    open.value = false
+    return
+  }
+  problem.value = problemText(done)
+  // The button was disabled meanwhile and has lost the focus.
+  await nextTick()
+  button.value?.$el.focus()
 }
 
 function close(event: Event) {
@@ -54,7 +61,7 @@ function close(event: Event) {
         <UAlert v-if="problem" role="alert" color="error" variant="subtle" :description="problem" />
         <div class="flex justify-end gap-2.5">
           <UButton color="neutral" variant="outline" @click="open = false">Cancel</UButton>
-          <UButton :loading="removing" @click="remove">Remove</UButton>
+          <UButton ref="button" :loading="removing" @click="remove">Remove</UButton>
         </div>
       </div>
     </template>
