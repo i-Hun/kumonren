@@ -349,8 +349,8 @@ pub fn sandbox_tools() -> List(TurnTool) {
   sandbox_handler.tools()
 }
 
-/// Whether no background process runs, asked without starting the sandbox.
-pub const sandbox_idle = sandbox_handler.idle
+/// Whether the call asks to start a background process.
+pub const starts_process = sandbox_handler.starts_process
 
 /// `run` runs the text of a command in the sandbox for so many seconds.
 pub fn run_sandbox_tool(

@@ -62,16 +62,20 @@ fn noticed(request: domain.Request, command: String) -> String {
   }
 }
 
-/// The probe takes a moment.
-const probe_seconds = 10
-
-/// Whether no background process runs. A sandbox that does not run has none.
-pub fn idle(
-  run: fn(String, Int) -> Result(sandbox.Output, sandbox.Failure),
-) -> Bool {
-  case run(processes.probe(), probe_seconds) {
-    Ok(output) -> !string.contains(output.text, processes.alive)
-    Error(failure) -> failure == sandbox.NotRunning
+/// Whether the call asks to start a background process.
+pub fn starts_process(call: ToolCall) -> Bool {
+  case domain.parse(call) {
+    Ok(domain.Start(..)) -> True
+    Ok(domain.Read(..))
+    | Ok(domain.Search(..))
+    | Ok(domain.Write(..))
+    | Ok(domain.Edit(..))
+    | Ok(domain.Bash(..))
+    | Ok(domain.Processes)
+    | Ok(domain.Output(..))
+    | Ok(domain.Await(..))
+    | Ok(domain.Kill(..))
+    | Error(_) -> False
   }
 }
 

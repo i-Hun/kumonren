@@ -145,6 +145,8 @@ pub fn assignment(
       use <- call_files.run_or(send, turn, run, call)
       use <- images.run_or(send, turn, run, call)
       use <- files.run_or(send, turn, run, call)
+      // A process outlives its call, so it stays open for a stop to end.
+      let _ = agent_loop.starts_process(call) && commands.enter(door)
       agent_loop.run_sandbox_tool(run, call)
     },
     journal_read: fn(entries) {
@@ -315,15 +317,16 @@ fn answer(text: String) -> Result(Answer, String) {
   }
 }
 
-/// A lost reply or a result synthesized after a crash leaves the command open.
+/// A lost reply or a result synthesized after a crash leaves the command open,
+/// and so does the start of a background process.
 fn unfinished(entries: List(TurnEntry)) -> List(String) {
   let base = list.map(agent_loop.sandbox_tools(), fn(tool) { tool.name })
   let names = list.flatten([[images.name, call_files.name], files.names, base])
-  let #(_, open) = {
-    use state, entry <- list.fold(entries, #([], []))
-    let #(asked, open) = state
+  let #(_, _, open) = {
+    use state, entry <- list.fold(entries, #([], [], []))
+    let #(asked, starts, open) = state
     let ended = fn(call_id) {
-      #(asked, list.filter(open, fn(other) { other != call_id }))
+      #(asked, starts, list.filter(open, fn(other) { other != call_id }))
     }
     agent_loop.read_entry(
       entry,
@@ -335,10 +338,14 @@ fn unfinished(entries: List(TurnEntry)) -> List(String) {
           let ours =
             list.filter(calls, fn(call) { list.contains(names, call.name) })
             |> list.map(fn(call) { call.id })
-          #(list.append(ours, asked), open)
+          let background =
+            list.filter(calls, agent_loop.starts_process)
+            |> list.map(fn(call) { call.id })
+          #(list.append(ours, asked), list.append(background, starts), open)
         },
         tool_result: fn(call_id, content, _) {
-          case agent_loop.sandbox_outcome_unknown(content) {
+          let unknown = agent_loop.sandbox_outcome_unknown(content)
+          case unknown || list.contains(starts, call_id) {
             True -> state
             False -> ended(call_id)
           }
@@ -346,7 +353,7 @@ fn unfinished(entries: List(TurnEntry)) -> List(String) {
       ),
       dispatched: fn(call_id) {
         case list.contains(asked, call_id) {
-          True -> #(asked, [call_id, ..open])
+          True -> #(asked, starts, [call_id, ..open])
           False -> state
         }
       },

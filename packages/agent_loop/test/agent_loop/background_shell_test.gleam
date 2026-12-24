@@ -46,12 +46,6 @@ fn follow(directory: String, action: String, id: Int) -> String {
   }
 }
 
-fn idle(directory: String) -> Bool {
-  handler.idle(fn(command, seconds) {
-    Ok(real_shell.shell(directory, command, seconds))
-  })
-}
-
 pub fn a_process_outlives_its_call_and_gives_only_new_output_test() -> Nil {
   use directory <- real_shell.in_directory
   let assert Returned(_, started) =
@@ -60,7 +54,6 @@ pub fn a_process_outlives_its_call_and_gives_only_new_output_test() -> Nil {
       "echo first; while [ ! -e go ]; do sleep 0.05; done; echo second; exit 3",
     )
   assert string.starts_with(started, "started process 1:")
-  assert !idle(directory)
   let _ = real_shell.shell(directory, "sleep 0.3", 5)
   assert follow(directory, "read", 1) == "first\n\n[process 1: running]"
   assert follow(directory, "read", 1)
@@ -68,7 +61,6 @@ pub fn a_process_outlives_its_call_and_gives_only_new_output_test() -> Nil {
   let _ = real_shell.shell(directory, "touch go", 5)
   assert follow(directory, "wait", 1)
     == "second\n\n[process 1: ended with exit code 3]"
-  assert idle(directory)
 }
 
 pub fn stop_ends_a_process_and_its_children_test() -> Nil {
@@ -79,7 +71,6 @@ pub fn stop_ends_a_process_and_its_children_test() -> Nil {
   assert string.contains(follow(directory, "stop", 1), "[process 1: stopped]")
   assert real_shell.shell(directory, "kill -0 $(cat child) 2>/dev/null", 5).exit_code
     == 1
-  assert idle(directory)
   assert follow(directory, "read", 9) == "error: there is no process 9"
 }
 
@@ -94,7 +85,6 @@ pub fn only_so_many_processes_run_at_once_test() -> Nil {
   let _ = follow(directory, "stop", 1)
   let assert Returned(_, _) = start(directory, "sleep 60")
   list.each([9, ..ids], follow(directory, "stop", _))
-  assert idle(directory)
 }
 
 pub fn only_the_latest_output_is_kept_and_shown_test() -> Nil {
@@ -110,6 +100,32 @@ pub fn only_the_latest_output_is_kept_and_shown_test() -> Nil {
     real_shell.shell(directory, "cat .kumoren/jobs/1/{prev,out} | wc -c", 5)
   let assert Ok(bytes) = int.parse(string.trim(kept.text))
   assert bytes <= 2 * processes.segment_bytes
+}
+
+pub fn reading_during_a_rotation_gives_no_shell_errors_test() -> Nil {
+  use directory <- real_shell.in_directory
+  let assert Returned(_, _) = start(directory, "exec yes")
+  list.each(int.range(0, 100, [], list.prepend), fn(_) {
+    let shown = follow(directory, "read", 1)
+    assert !string.contains(shown, "stat:")
+    assert !string.contains(shown, "integer")
+    assert !string.contains(shown, "arithmetic")
+    assert string.contains(shown, "[process 1: running]")
+  })
+  let _ = follow(directory, "stop", 1)
+}
+
+pub fn a_stopped_process_may_finish_and_print_test() -> Nil {
+  use directory <- real_shell.in_directory
+  let assert Returned(_, _) =
+    start(
+      directory,
+      "trap 'echo bye; sleep 0.3; echo > cleaned; exit 0' TERM; : > ready; while :; do sleep 0.1; done",
+    )
+  let _ =
+    real_shell.shell(directory, "until [ -e ready ]; do sleep 0.05; done", 5)
+  assert string.contains(follow(directory, "stop", 1), "bye")
+  assert real_shell.shell(directory, "test -e cleaned", 5).exit_code == 0
 }
 
 /// Another start time of the first process is what a restart looks like.

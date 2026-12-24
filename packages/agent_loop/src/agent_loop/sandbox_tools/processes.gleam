@@ -18,9 +18,6 @@ pub const too_many = 90
 
 pub const no_process = 91
 
-/// What `probe` prints when a process runs.
-pub const alive = "kumoren: a process runs"
-
 /// A restart of the sandbox gives its first process a new start time.
 const library =
   "root=.kumoren/jobs
@@ -56,14 +53,19 @@ done
 const supervisor =
   "dir=\"$1\" segment=\"$2\" base=0
 echo $$ > \"$dir/pid\"
+trap : TERM
 bash -c \"$(cat \"$dir/command\")\" </dev/null 2>&1 | {
+  trap '' TERM
   while :; do
     stdbuf -o0 head -c \"$segment\" >> \"$dir/out\"
     [ \"$(stat -c %s \"$dir/out\")\" -ge \"$segment\" ] || break
-    mv \"$dir/out\" \"$dir/prev\"
-    : > \"$dir/out\"
     base=$((base + segment))
-    echo \"$base\" > \"$dir/base\"
+    {
+      flock 9
+      mv \"$dir/out\" \"$dir/prev\"
+      : > \"$dir/out\"
+      echo \"$base\" > \"$dir/base\"
+    } 9>\"$dir/lock\"
   done
 }
 echo \"${PIPESTATUS[0]}\" > \"$dir/exit\""
@@ -96,7 +98,9 @@ echo \"$id\""
 /// Shows what `$dir` printed since the last reading and its state. `$2` is the
 /// most bytes to show.
 const show =
-  "seen=\"$(cat \"$dir/seen\" 2>/dev/null || echo 0)\"
+  "exec 9>\"$dir/lock\"
+flock 9
+seen=\"$(cat \"$dir/seen\" 2>/dev/null || echo 0)\"
 state=\"$(status \"$dir\")\"
 base=\"$(cat \"$dir/base\" 2>/dev/null || echo 0)\"
 total=$((base + $(stat -c %s \"$dir/out\")))
@@ -182,11 +186,3 @@ pub fn restart_notice() -> String {
 
 /// How the line of `restart_notice` begins.
 pub const notice_guard = "[ ! -d .kumoren/jobs ] || "
-
-/// Prints `alive` when a process runs.
-pub fn probe() -> String {
-  library <> "for id in $(jobs_in_order); do
-  running \"$root/$id\" && { echo '" <> alive <> "'; break; }
-done
-true"
-}

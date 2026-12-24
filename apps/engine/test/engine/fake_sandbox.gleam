@@ -66,10 +66,6 @@ pub fn start(
   )
 }
 
-pub fn is_probe(command: String) -> Bool {
-  string.contains(command, "echo 'kumoren: a process runs'")
-}
-
 /// The command without the line that tells what a restart ended.
 pub fn own_text(command: String) -> String {
   case
@@ -94,11 +90,7 @@ fn loop(
       Sandbox(..sandbox, state: launcher.Running)
     }
     Run(command:, reply:) if sandbox.state == launcher.Running -> {
-      // A stop asks whether a background process runs: not an effect to see.
-      case is_probe(command) {
-        True -> Nil
-        False -> process.send(seen, command)
-      }
+      process.send(seen, command)
       case answer(command) {
         Now(outcome) -> {
           process.send(reply, outcome)
@@ -108,10 +100,7 @@ fn loop(
       }
     }
     Run(command:, reply:) -> {
-      case is_probe(command) {
-        True -> Nil
-        False -> process.send(seen, "not running: " <> command)
-      }
+      process.send(seen, "not running: " <> command)
       process.send(reply, Error(agent_loop.sandbox_not_running()))
       sandbox
     }

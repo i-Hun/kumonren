@@ -11,6 +11,7 @@ import engine/personal_script
 import engine/sandbox as runtime
 import engine/turn
 import gleam/erlang/process.{type Subject}
+import gleam/json
 import gleam/list
 import gleam/string
 
@@ -92,16 +93,14 @@ pub fn a_stop_without_a_command_leaves_the_sandbox_alone_test() -> Nil {
 
 pub fn a_stop_ends_a_background_process_test() -> Nil {
   let seen = process.new_subject()
-  let fake =
-    fake_sandbox.start(in: launcher.Running, seen:, answer: fn(command) {
-      case fake_sandbox.is_probe(command) {
-        True -> fake_sandbox.printed("kumoren: a process runs\n")
-        False -> fake_sandbox.printed("1\n")
-      }
-    })
+  let fake = sandbox(launcher.Running, seen)
   let model = fn(call: Call) {
     case call.key {
-      "model-1" -> personal_script.bash("serve")
+      "model-1" ->
+        personal_script.asks_with("bash", [
+          #("command", json.string("serve")),
+          #("background", json.bool(True)),
+        ])
       _ -> personal_script.for_a_minute()
     }
   }
@@ -110,11 +109,9 @@ pub fn a_stop_ends_a_background_process_test() -> Nil {
       personal_script.turn_stopped
     })
   assert personal_script.run(send, fake.launcher) == turn.Stopped
-  assert personal_script.received(seen)
-    == [
-      "model-1", "started", "serve", "model-2", "stop", "state", "state",
-      "stopped",
-    ]
+  let assert ["model-1", "started", _, "model-2", ..after] =
+    personal_script.received(seen)
+  assert after == ["stop", "state", "state", "stopped"]
 }
 
 /// The answer of the launcher was lost, so the command may still run.
