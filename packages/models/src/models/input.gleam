@@ -19,6 +19,12 @@ pub type Input {
   Input(messages: List(Message), tools: List(Tool))
 }
 
+/// An input that `parse` accepted, with the text that it came in: that text is
+/// what the price and the digest count.
+pub opaque type Checked {
+  Checked(text: String, content: Input)
+}
+
 pub type Message {
   /// A `system` or `user` message.
   Text(role: String, content: String)
@@ -42,11 +48,23 @@ pub fn wire_name(name: String) -> String {
   string.replace(name, ".", "_")
 }
 
-pub fn parse(text: String) -> Result(Input, Nil) {
+pub fn parse(text: String) -> Result(Checked, Nil) {
   case json.parse(from: text, using: input_decoder()) {
-    Ok(input) -> check(input)
+    Ok(input) ->
+      case is_allowed(input) {
+        True -> Ok(Checked(text:, content: input))
+        False -> Error(Nil)
+      }
     Error(_) -> Error(Nil)
   }
+}
+
+pub fn text(checked: Checked) -> String {
+  checked.text
+}
+
+pub fn content(checked: Checked) -> Input {
+  checked.content
 }
 
 /// The names of the images in their order.
@@ -61,7 +79,7 @@ pub fn images(input: Input) -> List(String) {
 
 /// Tool names must be usable on the wire and stay apart there. An image comes
 /// once: a short input could otherwise ask for a request of any size.
-fn check(input: Input) -> Result(Input, Nil) {
+fn is_allowed(input: Input) -> Bool {
   let declared = list.map(input.tools, fn(tool) { tool.name })
   let called =
     list.flat_map(input.messages, fn(message) {
@@ -74,10 +92,7 @@ fn check(input: Input) -> Result(Input, Nil) {
   let apart = list.length(list.unique(wire)) == list.length(wire)
   let images = images(input)
   let once = list.unique(images) == images
-  case apart && once && list.all(list.append(declared, called), is_name) {
-    True -> Ok(input)
-    False -> Error(Nil)
-  }
+  apart && once && list.all(list.append(declared, called), is_name)
 }
 
 fn is_name(name: String) -> Bool {

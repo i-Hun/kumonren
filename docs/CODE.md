@@ -26,6 +26,7 @@ packages/usage/      budgets, reservations and the charge journal
 packages/models/     one paid model request: reserve, send, save its answer, settle
 packages/approvals/  one yes of a person permits one action
 packages/tasks/      task boards
+packages/memory/     memory records of people and teams
 packages/registry/   versions and labels of skills, MCP servers and agent profiles
 packages/skill_hub/  the check of skills, their sharing and proposed changes
 packages/rights/     roles of people and their conversations
@@ -33,12 +34,11 @@ packages/mattermost/ Mattermost bot
 migrations/          SQL, one owner per file
 deploy/compose/      one computer with Docker
 deploy/helm/         the chart for Kubernetes
-deploy/kind/         the chart in a throwaway cluster
+deploy/kind/         a throwaway cluster
+deploy/backup/       backup, restore
 test/scenarios/      end-to-end scenarios in Compose
 scripts/             migrations and code checks
 ```
-
-`memory` gets its package with its first slice.
 
 ## A module
 
@@ -82,7 +82,7 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 | A dependency comes from Hex, in Gleam, Erlang or Elixir, or from `packages/` | `manifest.toml` pins its version and checksum, so a new one shows in the diff |
 | Typed functions, qualified calls, no `_` on our types, tests too | Gleam allows them |
 | A slice has a test | A sample without a test is not a sample |
-| Files up to 400 lines, documents up to their word limit, a new document gets one | Both people and agents can read them |
+| Files up to 400 lines, listed ones 600, documents up to a word limit, new ones too | Both people and agents can read them |
 
 CI runs `gleam format --check`, a build with warnings as errors, all tests on a real PostgreSQL and `squirrel check`. It then starts Compose, sends a message and runs the scenarios.
 

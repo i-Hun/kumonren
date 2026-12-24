@@ -141,9 +141,10 @@ fn card(
   use found <- result.try(
     approval_api.card(context, turn_id) |> log.failed("a card"),
   )
-  let shown = option.map(found, fn(card) { card.question.request_id })
+  let shown = option.map(message.card, fn(card) { card.approval_id })
+  let asked = option.map(found, fn(card) { card.question.request_id })
   case found {
-    Some(card) if message.approval_id != shown -> {
+    Some(card) if shown != asked -> {
       let question = card.question
       use _ <- result.try(send(bot, message, card_text(card)))
       mattermost.card_sent(
