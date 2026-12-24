@@ -340,6 +340,50 @@ pub fn an_engine_that_cannot_search_does_not_end_the_turn_test() -> Nil {
   assert send_support.content(recall(context, turn, "c2")) == off
   let bad = use_tool(context, turn, "c3", "recall", "{\"text\":\"x\"}")
   assert string.starts_with(send_support.content(bad), "not done: ")
+  // These words are of the hub, so nobody is asked after them.
+  ran(context, turn, "recall", off)
+  ran(context, turn, "recall", send_support.content(bad))
+  let text = support.fresh("fact")
+  let assert #(200, _) = remember(context, turn, "c4", text)
+  assert list.length(with_text(context, text)) == 1
+}
+
+/// The engine died before it wrote the result, and the next one asks again.
+pub fn a_record_that_the_person_deleted_stays_deleted_test() -> Nil {
+  use context, _ <- hub
+  let #(_, turn) = start(context)
+  let text = support.fresh("fact")
+  let assert #(200, _) = remember(context, turn, "c1", text)
+  let assert [record] = with_text(context, text)
+  let assert Ok(Nil) =
+    memory.delete(
+      memory.postgres(context.db),
+      people.local_user.id,
+      None,
+      record_id: record.record_id,
+    )
+  assert send_support.content(remember(context, turn, "c1", text))
+    == "not remembered again: the person deleted it"
+  assert with_text(context, text) == []
+}
+
+pub fn a_hidden_character_is_refused_in_a_clean_conversation_too_test() -> Nil {
+  use context, _ <- hub
+  let #(session, turn) = start(context)
+  let text = support.fresh("fact") <> "\u{202E}"
+  assert send_support.content(remember(context, turn, "c1", text))
+    == "not remembered: the text holds invisible or direction-changing characters, and nobody could see what is kept"
+  assert with_text(context, text) == []
+  assert send_support.cards(context, session) == []
+}
+
+pub fn a_turn_that_only_listed_files_asks_too_test() -> Nil {
+  use context, _ <- hub
+  let #(_, turn) = start(context)
+  ran(context, turn, "get_file", "f1 report.pdf, 10 bytes")
+  let text = support.fresh("fact")
+  assert remember(context, turn, "c1", text) == send_support.waiting
+  assert with_text(context, text) == []
 }
 
 pub fn a_fact_of_a_clean_conversation_is_stored_at_once_test() -> Nil {

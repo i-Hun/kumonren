@@ -2,11 +2,13 @@
 
 import audit
 import gleam/dict
+import gleam/erlang/process
 import gleam/list
 import gleam/option.{None}
 import gleam/string
 import memory
 import memory/db
+import memory/db/sql
 import pog
 
 pub fn a_record_of_the_agent_names_its_turn_test() -> Nil {
@@ -84,4 +86,74 @@ pub fn the_rules_of_a_text_are_those_of_a_person_test() -> Nil {
       text: " ",
     )
     == Error(memory.Invalid("text"))
+}
+
+pub fn a_record_that_the_person_deleted_is_not_remembered_again_test() -> Nil {
+  use conn <- db.with_db
+  let ann = db.someone(conn)
+  let store = memory.postgres(conn)
+  let id = db.fresh("m")
+  let remember = fn(text) {
+    memory.remember(store, person: ann, record_id: id, turn_id: "t", text:)
+  }
+  assert remember("A fact.") == Ok(memory.Applied)
+  // The engine asks again before the deletion, and once more after it.
+  assert remember("A fact.") == Ok(memory.Repeated)
+  assert memory.delete(store, ann, None, record_id: id) == Ok(Nil)
+  assert remember("A fact.") == Error(memory.Deleted)
+  assert remember("Another text.") == Error(memory.Deleted)
+  assert memory.records(store, person: ann) == Ok([])
+  // The idempotency key of a person works as before.
+  let mine = db.added(conn, ann, "Mine.")
+  let assert Ok(Nil) = memory.delete(store, ann, None, record_id: mine)
+  assert memory.add(store, person: ann, record_id: mine, text: "Mine.")
+    == Ok(memory.Applied)
+}
+
+/// The deletion has removed the row and not committed yet: it waits for the
+/// entry of the index, which the test holds. The repeat comes then.
+pub fn a_repeat_at_once_with_the_deletion_does_not_bring_it_back_test() -> Nil {
+  use conn <- db.with_db
+  let ann = db.someone(conn)
+  let store = memory.postgres(conn)
+  let id = db.fresh("m")
+  let remember = fn() {
+    memory.remember(store, person: ann, record_id: id, turn_id: "t", text: "x")
+  }
+  let assert Ok(memory.Applied) = remember()
+  let release = hold_change(conn, id)
+  let deleted = later(fn() { memory.delete(store, ann, None, record_id: id) })
+  process.sleep(300)
+  let repeated = later(remember)
+  process.sleep(300)
+  assert process.receive(deleted, within: 0) == Error(Nil)
+  assert process.receive(repeated, within: 0) == Error(Nil)
+  release()
+  assert process.receive(deleted, within: 10_000) == Ok(Ok(Nil))
+  assert process.receive(repeated, within: 10_000) == Ok(Error(memory.Deleted))
+  assert memory.records(store, person: ann) == Ok([])
+}
+
+fn later(job: fn() -> a) -> process.Subject(a) {
+  let done = process.new_subject()
+  process.spawn(fn() { process.send(done, job()) })
+  done
+}
+
+/// Holds the entry until the returned function is called.
+fn hold_change(conn: pog.Connection, id: String) -> fn() -> Nil {
+  let held = process.new_subject()
+  process.spawn(fn() {
+    let release = process.new_subject()
+    let assert Ok(Nil) =
+      pog.transaction(conn, fn(tx) {
+        let assert Ok(found) = sql.hold_change(tx, id)
+        assert found.count == 1
+        process.send(held, release)
+        let assert Ok(Nil) = process.receive(release, within: 10_000)
+        Ok(Nil)
+      })
+  })
+  let assert Ok(release) = process.receive(held, within: 10_000)
+  fn() { process.send(release, Nil) }
 }

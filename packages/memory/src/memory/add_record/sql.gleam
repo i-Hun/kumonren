@@ -95,3 +95,36 @@ select text from memory.record where record_id = $1 and person = $2;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `was_deleted` query
+/// defined in `./src/memory/add_record/sql/was_deleted.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type WasDeletedRow {
+  WasDeletedRow(record_id: String)
+}
+
+/// Runs the `was_deleted` query
+/// defined in `./src/memory/add_record/sql/was_deleted.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn was_deleted(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(WasDeletedRow), pog.QueryError) {
+  let decoder = {
+    use record_id <- decode.field(0, decode.string)
+    decode.success(WasDeletedRow(record_id:))
+  }
+
+  "select record_id from memory.deleted_record where record_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

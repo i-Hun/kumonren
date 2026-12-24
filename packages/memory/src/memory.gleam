@@ -91,6 +91,9 @@ pub type Refusal {
   /// This engine has no complete index. It is being built, or `update_index`
   /// says `NeedsRebuild`.
   IndexNotReady
+  /// Only from `remember`: the person deleted the record that their agent wrote
+  /// under this id.
+  Deleted
   /// The database or the engine gave no answer. The detail is for the log.
   TryAgain(detail: String)
   Failed(detail: String)
@@ -321,6 +324,7 @@ fn answered(
       ports.Refused(domain.Denied) -> Denied
       ports.Refused(domain.IdReused) -> IdReused
       ports.Refused(domain.IndexNotReady) -> IndexNotReady
+      ports.Refused(domain.Deleted) -> Deleted
       ports.StoreUnavailable(detail:) -> TryAgain(detail:)
       ports.StoreDefect(detail:) -> Failed(detail:)
     }

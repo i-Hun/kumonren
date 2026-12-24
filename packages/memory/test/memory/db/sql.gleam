@@ -122,6 +122,39 @@ where lease_until is not null;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `hold_change` query
+/// defined in `./test/memory/db/sql/hold_change.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type HoldChangeRow {
+  HoldChangeRow(record_id: String)
+}
+
+/// Holds the entry of this record: a change of the record waits for it.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn hold_change(
+  db: pog.Connection,
+  record_id: String,
+) -> Result(pog.Returned(HoldChangeRow), pog.QueryError) {
+  let decoder = {
+    use record_id <- decode.field(0, decode.string)
+    decode.success(HoldChangeRow(record_id:))
+  }
+
+  "-- Holds the entry of this record: a change of the record waits for it.
+select record_id from memory.index_change where record_id = $1 for update;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(record_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `waiting_changes` query
 /// defined in `./test/memory/db/sql/waiting_changes.sql`.
 ///

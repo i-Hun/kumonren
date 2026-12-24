@@ -262,6 +262,7 @@ fn shown(
     | Error(memory.Denied as refusal)
     | Error(memory.IdReused as refusal)
     | Error(memory.IndexNotReady as refusal)
+    | Error(memory.Deleted as refusal)
     | Error(memory.TryAgain(_) as refusal)
     | Error(memory.Failed(_) as refusal) -> refused(refusal)
   }
@@ -314,6 +315,9 @@ fn refused(refusal: memory.Refusal) -> Response {
     memory.Denied -> reply.problem("forbidden", 403)
     memory.IdReused -> reply.problem("idempotency_key_reused", 409)
     memory.IndexNotReady -> reply.problem("memory_index_not_ready", 503)
+    // A person's own request never gets it.
+    memory.Deleted ->
+      reply.defect("memory: a person was refused as their agent")
     memory.TryAgain(detail:) -> {
       wisp.log_warning("memory: " <> detail)
       reply.problem("try_again", 503)

@@ -51,6 +51,8 @@ pub type Refusal {
   Denied
   IdReused
   IndexNotReady
+  /// The person deleted the record that their agent wrote under this id.
+  Deleted
 }
 
 /// Which records a person searches.

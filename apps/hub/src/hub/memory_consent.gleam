@@ -14,11 +14,19 @@ pub const remember_tool = "remember"
 /// What `recall` answers when there is no record.
 pub const nothing_found = "nothing found"
 
+/// What `recall` answers when the search failed.
+pub const unavailable = "memory cannot be searched now"
+
+/// What `recall` answers to arguments that it cannot read.
+pub const query_shape =
+  "not done: the arguments must be an object with the string \"query\" alone, of 1 to 1000 characters"
+
 /// Who a record of `recall` is from when it is of the person alone.
 pub const own = "you"
 
 /// `events` is the history of one turn. From outside is the result of any tool
-/// but `remember` and a `recall` that gave nothing but own records.
+/// but `remember` and a `recall` that gave nothing but own records or one of the
+/// hub's own answers.
 pub fn outside(events: List(Event)) -> Bool {
   let #(_, found) =
     list.fold(events, #(dict.new(), False), fn(state, event) {
@@ -59,7 +67,9 @@ fn harmless(
 /// What does not parse counts as from outside.
 fn only_own(content: String) -> Bool {
   let from = decode.list(decode.at(["from"], decode.string))
-  case content == nothing_found, json.parse(content, from) {
+  let own_words =
+    content == nothing_found || content == unavailable || content == query_shape
+  case own_words, json.parse(content, from) {
     True, _ -> True
     False, Ok(all) -> list.all(all, fn(one) { one == own })
     False, Error(_) -> False

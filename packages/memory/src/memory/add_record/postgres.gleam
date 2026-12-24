@@ -26,6 +26,10 @@ pub fn add(
         sql.insert_remembered(tx, record_id, person, text, turn_id)
     }),
   )
+  use _ <- result.try(case turn {
+    Some(_) -> require_not_deleted(tx, record_id)
+    None -> Ok(Nil)
+  })
   case inserted.count {
     0 -> {
       use found <- result.try(
@@ -51,5 +55,18 @@ pub fn add(
       ))
       domain.Applied
     }
+  }
+}
+
+/// A statement after the insert, so that it sees every deletion that the insert
+/// had to wait for. The refusal takes the insert back.
+fn require_not_deleted(
+  tx: pog.Connection,
+  record_id: String,
+) -> Result(Nil, ports.StoreError) {
+  use found <- result.try(shared.query(sql.was_deleted(tx, record_id)))
+  case found.rows {
+    [] -> Ok(Nil)
+    [_, ..] -> Error(ports.Refused(domain.Deleted))
   }
 }

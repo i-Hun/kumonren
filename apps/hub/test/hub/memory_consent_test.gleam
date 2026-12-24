@@ -55,6 +55,22 @@ pub fn a_recall_of_own_records_alone_is_not_from_outside_test() -> Nil {
   assert !after("recall", "nothing found")
 }
 
+/// The hub wrote these itself. Nothing but the exact words counts so.
+pub fn the_own_answers_of_recall_are_not_from_outside_test() -> Nil {
+  let answers = [memory_consent.unavailable, memory_consent.query_shape]
+  use answer <- list.each(answers)
+  assert !after("recall", answer)
+  assert after("recall", answer <> " ")
+  assert after("recall", "error: " <> answer)
+  assert after("bash", answer)
+}
+
+/// A file that a person sent reaches the model through such a tool.
+pub fn what_the_tools_of_files_give_is_from_outside_test() -> Nil {
+  use tool <- list.each(["get_file", "send_file", "view_image", "call_tools"])
+  assert after(tool, "the person can download a.txt, 1 bytes")
+}
+
 pub fn any_other_recall_is_from_outside_test() -> Nil {
   assert after("recall", "[" <> of_team <> "]")
   assert after("recall", "[" <> own <> "," <> of_team <> "]")

@@ -126,6 +126,7 @@ pub fn news(last: Option(Outcome), outcome: Outcome) -> Option(News) {
         | memory.Denied
         | memory.IdReused
         | memory.IndexNotReady
+        | memory.Deleted
         | memory.Failed(_) -> Some(Fault(text))
       }
     }
@@ -139,7 +140,8 @@ fn reason(refusal: memory.Refusal) -> String {
     | memory.NotFound
     | memory.Denied
     | memory.IdReused
-    | memory.IndexNotReady -> string.inspect(refusal)
+    | memory.IndexNotReady
+    | memory.Deleted -> string.inspect(refusal)
   }
 }
 

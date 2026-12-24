@@ -32,18 +32,18 @@ import wisp.{type Response}
 /// The most records that the model gets.
 const found_limit = 5
 
-const unavailable_text = "memory cannot be searched now"
-
-const query_shape =
-  "not done: the arguments must be an object with the string \"query\" alone, of 1 to 1000 characters"
-
 const text_shape =
   "not remembered: the arguments must be an object with the string \"text\" alone"
 
 const text_rules =
   "not remembered: the text must have 1 to 4000 characters and not be blank"
 
+const hidden_text =
+  "not remembered: the text holds invisible or direction-changing characters, and nobody could see what is kept"
+
 const gone_text = "not remembered: the right to do this is gone"
+
+const deleted_text = "not remembered again: the person deleted it"
 
 pub fn is_ours(tool: String) -> Bool {
   tool == memory_consent.recall_tool || tool == memory_consent.remember_tool
@@ -88,7 +88,7 @@ fn recall(
   call: Call,
 ) -> Response {
   case query(call.arguments), access.team(context, call.grant.session_id) {
-    Error(_), _ -> send_reply.done(query_shape)
+    Error(_), _ -> send_reply.done(memory_consent.query_shape)
     _, Error(_) -> reply.problem("try_again", 503)
     Ok(query), Ok(team) -> {
       let where = case team {
@@ -107,16 +107,17 @@ fn recall(
       send_reply.done(case found {
         Ok([]) -> memory_consent.nothing_found
         Ok(records) -> json.array(records, shown) |> json.to_string
-        Error(memory.Invalid(_)) -> query_shape
+        Error(memory.Invalid(_)) -> memory_consent.query_shape
         // The turn goes on without memory; only the log hears why.
         Error(memory.NotFound as refusal)
         | Error(memory.Denied as refusal)
         | Error(memory.IdReused as refusal)
         | Error(memory.IndexNotReady as refusal)
+        | Error(memory.Deleted as refusal)
         | Error(memory.TryAgain(_) as refusal)
         | Error(memory.Failed(_) as refusal) -> {
           wisp.log_warning("recall: " <> string.inspect(refusal))
-          unavailable_text
+          memory_consent.unavailable
         }
       })
     }
@@ -168,7 +169,12 @@ fn remember(context: Context, person: String, call: Call) -> Response {
       }
       case needs_yes {
         Error(Nil) -> reply.problem("try_again", 503)
-        Ok(False) -> at_once(context, person, call, text)
+        // As `held_call` refuses it where a person is asked.
+        Ok(False) ->
+          case gateway.hides(text) {
+            True -> send_reply.done(hidden_text)
+            False -> at_once(context, person, call, text)
+          }
         Ok(True) -> {
           let hides = gateway.hides(text)
           use allowed <- held_call.run(context, call, hides:)
@@ -236,6 +242,7 @@ fn store(context: Context, person: String, call: Call, text: String) -> Stored {
     Ok(_) -> Answered("remembered, id: " <> record_id)
     Error(memory.Invalid(_)) -> Answered(text_rules)
     Error(memory.IdReused) -> Answered(held_call.reused_text)
+    Error(memory.Deleted) -> Answered(deleted_text)
     Error(memory.NotFound) | Error(memory.Denied) -> Answered(gone_text)
     Error(memory.TryAgain(detail:)) -> NoAnswer(detail)
     Error(memory.Failed(detail:)) -> Broken(detail)
