@@ -14,17 +14,17 @@ import gleam/string
 pub const call_key = "kumoren.dev/call"
 
 /// The arguments have sorted keys, no spaces and no key twice.
-pub fn read_call(text: String) -> Result(#(String, String), Nil) {
+pub fn read_call(text: String) -> Result(#(String, String), json.DecodeError) {
   let decoder = {
     use tool <- decode.field("tool", decode.string)
     use arguments <- decode.field("arguments", object())
     decode.success(#(tool, json.to_string(arguments)))
   }
-  json.parse(text, decoder) |> result.replace_error(Nil)
+  json.parse(text, decoder)
 }
 
-pub fn parse(text: String) -> Result(Json, Nil) {
-  json.parse(text, object()) |> result.replace_error(Nil)
+pub fn parse(text: String) -> Result(Json, json.DecodeError) {
+  json.parse(text, object())
 }
 
 /// The gateway reads and writes numbers again. It takes the digits as one whole
@@ -66,13 +66,15 @@ fn is_exact_float(value: Float) -> Bool {
 }
 
 /// The id of the call and its arguments in the `params` of `tools/call`.
-pub fn read_params(params: String) -> Result(#(String, String), Nil) {
+pub fn read_params(
+  params: String,
+) -> Result(#(String, String), json.DecodeError) {
   let decoder = {
     use call_id <- decode.subfield(["_meta", call_key], decode.string)
     use arguments <- decode.field("arguments", object())
     decode.success(#(call_id, json.to_string(arguments)))
   }
-  json.parse(params, decoder) |> result.replace_error(Nil)
+  json.parse(params, decoder)
 }
 
 fn object() -> Decoder(Json) {

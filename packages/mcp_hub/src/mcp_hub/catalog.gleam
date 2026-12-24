@@ -94,31 +94,64 @@ fn made_of(text: String, characters: String, limit: Int) -> Bool {
   && list.all(string.to_graphemes(text), string.contains(characters, _))
 }
 
-/// Reads the text of a version. The error says what is wrong, for whoever
-/// publishes it.
-pub fn read(body: String) -> Result(Server, String) {
+/// What is wrong with the text of a version.
+pub type ServerProblem {
+  TextTooLong
+  NotDecoded(error: json.DecodeError)
+  NotPlainAddress(url: String)
+  NoDescription
+  NoTools
+  BadTool(name: String, problem: ToolProblem)
+}
+
+pub type ToolProblem {
+  NameNotAllowed
+  NameTwice
+  NoToolDescription
+}
+
+/// For whoever publishes the text.
+pub fn problem_to_string(problem: ServerProblem) -> String {
+  case problem {
+    TextTooLong -> "the text is longer than 500 KB"
+    NotDecoded(error:) -> describe(error)
+    NotPlainAddress(_) -> "url is not a plain HTTP address"
+    NoDescription -> "description is empty"
+    NoTools -> "there are no tools"
+    BadTool(name:, problem:) ->
+      "tool " <> name <> ": " <> tool_problem_to_string(problem)
+  }
+}
+
+fn tool_problem_to_string(problem: ToolProblem) -> String {
+  case problem {
+    NameNotAllowed -> "its name is not allowed"
+    NameTwice -> "it is there twice"
+    NoToolDescription -> "description is empty"
+  }
+}
+
+/// Reads the text of a version.
+pub fn read(body: String) -> Result(Server, ServerProblem) {
   use <- bool.guard(
     bit_array.byte_size(<<body:utf8>>) > body_limit,
-    Error("the text is longer than 500 KB"),
+    Error(TextTooLong),
   )
   use server <- result.try(
-    json.parse(body, server_decoder()) |> result.map_error(describe),
+    json.parse(body, server_decoder()) |> result.map_error(NotDecoded),
   )
-  use <- bool.guard(
-    !valid_url(server.url),
-    Error("url is not a plain HTTP address"),
-  )
-  use <- bool.guard(server.description == "", Error("description is empty"))
-  use <- bool.guard(server.tools == [], Error("there are no tools"))
+  use <- bool.guard(!valid_url(server.url), Error(NotPlainAddress(server.url)))
+  use <- bool.guard(server.description == "", Error(NoDescription))
+  use <- bool.guard(server.tools == [], Error(NoTools))
   use _ <- result.map(
     list.try_fold(server.tools, [], fn(before, tool) {
-      let bad = fn(problem) { Error("tool " <> tool.name <> ": " <> problem) }
+      let bad = fn(problem) { Error(BadTool(name: tool.name, problem:)) }
       case made_of(tool.name, tool_name_characters, tool_name_limit) {
-        False -> bad("its name is not allowed")
+        False -> bad(NameNotAllowed)
         True ->
           case list.contains(before, tool.name), tool.description {
-            True, _ -> bad("it is there twice")
-            _, "" -> bad("description is empty")
+            True, _ -> bad(NameTwice)
+            _, "" -> bad(NoToolDescription)
             _, _ -> Ok([tool.name, ..before])
           }
       }
@@ -258,6 +291,14 @@ pub fn reference(server: String, tool: String) -> String {
   server <> "/" <> tool
 }
 
-pub fn read_reference(reference: String) -> Result(#(String, String), Nil) {
+/// No slash between a server and a tool.
+pub type NotAReference {
+  NotAReference(text: String)
+}
+
+pub fn read_reference(
+  reference: String,
+) -> Result(#(String, String), NotAReference) {
   string.split_once(reference, "/")
+  |> result.replace_error(NotAReference(reference))
 }

@@ -211,8 +211,8 @@ pub fn save(
     Ok(version), Some(seen) if version.sha256 == seen -> Ok(Replace)
     Ok(_), Some(_) -> Error(TextChanged)
     Ok(version), None -> Error(DraftExists(version.number))
-    Error(Nil), Some(_) -> Error(NotFound)
-    Error(Nil), None -> start(versions, number)
+    Error(UnknownVersion(_)), Some(_) -> Error(NotFound)
+    Error(UnknownVersion(_)), None -> start(versions, number)
   }
 }
 
@@ -308,18 +308,32 @@ pub fn state_to_text(state: State) -> String {
   }
 }
 
-pub fn state_from_text(text: String) -> Result(State, Nil) {
+/// A stored text that names no state.
+pub type UnknownState {
+  UnknownState(text: String)
+}
+
+pub fn state_from_text(text: String) -> Result(State, UnknownState) {
   case text {
     "draft" -> Ok(Draft)
     "in_review" -> Ok(InReview)
     "published" -> Ok(Published)
     "rejected" -> Ok(Rejected)
-    _ -> Error(Nil)
+    _ -> Error(UnknownState(text))
   }
 }
 
-fn find(versions: List(Version), number: Int) -> Result(Version, Nil) {
+/// The record has no version with this number.
+type UnknownVersion {
+  UnknownVersion(number: Int)
+}
+
+fn find(
+  versions: List(Version),
+  number: Int,
+) -> Result(Version, UnknownVersion) {
   list.find(versions, fn(version) { version.number == number })
+  |> result.replace_error(UnknownVersion(number))
 }
 
 /// At most one version of a record is in this state.

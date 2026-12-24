@@ -23,11 +23,22 @@ pub type Command {
   )
 }
 
-/// An error when nobody knows what became of the call.
-pub fn handle(gateway: Gateway, command: Command) -> Result(Reply, Nil) {
+/// Why there is no answer.
+pub type CallError {
+  /// Not sent.
+  ArgumentsNotRead(error: json.DecodeError)
+  /// Nobody knows what became of the call.
+  NotAnswered(error: ports.GatewayError)
+  /// Nobody knows either.
+  ReplyNotRead(error: reply.NoAnswer)
+}
+
+pub fn handle(gateway: Gateway, command: Command) -> Result(Reply, CallError) {
   let Command(token:, call_id:, server:, tool:, protocol:, arguments:, output:) =
     command
-  use values <- result.try(arguments.parse(arguments))
+  use values <- result.try(
+    arguments.parse(arguments) |> result.map_error(ArgumentsNotRead),
+  )
   // How the gateway names a tool of one of its servers.
   let name = server <> "_" <> tool
   let body =
@@ -51,8 +62,10 @@ pub fn handle(gateway: Gateway, command: Command) -> Result(Reply, Nil) {
     #("mcp-method", "tools/call"),
     #("mcp-name", name),
   ]
-  gateway(headers, json.to_string(body))
-  |> result.try(reply.read(_, output))
+  use body <- result.try(
+    gateway(headers, json.to_string(body)) |> result.map_error(NotAnswered),
+  )
+  reply.read(body, output) |> result.map_error(ReplyNotRead)
 }
 
 /// Since 2026-07-28 each request says what `initialize` said before.

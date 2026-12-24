@@ -3,6 +3,7 @@
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import sessions/domain
+import sessions/stored_state
 
 /// The turn of a read row, or the defect of an impossible row.
 pub type TurnRow {
@@ -21,12 +22,12 @@ pub fn entry(
   sequence: Int,
   text: String,
   row: Option(TurnRow),
-) -> Result(domain.Entry, String) {
+) -> Result(domain.Entry, stored_state.Defect) {
   case row {
     None ->
       Ok(domain.Entry(sequence:, text:, turn: None, correction_read: None))
     Some(row) -> {
-      use state <- result.try(domain.state(
+      use state <- result.try(stored_state.read(
         row.state,
         row.stop_requested,
         row.failure_code,

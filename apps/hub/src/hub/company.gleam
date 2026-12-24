@@ -91,7 +91,7 @@ fn settings(get: Get, issuer: String) -> Result(people.Settings, Problem) {
 
 /// A slash at the end stays: the provider compares the whole address.
 fn callback(get: Get) -> Result(String, Problem) {
-  let path = get(callback_name) |> result.unwrap(callback_default)
+  let path = get(callback_name) |> option.unwrap(callback_default)
   use segments <- result.try(
     plain_segments(path) |> result.replace_error(Invalid(callback_name)),
   )

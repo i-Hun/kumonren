@@ -6,7 +6,13 @@ import gleam/option.{type Option}
 /// Sends headers and a body once: no retry, no redirect. The body of the reply, or
 /// an error when none came.
 pub type Gateway =
-  fn(List(#(String, String)), String) -> Result(String, Nil)
+  fn(List(#(String, String)), String) -> Result(String, GatewayError)
+
+pub type GatewayError {
+  /// None came, or not in time. The call may have been sent.
+  NoReply
+  ReplyNotText
+}
 
 pub type StoreError {
   /// Not stored, or unknown.

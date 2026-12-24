@@ -274,13 +274,18 @@ pub fn cost_micro(measured: Measured) -> Int {
   measured.cost_micro
 }
 
-pub fn state_from_text(text: String) -> Result(State, Nil) {
+/// A stored text that names no state.
+pub type UnknownState {
+  UnknownState(text: String)
+}
+
+pub fn state_from_text(text: String) -> Result(State, UnknownState) {
   case text {
     "reserved" -> Ok(Reserved)
     "sent" -> Ok(Sent)
     "settled" -> Ok(Settled)
     "released" -> Ok(Released)
-    _ -> Error(Nil)
+    _ -> Error(UnknownState(text))
   }
 }
 

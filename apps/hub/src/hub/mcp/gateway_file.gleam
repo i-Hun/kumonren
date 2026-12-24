@@ -21,14 +21,14 @@ const every_ms = 2000
 /// Why a pass left the last file in place.
 pub type PassError {
   CatalogNotRead(mcp_hub.CatalogRefusal)
-  ServerNotAllowed(name: String)
+  GatewayRefused(mcp_hub.GatewayConfigRefusal)
   NotWritten(path: String, reason: simplifile.FileError)
 }
 
 fn pass_error_to_string(error: PassError) -> String {
   case error {
     CatalogNotRead(refusal) -> "catalog: " <> string.inspect(refusal)
-    ServerNotAllowed(name:) -> "server " <> name <> " is not allowed"
+    GatewayRefused(refusal) -> mcp_hub.gateway_config_refusal_to_string(refusal)
     NotWritten(path:, reason:) ->
       path <> ": " <> simplifile.describe_error(reason)
   }
@@ -115,7 +115,7 @@ pub fn pass(
       audience: identity.audience,
       servers:,
     )
-    |> result.map_error(ServerNotAllowed),
+    |> result.map_error(GatewayRefused),
   )
   case simplifile.read(settings.gateway_config) {
     Ok(present) if present == content -> Ok(Nil)

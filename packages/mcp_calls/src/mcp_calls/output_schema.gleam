@@ -180,6 +180,16 @@ pub type Shown {
   Hidden
 }
 
+/// Why the model may not see a value.
+type NotShown {
+  TextTooLong
+  NotJson(error: json.DecodeError)
+  NotInEnum
+  OtherType
+  FieldAbsent(name: String)
+  ItemsNotDescribed
+}
+
 /// What the model may see of an answer. `structured` counts; without one the
 /// text has to be the same as JSON. Only `{"type": "string"}` lets a text through
 /// as it is.
@@ -194,39 +204,41 @@ pub fn show(
     Some(value) -> Ok(value)
     None ->
       case bit_array.byte_size(<<text:utf8>>) > text_limit {
-        True -> Error(Nil)
-        False -> json.parse(text, value()) |> result.replace_error(Nil)
+        True -> Error(TextTooLong)
+        False -> json.parse(text, value()) |> result.map_error(NotJson)
       }
   }
-  case result.try(answer, allowed(schema, _)) {
-    Ok(#(json, left_out)) -> Shown(text: json.to_string(json), left_out:)
-    Error(Nil) -> Hidden
-  }
+  result.try(answer, allowed(schema, _))
+  |> result.map(fn(part) { Shown(json.to_string(part.0), left_out: part.1) })
+  |> result.unwrap(Hidden)
 }
 
 /// The allowed part of a value and whether there was more, or an error when the
 /// value is not one that the schema describes.
-fn allowed(schema: Schema, value: Value) -> Result(#(Json, Bool), Nil) {
+fn allowed(schema: Schema, value: Value) -> Result(#(Json, Bool), NotShown) {
   case value, schema.only {
     Scalar(kinds:, json:), only -> {
       let listed = case only {
         Some(values) -> list.contains(values, json.to_string(json))
         None -> True
       }
-      case listed && list.any(kinds, list.contains(schema.kinds, _)) {
-        True -> Ok(#(json, False))
-        False -> Error(Nil)
-      }
+      use <- bool.guard(!listed, Error(NotInEnum))
+      let described = list.any(kinds, list.contains(schema.kinds, _))
+      use <- bool.guard(!described, Error(OtherType))
+      Ok(#(json, False))
     }
     // An `enum` names no objects and no arrays.
-    Fields(_), Some(_) | Items(_), Some(_) -> Error(Nil)
+    Fields(_), Some(_) | Items(_), Some(_) -> Error(NotInEnum)
     Fields(fields), None -> {
-      use <- bool.guard(!list.contains(schema.kinds, Object), Error(Nil))
+      use <- bool.guard(!list.contains(schema.kinds, Object), Error(OtherType))
       let shown =
         dict.to_list(schema.properties)
         |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
         |> list.filter_map(fn(property) {
-          use value <- result.try(dict.get(fields, property.0))
+          use value <- result.try(
+            dict.get(fields, property.0)
+            |> result.replace_error(FieldAbsent(property.0)),
+          )
           use #(json, left_out) <- result.map(allowed(property.1, value))
           #(#(property.0, json), left_out)
         })
@@ -235,8 +247,8 @@ fn allowed(schema: Schema, value: Value) -> Result(#(Json, Bool), Nil) {
       Ok(#(json, left_out || list.any(shown, fn(field) { field.1 })))
     }
     Items(values), None -> {
-      use <- bool.guard(!list.contains(schema.kinds, Array), Error(Nil))
-      use items <- result.map(option.to_result(schema.items, Nil))
+      use <- bool.guard(!list.contains(schema.kinds, Array), Error(OtherType))
+      use items <- result.map(option.to_result(schema.items, ItemsNotDescribed))
       let shown = list.filter_map(values, allowed(items, _))
       let left_out = list.length(shown) < list.length(values)
       let json = json.preprocessed_array(list.map(shown, fn(item) { item.0 }))

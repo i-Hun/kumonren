@@ -38,12 +38,20 @@ pub type Row {
   )
 }
 
+pub type ParseError {
+  BodyTooLong
+  NotAReport(error: json.DecodeError)
+}
+
 /// Everything outside the white list is dropped here. A white-listed field with
 /// a wrong type refuses the whole document instead of copying or skipping it.
-pub fn parse(body: String) -> Result(Report, Nil) {
-  use <- bool.guard(string.code_unit_size(body) > body_limit, Error(Nil))
+pub fn parse(body: String) -> Result(Report, ParseError) {
+  use <- bool.guard(
+    string.code_unit_size(body) > body_limit,
+    Error(BodyTooLong),
+  )
   json.parse(from: body, using: report_decoder())
-  |> result.replace_error(Nil)
+  |> result.map_error(NotAReport)
 }
 
 /// The white list only. An absent optional field stays absent.

@@ -167,7 +167,7 @@ fn allowed(
       case access.may_read_turn(context, api_caller.person(reader), turn_id) {
         Ok(True) -> Send(page, texts)
         Ok(False) -> Stop
-        Error(Nil) -> Retry
+        Error(_) -> Retry
       }
     }
     Ok(False) -> Stop

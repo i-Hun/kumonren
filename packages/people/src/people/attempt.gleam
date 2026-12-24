@@ -1,6 +1,7 @@
 //// One try to sign in at the provider. Its secret stays in a cookie of the
 //// browser that began, so nobody else can finish it.
 
+import gleam/result
 import people/secret.{type Secret}
 
 pub opaque type Attempt {
@@ -15,11 +16,8 @@ pub fn to_text(attempt: Attempt) -> String {
   secret.to_text(attempt.secret)
 }
 
-pub fn from_text(text: String) -> Result(Attempt, Nil) {
-  case secret.from_text(text) {
-    Ok(secret) -> Ok(Attempt(secret))
-    Error(Nil) -> Error(Nil)
-  }
+pub fn from_text(text: String) -> Result(Attempt, secret.NotASecret) {
+  secret.from_text(text) |> result.map(Attempt)
 }
 
 pub fn id(attempt: Attempt) -> String {

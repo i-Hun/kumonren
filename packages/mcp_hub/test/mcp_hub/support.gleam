@@ -172,7 +172,11 @@ pub fn row_stores(source: String) -> List(String) {
   list.filter_map(rows_of(source), store_name)
 }
 
-fn store_name(row: Value) -> Result(String, Nil) {
+type NoStoreName {
+  NoStoreName
+}
+
+fn store_name(row: Value) -> Result(String, NoStoreName) {
   case field(fields_of(row), "store") {
     Some(Text(name)) -> Ok(name)
     None
@@ -181,7 +185,7 @@ fn store_name(row: Value) -> Result(String, Nil) {
     | Some(Truth(_))
     | Some(Items(_))
     | Some(Fields(_))
-    | Some(Other) -> Error(Nil)
+    | Some(Other) -> Error(NoStoreName)
   }
 }
 

@@ -100,7 +100,9 @@ pub fn read_turn(
     answer: row.answer,
     private_draft: row.private_draft,
   )
-  |> result.map_error(defect)
+  |> result.map_error(fn(error) {
+    defect(decisions.content_defect_to_string(error))
+  })
 }
 
 /// Records one audit event in the caller's transaction. The turn row must be

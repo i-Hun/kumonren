@@ -21,7 +21,10 @@ pub fn server(
   use body <- option.map(body)
   case catalog.read(body) {
     Ok(server) -> Readable(server)
-    Error(problem) -> Unreadable("server " <> entry.name <> ": " <> problem)
+    Error(problem) ->
+      Unreadable(
+        "server " <> entry.name <> ": " <> catalog.problem_to_string(problem),
+      )
   }
 }
 

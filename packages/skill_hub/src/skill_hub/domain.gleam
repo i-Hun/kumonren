@@ -52,10 +52,15 @@ pub type Access {
   Access(number: Int, given: Bool, changed_by: String)
 }
 
+/// The owner said no, with the answer why not.
+pub type Declined {
+  Declined(answer: String)
+}
+
 /// What the owner of a skill said to a proposal: `Ok` with the number of the
-/// draft that it became, or `Error` with the answer why not.
+/// draft that it became, or why not.
 pub type Decided {
-  Decided(result: Result(Int, String), by: String)
+  Decided(result: Result(Int, Declined), by: String)
 }
 
 /// A change proposed from a scope to a skill that another scope owns.
@@ -251,7 +256,7 @@ pub fn check_identifier(
 /// lost answer.
 pub fn decide(
   last: Option(Decided),
-  result result: Result(Int, String),
+  result result: Result(Int, Declined),
   person person: String,
 ) -> Result(Outcome, Refusal(refusal)) {
   case last {

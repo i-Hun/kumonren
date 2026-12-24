@@ -2,6 +2,7 @@
 //// an installation only gives addresses, files and servers.
 
 import gleam/bit_array
+import gleam/bool
 import gleam/crypto
 import gleam/int
 import gleam/json.{type Json}
@@ -37,19 +38,28 @@ pub type Settings {
 /// How long the gateway waits for the hub. A later yes sends nothing.
 const decision_time = "30s"
 
-/// Or the name of a server that is not allowed: its name, its address, or a name
-/// that stands twice. The gateway would refuse the whole file for one of them.
-pub fn render(settings: Settings) -> Result(String, String) {
+/// A server that is not allowed. The gateway would refuse the whole file for it.
+pub type Refusal {
+  NameNotAllowed(server: String)
+  AddressNotAllowed(server: String)
+  NameTwice(server: String)
+}
+
+pub fn refusal_to_string(refusal: Refusal) -> String {
+  case refusal {
+    NameNotAllowed(server:) | AddressNotAllowed(server:) | NameTwice(server:) ->
+      "server " <> server <> " is not allowed"
+  }
+}
+
+pub fn render(settings: Settings) -> Result(String, Refusal) {
   use _ <- result.try(
     list.try_fold(settings.servers, [], fn(before, server) {
-      case
-        catalog.valid_name(server.name)
-        && catalog.valid_url(server.url)
-        && !list.contains(before, server.name)
-      {
-        True -> Ok([server.name, ..before])
-        False -> Error(server.name)
-      }
+      let Server(name:, url:) = server
+      use <- bool.guard(!catalog.valid_name(name), Error(NameNotAllowed(name)))
+      use <- bool.guard(!catalog.valid_url(url), Error(AddressNotAllowed(name)))
+      use <- bool.guard(list.contains(before, name), Error(NameTwice(name)))
+      Ok([name, ..before])
     }),
   )
   Ok(write(settings))

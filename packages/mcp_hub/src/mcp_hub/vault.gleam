@@ -20,6 +20,20 @@ pub type Sealed {
   Sealed(server: String, header: String, url: String, bytes: BitArray)
 }
 
+pub type VaultError {
+  SecretTooShort
+}
+
+pub type SealError {
+  NotSealed
+}
+
+pub type OpenError {
+  /// Another secret, or a row that was changed by hand.
+  NotOpened
+  NotText
+}
+
 const secret_bytes = 32
 
 const value_limit = 8192
@@ -35,10 +49,10 @@ const taken_headers = [
   "traceparent", "tracestate", "baggage",
 ]
 
-pub fn vault(secret: String) -> Result(Vault, Nil) {
+pub fn vault(secret: String) -> Result(Vault, VaultError) {
   use <- bool.guard(
     bit_array.byte_size(<<secret:utf8>>) < secret_bytes,
-    Error(Nil),
+    Error(SecretTooShort),
   )
   let key =
     crypto.hmac(<<"kumoren.mcp_hub.vault":utf8>>, crypto.Sha256, <<
@@ -53,18 +67,21 @@ pub fn seal(
   header: String,
   url: String,
   value: String,
-) -> Result(Sealed, Nil) {
+) -> Result(Sealed, SealError) {
   ffi.aes_seal(<<value:utf8>>, vault.key(), about(server, header, url))
   |> result.replace_error(Nil)
   |> result.map(Sealed(server:, header:, url:, bytes: _))
+  |> result.replace_error(NotSealed)
 }
 
 /// Fails for another secret, and for a row that was changed by hand.
-pub fn open(vault: Vault, sealed: Sealed) -> Result(String, Nil) {
+pub fn open(vault: Vault, sealed: Sealed) -> Result(String, OpenError) {
   let Sealed(server:, header:, url:, bytes:) = sealed
   ffi.aes_open(bytes, vault.key(), about(server, header, url))
-  |> result.replace_error(Nil)
-  |> result.try(bit_array.to_string)
+  |> result.replace_error(NotOpened)
+  |> result.try(fn(value) {
+    bit_array.to_string(value) |> result.replace_error(NotText)
+  })
 }
 
 /// None of the three has a line break.

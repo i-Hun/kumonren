@@ -1,6 +1,7 @@
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{Some}
+import gleam/result
 import people
 import people/db
 import people/fake
@@ -31,12 +32,17 @@ pub fn a_disabled_person_stays_on_the_list_test() -> Nil {
     == Ok(people.Listed(person:, status: people.Disabled))
 }
 
+type NotListed {
+  NotListed
+}
+
 fn listed(
   store: people.Store,
   person: people.Person,
-) -> Result(people.Listed, Nil) {
+) -> Result(people.Listed, NotListed) {
   let assert Ok(everybody) = people.everybody(store)
   list.find(everybody, fn(listed) { listed.person.id == person.id })
+  |> result.replace_error(NotListed)
 }
 
 pub fn an_old_word_of_the_provider_is_not_active_test() -> Nil {

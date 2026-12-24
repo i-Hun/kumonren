@@ -41,11 +41,17 @@ const done_text =
 const failed_text =
   "the tool failed. Its message is not shown: it is not what the tool is allowed to show"
 
+/// The body is no answer, and as a stream it has none. The error is that of the
+/// whole body as JSON.
+pub type NoAnswer {
+  NoAnswer(error: json.DecodeError)
+}
+
 /// The body is JSON, or a stream of events with the answer among them.
-pub fn read(body: String, schema: Schema) -> Result(Reply, Nil) {
+pub fn read(body: String, schema: Schema) -> Result(Reply, NoAnswer) {
   case json.parse(body, decoder(schema)) {
     Ok(reply) -> Ok(reply)
-    Error(_) ->
+    Error(error) ->
       string.replace(body, "\r\n", "\n")
       |> string.split("\n\n")
       |> list.find_map(fn(event) {
@@ -59,7 +65,7 @@ pub fn read(body: String, schema: Schema) -> Result(Reply, Nil) {
         |> string.join("\n")
         |> json.parse(decoder(schema))
       })
-      |> result.replace_error(Nil)
+      |> result.replace_error(NoAnswer(error))
   }
 }
 

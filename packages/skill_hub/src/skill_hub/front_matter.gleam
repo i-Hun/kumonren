@@ -4,7 +4,7 @@
 import gleam/bit_array
 import gleam/bool
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import skill_hub/domain.{
@@ -32,7 +32,7 @@ pub fn read(instructions: String) -> Result(Card, List(Problem)) {
   let name = required(fields, "name", is_name)
   let description =
     required(fields, "description", is_text(_, description_limit))
-  case name, description, list.filter_map(fields, problem) {
+  case name, description, option.values(list.map(fields, problem)) {
     Ok(name), Ok(description), [] -> Ok(Card(name:, description:))
     name, description, others ->
       [name, description]
@@ -88,24 +88,24 @@ fn required(
   }
 }
 
-/// What is wrong with a field that the card does not need.
-fn problem(field: #(String, YamlValue)) -> Result(Problem, Nil) {
-  let invalid = Ok(FieldInvalid(field.0))
+/// What is wrong with a field that the card does not need, if anything.
+fn problem(field: #(String, YamlValue)) -> Option(Problem) {
+  let invalid = Some(FieldInvalid(field.0))
   case field {
-    #("name", _) | #("description", _) -> Error(Nil)
+    #("name", _) | #("description", _) -> None
     #("license", value.String(text)) | #("compatibility", value.String(text)) ->
       case is_text(text, note_limit) {
-        True -> Error(Nil)
+        True -> None
         False -> invalid
       }
     #("license", _) | #("compatibility", _) -> invalid
     #("metadata", value.Mapping(notes)) ->
       case list.all(notes, fn(note) { is_plain(note.1) }) {
-        True -> Error(Nil)
+        True -> None
         False -> invalid
       }
     #("metadata", _) -> invalid
-    #(name, _) -> Ok(FieldUnknown(name))
+    #(name, _) -> Some(FieldUnknown(name))
   }
 }
 

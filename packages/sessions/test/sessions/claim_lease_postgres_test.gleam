@@ -33,15 +33,19 @@ fn waiting_turn(
   support.open_turn(turns, session_id, sequence)
 }
 
+type NoClaim {
+  NothingToClaim
+}
+
 fn claim(
   turns: sessions.TurnStore,
   key: String,
   lease_seconds: Int,
-) -> Result(#(String, Int), Nil) {
+) -> Result(#(String, Int), NoClaim) {
   case sessions.claim_turn(turns, key, lease_seconds, False) {
     Ok(sessions.Claimed(turn_id:, claim_number:, ..)) ->
       Ok(#(turn_id, claim_number))
-    Ok(sessions.NothingToClaim) -> Error(Nil)
+    Ok(sessions.NothingToClaim) -> Error(NothingToClaim)
     Error(refusal) -> panic as { "claim refused: " <> string.inspect(refusal) }
   }
 }
@@ -161,7 +165,8 @@ pub fn one_of_many_engines_takes_an_expired_turn_test() -> Nil {
     |> list.map(fn(key) { fn() { claim(turns, key, minute) } })
     |> support.at_once
   assert list.count(results, fn(result) { result == Ok(#(turn_id, 2)) }) == 1
-  assert list.count(results, fn(result) { result == Error(Nil) }) == 19
+  assert list.count(results, fn(result) { result == Error(NothingToClaim) })
+    == 19
 }
 
 pub fn a_renewed_lease_outlives_the_first_limit_test() -> Nil {
@@ -172,7 +177,7 @@ pub fn a_renewed_lease_outlives_the_first_limit_test() -> Nil {
   // A shorter renewal does not bring the end closer.
   assert renew(turns, turn_id, 1, second) == Ok(Nil)
   wait_for_the_end_of_a_short_lease()
-  assert claim(turns, support.fresh("other"), minute) == Error(Nil)
+  assert claim(turns, support.fresh("other"), minute) == Error(NothingToClaim)
   assert complete(turns, turn_id, 1) == Ok(sessions.Completed)
   assert support.kinds(support.events(db, turn_id))
     == ["turn.opened", "turn.claimed", "turn.done"]
@@ -235,7 +240,7 @@ pub fn a_live_turn_is_not_given_away_test() -> Nil {
   let turn_id = waiting_turn(turns, messages, support.fresh("session"))
   let key = support.fresh("engine")
   assert claim(turns, key, second) == Ok(#(turn_id, 1))
-  assert claim(turns, support.fresh("other"), minute) == Error(Nil)
+  assert claim(turns, support.fresh("other"), minute) == Error(NothingToClaim)
   // A repeat gets the same claim and writes nothing, not even a longer lease.
   assert claim(turns, key, minute) == Ok(#(turn_id, 1))
   assert support.kinds(support.events(db, turn_id))
@@ -264,7 +269,7 @@ pub fn an_old_key_cannot_take_another_turn_after_takeover_test() -> Nil {
 }
 
 type Race {
-  Claim(Result(#(String, Int), Nil))
+  Claim(Result(#(String, Int), NoClaim))
   Answer(Result(sessions.Completed, sessions.Refusal))
 }
 
@@ -289,7 +294,8 @@ pub fn takeover_and_the_old_answer_never_both_win_test() -> Nil {
   case answered {
     True -> {
       assert taken == 0
-      assert claim(turns, support.fresh("late"), minute) == Error(Nil)
+      assert claim(turns, support.fresh("late"), minute)
+        == Error(NothingToClaim)
     }
     False -> {
       assert refused
@@ -299,7 +305,7 @@ pub fn takeover_and_the_old_answer_never_both_win_test() -> Nil {
           wait_for_the_end_of_a_short_lease()
           claim(turns, support.fresh("late"), minute)
         }
-        _ -> Error(Nil)
+        _ -> Error(NothingToClaim)
       }
       assert taken == 1 || late == Ok(#(turn_id, 2))
       assert complete(turns, turn_id, 2) == Ok(sessions.Completed)

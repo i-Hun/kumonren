@@ -17,15 +17,35 @@ pub opaque type Key {
   Key(private: BitArray, public: BitArray, id: String, header: String)
 }
 
+pub type KeyError {
+  /// The curve gave no public half for the secret.
+  NoPublicKey
+}
+
+pub type SignError {
+  NotSigned
+}
+
+/// Why a token is not one that our keys signed.
+pub type OpenError {
+  NotThreeParts
+  /// The header is not the one that any of the keys writes.
+  UnknownHeader(header: String)
+  SignatureNotDecoded(signature: String)
+  WrongSignature
+  /// Signed, but the claims are not text in base64.
+  ClaimsNotDecoded(claims: String)
+}
+
 /// The version keeps this use of the secret apart from any other.
 const context = "kumoren.turn.v2"
 
 /// The secret itself never signs. The same secret always gives the same pair,
 /// so an installation keeps one secret and no key file.
-pub fn key(secret: String) -> Result(Key, Nil) {
+pub fn key(secret: String) -> Result(Key, KeyError) {
   let private = crypto.hmac(<<context:utf8>>, crypto.Sha256, <<secret:utf8>>)
   use public <- result.map(
-    ffi.ed25519_public_key(private) |> result.replace_error(Nil),
+    ffi.ed25519_public_key(private) |> result.replace_error(NoPublicKey),
   )
   let id = thumbprint(public)
   let header =
@@ -39,28 +59,37 @@ pub fn key(secret: String) -> Result(Key, Nil) {
   Key(private:, public:, id:, header:)
 }
 
-pub fn sign(key: Key, claims: String) -> Result(String, Nil) {
+pub fn sign(key: Key, claims: String) -> Result(String, SignError) {
   let signed = key.header <> "." <> encode_text(claims)
   use signature <- result.map(
-    ffi.ed25519_sign(<<signed:utf8>>, key.private) |> result.replace_error(Nil),
+    ffi.ed25519_sign(<<signed:utf8>>, key.private)
+    |> result.replace_error(NotSigned),
   )
   signed <> "." <> encode(signature)
 }
 
 /// The claims of a token that one of the keys signed.
-pub fn open(token: String, keys: List(Key)) -> Result(String, Nil) {
+pub fn open(token: String, keys: List(Key)) -> Result(String, OpenError) {
   case string.split(token, on: ".") {
     [header, claims, signature] -> {
-      use key <- result.try(list.find(keys, fn(key) { key.header == header }))
-      use signature <- result.try(bit_array.base64_url_decode(signature))
+      use key <- result.try(
+        list.find(keys, fn(key) { key.header == header })
+        |> result.replace_error(UnknownHeader(header)),
+      )
+      use signature <- result.try(
+        bit_array.base64_url_decode(signature)
+        |> result.replace_error(SignatureNotDecoded(signature)),
+      )
       let signed = <<header:utf8, ".":utf8, claims:utf8>>
       use <- bool.guard(
         !ffi.ed25519_verify(signed, signature, key.public),
-        Error(Nil),
+        Error(WrongSignature),
       )
-      bit_array.base64_url_decode(claims) |> result.try(bit_array.to_string)
+      bit_array.base64_url_decode(claims)
+      |> result.try(bit_array.to_string)
+      |> result.replace_error(ClaimsNotDecoded(claims))
     }
-    _ -> Error(Nil)
+    _ -> Error(NotThreeParts)
   }
 }
 

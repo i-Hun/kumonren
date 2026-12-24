@@ -120,7 +120,8 @@ fn read(
   fn(text) {
     case domain.state_from_text(text) {
       Ok(state) -> Ok(Some(make(state)))
-      Error(Nil) -> Error(ports.StoreDefect(detail: "unknown request state"))
+      Error(domain.UnknownState(_)) ->
+        Error(ports.StoreDefect(detail: "unknown request state"))
     }
   }
 }

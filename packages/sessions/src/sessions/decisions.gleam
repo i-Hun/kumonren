@@ -6,6 +6,7 @@ import gleam/result
 import sessions/domain.{
   type Refusal, type State, Done, Failed, Running, Stopped, Stopping, Waiting,
 }
+import sessions/stored_state
 
 /// The last claim of a turn. `live` is the clock of the database compared with
 /// the end of the lease.
@@ -24,6 +25,20 @@ pub type TurnContent {
   )
 }
 
+/// Why a stored row is no turn.
+pub type ContentDefect {
+  ImpossibleState(stored_state.Defect)
+  /// Only one of the key and the number of the claim is there.
+  ImpossibleClaim
+}
+
+pub fn content_defect_to_string(defect: ContentDefect) -> String {
+  case defect {
+    ImpossibleState(defect) -> stored_state.defect_to_string(defect)
+    ImpossibleClaim -> "a claim needs a key and a number"
+  }
+}
+
 /// The facts of a stored row, or the defect of an impossible one.
 pub fn content(
   turn_id turn_id: String,
@@ -38,19 +53,22 @@ pub fn content(
   failure_code failure_code: Option(String),
   answer answer: Option(String),
   private_draft private_draft: Option(String),
-) -> Result(TurnContent, String) {
-  use state <- result.try(domain.state(
-    state_text,
-    stop_requested,
-    failure_code,
-    answer,
-    private_draft,
-  ))
+) -> Result(TurnContent, ContentDefect) {
+  use state <- result.try(
+    stored_state.read(
+      state_text,
+      stop_requested,
+      failure_code,
+      answer,
+      private_draft,
+    )
+    |> result.map_error(ImpossibleState),
+  )
   use claim <- result.map(case claim_key {
     None if claim_number == 0 -> Ok(None)
     Some(key) if claim_number > 0 ->
       Ok(Some(Current(key:, number: claim_number, live:, may_interrupt:)))
-    _ -> Error("a claim needs a key and a number")
+    _ -> Error(ImpossibleClaim)
   })
   TurnContent(turn_id:, session_id:, question:, state:, claim:)
 }

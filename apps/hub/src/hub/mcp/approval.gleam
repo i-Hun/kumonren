@@ -44,7 +44,7 @@ pub fn approve(
     |> result.replace_error(mcp_hub.NotSignedIn),
   )
   case mcp_calls.read_params(params) {
-    Error(Nil) -> Ok(False)
+    Error(mcp_calls.UnreadableCall(_)) -> Ok(False)
     Ok(#(id, arguments)) -> {
       let call = Call(grant:, id:, tool: reference, arguments:)
       let request_id = send_record.request_id(grant.turn_id, id)

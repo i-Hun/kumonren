@@ -15,7 +15,6 @@
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{type Option}
-import gleam/otp/actor
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import gleam/string
@@ -121,10 +120,7 @@ pub fn in_transaction(tx: pog.Connection) -> Store {
 /// without them; until they come every sign-in gives `TryAgain`.
 pub fn supervised(settings: Settings) -> ChildSpecification(Nil) {
   use <- supervision.worker
-  case provider.start(settings_to_provider(settings)) {
-    Ok(pid) -> Ok(actor.Started(pid:, data: Nil))
-    Error(reason) -> Error(actor.InitFailed(reason))
-  }
+  provider.start(settings_to_provider(settings))
 }
 
 pub fn provider(settings: Settings) -> Provider {
@@ -185,8 +181,13 @@ pub fn attempt_to_text(attempt: Attempt) -> String {
   attempt.to_text(attempt)
 }
 
-pub fn attempt_from_text(text: String) -> Result(Attempt, Nil) {
-  attempt.from_text(text)
+/// The text is none that `attempt_to_text` gave.
+pub type InvalidAttempt {
+  InvalidAttempt
+}
+
+pub fn attempt_from_text(text: String) -> Result(Attempt, InvalidAttempt) {
+  attempt.from_text(text) |> result.replace_error(InvalidAttempt)
 }
 
 /// The page of the provider where this attempt goes on.
@@ -287,7 +288,7 @@ pub fn sign_out(store: Store, cookie cookie: String) -> Result(Nil, Refusal) {
   case secret.from_text(cookie) {
     Ok(secret) ->
       sign_out.handle(store, secret) |> result.map_error(store_refusal)
-    Error(Nil) -> Ok(Nil)
+    Error(secret.NotASecret) -> Ok(Nil)
   }
 }
 

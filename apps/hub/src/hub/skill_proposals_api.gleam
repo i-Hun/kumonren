@@ -116,7 +116,12 @@ fn fields(proposal: skill_hub.Proposal) -> List(#(String, Json)) {
     Some(decided) ->
       case decided.result {
         Ok(version) -> #("taken", Some(version), None, Some(decided.by))
-        Error(answer) -> #("declined", None, Some(answer), Some(decided.by))
+        Error(declined) -> #(
+          "declined",
+          None,
+          Some(declined.answer),
+          Some(decided.by),
+        )
       }
   }
   [

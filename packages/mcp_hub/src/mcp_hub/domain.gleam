@@ -89,12 +89,17 @@ pub fn digest(body: String) -> String {
   |> string.lowercase
 }
 
+/// The name holds another body, the one with this digest.
+pub type NameTaken {
+  NameTaken(sha256: String)
+}
+
 /// A name belongs to one body. The same body is a replay; another body is
 /// refused.
-pub fn receipt(sha256: String, stored: Stored) -> Result(Receipt, Nil) {
+pub fn receipt(sha256: String, stored: Stored) -> Result(Receipt, NameTaken) {
   case stored {
     Inserted -> Ok(Added(sha256))
     Present(present) if present == sha256 -> Ok(AlreadyThere(sha256))
-    Present(_) -> Error(Nil)
+    Present(present) -> Error(NameTaken(present))
   }
 }

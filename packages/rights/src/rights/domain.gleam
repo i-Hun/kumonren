@@ -131,11 +131,16 @@ pub fn role_to_text(role: Role) -> String {
   }
 }
 
-pub fn role_from_text(text: String) -> Result(Role, Nil) {
+/// A stored text that names no role.
+pub type UnknownRole {
+  UnknownRole(text: String)
+}
+
+pub fn role_from_text(text: String) -> Result(Role, UnknownRole) {
   case text {
     "member" -> Ok(Member)
     "lead" -> Ok(Lead)
-    _ -> Error(Nil)
+    _ -> Error(UnknownRole(text))
   }
 }
 

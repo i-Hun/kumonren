@@ -40,7 +40,8 @@ pub fn files(text: String) -> List(File) {
 pub fn text(name: String, text: String) -> Result(Card, List(Finding)) {
   case bundle.decode(text) {
     Ok(files) -> all(name, files)
-    Error(Nil) -> Error([Finding("", NotASkill)])
+    Error(bundle.NotABundle(_)) | Error(bundle.OtherFormat(_)) ->
+      Error([Finding("", NotASkill)])
   }
 }
 

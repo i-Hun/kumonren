@@ -4,6 +4,7 @@
 //// anything (ADR-0006). This module never decides; `mcp_hub` does.
 
 import gleam/dynamic/decode.{type Decoder}
+import gleam/json
 import gleam/result
 import mcp_calls/arguments
 import mcp_calls/call_tool/gateway
@@ -15,13 +16,37 @@ import mcp_calls/output_schema
 import mcp_calls/ports
 import pog
 
+/// Sends headers and a body once: no retry, no redirect. The body of the reply, or
+/// an error when none came.
 pub type Gateway =
-  ports.Gateway
+  fn(List(#(String, String)), String) -> Result(String, GatewayError)
+
+pub type GatewayError {
+  NoReply
+  ReplyNotText
+}
 
 /// The gateway at this address. A call ends after `timeout_ms`, with nobody
 /// knowing what became of it.
 pub fn gateway(url url: String, timeout_ms timeout_ms: Int) -> Gateway {
-  gateway.http(url, timeout_ms)
+  let send = gateway.http(url, timeout_ms)
+  fn(headers, body) {
+    use error <- result.map_error(send(headers, body))
+    case error {
+      ports.NoReply -> NoReply
+      ports.ReplyNotText -> ReplyNotText
+    }
+  }
+}
+
+fn gateway_to_port(gateway: Gateway) -> ports.Gateway {
+  fn(headers, body) {
+    use error <- result.map_error(gateway(headers, body))
+    case error {
+      NoReply -> ports.NoReply
+      ReplyNotText -> ports.ReplyNotText
+    }
+  }
 }
 
 pub type Outcome {
@@ -47,16 +72,23 @@ pub fn output_schema_decoder() -> Decoder(OutputSchema) {
   output_schema.decoder()
 }
 
+/// The text has not the shape of a call, or a number that the gateway would change.
+pub type UnreadableCall {
+  UnreadableCall(error: json.DecodeError)
+}
+
 /// The `tool` that a model wants to call and the `arguments`, an object, as the
 /// text that a person sees and a yes is for.
-pub fn read_call(text: String) -> Result(#(String, String), Nil) {
-  arguments.read_call(text)
+pub fn read_call(text: String) -> Result(#(String, String), UnreadableCall) {
+  arguments.read_call(text) |> result.map_error(UnreadableCall)
 }
 
 /// The id of a call that `call_tool` made and its arguments, as `read_call`
 /// writes them, from what the gateway is about to send.
-pub fn read_params(params: String) -> Result(#(String, String), Nil) {
-  arguments.read_params(params)
+pub fn read_params(
+  params: String,
+) -> Result(#(String, String), UnreadableCall) {
+  arguments.read_params(params) |> result.map_error(UnreadableCall)
 }
 
 /// Sends one call through the gateway, once. `token` is that of the turn.
@@ -80,7 +112,7 @@ pub fn call_tool(
     arguments:,
     output:,
   )
-  |> call_tool.handle(gateway, _)
+  |> call_tool.handle(gateway_to_port(gateway), _)
   |> result.map(fn(reply) {
     case reply {
       reply.Answered(text:) -> Answered(text:)

@@ -14,6 +14,21 @@ pub opaque type Secret {
   Secret(bytes: BitArray)
 }
 
+/// The text of a cookie that no `to_text` wrote.
+pub type NotASecret {
+  NotASecret
+}
+
+pub type SealError {
+  NotSealed
+}
+
+pub type UnsealError {
+  /// Sealed with another secret, or changed since.
+  NotOpened
+  NotText
+}
+
 pub fn new() -> Secret {
   Secret(crypto.strong_random_bytes(secret_bytes))
 }
@@ -22,10 +37,10 @@ pub fn to_text(secret: Secret) -> String {
   encode(secret.bytes)
 }
 
-pub fn from_text(text: String) -> Result(Secret, Nil) {
+pub fn from_text(text: String) -> Result(Secret, NotASecret) {
   case bit_array.base64_url_decode(text) {
     Ok(<<_:bytes-size(secret_bytes)>> as bytes) -> Ok(Secret(bytes))
-    _ -> Error(Nil)
+    _ -> Error(NotASecret)
   }
 }
 
@@ -43,15 +58,17 @@ pub fn value_for(secret: Secret, use_for: String) -> String {
 }
 
 /// Whoever has the table but not the cookie cannot read a sealed text.
-pub fn seal(secret: Secret, text: String) -> Result(BitArray, Nil) {
+pub fn seal(secret: Secret, text: String) -> Result(BitArray, SealError) {
   ffi.aes_seal(<<text:utf8>>, key(secret, "seal"), <<digest(secret):utf8>>)
-  |> result.replace_error(Nil)
+  |> result.replace_error(NotSealed)
 }
 
-pub fn unseal(secret: Secret, sealed: BitArray) -> Result(String, Nil) {
+pub fn unseal(secret: Secret, sealed: BitArray) -> Result(String, UnsealError) {
   ffi.aes_open(sealed, key(secret, "seal"), <<digest(secret):utf8>>)
-  |> result.replace_error(Nil)
-  |> result.try(bit_array.to_string)
+  |> result.replace_error(NotOpened)
+  |> result.try(fn(bytes) {
+    bit_array.to_string(bytes) |> result.replace_error(NotText)
+  })
 }
 
 pub fn same(a: String, b: String) -> Bool {
@@ -75,7 +92,7 @@ pub fn form_key(cookie: String) -> String {
   case from_text(cookie) {
     Ok(secret) -> value_for(secret, "form")
     // Fits no form.
-    Error(Nil) -> value_for(new(), "form")
+    Error(NotASecret) -> value_for(new(), "form")
   }
 }
 
