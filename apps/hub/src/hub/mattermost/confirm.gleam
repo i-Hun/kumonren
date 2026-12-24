@@ -3,7 +3,7 @@
 
 import approvals
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/access
@@ -40,26 +40,26 @@ pub fn answer(
   code: String,
 ) -> Result(String, Nil) {
   let code = string.lowercase(code)
-  use cards <- result.try(case string.length(code) >= code_length {
+  use messages <- result.try(case string.length(code) >= code_length {
     True ->
       mattermost.cards(bot.store, account, channel, code)
       |> log.failed("the cards")
     False -> Ok([])
   })
-  case list.filter(cards, fn(card) { card.person_id == person }) {
-    [card] ->
-      case card.approval_id, card.action_digest {
-        Some(id), Some(digest) -> {
+  case list.filter(messages, fn(message) { message.person_id == person }) {
+    [message] ->
+      case message.card {
+        Some(card) -> {
           use owner <- result.try(
-            access.owner(context, card.session_id)
+            access.owner(context, message.session_id)
             |> log.failed("the owner of a session"),
           )
           case owner == person {
-            True -> decide(context, person, card.session_id, id, digest, choice)
+            True -> decide(context, person, message.session_id, card, choice)
             False -> Ok(unknown)
           }
         }
-        _, _ -> Ok(unknown)
+        None -> Ok(unknown)
       }
     _ -> Ok(unknown)
   }
@@ -69,23 +69,27 @@ fn decide(
   context: Context,
   person: String,
   session_id: String,
-  approval_id: String,
-  digest: String,
+  card: mattermost.Card,
   choice: Choice,
 ) -> Result(String, Nil) {
   use found <- result.try(
-    approvals.find_question(context.db, approval_id)
+    approvals.find_question(context.db, card.approval_id)
     |> log.failed("a question"),
   )
   case found {
     Some(question) -> {
       let to =
-        approval_api.Answer(person, session_id, question.turn_id, approval_id)
+        approval_api.Answer(
+          person,
+          session_id,
+          question.turn_id,
+          card.approval_id,
+        )
       let #(decision, done) = case choice {
         Approve -> #(approvals.Approve, "Approved.")
         Deny -> #(approvals.Deny, "Denied.")
       }
-      case approval_api.settle(context, to, decision, digest) {
+      case approval_api.settle(context, to, decision, card.action_digest) {
         Ok(False) -> Ok(done)
         Ok(True) -> Ok(answered)
         Error(failure) -> refused(failure, question.state)

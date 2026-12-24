@@ -243,7 +243,7 @@ pub fn resume_session(
   let wait = fn() { process.sleep(domain.wait_ms) }
   resume_session.handle(store, provider, secret, wait, domain.waits)
   |> result.map(fn(person) {
-    Visit(to_public(person), form_key: form_key(cookie))
+    Visit(domain_person_to_public(person), form_key: form_key(cookie))
   })
   |> result.map_error(fn(error) { refused(refusal.session(error)) })
 }
@@ -322,9 +322,17 @@ pub fn is_active(
   check_person.handle(store, person_id) |> result.map_error(store_refused)
 }
 
-/// Somebody who signed in at least once. `active` is the answer of `is_active`.
+/// Somebody who signed in at least once.
 pub type Listed {
-  Listed(person: Person, disabled: Bool, active: Bool)
+  Listed(person: Person, status: Status)
+}
+
+pub type Status {
+  /// `is_active` says yes.
+  Active
+  /// The person has to sign in first.
+  MustSignIn
+  Disabled
 }
 
 /// Everybody, by name. For the installation itself: this checks no right.
@@ -332,7 +340,8 @@ pub fn everybody(store: Store) -> Result(List(Listed), Refusal) {
   list_people.handle(store)
   |> result.map(
     list.map(_, fn(listed) {
-      Listed(to_public(listed.person), listed.disabled, listed.active)
+      let status = handler_status_to_public(listed.status)
+      Listed(person: domain_person_to_public(listed.person), status:)
     }),
   )
   |> result.map_error(store_refused)
@@ -370,11 +379,23 @@ pub fn sign_everyone_out(db: pog.Connection) -> Result(SignedOut, Refusal) {
 }
 
 fn signed_in(person: domain.Person, secret: secret.Secret) -> SignedIn {
-  SignedIn(person: to_public(person), cookie: secret.to_text(secret))
+  SignedIn(
+    person: domain_person_to_public(person),
+    cookie: secret.to_text(secret),
+  )
 }
 
-fn to_public(person: domain.Person) -> Person {
-  Person(person.id, person.issuer, person.subject, person.name)
+fn domain_person_to_public(person: domain.Person) -> Person {
+  let domain.Person(id:, issuer:, subject:, name:) = person
+  Person(id:, issuer:, subject:, name:)
+}
+
+fn handler_status_to_public(status: list_people.Status) -> Status {
+  case status {
+    list_people.Active -> Active
+    list_people.MustSignIn -> MustSignIn
+    list_people.Disabled -> Disabled
+  }
 }
 
 fn provider_refused(error: ports.ProviderError) -> Refusal {

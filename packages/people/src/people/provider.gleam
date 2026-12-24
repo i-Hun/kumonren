@@ -1,9 +1,7 @@
 //// The adapter of a company provider: OpenID Connect through `oidcc`.
 
 import ffi
-import gleam/dict
-import gleam/dynamic.{type Dynamic}
-import gleam/dynamic/decode
+import gleam/dict.{type Dict}
 import gleam/list
 import gleam/option.{type Option}
 import gleam/otp/actor
@@ -186,14 +184,8 @@ fn refused(code: String) -> ports.ProviderError {
 }
 
 /// Empty when the provider tells none.
-fn name(claims: Dynamic) -> String {
-  let claims =
-    decode.run(claims, decode.dict(decode.string, decode.dynamic))
-    |> result.unwrap(dict.new())
+fn name(claims: Dict(String, String)) -> String {
   ["name", "preferred_username"]
-  |> list.find_map(fn(claim) {
-    use value <- result.try(dict.get(claims, claim))
-    decode.run(value, decode.string) |> result.replace_error(Nil)
-  })
+  |> list.find_map(dict.get(claims, _))
   |> result.unwrap("")
 }
