@@ -129,9 +129,16 @@ fn change(
     |> result.map_error(Rights),
   )
   use Nil <- result.try(case admitted {
-    True ->
-      people.enable(everybody, person_id: member, by:)
-      |> result.map_error(People)
+    // Asked again: the change may have waited for somebody who took the role of
+    // this administrator away. `shut_out` asks under its lock.
+    True -> {
+      use Nil <- result.try(
+        people.enable(everybody, person_id: member, by:)
+        |> result.map_error(People),
+      )
+      rights.require_administrator(store, person: person.id)
+      |> result.map_error(Rights)
+    }
     False -> {
       use Nil <- result.try(
         people.disable(everybody, person_id: member, by:)

@@ -1,6 +1,7 @@
 //// An administrator decides through the API who enters the company.
 
 import audit
+import gleam/erlang/process
 import gleam/http.{Get, Put}
 import gleam/json
 import gleam/list
@@ -227,6 +228,45 @@ pub fn the_last_administrator_stays_test() -> Nil {
   assert me(context, admin) == unauthorized
   assert decide(context, bob, bob_id, False) == last_administrator
   remove(context.db, bob_id)
+}
+
+/// The role goes while the decision waits for the same person.
+pub fn who_is_no_administrator_any_more_lets_nobody_in_test() -> Nil {
+  use context, _, id <- with_company
+  let #(_, bob, bob_id) = api_session_support.company(context, "Bob")
+  appoint(context, bob_id, id)
+  let #(_, _, zoe_id) = api_session_support.company(context, "Zoe")
+  let assert Ok(Nil) =
+    people.disable(context.people, person_id: zoe_id, by: audit.Installation)
+  let held = process.new_subject()
+  process.spawn(fn() {
+    use other <- support.with_database
+    let assert Error(_) =
+      pog.transaction(other, fn(tx) {
+        let assert Ok(Nil) =
+          people.enable(
+            people.in_transaction(tx),
+            person_id: zoe_id,
+            by: audit.Installation,
+          )
+        process.send(held, Nil)
+        process.sleep(700)
+        // Zoe stays shut out, and Bob has lost his role by now.
+        Error(Nil)
+      })
+    Nil
+  })
+  let assert Ok(Nil) = process.receive(held, within: 5000)
+  process.spawn(fn() {
+    use other <- support.with_database
+    process.sleep(300)
+    remove(other, bob_id)
+  })
+  assert decide(context, bob, zoe_id, True) == forbidden
+  let assert Ok(everybody) = people.everybody(context.people)
+  let assert Ok(zoe) =
+    list.find(everybody, fn(listed) { listed.person.id == zoe_id })
+  assert zoe.standing == people.ShutOut
 }
 
 pub fn a_read_is_recorded_or_not_answered_test() -> Nil {
