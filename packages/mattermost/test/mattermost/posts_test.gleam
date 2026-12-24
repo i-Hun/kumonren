@@ -2,6 +2,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import mattermost
 import mattermost/database
+import mattermost/ports
 
 fn mine(store: mattermost.Store, post: String) -> List(mattermost.Message) {
   let assert Ok(pending) = mattermost.pending(store)
@@ -29,11 +30,12 @@ pub fn a_message_is_pending_until_it_is_done_test() -> Nil {
     mattermost.accepted(store, post, channel, user, "p", "s", 3)
   let assert [message] = mine(store, post)
   assert message.sequence == 3
-  assert message.approval_id == None
+  assert message.card == None
   let id = "send:" <> database.fresh()
   let assert Ok(Nil) = mattermost.card_sent(store, post, id, "digest")
-  let assert [card] = mattermost_cards(store, user, channel, id)
-  assert card.action_digest == Some("digest")
+  let assert [ports.Message(card: Some(card), ..)] =
+    mattermost_cards(store, user, channel, id)
+  assert card == ports.Card(id, "digest")
   assert mattermost_cards(store, database.fresh(), channel, id) == []
   assert mattermost_cards(store, user, database.fresh(), id) == []
   assert mattermost.done(store, post) == Ok(Nil)
