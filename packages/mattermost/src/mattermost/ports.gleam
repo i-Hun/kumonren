@@ -17,9 +17,13 @@ pub type Message {
     person_id: String,
     session_id: String,
     sequence: Int,
-    approval_id: Option(String),
-    action_digest: Option(String),
+    card: Option(Card),
   )
+}
+
+/// The question that a card shows, and the digest of the action it asks for.
+pub type Card {
+  Card(approval_id: String, action_digest: String)
 }
 
 pub type Store {

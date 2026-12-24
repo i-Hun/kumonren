@@ -146,12 +146,12 @@ pub fn record_action(
 ) -> Result(Nil, storage.Failure) {
   case
     domain.action(
-      actor: to_domain_actor(action.actor),
+      actor: actor_to_domain(action.actor),
       on_behalf_of: action.on_behalf_of,
       name: action.name,
       target: action.target,
-      outcome: to_domain_outcome(action.outcome),
-      facts: to_domain_facts(action.facts),
+      outcome: outcome_to_domain(action.outcome),
+      facts: facts_to_domain(action.facts),
     )
   {
     Ok(action) -> record_action_postgres.insert(db, action)
@@ -172,12 +172,12 @@ pub fn actions(
   |> result.map(
     list.map(_, fn(recorded) {
       let #(id, action, created_at) = recorded
-      RecordedAction(id:, action: to_public_action(action), created_at:)
+      RecordedAction(id:, action: domain_action_to_public(action), created_at:)
     }),
   )
 }
 
-fn to_domain_actor(actor: Actor) -> domain.Actor {
+fn actor_to_domain(actor: Actor) -> domain.Actor {
   case actor {
     Person(id) -> domain.Person(id)
     Engine -> domain.Engine
@@ -186,7 +186,7 @@ fn to_domain_actor(actor: Actor) -> domain.Actor {
   }
 }
 
-fn to_domain_outcome(outcome: Outcome) -> domain.Outcome {
+fn outcome_to_domain(outcome: Outcome) -> domain.Outcome {
   case outcome {
     Allowed -> domain.Allowed
     Denied -> domain.Denied
@@ -195,7 +195,7 @@ fn to_domain_outcome(outcome: Outcome) -> domain.Outcome {
   }
 }
 
-fn to_public_action(action: domain.Action) -> Action {
+fn domain_action_to_public(action: domain.Action) -> Action {
   Action(
     actor: case domain.actor(action) {
       domain.Person(id) -> Person(id)
@@ -213,7 +213,7 @@ fn to_public_action(action: domain.Action) -> Action {
       domain.Unconfirmed -> Unconfirmed
     },
     facts: dict.map_values(domain.action_facts(action), fn(_, fact) {
-      to_public_fact(fact)
+      domain_fact_to_public(fact)
     }),
   )
 }
@@ -222,7 +222,7 @@ fn checked(
   event: Event,
   append: fn(domain.Event) -> Result(Nil, storage.Failure),
 ) -> Result(Nil, storage.Failure) {
-  case domain.event(event.turn_id, event.kind, to_domain_facts(event.facts)) {
+  case domain.event(event.turn_id, event.kind, facts_to_domain(event.facts)) {
     Ok(domain_event) -> append(domain_event)
     Error(invalid) -> Error(refused(invalid))
   }
@@ -234,7 +234,7 @@ pub fn events(
   turn_id: String,
 ) -> Result(List(Recorded), storage.Failure) {
   read_turn.read(db, turn_id)
-  |> result.map(list.map(_, to_public))
+  |> result.map(list.map(_, domain_recorded_to_public))
 }
 
 /// Money of an admitted request recorded after the final event of its turn, in
@@ -245,7 +245,7 @@ pub fn late_events(
   turn_id: String,
 ) -> Result(List(Recorded), storage.Failure) {
   read_turn.read_late(db, turn_id)
-  |> result.map(list.map(_, to_public))
+  |> result.map(list.map(_, domain_recorded_to_public))
 }
 
 /// The next events after a number, at most a hundred. Start with 0 and go on
@@ -262,8 +262,8 @@ pub fn events_after(
   {
     Ok(page) ->
       Ok(Page(
-        events: list.map(page.events, to_public),
-        next: to_next(page.next),
+        events: list.map(page.events, domain_recorded_to_public),
+        next: handler_next_to_public(page.next),
       ))
     Error(follow_handler.UnknownTurn) -> Error(UnknownTurn)
     Error(follow_handler.UnknownSequence) -> Error(UnknownSequence)
@@ -282,7 +282,7 @@ pub fn positions(
   find_positions.find(db, turn_ids, Position)
 }
 
-fn to_next(next: follow_handler.Next) -> Next {
+fn handler_next_to_public(next: follow_handler.Next) -> Next {
   case next {
     follow_handler.ReadOn(after:) -> ReadOn(after)
     follow_handler.Wait(after:) -> Wait(after)
@@ -294,36 +294,36 @@ fn refused(invalid: domain.Invalid) -> storage.Failure {
   storage.Defect("audit event refused: " <> domain.describe(invalid))
 }
 
-fn to_domain_facts(facts: Dict(String, Fact)) -> Dict(String, domain.Fact) {
-  dict.map_values(facts, fn(_, fact) { to_domain_fact(fact) })
+fn facts_to_domain(facts: Dict(String, Fact)) -> Dict(String, domain.Fact) {
+  dict.map_values(facts, fn(_, fact) { fact_to_domain(fact) })
 }
 
-fn to_domain_fact(fact: Fact) -> domain.Fact {
+fn fact_to_domain(fact: Fact) -> domain.Fact {
   case fact {
     Number(value) -> domain.Number(value)
     Code(value) -> domain.Code(value)
   }
 }
 
-fn to_public(recorded: domain.Recorded) -> Recorded {
+fn domain_recorded_to_public(recorded: domain.Recorded) -> Recorded {
   Recorded(
     sequence: recorded.sequence,
-    event: to_public_event(recorded.event),
+    event: domain_event_to_public(recorded.event),
     created_at: recorded.created_at,
   )
 }
 
-fn to_public_event(event: domain.Event) -> Event {
+fn domain_event_to_public(event: domain.Event) -> Event {
   Event(
     turn_id: domain.turn_id(event),
     kind: domain.kind(event),
     facts: dict.map_values(domain.facts(event), fn(_, fact) {
-      to_public_fact(fact)
+      domain_fact_to_public(fact)
     }),
   )
 }
 
-fn to_public_fact(fact: domain.Fact) -> Fact {
+fn domain_fact_to_public(fact: domain.Fact) -> Fact {
   case fact {
     domain.Number(value) -> Number(value)
     domain.Code(value) -> Code(value)
