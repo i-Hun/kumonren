@@ -2,6 +2,7 @@
 //// answers it, and so does `answer` with own words. Any other post, and one
 //// that comes too late, is a message as always.
 
+import gleam/bool
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -11,7 +12,7 @@ import hub/access
 import hub/context.{type Context, type Mattermost}
 import hub/mattermost/log
 import hub/question_api
-import mattermost
+import mattermost.{type Post}
 import questions
 import sessions
 import storage
@@ -36,15 +37,16 @@ pub fn text(question: questions.Question) -> String {
 
 /// What to tell the person when the post was an answer, or an error to try the
 /// post again later. Only a question that this account got in this channel
-/// counts, and only while the account still belongs to the person who asked.
+/// counts, and only while the account still belongs to the person who asked. A
+/// post with files is a message, or they would be lost.
 pub fn answer(
   context: Context,
   bot: Mattermost,
   channel: String,
-  account: String,
   person: String,
-  post: String,
+  post: Post,
 ) -> Result(Option(String), Nil) {
+  use <- bool.guard(post.files != [], Ok(None))
   use messages <- result.try(
     mattermost.pending(bot.store) |> log.failed("the pending results"),
   )
@@ -52,7 +54,7 @@ pub fn answer(
     list.filter_map(messages, fn(message) {
       let theirs =
         message.channel_id == channel
-        && message.user_id == account
+        && message.user_id == post.user_id
         && message.person_id == person
       case message.card {
         Some(card) if theirs ->
@@ -63,7 +65,7 @@ pub fn answer(
         _ -> Error(Nil)
       }
     })
-  first_answered(context, person, asked, post)
+  first_answered(context, person, asked, post.message)
 }
 
 fn first_answered(

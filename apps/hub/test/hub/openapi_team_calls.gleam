@@ -13,6 +13,7 @@ import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
 import hub/openapi_calls
 import hub/openapi_card_calls.{Agent}
+import hub/openapi_file_calls
 import hub/openapi_question_calls
 import hub/support
 import people
@@ -49,6 +50,11 @@ pub fn team_operation(of: Operation) -> Nil {
     -> openapi_card_calls.card_calls(of, agent)
     Post, "/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/questions/{id}"
     -> openapi_question_calls.question_calls(of, agent)
+    _, "/api/v1/teams/{team}/sessions/{name}/files" <> _ ->
+      openapi_file_calls.file_calls(
+        of,
+        openapi_file_calls.Place(context, team.root, team.foreign <> "s"),
+      )
     _, path -> panic as { "no calls test for " <> path }
   }
 }
@@ -154,6 +160,7 @@ fn send_message(of: Operation, team: Team) -> Nil {
     try(context, 422, say(session, "r-3", "  ")),
     try(context, 422, say(session, "r-3", "a\u{0000}")),
     try(context, 422, say(session, "r-3", string.repeat("a", 32_001))),
+    try(context, 422, openapi_calls.with_unknown_file(path, 1)),
     try(
       broken.accept_fails(context, sessions.StoreDefect("synthetic")),
       500,

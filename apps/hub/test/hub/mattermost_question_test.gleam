@@ -8,6 +8,7 @@ import hub/context
 import hub/mattermost_support.{type Hub, type Person}
 import hub/question_support
 import hub/support
+import mattermost
 import people
 import questions
 import sessions
@@ -109,6 +110,20 @@ pub fn a_number_of_somebody_else_answers_nothing_test() -> Nil {
   assert say(hub, other, "2") == []
   assert state(hub, question) == questions.Open
   assert messages(hub, other) == ["2"]
+}
+
+pub fn an_answer_with_a_file_is_a_message_test() -> Nil {
+  use hub <- mattermost_support.hub
+  let #(person, _, question) = asked(hub)
+  let file = mattermost.File(id: "f1", name: "a.txt", bytes: 1)
+  let post =
+    mattermost.Post(..mattermost_support.post(person, "2"), files: [file])
+  mattermost_support.pass(hub, person, [post])
+  assert !list.any(mattermost_support.said(hub, person), string.contains(
+    _,
+    "Answered",
+  ))
+  assert state(hub, question) == questions.Open
 }
 
 pub fn a_number_after_the_end_of_the_turn_is_a_message_test() -> Nil {
