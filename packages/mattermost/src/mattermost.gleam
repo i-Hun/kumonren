@@ -26,6 +26,9 @@ pub type Failure =
 pub type Message =
   ports.Message
 
+pub type Card =
+  ports.Card
+
 /// How long a link code works.
 pub const code_seconds = 600
 
@@ -121,8 +124,7 @@ pub fn accepted(
     person_id:,
     session_id:,
     sequence:,
-    approval_id: option.None,
-    action_digest: option.None,
+    card: option.None,
   ))
 }
 

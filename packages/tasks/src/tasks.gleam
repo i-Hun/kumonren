@@ -260,7 +260,7 @@ pub fn block(
   note note: String,
 ) -> Result(Outcome, Refusal) {
   let attempt = domain.Attempt(board_id:, task_id:, claim_no:)
-  let ending = domain.BlockedBy(reason: to_reason(reason), note:)
+  let ending = domain.BlockedBy(reason: reason_to_domain(reason), note:)
   end_attempt_handler.handle(store, attempt, ending, None)
   |> answered(outcome)
 }
@@ -391,7 +391,7 @@ fn reason(reason: domain.BlockReason) -> BlockReason {
   }
 }
 
-fn to_reason(reason: BlockReason) -> domain.BlockReason {
+fn reason_to_domain(reason: BlockReason) -> domain.BlockReason {
   case reason {
     NeedsInput -> domain.NeedsInput
     NoAccess -> domain.NoAccess

@@ -10,6 +10,7 @@ import gleam/string
 import models/complete/handler
 import models/complete/retry
 import models/domain
+import models/input as model_input
 import models/ports
 
 const png = ports.Image("image/png", <<0x89, "PNG":utf8>>)
@@ -140,7 +141,7 @@ pub fn every_image_adds_its_tokens_to_the_maximum_test() -> Nil {
   // template and the output.
   assert maxima == [bit_array.byte_size(<<asked:utf8>>) + 2 * 1500 + 1024 + 100]
   let assert [request] = sent
-  assert request.input == asked
+  assert model_input.text(request.input) == asked
   assert request.images
     == dict.from_list([#(name("a"), png), #(name("b"), png)])
 }

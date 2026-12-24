@@ -138,7 +138,7 @@ pub fn set_budget(
     store,
     set_budget_handler.Command(account:, period:, limit_micro:),
   )
-  |> result.map_error(to_refusal)
+  |> result.map_error(store_error_to_refusal)
 }
 
 /// Sets the limit of a person or a team; `None` removes it.
@@ -152,7 +152,7 @@ pub fn set_limit(
     store,
     set_limit_handler.Command(account:, period:, limit_micro:),
   )
-  |> result.map_error(to_refusal)
+  |> result.map_error(store_error_to_refusal)
 }
 
 /// `Repeated` says that the request is known, not that money is still held;
@@ -188,7 +188,7 @@ pub fn reserve(
     ),
   )
   |> result.map(outcome)
-  |> result.map_error(to_refusal)
+  |> result.map_error(store_error_to_refusal)
 }
 
 /// Only `Ok(Nil)` permits sending. After `TryAgain` a repeat may answer
@@ -198,7 +198,7 @@ pub fn mark_sent(
   request_id request_id: String,
 ) -> Result(Nil, Refusal) {
   mark_sent_handler.handle(store, mark_sent_handler.Command(request_id:))
-  |> result.map_error(to_refusal)
+  |> result.map_error(store_error_to_refusal)
 }
 
 /// Milliseconds since the request was sent, by the clock of the database. A
@@ -207,7 +207,7 @@ pub fn sent_age_ms(
   store: Store,
   request_id request_id: String,
 ) -> Result(Int, Refusal) {
-  store.sent_age_ms(request_id) |> result.map_error(to_refusal)
+  store.sent_age_ms(request_id) |> result.map_error(store_error_to_refusal)
 }
 
 pub fn settle(
@@ -229,7 +229,7 @@ pub fn settle(
     ),
   )
   |> result.map(outcome)
-  |> result.map_error(to_refusal)
+  |> result.map_error(store_error_to_refusal)
 }
 
 pub fn release(
@@ -238,7 +238,7 @@ pub fn release(
 ) -> Result(Outcome, Refusal) {
   release_handler.handle(store, release_handler.Command(request_id:))
   |> result.map(outcome)
-  |> result.map_error(to_refusal)
+  |> result.map_error(store_error_to_refusal)
 }
 
 /// Budgets whose counters are not explained by their records. Empty is healthy.
@@ -265,7 +265,7 @@ pub fn budget(
   period period: String,
 ) -> Result(Option(Budget), storage.Failure) {
   read_budget_postgres.budget(db, account, period)
-  |> result.map(public_budget)
+  |> result.map(domain_budget_to_public)
 }
 
 /// Whether nothing is left to spend: of the budget, or of the limit of one of
@@ -337,7 +337,7 @@ pub fn unsettled(
   )
 }
 
-fn public_budget(budget: Option(domain.Budget)) -> Option(Budget) {
+fn domain_budget_to_public(budget: Option(domain.Budget)) -> Option(Budget) {
   case budget {
     Some(domain.Budget(limit_micro:, reserved_micro:, settled_micro:)) ->
       Some(Budget(limit_micro:, reserved_micro:, settled_micro:))
@@ -352,7 +352,7 @@ fn outcome(step: domain.Step) -> Outcome {
   }
 }
 
-fn to_refusal(error: ports.StoreError) -> Refusal {
+fn store_error_to_refusal(error: ports.StoreError) -> Refusal {
   case error {
     ports.Refused(refusal) -> refused(refusal)
     ports.StoreUnavailable -> TryAgain
