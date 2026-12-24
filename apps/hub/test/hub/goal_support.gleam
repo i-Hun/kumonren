@@ -36,6 +36,8 @@ pub fn judged_by(
         output:,
         input_tokens: 100,
         output_tokens: 10,
+        cached_input_tokens: 0,
+        cache_write_tokens: 0,
       ))
     })
   World(..world, context: Context(..world.context, provider: Some(provider)))

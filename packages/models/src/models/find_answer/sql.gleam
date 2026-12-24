@@ -20,6 +20,8 @@ pub type FindAnswerRow {
     output: String,
     input_tokens: Int,
     output_tokens: Int,
+    cached_input_tokens: Int,
+    cache_write_tokens: Int,
   )
 }
 
@@ -38,12 +40,16 @@ pub fn find_answer(
     use output <- decode.field(2, decode.string)
     use input_tokens <- decode.field(3, decode.int)
     use output_tokens <- decode.field(4, decode.int)
+    use cached_input_tokens <- decode.field(5, decode.int)
+    use cache_write_tokens <- decode.field(6, decode.int)
     decode.success(FindAnswerRow(
       input_digest:,
       model:,
       output:,
       input_tokens:,
       output_tokens:,
+      cached_input_tokens:,
+      cache_write_tokens:,
     ))
   }
 
@@ -53,7 +59,9 @@ select
   model,
   output,
   input_tokens,
-  output_tokens
+  output_tokens,
+  cached_input_tokens,
+  cache_write_tokens
 from models.answer
 where request_id = $1;
 "

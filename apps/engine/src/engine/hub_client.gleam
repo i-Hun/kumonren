@@ -18,6 +18,9 @@ pub const timeout_ms = 630_000
 
 const shortest_renew_period_ms = 1000
 
+/// How soon a renewal without an answer is repeated.
+pub const renew_retry_ms = 1000
+
 /// A stop reaches the engine with the next renewal, and a person waits for it.
 const longest_renew_period_ms = 5000
 

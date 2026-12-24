@@ -1,4 +1,4 @@
-# ADR-0069: Classic and Goal cards
+# ADR-0072: Classic and Goal cards
 
 Status: accepted, 2026-12-24.
 

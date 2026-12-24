@@ -20,6 +20,8 @@ pub fn save_answer(
   arg_4: String,
   arg_5: Int,
   arg_6: Int,
+  arg_7: Int,
+  arg_8: Int,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
@@ -30,9 +32,11 @@ insert into models.answer (
   model,
   output,
   input_tokens,
-  output_tokens
+  output_tokens,
+  cached_input_tokens,
+  cache_write_tokens
 )
-values ($1, $2, $3, $4, $5, $6);
+values ($1, $2, $3, $4, $5, $6, $7, $8);
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
@@ -41,6 +45,8 @@ values ($1, $2, $3, $4, $5, $6);
   |> pog.parameter(pog.text(arg_4))
   |> pog.parameter(pog.int(arg_5))
   |> pog.parameter(pog.int(arg_6))
+  |> pog.parameter(pog.int(arg_7))
+  |> pog.parameter(pog.int(arg_8))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

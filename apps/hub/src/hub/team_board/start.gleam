@@ -12,6 +12,7 @@ import gleam/result
 import gleam/string
 import hub/access
 import hub/access_record
+import hub/previous_result
 import hub/team_board/shared.{type Board, type Problem}
 import rights
 import sessions
@@ -244,7 +245,7 @@ fn message(
         True ->
           "\n\nYour result was sent back."
           <> section("Note", attempt.note)
-          <> section("Previous result", attempt.result)
+          <> previous_result.section(attempt.result)
         False -> found
       }
     })

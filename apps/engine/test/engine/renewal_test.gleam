@@ -167,6 +167,18 @@ pub fn an_unknown_renewal_is_tried_again_test() -> Nil {
   assert list.length(renewals) >= 2
 }
 
+/// Six seconds of a claim give a renewal every two seconds, so a repeat that
+/// waits a whole period comes too late here.
+pub fn an_unknown_renewal_is_repeated_after_a_second_test() -> Nil {
+  let hub = hub(fn() { process.sleep(60_000) }, fn() { Error(Nil) }, stored)
+  let turn = hub_client.Turn(..claimed, claim_seconds: 6)
+  let engine = process.spawn_unlinked(fn() { fake_hub.run(hub.send, turn) })
+  let assert Ok(Nil) = process.receive(hub.renewals, within: 5000)
+  let repeated = process.receive(hub.renewals, within: 1700)
+  process.kill(engine)
+  assert repeated == Ok(Nil)
+}
+
 pub fn a_lost_renewal_interrupts_the_comparison_without_reporting_failure_test() -> Nil {
   let hub = hub(until_renewed(2), fn() { claim_lost }, claim_lost)
   assert fake_hub.run(hub.send, claimed) == turn.ClaimLost
