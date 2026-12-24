@@ -18,7 +18,7 @@ pub fn supervised(
   bind: String,
 ) -> List(ChildSpecification(Nil)) {
   let catalog = mcp_hub.catalog(context.db)
-  let keys = mcp_hub.keys(context.db, settings.vault)
+  let keys = mcp_hub.keys(context.db, settings.vault, mcp_hub.ask_provider)
   let file = fn(name) { settings.certificates <> "/" <> name }
   let decisions =
     mcp_hub.decision_channel(

@@ -2,8 +2,7 @@
 ////
 //// Documents are the files of a report product. A document never changes, and
 //// only the white-listed fields of a report can leave this module. Calls of MCP
-//// servers go through agentgateway, which asks this module about each one
-//// (ADR-0006).
+//// servers go through agentgateway, which asks this module about each (ADR-0006).
 
 import gleam/list
 import gleam/option.{type Option}
@@ -25,6 +24,7 @@ import mcp_hub/list_routes/handler as list_routes
 import mcp_hub/offered
 import mcp_hub/person_keys
 import mcp_hub/ports
+import mcp_hub/provider/http as provider
 import mcp_hub/publish_server/handler as publish
 import mcp_hub/read_document/handler as read
 import mcp_hub/server_key
@@ -67,8 +67,7 @@ pub const read_tool = domain.read_tool
 
 pub const postgres = documents.postgres
 
-/// Stores an immutable document under a name. Called by the operator's
-/// configuration, never by a model.
+/// Stores a document under a name. The operator's configuration calls it, no model.
 pub fn add_document(
   store: DocumentStore,
   name name: String,
@@ -139,12 +138,11 @@ pub type CallerRefusal {
   Broken(detail: String)
 }
 
-/// Answers the gateway about each call of a tool; without it the gateway sends
-/// nothing. `caller` gives the person for whom the holder of a token works now, and
-/// the scopes that may be used. `approve` gets the token, the `server/tool`, the
-/// `params` and whether the tool asks a person now, and uses up the yes. `report` gets
-/// what a client must not see. `authority` signs certificates of gateways and of
-/// nobody else; our own pair follows. All three are PEM files.
+/// Answers the gateway about each call of a tool; without it nothing is sent.
+/// `caller` gives the person behind a token and the scopes that may be used. `approve`
+/// gets the token, the `server/tool`, the `params` and whether the tool asks now, and
+/// uses up the yes. `report` gets what a client must not see. `authority` signs
+/// certificates of gateways only; our own pair follows. All three are PEM files.
 pub fn decision_channel(
   store: Catalog,
   keys: Keys,
@@ -181,7 +179,7 @@ fn call_error(refusal: CallerRefusal) -> ports.CallError {
 pub type Route =
   gateway_config.Server
 
-/// The file of agentgateway, or the name of a server that is not allowed. `hub` is the
+/// The file of agentgateway, or the name of a server that is not allowed. `hub` is
 /// `host:port` of the decision channel, `hub_name` is in its certificate.
 pub fn gateway_config(
   port port: Int,
@@ -249,10 +247,10 @@ pub const catalog = catalog_postgres.catalog
 
 /// Puts a server into use, or its next version. `body` is JSON: `description`,
 /// `protocol` (`2026-07-28` or `2025-11-25`), `url`, which the gateway will reach,
-/// `key` (`shared` by everybody, or `personal`), and `tools`. Leave out a tool to
-/// hide it. Each has `name`, `description`, `input_schema`, `mode` (`ask` a person
-/// about each call, or `allow`), and `output_schema`: of an answer the model sees only
-/// the fields that it names, and `{"type": "string"}` shows every text, errors too.
+/// `key` (`"shared"`, or how each person signs in, see `catalog.SignIn`) and `tools`.
+/// A tool that is not there is hidden. Each has `name`, `description`, `input_schema`,
+/// `mode` (`ask` a person about each call, or `allow`) and `output_schema`: the model
+/// sees only the fields that it names; `{"type": "string"}` shows all, errors too.
 /// The caller checks that `person` may publish in `scope`.
 pub fn publish_server(
   store: Catalog,
@@ -271,7 +269,7 @@ pub fn publish_server(
   }
 }
 
-/// Off, it disappears for everybody at once. The caller checks who may do that.
+/// Off, it disappears for everybody. The caller checks who may do that.
 pub fn switch_server(
   store: Catalog,
   scope scope: String,
@@ -343,7 +341,10 @@ pub type Vault =
 /// Opens the keys with a secret of 32 bytes or more, which only the hub has.
 pub const vault = vault.vault
 
+/// Its last argument asks a provider for a key. `ask_provider` does it over HTTP.
 pub const keys = key_postgres.keys
+
+pub const ask_provider = provider.ask
 
 /// What a person sees and does about their own keys.
 pub const person_keys = person_keys.operations
@@ -383,8 +384,8 @@ pub fn forget_server_key(
   |> result.map_error(catalog_error)
 }
 
-/// The key for a server that the gateway greets before it asks us about the call.
-/// An error: the call of this person cannot have its key.
+/// The key for a server that the gateway greets before it asks us. An error: the
+/// call of this person cannot have its key.
 pub fn key_for_gateway(
   keys: Keys,
   tool: Tool,

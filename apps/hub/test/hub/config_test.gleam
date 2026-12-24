@@ -239,6 +239,7 @@ pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
     let rest = list.filter(settings, fn(other) { other != setting })
     assert with(rest) == Error(Missing(setting.0))
   })
+  assert mcp.redirect_uri == None
   let name = "KUMOREN_MCP_SECRET"
   let secret = fn(value) { with(list.append(settings, [#(name, value)])) }
   assert secret("short") == Error(Invalid(name))

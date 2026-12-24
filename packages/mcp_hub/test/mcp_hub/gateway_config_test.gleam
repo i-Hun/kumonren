@@ -9,7 +9,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import mcp_hub
-import mcp_hub/catalog.{Personal, Shared}
+import mcp_hub/catalog.{Personal, Shared, SignIn}
 import mcp_hub/gateway_config.{Server}
 
 fn config(servers: List(#(String, String))) -> Result(String, String) {
@@ -194,7 +194,8 @@ pub fn another_kind_of_key_is_another_place_test() -> Nil {
   }
   let mark = "startsWith(\\\"6981a4d3052ca9d1 "
   assert string.contains(written(Shared), mark)
-  assert !string.contains(written(Personal), mark)
+  let personal = Personal(SignIn("https://a/authorize", "https://a/token", "k", ""))
+  assert !string.contains(written(personal), mark)
   let route = "mail=personal:http://mail:8080/mcp"
-  assert string.contains(written(Personal), route)
+  assert string.contains(written(personal), route)
 }

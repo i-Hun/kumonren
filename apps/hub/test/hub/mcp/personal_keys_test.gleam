@@ -10,7 +10,7 @@ import hub/send_support
 
 fn publish(hub: tools_support.Hub) -> Nil {
   tools_support.text("ask")
-  |> string.replace("\"shared\"", "\"personal\"")
+  |> tools_support.personal
   |> tools_support.publish(hub, _)
 }
 

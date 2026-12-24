@@ -74,7 +74,19 @@ pub fn a_text_is_checked_before_it_is_published_test() -> Nil {
   assert problem("\"key\": \"shared\",", "")
     == "key: expected Field, found Nothing"
   assert problem("\"shared\"", "\"mine\"")
-    == "key: expected shared or personal, found String"
+    == "key: expected shared or the client of a provider, found String"
+  let client = fn(from, to) {
+    let personal = catalog_support.personal(catalog_support.crm)
+    let assert Error(mcp_hub.BadServer(problem:)) =
+      publish("crm", string.replace(personal, from, to))
+    problem
+  }
+  assert client("\"scope\": \"mcp\"", "\"scopes\": []")
+    == "key.scope: expected Field, found Nothing"
+  let bad_client = "key: a wrong address or no client_id"
+  assert client("https://login.example/token", "login.example") == bad_client
+  assert client("https://login.example/authorize", "file:///a") == bad_client
+  assert client("\"kumoren\"", "\"\"") == bad_client
   // Nobody may forget to say what the model sees of an answer.
   assert problem("\"output_schema\": {\"type\": \"string\"},", "")
     == "tools.1.output_schema: expected Field, found Nothing"

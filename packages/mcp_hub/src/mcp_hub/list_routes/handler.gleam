@@ -43,7 +43,7 @@ fn key_header(
   owner: catalog.KeyOwner,
 ) -> Result(Option(String), ports.StoreError) {
   case owner {
-    catalog.Personal -> Ok(Some(vault.personal_header))
+    catalog.Personal(_) -> Ok(Some(vault.personal_header))
     catalog.Shared -> {
       use sealed <- result.map(keys.find(server, vault.Everybody))
       use sealed <- option.map(sealed)

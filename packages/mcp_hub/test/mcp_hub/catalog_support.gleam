@@ -3,11 +3,12 @@
 
 import gleam/dict
 import gleam/list
-import gleam/option
+import gleam/option.{type Option}
 import gleam/string
 import mcp_hub
 import mcp_hub/catalog.{Entry}
 import mcp_hub/ports
+import mcp_hub/sign_in
 import mcp_hub/vault
 
 pub const crm =
@@ -47,12 +48,16 @@ pub fn keys(url: String) -> mcp_hub.Keys {
   let servers = ["crm", "mail"]
   let people = ["ada", "bob"]
   let sealed = fn(server, owner, value) {
-    let header = vault.personal_header
-    vault.seal(vault(), server, owner, header, url, "Bearer " <> value)
+    let text = case owner {
+      vault.Everybody -> "Bearer " <> value
+      vault.Person(_) -> sign_in.grant_to_text(grant(value, option.None))
+    }
+    vault.seal(vault(), server, owner, vault.personal_header, url, text)
     |> option.from_result
   }
   ports.Keys(
     vault: vault(),
+    ask: fn(_, _) { Error(ports.ProviderSilent) },
     find: fn(server, owner) {
       let value = case owner {
         vault.Everybody -> "k"
@@ -71,14 +76,37 @@ pub fn keys(url: String) -> mcp_hub.Keys {
         False -> Ok([])
       }
     },
-    keep: fn(_, _, _) { Ok(Nil) },
+    keep: fn(_, _, _, _) { Ok(Nil) },
+    age: fn(_) { Ok(ports.Fresh) },
+    pause: fn() { Nil },
+    renew: fn(_, _, _) { Ok(True) },
+    drop: fn(_) { Ok(Nil) },
     forget: fn(_, _) { Ok(True) },
+  )
+}
+
+/// What the provider of `personal` gave.
+pub fn grant(access: String, refresh: Option(String)) -> sign_in.Grant {
+  sign_in.Grant(
+    access:,
+    refresh:,
+    token_endpoint: "https://login.example/token",
+    client_id: "kumoren",
   )
 }
 
 /// The same server, which wants the key of each person.
 pub fn personal(text: String) -> String {
-  string.replace(text, "\"shared\"", "\"personal\"")
+  string.replace(
+    text,
+    "\"shared\"",
+    "{
+    \"authorization_endpoint\": \"https://login.example/authorize\",
+    \"token_endpoint\": \"https://login.example/token\",
+    \"client_id\": \"kumoren\",
+    \"scope\": \"mcp\"
+  }",
+  )
 }
 
 pub const mail =
@@ -121,6 +149,11 @@ pub fn store_of(texts: List(#(String, String))) -> mcp_hub.Catalog {
     switch: fn(_, _, _) { Ok(True) },
     switch_all_off: fn() { Ok(4) },
   )
+}
+
+/// Nothing answers.
+pub fn away() -> mcp_hub.Catalog {
+  ports.Catalog(..store(), entries: fn() { Error(ports.StoreUnavailable) })
 }
 
 pub const everything = ["installation", "team/sales"]

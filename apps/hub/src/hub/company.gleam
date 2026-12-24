@@ -4,6 +4,7 @@
 import gleam/bool
 import gleam/http
 import gleam/http/request
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -23,9 +24,9 @@ type Get =
 
 const issuer_name = "KUMOREN_OIDC_ISSUER"
 
-const others = [
-  "KUMOREN_OIDC_CLIENT_ID", "KUMOREN_OIDC_CLIENT_SECRET", "KUMOREN_PUBLIC_URL",
-]
+const public_url_name = "KUMOREN_PUBLIC_URL"
+
+const client_names = ["KUMOREN_OIDC_CLIENT_ID", "KUMOREN_OIDC_CLIENT_SECRET"]
 
 const scopes_name = "KUMOREN_OIDC_SCOPES"
 
@@ -39,16 +40,12 @@ const unreserved =
 
 /// Nothing set means one local user. With a part of the settings the hub does not
 /// start: it must not fall back to the local user in silence. An empty value
-/// counts as not set, because Compose passes those.
+/// counts as not set, because Compose passes those. `KUMOREN_PUBLIC_URL` alone is
+/// no part of them: the local user needs it too, to connect accounts.
 pub fn read(get: Get) -> Result(Option(people.Settings), Problem) {
-  let get = fn(name) {
-    case get(name) {
-      Ok("") | Error(Nil) -> Error(Nil)
-      Ok(value) -> Ok(value)
-    }
-  }
+  let get = filled(get, _)
   let set =
-    list.filter([scopes_name, callback_name, ..others], fn(name) {
+    list.filter([scopes_name, callback_name, ..client_names], fn(name) {
       result.is_ok(get(name))
     })
   case get(issuer_name), set {
@@ -58,10 +55,34 @@ pub fn read(get: Get) -> Result(Option(people.Settings), Problem) {
   }
 }
 
+fn filled(get: Get, name: String) -> Result(String, Nil) {
+  case get(name) {
+    Ok("") | Error(Nil) -> Error(Nil)
+    Ok(value) -> Ok(value)
+  }
+}
+
+/// The address of the hub for a browser, without a slash at the end. Only on this
+/// computer it may be plain HTTP.
+pub fn public_url(get: Get) -> Result(Option(String), Problem) {
+  case filled(get, public_url_name) {
+    Error(Nil) -> Ok(None)
+    Ok(url) -> {
+      let local =
+        string.starts_with(url, "http://localhost:")
+        && result.is_ok(int.parse(string.drop_start(url, 17)))
+      case local || { is_address(url) && path_of(url) == "" } {
+        True -> Ok(Some(url))
+        False -> Error(Invalid(public_url_name))
+      }
+    }
+  }
+}
+
 fn settings(get: Get, issuer: String) -> Result(people.Settings, Problem) {
   use <- bool.guard(!is_address(issuer), Error(Invalid(issuer_name)))
   use values <- result.try(
-    list.try_map(others, fn(name) {
+    list.try_map(list.append(client_names, [public_url_name]), fn(name) {
       get(name) |> result.replace_error(Missing(name))
     }),
   )
@@ -74,7 +95,7 @@ fn settings(get: Get, issuer: String) -> Result(people.Settings, Problem) {
     [client_id, client_secret, public_url] -> {
       use <- bool.guard(
         !is_address(public_url) || path_of(public_url) != "",
-        Error(Invalid("KUMOREN_PUBLIC_URL")),
+        Error(Invalid(public_url_name)),
       )
       use path <- result.try(callback(get))
       Ok(people.Settings(

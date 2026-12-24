@@ -217,6 +217,19 @@
       }
     },
     "/api/v1/connections/{server}": {
+      "post": {
+        "summary": "Begin to connect an account of the person: the browser goes to the address and signs in at the provider of the MCP server.",
+        "parameters": [{"$ref": "#/components/parameters/Server"}, {"$ref": "#/components/parameters/FormKey"}],
+        "responses": {
+          "200": {"description": "A page of the provider. Only the browser with the cookie of this answer can come back.", "content": {"application/json": {"schema": {"type": "object", "required": ["address"], "properties": {"address": {"type": "string"}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_server", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_server"]}}, "additionalProperties": false}}}},
+          "409": {"description": "no_public_address", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["no_public_address"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
       "delete": {
         "summary": "Forget the key of the person for an MCP server. The agent cannot call it for them any more.",
         "parameters": [{"$ref": "#/components/parameters/Server"}, {"$ref": "#/components/parameters/FormKey"}],

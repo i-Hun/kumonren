@@ -93,6 +93,7 @@ pub fn routes() -> List(Route) {
     ),
     Route(Get, ["board"], Answer(read_board)),
     Route(Get, ["connections"], Answer(connections_api.index)),
+    Route(Post, ["connections", "{server}"], Answer(connections_api.begin)),
     Route(Delete, ["connections", "{server}"], Answer(connections_api.forget)),
     Route(Get, ["memories"], Answer(memory_api.index)),
     Route(Post, ["memories"], Answer(memory_api.add)),
@@ -213,8 +214,7 @@ fn stream(
   }
 }
 
-/// `path` is what follows `/api/v1`. No answer is for a cache: almost each has
-/// data of a person.
+/// `path` is what follows `/api/v1`. No answer is for a cache.
 pub fn handle(
   request: Request,
   context: Context,

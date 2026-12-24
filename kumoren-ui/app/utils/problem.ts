@@ -16,6 +16,8 @@ const messages: Record<string, string> = {
   id_reused: 'An earlier try with other words arrived. Send again to propose these too.',
   already_decided: 'Somebody decided about it before.',
   check_failed: 'The text did not pass the check.',
+  unknown_server: 'There is no such service, or it is not for you.',
+  no_public_address: 'The hub does not know its own address. Tell whoever runs Kumoren.',
   try_again: 'The hub is busy. Try again.',
 }
 

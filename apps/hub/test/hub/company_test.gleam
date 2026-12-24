@@ -68,6 +68,26 @@ pub fn the_hub_has_a_host_of_its_own_test() -> Nil {
     == Error(Invalid("KUMOREN_PUBLIC_URL"))
 }
 
+/// Without a company too: the local user connects accounts on this computer.
+pub fn the_public_address_is_where_a_provider_sends_back_test() -> Nil {
+  let read = fn(url) {
+    company.public_url(fn(name) {
+      case name {
+        "KUMOREN_PUBLIC_URL" -> Ok(url)
+        _ -> Error(Nil)
+      }
+    })
+  }
+  assert read("") == Ok(None)
+  use url <- list.each(["https://hub.example", "http://localhost:4000"])
+  assert read(url) == Ok(Some(url))
+  use url <- list.each([
+    "http://hub.example", "https://hub.example/", "http://localhost:4000/",
+    "http://localhost:4000@evil.example", "hub.example",
+  ])
+  assert read(url) == Error(Invalid("KUMOREN_PUBLIC_URL"))
+}
+
 /// The address where the provider sends the browser back.
 fn redirect_uri(
   settings: List(#(String, String)),

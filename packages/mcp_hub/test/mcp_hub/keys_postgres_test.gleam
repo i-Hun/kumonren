@@ -9,6 +9,7 @@ import gleam/string
 import mcp_hub
 import mcp_hub/catalog.{Entry}
 import mcp_hub/catalog_support
+import mcp_hub/ports
 import mcp_hub/support
 import mcp_hub/vault
 
@@ -16,7 +17,7 @@ pub fn a_new_key_takes_the_place_of_the_last_test() -> Nil {
   use _, db <- support.with_store
   let catalog = mcp_hub.catalog(db)
   let assert Ok(secret) = mcp_hub.vault(string.repeat("s", 32))
-  let keys = mcp_hub.keys(db, secret)
+  let keys = mcp_hub.keys(db, secret, mcp_hub.ask_provider)
   let server = support.fresh_name()
   let keep = fn(header, value) {
     mcp_hub.keep_server_key(
@@ -86,7 +87,7 @@ pub fn each_person_has_a_key_of_their_own_test() -> Nil {
   use _, db <- support.with_store
   let catalog = mcp_hub.catalog(db)
   let assert Ok(secret) = mcp_hub.vault(string.repeat("s", 32))
-  let keys = mcp_hub.keys(db, secret)
+  let keys = mcp_hub.keys(db, secret, mcp_hub.ask_provider)
   let name = support.fresh_name()
   let ada = support.fresh_name()
   let bob = support.fresh_name()
@@ -98,7 +99,7 @@ pub fn each_person_has_a_key_of_their_own_test() -> Nil {
     let owner = vault.Person(person)
     let assert Ok(sealed) =
       vault.seal(secret, name, owner, vault.personal_header, url, value)
-    keys.keep(sealed, Entry(name:, scope: "installation"), person)
+    keys.keep(sealed, None, Entry(name:, scope: "installation"), person)
   }
   let value = fn(person) {
     use sealed <- result.map(keys.find(name, vault.Person(person)))
@@ -123,4 +124,50 @@ pub fn each_person_has_a_key_of_their_own_test() -> Nil {
   let assert Ok(many) = mcp_hub.person_keys.forget_all(db)
   assert many >= 1
   assert keys.connected(bob) == Ok([])
+}
+
+/// Of all calls at one moment only one asks the provider for the next key.
+pub fn one_call_renews_a_key_that_gets_old_test() -> Nil {
+  use _, db <- support.with_store
+  let assert Ok(secret) = mcp_hub.vault(string.repeat("s", 32))
+  let keys = mcp_hub.keys(db, secret, mcp_hub.ask_provider)
+  let name = support.fresh_name()
+  let ada = support.fresh_name()
+  let assert Ok(_) =
+    catalog_support.personal(catalog_support.crm)
+    |> mcp_hub.publish_server(
+      mcp_hub.catalog(db),
+      "installation",
+      name,
+      _,
+      person: ada,
+    )
+  let seal = fn(value) {
+    let url = "https://crm.example/mcp"
+    let assert Ok(sealed) =
+      vault.Person(ada)
+      |> vault.seal(secret, name, _, vault.personal_header, url, value)
+    sealed
+  }
+  let keep = keys.keep(_, _, Entry(name:, scope: "installation"), ada)
+  let one = seal("one")
+  assert keep(one, None) == Ok(Nil)
+  assert keys.age(one) == Ok(ports.Fresh)
+  assert keep(one, Some(3600)) == Ok(Nil)
+  assert keys.age(one) == Ok(ports.Fresh)
+  assert keep(one, Some(60)) == Ok(Nil)
+  assert keys.age(one) == Ok(ports.Old)
+  assert keys.age(one) == Ok(ports.Asked)
+  let two = seal("two")
+  assert keys.age(two) == Ok(ports.Replaced)
+  assert keys.renew(two, one, None) == Ok(False)
+  assert keys.renew(one, two, Some(60)) == Ok(True)
+  // The next one is old at once here, and its turn is free again.
+  assert keys.age(two) == Ok(ports.Old)
+  assert keys.renew(one, two, None) == Ok(False)
+  // Only this key goes, not one that came in its place.
+  assert keys.drop(one) == Ok(Nil)
+  assert keys.age(two) == Ok(ports.Asked)
+  assert keys.drop(two) == Ok(Nil)
+  assert keys.find(name, vault.Person(ada)) == Ok(None)
 }

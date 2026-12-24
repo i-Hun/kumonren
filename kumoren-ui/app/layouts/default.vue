@@ -6,6 +6,7 @@
       <nav class="ml-6 flex gap-4">
         <ULink to="/skills">Skills</ULink>
         <ULink to="/proposals">Proposed changes</ULink>
+        <ULink to="/connections">Your accounts</ULink>
       </nav>
     </header>
     <main>

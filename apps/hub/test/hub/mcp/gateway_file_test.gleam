@@ -22,6 +22,7 @@ fn with_file(run: fn(settings.Settings, identity.SigningKey) -> Nil) -> Nil {
       gateway_config: directory <> "/config.json",
       host: "hub.internal",
       gateway_url: "http://gateway:3000",
+      redirect_uri: None,
     ),
     key,
   )
@@ -39,7 +40,7 @@ pub fn the_file_follows_the_catalog_test() -> Nil {
   use db <- support.with_database
   use settings, key <- with_file
   let catalog = mcp_hub.catalog(db)
-  let keys = mcp_hub.keys(db, settings.vault)
+  let keys = mcp_hub.keys(db, settings.vault, mcp_hub.ask_provider)
   let pass = fn(catalog) {
     gateway_file.pass(settings, key, catalog, keys, fn(_) { Nil })
   }

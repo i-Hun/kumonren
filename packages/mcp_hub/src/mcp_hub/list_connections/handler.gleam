@@ -34,7 +34,7 @@ pub fn handle(
       let #(entry, server) = found
       case server.key {
         catalog.Shared -> Error(Nil)
-        catalog.Personal -> {
+        catalog.Personal(_) -> {
           let connected = list.contains(connected, #(entry.name, server.url))
           Ok(Connection(entry.name, server.description, connected:))
         }

@@ -5,7 +5,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import mcp_hub
-import mcp_hub/catalog.{Personal, Shared}
+import mcp_hub/catalog.{Personal, Shared, SignIn}
 import mcp_hub/catalog_support
 import mcp_hub/gateway_config.{Server}
 import mcp_hub/ports
@@ -58,9 +58,15 @@ pub fn a_server_with_personal_keys_takes_them_in_one_header_test() -> Nil {
     ports.Keys(..catalog_support.keys("http://other"), find: fn(_, _) {
       Error(ports.StoreUnavailable)
     })
+  let sign_in =
+    SignIn(
+      authorization_endpoint: "https://login.example/authorize",
+      token_endpoint: "https://login.example/token",
+      client_id: "kumoren",
+      scope: "mcp",
+    )
+  let header = Some("authorization")
   assert catalog_support.store_of([#("mail", mail)])
     |> mcp_hub.gateway_routes(away, report: fn(_) { Nil })
-    == Ok([
-      Server("mail", "http://mail:8080/mcp", Personal, Some("authorization")),
-    ])
+    == Ok([Server("mail", "http://mail:8080/mcp", Personal(sign_in), header)])
 }

@@ -55,7 +55,10 @@ pub fn handle(
     Some(offered.Readable(server)) -> Ok(server)
     Some(offered.Unreadable(_)) | None -> Error(NoSuchServer)
   })
-  use <- bool.guard(server.key == catalog.Personal, Error(PersonalKeys))
+  use _ <- result.try(case server.key {
+    catalog.Shared -> Ok(Nil)
+    catalog.Personal(_) -> Error(PersonalKeys)
+  })
   use sealed <- result.try(
     vault.seal(
       keys.vault,
@@ -67,7 +70,7 @@ pub fn handle(
     )
     |> result.replace_error(NotSealed),
   )
-  keys.keep(sealed, entry, command.person)
+  keys.keep(sealed, None, entry, command.person)
   |> result.replace(sealed.url)
   |> result.map_error(Store)
 }

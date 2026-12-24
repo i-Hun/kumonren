@@ -190,7 +190,7 @@ fn keys(
   db: pog.Connection,
   vault: fn() -> Result(mcp_hub.Vault, String),
 ) -> Result(mcp_hub.Keys, String) {
-  vault() |> result.map(mcp_hub.keys(db, _))
+  vault() |> result.map(mcp_hub.keys(db, _, mcp_hub.ask_provider))
 }
 
 fn read(file: String) -> Result(String, String) {

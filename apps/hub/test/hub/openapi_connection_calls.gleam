@@ -1,7 +1,7 @@
 //// The calls of the operations on keys of persons: success and each error.
 
-import gleam/http.{Delete, Get}
-import gleam/option.{Some}
+import gleam/http.{type Method, Delete, Get, Post}
+import gleam/option.{None, Some}
 import gleam/string
 import hub/api_session_support
 import hub/context.{type Context, Context, McpTools}
@@ -10,14 +10,13 @@ import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
 import hub/openapi_calls
 import hub/support
-import mcp_hub
 import wisp.{type Request}
 import wisp/simulate
 
 pub fn connection_operation(of: Operation) -> Nil {
   use hub <- tools_support.hub(Works)
   tools_support.text("ask")
-  |> string.replace("\"shared\"", "\"personal\"")
+  |> tools_support.personal
   |> tools_support.publish(hub, _)
   case of.method, of.path {
     Get, "/api/v1/connections" -> {
@@ -30,10 +29,27 @@ pub fn connection_operation(of: Operation) -> Nil {
           <> "\",\"description\":\"Customers\",\"connected\":false}",
       )
     }
+    Post, "/api/v1/connections/{server}" -> {
+      let request = change(Post, hub.server)
+      let foreign =
+        api_session_support.without_form_key(hub.context, request)
+        |> openapi_calls.expect(hub.context, of, 403, _)
+      let unknown =
+        openapi_calls.expect(hub.context, of, 404, change(Post, "nobody"))
+      let assert Some(tools) = hub.context.mcp
+      let mcp = Some(McpTools(..tools, redirect_uri: None))
+      let nowhere =
+        Context(..hub.context, mcp:)
+        |> openapi_calls.expect(of, 409, request)
+      let shown =
+        answers(of, hub.context, request, [foreign, unknown, nowhere])
+      assert string.starts_with(
+        shown,
+        "{\"address\":\"https://login.example/authorize?",
+      )
+    }
     Delete, "/api/v1/connections/{server}" -> {
-      let request =
-        simulate.request(Delete, "/api/v1/connections/" <> hub.server)
-        |> simulate.header("authorization", "Bearer " <> support.access_token)
+      let request = change(Delete, hub.server)
       let foreign =
         api_session_support.without_form_key(hub.context, request)
         |> openapi_calls.expect(hub.context, of, 403, _)
@@ -42,6 +58,11 @@ pub fn connection_operation(of: Operation) -> Nil {
     }
     _, path -> panic as { "no calls test for " <> path }
   }
+}
+
+fn change(method: Method, server: String) -> Request {
+  simulate.request(method, "/api/v1/connections/" <> server)
+  |> simulate.header("authorization", "Bearer " <> support.access_token)
 }
 
 /// The body of the success. With `others` all statuses are seen on the way.
@@ -72,7 +93,6 @@ fn answers(
 /// The keys are in the database of this hub too.
 fn with_keys_of(context: Context) -> Context {
   let assert Some(tools) = context.mcp
-  let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))
-  let keys = mcp_hub.keys(context.db, vault)
+  let keys = tools_support.keys(context.db)
   Context(..context, mcp: Some(McpTools(..tools, keys:)))
 }

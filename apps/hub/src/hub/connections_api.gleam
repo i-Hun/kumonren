@@ -1,19 +1,28 @@
-//// The servers that want a key of each person, in the public API. A key itself
-//// never comes back out.
+//// The servers that want a key of each person, in the public API, and the way
+//// back from the provider that gives it. A key itself never comes out.
 
+import gleam/http.{Get}
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/string
-import hub/context.{type Context}
+import hub/context.{type Context, McpTools}
+import hub/cookies
 import hub/reply
+import hub/sign_in
 import mcp_hub
 import people.{type Person}
 import rights
 import storage
 import wisp.{type Request, type Response}
 
-/// Those that the person may use, by name.
+const attempt_cookie = "kumoren_connect"
+
+/// Time to sign in at the provider.
+const attempt_seconds = 600
+
+/// Those that the person may use, by name, and those that have a key of theirs.
 pub fn index(
   _request: Request,
   context: Context,
@@ -23,30 +32,120 @@ pub fn index(
   case context.mcp {
     None -> shown([])
     Some(mcp) -> {
-      use scopes <- scopes(context, person)
+      use scopes <- known(scopes(context, person))
       let report = fn(problem) { wisp.log_error("mcp catalog: " <> problem) }
-      case
-        mcp_hub.person_keys.list(
-          mcp.catalog,
-          mcp.keys,
-          scopes,
-          person.id,
-          report,
-        )
-      {
-        Ok(connections) ->
-          list.map(connections, fn(connection) {
-            json.object([
-              #("server", json.string(connection.server)),
-              #("description", json.string(connection.description)),
-              #("connected", json.bool(connection.connected)),
-            ])
-          })
-          |> shown
-        Error(failure) -> failed(failure)
+      use connections <- known(mcp_hub.person_keys.list(
+        mcp.catalog,
+        mcp.keys,
+        scopes,
+        person.id,
+        report,
+      ))
+      list.map(connections, fn(connection) {
+        json.object([
+          #("server", json.string(connection.server)),
+          #("description", json.string(connection.description)),
+          #("connected", json.bool(connection.connected)),
+        ])
+      })
+      |> shown
+    }
+  }
+}
+
+/// Begins the sign-in at the provider of a server. The browser goes to `address`,
+/// and the cookie of this answer lets only this browser come back.
+pub fn begin(
+  request: Request,
+  context: Context,
+  person: Person,
+  values: List(String),
+) -> Response {
+  case context.mcp {
+    None -> reply.problem("unknown_server", 404)
+    Some(McpTools(redirect_uri: None, ..)) ->
+      reply.problem("no_public_address", 409)
+    Some(McpTools(redirect_uri: Some(redirect_uri), catalog:, ..)) -> {
+      let server = string.concat(values)
+      use scopes <- known(scopes(context, person))
+      use begun <- known(mcp_hub.person_keys.begin(
+        catalog,
+        scopes,
+        server,
+        person.id,
+        redirect_uri,
+      ))
+      case begun {
+        None -> reply.problem("unknown_server", 404)
+        Some(#(attempt, address)) ->
+          reply.ok([#("address", json.string(address))], 200)
+          |> keep(request, context, attempt, attempt_seconds)
       }
     }
   }
+}
+
+/// The browser comes back from the provider. The page of the connections says how
+/// it ended.
+pub fn finish(request: Request, context: Context) -> Response {
+  use <- wisp.require_method(request, Get)
+  use visit <- sign_in.require_visit(request, context)
+  let query = wisp.get_query(request)
+  let returned = {
+    use attempt <- result.try(cookies.signed(request, context, attempt_cookie))
+    use state <- result.try(list.key_find(query, "state"))
+    // Without a code the provider or the person said no.
+    let code = list.key_find(query, "code") |> option.from_result
+    Ok(#(attempt, state, code))
+  }
+  let ended = case returned {
+    Error(Nil) -> Ok("attempt_refused")
+    Ok(#(_, _, None)) -> Ok("provider_refused")
+    Ok(#(attempt, state, Some(code))) ->
+      exchange(context, visit.person, #(attempt, state, code))
+  }
+  let result = case ended {
+    Ok(result) -> result
+    Error(storage.Unavailable) -> "try_again"
+    Error(storage.Constraint(detail)) | Error(storage.Defect(detail)) -> {
+      wisp.log_error("connections: " <> detail)
+      "failed"
+    }
+  }
+  wisp.redirect("/app/connections?result=" <> result)
+  |> keep(request, context, "", 0)
+}
+
+fn exchange(
+  context: Context,
+  person: Person,
+  returned: #(String, String, String),
+) -> Result(String, storage.Failure) {
+  case context.mcp {
+    Some(McpTools(redirect_uri: Some(redirect_uri), catalog:, keys:, ..)) -> {
+      use scopes <- result.try(scopes(context, person))
+      mcp_hub.person_keys.finish(
+        catalog,
+        keys,
+        scopes,
+        person.id,
+        redirect_uri,
+        returned,
+      )
+    }
+    Some(McpTools(redirect_uri: None, ..)) | None -> Ok("attempt_refused")
+  }
+}
+
+fn keep(
+  response: Response,
+  request: Request,
+  context: Context,
+  attempt: String,
+  seconds: Int,
+) -> Response {
+  let company = option.is_some(context.company)
+  cookies.put(response, request, company, attempt_cookie, attempt, seconds)
 }
 
 /// The key of the person is gone at once, also from a server that they may no
@@ -59,34 +158,36 @@ pub fn forget(
 ) -> Response {
   // Also without the settings of MCP: the key is stored all the same.
   let server = string.concat(values)
-  case mcp_hub.person_keys.disconnect(context.db, server, person.id) {
-    Ok(_) -> reply.ok([#("connected", json.bool(False))], 200)
-    Error(failure) -> failed(failure)
-  }
+  use _ <- known(mcp_hub.person_keys.disconnect(context.db, server, person.id))
+  reply.ok([#("connected", json.bool(False))], 200)
 }
 
 fn scopes(
   context: Context,
   person: Person,
-  next: fn(List(String)) -> Response,
-) -> Response {
-  let store = rights.postgres(context.db)
-  case rights.scopes(store, person: person.id, action: rights.Use) {
-    Ok(scopes) -> next(scopes)
-    Error(refusal) if refusal == rights.TryAgain ->
-      reply.problem("try_again", 503)
-    Error(refusal) -> reply.defect("rights: " <> string.inspect(refusal))
-  }
+) -> Result(List(String), storage.Failure) {
+  rights.postgres(context.db)
+  |> rights.scopes(person: person.id, action: rights.Use)
+  |> result.map_error(fn(refusal) {
+    case refusal == rights.TryAgain {
+      True -> storage.Unavailable
+      False -> storage.Defect("rights: " <> string.inspect(refusal))
+    }
+  })
 }
 
 fn shown(connections: List(Json)) -> Response {
   reply.ok([#("connections", json.preprocessed_array(connections))], 200)
 }
 
-fn failed(failure: storage.Failure) -> Response {
-  case failure {
-    storage.Unavailable -> reply.problem("try_again", 503)
-    storage.Constraint(detail) | storage.Defect(detail) ->
+fn known(
+  result: Result(value, storage.Failure),
+  next: fn(value) -> Response,
+) -> Response {
+  case result {
+    Ok(value) -> next(value)
+    Error(storage.Unavailable) -> reply.problem("try_again", 503)
+    Error(storage.Constraint(detail)) | Error(storage.Defect(detail)) ->
       reply.defect("connections: " <> detail)
   }
 }

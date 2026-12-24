@@ -7,12 +7,9 @@ import gleam/bit_array
 import gleam/bool
 import gleam/crypto
 import gleam/http.{Get, Post}
-import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
-import gleam/string
-import gleam/time/timestamp
 import hub/context.{type Context}
 import hub/cookies
 import hub/pages
@@ -71,7 +68,7 @@ fn invite(request: Request, ctx: Context) -> Response {
         request,
         False,
         guest_cookie,
-        stamp(form_key, guest_seconds),
+        form_key,
         guest_seconds,
       )
     }
@@ -112,8 +109,7 @@ pub fn form(
 }
 
 fn local(request: Request, ctx: Context) -> Response {
-  let guest = cookies.signed(request, ctx, guest_cookie) |> result.try(unstamp)
-  case guest {
+  case cookies.signed(request, ctx, guest_cookie) {
     Error(Nil) -> bad_form(ctx)
     Ok(form_key) -> {
       use fields <- form(request, ctx, form_key)
@@ -141,13 +137,12 @@ fn begin(request: Request, provider: people.Provider) -> Response {
   let attempt = people.new_attempt()
   case people.sign_in_url(provider, attempt) {
     Ok(address) -> {
-      let value = stamp(people.attempt_to_text(attempt), people.attempt_seconds)
       wisp.redirect(address)
       |> cookies.put(
         request,
         True,
         attempt_cookie,
-        value,
+        people.attempt_to_text(attempt),
         people.attempt_seconds,
       )
     }
@@ -166,7 +161,6 @@ fn finish(
   let query = wisp.get_query(request)
   let attempt =
     cookies.signed(request, ctx, attempt_cookie)
-    |> result.try(unstamp)
     |> result.try(people.attempt_from_text)
   let outcome = case
     attempt,
@@ -246,26 +240,6 @@ fn refuse(refusal: people.Refusal) -> Response {
       reply.defect("people: unexpected refusal")
     people.Failed(detail:) -> reply.defect("people: " <> detail)
   }
-}
-
-/// The end of a signed value is inside it: a browser may keep a cookie longer.
-fn stamp(value: String, seconds: Int) -> String {
-  int.to_string(now() + seconds) <> ":" <> value
-}
-
-fn unstamp(text: String) -> Result(String, Nil) {
-  use #(end, value) <- result.try(string.split_once(text, ":"))
-  use end <- result.try(int.parse(end))
-  case end > now() {
-    True -> Ok(value)
-    False -> Error(Nil)
-  }
-}
-
-fn now() -> Int {
-  let #(seconds, _) =
-    timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
-  seconds
 }
 
 fn matches(a: String, b: String) -> Bool {

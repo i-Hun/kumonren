@@ -41,14 +41,12 @@ fn keep_with(
   let kept = process.new_subject()
   let keys =
     ports.Keys(
-      vault: catalog_support.vault(),
+      ..catalog_support.keys("http://not-used"),
       find: fn(_, _) { Error(ports.StoreUnavailable) },
-      connected: fn(_) { Error(ports.StoreUnavailable) },
-      keep: fn(sealed, _, person) {
+      keep: fn(sealed, _, _, person) {
         process.send(kept, #(sealed, person))
         Ok(Nil)
       },
-      forget: fn(_, _) { Ok(False) },
     )
   let outcome =
     mcp_hub.keep_server_key(
