@@ -24,7 +24,21 @@ pub fn start(
   send: Send,
   draining: fn() -> Bool,
 ) -> actor.StartResult(supervisor.Supervisor) {
-  let line = process.new_name("engine_idle_workers")
+  start_with_line(
+    config,
+    send,
+    draining,
+    process.new_name("engine_idle_workers"),
+  )
+}
+
+/// `start` with the name of the line of the idle workers.
+pub fn start_with_line(
+  config: Config,
+  send: Send,
+  draining: fn() -> Bool,
+  line: Name(idle_workers.Message),
+) -> actor.StartResult(supervisor.Supervisor) {
   // A crash restarts just this slot with no knowledge of its last claim.
   // A normal return means drained, so the last such return ends the tree.
   let child =
@@ -34,8 +48,14 @@ pub fn start(
     })
     |> supervision.restart(supervision.Transient)
     |> supervision.significant(True)
+  // Every idle worker ends with the line: that many restarts at once, and one
+  // for the line, are no reason to end the engine with the turns that it runs.
   let tree =
     supervisor.new(supervisor.OneForOne)
+    |> supervisor.restart_tolerance(
+      intensity: config.concurrency + 1,
+      period: 5,
+    )
     |> supervisor.auto_shutdown(supervisor.AllSignificant)
     |> supervisor.add(idle_workers.supervised(line))
   list.repeat(child, config.concurrency)

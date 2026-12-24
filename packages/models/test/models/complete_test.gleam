@@ -6,6 +6,7 @@ import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import models/complete/handler
 import models/complete/retry
 import models/domain
@@ -523,9 +524,96 @@ pub fn failed_settlement_keeps_the_hold_test() -> Nil {
           retries: [],
         ),
       )
+    // Only a settlement that may succeed later is tried again.
+    let settles = case pair.0 == ports.MeterUnavailable {
+      True -> 7
+      False -> 1
+    }
     assert calls(inbox)
-      == ["find", "reserve", "mark_sent", "send", "save", "settle"]
+      == list.append(
+        ["find", "reserve", "mark_sent", "send", "save"],
+        list.repeat("settle", settles),
+      )
   })
+}
+
+/// Gives these values one after another, and the last one from then on.
+fn one_by_one(values: List(value), last: value) -> fn() -> value {
+  let queue = process.new_subject()
+  list.each(values, process.send(queue, _))
+  fn() { process.receive(queue, within: 0) |> result.unwrap(last) }
+}
+
+fn settled_with(
+  results: fn() -> Result(Nil, ports.MeterError),
+  timer: ports.Timer,
+  inbox: Subject(String),
+) -> handler.Completion {
+  let meter = fake_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil))
+  let meter =
+    ports.Meter(..meter, settle: fn(_, _) {
+      process.send(inbox, "settle")
+      results()
+    })
+  let assert Ok(completion) =
+    handler.handle(
+      meter,
+      empty_answers(inbox),
+      fake_provider(inbox, Ok(answer())),
+      policy(620_000),
+      timer,
+      allowed_route(),
+      command("model-a"),
+      go_on: fn() { True },
+    )
+  completion
+}
+
+fn pauses_of(calls: List(String)) -> List(Int) {
+  use call <- list.filter_map(calls)
+  case call {
+    "sleep " <> ms -> int.parse(ms)
+    _ -> Error(Nil)
+  }
+}
+
+/// An old hub locks the budget and the totals in the other order, so during an
+/// upgrade a settlement can lose a deadlock. The answer is paid: it is settled
+/// again, after pauses that grow and differ between two hubs.
+pub fn a_settlement_that_could_not_be_stored_is_tried_again_test() -> Nil {
+  let inbox: Subject(String) = process.new_subject()
+  let busy = Error(ports.MeterUnavailable)
+  let completion =
+    settled_with(
+      one_by_one([busy, busy, busy], Ok(Nil)),
+      fake_timer(inbox),
+      inbox,
+    )
+  let cost_micro = domain.cost_micro(allowed_route(), 5, 7)
+  assert completion.billing == handler.Charged(cost_micro:)
+  let made = calls(inbox)
+  assert list.count(made, fn(call) { call == "settle" }) == 4
+  assert list.count(made, fn(call) { call == "send" }) == 1
+  let assert [first, second, third] = pauses_of(made)
+  assert first >= 50 && first < 100
+  assert second >= 100 && second < 200
+  assert third >= 200 && third < 400
+}
+
+/// A store that stays away holds the answer back for some seconds only, also
+/// when each try takes long by itself.
+pub fn a_settlement_is_not_tried_for_long_test() -> Nil {
+  let inbox: Subject(String) = process.new_subject()
+  let busy = fn() { Error(ports.MeterUnavailable) }
+  // The send reads the clock first, then the settlement before each try.
+  let clock = one_by_one([0, 0, 2000, 4000], 6000)
+  let timer = ports.Timer(..fake_timer(inbox), now_ms: clock)
+  let completion = settled_with(busy, timer, inbox)
+  let assert handler.Held(reason: handler.NotRecorded(_), ..) =
+    completion.billing
+  let made = calls(inbox)
+  assert list.count(made, fn(call) { call == "settle" }) == 3
+  assert list.length(pauses_of(made)) == 2
 }
 
 /// Images would break the byte bound of the price, and a field such as `n`

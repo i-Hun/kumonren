@@ -62,6 +62,8 @@ allowed one is not shown either: its answer fails the turn
 - An answer costs up to two small transactions a second while the model writes,
   and each hub asks the journal twice a second for all its open streams at once.
   Only a stream whose turn has something new reads.
+- A silent stream asks for the session of its reader every 10 s, and every page
+  still asks before it goes out.
 - A provider or gateway that ignores the request for a stream and sends one JSON
   still works: the text then comes as one part.
 - A gateway must pass `stream_options`, or the reply has no token counts and the

@@ -15,6 +15,11 @@
 -- hub. PostgreSQL then ends one of them, its caller gets `TryAgain`, and the
 -- totals stay exact. A release of the old hub has the order of the new one.
 --
+-- The new hub tries such a settlement again. The old one does not: the request
+-- stays `sent` with its maximum held until the operator settles it with
+-- `settle`. Under load that happens many times, so for this release stop the old
+-- hub before the new one starts, or expect these held maximums.
+--
 -- This migration waits for the transactions that are writing requests, and new
 -- ones wait until it has summed the history.
 --

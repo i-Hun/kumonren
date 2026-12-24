@@ -116,7 +116,8 @@ fn client_is_there(connection: mist.Connection) -> fn() -> Bool {
   }
 }
 
-/// What the stream listens to: its own messages and those of the socket.
+/// What the stream listens to: its own messages and those of the socket. TLS ends
+/// in front of the hub, so the socket is plain TCP and `ssl_closed` cannot come.
 fn listening(subject: Subject(Message)) -> process.Selector(Message) {
   process.new_selector()
   |> process.select(subject)

@@ -69,8 +69,9 @@ fn call_first(line: List(Idle)) -> List(Idle) {
 }
 
 /// Waits until this worker is the first in the line. It stays the first until it
-/// leaves or ends. If the line itself ends, so does the worker, and both start
-/// again.
+/// leaves or ends. If the line itself ends, so does every worker that waits
+/// here, and all of them start again. The one that was asking goes on, so until
+/// it gets a turn two ask.
 pub fn enter(name: Name(Message)) -> Nil {
   process.call_forever(process.named_subject(name), Enter(process.self(), _))
 }

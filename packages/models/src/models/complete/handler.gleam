@@ -12,6 +12,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import models/complete/retry
 import models/complete/series
+import models/complete/settlement
 import models/domain
 import models/input
 import models/ports
@@ -296,23 +297,20 @@ fn finish(
   save_failure: Option(ports.AnswerError),
   retries: List(String),
 ) -> Completion {
-  let Job(meter:, route:, maximum_micro:, ..) = job
+  let Job(route:, maximum_micro:, ..) = job
   let billing = case usable(answer) {
     False -> Held(maximum_micro: maximum_micro, reason: NoUsage)
     True -> {
       let cost_micro =
         domain.cost_micro(route, answer.input_tokens, answer.output_tokens)
-      case
-        meter.settle(
-          request_id,
-          ports.Usage(
-            model_actual: answer.model,
-            input_tokens: answer.input_tokens,
-            output_tokens: answer.output_tokens,
-            cost_micro: cost_micro,
-          ),
+      let usage =
+        ports.Usage(
+          model_actual: answer.model,
+          input_tokens: answer.input_tokens,
+          output_tokens: answer.output_tokens,
+          cost_micro: cost_micro,
         )
-      {
+      case settlement.settle(job.meter, job.timer, request_id, usage) {
         Ok(Nil) -> Charged(cost_micro: cost_micro)
         Error(error) ->
           Held(maximum_micro: maximum_micro, reason: settle_failure(error))

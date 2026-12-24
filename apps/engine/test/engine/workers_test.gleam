@@ -268,3 +268,32 @@ pub fn repeatedly_killed_workers_exhaust_the_supervisor_test() -> Nil {
   let assert Ok(process.Abnormal(_)) = down
   Nil
 }
+
+/// Every worker that waits in the line ends with it. So many restarts at once
+/// are not a reason to end the engine with the turns that it runs.
+pub fn the_death_of_the_line_does_not_end_the_engine_test() -> Nil {
+  let claims = process.new_subject()
+  let send = fn(call: Call) {
+    process.call_forever(claims, Attempt(process.self(), call.key, _))
+  }
+  let line = process.new_name("test_line")
+  let settings = config.Config("http://hub", "secret", False, 8)
+  let assert Ok(tree) =
+    workers.start_with_line(settings, send, fn() { False }, line)
+  process.unlink(tree.pid)
+  let monitor = process.monitor(tree.pid)
+  let first = next(claims)
+  // The other seven are in the line by now.
+  assert process.receive(claims, 300) == Error(Nil)
+  let assert Ok(pid) = process.named(line)
+  process.kill(pid)
+  // One of the restarted workers asks again. The first still has its request.
+  let again = next(claims)
+  assert again.worker != first.worker
+  let down =
+    process.new_selector()
+    |> process.select_specific_monitor(monitor, fn(_) { Nil })
+    |> process.selector_receive(500)
+  assert down == Error(Nil)
+  renewal.stop(tree.pid)
+}

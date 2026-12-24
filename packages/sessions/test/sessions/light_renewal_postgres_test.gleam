@@ -214,3 +214,22 @@ fn replaced(
     Error(refusal) -> Error(refusal)
   }
 }
+
+/// A holder that only locks leaves the row as it was, so PostgreSQL does not
+/// evaluate the condition of the waiting renewal again.
+pub fn a_renewal_whose_lease_ends_during_the_wait_is_lost_test() -> Nil {
+  use turns, messages, db <- support.with_turns
+  support.drain(turns, 1)
+  let session_id = support.fresh("session")
+  let turn_id = support.claimed_briefly(turns, messages, session_id)
+  let renewed = process.new_subject()
+  let assert Ok(Nil) =
+    storage.transaction(db, fn(_) { Nil }, fn(tx) {
+      let assert Ok(_) = locks.hold_turn(tx, turn_id)
+      process.spawn(fn() { process.send(renewed, renew(turns, turn_id, 600)) })
+      assert process.receive(renewed, within: 100) == Error(Nil)
+      support.wait_for_the_end_of_a_short_lease()
+      Ok(Nil)
+    })
+  assert process.receive(renewed, within: 5000) == Ok(Error(sessions.ClaimLost))
+}
