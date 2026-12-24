@@ -92,7 +92,8 @@ hub:
   reportKeys: [a.json, b.json]
   # A ConfigMap with authorities in PEM, any keys, that the hub trusts in addition
   # to the usual ones: for a provider, model gateway or Mattermost with a
-  # certificate of your company. Restart the hub after a change of it.
+  # certificate of your company. Restart the hub after a change of it. The log of
+  # the container `certificates` says how many of them Erlang could read.
   extraCertificates: ""
   resources:
     requests: {cpu: 100m, memory: 128Mi}

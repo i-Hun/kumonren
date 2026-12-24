@@ -35,20 +35,26 @@ spec:
               # Not the names with two dots: Kubernetes keeps its own files there.
               for file in /extra/* /extra/.[!.]*; do
                 [ -f "$file" ] || continue
-                if ! grep -q "BEGIN CERTIFICATE" "$file"; then
+                if ! grep -q "^-----BEGIN CERTIFICATE-----" "$file"; then
                   echo "hub.extraCertificates: ${file#/extra/} has no certificate in PEM" >&2
                   exit 1
                 fi
-                # One bad block could break the whole file for Erlang, and with it all
-                # HTTPS of the hub. So Erlang has to find every certificate now.
-                loaded="$(ERL_CRASH_DUMP_SECONDS=0 erl -noinput -kernel logger_level none -eval '
-                  ok = public_key:cacerts_load(hd(init:get_plain_arguments())),
-                  io:put_chars(integer_to_list(length(public_key:cacerts_get()))),
-                  halt().' -extra "$file" 2>/dev/null)" || loaded=
-                if [ "$loaded" != "$(grep -c "BEGIN CERTIFICATE" "$file")" ]; then
-                  echo "hub.extraCertificates: ${file#/extra/} has a certificate that Erlang cannot read" >&2
+                # A block without its end breaks the whole joined file for Erlang, and with it
+                # all HTTPS of the hub. A certificate that Erlang does not support, such as one
+                # with a long country name, is only skipped, so say how many it took.
+                counts="$(ERL_CRASH_DUMP_SECONDS=0 erl -noinput -kernel logger_level none -eval '
+                  [File] = init:get_plain_arguments(),
+                  {ok, Pem} = file:read_file(File),
+                  Blocks = public_key:pem_decode(Pem),
+                  ok = public_key:cacerts_load(File),
+                  io:format("~b ~b", [length(Blocks), length(public_key:cacerts_get())]),
+                  halt().' -extra "$file" 2>/dev/null)" || counts="0 0"
+                if [ "${counts% *}" -lt "$(grep -c "^-----BEGIN " "$file")" ]; then
+                  echo "hub.extraCertificates: Erlang cannot read ${file#/extra/}" >&2
                   exit 1
                 fi
+                given="$(grep -c "^-----BEGIN CERTIFICATE-----" "$file")"
+                echo "${file#/extra/}: ${counts#* } of $given certificates added"
                 # A file may lack its last newline, and cat would join two lines.
                 awk 1 "$file" >> "$all"
                 found=yes

@@ -280,7 +280,7 @@ def an_unknown_authority_is_refused(cluster):
 def a_broken_authority_stops_only_the_new_hub(cluster):
     cluster.run(cluster.helm_command(
         "upgrade", "kumoren", CHART, "--reuse-values", "--set=hub.extraCertificates=broken"))
-    reason = "hub.extraCertificates: ca.crt has a certificate that Erlang cannot read"
+    reason = "hub.extraCertificates: Erlang cannot read ca.crt"
 
     def refused():
         for pod in cluster.hubs():
