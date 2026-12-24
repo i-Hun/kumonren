@@ -19,6 +19,7 @@ import hub/reports
 import hub/web_ui
 import identity
 import mattermost
+import mcp_calls
 import mcp_hub
 import models
 import people
@@ -33,6 +34,9 @@ import usage
 pub const account = "local"
 
 pub const period = "all"
+
+/// The longest that a model waits for a tool of an MCP server.
+const mcp_timeout_ms = 120_000
 
 /// The use case behind the message route: session id, request key, text and the
 /// name of the sandbox of the person.
@@ -50,6 +54,11 @@ pub type Sandbox {
 /// The bot of the company's Mattermost and what the hub keeps about it.
 pub type Mattermost {
   Mattermost(store: mattermost.Store, api: mattermost.Api)
+}
+
+/// The tools behind the gateway to MCP servers.
+pub type McpTools {
+  McpTools(catalog: mcp_hub.Catalog, gateway: mcp_calls.Gateway)
 }
 
 /// Whose conversation is whose: the functions of `rights` for sessions.
@@ -124,6 +133,8 @@ pub type Context {
     turn_cost: fn(String) -> Result(usage.TurnCost, storage.Failure),
     /// The receiver of `send`; without it the tool is not offered.
     send: Option(Gateway),
+    /// Without MCP servers their tools are not offered.
+    mcp: Option(McpTools),
     /// How long a question to a person stays open.
     approval_seconds: Int,
     /// The second surface of the personal agent, if it is configured.
@@ -185,6 +196,15 @@ pub fn build(
     }),
     turn_cost: fn(turn_id) { usage.turn_cost(db, turn_id:) },
     send: option.map(config.send_url, gateway.http),
+    mcp: option.map(config.mcp, fn(settings) {
+      McpTools(
+        catalog: mcp_hub.catalog(db),
+        gateway: mcp_calls.gateway(
+          url: settings.gateway_url <> "/mcp",
+          timeout_ms: mcp_timeout_ms,
+        ),
+      )
+    }),
     approval_seconds: config.approval_seconds,
     mattermost: option.map(config.mattermost, fn(settings) {
       let mattermost_settings.Settings(url:, token:) = settings

@@ -45,7 +45,9 @@ pub fn one_pass_closes_every_silent_turn_test() {
   let assert Ok(_) = stop_closer.pass(context.turns)
   let asked = silent(context, 3)
   assert all_are(context, asked, sessions.Stopping)
-  assert stop_closer.pass(context.turns) == Ok(3)
+  // The lease of a turn that another test left may have run out meanwhile.
+  let assert Ok(closed) = stop_closer.pass(context.turns)
+  assert closed >= 3
   assert all_are(context, asked, sessions.Stopped)
   assert stop_closer.pass(context.turns) == Ok(0)
 }

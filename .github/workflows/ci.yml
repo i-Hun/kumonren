@@ -194,6 +194,17 @@ jobs:
         env:
           HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
 
+  mcp-hub:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/hub
+      - run: python3 test/scenarios/mcp_hub/run.py
+        env:
+          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
+
   queue-nodes:
     runs-on: ubuntu-24.04
     services:

@@ -34,7 +34,7 @@ Versions are in `manifest.toml` of each package. Any maintained Hex package may 
 - `squirrel`: generates typed functions from `.sql` files. Used only during development.
 - `wisp` and `mist`: HTTP.
 - `grpcbox`: gRPC client, for OpenShell.
-- `cowboy`: gRPC server, for agentgateway ([ADR-0006](adr/0006-mcp-hub.md#before-the-first-code)).
+- `cowboy`: gRPC server, for agentgateway ([ADR-0006](adr/0006-mcp-hub.md#what-the-gateway-needs-from-the-hub)).
 
 ## Tried and not taken
 

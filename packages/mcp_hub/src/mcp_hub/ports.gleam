@@ -52,6 +52,11 @@ pub type Calls {
     scopes: fn(String) -> Result(List(String), CallError),
     catalog: Catalog,
     keys: Keys,
+    /// Whether nobody has to allow the call with these `params` of a tool, by its
+    /// reference, or a person did; their yes is used up with that. The last
+    /// value says that the tool asks now. A person who was asked decides also
+    /// when it asks no more.
+    approve: fn(String, String, String, Bool) -> Result(Bool, CallError),
   )
 }
 
