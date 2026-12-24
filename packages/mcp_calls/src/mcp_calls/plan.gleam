@@ -288,11 +288,15 @@ pub fn found(answer: String, wanted: List(String)) -> List(#(String, Value)) {
 
 /// Why the line has to look again after this answer, if it has to. Without an
 /// answer nobody knows more than before.
-pub fn still(line: Line, answer: Result(String, Nil)) -> Option(String) {
-  use wait <- option.then(line.wait)
-  let found = result.try(answer, value.at(_, wait.place))
+pub fn still(
+  wait: Option(Wait),
+  answer: Result(String, String),
+) -> Option(String) {
+  use wait <- option.then(wait)
+  let found =
+    result.replace_error(answer, Nil) |> result.try(value.at(_, wait.place))
   case answer, found {
-    Error(Nil), _ -> Some("there was no answer")
+    Error(_), _ -> Some("there was no answer")
     Ok(_), Ok(value) ->
       case list.contains(wait.values, value) {
         True ->

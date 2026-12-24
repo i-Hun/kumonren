@@ -76,7 +76,14 @@ pub type NewStep {
     digest: String,
     /// The places in its answer from which later lines take values.
     wanted: List(String),
+    tool: String,
   )
+}
+
+/// How far a plan came. `tool` is that of the first line that is not done, and
+/// `stopped` says why it was not. Both may be empty.
+pub type PlanEnd {
+  PlanEnd(list_id: String, calls: Int, done: Int, tool: String, stopped: String)
 }
 
 pub type Step {
@@ -106,5 +113,9 @@ pub type Steps {
     /// Ends a look, the second number, and lets the line wait for the next. When
     /// its time in minutes, the last number, is over, nothing changes.
     look_again: fn(String, String, Int, Int, Int) -> Result(Nil, StoreError),
+    /// Keeps why a line did not get done, the last text.
+    stop: fn(String, String, Int, String) -> Result(Nil, StoreError),
+    /// All plans of a turn.
+    ends: fn(String) -> Result(List(PlanEnd), StoreError),
   )
 }

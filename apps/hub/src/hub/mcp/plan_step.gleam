@@ -8,7 +8,7 @@ import gleam/dynamic/decode
 import gleam/int
 import gleam/json
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/context.{type Context}
@@ -60,7 +60,8 @@ pub fn run(
           let made = Call(..call, id:, tool:, arguments:)
           use <- allowed(context, made, list_id, known)
           let response = call_once(made)
-          use answer <- answered(context, made, response, look != None)
+          use look, answer <- answered(context, made, response, look)
+          let answer_is_missing = result.is_error(answer) && look == None
           let finished =
             mcp_calls.finish_line(
               context.db,
@@ -74,6 +75,8 @@ pub fn run(
           case finished {
             Ok(mcp_calls.Done) -> response
             Ok(mcp_calls.Again) -> send_reply.waiting()
+            // It says itself what went wrong.
+            Ok(mcp_calls.NotAsExpected(_)) if answer_is_missing -> response
             Ok(mcp_calls.NotAsExpected(why:)) ->
               json.object([
                 #("error", json.string("the check of the plan failed: " <> why)),
@@ -142,28 +145,29 @@ fn question(
   }
 }
 
-/// `next` gets what the tool answered. Anything else ends the plan with the
-/// response that is there: an error, a refusal, an unknown outcome or a wait. When
-/// the line looks again and again, one look that no answer came to ends nothing.
+/// `next` gets what the tool answered, or why there is no answer. A line that waits
+/// keeps its `look` when another one may help. A call without a record is not over:
+/// it was refused, or it waits for a person.
 fn answered(
   context: Context,
   call: Call,
   response: Response,
-  looks: Bool,
-  next: fn(Result(String, Nil)) -> Response,
+  look: Option(Int),
+  next: fn(Option(Int), Result(String, String)) -> Response,
 ) -> Response {
   let part = fn(text, name) {
     json.parse(text, decode.at([name], decode.string))
   }
   case result_of(context, call) {
     Error(problem) -> problem
-    Ok(NoResult) if looks -> next(Error(Nil))
-    Ok(NoRecord) | Ok(NoResult) -> response
+    Ok(NoRecord) -> response
+    Ok(NoResult) -> next(look, Error("nobody knows whether it was made"))
     Ok(Known(text)) ->
       case part(text, "answer"), part(text, "error") {
-        Ok(answer), _ -> next(Ok(answer))
-        _, Error(_) if looks -> next(Error(Nil))
-        _, _ -> response
+        Ok(answer), _ -> next(look, Ok(answer))
+        // The tool says no, and it will say so again.
+        _, Ok(why) -> next(None, Error(why))
+        _, _ -> next(look, Error(text))
       }
   }
 }

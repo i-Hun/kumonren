@@ -147,16 +147,18 @@ pub fn insert_steps(
   arg_3: List(Int),
   arg_4: List(String),
   arg_5: List(String),
+  arg_6: List(String),
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- `wanted` holds a JSON list of places for each line.
-insert into mcp_calls.step (turn_id, list_id, number, digest, wanted)
+insert into mcp_calls.step (turn_id, list_id, number, digest, wanted, tool)
 select
   $1, $2, line.number, line.digest,
-  array(select jsonb_array_elements_text(line.wanted::jsonb))
-from unnest($3::integer[], $4::text[], $5::text[])
-  as line (number, digest, wanted);
+  array(select jsonb_array_elements_text(line.wanted::jsonb)),
+  line.tool
+from unnest($3::integer[], $4::text[], $5::text[], $6::text[])
+  as line (number, digest, wanted, tool);
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
@@ -164,6 +166,7 @@ from unnest($3::integer[], $4::text[], $5::text[])
   |> pog.parameter(pog.array(fn(value) { pog.int(value) }, arg_3))
   |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_4))
   |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_5))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_6))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -238,6 +241,93 @@ limit 1;
 "
   |> pog.query
   |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `plan_ends` query
+/// defined in `./src/mcp_calls/keep_plan/sql/plan_ends.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type PlanEndsRow {
+  PlanEndsRow(
+    list_id: String,
+    calls: Int,
+    done: Int,
+    tool: String,
+    stopped: String,
+  )
+}
+
+/// How far each plan of a turn came, the oldest first. Lines go in order, so the
+/// first one that is not done is the last that was tried.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn plan_ends(
+  db: pog.Connection,
+  step_turn_id: String,
+) -> Result(pog.Returned(PlanEndsRow), pog.QueryError) {
+  let decoder = {
+    use list_id <- decode.field(0, decode.string)
+    use calls <- decode.field(1, decode.int)
+    use done <- decode.field(2, decode.int)
+    use tool <- decode.field(3, decode.string)
+    use stopped <- decode.field(4, decode.string)
+    decode.success(PlanEndsRow(list_id:, calls:, done:, tool:, stopped:))
+  }
+
+  "-- How far each plan of a turn came, the oldest first. Lines go in order, so the
+-- first one that is not done is the last that was tried.
+select
+  step.list_id,
+  count(*)::integer as calls,
+  count(step.done_at)::integer as done,
+  coalesce(
+    (array_agg(step.tool order by step.number)
+      filter (where step.done_at is null))[1],
+    ''
+  ) as tool,
+  coalesce(max(step.stopped), '') as stopped
+from mcp_calls.step
+where step.turn_id = $1
+group by step.list_id
+order by min(step.done_at), step.list_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(step_turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// The first reason stays.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn stop_step(
+  db: pog.Connection,
+  turn_id: String,
+  list_id: String,
+  number: Int,
+  stopped: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The first reason stays.
+update mcp_calls.step
+set stopped = $4
+where turn_id = $1 and list_id = $2 and number = $3
+  and stopped is null and done_at is null;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.parameter(pog.text(list_id))
+  |> pog.parameter(pog.int(number))
+  |> pog.parameter(pog.text(stopped))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

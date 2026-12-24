@@ -26,6 +26,7 @@ pub fn steps(db: pog.Connection) -> Steps {
         list.map(steps, fn(step) { step.number }),
         list.map(steps, fn(step) { step.digest }),
         list.map(steps, wanted),
+        list.map(steps, fn(step) { step.tool }),
       ))
       |> result.replace(Nil)
     },
@@ -63,6 +64,16 @@ pub fn steps(db: pog.Connection) -> Steps {
     look_again: fn(turn_id, list_id, number, look, minutes) {
       query(sql.look_again(db, turn_id, list_id, number, look, minutes))
       |> result.replace(Nil)
+    },
+    stop: fn(turn_id, list_id, number, why) {
+      query(sql.stop_step(db, turn_id, list_id, number, why))
+      |> result.replace(Nil)
+    },
+    ends: fn(turn_id) {
+      use found <- result.map(query(sql.plan_ends(db, turn_id)))
+      use row <- list.map(found.rows)
+      let sql.PlanEndsRow(list_id:, calls:, done:, tool:, stopped:) = row
+      ports.PlanEnd(list_id:, calls:, done:, tool:, stopped:)
     },
   )
 }

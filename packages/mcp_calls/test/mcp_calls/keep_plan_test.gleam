@@ -3,7 +3,9 @@
 import envoy
 import gleam/erlang/process
 import gleam/int
+import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/string
 import mcp_calls.{Again, Done, Free, Go, Later, NotAsExpected, Stopped}
 import mcp_calls/keep_plan/handler
@@ -115,7 +117,7 @@ const running = Ok("{\"status\":\"running\"}")
 fn waiting(
   run: fn(
     fn() -> Result(mcp_calls.NextLine, mcp_calls.Refusal),
-    fn(Int, Result(String, Nil)) ->
+    fn(Int, Result(String, String)) ->
       Result(mcp_calls.EndOfLine, mcp_calls.Refusal),
     fn(String) -> Nil,
     fn() -> Bool,
@@ -173,7 +175,7 @@ pub fn a_line_looks_again_until_its_answer_is_another_test() -> Nil {
   assert !is_due()
   assert next() == Ok(Go("{}", Some(1)))
   // One look without an answer ends nothing.
-  assert finish(1, Error(Nil)) == Ok(Again)
+  assert finish(1, Error("lost")) == Ok(Again)
   hurry("look_at")
   assert next() == Ok(Go("{}", Some(2)))
   assert finish(2, Ok("{\"status\":\"good\"}")) == Ok(Done)
@@ -187,7 +189,7 @@ pub fn a_wait_ends_with_its_minutes_test() -> Nil {
   hurry("give_up_at")
   assert finish(1, running)
     == Ok(NotAsExpected("/status was still \"running\" after 5 minutes"))
-  assert finish(1, Error(Nil))
+  assert finish(1, Error("lost"))
     == Ok(NotAsExpected("there was no answer after 5 minutes"))
   assert !is_due()
 }
@@ -210,6 +212,53 @@ pub fn after_a_wait_the_answer_is_checked_test() -> Nil {
     == Ok(NotAsExpected("/status is \"bad\" and not \"good\""))
 }
 
+/// The records say how far a plan came, and only the first reason counts.
+pub fn a_plan_is_told_as_it_was_carried_out_test() -> Nil {
+  use db <- with_database
+  let turn_id = "turn-" <> int.to_string(int.random(1_000_000_000))
+  let keep = fn(list_id) {
+    let assert Ok(lines) =
+      mcp_calls.read_lines(string.join([save, look, send], "\n"))
+    let assert Ok(Nil) = mcp_calls.keep_plan(db, turn_id:, list_id:, lines:)
+    Nil
+  }
+  let finish = fn(list_id, number, text, answer) {
+    mcp_calls.finish_line(
+      db,
+      turn_id:,
+      list_id:,
+      number:,
+      text:,
+      look: None,
+      answer:,
+    )
+  }
+  let ends = fn() { mcp_calls.plan_ends(db, turn_id) }
+  let saved = Ok("{\"url\":\"http://x/1\"}")
+  list.each(["whole", "half", "failed"], keep)
+  let assert Ok(Done) = finish("whole", 1, save, saved)
+  let assert Ok(Done) = finish("whole", 2, look, Ok("{\"status\":\"good\"}"))
+  let assert Ok(Done) = finish("whole", 3, send, Ok("sent"))
+  let assert Ok(Done) = finish("half", 1, save, saved)
+  assert ends()
+    == Ok([
+      #("whole", "The plan was carried out: 3 of 3 calls."),
+      #("half", "The plan ended after 1 of 3 calls."),
+      #("failed", "The plan ended after 0 of 3 calls."),
+    ])
+  let assert Ok(Done) = finish("failed", 1, save, saved)
+  assert finish("failed", 2, look, Error("no\nwork"))
+    == Ok(NotAsExpected("no work"))
+  let assert Ok(NotAsExpected(_)) = finish("failed", 2, look, Error("again"))
+  assert ends() |> result.map(list.last)
+    == Ok(
+      Ok(#(
+        "failed",
+        "The plan ended at call 2 of 3, code/tests: no work. No later call was made.",
+      )),
+    )
+}
+
 pub fn a_store_that_is_away_lets_nothing_go_test() -> Nil {
   let steps =
     ports.Steps(
@@ -218,6 +267,8 @@ pub fn a_store_that_is_away_lets_nothing_go_test() -> Nil {
       values: fn(_, _, _) { Error(ports.StoreUnavailable) },
       finish: fn(_, _, _, _) { Error(ports.StoreUnavailable) },
       look_again: fn(_, _, _, _, _) { Error(ports.StoreUnavailable) },
+      stop: fn(_, _, _, _) { Error(ports.StoreUnavailable) },
+      ends: fn(_) { Error(ports.StoreUnavailable) },
     )
   let place = handler.Place("t", "c", 1)
   assert handler.next(steps, place, save) == Error(ports.StoreUnavailable)

@@ -30,7 +30,7 @@ pub fn keep(
       list.filter(takes, fn(take) { take.from == number })
       |> list.map(fn(take) { take.place })
       |> list.unique
-    ports.NewStep(number:, digest: digest(line.text), wanted:)
+    ports.NewStep(number:, digest: digest(line.text), wanted:, tool: line.tool)
   })
   |> steps.keep(turn_id, list_id, _)
 }
@@ -105,14 +105,14 @@ pub type End {
   Failed(why: String)
 }
 
-/// Ends a line with the answer of its tool, or one `look` of a line that waits.
-/// Only for such a line there may be no answer.
+/// Ends a line with the answer of its tool, or with the reason why there is none.
+/// With a `look` a line that waits may still go on waiting.
 pub fn finish(
   steps: Steps,
   place: Place,
   text: String,
   look: Option(Int),
-  answer: Result(String, Nil),
+  answer: Result(String, String),
 ) -> Result(End, StoreError) {
   let Place(turn_id:, list_id:, number:) = place
   let find = fn() {
@@ -124,10 +124,17 @@ pub fn finish(
     plan.read_line(text)
     |> result.replace_error(ports.StoreDefect("a finished line without a call")),
   )
-  case plan.still(line, answer), line.wait, answer {
-    Some(why), Some(wait), _ -> {
+  let failed = fn(why) {
+    let why = string.replace(why, "\n", " ") |> string.slice(0, longest_reason)
+    steps.stop(turn_id, list_id, number, why) |> result.replace(Failed(why))
+  }
+  let wait =
+    option.then(look, fn(look) {
+      option.map(line.wait, fn(wait) { #(wait, look) })
+    })
+  case plan.still(option.map(wait, fn(wait) { wait.0 }), answer), wait, answer {
+    Some(why), Some(#(wait, look)), _ -> {
       let minutes = wait.minutes
-      let look = option.unwrap(look, 0)
       use _ <- result.try(steps.look_again(
         turn_id,
         list_id,
@@ -135,23 +142,53 @@ pub fn finish(
         look,
         minutes,
       ))
-      use step <- result.map(find())
+      use step <- result.try(find())
       case step.waits {
-        True -> Again
+        True -> Ok(Again)
         False ->
-          Failed(why <> " after " <> int.to_string(minutes) <> " minutes")
+          failed(why <> " after " <> int.to_string(minutes) <> " minutes")
       }
     }
     _, _, Ok(answer) ->
       case plan.failed(answer, line.expects) {
-        Error(why) -> Ok(Failed(why))
+        Error(why) -> failed(why)
         Ok(Nil) ->
           plan.found(answer, step.wanted)
           |> steps.finish(turn_id, list_id, number, _)
           |> result.replace(Done)
       }
-    _, _, Error(Nil) -> Error(ports.StoreDefect("a line without an answer"))
+    _, _, Error(why) -> failed(why)
   }
+}
+
+/// Characters of a reason that a person reads.
+const longest_reason = 300
+
+/// What became of each plan of a turn, as a sentence beside the id of its list. The
+/// records say it, not the model.
+pub fn ends(
+  steps: Steps,
+  turn_id: String,
+) -> Result(List(#(String, String)), StoreError) {
+  use ends <- result.map(steps.ends(turn_id))
+  use end <- list.map(ends)
+  let ports.PlanEnd(list_id:, calls:, done:, tool:, stopped:) = end
+  let of = fn(number) {
+    int.to_string(number) <> " of " <> int.to_string(calls)
+  }
+  let sentence = case done == calls, stopped {
+    True, _ -> "The plan was carried out: " <> of(calls) <> " calls."
+    False, "" -> "The plan ended after " <> of(done) <> " calls."
+    False, _ ->
+      "The plan ended at call "
+      <> of(done + 1)
+      <> ", "
+      <> tool
+      <> ": "
+      <> stopped
+      <> ". No later call was made."
+  }
+  #(list_id, sentence)
 }
 
 fn digest(text: String) -> String {

@@ -59,19 +59,16 @@ pub fn output_schema_decoder() -> Decoder(OutputSchema) {
   output_schema.decoder()
 }
 
-/// The `tool` that a model wants to call and the `arguments`, an object, as the
-/// text that a person sees and a yes is for.
+/// The `tool` that a model wants to call and the `arguments`, which a yes is for.
 pub fn read_call(text: String) -> Result(#(String, String), Nil) {
   arguments.read_call(text)
 }
 
-/// A line of a list of calls. In a plan it may take values from the answers of
-/// earlier lines and say what its own answer must hold.
+/// A line of a list of calls. In a plan it may depend on the answers of others.
 pub type Line =
   plan.Line
 
-/// Reads a list of calls, one on each line that is not blank, each as `read_call`
-/// does. The error says which line is wrong.
+/// Reads the lines that are not blank. The error says which one is wrong.
 pub fn read_lines(text: String) -> Result(List(Line), String) {
   plan.read(text)
 }
@@ -91,8 +88,7 @@ pub fn check_plan(
   plan.check(lines, asks, minutes)
 }
 
-/// What a person reads of a line: the call, where its values come from and what
-/// it expects.
+/// What a person reads of a line.
 pub fn show_line(line: Line) -> String {
   plan.show(line)
 }
@@ -149,8 +145,8 @@ pub type EndOfLine {
   NotAsExpected(why: String)
 }
 
-/// Ends a line with the answer of its tool, or one `look` of a line that waits.
-/// For such a line it may also be an error: there was no answer.
+/// Ends a line with its answer or the reason why there is none. With a `look` a
+/// line that waits may go on waiting.
 pub fn finish_line(
   db: pog.Connection,
   turn_id turn_id: String,
@@ -158,7 +154,7 @@ pub fn finish_line(
   number number: Int,
   text text: String,
   look look: Option(Int),
-  answer answer: Result(String, Nil),
+  answer answer: Result(String, String),
 ) -> Result(EndOfLine, Refusal) {
   keep_plan.Place(turn_id:, list_id:, number:)
   |> keep_plan.finish(steps.steps(db), _, text, look, answer)
@@ -178,6 +174,14 @@ pub fn next_look(
   turn_id: String,
 ) -> Result(Option(String), Refusal) {
   steps.next_look(db, turn_id) |> result.map_error(refusal)
+}
+
+/// How the plans of a turn ended: the id of the list and a sentence for the person.
+pub fn plan_ends(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(List(#(String, String)), Refusal) {
+  keep_plan.ends(steps.steps(db), turn_id) |> result.map_error(refusal)
 }
 
 /// The id of a call that `call_tool` made and its arguments, as `read_call`
@@ -298,9 +302,8 @@ pub fn may_open(
   |> result.map_error(refusal)
 }
 
-/// Writes down a call before it is sent. Only `New` permits it. `tool` is
-/// `server/tool`, `address` the one that the call opens and `limit` how many calls
-/// of this tool the turn may make.
+/// Writes down a call before it is sent. Only `New` permits it. It opens `address`,
+/// and the turn may make `limit` calls of this tool, a `server/tool`.
 pub fn start_call(
   db: pog.Connection,
   turn_id turn_id: String,
@@ -316,8 +319,7 @@ pub fn start_call(
   |> earlier
 }
 
-/// Keeps what a server answered to a call that a person allowed: `may_open` counts
-/// it as shown. The record of the call itself is not here.
+/// Keeps the answer to a call that a person allowed, for `may_open`.
 pub fn keep_answer(
   db: pog.Connection,
   turn_id turn_id: String,
@@ -355,8 +357,7 @@ fn earlier(
   |> result.map_error(refusal)
 }
 
-/// Whether the gateway may send this call: once, when `start_call` wrote it down
-/// and nobody closed it.
+/// Whether the gateway may send this call: once, after `start_call`.
 pub fn allow_call(
   db: pog.Connection,
   turn_id turn_id: String,
@@ -369,8 +370,7 @@ pub fn allow_call(
   |> result.map_error(refusal)
 }
 
-/// Ends a call that was not sent, so that nothing can send it later. `False` when
-/// the hub had let it through.
+/// Ends a call that nothing may send later. `False` when it was let through.
 pub fn close_call(
   db: pog.Connection,
   turn_id turn_id: String,

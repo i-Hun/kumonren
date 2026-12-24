@@ -8,6 +8,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import hub/answer
 import hub/context.{type Context, Context}
 import hub/mcp/tools_support.{type Hub, Breaks, Fails, Hub, Says}
 import hub/send_record
@@ -137,6 +138,30 @@ pub fn one_yes_carries_a_plan_to_its_end_test() -> Nil {
   assert step(hub, turn, lines, 3) == last
   assert tools_support.sends(hub) == 0
   assert send_support.cards(hub.context, session) == []
+  assert finish(hub, turn) == "The plan was carried out: 3 of 3 calls."
+}
+
+/// The agent says that all is done. The person reads that too, after this line of
+/// the hub.
+fn finish(hub: Hub, turn: Turn) -> String {
+  let assert Ok(#(line, "All is done.")) =
+    string.split_once(finish_as_said(hub, turn), "\n\n")
+  string.replace(line, hub.server, "crm")
+}
+
+fn finish_as_said(hub: Hub, turn: Turn) -> String {
+  let end = fn() {
+    support.call(hub.context, turn, turn.token, "finish", "f", [
+      #("answer", json.string("{\"text\":\"All is done.\"}")),
+      #("private_draft", json.string("")),
+    ])
+  }
+  assert end() == #(200, "{\"state\":\"done\",\"replayed\":false}")
+  assert end() == #(200, "{\"state\":\"done\",\"replayed\":true}")
+  let assert Ok(sessions.Done(answer:, ..)) =
+    sessions.read_turn(hub.db, turn_id: turn.id)
+  let assert Ok(text) = answer.personal(answer)
+  text
 }
 
 pub fn a_failed_check_stops_the_plan_test() -> Nil {
@@ -150,6 +175,8 @@ pub fn a_failed_check_stops_the_plan_test() -> Nil {
   assert step(hub, turn, lines, 3) == too_early
   assert allowed(hub, turn, 3) == None
   assert tools_support.sends(hub) == 2
+  assert finish(hub, turn)
+    == "The plan ended at call 2 of 3, crm/find: /status is \"bad\" and not \"good\". No later call was made."
 }
 
 pub fn an_error_of_a_tool_stops_the_plan_test() -> Nil {
@@ -161,6 +188,8 @@ pub fn an_error_of_a_tool_stops_the_plan_test() -> Nil {
   assert allow(hub, turn, lines) == ready
   assert step(hub, turn, lines, 1) == "{\"error\":\"the tool failed: no\"}"
   assert step(hub, turn, lines, 2) == too_early
+  assert finish(hub, turn)
+    == "The plan ended at call 1 of 3, crm/drop: the tool failed: no. No later call was made."
 }
 
 /// Nobody knows whether the first call was made, so the second one waits for a
@@ -174,6 +203,8 @@ pub fn an_unknown_outcome_stops_the_plan_test() -> Nil {
   assert step(hub, turn, lines, 2) == too_early
   assert string.starts_with(step(hub, turn, lines, 1), "outcome unknown")
   assert tools_support.sends(hub) == 1
+  assert finish(hub, turn)
+    == "The plan ended at call 1 of 3, crm/drop: nobody knows whether it was made. No later call was made."
 }
 
 pub fn a_call_that_was_not_sent_stops_the_plan_test() -> Nil {
@@ -195,6 +226,7 @@ pub fn a_no_lets_nothing_of_the_plan_go_test() -> Nil {
   )
   // Nor for an engine that goes on.
   assert string.contains(step(hub, turn, lines, 1), "no yes that still counts")
+  assert finish_as_said(hub, turn) == "All is done."
   assert tools_support.sends(hub) == 0
 }
 
@@ -239,6 +271,7 @@ pub fn an_old_yes_stops_the_plan_test() -> Nil {
   process.sleep(1100)
   assert string.contains(step(hub, turn, lines, 1), "no yes that still counts")
   assert tools_support.sends(hub) == 0
+  assert finish(hub, turn) == "The plan ended after 0 of 3 calls."
 }
 
 pub fn a_plan_that_cannot_be_made_asks_nobody_test() -> Nil {
