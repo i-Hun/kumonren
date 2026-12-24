@@ -212,3 +212,17 @@ pub fn the_page_has_a_button_for_each_option_test() -> Nil {
   assert support.states(context, session) == [sessions.Running]
   assert !string.contains(send_support.page(context, session), "Which month?")
 }
+
+pub fn the_page_takes_own_words_test() -> Nil {
+  use hub <- send_support.hub(Ok("delivered"))
+  let context = hub.context
+  let #(session, turn, id) = question_support.asked(context)
+  assert string.contains(send_support.page(context, session), "Your own answer")
+  let words = "January, week one"
+  assert question_support.submit(context, session, turn.id, id, words) == 303
+  assert support.states(context, session) == [sessions.Running]
+  let turn = send_support.resume(context, session)
+  let reply =
+    question_support.ask(context, turn, "c1", question_support.arguments)
+  assert string.contains(send_support.content(reply), words)
+}
