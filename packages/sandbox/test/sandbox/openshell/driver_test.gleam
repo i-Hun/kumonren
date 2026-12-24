@@ -1,5 +1,6 @@
 import ffi
 import gleam/list
+import gleam/string
 import protobuf as wire
 import sandbox/domain
 import sandbox/openshell/driver
@@ -36,6 +37,53 @@ pub fn only_stopped_sandboxes_are_not_awake_test() {
   assert awake(listed([])) == Ok([])
   assert driver.read_names(listed(sandboxes), fn(_) { True })
     == Ok([ready, stopped, failed])
+}
+
+const long = "0123456789abcdef0123456789abcdef"
+
+/// A `ListSandboxesResponse` of one ready sandbox with a label of its name.
+fn labelled(short: String, whole: String) -> wire.Fields {
+  let label =
+    wire.message([wire.text(1, "kumoren.dev/name"), wire.text(2, whole)])
+  let metadata = wire.message([wire.text(2, short), wire.bytes(4, label)])
+  let status = wire.message([wire.number(6, 2)])
+  let sandbox = wire.message([wire.bytes(1, metadata), wire.bytes(3, status)])
+  let assert Ok(fields) = wire.read(wire.bytes(1, sandbox))
+  fields
+}
+
+fn called(value: String) -> String {
+  let assert Ok(name) = domain.name(value)
+  driver.called(name)
+}
+
+pub fn a_name_that_openshell_takes_is_unchanged_test() {
+  assert called("local") == "local"
+  assert called("t-0123456789abcdefg") == "t-0123456789abcdefg"
+}
+
+pub fn a_longer_name_is_shortened_with_its_hash_test() {
+  // `printf %s NAME | sha256sum`, as the smoke of Compose does it.
+  assert called(long) == "h-3eb1bd439947eb762"
+  assert called("t-0123456789abcdefgh") != "t-0123456789abcdefgh"
+  assert string.length(called(long)) == 19
+  assert called(long) != called("0123456789abcdef0123456789abcdee")
+}
+
+/// The personal sandbox of somebody who signed in with a company is named after
+/// the person, with more characters than OpenShell takes. The gateway keeps the
+/// name in a label, and idle stops and denials must hear it back.
+pub fn a_long_name_comes_back_from_its_label_test() {
+  let assert Ok(name) = domain.name(long)
+  assert driver.read_names(labelled(called(long), long), driver.is_awake)
+    == Ok([name])
+}
+
+/// Or a foreign label would make us act on another sandbox.
+pub fn a_label_that_does_not_fit_the_name_is_ignored_test() {
+  let assert Ok(name) = domain.name("other")
+  assert driver.read_names(labelled("other", long), driver.is_awake)
+    == Ok([name])
 }
 
 pub fn unreadable_sandbox_is_not_skipped_test() {

@@ -13,9 +13,14 @@ INSIDE=10-1-2-3.sslip.io
 INSIDE_DENIED='10-1-2-3\.sslip\.io.*\(no_valid_address\|internal address\)'
 allow() { SANDBOX_HOSTS="$1" docker compose up --detach --wait --no-deps launcher >/dev/null 2>&1; }
 denials() { docker compose logs --no-log-prefix launcher; }
+# What OpenShell calls the sandbox of a name: it takes 19 characters at most.
+called() {
+  [ "${#1}" -le 19 ] && { echo "$1"; return; }
+  echo "h-$(printf %s "$1" | sha256sum | cut -c1-17)"
+}
 # The exact name: the name of one sandbox may begin with that of another.
 container() {
-  docker ps --all --quiet --filter "label=openshell.ai/sandbox-name=$1" \
+  docker ps --all --quiet --filter "label=openshell.ai/sandbox-name=$(called "$1")" \
     --filter label=openshell.ai/isolation-role=sandbox
 }
 disk() {
@@ -23,7 +28,8 @@ disk() {
     --format '{{range .Mounts}}{{if eq .Destination "/sandbox"}}{{.Name}}{{end}}{{end}}'
 }
 holders() {
-  docker ps --all --filter "volume=$(disk "$1")" --format '{{.Label "openshell.ai/sandbox-name"}}' | sort -u
+  docker ps --all --filter "volume=$(disk "$1")" --format '{{.Label "openshell.ai/sandbox-name"}}' | sort -u |
+    sed "s/^$(called "$1")\$/$1/"
 }
 crash() {
   docker kill "$(container "$1")" >/dev/null
@@ -37,6 +43,8 @@ extra() {
     -H 'content-type: application/grpc' -H 'te: trailers' \
     https://127.0.0.1:17670/openshell.v1.OpenShell/ListSandboxes | tr -d '\r' | sed -n 's/^grpc-status: //p')"
   expect "OpenShell without a certificate" 16 "$direct"
+  # The launcher hears the names back from OpenShell, to copy the refusals.
+  told "a refusal is logged under the whole name" "sandbox $one denied at "
   docker compose restart openshell >/dev/null 2>&1
   for _ in 1 2 3 4 5 6; do [ "$(api PUT "$one")" = ' 204' ] && break; sleep 2; done
   expect "files survive a restart of the gateway" kept "$(out 'cat ~/file')"
