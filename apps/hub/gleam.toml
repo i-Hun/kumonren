@@ -29,6 +29,7 @@ mist = ">= 6.0.3 and < 7.0.0"
 people = { path = "../../packages/people" }
 rights = { path = "../../packages/rights" }
 pog = ">= 4.1.0 and < 5.0.0"
+questions = { path = "../../packages/questions" }
 registry = { path = "../../packages/registry" }
 sessions = { path = "../../packages/sessions" }
 simplifile = ">= 2.7.0 and < 3.0.0"

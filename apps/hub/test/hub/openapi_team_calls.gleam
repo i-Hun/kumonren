@@ -12,6 +12,7 @@ import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
 import hub/openapi_calls
 import hub/openapi_card_calls.{Agent}
+import hub/openapi_question_calls
 import hub/support
 import people
 import rights
@@ -35,6 +36,13 @@ pub fn team_operation(of: Operation) -> Nil {
     company_people.team_of(db, admin, company_people.someone(db, "Stranger").id)
   let root = fn(team) { "/api/v1/teams/" <> team <> "/sessions/" }
   let team = Team(context, root(name), name, root(other))
+  let agent =
+    Agent(
+      context,
+      team.root,
+      fn() { claimed(team) },
+      broken.member_check_fails(context, _),
+    )
   case of.method, of.path {
     Post, "/api/v1/teams/{team}/sessions/{name}/messages" ->
       send_message(of, team)
@@ -42,16 +50,9 @@ pub fn team_operation(of: Operation) -> Nil {
     Post, "/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/stop" ->
       stop_turn(of, team)
     Post, "/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/approvals/{id}"
-    ->
-      openapi_card_calls.card_calls(
-        of,
-        Agent(
-          context,
-          team.root,
-          fn() { claimed(team) },
-          broken.member_check_fails(context, _),
-        ),
-      )
+    -> openapi_card_calls.card_calls(of, agent)
+    Post, "/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/questions/{id}"
+    -> openapi_question_calls.question_calls(of, agent)
     _, path -> panic as { "no calls test for " <> path }
   }
 }

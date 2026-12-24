@@ -343,6 +343,7 @@ pub fn the_page_shows_a_stop_test() -> Nil {
         sessions.Entry(1, "Compare", Some(sessions.Turn("t-1", state)), None),
         usage.TurnCost(0, 0),
         None,
+        None,
       ),
     ])
     |> simulate.read_body

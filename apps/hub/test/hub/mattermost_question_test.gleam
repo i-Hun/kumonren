@@ -1,0 +1,103 @@
+//// A question of the agent in Mattermost: a number, the text of an option or
+//// own words answer it, and any other post stays a message.
+
+import gleam/list
+import gleam/option.{Some}
+import gleam/string
+import hub/mattermost_support.{type Hub, type Person}
+import hub/question_support
+import hub/support
+import questions
+import sessions
+
+/// A turn that waits, and the question that the bot showed.
+fn asked(hub: Hub) -> #(Person, String, questions.Question) {
+  let person = mattermost_support.linked(hub)
+  let text = support.fresh("question")
+  mattermost_support.pass(hub, person, [mattermost_support.post(person, text)])
+  let #(key, body) = support.claim_until(hub.context, text, 1000)
+  let turn =
+    support.Turn(
+      id: support.text_of(body, "turn_id"),
+      token: support.text_of(body, "token"),
+      claim_key: key,
+    )
+  question_support.waits(hub.context, turn, question_support.arguments)
+  mattermost_support.pass(hub, person, [])
+  let assert [card] = mattermost_support.said(hub, person)
+  assert string.contains(card, "```\nWhich month?")
+  assert string.contains(card, "1. November  (taken without an answer)\n")
+  assert string.contains(card, "2. December\n")
+  // Once for each question.
+  mattermost_support.pass(hub, person, [])
+  assert mattermost_support.said(hub, person) == []
+  let assert Ok(Some(question)) = questions.open(hub.db, turn.id)
+  assert string.contains(card, question.expires_at)
+  #(person, text, question)
+}
+
+fn say(hub: Hub, person: Person, text: String) -> List(String) {
+  mattermost_support.pass(hub, person, [mattermost_support.post(person, text)])
+  mattermost_support.said(hub, person)
+}
+
+fn state(hub: Hub, question: questions.Question) -> questions.State {
+  let assert Ok(Some(found)) = questions.find(hub.db, question.id)
+  found.state
+}
+
+/// The messages of the conversation that the bot opened.
+fn messages(hub: Hub, person: Person) -> List(String) {
+  let assert Ok(id) = hub.context.conversations.find(person.id, "mattermost")
+  let assert Ok(entries) = sessions.read_session(hub.context.turns, id)
+  list.map(entries, fn(entry) { entry.text })
+}
+
+pub fn a_number_answers_the_question_test() -> Nil {
+  use hub <- mattermost_support.hub
+  let #(person, text, question) = asked(hub)
+  assert say(hub, person, " 2 ") == ["Answered:\n```\nDecember\n```"]
+  assert state(hub, question) == questions.Answered("December")
+  // The same again, before the turn goes on, is no new message.
+  assert say(hub, person, "december") == ["Answered:\n```\nDecember\n```"]
+  assert messages(hub, person) == [text]
+}
+
+pub fn own_words_answer_the_question_test() -> Nil {
+  use hub <- mattermost_support.hub
+  let #(person, text, question) = asked(hub)
+  assert say(hub, person, "Answer January, week one")
+    == ["Answered:\n```\nJanuary, week one\n```"]
+  assert state(hub, question) == questions.Answered("January, week one")
+  assert messages(hub, person) == [text]
+}
+
+pub fn another_post_is_a_message_and_answers_nothing_test() -> Nil {
+  use hub <- mattermost_support.hub
+  let #(person, text, question) = asked(hub)
+  assert say(hub, person, "3") == []
+  assert say(hub, person, "Look at December too") == []
+  assert state(hub, question) == questions.Open
+  assert messages(hub, person) == [text, "3", "Look at December too"]
+}
+
+pub fn a_number_of_somebody_else_answers_nothing_test() -> Nil {
+  use hub <- mattermost_support.hub
+  let #(_, _, question) = asked(hub)
+  let other = mattermost_support.linked(hub)
+  assert say(hub, other, "2") == []
+  assert state(hub, question) == questions.Open
+  assert messages(hub, other) == ["2"]
+}
+
+pub fn a_number_after_the_end_of_the_turn_is_a_message_test() -> Nil {
+  use hub <- mattermost_support.hub
+  let #(person, text, question) = asked(hub)
+  let assert Ok(id) = hub.context.conversations.find(person.id, "mattermost")
+  let turn_id = question.turn_id
+  let assert Ok(sessions.StoppedNow) =
+    sessions.stop_turn(hub.context.turns, session_id: id, turn_id:)
+  assert say(hub, person, "2") == ["stopped"]
+  assert state(hub, question) == questions.Open
+  assert messages(hub, person) == [text, "2"]
+}

@@ -25,6 +25,7 @@ packages/usage/      budgets, reservations and the charge journal
 packages/models/     one paid model request: reserve, send, save its answer, settle
 packages/approvals/  one yes of a person permits one action
 packages/tasks/      task boards
+packages/questions/  questions of a turn
 packages/memory/     memory records of people and teams
 packages/registry/   versions and labels of skills, MCP servers and agent profiles
 packages/skill_hub/  the check of skills, their sharing and proposed changes
@@ -65,7 +66,7 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 
 ## Rules
 
-`scripts/check_code.py` checks the table below. Its limits are in `scripts/code_rules.toml`, and `scripts/test_check_code.py` proves that each rule can fail. The checker reads text, not meaning, so a review still looks at borders between modules.
+`scripts/check_code.py` checks the table below. Its limits are in `scripts/code_rules.toml`, and `scripts/test_check_code.py` proves that each rule can fail. The checker reads text, not meaning, so a review still looks at module borders.
 
 | Rule | Why |
 |---|---|
@@ -83,7 +84,7 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 | A slice has a test | A sample without a test is not a sample |
 | Files up to 400 lines, listed ones 600, documents up to a word limit, new ones too | Both people and agents can read them |
 
-CI runs `gleam format --check`, a build with warnings as errors, all tests on a real PostgreSQL and `squirrel check`. It then starts Compose, sends a message and runs the scenarios.
+CI runs `gleam format --check`, a build with warnings as errors, all tests on a real PostgreSQL and `squirrel check`. It then starts Compose and runs the scenarios.
 
 The one allowed `panic` is in the `main` of an application, when it cannot start.
 
@@ -110,7 +111,7 @@ The one allowed `panic` is in the `main` of an application, when it cannot start
 
 ## Offline turn replay
 
-From `apps/hub`, with dependencies already installed, set `DATABASE_URL` to a
+From `apps/hub`, with dependencies installed, set `DATABASE_URL` to a
 PostgreSQL copy you may read (prefer a read-only role). Use the turn id, not
 the session id:
 

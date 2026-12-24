@@ -13,6 +13,7 @@ import hub/access_record
 import hub/context.{type Context, type Mattermost}
 import hub/mattermost/confirm
 import hub/mattermost/log
+import hub/mattermost/question
 import hub/record
 import mattermost.{type Channel, type Post}
 import sessions
@@ -199,8 +200,20 @@ fn from_person(
       confirmation(context, bot, channel, post, person, confirm.Approve, code)
     mattermost.Deny(code) ->
       confirmation(context, bot, channel, post, person, confirm.Deny, code)
-    mattermost.Link(_) | mattermost.Message ->
-      message(context, bot, channel, post, person)
+    mattermost.Link(_) | mattermost.Message -> {
+      use said <- result.try(question.answer(
+        context,
+        bot,
+        channel,
+        post.user_id,
+        person,
+        post.message,
+      ))
+      case said {
+        Some(said) -> settle(bot, channel, post, said)
+        None -> message(context, bot, channel, post, person)
+      }
+    }
   }
 }
 

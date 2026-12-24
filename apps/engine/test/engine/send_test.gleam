@@ -205,7 +205,7 @@ fn call_reply(name: String, arguments: String) -> fake_hub.Reply {
 
 pub fn tools_of_servers_go_to_the_hub_as_the_model_wrote_them_test() -> Nil {
   let arguments = "{\"tool\":\"crm/drop\",\"arguments\":{\"id\":7}}"
-  use name <- list.each(["find_tools", "describe_tool", "call_tool"])
+  use name <- list.each(["ask", "find_tools", "describe_tool", "call_tool"])
   let hub =
     fake_hub.start(fn(action, call: Call) {
       case action, call.key {
