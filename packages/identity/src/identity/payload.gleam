@@ -3,6 +3,7 @@
 import gleam/bool
 import gleam/dynamic/decode
 import gleam/json
+import gleam/option.{None}
 import gleam/result
 import identity/domain
 
@@ -26,6 +27,7 @@ pub fn encode(payload: Payload) -> String {
     #("agent", json.string(payload.grant.agent)),
     #("model", json.string(payload.grant.model)),
     #("tools", json.array(payload.grant.tools, json.string)),
+    #("written_agent", json.nullable(payload.grant.written_agent, json.string)),
     #("exp", json.int(payload.expires_at)),
   ])
   |> json.to_string
@@ -41,6 +43,12 @@ pub fn decode(text: String) -> Result(Payload, Nil) {
     use agent <- decode.field("agent", decode.string)
     use model <- decode.field("model", decode.string)
     use tools <- decode.field("tools", decode.list(decode.string))
+    // A token from before the agents that people write does not say.
+    use written_agent <- decode.optional_field(
+      "written_agent",
+      None,
+      decode.optional(decode.string),
+    )
     use expires_at <- decode.field("exp", decode.int)
     decode.success(#(
       #(issued_by, meant_for),
@@ -49,11 +57,11 @@ pub fn decode(text: String) -> Result(Payload, Nil) {
       claim,
       agent,
       model,
-      tools,
+      #(tools, written_agent),
       expires_at,
     ))
   }
-  use #(origin, turn, session, claim, agent, model, tools, expires_at) <- result.try(
+  use #(origin, turn, session, claim, agent, model, use_of, expires_at) <- result.try(
     json.parse(from: text, using: decoder) |> result.replace_error(Nil),
   )
   use <- bool.guard(origin != #(issuer, audience), Error(Nil))
@@ -64,7 +72,8 @@ pub fn decode(text: String) -> Result(Payload, Nil) {
       claim_number: claim,
       agent: agent,
       model: model,
-      tools: tools,
+      tools: use_of.0,
+      written_agent: use_of.1,
     )
   Ok(Payload(grant:, expires_at:))
 }

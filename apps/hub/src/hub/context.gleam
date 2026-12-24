@@ -44,6 +44,17 @@ pub type AcceptMessage =
   fn(String, String, String, String) ->
     Result(sessions.Receipt, sessions.Refusal)
 
+/// The same for a message that names its agent. The last function writes that
+/// down in the transaction of the message, before its turn opens.
+pub type AcceptForAgent =
+  fn(
+    String,
+    String,
+    String,
+    String,
+    fn(pog.Connection) -> Result(Nil, sessions.Refusal),
+  ) -> Result(sessions.Receipt, sessions.Refusal)
+
 /// The launcher of the sandboxes, one for each person.
 pub type Sandbox {
   /// `name_of` gives the name of the sandbox of a person, `key` the key that
@@ -100,6 +111,7 @@ pub type Context {
     /// Authority for launcher callbacks only, never included in engine grants.
     launcher_token: Option(String),
     accept_message: AcceptMessage,
+    accept_for_agent: AcceptForAgent,
     turns: sessions.TurnStore,
     /// For a write of two modules in one transaction.
     db: pog.Connection,
@@ -166,7 +178,11 @@ pub fn build(
     engine_token: config.engine_token,
     launcher_token: option.map(config.launcher, fn(launcher) { launcher.token }),
     accept_message: fn(session_id, request_key, text, sandbox_name) {
-      accept_and_open(db, session_id, request_key, text, sandbox_name)
+      use _ <- accept_and_open(db, session_id, request_key, text, sandbox_name)
+      Ok(Nil)
+    },
+    accept_for_agent: fn(session_id, request_key, text, sandbox_name, choose) {
+      accept_and_open(db, session_id, request_key, text, sandbox_name, choose)
     },
     turns:,
     db:,
@@ -322,12 +338,14 @@ pub fn set_budget(
 }
 
 /// Commit receipt and scheduling together. A correction already has a target.
+/// `choose` runs only for a new message.
 fn accept_and_open(
   db: pog.Connection,
   session_id: String,
   request_key: String,
   text: String,
   sandbox_name: String,
+  choose: fn(pog.Connection) -> Result(Nil, sessions.Refusal),
 ) -> Result(sessions.Receipt, sessions.Refusal) {
   use tx <- storage.transaction(db, fn(failure) {
     case failure {
@@ -344,6 +362,10 @@ fn accept_and_open(
     text:,
     sandbox_name:,
   ))
+  use _ <- result.try(case receipt {
+    sessions.Accepted(..) -> choose(tx)
+    sessions.Replayed(..) -> Ok(Nil)
+  })
   sessions.open_turn(
     turns,
     turn_id: new_turn_id(),

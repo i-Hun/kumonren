@@ -7,13 +7,13 @@
       "post": {
         "summary": "Send a message. The first one opens the conversation.",
         "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/IdempotencyKey"}],
-        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 32000, "description": "Not only whitespace, no null character."}}}}}},
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 32000, "description": "Not only whitespace, no null character."}, "agent": {"type": ["string", "null"], "description": "The agent that answers in this conversation from its next turn on, as scope/name. A conversation has one for good."}}}}}},
         "responses": {
           "202": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["sequence", "replayed"], "properties": {"sequence": {"type": "integer"}, "replayed": {"type": "boolean"}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
-          "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
-          "409": {"description": "idempotency_key_reused, turn_refused", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["idempotency_key_reused", "turn_refused"]}}, "additionalProperties": false}}}},
+          "404": {"description": "unknown_session, unknown_agent", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_agent"]}}, "additionalProperties": false}}}},
+          "409": {"description": "idempotency_key_reused, turn_refused, other_agent", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["idempotency_key_reused", "turn_refused", "other_agent"]}}, "additionalProperties": false}}}},
           "413": {"$ref": "#/components/responses/TooLarge"},
           "415": {"$ref": "#/components/responses/UnsupportedType"},
           "422": {"description": "invalid_body, invalid_session_id, invalid_idempotency_key, invalid_sandbox_name, empty_text, null_character, text_too_long", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_session_id", "invalid_idempotency_key", "invalid_sandbox_name", "empty_text", "null_character", "text_too_long"]}}, "additionalProperties": false}}}},
@@ -27,7 +27,7 @@
         "summary": "Read a conversation.",
         "parameters": [{"$ref": "#/components/parameters/Name"}],
         "responses": {
-          "200": {"description": "Messages and cost.", "content": {"application/json": {"schema": {"type": "object", "required": ["session_id", "messages", "cost"], "properties": {"session_id": {"type": "string"}, "messages": {"type": "array", "items": {"$ref": "#/components/schemas/Message"}}, "cost": {"$ref": "#/components/schemas/Cost"}}, "additionalProperties": false}}}},
+          "200": {"description": "Messages and cost.", "content": {"application/json": {"schema": {"type": "object", "required": ["session_id", "agent", "messages", "cost"], "properties": {"session_id": {"type": "string"}, "agent": {"type": ["string", "null"], "description": "The agent that people chose, as scope/name."}, "messages": {"type": "array", "items": {"$ref": "#/components/schemas/Message"}}, "cost": {"$ref": "#/components/schemas/Cost"}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
           "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
@@ -75,13 +75,13 @@
       "post": {
         "summary": "Ask the agent of a team. Only its members may; the conversation is private to the person.",
         "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/IdempotencyKey"}],
-        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 32000, "description": "Not only whitespace, no null character."}}}}}},
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 32000, "description": "Not only whitespace, no null character."}, "agent": {"type": ["string", "null"], "description": "The agent that answers in this conversation from its next turn on, as scope/name. A conversation has one for good."}}}}}},
         "responses": {
           "202": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["sequence", "replayed"], "properties": {"sequence": {"type": "integer"}, "replayed": {"type": "boolean"}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
-          "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
-          "409": {"description": "idempotency_key_reused, turn_refused, no_sandbox", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["idempotency_key_reused", "turn_refused", "no_sandbox"]}}, "additionalProperties": false}}}},
+          "404": {"description": "unknown_session, unknown_agent", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_agent"]}}, "additionalProperties": false}}}},
+          "409": {"description": "idempotency_key_reused, turn_refused, no_sandbox, other_agent", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["idempotency_key_reused", "turn_refused", "no_sandbox", "other_agent"]}}, "additionalProperties": false}}}},
           "413": {"$ref": "#/components/responses/TooLarge"},
           "415": {"$ref": "#/components/responses/UnsupportedType"},
           "422": {"description": "invalid_body, invalid_session_id, invalid_idempotency_key, empty_text, null_character, text_too_long", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_session_id", "invalid_idempotency_key", "empty_text", "null_character", "text_too_long"]}}, "additionalProperties": false}}}},
@@ -95,7 +95,7 @@
         "summary": "Read a conversation with the agent of a team.",
         "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}],
         "responses": {
-          "200": {"description": "Messages and cost.", "content": {"application/json": {"schema": {"type": "object", "required": ["session_id", "messages", "cost"], "properties": {"session_id": {"type": "string"}, "messages": {"type": "array", "items": {"$ref": "#/components/schemas/Message"}}, "cost": {"$ref": "#/components/schemas/Cost"}}, "additionalProperties": false}}}},
+          "200": {"description": "Messages and cost.", "content": {"application/json": {"schema": {"type": "object", "required": ["session_id", "agent", "messages", "cost"], "properties": {"session_id": {"type": "string"}, "agent": {"type": ["string", "null"], "description": "The agent that people chose, as scope/name."}, "messages": {"type": "array", "items": {"$ref": "#/components/schemas/Message"}}, "cost": {"$ref": "#/components/schemas/Cost"}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
           "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},

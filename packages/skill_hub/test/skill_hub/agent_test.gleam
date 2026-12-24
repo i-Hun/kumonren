@@ -3,6 +3,7 @@
 import gleam/int
 import gleam/list
 import gleam/string
+import skill_hub
 import skill_hub/agent
 import skill_hub/bundle
 import skill_hub/check
@@ -122,4 +123,13 @@ pub fn an_agent_is_one_file_with_the_name_of_its_record_test() -> Nil {
   let other = string.replace(fake.agent, "on-call", "standby")
   assert checked([File("AGENT.md", other)])
     == Error([Finding("AGENT.md", OtherName("standby"))])
+}
+
+pub fn only_the_file_of_an_agent_is_read_as_one_test() -> Nil {
+  let assert Ok(#(_, agent)) = agent.read(fake.agent)
+  assert skill_hub.agent([skill_hub.File("AGENT.md", fake.agent)]) == Ok(agent)
+  assert skill_hub.agent([skill_hub.File("SKILL.md", fake.agent)]) == Error(Nil)
+  assert skill_hub.agent([skill_hub.File("AGENT.md", "No fields.")])
+    == Error(Nil)
+  assert skill_hub.agent([]) == Error(Nil)
 }

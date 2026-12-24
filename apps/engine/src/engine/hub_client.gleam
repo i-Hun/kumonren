@@ -9,7 +9,7 @@ import gleam/dynamic/decode.{type Decoder}
 import gleam/erlang/process
 import gleam/int
 import gleam/json.{type Json}
-import gleam/option.{type Option}
+import gleam/option.{type Option, None}
 import gleam/result
 
 /// Longer than the longest model call that the hub allows.
@@ -49,7 +49,14 @@ pub type Turn {
     profile: model_profile.ModelProfile,
     /// Whether the model of the hub takes images.
     sees_images: Bool,
+    /// The agent that people wrote, when one answers.
+    agent: Option(WrittenAgent),
   )
+}
+
+/// `skills` says whether it names some; the hub gives it no others.
+pub type WrittenAgent {
+  WrittenAgent(name: String, instructions: String, skills: Bool)
 }
 
 /// Where the launcher listens, without a trailing slash, and the one sandbox
@@ -127,6 +134,12 @@ fn turn_decoder() -> Decoder(Turn) {
   use profile <- decode.field("model_profile", model_profile.decoder())
   // A hub from before images does not say.
   use sees_images <- decode.optional_field("sees_images", False, decode.bool)
+  // Nor does one from before the agents that people write.
+  use agent <- decode.optional_field(
+    "agent",
+    None,
+    decode.optional(written_agent_decoder()),
+  )
   decode.success(Turn(
     id:,
     token:,
@@ -138,7 +151,15 @@ fn turn_decoder() -> Decoder(Turn) {
     sandbox:,
     profile:,
     sees_images:,
+    agent:,
   ))
+}
+
+fn written_agent_decoder() -> Decoder(WrittenAgent) {
+  use name <- decode.field("name", decode.string)
+  use instructions <- decode.field("instructions", decode.string)
+  use skills <- decode.field("skills", decode.bool)
+  decode.success(WrittenAgent(name:, instructions:, skills:))
 }
 
 fn sandbox_decoder() -> Decoder(Sandbox) {

@@ -79,6 +79,8 @@ pub type Catalog {
     publish: fn(Entry, String, String) -> Result(#(Int, Bool), PublishError),
     /// Whether this scope has such a server. Who did it comes last.
     switch: fn(Entry, Bool, String) -> Result(Bool, StoreError),
+    /// Whether this tool of a server, named last, is there for whoever asks.
+    offers: fn(String, String) -> Bool,
   )
 }
 
