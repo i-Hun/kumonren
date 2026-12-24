@@ -10,11 +10,8 @@
 ////
 //// A session lives in the database, and each request asks it again. It ends after
 //// 30 minutes without a request and after ten hours. Every 15 minutes the
-//// provider has to confirm the person (ADR-0022). It is not a turn token: that one
-//// is in `identity` and belongs to an engine.
+//// provider has to confirm the person (ADR-0022). Turn tokens are in `identity`.
 
-import gleam/bit_array
-import gleam/crypto
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{type Option}
@@ -225,7 +222,7 @@ pub fn sign_in_company(
     store,
     provider,
     secret,
-    sign_in_company.Command(attempt:, state:, code:, person_id: new_id()),
+    sign_in_company.Command(attempt:, state:, code:, person_id: secret.new_id()),
   )
   |> result.map(signed_in(_, secret))
   |> result.map_error(fn(refusal) {
@@ -289,11 +286,7 @@ pub fn session_holds(
 /// The `form_key` of the session with this cookie. It says nothing about whether
 /// the session lives.
 pub fn form_key(cookie: String) -> String {
-  case secret.from_text(cookie) {
-    Ok(secret) -> secret.value_for(secret, "form")
-    // Fits no form.
-    Error(Nil) -> secret.value_for(secret.new(), "form")
-  }
+  secret.form_key(cookie)
 }
 
 /// Ends the session of this browser. The person stays signed in at the provider.
@@ -375,12 +368,6 @@ pub fn sign_everyone_out(db: pog.Connection) -> Result(SignedOut, Refusal) {
   sign_everyone_out_postgres.sign_out(db)
   |> result.map(fn(counts) { SignedOut(sessions: counts.0, people: counts.1) })
   |> result.map_error(store_refusal)
-}
-
-fn new_id() -> String {
-  crypto.strong_random_bytes(16)
-  |> bit_array.base16_encode
-  |> string.lowercase
 }
 
 fn signed_in(person: domain.Person, secret: secret.Secret) -> SignedIn {
