@@ -244,7 +244,7 @@ fn sessions_sum(deltas: List(Delta)) -> Int {
       Changed(field: "sessions", difference:, ..) -> total + difference
       Added(field: "sessions", after:, ..) -> total + after.value
       Removed(field: "sessions", before:, ..) -> total - before.value
-      _ -> total
+      Changed(..) | Added(..) | Removed(..) -> total
     }
   })
 }

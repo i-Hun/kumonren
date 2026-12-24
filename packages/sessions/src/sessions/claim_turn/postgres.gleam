@@ -123,7 +123,8 @@ fn claimed_turn(
         Some(decisions.TurnContent(claim: Some(claim), ..) as turn)
           if claim.key == key
         -> Ok(Some(#(turn, name)))
-        _ -> Error(StoreRefused(domain.ClaimFinished))
+        Some(decisions.TurnContent(..)) | None ->
+          Error(StoreRefused(domain.ClaimFinished))
       }
     }
     [_] -> Error(StoreRefused(domain.ClaimFinished))

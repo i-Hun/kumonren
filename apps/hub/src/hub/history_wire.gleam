@@ -87,11 +87,20 @@ pub fn batch_decoder() -> Decoder(#(List(Event), List(#(Int, String)))) {
     list.try_fold(items, #([], []), fn(acc, item) {
       let #(events, corrections) = acc
       let #(event, sequence) = item
-      case event, sequence, corrections {
-        _, None, [] -> Ok(#([event, ..events], []))
-        Said(User(text)), Some(n), _ if n > 0 ->
-          Ok(#([event, ..events], [#(n, text), ..corrections]))
-        _, _, _ -> Error(Nil)
+      case sequence, corrections {
+        None, [] -> Ok(#([event, ..events], []))
+        Some(n), _ if n > 0 ->
+          case event {
+            Said(User(text)) ->
+              Ok(#([event, ..events], [#(n, text), ..corrections]))
+            Said(System(_))
+            | Said(ModelReply(..))
+            | Said(ToolResult(..))
+            | Compacted(_)
+            | CallStarted(_)
+            | CallHeld(_) -> Error(Nil)
+          }
+        _, _ -> Error(Nil)
       }
     })
   case batch {
@@ -187,7 +196,12 @@ pub fn results(events: List(Recorded)) -> Json {
     list.fold(events, 0, fn(covered, recorded) {
       case recorded.event {
         Compacted(Summarized(through:, ..)) -> through
-        _ -> covered
+        Compacted(history.ResultRemoved(..))
+        | Compacted(history.ResultShortened(..))
+        | Compacted(history.ResultRetold(..))
+        | Said(_)
+        | CallStarted(_)
+        | CallHeld(_) -> covered
       }
     })
   let listing =
@@ -208,7 +222,11 @@ pub fn results(events: List(Recorded)) -> Json {
               ])
             Error(Nil) -> listing
           }
-        _ -> listing
+        Said(System(_))
+        | Said(User(_))
+        | Compacted(_)
+        | CallStarted(_)
+        | CallHeld(_) -> listing
       }
     })
   list.reverse(listing.results)

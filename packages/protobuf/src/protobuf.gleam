@@ -123,7 +123,7 @@ fn read_varint(
 pub fn get_number(fields: Fields, field: Int) -> Int {
   case list.key_find(list.reverse(fields), field) {
     Ok(Number(value)) -> value
-    _ -> 0
+    Ok(Bytes(_)) | Error(Nil) -> 0
   }
 }
 
@@ -132,7 +132,7 @@ pub fn get_all(fields: Fields, field: Int) -> List(BitArray) {
   list.filter_map(fields, fn(entry) {
     case entry {
       #(number, Bytes(value)) if number == field -> Ok(value)
-      _ -> Error(Nil)
+      #(_, Bytes(_)) | #(_, Number(_)) -> Error(Nil)
     }
   })
 }
@@ -140,6 +140,6 @@ pub fn get_all(fields: Fields, field: Int) -> List(BitArray) {
 pub fn get_bytes(fields: Fields, field: Int) -> BitArray {
   case list.key_find(list.reverse(fields), field) {
     Ok(Bytes(value)) -> value
-    _ -> <<>>
+    Ok(Number(_)) | Error(Nil) -> <<>>
   }
 }

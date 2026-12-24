@@ -15,8 +15,8 @@ import hub/access
 import hub/answer
 import hub/context.{type Context} as hub
 import hub/gateway.{type Gateway}
-import hub/record
 import hub/reply
+import hub/send_delivery
 import hub/send_record
 import hub/send_reply
 import hub/turn_access
@@ -132,8 +132,7 @@ type Failure {
 fn failed(failure: Failure) -> Response {
   case failure {
     Claim(refusal) -> reply.refuse(refusal)
-    Stored(approvals.TryAgain) -> reply.problem("try_again", 503)
-    Stored(refusal) -> reply.defect("approvals: " <> string.inspect(refusal))
+    Stored(refusal) -> reply.approvals_failed(refusal)
   }
 }
 
@@ -242,9 +241,24 @@ fn ask(
           ttl_seconds: context.approval_seconds,
         )
       case asked {
-        Error(approvals.RequestIdReused) ->
-          refuse(context, call, "reused_call_id", reused_text)
-        Error(refusal) -> failed(Stored(refusal))
+        Error(refusal) ->
+          case refusal {
+            approvals.RequestIdReused ->
+              refuse(context, call, "reused_call_id", reused_text)
+            approvals.Invalid(_)
+            | approvals.DeniedByMode
+            | approvals.UnknownRequest
+            | approvals.NotAnApprover
+            | approvals.ApprovalStale
+            | approvals.Cancelled
+            | approvals.AlreadyUsed
+            | approvals.AlreadyDecided
+            | approvals.Expired
+            | approvals.Denied
+            | approvals.NotDecided
+            | approvals.TryAgain
+            | approvals.Failed(_) -> reply.approvals_failed(refusal)
+          }
         Ok(_) -> answered(context, gateway, call, text, id, owner)
       }
     }
@@ -339,61 +353,43 @@ fn send_once(
   }
   case used {
     Ok(Nil) ->
-      case deliver(context, gateway, call, text, id, owner) {
+      case
+        send_delivery.deliver(
+          context,
+          gateway,
+          send_delivery.Delivery(
+            turn_id:,
+            call_id: call.id,
+            send_id: id,
+            owner:,
+            tool:,
+            text:,
+          ),
+        )
+      {
         Ok(result) -> content(result)
         Error(Nil) -> send_reply.unknown()
       }
-    Error(Stored(approvals.AlreadyUsed)) -> {
-      use <- recorded(context, call)
-      reply.defect("a used yes without a send record")
-    }
-    Error(Stored(approvals.Expired)) -> content(expired_text)
-    Error(failure) -> failed(failure)
-  }
-}
-
-fn deliver(
-  context: Context,
-  gateway: Gateway,
-  call: Call,
-  text: String,
-  id: String,
-  owner: String,
-) -> Result(String, Nil) {
-  let body =
-    json.object([
-      #("tool", json.string(tool)),
-      #("arguments", json.object([#("text", json.string(text))])),
-      #("send_id", json.string(id)),
-    ])
-  let finished = send_record.entry(
-    call.grant.turn_id,
-    id,
-    owner,
-    "send.finished",
-    _,
-  )
-  case gateway(json.to_string(body)) {
-    Error(Nil) -> {
-      record.keep(context, finished(audit.Unconfirmed))
-      Error(Nil)
-    }
-    Ok(result) -> {
-      let entry = finished(audit.Done)
-      case
-        send_record.store_result(
-          context,
-          call.grant.turn_id,
-          call.id,
-          result,
-          entry,
-        )
-      {
-        Ok(Nil) -> Nil
-        Error(refusal) ->
-          wisp.log_error("send result not saved: " <> string.inspect(refusal))
+    Error(Claim(refusal)) -> reply.refuse(refusal)
+    Error(Stored(refusal)) ->
+      case refusal {
+        approvals.AlreadyUsed -> {
+          use <- recorded(context, call)
+          reply.defect("a used yes without a send record")
+        }
+        approvals.Expired -> content(expired_text)
+        approvals.Invalid(_)
+        | approvals.DeniedByMode
+        | approvals.RequestIdReused
+        | approvals.UnknownRequest
+        | approvals.NotAnApprover
+        | approvals.ApprovalStale
+        | approvals.Cancelled
+        | approvals.AlreadyDecided
+        | approvals.Denied
+        | approvals.NotDecided
+        | approvals.TryAgain
+        | approvals.Failed(_) -> reply.approvals_failed(refusal)
       }
-      Ok(result)
-    }
   }
 }

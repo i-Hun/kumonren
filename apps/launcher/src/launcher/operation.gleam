@@ -115,20 +115,39 @@ fn independent(
 }
 
 fn completion(action: Action, outcome: Result(a, Refusal)) -> Completion {
-  case action, outcome {
-    State, _
-    | _, Error(sandbox.InvalidName)
-    | Command, Error(sandbox.InvalidCommand)
-    | Command, Error(sandbox.NotRunning)
-    | Command, Ok(_)
-    | // NotReady ends a polling attempt, not a driver call with a lost reply.
-      Start,
-      Error(sandbox.NotReady)
-    | Start, Ok(_)
-    -> Finished
-    Stop, Ok(_) | Command, Error(_) -> WaitForSilence
-    // A lost change may still reach the driver *after* a state read.
-    Start, Error(_) | Stop, Error(_) -> Unknown
+  case action {
+    State -> Finished
+    Command ->
+      case outcome {
+        Ok(_)
+        | Error(sandbox.InvalidName)
+        | Error(sandbox.InvalidCommand)
+        | Error(sandbox.NotRunning) -> Finished
+        Error(sandbox.Unavailable(_))
+        | Error(sandbox.NotReady)
+        | Error(sandbox.Failed(_)) -> WaitForSilence
+      }
+    Start ->
+      case outcome {
+        // NotReady ends a polling attempt, not a driver call with a lost reply.
+        Ok(_) | Error(sandbox.InvalidName) | Error(sandbox.NotReady) -> Finished
+        // A lost change may still reach the driver *after* a state read.
+        Error(sandbox.InvalidCommand)
+        | Error(sandbox.Unavailable(_))
+        | Error(sandbox.NotRunning)
+        | Error(sandbox.Failed(_)) -> Unknown
+      }
+    Stop ->
+      case outcome {
+        Ok(_) -> WaitForSilence
+        Error(sandbox.InvalidName) -> Finished
+        // As for a start.
+        Error(sandbox.InvalidCommand)
+        | Error(sandbox.Unavailable(_))
+        | Error(sandbox.NotRunning)
+        | Error(sandbox.NotReady)
+        | Error(sandbox.Failed(_)) -> Unknown
+      }
   }
 }
 
@@ -142,7 +161,10 @@ fn observe(
       let _ = finish(operation)
       Nil
     }
-    _ ->
+    Ok(sandbox.Running)
+    | Ok(sandbox.Changing)
+    | Ok(sandbox.Broken)
+    | Error(_) ->
       case ffi.monotonic_ms() >= deadline {
         True -> held(operation)
         False -> {
