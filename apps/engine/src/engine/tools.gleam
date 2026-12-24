@@ -68,7 +68,11 @@ pub fn results() -> List(agent_loop.TurnTool) {
   ]
 }
 
-fn object(properties: List(#(String, Json)), required: List(String)) -> Json {
+/// The arguments of a tool.
+pub fn object(
+  properties: List(#(String, Json)),
+  required: List(String),
+) -> Json {
   json.object([
     #("type", json.string("object")),
     #("properties", json.object(properties)),
@@ -77,7 +81,7 @@ fn object(properties: List(#(String, Json)), required: List(String)) -> Json {
   ])
 }
 
-fn field(kind: String, description: String) -> Json {
+pub fn field(kind: String, description: String) -> Json {
   json.object([
     #("type", json.string(kind)),
     #("description", json.string(description)),
@@ -110,14 +114,14 @@ pub fn run_or(
   }
 }
 
-fn reported(outcome: Result(String, String), call: ToolCall) -> ToolReport {
+pub fn reported(outcome: Result(String, String), call: ToolCall) -> ToolReport {
   case outcome {
     Ok(content) -> agent_loop.returned(call.id, content)
     Error(message) -> agent_loop.errored(call.id, message)
   }
 }
 
-fn with_arguments(
+pub fn with_arguments(
   call: ToolCall,
   decoder: Decoder(a),
   next: fn(a) -> Result(String, String),

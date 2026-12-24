@@ -209,10 +209,16 @@ pub fn claim_until(
 ) -> #(String, String) {
   let assert True = left > 0
   let key = fresh("claim")
-  let assert #(200, body) = claim(context, key)
-  case text_of(body, "question") == question {
-    True -> #(key, body)
-    False -> claim_until(context, question, left - 1)
+  case claim(context, key) {
+    // A turn of another sandbox than ours was given up.
+    #(204, _) -> claim_until(context, question, left - 1)
+    #(status, body) -> {
+      assert status == 200
+      case text_of(body, "question") == question {
+        True -> #(key, body)
+        False -> claim_until(context, question, left - 1)
+      }
+    }
   }
 }
 
