@@ -129,6 +129,15 @@ pub fn a_found_page_is_opened_test() -> Nil {
   assert !may("https://ru.example/wiki/Пёс")
 }
 
+pub fn an_address_ends_with_its_line_also_inside_of_json_test() -> Nil {
+  use after <- list.each(["\n", "\r\n", "\t"])
+  let found = "https://a.example/page" <> after <> "Next"
+  let text = json.to_string(json.object([#("answer", json.string(found))]))
+  let may = may_open(_, [], [ports.Answer(address: None, text:)])
+  assert may("https://a.example/page")
+  assert !may("https://a.example/pageNext")
+}
+
 /// What people do with a page: follow its links. They seldom name the host.
 pub fn a_link_of_a_page_is_opened_test() -> Nil {
   let page = fn(address: String) -> ports.Answer {

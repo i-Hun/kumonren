@@ -84,9 +84,11 @@ fn names_in_capitals(text: String, page: String) -> Bool {
 
 fn shows(answer: Answer, page: String) -> Bool {
   // Markdown puts a backslash before the marks inside of an address, and JSON
-  // writes the end of a line with one.
-  let text = string.replace(answer.text, "\\n", " ")
-  let text = string.replace(text, "\\", "")
+  // writes the end of a line and a tab with one.
+  let text =
+    ["\\n", "\\r", "\\t"]
+    |> list.fold(answer.text, fn(text, mark) { string.replace(text, mark, " ") })
+    |> string.replace("\\", "")
   list.any(forms(page), has_address(text, _))
   || case answer.address {
     None -> False
