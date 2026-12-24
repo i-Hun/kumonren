@@ -8,6 +8,7 @@ import hub/approval_api
 import hub/context.{type Context}
 import hub/file_api
 import hub/key_principal
+import hub/question_api
 import hub/reply
 import hub/session_api
 import people.{type Person}
@@ -31,6 +32,7 @@ pub fn operations() -> List(#(Method, List(String), Operation)) {
     #(Post, ["messages"], send_message),
     #(Post, ["turns", "{turn_id}", "stop"], stop_turn),
     #(Post, ["turns", "{turn_id}", "approvals", "{id}"], answer_card),
+    #(Post, ["turns", "{turn_id}", "questions", "{id}"], answer_question),
     #(Post, ["files"], upload_file),
     #(Get, ["files"], of_session(file_api.index)),
     #(Get, ["files", "{id}"], of_session(file_api.download)),
@@ -110,6 +112,26 @@ fn answer_card(
         request,
         context,
         approval_api.Answer(person.id, session_id, turn_id, id),
+      )
+    }
+    _ -> wisp.not_found()
+  }
+}
+
+fn answer_question(
+  request: Request,
+  context: Context,
+  person: Person,
+  agent: Agent,
+  values: List(String),
+) -> Response {
+  case values {
+    [name, turn_id, id] -> {
+      use session_id <- found(context, person, agent, name)
+      question_api.answer(
+        request,
+        context,
+        question_api.Target(person.id, session_id, turn_id, id),
       )
     }
     _ -> wisp.not_found()

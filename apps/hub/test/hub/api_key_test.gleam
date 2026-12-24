@@ -74,6 +74,28 @@ pub fn a_key_for_reading_writes_nothing_test() -> Nil {
   Nil
 }
 
+/// An answer to a question is text for the model and permits nothing, so a key
+/// that may write may give it, unlike the answer to a card.
+pub fn only_a_key_that_writes_answers_a_question_test() -> Nil {
+  use db <- support.with_database
+  let context = support.hub(db, None)
+  let #(reader, _) = key_support.of_local_user(context, "read")
+  let #(writer, _) = key_support.of_local_user(context, "write")
+  let name = support.fresh("s")
+  let turn = support.claimed(context, name)
+  let path =
+    "/api/v1/sessions/" <> name <> "/turns/" <> turn.id <> "/questions/no"
+  let answer = fn(secret) {
+    let body = [#("answer", json.string("December"))]
+    support.send(context, support.post(path, secret, "q-1", body))
+  }
+  let assert #(403, refused) = answer(reader)
+  assert string.contains(refused, "key_scope")
+  let assert #(404, passed) = answer(writer)
+  assert string.contains(passed, "unknown_question")
+  support.drain(context)
+}
+
 pub fn a_revoked_or_expired_key_stops_at_once_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)

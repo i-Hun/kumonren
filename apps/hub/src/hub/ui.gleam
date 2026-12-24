@@ -13,6 +13,7 @@ import hub/context.{type Context}
 import hub/mattermost/page as account_page
 import hub/model_profile
 import hub/pages
+import hub/question_api
 import hub/reply
 import hub/session_api
 import hub/sign_in
@@ -111,6 +112,26 @@ fn route(request: Request, ctx: Context) -> Response {
           wisp.redirect("/session/" <> name)
         }
         _, _ -> wisp.bad_request("Missing decision or action")
+      }
+    }
+    ["session", name, "turns", turn_id, "questions", id] -> {
+      use visit <- sign_in.require_visit(request, ctx)
+      use fields <- sign_in.form(request, ctx, visit.form_key)
+      use session_id <- access.require_conversation(ctx, visit.person, name)
+      let to = question_api.Target(visit.person.id, session_id, turn_id, id)
+      case list.key_find(fields, "answer") {
+        Ok(answer) -> {
+          let refused = case question_api.settle(ctx, to, answer) {
+            Ok(_) -> None
+            Error(failure) -> Some(question_api.refused(failure))
+          }
+          case refused {
+            // Too late: the page shows what happened instead.
+            Some(refused) if refused.status != 409 -> refused
+            _ -> wisp.redirect("/session/" <> name)
+          }
+        }
+        Error(Nil) -> wisp.bad_request("Missing answer")
       }
     }
     ["teams", ..path] -> teams_ui.handle(request, ctx, path)

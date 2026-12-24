@@ -15,6 +15,7 @@ import hub/mattermost/attachments
 import hub/mattermost/confirm
 import hub/mattermost/hold
 import hub/mattermost/log
+import hub/mattermost/question
 import hub/record
 import mattermost.{type Channel, type Post}
 import sessions
@@ -218,11 +219,28 @@ fn from_person(
     person,
     limit: hold.limit_seconds,
   ))
-  let channel = channel.id
   case decision {
     hold.TurnAway(reply:) ->
-      turn_away(context, bot, channel, post, audit.Person(person), reply)
-    hold.Start ->
+      turn_away(context, bot, channel.id, post, audit.Person(person), reply)
+    hold.Start -> start(context, bot, channel, post, person, command)
+  }
+}
+
+/// A post of a person who may start.
+fn start(
+  context: Context,
+  bot: Mattermost,
+  channel: Channel,
+  post: Post,
+  person: String,
+  command: mattermost.Command,
+) -> Result(Nil, Nil) {
+  // First, because an option may look like a command.
+  use said <- result.try(question.answer(context, bot, channel.id, person, post))
+  let channel = channel.id
+  case said {
+    Some(said) -> settle(bot, channel, post, said)
+    None ->
       case command {
         mattermost.Approve(code) ->
           confirmation(

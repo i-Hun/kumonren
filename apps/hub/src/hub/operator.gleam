@@ -15,6 +15,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/action_log
+import hub/maintenance
 import hub/restore
 import hub/spending
 import people
@@ -48,6 +49,8 @@ pub type Command {
   ListActions(after: Int)
   /// The sandboxes with a personal disk, one in a line.
   Sandboxes
+  /// The last run of every scheduled task.
+  Maintenance
   /// The newest rights, to keep beside the backups.
   RightsNow
   /// Makes a restored database safe to run. `None`: without a rights file.
@@ -78,6 +81,7 @@ pub fn parse(arguments: List(String)) -> Result(Command, Nil) {
     ["audit"] -> Ok(ListActions(0))
     ["audit", after] -> int.parse(after) |> result.map(ListActions)
     ["sandboxes"] -> Ok(Sandboxes)
+    ["maintenance"] -> Ok(Maintenance)
     ["rights-now"] -> Ok(RightsNow)
     ["restored", "--without-rights"] -> Ok(Restored(None))
     // A mistyped option is not the name of a file.
@@ -133,6 +137,7 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, String) {
       sessions.sandbox_operations.personal(db)
       |> result.map(string.join(_, "\n"))
       |> result.map_error(string.inspect)
+    Maintenance -> maintenance.report(db, maintenance.tasks(db))
     RightsNow -> restore.rights_now(db)
     Restored(rights_file:) -> restore.restored(db, rights_file)
   }
