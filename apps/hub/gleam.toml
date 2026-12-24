@@ -20,6 +20,7 @@ gleam_time = ">= 1.0.0 and < 2.0.0"
 history = { path = "../../packages/history" }
 images = { path = "../../packages/images" }
 identity = { path = "../../packages/identity" }
+mcp_calls = { path = "../../packages/mcp_calls" }
 mcp_hub = { path = "../../packages/mcp_hub" }
 models = { path = "../../packages/models" }
 mattermost = { path = "../../packages/mattermost" }
