@@ -16,6 +16,7 @@ import hub/mattermost/settings as mattermost_settings
 import hub/model_profile.{type ModelProfile}
 import hub/model_retry
 import hub/reports
+import hub/web_ui
 import identity
 import models
 import people
@@ -59,6 +60,7 @@ pub type Config {
     /// The files of the two reports to compare, or none.
     report_files: List(String),
     launcher: Option(Launcher),
+    web_ui: Option(web_ui.Ui),
     /// Where the `send` tool posts, or no such tool.
     send_url: Option(String),
     approval_seconds: Int,
@@ -191,6 +193,10 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
       }
     }),
   )
+  use web_ui <- result.try(
+    web_ui.setting(get("KUMOREN_UI_DIR"))
+    |> result.replace_error(Invalid("KUMOREN_UI_DIR")),
+  )
   use port <- result.map(case get("PORT") {
     Ok(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
     Error(Nil) -> Ok(4000)
@@ -215,6 +221,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     retry:,
     report_files:,
     launcher:,
+    web_ui:,
     send_url:,
     approval_seconds:,
     mattermost:,
