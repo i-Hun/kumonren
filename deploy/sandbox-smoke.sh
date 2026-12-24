@@ -124,6 +124,7 @@ expect "running" '{"state":"running"} 200' "$(api GET "$one")"
 
 expect "output and exit code" '{"exit_code":3,"timed_out":false,"cut":false,"output":"привет\nerr\n"} 200' \
   "$(run "$one" 10 'echo привет; echo err >&2; exit 3')"
+expect "a command of 90 KB" fine "$(out "echo fine #$(head -c 90000 /dev/zero | tr '\0' x)")"
 expect "a hanging command" 'true' "$(run "$one" 2 'sleep 60' | sed 's/ 200$//' | jq .timed_out)"
 SECONDS=0
 expect "a program left behind" started "$(out 'sleep 25 & echo started')"

@@ -38,6 +38,8 @@ pub const oidc_client = oidc.client
 
 pub const oidc_sign_in_url = oidc.sign_in_url
 
+pub const oidc_scopes_supported = oidc.scopes_supported
+
 pub const oidc_exchange = oidc.exchange
 
 pub const oidc_refresh = oidc.refresh
@@ -244,76 +246,18 @@ pub fn http_post_stream(
   with fold: fn(state, List(#(String, String)), BitArray) -> state,
 ) -> Result(HttpAnswer(state), HttpFailure) {
   use _ <- result.try(http_messages.start() |> result.replace_error(HttpBroken))
-  let text = charlist.from_string
-  let answers = process.new_subject()
-  // The client writes to the mailbox of the reader, never to the one of the
-  // caller, also when it is late.
-  let reader =
-    process.spawn_unlinked(fn() {
-      let selector =
-        process.new_selector() |> process.select_other(http_messages.event)
-      let deadline = monotonic_ms() + timeout_ms
-      process.send(answers, read_stream(selector, deadline, [], state, fold))
-    })
-  let monitor = process.monitor(reader)
-  let sent =
-    http_messages.httpc_request(
-      atom.create("post"),
-      #(
-        text(url),
-        http_messages.request_headers(headers),
-        text(content_type),
-        body,
-      ),
-      http_messages.request_options(timeout_ms),
-      http_messages.client_options([
-        #("sync", dynamic.bool(False)),
-        #("stream", atom.to_dynamic(atom.create("self"))),
-        #("receiver", http_messages.pid_to_dynamic(reader)),
-      ]),
-    )
-    |> http_messages.request_id
-    |> result.map_error(http_failure)
-  let answer = {
-    use request_id <- result.try(sent)
-    let answer =
-      process.new_selector()
-      |> process.select(answers)
-      |> process.select_specific_monitor(monitor, fn(_) { Error(HttpBroken) })
-      |> process.selector_receive(timeout_ms + http_messages.fold_grace_ms)
-      |> result.unwrap(Error(HttpTimeout))
-    case answer {
-      Ok(_) -> Nil
-      Error(_) -> http_messages.cancel(request_id)
-    }
-    answer
-  }
-  process.demonitor_process(monitor)
-  process.kill(reader)
-  answer
-}
-
-fn read_stream(
-  selector: process.Selector(http_messages.Event),
-  deadline: Int,
-  headers: List(#(String, String)),
-  state: state,
-  fold: fn(state, List(#(String, String)), BitArray) -> state,
-) -> Result(HttpAnswer(state), HttpFailure) {
-  let left = int.max(0, deadline - monotonic_ms())
-  case process.selector_receive(selector, left) {
-    Error(Nil) -> Error(HttpTimeout)
-    Ok(http_messages.Whole(reply)) -> Ok(HttpWhole(reply))
-    Ok(http_messages.Started(headers)) ->
-      read_stream(selector, deadline, headers, state, fold)
-    Ok(http_messages.Part(bytes)) ->
-      fold(state, headers, bytes)
-      |> read_stream(selector, deadline, headers, _, fold)
-    Ok(http_messages.Finished) -> Ok(HttpStreamed(state))
-    Ok(http_messages.Failed(failure)) -> Error(http_failure(failure))
-    Ok(http_messages.Unknown) ->
-      read_stream(selector, deadline, headers, state, fold)
-  }
+  http_messages.post_stream(
+    url,
+    headers,
+    content_type,
+    body,
+    timeout_ms,
+    state,
+    fold,
+    HttpWhole,
+    HttpStreamed,
+  )
+  |> result.map_error(http_failure)
 }
 
 fn http_failure(failure: http_messages.Failure) -> HttpFailure {

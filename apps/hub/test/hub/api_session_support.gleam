@@ -8,6 +8,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{Some}
 import hub/action_log_support as log
+import hub/company_people
 import hub/context.{type Context, Context}
 import hub/router
 import hub/support
@@ -73,12 +74,7 @@ pub fn company(context: Context, name: String) -> #(Context, Browser, String) {
   let subject = crypto.strong_random_bytes(8) |> bit_array.base16_encode
   let word = people.Confirmed(subject:, name:, refresh_token: Some("r"))
   let provider =
-    people.custom_provider(
-      issuer: "https://login.example",
-      sign_in_url: fn(_) { Ok("https://login.example") },
-      exchange: fn(_, _) { Ok(word) },
-      refresh: fn(_, _) { Ok(word) },
-    )
+    company_people.provider(300, fn(_) { Ok(word) }, fn(_) { Ok(word) })
   let attempt = people.new_attempt()
   let state = people.attempt_state(attempt)
   let assert Ok(people.SignedIn(person:, cookie:)) =

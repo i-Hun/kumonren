@@ -2,11 +2,13 @@
 //// values. The public names are in `ffi`, which this file cannot import.
 
 import ffi/application
+import ffi/clock
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode.{type Decoder}
 import gleam/erlang/atom.{type Atom}
 import gleam/erlang/charlist.{type Charlist}
 import gleam/erlang/process.{type Pid}
+import gleam/int
 import gleam/list
 import gleam/result
 import gleam/string
@@ -182,6 +184,89 @@ fn connect_failure(reason: Dynamic) -> Failure {
   case alert {
     True -> TlsRefused
     False -> NotConnected
+  }
+}
+
+/// The request of `ffi.http_post_stream`. `whole` and `streamed` make its
+/// answer, whose type this file cannot name.
+pub fn post_stream(
+  url: String,
+  headers: Headers,
+  content_type: String,
+  body: BitArray,
+  timeout_ms: Int,
+  state: state,
+  fold: fn(state, Headers, BitArray) -> state,
+  whole: fn(Reply) -> answer,
+  streamed: fn(state) -> answer,
+) -> Result(answer, Failure) {
+  let text = charlist.from_string
+  let answers = process.new_subject()
+  // The client writes to the mailbox of the reader, never to the one of the
+  // caller, also when it is late.
+  let reader =
+    process.spawn_unlinked(fn() {
+      let selector = process.new_selector() |> process.select_other(event)
+      let deadline = clock.monotonic_ms() + timeout_ms
+      let answer = read_stream(selector, deadline, [], state, fold)
+      process.send(answers, case answer {
+        Ok(Ok(reply)) -> Ok(whole(reply))
+        Ok(Error(state)) -> Ok(streamed(state))
+        Error(failure) -> Error(failure)
+      })
+    })
+  let monitor = process.monitor(reader)
+  let sent =
+    httpc_request(
+      atom.create("post"),
+      #(text(url), request_headers(headers), text(content_type), body),
+      request_options(timeout_ms),
+      client_options([
+        #("sync", dynamic.bool(False)),
+        #("stream", atom.to_dynamic(atom.create("self"))),
+        #("receiver", pid_to_dynamic(reader)),
+      ]),
+    )
+    |> request_id
+  let answer = {
+    use id <- result.try(sent)
+    let answer =
+      process.new_selector()
+      |> process.select(answers)
+      |> process.select_specific_monitor(monitor, fn(_) { Error(Broken) })
+      |> process.selector_receive(timeout_ms + fold_grace_ms)
+      |> result.unwrap(Error(TimedOut))
+    case answer {
+      Ok(_) -> Nil
+      Error(_) -> cancel(id)
+    }
+    answer
+  }
+  process.demonitor_process(monitor)
+  process.kill(reader)
+  answer
+}
+
+/// `Ok(Ok(_))` is a whole reply, `Ok(Error(_))` what the fold made of a body.
+fn read_stream(
+  selector: process.Selector(Event),
+  deadline: Int,
+  headers: Headers,
+  state: state,
+  fold: fn(state, Headers, BitArray) -> state,
+) -> Result(Result(Reply, state), Failure) {
+  let left = int.max(0, deadline - clock.monotonic_ms())
+  case process.selector_receive(selector, left) {
+    Error(Nil) -> Error(TimedOut)
+    Ok(Whole(reply)) -> Ok(Ok(reply))
+    Ok(Started(headers)) ->
+      read_stream(selector, deadline, headers, state, fold)
+    Ok(Part(bytes)) ->
+      fold(state, headers, bytes)
+      |> read_stream(selector, deadline, headers, _, fold)
+    Ok(Finished) -> Ok(Error(state))
+    Ok(Failed(failure)) -> Error(failure)
+    Ok(Unknown) -> read_stream(selector, deadline, headers, state, fold)
   }
 }
 
