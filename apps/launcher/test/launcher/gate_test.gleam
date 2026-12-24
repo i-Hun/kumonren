@@ -292,3 +292,10 @@ pub fn nothing_but_a_tunnel_to_443_is_read_test() -> Nil {
   assert asks("CONNECT " <> string.repeat("a", 254) <> ":22 HTTP/1.1\r\n\r\n")
     == Some(Error("invalid-request"))
 }
+
+pub fn a_host_with_control_characters_is_no_tunnel_test() -> Nil {
+  use host <- list.each(["a.org\nforged", "a.org\u{001b}[2J", "a.org\rforged"])
+  let asked =
+    bit_array.from_string("CONNECT " <> host <> ":443 HTTP/1.1\r\n\r\n")
+  assert connect_request.read(asked) == Some(Error(connect_request.unreadable))
+}

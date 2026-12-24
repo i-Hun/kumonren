@@ -2,6 +2,7 @@
 //// is refused.
 
 import gleam/bit_array
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
@@ -41,7 +42,11 @@ fn target(
   case string.split(line, " ") {
     ["CONNECT", authority, "HTTP/1." <> _] ->
       case string.split(authority, ":") {
-        [host, "443"] if host != "" -> Ok(#(string.lowercase(host), rest))
+        [host, "443"] if host != "" ->
+          case named(host) == unreadable {
+            True -> Error(unreadable)
+            False -> Ok(#(string.lowercase(host), rest))
+          }
         [host, _] -> Error(named(host))
         _ -> Error(unreadable)
       }
@@ -74,11 +79,15 @@ fn named(host: String) -> String {
   case
     host != ""
     && bit_array.byte_size(bit_array.from_string(host)) <= host_limit
-    // A line break would forge lines of the log.
-    && !string.contains(host, "\n")
-    && !string.contains(host, "\u{001b}")
+    // A control character would forge lines of the log.
+    && !list.any(string.to_utf_codepoints(host), is_control)
   {
     True -> string.lowercase(host)
     False -> unreadable
   }
+}
+
+fn is_control(point: UtfCodepoint) -> Bool {
+  let number = string.utf_codepoint_to_int(point)
+  number < 32 || number == 127
 }
