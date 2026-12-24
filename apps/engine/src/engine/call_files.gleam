@@ -38,7 +38,7 @@ const poll_ms = 1000
 const shown = 1000
 
 const description =
-  "Call found tools from a file: many calls, or one with long arguments, such as the contents of files. Write a script that makes the file, instead of writing the calls yourself. Each line of it is {\"tool\": ..., \"arguments\": {...}}. The answers go to another file, a line for each call in the same order: {\"answer\": \"...\"} or {\"error\": \"...\"}, where an answer is the text of the tool, often JSON itself, with \"left_out\": true if you may not see all of it. Keep both files in your home directory: /tmp may be empty after a person has answered. Up to 1000 calls, and several run at the same time: a call that needs the answer of another goes into a later file. If a person has to allow some of them, they see all of those first and answer once."
+  "Call found tools from a file: many calls, or one with long arguments, such as the contents of files. Write a script that makes the file, instead of writing the calls yourself. Each line of it is {\"tool\": ..., \"arguments\": {...}}. The answers go to another file, a line for each call in the same order: {\"answer\": \"...\"} or {\"error\": \"...\"}, where an answer is the text of the tool, often JSON itself, with \"left_out\": true if you may not see all of it. Keep both files in your home directory: /tmp may be empty after a person has answered. Up to 1000 calls. Several run at the same time unless you ask for the order of the file. A call that needs the answer of another goes into a later file. If a person has to allow some of them, they see all of those first and answer once."
 
 /// Offered when the hub knows it, to an agent with a sandbox.
 pub fn offered(turn: Turn) -> List(TurnTool) {
@@ -50,6 +50,11 @@ pub fn offered(turn: Turn) -> List(TurnTool) {
         sending.object([
           #("calls", "string", "The file with the calls."),
           #("answers", "string", "The file to write the answers to."),
+          #(
+            "in_order",
+            "boolean",
+            "True: each call waits for the one before, and none follows an error, as for a commit and then its merge request.",
+          ),
         ]),
       ),
     ]
@@ -73,14 +78,14 @@ pub fn run_or(
     True ->
       case read(run, call) {
         Error(message) -> agent_loop.errored(call.id, message)
-        Ok(#(calls, path)) -> {
+        Ok(Asked(calls:, answers: path, in_order:)) -> {
           let batch = agent_loop.tool_call(id: call.id, name:, arguments: calls)
           case sending.request(send, turn, batch, whole: False) {
             Waiting -> agent_loop.needs_human(call.id)
             Done(content) -> agent_loop.returned(call.id, content)
             Failed(message) -> agent_loop.errored(call.id, message)
             Ready ->
-              case make(send, turn, batch) {
+              case make(send, turn, batch, in_order) {
                 Ok(lines) -> save(run, call, path, lines)
                 Error(Nil) -> agent_loop.needs_human(call.id)
               }
@@ -90,15 +95,25 @@ pub fn run_or(
   }
 }
 
-/// The text of the file with the calls, and where the answers go.
-fn read(run: Run, call: ToolCall) -> Result(#(String, String), String) {
-  let paths = {
+type Asked {
+  Asked(
+    /// The text of the file.
+    calls: String,
+    /// Where the answers go.
+    answers: String,
+    in_order: Bool,
+  )
+}
+
+fn read(run: Run, call: ToolCall) -> Result(Asked, String) {
+  let arguments = {
     use calls <- decode.field("calls", decode.string)
     use answers <- decode.field("answers", decode.string)
-    decode.success(#(calls, answers))
+    use in_order <- decode.optional_field("in_order", False, decode.bool)
+    decode.success(#(calls, answers, in_order))
   }
-  use #(calls, answers) <- result.try(
-    json.parse(call.arguments, paths)
+  use #(calls, answers, in_order) <- result.try(
+    json.parse(call.arguments, arguments)
     |> result.replace_error("error: invalid arguments"),
   )
   // It is read again when the person has answered.
@@ -112,7 +127,7 @@ fn read(run: Run, call: ToolCall) -> Result(#(String, String), String) {
     file_limit,
   ))
   bit_array.to_string(content)
-  |> result.map(fn(text) { #(text, answers) })
+  |> result.map(Asked(_, answers:, in_order:))
   |> result.replace_error(calls <> " is not UTF-8 text")
 }
 
@@ -126,17 +141,18 @@ type Line {
   Unknown(json: String)
 }
 
-/// Makes the calls of the list, a few at once. An error means that one of them
-/// needs a person after all: its tool began to ask a moment ago.
-fn make(send: Send, turn: Turn, batch: ToolCall) -> Result(List(Line), Nil) {
-  let answers = process.new_subject()
-  let make_one = fn(call: ToolCall) {
-    let answer = sending.request(send, turn, call, whole: True)
-    process.send(answers, #(call.id, answer))
-    agent_loop.returned(call.id, "")
+/// Makes the calls of the list. An error means that one of them needs a person
+/// after all: its tool began to ask a moment ago.
+fn make(
+  send: Send,
+  turn: Turn,
+  batch: ToolCall,
+  in_order: Bool,
+) -> Result(List(Line), Nil) {
+  let at_once = case in_order {
+    True -> 1
+    False -> at_once
   }
-  let together =
-    agent_loop.execute_in_processes(make_one, fn() { False }, poll_ms)
   string.split(batch.arguments, "\n")
   |> list.filter(fn(line) { string.trim(line) != "" })
   |> list.index_map(fn(line, index) {
@@ -147,26 +163,51 @@ fn make(send: Send, turn: Turn, batch: ToolCall) -> Result(List(Line), Nil) {
     )
   })
   |> list.sized_chunk(at_once)
-  |> list.try_fold(#([], 0), fn(before, calls) {
-    let #(lines, size) = before
-    use <- bool.guard(
-      size > answers_limit,
-      Ok(#(list.append(list.map(calls, too_much), lines), size)),
-    )
-    let _ = together(calls)
-    let found = received(answers)
-    use lines, call <- list.try_fold(calls, before)
-    let answer =
-      list.key_find(found, call.id)
-      |> result.unwrap(Failed(sending.unknown_text))
-    use line <- result.map(line(answer))
-    #([line, ..lines.0], lines.1 + string.byte_size(line.json))
+  |> list.try_fold([], fn(before, calls) {
+    let skip = fn(why) {
+      Ok(list.map(calls, fn(_) { Refused(error("not made: " <> why)) }))
+    }
+    let size = list.fold(before, 0, fn(sum, line) { sum + size(line) })
+    let failed = list.any(before, fn(line) { !is_answered(line) })
+    let made = case in_order && failed, size > answers_limit {
+      True, _ -> skip("a call before it has an error or an unknown outcome")
+      _, True -> skip("the answers before it have 20 MB already")
+      False, False -> together(send, turn, calls)
+    }
+    made |> result.map(list.append(before, _))
   })
-  |> result.map(fn(made) { list.reverse(made.0) })
 }
 
-fn too_much(_call: ToolCall) -> Line {
-  Refused(error("not made: the answers before have 20 MB already"))
+fn size(line: Line) -> Int {
+  string.byte_size(line.json)
+}
+
+fn is_answered(line: Line) -> Bool {
+  case line {
+    Answered(_) -> True
+    Refused(_) | Unknown(_) -> False
+  }
+}
+
+fn together(
+  send: Send,
+  turn: Turn,
+  calls: List(ToolCall),
+) -> Result(List(Line), Nil) {
+  let answers = process.new_subject()
+  let make_one = fn(call: ToolCall) {
+    let answer = sending.request(send, turn, call, whole: True)
+    process.send(answers, #(call.id, answer))
+    agent_loop.returned(call.id, "")
+  }
+  let _ =
+    agent_loop.execute_in_processes(make_one, fn() { False }, poll_ms)(calls)
+  let found = received(answers)
+  list.try_map(calls, fn(call) {
+    list.key_find(found, call.id)
+    |> result.unwrap(Failed(sending.unknown_text))
+    |> line
+  })
 }
 
 /// A program must not take a refusal for what the tool said. The hub writes the

@@ -55,12 +55,21 @@ fn sandbox(content: String, written: Subject(String)) -> fake_sandbox.Fake {
 /// The model asks for the list once and ends the turn. `answer` gets every
 /// request about a call.
 fn hub(answer: fn(Call) -> fake_hub.Reply) -> fake_hub.Hub {
+  hub_that_asks("in.jsonl", False, answer)
+}
+
+fn hub_that_asks(
+  calls: String,
+  in_order: Bool,
+  answer: fn(Call) -> fake_hub.Reply,
+) -> fake_hub.Hub {
   use action, call <- fake_hub.start
   case action, call.key {
     "model-calls", "model-1" ->
-      personal_script.asks("call_tools", [
-        #("calls", "in.jsonl"),
-        #("answers", "out.jsonl"),
+      personal_script.asks_with("call_tools", [
+        #("calls", json.string(calls)),
+        #("answers", json.string("out.jsonl")),
+        #("in_order", json.bool(in_order)),
       ])
     "model-calls", _ -> personal_script.says("finished")
     "send", _ -> answer(call)
@@ -182,19 +191,7 @@ pub fn a_call_that_needs_a_person_after_all_waits_test() -> Nil {
 /// The sandbox may stop while the person decides, and forgets `/tmp`.
 pub fn a_file_that_may_go_away_is_not_taken_test() -> Nil {
   let fake = sandbox(three_calls, process.new_subject())
-  let hub = {
-    use action, call <- fake_hub.start
-    case action, call.key {
-      "model-calls", "model-1" ->
-        personal_script.asks("call_tools", [
-          #("calls", "/tmp/in.jsonl"),
-          #("answers", "out.jsonl"),
-        ])
-      "model-calls", _ -> personal_script.says("finished")
-      "renew", _ -> personal_script.renewed
-      _, _ -> Ok(#(200, "{\"state\":\"done\"}"))
-    }
-  }
+  let hub = hub_that_asks("/tmp/in.jsonl", False, fn(_) { done("made") })
   assert run(hub, fake) == turn.Answered
   assert sent(hub, "call_tools") == []
   assert string.contains(told(hub), "Use another place")
@@ -207,6 +204,24 @@ pub fn a_refusal_of_the_list_calls_nothing_test() -> Nil {
   assert run(hub, fake) == turn.Answered
   assert sent(hub, "call_tool") == []
   assert string.contains(told(hub), "the person denied")
+}
+
+/// No merge request for a commit that was not made.
+pub fn nothing_follows_an_error_in_order_test() -> Nil {
+  let written = process.new_subject()
+  let fake = sandbox(three_calls, written)
+  let hub =
+    hub_that_asks("in.jsonl", True, fn(call) {
+      case field(call, "call_id") {
+        "call" -> ready
+        "call/1" -> done("{\"answer\":\"made\"}")
+        _ -> done("{\"error\":\"the tool failed: no\"}")
+      }
+    })
+  assert run(hub, fake) == turn.Answered
+  assert list.map(sent(hub, "call_tool"), field(_, "call_id"))
+    == ["call/1", "call/2"]
+  assert string.contains(told(hub), "3 calls, 2 of them with an error, 0 with")
 }
 
 pub fn a_long_list_is_made_in_its_order_test() -> Nil {
