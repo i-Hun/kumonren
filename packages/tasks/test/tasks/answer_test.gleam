@@ -22,7 +22,7 @@ pub fn bad_identifiers_never_reach_the_store_test() -> Nil {
     == Error(fake.called)
 }
 
-pub fn a_note_with_a_zero_character_is_refused_test() {
+pub fn a_note_with_a_zero_character_is_refused_test() -> Nil {
   assert handler.handle(
       fake.unreachable(),
       Attempt("b", "t", 1),
