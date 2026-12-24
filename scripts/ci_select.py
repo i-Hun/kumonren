@@ -41,7 +41,7 @@ def projects_of(root):
     graph = {}
     for manifest in sorted(root.glob("apps/*/gleam.toml")) + sorted(root.glob("packages/*/gleam.toml")):
         config = tomllib.loads(manifest.read_text())
-        dependencies = config.get("dependencies", {}) | config.get("dev-dependencies", {})
+        dependencies = config.get("dependencies", {}) | config.get("dev_dependencies", {})
         graph[manifest.parent.relative_to(root).as_posix()] = {
             (manifest.parent / d["path"]).resolve().relative_to(root.resolve()).as_posix()
             for d in dependencies.values()

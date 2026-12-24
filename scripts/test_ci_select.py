@@ -2,6 +2,7 @@
 """The selection of CI jobs must never leave out what a change can break."""
 
 import json
+import os
 import re
 import unittest
 from pathlib import Path
@@ -39,6 +40,19 @@ class SelectTest(unittest.TestCase):
         self.assertNotIn("packages/protobuf", graph["apps/launcher"])
         projects = chosen("packages/protobuf/gleam.toml")[0]
         self.assertLessEqual({"packages/sandbox", "apps/hub", "apps/launcher"}, projects)
+
+    def test_a_dev_dependency_selects_its_dependents(self):
+        projects, jobs = chosen("packages/audit/src/audit.gleam")
+        self.assertIn("packages/jobs", projects)
+        self.assertIn("queue-nodes", jobs)
+        self.assertIn("packages/registry", chosen("packages/rights/src/rights.gleam")[0])
+
+    def test_no_path_entry_of_a_manifest_is_left_out(self):
+        for project, needs in projects_of(ROOT).items():
+            with self.subTest(project):
+                text = (ROOT / project / "gleam.toml").read_text()
+                named = re.findall(r'\bpath\s*=\s*"([^"]+)"', text)
+                self.assertEqual(needs, {os.path.normpath(f"{project}/{p}") for p in named})
 
     def test_documentation_selects_nothing(self):
         self.assertEqual(
