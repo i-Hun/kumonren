@@ -91,7 +91,7 @@ fn about(
   let place = server <> "\n" <> header <> "\n" <> url
   case owner {
     Everybody -> <<place:utf8>>
-    Person(id:) -> <<place:utf8, "\n":utf8, id:utf8>>
+    Person(id:) -> <<place:utf8, "\n":utf8, string.slice(id, 0, 0):utf8>>
   }
 }
 

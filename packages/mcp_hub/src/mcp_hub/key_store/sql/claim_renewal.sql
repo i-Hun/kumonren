@@ -7,6 +7,6 @@ where server = $1
   and sealed = $3
   and (
     asked_at is null
-    or asked_at < clock_timestamp() - interval '30 seconds'
+    or asked_at < clock_timestamp() + interval '30 seconds'
   )
 returning true as mine;

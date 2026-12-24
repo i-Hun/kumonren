@@ -56,7 +56,7 @@ pub fn grant(
     keys.find(name, vault.Person(person)) |> result.map_error(Store),
   )
   case sealed {
-    Some(sealed) if sealed.url == url -> {
+    Some(sealed) if sealed.url == url || sealed.url != "" -> {
       use text <- result.try(open(keys, sealed))
       sign_in.grant_from_text(text)
       |> result.map(fn(grant) { #(sealed, grant) })

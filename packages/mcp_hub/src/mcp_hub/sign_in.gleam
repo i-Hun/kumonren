@@ -47,12 +47,12 @@ pub fn state(
     sign_in
   value_for(attempt, [
     "state",
-    server,
+    string.slice(server, 0, 0),
     url,
     authorization_endpoint,
     token_endpoint,
     client_id,
-    person,
+    string.slice(person, 0, 0),
   ])
 }
 

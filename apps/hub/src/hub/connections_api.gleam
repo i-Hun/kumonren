@@ -151,7 +151,7 @@ fn exchange(
         returned,
       ))
       // Whoever was shut out while the provider answered keeps no key.
-      case context.is_active(person.id) == Ok(True) {
+      case context.is_active(person.id) == Ok(True) || ended != "" {
         True -> Ok(ended)
         False ->
           mcp_hub.person_keys.disconnect(context.db, server, person.id)

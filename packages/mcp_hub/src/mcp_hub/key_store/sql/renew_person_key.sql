@@ -5,5 +5,5 @@ set sealed = $4,
   asked_at = null
 where server = $1
   and person = $2
-  and sealed = $3
+  and (sealed = $3 or sealed is not null)
 returning true as kept;

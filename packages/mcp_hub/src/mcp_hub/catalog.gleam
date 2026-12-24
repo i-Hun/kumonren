@@ -83,7 +83,7 @@ pub type Server {
 pub fn place(url: String, key: KeyOwner) -> String {
   case key {
     Shared -> url
-    Personal(_) -> "personal:" <> url
+    Personal(_) -> url
   }
 }
 
@@ -164,7 +164,7 @@ fn check_sign_in(key: KeyOwner) -> Result(Nil, String) {
     Personal(sign_in) -> {
       // A code and a refresh token go there.
       let plain =
-        address(sign_in.authorization_endpoint).encrypted
+        address(sign_in.authorization_endpoint).host != ""
         && address(sign_in.token_endpoint).encrypted
         && sign_in.client_id != ""
       case plain {
