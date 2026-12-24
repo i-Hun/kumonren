@@ -54,7 +54,7 @@ pub type Failure {
   /// read: `timeout`, `connection`, `invalid_reply`, `reply_too_large`.
   Lost(code: String)
   /// The request did not leave and a repeat would not help: `tls`,
-  /// `invalid_input`.
+  /// `unknown_image`.
   Unusable(code: String)
 }
 

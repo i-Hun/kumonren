@@ -9,6 +9,7 @@ import gleam/option.{type Option, None, Some}
 import models/complete/handler
 import models/complete/retry
 import models/domain
+import models/input as model_input
 import models/ports
 
 const input = "{\"messages\":[]}"
@@ -204,7 +205,7 @@ pub fn each_call_gets_the_exact_values_test() -> Nil {
     ports.Provider(send: fn(request) {
       assert request.request_id == "r-1"
       assert request.route == "model-a"
-      assert request.input == input
+      assert model_input.text(request.input) == input
       assert request.max_output_tokens == domain.max_output_tokens(route)
       Ok(domain.Answer(
         model: "model-a-2026",
