@@ -2,6 +2,7 @@
 
 import gleam/http
 import gleam/http/response
+import gleam/option.{None, Some}
 import hub/context.{type Context}
 import hub/engine_api
 import hub/history_api
@@ -34,20 +35,20 @@ pub fn handle(request: Request, context: Context) -> Response {
   let request = wisp.set_max_body_size(request, body_limit)
   let path = wisp.path_segments(request)
   case routes.find(path) {
-    Ok(routes.PublicApi(path:)) -> public_api.handle(request, context, path)
-    Ok(routes.WebUi(path:)) -> web_ui.handle(request, context.web_ui, path)
-    Ok(routes.Page) -> ui.handle(request, context)
-    Ok(routes.Health) -> wisp.ok()
+    Some(routes.PublicApi(path:)) -> public_api.handle(request, context, path)
+    Some(routes.WebUi(path:)) -> web_ui.handle(request, context.web_ui, path)
+    Some(routes.Page) -> ui.handle(request, context)
+    Some(routes.Health) -> wisp.ok()
     // Public keys are no secret: a gateway checks turn tokens with them. It
     // asks again every minute, or a new key would stay unknown for longer.
-    Ok(routes.PublicKeys) -> {
+    Some(routes.PublicKeys) -> {
       use <- wisp.require_method(request, http.Get)
       wisp.json_response(identity.public_keys(context.turn_key), 200)
       |> response.set_header("cache-control", "max-age=60")
     }
-    Ok(routes.SandboxOperation(step:)) ->
+    Some(routes.SandboxOperation(step:)) ->
       sandbox_operations.handle(request, context, step)
-    Ok(routes.ClaimTurn) -> {
+    Some(routes.ClaimTurn) -> {
       use <- record.require_token(
         context,
         request,
@@ -57,7 +58,7 @@ pub fn handle(request: Request, context: Context) -> Response {
       use <- wisp.require_method(request, http.Post)
       engine_api.claim(request, context)
     }
-    Ok(routes.Turn(id: turn_id, action:)) -> {
+    Some(routes.Turn(id: turn_id, action:)) -> {
       use <- wisp.require_method(request, http.Post)
       let limit = case action {
         "events" -> events_body_limit
@@ -89,7 +90,7 @@ pub fn handle(request: Request, context: Context) -> Response {
       }
     }
     // The settings choose this path, and `hub/company` lets none of the above.
-    Error(Nil) if path == context.callback_path -> ui.handle(request, context)
-    Error(Nil) -> wisp.not_found()
+    None if path == context.callback_path -> ui.handle(request, context)
+    None -> wisp.not_found()
   }
 }

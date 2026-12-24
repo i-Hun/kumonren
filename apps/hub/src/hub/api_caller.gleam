@@ -123,9 +123,17 @@ pub fn check_form_key(
   }
 }
 
+pub type NotChecked {
+  /// The store of the sessions gave no answer.
+  SessionNotChecked(detail: String)
+}
+
 /// May an answer that stays open go on. An error says nothing about it: ask
 /// again, and send nothing until then.
-pub fn still_admitted(context: Context, caller: Caller) -> Result(Bool, Nil) {
+pub fn still_admitted(
+  context: Context,
+  caller: Caller,
+) -> Result(Bool, NotChecked) {
   case caller {
     TokenHolder -> Ok(True)
     Browser(cookie:, ..) ->
@@ -133,7 +141,7 @@ pub fn still_admitted(context: Context, caller: Caller) -> Result(Bool, Nil) {
         Ok(holds) -> Ok(holds)
         Error(refusal) ->
           case refusal {
-            people.TryAgain(_) -> Error(Nil)
+            people.TryAgain(detail:) -> Error(SessionNotChecked(detail))
             people.NotSignedIn
             | people.AttemptRefused
             | people.ProviderRefused(_)

@@ -93,15 +93,15 @@ fn settings(get: Get, issuer: String) -> Result(people.Settings, Problem) {
 fn callback(get: Get) -> Result(String, Problem) {
   let path = get(callback_name) |> option.unwrap(callback_default)
   use segments <- result.try(
-    plain_segments(path) |> result.replace_error(Invalid(callback_name)),
+    plain_segments(path) |> option.to_result(Invalid(callback_name)),
   )
   case routes.find(segments) {
-    Ok(_) -> Error(Served(callback_name))
-    Error(Nil) -> Ok(path)
+    Some(_) -> Error(Served(callback_name))
+    None -> Ok(path)
   }
 }
 
-fn plain_segments(path: String) -> Result(List(String), Nil) {
+fn plain_segments(path: String) -> Option(List(String)) {
   let path = case string.ends_with(path, "/") {
     True -> string.drop_end(path, 1)
     False -> path
@@ -109,10 +109,10 @@ fn plain_segments(path: String) -> Result(List(String), Nil) {
   case string.split(path, "/") {
     ["", first, ..rest] ->
       case list.all([first, ..rest], is_plain) {
-        True -> Ok([first, ..rest])
-        False -> Error(Nil)
+        True -> Some([first, ..rest])
+        False -> None
       }
-    _ -> Error(Nil)
+    _ -> None
   }
 }
 
