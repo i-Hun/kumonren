@@ -1,0 +1,100 @@
+//// The record of a call without a question, on a real PostgreSQL.
+
+import envoy
+import gleam/erlang/process
+import gleam/int
+import gleam/list
+import mcp_calls.{Finished, New, Reused, Unfinished}
+import pog
+import storage
+
+fn with_database(run: fn(pog.Connection) -> Nil) -> Nil {
+  let assert Ok(url) = envoy.get("DATABASE_URL")
+  let assert Ok(config) = storage.pool(process.new_name("test_pool"), url, 5)
+  let assert Ok(started) = pog.start(config)
+  run(started.data)
+  process.send_exit(started.pid)
+}
+
+fn turn() -> String {
+  "turn-" <> int.to_string(int.random(1_000_000_000))
+}
+
+pub fn a_call_is_new_only_once_test() {
+  use db <- with_database
+  let turn_id = turn()
+  let start = fn(call_id, tool, arguments) {
+    mcp_calls.start_call(db, turn_id:, call_id:, tool:, arguments:)
+  }
+  let find = fn(call_id, arguments) {
+    mcp_calls.find_call(db, turn_id:, call_id:, tool: "crm/find", arguments:)
+  }
+  assert find("c1", "{}") == Ok(New)
+  assert start("c1", "crm/find", "{}") == Ok(New)
+  assert start("c1", "crm/find", "{}") == Ok(Unfinished)
+  assert find("c1", "{}") == Ok(Unfinished)
+  assert start("c1", "crm/find", "{\"a\":1}") == Ok(Reused)
+  assert start("c1", "crm/drop", "{}") == Ok(Reused)
+  let finish = fn(call_id, result) {
+    mcp_calls.finish_call(db, turn_id:, call_id:, result:)
+  }
+  assert finish("c1", "found") == Ok(Nil)
+  let assert Error(mcp_calls.Broken(_)) = finish("c1", "other")
+  let assert Error(mcp_calls.Broken(_)) = finish("c2", "found")
+  assert start("c1", "crm/find", "{}") == Ok(Finished("found"))
+  assert find("c1", "{\"a\":1}") == Ok(Reused)
+  assert find("c2", "{}") == Ok(New)
+}
+
+pub fn a_call_is_let_through_once_test() {
+  use db <- with_database
+  let turn_id = turn()
+  let start = mcp_calls.start_call(
+    db,
+    turn_id:,
+    call_id: _,
+    tool: "t",
+    arguments: "{}",
+  )
+  let allow = fn(call_id, tool) {
+    mcp_calls.allow_call(db, turn_id:, call_id:, tool:, arguments: "{}")
+  }
+  let close = mcp_calls.close_call(db, turn_id:, call_id: _, result: "not sent")
+  assert allow("c1", "t") == Ok(False)
+  let assert Ok(New) = start("c1")
+  assert allow("c1", "other") == Ok(False)
+  assert allow("c1", "t") == Ok(True)
+  assert allow("c1", "t") == Ok(False)
+  // Whoever closes it learns that it may have been sent.
+  assert close("c1") == Ok(False)
+  let assert Ok(New) = start("c2")
+  assert close("c2") == Ok(True)
+  assert allow("c2", "t") == Ok(False)
+  assert start("c2") == Ok(Finished("not sent"))
+}
+
+pub fn of_twenty_at_once_one_is_new_test() {
+  use db <- with_database
+  let turn_id = turn()
+  let answers = process.new_subject()
+  list.repeat(Nil, 20)
+  |> list.each(fn(_) {
+    use <- process.spawn
+    mcp_calls.start_call(
+      db,
+      turn_id:,
+      call_id: "c1",
+      tool: "crm/find",
+      arguments: "{}",
+    )
+    |> process.send(answers, _)
+  })
+  let seen =
+    list.repeat(Nil, 20)
+    |> list.map(fn(_) {
+      let assert Ok(answer) = process.receive(answers, 10_000)
+      answer
+    })
+  assert list.count(seen, fn(answer) { answer == Ok(New) }) == 1
+  assert list.count(seen, fn(answer) { answer == Ok(Unfinished) }) == 19
+}
