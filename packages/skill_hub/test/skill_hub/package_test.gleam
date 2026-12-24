@@ -187,7 +187,7 @@ pub fn a_manifest_names_another_file_and_its_hooks_are_reported_test() -> Nil {
 pub fn what_cannot_be_read_of_a_manifest_is_reported_test() -> Nil {
   assert left_of([file(".mcp.json", "[[[[")])
     == [#(".mcp.json", "unreadable_manifest")]
-  assert left_of([file(".mcp.json", string.repeat(" ", 100_001))])
+  assert left_of([file(".mcp.json", string.repeat(" ", 200_001))])
     == [#(".mcp.json", "too_large")]
   let unseen =
     "{\"a\\u0000\":{\"url\":\"https://x\"},\"b\":{\"url\":\"https://x/\\u202e\"}}"
@@ -236,4 +236,43 @@ pub fn the_named_directory_names_a_skill_at_its_top_test() -> Nil {
   let entries = [file("skills/pdf/SKILL.md", "Words only.")]
   let assert Ok(package) = skill_hub.read_package(entries, under: "skills/pdf")
   assert drafted(package) == [#("pdf", ["SKILL.md"])]
+}
+
+pub fn a_file_that_many_plugins_name_is_read_once_test() -> Nil {
+  let plugins =
+    list.repeat(Nil, 100)
+    |> list.index_map(fn(_, index) {
+      file(
+        int.to_string(index) <> "/.claude-plugin/plugin.json",
+        "{\"mcpServers\":[\"./s.json\",\"./s.json\"]}",
+      )
+    })
+  let servers = file("0/s.json", "{\"a\":{\"command\":\"x\"}}")
+  let left_out = left_of([servers, ..plugins])
+  // 50 manifests are read; the rest is said to be too much.
+  assert list.count(left_out, fn(left) { left.1 == "local_server" }) <= 1
+  assert list.any(left_out, fn(left) { left.1 == "too_large" })
+}
+
+pub fn a_named_file_that_is_not_there_is_reported_and_hooks_stay_test() -> Nil {
+  let commands =
+    list.repeat(Nil, 300)
+    |> list.index_map(fn(_, index) {
+      "\"s" <> int.to_string(index) <> "\":{\"command\":\"x\"}"
+    })
+    |> string.join(",")
+  let entries = [
+    file(
+      ".claude-plugin/plugin.json",
+      "{\"mcpServers\":\"./my.mcp.json\",\"hooks\":{}}",
+    ),
+    file("my.mcp.json", "{" <> commands <> "}"),
+  ]
+  let left_out = left_of(entries)
+  assert list.contains(left_out, #(".claude-plugin/plugin.json: hooks", "hook"))
+  assert list.contains(left_out, #("", "report_cut"))
+  let missing = [
+    file(".claude-plugin/plugin.json", "{\"mcpServers\":\"./cfg/.mcp.json\"}"),
+  ]
+  assert left_of(missing) == [#("cfg/.mcp.json", "unreadable_manifest")]
 }

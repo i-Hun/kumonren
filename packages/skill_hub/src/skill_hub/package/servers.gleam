@@ -22,14 +22,20 @@ import skill_hub/outside.{
 
 const limit = 50
 
-/// In bytes, of one manifest. A larger one is not parsed.
-const manifest_limit = 100_000
+/// In bytes, of all manifests together: parsing is the costly part.
+const manifest_limit = 200_000
+
+const manifest_count = 50
+
+/// Lines about manifests in the report.
+const report_limit = 200
 
 const name_limit = 100
 
 const url_limit = 2000
 
-/// What one manifest names: the servers by name, and whether it has hooks.
+/// What one manifest names: the servers by name, whether it has hooks, and the
+/// other files with servers.
 type Manifest {
   Manifest(servers: List(#(String, Dynamic)), hooks: Bool, more: List(String))
 }
@@ -39,8 +45,44 @@ type Found {
   Left(LeftOut)
 }
 
+/// A file to read once: its path, the root of its plugin and whether it is the
+/// manifest of a plugin.
+type Wanted {
+  Wanted(path: String, root: String, plugin: Bool)
+}
+
+/// What is read so far. Every list is newest first. `about` is what is said
+/// about whole manifests and their hooks.
+type Taken {
+  Taken(
+    found: List(Found),
+    about: List(LeftOut),
+    seen: set.Set(String),
+    bytes: Int,
+    count: Int,
+  )
+}
+
 pub fn read(entries: List(Entry)) -> #(List(Server), List(LeftOut)) {
-  let found = list.flat_map(entries, manifest(_, entries))
+  let files =
+    list.map(entries, fn(entry) { #(entry.path, entry) }) |> dict.from_list
+  let named = list.filter_map(entries, wanted)
+  let taken =
+    walk(files, named, [], Taken([], [], set.new(), manifest_limit, 0))
+  let #(servers, left_out) = kept(list.reverse(taken.found))
+  // Hooks and whole files first, so that a cut takes servers only.
+  let report = list.append(list.reverse(taken.about), left_out)
+  case list.drop(report, report_limit) {
+    [] -> #(servers, report)
+    _ -> #(
+      servers,
+      list.append(list.take(report, report_limit), [LeftOut("", "report_cut")]),
+    )
+  }
+}
+
+/// Each server once, up to the limit.
+fn kept(found: List(Found)) -> #(List(Server), List(LeftOut)) {
   let #(servers, left_out, _) =
     list.fold(found, #([], [], set.new()), fn(taken, found) {
       let #(servers, left_out, seen) = taken
@@ -62,100 +104,123 @@ pub fn read(entries: List(Entry)) -> #(List(Server), List(LeftOut)) {
           }
       }
     })
-  #(list.reverse(servers), list.reverse(left_out) |> list.take(limit * 4))
+  #(list.reverse(servers), list.reverse(left_out))
 }
 
-fn manifest(entry: Entry, entries: List(Entry)) -> List(Found) {
+fn wanted(entry: Entry) -> Result(Wanted, Nil) {
   case list.reverse(string.split(entry.path, "/")) {
-    [".mcp.json", ..] -> file(entry, entry.path, flat: True)
+    [".mcp.json", ..] -> Ok(Wanted(entry.path, "", False))
     ["plugin.json", ".claude-plugin", ..above] -> {
       let root = case above {
         [] -> ""
         _ -> string.join(list.reverse(above), "/") <> "/"
       }
-      plugin(entry, root, entries)
+      Ok(Wanted(entry.path, root, True))
     }
-    _ -> []
+    _ -> Error(Nil)
   }
 }
 
-/// The manifest of a plugin names its servers in place, or in another file.
-fn plugin(entry: Entry, root: String, entries: List(Entry)) -> List(Found) {
-  case parsed(entry, entry.path, flat: False) {
-    Error(left) -> [Left(left)]
-    Ok(Manifest(servers:, hooks:, more:)) -> {
-      let hooks = case hooks {
-        True -> [Left(LeftOut(entry.path <> ": hooks", "hook"))]
-        False -> []
+/// The named manifests first, then the files that plugins name, which `next`
+/// collects.
+fn walk(
+  files: dict.Dict(String, Entry),
+  now: List(Wanted),
+  next: List(Wanted),
+  taken: Taken,
+) -> Taken {
+  case now, next {
+    [], [] -> taken
+    [], _ -> walk(files, list.reverse(next), [], taken)
+    [first, ..rest], _ -> {
+      use <- bool.lazy_guard(
+        when: set.contains(taken.seen, first.path),
+        return: fn() { walk(files, rest, next, taken) },
+      )
+      let taken = Taken(..taken, seen: set.insert(taken.seen, first.path))
+      let #(taken, more) = one(files, first, taken)
+      walk(files, rest, list.append(more, next), taken)
+    }
+  }
+}
+
+/// Reads one manifest, within what is left for all of them.
+fn one(
+  files: dict.Dict(String, Entry),
+  wanted: Wanted,
+  taken: Taken,
+) -> #(Taken, List(Wanted)) {
+  let left = fn(taken: Taken, reason) {
+    let line = LeftOut(wanted.path, reason)
+    #(Taken(..taken, about: [line, ..taken.about]), [])
+  }
+  case dict.get(files, wanted.path) |> result.map(fn(entry) { entry.content }) {
+    Error(Nil) -> left(taken, "unreadable_manifest")
+    Ok(Link) -> left(taken, "link")
+    Ok(Regular(bytes)) -> {
+      let size = bit_array.byte_size(bytes)
+      use <- bool.lazy_guard(
+        when: size > taken.bytes || taken.count >= manifest_count,
+        return: fn() { left(taken, "too_large") },
+      )
+      let taken =
+        Taken(..taken, bytes: taken.bytes - size, count: taken.count + 1)
+      case parsed(bytes, flat: !wanted.plugin) {
+        Error(Nil) -> left(taken, "unreadable_manifest")
+        Ok(manifest) -> add(wanted, manifest, taken)
       }
-      let more =
-        list.flat_map(list.take(more, 10), fn(path) {
-          let path = case path {
-            "./" <> rest -> root <> rest
-            _ -> root <> path
-          }
-          // `.mcp.json` is read by its name.
-          use <- bool.guard(
-            when: string.ends_with(path, ".mcp.json"),
-            return: [],
-          )
-          case list.find(entries, fn(entry) { entry.path == path }) {
-            Ok(other) -> file(other, path, flat: True)
-            Error(Nil) -> [Left(LeftOut(path, "unreadable_manifest"))]
-          }
-        })
-      list.flatten([list.map(servers, server(entry.path, _)), hooks, more])
     }
   }
 }
 
-fn file(entry: Entry, path: String, flat flat: Bool) -> List(Found) {
-  case parsed(entry, path, flat:) {
-    Error(left) -> [Left(left)]
-    Ok(Manifest(servers:, ..)) -> list.map(servers, server(path, _))
+fn add(
+  wanted: Wanted,
+  manifest: Manifest,
+  taken: Taken,
+) -> #(Taken, List(Wanted)) {
+  let about = case manifest.hooks && wanted.plugin {
+    True -> [LeftOut(wanted.path <> ": hooks", "hook"), ..taken.about]
+    False -> taken.about
   }
+  let found =
+    list.fold(manifest.servers, taken.found, fn(found, named) {
+      [server(wanted.path, named), ..found]
+    })
+  let more =
+    list.map(manifest.more, fn(other) {
+      let other = case other {
+        "./" <> rest -> rest
+        _ -> other
+      }
+      Wanted(wanted.root <> other, wanted.root, False)
+    })
+  #(Taken(..taken, found:, about:), more)
 }
 
 /// `flat` also takes a file that is the map of servers itself.
-fn parsed(
-  entry: Entry,
-  path: String,
-  flat flat: Bool,
-) -> Result(Manifest, LeftOut) {
-  let unreadable = LeftOut(path, "unreadable_manifest")
-  case entry.content {
-    Link -> Error(LeftOut(path, "link"))
-    Regular(bytes) -> {
-      use <- bool.guard(
-        when: bit_array.byte_size(bytes) > manifest_limit,
-        return: Error(LeftOut(path, "too_large")),
+fn parsed(bytes: BitArray, flat flat: Bool) -> Result(Manifest, Nil) {
+  let object = decode.dict(decode.string, decode.dynamic)
+  use fields <- result.try(
+    bit_array.to_string(bytes)
+    |> result.try(fn(text) {
+      json.parse(text, object) |> result.replace_error(Nil)
+    }),
+  )
+  let hooks = dict.has_key(fields, "hooks")
+  case dict.get(fields, "mcpServers") {
+    Error(Nil) if flat -> Ok(Manifest(dict.to_list(fields), hooks:, more: []))
+    Error(Nil) -> Ok(Manifest([], hooks:, more: []))
+    Ok(value) -> {
+      let named =
+        decode.one_of(object |> decode.map(fn(map) { #(map, []) }), [
+          decode.string |> decode.map(fn(one) { #(dict.new(), [one]) }),
+          decode.list(decode.string)
+            |> decode.map(fn(many) { #(dict.new(), many) }),
+        ])
+      use #(map, more) <- result.map(
+        decode.run(value, named) |> result.replace_error(Nil),
       )
-      let object = decode.dict(decode.string, decode.dynamic)
-      use fields <- result.try(
-        bit_array.to_string(bytes)
-        |> result.try(fn(text) {
-          json.parse(text, object) |> result.replace_error(Nil)
-        })
-        |> result.replace_error(unreadable),
-      )
-      let hooks = dict.has_key(fields, "hooks")
-      case dict.get(fields, "mcpServers") {
-        Error(Nil) if flat ->
-          Ok(Manifest(dict.to_list(fields), hooks: False, more: []))
-        Error(Nil) -> Ok(Manifest([], hooks:, more: []))
-        Ok(value) -> {
-          let named =
-            decode.one_of(object |> decode.map(fn(map) { #(map, []) }), [
-              decode.string |> decode.map(fn(one) { #(dict.new(), [one]) }),
-              decode.list(decode.string)
-                |> decode.map(fn(many) { #(dict.new(), many) }),
-            ])
-          use #(map, more) <- result.map(
-            decode.run(value, named) |> result.replace_error(unreadable),
-          )
-          Manifest(dict.to_list(map), hooks:, more:)
-        }
-      }
+      Manifest(dict.to_list(map), hooks:, more:)
     }
   }
 }
