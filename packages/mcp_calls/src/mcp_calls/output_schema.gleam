@@ -218,8 +218,8 @@ pub fn show(
   |> result.unwrap(Hidden)
 }
 
-/// The allowed part of a value and whether that is all of it, or an error when the
-/// value is not one that the schema describes.
+/// The allowed part of a value and whether that is all of it, or an error when
+/// the value is not one that the schema describes.
 fn allowed(schema: Schema, value: Value) -> Result(#(Json, Extent), NotShown) {
   case value, schema.only {
     Scalar(kinds:, json:), only -> {

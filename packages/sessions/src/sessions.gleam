@@ -93,7 +93,7 @@ pub type Entry {
     sequence: Int,
     text: String,
     turn: Option(Turn),
-    /// `None` for a message with a turn of its own.
+    /// `None` when the message was not meant for a running turn.
     correction: Option(Correction),
   )
 }
@@ -223,7 +223,7 @@ pub fn release_claim(
   renewal.release(db, id, number) |> result.map_error(refused)
 }
 
-/// What `acknowledge` hears: the journal has the batch for the first time.
+/// For `acknowledge`: whether the journal has the batch for the first time.
 pub const first_write = steering.FirstWrite
 
 pub const repeated_write = steering.RepeatedWrite
