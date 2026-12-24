@@ -173,6 +173,26 @@ pub fn a_young_send_without_an_answer_may_still_answer_test() -> Nil {
   assert calls(inbox) == ["find r", "reserve r", "mark_sent r"]
 }
 
+/// Maintenance returned the money of `r`, which was never sent.
+pub fn a_released_request_is_sent_under_the_next_id_test() -> Nil {
+  let inbox = process.new_subject()
+  let new = meter(inbox, [])
+  let meter =
+    ports.Meter(..new, mark_sent: fn(id) {
+      case id {
+        "r" -> Error(ports.AlreadyReleased)
+        _ -> new.mark_sent(id)
+      }
+    })
+  assert complete(inbox, meter, answers(inbox, []), 0)
+    == Ok(completion(["released"]))
+  assert calls(inbox)
+    == [
+      "find r", "reserve r", "find r/2", "reserve r/2", "mark_sent r/2",
+      "send r/2", "save r/2", "settle r/2",
+    ]
+}
+
 /// The first reservation is neither settled nor released.
 pub fn an_abandoned_send_is_followed_by_one_under_the_next_id_test() -> Nil {
   let inbox = process.new_subject()
