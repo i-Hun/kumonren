@@ -29,7 +29,12 @@ pub fn cancel(
             reason: "",
             note: "",
           )
-        _ -> Ok(Nil)
+        domain.Todo
+        | domain.Ready
+        | domain.Blocked
+        | domain.Review
+        | domain.Done
+        | domain.Cancelled -> Ok(Nil)
       })
       domain.Apply
     }

@@ -2,9 +2,7 @@
 //// without a clear reply is repeated with the same key and body.
 
 import agent_loop.{type PortError, type ToolCall}
-import engine/hub_client.{
-  type Send, type Turn, Call, code_of, decode_reply, path, timeout_ms,
-}
+import engine/hub_client.{type Send, type Turn, Call}
 import engine/wire
 import gleam/dynamic/decode.{type Decoder}
 import gleam/erlang/process
@@ -109,20 +107,26 @@ fn model_try(
   pause_ms: Int,
 ) -> Result(a, PortError) {
   let outcome =
-    send(Call(path(turn, "model-calls"), turn.token, key, text, timeout_ms:))
+    send(Call(
+      hub_client.path(turn, "model-calls"),
+      turn.token,
+      key,
+      text,
+      timeout_ms: hub_client.timeout_ms,
+    ))
   case attempts > 1 && no_answer_yet(outcome) {
     True -> {
       pause(pause_ms)
       model_try(send, turn, key, text, decoder, attempts - 1, pause_ms)
     }
-    False -> decode_reply(outcome, decoder)
+    False -> hub_client.decode_reply(outcome, decoder)
   }
 }
 
 fn no_answer_yet(outcome: Result(#(Int, String), Nil)) -> Bool {
   case outcome {
     Error(Nil) -> True
-    Ok(#(409, reply)) -> code_of(409, reply) == "already_requested"
+    Ok(#(409, reply)) -> hub_client.code_of(409, reply) == "already_requested"
     Ok(_) -> False
   }
 }

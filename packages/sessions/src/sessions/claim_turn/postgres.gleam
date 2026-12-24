@@ -85,7 +85,11 @@ fn claim(
 
 /// The running index is ours now. Read a fresh snapshot before committing
 /// the claim: the previous owner may have ended with a driver still busy.
-fn check_sandbox(tx: pog.Connection, name: String, turn_id: String) {
+fn check_sandbox(
+  tx: pog.Connection,
+  name: String,
+  turn_id: String,
+) -> Result(Nil, StoreError) {
   case name {
     "" -> Ok(Nil)
     _ -> {

@@ -157,7 +157,12 @@ fn held(operation: Operation) -> Nil {
   wisp.log_error("sandbox operation not confirmed finished: " <> operation.id)
 }
 
-fn admit(operation: Operation, action: Action, turn_id: String, token: String) {
+fn admit(
+  operation: Operation,
+  action: Action,
+  turn_id: String,
+  token: String,
+) -> Result(Nil, Failure) {
   let action = case action {
     Command -> "command"
     Start -> "start"
@@ -192,7 +197,11 @@ fn finish(operation: Operation) -> Result(Nil, Failure) {
   }
 }
 
-fn post(operation: Operation, path: String, fields: List(#(String, Json))) {
+fn post(
+  operation: Operation,
+  path: String,
+  fields: List(#(String, Json)),
+) -> Result(Int, ffi.HttpFailure) {
   let body =
     json.object([#("operation_id", json.string(operation.id)), ..fields])
   ffi.http_post(
