@@ -5,6 +5,7 @@ import AnswerText from '~/components/AnswerText.vue'
 import ApprovalCard from '~/components/ApprovalCard.vue'
 import ConversationView from '~/components/ConversationView.vue'
 import MessageBox from '~/components/MessageBox.vue'
+import SideMenu from '~/components/SideMenu.vue'
 import SignIn from '~/components/SignIn.vue'
 import StatusLine from '~/components/StatusLine.vue'
 import TurnView from '~/components/TurnView.vue'
@@ -165,6 +166,22 @@ describe('the status line', () => {
     expect(await text({ turn: turn() })).toContain('Working')
     expect(await text({ turn: turn({ state: 'waiting' }) })).toContain('Waiting for your answer')
     expect(await text({ turn: turn(), connected: false })).toContain('Connection lost')
+  })
+})
+
+describe('the menu', () => {
+  it('leads to the people for an administrator only', async () => {
+    const me = (id: string, administrator: boolean) =>
+      json({ person: { id, name: id }, form_key: 'k', administrator })
+    hub({ 'GET /api/v1/me': [me('ann', true), me('bob', false)] })
+    const session = useSessionStore()
+    await session.load()
+    const menu = await mountSuspended(SideMenu)
+    expect(menu.find('a[href="/app/people"]').text()).toBe('People')
+
+    await session.load()
+    await vi.waitFor(() => expect(menu.text()).toContain('bob'))
+    expect(menu.find('nav').text()).not.toContain('People')
   })
 })
 

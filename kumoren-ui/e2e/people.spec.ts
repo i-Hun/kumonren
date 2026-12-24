@@ -17,6 +17,8 @@ test('an administrator sees the people, and the local user stays', async ({ page
 
   await expect(page.getByRole('alert')).toHaveText('The local user cannot be shut out.')
   await expect(dialog).toBeHidden()
+  // The dialog has closed and has not taken the focus back.
+  await expect(page.getByRole('alert')).toBeFocused()
   await expect(row).toContainText('Administrator')
   await page.waitForLoadState('networkidle')
 })

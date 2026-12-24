@@ -17,6 +17,12 @@ const running = ref<{ id: string; change: 'in' | 'out' }>()
 /** Whom the question is about. It stays while the dialog closes. */
 const asked = ref<Person>()
 const asking = ref(false)
+/** The person said yes to the question, and the dialog closes. */
+const agreed = ref(false)
+const doneLine = ref<HTMLElement>()
+const problemLine = ref<HTMLElement>()
+const line = 'rounded-md outline-primary/25 focus-visible:outline-3'
+const pinned = `${line} sticky top-0 z-10 bg-default py-2`
 
 const decides = computed(() => session.administrator && !refused.value)
 const many = computed(() => (people.value?.length ?? 0) > 10)
@@ -41,20 +47,54 @@ async function load() {
   const read = await outcome(api.GET('/api/v1/people'))
   refused.value = !read.ok && read.code === 'forbidden'
   if (read.ok) people.value = read.data.people
-  else if (!refused.value) problem.value ||= problemText(read)
+  // The session knows the right too, and the menu goes by it.
+  else if (refused.value) await session.load()
+  else problem.value ||= problemText(read)
+}
+
+/** Reads the list with nothing said before. */
+function open() {
+  problem.value = ''
+  done.value = ''
+  return load()
+}
+
+async function tryAgain() {
+  await open()
+  if (problem.value) await focusNews()
+}
+
+/** The pressed button waits or is gone, so the focus goes to what happened. */
+async function focusNews() {
+  await nextTick()
+  const news = problemLine.value ?? (done.value ? doneLine.value : undefined)
+  news?.focus({ preventScroll: true })
+}
+
+/** The dialog would give the focus back to the button that opened it. After a
+ * yes it belongs to the news, which may have come before the dialog was gone. */
+function leaveDialog(event: Event) {
+  if (!agreed.value) return
+  event.preventDefault()
+  if (!running.value) void focusNews()
 }
 
 function ask(person: Person) {
   asked.value = person
+  agreed.value = false
   asking.value = true
 }
 
 async function shutOut() {
+  // A second click while the dialog closes.
+  if (!asking.value) return
   asking.value = false
+  agreed.value = true
   if (asked.value) await change(asked.value, false)
 }
 
 async function change(person: Person, admitted: boolean) {
+  if (running.value) return
   running.value = { id: person.id, change: admitted ? 'in' : 'out' }
   problem.value = ''
   done.value = ''
@@ -65,8 +105,10 @@ async function change(person: Person, admitted: boolean) {
     }),
   )
   if (!answer.ok) {
+    refused.value = answer.code === 'forbidden'
     // The common words for `forbidden` speak of a scope, and here is none.
-    problem.value = answer.code === 'forbidden' ? onlyAdministrators : problemText(answer)
+    problem.value = refused.value ? onlyAdministrators : problemText(answer)
+    if (refused.value) await session.load()
     await load()
   } else if (answer.data.id === session.person?.id && !admitted) {
     // The session is over, and the hub leads to the sign-in.
@@ -77,20 +119,28 @@ async function change(person: Person, admitted: boolean) {
     done.value = admitted ? `${now.name} may sign in now.` : `${now.name} is shut out.`
   }
   running.value = undefined
+  await focusNews()
 }
 
-useWhenSignedIn(() => {
-  problem.value = ''
-  done.value = ''
-  return load()
-})
+useWhenSignedIn(open)
 </script>
 
 <template>
   <ScrollPage title="People">
-    <p v-if="!decides" :role="refused ? 'alert' : undefined">
+    <!-- Always there: a screen reader tells a change of the text, not a new line.
+         In sight also from the end of a long list. -->
+    <p
+      ref="doneLine"
+      role="status"
+      tabindex="-1"
+      :class="done ? [pinned, 'wrap-anywhere'] : 'sr-only'"
+    >
+      {{ done }}
+    </p>
+    <p v-if="!decides && refused" ref="problemLine" role="alert" tabindex="-1" :class="line">
       {{ onlyAdministrators }}
     </p>
+    <p v-else-if="!decides">{{ onlyAdministrators }}</p>
     <template v-else>
       <UInput
         v-if="many"
@@ -100,13 +150,21 @@ useWhenSignedIn(() => {
         placeholder="Find by name or subject"
         class="w-full"
       />
-      <!-- In sight also from the end of a long list. -->
-      <p v-if="done" role="status" class="sticky top-0 z-10 bg-default py-2 wrap-anywhere">
-        {{ done }}
-      </p>
-      <p v-if="problem" role="alert" class="sticky top-0 z-10 bg-default py-2 text-error">
+      <p
+        v-if="problem"
+        ref="problemLine"
+        role="alert"
+        tabindex="-1"
+        :class="[pinned, 'text-error']"
+      >
         {{ problem }}
       </p>
+      <template v-if="!people">
+        <UButton v-if="problem" color="neutral" variant="subtle" @click="tryAgain">
+          Try again
+        </UButton>
+        <p v-else role="status" class="text-center text-muted">Loading…</p>
+      </template>
       <p v-if="people && !found.length">Nobody was found.</p>
       <section v-if="waiting.length">
         <h2 class="text-lg font-semibold text-highlighted">
@@ -143,6 +201,7 @@ useWhenSignedIn(() => {
         :title="`Shut out ${asked?.name}?`"
         :description="consequence"
         :close="false"
+        :content="{ onCloseAutoFocus: leaveDialog }"
         :ui="{ title: 'wrap-anywhere', footer: 'justify-end' }"
       >
         <template #footer>

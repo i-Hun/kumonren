@@ -1,8 +1,7 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
-import type { VueWrapper } from '@vue/test-utils'
+import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '~/app.vue'
-import SideMenu from '~/components/SideMenu.vue'
 import PeoplePage from '~/pages/people.vue'
 import { useSessionStore } from '~/stores/session'
 import type { components } from '~/types/api'
@@ -51,7 +50,11 @@ let page: VueWrapper
 async function open(people: Person[], more: Routes = {}, whole = false) {
   const standIn = hub({ 'GET /api/v1/people': [list(...people)], ...more })
   if (!whole) await useSessionStore().load()
-  page = await mountSuspended(whole ? App : PeoplePage, { route: '/people' })
+  page = await mountSuspended(whole ? App : PeoplePage, {
+    route: '/people',
+    // Only what is in the document can have the focus.
+    attachTo: document.body,
+  })
   await vi.waitFor(() => expect(page.text()).toContain(people[0]!.subject))
   return standIn
 }
@@ -66,10 +69,13 @@ function dialog() {
   return document.querySelector('[role="dialog"]')
 }
 
-async function answerDialog(name: string) {
+async function dialogButton(name: string) {
   await vi.waitFor(() => expect(dialog()).not.toBeNull())
-  const found = [...dialog()!.querySelectorAll('button')].find((one) => one.textContent === name)
-  found!.click()
+  return [...dialog()!.querySelectorAll('button')].find((one) => one.textContent === name)!
+}
+
+async function answerDialog(name: string) {
+  ;(await dialogButton(name)).click()
   await vi.waitFor(() => expect(dialog()).toBeNull())
 }
 
@@ -80,6 +86,7 @@ afterEach(() => {
   // The store outlives a test.
   useSessionStore().$patch({ status: 'unknown', person: null, pagesOf: null, administrator: false })
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 describe('people', () => {
@@ -190,9 +197,9 @@ describe('people', () => {
   })
 
   it('takes the list away when the right is gone meanwhile', async () => {
-    await open([ann, bob], {
+    const { to } = await open([ann, bob], {
+      'GET /api/v1/me': [signedIn(), signedIn(false)],
       'PUT /api/v1/people/bob/access': [refused('forbidden', 403)],
-      'GET /api/v1/people': [list(ann, bob), refused('forbidden', 403)],
     })
 
     await button('Shut out Bob')!.trigger('click')
@@ -200,6 +207,9 @@ describe('people', () => {
 
     await vi.waitFor(() => expect(page.find('[role="alert"]').text()).toBe(onlyAdministrators))
     expect(page.findAll('li')).toHaveLength(0)
+    // The session says it, and so the menu knows it too.
+    expect(useSessionStore().administrator).toBe(false)
+    expect(to('GET', '/api/v1/people')).toHaveLength(1)
   })
 
   it('ends signed out after shutting oneself out', async () => {
@@ -237,6 +247,129 @@ describe('people', () => {
     expect(to('GET', '/api/v1/people')).toHaveLength(2)
   })
 
+  it('sends one change for two clicks while the dialog closes', async () => {
+    let answer = (_: Response) => {}
+    const held = new Promise<Response>((resolve) => (answer = resolve))
+    const { asked } = await open([ann, bob], { 'PUT /api/v1/people/bob/access': [() => held] })
+    await button('Shut out Bob')!.trigger('click')
+    const confirm = await dialogButton('Shut out')
+
+    confirm.click()
+    confirm.click()
+    answer(json({ ...bob, access: 'shut_out' })())
+
+    await vi.waitFor(() => expect(page.find('[role="status"]').text()).toBe('Bob is shut out.'))
+    // The answer may come while the dialog is still closing.
+    confirm.click()
+    await flushPromises()
+    expect(changesOf(asked)).toHaveLength(1)
+  })
+
+  it('has the line for the news from the start and moves the focus to it', async () => {
+    await open([ada, ann, bob], {
+      'PUT /api/v1/people/ada/access': [json({ ...ada, access: 'admitted' })],
+      'PUT /api/v1/people/bob/access': [json({ ...bob, access: 'shut_out' })],
+    })
+    const line = page.find('[role="status"]').element
+    expect(line.textContent).toBe('')
+
+    await button('Let in Ada')!.trigger('click')
+    await vi.waitFor(() => expect(document.activeElement).toBe(line))
+    expect(line.textContent).toBe('Ada may sign in now.')
+
+    button('Shut out Bob')!.element.focus()
+    await button('Shut out Bob')!.trigger('click')
+    await answerDialog('Shut out')
+    await vi.waitFor(() => expect(line.textContent).toBe('Bob is shut out.'))
+    // The dialog gives the focus back a moment after it has closed.
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(document.activeElement).toBe(line)
+  })
+
+  it('keeps the focus on the news when the dialog is gone only after the answer', async () => {
+    // No animation runs here, so the closing one is only named, and ended below.
+    const styleOf = window.getComputedStyle.bind(window)
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element) =>
+      element.getAttribute('role') === 'dialog' && element.getAttribute('data-state') === 'closed'
+        ? ({ animationName: 'closing' } as CSSStyleDeclaration)
+        : styleOf(element),
+    )
+    await open([ann, bob], {
+      'PUT /api/v1/people/bob/access': [json({ ...bob, access: 'shut_out' })],
+    })
+    button('Shut out Ann')!.element.focus()
+    await button('Shut out Bob')!.trigger('click')
+    ;(await dialogButton('Shut out')).click()
+    const line = page.find('[role="status"]').element
+    await vi.waitFor(() => expect(document.activeElement).toBe(line))
+    expect(dialog()).not.toBeNull()
+
+    const ended = new Event('animationend')
+    dialog()!.dispatchEvent(Object.assign(ended, { animationName: 'closing' }))
+    await vi.waitFor(() => expect(dialog()).toBeNull())
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect(document.activeElement).toBe(line)
+  })
+
+  it('gives the focus back to the button when shutting out is cancelled', async () => {
+    await open([ann, bob])
+    const pressed = button('Shut out Bob')!
+    pressed.element.focus()
+    await pressed.trigger('click')
+    await answerDialog('Cancel')
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(pressed.element))
+  })
+
+  it('keeps the reason of a refusal when the list cannot be read after it', async () => {
+    const { to } = await open([ann, bob], {
+      'PUT /api/v1/people/bob/access': [refused('local_user', 409)],
+      'GET /api/v1/people': [list(ann, bob), refused('try_again', 503)],
+    })
+
+    await button('Shut out Bob')!.trigger('click')
+    await answerDialog('Shut out')
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(page.find('[role="alert"]').element))
+    expect(to('GET', '/api/v1/people')).toHaveLength(2)
+    expect(page.find('[role="alert"]').text()).toBe('The local user cannot be shut out.')
+    expect(button('Shut out Bob')).toBeDefined()
+    expect(button('Try again')).toBeUndefined()
+  })
+
+  it('reads the list again when the first reading failed', async () => {
+    let answer = (_: Response) => {}
+    const held = new Promise<Response>((resolve) => (answer = resolve))
+    const { to } = hub({ 'GET /api/v1/people': [() => held, list(ann)] })
+    await useSessionStore().load()
+    page = await mountSuspended(PeoplePage)
+    expect(page.text()).toContain('Loading…')
+
+    answer(refused('try_again', 503)())
+    await vi.waitFor(() => expect(button('Try again')).toBeDefined())
+    expect(page.find('[role="alert"]').text()).toContain('The hub cannot do this right now')
+    expect(page.text()).not.toContain('Loading…')
+    await button('Try again')!.trigger('click')
+
+    await vi.waitFor(() => expect(page.text()).toContain('subject-of-ann'))
+    expect(page.find('[role="alert"]').exists()).toBe(false)
+    expect(button('Try again')).toBeUndefined()
+    expect(to('GET', '/api/v1/people')).toHaveLength(2)
+  })
+
+  it('takes the link away too when the hub refuses the list', async () => {
+    const { to } = hub({
+      'GET /api/v1/me': [signedIn(), signedIn(false)],
+      'GET /api/v1/people': [refused('forbidden', 403)],
+    })
+    page = await mountSuspended(App, { route: '/people' })
+
+    await vi.waitFor(() => expect(page.find('main').text()).toContain(onlyAdministrators))
+    await vi.waitFor(() => expect(page.find('nav').text()).not.toContain('People'))
+    expect(to('GET', '/api/v1/me')).toHaveLength(2)
+  })
+
   it('shows a name as text, never as HTML', async () => {
     await open([ann, person('<b>Eve</b>', { id: 'eve' })])
 
@@ -262,19 +395,5 @@ describe('people', () => {
     await find.setValue('nobody like this')
     expect(page.findAll('li')).toHaveLength(0)
     expect(page.text()).toContain('Nobody was found.')
-  })
-})
-
-describe('the link to the people', () => {
-  it('is there for an administrator only', async () => {
-    hub({ 'GET /api/v1/me': [signedIn(), signedIn(false, 'bob')] })
-    const session = useSessionStore()
-    await session.load()
-    page = await mountSuspended(SideMenu)
-    expect(page.find('a[href="/app/people"]').text()).toBe('People')
-
-    await session.load()
-    await vi.waitFor(() => expect(page.text()).toContain('bob'))
-    expect(page.find('nav').text()).not.toContain('People')
   })
 })
