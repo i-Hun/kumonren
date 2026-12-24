@@ -1,7 +1,7 @@
 //// Public entry of the approvals module. Other packages import only this file.
 ////
 //// One yes of a person permits exactly one run of one tool with exactly the
-//// arguments that the person saw.
+//// arguments that the person saw, or one run of each call in a list of them.
 ////
 //// The types are repeated in `approvals/domain`, because the slices need them
 //// and cannot import this file.
@@ -228,6 +228,26 @@ pub fn use_for_send(
   use_once(store, request_id:, turn_id:, tool:, arguments:)
 }
 
+/// Uses the yes for a list of calls and gives each of them a yes of its own, of
+/// the same person, which `use_for_send` takes and which lasts as long as the
+/// question could. In the transaction of the caller, as there. A call is the id
+/// of its request, its tool and its arguments.
+pub fn use_for_list(
+  tx: pog.Connection,
+  request_id: String,
+  turn_id: String,
+  tool: String,
+  arguments: String,
+  calls: List(#(String, String, String)),
+) -> Result(Nil, Refusal) {
+  let store =
+    ports.Store(..postgres(tx), use_once: fn(id, action) {
+      use _ <- result.try(use_once_postgres.within(tx, id, action))
+      send_postgres.allow_calls(tx, id, turn_id, calls)
+    })
+  use_once(store, request_id:, turn_id:, tool:, arguments:)
+}
+
 pub fn find_send(
   db: pog.Connection,
   turn_id: String,
@@ -267,15 +287,15 @@ pub fn open_question(
   |> result.map_error(store_error_to_refusal)
 }
 
-/// Whether an earlier send of this turn with this tool, not the one of
+/// Whether an earlier send of this turn with one of the tools, not the one of
 /// `request_id`, has no result.
 pub fn earlier_unknown(
   db: pog.Connection,
   turn_id: String,
-  tool: String,
+  tools: List(String),
   request_id: String,
 ) -> Result(Bool, Refusal) {
-  send_postgres.earlier_unknown(db, turn_id, tool, request_id)
+  send_postgres.earlier_unknown(db, turn_id, tools, request_id)
   |> result.map_error(store_error_to_refusal)
 }
 
