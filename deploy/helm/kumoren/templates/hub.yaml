@@ -17,6 +17,46 @@ spec:
     spec:
       automountServiceAccountToken: false
       {{- include "kumoren.pod" . | nindent 6 }}
+      {{- $migrates := eq (toString .Values.migrate.mode) "initContainer" }}
+      {{- if or .Values.hub.extraCertificates $migrates }}
+      initContainers:
+        {{- if .Values.hub.extraCertificates }}
+        # Erlang reads one file, so the usual authorities and yours go into one.
+        - name: certificates
+          image: {{ .Values.images.hub | quote }}
+          {{- include "kumoren.container" . | nindent 10 }}
+          command:
+            - sh
+            - -ec
+            - |
+              all=/certificates/ca-certificates.crt
+              awk 1 /etc/ssl/certs/ca-certificates.crt > "$all"
+              found=
+              # Not the names with two dots: Kubernetes keeps its own files there.
+              for file in /extra/* /extra/.[!.]*; do
+                [ -f "$file" ] || continue
+                if ! grep -q "BEGIN CERTIFICATE" "$file"; then
+                  echo "hub.extraCertificates: ${file#/extra/} has no certificate in PEM" >&2
+                  exit 1
+                fi
+                # A file may lack its last newline, and cat would join two lines.
+                awk 1 "$file" >> "$all"
+                found=yes
+              done
+              if [ -z "$found" ]; then
+                echo "hub.extraCertificates: the ConfigMap has no files" >&2
+                exit 1
+              fi
+          volumeMounts:
+            - {name: extra-certificates, mountPath: /extra, readOnly: true}
+            - {name: certificates, mountPath: /certificates}
+          resources:
+            {{- toYaml .Values.hub.resources | nindent 12 }}
+        {{- end }}
+        {{- if $migrates }}
+        {{- include "kumoren.migrate" . | nindent 8 }}
+        {{- end }}
+      {{- end }}
       containers:
         - name: hub
           image: {{ .Values.images.hub | quote }}
@@ -56,9 +96,19 @@ spec:
             {{- if .Values.hub.reportsConfigMap }}
             - {name: KUMOREN_REPORT_A, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 0) | quote }}}
             - {name: KUMOREN_REPORT_B, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 1) | quote }}}
+            {{- end }}
+          {{- if or .Values.hub.reportsConfigMap .Values.hub.extraCertificates }}
           volumeMounts:
+            {{- if .Values.hub.reportsConfigMap }}
             - {name: reports, mountPath: /reports, readOnly: true}
             {{- end }}
+            {{- if .Values.hub.extraCertificates }}
+            - name: certificates
+              mountPath: /etc/ssl/certs/ca-certificates.crt
+              subPath: ca-certificates.crt
+              readOnly: true
+            {{- end }}
+          {{- end }}
           ports:
             - {name: http, containerPort: 4000}
           readinessProbe:
@@ -71,10 +121,18 @@ spec:
             failureThreshold: 6
           resources:
             {{- toYaml .Values.hub.resources | nindent 12 }}
-      {{- with .Values.hub.reportsConfigMap }}
+      {{- if or .Values.hub.reportsConfigMap .Values.hub.extraCertificates }}
       volumes:
+        {{- with .Values.hub.reportsConfigMap }}
         - name: reports
           configMap: {name: {{ . | quote }}}
+        {{- end }}
+        {{- with .Values.hub.extraCertificates }}
+        - name: extra-certificates
+          configMap: {name: {{ . | quote }}}
+        - name: certificates
+          emptyDir: {}
+        {{- end }}
       {{- end }}
 ---
 apiVersion: v1

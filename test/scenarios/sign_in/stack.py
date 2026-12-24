@@ -95,7 +95,9 @@ class Stack:
         """An authority for this run and one certificate for both providers."""
         at = lambda name: str(self.files / name)
         openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
-                "-subj", "/CN=scenario", "-keyout", at("ca.key"), "-out", at("ca.crt"))
+                "-subj", "/CN=scenario", "-keyout", at("ca.key"), "-out", at("ca.crt"),
+                # Python 3.13 and later refuse an authority without it.
+                "-addext", "keyUsage=critical,keyCertSign,cRLSign")
         openssl("req", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=keycloak.test",
                 "-keyout", at("server.key"), "-out", at("server.csr"))
         (self.files / "names").write_text("subjectAltName=DNS:keycloak.test,DNS:liar.test\n")

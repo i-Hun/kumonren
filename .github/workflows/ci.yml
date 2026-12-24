@@ -254,6 +254,7 @@ jobs:
         env:
           HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
       - run: deploy/kind/smoke.sh
+      - run: python3 test/scenarios/sign_in/kind.py
       - name: A second run upgrades the release
         run: deploy/kind/up.sh && deploy/kind/smoke.sh
       - if: failure()

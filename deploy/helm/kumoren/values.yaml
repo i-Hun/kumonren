@@ -49,6 +49,18 @@ images:
   # Names of Secrets with registry passwords.
   pullSecrets: []
 
+# How the tables of a new version get into the database.
+migrate:
+  # job: a Helm hook before the install or upgrade. If it fails, nothing changes.
+  # initContainer: in the pod of the hub, before it, for a namespace where the
+  # installer may not create Jobs. Several hubs take turns and one applies them.
+  # Then only `helm --wait` tells you that a migration failed; the old hub keeps
+  # running.
+  mode: job
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 128Mi}
+
 hub:
   replicas: 1
   # The commands of the hub for people of a company, in its pod:
@@ -77,6 +89,10 @@ hub:
   # .json: changed text needs a new key, or the hub does not start.
   reportsConfigMap: ""
   reportKeys: [a.json, b.json]
+  # A ConfigMap with authorities in PEM, any keys, that the hub trusts in addition
+  # to the usual ones: for a provider, model gateway or Mattermost with a
+  # certificate of your company. Restart the hub after a change of it.
+  extraCertificates: ""
   resources:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {memory: 512Mi}
