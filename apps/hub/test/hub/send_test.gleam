@@ -183,10 +183,9 @@ pub fn a_hub_that_died_after_the_record_sends_nothing_test() {
     pog.transaction(hub.db, fn(tx) {
       approvals.use_for_send(tx, card.id, turn.id, "c1", "send", arguments)
     })
-  assert string.contains(
-    content(send(context, turn, "c1", arguments)),
-    "outcome unknown",
-  )
+  let found = send(context, turn, "c1", arguments)
+  assert string.contains(content(found), "outcome unknown")
+  assert string.contains(found.1, "\"state\":\"unknown\"")
   assert received(hub.sends) == []
 }
 
@@ -196,9 +195,10 @@ pub fn a_lost_reply_is_unknown_and_the_next_card_says_so_test() {
   let #(session, turn, card) = asked(context)
   assert answer(context, session, turn.id, card, "approve") == approved
   let turn = resume(context, session)
-  let first = content(send(context, turn, "c1", arguments))
-  assert string.contains(first, "outcome unknown")
-  assert content(send(context, turn, "c1", arguments)) == first
+  let first = send(context, turn, "c1", arguments)
+  assert string.contains(content(first), "outcome unknown")
+  assert string.contains(first.1, "\"state\":\"unknown\"")
+  assert send(context, turn, "c1", arguments) == first
   assert list.length(received(hub.sends)) == 1
   assert send(context, turn, "c2", arguments) == waiting
   let assert [second] = cards_after_wait(context, session, turn)
