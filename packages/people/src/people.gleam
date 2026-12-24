@@ -357,9 +357,7 @@ pub type SignedOut {
   SignedOut(sessions: Int, people: Int)
 }
 
-/// Ends every browser session and takes the word of the provider from everybody
-/// but the local user, so that they sign in again. For a restored database, by
-/// the installation itself: this checks no right.
+/// Signs out everybody but the local user. For a restore; checks no right.
 pub fn sign_everyone_out(db: pog.Connection) -> Result(SignedOut, Refusal) {
   sign_everyone_out_postgres.sign_out(db)
   |> result.map(fn(counts) { SignedOut(sessions: counts.0, people: counts.1) })
