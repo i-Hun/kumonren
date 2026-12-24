@@ -268,7 +268,7 @@ entries:
     topic: ui-stack-owner
     rule: >-
       kumoren-ui is a Nuxt SPA (Vue 3, Pinia, Nuxt UI) built by UI maintainers;
-      Phoenix LiveView and Lustre are not used.
+      screens rendered by the hub are not used.
     owner: "UI maintainers — ADR-0036"
     canonical: docs/spec/17-web-ui.md#172-building-blocks-and-provenance
     consumers:
@@ -277,11 +277,11 @@ entries:
       - docs/spec/18-repositories.md#1833-kumoren-ui--browser-spa
       - docs/adr/0036-web-ui-vue-nuxt-pinia.md
     superseded: >-
-      ADR-0010 (Lustre) and the UI part of ADR-0018 (Elixir LiveView) are
+      ADR-0010 and the UI part of ADR-0018 (Elixir LiveView) are
       superseded by ADR-0036; §3.3.2 states LiveView, listed before 20 December
       2026, is no longer used.
     negative_case: >-
-      Any LiveView or Lustre screen, or a UI row without an adopt URL and licence,
+      Any screen rendered by the hub, or a UI row without an adopt URL and licence,
       fails the §3.10 acceptance and the lockfile licence check.
     resolution: confirmed-no-conflict
 
