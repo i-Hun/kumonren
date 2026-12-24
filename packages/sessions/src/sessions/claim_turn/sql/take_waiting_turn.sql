@@ -16,7 +16,10 @@ where t.state = 'running'
   and (t.claim_key is null or t.lease_expires_at <= clock_timestamp())
   -- A turn that waits for a person is nobody's until the deadline.
   and (t.waiting_until is null or t.waiting_until <= clock_timestamp())
-  and (t.sandbox_name is null or t.sandbox_name = '' or $1::bool)
+  -- A turn that began in a sandbox needs sandboxes. While it waited for a person
+  -- it gave up the name, so a claimed turn without a name began in one too.
+  and ($1::bool or t.sandbox_name = ''
+    or (t.sandbox_name is null and t.claim_key is null))
   -- Skip blocked candidates before taking locks or writing a provisional lease.
   -- Nothing blocks a turn without a sandbox.
   and (not $1::bool or t.sandbox_name = '' or not exists (

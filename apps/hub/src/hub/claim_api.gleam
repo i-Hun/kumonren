@@ -11,6 +11,7 @@ import hub/access
 import hub/context.{type Context}
 import hub/mcp/tools_api
 import hub/model_profile
+import hub/opening
 import hub/reply
 import hub/send
 import hub/turn_access
@@ -54,14 +55,18 @@ pub fn claim(request: Request, context: Context) -> Response {
           written,
         )
       }
-      case access.may_start_work(context, session_id), context.reports {
-        Error(access.Unknown), _ -> reply.problem("try_again", 503)
-        Error(access.NotActive), _ -> give_up("person_not_active")
-        Ok(Nil), [_, ..] -> grant("", None)
-        Ok(Nil), [] ->
-          case
-            access.is_own_sandbox(context, session_id, turn_id, sandbox_name)
-          {
+      case access.may_start_work(context, session_id) {
+        Error(access.Unknown) -> reply.problem("try_again", 503)
+        Error(access.NotActive) -> give_up("person_not_active")
+        Ok(Nil) -> {
+          use <- with_its_reports(context, turn_id, claim_number)
+          // Without sandboxes, as with reports, the name is empty.
+          let own = case context.reports {
+            [_, ..] -> Ok(True)
+            [] ->
+              access.is_own_sandbox(context, session_id, turn_id, sandbox_name)
+          }
+          case own {
             Error(_) -> reply.problem("try_again", 503)
             Ok(False) -> give_up("no_own_sandbox")
             Ok(True) ->
@@ -78,8 +83,23 @@ pub fn claim(request: Request, context: Context) -> Response {
                 Error(written_agent.Unknown) -> reply.problem("try_again", 503)
               }
           }
+        }
       }
     }
+  }
+}
+
+/// Another agent must not continue the journal of a turn.
+fn with_its_reports(
+  context: Context,
+  turn_id: String,
+  claim_number: Int,
+  next: fn() -> Response,
+) -> Response {
+  case opening.has_reports_of_now(context, turn_id, claim_number) {
+    Ok(True) -> next()
+    Ok(False) -> give_up(context, turn_id, claim_number, "reports_changed")
+    Error(Nil) -> reply.problem("try_again", 503)
   }
 }
 

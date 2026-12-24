@@ -50,10 +50,10 @@ echo 'ok: without a launcher the agent put a task on its board and answered'
 
 # Before the next question: its call of bash stays in the requests of its turn.
 (($(requests board) > 0)) || fail 'the model got no request'
-for tool in '"bash"' view_image; do
+for tool in '"bash"' '"write"' '"edit"' view_image; do
   [[ $(requests board "$tool") == 0 ]] || fail "the model was told of $tool"
 done
-echo 'ok: the model was not told of bash or view_image'
+echo 'ok: the model was not told of bash, write, edit or view_image'
 
 stub program '' bash '{"command":"true"}'
 stub program 'unknown tool'

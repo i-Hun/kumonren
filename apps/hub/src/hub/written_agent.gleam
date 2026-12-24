@@ -181,6 +181,7 @@ pub fn at_claim(
   turn_id: String,
   claim_number: Int,
 ) -> Result(Option(Answering), Stop) {
+  use <- bool.guard(context.reports != [], Ok(None))
   use chosen <- result.try(chosen(context, session_id))
   case chosen {
     None -> Ok(None)
