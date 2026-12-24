@@ -41,7 +41,13 @@ pub fn conversation(
       record.keep(context, entry("conversation", audit.Denied))
       Ok(Nil)
     }
-    Error(_) -> Ok(Nil)
+    Error(rights.Denied)
+    | Error(rights.TeamExists)
+    | Error(rights.RoleChanged)
+    | Error(rights.LastAdministrator)
+    | Error(rights.AdministratorExists)
+    | Error(rights.TryAgain)
+    | Error(rights.Failed(_)) -> Ok(Nil)
   }
 }
 

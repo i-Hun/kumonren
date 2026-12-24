@@ -55,7 +55,7 @@ pub fn saved(
     list.filter_map(sent, fn(row) {
       case dict.get(row.event.facts, "request_id") {
         Ok(audit.Code(id)) -> Ok(place(id))
-        _ -> Error(Nil)
+        Ok(audit.Number(_)) | Error(Nil) -> Error(Nil)
       }
     })
   use replies <- result.try(
@@ -97,7 +97,7 @@ pub fn saved(
             Error(_) -> missing
           }
         }
-        _ -> missing
+        Ok(audit.Number(_)) | Error(Nil) -> missing
       }
     }),
   )
@@ -147,7 +147,10 @@ pub fn check(
           use steps <- result.try(compile(source, rest, replies, [], 1, []))
           run.verify(opening, config, reports, steps, terminal)
         }
-        _ -> invalid
+        Ok(input.Completion(..))
+        | Ok(input.Reports(_))
+        | Ok(input.Record)
+        | Error(Nil) -> invalid
       }
     _ -> invalid
   }
@@ -156,7 +159,11 @@ pub fn check(
 fn done(state: sessions.State) -> Bool {
   case state {
     sessions.Done(..) -> True
-    _ -> False
+    sessions.Running
+    | sessions.Waiting
+    | sessions.Stopping
+    | sessions.Stopped
+    | sessions.Failed(_) -> False
   }
 }
 
@@ -182,84 +189,102 @@ fn compile(
           "supported batch",
           "missing or invalid input",
         ))
-      case input.read(batch.replay), batch.events, replies {
-        Ok(input.Completion(number, maximum, finish)),
-          [Said(ModelReply(tool_calls: normalized, ..)), ..],
-          [reply, ..more]
-        -> {
-          let key = source.prefix <> int.to_string(number)
-          use <- bool.guard(
-            reply.key != key || reply.model != source.model,
-            Error(run.difference(
-              step,
-              "matching request id and model",
-              "different paid answer",
-            )),
-          )
-          use completion <- result.try(
-            json.parse(reply.output, completion_decoder(finish))
-            |> result.replace_error(run.difference(
-              step,
-              "model output",
-              "invalid answer",
-            )),
-          )
-          use write <- result.try(save(batch.events, step + 1))
-          let next = [write, Ask(number, maximum, completion), ..acc]
-          compile(
-            source,
-            rest,
-            more,
-            list.map(normalized, call),
-            step + 2,
-            next,
-          )
-        }
-        Ok(input.Completion(..)), _, [] ->
-          Error(run.difference(step, "model answer", "none"))
-        Ok(input.Record), [CallStarted(_), ..], _ -> {
-          use started <- result.try(
-            list.try_map(batch.events, fn(event) {
-              case event {
-                CallStarted(id) ->
-                  list.find(calls, fn(call) { call.id == id })
-                  |> result.replace_error(run.difference(
-                    step,
-                    "known call",
-                    "unknown id",
-                  ))
-                _ ->
-                  Error(run.difference(step, "dispatch markers", "mixed batch"))
-              }
-            }),
-          )
-          let markers =
-            Save(list.map(started, fn(c) { agent_loop.dispatched(c.id) }), [])
-          case rest {
-            [] if source.stopped ->
-              compile(source, [], replies, calls, step + 2, [
-                Execute(started, []),
-                markers,
-                ..acc
-              ])
-            [results, ..after] -> {
-              use reports <- result.try(tool_reports(started, results, step + 1))
-              use write <- result.try(save(results.events, step + 2))
-              let next = [write, Execute(started, reports), markers, ..acc]
-              compile(source, after, replies, calls, step + 3, next)
+      case input.read(batch.replay) {
+        Ok(input.Completion(number, maximum, finish)) ->
+          case batch.events, replies {
+            [Said(ModelReply(tool_calls: normalized, ..)), ..], [reply, ..more]
+            -> {
+              let key = source.prefix <> int.to_string(number)
+              use <- bool.guard(
+                reply.key != key || reply.model != source.model,
+                Error(run.difference(
+                  step,
+                  "matching request id and model",
+                  "different paid answer",
+                )),
+              )
+              use completion <- result.try(
+                json.parse(reply.output, completion_decoder(finish))
+                |> result.replace_error(run.difference(
+                  step,
+                  "model output",
+                  "invalid answer",
+                )),
+              )
+              use write <- result.try(save(batch.events, step + 1))
+              let next = [write, Ask(number, maximum, completion), ..acc]
+              compile(
+                source,
+                rest,
+                more,
+                list.map(normalized, call),
+                step + 2,
+                next,
+              )
             }
-            [] -> Error(run.difference(step + 1, "tool outcomes", "none"))
+            _, [] -> Error(run.difference(step, "model answer", "none"))
+            _, _ -> invalid
           }
-        }
-        // Refusals and skipped calls run no tool. A correction may follow
-        // skipped results in this same write, or be the entire batch.
-        Ok(input.Record), [Said(ToolResult(..)), ..], _
-        | Ok(input.Record), [Said(history.User(_)), ..], _
-        -> {
-          use write <- result.try(save(batch.events, step))
-          compile(source, rest, replies, calls, step + 1, [write, ..acc])
-        }
-        _, _, _ -> invalid
+        Ok(input.Record) ->
+          case batch.events {
+            [CallStarted(_), ..] -> {
+              use started <- result.try(
+                list.try_map(batch.events, fn(event) {
+                  case event {
+                    CallStarted(id) ->
+                      list.find(calls, fn(call) { call.id == id })
+                      |> result.replace_error(run.difference(
+                        step,
+                        "known call",
+                        "unknown id",
+                      ))
+                    Said(_) | history.Compacted(_) | history.CallHeld(_) ->
+                      Error(run.difference(
+                        step,
+                        "dispatch markers",
+                        "mixed batch",
+                      ))
+                  }
+                }),
+              )
+              let markers =
+                Save(
+                  list.map(started, fn(c) { agent_loop.dispatched(c.id) }),
+                  [],
+                )
+              case rest {
+                [] if source.stopped ->
+                  compile(source, [], replies, calls, step + 2, [
+                    Execute(started, []),
+                    markers,
+                    ..acc
+                  ])
+                [results, ..after] -> {
+                  use reports <- result.try(tool_reports(
+                    started,
+                    results,
+                    step + 1,
+                  ))
+                  use write <- result.try(save(results.events, step + 2))
+                  let next = [write, Execute(started, reports), markers, ..acc]
+                  compile(source, after, replies, calls, step + 3, next)
+                }
+                [] -> Error(run.difference(step + 1, "tool outcomes", "none"))
+              }
+            }
+            // Refusals and skipped calls run no tool. A correction may follow
+            // skipped results in this same write, or be the entire batch.
+            [Said(ToolResult(..)), ..] | [Said(history.User(_)), ..] -> {
+              use write <- result.try(save(batch.events, step))
+              compile(source, rest, replies, calls, step + 1, [write, ..acc])
+            }
+            [Said(history.System(_)), ..]
+            | [Said(ModelReply(..)), ..]
+            | [history.Compacted(_), ..]
+            | [history.CallHeld(_), ..]
+            | [] -> invalid
+          }
+        Ok(input.Opening(..)) | Ok(input.Reports(_)) | Error(Nil) -> invalid
       }
     }
   }
@@ -286,7 +311,11 @@ fn save(events: List(history.Event), step: Int) -> Result(Step, String) {
         Said(ToolResult(id, text, image)) ->
           Ok(agent_loop.tool_result_message(id, text, image))
         Said(history.User(text)) -> Ok(agent_loop.user_message(text))
-        _ -> Error(run.difference(step, "journal message", "unsupported event"))
+        Said(history.System(_))
+        | history.Compacted(_)
+        | CallStarted(_)
+        | history.CallHeld(_) ->
+          Error(run.difference(step, "journal message", "unsupported event"))
       }
     }),
   )
@@ -317,7 +346,13 @@ fn tool_reports(
           case event {
             Said(ToolResult(id, text, image)) if id == report.call_id ->
               Ok(#(text, image))
-            _ -> Error(Nil)
+            Said(ToolResult(..))
+            | Said(history.System(_))
+            | Said(history.User(_))
+            | Said(ModelReply(..))
+            | history.Compacted(_)
+            | CallStarted(_)
+            | history.CallHeld(_) -> Error(Nil)
           }
         })
       case found, report.outcome {
@@ -331,7 +366,10 @@ fn tool_reports(
         _, _ -> Error(invalid)
       }
     }
-    _ -> Error(invalid)
+    Ok(input.Opening(..))
+    | Ok(input.Completion(..))
+    | Ok(input.Record)
+    | Error(Nil) -> Error(invalid)
   }
 }
 

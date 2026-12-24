@@ -65,10 +65,11 @@ pub fn plan(
       })
       case within(input_tokens / 4) {
         Ok(history.TooLarge(..)) -> within(input_tokens)
-        Ok(_) -> halved
+        Ok(history.Ready(..)) | Ok(history.Summarize(..)) -> halved
         Error(refusal) -> Error(refusal)
       }
     }
-    other -> other
+    Ok(history.Ready(..)) as ready -> ready
+    Error(refusal) -> Error(refusal)
   }
 }

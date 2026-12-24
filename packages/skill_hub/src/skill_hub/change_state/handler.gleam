@@ -54,6 +54,6 @@ fn pass(
   case step {
     domain.Publish ->
       store.keep_card(sha256, card) |> result.map_error(domain.Refused)
-    _ -> Ok(Nil)
+    domain.Submit | domain.Reject -> Ok(Nil)
   }
 }

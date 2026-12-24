@@ -20,6 +20,7 @@ import gleam/result
 import gleam/string
 import hub/access_record
 import hub/context.{type Context, type Sandbox}
+import hub/person_answers
 import hub/record
 import hub/reply
 import people.{type Person}
@@ -106,12 +107,25 @@ pub fn require_member(
 ) -> Response {
   case context.conversations.may_use(person.id, "team/" <> team) {
     Ok(Nil) -> next()
-    Error(rights.NotFound) | Error(rights.Denied) | Error(rights.Invalid(_)) -> {
-      let _ =
-        access_record.conversation(context, person.id, Error(rights.NotFound))
-      reply.refuse(sessions.UnknownSession)
-    }
-    Error(refusal) -> answer(Error(refusal), context, person, fn(_) { next() })
+    Error(refusal) ->
+      case refusal {
+        rights.NotFound | rights.Denied | rights.Invalid(_) -> {
+          let _ =
+            access_record.conversation(
+              context,
+              person.id,
+              Error(rights.NotFound),
+            )
+          reply.refuse(sessions.UnknownSession)
+        }
+        rights.TeamExists
+        | rights.RoleChanged
+        | rights.LastAdministrator
+        | rights.AdministratorExists
+        | rights.TryAgain
+        | rights.Failed(_) ->
+          answer(Error(refusal), context, person, fn(_) { next() })
+      }
   }
 }
 
@@ -152,7 +166,8 @@ pub fn may_read_turn(
       case session_of(page.events) {
         Ok(session_id) -> {
           use owner <- result.try(
-            owner(context, session_id) |> result.map_error(log),
+            owner(context, session_id)
+            |> result.map_error(person_answers.log_rights),
           )
           case owner == person.id {
             True ->
@@ -180,13 +195,13 @@ fn session_of(events: List(audit.Recorded)) -> Result(String, Nil) {
   use first <- result.try(list.first(events))
   case dict.get(first.event.facts, "session_id") {
     Ok(audit.Code(session_id)) -> Ok(session_id)
-    _ -> Error(Nil)
+    Ok(audit.Number(_)) | Error(Nil) -> Error(Nil)
   }
 }
 
 /// The person of a session, or nobody knows now.
 pub fn owner_of(context: Context, session_id: String) -> Result(String, Nil) {
-  owner(context, session_id) |> result.map_error(log)
+  owner(context, session_id) |> result.map_error(person_answers.log_rights)
 }
 
 /// Why no engine may work for the person of a session.
@@ -222,7 +237,7 @@ fn work(context: Context, session_id: String) -> Result(String, Obstacle) {
   use owner <- result.try(
     owner(context, session_id)
     |> result.map_error(fn(refusal) {
-      log(refusal)
+      person_answers.log_rights(refusal)
       Unknown
     }),
   )
@@ -250,11 +265,20 @@ fn may_go_on(
         Some(scope) ->
           case context.conversations.may_use(owner, scope) {
             Ok(Nil) -> Ok(Nil)
-            Error(rights.NotFound) | Error(rights.Denied) -> Error(NotActive)
-            Error(refusal) -> {
-              log(refusal)
-              Error(Unknown)
-            }
+            Error(refusal) ->
+              case refusal {
+                rights.NotFound | rights.Denied -> Error(NotActive)
+                rights.Invalid(_)
+                | rights.TeamExists
+                | rights.RoleChanged
+                | rights.LastAdministrator
+                | rights.AdministratorExists
+                | rights.TryAgain
+                | rights.Failed(_) -> {
+                  person_answers.log_rights(refusal)
+                  Error(Unknown)
+                }
+              }
           }
       }
     }
@@ -268,23 +292,16 @@ pub fn team(
   context: Context,
   session_id: String,
 ) -> Result(Option(String), Obstacle) {
-  case context.conversations.team(session_id) {
-    Ok(team) -> Ok(team)
-    Error(rights.NotFound) -> Ok(None)
-    Error(refusal) -> {
-      log(refusal)
-      Error(Unknown)
-    }
-  }
+  use refusal <- result.map_error(
+    context.conversations.team(session_id) |> person_answers.or_personal,
+  )
+  person_answers.log_rights(refusal)
+  Unknown
 }
 
 fn is_active(context: Context, person_id: String) -> Result(Bool, Nil) {
   use refusal <- result.map_error(context.is_active(person_id))
-  case refusal {
-    // A database that is away does not say that the person left.
-    people.TryAgain(..) -> Nil
-    _ -> wisp.log_error("people: " <> string.inspect(refusal))
-  }
+  person_answers.log_people(refusal)
 }
 
 /// A key opens all files of a sandbox, so a turn gets one only for the sandbox
@@ -305,7 +322,7 @@ pub fn is_own_sandbox(
       owner(context, session_id)
       |> result.map(fn(owner) { sandbox.name_of(owner) == name })
       |> result.map_error(fn(refusal) {
-        log(refusal)
+        person_answers.log_rights(refusal)
         Unknown
       })
   }
@@ -334,10 +351,7 @@ pub fn owner(
   context: Context,
   session_id: String,
 ) -> Result(String, rights.Refusal) {
-  case context.conversations.owner(session_id) {
-    Error(rights.NotFound) -> Ok(people.local_user.id)
-    other -> other
-  }
+  context.conversations.owner(session_id) |> person_answers.or_local
 }
 
 /// The local user names a session by its id, also one from before the people. An
@@ -345,8 +359,8 @@ pub fn owner(
 fn local_id(context: Context, name: String) -> Result(String, rights.Refusal) {
   use owner <- result.try(owner(context, name))
   use <- bool.guard(!is_local(owner), Error(rights.NotFound))
-  case context.conversations.team(name) {
-    Ok(None) | Error(rights.NotFound) -> Ok(name)
+  case context.conversations.team(name) |> person_answers.or_personal {
+    Ok(None) -> Ok(name)
     Ok(Some(_)) -> Error(rights.NotFound)
     Error(refusal) -> Error(refusal)
   }
@@ -363,17 +377,7 @@ fn answer(
   case found, recorded {
     Ok(session_id), Ok(Nil) -> next(session_id)
     Ok(_), Error(_) -> reply.problem("try_again", 503)
-    Error(rights.NotFound), _ -> reply.refuse(sessions.UnknownSession)
-    Error(rights.Invalid(_)), _ -> reply.refuse(sessions.InvalidSessionId)
-    Error(rights.TryAgain), _ -> reply.problem("try_again", 503)
-    Error(refusal), _ -> reply.defect("rights: " <> string.inspect(refusal))
-  }
-}
-
-fn log(refusal: rights.Refusal) -> Nil {
-  case refusal {
-    rights.TryAgain -> Nil
-    _ -> wisp.log_error("rights: " <> string.inspect(refusal))
+    Error(refusal), _ -> person_answers.refused(refusal)
   }
 }
 

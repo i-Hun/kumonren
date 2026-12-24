@@ -83,8 +83,21 @@ pub fn driver(channel: Channel, settings: Settings) -> Driver {
 /// removed, as for Kubernetes.
 pub fn removal(answer: Result(a, ffi.Failure)) -> Result(Nil, DriverError) {
   case answer {
-    Ok(_) | Error(ffi.Refused(status: 5, ..)) -> Ok(Nil)
-    Error(failure) -> Error(driver_error(failure))
+    Ok(_) -> Ok(Nil)
+    Error(failure) -> expected(failure, status: 5, means: Nil)
+  }
+}
+
+/// A refusal with this status is an answer too. Every other failure is an error.
+fn expected(
+  failure: ffi.Failure,
+  status expected: Int,
+  means answer: a,
+) -> Result(a, DriverError) {
+  case failure {
+    ffi.Refused(status:, ..) if status == expected -> Ok(answer)
+    ffi.Refused(..) | ffi.Timeout | ffi.Unreachable(..) ->
+      Error(driver_error(failure))
   }
 }
 
@@ -96,8 +109,7 @@ fn about(field: Int) -> BitArray {
 fn state(channel: Channel, name: Name) -> Result(State, DriverError) {
   let message = [about(2), wire.text(1, called(name))]
   case send(channel, "GetSandbox", message) {
-    Error(ffi.Refused(status: 5, ..)) -> Ok(domain.Absent)
-    Error(failure) -> Error(driver_error(failure))
+    Error(failure) -> expected(failure, status: 5, means: domain.Absent)
     Ok(fields) -> {
       // SandboxResponse.sandbox
       use sandbox <- result.try(inner(fields, 1))
@@ -224,9 +236,9 @@ fn create(
     ..labels
   ]
   case send(channel, "CreateSandbox", message) {
+    Ok(_) -> Ok(Nil)
     // Another caller was faster.
-    Ok(_) | Error(ffi.Refused(status: 6, ..)) -> Ok(Nil)
-    Error(failure) -> Error(driver_error(failure))
+    Error(failure) -> expected(failure, status: 6, means: Nil)
   }
 }
 
@@ -244,8 +256,7 @@ fn refresh(
   ]
   case send(channel, "UpdateConfig", message) {
     // Another caller changed it at the same time.
-    Error(ffi.Refused(status: 10, ..)) -> Ok(False)
-    Error(failure) -> Error(driver_error(failure))
+    Error(failure) -> expected(failure, status: 10, means: False)
     Ok(answer) -> {
       let message = [about(2), wire.text(1, called(name))]
       use fields <- result.try(ask(channel, "GetSandbox", message))
@@ -360,7 +371,7 @@ fn send(
     |> result.map_error(fn(failure) {
       case failure {
         ffi.Timeout -> ffi.Unreachable(method <> " got no answer in time")
-        _ -> failure
+        ffi.Refused(..) | ffi.Unreachable(..) -> failure
       }
     }),
   )

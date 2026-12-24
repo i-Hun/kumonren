@@ -14,6 +14,7 @@ import hub/skill_turn_api
 import hub/tasks_api
 import hub/turn_end
 import hub/ui
+import hub/web_ui
 import identity
 import wisp.{type Request, type Response}
 
@@ -33,6 +34,7 @@ pub fn handle(request: Request, context: Context) -> Response {
   case wisp.path_segments(request) {
     // First, so that no other clause can serve a public route.
     ["api", "v1", ..path] -> public_api.handle(request, context, path)
+    ["app", ..path] -> web_ui.handle(request, context.web_ui, path)
     []
     | ["login"]
     | ["login", "company"]

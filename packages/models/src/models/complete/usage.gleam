@@ -64,7 +64,12 @@ fn cap_code(error: ports.MeterError) -> Result(String, Nil) {
     ports.TeamLimitReached -> Ok("team_limit_reached")
     ports.TurnLimitReached -> Ok("turn_limit_reached")
     ports.TurnRequestsExhausted -> Ok("turn_request_limit_reached")
-    _ -> Error(Nil)
+    ports.AdmissionDenied(..)
+    | ports.RequestIdReused
+    | ports.AlreadyRequested
+    | ports.AlreadyReleased
+    | ports.MeterUnavailable
+    | ports.MeterRefused(..) -> Error(Nil)
   }
 }
 

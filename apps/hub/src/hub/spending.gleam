@@ -118,7 +118,18 @@ pub fn settle(
         "it is settled with other numbers; nothing was charged"
       usage.UnknownRequest -> "no such request"
       usage.NotSent -> "this request was never sent"
-      _ -> string.inspect(refusal)
+      usage.Invalid(_)
+      | usage.UnknownBudget
+      | usage.BudgetExhausted
+      | usage.LimitReached(_)
+      | usage.TurnLimitReached
+      | usage.TurnRequestsExhausted
+      | usage.RequestIdReused
+      | usage.AlreadySent
+      | usage.AlreadySettled
+      | usage.AlreadyReleased
+      | usage.TryAgain
+      | usage.Failed(_) -> string.inspect(refusal)
     }
   })
 }

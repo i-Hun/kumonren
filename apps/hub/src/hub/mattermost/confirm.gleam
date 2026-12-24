@@ -100,22 +100,59 @@ fn refused(
   state: approvals.QuestionState,
 ) -> Result(String, Nil) {
   case failure {
-    approval_api.Question(approvals.TryAgain)
-    | approval_api.Turn(sessions.TryAgain) -> Error(Nil)
-    approval_api.Question(approvals.Expired) -> Ok(expired)
-    approval_api.Question(approvals.AlreadyDecided)
-    | approval_api.Question(approvals.AlreadyUsed) -> Ok(answered)
-    // The turn ended: say what became of the question.
-    approval_api.Turn(sessions.TurnFinished) ->
-      Ok(case state {
-        approvals.Approved | approvals.Denial | approvals.Used -> answered
-        approvals.Lapsed -> expired
-        approvals.Open | approvals.Withdrawn -> unknown
-      })
-    approval_api.Question(_) -> Ok(unknown)
-    approval_api.Turn(refusal) -> {
-      let _ = log.failed(Error(refusal), "an answer")
-      Ok(unknown)
-    }
+    approval_api.Question(refusal) ->
+      case refusal {
+        approvals.TryAgain -> Error(Nil)
+        approvals.Expired -> Ok(expired)
+        approvals.AlreadyDecided | approvals.AlreadyUsed -> Ok(answered)
+        approvals.Invalid(_)
+        | approvals.DeniedByMode
+        | approvals.RequestIdReused
+        | approvals.UnknownRequest
+        | approvals.NotAnApprover
+        | approvals.ApprovalStale
+        | approvals.Cancelled
+        | approvals.Denied
+        | approvals.NotDecided
+        | approvals.Failed(_) -> Ok(unknown)
+      }
+    approval_api.Turn(refusal) ->
+      case refusal {
+        sessions.TryAgain -> Error(Nil)
+        // The turn ended: say what became of the question.
+        sessions.TurnFinished ->
+          Ok(case state {
+            approvals.Approved | approvals.Denial | approvals.Used -> answered
+            approvals.Lapsed -> expired
+            approvals.Open | approvals.Withdrawn -> unknown
+          })
+        sessions.InvalidSessionId
+        | sessions.InvalidRequestKey
+        | sessions.InvalidTurnId
+        | sessions.InvalidClaimKey
+        | sessions.InvalidCode
+        | sessions.InvalidSandboxName
+        | sessions.InvalidClaimNumber
+        | sessions.InvalidLease
+        | sessions.InvalidSequence
+        | sessions.EmptyText
+        | sessions.EmptyAnswer
+        | sessions.NullCharacter
+        | sessions.TextTooLong(_)
+        | sessions.RequestKeyReused
+        | sessions.TurnIdReused
+        | sessions.UnknownMessage
+        | sessions.UnknownTurn
+        | sessions.UnknownSession
+        | sessions.NotClaimed
+        | sessions.ClaimLost
+        | sessions.TurnStopped
+        | sessions.StopNotRequested
+        | sessions.ClaimFinished
+        | sessions.StoreDefect(_) -> {
+          let _ = log.failed(Error(refusal), "an answer")
+          Ok(unknown)
+        }
+      }
   }
 }
