@@ -2,7 +2,7 @@
 
 An open-source agent harness for companies. Every employee gets a personal agent with memory, teams get shared agents, and the company keeps control of rights, spending and actions. It runs on the company's own Kubernetes, or on one computer with plain Docker. Apache-2.0, no paid edition.
 
-**State: skeleton.** The hub accepts a message, opens its turn, gives it to an engine and shows the session. The hub calls a model through any OpenAI-compatible URL. Compose and kind run an engine with a stand-in for the model. Compose compares reports by default. With the launcher enabled and no reports, the Helm chart runs a personal agent with a sandbox. The next steps are in the [roadmap](docs/ROADMAP.md).
+**State: skeleton.** The hub accepts a message, opens its turn, gives it to an engine and shows the session. The hub calls a model through any OpenAI-compatible URL. Compose and kind run an engine with a stand-in for the model. Compose compares reports by default. Without reports, the Helm chart runs a personal agent, with the launcher in a sandbox. The next steps are in the [roadmap](docs/ROADMAP.md).
 
 ## Run it
 
@@ -33,7 +33,7 @@ helm install kumoren oci://ghcr.io/i-hun/charts/kumoren --version 0.1.0 --namesp
   --set hub.reportsConfigMap=reports
 ```
 
-A turn needs `hub.reportsConfigMap` or `launcher.enabled`: with neither, every turn fails.
+Without `hub.reportsConfigMap` the personal agent answers. Only `launcher.enabled` gives it commands and files.
 
 GitHub makes a new package private. After the first release, the owner makes the chart and the five image packages public, or the cluster needs registry credentials.
 
