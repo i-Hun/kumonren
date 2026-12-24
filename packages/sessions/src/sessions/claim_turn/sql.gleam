@@ -65,7 +65,7 @@ pub type LockWaitingTurnRow {
 pub fn lock_waiting_turn(
   db: pog.Connection,
   turn_id: String,
-  sandbox_name: String,
+  arg_2: String,
 ) -> Result(pog.Returned(LockWaitingTurnRow), pog.QueryError) {
   let decoder = {
     use turn_id <- decode.field(0, decode.string)
@@ -85,7 +85,7 @@ for update skip locked;
 "
   |> pog.query
   |> pog.parameter(pog.text(turn_id))
-  |> pog.parameter(pog.text(sandbox_name))
+  |> pog.parameter(pog.text(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
