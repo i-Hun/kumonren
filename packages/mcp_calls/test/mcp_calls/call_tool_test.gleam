@@ -34,6 +34,17 @@ fn call_with(
   schema: String,
   key: Option(#(String, String)),
 ) -> mcp_calls.Outcome {
+  call_to(gateway, protocol, arguments, schema, key, False)
+}
+
+fn call_to(
+  gateway: mcp_calls.Gateway,
+  protocol: String,
+  arguments: String,
+  schema: String,
+  key: Option(#(String, String)),
+  whole: Bool,
+) -> mcp_calls.Outcome {
   let assert Ok(output) = json.parse(schema, mcp_calls.output_schema_decoder())
   mcp_calls.call_tool(
     gateway,
@@ -45,6 +56,7 @@ fn call_with(
     key:,
     arguments:,
     output:,
+    whole:,
   )
 }
 
@@ -214,4 +226,43 @@ pub fn a_long_answer_is_cut_between_letters_test() -> Nil {
   assert string.contains(cut, "20001 bytes")
   assert answered(body("a\\u0000b")) == Answered("ab")
   assert answered(body("\\u0000")) == Answered("done, without a text")
+}
+
+/// A program reads the answer out of a file: it needs all of it, and has to know
+/// when it is not the answer.
+pub fn an_answer_for_a_program_test() -> Nil {
+  let answer = fn(schema: String, body: String, whole: Bool) -> String {
+    let gateway = fn(_, _) { Ok(body) }
+    let assert Answered(text) =
+      call_to(gateway, "2026-07-28", "{}", schema, None, whole)
+    text
+  }
+  let says = fn(text, failed) {
+    "{\"id\":1,\"result\":{\"isError\":"
+    <> failed
+    <> ",\"content\":[{\"type\":\"text\",\"text\":\""
+    <> text
+    <> "\"}]}}"
+  }
+  let long = string.repeat("a", 262_144)
+  assert answer(any_text, says(long, "false"), True)
+    == "{\"answer\":\"" <> long <> "\"}"
+  assert string.contains(answer(any_text, says(long, "false"), False), "\n[cut")
+  assert answer(any_text, says(long <> "a", "false"), True)
+    == "{\"error\":\"done. The answer is not here: it has 262145 bytes, the limit is 262144\"}"
+  assert answer(any_text, says("no", "true"), True)
+    == "{\"error\":\"the tool failed: no\"}"
+  assert answer(any_text, says("", "false"), True) == "{\"answer\":\"\"}"
+  let schema =
+    "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}}}"
+  let body =
+    "{\"id\":1,\"result\":{\"content\":[],\"structuredContent\":{\"id\":7,\"name\":\"Ivan\"}}}"
+  assert answer(schema, body, True)
+    == "{\"left_out\":true,\"answer\":\"{\\\"id\\\":7}\"}"
+  assert answer(any_text, body, True) == "{\"left_out\":true,\"answer\":\"\"}"
+  assert string.starts_with(
+    answer(schema, says("Ivan", "false"), True),
+    "{\"error\":\"done. The answer is not shown",
+  )
+  assert string.starts_with(answer(schema, body, False), "{\"id\":7}\n[")
 }
