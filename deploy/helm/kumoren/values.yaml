@@ -54,6 +54,9 @@
 #     hub asks the provider about people who are away. After a change of it each
 #     person signs in once before work starts without their browser
 #   LAUNCHER_TOKEN   only with launcher.enabled: one more such random value
+#   KUMOREN_MCP_SECRET, KUMOREN_MCP_SESSION_KEY   only with mcp.enabled: two more
+#     such random values, the second of 64 hexadecimal digits. The first encrypts
+#     the keys of MCP servers: without it they cannot be read again
 # The chart never takes a secret as a value: Helm would keep it in its history.
 secret: kumoren
 
@@ -72,6 +75,11 @@ images:
   sandbox: kumoren-sandbox:dev
   # Someone else's proxy, MIT: github.com/stripe/smokescreen.
   egress: ghcr.io/stripe/smokescreen:v1.0.1@sha256:e62052a184ce5ef97c32b00a32583fc5376d4ca5d9ec941cf9a4566eef0556e8
+  # With mcp.enabled. Someone else's gateway to MCP servers, Apache-2.0:
+  # github.com/agentgateway/agentgateway. The second makes its certificates, it is
+  # the image of OpenShell, Apache-2.0: github.com/ai-openshell/openshell.
+  mcpGateway: ghcr.io/agentgateway/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
+  mcpCertificates: quay.io/ai-openshell/gateway:0.1.11@sha256:bd9d96fe8c9dd178028e74a99f9212fc00098123bae238a25d340ad9426b646e
   pullPolicy: IfNotPresent
   # Names of Secrets with registry passwords.
   pullSecrets: []
@@ -132,6 +140,20 @@ hub:
   resources:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {memory: 512Mi}
+
+# Calls of MCP servers (docs/adr/0006-mcp-hub.md). The gateway runs
+# in the pod of each hub and talks to it over mutual TLS with certificates that
+# the pod makes for itself when it starts. A NetworkPolicy then lets other pods
+# reach only the HTTP port of the hub, so the network plugin must enforce it.
+# Publish servers in the pod of the hub:
+#   /app/entrypoint.sh run server publish local company NAME FILE
+# hub.extraCertificates does not apply to the gateway, so an MCP server with a
+# certificate of a private authority cannot be called yet.
+mcp:
+  enabled: false
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 256Mi}
 
 # The proxy of the sandboxes. It runs with launcher.enabled.
 egress:
