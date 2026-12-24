@@ -15,7 +15,7 @@ import mcp_hub/sign_in
 import mcp_hub/vault
 import storage
 
-const back = "https://hub.example/connections/callback"
+const back = "https://hub.example/connections/callback/crm"
 
 const answer =
   "{\"access_token\":\"at-1\",\"token_type\":\"bearer\",\"refresh_token\":\"rt-1\",\"expires_in\":7200}"
@@ -90,11 +90,15 @@ fn finish(
     )
   let #(cookie, state) = returned
   let ended =
-    mcp_hub.person_keys.finish(store(text), keys, scopes, person, back, #(
-      cookie,
-      state,
-      "code-1",
-    ))
+    mcp_hub.person_keys.finish(
+      store(text),
+      keys,
+      scopes,
+      "crm",
+      person,
+      back,
+      #(cookie, state, "code-1"),
+    )
   Seen(
     ended:,
     asked: process.receive(asked, 0) |> option.from_result,
@@ -104,8 +108,8 @@ fn finish(
 
 pub fn the_provider_gives_a_key_to_the_one_who_began_test() -> Nil {
   let #(cookie, state, challenge) = begun()
-  let seen =
-    finish(crm(), catalog_support.everything, "ada", #(cookie, state), Ok(answer))
+  let everything = catalog_support.everything
+  let seen = finish(crm(), everything, "ada", #(cookie, state), Ok(answer))
   assert seen.ended == Ok("connected")
   let assert Some(#("https://login.example/token", fields)) = seen.asked
   let assert Ok(#(verifier, fields)) = list.key_pop(fields, "code_verifier")
@@ -142,7 +146,6 @@ pub fn nobody_ends_what_another_one_began_test() -> Nil {
   assert with(crm(), everything, "ada", #(other, state)) == refused
   assert with(crm(), everything, "ada", #(cookie, "")) == refused
   assert with(crm(), everything, "ada", #("", state)) == refused
-  assert with(crm(), everything, "ada", #("crm.", state)) == refused
   // The person has left the team meanwhile, or the server takes a shared key.
   assert with(crm(), ["installation"], "ada", #(cookie, state)) == refused
   assert with(catalog_support.crm, everything, "ada", #(cookie, state))
@@ -169,7 +172,7 @@ pub fn an_answer_without_a_key_connects_nobody_test() -> Nil {
   assert ended(Error(ports.GrantOver)) == Ok("provider_refused")
   assert ended(Error(ports.ProviderSilent)) == Ok("provider_silent")
   let broken = fn(detail) {
-    Error(storage.Defect("the provider of a server: " <> detail))
+    Error(storage.Defect("the provider of crm: " <> detail))
   }
   assert ended(Error(ports.ProviderBroken("status 401 invalid_client")))
     == broken("status 401 invalid_client")
@@ -189,7 +192,7 @@ pub fn a_provider_may_say_less_test() -> Nil {
       catalog_support.everything,
       "ada",
       #(cookie, state),
-      Ok("{\"access_token\":\"at\",\"token_type\":\"Bearer\",\"scope\":\"mcp\"}"),
+      Ok("{\"access_token\":\"at\",\"token_type\":\"Bearer\",\"scope\":\"\"}"),
     )
   let assert Some(Kept(grant:, seconds: None, ..)) = seen.kept
   assert grant == catalog_support.grant("at", None)

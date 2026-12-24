@@ -63,9 +63,9 @@ pub type McpTools {
     catalog: mcp_hub.Catalog,
     keys: mcp_hub.Keys,
     gateway: mcp_calls.Gateway,
-    /// Where a provider sends the browser of a person back, if the hub knows its
-    /// own address.
-    redirect_uri: Option(String),
+    /// Where the provider of a server sends the browser of a person back, before the
+    /// name of the server. Nothing when the hub does not know its own address.
+    callback: Option(String),
   )
 }
 
@@ -215,7 +215,7 @@ pub fn build(
           url: settings.gateway_url <> "/mcp",
           timeout_ms: mcp_timeout_ms,
         ),
-        redirect_uri: settings.redirect_uri,
+        callback: settings.callback,
       )
     }),
     approval_seconds: config.approval_seconds,

@@ -83,8 +83,9 @@ pub fn a_text_is_checked_before_it_is_published_test() -> Nil {
   }
   assert client("\"scope\": \"mcp\"", "\"scopes\": []")
     == "key.scope: expected Field, found Nothing"
-  let bad_client = "key: a wrong address or no client_id"
-  assert client("https://login.example/token", "login.example") == bad_client
+  let bad_client = "key: an address without HTTPS or no client_id"
+  assert client("https://login.example/token", "http://login.example/token")
+    == bad_client
   assert client("https://login.example/authorize", "file:///a") == bad_client
   assert client("\"kumoren\"", "\"\"") == bad_client
   // Nobody may forget to say what the model sees of an answer.

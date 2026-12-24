@@ -32,23 +32,29 @@ pub fn ask(
       timeout_ms:,
     )
   case reply {
-    Ok(#(status, _, body)) -> {
-      use <- bool.guard(
-        bit_array.byte_size(body) > reply_limit,
-        Error(ports.ProviderBroken("a long answer")),
-      )
-      case status {
-        200 ->
-          bit_array.to_string(body)
-          |> result.replace_error(ports.ProviderBroken("no text"))
-        _ if status >= 500 -> Error(ports.ProviderSilent)
-        _ -> Error(refused(status, body))
-      }
-    }
+    Ok(#(status, _, body)) -> read(status, body)
     Error(ffi.HttpTls) -> Error(ports.ProviderBroken("TLS was refused"))
     Error(ffi.HttpTimeout)
     | Error(ffi.HttpUnreachable)
     | Error(ffi.HttpBroken) -> Error(ports.ProviderSilent)
+  }
+}
+
+pub fn read(
+  status: Int,
+  body: BitArray,
+) -> Result(String, ports.ProviderError) {
+  use <- bool.guard(
+    bit_array.byte_size(body) > reply_limit,
+    Error(ports.ProviderBroken("a long answer")),
+  )
+  case status {
+    200 ->
+      bit_array.to_string(body)
+      |> result.replace_error(ports.ProviderBroken("no text"))
+    408 | 429 -> Error(ports.ProviderSilent)
+    _ if status >= 500 -> Error(ports.ProviderSilent)
+    _ -> Error(refused(status, body))
   }
 }
 

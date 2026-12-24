@@ -8,8 +8,8 @@ With one key for everybody an agent sees what the key sees, not what the person 
 ## Decision
 - The published text of a server says whose key it takes: `"key": "shared"`, or the OAuth client with which each person signs in (`authorization_endpoint`, `token_endpoint`, `client_id`, `scope`).
 - The person presses "Connect", allows Kumoren at the provider and comes back. Nobody copies a key.
-- The flow is the one of MCP: authorization code, PKCE with S256, `resource`. The client is registered beforehand and has no secret, with `https://HUB/connections/callback` as its address. MCP names this way first.
-- The attempt lives in a signed cookie for ten minutes. `state` is computed from its secret, the person and all addresses of the server, so another browser, another person or a changed text ends it.
+- The flow is the one of MCP: authorization code, PKCE with S256, `resource`. The client is registered beforehand and has no secret, with `https://HUB/connections/callback/SERVER` as its address. MCP names this way first. An address for each server keeps one provider from getting a code of another.
+- Both addresses of a provider need HTTPS. The attempt lives in a signed cookie for ten minutes. `state` is computed from its secret, the person and all addresses of the server, so another browser, another person or a changed text ends it.
 - The vault holds one encrypted grant for a server and a person: access token, refresh token and the place that gave them. A refresh token goes only there, whatever the text says later.
 - Before a call the hub renews a token with less than two minutes left. A refresh token works once, so one call asks and the others wait; no transaction is open meanwhile.
 - The key is that of whoever asked for the turn, also with the agent of a team. Without one the call stops, nobody is asked for a yes, and the shared key never takes its place.

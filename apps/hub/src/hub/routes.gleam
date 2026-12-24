@@ -8,7 +8,7 @@ pub type Route {
   /// A page of `hub/ui`.
   Page
   /// Where the provider of an MCP server sends the browser of a person back.
-  ConnectionCallback
+  ConnectionCallback(server: String)
   Health
   PublicKeys
   SandboxOperation(step: String)
@@ -33,7 +33,7 @@ pub fn find(path: List(String)) -> Result(Route, Nil) {
     | ["session", _]
     | ["session", _, "turns", _, "stop"]
     | ["session", _, "turns", _, "approvals", _] -> Ok(Page)
-    ["connections", "callback"] -> Ok(ConnectionCallback)
+    ["connections", "callback", server] -> Ok(ConnectionCallback(server:))
     ["healthz"] -> Ok(Health)
     [".well-known", "jwks.json"] -> Ok(PublicKeys)
     ["internal", "v1", "sandbox-operations", step]

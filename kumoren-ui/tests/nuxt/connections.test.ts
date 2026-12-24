@@ -22,7 +22,9 @@ function hub(connections: unknown[], status = 200): string[] {
       'GET /api/v1/me': { person: { id: 'p1', name: 'Ann' }, form_key: 'key-1' },
       'GET /api/v1/connections': { connections },
       'POST /api/v1/connections/crm':
-        status === 200 ? { address: 'https://login.example/allow' } : { error: 'no_public_address' },
+        status === 200
+          ? { address: 'https://login.example/allow' }
+          : { error: 'no_public_address' },
       'DELETE /api/v1/connections/mail': { connected: false },
     }
     return new Response(JSON.stringify(answers[`${method} ${pathname}`]), {

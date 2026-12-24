@@ -37,12 +37,11 @@ pub fn connection_operation(of: Operation) -> Nil {
       let unknown =
         openapi_calls.expect(hub.context, of, 404, change(Post, "nobody"))
       let assert Some(tools) = hub.context.mcp
-      let mcp = Some(McpTools(..tools, redirect_uri: None))
+      let mcp = Some(McpTools(..tools, callback: None))
       let nowhere =
         Context(..hub.context, mcp:)
         |> openapi_calls.expect(of, 409, request)
-      let shown =
-        answers(of, hub.context, request, [foreign, unknown, nowhere])
+      let shown = answers(of, hub.context, request, [foreign, unknown, nowhere])
       assert string.starts_with(
         shown,
         "{\"address\":\"https://login.example/authorize?",

@@ -188,13 +188,14 @@ pub fn the_name_of_an_address_comes_from_the_address_test() -> Nil {
 /// the shared one, which was on its way.
 pub fn another_kind_of_key_is_another_place_test() -> Nil {
   let written = fn(key) {
-    let mail = Server("mail", "http://mail:8080/mcp", key, Some("authorization"))
+    let mail =
+      Server("mail", "http://mail:8080/mcp", key, Some("authorization"))
     let assert Ok(config) = config_of([mail])
     config
   }
   let mark = "startsWith(\\\"6981a4d3052ca9d1 "
   assert string.contains(written(Shared), mark)
-  let personal = Personal(SignIn("https://a/authorize", "https://a/token", "k", ""))
+  let personal = Personal(SignIn("https://a/start", "https://a/token", "k", ""))
   assert !string.contains(written(personal), mark)
   let route = "mail=personal:http://mail:8080/mcp"
   assert string.contains(written(personal), route)

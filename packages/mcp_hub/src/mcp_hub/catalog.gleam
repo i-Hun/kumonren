@@ -162,13 +162,14 @@ fn check_sign_in(key: KeyOwner) -> Result(Nil, String) {
   case key {
     Shared -> Ok(Nil)
     Personal(sign_in) -> {
+      // A code and a refresh token go there.
       let plain =
-        valid_url(sign_in.authorization_endpoint)
-        && valid_url(sign_in.token_endpoint)
+        address(sign_in.authorization_endpoint).encrypted
+        && address(sign_in.token_endpoint).encrypted
         && sign_in.client_id != ""
       case plain {
         True -> Ok(Nil)
-        False -> Error("key: a wrong address or no client_id")
+        False -> Error("key: an address without HTTPS or no client_id")
       }
     }
   }

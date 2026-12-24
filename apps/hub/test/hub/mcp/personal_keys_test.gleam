@@ -29,7 +29,7 @@ pub fn without_a_key_of_the_person_nothing_is_sent_test() -> Nil {
     send_support.content(found),
     hub.server <> "/find (works after " <> connects <> "): Finds a customer",
   )
-  let call = tools_support.call(hub, turn, _, _, "{}")
+  let call = fn(id, tool) { tools_support.call(hub, turn, id, tool, "{}") }
   let refusal = "not sent: it works after " <> connects
   assert send_support.content(call("c1", "find")) == refusal
   // Nobody is asked about a call that cannot go out.

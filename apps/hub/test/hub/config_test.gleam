@@ -239,7 +239,10 @@ pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
     let rest = list.filter(settings, fn(other) { other != setting })
     assert with(rest) == Error(Missing(setting.0))
   })
-  assert mcp.redirect_uri == None
+  assert mcp.callback == None
+  let public = [#("KUMOREN_PUBLIC_URL", "http://localhost:4000"), ..settings]
+  let assert Ok(config.Config(mcp: Some(mcp), ..)) = with(public)
+  assert mcp.callback == Some("http://localhost:4000/connections/callback/")
   let name = "KUMOREN_MCP_SECRET"
   let secret = fn(value) { with(list.append(settings, [#(name, value)])) }
   assert secret("short") == Error(Invalid(name))

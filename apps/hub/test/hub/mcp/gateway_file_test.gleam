@@ -22,7 +22,7 @@ fn with_file(run: fn(settings.Settings, identity.SigningKey) -> Nil) -> Nil {
       gateway_config: directory <> "/config.json",
       host: "hub.internal",
       gateway_url: "http://gateway:3000",
-      redirect_uri: None,
+      callback: None,
     ),
     key,
   )

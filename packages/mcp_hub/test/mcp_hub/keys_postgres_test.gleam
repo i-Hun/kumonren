@@ -149,7 +149,9 @@ pub fn one_call_renews_a_key_that_gets_old_test() -> Nil {
       |> vault.seal(secret, name, _, vault.personal_header, url, value)
     sealed
   }
-  let keep = keys.keep(_, _, Entry(name:, scope: "installation"), ada)
+  let keep = fn(sealed, seconds) {
+    keys.keep(sealed, seconds, Entry(name:, scope: "installation"), ada)
+  }
   let one = seal("one")
   assert keep(one, None) == Ok(Nil)
   assert keys.age(one) == Ok(ports.Fresh)

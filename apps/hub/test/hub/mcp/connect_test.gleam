@@ -8,12 +8,13 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import gleam/uri
-import hub/api_session_support.{type Browser, Browser}
-import hub/context.{type Context, Context}
+import hub/api_session_support.{type Browser}
+import hub/context.{type Context, Context, McpTools}
 import hub/mcp/tools_support.{type Hub, Hub, Works}
 import hub/operator.{Disable, Restored}
 import hub/router
 import hub/support
+import mcp_hub
 import wisp.{type Response}
 import wisp/simulate
 
@@ -55,6 +56,10 @@ fn begin(hub: Hub, person: Person) -> #(String, String) {
   #(cookie, state)
 }
 
+fn callback(server: String, query: List(#(String, String))) -> String {
+  "/connections/callback/" <> server <> "?" <> uri.query_to_string(query)
+}
+
 /// Where the page of the connections says how it ended.
 fn return(
   hub: Hub,
@@ -62,12 +67,19 @@ fn return(
   cookie: String,
   query: List(#(String, String)),
 ) -> String {
+  return_to(hub, hub.server, person, cookie, query)
+}
+
+fn return_to(
+  hub: Hub,
+  server: String,
+  person: Person,
+  cookie: String,
+  query: List(#(String, String)),
+) -> String {
   let cookies = person.browser.cookie <> "; " <> cookie
   let response =
-    simulate.request(
-      Get,
-      "/connections/callback?" <> uri.query_to_string(query),
-    )
+    simulate.request(Get, callback(server, query))
     |> api_session_support.with_cookie(cookies)
     |> router.handle(hub.context)
   assert response.status == 303
@@ -134,6 +146,8 @@ pub fn nobody_ends_the_sign_in_of_another_browser_test() -> Nil {
   assert return(hub, ann, cookie, [#("code", "good")]) == "attempt_refused"
   assert return(hub, ann, cookie, [#("state", "x"), #("code", "good")])
     == "attempt_refused"
+  // The provider of another server sent the browser on.
+  assert return_to(hub, "other", ann, cookie, good) == "attempt_refused"
   let denied = [#("state", state), #("error", "access_denied")]
   assert return(hub, ann, cookie, denied) == "provider_refused"
   assert !has_key(hub, ann)
@@ -144,9 +158,9 @@ pub fn nobody_ends_the_sign_in_of_another_browser_test() -> Nil {
 pub fn without_a_session_the_way_back_leads_nowhere_test() -> Nil {
   use hub, ann, _ <- with_people
   let #(cookie, state) = begin(hub, ann)
-  let query = uri.query_to_string([#("state", state), #("code", "good")])
+  let query = [#("state", state), #("code", "good")]
   let response =
-    simulate.request(Get, "/connections/callback?" <> query)
+    simulate.request(Get, callback(hub.server, query))
     |> api_session_support.with_cookie(cookie)
     |> router.handle(hub.context)
   assert response.status >= 400
@@ -164,6 +178,24 @@ pub fn whoever_is_shut_out_leaves_no_key_test() -> Nil {
   let assert Ok(report) = operator.run(hub.db, Restored(None))
   assert string.contains(report, " keys of people deleted")
   assert !has_key(hub, bob)
+}
+
+/// The provider answers slowly, and the person is shut out meanwhile.
+pub fn whoever_is_shut_out_on_the_way_gets_no_key_test() -> Nil {
+  use hub, ann, _ <- with_people
+  let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))
+  let keys =
+    mcp_hub.keys(hub.db, vault, fn(_, _) {
+      let assert Ok(_) = operator.run(hub.db, Disable(ann.id))
+      Ok("{\"access_token\":\"at-1\",\"token_type\":\"Bearer\"}")
+    })
+  let assert Some(mcp) = hub.context.mcp
+  let mcp = Some(McpTools(..mcp, keys:))
+  let hub = Hub(..hub, context: Context(..hub.context, mcp:))
+  let #(cookie, state) = begin(hub, ann)
+  assert return(hub, ann, cookie, [#("state", state), #("code", "good")])
+    == "attempt_refused"
+  assert !has_key(hub, ann)
 }
 
 pub fn a_key_goes_also_when_no_server_is_configured_test() -> Nil {

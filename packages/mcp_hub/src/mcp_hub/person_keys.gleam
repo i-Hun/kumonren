@@ -28,13 +28,14 @@ pub type Operations {
     /// browser back. What the cookie of the browser keeps, and where it goes on.
     begin: fn(ports.Catalog, List(String), String, String, String) ->
       Result(Option(#(String, String)), storage.Failure),
-    /// Ends it: scopes, person and address as before, then what the browser brought
-    /// back, which is the cookie, `state` and `code`. A word for the screen:
+    /// Ends it: scopes, server, person and address as before, then what the browser
+    /// brought back, which is the cookie, `state` and `code`. A word for the screen:
     /// `connected`, `attempt_refused`, `provider_refused` or `provider_silent`.
     finish: fn(
       ports.Catalog,
       ports.Keys,
       List(String),
+      String,
       String,
       String,
       #(String, String, String),
@@ -90,34 +91,30 @@ fn finish(
   store: ports.Catalog,
   keys: ports.Keys,
   scopes: List(String),
+  server: String,
   person: String,
   redirect_uri: String,
   returned: #(String, String, String),
 ) -> Result(String, storage.Failure) {
   let #(cookie, state, code) = returned
-  let ended = {
-    use attempt <- result.try(
-      sign_in.from_text(cookie)
-      |> result.replace_error(finish_sign_in.NotYours),
-    )
+  let command =
     finish_sign_in.Command(
       scopes:,
+      server:,
       person:,
       redirect_uri:,
-      attempt:,
+      attempt: sign_in.from_text(cookie),
       state:,
       code:,
     )
-    |> finish_sign_in.handle(store, keys, _)
-  }
-  case ended {
+  case finish_sign_in.handle(store, keys, command) {
     Ok(Nil) -> Ok("connected")
     Error(finish_sign_in.NotYours) -> Ok("attempt_refused")
     Error(finish_sign_in.Provider(ports.GrantOver)) -> Ok("provider_refused")
     Error(finish_sign_in.Provider(ports.ProviderSilent)) ->
       Ok("provider_silent")
     Error(finish_sign_in.Provider(ports.ProviderBroken(detail:))) ->
-      Error(storage.Defect("the provider of a server: " <> detail))
+      Error(storage.Defect("the provider of " <> server <> ": " <> detail))
     Error(finish_sign_in.NotSealed) -> Error(storage.Defect("not encrypted"))
     Error(finish_sign_in.Store(error)) -> Error(failure(error))
   }

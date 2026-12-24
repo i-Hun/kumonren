@@ -25,13 +25,13 @@ pub type Settings {
     host: String,
     /// Where the hub reaches the gateway, without a path.
     gateway_url: String,
-    /// Where the provider of a server sends the browser of a person back. Without
-    /// `KUMOREN_PUBLIC_URL` nobody can connect an account.
-    redirect_uri: Option(String),
+    /// Where the provider of a server sends the browser of a person back, before the
+    /// name of the server. Without `KUMOREN_PUBLIC_URL` nobody can connect an account.
+    callback: Option(String),
   )
 }
 
-const callback_path = "/connections/callback"
+const callback_path = "/connections/callback/"
 
 type Get =
   fn(String) -> Result(String, Nil)
@@ -73,8 +73,7 @@ pub fn read(
     }),
   )
   use public_url <- result.try(company.public_url(get))
-  let redirect_uri =
-    option.map(public_url, fn(url) { url <> callback_path })
+  let callback = option.map(public_url, fn(url) { url <> callback_path })
   case values {
     [certificates, secret, gateway_config, host, gateway_url] ->
       case
@@ -91,7 +90,7 @@ pub fn read(
               gateway_config:,
               host:,
               gateway_url:,
-              redirect_uri:,
+              callback:,
             )),
           )
         Ok(_), _, _ -> Error(Invalid(url_name))

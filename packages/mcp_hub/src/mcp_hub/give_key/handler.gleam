@@ -15,8 +15,8 @@ pub type Command {
   Command(name: String, server: Server, person: String)
 }
 
-/// Pauses while another call renews the key of the same person: together longer
-/// than a question to a provider lasts.
+/// Pauses while another call renews the key of the same person: together about as
+/// long as a question to a provider lasts.
 const pauses = 25
 
 /// A header that only the gateway reads.

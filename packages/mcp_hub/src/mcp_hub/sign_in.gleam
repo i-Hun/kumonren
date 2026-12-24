@@ -19,31 +19,26 @@ import mcp_hub/vault
 /// One try. It stays in a cookie of the browser that began, so nobody else can
 /// finish it.
 pub opaque type Attempt {
-  Attempt(server: String, secret: String)
+  Attempt(secret: String)
 }
 
-pub fn new(server: String) -> Attempt {
-  Attempt(server:, secret: encode(crypto.strong_random_bytes(32)))
+pub fn new() -> Attempt {
+  Attempt(encode(crypto.strong_random_bytes(32)))
 }
 
-/// The name of a server has no dot.
 pub fn to_text(attempt: Attempt) -> String {
-  attempt.server <> "." <> attempt.secret
+  attempt.secret
 }
 
-pub fn from_text(text: String) -> Result(Attempt, Nil) {
-  use #(server, secret) <- result.map(string.split_once(text, "."))
-  Attempt(server:, secret:)
+pub fn from_text(text: String) -> Attempt {
+  Attempt(text)
 }
 
-pub fn server(attempt: Attempt) -> String {
-  attempt.server
-}
-
-/// The provider sends it back with the browser. It fits only this person and the
-/// addresses that the server has now.
+/// The provider sends it back with the browser. It fits only this server with the
+/// addresses that it has now, and this person.
 pub fn state(
   attempt: Attempt,
+  server: String,
   person: String,
   url: String,
   sign_in: SignIn,
@@ -52,6 +47,7 @@ pub fn state(
     sign_in
   value_for(attempt, [
     "state",
+    server,
     url,
     authorization_endpoint,
     token_endpoint,
@@ -63,6 +59,7 @@ pub fn state(
 /// The page of the provider where the person allows it.
 pub fn address(
   attempt: Attempt,
+  server: String,
   person: String,
   url: String,
   sign_in: SignIn,
@@ -80,7 +77,7 @@ pub fn address(
     #("response_type", "code"),
     #("client_id", sign_in.client_id),
     #("redirect_uri", redirect_uri),
-    #("state", state(attempt, person, url, sign_in)),
+    #("state", state(attempt, server, person, url, sign_in)),
     #("code_challenge", challenge),
     #("code_challenge_method", "S256"),
     #("resource", url),

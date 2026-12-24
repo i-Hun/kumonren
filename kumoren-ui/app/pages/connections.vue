@@ -9,7 +9,7 @@ const problem = ref('')
 const busy = ref(false)
 
 /** How the sign-in at the provider ended: the hub puts it into the address. */
-const ended = connectionEnded(useRoute().query.result)
+const ended = ref(connectionEnded(useRoute().query.result))
 
 async function load() {
   const { data, error, response } = await api.GET('/api/v1/connections')
@@ -17,9 +17,14 @@ async function load() {
   else problem.value = problemText(error, response.status)
 }
 
-async function connect(server: string) {
+function start() {
   busy.value = true
   problem.value = ''
+  ended.value = undefined
+}
+
+async function connect(server: string) {
+  start()
   const { data, error, response } = await api.POST('/api/v1/connections/{server}', {
     params: { path: { server } },
   })
@@ -31,8 +36,7 @@ async function connect(server: string) {
 }
 
 async function disconnect(server: string) {
-  busy.value = true
-  problem.value = ''
+  start()
   const { error, response } = await api.DELETE('/api/v1/connections/{server}', {
     params: { path: { server } },
   })

@@ -11,9 +11,11 @@ import mcp_hub/sign_in.{type Attempt}
 import mcp_hub/vault
 
 pub type Command {
-  /// `state` and `code` are what the browser brought back.
+  /// `state` and `code` are what the browser brought back to the address of this
+  /// server.
   Command(
     scopes: List(String),
+    server: String,
     person: String,
     redirect_uri: String,
     attempt: Attempt,
@@ -35,14 +37,13 @@ pub fn handle(
   keys: ports.Keys,
   command: Command,
 ) -> Result(Nil, Refusal) {
-  let Command(scopes:, person:, redirect_uri:, attempt:, state:, code:) =
-    command
-  let name = sign_in.server(attempt)
+  let Command(scopes:, server: name, person:, redirect_uri:, ..) = command
+  let Command(attempt:, state:, code:, ..) = command
   use found <- result.try(
     offered.with_sign_in(store, scopes, name) |> result.map_error(Store),
   )
   use #(entry, server, provider) <- result.try(option.to_result(found, NotYours))
-  let expected = sign_in.state(attempt, person, server.url, provider)
+  let expected = sign_in.state(attempt, name, person, server.url, provider)
   use <- bool.guard(
     !crypto.secure_compare(<<state:utf8>>, <<expected:utf8>>),
     Error(NotYours),

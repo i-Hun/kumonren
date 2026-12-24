@@ -63,9 +63,9 @@ pub fn begin(
 ) -> Response {
   case context.mcp {
     None -> reply.problem("unknown_server", 404)
-    Some(McpTools(redirect_uri: None, ..)) ->
+    Some(McpTools(callback: None, ..)) ->
       reply.problem("no_public_address", 409)
-    Some(McpTools(redirect_uri: Some(redirect_uri), catalog:, ..)) -> {
+    Some(McpTools(callback: Some(callback), catalog:, ..)) -> {
       let server = string.concat(values)
       use scopes <- known(scopes(context, person))
       use begun <- known(mcp_hub.person_keys.begin(
@@ -73,7 +73,7 @@ pub fn begin(
         scopes,
         server,
         person.id,
-        redirect_uri,
+        callback <> server,
       ))
       case begun {
         None -> reply.problem("unknown_server", 404)
@@ -87,7 +87,7 @@ pub fn begin(
 
 /// The browser comes back from the provider. The page of the connections says how
 /// it ended.
-pub fn finish(request: Request, context: Context) -> Response {
+pub fn finish(request: Request, context: Context, server: String) -> Response {
   use <- wisp.require_method(request, Get)
   use visit <- sign_in.require_visit(request, context)
   let query = wisp.get_query(request)
@@ -100,9 +100,13 @@ pub fn finish(request: Request, context: Context) -> Response {
   }
   let ended = case returned {
     Error(Nil) -> Ok("attempt_refused")
-    Ok(#(_, _, None)) -> Ok("provider_refused")
+    Ok(#(_, _, None)) -> {
+      let word = list.key_find(query, "error") |> result.unwrap("")
+      wisp.log_warning("connections: " <> server <> " refused" <> plain(word))
+      Ok("provider_refused")
+    }
     Ok(#(attempt, state, Some(code))) ->
-      exchange(context, visit.person, #(attempt, state, code))
+      exchange(context, server, visit.person, #(attempt, state, code))
   }
   let result = case ended {
     Ok(result) -> result
@@ -116,24 +120,45 @@ pub fn finish(request: Request, context: Context) -> Response {
   |> keep(request, context, "", 0)
 }
 
+/// Anybody can write into an address: only a word gets into the log.
+fn plain(word: String) -> String {
+  let letters = "abcdefghijklmnopqrstuvwxyz_"
+  let is_word =
+    string.length(word) <= 40
+    && list.all(string.to_graphemes(word), string.contains(letters, _))
+  case is_word {
+    True -> ": " <> word
+    False -> ""
+  }
+}
+
 fn exchange(
   context: Context,
+  server: String,
   person: Person,
   returned: #(String, String, String),
 ) -> Result(String, storage.Failure) {
   case context.mcp {
-    Some(McpTools(redirect_uri: Some(redirect_uri), catalog:, keys:, ..)) -> {
+    Some(McpTools(callback: Some(callback), catalog:, keys:, ..)) -> {
       use scopes <- result.try(scopes(context, person))
-      mcp_hub.person_keys.finish(
+      use ended <- result.try(mcp_hub.person_keys.finish(
         catalog,
         keys,
         scopes,
+        server,
         person.id,
-        redirect_uri,
+        callback <> server,
         returned,
-      )
+      ))
+      // Whoever was shut out while the provider answered keeps no key.
+      case context.is_active(person.id) == Ok(True) {
+        True -> Ok(ended)
+        False ->
+          mcp_hub.person_keys.disconnect(context.db, server, person.id)
+          |> result.replace("attempt_refused")
+      }
     }
-    Some(McpTools(redirect_uri: None, ..)) | None -> Ok("attempt_refused")
+    Some(McpTools(callback: None, ..)) | None -> Ok("attempt_refused")
   }
 }
 

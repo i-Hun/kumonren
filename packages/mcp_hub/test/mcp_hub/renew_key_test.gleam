@@ -174,3 +174,47 @@ pub fn a_key_that_changed_meanwhile_is_read_again_test() -> Nil {
     )
   assert ask(keys) == Error(mcp_hub.NotConnected("crm"))
 }
+
+/// The gateway greets this one with the key, so the new one goes out with the call.
+pub fn an_older_server_gets_the_new_key_test() -> Nil {
+  let place = "http://mail:8080/mcp"
+  let kept = process.new_subject()
+  let seal = fn(access) {
+    let assert Ok(sealed) =
+      catalog_support.grant(access, Some("rt-1"))
+      |> sign_in.grant_to_text
+      |> vault.seal(
+        catalog_support.vault(),
+        "mail",
+        vault.Person("ada"),
+        vault.personal_header,
+        place,
+        _,
+      )
+    sealed
+  }
+  let keys =
+    ports.Keys(
+      ..catalog_support.keys(place),
+      find: fn(_, _) {
+        case process.receive(kept, 0) {
+          Ok(new) -> Ok(Some(new))
+          Error(Nil) -> Ok(Some(seal("at-1")))
+        }
+      },
+      age: fn(_) { Ok(ports.Old) },
+      ask: fn(_, _) { Ok(next) },
+      renew: fn(_, new, _) {
+        process.send(kept, new)
+        Ok(True)
+      },
+    )
+  let store =
+    catalog_support.store_of([
+      #("mail", catalog_support.personal(catalog_support.mail)),
+    ])
+  let assert Ok(tool) =
+    mcp_hub.describe_tool(store, catalog_support.everything, "mail/send")
+  assert mcp_hub.key_for_gateway(keys, tool, person: "ada")
+    == Ok(Some(#("x-kumoren-key", "080de6913e258669 Bearer at-2")))
+}

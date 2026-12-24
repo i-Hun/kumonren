@@ -64,13 +64,7 @@ fn invite(request: Request, ctx: Context) -> Response {
     None -> {
       let form_key = crypto.strong_random_bytes(32) |> bit_array.base16_encode
       pages.local_login(form_key)
-      |> cookies.put(
-        request,
-        False,
-        guest_cookie,
-        form_key,
-        guest_seconds,
-      )
+      |> cookies.put(request, False, guest_cookie, form_key, guest_seconds)
     }
   }
 }

@@ -41,7 +41,7 @@ fn with_servers(ctx: Context) -> Context {
   let catalog = mcp_hub.catalog(ctx.db)
   let gateway = fn(_, _) { Error(Nil) }
   let keys = tools_support.keys(ctx.db)
-  let mcp = McpTools(catalog:, keys:, gateway:, redirect_uri: None)
+  let mcp = McpTools(catalog:, keys:, gateway:, callback: None)
   Context(..ctx, mcp: Some(mcp))
 }
 

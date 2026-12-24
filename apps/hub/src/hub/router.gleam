@@ -38,7 +38,8 @@ pub fn handle(request: Request, context: Context) -> Response {
     Ok(routes.PublicApi(path:)) -> public_api.handle(request, context, path)
     Ok(routes.WebUi(path:)) -> web_ui.handle(request, context.web_ui, path)
     Ok(routes.Page) -> ui.handle(request, context)
-    Ok(routes.ConnectionCallback) -> connections_api.finish(request, context)
+    Ok(routes.ConnectionCallback(server:)) ->
+      connections_api.finish(request, context, server)
     Ok(routes.Health) -> wisp.ok()
     // Public keys are no secret: a gateway checks turn tokens with them. It
     // asks again every minute, or a new key would stay unknown for longer.

@@ -8,7 +8,7 @@ import mcp_hub
 import mcp_hub/catalog_support
 import storage
 
-const back = "https://hub.example/connections/callback"
+const back = "https://hub.example/connections/callback/crm"
 
 fn store() -> mcp_hub.Catalog {
   catalog_support.store_of([
@@ -32,8 +32,7 @@ pub fn the_address_is_that_of_the_provider_test() -> Nil {
       string.split_once(address, "?")
     let assert Ok(fields) = uri.parse_query(query)
     let assert Ok(#(state, fields)) = list.key_pop(fields, "state")
-    let assert Ok(#(challenge, fields)) =
-      list.key_pop(fields, "code_challenge")
+    let assert Ok(#(challenge, fields)) = list.key_pop(fields, "code_challenge")
     // Neither tells what the cookie holds.
     assert !string.contains(address, cookie)
     assert string.length(state) == 43
