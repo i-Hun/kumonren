@@ -236,6 +236,8 @@ export interface paths {
                     "application/json": {
                         /** @description Not only whitespace, no null character. */
                         text: string;
+                        /** @description The agent that answers in this conversation from its next turn on, as scope/name. A conversation has one for good. */
+                        agent?: string | null;
                     };
                 };
             };
@@ -255,7 +257,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["InvalidFormKey"];
-                /** @description unknown_session */
+                /** @description unknown_session, unknown_agent */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -263,11 +265,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "unknown_session";
+                            error: "unknown_session" | "unknown_agent";
                         };
                     };
                 };
-                /** @description idempotency_key_reused, turn_refused */
+                /** @description idempotency_key_reused, turn_refused, other_agent */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -275,7 +277,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "idempotency_key_reused" | "turn_refused";
+                            error: "idempotency_key_reused" | "turn_refused" | "other_agent";
                         };
                     };
                 };
@@ -331,6 +333,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             session_id: string;
+                            /** @description The agent that people chose, as scope/name. */
+                            agent: string | null;
                             messages: components["schemas"]["Message"][];
                             cost: components["schemas"]["Cost"];
                         };
@@ -602,6 +606,8 @@ export interface paths {
                     "application/json": {
                         /** @description Not only whitespace, no null character. */
                         text: string;
+                        /** @description The agent that answers in this conversation from its next turn on, as scope/name. A conversation has one for good. */
+                        agent?: string | null;
                     };
                 };
             };
@@ -621,7 +627,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["InvalidFormKey"];
-                /** @description unknown_session */
+                /** @description unknown_session, unknown_agent */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -629,11 +635,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "unknown_session";
+                            error: "unknown_session" | "unknown_agent";
                         };
                     };
                 };
-                /** @description idempotency_key_reused, turn_refused, no_sandbox */
+                /** @description idempotency_key_reused, turn_refused, no_sandbox, other_agent */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -641,7 +647,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "idempotency_key_reused" | "turn_refused" | "no_sandbox";
+                            error: "idempotency_key_reused" | "turn_refused" | "no_sandbox" | "other_agent";
                         };
                     };
                 };
@@ -699,6 +705,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             session_id: string;
+                            /** @description The agent that people chose, as scope/name. */
+                            agent: string | null;
                             messages: components["schemas"]["Message"][];
                             cost: components["schemas"]["Cost"];
                         };

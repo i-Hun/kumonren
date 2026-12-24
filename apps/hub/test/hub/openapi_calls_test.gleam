@@ -8,6 +8,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{None}
 import gleam/string
+import hub/agent_support
 import hub/api_session_support
 import hub/company_people
 import hub/context.{type Context}
@@ -118,10 +119,22 @@ fn send_message(of: Operation) -> Nil {
     openapi_calls.post(path(name), key, [#("text", json.string(text))])
   }
   let request = message(session, "r-1", "Hello")
+  let with_agent = fn(name, agent) {
+    openapi_calls.post(path(name), "r-1", [
+      #("text", json.string("Hello")),
+      #("agent", json.string(agent)),
+    ])
+  }
   let try = fn(context, status, request) {
     openapi_calls.expect(context, of, status, request)
   }
+  let agent = support.fresh("a")
+  agent_support.publish(db, "company", agent, 1, "", "Help.")
+  let talked = support.fresh("s")
   let answers = [
+    try(context, 202, with_agent(talked, "company/" <> agent)),
+    try(context, 409, with_agent(talked, "company/another")),
+    try(context, 404, with_agent(support.fresh("s"), "company/another")),
     try(context, 202, request),
     try(context, 202, request),
     try(context, 409, message(session, "r-1", "Other")),

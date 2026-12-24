@@ -138,11 +138,10 @@ pub type CallerRefusal {
   Broken(detail: String)
 }
 
-/// Answers the gateway about each call of a tool; without it nothing is sent.
-/// `caller` gives the person behind a token and the scopes that may be used. `approve`
-/// gets the token, the `server/tool`, the `params` and whether the tool asks now, and
-/// uses up the yes. `report` gets what a client must not see. `authority` signs
-/// certificates of gateways only; our own pair follows. All three are PEM files.
+/// Answers the gateway about each call; without it nothing is sent. `caller` gives the
+/// person behind a token and their scopes. `approve` gets the token, `server/tool`, the
+/// `params` and whether the tool asks now, and uses up the yes. `report` gets what no
+/// client may see. `authority` signs certificates of gateways only. PEM files.
 pub fn decision_channel(
   store: Catalog,
   keys: Keys,
@@ -245,13 +244,15 @@ pub type CatalogRefusal {
 
 pub const catalog = catalog_postgres.catalog
 
+/// The same catalog with only these tools: `server/tool`, or `server/*` for all.
+pub const only = offered.only
+
 /// Puts a server into use, or its next version. `body` is JSON: `description`,
 /// `protocol` (`2026-07-28` or `2025-11-25`), `url`, which the gateway will reach,
 /// `key` (`"shared"`, or how each person signs in, see `catalog.SignIn`) and `tools`.
-/// A tool that is not there is hidden. Each has `name`, `description`, `input_schema`,
-/// `mode` (`ask` a person about each call, or `allow`) and `output_schema`: the model
-/// sees only the fields that it names; `{"type": "string"}` shows all, errors too.
-/// The caller checks that `person` may publish in `scope`.
+/// Each has `name`, `description`, `input_schema`, `mode` (`ask` a person about each
+/// call, or `allow`) and `output_schema`: the model sees only the fields that it names;
+/// `{"type": "string"}` shows all, errors too. The caller checks who may publish.
 pub fn publish_server(
   store: Catalog,
   scope scope: String,
@@ -349,9 +350,8 @@ pub const ask_provider = provider.ask
 /// What a person sees and does about their own keys.
 pub const person_keys = person_keys.operations
 
-/// Keeps the key that a server wants in this header, in place of the last one, and
-/// gives the address of now, the only one it is for. An `http` address gets it in clear
-/// text, and so does the gateway for a server of 2025-11-25. The caller checks who may.
+/// Keeps the key that a server wants in this header and gives the address of now, the
+/// only one it is for. `http`, and the gateway for 2025-11-25, get it in clear text.
 pub fn keep_server_key(
   store: Catalog,
   keys: Keys,

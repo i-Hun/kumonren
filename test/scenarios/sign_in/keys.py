@@ -10,7 +10,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from stack import HUB, HUB_PORT, KEYCLOAK, SERVERS_PORT, check, same
+from stack import HUB, KEYCLOAK, SERVERS_PORT, check, same
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "mcp_hub"))
 import servers  # noqa: E402
@@ -27,11 +27,12 @@ SIGN_IN = {"authorization_endpoint": f"{OPENID}/auth", "token_endpoint": f"{OPEN
            "client_id": "mcp", "scope": "openid"}
 
 
-def ask(port, method, path, body=None, headers=None):
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+def ask(method, path, body=None):
+    """Asks the servers what they saw."""
+    connection = http.client.HTTPConnection("127.0.0.1", SERVERS_PORT, timeout=60)
     try:
         connection.request(method, path, None if body is None else json.dumps(body),
-                           {"content-type": "application/json", **(headers or {})})
+                           {"content-type": "application/json"})
         reply = connection.getresponse()
         return reply.status, reply.read().decode()
     finally:
@@ -84,25 +85,20 @@ class Turn:
     def __init__(self, stack, person):
         Turn.count += 1
         person.api("POST", f"sessions/keys-{Turn.count}/messages", {"text": "hello"}, 202)
-        engine = {"authorization": f"Bearer {stack.settings['KUMOREN_ENGINE_TOKEN']}",
-                  "idempotency-key": f"claim-{Turn.count}"}
-        status, text = ask(HUB_PORT, "POST", "/internal/v1/turns/claim", {}, engine)
-        same(status, 200, f"a claim: {text}")
-        self.id, self.token = json.loads(text)["turn_id"], json.loads(text)["token"]
-
-    def engine(self, action, body):
-        return ask(HUB_PORT, "POST", f"/internal/v1/turns/{self.id}/{action}", body, {
-            "authorization": f"Bearer {self.token}", "idempotency-key": action})
+        status, turn = stack.claim()
+        same(status, 200, "a claim")
+        self.engine = lambda action, body: stack.engine(
+            f"{turn['turn_id']}/{action}", turn["token"], body)
 
     def call(self, server, call_id="c1"):
         arguments = json.dumps({"tool": f"{server}/find", "arguments": {}})
         body = {"call_id": call_id, "tool": "call_tool", "arguments": arguments}
-        status, text = self.engine("send", body)
+        status, reply = self.engine("send", body)
         while status == 503:  # The engine asks again too.
             time.sleep(0.2)
-            status, text = self.engine("send", body)
-        same(status, 200, f"a call: {text}")
-        return json.loads(text)["content"]
+            status, reply = self.engine("send", body)
+        same(status, 200, f"a call: {reply}")
+        return reply["content"]
 
     def end(self):
         same(self.engine("fail", {"code": "scenario_over"})[0], 200, "the end of a turn")
@@ -110,9 +106,9 @@ class Turn:
 
 def owners():
     """The keys of the calls that came since the last look, and whose they are."""
-    status, text = ask(SERVERS_PORT, "GET", "/__admin/requests")
+    status, text = ask("GET", "/__admin/requests")
     same(status, 200, "the count of the servers")
-    same(ask(SERVERS_PORT, "DELETE", "/__admin/requests")[0], 200, "a new count")
+    same(ask("DELETE", "/__admin/requests")[0], 200, "a new count")
     found = []
     for entry in json.loads(text)["requests"]:
         headers = {key.lower(): value for key, value in entry["request"]["headers"].items()}
@@ -147,7 +143,7 @@ def publish(stack, person):
     stack.compose("up", "--detach", "--wait", "mcp-servers")
     # Without the services before it, or the hub gets a new container with an empty log.
     stack.compose("up", "--detach", "--no-deps", "mcp-gateway")
-    same(ask(SERVERS_PORT, "POST", "/__admin/mappings/import",
+    same(ask("POST", "/__admin/mappings/import",
              {"mappings": servers.stubs()})[0], 200, "the servers")
     loads = lambda: stack.compose("logs", "--no-log-prefix", "mcp-gateway").count(
         "loaded config from")

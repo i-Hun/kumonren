@@ -25,7 +25,7 @@ SECRETS = (
     "POSTGRES_PASSWORD", "KUMOREN_TOKEN", "LAUNCHER_TOKEN", "KUMOREN_ENGINE_TOKEN",
     "KUMOREN_TURN_KEY", "KUMOREN_MODEL_KEY", "KUMOREN_MCP_SECRET",
     "KUMOREN_MCP_SESSION_KEY", "KUMOREN_OIDC_CLIENT_SECRET",
-    "SCENARIO_ADMIN_PASSWORD",
+    "KUMOREN_GRANT_SECRET", "KUMOREN_MATTERMOST_TOKEN", "SCENARIO_ADMIN_PASSWORD",
 )
 MODEL = {
     "KUMOREN_MODEL": "unused", "KUMOREN_MODEL_PROFILE": "guided",
@@ -64,6 +64,9 @@ class Stack:
             "KUMOREN_OIDC_ISSUER": f"{KEYCLOAK}/realms/acme",
             "KUMOREN_OIDC_CLIENT_ID": "kumoren",
             "KUMOREN_PUBLIC_URL": HUB,
+            # Only a surface without a browser makes the hub ask for a grant. This
+            # one is never reached: no name under .invalid exists.
+            "KUMOREN_MATTERMOST_URL": "https://mattermost.invalid",
         }
 
     def __enter__(self):
@@ -139,6 +142,23 @@ class Stack:
         """As if 15 minutes had passed since the provider confirmed everybody."""
         self.sql("update people.browser_session set confirmed_at = "
                  "confirmed_at - interval '15 minutes'")
+
+    def engine(self, path, token, body=None):
+        """The status and the answer of a request of an engine."""
+        connection = self.connect("hub.test")
+        try:
+            connection.request(
+                "POST", f"/internal/v1/turns/{path}", json.dumps(body or {}),
+                {"authorization": f"Bearer {token}", "content-type": "application/json",
+                 "idempotency-key": secrets.token_hex(16)})
+            response = connection.getresponse()
+            text = response.read()
+            return response.status, json.loads(text) if text else None
+        finally:
+            connection.close()
+
+    def claim(self):
+        return self.engine("claim", self.settings["KUMOREN_ENGINE_TOKEN"])
 
     def until(self, holds, what, seconds=120):
         deadline = time.monotonic() + seconds
@@ -237,6 +257,14 @@ class Browser:
     def sign_in(self, name, password):
         back = self.pass_keycloak(self.begin(), name, password)
         reply = self.open(back)
+        if (reply.location or "").startswith(f"{KEYCLOAK}/"):
+            # For the grant the hub sends the browser there once more, and Keycloak
+            # answers without a page.
+            silent = self.follow(reply)
+            path = self.stack.settings.get("KUMOREN_OIDC_CALLBACK_PATH", "/auth/callback")
+            check((silent.location or "").startswith(f"{HUB}{path}?"),
+                  f"the grant of {name} stopped at Keycloak: {silent.status}")
+            reply = self.open(silent.location)
         same((reply.status, reply.location), (303, "/"), f"the return of {name}")
         return back
 

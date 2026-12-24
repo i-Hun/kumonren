@@ -6,14 +6,16 @@ import gleam/dynamic/decode
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
-import hub/context.{type Context, type McpTools}
+import hub/context.{type Context, type McpTools, McpTools}
 import hub/gateway
 import hub/held_call.{type Allowed, type Call, Call}
 import hub/mcp/caller.{type Caller}
 import hub/mcp/free_call
 import hub/reply
 import hub/send_reply
+import hub/written_agent
 import identity
 import mcp_calls
 import mcp_hub
@@ -49,7 +51,8 @@ pub fn is_ours(tool: String) -> Bool {
   tool == find_tool || tool == describe_tool || tool == caller.call_tool
 }
 
-/// Runs a call of one of our three tools. `arguments` are the text of the model.
+/// Runs a call of one of our three tools. For an agent that people wrote there
+/// are only the tools that it names. `arguments` are the text of the model.
 pub fn run(
   context: Context,
   mcp: McpTools,
@@ -57,9 +60,16 @@ pub fn run(
   call: Call,
 ) -> Response {
   let grant = call.grant
-  case caller.of_grant(context, grant) {
-    Error(refusal) -> refused(refusal)
-    Ok(caller) -> {
+  let agent =
+    written_agent.of(context, grant) |> result.replace_error(mcp_hub.Undecided)
+  case agent, caller.of_grant(context, grant) {
+    Error(refusal), _ | _, Error(refusal) -> refused(refusal)
+    Ok(agent), Ok(caller) -> {
+      let mcp = case agent {
+        None -> mcp
+        Some(agent) ->
+          McpTools(..mcp, catalog: mcp_hub.only(mcp.catalog, agent.tools))
+      }
       let asker = Asker(context:, mcp:, grant:, token:, caller:)
       let text = fn(name) {
         json.parse(call.arguments, decode.at([name], decode.string))
