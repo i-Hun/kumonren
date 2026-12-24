@@ -42,7 +42,7 @@ pub type NewDecision {
     scopes: List(String),
     id: String,
     /// As in `domain.Decided`.
-    result: Result(Int, String),
+    result: Result(Int, domain.Declined),
     person: String,
   )
 }

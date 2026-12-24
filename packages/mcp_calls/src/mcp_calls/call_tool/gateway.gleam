@@ -2,6 +2,7 @@
 
 import ffi
 import gleam/bit_array
+import gleam/result
 import mcp_calls/ports.{type Gateway}
 
 pub fn http(url: String, timeout_ms: Int) -> Gateway {
@@ -16,8 +17,9 @@ pub fn http(url: String, timeout_ms: Int) -> Gateway {
       )
     {
       // An error of the gateway has another status, and says what is wrong.
-      Ok(#(_, _, reply)) -> bit_array.to_string(reply)
-      Error(_) -> Error(Nil)
+      Ok(#(_, _, reply)) ->
+        bit_array.to_string(reply) |> result.replace_error(ports.ReplyNotText)
+      Error(_) -> Error(ports.NoReply)
     }
   }
 }

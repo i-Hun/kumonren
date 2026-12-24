@@ -354,7 +354,7 @@ pub fn decide_proposal(
     store,
     ports.NewDecision(scopes:, id:, person:, result: case decision {
       Take(version:) -> Ok(version)
-      Decline(answer:) -> Error(answer)
+      Decline(answer:) -> Error(domain.Declined(answer:))
     }),
   )
   |> answer(outcome)

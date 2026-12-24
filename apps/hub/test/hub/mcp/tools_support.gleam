@@ -127,9 +127,9 @@ fn gateway(
       }
       Ok(True), Breaks | Ok(True), Down -> {
         process.send(hub.sent, Nil)
-        Error(Nil)
+        Error(mcp_calls.NoReply)
       }
-      _, Down -> Error(Nil)
+      _, Down -> Error(mcp_calls.NoReply)
       _, Fails(message) ->
         Ok(
           "{\"id\":1,\"error\":{\"code\":1,\"message\":\"" <> message <> "\"}}",

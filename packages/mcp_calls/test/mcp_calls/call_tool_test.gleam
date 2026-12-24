@@ -5,7 +5,7 @@ import gleam/erlang/process
 import gleam/json
 import gleam/list
 import gleam/string
-import mcp_calls.{Answered, Failed, NoAnswer, Refused}
+import mcp_calls.{Answered, Failed, NoAnswer, NoReply, Refused}
 
 const any_text = "{\"type\":\"string\"}"
 
@@ -48,7 +48,7 @@ pub fn a_call_is_sent_once_with_the_token_and_its_id_test() -> Nil {
   let sent = process.new_subject()
   let gateway = fn(headers, body) {
     process.send(sent, #(headers, body))
-    Error(Nil)
+    Error(NoReply)
   }
   assert call(gateway, "2026-07-28", "{\"id\":7}") == NoAnswer
   let assert Ok(#(headers, body)) = process.receive(sent, 0)
@@ -74,7 +74,7 @@ pub fn an_older_server_gets_no_newer_fields_test() -> Nil {
   let sent = process.new_subject()
   let gateway = fn(headers, body) {
     process.send(sent, #(headers, body))
-    Error(Nil)
+    Error(NoReply)
   }
   let _ = call(gateway, "2025-11-25", "{}")
   let assert Ok(#(_, body)) = process.receive(sent, 0)

@@ -82,7 +82,8 @@ pub fn decided(
 ) -> Option(domain.Decided) {
   case version, answer, by {
     Some(version), _, Some(by) -> Some(domain.Decided(Ok(version), by))
-    _, Some(answer), Some(by) -> Some(domain.Decided(Error(answer), by))
+    _, Some(answer), Some(by) ->
+      Some(domain.Decided(Error(domain.Declined(answer)), by))
     _, _, _ -> None
   }
 }
