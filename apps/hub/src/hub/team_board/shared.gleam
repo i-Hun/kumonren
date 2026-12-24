@@ -14,7 +14,6 @@ import rights
 import sessions
 import task_assignments
 import tasks
-import wisp
 
 /// The assignee of a task that the agent does.
 pub const agent = "agent"
@@ -107,8 +106,10 @@ pub fn conversation_name(revision: Int, task_id: String) -> String {
   <> string.slice(digest([task_id]), at_index: 0, length: 32)
 }
 
-/// The newest turn of a conversation and its session. It asks no membership:
-/// a run is settled and stopped also after its starter left the team.
+/// The turn of an attempt and its session: the first one of the conversation,
+/// which the message of the board opened. The starter may write more there, and
+/// that is not the work of the task. It asks no membership: a run is settled and
+/// stopped also after its starter left the team.
 pub fn turn(
   board: Board,
   person: String,
@@ -122,11 +123,11 @@ pub fn turn(
         True -> Ok(None)
         False -> Error(Members(refusal))
       }
-    Ok(session_id) -> newest(board.context, session_id)
+    Ok(session_id) -> first(board.context, session_id)
   }
 }
 
-fn newest(
+fn first(
   context: Context,
   session_id: String,
 ) -> Result(Option(#(String, sessions.Turn)), Problem) {
@@ -137,12 +138,9 @@ fn newest(
         False -> Error(Turn(refusal))
       }
     Ok(entries) ->
-      list.fold(entries, None, fn(found, entry) {
-        case entry.turn {
-          Some(turn) -> Some(#(session_id, turn))
-          None -> found
-        }
-      })
+      list.find_map(entries, fn(entry) { option.to_result(entry.turn, Nil) })
+      |> option.from_result
+      |> option.map(fn(turn) { #(session_id, turn) })
       |> Ok
   }
 }
@@ -172,46 +170,28 @@ pub fn has_active_turn(
   }
 }
 
-/// A turn that stops at once may let a waiting message open the next one.
-const stops = 5
-
-/// Asks every turn of the conversation to stop.
+/// Asks the turn of the attempt to stop. What the starter wrote later is a
+/// conversation of their own and goes on.
 pub fn stop(
   board: Board,
   person: String,
   origin: Int,
   task_id: String,
 ) -> Result(Nil, Problem) {
-  stop_newest(board, person, origin, task_id, stops)
-}
-
-fn stop_newest(
-  board: Board,
-  person: String,
-  origin: Int,
-  task_id: String,
-  left: Int,
-) -> Result(Nil, Problem) {
   use found <- result.try(turn(board, person, origin, task_id))
-  let again = fn() { stop_newest(board, person, origin, task_id, left - 1) }
   case found {
     None -> Ok(Nil)
     Some(#(session_id, sessions.Turn(turn_id:, state:))) ->
       case state {
-        sessions.Running | sessions.Waiting if left > 0 ->
+        sessions.Running | sessions.Waiting ->
           case sessions.stop_turn(board.context.turns, session_id:, turn_id:) {
-            Ok(sessions.StopAsked) -> Ok(Nil)
-            Ok(sessions.StoppedNow) -> again()
+            Ok(_) -> Ok(Nil)
             Error(refusal) ->
               case refusal == sessions.TurnFinished {
-                True -> again()
+                True -> Ok(Nil)
                 False -> Error(Turn(refusal))
               }
           }
-        sessions.Running | sessions.Waiting -> {
-          wisp.log_warning("task turns not stopped: " <> task_id)
-          Ok(Nil)
-        }
         sessions.Stopping
         | sessions.Stopped
         | sessions.Done(..)

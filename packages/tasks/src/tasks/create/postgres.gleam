@@ -85,7 +85,7 @@ fn replay(
       case
         row.title == task.title
         && row.body == task.body
-        && row.review_required == task.review_required
+        && row.created_review_required == task.review_required
         && row.created_parents == task.parents
         && row.created_assignee == task.assignee
       {

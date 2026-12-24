@@ -88,6 +88,56 @@ jobs:
       - name: The lock file is committed
         run: git diff --exit-code
 
+  ui:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: kumoren-ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.15.1"
+      - run: npm install --global pnpm@12.30.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      - run: pnpm api:check
+      - run: pnpm test
+      - run: pnpm build
+
+  ui-e2e:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.15.1"
+      - run: npm install --global pnpm@12.30.1
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/hub
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/engine
+      - uses: ./.github/actions/restore-packages
+        with:
+          project: apps/launcher
+      - run: deploy/compose/up.sh
+        env:
+          HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
+      - run: pnpm install --frozen-lockfile
+        working-directory: kumoren-ui
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: kumoren-ui
+      - run: pnpm e2e
+        working-directory: kumoren-ui
+        env:
+          E2E_BASE_URL: http://127.0.0.1:4000
+      - if: failure()
+        run: docker compose --project-directory deploy/compose logs hub
+
   compose:
     runs-on: ubuntu-24.04
     steps:

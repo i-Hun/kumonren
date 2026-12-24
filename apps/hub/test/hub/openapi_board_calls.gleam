@@ -146,7 +146,11 @@ fn act(of: Operation, world: World, root: String) {
     post(url, support.fresh("k"), [#("action", json.string(name)), ..fields])
   }
   let at = [#("revision", json.int(0))]
-  let request = action("assign", [#("assignee", json.string("agent"))])
+  let request =
+    action("assign", [
+      #("assignee", json.string("agent")),
+      #("assignment", json.int(0)),
+    ])
   let try = fn(context, status, request) {
     expect(context, of, status, request)
   }
@@ -164,6 +168,7 @@ fn act(of: Operation, world: World, root: String) {
       ]),
     ),
     try(context, 422, action("start", [])),
+    try(context, 422, action("assign", [])),
     try(context, 422, action("jump", [])),
     try(context, 200, action("start", at)),
   ]

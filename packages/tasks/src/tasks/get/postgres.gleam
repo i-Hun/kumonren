@@ -23,5 +23,6 @@ pub fn get(
     block:,
     parents: row.parents,
     assignee: row.assignee,
+    assignment_no: row.assignment_no,
   )
 }

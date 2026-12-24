@@ -2,7 +2,7 @@
 //// and `docs/openapi.json` describes each of them; a test compares the two.
 
 import gleam/bytes_tree
-import gleam/http.{type Method, Get, Post}
+import gleam/http.{type Method, Get, Post, Put}
 import gleam/http/request.{type Request as HttpRequest} as http_request
 import gleam/http/response.{type Response as HttpResponse}
 import gleam/list
@@ -14,6 +14,9 @@ import hub/context.{type Context}
 import hub/reply
 import hub/session_api
 import hub/sign_in
+import hub/skill_access_api
+import hub/skill_proposals_api
+import hub/skills_api
 import hub/tasks_api
 import hub/team_board
 import hub/turn_events
@@ -78,6 +81,35 @@ pub fn routes() -> List(Route) {
       Post,
       ["teams", "{team}", "board", "{task}", "actions"],
       Answer(change_team_task),
+    ),
+    Route(Get, ["skills"], Answer(skills_api.index)),
+    Route(Get, ["skills", "{name}"], Answer(skills_api.read)),
+    Route(Get, ["skills", "{name}", "history"], Answer(skills_api.history)),
+    Route(Put, ["skills", "{name}", "in-use"], Answer(skills_api.put_in_use)),
+    Route(Get, ["skills", "{name}", "access"], Answer(skill_access_api.list)),
+    Route(Put, ["skills", "{name}", "access"], Answer(skill_access_api.change)),
+    Route(Get, ["skill-proposals"], Answer(skill_proposals_api.index)),
+    Route(Get, ["skill-proposals", "{id}"], Answer(skill_proposals_api.read)),
+    Route(Put, ["skill-proposals", "{id}"], Answer(skill_proposals_api.propose)),
+    Route(
+      Post,
+      ["skill-proposals", "{id}", "decision"],
+      Answer(skill_proposals_api.decide),
+    ),
+    Route(
+      Get,
+      ["skills", "{name}", "versions", "{version}"],
+      Answer(skills_api.version),
+    ),
+    Route(
+      Put,
+      ["skills", "{name}", "versions", "{version}"],
+      Answer(skills_api.save),
+    ),
+    Route(
+      Post,
+      ["skills", "{name}", "versions", "{version}", "steps"],
+      Answer(skills_api.step),
     ),
     Route(
       Post,

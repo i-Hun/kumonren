@@ -2,9 +2,9 @@
 -- caller compares it with the stored row. An empty assignee stands for nobody.
 insert into tasks.task (
   task_id, board_id, title, body, review_required, created_parents, status,
-  assignee, created_assignee
+  assignee, created_assignee, created_review_required
 )
 values (
-  $1, $2, $3, $4, $5, $6, 'todo', nullif($7, ''), nullif($7, '')
+  $1, $2, $3, $4, $5, $6, 'todo', nullif($7, ''), nullif($7, ''), $5
 )
 on conflict (task_id) do nothing;

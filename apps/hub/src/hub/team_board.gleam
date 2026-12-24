@@ -93,15 +93,12 @@ pub fn create(
 /// A repeat finds its task also when the assignee has left the team or was
 /// changed since.
 fn add(board: Board, task_id: String, wanted: New) -> Result(Bool, Problem) {
-  use review_required <- result.try(case shared.get(board, task_id) {
-    Ok(task) -> Ok(task.review_required)
+  use _ <- result.try(case shared.get(board, task_id) {
+    Ok(_) -> Ok(Nil)
     Error(problem) ->
       case problem == shared.Refused(tasks.UnknownTask) {
         False -> Error(problem)
-        True -> {
-          use _ <- result.map(action.check_assignee(board, wanted.assignee))
-          wanted.assignee == Some(shared.agent)
-        }
+        True -> action.check_assignee(board, wanted.assignee)
       }
   })
   tasks.create(
@@ -110,7 +107,7 @@ fn add(board: Board, task_id: String, wanted: New) -> Result(Bool, Problem) {
     task_id:,
     title: wanted.title,
     body: wanted.body,
-    review_required:,
+    review_required: wanted.assignee == Some(shared.agent),
     parents: wanted.waits_for,
     assignee: wanted.assignee,
   )
@@ -171,12 +168,12 @@ fn wanted() -> decode.Decoder(action.Wanted) {
   let text = fn(name, next) {
     decode.optional_field(name, None, decode.optional(decode.string), next)
   }
+  let number = fn(name, next) {
+    decode.optional_field(name, None, decode.optional(decode.int), next)
+  }
   use action <- decode.field("action", decode.string)
-  use revision <- decode.optional_field(
-    "revision",
-    None,
-    decode.optional(decode.int),
-  )
+  use revision <- number("revision")
+  use assignment <- number("assignment")
   use assignee <- text("assignee")
   use result <- text("result")
   use note <- text("note")
@@ -189,6 +186,7 @@ fn wanted() -> decode.Decoder(action.Wanted) {
     action:,
     revision:,
     assignee:,
+    assignment:,
     result:,
     note:,
     waits_for:,

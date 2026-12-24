@@ -14,6 +14,7 @@ import gleam/string
 import identity/domain
 import identity/issue_turn_token/handler as issue
 import identity/jwt
+import identity/payload
 import identity/ports
 import identity/sandbox_key
 import identity/verify_turn_token/handler as verify
@@ -30,6 +31,11 @@ pub type Grant {
     tools: List(String),
   )
 }
+
+/// What a gateway requires of each token.
+pub const issuer = payload.issuer
+
+pub const audience = payload.audience
 
 pub type Clock =
   ports.Clock
@@ -128,6 +134,17 @@ pub fn verify_turn_token(
   turn_id turn_id: String,
 ) -> Result(Grant, TokenRefusal) {
   verify.handle(key_list(key), clock.now(), token, turn_id)
+  |> result.map(to_public)
+  |> result.map_error(token_refusal)
+}
+
+/// The same proof where a request names no turn: the grant says which one it is.
+pub fn read_turn_token(
+  key: SigningKey,
+  clock: Clock,
+  token token: String,
+) -> Result(Grant, TokenRefusal) {
+  verify.read(key_list(key), clock.now(), token)
   |> result.map(to_public)
   |> result.map_error(token_refusal)
 }

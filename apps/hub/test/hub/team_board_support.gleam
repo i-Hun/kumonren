@@ -136,6 +136,32 @@ pub fn at(revision: Int) -> List(#(String, Json)) {
   [#("revision", json.int(revision))]
 }
 
+/// An assignment by the local user, who saw the assignment number `seen`.
+pub fn assign(
+  world: World,
+  task: String,
+  assignee: String,
+  seen: Int,
+) -> #(Int, String) {
+  act(world, task, "assign", [
+    #("assignee", json.string(assignee)),
+    #("assignment", json.int(seen)),
+  ])
+}
+
+/// The local user writes into the conversation of a run.
+pub fn say(world: World, conversation: String, message: String) -> Nil {
+  let url =
+    "/api/v1/teams/"
+    <> world.team
+    <> "/sessions/"
+    <> conversation
+    <> "/messages"
+  let assert #(202, _) =
+    post(world, url, support.fresh("k"), [#("text", json.string(message))])
+  Nil
+}
+
 /// An action of a member who has no token of the public API.
 pub fn act_as(
   world: World,

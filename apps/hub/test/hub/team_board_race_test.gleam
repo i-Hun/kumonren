@@ -14,7 +14,7 @@ import hub/support
 import hub/team_board/settle
 import hub/team_board/shared
 import hub/team_board_support.{
-  type World, World, act, added, at, complete, engine_takes, read, revision,
+  type World, World, act, added, at, complete, engine_takes, read, revision, say,
   status, text, turns, with_world,
 }
 import people
@@ -126,6 +126,42 @@ pub fn a_repeated_start_completes_an_interrupted_one_test() {
   let assert #(503, _) = act(away, released, "start", at(0))
   let assert #(200, given_up) = act(world, released, "release", at(1))
   assert text(given_up, ["task", "status"]) == "ready"
+}
+
+pub fn a_later_message_does_not_change_the_result_test() {
+  use world <- with_world
+  let title = support.fresh("First")
+  let id = added(world, title, "agent")
+  let assert #(200, _) = act(world, id, "start", at(0))
+  let #(turn, _) = engine_takes(world, title)
+  complete(world, turn, "The result")
+  let more = support.fresh("more")
+  say(world, shared.conversation_name(1, id), more)
+  let #(later, _) = engine_takes(world, more)
+  complete(world, later, "Something else")
+  let shown = read(world, id)
+  assert text(shown, ["task", "status"]) == "review"
+  assert string.contains(shown, "\"result\":\"The result\"")
+  assert !string.contains(shown, "Something else")
+  assert text(shown, ["run", "turn_id"]) == turn.id
+}
+
+pub fn stop_and_cancel_leave_a_later_turn_alone_test() {
+  use world <- with_world
+  let title = support.fresh("First")
+  let id = added(world, title, "agent")
+  let assert #(200, _) = act(world, id, "start", at(0))
+  let #(turn, _) = engine_takes(world, title)
+  complete(world, turn, "The result")
+  let name = shared.conversation_name(1, id)
+  say(world, name, support.fresh("more"))
+  assert act(world, id, "stop", at(1)) == #(409, "{\"error\":\"not_allowed\"}")
+  let assert #(200, _) = act(world, id, "cancel", [])
+  let assert [
+    sessions.Turn(state: sessions.Done(..), ..),
+    sessions.Turn(state: sessions.Running, ..),
+  ] = turns(world, people.local_user.id, name)
+  Nil
 }
 
 pub fn a_run_is_settled_when_nobody_looks_test() {

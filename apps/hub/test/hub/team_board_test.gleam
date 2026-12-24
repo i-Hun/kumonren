@@ -14,7 +14,7 @@ import hub/send_support
 import hub/support
 import hub/team_board
 import hub/team_board_support.{
-  World, act, act_as, added, answer, at, board_path, complete, create,
+  World, act, act_as, added, answer, assign, at, board_path, complete, create,
   engine_takes, get, leave, post, read, revision, status, text, turns,
   with_world,
 }
@@ -34,8 +34,7 @@ pub fn a_task_is_for_a_member_or_the_agent_test() {
   let assert #(200, again) = post(world, url, "create-1", body)
   assert text(again, ["task", "id"]) == id
   assert string.contains(again, "\"replayed\":true")
-  let assert #(200, moved) =
-    act(world, id, "assign", [#("assignee", json.string(world.bo.id))])
+  let assert #(200, moved) = assign(world, id, world.bo.id, 0)
   assert text(moved, ["task", "assignee"]) == world.bo.id
   // The repeat of the create still finds its task.
   let assert #(200, repeated) = post(world, url, "create-1", body)
@@ -45,10 +44,24 @@ pub fn a_task_is_for_a_member_or_the_agent_test() {
   let stranger = company_people.someone(world.db, "Stranger").id
   let refused = #(422, "{\"error\":\"invalid_assignee\"}")
   assert create(world, "No", stranger) == refused
-  assert act(world, id, "assign", [#("assignee", json.string(stranger))])
-    == refused
+  assert assign(world, id, stranger, 1) == refused
   let assert #(200, listed) = get(world, url)
   assert string.contains(listed, id)
+}
+
+pub fn a_late_assignment_never_undoes_a_newer_one_test() {
+  use world <- with_world
+  let id = added(world, "Whose", "agent")
+  let assert #(200, first) = assign(world, id, world.bo.id, 0)
+  assert string.contains(first, "\"assignment\":1")
+  let assert #(200, second) = assign(world, id, "agent", 1)
+  assert string.contains(second, "\"assignment\":2")
+  // The first call comes again.
+  assert assign(world, id, world.bo.id, 0)
+    == #(409, "{\"error\":\"not_allowed\"}")
+  assert text(read(world, id), ["task", "assignee"]) == "agent"
+  assert act(world, id, "assign", [#("assignee", json.string(world.bo.id))])
+    == #(422, "{\"error\":\"invalid_assignment\"}")
 }
 
 pub fn only_a_person_closes_the_task_of_the_agent_test() {

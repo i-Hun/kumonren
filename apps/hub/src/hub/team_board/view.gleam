@@ -16,6 +16,7 @@ fn fields(task: tasks.Task) -> List(#(String, Json)) {
     #("title", json.string(task.title)),
     #("status", json.string(task_json.status(task.status))),
     #("assignee", json.nullable(task.assignee, json.string)),
+    #("assignment", json.int(task.assignment_no)),
     #("revision", json.int(task.claim_no)),
     #("waits_for", json.array(task.parents, json.string)),
     #("block", json.nullable(task.block, block)),

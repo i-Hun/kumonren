@@ -1,5 +1,5 @@
 //// The actions of a member on one task. Every one is safe to send again: it
-//// names the attempt that the member saw.
+//// names the attempt or the assignment that the member saw.
 
 import audit
 import gleam/bool
@@ -19,6 +19,7 @@ pub type Wanted {
     action: String,
     revision: Option(Int),
     assignee: Option(String),
+    assignment: Option(Int),
     result: Option(String),
     note: Option(String),
     waits_for: List(String),
@@ -41,7 +42,7 @@ pub fn run(
     }
   }
   case wanted.action {
-    "assign" -> assign(board, task_id, wanted.assignee)
+    "assign" -> assign(board, task_id, wanted.assignee, wanted.assignment)
     "start" -> seen(start.run(board, person_id, task, _))
     "finish" -> seen(finish(board, person_id, task, _, wanted.result))
     "release" -> seen(release(board, task, _))
@@ -121,12 +122,18 @@ fn assign(
   board: Board,
   task_id: String,
   assignee: Option(String),
+  assignment: Option(Int),
 ) -> Result(Bool, Problem) {
+  use seen <- result.try(option.to_result(
+    assignment,
+    shared.Refused(tasks.Invalid("assignment")),
+  ))
   use _ <- result.try(check_assignee(board, assignee))
   task_assignments.assign(
     board.store,
     board_id: shared.id(board),
     task_id:,
+    seen:,
     assignee:,
     review_required: assignee == Some(shared.agent),
   )

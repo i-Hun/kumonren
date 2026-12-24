@@ -1,5 +1,5 @@
 import gleam/list
-import gleam/option
+import gleam/option.{Some}
 import gleam/string
 import tasks/create/handler
 import tasks/domain.{NewTask}
@@ -31,6 +31,12 @@ pub fn a_bad_value_never_reaches_the_store_test() {
     #(NewTask(..task(), title: ""), domain.Invalid("title")),
     #(NewTask(..task(), title: "a\u{0000}"), domain.Invalid("title")),
     #(NewTask(..task(), body: "\u{0000}"), domain.Invalid("body")),
+    #(NewTask(..task(), assignee: Some("")), domain.Invalid("assignee")),
+    #(NewTask(..task(), assignee: Some(long)), domain.Invalid("assignee")),
+    #(
+      NewTask(..task(), assignee: Some("a\u{0000}")),
+      domain.Invalid("assignee"),
+    ),
     #(NewTask(..task(), parents: ["a b"]), domain.Invalid("parents")),
     #(NewTask(..task(), parents: ["p", "t"]), domain.Cycle),
   ])

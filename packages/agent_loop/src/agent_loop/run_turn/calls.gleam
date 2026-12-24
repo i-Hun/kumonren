@@ -13,7 +13,6 @@ import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import gleam/result
 import gleam/string
 
 pub fn messages(entries: List(domain.Entry)) -> List(ports.Message) {
@@ -212,38 +211,6 @@ pub fn find_tool(
   list.find(tools, fn(tool) { tool.name == name })
 }
 
-/// The one call of the last reply that may have an effect: the first valid
-/// exclusive one. Read from the transcript, so it is the same after a restart.
-pub fn effect_call(
-  messages: List(ports.Message),
-  tools: List(tools.Tool),
-) -> Option(String) {
-  case last_assistant(messages) {
-    Ok(ports.Assistant(tool_calls: calls, ..)) ->
-      list.find(calls, fn(call) {
-        asks_exclusive(tools, call.name) && tool_problem(call, tools) == None
-      })
-      |> result.map(fn(call) { call.id })
-      |> option.from_result
-    _ -> None
-  }
-}
-
-fn refusal(
-  call: ports.ToolCall,
-  tools: List(tools.Tool),
-  effect: Option(String),
-) -> Option(String) {
-  case tool_problem(call, tools) {
-    Some(problem) -> Some(problem)
-    None ->
-      case asks_exclusive(tools, call.name) && effect != Some(call.id) {
-        True -> Some(domain.effect_limit_text)
-        False -> None
-      }
-  }
-}
-
 /// Why a call cannot run, or that it can. Invalid calls still get a result.
 pub fn tool_problem(
   call: ports.ToolCall,
@@ -283,9 +250,8 @@ fn arguments_object(arguments: String) -> Bool {
 pub fn executable(
   calls: List(ports.ToolCall),
   tools: List(tools.Tool),
-  effect: Option(String),
 ) -> List(ports.ToolCall) {
-  list.filter(calls, fn(call) { refusal(call, tools, effect) == None })
+  list.filter(calls, fn(call) { tool_problem(call, tools) == None })
 }
 
 /// One entry per call, in call order: its result, or `Held` when it waits for a
@@ -293,16 +259,14 @@ pub fn executable(
 pub fn outcomes(
   calls: List(ports.ToolCall),
   tools: List(tools.Tool),
-  effect: Option(String),
   reports: List(tools.ToolReport),
 ) -> List(domain.Entry) {
-  let found =
-    dict.from_list(list.map(reports, fn(report) { #(report.call_id, report) }))
+  let found = by_call(reports)
   list.map(calls, fn(call) {
     let said = fn(content) {
       domain.Said(ports.ToolResult(call.id, content, None))
     }
-    case refusal(call, tools, effect), dict.get(found, call.id) {
+    case tool_problem(call, tools), dict.get(found, call.id) {
       Some(problem), _ -> said(problem)
       None, Ok(tools.Returned(_, content)) -> said(content)
       None, Ok(tools.Showed(_, content, image)) ->
@@ -313,4 +277,32 @@ pub fn outcomes(
       None, Error(_) -> said(domain.missing_report_text)
     }
   })
+}
+
+/// Whether the calls that follow `batch` in its reply must not run: a change
+/// failed or could not be made, or the outcome of a call is unknown.
+pub fn stops_queue(
+  batch: List(ports.ToolCall),
+  tools: List(tools.Tool),
+  reports: List(tools.ToolReport),
+) -> Bool {
+  let found = by_call(reports)
+  list.any(batch, fn(call) {
+    let change = asks_exclusive(tools, call.name)
+    case tool_problem(call, tools), dict.get(found, call.id) {
+      Some(_), _ -> change
+      None, Ok(tools.Returned(..))
+      | None, Ok(tools.Showed(..))
+      | None, Ok(tools.NeedsHuman(_))
+      -> False
+      None, Ok(tools.Errored(_, message)) -> change || domain.uncertain(message)
+      None, Ok(tools.Aborted(_)) | None, Error(_) -> True
+    }
+  })
+}
+
+fn by_call(
+  reports: List(tools.ToolReport),
+) -> dict.Dict(String, tools.ToolReport) {
+  dict.from_list(list.map(reports, fn(report) { #(report.call_id, report) }))
 }

@@ -6,7 +6,8 @@ secret() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
 touch .env
 chmod 600 .env
 add() { grep -q "^$1=" .env || printf '%s=%s\n' "$1" "$2" >> .env; }
-for name in POSTGRES_PASSWORD KUMOREN_TOKEN LAUNCHER_TOKEN KUMOREN_ENGINE_TOKEN KUMOREN_TURN_KEY; do
+for name in POSTGRES_PASSWORD KUMOREN_TOKEN LAUNCHER_TOKEN KUMOREN_ENGINE_TOKEN KUMOREN_TURN_KEY \
+  KUMOREN_MCP_SECRET KUMOREN_MCP_SESSION_KEY; do
   add "$name" "$(secret)"
 done
 # These synthetic values point at the stand-in of compose.yaml. For a real model
@@ -32,5 +33,5 @@ add KUMOREN_TURN_REQUEST_LIMIT 12
 # What was refused is in: docker compose logs launcher
 add SANDBOX_HOSTS ""
 docker build -f ../sandbox.Dockerfile -t kumoren-sandbox ../..
-docker compose up --build --detach --wait hub engine provider launcher
+docker compose up --build --detach --wait hub engine provider launcher mcp-gateway
 echo "Kumoren hub: http://127.0.0.1:4000 (token: KUMOREN_TOKEN in $(pwd)/.env)"

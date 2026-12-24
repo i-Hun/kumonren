@@ -283,3 +283,14 @@ pub fn empty_tools_grant_allows_no_tool_test() {
   assert verified.tools == []
   assert !identity.allows_tool(verified, "atlas.read")
 }
+
+pub fn a_token_without_an_expected_turn_proves_the_same_test() {
+  let read = fn(token, now) {
+    identity.read_turn_token(fixtures.key(), fixtures.clock(now), token:)
+  }
+  let token = fixtures.issued()
+  assert read(token, 1000) == Ok(fixtures.grant())
+  assert read(token, 1060) == Error(identity.Expired)
+  assert read(token <> "A", 1000) == Error(identity.Forged)
+  assert read("", 1000) == Error(identity.Forged)
+}

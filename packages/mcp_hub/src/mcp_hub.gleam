@@ -12,12 +12,22 @@ import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import mcp_hub/add_document/handler as add
 import mcp_hub/add_document/postgres as add_postgres
+import mcp_hub/catalog
+import mcp_hub/catalog_store/postgres as catalog_postgres
 import mcp_hub/decide_call/ext_mcp
+import mcp_hub/describe_tool/handler as describe
 import mcp_hub/domain
+import mcp_hub/find_tools/handler as find
 import mcp_hub/gateway_config
+import mcp_hub/keep_key/handler as keep_key
+import mcp_hub/key_store/postgres as key_postgres
+import mcp_hub/list_routes/handler as list_routes
+import mcp_hub/offered
 import mcp_hub/ports
+import mcp_hub/publish_server/handler as publish
 import mcp_hub/read_document/handler as read
 import mcp_hub/read_document/postgres as read_postgres
+import mcp_hub/vault
 import mcp_hub/verify_citations/handler as verify
 import mcp_hub/verify_citations/postgres as verify_postgres
 import pog
@@ -130,14 +140,12 @@ pub fn verify_citations(
   }
 }
 
-/// Why a call is not sent.
-pub type CallRefusal {
+/// Why nobody can say who makes a call.
+pub type CallerRefusal {
   /// The token is not one of ours, or too old.
   NotSignedIn
   /// The turn of the token has ended, or another engine holds it.
   TurnOver
-  /// Not in the catalog, or not for this person. The two look the same.
-  UnknownTool
   /// Nobody could tell now.
   Undecided
   Broken(detail: String)
@@ -156,45 +164,38 @@ pub type DecisionChannel {
   )
 }
 
-/// Answers the gateway about each call: `caller` reads its token, `may_call`
-/// gets the server and the tool. Without this channel the gateway sends
-/// nothing. `report` gets the details that a client must not see.
+/// Answers the gateway about each call: a tool of the catalog that needs no
+/// question goes through, with the key of its server. `scopes` gives those whose
+/// records the holder of a token may use now. Without this channel the gateway
+/// sends nothing. `report` gets the details that a client must not see.
 pub fn decision_channel(
   channel: DecisionChannel,
-  caller caller: fn(String) -> Result(caller, CallRefusal),
-  may_call may_call: fn(caller, String, String) -> Result(Nil, CallRefusal),
+  store: Catalog,
+  keys: Keys,
+  scopes scopes: fn(String) -> Result(List(String), CallerRefusal),
   report report: fn(String) -> Nil,
 ) -> ChildSpecification(Nil) {
   let DecisionChannel(bind:, port:, authority:, certificate:, key:) = channel
-  let calls =
-    ports.Calls(
-      caller: fn(token) { caller(token) |> result.map_error(call_error) },
-      may_call: fn(caller, server, tool) {
-        may_call(caller, server, tool) |> result.map_error(call_error)
-      },
-    )
+  let scopes = fn(token) {
+    use refusal <- result.map_error(scopes(token))
+    case refusal {
+      NotSignedIn -> ports.NotSignedIn
+      TurnOver -> ports.TurnOver
+      Undecided -> ports.CallUndecided
+      Broken(detail:) -> ports.CallDefect(detail:)
+    }
+  }
   use <- supervision.supervisor
   ext_mcp.Channel(bind:, port:, authority:, certificate:, key:)
-  |> ext_mcp.start(calls, report)
+  |> ext_mcp.start(ports.Calls(scopes:, catalog: store, keys:), report)
   |> result.map(fn(pid) { actor.Started(pid:, data: Nil) })
   |> result.map_error(actor.InitFailed)
 }
 
-fn call_error(refusal: CallRefusal) -> ports.CallError {
-  case refusal {
-    NotSignedIn -> ports.NotSignedIn
-    TurnOver -> ports.TurnOver
-    UnknownTool -> ports.UnknownTool
-    Undecided -> ports.CallUndecided
-    Broken(detail:) -> ports.CallDefect(detail:)
-  }
-}
-
-/// The configuration file of agentgateway, or the name of a server that it would
-/// not take: a name has up to 63 lowercase letters, digits and inner hyphens and
-/// stands once. `servers` are names and addresses. `hub` is the `host:port` of the decision channel
-/// and `hub_name` the name in its certificate. The three files are those of
-/// the gateway. `public_keys` is the key set of turn tokens.
+/// The configuration file of agentgateway, or the name of a server that is not
+/// allowed. `servers` are names and addresses. `hub` is the `host:port` of the
+/// decision channel and `hub_name` the name in its certificate. The three files
+/// are those of the gateway. `public_keys` is the key set of turn tokens.
 pub fn gateway_config(
   port port: Int,
   hub hub: String,
@@ -221,4 +222,178 @@ pub fn gateway_config(
       gateway_config.Server(name: server.0, url: server.1)
     }),
   ))
+}
+
+/// The servers behind the gateway and their tools. A tool outside of the
+/// `scopes` whose records the person may use does not exist.
+pub type Catalog =
+  ports.Catalog
+
+/// `reference`, `description` and `asks` of a tool, only for reading.
+pub type FoundTool =
+  find.Found
+
+/// `server`, `name`, `description`, `input_schema` as JSON, `asks`, and
+/// `protocol`: the version of MCP that the server speaks.
+pub type Tool =
+  describe.Description
+
+/// The version that is in use now, or will be when its server is switched on.
+pub type Published {
+  Published(version: Int)
+  /// It was in use already, with the same text.
+  Unchanged(version: Int)
+}
+
+pub type CatalogRefusal {
+  /// Up to 63 lowercase letters, digits and inner hyphens.
+  BadServerName
+  BadServer(problem: String)
+  /// A server of another scope has this name.
+  ServerNameTaken
+  NoSuchTool
+  NoSuchServer
+  /// Lowercase letters, digits, `-` and `_`, and none that HTTP or MCP needs.
+  BadHeader
+  /// Visible ASCII, up to 8 KB. The refusal does not show it.
+  BadKey
+  /// A server of 2025-11-25 cannot get a key yet.
+  NoKeyWithSession
+  CatalogUnavailable
+  CatalogBroken(detail: String)
+}
+
+pub fn catalog(db: pog.Connection) -> Catalog {
+  catalog_postgres.catalog(db)
+}
+
+/// Puts a server into use, or its next version. `body` is JSON:
+///
+/// - `url`, `description`, and `protocol`: `2026-07-28` or `2025-11-25`;
+/// - `tools`: `name`, `description`, `input_schema`, and `mode`: `allow`, or
+///   `ask` for a person's yes to each call. Leave out a tool to hide it.
+///
+/// `person` may publish in `scope`: the caller checks that. The gateway will
+/// send requests to `url`, so whoever publishes chooses what it reaches.
+pub fn publish_server(
+  store: Catalog,
+  scope scope: String,
+  name name: String,
+  body body: String,
+  person person: String,
+) -> Result(Published, CatalogRefusal) {
+  case publish.handle(store, publish.Command(scope:, name:, body:, person:)) {
+    Ok(#(version, True)) -> Ok(Published(version))
+    Ok(#(version, False)) -> Ok(Unchanged(version))
+    Error(publish.InvalidServerName) -> Error(BadServerName)
+    Error(publish.InvalidServer(problem:)) -> Error(BadServer(problem:))
+    Error(publish.NameTaken) -> Error(ServerNameTaken)
+    Error(publish.Store(error)) -> Error(catalog_error(error))
+  }
+}
+
+/// A server that is switched off disappears for everybody at once. The caller
+/// checks who may do that in `scope`. A change is in the action log.
+pub fn switch_server(
+  store: Catalog,
+  scope scope: String,
+  name name: String,
+  enabled enabled: Bool,
+  person person: String,
+) -> Result(Nil, CatalogRefusal) {
+  case store.switch(catalog.Entry(name:, scope:), enabled, person) {
+    Ok(True) -> Ok(Nil)
+    Ok(False) -> Error(NoSuchServer)
+    Error(error) -> Error(catalog_error(error))
+  }
+}
+
+/// The best few tools for these words, without their schemas.
+pub fn find_tools(
+  store: Catalog,
+  scopes scopes: List(String),
+  text text: String,
+  report report: fn(String) -> Nil,
+) -> Result(List(FoundTool), CatalogRefusal) {
+  find.handle(store, find.Command(scopes:, text:), report)
+  |> result.map_error(catalog_error)
+}
+
+/// One tool as the model needs it for a call.
+pub fn describe_tool(
+  store: Catalog,
+  scopes scopes: List(String),
+  reference reference: String,
+) -> Result(Tool, CatalogRefusal) {
+  describe.handle(store, describe.Command(scopes:, reference:))
+  |> result.map_error(fn(refusal) {
+    case refusal {
+      offered.NoSuchTool -> NoSuchTool
+      offered.Broken(detail:) -> CatalogBroken(detail:)
+      offered.Store(error) -> catalog_error(error)
+    }
+  })
+}
+
+/// Names and addresses of all servers, for `gateway_config`.
+pub fn routes(
+  store: Catalog,
+  report report: fn(String) -> Nil,
+) -> Result(List(#(String, String)), CatalogRefusal) {
+  list_routes.handle(store, report) |> result.map_error(catalog_error)
+}
+
+fn catalog_error(error: ports.StoreError) -> CatalogRefusal {
+  case error {
+    ports.StoreUnavailable -> CatalogUnavailable
+    ports.StoreDefect(detail:) -> CatalogBroken(detail:)
+  }
+}
+
+pub type Keys =
+  ports.Keys
+
+/// The keys of servers. Only the hub has the `secret` that opens them, of at
+/// least 32 bytes.
+pub fn keys(db: pog.Connection, secret: String) -> Result(Keys, Nil) {
+  vault.vault(secret) |> result.map(key_postgres.keys(db, _))
+}
+
+/// Keeps the key that a server wants in this header, in place of the last one,
+/// and gives the address it is for: the one that the server has now. When a
+/// version has another address, calls stop until the key is given again. To an
+/// `http` address it travels in clear text. The caller checks who may do that in
+/// `scope`.
+pub fn keep_server_key(
+  store: Catalog,
+  keys: Keys,
+  scope scope: String,
+  server server: String,
+  header header: String,
+  value value: String,
+  person person: String,
+) -> Result(String, CatalogRefusal) {
+  keep_key.Command(scope:, server:, header:, value:, person:)
+  |> keep_key.handle(store, keys, _)
+  |> result.map_error(fn(refusal) {
+    case refusal {
+      keep_key.InvalidHeader -> BadHeader
+      keep_key.InvalidValue -> BadKey
+      keep_key.NoSuchServer -> NoSuchServer
+      keep_key.SessionServer -> NoKeyWithSession
+      keep_key.NotSealed -> CatalogBroken("the key was not encrypted")
+      keep_key.Store(error) -> catalog_error(error)
+    }
+  })
+}
+
+/// The server of this scope gets no key from now on. Whether there was one.
+pub fn forget_server_key(
+  keys: Keys,
+  scope scope: String,
+  server server: String,
+  person person: String,
+) -> Result(Bool, CatalogRefusal) {
+  keys.forget(catalog.Entry(name: server, scope:), person)
+  |> result.map_error(catalog_error)
 }

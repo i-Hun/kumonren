@@ -31,17 +31,20 @@ pub type Attempted {
 }
 
 /// Changes who a `todo` or `ready` task is for and whether its result is
-/// accepted by a person. The same values again are `Repeated`.
+/// accepted by a person. `seen` is the `assignment_no` that the caller saw.
+/// Values that the task already has are `Repeated`; else another number than
+/// `seen` is `NotAllowed`, so that a late retry never undoes a newer assignment.
 pub fn assign(
   store: tasks.Store,
   board_id board_id: String,
   task_id task_id: String,
+  seen seen: Int,
   assignee assignee: Option(String),
   review_required review_required: Bool,
 ) -> Result(tasks.Outcome, tasks.Refusal) {
   assign_handler.handle(
     store,
-    domain.Assignment(board_id:, task_id:, assignee:, review_required:),
+    domain.Assignment(board_id:, task_id:, seen:, assignee:, review_required:),
   )
   |> tasks.answered(tasks.outcome)
 }
