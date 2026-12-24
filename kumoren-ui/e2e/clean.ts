@@ -21,7 +21,9 @@ export const test = base.extend<{ mayBeMissing: boolean; clean: null }>({
         })
       })
       page.on('console', (message) => {
-        const missing = message.text().includes('status of 404')
+        const missing =
+          message.text().includes('status of 404') &&
+          message.location().url.includes('/api/v1/skills/')
         if (message.type() === 'error' && !(mayBeMissing && missing)) {
           problems.push(`console: ${message.text()}`)
         }

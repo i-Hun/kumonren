@@ -106,6 +106,47 @@ describe('skills', () => {
     expect(JSON.parse(sent.body)).toEqual({ files: [{ path: 'SKILL.md', text: 'x' }], seen: 'abc' })
   })
 
+  it('does not send a draft to review while it has unsaved text', async () => {
+    hub({
+      'GET /api/v1/me': signedIn,
+      'GET /api/v1/skills/invoices/history': {
+        body: {
+          versions: [{ version: 1, state: 'draft', sha256: 'abc' }],
+          in_use: null,
+          moves: 0,
+          may_publish: true,
+        },
+      },
+      'GET /api/v1/skills/invoices/versions/1': {
+        body: { version: 1, sha256: 'abc', files: [{ path: 'SKILL.md', text: 'x' }], findings: [] },
+      },
+    })
+
+    const page = await mountSuspended(VersionPage, {
+      route: '/skills/invoices/versions/1?scope=personal%2Fp1',
+    })
+    const send = () => page.findAll('button').find((button) => button.text() === 'Send to review')
+    await vi.waitFor(() => expect(send()).toBeDefined())
+    expect(send()!.attributes('disabled')).toBeUndefined()
+    await page.find('textarea').setValue('y')
+
+    expect(send()!.attributes('disabled')).toBeDefined()
+  })
+
+  it('offers no editor when the history cannot be read', async () => {
+    hub({
+      'GET /api/v1/me': signedIn,
+      'GET /api/v1/skills/invoices/history': { status: 503, body: { error: 'try_again' } },
+    })
+
+    const page = await mountSuspended(VersionPage, {
+      route: '/skills/invoices/versions/1?scope=team%2Fops',
+    })
+
+    await vi.waitFor(() => expect(page.text()).toContain('The hub is busy'))
+    expect(page.find('textarea').exists()).toBe(false)
+  })
+
   it('shows the text of a skill as text, never as HTML', async () => {
     const page = await mountSuspended(SkillFiles, {
       props: { files: [{ path: 'SKILL.md', text: '<img src="x" onerror="alert(1)">' }] },

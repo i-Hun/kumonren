@@ -5,8 +5,9 @@ const scope = String(route.query.scope ?? '')
 
 const api = useHubApi()
 const { me } = useSession()
-/** One id for this page, so a repeat after a lost answer sends nothing twice. */
-const id = newId()
+/** One id for these words, so a repeat after a lost answer sends nothing
+ * twice. */
+let id = newId()
 const base = ref<number>()
 const files = ref<{ path: string; text: string }[]>([])
 const from = ref('')
@@ -50,6 +51,7 @@ async function send() {
   } else {
     problem.value = problemText(error, response.status)
     findings.value = findingsOf(error)
+    if (response.status === 409) id = newId()
   }
   busy.value = false
 }
@@ -66,7 +68,9 @@ onMounted(load)
         <ULink :to="skillPage(scope, name)">Back to the skill</ULink>
       </header>
       <form v-if="base !== undefined" class="space-y-4" @submit.prevent="send">
-        <SkillEditor v-model="files" />
+        <fieldset :disabled="busy">
+          <SkillEditor v-model="files" />
+        </fieldset>
         <UInput v-model="note" aria-label="Why" placeholder="Why, for the owner" class="w-full" />
         <UInput
           v-model="from"

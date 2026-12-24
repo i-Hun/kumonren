@@ -12,6 +12,7 @@ const proposal = ref<Proposal & { files: File[] }>()
 /** The files that it changes and the next version, for whoever writes the skill. */
 const before = ref<File[]>()
 const next = ref<number>()
+const inUse = ref<number | null>(null)
 const mayDecide = ref(false)
 const answer = ref('')
 const problem = ref('')
@@ -30,6 +31,7 @@ async function load() {
   })
   if (!history.data) return
   mayDecide.value = history.data.may_publish
+  inUse.value = history.data.in_use
   next.value = Math.max(0, ...history.data.versions.map((v) => v.version)) + 1
   const old = await api.GET('/api/v1/skills/{name}/versions/{version}', {
     params: { path: { name, version: base }, query: { scope } },
@@ -78,6 +80,10 @@ onMounted(load)
           <SkillFiles :files="before" />
         </section>
         <section v-if="proposal.state === 'waiting' && mayDecide" class="space-y-2">
+          <p v-if="inUse !== null && inUse > proposal.base" class="text-warning">
+            Version {{ inUse }} is in use now. A draft from this change drops what changed since
+            version {{ proposal.base }}.
+          </p>
           <UButton :loading="busy" @click="decide('take')">Take as version {{ next }}</UButton>
           <form class="flex gap-2" @submit.prevent="decide('decline')">
             <UInput v-model="answer" aria-label="Why not" placeholder="Why not" class="grow" />

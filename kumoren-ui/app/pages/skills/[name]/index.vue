@@ -4,6 +4,9 @@ const name = String(route.params.name)
 const scope = String(route.query.scope ?? '')
 
 const api = useHubApi()
+const { me } = useSession()
+/** A person changes their own skill by writing it, not by a proposal. */
+const own = computed(() => scope === `personal/${me.value?.id}`)
 const inUse = ref<{
   version: number
   description: string
@@ -32,7 +35,10 @@ async function load() {
   // Whoever only uses a skill sees no history.
   const all = await api.GET('/api/v1/skills/{name}/history', at)
   history.value = all.data
-  if (!used.data && !all.data) problem.value = problemText(used.error, used.response.status)
+  // "Not found" only says that no version is in use, when the person writes it.
+  if (!used.data && (used.response.status !== 404 || !all.data)) {
+    problem.value = problemText(used.error, used.response.status)
+  }
 }
 
 async function putInUse(version: number) {
@@ -63,7 +69,12 @@ onMounted(load)
         <h2 class="text-lg font-semibold text-highlighted">In use: version {{ inUse.version }}</h2>
         <p>{{ inUse.description }}</p>
         <SkillFiles :files="inUse.files" />
-        <UButton :to="skillPage(scope, name, '/propose')" color="neutral" variant="subtle">
+        <UButton
+          v-if="!own"
+          :to="skillPage(scope, name, '/propose')"
+          color="neutral"
+          variant="subtle"
+        >
           Propose a change
         </UButton>
       </section>

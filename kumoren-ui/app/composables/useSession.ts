@@ -5,17 +5,24 @@ export function useSession() {
   const me = useState<{ id: string; name: string } | null>('me', () => null)
   const formKey = useState<string | null>('form-key', () => null)
 
-  async function load() {
+  /** Reads who is signed in now. A session that ended leaves the page as it
+   * is, with whatever the person typed. */
+  async function refresh(): Promise<number> {
     const api = useApiClient({ baseUrl: window.location.origin })
+    api.use({ onError: () => unreachable() })
     const { data, response } = await api.GET('/api/v1/me')
     if (data) {
       me.value = data.person
       formKey.value = data.form_key
-      state.value = 'in'
-    } else {
-      state.value = response.status === 401 ? 'out' : 'failed'
     }
+    return response.status
   }
 
-  return { state, me, formKey, load }
+  async function load() {
+    const status = await refresh()
+    if (status === 200) state.value = 'in'
+    else state.value = status === 401 ? 'out' : 'failed'
+  }
+
+  return { state, me, formKey, load, refresh }
 }

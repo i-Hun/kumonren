@@ -16,25 +16,34 @@ const problem = ref('')
 const done = ref('')
 const busy = ref(false)
 const loaded = ref(false)
+/** The files as the hub has them. */
+const saved = ref('')
+const unsaved = computed(() => JSON.stringify(files.value) !== saved.value)
 
 const editable = computed(() => state.value === '' || state.value === 'draft')
 
-async function load() {
+async function load(): Promise<boolean> {
   const history = await api.GET('/api/v1/skills/{name}/history', {
     params: { path: { name }, query: { scope } },
   })
+  // Only "there is no such skill" means that this may be a new one.
+  if (!history.data && history.response.status !== 404) {
+    problem.value = problemText(history.error, history.response.status)
+    return false
+  }
   mayPublish.value = history.data?.may_publish ?? false
   const version = history.data?.versions.find((v) => v.version === number)
   if (version) {
     const shown = await api.GET('/api/v1/skills/{name}/versions/{version}', { params: at })
-    if (shown.data) {
-      state.value = version.state
-      sha256.value = shown.data.sha256
-      files.value = shown.data.files
-      findings.value = shown.data.findings
-    } else {
+    if (!shown.data) {
       problem.value = problemText(shown.error, shown.response.status)
+      return false
     }
+    state.value = version.state
+    sha256.value = shown.data.sha256
+    files.value = shown.data.files
+    findings.value = shown.data.findings
+    saved.value = JSON.stringify(files.value)
   } else if (!files.value.length) {
     // A new version starts from the one before it.
     const before = number > 1 && history.data
@@ -46,6 +55,7 @@ async function load() {
     files.value = shown?.data?.files ?? [{ path: 'SKILL.md', text: newInstructions(name) }]
   }
   loaded.value = true
+  return true
 }
 
 async function save() {
@@ -57,8 +67,7 @@ async function save() {
     body: { files: files.value, ...(sha256.value ? { seen: sha256.value } : {}) },
   })
   if (response.ok) {
-    await load()
-    done.value = 'Saved.'
+    if (await load()) done.value = 'Saved.'
   } else {
     problem.value = problemText(error, response.status)
   }
@@ -75,8 +84,9 @@ async function take(step: 'submit' | 'publish' | 'reject') {
     body: { step, sha256: sha256.value },
   })
   if (response.ok) {
-    await load()
-    done.value = { submit: 'Sent to review.', publish: 'Published.', reject: 'Rejected.' }[step]
+    if (await load()) {
+      done.value = { submit: 'Sent to review.', publish: 'Published.', reject: 'Rejected.' }[step]
+    }
   } else {
     problem.value = problemText(error, response.status)
     const found = findingsOf(error)
@@ -97,15 +107,24 @@ onMounted(load)
         <ULink :to="skillPage(scope, name)">Back to the skill</ULink>
       </header>
       <template v-if="loaded">
-        <SkillEditor v-if="editable" v-model="files" />
+        <fieldset v-if="editable" :disabled="busy">
+          <SkillEditor v-model="files" />
+        </fieldset>
         <SkillFiles v-else :files="files" />
         <SkillFindings :findings="findings" />
         <div class="flex flex-wrap gap-2">
           <template v-if="editable">
             <UButton :loading="busy" @click="save">Save draft</UButton>
-            <UButton v-if="sha256" color="neutral" :loading="busy" @click="take('submit')">
-              Send the saved draft to review
+            <UButton
+              v-if="sha256"
+              color="neutral"
+              :loading="busy"
+              :disabled="unsaved"
+              @click="take('submit')"
+            >
+              Send to review
             </UButton>
+            <span v-if="sha256 && unsaved" class="text-sm text-muted">Save the draft first.</span>
           </template>
           <template v-else-if="state === 'in_review' && mayPublish">
             <UButton :loading="busy" @click="take('publish')">Publish</UButton>

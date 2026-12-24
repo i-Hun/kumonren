@@ -1,5 +1,6 @@
 const messages: Record<string, string> = {
-  unauthorized: 'Sign in first.',
+  unauthorized: 'Sign in on the current pages, in another tab, then try again.',
+  unreachable: 'The hub could not be reached. Try again.',
   forbidden: 'You may not do this in that scope.',
   invalid_form_key: 'The session changed. Reload the page.',
   unknown_skill: 'There is no such skill, or it is not for you.',
@@ -9,10 +10,10 @@ const messages: Record<string, string> = {
   version_not_next: 'This is not the number of the next version.',
   review_busy: 'Another version is in review.',
   wrong_state: 'The version is not in the state for this step.',
-  text_changed: 'The text changed meanwhile. Reload and look again.',
+  text_changed: 'The draft changed meanwhile. Copy your text, then reload the page.',
   label_moved: 'Somebody changed the version in use. Reload and look again.',
   access_changed: 'Somebody changed the access. Reload and look again.',
-  id_reused: 'This proposal was already sent with other words.',
+  id_reused: 'An earlier try with other words arrived. Send again to propose these too.',
   already_decided: 'Somebody decided about it before.',
   check_failed: 'The text did not pass the check.',
   try_again: 'The hub is busy. Try again.',
@@ -34,4 +35,13 @@ export function findingsOf(error: unknown): { file: string; code: string; detail
     findings?: { file: string; code: string; detail: string }[]
   }
   return body.findings ?? []
+}
+
+/** A request that never reached the hub is answered like a refusal, so every
+ * caller hears of it and no button stays busy. */
+export function unreachable(): Response {
+  return new Response(JSON.stringify({ error: 'unreachable' }), {
+    status: 503,
+    headers: { 'content-type': 'application/json' },
+  })
 }

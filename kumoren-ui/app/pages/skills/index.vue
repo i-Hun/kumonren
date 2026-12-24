@@ -13,7 +13,13 @@ const name = ref('')
 const scope = ref('')
 
 const ownScope = computed(() => (me.value ? `personal/${me.value.id}` : ''))
-const validName = computed(() => /^[a-z0-9-]{1,64}$/.test(name.value))
+// The rules of the hub, so that nobody writes a text that cannot be saved.
+const validName = computed(
+  () => name.value.length <= 64 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(name.value),
+)
+const validScope = computed(() =>
+  /^(personal\/[^/\s]+|team\/[a-z0-9-]+|company)?$/.test(scope.value.trim()),
+)
 
 async function search() {
   const { data, error, response } = await api.GET('/api/v1/skills', {
@@ -72,9 +78,11 @@ onMounted(search)
         <form class="flex flex-wrap gap-2" @submit.prevent="start">
           <UInput v-model="name" aria-label="Name of the new skill" placeholder="name" />
           <UInput v-model="scope" aria-label="Scope of the new skill" :placeholder="ownScope" />
-          <UButton type="submit" :disabled="!validName">Write it</UButton>
+          <UButton type="submit" :disabled="!validName || !validScope">Write it</UButton>
         </form>
-        <p class="text-sm text-muted">Lowercase letters, digits and hyphens.</p>
+        <p class="text-sm text-muted">
+          Lowercase letters, digits and single hyphens. A scope is team/name, company or your own.
+        </p>
       </section>
     </div>
   </SignedIn>
