@@ -10,8 +10,10 @@ import identity/domain
 /// must require both: they keep a turn token apart from any other one.
 pub const issuer = "kumoren"
 
+/// What a turn token is for.
 pub const audience = "kumoren.turn"
 
+/// `expires_at` is in Unix seconds.
 pub type Payload {
   Payload(grant: domain.Grant, expires_at: Int)
 }
@@ -22,6 +24,7 @@ pub type DecodeError {
   OtherOrigin(issuer: String, audience: String)
 }
 
+/// JSON text that is still to be signed.
 pub fn encode(payload: Payload) -> String {
   json.object([
     #("iss", json.string(issuer)),
@@ -37,6 +40,7 @@ pub fn encode(payload: Payload) -> String {
   |> json.to_string
 }
 
+/// Checks issuer and audience, not the time and not the fields of the grant.
 pub fn decode(text: String) -> Result(Payload, DecodeError) {
   let decoder = {
     use issued_by <- decode.field("iss", decode.string)

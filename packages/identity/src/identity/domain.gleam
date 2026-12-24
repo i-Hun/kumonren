@@ -4,6 +4,7 @@ import gleam/bool
 import gleam/list
 import gleam/string
 
+/// Seconds. A token cannot be taken back, so it must not live long.
 pub const lifetime_limit = 900
 
 const id_limit = 64
@@ -30,10 +31,12 @@ pub type Grant {
   )
 }
 
+/// A field that a token may not carry. Its value is not told.
 pub type Invalid {
   InvalidField(field: String)
 }
 
+/// From one second to `lifetime_limit`.
 pub fn valid_lifetime(seconds: Int) -> Bool {
   seconds >= 1 && seconds <= lifetime_limit
 }
