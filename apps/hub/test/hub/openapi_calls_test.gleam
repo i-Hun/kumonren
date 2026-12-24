@@ -13,6 +13,7 @@ import hub/api_session_support
 import hub/company_people
 import hub/context.{type Context}
 import hub/openapi.{type Operation, Operation}
+import hub/openapi_board_calls
 import hub/openapi_broken as broken
 import hub/openapi_browser_session_calls
 import hub/openapi_calls
@@ -32,6 +33,7 @@ import wisp/simulate
 
 type Area {
   Memories
+  Board
   Teams
   Sharing
   Skills
@@ -42,6 +44,7 @@ type Area {
 fn area(path: String) -> Area {
   case path {
     "/api/v1/memories" <> _ | "/api/v1/teams/{team}/memories" <> _ -> Memories
+    "/api/v1/teams/{team}/board" <> _ -> Board
     "/api/v1/teams/" <> _ -> Teams
     "/api/v1/skills/{name}/access" | "/api/v1/skill-proposals" <> _ -> Sharing
     "/api/v1/skills" <> _ -> Skills
@@ -51,6 +54,10 @@ fn area(path: String) -> Area {
 
 pub fn every_operation_on_memories_answers_as_described_test() -> Nil {
   walk(Memories)
+}
+
+pub fn every_operation_on_the_board_answers_as_described_test() -> Nil {
+  walk(Board)
 }
 
 pub fn every_operation_on_teams_answers_as_described_test() -> Nil {
@@ -77,6 +84,7 @@ fn walk(wanted: Area) -> Nil {
   use of <- list.each(operations)
   case wanted {
     Memories -> openapi_memory_calls.memory_operation(of)
+    Board -> openapi_board_calls.board_operation(of)
     Teams -> openapi_team_calls.team_operation(of)
     Sharing -> openapi_skill_sharing_calls.sharing_operation(of)
     Skills -> openapi_skill_calls.skill_operation(of)

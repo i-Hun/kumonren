@@ -30,7 +30,7 @@ pub fn view(task: tasks.Task, with_body with_body: Bool) -> Json {
   )
 }
 
-fn status(status: tasks.Status) -> String {
+pub fn status(status: tasks.Status) -> String {
   case status {
     tasks.Todo -> "todo"
     tasks.Ready -> "ready"
