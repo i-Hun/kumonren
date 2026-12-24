@@ -18,8 +18,9 @@ import rights
 import skill_hub
 import wisp.{type Request, type Response}
 
-/// A skill takes up to a megabyte, and JSON escapes make it longer.
-const draft_body_limit = 2_500_000
+/// A skill takes up to a megabyte, and a client may send each letter outside
+/// ASCII as an escape of three times its size.
+const draft_body_limit = 3_500_000
 
 /// The skills in use that the person may use, and the newest version of every
 /// skill that they write.
@@ -212,7 +213,11 @@ pub fn put_in_use(
     decode.success(#(version, moves))
   }
   use #(number, moves) <- body(request, move)
-  written(skills.put_to_use(context, person.id, skill, number, moves))
+  case moves < 0 {
+    True -> invalid("moves")
+    False ->
+      written(skills.put_to_use(context, person.id, skill, number, moves))
+  }
 }
 
 fn query(request: Request, name: String) -> Result(String, Nil) {
@@ -380,6 +385,8 @@ fn refuse(stop: Stop) -> Response {
 fn refused(refusal: registry.Refusal) -> Response {
   case refusal {
     registry.NotFound -> unknown()
+    // The registry's word for the stored text is the files of the request.
+    registry.Invalid(field: "body") -> invalid("files")
     registry.Invalid(field:) -> invalid(field)
     registry.DraftExists(_) -> reply.problem("draft_exists", 409)
     registry.VersionNotNext(_) -> reply.problem("version_not_next", 409)

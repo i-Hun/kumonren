@@ -201,6 +201,7 @@
         "responses": {
           "200": {"description": "The history.", "content": {"application/json": {"schema": {"type": "object", "required": ["versions", "in_use", "moves", "may_publish"], "properties": {"versions": {"type": "array", "items": {"type": "object", "required": ["version", "state", "sha256"], "properties": {"version": {"type": "integer"}, "state": {"type": "string", "enum": ["draft", "in_review", "published", "rejected"]}, "sha256": {"type": "string"}}, "additionalProperties": false}}, "in_use": {"type": ["integer", "null"]}, "moves": {"type": "integer", "description": "Goes back with a move of the label."}, "may_publish": {"type": "boolean"}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["forbidden"]}}, "additionalProperties": false}}}},
           "404": {"description": "unknown_skill", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_skill"]}}, "additionalProperties": false}}}},
           "422": {"description": "invalid, missing_scope", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid", "missing_scope"]}, "field": {"type": "string"}}, "additionalProperties": false}}}},
           "500": {"$ref": "#/components/responses/Failure"},
@@ -235,6 +236,7 @@
         "responses": {
           "200": {"description": "The version.", "content": {"application/json": {"schema": {"type": "object", "required": ["version", "sha256", "files", "findings"], "properties": {"version": {"type": "integer"}, "sha256": {"type": "string"}, "files": {"type": "array", "items": {"$ref": "#/components/schemas/SkillFile"}}, "findings": {"type": "array", "items": {"$ref": "#/components/schemas/SkillFinding"}}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["forbidden"]}}, "additionalProperties": false}}}},
           "404": {"description": "unknown_skill", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_skill"]}}, "additionalProperties": false}}}},
           "422": {"description": "invalid, missing_scope", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid", "missing_scope"]}, "field": {"type": "string"}}, "additionalProperties": false}}}},
           "500": {"$ref": "#/components/responses/Failure"},
@@ -242,16 +244,17 @@
         }
       },
       "put": {
-        "summary": "Start a version or change the draft. The files of a skill are saved as a whole.",
+        "summary": "Start a version or change the draft. The files of a skill are saved as a whole. Over 1 MB together they are answered 422 with the field files.",
         "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Version"}, {"$ref": "#/components/parameters/Scope"}],
-        "requestBody": {"required": true, "x-max-body-bytes": 2500000, "content": {"application/json": {"schema": {"type": "object", "required": ["files"], "properties": {"files": {"type": "array", "items": {"$ref": "#/components/schemas/SkillFile"}}, "seen": {"type": ["string", "null"], "description": "The digest of the draft that the person changed, left out for a new version."}}}}}},
+        "requestBody": {"required": true, "x-max-body-bytes": 3500000, "content": {"application/json": {"schema": {"type": "object", "required": ["files"], "properties": {"files": {"type": "array", "items": {"$ref": "#/components/schemas/SkillFile"}}, "seen": {"type": ["string", "null"], "description": "The digest of the draft that the person changed, left out for a new version."}}}}}},
         "responses": {
           "200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["replayed"], "properties": {"replayed": {"type": "boolean", "description": "It was stored before."}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["forbidden"]}}, "additionalProperties": false}}}},
           "404": {"description": "unknown_skill", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_skill"]}}, "additionalProperties": false}}}},
           "409": {"description": "draft_exists, version_not_next, wrong_state, text_changed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["draft_exists", "version_not_next", "wrong_state", "text_changed"]}}, "additionalProperties": false}}}},
-          "413": {"description": "The body is over 2500000 bytes.", "content": {"text/plain": {"schema": {"type": "string", "enum": ["Content too large"]}}}},
+          "413": {"description": "The body is over 3500000 bytes.", "content": {"text/plain": {"schema": {"type": "string", "enum": ["Content too large"]}}}},
           "415": {"$ref": "#/components/responses/UnsupportedType"},
           "422": {"description": "invalid, missing_scope", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid", "missing_scope"]}, "field": {"type": "string"}}, "additionalProperties": false}}}},
           "500": {"$ref": "#/components/responses/Failure"},
