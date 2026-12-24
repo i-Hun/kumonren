@@ -8,6 +8,14 @@ import gleam/option.{type Option}
 pub type Gateway =
   fn(List(#(String, String)), String) -> Result(String, Nil)
 
+/// The status, the headers with small letters and the body.
+pub type Answer =
+  #(Int, List(#(String, String)), String)
+
+/// Like `Gateway`, for a server itself. The error says why no answer came.
+pub type Ask =
+  fn(List(#(String, String)), String) -> Result(Answer, String)
+
 pub type StoreError {
   /// Not stored, or unknown.
   StoreUnavailable

@@ -1,11 +1,15 @@
 //// Public entry of the mcp_calls module. Other packages import only this file.
 ////
 //// A call of a tool goes to agentgateway, which asks the hub before it sends
-//// anything (ADR-0006). This module never decides; `mcp_hub` does.
+//// anything (ADR-0006). This module never decides; `mcp_hub` does. Only
+//// `read_server` asks a server itself, for its tools and before anybody uses it.
 
+import gleam/bool
 import gleam/dynamic/decode.{type Decoder}
+import gleam/list
 import gleam/option.{type Option}
 import gleam/result
+import gleam/string
 import mcp_calls/arguments
 import mcp_calls/call_tool/gateway
 import mcp_calls/call_tool/handler as call_tool
@@ -15,6 +19,9 @@ import mcp_calls/keep_call/postgres
 import mcp_calls/open_address/handler as open_address
 import mcp_calls/output_schema
 import mcp_calls/ports
+import mcp_calls/read_server/handler as read_server
+import mcp_calls/read_server/http
+import mcp_calls/read_server/offer
 import pog
 
 pub type Gateway =
@@ -104,6 +111,35 @@ pub fn call_tool(
     }
   })
   |> result.unwrap(NoAnswer)
+}
+
+/// Asks a server for its tools and writes the text that would offer them, which
+/// a person reads and then publishes. A tool asks a person each time unless the
+/// server says that it only reads. `key` is the header with its key. The error
+/// says what is wrong.
+pub fn read_server(
+  url url: String,
+  key key: List(#(String, String)),
+) -> Result(String, String) {
+  // The address becomes a part of the text.
+  let has_secret = string.contains(url, "?") || string.contains(url, "@")
+  use <- bool.guard(
+    has_secret,
+    Error("the address may hold a key: give it as a header"),
+  )
+  // A line break would add a header.
+  let is_visible = fn(key: #(String, String)) {
+    string.to_utf_codepoints(key.1)
+    |> list.map(string.utf_codepoint_to_int)
+    |> list.all(fn(code) { code >= 32 && code < 127 })
+  }
+  use <- bool.guard(
+    !list.all(key, is_visible),
+    Error("a key has visible ASCII characters"),
+  )
+  http.ask(url, key)
+  |> read_server.handle
+  |> result.map(fn(found) { offer.write(url, found.0, found.1) })
 }
 
 /// What the record says about a call that needs no yes.
