@@ -17,6 +17,38 @@ spec:
     spec:
       automountServiceAccountToken: false
       {{- include "kumoren.pod" . | nindent 6 }}
+      {{- if .Values.mcp.enabled }}
+      initContainers:
+        # An authority for this hub and its gateway alone, new with every pod.
+        - name: mcp-keys
+          image: {{ .Values.images.mcpCertificates | quote }}
+          {{- include "kumoren.container" . | nindent 10 }}
+            runAsUser: 10001
+          args: [generate-certs, --output-dir, /keys, --server-san, localhost]
+          env:
+            - {name: HOME, value: /keys}
+            - {name: OPENSHELL_TELEMETRY_ENABLED, value: "false"}
+          volumeMounts:
+            - {name: mcp-keys, mountPath: /keys}
+        # Each of the two sees its own key and no other. The gateway starts with
+        # an empty configuration and reads the file of the hub once it is there.
+        - name: mcp-certificates
+          image: {{ .Values.images.hub | quote }}
+          {{- include "kumoren.container" . | nindent 10 }}
+          command:
+            - sh
+            - -ec
+            - |
+              cd /keys
+              install -m 0400 ca.crt server/tls.crt server/tls.key /hub/
+              install -m 0400 ca.crt client/tls.crt client/tls.key /gateway/
+              echo '{}' > /config/config.json
+          volumeMounts:
+            - {name: mcp-keys, mountPath: /keys, readOnly: true}
+            - {name: mcp-hub-certificates, mountPath: /hub}
+            - {name: mcp-gateway-certificates, mountPath: /gateway}
+            - {name: mcp-gateway-config, mountPath: /config}
+      {{- end }}
       containers:
         - name: hub
           image: {{ .Values.images.hub | quote }}
@@ -57,9 +89,26 @@ spec:
             {{- if .Values.hub.reportsConfigMap }}
             - {name: KUMOREN_REPORT_A, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 0) | quote }}}
             - {name: KUMOREN_REPORT_B, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 1) | quote }}}
+            {{- end }}
+            {{- if .Values.mcp.enabled }}
+            - {name: KUMOREN_MCP_CERTIFICATES, value: /certificates}
+            - name: KUMOREN_MCP_SECRET
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMOREN_MCP_SECRET}
+            - {name: KUMOREN_MCP_GATEWAY_CONFIG, value: /gateway/config.json}
+            - {name: KUMOREN_MCP_HOST, value: localhost}
+            - {name: KUMOREN_MCP_GATEWAY_URL, value: "http://127.0.0.1:3000"}
+            {{- end }}
+          {{- if or .Values.hub.reportsConfigMap .Values.mcp.enabled }}
           volumeMounts:
+            {{- if .Values.hub.reportsConfigMap }}
             - {name: reports, mountPath: /reports, readOnly: true}
             {{- end }}
+            {{- if .Values.mcp.enabled }}
+            - {name: mcp-hub-certificates, mountPath: /certificates, readOnly: true}
+            - {name: mcp-gateway-config, mountPath: /gateway}
+            {{- end }}
+          {{- end }}
           ports:
             - {name: http, containerPort: 4000}
           readinessProbe:
@@ -72,10 +121,37 @@ spec:
             failureThreshold: 6
           resources:
             {{- toYaml .Values.hub.resources | nindent 12 }}
-      {{- with .Values.hub.reportsConfigMap }}
+        {{- if .Values.mcp.enabled }}
+        # Sends the calls of MCP tools to their servers, only after a yes of the hub.
+        - name: mcp-gateway
+          image: {{ .Values.images.mcpGateway | quote }}
+          {{- include "kumoren.container" . | nindent 10 }}
+            runAsUser: 10001
+          args: [-f, /gateway/config.json]
+          env:
+            # Without one the gateway makes a key and writes it into its configuration.
+            - name: SESSION_KEY
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMOREN_MCP_SESSION_KEY}
+            - {name: IPV6_ENABLED, value: "false"}
+          volumeMounts:
+            - {name: mcp-gateway-certificates, mountPath: /certificates, readOnly: true}
+            - {name: mcp-gateway-config, mountPath: /gateway, readOnly: true}
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
+        {{- end }}
+      {{- if or .Values.hub.reportsConfigMap .Values.mcp.enabled }}
       volumes:
+        {{- with .Values.hub.reportsConfigMap }}
         - name: reports
           configMap: {name: {{ . | quote }}}
+        {{- end }}
+        {{- if .Values.mcp.enabled }}
+        - {name: mcp-keys, emptyDir: {medium: Memory}}
+        - {name: mcp-hub-certificates, emptyDir: {medium: Memory}}
+        - {name: mcp-gateway-certificates, emptyDir: {medium: Memory}}
+        - {name: mcp-gateway-config, emptyDir: {}}
+        {{- end }}
       {{- end }}
 ---
 apiVersion: v1
@@ -90,3 +166,22 @@ spec:
     {{- include "kumoren.hub" . | nindent 4 }}
   ports:
     - {name: http, port: 4000, targetPort: http}
+{{- if .Values.mcp.enabled }}
+---
+# The gateway takes calls of the hub beside it and of nobody else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-hub
+  labels:
+    {{- include "kumoren.labels" . | nindent 4 }}
+    app.kubernetes.io/component: hub
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "kumoren.hub" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - {protocol: TCP, port: http}
+{{- end }}
