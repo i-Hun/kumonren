@@ -87,7 +87,6 @@ pub fn download(
       )
       |> response.set_header("x-content-type-options", "nosniff")
       |> response.set_header("content-security-policy", "sandbox")
-      |> response.set_header("cache-control", "private, no-store")
       |> response.set_body(wisp.Bytes(bytes_tree.from_bit_array(file.content)))
     }
   }

@@ -193,9 +193,25 @@ pub fn a_download_is_never_a_page_test() -> Nil {
     #("content-disposition", "attachment; filename*=UTF-8''" <> encoded),
     #("x-content-type-options", "nosniff"),
     #("content-security-policy", "sandbox"),
-    #("cache-control", "private, no-store"),
+    #("cache-control", "no-store"),
   ])
   assert response.get_header(answer, header) == Ok(value)
+}
+
+/// A list fills the context of the model, so it has an end.
+pub fn the_agent_sees_the_newest_files_test() -> Nil {
+  use context <- with_hub
+  let session = support.fresh("s")
+  let turn = support.claimed(context, session)
+  list.repeat(Nil, 101)
+  |> list.index_map(fn(_, index) { index })
+  |> list.each(fn(index) {
+    attached(context, session, int.to_string(index) <> ".csv", bytes(1))
+  })
+  let assert #(200, listed) = ask(context, turn, "list", [])
+  assert string.contains(listed, "without 1\\n")
+  assert string.contains(listed, " 100.csv, ")
+  assert !string.contains(listed, " 0.csv, ")
 }
 
 /// Another conversation of the same person counts as well: a file is where it
