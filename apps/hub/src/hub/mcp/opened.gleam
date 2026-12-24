@@ -11,7 +11,6 @@ import gleam/string
 import hub/context.{type Context}
 import hub/held_call.{type Call}
 import hub/mcp/free_call
-import hub/previous_result
 import hub/reply
 import hub/send_reply
 import mcp_calls
@@ -101,8 +100,7 @@ fn known(
   case sessions.read_session(context.turns, session_id:) {
     Error(refusal) -> reply.refuse(refusal)
     Ok(entries) -> {
-      let written =
-        list.map(entries, fn(entry) { previous_result.by_people(entry.text) })
+      let written = list.map(entries, fn(entry) { entry.text })
       case
         mcp_calls.may_open(context.db, session_id:, server:, address:, written:)
       {
