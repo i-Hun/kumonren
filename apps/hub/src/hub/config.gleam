@@ -78,6 +78,7 @@ pub type ConfigError {
   Missing(name: String)
   Invalid(name: String)
   TooLow(name: String, needed: Int)
+  Served(name: String)
 }
 
 const token_minimum = 32
@@ -119,6 +120,7 @@ fn problem(problem: company.Problem) -> ConfigError {
   case problem {
     company.Missing(name:) -> Missing(name:)
     company.Invalid(name:) -> Invalid(name:)
+    company.Served(name:) -> Served(name:)
   }
 }
 
@@ -394,5 +396,6 @@ pub fn describe(error: ConfigError) -> String {
       <> " is too low for any turn: one model request may cost "
       <> int.to_string(needed)
       <> " microdollars"
+    Served(name:) -> name <> " is a path that the hub already serves"
   }
 }

@@ -81,6 +81,9 @@ pub type Catalog {
     switch: fn(Entry, Bool, String) -> Result(Bool, StoreError),
     /// Whether this tool of a server, named last, is there for whoever asks.
     offers: fn(String, String) -> Bool,
+    /// For a restored database: a server may have been switched off since the
+    /// backup. How many were on. The installation did it.
+    switch_all_off: fn() -> Result(Int, StoreError),
   )
 }
 

@@ -1,17 +1,69 @@
 {
   "openapi": "3.1.0",
-  "info": {"title": "Kumoren API", "version": "1", "description": "The public API of the hub. Another method on a known path is answered 405 after the token was checked, another path 404."},
-  "security": [{"bearer": []}],
+  "info": {"title": "Kumoren API", "version": "1", "description": "The public API of the hub. A request with an authorization header is judged by its token alone, any other one by the session cookie. With the cookie every method but GET and HEAD needs the form key of the session in x-form-key, or it is answered 403 invalid_form_key and changes nothing. A client that got no answer may repeat any request: a repeat of a mutation stores nothing twice, and one that comes after a later change is answered 409. Only a repeated sign-in starts another session. Another method on a known path is answered 405 after the caller was checked, another path 404. No answer may be cached."},
+  "security": [{"bearer": []}, {"session": []}, {"localSession": []}],
   "paths": {
+    "/api/v1/sign-in": {
+      "get": {
+        "summary": "How a person signs in here: the local user with their token, a person of a company by following the link.",
+        "security": [],
+        "responses": {
+          "200": {"description": "The way.", "content": {"application/json": {"schema": {"oneOf": [{"type": "object", "required": ["kind"], "properties": {"kind": {"type": "string", "enum": ["token"]}}, "additionalProperties": false}, {"type": "object", "required": ["kind", "path"], "properties": {"kind": {"type": "string", "enum": ["company"]}, "path": {"type": "string", "description": "A page of the hub that leads to the provider of the company."}}, "additionalProperties": false}]}}}}
+        }
+      }
+    },
+    "/api/v1/browser-session": {
+      "post": {
+        "summary": "The local user signs in with their token. Every sign-in sets a new session cookie and has a new form key.",
+        "security": [],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["token"], "properties": {"token": {"type": "string"}}}}}},
+        "responses": {
+          "200": {"description": "Signed in.", "headers": {"set-cookie": {"schema": {"type": "string"}, "description": "The session: HttpOnly, SameSite=Lax."}}, "content": {"application/json": {"schema": {"type": "object", "required": ["person", "form_key"], "properties": {"person": {"$ref": "#/components/schemas/Person"}, "form_key": {"type": "string", "description": "For the header x-form-key."}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"description": "company_sign_in", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["company_sign_in"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_body", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "delete": {
+        "summary": "End the session of this browser. It works also for a session that is over; a repeat changes nothing.",
+        "security": [{"session": []}, {"localSession": []}],
+        "parameters": [{"$ref": "#/components/parameters/FormKey"}],
+        "responses": {
+          "204": {"description": "The session is over and the cookie is cleared."},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "409": {"description": "no_browser_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["no_browser_session"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/me": {
+      "get": {
+        "summary": "Who is signed in, and the form key of the session.",
+        "responses": {
+          "200": {"description": "The person.", "content": {"application/json": {"schema": {"type": "object", "required": ["person", "form_key"], "properties": {"person": {"$ref": "#/components/schemas/Person"}, "form_key": {"type": ["string", "null"], "description": "For the header x-form-key. Null for the bearer token, which needs none."}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/sessions/{name}/messages": {
       "post": {
         "summary": "Send a message. The first one opens the conversation.",
-        "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/IdempotencyKey"}],
+        "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/IdempotencyKey"}, {"$ref": "#/components/parameters/FormKey"}],
         "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 32000, "description": "Not only whitespace, no null character."}, "agent": {"type": ["string", "null"], "description": "The agent that answers in this conversation from its next turn on, as scope/name. A conversation has one for good."}}}}}},
         "responses": {
           "202": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["sequence", "replayed"], "properties": {"sequence": {"type": "integer"}, "replayed": {"type": "boolean"}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
           "404": {"description": "unknown_session, unknown_agent", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_agent"]}}, "additionalProperties": false}}}},
           "409": {"description": "idempotency_key_reused, turn_refused, other_agent", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["idempotency_key_reused", "turn_refused", "other_agent"]}}, "additionalProperties": false}}}},
           "413": {"$ref": "#/components/responses/TooLarge"},
@@ -39,10 +91,11 @@
     "/api/v1/sessions/{name}/turns/{turn_id}/stop": {
       "post": {
         "summary": "Stop a turn. A repeat changes nothing.",
-        "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/TurnId"}],
+        "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/TurnId"}, {"$ref": "#/components/parameters/FormKey"}],
         "responses": {
           "200": {"description": "Stopping or stopped.", "content": {"application/json": {"schema": {"type": "object", "required": ["state"], "properties": {"state": {"type": "string", "enum": ["stopping", "stopped"]}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
           "404": {"description": "unknown_session, unknown_turn", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_turn"]}}, "additionalProperties": false}}}},
           "409": {"description": "turn_finished", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["turn_finished"]}}, "additionalProperties": false}}}},
           "422": {"description": "invalid_session_id, invalid_turn_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id", "invalid_turn_id"]}}, "additionalProperties": false}}}},
@@ -54,13 +107,13 @@
     "/api/v1/sessions/{name}/turns/{turn_id}/approvals/{id}": {
       "post": {
         "summary": "Answer the card of a waiting turn.",
-        "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/TurnId"}, {"$ref": "#/components/parameters/ApprovalId"}],
+        "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/TurnId"}, {"$ref": "#/components/parameters/ApprovalId"}, {"$ref": "#/components/parameters/FormKey"}],
         "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["decision", "action_digest"], "properties": {"decision": {"type": "string", "enum": ["approve", "deny"]}, "action_digest": {"type": "string", "description": "From the card that the person saw."}}}}}},
         "responses": {
           "200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["state", "replayed"], "properties": {"state": {"type": "string", "enum": ["approved", "denied"]}, "replayed": {"type": "boolean"}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"description": "not_an_approver", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["not_an_approver"]}}, "additionalProperties": false}}}},
+          "403": {"description": "invalid_form_key, not_an_approver", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_form_key", "not_an_approver"]}}, "additionalProperties": false}}}},
           "404": {"description": "unknown_session, unknown_turn, unknown_approval", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_turn", "unknown_approval"]}}, "additionalProperties": false}}}},
           "409": {"description": "turn_finished, approval_stale, approval_expired, approval_closed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["turn_finished", "approval_stale", "approval_expired", "approval_closed"]}}, "additionalProperties": false}}}},
           "413": {"$ref": "#/components/responses/TooLarge"},
@@ -74,12 +127,13 @@
     "/api/v1/teams/{team}/sessions/{name}/messages": {
       "post": {
         "summary": "Ask the agent of a team. Only its members may; the conversation is private to the person.",
-        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/IdempotencyKey"}],
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/IdempotencyKey"}, {"$ref": "#/components/parameters/FormKey"}],
         "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 32000, "description": "Not only whitespace, no null character."}, "agent": {"type": ["string", "null"], "description": "The agent that answers in this conversation from its next turn on, as scope/name. A conversation has one for good."}}}}}},
         "responses": {
           "202": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["sequence", "replayed"], "properties": {"sequence": {"type": "integer"}, "replayed": {"type": "boolean"}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
           "404": {"description": "unknown_session, unknown_agent", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_agent"]}}, "additionalProperties": false}}}},
           "409": {"description": "idempotency_key_reused, turn_refused, no_sandbox, other_agent", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["idempotency_key_reused", "turn_refused", "no_sandbox", "other_agent"]}}, "additionalProperties": false}}}},
           "413": {"$ref": "#/components/responses/TooLarge"},
@@ -107,10 +161,11 @@
     "/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/stop": {
       "post": {
         "summary": "Stop a turn of the agent of a team. A repeat changes nothing.",
-        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/TurnId"}],
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/TurnId"}, {"$ref": "#/components/parameters/FormKey"}],
         "responses": {
           "200": {"description": "Stopping or stopped.", "content": {"application/json": {"schema": {"type": "object", "required": ["state"], "properties": {"state": {"type": "string", "enum": ["stopping", "stopped"]}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
           "404": {"description": "unknown_session, unknown_turn", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_turn"]}}, "additionalProperties": false}}}},
           "409": {"description": "turn_finished", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["turn_finished"]}}, "additionalProperties": false}}}},
           "422": {"description": "invalid_session_id, invalid_turn_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id", "invalid_turn_id"]}}, "additionalProperties": false}}}},
@@ -122,13 +177,13 @@
     "/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/approvals/{id}": {
       "post": {
         "summary": "Answer the card of a waiting turn of the agent of a team.",
-        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/TurnId"}, {"$ref": "#/components/parameters/ApprovalId"}],
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/TurnId"}, {"$ref": "#/components/parameters/ApprovalId"}, {"$ref": "#/components/parameters/FormKey"}],
         "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["decision", "action_digest"], "properties": {"decision": {"type": "string", "enum": ["approve", "deny"]}, "action_digest": {"type": "string", "description": "From the card that the person saw."}}}}}},
         "responses": {
           "200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["state", "replayed"], "properties": {"state": {"type": "string", "enum": ["approved", "denied"]}, "replayed": {"type": "boolean"}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"description": "not_an_approver", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["not_an_approver"]}}, "additionalProperties": false}}}},
+          "403": {"description": "invalid_form_key, not_an_approver", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_form_key", "not_an_approver"]}}, "additionalProperties": false}}}},
           "404": {"description": "unknown_session, unknown_turn, unknown_approval", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_turn", "unknown_approval"]}}, "additionalProperties": false}}}},
           "409": {"description": "turn_finished, approval_stale, approval_expired, approval_closed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["turn_finished", "approval_stale", "approval_expired", "approval_closed"]}}, "additionalProperties": false}}}},
           "413": {"$ref": "#/components/responses/TooLarge"},
@@ -150,9 +205,27 @@
         }
       }
     },
+    "/api/v1/memories": {
+      "get": {"summary": "Every record of one's own, which is also the export.", "responses": {"200": {"description": "The records, oldest first.", "content": {"application/json": {"schema": {"type": "object", "required": ["memories"], "properties": {"memories": {"type": "array", "items": {"$ref": "#/components/schemas/Memory"}}}, "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}},
+      "post": {"summary": "Add a record of one's own.", "parameters": [{"$ref": "#/components/parameters/IdempotencyKey"}], "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 4000, "description": "Not only whitespace, no null character."}}}}}}, "responses": {"200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["id", "replayed"], "properties": {"id": {"type": "string"}, "replayed": {"type": "boolean", "description": "It was stored before."}}, "additionalProperties": false}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "409": {"description": "idempotency_key_reused", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["idempotency_key_reused"]}}, "additionalProperties": false}}}}, "413": {"$ref": "#/components/responses/TooLarge"}, "415": {"$ref": "#/components/responses/UnsupportedType"}, "422": {"description": "invalid_body, invalid_idempotency_key, invalid_text", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_idempotency_key", "invalid_text"]}}, "additionalProperties": false}}}}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}
+    },
+    "/api/v1/memories/{id}": {
+      "put": {"summary": "Replace the text of a record of one's own. Team copies do not change.", "parameters": [{"$ref": "#/components/parameters/MemoryId"}], "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 4000, "description": "Not only whitespace, no null character."}}}}}}, "responses": {"200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}, "additionalProperties": false}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "404": {"description": "unknown_memory", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_memory"]}}, "additionalProperties": false}}}}, "413": {"$ref": "#/components/responses/TooLarge"}, "415": {"$ref": "#/components/responses/UnsupportedType"}, "422": {"description": "invalid_body, invalid_text", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_text"]}}, "additionalProperties": false}}}}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}},
+      "delete": {"summary": "Remove a record of one's own for good. Team copies stay.", "parameters": [{"$ref": "#/components/parameters/MemoryId"}], "responses": {"200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}, "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "404": {"description": "unknown_memory", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_memory"]}}, "additionalProperties": false}}}}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}
+    },
+    "/api/v1/memories/{id}/share": {
+      "post": {"summary": "Copy a record of one's own into a team. A team gets one copy of it.", "parameters": [{"$ref": "#/components/parameters/MemoryId"}], "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["team"], "properties": {"team": {"type": "string", "description": "Name of a team of the person."}}}}}}, "responses": {"200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["id", "replayed"], "properties": {"id": {"type": "string"}, "replayed": {"type": "boolean", "description": "It was stored before."}}, "additionalProperties": false}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "404": {"description": "unknown_memory", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_memory"]}}, "additionalProperties": false}}}}, "413": {"$ref": "#/components/responses/TooLarge"}, "415": {"$ref": "#/components/responses/UnsupportedType"}, "422": {"description": "invalid_body", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body"]}}, "additionalProperties": false}}}}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}
+    },
+    "/api/v1/teams/{team}/memories": {
+      "get": {"summary": "The records of a team, for its members.", "parameters": [{"$ref": "#/components/parameters/Team"}], "responses": {"200": {"description": "The records, oldest first.", "content": {"application/json": {"schema": {"type": "object", "required": ["memories"], "properties": {"memories": {"type": "array", "items": {"$ref": "#/components/schemas/Memory"}}}, "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "404": {"description": "unknown_team", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_team"]}}, "additionalProperties": false}}}}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}
+    },
+    "/api/v1/teams/{team}/memories/{id}": {
+      "put": {"summary": "Replace the text of a record of a team: who shared it, or who manages the team.", "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/MemoryId"}], "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 4000, "description": "Not only whitespace, no null character."}}}}}}, "responses": {"200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}, "additionalProperties": false}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"description": "forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["forbidden"]}}, "additionalProperties": false}}}}, "404": {"description": "unknown_memory", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_memory"]}}, "additionalProperties": false}}}}, "413": {"$ref": "#/components/responses/TooLarge"}, "415": {"$ref": "#/components/responses/UnsupportedType"}, "422": {"description": "invalid_body, invalid_text", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_text"]}}, "additionalProperties": false}}}}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}},
+      "delete": {"summary": "Remove a record of a team: who shared it, or who manages the team.", "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/MemoryId"}], "responses": {"200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}, "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"description": "forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["forbidden"]}}, "additionalProperties": false}}}}, "404": {"description": "unknown_memory", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_memory"]}}, "additionalProperties": false}}}}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}
+    },
     "/api/v1/turns/{turn_id}/events": {
       "get": {
-        "summary": "The events of a turn as server-sent events. It ends after the final event of the turn.",
+        "summary": "The events of a turn as server-sent events. It ends after the final event of the turn, and also when the session of the browser is over or the provider has to confirm the person again: connect once more with last-event-id, and 401 says that the session is over.",
         "parameters": [{"$ref": "#/components/parameters/TurnId"}, {"$ref": "#/components/parameters/LastEventId"}],
         "responses": {
           "200": {"description": "Each event has the number as id and one JSON TurnEvent as data.", "content": {"text/event-stream": {"schema": {"type": "string"}, "x-event-data": {"$ref": "#/components/schemas/TurnEvent"}}}},
@@ -212,13 +285,13 @@
     "/api/v1/skills/{name}/in-use": {
       "put": {
         "summary": "Put a published version to use, also an older one.",
-        "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Scope"}],
+        "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Scope"}, {"$ref": "#/components/parameters/FormKey"}],
         "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["version", "moves"], "properties": {"version": {"type": "integer"}, "moves": {"type": "integer", "description": "As the history showed it."}}}}}},
         "responses": {
           "200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["replayed"], "properties": {"replayed": {"type": "boolean", "description": "It was stored before."}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"description": "forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["forbidden"]}}, "additionalProperties": false}}}},
+          "403": {"description": "invalid_form_key, forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_form_key", "forbidden"]}}, "additionalProperties": false}}}},
           "404": {"description": "unknown_skill", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_skill"]}}, "additionalProperties": false}}}},
           "409": {"description": "label_moved, wrong_state", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["label_moved", "wrong_state"]}}, "additionalProperties": false}}}},
           "413": {"$ref": "#/components/responses/TooLarge"},
@@ -245,13 +318,13 @@
       },
       "put": {
         "summary": "Let another scope use a skill, or take that back.",
-        "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Scope"}],
+        "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Scope"}, {"$ref": "#/components/parameters/FormKey"}],
         "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["with", "given", "seen"], "properties": {"with": {"type": "string", "description": "The other scope."}, "given": {"type": "boolean"}, "seen": {"type": "integer", "description": "Number of the last change for that scope in the list, 0 when there is none."}}}}}},
         "responses": {
           "200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["replayed"], "properties": {"replayed": {"type": "boolean", "description": "It was stored before."}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"description": "forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["forbidden"]}}, "additionalProperties": false}}}},
+          "403": {"description": "invalid_form_key, forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_form_key", "forbidden"]}}, "additionalProperties": false}}}},
           "404": {"description": "unknown_skill", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_skill"]}}, "additionalProperties": false}}}},
           "409": {"description": "access_changed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["access_changed"]}}, "additionalProperties": false}}}},
           "413": {"$ref": "#/components/responses/TooLarge"},
@@ -288,12 +361,13 @@
       },
       "put": {
         "summary": "Propose a change to a skill that the person may use, from a scope where they write. A repeat with the same id stores nothing twice.",
-        "parameters": [{"$ref": "#/components/parameters/ProposalId"}],
+        "parameters": [{"$ref": "#/components/parameters/ProposalId"}, {"$ref": "#/components/parameters/FormKey"}],
         "requestBody": {"required": true, "x-max-body-bytes": 3500000, "content": {"application/json": {"schema": {"type": "object", "required": ["scope", "name", "from", "base", "files", "note"], "properties": {"scope": {"type": "string", "description": "Owner of the skill."}, "name": {"type": "string"}, "from": {"type": "string", "description": "The scope that proposes."}, "base": {"type": "integer", "description": "The version that was changed: one that was in use."}, "files": {"type": "array", "items": {"$ref": "#/components/schemas/SkillFile"}}, "note": {"type": "string", "description": "Why, for the owner."}}}}}},
         "responses": {
           "200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["replayed"], "properties": {"replayed": {"type": "boolean", "description": "It was stored before."}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
           "404": {"description": "unknown_skill", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_skill"]}}, "additionalProperties": false}}}},
           "409": {"description": "id_reused", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["id_reused"]}}, "additionalProperties": false}}}},
           "413": {"$ref": "#/components/responses/TooLarge"},
@@ -307,13 +381,13 @@
     "/api/v1/skill-proposals/{id}/decision": {
       "post": {
         "summary": "Take a proposed change as the next draft or decline it, for whoever publishes the skill.",
-        "parameters": [{"$ref": "#/components/parameters/ProposalId"}],
+        "parameters": [{"$ref": "#/components/parameters/ProposalId"}, {"$ref": "#/components/parameters/FormKey"}],
         "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["decision"], "properties": {"decision": {"type": "string", "enum": ["take", "decline"]}, "version": {"type": "integer", "description": "For take: the number of the new draft."}, "answer": {"type": "string", "description": "For decline: why."}}}}}},
         "responses": {
           "200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["replayed"], "properties": {"replayed": {"type": "boolean", "description": "It was stored before."}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"description": "forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["forbidden"]}}, "additionalProperties": false}}}},
+          "403": {"description": "invalid_form_key, forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_form_key", "forbidden"]}}, "additionalProperties": false}}}},
           "404": {"description": "unknown_proposal", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_proposal"]}}, "additionalProperties": false}}}},
           "409": {"description": "already_decided, draft_exists, version_not_next, wrong_state", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["already_decided", "draft_exists", "version_not_next", "wrong_state"]}}, "additionalProperties": false}}}},
           "413": {"$ref": "#/components/responses/TooLarge"},
@@ -340,13 +414,13 @@
       },
       "put": {
         "summary": "Start a version or change the draft. The files of a skill are saved as a whole. Over 1 MB together they are answered 422 with the field files.",
-        "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Version"}, {"$ref": "#/components/parameters/Scope"}],
+        "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Version"}, {"$ref": "#/components/parameters/Scope"}, {"$ref": "#/components/parameters/FormKey"}],
         "requestBody": {"required": true, "x-max-body-bytes": 3500000, "content": {"application/json": {"schema": {"type": "object", "required": ["files"], "properties": {"files": {"type": "array", "items": {"$ref": "#/components/schemas/SkillFile"}}, "seen": {"type": ["string", "null"], "description": "The digest of the draft that the person changed, left out for a new version."}}}}}},
         "responses": {
           "200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["replayed"], "properties": {"replayed": {"type": "boolean", "description": "It was stored before."}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"description": "forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["forbidden"]}}, "additionalProperties": false}}}},
+          "403": {"description": "invalid_form_key, forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_form_key", "forbidden"]}}, "additionalProperties": false}}}},
           "404": {"description": "unknown_skill", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_skill"]}}, "additionalProperties": false}}}},
           "409": {"description": "draft_exists, version_not_next, wrong_state, text_changed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["draft_exists", "version_not_next", "wrong_state", "text_changed"]}}, "additionalProperties": false}}}},
           "413": {"description": "The body is over 3500000 bytes.", "content": {"text/plain": {"schema": {"type": "string", "enum": ["Content too large"]}}}},
@@ -360,13 +434,13 @@
     "/api/v1/skills/{name}/versions/{version}/steps": {
       "post": {
         "summary": "Send a draft to review, publish it or reject it. A published version is not yet in use.",
-        "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Version"}, {"$ref": "#/components/parameters/Scope"}],
+        "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Version"}, {"$ref": "#/components/parameters/Scope"}, {"$ref": "#/components/parameters/FormKey"}],
         "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["step", "sha256"], "properties": {"step": {"type": "string", "enum": ["submit", "publish", "reject"]}, "sha256": {"type": "string", "description": "Of the text that the person saw."}}}}}},
         "responses": {
           "200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["replayed"], "properties": {"replayed": {"type": "boolean", "description": "It was stored before."}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"description": "forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["forbidden"]}}, "additionalProperties": false}}}},
+          "403": {"description": "invalid_form_key, forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_form_key", "forbidden"]}}, "additionalProperties": false}}}},
           "404": {"description": "unknown_skill", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_skill"]}}, "additionalProperties": false}}}},
           "409": {"description": "review_busy, wrong_state, text_changed", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["review_busy", "wrong_state", "text_changed"]}}, "additionalProperties": false}}}},
           "413": {"$ref": "#/components/responses/TooLarge"},
@@ -379,13 +453,19 @@
     }
   },
   "components": {
-    "securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}},
+    "securitySchemes": {
+      "bearer": {"type": "http", "scheme": "bearer", "description": "The token of the local user."},
+      "session": {"type": "apiKey", "in": "cookie", "name": "__Host-kumoren", "description": "The session of a browser, where a company signs in."},
+      "localSession": {"type": "apiKey", "in": "cookie", "name": "kumoren", "description": "The session of a browser of the local user."}
+    },
     "parameters": {
       "Name": {"name": "name", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "description": "Name of the conversation."},
       "Team": {"name": "team", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 63, "pattern": "^[a-z0-9-]{1,63}$"}, "description": "Name of a team of the person. Any other is answered 404 like an unknown conversation."},
+      "MemoryId": {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 128}, "description": "Id of a memory record."},
       "TurnId": {"name": "turn_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$"}},
       "ApprovalId": {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 128}},
       "IdempotencyKey": {"name": "idempotency-key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "description": "A repeat with the same key and text is accepted once."},
+      "FormKey": {"name": "x-form-key", "in": "header", "required": false, "schema": {"type": "string"}, "description": "The form key of the session. Needed with the session cookie, not with the bearer token."},
       "LastEventId": {"name": "last-event-id", "in": "header", "required": false, "schema": {"type": "string", "pattern": "^ *[0-9]+ *$"}, "description": "The number of the last event that the reader has. Without it the stream starts at the first."},
       "SkillName": {"name": "name", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z0-9-]{1,64}$"}, "description": "Name of the skill."},
       "Version": {"name": "version", "in": "path", "required": true, "schema": {"type": "integer"}},
@@ -395,17 +475,20 @@
     "responses": {
       "BadRequest": {"description": "The body is not UTF-8 JSON.", "content": {"text/plain": {"schema": {"type": "string", "enum": ["Bad request: Invalid JSON", "Bad request: Invalid UTF-8"]}}}},
       "Unauthorized": {"description": "unauthorized", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unauthorized"]}}, "additionalProperties": false}}}},
+      "InvalidFormKey": {"description": "invalid_form_key", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_form_key"]}}, "additionalProperties": false}}}},
       "TooLarge": {"description": "The body is over 200000 bytes.", "content": {"text/plain": {"schema": {"type": "string", "enum": ["Content too large"]}}}},
       "UnsupportedType": {"description": "Content-Type is not application/json.", "content": {"text/plain": {"schema": {"type": "string", "enum": ["Unsupported media type"]}}}},
       "Failure": {"description": "A defect. The detail is only in the log of the hub.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["internal"]}}, "additionalProperties": false}}, "text/plain": {"schema": {"type": "string", "enum": ["Internal server error"]}}}},
       "Unavailable": {"description": "try_again", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["try_again"]}}, "additionalProperties": false}}}}
     },
     "schemas": {
+      "Person": {"type": "object", "required": ["id", "name"], "properties": {"id": {"type": "string", "description": "As in the scope personal/<person>."}, "name": {"type": "string", "description": "For the screen only."}}, "additionalProperties": false},
       "Cost": {"type": "object", "required": ["settled_micro", "held_micro"], "properties": {"settled_micro": {"type": "integer"}, "held_micro": {"type": "integer"}}, "additionalProperties": false, "description": "Microdollars. held_micro is counted at the maximum: the price is unknown."},
       "Approval": {"type": "object", "required": ["id", "tool", "arguments", "action_digest", "expires_at", "earlier_outcome_unknown"], "properties": {"id": {"type": "string"}, "tool": {"type": "string"}, "arguments": {"type": "string"}, "action_digest": {"type": "string"}, "expires_at": {"type": "string", "description": "RFC 3339, UTC"}, "earlier_outcome_unknown": {"type": "boolean"}}, "additionalProperties": false},
       "Turn": {"oneOf": [{"type": "object", "required": ["turn_id", "cost", "state"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["running", "stopping", "stopped"]}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["waiting"]}, "approval": {"$ref": "#/components/schemas/Approval"}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state", "answer", "private_draft"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["done"]}, "answer": {"type": "string"}, "private_draft": {"type": "string"}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state", "code"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["failed"]}, "code": {"type": "string"}}, "additionalProperties": false}, {"type": "null"}]},
       "Message": {"type": "object", "required": ["sequence", "text", "correction_read", "turn"], "properties": {"sequence": {"type": "integer"}, "text": {"type": "string"}, "correction_read": {"type": ["boolean", "null"]}, "turn": {"$ref": "#/components/schemas/Turn"}}, "additionalProperties": false},
       "TurnEvent": {"type": "object", "required": ["sequence", "turn_id", "kind", "facts", "created_at"], "properties": {"sequence": {"type": "integer"}, "turn_id": {"type": "string"}, "kind": {"type": "string"}, "facts": {"type": "object", "description": "Numbers and codes by name, by kind of the event."}, "created_at": {"type": "string", "description": "RFC 3339, UTC"}, "text": {"type": ["string", "null"], "description": "Only of a part of a reply; null when the text was deleted."}}, "additionalProperties": false},
+      "Memory": {"type": "object", "required": ["id", "text", "origin", "created_at", "updated_at"], "properties": {"id": {"type": "string"}, "text": {"type": "string"}, "origin": {"type": "object", "required": ["author", "kind"], "properties": {"author": {"type": "string"}, "kind": {"type": "string", "enum": ["person", "shared"]}, "source_id": {"type": "string", "description": "For shared: the record that was copied. It may be gone."}}, "additionalProperties": false}, "created_at": {"type": "string"}, "updated_at": {"type": "string"}}, "additionalProperties": false},
       "Task": {"type": "object", "required": ["id", "title", "status", "parts"], "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "body": {"type": "string", "description": "Left out of a done or cancelled task in a list."}, "status": {"type": "string", "enum": ["todo", "ready", "running", "blocked", "review", "done", "cancelled"]}, "parts": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false},
       "SkillFile": {"type": "object", "required": ["path", "text"], "properties": {"path": {"type": "string", "description": "Relative to the skill."}, "text": {"type": "string"}}, "additionalProperties": false},
       "SkillFinding": {"type": "object", "required": ["file", "code", "detail"], "properties": {"file": {"type": "string"}, "code": {"type": "string"}, "detail": {"type": "string"}}, "additionalProperties": false},
