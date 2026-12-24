@@ -38,13 +38,15 @@ where t.state = 'running'
   ))
   -- A pre-upgrade engine could only have held the local sandbox. Don't
   -- start another local turn behind it, even if its parent is locked.
-  and (not $1::bool or coalesce(t.sandbox_name, s.sandbox_name) <> 'local' or not exists (
-    select 1 from sessions.turn busy
-    where busy.state = 'running' and busy.turn_id <> t.turn_id
-      and busy.sandbox_name is null and busy.claim_key is not null
-      and busy.waiting_until is null
-      and (t.claim_key is null or busy.lease_expires_at > clock_timestamp())
-  ))
+  and (not $1::bool
+    or coalesce(t.sandbox_name, s.sandbox_name) <> 'local'
+    or not exists (
+      select 1 from sessions.turn busy
+      where busy.state = 'running' and busy.turn_id <> t.turn_id
+        and busy.sandbox_name is null and busy.claim_key is not null
+        and busy.waiting_until is null
+        and (t.claim_key is null or busy.lease_expires_at > clock_timestamp())
+    ))
 order by t.created_at, t.turn_id
 limit 1
 for update of s skip locked;

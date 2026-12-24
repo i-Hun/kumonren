@@ -158,6 +158,55 @@ where account = $1 and period = $2;
   |> pog.execute(db)
 }
 
+/// As before the migration: a history without totals.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn empty_share_totals(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- As before the migration: a history without totals.
+delete from usage.share_total;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `fill_share_totals` query
+/// defined in `./test/usage/sql/fill_share_totals.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FillShareTotalsRow {
+  FillShareTotalsRow(filled: Int)
+}
+
+/// Sums the history into the totals, as the migration does.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn fill_share_totals(
+  db: pog.Connection,
+) -> Result(pog.Returned(FillShareTotalsRow), pog.QueryError) {
+  let decoder = {
+    use filled <- decode.field(0, decode.int)
+    decode.success(FillShareTotalsRow(filled:))
+  }
+
+  "-- Sums the history into the totals, as the migration does.
+select usage.fill_share_totals() as filled;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A test writes a charge before its reservation is settled.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of

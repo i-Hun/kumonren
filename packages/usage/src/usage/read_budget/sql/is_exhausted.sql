@@ -1,5 +1,5 @@
 -- Whether no budget is left: that of the installation, or the limit of one of
--- the shares. What a share used is its total, as in share_used of a reservation.
+-- the shares. What a share used is its total, as in share_used.
 select (
   not exists (
     select 1 from usage.budget b

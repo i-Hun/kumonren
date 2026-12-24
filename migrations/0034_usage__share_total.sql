@@ -9,6 +9,13 @@
 -- Triggers keep the total, not the hub: during an upgrade the old hub still
 -- writes after this migration, and its requests must count too.
 --
+-- That old hub releases in another order: the totals before the budget. So its
+-- release may deadlock with a reservation. PostgreSQL then ends one of the two,
+-- its caller gets `TryAgain`, and the totals stay exact.
+--
+-- This migration waits for the transactions that are writing requests, and new
+-- ones wait until it has summed the history.
+--
 -- There is no check `used_micro >= 0`: a total that is wrong for any reason
 -- must not stop a settlement. The drift report shows a wrong total.
 create table usage.share_total (
@@ -104,20 +111,30 @@ begin
 end
 $$;
 
+-- Sums the history of every share into the empty table, and returns how many
+-- totals it wrote.
+create function usage.fill_share_totals() returns bigint language sql as $$
+  with filled as (
+    insert into usage.share_total (account, period, used_micro)
+    select
+      s.account,
+      r.period,
+      sum(usage.counted_micro(r.state, r.maximum_micro, c.cost_micro))
+    from usage.share s
+    join usage.reservation r on r.request_id = s.request_id
+    left join usage.charge c on c.request_id = r.request_id
+    group by s.account, r.period
+    returning account
+  )
+  select count(*) from filled
+$$;
+
 -- No request may be written between the sum below and the triggers. The hub
 -- writes these tables in this order too.
 lock table usage.reservation, usage.share, usage.charge
 in share row exclusive mode;
 
-insert into usage.share_total (account, period, used_micro)
-select
-  s.account,
-  r.period,
-  sum(usage.counted_micro(r.state, r.maximum_micro, c.cost_micro))
-from usage.share s
-join usage.reservation r on r.request_id = s.request_id
-left join usage.charge c on c.request_id = r.request_id
-group by s.account, r.period;
+do $$ begin perform usage.fill_share_totals(); end $$;
 
 create trigger share_is_counted
 after insert on usage.share
