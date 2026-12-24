@@ -45,8 +45,20 @@ pub fn without_a_key_of_the_person_nothing_is_sent_test() -> Nil {
   assert send_support.content(call("c1", "find")) == refusal
   // Nobody is asked about a call that cannot go out.
   assert send_support.content(call("c2", "drop")) == refusal
-  assert approvals.find_question(hub.db, send_record.request_id(turn.id, "c2"))
-    == Ok(option.None)
+  let arguments = "{\"tool\":\"" <> hub.server <> "/drop\",\"arguments\":{}}"
+  let listed =
+    support.call(hub.context, turn, turn.token, "send", "list", [
+      #("call_id", json.string("c3")),
+      #("tool", json.string("call_tools")),
+      #("arguments", json.string(arguments)),
+      #("whole", json.bool(True)),
+    ])
+  assert send_support.content(listed) == refusal
+  assert list.map(["c2", "c3"], fn(id) {
+      let question = send_record.request_id(turn.id, id)
+      approvals.find_question(hub.db, question)
+    })
+    == [Ok(option.None), Ok(option.None)]
   assert tools_support.sends(hub) == 0
 }
 

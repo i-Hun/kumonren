@@ -16,6 +16,7 @@ import hub/held_call.{type Allowed, type Call, Call}
 import hub/mcp/call_list
 import hub/mcp/caller.{type Caller}
 import hub/mcp/free_call
+import hub/mcp/person_key
 import hub/reply
 import hub/send_reply
 import hub/written_agent
@@ -169,15 +170,8 @@ fn about(asks: Bool) -> String {
 fn connection(not_connected: Option(String)) -> String {
   case not_connected {
     None -> ""
-    Some(server) -> " (works after " <> connect(server) <> ")"
+    Some(server) -> " (works after " <> person_key.connect(server) <> ")"
   }
-}
-
-/// Only the person can do it, so the model has to pass it on.
-fn connect(server: String) -> String {
-  "the person who asks connects their own account of "
-  <> server
-  <> " in Kumoren"
 }
 
 /// One tool with the schema of its arguments.
@@ -257,12 +251,22 @@ fn those_that_ask(
     [reference, ..rest] -> {
       let missing = "not done: " <> reference <> ": " <> no_such_tool
       use tool <- known(asker, reference, missing)
+      use key <- person_key.with(asker.mcp.keys, tool, asker.caller.person)
+      use <- without_key(key)
       let found = case tool.asks {
         True -> [reference, ..found]
         False -> found
       }
       those_that_ask(asker, rest, found, next)
     }
+  }
+}
+
+/// Nobody is asked about a list with a call that cannot go out.
+fn without_key(key: Result(value, String), next: fn() -> Response) -> Response {
+  case key {
+    Ok(_) -> next()
+    Error(text) -> send_reply.done(text)
   }
 }
 
@@ -276,7 +280,7 @@ fn call_once(asker: Asker, call: Call) -> Response {
   use <- held_call.recorded(context, call)
   use <- free_call.recorded(context, call)
   use about <- known(asker, call.tool, "not sent: " <> no_such_tool)
-  use key <- keyed(asker, about)
+  use key <- person_key.with(asker.mcp.keys, about, asker.caller.person)
   let hides = gateway.hides(call.arguments)
   case key {
     Ok(key) if asked || about.asks -> {
@@ -295,32 +299,6 @@ fn call_once(asker: Asker, call: Call) -> Response {
     }
     // Nobody is asked about a call that cannot go out.
     Error(text) -> send_reply.done(text)
-  }
-}
-
-/// The key that the gateway needs before it asks the hub, or what the model hears
-/// without it. It is read for each try, so a key that was taken away while a
-/// person decided is not sent. Every call of a server with personal keys stops here
-/// when the person has none.
-fn keyed(
-  asker: Asker,
-  tool: mcp_hub.Tool,
-  next: fn(Result(Option(#(String, String)), String)) -> Response,
-) -> Response {
-  let person = asker.caller.person
-  let not_connected = mcp_hub.NotConnected(tool.server)
-  case mcp_hub.key_for_gateway(asker.mcp.keys, tool, person:) {
-    Ok(key) -> next(Ok(key))
-    Error(refusal) if refusal == not_connected ->
-      next(Error("not sent: it works after " <> connect(tool.server)))
-    Error(refusal) if refusal == mcp_hub.CatalogUnavailable ->
-      reply.problem("try_again", 503)
-    Error(refusal) -> {
-      wisp.log_error("mcp key: " <> string.inspect(refusal))
-      next(Error(
-        "not sent: the key of this server cannot be used, and only who runs Kumoren can change that",
-      ))
-    }
   }
 }
 
