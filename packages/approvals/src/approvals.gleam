@@ -136,7 +136,7 @@ pub fn request(
   request_handler.handle(
     store,
     request_handler.Command(
-      mode: to_mode(mode),
+      mode: mode_to_domain(mode),
       request_id:,
       turn_id:,
       tool:,
@@ -146,7 +146,7 @@ pub fn request(
     ),
   )
   |> result.map(permission)
-  |> result.map_error(to_refusal)
+  |> result.map_error(store_error_to_refusal)
 }
 
 /// Stores the first valid answer. `action_digest` names the action that the
@@ -168,11 +168,11 @@ pub fn decide(
       request_id:,
       person:,
       action_digest:,
-      decision: to_decision(decision),
+      decision: decision_to_domain(decision),
     ),
   )
   |> result.map(outcome)
-  |> result.map_error(to_refusal)
+  |> result.map_error(store_error_to_refusal)
 }
 
 /// Only `Ok(Nil)` permits the action, and only once. After `TryAgain` the
@@ -192,7 +192,7 @@ pub fn use_once(
     store,
     use_once_handler.Command(request_id:, turn_id:, tool:, arguments:),
   )
-  |> result.map_error(to_refusal)
+  |> result.map_error(store_error_to_refusal)
 }
 
 /// Like `decide`, in the transaction of the caller, which locks the session and
@@ -234,7 +234,7 @@ pub fn find_send(
 ) -> Result(Option(Send), Refusal) {
   send_postgres.find(db, turn_id, call_id)
   |> result.map(option.map(_, Send))
-  |> result.map_error(to_refusal)
+  |> result.map_error(store_error_to_refusal)
 }
 
 pub fn store_result(
@@ -244,7 +244,7 @@ pub fn store_result(
   value: String,
 ) -> Result(Nil, Refusal) {
   send_postgres.store_result(db, turn_id, call_id, value)
-  |> result.map_error(to_refusal)
+  |> result.map_error(store_error_to_refusal)
 }
 
 pub fn find_question(
@@ -252,8 +252,8 @@ pub fn find_question(
   request_id: String,
 ) -> Result(Option(Question), Refusal) {
   send_postgres.question(db, request_id)
-  |> result.map(option.map(_, to_question))
-  |> result.map_error(to_refusal)
+  |> result.map(option.map(_, stored_question_to_public))
+  |> result.map_error(store_error_to_refusal)
 }
 
 /// The question of this turn that waits for an answer now.
@@ -262,8 +262,8 @@ pub fn open_question(
   turn_id: String,
 ) -> Result(Option(Question), Refusal) {
   send_postgres.open_question(db, turn_id)
-  |> result.map(option.map(_, to_question))
-  |> result.map_error(to_refusal)
+  |> result.map(option.map(_, stored_question_to_public))
+  |> result.map_error(store_error_to_refusal)
 }
 
 /// Whether an earlier send of this turn with this tool, not the one of
@@ -275,10 +275,10 @@ pub fn earlier_unknown(
   request_id: String,
 ) -> Result(Bool, Refusal) {
   send_postgres.earlier_unknown(db, turn_id, tool, request_id)
-  |> result.map_error(to_refusal)
+  |> result.map_error(store_error_to_refusal)
 }
 
-fn to_question(found: send_postgres.Question) -> Question {
+fn stored_question_to_public(found: send_postgres.Question) -> Question {
   let state = case found.state, found.expired {
     domain.IsOpen, False -> Open
     domain.IsApproved, False -> Approved
@@ -306,10 +306,10 @@ pub fn cancel(
 ) -> Result(Outcome, Refusal) {
   cancel_handler.handle(store, cancel_handler.Command(request_id:, turn_id:))
   |> result.map(outcome)
-  |> result.map_error(to_refusal)
+  |> result.map_error(store_error_to_refusal)
 }
 
-fn to_mode(mode: Mode) -> domain.Mode {
+fn mode_to_domain(mode: Mode) -> domain.Mode {
   case mode {
     AlwaysAllow -> domain.AlwaysAllow
     AlwaysAsk -> domain.AlwaysAsk
@@ -317,7 +317,7 @@ fn to_mode(mode: Mode) -> domain.Mode {
   }
 }
 
-fn to_decision(decision: Decision) -> domain.Decision {
+fn decision_to_domain(decision: Decision) -> domain.Decision {
   case decision {
     Approve -> domain.Approve
     Deny -> domain.Deny
@@ -338,7 +338,7 @@ fn outcome(step: domain.Step) -> Outcome {
   }
 }
 
-fn to_refusal(error: ports.StoreError) -> Refusal {
+fn store_error_to_refusal(error: ports.StoreError) -> Refusal {
   case error {
     ports.Refused(refusal) -> refused(refusal)
     ports.StoreUnavailable -> TryAgain
