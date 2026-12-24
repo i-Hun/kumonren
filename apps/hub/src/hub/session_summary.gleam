@@ -103,7 +103,10 @@ fn prepare(
   }
 }
 
-fn model_input(source: List(history.Message), tokens: Int) {
+fn model_input(
+  source: List(history.Message),
+  tokens: Int,
+) -> Result(String, NotRecorded) {
   let instruction =
     history.User(
       "Retell the exchanges above: facts, numbers, sources, decisions, open steps. "
@@ -124,7 +127,7 @@ fn model_input(source: List(history.Message), tokens: Int) {
   |> json.to_string
 }
 
-fn line(role: String, content: String) {
+fn line(role: String, content: String) -> json.Json {
   json.object([#("role", json.string(role)), #("content", json.string(content))])
 }
 

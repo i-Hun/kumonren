@@ -14,7 +14,7 @@ import gleam/result
 import gleam/string
 import history.{type Batch, CallStarted, ModelReply, Said, ToolResult}
 import hub/replay/input
-import hub/replay/run.{type Step, Ask, Execute, Save, difference}
+import hub/replay/run.{type Step, Ask, Execute, Save}
 import models
 import pog
 import sessions
@@ -31,11 +31,15 @@ pub fn saved(
 ) -> Result(run.Outcome, String) {
   use terminal <- result.try(
     sessions.read_turn(db, turn_id:)
-    |> result.replace_error(difference(0, "saved turn", "missing or unreadable")),
+    |> result.replace_error(run.difference(
+      0,
+      "saved turn",
+      "missing or unreadable",
+    )),
   )
   use batches <- result.try(
     history.read_batches(db, turn_id:)
-    |> result.replace_error(difference(
+    |> result.replace_error(run.difference(
       0,
       "replay journal",
       "missing, legacy or incomplete",
@@ -43,7 +47,7 @@ pub fn saved(
   )
   use events <- result.try(
     audit.events(db, turn_id)
-    |> result.replace_error(difference(0, "model sends", "unreadable audit")),
+    |> result.replace_error(run.difference(0, "model sends", "unreadable audit")),
   )
   let answers = models.postgres(db)
   let sent = list.filter(events, fn(row) { row.event.kind == "usage.sent" })
@@ -57,7 +61,11 @@ pub fn saved(
   use replies <- result.try(
     list.try_map(sent, fn(row) {
       let missing =
-        Error(difference(row.sequence, "paid answer", "missing or unsupported"))
+        Error(run.difference(
+          row.sequence,
+          "paid answer",
+          "missing or unsupported",
+        ))
       case dict.get(row.event.facts, "request_id") {
         Ok(audit.Code(id)) -> {
           let #(base, number) = place(id)
@@ -116,9 +124,10 @@ pub fn check(
 ) -> Result(run.Outcome, String) {
   use <- bool.guard(
     terminal != sessions.Stopped && !done(terminal),
-    Error(difference(0, "done or stopped", "unsupported turn state")),
+    Error(run.difference(0, "done or stopped", "unsupported turn state")),
   )
-  let invalid = Error(difference(0, "saved opening", "missing or unsupported"))
+  let invalid =
+    Error(run.difference(0, "saved opening", "missing or unsupported"))
   case batches {
     [
       history.Batch(
@@ -144,7 +153,7 @@ pub fn check(
   }
 }
 
-fn done(state: sessions.State) {
+fn done(state: sessions.State) -> Bool {
   case state {
     sessions.Done(..) -> True
     _ -> False
@@ -165,10 +174,14 @@ fn compile(
 ) -> Result(List(Step), String) {
   case batches, replies {
     [], [] -> Ok(list.reverse(acc))
-    [], _ -> Error(difference(step, "end", "unused model answer"))
+    [], _ -> Error(run.difference(step, "end", "unused model answer"))
     [batch, ..rest], _ -> {
       let invalid =
-        Error(difference(step, "supported batch", "missing or invalid input"))
+        Error(run.difference(
+          step,
+          "supported batch",
+          "missing or invalid input",
+        ))
       case input.read(batch.replay), batch.events, replies {
         Ok(input.Completion(number, maximum, finish)),
           [Said(ModelReply(tool_calls: normalized, ..)), ..],
@@ -177,7 +190,7 @@ fn compile(
           let key = source.prefix <> int.to_string(number)
           use <- bool.guard(
             reply.key != key || reply.model != source.model,
-            Error(difference(
+            Error(run.difference(
               step,
               "matching request id and model",
               "different paid answer",
@@ -185,7 +198,7 @@ fn compile(
           )
           use completion <- result.try(
             json.parse(reply.output, completion_decoder(finish))
-            |> result.replace_error(difference(
+            |> result.replace_error(run.difference(
               step,
               "model output",
               "invalid answer",
@@ -203,19 +216,20 @@ fn compile(
           )
         }
         Ok(input.Completion(..)), _, [] ->
-          Error(difference(step, "model answer", "none"))
+          Error(run.difference(step, "model answer", "none"))
         Ok(input.Record), [CallStarted(_), ..], _ -> {
           use started <- result.try(
             list.try_map(batch.events, fn(event) {
               case event {
                 CallStarted(id) ->
                   list.find(calls, fn(call) { call.id == id })
-                  |> result.replace_error(difference(
+                  |> result.replace_error(run.difference(
                     step,
                     "known call",
                     "unknown id",
                   ))
-                _ -> Error(difference(step, "dispatch markers", "mixed batch"))
+                _ ->
+                  Error(run.difference(step, "dispatch markers", "mixed batch"))
               }
             }),
           )
@@ -234,7 +248,7 @@ fn compile(
               let next = [write, Execute(started, reports), markers, ..acc]
               compile(source, after, replies, calls, step + 3, next)
             }
-            [] -> Error(difference(step + 1, "tool outcomes", "none"))
+            [] -> Error(run.difference(step + 1, "tool outcomes", "none"))
           }
         }
         // Refusals and skipped calls run no tool. A correction may follow
@@ -272,16 +286,24 @@ fn save(events: List(history.Event), step: Int) -> Result(Step, String) {
         Said(ToolResult(id, text, image)) ->
           Ok(agent_loop.tool_result_message(id, text, image))
         Said(history.User(text)) -> Ok(agent_loop.user_message(text))
-        _ -> Error(difference(step, "journal message", "unsupported event"))
+        _ -> Error(run.difference(step, "journal message", "unsupported event"))
       }
     }),
   )
   Save(list.map(messages, agent_loop.said), messages)
 }
 
-fn tool_reports(calls: List(agent_loop.ToolCall), batch: Batch, step: Int) {
+fn tool_reports(
+  calls: List(agent_loop.ToolCall),
+  batch: Batch,
+  step: Int,
+) -> Result(List(agent_loop.ToolReport), String) {
   let invalid =
-    difference(step, "ordered tool reports", "different or missing outcomes")
+    run.difference(
+      step,
+      "ordered tool reports",
+      "different or missing outcomes",
+    )
   case input.read(batch.replay) {
     Ok(input.Reports(reports)) -> {
       let ids = list.map(calls, fn(call) { call.id })
@@ -313,7 +335,9 @@ fn tool_reports(calls: List(agent_loop.ToolCall), batch: Batch, step: Int) {
   }
 }
 
-fn completion_decoder(finish: agent_loop.Finish) {
+fn completion_decoder(
+  finish: agent_loop.Finish,
+) -> decode.Decoder(agent_loop.Completion) {
   let raw = {
     use id <- decode.field("id", decode.string)
     use name <- decode.field("name", decode.string)

@@ -14,7 +14,7 @@ import hub/history_wire
 import hub/replay/input
 import hub/reply
 import hub/status_line
-import hub/turn_access.{require_key, require_running, require_turn}
+import hub/turn_access
 import identity
 import models
 import pog
@@ -40,8 +40,8 @@ pub fn steering(
   context: Context,
   turn_id: String,
 ) -> Response {
-  use grant <- require_turn(request, context, turn_id)
-  use _ <- require_key(request)
+  use grant <- turn_access.require_turn(request, context, turn_id)
+  use _ <- turn_access.require_key(request)
   use <- turn_access.require_person(context, grant)
   let read = {
     use tx <- storage.transaction(context.db, on_failure: unavailable)
@@ -83,8 +83,8 @@ pub fn steering(
 }
 
 pub fn record(request: Request, context: Context, turn_id: String) -> Response {
-  use grant <- require_turn(request, context, turn_id)
-  use key <- require_key(request)
+  use grant <- turn_access.require_turn(request, context, turn_id)
+  use key <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
   let decoder = {
     use #(events, corrections) <- decode.then(history_wire.batch_decoder())
@@ -108,8 +108,8 @@ pub fn edit_result(
   context: Context,
   turn_id: String,
 ) -> Response {
-  use grant <- require_turn(request, context, turn_id)
-  use key <- require_key(request)
+  use grant <- turn_access.require_turn(request, context, turn_id)
+  use key <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
   case decode.run(body, history_wire.edit_decoder()) {
     Error(_) -> reply.problem("invalid_body", 422)
@@ -167,7 +167,11 @@ fn store(
   }
 }
 
-pub fn summary_receipt(tx: pog.Connection, turn_id: String, key: String) {
+pub fn summary_receipt(
+  tx: pog.Connection,
+  turn_id: String,
+  key: String,
+) -> Result(Option(#(Int, String)), NotRecorded) {
   use taken <- result.try(
     history.has_batch(tx, turn_id, key) |> result.map_error(unavailable),
   )
@@ -227,8 +231,8 @@ fn events(
   turn_id: String,
   next: fn(List(history.Recorded)) -> Response,
 ) -> Response {
-  use _ <- require_key(request)
-  use _ <- require_running(request, context, turn_id)
+  use _ <- turn_access.require_key(request)
+  use _ <- turn_access.require_running(request, context, turn_id)
   case history.read_history(context.history, turn_id:) {
     Ok(events) -> next(events)
     Error(refusal) -> refuse(refusal)
@@ -241,10 +245,10 @@ pub fn prepare(
   context: Context,
   turn_id: String,
 ) -> Response {
-  use _ <- require_turn(request, context, turn_id)
-  use _ <- require_key(request)
+  use _ <- turn_access.require_turn(request, context, turn_id)
+  use _ <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
-  use _ <- require_running(request, context, turn_id)
+  use _ <- turn_access.require_running(request, context, turn_id)
   case decode.run(body, decode.at(["tools_bytes"], decode.int)) {
     Ok(tools_bytes) if tools_bytes >= 0 -> {
       let input_tokens = context.input_tokens - tools_bytes
@@ -304,10 +308,10 @@ pub fn read_result(
   context: Context,
   turn_id: String,
 ) -> Response {
-  use _ <- require_turn(request, context, turn_id)
-  use _ <- require_key(request)
+  use _ <- turn_access.require_turn(request, context, turn_id)
+  use _ <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
-  use _ <- require_running(request, context, turn_id)
+  use _ <- turn_access.require_running(request, context, turn_id)
   let decoder = {
     use result <- decode.field("result", decode.int)
     use offset <- decode.field("offset", decode.int)

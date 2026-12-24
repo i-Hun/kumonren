@@ -50,16 +50,26 @@ pub fn refused(
   role role: Option(domain.Role),
 ) -> Result(value, ports.StoreError) {
   case outcome {
-    Error(ports.Refused(domain.Denied)) -> {
-      let entry = entry(name, by, scope, member, role, audit.Denied)
-      case audit.record_action(db, entry) {
-        Ok(Nil) -> Nil
-        Error(_) -> io.println_error("audit: a refused change was not recorded")
+    Error(ports.Refused(refusal)) ->
+      case refusal {
+        domain.Denied -> {
+          let entry = entry(name, by, scope, member, role, audit.Denied)
+          case audit.record_action(db, entry) {
+            Ok(Nil) -> Nil
+            Error(_) ->
+              io.println_error("audit: a refused change was not recorded")
+          }
+        }
+        domain.Invalid(_)
+        | domain.NotFound
+        | domain.TeamExists
+        | domain.RoleChanged
+        | domain.LastAdministrator
+        | domain.AdministratorExists -> Nil
       }
-      outcome
-    }
-    _ -> outcome
+    Ok(_) | Error(ports.StoreUnavailable) | Error(ports.StoreDefect(_)) -> Nil
   }
+  outcome
 }
 
 fn entry(

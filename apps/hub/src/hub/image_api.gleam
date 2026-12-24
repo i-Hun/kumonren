@@ -10,7 +10,7 @@ import gleam/string
 import hub/context.{type Context}
 import hub/history_api
 import hub/reply
-import hub/turn_access.{require_key, require_turn}
+import hub/turn_access
 import images
 import models
 import wisp.{type Request, type Response}
@@ -21,8 +21,8 @@ pub const body_limit = 2_700_000
 /// Keeps an image and gives its name. A repeat of the same bytes keeps nothing
 /// new.
 pub fn keep(request: Request, context: Context, turn_id: String) -> Response {
-  use grant <- require_turn(request, context, turn_id)
-  use _ <- require_key(request)
+  use grant <- turn_access.require_turn(request, context, turn_id)
+  use _ <- turn_access.require_key(request)
   use <- bool.lazy_guard(models.image_tokens(context.route) == 0, fn() {
     reply.problem("images_not_allowed", 409)
   })
