@@ -1,4 +1,5 @@
-//// The full history never changes. The model works with a copy made from it.
+//// The history holds every message in full and never changes.
+//// The model works with a copy computed from it.
 
 import gleam/list
 import gleam/option.{type Option}
@@ -149,7 +150,8 @@ pub type WriteResult {
   Replayed
 }
 
-/// In order. The caller must roll back on error. A repeat must match entirely.
+/// Append in order in the transaction of the caller, who must roll back on
+/// error. A repeat must match the entire batch.
 pub fn record_batch(
   tx: pog.Connection,
   turn_id turn_id: String,
