@@ -9,6 +9,7 @@ import memory/ports
 import memory/postgres as shared
 import pog
 
+/// The oldest first.
 pub fn list(
   db: pog.Connection,
   person: String,

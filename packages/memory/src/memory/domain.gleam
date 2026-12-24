@@ -12,12 +12,14 @@ pub type Owner {
   Team(name: String)
 }
 
+/// How the record came to be.
 pub type Origin {
   Written(author: String)
   /// A copy that its author shared. `source_id` is the personal record.
   Shared(author: String, source_id: String)
 }
 
+/// One record with its whole text.
 pub type Record {
   Record(
     record_id: String,
@@ -29,11 +31,13 @@ pub type Record {
   )
 }
 
+/// A change that was written now, or was already written.
 pub type Step {
   Applied
   Repeated
 }
 
+/// Why a rule says no. The public file says when each one comes.
 pub type Refusal {
   Invalid(field: String)
   NotFound
