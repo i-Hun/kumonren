@@ -177,18 +177,21 @@ pub type Reason =
 pub type Hold =
   ports.Hold
 
+pub type Held =
+  ports.Held
+
 pub const sign_in = ports.SignIn
 
 pub const no_answer = ports.NoAnswer
 
-/// The posts of this channel wait. `True` when it did not wait for this reason
-/// before, so that the bot says it once.
+/// The posts of this channel wait. `is_new` when it did not wait for this reason
+/// before, so that the bot says it once; `seconds` count from then.
 pub fn hold(
   store: Store,
   channel_id: String,
   reason: Reason,
   seen_ms seen_ms: Int,
-) -> Result(Bool, Failure) {
+) -> Result(Held, Failure) {
   store.hold(channel_id, reason, seen_ms)
 }
 

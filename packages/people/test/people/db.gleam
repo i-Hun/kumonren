@@ -46,7 +46,7 @@ pub fn provider(
     fresh_seconds: domain.fresh_limit,
     vault: vault.vault(grant_secret),
     sign_in_url: fn(_) { Ok(issuer) },
-    grant_url: fn(_) { Ok(issuer) },
+    grant_url: fn(_, _) { Ok(issuer) },
     exchange: fn(_, _) { Ok(word(subject)) },
     refresh: fn(token, _) {
       process.send(asked, token)

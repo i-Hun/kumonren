@@ -60,9 +60,9 @@ pub fn grants(calls: Calls) -> ports.Grants {
     read: fn(_) { done(calls, "read_grant", ports.Absent) },
     take_turn: fn(_, _) { done(calls, "take_turn", ports.Busy) },
     renew: fn(_, _) { done(calls, "renew_grant", Nil) },
-    refuse: fn(_) { done(calls, "refuse_grant", Nil) },
+    refuse: fn(_, _) { done(calls, "refuse_grant", Nil) },
     silent: fn(_) { done(calls, "silent", Nil) },
-    lose: fn(_) { done(calls, "lose_grant", Nil) },
+    lose: fn(_, _) { done(calls, "lose_grant", Nil) },
     give: fn(_, _) { done(calls, "give_grant", True) },
     withdraw: fn(_) { done(calls, "withdraw_grant", True) },
     allow: fn(_) { done(calls, "allow_grant", Nil) },
@@ -83,7 +83,7 @@ pub fn provider(
     fresh_seconds: domain.fresh_limit,
     vault: vault.vault("the secret of the hub"),
     sign_in_url: fn(_) { Ok(issuer <> "/authorize") },
-    grant_url: fn(_) { Ok(issuer <> "/authorize?prompt=none") },
+    grant_url: fn(_, _) { Ok(issuer <> "/authorize") },
     exchange: fn(code, _) {
       process.send(calls, "exchange " <> code)
       answer

@@ -1,89 +1,112 @@
-//// The cookies of a browser: how they are named, protected and how long they
-//// count.
+//// The cookies of the hub: their names, how they are set and how they are read.
 
+import gleam/bit_array
 import gleam/http
-import gleam/http/request.{Request}
-import gleam/int
-import gleam/option.{None, Some}
+import gleam/http/request.{type Request as HttpRequest, Request}
+import gleam/list
+import gleam/option
 import gleam/result
-import gleam/string
-import gleam/time/timestamp
 import hub/context.{type Context}
+import people
 import wisp.{type Request, type Response}
 
-/// The random secret of a session.
-pub const session = "kumoren"
+const session_cookie = "kumoren"
 
-/// What a browser takes along to the provider.
-pub const attempt = "kumoren_attempt"
+/// The secret of the session of this browser. The request may come from Wisp or
+/// from Mist.
+pub fn session(
+  request: HttpRequest(body),
+  ctx: Context,
+) -> Result(String, Nil) {
+  use value <- result.try(
+    request.get_cookies(request)
+    |> list.key_find(name(session_cookie, option.is_some(ctx.company))),
+  )
+  // As `wisp.set_cookie` writes a plain value.
+  bit_array.base64_decode(value) |> result.try(bit_array.to_string)
+}
 
-/// Holds the form key of the page where the local user signs in.
-pub const guest = "kumoren_guest"
-
-/// With a company the hub is behind HTTPS, and `__Host-` makes the browser refuse
-/// a cookie that another host of the same domain planted. The local user may come
-/// through plain HTTP on this computer, where browsers take no such cookie.
-pub fn put(
+pub fn keep_session(
   response: Response,
   request: Request,
   ctx: Context,
-  name: String,
+  secret: String,
+) -> Response {
+  set_session(response, request, ctx, secret, people.session_seconds)
+}
+
+pub fn clear_session(
+  response: Response,
+  request: Request,
+  ctx: Context,
+) -> Response {
+  set_session(response, request, ctx, "", 0)
+}
+
+fn set_session(
+  response: Response,
+  request: Request,
+  ctx: Context,
   value: String,
   seconds: Int,
 ) -> Response {
-  let request = case ctx.company {
-    Some(_) -> Request(..request, scheme: http.Https)
-    None -> request
-  }
-  wisp.set_cookie(
+  let company = option.is_some(ctx.company)
+  set(
     response,
     request,
-    full_name(ctx, name),
+    company,
+    session_cookie,
     value,
-    security(name),
+    wisp.PlainText,
     seconds,
   )
 }
 
-pub fn read(
+/// A signed cookie of a sign-in that is on its way.
+pub fn put(
+  response: Response,
+  request: Request,
+  company: Bool,
+  name: String,
+  value: String,
+  seconds: Int,
+) -> Response {
+  set(response, request, company, name, value, wisp.Signed, seconds)
+}
+
+/// The value of a cookie of `put`.
+pub fn signed(
   request: Request,
   ctx: Context,
-  name: String,
+  cookie: String,
 ) -> Result(String, Nil) {
-  wisp.get_cookie(request, full_name(ctx, name), security(name))
+  let name = name(cookie, option.is_some(ctx.company))
+  wisp.get_cookie(request, name, wisp.Signed)
 }
 
-fn full_name(ctx: Context, name: String) -> String {
-  case ctx.company {
-    Some(_) -> "__Host-" <> name
-    None -> name
+/// With a company the hub is behind HTTPS, and `__Host-` makes the browser refuse
+/// a cookie that another host of the same domain planted. The local user may come
+/// through plain HTTP on this computer, where browsers take no such cookie.
+fn name(cookie: String, company: Bool) -> String {
+  case company {
+    True -> "__Host-" <> cookie
+    False -> cookie
   }
 }
 
-/// The secret of a session is checked against the database.
-fn security(name: String) -> wisp.Security {
-  case name == session {
-    True -> wisp.PlainText
-    False -> wisp.Signed
+fn set(
+  response: Response,
+  request: Request,
+  company: Bool,
+  cookie: String,
+  value: String,
+  security: wisp.Security,
+  seconds: Int,
+) -> Response {
+  let request = case company {
+    True -> Request(..request, scheme: http.Https)
+    False -> request
   }
-}
-
-/// The end of a signed value is inside it: a browser may keep a cookie longer.
-pub fn stamp(value: String, seconds: Int) -> String {
-  int.to_string(now() + seconds) <> ":" <> value
-}
-
-pub fn unstamp(text: String) -> Result(String, Nil) {
-  use #(end, value) <- result.try(string.split_once(text, ":"))
-  use end <- result.try(int.parse(end))
-  case end > now() {
-    True -> Ok(value)
-    False -> Error(Nil)
-  }
-}
-
-fn now() -> Int {
-  let #(seconds, _) =
-    timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
-  seconds
+  let name = name(cookie, company)
+  wisp.set_cookie(response, request, name, value, security, seconds)
 }

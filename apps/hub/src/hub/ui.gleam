@@ -40,6 +40,9 @@ fn nonce() -> String {
 
 fn route(request: Request, ctx: Context) -> Response {
   case wisp.path_segments(request) {
+    // First: a clause below takes more than the hub serves, such as all of
+    // `/teams/`, where the settings may put this path.
+    path if path == ctx.callback_path -> sign_in.handle(request, ctx)
     [] -> {
       use <- wisp.require_method(request, Get)
       use visit <- sign_in.greet(request, ctx)

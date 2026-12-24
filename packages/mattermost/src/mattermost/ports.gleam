@@ -35,6 +35,16 @@ pub type Hold {
   Hold(reason: Reason, seen_ms: Int)
 }
 
+/// What became of a call that lets a channel wait.
+pub type Held {
+  Held(
+    /// It did not wait for this reason before.
+    is_new: Bool,
+    /// How long it has waited for it.
+    seconds: Int,
+  )
+}
+
 pub type Store {
   Store(
     /// Person, digest of the code and its life in seconds.
@@ -58,7 +68,7 @@ pub type Store {
     /// The floor of a restore, 0 without one.
     floor: fn() -> Result(Int, Failure),
     /// Channel, reason and its last post. `True` when the reason is new.
-    hold: fn(String, Reason, Int) -> Result(Bool, Failure),
+    hold: fn(String, Reason, Int) -> Result(Held, Failure),
     held: fn(String) -> Result(Option(Hold), Failure),
     release: fn(String) -> Result(Nil, Failure),
   )

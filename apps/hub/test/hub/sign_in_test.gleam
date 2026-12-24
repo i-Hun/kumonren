@@ -33,7 +33,7 @@ fn company(codes: Subject(String)) -> Context {
       issuer: "https://login.example",
       fresh_seconds: 300,
       grant_secret: "a secret of the tests",
-      grant_url: fn(_) { Ok("https://login.example") },
+      grant_url: fn(_, _) { Ok("https://login.example") },
       sign_in_url: fn(attempt) {
         Ok(page <> uri.percent_encode(people.attempt_state(attempt)))
       },
@@ -84,6 +84,11 @@ fn begin(ctx: Context) -> #(String, String) {
   #(cookie(response, "__Host-kumoren_attempt"), state)
 }
 
+/// The address where the provider sends the browser back.
+fn callback(ctx: Context) -> String {
+  "/" <> string.join(ctx.callback_path, "/")
+}
+
 fn return(
   ctx: Context,
   attempt: String,
@@ -91,7 +96,7 @@ fn return(
   code: String,
 ) -> Response {
   let query = uri.query_to_string([#("state", state), #("code", code)])
-  get(ctx, "/auth/callback?" <> query, attempt)
+  get(ctx, callback(ctx) <> "?" <> query, attempt)
 }
 
 fn sign_in(ctx: Context) -> String {
@@ -110,8 +115,15 @@ fn hidden(html: String, name: String) -> String {
 }
 
 pub fn a_person_signs_in_and_out_test() -> Nil {
-  let codes = process.new_subject()
-  let ctx = company(codes)
+  let standard = company(process.new_subject())
+  assert standard.callback_path == ["auth", "callback"]
+  use callback_path <- list.each([
+    standard.callback_path,
+    ["oauth2", "callback"],
+    // Next to pages of the hub, and still not one of them.
+    ["teams", "oauth2", "callback"],
+  ])
+  let ctx = Context(..company(process.new_subject()), callback_path:)
   let first = get(ctx, "/", "")
   assert first.status == 200
   let html = simulate.read_body(first)
@@ -149,6 +161,17 @@ pub fn a_person_signs_in_and_out_test() -> Nil {
   assert string.contains(again, "href=\"/login/company\"")
 }
 
+pub fn only_the_callback_path_of_the_settings_is_served_test() -> Nil {
+  let ctx = company(process.new_subject())
+  let other = Context(..ctx, callback_path: ["oauth2", "callback"])
+  let #(attempt, state) = begin(other)
+  let query = uri.query_to_string([#("state", state), #("code", "good")])
+  assert get(other, "/auth/callback?" <> query, attempt).status == 404
+  assert get(ctx, "/oauth2/callback?" <> query, attempt).status == 404
+  // Neither of them has spent the attempt.
+  assert return(other, attempt, state, "good").status == 303
+}
+
 pub fn a_return_without_its_own_attempt_is_refused_test() -> Nil {
   let codes = process.new_subject()
   let ctx = company(codes)
@@ -162,8 +185,8 @@ pub fn a_return_without_its_own_attempt_is_refused_test() -> Nil {
   refused(return(ctx, mine, foreign, "good"))
   refused(return(ctx, mine, "", "good"))
   refused(return(ctx, mine <> "x", state, "good"))
-  refused(get(ctx, "/auth/callback?code=good", mine))
-  refused(get(ctx, "/auth/callback", mine))
+  refused(get(ctx, callback(ctx) <> "?code=good", mine))
+  refused(get(ctx, callback(ctx), mine))
   assert process.receive(codes, 0) == Error(Nil)
 }
 
@@ -217,7 +240,7 @@ pub fn a_refusal_of_the_provider_gives_no_session_test() -> Nil {
   let error = fn(error) {
     let #(attempt, state) = begin(ctx)
     let query = uri.query_to_string([#("state", state), #("error", error)])
-    get(ctx, "/auth/callback?" <> query, attempt).status
+    get(ctx, callback(ctx) <> "?" <> query, attempt).status
   }
   assert error("access_denied") == 403
   assert error("temporarily_unavailable") == 503
@@ -234,7 +257,7 @@ pub fn no_address_from_outside_is_followed_test() -> Nil {
       #("next", "https://evil.example"),
       #("redirect_uri", "https://evil.example"),
     ])
-  let response = get(ctx, "/auth/callback?" <> query, attempt)
+  let response = get(ctx, callback(ctx) <> "?" <> query, attempt)
   assert response.get_header(response, "location") == Ok("/")
 }
 
@@ -300,7 +323,7 @@ pub fn each_kind_of_installation_has_its_own_way_in_test() -> Nil {
   let company = company(process.new_subject())
   let local = Context(..company, company: None)
   assert get(local, "/login/company", "").status == 404
-  assert get(local, "/auth/callback?state=a&code=good", "").status == 404
+  assert get(local, callback(local) <> "?state=a&code=good", "").status == 404
   let token = [#("token", support.access_token)]
   let post =
     simulate.request(Post, "/login")

@@ -73,8 +73,11 @@ pub fn team_of(db: pog.Connection, admin: String, member: String) -> String {
 /// The address of the stand-in where a browser signs in, up to its state.
 pub const sign_in_page = "https://login.example/authorize?state="
 
-/// And where it goes for the background grant.
-pub const grant_page = "https://login.example/silent?state="
+/// Where it goes for the background grant without a word to the person.
+pub const silent_page = "https://login.example/silent?state="
+
+/// And where the person chose to give the grant.
+pub const grant_page = "https://login.example/consent?state="
 
 /// A stand-in for the provider of the company: what it says about a code and
 /// about the subject of a refresh token. The hub takes that word for `fresh_seconds`.
@@ -91,7 +94,12 @@ pub fn provider(
     fresh_seconds:,
     grant_secret: "a secret of the tests",
     sign_in_url: page(sign_in_page, _),
-    grant_url: page(grant_page, _),
+    grant_url: fn(attempt, silent) {
+      case silent {
+        True -> page(silent_page, attempt)
+        False -> page(grant_page, attempt)
+      }
+    },
     exchange: fn(code, _) { exchange(code) },
     refresh: fn(_, subject) { refresh(subject) },
   )

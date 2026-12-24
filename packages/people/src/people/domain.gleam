@@ -26,6 +26,12 @@ pub const vouched_limit = age_limit
 /// vouched for the person within so many seconds.
 pub const fresh_limit = 300
 
+/// How long a request waits before it looks again whether another one has got the
+/// answer of the provider, and how often.
+pub const wait_ms = 500
+
+pub const waits = 20
+
 /// After a question about a person nobody asks again so soon. It is longer than
 /// any call to the provider lasts.
 pub const asking_pause = 60

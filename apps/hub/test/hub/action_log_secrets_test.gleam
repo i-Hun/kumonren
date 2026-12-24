@@ -34,7 +34,7 @@ pub fn no_secret_and_no_text_of_a_person_gets_into_the_log_test() -> Nil {
       issuer: "https://login.example",
       fresh_seconds: 300,
       grant_secret: "a secret of the tests",
-      grant_url: fn(_) { Ok("https://login.example") },
+      grant_url: fn(_, _) { Ok("https://login.example") },
       sign_in_url: fn(_) { Ok("https://login.example") },
       exchange: fn(_, _) { Ok(word) },
       refresh: fn(_, _) { Ok(word) },

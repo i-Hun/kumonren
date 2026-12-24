@@ -85,6 +85,43 @@ returning true as given;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `is_current` query
+/// defined in `./src/people/grants/sql/is_current.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type IsCurrentRow {
+  IsCurrentRow(current: Bool)
+}
+
+/// Runs the `is_current` query
+/// defined in `./src/people/grants/sql/is_current.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn is_current(
+  db: pog.Connection,
+  person_id: String,
+  arg_2: BitArray,
+) -> Result(pog.Returned(IsCurrentRow), pog.QueryError) {
+  let decoder = {
+    use current <- decode.field(0, decode.bool)
+    decode.success(IsCurrentRow(current:))
+  }
+
+  "select true as current
+from people.background_grant
+where person_id = $1 and sealed = $2;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(person_id))
+  |> pog.parameter(pog.bytea(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// `asking_since` stays: nobody asks about this person again for a while.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -152,44 +189,48 @@ for update;
 pub fn lose_grant(
   db: pog.Connection,
   person_id: String,
+  arg_2: BitArray,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- Only the grant that was asked about: not one that the person withdrew or gave
 -- anew meanwhile.
-delete from people.background_grant
-where person_id = $1 and sealed is not null and asking_since is not null;
+delete from people.background_grant where person_id = $1 and sealed = $2;
 "
   |> pog.query
   |> pog.parameter(pog.text(person_id))
+  |> pog.parameter(pog.bytea(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
 
-/// The next request of each open browser asks the provider: none may live on an
-/// older word.
+/// The next request of each open browser asks the provider: none may live on a
+/// word from before the question that was refused.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn question_sessions(
   db: pog.Connection,
-  arg_1: String,
+  s_person_id: String,
   arg_2: Float,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- The next request of each open browser asks the provider: none may live on an
--- older word.
-update people.browser_session
+  "-- The next request of each open browser asks the provider: none may live on a
+-- word from before the question that was refused.
+update people.browser_session s
 set confirmed_at = least(
-  confirmed_at,
+  s.confirmed_at,
   clock_timestamp() - make_interval(secs => $2)
 )
-where person_id = $1;
+from people.background_grant g
+where s.person_id = $1
+  and g.person_id = s.person_id
+  and s.confirmed_at < g.asking_since;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(s_person_id))
   |> pog.parameter(pog.float(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
@@ -335,22 +376,27 @@ returning g.sealed;
   |> pog.execute(db)
 }
 
-/// Runs the `take_word` query
-/// defined in `./src/people/grants/sql/take_word.sql`.
+/// Not a word that the provider gave after it was asked with the grant.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn take_word(
   db: pog.Connection,
-  arg_1: String,
+  p_id: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "update people.person set confirmed_at = null where id = $1;
+  "-- Not a word that the provider gave after it was asked with the grant.
+update people.person p
+set confirmed_at = null
+from people.background_grant g
+where p.id = $1
+  and g.person_id = p.id
+  and p.confirmed_at < g.asking_since;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(p_id))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

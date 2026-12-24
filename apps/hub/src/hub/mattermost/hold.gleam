@@ -3,6 +3,7 @@
 //// not stored as handled, and its channel stops there. The bot says why once.
 
 import gleam/bool
+import gleam/int
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/context.{type Context, type Mattermost}
@@ -11,7 +12,7 @@ import mattermost.{type Channel, type Post}
 import people
 
 /// The longest that a start waits for a provider that gives no answer.
-const limit_seconds = 21_600
+pub const limit_seconds = 21_600
 
 const closed = "Your access to Kumoren was closed by an administrator."
 
@@ -35,33 +36,45 @@ pub type Decision {
   TurnAway(reply: String)
 }
 
-/// An error leaves the post for a later pass.
+/// An error leaves the post for a later pass. After `limit` seconds without an
+/// answer of the provider the post is over.
 pub fn decide(
   context: Context,
   bot: Mattermost,
   channel: Channel,
   post: Post,
   person: String,
+  limit limit: Int,
 ) -> Result(Decision, Nil) {
   case context.may_start(person) {
-    Ok(True) -> Ok(Start)
+    Ok(people.MayStart) -> {
+      // The next silence begins its own time.
+      release(bot, channel.id)
+      Ok(Start)
+    }
     // An engine or another hub asks the provider at this moment. The next pass
     // knows the answer, so there is nothing to say and nothing to log.
-    Ok(False) -> Error(Nil)
+    Ok(people.AskAgain) -> Error(Nil)
+    Ok(people.NoAnswer(detail:)) -> {
+      let _ = log.failed(Error(detail), "the word of the provider")
+      use held <- result.try(wait(bot, channel, mattermost.no_answer))
+      let waited =
+        silence_seconds(held.seconds, post.create_at, context.clock.now())
+      case waited > limit {
+        True -> Ok(TurnAway(too_late))
+        False -> say_once(bot, channel, held, no_answer)
+      }
+    }
     Error(refusal) ->
       case refusal {
         people.PersonDisabled -> Ok(TurnAway(closed))
-        people.NotSignedIn ->
-          wait(bot, channel, mattermost.sign_in, sign_in_once)
-        people.TryAgain(_) -> {
-          let _ = log.failed(Error(refusal), "whether a person may start")
-          use <- bool.guard(
-            is_too_late(post.create_at, context.clock.now()),
-            Ok(TurnAway(too_late)),
-          )
-          wait(bot, channel, mattermost.no_answer, no_answer)
+        people.NotSignedIn -> {
+          use held <- result.try(wait(bot, channel, mattermost.sign_in))
+          say_once(bot, channel, held, sign_in_once)
         }
-        people.AttemptRefused
+        // The database failed. That says nothing about the provider or the person.
+        people.TryAgain(_)
+        | people.AttemptRefused
         | people.ProviderRefused(_)
         | people.UnknownPerson
         | people.LocalUser
@@ -71,27 +84,34 @@ pub fn decide(
   }
 }
 
-/// Whether a post from this Unix time in milliseconds has waited long enough.
-pub fn is_too_late(create_at_ms: Int, now_seconds: Int) -> Bool {
-  now_seconds * 1000 - create_at_ms > limit_seconds * 1000
+/// How long this post has waited for a silent provider: from the start of the
+/// silence, or from the post when that is later. The database measured the first
+/// time by its own clock.
+pub fn silence_seconds(
+  held_seconds: Int,
+  create_at_ms: Int,
+  now_seconds: Int,
+) -> Int {
+  int.min(held_seconds, now_seconds - create_at_ms / 1000)
 }
 
 fn wait(
   bot: Mattermost,
   channel: Channel,
   reason: mattermost.Reason,
+) -> Result(mattermost.Held, Nil) {
+  mattermost.hold(bot.store, channel.id, reason, seen_ms: channel.last_post_at)
+  |> log.failed("a hold")
+}
+
+/// The post waits.
+fn say_once(
+  bot: Mattermost,
+  channel: Channel,
+  held: mattermost.Held,
   text: String,
 ) -> Result(Decision, Nil) {
-  use is_new <- result.try(
-    mattermost.hold(
-      bot.store,
-      channel.id,
-      reason,
-      seen_ms: channel.last_post_at,
-    )
-    |> log.failed("a hold"),
-  )
-  use <- bool.guard(!is_new, Error(Nil))
+  use <- bool.guard(!held.is_new, Error(Nil))
   case bot.api.send(channel.id, text) |> log.failed("a reply") {
     Ok(Nil) -> Nil
     // The person knows nothing yet: the next pass says it again.

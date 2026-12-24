@@ -75,6 +75,10 @@ fn sent(response: Response, page: String) -> #(String, String) {
   #(cookie(response, attempt_cookie), state)
 }
 
+fn callback(ctx: Context) -> String {
+  "/" <> string.join(ctx.callback_path, "/") <> "?"
+}
+
 fn return(
   ctx: Context,
   cookies: List(String),
@@ -82,7 +86,7 @@ fn return(
   code: String,
 ) -> Response {
   let query = uri.query_to_string([#("state", state), #("code", code)])
-  get(ctx, "/auth/callback?" <> query, cookies)
+  get(ctx, callback(ctx) <> query, cookies)
 }
 
 /// The answer to a sign-in that the provider allowed.
@@ -112,7 +116,7 @@ pub fn a_sign_in_brings_a_grant_without_a_question_test() -> Nil {
   let ctx = company(codes)
   let first = signed_in(ctx)
   let session = cookie(first, session_cookie)
-  let #(attempt, state) = sent(first, company_people.grant_page)
+  let #(attempt, state) = sent(first, company_people.silent_page)
   assert grant(ctx, session) == people.Absent
   let second = return(ctx, [session, attempt], state, "good")
   assert location(second) == "/"
@@ -126,6 +130,27 @@ pub fn a_sign_in_brings_a_grant_without_a_question_test() -> Nil {
     string.starts_with(header.1, session_cookie <> "=")
   })
   assert location(signed_in(ctx)) == "/"
+}
+
+/// A provider that needs the consent of the person refused the silent request.
+/// The link of the page is their choice, so there it can ask them. The provider
+/// sends them back to the address of the settings.
+pub fn a_person_who_chose_it_may_be_asked_by_the_provider_test() -> Nil {
+  let ctx =
+    Context(..company(process.new_subject()), callback_path: [
+      "oauth2", "callback",
+    ])
+  let first = signed_in(ctx)
+  let session = cookie(first, session_cookie)
+  let #(attempt, state) = sent(first, company_people.silent_page)
+  let query =
+    uri.query_to_string([#("state", state), #("error", "consent_required")])
+  let _ = get(ctx, callback(ctx) <> query, [session, attempt])
+  assert grant(ctx, session) == people.Absent
+  let #(attempt, state) =
+    get(ctx, "/login/background", [session]) |> sent(company_people.grant_page)
+  assert location(return(ctx, [session, attempt], state, "good")) == "/"
+  assert grant(ctx, session) == people.Given
 }
 
 pub fn no_grant_is_asked_for_without_a_surface_that_needs_it_test() -> Nil {
@@ -142,7 +167,7 @@ pub fn a_failed_grant_leaves_the_person_signed_in_test() -> Nil {
   let ctx = company(process.new_subject())
   let first = signed_in(ctx)
   let session = cookie(first, session_cookie)
-  let #(attempt, state) = sent(first, company_people.grant_page)
+  let #(attempt, state) = sent(first, company_people.silent_page)
   assert location(return(ctx, [session, attempt], state, code)) == "/"
   assert grant(ctx, session) == people.Absent
   assert get(ctx, "/", [session]).status == 200
@@ -153,10 +178,10 @@ pub fn an_error_of_the_provider_leaves_the_person_signed_in_test() -> Nil {
   let ctx = company(codes)
   let first = signed_in(ctx)
   let session = cookie(first, session_cookie)
-  let #(attempt, state) = sent(first, company_people.grant_page)
+  let #(attempt, state) = sent(first, company_people.silent_page)
   let query =
     uri.query_to_string([#("state", state), #("error", "login_required")])
-  let second = get(ctx, "/auth/callback?" <> query, [session, attempt])
+  let second = get(ctx, callback(ctx) <> query, [session, attempt])
   assert location(second) == "/"
   assert grant(ctx, session) == people.Absent
   assert process.receive(codes, 0) == Ok("good")
@@ -165,7 +190,7 @@ pub fn an_error_of_the_provider_leaves_the_person_signed_in_test() -> Nil {
 
 pub fn an_attempt_for_a_grant_is_no_sign_in_test() -> Nil {
   let ctx = company(process.new_subject())
-  let #(attempt, state) = sent(signed_in(ctx), company_people.grant_page)
+  let #(attempt, state) = sent(signed_in(ctx), company_people.silent_page)
   let response = return(ctx, [attempt], state, "good")
   assert location(response) == "/"
   assert !list.any(response.headers, fn(header) {
@@ -207,7 +232,7 @@ pub fn a_person_withdraws_the_grant_and_allows_it_again_test() -> Nil {
   let ctx = company(process.new_subject())
   let first = signed_in(ctx)
   let session = cookie(first, session_cookie)
-  let #(attempt, state) = sent(first, company_people.grant_page)
+  let #(attempt, state) = sent(first, company_people.silent_page)
   let _ = return(ctx, [session, attempt], state, "good")
   let front = simulate.read_body(get(ctx, "/", [session]))
   assert string.contains(front, "href=\"/background\"")

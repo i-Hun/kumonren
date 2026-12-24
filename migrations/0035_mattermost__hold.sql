@@ -5,5 +5,7 @@
 create table mattermost.hold (
   channel_id text primary key,
   reason text not null check (reason in ('sign_in', 'no_answer')),
-  seen_ms bigint not null
+  seen_ms bigint not null,
+  -- When the channel began to wait for this reason.
+  since timestamptz not null default clock_timestamp()
 );

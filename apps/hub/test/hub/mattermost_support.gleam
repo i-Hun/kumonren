@@ -14,6 +14,7 @@ import hub/reply
 import hub/send_support
 import hub/support
 import mattermost
+import people
 import pog
 import wisp/simulate
 
@@ -45,7 +46,7 @@ pub fn hub(run: fn(Hub) -> Nil) -> Nil {
     context: Context(
       ..sent.context,
       is_active: fn(_) { Ok(True) },
-      may_start: fn(_) { Ok(True) },
+      may_start: fn(_) { Ok(people.MayStart) },
     ),
     store:,
     db: sent.db,

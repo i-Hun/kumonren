@@ -21,7 +21,7 @@ fn someone(db: pog.Connection, name: String) -> Person {
       issuer: "https://login.example",
       fresh_seconds: 300,
       grant_secret: "a secret of the tests",
-      grant_url: fn(_) { Ok("https://login.example") },
+      grant_url: fn(_, _) { Ok("https://login.example") },
       sign_in_url: fn(_) { Ok("https://login.example") },
       exchange: fn(_, _) { Ok(word) },
       refresh: fn(_, _) { Ok(word) },

@@ -37,7 +37,7 @@ const ada =
 
 type Outcome {
   Outcome(
-    start: Result(Bool, handler.Refusal),
+    start: Result(handler.Start, handler.Refusal),
     go_on: Result(Bool, handler.Refusal),
     calls: List(String),
   )
@@ -83,7 +83,10 @@ fn run(
         let assert Ok(token) = vault.open(provider.vault, id, sealed)
         put("renew " <> token, Some(0))
       },
-      refuse: fn(_) { put("refuse", None) },
+      refuse: fn(_, refused) {
+        assert refused == sealed
+        put("refuse", None)
+      },
     )
   let store =
     ports.Store(..fake.store(calls), grants:, read_person: fn(_) {
@@ -103,18 +106,19 @@ const asked = ["take_turn", "refresh token-1 of subject-1"]
 
 pub fn a_fresh_word_needs_no_question_test() -> Nil {
   let fresh = Case(..ada, vouched: Some(299))
-  assert decide(fresh) == Outcome(Ok(True), Ok(True), [])
+  assert decide(fresh) == Outcome(Ok(handler.MayStart), Ok(True), [])
   // At the limit of the ADR it is not fresh.
   assert decide(Case(..ada, vouched: Some(300))).calls != []
 }
 
 pub fn a_yes_makes_the_word_fresh_and_keeps_the_new_token_test() -> Nil {
   let calls = list.append(asked, ["renew token-2"])
-  assert decide(ada) == Outcome(Ok(True), Ok(True), calls)
+  assert decide(ada) == Outcome(Ok(handler.MayStart), Ok(True), calls)
   // Also after ten hours and more, and after an earlier refusal.
-  assert decide(Case(..ada, vouched: Some(1_000_000))).start == Ok(True)
+  assert decide(Case(..ada, vouched: Some(1_000_000))).start
+    == Ok(handler.MayStart)
   assert decide(Case(..ada, vouched: None))
-    == Outcome(Ok(True), Ok(True), calls)
+    == Outcome(Ok(handler.MayStart), Ok(True), calls)
 }
 
 pub fn a_provider_without_a_new_token_keeps_the_old_one_test() -> Nil {
@@ -139,7 +143,7 @@ pub fn silence_starts_nothing_and_stops_nothing_test() -> Nil {
   let silent = Case(..ada, answer: Error(ports.Unanswered("timeout")))
   assert decide(silent)
     == Outcome(
-      Error(handler.NoAnswer("timeout")),
+      Ok(handler.NoAnswer("timeout")),
       Ok(True),
       list.append(asked, ["silent"]),
     )
@@ -150,13 +154,13 @@ pub fn silence_starts_nothing_and_stops_nothing_test() -> Nil {
 
 pub fn a_question_of_somebody_else_is_neither_yes_nor_silence_test() -> Nil {
   let busy = Case(..ada, before: Some(ports.Busy))
-  assert decide(busy) == Outcome(Ok(False), Ok(True), ["take_turn"])
-  assert decide(Case(..busy, vouched: None)).start == Ok(False)
+  assert decide(busy) == Outcome(Ok(handler.AskAgain), Ok(True), ["take_turn"])
+  assert decide(Case(..busy, vouched: None)).start == Ok(handler.AskAgain)
 }
 
 pub fn the_silence_of_a_moment_ago_is_no_answer_test() -> Nil {
   let paused = Case(..ada, before: Some(ports.Paused))
-  let assert Outcome(Error(handler.NoAnswer(_)), Ok(True), ["take_turn"]) =
+  let assert Outcome(Ok(handler.NoAnswer(_)), Ok(True), ["take_turn"]) =
     decide(paused)
   Nil
 }
@@ -172,14 +176,14 @@ pub fn the_answer_of_somebody_else_counts_test() -> Nil {
         Ok(Some(Known(fake.person, False, age)))
       })
     })
-  assert outcome.start == Ok(True)
+  assert outcome.start == Ok(handler.MayStart)
 }
 
 pub fn without_a_grant_only_an_open_browser_vouches_test() -> Nil {
   use grant <- list.each([ports.Absent, ports.Withdrawn])
   let without = Case(..ada, grant:)
   assert decide(Case(..without, vouched: Some(domain.confirm_limit - 1)))
-    == Outcome(Ok(True), Ok(True), [])
+    == Outcome(Ok(handler.MayStart), Ok(True), [])
   assert decide(Case(..without, vouched: Some(domain.confirm_limit)))
     == Outcome(Error(handler.NotSignedIn), Ok(True), [])
   assert decide(Case(..without, vouched: None))
@@ -195,7 +199,7 @@ pub fn an_administrator_wins_over_everything_test() -> Nil {
 pub fn the_local_user_needs_no_provider_test() -> Nil {
   let local = domain.Person("local", "local", "local", "Local user")
   let alone = Case(..ada, person: local, grant: ports.Absent, provider: None)
-  assert decide(alone) == Outcome(Ok(True), Ok(True), [])
+  assert decide(alone) == Outcome(Ok(handler.MayStart), Ok(True), [])
 }
 
 /// The token of one provider is never sent to another.
@@ -225,12 +229,12 @@ pub fn a_changed_secret_loses_the_grant_test() -> Nil {
     ports.Store(..store, grants:)
   }
   assert decide_with(Case(..ada, vouched: Some(400)), foreign)
-    == Outcome(Ok(True), Ok(True), ["lose_grant"])
+    == Outcome(Ok(handler.MayStart), Ok(True), ["lose_grant"])
   assert decide_with(ada, foreign).start == Error(handler.NotSignedIn)
 }
 
 pub fn no_answer_of_the_database_is_neither_test() -> Nil {
-  let nothing = Error(handler.Store(ports.StoreUnavailable))
+  let nothing = handler.Store(ports.StoreUnavailable)
   use change <- list.each([
     fn(store) {
       ports.Store(..store, read_person: fn(_) { Error(ports.StoreUnavailable) })
@@ -258,6 +262,6 @@ pub fn no_answer_of_the_database_is_neither_test() -> Nil {
     },
   ])
   let outcome = decide_with(ada, change)
-  assert outcome.start == nothing
-  assert outcome.go_on == Error(handler.Store(ports.StoreUnavailable))
+  assert outcome.start == Error(nothing)
+  assert outcome.go_on == Error(nothing)
 }

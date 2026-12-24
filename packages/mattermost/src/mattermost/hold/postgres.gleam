@@ -5,7 +5,7 @@ import gleam/list
 import gleam/option.{type Option}
 import gleam/result
 import mattermost/hold/sql
-import mattermost/ports.{type Failure, type Hold, type Reason}
+import mattermost/ports.{type Failure, type Held, type Hold, type Reason}
 import mattermost/postgres as shared
 import pog
 
@@ -14,15 +14,18 @@ pub fn hold(
   channel_id: String,
   reason: Reason,
   seen_ms: Int,
-) -> Result(Bool, Failure) {
+) -> Result(Held, Failure) {
   let reason = case reason {
     ports.SignIn -> "sign_in"
     ports.NoAnswer -> "no_answer"
   }
-  use returned <- result.map(
+  use returned <- result.try(
     shared.query(sql.hold(db, channel_id, reason, seen_ms)),
   )
-  list.any(returned.rows, fn(row) { row.is_new })
+  case returned.rows {
+    [row, ..] -> Ok(ports.Held(is_new: row.is_new, seconds: row.seconds))
+    [] -> Error(ports.Defect("the hold was not written"))
+  }
 }
 
 pub fn held(

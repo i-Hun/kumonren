@@ -209,7 +209,14 @@ fn from_person(
   person: String,
   command: mattermost.Command,
 ) -> Result(Nil, Nil) {
-  use decision <- result.try(hold.decide(context, bot, channel, post, person))
+  use decision <- result.try(hold.decide(
+    context,
+    bot,
+    channel,
+    post,
+    person,
+    limit: hold.limit_seconds,
+  ))
   let channel = channel.id
   case decision {
     hold.TurnAway(reply:) ->

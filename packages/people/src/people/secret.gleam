@@ -36,26 +36,10 @@ pub fn digest(secret: Secret) -> String {
   |> string.lowercase
 }
 
-/// A random id that is no secret, in the form of the ids of people.
-pub fn new_id() -> String {
-  crypto.strong_random_bytes(16)
-  |> bit_array.base16_encode
-  |> string.lowercase
-}
-
 /// A value for one use. It tells nothing about the secret or about the value for
 /// another use.
 pub fn value_for(secret: Secret, use_for: String) -> String {
   encode(key(secret, use_for))
-}
-
-/// The key of the forms of a browser with this cookie.
-pub fn form_key(cookie: String) -> String {
-  case from_text(cookie) {
-    Ok(secret) -> value_for(secret, "form")
-    // Fits no form.
-    Error(Nil) -> value_for(new(), "form")
-  }
 }
 
 /// Whoever has the table but not the cookie cannot read a sealed text.
@@ -82,4 +66,20 @@ fn key(secret: Secret, use_for: String) -> BitArray {
 
 fn encode(bytes: BitArray) -> String {
   bit_array.base64_url_encode(bytes, False)
+}
+
+/// The key that a form of the session with this cookie carries.
+pub fn form_key(cookie: String) -> String {
+  case from_text(cookie) {
+    Ok(secret) -> value_for(secret, "form")
+    // Fits no form.
+    Error(Nil) -> value_for(new(), "form")
+  }
+}
+
+/// A new id of a person.
+pub fn new_id() -> String {
+  crypto.strong_random_bytes(16)
+  |> bit_array.base16_encode
+  |> string.lowercase
 }

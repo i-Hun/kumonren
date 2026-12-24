@@ -13,7 +13,7 @@ The hub asks the REST API v4 every two seconds with the token of a bot. It reads
 - A message starts only if the provider confirms the person ([ADR-0022](0022-background-start-check-and-revocation.md#work-without-a-browser-built-2026-12-24)). Otherwise the bot gives one of three answers:
   - An administrator closed the access: the message is refused.
   - Sign in once: the message waits, however long, and starts after the sign-in.
-  - The provider is silent: the message waits up to six hours, then it is refused.
+  - The provider is silent: the message waits up to six hours of this silence, then it is refused.
 - A waiting message stops its channel, so the order stays, and the bot says the reason once. Only `link <code>` passes. A message that is deleted in Mattermost does not start.
 - The answer, the private draft, a stop, a failure and a confirmation card go back to that channel, only while the account is linked to the same active person. A card is answered with `approve <code>` or `deny <code>`; the first answer on either surface wins.
 - Text of the model is posted in code blocks, so no link or image in it is fetched.

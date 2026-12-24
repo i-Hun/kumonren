@@ -1,7 +1,7 @@
 //// What this module needs from the outside. A port is a record of functions;
 //// tests pass a fake, the application passes an adapter.
 
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import people/attempt.{type Attempt}
 import people/domain.{type Person, type Session}
 import people/vault.{type Vault}
@@ -77,13 +77,14 @@ pub type Grants {
     /// The provider said yes: its word is fresh and this grant is the next one.
     /// Counts for nothing without the turn or for a disabled person.
     renew: fn(String, BitArray) -> Result(Nil, StoreError),
-    /// The provider said no: the grant and its word are gone, and every open
-    /// browser has to ask for itself.
-    refuse: fn(String) -> Result(Nil, StoreError),
+    /// The provider said no to this grant: it is gone with every older word, and
+    /// each open browser that rests on one has to ask for itself. Nothing when the
+    /// person has another grant now.
+    refuse: fn(String, BitArray) -> Result(Nil, StoreError),
     /// It gave no answer. The turn stays taken for a while.
     silent: fn(String) -> Result(Nil, StoreError),
-    /// Nothing can open the grant.
-    lose: fn(String) -> Result(Nil, StoreError),
+    /// Nothing can open this grant.
+    lose: fn(String, BitArray) -> Result(Nil, StoreError),
     /// `False` for a person who is disabled or withdrew it.
     give: fn(String, BitArray) -> Result(Bool, StoreError),
     /// `False` when there is no such person.
@@ -126,11 +127,20 @@ pub type Provider {
     /// Seals the background grants.
     vault: Vault,
     sign_in_url: fn(Attempt) -> Result(String, ProviderError),
-    /// Like `sign_in_url`, for a person who has just signed in: the provider asks
-    /// them nothing, and its refresh token should outlive their session there.
-    grant_url: fn(Attempt) -> Result(String, ProviderError),
+    /// Like `sign_in_url`, for a refresh token that should outlive the session of
+    /// the person there. `True`: the provider must ask them nothing.
+    grant_url: fn(Attempt, Bool) -> Result(String, ProviderError),
     exchange: fn(String, Attempt) -> Result(Confirmed, ProviderError),
     /// The refresh token and the subject it must still belong to.
     refresh: fn(String, String) -> Result(Confirmed, ProviderError),
   )
+}
+
+/// Where people of this installation sign in now. Without a provider that is
+/// the hub itself, for the local user.
+pub fn issuer(provider: Option(Provider)) -> String {
+  case provider {
+    Some(provider) -> provider.issuer
+    None -> domain.local_issuer
+  }
 }

@@ -62,7 +62,6 @@ pub fn background(refusal: ask_provider.Refusal) -> Refusal {
   case refusal {
     ask_provider.Disabled -> PersonDisabled
     ask_provider.NotSignedIn -> NotSignedIn
-    ask_provider.NoAnswer(detail:) -> TryAgain("provider: " <> detail)
     ask_provider.Store(error) -> store(error)
   }
 }

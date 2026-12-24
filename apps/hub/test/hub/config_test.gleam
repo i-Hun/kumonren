@@ -249,6 +249,24 @@ pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
   assert with(list.append(settings, [#(name, url)])) == Error(Invalid(name))
 }
 
+pub fn a_wrong_callback_path_is_named_at_the_start_test() -> Nil {
+  let name = "KUMOREN_OIDC_CALLBACK_PATH"
+  use #(path, message) <- list.each([
+    #("callback", name <> " has an invalid value"),
+    #("/login/company", name <> " is a path that the hub already serves"),
+  ])
+  let company = [
+    #("KUMOREN_OIDC_ISSUER", "https://login.example"),
+    #("KUMOREN_OIDC_CLIENT_ID", "kumoren"),
+    #("KUMOREN_OIDC_CLIENT_SECRET", "client-secret"),
+    #("KUMOREN_PUBLIC_URL", "https://hub.example"),
+    #("KUMOREN_GRANT_SECRET", string.repeat("g", 32)),
+    #(name, path),
+  ]
+  let assert Error(error) = read(list.append(support.settings(), company))
+  assert config.describe(error) == message
+}
+
 /// Whoever holds one of the other secrets must not open the background grants.
 pub fn the_grant_secret_is_a_secret_of_its_own_test() -> Nil {
   let name = "KUMOREN_GRANT_SECRET"

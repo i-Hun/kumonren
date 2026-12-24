@@ -9,16 +9,16 @@ import people/keep_grant/handler as keep_grant
 import people/ports
 import people/refusal.{type Refusal}
 
-/// `grant` and `refusal` are the types of the public entry.
-pub type Background(grant, refusal) {
+/// `start`, `grant` and `refusal` are the types of the public entry.
+pub type Background(start, grant, refusal) {
   Background(
     /// May new work begin for this person without a browser. Asks the provider
     /// unless it vouched for them in the last five minutes, so it can take as
-    /// long as a request to it: never call it in a transaction. `PersonDisabled`:
-    /// an administrator closed the access. `NotSignedIn`: they have to sign in
-    /// once. `TryAgain`: nobody knows now. `False` is no yes either: somebody
-    /// else asks the provider at this moment, so ask again in a moment.
-    may_start: fn(String) -> Result(Bool, refusal),
+    /// long as a request to it: never call it in a transaction. Without a grant
+    /// there is nothing to ask with, and a word up to 15 minutes old is a yes too.
+    /// `PersonDisabled`: an administrator closed the access. `NotSignedIn`: they
+    /// have to sign in once. `TryAgain`: the database gave no answer.
+    may_start: fn(String) -> Result(start, refusal),
     /// May open work go on: a turn, an approval, a tool call. Asks like
     /// `may_start`; then the word of the provider holds for ten hours. A silent
     /// provider stops nothing, a refusal takes its word away.
@@ -28,8 +28,10 @@ pub type Background(grant, refusal) {
     /// `True` when a sign-in should ask for a grant: there is none, and the
     /// person did not take one back.
     wants_grant: fn(String) -> Result(Bool, refusal),
-    /// The page of the provider that gives a grant without a question to the
-    /// person, who has just signed in there.
+    /// The page of the provider that gives a grant to a person who has just signed
+    /// in there. It asks them nothing, and refuses if it would have to.
+    silent_grant_url: fn(Attempt) -> Result(String, refusal),
+    /// The same for a person who chose it: the provider may ask for their consent.
     grant_url: fn(Attempt) -> Result(String, refusal),
     /// The person, the attempt, and the state and the code that their browser
     /// brought back.
@@ -45,12 +47,18 @@ pub fn background(
   store: ports.Store,
   provider: Option(ports.Provider),
   refused: fn(Refusal) -> refusal,
+  started: fn(ask_provider.Start) -> start,
   told: fn(ports.Grant) -> grant,
-) -> Background(grant, refusal) {
+) -> Background(start, grant, refusal) {
   let grants = store.grants
+  let grant_url = fn(attempt, silent) {
+    use provider <- with_provider(provider, refused)
+    provider.grant_url(attempt, silent) |> result.map_error(refusal.provider)
+  }
   Background(
     may_start: fn(person_id) {
       ask_provider.may_start(store, provider, person_id)
+      |> result.map(started)
       |> result.map_error(fn(error) { refused(refusal.background(error)) })
     },
     may_go_on: fn(person_id) {
@@ -65,10 +73,8 @@ pub fn background(
       |> result.map(fn(grant) { grant == ports.Absent })
       |> stored(refused)
     },
-    grant_url: fn(attempt) {
-      use provider <- with_provider(provider, refused)
-      provider.grant_url(attempt) |> result.map_error(refusal.provider)
-    },
+    silent_grant_url: grant_url(_, True),
+    grant_url: grant_url(_, False),
     keep_grant: fn(person_id, attempt, state, code) {
       use provider <- with_provider(provider, refused)
       keep_grant.Command(person_id:, attempt:, state:, code:)

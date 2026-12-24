@@ -10,8 +10,7 @@
 ////
 //// A session lives in the database, and each request asks it again. It ends after
 //// 30 minutes without a request and after ten hours. Every 15 minutes the
-//// provider has to confirm the person (ADR-0022). It is not a turn token: that one
-//// is in `identity` and belongs to an engine.
+//// provider has to confirm the person (ADR-0022). Turn tokens are in `identity`.
 
 import gleam/erlang/process
 import gleam/list
@@ -20,9 +19,11 @@ import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import gleam/string
 import people/adapters
+import people/ask_provider/handler as ask_provider
 import people/attempt
 import people/background
 import people/check_person/handler as check_person
+import people/check_session/handler as check_session
 import people/disable_person/handler as disable_person
 import people/domain
 import people/list_people/handler as list_people
@@ -110,24 +111,27 @@ pub type Settings {
   )
 }
 
-pub fn postgres(db: pog.Connection) -> Store {
-  adapters.postgres(db)
-}
+pub const postgres = adapters.postgres
 
 /// The same store inside the open transaction of the caller, so that a person is
 /// disabled and loses their rights at the same moment.
-pub fn in_transaction(tx: pog.Connection) -> Store {
-  adapters.in_transaction(tx)
-}
+pub const in_transaction = adapters.in_transaction
 
 /// Loads the settings and keys of the provider in the background. The hub starts
 /// without them; until they come every sign-in gives `TryAgain`.
 pub fn supervised(settings: Settings) -> ChildSpecification(Nil) {
-  provider.supervised(to_settings(settings))
+  provider.supervised(settings.issuer)
 }
 
 pub fn provider(settings: Settings) -> Provider {
-  provider.provider(to_settings(settings))
+  provider.provider(
+    issuer: settings.issuer,
+    client_id: settings.client_id,
+    client_secret: settings.client_secret,
+    redirect_uri: settings.redirect_uri,
+    scopes: settings.scopes,
+    grant_secret: settings.grant_secret,
+  )
 }
 
 /// What a provider says about a person.
@@ -135,16 +139,17 @@ pub type Confirmed {
   Confirmed(subject: String, name: String, refresh_token: Option(String))
 }
 
-/// A provider of another kind, and a stand-in for tests. `exchange` gets the code
-/// and the attempt, `refresh` the refresh token and the subject that it must
-/// belong to. `ProviderRefused` ends a session; any other refusal says nothing
-/// about the person. After `fresh_seconds` the hub asks before it starts work.
+/// A provider of another kind, and a stand-in for tests. `grant_url` gets `True`
+/// when the person must be asked nothing, `exchange` the code and the attempt,
+/// `refresh` the refresh token and the subject that it must belong to. Only
+/// `ProviderRefused` says something about the person, and ends a session. After
+/// `fresh_seconds` the hub asks before it starts work.
 pub fn custom_provider(
   issuer issuer: String,
   fresh_seconds fresh_seconds: Int,
   grant_secret grant_secret: String,
   sign_in_url sign_in_url: fn(Attempt) -> Result(String, Refusal),
-  grant_url grant_url: fn(Attempt) -> Result(String, Refusal),
+  grant_url grant_url: fn(Attempt, Bool) -> Result(String, Refusal),
   exchange exchange: fn(String, Attempt) -> Result(Confirmed, Refusal),
   refresh refresh: fn(String, String) -> Result(Confirmed, Refusal),
 ) -> Provider {
@@ -176,22 +181,14 @@ pub fn custom_provider(
 }
 
 /// The value that the provider sends back with the browser.
-pub fn attempt_state(attempt: Attempt) -> String {
-  attempt.state(attempt)
-}
+pub const attempt_state = attempt.state
 
-pub fn new_attempt() -> Attempt {
-  attempt.new()
-}
+pub const new_attempt = attempt.new
 
 /// For the cookie of the browser that signs in.
-pub fn attempt_to_text(attempt: Attempt) -> String {
-  attempt.to_text(attempt)
-}
+pub const attempt_to_text = attempt.to_text
 
-pub fn attempt_from_text(text: String) -> Result(Attempt, Nil) {
-  attempt.from_text(text)
-}
+pub const attempt_from_text = attempt.from_text
 
 /// The page of the provider where this attempt goes on.
 pub fn sign_in_url(
@@ -233,10 +230,6 @@ pub fn sign_in_local(store: Store) -> Result(SignedIn, Refusal) {
   |> result.map_error(store_refused)
 }
 
-const wait_ms = 500
-
-const waits = 20
-
 /// Who sends a request with this cookie. `provider` is the one that people of
 /// this installation use now, `None` for the local user.
 pub fn resume_session(
@@ -247,16 +240,27 @@ pub fn resume_session(
   use secret <- result.try(
     secret.from_text(cookie) |> result.replace_error(NotSignedIn),
   )
-  let wait = fn() { process.sleep(wait_ms) }
-  resume_session.handle(store, provider, secret, wait, waits)
+  let wait = fn() { process.sleep(domain.wait_ms) }
+  resume_session.handle(store, provider, secret, wait, domain.waits)
   |> result.map(fn(person) {
     Visit(to_public(person), form_key: form_key(cookie))
   })
   |> result.map_error(fn(error) { refused(refusal.session(error)) })
 }
 
-/// The `form_key` of the session with this cookie. It says nothing about whether
-/// the session lives.
+/// Does the session hold: for an open answer. Asking keeps no session alive.
+pub fn session_holds(
+  store: Store,
+  provider: Option(Provider),
+  cookie cookie: String,
+) -> Result(Bool, Refusal) {
+  secret.from_text(cookie)
+  |> result.map(check_session.handle(store, provider, _))
+  |> result.unwrap(Ok(False))
+  |> result.map_error(store_refused)
+}
+
+/// The `form_key` for a cookie. It does not say whether the session lives.
 pub const form_key = secret.form_key
 
 /// Ends the session of this browser. The person stays signed in at the provider.
@@ -269,9 +273,8 @@ pub fn sign_out(store: Store, cookie cookie: String) -> Result(Nil, Refusal) {
 }
 
 /// Work for people whose browser is away. Its functions take the id of a person.
-/// `provider` is the one that people of this installation use now.
 pub fn background(store: Store, provider: Option(Provider)) -> Background {
-  use grant <- background.background(store, provider, refused)
+  use grant <- background.background(store, provider, refused, started)
   case grant {
     ports.Given -> Given
     ports.Withdrawn -> Withdrawn
@@ -281,7 +284,24 @@ pub fn background(store: Store, provider: Option(Provider)) -> Background {
 
 /// `background` tells what each function does.
 pub type Background =
-  background.Background(Grant, Refusal)
+  background.Background(Start, Grant, Refusal)
+
+/// Whether new work may start. Only `MayStart` is a yes.
+pub type Start {
+  MayStart
+  /// Somebody else asks the provider at this moment: ask again soon.
+  AskAgain
+  /// The provider is silent.
+  NoAnswer(detail: String)
+}
+
+fn started(start: ask_provider.Start) -> Start {
+  case start {
+    ask_provider.MayStart -> MayStart
+    ask_provider.AskAgain -> AskAgain
+    ask_provider.NoAnswer(detail:) -> NoAnswer(detail:)
+  }
+}
 
 /// Whether the hub may ask the provider about a person who is away.
 pub type Grant {
@@ -312,8 +332,7 @@ pub fn everybody(store: Store) -> Result(List(Listed), Refusal) {
   list_people.handle(store)
   |> result.map(
     list.map(_, fn(listed) {
-      let list_people.Listed(person:, disabled:, active:) = listed
-      Listed(person: to_public(person), disabled:, active:)
+      Listed(to_public(listed.person), listed.disabled, listed.active)
     }),
   )
   |> result.map_error(store_refused)
@@ -355,27 +374,7 @@ fn signed_in(person: domain.Person, secret: secret.Secret) -> SignedIn {
 }
 
 fn to_public(person: domain.Person) -> Person {
-  let domain.Person(id:, issuer:, subject:, name:) = person
-  Person(id:, issuer:, subject:, name:)
-}
-
-fn to_settings(settings: Settings) -> provider.Settings {
-  let Settings(
-    issuer:,
-    client_id:,
-    client_secret:,
-    redirect_uri:,
-    scopes:,
-    grant_secret:,
-  ) = settings
-  provider.Settings(
-    issuer:,
-    client_id:,
-    client_secret:,
-    redirect_uri:,
-    scopes:,
-    grant_secret:,
-  )
+  Person(person.id, person.issuer, person.subject, person.name)
 }
 
 fn provider_refused(error: ports.ProviderError) -> Refusal {

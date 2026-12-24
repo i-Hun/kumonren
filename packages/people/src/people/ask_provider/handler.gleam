@@ -15,9 +15,16 @@ pub type Refusal {
   /// Nothing says that the provider still knows this person, and only they can
   /// change that.
   NotSignedIn
-  /// The provider gave no answer.
-  NoAnswer(detail: String)
+  /// The database gave no answer. It says nothing about the provider.
   Store(ports.StoreError)
+}
+
+pub type Start {
+  MayStart
+  /// Somebody else asks the provider at this moment, so the answer comes soon.
+  AskAgain
+  /// The provider is silent.
+  NoAnswer(detail: String)
 }
 
 type Asked {
@@ -31,13 +38,12 @@ type Asked {
   Silent(detail: String)
 }
 
-/// May new work begin. `False`: somebody else asks the provider at this moment,
-/// so the answer comes soon. It is not a yes.
+/// May new work begin. Only `MayStart` is a yes.
 pub fn may_start(
   store: ports.Store,
   provider: Option(ports.Provider),
   person_id: String,
-) -> Result(Bool, Refusal) {
+) -> Result(Start, Refusal) {
   use #(known, asked) <- result.try(ask(store, provider, person_id))
   case known {
     None -> Error(NotSignedIn)
@@ -45,12 +51,12 @@ pub fn may_start(
     Some(ports.Known(person:, vouched:, ..)) -> {
       let fresh = is_fresh(vouched, provider)
       case vouched, asked {
-        _, _ if person.issuer == domain.local_issuer -> Ok(True)
-        _, _ if fresh -> Ok(True)
-        _, Busy -> Ok(False)
-        _, Silent(detail:) -> Error(NoAnswer(detail:))
+        _, _ if person.issuer == domain.local_issuer -> Ok(MayStart)
+        _, _ if fresh -> Ok(MayStart)
+        _, Busy -> Ok(AskAgain)
+        _, Silent(detail:) -> Ok(NoAnswer(detail:))
         // A browser is open, or was a moment ago: its session asks.
-        Some(age), WithoutGrant if age < domain.confirm_limit -> Ok(True)
+        Some(age), WithoutGrant if age < domain.confirm_limit -> Ok(MayStart)
         _, WithoutGrant | _, Answered | _, NothingToAsk -> Error(NotSignedIn)
       }
     }
@@ -143,10 +149,10 @@ fn open(
   sealed: BitArray,
 ) -> Result(Asked, Refusal) {
   case vault.open(provider.vault, person.id, sealed) {
-    Ok(token) -> refresh(grants, provider, person, token)
+    Ok(token) -> refresh(grants, provider, person, sealed, token)
     // The secret of the hub changed.
     Error(Nil) ->
-      grants.lose(person.id)
+      grants.lose(person.id, sealed)
       |> result.replace(WithoutGrant)
       |> result.map_error(Store)
   }
@@ -156,23 +162,24 @@ fn refresh(
   grants: ports.Grants,
   provider: ports.Provider,
   person: domain.Person,
+  sealed: BitArray,
   token: String,
 ) -> Result(Asked, Refusal) {
   case provider.refresh(token, person.subject) {
     Ok(ports.Confirmed(refresh_token:, ..)) -> {
       // A provider that sends no new token lets the old one be used again.
       let token = option.unwrap(refresh_token, token)
-      use sealed <- result.try(
+      use renewed <- result.try(
         vault.seal(provider.vault, person.id, token)
         |> result.replace_error(Store(ports.StoreDefect("not sealed"))),
       )
-      grants.renew(person.id, sealed)
+      grants.renew(person.id, renewed)
       |> result.replace(Answered)
       |> result.map_error(Store)
     }
     // After an answer that cannot be trusted the token may be spent.
     Error(ports.Denied(_)) | Error(ports.Untrusted(_)) ->
-      grants.refuse(person.id)
+      grants.refuse(person.id, sealed)
       |> result.replace(Answered)
       |> result.map_error(Store)
     Error(ports.Unanswered(detail:)) ->

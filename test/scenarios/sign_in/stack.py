@@ -256,7 +256,8 @@ class Browser:
             # For the grant the hub sends the browser there once more, and Keycloak
             # answers without a page.
             silent = self.follow(reply)
-            check((silent.location or "").startswith(f"{HUB}/auth/callback?"),
+            path = self.stack.settings.get("KUMOREN_OIDC_CALLBACK_PATH", "/auth/callback")
+            check((silent.location or "").startswith(f"{HUB}{path}?"),
                   f"the grant of {name} stopped at Keycloak: {silent.status}")
             reply = self.open(silent.location)
         same((reply.status, reply.location), (303, "/"), f"the return of {name}")
