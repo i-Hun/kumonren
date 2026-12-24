@@ -3,17 +3,30 @@
 
 import gleam/result
 import pog
-import sessions/domain
 import sessions/measure/sql
 import storage
 
-pub fn load(db: pog.Connection) -> Result(domain.Load, storage.Failure) {
+/// The turns of all sessions at one moment.
+pub type Load {
+  Load(
+    queued: Int,
+    claimed: Int,
+    waiting: Int,
+    done: Int,
+    failed: Int,
+    stopped: Int,
+    /// How long the oldest queued turn has been free for an engine.
+    queue_age_seconds: Int,
+  )
+}
+
+pub fn load(db: pog.Connection) -> Result(Load, storage.Failure) {
   use returned <- result.try(
     sql.turn_load(db) |> result.map_error(storage.failure),
   )
   case returned.rows {
     [row] ->
-      Ok(domain.Load(
+      Ok(Load(
         queued: row.queued,
         claimed: row.claimed,
         waiting: row.waiting,

@@ -325,7 +325,7 @@ pub fn save_summary(
 
 /// How the turns of all sessions do, for the operator.
 pub type Load =
-  domain.Load
+  measure_postgres.Load
 
 pub const load = measure_postgres.load
 
