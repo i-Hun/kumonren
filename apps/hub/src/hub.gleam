@@ -15,6 +15,7 @@ import gleam/result
 import gleam/string
 import hub/config.{type Config}
 import hub/context
+import hub/maintenance
 import hub/mattermost/poller
 import hub/mcp/gateway as mcp_gateway
 import hub/mcp/operator as mcp_operator
@@ -30,6 +31,7 @@ import hub/router
 import hub/sandbox_reaper
 import hub/stop_closer
 import hub/team_board/settle
+import jobs
 import mist
 import people
 import pog
@@ -78,7 +80,7 @@ pub fn main() -> Nil {
             <> " | limit person ID MICRO|none | limit team NAME MICRO|none"
             <> " | server ..."
             <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]"
-            <> " | sandboxes | rights-now | restored RIGHTS_FILE | restored --without-rights"
+            <> " | sandboxes | maintenance | rights-now | restored RIGHTS_FILE | restored --without-rights"
             <> " | rebuild-memory-index",
           )
       }
@@ -189,6 +191,7 @@ fn start(config: Config) -> Result(Nil, String) {
           None -> tree
         }
       }
+      let tasks = maintenance.tasks(db)
       let tree =
         supervisor.new(supervisor.RestForOne)
         |> supervisor.add(pog.supervised(pool))
@@ -200,8 +203,13 @@ fn start(config: Config) -> Result(Nil, String) {
         |> list.fold(gateway, _, supervisor.add)
         |> supervisor.add(mist.supervised(http))
         |> second_surface
-        // The last one: the pages of the hub do not restart with it.
+        // The pages of the hub do not restart with this one and the next.
         |> company
+        |> supervisor.add(jobs.supervised(
+          config.database_url,
+          list.map(tasks, maintenance.worker),
+        ))
+        |> supervisor.add(maintenance.supervised(db, tasks))
         |> supervisor.start
       case tree {
         Ok(_) ->
