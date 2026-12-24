@@ -42,8 +42,7 @@ pub fn a_first_sign_in_leaves_a_request_and_no_session_test() -> Nil {
   let sign_in = fn() { db.sign_in_at(store, provider(subject), approval) }
   assert sign_in() == Error(people.AwaitingApproval)
   let waiting = only(store, subject)
-  assert waiting.standing == people.Waiting
-  assert !waiting.active
+  assert waiting.status == people.Waiting
   let id = waiting.person.id
   // The provider has just vouched for them, and that is not enough.
   assert people.is_active(store, person_id: id) == Ok(False)
@@ -62,7 +61,7 @@ pub fn requests_at_the_same_time_make_one_row_test() -> Nil {
   let sign_in = fn() { db.sign_in_at(store, provider(subject), approval) }
   assert db.at_once(list.repeat(sign_in, 5))
     == list.repeat(Error(people.AwaitingApproval), 5)
-  assert only(store, subject).standing == people.Waiting
+  assert only(store, subject).status == people.Waiting
 }
 
 pub fn an_approved_person_enters_at_the_next_sign_in_test() -> Nil {
@@ -74,7 +73,7 @@ pub fn an_approved_person_enters_at_the_next_sign_in_test() -> Nil {
   let id = only(store, subject).person.id
   assert people.enable(store, person_id: id, by: audit.Installation) == Ok(Nil)
   // It is no sign-in: the provider has to vouch anew.
-  assert only(store, subject).standing == people.Admitted
+  assert only(store, subject).status == people.MustSignIn
   assert people.is_active(store, person_id: id) == Ok(False)
   let assert Ok(signed_in) = db.sign_in_at(store, provider, approval)
   assert signed_in.person.id == id
@@ -99,7 +98,7 @@ pub fn an_open_door_lets_in_who_waited_test() -> Nil {
   let assert Error(people.AwaitingApproval) =
     db.sign_in_at(store, provider, approval)
   let assert Ok(_) = db.sign_in_at(store, provider, open)
-  assert only(store, subject).standing == people.Admitted
+  assert only(store, subject).status == people.Active
 }
 
 pub fn the_first_administrator_needs_no_approval_test() -> Nil {
@@ -109,7 +108,7 @@ pub fn the_first_administrator_needs_no_approval_test() -> Nil {
   assert db.sign_in_at(store, provider(db.fresh()), door)
     == Error(people.AwaitingApproval)
   let assert Ok(_) = db.sign_in_at(store, provider(subject), door)
-  assert only(store, subject).standing == people.Admitted
+  assert only(store, subject).status == people.Active
 }
 
 /// Both run during an update, and the one before knows no approval.
@@ -120,7 +119,7 @@ pub fn whoever_the_hub_before_this_one_adds_is_let_in_test() -> Nil {
   let assert Ok(added) =
     sql.save_person_before_admission(db, id, db.issuer, subject, "Ada")
   assert added.count == 1
-  assert only(store, subject).standing == people.Admitted
+  assert only(store, subject).status == people.Active
   let assert Ok(signed_in) = db.sign_in_at(store, provider(subject), approval)
   assert signed_in.person.id == id
 }
@@ -142,11 +141,11 @@ pub fn no_door_opens_for_who_is_shut_out_test() -> Nil {
   let id = only(store, subject).person.id
   // Also a person who waits is shut out.
   assert people.disable(store, person_id: id, by: audit.Installation) == Ok(Nil)
-  assert only(store, subject).standing == people.ShutOut
+  assert only(store, subject).status == people.Disabled
   list.each([approval, people.ApprovedOnly(Some(subject)), open], fn(door) {
     assert db.sign_in_at(store, provider, door) == Error(people.PersonDisabled)
   })
-  assert only(store, subject).standing == people.ShutOut
+  assert only(store, subject).status == people.Disabled
   // One step lets them in again.
   assert people.enable(store, person_id: id, by: audit.Installation) == Ok(Nil)
   let assert Ok(_) = db.sign_in_at(store, provider, approval)

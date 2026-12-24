@@ -1181,6 +1181,8 @@ export interface paths {
                 header: {
                     /** @description A repeat with the same key and text is accepted once. */
                     "idempotency-key": components["parameters"]["IdempotencyKey"];
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
                 };
                 path?: never;
                 cookie?: never;
@@ -1209,6 +1211,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
                 /** @description idempotency_key_reused */
                 409: {
                     headers: {
@@ -1257,7 +1260,10 @@ export interface paths {
         put: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Id of a memory record. */
                     id: components["parameters"]["MemoryId"];
@@ -1286,6 +1292,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
                 /** @description unknown_memory */
                 404: {
                     headers: {
@@ -1321,7 +1328,10 @@ export interface paths {
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Id of a memory record. */
                     id: components["parameters"]["MemoryId"];
@@ -1342,6 +1352,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
                 /** @description unknown_memory */
                 404: {
                     headers: {
@@ -1376,7 +1387,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Id of a memory record. */
                     id: components["parameters"]["MemoryId"];
@@ -1407,6 +1421,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
                 /** @description unknown_memory */
                 404: {
                     headers: {
@@ -1511,7 +1526,10 @@ export interface paths {
         put: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
                     team: components["parameters"]["Team"];
@@ -1542,7 +1560,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden */
+                /** @description invalid_form_key, forbidden */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1550,7 +1568,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "forbidden";
+                            error: "invalid_form_key" | "forbidden";
                         };
                     };
                 };
@@ -1589,7 +1607,10 @@ export interface paths {
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
                     team: components["parameters"]["Team"];
@@ -1612,7 +1633,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden */
+                /** @description invalid_form_key, forbidden */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1620,7 +1641,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "forbidden";
+                            error: "invalid_form_key" | "forbidden";
                         };
                     };
                 };

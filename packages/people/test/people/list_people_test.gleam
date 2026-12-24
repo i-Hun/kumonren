@@ -30,14 +30,13 @@ pub fn a_disabled_person_stays_on_the_list_test() -> Nil {
     db.provider(process.new_subject(), subject, fn() { Ok(db.word(subject)) })
   let assert Ok(people.SignedIn(person:, ..)) = db.sign_in(store, provider)
   let assert Ok(first) = listed(store, person)
-  assert first.standing == people.Admitted
-  assert first.active
+  assert first.status == people.Active
   let age = timestamp.difference(first.created_at, timestamp.system_time())
   assert float.absolute_value(duration.to_seconds(age)) <. 60.0
   let assert Ok(Nil) =
     people.disable(store, person_id: person.id, by: audit.Installation)
   assert listed(store, person)
-    == Ok(people.Listed(..first, standing: people.ShutOut, active: False))
+    == Ok(people.Listed(..first, status: people.Disabled))
 }
 
 fn listed(
@@ -61,5 +60,5 @@ pub fn an_old_word_of_the_provider_is_not_active_test() -> Nil {
       ])
     })
   let assert Ok([listed]) = handler.handle(store)
-  assert listed.active == False
+  assert listed.status == handler.MustSignIn
 }

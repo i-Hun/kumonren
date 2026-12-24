@@ -24,6 +24,7 @@ import hub/task_answer.{
 }
 import hub/turn_access
 import identity
+import people.{type Person}
 import tasks
 import wisp.{type Request, type Response}
 
@@ -60,8 +61,13 @@ pub fn call(request: Request, context: Context, turn_id: String) -> Response {
 }
 
 /// The board of a signed-in person.
-pub fn board(context: Context, person_id: String) -> Response {
-  tasks.list(context.tasks, board_id: board_of(person_id))
+pub fn board(
+  _request: Request,
+  context: Context,
+  person: Person,
+  _values: List(String),
+) -> Response {
+  tasks.list(context.tasks, board_id: board_of(person.id))
   |> result.map(All)
   |> result.map_error(Refused)
   |> task_answer.respond

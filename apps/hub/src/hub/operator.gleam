@@ -262,12 +262,12 @@ fn join_team(
 /// People choose their names, so a name is quoted: it must not steer a terminal
 /// or look like another line.
 fn line(listed: people.Listed) -> String {
-  let people.Listed(person:, standing:, active:, ..) = listed
-  let state = case standing, active {
-    people.ShutOut, _ -> "disabled"
-    people.Waiting, _ -> "waiting"
-    people.Admitted, True -> "active"
-    people.Admitted, False -> "signed out"
+  let people.Listed(person:, status:, ..) = listed
+  let state = case status {
+    people.Disabled -> "disabled"
+    people.Waiting -> "waiting"
+    people.Active -> "active"
+    people.MustSignIn -> "signed out"
   }
   [
     person.id,

@@ -25,7 +25,7 @@ pub fn waiting(db: pog.Connection, name: String) -> Person {
   let assert Ok(everybody) = people.everybody(people.postgres(db))
   let assert Ok(listed) =
     list.find(everybody, fn(listed) { listed.person.subject == subject })
-  assert listed.standing == people.Waiting
+  assert listed.status == people.Waiting
   listed.person
 }
 

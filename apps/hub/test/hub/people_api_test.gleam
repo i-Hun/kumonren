@@ -266,7 +266,7 @@ pub fn who_is_no_administrator_any_more_lets_nobody_in_test() -> Nil {
   let assert Ok(everybody) = people.everybody(context.people)
   let assert Ok(zoe) =
     list.find(everybody, fn(listed) { listed.person.id == zoe_id })
-  assert zoe.standing == people.ShutOut
+  assert zoe.status == people.Disabled
 }
 
 pub fn a_read_is_recorded_or_not_answered_test() -> Nil {

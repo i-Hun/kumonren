@@ -49,7 +49,7 @@ pub fn index(
     )
     let #(waiting, others) =
       list.filter(everybody, enters_here(context, _))
-      |> list.partition(fn(listed) { listed.standing == people.Waiting })
+      |> list.partition(fn(listed) { listed.status == people.Waiting })
     use listed <- list.map(list.append(waiting, others))
     listed_fields(listed, list.contains(administrators, listed.person.id))
     |> json.object
@@ -165,11 +165,11 @@ fn listed_fields(
   listed: people.Listed,
   administrator: Bool,
 ) -> List(#(String, Json)) {
-  let people.Listed(person:, standing:, created_at:, ..) = listed
-  let access = case standing {
+  let people.Listed(person:, status:, created_at:) = listed
+  let access = case status {
     people.Waiting -> "waiting"
-    people.Admitted -> "admitted"
-    people.ShutOut -> "shut_out"
+    people.Active | people.MustSignIn -> "admitted"
+    people.Disabled -> "shut_out"
   }
   [
     #("id", json.string(person.id)),

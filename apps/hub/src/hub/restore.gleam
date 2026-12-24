@@ -50,9 +50,9 @@ pub fn rights_now(db: pog.Connection) -> Result(String, String) {
       list.map(roles, fn(held) { ["role", held.0, held.1, held.2] }),
       list.map(shares, fn(share) { ["share", share.0, share.1, share.2] }),
       list.filter_map(everybody, fn(listed) {
-        case listed.standing {
-          people.ShutOut -> Ok(["disabled", listed.person.id])
-          people.Waiting | people.Admitted -> Error(Nil)
+        case listed.status == people.Disabled {
+          True -> Ok(["disabled", listed.person.id])
+          False -> Error(Nil)
         }
       }),
     ])
@@ -143,9 +143,9 @@ fn disable(tx: pog.Connection, ids: List(String)) -> Result(Int, String) {
   use _ <- result.map(
     list.try_each(found, fn(one) {
       let person = one.person.id
-      use _ <- result.try(case one.standing {
-        people.ShutOut -> Ok(Nil)
-        people.Waiting | people.Admitted ->
+      use _ <- result.try(case one.status == people.Disabled {
+        True -> Ok(Nil)
+        False ->
           told(people.disable(store, person_id: person, by: audit.Installation))
       })
       rights.remove_person(
@@ -156,7 +156,7 @@ fn disable(tx: pog.Connection, ids: List(String)) -> Result(Int, String) {
       |> told
     }),
   )
-  list.count(found, fn(one) { one.standing != people.ShutOut })
+  list.count(found, fn(one) { one.status != people.Disabled })
 }
 
 fn read(path: String) -> Result(Newer, String) {

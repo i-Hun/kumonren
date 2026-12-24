@@ -1,14 +1,11 @@
 //// The adapter of a company provider: OpenID Connect through `oidcc`.
 
 import ffi
-import gleam/dict
-import gleam/dynamic.{type Dynamic}
-import gleam/dynamic/decode
+import gleam/dict.{type Dict}
+import gleam/erlang/process.{type Pid}
 import gleam/list
-import gleam/otp/actor
-import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
-import people/attempt.{type Attempt}
+import people/attempt
 import people/ports
 
 pub type Settings {
@@ -33,12 +30,8 @@ const clock_skew_seconds = 10
 /// atom, so the name is fixed: one provider for an installation.
 const worker = "kumoren_people_provider"
 
-pub fn supervised(settings: Settings) -> ChildSpecification(Nil) {
-  use <- supervision.worker
-  case ffi.oidc_start(worker, settings.issuer, request_ms, clock_skew_seconds) {
-    Ok(pid) -> Ok(actor.Started(pid:, data: Nil))
-    Error(reason) -> Error(actor.InitFailed(reason))
-  }
+pub fn start(settings: Settings) -> Result(Pid, String) {
+  ffi.oidc_start(worker, settings.issuer, request_ms, clock_skew_seconds)
 }
 
 pub fn provider(settings: Settings) -> ports.Provider {
@@ -128,34 +121,8 @@ fn refused(code: String) -> ports.ProviderError {
 }
 
 /// Empty when the provider tells none.
-fn name(claims: Dynamic) -> String {
-  let claims =
-    decode.run(claims, decode.dict(decode.string, decode.dynamic))
-    |> result.unwrap(dict.new())
+fn name(claims: Dict(String, String)) -> String {
   ["name", "preferred_username"]
-  |> list.find_map(fn(claim) {
-    use value <- result.try(dict.get(claims, claim))
-    decode.run(value, decode.string) |> result.replace_error(Nil)
-  })
+  |> list.find_map(dict.get(claims, _))
   |> result.unwrap("")
-}
-
-/// A provider of another kind. `word` and `said` turn its answers into ours.
-pub fn custom(
-  issuer: String,
-  sign_in_url: fn(Attempt) -> Result(String, refusal),
-  exchange: fn(String, Attempt) -> Result(confirmed, refusal),
-  refresh: fn(String, String) -> Result(confirmed, refusal),
-  word: fn(confirmed) -> ports.Confirmed,
-  said: fn(refusal) -> ports.ProviderError,
-) -> ports.Provider {
-  let answer = fn(answer) {
-    answer |> result.map(word) |> result.map_error(said)
-  }
-  ports.Provider(
-    issuer:,
-    sign_in_url: fn(attempt) { sign_in_url(attempt) |> result.map_error(said) },
-    exchange: fn(code, attempt) { exchange(code, attempt) |> answer },
-    refresh: fn(token, subject) { refresh(token, subject) |> answer },
-  )
 }

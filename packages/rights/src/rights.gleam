@@ -131,8 +131,14 @@ pub fn check(
   action action: Action,
   scope scope: String,
 ) -> Result(Nil, Refusal) {
-  check_right_handler.Command(person:, action: to_action(action), scope:)
-  |> check_right_handler.handle(store, _)
+  check_right_handler.handle(
+    store,
+    check_right_handler.Command(
+      person:,
+      action: action_to_domain(action),
+      scope:,
+    ),
+  )
   |> result.map_error(refusal)
 }
 
@@ -153,8 +159,10 @@ pub fn scopes(
   person person: String,
   action action: Action,
 ) -> Result(List(String), Refusal) {
-  list_scopes_handler.Command(person:, action: to_action(action))
-  |> list_scopes_handler.handle(store, _)
+  list_scopes_handler.handle(
+    store,
+    list_scopes_handler.Command(person:, action: action_to_domain(action)),
+  )
   |> result.map(list.map(_, domain.scope_to_text))
   |> result.map_error(refusal)
 }
@@ -176,7 +184,15 @@ pub fn management(
 ) -> Result(Management, Refusal) {
   list_managed_handler.handle(store, list_managed_handler.Command(person:))
   |> result.map(fn(managed) {
-    Management(creates_teams: managed.creates_teams, teams: managed.teams)
+    Management(
+      creates_teams: managed.creates_teams,
+      teams: list.filter_map(managed.teams, fn(scope) {
+        case scope {
+          domain.Team(name:) -> Ok(name)
+          domain.Personal(_) | domain.Company -> Error(Nil)
+        }
+      }),
+    )
   })
   |> result.map_error(refusal)
 }
@@ -211,7 +227,7 @@ pub fn change_role(
     change_role_handler.Command(
       scope:,
       member:,
-      role: option.map(role, to_role),
+      role: option.map(role, role_to_domain),
       seen:,
       person:,
     ),
@@ -261,8 +277,10 @@ pub fn open_session(
   name name: String,
   new_id new_id: String,
 ) -> Result(String, Refusal) {
-  open_session_handler.Command(person:, name:, new_id:, team: None)
-  |> open_session_handler.handle(store, _)
+  open_session_handler.handle(
+    store,
+    open_session_handler.Command(person:, name:, new_id:, team: None),
+  )
   |> result.map_error(refusal)
 }
 
@@ -272,8 +290,10 @@ pub fn find_session(
   person person: String,
   name name: String,
 ) -> Result(String, Refusal) {
-  find_session_handler.Command(person:, name:, team: None)
-  |> find_session_handler.handle(store, _)
+  find_session_handler.handle(
+    store,
+    find_session_handler.Command(person:, name:, team: None),
+  )
   |> result.map_error(refusal)
 }
 
@@ -286,8 +306,10 @@ pub fn open_team_session(
   name name: String,
   new_id new_id: String,
 ) -> Result(String, Refusal) {
-  open_session_handler.Command(person:, name:, new_id:, team: Some(team))
-  |> open_session_handler.handle(store, _)
+  open_session_handler.handle(
+    store,
+    open_session_handler.Command(person:, name:, new_id:, team: Some(team)),
+  )
   |> result.map_error(refusal)
 }
 
@@ -298,8 +320,10 @@ pub fn find_team_session(
   team team: String,
   name name: String,
 ) -> Result(String, Refusal) {
-  find_session_handler.Command(person:, name:, team: Some(team))
-  |> find_session_handler.handle(store, _)
+  find_session_handler.handle(
+    store,
+    find_session_handler.Command(person:, name:, team: Some(team)),
+  )
   |> result.map_error(refusal)
 }
 
@@ -327,8 +351,10 @@ pub fn remove_person(
   member member: String,
   by by: String,
 ) -> Result(Nil, Refusal) {
-  remove_person_handler.Command(member:, by:)
-  |> remove_person_handler.handle(store, _)
+  remove_person_handler.handle(
+    store,
+    remove_person_handler.Command(member:, by:),
+  )
   |> result.map_error(refusal)
 }
 
@@ -339,8 +365,7 @@ pub fn shut_out(
   member member: String,
   by by: String,
 ) -> Result(Nil, Refusal) {
-  shut_out_handler.Command(member:, by:)
-  |> shut_out_handler.handle(store, _)
+  shut_out_handler.handle(store, shut_out_handler.Command(member:, by:))
   |> result.map_error(refusal)
 }
 
@@ -350,7 +375,7 @@ pub const current_roles = restore_roles.current
 
 pub const limit_roles_in = restore_roles.limit
 
-fn to_action(action: Action) -> domain.Action {
+fn action_to_domain(action: Action) -> domain.Action {
   case action {
     Use -> domain.Use
     Write -> domain.Write
@@ -358,7 +383,7 @@ fn to_action(action: Action) -> domain.Action {
   }
 }
 
-fn to_role(role: Role) -> domain.Role {
+fn role_to_domain(role: Role) -> domain.Role {
   case role {
     Member -> domain.Member
     Lead -> domain.Lead

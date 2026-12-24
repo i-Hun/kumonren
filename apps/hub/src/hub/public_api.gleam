@@ -94,7 +94,7 @@ pub fn routes() -> List(Route) {
       ],
       of_team(answer_card),
     ),
-    Route(Get, ["board"], Answer(read_board)),
+    Route(Get, ["board"], Answer(tasks_api.board)),
     Route(Get, ["memories"], Answer(memory_api.index)),
     Route(Post, ["memories"], Answer(memory_api.add)),
     Route(Put, ["memories", "{id}"], Answer(memory_api.correct)),
@@ -358,15 +358,6 @@ fn stop_turn(
     }
     _ -> wisp.not_found()
   }
-}
-
-fn read_board(
-  _request: Request,
-  context: Context,
-  person: Person,
-  _values: List(String),
-) -> Response {
-  tasks_api.board(context, person.id)
 }
 
 fn answer_card(
