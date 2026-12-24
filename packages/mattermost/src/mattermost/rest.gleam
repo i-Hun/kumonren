@@ -3,7 +3,6 @@
 
 import ffi
 import gleam/bit_array
-import gleam/int
 import gleam/result
 
 const timeout_ms = 15_000
@@ -11,7 +10,14 @@ const timeout_ms = 15_000
 /// Bytes of a reply. A thousand posts of the longest text are less.
 const reply_limit = 20_000_000
 
-pub fn get(url: String, token: String) -> Result(String, String) {
+pub type Failure {
+  Refused(status: Int)
+  NoReply(ffi.HttpFailure)
+  TooLong(bytes: Int)
+  NotText
+}
+
+pub fn get(url: String, token: String) -> Result(String, Failure) {
   ffi.http_request(
     method: ffi.HttpGet,
     url:,
@@ -25,7 +31,7 @@ pub fn post(
   url: String,
   token: String,
   body: String,
-) -> Result(String, String) {
+) -> Result(String, Failure) {
   ffi.http_post(
     url:,
     headers: headers(token),
@@ -40,22 +46,17 @@ fn headers(token: String) -> List(#(String, String)) {
   [#("authorization", "Bearer " <> token), #("connection", "close")]
 }
 
-/// The words of a failure never hold the token or a body.
+/// A failure never holds the token or a body.
 fn answer(
   reply: Result(ffi.HttpReply, ffi.HttpFailure),
-) -> Result(String, String) {
+) -> Result(String, Failure) {
   case reply {
     Ok(#(status, _, body)) if status >= 200 && status < 300 ->
-      case bit_array.byte_size(body) <= reply_limit {
-        True ->
-          bit_array.to_string(body)
-          |> result.replace_error("the reply is not text")
-        False -> Error("the reply is too long")
+      case bit_array.byte_size(body) {
+        bytes if bytes > reply_limit -> Error(TooLong(bytes:))
+        _ -> bit_array.to_string(body) |> result.replace_error(NotText)
       }
-    Ok(#(status, _, _)) -> Error("status " <> int.to_string(status))
-    Error(ffi.HttpTimeout) -> Error("timeout")
-    Error(ffi.HttpTls) -> Error("TLS was refused")
-    Error(ffi.HttpUnreachable) -> Error("unreachable")
-    Error(ffi.HttpBroken) -> Error("broken connection")
+    Ok(#(status, _, _)) -> Error(Refused(status:))
+    Error(failure) -> Error(NoReply(failure))
   }
 }

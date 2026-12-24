@@ -14,14 +14,24 @@ const nonce_bytes = 12
 
 const tag_bytes = 16
 
+pub type Failure {
+  /// A key is 32 bytes.
+  WrongKeySize(bytes: Int)
+  /// Too few bytes to hold the nonce and the tag.
+  TooShort(bytes: Int)
+  /// Another key or another `about`, or somebody changed the bytes.
+  NotAuthentic
+}
+
 /// The random nonce, the tag and the encrypted bytes in one piece. `about` is
 /// bound to them but not kept: `open` must get the same.
 pub fn seal(
   bytes: BitArray,
   key: BitArray,
   about: BitArray,
-) -> Result(BitArray, Nil) {
-  use <- bool.guard(size(key) != key_bytes, Error(Nil))
+) -> Result(BitArray, Failure) {
+  let key_size = size(key)
+  use <- bool.guard(key_size != key_bytes, Error(WrongKeySize(key_size)))
   let nonce = crypto.strong_random_bytes(nonce_bytes)
   let #(encrypted, tag) =
     encrypt(cipher(), key, nonce, bytes, about, tag_bytes, True)
@@ -32,15 +42,16 @@ pub fn open(
   sealed: BitArray,
   key: BitArray,
   about: BitArray,
-) -> Result(BitArray, Nil) {
-  use <- bool.guard(size(key) != key_bytes, Error(Nil))
+) -> Result(BitArray, Failure) {
+  let key_size = size(key)
+  use <- bool.guard(key_size != key_bytes, Error(WrongKeySize(key_size)))
   case sealed {
     <<nonce:bytes-size(nonce_bytes), tag:bytes-size(tag_bytes), encrypted:bits>> ->
       // The atom `error` when the tag does not fit.
       decrypt(cipher(), key, nonce, encrypted, about, tag, False)
       |> decode.run(decode.bit_array)
-      |> result.replace_error(Nil)
-    _ -> Error(Nil)
+      |> result.replace_error(NotAuthentic)
+    _ -> Error(TooShort(bytes: size(sealed)))
   }
 }
 

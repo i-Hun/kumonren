@@ -14,6 +14,16 @@ pub type Value {
 pub type Fields =
   List(#(Int, Value))
 
+/// Why bytes are not a message.
+pub type Malformed {
+  /// A number has no last byte, or more bytes than 64 bits need.
+  NumberNotEnded
+  /// The message ends before the value of the field does.
+  FieldCut(field: Int, bytes: Int)
+  /// A wire type that we do not read.
+  UnknownKind(field: Int, kind: Int)
+}
+
 /// Joins fields into a message.
 pub fn message(fields: List(BitArray)) -> BitArray {
   bit_array.concat(fields)
@@ -62,11 +72,11 @@ fn varint(value: Int) -> BitArray {
 }
 
 /// All fields in the order of the message; the reader skips unknown ones.
-pub fn read(message: BitArray) -> Result(Fields, Nil) {
+pub fn read(message: BitArray) -> Result(Fields, Malformed) {
   read_fields(message, [])
 }
 
-fn read_fields(rest: BitArray, seen: Fields) -> Result(Fields, Nil) {
+fn read_fields(rest: BitArray, seen: Fields) -> Result(Fields, Malformed) {
   case rest {
     <<>> -> Ok(list.reverse(seen))
     _ -> {
@@ -83,7 +93,7 @@ fn read_fields(rest: BitArray, seen: Fields) -> Result(Fields, Nil) {
           take(rest, size, field, seen)
         }
         5 -> take(rest, 4, field, seen)
-        _ -> Error(Nil)
+        kind -> Error(UnknownKind(field:, kind:))
       }
     }
   }
@@ -94,11 +104,11 @@ fn take(
   size: Int,
   field: Int,
   seen: Fields,
-) -> Result(Fields, Nil) {
+) -> Result(Fields, Malformed) {
   case rest {
     <<value:bytes-size(size), rest:bits>> ->
       read_fields(rest, [#(field, Bytes(value)), ..seen])
-    _ -> Error(Nil)
+    _ -> Error(FieldCut(field:, bytes: size))
   }
 }
 
@@ -106,7 +116,7 @@ fn read_varint(
   rest: BitArray,
   shift: Int,
   sum: Int,
-) -> Result(#(Int, BitArray), Nil) {
+) -> Result(#(Int, BitArray), Malformed) {
   case rest {
     <<more:1, part:7, rest:bits>> if shift < 70 -> {
       let sum = sum + int.bitwise_shift_left(part, shift)
@@ -115,7 +125,7 @@ fn read_varint(
         _ -> read_varint(rest, shift + 7, sum)
       }
     }
-    _ -> Error(Nil)
+    _ -> Error(NumberNotEnded)
   }
 }
 

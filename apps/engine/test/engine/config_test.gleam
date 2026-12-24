@@ -1,11 +1,13 @@
 import engine/config
 import gleam/dict
 import gleam/list
+import gleam/option
 
 fn read(
   values: List(#(String, String)),
 ) -> Result(config.Config, config.ConfigError) {
-  config.read(dict.get(dict.from_list(values), _))
+  let values = dict.from_list(values)
+  config.read(fn(name) { dict.get(values, name) |> option.from_result })
 }
 
 const url = #("KUMOREN_HUB_URL", "http://hub:4000")

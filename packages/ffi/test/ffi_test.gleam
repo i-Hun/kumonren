@@ -1,4 +1,6 @@
 import ffi
+import ffi/aes
+import ffi/ed25519
 import gleam/bit_array
 import gleam/erlang/process
 import gleeunit
@@ -64,19 +66,24 @@ pub fn ed25519_signs_as_the_standard_says_test() -> Nil {
   assert !ffi.ed25519_verify(<<0x73>>, signature, public)
   assert !ffi.ed25519_verify(<<0x72>>, <<>>, public)
   assert !ffi.ed25519_verify(<<0x72>>, signature, <<>>)
-  assert ffi.ed25519_public_key(<<1>>) == Error(Nil)
-  assert ffi.ed25519_sign(<<>>, <<1>>) == Error(Nil)
+  assert ffi.ed25519_public_key(<<1>>) == Error(ed25519.WrongKeySize(1))
+  assert ffi.ed25519_sign(<<>>, <<1>>) == Error(ed25519.WrongKeySize(1))
 }
 
 pub fn a_sealed_text_opens_with_its_own_key_only_test() -> Nil {
   let key = <<1:256>>
   let assert Ok(sealed) = ffi.aes_seal(<<"text":utf8>>, key, <<"row":utf8>>)
   assert ffi.aes_open(sealed, key, <<"row":utf8>>) == Ok(<<"text":utf8>>)
-  assert ffi.aes_open(sealed, <<2:256>>, <<"row":utf8>>) == Error(Nil)
-  assert ffi.aes_open(sealed, key, <<"other row":utf8>>) == Error(Nil)
-  assert ffi.aes_open(<<sealed:bits, 0>>, key, <<"row":utf8>>) == Error(Nil)
-  assert ffi.aes_open(<<1, 2, 3>>, key, <<"row":utf8>>) == Error(Nil)
-  assert ffi.aes_seal(<<"text":utf8>>, <<1:128>>, <<>>) == Error(Nil)
+  assert ffi.aes_open(sealed, <<2:256>>, <<"row":utf8>>)
+    == Error(aes.NotAuthentic)
+  assert ffi.aes_open(sealed, key, <<"other row":utf8>>)
+    == Error(aes.NotAuthentic)
+  assert ffi.aes_open(<<sealed:bits, 0>>, key, <<"row":utf8>>)
+    == Error(aes.NotAuthentic)
+  assert ffi.aes_open(<<1, 2, 3>>, key, <<"row":utf8>>)
+    == Error(aes.TooShort(3))
+  assert ffi.aes_seal(<<"text":utf8>>, <<1:128>>, <<>>)
+    == Error(aes.WrongKeySize(16))
   // The same text never looks the same.
   assert ffi.aes_seal(<<"text":utf8>>, key, <<"row":utf8>>) != Ok(sealed)
 }

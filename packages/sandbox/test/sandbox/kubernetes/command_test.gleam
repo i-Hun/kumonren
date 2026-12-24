@@ -31,8 +31,14 @@ fn run(text: String, sent: String) -> Result(String, #(Int, String)) {
   )
 }
 
-fn output(text: String) -> Result(domain.Output, Nil) {
-  run(text, text) |> result.replace_error(Nil) |> result.try(domain.read_output)
+type NoOutput {
+  NotRun(#(Int, String))
+  Unreadable(domain.UnreadableOutput)
+}
+
+fn output(text: String) -> Result(domain.Output, NoOutput) {
+  use printed <- result.try(run(text, text) |> result.map_error(NotRun))
+  domain.read_output(printed) |> result.map_error(Unreadable)
 }
 
 pub fn command_arrives_as_it_is_test() -> Nil {

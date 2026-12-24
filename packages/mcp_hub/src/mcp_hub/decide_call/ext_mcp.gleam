@@ -43,15 +43,16 @@ pub fn start(
   report: fn(String) -> Nil,
 ) -> Result(Pid, String) {
   let Channel(bind:, port:, authority:, certificate:, key:) = channel
-  use path, message <- ffi.serve_grpc(
+  ffi.serve_grpc(
     "mcp_decisions",
     bind,
     port,
     authority,
     certificate,
     key,
+    fn(path, message) { answer(calls, report, path, message) },
   )
-  answer(calls, report, path, message)
+  |> result.map_error(ffi.grpc_serve_failure_to_string)
 }
 
 /// The answer to one question, or a status that is not OK.
@@ -79,7 +80,7 @@ pub fn answer(
 }
 
 fn question(message: BitArray) -> Result(handler.Command, Nil) {
-  use fields <- result.try(protobuf.read(message))
+  use fields <- result.try(protobuf.read(message) |> result.replace_error(Nil))
   let text = fn(bytes) { bit_array.to_string(bytes) }
   use servers <- result.try(list.try_map(protobuf.get_all(fields, 1), text))
   use method <- result.try(text(protobuf.get_bytes(fields, 2)))
@@ -94,13 +95,16 @@ fn question(message: BitArray) -> Result(handler.Command, Nil) {
 
 /// A text in a `google.protobuf.Struct`.
 fn metadata(message: BitArray, key: String) -> Result(String, Nil) {
-  use fields <- result.try(protobuf.read(message))
+  use fields <- result.try(protobuf.read(message) |> result.replace_error(Nil))
   list.find_map(protobuf.get_all(fields, 1), fn(entry) {
-    use entry <- result.try(protobuf.read(entry))
+    use entry <- result.try(protobuf.read(entry) |> result.replace_error(Nil))
     case protobuf.get_bytes(entry, 1) == bit_array.from_string(key) {
       False -> Error(Nil)
       True -> {
-        use value <- result.try(protobuf.read(protobuf.get_bytes(entry, 2)))
+        use value <- result.try(
+          protobuf.read(protobuf.get_bytes(entry, 2))
+          |> result.replace_error(Nil),
+        )
         bit_array.to_string(protobuf.get_bytes(value, 3))
       }
     }

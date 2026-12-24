@@ -1,6 +1,7 @@
 //// Mattermost as a surface of the personal agent: its API, the links of
 //// accounts to people and the posts that were handled.
 
+import ffi
 import gleam/dict
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
@@ -11,6 +12,7 @@ import gleam/result
 import gleam/string
 import mattermost/accounts/handler as accounts
 import mattermost/accounts/postgres as account_postgres
+import mattermost/markdown
 import mattermost/ports
 import mattermost/posts/postgres as post_postgres
 import mattermost/rest
@@ -33,7 +35,7 @@ pub type Card =
 pub const code_seconds = 600
 
 /// The longest message that Mattermost takes, in characters.
-pub const message_limit = 16_000
+pub const message_limit = markdown.message_limit
 
 pub fn postgres(db: pog.Connection) -> Store {
   ports.Store(
@@ -220,41 +222,26 @@ pub fn command(text: String) -> Command {
   }
 }
 
+/// The channel is not a direct one of the bot with another account.
+pub type NoPartner {
+  NoPartner(channel: String)
+}
+
 /// The other account of a direct channel of the bot, `<id1>__<id2>`.
-pub fn partner(name: String, bot bot: String) -> Result(String, Nil) {
+pub fn partner(name: String, bot bot: String) -> Result(String, NoPartner) {
   case string.split(name, "__") {
     [first, second] if first == bot && second != bot -> Ok(second)
     [first, second] if second == bot && first != bot -> Ok(first)
-    _ -> Error(Nil)
+    _ -> Error(NoPartner(channel: name))
   }
 }
 
 /// The text as Mattermost takes it.
-pub fn limit(text: String) -> String {
-  let points = string.to_utf_codepoints(text)
-  case list.drop(points, message_limit) {
-    [] -> text
-    _ -> {
-      let note = "\n… (truncated)"
-      let kept = message_limit - string.length(note)
-      string.from_utf_codepoints(list.take(points, kept)) <> note
-    }
-  }
-}
+pub const limit = markdown.limit
 
 /// A block that shows the text as it is: no links, images or mentions of it
-/// work. Its fence is longer than any run of backticks inside.
-pub fn code_block(text: String) -> String {
-  let fence = string.repeat("`", longer_than(text, "```"))
-  fence <> "\n" <> text <> "\n" <> fence
-}
-
-fn longer_than(text: String, run: String) -> Int {
-  case string.contains(text, run) {
-    True -> longer_than(text, run <> "`")
-    False -> string.length(run)
-  }
-}
+/// work.
+pub const code_block = markdown.code_block
 
 pub type Channel {
   /// `kind` "D" is a direct channel of two accounts.
@@ -273,15 +260,49 @@ pub type Post {
   )
 }
 
-/// The calls of the bot. An error says why in words for the log.
+/// It never holds the token or a body.
+pub type ApiFailure {
+  Refused(status: Int)
+  NoReply(ffi.HttpFailure)
+  ReplyTooLong(bytes: Int)
+  ReplyNotText
+  UnexpectedReply(json.DecodeError)
+  UnexpectedId(id: String)
+}
+
+/// Why, in words for the log.
+pub fn api_failure_to_string(failure: ApiFailure) -> String {
+  case failure {
+    Refused(status:) -> "status " <> int.to_string(status)
+    NoReply(ffi.HttpTimeout) -> "timeout"
+    NoReply(ffi.HttpTls) -> "TLS was refused"
+    NoReply(ffi.HttpUnreachable) -> "unreachable"
+    NoReply(ffi.HttpBroken) -> "broken connection"
+    ReplyTooLong(bytes: _) -> "the reply is too long"
+    ReplyNotText -> "the reply is not text"
+    UnexpectedReply(_) -> "an unexpected reply"
+    UnexpectedId(id: _) -> "an id with unexpected characters"
+  }
+}
+
+fn api_failure(failure: rest.Failure) -> ApiFailure {
+  case failure {
+    rest.Refused(status:) -> Refused(status:)
+    rest.NoReply(failure) -> NoReply(failure)
+    rest.TooLong(bytes:) -> ReplyTooLong(bytes:)
+    rest.NotText -> ReplyNotText
+  }
+}
+
+/// The calls of the bot.
 pub type Api {
   Api(
-    me: fn() -> Result(String, String),
-    channels: fn() -> Result(List(Channel), String),
+    me: fn() -> Result(String, ApiFailure),
+    channels: fn() -> Result(List(Channel), ApiFailure),
     /// Posts of a channel changed since this time in milliseconds.
-    posts: fn(String, Int) -> Result(List(Post), String),
+    posts: fn(String, Int) -> Result(List(Post), ApiFailure),
     /// Channel and message.
-    send: fn(String, String) -> Result(Nil, String),
+    send: fn(String, String) -> Result(Nil, ApiFailure),
   )
 }
 
@@ -309,16 +330,21 @@ pub fn http(url: String, token: String) -> Api {
       |> json.to_string
       |> rest.post(base <> "/posts", token, _)
       |> result.replace(Nil)
+      |> result.map_error(api_failure)
     },
   )
 }
 
-fn read(url: String, token: String, decoder: Decoder(a)) -> Result(a, String) {
-  use body <- result.try(rest.get(url, token))
+fn read(
+  url: String,
+  token: String,
+  decoder: Decoder(a),
+) -> Result(a, ApiFailure) {
+  use body <- result.try(rest.get(url, token) |> result.map_error(api_failure))
   decoded(body, decoder)
 }
 
-fn identifier(id: String) -> Result(String, String) {
+fn identifier(id: String) -> Result(String, ApiFailure) {
   let safe =
     string.to_graphemes(id)
     |> list.all(fn(letter) {
@@ -326,12 +352,12 @@ fn identifier(id: String) -> Result(String, String) {
     })
   case safe && id != "" {
     True -> Ok(id)
-    False -> Error("an id with unexpected characters")
+    False -> Error(UnexpectedId(id:))
   }
 }
 
-fn decoded(body: String, decoder: Decoder(a)) -> Result(a, String) {
-  json.parse(body, decoder) |> result.replace_error("an unexpected reply")
+fn decoded(body: String, decoder: Decoder(a)) -> Result(a, ApiFailure) {
+  json.parse(body, decoder) |> result.map_error(UnexpectedReply)
 }
 
 fn channel_decoder() -> Decoder(Channel) {

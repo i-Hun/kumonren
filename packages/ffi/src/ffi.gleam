@@ -4,16 +4,17 @@
 
 import ffi/address
 import ffi/aes
-import ffi/application
 import ffi/clock
+import ffi/database
 import ffi/ed25519
 import ffi/grpc
 import ffi/grpc_server
 import ffi/http_messages
 import ffi/oidc
+import ffi/queue
 import ffi/signal
-import gleam/dynamic.{type Dynamic}
-import gleam/erlang/atom.{type Atom}
+import gleam/dynamic
+import gleam/erlang/atom
 import gleam/erlang/charlist
 import gleam/erlang/process
 import gleam/int
@@ -22,7 +23,15 @@ import gleam/string
 
 pub const on_sigterm = signal.on_sigterm
 
+pub type SignalFailure =
+  signal.Failure
+
+pub const signal_failure_to_string = signal.failure_to_string
+
 pub const halt = signal.halt
+
+pub type SigningFailure =
+  ed25519.Failure
 
 pub const ed25519_public_key = ed25519.public_key
 
@@ -33,6 +42,11 @@ pub const ed25519_verify = ed25519.verify
 /// Sign-in at an OpenID Connect provider through `oidcc`.
 pub const oidc_start = oidc.start
 
+pub type OidcStartFailure =
+  oidc.StartFailure
+
+pub const oidc_start_failure_to_string = oidc.start_failure_to_string
+
 pub const oidc_client = oidc.client
 
 pub const oidc_sign_in_url = oidc.sign_in_url
@@ -41,17 +55,23 @@ pub const oidc_exchange = oidc.exchange
 
 pub const oidc_refresh = oidc.refresh
 
+pub type SealFailure =
+  aes.Failure
+
 pub const aes_seal = aes.seal
 
 pub const aes_open = aes.open
 
 /// Convert only lost sockets that pog 4.1 cannot represent as a QueryError.
-@external(erlang, "Elixir.Ffi.Pog", "connected")
-pub fn connected(work: fn(c) -> r, run: fn(fn(c) -> r) -> a) -> Result(a, Nil)
+pub const connected = database.connected
 
-pub opaque type Channel {
-  Channel(name: String)
-}
+pub type Channel =
+  grpc.Channel
+
+pub type GrpcOpenFailure =
+  grpc.OpenFailure
+
+pub const grpc_open_failure_to_string = grpc.open_failure_to_string
 
 /// PEM files. Both sides prove who they are.
 pub type Certificates {
@@ -71,8 +91,7 @@ pub fn open_grpc(
   host host: String,
   port port: Int,
   certificates certificates: Certificates,
-) -> Result(Channel, String) {
-  use _ <- result.try(application.start(["grpcbox"]))
+) -> Result(Channel, GrpcOpenFailure) {
   grpc.open(
     name,
     host,
@@ -81,9 +100,12 @@ pub fn open_grpc(
     certificates.certificate,
     certificates.key,
   )
-  |> result.replace(Channel(name:))
-  |> result.map_error(string.inspect)
 }
+
+pub type GrpcServeFailure =
+  grpc_server.StartFailure
+
+pub const grpc_serve_failure_to_string = grpc_server.start_failure_to_string
 
 /// Answers unary gRPC calls over mutual TLS.
 pub const serve_grpc = grpc_server.start
@@ -104,7 +126,7 @@ pub fn call_grpc(
   let caller =
     process.spawn_unlinked(fn() {
       let selector = process.new_selector() |> process.select_other(grpc.event)
-      let answer = case grpc.start(channel.name, path, message, timeout_ms) {
+      let answer = case grpc.start(channel, path, message, timeout_ms) {
         Ok(_) -> collect(selector, monotonic_ms() + timeout_ms, state, fold)
         Error(reason) -> Error(Unreachable(string.inspect(reason)))
       }
@@ -249,7 +271,8 @@ pub fn http_post_stream(
       let selector =
         process.new_selector() |> process.select_other(http_messages.event)
       let deadline = monotonic_ms() + timeout_ms
-      process.send(answers, read_stream(selector, deadline, [], state, fold))
+      http_messages.read_stream(selector, deadline, [], state, fold)
+      |> process.send(answers, _)
     })
   let monitor = process.monitor(reader)
   let sent =
@@ -269,15 +292,16 @@ pub fn http_post_stream(
       ]),
     )
     |> http_messages.request_id
-    |> result.map_error(http_failure)
   let answer = {
     use request_id <- result.try(sent)
     let answer =
       process.new_selector()
       |> process.select(answers)
-      |> process.select_specific_monitor(monitor, fn(_) { Error(HttpBroken) })
+      |> process.select_specific_monitor(monitor, fn(_) {
+        Error(http_messages.Broken)
+      })
       |> process.selector_receive(timeout_ms + http_messages.fold_grace_ms)
-      |> result.unwrap(Error(HttpTimeout))
+      |> result.unwrap(Error(http_messages.TimedOut))
     case answer {
       Ok(_) -> Nil
       Error(_) -> http_messages.cancel(request_id)
@@ -286,29 +310,10 @@ pub fn http_post_stream(
   }
   process.demonitor_process(monitor)
   process.kill(reader)
-  answer
-}
-
-fn read_stream(
-  selector: process.Selector(http_messages.Event),
-  deadline: Int,
-  headers: List(#(String, String)),
-  state: state,
-  fold: fn(state, List(#(String, String)), BitArray) -> state,
-) -> Result(HttpAnswer(state), HttpFailure) {
-  let left = int.max(0, deadline - monotonic_ms())
-  case process.selector_receive(selector, left) {
-    Error(Nil) -> Error(HttpTimeout)
-    Ok(http_messages.Whole(reply)) -> Ok(HttpWhole(reply))
-    Ok(http_messages.Started(headers)) ->
-      read_stream(selector, deadline, headers, state, fold)
-    Ok(http_messages.Part(bytes)) ->
-      fold(state, headers, bytes)
-      |> read_stream(selector, deadline, headers, _, fold)
-    Ok(http_messages.Finished) -> Ok(HttpStreamed(state))
-    Ok(http_messages.Failed(failure)) -> Error(http_failure(failure))
-    Ok(http_messages.Unknown) ->
-      read_stream(selector, deadline, headers, state, fold)
+  case answer {
+    Ok(http_messages.Unfolded(reply)) -> Ok(HttpWhole(reply))
+    Ok(http_messages.Folded(state)) -> Ok(HttpStreamed(state))
+    Error(failure) -> Error(http_failure(failure))
   }
 }
 
@@ -370,6 +375,11 @@ pub type QueueAnswer {
   Stop(reason: String)
 }
 
+pub type QueueStartFailure =
+  queue.StartFailure
+
+pub const queue_start_failure_to_string = queue.start_failure_to_string
+
 /// Starts one instance of Oban on the schema `jobs`, linked to the caller. All
 /// nodes give it the same name, and one VM gives each instance its own. Every
 /// name becomes an atom, so names never come from users.
@@ -378,20 +388,10 @@ pub fn start_queues(
   database: QueueDatabase,
   plan: QueuePlan,
   queues: List(Queue),
-) -> Result(process.Pid, String) {
-  start_oban(atom.create(instance), database, plan, queues)
-  |> result.map_error(string.inspect)
+) -> Result(process.Pid, QueueStartFailure) {
+  queue.start(instance, database, plan, queues)
 }
 
-@external(erlang, "Elixir.Ffi.Queue", "start")
-fn start_oban(
-  instance: Atom,
-  database: QueueDatabase,
-  plan: QueuePlan,
-  queues: List(Queue),
-) -> Result(process.Pid, Dynamic)
-
-@external(erlang, "Elixir.Oban.Migrations.Postgres", "current_version")
-pub fn queue_schema_version() -> Int
+pub const queue_schema_version = queue.schema_version
 
 pub const ipv4 = address.ipv4

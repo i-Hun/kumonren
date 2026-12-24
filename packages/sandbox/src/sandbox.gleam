@@ -49,6 +49,15 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+pub type OpenShellFailure {
+  ChannelNotOpened(ffi.GrpcOpenFailure)
+}
+
+pub fn openshell_failure_to_string(failure: OpenShellFailure) -> String {
+  let ChannelNotOpened(reason) = failure
+  ffi.grpc_open_failure_to_string(reason)
+}
+
 /// How often `start` looks at the state: about a minute, a quarter of a second
 /// apart.
 const looks = 240
@@ -64,19 +73,17 @@ pub fn openshell(
   memory_mb memory_mb: Int,
   cpus cpus: Int,
   hosts hosts: List(Host),
-) -> Result(Driver, String) {
+) -> Result(Driver, OpenShellFailure) {
   let certificates =
     ffi.Certificates(
       authority: directory <> "/ca.crt",
       certificate: directory <> "/tls.crt",
       key: directory <> "/tls.key",
     )
-  use channel <- result.map(ffi.open_grpc(
-    name: "openshell",
-    host:,
-    port:,
-    certificates:,
-  ))
+  use channel <- result.map(
+    ffi.open_grpc(name: "openshell", host:, port:, certificates:)
+    |> result.map_error(ChannelNotOpened),
+  )
   openshell_driver.driver(
     channel,
     openshell_driver.Settings(image:, memory_mb:, cpus:, hosts:),
@@ -257,8 +264,11 @@ fn driver_refusal(error: ports.DriverError) -> Refusal {
 pub type Host =
   domain.Host
 
+pub type InvalidHost =
+  domain.InvalidHost
+
 /// Reads names of hosts with commas between them.
-pub fn hosts(text: String) -> Result(List(Host), Nil) {
+pub fn hosts(text: String) -> Result(List(Host), InvalidHost) {
   domain.hosts(text)
 }
 
@@ -269,6 +279,9 @@ pub fn default_placement() -> Placement {
   manifest.defaults()
 }
 
-pub fn placement(text: String) -> Result(Placement, Nil) {
+pub type InvalidPlacement =
+  manifest.InvalidPlacement
+
+pub fn placement(text: String) -> Result(Placement, InvalidPlacement) {
   manifest.placement(text)
 }

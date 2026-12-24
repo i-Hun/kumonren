@@ -69,7 +69,9 @@ pub fn the_client_speaks_the_api_of_mattermost_test() -> Nil {
     == Ok([mattermost.Post("new", "ann", "hi", "", 2, 0)])
   assert api.send("c1", "answer") == Ok(Nil)
   assert api.posts("../users", 0) |> result.is_error
-  assert api.posts("c2", 0) == Error("status 403")
+  assert api.posts("c2", 0) == Error(mattermost.Refused(403))
+  assert mattermost.api_failure_to_string(mattermost.Refused(403))
+    == "status 403"
   let auth = " Bearer bot-token "
   assert process.receive(seen, 0) == Ok("/chat/api/v4/users/me " <> auth)
   assert process.receive(seen, 0)

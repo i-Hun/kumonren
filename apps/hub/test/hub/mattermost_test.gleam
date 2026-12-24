@@ -241,7 +241,7 @@ pub fn a_result_that_was_not_posted_is_posted_later_test() -> Nil {
   finish(hub, claim(hub, text))
   poller.pass(
     mattermost_support.with_mattermost(hub, [person.channel], [], fn(_, _) {
-      Error("status 500")
+      Error(mattermost.Refused(500))
     }),
   )
   mattermost_support.pass(hub, person, [])

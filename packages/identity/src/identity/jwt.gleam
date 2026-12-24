@@ -24,7 +24,9 @@ const context = "kumoren.turn.v2"
 /// so an installation keeps one secret and no key file.
 pub fn key(secret: String) -> Result(Key, Nil) {
   let private = crypto.hmac(<<context:utf8>>, crypto.Sha256, <<secret:utf8>>)
-  use public <- result.map(ffi.ed25519_public_key(private))
+  use public <- result.map(
+    ffi.ed25519_public_key(private) |> result.replace_error(Nil),
+  )
   let id = thumbprint(public)
   let header =
     json.object([
@@ -39,7 +41,9 @@ pub fn key(secret: String) -> Result(Key, Nil) {
 
 pub fn sign(key: Key, claims: String) -> Result(String, Nil) {
   let signed = key.header <> "." <> encode_text(claims)
-  use signature <- result.map(ffi.ed25519_sign(<<signed:utf8>>, key.private))
+  use signature <- result.map(
+    ffi.ed25519_sign(<<signed:utf8>>, key.private) |> result.replace_error(Nil),
+  )
   signed <> "." <> encode(signature)
 }
 

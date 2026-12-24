@@ -45,10 +45,12 @@ pub fn value_for(secret: Secret, use_for: String) -> String {
 /// Whoever has the table but not the cookie cannot read a sealed text.
 pub fn seal(secret: Secret, text: String) -> Result(BitArray, Nil) {
   ffi.aes_seal(<<text:utf8>>, key(secret, "seal"), <<digest(secret):utf8>>)
+  |> result.replace_error(Nil)
 }
 
 pub fn unseal(secret: Secret, sealed: BitArray) -> Result(String, Nil) {
   ffi.aes_open(sealed, key(secret, "seal"), <<digest(secret):utf8>>)
+  |> result.replace_error(Nil)
   |> result.try(bit_array.to_string)
 }
 
