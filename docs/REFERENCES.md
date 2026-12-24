@@ -33,7 +33,8 @@ Versions are in `manifest.toml` of each package. Any maintained Hex package may 
 - `pog`: PostgreSQL client. The last release is from July 2025.
 - `squirrel`: generates typed functions from `.sql` files. Used only during development.
 - `wisp` and `mist`: HTTP.
-- `grpcbox`: gRPC, for OpenShell.
+- `grpcbox`: gRPC client, for OpenShell.
+- `cowboy`: gRPC server, for agentgateway ([ADR-0006](adr/0006-mcp-hub.md#before-the-first-code)).
 
 ## Tried and not taken
 

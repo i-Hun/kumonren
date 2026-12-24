@@ -1,8 +1,8 @@
 import ffi
 import gleam/list
+import protobuf as wire
 import sandbox/domain
 import sandbox/openshell/driver
-import sandbox/openshell/wire
 import sandbox/ports
 
 /// A `ListSandboxesResponse` of sandboxes with a name and a phase.

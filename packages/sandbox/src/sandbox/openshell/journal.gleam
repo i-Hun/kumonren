@@ -5,8 +5,8 @@ import gleam/bit_array
 import gleam/list
 import gleam/result
 import gleam/string
+import protobuf.{type Fields} as wire
 import sandbox/domain.{type Denial, Denial}
-import sandbox/openshell/wire.{type Fields}
 
 const second = 1_000_000_000
 

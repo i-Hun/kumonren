@@ -1,4 +1,4 @@
-//// The protobuf wire format, the part that the OpenShell API needs.
+//// The protobuf wire format, the part that our gRPC messages need.
 //// https://protobuf.dev/programming-guides/encoding/
 
 import gleam/bit_array
