@@ -3,7 +3,7 @@
 
 import gleam/int
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import history/codec
 import history/domain.{type Recorded}
@@ -34,6 +34,23 @@ pub fn read(
   list.try_map(found.rows, fn(row) {
     store.recorded(row.sequence, row.kind, row.body)
   })
+}
+
+/// The replay input of the first batch. An older journal has none.
+pub fn opening(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(Option(String), StoreError) {
+  use found <- result.try(store.query(sql.find_opening(db, turn_id)))
+  case found.rows {
+    [] -> Ok(None)
+    [row, ..] ->
+      case codec.stored(row.kind, row.body, False) {
+        Ok(#(_, Some(member))) -> Ok(member.replay)
+        Ok(#(_, None)) -> Ok(None)
+        Error(Nil) -> Error(ports.StoreDefect("the first event cannot be read"))
+      }
+  }
 }
 
 pub fn members(

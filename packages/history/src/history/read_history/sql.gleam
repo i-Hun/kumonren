@@ -41,6 +41,44 @@ where turn_id = $1 and kind = 'model_reply';
   |> pog.execute(db)
 }
 
+/// A row you get from running the `find_opening` query
+/// defined in `./src/history/read_history/sql/find_opening.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FindOpeningRow {
+  FindOpeningRow(kind: String, body: String)
+}
+
+/// The first event of a turn. Its batch holds the replay input of the opening.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn find_opening(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(pog.Returned(FindOpeningRow), pog.QueryError) {
+  let decoder = {
+    use kind <- decode.field(0, decode.string)
+    use body <- decode.field(1, decode.string)
+    decode.success(FindOpeningRow(kind:, body:))
+  }
+
+  "-- The first event of a turn. Its batch holds the replay input of the opening.
+select kind, body
+from history.event
+where turn_id = $1
+order by sequence
+limit 1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `list_events` query
 /// defined in `./src/history/read_history/sql/list_events.sql`.
 ///

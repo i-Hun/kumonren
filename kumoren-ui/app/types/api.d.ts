@@ -1652,6 +1652,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
                 /** @description idempotency_key_reused */
                 409: {
                     headers: {
@@ -1729,6 +1730,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
                 /** @description unknown_memory */
                 404: {
                     headers: {
@@ -1785,6 +1787,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
                 /** @description unknown_memory */
                 404: {
                     headers: {
@@ -1850,6 +1853,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
                 /** @description unknown_memory */
                 404: {
                     headers: {
@@ -1985,7 +1989,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden */
+                /** @description invalid_form_key, forbidden */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1993,7 +1997,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "forbidden";
+                            error: "invalid_form_key" | "forbidden";
                         };
                     };
                 };
@@ -2055,7 +2059,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden */
+                /** @description invalid_form_key, forbidden */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2063,7 +2067,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "forbidden";
+                            error: "invalid_form_key" | "forbidden";
                         };
                     };
                 };
