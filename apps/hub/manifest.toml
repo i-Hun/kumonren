@@ -50,6 +50,7 @@ packages = [
   { name = "identity", version = "0.1.0", build_tools = ["gleam"], requirements = ["ffi", "gleam_crypto", "gleam_json", "gleam_stdlib"], source = "local", path = "../../packages/identity" },
   { name = "images", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_stdlib", "pog", "storage"], source = "local", path = "../../packages/images" },
   { name = "jason", version = "1.4.5", build_tools = ["mix"], requirements = ["decimal"], otp_app = "jason", source = "hex", outer_checksum = "B0C823996102BCD0239B3C2444EB00409B72F6A140C1950BC8B457D836B30684" },
+  { name = "jobs", version = "0.1.0", build_tools = ["gleam"], requirements = ["ffi", "gleam_erlang", "gleam_otp", "gleam_stdlib", "pog", "storage"], source = "local", path = "../../packages/jobs" },
   { name = "jose", version = "1.11.13", build_tools = ["mix", "rebar3"], requirements = [], otp_app = "jose", source = "hex", outer_checksum = "15D8BD0F01AB29D1771E8DA1F60F9C98725B23A17F7312CDD40E8E2757BD98C7" },
   { name = "justin", version = "1.1.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "justin", source = "hex", outer_checksum = "8B1C62269E8607D0A0ED698B7903984CE0BF7B6B3C0DEA3C6C8302B39402837B" },
   { name = "logging", version = "1.5.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "logging", source = "hex", outer_checksum = "BC5F18CE5DD9686100229FE5409BDC3DD5C46D5A7DF2F804AD2D8F0DD6C5060E" },
@@ -116,6 +117,7 @@ gleeunit = { version = ">= 1.11.0 and < 2.0.0" }
 history = { path = "../../packages/history" }
 identity = { path = "../../packages/identity" }
 images = { path = "../../packages/images" }
+jobs = { path = "../../packages/jobs" }
 lustre = { version = ">= 5.8.0 and < 6.0.0" }
 mattermost = { path = "../../packages/mattermost" }
 mcp_calls = { path = "../../packages/mcp_calls" }
