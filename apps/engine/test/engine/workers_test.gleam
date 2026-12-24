@@ -13,7 +13,7 @@ type Attempt {
   Attempt(worker: Pid, key: String, reply: Subject(fake_hub.Reply))
 }
 
-fn start(count: Int, serve: hub_client.Send) {
+fn start(count: Int, serve: hub_client.Send) -> #(Pid, Subject(Attempt)) {
   let claims = process.new_subject()
   let send = fn(call: Call) {
     case fake_hub.action(call) {
@@ -120,7 +120,7 @@ pub fn a_committed_claim_survives_indeterminate_replies_test() -> Nil {
   assert first_read == Ok(#("/internal/v1/turns/committed/history", "original"))
 }
 
-fn grant(attempt: Attempt, id: String, token: String) {
+fn grant(attempt: Attempt, id: String, token: String) -> Nil {
   let body =
     "{\"turn_id\":\""
     <> id
@@ -192,4 +192,5 @@ pub fn repeatedly_killed_workers_exhaust_the_supervisor_test() -> Nil {
     |> process.select_specific_monitor(monitor, fn(down) { down.reason })
     |> process.selector_receive(2000)
   let assert Ok(process.Abnormal(_)) = down
+  Nil
 }

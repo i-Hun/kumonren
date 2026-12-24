@@ -5,7 +5,9 @@ import sandbox
 
 const token = "0123456789abcdef0123456789abcdef"
 
-fn read(changes: List(#(String, String))) {
+fn read(
+  changes: List(#(String, String)),
+) -> Result(config.Config, config.ConfigError) {
   let values =
     dict.from_list([
       #("LAUNCHER_TOKEN", token),
@@ -66,7 +68,9 @@ pub fn every_problem_names_its_variable_test() -> Nil {
 }
 
 /// Only what Kubernetes needs: nothing of OpenShell is set.
-fn read_kubernetes(changes: List(#(String, String))) {
+fn read_kubernetes(
+  changes: List(#(String, String)),
+) -> Result(config.Config, config.ConfigError) {
   read([
     #("SANDBOX_DRIVER", "kubernetes"),
     #("OPENSHELL_HOST", ""),

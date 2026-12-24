@@ -193,8 +193,9 @@ pub fn the_model_cannot_name_another_sandbox_test() -> Nil {
     process.send(calls, #(call.url, call.key))
     case call.method, number() {
       launcher.Put, _ -> Ok(#(204, ""))
-      _, 1 -> Ok(#(409, "{\"error\":\"not_running\"}"))
-      _, _ ->
+      launcher.Get, 1 | launcher.Post, 1 ->
+        Ok(#(409, "{\"error\":\"not_running\"}"))
+      launcher.Get, _ | launcher.Post, _ ->
         Ok(#(
           200,
           "{\"exit_code\":0,\"timed_out\":false,\"cut\":false,\"output\":\"\"}",

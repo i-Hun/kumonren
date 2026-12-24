@@ -8,7 +8,10 @@ import rights/domain
 import rights/fake
 import rights/ports
 
-fn listed(person: String, scope: String) {
+fn listed(
+  person: String,
+  scope: String,
+) -> Result(List(rights.RoleChange), rights.Refusal) {
   let store =
     ports.Store(..fake.people(), list_roles: fn(_) {
       Ok([

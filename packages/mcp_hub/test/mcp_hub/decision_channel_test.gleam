@@ -91,7 +91,10 @@ fn ask(channel: ffi.Channel, times: Int) -> Result(BitArray, ffi.Failure) {
       process.sleep(100)
       ask(channel, times - 1)
     }
-    _ -> answer
+    Ok(_)
+    | Error(ffi.Refused(..))
+    | Error(ffi.Timeout)
+    | Error(ffi.Unreachable(_)) -> answer
   }
 }
 

@@ -16,7 +16,11 @@ import gleam/string
 
 /// Runs a turn whose model calls `first` and then answers. Gives the end, the
 /// model requests, all requests to the hub and the commands of the sandbox.
-fn run(profile: ModelProfile, reports: List(String), first: String) {
+fn run(
+  profile: ModelProfile,
+  reports: List(String),
+  first: String,
+) -> #(turn.End, List(Call), List(String), List(String)) {
   run_in(personal_script.claimed.sandbox, profile, reports, first)
 }
 
@@ -25,7 +29,7 @@ fn run_in(
   profile: ModelProfile,
   reports: List(String),
   first: String,
-) {
+) -> #(turn.End, List(Call), List(String), List(String)) {
   let seen = process.new_subject()
   let requests = process.new_subject()
   let commands = process.new_subject()

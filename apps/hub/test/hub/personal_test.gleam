@@ -19,7 +19,7 @@ const url = "http://launcher:4001"
 
 const secret = "launcher-0123456789abcdef0123456789abcdef"
 
-fn hub() {
+fn hub() -> context.Context {
   let settings =
     dict.from_list([
       #("KUMOREN_LAUNCHER_URL", url),
@@ -32,7 +32,7 @@ fn hub() {
   Context(..ctx, claim_seconds: 900)
 }
 
-fn grant(ctx: context.Context, body: String) {
+fn grant(ctx: context.Context, body: String) -> identity.Grant {
   let assert Ok(grant) =
     identity.verify_turn_token(
       ctx.turn_key,
@@ -59,6 +59,7 @@ pub fn personal_claim_only_grants_the_local_sandbox_test() -> Nil {
   assert field("key") == Ok(identity.sandbox_key(secret:, name: "local"))
   let assert Ok(sessions.TurnFailed) =
     sessions.fail_turn(ctx.turns, signed.turn_id, signed.claim_number, "ended")
+  Nil
 }
 
 pub fn comparison_claim_has_no_sandbox_test() -> Nil {
@@ -75,7 +76,11 @@ pub fn comparison_claim_has_no_sandbox_test() -> Nil {
   assert string.contains(plain, "\"sandbox\":null")
 }
 
-fn finish(ctx: context.Context, turn: support.Turn, answer: String) {
+fn finish(
+  ctx: context.Context,
+  turn: support.Turn,
+  answer: String,
+) -> #(Int, String) {
   support.call(ctx, turn, turn.token, "finish", "end", [
     #("answer", json.string(answer)),
     #("private_draft", json.string("")),
@@ -124,6 +129,7 @@ pub fn comparison_finish_refuses_plain_text_test() -> Nil {
   let turn = support.claimed(ctx, support.fresh("s"))
   assert finish(ctx, turn, "{\"text\":\"ok\"}") == invalid
   let assert #(200, _) = finish(ctx, turn, "{\"deltas\":[]}")
+  Nil
 }
 
 pub fn personal_text_may_contain_json_but_not_two_text_fields_test() -> Nil {

@@ -34,17 +34,21 @@ const done = domain.Done(answer: "answer", private_draft: "draft")
 
 const failed = domain.Failed(code: "engine_crashed")
 
-fn complete(claim_number: Int, answer: String, draft: String) {
+fn complete(
+  claim_number: Int,
+  answer: String,
+  draft: String,
+) -> domain.Complete {
   let assert Ok(request) = domain.complete("t-1", claim_number, answer, draft)
   request
 }
 
-fn fail(claim_number: Int, code: String) {
+fn fail(claim_number: Int, code: String) -> domain.Fail {
   let assert Ok(request) = domain.fail("t-1", claim_number, code)
   request
 }
 
-fn renew(claim_number: Int) {
+fn renew(claim_number: Int) -> domain.Renew {
   let assert Ok(request) = domain.renew("t-1", claim_number, 60)
   request
 }
@@ -188,4 +192,5 @@ pub fn impossible_claims_are_defects_test() -> Nil {
     == Ok(content(domain.Running, Some(Current("k", 1, False, False))))
   let assert Error(_) = read(None, 1)
   let assert Error(_) = read(Some("k"), 0)
+  Nil
 }

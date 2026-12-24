@@ -28,7 +28,12 @@ fn fresh_queue() -> String {
   "q-" <> int.to_string(int.random(1_000_000_000))
 }
 
-fn add(db: pog.Connection, queue: String, key: String, attempts: Int) {
+fn add(
+  db: pog.Connection,
+  queue: String,
+  key: String,
+  attempts: Int,
+) -> Result(jobs.Receipt, jobs.EnqueueRefusal) {
   jobs.enqueue(db, queue:, key:, payload: "p-" <> key, attempts:)
 }
 

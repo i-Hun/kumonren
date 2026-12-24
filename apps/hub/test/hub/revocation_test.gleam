@@ -42,13 +42,13 @@ fn silent(ctx: Context) -> Context {
   Context(..ctx, is_active: fn(_) { Error(people.TryAgain("no answer")) })
 }
 
-fn owned_by(ctx: Context, owner) -> Context {
+fn owned_by(ctx: Context, owner: Result(String, rights.Refusal)) -> Context {
   let conversations =
     context.Conversations(..ctx.conversations, owner: fn(_) { owner })
   Context(..ctx, conversations:)
 }
 
-fn poll(ctx: Context, turn: support.Turn) {
+fn poll(ctx: Context, turn: support.Turn) -> #(Int, String) {
   support.call(ctx, turn, turn.token, "steering", "read", [])
 }
 
@@ -65,7 +65,7 @@ pub fn a_poll_waits_for_the_identity_store_test() -> Nil {
   assert support.states(ctx, session) == [sessions.Running]
 }
 
-fn next(ctx: Context, turn: support.Turn) {
+fn next(ctx: Context, turn: support.Turn) -> stream.Next {
   stream.next(ctx, people.local_user, turn.id, 0)
 }
 

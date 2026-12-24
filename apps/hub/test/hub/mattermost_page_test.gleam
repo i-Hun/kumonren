@@ -3,7 +3,7 @@
 import gleam/dict
 import gleam/http
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/config
 import hub/mattermost/settings
@@ -14,7 +14,9 @@ import hub/support
 import mattermost
 import wisp/simulate
 
-fn read(values: List(#(String, String))) {
+fn read(
+  values: List(#(String, String)),
+) -> Result(Option(settings.Settings), String) {
   settings.read(dict.get(dict.from_list(values), _))
 }
 

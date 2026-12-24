@@ -31,7 +31,11 @@ fn written(
   })
 }
 
-fn one(name: String, actor: audit.Actor, outcome: audit.Outcome) {
+fn one(
+  name: String,
+  actor: audit.Actor,
+  outcome: audit.Outcome,
+) -> List(action_log_support.Who) {
   [#(name, actor, None, outcome)]
 }
 

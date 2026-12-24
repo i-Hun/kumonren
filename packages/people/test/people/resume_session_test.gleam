@@ -24,11 +24,16 @@ fn resume(
   secret: Secret,
   found: Option(domain.Session),
   answer: Result(ports.Confirmed, ports.ProviderError),
-) {
+) -> #(Result(domain.Person, handler.Refusal), List(String)) {
   resume_with(secret, found, answer, fn(store) { store })
 }
 
-fn resume_with(secret: Secret, found, answer, change) {
+fn resume_with(
+  secret: Secret,
+  found: Option(domain.Session),
+  answer: Result(ports.Confirmed, ports.ProviderError),
+  change: fn(ports.Store) -> ports.Store,
+) -> #(Result(domain.Person, handler.Refusal), List(String)) {
   let calls = process.new_subject()
   let store =
     ports.Store(..fake.store(calls), read_session: fn(id) {

@@ -5,6 +5,8 @@ import gleam/http.{Post}
 import gleam/json
 import gleam/list
 import gleam/option.{None}
+import gleam/order
+import gleam/result
 import gleam/string
 import hub/openapi.{type Operation, Operation}
 import hub/public_api
@@ -26,7 +28,7 @@ pub fn the_document_has_exactly_the_routes_of_the_router_test() -> Nil {
   assert list.sort(served, by_text) == list.sort(described, by_text)
 }
 
-fn by_text(a: #(String, String), b: #(String, String)) {
+fn by_text(a: #(String, String), b: #(String, String)) -> order.Order {
   string.compare(a.1 <> a.0, b.1 <> b.0)
 }
 
@@ -35,20 +37,20 @@ pub fn every_operation_declares_the_parameters_of_its_path_test() -> Nil {
   use route <- list.each(public_api.routes())
   let path = "/api/v1/" <> string.join(route.path, "/")
   let operation = openapi.operation(doc, Operation(route.method, path))
-  let declared = case openapi.get(operation, ["parameters"]) {
-    Ok(openapi.Array(parameters)) ->
-      list.filter_map(parameters, fn(parameter) {
-        let parameter = openapi.resolve(doc, parameter)
-        case openapi.at(parameter, ["in"]) {
-          openapi.Text("path") -> {
-            let assert openapi.Text(name) = openapi.at(parameter, ["name"])
-            Ok(name)
-          }
-          _ -> Error(Nil)
+  let declared =
+    openapi.get(operation, ["parameters"])
+    |> result.try(openapi.items)
+    |> result.unwrap([])
+    |> list.filter_map(fn(parameter) {
+      let parameter = openapi.resolve(doc, parameter)
+      case openapi.at(parameter, ["in"]) == openapi.Text("path") {
+        True -> {
+          let assert openapi.Text(name) = openapi.at(parameter, ["name"])
+          Ok(name)
         }
-      })
-    _ -> []
-  }
+        False -> Error(Nil)
+      }
+    })
   assert declared == openapi.placeholders(path)
 }
 

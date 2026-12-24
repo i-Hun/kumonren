@@ -61,7 +61,10 @@ fn operation() -> String {
 }
 
 /// The names that one pass asked to remove.
-fn pass(db: pog.Connection, outcome: fn(String) -> Result(Nil, String)) {
+fn pass(
+  db: pog.Connection,
+  outcome: fn(String) -> Result(Nil, String),
+) -> List(String) {
   let asked: Subject(String) = process.new_subject()
   let assert Ok(Nil) =
     sandbox_reaper.pass(db, fn(name) {

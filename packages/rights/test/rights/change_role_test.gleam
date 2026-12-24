@@ -14,7 +14,7 @@ fn change(
   role: Option(rights.Role),
   seen: Int,
   person: String,
-) {
+) -> Result(rights.Outcome, rights.Refusal) {
   rights.change_role(store, scope:, member:, role:, seen:, person:)
 }
 

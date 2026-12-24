@@ -112,7 +112,13 @@ pub fn a_result_in_the_copy_is_never_longer_than_stored_test() -> Nil {
           Ok(Recorded(event: Said(ToolResult(_, original, _)), ..)) -> {
             assert excerpt.size(content) <= excerpt.size(original)
           }
-          _ -> Nil
+          Ok(Recorded(event: Said(System(_)), ..))
+          | Ok(Recorded(event: Said(User(_)), ..))
+          | Ok(Recorded(event: Said(ModelReply(..)), ..))
+          | Ok(Recorded(event: Compacted(_), ..))
+          | Ok(Recorded(event: CallStarted(_), ..))
+          | Ok(Recorded(event: CallHeld(_), ..))
+          | Error(Nil) -> Nil
         }
       }
       System(_) | User(_) | ModelReply(..) -> Nil

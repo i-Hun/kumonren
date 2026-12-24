@@ -96,7 +96,11 @@ fn check(scenario: #(List(Step), Last)) -> Nil {
               cut: False,
             )),
           )
-        _ -> fake_sandbox.printed("done")
+        Ok(Work)
+        | Ok(DropReply)
+        | Ok(DieMarked)
+        | Ok(DieExecuted)
+        | Error(Nil) -> fake_sandbox.printed("done")
       }
     })
   let hub =
@@ -104,13 +108,17 @@ fn check(scenario: #(List(Step), Last)) -> Nil {
       case action {
         "model-calls" -> {
           process.send(paid, call.key)
-          case call.key == model(n), last {
-            True, LoseAtModel -> Ok(#(409, "{\"error\":\"claim_lost\"}"))
-            True, Answer -> personal_script.says("done")
-            True, Disconnect -> Error(Nil)
-            True, Exhausted ->
-              Ok(#(409, "{\"error\":\"turn_request_limit_reached\"}"))
-            _, _ -> personal_script.bash("run-" <> call.key)
+          case call.key == model(n) {
+            False -> personal_script.bash("run-" <> call.key)
+            True ->
+              case last {
+                LoseAtModel -> Ok(#(409, "{\"error\":\"claim_lost\"}"))
+                Answer -> personal_script.says("done")
+                Disconnect -> Error(Nil)
+                Exhausted ->
+                  Ok(#(409, "{\"error\":\"turn_request_limit_reached\"}"))
+                Stop | LoseClaim -> personal_script.bash("run-" <> call.key)
+              }
           }
         }
         _ -> Ok(#(200, "{}"))
@@ -127,10 +135,13 @@ fn check(scenario: #(List(Step), Last)) -> Nil {
           _ -> action
         }
         process.send(seen, key)
-        case last, key == record(n, 1), key == record(n, 2) {
-          Stop, True, _ -> personal_script.turn_stopped
-          LoseClaim, _, True -> Ok(#(409, "{\"error\":\"claim_lost\"}"))
-          _, _, _ -> hub.send(call)
+        let marker = record(n, 1)
+        let result = record(n, 2)
+        case last {
+          Stop if key == marker -> personal_script.turn_stopped
+          LoseClaim if key == result -> Ok(#(409, "{\"error\":\"claim_lost\"}"))
+          Answer | Disconnect | Stop | LoseClaim | LoseAtModel | Exhausted ->
+            hub.send(call)
         }
       }
     }
@@ -141,7 +152,7 @@ fn check(scenario: #(List(Step), Last)) -> Nil {
         DropReply -> Ok(After(model(i)))
         DieMarked -> Ok(After(record(i, 1)))
         DieExecuted -> Ok(Before(record(i, 2)))
-        _ -> Error(Nil)
+        Work | Fail | Timeout -> Error(Nil)
       }
     })
     |> list.filter_map(fn(cut) { cut })
@@ -160,7 +171,7 @@ fn check(scenario: #(List(Step), Last)) -> Nil {
   // A call without a reply goes again with the same key until the tries end.
   let tries = case last {
     Disconnect -> model_tries
-    _ -> 1
+    Answer | Stop | LoseClaim | LoseAtModel | Exhausted -> 1
   }
   assert personal_script.received(paid)
     == list.append(keys, list.repeat(model(n), tries))
@@ -195,7 +206,7 @@ fn check(scenario: #(List(Step), Last)) -> Nil {
             list.filter(asked, fn(call) { call.key == model(i) })
           assert first.body == replay.body
         }
-        _ -> Nil
+        Work | Fail | Timeout | DieMarked | DieExecuted -> Nil
       }
       rest
     })
@@ -257,13 +268,17 @@ fn work(step: Step, i: Int) -> List(String) {
       "context",
       key,
     ]
-    _ -> ["steering", "context", key]
+    Work | Fail | Timeout | DieMarked | DieExecuted -> [
+      "steering",
+      "context",
+      key,
+    ]
   }
   let command = "run-" <> key
   let dispatch = case step {
     DieMarked -> ["history"]
     DieExecuted -> [command, record(i, 2), "history"]
-    _ -> [command]
+    Work | Fail | Timeout | DropReply -> [command]
   }
   list.flatten([
     ask,

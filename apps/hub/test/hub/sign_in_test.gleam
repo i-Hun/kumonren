@@ -81,7 +81,12 @@ fn begin(ctx: Context) -> #(String, String) {
   #(cookie(response, "__Host-kumoren_attempt"), state)
 }
 
-fn return(ctx: Context, attempt: String, state: String, code: String) {
+fn return(
+  ctx: Context,
+  attempt: String,
+  state: String,
+  code: String,
+) -> Response {
   let query = uri.query_to_string([#("state", state), #("code", code)])
   get(ctx, "/auth/callback?" <> query, attempt)
 }

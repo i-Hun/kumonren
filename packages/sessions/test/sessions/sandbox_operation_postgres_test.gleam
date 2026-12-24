@@ -28,21 +28,27 @@ type Lease {
   )
 }
 
-fn operation() {
+fn operation() -> String {
   crypto.strong_random_bytes(16) |> bit_array.base16_encode
 }
 
-fn open(turns, messages, name) {
+fn open(
+  turns: sessions.TurnStore,
+  messages: sessions.MessageStore,
+  name: String,
+) -> #(String, String) {
   let id = support.fresh("session")
   let sequence = support.message_in(messages, id, name, "task")
   #(id, support.open_turn(turns, id, sequence))
 }
 
-fn claim(turns) {
+fn claim(
+  turns: sessions.TurnStore,
+) -> Result(sessions.Claim, sessions.Refusal) {
   sessions.claim_turn(turns, support.fresh("engine"), 60, True)
 }
 
-fn personal(run: fn(Lease, sessions.MessageStore) -> Nil) {
+fn personal(run: fn(Lease, sessions.MessageStore) -> Nil) -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let name = support.fresh("sandbox")
@@ -51,7 +57,11 @@ fn personal(run: fn(Lease, sessions.MessageStore) -> Nil) {
   run(Lease(db, turns, name, id, turn, 1), messages)
 }
 
-fn admit(lease: Lease, action: String, id: String) {
+fn admit(
+  lease: Lease,
+  action: String,
+  id: String,
+) -> Result(Bool, storage.Failure) {
   sessions.sandbox_operations.admit(
     lease.db,
     id,
@@ -64,7 +74,7 @@ fn admit(lease: Lease, action: String, id: String) {
   )
 }
 
-fn ask_stop(lease: Lease) {
+fn ask_stop(lease: Lease) -> Nil {
   assert sessions.stop_turn(lease.turns, lease.session_id, lease.turn)
     == Ok(sessions.StopAsked)
   // The engine has already been told to interrupt, before it is suspended.
@@ -72,12 +82,12 @@ fn ask_stop(lease: Lease) {
     == Error(sessions.TurnStopped)
 }
 
-fn expire(lease: Lease) {
+fn expire(lease: Lease) -> Nil {
   let assert Ok(changed) = forced.expire_lease(lease.db, lease.turn)
   assert changed.count == 1
 }
 
-fn reap(lease: Lease) {
+fn reap(lease: Lease) -> Nil {
   support.close_all(lease.turns)
   assert support.state(lease.turns, lease.session_id) == sessions.Stopped
 }
@@ -117,7 +127,7 @@ pub fn a_stop_admitted_before_the_pause_survives_reaping_test() -> Nil {
   assert claim(old.turns) == Ok(sessions.Claimed(next, id, "task", 1, old.name))
 }
 
-fn parallel_commands(lease: Lease) {
+fn parallel_commands(lease: Lease) -> #(String, String) {
   let a = operation()
   let b = operation()
   let requests =
@@ -129,14 +139,19 @@ fn parallel_commands(lease: Lease) {
   #(a, b)
 }
 
-fn resume(old: Lease) {
+fn resume(old: Lease) -> Lease {
   expire(old)
   assert claim(old.turns)
     == Ok(sessions.Claimed(old.turn, old.session_id, "task", 2, old.name))
   Lease(..old, number: 2)
 }
 
-fn wait_for_both(old: Lease, messages, a, b) {
+fn wait_for_both(
+  old: Lease,
+  messages: sessions.MessageStore,
+  a: String,
+  b: String,
+) -> Nil {
   let #(id, next) = open(old.turns, messages, old.name)
   let key = support.fresh("next")
   let try_claim = fn() { sessions.claim_turn(old.turns, key, 60, True) }

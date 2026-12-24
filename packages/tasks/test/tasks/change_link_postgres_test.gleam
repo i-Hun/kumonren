@@ -4,11 +4,21 @@ import tasks
 import tasks/db
 import tasks/db/sql
 
-fn link(store, board, parent, child) {
+fn link(
+  store: tasks.Store,
+  board: String,
+  parent: String,
+  child: String,
+) -> Result(tasks.Outcome, tasks.Refusal) {
   tasks.link(store, board_id: board, parent_id: parent, child_id: child)
 }
 
-fn unlink(store, board, parent, child) {
+fn unlink(
+  store: tasks.Store,
+  board: String,
+  parent: String,
+  child: String,
+) -> Result(tasks.Outcome, tasks.Refusal) {
   tasks.unlink(store, board_id: board, parent_id: parent, child_id: child)
 }
 

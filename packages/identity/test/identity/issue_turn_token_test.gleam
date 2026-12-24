@@ -119,6 +119,7 @@ pub fn invalid_tools_are_named_test() -> Nil {
 
 pub fn empty_tools_are_allowed_test() -> Nil {
   let assert Ok(_) = issue(tools([]), 60)
+  Nil
 }
 
 pub fn limits_pass_test() -> Nil {
@@ -141,6 +142,7 @@ pub fn limits_pass_test() -> Nil {
       60,
     )
   let assert Ok(_) = issue(tools([]), 60)
+  Nil
 }
 
 pub fn lifetime_rules_test() -> Nil {
@@ -150,12 +152,14 @@ pub fn lifetime_rules_test() -> Nil {
   assert issue(grant, 901) == Error(identity.InvalidLifetime)
   let assert Ok(_) = issue(grant, 1)
   let assert Ok(_) = issue(grant, 900)
+  Nil
 }
 
 pub fn short_key_is_refused_test() -> Nil {
   assert identity.signing_key("1234567890123456789012345678901")
     == Error(identity.KeyTooShort)
   let assert Ok(_) = identity.signing_key("12345678901234567890123456789012")
+  Nil
 }
 
 pub fn lifetime_is_checked_before_the_grant_test() -> Nil {

@@ -4,7 +4,7 @@
 import agent_loop/ports.{ToolCall}
 import agent_loop/sandbox_tools/ports as sandbox
 import agent_loop/sandbox_tools/view_image
-import agent_loop/tools.{Errored, Showed}
+import agent_loop/tools.{type ToolReport, Errored, Showed}
 import gleam/bit_array
 import gleam/crypto
 import gleam/erlang/process
@@ -19,11 +19,11 @@ fn digest(content: BitArray) -> String {
   |> string.lowercase
 }
 
-fn printed(text: String) {
+fn printed(text: String) -> Result(sandbox.Output, sandbox.Failure) {
   Ok(sandbox.Output(text:, exit_code: 0, timed_out: False, cut: False))
 }
 
-fn measured(content: BitArray) {
+fn measured(content: BitArray) -> Result(sandbox.Output, sandbox.Failure) {
   printed(
     int.to_string(bit_array.byte_size(content))
     <> "\n"
@@ -34,7 +34,10 @@ fn measured(content: BitArray) {
 
 /// Answers the commands in this order. Gives the report, the bytes that went to
 /// the hub and how many answers were left.
-fn view(answers: List(Result(sandbox.Output, sandbox.Failure)), arguments) {
+fn view(
+  answers: List(Result(sandbox.Output, sandbox.Failure)),
+  arguments: String,
+) -> #(ToolReport, List(BitArray), Int) {
   let waiting = process.new_subject()
   list.each(answers, process.send(waiting, _))
   let kept = process.new_subject()

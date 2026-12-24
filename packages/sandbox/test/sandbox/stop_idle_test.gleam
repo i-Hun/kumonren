@@ -109,6 +109,7 @@ pub fn a_command_longer_than_the_limit_is_not_interrupted_test() -> Nil {
   assert process.receive(world.commands, 0) == Ok("long")
   assert process.receive(ended, 1000) == Ok(done())
   let assert Ok(_) = process.receive(world.stops, 1000)
+  Nil
 }
 
 pub fn a_command_with_an_unknown_outcome_may_still_run_test() -> Nil {

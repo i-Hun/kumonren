@@ -1000,4 +1000,5 @@ pub fn an_unwatched_request_shows_nothing_test() -> Nil {
       allowed_route(),
       command("model-a"),
     )
+  Nil
 }

@@ -64,7 +64,7 @@ pub fn control_during_a_poll_prevents_dispatch_and_skip_test() -> Nil {
       assert result.entries == list.append(script.entries, aborted)
       assert support.recorded(logs) == [aborted]
     }
-    _ -> {
+    domain.Continue | domain.PauseRequested -> {
       assert result.entries == script.entries
       assert support.recorded(logs) == []
     }

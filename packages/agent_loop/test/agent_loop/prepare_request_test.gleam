@@ -94,6 +94,7 @@ pub fn a_refused_summary_is_the_end_test() -> Nil {
   let #(result, seen) = run([long(4)], refused, Ok(Nil))
   assert result == Error(Denied("budget_exhausted"))
   let assert [Asked(4, _)] = seen
+  Nil
 }
 
 pub fn a_copy_over_the_limit_sends_nothing_test() -> Nil {
@@ -112,6 +113,7 @@ pub fn an_empty_summary_is_not_stored_test() -> Nil {
   let #(result, seen) = run([long(4)], Ok(" \n"), Ok(Nil))
   assert result == Error(Denied("empty_summary"))
   let assert [Asked(4, _)] = seen
+  Nil
 }
 
 /// The room is counted in the JSON message: a newline takes two bytes there.

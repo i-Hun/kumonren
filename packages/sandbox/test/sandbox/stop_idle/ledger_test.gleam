@@ -77,6 +77,7 @@ pub fn no_command_enters_during_a_stop_test() -> Nil {
   let released = ledger.release(claimed)
   assert !ledger.is_stopping(released, name())
   let assert Ok(_) = ledger.begin(released, name(), latest: 1000)
+  Nil
 }
 
 pub fn a_stop_closes_one_sandbox_only_test() -> Nil {
@@ -84,6 +85,7 @@ pub fn a_stop_closes_one_sandbox_only_test() -> Nil {
   let assert Ok(claimed) = ledger.claim(opened(), name(), now: 0)
   assert !ledger.is_stopping(claimed, other)
   let assert Ok(_) = ledger.begin(claimed, other, latest: 1000)
+  Nil
 }
 
 pub fn a_wish_during_a_failed_stop_counts_test() -> Nil {

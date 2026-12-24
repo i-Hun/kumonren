@@ -76,6 +76,7 @@ pub fn a_silent_provider_keeps_the_session_for_later_test() -> Nil {
   let back =
     db.provider(process.new_subject(), subject, fn() { Ok(db.word(subject)) })
   let assert Ok(_) = people.resume_session(store, Some(back), cookie:)
+  Nil
 }
 
 pub fn a_request_that_died_leaves_the_question_to_the_next_test() -> Nil {

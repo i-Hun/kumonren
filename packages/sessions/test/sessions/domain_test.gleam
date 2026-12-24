@@ -20,6 +20,7 @@ pub fn impossible_stops_are_defects_test() -> Nil {
   let assert Error(_) = domain.state("stopped", True, Some("c"), None, None)
   let assert Error(_) =
     domain.state("running", True, None, Some("a"), Some("d"))
+  Nil
 }
 
 pub fn impossible_rows_are_defects_test() -> Nil {
@@ -49,4 +50,5 @@ pub fn limits_pass_test() -> Nil {
   let assert Ok(_) = domain.read("s-1")
   let assert Ok(_) = domain.stop("s-1", "t-1")
   let assert Ok(_) = domain.confirm("t-1", 1)
+  Nil
 }

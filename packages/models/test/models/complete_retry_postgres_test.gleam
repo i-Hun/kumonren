@@ -206,7 +206,7 @@ fn held_micro(scenario: Scenario, maximum_micro: Int) -> Int {
   let held = { temporary + 1 } * maximum_micro
   let earlier = temporary * maximum_micro
   case temporary >= 3, scenario.last {
-    True, _ -> 3 * maximum_micro
+    True, Answered | True, Failed(_) -> 3 * maximum_micro
     False, Answered -> earlier
     False, Failed(_) -> held
   }
@@ -215,7 +215,7 @@ fn held_micro(scenario: Scenario, maximum_micro: Int) -> Int {
 fn settled_micro(scenario: Scenario, cost_micro: Int) -> Int {
   case list.length(scenario.temporary) >= 3, scenario.last {
     False, Answered -> cost_micro
-    _, _ -> 0
+    True, Answered | True, Failed(_) | False, Failed(_) -> 0
   }
 }
 
@@ -427,7 +427,7 @@ fn expected_result_of(
 ) -> Result(models.Completion, models.Refusal) {
   let temporary_codes = list.map(scenario.temporary, code)
   case list.length(scenario.temporary) >= 3, scenario.last {
-    True, _ -> {
+    True, Answered | True, Failed(_) -> {
       let codes = list.take(temporary_codes, 2)
       let third = list.drop(temporary_codes, 2) |> list.first
       let assert Ok(last_code) = third
@@ -460,7 +460,7 @@ fn steps_count(scenario: Scenario) -> Int {
   let base = attempt_count(scenario) * 6
   case list.length(scenario.temporary) < 3, scenario.last {
     True, Answered -> base + 2
-    _, _ -> base
+    True, Failed(_) | False, Answered | False, Failed(_) -> base
   }
 }
 
@@ -646,7 +646,7 @@ fn check_cut(
               retries: [],
             ),
           )
-        _, _ -> Error(models.AlreadyRequested)
+        _, Answered | _, Failed(_) -> Error(models.AlreadyRequested)
       }
   }
   assert cut.result == expected

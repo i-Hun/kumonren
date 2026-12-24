@@ -41,7 +41,12 @@ fn read(directory: String, path: String) -> ToolReport {
   use_tool(directory, "read", [#("path", json.string(path))])
 }
 
-fn read_part(directory: String, path: String, offset: Int, limit: Int) {
+fn read_part(
+  directory: String,
+  path: String,
+  offset: Int,
+  limit: Int,
+) -> ToolReport {
   use_tool(directory, "read", [
     #("path", json.string(path)),
     #("offset", json.int(offset)),
@@ -49,7 +54,12 @@ fn read_part(directory: String, path: String, offset: Int, limit: Int) {
   ])
 }
 
-fn edit(directory: String, path: String, old: String, new: String) {
+fn edit(
+  directory: String,
+  path: String,
+  old: String,
+  new: String,
+) -> ToolReport {
   use_tool(directory, "edit", [
     #("path", json.string(path)),
     #("old_text", json.string(old)),
@@ -178,6 +188,7 @@ pub fn write_creates_directories_and_replaces_test() -> Nil {
   let assert Returned(_, _) = write(directory, "a/b/f", "")
   assert bash(directory, "stat -c %s a/b/f") == "0\n[exit code 0]"
   let assert Errored(_, _) = write(directory, "a/b", "x")
+  Nil
 }
 
 pub fn search_is_a_bounded_regular_expression_test() -> Nil {
@@ -210,4 +221,5 @@ pub fn search_is_a_bounded_regular_expression_test() -> Nil {
       #("pattern", json.string("a")),
       #("path", json.string("missing")),
     ])
+  Nil
 }

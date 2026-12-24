@@ -3,6 +3,7 @@ import gleam/http/response
 import gleam/json
 import gleam/option
 import gleam/string
+import hub/context.{type Context}
 import hub/router
 import hub/support
 import identity
@@ -41,7 +42,7 @@ fn hidden(html: String, name: String) -> String {
   value
 }
 
-fn login(ctx) {
+fn login(ctx: Context) -> String {
   let page = router.handle(simulate.request(http.Get, "/"), ctx)
   let guest = cookie(page)
   let csrf = hidden(simulate.read_body(page), "csrf")

@@ -48,7 +48,7 @@ fn foreign(context: Context) -> String {
   session
 }
 
-fn send_message(of: Operation) {
+fn send_message(of: Operation) -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
   let session = support.fresh("s")
@@ -100,7 +100,7 @@ fn read_path(session: String) -> String {
   "/api/v1/sessions/" <> session
 }
 
-fn read_session(of: Operation) {
+fn read_session(of: Operation) -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
   let read = fn(context, status, session) {
@@ -175,7 +175,7 @@ fn turn_of(context: Context, session: String) -> String {
   turn.turn_id
 }
 
-fn stop_turn(of: Operation) {
+fn stop_turn(of: Operation) -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
   let stop = fn(context, status, session, turn_id) {
@@ -230,7 +230,7 @@ fn stop_turn(of: Operation) {
   ])
 }
 
-fn read_board(of: Operation) {
+fn read_board(of: Operation) -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
   let turn = support.claimed(context, support.fresh("s"))

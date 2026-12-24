@@ -1,6 +1,7 @@
 //// The whole transition table: every status, actor, event and fact.
 
 import gleam/list
+import gleam/result
 import tasks/domain.{
   type Actor, type Event, type Facts, type Status, Accept, Block, Blocked,
   Cancel, Cancelled, Claim, Done, Facts, Finish, LeaseExpired, NotAllowed, Owner,
@@ -33,36 +34,41 @@ fn all_facts() -> List(Facts) {
 }
 
 /// Every allowed move, written out. What is not here is refused.
+fn moves(facts: Facts) -> List(#(#(Status, Actor, Event), Status)) {
+  let #(parents_change, waiting) = case facts.unfinished_parents {
+    True -> #(#(#(Ready, System, ParentAdded), Todo), Todo)
+    False -> #(#(#(Todo, System, ParentsFinished), Ready), Ready)
+  }
+  let finished = case facts.review_required {
+    True -> Review
+    False -> Done
+  }
+  [
+    parents_change,
+    #(#(Running, System, LeaseExpired), Ready),
+    #(#(Ready, Worker, Claim), Running),
+    #(#(Running, Worker, Release), Ready),
+    #(#(Running, Worker, Block), Blocked),
+    #(#(Running, Worker, Finish), finished),
+    #(#(Blocked, Owner, Unblock), waiting),
+    #(#(Review, Owner, Accept), Done),
+    #(#(Review, Owner, SendBack), waiting),
+    #(#(Todo, Owner, Cancel), Cancelled),
+    #(#(Ready, Owner, Cancel), Cancelled),
+    #(#(Running, Owner, Cancel), Cancelled),
+    #(#(Blocked, Owner, Cancel), Cancelled),
+    #(#(Review, Owner, Cancel), Cancelled),
+  ]
+}
+
 fn allowed(
   status: Status,
   actor: Actor,
   event: Event,
   facts: Facts,
 ) -> Result(Status, domain.Refusal) {
-  let waiting = case facts.unfinished_parents {
-    True -> Todo
-    False -> Ready
-  }
-  case status, actor, event {
-    Todo, System, ParentsFinished if !facts.unfinished_parents -> Ok(Ready)
-    Ready, System, ParentAdded if facts.unfinished_parents -> Ok(Todo)
-    Running, System, LeaseExpired -> Ok(Ready)
-    Ready, Worker, Claim -> Ok(Running)
-    Running, Worker, Release -> Ok(Ready)
-    Running, Worker, Block -> Ok(Blocked)
-    Running, Worker, Finish if facts.review_required -> Ok(Review)
-    Running, Worker, Finish -> Ok(Done)
-    Blocked, Owner, Unblock -> Ok(waiting)
-    Review, Owner, Accept -> Ok(Done)
-    Review, Owner, SendBack -> Ok(waiting)
-    Todo, Owner, Cancel
-    | Ready, Owner, Cancel
-    | Running, Owner, Cancel
-    | Blocked, Owner, Cancel
-    | Review, Owner, Cancel
-    -> Ok(Cancelled)
-    _, _, _ -> Error(NotAllowed)
-  }
+  list.key_find(moves(facts), #(status, actor, event))
+  |> result.replace_error(NotAllowed)
 }
 
 pub fn every_status_actor_and_event_test() -> Nil {

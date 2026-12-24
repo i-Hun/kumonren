@@ -64,7 +64,7 @@ fn recover(answer: fake_sandbox.Answer, crash: Bool) -> Bool {
       personal_script.wait_for(fake, 1)
       process.kill(first)
     }
-    _, _ -> Nil
+    Hang, True | Now(_), False | Now(_), True -> Nil
   }
   let engine = start()
   let assert Ok(Nil) = process.receive(recorded, 5000)

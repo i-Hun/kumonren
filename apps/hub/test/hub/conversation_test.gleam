@@ -44,7 +44,7 @@ fn ask(ctx: Context, session: String, question: String) -> Turn {
   turn
 }
 
-fn correct(ctx: Context, session: String, turn: Turn, text: String) {
+fn correct(ctx: Context, session: String, turn: Turn, text: String) -> Nil {
   assert ctx.accept_message(session, "edit", text, "local")
     == Ok(sessions.Accepted(2))
   let event =
@@ -57,15 +57,17 @@ fn correct(ctx: Context, session: String, turn: Turn, text: String) {
     support.call(ctx, turn, turn.token, "events", "edit", [
       #("events", json.preprocessed_array([event])),
     ])
+  Nil
 }
 
-fn finish(ctx: Context, turn: Turn, text: String) {
+fn finish(ctx: Context, turn: Turn, text: String) -> Nil {
   let answer = json.object([#("text", json.string(text))]) |> json.to_string
   let assert #(200, _) =
     support.call(ctx, turn, turn.token, "finish", "end", [
       #("answer", json.string(answer)),
       #("private_draft", json.string("not for the model")),
     ])
+  Nil
 }
 
 fn prepare(ctx: Context, turn: Turn) -> String {
@@ -76,7 +78,7 @@ fn prepare(ctx: Context, turn: Turn) -> String {
   body
 }
 
-fn messages(body: String, field: String) {
+fn messages(body: String, field: String) -> List(history.Event) {
   let decoder = decode.list(history_wire.event_decoder())
   let assert Ok(messages) = json.parse(body, decode.at([field], decoder))
   messages
@@ -110,7 +112,12 @@ pub fn second_model_request_sees_the_first_question_and_answer_test() -> Nil {
 
 const summary_key = "summary--1-100"
 
-fn summarize(ctx: Context, turn: Turn, through: Int, text: String) {
+fn summarize(
+  ctx: Context,
+  turn: Turn,
+  through: Int,
+  text: String,
+) -> #(Int, String) {
   let event =
     json.object([
       #("kind", json.string("summary")),
@@ -122,14 +129,14 @@ fn summarize(ctx: Context, turn: Turn, through: Int, text: String) {
   ])
 }
 
-fn pay(ctx: Context, turn: Turn) {
+fn pay(ctx: Context, turn: Turn) -> #(Int, String) {
   support.call(ctx, turn, turn.token, "model-calls", summary_key, [
     #("model", json.string(support.model)),
     #("tools_bytes", json.int(100)),
   ])
 }
 
-fn work(ctx: Context, turn: Turn, key: String) {
+fn work(ctx: Context, turn: Turn, key: String) -> #(Int, String) {
   let events =
     history_wire.messages([
       history.ModelReply("", "private reasoning", [
@@ -140,7 +147,7 @@ fn work(ctx: Context, turn: Turn, key: String) {
   support.call(ctx, turn, turn.token, "events", key, [#("events", events)])
 }
 
-fn edit(ctx: Context, turn: Turn, key: String) {
+fn edit(ctx: Context, turn: Turn, key: String) -> #(Int, String) {
   support.call(ctx, turn, turn.token, "edit-result", key, [
     #("result", json.int(4)),
     #("action", json.string("remove")),

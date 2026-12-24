@@ -222,7 +222,10 @@ pub fn an_uncertain_start_or_stop_stays_held_even_after_another_state_read_test(
   assert process.receive(events, within: 0) == Error(Nil)
 }
 
-fn blocked(context: Context, started) -> Context {
+fn blocked(
+  context: Context,
+  started: Subject(Subject(Result(sandbox.Output, sandbox.Refusal))),
+) -> Context {
   Context(..context, run: fn(_, _, _) {
     let reply = process.new_subject()
     process.send(started, reply)

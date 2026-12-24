@@ -13,7 +13,7 @@ fn opened(
 ) -> Result(String, Nil) {
   case result {
     Ok(sessions.Opened(turn_id:)) -> Ok(turn_id)
-    _ -> Error(Nil)
+    Ok(sessions.AlreadyOpen(_)) | Ok(sessions.Queued) | Error(_) -> Error(Nil)
   }
 }
 
@@ -22,7 +22,7 @@ fn replayed(
 ) -> Result(String, Nil) {
   case result {
     Ok(sessions.AlreadyOpen(turn_id:)) -> Ok(turn_id)
-    _ -> Error(Nil)
+    Ok(sessions.Opened(_)) | Ok(sessions.Queued) | Error(_) -> Error(Nil)
   }
 }
 
@@ -31,7 +31,7 @@ fn taken(
 ) -> Result(String, Nil) {
   case result {
     Ok(sessions.Claimed(turn_id:, ..)) -> Ok(turn_id)
-    _ -> Error(Nil)
+    Ok(sessions.NothingToClaim) | Error(_) -> Error(Nil)
   }
 }
 
@@ -41,7 +41,7 @@ fn claimed_turns(
   list.count(results, fn(result) {
     case result {
       Ok(sessions.Claimed(..)) -> True
-      _ -> False
+      Ok(sessions.NothingToClaim) | Error(_) -> False
     }
   })
 }
@@ -211,11 +211,7 @@ pub fn equal_claims_never_take_two_turns_test() -> Nil {
     list.repeat(fn() { sessions.claim_turn(turns, key, 60, False) }, 20)
   let results = support.at_once(jobs)
   assert list.all(results, fn(result) {
-    case result {
-      Ok(sessions.Claimed(..)) -> True
-      Error(sessions.TryAgain) -> True
-      _ -> False
-    }
+    taken(result) != Error(Nil) || result == Error(sessions.TryAgain)
   })
   let winners = list.filter_map(results, taken)
   assert !list.is_empty(winners)

@@ -24,7 +24,7 @@ type Team {
   Team(context: Context, root: String, name: String, foreign: String)
 }
 
-pub fn team_operation(of: Operation) {
+pub fn team_operation(of: Operation) -> Nil {
   use db <- support.with_database
   use admin <- company_people.with_administrator(db)
   let context = support.with_sandboxes(support.hub(db, None))
@@ -94,7 +94,7 @@ fn claimed(team: Team) -> #(String, support.Turn) {
   #(session, turn)
 }
 
-fn fail(team: Team, turn: support.Turn) {
+fn fail(team: Team, turn: support.Turn) -> Nil {
   let assert Ok(_) =
     sessions.fail_turn(
       team.context.turns,
@@ -105,7 +105,7 @@ fn fail(team: Team, turn: support.Turn) {
   Nil
 }
 
-fn send_message(of: Operation, team: Team) {
+fn send_message(of: Operation, team: Team) -> Nil {
   let context = team.context
   let session = support.fresh("s")
   let say = fn(name, key, text) { message(team.root, name, key, text) }
@@ -152,7 +152,7 @@ fn send_message(of: Operation, team: Team) {
   ])
 }
 
-fn read_session(of: Operation, team: Team) {
+fn read_session(of: Operation, team: Team) -> Nil {
   let context = team.context
   let read = fn(context, status, path) {
     openapi_calls.expect(context, of, status, openapi_calls.get(path))
@@ -187,7 +187,7 @@ fn read_session(of: Operation, team: Team) {
   ])
 }
 
-fn stop_turn(of: Operation, team: Team) {
+fn stop_turn(of: Operation, team: Team) -> Nil {
   let context = team.context
   let request = fn(root, session, turn_id) {
     openapi_calls.post(

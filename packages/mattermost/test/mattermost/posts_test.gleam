@@ -3,11 +3,9 @@ import gleam/option.{None, Some}
 import mattermost
 import mattermost/database
 
-fn mine(store, post) {
+fn mine(store: mattermost.Store, post: String) -> List(mattermost.Message) {
   let assert Ok(pending) = mattermost.pending(store)
-  list.filter(pending, fn(message: mattermost.Message) {
-    message.post_id == post
-  })
+  list.filter(pending, fn(message) { message.post_id == post })
 }
 
 pub fn a_handled_post_stays_handled_test() -> Nil {
@@ -44,7 +42,12 @@ pub fn a_message_is_pending_until_it_is_done_test() -> Nil {
   assert list.length(mattermost_cards(store, user, channel, id)) == 1
 }
 
-fn mattermost_cards(store, user, channel, prefix) {
+fn mattermost_cards(
+  store: mattermost.Store,
+  user: String,
+  channel: String,
+  prefix: String,
+) -> List(mattermost.Message) {
   let assert Ok(cards) = mattermost.cards(store, user, channel, prefix)
   cards
 }

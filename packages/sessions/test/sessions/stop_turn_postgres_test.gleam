@@ -25,7 +25,10 @@ fn stopped_by(db: pog.Connection, turn_id: String) -> Result(String, Nil) {
   support.code_fact(event, "by")
 }
 
-fn complete(turns: sessions.TurnStore, turn_id: String) {
+fn complete(
+  turns: sessions.TurnStore,
+  turn_id: String,
+) -> Result(sessions.Completed, sessions.Refusal) {
   sessions.complete_turn(
     turns,
     turn_id:,
@@ -35,11 +38,17 @@ fn complete(turns: sessions.TurnStore, turn_id: String) {
   )
 }
 
-fn fail(turns: sessions.TurnStore, turn_id: String) {
+fn fail(
+  turns: sessions.TurnStore,
+  turn_id: String,
+) -> Result(sessions.Failed, sessions.Refusal) {
   sessions.fail_turn(turns, turn_id:, claim_number: 1, code: "engine_crashed")
 }
 
-fn renew(turns: sessions.TurnStore, turn_id: String) {
+fn renew(
+  turns: sessions.TurnStore,
+  turn_id: String,
+) -> Result(Nil, sessions.Refusal) {
   sessions.renew_claim(turns, turn_id:, claim_number: 1, lease_seconds: 60)
 }
 
@@ -198,12 +207,16 @@ pub fn an_answer_and_a_stop_never_both_win_test() -> Nil {
       assert all_are(Ok(sessions.Completed), Error(sessions.TurnFinished))
       assert kinds(db, turn_id) == [opened, claimed, "turn.done"]
     }
-    state -> {
-      assert state == sessions.Stopping
+    sessions.Stopping -> {
       assert all_are(Error(sessions.TurnStopped), Ok(sessions.StopAsked))
       let assert Ok(sessions.StopConfirmed) =
         sessions.confirm_stop(turns, turn_id:, claim_number: 1)
       assert kinds(db, turn_id) == [opened, claimed, asked, stopped]
     }
+    sessions.Running
+    | sessions.Waiting
+    | sessions.Stopped
+    | sessions.Done(..)
+    | sessions.Failed(_) -> panic as "neither the answer nor the stop won"
   }
 }

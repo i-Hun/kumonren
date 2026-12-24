@@ -171,7 +171,7 @@ pub fn pointers_match_the_source_test() -> Nil {
   assert_pointers("atlas-b.json")
 }
 
-fn assert_pointers(name: String) {
+fn assert_pointers(name: String) -> Nil {
   let source = support.frozen(name)
   let values = report.parse(source) |> result_values
   assert values == dict.from_list(support.source_pointers(source))

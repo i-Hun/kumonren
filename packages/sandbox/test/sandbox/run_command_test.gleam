@@ -4,7 +4,7 @@ import sandbox/ports
 import sandbox/run_command/handler.{InvalidCommand}
 import sandbox/support
 
-fn run(text: String, seconds: Int) {
+fn run(text: String, seconds: Int) -> Result(domain.Output, handler.Refusal) {
   handler.handle(support.world(domain.Running).driver, "a-1", text:, seconds:)
 }
 

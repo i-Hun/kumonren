@@ -24,7 +24,7 @@ const command =
     private_draft: "",
   )
 
-fn refused(command) -> domain.Invalid {
+fn refused(command: handler.Command) -> domain.Invalid {
   let assert Error(handler.Rejected(invalid)) =
     handler.handle(unreachable(), command)
   invalid

@@ -14,7 +14,12 @@ import models
 import sessions
 import usage
 
-fn correct(ctx: Context, session: String, key: String, text: String) {
+fn correct(
+  ctx: Context,
+  session: String,
+  key: String,
+  text: String,
+) -> #(Int, String) {
   support.send(
     ctx,
     support.post(
@@ -26,7 +31,7 @@ fn correct(ctx: Context, session: String, key: String, text: String) {
   )
 }
 
-fn pending(ctx: Context, turn: Turn) {
+fn pending(ctx: Context, turn: Turn) -> List(#(Int, String)) {
   let assert #(200, body) =
     support.call(ctx, turn, turn.token, "steering", "steering", [])
   let item = {
@@ -39,7 +44,7 @@ fn pending(ctx: Context, turn: Turn) {
   messages
 }
 
-fn correction(sequence, text) {
+fn correction(sequence: Int, text: String) -> json.Json {
   json.object([
     #("kind", json.string("user")),
     #("sequence", json.int(sequence)),
@@ -47,13 +52,18 @@ fn correction(sequence, text) {
   ])
 }
 
-fn record(ctx: Context, turn: Turn, key, events) {
+fn record(
+  ctx: Context,
+  turn: Turn,
+  key: String,
+  events: List(json.Json),
+) -> #(Int, String) {
   support.call(ctx, turn, turn.token, "events", key, [
     #("events", json.preprocessed_array(events)),
   ])
 }
 
-fn journal(ctx: Context, turn: Turn) {
+fn journal(ctx: Context, turn: Turn) -> List(history.Event) {
   let assert #(200, body) =
     support.call(ctx, turn, turn.token, "history", "history", [])
   let events = decode.list(history_wire.event_decoder())
@@ -137,7 +147,7 @@ pub fn reclaim_replays_a_paid_reply_before_changing_its_input_test() -> Nil {
     == [history.Said(reply), history.Said(history.User("new input"))]
 }
 
-fn reclaim(ctx: Context, id: String, turn: Turn) {
+fn reclaim(ctx: Context, id: String, turn: Turn) -> Turn {
   process.sleep(1100)
   let #(key, body) = support.claim_until(ctx, "Compare " <> id, 1000)
   assert support.text_of(body, "turn_id") == turn.id
@@ -232,7 +242,7 @@ pub fn a_reclaimed_request_cannot_reserve_after_the_new_engine_polls_test() -> N
   assert journal(ctx, b) == [history.Said(history.User("updated"))]
 }
 
-fn meter(ctx: Context, turn: Turn) {
+fn meter(ctx: Context, turn: Turn) -> models.Meter {
   let assert Ok(grant) =
     identity.verify_turn_token(
       ctx.turn_key,

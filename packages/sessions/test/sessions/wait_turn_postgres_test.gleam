@@ -27,7 +27,7 @@ fn claim_of(turns: sessions.TurnStore, session: String) -> Option(Claimed) {
         sessions.fail_turn(turns, turn_id:, claim_number:, code: "drained")
       claim_of(turns, session)
     }
-    _ -> None
+    Ok(sessions.NothingToClaim) | Error(_) -> None
   }
 }
 
@@ -68,7 +68,11 @@ fn turn_id(turns: sessions.TurnStore, session: String) -> String {
   turn.turn_id
 }
 
-fn wake(db: pog.Connection, session: String, turn: String) {
+fn wake(
+  db: pog.Connection,
+  session: String,
+  turn: String,
+) -> Result(Nil, pog.TransactionError(sessions.Refusal)) {
   pog.transaction(db, fn(tx) { sessions.wake_turn(tx, session, turn) })
 }
 

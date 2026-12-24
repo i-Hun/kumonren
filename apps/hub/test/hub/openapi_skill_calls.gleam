@@ -14,7 +14,7 @@ import registry
 import wisp.{type Request}
 import wisp/simulate
 
-pub fn skill_operation(of: Operation) {
+pub fn skill_operation(of: Operation) -> Nil {
   use skills <- skill_support.with_skills
   case of.method, of.path {
     Get, "/api/v1/skills" -> index(of, skills)
@@ -45,7 +45,7 @@ fn failures(
   [away, defect]
 }
 
-fn index(of: Operation, skills: Skills) {
+fn index(of: Operation, skills: Skills) -> Nil {
   skill_support.published(skills, skill_support.mine, "1", "Read the table.")
   let assert #(200, _) =
     skill_support.send(
@@ -74,7 +74,7 @@ fn index(of: Operation, skills: Skills) {
   ])
 }
 
-fn read(of: Operation, skills: Skills) {
+fn read(of: Operation, skills: Skills) -> Nil {
   skill_support.published(
     skills,
     skill_support.mine,
@@ -164,7 +164,7 @@ fn read(of: Operation, skills: Skills) {
   ])
 }
 
-fn history(of: Operation, skills: Skills) {
+fn history(of: Operation, skills: Skills) -> Nil {
   skill_support.published(skills, skill_support.mine, "1", "Read the table.")
   let _ = skill_support.draft(skills, skills.team, "1", "Of the team.")
   let request =
@@ -204,7 +204,7 @@ fn history(of: Operation, skills: Skills) {
   ])
 }
 
-fn version(of: Operation, skills: Skills) {
+fn version(of: Operation, skills: Skills) -> Nil {
   let assert #(200, _) =
     skill_support.send(
       skills,
@@ -239,7 +239,7 @@ fn version(of: Operation, skills: Skills) {
   ])
 }
 
-fn save(of: Operation, skills: Skills) {
+fn save(of: Operation, skills: Skills) -> Nil {
   let request =
     skill_support.save_request(
       skills,
@@ -293,7 +293,7 @@ fn save(of: Operation, skills: Skills) {
   ])
 }
 
-fn step(of: Operation, skills: Skills) {
+fn step(of: Operation, skills: Skills) -> Nil {
   let sha256 =
     skill_support.draft(skills, skill_support.mine, "1", "Read the table.")
   let request =
@@ -388,7 +388,7 @@ fn step(of: Operation, skills: Skills) {
   ])
 }
 
-fn put_in_use(of: Operation, skills: Skills) {
+fn put_in_use(of: Operation, skills: Skills) -> Nil {
   skill_support.published(skills, skill_support.mine, "1", "Read the table.")
   skill_support.published(skills, skill_support.mine, "2", "Read both tables.")
   let request = skill_support.use_request(skills, skill_support.mine, 1, 0)

@@ -1,12 +1,14 @@
 import gleam/erlang/process
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import people/check_person/handler
 import people/domain
 import people/fake
 import people/ports.{Known}
 
-fn active(answer) -> Result(Bool, ports.StoreError) {
+fn active(
+  answer: Result(Option(ports.Known), ports.StoreError),
+) -> Result(Bool, ports.StoreError) {
   let calls = process.new_subject()
   ports.Store(..fake.store(calls), read_person: fn(_) { answer })
   |> handler.handle(fake.person.id)

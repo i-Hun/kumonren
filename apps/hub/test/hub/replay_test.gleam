@@ -64,6 +64,7 @@ pub fn replay_delivers_corrections_only_at_their_recorded_boundary_test() -> Nil
   let assert Error(_) = before_tools([skip("a_dup1"), skip("a"), ..users])
   let assert Error(_) = before_tools([first, skip("a"), skip("a_dup1"), second])
   let assert Error(_) = before_tools(users)
+  Nil
 }
 
 pub fn replay_resumes_between_corrections_or_stops_before_asking_test() -> Nil {
@@ -145,6 +146,7 @@ pub fn replay_resumes_after_skipped_calls_but_cannot_skip_them_twice_test() -> N
   let assert Error(_) = replay.check("test", duplicated, replies, examples.done)
   let misplaced = [opening, reply, b, a, final]
   let assert Error(_) = replay.check("test", misplaced, replies, examples.done)
+  Nil
 }
 
 pub fn tool_error_test() -> Nil {
@@ -224,6 +226,7 @@ pub fn missing_extra_and_reordered_inputs_are_refused_test() -> Nil {
       replies,
       examples.done,
     )
+  Nil
 }
 
 pub fn a_different_request_prefix_is_not_the_same_turn_test() -> Nil {
@@ -278,7 +281,13 @@ pub fn a_shown_image_is_replayed_test() -> Nil {
         case event {
           history.Said(history.ToolResult("a", content, _)) ->
             history.Said(history.ToolResult("a", content, image))
-          other -> other
+          history.Said(history.ToolResult(..))
+          | history.Said(history.System(_))
+          | history.Said(history.User(_))
+          | history.Said(history.ModelReply(..))
+          | history.Compacted(_)
+          | history.CallStarted(_)
+          | history.CallHeld(_) -> event
         }
       }),
     )

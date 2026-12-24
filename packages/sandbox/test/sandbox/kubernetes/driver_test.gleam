@@ -188,7 +188,12 @@ fn expect_post(server: Server(a), path: String, kind: String) -> Exchange {
   exchange
 }
 
-fn failure(exchange: Exchange, code: Int, reason: String, message: String) {
+fn failure(
+  exchange: Exchange,
+  code: Int,
+  reason: String,
+  message: String,
+) -> Nil {
   let status =
     json.object([
       #("apiVersion", json.string("v1")),
@@ -202,7 +207,7 @@ fn failure(exchange: Exchange, code: Int, reason: String, message: String) {
   answer(exchange, code, json.to_string(status))
 }
 
-fn answer(exchange: Exchange, status: Int, body: String) {
+fn answer(exchange: Exchange, status: Int, body: String) -> Nil {
   process.send(exchange.reply, api.Answer(status, body))
 }
 
@@ -215,7 +220,7 @@ fn finish(server: Server(a)) -> a {
 fn exercise(
   run: fn(ports.Driver, domain.Name) -> a,
   check: fn(Server(a)) -> Nil,
-) {
+) -> Nil {
   let assert Ok(path) =
     shellout.command(
       run: "mktemp",
@@ -267,7 +272,7 @@ fn exercise(
   check(Server(server.pid, seen, result))
 }
 
-fn credentials(directory: String) {
+fn credentials(directory: String) -> Nil {
   let certificate = fn(options) {
     let assert Ok(_) =
       shellout.command(

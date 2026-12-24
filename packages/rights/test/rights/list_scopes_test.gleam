@@ -5,7 +5,10 @@ import rights
 import rights/fake
 import rights/ports
 
-fn scopes(person: String, action: rights.Action) {
+fn scopes(
+  person: String,
+  action: rights.Action,
+) -> Result(List(String), rights.Refusal) {
   rights.scopes(fake.people(), person:, action:)
 }
 

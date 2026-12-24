@@ -35,7 +35,7 @@ const ready =
 const summarize =
   "{\"state\":\"summarize\",\"through\":4,\"source\":[{\"kind\":\"assistant\",\"text\":\"\",\"tool_calls\":[{\"id\":\"c\",\"name\":\"atlas.read\",\"arguments\":\"{}\"}]},{\"kind\":\"tool_result\",\"call_id\":\"c\",\"content\":\"old\"}],\"summary_tokens\":30,\"summary_bytes\":10}"
 
-fn answer(text: String) {
+fn answer(text: String) -> fake_hub.Reply {
   Ok(#(
     200,
     "{\"output\":\"{\\\"content\\\":\\\""

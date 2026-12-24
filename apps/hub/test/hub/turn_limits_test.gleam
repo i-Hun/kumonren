@@ -129,7 +129,12 @@ pub fn the_engine_cannot_raise_a_limit_test() -> Nil {
   assert support.count(sends) == 0
 }
 
-fn record(context: Context, turn: Turn, kind: String, extra) -> Nil {
+fn record(
+  context: Context,
+  turn: Turn,
+  kind: String,
+  extra: List(#(String, Json)),
+) -> Nil {
   let event = json.object([#("kind", json.string(kind)), ..extra])
   let events = json.preprocessed_array([event])
   let assert #(200, _) = call(context, turn, "events", [#("events", events)])

@@ -18,7 +18,7 @@ fn unreachable() -> ports.TurnStore {
 const command =
   handler.Command(claim_key: "worker-1", lease_seconds: 60, per_session: True)
 
-fn refused(command) -> domain.Invalid {
+fn refused(command: handler.Command) -> domain.Invalid {
   let assert Error(handler.Rejected(invalid)) =
     handler.handle(unreachable(), command)
   invalid

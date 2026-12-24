@@ -7,6 +7,7 @@ import gleam/erlang/process
 import gleam/list
 import gleam/option.{Some}
 import gleam/result
+import gleam/string
 import pog
 import sessions
 import sessions/lock_holder/sql as lock_holder
@@ -41,19 +42,15 @@ fn claim(
     Ok(sessions.Claimed(turn_id:, claim_number:, ..)) ->
       Ok(#(turn_id, claim_number))
     Ok(sessions.NothingToClaim) -> Error(Nil)
-    Error(refusal) -> panic as { "claim refused: " <> describe(refusal) }
+    Error(refusal) -> panic as { "claim refused: " <> string.inspect(refusal) }
   }
 }
 
-fn describe(refusal: sessions.Refusal) -> String {
-  case refusal {
-    sessions.StoreDefect(detail:) -> detail
-    sessions.TryAgain -> "try again"
-    _ -> "a rule"
-  }
-}
-
-fn complete(turns: sessions.TurnStore, turn_id: String, claim_number: Int) {
+fn complete(
+  turns: sessions.TurnStore,
+  turn_id: String,
+  claim_number: Int,
+) -> Result(sessions.Completed, sessions.Refusal) {
   sessions.complete_turn(
     turns,
     turn_id:,
@@ -63,7 +60,11 @@ fn complete(turns: sessions.TurnStore, turn_id: String, claim_number: Int) {
   )
 }
 
-fn fail(turns: sessions.TurnStore, turn_id: String, claim_number: Int) {
+fn fail(
+  turns: sessions.TurnStore,
+  turn_id: String,
+  claim_number: Int,
+) -> Result(sessions.Failed, sessions.Refusal) {
   sessions.fail_turn(turns, turn_id:, claim_number:, code: "engine_crashed")
 }
 
@@ -72,7 +73,7 @@ fn renew(
   turn_id: String,
   claim_number: Int,
   lease_seconds: Int,
-) {
+) -> Result(Nil, sessions.Refusal) {
   sessions.renew_claim(turns, turn_id:, claim_number:, lease_seconds:)
 }
 
@@ -189,7 +190,7 @@ pub fn renew_refusals_test() -> Nil {
   assert renew(turns, turn_id, 1, minute) == Error(sessions.TurnFinished)
 }
 
-fn await_blocked_claim(tx: pog.Connection, attempts: Int) {
+fn await_blocked_claim(tx: pog.Connection, attempts: Int) -> Nil {
   let assert Ok(waiting) = lock_holder.waiting_on_us(tx)
   case waiting.rows {
     [] if attempts > 0 -> {
@@ -306,7 +307,12 @@ pub fn takeover_and_the_old_answer_never_both_win_test() -> Nil {
   }
 }
 
-fn hold(db: pog.Connection, turn_id: String, claim_number: Int, during) {
+fn hold(
+  db: pog.Connection,
+  turn_id: String,
+  claim_number: Int,
+  during: fn() -> a,
+) -> Result(a, sessions.Refusal) {
   storage.transaction(db, on_failure: fn(_) { sessions.TryAgain }, run: fn(tx) {
     use _ <- result.try(sessions.hold_claim(
       tx,

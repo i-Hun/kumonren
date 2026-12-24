@@ -18,7 +18,7 @@ const retired = #(409, "{\"error\":\"turn_finished\"}")
 
 const released = #(200, "{\"state\":\"released\"}")
 
-fn release(ctx: Context, turn: Turn) {
+fn release(ctx: Context, turn: Turn) -> #(Int, String) {
   support.call(ctx, turn, turn.token, "release", "release", [])
 }
 

@@ -5,7 +5,7 @@ import engine/fake_hub
 import engine/fake_sandbox
 import engine/hub_client.{type Call, Turn}
 import engine/launcher
-import engine/model_profile.{Free, Guided}
+import engine/model_profile.{type ModelProfile, Free, Guided}
 import engine/personal_script
 import engine/turn
 import gleam/bit_array
@@ -38,7 +38,10 @@ fn sandbox(commands: process.Subject(String)) -> fake_sandbox.Fake {
 }
 
 /// A hub whose model looks at an image and then answers with `second`.
-fn hub(image: fake_hub.Reply, second: fn(Int) -> fake_hub.Reply) {
+fn hub(
+  image: fake_hub.Reply,
+  second: fn(Int) -> fake_hub.Reply,
+) -> fake_hub.Hub {
   let count = fake_hub.counter()
   use action, call <- fake_hub.start
   case action, call.key {
@@ -55,7 +58,11 @@ fn kept() -> fake_hub.Reply {
   Ok(#(200, "{\"media_type\":\"image/png\",\"sha256\":\"" <> name <> "\"}"))
 }
 
-fn run(hub: fake_hub.Hub, sees_images: Bool, profile) {
+fn run(
+  hub: fake_hub.Hub,
+  sees_images: Bool,
+  profile: ModelProfile,
+) -> #(turn.End, List(String)) {
   let commands = process.new_subject()
   let fake = sandbox(commands)
   let end =

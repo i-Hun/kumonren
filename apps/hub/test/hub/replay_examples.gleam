@@ -21,7 +21,7 @@ pub type Example {
 
 pub const done = sessions.Done("{\"text\":\"done\"}", "")
 
-pub fn path(example: Example) {
+pub fn path(example: Example) -> String {
   let name = case example {
     Success -> "success"
     ToolError -> "tool-error"
@@ -41,10 +41,10 @@ const marks = "v1:{\"kind\":\"record\"}"
 const last =
   "v1:{\"kind\":\"completion\",\"number\":2,\"max_output_tokens\":0,\"finish\":\"stop\"}"
 
-fn metadata(example: Example) {
+fn metadata(example: Example) -> List(String) {
   let outcome = case example {
     ToolError -> "errored"
-    _ -> "returned"
+    Success | Interrupted -> "returned"
   }
   let reports =
     "v1:{\"kind\":\"reports\",\"reports\":[{\"call_id\":\"a\",\"outcome\":\"returned\"},{\"call_id\":\"a_dup1\",\"outcome\":\""
@@ -52,18 +52,18 @@ fn metadata(example: Example) {
     <> "\"}]}"
   case example {
     Interrupted -> [opening, first, marks]
-    _ -> [opening, first, marks, reports, last]
+    Success | ToolError -> [opening, first, marks, reports, last]
   }
 }
 
-fn calls() {
+fn calls() -> List(agent_loop.ToolCall) {
   [
     agent_loop.tool_call(id: "a", name: "read", arguments: "{}"),
     agent_loop.tool_call(id: "a", name: "read", arguments: "{\"x\":2}"),
   ]
 }
 
-fn call_json(call: agent_loop.ToolCall) {
+fn call_json(call: agent_loop.ToolCall) -> json.Json {
   json.object([
     #("id", json.string(call.id)),
     #("name", json.string(call.name)),
@@ -76,7 +76,7 @@ fn reply(
   text: String,
   reasoning: String,
   calls: List(agent_loop.ToolCall),
-) {
+) -> replay.Reply {
   let output =
     json.object([
       #("content", json.string(text)),
@@ -90,7 +90,7 @@ fn reply(
   )
 }
 
-pub fn fixture(example: Example) {
+pub fn fixture(example: Example) -> #(List(history.Batch), List(replay.Reply)) {
   let assert Ok(expected) = simplifile.read(path(example))
   let events =
     string.split(expected, "\n")
@@ -105,12 +105,12 @@ pub fn fixture(example: Example) {
   let first = reply(1, "", "look", calls())
   let replies = case example {
     Interrupted -> [first]
-    _ -> [first, reply(2, "done", "", [])]
+    Success | ToolError -> [first, reply(2, "done", "", [])]
   }
   #(batches, replies)
 }
 
-fn event(entry: agent_loop.TurnEntry) {
+fn event(entry: agent_loop.TurnEntry) -> history.Event {
   let message = agent_loop.read_message(
     _,
     system: history.System,
@@ -136,7 +136,7 @@ fn event(entry: agent_loop.TurnEntry) {
 
 /// A script independent of the reader. A line beginning with [ is an atomic
 /// journal write; the other lines pin the actual requests, batches and end.
-pub fn trace(example: Example) {
+pub fn trace(example: Example) -> String {
   let lines = process.new_subject()
   let emit = fn(line) { process.send(lines, line) }
   let save = fn(entries) {
@@ -208,12 +208,21 @@ pub fn trace(example: Example) {
       assert agent_loop.denied_code(error) == Ok("turn_stopped")
       emit("{\"end\":\"interrupted\"}")
     }
-    _ -> panic as "unexpected synthetic outcome"
+    agent_loop.TurnFinished(_)
+    | agent_loop.TurnStopped
+    | agent_loop.TurnPaused
+    | agent_loop.TurnWaitingForHuman
+    | agent_loop.TurnBudgetExhausted(_)
+    | agent_loop.TurnRequestLimitReached
+    | agent_loop.TurnContextTooLarge
+    | agent_loop.TurnOutputLimitReached
+    | agent_loop.TurnModelUnavailable
+    | agent_loop.TurnModelDenied(_) -> panic as "unexpected synthetic outcome"
   }
   string.join(drain(lines), "\n") <> "\n"
 }
 
-fn drain(lines: process.Subject(String)) {
+fn drain(lines: process.Subject(String)) -> List(String) {
   case process.receive(lines, within: 0) {
     Ok(line) -> [line, ..drain(lines)]
     Error(Nil) -> []

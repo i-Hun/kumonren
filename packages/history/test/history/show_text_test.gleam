@@ -6,7 +6,7 @@ import history/ports
 import history/show_text/handler
 import history/support
 
-fn add(turn_id: String, text: String) {
+fn add(turn_id: String, text: String) -> Result(Int, handler.Refusal) {
   handler.add(
     fn(turn_id, text) {
       assert #(turn_id, text) == #("turn", "часть 😀")

@@ -16,7 +16,7 @@ fn task() -> domain.NewTask {
   )
 }
 
-fn refused(refusal: domain.Refusal) {
+fn refused(refusal: domain.Refusal) -> Result(domain.Step, ports.StoreError) {
   Error(ports.Refused(refusal))
 }
 

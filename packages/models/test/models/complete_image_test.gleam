@@ -56,6 +56,11 @@ fn run(
   input: String,
   reserve: Result(Nil, ports.MeterError),
   saved: option.Option(ports.SavedAnswer),
+) -> #(
+  Result(handler.Completion, handler.Refusal),
+  List(String),
+  List(Int),
+  List(ports.Request),
 ) {
   let seen: Subject(String) = process.new_subject()
   let maxima: Subject(Int) = process.new_subject()

@@ -66,7 +66,11 @@ pub fn each_refusal_has_its_status_and_code_test() -> Nil {
     == turn_events.Fail(500, "internal")
 }
 
-fn read(source: String, path: List(String), decoder: decode.Decoder(a)) {
+fn read(
+  source: String,
+  path: List(String),
+  decoder: decode.Decoder(a),
+) -> Result(a, json.DecodeError) {
   json.parse(source, decode.at(path, decoder))
 }
 
@@ -80,6 +84,7 @@ pub fn an_event_carries_its_number_kind_facts_and_time_test() -> Nil {
   let assert Ok("2023-11-14T22:13:20Z") =
     read(source, ["created_at"], decode.string)
   let assert Error(_) = read(source, ["text"], decode.dynamic)
+  Nil
 }
 
 pub fn a_part_of_a_reply_carries_its_text_test() -> Nil {

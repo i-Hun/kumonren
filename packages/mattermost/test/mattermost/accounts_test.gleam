@@ -2,7 +2,7 @@ import gleam/option.{None, Some}
 import mattermost
 import mattermost/database
 
-fn code(store, person) -> String {
+fn code(store: mattermost.Store, person: String) -> String {
   let assert Ok(code) = mattermost.issue_code(store, person)
   code
 }

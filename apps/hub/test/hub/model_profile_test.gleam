@@ -50,7 +50,10 @@ pub fn a_free_model_is_planned_against_the_whole_input_test() -> Nil {
 }
 
 /// A summary of `bytes` below half of the input, and what a quarter of it gets.
-fn summary_at_half(bytes: Int, quarter: history.Context) {
+fn summary_at_half(
+  bytes: Int,
+  quarter: history.Context,
+) -> fn(Int) -> history.Context {
   fn(limit) {
     case limit {
       4000 -> history.Summarize(2, [], 1, bytes)

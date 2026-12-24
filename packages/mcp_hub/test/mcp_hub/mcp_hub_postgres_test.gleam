@@ -209,7 +209,7 @@ pub fn a_document_never_changes_test() -> Nil {
     list.filter_map(results, fn(result) {
       case result {
         Ok(mcp_hub.Added(sha256: sha256)) -> Ok(sha256)
-        _ -> Error(Nil)
+        Ok(mcp_hub.AlreadyThere(_)) | Error(_) -> Error(Nil)
       }
     })
   let assert [winner] = winners

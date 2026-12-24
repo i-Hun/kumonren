@@ -7,13 +7,18 @@ import hub/model_profile.{Free, Guided}
 import hub/support
 import models
 
-fn read(values: List(#(String, String))) {
+fn read(
+  values: List(#(String, String)),
+) -> Result(config.Config, config.ConfigError) {
   let values = dict.from_list(values)
   config.read(dict.get(values, _))
 }
 
 /// The settings with one of them changed.
-fn with(name: String, value: String) {
+fn with(
+  name: String,
+  value: String,
+) -> Result(config.Config, config.ConfigError) {
   read(list.append(support.settings(), [#(name, value)]))
 }
 

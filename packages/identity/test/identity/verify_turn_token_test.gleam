@@ -112,7 +112,8 @@ pub fn every_changed_character_is_refused_test() -> Nil {
   let header_end = string.length(header)
   let payload_end = header_end + 1 + string.length(payload)
   string.to_graphemes(token)
-  |> list.index_map(fn(_, index) {
+  |> list.index_map(fn(_, index) { index })
+  |> list.each(fn(index) {
     let changed = replaced(token, index)
     let result = fixtures.verify(changed, 1000, "turn-1")
     let header_or_payload =

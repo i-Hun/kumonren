@@ -4,22 +4,33 @@ import sessions
 import sessions/forced_end/sql as forced
 import sessions/support
 
-fn open(turns, messages) {
+fn open(
+  turns: sessions.TurnStore,
+  messages: sessions.MessageStore,
+) -> #(String, String, String) {
   let id = support.fresh("session")
   let name = support.fresh("sandbox")
   #(id, open_in(turns, messages, id, name), name)
 }
 
-fn open_in(turns, messages, id, name) {
+fn open_in(
+  turns: sessions.TurnStore,
+  messages: sessions.MessageStore,
+  id: String,
+  name: String,
+) -> String {
   let sequence = support.message_in(messages, id, name, "task")
   support.open_turn(turns, id, sequence)
 }
 
-fn claim(turns, key) {
+fn claim(
+  turns: sessions.TurnStore,
+  key: String,
+) -> Result(sessions.Claim, sessions.Refusal) {
   sessions.claim_turn(turns, key, 60, True)
 }
 
-fn next(turns) {
+fn next(turns: sessions.TurnStore) -> Result(sessions.Claim, sessions.Refusal) {
   claim(turns, support.fresh("claim"))
 }
 

@@ -67,7 +67,7 @@ fn decision(path: String, decision: String, digest: String) -> Request {
   ])
 }
 
-pub fn answer_card(of: Operation) {
+pub fn answer_card(of: Operation) -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
   let claimed = fn() {
@@ -78,7 +78,7 @@ pub fn answer_card(of: Operation) {
   card_calls(of, Agent(context, "/api/v1/sessions/", claimed, broken))
 }
 
-pub fn card_calls(of: Operation, agent: Agent) {
+pub fn card_calls(of: Operation, agent: Agent) -> Nil {
   let context = agent.context
   let local = [people.local_user.id]
   let #(session, turn, id, digest) = question(agent, local, 600)

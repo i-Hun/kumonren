@@ -22,7 +22,11 @@ fn capped(store: usage.Store, prefix: String, limit: Int) -> String {
 }
 
 /// One request of 100 microdollars in a turn of its own.
-fn spend_100(store: usage.Store, account: String, shares: List(String)) {
+fn spend_100(
+  store: usage.Store,
+  account: String,
+  shares: List(String),
+) -> Result(usage.Outcome, usage.Refusal) {
   db.reserve_shared(store, db.fresh("r"), account, shares, 100)
 }
 

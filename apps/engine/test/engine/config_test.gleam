@@ -2,7 +2,9 @@ import engine/config
 import gleam/dict
 import gleam/list
 
-fn read(values: List(#(String, String))) {
+fn read(
+  values: List(#(String, String)),
+) -> Result(config.Config, config.ConfigError) {
   config.read(dict.get(dict.from_list(values), _))
 }
 

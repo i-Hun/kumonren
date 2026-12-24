@@ -27,7 +27,7 @@ fn first_changed(answer: domain.Answer) -> domain.Delta {
     list.find(answer.deltas, fn(delta) {
       case delta {
         domain.Changed(..) -> True
-        _ -> False
+        domain.Added(..) | domain.Removed(..) -> False
       }
     })
   delta

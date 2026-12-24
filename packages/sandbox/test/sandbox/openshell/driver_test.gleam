@@ -99,4 +99,5 @@ pub fn removing_an_absent_sandbox_succeeds_test() -> Nil {
   assert driver.removal(Error(ffi.Refused(status: 9, message: "not ready")))
     == Error(ports.NotRunning)
   let assert Error(ports.Unavailable(_)) = driver.removal(Error(ffi.Timeout))
+  Nil
 }

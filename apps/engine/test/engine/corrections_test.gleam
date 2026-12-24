@@ -43,7 +43,7 @@ fn corrections_after(hub: Hub, key: String) -> Send {
   }
 }
 
-fn events(hub: Hub, key: String) {
+fn events(hub: Hub, key: String) -> List(#(String, Int, String, String)) {
   let assert Ok(call) = list.find(hub.calls(), fn(c) { c.key == key })
   let event = {
     use kind <- decode.field("kind", decode.string)

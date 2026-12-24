@@ -19,7 +19,7 @@ fn answered(error: ports.StoreError) -> Result(Nil, handler.Refusal) {
   handler.handle(store(fn(_) { Error(error) }), command)
 }
 
-fn refused(command) -> domain.Invalid {
+fn refused(command: handler.Command) -> domain.Invalid {
   let unreachable =
     store(fn(_) { Error(ports.StoreDefect("the store must not be called")) })
   let assert Error(handler.Rejected(invalid)) =

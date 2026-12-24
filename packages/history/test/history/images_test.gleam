@@ -6,8 +6,8 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import history/codec
 import history/domain.{
-  type Event, type Message, Compacted, ResultRemoved, ResultRetold,
-  ResultShortened, Said, Summarized, ToolResult, User,
+  type Event, type Message, Compacted, ModelReply, ResultRemoved, ResultRetold,
+  ResultShortened, Said, Summarized, System, ToolResult, User,
 }
 import history/planner.{Fits, Limits, Summarize}
 import history/support
@@ -30,7 +30,7 @@ fn images(messages: List(Message)) -> List(Option(String)) {
   list.filter_map(messages, fn(message) {
     case message {
       ToolResult(image:, ..) -> Ok(image)
-      _ -> Error(Nil)
+      System(_) | User(_) | ModelReply(..) -> Error(Nil)
     }
   })
 }

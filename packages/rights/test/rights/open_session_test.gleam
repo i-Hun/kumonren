@@ -6,7 +6,12 @@ import rights
 import rights/fake
 import rights/ports
 
-fn open(store: rights.Store, person: String, name: String, new_id: String) {
+fn open(
+  store: rights.Store,
+  person: String,
+  name: String,
+  new_id: String,
+) -> Result(String, rights.Refusal) {
   rights.open_session(store, person:, name:, new_id:)
 }
 

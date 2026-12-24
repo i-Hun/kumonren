@@ -8,7 +8,12 @@ import sessions
 import sessions/support
 import storage
 
-fn send(db: pog.Connection, id: String, key: String, text: String) {
+fn send(
+  db: pog.Connection,
+  id: String,
+  key: String,
+  text: String,
+) -> Result(sessions.Receipt, sessions.Refusal) {
   use tx <- storage.transaction(db, fn(failure) {
     case failure {
       storage.Unavailable -> sessions.TryAgain
@@ -28,7 +33,7 @@ fn send(db: pog.Connection, id: String, key: String, text: String) {
   |> result.replace(receipt)
 }
 
-fn take(turns, question) {
+fn take(turns: sessions.TurnStore, question: String) -> String {
   let assert Ok(sessions.Claimed(turn_id:, question: asked, claim_number: 1, ..)) =
     sessions.claim_turn(turns, support.fresh("worker"), 3600, False)
   assert asked == question
@@ -64,7 +69,13 @@ pub fn concurrent_submissions_and_completion_keep_the_inbox_in_sequence_test() -
       assert finish() == Ok(sessions.SteeringPending)
       #(first, [next, ..rest])
     }
-    _ -> panic as "unexpected race outcome"
+    None
+    | Some(sessions.Turn(_, sessions.Waiting))
+    | Some(sessions.Turn(_, sessions.Stopping))
+    | Some(sessions.Turn(_, sessions.Stopped))
+    | Some(sessions.Turn(_, sessions.Done(..)))
+    | Some(sessions.Turn(_, sessions.Failed(_))) ->
+      panic as "unexpected race outcome"
   }
   assert list.all(edits, fn(entry) {
     entry.turn == None && entry.correction_read == Some(False)

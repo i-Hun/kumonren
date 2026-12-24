@@ -29,7 +29,7 @@ const released = Ok(#(200, "{\"state\":\"released\"}"))
 
 const waiting = Ok(#(200, "{\"state\":\"waiting\"}"))
 
-fn reply(text: String, calls: List(json.Json)) {
+fn reply(text: String, calls: List(json.Json)) -> fake_hub.Reply {
   let output =
     json.object([
       #("content", json.string(text)),
@@ -39,7 +39,7 @@ fn reply(text: String, calls: List(json.Json)) {
   Ok(#(200, json.to_string(json.object([#("output", json.string(output))]))))
 }
 
-fn send_reply() {
+fn send_reply() -> fake_hub.Reply {
   reply("", [
     json.object([
       #("id", json.string("c1")),

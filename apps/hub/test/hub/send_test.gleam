@@ -55,7 +55,11 @@ pub fn one_yes_gives_exactly_one_send_test() -> Nil {
   assert string.length(first.id) <= 128
 }
 
-fn cards_after_wait(context, session, turn) {
+fn cards_after_wait(
+  context: hub_context.Context,
+  session: String,
+  turn: support.Turn,
+) -> List(send_support.Card) {
   let assert #(200, _) = send_support.wait(context, turn)
   send_support.cards(context, session)
 }

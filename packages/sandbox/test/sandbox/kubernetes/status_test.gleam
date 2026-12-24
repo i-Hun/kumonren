@@ -131,6 +131,7 @@ pub fn a_busy_or_silent_server_is_unavailable_test() -> Nil {
   assert status.failure(api.NoAnswer("closed"))
     == ports.Unavailable("Kubernetes: closed")
   let assert ports.Refused(_) = status.failure(api.NoToken)
+  Nil
 }
 
 fn code(status: Int) -> String {

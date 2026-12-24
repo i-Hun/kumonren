@@ -21,4 +21,5 @@ pub fn a_rollback_of_the_caller_keeps_the_person_test() -> Nil {
     })
   assert people.is_active(store, person_id: person.id) == Ok(True)
   let assert Ok(_) = people.resume_session(store, Some(provider), cookie:)
+  Nil
 }

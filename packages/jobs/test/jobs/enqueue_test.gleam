@@ -6,7 +6,10 @@ import jobs/ports.{JobInserter}
 
 const send = Command(queue: "mail", key: "m-1", payload: "hello", attempts: 3)
 
-fn handle(command: handler.Command, stored) {
+fn handle(
+  command: handler.Command,
+  stored: Result(domain.Stored, ports.StoreError),
+) -> Result(handler.Receipt, handler.Refusal) {
   handler.handle(JobInserter(insert: fn(_) { stored }), command)
 }
 

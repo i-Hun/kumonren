@@ -46,4 +46,5 @@ pub fn nothing_is_left_after_the_end_test() -> Nil {
     process.new_selector()
     |> process.select_specific_monitor(monitor, fn(down) { down })
     |> process.selector_receive(within: 1000)
+  Nil
 }

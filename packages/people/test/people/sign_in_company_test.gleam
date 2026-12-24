@@ -7,7 +7,7 @@ import people/ports
 import people/secret
 import people/sign_in_company/handler.{Command}
 
-fn command(attempt, state) {
+fn command(attempt: attempt.Attempt, state: String) -> handler.Command {
   Command(attempt:, state:, code: "code-1", person_id: "new-person")
 }
 

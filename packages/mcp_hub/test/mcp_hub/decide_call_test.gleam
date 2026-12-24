@@ -26,7 +26,7 @@ fn bytes(hex: String) -> BitArray {
 }
 
 /// The holder of `tok` may call `find` of `crm` and nothing else.
-fn calls() {
+fn calls() -> ports.Calls(String) {
   Calls(
     caller: fn(token) {
       case token {

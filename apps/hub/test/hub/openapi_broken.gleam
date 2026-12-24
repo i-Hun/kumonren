@@ -4,6 +4,7 @@ import audit
 import envoy
 import gleam/erlang/process
 import gleam/list
+import gleam/otp/actor
 import gleam/string
 import hub/context.{type Context, Context}
 import pog
@@ -107,14 +108,17 @@ pub fn journal_defect(context: Context, run: fn(Context) -> a) -> a {
   run(Context(..context, journal:, conversations:))
 }
 
-fn start(name, url: String) {
+fn start(
+  name: process.Name(pog.Message),
+  url: String,
+) -> actor.Started(pog.Connection) {
   let assert Ok(config) = storage.pool(name, url, 1)
   let assert Ok(started) = pog.start(config)
   started
 }
 
 /// The name of a killed pool is free only a moment later.
-fn replace(name, url: String, tries: Int) -> Nil {
+fn replace(name: process.Name(pog.Message), url: String, tries: Int) -> Nil {
   case process.named(name) {
     Error(Nil) -> {
       start(name, url)

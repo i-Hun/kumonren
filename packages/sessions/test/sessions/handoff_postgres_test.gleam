@@ -7,14 +7,21 @@ import sessions/lock_holder/sql as locks
 import sessions/support
 import storage
 
-fn open(turns, messages) {
+fn open(
+  turns: sessions.TurnStore,
+  messages: sessions.MessageStore,
+) -> #(String, String) {
   let id = support.fresh("session")
   let n = support.message(messages, id, "task")
   #(id, support.open_turn(turns, id, n))
 }
 
 /// A session of the person whose sandbox has this name.
-fn open_in(turns, messages, name) {
+fn open_in(
+  turns: sessions.TurnStore,
+  messages: sessions.MessageStore,
+  name: String,
+) -> #(String, String) {
   let id = support.fresh("session")
   let sequence = support.message_in(messages, id, name, "task")
   #(id, support.open_turn(turns, id, sequence))

@@ -1,5 +1,5 @@
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/company.{Invalid, Missing}
 import people
@@ -11,7 +11,9 @@ const settings = [
   #("KUMOREN_PUBLIC_URL", "https://kumoren.acme.example"),
 ]
 
-fn read(values: List(#(String, String))) {
+fn read(
+  values: List(#(String, String)),
+) -> Result(Option(people.Settings), company.Problem) {
   company.read(fn(name) { list.key_find(values, name) })
 }
 

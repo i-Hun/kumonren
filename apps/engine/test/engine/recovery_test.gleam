@@ -40,7 +40,7 @@ type Cut {
   After
 }
 
-fn output(content: String, calls: List(json.Json)) {
+fn output(content: String, calls: List(json.Json)) -> fake_hub.Reply {
   let text =
     json.object([
       #("content", json.string(content)),
@@ -101,12 +101,12 @@ fn run_until(hub: Hub, at: Int, cut: Cut) -> Result(turn.End, Nil) {
             process.sleep_forever()
             Error(Nil)
           }
-          True, _ -> {
+          True, Before | True, After -> {
             process.send(died, Nil)
             process.sleep_forever()
             Error(Nil)
           }
-          False, _ -> hub.send(call)
+          False, Before | False, After -> hub.send(call)
         }
       }
       process.send(ended, fake_hub.run(send, claimed))

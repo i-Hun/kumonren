@@ -9,7 +9,7 @@ import gleam/string
 import sandbox/domain
 import sandbox/kubernetes/manifest.{Settings}
 
-fn settings() {
+fn settings() -> manifest.Settings {
   Settings(
     placement: manifest.defaults(),
     image: "sandbox:1",

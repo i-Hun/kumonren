@@ -112,7 +112,7 @@ fn record_pair(
 fn numeric_fact(facts: Dict(String, audit.Fact), name: String) -> Int {
   case dict.get(facts, name) {
     Ok(audit.Number(value)) -> value
-    _ -> -1
+    Ok(audit.Code(_)) | Error(Nil) -> -1
   }
 }
 

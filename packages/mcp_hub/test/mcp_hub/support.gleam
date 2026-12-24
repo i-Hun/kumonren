@@ -82,31 +82,46 @@ fn field(fields: List(#(String, Value)), name: String) -> Option(Value) {
 /// Every pointer of an integer that the white list allows, found by walking the
 /// source. It does not use the report decoder.
 pub fn source_pointers(source: String) -> List(#(String, Int)) {
-  case decode_value(source) {
-    Fields(fields) ->
-      case field(fields, "rows") {
-        Some(Items(rows)) ->
-          rows
-          |> list.index_map(fn(row, index) { row_pointers(row, index) })
-          |> list.flatten
-        _ -> []
-      }
-    _ -> []
-  }
+  rows_of(source)
+  |> list.index_map(fn(row, index) { row_pointers(row, index) })
+  |> list.flatten
 }
 
 fn row_pointers(row: Value, index: Int) -> List(#(String, Int)) {
-  case row {
-    Fields(fields) ->
-      integer_names
-      |> list.filter_map(fn(name) {
-        case field(fields, name) {
-          Some(Number(value)) ->
-            Ok(#("/rows/" <> int.to_string(index) <> "/" <> name, value))
-          _ -> Error(Nil)
-        }
-      })
-    _ -> []
+  list.filter_map(integer_names, fn(name) {
+    case field(fields_of(row), name) {
+      Some(Number(value)) ->
+        Ok(#("/rows/" <> int.to_string(index) <> "/" <> name, value))
+      None
+      | Some(Text(_))
+      | Some(Decimal(_))
+      | Some(Truth(_))
+      | Some(Items(_))
+      | Some(Fields(_))
+      | Some(Other) -> Error(Nil)
+    }
+  })
+}
+
+/// The rows of a report, none when the source has no list of them.
+fn rows_of(source: String) -> List(Value) {
+  case field(fields_of(decode_value(source)), "rows") {
+    Some(Items(rows)) -> rows
+    None
+    | Some(Text(_))
+    | Some(Number(_))
+    | Some(Decimal(_))
+    | Some(Truth(_))
+    | Some(Fields(_))
+    | Some(Other) -> []
+  }
+}
+
+/// The fields of an object, none for any other value.
+fn fields_of(value: Value) -> List(#(String, Value)) {
+  case value {
+    Fields(fields) -> fields
+    Text(_) | Number(_) | Decimal(_) | Truth(_) | Items(_) | Other -> []
   }
 }
 
@@ -154,24 +169,19 @@ fn collect_token(token: String, under: Bool, acc: Collected) -> Collected {
 
 /// The store names of the rows in a text, in their order.
 pub fn row_stores(source: String) -> List(String) {
-  case decode_value(source) {
-    Fields(fields) ->
-      case field(fields, "rows") {
-        Some(Items(rows)) -> list.filter_map(rows, store_name)
-        _ -> []
-      }
-    _ -> []
-  }
+  list.filter_map(rows_of(source), store_name)
 }
 
 fn store_name(row: Value) -> Result(String, Nil) {
-  case row {
-    Fields(fields) ->
-      case field(fields, "store") {
-        Some(Text(name)) -> Ok(name)
-        _ -> Error(Nil)
-      }
-    _ -> Error(Nil)
+  case field(fields_of(row), "store") {
+    Some(Text(name)) -> Ok(name)
+    None
+    | Some(Number(_))
+    | Some(Decimal(_))
+    | Some(Truth(_))
+    | Some(Items(_))
+    | Some(Fields(_))
+    | Some(Other) -> Error(Nil)
   }
 }
 

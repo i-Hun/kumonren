@@ -18,7 +18,7 @@ import storage
 
 const show_text = "show_text"
 
-fn shown() {
+fn shown() -> List(#(String, json.Json)) {
   [#(show_text, json.bool(True))]
 }
 
@@ -38,7 +38,7 @@ fn parts(events: List(Event)) -> List(#(String, String)) {
     case event {
       Event(kind: "reply.text", request_id:, text: Some(Some(text)), ..) ->
         Ok(#(request_id, text))
-      _ -> Error(Nil)
+      Event(..) -> Error(Nil)
     }
   })
 }

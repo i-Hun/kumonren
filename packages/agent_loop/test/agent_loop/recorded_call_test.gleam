@@ -9,7 +9,7 @@ import gleam/option.{None, Some}
 
 const call_id = "c1"
 
-fn send_call() {
+fn send_call() -> agent_loop.ToolCall {
   agent_loop.tool_call(
     id: call_id,
     name: "send",
@@ -29,7 +29,7 @@ fn run(
   entries: List(TurnEntry),
   report: agent_loop.ToolReport,
   corrections: List(#(Int, String)),
-) {
+) -> #(agent_loop.TurnResult, List(agent_loop.ToolCall), List(TurnEntry)) {
   let executed = process.new_subject()
   let written: Subject(TurnEntry) = process.new_subject()
   let ports =

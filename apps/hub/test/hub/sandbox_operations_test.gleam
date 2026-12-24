@@ -21,7 +21,7 @@ import wisp/simulate
 
 const launcher = "launcher-0123456789abcdef0123456789abcdef"
 
-fn personal(run: fn(Context, String) -> Nil) {
+fn personal(run: fn(Context, String) -> Nil) -> Nil {
   use db <- support.with_database
   let config =
     config.Config(
@@ -34,18 +34,28 @@ fn personal(run: fn(Context, String) -> Nil) {
   run(support.in_sandbox(ctx, name), name)
 }
 
-fn operation() {
+fn operation() -> String {
   crypto.strong_random_bytes(16) |> bit_array.base16_encode
 }
 
-fn post(ctx: Context, bearer: String, path: String, fields) {
+fn post(
+  ctx: Context,
+  bearer: String,
+  path: String,
+  fields: List(#(String, json.Json)),
+) -> #(Int, String) {
   simulate.request(http.Post, "/internal/v1/sandbox-operations/" <> path)
   |> simulate.header("authorization", "Bearer " <> bearer)
   |> simulate.json_body(json.object(fields))
   |> support.send(ctx, _)
 }
 
-fn proof(turn: Turn, name: String, action: String, id: String) {
+fn proof(
+  turn: Turn,
+  name: String,
+  action: String,
+  id: String,
+) -> List(#(String, json.Json)) {
   [
     #("operation_id", json.string(id)),
     #("turn_id", json.string(turn.id)),
@@ -55,7 +65,7 @@ fn proof(turn: Turn, name: String, action: String, id: String) {
   ]
 }
 
-fn finish(ctx: Context, bearer: String, id: String) {
+fn finish(ctx: Context, bearer: String, id: String) -> #(Int, String) {
   post(ctx, bearer, "finish", [#("operation_id", json.string(id))])
 }
 
@@ -206,7 +216,7 @@ pub fn a_person_who_left_gets_no_operation_admitted_test() -> Nil {
 
 const local = "local"
 
-fn facts(entry: audit.RecordedAction, name: String) {
+fn facts(entry: audit.RecordedAction, name: String) -> Result(audit.Fact, Nil) {
   dict.get(entry.action.facts, name)
 }
 

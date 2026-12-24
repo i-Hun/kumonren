@@ -19,7 +19,7 @@ fn first_changed(answer: domain.Answer) -> domain.Delta {
     list.find(answer.deltas, fn(delta) {
       case delta {
         domain.Changed(..) -> True
-        _ -> False
+        domain.Added(..) | domain.Removed(..) -> False
       }
     })
   delta
@@ -30,7 +30,7 @@ fn first_added(answer: domain.Answer) -> domain.Delta {
     list.find(answer.deltas, fn(delta) {
       case delta {
         domain.Added(..) -> True
-        _ -> False
+        domain.Changed(..) | domain.Removed(..) -> False
       }
     })
   delta
@@ -41,7 +41,7 @@ fn first_removed(answer: domain.Answer) -> domain.Delta {
     list.find(answer.deltas, fn(delta) {
       case delta {
         domain.Removed(..) -> True
-        _ -> False
+        domain.Changed(..) | domain.Added(..) -> False
       }
     })
   delta
@@ -155,7 +155,7 @@ fn round_percents(answer: domain.Answer) -> domain.Answer {
             difference:,
             percent: round_two(percent),
           )
-        other -> other
+        domain.Added(..) | domain.Removed(..) -> delta
       }
     }),
     total_sessions_delta: domain.Aggregate(

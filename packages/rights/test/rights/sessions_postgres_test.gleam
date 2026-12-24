@@ -8,11 +8,20 @@ import rights
 import rights/db
 import rights/db/sql
 
-fn open(store: rights.Store, person: String, name: String, new_id: String) {
+fn open(
+  store: rights.Store,
+  person: String,
+  name: String,
+  new_id: String,
+) -> Result(String, rights.Refusal) {
   rights.open_session(store, person:, name:, new_id:)
 }
 
-fn find(store: rights.Store, person: String, name: String) {
+fn find(
+  store: rights.Store,
+  person: String,
+  name: String,
+) -> Result(String, rights.Refusal) {
   rights.find_session(store, person:, name:)
 }
 

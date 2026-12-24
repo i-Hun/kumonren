@@ -109,7 +109,12 @@ pub fn complete_and_fail_at_once_agree_test() -> Nil {
     sessions.Done(answer: "the answer", private_draft: "the draft") ->
       completions == 1
     sessions.Failed(code: "engine_crashed") -> failures == 1
-    _ -> False
+    sessions.Running
+    | sessions.Waiting
+    | sessions.Stopping
+    | sessions.Stopped
+    | sessions.Done(..)
+    | sessions.Failed(_) -> False
   }
 }
 

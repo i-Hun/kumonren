@@ -14,6 +14,7 @@ pub fn the_context_fits_test() -> Nil {
   let events = support.numbered([Said(User("task"))])
   let assert Ok(Fits(messages: [User("task")], ..)) =
     handler.handle(support.holding(events), command)
+  Nil
 }
 
 pub fn an_overflow_is_an_outcome_test() -> Nil {
@@ -38,6 +39,7 @@ pub fn an_overflow_is_an_outcome_test() -> Nil {
       support.holding(events),
       Command(..command, limits: Limits(3000, 1000, 0)),
     )
+  Nil
 }
 
 /// The reasoning goes back to the model, so it takes room in the request:

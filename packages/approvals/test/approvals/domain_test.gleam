@@ -189,6 +189,7 @@ pub fn a_request_is_checked_test() -> Nil {
   assert request("r", ["ann"], 604_801) == Error(Invalid("ttl_seconds"))
   let assert Ok(_) = request("r", ["ann"], 1)
   let assert Ok(_) = request("r", ["ann"], 604_800)
+  Nil
 }
 
 pub fn approvers_are_a_set_test() -> Nil {

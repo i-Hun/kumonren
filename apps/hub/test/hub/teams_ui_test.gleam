@@ -87,7 +87,12 @@ fn give(
   post(ctx, who, "/teams/" <> team, fields)
 }
 
-fn may(db: pog.Connection, who: Signed, team: String, action: rights.Action) {
+fn may(
+  db: pog.Connection,
+  who: Signed,
+  team: String,
+  action: rights.Action,
+) -> Result(Nil, rights.Refusal) {
   rights.check(
     rights.postgres(db),
     person: who.person.id,

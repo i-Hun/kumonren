@@ -9,7 +9,7 @@ import gleam/json
 import gleam/option.{None, Some}
 import gleam/string
 
-fn parses(text: String) {
+fn parses(text: String) -> Nil {
   let assert Ok(_) = json.parse(from: text, using: decode.dynamic)
   Nil
 }

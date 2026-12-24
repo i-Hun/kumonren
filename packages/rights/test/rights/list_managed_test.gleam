@@ -6,7 +6,7 @@ import rights/domain
 import rights/fake
 import rights/ports
 
-fn managed(person: String) {
+fn managed(person: String) -> Result(rights.Management, rights.Refusal) {
   let store =
     ports.Store(..fake.people(), list_teams: fn() {
       Ok([domain.Team("finance"), domain.Team("legal")])

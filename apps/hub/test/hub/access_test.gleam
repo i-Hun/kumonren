@@ -38,7 +38,12 @@ fn someone(name: String) -> Person {
 }
 
 /// What the pages do with a message of a signed-in person.
-fn ask(ctx: Context, person: Person, name: String, text: String) {
+fn ask(
+  ctx: Context,
+  person: Person,
+  name: String,
+  text: String,
+) -> #(Int, String) {
   let response = {
     use id <- access.open_conversation(ctx, person, name)
     let assert Ok(_) =
@@ -48,7 +53,7 @@ fn ask(ctx: Context, person: Person, name: String, text: String) {
   #(response.status, simulate.read_body(response))
 }
 
-fn read(ctx: Context, person: Person, name: String) {
+fn read(ctx: Context, person: Person, name: String) -> #(Int, String) {
   let response = {
     use id <- access.require_conversation(ctx, person, name)
     let visit = people.Visit(person:, form_key: "f")
@@ -63,7 +68,12 @@ fn read(ctx: Context, person: Person, name: String) {
   #(response.status, simulate.read_body(response))
 }
 
-fn stop(ctx: Context, person: Person, name: String, turn_id: String) {
+fn stop(
+  ctx: Context,
+  person: Person,
+  name: String,
+  turn_id: String,
+) -> #(Int, String) {
   let response = {
     use id <- access.require_conversation(ctx, person, name)
     session_api.stop_turn(ctx, id, turn_id)

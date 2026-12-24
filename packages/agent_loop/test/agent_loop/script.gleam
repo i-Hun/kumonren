@@ -44,7 +44,7 @@ pub fn sessions_delta(answer: domain.Answer) -> domain.Delta {
     list.find(answer.deltas, fn(delta) {
       case delta {
         domain.Changed(field: "sessions", ..) -> True
-        _ -> False
+        domain.Changed(..) | domain.Added(..) | domain.Removed(..) -> False
       }
     })
   delta

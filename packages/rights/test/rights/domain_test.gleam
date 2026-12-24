@@ -1,7 +1,7 @@
 //// The table of rights, and that both questions about it give one answer.
 
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import rights/domain.{
   Company, Denied, Held, Lead, Member, NotFound, Personal, Publish, Team, Use,
   Write,
@@ -9,7 +9,10 @@ import rights/domain.{
 
 const actions = [Use, Write, Publish]
 
-fn answers(held: List(domain.Held), scope: domain.Scope) {
+fn answers(
+  held: List(domain.Held),
+  scope: domain.Scope,
+) -> List(Result(Nil, domain.Refusal)) {
   list.map(actions, domain.allows("ann", held, scope, _))
 }
 
@@ -116,7 +119,11 @@ pub fn who_changes_roles_test() -> Nil {
     == Error(NotFound)
 }
 
-fn change(last, role, seen) {
+fn change(
+  last: Option(domain.Change),
+  role: Option(domain.Role),
+  seen: Int,
+) -> Result(domain.Outcome, domain.Refusal) {
   domain.change(last, role:, seen:, person: "ann")
 }
 

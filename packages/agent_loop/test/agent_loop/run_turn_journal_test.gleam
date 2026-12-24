@@ -17,7 +17,11 @@ pub fn record_failure_stops_everything_test() -> Nil {
     list.any(entries, fn(entry) {
       case entry {
         domain.Said(ports.Assistant(..)) -> True
-        _ -> False
+        domain.Said(ports.System(_))
+        | domain.Said(ports.User(_))
+        | domain.Said(ports.ToolResult(..))
+        | domain.Dispatched(_)
+        | domain.Held(_) -> False
       }
     })
   }
@@ -84,7 +88,10 @@ pub fn every_started_call_is_marked_before_its_batch_test() -> Nil {
     list.take_while(logs, fn(log) {
       case log {
         support.Executed(_) -> False
-        _ -> True
+        support.Requested(_)
+        | support.Recorded(..)
+        | support.Controlled(_)
+        | support.SteeringRead -> True
       }
     })
   let marked = list.flatten(support.recorded(before))

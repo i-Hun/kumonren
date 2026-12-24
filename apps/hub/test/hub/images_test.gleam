@@ -82,7 +82,12 @@ fn event(kind: String, fields: List(#(String, Json))) -> Json {
 }
 
 /// Records a call of the tool with a result that shows this image.
-fn record(context: Context, turn: Turn, id: String, image: Option(String)) {
+fn record(
+  context: Context,
+  turn: Turn,
+  id: String,
+  image: Option(String),
+) -> #(Int, String) {
   let made =
     json.object([
       #("id", json.string(id)),
@@ -124,7 +129,12 @@ fn input(image: String) -> String {
   <> "\"}]}"
 }
 
-fn ask(context: Context, turn: Turn, key: String, input: String) {
+fn ask(
+  context: Context,
+  turn: Turn,
+  key: String,
+  input: String,
+) -> #(Int, String) {
   let body = support.model_body_with(support.model, input)
   support.call(context, turn, turn.token, "model-calls", key, body)
 }

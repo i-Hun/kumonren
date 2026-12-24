@@ -21,12 +21,14 @@ pub fn no_server_is_a_typed_failure_test() -> Nil {
       with: fn(_, _) { Nil },
     )
   let assert Error(ffi.Unreachable(_)) = answer
+  Nil
 }
 
 pub fn a_name_becomes_an_address_or_a_typed_failure_test() -> Nil {
   assert ffi.ipv4("127.0.0.1") == Ok("127.0.0.1")
   assert ffi.ipv4("localhost") == Ok("127.0.0.1")
   let assert Error(_) = ffi.ipv4("nobody.invalid")
+  Nil
 }
 
 pub fn a_stream_without_a_server_is_a_typed_failure_test() -> Nil {
@@ -99,4 +101,5 @@ pub fn no_provider_is_a_typed_failure_test() -> Nil {
     ffi.oidc_exchange(client, "code", "n", "v")
   let assert Error("unanswered " <> _) =
     ffi.oidc_refresh(client, "token", "subject")
+  Nil
 }

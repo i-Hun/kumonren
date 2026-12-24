@@ -23,10 +23,13 @@ fn session(hub: Hub, person: Person) -> String {
 }
 
 fn entries(hub: Hub, person: Person) -> List(sessions.Entry) {
-  case sessions.read_session(hub.context.turns, session(hub, person)) {
-    Ok(entries) -> entries
-    Error(sessions.UnknownSession) -> []
-    Error(refusal) -> panic as string.inspect(refusal)
+  let read = sessions.read_session(hub.context.turns, session(hub, person))
+  case read == Error(sessions.UnknownSession) {
+    True -> []
+    False -> {
+      let assert Ok(entries) = read
+      entries
+    }
   }
 }
 

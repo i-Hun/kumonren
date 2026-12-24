@@ -73,6 +73,7 @@ pub fn what_cannot_shrink_is_too_large_test() -> Nil {
     support.numbered(list.append(steps(1, 30), list.drop(steps(1, 3000), 1)))
   let assert TooLarge(limit: 500, ..) =
     planner.plan(events, Limits(500, 5000, 0))
+  Nil
 }
 
 pub fn limits_without_room_are_refused_test() -> Nil {

@@ -9,7 +9,7 @@ import gleam/list
 import gleam/string
 import mcp_hub
 
-fn config(servers) {
+fn config(servers: List(#(String, String))) -> Result(String, String) {
   mcp_hub.gateway_config(
     port: 3000,
     hub: "hub:4443",

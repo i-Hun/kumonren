@@ -24,6 +24,7 @@ pub fn a_replay_is_reported_test() -> Nil {
 pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   let assert Error(ports.Refused(domain.Invalid(field: "request_id"))) =
     handler.handle(fake.unreachable(), Command(request_id: "a b"))
+  Nil
 }
 
 pub fn store_errors_stay_typed_test() -> Nil {

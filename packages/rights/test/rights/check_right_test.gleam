@@ -5,7 +5,11 @@ import rights
 import rights/fake
 import rights/ports
 
-fn check(person: String, action: rights.Action, scope: String) {
+fn check(
+  person: String,
+  action: rights.Action,
+  scope: String,
+) -> Result(Nil, rights.Refusal) {
   rights.check(fake.people(), person:, action:, scope:)
 }
 
