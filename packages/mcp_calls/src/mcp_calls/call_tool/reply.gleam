@@ -88,6 +88,8 @@ fn result_decoder(schema: Schema) -> Decoder(Reply) {
       }
     })
     |> string.join("\n")
+    // PostgreSQL stores no zero character.
+    |> string.replace("\u{0000}", "")
   decode.success(case kind, failed, text {
     // How a no of the hub begins (`mcp_hub`). A server can say the same, so only
     // the record of the call tells whether it was sent.
@@ -102,8 +104,8 @@ fn result_decoder(schema: Schema) -> Decoder(Reply) {
 fn known(code: String) -> String {
   let letters = string.to_graphemes("abcdefghijklmnopqrstuvwxyz_")
   let characters = string.to_graphemes(string.slice(code, 0, code_limit + 1))
-  let short = list.length(characters) > code_limit
-  case short || !list.all(characters, list.contains(letters, _)) {
+  let short = list.length(characters) <= code_limit
+  case short && list.all(characters, list.contains(letters, _)) {
     True -> code
     False -> "unknown"
   }
@@ -146,9 +148,7 @@ fn text_decoder() -> Decoder(Option(String)) {
   decode.map(decode.string, Some)
 }
 
-/// PostgreSQL stores no zero character.
 fn cut(text: String) -> String {
-  let text = string.replace(text, "\u{0000}", "")
   let bytes = <<text:utf8>>
   let size = bit_array.byte_size(bytes)
   case size > limit {

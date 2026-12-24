@@ -146,6 +146,8 @@ pub fn a_schema_that_would_not_be_obeyed_is_refused_test() -> Nil {
   }
   assert problem("{\"type\":\"string\",\"pattern\":\"^a\"}")
     == ": a schema without \"pattern\""
+  assert problem("{\"type\":\"string\",\"writeOnly\":true}")
+    == ": a schema without \"writeOnly\""
   assert problem("{\"$ref\":\"#/$defs/a\"}") == ": a schema without \"$ref\""
   assert problem("{}") == "type: Field"
   assert problem("true") == ": Dict"

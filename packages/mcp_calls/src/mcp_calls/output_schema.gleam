@@ -35,14 +35,14 @@ type Kind {
 /// The keywords that `show` obeys.
 const checked = ["type", "enum", "properties", "items", "additionalProperties"]
 
-/// Those that let no value through that `show` holds back.
+/// Those that only say something: `format` is one in JSON schema too.
 const remarks = [
-  "$schema", "$comment", "title", "description", "default", "format", "examples",
-  "deprecated", "readOnly", "writeOnly", "required",
+  "$schema", "$comment", "title", "description", "default", "deprecated",
+  "format", "examples", "readOnly", "required",
 ]
 
-/// Takes a schema only when `show` obeys all of it: a `pattern` that nobody
-/// checks would look like a guard.
+/// Takes no other keyword: a `pattern` that nobody checks, or a `writeOnly`, would
+/// look like a guard.
 pub fn decoder() -> Decoder(Schema) {
   use <- decode.recursive
   use fields <- decode.then(decode.dict(decode.string, decode.dynamic))
@@ -188,7 +188,7 @@ pub fn show(
   structured structured: Option(Value),
   text text: String,
 ) -> Shown {
-  let plain = schema.kinds != [] || schema.only == None
+  let plain = schema.kinds == [Text] && schema.only == None
   use <- bool.guard(plain, Shown(text:, left_out: False))
   let answer = case structured {
     Some(value) -> Ok(value)

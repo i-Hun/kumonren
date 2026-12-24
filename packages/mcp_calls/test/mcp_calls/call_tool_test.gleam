@@ -121,6 +121,8 @@ pub fn a_no_of_the_hub_is_not_an_answer_of_the_tool_test() -> Nil {
   assert answered(body("false", text)) == Answered(text)
   assert answered(body("true", "kumoren refused: customer SECRET"))
     == Refused("unknown")
+  assert answered(body("true", "kumoren refused: " <> string.repeat("a", 41)))
+    == Refused("unknown")
 }
 
 pub fn an_error_says_nothing_about_the_server_test() -> Nil {
@@ -181,4 +183,5 @@ pub fn a_long_answer_is_cut_between_letters_test() -> Nil {
   assert string.starts_with(cut, "a" <> string.repeat("й", 9999) <> "\n[cut")
   assert string.contains(cut, "20001 bytes")
   assert answered(body("a\\u0000b")) == Answered("ab")
+  assert answered(body("\\u0000")) == Answered("done, without a text")
 }
