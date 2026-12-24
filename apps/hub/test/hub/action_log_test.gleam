@@ -57,6 +57,9 @@ pub fn a_refused_company_sign_in_is_recorded_test() -> Nil {
   let provider =
     people.custom_provider(
       issuer: "https://login.example",
+      fresh_seconds: 300,
+      grant_secret: "a secret of the tests",
+      grant_url: fn(_, _) { Ok("https://login.example") },
       sign_in_url: fn(_) { Ok("https://login.example/authorize") },
       exchange: fn(_, _) { Error(people.ProviderRefused("invalid_grant")) },
       refresh: fn(_, _) { Error(people.ProviderRefused("invalid_grant")) },

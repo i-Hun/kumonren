@@ -2,6 +2,7 @@ import envoy
 import gleam/bit_array
 import gleam/crypto
 import gleam/erlang/process
+import gleam/list
 import mattermost
 import mattermost/database/sql
 import pog
@@ -22,4 +23,17 @@ pub fn fresh() -> String {
 pub fn forget_floor(db: pog.Connection) -> Nil {
   let assert Ok(_) = sql.forget_floor(db)
   Nil
+}
+
+/// Runs every job at the same time and collects the answers in their order.
+pub fn at_once(jobs: List(fn() -> a)) -> List(a) {
+  list.map(jobs, fn(job) {
+    let inbox = process.new_subject()
+    process.spawn(fn() { process.send(inbox, job()) })
+    inbox
+  })
+  |> list.map(fn(inbox) {
+    let assert Ok(value) = process.receive(inbox, within: 5000)
+    value
+  })
 }

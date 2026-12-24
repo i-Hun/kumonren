@@ -2,6 +2,7 @@
 
 import gleam/int
 import gleam/list
+import gleam/option.{Some}
 import gleam/string
 import identity
 import identity/fixtures
@@ -138,11 +139,21 @@ pub fn limits_pass_test() -> Nil {
           "mcp/server:tool",
           "file.name",
         ],
+        written_agent: Some("team/ops/on-call:3"),
       ),
       60,
     )
   let assert Ok(_) = issue(tools([]), 60)
   Nil
+}
+
+pub fn written_agent_rules_test() -> Nil {
+  let written = fn(agent) {
+    identity.Grant(..fixtures.grant(), written_agent: Some(agent))
+  }
+  let assert Ok(_) = issue(written(string.repeat("a", 200)), 60)
+  use agent <- list.each(["", "team/ops/on call:3", string.repeat("a", 201)])
+  assert invalid_field(issue(written(agent), 60)) == "written_agent"
 }
 
 pub fn lifetime_rules_test() -> Nil {
