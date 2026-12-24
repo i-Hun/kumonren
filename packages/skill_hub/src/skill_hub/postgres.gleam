@@ -33,7 +33,14 @@ pub fn find_cards(
 ) -> Result(Dict(String, domain.Card), registry.Refusal) {
   use found <- result.map(query(sql.find_cards(db, digests)))
   list.map(found.rows, fn(row) {
-    #(row.sha256, domain.Card(name: row.name, description: row.description))
+    #(
+      row.sha256,
+      domain.Card(
+        name: row.name,
+        description: row.description,
+        agent: row.agent,
+      ),
+    )
   })
   |> dict.from_list
 }

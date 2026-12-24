@@ -16,7 +16,7 @@ import pog
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type FindCardsRow {
-  FindCardsRow(sha256: String, name: String, description: String)
+  FindCardsRow(sha256: String, name: String, description: String, agent: Bool)
 }
 
 /// The cards of those texts that passed the check.
@@ -32,11 +32,12 @@ pub fn find_cards(
     use sha256 <- decode.field(0, decode.string)
     use name <- decode.field(1, decode.string)
     use description <- decode.field(2, decode.string)
-    decode.success(FindCardsRow(sha256:, name:, description:))
+    use agent <- decode.field(3, decode.bool)
+    decode.success(FindCardsRow(sha256:, name:, description:, agent:))
   }
 
   "-- The cards of those texts that passed the check.
-select sha256, name, description
+select sha256, name, description, agent
 from skill_hub.card
 where sha256 = any($1);
 "

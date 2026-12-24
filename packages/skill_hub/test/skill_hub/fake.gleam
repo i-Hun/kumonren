@@ -35,7 +35,21 @@ pub const card =
   domain.Card(
     name: "month-report",
     description: "Makes the report of a month from its tables.",
+    agent: False,
   )
+
+/// An agent with two MCP servers and two skills.
+pub const agent =
+  "---
+name: on-call
+description: Looks into an alert.
+tools: [sandbox, monitoring/*, jira/create_issue]
+skills:
+  - team/ops/incident
+  - company/tone
+---
+Look at the alert first.
+"
 
 pub const key =
   domain.Key(
