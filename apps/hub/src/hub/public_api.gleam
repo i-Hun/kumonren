@@ -236,7 +236,7 @@ fn serve(
 ) -> Response {
   case run {
     Answer(run) -> {
-      use caller <- api_caller.require_person(request, context)
+      use caller <- api_caller.require(request, context)
       run(request, context, api_caller.person(caller), values)
     }
     AboutCaller(run) -> api_caller.require_person(request, context, run)

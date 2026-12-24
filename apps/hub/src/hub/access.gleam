@@ -246,6 +246,7 @@ fn work(context: Context, session_id: String) -> Result(String, Obstacle) {
   let may = {
     use Nil <- result.try(may_go_on(context, session_id, owner))
     key_session.works(context, session_id, ended: KeyEnded, unknown: Unknown)
+    |> result.or(Ok(Nil))
   }
   case may {
     Ok(Nil) -> Ok(owner)

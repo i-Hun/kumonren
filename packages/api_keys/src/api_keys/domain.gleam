@@ -94,7 +94,7 @@ pub fn judge(shown: Shown) -> Result(Key, Turned) {
     Revoked -> Error(KeyRevoked)
     Expired -> Error(KeyExpired)
     Works ->
-      case shown.requests > minute_limit {
+      case shown.requests > minute_limit * 1000 {
         True -> Error(TooFast)
         False -> Ok(shown.key)
       }

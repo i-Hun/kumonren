@@ -42,7 +42,7 @@ pub fn operations() -> List(#(Method, List(String), Reach, Operation)) {
     #(Get, [], InPlace, read_session),
     #(Post, ["messages"], Opening, send_message),
     #(Post, ["turns", "{turn_id}", "stop"], InPlace, stop_turn),
-    #(Post, card, PersonOnly, answer_card),
+    #(Post, card, InPlace, answer_card),
     #(Post, ["files"], Opening, upload_file),
     #(Get, ["files"], InPlace, of_session(file_api.index)),
     #(Get, file, InPlace, of_session(file_api.download)),

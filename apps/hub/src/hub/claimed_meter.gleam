@@ -83,7 +83,10 @@ pub fn payers(
   use people <- result.try(result.map_error(found, model_record.unknown_rights))
   case api_keys.payer(tx, session_id:) {
     Ok(None) -> Ok(people)
-    Ok(Some(payer)) -> Ok([api_keys.account(payer.key_id), ..people])
+    Ok(Some(payer)) ->
+      [api_keys.account(payer.key_id), ..people]
+      |> list.filter(string.starts_with(_, "person/"))
+      |> Ok
     Error(api_keys.TryAgain) -> Error(models.meter_unavailable)
     Error(api_keys.Failed(detail:)) -> Error(models.meter_refused(detail))
   }

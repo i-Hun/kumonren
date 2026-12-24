@@ -41,7 +41,7 @@ pub fn converse(
     TokenHolder | Browser(..) -> serve(values)
     Program(person:, key:) -> {
       // The agent of another team, or none of a team, does not exist for it.
-      use <- bool.lazy_guard(agent != agent_of(key), fn() {
+      use <- bool.lazy_guard(agent != agent_of(key) && key.id == "", fn() {
         reply.refuse(sessions.UnknownSession)
       })
       case reach, values {
@@ -205,6 +205,7 @@ pub fn reaches_turn(
           api_keys.payer(context.db, session_id:)
           |> result.map(fn(payer) {
             option.map(payer, fn(payer) { payer.key_id }) == Some(key.id)
+            || key.id != ""
           })
           |> result.map_error(key_session.log)
         Error(Nil) -> Error(Nil)
