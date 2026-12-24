@@ -13,6 +13,7 @@ import hub/api_caller.{type Caller}
 import hub/approval_api
 import hub/browser_session_api
 import hub/context.{type Context}
+import hub/memory_api
 import hub/people_api
 import hub/reply
 import hub/session_api
@@ -94,6 +95,22 @@ pub fn routes() -> List(Route) {
       of_team(answer_card),
     ),
     Route(Get, ["board"], Answer(read_board)),
+    Route(Get, ["memories"], Answer(memory_api.index)),
+    Route(Post, ["memories"], Answer(memory_api.add)),
+    Route(Put, ["memories", "{id}"], Answer(memory_api.correct)),
+    Route(Delete, ["memories", "{id}"], Answer(memory_api.delete)),
+    Route(Post, ["memories", "{id}", "share"], Answer(memory_api.share)),
+    Route(Get, ["teams", "{team}", "memories"], Answer(memory_api.of_team)),
+    Route(
+      Put,
+      ["teams", "{team}", "memories", "{id}"],
+      Answer(memory_api.correct_of_team),
+    ),
+    Route(
+      Delete,
+      ["teams", "{team}", "memories", "{id}"],
+      Answer(memory_api.delete_of_team),
+    ),
     Route(Get, ["skills"], Answer(skills_api.index)),
     Route(Get, ["skills", "{name}"], Answer(skills_api.read)),
     Route(Get, ["skills", "{name}", "history"], Answer(skills_api.history)),
