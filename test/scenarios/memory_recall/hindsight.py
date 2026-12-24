@@ -44,7 +44,7 @@ IMAGE = (
 )
 BATCH = 100
 CONCURRENCY = 4
-HEALTH_TIMEOUT = 1800  # seconds; the container downloads its models at start
+START_TIMEOUT = 1800  # seconds; the own container downloads its models at start
 RECALL_TIMEOUT = 1800  # seconds; a large reranker on a busy CPU takes over a minute
 MEASURED = "Hindsight recall called directly: the hub port does not exist yet"
 
@@ -74,14 +74,16 @@ def docker(*args, timeout=120):
     return done.stdout.strip()
 
 
-def wait_for_health(url):
-    deadline = time.monotonic() + HEALTH_TIMEOUT
+def wait_for_health(url, timeout=300, alive=lambda: None):
+    """`alive` raises Failed when there is nothing left to wait for."""
+    deadline = time.monotonic() + timeout
     while True:
         try:
             return call("GET", f"{url}/health", timeout=10)
         except Failed as error:
             if time.monotonic() > deadline:
-                raise Failed(f"Hindsight is not healthy after {HEALTH_TIMEOUT} s: {error}") from error
+                raise Failed(f"Hindsight is not healthy after {timeout} s: {error}") from error
+            alive()
             time.sleep(2)
 
 
@@ -99,12 +101,15 @@ def server(url, embeddings, reranker):
     if reranker:
         options += ["-e", "HINDSIGHT_API_RERANKER_PROVIDER=local"]
         options += ["-e", f"HINDSIGHT_API_RERANKER_LOCAL_MODEL={reranker}"]
+        # By default it stops after 300 s and returns a partly reranked list without an error.
+        options += ["-e", "HINDSIGHT_API_RERANKER_LOCAL_TIMEOUT=0"]
     try:
         publish = ["-p", "127.0.0.1::8888"]
         # The first run pulls the image.
         docker("run", "--rm", "-d", "--name", name, *publish, *options, IMAGE, timeout=1800)
         own = "http://" + docker("port", name, "8888/tcp").splitlines()[0]
-        wait_for_health(own)
+        # --rm removes a container that has exited, so `docker port` fails for it.
+        wait_for_health(own, START_TIMEOUT, lambda: docker("port", name))
         yield own
     finally:
         subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True, timeout=60)

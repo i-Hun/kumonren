@@ -30,9 +30,9 @@ The first two Hindsight rows are one result seen twice. Its default reranker, `h
 
 `BAAI/bge-reranker-v2-m3` was the one further reranker tried; questions, records and threshold did not change. Hindsight and the reference returned the same five records in the same order for all 50 questions. Both rescore all 200 records, so on this set the gain belongs to the reranker, not to Hindsight. The set is too small to compare retrieval before reranking.
 
-The proposed threshold is 0.84: Hindsight fails it with its default reranker and passes it with bge-reranker-v2-m3. The 300 ms p95 bound is **not measured**, so the gate as a whole is not passed and the decision returns to the owner. The host (16 threads) had no quiet window: load average 27 to 95 over all runs, and the run on 10,000 records was stopped after ingestion. Under that load bge-reranker-v2-m3 on CPU took 24 to 106 s to rescore 200 records; this is not a p95, but it makes 300 ms on CPU unlikely.
+The proposed threshold is 0.84: Hindsight fails it with its default reranker and passes it with bge-reranker-v2-m3. The 300 ms p95 bound is **not measured**, so the gate as a whole is not passed and the decision returns to the owner. The host (16 threads) had no quiet window: load average 27 to 95 over all runs. Earlier runs gave a p95 of 6 to 9 s on 200 records, and the run on 10,000 records was stopped after ingestion. Under that load bge-reranker-v2-m3 on CPU took 24 to 106 s to rescore 200 records; this is not a p95, but it makes 300 ms on CPU unlikely.
 
-The Hindsight reranker variants were run against a server started by hand, then `hindsight.py quality --url http://127.0.0.1:18888`; `--reranker <model>` now does the same in its own container. The reference is `run.py rerank`, here with the reranker on a GPU (`--device cuda`):
+The Hindsight reranker variants were run against a server started by hand, then `hindsight.py quality --url http://127.0.0.1:18888`; `--reranker <model>` now does this for a local cross-encoder in its own container. The reference is `run.py rerank`, here with the reranker on a GPU (`--device cuda`):
 
 ```sh
 docker run --rm -d -p 127.0.0.1:18888:8888 -e HINDSIGHT_API_LLM_PROVIDER=none \
