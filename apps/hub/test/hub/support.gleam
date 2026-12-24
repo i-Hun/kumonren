@@ -96,6 +96,10 @@ fn nobody_owns() -> context.Conversations {
     find_team: fn(_, _, _) { Error(rights.TryAgain) },
     team: fn(_) { Error(rights.NotFound) },
     may_use: fn(_, _) { Error(rights.TryAgain) },
+    scopes: fn(_) { Error(rights.TryAgain) },
+    of_person: fn(_) { Error(storage.Unavailable) },
+    of_all: fn() { Error(storage.Unavailable) },
+    record_change: fn(_, _) { Error(storage.Unavailable) },
   )
 }
 

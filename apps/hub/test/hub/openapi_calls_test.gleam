@@ -2,7 +2,8 @@
 //// error. An operation must show every status that the document lists for it.
 //// One test walks the document, so an operation without calls fails it.
 
-import gleam/http.{Get, Post}
+import gleam/bool
+import gleam/http.{Delete, Get, Post, Put}
 import gleam/json
 import gleam/list
 import gleam/option.{None}
@@ -13,6 +14,7 @@ import hub/openapi.{type Operation, Operation}
 import hub/openapi_broken as broken
 import hub/openapi_calls
 import hub/openapi_card_calls
+import hub/openapi_conversation_calls
 import hub/openapi_event_calls
 import hub/openapi_skill_calls
 import hub/openapi_skill_sharing_calls
@@ -27,6 +29,7 @@ import wisp/simulate
 
 pub fn every_documented_operation_answers_as_described_test() -> Nil {
   use of <- list.each(openapi.documented_operations(openapi.document()))
+  use <- bool.guard(list.contains(of_the_list, of), Nil)
   case of.method, of.path {
     Post, "/api/v1/sessions/{name}/messages" -> send_message(of)
     Get, "/api/v1/sessions/{name}" -> read_session(of)
@@ -40,6 +43,24 @@ pub fn every_documented_operation_answers_as_described_test() -> Nil {
     _, "/api/v1/skills" <> _ -> openapi_skill_calls.skill_operation(of)
     Get, "/api/v1/turns/{turn_id}/events" -> openapi_event_calls.read_events(of)
     _, path -> panic as { "no calls test for " <> path }
+  }
+}
+
+/// The operations on the list of conversations. They have a test of their own,
+/// because a test that runs too long is cut.
+const of_the_list = [
+  Operation(Get, "/api/v1/sessions"),
+  Operation(Delete, "/api/v1/sessions/{name}"),
+  Operation(Put, "/api/v1/sessions/{name}/title"),
+  Operation(Delete, "/api/v1/teams/{team}/sessions/{name}"),
+  Operation(Put, "/api/v1/teams/{team}/sessions/{name}/title"),
+]
+
+pub fn the_list_of_conversations_answers_as_described_test() -> Nil {
+  use of <- list.each(of_the_list)
+  case of.path {
+    "/api/v1/teams/" <> _ -> openapi_team_calls.team_operation(of)
+    _ -> openapi_conversation_calls.personal(of, foreign)
   }
 }
 

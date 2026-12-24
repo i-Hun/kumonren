@@ -37,11 +37,12 @@ import rights/create_team/handler as create_team_handler
 import rights/domain
 import rights/find_owner/handler as find_owner_handler
 import rights/find_scope/handler as find_scope_handler
-import rights/find_session/handler as find_session_handler
+import rights/find_session/handler as finding
 import rights/first_administrator/handler as first_administrator_handler
 import rights/list_managed/handler as list_managed_handler
 import rights/list_roles/handler as list_roles_handler
 import rights/list_scopes/handler as list_scopes_handler
+import rights/list_sessions/postgres as list_sessions
 import rights/open_session/handler as open_session_handler
 import rights/ports
 import rights/remove_person/handler as remove_person_handler
@@ -275,10 +276,7 @@ pub fn find_session(
   person person: String,
   name name: String,
 ) -> Result(String, Refusal) {
-  find_session_handler.handle(
-    store,
-    find_session_handler.Command(person:, name:, team: None),
-  )
+  finding.handle(store, finding.Command(person:, name:, team: None))
   |> result.map_error(refusal)
 }
 
@@ -305,10 +303,7 @@ pub fn find_team_session(
   team team: String,
   name name: String,
 ) -> Result(String, Refusal) {
-  find_session_handler.handle(
-    store,
-    find_session_handler.Command(person:, name:, team: Some(team)),
-  )
+  finding.handle(store, finding.Command(person:, name:, team: Some(team)))
   |> result.map_error(refusal)
 }
 
@@ -327,6 +322,11 @@ pub fn session_owner(
 ) -> Result(String, Refusal) {
   find_owner_handler.handle(store, session_id) |> result.map_error(refusal)
 }
+
+/// Which conversations a person has, and everybody's. These check no role.
+pub const sessions_of_person = list_sessions.of_person
+
+pub const sessions_of_all = list_sessions.of_all
 
 /// Takes every role of a person away, also the one of the last administrator.
 /// Their conversations stay theirs. This checks no right: only the installation

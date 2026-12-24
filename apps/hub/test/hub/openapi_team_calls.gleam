@@ -1,7 +1,7 @@
 //// The calls of the operations on a conversation with the agent of a team:
 //// success and each error.
 
-import gleam/http.{Get, Post}
+import gleam/http.{Delete, Get, Post, Put}
 import gleam/json
 import gleam/option.{None, Some}
 import gleam/string
@@ -11,6 +11,7 @@ import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
 import hub/openapi_calls
 import hub/openapi_card_calls.{Agent}
+import hub/openapi_conversation_calls as conversation_calls
 import hub/support
 import people
 import rights
@@ -38,6 +39,20 @@ pub fn team_operation(of: Operation) -> Nil {
     Post, "/api/v1/teams/{team}/sessions/{name}/messages" ->
       send_message(of, team)
     Get, "/api/v1/teams/{team}/sessions/{name}" -> read_session(of, team)
+    Delete, "/api/v1/teams/{team}/sessions/{name}"
+    | Put, "/api/v1/teams/{team}/sessions/{name}/title"
+    -> {
+      let start = fn(name) {
+        let assert #(202, _) =
+          support.send(context, message(team.root, name, "r-1", "Hello"))
+        Nil
+      }
+      let foreign = team.foreign <> support.fresh("s")
+      conversation_calls.change(
+        of,
+        conversation_calls.Agent(context, team.root, foreign, start),
+      )
+    }
     Post, "/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/stop" ->
       stop_turn(of, team)
     Post, "/api/v1/teams/{team}/sessions/{name}/turns/{turn_id}/approvals/{id}"

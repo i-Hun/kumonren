@@ -2,7 +2,7 @@
 //// and `docs/openapi.json` describes each of them; a test compares the two.
 
 import gleam/bytes_tree
-import gleam/http.{type Method, Get, Post, Put}
+import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/http/request.{type Request as HttpRequest} as http_request
 import gleam/http/response.{type Response as HttpResponse}
 import gleam/list
@@ -11,6 +11,7 @@ import gleam/result
 import hub/access
 import hub/approval_api
 import hub/context.{type Context}
+import hub/conversation_list_api
 import hub/reply
 import hub/session_api
 import hub/sign_in
@@ -46,8 +47,11 @@ pub type Run {
 
 pub fn routes() -> List(Route) {
   [
+    Route(Get, ["sessions"], Answer(conversation_list_api.index)),
     Route(Post, ["sessions", "{name}", "messages"], personal(send_message)),
     Route(Get, ["sessions", "{name}"], personal(read_session)),
+    Route(Delete, ["sessions", "{name}"], personal(remove_session)),
+    Route(Put, ["sessions", "{name}", "title"], personal(rename_session)),
     Route(
       Post,
       ["sessions", "{name}", "turns", "{turn_id}", "stop"],
@@ -59,6 +63,16 @@ pub fn routes() -> List(Route) {
       of_team(send_message),
     ),
     Route(Get, ["teams", "{team}", "sessions", "{name}"], of_team(read_session)),
+    Route(
+      Delete,
+      ["teams", "{team}", "sessions", "{name}"],
+      of_team(remove_session),
+    ),
+    Route(
+      Put,
+      ["teams", "{team}", "sessions", "{name}", "title"],
+      of_team(rename_session),
+    ),
     Route(
       Post,
       ["teams", "{team}", "sessions", "{name}", "turns", "{turn_id}", "stop"],
@@ -287,6 +301,30 @@ fn read_session(
     }
     _ -> wisp.not_found()
   }
+}
+
+fn rename_session(
+  request: Request,
+  context: Context,
+  person: Person,
+  agent: Agent,
+  values: List(String),
+) -> Response {
+  use name <- only(values)
+  use session_id <- found(context, person, agent, name)
+  conversation_list_api.rename(request, context, person, session_id)
+}
+
+fn remove_session(
+  _request: Request,
+  context: Context,
+  person: Person,
+  agent: Agent,
+  values: List(String),
+) -> Response {
+  use name <- only(values)
+  use session_id <- found(context, person, agent, name)
+  conversation_list_api.remove(context, person, session_id)
 }
 
 fn stop_turn(
