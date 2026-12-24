@@ -228,7 +228,7 @@ pub fn one_list_is_bounded_and_keeps_each_skill_to_one_line_test() -> Nil {
   let person = company_people.someone(db, "Reader")
   let own = "personal/" <> person.id
   let stem = support.fresh("s")
-  let long = "\"First\\r\\nsecond\\nthird " <> string.repeat("x", 300) <> "\""
+  let long = "\"First\\r\\nsecond\\nthird " <> string.repeat("x", 900) <> "\""
   list.index_map(list.repeat(Nil, 101), fn(_, number) {
     described(db, own, stem <> "-" <> int.to_string(number), long)
   })
@@ -237,7 +237,7 @@ pub fn one_list_is_bounded_and_keeps_each_skill_to_one_line_test() -> Nil {
   let lines = string.split(found, "\n")
   assert list.length(lines) == 101
   assert !string.contains(found, "\r")
-  assert list.all(lines, fn(line) { string.length(line) < 400 })
+  assert list.all(lines, fn(line) { string.length(line) < 300 })
 }
 
 pub fn only_the_engine_that_holds_the_turn_reads_test() -> Nil {
