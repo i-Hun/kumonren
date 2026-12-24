@@ -1,8 +1,9 @@
 //// What the operator does so that a restored database is safe to run. A backup
 //// is older than the world: it holds rights that were taken away since,
-//// signed-in browsers, unused approvals and turns that may have sent something
-//// already. `rights-now` writes down the newest rights of a running
-//// installation, and `restored` runs before any hub or engine starts.
+//// signed-in browsers, unused approvals, MCP servers that were switched off since
+//// and turns that may have sent something already. `rights-now` writes down the
+//// newest rights of a running installation, and `restored` runs before any hub or
+//// engine starts.
 
 import approvals
 import gleam/int
@@ -13,6 +14,7 @@ import gleam/set
 import gleam/string
 import hub/mattermost/inbox
 import mattermost
+import mcp_hub
 import people
 import pog
 import registry
@@ -52,6 +54,8 @@ pub type Failure {
   TurnsNotEnded(detail: String)
   OperationsNotFinished(storage.Failure)
   MattermostNotRestored(mattermost.Failure)
+  /// `mcp_hub` has no public type for what its store says here.
+  ServersNotSwitchedOff(detail: String)
   NotCommitted(storage.Failure)
 }
 
@@ -71,7 +75,9 @@ pub fn failure_to_string(failure: Failure) -> String {
       path
       <> " is not a rights file, nothing was changed: "
       <> problem_to_string(problem)
-    RolesNotReached(detail:) | TurnsNotEnded(detail:) -> detail
+    RolesNotReached(detail:)
+    | TurnsNotEnded(detail:)
+    | ServersNotSwitchedOff(detail:) -> detail
     PersonKeepsRoles(refusal) -> string.inspect(refusal)
     SharesNotReached(refusal) -> string.inspect(refusal)
     PeopleNotReached(refusal) -> string.inspect(refusal)
@@ -151,9 +157,15 @@ pub fn restored(
     sessions.sandbox_operations.finish_all(db)
     |> result.map_error(OperationsNotFinished),
   )
-  use bot <- result.map(
+  use bot <- result.try(
     mattermost.restored(db, overlap_ms: inbox.overlap_ms)
     |> result.map_error(MattermostNotRestored),
+  )
+  use servers <- result.map(
+    mcp_hub.catalog(db).switch_all_off()
+    |> result.map_error(fn(error) {
+      ServersNotSwitchedOff(string.inspect(error))
+    }),
   )
   [
     withdrawn,
@@ -172,6 +184,7 @@ pub fn restored(
       <> " accounts unlinked, "
       <> int.to_string(bot.posts)
       <> " posts closed",
+    "mcp servers: " <> int.to_string(servers) <> " switched off",
   ]
   |> string.join("\n")
 }

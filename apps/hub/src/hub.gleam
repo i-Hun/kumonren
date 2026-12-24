@@ -101,7 +101,7 @@ fn failure_to_string(failure: Failure) -> String {
       <> " | limit person ID MICRO|none | limit team NAME MICRO|none"
       <> " | server ..."
       <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]"
-      <> " | rights-now | restored RIGHTS_FILE | restored --without-rights"
+      <> " | sandboxes | rights-now | restored RIGHTS_FILE | restored --without-rights"
     UnknownServerCommand -> "usage: gleam run -- " <> mcp_operator.usage
     SettingMissing(error) -> config.describe(error)
     InvalidDatabaseUrl -> "invalid DATABASE_URL"

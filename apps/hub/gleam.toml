@@ -22,6 +22,7 @@ images = { path = "../../packages/images" }
 identity = { path = "../../packages/identity" }
 mcp_calls = { path = "../../packages/mcp_calls" }
 mcp_hub = { path = "../../packages/mcp_hub" }
+memory = { path = "../../packages/memory" }
 models = { path = "../../packages/models" }
 mattermost = { path = "../../packages/mattermost" }
 mist = ">= 6.0.3 and < 7.0.0"

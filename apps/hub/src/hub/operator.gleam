@@ -1,8 +1,8 @@
 //// What whoever runs the installation does from the command line: to its people
 //// (`people`, `administrator ID`, `disable ID`, `enable ID`, `team ...`) and,
 //// through `hub/spending`, to their limits and spend; `audit [AFTER_ID]`
-//// prints the action log. `rights-now` and
-//// `restored` are those of `hub/restore`. The database password is
+//// prints the action log. `sandboxes` names the disks that a backup copies;
+//// `rights-now` and `restored` are those of `hub/restore`. The database password is
 //// the only right that is asked for.
 
 import audit
@@ -19,6 +19,7 @@ import hub/spending
 import people
 import pog
 import rights
+import sessions
 import storage
 
 /// Who is written in the record of the rights.
@@ -44,6 +45,8 @@ pub type Command {
   AddToTeam(admin_id: String, name: String, person_id: String)
   /// The action log after this id.
   ListActions(after: Int)
+  /// The sandboxes with a personal disk, one in a line.
+  Sandboxes
   /// The newest rights, to keep beside the backups.
   RightsNow
   /// Makes a restored database safe to run. `None`: without a rights file.
@@ -69,6 +72,7 @@ pub type Failure {
   RefusalNotRecorded(storage.Failure)
   SpendingFailed(spending.Failure)
   LogNotRead(storage.Failure)
+  SandboxesNotListed(storage.Failure)
   RestoreFailed(restore.Failure)
 }
 
@@ -95,6 +99,7 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
       Ok(AddToTeam(admin_id:, name:, person_id:))
     ["audit"] -> Ok(ListActions(0))
     ["audit", after] -> number(after) |> result.map(ListActions)
+    ["sandboxes"] -> Ok(Sandboxes)
     ["rights-now"] -> Ok(RightsNow)
     ["restored", "--without-rights"] -> Ok(Restored(None))
     // A mistyped option is not the name of a file.
@@ -157,6 +162,10 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, Failure) {
       add_to_team(db, admin_id, name, person_id)
     ListActions(after:) ->
       action_log.list(db, after) |> result.map_error(LogNotRead)
+    Sandboxes ->
+      sessions.sandbox_operations.personal(db)
+      |> result.map(string.join(_, "\n"))
+      |> result.map_error(SandboxesNotListed)
     RightsNow -> restore.rights_now(db) |> result.map_error(RestoreFailed)
     Restored(rights_file:) ->
       restore.restored(db, rights_file) |> result.map_error(RestoreFailed)
@@ -333,7 +342,8 @@ fn disable(db: pog.Connection, person_id: String) -> Result(String, Failure) {
 
 pub fn failure_to_string(failure: Failure) -> String {
   case failure {
-    NotStored(failure) | LogNotRead(failure) -> string.inspect(failure)
+    NotStored(failure) | LogNotRead(failure) | SandboxesNotListed(failure) ->
+      string.inspect(failure)
     PersonRefused(refusal) -> person_refusal(refusal)
     PersonNotActive ->
       "this person is unknown, disabled or has to sign in first"
