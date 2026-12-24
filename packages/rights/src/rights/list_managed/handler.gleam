@@ -5,14 +5,17 @@ import gleam/result
 import rights/domain
 import rights/ports
 
+/// The person who asks about themselves.
 pub type Command {
   Command(person: String)
 }
 
+/// What the person may manage at this moment.
 pub type Managed {
   Managed(creates_teams: Bool, teams: List(domain.Scope))
 }
 
+/// An administrator gets every team, a lead only their own.
 pub fn handle(
   store: ports.Store,
   command: Command,

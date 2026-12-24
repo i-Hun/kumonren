@@ -3,6 +3,8 @@
 import rights/domain
 import rights/ports
 
+/// Knows the company and the teams. A personal scope is in no table, so the
+/// answer for it is `False`.
 pub fn handle(
   store: ports.Store,
   scope: String,
