@@ -6,11 +6,13 @@ import gleam/int
 import gleam/list
 import gleam/result
 
+/// A value as the wire has it. Texts and inner messages are bytes too.
 pub type Value {
   Number(Int)
   Bytes(BitArray)
 }
 
+/// The number of each field with its value. A number may come more than once.
 pub type Fields =
   List(#(Int, Value))
 
@@ -29,23 +31,28 @@ pub fn message(fields: List(BitArray)) -> BitArray {
   bit_array.concat(fields)
 }
 
+/// A field with a text in UTF-8.
 pub fn text(field: Int, value: String) -> BitArray {
   bytes(field, bit_array.from_string(value))
 }
 
+/// A repeated field: one for each text, nothing for an empty list.
 pub fn texts(field: Int, values: List(String)) -> BitArray {
   list.map(values, text(field, _)) |> message
 }
 
+/// A field with bytes, such as an inner message.
 pub fn bytes(field: Int, value: BitArray) -> BitArray {
   let size = varint(bit_array.byte_size(value))
   <<{ varint(field * 8 + 2) }:bits, size:bits, value:bits>>
 }
 
+/// A field with a whole number that is not negative.
 pub fn number(field: Int, value: Int) -> BitArray {
   <<{ varint(field * 8) }:bits, { varint(value) }:bits>>
 }
 
+/// `False` is the default of the format, so it takes no bytes.
 pub fn flag(field: Int, value: Bool) -> BitArray {
   case value {
     True -> number(field, 1)
@@ -53,6 +60,7 @@ pub fn flag(field: Int, value: Bool) -> BitArray {
   }
 }
 
+/// A field of the type `map<string, string>`.
 pub fn entries(field: Int, values: List(#(String, String))) -> BitArray {
   list.map(values, fn(entry) {
     bytes(field, message([text(1, entry.0), text(2, entry.1)]))
@@ -147,6 +155,8 @@ pub fn get_all(fields: Fields, field: Int) -> List(BitArray) {
   })
 }
 
+/// The last value of a field wins, as the format says. An absent field is
+/// empty.
 pub fn get_bytes(fields: Fields, field: Int) -> BitArray {
   case list.key_find(list.reverse(fields), field) {
     Ok(Bytes(value)) -> value
