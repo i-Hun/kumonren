@@ -35,7 +35,7 @@ pub fn remove(stored: String, lapses: List(questions.Lapse)) -> String {
         Ok(text) -> {
           let prefix = note(lapses) <> "\n\n"
           case string.starts_with(text, prefix) {
-            True -> personal(string.replace(text, prefix, ""))
+            True -> personal(string.drop_start(text, string.length(prefix)))
             False -> stored
           }
         }

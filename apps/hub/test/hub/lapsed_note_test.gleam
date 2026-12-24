@@ -1,6 +1,7 @@
 //// The note that the hub puts before an answer when nobody answered a
 //// question of the turn.
 
+import gleam/string
 import hub/answer
 import hub/lapsed_note
 import questions
@@ -28,6 +29,13 @@ pub fn a_comparison_keeps_its_fields_and_gets_a_note_test() -> Nil {
   let noted = lapsed_note.add(stored, [month])
   assert noted
     == "{\"aggregates\":[],\"deltas\":[],\"note\":\"No answer to \\\"Which month?\\\" came in time, so I went on with: November.\"}"
+  assert lapsed_note.remove(noted, [month]) == stored
+}
+
+pub fn a_replay_drops_only_the_note_that_the_hub_added_test() -> Nil {
+  let stored =
+    "{\"text\":\"" <> string.replace(line, "\"", "\\\"") <> "\\n\\nDone.\"}"
+  let noted = lapsed_note.add(stored, [month])
   assert lapsed_note.remove(noted, [month]) == stored
 }
 
