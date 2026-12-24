@@ -38,8 +38,8 @@ address="$(kube get pods -l app.kubernetes.io/component=hub -o 'jsonpath={.items
 # The way to the hub is open to the engine, so the closed one says something.
 kube exec deployment/kumoren-engine -- wget -q -T 5 -O /dev/null "http://$address:4000/healthz" ||
   fail "the engine does not reach the pod of the hub"
-if kube exec deployment/kumoren-engine -- wget -S -T 5 -O /dev/null "http://$address:3000/mcp" 2>&1 |
-  grep -q 'HTTP/'; then
-  fail "the engine reaches the gateway"
-fi
+answer="$(kube exec deployment/kumoren-engine -- wget -S -T 5 -O /dev/null "http://$address:3000/mcp" 2>&1 || true)"
+case "$answer" in
+  *HTTP/*) fail "the engine reaches the gateway: $answer" ;;
+esac
 echo "ok: the gateway reads the servers of the catalog, takes no call without a token and only from the hub"

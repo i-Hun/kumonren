@@ -125,6 +125,8 @@ hub:
 # reach only the HTTP port of the hub, so the network plugin must enforce it.
 # Publish servers in the pod of the hub:
 #   /app/entrypoint.sh run server publish local company NAME FILE
+# hub.extraCertificates does not apply to the gateway, so an MCP server with a
+# certificate of a private authority cannot be called yet.
 mcp:
   enabled: false
   resources:

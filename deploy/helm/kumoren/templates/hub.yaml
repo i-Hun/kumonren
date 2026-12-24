@@ -18,7 +18,7 @@ spec:
       automountServiceAccountToken: false
       {{- include "kumoren.pod" . | nindent 6 }}
       {{- $migrates := eq (toString .Values.migrate.mode) "initContainer" }}
-      {{- if or .Values.hub.extraCertificates $migrates .Values.mcp.enabled }}
+      {{- if or .Values.hub.extraCertificates $migrates (.Values.mcp).enabled }}
       initContainers:
         {{- if .Values.hub.extraCertificates }}
         # Erlang reads one file, so the usual authorities and yours go into one.
@@ -72,7 +72,7 @@ spec:
         {{- if $migrates }}
         {{- include "kumoren.migrate" . | nindent 8 }}
         {{- end }}
-        {{- if .Values.mcp.enabled }}
+        {{- if (.Values.mcp).enabled }}
         # An authority for this hub and its gateway alone, new with every pod.
         - name: mcp-keys
           image: {{ .Values.images.mcpCertificates | quote }}
@@ -154,7 +154,7 @@ spec:
             - {name: KUMOREN_REPORT_A, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 0) | quote }}}
             - {name: KUMOREN_REPORT_B, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 1) | quote }}}
             {{- end }}
-            {{- if .Values.mcp.enabled }}
+            {{- if (.Values.mcp).enabled }}
             - {name: KUMOREN_MCP_CERTIFICATES, value: /certificates}
             - name: KUMOREN_MCP_SECRET
               valueFrom:
@@ -163,7 +163,7 @@ spec:
             - {name: KUMOREN_MCP_HOST, value: localhost}
             - {name: KUMOREN_MCP_GATEWAY_URL, value: "http://127.0.0.1:3000"}
             {{- end }}
-          {{- if or .Values.hub.reportsConfigMap .Values.hub.extraCertificates .Values.mcp.enabled }}
+          {{- if or .Values.hub.reportsConfigMap .Values.hub.extraCertificates (.Values.mcp).enabled }}
           volumeMounts:
             {{- if .Values.hub.reportsConfigMap }}
             - {name: reports, mountPath: /reports, readOnly: true}
@@ -174,7 +174,7 @@ spec:
               subPath: ca-certificates.crt
               readOnly: true
             {{- end }}
-            {{- if .Values.mcp.enabled }}
+            {{- if (.Values.mcp).enabled }}
             - {name: mcp-hub-certificates, mountPath: /certificates, readOnly: true}
             - {name: mcp-gateway-config, mountPath: /gateway}
             {{- end }}
@@ -191,7 +191,7 @@ spec:
             failureThreshold: 6
           resources:
             {{- toYaml .Values.hub.resources | nindent 12 }}
-        {{- if .Values.mcp.enabled }}
+        {{- if (.Values.mcp).enabled }}
         # Sends the calls of MCP tools to their servers, only after a yes of the hub.
         - name: mcp-gateway
           image: {{ .Values.images.mcpGateway | quote }}
@@ -210,7 +210,7 @@ spec:
           resources:
             {{- toYaml .Values.mcp.resources | nindent 12 }}
         {{- end }}
-      {{- if or .Values.hub.reportsConfigMap .Values.hub.extraCertificates .Values.mcp.enabled }}
+      {{- if or .Values.hub.reportsConfigMap .Values.hub.extraCertificates (.Values.mcp).enabled }}
       volumes:
         {{- with .Values.hub.reportsConfigMap }}
         - name: reports
@@ -222,7 +222,7 @@ spec:
         - name: certificates
           emptyDir: {}
         {{- end }}
-        {{- if .Values.mcp.enabled }}
+        {{- if (.Values.mcp).enabled }}
         - {name: mcp-keys, emptyDir: {medium: Memory}}
         - {name: mcp-hub-certificates, emptyDir: {medium: Memory}}
         - {name: mcp-gateway-certificates, emptyDir: {medium: Memory}}
@@ -242,7 +242,7 @@ spec:
     {{- include "kumoren.hub" . | nindent 4 }}
   ports:
     - {name: http, port: 4000, targetPort: http}
-{{- if .Values.mcp.enabled }}
+{{- if (.Values.mcp).enabled }}
 ---
 # The gateway takes calls of the hub beside it and of nobody else.
 apiVersion: networking.k8s.io/v1
