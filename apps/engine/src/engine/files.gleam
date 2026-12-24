@@ -38,10 +38,7 @@ pub fn offered() -> List(TurnTool) {
     agent_loop.exclusive_tool(
       get_file,
       "Copy a file of this conversation into the sandbox and get its path. A line [attached file ID: name, N bytes] in a message stands for a file that the person attached. A changed copy is replaced by the original. Without an id you get the list of the newest 100 files of the conversation, those that you sent in earlier turns too.",
-      tools.object(
-        [#("file", tools.field("string", "The ID of the file."))],
-        [],
-      ),
+      tools.object([#("file", tools.field("string", "The ID of the file."))], []),
     ),
     agent_loop.exclusive_tool(
       send_file,
