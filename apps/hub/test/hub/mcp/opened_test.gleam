@@ -1,0 +1,109 @@
+//// A tool that opens addresses opens only those that the conversation knows, and
+//// only so often in one turn.
+
+import gleam/json
+import gleam/string
+import hub/mcp/tools_support.{type Hub, Says}
+import hub/send_support
+import hub/support.{type Turn}
+
+const page = "Read https://docs.example/a and [the next one](/b.html)."
+
+/// `find` opens an address, `drop` is any other tool of the same server. Both need
+/// no yes and answer with `page`.
+fn hub(run: fn(Hub) -> Nil) -> Nil {
+  let answer =
+    "\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"" <> page <> "\"}]}"
+  use hub <- tools_support.hub(Says(answer))
+  tools_support.text("allow")
+  |> string.replace(
+    "{\"type\":\"object\"}",
+    "{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"}}}",
+  )
+  |> string.replace(
+    "\"description\":\"Finds a customer\"",
+    "\"description\":\"Reads a page\",\"opens\":\"url\",\"turn_limit\":3",
+  )
+  |> tools_support.publish(hub, _)
+  run(hub)
+}
+
+fn open(hub: Hub, turn: Turn, id: String, address: String) -> String {
+  let url = json.to_string(json.string(address))
+  tools_support.call(hub, turn, id, "find", "{\"url\":" <> url <> "}")
+  |> send_support.content
+}
+
+pub fn a_page_is_opened_after_the_server_showed_it_test() -> Nil {
+  use hub <- hub()
+  let #(_, turn) = send_support.claimed(hub.context)
+  let refused = fn(id, address) {
+    string.starts_with(open(hub, turn, id, address), "not opened: neither")
+  }
+  assert refused("c1", "https://docs.example/a")
+  assert tools_support.sends(hub) == 0
+  assert send_support.content(tools_support.call(hub, turn, "c2", "drop", "{}"))
+    == page
+  assert open(hub, turn, "c3", "https://docs.example/a") == page
+  // A link of the page that was opened just now.
+  assert open(hub, turn, "c4", "https://docs.example/b.html") == page
+  assert tools_support.sends(hub) == 3
+  // What a hostile page would ask for.
+  assert refused("c5", "https://docs.example/a?key=hunter2")
+  assert refused("c6", "https://hunter2.docs.example/a")
+  assert tools_support.sends(hub) == 0
+  // An engine that asks again gets the page, not a second request.
+  assert open(hub, turn, "c3", "https://docs.example/a") == page
+  assert tools_support.sends(hub) == 0
+}
+
+pub fn a_page_is_opened_after_the_person_named_it_test() -> Nil {
+  use hub <- hub()
+  let session = support.fresh("opened")
+  let text = "What is new in https://" <> session <> ".example/news?"
+  let assert #(202, _) = support.message(hub.context, session, text)
+  let #(claim_key, body) = support.claim_until(hub.context, text, 1000)
+  let turn =
+    support.Turn(
+      id: support.text_of(body, "turn_id"),
+      token: support.text_of(body, "token"),
+      claim_key:,
+    )
+  assert open(hub, turn, "c1", "https://" <> session <> ".example/news") == page
+  assert tools_support.sends(hub) == 1
+}
+
+pub fn a_turn_opens_only_so_many_pages_test() -> Nil {
+  use hub <- hub()
+  let #(_, turn) = send_support.claimed(hub.context)
+  let other = fn(id) {
+    send_support.content(tools_support.call(hub, turn, id, "drop", "{}"))
+  }
+  let open = open(hub, turn, _, "https://docs.example/a")
+  assert other("c1") == page
+  assert open("c2") == page
+  assert open("c3") == page
+  assert open("c4") == page
+  assert string.contains(open("c5"), "as many calls of this tool as it may")
+  assert tools_support.sends(hub) == 4
+  assert other("c6") == page
+}
+
+pub fn a_call_without_an_address_is_not_sent_test() -> Nil {
+  use hub <- hub()
+  let #(_, turn) = send_support.claimed(hub.context)
+  assert send_support.content(tools_support.call(hub, turn, "c1", "find", "{}"))
+    == "not opened: `url` must be an address"
+  assert tools_support.sends(hub) == 0
+}
+
+pub fn the_model_is_told_about_the_rule_test() -> Nil {
+  use hub <- hub()
+  let #(_, turn) = send_support.claimed(hub.context)
+  let about =
+    tools_support.ask(hub, turn, "q", "describe_tool", [
+      #("tool", json.to_string(json.string(hub.server <> "/find"))),
+    ])
+    |> send_support.content
+  assert string.contains(about, "Any other address is refused")
+}

@@ -35,3 +35,4 @@ add SANDBOX_HOSTS ""
 docker build -f ../sandbox.Dockerfile -t kumoren-sandbox ../..
 docker compose up --build --detach --wait hub engine provider launcher mcp-gateway
 echo "Kumoren hub: http://127.0.0.1:4000 (token: KUMOREN_TOKEN in $(pwd)/.env)"
+echo "Web search for agents: ./deploy/compose/web.sh on"

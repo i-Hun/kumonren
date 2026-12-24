@@ -12,6 +12,7 @@ import hub/gateway
 import hub/held_call.{type Allowed, type Call, Call}
 import hub/mcp/caller
 import hub/mcp/free_call
+import hub/mcp/opened
 import hub/reply
 import hub/send_reply
 import identity
@@ -134,6 +135,7 @@ fn describe(asker: Asker, reference: String) -> Response {
     <> about(tool.asks)
     <> ": "
     <> tool.description
+    <> opened.rule(tool)
     <> "\nJSON schema of the arguments: "
     <> tool.input_schema,
   )
@@ -178,7 +180,8 @@ fn call_once(asker: Asker, call: Call) -> Response {
       send(asker, about, call) |> settle(context, call, allowed, _)
     }
     False -> {
-      use <- free_call.run(context, call)
+      use address <- opened.checked(context, call, about)
+      use <- free_call.run(context, call, address:, limit: about.turn_limit)
       send(asker, about, call)
     }
   }

@@ -236,7 +236,7 @@ pub type FoundTool =
   find.Found
 
 /// `server`, `name`, `description`, `input_schema` as JSON, `output` for the call,
-/// `asks`, and `protocol`: the version of MCP that the server speaks.
+/// `asks`, `opens`, `turn_limit`, and `protocol`: the version of MCP of the server.
 pub type Tool =
   describe.Description
 
@@ -274,8 +274,8 @@ pub fn catalog(db: pog.Connection) -> Catalog {
 /// and `tools`. Leave out a tool to hide it. Each has `name`, `description`,
 /// `input_schema`, `mode` (`ask` for a person's yes to each call, or `allow`), and
 /// `output_schema`: of an answer the model sees only the fields that it names, and
-/// `{"type": "string"}` shows every text, errors too (`mcp_calls`).
-///
+/// `{"type": "string"}` shows every text, errors too (`mcp_calls`). Optional: `opens`,
+/// the argument that is an address to open, and `turn_limit`, calls in one turn.
 /// `person` may publish in `scope`: the caller checks that.
 pub fn publish_server(
   store: Catalog,

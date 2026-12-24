@@ -1,10 +1,13 @@
 //// One tool of the catalog, for those who may use it.
 
 import gleam/json
+import gleam/option.{None, Some}
+import gleam/string
 import mcp_calls
 import mcp_hub
 import mcp_hub/catalog_support
 import mcp_hub/describe_tool/handler
+import mcp_hub/ports
 
 pub fn a_tool_outside_of_the_scopes_does_not_exist_test() -> Nil {
   let describe = fn(scopes, reference) {
@@ -40,6 +43,8 @@ pub fn a_description_has_the_whole_schema_test() -> Nil {
       output:,
       asks: False,
       protocol: "2026-07-28",
+      opens: None,
+      turn_limit: None,
     )
   let assert Ok(send) =
     mcp_hub.describe_tool(
@@ -49,4 +54,23 @@ pub fn a_description_has_the_whole_schema_test() -> Nil {
     )
   assert send.asks
   assert send.protocol == "2025-11-25"
+}
+
+pub fn the_limits_of_a_tool_come_with_it_test() -> Nil {
+  let body =
+    string.replace(
+      catalog_support.crm,
+      "\"mode\": \"allow\"",
+      "\"mode\": \"allow\", \"opens\": \"url\", \"turn_limit\": 7",
+    )
+    |> string.replace("\"x\":", "\"properties\": {\"url\": {}}, \"x\":")
+  let store =
+    ports.Catalog(..catalog_support.store(), body: fn(_) { Ok(Some(body)) })
+  let assert Ok(tool) =
+    mcp_hub.describe_tool(
+      store,
+      catalog_support.everything,
+      "crm/find_customer",
+    )
+  assert #(tool.opens, tool.turn_limit) == #(Some("url"), Some(7))
 }

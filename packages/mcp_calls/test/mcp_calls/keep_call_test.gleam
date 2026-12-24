@@ -4,7 +4,8 @@ import envoy
 import gleam/erlang/process
 import gleam/int
 import gleam/list
-import mcp_calls.{Finished, New, Reused, Unfinished}
+import gleam/option.{type Option, None, Some}
+import mcp_calls.{Finished, New, Reused, TooMany, Unfinished}
 import pog
 import storage
 
@@ -20,11 +21,31 @@ fn turn() -> String {
   "turn-" <> int.to_string(int.random(1_000_000_000))
 }
 
+fn start(
+  db: pog.Connection,
+  turn_id: String,
+  call_id: String,
+  tool: String,
+  arguments: String,
+  limit: Option(Int),
+) -> Result(mcp_calls.Earlier, mcp_calls.Refusal) {
+  mcp_calls.start_call(
+    db,
+    turn_id:,
+    call_id:,
+    tool:,
+    arguments:,
+    session_id: "session-of-" <> turn_id,
+    address: None,
+    limit:,
+  )
+}
+
 pub fn a_call_is_new_only_once_test() -> Nil {
   use db <- with_database
   let turn_id = turn()
   let start = fn(call_id, tool, arguments) {
-    mcp_calls.start_call(db, turn_id:, call_id:, tool:, arguments:)
+    start(db, turn_id, call_id, tool, arguments, None)
   }
   let find = fn(call_id, arguments) {
     mcp_calls.find_call(db, turn_id:, call_id:, tool: "crm/find", arguments:)
@@ -49,13 +70,7 @@ pub fn a_call_is_new_only_once_test() -> Nil {
 pub fn a_call_is_let_through_once_test() -> Nil {
   use db <- with_database
   let turn_id = turn()
-  let start = mcp_calls.start_call(
-    db,
-    turn_id:,
-    call_id: _,
-    tool: "t",
-    arguments: "{}",
-  )
+  let start = start(db, turn_id, _, "t", "{}", None)
   let allow = fn(call_id, tool) {
     mcp_calls.allow_call(db, turn_id:, call_id:, tool:, arguments: "{}")
   }
@@ -80,13 +95,7 @@ pub fn of_twenty_at_once_one_is_new_test() -> Nil {
   list.repeat(Nil, 20)
   |> list.each(fn(_) {
     use <- process.spawn
-    mcp_calls.start_call(
-      db,
-      turn_id:,
-      call_id: "c1",
-      tool: "crm/find",
-      arguments: "{}",
-    )
+    start(db, turn_id, "c1", "crm/find", "{}", None)
     |> process.send(answers, _)
   })
   let seen =
@@ -97,4 +106,27 @@ pub fn of_twenty_at_once_one_is_new_test() -> Nil {
     })
   assert list.count(seen, fn(answer) { answer == Ok(New) }) == 1
   assert list.count(seen, fn(answer) { answer == Ok(Unfinished) }) == 19
+}
+
+pub fn a_turn_calls_a_tool_only_so_often_test() -> Nil {
+  use db <- with_database
+  let turn_id = turn()
+  let start = fn(call_id, tool) {
+    start(db, turn_id, call_id, tool, "{}", Some(2))
+  }
+  assert start("c1", "web/read") == Ok(New)
+  assert start("c2", "web/read") == Ok(New)
+  assert start("c3", "web/read") == Ok(TooMany)
+  // Nothing was written, so nothing can be sent.
+  assert mcp_calls.allow_call(
+      db,
+      turn_id:,
+      call_id: "c3",
+      tool: "web/read",
+      arguments: "{}",
+    )
+    == Ok(False)
+  // An engine that asks again hears what became of a call.
+  assert start("c2", "web/read") == Ok(Unfinished)
+  assert start("c4", "web/search") == Ok(New)
 }

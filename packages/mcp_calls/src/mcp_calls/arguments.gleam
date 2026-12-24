@@ -7,6 +7,7 @@ import gleam/float
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
+import gleam/option.{type Option, Some}
 import gleam/result
 import gleam/string
 
@@ -83,6 +84,31 @@ fn sorted(fields: Dict(String, Json)) -> Json {
   dict.to_list(fields)
   |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
   |> json.object
+}
+
+/// Whether an address or a link stands in the arguments beside `opened`, the one
+/// that the call opens.
+pub fn bring_address(arguments: String, opened: Option(String)) -> Bool {
+  json.parse(arguments, texts())
+  |> result.unwrap([])
+  |> list.any(fn(text) {
+    let plain = string.replace(text, "\\", "")
+    Some(text) != opened
+    && { string.contains(plain, "//") || string.contains(plain, "](") }
+  })
+}
+
+/// All texts in a value, and the names of its fields.
+fn texts() -> Decoder(List(String)) {
+  use <- decode.recursive
+  decode.one_of(decode.map(decode.string, list.wrap), [
+    decode.map(decode.list(texts()), list.flatten),
+    decode.dict(decode.string, texts())
+      |> decode.map(fn(fields) {
+        list.append(dict.keys(fields), list.flatten(dict.values(fields)))
+      }),
+    decode.success([]),
+  ])
 }
 
 fn value() -> Decoder(Json) {

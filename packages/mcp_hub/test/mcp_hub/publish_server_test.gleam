@@ -74,6 +74,11 @@ pub fn a_text_is_checked_before_it_is_published_test() -> Nil {
     == "tools.1.output_schema: expected Field, found Nothing"
   assert problem("{\"type\": \"string\"}", "{\"$ref\": \"#/a\"}")
     == "tools.1.output_schema: expected a schema without \"$ref\", found Dict"
+  let ask = problem("\"mode\": \"ask\"", _)
+  assert ask("\"mode\": \"ask\", \"opens\": \"url\"")
+    == "tool delete_customer: opens is not a property of its input_schema"
+  assert ask("\"mode\": \"ask\", \"turn_limit\": 0")
+    == "tool delete_customer: turn_limit is not above 0"
   assert problem("delete_customer", "find_customer")
     == "tool find_customer: it is there twice"
   assert problem("delete_customer", "delete customer")

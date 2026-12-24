@@ -4,7 +4,7 @@
 import audit
 import gleam/bool
 import gleam/dict
-import gleam/option.{Some}
+import gleam/option.{type Option, Some}
 import gleam/result
 import gleam/string
 import hub/access
@@ -18,11 +18,17 @@ import mcp_calls
 import storage
 import wisp.{type Response}
 
-/// Runs `send` when this is a new call that the budget allows.
+const too_many_text =
+  "not sent: this turn has made as many calls of this tool as it may. Finish with what you have and say what is missing"
+
+/// Runs `send` when this is a new call that the budget and the limit allow. The
+/// call opens `address`, if any.
 pub fn run(
   context: Context,
   call: Call,
-  send: fn() -> mcp_calls.Outcome,
+  address address: Option(String),
+  limit limit: Option(Int),
+  send send: fn() -> mcp_calls.Outcome,
 ) -> Response {
   use <- held_call.within_budget(context, call)
   use person <- person(context, call)
@@ -34,6 +40,9 @@ pub fn run(
       call_id: call.id,
       tool: call.tool,
       arguments: call.arguments,
+      session_id: call.grant.session_id,
+      address:,
+      limit:,
     ))
     use <- bool.guard(earlier != mcp_calls.New, Ok(earlier))
     entry(person, call, "mcp.started", audit.Allowed)
@@ -85,6 +94,8 @@ fn answered(
     Ok(mcp_calls.Unfinished) -> send_reply.unknown()
     Ok(mcp_calls.Reused) ->
       held_call.refuse(context, call, "reused_call_id", held_call.reused_text)
+    Ok(mcp_calls.TooMany) ->
+      held_call.refuse(context, call, "too_many_calls", too_many_text)
     Error(refusal) -> refused(refusal)
   }
 }
@@ -133,7 +144,7 @@ fn finish(
   }
 }
 
-fn refused(refusal: mcp_calls.Refusal) -> Response {
+pub fn refused(refusal: mcp_calls.Refusal) -> Response {
   case refusal {
     mcp_calls.TryAgain -> reply.problem("try_again", 503)
     mcp_calls.Broken(detail:) -> reply.defect("mcp call: " <> detail)

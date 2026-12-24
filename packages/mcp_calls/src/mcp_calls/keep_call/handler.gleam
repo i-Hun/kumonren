@@ -5,9 +5,10 @@ import gleam/bit_array
 import gleam/bool
 import gleam/crypto
 import gleam/int
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import mcp_calls/arguments
 import mcp_calls/ports.{type Records, type StoreError}
 
 pub type Command {
@@ -21,18 +22,40 @@ pub type Earlier {
   Unfinished
   /// The id belongs to a call of another tool or with other arguments.
   Reused
+  /// The turn has made as many calls of this tool as it may. Nothing was written.
+  TooMany
 }
 
-/// Writes down a new call. Only after this it may be sent, once.
+/// Writes down a new call. Only after this it may be sent, once. A server may repeat
+/// in its answer what the model wrote, and then it has not shown it.
 pub fn start(
   records: Records,
   command: Command,
+  session_id session_id: String,
+  address address: Option(String),
+  limit limit: Option(Int),
 ) -> Result(Earlier, StoreError) {
-  let Command(turn_id:, call_id:, ..) = command
-  use new <- result.try(records.start(turn_id, call_id, digest(command)))
+  let Command(turn_id:, call_id:, tool:, ..) = command
+  let digest = digest(command)
+  let session_id = case arguments.bring_address(command.arguments, address) {
+    True -> None
+    False -> Some(session_id)
+  }
+  use new <- result.try(
+    records.start(ports.Start(
+      turn_id:,
+      call_id:,
+      digest:,
+      session_id:,
+      tool:,
+      address:,
+      limit:,
+    )),
+  )
   use <- bool.guard(new, Ok(New))
   use earlier <- result.try(find(records, command))
   use <- bool.guard(earlier != New, Ok(earlier))
+  use <- bool.guard(limit != None, Ok(TooMany))
   Error(ports.StoreDefect("a started call without a record"))
 }
 

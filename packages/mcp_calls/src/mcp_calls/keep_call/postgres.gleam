@@ -12,9 +12,27 @@ import storage
 
 pub fn records(db: pog.Connection) -> Records {
   ports.Records(
-    start: fn(turn_id, call_id, digest) {
+    start: fn(start) {
+      let ports.Start(
+        turn_id:,
+        call_id:,
+        digest:,
+        session_id:,
+        tool:,
+        address:,
+        limit:,
+      ) = start
       use started <- result.map(
-        query(sql.start_call(db, turn_id, call_id, digest)),
+        query(sql.start_call(
+          db,
+          turn_id,
+          call_id,
+          digest,
+          option.unwrap(session_id, ""),
+          tool,
+          option.unwrap(address, ""),
+          option.unwrap(limit, 0),
+        )),
       )
       started.rows != []
     },
@@ -44,6 +62,14 @@ pub fn records(db: pog.Connection) -> Records {
       )
       use <- bool.guard(stored.count == 1, Ok(Nil))
       Error(ports.StoreDefect("expected to change exactly one call"))
+    },
+    answers: fn(session_id, server) {
+      use found <- result.map(query(sql.list_answers(db, session_id, server)))
+      list.filter_map(found.rows, fn(row) {
+        let sql.ListAnswersRow(address:, result: text) = row
+        option.to_result(text, Nil)
+        |> result.map(ports.Answer(address:, text: _))
+      })
     },
   )
 }
