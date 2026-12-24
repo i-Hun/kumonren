@@ -173,4 +173,5 @@ revive_engine() { kube rollout status deployment/kumoren-engine --timeout 60s; }
 kube exec deployment/kumoren-engine -- sh -ec 'test -n "$KUMOREN_HUB_URL" && test -z "${LAUNCHER_TOKEN+x}"'
 echo "ok: the engine has no launcher token"
 ( . ../agent-smoke.sh )
+( . ./no-sandbox-smoke.sh )
 echo "kind smoke: ok"

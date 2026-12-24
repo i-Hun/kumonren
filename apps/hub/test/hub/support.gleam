@@ -298,6 +298,11 @@ fn drain_of(turns: sessions.TurnStore, sandboxed: Bool) -> Nil {
 
 pub const launcher_url = "http://launcher"
 
+/// The same hub with two reports: its turns compare them.
+pub fn comparing(context: Context) -> Context {
+  Context(..context, reports: ["a", "b"])
+}
+
 /// The same hub with a launcher.
 pub fn with_sandboxes(context: Context) -> Context {
   let key = identity.sandbox_key(secret: "test", name: _)
@@ -347,4 +352,13 @@ pub fn states(context: Context, session_id: String) -> List(sessions.State) {
   list.filter_map(entries, fn(entry) {
     option.to_result(entry.turn, Nil) |> result.map(fn(turn) { turn.state })
   })
+}
+
+/// A database that does not answer.
+pub fn nowhere() -> pog.Connection {
+  let name = process.new_name("closed_port")
+  let url = "postgres://nobody:none@127.0.0.1:1/none"
+  let assert Ok(pool) = storage.pool(name, url, 1)
+  let assert Ok(started) = pog.start(pool)
+  started.data
 }
