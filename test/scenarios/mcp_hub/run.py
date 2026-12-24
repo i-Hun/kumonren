@@ -103,12 +103,16 @@ class Turn:
         same(self.engine("fail", {"code": "scenario_over"})[0], 200, "the end of a turn")
 
 
-def seen(method="tools/call"):
-    """The requests with this method at the servers since the last look."""
+def requests():
+    """What came to the servers since the last look."""
     status, text = ask("SCENARIO_SERVERS_PORT", "GET", "/__admin/requests")
     same(status, 200, "the count of the servers")
-    requests = [entry["request"] for entry in json.loads(text)["requests"]]
-    return [request for request in requests
+    return [entry["request"] for entry in json.loads(text)["requests"]]
+
+
+def seen(method="tools/call"):
+    """The requests with this method of MCP."""
+    return [request for request in requests()
             if request["body"] and json.loads(request["body"])["method"] == method]
 
 
@@ -236,14 +240,18 @@ def an_older_server(stack):
     turn = Turn(stack)
     for number in (1, 2):
         same(turn.call("old/find", f"c{number}"), ("done", "find worked"), "an older server")
+    def closed():
+        return [request for request in requests() if request["method"] == "DELETE"]
+    until(lambda: len(closed()) == 2, "the end of two sessions")
     opened, greeted = seen("initialize"), seen("notifications/initialized")
+    ended = closed()
     calls = sent(2, "two calls of a server of 2025-11-25")
     sessions = {header(call, "mcp-session-id") for call in calls}
     check(None not in sessions and len(sessions) == 2 and len(opened) == 2,
           f"sessions {sessions}, opened {len(opened)}")
     print("ok: each call of an older server has a session of its own")
     same(len(greeted), 2, "greetings")
-    for request in opened + greeted + calls:
+    for request in opened + greeted + calls + ended:
         same(header(request, "authorization"), OLD_KEY, "the key of an older server")
         same(header(request, "x-kumoren-key"), None, "the header of the gateway at a server")
     # A key for another address, as when the gateway has not read of a move yet.

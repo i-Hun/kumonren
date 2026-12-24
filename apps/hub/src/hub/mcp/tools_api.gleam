@@ -171,37 +171,45 @@ fn call_once(asker: Asker, call: Call) -> Response {
   use <- held_call.recorded(context, call)
   use <- free_call.recorded(context, call)
   use about <- known(asker, call.tool, "not sent: " <> no_such_tool)
-  // Nobody is asked about a call that cannot go out.
   use key <- keyed(asker, about)
-  case asked || about.asks {
-    True -> {
-      let hides = gateway.hides(call.arguments)
+  let hides = gateway.hides(call.arguments)
+  case key {
+    Ok(key) if asked || about.asks -> {
       use allowed <- held_call.run(context, call, hides:)
       send(asker, about, key, call) |> settle(context, call, allowed, _)
     }
-    False -> {
+    Ok(key) -> {
       use <- free_call.run(context, call)
       send(asker, about, key, call)
     }
+    // A yes may be there already, and no later call may use it.
+    Error(text) if asked -> {
+      use allowed <- held_call.run(context, call, hides:)
+      use <- unsent(context, call, allowed, text)
+      held_call.recorded(context, call, used_without_record)
+    }
+    // Nobody is asked about a call that cannot go out.
+    Error(text) -> send_reply.done(text)
   }
 }
 
-/// The key that the gateway needs before it asks the hub. It is read for each
-/// try, so a key that was taken away while a person decided is not sent.
+/// The key that the gateway needs before it asks the hub, or what the model hears
+/// without it. It is read for each try, so a key that was taken away while a
+/// person decided is not sent.
 fn keyed(
   asker: Asker,
   tool: mcp_hub.Tool,
-  next: fn(Option(#(String, String))) -> Response,
+  next: fn(Result(Option(#(String, String)), String)) -> Response,
 ) -> Response {
   case mcp_hub.key_for_gateway(asker.mcp.keys, tool) {
-    Ok(key) -> next(key)
+    Ok(key) -> next(Ok(key))
     Error(refusal) if refusal == mcp_hub.CatalogUnavailable ->
       reply.problem("try_again", 503)
     Error(refusal) -> {
       wisp.log_error("mcp key: " <> string.inspect(refusal))
-      send_reply.done(
+      next(Error(
         "not sent: the key of this server cannot be used, and only who runs Kumoren can change that",
-      )
+      ))
     }
   }
 }
@@ -236,12 +244,7 @@ fn settle(
 ) -> Response {
   let finish = held_call.finish(context, call, allowed, _)
   let unsent = fn(text, otherwise) {
-    case held_call.close(context, call, allowed, text) {
-      Ok(Nil) -> send_reply.done(text)
-      Error(refusal) if refusal == approvals.AlreadyUsed -> otherwise()
-      Error(refusal) ->
-        held_call.not_begun(context, call, held_call.Stored(refusal))
-    }
+    unsent(context, call, allowed, text, otherwise)
   }
   case outcome {
     mcp_calls.Answered(text:) -> finish(Ok(text))
@@ -256,8 +259,28 @@ fn settle(
     // The same call was sent twice to us, and the other one got the yes.
     mcp_calls.Refused(code:) -> {
       use <- unsent("not sent: the hub refused it: " <> code)
-      use <- held_call.recorded(context, call)
-      reply.defect("a used yes without a send record")
+      held_call.recorded(context, call, used_without_record)
     }
   }
+}
+
+/// Uses up the yes of a call that was not sent. `otherwise` answers when it is
+/// used already.
+fn unsent(
+  context: Context,
+  call: Call,
+  allowed: Allowed,
+  text: String,
+  otherwise: fn() -> Response,
+) -> Response {
+  case held_call.close(context, call, allowed, text) {
+    Ok(Nil) -> send_reply.done(text)
+    Error(refusal) if refusal == approvals.AlreadyUsed -> otherwise()
+    Error(refusal) ->
+      held_call.not_begun(context, call, held_call.Stored(refusal))
+  }
+}
+
+fn used_without_record() -> Response {
+  reply.defect("a used yes without a send record")
 }

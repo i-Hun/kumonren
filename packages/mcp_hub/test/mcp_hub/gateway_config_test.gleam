@@ -43,6 +43,7 @@ pub fn the_guards_are_as_decided_test() -> Nil {
 
 const decided =
   "{
+  \"config\": {\"sensitiveHeaders\": [\"x-kumoren-key\"]},
   \"backends\": [
     {
       \"name\": \"crm-e8ad9f978387f8f4\",

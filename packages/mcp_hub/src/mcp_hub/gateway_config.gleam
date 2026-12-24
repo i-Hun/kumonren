@@ -73,6 +73,13 @@ pub fn render(settings: Settings) -> Result(String, String) {
 
 fn write(settings: Settings) -> String {
   json.object([
+    // Else its log of a request at the level `debug` shows the keys.
+    #(
+      "config",
+      json.object([
+        #("sensitiveHeaders", json.array([key_header], json.string)),
+      ]),
+    ),
     #("backends", json.array(settings.servers, backend)),
     #(
       "mcp",

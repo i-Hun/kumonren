@@ -1,6 +1,6 @@
 # ADR-0006: MCP hub: agentgateway plus our catalog and vault
 
-Status: accepted by the owner 2026-12-23, amended until 2026-12-24 (protocol revision, decision channel, `cowboy`). Built: token, decision channel, catalog, vault, calls ([#61](https://github.com/i-Hun/kumoren/issues/61)).
+Status: accepted by the owner 2026-12-23, amended until 2026-12-24. Built: token, decision channel, catalog, vault, calls ([#61](https://github.com/i-Hun/kumoren/issues/61)).
 
 ## Context
 Hundreds of tools, many destructive; full schemas flood the context.
@@ -29,13 +29,13 @@ agentgateway asks the hub through its gRPC service `ExtMcp` (`mcpGuardrails`, pr
 - No `retry`: it repeated no failed call, but a condition that matched an answer sent one call three times.
 - As `metadata`: server addresses (`routes`) and the token from `jwt.rawToken.unredacted()`: the receiver never gets the token.
 
-The hub returns the receiver's key as a header with its yes. The gateway greets a 2025-11-25 server before asking, so that key comes with the hub's call, marked with its address: the gateway passes it nowhere else. A question to a person is a no with a reason, not a slow answer.
+The hub returns the receiver's key as a header with its yes. The gateway greets a 2025-11-25 server before asking, so that key comes with the hub's call, marked with its address: the gateway passes it nowhere else. That hop is plain HTTP, so its network is for these two alone. A question to a person is a no with a reason, not a slow answer.
 
 ### A call
 The model has three tools: find, describe and call. The hub is the client of the gateway. When the gateway asks, one transaction uses up the person's yes and writes the send record, then the hub says yes. A yes still there after the call is used up too, so a late question gets a no. A call that needs no person gets its record first. So each is sent at most once.
 
 ## Checked
-agentgateway 1.8.1 (`b22a72a`, release binary) between a test client, a decision server and a receiver that counts calls, with this configuration, on 23 December 2026 (path rule: 24 December). Without its guard each was sent.
+agentgateway 1.8.1 (`b22a72a`, release binary) between a test client, a decision server and a receiver that counts calls, with this configuration, 23 December 2026 (path rule: 24 December). Without its guard each was sent.
 
 | Case | Calls sent |
 |---|---|
@@ -46,7 +46,7 @@ agentgateway 1.8.1 (`b22a72a`, release binary) between a test client, a decision
 | Receiver answers 503 or drops it | 1 |
 | Hub fails when it gets the result | 1 |
 
-The last case and "no answer" look the same to the client: only the hub's record tells whether a call was sent.
+To the client the last case looks like "no answer": only the hub's record tells.
 
 `test/scenarios/mcp_hub` repeats it with the real images. Not checked: Kubernetes, load.
 

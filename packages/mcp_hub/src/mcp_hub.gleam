@@ -29,7 +29,6 @@ import mcp_hub/publish_server/handler as publish
 import mcp_hub/read_document/handler as read
 import mcp_hub/vault
 import mcp_hub/verify_citations/handler as verify
-import pog
 
 pub type DocumentStore =
   ports.DocumentStore
@@ -190,7 +189,7 @@ pub type Route =
 
 /// The file of agentgateway, or the name of a server that is not allowed. `hub` is the
 /// `host:port` of the decision channel, `hub_name` is in its certificate. The three
-/// files are the gateway's. `public_keys`: of turn tokens.
+/// files are the gateway's. `public_keys` check the turn tokens.
 pub fn gateway_config(
   port port: Int,
   hub hub: String,
@@ -259,7 +258,8 @@ pub const catalog = catalog_postgres.catalog
 /// and `tools`. Leave out a tool to hide it. Each has `name`, `description`,
 /// `input_schema`, `mode` (`ask` for a person's yes to each call, or `allow`), and
 /// `output_schema`: of an answer the model sees only the fields that it names, and
-/// `{"type": "string"}` shows every text, errors too. The caller checks the right.
+/// `{"type": "string"}` shows every text, errors too. The caller checks that `person`
+/// may publish in `scope`.
 pub fn publish_server(
   store: Catalog,
   scope scope: String,
@@ -355,8 +355,8 @@ pub const vault = vault.vault
 pub const keys = key_postgres.keys
 
 /// Keeps the key that a server wants in this header, in place of the last one, and
-/// gives the address it is for, the one of now. At another, calls stop until it is
-/// given again. An `http` address gets it in clear text. The caller checks the right.
+/// gives the address of now, the only one it is for. An `http` address gets it in clear
+/// text, and so does the gateway for a server of 2025-11-25. The caller checks who may.
 pub fn keep_server_key(
   store: Catalog,
   keys: Keys,
@@ -390,7 +390,7 @@ pub fn forget_server_key(
   |> result.map_error(catalog_error)
 }
 
-/// The key for a call of this tool, for the gateway, if it asks us too late for it.
+/// The key for a server that the gateway greets before it asks us about the call.
 pub fn key_for_gateway(
   keys: Keys,
   tool: Tool,

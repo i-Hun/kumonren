@@ -490,10 +490,7 @@ pub fn a_key_goes_to_the_gateway_and_nowhere_else_test() -> Nil {
 pub fn without_a_key_that_can_be_used_nobody_is_asked_test() -> Nil {
   use hub, seen <- with_older_server
   let #(_, turn) = send_support.claimed(hub.context)
-  tools_support.text("ask")
-  |> string.replace("2026-07-28", "2025-11-25")
-  |> string.replace("http://crm/", "http://moved/")
-  |> tools_support.publish(hub, _)
+  move(hub)
   use #(id, tool) <- list.each([#("c1", "drop"), #("c2", "find")])
   assert string.contains(
     send_support.content(tools_support.call(hub, turn, id, tool, "{}")),
@@ -501,5 +498,45 @@ pub fn without_a_key_that_can_be_used_nobody_is_asked_test() -> Nil {
   )
   assert approvals.find_question(hub.db, send_record.request_id(turn.id, id))
     == Ok(option.None)
+  assert process.receive(seen, 0) == Error(Nil)
+}
+
+/// Its key is for the last address.
+fn move(hub: tools_support.Hub) -> Nil {
+  tools_support.text("ask")
+  |> string.replace("2026-07-28", "2025-11-25")
+  |> string.replace("http://crm/", "http://moved/")
+  |> tools_support.publish(hub, _)
+}
+
+pub fn a_yes_ends_with_the_key_that_it_was_given_for_test() -> Nil {
+  use hub, seen <- with_older_server
+  let #(_, turn) =
+    tools_support.decided(hub, "c1", "{}", "approve", fn() { move(hub) })
+  let call = fn() {
+    send_support.content(tools_support.call(hub, turn, "c1", "drop", "{}"))
+  }
+  let refusal = "not sent: the key of this server cannot be used"
+  assert string.contains(call(), refusal)
+  // The server comes back to the address of the key, too late for this call.
+  string.replace(tools_support.text("ask"), "2026-07-28", "2025-11-25")
+  |> tools_support.publish(hub, _)
+  assert string.contains(call(), refusal)
+  let assert Ok(option.Some(question)) =
+    approvals.find_question(hub.db, send_record.request_id(turn.id, "c1"))
+  assert question.state == approvals.Used
+  assert process.receive(seen, 0) == Error(Nil)
+}
+
+pub fn without_the_store_of_keys_nothing_is_sent_test() -> Nil {
+  use hub, seen <- with_older_server
+  let #(_, turn) = send_support.claimed(hub.context)
+  let assert option.Some(tools) = hub.context.mcp
+  let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))
+  let keys = mcp_hub.keys(support.nowhere(), vault)
+  let mcp = option.Some(McpTools(..tools, keys:))
+  let hub = tools_support.Hub(..hub, context: Context(..hub.context, mcp:))
+  assert tools_support.call(hub, turn, "c1", "find", "{}")
+    == #(503, "{\"error\":\"try_again\"}")
   assert process.receive(seen, 0) == Error(Nil)
 }

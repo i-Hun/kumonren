@@ -8,9 +8,7 @@ import hub/mcp/settings.{Settings}
 import hub/support
 import identity
 import mcp_hub
-import pog
 import simplifile
-import storage
 
 fn with_file(run: fn(settings.Settings, identity.SigningKey) -> Nil) -> Nil {
   let directory = "/tmp/" <> support.fresh("gateway")
@@ -73,21 +71,13 @@ pub fn the_file_follows_the_catalog_test() -> Nil {
   assert string.contains(read(), "\"host\":\"" <> moved <> ":80\"")
   assert !string.contains(read(), host)
   // An empty file would take the servers away from everybody.
-  let assert Error(_) = pass(mcp_hub.catalog(nowhere()))
+  let assert Error(_) = pass(mcp_hub.catalog(support.nowhere()))
   assert string.contains(read(), moved)
   assert simplifile.is_file(settings.gateway_config <> ".next") == Ok(False)
   let assert Ok(Nil) =
     mcp_hub.switch_server(catalog, "company", name, False, "ada")
   assert pass(catalog) == Ok(Nil)
   assert !string.contains(read(), moved)
-}
-
-fn nowhere() -> pog.Connection {
-  let name = process.new_name("closed_port")
-  let url = "postgres://nobody:none@127.0.0.1:1/none"
-  let assert Ok(pool) = storage.pool(name, url, 1)
-  let assert Ok(started) = pog.start(pool)
-  started.data
 }
 
 pub fn the_first_pass_is_over_when_the_hub_has_started_test() -> Nil {
