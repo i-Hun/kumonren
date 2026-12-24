@@ -1,0 +1,24 @@
+import { expect, test } from './clean'
+import { signIn } from './signIn'
+
+// The hub refuses to shut the local user out.
+test.use({ mayBeKept: true })
+
+test('an administrator sees the people, and the local user stays', async ({ page }) => {
+  await signIn(page)
+
+  await page.goto('/app/')
+  await page.getByRole('link', { name: 'People' }).click()
+  await expect(page.getByRole('heading', { name: 'People', level: 1 })).toBeVisible()
+  const row = page.getByRole('listitem').filter({ hasText: 'Local user' })
+  await expect(row).toContainText('Administrator')
+
+  await row.getByRole('button', { name: 'Shut out Local user' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Shut out Local user?' })
+  await dialog.getByRole('button', { name: 'Shut out' }).click()
+
+  await expect(page.getByRole('alert')).toHaveText('The local user cannot be shut out.')
+  await expect(dialog).toBeHidden()
+  await expect(row).toContainText('Administrator')
+  await page.waitForLoadState('networkidle')
+})

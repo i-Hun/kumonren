@@ -1,5 +1,7 @@
 import { expect, test } from './clean'
 
+test.use({ signedOut: true })
+
 test('the home page renders with the styles of Nuxt UI and an icon', async ({ page }) => {
   await page.goto('/app/')
 

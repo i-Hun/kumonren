@@ -16,6 +16,9 @@ const messages: Record<string, string> = {
   id_reused: 'An earlier try with other words arrived. Send again to propose these too.',
   already_decided: 'Somebody decided about it before.',
   check_failed: 'The text did not pass the check.',
+  last_administrator: 'You are the only administrator. Appoint another one first.',
+  local_user: 'The local user cannot be shut out.',
+  unknown_person: 'There is no such person any more. Reload the page.',
   try_again: 'The hub is busy. Try again.',
 }
 
