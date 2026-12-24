@@ -58,11 +58,16 @@ services:
       KUMOREN_INPUT_PRICE: ${KUMOREN_INPUT_PRICE:?run up.sh}
       KUMOREN_OUTPUT_PRICE: ${KUMOREN_OUTPUT_PRICE:?run up.sh}
       KUMOREN_MAX_OUTPUT_TOKENS: ${KUMOREN_MAX_OUTPUT_TOKENS:?run up.sh}
+      # The prompt cache of the provider, see deploy/helm/kumoren/values.yaml.
+      KUMOREN_PROMPT_CACHE: ${KUMOREN_PROMPT_CACHE:-}
+      KUMOREN_CACHED_INPUT_PRICE: ${KUMOREN_CACHED_INPUT_PRICE:-}
+      KUMOREN_CACHE_WRITE_PRICE: ${KUMOREN_CACHE_WRITE_PRICE:-}
       KUMOREN_CONTEXT_TOKENS: ${KUMOREN_CONTEXT_TOKENS:?run up.sh}
       KUMOREN_MODEL_URL: ${KUMOREN_MODEL_URL:?run up.sh}
       KUMOREN_MODEL_KEY: ${KUMOREN_MODEL_KEY:?run up.sh}
       KUMOREN_MODEL_TIMEOUT_SECONDS: ${KUMOREN_MODEL_TIMEOUT_SECONDS:?run up.sh}
-      KUMOREN_CLAIM_SECONDS: ${KUMOREN_CLAIM_SECONDS:?run up.sh}
+      # Passed on only when .env or the shell sets it; the hub has its default.
+      KUMOREN_CLAIM_SECONDS:
       KUMOREN_BUDGET_MICRO: ${KUMOREN_BUDGET_MICRO:?run up.sh}
       KUMOREN_TURN_LIMIT_MICRO: ${KUMOREN_TURN_LIMIT_MICRO:?run up.sh}
       KUMOREN_TURN_REQUEST_LIMIT: ${KUMOREN_TURN_REQUEST_LIMIT:?run up.sh}
@@ -178,7 +183,7 @@ services:
 
   # Sends the calls of MCP tools to their servers, only after a yes of the hub.
   # Someone else's service, Apache-2.0: github.com/agentgateway/agentgateway.
-  # Nothing but the hub shares a network with it.
+  # Nothing shares a network with it but the hub and, if on, web search.
   mcp-gateway:
     image: ghcr.io/agentgateway/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
     command: ["-f", "/gateway/config.json"]
@@ -187,7 +192,7 @@ services:
       # Without one the gateway makes a key and writes it into its configuration.
       SESSION_KEY: ${KUMOREN_MCP_SESSION_KEY:?run up.sh}
       IPV6_ENABLED: "false"
-    networks: [mcp]
+    networks: [mcp, web]
     volumes:
       - mcp-gateway-certificates:/certificates:ro
       - mcp-gateway-config:/gateway:ro
@@ -198,6 +203,89 @@ services:
     depends_on:
       hub:
         condition: service_healthy
+
+  # The three services of web search (ADR-0061). ./web.sh starts them. No service
+  # of ours but the MCP gateway shares a network with them.
+  #
+  # An MCP server that searches and reads pages. It has no way out but the proxy.
+  # Someone else's service, MIT: github.com/ihor-sokoliuk/mcp-searxng.
+  web-search:
+    image: isokoliuk/mcp-searxng:2.15.0@sha256:9f56c367369f23de8261293f6443c1b1cd00f62d6c7254ba8a3d3dc4cc82d815
+    profiles: [web]
+    environment:
+      SEARXNG_URL: http://searxng:8080
+      URL_READER_HTTP_PROXY: http://web-egress:4750
+      URL_READER_HTTPS_PROXY: http://web-egress:4750
+      MCP_HTTP_HOST: 0.0.0.0
+      MCP_HTTP_PORT: "3000"
+      # Text would hold the words of the model again, addresses among them, and
+      # then the hub would take these for addresses that the server showed.
+      SEARXNG_DEFAULT_RESPONSE_FORMAT: json
+      SEARXNG_MAX_RESULTS: "10"
+      SEARXNG_MAX_RESULT_CHARS: "500"
+      URL_READ_MAX_CHARS: "10000"
+      URL_READ_MAX_CONTENT_LENGTH_BYTES: "5242880"
+      FETCH_TIMEOUT_MS: "20000"
+      SEARCH_CACHE_TTL_MS: "600000"
+      CACHE_TTL_MS: "600000"
+      # The calls of all sessions come from one address, that of the gateway.
+      MCP_RATE_INIT_MAX: "600"
+      MCP_TOOL_RATE_MAX: "600"
+      MCP_HTTP_STATELESS_MAX_IN_FLIGHT_PER_IP: "16"
+    networks: [web]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    restart: on-failure
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Asks the search engines. Someone else's service, not changed by us, AGPL-3.0:
+  # github.com/searxng/searxng.
+  searxng:
+    image: searxng/searxng:2026.12.23-83df62b08@sha256:12a3ae4fb007c08a874606c05d9ba6d1a54e071c7dd1774c7929b3a4e53c8464
+    profiles: [web]
+    user: "977:977"
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-}
+      GRANIAN_HOST: 0.0.0.0
+    networks: [web]
+    volumes:
+      - ./web/searxng.yml:/etc/searxng/settings.yml:ro
+    read_only: true
+    tmpfs: [/tmp, "/var/cache/searxng:uid=977,gid=977"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: on-failure
+    healthcheck:
+      test:
+        - CMD
+        - /usr/local/searxng/.venv/bin/python
+        - -c
+        - import urllib.request as web; web.urlopen("http://127.0.0.1:8080/healthz")
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  # The only way out of web search. It resolves a name itself, refuses an address
+  # that is not public and connects to the address that it checked.
+  # Someone else's service, MIT: github.com/stripe/smokescreen.
+  web-egress:
+    image: ghcr.io/stripe/smokescreen:v1.0.1@sha256:e62052a184ce5ef97c32b00a32583fc5376d4ca5d9ec941cf9a4566eef0556e8
+    profiles: [web]
+    command: ["--config-file", "/config/proxy.yaml"]
+    networks: [web, web-out]
+    volumes:
+      - ./web:/config:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: on-failure
 
   # An authority for the hub and the gateway alone. The image is the one of
   # OpenShell, because it can make certificates and is here already.
@@ -295,6 +383,9 @@ networks:
   engine:
     internal: true
   mcp:
+  web:
+    internal: true
+  web-out:
 
 # Optional, only for the download of packages in a build.
 secrets:

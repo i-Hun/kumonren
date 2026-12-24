@@ -5,18 +5,18 @@ import gleam/list
 import gleam/result
 import pog
 import storage
-import usage/domain
 import usage/find_drift/sql
+import usage/records
 
 pub fn drift(
   db: pog.Connection,
-) -> Result(List(domain.Drift), storage.Failure) {
+) -> Result(List(records.Drift), storage.Failure) {
   use returned <- result.try(
     sql.find_drift(db) |> result.map_error(storage.failure),
   )
   Ok(
     list.map(returned.rows, fn(row) {
-      domain.Drift(
+      records.Drift(
         account: row.account,
         period: row.period,
         settled_micro: row.settled_micro,

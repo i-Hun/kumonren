@@ -12,6 +12,7 @@ import hub/action_log_support as log
 import hub/api_session_support
 import hub/company_people
 import hub/context.{Context}
+import hub/previous_result
 import hub/send_support
 import hub/support
 import hub/team_board
@@ -182,6 +183,9 @@ pub fn acceptance_is_about_one_revision_test() -> Nil {
   let #(second, question) = board.engine_takes(world, title)
   assert string.contains(question, "Add the totals")
   assert string.contains(question, "First result")
+  let by_people = previous_result.by_people(question)
+  assert string.contains(by_people, "Add the totals")
+  assert !string.contains(by_people, "First result")
   assert board.act(world, id, "accept", board.at(1))
     == #(409, "{\"error\":\"stale_claim\"}")
   board.complete(world, second, "Second result")
