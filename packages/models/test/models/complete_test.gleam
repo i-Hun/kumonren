@@ -620,7 +620,7 @@ pub fn a_settlement_is_not_tried_for_long_test() -> Nil {
 pub fn no_try_begins_after_the_end_of_the_window_test() -> Nil {
   let inbox: Subject(String) = process.new_subject()
   let busy = fn() { Error(ports.MeterUnavailable) }
-  let clock = one_by_one([0, 0, 0, 0, 4800], 4800)
+  let clock = one_by_one([0, 0, 0, 0, 4801], 4801)
   let timer = ports.Timer(..fake_timer(inbox), now_ms: clock)
   let completion = settled_with(busy, timer, inbox)
   let assert handler.Held(reason: handler.NotRecorded(_), ..) =
