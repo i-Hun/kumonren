@@ -121,6 +121,9 @@ files() { # PATH [CURL ARGUMENTS]
     -H "authorization: Bearer $KUMOREN_TOKEN" "${@:2}"
 }
 session="files-$id"
+# A body that ends early is no file.
+curl -sS -m 3 "$KUMOREN_URL/api/v1/sessions/$session/files?name=cut" -o /dev/null \
+  -H "authorization: Bearer $KUMOREN_TOKEN" -H 'content-length: 500' -d cut 2>/dev/null || true
 sent=$(mktemp) got=$(mktemp)
 { printf 'a;b\n\000\377'; head -c 200000 /dev/urandom; } > "$sent"
 file=$(files '?name=table.csv' --data-binary "@$sent" -H 'content-type: application/octet-stream' | jq -er .id)
@@ -135,7 +138,7 @@ ask_with table "$file"
 answered table
 # What the agent gave stays as it was, whatever happens to the sandbox.
 shell "rm -r files/${file:0:12}" >/dev/null
-made=$(files '' | jq -er '.files[] | select(.turn_id != null) | .id')
+made=$(files '' | jq -er '.files | select(length == 2) | .[] | select(.turn_id != null) | .id')
 files "/$made" -o "$got"
 cmp "$sent" "$got" || fail 'the file of the agent has other bytes'
 [[ $(files "/$made" -o /dev/null -w '%header{content-disposition} %{content_type}') == \

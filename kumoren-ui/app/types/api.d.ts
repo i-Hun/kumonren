@@ -30,7 +30,7 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        /** @description No null character. Only whitespace needs a file. */
+                        /** @description No null character. Only whitespace needs a file. The lines of the files count towards the length. */
                         text: string;
                         /** @description Ids of up to 10 files of this conversation. The stored text gets a line for each. */
                         files?: string[];
@@ -652,7 +652,7 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        /** @description No null character. Only whitespace needs a file. */
+                        /** @description No null character. Only whitespace needs a file. The lines of the files count towards the length. */
                         text: string;
                         /** @description Ids of up to 10 files of this conversation. The stored text gets a line for each. */
                         files?: string[];

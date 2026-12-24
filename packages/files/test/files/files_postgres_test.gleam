@@ -103,6 +103,40 @@ pub fn a_kept_file_never_changes_test() -> Nil {
   Nil
 }
 
+/// Whatever conversation a file is in, and whoever made it.
+pub fn every_file_of_a_person_counts_test() -> Nil {
+  use db <- with_db
+  let person = fresh("p-")
+  let first = fresh("s-")
+  let assert Ok(_) =
+    files.attach(
+      db,
+      session_id: first,
+      person_id: person,
+      name: "a",
+      content: bytes(1),
+    )
+  let assert Ok(_) =
+    files.give(
+      db,
+      session_id: fresh("s-"),
+      person_id: person,
+      turn_id: "t-1",
+      name: "a",
+      content: bytes(1),
+    )
+  // Of another person, though in the same conversation.
+  let assert Ok(_) = attach(db, first, bytes(2))
+  let used = {
+    use tx <- storage.transaction(db, on_failure: fn(failure) {
+      ports.StoreDefect(string.inspect(failure))
+    })
+    let assert Ok(store) = postgres.locked(tx, person)
+    store.used(person)
+  }
+  assert used == Ok(520)
+}
+
 /// Without the lock of the person several of them would see the last byte.
 pub fn files_at_the_same_time_keep_the_limit_test() -> Nil {
   use db <- with_db

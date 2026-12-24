@@ -38,28 +38,20 @@ pub fn offered() -> List(TurnTool) {
     agent_loop.exclusive_tool(
       get_file,
       "Copy a file of this conversation into the sandbox and get its path. A line [attached file ID: name, N bytes] in a message stands for a file that the person attached. A changed copy is replaced by the original. Without an id you get the list of all files of the conversation, those that you sent in earlier turns too.",
-      parameters([], "file", "The ID of the file."),
+      tools.object(
+        [#("file", tools.field("string", "The ID of the file."))],
+        [],
+      ),
     ),
     agent_loop.exclusive_tool(
       send_file,
       "Give the person a finished file, up to 10 MB: they download it from the conversation as it is now. Nothing else in the sandbox reaches them. Send what they asked for and name it in your answer.",
-      parameters(["path"], "path", "The file in the sandbox."),
+      tools.object(
+        [#("path", tools.field("string", "The file in the sandbox."))],
+        ["path"],
+      ),
     ),
   ]
-}
-
-fn parameters(required: List(String), name: String, about: String) -> Json {
-  let field =
-    json.object([
-      #("type", json.string("string")),
-      #("description", json.string(about)),
-    ])
-  json.object([
-    #("type", json.string("object")),
-    #("properties", json.object([#(name, field)])),
-    #("required", json.array(required, json.string)),
-    #("additionalProperties", json.bool(False)),
-  ])
 }
 
 /// Runs a call of these tools, and leaves any other to the agent.
@@ -73,18 +65,15 @@ pub fn run_or(
   let hub = Hub(send, turn, key: "files-" <> tools.digest(call.id))
   case call.name {
     name if name == get_file ->
-      argument(call, optional_file())
-      |> result.try(fn(id) {
-        case id {
-          None | Some("") -> listed(hub)
-          Some(id) -> get(hub, run, id)
-        }
-      })
-      |> reported(call)
+      tools.with_arguments(call, optional_file(), get(hub, run, _))
+      |> tools.reported(call)
     name if name == send_file ->
-      argument(call, decode.at(["path"], decode.string))
-      |> result.try(give(hub, run, _))
-      |> reported(call)
+      tools.with_arguments(
+        call,
+        decode.at(["path"], decode.string),
+        give(hub, run, _),
+      )
+      |> tools.reported(call)
     _ -> otherwise()
   }
 }
@@ -106,28 +95,20 @@ fn ask(
   |> tools.described
 }
 
-fn reported(outcome: Result(String, String), call: ToolCall) -> ToolReport {
-  case outcome {
-    Ok(content) -> agent_loop.returned(call.id, content)
-    Error(message) -> agent_loop.errored(call.id, message)
-  }
-}
-
-fn argument(call: ToolCall, decoder: Decoder(a)) -> Result(a, String) {
-  json.parse(call.arguments, decoder)
-  |> result.replace_error("error: invalid arguments")
-}
-
 fn optional_file() -> Decoder(Option(String)) {
   use id <- decode.optional_field("file", None, decode.optional(decode.string))
   decode.success(id)
 }
 
-fn listed(hub: Hub) -> Result(String, String) {
-  ask(hub, "list", [], decode.at(["content"], decode.string))
+fn get(hub: Hub, run: Run, id: Option(String)) -> Result(String, String) {
+  case id {
+    None | Some("") ->
+      ask(hub, "list", [], decode.at(["content"], decode.string))
+    Some(id) -> copy(hub, run, id)
+  }
 }
 
-fn get(hub: Hub, run: Run, id: String) -> Result(String, String) {
+fn copy(hub: Hub, run: Run, id: String) -> Result(String, String) {
   let file = {
     use name <- decode.field("name", decode.string)
     use content <- decode.field("content", decode.string)

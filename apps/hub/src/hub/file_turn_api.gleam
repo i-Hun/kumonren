@@ -22,6 +22,9 @@ import wisp.{type Request, type Response}
 /// Bytes of a request with the largest file in base64.
 pub const body_limit = 13_500_000
 
+/// Files that one list names. The rest would only fill the context.
+const named_limit = 100
+
 type Wanted {
   Names
   Whole(file_id: String)
@@ -70,7 +73,16 @@ fn names(context: Context, session_id: String) -> Response {
   case files.list(context.db, session_id:) {
     Error(refusal) -> file_api.refused(refusal)
     Ok([]) -> content("no files in this conversation")
-    Ok(found) -> list.map(found, line) |> string.join("\n") |> content
+    Ok(found) -> {
+      let older = int.max(0, list.length(found) - named_limit)
+      let lines = list.drop(found, older) |> list.map(line)
+      case older {
+        0 -> lines
+        _ -> ["the newest files, without " <> int.to_string(older), ..lines]
+      }
+      |> string.join("\n")
+      |> content
+    }
   }
 }
 

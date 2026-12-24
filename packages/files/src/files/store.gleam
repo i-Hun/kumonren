@@ -1,7 +1,7 @@
 //// PostgreSQL helper shared by the slices.
 
-import gleam/result
 import files/ports.{type StoreError}
+import gleam/result
 import pog
 import storage
 

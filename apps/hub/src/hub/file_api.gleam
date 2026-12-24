@@ -21,12 +21,10 @@ import hub/access
 import hub/context.{type Context}
 import hub/record
 import hub/reply
+import hub/turn_access
 import people.{type Person}
 import sessions
 import wisp.{type Request, type Response}
-
-const id_characters =
-  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
 
 /// Keeps the body as a file. A repeat gives the same id and keeps nothing new,
 /// and a body that was cut or is too long never gets here.
@@ -37,14 +35,14 @@ pub fn upload(
   session_id: String,
 ) -> Response {
   use <- require_id(session_id)
-  // Without a sandbox no agent could open it.
-  use <- bool.lazy_guard(option.is_none(access.sandbox(context)), fn() {
-    reply.problem("no_sandbox", 409)
-  })
   let name =
     wisp.get_query(request) |> list.key_find("name") |> result.unwrap("")
   let request = wisp.set_max_body_size(request, files.byte_limit)
   use content <- wisp.require_bit_array_body(request)
+  // Without a sandbox no agent could open it.
+  use <- bool.lazy_guard(option.is_none(access.sandbox(context)), fn() {
+    reply.problem("no_sandbox", 409)
+  })
   let kept =
     files.attach(context.db, session_id:, person_id: person.id, name:, content:)
   case kept {
@@ -81,13 +79,11 @@ pub fn download(
     Error(refusal) -> refused(refusal)
     Ok(None) -> reply.problem("unknown_file", 404)
     Ok(Some(file)) -> {
-      // The encoder leaves the quote, which would end the name here.
-      let name = uri.percent_encode(file.name) |> string.replace("'", "%27")
       wisp.ok()
       |> response.set_header("content-type", "application/octet-stream")
       |> response.set_header(
         "content-disposition",
-        "attachment; filename*=UTF-8''" <> name,
+        "attachment; filename*=UTF-8''" <> encoded(file.name),
       )
       |> response.set_header("x-content-type-options", "nosniff")
       |> response.set_header("content-security-policy", "sandbox")
@@ -95,6 +91,16 @@ pub fn download(
       |> response.set_body(wisp.Bytes(bytes_tree.from_bit_array(file.content)))
     }
   }
+}
+
+/// A quote would end the name, and the other characters have no place in it
+/// either. The encoder leaves them all.
+fn encoded(name: String) -> String {
+  use name, #(character, code) <- list.fold(
+    [#("'", "%27"), #("(", "%28"), #(")", "%29"), #("*", "%2A")],
+    uri.percent_encode(name),
+  )
+  string.replace(name, character, code)
 }
 
 pub fn remove(
@@ -200,13 +206,7 @@ fn one(
 /// The local user names a session by its id, and a file may come before the
 /// first message, which would refuse the name.
 fn require_id(session_id: String, next: fn() -> Response) -> Response {
-  let characters = string.to_graphemes(session_id)
-  let length = list.length(characters)
-  let valid =
-    length > 0
-    && length <= 64
-    && list.all(characters, string.contains(id_characters, _))
-  case valid {
+  case turn_access.is_key(session_id) {
     True -> next()
     False -> reply.refuse(sessions.InvalidSessionId)
   }

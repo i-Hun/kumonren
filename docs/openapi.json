@@ -7,7 +7,7 @@
       "post": {
         "summary": "Send a message. The first one opens the conversation.",
         "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/IdempotencyKey"}],
-        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 32000, "description": "No null character. Only whitespace needs a file."}, "files": {"type": "array", "items": {"type": "string"}, "description": "Ids of up to 10 files of this conversation. The stored text gets a line for each."}}}}}},
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "maxLength": 32000, "description": "No null character. Only whitespace needs a file. The lines of the files count towards the length."}, "files": {"type": "array", "items": {"type": "string"}, "description": "Ids of up to 10 files of this conversation. The stored text gets a line for each."}}}}}},
         "responses": {
           "202": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["sequence", "replayed"], "properties": {"sequence": {"type": "integer"}, "replayed": {"type": "boolean"}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
@@ -130,7 +130,7 @@
       "post": {
         "summary": "Ask the agent of a team. Only its members may; the conversation is private to the person.",
         "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/IdempotencyKey"}],
-        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 32000, "description": "No null character. Only whitespace needs a file."}, "files": {"type": "array", "items": {"type": "string"}, "description": "Ids of up to 10 files of this conversation. The stored text gets a line for each."}}}}}},
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "maxLength": 32000, "description": "No null character. Only whitespace needs a file. The lines of the files count towards the length."}, "files": {"type": "array", "items": {"type": "string"}, "description": "Ids of up to 10 files of this conversation. The stored text gets a line for each."}}}}}},
         "responses": {
           "202": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["sequence", "replayed"], "properties": {"sequence": {"type": "integer"}, "replayed": {"type": "boolean"}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},

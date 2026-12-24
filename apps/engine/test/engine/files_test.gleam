@@ -4,7 +4,7 @@
 import agent_loop
 import engine/fake_hub
 import engine/fake_sandbox
-import engine/hub_client.{type Call}
+import engine/hub_client.{type Call, Turn}
 import engine/launcher
 import engine/personal_script
 import engine/turn
@@ -153,6 +153,51 @@ pub fn a_refusal_of_the_hub_is_told_to_the_model_test() -> Nil {
   let full = Ok(#(409, "{\"error\":\"no_room_for_files\"}"))
   let send = run("send_file", [#("path", "a.csv")], full, answer)
   assert string.contains(told(send), "error: no_room_for_files")
+}
+
+/// The hub gets the attached bytes again, now as an image for the model.
+pub fn an_attached_image_reaches_the_model_test() -> Nil {
+  let name = string.repeat("a", 64)
+  let hub =
+    fake_hub.start(fn(action, call) {
+      case action, call.key {
+        "model-calls", "model-1" ->
+          personal_script.asks("get_file", [#("file", id)])
+        "model-calls", "model-2" ->
+          personal_script.asks("view_image", [
+            #("path", "files/0123456789ab/a.png"),
+          ])
+        "model-calls", _ -> personal_script.says("done")
+        "files", _ -> kept("a.png")
+        "images", _ ->
+          Ok(#(
+            200,
+            "{\"media_type\":\"image/png\",\"sha256\":\"" <> name <> "\"}",
+          ))
+        "renew", _ -> personal_script.renewed
+        _, _ -> Ok(#(200, "{\"state\":\"done\"}"))
+      }
+    })
+  let commands = process.new_subject()
+  let fake = fake_sandbox.start(in: launcher.Running, seen: commands, answer:)
+  let end =
+    turn.run_with(
+      hub.send,
+      fn(_) { fake.launcher },
+      Turn(..personal_script.claimed, sees_images: True),
+      model_pause_ms: 0,
+      stop_limit_ms: 0,
+      finish_batches: False,
+      draining: fn() { False },
+    )
+  assert end == turn.Answered
+  let of = fn(action) {
+    list.filter(hub.calls(), fn(call) { fake_hub.action(call) == action })
+  }
+  let assert [image] = of("images")
+  assert field(image, "content") == encoded()
+  let assert [_, _, third] = of("model-calls")
+  assert string.contains(field(third, "input"), "\"image\":\"" <> name)
 }
 
 /// The turn counts a command without an answer as one that may still run, and

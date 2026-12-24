@@ -149,9 +149,7 @@ pub fn a_file_of_the_person_reaches_the_agent_byte_for_byte_test() -> Nil {
   assert ask(context, turn, "list", [])
     == #(
       200,
-      "{\"content\":\""
-        <> id
-        <> " отчёт.csv, 260 bytes, from the person\"}",
+      "{\"content\":\"" <> id <> " отчёт.csv, 260 bytes, from the person\"}",
     )
   let assert #(200, file) = read(context, turn, id)
   assert support.text_of(file, "name") == "отчёт.csv"
@@ -185,6 +183,7 @@ pub fn a_download_is_never_a_page_test() -> Nil {
     #("page.html", "page.html"),
     #("отчёт \"май\".html", uri.percent_encode("отчёт \"май\".html")),
     #("it's; filename=x.html", "it%27s%3B%20filename%3Dx.html"),
+    #("a (1)*.html", "a%20%281%29%2A.html"),
     #("a\r\nset-cookie: x=y.html", "aset-cookie%3A%20x%3Dy.html"),
   ])
   let answer =
