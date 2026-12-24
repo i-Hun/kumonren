@@ -27,17 +27,16 @@ import models
 import sessions
 import wisp.{type Request, type Response}
 
-/// Only a live retry may get a new signed token, and only while the
-/// installation has sandboxes as before.
+/// Only a live retry may get a new signed token. A turn that began without a
+/// sandbox gets none later, also when the installation has them by now.
 pub fn claim(request: Request, context: Context) -> Response {
   use key <- turn_access.require_key(request)
-  let sandbox = access.sandbox(context)
   let claim =
     sessions.claim_turn(
       context.turns,
       claim_key: key,
       lease_seconds: context.claim_seconds,
-      sandboxed: option.is_some(sandbox),
+      sandboxed: option.is_some(access.sandbox(context)),
     )
   case claim {
     Error(refusal) -> reply.refuse(refusal)
@@ -49,21 +48,15 @@ pub fn claim(request: Request, context: Context) -> Response {
       claim_number:,
       sandbox_name:,
     )) ->
-      case access.may_start_work(context, session_id), sandbox {
+      case access.may_start_work(context, session_id), context.reports {
         Error(access.Unknown), _ -> reply.problem("try_again", 503)
         Error(access.NotActive), _ ->
           give_up(context, turn_id, claim_number, "person_not_active")
-        Ok(Nil), None ->
-          grant(context, turn_id, session_id, claim_number, question, None)
-        Ok(Nil), Some(launcher) ->
+        Ok(Nil), [_, ..] ->
+          grant(context, turn_id, session_id, claim_number, question, "")
+        Ok(Nil), [] ->
           case
-            access.is_own_sandbox(
-              context,
-              launcher,
-              session_id,
-              turn_id,
-              sandbox_name,
-            )
+            access.is_own_sandbox(context, session_id, turn_id, sandbox_name)
           {
             Ok(True) ->
               grant(
@@ -72,7 +65,7 @@ pub fn claim(request: Request, context: Context) -> Response {
                 session_id,
                 claim_number,
                 question,
-                Some(#(launcher, sandbox_name)),
+                sandbox_name,
               )
             Ok(False) ->
               give_up(context, turn_id, claim_number, "no_own_sandbox")
@@ -96,25 +89,27 @@ fn give_up(
   }
 }
 
+/// An empty `sandbox_name` grants no sandbox.
 fn grant(
   context: Context,
   turn_id: String,
   session_id: String,
   claim_number: Int,
   question: String,
-  access: Option(#(hub.Sandbox, String)),
+  sandbox_name: String,
 ) -> Response {
-  let #(agent, tools, sandbox) = case access {
-    Some(#(launcher, name)) -> #(
-      "personal",
-      [],
+  let #(agent, tools) = case context.reports {
+    [] -> #("personal", [])
+    [_, ..] -> #("compare_reports", [mcp_hub.read_tool])
+  }
+  let sandbox = case access.sandbox(context), sandbox_name {
+    None, _ | Some(_), "" -> json.null()
+    Some(launcher), name ->
       json.object([
         #("url", json.string(launcher.url)),
         #("name", json.string(name)),
         #("key", json.string(launcher.key(name))),
-      ]),
-    )
-    None -> #("compare_reports", [mcp_hub.read_tool], json.null())
+      ])
   }
   let tools = send.granted(context, tools)
   let grant =
