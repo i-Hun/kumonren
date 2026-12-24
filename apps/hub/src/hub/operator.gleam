@@ -184,7 +184,14 @@ fn refused(change: String) -> fn(rights.Refusal) -> Stopped {
   fn(refusal) {
     case refusal {
       rights.Denied -> Denied(change)
-      _ -> Told(string.inspect(refusal))
+      rights.Invalid(_)
+      | rights.NotFound
+      | rights.TeamExists
+      | rights.RoleChanged
+      | rights.LastAdministrator
+      | rights.AdministratorExists
+      | rights.TryAgain
+      | rights.Failed(_) -> Told(string.inspect(refusal))
     }
   }
 }
@@ -290,7 +297,14 @@ fn name_administrator(
     case refusal {
       rights.AdministratorExists ->
         "there is an administrator already, and only they appoint others"
-      _ -> string.inspect(refusal)
+      rights.Invalid(_)
+      | rights.NotFound
+      | rights.Denied
+      | rights.TeamExists
+      | rights.RoleChanged
+      | rights.LastAdministrator
+      | rights.TryAgain
+      | rights.Failed(_) -> string.inspect(refusal)
     }
   })
 }
@@ -316,6 +330,10 @@ fn person_refusal(refusal: people.Refusal) -> String {
     people.UnknownPerson -> "no such person"
     people.LocalUser -> "the local user cannot be shut out"
     people.TryAgain(detail:) -> "no answer: " <> detail
-    _ -> string.inspect(refusal)
+    people.NotSignedIn
+    | people.AttemptRefused
+    | people.ProviderRefused(_)
+    | people.PersonDisabled
+    | people.Failed(_) -> string.inspect(refusal)
   }
 }

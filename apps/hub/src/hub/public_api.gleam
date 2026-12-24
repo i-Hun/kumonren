@@ -14,6 +14,8 @@ import hub/context.{type Context}
 import hub/reply
 import hub/session_api
 import hub/sign_in
+import hub/skill_access_api
+import hub/skill_proposals_api
 import hub/skills_api
 import hub/tasks_api
 import hub/turn_events
@@ -75,6 +77,16 @@ pub fn routes() -> List(Route) {
     Route(Get, ["skills", "{name}"], Answer(skills_api.read)),
     Route(Get, ["skills", "{name}", "history"], Answer(skills_api.history)),
     Route(Put, ["skills", "{name}", "in-use"], Answer(skills_api.put_in_use)),
+    Route(Get, ["skills", "{name}", "access"], Answer(skill_access_api.list)),
+    Route(Put, ["skills", "{name}", "access"], Answer(skill_access_api.change)),
+    Route(Get, ["skill-proposals"], Answer(skill_proposals_api.index)),
+    Route(Get, ["skill-proposals", "{id}"], Answer(skill_proposals_api.read)),
+    Route(Put, ["skill-proposals", "{id}"], Answer(skill_proposals_api.propose)),
+    Route(
+      Post,
+      ["skill-proposals", "{id}", "decision"],
+      Answer(skill_proposals_api.decide),
+    ),
     Route(
       Get,
       ["skills", "{name}", "versions", "{version}"],
@@ -218,10 +230,11 @@ fn send_message(
   let accept = fn(sandbox_name) {
     session_api.accept_message(request, context, _, sandbox_name)
   }
-  case values, agent {
-    [name], Personal ->
+  use name <- only(values)
+  case agent {
+    Personal ->
       access.open_conversation(context, person, name, accept(person.id))
-    [name], Team(team) -> {
+    Team(team) -> {
       use <- access.require_member(context, person, team)
       case access.sandbox(context) {
         None -> reply.problem("no_sandbox", 409)
@@ -235,7 +248,13 @@ fn send_message(
           )
       }
     }
-    _, _ -> wisp.not_found()
+  }
+}
+
+fn only(values: List(String), next: fn(String) -> Response) -> Response {
+  case values {
+    [value] -> next(value)
+    _ -> wisp.not_found()
   }
 }
 

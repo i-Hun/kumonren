@@ -42,7 +42,7 @@ pub type Store {
     card_sent: fn(String, String, String) -> Result(Nil, Failure),
     cursor: fn(String) -> Result(Int, Failure),
     move_cursor: fn(String, Int) -> Result(Nil, Failure),
-    /// The bot reads from now on; the floor of a restore, 0 without one.
-    serving: fn() -> Result(Int, Failure),
+    /// The floor of a restore, 0 without one.
+    floor: fn() -> Result(Int, Failure),
   )
 }

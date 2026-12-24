@@ -190,9 +190,11 @@ fn locked_caps(
 
 /// The id may have been taken at the same moment through another budget.
 fn insert_error(error: pog.QueryError) -> ports.StoreError {
-  case storage.failure(error) {
+  let failure = storage.failure(error)
+  case failure {
     storage.Constraint(name: "reservation_pkey") ->
       ports.Refused(domain.RequestIdReused)
-    failure -> shared.store_error(failure)
+    storage.Constraint(..) | storage.Unavailable | storage.Defect(..) ->
+      shared.store_error(failure)
   }
 }

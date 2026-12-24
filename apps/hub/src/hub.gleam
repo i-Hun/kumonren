@@ -8,6 +8,7 @@ import gleam/crypto
 import gleam/erlang/process
 import gleam/int
 import gleam/io
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/otp/static_supervisor as supervisor
 import gleam/result
@@ -15,6 +16,8 @@ import gleam/string
 import hub/config.{type Config}
 import hub/context
 import hub/mattermost/poller
+import hub/mcp/gateway as mcp_gateway
+import hub/mcp/operator as mcp_operator
 import hub/operator
 import hub/public_api
 import hub/replay
@@ -37,6 +40,15 @@ pub fn main() -> Nil {
   let outcome = case argv.load().arguments {
     [] -> serve()
     ["replay", turn_id] -> offline(turn_id)
+    ["server", ..arguments] ->
+      case mcp_operator.parse(arguments) {
+        Ok(command) -> {
+          use db <- result.try(one_connection())
+          mcp_operator.run(db, config.command_mcp_secret, command)
+          |> result.map(io.println)
+        }
+        Error(Nil) -> Error("usage: gleam run -- " <> mcp_operator.usage)
+      }
     arguments ->
       case operator.parse(arguments) {
         Ok(command) -> operate(command)
@@ -45,6 +57,7 @@ pub fn main() -> Nil {
             "usage: gleam run -- replay TURN_ID | people | administrator ID | disable ID | enable ID"
             <> " | team ADMIN_ID NAME PERSON_ID | spend [turns] | limits"
             <> " | limit person ID MICRO|none | limit team NAME MICRO|none"
+            <> " | server ..."
             <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]"
             <> " | sandboxes | rights-now | restored RIGHTS_FILE | restored --without-rights",
           )
@@ -113,6 +126,10 @@ fn start(config: Config) -> Result(Nil, String) {
     Ok(pool) -> {
       let db = pog.named_connection(name)
       let context = context.build(db, config, Some(config.provider))
+      use gateway <- result.try(case config.mcp {
+        Some(settings) -> mcp_gateway.supervised(context, settings, config.bind)
+        None -> Ok([])
+      })
       let wisp =
         wisp_mist.handler(router.handle(_, context), cookie_key(config))
       let http =
@@ -150,6 +167,8 @@ fn start(config: Config) -> Result(Nil, String) {
         |> supervisor.add(pog.supervised(pool))
         |> supervisor.add(stop_closer.supervised(context.turns))
         |> reaper
+        // Before the pages: a hub that is ready answers the gateway too.
+        |> list.fold(gateway, _, supervisor.add)
         |> supervisor.add(mist.supervised(http))
         |> second_surface
         // The last one: the pages of the hub do not restart with it.
@@ -182,6 +201,14 @@ fn name_administrator(
   case rights.first_administrator(rights.postgres(db), person:) {
     // Whoever is one already has appointed others or not.
     Ok(_) | Error(rights.AdministratorExists) -> Ok(Nil)
-    Error(refusal) -> Error("administrator: " <> string.inspect(refusal))
+    Error(rights.Invalid(_) as refusal)
+    | Error(rights.NotFound as refusal)
+    | Error(rights.Denied as refusal)
+    | Error(rights.TeamExists as refusal)
+    | Error(rights.RoleChanged as refusal)
+    | Error(rights.LastAdministrator as refusal)
+    | Error(rights.TryAgain as refusal)
+    | Error(rights.Failed(_) as refusal) ->
+      Error("administrator: " <> string.inspect(refusal))
   }
 }

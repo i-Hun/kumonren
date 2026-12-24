@@ -18,6 +18,9 @@ settings="KUMOREN_MODEL_URL KUMOREN_MODEL_TIMEOUT_SECONDS KUMOREN_CLAIM_SECONDS
 . "$compose_dir/secrets.sh"
 # The key that is only accepted while keys change is as old as the others.
 old_secrets="${own_secrets:?} KUMOREN_TURN_KEY_OTHER"
+# Opens the keys of MCP servers in the restored database, so a new one is wrong.
+# Compose never starts without it, and a backup from before it does not name it.
+kept_secret=KUMOREN_MCP_SECRET
 
 compose() { (cd "$compose_dir" && docker compose "$@"); }
 
@@ -85,7 +88,7 @@ check_clean() {
       fail "$compose_dir/.env has $name of an earlier installation: move the file away"
   done
   # shellcheck disable=SC2013 # names without spaces
-  for name in $(sed -n 's/^# left out: //p' "$1/config.env"); do
+  for name in "$kept_secret" $(sed -n "s/^# left out: //p" "$1/config.env" | grep -vx "$kept_secret"); do
     if ! is_one_of "$name" "$old_secrets" && ! in_environment "$name" && ! in_env_file "$name"; then
       missing+=" $name"
     fi
@@ -147,4 +150,4 @@ start_launcher() {
   open_launcher
 }
 
-start_rest() { compose up --detach --wait hub engine provider launcher; }
+start_rest() { compose up --detach --wait hub engine provider launcher mcp-gateway; }

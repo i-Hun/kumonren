@@ -36,13 +36,30 @@ pub fn the_guards_are_as_decided_test() {
 
 const decided =
   "{
+  \"backends\": [
+    {
+      \"name\": \"crm-e8ad9f978387f8f4\",
+      \"host\": \"crm.example:443\",
+      \"policies\": {\"backendTLS\": {}}
+    },
+    {
+      \"name\": \"mail-6981a4d3052ca9d1\",
+      \"host\": \"mail:8080\"
+    }
+  ],
   \"mcp\": {
     \"port\": 3000,
     \"statefulMode\": \"stateless\",
     \"prefixMode\": \"always\",
     \"targets\": [
-      {\"name\": \"crm\", \"mcp\": {\"host\": \"https://crm.example/mcp\"}},
-      {\"name\": \"mail\", \"mcp\": {\"host\": \"http://mail:8080/mcp\"}}
+      {
+        \"name\": \"crm\",
+        \"mcp\": {\"backend\": \"crm-e8ad9f978387f8f4\", \"path\": \"/mcp\"}
+      },
+      {
+        \"name\": \"mail\",
+        \"mcp\": {\"backend\": \"mail-6981a4d3052ca9d1\", \"path\": \"/mcp\"}
+      }
     ],
     \"policies\": {
       \"jwtAuth\": {
@@ -61,7 +78,7 @@ const decided =
             \"host\": \"hub:4443\",
             \"failureMode\": \"failClosed\",
             \"methods\": {\"*\": \"full\"},
-            \"metadata\": {\"token\": \"jwt.rawToken.unredacted()\"},
+            \"metadata\": {\"token\": \"jwt.rawToken.unredacted()\", \"routes\": \"'crm=https://crm.example/mcp mail=http://mail:8080/mcp'\"},
             \"policies\": {
               \"http\": {\"requestTimeout\": \"30s\"},
               \"backendTLS\": {
@@ -96,4 +113,49 @@ pub fn a_name_that_would_stop_the_gateway_is_refused_test() {
   ]
   use name <- list.each(bad)
   assert with(["crm", name]) == Error(name)
+}
+
+/// The gateway reads `$$` as `$` and `$NAME` as a variable of its environment.
+pub fn nothing_is_filled_in_from_the_environment_test() {
+  let assert Ok(config) =
+    mcp_hub.gateway_config(
+      port: 1,
+      hub: "hub:1",
+      hub_name: "$HOME",
+      authority: "a",
+      certificate: "b",
+      key: "c",
+      public_keys: "d",
+      issuer: "e",
+      audience: "f",
+      servers: [],
+    )
+  assert string.contains(config, "\"$$HOME\"")
+}
+
+pub fn an_address_that_the_gateway_reads_differently_is_refused_test() {
+  assert config([#("crm", "http://crm/$HOME")]) == Error("crm")
+  assert config([#("crm", "http://crm/' + '")]) == Error("crm")
+}
+
+pub fn an_address_keeps_its_port_and_path_test() {
+  let assert Ok(config) = config([#("crm", "http://crm/v1/tools")])
+  assert string.contains(config, "\"host\":\"crm:80\"")
+  assert string.contains(config, "\"path\":\"/v1/tools\"")
+}
+
+/// A mixed look at two configurations finds the same address under a name, or
+/// nothing.
+pub fn the_name_of_an_address_comes_from_the_address_test() {
+  let names = fn(url) {
+    let assert Ok(config) = config([#("crm", url)])
+    let assert Ok([name]) =
+      json.parse(
+        config,
+        decode.at(["backends"], decode.list(decode.at(["name"], decode.string))),
+      )
+    name
+  }
+  assert names("http://a/mcp") == names("http://a/mcp")
+  assert names("http://a/mcp") != names("http://b/mcp")
 }

@@ -4,6 +4,9 @@ set -eu
 cd "$(dirname "$0")"
 . ./secrets.sh
 add_secrets
+# Opens the keys of MCP servers in the database, so it is as old as they are. A
+# restore makes no new one: keep it yourself.
+add KUMOREN_MCP_SECRET "$(secret)"
 # These synthetic values point at the stand-in of compose.yaml. For a real model
 # put the OpenAI-compatible URL and its key, the model, its price and your
 # limits (money in microdollars) into .env.
@@ -27,5 +30,5 @@ add KUMOREN_TURN_REQUEST_LIMIT 12
 # What was refused is in: docker compose logs launcher
 add SANDBOX_HOSTS ""
 docker build -f ../sandbox.Dockerfile -t kumoren-sandbox ../..
-docker compose up --build --detach --wait hub engine provider launcher
+docker compose up --build --detach --wait hub engine provider launcher mcp-gateway
 echo "Kumoren hub: http://127.0.0.1:4000 (token: KUMOREN_TOKEN in $(pwd)/.env)"

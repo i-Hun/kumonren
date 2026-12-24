@@ -32,7 +32,7 @@ Rules for coding agents. Read [docs/CODE.md](docs/CODE.md) before writing code.
 
 ## Commands
 
-Run them inside the package you changed. Tests of `packages/approvals`, `packages/audit`, `packages/history`, `packages/images`, `packages/jobs`, `packages/mattermost`, `packages/models`, `packages/people`, `packages/registry`, `packages/rights`, `packages/sessions`, `packages/skill_hub`, `packages/storage`, `packages/tasks` and `packages/usage` need `DATABASE_URL` and `scripts/migrate.sh`.
+Run them inside the package you changed. Tests of `packages/approvals`, `packages/audit`, `packages/history`, `packages/images`, `packages/jobs`, `packages/mattermost`, `packages/mcp_hub`, `packages/models`, `packages/people`, `packages/registry`, `packages/rights`, `packages/sessions`, `packages/skill_hub`, `packages/storage`, `packages/tasks` and `packages/usage` need `DATABASE_URL` and `scripts/migrate.sh`.
 
 ```sh
 gleam format src test
@@ -40,6 +40,15 @@ gleam build --warnings-as-errors
 gleam test
 gleam run -m squirrel        # after a change in *.sql, packages with SQL only
 python3 scripts/check_code.py  # from the repository root
+```
+
+In `kumoren-ui/` (Node and pnpm versions in `package.json`; `pnpm e2e` needs a running hub at `E2E_BASE_URL`):
+
+```sh
+pnpm install --frozen-lockfile
+pnpm lint && pnpm format:check && pnpm typecheck && pnpm api:check
+pnpm test && pnpm build
+pnpm api:gen                 # after a change in docs/openapi.json
 ```
 
 A change is done when CI is green.

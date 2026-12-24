@@ -1,8 +1,9 @@
 //// What the operator does so that a restored database is safe to run. A backup
 //// is older than the world: it holds rights that were taken away since,
-//// signed-in browsers, unused approvals and turns that may have sent something
-//// already. `rights-now` writes down the newest rights of a running
-//// installation, and `restored` runs before any hub or engine starts.
+//// signed-in browsers, unused approvals, MCP servers that were switched off since
+//// and turns that may have sent something already. `rights-now` writes down the
+//// newest rights of a running installation, and `restored` runs before any hub or
+//// engine starts.
 
 import approvals
 import gleam/int
@@ -13,6 +14,7 @@ import gleam/set
 import gleam/string
 import hub/mattermost/inbox
 import mattermost
+import mcp_hub
 import people
 import pog
 import rights
@@ -77,9 +79,10 @@ pub fn restored(
   use cancelled <- result.try(told(approvals.cancel_all(db)))
   use ended <- result.try(told(sessions.postgres_turns(db).end_unfinished()))
   use finished <- result.try(told(sessions.sandbox_operations.finish_all(db)))
-  use bot <- result.map(
+  use bot <- result.try(
     told(mattermost.restored(db, overlap_ms: inbox.overlap_ms)),
   )
+  use servers <- result.map(told(mcp_hub.catalog(db).switch_all_off()))
   [
     withdrawn,
     "sign-in: "
@@ -93,8 +96,11 @@ pub fn restored(
     "mattermost: "
       <> int.to_string(bot.codes)
       <> " link codes deleted, "
+      <> int.to_string(bot.links)
+      <> " accounts unlinked, "
       <> int.to_string(bot.posts)
       <> " posts closed",
+    "mcp servers: " <> int.to_string(servers) <> " switched off",
   ]
   |> string.join("\n")
 }

@@ -7,7 +7,6 @@ import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import gleam/string
 import hub/approval_api
 import hub/context.{type Context}
 import hub/reply
@@ -80,9 +79,7 @@ pub fn with_session(
         Error(storage.Defect(detail:)) -> reply.defect("cost: " <> detail)
         Ok(priced) ->
           case list.try_map(priced, with_card(context, _)) {
-            Error(approvals.TryAgain) -> reply.problem("try_again", 503)
-            Error(refusal) ->
-              reply.defect("approvals: " <> string.inspect(refusal))
+            Error(refusal) -> reply.approvals_failed(refusal)
             Ok(priced) -> render(priced)
           }
       }
@@ -113,10 +110,18 @@ fn with_card(
   priced: Priced,
 ) -> Result(Priced, approvals.Refusal) {
   case priced.entry.turn {
-    Some(sessions.Turn(turn_id:, state: sessions.Waiting)) ->
-      approval_api.card(context, turn_id)
-      |> result.map(fn(card) { Priced(..priced, card:) })
-    _ -> Ok(priced)
+    None -> Ok(priced)
+    Some(sessions.Turn(turn_id:, state:)) ->
+      case state {
+        sessions.Waiting ->
+          approval_api.card(context, turn_id)
+          |> result.map(fn(card) { Priced(..priced, card:) })
+        sessions.Running
+        | sessions.Stopping
+        | sessions.Stopped
+        | sessions.Done(..)
+        | sessions.Failed(_) -> Ok(priced)
+      }
   }
 }
 

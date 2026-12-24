@@ -12,6 +12,7 @@ import hub/mattermost_support
 import hub/operator.{Restored, RightsNow, Sandboxes}
 import hub/support
 import mattermost
+import mcp_hub
 import people
 import pog
 import rights
@@ -128,6 +129,18 @@ pub fn a_restored_database_is_safe_to_run_test() {
   let post = support.fresh("post")
   let assert Ok(Nil) = mattermost.accepted(chat, post, "c", "u", ann, busy, 1)
 
+  // A server of MCP that is on.
+  let servers = mcp_hub.catalog(db)
+  let server = support.fresh("server")
+  let assert Ok(_) =
+    mcp_hub.publish_server(
+      servers,
+      scope: "installation",
+      name: server,
+      body: "{\"url\":\"http://server/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"mode\":\"allow\"}]}",
+      person: ann,
+    )
+
   // Since the backup: Ann left the team and Bob was disabled.
   let newer =
     without(now(db), fn(line) {
@@ -167,6 +180,8 @@ pub fn a_restored_database_is_safe_to_run_test() {
   assert status == 204
   let assert Ok(pending) = mattermost.pending(chat)
   assert !list.any(pending, fn(message) { message.post_id == post })
+  assert mcp_hub.describe_tool(servers, ["installation"], server <> "/find")
+    == Error(mcp_hub.NoSuchTool)
   let assert Ok(floor) = mattermost.cursor(chat, support.fresh("channel"))
   assert floor > 0
 
@@ -179,10 +194,13 @@ pub fn a_restored_database_is_safe_to_run_test() {
       <> "approvals: 0 cancelled\n"
       <> "turns: 0 ended\n"
       <> "sandbox operations: 0 finished\n"
-      <> "mattermost: 0 link codes deleted, 0 posts closed",
+      <> "mattermost: 0 link codes deleted, 0 accounts unlinked, 0 posts closed\n"
+      <> "mcp servers: 0 switched off",
     )
   assert now(db) == after
-  assert mattermost.cursor(chat, support.fresh("channel")) == Ok(floor)
+  // The floor only ever moves forward.
+  let assert Ok(later) = mattermost.cursor(chat, support.fresh("channel"))
+  assert later >= floor
   let assert Ok(Nil) = simplifile.delete(file)
   Nil
 }

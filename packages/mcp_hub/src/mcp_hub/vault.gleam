@@ -1,0 +1,98 @@
+//// How the key of a server is kept: encrypted with a secret that only the hub
+//// has, and bound to its server, its header and the address it is for.
+
+import ffi
+import gleam/bit_array
+import gleam/bool
+import gleam/crypto
+import gleam/list
+import gleam/result
+import gleam/string
+
+/// Opens the keys. It never appears in an error or a log.
+pub opaque type Vault {
+  /// A function, so that nothing prints the key by accident.
+  Vault(key: fn() -> BitArray)
+}
+
+/// What stands in the table.
+pub type Sealed {
+  Sealed(server: String, header: String, url: String, bytes: BitArray)
+}
+
+const secret_bytes = 32
+
+const value_limit = 8192
+
+const header_characters = "abcdefghijklmnopqrstuvwxyz0123456789-_"
+
+/// Headers that say how the request travels, not who sends it. The gateway
+/// copies the last three into the body.
+const taken_headers = [
+  "host", "connection", "keep-alive", "proxy-connection", "transfer-encoding",
+  "te", "upgrade", "trailer", "expect", "range", "via", "forwarded", "origin",
+  "accept", "accept-encoding", "user-agent", "cookie", "last-event-id",
+  "traceparent", "tracestate", "baggage",
+]
+
+pub fn vault(secret: String) -> Result(Vault, Nil) {
+  use <- bool.guard(
+    bit_array.byte_size(<<secret:utf8>>) < secret_bytes,
+    Error(Nil),
+  )
+  let key =
+    crypto.hmac(<<"kumoren.mcp_hub.vault":utf8>>, crypto.Sha256, <<
+      secret:utf8,
+    >>)
+  Ok(Vault(fn() { key }))
+}
+
+pub fn seal(
+  vault: Vault,
+  server: String,
+  header: String,
+  url: String,
+  value: String,
+) -> Result(Sealed, Nil) {
+  ffi.aes_seal(<<value:utf8>>, vault.key(), about(server, header, url))
+  |> result.map(Sealed(server:, header:, url:, bytes: _))
+}
+
+/// Fails for another secret, and for a row that was changed by hand.
+pub fn open(vault: Vault, sealed: Sealed) -> Result(String, Nil) {
+  let Sealed(server:, header:, url:, bytes:) = sealed
+  ffi.aes_open(bytes, vault.key(), about(server, header, url))
+  |> result.try(bit_array.to_string)
+}
+
+/// None of the three has a line break.
+fn about(server: String, header: String, url: String) -> BitArray {
+  <<server:utf8, "\n":utf8, header:utf8, "\n":utf8, url:utf8>>
+}
+
+pub fn valid_header(header: String) -> Bool {
+  header != ""
+  && string.length(header) <= 64
+  && list.all(string.to_graphemes(header), string.contains(header_characters, _))
+  && !list.contains(taken_headers, header)
+  && !string.starts_with(header, "mcp-")
+  && !string.starts_with(header, "content-")
+}
+
+/// Visible ASCII, and spaces inside: a line break would add a header.
+pub fn valid_value(value: String) -> Bool {
+  let bytes = <<value:utf8>>
+  let size = bit_array.byte_size(bytes)
+  size > 0
+  && size <= value_limit
+  && string.trim(value) == value
+  && is_visible(bytes)
+}
+
+fn is_visible(bytes: BitArray) -> Bool {
+  case bytes {
+    <<>> -> True
+    <<byte, rest:bits>> if byte >= 32 && byte < 127 -> is_visible(rest)
+    _ -> False
+  }
+}

@@ -285,7 +285,12 @@ fn admit(event: Event, known: List(Recorded)) -> Result(Nil, Refusal) {
 fn is_result(event: Event) -> Bool {
   case event {
     Said(ToolResult(..)) -> True
-    Said(_) | Compacted(_) | CallStarted(_) | CallHeld(_) -> False
+    Said(System(_))
+    | Said(User(_))
+    | Said(ModelReply(..))
+    | Compacted(_)
+    | CallStarted(_)
+    | CallHeld(_) -> False
   }
 }
 
@@ -315,7 +320,8 @@ fn started_calls(events: List(Recorded)) -> List(String) {
       Said(ModelReply(..)) -> []
       CallStarted(call_id:) -> [call_id, ..started]
       CallHeld(call_id:) -> list.filter(started, fn(id) { id != call_id })
-      Said(_) | Compacted(_) -> started
+      Said(System(_)) | Said(User(_)) | Said(ToolResult(..)) | Compacted(_) ->
+        started
     }
   })
 }
@@ -325,7 +331,12 @@ pub fn summarized_through(events: List(Recorded)) -> Int {
   list.fold(events, 0, fn(through, recorded) {
     case recorded.event {
       Compacted(Summarized(through: newer, ..)) -> newer
-      Said(_) | Compacted(_) | CallStarted(_) | CallHeld(_) -> through
+      Compacted(ResultRemoved(..))
+      | Compacted(ResultShortened(..))
+      | Compacted(ResultRetold(..))
+      | Said(_)
+      | CallStarted(_)
+      | CallHeld(_) -> through
     }
   })
 }
@@ -339,7 +350,12 @@ pub fn safe_cuts(events: List(Recorded)) -> List(Int) {
     list.fold(events, 0, fn(last, recorded) {
       case recorded.event {
         Said(ModelReply(..)) -> recorded.sequence
-        Said(_) | Compacted(_) | CallStarted(_) | CallHeld(_) -> last
+        Said(System(_))
+        | Said(User(_))
+        | Said(ToolResult(..))
+        | Compacted(_)
+        | CallStarted(_)
+        | CallHeld(_) -> last
       }
     })
   let #(_, cuts) =

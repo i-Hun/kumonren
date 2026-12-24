@@ -4,6 +4,7 @@
 # deploy/kind/restore-drill.sh source it after the smoke tests. They set
 # KUMOREN_PLATFORM and what its adapter needs, KUMOREN_URL, LAUNCHER_URL and
 # SENDS_KEPT: `yes` when the stand-in outlives the stand with its count of sends.
+# MORE_SECRETS may name secrets that only this platform has.
 # They define:
 #   provider_admin METHOD PATH [BODY]   the stand-in for the model and for the
 #                                       receiver of `send`, which is its /send
@@ -203,15 +204,15 @@ shell "$late" "echo late >mine" >/dev/null
 "$backup_scripts/backup.sh" full
 last="$(newest)"
 [ "$first" != "$last" ] || fail "the second backup is not there"
-for word in "$KUMOREN_TOKEN" "$LAUNCHER_TOKEN" "$KUMOREN_ENGINE_TOKEN" "$(secret KUMOREN_TURN_KEY)" \
-  "$(secret KUMOREN_MODEL_KEY)"; do
-  ! grep -rqF -- "$word" "$last" || fail "the backup holds a secret"
-done
-echo "ok: no secret in the settings, rights and disks of the backup"
 pg_text "$last/db.dump" >"$drill/db.sql"
 grep -q "kept-$id" "$drill/db.sql" || fail "the dump cannot be read"
-expect "no secret in the database of the backup" 0 \
-  "$(grep -cF -e "$KUMOREN_TOKEN" -e "$LAUNCHER_TOKEN" -e "$KUMOREN_ENGINE_TOKEN" "$drill/db.sql" || true)"
+for name in KUMOREN_TOKEN LAUNCHER_TOKEN KUMOREN_ENGINE_TOKEN KUMOREN_TURN_KEY KUMOREN_MODEL_KEY \
+  ${MORE_SECRETS:-}; do
+  word="$(secret "$name")"
+  [ -n "$word" ] || fail "there is no $name"
+  ! grep -rqF -- "$word" "$KUMOREN_BACKUP_DIR" "$drill/db.sql" || fail "a backup holds $name"
+done
+echo "ok: no secret in the settings, rights, disks and database of a backup"
 shell local "echo lost >lost-$id" >/dev/null
 leave_team
 expect "the local user left the team" no "$(in_team)"
