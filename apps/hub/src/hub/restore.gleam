@@ -143,7 +143,7 @@ fn disable(tx: pog.Connection, ids: List(String)) -> Result(Int, String) {
         True -> Ok(Nil)
         False -> told(people.disable(store, person_id: person))
       })
-      use _ <- result.try(told(mcp_hub.forget_person(tx, person)))
+      use _ <- result.try(told(mcp_hub.person_keys.forget(tx, person)))
       rights.remove_person(
         rights.in_transaction(tx),
         member: person,

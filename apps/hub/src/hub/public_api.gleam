@@ -2,7 +2,7 @@
 //// and `docs/openapi.json` describes each of them; a test compares the two.
 
 import gleam/bytes_tree
-import gleam/http.{type Method, Get, Post, Put}
+import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/http/request.{type Request as HttpRequest} as http_request
 import gleam/http/response.{type Response as HttpResponse}
 import gleam/list
@@ -10,6 +10,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import hub/access
 import hub/approval_api
+import hub/connections_api
 import hub/context.{type Context}
 import hub/reply
 import hub/session_api
@@ -73,6 +74,12 @@ pub fn routes() -> List(Route) {
       of_team(answer_card),
     ),
     Route(Get, ["board"], Answer(read_board)),
+    Route(Get, ["connections"], Answer(connections_api.index)),
+    Route(
+      Delete,
+      ["connections", "{server}"],
+      Answer(connections_api.disconnect),
+    ),
     Route(Get, ["skills"], Answer(skills_api.index)),
     Route(Get, ["skills", "{name}"], Answer(skills_api.read)),
     Route(Get, ["skills", "{name}", "history"], Answer(skills_api.history)),

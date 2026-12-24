@@ -13,6 +13,7 @@ import hub/openapi.{type Operation, Operation}
 import hub/openapi_broken as broken
 import hub/openapi_calls
 import hub/openapi_card_calls
+import hub/openapi_connection_calls
 import hub/openapi_event_calls
 import hub/openapi_skill_calls
 import hub/openapi_skill_sharing_calls
@@ -35,6 +36,8 @@ pub fn every_documented_operation_answers_as_described_test() -> Nil {
       openapi_card_calls.answer_card(of)
     _, "/api/v1/teams/" <> _ -> openapi_team_calls.team_operation(of)
     Get, "/api/v1/board" -> read_board(of)
+    _, "/api/v1/connections" <> _ ->
+      openapi_connection_calls.connection_operation(of)
     _, "/api/v1/skills/{name}/access" | _, "/api/v1/skill-proposals" <> _ ->
       openapi_skill_sharing_calls.sharing_operation(of)
     _, "/api/v1/skills" <> _ -> openapi_skill_calls.skill_operation(of)

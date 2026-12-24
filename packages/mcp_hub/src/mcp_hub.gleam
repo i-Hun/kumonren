@@ -23,6 +23,7 @@ import mcp_hub/keep_key/handler as keep_key
 import mcp_hub/key_store/postgres as key_postgres
 import mcp_hub/list_routes/handler as list_routes
 import mcp_hub/offered
+import mcp_hub/person_keys
 import mcp_hub/ports
 import mcp_hub/publish_server/handler as publish
 import mcp_hub/read_document/handler as read
@@ -181,8 +182,7 @@ pub type Route =
   gateway_config.Server
 
 /// The file of agentgateway, or the name of a server that is not allowed. `hub` is the
-/// `host:port` of the decision channel, `hub_name` is in its certificate. The three
-/// files are the gateway's. `public_keys` check the turn tokens.
+/// `host:port` of the decision channel, `hub_name` is in its certificate.
 pub fn gateway_config(
   port port: Int,
   hub hub: String,
@@ -213,7 +213,6 @@ pub fn gateway_config(
 pub type Catalog =
   ports.Catalog
 
-/// `reference`, `description` and `asks` of a tool, only for reading.
 pub type FoundTool =
   find.Found
 
@@ -346,7 +345,8 @@ pub const vault = vault.vault
 
 pub const keys = key_postgres.keys
 
-pub const forget_person = key_postgres.forget_person
+/// What a person sees and does about their own keys.
+pub const person_keys = person_keys.operations
 
 /// Keeps the key that a server wants in this header, in place of the last one, and
 /// gives the address of now, the only one it is for. An `http` address gets it in clear

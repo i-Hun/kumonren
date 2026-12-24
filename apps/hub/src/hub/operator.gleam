@@ -310,7 +310,7 @@ fn disable(db: pog.Connection, person_id: String) -> Result(String, String) {
     |> result.map_error(person_refusal),
   )
   use _ <- result.try(
-    mcp_hub.forget_person(tx, person_id) |> result.map_error(string.inspect),
+    mcp_hub.person_keys.forget(tx, person_id) |> result.map_error(string.inspect),
   )
   rights.remove_person(
     rights.in_transaction(tx),

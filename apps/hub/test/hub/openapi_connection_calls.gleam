@@ -1,0 +1,67 @@
+//// The calls of the operations on keys of persons: success and each error.
+
+import gleam/http.{Delete, Get}
+import gleam/option.{Some}
+import gleam/string
+import hub/context.{type Context, Context, McpTools}
+import hub/mcp/tools_support.{Works}
+import hub/openapi.{type Operation}
+import hub/openapi_broken as broken
+import hub/openapi_calls
+import hub/support
+import mcp_hub
+import wisp.{type Request}
+import wisp/simulate
+
+pub fn connection_operation(of: Operation) -> Nil {
+  use hub <- tools_support.hub(Works)
+  tools_support.text("ask")
+  |> string.replace("\"shared\"", "\"personal\"")
+  |> tools_support.publish(hub, _)
+  case of.method, of.path {
+    Get, "/api/v1/connections" -> {
+      let request = openapi_calls.get("/api/v1/connections")
+      let shown = answers(of, hub.context, request)
+      assert string.contains(
+        shown,
+        "{\"server\":\""
+          <> hub.server
+          <> "\",\"description\":\"Customers\",\"connected\":false}",
+      )
+    }
+    Delete, "/api/v1/connections/{server}" -> {
+      let request =
+        simulate.request(Delete, "/api/v1/connections/" <> hub.server)
+        |> simulate.header("authorization", "Bearer " <> support.access_token)
+      assert answers(of, hub.context, request) == "{\"connected\":false}"
+    }
+    _, path -> panic as { "no calls test for " <> path }
+  }
+}
+
+/// The body of the success. All statuses are seen on the way.
+fn answers(of: Operation, context: Context, request: Request) -> String {
+  let ask = fn(context, status, request) {
+    openapi_calls.expect(context, of, status, request)
+  }
+  let shown = ask(context, 200, request)
+  let refused = ask(context, 401, openapi_calls.without_token(request))
+  use away <- broken.database_away(context)
+  let unavailable = ask(with_keys_of(away), 503, request)
+  use defect <- broken.database_defect(context)
+  openapi_calls.covered(of, [
+    shown,
+    refused,
+    unavailable,
+    ask(with_keys_of(defect), 500, request),
+  ])
+  shown.1
+}
+
+/// The keys are in the database of this hub too.
+fn with_keys_of(context: Context) -> Context {
+  let assert Some(tools) = context.mcp
+  let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))
+  let keys = mcp_hub.keys(context.db, vault)
+  Context(..context, mcp: Some(McpTools(..tools, keys:)))
+}

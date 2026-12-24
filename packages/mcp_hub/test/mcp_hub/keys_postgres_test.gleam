@@ -112,11 +112,11 @@ pub fn each_person_has_a_key_of_their_own_test() -> Nil {
   assert value(bob) == Ok(Some(Ok("three")))
   assert keys.find(name, vault.Everybody) == Ok(None)
   assert keys.connected(ada) == Ok([#(name, url)])
-  assert keys.disconnect(name, bob) == Ok(True)
-  assert keys.disconnect(name, bob) == Ok(False)
+  assert mcp_hub.person_keys.disconnect(keys, name, bob) == Ok(True)
+  assert mcp_hub.person_keys.disconnect(keys, name, bob) == Ok(False)
   assert value(bob) == Ok(None)
   assert value(ada) == Ok(Some(Ok("two")))
   // Whoever was shut out leaves no key behind.
-  assert mcp_hub.forget_person(db, ada) == Ok(Nil)
+  assert mcp_hub.person_keys.forget(db, ada) == Ok(Nil)
   assert keys.connected(ada) == Ok([])
 }
