@@ -1,24 +1,28 @@
-//// The check of a skill before it is published. Pure, and the same for every
-//// text: whoever sent it, the answer depends only on the files.
+//// The check of a skill or an agent before it is published. Pure, and the same
+//// for every text: whoever sent it, the answer depends only on the files.
 ////
-//// A skill is data. Only text formats are allowed, nothing in it is ever run,
-//// and no field of it gives a right.
+//// Both are data. Only text formats are allowed, nothing in them is ever run,
+//// and no field gives a right: an agent names what it uses, and the rights of
+//// the person who talks to it decide what it gets.
 
 import gleam/bool
 import gleam/dict
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
+import skill_hub/agent
 import skill_hub/bundle
 import skill_hub/domain.{
-  type Card, type File, type Finding, type Problem, BadPath, EmptyFile, Finding,
-  FormatNotAllowed, HiddenCharacter, NoInstructions, NotASkill, OtherName,
-  PathTaken, Script, TooManyFiles,
+  type Agent, type Card, type File, type Finding, type Problem, BadPath,
+  BesideAgent, EmptyFile, Finding, FormatNotAllowed, HiddenCharacter,
+  NoInstructions, NotASkill, OtherName, PathTaken, Script, TooManyFiles,
 }
 import skill_hub/front_matter
 
 const instructions = "SKILL.md"
+
+const agent_file = "AGENT.md"
 
 const file_limit = 100
 
@@ -34,6 +38,17 @@ const formats = ["md", "txt", "csv", "tsv", "json", "yaml", "yml", "toml", "xml"
 /// The files of a stored version. A text that is not a skill has no files.
 pub fn files(text: String) -> List(File) {
   bundle.decode(text) |> result.unwrap([])
+}
+
+/// The agent in the files of a version that passed the check.
+pub fn agent_of(files: List(File)) -> Result(Agent, Nil) {
+  case files {
+    [file] if file.path == agent_file ->
+      agent.read(file.text)
+      |> result.map(fn(found) { found.1 })
+      |> result.replace_error(Nil)
+    _ -> Error(Nil)
+  }
 }
 
 /// `name` is the name of the record.
@@ -54,25 +69,43 @@ fn all(name: String, files: List(File)) -> Result(Card, List(Finding)) {
   case card(name, files), findings {
     Ok(card), [] -> Ok(card)
     Ok(_), findings -> Error(findings)
-    Error(problems), findings ->
-      problems
-      |> list.map(Finding(instructions, _))
-      |> list.append(findings)
-      |> Error
+    Error(problems), findings -> Error(list.append(problems, findings))
   }
 }
 
-fn card(name: String, files: List(File)) -> Result(Card, List(Problem)) {
-  use file <- result.try(
-    list.find(files, fn(file) { file.path == instructions })
-    |> result.replace_error([NoInstructions]),
-  )
-  use card <- result.try(front_matter.read(file.text))
-  use <- bool.guard(
-    when: card.name != name,
-    return: Error([OtherName(card.name)]),
-  )
-  Ok(card)
+/// `SKILL.md` makes a skill. Without it `AGENT.md` makes an agent.
+fn card(name: String, files: List(File)) -> Result(Card, List(Finding)) {
+  let at = fn(path) { list.find(files, fn(file) { file.path == path }) }
+  case at(instructions), at(agent_file) {
+    Error(Nil), Error(Nil) -> Error([Finding(instructions, NoInstructions)])
+    Ok(file), _ -> front_matter.read(file.text) |> named(name, instructions)
+    Error(Nil), Ok(file) -> {
+      let beside =
+        list.filter(files, fn(other) { other.path != agent_file })
+        |> list.map(fn(other) { Finding(other.path, BesideAgent) })
+      let card =
+        agent.read(file.text)
+        |> result.map(fn(found) { found.0 })
+        |> named(name, agent_file)
+      case card, beside {
+        Ok(card), [] -> Ok(card)
+        Ok(_), _ -> Error(beside)
+        Error(findings), _ -> Error(list.append(findings, beside))
+      }
+    }
+  }
+}
+
+fn named(
+  read: Result(Card, List(Problem)),
+  name: String,
+  path: String,
+) -> Result(Card, List(Finding)) {
+  case read {
+    Ok(card) if card.name == name -> Ok(card)
+    Ok(card) -> Error([Finding(path, OtherName(card.name))])
+    Error(problems) -> Error(list.map(problems, Finding(path, _)))
+  }
 }
 
 fn taken(files: List(File)) -> List(Finding) {
@@ -90,11 +123,15 @@ fn taken(files: List(File)) -> List(Finding) {
 
 fn file(file: File) -> List(Finding) {
   [path(file.path), format(file.path), content(file.text)]
-  |> option.values
-  |> list.map(Finding(file.path, _))
+  |> list.filter_map(fn(checked) {
+    case checked {
+      Ok(Nil) -> Error(Nil)
+      Error(problem) -> Ok(Finding(file.path, problem))
+    }
+  })
 }
 
-fn path(path: String) -> Option(Problem) {
+fn path(path: String) -> Result(Nil, Problem) {
   let parts = string.split(path, "/")
   let directories = list.take(parts, list.length(parts) - 1)
   let good =
@@ -107,24 +144,27 @@ fn path(path: String) -> Option(Problem) {
     // A file has a dot, so no file can stand where a directory is needed.
     && !list.any(directories, string.contains(_, "."))
   case good {
-    True -> None
-    False -> Some(BadPath)
+    True -> Ok(Nil)
+    False -> Error(BadPath)
   }
 }
 
-fn format(path: String) -> Option(Problem) {
+fn format(path: String) -> Result(Nil, Problem) {
   let ending = case list.reverse(string.split(path, ".")) {
     [ending, _, ..] -> string.lowercase(ending)
     _ -> ""
   }
   case list.contains(formats, ending) {
-    True -> None
-    False -> Some(FormatNotAllowed)
+    True -> Ok(Nil)
+    False -> Error(FormatNotAllowed)
   }
 }
 
-fn content(text: String) -> Option(Problem) {
-  use <- bool.guard(when: string.trim(text) == "", return: Some(EmptyFile))
-  use <- bool.guard(when: string.starts_with(text, "#!"), return: Some(Script))
-  domain.hidden_character(text) |> option.map(HiddenCharacter)
+fn content(text: String) -> Result(Nil, Problem) {
+  use <- bool.guard(when: string.trim(text) == "", return: Error(EmptyFile))
+  use <- bool.guard(when: string.starts_with(text, "#!"), return: Error(Script))
+  case domain.hidden_character(text) {
+    Some(code) -> Error(HiddenCharacter(code))
+    None -> Ok(Nil)
+  }
 }

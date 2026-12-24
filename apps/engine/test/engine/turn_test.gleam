@@ -13,6 +13,7 @@ import gleam/string
 fn claimed(reports: List(String)) -> hub_client.Turn {
   hub_client.Turn(
     sees_images: False,
+    agent: None,
     profile: model_profile.Guided,
     id: "t1",
     token: "turn-token",
@@ -172,9 +173,9 @@ pub fn a_lost_finish_is_repeated_with_the_same_key_test() -> Nil {
   assert list.drop(keys(received(calls)), 4) == ["finish", "finish", "finish"]
 }
 
-pub fn a_turn_without_two_reports_asks_no_model_test() -> Nil {
+pub fn a_turn_with_one_report_asks_no_model_test() -> Nil {
   let calls = process.new_subject()
-  assert fake_hub.run(hub(calls, honest), claimed([]))
+  assert fake_hub.run(hub(calls, honest), claimed(["a"]))
     == turn.Failed("no_reports")
   assert keys(received(calls)) == ["fail"]
 }

@@ -1,5 +1,21 @@
 /** What the hub said to a request. Status 0: no answer came, so nobody knows. */
-export type Outcome<T> = { ok: true; data: T } | { ok: false; status: number; code: string }
+export type Outcome<T> = { ok: true; data: T } | Failure
+
+export interface Failure {
+  ok: false
+  status: number
+  code: string
+  /** Which field of the request the hub refused, if it named one. */
+  field?: string
+  /** What the check of a skill found, if that is the reason. */
+  findings?: Finding[]
+}
+
+export interface Finding {
+  file: string
+  code: string
+  detail: string
+}
 
 interface Answered<T> {
   data?: T
@@ -11,15 +27,16 @@ export async function outcome<T>(request: Promise<Answered<T>>): Promise<Outcome
   try {
     const { data, error, response } = await request
     if (response.ok) return { ok: true, data: data as T }
-    return { ok: false, status: response.status, code: codeOf(error) }
+    return { ok: false, status: response.status, code: 'no_reason_given', ...reasonOf(error) }
   } catch {
     return { ok: false, status: 0, code: 'no_answer' }
   }
 }
 
-function codeOf(error: unknown): string {
-  if (typeof error === 'object' && error !== null && 'error' in error) return String(error.error)
-  return 'no_reason_given'
+function reasonOf(body: unknown): Partial<Failure> {
+  if (typeof body !== 'object' || body === null || !('error' in body)) return {}
+  const { error, field, findings } = body as Partial<Failure> & { error: unknown }
+  return { code: String(error), ...(field && { field }), ...(findings && { findings }) }
 }
 
 /** The outcome is unknown or the hub asks to come back: the same request may be sent again. */
@@ -44,9 +61,26 @@ const texts: Record<string, string> = {
   approval_closed: 'This question already has an answer.',
   question_expired: 'The time to answer is over. The agent went on with its default.',
   question_closed: 'This question already has an answer.',
+  forbidden: 'You may not do this in that scope.',
+  unknown_skill: 'There is no such skill, or it is not for you.',
+  unknown_proposal: 'There is no such proposal, or it is not for you.',
+  never_checked: 'The version in use never passed the check, so nobody may use it.',
+  draft_exists: 'There is already a draft.',
+  version_not_next: 'This is not the number of the next version.',
+  review_busy: 'Another version is in review.',
+  wrong_state: 'The version is not in the state for this step.',
+  text_changed: 'The draft changed meanwhile. Copy your text, then reload the page.',
+  label_moved: 'Somebody changed the version in use. Reload and look again.',
+  access_changed: 'Somebody changed the access. Reload and look again.',
+  id_reused: 'An earlier try with other words arrived. Send again to propose these too.',
+  already_decided: 'Somebody decided about it before.',
+  check_failed: 'The text did not pass the check.',
   approval_stale: 'The question has changed. Read it again before you answer.',
 }
 
-export function problemText(failure: { status: number; code: string }): string {
+export function problemText(failure: Omit<Failure, 'ok'>): string {
+  if (failure.code === 'invalid' && failure.field) {
+    return `The field "${failure.field}" is not valid.`
+  }
   return texts[failure.code] ?? `The hub refused: ${failure.code} (${failure.status}).`
 }

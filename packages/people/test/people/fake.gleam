@@ -5,6 +5,7 @@ import gleam/erlang/process.{type Subject}
 import gleam/option.{type Option, None, Some}
 import people/domain
 import people/ports
+import people/vault
 
 pub const issuer = "https://login.example"
 
@@ -49,6 +50,22 @@ pub fn store(calls: Calls) -> ports.Store {
     set_disabled: fn(_, _) { done(calls, "set_disabled", True) },
     read_person: fn(_) { done(calls, "read_person", None) },
     list_people: fn() { done(calls, "list_people", []) },
+    grants: grants(calls),
+  )
+}
+
+/// Nobody gave a grant yet.
+pub fn grants(calls: Calls) -> ports.Grants {
+  ports.Grants(
+    read: fn(_) { done(calls, "read_grant", ports.Absent) },
+    take_turn: fn(_, _) { done(calls, "take_turn", ports.Busy) },
+    renew: fn(_, _) { done(calls, "renew_grant", Nil) },
+    refuse: fn(_, _) { done(calls, "refuse_grant", Nil) },
+    silent: fn(_) { done(calls, "silent", Nil) },
+    lose: fn(_, _) { done(calls, "lose_grant", Nil) },
+    give: fn(_, _) { done(calls, "give_grant", True) },
+    withdraw: fn(_) { done(calls, "withdraw_grant", True) },
+    allow: fn(_) { done(calls, "allow_grant", Nil) },
   )
 }
 
@@ -63,7 +80,10 @@ pub fn provider(
 ) -> ports.Provider {
   ports.Provider(
     issuer:,
+    fresh_seconds: domain.fresh_limit,
+    vault: vault.vault("the secret of the hub"),
     sign_in_url: fn(_) { Ok(issuer <> "/authorize") },
+    grant_url: fn(_, _) { Ok(issuer <> "/authorize") },
     exchange: fn(code, _) {
       process.send(calls, "exchange " <> code)
       answer

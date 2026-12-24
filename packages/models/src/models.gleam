@@ -9,6 +9,7 @@ import models/complete/timer as timer_adapter
 import models/complete/usage as usage_adapter
 import models/domain
 import models/find_answer/postgres as find_answer_postgres
+import models/input
 import models/ports
 import models/save_answer/postgres as save_answer_postgres
 import pog
@@ -27,13 +28,11 @@ pub type MeterError =
 pub type Provider =
   ports.Provider
 
-/// How often and how long a refused request may be sent again. Built only by
-/// `retry_policy`.
+/// When a refused request may be sent again. Built only by `retry_policy`.
 pub type Policy =
   retry.Policy
 
-/// The clock and the pause of the attempts. Built by `timer` in production,
-/// passed as a fake in tests.
+/// The clock and the pause of the attempts: `timer`, or a fake in tests.
 pub type Timer =
   ports.Timer
 
@@ -190,6 +189,9 @@ pub fn seeing(route: Route, image_tokens: Int) -> Result(Route, Invalid) {
   |> result.map_error(fn(invalid) { Invalid(invalid.field) })
 }
 
+/// Every reservation is at least this price.
+pub const smallest_request_micro = domain.smallest_request_micro
+
 /// 0 when the model sees no images.
 pub const image_tokens = domain.image_tokens
 
@@ -222,7 +224,7 @@ pub fn provider(send: fn(Request) -> Result(Answer, Interrupted)) -> Provider {
       send(Request(
         request_id: request.request_id,
         route: request.route,
-        input: request.input,
+        input: input.text(request.input),
         max_output_tokens: request.max_output_tokens,
         show: request.show,
       ))
@@ -235,22 +237,22 @@ pub fn provider(send: fn(Request) -> Result(Answer, Interrupted)) -> Provider {
           output_tokens: answer.output_tokens,
         ))
       Error(Interrupted(failure:)) ->
-        Error(ports.Interrupted(failure: to_domain_failure(failure)))
+        Error(ports.Interrupted(failure: failure_to_domain(failure)))
     }
   })
 }
 
-fn to_domain_failure(failure: Failure) -> domain.Failure {
+fn failure_to_domain(failure: Failure) -> domain.Failure {
   case failure {
     NotConnected -> domain.NotConnected
     Refused(status:, wait:) ->
-      domain.Refused(status:, wait: to_domain_wait(wait))
+      domain.Refused(status:, wait: wait_to_domain(wait))
     Lost(code:) -> domain.Lost(code:)
     Unusable(code:) -> domain.Unusable(code:)
   }
 }
 
-fn to_domain_wait(wait: Wait) -> domain.Wait {
+fn wait_to_domain(wait: Wait) -> domain.Wait {
   case wait {
     NotAsked -> domain.NotAsked
     AskedMs(ms) -> domain.AskedMs(ms)
@@ -346,36 +348,36 @@ pub fn complete(
     ),
     go_on:,
   )
-  |> result.map(to_completion)
-  |> result.map_error(to_refusal)
+  |> result.map(handler_completion_to_public)
+  |> result.map_error(handler_refusal_to_public)
 }
 
-fn to_completion(completion: handler.Completion) -> Completion {
+fn handler_completion_to_public(completion: handler.Completion) -> Completion {
   Completion(
     model: completion.model,
     output: completion.output,
-    billing: to_billing(completion.billing),
+    billing: handler_billing_to_public(completion.billing),
     save_failure: completion.save_failure,
     retries: completion.retries,
   )
 }
 
-fn to_billing(billing: handler.Billing) -> Billing {
+fn handler_billing_to_public(billing: handler.Billing) -> Billing {
   case billing {
     handler.Charged(cost_micro:) -> Charged(cost_micro:)
     handler.Held(maximum_micro:, reason:) ->
-      Held(maximum_micro:, reason: to_hold_reason(reason))
+      Held(maximum_micro:, reason: handler_hold_reason_to_public(reason))
   }
 }
 
-fn to_hold_reason(reason: handler.HoldReason) -> HoldReason {
+fn handler_hold_reason_to_public(reason: handler.HoldReason) -> HoldReason {
   case reason {
     handler.NoUsage -> NoUsage
     handler.NotRecorded(detail:) -> NotRecorded(detail:)
   }
 }
 
-fn to_refusal(refusal: handler.Refusal) -> Refusal {
+fn handler_refusal_to_public(refusal: handler.Refusal) -> Refusal {
   case refusal {
     handler.AdmissionDenied(code) -> AdmissionDenied(code)
     handler.RouteNotAllowed -> RouteNotAllowed

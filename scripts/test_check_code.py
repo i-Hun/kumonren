@@ -69,6 +69,7 @@ BROKEN = [
     ("unqualified in a test", "packages/a/test/a/x_test.gleam", "import gleam/list.{map}\n", "without its module"),
     ("test without a type", "packages/a/test/a/x_test.gleam", "pub fn x_test() {\n  Nil\n}\n", "has no type"),
     ("catch-all in a test", "packages/a/test/a/x_test.gleam", WHOLE.format("kind.Kind", "    kind.One -> 1\n    _ -> 2\n"), "constructors of our types"),
+    ("catch-all over a type of dev", "packages/a/dev/a_tool.gleam", "pub type Tool {\n  Saw\n  Axe\n}\n\nfn f(x: Tool) -> Int {\n  case x {\n    Saw -> 1\n    _ -> 2\n  }\n}\n", "constructors of our types"),
     ("Erlang source", "packages/a/src/a_ffi.erl", "", "our code is Gleam"),
     ("Elixir outside the bridges", "packages/a/src/a_bridge.ex", "", "belongs to the ffi package"),
     ("Elixir in tests of the bridges", "packages/ffi/test/x.ex", "", "belongs to the ffi package"),
@@ -250,6 +251,14 @@ class CheckerTest(unittest.TestCase):
                 found = Checker(self.root).run()
                 self.assertTrue(any(line.startswith(name) and expected in line for line in found), found)
                 (self.root / name).unlink()
+
+    def test_only_a_listed_file_may_be_longer(self):
+        long = "// line\n" * 500
+        self.write("packages/sessions/src/sessions.gleam", long)
+        self.write("packages/sessions/gleam.toml", 'name = "sessions"\n[dependencies]\n')
+        self.assertFalse(any("longer than" in line for line in Checker(self.root).run()))
+        self.write("packages/a/src/a/x.gleam", long)
+        self.assertIn("longer than 400", " ".join(Checker(self.root).run()))
 
     def test_allowed_sql_is_green(self):
         for sql in GOOD_SQL:

@@ -5,7 +5,7 @@ import approvals
 import gleam/erlang/process.{type Subject}
 import gleam/json
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/time/timestamp
 import hub/approval_api
 import hub/context.{type Context, Context, Mattermost}
@@ -14,7 +14,9 @@ import hub/reply
 import hub/send_support
 import hub/support
 import mattermost
+import people
 import pog
+import sessions
 import wisp/simulate
 
 pub const bot = "bot0000000000000000000000000"
@@ -42,7 +44,11 @@ pub fn hub(run: fn(Hub) -> Nil) -> Nil {
   use sent <- send_support.hub(Ok("delivered"))
   let store = mattermost.postgres(sent.db)
   run(Hub(
-    context: Context(..sent.context, is_active: fn(_) { Ok(True) }),
+    context: Context(
+      ..sent.context,
+      is_active: fn(_) { Ok(True) },
+      may_start: fn(_) { Ok(people.MayStart) },
+    ),
     store:,
     db: sent.db,
     sent: process.new_subject(),
@@ -65,7 +71,11 @@ pub fn person() -> Person {
 
 /// The same person, already linked.
 pub fn linked(hub: Hub) -> Person {
-  let person = person()
+  linked_to(hub, support.fresh("person"))
+}
+
+pub fn linked_to(hub: Hub, person_id: String) -> Person {
+  let person = Person(..person(), id: person_id)
   link(hub, person.account, person.id)
   person
 }
@@ -85,6 +95,7 @@ pub fn post(person: Person, text: String) -> mattermost.Post {
     // Far ahead, so that the floor of a restore in another test is below.
     create_at: 9_000_000_000_000,
     delete_at: 0,
+    files: [],
   )
 }
 
@@ -103,7 +114,9 @@ pub fn with_mattermost(
         process.send(hub.reads, channel)
         Ok(list.key_filter(posts, channel))
       },
-      send:,
+      send: fn(channel, text, _) { send(channel, text) },
+      file: fn(_) { Ok(None) },
+      upload: fn(_, _, _) { Error("status 501") },
     )
   Context(..hub.context, mattermost: Some(Mattermost(store: hub.store, api:)))
 }
@@ -173,4 +186,49 @@ pub fn answer_web(
       },
     )
   #(response.status, simulate.read_body(response))
+}
+
+/// The conversation that the posts of this person open.
+pub fn session(hub: Hub, person: Person) -> String {
+  let assert Ok(id) =
+    hub.context.conversations.open(
+      person.id,
+      "mattermost",
+      support.fresh("unused"),
+    )
+  id
+}
+
+pub fn entries(hub: Hub, person: Person) -> List(sessions.Entry) {
+  let read = sessions.read_session(hub.context.turns, session(hub, person))
+  case read == Error(sessions.UnknownSession) {
+    True -> []
+    False -> {
+      let assert Ok(entries) = read
+      entries
+    }
+  }
+}
+
+/// The engine takes the turn of this message.
+pub fn claim(hub: Hub, text: String) -> support.Turn {
+  let #(key, body) = support.claim_until(hub.context, text, 1000)
+  support.Turn(
+    id: support.text_of(body, "turn_id"),
+    token: support.text_of(body, "token"),
+    claim_key: key,
+  )
+}
+
+/// The engine answers.
+pub fn finish(hub: Hub, turn: support.Turn) -> Nil {
+  let assert Ok(_) =
+    sessions.complete_turn(
+      hub.context.turns,
+      turn_id: turn.id,
+      claim_number: 1,
+      answer: "{\"text\":\"the answer\"}",
+      private_draft: "the draft",
+    )
+  Nil
 }

@@ -1,5 +1,6 @@
 //// Fixed values shared by the tests. No database, no real clock.
 
+import gleam/option.{None}
 import identity
 
 pub const secret = "test-secret-with-at-least-thirty-two-bytes"
@@ -28,6 +29,7 @@ pub fn grant() -> identity.Grant {
     agent: "agent-1",
     model: "model-1",
     tools: ["atlas.read"],
+    written_agent: None,
   )
 }
 

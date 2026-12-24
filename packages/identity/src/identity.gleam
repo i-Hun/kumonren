@@ -29,6 +29,9 @@ pub type Grant {
     agent: String,
     model: String,
     tools: List(String),
+    /// The agent that people wrote and that answers in this turn, as
+    /// `scope/name:version`; none for the agents that everybody has.
+    written_agent: Option(String),
   )
 }
 
@@ -117,7 +120,7 @@ pub fn issue_turn_token(
   issue.handle(
     key.current,
     clock.now(),
-    issue.Command(grant: to_domain(grant), lifetime_seconds:),
+    issue.Command(grant: grant_to_domain(grant), lifetime_seconds:),
   )
   |> result.map_error(issue_refusal)
 }
@@ -134,7 +137,7 @@ pub fn verify_turn_token(
   turn_id turn_id: String,
 ) -> Result(Grant, TokenRefusal) {
   verify.handle(key_list(key), clock.now(), token, turn_id)
-  |> result.map(to_public)
+  |> result.map(domain_grant_to_public)
   |> result.map_error(token_refusal)
 }
 
@@ -145,7 +148,7 @@ pub fn read_turn_token(
   token token: String,
 ) -> Result(Grant, TokenRefusal) {
   verify.read(key_list(key), clock.now(), token)
-  |> result.map(to_public)
+  |> result.map(domain_grant_to_public)
   |> result.map_error(token_refusal)
 }
 
@@ -163,7 +166,7 @@ pub fn sandbox_key(secret secret: String, name name: String) -> String {
   sandbox_key.handle(secret, name)
 }
 
-fn to_domain(grant: Grant) -> domain.Grant {
+fn grant_to_domain(grant: Grant) -> domain.Grant {
   domain.Grant(
     turn_id: grant.turn_id,
     session_id: grant.session_id,
@@ -171,10 +174,11 @@ fn to_domain(grant: Grant) -> domain.Grant {
     agent: grant.agent,
     model: grant.model,
     tools: grant.tools,
+    written_agent: grant.written_agent,
   )
 }
 
-fn to_public(grant: domain.Grant) -> Grant {
+fn domain_grant_to_public(grant: domain.Grant) -> Grant {
   Grant(
     turn_id: grant.turn_id,
     session_id: grant.session_id,
@@ -182,6 +186,7 @@ fn to_public(grant: domain.Grant) -> Grant {
     agent: grant.agent,
     model: grant.model,
     tools: grant.tools,
+    written_agent: grant.written_agent,
   )
 }
 

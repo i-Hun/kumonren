@@ -3,7 +3,6 @@
 //// nothing.
 
 import gleam/otp/supervision.{type ChildSpecification}
-import gleam/result
 import hub/context.{type Context}
 import hub/mcp/approval
 import hub/mcp/caller
@@ -16,12 +15,9 @@ pub fn supervised(
   context: Context,
   settings: Settings,
   bind: String,
-) -> Result(List(ChildSpecification(Nil)), String) {
+) -> List(ChildSpecification(Nil)) {
   let catalog = mcp_hub.catalog(context.db)
-  use keys <- result.map(
-    mcp_hub.keys(context.db, settings.secret)
-    |> result.replace_error("the secret of the MCP keys is too short"),
-  )
+  let keys = mcp_hub.keys(context.db, settings.vault)
   let file = fn(name) { settings.certificates <> "/" <> name }
   let decisions =
     mcp_hub.decision_channel(
@@ -38,5 +34,6 @@ pub fn supervised(
       },
       report: fn(detail) { wisp.log_error("mcp call: " <> detail) },
     )
-  [decisions, gateway_file.supervised(settings, context.turn_key, catalog)]
+  let file = gateway_file.supervised(settings, context.turn_key, catalog, keys)
+  [decisions, file]
 }

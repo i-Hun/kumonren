@@ -1,0 +1,41 @@
+//// This module contains the code to run the sql queries defined in
+//// `./test/memory/db/sql`.
+//// > 🐿️ This module was generated automatically using v4.7.0 of
+//// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+////
+
+import gleam/dynamic/decode
+import pog
+
+/// A row you get from running the `count_text` query
+/// defined in `./test/memory/db/sql/count_text.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type CountTextRow {
+  CountTextRow(found: Int)
+}
+
+/// Runs the `count_text` query
+/// defined in `./test/memory/db/sql/count_text.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn count_text(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(CountTextRow), pog.QueryError) {
+  let decoder = {
+    use found <- decode.field(0, decode.int)
+    decode.success(CountTextRow(found:))
+  }
+
+  "select count(*)::int as found from memory.record where text = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

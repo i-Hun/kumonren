@@ -119,19 +119,23 @@ pub fn question(
   id: String,
   key: String,
   configured: String,
-  mattermost: Bool,
+  mattermost mattermost: Bool,
+  company company: Bool,
 ) -> Response {
-  let link = case mattermost {
-    True -> h.p([], [h.a([a.href("/mattermost")], [h.text("Mattermost")])])
-    False -> element.none()
+  let link = fn(shown, address, text) {
+    case shown {
+      True -> h.p([], [h.a([a.href(address)], [h.text(text)])])
+      False -> element.none()
+    }
   }
   page(
     "Ask a question",
     [
       h.p([], [h.text(configured)]),
       form(visit.form_key, id, key, "Ask"),
-      link,
-      h.p([], [h.a([a.href("/teams")], [h.text("Teams")])]),
+      link(mattermost, "/mattermost", "Mattermost"),
+      link(company, "/background", "Work while you are away"),
+      link(True, "/teams", "Teams"),
       sign_out(visit),
     ],
     200,

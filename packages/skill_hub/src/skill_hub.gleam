@@ -6,6 +6,9 @@
 //// `read_skill` gives only texts that passed it. A skill is data: nothing here
 //// runs any part of it, and it gives no right.
 ////
+//// An agent that people write is kept in the same way: a text with `AGENT.md`
+//// in place of `SKILL.md`. Every step below is the same for both.
+////
 //// `scopes` are the scopes in which the person may take this step, as in the
 //// registry. History and labels of a skill are read and moved through the
 //// registry with the record `Record(scope, registry.Skill, name)`.
@@ -26,8 +29,11 @@ import gleam/option.{type Option}
 import pog
 import registry
 import skill_hub/adapters
+import skill_hub/agent as agent_text
 import skill_hub/change_access/handler as change_access_handler
 import skill_hub/change_state/handler as change_state_handler
+import skill_hub/check
+import skill_hub/choose_agent/postgres as choose_agent_postgres
 import skill_hub/decide_proposal/handler as decide_proposal_handler
 import skill_hub/domain
 import skill_hub/find_skills/handler as find_skills_handler
@@ -65,6 +71,8 @@ pub type Skill {
     version: Int,
     sha256: String,
     files: List(File),
+    /// Whether it is an agent.
+    agent: Bool,
   )
 }
 
@@ -76,8 +84,23 @@ pub type Found {
     description: String,
     version: Int,
     sha256: String,
+    /// Whether it is an agent.
+    agent: Bool,
   )
 }
+
+/// What an agent works with: `tools` of the hub by name and `server/tool` or
+/// `server/*` of MCP servers, `skills` as `scope/name`, and its `instructions`.
+/// It has nothing that it does not name.
+pub type Agent =
+  domain.Agent
+
+/// The tools of the hub that an agent can name.
+pub const hub_tools = agent_text.hub_tools
+
+/// `scope`, `name` and `chosen_at` of the agent of a conversation.
+pub type ChosenAgent =
+  choose_agent_postgres.Chosen
 
 /// One change of the access: `with` which scope, `number`, `given`,
 /// `changed_by`, `changed_at`. Changes for one scope are numbered from 1, and
@@ -137,7 +160,7 @@ pub fn save_draft(
     save_draft_handler.Command(
       skill: domain.Key(scopes:, scope:, name:),
       version:,
-      files: list.map(files, to_file),
+      files: list.map(files, file_to_domain),
       seen:,
       person:,
     ),
@@ -219,8 +242,34 @@ pub fn read_skill(
       version: skill.version,
       sha256: skill.sha256,
       files: list.map(skill.files, file),
+      agent: skill.card.agent,
     )
   })
+}
+
+/// The agent in the files of a version that passed the check; a skill has none.
+pub fn agent(files: List(File)) -> Result(Agent, Nil) {
+  check.agent_of(list.map(files, file_to_domain))
+}
+
+/// This agent answers in the conversation from now on. A conversation has one
+/// agent for good, so the answer says whether it is this one. The caller checks
+/// that the person may use it.
+pub fn choose_agent(
+  db: pog.Connection,
+  conversation conversation: String,
+  scope scope: String,
+  name name: String,
+) -> Result(Bool, registry.Refusal) {
+  choose_agent_postgres.choose(db, conversation, scope, name)
+}
+
+/// The agent that people chose for a conversation, if they did.
+pub fn chosen_agent(
+  db: pog.Connection,
+  conversation: String,
+) -> Result(Option(ChosenAgent), registry.Refusal) {
+  choose_agent_postgres.chosen(db, conversation)
 }
 
 /// The skills under a label that the person may use. `words` are looked for in
@@ -239,7 +288,8 @@ pub fn find_skills(
   |> answer(
     list.map(_, fn(found) {
       let #(domain.Listed(scope:, name:, version:, sha256:), card) = found
-      Found(scope:, name:, description: card.description, version:, sha256:)
+      let domain.Card(description:, agent:, ..) = card
+      Found(scope:, name:, description:, version:, sha256:, agent:)
     }),
   )
 }
@@ -307,7 +357,7 @@ pub fn propose(
       from:,
       id:,
       base:,
-      files: list.map(files, to_file),
+      files: list.map(files, file_to_domain),
       note:,
       person:,
     ),
@@ -360,7 +410,7 @@ pub fn decide_proposal(
   |> answer(outcome)
 }
 
-fn to_file(file: File) -> domain.File {
+fn file_to_domain(file: File) -> domain.File {
   domain.File(path: file.path, text: file.text)
 }
 

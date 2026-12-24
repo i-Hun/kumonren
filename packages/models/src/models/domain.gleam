@@ -54,7 +54,7 @@ pub type Failure {
   /// read: `timeout`, `connection`, `invalid_reply`, `reply_too_large`.
   Lost(code: String)
   /// The request did not leave and a repeat would not help: `tls`,
-  /// `invalid_input`.
+  /// `unknown_image`.
   Unusable(code: String)
 }
 
@@ -152,6 +152,12 @@ pub fn maximum_micro(route: Route, input: String, images images: Int) -> Int {
       + template_room,
     route.max_output_tokens,
   )
+}
+
+/// The most that a request without any input can cost. No request reserves less,
+/// so a lower limit refuses all of them.
+pub fn smallest_request_micro(route: Route) -> Int {
+  maximum_micro(route, "", images: 0)
 }
 
 /// Identifies the input in the reservation: the text itself is not stored and

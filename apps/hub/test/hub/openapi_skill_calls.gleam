@@ -61,6 +61,7 @@ fn index(of: Operation, skills: Skills) -> Nil {
     shown.1,
     "\"in_use\":[{\"scope\":\"" <> skill_support.mine <> "\"",
   )
+  assert string.contains(shown.1, "\"agent\":false")
   assert string.contains(shown.1, "\"scope\":\"" <> skills.team <> "\"")
   openapi_calls.covered(of, [
     shown,

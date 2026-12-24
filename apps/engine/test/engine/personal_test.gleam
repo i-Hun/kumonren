@@ -85,8 +85,8 @@ pub fn the_agent_works_with_a_file_and_answers_test() -> Nil {
   assert string.contains(last.body, "1|proof")
   assert tools(first)
     == [
-      "read", "search", "write", "edit", "bash", "tasks", "skills",
-      "read_result",
+      "read", "search", "write", "edit", "bash", "get_file", "send_file",
+      "tasks", "skills", "read_result",
     ]
   let assert [body] = personal_script.received(finished)
   assert json.parse(body, decode.at(["answer"], decode.string))
@@ -168,22 +168,6 @@ pub fn two_reports_are_compared_without_a_sandbox_test() -> Nil {
   assert tools(request)
     == ["atlas.read", "list_results", "read_result", "edit_result"]
   assert #(end, request) == ask(None)
-}
-
-pub fn without_reports_and_a_sandbox_nothing_is_asked_test() -> Nil {
-  let seen = process.new_subject()
-  let send =
-    personal_script.hub(
-      seen,
-      model: fn(_) { personal_script.says("text") },
-      renew: always_renewed,
-    )
-  assert fake_hub.run(
-      send,
-      hub_client.Turn(..personal_script.claimed, sandbox: None),
-    )
-    == turn.Failed("no_reports")
-  assert personal_script.received(seen) == ["fail"]
 }
 
 /// The model may write any name: the requests go where the hub said.

@@ -1,8 +1,9 @@
 //// What the operator does so that a restored database is safe to run. A backup
 //// is older than the world: it holds rights that were taken away since,
-//// signed-in browsers, unused approvals and turns that may have sent something
-//// already. `rights-now` writes down the newest rights of a running
-//// installation, and `restored` runs before any hub or engine starts.
+//// signed-in browsers, unused approvals, MCP servers that were switched off since
+//// and turns that may have sent something already. `rights-now` writes down the
+//// newest rights of a running installation, and `restored` runs before any hub or
+//// engine starts.
 
 import approvals
 import gleam/int
@@ -13,6 +14,7 @@ import gleam/set
 import gleam/string
 import hub/mattermost/inbox
 import mattermost
+import mcp_hub
 import people
 import pog
 import rights
@@ -47,7 +49,7 @@ pub fn rights_now(db: pog.Connection) -> Result(String, String) {
       list.map(roles, fn(held) { ["role", held.0, held.1, held.2] }),
       list.map(shares, fn(share) { ["share", share.0, share.1, share.2] }),
       list.filter_map(everybody, fn(listed) {
-        case listed.disabled {
+        case listed.status == people.Disabled {
           True -> Ok(["disabled", listed.person.id])
           False -> Error(Nil)
         }
@@ -77,9 +79,10 @@ pub fn restored(
   use cancelled <- result.try(told(approvals.cancel_all(db)))
   use ended <- result.try(told(sessions.postgres_turns(db).end_unfinished()))
   use finished <- result.try(told(sessions.sandbox_operations.finish_all(db)))
-  use bot <- result.map(
+  use bot <- result.try(
     told(mattermost.restored(db, overlap_ms: inbox.overlap_ms)),
   )
+  use servers <- result.map(told(mcp_hub.catalog(db).switch_all_off()))
   [
     withdrawn,
     "sign-in: "
@@ -97,6 +100,7 @@ pub fn restored(
       <> " accounts unlinked, "
       <> int.to_string(bot.posts)
       <> " posts closed",
+    "mcp servers: " <> int.to_string(servers) <> " switched off",
   ]
   |> string.join("\n")
 }
@@ -138,7 +142,7 @@ fn disable(tx: pog.Connection, ids: List(String)) -> Result(Int, String) {
   use _ <- result.map(
     list.try_each(found, fn(one) {
       let person = one.person.id
-      use _ <- result.try(case one.disabled {
+      use _ <- result.try(case one.status == people.Disabled {
         True -> Ok(Nil)
         False -> told(people.disable(store, person_id: person))
       })
@@ -150,7 +154,7 @@ fn disable(tx: pog.Connection, ids: List(String)) -> Result(Int, String) {
       |> told
     }),
   )
-  list.count(found, fn(one) { !one.disabled })
+  list.count(found, fn(one) { one.status != people.Disabled })
 }
 
 fn read(path: String) -> Result(Newer, String) {

@@ -9,9 +9,10 @@ import gleam/option.{None, Some}
 import gleam/string
 import hub/company_people
 import hub/mattermost_support
-import hub/operator.{Restored, RightsNow}
+import hub/operator.{Restored, RightsNow, Sandboxes}
 import hub/support
 import mattermost
+import mcp_hub
 import people
 import pog
 import rights
@@ -132,6 +133,18 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
   let post = support.fresh("post")
   let assert Ok(Nil) = mattermost.accepted(chat, post, "c", "u", ann, busy, 1)
 
+  // A server of MCP that is on.
+  let servers = mcp_hub.catalog(db)
+  let server = support.fresh("server")
+  let assert Ok(_) =
+    mcp_hub.publish_server(
+      servers,
+      scope: "installation",
+      name: server,
+      body: "{\"url\":\"http://server/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}",
+      person: ann,
+    )
+
   // Since the backup: Ann left the team and Bob was disabled.
   let newer =
     without(now(db), fn(line) {
@@ -171,6 +184,8 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
   assert status == 204
   let assert Ok(pending) = mattermost.pending(chat)
   assert !list.any(pending, fn(message) { message.post_id == post })
+  assert mcp_hub.describe_tool(servers, ["installation"], server <> "/find")
+    == Error(mcp_hub.NoSuchTool)
   let assert Ok(floor) = mattermost.cursor(chat, support.fresh("channel"))
   assert floor > 0
 
@@ -183,7 +198,8 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
       <> "approvals: 0 cancelled\n"
       <> "turns: 0 ended\n"
       <> "sandbox operations: 0 finished\n"
-      <> "mattermost: 0 link codes deleted, 0 accounts unlinked, 0 posts closed",
+      <> "mattermost: 0 link codes deleted, 0 accounts unlinked, 0 posts closed\n"
+      <> "mcp servers: 0 switched off",
     )
   assert now(db) == after
   // The floor only ever moves forward.
@@ -260,7 +276,28 @@ pub fn a_post_from_before_the_restore_is_never_read_test() -> Nil {
   assert mattermost.is_handled(hub.store, new.id) == Ok(True)
 }
 
+pub fn the_sandboxes_are_named_one_in_a_line_test() -> Nil {
+  use db <- support.with_database
+  let #(one, two) = #(support.fresh("disk"), support.fresh("disk"))
+  list.each([one, two, sessions.per_turn_sandbox], fn(name) {
+    let assert Ok(_) =
+      sessions.accept_message(
+        sessions.postgres(db),
+        session_id: support.fresh("s"),
+        request_key: "k",
+        text: "hello",
+        sandbox_name: name,
+      )
+  })
+  let assert Ok(text) = operator.run(db, Sandboxes)
+  let lines = string.split(text, "\n")
+  assert list.contains(lines, one)
+  assert list.contains(lines, two)
+  assert !list.contains(lines, sessions.per_turn_sandbox)
+}
+
 pub fn the_command_is_read_whole_test() -> Nil {
+  assert operator.parse(["sandboxes"]) == Ok(Sandboxes)
   assert operator.parse(["rights-now"]) == Ok(RightsNow)
   assert operator.parse(["restored", "a.tsv"]) == Ok(Restored(Some("a.tsv")))
   assert operator.parse(["restored", "--without-rights"]) == Ok(Restored(None))

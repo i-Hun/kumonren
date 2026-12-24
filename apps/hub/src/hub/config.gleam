@@ -76,6 +76,7 @@ pub type Config {
 pub type ConfigError {
   Missing(name: String)
   Invalid(name: String)
+  TooLow(name: String, needed: Int)
   Served(name: String)
 }
 
@@ -110,8 +111,8 @@ pub fn command_database() -> Result(String, String) {
   required(envoy.get, "DATABASE_URL") |> result.map_error(describe)
 }
 
-pub fn command_mcp_secret() -> Result(String, String) {
-  mcp_settings.secret(envoy.get)
+pub fn command_setting(read: fn(Get) -> value) -> value {
+  read(envoy.get)
 }
 
 fn problem(problem: company.Problem) -> ConfigError {
@@ -139,6 +140,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use #(turn_key, secrets) <- result.try(
     turn_key_setting.read(get, [access_token, engine_token])
     |> result.map_error(problem),
+  )
+  use secrets <- result.try(
+    company.secrets(company, secrets) |> result.map_error(problem),
   )
   use turn_seconds <- result.try(seconds(
     get,
@@ -174,11 +178,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     |> result.replace_error(Invalid("KUMOREN_MODEL_IMAGE_TOKENS")),
   )
   use timeout_seconds <- result.try(model_timeout_seconds(get))
-  use launcher <- result.try(launcher(get, secrets))
-  let secrets = case launcher {
-    Some(launcher) -> [launcher.token, ..secrets]
-    None -> secrets
-  }
+  use #(launcher, secrets) <- result.try(launcher(get, secrets))
   use provider <- result.try(provider(get, secrets, timeout_seconds))
   use retry <- result.try(
     model_retry.policy(timeout_seconds)
@@ -190,8 +190,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
   )
-  use budget_micro <- result.try(positive(get, "KUMOREN_BUDGET_MICRO"))
-  use turn_limit_micro <- result.try(positive(get, "KUMOREN_TURN_LIMIT_MICRO"))
+  let limit = limit(get, _, models.smallest_request_micro(route))
+  use budget_micro <- result.try(limit("KUMOREN_BUDGET_MICRO"))
+  use turn_limit_micro <- result.try(limit("KUMOREN_TURN_LIMIT_MICRO"))
   use turn_request_limit <- result.try(positive(
     get,
     "KUMOREN_TURN_REQUEST_LIMIT",
@@ -243,13 +244,14 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   )
 }
 
+/// Returns its secret too, before the `others`: no later one may repeat it.
 fn launcher(
   get: Get,
-  other_secrets: List(String),
-) -> Result(Option(Launcher), ConfigError) {
+  others: List(String),
+) -> Result(#(Option(Launcher), List(String)), ConfigError) {
   let name = "KUMOREN_LAUNCHER_URL"
   case get(name) {
-    Error(Nil) -> Ok(None)
+    Error(Nil) -> Ok(#(None, others))
     Ok(url) -> {
       use base <- result.try(
         request.to(url) |> result.replace_error(Invalid(name)),
@@ -262,9 +264,9 @@ fn launcher(
         return: Error(Invalid(name)),
       )
       use secret <- result.try(token(get, "LAUNCHER_TOKEN"))
-      case list.contains(other_secrets, secret) {
+      case list.contains(others, secret) {
         True -> Error(Invalid("LAUNCHER_TOKEN"))
-        False -> Ok(Some(Launcher(url, secret)))
+        False -> Ok(#(Some(Launcher(url, secret)), [secret, ..others]))
       }
     }
   }
@@ -288,6 +290,13 @@ fn positive(get: Get, name: String) -> Result(Int, ConfigError) {
     Ok(number) if number > 0 -> Ok(number)
     _ -> Error(Invalid(name))
   }
+}
+
+/// A lower limit would refuse the first model request of every turn.
+fn limit(get: Get, name: String, needed: Int) -> Result(Int, ConfigError) {
+  use value <- result.try(positive(get, name))
+  use <- bool.guard(value < needed, Error(TooLow(name:, needed:)))
+  Ok(value)
 }
 
 fn seconds(
@@ -381,6 +390,11 @@ pub fn describe(error: ConfigError) -> String {
   case error {
     Missing(name:) -> name <> " is not set"
     Invalid(name:) -> name <> " has an invalid value"
+    TooLow(name:, needed:) ->
+      name
+      <> " is too low for any turn: one model request may cost "
+      <> int.to_string(needed)
+      <> " microdollars"
     Served(name:) -> name <> " is a path that the hub already serves"
   }
 }

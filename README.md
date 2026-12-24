@@ -2,7 +2,7 @@
 
 An open-source agent harness for companies. Every employee gets a personal agent with memory, teams get shared agents, and the company keeps control of rights, spending and actions. It runs on the company's own Kubernetes, or on one computer with plain Docker. Apache-2.0, no paid edition.
 
-**State: skeleton.** The hub accepts a message, opens its turn, gives it to an engine and shows the session. The hub calls a model through any OpenAI-compatible URL. Compose and kind run an engine with a stand-in for the model. Compose compares reports by default. With the launcher enabled and no reports, the Helm chart runs a personal agent with a sandbox. The next steps are in the [roadmap](docs/ROADMAP.md).
+**State: skeleton.** The hub accepts a message, opens its turn, gives it to an engine and shows the session. The hub calls a model through any OpenAI-compatible URL. Compose and kind run an engine with a stand-in for the model. Compose compares reports by default. Without reports, the Helm chart runs a personal agent, with the launcher in a sandbox. The next steps are in the [roadmap](docs/ROADMAP.md).
 
 ## Run it
 
@@ -14,9 +14,9 @@ You need Docker 28 with Compose, on Linux 6.2 or newer.
 ./deploy/compose/sandbox-smoke.sh   # tries what a sandbox allows; needs jq
 ```
 
-The hub listens on `127.0.0.1:4000` only. The first start writes random secrets and synthetic model settings to `deploy/compose/.env`.
+The hub listens on `127.0.0.1:4000` only. The first start writes secrets and model settings to `deploy/compose/.env`.
 
-Open [the hub](http://127.0.0.1:4000/) and sign in with `KUMOREN_TOKEN` from that file. Ask for a comparison of the two reports. Reload the result page to see the answer, report pointers, private draft and cost. A session ends after 30 idle minutes. Company sign-in: `hub.signIn` in [values.yaml](deploy/helm/kumoren/values.yaml).
+Open [the hub](http://127.0.0.1:4000/) and sign in with `KUMOREN_TOKEN` from that file. Ask for a comparison of the two reports. Reload the page to see the answer, private draft and cost. A session ends after 30 idle minutes. Company sign-in: `hub.signIn` in [values.yaml](deploy/helm/kumoren/values.yaml).
 
 The same in Kubernetes, in a throwaway cluster on your computer. You also need kind, kubectl, Helm and jq.
 
@@ -33,7 +33,7 @@ helm install kumoren oci://ghcr.io/i-hun/charts/kumoren --version 0.1.0 --namesp
   --set hub.reportsConfigMap=reports
 ```
 
-A turn needs `hub.reportsConfigMap` or `launcher.enabled`: with neither, every turn fails.
+Without `hub.reportsConfigMap` the personal agent answers. Only `launcher.enabled` gives it commands and files.
 
 GitHub makes a new package private. After the first release, the owner makes the chart and the five image packages public, or the cluster needs registry credentials.
 
@@ -58,5 +58,6 @@ python3 scripts/check_code.py
 4. [Roadmap](docs/ROADMAP.md): stages and their acceptance.
 5. [References](docs/REFERENCES.md): what we take from other projects.
 6. [Decisions](docs/adr/README.md): why it is so.
+7. [Backup](docs/BACKUP.md) and restore.
 
 `prototypes/` is evidence of the first experiments. Do not extend or copy it. Acceptance reports are in [`docs/acceptance/`](docs/acceptance/README.md).

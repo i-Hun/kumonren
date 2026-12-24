@@ -207,10 +207,16 @@ pub fn claim_until(
 ) -> #(String, String) {
   let assert True = left > 0
   let key = fresh("claim")
-  let assert #(200, body) = claim(context, key)
-  case text_of(body, "question") == question {
-    True -> #(key, body)
-    False -> claim_until(context, question, left - 1)
+  case claim(context, key) {
+    // A turn of another sandbox than ours was given up.
+    #(204, _) -> claim_until(context, question, left - 1)
+    #(status, body) -> {
+      assert status == 200
+      case text_of(body, "question") == question {
+        True -> #(key, body)
+        False -> claim_until(context, question, left - 1)
+      }
+    }
   }
 }
 
@@ -294,6 +300,11 @@ fn drain_of(turns: sessions.TurnStore, sandboxed: Bool) -> Nil {
 
 pub const launcher_url = "http://launcher"
 
+/// The same hub with two reports: its turns compare them.
+pub fn comparing(context: Context) -> Context {
+  Context(..context, reports: ["a", "b"])
+}
+
 /// The same hub with a launcher.
 pub fn with_sandboxes(context: Context) -> Context {
   let key = identity.sandbox_key(secret: "test", name: _)
@@ -308,6 +319,7 @@ pub fn with_sandboxes(context: Context) -> Context {
 /// sandbox of this name, so that they do not wait for those of other tests.
 pub fn in_sandbox(context: Context, name: String) -> Context {
   let accept = context.accept_message
+  let accept_for_agent = context.accept_for_agent
   let name_of = fn(person_id) {
     case person_id == people.local_user.id {
       True -> name
@@ -320,6 +332,10 @@ pub fn in_sandbox(context: Context, name: String) -> Context {
     sandbox: Some(context.Sandbox(url: launcher_url, name_of:, key:)),
     accept_message: fn(session_id, request_key, text, person_id) {
       accept(session_id, request_key, text, name_of(person_id))
+    },
+    accept_for_agent: fn(session_id, request_key, text, person_id, choose) {
+      let name = name_of(person_id)
+      accept_for_agent(session_id, request_key, text, name, choose)
     },
   )
 }
@@ -343,4 +359,13 @@ pub fn states(context: Context, session_id: String) -> List(sessions.State) {
   list.filter_map(entries, fn(entry) {
     option.to_result(entry.turn, Nil) |> result.map(fn(turn) { turn.state })
   })
+}
+
+/// A database that does not answer.
+pub fn nowhere() -> pog.Connection {
+  let name = process.new_name("closed_port")
+  let url = "postgres://nobody:none@127.0.0.1:1/none"
+  let assert Ok(pool) = storage.pool(name, url, 1)
+  let assert Ok(started) = pog.start(pool)
+  started.data
 }
