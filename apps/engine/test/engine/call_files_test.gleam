@@ -17,7 +17,8 @@ import gleam/json
 import gleam/list
 import gleam/string
 
-const three_calls = "{\"tool\":\"crm/find\",\"arguments\":{\"id\":1}}
+const three_calls =
+  "{\"tool\":\"crm/find\",\"arguments\":{\"id\":1}}
 
 {\"tool\":\"crm/find\",\"arguments\":{\"id\":2}}
 {\"tool\":\"crm/drop\",\"arguments\":{\"id\":3}}

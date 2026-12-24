@@ -18,6 +18,7 @@ import hub/context
 import hub/mattermost/poller
 import hub/mcp/gateway as mcp_gateway
 import hub/mcp/operator as mcp_operator
+import hub/mcp/settings as mcp_settings
 import hub/operator
 import hub/public_api
 import hub/replay
@@ -44,7 +45,8 @@ pub fn main() -> Nil {
       case mcp_operator.parse(arguments) {
         Ok(command) -> {
           use db <- result.try(one_connection())
-          mcp_operator.run(db, config.command_mcp_vault, command)
+          let vault = fn() { config.command_setting(mcp_settings.vault) }
+          mcp_operator.run(db, vault, command)
           |> result.map(io.println)
         }
         Error(Nil) -> Error("usage: gleam run -- " <> mcp_operator.usage)
