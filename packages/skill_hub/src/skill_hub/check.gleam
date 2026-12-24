@@ -33,7 +33,17 @@ const path_characters =
 
 /// A list of what is allowed, not of what is dangerous: nobody can name every
 /// format that some program would run.
-const formats = ["md", "txt", "csv", "tsv", "json", "yaml", "yml", "toml", "xml"]
+pub const formats = [
+  "md",
+  "txt",
+  "csv",
+  "tsv",
+  "json",
+  "yaml",
+  "yml",
+  "toml",
+  "xml",
+]
 
 /// The files of a stored version. A text that is not a skill has no files.
 pub fn files(text: String) -> List(File) {
@@ -122,11 +132,16 @@ fn taken(files: List(File)) -> List(Finding) {
 }
 
 fn file(file: File) -> List(Finding) {
+  list.map(problems(file), Finding(file.path, _))
+}
+
+/// What is wrong with one file, whatever else there is.
+pub fn problems(file: File) -> List(Problem) {
   [path(file.path), format(file.path), content(file.text)]
   |> list.filter_map(fn(checked) {
     case checked {
       Ok(Nil) -> Error(Nil)
-      Error(problem) -> Ok(Finding(file.path, problem))
+      Error(problem) -> Ok(problem)
     }
   })
 }

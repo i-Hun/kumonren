@@ -23,6 +23,8 @@
 #     with a silent engine
 #   KUMOREN_UI_DIR   set by the image: the web interface under /app
 #   KUMOREN_SEND_URL   optional: the receiver of the tool `send`; without it no tool
+#   KUMOREN_SKILL_GIT_HOSTS optional: `host=gitlab,other=gitea`, hosts besides
+#                      github.com and gitlab.com to import skills from
 #   KUMOREN_APPROVAL_SECONDS   optional, 1 to 604800, 3600 without it
 #   KUMOREN_MATTERMOST_URL, KUMOREN_MATTERMOST_TOKEN   optional, both or none:
 #     the https address of the company's Mattermost and the token of its bot

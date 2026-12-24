@@ -1,0 +1,145 @@
+//// What an outside package gives: drafts, what is left out and why.
+
+import gleam/bit_array
+import gleam/int
+import gleam/list
+import gleam/string
+import skill_hub.{type Entry, PackageRefusal}
+
+fn file(path: String, text: String) -> Entry {
+  skill_hub.file_entry(path, bit_array.from_string(text))
+}
+
+fn instructions(name: String) -> String {
+  "---\nname: " <> name <> "\ndescription: Does " <> name <> ".\n---\nSteps.\n"
+}
+
+fn reasons(left_out: List(skill_hub.LeftOut)) -> List(#(String, String)) {
+  list.map(left_out, fn(left) { #(left.path, left.reason) })
+}
+
+fn drafted(package: skill_hub.Package) -> List(#(String, List(String))) {
+  list.map(package.skills, fn(skill) {
+    #(skill.name, list.map(skill.files, fn(file) { file.path }))
+  })
+}
+
+pub fn scripts_hooks_and_links_are_left_out_with_their_reason_test() -> Nil {
+  let entries = [
+    file("skill/SKILL.md", instructions("triage")),
+    file("skill/notes.md", "Read this."),
+    file("skill/scripts/run.sh", "echo"),
+    file("skill/tool", "#!/bin/sh\n"),
+    file("skill/helper.py", "print()"),
+    file("skill/hooks/hooks.json", "{}"),
+    file("skill/image.md", ""),
+    file("skill/.env", "KEY=1"),
+    skill_hub.file_entry("skill/data.csv", <<0xff, 0xfe>>),
+    skill_hub.link_entry("skill/link.md"),
+  ]
+  let assert Ok(package) = skill_hub.read_package(entries, under: "")
+  assert drafted(package) == [#("triage", ["SKILL.md", "notes.md"])]
+  assert reasons(package.left_out)
+    == [
+      #("skill/.env", "bad_path"),
+      #("skill/data.csv", "not_text"),
+      #("skill/helper.py", "script"),
+      #("skill/hooks/hooks.json", "hook"),
+      #("skill/image.md", "empty"),
+      #("skill/link.md", "link"),
+      #("skill/scripts/run.sh", "script"),
+      #("skill/tool", "script"),
+    ]
+}
+
+pub fn a_plugin_gives_its_skills_and_lists_remote_servers_only_test() -> Nil {
+  let servers =
+    "{\"mcpServers\":{"
+    <> "\"docs\":{\"type\":\"http\",\"url\":\"https://u:p@mcp.example.com/mcp?key=1\","
+    <> "\"headers\":{\"Authorization\":\"secret\"}},"
+    <> "\"local\":{\"command\":\"npx\",\"args\":[\"x\"]}}}"
+  let entries = [
+    file(".claude-plugin/plugin.json", "{\"name\":\"kit\"}"),
+    file(".mcp.json", servers),
+    file("skills/a/SKILL.md", instructions("a")),
+    file("skills/b/SKILL.md", instructions("b")),
+    file("commands/go.md", "Go."),
+    file("hooks/hooks.json", "{}"),
+  ]
+  let assert Ok(package) = skill_hub.read_package(entries, under: "")
+  assert drafted(package) == [#("a", ["SKILL.md"]), #("b", ["SKILL.md"])]
+  assert list.map(package.servers, fn(server) {
+      #(server.name, server.url, server.transport)
+    })
+    == [#("docs", "https://mcp.example.com/mcp", "http")]
+  assert reasons(package.left_out)
+    == [
+      #(".mcp.json: local", "local_server"),
+      #("commands/go.md", "outside_skill"),
+      #("hooks/hooks.json", "hook"),
+    ]
+}
+
+pub fn a_path_that_leaves_the_package_refuses_all_of_it_test() -> Nil {
+  use path <- list.each([
+    "../SKILL.md", "a/../../b.md", "/etc/x.md", "a\\b.md", "c:/x.md", "a//b.md",
+  ])
+  let entries = [file("SKILL.md", instructions("s")), file(path, "x")]
+  assert skill_hub.read_package(entries, under: "")
+    == Error(PackageRefusal("path_escape", path, []))
+}
+
+pub fn a_path_twice_refuses_the_package_test() -> Nil {
+  let entries = [file("a.md", "x"), file("./a.md", "y")]
+  assert skill_hub.read_package(entries, under: "")
+    == Error(PackageRefusal("same_path", "./a.md", []))
+}
+
+pub fn too_many_skills_refuse_the_package_test() -> Nil {
+  let entries =
+    list.repeat(Nil, 51)
+    |> list.index_map(fn(_, index) {
+      let name = "s" <> int.to_string(index)
+      file(name <> "/SKILL.md", instructions(name))
+    })
+  assert skill_hub.read_package(entries, under: "")
+    == Error(PackageRefusal("too_many_skills", "", []))
+}
+
+pub fn too_large_and_too_many_files_leave_a_skill_out_test() -> Nil {
+  let large = string.repeat("a", 1_100_000)
+  let many =
+    list.repeat(Nil, 100)
+    |> list.index_map(fn(_, index) {
+      file("many/" <> int.to_string(index) <> ".md", "x")
+    })
+  let entries = [
+    file("big/SKILL.md", instructions("big")),
+    file("big/all.md", large),
+    file("many/SKILL.md", instructions("many")),
+    ..many
+  ]
+  let assert Error(PackageRefusal("nothing_to_import", "", left_out)) =
+    skill_hub.read_package(entries, under: "")
+  assert reasons(left_out)
+    == [#("big/SKILL.md", "too_large"), #("many/SKILL.md", "too_many_files")]
+}
+
+pub fn only_the_named_directory_is_read_test() -> Nil {
+  let entries = [
+    file("one/SKILL.md", instructions("one")),
+    file("two/SKILL.md", instructions("two")),
+  ]
+  let assert Ok(package) = skill_hub.read_package(entries, under: "two")
+  assert drafted(package) == [#("two", ["SKILL.md"])]
+}
+
+pub fn a_skill_without_a_usable_name_is_left_out_test() -> Nil {
+  let entries = [
+    file("Bad Name/SKILL.md", "Words only."),
+    file("good/SKILL.md", "Words only."),
+  ]
+  let assert Ok(package) = skill_hub.read_package(entries, under: "")
+  assert drafted(package) == [#("good", ["SKILL.md"])]
+  assert reasons(package.left_out) == [#("Bad Name/SKILL.md", "no_name")]
+}

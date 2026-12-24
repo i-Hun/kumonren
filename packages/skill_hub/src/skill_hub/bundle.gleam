@@ -1,7 +1,9 @@
 //// The files of a skill as one text, the way the registry stores a version:
 //// one digest covers every file, and a version is saved whole or not at all.
 
+import gleam/bit_array
 import gleam/bool
+import gleam/crypto
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
@@ -29,6 +31,13 @@ pub fn encode(files: List(File)) -> String {
     ),
   ])
   |> json.to_string
+}
+
+/// The digest of a stored text, as the registry counts it.
+pub fn sha256(text: String) -> String {
+  crypto.hash(crypto.Sha256, bit_array.from_string(text))
+  |> bit_array.base16_encode
+  |> string.lowercase
 }
 
 pub fn decode(text: String) -> Result(List(File), Nil) {

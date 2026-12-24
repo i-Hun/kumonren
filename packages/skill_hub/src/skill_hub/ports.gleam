@@ -10,6 +10,7 @@ import skill_hub/domain.{
   type Access, type AccessChange, type Card, type Key, type Listed, type Outcome,
   type Proposal, type Stored,
 }
+import skill_hub/outside
 
 pub type Draft {
   Draft(version: Int, text: String, seen: Option(String), person: String)
@@ -47,8 +48,24 @@ pub type NewDecision {
   )
 }
 
+pub type NewImport {
+  NewImport(
+    /// The caller chooses it.
+    id: String,
+    scope: String,
+    source: outside.Source,
+    package: outside.Package,
+    person: String,
+  )
+}
+
 pub type Store(refusal) {
   Store(
+    /// Writes the drafts of a package and where they came from, together.
+    import_package: fn(NewImport) -> Result(outside.Imported, refusal),
+    list_imports: fn(List(String)) -> Result(List(outside.Imported), refusal),
+    /// Where a version came from, with the digest of the text as imported.
+    origin: fn(Key, Int) -> Result(Option(#(outside.Source, String)), refusal),
     save_draft: fn(Key, Draft) -> Result(Outcome, refusal),
     change_state: fn(Key, Change) -> Result(Outcome, refusal),
     /// A version in any state.

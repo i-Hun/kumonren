@@ -26,6 +26,8 @@
 
 import gleam/list
 import gleam/option.{type Option}
+import gleam/result
+import gleam/string
 import pog
 import registry
 import skill_hub/adapters
@@ -37,9 +39,12 @@ import skill_hub/choose_agent/postgres as choose_agent_postgres
 import skill_hub/decide_proposal/handler as decide_proposal_handler
 import skill_hub/domain
 import skill_hub/find_skills/handler as find_skills_handler
+import skill_hub/import_package/handler as import_package_handler
 import skill_hub/inspect/handler as inspect_handler
 import skill_hub/list_access/handler as list_access_handler
 import skill_hub/list_proposals/handler as list_proposals_handler
+import skill_hub/outside
+import skill_hub/package
 import skill_hub/ports
 import skill_hub/propose/handler as propose_handler
 import skill_hub/read_proposal/handler as read_proposal_handler
@@ -408,6 +413,135 @@ pub fn decide_proposal(
     }),
   )
   |> answer(outcome)
+}
+
+/// One file of an outside package, made by `file_entry` or `link_entry`.
+pub type Entry =
+  outside.Entry
+
+/// The `skills` to draft, what is `left_out` with a reason, and the remote MCP
+/// `servers` that the package names.
+pub type Package =
+  outside.Package
+
+/// Where a package came from, made by `git_source` or `archive_source`.
+pub type Source =
+  outside.Source
+
+/// One stored import: `scope`, `source`, the drafts it made as `skills`,
+/// `left_out`, `servers`, `imported_by` and `imported_at`.
+pub type Imported =
+  outside.Imported
+
+/// Why nothing of a package is imported. `code` is "path_escape", "same_path",
+/// "too_many_skills" or "nothing_to_import".
+pub type PackageRefusal {
+  PackageRefusal(code: String, path: String, left_out: List(LeftOut))
+}
+
+/// A file of a package that was not imported: its `path` and the `reason`.
+pub type LeftOut =
+  outside.LeftOut
+
+/// "git" or "archive".
+pub fn source_kind(source: Source) -> String {
+  case source.kind {
+    outside.Git -> "git"
+    outside.Archive -> "archive"
+  }
+}
+
+/// The same entry without its first directory; an entry at the top has none.
+pub fn below_top(entry: Entry) -> Result(Entry, Nil) {
+  string.split_once(entry.path, "/")
+  |> result.map(fn(parts) { outside.Entry(..entry, path: parts.1) })
+  |> result.try(fn(below) {
+    case below.path {
+      "" -> Error(Nil)
+      _ -> Ok(below)
+    }
+  })
+}
+
+pub fn file_entry(path: String, bytes: BitArray) -> Entry {
+  outside.Entry(path, outside.Regular(bytes))
+}
+
+/// A link or anything else that is not a file. It is never followed.
+pub fn link_entry(path: String) -> Entry {
+  outside.Entry(path, outside.Link)
+}
+
+pub fn git_source(
+  url url: String,
+  commit commit: String,
+  path path: String,
+  sha256 sha256: String,
+) -> Source {
+  outside.Source(kind: outside.Git, url:, commit:, path:, sha256:)
+}
+
+pub fn archive_source(path path: String, sha256 sha256: String) -> Source {
+  outside.Source(kind: outside.Archive, url: "", commit: "", path:, sha256:)
+}
+
+/// Reads the files of a package, in the directory `under` or all of them. Pure:
+/// nothing of the package is run and nothing is stored.
+pub fn read_package(
+  entries: List(Entry),
+  under under: String,
+) -> Result(Package, PackageRefusal) {
+  package.read(entries, under:)
+  |> result.map_error(fn(refusal) {
+    case refusal {
+      outside.Escape(path:) -> PackageRefusal("path_escape", path, [])
+      outside.SameFile(path:) -> PackageRefusal("same_path", path, [])
+      outside.TooManySkills(_) -> PackageRefusal("too_many_skills", "", [])
+      outside.NothingToImport(left_out:) ->
+        PackageRefusal("nothing_to_import", "", left_out)
+    }
+  })
+}
+
+/// Makes a draft of each skill of the package, and keeps with each version
+/// where it came from, in one transaction. A skill with a draft already is left
+/// out. A draft is checked and reviewed like any other; nothing is put in use.
+/// The caller chooses `id` and checks that the person writes the scope.
+pub fn import_package(
+  store: Store,
+  id id: String,
+  scope scope: String,
+  source source: Source,
+  package package: Package,
+  person person: String,
+) -> Result(Imported, Refusal) {
+  import_package_handler.handle(
+    store,
+    ports.NewImport(id:, scope:, source:, package:, person:),
+  )
+  |> answer(fn(imported) { imported })
+}
+
+/// The newest imports of these scopes.
+pub fn list_imports(
+  store: Store,
+  scopes scopes: List(String),
+) -> Result(List(Imported), Refusal) {
+  store.list_imports(scopes)
+  |> result.map_error(Refused)
+}
+
+/// Where a version came from and the digest of the text as imported, `None`
+/// for a version that people wrote. The caller checks that the person writes
+/// the scope.
+pub fn origin(
+  store: Store,
+  scope scope: String,
+  name name: String,
+  version version: Int,
+) -> Result(Option(#(Source, String)), Refusal) {
+  store.origin(domain.Key(scopes: [scope], scope:, name:), version)
+  |> result.map_error(Refused)
 }
 
 fn file_to_domain(file: File) -> domain.File {

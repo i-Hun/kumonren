@@ -13,10 +13,12 @@ import hub/company
 import hub/config.{type Config}
 import hub/gateway.{type Gateway}
 import hub/mattermost/settings as mattermost_settings
+import hub/model_meter
 import hub/model_profile.{type ModelProfile}
 import hub/model_record
 import hub/person_answers
 import hub/reports
+import hub/skill_source
 import hub/web_ui
 import identity
 import mattermost
@@ -158,6 +160,8 @@ pub type Context {
     send: Option(Gateway),
     /// Without MCP servers their tools are not offered.
     mcp: Option(McpTools),
+    /// Where skills can be imported from.
+    skill_sources: skill_source.Sources,
     /// How long a question to a person stays open.
     approval_seconds: Int,
     /// The second surface of the personal agent, if it is configured.
@@ -203,7 +207,7 @@ pub fn build(
     tasks: tasks.postgres(db),
     board_store: tasks.postgres_recorded(db, _),
     documents: mcp_hub.postgres(db),
-    meter: claimed_meter(db, _),
+    meter: model_meter.claimed(db, payers, _),
     answers: models.postgres(db),
     provider:,
     model: config.model,
@@ -239,6 +243,7 @@ pub fn build(
       )
     }),
     approval_seconds: config.approval_seconds,
+    skill_sources: skill_source.sources(config.skill_hosts),
     mattermost: option.map(config.mattermost, fn(settings) {
       let mattermost_settings.Settings(url:, token:) = settings
       Mattermost(mattermost.postgres(db), mattermost.http(url, token))
@@ -267,55 +272,6 @@ fn conversations(db: pog.Connection) -> Conversations {
       rights.check(store, person:, action: rights.Use, scope:)
     },
   )
-}
-
-fn claimed_meter(db: pog.Connection, grant: identity.Grant) -> models.Meter {
-  let lock = fn(tx) { lock_for_model(tx, grant) }
-  models.guarded_meter(
-    db,
-    lock,
-    model_record.admitted(_, grant),
-    model_record.refused(db, grant, _),
-  )
-}
-
-fn lock_for_model(
-  tx: pog.Connection,
-  grant: identity.Grant,
-) -> Result(List(String), models.MeterError) {
-  case sessions.lock_claim(tx, grant.turn_id, grant.claim_number) {
-    Ok(_) -> payers(tx, grant.session_id)
-    Error(refusal) ->
-      Error(case refusal {
-        sessions.ClaimLost -> models.admission_denied("claim_lost")
-        sessions.TurnStopped -> models.admission_denied("turn_stopped")
-        sessions.TurnFinished -> models.admission_denied("turn_finished")
-        sessions.TryAgain -> models.meter_unavailable
-        sessions.InvalidSessionId
-        | sessions.InvalidRequestKey
-        | sessions.InvalidTurnId
-        | sessions.InvalidClaimKey
-        | sessions.InvalidCode
-        | sessions.InvalidSandboxName
-        | sessions.InvalidClaimNumber
-        | sessions.InvalidLease
-        | sessions.InvalidSequence
-        | sessions.EmptyText
-        | sessions.EmptyAnswer
-        | sessions.NullCharacter
-        | sessions.TextTooLong(_)
-        | sessions.RequestKeyReused
-        | sessions.TurnIdReused
-        | sessions.UnknownMessage
-        | sessions.UnknownTurn
-        | sessions.UnknownSession
-        | sessions.NotClaimed
-        | sessions.StopNotRequested
-        | sessions.ClaimFinished
-        | sessions.StoreDefect(_) ->
-          models.meter_refused(string.inspect(refusal))
-      })
-  }
 }
 
 /// The accounts that a request of this session counts for: its owner and each

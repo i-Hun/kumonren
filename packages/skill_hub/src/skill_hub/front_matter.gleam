@@ -35,6 +35,17 @@ pub fn read(instructions: String) -> Result(Card, List(Problem)) {
   card(fields, agent: False, others: list.filter_map(fields, problem))
 }
 
+/// The name alone, for a skill whose other fields are not right yet.
+pub fn name(instructions: String) -> Result(String, Nil) {
+  use #(fields, _) <- result.try(
+    split(instructions) |> result.replace_error(Nil),
+  )
+  case list.key_find(fields, "name") {
+    Ok(value.String(text)) -> Ok(string.trim(text))
+    _ -> Error(Nil)
+  }
+}
+
 /// The fields and the text below them.
 pub fn split(text: String) -> Result(#(Fields, String), List(Problem)) {
   use #(top, below) <- result.try(cut(text) |> result.map_error(list.wrap))

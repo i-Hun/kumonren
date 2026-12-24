@@ -13,6 +13,7 @@ import hub/context.{type Context}
 import hub/conversation_api.{type Operation}
 import hub/memory_api
 import hub/skill_access_api
+import hub/skill_import_api
 import hub/skill_proposals_api
 import hub/skills_api
 import hub/tasks_api
@@ -92,6 +93,8 @@ pub fn routes() -> List(Route) {
     Route(Put, ["skills", "{name}", "in-use"], Answer(skills_api.put_in_use)),
     Route(Get, ["skills", "{name}", "access"], Answer(skill_access_api.list)),
     Route(Put, ["skills", "{name}", "access"], Answer(skill_access_api.change)),
+    Route(Get, ["skill-imports"], Answer(skill_import_api.index)),
+    Route(Post, ["skill-imports"], Answer(skill_import_api.create)),
     Route(Get, ["skill-proposals"], Answer(skill_proposals_api.index)),
     Route(Get, ["skill-proposals", "{id}"], Answer(skill_proposals_api.read)),
     Route(Put, ["skill-proposals", "{id}"], Answer(skill_proposals_api.propose)),

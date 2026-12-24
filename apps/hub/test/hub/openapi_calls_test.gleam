@@ -48,7 +48,7 @@ fn area(path: String) -> Area {
     "/api/v1/teams/{team}/board" <> _ -> Board
     "/api/v1/teams/" <> _ -> Teams
     "/api/v1/skills/{name}/access" | "/api/v1/skill-proposals" <> _ -> Sharing
-    "/api/v1/skills" <> _ -> Skills
+    "/api/v1/skills" <> _ | "/api/v1/skill-imports" -> Skills
     _ -> Rest
   }
 }

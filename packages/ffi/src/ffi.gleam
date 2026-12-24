@@ -6,10 +6,12 @@ import ffi/address
 import ffi/aes
 import ffi/application
 import ffi/clock
+import ffi/download
 import ffi/ed25519
 import ffi/grpc
 import ffi/grpc_server
 import ffi/http_messages
+import ffi/inflate
 import ffi/oidc
 import ffi/signal
 import gleam/dynamic.{type Dynamic}
@@ -107,7 +109,9 @@ pub fn call_grpc(
     process.spawn_unlinked(fn() {
       let selector = process.new_selector() |> process.select_other(grpc.event)
       let answer = case grpc.start(channel.name, path, message, timeout_ms) {
-        Ok(_) -> collect(selector, monotonic_ms() + timeout_ms, state, fold)
+        Ok(_) ->
+          grpc.collect(selector, monotonic_ms() + timeout_ms, state, fold)
+          |> result.map_error(grpc_failure)
         Error(reason) -> Error(Unreachable(string.inspect(reason)))
       }
       process.send(reply, answer)
@@ -130,22 +134,11 @@ pub fn call_grpc(
   }
 }
 
-fn collect(
-  selector: process.Selector(grpc.Event),
-  deadline: Int,
-  state: state,
-  fold: fn(state, BitArray) -> state,
-) -> Result(state, Failure) {
-  case
-    process.selector_receive(selector, int.max(0, deadline - monotonic_ms()))
-  {
-    Ok(grpc.Data(bytes)) ->
-      collect(selector, deadline, fold(state, bytes), fold)
-    Ok(grpc.Ended(status: 0, ..)) -> Ok(state)
-    Ok(grpc.Ended(status: 4, ..)) | Error(Nil) -> Error(Timeout)
-    Ok(grpc.Ended(status:, message:)) -> Error(Refused(status:, message:))
-    Ok(grpc.Lost) -> Error(Unreachable("the stream ended without a status"))
-    Ok(grpc.Other) -> collect(selector, deadline, state, fold)
+fn grpc_failure(end: grpc.End) -> Failure {
+  case end {
+    grpc.Expired -> Timeout
+    grpc.Failed(status, message) -> Refused(status:, message:)
+    grpc.NoStatus -> Unreachable("the stream ended without a status")
   }
 }
 
@@ -397,3 +390,11 @@ fn start_oban(
 pub fn queue_schema_version() -> Int
 
 pub const ipv4 = address.ipv4
+
+pub const addresses = address.all
+
+/// A bounded GET to a checked address, see `ffi/download`.
+pub const download = download.get
+
+/// A bounded `zlib` inflate, see `ffi/inflate`.
+pub const inflate = inflate.inflate
