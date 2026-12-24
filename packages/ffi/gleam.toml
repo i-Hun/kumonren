@@ -4,6 +4,7 @@ target = "erlang"
 licences = ["Apache-2.0"]
 
 [dependencies]
+cowboy = ">= 2.23.0 and < 3.0.0"
 exception = ">= 2.1.1 and < 3.0.0"
 gleam_crypto = ">= 1.6.0 and < 2.0.0"
 gleam_erlang = ">= 1.3.0 and < 2.0.0"
