@@ -248,15 +248,9 @@ pub fn a_hub_that_died_after_the_record_sends_nothing_test() -> Nil {
         send_support.arguments,
       )
     })
-  assert string.contains(
-    send_support.content(send_support.send(
-      context,
-      turn,
-      "c1",
-      send_support.arguments,
-    )),
-    "outcome unknown",
-  )
+  let found = send_support.send(context, turn, "c1", send_support.arguments)
+  assert string.contains(send_support.content(found), "outcome unknown")
+  assert string.contains(found.1, "\"state\":\"unknown\"")
   assert send_support.received(hub.sends) == []
 }
 
@@ -267,21 +261,10 @@ pub fn a_lost_reply_is_unknown_and_the_next_card_says_so_test() -> Nil {
   assert send_support.answer(context, session, turn.id, card, "approve")
     == approved
   let turn = send_support.resume(context, session)
-  let first =
-    send_support.content(send_support.send(
-      context,
-      turn,
-      "c1",
-      send_support.arguments,
-    ))
-  assert string.contains(first, "outcome unknown")
-  assert send_support.content(send_support.send(
-      context,
-      turn,
-      "c1",
-      send_support.arguments,
-    ))
-    == first
+  let first = send_support.send(context, turn, "c1", send_support.arguments)
+  assert string.contains(send_support.content(first), "outcome unknown")
+  assert string.contains(first.1, "\"state\":\"unknown\"")
+  assert send_support.send(context, turn, "c1", send_support.arguments) == first
   assert list.length(send_support.received(hub.sends)) == 1
   assert send_support.send(context, turn, "c2", send_support.arguments)
     == send_support.waiting

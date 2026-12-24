@@ -165,3 +165,30 @@ pub fn a_hub_that_does_not_answer_leaves_the_outcome_unknown_test() -> Nil {
   assert string.contains(journal(hub), "outcome unknown")
   process.kill(hub.pid)
 }
+
+/// The reply holds two sends. What became of the first is not known, so the
+/// person is not asked about the second.
+pub fn an_unknown_outcome_stops_the_calls_after_it_test() -> Nil {
+  let call = fn(id) {
+    json.object([
+      #("id", json.string(id)),
+      #("name", json.string("send")),
+      #("arguments", json.string("{\"text\":\"hi\"}")),
+    ])
+  }
+  let hub =
+    fake_hub.start(fn(action, made: Call) {
+      case action, made.key {
+        "model-calls", "model-1" -> reply("", [call("c1"), call("c2")])
+        "model-calls", _ -> reply("finished", [])
+        "send", _ ->
+          Ok(#(200, "{\"state\":\"unknown\",\"content\":\"outcome unknown\"}"))
+        "finish", _ | "stopped", _ | "fail", _ -> Ok(#(200, "{}"))
+        _, _ -> Error(Nil)
+      }
+    })
+  let _ = fake_hub.run(hub.send, claimed)
+  assert list.length(asked(hub, "send")) == 1
+  assert string.contains(journal(hub), "Not run:")
+  process.kill(hub.pid)
+}
