@@ -97,17 +97,23 @@ fn tool_call_json(call: ToolCall) -> Json {
   ])
 }
 
+/// Why a row is not an event.
+pub type Unreadable {
+  UnknownKind(kind: String)
+  UnreadableBody(json.DecodeError)
+}
+
 /// An error means a defect: only `encode` writes these rows.
-pub fn decode(kind: String, body: String) -> Result(Event, Nil) {
+pub fn decode(kind: String, body: String) -> Result(Event, Unreadable) {
   use decoder <- result.try(event_decoder(kind, False))
-  json.parse(body, decoder) |> result.replace_error(Nil)
+  json.parse(body, decoder) |> result.map_error(UnreadableBody)
 }
 
 pub fn stored(
   kind: String,
   body: String,
   replay: Bool,
-) -> Result(#(Event, Option(Member)), Nil) {
+) -> Result(#(Event, Option(Member)), Unreadable) {
   use event <- result.try(event_decoder(kind, replay))
   let decoder = {
     use batch <- decode.optional_field(
@@ -117,10 +123,13 @@ pub fn stored(
     )
     decode.map(event, fn(event) { #(event, batch) })
   }
-  json.parse(body, decoder) |> result.replace_error(Nil)
+  json.parse(body, decoder) |> result.map_error(UnreadableBody)
 }
 
-fn event_decoder(kind: String, replay: Bool) -> Result(Decoder(Event), Nil) {
+fn event_decoder(
+  kind: String,
+  replay: Bool,
+) -> Result(Decoder(Event), Unreadable) {
   case kind {
     "system" -> Ok(text() |> decode.map(fn(text) { Said(System(text)) }))
     "user" -> Ok(text() |> decode.map(fn(text) { Said(User(text)) }))
@@ -129,7 +138,7 @@ fn event_decoder(kind: String, replay: Bool) -> Result(Decoder(Event), Nil) {
     "checkpoint" -> Ok(change())
     "call_started" -> Ok(call_id() |> decode.map(CallStarted))
     "call_held" -> Ok(call_id() |> decode.map(CallHeld))
-    _ -> Error(Nil)
+    _ -> Error(UnknownKind(kind:))
   }
 }
 

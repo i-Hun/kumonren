@@ -27,6 +27,16 @@ type Usage {
   )
 }
 
+/// Why no command may begin.
+pub type NoEntry {
+  BeingStopped(Name)
+}
+
+/// Why a sandbox may not be stopped.
+pub type NotIdle {
+  NeededUntil(ms: Int)
+}
+
 /// Stands for all commands of a sandbox that an earlier launcher may have left.
 const inherited_command = 0
 
@@ -65,9 +75,9 @@ pub fn begin(
   ledger: Ledger,
   name: Name,
   latest latest: Int,
-) -> Result(#(Ledger, Int), Nil) {
+) -> Result(#(Ledger, Int), NoEntry) {
   case is_stopping(ledger, name) {
-    True -> Error(Nil)
+    True -> Error(BeingStopped(name))
     False -> {
       let usage = usage(ledger, name)
       let open = dict.insert(usage.open, ledger.next, latest)
@@ -85,10 +95,15 @@ pub fn finish(ledger: Ledger, name: Name, number: Int, now now: Int) -> Ledger {
 
 /// Takes the sandbox for a stop if nobody has needed it for long enough. Until
 /// `release` it lets no command in.
-pub fn claim(ledger: Ledger, name: Name, now now: Int) -> Result(Ledger, Nil) {
+pub fn claim(
+  ledger: Ledger,
+  name: Name,
+  now now: Int,
+) -> Result(Ledger, NotIdle) {
   let idle = fn(usage) { needed_until(usage) + ledger.idle_ms <= now }
-  case idle(usage(ledger, name)) {
-    False -> Error(Nil)
+  let usage = usage(ledger, name)
+  case idle(usage) {
+    False -> Error(NeededUntil(needed_until(usage)))
     True ->
       Ok(Ledger(..ledger, sandboxes: kept(ledger, idle), stopping: Some(name)))
   }

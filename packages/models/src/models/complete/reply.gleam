@@ -26,8 +26,8 @@ pub type Reply {
   )
 }
 
-pub fn parse(body: BitArray) -> Result(Reply, Nil) {
-  json.parse_bits(from: body, using: decoder()) |> result.replace_error(Nil)
+pub fn parse(body: BitArray) -> Result(Reply, json.DecodeError) {
+  json.parse_bits(from: body, using: decoder())
 }
 
 pub fn answer(reply: Reply, tools: List(input.Tool)) -> domain.Answer {

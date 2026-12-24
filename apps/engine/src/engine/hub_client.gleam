@@ -2,6 +2,7 @@
 //// turn. Each request carries an idempotency key.
 
 import agent_loop.{type PortError}
+import engine/http_reply.{type Reply}
 import engine/model_profile
 import ffi
 import gleam/bit_array
@@ -29,9 +30,8 @@ pub type Call {
   Call(path: String, token: String, key: String, body: String, timeout_ms: Int)
 }
 
-/// Status and body of the reply. An error means that no reply came.
 pub type Send =
-  fn(Call) -> Result(#(Int, String), Nil)
+  fn(Call) -> Reply
 
 pub type Turn {
   Turn(
@@ -89,11 +89,7 @@ pub fn http(base_url: String) -> Send {
       body: bit_array.from_string(call.body),
       timeout_ms: call.timeout_ms,
     )
-    |> result.replace_error(Nil)
-    |> result.try(fn(reply) {
-      bit_array.to_string(reply.2)
-      |> result.map(fn(text) { #(reply.0, text) })
-    })
+    |> http_reply.read
   }
 }
 
@@ -111,7 +107,7 @@ pub fn claim(send: Send, engine_token: String, key: String) -> Claim {
     // signing the token can fail after the claim transaction commits.
     Ok(#(status, body)) if status == 401 || status == 409 || status == 422 ->
       ClaimRefused(code_of(status, body))
-    Ok(_) | Error(Nil) -> Unknown
+    Ok(_) | Error(_) -> Unknown
   }
 }
 
@@ -175,7 +171,7 @@ pub fn renew(send: Send, turn: Turn) -> Renewal {
         _ -> Lost
       }
     Ok(#(status, _)) if status >= 400 && status < 500 -> Lost
-    Ok(_) | Error(Nil) -> RenewalUnknown
+    Ok(_) | Error(_) -> RenewalUnknown
   }
 }
 
@@ -256,13 +252,12 @@ pub fn post(
 }
 
 pub fn decode_reply(
-  outcome: Result(#(Int, String), Nil),
+  outcome: Reply,
   decoder: Decoder(a),
 ) -> Result(a, PortError) {
   case outcome {
     // 502 is `outcome_unknown` of the provider, 503 is `try_again`.
-    Error(Nil) | Ok(#(502, _)) | Ok(#(503, _)) ->
-      Error(agent_loop.unavailable())
+    Error(_) | Ok(#(502, _)) | Ok(#(503, _)) -> Error(agent_loop.unavailable())
     Ok(#(200, reply)) ->
       json.parse(reply, decoder)
       |> result.replace_error(agent_loop.denied("invalid_reply"))

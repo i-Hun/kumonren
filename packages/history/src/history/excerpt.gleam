@@ -2,6 +2,7 @@
 
 import gleam/bit_array
 import gleam/int
+import gleam/result
 
 pub fn size(text: String) -> Int {
   bit_array.byte_size(bit_array.from_string(text))
@@ -19,14 +20,18 @@ pub fn tail(text: String, bytes: Int) -> String {
   cut_tail(data, int.clamp(bytes, min: 0, max: bit_array.byte_size(data)))
 }
 
-/// The text after the first `offset` bytes. An error if there is no character
-/// border.
-pub fn from(text: String, offset: Int) -> Result(String, Nil) {
+/// A place in the middle of a character or outside the text.
+pub type NoBorder {
+  NoBorder(offset: Int)
+}
+
+/// The text after the first `offset` bytes.
+pub fn from(text: String, offset: Int) -> Result(String, NoBorder) {
   let left = size(text) - offset
   let rest = tail(text, left)
   case offset >= 0 && size(rest) == left {
     True -> Ok(rest)
-    False -> Error(Nil)
+    False -> Error(NoBorder(offset:))
   }
 }
 
@@ -34,22 +39,25 @@ pub fn from(text: String, offset: Int) -> Result(String, Nil) {
 fn cut_head(data: BitArray, bytes: Int) -> String {
   case slice(data, 0, bytes) {
     Ok(text) -> text
-    Error(Nil) if bytes > 0 -> cut_head(data, bytes - 1)
-    Error(Nil) -> ""
+    Error(SplitCharacter) if bytes > 0 -> cut_head(data, bytes - 1)
+    Error(SplitCharacter) -> ""
   }
 }
 
 fn cut_tail(data: BitArray, bytes: Int) -> String {
   case slice(data, bit_array.byte_size(data) - bytes, bytes) {
     Ok(text) -> text
-    Error(Nil) if bytes > 0 -> cut_tail(data, bytes - 1)
-    Error(Nil) -> ""
+    Error(SplitCharacter) if bytes > 0 -> cut_tail(data, bytes - 1)
+    Error(SplitCharacter) -> ""
   }
 }
 
-fn slice(data: BitArray, at: Int, take: Int) -> Result(String, Nil) {
-  case bit_array.slice(data, at, take) {
-    Ok(part) -> bit_array.to_string(part)
-    Error(Nil) -> Error(Nil)
-  }
+type SplitCharacter {
+  SplitCharacter
+}
+
+fn slice(data: BitArray, at: Int, take: Int) -> Result(String, SplitCharacter) {
+  bit_array.slice(data, at, take)
+  |> result.try(bit_array.to_string)
+  |> result.replace_error(SplitCharacter)
 }

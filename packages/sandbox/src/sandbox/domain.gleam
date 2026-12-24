@@ -29,6 +29,15 @@ pub opaque type Command {
   Command(text: String, seconds: Int)
 }
 
+pub type InvalidName {
+  EmptyName
+  NameTooLong(characters: Int)
+  /// It has something else than small letters, digits and hyphens.
+  ForbiddenCharacter(name: String)
+  /// It begins or ends with a hyphen.
+  OuterHyphen(name: String)
+}
+
 pub type InvalidCommand {
   EmptyCommand
   CommandTooLong
@@ -53,15 +62,15 @@ pub type State {
   Broken
 }
 
-pub fn name(value: String) -> Result(Name, Nil) {
+pub fn name(value: String) -> Result(Name, InvalidName) {
   let characters = string.to_graphemes(value)
   let allowed = list.all(characters, string.contains(name_characters, _))
   let length = list.length(characters)
-  use <- bool.guard(!allowed || length == 0 || length > name_limit, Error(Nil))
-  use first <- result.try(list.first(characters))
-  use last <- result.try(list.last(characters))
-  case first == "-" || last == "-" {
-    True -> Error(Nil)
+  use <- bool.guard(length == 0, Error(EmptyName))
+  use <- bool.guard(length > name_limit, Error(NameTooLong(length)))
+  use <- bool.guard(!allowed, Error(ForbiddenCharacter(value)))
+  case string.starts_with(value, "-") || string.ends_with(value, "-") {
+    True -> Error(OuterHyphen(value))
     False -> Ok(Name(value))
   }
 }
@@ -92,9 +101,18 @@ pub opaque type Host {
   Host(name: String)
 }
 
+pub type InvalidHost {
+  /// A name without a dot belongs to no host of the internet.
+  NoDomain(host: String)
+  HostTooLong(host: String)
+  InvalidLabel(host: String)
+  /// An address, not a name.
+  Address(host: String)
+}
+
 /// Reads the list of the operator: names with commas between them. No address
 /// and no wildcard, because the two proxies read a wildcard differently.
-pub fn hosts(text: String) -> Result(List(Host), Nil) {
+pub fn hosts(text: String) -> Result(List(Host), InvalidHost) {
   string.split(text, ",")
   |> list.map(string.trim)
   |> list.filter(fn(name) { name != "" })
@@ -102,7 +120,7 @@ pub fn hosts(text: String) -> Result(List(Host), Nil) {
   |> list.try_map(host)
 }
 
-fn host(name: String) -> Result(Host, Nil) {
+fn host(name: String) -> Result(Host, InvalidHost) {
   let labels = string.split(name, ".")
   let label_fits = fn(label) {
     let length = string.length(label)
@@ -114,15 +132,11 @@ fn host(name: String) -> Result(Host, Nil) {
     && !string.ends_with(label, "-")
   }
   let is_address = list.last(labels) |> result.try(int.parse) |> result.is_ok
-  let fits =
-    list.length(labels) > 1
-    && string.length(name) < 254
-    && list.all(labels, label_fits)
-    && !is_address
-  case fits {
-    True -> Ok(Host(name))
-    False -> Error(Nil)
-  }
+  use <- bool.guard(list.length(labels) < 2, Error(NoDomain(name)))
+  use <- bool.guard(string.length(name) > 253, Error(HostTooLong(name)))
+  use <- bool.guard(!list.all(labels, label_fits), Error(InvalidLabel(name)))
+  use <- bool.guard(is_address, Error(Address(name)))
+  Ok(Host(name))
 }
 
 pub fn host_name(host: Host) -> String {
@@ -143,9 +157,14 @@ pub fn seconds(command: Command) -> Int {
   command.seconds
 }
 
+pub type UnreadableOutput {
+  /// The last line is not the three numbers of the script.
+  NoResultLine(last: String)
+}
+
 /// Reads what `run-command.sh` prints: the output and a last line with three
 /// numbers. An error means that the script itself did not work.
-pub fn read_output(printed: String) -> Result(Output, Nil) {
+pub fn read_output(printed: String) -> Result(Output, UnreadableOutput) {
   case string.split(printed, "\n") |> list.reverse {
     [last, ..lines] ->
       case string.split(last, " ") |> list.try_map(int.parse) {
@@ -156,8 +175,8 @@ pub fn read_output(printed: String) -> Result(Output, Nil) {
             timed_out: timed_out == 1,
             cut: cut == 1,
           ))
-        _ -> Error(Nil)
+        _ -> Error(NoResultLine(last))
       }
-    [] -> Error(Nil)
+    [] -> Error(NoResultLine(""))
   }
 }

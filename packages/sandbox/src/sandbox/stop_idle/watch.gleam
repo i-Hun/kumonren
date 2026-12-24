@@ -14,7 +14,7 @@ import gleam/result
 import sandbox/domain.{type Name}
 import sandbox/ports.{type Driver, type DriverError, Driver}
 import sandbox/stop_idle/handler.{Door}
-import sandbox/stop_idle/ledger.{type Ledger}
+import sandbox/stop_idle/ledger.{type Ledger, type NoEntry, BeingStopped}
 
 pub opaque type Watch {
   Watch(name: process.Name(Message))
@@ -23,7 +23,7 @@ pub opaque type Watch {
 type Message {
   Need(Name)
   Starting(Name)
-  Begin(Name, latest_ms: Int, reply: Subject(Result(Int, Nil)))
+  Begin(Name, latest_ms: Int, reply: Subject(Result(Int, NoEntry)))
   Finish(Name, Int)
   IsStopping(Name, reply: Subject(Bool))
   Claim(Name, reply: Subject(Bool))
@@ -70,7 +70,7 @@ pub fn counted(watch: Watch, driver: Driver) -> Driver {
     run: fn(name, command) {
       let latest_ms = domain.seconds(command) * 1000 + spare_ms
       case process.call(inbox(watch), answer_ms, Begin(name, latest_ms, _)) {
-        Error(Nil) -> Error(ports.NotRunning)
+        Error(BeingStopped(_)) -> Error(ports.NotRunning)
         Ok(number) -> {
           let outcome = driver.run(name, command)
           case outcome {
@@ -148,8 +148,8 @@ fn answer(book: Ledger, message: Message, now: Int) -> Ledger {
           process.send(reply, Ok(number))
           book
         }
-        Error(Nil) -> {
-          process.send(reply, Error(Nil))
+        Error(BeingStopped(_) as reason) -> {
+          process.send(reply, Error(reason))
           book
         }
       }

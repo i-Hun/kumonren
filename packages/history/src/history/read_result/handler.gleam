@@ -60,7 +60,11 @@ pub fn handle(store: HistoryStore, command: Command) -> Result(Part, Refusal) {
   }
 }
 
-fn part(content: String, offset: Int, bytes: Int) -> Result(Part, Nil) {
+fn part(
+  content: String,
+  offset: Int,
+  bytes: Int,
+) -> Result(Part, excerpt.NoBorder) {
   use rest <- result.map(excerpt.from(content, offset))
   let part = excerpt.head(rest, bytes)
   let next = case part == rest {

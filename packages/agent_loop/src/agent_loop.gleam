@@ -17,7 +17,7 @@ import agent_loop/tools
 import agent_loop/wire
 import gleam/json
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 
 pub type Task =
   domain.Task
@@ -57,11 +57,11 @@ pub fn denied(code code: String) -> PortError {
   ports.Denied(code)
 }
 
-/// `Error(Nil)` when the outcome may be unknown.
-pub fn denied_code(error: PortError) -> Result(String, Nil) {
+/// None when the outcome may be unknown.
+pub fn denied_code(error: PortError) -> Option(String) {
   case error {
-    ports.Denied(code:) -> Ok(code)
-    ports.Unavailable -> Error(Nil)
+    ports.Denied(code:) -> Some(code)
+    ports.Unavailable -> None
   }
 }
 
@@ -82,7 +82,13 @@ pub fn report_tool(task: Task) -> TurnTool {
   shared_tool(name, description, parameters)
 }
 
-/// The report that a call of `report_tool` asks for, or what to tell the model.
+pub type InvalidReportRequest =
+  compare_reports.InvalidRequest
+
+/// What to tell the model.
+pub const report_request_to_string = compare_reports.invalid_request_to_string
+
+/// The report that a call of `report_tool` asks for.
 pub const requested_report = compare_reports.requested
 
 /// Checks the final text of the turn against its journal.
@@ -101,9 +107,7 @@ pub const answer_json = wire.answer_json
 pub type Prepared =
   prepare_request.Prepared
 
-pub fn ready(messages: List(Message)) -> Prepared {
-  prepare_request.Ready(messages)
-}
+pub const ready = prepare_request.Ready
 
 pub fn summarize(
   through through: Int,
@@ -253,14 +257,8 @@ pub const finish_reason = wire.finish_reason
 
 pub const report_outcome = wire.report_outcome
 
-pub fn completion(
-  text: String,
-  reasoning: String,
-  tool_calls: List(ToolCall),
-  finish: Finish,
-) -> Completion {
-  turn.Completion(text:, reasoning:, tool_calls:, finish:)
-}
+/// Takes the text, the reasoning, the calls and the finish.
+pub const completion = turn.Completion
 
 pub fn stopped() -> Finish {
   turn.Stop
@@ -353,9 +351,7 @@ pub type SandboxFailure =
 
 pub const sandbox_outcome_unknown = turn.uncertain
 
-pub fn sandbox_tools() -> List(TurnTool) {
-  sandbox_handler.tools()
-}
+pub const sandbox_tools = sandbox_handler.tools
 
 /// `run` runs the text of a command in the sandbox for so many seconds.
 pub fn run_sandbox_tool(
@@ -368,14 +364,15 @@ pub fn run_sandbox_tool(
 /// For a model that sees images.
 pub const view_image_tool = catalog.view_image
 
-/// Takes what the hub decided about the bytes: the type and the name of the
-/// image, or what to tell the model behind the path.
+/// `keep` gives what the hub decided about the bytes: the type and the name of
+/// the image, or a refusal, which the model reads behind the path.
 pub fn run_view_image(
   run: fn(String, Int) -> Result(SandboxOutput, SandboxFailure),
-  keep: fn(BitArray) -> Result(#(String, String), String),
+  keep: fn(BitArray) -> Result(#(String, String), refusal),
+  refusal_to_string: fn(refusal) -> String,
   call: ToolCall,
 ) -> ToolReport {
-  view_image.run(sandbox.Sandbox(run:), keep, call)
+  view_image.run(sandbox.Sandbox(run:), keep, refusal_to_string, call)
 }
 
 pub fn sandbox_output(

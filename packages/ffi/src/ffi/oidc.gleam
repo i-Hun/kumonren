@@ -42,6 +42,18 @@ pub type Confirmed {
   )
 }
 
+pub type StartFailure {
+  LibraryNotStarted(application.Failure)
+  WorkerNotStarted(reason: Dynamic)
+}
+
+pub fn start_failure_to_string(failure: StartFailure) -> String {
+  case failure {
+    LibraryNotStarted(failure) -> application.failure_to_string(failure)
+    WorkerNotStarted(reason:) -> string.inspect(reason)
+  }
+}
+
 /// `name` is the one that `start` got; it becomes an atom.
 ///
 /// - `refused`: the provider answered with an error of OAuth, such as
@@ -77,8 +89,10 @@ pub fn start(
   issuer issuer: String,
   timeout_ms timeout_ms: Int,
   clock_skew_seconds clock_skew_seconds: Int,
-) -> Result(Pid, String) {
-  use _ <- result.try(application.start(["oidcc"]))
+) -> Result(Pid, StartFailure) {
+  use _ <- result.try(
+    application.start(["oidcc"]) |> result.map_error(LibraryNotStarted),
+  )
   set_env(
     atom.create("oidcc"),
     atom.create("max_clock_skew"),
@@ -104,7 +118,7 @@ pub fn start(
       ),
     ]),
   )
-  |> result.map_error(string.inspect)
+  |> result.map_error(WorkerNotStarted)
 }
 
 /// The address of the provider where the person signs in. The provider has to

@@ -210,6 +210,7 @@ pub fn model_call(
             True ->
               Some(fn(request_id, text) {
                 reply_text.show(context, grant, request_id, text)
+                |> result.replace_error(models.not_shown)
               })
             False -> None
           }
@@ -242,7 +243,7 @@ fn ask(
   grant: identity.Grant,
   request_id: String,
   input: String,
-  show: Option(fn(String, String) -> Result(Nil, reply_text.NotShown)),
+  show: Option(fn(String, String) -> Result(Nil, models.NotShown)),
   respond: fn(String, #(String, json.Json)) -> Response,
 ) -> Response {
   let completion =
@@ -262,9 +263,7 @@ fn ask(
       image: image_api.of_turn(context, grant.turn_id),
       turn_limit_micro: context.turn_limit_micro,
       turn_request_limit: context.turn_request_limit,
-      show: option.map(show, fn(show) {
-        fn(id, text) { show(id, text) |> result.replace_error(Nil) }
-      }),
+      show:,
       go_on: fn() { turn_access.still_holds(context, grant) },
     )
   case completion {

@@ -216,34 +216,48 @@ pub fn is_recorded(tools: List(tools.Tool), call: ports.ToolCall) -> Bool {
   }
 }
 
-pub fn find_tool(
-  tools: List(tools.Tool),
-  name: String,
-) -> Result(tools.Tool, Nil) {
-  list.find(tools, fn(tool) { tool.name == name })
+/// Why a call cannot run.
+pub type InvalidCall {
+  UnknownTool(name: String, available: List(String))
+  /// They are not a JSON object.
+  InvalidArguments
 }
 
-/// Whether a call can run, or the text that says why not. Invalid calls still
-/// get a result.
-pub fn check_call(
-  call: ports.ToolCall,
-  tools: List(tools.Tool),
-) -> Result(Nil, String) {
-  case find_tool(tools, call.name) {
-    Error(_) -> Error(unknown_tool_text(call.name, tools))
-    Ok(_) ->
-      case arguments_object(call.arguments) {
-        True -> Ok(Nil)
-        False -> Error(domain.invalid_arguments_text)
-      }
+/// What the model reads instead of a result.
+pub fn invalid_call_to_string(invalid: InvalidCall) -> String {
+  case invalid {
+    UnknownTool(name:, available:) -> unknown_tool_text(name, available)
+    InvalidArguments -> domain.invalid_arguments_text
   }
 }
 
-fn unknown_tool_text(name: String, tools: List(tools.Tool)) -> String {
-  let names = list.map(tools, fn(tool) { tool.name }) |> string.join(", ")
-  let available = case names {
+pub fn find_tool(
+  tools: List(tools.Tool),
+  name: String,
+) -> Result(tools.Tool, InvalidCall) {
+  list.find(tools, fn(tool) { tool.name == name })
+  |> result.replace_error(UnknownTool(
+    name:,
+    available: list.map(tools, fn(tool) { tool.name }),
+  ))
+}
+
+/// Whether a call can run. Invalid calls still get a result.
+pub fn check_call(
+  call: ports.ToolCall,
+  tools: List(tools.Tool),
+) -> Result(Nil, InvalidCall) {
+  use _ <- result.try(find_tool(tools, call.name))
+  case arguments_object(call.arguments) {
+    True -> Ok(Nil)
+    False -> Error(InvalidArguments)
+  }
+}
+
+fn unknown_tool_text(name: String, available: List(String)) -> String {
+  let available = case string.join(available, ", ") {
     "" -> "none"
-    _ -> names
+    names -> names
   }
   "unknown tool \"" <> name <> "\"; available tools: " <> available
 }
@@ -280,7 +294,7 @@ pub fn outcomes(
       domain.Said(ports.ToolResult(call.id, content, None))
     }
     case check_call(call, tools) {
-      Error(problem) -> said(problem)
+      Error(invalid) -> said(invalid_call_to_string(invalid))
       Ok(Nil) ->
         case dict.get(found, call.id) {
           Ok(tools.Returned(_, content)) -> said(content)

@@ -125,7 +125,9 @@ fn send(
   message: Message,
   text: String,
 ) -> Result(Nil, log.Postponed) {
-  bot.api.send(message.channel_id, text) |> log.failed("a result")
+  bot.api.send(message.channel_id, text)
+  |> result.map_error(mattermost.api_failure_to_string)
+  |> log.failed("a result")
 }
 
 /// One post for each question of the turn.

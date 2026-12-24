@@ -1,4 +1,5 @@
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import sandbox/domain
 import sandbox/kubernetes/api.{Answer}
 import sandbox/kubernetes/status.{type Claim, type Pod, Claim, Pod}
@@ -97,8 +98,8 @@ pub fn pod_is_read_from_the_answer_test() -> Nil {
   // A new pod has no status of its container yet.
   assert read("", "\"phase\":\"Pending\"")
     == Ok(Pod(False, "Pending", status.Waiting, True))
-  assert status.read_pod("{}") == Error(Nil)
-  assert status.read_pod("<html>") == Error(Nil)
+  assert status.read_pod("{}") |> result.is_error
+  assert status.read_pod("<html>") |> result.is_error
 }
 
 pub fn claim_is_read_from_the_answer_test() -> Nil {
@@ -106,7 +107,7 @@ pub fn claim_is_read_from_the_answer_test() -> Nil {
     == Ok(Claim(False))
   assert status.read_claim("{\"metadata\":{\"deletionTimestamp\":\"now\"}}")
     == Ok(Claim(True))
-  assert status.read_claim("[]") == Error(Nil)
+  assert status.read_claim("[]") |> result.is_error
 }
 
 pub fn refusals_keep_the_reason_of_kubernetes_test() -> Nil {
@@ -171,5 +172,5 @@ pub fn listed_pods_are_awake_until_they_are_deleted_test() -> Nil {
   let assert Ok(name) = domain.name("a-1")
   assert status.read_awake(body) == Ok([name])
   assert status.read_awake("{\"items\":[]}") == Ok([])
-  assert status.read_awake("{}") == Error(Nil)
+  assert status.read_awake("{}") |> result.is_error
 }

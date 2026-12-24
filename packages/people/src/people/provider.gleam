@@ -32,6 +32,7 @@ const worker = "kumoren_people_provider"
 
 pub fn start(settings: Settings) -> Result(Pid, String) {
   ffi.oidc_start(worker, settings.issuer, request_ms, clock_skew_seconds)
+  |> result.map_error(ffi.oidc_start_failure_to_string)
 }
 
 pub fn provider(settings: Settings) -> ports.Provider {

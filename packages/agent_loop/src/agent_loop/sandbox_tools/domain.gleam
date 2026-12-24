@@ -41,22 +41,37 @@ pub const bash_seconds_limit = 600
 /// The largest number a shell can count with.
 const offset_limit = 1_000_000_000
 
-/// The error text is for the model.
-pub fn parse(call: ToolCall) -> Result(Request, String) {
+/// Why a call asks for nothing that a sandbox could do.
+pub type InvalidCall {
+  UnknownTool(name: String)
+  InvalidArguments(json.DecodeError)
+  /// An edit whose old and new texts are equal.
+  NothingToChange
+}
+
+/// What to tell the model.
+pub fn invalid_call_to_string(invalid: InvalidCall) -> String {
+  case invalid {
+    UnknownTool(name:) -> "unknown tool \"" <> name <> "\""
+    InvalidArguments(error) -> problem(error)
+    NothingToChange -> "old_text and new_text are equal: nothing to change"
+  }
+}
+
+pub fn parse(call: ToolCall) -> Result(Request, InvalidCall) {
   use decoder <- result.try(case call.name {
     "read" -> Ok(read())
     "search" -> Ok(search())
     "write" -> Ok(write())
     "edit" -> Ok(edit())
     "bash" -> Ok(bash())
-    name -> Error("unknown tool \"" <> name <> "\"")
+    name -> Error(UnknownTool(name:))
   })
   use request <- result.try(
-    json.parse(call.arguments, decoder) |> result.map_error(problem),
+    json.parse(call.arguments, decoder) |> result.map_error(InvalidArguments),
   )
   case request {
-    Edit(old:, new:, ..) if old == new ->
-      Error("old_text and new_text are equal: nothing to change")
+    Edit(old:, new:, ..) if old == new -> Error(NothingToChange)
     Read(..) | Search(..) | Write(..) | Edit(..) | Bash(..) -> Ok(request)
   }
 }
@@ -135,13 +150,13 @@ fn optional(
   decode.optional_field(name, default, decoder, next)
 }
 
-/// The path that a call of `view_image` names, or what to tell the model.
-pub fn parse_path(call: ToolCall) -> Result(String, String) {
+/// The path that a call of `view_image` names.
+pub fn parse_path(call: ToolCall) -> Result(String, InvalidCall) {
   json.parse(call.arguments, {
     use path <- decode.field("path", filled())
     decode.success(path)
   })
-  |> result.map_error(problem)
+  |> result.map_error(InvalidArguments)
 }
 
 /// No argument of a program can hold the null character.

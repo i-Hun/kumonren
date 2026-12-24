@@ -2,6 +2,7 @@
 //// without a clear reply is repeated with the same key and body.
 
 import agent_loop.{type PortError, type ToolCall}
+import engine/http_reply
 import engine/hub_client.{type Send, type Turn, Call}
 import engine/wire
 import gleam/dynamic/decode.{type Decoder}
@@ -123,9 +124,9 @@ fn model_try(
   }
 }
 
-fn no_answer_yet(outcome: Result(#(Int, String), Nil)) -> Bool {
+fn no_answer_yet(outcome: http_reply.Reply) -> Bool {
   case outcome {
-    Error(Nil) -> True
+    Error(_) -> True
     Ok(#(409, reply)) -> hub_client.code_of(409, reply) == "already_requested"
     Ok(_) -> False
   }

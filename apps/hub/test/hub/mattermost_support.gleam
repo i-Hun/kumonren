@@ -93,7 +93,7 @@ pub fn with_mattermost(
   hub: Hub,
   channels: List(mattermost.Channel),
   posts: List(#(String, mattermost.Post)),
-  send: fn(String, String) -> Result(Nil, String),
+  send: fn(String, String) -> Result(Nil, mattermost.ApiFailure),
 ) -> Context {
   let api =
     mattermost.Api(

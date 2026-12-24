@@ -19,9 +19,12 @@ pub fn commands_are_two_words_and_all_else_is_a_message_test() -> Nil {
 pub fn only_the_other_half_of_a_channel_with_the_bot_is_a_partner_test() -> Nil {
   assert mattermost.partner("bot__ann", bot: "bot") == Ok("ann")
   assert mattermost.partner("ann__bot", bot: "bot") == Ok("ann")
-  assert mattermost.partner("ann__bob", bot: "bot") == Error(Nil)
-  assert mattermost.partner("bot__bot", bot: "bot") == Error(Nil)
-  assert mattermost.partner("town-square", bot: "bot") == Error(Nil)
+  assert mattermost.partner("ann__bob", bot: "bot")
+    == Error(mattermost.NoPartner("ann__bob"))
+  assert mattermost.partner("bot__bot", bot: "bot")
+    == Error(mattermost.NoPartner("bot__bot"))
+  assert mattermost.partner("town-square", bot: "bot")
+    == Error(mattermost.NoPartner("town-square"))
 }
 
 pub fn a_long_message_is_cut_with_a_note_test() -> Nil {

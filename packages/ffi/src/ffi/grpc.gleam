@@ -1,12 +1,30 @@
 //// The part of the gRPC bridge that speaks the language of `grpcbox`.
 
+import ffi/application
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode
 import gleam/erlang/atom.{type Atom}
 import gleam/erlang/charlist.{type Charlist}
 import gleam/int
 import gleam/result
+import gleam/string
 import gleam/uri
+
+pub opaque type Channel {
+  Channel(name: String)
+}
+
+pub type OpenFailure {
+  ClientNotStarted(application.Failure)
+  ChannelNotOpened(name: String, reason: Dynamic)
+}
+
+pub fn open_failure_to_string(failure: OpenFailure) -> String {
+  case failure {
+    ClientNotStarted(failure) -> application.failure_to_string(failure)
+    ChannelNotOpened(name: _, reason:) -> string.inspect(reason)
+  }
+}
 
 pub type Event {
   Data(BitArray)
@@ -43,7 +61,7 @@ pub fn event(message: Dynamic) -> Event {
 /// Opens a stream and sends the only message. The answer comes as messages to
 /// the calling process.
 pub fn start(
-  channel: String,
+  channel: Channel,
   path: String,
   message: BitArray,
   timeout_ms: Int,
@@ -56,7 +74,7 @@ pub fn start(
       bytes
     }),
     dynamic.properties([
-      #(atom.to_dynamic(atom.create("channel")), dynamic.string(channel)),
+      #(atom.to_dynamic(atom.create("channel")), dynamic.string(channel.name)),
     ]),
   )
 }
@@ -90,7 +108,10 @@ pub fn open(
   authority: String,
   certificate: String,
   key: String,
-) -> Result(Dynamic, Dynamic) {
+) -> Result(Channel, OpenFailure) {
+  use _ <- result.try(
+    application.start(["grpcbox"]) |> result.map_error(ClientNotStarted),
+  )
   let file = fn(option, path) {
     #(atom.create(option), charlist_to_dynamic(charlist.from_string(path)))
   }
@@ -109,6 +130,8 @@ pub fn open(
     [#(atom.create("https"), charlist.from_string(host), port, tls)],
     dynamic.properties([]),
   )
+  |> result.replace(Channel(name:))
+  |> result.map_error(ChannelNotOpened(name:, reason: _))
 }
 
 @external(erlang, "grpcbox_channel_sup", "start_child")

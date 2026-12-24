@@ -27,8 +27,16 @@ pub fn read(context: Context, bot: Mattermost) -> Nil {
     use floor <- result.try(
       mattermost.floor(bot.store) |> log.failed("the floor"),
     )
-    use id <- result.try(bot.api.me() |> log.failed("who the bot is"))
-    use channels <- result.map(bot.api.channels() |> log.failed("the channels"))
+    use id <- result.try(
+      bot.api.me()
+      |> result.map_error(mattermost.api_failure_to_string)
+      |> log.failed("who the bot is"),
+    )
+    use channels <- result.map(
+      bot.api.channels()
+      |> result.map_error(mattermost.api_failure_to_string)
+      |> log.failed("the channels"),
+    )
     use channel <- list.each(channels)
     case channel.kind, mattermost.partner(channel.name, bot: id) {
       "D", Ok(account) -> {
@@ -56,6 +64,7 @@ fn read_channel(
     True -> {
       use posts <- result.try(
         bot.api.posts(channel.id, int.max(0, cursor - overlap_ms))
+        |> result.map_error(mattermost.api_failure_to_string)
         |> log.failed("the posts"),
       )
       let posts =
@@ -303,6 +312,9 @@ fn settle(
     mattermost.handled(bot.store, post.id, channel, post.user_id)
     |> log.failed("a post"),
   )
-  let _ = bot.api.send(channel, reply) |> log.failed("a reply")
+  let _ =
+    bot.api.send(channel, reply)
+    |> result.map_error(mattermost.api_failure_to_string)
+    |> log.failed("a reply")
   Nil
 }

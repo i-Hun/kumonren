@@ -2,6 +2,7 @@
 //// with the turn. No operation takes a name, so no model can reach another one.
 
 import agent_loop.{type SandboxFailure, type SandboxOutput}
+import engine/http_reply.{type NoReply, type Reply}
 import engine/hub_client.{type Sandbox}
 import ffi
 import gleam/bit_array
@@ -18,15 +19,23 @@ pub type State {
   Broken
 }
 
+/// Why the launcher did not do or tell what was asked.
+pub type Failure {
+  NoAnswer(NoReply)
+  /// It answered, but not with a yes.
+  Refused(status: Int)
+  UnreadableState(json.DecodeError)
+}
+
 pub type Launcher {
   Launcher(
-    start: fn() -> Result(Nil, Nil),
+    start: fn() -> Result(Nil, Failure),
     /// Runs the text of a command for so many seconds. It is sent once: after an
     /// unknown outcome the command may have run.
     run: fn(String, Int) -> Result(SandboxOutput, SandboxFailure),
     /// The stop only begins here, `state` tells when it is done.
-    stop: fn() -> Result(Nil, Nil),
-    state: fn() -> Result(State, Nil),
+    stop: fn() -> Result(Nil, Failure),
+    state: fn() -> Result(State, Failure),
   )
 }
 
@@ -53,9 +62,8 @@ pub type Call {
   Call(method: Method, url: String, key: String, body: String, timeout_ms: Int)
 }
 
-/// Status and body of the reply. An error means that no reply came.
 pub type Send =
-  fn(Call) -> Result(#(Int, String), Nil)
+  fn(Call) -> Reply
 
 pub fn http(sandbox: Sandbox, turn_id: String, token: String) -> Launcher {
   over(send(_, turn_id, token), sandbox)
@@ -80,36 +88,34 @@ pub fn over(send: Send, sandbox: Sandbox) -> Launcher {
     stop: fn() {
       case ask(Post, "/stop", "{}", stop_ms) {
         Ok(#(204, _)) -> Ok(Nil)
-        Ok(_) | Error(Nil) -> Error(Nil)
+        Ok(#(status, _)) -> Error(Refused(status:))
+        Error(no_reply) -> Error(NoAnswer(no_reply))
       }
     },
     state: fn() {
       case ask(Get, "", "", stop_ms) {
         Ok(#(200, body)) ->
-          json.parse(body, state_decoder()) |> result.replace_error(Nil)
-        Ok(_) | Error(Nil) -> Error(Nil)
+          json.parse(body, state_decoder()) |> result.map_error(UnreadableState)
+        Ok(#(status, _)) -> Error(Refused(status:))
+        Error(no_reply) -> Error(NoAnswer(no_reply))
       }
     },
   )
 }
 
-fn start(
-  ask: fn() -> Result(#(Int, String), Nil),
-  attempts: Int,
-) -> Result(Nil, Nil) {
+fn start(ask: fn() -> Reply, attempts: Int) -> Result(Nil, Failure) {
   case ask() {
     Ok(#(204, _)) -> Ok(Nil)
-    Ok(#(503, _)) | Error(Nil) if attempts > 1 -> {
+    Ok(#(503, _)) | Error(_) if attempts > 1 -> {
       process.sleep(start_pause_ms)
       start(ask, attempts - 1)
     }
-    Ok(_) | Error(Nil) -> Error(Nil)
+    Ok(#(status, _)) -> Error(Refused(status:))
+    Error(no_reply) -> Error(NoAnswer(no_reply))
   }
 }
 
-fn outcome(
-  reply: Result(#(Int, String), Nil),
-) -> Result(SandboxOutput, SandboxFailure) {
+fn outcome(reply: Reply) -> Result(SandboxOutput, SandboxFailure) {
   case reply {
     Ok(#(200, body)) ->
       json.parse(body, output_decoder())
@@ -121,7 +127,7 @@ fn outcome(
         Ok("") | Error(_) -> Error(agent_loop.sandbox_unavailable())
         Ok(code) -> Error(agent_loop.sandbox_refused(code))
       }
-    Ok(_) | Error(Nil) -> Error(agent_loop.sandbox_unavailable())
+    Ok(_) | Error(_) -> Error(agent_loop.sandbox_unavailable())
   }
 }
 
@@ -145,11 +151,7 @@ fn state_decoder() -> Decoder(State) {
   }
 }
 
-fn send(
-  call: Call,
-  turn_id: String,
-  token: String,
-) -> Result(#(Int, String), Nil) {
+fn send(call: Call, turn_id: String, token: String) -> Reply {
   let Call(method:, url:, key:, body:, timeout_ms:) = call
   let headers = [
     #("authorization", "Bearer " <> key),
@@ -157,7 +159,7 @@ fn send(
     #("x-kumoren-turn-token", token),
     #("connection", "close"),
   ]
-  let reply = case method {
+  case method {
     Get -> ffi.http_request(ffi.HttpGet, url:, headers:, timeout_ms:)
     Put -> ffi.http_request(ffi.HttpPut, url:, headers:, timeout_ms:)
     Post ->
@@ -169,6 +171,5 @@ fn send(
         timeout_ms:,
       )
   }
-  use #(status, _, body) <- result.try(reply |> result.replace_error(Nil))
-  bit_array.to_string(body) |> result.map(fn(text) { #(status, text) })
+  |> http_reply.read
 }

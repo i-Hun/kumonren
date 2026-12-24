@@ -277,13 +277,18 @@ pub fn parts_of_a_text_are_numbered_within_their_turn_test() -> Nil {
     == Error(history.InvalidNumber)
 }
 
+type NotStored {
+  StoreFailed(storage.Failure)
+  LaterStepFailed
+}
+
 pub fn a_part_is_rolled_back_with_its_transaction_test() -> Nil {
   use store, db <- support.with_store
   let turn_id = support.fresh_turn()
-  let assert Error("later step") =
-    storage.transaction(db, on_failure: string.inspect, run: fn(tx) {
+  let assert Error(LaterStepFailed) =
+    storage.transaction(db, on_failure: StoreFailed, run: fn(tx) {
       assert history.add_text_part(tx, turn_id:, text: "a") == Ok(1)
-      Error("later step")
+      Error(LaterStepFailed)
     })
   assert history.text_parts(store, turn_id:, from: 1, to: 1) == Ok([])
 }

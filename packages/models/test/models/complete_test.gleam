@@ -963,7 +963,7 @@ pub fn each_attempt_shows_its_text_under_its_own_request_id_test() -> Nil {
   let provider =
     ports.Provider(send: fn(request) {
       let assert Some(show) = request.show
-      assert show("text of " <> request.request_id) == Error(Nil)
+      assert show("text of " <> request.request_id) == Error(ports.NotShown)
       case request.request_id {
         "r-1" -> refused(503, domain.NotAsked)
         _ -> Ok(answer())
@@ -971,7 +971,7 @@ pub fn each_attempt_shows_its_text_under_its_own_request_id_test() -> Nil {
     })
   let show = fn(request_id, text) {
     process.send(shown, #(request_id, text))
-    Error(Nil)
+    Error(ports.NotShown)
   }
   let assert Ok(_) =
     handle(

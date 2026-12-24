@@ -43,6 +43,7 @@ fn view(directory: String, path: String, between: String) -> ToolReport {
       Ok(real_shell.shell(directory, command, seconds))
     }),
     fn(content) { Ok(#("image/png", digest(content))) },
+    fn(refusal) { refusal },
     ToolCall(
       "c",
       "view_image",

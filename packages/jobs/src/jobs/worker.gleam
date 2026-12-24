@@ -34,6 +34,7 @@ pub fn start(
         pause: domain.pause_seconds,
       )
     ffi.start_queues(instance, database, plan, list.map(workers, queue))
+    |> result.map_error(ffi.queue_start_failure_to_string)
   }
   case started {
     Ok(pid) -> Ok(actor.Started(pid:, data: Nil))

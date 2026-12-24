@@ -6,16 +6,26 @@ import gleam/erlang/atom.{type Atom}
 
 const seed_bytes = 32
 
+pub type Failure {
+  /// A private key is 32 bytes.
+  WrongKeySize(bytes: Int)
+}
+
 /// The public key of a private one. The private key is any 32 bytes.
-pub fn public_key(private_key: BitArray) -> Result(BitArray, Nil) {
-  use <- bool.guard(size(private_key) != seed_bytes, Error(Nil))
+pub fn public_key(private_key: BitArray) -> Result(BitArray, Failure) {
+  let bytes = size(private_key)
+  use <- bool.guard(bytes != seed_bytes, Error(WrongKeySize(bytes:)))
   let #(public_key, _) =
     generate_key(atom.create("eddsa"), atom.create("ed25519"), private_key)
   Ok(public_key)
 }
 
-pub fn sign(message: BitArray, private_key: BitArray) -> Result(BitArray, Nil) {
-  use <- bool.guard(size(private_key) != seed_bytes, Error(Nil))
+pub fn sign(
+  message: BitArray,
+  private_key: BitArray,
+) -> Result(BitArray, Failure) {
+  let bytes = size(private_key)
+  use <- bool.guard(bytes != seed_bytes, Error(WrongKeySize(bytes:)))
   Ok(sign_message(
     atom.create("eddsa"),
     atom.create("none"),

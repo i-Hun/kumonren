@@ -103,13 +103,18 @@ fn is_opening(recorded: Recorded) -> Bool {
   }
 }
 
-fn edit(recorded: Recorded) -> Result(#(Int, Checkpoint), Nil) {
+/// The event changes no single result.
+type NoEdit {
+  NoEdit
+}
+
+fn edit(recorded: Recorded) -> Result(#(Int, Checkpoint), NoEdit) {
   case recorded.event {
     Compacted(ResultRemoved(result:) as edit)
     | Compacted(ResultShortened(result:, ..) as edit)
     | Compacted(ResultRetold(result:, ..) as edit) -> Ok(#(result, edit))
     Compacted(Summarized(..)) | Said(_) | CallStarted(_) | CallHeld(_) ->
-      Error(Nil)
+      Error(NoEdit)
   }
 }
 

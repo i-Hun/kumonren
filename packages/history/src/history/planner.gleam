@@ -174,10 +174,10 @@ pub fn plan_session(
   use <- bool.guard(smallest > limit, TooLarge(smallest, limit))
   case compact(past, cuts, opening + steps, previous, limit, tokens) {
     Ok(#(cut, bytes)) -> summarize(past, cut, 0 - cut, bytes)
-    Error(Nil) ->
+    Error(NoCut) | Error(NothingFits) ->
       case compact(copy.rest, local, opening + previous, steps, limit, tokens) {
         Ok(#(cut, bytes)) -> summarize(copy.rest, cut, cut, bytes)
-        Error(Nil) -> TooLarge(total, limit)
+        Error(NoCut) | Error(NothingFits) -> TooLarge(total, limit)
       }
   }
 }
@@ -211,6 +211,14 @@ fn minimum(
   }
 }
 
+/// Why no part of the lines can become a summary.
+type NoSummary {
+  /// There is no safe place to cut.
+  NoCut
+  /// No summary fits into its request and makes the copy smaller.
+  NothingFits
+}
+
 fn compact(
   lines: List(Line),
   cuts: List(Int),
@@ -218,8 +226,8 @@ fn compact(
   size: Int,
   limit: Int,
   tokens: fn(List(Line)) -> Int,
-) -> Result(#(Int, Int), Nil) {
-  use <- bool.guard(cuts == [], Error(Nil))
+) -> Result(#(Int, Int), NoSummary) {
+  use <- bool.guard(cuts == [], Error(NoCut))
   // The summary message is the prefix, the text of the reserved size and the
   // room around the message.
   let prefix = estimate(User(working_copy.summary_prefix))
@@ -268,6 +276,7 @@ fn compact(
       })
       |> list.last
       |> result.map(fn(offer) { #(offer.through, step(offer)) })
+      |> result.replace_error(NothingFits)
   }
 }
 

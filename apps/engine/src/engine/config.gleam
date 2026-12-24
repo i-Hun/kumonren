@@ -4,6 +4,7 @@
 import envoy
 import gleam/http/request
 import gleam/int
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 
@@ -25,15 +26,14 @@ pub type ConfigError {
 }
 
 pub fn load() -> Result(Config, ConfigError) {
-  read(envoy.get)
+  read(fn(name) { envoy.get(name) |> option.from_result })
 }
 
-pub fn read(
-  get: fn(String) -> Result(String, Nil),
-) -> Result(Config, ConfigError) {
+/// `get` gives the value of a variable, or none when it is not set.
+pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
   let required = fn(name) {
     case get(name) {
-      Ok(value) if value != "" -> Ok(value)
+      Some(value) if value != "" -> Ok(value)
       _ -> Error(Missing(name))
     }
   }
@@ -45,15 +45,15 @@ pub fn read(
   use engine_token <- result.try(required("KUMOREN_ENGINE_TOKEN"))
   let name = "KUMOREN_ENGINE_STEER_POLICY"
   let policy = case get(name) {
-    Error(Nil) | Ok("skip") -> Ok(False)
-    Ok("finish") -> Ok(True)
-    Ok(_) -> Error(Invalid(name))
+    None | Some("skip") -> Ok(False)
+    Some("finish") -> Ok(True)
+    Some(_) -> Error(Invalid(name))
   }
   use finish_batches <- result.try(policy)
   let limit = "KUMOREN_ENGINE_CONCURRENCY"
   let workers = case get(limit) {
-    Error(Nil) -> Ok(2)
-    Ok(value) ->
+    None -> Ok(2)
+    Some(value) ->
       case int.parse(value) {
         Ok(n) if n >= 1 && n <= 8 -> Ok(n)
         _ -> Error(Invalid(limit))

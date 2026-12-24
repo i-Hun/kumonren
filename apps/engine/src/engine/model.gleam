@@ -11,6 +11,7 @@ import gleam/bool
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/json
+import gleam/option.{None, Some}
 import gleam/result
 
 /// The hub could not prepare a request. The turn has not failed: its lease runs
@@ -86,8 +87,8 @@ pub fn complete(
 fn known(outcome: Result(a, PortError)) -> Result(a, PortError) {
   use error <- result.map_error(outcome)
   case agent_loop.denied_code(error) {
-    Ok(_) -> error
-    Error(Nil) -> agent_loop.denied(hub_unavailable)
+    Some(_) -> error
+    None -> agent_loop.denied(hub_unavailable)
   }
 }
 

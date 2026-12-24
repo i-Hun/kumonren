@@ -2,11 +2,13 @@
 //// values. The public names are in `ffi`, which this file cannot import.
 
 import ffi/application
+import ffi/clock
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode.{type Decoder}
 import gleam/erlang/atom.{type Atom}
 import gleam/erlang/charlist.{type Charlist}
-import gleam/erlang/process.{type Pid}
+import gleam/erlang/process.{type Pid, type Selector}
+import gleam/int
 import gleam/list
 import gleam/result
 import gleam/string
@@ -36,10 +38,16 @@ pub type Event {
   Unknown
 }
 
+/// The end of an asynchronous request whose body may be streamed.
+pub type Answer(state) {
+  Unfolded(Reply)
+  Folded(state)
+}
+
 /// Time on top of the timeout for a fold that still works on the last bytes.
 pub const fold_grace_ms = 1000
 
-pub fn start() -> Result(Nil, String) {
+pub fn start() -> Result(Nil, application.Failure) {
   application.start(["inets", "ssl"])
 }
 
@@ -127,6 +135,29 @@ pub fn event(message: Dynamic) -> Event {
   let whole = decode.at([1, 1], reply_decoder()) |> decode.map(Whole)
   decode.run(message, decode.one_of(streamed, [failed, whole]))
   |> result.unwrap(Unknown)
+}
+
+/// Reads the messages of one request until its end, with `fold` over the bytes.
+pub fn read_stream(
+  selector: Selector(Event),
+  deadline: Int,
+  headers: Headers,
+  state: state,
+  fold: fn(state, Headers, BitArray) -> state,
+) -> Result(Answer(state), Failure) {
+  let left = int.max(0, deadline - clock.monotonic_ms())
+  case process.selector_receive(selector, left) {
+    Error(Nil) -> Error(TimedOut)
+    Ok(Whole(reply)) -> Ok(Unfolded(reply))
+    Ok(Started(headers)) ->
+      read_stream(selector, deadline, headers, state, fold)
+    Ok(Part(bytes)) ->
+      fold(state, headers, bytes)
+      |> read_stream(selector, deadline, headers, _, fold)
+    Ok(Finished) -> Ok(Folded(state))
+    Ok(Failed(failure)) -> Error(failure)
+    Ok(Unknown) -> read_stream(selector, deadline, headers, state, fold)
+  }
 }
 
 fn reply_decoder() -> Decoder(Reply) {

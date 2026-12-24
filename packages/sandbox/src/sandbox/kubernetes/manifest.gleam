@@ -21,7 +21,12 @@ pub fn defaults() -> Placement {
   Placement(dict.new(), [], [], "IfNotPresent")
 }
 
-pub fn placement(text: String) -> Result(Placement, Nil) {
+pub type InvalidPlacement {
+  UnreadablePlacement(json.DecodeError)
+  UnknownPullPolicy(policy: String)
+}
+
+pub fn placement(text: String) -> Result(Placement, InvalidPlacement) {
   let strings = decode.dict(decode.string, decode.string)
   let decoder = {
     use selector <- decode.field("nodeSelector", strings)
@@ -34,11 +39,11 @@ pub fn placement(text: String) -> Result(Placement, Nil) {
     decode.success(Placement(selector, tolerations, secrets, pull))
   }
   use settings <- result.try(
-    json.parse(text, decoder) |> result.replace_error(Nil),
+    json.parse(text, decoder) |> result.map_error(UnreadablePlacement),
   )
   case settings.pull {
     "Always" | "IfNotPresent" | "Never" -> Ok(settings)
-    _ -> Error(Nil)
+    policy -> Error(UnknownPullPolicy(policy:))
   }
 }
 

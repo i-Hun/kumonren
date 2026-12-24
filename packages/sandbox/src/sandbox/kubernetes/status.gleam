@@ -63,7 +63,7 @@ fn pod_state(pod: Pod) -> State {
   }
 }
 
-pub fn read_pod(body: String) -> Result(Pod, Nil) {
+pub fn read_pod(body: String) -> Result(Pod, json.DecodeError) {
   let decoder = {
     use deleting <- decode.field("metadata", deleting())
     use read_only <- decode.subfield(
@@ -92,7 +92,7 @@ pub fn read_pod(body: String) -> Result(Pod, Nil) {
     let read_only = read_only == [True]
     decode.success(Pod(deleting:, phase:, container:, read_only:))
   }
-  json.parse(body, decoder) |> result.replace_error(Nil)
+  json.parse(body, decoder)
 }
 
 fn container() -> Decoder(Container) {
@@ -113,7 +113,7 @@ fn container() -> Decoder(Container) {
 }
 
 /// The agents of the listed pods, without those that are on their way out.
-pub fn read_awake(body: String) -> Result(List(Name), Nil) {
+pub fn read_awake(body: String) -> Result(List(Name), json.DecodeError) {
   let pod = {
     use deleting <- decode.field("metadata", deleting())
     use name <- decode.subfield(
@@ -122,23 +122,23 @@ pub fn read_awake(body: String) -> Result(List(Name), Nil) {
     )
     decode.success(#(name, deleting))
   }
-  use pods <- result.map(
-    json.parse(body, decode.at(["items"], decode.list(pod)))
-    |> result.replace_error(Nil),
-  )
+  use pods <- result.map(json.parse(
+    body,
+    decode.at(["items"], decode.list(pod)),
+  ))
   use #(name, deleting) <- list.filter_map(pods)
   case deleting {
     True -> Error(Nil)
-    False -> domain.name(name)
+    False -> domain.name(name) |> result.replace_error(Nil)
   }
 }
 
-pub fn read_claim(body: String) -> Result(Claim, Nil) {
+pub fn read_claim(body: String) -> Result(Claim, json.DecodeError) {
   let decoder = {
     use deleting <- decode.field("metadata", deleting())
     decode.success(Claim(deleting:))
   }
-  json.parse(body, decoder) |> result.replace_error(Nil)
+  json.parse(body, decoder)
 }
 
 fn deleting() -> Decoder(Bool) {

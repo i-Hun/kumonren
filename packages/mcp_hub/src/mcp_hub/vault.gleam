@@ -55,6 +55,7 @@ pub fn seal(
   value: String,
 ) -> Result(Sealed, Nil) {
   ffi.aes_seal(<<value:utf8>>, vault.key(), about(server, header, url))
+  |> result.replace_error(Nil)
   |> result.map(Sealed(server:, header:, url:, bytes: _))
 }
 
@@ -62,6 +63,7 @@ pub fn seal(
 pub fn open(vault: Vault, sealed: Sealed) -> Result(String, Nil) {
   let Sealed(server:, header:, url:, bytes:) = sealed
   ffi.aes_open(bytes, vault.key(), about(server, header, url))
+  |> result.replace_error(Nil)
   |> result.try(bit_array.to_string)
 }
 

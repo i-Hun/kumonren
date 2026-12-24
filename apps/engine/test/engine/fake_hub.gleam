@@ -1,15 +1,20 @@
 //// A hub in memory for the engine tests: it keeps the journal, answers a
 //// repeated key as the first time, and leaves the model to the test.
 
+import engine/http_reply
 import engine/hub_client.{type Call}
 import engine/turn
+import ffi
 import gleam/dict.{type Dict}
 import gleam/erlang/process.{type Subject}
 import gleam/list
 import gleam/string
 
 pub type Reply =
-  Result(#(Int, String), Nil)
+  http_reply.Reply
+
+/// For a request whose outcome the engine does not hear.
+pub const no_reply: Reply = Error(http_reply.Unanswered(ffi.HttpTimeout))
 
 pub type Hub {
   Hub(send: hub_client.Send, calls: fn() -> List(Call), pid: process.Pid)

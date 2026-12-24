@@ -30,7 +30,7 @@ pub type Command {
     turn_request_limit: Int,
     /// Gets the request id of an attempt and the next part of its text. The
     /// parts of two attempts never belong to one text. A replay shows nothing.
-    show: Option(fn(String, String) -> Result(Nil, Nil)),
+    show: Option(fn(String, String) -> Result(Nil, ports.NotShown)),
   )
 }
 
@@ -149,8 +149,7 @@ pub fn handle(
       go_on:,
     )
   use found <- result.try(
-    series.find(answers, command.request_id)
-    |> result.map_error(AnswersUnavailable),
+    answers.find(command.request_id) |> result.map_error(answers_refusal),
   )
   case found {
     Some(saved) -> replay(job, command.request_id, saved, [])
@@ -229,7 +228,7 @@ fn attempt(
     let retries = list.append(retries, ["no_answer"])
     let next_id = series.attempt_id(command.request_id, number)
     use found <- result.try(
-      series.find(answers, next_id) |> result.map_error(AnswersUnavailable),
+      answers.find(next_id) |> result.map_error(answers_refusal),
     )
     case found {
       Some(saved) -> replay(job, next_id, saved, retries)
@@ -331,6 +330,13 @@ fn finish(
 /// A report without an input or an output token is broken, not a price.
 fn usable(answer: domain.Answer) -> Bool {
   answer.input_tokens >= 1 && answer.output_tokens >= 1
+}
+
+fn answers_refusal(error: ports.AnswerError) -> Refusal {
+  case error {
+    ports.AnswersUnavailable -> AnswersUnavailable(detail: "store unreachable")
+    ports.AnswersFailed(detail:) -> AnswersUnavailable(detail:)
+  }
 }
 
 fn image_refusal(error: ports.ImageError) -> Refusal {

@@ -1,6 +1,7 @@
 //// Whether the end of a replayed run fits the end that the hub saved.
 
 import agent_loop.{type TurnEntry}
+import gleam/option.{Some}
 import hub/replay/divergence
 import hub/replay/final_answer
 import sessions
@@ -72,7 +73,7 @@ fn stop(end: agent_loop.TurnEnd, stopped: Bool) -> Verdict {
     agent_loop.TurnStopped if stopped -> SameStop
     agent_loop.TurnJournalLost(error) if stopped ->
       case agent_loop.denied_code(error) {
-        Ok("turn_stopped") -> SameStop
+        Some("turn_stopped") -> SameStop
         _ -> Differs(divergence.StopNotJournaled)
       }
     // A stop can reach the hub after the last journal write but before finish.

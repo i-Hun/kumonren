@@ -64,18 +64,28 @@ pub fn run_or(
 ) -> ToolReport {
   case call.name == name {
     False -> otherwise()
-    True ->
-      case run(send, turn, call) {
-        Ok(content) -> agent_loop.returned(call.id, content)
-        Error(message) -> agent_loop.errored(call.id, message)
-      }
+    True -> run(send, turn, call) |> tools.reported(call, problem_to_string)
   }
 }
 
-fn run(send: Send, turn: Turn, call: ToolCall) -> Result(String, String) {
+type Problem {
+  AlreadyRunning
+  NotDone(tools.Problem)
+}
+
+/// Says how to go on where the code alone does not.
+fn problem_to_string(problem: Problem) -> String {
+  case problem {
+    AlreadyRunning ->
+      "error: already_running. Do not start it again: check what was already done, continue the work and call done."
+    NotDone(problem) -> tools.problem_to_string(problem)
+  }
+}
+
+fn run(send: Send, turn: Turn, call: ToolCall) -> Result(String, Problem) {
   use body <- result.try(
     json.parse(call.arguments, arguments())
-    |> result.replace_error("error: invalid arguments"),
+    |> result.map_error(fn(error) { NotDone(tools.InvalidArguments(error)) }),
   )
   hub_client.post(
     send,
@@ -85,18 +95,13 @@ fn run(send: Send, turn: Turn, call: ToolCall) -> Result(String, String) {
     body,
     answer(),
   )
-  |> explained
+  |> result.map_error(refusal)
 }
 
-/// Says how to go on where the code alone does not.
-fn explained(outcome: Result(String, PortError)) -> Result(String, String) {
-  let running = agent_loop.denied("already_running")
-  case outcome {
-    Error(error) if error == running ->
-      Error(
-        "error: already_running. Do not start it again: check what was already done, continue the work and call done.",
-      )
-    _ -> tools.described(outcome)
+fn refusal(error: PortError) -> Problem {
+  case agent_loop.denied_code(error) {
+    Some("already_running") -> AlreadyRunning
+    Some(_) | None -> NotDone(tools.HubRefused(error))
   }
 }
 

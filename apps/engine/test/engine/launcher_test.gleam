@@ -1,6 +1,7 @@
 //// The adapter to the HTTP routes of the launcher.
 
 import agent_loop
+import engine/fake_hub
 import engine/hub_client
 import engine/launcher.{type Call, Call, Get, Post, Put}
 import gleam/bit_array
@@ -16,12 +17,9 @@ import mist
 const sandbox =
   hub_client.Sandbox(url: "http://launcher", name: "local", key: "sandbox-key")
 
-type Reply =
-  Result(#(Int, String), Nil)
-
 /// Gives the replies one after another and keeps the calls.
 fn replying(
-  replies: List(Reply),
+  replies: List(fake_hub.Reply),
 ) -> #(launcher.Launcher, process.Subject(Call)) {
   let calls = process.new_subject()
   let left = process.new_subject()
@@ -68,7 +66,7 @@ pub fn a_command_has_its_time_and_a_minute_test() -> Nil {
 pub fn only_a_clear_refusal_means_that_a_command_did_not_run_test() -> Nil {
   let unknown = agent_loop.sandbox_unavailable()
   use #(reply, failure) <- list.each([
-    #(Error(Nil), unknown),
+    #(fake_hub.no_reply, unknown),
     #(Ok(#(200, "{}")), unknown),
     #(Ok(#(200, "not json")), unknown),
     #(Ok(#(302, "")), unknown),
@@ -100,10 +98,10 @@ pub fn a_start_is_repeated_while_the_outcome_is_unknown_test() -> Nil {
   let busy = Ok(#(503, "{\"error\":\"not_ready\"}"))
   use #(replies, outcome) <- list.each([
     #([Ok(#(204, ""))], Ok(Nil)),
-    #([Error(Nil), busy, Ok(#(204, ""))], Ok(Nil)),
-    #([busy, busy, busy], Error(Nil)),
-    #([Ok(#(500, ""))], Error(Nil)),
-    #([Ok(#(401, ""))], Error(Nil)),
+    #([fake_hub.no_reply, busy, Ok(#(204, ""))], Ok(Nil)),
+    #([busy, busy, busy], Error(launcher.Refused(503))),
+    #([Ok(#(500, ""))], Error(launcher.Refused(500))),
+    #([Ok(#(401, ""))], Error(launcher.Refused(401))),
   ])
   let #(launcher, calls) = replying(replies)
   assert launcher.start() == outcome
@@ -126,14 +124,14 @@ pub fn a_stop_and_the_state_after_it_test() -> Nil {
       Ok(#(200, "{\"state\":\"changing\"}")),
       Ok(#(200, "{\"state\":\"stopped\"}")),
       Ok(#(200, "{\"state\":\"gone\"}")),
-      Error(Nil),
+      fake_hub.no_reply,
     ])
   assert launcher.stop() == Ok(Nil)
-  assert launcher.stop() == Error(Nil)
+  assert launcher.stop() == Error(launcher.Refused(503))
   assert launcher.state() == Ok(launcher.Changing)
   assert launcher.state() == Ok(launcher.Stopped)
-  assert launcher.state() == Error(Nil)
-  assert launcher.state() == Error(Nil)
+  let assert Error(launcher.UnreadableState(_)) = launcher.state()
+  let assert Error(launcher.NoAnswer(_)) = launcher.state()
   let routes =
     list.map(received(calls), fn(call) { #(call.method, call.url, call.key) })
   let stop = #(Post, "http://launcher/v1/sandboxes/local/stop", "sandbox-key")

@@ -4,7 +4,7 @@
 import agent_loop.{type SandboxFailure, type SandboxOutput}
 import engine/commands.{type Commands}
 import engine/launcher.{
-  type Launcher, Absent, Broken, Changing, Running, Stopped,
+  type Launcher, type State, Absent, Broken, Changing, Running, Stopped,
 }
 import engine/renewal
 import ffi
@@ -30,7 +30,7 @@ pub fn run(
     True ->
       case launcher.start() {
         Ok(Nil) -> send(launcher, door, command, seconds)
-        Error(Nil) -> not_running
+        Error(_) -> not_running
       }
   }
 }
@@ -54,21 +54,30 @@ fn send(
   }
 }
 
+/// Why a command of the turn may still run.
+pub type NotSilent {
+  OutOfTime
+  /// The sandbox was asked to stop and has not done it yet.
+  StillThere(State)
+  LauncherFailed(launcher.Failure)
+}
+
 /// After `Ok` no command of the turn runs, and none will. Only stop the whole
 /// sandbox if a command may still run. The hub serializes turns that share it.
 pub fn silence(
   launcher: Launcher,
   door: Commands,
   limit_ms: Int,
-) -> Result(Nil, Nil) {
+) -> Result(Nil, NotSilent) {
   let deadline = ffi.monotonic_ms() + limit_ms
   use <- bool.guard(commands.close(door) == 0, Ok(Nil))
   // Either request can outlive the entire stop budget.
   let reply = process.new_subject()
+  let stop = fn() { launcher.stop() |> result.map_error(LauncherFailed) }
   let worker =
     process.spawn(fn() {
       let outcome =
-        until(deadline, launcher.stop)
+        until(deadline, stop)
         |> result.try(fn(_) { until(deadline, fn() { stopped(launcher) }) })
       process.send(reply, outcome)
     })
@@ -76,33 +85,38 @@ pub fn silence(
   let answer = process.receive(reply, within: remaining)
   case answer, ffi.monotonic_ms() < deadline {
     Ok(outcome), True -> outcome
-    Ok(_), False -> Error(Nil)
+    Ok(_), False -> Error(OutOfTime)
     Error(Nil), _ -> {
       renewal.stop(worker)
       let _ = process.receive(reply, within: 0)
-      Error(Nil)
+      Error(OutOfTime)
     }
   }
 }
 
-fn stopped(launcher: Launcher) -> Result(Nil, Nil) {
+fn stopped(launcher: Launcher) -> Result(Nil, NotSilent) {
   case launcher.state() {
     Ok(Stopped) | Ok(Absent) -> Ok(Nil)
-    Ok(Running) | Ok(Changing) | Ok(Broken) | Error(Nil) -> Error(Nil)
+    Ok(Running as state) | Ok(Changing as state) | Ok(Broken as state) ->
+      Error(StillThere(state))
+    Error(failure) -> Error(LauncherFailed(failure))
   }
 }
 
-fn until(deadline: Int, attempt: fn() -> Result(Nil, Nil)) -> Result(Nil, Nil) {
-  use <- bool.guard(ffi.monotonic_ms() >= deadline, Error(Nil))
+fn until(
+  deadline: Int,
+  attempt: fn() -> Result(Nil, NotSilent),
+) -> Result(Nil, NotSilent) {
+  use <- bool.guard(ffi.monotonic_ms() >= deadline, Error(OutOfTime))
   case attempt() {
     Ok(Nil) -> Ok(Nil)
-    Error(Nil) ->
+    Error(reason) ->
       case ffi.monotonic_ms() + poll_ms < deadline {
         True -> {
           process.sleep(poll_ms)
           until(deadline, attempt)
         }
-        False -> Error(Nil)
+        False -> Error(reason)
       }
   }
 }

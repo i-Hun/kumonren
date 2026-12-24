@@ -97,9 +97,11 @@ fn run(
         Error(ports.NotRunning)
     },
   )
-  bit_array.to_string(printed)
-  |> result.try(domain.read_output)
-  |> result.replace_error(status.command_failure(api.Lost))
+  let lost = status.command_failure(api.Lost)
+  use text <- result.try(
+    bit_array.to_string(printed) |> result.replace_error(lost),
+  )
+  domain.read_output(text) |> result.replace_error(lost)
 }
 
 /// A sandbox cannot look up names, so it gets the address. Without one it gets
@@ -113,7 +115,7 @@ fn find(
   api: Api,
   kind: String,
   name: Name,
-  read: fn(String) -> Result(a, Nil),
+  read: fn(String) -> Result(a, json.DecodeError),
 ) -> Result(Option(a), DriverError) {
   let answer = api.get(api, path(kind, name))
   use answer <- result.try(expect(answer, [200, 404]))
