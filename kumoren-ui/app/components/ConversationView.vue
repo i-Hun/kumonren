@@ -4,9 +4,12 @@ import type { Address, Message } from '~/types/chat'
 const { address } = defineProps<{ address: Address }>()
 
 const chat = useChatStore()
+const conversations = useConversationsStore()
 const agents = useAgents()
 const messages = computed(() => chat.conversation?.messages ?? [])
-const title = computed(() => messages.value[0]?.text ?? 'Conversation')
+const title = computed(
+  () => conversations.titleOf(address) ?? messages.value[0]?.text ?? 'Conversation',
+)
 const nothing = { settled_micro: 0, held_micro: 0 }
 
 onMounted(() => void chat.open(address))
