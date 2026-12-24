@@ -36,7 +36,9 @@ pub type Step {
   End
 }
 
-fn start(handler) -> String {
+fn start(
+  handler: fn(Request(mist.Connection)) -> response.Response(mist.ResponseData),
+) -> String {
   let port = process.new_subject()
   let assert Ok(_) =
     mist.new(handler)

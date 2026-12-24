@@ -15,7 +15,7 @@ fn labelled(
   registry.list_labelled(store, scopes:, kind: registry.Skill, singles:, label:)
 }
 
-pub fn a_checked_question_reaches_the_store_test() {
+pub fn a_checked_question_reaches_the_store_test() -> Nil {
   let stored = fake.stored(3, domain.Published, "text")
   let store =
     ports.Store(..fake.unreachable(), list_labelled: fn(wanted) {
@@ -41,7 +41,7 @@ pub fn a_checked_question_reaches_the_store_test() {
     == #(3, registry.Published, stored.sha256)
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   let store = fake.unreachable()
   assert labelled(store, ["a b"], [], "p") == Error(registry.Invalid("scopes"))
   assert labelled(store, [], [#("", "a")], "p")
@@ -51,7 +51,7 @@ pub fn invalid_input_never_reaches_the_store_test() {
   assert labelled(store, [], [], "") == Error(registry.Invalid("label"))
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   use #(error, refusal) <- list.each(fake.errors())
   let store =
     ports.Store(..fake.unreachable(), list_labelled: fn(_) { Error(error) })

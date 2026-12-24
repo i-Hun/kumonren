@@ -52,12 +52,12 @@ fn long(through: Int) -> Result(handler.Prepared, ports.PortError) {
   Ok(Summarize(through:, source:, tokens: 25, bytes: 100))
 }
 
-pub fn a_ready_copy_costs_nothing_test() {
+pub fn a_ready_copy_costs_nothing_test() -> Nil {
   assert run([Ok(Ready([User("task")]))], Error(Unavailable), Ok(Nil))
     == #(Ok([User("task")]), [])
 }
 
-pub fn a_long_copy_is_summarised_recorded_and_prepared_again_test() {
+pub fn a_long_copy_is_summarised_recorded_and_prepared_again_test() -> Nil {
   let ready = Ok(Ready([User("task"), User("short")]))
   let #(result, seen) = run([long(4), long(9), ready], Ok("short"), Ok(Nil))
   assert result == Ok([User("task"), User("short")])
@@ -78,44 +78,46 @@ pub fn a_long_copy_is_summarised_recorded_and_prepared_again_test() {
 
 /// The planner keeps at most 256 tokens for it, a byte each, with the JSON
 /// around it and the room for the template.
-pub fn the_instruction_fits_its_reserve_test() {
+pub fn the_instruction_fits_its_reserve_test() -> Nil {
   let assert User(text) = handler.instruction(125_000)
   assert string.length(json.to_string(json.string(text))) + 28 + 16 <= 256
 }
 
-pub fn a_summary_that_is_not_stored_sends_no_request_test() {
+pub fn a_summary_that_is_not_stored_sends_no_request_test() -> Nil {
   let #(result, seen) = run([long(4)], Ok("short"), Error(Denied("claim_lost")))
   assert result == Error(Denied("claim_lost"))
   assert list.length(seen) == 2
 }
 
-pub fn a_refused_summary_is_the_end_test() {
+pub fn a_refused_summary_is_the_end_test() -> Nil {
   let refused = Error(Denied("budget_exhausted"))
   let #(result, seen) = run([long(4)], refused, Ok(Nil))
   assert result == Error(Denied("budget_exhausted"))
   let assert [Asked(4, _)] = seen
+  Nil
 }
 
-pub fn a_copy_over_the_limit_sends_nothing_test() {
+pub fn a_copy_over_the_limit_sends_nothing_test() -> Nil {
   let refused = Error(Denied("context_too_large"))
   assert run([refused], Ok("short"), Ok(Nil))
     == #(Error(Denied("context_too_large")), [])
 }
 
-pub fn summaries_that_never_end_stop_test() {
+pub fn summaries_that_never_end_stop_test() -> Nil {
   let #(result, seen) = run([long(4)], Ok("short"), Ok(Nil))
   assert result == Error(Denied("context_too_large"))
   assert list.length(seen) == 2 * handler.round_limit
 }
 
-pub fn an_empty_summary_is_not_stored_test() {
+pub fn an_empty_summary_is_not_stored_test() -> Nil {
   let #(result, seen) = run([long(4)], Ok(" \n"), Ok(Nil))
   assert result == Error(Denied("empty_summary"))
   let assert [Asked(4, _)] = seen
+  Nil
 }
 
 /// The room is counted in the JSON message: a newline takes two bytes there.
-pub fn a_long_summary_is_cut_to_its_room_test() {
+pub fn a_long_summary_is_cut_to_its_room_test() -> Nil {
   let stored = fn(summary) {
     let #(_, seen) = run([long(4)], Ok(summary), Error(Denied("stop")))
     let assert [_, Recorded(4, text)] = seen

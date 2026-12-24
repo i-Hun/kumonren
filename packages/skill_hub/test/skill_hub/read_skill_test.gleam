@@ -37,7 +37,7 @@ fn holding(card: Option(domain.Card)) -> skill_hub.Store {
   )
 }
 
-pub fn a_skill_comes_with_its_card_and_files_test() {
+pub fn a_skill_comes_with_its_card_and_files_test() -> Nil {
   assert read(holding(Some(fake.card)))
     == Ok(
       skill_hub.Skill(
@@ -53,13 +53,13 @@ pub fn a_skill_comes_with_its_card_and_files_test() {
     )
 }
 
-pub fn a_text_without_its_card_is_not_given_out_test() {
+pub fn a_text_without_its_card_is_not_given_out_test() -> Nil {
   assert read(holding(None)) == Error(skill_hub.NeverChecked)
   let other = domain.Card(..fake.card, name: "year-report")
   assert read(holding(Some(other))) == Error(skill_hub.NeverChecked)
 }
 
-pub fn a_refusal_of_a_store_is_passed_on_test() {
+pub fn a_refusal_of_a_store_is_passed_on_test() -> Nil {
   let refused = Error(skill_hub.Refused(fake.unused))
   assert read(fake.unreachable()) == refused
   let store =
@@ -95,13 +95,13 @@ fn read_as_other(
   )
 }
 
-pub fn a_shared_skill_is_read_like_an_own_one_test() {
+pub fn a_shared_skill_is_read_like_an_own_one_test() -> Nil {
   let store = holding(Some(fake.card))
   assert read_as_other(store, [#("team/finance", "month-report")])
     == read(store)
 }
 
-pub fn a_skill_that_is_not_shared_is_absent_test() {
+pub fn a_skill_that_is_not_shared_is_absent_test() -> Nil {
   use shared <- list.each([
     [],
     [#("team/finance", "year-report")],

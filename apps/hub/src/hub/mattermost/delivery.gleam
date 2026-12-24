@@ -47,7 +47,8 @@ fn one(
         // It became a correction of a running turn.
         Ok(sessions.Entry(turn: None, correction_read: Some(True), ..)) ->
           done(bot, message)
-        Ok(_) -> Ok(Nil)
+        Ok(sessions.Entry(turn: None, correction_read: Some(False), ..))
+        | Ok(sessions.Entry(turn: None, correction_read: None, ..)) -> Ok(Nil)
         Error(Nil) -> log.failed(Error("missing"), "a message of a session")
       }
     }

@@ -46,7 +46,7 @@ fn administers(db: pog.Connection, person: String) -> Bool {
   |> result.is_ok
 }
 
-pub fn the_installation_names_and_shuts_out_people_test() {
+pub fn the_installation_names_and_shuts_out_people_test() -> Nil {
   use db <- support.with_database
   let store = rights.postgres(db)
   let local = people.local_user.id
@@ -78,7 +78,7 @@ pub fn the_installation_names_and_shuts_out_people_test() {
   Nil
 }
 
-pub fn nobody_unknown_is_named_or_shut_out_test() {
+pub fn nobody_unknown_is_named_or_shut_out_test() -> Nil {
   use db <- support.with_database
   let assert Error(_) = operator.run(db, NameAdministrator("nobody"))
   let assert Error(_) = operator.run(db, Disable("nobody"))
@@ -87,7 +87,7 @@ pub fn nobody_unknown_is_named_or_shut_out_test() {
   Nil
 }
 
-pub fn a_command_is_read_whole_test() {
+pub fn a_command_is_read_whole_test() -> Nil {
   assert operator.parse(["people"]) == Ok(ListPeople)
   assert operator.parse(["disable", "ann"]) == Ok(Disable("ann"))
   assert operator.parse(["disable"]) == Error(Nil)

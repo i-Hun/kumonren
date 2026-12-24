@@ -65,6 +65,10 @@ pub const answer_error = ports.answer_error
 /// An image that a turn has shown: its media type and its bytes.
 pub const image = ports.Image
 
+/// Gives an image of one turn by its name.
+pub type ImageSource =
+  fn(String) -> Result(ports.Image, ports.ImageError)
+
 /// The turn has no image of this name.
 pub const unknown_image = ports.UnknownImage
 
@@ -269,9 +273,7 @@ pub fn retry_policy(
 }
 
 /// The real clock and the real sleep. Tests pass a fake timer to `complete`.
-pub fn timer() -> Timer {
-  timer_adapter.timer()
-}
+pub const timer = timer_adapter.timer
 
 /// A provider behind an OpenAI-compatible URL, the only one in production
 /// (ADR-0042). Its output is `{"content":"…","reasoning":"…",
@@ -317,7 +319,7 @@ pub fn complete(
   period period: String,
   route route: String,
   input input: String,
-  image image: fn(String) -> Result(ports.Image, ports.ImageError),
+  image image: ImageSource,
   turn_limit_micro turn_limit_micro: Int,
   turn_request_limit turn_request_limit: Int,
   show show: Option(fn(String, String) -> Result(Nil, Nil)),
@@ -349,16 +351,13 @@ pub fn complete(
 }
 
 fn to_completion(completion: handler.Completion) -> Completion {
-  case completion {
-    handler.Completion(model:, output:, billing:, save_failure:, retries:) ->
-      Completion(
-        model:,
-        output:,
-        billing: to_billing(billing),
-        save_failure:,
-        retries:,
-      )
-  }
+  Completion(
+    model: completion.model,
+    output: completion.output,
+    billing: to_billing(completion.billing),
+    save_failure: completion.save_failure,
+    retries: completion.retries,
+  )
 }
 
 fn to_billing(billing: handler.Billing) -> Billing {

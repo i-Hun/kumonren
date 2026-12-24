@@ -76,6 +76,62 @@ pub fn record_audit(
   actor actor: audit.Actor,
   outcome outcome: audit.Outcome,
 ) -> Result(Nil, ports.StoreError) {
+  write_audit(
+    audit.record,
+    tx,
+    kind,
+    request_id,
+    turn_id,
+    tool,
+    action_digest,
+    person,
+    approvers,
+    actor,
+    outcome,
+  )
+}
+
+/// Like `record_audit`, also for a turn that has ended.
+pub fn record_late_audit(
+  tx: pog.Connection,
+  kind: String,
+  request_id request_id: String,
+  turn_id turn_id: String,
+  tool tool: String,
+  action_digest action_digest: String,
+  person person: Option(String),
+  approvers approvers: List(String),
+  actor actor: audit.Actor,
+  outcome outcome: audit.Outcome,
+) -> Result(Nil, ports.StoreError) {
+  write_audit(
+    audit.record_late,
+    tx,
+    kind,
+    request_id,
+    turn_id,
+    tool,
+    action_digest,
+    person,
+    approvers,
+    actor,
+    outcome,
+  )
+}
+
+fn write_audit(
+  journal: fn(pog.Connection, audit.Event) -> Result(Nil, storage.Failure),
+  tx: pog.Connection,
+  kind: String,
+  request_id: String,
+  turn_id: String,
+  tool: String,
+  action_digest: String,
+  person: Option(String),
+  approvers: List(String),
+  actor: audit.Actor,
+  outcome: audit.Outcome,
+) -> Result(Nil, ports.StoreError) {
   let facts =
     dict.from_list([
       #("request_id", audit.Code(request_id)),
@@ -87,7 +143,7 @@ pub fn record_audit(
     None -> facts
   }
   use _ <- result.try(
-    audit.record(tx, audit.Event(turn_id:, kind:, facts:))
+    journal(tx, audit.Event(turn_id:, kind:, facts:))
     |> result.map_error(store_error),
   )
   let on_behalf_of = case person, approvers {

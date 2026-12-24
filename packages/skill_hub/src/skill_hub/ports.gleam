@@ -65,6 +65,13 @@ pub type Store(refusal) {
     /// `False` when this number is taken already: nothing was written.
     add_access: fn(Key, NewAccess) -> Result(Bool, refusal),
     list_access: fn(Key) -> Result(List(AccessChange), refusal),
+    /// For the installation only: scope, name and the scope that may use it,
+    /// of every skill that is shared now.
+    current_shares: fn() -> Result(List(#(String, String, String)), refusal),
+    /// For the installation only: takes back every share that is not among
+    /// these, records this name, and tells how many it took back.
+    limit_shares: fn(List(#(String, String, String)), String) ->
+      Result(Int, refusal),
     /// Scope and name of the skills that are shared with one of these scopes.
     list_shared: fn(List(String)) -> Result(List(#(String, String)), refusal),
     /// The digest of a version that a label shows or has shown.

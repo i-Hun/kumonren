@@ -3,16 +3,10 @@
 import gleam/result
 import sessions/domain
 import sessions/ports.{type StoreError, type TurnStore}
+import sessions/refusal.{type Refusal}
 
 pub type Command {
   Command(claim_key: String, lease_seconds: Int, per_session: Bool)
-}
-
-pub type Refusal {
-  Rejected(domain.Invalid)
-  ClaimFinished
-  TryAgain
-  StoreDefect(detail: String)
 }
 
 pub fn handle(
@@ -21,20 +15,28 @@ pub fn handle(
 ) -> Result(domain.Claimed, Refusal) {
   use request <- result.try(
     domain.claim(command.claim_key, command.lease_seconds, command.per_session)
-    |> result.map_error(Rejected),
+    |> result.map_error(refusal.Rejected),
   )
-  case store.claim(request) {
-    Error(ports.StoreRefused(domain.SandboxBusy)) -> Ok(domain.NothingToClaim)
-    result -> result.map_error(result, store_refusal)
-  }
+  store.claim(request) |> result.try_recover(store_refusal)
 }
 
-fn store_refusal(error: StoreError) -> Refusal {
+/// A busy sandbox is no error: the engine finds nothing to claim.
+fn store_refusal(error: StoreError) -> Result(domain.Claimed, Refusal) {
   case error {
-    ports.StoreUnavailable -> TryAgain
-    ports.StoreDefect(detail:) -> StoreDefect(detail)
-    ports.StoreRefused(domain.Retry) -> TryAgain
-    ports.StoreRefused(domain.ClaimFinished) -> ClaimFinished
-    ports.StoreRefused(_) -> StoreDefect("unexpected refusal")
+    ports.StoreRefused(domain.SandboxBusy) -> Ok(domain.NothingToClaim)
+    ports.StoreUnavailable | ports.StoreRefused(domain.Retry) ->
+      Error(refusal.TryAgain)
+    ports.StoreDefect(detail:) -> Error(refusal.StoreDefect(detail))
+    ports.StoreRefused(domain.ClaimFinished) -> Error(refusal.ClaimFinished)
+    ports.StoreRefused(domain.UnknownMessage)
+    | ports.StoreRefused(domain.TurnIdReused)
+    | ports.StoreRefused(domain.UnknownTurn)
+    | ports.StoreRefused(domain.UnknownSession)
+    | ports.StoreRefused(domain.NotClaimed)
+    | ports.StoreRefused(domain.ClaimLost)
+    | ports.StoreRefused(domain.TurnFinished)
+    | ports.StoreRefused(domain.TurnStopped)
+    | ports.StoreRefused(domain.StopNotRequested) ->
+      Error(refusal.StoreDefect("unexpected refusal"))
   }
 }

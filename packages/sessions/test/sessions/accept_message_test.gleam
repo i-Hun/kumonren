@@ -5,6 +5,7 @@ import gleam/string
 import sessions/accept_message/handler.{Command}
 import sessions/domain
 import sessions/ports.{type MessageStore, MessageStore}
+import sessions/refusal
 
 fn answers(stored: domain.Stored) -> MessageStore {
   MessageStore(append: fn(_) { Ok(stored) })
@@ -27,24 +28,24 @@ const hello =
     sandbox_name: "local",
   )
 
-pub fn new_message_is_accepted_test() {
+pub fn new_message_is_accepted_test() -> Nil {
   assert handler.handle(answers(domain.Added(1)), hello)
     == Ok(domain.Accepted(1))
 }
 
-pub fn same_request_is_replayed_test() {
+pub fn same_request_is_replayed_test() -> Nil {
   let store = answers(domain.AlreadyThere(sequence: 7, text: "Hello"))
   assert handler.handle(store, hello) == Ok(domain.Replayed(7))
 }
 
-pub fn request_key_with_another_text_is_refused_test() {
+pub fn request_key_with_another_text_is_refused_test() -> Nil {
   let store = answers(domain.AlreadyThere(sequence: 7, text: "Bye"))
-  assert handler.handle(store, hello) == Error(handler.RequestKeyReused)
+  assert handler.handle(store, hello) == Error(refusal.RequestKeyReused)
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   let refused = fn(command) {
-    let assert Error(handler.Rejected(invalid)) =
+    let assert Error(refusal.Rejected(invalid)) =
       handler.handle(unreachable(), command)
     invalid
   }
@@ -65,9 +66,9 @@ pub fn invalid_input_never_reaches_the_store_test() {
     == domain.TextTooLong(domain.text_limit)
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   assert handler.handle(fails(ports.StoreUnavailable), hello)
-    == Error(handler.TryAgain)
+    == Error(refusal.TryAgain)
   assert handler.handle(fails(ports.StoreDefect("x")), hello)
-    == Error(handler.Failed("x"))
+    == Error(refusal.StoreDefect("x"))
 }

@@ -17,7 +17,7 @@ fn refused(status: Int, wait: domain.Wait) -> domain.Failure {
   domain.Refused(status:, wait:)
 }
 
-pub fn repeatable_statuses_repeat_test() {
+pub fn repeatable_statuses_repeat_test() -> Nil {
   use status <- list.each([429, 500, 503, 529])
   assert retry.decide(
       policy(1000, 1000, 620_000),
@@ -30,7 +30,7 @@ pub fn repeatable_statuses_repeat_test() {
 
 /// A timeout (408) and a gateway error (502, 504) mean the answer may have been
 /// made and paid for, so they are not repeated.
-pub fn other_statuses_stop_test() {
+pub fn other_statuses_stop_test() -> Nil {
   use status <- list.each([400, 401, 403, 404, 408, 413, 422, 502, 504])
   assert retry.decide(
       policy(1000, 1000, 620_000),
@@ -41,7 +41,7 @@ pub fn other_statuses_stop_test() {
     == retry.Stop
 }
 
-pub fn a_lost_or_unusable_answer_stops_test() {
+pub fn a_lost_or_unusable_answer_stops_test() -> Nil {
   use failure <- list.each([
     domain.Lost("timeout"),
     domain.Lost("connection"),
@@ -54,12 +54,12 @@ pub fn a_lost_or_unusable_answer_stops_test() {
 }
 
 /// No connection was made, so nothing could be paid and a repeat is safe.
-pub fn not_connected_repeats_test() {
+pub fn not_connected_repeats_test() -> Nil {
   assert retry.decide(policy(1000, 1000, 620_000), 1, 0, domain.NotConnected)
     == retry.Repeat(after_ms: 1000)
 }
 
-pub fn the_pause_doubles_with_every_attempt_test() {
+pub fn the_pause_doubles_with_every_attempt_test() -> Nil {
   let policy = policy(1000, 1000, 620_000)
   assert retry.decide(policy, 1, 0, refused(503, domain.NotAsked))
     == retry.Repeat(after_ms: 1000)
@@ -67,13 +67,13 @@ pub fn the_pause_doubles_with_every_attempt_test() {
     == retry.Repeat(after_ms: 2000)
 }
 
-pub fn the_limit_of_attempts_stops_the_series_test() {
+pub fn the_limit_of_attempts_stops_the_series_test() -> Nil {
   let policy = policy(1000, 1000, 620_000)
   assert retry.decide(policy, 3, 0, refused(503, domain.NotAsked)) == retry.Stop
 }
 
 /// The ask of the provider wins when it is longer than our own pause.
-pub fn an_ask_longer_than_the_pause_is_obeyed_test() {
+pub fn an_ask_longer_than_the_pause_is_obeyed_test() -> Nil {
   let policy = policy(1000, 1000, 620_000)
   assert retry.decide(policy, 1, 0, refused(429, domain.AskedMs(5000)))
     == retry.Repeat(after_ms: 5000)
@@ -81,7 +81,7 @@ pub fn an_ask_longer_than_the_pause_is_obeyed_test() {
     == retry.Repeat(after_ms: 1000)
 }
 
-pub fn an_unreadable_ask_stops_the_series_test() {
+pub fn an_unreadable_ask_stops_the_series_test() -> Nil {
   assert retry.decide(
       policy(1000, 1000, 620_000),
       1,
@@ -93,7 +93,7 @@ pub fn an_unreadable_ask_stops_the_series_test() {
 
 /// The last send must end inside the window: equality fits, one millisecond
 /// more does not.
-pub fn the_window_is_counted_with_the_send_test() {
+pub fn the_window_is_counted_with_the_send_test() -> Nil {
   let fits = policy(1000, 1000, 3000)
   assert retry.decide(fits, 1, 1000, refused(503, domain.NotAsked))
     == retry.Repeat(after_ms: 1000)
@@ -104,7 +104,7 @@ pub fn the_window_is_counted_with_the_send_test() {
   assert retry.decide(fits, 2, 1, refused(503, domain.NotAsked)) == retry.Stop
 }
 
-pub fn a_policy_refuses_values_no_request_can_use_test() {
+pub fn a_policy_refuses_values_no_request_can_use_test() -> Nil {
   use #(result, field) <- list.each([
     #(
       retry.policy(max_attempts: 0, first_pause_ms: 1, send_ms: 1, window_ms: 1),
@@ -231,7 +231,7 @@ fn expected(c: Case) -> retry.Decision {
   }
 }
 
-pub fn random_cases_match_the_rule_test() {
+pub fn random_cases_match_the_rule_test() -> Nil {
   let config =
     qcheck.default_config()
     |> qcheck.with_test_count(500)

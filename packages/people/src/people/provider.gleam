@@ -95,7 +95,7 @@ pub fn provider(settings: Settings) -> ports.Provider {
 pub fn returned(error: String) -> ports.ProviderError {
   case refused(error) {
     ports.Denied(_) as denied -> denied
-    _ ->
+    ports.Untrusted(_) | ports.Unanswered(_) ->
       case error {
         "invalid_request"
         | "unauthorized_client"

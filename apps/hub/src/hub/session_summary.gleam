@@ -97,7 +97,8 @@ fn prepare(
           use input <- result.map(model_input(source, tokens))
           Pay(through, input, bytes)
         }
-        _ -> Error(EventRefused(history.UnsafeCut))
+        history.Summarize(..) | history.Ready(..) | history.TooLarge(..) ->
+          Error(EventRefused(history.UnsafeCut))
       }
     }
   }
@@ -119,7 +120,8 @@ fn model_input(
       case message {
         history.User(text) -> Ok(line("user", text))
         history.ModelReply(text, "", []) -> Ok(line("assistant", text))
-        _ -> Error(EventRefused(history.UnsafeCut))
+        history.ModelReply(..) | history.System(_) | history.ToolResult(..) ->
+          Error(EventRefused(history.UnsafeCut))
       }
     }),
   )

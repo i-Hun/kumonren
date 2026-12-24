@@ -52,7 +52,11 @@ pub fn start(serve: fn(String, Call) -> Reply) -> Hub {
   )
 }
 
-fn loop(inbox: Subject(Message), serve, state: State) -> Nil {
+fn loop(
+  inbox: Subject(Message),
+  serve: fn(String, Call) -> Reply,
+  state: State,
+) -> Nil {
   case process.receive_forever(inbox) {
     Read(reply) -> {
       process.send(reply, list.reverse(state.calls))
@@ -71,7 +75,11 @@ pub fn action(call: Call) -> String {
   action
 }
 
-fn answer(serve, state: State, call: Call) -> #(Reply, State) {
+fn answer(
+  serve: fn(String, Call) -> Reply,
+  state: State,
+  call: Call,
+) -> #(Reply, State) {
   let action = action(call)
   let id = action <> "/" <> call.key
   let events = list.reverse(state.events)

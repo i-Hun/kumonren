@@ -36,14 +36,26 @@ pub fn permit(
 ) -> Result(Permission, ports.MeterError) {
   case meter.mark_sent(request_id) {
     Ok(Nil) -> Ok(Send)
-    Error(ports.AlreadyRequested) -> {
-      use age_ms <- result.try(meter.sent_age_ms(request_id))
-      case age_ms > retry.abandoned_after_ms(policy) {
-        True -> Ok(Abandoned)
-        False -> Error(ports.AlreadyRequested)
+    Error(error) ->
+      case error {
+        ports.AlreadyRequested -> {
+          use age_ms <- result.try(meter.sent_age_ms(request_id))
+          case age_ms > retry.abandoned_after_ms(policy) {
+            True -> Ok(Abandoned)
+            False -> Error(error)
+          }
+        }
+        ports.AdmissionDenied(..)
+        | ports.BudgetExhausted
+        | ports.PersonLimitReached
+        | ports.TeamLimitReached
+        | ports.TurnLimitReached
+        | ports.TurnRequestsExhausted
+        | ports.RequestIdReused
+        | ports.AlreadyReleased
+        | ports.MeterUnavailable
+        | ports.MeterRefused(..) -> Error(error)
       }
-    }
-    Error(error) -> Error(error)
   }
 }
 

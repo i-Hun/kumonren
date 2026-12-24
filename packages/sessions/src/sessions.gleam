@@ -16,6 +16,7 @@ import sessions/open_turn/handler as open_handler
 import sessions/ports
 import sessions/read_session/handler as read_handler
 import sessions/read_session/postgres as read_postgres
+import sessions/refusal
 import sessions/renew_claim/handler as renew
 import sessions/renew_claim/postgres as renewal
 import sessions/sandbox_operation/postgres as operations
@@ -145,10 +146,7 @@ pub fn accept_message(
   case handler.handle(store, handler.Command(id, key, text, name)) {
     Ok(domain.Accepted(sequence:)) -> Ok(Accepted(sequence))
     Ok(domain.Replayed(sequence:)) -> Ok(Replayed(sequence))
-    Error(handler.Rejected(invalid)) -> Error(rejected(invalid))
-    Error(handler.RequestKeyReused) -> Error(RequestKeyReused)
-    Error(handler.TryAgain) -> Error(TryAgain)
-    Error(handler.Failed(detail:)) -> Error(StoreDefect(detail))
+    Error(reason) -> Error(refused(reason))
   }
 }
 
@@ -163,11 +161,7 @@ pub fn open_turn(
     Ok(domain.Queued) -> Ok(Queued)
     Ok(domain.Opened(turn_id:)) -> Ok(Opened(turn_id))
     Ok(domain.AlreadyOpen(turn_id:)) -> Ok(AlreadyOpen(turn_id))
-    Error(open_handler.Rejected(invalid)) -> Error(rejected(invalid))
-    Error(open_handler.UnknownMessage) -> Error(UnknownMessage)
-    Error(open_handler.TurnIdReused) -> Error(TurnIdReused)
-    Error(open_handler.TryAgain) -> Error(TryAgain)
-    Error(open_handler.StoreDefect(detail:)) -> Error(StoreDefect(detail))
+    Error(reason) -> Error(refused(reason))
   }
 }
 
@@ -181,10 +175,7 @@ pub fn claim_turn(
   case claim_handler.handle(store, claim_handler.Command(key, seconds, on)) {
     Ok(domain.Claimed(t, s, q, n, name)) -> Ok(Claimed(t, s, q, n, name))
     Ok(domain.NothingToClaim) -> Ok(NothingToClaim)
-    Error(claim_handler.Rejected(invalid)) -> Error(rejected(invalid))
-    Error(claim_handler.ClaimFinished) -> Error(ClaimFinished)
-    Error(claim_handler.TryAgain) -> Error(TryAgain)
-    Error(claim_handler.StoreDefect(detail:)) -> Error(StoreDefect(detail))
+    Error(reason) -> Error(refused(reason))
   }
 }
 
@@ -196,41 +187,46 @@ pub fn renew_claim(
   lease_seconds lease_seconds: Int,
 ) -> Result(Nil, Refusal) {
   renew.handle(store, renew.Command(turn_id:, claim_number:, lease_seconds:))
-  |> claim_result
+  |> result.map_error(refused)
 }
 
-pub fn release_claim(db: pog.Connection, id: String, number: Int) {
-  renewal.release(db, id, number) |> claim_result
+pub fn release_claim(
+  db: pog.Connection,
+  id: String,
+  number: Int,
+) -> Result(Nil, Refusal) {
+  renewal.release(db, id, number) |> result.map_error(refused)
 }
 
 /// Lock a live claim in this transaction without extending its lease.
-pub fn lock_claim(tx: pog.Connection, id: String, number: Int) {
-  use _ <- result.map(renewal.check(tx, id, number) |> claim_result)
+pub fn lock_claim(
+  tx: pog.Connection,
+  id: String,
+  number: Int,
+) -> Result(steering.Inbox, Refusal) {
+  use _ <- result.map(
+    renewal.check(tx, id, number) |> result.map_error(refused),
+  )
   steering.locked(tx, id)
 }
 
-fn claim_result(res: Result(Nil, renew.Refusal)) -> Result(Nil, Refusal) {
-  use refusal <- result.map_error(res)
-  case refusal {
-    renew.Rejected(invalid) -> rejected(invalid)
-    renew.NotClaimed -> NotClaimed
-    renew.ClaimLost -> ClaimLost
-    renew.TurnFinished -> TurnFinished
-    renew.TurnStopped -> TurnStopped
-    renew.UnknownTurn -> UnknownTurn
-    renew.TryAgain -> TryAgain
-    renew.StoreDefect(detail:) -> StoreDefect(detail)
-  }
-}
-
 /// Ends the lease like a release. With a time the turn waits until then.
-pub fn wait_claim(tx, turn_id, claim_number, until) {
-  renewal.wait(tx, turn_id, claim_number, until) |> claim_result
+pub fn wait_claim(
+  tx: pog.Connection,
+  turn_id: String,
+  claim_number: Int,
+  until: Option(String),
+) -> Result(Nil, Refusal) {
+  renewal.wait(tx, turn_id, claim_number, until) |> result.map_error(refused)
 }
 
 /// Ends the wait of a running turn, in the transaction that stores the answer.
-pub fn wake_turn(tx, session_id, turn_id) {
-  renewal.wake(tx, session_id, turn_id) |> claim_result
+pub fn wake_turn(
+  tx: pog.Connection,
+  session_id: String,
+  turn_id: String,
+) -> Result(Nil, Refusal) {
+  renewal.wake(tx, session_id, turn_id) |> result.map_error(refused)
 }
 
 /// Renew and lock until commit. Roll back on refusal.
@@ -257,75 +253,65 @@ pub fn complete_turn(
     Ok(domain.Completed) -> Ok(Completed)
     Ok(domain.CompletedBefore) -> Ok(CompletedBefore)
     Ok(domain.SteeringPending) -> Ok(SteeringPending)
-    Error(complete.Rejected(invalid)) -> Error(rejected(invalid))
-    Error(complete.NotClaimed) -> Error(NotClaimed)
-    Error(complete.ClaimLost) -> Error(ClaimLost)
-    Error(complete.TurnFinished) -> Error(TurnFinished)
-    Error(complete.TurnStopped) -> Error(TurnStopped)
-    Error(complete.UnknownTurn) -> Error(UnknownTurn)
-    Error(complete.TryAgain) -> Error(TryAgain)
-    Error(complete.StoreDefect(detail:)) -> Error(StoreDefect(detail))
+    Error(reason) -> Error(refused(reason))
   }
 }
 
-pub fn fail_turn(store, turn_id turn_id, claim_number claim_number, code code) {
+pub fn fail_turn(
+  store: TurnStore,
+  turn_id turn_id: String,
+  claim_number claim_number: Int,
+  code code: String,
+) -> Result(Failed, Refusal) {
   let command = fail_handler.Command(turn_id:, claim_number:, code:)
   case fail_handler.handle(store, command) {
     Ok(domain.TurnFailed) -> Ok(TurnFailed)
     Ok(domain.TurnFailedBefore) -> Ok(TurnFailedBefore)
-    Error(fail_handler.Rejected(invalid)) -> Error(rejected(invalid))
-    Error(fail_handler.NotClaimed) -> Error(NotClaimed)
-    Error(fail_handler.ClaimLost) -> Error(ClaimLost)
-    Error(fail_handler.TurnFinished) -> Error(TurnFinished)
-    Error(fail_handler.TurnStopped) -> Error(TurnStopped)
-    Error(fail_handler.UnknownTurn) -> Error(UnknownTurn)
-    Error(fail_handler.TryAgain) -> Error(TryAgain)
-    Error(fail_handler.StoreDefect(detail:)) -> Error(StoreDefect(detail))
+    Error(reason) -> Error(refused(reason))
   }
 }
 
-pub fn stop_turn(store, session_id session_id, turn_id turn_id) {
+pub fn stop_turn(
+  store: TurnStore,
+  session_id session_id: String,
+  turn_id turn_id: String,
+) -> Result(StopOutcome, Refusal) {
   case stop_handler.handle(store, stop_handler.Command(session_id:, turn_id:)) {
     Ok(domain.StopAsked) -> Ok(StopAsked)
     Ok(domain.StoppedNow) -> Ok(StoppedNow)
-    Error(stop_handler.Rejected(invalid)) -> Error(rejected(invalid))
-    Error(stop_handler.TurnFinished) -> Error(TurnFinished)
-    Error(stop_handler.UnknownTurn) -> Error(UnknownTurn)
-    Error(stop_handler.TryAgain) -> Error(TryAgain)
-    Error(stop_handler.StoreDefect(detail:)) -> Error(StoreDefect(detail))
+    Error(reason) -> Error(refused(reason))
   }
 }
 
-pub fn confirm_stop(store, turn_id turn_id, claim_number claim_number) {
+pub fn confirm_stop(
+  store: TurnStore,
+  turn_id turn_id: String,
+  claim_number claim_number: Int,
+) -> Result(StopConfirmed, Refusal) {
   let command = confirm_handler.Command(turn_id:, claim_number:)
   case confirm_handler.handle(store, command) {
     Ok(domain.StopConfirmed) -> Ok(StopConfirmed)
     Ok(domain.StopConfirmedBefore) -> Ok(StopConfirmedBefore)
-    Error(confirm_handler.Rejected(invalid)) -> Error(rejected(invalid))
-    Error(confirm_handler.NotClaimed) -> Error(NotClaimed)
-    Error(confirm_handler.ClaimLost) -> Error(ClaimLost)
-    Error(confirm_handler.StopNotRequested) -> Error(StopNotRequested)
-    Error(confirm_handler.TurnFinished) -> Error(TurnFinished)
-    Error(confirm_handler.UnknownTurn) -> Error(UnknownTurn)
-    Error(confirm_handler.TryAgain) -> Error(TryAgain)
-    Error(confirm_handler.StoreDefect(detail:)) -> Error(StoreDefect(detail))
+    Error(reason) -> Error(refused(reason))
   }
 }
 
 /// Close one stopped turn with a silent engine. Repeat until none remain.
 pub fn close_stopped(store: TurnStore) -> Result(Option(String), Refusal) {
-  use refusal <- result.map_error(close_handler.handle(store))
-  case refusal {
-    close_handler.TryAgain -> TryAgain
-    close_handler.StoreDefect(detail:) -> StoreDefect(detail)
-  }
+  close_handler.handle(store) |> result.map_error(refused)
 }
 
 pub const prior_exchanges = conversation.read
 
 pub const find_summary = conversation.find
 
-pub fn save_summary(tx, turn_id, key, through, text) -> Result(Nil, Refusal) {
+pub fn save_summary(
+  tx: pog.Connection,
+  turn_id: String,
+  key: String,
+  through: Int,
+  text: String,
+) -> Result(Nil, Refusal) {
   case conversation.save(tx, turn_id, key, through, text) {
     Ok(conversation.Saved) -> Ok(Nil)
     Ok(conversation.KeyReused) -> Error(RequestKeyReused)
@@ -343,23 +329,16 @@ pub fn read_session(
 ) -> Result(List(Entry), Refusal) {
   read_handler.handle(store, read_handler.Command(session_id:))
   |> result.map(list.map(_, to_entry))
-  |> result.map_error(read_refusal)
+  |> result.map_error(refused)
 }
 
-pub fn read_turn(db: pog.Connection, turn_id turn_id: String) {
+pub fn read_turn(
+  db: pog.Connection,
+  turn_id turn_id: String,
+) -> Result(State, Refusal) {
   read_handler.turn(read_postgres.turn(db, _), turn_id)
   |> result.map(to_state)
-  |> result.map_error(read_refusal)
-}
-
-fn read_refusal(reason: read_handler.Refusal) -> Refusal {
-  case reason {
-    read_handler.Rejected(invalid) -> rejected(invalid)
-    read_handler.UnknownSession -> UnknownSession
-    read_handler.UnknownTurn -> UnknownTurn
-    read_handler.TryAgain -> TryAgain
-    read_handler.StoreDefect(detail:) -> StoreDefect(detail)
-  }
+  |> result.map_error(refused)
 }
 
 fn to_entry(row: domain.Entry) -> Entry {
@@ -375,6 +354,25 @@ fn to_state(state: domain.State) -> State {
     domain.Stopped -> Stopped
     domain.Done(answer:, private_draft:) -> Done(answer:, private_draft:)
     domain.Failed(code:) -> Failed(code:)
+  }
+}
+
+fn refused(reason: refusal.Refusal) -> Refusal {
+  case reason {
+    refusal.Rejected(invalid) -> rejected(invalid)
+    refusal.RequestKeyReused -> RequestKeyReused
+    refusal.UnknownMessage -> UnknownMessage
+    refusal.TurnIdReused -> TurnIdReused
+    refusal.UnknownTurn -> UnknownTurn
+    refusal.UnknownSession -> UnknownSession
+    refusal.NotClaimed -> NotClaimed
+    refusal.ClaimLost -> ClaimLost
+    refusal.ClaimFinished -> ClaimFinished
+    refusal.TurnFinished -> TurnFinished
+    refusal.TurnStopped -> TurnStopped
+    refusal.StopNotRequested -> StopNotRequested
+    refusal.TryAgain -> TryAgain
+    refusal.StoreDefect(detail:) -> StoreDefect(detail)
   }
 }
 

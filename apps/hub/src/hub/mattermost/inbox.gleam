@@ -3,6 +3,7 @@
 //// stops its channel, so that the order stays.
 
 import audit
+import gleam/bool
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
@@ -19,16 +20,19 @@ import sessions
 const conversation = "mattermost"
 
 /// A post may be stored a little after a later one.
-const overlap_ms = 1000
+pub const overlap_ms = 1000
 
 pub fn read(context: Context, bot: Mattermost) -> Nil {
   let found = {
+    use floor <- result.try(
+      mattermost.floor(bot.store) |> log.failed("the floor"),
+    )
     use id <- result.try(bot.api.me() |> log.failed("who the bot is"))
     use channels <- result.map(bot.api.channels() |> log.failed("the channels"))
     use channel <- list.each(channels)
     case channel.kind, mattermost.partner(channel.name, bot: id) {
       "D", Ok(account) -> {
-        let _ = read_channel(context, bot, channel, account)
+        let _ = read_channel(context, bot, channel, account, floor - overlap_ms)
         Nil
       }
       _, _ -> Nil
@@ -42,6 +46,7 @@ fn read_channel(
   bot: Mattermost,
   channel: Channel,
   account: String,
+  oldest: Int,
 ) -> Result(Nil, Nil) {
   use cursor <- result.try(
     mattermost.cursor(bot.store, channel.id) |> log.failed("the cursor"),
@@ -56,7 +61,11 @@ fn read_channel(
       let posts =
         posts
         |> list.filter(fn(post) {
-          post.user_id == account && post.kind == "" && post.delete_at == 0
+          post.user_id == account
+          && post.kind == ""
+          && post.delete_at == 0
+          // Mattermost also lists an old post that was edited.
+          && post.create_at >= oldest
         })
         |> list.sort(fn(a, b) { int.compare(a.create_at, b.create_at) })
       use _ <- result.try(
@@ -81,10 +90,11 @@ fn handle(
   use before <- result.try(
     mattermost.is_handled(bot.store, post.id) |> log.failed("a post"),
   )
-  case before, mattermost.command(post.message) {
-    True, _ -> Ok(Nil)
-    False, mattermost.Link(code) -> link(context, bot, channel, post, code)
-    False, command -> {
+  use <- bool.guard(before, Ok(Nil))
+  let command = mattermost.command(post.message)
+  case command {
+    mattermost.Link(code) -> link(context, bot, channel, post, code)
+    mattermost.Approve(_) | mattermost.Deny(_) | mattermost.Message -> {
       use person <- result.try(
         mattermost.person_of(bot.store, post.user_id)
         |> log.failed("the link of an account"),
@@ -174,21 +184,23 @@ fn from_person(
   use active <- result.try(
     context.is_active(person) |> log.failed("whether a person is active"),
   )
-  case active, command {
-    False, _ ->
-      turn_away(
-        context,
-        bot,
-        channel,
-        post,
-        audit.Person(person),
-        "Your access to Kumoren is closed.",
-      )
-    True, mattermost.Approve(code) ->
+  use <- bool.lazy_guard(!active, fn() {
+    turn_away(
+      context,
+      bot,
+      channel,
+      post,
+      audit.Person(person),
+      "Your access to Kumoren is closed.",
+    )
+  })
+  case command {
+    mattermost.Approve(code) ->
       confirmation(context, bot, channel, post, person, confirm.Approve, code)
-    True, mattermost.Deny(code) ->
+    mattermost.Deny(code) ->
       confirmation(context, bot, channel, post, person, confirm.Deny, code)
-    True, _ -> message(context, bot, channel, post, person)
+    mattermost.Link(_) | mattermost.Message ->
+      message(context, bot, channel, post, person)
   }
 }
 
@@ -243,20 +255,39 @@ fn message(
         receipt.sequence,
       )
       |> log.failed("a message")
-    Error(sessions.EmptyText) ->
-      settle(bot, channel, post, "Not accepted: the message has no text.")
-    Error(sessions.TextTooLong(..)) ->
-      settle(bot, channel, post, "Not accepted: the message is too long.")
-    Error(sessions.NullCharacter) ->
-      settle(bot, channel, post, "Not accepted: a null character.")
-    Error(sessions.RequestKeyReused) ->
-      settle(
-        bot,
-        channel,
-        post,
-        "Not accepted: this post was already received.",
-      )
-    Error(refusal) -> log.failed(Error(refusal), "a message")
+    Error(refusal) -> {
+      let refused = fn(reason) {
+        settle(bot, channel, post, "Not accepted: " <> reason)
+      }
+      case refusal {
+        sessions.EmptyText -> refused("the message has no text.")
+        sessions.TextTooLong(..) -> refused("the message is too long.")
+        sessions.NullCharacter -> refused("a null character.")
+        sessions.RequestKeyReused -> refused("this post was already received.")
+        sessions.InvalidSessionId
+        | sessions.InvalidRequestKey
+        | sessions.InvalidTurnId
+        | sessions.InvalidClaimKey
+        | sessions.InvalidCode
+        | sessions.InvalidSandboxName
+        | sessions.InvalidClaimNumber
+        | sessions.InvalidLease
+        | sessions.InvalidSequence
+        | sessions.EmptyAnswer
+        | sessions.TurnIdReused
+        | sessions.UnknownMessage
+        | sessions.UnknownTurn
+        | sessions.UnknownSession
+        | sessions.NotClaimed
+        | sessions.ClaimLost
+        | sessions.TurnFinished
+        | sessions.TurnStopped
+        | sessions.StopNotRequested
+        | sessions.ClaimFinished
+        | sessions.TryAgain
+        | sessions.StoreDefect(_) -> log.failed(Error(refusal), "a message")
+      }
+    }
   }
 }
 

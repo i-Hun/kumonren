@@ -15,7 +15,7 @@ import gleam/string
 import hub/access
 import hub/context.{type Context}
 import hub/reply
-import hub/tasks_api
+import hub/task_answer
 import hub/team_board/action
 import hub/team_board/settle
 import hub/team_board/shared.{type Board, type Problem}
@@ -237,6 +237,6 @@ fn refused(problem: Problem) -> Response {
         True -> reply.problem("try_again", 503)
         False -> reply.defect("rights: " <> string.inspect(refusal))
       }
-    shared.Refused(refusal) -> tasks_api.refused(refusal)
+    shared.Refused(refusal) -> task_answer.refused(refusal)
   }
 }

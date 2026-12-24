@@ -5,7 +5,7 @@ import engine/fake_sandbox
 import engine/hub_client.{type Call}
 import engine/launcher
 import engine/model_profile.{type ModelProfile, Free, Guided}
-import engine/personal_script.{asks, claimed, hub, received, renewed, says}
+import engine/personal_script
 import engine/turn
 import gleam/dynamic/decode
 import gleam/erlang/process
@@ -16,8 +16,12 @@ import gleam/string
 
 /// Runs a turn whose model calls `first` and then answers. Gives the end, the
 /// model requests, all requests to the hub and the commands of the sandbox.
-fn run(profile: ModelProfile, reports: List(String), first: String) {
-  run_in(claimed.sandbox, profile, reports, first)
+fn run(
+  profile: ModelProfile,
+  reports: List(String),
+  first: String,
+) -> #(turn.End, List(Call), List(String), List(String)) {
+  run_in(personal_script.claimed.sandbox, profile, reports, first)
 }
 
 fn run_in(
@@ -25,7 +29,7 @@ fn run_in(
   profile: ModelProfile,
   reports: List(String),
   first: String,
-) {
+) -> #(turn.End, List(Call), List(String), List(String)) {
   let seen = process.new_subject()
   let requests = process.new_subject()
   let commands = process.new_subject()
@@ -34,28 +38,34 @@ fn run_in(
       fake_sandbox.printed("")
     })
   let send =
-    hub(
+    personal_script.hub(
       seen,
       model: fn(call) {
         process.send(requests, call)
         case call.key {
-          "model-1" -> asks(first, [#("command", "true"), #("path", "a")])
-          _ -> says("done")
+          "model-1" ->
+            personal_script.asks(first, [#("command", "true"), #("path", "a")])
+          _ -> personal_script.says("done")
         }
       },
-      renew: fn() { renewed },
+      renew: fn() { personal_script.renewed },
     )
   let end =
     turn.run_with(
       send,
       fn(_) { fake.launcher },
-      hub_client.Turn(..claimed, sandbox:, profile:, reports:),
+      hub_client.Turn(..personal_script.claimed, sandbox:, profile:, reports:),
       model_pause_ms: 0,
       stop_limit_ms: 0,
       finish_batches: False,
       draining: fn() { False },
     )
-  #(end, received(requests), received(seen), received(commands))
+  #(
+    end,
+    personal_script.received(requests),
+    personal_script.received(seen),
+    personal_script.received(commands),
+  )
 }
 
 fn input(call: Call, decoder: decode.Decoder(a)) -> a {
@@ -87,7 +97,7 @@ fn system(call: Call) -> String {
   first
 }
 
-pub fn a_strong_model_gets_bash_and_all_result_tools_test() {
+pub fn a_strong_model_gets_bash_and_all_result_tools_test() -> Nil {
   let #(_, requests, _, _) = run(Free, [], "bash")
   let assert [first, ..] = requests
   assert tools(first)
@@ -99,7 +109,7 @@ pub fn a_strong_model_gets_bash_and_all_result_tools_test() {
   assert keeps_the_rules_of_the_sandbox(prompt)
 }
 
-pub fn a_guided_model_gets_every_sandbox_tool_test() {
+pub fn a_guided_model_gets_every_sandbox_tool_test() -> Nil {
   let #(_, requests, _, _) = run(Guided, [], "bash")
   let assert [first, ..] = requests
   assert tools(first)
@@ -129,7 +139,7 @@ fn keeps_the_rules_of_the_sandbox(prompt: String) -> Bool {
 }
 
 /// A tool that the profile does not have, and one that no profile has.
-pub fn a_call_of_a_tool_that_was_not_given_runs_nothing_test() {
+pub fn a_call_of_a_tool_that_was_not_given_runs_nothing_test() -> Nil {
   use #(profile, name) <- list.each([
     #(Free, "read"),
     #(Free, "write"),
@@ -146,7 +156,7 @@ pub fn a_call_of_a_tool_that_was_not_given_runs_nothing_test() {
   assert string.contains(second.body, "unknown tool")
 }
 
-pub fn the_comparison_is_the_same_in_both_profiles_test() {
+pub fn the_comparison_is_the_same_in_both_profiles_test() -> Nil {
   let ask = fn(profile) {
     let #(_, requests, _, _) = run(profile, ["a", "b"], "list_results")
     let assert [first, ..] = requests
@@ -155,7 +165,7 @@ pub fn the_comparison_is_the_same_in_both_profiles_test() {
   assert ask(Free) == ask(Guided)
 }
 
-pub fn a_one_time_sandbox_is_not_said_to_keep_its_files_test() {
+pub fn a_one_time_sandbox_is_not_said_to_keep_its_files_test() -> Nil {
   let sandbox =
     Some(hub_client.Sandbox(url: "http://launcher", name: "t-t1", key: "k"))
   use profile <- list.each([Free, Guided])
