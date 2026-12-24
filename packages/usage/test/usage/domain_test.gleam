@@ -42,6 +42,8 @@ fn measured() -> domain.Measured {
       input_tokens: 10,
       output_tokens: 20,
       cost_micro: 50,
+      cached_input_tokens: 0,
+      cache_write_tokens: 0,
     )
   measured
 }
@@ -53,6 +55,8 @@ fn other_measured(cost_micro: Int) -> domain.Measured {
       input_tokens: 10,
       output_tokens: 20,
       cost_micro:,
+      cached_input_tokens: 0,
+      cache_write_tokens: 0,
     )
   measured
 }
@@ -188,7 +192,14 @@ pub fn invalid_amounts_are_named_test() -> Nil {
 
 pub fn invalid_measure_is_named_test() -> Nil {
   let measure = fn(model_actual, input_tokens, output_tokens, cost_micro) {
-    domain.measured(model_actual:, input_tokens:, output_tokens:, cost_micro:)
+    domain.measured(
+      model_actual:,
+      input_tokens:,
+      output_tokens:,
+      cost_micro:,
+      cached_input_tokens: 0,
+      cache_write_tokens: 0,
+    )
   }
   assert field_of(measure("", 10, 20, 50)) == "model_actual"
   assert field_of(measure("a b", 10, 20, 50)) == "model_actual"
@@ -330,4 +341,21 @@ pub fn a_request_replay_needs_equal_data_test() -> Nil {
       assert !domain.matches(request, other)
     },
   )
+}
+
+pub fn cached_and_written_tokens_are_parts_of_the_input_test() -> Nil {
+  let measure = fn(cached_input_tokens, cache_write_tokens) {
+    domain.measured(
+      model_actual: "model-1",
+      input_tokens: 10,
+      output_tokens: 20,
+      cached_input_tokens:,
+      cache_write_tokens:,
+      cost_micro: 50,
+    )
+  }
+  let assert Ok(_) = measure(6, 4)
+  assert field_of(measure(-1, 0)) == "cached_input_tokens"
+  assert field_of(measure(0, -1)) == "cache_write_tokens"
+  assert field_of(measure(6, 5)) == "cached_input_tokens"
 }

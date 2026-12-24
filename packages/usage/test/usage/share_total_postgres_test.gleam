@@ -148,6 +148,31 @@ pub fn steps_at_the_same_time_give_the_exact_totals_test() -> Nil {
   assert total(db, team) == 60 * 130 + 60 * 100
 }
 
+/// A cached token is cheaper. The total counts the cost of the charge, so it
+/// counts the cheaper price too.
+pub fn a_settlement_with_cached_tokens_counts_its_cost_test() -> Nil {
+  use db <- db.with_db
+  let store = usage.postgres(db)
+  let person = db.fresh("person/p")
+  let id = db.fresh("r")
+  assert db.reserve_shared(store, id, budgeted(store), [person], 100)
+    == Ok(usage.Done)
+  assert db.mark_sent(store, id) == Ok(Nil)
+  assert usage.settle(
+      store,
+      request_id: id,
+      model_actual: "m",
+      input_tokens: 10,
+      output_tokens: 1,
+      cached_input_tokens: 6,
+      cache_write_tokens: 3,
+      cost_micro: 30,
+    )
+    == Ok(usage.Done)
+  assert total(db, person) == 30
+  assert db.drift_for(db, person) == []
+}
+
 pub fn a_limit_holds_exactly_at_its_edge_test() -> Nil {
   use db <- db.with_db
   let store = usage.postgres(db)

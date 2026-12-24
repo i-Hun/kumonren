@@ -31,6 +31,8 @@ stringData:
   KUMOREN_ENGINE_TOKEN: $(secret)
   KUMOREN_TURN_KEY: $(secret)
   LAUNCHER_TOKEN: $(secret)
+  KUMOREN_MCP_SECRET: $(secret)
+  KUMOREN_MCP_SESSION_KEY: $(secret)
   KUMOREN_MODEL_URL: "http://provider:8080/v1"
   KUMOREN_MODEL_KEY: $(secret)
   KUMOREN_MODEL_TIMEOUT_SECONDS: "30"

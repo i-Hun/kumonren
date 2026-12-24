@@ -60,6 +60,8 @@ pub fn only_the_meter_does_not_wait_for_the_disk_test() -> Nil {
         model_actual: "m",
         input_tokens: 1,
         output_tokens: 1,
+        cached_input_tokens: 0,
+        cache_write_tokens: 0,
         cost_micro: 40,
       )
     mode_after(db, settle_postgres.settle_in(_, id, measured, settler))

@@ -19,6 +19,7 @@ import usage/read_limits/postgres as read_limits_postgres
 import usage/read_spend/postgres as read_spend_postgres
 import usage/read_turn_cost/postgres as read_turn_cost_postgres
 import usage/read_turn_used/postgres as read_turn_used_postgres
+import usage/read_unsent/postgres as read_unsent_postgres
 import usage/read_unsettled/postgres as read_unsettled_postgres
 import usage/release/handler as release_handler
 import usage/reserve/handler as reserve_handler
@@ -223,6 +224,8 @@ pub fn settle(
   model_actual model_actual: String,
   input_tokens input_tokens: Int,
   output_tokens output_tokens: Int,
+  cached_input_tokens cached_input_tokens: Int,
+  cache_write_tokens cache_write_tokens: Int,
   cost_micro cost_micro: Int,
 ) -> Result(Outcome, Refusal) {
   settle_handler.handle(
@@ -232,6 +235,8 @@ pub fn settle(
       model_actual:,
       input_tokens:,
       output_tokens:,
+      cached_input_tokens:,
+      cache_write_tokens:,
       cost_micro:,
     ),
   )
@@ -251,33 +256,7 @@ pub fn release(
 /// Budgets and shares whose counters are not explained by their records. Empty
 /// is healthy.
 pub fn drift(db: pog.Connection) -> Result(List(Drift), storage.Failure) {
-  find_drift_postgres.drift(db)
-  |> result.map(
-    list.map(_, fn(drift) {
-      case drift {
-        domain.Drift(
-          account:,
-          period:,
-          settled_micro:,
-          charged_micro:,
-          reserved_micro:,
-          held_micro:,
-          mismatched_requests:,
-        ) ->
-          Drift(
-            account:,
-            period:,
-            settled_micro:,
-            charged_micro:,
-            reserved_micro:,
-            held_micro:,
-            mismatched_requests:,
-          )
-        domain.ShareDrift(account:, period:, used_micro:, counted_micro:) ->
-          ShareDrift(account:, period:, used_micro:, counted_micro:)
-      }
-    }),
-  )
+  find_drift_postgres.drift(db, Drift, ShareDrift)
 }
 
 pub fn budget(
@@ -339,6 +318,10 @@ pub fn spend(
     }),
   )
 }
+
+/// Requests that hold money and were not sent for this long, oldest first.
+/// `release` returns the money of each.
+pub const unsent = read_unsent_postgres.unsent
 
 /// Every sent request that is not settled, oldest first.
 pub fn unsettled(

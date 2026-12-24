@@ -59,6 +59,8 @@ fn answer() -> models.Answer {
     output: "hi",
     input_tokens: 5,
     output_tokens: 7,
+    cached_input_tokens: 0,
+    cache_write_tokens: 0,
   )
 }
 
@@ -225,7 +227,7 @@ fn check_scenario(db: pog.Connection, scenario: Scenario) -> Nil {
   let answers = models.postgres(db)
   let route = allowed_route()
   let maximum_micro = maximum(route)
-  let cost_micro = domain.cost_micro(route, 5, 7)
+  let cost_micro = domain.cost_micro(route, 5, 7, domain.no_cache)
   let account = fresh("a")
   let request_id = fresh("r")
   let limit_micro = 10 * maximum_micro
@@ -364,7 +366,7 @@ pub fn a_lost_settlement_reply_is_counted_at_the_real_price_test() -> Nil {
   use db <- with_db
   let store = usage.postgres(db)
   let route = allowed_route()
-  let cost_micro = domain.cost_micro(route, 5, 7)
+  let cost_micro = domain.cost_micro(route, 5, 7, domain.no_cache)
   let account = fresh("a")
   let limit_micro = 10 * maximum(route)
   assert usage.set_budget(
@@ -624,7 +626,7 @@ fn check_cut(
   route: models.Route,
 ) -> Nil {
   let maximum_micro = maximum(route)
-  let cost_micro = domain.cost_micro(route, 5, 7)
+  let cost_micro = domain.cost_micro(route, 5, 7, domain.no_cache)
   let limit_micro = 10 * maximum_micro
   assert cut.drift == []
   let total = list.length(cut.sends)

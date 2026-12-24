@@ -102,6 +102,8 @@ fn find_earlier(
             model_actual: row.model_actual,
             input_tokens: row.input_tokens,
             output_tokens: row.output_tokens,
+            cached_input_tokens: row.cached_input_tokens,
+            cache_write_tokens: row.cache_write_tokens,
             cost_micro: row.cost_micro,
           )
           |> result.map(fn(measured) { Some(measured) })
@@ -133,6 +135,11 @@ fn apply(
       #("model_actual", audit.Code(domain.model_actual(measured))),
       #("input_tokens", audit.Number(domain.input_tokens(measured))),
       #("output_tokens", audit.Number(domain.output_tokens(measured))),
+      #(
+        "cached_input_tokens",
+        audit.Number(domain.cached_input_tokens(measured)),
+      ),
+      #("cache_write_tokens", audit.Number(domain.cache_write_tokens(measured))),
       #("cost_micro", audit.Number(cost)),
       #("maximum_micro", audit.Number(row.maximum_micro)),
     ]),
@@ -145,6 +152,8 @@ fn apply(
       domain.input_tokens(measured),
       domain.output_tokens(measured),
       cost,
+      domain.cached_input_tokens(measured),
+      domain.cache_write_tokens(measured),
     )),
   )
   use _ <- result.try(note(tx, request_id, cost, settler))

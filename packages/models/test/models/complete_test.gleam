@@ -33,6 +33,7 @@ fn answer() -> domain.Answer {
     output: "hi",
     input_tokens: 5,
     output_tokens: 7,
+    cache: domain.no_cache,
   )
 }
 
@@ -143,7 +144,12 @@ pub fn calls_happen_in_one_order_test() -> Nil {
       handler.Completion(
         model: "model-a",
         output: "hi",
-        billing: handler.Charged(cost_micro: domain.cost_micro(route, 5, 7)),
+        billing: handler.Charged(cost_micro: domain.cost_micro(
+          route,
+          5,
+          7,
+          domain.no_cache,
+        )),
         save_failure: None,
         retries: [],
       ),
@@ -156,7 +162,7 @@ pub fn each_call_gets_the_exact_values_test() -> Nil {
   let route = allowed_route()
   let maximum = domain.maximum_micro(route, input, images: 0)
   let digest = domain.digest(input)
-  let answer_costs = domain.cost_micro(route, 5, 7)
+  let answer_costs = domain.cost_micro(route, 5, 7, domain.no_cache)
   let meter =
     ports.Meter(
       reserve: fn(request) {
@@ -213,6 +219,7 @@ pub fn each_call_gets_the_exact_values_test() -> Nil {
         output: "hi",
         input_tokens: 5,
         output_tokens: 7,
+        cache: domain.no_cache,
       ))
     })
   assert handle(meter, answers, provider, route, command("model-a"))
@@ -230,7 +237,7 @@ pub fn each_call_gets_the_exact_values_test() -> Nil {
 pub fn a_saved_answer_is_replayed_without_reserve_or_send_test() -> Nil {
   let inbox: Subject(String) = process.new_subject()
   let route = allowed_route()
-  let answer_costs = domain.cost_micro(route, 5, 7)
+  let answer_costs = domain.cost_micro(route, 5, 7, domain.no_cache)
   let meter =
     ports.Meter(
       reserve: fn(_) {
@@ -262,6 +269,7 @@ pub fn a_saved_answer_is_replayed_without_reserve_or_send_test() -> Nil {
           output: "saved",
           input_tokens: 5,
           output_tokens: 7,
+          cache: domain.no_cache,
         )),
       ),
       Ok(Nil),
@@ -295,6 +303,7 @@ pub fn a_saved_answer_with_another_digest_is_a_reused_key_test() -> Nil {
           output: "saved",
           input_tokens: 5,
           output_tokens: 7,
+          cache: domain.no_cache,
         )),
       ),
       Ok(Nil),
@@ -334,7 +343,12 @@ pub fn a_failed_save_still_returns_and_settles_the_answer_test() -> Nil {
       handler.Completion(
         model: "model-a",
         output: "hi",
-        billing: handler.Charged(cost_micro: domain.cost_micro(route, 5, 7)),
+        billing: handler.Charged(cost_micro: domain.cost_micro(
+          route,
+          5,
+          7,
+          domain.no_cache,
+        )),
         save_failure: Some(failure),
         retries: [],
       ),
@@ -358,6 +372,7 @@ pub fn an_unusable_saved_answer_stays_held_on_replay_test() -> Nil {
           output: "hi",
           input_tokens: 0,
           output_tokens: 7,
+          cache: domain.no_cache,
         )),
       ),
       Ok(Nil),
@@ -414,7 +429,6 @@ pub fn mark_sent_refusals_never_send_test() -> Nil {
     #(ports.TurnRequestsExhausted, handler.TurnRequestsExhausted),
     #(ports.RequestIdReused, handler.RequestIdReused),
     #(ports.AlreadyRequested, handler.AlreadyRequested),
-    #(ports.AlreadyReleased, handler.AlreadyReleased),
     #(ports.MeterUnavailable, handler.MeterUnavailable),
     #(ports.MeterRefused(detail: "no"), handler.MeterRefused(detail: "no")),
   ]
@@ -464,6 +478,7 @@ pub fn answer_without_usage_is_saved_and_held_test() -> Nil {
           output: "hi",
           input_tokens: pair.0,
           output_tokens: pair.1,
+          cache: domain.no_cache,
         )),
       )
     assert handle(
@@ -589,7 +604,7 @@ pub fn a_settlement_that_could_not_be_stored_is_tried_again_test() -> Nil {
       fake_timer(inbox),
       inbox,
     )
-  let cost_micro = domain.cost_micro(allowed_route(), 5, 7)
+  let cost_micro = domain.cost_micro(allowed_route(), 5, 7, domain.no_cache)
   assert completion.billing == handler.Charged(cost_micro:)
   let made = calls(inbox)
   assert list.count(made, fn(call) { call == "settle" }) == 4
@@ -790,7 +805,12 @@ pub fn retries_get_their_own_ids_and_growing_pauses_test() -> Nil {
       handler.Completion(
         model: "model-a",
         output: "hi",
-        billing: handler.Charged(cost_micro: domain.cost_micro(route, 5, 7)),
+        billing: handler.Charged(cost_micro: domain.cost_micro(
+          route,
+          5,
+          7,
+          domain.no_cache,
+        )),
         save_failure: None,
         retries: ["http_429", "http_429"],
       ),
@@ -1019,6 +1039,7 @@ pub fn a_retry_after_longer_than_the_pause_is_obeyed_test() -> Nil {
           allowed_route(),
           5,
           7,
+          domain.no_cache,
         )),
         save_failure: None,
         retries: ["http_429"],

@@ -28,7 +28,7 @@ pub fn hub_listens_only_locally_by_default_test() -> Nil {
   assert config.bind == "127.0.0.1"
   assert config.port == 4000
   assert config.turn_seconds == 900
-  assert config.claim_seconds == 60
+  assert config.claim_seconds == 20
   assert config.turn_request_limit == 12
   assert config.input_tokens == 99_000
 }
@@ -244,6 +244,18 @@ pub fn images_are_off_until_their_tokens_are_set_test() -> Nil {
   // One image takes at most a quarter of the input, here of 99 000 tokens.
   use value <- list.each(["-1", "many", "1.5", "24751"])
   assert with(name, value) == Error(Invalid(name))
+}
+
+pub fn marks_for_the_prompt_cache_need_both_of_its_prices_test() -> Nil {
+  let mode = "KUMOREN_PROMPT_CACHE"
+  let cached = "KUMOREN_CACHED_INPUT_PRICE"
+  let written = "KUMOREN_CACHE_WRITE_PRICE"
+  let assert Ok(_) = with(mode, "")
+  let assert Ok(_) = with(cached, "1")
+  assert with(mode, "always") == Error(Invalid(mode))
+  assert with(cached, "0") == Error(Invalid(cached))
+  assert with(written, "cheap") == Error(Invalid(written))
+  assert with(mode, "cache_control") == Error(Invalid(cached))
 }
 
 /// A part of them would leave the hub without servers in silence.

@@ -30,6 +30,8 @@ fn slow_provider(parts: Int) -> models.Provider {
       output: "synthetic output",
       input_tokens: 100,
       output_tokens: 10,
+      cached_input_tokens: 0,
+      cache_write_tokens: 0,
     ))
   })
 }

@@ -65,7 +65,8 @@ pub fn settled(
     }
     Ok(mcp_calls.Reused) ->
       held_call.refuse(context, call, "reused_call_id", changed_text)
-    Ok(mcp_calls.Unfinished) -> reply.defect("a list without its questions")
+    Ok(mcp_calls.Unfinished) | Ok(mcp_calls.TooMany) ->
+      reply.defect("a list without its questions")
     Error(refusal) -> free_call.refused(refusal)
   }
 }
@@ -88,6 +89,9 @@ pub fn settle(
       call_id:,
       tool:,
       arguments:,
+      session_id: grant.session_id,
+      address: None,
+      limit: None,
     ))
     // The same list was sent twice to us, and the other one was faster.
     use <- bool.guard(earlier != mcp_calls.New, Ok(Nil))

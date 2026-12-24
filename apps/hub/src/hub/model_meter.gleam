@@ -11,6 +11,7 @@ import people
 import pog
 import rights
 import sessions
+import wisp
 
 pub fn claimed(db: pog.Connection, grant: identity.Grant) -> models.Meter {
   models.guarded_meter(
@@ -19,6 +20,11 @@ pub fn claimed(db: pog.Connection, grant: identity.Grant) -> models.Meter {
     payers(_, grant.session_id),
     model_record.admitted(_, grant),
     model_record.refused(db, grant, _),
+    fn(reason) {
+      wisp.log_warning(
+        "hold of " <> grant.turn_id <> " not returned: " <> reason,
+      )
+    },
   )
 }
 

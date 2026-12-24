@@ -258,8 +258,8 @@ pub const only = offered.only
 /// and `tools`. Leave out a tool to hide it. Each has `name`, `description`,
 /// `input_schema`, `mode` (`ask` for a person's yes to each call, or `allow`), and
 /// `output_schema`: of an answer the model sees only the fields that it names, and
-/// `{"type": "string"}` shows every text, errors too. The caller checks that `person`
-/// may publish in `scope`.
+/// `{"type": "string"}` shows every text. Optional: `opens`, the argument that is an
+/// address, and `turn_limit`, calls in a turn. The caller checks the right of `person`.
 pub fn publish_server(
   store: Catalog,
   scope scope: String,

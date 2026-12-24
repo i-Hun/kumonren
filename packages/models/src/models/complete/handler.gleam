@@ -189,6 +189,7 @@ fn replay(
       output: saved.output,
       input_tokens: saved.input_tokens,
       output_tokens: saved.output_tokens,
+      cache: saved.cache,
     )
   Ok(finish(job, request_id, answer, None, retries))
 }
@@ -224,10 +225,10 @@ fn attempt(
     series.permit(meter, job.policy, request_id)
     |> result.map_error(meter_refusal),
   )
-  use <- bool.lazy_guard(when: permission == series.Abandoned, return: fn() {
-    use <- bool.guard(when: !job.go_on(), return: Error(AlreadyRequested))
+  let pass_on = fn(reason, refusal) {
+    use <- bool.guard(when: !job.go_on(), return: Error(refusal))
     let number = number + 1
-    let retries = list.append(retries, ["no_answer"])
+    let retries = list.append(retries, [reason])
     let next_id = series.attempt_id(command.request_id, number)
     use found <- result.try(
       series.find(answers, next_id) |> result.map_error(AnswersUnavailable),
@@ -236,6 +237,12 @@ fn attempt(
       Some(saved) -> replay(job, next_id, saved, retries)
       None -> attempt(job, number:, sends:, started_ms:, retries:)
     }
+  }
+  use <- bool.lazy_guard(when: permission == series.Abandoned, return: fn() {
+    pass_on("no_answer", AlreadyRequested)
+  })
+  use <- bool.lazy_guard(when: permission == series.Released, return: fn() {
+    pass_on("released", AlreadyReleased)
   })
   let started_ms = case started_ms {
     Some(at) -> at
@@ -248,6 +255,7 @@ fn attempt(
       input: job.input,
       images: job.images,
       max_output_tokens: domain.max_output_tokens(route),
+      cache_hints: domain.cache_hints(route),
       show: option.map(command.show, fn(show) {
         fn(text) { show(request_id, text) }
       }),
@@ -261,6 +269,7 @@ fn attempt(
           output: answer.output,
           input_tokens: answer.input_tokens,
           output_tokens: answer.output_tokens,
+          cache: answer.cache,
         )
       let save_failure = case answers.save(request_id, saved) {
         Ok(Nil) -> None
@@ -302,12 +311,18 @@ fn finish(
     False -> Held(maximum_micro: maximum_micro, reason: NoUsage)
     True -> {
       let cost_micro =
-        domain.cost_micro(route, answer.input_tokens, answer.output_tokens)
+        domain.cost_micro(
+          route,
+          answer.input_tokens,
+          answer.output_tokens,
+          answer.cache,
+        )
       let usage =
         ports.Usage(
           model_actual: answer.model,
           input_tokens: answer.input_tokens,
           output_tokens: answer.output_tokens,
+          cache: answer.cache,
           cost_micro: cost_micro,
         )
       case settlement.settle(job.meter, job.timer, request_id, usage) {

@@ -6,13 +6,14 @@ import gleam/list
 import gleam/result
 import pog
 import storage
-import usage/domain
 import usage/find_drift/sql
 
 /// First the budgets, then the shares.
 pub fn drift(
   db: pog.Connection,
-) -> Result(List(domain.Drift), storage.Failure) {
+  budget: fn(String, String, Int, Int, Int, Int, Int) -> drift,
+  share: fn(String, String, Int, Int) -> drift,
+) -> Result(List(drift), storage.Failure) {
   use budgets <- result.try(
     sql.find_drift(db) |> result.map_error(storage.failure),
   )
@@ -21,23 +22,18 @@ pub fn drift(
   )
   list.append(
     list.map(budgets.rows, fn(row) {
-      domain.Drift(
-        account: row.account,
-        period: row.period,
-        settled_micro: row.settled_micro,
-        charged_micro: row.charged_micro,
-        reserved_micro: row.reserved_micro,
-        held_micro: row.held_micro,
-        mismatched_requests: row.mismatched_requests,
+      budget(
+        row.account,
+        row.period,
+        row.settled_micro,
+        row.charged_micro,
+        row.reserved_micro,
+        row.held_micro,
+        row.mismatched_requests,
       )
     }),
     list.map(shares.rows, fn(row) {
-      domain.ShareDrift(
-        account: row.account,
-        period: row.period,
-        used_micro: row.used_micro,
-        counted_micro: row.counted_micro,
-      )
+      share(row.account, row.period, row.used_micro, row.counted_micro)
     }),
   )
 }
