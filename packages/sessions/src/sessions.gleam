@@ -10,8 +10,9 @@ import sessions/close_stopped/handler as close_handler
 import sessions/complete_turn/handler as complete
 import sessions/confirm_stop/handler as confirm_handler
 import sessions/conversation
+import sessions/conversation_list/postgres as conversation_list
 import sessions/domain
-import sessions/fail_turn/handler as fail_handler
+import sessions/fail_turn/handler as fail
 import sessions/open_turn/handler as open_handler
 import sessions/ports
 import sessions/read_session/handler as read_handler
@@ -136,6 +137,9 @@ pub const sandbox_operations = operations.operations
 
 pub const per_turn_sandbox = domain.per_turn_sandbox
 
+/// The list of conversations, their titles and their removal.
+pub const conversations = conversation_list.conversations
+
 pub fn accept_message(
   store: MessageStore,
   session_id id: String,
@@ -204,9 +208,8 @@ pub fn lock_claim(
   id: String,
   number: Int,
 ) -> Result(steering.Inbox, Refusal) {
-  use _ <- result.map(
-    renewal.check(tx, id, number) |> result.map_error(refused),
-  )
+  let live = renewal.check(tx, id, number) |> result.map_error(refused)
+  use _ <- result.map(live)
   steering.locked(tx, id)
 }
 
@@ -263,8 +266,7 @@ pub fn fail_turn(
   claim_number claim_number: Int,
   code code: String,
 ) -> Result(Failed, Refusal) {
-  let command = fail_handler.Command(turn_id:, claim_number:, code:)
-  case fail_handler.handle(store, command) {
+  case fail.handle(store, fail.Command(turn_id:, claim_number:, code:)) {
     Ok(domain.TurnFailed) -> Ok(TurnFailed)
     Ok(domain.TurnFailedBefore) -> Ok(TurnFailedBefore)
     Error(reason) -> Error(refused(reason))

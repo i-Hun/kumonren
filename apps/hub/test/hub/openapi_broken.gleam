@@ -35,6 +35,24 @@ pub fn member_check_fails(
   Context(..context, conversations:)
 }
 
+/// Whose the conversations are cannot be read.
+pub fn owners_fail(context: Context, failure: storage.Failure) -> Context {
+  let conversations =
+    context.Conversations(..context.conversations, of_all: fn() {
+      Error(failure)
+    })
+  Context(..context, conversations:)
+}
+
+/// A change of a conversation cannot be recorded.
+pub fn change_fails(context: Context, failure: storage.Failure) -> Context {
+  let conversations =
+    context.Conversations(..context.conversations, record_change: fn(_, _) {
+      Error(failure)
+    })
+  Context(..context, conversations:)
+}
+
 pub fn accept_fails(context: Context, refusal: sessions.Refusal) -> Context {
   Context(..context, accept_message: fn(_, _, _, _) { Error(refusal) })
 }

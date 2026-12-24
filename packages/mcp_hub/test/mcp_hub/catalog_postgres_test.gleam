@@ -5,6 +5,7 @@ import gleam/dict
 import gleam/int
 import gleam/list
 import gleam/option.{None}
+import gleam/result
 import gleam/string
 import mcp_hub
 import mcp_hub/support
@@ -180,6 +181,43 @@ pub fn a_switch_is_in_the_action_log_once_test() -> Nil {
       #(audit.Person("bob"), "mcp.server_off", Ok(audit.Code(name))),
       #(audit.Person("bob"), "mcp.server_on", Ok(audit.Code(name))),
     ]
+}
+
+pub fn a_restore_switches_every_server_off_test() -> Nil {
+  use _, db <- support.with_store
+  let catalog = mcp_hub.catalog(db)
+  let scope = "team/" <> support.fresh_name()
+  let #(on, off) = #(support.fresh_name(), support.fresh_name())
+  list.each([on, off], fn(name) {
+    let assert Ok(_) =
+      mcp_hub.publish_server(catalog, scope, name, body("one"), "ada")
+  })
+  let switch = fn(name, enabled) {
+    mcp_hub.switch_server(catalog, scope, name, enabled, "bob")
+  }
+  assert switch(off, False) == Ok(Nil)
+  // Other tests may have left servers that are on.
+  let found = fn(name) {
+    mcp_hub.describe_tool(catalog, [scope], name <> "/one") |> result.is_ok
+  }
+  assert found(on)
+  let assert Ok(count) = catalog.switch_all_off()
+  assert count >= 1
+  assert !found(on)
+  assert mcp_hub.routes(catalog, fn(_) { Nil }) == Ok([])
+  assert catalog.switch_all_off() == Ok(0)
+  // Only a server that was on is in the action log.
+  let assert Ok(actions) = audit.actions(db, after: 0, limit: 100_000)
+  assert list.filter_map(actions, fn(recorded) {
+      let audit.Action(actor:, name:, target:, facts:, ..) = recorded.action
+      case target == scope && actor == audit.Installation {
+        True -> Ok(#(name, dict.get(facts, "server")))
+        False -> Error(Nil)
+      }
+    })
+    == [#("mcp.server_off", Ok(audit.Code(on)))]
+  assert switch(on, True) == Ok(Nil)
+  assert found(on)
 }
 
 pub fn versions_published_at_once_do_not_mix_test() -> Nil {
