@@ -33,13 +33,6 @@ pub fn last_event_id_means_a_position_test() {
   assert turn_events.cursor(Ok("")) == turn_events.Invalid
 }
 
-pub fn only_our_bearer_token_is_accepted_test() {
-  assert turn_events.bearer_matches(Ok("Bearer secret"), "secret")
-  assert !turn_events.bearer_matches(Ok("Bearer other"), "secret")
-  assert !turn_events.bearer_matches(Ok("secret"), "secret")
-  assert !turn_events.bearer_matches(Error(Nil), "secret")
-}
-
 pub fn an_ended_turn_with_nothing_new_has_no_stream_test() {
   assert turn_events.plan(Ok(audit.Page(events: [], next: audit.Ended)))
     == turn_events.NoContent

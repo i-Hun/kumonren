@@ -7,7 +7,6 @@ import gleam/bit_array
 import gleam/bool
 import gleam/crypto
 import gleam/http.{Get, Post}
-import gleam/http/request.{Request}
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
@@ -15,13 +14,12 @@ import gleam/result
 import gleam/string
 import gleam/time/timestamp
 import hub/context.{type Context}
+import hub/cookies
 import hub/pages
 import hub/record
 import hub/reply
-import people.{type Person, type Visit}
+import people.{type Visit}
 import wisp.{type Request, type Response}
-
-const session_cookie = "kumoren"
 
 const attempt_cookie = "kumoren_attempt"
 
@@ -68,7 +66,7 @@ fn invite(request: Request, ctx: Context) -> Response {
     None -> {
       let form_key = crypto.strong_random_bytes(32) |> bit_array.base16_encode
       pages.local_login(form_key)
-      |> put(
+      |> cookies.put(
         request,
         False,
         guest_cookie,
@@ -80,7 +78,7 @@ fn invite(request: Request, ctx: Context) -> Response {
 }
 
 fn visit(request: Request, ctx: Context) -> Result(Visit, people.Refusal) {
-  case cookie(request, ctx, session_cookie, wisp.PlainText) {
+  case cookies.session(request, ctx) {
     Ok(cookie) -> people.resume_session(ctx.people, ctx.company, cookie:)
     Error(Nil) -> Error(people.NotSignedIn)
   }
@@ -95,16 +93,6 @@ pub fn require_visit(
     Ok(visit) -> next(visit)
     Error(refusal) -> refuse(refusal)
   }
-}
-
-/// The API: whoever has the token acts as the local user.
-pub fn require_token(
-  request: Request,
-  ctx: Context,
-  next: fn(Person) -> Response,
-) -> Response {
-  use <- record.require_token(ctx, request, ctx.access_token, "api")
-  next(people.local_user)
 }
 
 /// A form that this browser got from us, and no other site.
@@ -123,8 +111,7 @@ pub fn form(
 }
 
 fn local(request: Request, ctx: Context) -> Response {
-  let guest =
-    cookie(request, ctx, guest_cookie, wisp.Signed) |> result.try(unstamp)
+  let guest = cookies.signed(request, ctx, guest_cookie) |> result.try(unstamp)
   case guest {
     Error(Nil) -> bad_form(ctx)
     Ok(form_key) -> {
@@ -155,7 +142,13 @@ fn begin(request: Request, provider: people.Provider) -> Response {
     Ok(address) -> {
       let value = stamp(people.attempt_to_text(attempt), people.attempt_seconds)
       wisp.redirect(address)
-      |> put(request, True, attempt_cookie, value, people.attempt_seconds)
+      |> cookies.put(
+        request,
+        True,
+        attempt_cookie,
+        value,
+        people.attempt_seconds,
+      )
     }
     Error(refusal) -> refuse(refusal)
   }
@@ -171,7 +164,7 @@ fn finish(
   use <- wisp.require_method(request, Get)
   let query = wisp.get_query(request)
   let attempt =
-    cookie(request, ctx, attempt_cookie, wisp.Signed)
+    cookies.signed(request, ctx, attempt_cookie)
     |> result.try(unstamp)
     |> result.try(people.attempt_from_text)
   let outcome = case
@@ -205,7 +198,7 @@ fn finish(
       refuse(refusal)
     }
   }
-  |> put(request, True, attempt_cookie, "", 0)
+  |> cookies.put(request, True, attempt_cookie, "", 0)
 }
 
 fn welcome(
@@ -214,26 +207,20 @@ fn welcome(
   signed_in: people.SignedIn,
 ) -> Response {
   wisp.redirect("/")
-  |> put(
-    request,
-    option.is_some(ctx.company),
-    session_cookie,
-    signed_in.cookie,
-    people.session_seconds,
-  )
+  |> cookies.keep_session(request, ctx, signed_in.cookie)
 }
 
 /// It works also when the provider gives no answer: only the form key needs the
 /// session, and it comes from the cookie.
 fn sign_out(request: Request, ctx: Context) -> Response {
-  case cookie(request, ctx, session_cookie, wisp.PlainText) {
+  case cookies.session(request, ctx) {
     Error(Nil) -> wisp.redirect("/")
     Ok(cookie) -> {
       use _ <- form(request, ctx, people.form_key(cookie))
       case people.sign_out(ctx.people, cookie:) {
         Ok(Nil) ->
           wisp.redirect("/")
-          |> put(request, option.is_some(ctx.company), session_cookie, "", 0)
+          |> cookies.clear_session(request, ctx)
         Error(refusal) -> refuse(refusal)
       }
     }
@@ -257,47 +244,6 @@ fn refuse(refusal: people.Refusal) -> Response {
     people.UnknownPerson | people.LocalUser ->
       reply.defect("people: unexpected refusal")
     people.Failed(detail:) -> reply.defect("people: " <> detail)
-  }
-}
-
-/// With a company the hub is behind HTTPS, and `__Host-` makes the browser refuse
-/// a cookie that another host of the same domain planted. The local user may come
-/// through plain HTTP on this computer, where browsers take no such cookie.
-fn put(
-  response: Response,
-  request: Request,
-  company: Bool,
-  name: String,
-  value: String,
-  seconds: Int,
-) -> Response {
-  let security = case name == session_cookie {
-    True -> wisp.PlainText
-    False -> wisp.Signed
-  }
-  case company {
-    True ->
-      wisp.set_cookie(
-        response,
-        Request(..request, scheme: http.Https),
-        "__Host-" <> name,
-        value,
-        security,
-        seconds,
-      )
-    False -> wisp.set_cookie(response, request, name, value, security, seconds)
-  }
-}
-
-fn cookie(
-  request: Request,
-  ctx: Context,
-  name: String,
-  security: wisp.Security,
-) -> Result(String, Nil) {
-  case ctx.company {
-    Some(_) -> wisp.get_cookie(request, "__Host-" <> name, security)
-    None -> wisp.get_cookie(request, name, security)
   }
 }
 

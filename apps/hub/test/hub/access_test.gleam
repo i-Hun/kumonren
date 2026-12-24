@@ -334,6 +334,7 @@ pub fn every_route_asks_who_it_is_test() {
     #(Post, "/api/v1/sessions/s-1/messages"),
     #(Get, "/api/v1/sessions/s-1"),
     #(Post, "/api/v1/sessions/s-1/turns/t-1/stop"),
+    #(Get, "/api/v1/me"),
     #(Post, "/ask"),
     #(Get, "/session/s-1"),
     #(Post, "/session/s-1/turns/t-1/stop"),

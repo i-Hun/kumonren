@@ -24,6 +24,7 @@ import gleam/result
 import gleam/string
 import people/attempt
 import people/check_person/handler as check_person
+import people/check_session/handler as check_session
 import people/disable_person/handler as disable_person
 import people/domain
 import people/list_people/handler as list_people
@@ -270,6 +271,18 @@ pub fn resume_session(
       resume_session.Broken(detail:) -> Failed(detail:)
     }
   })
+}
+
+/// Does the session hold: for an open answer. Asking keeps no session alive.
+pub fn session_holds(
+  store: Store,
+  provider: Option(Provider),
+  cookie cookie: String,
+) -> Result(Bool, Refusal) {
+  secret.from_text(cookie)
+  |> result.map(check_session.handle(store, provider, _))
+  |> result.unwrap(Ok(False))
+  |> result.map_error(store_refusal)
 }
 
 /// The `form_key` of the session with this cookie. It says nothing about whether

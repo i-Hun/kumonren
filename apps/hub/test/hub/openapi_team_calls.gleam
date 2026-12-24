@@ -5,6 +5,7 @@ import gleam/http.{Get, Post}
 import gleam/json
 import gleam/option.{None, Some}
 import gleam/string
+import hub/api_session_support.{without_form_key}
 import hub/company_people.{someone}
 import hub/context.{type Context}
 import hub/openapi.{type Operation}
@@ -126,6 +127,7 @@ fn send_message(of: Operation, team: Team) {
       say(session, "r-2", "Hello"),
     ),
     try(context, 401, without_token(request)),
+    try(context, 403, without_form_key(context, request)),
     try(context, 404, message(team.foreign, session, "r-1", "Hello")),
     try(context, 400, raw(post(path, "r-3", []), "{")),
     try(context, 413, say(session, "r-3", string.repeat("a", 200_000))),
@@ -198,6 +200,12 @@ fn stop_turn(of: Operation, team: Team) {
     stopping,
     stop(context, 409, failed, ended.id),
     expect(context, of, 401, without_token(request(team.root, queued, id))),
+    expect(
+      context,
+      of,
+      403,
+      without_form_key(context, request(team.root, queued, id)),
+    ),
     expect(context, of, 404, request(team.foreign, queued, id)),
     stop(context, 404, queued, support.fresh("turn")),
     stop(context, 422, "a.b", id),
