@@ -210,3 +210,32 @@ pub fn images_are_off_until_their_tokens_are_set_test() {
   use value <- list.each(["-1", "many", "1.5", "24751"])
   assert with(name, value) == Error(Invalid(name))
 }
+
+/// A part of them would leave the hub without servers in silence.
+pub fn the_settings_of_mcp_servers_come_together_test() {
+  let settings = [
+    #("KUMOREN_MCP_CERTIFICATES", "/certificates"),
+    #("KUMOREN_MCP_SECRET", string.repeat("m", 32)),
+    #("KUMOREN_MCP_GATEWAY_CONFIG", "/gateway/config.json"),
+    #("KUMOREN_MCP_HOST", "hub"),
+  ]
+  let with = fn(mcp) { read(list.append(support.settings(), mcp)) }
+  let assert Ok(none) = with([])
+  assert none.mcp == None
+  let assert Ok(empty) =
+    with(list.map(settings, fn(setting) { #(setting.0, "") }))
+  assert empty.mcp == None
+  let assert Ok(all) = with(settings)
+  let assert Some(mcp) = all.mcp
+  assert mcp.host == "hub"
+  assert mcp.gateway_config == "/gateway/config.json"
+  list.each(settings, fn(setting) {
+    let rest = list.filter(settings, fn(other) { other != setting })
+    assert with(rest) == Error(Missing(setting.0))
+  })
+  let name = "KUMOREN_MCP_SECRET"
+  let secret = fn(value) { with(list.append(settings, [#(name, value)])) }
+  assert secret("short") == Error(Invalid(name))
+  // The turn key: whoever has one of them must not have the other.
+  assert secret(string.repeat("k", 32)) == Error(Invalid(name))
+}

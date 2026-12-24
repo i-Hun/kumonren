@@ -285,4 +285,44 @@ if docker compose exec -T engine nslookup postgres >/dev/null 2>&1; then
   fail "the engine reaches the database"
 fi
 echo "ok: the engine has no database and no provider key"
+
+# The gateway to MCP servers: it takes nothing without a turn token, learns of a
+# server from the catalog, and only the hub reaches it.
+server() { docker compose exec -T hub /app/entrypoint.sh run server "$@"; }
+gateway() { # path
+  docker compose exec -T hub wget -S -O /dev/null --header 'mcp-method: tools/call' \
+    --header 'content-type: application/json' --post-data '{}' \
+    "http://mcp-gateway:3000$1" 2>&1 || true
+}
+refused="$(gateway /mcp)"
+echo "$refused" | grep -q 'HTTP/1.1 401' || fail "a call without a token: $refused"
+loads() { docker compose logs --no-log-prefix mcp-gateway | grep -c 'loaded config from' || true; }
+before="$(loads)"
+published="$(echo '{"url":"http://smoke.invalid/mcp","protocol":"2026-07-28",
+  "description":"Smoke","tools":[{"name":"find","description":"Finds",
+  "input_schema":{},"mode":"allow"}]}' |
+  server publish local company smoke /dev/stdin)" || fail "no server was published"
+case "$published" in
+  *"smoke has "*) ;;
+  *) fail "published: $published" ;;
+esac
+# An earlier run switched it off.
+server on local company smoke >/dev/null || fail "the server was not switched on"
+echo "key" | server key local company smoke x-key /dev/stdin >/dev/null ||
+  fail "the key was not kept"
+known=0
+for _ in $(seq 20); do
+  if docker compose exec -T hub grep -q smoke.invalid /gateway/config.json &&
+    [ "$(loads)" -gt "$before" ]; then
+    known=1
+    break
+  fi
+  sleep 1
+done
+[ "$known" -eq 1 ] || fail "the gateway does not read of a new server"
+server off local company smoke >/dev/null || fail "the server was not switched off"
+if docker compose exec -T engine nslookup mcp-gateway >/dev/null 2>&1; then
+  fail "the engine reaches the gateway"
+fi
+echo "ok: the gateway reads the servers of the catalog and takes no call without a token"
 echo "compose smoke: ok"
