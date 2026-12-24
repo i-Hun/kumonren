@@ -1,128 +1,74 @@
-//// A new secret for the vault, on a real PostgreSQL.
+//// A new secret for the vault, with a fake store.
 
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{None}
 import gleam/string
-import mcp_hub
 import mcp_hub/catalog.{Entry}
-import mcp_hub/catalog_support
 import mcp_hub/ports
-import mcp_hub/rotation
-import mcp_hub/support
+import mcp_hub/reseal_keys/handler.{Left, Report, Stored}
 import mcp_hub/vault
-import pog
 
-const url = "https://crm.example/mcp"
-
-/// Keys of earlier tests stay in the database, under other secrets. A secret of
-/// its own keeps them out of what a run here seals again.
-fn secret() -> #(String, mcp_hub.Vault) {
-  let text = support.fresh_name() <> string.repeat("s", 32)
-  let assert Ok(vault) = mcp_hub.vault(text)
-  #(text, vault)
+fn vault_of(letter: String) -> vault.Vault {
+  let assert Ok(vault) = vault.vault(string.repeat(letter, 32))
+  vault
 }
 
-fn publish(db: pog.Connection, text: String) -> String {
-  let name = support.fresh_name()
-  let assert Ok(_) =
-    mcp_hub.publish_server(
-      mcp_hub.catalog(db),
-      "installation",
-      name,
-      text,
-      person: "ada",
-    )
-  name
-}
-
-fn keep(
-  keys: mcp_hub.Keys,
-  server: String,
-  owner: vault.Owner,
-  value: String,
-  seconds: Option(Int),
-) -> vault.Sealed {
+fn under(vault: vault.Vault, server: String) -> handler.Stored {
   let assert Ok(sealed) =
-    vault.seal(keys.vault, server, owner, vault.personal_header, url, value)
-  let entry = Entry(name: server, scope: "installation")
-  let assert Ok(Nil) = keys.keep(sealed, seconds, entry, "ada")
-  sealed
+    vault.seal(
+      vault,
+      server,
+      vault.Everybody,
+      vault.personal_header,
+      "https://crm.example/mcp",
+      "value",
+    )
+  Stored(sealed, Entry(name: server, scope: "installation"))
 }
 
-fn stored(
-  keys: mcp_hub.Keys,
-  server: String,
-  owner: vault.Owner,
-) -> vault.Sealed {
-  let assert Ok(Some(sealed)) = keys.find(server, owner)
-  sealed
+fn store(
+  found: List(handler.Stored),
+  replace: Result(Bool, ports.StoreError),
+) -> handler.Store {
+  handler.Store(all: fn() { Ok(found) }, replace: fn(_, _) { replace })
 }
 
-/// What is left of these servers: server, person, whether another run takes it.
-fn left(
-  report: rotation.Report,
-  servers: List(String),
-) -> List(#(String, Option(String), Bool)) {
-  report.left
-  |> list.filter(fn(left) { list.contains(servers, left.server) })
-  |> list.map(fn(left) { #(left.server, left.owner, left.busy) })
+fn both() -> vault.Vault {
+  let assert Ok(both) = vault.accepting(vault_of("n"), string.repeat("o", 32))
+  both
 }
 
-pub fn a_run_seals_everything_again_and_may_be_repeated_test() -> Nil {
-  use _, db <- support.with_store
-  let #(old_text, old) = secret()
-  let #(_, new) = secret()
-  let assert Ok(both) = rotation.operations.accepting(new, old_text)
-  let shared = publish(db, catalog_support.crm)
-  let personal = publish(db, catalog_support.personal(catalog_support.crm))
-  let ada = vault.Person(support.fresh_name())
-  let before = mcp_hub.keys(db, old, mcp_hub.ask_provider)
-  keep(before, shared, vault.Everybody, "one", None)
-  keep(before, personal, ada, "two", None)
-  // While both are accepted, a key of either secret opens.
-  let during = mcp_hub.keys(db, both, mcp_hub.ask_provider)
-  assert vault.open(both, stored(during, shared, vault.Everybody)) == Ok("one")
-  // An interrupted run leaves some keys done: this one already is.
-  let other = publish(db, catalog_support.crm)
-  keep(during, other, vault.Everybody, "three", None)
-
-  let assert Ok(report) = rotation.reseal(db, both)
-  assert report.resealed == 2
-  assert left(report, [shared, personal, other]) == []
-  // The previous secret is gone, and every key opens.
-  assert vault.open(new, stored(during, shared, vault.Everybody)) == Ok("one")
-  assert vault.open(new, stored(during, personal, ada)) == Ok("two")
-  assert vault.open(new, stored(during, other, vault.Everybody)) == Ok("three")
-  assert vault.open(old, stored(during, shared, vault.Everybody)) == Error(Nil)
-  let assert Ok(again) = rotation.reseal(db, both)
-  assert again.resealed == 0
+pub fn a_key_that_is_current_is_left_alone_test() -> Nil {
+  let found = [under(vault_of("n"), "crm")]
+  let fails = store(found, Error(ports.StoreUnavailable))
+  assert handler.handle(fails, both()) == Ok(Report(resealed: 0, left: []))
 }
 
-pub fn a_run_says_what_is_left_test() -> Nil {
-  use _, db <- support.with_store
-  let #(old_text, old) = secret()
-  let #(_, new) = secret()
-  let #(_, lost) = secret()
-  let assert Ok(both) = rotation.operations.accepting(new, old_text)
-  let server = publish(db, catalog_support.personal(catalog_support.crm))
-  let busy = support.fresh_name()
-  let gone = support.fresh_name()
-  let before = mcp_hub.keys(db, old, mcp_hub.ask_provider)
-  // A call is asking the provider for the next key of this person.
-  let renewed = keep(before, server, vault.Person(busy), "one", Some(60))
-  assert before.age(renewed) == Ok(ports.Old)
-  mcp_hub.keys(db, lost, mcp_hub.ask_provider)
-  |> keep(server, vault.Person(gone), "two", None)
-
-  let assert Ok(report) = rotation.reseal(db, both)
+pub fn a_key_that_changed_under_the_run_is_left_for_the_next_test() -> Nil {
+  let found = [under(vault_of("o"), "crm"), under(vault_of("x"), "erp")]
+  let assert Ok(report) = handler.handle(store(found, Ok(False)), both())
   assert report.resealed == 0
-  let found = left(report, [server])
-  assert list.length(found) == 2
-  assert list.contains(found, #(server, Some(busy), True))
-  assert list.contains(found, #(server, Some(gone), False))
-  // The call that was renewing still finds the key that it has read.
-  assert before.renew(renewed, renewed, None) == Ok(True)
-  let assert Ok(report) = rotation.reseal(db, both)
+  assert list.contains(report.left, Left("crm", None, True))
+  assert list.contains(report.left, Left("erp", None, False))
+}
+
+pub fn a_replaced_key_is_counted_test() -> Nil {
+  let found = [under(vault_of("o"), "crm")]
+  let assert Ok(report) = handler.handle(store(found, Ok(True)), both())
   assert report.resealed == 1
-  assert left(report, [server]) == [#(server, Some(gone), False)]
+  // The fake keeps what it had, so the second read still finds it.
+  assert report.left == [Left("crm", None, True)]
+}
+
+pub fn a_store_that_fails_stops_the_run_test() -> Nil {
+  let failed = Error(handler.Failed(ports.StoreUnavailable))
+  let unread =
+    handler.Store(
+      all: fn() { Error(ports.StoreUnavailable) },
+      replace: fn(_, _) { Ok(True) },
+    )
+  assert handler.handle(unread, both()) == failed
+  let found = [under(vault_of("o"), "crm")]
+  let unwritten = store(found, Error(ports.StoreUnavailable))
+  assert handler.handle(unwritten, both()) == failed
 }

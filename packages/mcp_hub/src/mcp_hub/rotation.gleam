@@ -64,6 +64,7 @@ fn left_line(left: handler.Left) -> String {
   key
   <> case left.busy {
     True -> ": in use, run again"
-    False -> ": neither secret opens it, it has to be given again"
+    False ->
+      ": neither secret opens it: check the previous one, or give the key again"
   }
 }
