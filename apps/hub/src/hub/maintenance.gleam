@@ -44,7 +44,7 @@ pub type Task {
   )
 }
 
-/// The list of the installation, with the reasons in `docs/MAINTENANCE.md`.
+/// The list of the installation, with the reasons in `docs/adr/0066-scheduled-maintenance.md`.
 pub fn tasks(db: pog.Connection) -> List(Task) {
   [
     Task("maintenance_unsent_holds", hour, fn() {
@@ -67,14 +67,29 @@ pub fn release_unsent(
     |> result.map_error(string.inspect),
   )
   let store = usage.postgres(db)
-  use released, request_id <- list.try_fold(requests, 0)
+  // One bad record must not keep the money of the ones after it.
+  let #(released, failed) = {
+    use #(released, failed), request_id <- list.fold(requests, #(0, None))
+    case release(store, request_id) {
+      Ok(count) -> #(released + count, failed)
+      Error(reason) -> #(released, option.or(failed, Some(reason)))
+    }
+  }
+  case failed {
+    None -> Ok(released)
+    Some(reason) -> Error(reason)
+  }
+}
+
+/// How many holds this call returned.
+fn release(store: usage.Store, request_id: String) -> Result(Int, String) {
   case usage.release(store, request_id:) {
-    Ok(usage.Done) -> Ok(released + 1)
+    Ok(usage.Done) -> Ok(1)
     // Another pass or a late sender was first.
     Ok(usage.Repeated)
     | Error(usage.AlreadySent)
     | Error(usage.AlreadySettled)
-    | Error(usage.AlreadyReleased) -> Ok(released)
+    | Error(usage.AlreadyReleased) -> Ok(0)
     Error(usage.Invalid(_) as refusal)
     | Error(usage.LimitReached(_) as refusal)
     | Error(usage.Failed(_) as refusal)

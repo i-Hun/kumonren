@@ -10,7 +10,7 @@ Some work follows from no request of a person. Its failure must be visible, and 
 
 This work runs as Oban jobs inside the hub ([ADR-0043](0043-job-queue-in-postgres.md)). A separate process appears only if a measurement shows that these jobs slow down the requests of people.
 
-Every task has its own queue. Its key is the number of the period since 1970, UTC: hours for an hourly task. Every copy of the hub asks for the current period, and the queue keeps one job per key, so two copies do not run a task twice. A job runs at least once: after a crash it runs again, so every task is safe to repeat. A failed job is tried three times, and the next period tries again. A period in which no hub runs is not made up: each task takes everything that is due.
+Every task has its own queue. Its key is the number of the period since 1970, UTC: hours for an hourly task. Every copy of the hub asks for the current period, and the queue keeps one job per key, so two copies do not run a task twice. A job runs at least once: after a crash it runs again, so every task is safe to repeat. A failed job is tried three times, and the next period tries again. A period in which no hub runs is not made up: the next run takes what is due, up to a thousand holds a run.
 
 `/app/entrypoint.sh run maintenance` (from the source: `gleam run -- maintenance`) shows the last run of each task and the last error.
 
@@ -18,7 +18,7 @@ Every task has its own queue. Its key is the number of the period since 1970, UT
 
 | Task and queue | Period | Work | Safe to repeat because |
 |---|---|---|---|
-| `maintenance_unsent_holds` | hour | Returns the money reserved for a model request that was not sent for a day: its hub or engine is gone | A released reservation stays released, and a sent one is refused |
+| `maintenance_unsent_holds` | hour | Returns the money reserved for a model request that was not sent for a day: its hub or engine is gone | A released reservation stays released, and a sent one is refused. A repeat of a released request goes under the next id |
 | `maintenance_finished_jobs` | day | Deletes jobs that ended more than 30 days ago | Only ended jobs are deleted |
 
 ### Looked at and not here
