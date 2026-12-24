@@ -16,6 +16,7 @@ pub type Description {
     description: String,
     /// JSON.
     input_schema: String,
+    output: catalog.Output,
     asks: Bool,
     /// The version of MCP that the server speaks.
     protocol: String,
@@ -41,6 +42,7 @@ pub fn handle(
     name:,
     description: tool.description,
     input_schema: tool.input_schema,
+    output: tool.output,
     asks: tool.mode == catalog.Ask,
     protocol: catalog.protocol_text(about.protocol),
   )
