@@ -2,6 +2,7 @@
 """Recall question set and baselines for the memory engine decision (ADR-0020).
 
 Usage: run.py check | fts [--json] | dense [--json]
+              | rerank [--device DEVICE] [--json]
 Protocol: the top 5 results for a question are compared with its `relevant`.
 Each item an engine returns maps to its source record, duplicates are dropped
 and the first 5 distinct records count.
@@ -16,6 +17,9 @@ fts: PostgreSQL full text in Docker, `russian` config, OR of the question's
 lexemes, ts_rank_cd then id; latency by psql `\\timing`.
 dense: exact cosine, multilingual-e5-small on CPU, latency of embedding and
 search; uv run --with sentence-transformers python -B <this file> dense
+rerank: the best 300 records of dense, reordered by bge-reranker-v2-m3 on
+--device (cpu by default); run it like dense. It is a REFERENCE row, not the
+frozen baseline: the threshold is not recomputed from it.
 
 PROPOSED threshold, not in force until the owner accepts ADR-0020. A candidate
 engine passes only if both hold:
@@ -47,6 +51,9 @@ TOP = 5
 IMAGE = "postgres:18-alpine"
 MODEL = "intfloat/multilingual-e5-small"
 REVISION = "614241f622f53c4eeff9890bdc4f31cfecc418b3"
+RERANKER = "BAAI/bge-reranker-v2-m3"
+RERANKER_REVISION = "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
+CANDIDATES = 300  # Hindsight's own default limit
 SEED = 70
 PSQL = "psql -h 127.0.0.1 -U postgres -X -q -At -v ON_ERROR_STOP=1".split()
 # A lexeme is quoted by the rules of tsquery, not of SQL.
@@ -186,7 +193,8 @@ def fts(records, questions):
     return summary("fts", questions, *parse_fts(output, questions))
 
 
-def dense(records, questions):
+def dense(records, questions, engine="dense", reorder=None):
+    """Exact cosine; `reorder` may rank the best CANDIDATES records again."""
     from sentence_transformers import SentenceTransformer
 
     model = SentenceTransformer(MODEL, revision=REVISION, device="cpu")
@@ -196,22 +204,49 @@ def dense(records, questions):
 
     ids = [record["id"] for record in records]
     passages = embed([f"passage: {record['text']}" for record in records])
-    embed(["query: warm-up"])
+
+    def answer(question):
+        similarity = passages @ embed([f"query: {question}"])[0]
+        best = [key for _, key in sorted(zip((-similarity).tolist(), ids))]
+        return (reorder(question, best[:CANDIDATES]) if reorder else best)[:TOP]
+
+    answer("warm-up")  # not measured
     ranked, times = [], []
     for question in questions:
         start = time.perf_counter()
-        similarity = passages @ embed([f"query: {question['question']}"])[0]
-        best = sorted(zip((-similarity).tolist(), ids))[:TOP]
+        best = answer(question["question"])
         times.append((time.perf_counter() - start) * 1000)
-        ranked.append([key for _, key in best])
-    return summary("dense", questions, ranked, times)
+        ranked.append(best)
+    return summary(engine, questions, ranked, times)
+
+
+def rerank(records, questions, device):
+    import torch
+    from sentence_transformers import CrossEncoder
+
+    model = CrossEncoder(
+        RERANKER, revision=RERANKER_REVISION, device=device, activation_fn=torch.nn.Identity()
+    )
+    texts = {record["id"]: record["text"] for record in records}
+
+    def reorder(question, keys):
+        pairs = [(question, texts[key]) for key in keys]
+        scores = model.predict(pairs, batch_size=32, show_progress_bar=False).tolist()
+        order = sorted(range(len(keys)), key=lambda n: -scores[n])  # stable: ties keep dense order
+        return [keys[n] for n in order]
+
+    result = dense(records, questions, "rerank", reorder)
+    return result | {"reranker": RERANKER, "device": device}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=("check", "fts", "dense"))
+    parser.add_argument("command", choices=("check", "fts", "dense", "rerank"))
+    parser.add_argument("--device", help="rerank: device of the reranker, cpu by default")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    if args.device is not None and args.command != "rerank":
+        parser.error("--device configures the reranker, use it with rerank only")
     try:
         records, questions = load()
         problems = check(records, questions)
@@ -222,13 +257,18 @@ def main():
     if args.command == "check":
         print(f"data ok: {len(records)} records, {len(questions)} questions")
         return
-    result = {"fts": fts, "dense": dense}[args.command](records, questions)
+    if args.command == "rerank":
+        result = rerank(records, questions, args.device or "cpu")
+    else:
+        result = {"fts": fts, "dense": dense}[args.command](records, questions)
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
     scores, latency = result["score"], result["latency_ms"]
     print(f"{result['engine']}: score {scores['all']:.3f} (en {scores['en']:.3f}, ru {scores['ru']:.3f})")
     print(f"latency per query: p50 {latency['p50']} ms, p95 {latency['p95']} ms")
+    if "reranker" in result:
+        print(f"reranker: {result['reranker']} on {result['device']}")
 
 
 if __name__ == "__main__":
