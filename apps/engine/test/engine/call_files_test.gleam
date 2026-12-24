@@ -219,6 +219,8 @@ pub fn nothing_is_called_without_a_place_for_the_answers_test() -> Nil {
     told(hub),
     "out.jsonl is missing or not a regular file",
   )
+  // Nobody knows here whether the list had begun before.
+  assert string.contains(told(hub), "some of its calls may have been made")
 }
 
 /// The sandbox may stop while the person decides, and forgets `/tmp`.

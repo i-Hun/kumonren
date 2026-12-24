@@ -44,18 +44,24 @@ pub fn allow_calls(
   turn_id: String,
   calls: List(#(String, String, String)),
 ) -> Result(Nil, ports.StoreError) {
-  use #(request_id, tool, arguments) <- list.try_each(calls)
-  use _ <- result.try(
-    domain.check_identifier(request_id, "request_id")
+  use digests <- result.try(
+    list.try_map(calls, fn(call) {
+      let #(request_id, tool, arguments) = call
+      use _ <- result.try(domain.check_identifier(request_id, "request_id"))
+      domain.action(turn_id:, tool:, arguments:) |> result.map(domain.digest)
+    })
     |> result.map_error(ports.Refused),
   )
-  use action <- result.try(
-    domain.action(turn_id:, tool:, arguments:)
-    |> result.map_error(ports.Refused),
+  let ids = list.map(calls, fn(call) { call.0 })
+  let tools = list.map(calls, fn(call) { call.1 })
+  let inputs = list.map(calls, fn(call) { call.2 })
+  use returned <- result.try(
+    sql.allow_calls(tx, list_id, ids, tools, inputs, digests) |> shared.query,
   )
-  let digest = domain.digest(action)
-  sql.allow_call(tx, list_id, request_id, tool, arguments, digest)
-  |> shared.changed
+  case returned.count == list.length(calls) {
+    True -> Ok(Nil)
+    False -> Error(ports.StoreDefect(detail: "a call of the list has no yes"))
+  }
 }
 
 /// `None` without a record, `Some(None)` for a record without a result.

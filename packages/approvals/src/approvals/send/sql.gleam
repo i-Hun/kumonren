@@ -8,24 +8,26 @@ import gleam/dynamic/decode
 import gleam/option.{type Option}
 import pog
 
-/// The yes for a list becomes a yes for one of its calls, of the same person. It
-/// lasts as long as the question could.
+/// The yes for a list becomes a yes for each of its calls, of the same person. It
+/// lasts as long as the question could. One statement, because a transaction has
+/// five seconds and a list may have a thousand calls.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
-pub fn allow_call(
+pub fn allow_calls(
   db: pog.Connection,
   arg_1: String,
-  arg_2: String,
-  arg_3: String,
-  arg_4: String,
-  arg_5: String,
+  arg_2: List(String),
+  arg_3: List(String),
+  arg_4: List(String),
+  arg_5: List(String),
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- The yes for a list becomes a yes for one of its calls, of the same person. It
--- lasts as long as the question could.
+  "-- The yes for a list becomes a yes for each of its calls, of the same person. It
+-- lasts as long as the question could. One statement, because a transaction has
+-- five seconds and a list may have a thousand calls.
 insert into approvals.request (
   request_id,
   turn_id,
@@ -40,11 +42,11 @@ insert into approvals.request (
   expires_at
 )
 select
-  $2::text,
+  call.id,
   turn_id,
-  $3::text,
-  $4::text,
-  $5::text,
+  call.tool_name,
+  call.input,
+  call.digest,
   approvers,
   'approved',
   decided_by,
@@ -52,14 +54,16 @@ select
   created_at,
   clock_timestamp() + (expires_at - created_at)
 from approvals.request
+cross join unnest($2::text[], $3::text[], $4::text[], $5::text[])
+  as call (id, tool_name, input, digest)
 where request_id = $1;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
-  |> pog.parameter(pog.text(arg_2))
-  |> pog.parameter(pog.text(arg_3))
-  |> pog.parameter(pog.text(arg_4))
-  |> pog.parameter(pog.text(arg_5))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_2))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_3))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_4))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_5))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
