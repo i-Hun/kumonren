@@ -72,7 +72,7 @@ pub fn read(
     use found <- result.map(
       skill_hub.read_skill(
         skill_hub.postgres(context.db),
-        scopes: use_in,
+        scopes: [skill.scope, ..use_in],
         scope: skill.scope,
         name: skill.name,
         label: skills.in_use,
