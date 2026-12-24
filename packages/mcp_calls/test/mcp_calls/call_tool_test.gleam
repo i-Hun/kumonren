@@ -4,6 +4,7 @@ import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/json
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import mcp_calls.{Answered, Failed, NoAnswer, Refused}
 
@@ -23,6 +24,16 @@ fn call_for(
   arguments: String,
   schema: String,
 ) -> mcp_calls.Outcome {
+  call_with(gateway, protocol, arguments, schema, None)
+}
+
+fn call_with(
+  gateway: mcp_calls.Gateway,
+  protocol: String,
+  arguments: String,
+  schema: String,
+  key: Option(#(String, String)),
+) -> mcp_calls.Outcome {
   let assert Ok(output) = json.parse(schema, mcp_calls.output_schema_decoder())
   mcp_calls.call_tool(
     gateway,
@@ -31,6 +42,7 @@ fn call_for(
     server: "crm",
     tool: "find",
     protocol:,
+    key:,
     arguments:,
     output:,
   )
@@ -80,6 +92,24 @@ pub fn an_older_server_gets_no_newer_fields_test() -> Nil {
   let assert Ok(#(_, body)) = process.receive(sent, 0)
   assert string.contains(body, "kumoren.dev/call")
   assert !string.contains(body, "io.modelcontextprotocol")
+}
+
+pub fn a_key_is_one_more_header_and_not_in_the_body_test() -> Nil {
+  let sent = process.new_subject()
+  let gateway = fn(headers, body) {
+    process.send(sent, #(headers, body))
+    Error(Nil)
+  }
+  let with = fn(key) {
+    let _ = call_with(gateway, "2025-11-25", "{}", any_text, key)
+    let assert Ok(request) = process.receive(sent, 0)
+    request
+  }
+  let #(headers, body) = with(Some(#("x-kumoren-key", "s3cret")))
+  assert list.key_find(headers, "x-kumoren-key") == Ok("s3cret")
+  assert !string.contains(body, "s3cret")
+  let #(without, _) = with(None)
+  assert list.length(without) == list.length(headers) - 1
 }
 
 pub fn arguments_that_are_no_object_are_not_sent_test() -> Nil {
