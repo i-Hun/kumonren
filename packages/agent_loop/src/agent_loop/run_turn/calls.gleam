@@ -13,6 +13,7 @@ import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 
 pub fn messages(entries: List(domain.Entry)) -> List(ports.Message) {
@@ -29,11 +30,17 @@ pub fn messages(entries: List(domain.Entry)) -> List(ports.Message) {
 pub fn paired(messages: List(ports.Message)) -> List(ports.Message) {
   case messages {
     [] -> []
-    [ports.Assistant(tool_calls: calls, ..) as answer, ..rest] -> {
-      let #(results, others) = list.partition(rest, answers(_, calls))
-      [answer, ..list.append(results, paired(others))]
-    }
-    [message, ..rest] -> [message, ..paired(rest)]
+    [message, ..rest] ->
+      case message {
+        ports.Assistant(tool_calls: calls, ..) -> {
+          let #(results, others) = list.partition(rest, answers(_, calls))
+          [message, ..list.append(results, paired(others))]
+        }
+        ports.System(_) | ports.User(_) | ports.ToolResult(..) -> [
+          message,
+          ..paired(rest)
+        ]
+      }
   }
 }
 
@@ -41,7 +48,7 @@ fn answers(message: ports.Message, calls: List(ports.ToolCall)) -> Bool {
   case message {
     ports.ToolResult(call_id, ..) ->
       list.any(calls, fn(call) { call.id == call_id })
-    _ -> False
+    ports.System(_) | ports.User(_) | ports.Assistant(..) -> False
   }
 }
 
@@ -60,7 +67,7 @@ pub fn assistant_count(messages: List(ports.Message)) -> Int {
   list.fold(messages, 0, fn(count, message) {
     case message {
       ports.Assistant(..) -> count + 1
-      _ -> count
+      ports.System(_) | ports.User(_) | ports.ToolResult(..) -> count
     }
   })
 }
@@ -78,7 +85,9 @@ fn cut_replies_loop(messages: List(ports.Message), count: Int) -> Int {
       if text == domain.cut_reply_text
     -> cut_replies_loop(rest, count + 1)
     [ports.Assistant(..), ..rest] -> cut_replies_loop(rest, 0)
-    [_, ..rest] -> cut_replies_loop(rest, count)
+    [ports.System(_), ..rest]
+    | [ports.User(_), ..rest]
+    | [ports.ToolResult(..), ..rest] -> cut_replies_loop(rest, count)
   }
 }
 
@@ -87,7 +96,7 @@ pub fn call_ids(messages: List(ports.Message)) -> List(String) {
     case message {
       ports.Assistant(tool_calls: calls, ..) ->
         Ok(list.map(calls, fn(call) { call.id }))
-      _ -> Error(Nil)
+      ports.System(_) | ports.User(_) | ports.ToolResult(..) -> Error(Nil)
     }
   })
   |> list.flatten
@@ -99,32 +108,35 @@ pub fn pending(messages: List(ports.Message)) -> List(ports.ToolCall) {
     list.filter_map(messages, fn(message) {
       case message {
         ports.ToolResult(call_id, ..) -> Ok(call_id)
-        _ -> Error(Nil)
+        ports.System(_) | ports.User(_) | ports.Assistant(..) -> Error(Nil)
       }
     })
-  case last_assistant(messages) {
-    Ok(ports.Assistant(tool_calls: calls, ..)) ->
-      list.filter(calls, fn(call) { !list.contains(answered, call.id) })
-    _ -> []
-  }
+  last_calls(messages)
+  |> list.filter(fn(call) { !list.contains(answered, call.id) })
 }
 
 /// The reply text when the transcript ends with an assistant reply without calls.
 pub fn ended(messages: List(ports.Message)) -> Option(String) {
   case list.last(messages) {
     Ok(ports.Assistant(text:, tool_calls: [], ..)) -> Some(text)
-    _ -> None
+    Ok(ports.Assistant(..))
+    | Ok(ports.System(_))
+    | Ok(ports.User(_))
+    | Ok(ports.ToolResult(..))
+    | Error(Nil) -> None
   }
 }
 
-fn last_assistant(messages: List(ports.Message)) -> Result(ports.Message, Nil) {
+/// The calls of the last assistant reply; none without such a reply.
+fn last_calls(messages: List(ports.Message)) -> List(ports.ToolCall) {
   list.reverse(messages)
-  |> list.find(fn(message) {
+  |> list.find_map(fn(message) {
     case message {
-      ports.Assistant(..) -> True
-      _ -> False
+      ports.Assistant(tool_calls: calls, ..) -> Ok(calls)
+      ports.System(_) | ports.User(_) | ports.ToolResult(..) -> Error(Nil)
     }
   })
+  |> result.unwrap([])
 }
 
 /// Rename ids that repeat a reply, another call of this reply or a dispatched
@@ -266,15 +278,18 @@ pub fn outcomes(
     let said = fn(content) {
       domain.Said(ports.ToolResult(call.id, content, None))
     }
-    case tool_problem(call, tools), dict.get(found, call.id) {
-      Some(problem), _ -> said(problem)
-      None, Ok(tools.Returned(_, content)) -> said(content)
-      None, Ok(tools.Showed(_, content, image)) ->
-        domain.Said(ports.ToolResult(call.id, content, Some(image)))
-      None, Ok(tools.Errored(_, message)) -> said(message)
-      None, Ok(tools.Aborted(_)) -> said(domain.aborted_text)
-      None, Ok(tools.NeedsHuman(_)) -> domain.Held(call.id)
-      None, Error(_) -> said(domain.missing_report_text)
+    case tool_problem(call, tools) {
+      Some(problem) -> said(problem)
+      None ->
+        case dict.get(found, call.id) {
+          Ok(tools.Returned(_, content)) -> said(content)
+          Ok(tools.Showed(_, content, image)) ->
+            domain.Said(ports.ToolResult(call.id, content, Some(image)))
+          Ok(tools.Errored(_, message)) -> said(message)
+          Ok(tools.Aborted(_)) -> said(domain.aborted_text)
+          Ok(tools.NeedsHuman(_)) -> domain.Held(call.id)
+          Error(_) -> said(domain.missing_report_text)
+        }
     }
   })
 }
@@ -289,14 +304,16 @@ pub fn stops_queue(
   let found = by_call(reports)
   list.any(batch, fn(call) {
     let change = asks_exclusive(tools, call.name)
-    case tool_problem(call, tools), dict.get(found, call.id) {
-      Some(_), _ -> change
-      None, Ok(tools.Returned(..))
-      | None, Ok(tools.Showed(..))
-      | None, Ok(tools.NeedsHuman(_))
-      -> False
-      None, Ok(tools.Errored(_, message)) -> change || domain.uncertain(message)
-      None, Ok(tools.Aborted(_)) | None, Error(_) -> True
+    case tool_problem(call, tools) {
+      Some(_) -> change
+      None ->
+        case dict.get(found, call.id) {
+          Ok(tools.Returned(..))
+          | Ok(tools.Showed(..))
+          | Ok(tools.NeedsHuman(_)) -> False
+          Ok(tools.Errored(_, message)) -> change || domain.uncertain(message)
+          Ok(tools.Aborted(_)) | Error(_) -> True
+        }
     }
   })
 }

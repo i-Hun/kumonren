@@ -159,7 +159,7 @@ pub fn plan_session(
       list.split_while(copy.opening, fn(line) {
         case line.message {
           System(_) -> True
-          _ -> False
+          User(_) | ModelReply(..) | ToolResult(..) -> False
         }
       })
     let lines = list.flatten([rules, past, task, copy.rest])
@@ -297,7 +297,7 @@ fn tokens(lines: List(Line), image_tokens: Int) -> Int {
   list.fold(lines, 0, fn(total, line) {
     let image = case line.message {
       ToolResult(image: Some(_), ..) -> image_tokens + image_room
-      _ -> 0
+      ToolResult(image: None, ..) | System(_) | User(_) | ModelReply(..) -> 0
     }
     total + estimate(line.message) + image
   })

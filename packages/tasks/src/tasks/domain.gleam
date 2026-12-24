@@ -216,28 +216,32 @@ pub fn transition(
     True -> Todo
     False -> Ready
   }
-  case actor, status, event {
-    System, Todo, ParentsFinished if !facts.unfinished_parents -> Ok(Ready)
-    System, Ready, ParentAdded if facts.unfinished_parents -> Ok(Todo)
-    System, Running, LeaseExpired -> Ok(Ready)
-    Worker, Ready, Claim -> Ok(Running)
-    Worker, Running, Release -> Ok(Ready)
-    Worker, Running, Block -> Ok(Blocked)
-    Worker, Running, Finish ->
-      case facts.review_required {
-        True -> Ok(Review)
-        False -> Ok(Done)
-      }
-    Owner, Blocked, Unblock -> Ok(waiting)
-    Owner, Review, Accept -> Ok(Done)
-    Owner, Review, SendBack -> Ok(waiting)
-    Owner, Todo, Cancel
-    | Owner, Ready, Cancel
-    | Owner, Running, Cancel
-    | Owner, Blocked, Cancel
-    | Owner, Review, Cancel
-    -> Ok(Cancelled)
-    _, _, _ -> Error(NotAllowed)
+  let finished = case facts.review_required {
+    True -> Review
+    False -> Done
+  }
+  let move = fn(allowed: Bool, to: Status) -> Result(Status, Refusal) {
+    bool.guard(when: allowed, return: Ok(to), otherwise: fn() {
+      Error(NotAllowed)
+    })
+  }
+  let by = fn(who: Actor, from: Status) { actor == who && status == from }
+  case event {
+    ParentsFinished ->
+      move(by(System, Todo) && !facts.unfinished_parents, Ready)
+    ParentAdded -> move(by(System, Ready) && facts.unfinished_parents, Todo)
+    LeaseExpired -> move(by(System, Running), Ready)
+    Claim -> move(by(Worker, Ready), Running)
+    Release -> move(by(Worker, Running), Ready)
+    Block -> move(by(Worker, Running), Blocked)
+    Finish -> move(by(Worker, Running), finished)
+    Unblock -> move(by(Owner, Blocked), waiting)
+    Accept -> move(by(Owner, Review), Done)
+    SendBack -> move(by(Owner, Review), waiting)
+    Cancel -> {
+      let open = [Todo, Ready, Running, Blocked, Review]
+      move(actor == Owner && list.contains(open, status), Cancelled)
+    }
   }
 }
 

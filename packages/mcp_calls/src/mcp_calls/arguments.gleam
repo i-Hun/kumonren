@@ -1,0 +1,98 @@
+//// The arguments of a call as one text: what the person sees, what is stored
+//// and what the gateway says it will send are compared letter by letter. Pure.
+
+import gleam/dict.{type Dict}
+import gleam/dynamic/decode.{type Decoder}
+import gleam/float
+import gleam/int
+import gleam/json.{type Json}
+import gleam/list
+import gleam/result
+import gleam/string
+
+/// The field of `_meta` that names the call to our hub. The server sees it too.
+pub const call_key = "kumoren.dev/call"
+
+/// The arguments have sorted keys, no spaces and no key twice.
+pub fn read_call(text: String) -> Result(#(String, String), Nil) {
+  let decoder = {
+    use tool <- decode.field("tool", decode.string)
+    use arguments <- decode.field("arguments", object())
+    decode.success(#(tool, json.to_string(arguments)))
+  }
+  json.parse(text, decoder) |> result.replace_error(Nil)
+}
+
+pub fn parse(text: String) -> Result(Json, Nil) {
+  json.parse(text, object()) |> result.replace_error(Nil)
+}
+
+/// The gateway reads and writes numbers again. It takes the digits as one whole
+/// number and multiplies it by a power of ten. Up to these limits both steps are
+/// exact. Beyond them the person would see another number than the server gets.
+const largest_digits = 9_007_199_254_740_992
+
+const largest_power = 22
+
+fn exact(
+  value: number,
+  write: fn(number) -> Json,
+  check: fn(number) -> Bool,
+) -> Decoder(Json) {
+  case check(value) {
+    True -> decode.success(write(value))
+    False ->
+      decode.failure(write(value), "a number that the gateway does not change")
+  }
+}
+
+/// Whole numbers stay as they are up to 64 bits.
+fn is_exact_int(value: Int) -> Bool {
+  value >= -9_223_372_036_854_775_808 && value <= 9_223_372_036_854_775_807
+}
+
+fn is_exact_float(value: Float) -> Bool {
+  let text = float.to_string(value)
+  let #(mantissa, exponent) =
+    string.split_once(text, "e") |> result.unwrap(#(text, "0"))
+  let #(whole, decimals) =
+    string.split_once(mantissa, ".") |> result.unwrap(#(mantissa, ""))
+  case int.parse(whole <> decimals), int.parse(exponent) {
+    Ok(digits), Ok(exponent) ->
+      int.absolute_value(digits) <= largest_digits
+      && int.absolute_value(exponent - string.length(decimals)) <= largest_power
+    _, _ -> False
+  }
+}
+
+/// The id of the call and its arguments in the `params` of `tools/call`.
+pub fn read_params(params: String) -> Result(#(String, String), Nil) {
+  let decoder = {
+    use call_id <- decode.subfield(["_meta", call_key], decode.string)
+    use arguments <- decode.field("arguments", object())
+    decode.success(#(call_id, json.to_string(arguments)))
+  }
+  json.parse(params, decoder) |> result.replace_error(Nil)
+}
+
+fn object() -> Decoder(Json) {
+  decode.map(decode.dict(decode.string, value()), sorted)
+}
+
+fn sorted(fields: Dict(String, Json)) -> Json {
+  dict.to_list(fields)
+  |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
+  |> json.object
+}
+
+fn value() -> Decoder(Json) {
+  use <- decode.recursive
+  decode.one_of(decode.map(decode.string, json.string), [
+    decode.then(decode.int, exact(_, json.int, is_exact_int)),
+    decode.then(decode.float, exact(_, json.float, is_exact_float)),
+    decode.map(decode.bool, json.bool),
+    decode.map(decode.list(value()), json.preprocessed_array),
+    object(),
+    decode.map(decode.optional(decode.string), json.nullable(_, json.string)),
+  ])
+}

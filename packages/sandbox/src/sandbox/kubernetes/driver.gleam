@@ -93,7 +93,8 @@ fn run(
           limit_bytes: domain.output_limit + spare_bytes,
         )
         |> result.map_error(status.command_failure)
-      _ -> Error(ports.NotRunning)
+      domain.Absent | domain.Changing | domain.Stopped | domain.Broken ->
+        Error(ports.NotRunning)
     },
   )
   bit_array.to_string(printed)

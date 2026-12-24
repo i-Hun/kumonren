@@ -69,6 +69,15 @@ pub fn finish(
   changed.rows != []
 }
 
+/// Finishes every open operation: the launcher that ran them is gone. The
+/// answer is how many.
+pub fn finish_all(db: pog.Connection) -> Result(Int, storage.Failure) {
+  use changed <- result.map(
+    sql.finish_all(db) |> result.map_error(storage.failure),
+  )
+  changed.count
+}
+
 /// The sandbox of one ended turn, to be removed. `mark_removed` is there only
 /// when no operation is open: otherwise a late call may bring the sandbox back.
 pub type Ended {
@@ -129,10 +138,18 @@ pub type Operations {
     ) -> Result(Bool, storage.Failure),
     finish: fn(pog.Connection, String) -> Result(Bool, storage.Failure),
     ended: fn(pog.Connection) -> Result(List(Ended), storage.Failure),
+    /// For a restored database: finishes every open operation.
+    finish_all: fn(pog.Connection) -> Result(Int, storage.Failure),
     /// The name of the sandbox of one turn, by its id.
     turn_name: fn(String) -> String,
   )
 }
 
 pub const operations =
-  Operations(admit:, finish:, ended:, turn_name: domain.turn_sandbox_name)
+  Operations(
+    admit:,
+    finish:,
+    finish_all:,
+    ended:,
+    turn_name: domain.turn_sandbox_name,
+  )

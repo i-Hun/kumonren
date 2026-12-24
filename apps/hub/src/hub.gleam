@@ -58,7 +58,8 @@ pub fn main() -> Nil {
             <> " | team ADMIN_ID NAME PERSON_ID | spend [turns] | limits"
             <> " | limit person ID MICRO|none | limit team NAME MICRO|none"
             <> " | server ..."
-            <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]",
+            <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]"
+            <> " | rights-now | restored RIGHTS_FILE | restored --without-rights",
           )
       }
   }
@@ -200,6 +201,14 @@ fn name_administrator(
   case rights.first_administrator(rights.postgres(db), person:) {
     // Whoever is one already has appointed others or not.
     Ok(_) | Error(rights.AdministratorExists) -> Ok(Nil)
-    Error(refusal) -> Error("administrator: " <> string.inspect(refusal))
+    Error(rights.Invalid(_) as refusal)
+    | Error(rights.NotFound as refusal)
+    | Error(rights.Denied as refusal)
+    | Error(rights.TeamExists as refusal)
+    | Error(rights.RoleChanged as refusal)
+    | Error(rights.LastAdministrator as refusal)
+    | Error(rights.TryAgain as refusal)
+    | Error(rights.Failed(_) as refusal) ->
+      Error("administrator: " <> string.inspect(refusal))
   }
 }
