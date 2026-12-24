@@ -37,14 +37,24 @@ const part =
   "[ -f \"$1\" ] || exit 80
 tail -c \"+$2\" < \"$1\" 2>/dev/null | head -c \"$3\" | base64 -w 0"
 
-const first =
-  "case \"$1\" in */*)
+/// Puts a part at its place in a file on the side, so that a part that comes
+/// twice or late changes nothing.
+const put =
+  "[ ! -e \"$1\" ] || [ -f \"$1\" ] || exit 80
+printf %s \"$4\" | base64 -d | dd of=\"$2\" oflag=seek_bytes seek=\"$3\" conv=notrunc status=none"
+
+/// Behind the last part. The file itself is touched only when the whole content
+/// is there. It keeps its mode and its links.
+const finish =
+  " || exit 1
+trap 'rm -f \"$2\"' EXIT
+[ \"$(sha256sum < \"$2\")\" = \"$5  -\" ] ||
+  { echo 'the file was not written: parts of the content are missing, try again'; exit 1; }
+case \"$1\" in */*)
   directory=\"${1%/*}\"
   [ -z \"$directory\" ] || mkdir -p -- \"$directory\" || exit 1
 esac
-printf %s \"$2\" | base64 -d > \"$1\""
-
-const next = "printf %s \"$2\" | base64 -d >> \"$1\""
+cat \"$2\" > \"$1\""
 
 /// The bytes of a file of up to `limit` bytes, or what to tell the model. The
 /// file may change meanwhile: its digest is taken before the first part and must
@@ -72,11 +82,7 @@ pub fn read(run: Run, path: String, limit: Int) -> Result(BitArray, String) {
     ),
   )
   use content <- result.try(parts(run, path, size, <<>>))
-  let actual =
-    crypto.hash(crypto.Sha256, content)
-    |> bit_array.base16_encode
-    |> string.lowercase
-  case actual == digest {
+  case digest_of(content) == digest {
     True -> Ok(content)
     False -> Error(changed(path))
   }
@@ -105,38 +111,56 @@ fn parts(
   }
 }
 
+fn digest_of(content: BitArray) -> String {
+  crypto.hash(crypto.Sha256, content)
+  |> bit_array.base16_encode
+  |> string.lowercase
+}
+
 fn changed(path: String) -> String {
   path <> " changed while it was read: try again when nothing writes to it"
 }
 
-/// Replaces a file and makes the directories to it. After an error, which is
-/// what to tell the model, the file may hold a part of the content.
+/// Replaces a file and makes the directories to it. An error is what to tell the
+/// model. The old file stays until all parts of the new content are there.
 pub fn write(run: Run, path: String, content: BitArray) -> Result(Nil, String) {
-  write_from(run, path, content, 0)
+  let size = bit_array.byte_size(content)
+  use content <- result.try(
+    bit_array.slice(content, 0, size)
+    |> result.replace_error("the content for " <> path <> " is not whole bytes"),
+  )
+  let digest = digest_of(content)
+  let side = "/tmp/kumoren-" <> digest_of(<<path:utf8, 0, digest:utf8>>)
+  write_from(run, path, side, content, digest, 0)
 }
 
 fn write_from(
   run: Run,
   path: String,
+  side: String,
   content: BitArray,
+  digest: String,
   offset: Int,
 ) -> Result(Nil, String) {
   let left = bit_array.byte_size(content) - offset
-  use <- bool.guard(left <= 0 && offset > 0, Ok(Nil))
   let size = int.min(write_bytes, left)
-  let script = case offset {
-    0 -> first
-    _ -> next
-  }
   use bytes <- result.try(
     bit_array.slice(content, offset, size)
-    |> result.replace_error("the content for " <> path <> " is not whole bytes"),
+    |> result.replace_error("no such part of the content for " <> path),
   )
-  use _ <- result.try(
-    ask(run, path, script, [bit_array.base64_encode(bytes, True)]),
-  )
-  // An empty file is written once too.
-  write_from(run, path, content, offset + int.max(size, 1))
+  let arguments = [
+    side,
+    int.to_string(offset),
+    bit_array.base64_encode(bytes, True),
+    digest,
+  ]
+  case size == left {
+    True -> ask(run, path, put <> finish, arguments) |> result.replace(Nil)
+    False -> {
+      use _ <- result.try(ask(run, path, put, arguments))
+      write_from(run, path, side, content, digest, offset + size)
+    }
+  }
 }
 
 fn ask(
