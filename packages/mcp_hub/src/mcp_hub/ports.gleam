@@ -6,6 +6,7 @@ import mcp_hub/catalog.{type Entry}
 import mcp_hub/domain
 import mcp_hub/vault.{type Sealed, type Vault}
 
+/// Why the store did not do a step.
 pub type StoreError {
   /// Not stored, or unknown. Safe to repeat the same request.
   StoreUnavailable
@@ -26,6 +27,8 @@ pub type Read {
   Read(name: String, sha256: String, content: String)
 }
 
+/// `add` gets name, digest and body, `read` the name and the turn, which is
+/// then recorded as a reader.
 pub type DocumentStore {
   DocumentStore(
     add: fn(String, String, String) -> Result(domain.Stored, StoreError),
@@ -60,6 +63,7 @@ pub type Calls {
   )
 }
 
+/// Why a text did not become the version in use.
 pub type PublishError {
   /// The name belongs to a server of another scope.
   ServerNameTaken

@@ -51,6 +51,7 @@ pub fn servers(
   |> result.map(list.flatten)
 }
 
+/// Why there is no tool.
 pub type Refusal {
   NoSuchTool
   Broken(detail: String)

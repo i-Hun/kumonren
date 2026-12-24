@@ -13,6 +13,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 
+/// The largest number of a report, positive or negative.
 pub const value_limit = 1_000_000_000_000_000
 
 /// Bytes. A larger body is refused before parsing, because the VM crashes on a
@@ -24,10 +25,12 @@ pub opaque type Report {
   Report(report_id: String, period: Period, unit: String, rows: List(Row))
 }
 
+/// The first and the last day, as the report writes them.
 pub type Period {
   Period(from: String, to: String)
 }
 
+/// The numbers of one store. `None` is a field that the report does not have.
 pub type Row {
   Row(
     store: String,
@@ -38,6 +41,7 @@ pub type Row {
   )
 }
 
+/// Why a body is no report.
 pub type ParseError {
   BodyTooLong
   NotAReport(error: json.DecodeError)

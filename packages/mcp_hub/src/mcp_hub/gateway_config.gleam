@@ -11,10 +11,12 @@ import gleam/result
 import gleam/string
 import mcp_hub/catalog
 
+/// A server that the gateway can reach. Both texts are checked in `render`.
 pub type Server {
   Server(name: String, url: String)
 }
 
+/// What an installation chooses. The files are only named, not read.
 pub type Settings {
   Settings(
     port: Int,
@@ -45,6 +47,7 @@ pub type Refusal {
   NameTwice(server: String)
 }
 
+/// Names the server and never its address, which may hold a password.
 pub fn refusal_to_string(refusal: Refusal) -> String {
   case refusal {
     NameNotAllowed(server:) | AddressNotAllowed(server:) | NameTwice(server:) ->
@@ -52,6 +55,7 @@ pub fn refusal_to_string(refusal: Refusal) -> String {
   }
 }
 
+/// JSON text. One server that is not allowed refuses the whole file.
 pub fn render(settings: Settings) -> Result(String, Refusal) {
   use _ <- result.try(
     list.try_fold(settings.servers, [], fn(before, server) {

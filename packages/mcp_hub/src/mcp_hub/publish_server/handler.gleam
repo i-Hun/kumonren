@@ -5,10 +5,13 @@ import gleam/result
 import mcp_hub/catalog
 import mcp_hub/ports
 
+/// `body` is the text that `catalog.read` takes. The caller has checked the
+/// right of the person.
 pub type Command {
   Command(scope: String, name: String, body: String, person: String)
 }
 
+/// Why the version in use stays as it was.
 pub type Refusal {
   InvalidServerName
   InvalidServer(problem: String)

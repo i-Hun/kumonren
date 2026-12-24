@@ -25,6 +25,7 @@ pub type Command {
   )
 }
 
+/// Why the gateway may not send the request.
 pub type Refusal {
   /// Only a call of a tool can be allowed.
   OtherMethod

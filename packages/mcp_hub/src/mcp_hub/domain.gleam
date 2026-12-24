@@ -29,6 +29,7 @@ pub opaque type TurnId {
   TurnId(value: String)
 }
 
+/// Which text breaks its rule. The text itself is not told.
 pub type Invalid {
   InvalidName
   InvalidTurnId
@@ -42,11 +43,13 @@ pub type Stored {
   Present(sha256: String)
 }
 
+/// The digest of the body, and whether this call stored it.
 pub type Receipt {
   Added(sha256: String)
   AlreadyThere(sha256: String)
 }
 
+/// 1 to 128 letters, digits, `-`, `_` and `.`, with no dot at the start.
 pub fn name(value: String) -> Result(Name, Invalid) {
   let characters = string.to_graphemes(value)
   let length = list.length(characters)
@@ -61,6 +64,7 @@ pub fn name(value: String) -> Result(Name, Invalid) {
   Ok(Name(value))
 }
 
+/// 1 to 64 letters, digits, `-` and `_`.
 pub fn turn_id(value: String) -> Result(TurnId, Invalid) {
   let characters = string.to_graphemes(value)
   let length = list.length(characters)
@@ -74,10 +78,12 @@ pub fn turn_id(value: String) -> Result(TurnId, Invalid) {
   Ok(TurnId(value))
 }
 
+/// The checked text.
 pub fn name_value(name: Name) -> String {
   name.value
 }
 
+/// The checked text.
 pub fn turn_id_value(turn: TurnId) -> String {
   turn.value
 }
