@@ -32,7 +32,7 @@ pub fn scores(
 }
 
 /// The first words of a question, each only as a whole: a part of `GitHub` would
-/// find `GitLab`.
+/// find `GitLab`. So `findCustomer` does not find `find_customer`.
 pub fn words(text: String) -> List(String) {
   string.slice(text, 0, question_limit)
   |> codes

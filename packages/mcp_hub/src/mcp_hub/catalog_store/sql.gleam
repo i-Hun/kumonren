@@ -109,10 +109,10 @@ for update;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type SwitchServerRow {
-  SwitchServerRow(name: String)
+  SwitchServerRow(was_enabled: Bool)
 }
 
-/// One row when this scope has such a server.
+/// One row when this scope has such a server: whether it was on before.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -124,15 +124,22 @@ pub fn switch_server(
   enabled: Bool,
 ) -> Result(pog.Returned(SwitchServerRow), pog.QueryError) {
   let decoder = {
-    use name <- decode.field(0, decode.string)
-    decode.success(SwitchServerRow(name:))
+    use was_enabled <- decode.field(0, decode.bool)
+    decode.success(SwitchServerRow(was_enabled:))
   }
 
-  "-- One row when this scope has such a server.
+  "-- One row when this scope has such a server: whether it was on before.
+with server_before as (
+  select name, enabled
+  from mcp_hub.server
+  where name = $1 and scope = $2
+  for update
+)
 update mcp_hub.server
 set enabled = $3
-where name = $1 and scope = $2
-returning name;
+from server_before
+where server.name = server_before.name
+returning server_before.enabled as was_enabled;
 "
   |> pog.query
   |> pog.parameter(pog.text(name))

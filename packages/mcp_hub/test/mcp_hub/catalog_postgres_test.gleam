@@ -1,5 +1,7 @@
 //// The catalog on a real PostgreSQL, with its texts in the registry.
 
+import audit
+import gleam/dict
 import gleam/int
 import gleam/list
 import gleam/option.{None}
@@ -122,21 +124,49 @@ pub fn a_server_that_is_off_is_absent_test() {
     let assert Ok(routes) = mcp_hub.routes(catalog, fn(_) { Nil })
     list.contains(routes, #(name, "http://server/mcp"))
   }
-  assert mcp_hub.switch_server(catalog, scope, name, False)
+  assert mcp_hub.switch_server(catalog, scope, name, False, "ada")
     == Error(mcp_hub.NoSuchServer)
   let assert Ok(_) = publish(catalog, name, "one")
   assert routed()
-  assert mcp_hub.switch_server(catalog, scope, name, False) == Ok(Nil)
+  assert mcp_hub.switch_server(catalog, scope, name, False, "ada") == Ok(Nil)
   assert !routed()
   assert !has(catalog, name, "one")
   // A new version does not switch it on.
   let assert Ok(_) = publish(catalog, name, "two")
   assert !has(catalog, name, "two")
-  assert mcp_hub.switch_server(catalog, "team/other", name, True)
+  assert mcp_hub.switch_server(catalog, "team/other", name, True, "eve")
     == Error(mcp_hub.NoSuchServer)
   assert !has(catalog, name, "two")
-  assert mcp_hub.switch_server(catalog, scope, name, True) == Ok(Nil)
+  assert mcp_hub.switch_server(catalog, scope, name, True, "ada") == Ok(Nil)
   assert has(catalog, name, "two")
+}
+
+pub fn a_switch_is_in_the_action_log_once_test() {
+  use _, db <- support.with_store
+  let catalog = mcp_hub.catalog(db)
+  // The log of this scope alone.
+  let scope = "team/" <> support.fresh_name()
+  let name = support.fresh_name()
+  let assert Ok(_) =
+    mcp_hub.publish_server(catalog, scope, name, body("one"), "ada")
+  let switch = mcp_hub.switch_server(catalog, scope, name, _, "bob")
+  assert switch(True) == Ok(Nil)
+  assert switch(False) == Ok(Nil)
+  assert switch(False) == Ok(Nil)
+  assert switch(True) == Ok(Nil)
+  let assert Ok(actions) = audit.actions(db, after: 0, limit: 100_000)
+  assert list.filter_map(actions, fn(recorded) {
+      let audit.Action(actor:, name: action, target:, facts:, ..) =
+        recorded.action
+      case target == scope && string.starts_with(action, "mcp.") {
+        True -> Ok(#(actor, action, dict.get(facts, "server")))
+        False -> Error(Nil)
+      }
+    })
+    == [
+      #(audit.Person("bob"), "mcp.server_off", Ok(audit.Code(name))),
+      #(audit.Person("bob"), "mcp.server_on", Ok(audit.Code(name))),
+    ]
 }
 
 pub fn versions_published_at_once_do_not_mix_test() {

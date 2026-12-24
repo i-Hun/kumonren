@@ -293,14 +293,15 @@ pub fn publish_server(
 }
 
 /// A server that is switched off disappears for everybody at once. The caller
-/// checks who may do that in `scope`.
+/// checks who may do that in `scope`. A change is in the action log.
 pub fn switch_server(
   store: Catalog,
   scope scope: String,
   name name: String,
   enabled enabled: Bool,
+  person person: String,
 ) -> Result(Nil, CatalogRefusal) {
-  case store.switch(catalog.Entry(name:, scope:), enabled) {
+  case store.switch(catalog.Entry(name:, scope:), enabled, person) {
     Ok(True) -> Ok(Nil)
     Ok(False) -> Error(NoSuchServer)
     Error(error) -> Error(catalog_error(error))

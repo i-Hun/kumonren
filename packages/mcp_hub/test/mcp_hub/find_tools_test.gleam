@@ -157,6 +157,31 @@ pub fn the_word_itself_comes_before_words_like_it_test() {
     == ["git/customers", "git/a1"]
 }
 
+pub fn the_name_of_the_server_does_not_matter_for_a_tie_test() {
+  let tool = fn(name) {
+    "{\"url\":\"http://r/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\""
+    <> name
+    <> "\",\"description\":\"d\",\"input_schema\":{},\"mode\":\"allow\"}]}"
+  }
+  let store =
+    ports.Catalog(
+      ..store(),
+      entries: fn() {
+        Ok([Entry("git", "installation"), Entry("long-name", "installation")])
+      },
+      body: fn(entry: catalog.Entry) {
+        case entry.name {
+          "git" -> Ok(Some(tool("get_report")))
+          _ -> Ok(Some(tool("report")))
+        }
+      },
+    )
+  let assert Ok(found) =
+    mcp_hub.find_tools(store, everything, "report", fn(_) { Nil })
+  assert list.map(found, fn(tool) { tool.reference })
+    == ["long-name/report", "git/get_report"]
+}
+
 pub fn an_ending_does_not_hide_a_word_test() {
   use #(text, asked) <- list.each([
     #("Lists bugs", "bug"),

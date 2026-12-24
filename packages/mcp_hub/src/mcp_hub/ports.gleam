@@ -72,7 +72,7 @@ pub type Catalog {
     body: fn(Entry) -> Result(Option(String), StoreError),
     /// The number of the version, and whether it is a new one.
     publish: fn(Entry, String, String) -> Result(#(Int, Bool), PublishError),
-    /// Whether this scope has such a server.
-    switch: fn(Entry, Bool) -> Result(Bool, StoreError),
+    /// Whether this scope has such a server. Who did it comes last.
+    switch: fn(Entry, Bool, String) -> Result(Bool, StoreError),
   )
 }

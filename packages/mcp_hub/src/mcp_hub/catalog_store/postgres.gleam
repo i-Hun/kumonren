@@ -11,6 +11,7 @@ import gleam/string
 import mcp_hub/catalog.{type Entry, Entry}
 import mcp_hub/catalog_store/sql
 import mcp_hub/ports
+import mcp_hub/records
 import mcp_hub/store
 import pog
 import registry
@@ -24,13 +25,31 @@ pub fn catalog(db: pog.Connection) -> ports.Catalog {
     entries: fn() { entries(db) },
     body: fn(entry) { body(registry.postgres(db), entry) },
     publish: fn(entry, body, person) { publish(db, entry, body, person) },
-    switch: fn(entry, enabled) {
-      use returned <- result.map(
-        query(sql.switch_server(db, entry.name, entry.scope, enabled)),
-      )
-      returned.rows != []
-    },
+    switch: fn(entry, enabled, person) { switch(db, entry, enabled, person) },
   )
+}
+
+fn switch(
+  db: pog.Connection,
+  entry: Entry,
+  enabled: Bool,
+  person: String,
+) -> Result(Bool, ports.StoreError) {
+  use tx <- storage.transaction(db, on_failure: store.failure)
+  use returned <- result.try(
+    query(sql.switch_server(tx, entry.name, entry.scope, enabled)),
+  )
+  case returned.rows {
+    [] -> Ok(False)
+    [row, ..] if row.was_enabled == enabled -> Ok(True)
+    _ -> {
+      let name = case enabled {
+        True -> "mcp.server_on"
+        False -> "mcp.server_off"
+      }
+      records.changed(tx, name, person, entry, []) |> result.replace(True)
+    }
+  }
 }
 
 fn entries(db: pog.Connection) -> Result(List(Entry), ports.StoreError) {
