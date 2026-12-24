@@ -1,0 +1,70 @@
+//// Slice: the browser of a signed-in person comes back with a code for the
+//// background grant. It changes nothing about their session.
+
+import gleam/bool
+import gleam/option.{None, Some}
+import gleam/result
+import people/attempt.{type Attempt}
+import people/ports
+import people/secret
+import people/vault
+
+pub type Command {
+  Command(person_id: String, attempt: Attempt, state: String, code: String)
+}
+
+pub type Refusal {
+  /// Another browser began this attempt, or it came back before.
+  NotYours
+  UnknownPerson
+  Disabled
+  /// The person took it back meanwhile.
+  Withdrawn
+  Provider(ports.ProviderError)
+  Store(ports.StoreError)
+}
+
+/// The attempt is spent before the code is, as at sign-in.
+pub fn handle(
+  store: ports.Store,
+  provider: ports.Provider,
+  command: Command,
+) -> Result(Nil, Refusal) {
+  let Command(person_id:, attempt:, state:, code:) = command
+  use <- bool.guard(
+    !secret.same(state, attempt.state(attempt)),
+    Error(NotYours),
+  )
+  use first <- result.try(
+    store.use_attempt(attempt.id(attempt)) |> result.map_error(Store),
+  )
+  use <- bool.guard(!first, Error(NotYours))
+  use confirmed <- result.try(
+    provider.exchange(code, attempt) |> result.map_error(Provider),
+  )
+  use known <- result.try(
+    store.read_person(person_id) |> result.map_error(Store),
+  )
+  use person <- result.try(case known {
+    None -> Error(UnknownPerson)
+    Some(ports.Known(disabled: True, ..)) -> Error(Disabled)
+    Some(ports.Known(person:, disabled: False, ..)) -> Ok(person)
+  })
+  // Somebody else is signed in at the provider in this browser now.
+  use <- bool.guard(
+    person.issuer != provider.issuer || person.subject != confirmed.subject,
+    Error(Provider(ports.Untrusted("another person"))),
+  )
+  use token <- result.try(option.to_result(
+    confirmed.refresh_token,
+    Provider(ports.Untrusted("no refresh token")),
+  ))
+  use sealed <- result.try(
+    vault.seal(provider.vault, person_id, token)
+    |> result.replace_error(Store(ports.StoreDefect("not sealed"))),
+  )
+  use given <- result.try(
+    store.grants.give(person_id, sealed) |> result.map_error(Store),
+  )
+  bool.guard(given, Ok(Nil), fn() { Error(Withdrawn) })
+}

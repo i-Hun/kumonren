@@ -1,6 +1,5 @@
-//// The routes of one conversation in the public API, the same for the personal
-//// agent and for the agent of a team. `hub/access` finds the session of the
-//// person and decides whether they may use it.
+//// The routes of a conversation, the same for the personal agent and for the
+//// agent of a team.
 
 import gleam/option.{None, Some}
 import hub/access
@@ -14,7 +13,7 @@ import sessions
 import wisp.{type Request, type Response}
 
 /// Whose agent a conversation is with.
-pub type Agent {
+pub opaque type Agent {
   Personal
   Team(name: String)
 }
@@ -23,6 +22,25 @@ pub type Agent {
 /// name of the conversation.
 pub type Conversation =
   fn(Request, Context, Person, Agent, List(String)) -> Response
+
+pub fn personal(
+  serve: Conversation,
+) -> fn(Request, Context, Person, List(String)) -> Response {
+  fn(request, context, person, values) {
+    serve(request, context, person, Personal, values)
+  }
+}
+
+pub fn of_team(
+  serve: Conversation,
+) -> fn(Request, Context, Person, List(String)) -> Response {
+  fn(request, context, person, values) {
+    case values {
+      [team, ..values] -> serve(request, context, person, Team(team), values)
+      [] -> wisp.not_found()
+    }
+  }
+}
 
 /// A turn of a team gets a sandbox of its own, so without sandboxes its
 /// message is refused before anything is stored.
