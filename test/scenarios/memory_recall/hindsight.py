@@ -2,7 +2,8 @@
 """Hindsight measured against the threshold recorded in run.py (issue #70).
 
 Usage: hindsight.py quality|latency [--url URL] [--json]
-                    [--embeddings MODEL] [--total N] [--queries N]
+                    [--embeddings MODEL] [--reranker MODEL]
+                    [--total N] [--queries N]
 
 Without --url it runs its own disposable Hindsight container (Docker), in
 chunks mode: the LLM provider is `none`, no language model is called. With
@@ -12,6 +13,7 @@ started with. Every run uses a fresh bank and deletes it.
 On the 200 records the score is decided by Hindsight's default reranker
 (hindsight-ai/hs-rerank-1), which sees all of them, so any `--embeddings` is
 expected to rank the same. It can matter only for latency or in a larger bank.
+`--reranker` replaces that reranker with another local model.
 
 quality: the 50 questions, one at a time, against the 200 records; score and
 latency as in run.py.
@@ -42,6 +44,8 @@ IMAGE = (
 )
 BATCH = 100
 CONCURRENCY = 4
+HEALTH_TIMEOUT = 1800  # seconds; the container downloads its models at start
+RECALL_TIMEOUT = 1800  # seconds; a large reranker on a busy CPU takes over a minute
 MEASURED = "Hindsight recall called directly: the hub port does not exist yet"
 
 
@@ -71,18 +75,18 @@ def docker(*args, timeout=120):
 
 
 def wait_for_health(url):
-    deadline = time.monotonic() + 300
+    deadline = time.monotonic() + HEALTH_TIMEOUT
     while True:
         try:
             return call("GET", f"{url}/health", timeout=10)
         except Failed as error:
             if time.monotonic() > deadline:
-                raise Failed(f"Hindsight is not healthy after 300 s: {error}") from error
+                raise Failed(f"Hindsight is not healthy after {HEALTH_TIMEOUT} s: {error}") from error
             time.sleep(2)
 
 
 @contextmanager
-def server(url, embeddings):
+def server(url, embeddings, reranker):
     """The URL of a healthy Hindsight: the given one, or of a container of our own."""
     if url:
         wait_for_health(url)
@@ -92,6 +96,9 @@ def server(url, embeddings):
     options = ["-e", "HINDSIGHT_API_LLM_PROVIDER=none"]
     if embeddings:
         options += ["-e", f"HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL={embeddings}"]
+    if reranker:
+        options += ["-e", "HINDSIGHT_API_RERANKER_PROVIDER=local"]
+        options += ["-e", f"HINDSIGHT_API_RERANKER_LOCAL_MODEL={reranker}"]
     try:
         publish = ["-p", "127.0.0.1::8888"]
         # The first run pulls the image.
@@ -126,7 +133,7 @@ def recall(address, query):
     """Document ids of the results in order, and the time the request took in ms."""
     body = {"query": query, "budget": "mid", "max_tokens": 8192}
     start = time.perf_counter()
-    reply = call("POST", f"{address}/memories/recall", body)
+    reply = call("POST", f"{address}/memories/recall", body, timeout=RECALL_TIMEOUT)
     elapsed = (time.perf_counter() - start) * 1000
     try:
         ids = [result["document_id"] for result in reply["results"]]
@@ -211,12 +218,15 @@ def main(argv=None):
     parser.add_argument("command", choices=("quality", "latency"))
     parser.add_argument("--url", help="a running server instead of an own container")
     parser.add_argument("--embeddings", help="local embeddings model of the own container")
+    parser.add_argument("--reranker", help="local reranker model of the own container")
     parser.add_argument("--total", type=int, default=10000, help="latency: records in the bank")
     parser.add_argument("--queries", type=int, default=500, help="latency: number of queries")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     if args.url and args.embeddings:
         parser.error("--embeddings configures the own container, not the server at --url")
+    if args.url and args.reranker:
+        parser.error("--reranker configures the own container, not the server at --url")
     records, questions = load()
     problems = check(records, questions)
     if problems:
@@ -226,7 +236,7 @@ def main(argv=None):
     # A terminated run must still remove its container.
     previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
-        with server(args.url, args.embeddings) as url:
+        with server(args.url, args.embeddings, args.reranker) as url:
             if args.command == "quality":
                 result = quality(url, records, questions)
             else:
@@ -237,10 +247,13 @@ def main(argv=None):
         signal.signal(signal.SIGTERM, previous)
     embeddings = args.embeddings or "BAAI/bge-small-en-v1.5 (Hindsight default)"
     result["embeddings"] = "as the server at --url was started" if args.url else embeddings
+    reranker = args.reranker or "hindsight-ai/hs-rerank-1 (Hindsight default)"
+    result["reranker"] = "as the server at --url was started" if args.url else reranker
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         print(f"embeddings: {result['embeddings']}")
+        print(f"reranker: {result['reranker']}")
         report(result)
     return 0
 
