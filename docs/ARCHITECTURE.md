@@ -52,11 +52,11 @@ Personal fields are removed where data enters the model request, not in the answ
 
 ## Sign-in
 
-People of a company sign in at its OpenID Connect provider (`KUMOREN_OIDC_*`, Helm `hub.signIn`). Without one the browser takes `KUMOREN_TOKEN`, the token of the local user. The browser holds a random secret, and the database its digest. How long a session lives and when the provider confirms it is in [ADR-0022](adr/0022-background-start-check-and-revocation.md#browser-sessions-built-2026-12-23). Each person sees their own conversations only ([ADR-0054](adr/0054-rights-of-a-person.md)).
+People of a company sign in at its OpenID Connect provider (`KUMOREN_OIDC_*`, `KUMOREN_GRANT_SECRET`, Helm `hub.signIn`). Without one the browser takes `KUMOREN_TOKEN`, the token of the local user. The browser holds a random secret, and the database its digest. Session life, provider checks and [work without a browser](adr/0022-background-start-check-and-revocation.md#work-without-a-browser-built-2026-12-24): [ADR-0022](adr/0022-background-start-check-and-revocation.md#browser-sessions-built-2026-12-23). Each person sees their own conversations only ([ADR-0054](adr/0054-rights-of-a-person.md)).
 
 ## Agent loop
 
-The loop is a port of the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loop-amended-2026-12-22)): a short prompt and few tools. With two reports the engine compares them without a sandbox. Without reports the personal agent plans on [its own task board](../packages/tasks/src/tasks.gleam). A launcher URL adds commands and files. A turn begun without a sandbox ends without one. A turn whose reports changed fails. MCP tools: [ADR-0006](adr/0006-mcp-hub.md).
+The loop ports the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loop-amended-2026-12-22)): a short prompt and few tools. With two reports the engine compares them without a sandbox. Without reports the personal agent plans on [its own task board](../packages/tasks/src/tasks.gleam). A launcher URL adds commands and files. A turn begun without a sandbox ends without one. A turn whose reports changed fails. MCP tools: [ADR-0006](adr/0006-mcp-hub.md). Teams have [boards](../apps/hub/src/hub/team_board.gleam).
 
 1. The hub accepts a message. It opens a turn if idle, steers the running turn or queues the message while stopping.
 2. The engine sends the context to the model through the gateway.

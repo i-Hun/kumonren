@@ -27,7 +27,10 @@
 #   KUMOREN_MATTERMOST_URL, KUMOREN_MATTERMOST_TOKEN   optional, both or none:
 #     the https address of the company's Mattermost and the token of its bot
 #     (docs/adr/0055-mattermost-direct-messages.md)
-#   KUMOREN_OIDC_CLIENT_SECRET   only with hub.signIn.issuer
+#   KUMOREN_OIDC_CLIENT_SECRET, KUMOREN_GRANT_SECRET   only with hub.signIn.issuer.
+#     The second is one more such random value: it seals the tokens with which the
+#     hub asks the provider about people who are away. After a change of it each
+#     person signs in once before work starts without their browser
 #   LAUNCHER_TOKEN   only with launcher.enabled: one more such random value
 #   KUMOREN_MCP_SECRET, KUMOREN_MCP_SESSION_KEY   only with mcp.enabled: two more
 #     such random values, the second of 64 hexadecimal digits. The first encrypts
@@ -59,6 +62,19 @@ images:
   # Names of Secrets with registry passwords.
   pullSecrets: []
 
+# How the tables of a new version get into the database.
+migrate:
+  # job: a Helm hook before the install or upgrade. If it fails, the old hub keeps
+  # running. The migrations before the failed one stay applied.
+  # initContainer: in the pod of the hub, before it, for a namespace where the
+  # installer may not create Jobs. Several hubs take turns and one applies them.
+  # Then only `helm --wait` tells you that a migration failed; the old hub keeps
+  # running here too.
+  mode: job
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 128Mi}
+
 hub:
   replicas: 1
   # The commands of the hub for people of a company, in its pod:
@@ -83,7 +99,10 @@ hub:
     # In addition to openid and profile. The hub asks the provider about each
     # person every 15 minutes with a refresh token. Some providers, such as
     # Microsoft Entra ID, give one only for [offline_access]; without it people
-    # sign in again every 15 minutes.
+    # sign in again every 15 minutes. For work without a browser the hub adds
+    # offline_access itself when the provider lists it in scopes_supported; the
+    # client and the people must be allowed to use it (in Keycloak the role
+    # offline_access). See docs/adr/0022-background-start-check-and-revocation.md
     scopes: []
   # A ConfigMap with the two reports to compare, under the keys reportKeys names.
   # The hub reads them at start. Without reports it runs the personal agent. A
@@ -91,6 +110,11 @@ hub:
   # key, or the hub does not start.
   reportsConfigMap: ""
   reportKeys: [a.json, b.json]
+  # A ConfigMap with authorities in PEM, any keys, that the hub trusts in addition
+  # to the usual ones: for a provider, model gateway or Mattermost with a
+  # certificate of your company. Restart the hub after a change of it. The log of
+  # the container `certificates` says how many of them Erlang could read.
+  extraCertificates: ""
   resources:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {memory: 512Mi}

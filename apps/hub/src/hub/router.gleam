@@ -2,6 +2,7 @@
 
 import gleam/http
 import gleam/http/response
+import hub/claim_api
 import hub/context.{type Context}
 import hub/engine_api
 import hub/history_api
@@ -24,6 +25,9 @@ const body_limit = 200_000
 
 /// Bytes of a request of the engine: messages with documents, or an answer.
 const engine_body_limit = 1_000_000
+
+/// Bytes of a call: long arguments, or a list of calls, as JSON inside of JSON.
+const call_body_limit = 4_000_000
 
 /// Bytes of a list of events: the results of several calls at once.
 const events_body_limit = 8_000_000
@@ -55,13 +59,14 @@ pub fn handle(request: Request, context: Context) -> Response {
         "engine/claim",
       )
       use <- wisp.require_method(request, http.Post)
-      engine_api.claim(request, context)
+      claim_api.claim(request, context)
     }
     Ok(routes.Turn(id: turn_id, action:)) -> {
       use <- wisp.require_method(request, http.Post)
       let limit = case action {
         "events" -> events_body_limit
         "images" -> image_api.body_limit
+        "send" -> call_body_limit
         _ -> engine_body_limit
       }
       let request = wisp.set_max_body_size(request, limit)

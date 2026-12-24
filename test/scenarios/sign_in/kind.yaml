@@ -1,0 +1,122 @@
+# What a company gives its installer: a closed namespace, small rights and a
+# provider with a certificate of its own. kind.py fills in the port.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: test
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+# A default of the chart below the minimum of a company would refuse the pod.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: smallest
+spec:
+  limits:
+    - type: Container
+      min: {cpu: 50m, memory: 64Mi}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: installer
+---
+# The kinds that the chart renders without a launcher, the Secrets where Helm
+# keeps its releases, and what `helm --wait` reads. Nothing about Jobs.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: installer
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [services, secrets]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: installer
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: installer}
+subjects:
+  - {kind: ServiceAccount, name: installer, namespace: test}
+---
+# The same image and arguments as in compose.yaml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+spec:
+  selector:
+    matchLabels: {app: keycloak}
+  template:
+    metadata:
+      labels: {app: keycloak}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.8.4
+          args:
+            - start-dev
+            - --import-realm
+            - --hostname=https://keycloak.test:$KEYCLOAK_PORT
+            - --https-port=$KEYCLOAK_PORT
+            - --https-certificate-file=/scenario/server.crt
+            - --https-certificate-key-file=/scenario/server.key
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: KC_BOOTSTRAP_ADMIN_USERNAME, value: admin}
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: keycloak, key: password}
+          ports:
+            - {name: https, containerPort: $KEYCLOAK_PORT}
+          readinessProbe:
+            tcpSocket: {port: https}
+            periodSeconds: 2
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {memory: 1Gi}
+          volumeMounts:
+            - {name: certificate, mountPath: /scenario, readOnly: true}
+            - {name: realm, mountPath: /opt/keycloak/data/import, readOnly: true}
+      volumes:
+        - name: certificate
+          secret:
+            secretName: keycloak
+            items:
+              - {key: server.crt, path: server.crt}
+              - {key: server.key, path: server.key}
+        - name: realm
+          secret:
+            secretName: keycloak
+            items:
+              - {key: realm.json, path: realm.json}
+---
+# In the namespace `test` a pod finds this Service as keycloak.test, the name in
+# the certificate.
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+spec:
+  selector: {app: keycloak}
+  ports:
+    - {name: https, port: $KEYCLOAK_PORT, targetPort: https}
