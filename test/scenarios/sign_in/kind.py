@@ -96,6 +96,8 @@ class Cluster(Stack):
                     "password": given["SCENARIO_ADMIN_PASSWORD"]}),
                 {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "authorities"},
                  "data": {"ca.crt": file("ca.crt")}},
+                {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "broken"},
+                 "data": {"ca.crt": file("ca.crt").replace("-----END CERTIFICATE-----\n", "")}},
             ]}))
         self.kubectl("create", "-f", str(ROOT / "deploy/kind/postgres.yaml"))
         for name in ("postgres", "keycloak"):
@@ -159,6 +161,10 @@ class Cluster(Stack):
     def hubs(self):
         return json.loads(self.kubectl(
             "get", "pods", "-l", "app.kubernetes.io/component=hub", "-o", "json"))["items"]
+
+    def ready_hubs(self):
+        return [pod for pod in self.hubs()
+                if state(pod, "containerStatuses", "hub").get("ready")]
 
     def logs(self, pod, container):
         return self.kubectl("logs", pod["metadata"]["name"], "-c", container)
@@ -271,8 +277,28 @@ def an_unknown_authority_is_refused(cluster):
     print("ok: without its authority the hub does not trust Keycloak")
 
 
+def a_broken_authority_stops_only_the_new_hub(cluster):
+    cluster.run(cluster.helm_command(
+        "upgrade", "kumoren", CHART, "--reuse-values", "--set=hub.extraCertificates=broken"))
+    reason = "hub.extraCertificates: ca.crt has a certificate that Erlang cannot read"
+
+    def refused():
+        for pod in cluster.hubs():
+            try:
+                if reason in cluster.logs(pod, "certificates"):
+                    return True
+            except RuntimeError:  # It has not started, or this is an old hub without it.
+                pass
+        return False
+
+    cluster.until(refused, "refused certificate in the log of a new pod")
+    check(cluster.ready_hubs(), "no old hub serves after a broken certificate")
+    print("ok: a broken certificate stops the new hub with a reason, and the old ones serve")
+
+
 def a_given_authority_is_trusted(cluster):
-    before = cluster.authorities(cluster.hubs()[0])
+    # The pod with the broken certificate is still there and has no running hub.
+    before = cluster.authorities(cluster.ready_hubs()[0])
     cluster.run(cluster.helm_command(
         "upgrade", "kumoren", CHART, "--reuse-values", "--set=hub.extraCertificates=authorities",
         "--set=hub.replicas=2", "--wait", "--timeout", "5m"))
@@ -304,6 +330,7 @@ def main():
         the_installer_may_create_no_jobs(cluster)
         one_of_several_hubs_migrates(cluster)
         an_unknown_authority_is_refused(cluster)
+        a_broken_authority_stops_only_the_new_hub(cluster)
         a_given_authority_is_trusted(cluster)
 
 

@@ -39,6 +39,16 @@ spec:
                   echo "hub.extraCertificates: ${file#/extra/} has no certificate in PEM" >&2
                   exit 1
                 fi
+                # One bad block could break the whole file for Erlang, and with it all
+                # HTTPS of the hub. So Erlang has to find every certificate now.
+                loaded="$(ERL_CRASH_DUMP_SECONDS=0 erl -noinput -kernel logger_level none -eval '
+                  ok = public_key:cacerts_load(hd(init:get_plain_arguments())),
+                  io:put_chars(integer_to_list(length(public_key:cacerts_get()))),
+                  halt().' -extra "$file" 2>/dev/null)" || loaded=
+                if [ "$loaded" != "$(grep -c "BEGIN CERTIFICATE" "$file")" ]; then
+                  echo "hub.extraCertificates: ${file#/extra/} has a certificate that Erlang cannot read" >&2
+                  exit 1
+                fi
                 # A file may lack its last newline, and cat would join two lines.
                 awk 1 "$file" >> "$all"
                 found=yes

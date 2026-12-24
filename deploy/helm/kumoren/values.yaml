@@ -51,11 +51,12 @@ images:
 
 # How the tables of a new version get into the database.
 migrate:
-  # job: a Helm hook before the install or upgrade. If it fails, nothing changes.
+  # job: a Helm hook before the install or upgrade. If it fails, the old hub keeps
+  # running. The migrations before the failed one stay applied.
   # initContainer: in the pod of the hub, before it, for a namespace where the
   # installer may not create Jobs. Several hubs take turns and one applies them.
   # Then only `helm --wait` tells you that a migration failed; the old hub keeps
-  # running.
+  # running here too.
   mode: job
   resources:
     requests: {cpu: 50m, memory: 64Mi}
