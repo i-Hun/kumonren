@@ -18,6 +18,7 @@ import sandbox/domain.{
 import sandbox/openshell/journal
 import sandbox/openshell/policy
 import sandbox/ports.{type Driver, type DriverError, Driver}
+import sandbox/script
 
 pub type Settings {
   Settings(image: String, memory_mb: Int, cpus: Int, hosts: List(Host))
@@ -307,12 +308,8 @@ fn run(
   let message = [
     about(12),
     wire.text(1, called(name)),
-    wire.texts(2, [
-      "/usr/local/bin/run-command.sh",
-      int.to_string(seconds),
-      int.to_string(domain.output_limit),
-      domain.text(command),
-    ]),
+    wire.texts(2, script.arguments(command, script: script.path)),
+    wire.text(6, domain.text(command)),
     wire.bytes(105, wire.number(1, limit)),
     wire.flag(10, True),
   ]
