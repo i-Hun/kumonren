@@ -1,5 +1,6 @@
 //// What whoever runs the installation does with MCP servers from the command
-//// line: `server read` and `server list` change nothing. For `server publish`,
+//// line: `server read` and `server list` change nothing. `server reseal` changes
+//// only the secret that keys are sealed with. For `server publish`,
 //// `server on`, `server off`, `server key` and `server forget-key` a person is
 //// named, who needs the right to publish in the scope, and the action log keeps
 //// their id.
@@ -16,6 +17,7 @@ import hub/gateway
 import hub/record
 import mcp_calls
 import mcp_hub
+import mcp_hub/rotation
 import people
 import pog
 import rights
@@ -23,6 +25,8 @@ import simplifile
 
 pub type Command {
   ListServers
+  /// Seals every stored key with the secret of now.
+  ResealKeys
   /// Prints the text for `publish` with all tools that a server has, for a person
   /// to read and to cut. `key` is a header and the file with its value.
   ReadServer(url: String, key: Option(#(String, String)))
@@ -39,7 +43,7 @@ pub type Change {
 }
 
 pub const usage =
-  "server list | server read URL [HEADER FILE] | server publish PERSON_ID SCOPE NAME FILE | server on|off PERSON_ID SCOPE NAME | server key PERSON_ID SCOPE NAME HEADER FILE | server forget-key PERSON_ID SCOPE NAME"
+  "server list | server reseal | server read URL [HEADER FILE] | server publish PERSON_ID SCOPE NAME FILE | server on|off PERSON_ID SCOPE NAME | server key PERSON_ID SCOPE NAME HEADER FILE | server forget-key PERSON_ID SCOPE NAME"
 
 const hidden_text =
   "the text holds invisible or direction-changing characters. Take them out, or write them as \\uXXXX"
@@ -48,6 +52,7 @@ const hidden_text =
 pub fn parse(arguments: List(String)) -> Result(Command, Nil) {
   case arguments {
     ["list"] -> Ok(ListServers)
+    ["reseal"] -> Ok(ResealKeys)
     ["read", url] -> Ok(ReadServer(url:, key: None))
     ["read", url, header, file] ->
       Ok(ReadServer(url:, key: Some(#(header, file))))
@@ -75,6 +80,10 @@ pub fn run(
   let catalog = mcp_hub.catalog(db)
   case command {
     ListServers -> servers(catalog)
+    ResealKeys -> {
+      use vault <- result.try(vault())
+      rotation.reseal(db, vault) |> result.map(resealed)
+    }
     ReadServer(url:, key:) -> {
       use key <- result.try(
         list.try_map(option.values([key]), fn(key) {
@@ -146,6 +155,32 @@ pub fn run(
         }
       }
     }
+  }
+}
+
+/// What the operator reads before they remove the previous secret.
+fn resealed(report: rotation.Report) -> String {
+  let done = "Sealed again: " <> int.to_string(report.resealed) <> ". "
+  case report.left {
+    [] -> done <> "No key needs the previous secret any more."
+    left ->
+      done
+      <> "Left: "
+      <> int.to_string(list.length(left))
+      <> ".\n"
+      <> string.join(list.map(left, left_line), "\n")
+  }
+}
+
+fn left_line(left: rotation.Left) -> String {
+  let key = case left.owner {
+    None -> left.server
+    Some(person) -> left.server <> " of " <> person
+  }
+  key
+  <> case left.busy {
+    True -> ": in use, run again"
+    False -> ": neither secret opens it, it has to be given again"
   }
 }
 

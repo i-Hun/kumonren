@@ -14,11 +14,12 @@ import gleam/string
 import hub/action_log_support
 import hub/company_people
 import hub/mcp/operator.{
-  Change, ForgetKey, KeepKey, ListServers, PublishServer, ReadServer,
+  Change, ForgetKey, KeepKey, ListServers, PublishServer, ReadServer, ResealKeys,
   SwitchServer,
 }
 import hub/support
 import mcp_hub
+import mcp_hub/rotation
 import mist
 import simplifile
 
@@ -56,6 +57,18 @@ pub fn a_server_is_published_keyed_and_switched_off_test() -> Nil {
       Change(admin, "company", name, KeepKey("authorization", file)),
     )
   assert problem == "KUMOREN_MCP_SECRET is not set"
+  // Under a new secret the same key is sealed again, once.
+  let changed = fn() {
+    mcp_hub.vault(string.repeat("n", 32))
+    |> result.try(rotation.accepting(_, string.repeat("s", 32)))
+    |> result.replace_error("short")
+  }
+  let assert Ok(report) = operator.run(db, changed, ResealKeys)
+  assert string.starts_with(report, "Sealed again: ")
+  assert !string.contains(report, name)
+  let assert Ok(report) = operator.run(db, changed, ResealKeys)
+  assert string.starts_with(report, "Sealed again: 0. ")
+  assert operator.parse(["reseal"]) == Ok(ResealKeys)
   assert change(ForgetKey) == Ok(name <> " gets no key any more.")
   assert change(ForgetKey) == Ok(name <> " had no key.")
 

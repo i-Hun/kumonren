@@ -6,13 +6,15 @@ import gleam/bit_array
 import gleam/bool
 import gleam/crypto
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 
 /// Opens the keys. It never appears in an error or a log.
 pub opaque type Vault {
-  /// A function, so that nothing prints the key by accident.
-  Vault(key: fn() -> BitArray)
+  /// Functions, so that nothing prints a key by accident. `previous` only opens,
+  /// while the secret is being changed.
+  Vault(key: fn() -> BitArray, previous: Option(fn() -> BitArray))
 }
 
 pub type Owner {
@@ -50,6 +52,17 @@ const taken_headers = [
 ]
 
 pub fn vault(secret: String) -> Result(Vault, Nil) {
+  use key <- result.map(key_of(secret))
+  Vault(key, None)
+}
+
+/// Opens what the secret before this one has sealed, too.
+pub fn accepting(vault: Vault, previous: String) -> Result(Vault, Nil) {
+  use key <- result.map(key_of(previous))
+  Vault(..vault, previous: Some(key))
+}
+
+fn key_of(secret: String) -> Result(fn() -> BitArray, Nil) {
   use <- bool.guard(
     bit_array.byte_size(<<secret:utf8>>) < secret_bytes,
     Error(Nil),
@@ -58,7 +71,7 @@ pub fn vault(secret: String) -> Result(Vault, Nil) {
     crypto.hmac(<<"kumoren.mcp_hub.vault":utf8>>, crypto.Sha256, <<
       secret:utf8,
     >>)
-  Ok(Vault(fn() { key }))
+  Ok(fn() { key })
 }
 
 pub fn seal(
@@ -76,8 +89,20 @@ pub fn seal(
 /// Fails for another secret, and for a row that was changed by hand: the key of
 /// one person does not open as that of another one.
 pub fn open(vault: Vault, sealed: Sealed) -> Result(String, Nil) {
+  case open_with(vault.key, sealed), vault.previous {
+    Error(Nil), Some(previous) -> open_with(previous, sealed)
+    opened, _ -> opened
+  }
+}
+
+/// Whether the secret of now opens it, so that the previous one is not needed.
+pub fn is_current(vault: Vault, sealed: Sealed) -> Bool {
+  result.is_ok(open_with(vault.key, sealed))
+}
+
+fn open_with(key: fn() -> BitArray, sealed: Sealed) -> Result(String, Nil) {
   let Sealed(server:, owner:, header:, url:, bytes:) = sealed
-  ffi.aes_open(bytes, vault.key(), about(server, owner, header, url))
+  ffi.aes_open(bytes, key(), about(server, owner, header, url))
   |> result.try(bit_array.to_string)
 }
 

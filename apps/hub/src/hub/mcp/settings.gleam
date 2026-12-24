@@ -10,6 +10,7 @@ import gleam/uri
 import hub/company.{type Problem, Invalid, Missing}
 import hub/gateway
 import mcp_hub
+import mcp_hub/rotation
 
 pub type Settings {
   Settings(
@@ -44,6 +45,9 @@ pub const gateway_port = 3000
 
 const secret_name = "KUMOREN_MCP_SECRET"
 
+/// Set only while the secret is being changed: it opens what it has sealed.
+const previous_name = "KUMOREN_MCP_SECRET_PREVIOUS"
+
 const url_name = "KUMOREN_MCP_GATEWAY_URL"
 
 const names = [
@@ -77,11 +81,11 @@ pub fn read(
   case values {
     [certificates, secret, gateway_config, host, gateway_url] ->
       case
-        vault_of(secret, others),
+        vault_of(get, secret, others),
         result.map(uri.parse(gateway_url), fn(url) { url.path }),
         gateway.url(Ok(gateway_url))
       {
-        Error(Nil), _, _ -> Error(Invalid(secret_name))
+        Error(name), _, _ -> Error(Invalid(name))
         Ok(vault), Ok(""), Ok(_) ->
           Ok(
             Some(Settings(
@@ -101,16 +105,26 @@ pub fn read(
 
 /// For a command that needs the keys and no other setting.
 pub fn vault(get: Get) -> Result(mcp_hub.Vault, String) {
-  get(secret_name)
-  |> result.unwrap("")
-  |> vault_of([])
-  |> result.replace_error(secret_name <> " is not set or too short")
+  let secret = get(secret_name) |> result.unwrap("")
+  vault_of(get, secret, [])
+  |> result.map_error(fn(name) { name <> " is not set or not valid" })
 }
 
+/// The `Error` names the setting that is wrong.
 fn vault_of(
+  get: Get,
   secret: String,
   others: List(String),
-) -> Result(mcp_hub.Vault, Nil) {
-  use <- bool.guard(list.contains(others, secret), Error(Nil))
-  mcp_hub.vault(secret)
+) -> Result(mcp_hub.Vault, String) {
+  use <- bool.guard(list.contains(others, secret), Error(secret_name))
+  use vault <- result.try(
+    mcp_hub.vault(secret) |> result.replace_error(secret_name),
+  )
+  case get(previous_name) |> result.unwrap("") {
+    "" -> Ok(vault)
+    // The same secret twice changes nothing and hides a mistake.
+    previous if previous == secret -> Error(previous_name)
+    previous ->
+      rotation.accepting(vault, previous) |> result.replace_error(previous_name)
+  }
 }
