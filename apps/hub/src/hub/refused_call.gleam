@@ -10,6 +10,12 @@ pub fn response(refusal: models.Refusal) -> Response {
     models.AdmissionDenied(code) -> reply.problem(code, 409)
     models.RouteNotAllowed -> reply.problem("model_not_allowed", 403)
     models.InvalidInput -> reply.problem("invalid_input", 422)
+    models.ImagesNotAllowed -> reply.problem("images_not_allowed", 409)
+    models.UnknownImage -> reply.problem("unknown_image", 409)
+    models.ImagesUnavailable(detail:) -> {
+      wisp.log_error("images not read: " <> detail)
+      reply.problem("try_again", 503)
+    }
     models.BudgetExhausted -> reply.problem("budget_exhausted", 409)
     models.PersonLimitReached -> reply.problem("person_limit_reached", 409)
     models.TeamLimitReached -> reply.problem("team_limit_reached", 409)

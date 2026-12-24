@@ -135,6 +135,15 @@ fn optional(
   decode.optional_field(name, default, decoder, next)
 }
 
+/// The path that a call of `view_image` names, or what to tell the model.
+pub fn parse_path(call: ToolCall) -> Result(String, String) {
+  json.parse(call.arguments, {
+    use path <- decode.field("path", filled())
+    decode.success(path)
+  })
+  |> result.map_error(problem)
+}
+
 /// No argument of a program can hold the null character.
 fn text() -> Decoder(String) {
   use text <- decode.then(decode.string)

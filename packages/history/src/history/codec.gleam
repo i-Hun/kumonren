@@ -19,10 +19,16 @@ pub fn encode(event: Event, member: Option(Member)) -> #(String, String) {
       #("reasoning", json.string(reasoning)),
       #("tool_calls", json.array(tool_calls, tool_call_json)),
     ])
-    Said(ToolResult(call_id:, content:)) -> #("tool_result", [
-      #("call_id", json.string(call_id)),
-      #("content", json.string(content)),
-    ])
+    Said(ToolResult(call_id:, content:, image:)) -> {
+      let fields = [
+        #("call_id", json.string(call_id)),
+        #("content", json.string(content)),
+      ]
+      case image {
+        None -> #("tool_result", fields)
+        Some(name) -> #("tool_result", [#("image", json.string(name)), ..fields])
+      }
+    }
     Compacted(Summarized(through:, summary:)) ->
       checkpoint("summarized", [
         #("through", json.int(through)),
@@ -156,7 +162,13 @@ fn reply(replay: Bool) -> Decoder(Event) {
 fn tool_result() -> Decoder(Event) {
   use call_id <- decode.field("call_id", decode.string)
   use content <- decode.field("content", decode.string)
-  decode.success(Said(ToolResult(call_id:, content:)))
+  // Most results show no image, and older rows do not know the field.
+  use image <- decode.optional_field(
+    "image",
+    None,
+    decode.map(decode.string, Some),
+  )
+  decode.success(Said(ToolResult(call_id:, content:, image:)))
 }
 
 fn change() -> Decoder(Event) {

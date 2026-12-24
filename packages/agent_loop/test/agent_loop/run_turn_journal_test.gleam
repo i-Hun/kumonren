@@ -10,6 +10,7 @@ import agent_loop/run_turn_support as support
 import agent_loop/tools
 import gleam/dict
 import gleam/list
+import gleam/option.{None}
 
 pub fn record_failure_stops_everything_test() {
   let fails_on_assistant = fn(entries) {
@@ -190,8 +191,8 @@ pub fn results_follow_their_answer_when_a_message_came_during_a_wait_test() {
       ports.System("You are a test agent."),
       ports.User("go"),
       ports.Assistant("", "", calls),
-      ports.ToolResult("r1", "read before"),
-      ports.ToolResult("w1", "result:write"),
+      ports.ToolResult("r1", "read before", None),
+      ports.ToolResult("w1", "result:write", None),
       ports.User("new"),
     ]
 }

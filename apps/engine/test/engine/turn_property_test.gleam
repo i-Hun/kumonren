@@ -323,7 +323,7 @@ fn tool_result(entry: agent_loop.TurnEntry) -> Result(String, Nil) {
       system: fn(_) { Error(Nil) },
       user: fn(_) { Error(Nil) },
       assistant: fn(_, _, _) { Error(Nil) },
-      tool_result: fn(_, content) { Ok(content) },
+      tool_result: fn(_, content, _) { Ok(content) },
     ),
     dispatched: fn(_) { Error(Nil) },
     held: fn(_) { Error(Nil) },

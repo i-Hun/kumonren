@@ -40,7 +40,7 @@ pub fn paired(messages: List(ports.Message)) -> List(ports.Message) {
 
 fn answers(message: ports.Message, calls: List(ports.ToolCall)) -> Bool {
   case message {
-    ports.ToolResult(call_id, _) ->
+    ports.ToolResult(call_id, ..) ->
       list.any(calls, fn(call) { call.id == call_id })
     _ -> False
   }
@@ -99,7 +99,7 @@ pub fn pending(messages: List(ports.Message)) -> List(ports.ToolCall) {
   let answered =
     list.filter_map(messages, fn(message) {
       case message {
-        ports.ToolResult(call_id, _) -> Ok(call_id)
+        ports.ToolResult(call_id, ..) -> Ok(call_id)
         _ -> Error(Nil)
       }
     })
@@ -299,10 +299,14 @@ pub fn outcomes(
   let found =
     dict.from_list(list.map(reports, fn(report) { #(report.call_id, report) }))
   list.map(calls, fn(call) {
-    let said = fn(content) { domain.Said(ports.ToolResult(call.id, content)) }
+    let said = fn(content) {
+      domain.Said(ports.ToolResult(call.id, content, None))
+    }
     case refusal(call, tools, effect), dict.get(found, call.id) {
       Some(problem), _ -> said(problem)
       None, Ok(tools.Returned(_, content)) -> said(content)
+      None, Ok(tools.Showed(_, content, image)) ->
+        domain.Said(ports.ToolResult(call.id, content, Some(image)))
       None, Ok(tools.Errored(_, message)) -> said(message)
       None, Ok(tools.Aborted(_)) -> said(domain.aborted_text)
       None, Ok(tools.NeedsHuman(_)) -> domain.Held(call.id)

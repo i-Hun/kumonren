@@ -1,6 +1,7 @@
 import agent_loop
 import gleam/json
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/string
 import history
 import hub/replay
@@ -47,7 +48,11 @@ pub fn replay_delivers_corrections_only_at_their_recorded_boundary_test() {
     == Ok(run.Finished)
 
   let skip = fn(id) {
-    history.Said(history.ToolResult(id, "Skipped: the user sent a correction."))
+    history.Said(history.ToolResult(
+      id,
+      "Skipped: the user sent a correction.",
+      None,
+    ))
   }
   let skipped = [skip("a"), skip("a_dup1"), ..users]
   let before_tools = fn(events) {
@@ -118,7 +123,11 @@ pub fn replay_resumes_after_skipped_calls_but_cannot_skip_them_twice_test() {
   let assert [opening, reply, marks, _, final] = journal
   let assert [first, _] = replies
   let skip = fn(id) {
-    history.Said(history.ToolResult(id, "Skipped: the user sent a correction."))
+    history.Said(history.ToolResult(
+      id,
+      "Skipped: the user sent a correction.",
+      None,
+    ))
   }
   let a =
     history.Batch(marks.replay, [
@@ -228,7 +237,7 @@ pub fn a_different_request_prefix_is_not_the_same_turn_test() {
     )
   let call = agent_loop.tool_call(id: "id", name: "read", arguments: "{}")
   let answer = agent_loop.assistant_message("", "reason", [call])
-  let result = agent_loop.tool_result_message("id", "result")
+  let result = agent_loop.tool_result_message("id", "result", None)
   let ask =
     run.Ask(
       1,
@@ -241,7 +250,7 @@ pub fn a_different_request_prefix_is_not_the_same_turn_test() {
     run.Save([agent_loop.dispatched("id")], []),
     run.Execute([call], [agent_loop.returned("id", "result")]),
     run.Save([agent_loop.said(result)], [
-      agent_loop.tool_result_message("id", "changed"),
+      agent_loop.tool_result_message("id", "changed", None),
     ]),
     run.Ask(2, 0, agent_loop.completion("done", "", [], agent_loop.stopped())),
   ]
@@ -255,4 +264,32 @@ pub fn a_different_request_prefix_is_not_the_same_turn_test() {
   let assert Error(divergence) =
     run.verify(opening, config, [], wrong, sessions.Stopped)
   assert string.contains(divergence, "step 4: expected saved dispatch batch")
+}
+
+/// The loop gives the name of an image to the next request, so a replay has to
+/// know it.
+pub fn a_shown_image_is_replayed_test() {
+  let #(journal, replies) = examples.fixture(examples.Success)
+  let assert [opening, reply, marks, results, final] = journal
+  let shown = fn(image) {
+    history.Batch(
+      ..results,
+      events: list.map(results.events, fn(event) {
+        case event {
+          history.Said(history.ToolResult("a", content, _)) ->
+            history.Said(history.ToolResult("a", content, image))
+          other -> other
+        }
+      }),
+    )
+  }
+  let with_image = shown(Some(string.repeat("a", 64)))
+  assert with_image != results
+  assert replay.check(
+      "test",
+      [opening, reply, marks, with_image, final],
+      replies,
+      examples.done,
+    )
+    == Ok(run.Finished)
 }

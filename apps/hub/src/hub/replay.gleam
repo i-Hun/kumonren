@@ -283,8 +283,8 @@ fn save(events: List(history.Event), step: Int) -> Result(Step, String) {
             reasoning,
             list.map(calls, call),
           ))
-        Said(ToolResult(id, text)) ->
-          Ok(agent_loop.tool_result_message(id, text))
+        Said(ToolResult(id, text, image)) ->
+          Ok(agent_loop.tool_result_message(id, text, image))
         Said(history.User(text)) -> Ok(agent_loop.user_message(text))
         _ -> Error(run.difference(step, "journal message", "unsupported event"))
       }
@@ -315,13 +315,18 @@ fn tool_reports(
       let found =
         list.find_map(batch.events, fn(event) {
           case event {
-            Said(ToolResult(id, text)) if id == report.call_id -> Ok(text)
+            Said(ToolResult(id, text, image)) if id == report.call_id ->
+              Ok(#(text, image))
             _ -> Error(Nil)
           }
         })
       case found, report.outcome {
-        Ok(text), "returned" -> Ok(agent_loop.returned(report.call_id, text))
-        Ok(text), "errored" -> Ok(agent_loop.errored(report.call_id, text))
+        Ok(#(text, None)), "returned" ->
+          Ok(agent_loop.returned(report.call_id, text))
+        Ok(#(text, Some(image))), "returned" ->
+          Ok(agent_loop.showed(report.call_id, text, image))
+        Ok(#(text, None)), "errored" ->
+          Ok(agent_loop.errored(report.call_id, text))
         Ok(_), "aborted" -> Ok(agent_loop.aborted(report.call_id))
         _, _ -> Error(invalid)
       }

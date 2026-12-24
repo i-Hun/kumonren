@@ -121,7 +121,7 @@ fn kind(entry: TurnEntry) -> String {
       system: fn(_) { "system" },
       user: fn(_) { "user" },
       assistant: fn(_, _, _) { "assistant" },
-      tool_result: fn(_, _) { "tool result" },
+      tool_result: fn(_, _, _) { "tool result" },
     ),
     dispatched: fn(_) { "dispatch marker" },
     held: fn(_) { "held call" },
@@ -166,7 +166,7 @@ fn steering(tape: Tape) -> Result(List(#(Int, String)), agent_loop.PortError) {
             system: fn(_) { acc },
             user: fn(text) { [#(cursor.position + index + 1, text), ..acc] },
             assistant: fn(_, _, _) { acc },
-            tool_result: fn(_, _) { acc },
+            tool_result: fn(_, _, _) { acc },
           )
         })
       Ok(#(cursor, list.reverse(reversed)))

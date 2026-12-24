@@ -1,0 +1,19 @@
+//// What this module needs from the outside. A port is a record of functions;
+//// tests pass a fake, the application passes an adapter.
+
+import images/domain.{type Image}
+
+pub type StoreError {
+  /// Not stored, or unknown. Safe to send again.
+  StoreUnavailable
+  /// A defect. Sending again will not help.
+  StoreDefect(detail: String)
+}
+
+/// The images of a turn that the caller has locked.
+pub type Store {
+  Store(
+    names: fn(String) -> Result(List(String), StoreError),
+    add: fn(String, Image) -> Result(Nil, StoreError),
+  )
+}

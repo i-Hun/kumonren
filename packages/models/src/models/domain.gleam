@@ -26,6 +26,8 @@ pub opaque type Route {
     input_price: Int,
     output_price: Int,
     max_output_tokens: Int,
+    /// The most tokens of one image, 0 when the model sees none.
+    image_tokens: Int,
   )
 }
 
@@ -94,7 +96,19 @@ pub fn route(
     input_price: input_price,
     output_price: output_price,
     max_output_tokens: max_output_tokens,
+    image_tokens: 0,
   ))
+}
+
+/// The same route of a model that sees images. The bytes of an image say
+/// nothing about its tokens, so their bound comes from the configuration.
+pub fn seeing(route: Route, image_tokens: Int) -> Result(Route, Invalid) {
+  use Nil <- result.map(check_positive(image_tokens, "image_tokens"))
+  Route(..route, image_tokens:)
+}
+
+pub fn image_tokens(route: Route) -> Int {
+  route.image_tokens
 }
 
 pub fn name(route: Route) -> String {
@@ -126,11 +140,16 @@ pub fn cost_micro(route: Route, input_tokens: Int, output_tokens: Int) -> Int {
 }
 
 /// The most this request can cost. Every byte of the input is a token bound,
-/// and the rest is room for the tokens of the chat template.
-pub fn maximum_micro(route: Route, input: String) -> Int {
+/// `images` of them come on top, and the rest is room for the tokens of the chat
+/// template. The label that an image travels with is shorter than its name in
+/// the input.
+pub fn maximum_micro(route: Route, input: String, images images: Int) -> Int {
   cost_micro(
     route,
-    bit_array.byte_size(bit_array.from_string(input)) + template_room,
+    bit_array.byte_size(bit_array.from_string(input))
+      + images
+      * route.image_tokens
+      + template_room,
     route.max_output_tokens,
   )
 }
