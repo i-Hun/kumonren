@@ -19,12 +19,16 @@ import mattermost/rest
 import mattermost/restored/postgres as restored_postgres
 import pog
 
+/// Its functions are for this module.
 pub type Store =
   ports.Store
 
+/// After `Unavailable` the outcome may be unknown; every step here may be
+/// repeated.
 pub type Failure =
   ports.Failure
 
+/// A post that became a message of a session.
 pub type Message =
   ports.Message
 
@@ -64,6 +68,7 @@ pub fn postgres(db: pog.Connection) -> Store {
   )
 }
 
+/// A one-time code for this person. It replaces their open one.
 pub fn issue_code(store: Store, person_id: String) -> Result(String, Failure) {
   accounts.issue(store, person_id, code_seconds)
 }
@@ -76,6 +81,7 @@ pub fn issue_code_for(
   accounts.issue(store, person_id, ttl_seconds)
 }
 
+/// The person that the account belongs to now, `None` for a wrong or old code.
 pub fn link(
   store: Store,
   code: String,
@@ -84,6 +90,7 @@ pub fn link(
   accounts.link(store, code, user_id)
 }
 
+/// `None` for an account that nobody linked.
 pub fn person_of(
   store: Store,
   user_id: String,
@@ -95,6 +102,7 @@ pub fn unlink(store: Store, person_id: String) -> Result(Nil, Failure) {
   store.unlink(person_id)
 }
 
+/// Whether the post was seen before, with or without a result.
 pub fn is_handled(store: Store, post_id: String) -> Result(Bool, Failure) {
   store.is_handled(post_id)
 }
@@ -130,10 +138,12 @@ pub fn accepted(
   ))
 }
 
+/// Messages whose result was not delivered yet, the oldest first.
 pub fn pending(store: Store) -> Result(List(Message), Failure) {
   store.pending()
 }
 
+/// Posts whose last card has an approval id that begins with `prefix`.
 pub fn cards(
   store: Store,
   user_id: String,
@@ -143,10 +153,12 @@ pub fn cards(
   store.cards(user_id, channel_id, prefix)
 }
 
+/// Nothing is left to deliver for this post.
 pub fn done(store: Store, post_id: String) -> Result(Nil, Failure) {
   store.done(post_id)
 }
 
+/// Keeps which question the person saw last for this post.
 pub fn card_sent(
   store: Store,
   post_id: String,
@@ -156,10 +168,12 @@ pub fn card_sent(
   store.card_sent(post_id, approval_id, action_digest)
 }
 
+/// Milliseconds, 0 for a new channel; never before `floor`.
 pub fn cursor(store: Store, channel_id: String) -> Result(Int, Failure) {
   store.cursor(channel_id)
 }
 
+/// A cursor never goes back.
 pub fn move_cursor(
   store: Store,
   channel_id: String,
