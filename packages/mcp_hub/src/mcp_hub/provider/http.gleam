@@ -74,7 +74,8 @@ fn refused(status: Int, body: BitArray) -> ports.ProviderError {
 fn word(code: String) -> String {
   let letters = "abcdefghijklmnopqrstuvwxyz_"
   let plain =
-    string.length(code) <= 40
+    code != ""
+    && string.length(code) <= 40
     && list.all(string.to_graphemes(code), string.contains(letters, _))
   case plain {
     True -> " " <> code

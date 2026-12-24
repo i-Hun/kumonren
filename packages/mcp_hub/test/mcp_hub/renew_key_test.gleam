@@ -51,7 +51,7 @@ fn keys(
       given
     },
     pause: fn() { process.send(log, Paused) },
-    renew: fn(old, new, seconds) {
+    renew: fn(old, new: Sealed, seconds) {
       assert old == last
       assert new.url == url
       let assert Ok(text) = vault.open(catalog_support.vault(), new)
