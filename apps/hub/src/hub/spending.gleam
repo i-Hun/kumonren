@@ -99,6 +99,9 @@ pub fn settle(
     model_actual: model,
     input_tokens:,
     output_tokens:,
+    // The operator states the cost, so no part of the input counts as cached.
+    cached_input_tokens: 0,
+    cache_write_tokens: 0,
     cost_micro:,
   )
   |> result.map(fn(outcome) {

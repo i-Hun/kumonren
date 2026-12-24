@@ -7,6 +7,7 @@ import gleam/float
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 
@@ -90,6 +91,48 @@ fn sorted(fields: Dict(String, Json)) -> Json {
   dict.to_list(fields)
   |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
   |> json.object
+}
+
+/// Whether an address stands in the arguments beside `opened`, the one that the
+/// call opens. A link without a host leads somewhere only from an opened page. The
+/// place inside of a page can hold both.
+pub fn bring_address(arguments: String, opened: Option(String)) -> Bool {
+  json.parse(arguments, texts())
+  |> result.unwrap([])
+  |> list.any(fn(text) {
+    let visible = visible(text)
+    let written = case Some(text) == opened, string.split_once(visible, "#") {
+      True, Ok(#(_, place)) -> place
+      True, Error(Nil) -> ""
+      False, _ -> visible
+    }
+    string.contains(written, "://")
+    || { opened != None && string.contains(written, "](") }
+  })
+}
+
+/// Only what can be a mark of an address. Whoever repeats a text may lose what
+/// stands between two marks: a backslash, a space, a character that nobody sees.
+fn visible(text: String) -> String {
+  string.to_utf_codepoints(text)
+  |> list.filter(fn(codepoint) {
+    let number = string.utf_codepoint_to_int(codepoint)
+    number > 32 && number < 127 && number != 92
+  })
+  |> string.from_utf_codepoints
+}
+
+/// All texts in a value, and the names of its fields.
+fn texts() -> Decoder(List(String)) {
+  use <- decode.recursive
+  decode.one_of(decode.map(decode.string, list.wrap), [
+    decode.map(decode.list(texts()), list.flatten),
+    decode.dict(decode.string, texts())
+      |> decode.map(fn(fields) {
+        list.append(dict.keys(fields), list.flatten(dict.values(fields)))
+      }),
+    decode.success([]),
+  ])
 }
 
 fn value() -> Decoder(Json) {

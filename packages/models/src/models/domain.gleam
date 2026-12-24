@@ -28,7 +28,39 @@ pub opaque type Route {
     max_output_tokens: Int,
     /// The most tokens of one image, 0 when the model sees none.
     image_tokens: Int,
+    /// Input tokens that the provider read from its prompt cache, and those
+    /// that it wrote into it. Both are the input price until `caching` says
+    /// otherwise.
+    cached_input_price: Int,
+    cache_write_price: Int,
+    /// The route takes `cache_control` marks in a request.
+    cache_hints: Bool,
   )
+}
+
+/// What the provider said about its prompt cache: how many of the input tokens
+/// it read from there and how many it wrote. Both are 0 when it said nothing.
+pub type Cache {
+  Cache(read_tokens: Int, write_tokens: Int)
+}
+
+pub const no_cache = Cache(read_tokens: 0, write_tokens: 0)
+
+/// The counts that can be priced. A report of more cached tokens than input
+/// tokens is broken, and all of the input then has the price of the input.
+pub fn cache(
+  input_tokens: Int,
+  read_tokens read_tokens: Int,
+  write_tokens write_tokens: Int,
+) -> Cache {
+  case
+    read_tokens >= 0
+    && write_tokens >= 0
+    && read_tokens + write_tokens <= input_tokens
+  {
+    True -> Cache(read_tokens:, write_tokens:)
+    False -> no_cache
+  }
 }
 
 pub type Invalid {
@@ -39,7 +71,14 @@ pub type Invalid {
 /// An adapter without a token count passes 0; the answer is then held and the
 /// maximum stays counted.
 pub type Answer {
-  Answer(model: String, output: String, input_tokens: Int, output_tokens: Int)
+  Answer(
+    model: String,
+    output: String,
+    /// All tokens of the input, the cached ones included.
+    input_tokens: Int,
+    output_tokens: Int,
+    cache: Cache,
+  )
 }
 
 /// How a model call ended without a complete answer. The kind decides whether
@@ -97,7 +136,27 @@ pub fn route(
     output_price: output_price,
     max_output_tokens: max_output_tokens,
     image_tokens: 0,
+    cached_input_price: input_price,
+    cache_write_price: input_price,
+    cache_hints: False,
   ))
+}
+
+/// The same route with the prices of its prompt cache. `hints` marks the parts
+/// of a request that the provider should keep.
+pub fn caching(
+  route: Route,
+  cached_input_price cached_input_price: Int,
+  cache_write_price cache_write_price: Int,
+  hints hints: Bool,
+) -> Result(Route, Invalid) {
+  use _ <- result.try(check_positive(cached_input_price, "cached_input_price"))
+  use Nil <- result.map(check_positive(cache_write_price, "cache_write_price"))
+  Route(..route, cached_input_price:, cache_write_price:, cache_hints: hints)
+}
+
+pub fn cache_hints(route: Route) -> Bool {
+  route.cache_hints
 }
 
 /// The same route of a model that sees images. The bytes of an image say
@@ -132,26 +191,46 @@ pub fn max_output_tokens(route: Route) -> Int {
 }
 
 /// Rounds up once at the end, so a paid request never costs zero.
-pub fn cost_micro(route: Route, input_tokens: Int, output_tokens: Int) -> Int {
-  let exact =
-    input_tokens * route.input_price + output_tokens * route.output_price
-  let round_up = per_million - 1
-  { exact + round_up } / per_million
+pub fn cost_micro(
+  route: Route,
+  input_tokens: Int,
+  output_tokens: Int,
+  cache: Cache,
+) -> Int {
+  let plain = input_tokens - cache.read_tokens - cache.write_tokens
+  round_up(
+    plain
+    * route.input_price
+    + cache.read_tokens
+    * route.cached_input_price
+    + cache.write_tokens
+    * route.cache_write_price
+    + output_tokens
+    * route.output_price,
+  )
+}
+
+fn round_up(exact: Int) -> Int {
+  { exact + per_million - 1 } / per_million
 }
 
 /// The most this request can cost. Every byte of the input is a token bound,
 /// `images` of them come on top, and the rest is room for the tokens of the chat
 /// template. The label that an image travels with is shorter than its name in
-/// the input.
+/// the input. No cache hit is assumed: every input token has the highest of the
+/// three input prices.
 pub fn maximum_micro(route: Route, input: String, images images: Int) -> Int {
-  cost_micro(
-    route,
+  let tokens =
     bit_array.byte_size(bit_array.from_string(input))
-      + images
-      * route.image_tokens
-      + template_room,
-    route.max_output_tokens,
-  )
+    + images
+    * route.image_tokens
+    + template_room
+  let dearest =
+    int.max(
+      route.input_price,
+      int.max(route.cached_input_price, route.cache_write_price),
+    )
+  round_up(tokens * dearest + route.max_output_tokens * route.output_price)
 }
 
 /// The most that a request without any input can cost. No request reserves less,

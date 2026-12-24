@@ -94,6 +94,8 @@ pub type Request {
     route: String,
     input: String,
     max_output_tokens: Int,
+    /// The route takes `cache_control` marks.
+    cache_hints: Bool,
     /// Gets the text of the answer in parts while the model writes it, all of it
     /// before the provider returns. After an `Error` it must not be called
     /// again; the answer is not affected. `None` asks for the answer as a whole.
@@ -104,7 +106,17 @@ pub type Request {
 /// An adapter without a token count passes 0; the answer is then held and the
 /// maximum stays counted.
 pub type Answer {
-  Answer(model: String, output: String, input_tokens: Int, output_tokens: Int)
+  Answer(
+    model: String,
+    output: String,
+    /// All tokens of the input, the cached ones included.
+    input_tokens: Int,
+    output_tokens: Int,
+    /// The part of the input that the provider read from its prompt cache and
+    /// the part that it wrote into it, 0 when it has no cache.
+    cached_input_tokens: Int,
+    cache_write_tokens: Int,
+  )
 }
 
 /// No complete answer came. The kind of failure decides whether the same
@@ -189,6 +201,19 @@ pub fn seeing(route: Route, image_tokens: Int) -> Result(Route, Invalid) {
   |> result.map_error(fn(invalid) { Invalid(invalid.field) })
 }
 
+/// The same route with the prices of the prompt cache of its provider. Without
+/// it a cached token costs as much as any other. `hints` marks the parts of a
+/// request that the provider should keep.
+pub fn caching(
+  route: Route,
+  cached_input_price cached_input_price: Int,
+  cache_write_price cache_write_price: Int,
+  hints hints: Bool,
+) -> Result(Route, Invalid) {
+  domain.caching(route, cached_input_price:, cache_write_price:, hints:)
+  |> result.map_error(fn(invalid) { Invalid(invalid.field) })
+}
+
 /// Every reservation is at least this price.
 pub const smallest_request_micro = domain.smallest_request_micro
 
@@ -226,6 +251,7 @@ pub fn provider(send: fn(Request) -> Result(Answer, Interrupted)) -> Provider {
         route: request.route,
         input: input.text(request.input),
         max_output_tokens: request.max_output_tokens,
+        cache_hints: request.cache_hints,
         show: request.show,
       ))
     {
@@ -235,6 +261,11 @@ pub fn provider(send: fn(Request) -> Result(Answer, Interrupted)) -> Provider {
           output: answer.output,
           input_tokens: answer.input_tokens,
           output_tokens: answer.output_tokens,
+          cache: domain.cache(
+            answer.input_tokens,
+            read_tokens: answer.cached_input_tokens,
+            write_tokens: answer.cache_write_tokens,
+          ),
         ))
       Error(Interrupted(failure:)) ->
         Error(ports.Interrupted(failure: failure_to_domain(failure)))
