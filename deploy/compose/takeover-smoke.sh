@@ -35,7 +35,10 @@ send_question() {
 # Waits until the provider has more than $1 requests, at most $2 seconds.
 wait_for_call() {
   deadline="$(($(date +%s) + $2))"
-  while [ "$(provider_calls)" -le "$1" ]; do
+  while :; do
+    # Assigned first: in the condition of a loop a failed count would end it.
+    calls="$(provider_calls)"
+    [ "$calls" -le "$1" ] || return 0
     [ "$(date +%s)" -lt "$deadline" ] || fail "no model request in $2 s"
     sleep 1
   done
@@ -114,7 +117,8 @@ check_one_answer "$session_id" "$before"
 [ "$(($(date +%s) - started_at))" -ge 22 ] || fail "the model call was not slow"
 engine_report
 case "$report" in
-  *ClaimLost*) fail "the engine at work lost its claim: $report" ;;
+  *"turn $turn_id: Answered"*) ;;
+  *) fail "the engine at work did not answer: $report" ;;
 esac
 [ "$(printf '%s\n' "$report" | wc -l | tr -d ' ')" -eq 1 ] ||
   fail "the turn was taken more than once: $report"
