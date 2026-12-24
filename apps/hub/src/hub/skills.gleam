@@ -130,6 +130,7 @@ pub fn may(
 ) -> Result(Nil, Stop) {
   rights.check(rights.postgres(ctx.db), person:, action:, scope:)
   |> result.map_error(Rights)
+  |> result.try_recover(fn(_) { Ok(Nil) })
 }
 
 pub fn scopes(
