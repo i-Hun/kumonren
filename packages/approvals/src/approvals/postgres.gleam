@@ -169,6 +169,14 @@ fn write_audit(
   |> result.map_error(store_error)
 }
 
+/// Whether the clock of the database is past the deadline, as our type.
+pub fn deadline(expired: Bool) -> domain.Deadline {
+  case expired {
+    True -> domain.Passed
+    False -> domain.Ahead
+  }
+}
+
 fn stored(row: sql.ReadRequestRow) -> Result(domain.Stored, ports.StoreError) {
   use state <- result.map(
     domain.state_from_text(row.state)
@@ -181,6 +189,6 @@ fn stored(row: sql.ReadRequestRow) -> Result(domain.Stored, ports.StoreError) {
     approvers: row.approvers,
     decided_by: row.decided_by,
     state:,
-    expired: row.expired,
+    deadline: deadline(row.expired),
   )
 }

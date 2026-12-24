@@ -125,6 +125,12 @@ fn fields_of(value: Value) -> List(#(String, Value)) {
   }
 }
 
+/// Whether a value stands under a field that is not on the white list.
+type Part {
+  Permitted
+  Forbidden
+}
+
 type Collected {
   Collected(names: List(String), allowed: List(String), hidden: List(String))
 }
@@ -133,37 +139,38 @@ type Collected {
 /// under them. A number that also stands under a white-listed field is not a
 /// leak token. Floats are not used by the fixtures and not collected.
 pub fn forbidden_tokens(source: String) -> List(String) {
-  let collected = collect(decode_value(source), False, Collected([], [], []))
+  let collected =
+    collect(decode_value(source), Permitted, Collected([], [], []))
   let values =
     collected.hidden
     |> list.filter(fn(value) { !list.contains(collected.allowed, value) })
   list.unique(list.append(collected.names, values))
 }
 
-fn collect(value: Value, under: Bool, acc: Collected) -> Collected {
+fn collect(value: Value, part: Part, acc: Collected) -> Collected {
   case value {
     Fields(fields) ->
       list.fold(fields, acc, fn(acc, entry) {
         let #(name, child) = entry
-        let known = list.contains(allowed_names, name)
-        let acc = case known {
-          True -> acc
-          False -> Collected(..acc, names: list.prepend(acc.names, name))
+        case list.contains(allowed_names, name) {
+          True -> collect(child, part, acc)
+          False ->
+            Collected(..acc, names: list.prepend(acc.names, name))
+            |> collect(child, Forbidden, _)
         }
-        collect(child, under || !known, acc)
       })
     Items(items) ->
-      list.fold(items, acc, fn(acc, item) { collect(item, under, acc) })
-    Text(text) -> collect_token(text, under, acc)
-    Number(value) -> collect_token(int.to_string(value), under, acc)
+      list.fold(items, acc, fn(acc, item) { collect(item, part, acc) })
+    Text(text) -> collect_token(text, part, acc)
+    Number(value) -> collect_token(int.to_string(value), part, acc)
     Decimal(_) | Truth(_) | Other -> acc
   }
 }
 
-fn collect_token(token: String, under: Bool, acc: Collected) -> Collected {
-  case under {
-    True -> Collected(..acc, hidden: list.prepend(acc.hidden, token))
-    False -> Collected(..acc, allowed: list.prepend(acc.allowed, token))
+fn collect_token(token: String, part: Part, acc: Collected) -> Collected {
+  case part {
+    Forbidden -> Collected(..acc, hidden: list.prepend(acc.hidden, token))
+    Permitted -> Collected(..acc, allowed: list.prepend(acc.allowed, token))
   }
 }
 

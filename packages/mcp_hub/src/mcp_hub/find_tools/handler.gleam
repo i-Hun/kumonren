@@ -22,8 +22,7 @@ pub type Found {
     reference: String,
     /// Its beginning, when it is long.
     description: String,
-    /// Whether a person is asked about each call.
-    asks: Bool,
+    mode: catalog.Mode,
   )
 }
 
@@ -84,6 +83,6 @@ fn describe(entry: catalog.Entry, tool: catalog.Tool) -> Found {
   Found(
     reference: catalog.reference(entry.name, tool.name),
     description:,
-    asks: tool.mode == catalog.Ask,
+    mode: tool.mode,
   )
 }

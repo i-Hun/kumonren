@@ -15,6 +15,10 @@ pub type Server {
   Server(name: String, url: String)
 }
 
+pub fn server(route: #(String, String)) -> Server {
+  Server(name: route.0, url: route.1)
+}
+
 pub type Settings {
   Settings(
     port: Int,
@@ -99,13 +103,13 @@ fn backend_name(server: Server) -> String {
 }
 
 fn backend(server: Server) -> Json {
-  let catalog.Address(encrypted:, host:, port:, ..) =
+  let catalog.Address(transport:, host:, port:, ..) =
     catalog.address(server.url)
-  let policies = case encrypted {
-    True -> [
+  let policies = case transport {
+    catalog.Encrypted -> [
       #("policies", json.object([#("backendTLS", json.object([]))])),
     ]
-    False -> []
+    catalog.Plain -> []
   }
   json.object([
     #("name", json.string(backend_name(server))),

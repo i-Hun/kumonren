@@ -84,7 +84,7 @@ pub fn a_reply_stored_without_reasoning_is_still_read_test() -> Nil {
   assert codec.decode("model_reply", body)
     == Ok(Said(ModelReply("said", "", [])))
   let assert Error(codec.UnreadableBody(_)) =
-    codec.stored("model_reply", body, True)
+    codec.stored("model_reply", body, codec.Replaying)
   Nil
 }
 

@@ -26,7 +26,7 @@ pub fn catalog(db: pog.Connection) -> ports.Catalog {
     entries: fn() { entries(db) },
     body: fn(entry) { body(registry.postgres(db), entry) },
     publish: fn(entry, body, person) { publish(db, entry, body, person) },
-    switch: fn(entry, enabled, person) { switch(db, entry, enabled, person) },
+    switch: fn(entry, to, person) { switch(db, entry, to, person) },
     switch_all_off: fn() { switch_all_off(db) },
   )
 }
@@ -34,9 +34,10 @@ pub fn catalog(db: pog.Connection) -> ports.Catalog {
 fn switch(
   db: pog.Connection,
   entry: Entry,
-  enabled: Bool,
+  to: catalog.Switch,
   person: String,
 ) -> Result(Bool, ports.StoreError) {
+  let enabled = to == catalog.On
   use tx <- storage.transaction(db, on_failure: store.failure)
   use returned <- result.try(
     query(sql.switch_server(tx, entry.name, entry.scope, enabled)),
@@ -45,9 +46,9 @@ fn switch(
     [] -> Ok(False)
     [row, ..] if row.was_enabled == enabled -> Ok(True)
     _ -> {
-      let name = case enabled {
-        True -> "mcp.server_on"
-        False -> "mcp.server_off"
+      let name = case to {
+        catalog.On -> "mcp.server_on"
+        catalog.Off -> "mcp.server_off"
       }
       records.changed(tx, name, audit.Person(person), entry)
       |> result.replace(True)
@@ -97,7 +98,7 @@ fn publish(
   entry: Entry,
   body: String,
   person: String,
-) -> Result(#(Int, Bool), ports.PublishError) {
+) -> Result(ports.Published, ports.PublishError) {
   use tx <- storage.transaction(db, on_failure: fn(failure) {
     ports.PublishRefused(store.failure(failure))
   })
@@ -137,7 +138,7 @@ fn next_version(
   entry: Entry,
   body: String,
   person: String,
-) -> Result(#(Int, Bool), registry.Refusal) {
+) -> Result(ports.Published, registry.Refusal) {
   let scopes = [entry.scope]
   let record = record(entry)
   use history <- result.try(
@@ -171,7 +172,7 @@ fn next_version(
   }
   use same <- result.try(same)
   case same, used {
-    True, Ok(used) -> Ok(#(used, False))
+    True, Ok(used) -> Ok(ports.SameVersion(used))
     _, _ -> {
       let version = last + 1
       use _ <- result.try(registry.save_draft(
@@ -212,7 +213,7 @@ fn next_version(
         seen:,
         person:,
       ))
-      #(version, True)
+      ports.NewVersion(version)
     }
   }
 }

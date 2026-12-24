@@ -50,7 +50,12 @@ pub fn append(tx: pog.Connection, entry: Entry) -> Result(Receipt, StoreError) {
   use same_key <- result.try(case found.rows {
     [row, ..] -> {
       let expected = domain.member(entry)
-      case codec.stored(row.kind, row.body, expected != None) {
+      case
+        codec.stored(row.kind, row.body, case expected {
+          Some(_) -> codec.Replaying
+          None -> codec.Reading
+        })
+      {
         Ok(#(event, actual)) if actual == expected ->
           Ok(Some(domain.Recorded(row.sequence, event)))
         Ok(_) -> Error(ports.StoreRefused(domain.RequestKeyReused))

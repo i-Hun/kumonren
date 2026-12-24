@@ -12,11 +12,14 @@ import rights/postgres as shared
 pub fn find_scope(
   db: pog.Connection,
   scope: domain.Scope,
-) -> Result(Bool, ports.StoreError) {
+) -> Result(domain.Presence, ports.StoreError) {
   use found <- result.map(
     shared.query(sql.find_scope(db, domain.scope_to_text(scope))),
   )
-  found.rows != []
+  case found.rows {
+    [] -> domain.Missing
+    [_, ..] -> domain.Exists
+  }
 }
 
 pub fn list(

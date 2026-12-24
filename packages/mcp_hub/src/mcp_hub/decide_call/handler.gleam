@@ -75,7 +75,7 @@ pub fn handle(
       command.token,
       catalog.reference(name, tool_name),
       command.params,
-      tool.mode == catalog.Ask,
+      tool.mode,
     )
     |> result.map_error(Caller),
   )

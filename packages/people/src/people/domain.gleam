@@ -31,11 +31,17 @@ pub type Person {
   Person(id: String, issuer: String, subject: String, name: String)
 }
 
+/// Whether the installation lets the person in.
+pub type Account {
+  Enabled
+  Disabled
+}
+
 /// A session as the database has it.
 pub type Session {
   Session(
     person: Person,
-    disabled: Bool,
+    account: Account,
     age: Int,
     idle: Int,
     /// Since the provider confirmed the person.
@@ -55,7 +61,7 @@ pub type Verdict {
 /// before a change of it is over.
 pub fn judge(session: Session, issuer: String) -> Verdict {
   let over =
-    session.disabled
+    session.account == Disabled
     || session.person.issuer != issuer
     || session.age >= age_limit
     || session.idle >= idle_limit
@@ -72,14 +78,14 @@ pub fn judge(session: Session, issuer: String) -> Verdict {
 /// A person who can start or continue work without a browser.
 pub fn is_active(
   person: Person,
-  disabled disabled: Bool,
+  account account: Account,
   vouched vouched: Option(Int),
 ) -> Bool {
-  case vouched {
-    _ if disabled -> False
-    _ if person.issuer == local_issuer -> True
-    Some(age) -> age < vouched_limit
-    None -> False
+  case account, vouched {
+    Disabled, _ -> False
+    Enabled, _ if person.issuer == local_issuer -> True
+    Enabled, Some(age) -> age < vouched_limit
+    Enabled, None -> False
   }
 }
 

@@ -18,10 +18,10 @@ pub fn handle(
     |> result.try(fn(_) { domain.scope_from_text(scope) })
     |> result.map_error(ports.Refused),
   )
-  use known <- result.try(store.find_scope(scope))
+  use presence <- result.try(store.find_scope(scope))
   use held <- result.try(store.held(person))
   use _ <- result.try(
-    domain.manages(held, scope, known:) |> result.map_error(ports.Refused),
+    domain.manages(held, scope, presence:) |> result.map_error(ports.Refused),
   )
   store.list_roles(scope)
 }

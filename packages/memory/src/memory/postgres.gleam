@@ -83,14 +83,18 @@ pub fn require_member(
   |> result.map_error(rights_error)
 }
 
-/// Whether the rights let this person manage the team.
-pub fn manages(
+fn standing(
   db: pog.Connection,
   person: String,
   team: String,
-) -> Result(Bool, ports.StoreError) {
+) -> Result(domain.Standing, ports.StoreError) {
   rights.management(rights.in_transaction(db), person:)
-  |> result.map(fn(managed) { list.contains(managed.teams, team) })
+  |> result.map(fn(managed) {
+    case list.contains(managed.teams, team) {
+      True -> domain.Manager
+      False -> domain.PlainMember
+    }
+  })
   |> result.map_error(rights_error)
 }
 
@@ -127,8 +131,8 @@ pub fn lock_to_change(
       case found.rows {
         [] -> Error(not_found())
         [row, ..] -> {
-          use manages <- result.try(manages(tx, person, team))
-          domain.may_change(person, domain.Written(row.author), manages:)
+          use standing <- result.try(standing(tx, person, team))
+          domain.may_change(person, domain.Written(row.author), standing)
           |> result.map_error(ports.Refused)
           |> result.replace(row.text)
         }

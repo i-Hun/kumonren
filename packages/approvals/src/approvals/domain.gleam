@@ -73,8 +73,8 @@ pub type State {
   IsCancelled
 }
 
-/// The request row. `expired` compares the deadline with the clock of the
-/// database after the row was locked.
+/// The request row. `deadline` is what the clock of the database said after the
+/// row was locked.
 pub type Stored {
   Stored(
     turn_id: String,
@@ -83,8 +83,13 @@ pub type Stored {
     approvers: List(String),
     decided_by: Option(String),
     state: State,
-    expired: Bool,
+    deadline: Deadline,
   )
+}
+
+pub type Deadline {
+  Ahead
+  Passed
 }
 
 pub type Refusal {
@@ -249,15 +254,15 @@ pub fn decide(stored: Stored, answer: Answer) -> Result(Step, Refusal) {
     IsCancelled -> Error(Cancelled)
     IsUsed -> Error(AlreadyUsed)
     IsApproved ->
-      case stored.expired {
-        True -> Error(Expired)
-        False -> decide_again(stored, answer, Approve)
+      case stored.deadline {
+        Passed -> Error(Expired)
+        Ahead -> decide_again(stored, answer, Approve)
       }
     IsDenied -> decide_again(stored, answer, Deny)
     IsOpen ->
-      case stored.expired {
-        True -> Error(Expired)
-        False -> Ok(Apply)
+      case stored.deadline {
+        Passed -> Error(Expired)
+        Ahead -> Ok(Apply)
       }
   }
 }
@@ -274,14 +279,14 @@ pub fn use_once(stored: Stored, action: Action) -> Result(Nil, Refusal) {
     IsUsed -> Error(AlreadyUsed)
     IsDenied -> Error(Denied)
     IsOpen ->
-      case stored.expired {
-        True -> Error(Expired)
-        False -> Error(NotDecided)
+      case stored.deadline {
+        Passed -> Error(Expired)
+        Ahead -> Error(NotDecided)
       }
     IsApproved ->
-      case stored.expired {
-        True -> Error(Expired)
-        False -> Ok(Nil)
+      case stored.deadline {
+        Passed -> Error(Expired)
+        Ahead -> Ok(Nil)
       }
   }
 }

@@ -2,7 +2,7 @@
 //// tests pass a fake, the application passes an adapter.
 
 import gleam/option.{type Option}
-import mcp_hub/catalog.{type Entry}
+import mcp_hub/catalog.{type Entry, type Mode, type Switch}
 import mcp_hub/domain
 import mcp_hub/vault.{type Sealed, type Vault}
 
@@ -54,9 +54,9 @@ pub type Calls {
     keys: Keys,
     /// Whether nobody has to allow the call with these `params` of a tool, by its
     /// reference, or a person did; their yes is used up with that. The last
-    /// value says that the tool asks now. A person who was asked decides also
+    /// value is the mode of the tool now. A person who was asked decides also
     /// when it asks no more.
-    approve: fn(String, String, String, Bool) -> Result(Bool, CallError),
+    approve: fn(String, String, String, Mode) -> Result(Bool, CallError),
   )
 }
 
@@ -68,6 +68,12 @@ pub type PublishError {
   PublishRefused(StoreError)
 }
 
+/// The number of the version in use.
+pub type Published {
+  NewVersion(Int)
+  SameVersion(Int)
+}
+
 /// The servers of the installation and their published texts.
 pub type Catalog {
   Catalog(
@@ -75,10 +81,9 @@ pub type Catalog {
     entries: fn() -> Result(List(Entry), StoreError),
     /// The text in use, or nothing when none was published.
     body: fn(Entry) -> Result(Option(String), StoreError),
-    /// The number of the version, and whether it is a new one.
-    publish: fn(Entry, String, String) -> Result(#(Int, Bool), PublishError),
+    publish: fn(Entry, String, String) -> Result(Published, PublishError),
     /// Whether this scope has such a server. Who did it comes last.
-    switch: fn(Entry, Bool, String) -> Result(Bool, StoreError),
+    switch: fn(Entry, Switch, String) -> Result(Bool, StoreError),
     /// For a restored database: a server may have been switched off since the
     /// backup. How many were on. The installation did it.
     switch_all_off: fn() -> Result(Int, StoreError),

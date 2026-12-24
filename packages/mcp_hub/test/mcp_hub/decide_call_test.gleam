@@ -47,7 +47,7 @@ fn calls() -> ports.Calls {
     },
     catalog: catalog_support.store(),
     keys: catalog_support.keys("https://crm.example/mcp"),
-    approve: fn(_, _, _, asks) { Ok(!asks) },
+    approve: fn(_, _, _, mode) { Ok(mode == catalog.Allow) },
   )
 }
 
@@ -145,8 +145,8 @@ pub fn a_tool_that_asks_a_person_does_not_pass_by_itself_test() -> Nil {
 pub fn a_yes_of_a_person_lets_this_call_through_test() -> Nil {
   let asked = process.new_subject()
   let with = fn(answer, params) {
-    let approve = fn(token, reference, params, asks) {
-      process.send(asked, #(token, reference, params, asks))
+    let approve = fn(token, reference, params, mode) {
+      process.send(asked, #(token, reference, params, mode))
       answer
     }
     ports.Calls(..calls(), approve:)
@@ -154,7 +154,7 @@ pub fn a_yes_of_a_person_lets_this_call_through_test() -> Nil {
   }
   assert with(Ok(True), delete) == Ok(bytes(yes_with_key))
   assert process.receive(asked, 0)
-    == Ok(#("tok", "crm/delete_customer", delete, True))
+    == Ok(#("tok", "crm/delete_customer", delete, catalog.Ask))
   assert with(Ok(False), delete) == no("needs_yes")
   // A person may have been asked before the tool stopped asking.
   assert with(Ok(False), find) == no("needs_yes")

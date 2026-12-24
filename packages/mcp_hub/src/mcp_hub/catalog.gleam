@@ -33,6 +33,12 @@ pub type Mode {
   Ask
 }
 
+/// Whether people may use a server.
+pub type Switch {
+  On
+  Off
+}
+
 pub type Output =
   mcp_calls.OutputSchema
 
@@ -162,7 +168,12 @@ pub fn read(body: String) -> Result(Server, ServerProblem) {
 
 /// The parts of a `url`. The path has a slash at least.
 pub type Address {
-  Address(encrypted: Bool, host: String, port: Int, path: String)
+  Address(transport: Transport, host: String, port: Int, path: String)
+}
+
+pub type Transport {
+  Plain
+  Encrypted
 }
 
 pub fn valid_url(url: String) -> Bool {
@@ -175,7 +186,7 @@ pub fn valid_url(url: String) -> Bool {
 /// servers. It reads `unix` as a socket. To a number in place of a name it sends
 /// the `Host` header that the client chose. A password has its own place.
 pub fn address(url: String) -> Address {
-  let nowhere = Address(encrypted: False, host: "", port: 0, path: "/")
+  let nowhere = Address(transport: Plain, host: "", port: 0, path: "/")
   case uri.parse(url) {
     Ok(uri.Uri(
       scheme: Some(scheme),
@@ -190,14 +201,17 @@ pub fn address(url: String) -> Address {
         "" -> "/"
         _ -> path
       }
-      let encrypted = scheme == "https"
-      let port = case port, encrypted {
-        Some(port), _ -> port
-        None, True -> 443
-        None, False -> 80
+      let transport = case scheme {
+        "https" -> Encrypted
+        _ -> Plain
       }
+      let port =
+        option.unwrap(port, case transport {
+          Encrypted -> 443
+          Plain -> 80
+        })
       let valid =
-        { encrypted || scheme == "http" }
+        { transport == Encrypted || scheme == "http" }
         && made_of(host, host_characters, host_limit)
         && host != "unix"
         && !made_of(host, "0123456789.", host_limit)
@@ -205,7 +219,7 @@ pub fn address(url: String) -> Address {
         && port > 0
         && port <= 65_535
       case valid {
-        True -> Address(encrypted:, host:, port:, path:)
+        True -> Address(transport:, host:, port:, path:)
         False -> nowhere
       }
     }

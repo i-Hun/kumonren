@@ -247,8 +247,11 @@ pub fn a_found_tool_says_whether_a_person_is_asked_test() -> Nil {
       "customer",
       fn(_) { Nil },
     )
-  assert list.map(found, fn(tool) { #(tool.reference, tool.asks) })
-    == [#("crm/find_customer", False), #("crm/delete_customer", True)]
+  assert list.map(found, fn(tool) { #(tool.reference, tool.mode) })
+    == [
+      #("crm/find_customer", mcp_hub.allow),
+      #("crm/delete_customer", mcp_hub.ask),
+    ]
 }
 
 pub fn a_long_question_is_cut_test() -> Nil {

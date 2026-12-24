@@ -80,17 +80,17 @@ fn store(scope: Scope, db: pog.Connection) -> ports.Store {
       use tx <- together(scope)
       sign_out(tx, id)
     },
-    set_disabled: fn(person_id, disabled) {
+    set_account: fn(person_id, account) {
       use tx <- together(scope)
       use known <- result.try(
-        sql.set_disabled(tx, person_id, disabled) |> found,
+        sql.set_disabled(tx, person_id, account == domain.Disabled) |> found,
       )
       use _ <- result.try(sql.end_sessions_of(tx, person_id) |> done)
       use _ <- result.map(case known {
         True -> {
-          let name = case disabled {
-            True -> "person.disabled"
-            False -> "person.enabled"
+          let name = case account {
+            domain.Disabled -> "person.disabled"
+            domain.Enabled -> "person.enabled"
           }
           record(tx, audit.Installation, name, person_id, audit.Done)
         }
@@ -175,7 +175,7 @@ fn read_session(
           subject: row.subject,
           name: row.name,
         ),
-        disabled: row.disabled,
+        account: account(row.disabled),
         age: row.age,
         idle: row.idle,
         unconfirmed: row.unconfirmed,
@@ -277,7 +277,7 @@ fn read_person(
             subject: row.subject,
             name: row.name,
           ),
-          disabled: row.disabled,
+          account: account(row.disabled),
           vouched: case row.refused {
             True -> None
             False -> Some(row.vouched)
@@ -298,13 +298,20 @@ fn list_people(db: pog.Connection) -> Result(List(ports.Known), StoreError) {
         subject: row.subject,
         name: row.name,
       ),
-      disabled: row.disabled,
+      account: account(row.disabled),
       vouched: case row.refused {
         True -> None
         False -> Some(row.vouched)
       },
     )
   })
+}
+
+fn account(disabled: Bool) -> domain.Account {
+  case disabled {
+    True -> domain.Disabled
+    False -> domain.Enabled
+  }
 }
 
 fn seconds(count: Int) -> Float {

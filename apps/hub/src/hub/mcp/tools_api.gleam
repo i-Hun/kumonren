@@ -112,15 +112,15 @@ fn find(asker: Asker, text: String) -> Response {
     Ok([]) -> send_reply.done("no tool fits. Try other words, in English too")
     Ok(tools) ->
       list.map(tools, fn(tool) {
-        tool.reference <> about(tool.asks) <> ": " <> tool.description
+        tool.reference <> about(tool.mode) <> ": " <> tool.description
       })
       |> string.join("\n")
       |> send_reply.done
   }
 }
 
-fn about(asks: Bool) -> String {
-  case asks {
+fn about(mode: mcp_hub.Mode) -> String {
+  case mode == mcp_hub.ask {
     True -> " (a person has to allow each call)"
     False -> ""
   }
@@ -131,7 +131,7 @@ fn describe(asker: Asker, reference: String) -> Response {
   use tool <- known(asker, reference, no_such_tool)
   send_reply.done(
     reference
-    <> about(tool.asks)
+    <> about(tool.mode)
     <> ": "
     <> tool.description
     <> "\nJSON schema of the arguments: "
@@ -171,7 +171,7 @@ fn call_once(asker: Asker, call: Call) -> Response {
   use <- held_call.recorded(context, call)
   use <- free_call.recorded(context, call)
   use about <- known(asker, call.tool, "not sent: " <> no_such_tool)
-  case asked || about.asks {
+  case asked || about.mode == mcp_hub.ask {
     True -> {
       let hides = gateway.hides(call.arguments)
       use allowed <- held_call.run(context, call, hides:)

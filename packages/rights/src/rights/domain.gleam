@@ -202,18 +202,24 @@ pub fn scopes(person: String, held: List(Held), action: Action) -> List(Scope) {
   |> list.filter(fn(scope) { may(standing(person, held, scope), action) })
 }
 
+/// Whether there is such a scope.
+pub type Presence {
+  Exists
+  Missing
+}
+
 /// Who may change and see the roles in a scope: its lead, and for a team also
-/// an administrator. `known` says that the scope exists.
+/// an administrator.
 pub fn manages(
   held: List(Held),
   scope: Scope,
-  known known: Bool,
+  presence presence: Presence,
 ) -> Result(Nil, Refusal) {
   let administrator = is_administrator(held)
   case scope {
     // Nobody shares their own scope with other people.
     Personal(_) -> Error(NotFound)
-    Team(_) | Company if !known -> Error(NotFound)
+    Team(_) | Company if presence == Missing -> Error(NotFound)
     Team(_) ->
       case role_in(held, scope) {
         Some(Lead) -> Ok(Nil)

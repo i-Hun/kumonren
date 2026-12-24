@@ -75,7 +75,7 @@ pub fn the_file_follows_the_catalog_test() -> Nil {
   assert string.contains(read(), moved)
   assert simplifile.is_file(settings.gateway_config <> ".next") == Ok(False)
   let assert Ok(Nil) =
-    mcp_hub.switch_server(catalog, "company", name, False, "ada")
+    mcp_hub.switch_server(catalog, "company", name, mcp_hub.off, "ada")
   assert pass(catalog) == Ok(Nil)
   assert !string.contains(read(), moved)
 }

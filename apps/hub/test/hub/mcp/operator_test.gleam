@@ -52,7 +52,7 @@ pub fn a_server_is_published_keyed_and_switched_off_test() -> Nil {
   assert change(ForgetKey) == Ok(name <> " gets no key any more.")
   assert change(ForgetKey) == Ok(name <> " had no key.")
 
-  assert change(SwitchServer(on: False)) == Ok(name <> " is off.")
+  assert change(SwitchServer(to: mcp_hub.off)) == Ok(name <> " is off.")
   let assert Ok(servers) = run(ListServers)
   assert !string.contains(servers, line)
   let assert Ok(Nil) = simplifile.delete(file)
@@ -75,7 +75,7 @@ pub fn only_who_may_publish_changes_a_server_test() -> Nil {
   assert operator.failure_to_string(operator.NotAllowed(member, team))
     == member <> " may not publish in " <> team
   assert run(member, team, PublishServer(file)) == refused
-  assert run(member, team, SwitchServer(on: False)) == refused
+  assert run(member, team, SwitchServer(to: mcp_hub.off)) == refused
   assert run(member, team, KeepKey("x-key", file)) == refused
   assert run(member, team, ForgetKey) == refused
   let entries =
@@ -106,7 +106,7 @@ pub fn a_command_is_read_whole_test() -> Nil {
   assert operator.parse(["publish", "ada", "company", "crm", "f"])
     == Ok(Change("ada", "company", "crm", PublishServer("f")))
   assert operator.parse(["off", "ada", "company", "crm"])
-    == Ok(Change("ada", "company", "crm", SwitchServer(on: False)))
+    == Ok(Change("ada", "company", "crm", SwitchServer(to: mcp_hub.off)))
   assert operator.parse(["key", "ada", "company", "crm", "x-key", "f"])
     == Ok(Change("ada", "company", "crm", KeepKey("x-key", "f")))
   // A key as an argument is no way to give it.

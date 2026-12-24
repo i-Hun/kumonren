@@ -19,8 +19,7 @@ pub type Reply {
     content: String,
     reasoning: String,
     calls: List(input.ToolCall),
-    /// The output limit ended the reply.
-    cut: Bool,
+    finish: Finish,
     input_tokens: Int,
     output_tokens: Int,
   )
@@ -36,7 +35,7 @@ pub fn answer(reply: Reply, tools: List(input.Tool)) -> domain.Answer {
       #("content", json.string(reply.content)),
       #("reasoning", json.string(reply.reasoning)),
       #("tool_calls", json.array(reply.calls, call_json(_, tools))),
-      #("cut", json.bool(reply.cut)),
+      #("cut", json.bool(reply.finish == Cut)),
     ])
   domain.Answer(
     model: reply.model,
@@ -70,9 +69,9 @@ fn decoder() -> Decoder(Reply) {
     decode.optional(usage_decoder()),
   )
   let #(input_tokens, output_tokens) = option.unwrap(usage, #(0, 0))
-  let #(content, reasoning, calls, cut) = case choices {
+  let #(content, reasoning, calls, finish) = case choices {
     [choice] -> choice
-    _ -> #("", "", [], False)
+    _ -> #("", "", [], Pending)
   }
   let reply =
     Reply(
@@ -80,7 +79,7 @@ fn decoder() -> Decoder(Reply) {
       content:,
       reasoning:,
       calls:,
-      cut:,
+      finish:,
       input_tokens:,
       output_tokens:,
     )
@@ -90,15 +89,16 @@ fn decoder() -> Decoder(Reply) {
   }
 }
 
-fn choice_decoder() -> Decoder(#(String, String, List(input.ToolCall), Bool)) {
+fn choice_decoder() -> Decoder(#(String, String, List(input.ToolCall), Finish)) {
   use #(content, reasoning, calls) <- decode.field("message", message_decoder())
   use finish <- finish_reason()
-  decode.success(#(content, reasoning, calls, finish == Cut))
+  decode.success(#(content, reasoning, calls, finish))
 }
 
 pub type Finish {
   Pending
   Stopped
+  /// The output limit ended the reply.
   Cut
 }
 

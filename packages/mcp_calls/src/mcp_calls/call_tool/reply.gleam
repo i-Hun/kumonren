@@ -22,6 +22,12 @@ pub type Reply {
   Failed
 }
 
+/// What the server says of the work of its tool.
+type Ending {
+  ToolDone
+  ToolFailed
+}
+
 type Part {
   Text(String)
   /// An image or something else that is not text.
@@ -100,7 +106,9 @@ fn result_decoder(schema: Schema) -> Decoder(Reply) {
     // How a no of the hub begins (`mcp_hub`). A server can say the same, so only
     // the record of the call tells whether it was sent.
     "complete", True, "kumoren refused: " <> code -> Refused(known(code))
-    "complete", _, _ -> Answered(answer(schema, structured, failed, text))
+    "complete", True, _ ->
+      Answered(answer(schema, structured, ToolFailed, text))
+    "complete", False, _ -> Answered(answer(schema, structured, ToolDone, text))
     // The server wants something more from us before it does the work.
     _, _, _ -> Answered("the tool needs input that we cannot give")
   })
@@ -120,23 +128,24 @@ fn known(code: String) -> String {
 fn answer(
   schema: Schema,
   structured: Option(Value),
-  failed: Bool,
+  ending: Ending,
   text: String,
 ) -> String {
-  let #(silent, before, hidden) = case failed {
-    True -> #(
+  let #(silent, before, hidden) = case ending {
+    ToolFailed -> #(
       "the tool failed, without a text",
       "the tool failed: ",
       failed_text,
     )
-    False -> #("done, without a text", "", done_text)
+    ToolDone -> #("done, without a text", "", done_text)
   }
   use <- bool.guard(structured == None && text == "", silent)
   case output_schema.show(schema, structured:, text:) {
     output_schema.Hidden -> hidden
     output_schema.Shown(text: "", ..) -> silent
-    output_schema.Shown(text:, left_out: False) -> before <> cut(text)
-    output_schema.Shown(text:, left_out: True) ->
+    output_schema.Shown(text:, extent: output_schema.Complete) ->
+      before <> cut(text)
+    output_schema.Shown(text:, extent: output_schema.Partial) ->
       before <> cut(text) <> "\n" <> left_out_text
   }
 }

@@ -62,10 +62,13 @@ pub fn role(
 pub fn lock(
   tx: pog.Connection,
   scope: domain.Scope,
-) -> Result(Bool, ports.StoreError) {
+) -> Result(domain.Presence, ports.StoreError) {
   let name = domain.scope_to_text(scope)
   use locked <- result.map(query(sql.lock_scopes(tx, name)))
-  list.any(locked.rows, fn(row) { row.scope == name })
+  case list.any(locked.rows, fn(row) { row.scope == name }) {
+    True -> domain.Exists
+    False -> domain.Missing
+  }
 }
 
 pub fn find_session(

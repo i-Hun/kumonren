@@ -15,6 +15,7 @@ import hub/mcp/tools_support.{Breaks, Down, Fails, Pretends, Says, Works}
 import hub/send_record
 import hub/send_support
 import hub/support
+import mcp_hub
 import sessions
 
 const unknown = "outcome unknown"
@@ -193,7 +194,13 @@ pub fn a_call_without_a_question_that_was_not_sent_is_over_test() -> Nil {
     == text
   let params = "{\"_meta\":{\"kumoren.dev/call\":\"c1\"},\"arguments\":{}}"
   let reference = hub.server <> "/find"
-  assert tools_support.approve(hub, turn.token, reference, params, False)
+  assert tools_support.approve(
+      hub,
+      turn.token,
+      reference,
+      params,
+      mcp_hub.allow,
+    )
     == Ok(False)
 }
 
@@ -305,7 +312,7 @@ pub fn a_late_question_of_the_gateway_gets_a_no_test() -> Nil {
       turn.token,
       hub.server <> "/" <> tool,
       params,
-      False,
+      mcp_hub.allow,
     )
   }
   // Neither for something else than the person allowed, nor for a call that the

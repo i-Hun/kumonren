@@ -41,9 +41,11 @@ pub type Document {
   Document(name: String, sha256: String, content: String)
 }
 
-pub type Citation {
-  Citation(document: String, pointer: String, value: Int)
-}
+pub type Citation =
+  verify.Citation
+
+/// Takes the document, the pointer into it and the value there.
+pub const citation = verify.Citation
 
 pub type Refusal {
   InvalidName
@@ -63,9 +65,7 @@ pub type Refusal {
 
 pub const read_tool = domain.read_tool
 
-pub fn postgres(db: pog.Connection) -> DocumentStore {
-  adapters.documents(db)
-}
+pub const postgres = adapters.documents
 
 /// Stores an immutable document under a name. Called by the operator's
 /// configuration, never by a model.
@@ -114,15 +114,7 @@ pub fn verify_citations(
   turn_id turn_id: String,
   citations citations: List(Citation),
 ) -> Result(Nil, Refusal) {
-  let commands =
-    list.map(citations, fn(citation) {
-      verify.Citation(
-        document: citation.document,
-        pointer: citation.pointer,
-        value: citation.value,
-      )
-    })
-  case verify.handle(store, verify.Command(turn_id:, citations: commands)) {
+  case verify.handle(store, verify.Command(turn_id:, citations:)) {
     Ok(Nil) -> Ok(Nil)
     Error(verify.InvalidTurnId) -> Error(InvalidTurnId)
     Error(verify.InvalidCitation(index:)) -> Error(InvalidCitation(index))
@@ -144,8 +136,8 @@ pub type CallerRefusal {
 
 /// Answers the gateway about each call of a tool in the catalog, with the key of
 /// its server. `scopes` gives those whose records the holder of a token may use
-/// now. `approve` gets the token, the `server/tool`, the `params` and whether the
-/// tool asks a person now, and uses up the yes. Without this channel the gateway
+/// now. `approve` gets the token, the `server/tool`, the `params` and the
+/// mode of the tool now, and uses up the yes. Without this channel the gateway
 /// sends nothing. `report` gets details that a client must not see.
 /// `authority` signs certificates of gateways and of nobody else; our own pair
 /// follows. All three are PEM files.
@@ -158,13 +150,13 @@ pub fn decision_channel(
   certificate certificate: String,
   key key: String,
   scopes scopes: fn(String) -> Result(List(String), CallerRefusal),
-  approve approve: fn(String, String, String, Bool) ->
+  approve approve: fn(String, String, String, Mode) ->
     Result(Bool, CallerRefusal),
   report report: fn(String) -> Nil,
 ) -> ChildSpecification(Nil) {
   let scopes = fn(token) { scopes(token) |> result.map_error(call_error) }
-  let approve = fn(token, tool, params, asks) {
-    approve(token, tool, params, asks) |> result.map_error(call_error)
+  let approve = fn(token, tool, params, mode) {
+    approve(token, tool, params, mode) |> result.map_error(call_error)
   }
   use <- supervision.supervisor
   ext_mcp.Channel(bind:, port:, authority:, certificate:, key:)
@@ -214,23 +206,28 @@ pub fn gateway_config(
     public_keys:,
     issuer:,
     audience:,
-    servers: list.map(servers, fn(server) {
-      gateway_config.Server(name: server.0, url: server.1)
-    }),
+    servers: list.map(servers, gateway_config.server),
   ))
 }
+
+pub type Mode =
+  catalog.Mode
+
+pub const allow = catalog.Allow
+
+pub const ask = catalog.Ask
 
 /// The servers behind the gateway and their tools. A tool outside of the
 /// `scopes` whose records the person may use does not exist.
 pub type Catalog =
   ports.Catalog
 
-/// `reference`, `description` and `asks` of a tool, only for reading.
+/// `reference`, `description` and `mode` of a tool, only for reading.
 pub type FoundTool =
   find.Found
 
 /// `server`, `name`, `description`, `input_schema` as JSON, `output` for the call,
-/// `asks`, and `protocol`: the version of MCP that the server speaks.
+/// `mode`, and `protocol`: the version of MCP that the server speaks.
 pub type Tool =
   describe.Description
 
@@ -259,9 +256,7 @@ pub type CatalogRefusal {
   CatalogBroken(detail: String)
 }
 
-pub fn catalog(db: pog.Connection) -> Catalog {
-  catalog_postgres.catalog(db)
-}
+pub const catalog = catalog_postgres.catalog
 
 /// Puts a server into use, or its next version. `body` is JSON: `description`,
 /// `protocol` (`2026-07-28` or `2025-11-25`), `url`, which the gateway will reach,
@@ -279,8 +274,8 @@ pub fn publish_server(
   person person: String,
 ) -> Result(Published, CatalogRefusal) {
   case publish.handle(store, publish.Command(scope:, name:, body:, person:)) {
-    Ok(#(version, True)) -> Ok(Published(version))
-    Ok(#(version, False)) -> Ok(Unchanged(version))
+    Ok(ports.NewVersion(version)) -> Ok(Published(version))
+    Ok(ports.SameVersion(version)) -> Ok(Unchanged(version))
     Error(publish.InvalidServerName) -> Error(BadServerName)
     Error(publish.InvalidServer(problem:)) -> Error(BadServer(problem:))
     Error(publish.NameTaken) -> Error(ServerNameTaken)
@@ -288,16 +283,23 @@ pub fn publish_server(
   }
 }
 
+pub type Switch =
+  catalog.Switch
+
+pub const on = catalog.On
+
+pub const off = catalog.Off
+
 /// A server that is switched off disappears for everybody at once. The caller
 /// checks who may do that in `scope`. A change is in the action log.
 pub fn switch_server(
   store: Catalog,
   scope scope: String,
   name name: String,
-  enabled enabled: Bool,
+  to to: Switch,
   person person: String,
 ) -> Result(Nil, CatalogRefusal) {
-  case store.switch(catalog.Entry(name:, scope:), enabled, person) {
+  case store.switch(catalog.Entry(name:, scope:), to, person) {
     Ok(True) -> Ok(Nil)
     Ok(False) -> Error(NoSuchServer)
     Error(error) -> Error(catalog_error(error))
@@ -349,15 +351,13 @@ fn catalog_error(error: ports.StoreError) -> CatalogRefusal {
 pub type Keys =
   ports.Keys
 
-pub type KeysRefusal {
-  SecretTooShort
-}
+pub type KeysRefusal =
+  vault.VaultError
 
 /// Only the hub has the `secret` that opens the keys, of 32 bytes or more.
 pub fn keys(db: pog.Connection, secret: String) -> Result(Keys, KeysRefusal) {
   vault.vault(secret)
   |> result.map(key_postgres.keys(db, _))
-  |> result.replace_error(SecretTooShort)
 }
 
 /// Keeps the key that a server wants in this header, in place of the last one,

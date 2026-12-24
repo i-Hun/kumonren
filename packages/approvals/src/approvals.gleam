@@ -280,13 +280,18 @@ pub fn earlier_unknown(
 }
 
 fn stored_question_to_public(found: send_postgres.Question) -> Question {
-  let state = case found.state, found.expired {
-    domain.IsOpen, False -> Open
-    domain.IsApproved, False -> Approved
-    domain.IsOpen, True | domain.IsApproved, True -> Lapsed
-    domain.IsDenied, _ -> Denial
-    domain.IsUsed, _ -> Used
-    domain.IsCancelled, _ -> Withdrawn
+  let unless_passed = fn(state) {
+    case found.deadline {
+      domain.Ahead -> state
+      domain.Passed -> Lapsed
+    }
+  }
+  let state = case found.state {
+    domain.IsOpen -> unless_passed(Open)
+    domain.IsApproved -> unless_passed(Approved)
+    domain.IsDenied -> Denial
+    domain.IsUsed -> Used
+    domain.IsCancelled -> Withdrawn
   }
   Question(
     request_id: found.request_id,

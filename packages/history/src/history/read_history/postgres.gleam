@@ -42,7 +42,7 @@ pub fn members(
 ) -> Result(List(#(Recorded, domain.Member)), StoreError) {
   use found <- result.try(store.query(sql.list_events(db, turn_id)))
   list.try_map(found.rows, fn(row) {
-    case codec.stored(row.kind, row.body, True) {
+    case codec.stored(row.kind, row.body, codec.Replaying) {
       Ok(#(event, Some(member))) ->
         Ok(#(domain.Recorded(row.sequence, event), member))
       _ ->

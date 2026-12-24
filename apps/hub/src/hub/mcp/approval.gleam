@@ -37,7 +37,7 @@ pub fn approve(
   token: String,
   reference: String,
   params: String,
-  asks: Bool,
+  mode: mcp_hub.Mode,
 ) -> Result(Bool, CallerRefusal) {
   use grant <- result.try(
     identity.read_turn_token(context.turn_key, context.clock, token:)
@@ -52,7 +52,7 @@ pub fn approve(
         approvals.find_question(context.db, request_id)
         |> result.map_error(broken),
       )
-      use <- bool.lazy_guard(question == None && !asks, fn() {
+      use <- bool.lazy_guard(question == None && mode == mcp_hub.allow, fn() {
         free(context, call)
       })
       use person <- result.try(

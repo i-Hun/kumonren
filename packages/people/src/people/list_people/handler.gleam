@@ -19,11 +19,11 @@ pub type Status {
 pub fn handle(store: ports.Store) -> Result(List(Listed), ports.StoreError) {
   use known <- result.map(store.list_people())
   list.map(known, fn(known) {
-    let ports.Known(person:, disabled:, vouched:) = known
-    let status = case disabled, domain.is_active(person, disabled:, vouched:) {
-      True, _ -> Disabled
-      False, True -> Active
-      False, False -> MustSignIn
+    let ports.Known(person:, account:, vouched:) = known
+    let status = case account, domain.is_active(person, account:, vouched:) {
+      domain.Disabled, _ -> Disabled
+      domain.Enabled, True -> Active
+      domain.Enabled, False -> MustSignIn
     }
     Listed(person:, status:)
   })

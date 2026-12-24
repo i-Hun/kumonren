@@ -4,6 +4,7 @@ import gleam/option.{Some}
 import gleam/result
 import people
 import people/db
+import people/domain
 import people/fake
 import people/list_people/handler
 import people/ports.{Known}
@@ -48,7 +49,7 @@ fn listed(
 pub fn an_old_word_of_the_provider_is_not_active_test() -> Nil {
   let store =
     ports.Store(..fake.store(process.new_subject()), list_people: fn() {
-      Ok([Known(fake.person, disabled: False, vouched: Some(1_000_000))])
+      Ok([Known(fake.person, account: domain.Enabled, vouched: Some(1_000_000))])
     })
   let assert Ok([listed]) = handler.handle(store)
   assert listed.status == handler.MustSignIn

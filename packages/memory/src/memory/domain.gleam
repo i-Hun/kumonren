@@ -73,16 +73,23 @@ pub fn check_id(id: String, field: String) -> Result(Nil, Refusal) {
   }
 }
 
+/// What the rights make of a member of the team.
+pub type Standing {
+  Manager
+  PlainMember
+}
+
 /// A member who sees a team record may change it when they shared it, or when
 /// they manage the team.
 pub fn may_change(
   person: String,
   origin: Origin,
-  manages manages: Bool,
+  standing: Standing,
 ) -> Result(Nil, Refusal) {
-  case person == origin.author || manages {
-    True -> Ok(Nil)
-    False -> Error(Denied)
+  case standing {
+    Manager -> Ok(Nil)
+    PlainMember if person == origin.author -> Ok(Nil)
+    PlainMember -> Error(Denied)
   }
 }
 

@@ -10,7 +10,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 
-/// A stored question and whether its deadline has passed.
+/// A stored question.
 pub type Question {
   Question(
     request_id: String,
@@ -21,7 +21,7 @@ pub type Question {
     state: domain.State,
     /// RFC 3339 in UTC.
     expires_at: String,
-    expired: Bool,
+    deadline: domain.Deadline,
   )
 }
 
@@ -73,7 +73,7 @@ pub fn question(
         r.action_digest,
         _,
         r.expires_at,
-        r.expired,
+        shared.deadline(r.expired),
       ))(r.state)
   }
 }
@@ -94,7 +94,7 @@ pub fn open_question(
         r.action_digest,
         _,
         r.expires_at,
-        r.expired,
+        shared.deadline(r.expired),
       ))(r.state)
   }
 }

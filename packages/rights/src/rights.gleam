@@ -74,10 +74,16 @@ pub type RoleChange {
   )
 }
 
+/// Whether a person may create a team.
+pub type TeamCreation {
+  Permitted
+  NotPermitted
+}
+
 /// What a person may manage.
 pub type Management {
   Management(
-    creates_teams: Bool,
+    team_creation: TeamCreation,
     /// Names without `team/`, sorted.
     teams: List(String),
   )
@@ -174,7 +180,10 @@ pub fn management(
   list_managed_handler.handle(store, list_managed_handler.Command(person:))
   |> result.map(fn(managed) {
     Management(
-      creates_teams: managed.creates_teams,
+      team_creation: case managed.team_creation {
+        list_managed_handler.Permitted -> Permitted
+        list_managed_handler.NotPermitted -> NotPermitted
+      },
       teams: list.filter_map(managed.teams, fn(scope) {
         case scope {
           domain.Team(name:) -> Ok(name)

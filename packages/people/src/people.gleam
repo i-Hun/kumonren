@@ -334,7 +334,7 @@ pub fn disable(
   store: Store,
   person_id person_id: String,
 ) -> Result(Nil, Refusal) {
-  change(store, person_id, True)
+  change(store, person_id, domain.Disabled)
 }
 
 /// Lets a person sign in again. It brings back no session.
@@ -342,15 +342,15 @@ pub fn enable(
   store: Store,
   person_id person_id: String,
 ) -> Result(Nil, Refusal) {
-  change(store, person_id, False)
+  change(store, person_id, domain.Enabled)
 }
 
 fn change(
   store: Store,
   person_id: String,
-  disabled: Bool,
+  account: domain.Account,
 ) -> Result(Nil, Refusal) {
-  disable_person.handle(store, person_id, disabled)
+  disable_person.handle(store, person_id, account)
   |> result.map_error(fn(refusal) {
     case refusal {
       disable_person.UnknownPerson -> UnknownPerson

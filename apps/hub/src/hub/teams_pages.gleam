@@ -38,8 +38,8 @@ pub fn index(visit: Visit, management: rights.Management) -> Response {
         }),
       )
   }
-  let create = case management.creates_teams {
-    True ->
+  let create = case management.team_creation {
+    rights.Permitted ->
       form(visit, "/teams", [
         h.label([], [
           h.text("New team (a-z, 0-9, hyphen) "),
@@ -47,7 +47,7 @@ pub fn index(visit: Visit, management: rights.Management) -> Response {
         ]),
         h.button([], [h.text("Create team")]),
       ])
-    False -> element.none()
+    rights.NotPermitted -> element.none()
   }
   pages.page("Teams", [teams, create, home()], 200)
 }

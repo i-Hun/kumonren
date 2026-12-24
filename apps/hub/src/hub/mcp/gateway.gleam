@@ -44,8 +44,8 @@ pub fn supervised(
       certificate: file("tls.crt"),
       key: file("tls.key"),
       scopes: caller.scopes(context, _),
-      approve: fn(token, reference, params, asks) {
-        approval.approve(context, token, reference, params, asks)
+      approve: fn(token, reference, params, mode) {
+        approval.approve(context, token, reference, params, mode)
       },
       report: fn(detail) { wisp.log_error("mcp call: " <> detail) },
     )

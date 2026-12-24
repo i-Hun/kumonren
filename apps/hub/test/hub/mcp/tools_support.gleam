@@ -82,7 +82,7 @@ pub fn hub_that(
       catalog,
       scope: "company",
       name: server,
-      enabled: False,
+      to: mcp_hub.off,
       person: "local",
     )
   Nil
@@ -109,7 +109,7 @@ fn gateway(
             reference: tool,
           )
         let token = string.drop_start(token, 7)
-        approve(hub, token, tool, params(body), about.asks)
+        approve(hub, token, tool, params(body), about.mode)
       }
     }
     case allowed, answers {
@@ -145,9 +145,9 @@ pub fn approve(
   token: String,
   tool: String,
   params: String,
-  asks: Bool,
+  mode: mcp_hub.Mode,
 ) -> Result(Bool, mcp_hub.CallerRefusal) {
-  approval.approve(hub.context, token, tool, params, asks)
+  approval.approve(hub.context, token, tool, params, mode)
 }
 
 /// They are the last field of the request.

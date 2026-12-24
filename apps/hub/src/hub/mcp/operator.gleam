@@ -28,7 +28,7 @@ pub type Command {
 /// argument would be in the list of processes.
 pub type Change {
   PublishServer(file: String)
-  SwitchServer(on: Bool)
+  SwitchServer(to: mcp_hub.Switch)
   KeepKey(header: String, file: String)
   ForgetKey
 }
@@ -61,9 +61,9 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
     ["publish", person, scope, server, file] ->
       Ok(Change(person, scope, server, PublishServer(file:)))
     ["on", person, scope, server] ->
-      Ok(Change(person, scope, server, SwitchServer(on: True)))
+      Ok(Change(person, scope, server, SwitchServer(to: mcp_hub.on)))
     ["off", person, scope, server] ->
-      Ok(Change(person, scope, server, SwitchServer(on: False)))
+      Ok(Change(person, scope, server, SwitchServer(to: mcp_hub.off)))
     ["key", person, scope, server, header, file] ->
       Ok(Change(person, scope, server, KeepKey(header:, file:)))
     ["forget-key", person, scope, server] ->
@@ -101,15 +101,9 @@ pub fn run(
           })
           |> result.map_error(Refused)
         }
-        SwitchServer(on:) ->
-          mcp_hub.switch_server(
-            catalog,
-            scope:,
-            name: server,
-            enabled: on,
-            person:,
-          )
-          |> result.replace(case on {
+        SwitchServer(to:) ->
+          mcp_hub.switch_server(catalog, scope:, name: server, to:, person:)
+          |> result.replace(case to == mcp_hub.on {
             True -> server <> " is on."
             False -> server <> " is off."
           })

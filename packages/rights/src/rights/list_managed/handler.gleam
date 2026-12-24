@@ -9,8 +9,14 @@ pub type Command {
   Command(person: String)
 }
 
+/// Whether the person may create a team.
+pub type TeamCreation {
+  Permitted
+  NotPermitted
+}
+
 pub type Managed {
-  Managed(creates_teams: Bool, teams: List(domain.Scope))
+  Managed(team_creation: TeamCreation, teams: List(domain.Scope))
 }
 
 pub fn handle(
@@ -24,9 +30,12 @@ pub fn handle(
   use held <- result.try(store.held(person))
   use teams <- result.map(store.list_teams())
   Managed(
-    creates_teams: domain.creates_teams(held) == Ok(Nil),
+    team_creation: case domain.creates_teams(held) {
+      Ok(Nil) -> Permitted
+      Error(_) -> NotPermitted
+    },
     teams: list.filter(teams, fn(team) {
-      domain.manages(held, team, known: True) == Ok(Nil)
+      domain.manages(held, team, presence: domain.Exists) == Ok(Nil)
     }),
   )
 }

@@ -3,7 +3,7 @@
 
 import gleam/option.{type Option, None, Some}
 import people/attempt.{type Attempt}
-import people/domain.{type Person, type Session}
+import people/domain.{type Account, type Person, type Session}
 
 pub type StoreError {
   /// Not stored, or unknown.
@@ -40,7 +40,7 @@ pub type Store {
     /// Like `end_session`, when the person asked for it.
     sign_out: fn(String) -> Result(Nil, StoreError),
     /// `False` when there is no such person.
-    set_disabled: fn(String, Bool) -> Result(Bool, StoreError),
+    set_account: fn(String, Account) -> Result(Bool, StoreError),
     read_person: fn(String) -> Result(Option(Known), StoreError),
     list_people: fn() -> Result(List(Known), StoreError),
   )
@@ -54,7 +54,7 @@ pub type NewPerson {
 /// A person without a session. `vouched` is the age of the last word of the
 /// provider, and `None` after it refused them.
 pub type Known {
-  Known(person: Person, disabled: Bool, vouched: Option(Int))
+  Known(person: Person, account: Account, vouched: Option(Int))
 }
 
 pub type Confirmed {

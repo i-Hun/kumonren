@@ -38,7 +38,7 @@ pub fn a_description_has_the_whole_schema_test() -> Nil {
       description: "Finds a customer by name",
       input_schema: "{\"type\":\"object\",\"x\":[1,1.5,true,null]}",
       output:,
-      asks: False,
+      mode: mcp_hub.allow,
       protocol: "2026-07-28",
     )
   let assert Ok(send) =
@@ -47,6 +47,6 @@ pub fn a_description_has_the_whole_schema_test() -> Nil {
       catalog_support.everything,
       "mail/send",
     )
-  assert send.asks
+  assert send.mode == mcp_hub.ask
   assert send.protocol == "2025-11-25"
 }

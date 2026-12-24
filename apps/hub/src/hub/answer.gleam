@@ -93,5 +93,5 @@ fn citation_decoder() -> decode.Decoder(mcp_hub.Citation) {
   use document <- decode.field("report", decode.string)
   use pointer <- decode.field("pointer", decode.string)
   use value <- decode.field("value", decode.int)
-  decode.success(mcp_hub.Citation(document:, pointer:, value:))
+  decode.success(mcp_hub.citation(document, pointer, value))
 }

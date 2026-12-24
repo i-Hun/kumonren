@@ -16,12 +16,11 @@ pub type Refusal {
   Store(ports.StoreError)
 }
 
-/// The number of the version in use now, and whether it is a new one: the same
-/// text again changes nothing.
+/// The version in use now. The same text again changes nothing.
 pub fn handle(
   store: ports.Catalog,
   command: Command,
-) -> Result(#(Int, Bool), Refusal) {
+) -> Result(ports.Published, Refusal) {
   let Command(scope:, name:, body:, person:) = command
   use <- bool.guard(!catalog.valid_name(name), Error(InvalidServerName))
   use <- bool.guard(scope == "", Error(InvalidServer("scope is empty")))
