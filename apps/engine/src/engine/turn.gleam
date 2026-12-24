@@ -16,7 +16,7 @@ import engine/sending
 import gleam/bool
 import gleam/erlang/process
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/result
 
 pub type End {
@@ -105,6 +105,10 @@ pub fn run_with(
       }
       commands.end(door)
       end
+    }
+    [], None -> {
+      use tool_send <- conduct(send, turn, nothing_runs)
+      work(send, turn, personal.without_sandbox(tool_send, turn), settings)
     }
     _, _ -> {
       use _ <- conduct(send, turn, nothing_runs)
