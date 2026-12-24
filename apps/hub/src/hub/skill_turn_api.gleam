@@ -1,7 +1,11 @@
 //// The skills that an agent reads during a turn, for the person of the
 //// session. It never writes one. The agent of a team reads only what the team
 //// and everyone may use: nothing of the person's own.
+////
+//// A person publishes in their own scope without a second pair of eyes, so
+//// such a skill reaches no agent but theirs, shared or not.
 
+import gleam/bool
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/json.{type Json}
@@ -15,9 +19,13 @@ import hub/reply
 import hub/skill_replies
 import hub/skills.{type Stop, Skill}
 import hub/turn_access
+import registry
 import rights
 import skill_hub
 import wisp.{type Request, type Response}
+
+/// The most skills that one list names: more would not fit a tool result.
+const list_limit = 100
 
 type Wanted {
   Find(words: String)
@@ -76,23 +84,45 @@ fn act(
   case wanted {
     Find(words) ->
       skill_hub.find_skills(store, scopes:, label: skills.in_use, words:)
-      |> result.map(listed)
-    Read(scope, name) ->
+      |> result.map(fn(found) {
+        listed(list.filter(found, fn(skill) { vouched(skill.scope, owner) }))
+      })
+    Read(scope, name) -> {
+      use <- bool.guard(
+        when: !vouched(scope, owner),
+        return: Error(skill_hub.Refused(registry.NotFound)),
+      )
       skill_hub.read_skill(store, scopes:, scope:, name:, label: skills.in_use)
       |> result.map(shown)
+    }
   }
   |> result.map_error(Skill)
 }
 
+fn vouched(scope: String, owner: String) -> Bool {
+  scope == "personal/" <> owner || !string.starts_with(scope, "personal/")
+}
+
 fn listed(found: List(skill_hub.Found)) -> String {
-  case found {
-    [] -> "no skill found"
-    _ ->
-      list.map(found, fn(skill) {
-        skill.scope <> " " <> skill.name <> ": " <> skill.description
-      })
-      |> string.join("\n")
+  case list.split(found, list_limit) {
+    #([], _) -> "no skill found"
+    #(first, rest) -> {
+      let lines = list.map(first, line) |> string.join("\n")
+      case rest {
+        [] -> lines
+        _ -> lines <> "\nmore skills: narrow the list with words"
+      }
+    }
   }
+}
+
+/// One skill in one line, whatever its description holds.
+fn line(skill: skill_hub.Found) -> String {
+  let description =
+    skill.description
+    |> string.replace("\r", " ")
+    |> string.replace("\n", " ")
+  skill.scope <> " " <> skill.name <> ": " <> description
 }
 
 fn shown(skill: skill_hub.Skill) -> String {

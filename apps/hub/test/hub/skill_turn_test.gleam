@@ -132,36 +132,49 @@ fn read(context: Context, turn: Turn, scope: String, name: String) {
   ])
 }
 
+/// The owner of a skill lets another scope use it.
+fn share(db: pog.Connection, scope: String, name: String, with: String) -> Nil {
+  let assert Ok(_) =
+    skill_hub.change_access(
+      skill_hub.postgres(db),
+      scopes: [scope],
+      scope:,
+      name:,
+      with:,
+      given: True,
+      seen: 0,
+      person: "other",
+    )
+  Nil
+}
+
+const unknown = #(404, "{\"error\":\"unknown_skill\"}")
+
 pub fn an_agent_reads_only_what_its_person_may_use_test() {
   use db <- support.with_database
   let context = support.hub(db, None)
   let person = someone(db, "Reader")
   let own = "personal/" <> person.id
   let theirs = "personal/" <> someone(db, "Other").id
+  let team = "team/" <> support.fresh("t")
   let name = support.fresh("s")
-  skill(db, own, name)
-  skill(db, theirs, name)
+  list.each([own, theirs, team], skill(db, _, name))
   let turn = own_turn(context, person)
   let found = list_named(context, turn, name)
   assert string.contains(found, own <> " " <> name)
   assert !string.contains(found, theirs)
+  assert !string.contains(found, team)
   let assert #(200, text) = read(context, turn, own, name)
   assert string.contains(text, "Words of " <> own)
-  assert read(context, turn, theirs, name)
-    == #(404, "{\"error\":\"unknown_skill\"}")
-  let assert Ok(_) =
-    skill_hub.change_access(
-      skill_hub.postgres(db),
-      scopes: [theirs],
-      scope: theirs,
-      name:,
-      with: own,
-      given: True,
-      seen: 0,
-      person: "other",
-    )
-  let assert #(200, shared) = read(context, turn, theirs, name)
-  assert string.contains(shared, "Words of " <> theirs)
+  assert read(context, turn, team, name) == unknown
+  // A team lets the person use its skill.
+  share(db, team, name, own)
+  let assert #(200, shared) = read(context, turn, team, name)
+  assert string.contains(shared, "Words of " <> team)
+  // What another person wrote for themself stays out, shared or not.
+  share(db, theirs, name, own)
+  assert read(context, turn, theirs, name) == unknown
+  assert !string.contains(list_named(context, turn, name), theirs)
 }
 
 pub fn the_agent_of_a_team_reads_nothing_of_the_person_test() {
@@ -170,18 +183,42 @@ pub fn the_agent_of_a_team_reads_nothing_of_the_person_test() {
   support.drain(context)
   use admin <- company_people.with_administrator(db)
   let person = someone(db, "Member")
-  let team = "team/" <> company_people.team_of(db, admin, person.id)
+  let team = company_people.team_of(db, admin, person.id)
+  let asked = "team/" <> team
+  let other = "team/" <> company_people.team_of(db, admin, person.id)
+  let outside = "team/" <> support.fresh("t")
   let own = "personal/" <> person.id
   let name = support.fresh("s")
-  skill(db, own, name)
-  skill(db, team, name)
-  let turn = team_turn(context, person, string.replace(team, "team/", ""))
+  list.each([own, asked, other, outside, "company"], skill(db, _, name))
+  share(db, outside, name, own)
+  let turn = team_turn(context, person, team)
   let found = list_named(context, turn, name)
-  assert string.contains(found, team <> " " <> name)
+  assert string.contains(found, asked <> " " <> name)
+  assert string.contains(found, "company " <> name)
   assert !string.contains(found, own)
-  let assert #(200, _) = read(context, turn, team, name)
-  assert read(context, turn, own, name)
-    == #(404, "{\"error\":\"unknown_skill\"}")
+  assert !string.contains(found, other)
+  assert !string.contains(found, outside)
+  let assert #(200, _) = read(context, turn, asked, name)
+  assert read(context, turn, own, name) == unknown
+  assert read(context, turn, other, name) == unknown
+  assert read(context, turn, outside, name) == unknown
+}
+
+pub fn only_the_engine_that_holds_the_turn_reads_test() {
+  use db <- support.with_database
+  let context = support.hub(db, None)
+  let first = own_turn(context, someone(db, "Reader"))
+  let second = own_turn(context, someone(db, "Reader"))
+  let fields = [#("action", json.string("list"))]
+  let with = fn(token) {
+    support.call(context, first, token, "skills", "k", fields)
+  }
+  let assert #(401, _) = with("forged")
+  let assert #(403, _) = with(second.token)
+  let assert #(200, _) = with(first.token)
+  let assert #(200, _) =
+    support.call(context, first, first.token, "release", "release", [])
+  let assert #(409, _) = with(first.token)
 }
 
 pub fn a_request_without_an_action_is_refused_test() {

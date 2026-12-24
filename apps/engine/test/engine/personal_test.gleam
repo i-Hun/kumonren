@@ -82,7 +82,10 @@ pub fn the_agent_works_with_a_file_and_answers_test() {
   assert string.contains(first.body, "Prove it")
   assert string.contains(last.body, "1|proof")
   assert tools(first)
-    == ["read", "search", "write", "edit", "bash", "tasks", "read_result"]
+    == [
+      "read", "search", "write", "edit", "bash", "tasks", "skills",
+      "read_result",
+    ]
   let assert [body] = received(finished)
   assert json.parse(body, decode.at(["answer"], decode.string))
     == Ok("{\"text\":\"It is \\\"proof\\\".\"}")
