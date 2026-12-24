@@ -140,7 +140,6 @@ fn refuse(refusal: handler.Refusal, report: fn(String) -> Nil) -> BitArray {
     handler.Caller(ports.CallDefect(detail:))
     | handler.Offer(offered.Broken(detail:))
     | handler.Offer(offered.Store(ports.StoreDefect(detail:))) -> broken(detail)
-    handler.NoKey(problem:) -> broken(problem)
   }
   let permission_denied = protobuf.number(1, 1)
   protobuf.bytes(
