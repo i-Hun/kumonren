@@ -8,7 +8,6 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/context.{type Context, type McpTools}
-import hub/gateway
 import hub/held_call.{type Allowed, type Call, Call}
 import hub/mcp/caller
 import hub/mcp/free_call
