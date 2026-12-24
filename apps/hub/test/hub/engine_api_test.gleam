@@ -35,7 +35,7 @@ pub fn claim_gives_the_turn_once_and_repeats_with_the_same_key_test() -> Nil {
   let #(claim_key, first) = support.open_and_claim(context, session)
   assert support.text_of(first, "question") == "Compare " <> session
   assert support.text_of(first, "model") == support.model
-  assert string.contains(first, "\"tools\":[\"atlas.read\"]")
+  assert string.contains(first, "\"tools\":[\"atlas.read\",\"ask\"]")
   assert string.contains(first, "\"reports\":[\"a\",\"b\"]")
 
   let assert #(200, second) = support.claim(context, claim_key)
