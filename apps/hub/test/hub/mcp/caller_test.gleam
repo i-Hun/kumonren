@@ -1,0 +1,86 @@
+//// Who a turn token stands for when the gateway asks about a call.
+
+import gleam/json
+import gleam/list
+import gleam/option.{None}
+import hub/company_people
+import hub/context.{type Context}
+import hub/mcp/caller
+import hub/support
+import mcp_hub
+import people
+import rights
+import sessions
+
+const local = "personal/local"
+
+fn claimed_in_team(ctx: Context, team: String) -> support.Turn {
+  let question = support.fresh("question")
+  let url =
+    "/api/v1/teams/"
+    <> team
+    <> "/sessions/"
+    <> support.fresh("s")
+    <> "/messages"
+  let body = [#("text", json.string(question))]
+  let assert #(202, _) =
+    support.send(
+      ctx,
+      support.post(url, support.access_token, support.fresh("key"), body),
+    )
+  let #(claim_key, body) = support.claim_until(ctx, question, 1000)
+  support.Turn(
+    id: support.text_of(body, "turn_id"),
+    token: support.text_of(body, "token"),
+    claim_key:,
+  )
+}
+
+pub fn a_turn_uses_the_servers_of_its_person_or_its_team_test() {
+  use db <- support.with_database
+  use admin <- company_people.with_administrator(db)
+  let member = people.local_user.id
+  let team = company_people.team_of(db, admin, member)
+  let other = company_people.team_of(db, admin, member)
+  let ctx = support.in_sandbox(support.hub(db, None), support.fresh("box"))
+  support.drain(ctx)
+
+  let personal = support.claimed(ctx, support.fresh("s"))
+  let assert Ok(scopes) = caller.scopes(ctx, personal.token)
+  assert list.contains(scopes, local)
+  assert list.contains(scopes, "company")
+  assert list.contains(scopes, "team/" <> team)
+  assert list.contains(scopes, "team/" <> other)
+
+  // Others in the team did not give their own servers to it.
+  let shared = claimed_in_team(ctx, team)
+  assert caller.scopes(ctx, shared.token) == Ok(["company", "team/" <> team])
+
+  // Whoever leaves the team has no agent in it.
+  let assert Ok(_) =
+    rights.change_role(
+      rights.postgres(db),
+      scope: "team/" <> team,
+      member:,
+      role: None,
+      seen: 1,
+      person: admin,
+    )
+  assert caller.scopes(ctx, shared.token) == Error(mcp_hub.TurnOver)
+  let assert Ok(scopes) = caller.scopes(ctx, personal.token)
+  assert !list.contains(scopes, "team/" <> team)
+}
+
+pub fn a_turn_that_has_ended_calls_nothing_test() {
+  use db <- support.with_database
+  let ctx = support.hub(db, None)
+  support.drain(ctx)
+  let session_id = support.fresh("s")
+  let turn = support.claimed(ctx, session_id)
+  let assert Ok(_) = caller.scopes(ctx, turn.token)
+  assert caller.scopes(ctx, turn.token <> "A") == Error(mcp_hub.NotSignedIn)
+  assert caller.scopes(ctx, support.engine_token) == Error(mcp_hub.NotSignedIn)
+  let assert Ok(_) =
+    sessions.stop_turn(ctx.turns, session_id:, turn_id: turn.id)
+  assert caller.scopes(ctx, turn.token) == Error(mcp_hub.TurnOver)
+}
