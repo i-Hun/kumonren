@@ -11,6 +11,7 @@ The hub asks the REST API v4 every two seconds with the token of a bot. It reads
 - A person links their account with a one-time code from the web page `/mattermost`: `link <code>`. An account and a person have at most one link.
 - A message opens a turn in the person's conversation `mattermost`, which the web shows too. The post id is the request key.
 - The answer, the private draft, a stop, a failure and a confirmation card go back to that channel, only while the account is linked to the same active person. A card is answered with `approve <code>` or `deny <code>`; the first answer on either surface wins.
+- The files of a post are attached to the message, and the files that the agent hands over come with the answer ([ADR-0058](0058-files-of-a-conversation.md)). A post whose file cannot be kept is refused as a whole. A file that Mattermost does not take is named with the answer.
 - Text of the model is posted in code blocks, so no link or image in it is fetched.
 
 ## Alternatives
@@ -19,6 +20,7 @@ The hub asks the REST API v4 every two seconds with the token of a bot. It reads
 
 ## Consequences
 - A reply can take two seconds more. Delivery is at least once: after a crash a result may be posted twice.
+- Files are fetched and posted in the pass that polls, so large ones delay the messages of others.
 - One hub polls. Several replicas would open no second turn, but could post a reply twice.
 - A result longer than 16000 characters is cut. A card that long is answered on the web.
 
