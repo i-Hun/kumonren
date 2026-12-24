@@ -51,7 +51,7 @@ pub fn index(
 
 /// The key of the person is gone at once, also from a server that they may no
 /// longer use. The same answer when there was none.
-pub fn disconnect(
+pub fn forget(
   _request: Request,
   context: Context,
   person: Person,
