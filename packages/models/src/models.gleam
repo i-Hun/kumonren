@@ -27,13 +27,11 @@ pub type MeterError =
 pub type Provider =
   ports.Provider
 
-/// How often and how long a refused request may be sent again. Built only by
-/// `retry_policy`.
+/// When a refused request may be sent again. Built only by `retry_policy`.
 pub type Policy =
   retry.Policy
 
-/// The clock and the pause of the attempts. Built by `timer` in production,
-/// passed as a fake in tests.
+/// The clock and the pause of the attempts: `timer`, or a fake in tests.
 pub type Timer =
   ports.Timer
 
@@ -189,6 +187,9 @@ pub fn seeing(route: Route, image_tokens: Int) -> Result(Route, Invalid) {
   domain.seeing(route, image_tokens)
   |> result.map_error(fn(invalid) { Invalid(invalid.field) })
 }
+
+/// Every reservation is at least this price.
+pub const smallest_request_micro = domain.smallest_request_micro
 
 /// 0 when the model sees no images.
 pub const image_tokens = domain.image_tokens

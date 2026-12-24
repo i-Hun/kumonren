@@ -99,14 +99,52 @@ pub fn a_replay_returns_the_same_turn_and_name_test() -> Nil {
     == Error(sessions.ClaimFinished)
 }
 
-pub fn a_claim_without_a_sandbox_is_not_replayed_with_one_test() -> Nil {
+pub fn a_claim_without_a_sandbox_is_replayed_without_one_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   support.drain(turns, 1)
   let #(a, first, _) = open(turns, messages)
   let key = support.fresh("claim")
-  assert sessions.claim_turn(turns, key, 60, False)
-    == Ok(sessions.Claimed(first, a, "task", 1, ""))
-  assert claim(turns, key) == Error(sessions.ClaimFinished)
+  let claimed = Ok(sessions.Claimed(first, a, "task", 1, ""))
+  assert sessions.claim_turn(turns, key, 60, False) == claimed
+  assert claim(turns, key) == claimed
+  assert sessions.claim_turn(turns, key, 60, False) == claimed
+}
+
+/// Sandboxes were switched on while two turns ran without one. Both go on as
+/// they began, and neither holds back the other.
+pub fn a_turn_without_a_sandbox_goes_on_without_one_test() -> Nil {
+  use turns, messages, db <- support.with_turns
+  support.drain(turns, 1)
+  let #(a, first, one) = open(turns, messages)
+  let #(b, second, _) = open(turns, messages)
+  let without = fn() {
+    sessions.claim_turn(turns, support.fresh("claim"), 60, False)
+  }
+  assert without() == Ok(sessions.Claimed(first, a, "task", 1, ""))
+  assert without() == Ok(sessions.Claimed(second, b, "task", 1, ""))
+  assert next(turns) == Ok(sessions.NothingToClaim)
+
+  assert sessions.release_claim(db, first, 1) == Ok(Nil)
+  assert next(turns) == Ok(sessions.Claimed(first, a, "task", 2, ""))
+  let assert Ok(_) = forced.expire_lease(db, second)
+  assert next(turns) == Ok(sessions.Claimed(second, b, "task", 2, ""))
+
+  // The next turn of the session works in the sandbox of the session.
+  let _ = support.message_in(messages, a, one, "more")
+  let assert Ok(_) = sessions.fail_turn(turns, first, 2, "failed")
+  let assert Ok(sessions.Claimed(session_id:, sandbox_name:, ..)) = next(turns)
+  assert #(session_id, sandbox_name) == #(a, one)
+}
+
+pub fn a_turn_with_a_sandbox_waits_while_there_are_none_test() -> Nil {
+  use turns, messages, db <- support.with_turns
+  support.drain(turns, 1)
+  let #(a, first, one) = open(turns, messages)
+  assert next(turns) == Ok(sessions.Claimed(first, a, "task", 1, one))
+  assert sessions.release_claim(db, first, 1) == Ok(Nil)
+  assert sessions.claim_turn(turns, support.fresh("claim"), 60, False)
+    == Ok(sessions.NothingToClaim)
+  assert next(turns) == Ok(sessions.Claimed(first, a, "task", 2, one))
 }
 
 pub fn a_turn_taken_over_keeps_its_name_test() -> Nil {
