@@ -19,6 +19,7 @@ import hub/openapi_browser_session_calls
 import hub/openapi_calls
 import hub/openapi_card_calls
 import hub/openapi_event_calls
+import hub/openapi_key_calls
 import hub/openapi_memory_calls
 import hub/openapi_skill_calls
 import hub/openapi_skill_sharing_calls
@@ -45,6 +46,7 @@ fn area(path: String) -> Area {
   case path {
     "/api/v1/memories" <> _ | "/api/v1/teams/{team}/memories" <> _ -> Memories
     "/api/v1/teams/{team}/board" <> _ -> Board
+    "/api/v1/teams/{team}/keys" -> Rest
     "/api/v1/teams/" <> _ -> Teams
     "/api/v1/skills/{name}/access" | "/api/v1/skill-proposals" <> _ -> Sharing
     "/api/v1/skills" <> _ -> Skills
@@ -96,12 +98,15 @@ fn other_operation(of: Operation) -> Nil {
   case of.method, of.path {
     _, "/api/v1/sign-in" | _, "/api/v1/browser-session" | _, "/api/v1/me" ->
       openapi_browser_session_calls.session_operation(of)
+    Post, "/api/v1/teams/{team}/keys" -> openapi_key_calls.key_operation(of)
     Post, "/api/v1/sessions/{name}/messages" -> send_message(of)
     Get, "/api/v1/sessions/{name}" -> read_session(of)
     Post, "/api/v1/sessions/{name}/turns/{turn_id}/stop" -> stop_turn(of)
     Post, "/api/v1/sessions/{name}/turns/{turn_id}/approvals/{id}" ->
       openapi_card_calls.answer_card(of)
     Get, "/api/v1/board" -> read_board(of)
+    _, "/api/v1/keys" | _, "/api/v1/keys/{id}" ->
+      openapi_key_calls.key_operation(of)
     Get, "/api/v1/turns/{turn_id}/events" -> openapi_event_calls.read_events(of)
     _, path -> panic as { "no calls test for " <> path }
   }

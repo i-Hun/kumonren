@@ -13,6 +13,7 @@ import gleam/string
 import hub/access
 import hub/api_caller.{type Caller}
 import hub/context.{type Context}
+import hub/key_caller
 import hub/turn_events/stream
 import mist
 import wisp
@@ -69,7 +70,10 @@ pub fn handle(
   turn_id: String,
 ) -> Response(mist.ResponseData) {
   case api_caller.admit(request, context, "api/events"), request.method {
-    Error(api_caller.Refused(status:, code:)), _ -> fail(status, code)
+    Error(key_caller.Refused(status:, code:)), _ -> fail(status, code)
+    Error(key_caller.Limited(retry_after:)), _ ->
+      fail(429, "rate_limited")
+      |> response.set_header("retry-after", int.to_string(retry_after))
     Ok(caller), Get -> read(request, context, caller, turn_id)
     Ok(_), _ -> fail(405, "method_not_allowed")
   }

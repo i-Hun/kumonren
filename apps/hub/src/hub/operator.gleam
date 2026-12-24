@@ -5,6 +5,7 @@
 //// `rights-now` and `restored` are those of `hub/restore`. The database password is
 //// the only right that is asked for.
 
+import api_keys
 import audit
 import gleam/bool
 import gleam/dict
@@ -315,6 +316,14 @@ fn disable(db: pog.Connection, person_id: String) -> Result(String, String) {
   use _ <- result.try(
     people.disable(people.in_transaction(tx), person_id:)
     |> result.map_error(person_refusal),
+  )
+  use _ <- result.try(
+    api_keys.revoke_all(
+      api_keys.in_transaction(tx),
+      Some(api_keys.Person(person_id)),
+      by: installation,
+    )
+    |> result.map_error(string.inspect),
   )
   rights.remove_person(
     rights.in_transaction(tx),

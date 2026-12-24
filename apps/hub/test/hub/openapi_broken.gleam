@@ -1,5 +1,6 @@
 //// Hubs in which one dependency fails, for the statuses 500 and 503.
 
+import api_keys
 import audit
 import envoy
 import gleam/erlang/process
@@ -62,7 +63,8 @@ fn database_at(context: Context, url: String, run: fn(Context) -> a) -> a {
   let assert Ok(config) = storage.pool(process.new_name("broken"), url, 1)
   let assert Ok(started) = pog.start(config)
   let people = people.postgres(started.data)
-  let answer = run(Context(..context, db: started.data, people:))
+  let keys = api_keys.postgres(started.data)
+  let answer = run(Context(..context, db: started.data, people:, keys:))
   process.send_exit(started.pid)
   answer
 }

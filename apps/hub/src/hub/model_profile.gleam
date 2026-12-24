@@ -15,6 +15,23 @@ pub type ModelProfile {
 /// Below it a quarter of the input holds no message and no summary.
 const halved_tokens_minimum = 32
 
+/// Room for the tools, the task and a few steps beside the answer.
+const input_tokens_minimum = 8192
+
+/// A request is JSON inside JSON, at most twice as long, and has to stay under
+/// the body limit of the engine routes.
+const context_tokens_maximum = 450_000
+
+/// What a model request may hold: the context of the model without the room for
+/// its answer.
+pub fn input_tokens(context: Int, output: Int) -> Result(Int, Nil) {
+  let input = context - output
+  case input >= input_tokens_minimum && context <= context_tokens_maximum {
+    True -> Ok(input)
+    False -> Error(Nil)
+  }
+}
+
 /// The name of the profile in the settings and in the claim reply.
 pub fn name(profile: ModelProfile) -> String {
   case profile {

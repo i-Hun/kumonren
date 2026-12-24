@@ -1,15 +1,20 @@
 //// Who sends a request to the public API, for the routes of Wisp and for the
 //// event stream of Mist. A request with an `authorization` header is judged by
-//// its token alone, any other one by the session cookie of the browser.
+//// its token or API key alone, any other one by the session cookie of the
+//// browser.
 
+import api_keys
 import gleam/bool
 import gleam/crypto
 import gleam/http.{Get, Head}
 import gleam/http/request.{type Request as HttpRequest}
+import gleam/http/response
+import gleam/int
 import gleam/result
 import gleam/string
 import hub/context.{type Context}
 import hub/cookies
+import hub/key_caller.{type Refused, Limited, Refused}
 import hub/record
 import hub/reply
 import people.{type Person, type Visit}
@@ -23,23 +28,29 @@ pub type Caller {
   /// Whoever has the token acts as the local user.
   TokenHolder
   Browser(visit: Visit, cookie: String)
-}
-
-/// Why a request is not served: the status and the code of the answer.
-pub type Refused {
-  Refused(status: Int, code: String)
+  /// A script or service: it acts as the principal of its key.
+  Automation(key: api_keys.Key)
 }
 
 /// What a request shows. The session of the cookie is not checked yet.
 pub type Shown {
   Token
   Cookie(cookie: String)
+  /// An API key, not checked yet.
+  Secret(secret: String)
 }
 
 pub fn person(caller: Caller) -> Person {
   case caller {
     TokenHolder -> people.local_user
     Browser(visit:, ..) -> visit.person
+    Automation(key:) ->
+      people.Person(
+        id: api_keys.principal(key),
+        issuer: "api_key",
+        subject: key.id,
+        name: key.name,
+      )
   }
 }
 
@@ -52,6 +63,9 @@ pub fn admit(
 ) -> Result(Caller, Refused) {
   use shown <- result.try(shown(request, context, target))
   case shown {
+    Secret(secret:) ->
+      key_caller.admit(request, context, target, secret)
+      |> result.map(Automation)
     Token -> Ok(TokenHolder)
     Cookie(cookie:) -> {
       use visit <- result.try(
@@ -81,7 +95,12 @@ pub fn require(
 }
 
 pub fn answer(refused: Refused) -> Response {
-  reply.problem(refused.code, refused.status)
+  case refused {
+    Refused(status:, code:) -> reply.problem(code, status)
+    Limited(retry_after:) ->
+      reply.problem("rate_limited", 429)
+      |> response.set_header("retry-after", int.to_string(retry_after))
+  }
 }
 
 pub fn shown(
@@ -91,9 +110,17 @@ pub fn shown(
 ) -> Result(Shown, Refused) {
   case request.get_header(request, "authorization") {
     Ok(_) ->
-      case reply.has_token(request, context.access_token) {
-        True -> Ok(Token)
-        False -> Error(unauthorized(context, target))
+      case
+        reply.has_token(request, context.access_token),
+        reply.bearer(request)
+      {
+        True, _ -> Ok(Token)
+        False, Ok(secret) ->
+          case string.starts_with(secret, api_keys.prefix) {
+            True -> Ok(Secret(secret))
+            False -> Error(unauthorized(context, target))
+          }
+        False, Error(Nil) -> Error(unauthorized(context, target))
       }
     Error(Nil) ->
       cookies.session(request, context)
@@ -126,6 +153,7 @@ pub fn check_form_key(
 pub fn still_admitted(context: Context, caller: Caller) -> Result(Bool, Nil) {
   case caller {
     TokenHolder -> Ok(True)
+    Automation(key:) -> key_caller.still_admitted(context, key)
     Browser(cookie:, ..) ->
       case people.session_holds(context.people, context.company, cookie:) {
         Ok(holds) -> Ok(holds)

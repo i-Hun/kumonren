@@ -1,6 +1,7 @@
 //// A restored database on a real PostgreSQL: the state of an old backup, and
 //// what `restored` leaves of it.
 
+import api_keys
 import approvals
 import gleam/int
 import gleam/json
@@ -145,6 +146,18 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
       person: ann,
     )
 
+  // A key that the backup still has.
+  let keys = api_keys.postgres(db)
+  let assert Ok(api_keys.Created(secret:, ..)) =
+    api_keys.create(
+      keys,
+      owner: api_keys.Person(ann),
+      name: "script",
+      access: api_keys.Read,
+      days: 1,
+      by: ann,
+    )
+
   // Since the backup: Ann left the team and Bob was disabled.
   let newer =
     without(now(db), fn(line) {
@@ -161,6 +174,7 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
   assert people.resume_session(persons, None, cookie:)
     == Error(people.NotSignedIn)
   assert people.is_active(persons, person_id: ann) == Ok(False)
+  assert api_keys.authenticate(keys, secret) == Error(api_keys.NotFound)
   assert people.is_active(persons, person_id: bob) == Ok(False)
   assert rights.check(store, person: ann, action: rights.Use, scope: team)
     == Error(rights.NotFound)
@@ -195,6 +209,7 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
     == Ok(
       "rights: 0 roles withdrawn or lowered, 0 shares taken back, 0 people disabled\n"
       <> "sign-in: 0 browser sessions ended, 0 people have to sign in again\n"
+      <> "api keys: all revoked\n"
       <> "approvals: 0 cancelled\n"
       <> "turns: 0 ended\n"
       <> "sandbox operations: 0 finished\n"

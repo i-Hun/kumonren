@@ -12,6 +12,7 @@ import gleam/string
 import hub/company
 import hub/gateway
 import hub/image_setting
+import hub/key_limits
 import hub/mattermost/settings as mattermost_settings
 import hub/mcp/settings as mcp_settings
 import hub/model_profile.{type ModelProfile}
@@ -68,6 +69,7 @@ pub type Config {
     approval_seconds: Int,
     mattermost: Option(mattermost_settings.Settings),
     mcp: Option(mcp_settings.Settings),
+    key_limits: key_limits.Limits,
     bind: String,
     port: Int,
   )
@@ -91,13 +93,6 @@ const claim_seconds_default = 60
 const claim_seconds_minimum = 3
 
 const claim_seconds_maximum = 900
-
-/// Room for the tools, the task and a few steps beside the answer.
-const input_tokens_minimum = 8192
-
-/// A request is JSON inside JSON, at most twice as long, and has to stay under
-/// the body limit of the engine routes.
-const context_tokens_maximum = 450_000
 
 /// The engine waits longer than this for the answer of the hub.
 const model_seconds_maximum = 600
@@ -210,6 +205,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     web_ui.setting(get("KUMOREN_UI_DIR"))
     |> result.replace_error(Invalid("KUMOREN_UI_DIR")),
   )
+  use key_limits <- result.try(
+    key_limits.read(get) |> result.map_error(Invalid),
+  )
   use port <- result.map(case get("PORT") {
     Ok(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
     Error(Nil) -> Ok(4000)
@@ -239,6 +237,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     approval_seconds:,
     mattermost:,
     mcp:,
+    key_limits:,
     bind:,
     port:,
   )
@@ -348,11 +347,8 @@ fn route(get: Get, model: String) -> Result(models.Route, ConfigError) {
 fn input_tokens(get: Get) -> Result(Int, ConfigError) {
   use context <- result.try(positive(get, "KUMOREN_CONTEXT_TOKENS"))
   use output <- result.try(positive(get, "KUMOREN_MAX_OUTPUT_TOKENS"))
-  let input = context - output
-  case input >= input_tokens_minimum && context <= context_tokens_maximum {
-    True -> Ok(input)
-    False -> Error(Invalid("KUMOREN_CONTEXT_TOKENS"))
-  }
+  model_profile.input_tokens(context, output)
+  |> result.replace_error(Invalid("KUMOREN_CONTEXT_TOKENS"))
 }
 
 fn model_timeout_seconds(get: Get) -> Result(Int, ConfigError) {

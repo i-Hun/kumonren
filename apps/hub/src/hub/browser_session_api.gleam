@@ -10,6 +10,7 @@ import gleam/result
 import hub/api_caller.{type Caller}
 import hub/context.{type Context}
 import hub/cookies
+import hub/key_caller
 import hub/record
 import hub/reply
 import people.{type Person}
@@ -68,7 +69,7 @@ fn start(request: Request, context: Context) -> Response {
 
 pub fn me(caller: Caller) -> Response {
   let form_key = case caller {
-    api_caller.TokenHolder -> None
+    api_caller.TokenHolder | api_caller.Automation(..) -> None
     api_caller.Browser(visit:, ..) -> Some(visit.form_key)
   }
   reply.ok(
@@ -86,7 +87,8 @@ pub fn sign_out(request: Request, context: Context) -> Response {
   let ended = {
     use shown <- result.try(api_caller.shown(request, context, target))
     case shown {
-      api_caller.Token -> Error(api_caller.Refused(409, "no_browser_session"))
+      api_caller.Token | api_caller.Secret(..) ->
+        Error(key_caller.Refused(409, "no_browser_session"))
       api_caller.Cookie(cookie:) -> {
         use Nil <- result.try(api_caller.check_form_key(
           request,

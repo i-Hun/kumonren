@@ -5,6 +5,7 @@
 //// newest rights of a running installation, and `restored` runs before any hub or
 //// engine starts.
 
+import api_keys
 import approvals
 import gleam/int
 import gleam/list
@@ -76,6 +77,10 @@ pub fn restored(
     Some(newer) -> withdraw(db, newer)
   })
   use signed_out <- result.try(told(people.sign_everyone_out(db)))
+  // A key that was ended since the backup would work again.
+  use _ <- result.try(
+    told(api_keys.revoke_all(api_keys.postgres(db), None, by: installation)),
+  )
   use cancelled <- result.try(told(approvals.cancel_all(db)))
   use ended <- result.try(told(sessions.postgres_turns(db).end_unfinished()))
   use finished <- result.try(told(sessions.sandbox_operations.finish_all(db)))
@@ -90,6 +95,7 @@ pub fn restored(
       <> " browser sessions ended, "
       <> int.to_string(signed_out.people)
       <> " people have to sign in again",
+    "api keys: all revoked",
     "approvals: " <> int.to_string(cancelled) <> " cancelled",
     "turns: " <> int.to_string(ended) <> " ended",
     "sandbox operations: " <> int.to_string(finished) <> " finished",

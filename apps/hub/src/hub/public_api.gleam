@@ -11,6 +11,7 @@ import hub/api_caller.{type Caller}
 import hub/browser_session_api
 import hub/context.{type Context}
 import hub/conversation_api
+import hub/keys_api
 import hub/memory_api
 import hub/skill_access_api
 import hub/skill_proposals_api
@@ -99,6 +100,10 @@ pub fn routes() -> List(Route) {
       ],
       Answer(conversation_api.of_team(conversation_api.answer_card)),
     ),
+    Route(Get, ["keys"], Answer(keys_api.index)),
+    Route(Post, ["keys"], Answer(keys_api.create)),
+    Route(Delete, ["keys", "{id}"], Answer(keys_api.revoke)),
+    Route(Post, ["teams", "{team}", "keys"], Answer(keys_api.create_of_team)),
     Route(Get, ["board"], Answer(read_board)),
     Route(Get, ["teams", "{team}", "board"], Answer(team_tasks)),
     Route(Post, ["teams", "{team}", "board"], Answer(add_team_task)),
