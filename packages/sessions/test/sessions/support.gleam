@@ -9,6 +9,7 @@ import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/string
 import pog
 import sessions
@@ -171,29 +172,45 @@ pub fn kinds(events: List(audit.Recorded)) -> List(String) {
   list.map(events, fn(event) { event.event.kind })
 }
 
-pub fn code_fact(event: audit.Recorded, name: String) -> Result(String, Nil) {
-  case dict_get(event, name) {
-    Ok(audit.Code(value)) -> Ok(value)
-    Ok(audit.Number(_)) | Error(Nil) -> Error(Nil)
+/// Why an event has no such fact.
+pub type NoFact {
+  FactMissing(name: String)
+  FactOfOtherKind(name: String)
+}
+
+pub fn code_fact(
+  event: audit.Recorded,
+  name: String,
+) -> Result(String, NoFact) {
+  use fact <- result.try(dict_get(event, name))
+  case fact {
+    audit.Code(value) -> Ok(value)
+    audit.Number(_) -> Error(FactOfOtherKind(name))
   }
 }
 
-pub fn number_fact(event: audit.Recorded, name: String) -> Result(Int, Nil) {
-  case dict_get(event, name) {
-    Ok(audit.Number(value)) -> Ok(value)
-    Ok(audit.Code(_)) | Error(Nil) -> Error(Nil)
+pub fn number_fact(event: audit.Recorded, name: String) -> Result(Int, NoFact) {
+  use fact <- result.try(dict_get(event, name))
+  case fact {
+    audit.Number(value) -> Ok(value)
+    audit.Code(_) -> Error(FactOfOtherKind(name))
   }
 }
 
-fn dict_get(event: audit.Recorded, name: String) -> Result(audit.Fact, Nil) {
-  dict.get(event.event.facts, name)
+fn dict_get(event: audit.Recorded, name: String) -> Result(audit.Fact, NoFact) {
+  dict.get(event.event.facts, name) |> result.replace_error(FactMissing(name))
+}
+
+pub type NoEntry {
+  NoEntry(sequence: Int)
 }
 
 pub fn entry_at(
   entries: List(sessions.Entry),
   sequence: Int,
-) -> Result(sessions.Entry, Nil) {
+) -> Result(sessions.Entry, NoEntry) {
   list.find(entries, fn(entry) { entry.sequence == sequence })
+  |> result.replace_error(NoEntry(sequence))
 }
 
 /// An event of another module that reaches the journal of the turn.

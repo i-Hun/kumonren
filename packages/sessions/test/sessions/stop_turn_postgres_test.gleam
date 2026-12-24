@@ -19,7 +19,10 @@ fn kinds(db: pog.Connection, turn_id: String) -> List(String) {
 }
 
 /// Who ended the turn, by its last event.
-fn stopped_by(db: pog.Connection, turn_id: String) -> Result(String, Nil) {
+fn stopped_by(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(String, support.NoFact) {
   let assert Ok(event) = list.last(support.events(db, turn_id))
   assert event.event.kind == stopped
   support.code_fact(event, "by")

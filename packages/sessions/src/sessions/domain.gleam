@@ -1,7 +1,7 @@
 //// Rules of a session and its turns. Pure: no database, clock, network, process.
 
 import gleam/bool
-import gleam/option.{type Option, None, Some}
+import gleam/option.{type Option}
 import gleam/string
 import sessions/values
 
@@ -101,13 +101,18 @@ pub fn sandbox_name(message: Message) -> String {
   message.sandbox_name
 }
 
+/// The request key belongs to the message with this sequence and another text.
+pub type KeyTaken {
+  KeyTaken(sequence: Int)
+}
+
 /// A request key belongs to one text. The same key with another text is refused.
-pub fn receipt(message: Message, stored: Stored) -> Result(Receipt, Nil) {
+pub fn receipt(message: Message, stored: Stored) -> Result(Receipt, KeyTaken) {
   case stored {
     Added(sequence:) -> Ok(Accepted(sequence))
     AlreadyThere(sequence:, text:) if text == message.text ->
       Ok(Replayed(sequence))
-    AlreadyThere(..) -> Error(Nil)
+    AlreadyThere(sequence:, ..) -> Error(KeyTaken(sequence))
   }
 }
 
@@ -367,30 +372,4 @@ pub type Refusal {
   StopNotRequested
   /// The same claim key raced another claim. Repeat with the same key.
   Retry
-}
-
-/// The state stored as text, or the defect of an impossible row.
-pub fn state(
-  state_text state_text: String,
-  stop_requested stop_requested: Bool,
-  failure_code failure_code: Option(String),
-  answer answer: Option(String),
-  private_draft private_draft: Option(String),
-) -> Result(State, String) {
-  case state_text, stop_requested, failure_code, answer, private_draft {
-    "running", False, None, None, None -> Ok(Running)
-    "running", True, None, None, None -> Ok(Stopping)
-    "running", _, _, _, _ ->
-      Error("running turn has an answer or a failure code")
-    "done", False, None, Some(body), Some(draft) -> Ok(Done(body, draft))
-    "done", _, _, _, _ ->
-      Error("done turn needs an answer and a draft, without a code or a stop")
-    "failed", False, Some(code), None, None -> Ok(Failed(code))
-    "failed", _, _, _, _ ->
-      Error("failed turn needs exactly one code, no answer and no stop")
-    "stopped", True, None, None, None -> Ok(Stopped)
-    "stopped", _, _, _, _ ->
-      Error("stopped turn needs a stop request, without an answer or a code")
-    _, _, _, _, _ -> Error("unknown turn state")
-  }
 }

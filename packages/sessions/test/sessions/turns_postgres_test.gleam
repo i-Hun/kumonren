@@ -8,30 +8,38 @@ import gleam/string
 import sessions
 import sessions/support
 
+type OtherOutcome {
+  NotOpened
+  NotReplayed
+  NotTaken
+}
+
 fn opened(
   result: Result(sessions.Opened, sessions.Refusal),
-) -> Result(String, Nil) {
+) -> Result(String, OtherOutcome) {
   case result {
     Ok(sessions.Opened(turn_id:)) -> Ok(turn_id)
-    Ok(sessions.AlreadyOpen(_)) | Ok(sessions.Queued) | Error(_) -> Error(Nil)
+    Ok(sessions.AlreadyOpen(_)) | Ok(sessions.Queued) | Error(_) ->
+      Error(NotOpened)
   }
 }
 
 fn replayed(
   result: Result(sessions.Opened, sessions.Refusal),
-) -> Result(String, Nil) {
+) -> Result(String, OtherOutcome) {
   case result {
     Ok(sessions.AlreadyOpen(turn_id:)) -> Ok(turn_id)
-    Ok(sessions.Opened(_)) | Ok(sessions.Queued) | Error(_) -> Error(Nil)
+    Ok(sessions.Opened(_)) | Ok(sessions.Queued) | Error(_) ->
+      Error(NotReplayed)
   }
 }
 
 fn taken(
   result: Result(sessions.Claim, sessions.Refusal),
-) -> Result(String, Nil) {
+) -> Result(String, OtherOutcome) {
   case result {
     Ok(sessions.Claimed(turn_id:, ..)) -> Ok(turn_id)
-    Ok(sessions.NothingToClaim) | Error(_) -> Error(Nil)
+    Ok(sessions.NothingToClaim) | Error(_) -> Error(NotTaken)
   }
 }
 
@@ -211,7 +219,7 @@ pub fn equal_claims_never_take_two_turns_test() -> Nil {
     list.repeat(fn() { sessions.claim_turn(turns, key, 60, False) }, 20)
   let results = support.at_once(jobs)
   assert list.all(results, fn(result) {
-    taken(result) != Error(Nil) || result == Error(sessions.TryAgain)
+    taken(result) != Error(NotTaken) || result == Error(sessions.TryAgain)
   })
   let winners = list.filter_map(results, taken)
   assert !list.is_empty(winners)
