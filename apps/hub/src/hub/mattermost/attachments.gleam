@@ -12,9 +12,9 @@ import hub/file_api
 import hub/mattermost/log
 import mattermost.{type File, type Message, type Post}
 
-/// How long a post waits for a file that Mattermost does not give or we cannot
-/// keep now. The later
-/// posts of its channel wait too, and one of them may answer a confirmation.
+/// How long a post waits for a file that Mattermost does not give or that we
+/// cannot keep now. The later posts of its channel wait too, and one of them may
+/// answer a confirmation.
 const patience_ms = 300_000
 
 /// What became of the files of a post.

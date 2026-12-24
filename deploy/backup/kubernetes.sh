@@ -64,7 +64,9 @@ in_database_pod() { kube exec --stdin "$database_pod" -- sh -c "$1"; }
 # Not in a pipe: the process has to stay in `tunnels`. A refusal is an answer too.
 tunnel() { # SERVICE PORT PATH: sets `forwarded`, its address on this computer
   local port
-  "${kubectl_cmd[@]}" port-forward "service/$1" ":$2" >"$tunnel_log" 2>&1 &
+  # Here and not in the background, or the address of the last one is read again.
+  : >"$tunnel_log"
+  "${kubectl_cmd[@]}" port-forward "service/$1" ":$2" >>"$tunnel_log" 2>&1 &
   tunnels+=("$!")
   for _ in {1..30}; do
     port="$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "$tunnel_log")"

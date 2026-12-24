@@ -11,9 +11,9 @@
 #     The bucket is empty and only for Kumoren, and the key may list, read, write
 #     and delete its objects
 #   KUMOREN_S3_OLD_URL and so on   optional: the bucket before that one. The files
-#     are read from there too, and the hub copies them. When the command
-#     /app/entrypoint.sh run maintenance   shows maintenance_copy_objects as
-#     completed, remove these five and that bucket
+#     are read from there too, and the hub copies them within the hour. When
+#     /app/entrypoint.sh run bucket   says that the bucket has all objects, remove
+#     these five and then that bucket
 #   KUMOREN_MODEL, KUMOREN_PRICE_VERSION   the one allowed model and its price
 #   KUMOREN_MODEL_PROFILE   free for a strong model, guided for a weaker or local
 #     one: more tools and earlier summaries

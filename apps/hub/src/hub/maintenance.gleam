@@ -13,6 +13,7 @@ import gleam/result
 import gleam/string
 import gleam/time/timestamp
 import hub/guard
+import hub/kept_objects
 import jobs
 import objects.{type Bucket}
 import pog
@@ -33,22 +34,19 @@ const stray_after = day
 /// How long the key and the error of a finished job are kept.
 const keep_jobs = 2_592_000
 
-/// Seconds of an attempt.
-const usual = 300
+/// Attempts.
+const usual = 3
 
 /// How often a copy asks. Shorter than every period.
 const every_ms = 60_000
-
-/// Attempts of one period. The next period tries again anyway.
-const attempts = 3
 
 pub type Task {
   Task(
     /// The queue of its jobs.
     name: String,
     period_seconds: Int,
-    /// An attempt that takes longer is stopped.
-    longest_seconds: Int,
+    /// Of one period. The next period tries again anyway.
+    attempts: Int,
     /// Returns how many records it changed.
     run: fn(pog.Connection, Bucket) -> Result(Int, String),
   )
@@ -68,10 +66,9 @@ pub fn tasks() -> List(Task) {
       objects.sweep(db, bucket, older_than_seconds: stray_after)
       |> result.map_error(string.inspect)
     }),
-    // Once after a change of the bucket it is long, then short.
-    Task("maintenance_copy_objects", hour, hour, fn(db, bucket) {
-      objects.copy_rest(db, bucket) |> result.map_error(string.inspect)
-    }),
+    // After a change of the bucket one attempt may be too short for all. The next
+    // one goes on where it was stopped.
+    Task("maintenance_copy_objects", hour, 10, kept_objects.copy),
   ]
 }
 
@@ -134,17 +131,13 @@ pub fn ask(
     queue: task.name,
     key: int.to_string(unix_seconds / task.period_seconds),
     payload: "",
-    attempts:,
+    attempts: task.attempts,
   )
 }
 
 /// Runs the jobs of one task. A failure is stored with the job and logged.
 pub fn worker(task: Task, db: pog.Connection, bucket: Bucket) -> jobs.Worker {
-  use _ <- jobs.worker(
-    queue: task.name,
-    lease_seconds: task.longest_seconds,
-    idle_ms: 5000,
-  )
+  use _ <- jobs.worker(queue: task.name, lease_seconds: 300, idle_ms: 5000)
   case task.run(db, bucket) {
     Ok(_) -> jobs.done
     Error(reason) -> {

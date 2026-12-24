@@ -15,6 +15,7 @@ import gleam/result
 import gleam/string
 import hub/config.{type Config}
 import hub/context
+import hub/kept_objects
 import hub/maintenance
 import hub/mattermost/poller
 import hub/mcp/gateway as mcp_gateway
@@ -55,6 +56,14 @@ pub fn main() -> Nil {
         }
         Error(Nil) -> Error("usage: gleam run -- " <> mcp_operator.usage)
       }
+    ["bucket"] -> {
+      use db <- result.try(one_connection())
+      use bucket <- result.try(
+        config.command_setting(objects_setting.read)
+        |> result.map_error(string.inspect),
+      )
+      kept_objects.report(db, bucket) |> result.map(io.println)
+    }
     arguments ->
       case operator.parse(arguments) {
         Ok(command) -> operate(command)
@@ -65,7 +74,7 @@ pub fn main() -> Nil {
             <> " | limit person ID MICRO|none | limit team NAME MICRO|none"
             <> " | server ..."
             <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]"
-            <> " | sandboxes | objects | maintenance | rights-now | restored RIGHTS_FILE | restored --without-rights",
+            <> " | sandboxes | objects | bucket | maintenance | rights-now | restored RIGHTS_FILE | restored --without-rights",
           )
       }
   }

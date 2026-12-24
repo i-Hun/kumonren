@@ -28,6 +28,7 @@ pub fn a_failure_is_told_and_holds_up_nothing_test() -> Nil {
       forget:,
     )
   process.send(due, ["a", "b", "c"])
+  process.send(due, ["b"])
   let good = memory.bucket()
   let delete = fn(name) {
     case name {

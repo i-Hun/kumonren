@@ -108,6 +108,15 @@ pub fn a_bucket_of_somebody_else_is_no_success_test() -> Nil {
   Nil
 }
 
+pub fn a_list_that_repeats_itself_ends_test() -> Nil {
+  let earlier = memory.bucket()
+  let name = filled(earlier, <<1>>)
+  let stuck = Bucket(..earlier, list: fn(_) { Ok([name]) })
+  let assert Error(ports.Defect(_)) =
+    copy_rest(replacing.bucket(memory.bucket(), stuck))
+  Nil
+}
+
 pub fn a_deleted_object_is_gone_from_both_test() -> Nil {
   let earlier = memory.bucket()
   let current = memory.bucket()

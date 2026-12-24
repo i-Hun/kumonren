@@ -93,7 +93,7 @@ get_objects() { # Reads names, and gets the objects that are not here yet
       printf 'url = "%s/%s/%s"\noutput = "%s"\n' "$S3_URL" "$S3_BUCKET" "$name" "$name"
   done >"$partial/wanted"
   [ ! -s "$partial/wanted" ] ||
-    (cd "$partial/objects" && bucket --parallel --remove-on-error -K "$partial/wanted") || return 1
+    bucket --parallel --remove-on-error --output-dir "$partial/objects" -K "$partial/wanted" || return 1
   rm "$partial/wanted"
 }
 

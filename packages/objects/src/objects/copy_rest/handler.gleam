@@ -8,14 +8,11 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/set.{type Set}
 import objects/domain
+import objects/listing
 import objects/ports.{type Bucket, type Failure}
 
-/// A page of a list has at most so many names.
-const page = 1000
-
-/// Returns how many it copied. After `Ok` the earlier bucket is not needed any
-/// more, unless a hub still writes there. `is_stray` keeps out what `sweep` may
-/// delete meanwhile: a late copy of it would stay for ever.
+/// Returns how many it copied. `is_stray` keeps out what `sweep` may delete
+/// meanwhile: a late copy of it would stay for ever.
 pub fn handle(
   bucket: Bucket,
   is_stray: fn(String) -> Result(Bool, Failure),
@@ -23,8 +20,8 @@ pub fn handle(
   case bucket.earlier {
     None -> Ok(0)
     Some(earlier) -> {
-      use here <- result.try(names(bucket, "", []))
-      use there <- result.try(names(earlier, "", []))
+      use here <- result.try(listing.names(bucket))
+      use there <- result.try(listing.names(earlier))
       let here = set.from_list(here)
       let #(copied, failed) =
         there
@@ -36,25 +33,6 @@ pub fn handle(
         [failure, ..] -> Error(failure)
       }
     }
-  }
-}
-
-/// All our names in a bucket.
-fn names(
-  bucket: Bucket,
-  after: String,
-  found: List(String),
-) -> Result(List(String), Failure) {
-  use listed <- result.try(bucket.list(after))
-  let ours = list.filter(listed, domain.is_name)
-  case list.last(ours) {
-    Ok(last) -> names(bucket, last, list.append(ours, found))
-    Error(Nil) ->
-      case list.length(listed) < page {
-        True -> Ok(found)
-        // More of ours may be behind them.
-        False -> Error(ports.Defect("a bucket is full of other objects"))
-      }
   }
 }
 

@@ -6,17 +6,13 @@ import gleam/option.{None, Some}
 import gleam/result
 import objects/ports.{type Bucket, type Failure, type Strays}
 
-/// Takes some after some until none is due, and returns how many are gone. A
-/// failure is told, but it keeps nothing from the objects beside it.
+/// Takes some after some until nothing more goes, and returns how many are gone.
+/// The first failure is told, but it keeps nothing from the other objects.
 pub fn handle(strays: Strays, bucket: Bucket) -> Result(Int, Failure) {
-  use gone <- result.try(some(strays, bucket))
-  case gone {
-    0 -> Ok(0)
-    _ -> handle(strays, bucket) |> result.map(fn(more) { gone + more })
-  }
+  go_on(strays, bucket, 0)
 }
 
-fn some(strays: Strays, bucket: Bucket) -> Result(Int, Failure) {
+fn go_on(strays: Strays, bucket: Bucket, before: Int) -> Result(Int, Failure) {
   use names <- result.try(strays.doom())
   let #(gone, failed) = {
     use #(gone, failed), name <- list.fold(names, #(0, None))
@@ -29,8 +25,10 @@ fn some(strays: Strays, bucket: Bucket) -> Result(Int, Failure) {
       Error(failure) -> #(gone, option.or(failed, Some(failure)))
     }
   }
-  case failed {
-    None -> Ok(gone)
-    Some(failure) -> Error(failure)
+  case gone, failed {
+    0, None -> Ok(before)
+    0, Some(failure) -> Error(failure)
+    // Those that failed come back with the next ones.
+    _, _ -> go_on(strays, bucket, before + gone)
   }
 }

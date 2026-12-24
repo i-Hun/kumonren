@@ -1,6 +1,7 @@
 //// The scheduled tasks on a real database.
 
 import envoy
+import files
 import gleam/erlang/atom
 import gleam/erlang/process
 import gleam/int
@@ -21,7 +22,7 @@ fn fresh(prefix: String) -> String {
 }
 
 fn answering(name: String, answer: Result(Int, String)) -> Task {
-  Task(name, 3600, 300, fn(_, _) { answer })
+  Task(name, 3600, 3, fn(_, _) { answer })
 }
 
 fn workers(db: pog.Connection, tasks: List(Task)) -> process.Pid {
@@ -156,8 +157,12 @@ pub fn money_of_a_request_that_was_not_sent_returns_test() -> Nil {
 
 pub fn every_task_of_the_list_runs_and_the_operator_sees_it_test() -> Nil {
   let db = support.database()
+  // Other tests leave files whose buckets are gone.
+  let bucket = objects.in_memory()
+  let assert Ok(names) = files.object_names(db)
+  list.each(names, fn(name) { bucket.put(name, <<>>) })
   list.each(maintenance.tasks(), fn(task) {
-    let assert Ok(_) = task.run(db, objects.in_memory())
+    let assert Ok(_) = task.run(db, bucket)
     Nil
   })
   assert operator.parse(["maintenance"]) == Ok(operator.Maintenance)

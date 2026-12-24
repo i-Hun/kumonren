@@ -7,7 +7,6 @@
 //// the only right that is asked for.
 
 import audit
-import files
 import gleam/bool
 import gleam/dict
 import gleam/int
@@ -16,10 +15,10 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/action_log
+import hub/kept_objects
 import hub/maintenance
 import hub/restore
 import hub/spending
-import objects
 import people
 import pog
 import rights
@@ -142,23 +141,11 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, String) {
       sessions.sandbox_operations.personal(db)
       |> result.map(string.join(_, "\n"))
       |> result.map_error(string.inspect)
-    Objects -> object_names(db)
+    Objects -> kept_objects.for_copy(db)
     Maintenance -> maintenance.report(db, maintenance.tasks())
     RightsNow -> restore.rights_now(db)
     Restored(rights_file:) -> restore.restored(db, rights_file)
   }
-}
-
-/// The files first: one that is removed meanwhile is among the dropped then.
-/// With those the list fits a copy of the database from the last hours too.
-fn object_names(db: pog.Connection) -> Result(String, String) {
-  use kept <- result.try(
-    files.object_names(db) |> result.map_error(string.inspect),
-  )
-  use dropped <- result.map(
-    objects.dropped(db) |> result.map_error(string.inspect),
-  )
-  list.append(kept, dropped) |> string.join("\n")
 }
 
 /// Creates the team when there is none and makes the person a member. Whoever

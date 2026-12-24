@@ -19,6 +19,7 @@ import hub/action_log_support
 import hub/company_people
 import hub/context.{type Context, Context}
 import hub/file_api
+import hub/kept_objects
 import hub/operator
 import hub/router
 import hub/support.{type Turn}
@@ -332,6 +333,18 @@ pub fn a_bucket_that_is_away_test() -> Nil {
   assert read(away, turn, id) == try_again
   assert download(away, session, id).status == 503
   assert names(away, session) == ["a.csv"]
+}
+
+/// The operator hears of an object that only an earlier bucket has, and the
+/// hourly task fails until it is here.
+pub fn a_file_that_the_bucket_lacks_is_told_test() -> Nil {
+  use context <- with_hub
+  let session = support.fresh("s")
+  let _ = attached(context, session, "a.csv", bytes(1))
+  let other = objects.in_memory()
+  let assert Error(lacks) = kept_objects.report(context.db, other)
+  assert string.starts_with(lacks, "The bucket lacks ")
+  assert kept_objects.copy(context.db, other) == Error(lacks)
 }
 
 /// The names for a copy of the bucket: a database from before the removal still

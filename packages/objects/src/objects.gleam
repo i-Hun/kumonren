@@ -13,6 +13,7 @@ import objects/copy_rest/handler as copy_objects
 import objects/copy_rest/postgres as copy_postgres
 import objects/domain
 import objects/drop/postgres as drop_postgres
+import objects/find_missing/handler as find_missing
 import objects/keep/postgres as keep_postgres
 import objects/list_dropped/postgres as dropped_postgres
 import objects/memory
@@ -132,8 +133,17 @@ pub fn read(bucket: Bucket, name: String) -> Result(BitArray, Failure) {
   }
 }
 
+/// Which of these objects the bucket does not hold, whatever an earlier one does.
+/// Without any the earlier one may go, unless a hub still writes there.
+pub fn missing(
+  bucket: Bucket,
+  names: List(String),
+) -> Result(List(String), Failure) {
+  find_missing.handle(bucket, names) |> result.map_error(failure)
+}
+
 /// Copies what only the earlier bucket holds, if there is one. Returns how many
-/// objects. After an `Ok` that bucket may go, unless a hub still writes there.
+/// objects.
 pub fn copy_rest(db: pog.Connection, bucket: Bucket) -> Result(Int, Failure) {
   copy_objects.handle(bucket, copy_postgres.is_stray(db, _))
   |> result.map_error(failure)
