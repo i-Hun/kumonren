@@ -1,7 +1,7 @@
 import gleam/list
+import protobuf as wire
 import sandbox/domain
 import sandbox/openshell/driver
-import sandbox/openshell/wire
 
 /// A `ListSandboxesResponse` of sandboxes with a name and a phase.
 fn listed(sandboxes: List(#(String, Int))) -> wire.Fields {

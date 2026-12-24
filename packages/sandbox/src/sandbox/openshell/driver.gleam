@@ -8,12 +8,12 @@ import gleam/erlang/process
 import gleam/int
 import gleam/list
 import gleam/result
+import protobuf.{type Fields} as wire
 import sandbox/domain.{
   type Command, type Denial, type Host, type Name, type Output, type State,
 }
 import sandbox/openshell/journal
 import sandbox/openshell/policy
-import sandbox/openshell/wire.{type Fields}
 import sandbox/ports.{type Driver, type DriverError, Driver}
 
 pub type Settings {

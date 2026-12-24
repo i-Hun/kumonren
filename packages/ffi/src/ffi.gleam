@@ -8,6 +8,7 @@ import ffi/application
 import ffi/clock
 import ffi/ed25519
 import ffi/grpc
+import ffi/grpc_server
 import ffi/http_messages
 import ffi/oidc
 import ffi/signal
@@ -83,6 +84,9 @@ pub fn open_grpc(
   |> result.replace(Channel(name:))
   |> result.map_error(string.inspect)
 }
+
+/// Answers unary gRPC calls over mutual TLS.
+pub const serve_grpc = grpc_server.start
 
 /// Sends one message and folds over the messages of the answer. `Ok` means
 /// that the server itself said that the call succeeded.
@@ -201,7 +205,7 @@ fn http_send(
   timeout_ms: Int,
 ) -> Result(HttpReply, HttpFailure) {
   use _ <- result.try(http_messages.start() |> result.replace_error(HttpBroken))
-  httpc_request(
+  http_messages.httpc_request(
     atom.create(method),
     request,
     http_messages.request_options(timeout_ms),
@@ -247,7 +251,7 @@ pub fn http_post_stream(
     })
   let monitor = process.monitor(reader)
   let sent =
-    httpc_request(
+    http_messages.httpc_request(
       atom.create("post"),
       #(
         text(url),
@@ -387,13 +391,5 @@ fn start_oban(
 
 @external(erlang, "Elixir.Oban.Migrations.Postgres", "current_version")
 pub fn queue_schema_version() -> Int
-
-@external(erlang, "httpc", "request")
-fn httpc_request(
-  method: Atom,
-  request: request,
-  http_options: List(#(Atom, Dynamic)),
-  options: List(#(Atom, Dynamic)),
-) -> Dynamic
 
 pub const ipv4 = address.ipv4
