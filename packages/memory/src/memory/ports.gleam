@@ -2,6 +2,7 @@
 //// tests pass a fake, the application passes an adapter. Every function checks
 //// the access of the person against what is stored at the time of the call.
 
+import gleam/option.{type Option}
 import memory/domain
 
 pub type StoreError {
@@ -38,5 +39,99 @@ pub type Store {
     correct: fn(Named, String) -> Result(Nil, StoreError),
     delete: fn(Named) -> Result(Nil, StoreError),
     share: fn(NewShare) -> Result(Copy, StoreError),
+  )
+}
+
+/// One record as an engine keeps it. `scope` is `person/ID` or `team/NAME`.
+pub type Document {
+  Document(record_id: String, scope: String, text: String)
+}
+
+/// `scopes` are the only ones whose documents may be in the answer. None at all
+/// means no answer.
+pub type Query {
+  Query(text: String, scopes: List(String), limit: Int)
+}
+
+/// The detail holds no text of a record, no query and no key.
+pub type EngineError {
+  /// Not done, or unknown. The same call may be sent again.
+  EngineUnavailable(detail: String)
+  /// The engine refuses or is not set up as we need it.
+  EngineDefect(detail: String)
+}
+
+/// A search engine. It finds, and it decides nothing about rights: its index is
+/// derived from the records and it answers with ids only. Every function may be
+/// repeated. `test/memory/engine_contract` checks an engine.
+pub type Engine {
+  Engine(
+    /// Written beside the index, so that no other engine takes it for its own.
+    name: String,
+    /// A document with a known id replaces the old one.
+    put: fn(List(Document)) -> Result(Nil, EngineError),
+    /// Ids that are not there are no error.
+    remove: fn(List(String)) -> Result(Nil, EngineError),
+    /// Ids without duplicates, the best first.
+    search: fn(Query) -> Result(List(String), EngineError),
+    /// Leaves an empty index that takes documents.
+    clear: fn() -> Result(Nil, EngineError),
+  )
+}
+
+pub fn engine_failed(engine: Engine, error: EngineError) -> StoreError {
+  case error {
+    EngineUnavailable(..) -> StoreUnavailable
+    EngineDefect(detail:) ->
+      StoreDefect(detail: "engine " <> engine.name <> ": " <> detail)
+  }
+}
+
+/// `engine` is the name of the engine that has the index. `ready`: its last
+/// build came to its end.
+pub type IndexState {
+  IndexState(engine: Option(String), ready: Bool)
+}
+
+pub type SearchStore {
+  SearchStore(
+    /// The scopes that the person may search at this moment.
+    scopes: fn(String, domain.Where) -> Result(List(String), StoreError),
+    state: fn() -> Result(IndexState, StoreError),
+    /// Of these ids the records that the person may see at this moment, in any
+    /// order.
+    read: fn(String, domain.Where, List(String)) ->
+      Result(List(domain.Record), StoreError),
+  )
+}
+
+/// The right to work on the index, for one holder at a time.
+pub type Lease {
+  Lease(holder: String, state: IndexState)
+}
+
+/// A record whose entry is out of date. `document` is `None` when the record is
+/// gone.
+pub type Change {
+  Change(record_id: String, version: Int, document: Option(Document))
+}
+
+pub type IndexStore {
+  IndexStore(
+    /// `None`: somebody else has the lease.
+    take: fn() -> Result(Option(Lease), StoreError),
+    /// `False`, here and in `start`: the lease was lost.
+    renew: fn(Lease) -> Result(Bool, StoreError),
+    release: fn(Lease) -> Result(Nil, StoreError),
+    /// Gives the index to the engine with this name, not ready, and marks every
+    /// record as changed.
+    start: fn(Lease, String) -> Result(Bool, StoreError),
+    /// The oldest changes, at most so many.
+    changes: fn(Int) -> Result(List(Change), StoreError),
+    /// Forgets these changes, but not a newer change of the same record.
+    done: fn(List(Change)) -> Result(Nil, StoreError),
+    /// Calls the index of this engine ready and counts the records. `None`: the
+    /// lease was lost, or the index does not belong to this engine any more.
+    finish: fn(Lease, String) -> Result(Option(Int), StoreError),
   )
 }

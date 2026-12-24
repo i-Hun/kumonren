@@ -1,7 +1,8 @@
 //// What the operator does so that a restored database is safe to run. A backup
 //// is older than the world: it holds rights that were taken away since,
 //// signed-in browsers, unused approvals, MCP servers that were switched off since
-//// and turns that may have sent something already. `rights-now` writes down the
+//// and turns that may have sent something already. The index of the search engine
+//// for memory records is not in it. `rights-now` writes down the
 //// newest rights of a running installation, and `restored` runs before any hub or
 //// engine starts.
 
@@ -15,6 +16,7 @@ import gleam/string
 import hub/mattermost/inbox
 import mattermost
 import mcp_hub
+import memory
 import people
 import pog
 import rights
@@ -82,7 +84,8 @@ pub fn restored(
   use bot <- result.try(
     told(mattermost.restored(db, overlap_ms: inbox.overlap_ms)),
   )
-  use servers <- result.map(told(mcp_hub.catalog(db).switch_all_off()))
+  use servers <- result.try(told(mcp_hub.catalog(db).switch_all_off()))
+  use _ <- result.map(told(memory.forget_index(db)))
   [
     withdrawn,
     "sign-in: "
@@ -101,6 +104,7 @@ pub fn restored(
       <> int.to_string(bot.posts)
       <> " posts closed",
     "mcp servers: " <> int.to_string(servers) <> " switched off",
+    "memory index: to be built again",
   ]
   |> string.join("\n")
 }

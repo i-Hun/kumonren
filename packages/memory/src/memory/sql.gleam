@@ -84,3 +84,26 @@ for update;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// The entry of this record in the index is out of date. `default` is the next
+/// version, taken when the row is held.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn mark_changed(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The entry of this record in the index is out of date. `default` is the next
+-- version, taken when the row is held.
+insert into memory.index_change (record_id) values ($1)
+on conflict (record_id) do update set version = default;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

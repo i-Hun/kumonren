@@ -1,0 +1,87 @@
+//// Which search engine the settings choose.
+
+import gleam/dict
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/string
+import hub/config.{Invalid, Missing}
+import hub/memory_setting.{Hindsight}
+import hub/support
+
+const engine = "KUMOREN_MEMORY_ENGINE"
+
+const url = "KUMOREN_HINDSIGHT_URL"
+
+const key = "KUMOREN_HINDSIGHT_KEY"
+
+const address = "http://hindsight:8888"
+
+const secret = "a-test-word-a-test-word-a-test-word-a"
+
+fn read(
+  values: List(#(String, String)),
+) -> Result(Option(memory_setting.Setting), config.ConfigError) {
+  let values = dict.from_list(list.append(support.settings(), values))
+  case config.read(dict.get(values, _)) {
+    Ok(config) -> Ok(config.memory)
+    Error(error) -> Error(error)
+  }
+}
+
+pub fn without_settings_nobody_searches_test() -> Nil {
+  assert read([]) == Ok(None)
+  // Compose passes an unset variable as an empty one.
+  assert read([#(engine, ""), #(url, ""), #(key, "")]) == Ok(None)
+}
+
+pub fn an_address_chooses_hindsight_test() -> Nil {
+  let chosen = Ok(Some(Hindsight(address, secret)))
+  assert read([#(url, address), #(key, secret)]) == chosen
+  assert read([#(engine, ""), #(url, address), #(key, secret)]) == chosen
+  assert read([#(engine, "hindsight"), #(url, address), #(key, secret)])
+    == chosen
+}
+
+/// Half of the settings would leave the hub without a search in silence.
+pub fn a_part_of_the_settings_stops_the_hub_test() -> Nil {
+  assert read([#(engine, "hindsight")]) == Error(Missing(url))
+  assert read([#(engine, "hindsight"), #(url, ""), #(key, secret)])
+    == Error(Missing(url))
+  assert read([#(key, secret)]) == Error(Missing(url))
+  assert read([#(url, address)]) == Error(Missing(key))
+  assert read([#(engine, "elastic"), #(url, address), #(key, secret)])
+    == Error(Invalid(engine))
+  assert read([#(engine, "none")]) == Error(Invalid(engine))
+}
+
+pub fn a_wrong_address_or_key_stops_the_hub_test() -> Nil {
+  list.each(
+    [
+      "hindsight:8888",
+      "ftp://hindsight",
+      "http://",
+      address <> "/",
+      address <> "?bank=1",
+      address <> "#a",
+    ],
+    fn(value) {
+      assert read([#(url, value), #(key, secret)]) == Error(Invalid(url))
+    },
+  )
+  use value <- list.each([
+    string.repeat("a", 31),
+    secret <> "\r\nx-other: 1",
+    support.access_token,
+    support.engine_token,
+    string.repeat("k", 32),
+  ])
+  assert read([#(url, address), #(key, value)]) == Error(Invalid(key))
+}
+
+pub fn the_key_is_no_other_secret_test() -> Nil {
+  use other <- list.each([
+    "KUMOREN_TURN_KEY_OTHER", "LAUNCHER_TOKEN", "KUMOREN_MODEL_KEY",
+  ])
+  assert read([#(url, address), #(key, secret), #(other, secret)])
+    == Error(Invalid(key))
+}

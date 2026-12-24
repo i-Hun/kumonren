@@ -31,6 +31,7 @@ pub fn add(
       }
     }
     _ -> {
+      use _ <- result.try(shared.mark_changed(tx, record_id))
       use _ <- result.map(
         shared.log(tx, "memory.added", by: person, record: record_id, facts: []),
       )

@@ -1,17 +1,19 @@
 # ADR-0020: Memory as a separate layer: three levels, two carriers, governed promotion
 
-Status: proposed 2026-12-20. Refines the memory part of [ADR-0004](0004-state-in-postgres.md). Requirements: [§8](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/08-memory-and-knowledge.md).
+Status: accepted 2026-12-24 by the owner, who chose both engines and that they can be exchanged; proposed 2026-12-20. Refines the memory part of [ADR-0004](0004-state-in-postgres.md). Requirements: [§8](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/08-memory-and-knowledge.md).
 
 ## Context
 Agents need continuity without a live pod, team memory, and governed organisation knowledge.
 
 ## Decision
-- **One path:** the hub's typed Gleam `MemoryPort` ([§8.1.1](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/08-memory-and-knowledge.md#811-typed-gleam-port-kum-memory-port)). First adapter: Hindsight (MIT) via Kumoren `TenantExtension` (hub-signed requests only) and `OperationValidatorExtension` (refuses any bank, tag or operation outside the claims). No second or in-house engine behind the port; another adapter must pass the shared contract tests.
+- **One path:** only the hub reaches memory. Its records in PostgreSQL are the source of truth ([`packages/memory`](../../packages/memory/src/memory.gleam)).
+- **Replaceable search engine:** search stands behind one port and one deployment setting, `KUMOREN_MEMORY_ENGINE`; changing it needs no change of code. Default: Hindsight (MIT) with the reranker bge-reranker-v2-m3. Fallback: PostgreSQL of the hub, multilingual-e5-small vectors with the same reranker. Every engine passes the shared contract tests.
+- **An index is derived.** One command builds it again from the records. The operator switches by hand and then rebuilds; there is no automatic failover and never a second index.
+- **The hub decides rights, not the engine.** An engine gets the allowed scopes and returns only ids; the hub then reads rights and texts as they are now. So a right that was taken away works at once on a warm index, and a wrong engine discloses nothing.
 - Operations: scoped retain, recall, correction, deletion, export. Sessions, tasks, checkpoints are never recall-authoritative.
 - Levels: personal, team, organisation. Carriers: `KUMOREN_HOME` ([ADR-0024](0024-private-team-agent-state-single-steward.md)), memory service.
 - Pods never call the service; the hub checks principal, operation, scope, provenance and source ACLs per call; unknown lineage denies.
 - Promotion (`memory.propose`, "share with team") is explicit and reviewed, never automatic; team and organisation items are superseded only explicitly (`valid_until`, `superseded_by`); tainted input needs consent for personal retain and a visible mark on proposals.
-- Spike gate (assumption until run): on 50 synthetic recall questions Hindsight beats an external baseline by ≥ 15 % precision@5 within the recall p95 SLO.
 - Organisation knowledge: Unity Ontology model and MCP contract, not the component. PostgreSQL owns ontology, facts, ACLs, publication; Git owns page bodies; imports are proposals; no graph service in v1.
 
 ## Spike measurement, 2026-12-24
@@ -30,7 +32,7 @@ The first two Hindsight rows are one result seen twice. Its default reranker, `h
 
 `BAAI/bge-reranker-v2-m3` was the one further reranker tried; questions, records and threshold did not change. Hindsight and the reference returned the same five records in the same order for all 50 questions. Both rescore all 200 records, so on this set the gain belongs to the reranker, not to Hindsight. The set is too small to compare retrieval before reranking.
 
-The proposed threshold is 0.84: Hindsight fails it with its default reranker and passes it with bge-reranker-v2-m3. The 300 ms p95 bound is **not measured**, so the gate as a whole is not passed and the decision returns to the owner. The host (16 threads) had no quiet window: load average 27 to 95 over all runs. Earlier runs gave a p95 of 6 to 9 s on 200 records, and the run on 10,000 records was stopped after ingestion. Under that load bge-reranker-v2-m3 on CPU took 24 to 106 s to rescore 200 records; this is not a p95, but it makes 300 ms on CPU unlikely.
+The threshold is 0.84: Hindsight fails it with its default reranker and passes it with bge-reranker-v2-m3. The bound of 300 ms for p95 is **not measured** yet: the host (load average 27 to 95) had no quiet window. On its CPU bge-reranker-v2-m3 took 24 to 106 s for 200 records, so it needs a GPU.
 
 The Hindsight reranker variants were run against a server started by hand, then `hindsight.py quality --url http://127.0.0.1:18888`; `--reranker <model>` now does this for a local cross-encoder in its own container. The reference is `run.py rerank`, here with the reranker on a GPU (`--device cuda`):
 
@@ -41,5 +43,5 @@ docker run --rm -d -p 127.0.0.1:18888:8888 -e HINDSIGHT_API_LLM_PROVIDER=none \
 ```
 
 ## Consequences
-- Hindsight is in the platform backup with its own role; restores stay fenced until [§13](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/13-operations-and-recovery.md) replay passes.
-- Re-embedding: new bank behind an alias. Recall latency budgets: [§8](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/08-memory-and-knowledge.md).
+- No engine is in the backup: a restore builds the index again, and so does a change of the embedding model.
+- Hindsight needs no plugin of ours: it holds one bank, takes one key, and only the hub reaches it. Recall latency budgets: [§8](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/08-memory-and-knowledge.md).

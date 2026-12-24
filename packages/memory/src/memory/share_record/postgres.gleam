@@ -32,6 +32,7 @@ pub fn share(
       }
     }
     _ -> {
+      use _ <- result.try(shared.mark_changed(tx, copy_id))
       use _ <- result.map(
         shared.log(tx, "memory.shared", by: person, record: copy_id, facts: [
           #("team", scope),

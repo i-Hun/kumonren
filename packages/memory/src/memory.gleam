@@ -14,6 +14,10 @@
 //// an id that does not exist. The caller has checked that they are signed in;
 //// a person who was shut out is refused here too.
 ////
+//// `search` asks an engine, whose index is derived from the records and may be
+//// behind them. The engine never decides who sees what, and no text of it is
+//// shown. A deployment has one engine; another one needs `rebuild_index`.
+////
 //// A team is named without `team/`. The types are repeated in `memory/domain`,
 //// because the slices cannot import this file.
 
@@ -26,10 +30,16 @@ import memory/add_record/handler as add_handler
 import memory/correct_record/handler as correct_handler
 import memory/delete_record/handler as delete_handler
 import memory/domain
+import memory/hindsight
+import memory/index_store/postgres as index_store
 import memory/list_records/handler as list_handler
 import memory/list_team_records/handler as list_team_handler
 import memory/ports
+import memory/rebuild_index/handler as rebuild_handler
+import memory/search_records/handler as search_handler
+import memory/search_records/postgres as search_store
 import memory/share_record/handler as share_handler
+import memory/update_index/handler as update_handler
 import pog
 
 pub type Owner {
@@ -74,12 +84,34 @@ pub type Refusal {
   Denied
   /// The id belongs to other content.
   IdReused
+  /// This engine has no complete index. It is being built, or `update_index`
+  /// says `NeedsRebuild`.
+  IndexNotReady
+  /// The database or the engine gave no answer.
   TryAgain
   Failed(detail: String)
 }
 
+pub type Where {
+  /// The own records and those of every team that the person belongs to.
+  Everywhere
+  InTeam(name: String)
+}
+
+pub type IndexPass {
+  Updated
+  /// Somebody else works on the index.
+  Busy
+  /// The index belongs to another engine, and only `rebuild_index` changes that.
+  NeedsRebuild
+}
+
 pub type Store =
   ports.Store
+
+/// A search engine and how to reach it.
+pub type Engine =
+  ports.Engine
 
 pub fn postgres(db: pog.Connection) -> Store {
   adapters.postgres(db)
@@ -157,6 +189,68 @@ pub fn share(
   |> answered(fn(copy) { Copy(copy.record_id, outcome(copy.step)) })
 }
 
+/// The engine Hindsight at `url`, without a slash at its end. It uses the bank
+/// `kumoren` for itself. `timeout_ms` is for a search.
+pub fn hindsight(
+  url url: String,
+  key key: String,
+  timeout_ms timeout_ms: Int,
+) -> Engine {
+  hindsight.engine(url:, key:, timeout_ms:)
+}
+
+/// The records that fit the question best, the best first, at most `limit` of
+/// 1..20. Rights and texts are those of now, whatever the index still says.
+pub fn search(
+  db: pog.Connection,
+  engine: Engine,
+  person person: String,
+  where where: Where,
+  query query: String,
+  limit limit: Int,
+) -> Result(List(Record), Refusal) {
+  let where = case where {
+    Everywhere -> domain.Everywhere
+    InTeam(name:) -> domain.InTeam(name)
+  }
+  search_store.store(db)
+  |> search_handler.handle(engine, person:, where:, text: query, limit:)
+  |> answered(list.map(_, record))
+}
+
+/// One pass: tells the engine what changed, and builds the index when there is
+/// none. It takes as long as there is work. After an `Error` nothing is lost.
+pub fn update_index(
+  db: pog.Connection,
+  engine: Engine,
+) -> Result(IndexPass, Refusal) {
+  update_handler.handle(index_store.store(db), engine)
+  |> answered(fn(pass) {
+    case pass {
+      domain.Updated -> Updated
+      domain.Busy -> Busy
+      domain.NeedsRebuild -> NeedsRebuild
+    }
+  })
+}
+
+/// Gives the index to this engine, builds it from all records and returns their
+/// number. `None`: somebody else works on the index or reset it meanwhile. When
+/// it breaks off, the next `update_index` completes it.
+pub fn rebuild_index(
+  db: pog.Connection,
+  engine: Engine,
+) -> Result(Option(Int), Refusal) {
+  rebuild_handler.handle(index_store.store(db), engine)
+  |> answered(fn(records) { records })
+}
+
+/// The index does not fit the records any more, as after a restore: the next
+/// `update_index` builds it again. `db` may be an open transaction.
+pub fn forget_index(db: pog.Connection) -> Result(Nil, Refusal) {
+  index_store.forget(db) |> answered(fn(done) { done })
+}
+
 fn answered(
   result: Result(a, ports.StoreError),
   to: fn(a) -> b,
@@ -169,6 +263,7 @@ fn answered(
       ports.Refused(domain.NotFound) -> NotFound
       ports.Refused(domain.Denied) -> Denied
       ports.Refused(domain.IdReused) -> IdReused
+      ports.Refused(domain.IndexNotReady) -> IndexNotReady
       ports.StoreUnavailable -> TryAgain
       ports.StoreDefect(detail:) -> Failed(detail:)
     }

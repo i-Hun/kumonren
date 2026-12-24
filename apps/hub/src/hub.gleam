@@ -18,6 +18,8 @@ import hub/context
 import hub/mattermost/poller
 import hub/mcp/gateway as mcp_gateway
 import hub/mcp/operator as mcp_operator
+import hub/memory_indexer
+import hub/memory_setting
 import hub/operator
 import hub/public_api
 import hub/replay
@@ -40,6 +42,12 @@ pub fn main() -> Nil {
   let outcome = case argv.load().arguments {
     [] -> serve()
     ["replay", turn_id] -> offline(turn_id)
+    ["rebuild-memory-index"] -> {
+      use setting <- result.try(config.command_memory())
+      use db <- result.try(one_connection())
+      memory_indexer.rebuild(db, memory_setting.engine(setting))
+      |> result.map(io.println)
+    }
     ["server", ..arguments] ->
       case mcp_operator.parse(arguments) {
         Ok(command) -> {
@@ -59,7 +67,8 @@ pub fn main() -> Nil {
             <> " | limit person ID MICRO|none | limit team NAME MICRO|none"
             <> " | server ..."
             <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]"
-            <> " | sandboxes | rights-now | restored RIGHTS_FILE | restored --without-rights",
+            <> " | sandboxes | rights-now | restored RIGHTS_FILE | restored --without-rights"
+            <> " | rebuild-memory-index",
           )
       }
   }
@@ -156,6 +165,13 @@ fn start(config: Config) -> Result(Nil, String) {
           None -> tree
         }
       }
+      let indexer = fn(tree) {
+        case context.memory_engine {
+          Some(engine) ->
+            supervisor.add(tree, memory_indexer.supervised(db, engine))
+          None -> tree
+        }
+      }
       let second_surface = fn(tree) {
         case context.mattermost {
           Some(_) -> supervisor.add(tree, poller.supervised(context))
@@ -167,6 +183,7 @@ fn start(config: Config) -> Result(Nil, String) {
         |> supervisor.add(pog.supervised(pool))
         |> supervisor.add(stop_closer.supervised(context.turns))
         |> reaper
+        |> indexer
         // Before the pages: a hub that is ready answers the gateway too.
         |> list.fold(gateway, _, supervisor.add)
         |> supervisor.add(mist.supervised(http))

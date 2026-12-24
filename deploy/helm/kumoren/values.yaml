@@ -27,6 +27,13 @@
 #   KUMOREN_MATTERMOST_URL, KUMOREN_MATTERMOST_TOKEN   optional, both or none:
 #     the https address of the company's Mattermost and the token of its bot
 #     (docs/adr/0055-mattermost-direct-messages.md)
+#   KUMOREN_HINDSIGHT_URL, KUMOREN_HINDSIGHT_KEY   optional, both or none: the
+#     address of a Hindsight server for the search in memory records and its key,
+#     one more random value of at least 32 characters. The hub deletes and builds
+#     its bank `kumoren` itself. Without them nobody searches
+#   KUMOREN_MEMORY_ENGINE   optional: the search engine, hindsight without it.
+#     After a change of the engine run once in the pod of the hub:
+#     /app/entrypoint.sh run rebuild-memory-index
 #   KUMOREN_OIDC_CLIENT_SECRET   only with hub.signIn.issuer
 #   LAUNCHER_TOKEN   only with launcher.enabled: one more such random value
 # The chart never takes a secret as a value: Helm would keep it in its history.

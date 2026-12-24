@@ -6,6 +6,7 @@ import gleam/bit_array
 import gleam/crypto
 import gleam/dynamic/decode
 import gleam/json.{type Json}
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleam/time/calendar
@@ -108,6 +109,53 @@ pub fn delete_of_team(
   }
 }
 
+/// The most records that a question gets.
+const found_limit = 5
+
+/// Searches the own records and those of every team of the person, or with
+/// `team` only the ones of that team.
+pub fn search(
+  request: Request,
+  context: Context,
+  person: Person,
+  _values: List(String),
+) -> Response {
+  use engine <- with_engine(context)
+  use body <- wisp.require_json(request)
+  let question = {
+    use query <- decode.field("query", decode.string)
+    use where <- decode.optional_field(
+      "team",
+      memory.Everywhere,
+      decode.map(decode.string, memory.InTeam),
+    )
+    decode.success(#(query, where))
+  }
+  case decode.run(body, question) {
+    Ok(#(query, where)) ->
+      memory.search(
+        context.db,
+        engine,
+        person: person.id,
+        where:,
+        query:,
+        limit: found_limit,
+      )
+      |> shown(missing: "unknown_team", view: view_of_team)
+    Error(_) -> reply.problem("invalid_body", 422)
+  }
+}
+
+fn with_engine(
+  context: Context,
+  next: fn(memory.Engine) -> Response,
+) -> Response {
+  case context.memory_engine {
+    Some(engine) -> next(engine)
+    None -> reply.problem("memory_search_off", 404)
+  }
+}
+
 /// It needs no idempotency key: a team gets one copy of a record.
 pub fn share(
   request: Request,
@@ -199,18 +247,38 @@ fn listed(
   found: Result(List(memory.Record), memory.Refusal),
   missing missing: String,
 ) -> Response {
+  shown(found, missing:, view: fn(record) { json.object(view(record)) })
+}
+
+fn shown(
+  found: Result(List(memory.Record), memory.Refusal),
+  missing missing: String,
+  view view: fn(memory.Record) -> Json,
+) -> Response {
   case found {
     Ok(records) -> reply.ok([#("memories", json.array(records, view))], 200)
     Error(memory.NotFound) -> reply.problem(missing, 404)
     Error(memory.Invalid(_) as refusal)
     | Error(memory.Denied as refusal)
     | Error(memory.IdReused as refusal)
+    | Error(memory.IndexNotReady as refusal)
     | Error(memory.TryAgain as refusal)
     | Error(memory.Failed(_) as refusal) -> refused(refusal)
   }
 }
 
-fn view(record: memory.Record) -> Json {
+/// Where a found record is from: its team, or none for an own one.
+fn view_of_team(record: memory.Record) -> Json {
+  let team = case record.owner {
+    memory.Personal(..) -> None
+    memory.Team(name:) -> Some(name)
+  }
+  json.object(
+    list.append(view(record), [#("team", json.nullable(team, json.string))]),
+  )
+}
+
+fn view(record: memory.Record) -> List(#(String, Json)) {
   let origin = case record.origin {
     memory.Written(author:) -> [
       #("author", json.string(author)),
@@ -225,13 +293,13 @@ fn view(record: memory.Record) -> Json {
   let time = fn(at) {
     json.string(timestamp.to_rfc3339(at, calendar.utc_offset))
   }
-  json.object([
+  [
     #("id", json.string(record.record_id)),
     #("text", json.string(record.text)),
     #("origin", json.object(origin)),
     #("created_at", time(record.created_at)),
     #("updated_at", time(record.updated_at)),
-  ])
+  ]
 }
 
 fn refused(refusal: memory.Refusal) -> Response {
@@ -240,6 +308,7 @@ fn refused(refusal: memory.Refusal) -> Response {
     memory.NotFound -> reply.problem("unknown_memory", 404)
     memory.Denied -> reply.problem("forbidden", 403)
     memory.IdReused -> reply.problem("idempotency_key_reused", 409)
+    memory.IndexNotReady -> reply.problem("memory_index_not_ready", 503)
     memory.TryAgain -> reply.problem("try_again", 503)
     memory.Failed(detail:) -> reply.defect("memory: " <> detail)
   }

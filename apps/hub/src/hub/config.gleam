@@ -3,17 +3,18 @@
 import approvals
 import envoy
 import gleam/bool
-import gleam/http/request
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/base_url
 import hub/company
 import hub/gateway
 import hub/image_setting
 import hub/mattermost/settings as mattermost_settings
 import hub/mcp/settings as mcp_settings
+import hub/memory_setting
 import hub/model_profile.{type ModelProfile}
 import hub/model_retry
 import hub/reports
@@ -68,6 +69,7 @@ pub type Config {
     approval_seconds: Int,
     mattermost: Option(mattermost_settings.Settings),
     mcp: Option(mcp_settings.Settings),
+    memory: Option(memory_setting.Setting),
     bind: String,
     port: Int,
   )
@@ -113,6 +115,10 @@ pub fn command_database() -> Result(String, String) {
 
 pub fn command_mcp_secret() -> Result(String, String) {
   mcp_settings.secret(envoy.get)
+}
+
+pub fn command_memory() -> Result(memory_setting.Setting, String) {
+  memory_setting.required(envoy.get)
 }
 
 fn problem(problem: company.Problem) -> ConfigError {
@@ -191,6 +197,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
   )
+  use memory <- result.try(
+    memory_setting.read(get) |> result.map_error(problem),
+  )
   let limit = limit(get, _, models.smallest_request_micro(route))
   use budget_micro <- result.try(limit("KUMOREN_BUDGET_MICRO"))
   use turn_limit_micro <- result.try(limit("KUMOREN_TURN_LIMIT_MICRO"))
@@ -215,7 +224,6 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     Ok(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
     Error(Nil) -> Ok(4000)
   })
-  let bind = get("BIND") |> result.unwrap("127.0.0.1")
   Config(
     database_url:,
     access_token:,
@@ -240,7 +248,8 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     approval_seconds:,
     mattermost:,
     mcp:,
-    bind:,
+    memory:,
+    bind: get("BIND") |> result.unwrap("127.0.0.1"),
     port:,
   )
 }
@@ -253,16 +262,7 @@ fn launcher(
   case get(name) {
     Error(Nil) -> Ok(None)
     Ok(url) -> {
-      use base <- result.try(
-        request.to(url) |> result.replace_error(Invalid(name)),
-      )
-      use <- bool.guard(
-        when: base.host == ""
-          || base.query != None
-          || string.contains(url, "#")
-          || string.ends_with(url, "/"),
-        return: Error(Invalid(name)),
-      )
+      use _ <- result.try(base_url.check(url, or: Invalid(name)))
       use secret <- result.try(token(get, "LAUNCHER_TOKEN"))
       case list.contains(other_secrets, secret) {
         True -> Error(Invalid("LAUNCHER_TOKEN"))

@@ -1,0 +1,85 @@
+//// Which engine searches the memory records. `hub/config` reads the environment
+//// and calls this with its reader.
+
+import gleam/bool
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import gleam/string
+import hub/base_url
+import hub/company.{type Problem, Invalid, Missing}
+import memory
+
+pub type Setting {
+  Hindsight(url: String, key: String)
+}
+
+const engine_name = "KUMOREN_MEMORY_ENGINE"
+
+const url_name = "KUMOREN_HINDSIGHT_URL"
+
+const key_name = "KUMOREN_HINDSIGHT_KEY"
+
+const key_minimum = 32
+
+/// Whoever has one of these must not have the key too, or the other way round.
+const other_secrets = [
+  "KUMOREN_TOKEN", "KUMOREN_ENGINE_TOKEN", "KUMOREN_TURN_KEY",
+  "KUMOREN_TURN_KEY_OTHER", "LAUNCHER_TOKEN", "KUMOREN_MODEL_KEY",
+  "KUMOREN_MCP_SECRET", "KUMOREN_MATTERMOST_TOKEN", "KUMOREN_OIDC_CLIENT_SECRET",
+]
+
+/// The longest that a person waits for the engine.
+const search_timeout_ms = 10_000
+
+/// Nothing set means no search. With a part of the settings the hub does not
+/// start. An empty value counts as not set, because Compose passes those.
+pub fn read(
+  get: fn(String) -> Result(String, Nil),
+) -> Result(Option(Setting), Problem) {
+  let value = fn(name) { get(name) |> result.unwrap("") }
+  let key = value(key_name)
+  case value(engine_name), value(url_name) {
+    "", "" if key == "" -> Ok(None)
+    "", "" | "hindsight", "" -> Error(Missing(url_name))
+    "", url | "hindsight", url -> {
+      use _ <- result.try(base_url.check(url, or: Invalid(url_name)))
+      use <- bool.guard(when: key == "", return: Error(Missing(key_name)))
+      case is_key(key) && !list.contains(list.map(other_secrets, value), key) {
+        True -> Ok(Some(Hindsight(url:, key:)))
+        False -> Error(Invalid(key_name))
+      }
+    }
+    _, _ -> Error(Invalid(engine_name))
+  }
+}
+
+/// For a command that needs the engine and no other setting.
+pub fn required(
+  get: fn(String) -> Result(String, Nil),
+) -> Result(Setting, String) {
+  case read(get) {
+    Ok(Some(setting)) -> Ok(setting)
+    Ok(None) ->
+      Error("there is no search engine: " <> url_name <> " is not set")
+    Error(Missing(name:)) -> Error(name <> " is not set")
+    Error(Invalid(name:)) | Error(company.Served(name:)) ->
+      Error(name <> " has an invalid value")
+  }
+}
+
+/// Printable ASCII without spaces: anything else could add a header.
+fn is_key(key: String) -> Bool {
+  string.length(key) >= key_minimum
+  && list.all(string.to_utf_codepoints(key), fn(codepoint) {
+    let code = string.utf_codepoint_to_int(codepoint)
+    code > 32 && code < 127
+  })
+}
+
+pub fn engine(setting: Setting) -> memory.Engine {
+  case setting {
+    Hindsight(url:, key:) ->
+      memory.hindsight(url:, key:, timeout_ms: search_timeout_ms)
+  }
+}

@@ -62,6 +62,7 @@ It checks the backup, loads and migrates the database, makes it safe, restores t
 - Approvals, open or not used yet, and every link and link code of Mattermost: link again.
 - Every MCP server: it is off, because it may have been switched off since. Look at its text and key, which are old too, and switch it on with `server on`.
 - Unfinished turns and queued messages: they fail with `restored`. Nothing is sent again. Ask once more, but first check what was already done.
+- The memory index.
 - Rights that the newer `rights.tsv` no longer holds. The restore gives no new ones.
 
 **The limit:** nobody can know a right that was taken away after the last `rights.tsv`, or anything that was with `--without-rights`. Check the roles before you let people in.
