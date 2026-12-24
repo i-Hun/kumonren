@@ -7,6 +7,7 @@ import gleam/int
 import gleam/otp/static_supervisor as supervisor
 import gleam/string
 import mcp_hub
+import mcp_hub/catalog_support.{keys, store}
 import mcp_hub/certificates.{with_certificates}
 import protobuf
 import shellout
@@ -38,11 +39,12 @@ fn started(
   let child =
     mcp_hub.decision_channel(
       channel(files),
-      caller: fn(token) {
+      store(),
+      keys("https://crm.example/mcp"),
+      scopes: fn(token) {
         process.send(seen, token)
-        Ok(token)
+        Ok([])
       },
-      may_call: fn(_, _, _) { Ok(Nil) },
       report: fn(_) { Nil },
     )
   let assert Ok(tree) =
@@ -96,12 +98,14 @@ fn ask(channel: ffi.Channel, times: Int) -> Result(BitArray, ffi.Failure) {
 }
 
 fn question() -> BitArray {
-  let token = protobuf.bytes(2, protobuf.text(3, "tok"))
-  let entry = protobuf.message([protobuf.text(1, "token"), token])
+  let entry = fn(key, value) {
+    let value = protobuf.bytes(2, protobuf.text(3, value))
+    protobuf.bytes(1, protobuf.message([protobuf.text(1, key), value]))
+  }
   protobuf.message([
     protobuf.text(1, "crm"),
     protobuf.text(2, "tools/call"),
-    protobuf.bytes(3, protobuf.bytes(1, entry)),
+    protobuf.bytes(3, <<entry("token", "tok"):bits, entry("routes", ""):bits>>),
     protobuf.text(4, "{\"name\":\"find\"}"),
   ])
 }
@@ -109,7 +113,7 @@ fn question() -> BitArray {
 pub fn only_our_gateway_gets_an_answer_test() {
   use files <- with_certificates
   use seen, gateway <- started(files)
-  assert gateway("gateway") == Ok(<<0x0a, 0>>)
+  let assert Ok(<<0x1a, _:bits>>) = gateway("gateway")
   assert process.receive(seen, 0) == Ok("tok")
   let assert Error(_) = gateway("gateway-stranger")
   assert string.contains(without_a_certificate(), "certificate required")
@@ -137,8 +141,9 @@ pub fn without_its_files_the_channel_does_not_start_test() {
   let child =
     mcp_hub.decision_channel(
       channel(files),
-      caller: Ok,
-      may_call: fn(_: String, _, _) { Ok(Nil) },
+      store(),
+      keys("https://crm.example/mcp"),
+      scopes: fn(_) { Ok([]) },
       report: fn(_) { Nil },
     )
   process.trap_exits(True)

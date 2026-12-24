@@ -17,7 +17,7 @@ packages/identity/   the short-lived token of a turn
 packages/people/     people, sign-in at a company provider and browser sessions
 packages/sandbox/    sandboxes through OpenShell or as Kubernetes pods
 packages/ffi/        bridges to packages without types
-packages/mcp_hub/    documents, decisions about MCP calls
+packages/mcp_hub/    documents, MCP servers and tools
 packages/protobuf/   the wire format of our gRPC messages
 packages/usage/      budgets, reservations and the charge journal
 packages/models/     one paid model request: reserve, send, save its answer, settle
