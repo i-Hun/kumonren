@@ -30,10 +30,11 @@ pub fn a_yes_after_the_right_is_gone_sends_nothing_test() -> Nil {
   let gone = Context(..hub.context, is_active: fn(_) { Ok(False) })
   let assert #(200, _) =
     send_support.answer(gone, session, turn.id, card, "approve")
-  // The engine had claimed the turn before the right was taken away.
+  // Claimed with the right in place, as by an engine that was already at work
+  // when the right went.
   let turn = send_support.resume(hub.context, session)
-  let _ =
-    tools_support.call(Hub(..hub, context: gone), turn, "c1", "drop", "{}")
+  assert tools_support.call(Hub(..hub, context: gone), turn, "c1", "drop", "{}")
+    == #(409, "{\"error\":\"claim_lost\"}")
   assert tools_support.sends(hub) == 0
 }
 
