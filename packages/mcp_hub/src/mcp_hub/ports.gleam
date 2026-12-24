@@ -1,6 +1,8 @@
 //// What this module needs from the outside. A port is a record of functions;
 //// tests pass a fake, the application passes an adapter.
 
+import gleam/option.{type Option}
+import mcp_hub/catalog.{type Entry}
 import mcp_hub/domain
 
 pub type StoreError {
@@ -50,5 +52,27 @@ pub type Calls(caller) {
     caller: fn(String) -> Result(caller, CallError),
     /// The server, then the tool.
     may_call: fn(caller, String, String) -> Result(Nil, CallError),
+  )
+}
+
+pub type PublishError {
+  /// The name belongs to a server of another scope.
+  ServerNameTaken
+  /// The registry holds something that whoever publishes has to settle.
+  PublishBlocked(problem: String)
+  PublishRefused(StoreError)
+}
+
+/// The servers of the installation and their published texts.
+pub type Catalog {
+  Catalog(
+    /// Every server that is switched on, by name.
+    entries: fn() -> Result(List(Entry), StoreError),
+    /// The text in use, or nothing when none was published.
+    body: fn(Entry) -> Result(Option(String), StoreError),
+    /// The number of the version, and whether it is a new one.
+    publish: fn(Entry, String, String) -> Result(#(Int, Bool), PublishError),
+    /// Whether there is such a server.
+    switch: fn(String, Bool) -> Result(Bool, StoreError),
   )
 }

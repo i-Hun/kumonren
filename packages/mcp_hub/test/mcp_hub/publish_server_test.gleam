@@ -1,0 +1,84 @@
+//// What a text of a server may say.
+
+import gleam/list
+import gleam/string
+import mcp_hub
+import mcp_hub/catalog_support.{crm, store}
+import mcp_hub/ports
+
+const not_plain = "url is not a plain HTTP address"
+
+fn publish(name: String, body: String) {
+  mcp_hub.publish_server(store(), "installation", name, body, person: "ada")
+}
+
+pub fn a_text_is_checked_before_it_is_published_test() {
+  assert publish("crm", crm) == Ok(mcp_hub.Published(1))
+  let problem = fn(from, to) {
+    case publish("crm", string.replace(crm, from, to)) {
+      Error(mcp_hub.BadServer(problem:)) -> problem
+      other -> "not refused: " <> string.inspect(other)
+    }
+  }
+  assert problem("https://crm.example/mcp", "file:///etc/passwd") == not_plain
+  assert problem("https://crm", "https://key:secret@crm") == not_plain
+  assert problem("2026-07-28", "2024-11-05")
+    == "protocol: expected 2026-07-28 or 2025-11-25, found String"
+  assert problem("\"ask\"", "\"never\"")
+    == "tools.1.mode: expected allow or ask, found String"
+  let address = problem("https://crm.example/mcp", _)
+  // The gateway puts its own environment in the place of a name after `$`.
+  assert address("https://crm.example/$SECRET") == not_plain
+  assert address("https://${HOST}/mcp") == not_plain
+  // It refuses these, and with them the whole file.
+  assert address("https://h%2ex/mcp") == not_plain
+  assert address("https://crm.example/" <> string.repeat("a", 1024))
+    == not_plain
+  // It would send to another address than the one that stands here.
+  assert address("https://crm.example:70000/mcp") == not_plain
+  assert address("https://crm.example:0/mcp") == not_plain
+  assert address("https://crm.example/mcp?tenant=1") == not_plain
+  assert address("https://crm.example/mcp#a") == not_plain
+  assert address("http://key@crm.example/mcp") == not_plain
+  assert address("https:///mcp") == not_plain
+  assert problem("Customers and deals", string.repeat("d", 500_000))
+    == "the text is longer than 500 KB"
+  // No mode has no default.
+  assert problem(",\n      \"mode\": \"ask\"", "")
+    == "tools.1.mode: expected Field, found Nothing"
+  assert problem("delete_customer", "find_customer")
+    == "tool find_customer: it is there twice"
+  assert problem("delete_customer", "delete customer")
+    == "tool delete customer: its name is not allowed"
+  assert problem("Deletes a customer for good", "")
+    == "tool delete_customer: description is empty"
+  assert problem("Customers and deals", "") == "description is empty"
+  assert problem("}", "") == "not JSON"
+}
+
+pub fn a_plain_address_is_published_test() {
+  let with = fn(url) {
+    publish("crm", string.replace(crm, "https://crm.example/mcp", url))
+  }
+  let published = Ok(mcp_hub.Published(1))
+  assert with("http://mail:8080/mcp") == published
+  assert with("http://10.0.0.7/v1/mcp_server") == published
+  assert with("https://crm.example") == published
+}
+
+pub fn a_refusal_of_the_store_is_told_test() {
+  use #(error, refusal) <- list.each([
+    #(ports.ServerNameTaken, mcp_hub.ServerNameTaken),
+    #(ports.PublishBlocked("why"), mcp_hub.BadServer("why")),
+    #(ports.PublishRefused(ports.StoreUnavailable), mcp_hub.CatalogUnavailable),
+  ])
+  let store = ports.Catalog(..store(), publish: fn(_, _, _) { Error(error) })
+  assert mcp_hub.publish_server(store, "installation", "crm", crm, "ada")
+    == Error(refusal)
+}
+
+pub fn a_server_name_is_one_that_the_gateway_takes_test() {
+  assert publish("Crm", crm) == Error(mcp_hub.BadServerName)
+  assert publish("crm_eu", crm) == Error(mcp_hub.BadServerName)
+  assert publish("crm-2", crm) == Ok(mcp_hub.Published(1))
+}

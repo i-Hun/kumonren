@@ -12,10 +12,16 @@ import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import mcp_hub/add_document/handler as add
 import mcp_hub/add_document/postgres as add_postgres
+import mcp_hub/catalog_store/postgres as catalog_postgres
 import mcp_hub/decide_call/ext_mcp
+import mcp_hub/describe_tool/handler as describe
 import mcp_hub/domain
+import mcp_hub/find_tools/handler as find
 import mcp_hub/gateway_config
+import mcp_hub/list_routes/handler as list_routes
+import mcp_hub/offered
 import mcp_hub/ports
+import mcp_hub/publish_server/handler as publish
 import mcp_hub/read_document/handler as read
 import mcp_hub/read_document/postgres as read_postgres
 import mcp_hub/verify_citations/handler as verify
@@ -190,11 +196,10 @@ fn call_error(refusal: CallRefusal) -> ports.CallError {
   }
 }
 
-/// The configuration file of agentgateway, or the name of a server that it would
-/// not take: a name has up to 63 lowercase letters, digits and inner hyphens and
-/// stands once. `servers` are names and addresses. `hub` is the `host:port` of the decision channel
-/// and `hub_name` the name in its certificate. The three files are those of
-/// the gateway. `public_keys` is the key set of turn tokens.
+/// The configuration file of agentgateway, or the name of a server that is not
+/// allowed. `servers` are names and addresses. `hub` is the `host:port` of the
+/// decision channel and `hub_name` the name in its certificate. The three files
+/// are those of the gateway. `public_keys` is the key set of turn tokens.
 pub fn gateway_config(
   port port: Int,
   hub hub: String,
@@ -221,4 +226,123 @@ pub fn gateway_config(
       gateway_config.Server(name: server.0, url: server.1)
     }),
   ))
+}
+
+/// The servers behind the gateway and their tools. `scopes` are always those
+/// whose records the person may use: a tool outside of them does not exist.
+pub type Catalog =
+  ports.Catalog
+
+/// `reference`, `description` and `asks` of a tool. The records of tools only
+/// come out, so nobody else makes one.
+pub type FoundTool =
+  find.Found
+
+/// `server`, `name`, `description`, `input_schema` as JSON, `asks`, and
+/// `protocol`: the version of MCP that the server speaks.
+pub type Tool =
+  describe.Description
+
+/// The version that is in use now, or will be when its server is switched on.
+pub type Published {
+  Published(version: Int)
+  /// It was in use already, with the same text.
+  Unchanged(version: Int)
+}
+
+pub type CatalogRefusal {
+  /// Up to 63 lowercase letters, digits and inner hyphens.
+  BadServerName
+  BadServer(problem: String)
+  /// A server of another scope has this name.
+  ServerNameTaken
+  NoSuchTool
+  NoSuchServer
+  CatalogUnavailable
+  CatalogBroken(detail: String)
+}
+
+pub fn catalog(db: pog.Connection) -> Catalog {
+  catalog_postgres.catalog(db)
+}
+
+/// Puts a server into use, or its next version. `body` is JSON:
+///
+/// - `url`, `description`, and `protocol`: `2026-07-28` or `2025-11-25`;
+/// - `tools`: `name`, `description`, `input_schema`, and `mode`: `allow`, or
+///   `ask` for a person's yes to each call. Leave out a tool to hide it.
+///
+/// `person` may publish in `scope`: the caller checks that. The gateway will
+/// send requests to `url`, so whoever publishes chooses what it reaches.
+pub fn publish_server(
+  store: Catalog,
+  scope scope: String,
+  name name: String,
+  body body: String,
+  person person: String,
+) -> Result(Published, CatalogRefusal) {
+  case publish.handle(store, publish.Command(scope:, name:, body:, person:)) {
+    Ok(#(version, True)) -> Ok(Published(version))
+    Ok(#(version, False)) -> Ok(Unchanged(version))
+    Error(publish.InvalidServerName) -> Error(BadServerName)
+    Error(publish.InvalidServer(problem:)) -> Error(BadServer(problem:))
+    Error(publish.NameTaken) -> Error(ServerNameTaken)
+    Error(publish.Store(error)) -> Error(catalog_error(error))
+  }
+}
+
+/// A server that is switched off disappears for everybody at once. The caller
+/// checks who may do that.
+pub fn switch_server(
+  store: Catalog,
+  name name: String,
+  enabled enabled: Bool,
+) -> Result(Nil, CatalogRefusal) {
+  case store.switch(name, enabled) {
+    Ok(True) -> Ok(Nil)
+    Ok(False) -> Error(NoSuchServer)
+    Error(error) -> Error(catalog_error(error))
+  }
+}
+
+/// The best few tools for these words, without their schemas.
+pub fn find_tools(
+  store: Catalog,
+  scopes scopes: List(String),
+  text text: String,
+  report report: fn(String) -> Nil,
+) -> Result(List(FoundTool), CatalogRefusal) {
+  find.handle(store, find.Command(scopes:, text:), report)
+  |> result.map_error(catalog_error)
+}
+
+/// One tool as the model needs it for a call.
+pub fn describe_tool(
+  store: Catalog,
+  scopes scopes: List(String),
+  reference reference: String,
+) -> Result(Tool, CatalogRefusal) {
+  describe.handle(store, describe.Command(scopes:, reference:))
+  |> result.map_error(fn(refusal) {
+    case refusal {
+      offered.NoSuchTool -> NoSuchTool
+      offered.Broken(detail:) -> CatalogBroken(detail:)
+      offered.Store(error) -> catalog_error(error)
+    }
+  })
+}
+
+/// Names and addresses of all servers, for `gateway_config`.
+pub fn routes(
+  store: Catalog,
+  report report: fn(String) -> Nil,
+) -> Result(List(#(String, String)), CatalogRefusal) {
+  list_routes.handle(store, report) |> result.map_error(catalog_error)
+}
+
+fn catalog_error(error: ports.StoreError) -> CatalogRefusal {
+  case error {
+    ports.StoreUnavailable -> CatalogUnavailable
+    ports.StoreDefect(detail:) -> CatalogBroken(detail:)
+  }
 }
