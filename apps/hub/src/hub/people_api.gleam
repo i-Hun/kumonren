@@ -199,7 +199,10 @@ fn refuse(
       record.keep(context, entry(person, action, target, audit.Denied))
       reply.problem("forbidden", 403)
     }
-    Rights(rights.LastAdministrator) -> reply.problem("last_administrator", 409)
+    Rights(rights.LastAdministrator) -> {
+      record.keep(context, entry(person, action, target, audit.Denied))
+      reply.problem("last_administrator", 409)
+    }
     People(people.UnknownPerson) -> reply.problem("unknown_person", 404)
     People(people.LocalUser) -> reply.problem("local_user", 409)
     Rights(rights.TryAgain)

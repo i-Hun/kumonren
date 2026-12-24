@@ -59,13 +59,17 @@ hub:
   #   /app/entrypoint.sh run team ADMIN_ID NAME PERSON_ID   a team and its member
   # Sign-in at the OpenID Connect provider of your company. Without an issuer the
   # browser takes KUMOREN_TOKEN, the token of the one local user. Register a
-  # confidential client with the redirect address <publicUrl>/auth/callback.
+  # confidential client with the redirect address <publicUrl><callbackPath>.
   signIn:
     # Exactly as in <issuer>/.well-known/openid-configuration.
     issuer: ""
     clientId: ""
     # Where browsers open the hub, https:// and a host, without a path.
     publicUrl: ""
+    # Where the provider sends the browser back, /auth/callback without it. Set
+    # the path that the client at the provider already has, such as
+    # /oauth2/callback. It must not be a path that the hub serves.
+    callbackPath: ""
     # In addition to openid and profile. The hub asks the provider about each
     # person every 15 minutes with a refresh token. Some providers, such as
     # Microsoft Entra ID, give one only for [offline_access]; without it people

@@ -219,6 +219,8 @@ pub fn the_last_administrator_stays_test() -> Nil {
   assert decide(context, admin, id, False) == last_administrator
   assert string.contains(me(context, admin).1, "\"administrator\":true")
   assert decisions(context, start, id) == []
+  assert log.who(log.targeting(log.after(context.db, start), "person"))
+    == [#("person.disabled", audit.Person(id), None, audit.Denied)]
   let #(_, bob, bob_id) = api_session_support.company(context, "Bob")
   appoint(context, bob_id, id)
   assert decide(context, admin, id, False).0 == 200

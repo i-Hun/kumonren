@@ -254,3 +254,39 @@ returning turn_id;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `personal_sandboxes` query
+/// defined in `./src/sessions/sandbox_operation/sql/personal_sandboxes.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type PersonalSandboxesRow {
+  PersonalSandboxesRow(sandbox_name: String)
+}
+
+/// The sandboxes that keep a disk: every one that a session names. ':turn' says
+/// that each turn gets a sandbox of its own, which is removed with its files.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn personal_sandboxes(
+  db: pog.Connection,
+) -> Result(pog.Returned(PersonalSandboxesRow), pog.QueryError) {
+  let decoder = {
+    use sandbox_name <- decode.field(0, decode.string)
+    decode.success(PersonalSandboxesRow(sandbox_name:))
+  }
+
+  "-- The sandboxes that keep a disk: every one that a session names. ':turn' says
+-- that each turn gets a sandbox of its own, which is removed with its files.
+select distinct sandbox_name
+from sessions.session
+where sandbox_name <> ':turn'
+order by sandbox_name;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

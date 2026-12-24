@@ -49,6 +49,7 @@ spec:
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: KUMOREN_OIDC_CLIENT_SECRET}
             - {name: KUMOREN_OIDC_SCOPES, value: {{ join " " .scopes | quote }}}
+            - {name: KUMOREN_OIDC_CALLBACK_PATH, value: {{ .callbackPath | quote }}}
             - {name: KUMOREN_PUBLIC_URL, value: {{ required "hub.signIn.publicUrl" .publicUrl | quote }}}
             - {name: KUMOREN_ADMISSION, value: {{ $admission | quote }}}
             - {name: KUMOREN_FIRST_ADMINISTRATOR, value: {{ .firstAdministrator | quote }}}

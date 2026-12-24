@@ -8,11 +8,14 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/routes
 import people
 
 pub type Problem {
   Missing(name: String)
   Invalid(name: String)
+  /// The path belongs to another page of the hub.
+  Served(name: String)
 }
 
 pub type Company {
@@ -42,6 +45,14 @@ pub fn door(company: Option(Company)) -> people.Door {
   }
 }
 
+const callback_name = "KUMOREN_OIDC_CALLBACK_PATH"
+
+const callback_default = "/auth/callback"
+
+/// What a segment of a path holds without an escape (RFC 3986).
+const unreserved =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+
 /// Nothing set means one local user. With a part of the settings the hub does not
 /// start: it must not fall back to the local user in silence. An empty value
 /// counts as not set, because Compose passes those.
@@ -53,7 +64,13 @@ pub fn read(get: Get) -> Result(Option(Company), Problem) {
     }
   }
   let set =
-    [scopes_name, admission_name, first_administrator_name, ..others]
+    [
+      scopes_name,
+      callback_name,
+      admission_name,
+      first_administrator_name,
+      ..others
+    ]
     |> list.filter(fn(name) { result.is_ok(get(name)) })
   case get(issuer_name), set {
     Error(Nil), [] -> Ok(None)
@@ -84,11 +101,12 @@ fn settings(get: Get, issuer: String) -> Result(people.Settings, Problem) {
         !is_address(public_url) || path_of(public_url) != "",
         Error(Invalid("KUMOREN_PUBLIC_URL")),
       )
+      use path <- result.try(callback(get))
       Ok(people.Settings(
         issuer:,
         client_id:,
         client_secret:,
-        redirect_uri: public_url <> "/auth/callback",
+        redirect_uri: public_url <> path,
         scopes:,
       ))
     }
@@ -110,6 +128,50 @@ fn admission(get: Get) -> Result(people.Door, Problem) {
     Ok("approval") -> Ok(people.ApprovedOnly(first_administrator:))
     Ok(_) -> Error(Invalid(admission_name))
   }
+}
+
+/// A slash at the end stays: the provider compares the whole address.
+fn callback(get: Get) -> Result(String, Problem) {
+  let path = get(callback_name) |> result.unwrap(callback_default)
+  use segments <- result.try(
+    plain_segments(path) |> result.replace_error(Invalid(callback_name)),
+  )
+  case routes.find(segments) {
+    Ok(_) -> Error(Served(callback_name))
+    Error(Nil) -> Ok(path)
+  }
+}
+
+fn plain_segments(path: String) -> Result(List(String), Nil) {
+  let path = case string.ends_with(path, "/") {
+    True -> string.drop_end(path, 1)
+    False -> path
+  }
+  case string.split(path, "/") {
+    ["", first, ..rest] ->
+      case list.all([first, ..rest], is_plain) {
+        True -> Ok([first, ..rest])
+        False -> Error(Nil)
+      }
+    _ -> Error(Nil)
+  }
+}
+
+fn is_plain(segment: String) -> Bool {
+  segment != ""
+  && segment != "."
+  && segment != ".."
+  && list.all(string.to_graphemes(segment), string.contains(unreserved, _))
+}
+
+/// The segments of the path where the provider sends the browser back.
+pub fn callback_path(company: Option(Company)) -> List(String) {
+  case company {
+    Some(company) -> path_of(company.settings.redirect_uri)
+    None -> callback_default
+  }
+  |> string.split("/")
+  |> list.filter(fn(segment) { segment != "" })
 }
 
 /// HTTPS only: a password, a code or a cookie would go in the open otherwise.

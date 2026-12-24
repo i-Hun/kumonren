@@ -90,6 +90,8 @@ pub type Context {
     company: Option(people.Provider),
     /// Whom the company lets in without an approval.
     door: people.Door,
+    /// Segments of the address where the provider sends the browser back.
+    callback_path: List(String),
     conversations: Conversations,
     /// Adds an entry to the action log that describes no change of its own.
     record: fn(audit.Action) -> Result(Nil, storage.Failure),
@@ -162,6 +164,7 @@ pub fn build(
       people.provider(company.settings)
     }),
     door: company.door(config.company),
+    callback_path: company.callback_path(config.company),
     conversations: conversations(db),
     record: audit.record_action(db, _),
     is_active: fn(person_id) { people.is_active(person_store, person_id:) },
