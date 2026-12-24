@@ -12,5 +12,5 @@ People and agents need one board with tasks, assignment, review and responsibili
 - External trackers via MCP adapter in v1.5; no mirroring in v1.
 
 ## Consequences
-- Board screens in the hub ([ADR-0048](0048-server-rendered-lustre.md)); squads and custom workflows later.
+- Board screens in the web UI ([ADR-0036](0036-web-ui-vue-nuxt-pinia.md)); squads and custom workflows later.
 - Customers may run Multica beside Kumoren; never bundled.
