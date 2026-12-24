@@ -128,7 +128,7 @@ fn finish(
       send_reply.done(result)
     }
     mcp_calls.Refused(code:) -> unsent("the hub refused it: " <> code)
-    mcp_calls.Failed(message:) -> unsent("the gateway failed: " <> message)
+    mcp_calls.Failed -> unsent("the gateway failed")
     mcp_calls.NoAnswer -> unsent("the gateway gave no clear answer")
   }
 }
