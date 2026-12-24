@@ -56,7 +56,7 @@ People of a company sign in at its OpenID Connect provider (`KUMOREN_OIDC_*`, He
 
 ## Agent loop
 
-The loop is a port of the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loop-amended-2026-12-22)): a short prompt and few tools. With two reports the engine compares them without access to a sandbox. Without reports the personal agent plans on [its own task board](../packages/tasks/src/tasks.gleam). A launcher URL adds commands and files. A turn begun without a sandbox ends without one. MCP tools: [ADR-0006](adr/0006-mcp-hub.md).
+The loop is a port of the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loop-amended-2026-12-22)): a short prompt and few tools. With two reports the engine compares them without a sandbox. Without reports the personal agent plans on [its own task board](../packages/tasks/src/tasks.gleam). A launcher URL adds commands and files. A turn begun without a sandbox ends without one. A turn whose reports changed fails. MCP tools: [ADR-0006](adr/0006-mcp-hub.md).
 
 1. The hub accepts a message. It opens a turn if idle, steers the running turn or queues the message while stopping.
 2. The engine sends the context to the model through the gateway.
