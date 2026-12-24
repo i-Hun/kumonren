@@ -235,6 +235,8 @@ pub fn with_store(
   let assert Ok(config) = storage.pool(process.new_name("test_pool"), url, 10)
   let assert Ok(started) = pog.start(config)
   run(mcp_hub.postgres(started.data), started.data)
+  // Pools that stay open would use up the connections of the server.
+  process.send_exit(started.pid)
 }
 
 /// Runs every job at the same time and returns all results.

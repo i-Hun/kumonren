@@ -1,0 +1,100 @@
+//// Who makes a call through the gateway: the person and the team behind a turn
+//// token.
+
+import gleam/bool
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/result
+import gleam/string
+import hub/access
+import hub/context.{type Context}
+import identity
+import mcp_hub.{type CallerRefusal}
+import rights
+import sessions
+
+const company = "company"
+
+/// The answers of `sessions` when this engine no longer has the turn.
+const over = [
+  sessions.ClaimLost,
+  sessions.ClaimFinished,
+  sessions.NotClaimed,
+  sessions.TurnFinished,
+  sessions.TurnStopped,
+  sessions.UnknownTurn,
+]
+
+/// The scopes whose servers the turn of this token may use now. The personal
+/// agent has those of its person, the agent of a team only its team and the
+/// company.
+pub fn scopes(
+  context: Context,
+  token: String,
+) -> Result(List(String), CallerRefusal) {
+  use grant <- result.try(
+    identity.read_turn_token(context.turn_key, context.clock, token:)
+    |> result.replace_error(mcp_hub.NotSignedIn),
+  )
+  let session_id = grant.session_id
+  use _ <- result.try(holds(context, grant))
+  use _ <- result.try(
+    access.may_work(context, session_id)
+    |> result.map_error(fn(obstacle) {
+      case obstacle {
+        access.NotActive -> mcp_hub.TurnOver
+        access.Unknown -> mcp_hub.Undecided
+      }
+    }),
+  )
+  use owner <- result.try(
+    access.owner(context, session_id) |> result.map_error(refused),
+  )
+  use team <- result.try(
+    context.conversations.team(session_id)
+    |> result.try_recover(fn(refusal) {
+      case refusal == rights.NotFound {
+        True -> Ok(None)
+        False -> Error(refused(refusal))
+      }
+    }),
+  )
+  use scopes <- result.map(
+    rights.scopes(
+      rights.postgres(context.db),
+      person: owner,
+      action: rights.Use,
+    )
+    |> result.map_error(refused),
+  )
+  case team {
+    None -> scopes
+    Some(team) ->
+      list.filter(scopes, fn(scope) { scope == team || scope == company })
+  }
+}
+
+/// A lease is never shortened, so one second only asks.
+fn holds(
+  context: Context,
+  grant: identity.Grant,
+) -> Result(Nil, CallerRefusal) {
+  sessions.renew_claim(
+    context.turns,
+    turn_id: grant.turn_id,
+    claim_number: grant.claim_number,
+    lease_seconds: 1,
+  )
+  |> result.map_error(fn(refusal) {
+    use <- bool.guard(refusal == sessions.TryAgain, mcp_hub.Undecided)
+    case list.contains(over, refusal) {
+      True -> mcp_hub.TurnOver
+      False -> mcp_hub.Broken("sessions: " <> string.inspect(refusal))
+    }
+  })
+}
+
+fn refused(refusal: rights.Refusal) -> CallerRefusal {
+  use <- bool.guard(refusal == rights.TryAgain, mcp_hub.Undecided)
+  mcp_hub.Broken("rights: " <> string.inspect(refusal))
+}
