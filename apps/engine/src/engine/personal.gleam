@@ -8,8 +8,10 @@ import agent_loop.{
 }
 import engine/assignment.{type Assignment, Assignment}
 import engine/board
+import engine/call_files
 import engine/commands.{type Commands}
-import engine/hub_client.{type Answer, type Files, type Send, type Turn}
+import engine/files
+import engine/hub_client.{type Answer, type Home, type Send, type Turn}
 import engine/images
 import engine/launcher.{type Launcher}
 import engine/model_profile.{type ModelProfile}
@@ -29,7 +31,7 @@ const sandbox_rule =
 const kept_home = "Its home directory is kept between turns."
 
 const one_time_home =
-  "Its home directory is empty at the start of this turn and is deleted when the turn ends, so give the results in your answer."
+  "Its home directory is empty at the start of this turn and is deleted when the turn ends, so give the results in your answer or with send_file."
 
 const busy_disk_rule =
   "
@@ -137,14 +139,16 @@ pub fn assignment(
   ) {
     sandbox.run(launcher, door, command, seconds)
   }
-  let #(prompt, offered) = guidance(turn, files(turn))
+  let #(prompt, offered) = guidance(turn, home(turn))
   answering(
     send,
     turn,
     prompt,
-    offered,
+    list.append(offered, call_files.offered(turn)),
     execute: fn(call) {
+      use <- call_files.run_or(send, turn, run, call)
       use <- images.run_or(send, turn, run, call)
+      use <- files.run_or(send, turn, run, call)
       agent_loop.run_sandbox_tool(run, call)
     },
     journal_read: fn(entries) {
@@ -198,9 +202,9 @@ fn answering(
   )
 }
 
-fn files(turn: Turn) -> Files {
+fn home(turn: Turn) -> Home {
   case turn.sandbox {
-    Some(sandbox) -> sandbox.files
+    Some(sandbox) -> sandbox.home
     None -> hub_client.Kept
   }
 }
@@ -223,8 +227,8 @@ fn written(turn: Turn) -> String {
 /// belongs to the agent that a person has anyway, so the agent of a team and one
 /// that people wrote have none. Nor has a turn beside the disk of the person: it
 /// would take up the work that the other conversation has on the board.
-fn means(turn: Turn, files: Files) -> #(String, List(TurnTool)) {
-  let #(about_board, board) = case boardless(turn, files) {
+fn means(turn: Turn, home: Home) -> #(String, List(TurnTool)) {
+  let #(about_board, board) = case boardless(turn, home) {
     True -> #("", [])
     False -> #(board_rule, [board.tool()])
   }
@@ -237,13 +241,13 @@ fn means(turn: Turn, files: Files) -> #(String, List(TurnTool)) {
   }
 }
 
-fn boardless(turn: Turn, files: Files) -> Bool {
-  files != hub_client.Kept || turn.agent != None
+fn boardless(turn: Turn, home: Home) -> Bool {
+  home != hub_client.Kept || turn.agent != None
 }
 
 /// The system prompt and the tools of a profile. A strong model works with
 /// files through `bash` and manages its context itself.
-fn guidance(turn: Turn, files: Files) -> #(String, List(TurnTool)) {
+fn guidance(turn: Turn, home: Home) -> #(String, List(TurnTool)) {
   let rules =
     results_rule
     <> "of read, search and read_result "
@@ -254,18 +258,19 @@ fn guidance(turn: Turn, files: Files) -> #(String, List(TurnTool)) {
     <> question_rule
     <> change_rules
     <> answer_rules
-  let home = case files {
+  let about_home = case home {
     hub_client.Kept -> kept_home
     hub_client.OneTurn -> one_time_home
     hub_client.MainBusy -> one_time_home <> busy_disk_rule
   }
-  let rules = case boardless(turn, files) {
+  let rules = case boardless(turn, home) {
     True -> string.replace(rules, "bash, tasks)", "bash)")
     False -> rules
   }
-  let #(about, own) = means(turn, files)
+  let #(about, own) = means(turn, home)
   let #(view_image, about_images) = images.offered(turn)
-  let surroundings = sandbox_rule <> home <> data_rule <> about <> about_images
+  let surroundings =
+    sandbox_rule <> about_home <> data_rule <> about <> about_images
   let sandbox_tools = case turn.profile {
     model_profile.Free ->
       list.filter(agent_loop.sandbox_tools(), fn(tool) { tool.name == "bash" })
@@ -276,6 +281,7 @@ fn guidance(turn: Turn, files: Files) -> #(String, List(TurnTool)) {
     list.flatten([
       sandbox_tools,
       view_image,
+      files.offered(),
       own,
       results(turn.profile),
     ]),
@@ -318,10 +324,8 @@ fn answer(text: String) -> Result(Answer, String) {
 
 /// A lost reply or a result synthesized after a crash leaves the command open.
 fn unfinished(entries: List(TurnEntry)) -> List(String) {
-  let names = [
-    images.name,
-    ..list.map(agent_loop.sandbox_tools(), fn(tool) { tool.name })
-  ]
+  let base = list.map(agent_loop.sandbox_tools(), fn(tool) { tool.name })
+  let names = list.flatten([[images.name, call_files.name], files.names, base])
   let #(_, open) = {
     use state, entry <- list.fold(entries, #([], []))
     let #(asked, open) = state

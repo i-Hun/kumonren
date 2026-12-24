@@ -54,6 +54,16 @@ pub fn a_narrow_catalog_has_only_its_tools_test() -> Nil {
   assert seen(["mail/*", "crm/delete_customer"])
     == ["crm/delete_customer", "mail/send"]
   assert seen([]) == []
+  // Narrowed once more, it gets nothing back.
+  let store =
+    catalog_support.store()
+    |> mcp_hub.only(["crm/*"])
+    |> mcp_hub.only(["mail/*", "crm/find_customer"])
+  let is_known = fn(reference) {
+    result.is_ok(mcp_hub.describe_tool(store, all, reference))
+  }
+  assert is_known("crm/find_customer")
+  assert !is_known("mail/send")
 }
 
 pub fn a_list_of_found_tools_is_short_test() -> Nil {

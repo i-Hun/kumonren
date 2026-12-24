@@ -4,6 +4,7 @@ import agent_loop
 import engine/board
 import engine/fake_hub
 import engine/fake_sandbox
+import engine/files
 import engine/hub_client.{type Call}
 import engine/launcher
 import engine/model_profile
@@ -38,6 +39,7 @@ pub fn opening_saves_only_the_model_profile_limits_and_tools_test() -> Nil {
   let personal =
     list.flatten([
       agent_loop.sandbox_tools(),
+      files.offered(),
       [board.tool()],
       [skills.tool()],
       read_result,
@@ -105,7 +107,10 @@ pub fn opening_saves_only_the_model_profile_limits_and_tools_test() -> Nil {
         tool.name,
         tool.description,
         json.to_string(tool.parameters),
-        list.contains(["write", "edit", "bash", "tasks"], tool.name),
+        list.contains(
+          ["write", "edit", "bash", "get_file", "send_file", "tasks"],
+          tool.name,
+        ),
       )
     })
   assert json.parse(opening.body, decode.at(["replay"], snapshot))

@@ -21,7 +21,7 @@ import identity
 import sessions
 import skill_hub
 
-const servers = ["find_tools", "describe_tool", "call_tool"]
+const servers = ["find_tools", "describe_tool", "call_tool", "call_tools"]
 
 fn tools(claim: String) -> List(String) {
   let assert Ok(tools) =
@@ -99,6 +99,16 @@ pub fn an_agent_has_only_what_it_names_test() -> Nil {
     send_support.content(tools_support.call(hub, turn, id, tool, "{}"))
   }
   assert string.contains(call("c1", "drop"), "not sent: there is no such tool")
+  let assert #(200, listed) =
+    support.call(context, turn, turn.token, "send", "call", [
+      #("call_id", json.string("c4")),
+      #("tool", json.string("call_tools")),
+      #(
+        "arguments",
+        json.string("{\"tool\":\"" <> hub.server <> "/drop\",\"arguments\":{}}"),
+      ),
+    ])
+  assert string.contains(listed, "/drop: there is no such tool")
   assert tools_support.sends(hub) == 0
   assert call("c2", "find") == "worked"
   assert send_support.send(context, turn, "c3", send_support.arguments).0 == 403
@@ -117,6 +127,7 @@ pub fn an_agent_has_only_what_it_names_test() -> Nil {
   assert read(skill) == 200
   assert read(other) == 404
   assert ask(context, turn, "tasks", [#("action", "list")]).0 == 403
+  assert ask(context, turn, "files", [#("action", "list")]).0 == 403
 }
 
 pub fn an_agent_that_names_the_tools_of_the_hub_has_them_test() -> Nil {

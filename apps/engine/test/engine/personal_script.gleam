@@ -31,7 +31,7 @@ pub const claimed =
         url: "http://launcher",
         name: "local",
         key: "key",
-        files: hub_client.Kept,
+        home: hub_client.Kept,
       ),
     ),
   )
@@ -96,10 +96,15 @@ pub fn asks(
   name: String,
   arguments: List(#(String, String)),
 ) -> fake_hub.Reply {
-  let arguments =
-    list.map(arguments, fn(argument) { #(argument.0, json.string(argument.1)) })
-    |> json.object
-    |> json.to_string
+  list.map(arguments, fn(argument) { #(argument.0, json.string(argument.1)) })
+  |> asks_with(name, _)
+}
+
+pub fn asks_with(
+  name: String,
+  arguments: List(#(String, json.Json)),
+) -> fake_hub.Reply {
+  let arguments = json.object(arguments) |> json.to_string
   output(
     "",
     [

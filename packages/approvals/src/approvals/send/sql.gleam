@@ -8,6 +8,66 @@ import gleam/dynamic/decode
 import gleam/option.{type Option}
 import pog
 
+/// The yes for a list becomes a yes for each of its calls, of the same person. It
+/// lasts as long as the question could. One statement, because a transaction has
+/// five seconds and a list may have a thousand calls.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn allow_calls(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: List(String),
+  arg_3: List(String),
+  arg_4: List(String),
+  arg_5: List(String),
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The yes for a list becomes a yes for each of its calls, of the same person. It
+-- lasts as long as the question could. One statement, because a transaction has
+-- five seconds and a list may have a thousand calls.
+insert into approvals.request (
+  request_id,
+  turn_id,
+  tool,
+  arguments,
+  action_digest,
+  approvers,
+  state,
+  decided_by,
+  decided_at,
+  created_at,
+  expires_at
+)
+select
+  call.id,
+  turn_id,
+  call.tool_name,
+  call.input,
+  call.digest,
+  approvers,
+  'approved',
+  decided_by,
+  decided_at,
+  created_at,
+  clock_timestamp() + (expires_at - created_at)
+from approvals.request
+cross join unnest($2::text[], $3::text[], $4::text[], $5::text[])
+  as call (id, tool_name, input, digest)
+where request_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_2))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_3))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_4))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_5))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `earlier_unknown` query
 /// defined in `./src/approvals/send/sql/earlier_unknown.sql`.
 ///
@@ -18,7 +78,8 @@ pub type EarlierUnknownRow {
   EarlierUnknownRow(earlier_unknown: Bool)
 }
 
-/// Whether this turn has a send of this tool with no result, of another call.
+/// Whether this turn has a send of one of these tools with no result, of another
+/// call.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -26,7 +87,7 @@ pub type EarlierUnknownRow {
 pub fn earlier_unknown(
   db: pog.Connection,
   s_turn_id: String,
-  r_tool: String,
+  arg_2: List(String),
   arg_3: String,
 ) -> Result(pog.Returned(EarlierUnknownRow), pog.QueryError) {
   let decoder = {
@@ -34,18 +95,19 @@ pub fn earlier_unknown(
     decode.success(EarlierUnknownRow(earlier_unknown:))
   }
 
-  "-- Whether this turn has a send of this tool with no result, of another call.
+  "-- Whether this turn has a send of one of these tools with no result, of another
+-- call.
 select exists (
   select 1
   from approvals.send s
   join approvals.request r on r.request_id = s.request_id
-  where s.turn_id = $1 and r.tool = $2 and s.request_id <> $3
+  where s.turn_id = $1 and r.tool = any($2) and s.request_id <> $3
     and s.result is null
 ) as earlier_unknown;
 "
   |> pog.query
   |> pog.parameter(pog.text(s_turn_id))
-  |> pog.parameter(pog.text(r_tool))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_2))
   |> pog.parameter(pog.text(arg_3))
   |> pog.returning(decoder)
   |> pog.execute(db)

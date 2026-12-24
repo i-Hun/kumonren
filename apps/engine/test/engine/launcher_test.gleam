@@ -18,7 +18,7 @@ const sandbox =
     url: "http://launcher",
     name: "local",
     key: "sandbox-key",
-    files: hub_client.Kept,
+    home: hub_client.Kept,
   )
 
 type Reply =

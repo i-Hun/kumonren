@@ -101,7 +101,10 @@ pub fn a_strong_model_gets_bash_and_all_result_tools_test() -> Nil {
   let #(_, requests, _, _) = run(Free, [], "bash")
   let assert [first, ..] = requests
   assert tools(first)
-    == ["bash", "tasks", "skills", "list_results", "read_result", "edit_result"]
+    == [
+      "bash", "get_file", "send_file", "tasks", "skills", "list_results",
+      "read_result", "edit_result",
+    ]
   let prompt = system(first)
   assert string.starts_with(prompt, "You are an assistant agent.")
   assert string.contains(prompt, "a minimal framework")
@@ -114,8 +117,8 @@ pub fn a_guided_model_gets_every_sandbox_tool_test() -> Nil {
   let assert [first, ..] = requests
   assert tools(first)
     == [
-      "read", "search", "write", "edit", "bash", "tasks", "skills",
-      "read_result",
+      "read", "search", "write", "edit", "bash", "get_file", "send_file",
+      "tasks", "skills", "read_result",
     ]
   let prompt = system(first)
   assert string.starts_with(prompt, "You are an assistant agent.")
@@ -188,13 +191,13 @@ pub fn the_comparison_is_the_same_in_both_profiles_test() -> Nil {
 }
 
 pub fn a_one_time_sandbox_is_not_said_to_keep_its_files_test() -> Nil {
-  use #(profile, files) <- list.each([
+  use #(profile, home) <- list.each([
     #(Free, hub_client.OneTurn),
     #(Guided, hub_client.OneTurn),
     #(Free, hub_client.MainBusy),
     #(Guided, hub_client.MainBusy),
   ])
-  let first = first_request(profile, files)
+  let first = first_request(profile, home)
   let prompt = system(first)
   assert !string.contains(prompt, "is kept")
   // The board is the person's own, not the team's, and the conversation on the
@@ -205,13 +208,13 @@ pub fn a_one_time_sandbox_is_not_said_to_keep_its_files_test() -> Nil {
   assert names_only(prompt, tools(first))
   assert string.contains(
     prompt,
-    "Its home directory is empty at the start of this turn and is deleted when the turn ends, so give the results in your answer.",
+    "Its home directory is empty at the start of this turn and is deleted when the turn ends, so give the results in your answer or with send_file.",
   )
 }
 
-fn first_request(profile: ModelProfile, files: hub_client.Files) -> Call {
+fn first_request(profile: ModelProfile, home: hub_client.Home) -> Call {
   let sandbox =
-    hub_client.Sandbox(url: "http://launcher", name: "t-t1", key: "k", files:)
+    hub_client.Sandbox(url: "http://launcher", name: "t-t1", key: "k", home:)
   let #(_, requests, _, _) = run_in(Some(sandbox), profile, [], "bash")
   let assert [first, ..] = requests
   first
@@ -220,8 +223,8 @@ fn first_request(profile: ModelProfile, files: hub_client.Files) -> Call {
 /// Only an agent beside the busy disk of its person has something to tell them.
 pub fn the_agent_says_that_the_files_of_the_person_are_out_of_reach_test() -> Nil {
   use profile <- list.each([Free, Guided])
-  let tells = fn(files) {
-    let prompt = system(first_request(profile, files))
+  let tells = fn(home) {
+    let prompt = system(first_request(profile, home))
     use rule <- list.map([
       "Another conversation of theirs works on it right now",
       "Say so in the first sentence of your answer",

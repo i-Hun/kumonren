@@ -73,7 +73,9 @@ receive_sends() {
 }
 destroy() {
   close_tunnels
-  helm get values kumoren --kube-context kind-kumoren --namespace kumoren -o yaml >"$values"
+  # The backup met the Job of the migrations, so the restore meets the other mode.
+  helm get values kumoren --kube-context kind-kumoren --namespace kumoren -o json |
+    jq '.migrate.mode = "initContainer"' >"$values"
   helm uninstall kumoren --kube-context kind-kumoren --namespace kumoren --wait --timeout 3m
   kube delete pods,persistentvolumeclaims -l kumoren.dev/sandbox --timeout 120s
   # Its data goes with its pod.

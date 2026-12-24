@@ -210,10 +210,10 @@ pub fn each_person_works_in_their_own_sandbox_test() -> Nil {
 }
 
 /// The engine tells the agent whose files it finds there.
-fn files_in(body: String) -> String {
-  let files = decode.at(["sandbox", "files"], decode.string)
-  let assert Ok(files) = json.parse(body, files)
-  files
+fn home_in(body: String) -> String {
+  let home = decode.at(["sandbox", "home"], decode.string)
+  let assert Ok(home) = json.parse(body, home)
+  home
 }
 
 pub fn a_second_conversation_works_beside_the_first_test() -> Nil {
@@ -227,7 +227,7 @@ pub fn a_second_conversation_works_beside_the_first_test() -> Nil {
   }
   let first = claim_for("count for an hour")
   assert sandbox_of(first).0 == bob.id
-  assert files_in(first) == "kept"
+  assert home_in(first) == "kept"
 
   let second = claim_for("what is in the letter")
   let turn = support.text_of(second, "turn_id")
@@ -235,7 +235,7 @@ pub fn a_second_conversation_works_beside_the_first_test() -> Nil {
   // The key opens this sandbox and not the disk of the person.
   assert sandbox_of(second)
     == #(own, identity.sandbox_key(secret: "test", name: own))
-  assert files_in(second) == "main_busy"
+  assert home_in(second) == "main_busy"
 }
 
 /// A conversation of a second person whose stored sandbox is the one of the

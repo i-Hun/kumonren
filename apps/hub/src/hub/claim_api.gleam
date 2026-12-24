@@ -121,7 +121,7 @@ fn give_up(
 /// Whose files the turn finds in its sandbox. The engine tells the model: `kept`
 /// is the disk of the person, `one_turn` the empty one of a team agent, and with
 /// `main_busy` another conversation works on the disk of the person.
-fn files_of(
+fn home_of(
   context: Context,
   session_id: String,
   turn_id: String,
@@ -171,7 +171,7 @@ fn grant(
     True -> sandbox_name
     False -> ""
   }
-  use files <- files_of(context, session_id, turn_id, sandbox_name)
+  use home <- home_of(context, session_id, turn_id, sandbox_name)
   let sandbox = case access.sandbox(context), sandbox_name {
     None, _ | Some(_), "" -> json.null()
     Some(launcher), name ->
@@ -179,7 +179,7 @@ fn grant(
         #("url", json.string(launcher.url)),
         #("name", json.string(name)),
         #("key", json.string(launcher.key(name))),
-        #("files", json.string(files)),
+        #("home", json.string(home)),
       ])
   }
   case

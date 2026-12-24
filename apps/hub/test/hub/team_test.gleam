@@ -159,7 +159,7 @@ pub fn a_claim_grants_the_sandbox_of_the_turn_only_test() -> Nil {
   let key = identity.sandbox_key(secret: "test", name: sandbox)
   assert string.contains(body, "\"name\":\"" <> sandbox <> "\"")
   assert string.contains(body, "\"key\":\"" <> key <> "\"")
-  assert string.contains(body, "\"files\":\"one_turn\"")
+  assert string.contains(body, "\"home\":\"one_turn\"")
   assert !string.contains(body, "\"name\":\"local\"")
   let assert #(200, read) = look(ctx, path(team, name))
   assert string.contains(read, turn)

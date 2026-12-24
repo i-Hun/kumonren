@@ -344,14 +344,14 @@ pub fn claim_tells_apart_a_turn_nothing_and_no_reply_test() -> Nil {
 }
 
 pub fn a_claim_says_whose_files_are_in_the_sandbox_test() -> Nil {
-  let claim = fn(files) {
+  let claim = fn(home) {
     let body =
-      "{\"turn_id\":\"t1\",\"question\":\"q\",\"model\":\"m\",\"tools\":[],\"token\":\"k\",\"reports\":[],\"claim_seconds\":60,\"model_profile\":\"free\",\"sandbox\":{\"url\":\"http://launcher\",\"name\":\"t-t1\",\"key\":\"s\",\"files\":\""
-      <> files
+      "{\"turn_id\":\"t1\",\"question\":\"q\",\"model\":\"m\",\"tools\":[],\"token\":\"k\",\"reports\":[],\"claim_seconds\":60,\"model_profile\":\"free\",\"sandbox\":{\"url\":\"http://launcher\",\"name\":\"t-t1\",\"key\":\"s\",\"home\":\""
+      <> home
       <> "\"}}"
     case hub_client.claim(fn(_) { Ok(#(200, body)) }, "token", "k") {
       hub_client.Claimed(hub_client.Turn(sandbox: Some(sandbox), ..)) ->
-        Some(sandbox.files)
+        Some(sandbox.home)
       hub_client.Claimed(hub_client.Turn(sandbox: None, ..))
       | hub_client.NothingToClaim
       | hub_client.Unknown

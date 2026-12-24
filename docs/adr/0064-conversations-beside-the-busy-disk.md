@@ -19,7 +19,7 @@ A person has one disk, and it runs one turn at a time. While one conversation co
 - **A setting for the number.** Nobody has needed another one yet. The engines limit all turns of an installation together (`KUMOREN_ENGINE_CONCURRENCY`).
 
 ## Consequences
-- Files made beside the disk are lost after the turn. The agent has to give its results in the answer.
+- Files made beside the disk are lost after the turn. The agent has to give its results in the answer or [send them as files](0058-files-of-a-conversation.md).
 - The next turn of such a conversation may get the disk, if it is free, and does not find the files of the turn before.
 - With the default of two workers in one engine, two long turns still occupy an installation. More conversations at once need more workers.
 - A sandbox beside the disk takes memory and, on Kubernetes, a volume claim until its turn ends.

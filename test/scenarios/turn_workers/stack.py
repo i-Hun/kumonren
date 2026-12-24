@@ -127,7 +127,7 @@ class Hub(ThreadingHTTPServer):
                 "turn_id": turn, "token": token, "claim_seconds": self.lease,
                 "model": "synthetic", "model_profile": "guided", "reports": [], "question": turn,
                 "sandbox": {"url": self.url, "name": "local" if self.shared else turn,
-                            "key": "sandbox-key", "files": "kept"},
+                            "key": "sandbox-key", "home": "kept"},
             }, None
 
         _, turn, action = path.rsplit("/", 2)
