@@ -13,7 +13,7 @@ pub fn keep_card(
   sha256: String,
   card: domain.Card,
 ) -> Result(Nil, registry.Refusal) {
-  sql.insert_card(db, sha256, card.name, card.description)
+  sql.insert_card(db, sha256, card.name, card.description, card.agent)
   |> shared.query
   |> result.replace(Nil)
 }
