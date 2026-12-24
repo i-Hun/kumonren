@@ -17,10 +17,11 @@ pub fn handle(
   store: ports.Store,
   person_id: String,
   disabled: Bool,
+  by: domain.Actor,
 ) -> Result(Nil, Refusal) {
   use <- bool.guard(person_id == domain.local_issuer, Error(LocalUser))
   use found <- result.try(
-    store.set_disabled(person_id, disabled) |> result.map_error(Store),
+    store.set_disabled(person_id, disabled, by) |> result.map_error(Store),
   )
   case found {
     True -> Ok(Nil)

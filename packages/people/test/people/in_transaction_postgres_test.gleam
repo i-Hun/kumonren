@@ -1,3 +1,4 @@
+import audit
 import gleam/erlang/process
 import gleam/option.{Some}
 import people
@@ -15,7 +16,8 @@ pub fn a_rollback_of_the_caller_keeps_the_person_test() -> Nil {
   let assert Error(pog.TransactionRolledBack("changed my mind")) =
     pog.transaction(db, fn(tx) {
       let joined = people.in_transaction(tx)
-      let assert Ok(Nil) = people.disable(joined, person_id: person.id)
+      let assert Ok(Nil) =
+        people.disable(joined, person_id: person.id, by: audit.Installation)
       assert people.is_active(joined, person_id: person.id) == Ok(False)
       Error("changed my mind")
     })

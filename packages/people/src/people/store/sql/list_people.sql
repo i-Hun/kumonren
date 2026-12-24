@@ -9,6 +9,7 @@ select
   admitted_at is not null as admitted,
   confirmed_at is null as refused,
   coalesce(floor(extract(epoch from clock_timestamp() - confirmed_at))::integer, 0)
-    as vouched
+    as vouched,
+  created_at at time zone 'utc' as created_at
 from people.person
 order by name, id;

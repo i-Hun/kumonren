@@ -72,7 +72,7 @@ pub fn an_approved_person_enters_at_the_next_sign_in_test() -> Nil {
   let assert Error(people.AwaitingApproval) =
     db.sign_in_at(store, provider, approval)
   let id = only(store, subject).person.id
-  assert people.enable(store, person_id: id) == Ok(Nil)
+  assert people.enable(store, person_id: id, by: audit.Installation) == Ok(Nil)
   // It is no sign-in: the provider has to vouch anew.
   assert only(store, subject).standing == people.Admitted
   assert people.is_active(store, person_id: id) == Ok(False)
@@ -141,14 +141,14 @@ pub fn no_door_opens_for_who_is_shut_out_test() -> Nil {
     db.sign_in_at(store, provider, approval)
   let id = only(store, subject).person.id
   // Also a person who waits is shut out.
-  assert people.disable(store, person_id: id) == Ok(Nil)
+  assert people.disable(store, person_id: id, by: audit.Installation) == Ok(Nil)
   assert only(store, subject).standing == people.ShutOut
   list.each([approval, people.ApprovedOnly(Some(subject)), open], fn(door) {
     assert db.sign_in_at(store, provider, door) == Error(people.PersonDisabled)
   })
   assert only(store, subject).standing == people.ShutOut
   // One step lets them in again.
-  assert people.enable(store, person_id: id) == Ok(Nil)
+  assert people.enable(store, person_id: id, by: audit.Installation) == Ok(Nil)
   let assert Ok(_) = db.sign_in_at(store, provider, approval)
   Nil
 }

@@ -96,7 +96,12 @@ pub fn access_decisions_are_recorded_test() -> Nil {
   assert access.may_start_work(context, session) == Ok(Nil)
   // A later step of the same turn adds nothing.
   assert access.may_work(context, session) == Ok(Nil)
-  let assert Ok(Nil) = people.disable(people.postgres(db), person_id: owner.id)
+  let assert Ok(Nil) =
+    people.disable(
+      people.postgres(db),
+      person_id: owner.id,
+      by: audit.Installation,
+    )
   assert access.may_work(context, session) == Error(access.NotActive)
 
   let entries = log.after(db, start)

@@ -6,7 +6,6 @@
 //// the only right that is asked for.
 
 import audit
-import gleam/bool
 import gleam/dict
 import gleam/int
 import gleam/list
@@ -105,7 +104,7 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, String) {
     NameAdministrator(person_id:) -> name_administrator(db, person_id)
     Disable(person_id:) -> disable(db, person_id)
     Enable(person_id:) ->
-      people.enable(people.postgres(db), person_id:)
+      people.enable(people.postgres(db), person_id:, by: audit.Installation)
       |> result.replace(
         person_id <> " may sign in now. This gives no role back.",
       )
@@ -192,17 +191,15 @@ fn refused(change: String) -> fn(rights.Refusal) -> Stopped {
   }
 }
 
+/// The person is checked last: the change holds the lock that `disable` needs to
+/// take roles away, so whoever is shut out meanwhile is seen here or loses the
+/// role afterwards.
 fn join_team(
   tx: pog.Connection,
   admin_id: String,
   name: String,
   person_id: String,
 ) -> Result(String, Stopped) {
-  use active <- result.try(
-    people.is_active(people.in_transaction(tx), person_id:)
-    |> result.map_error(fn(refusal) { Told(person_refusal(refusal)) }),
-  )
-  use <- bool.guard(!active, Error(Told(not_active)))
   let store = rights.in_transaction(tx)
   let scope = "team/" <> name
   use exists <- result.try(
@@ -230,7 +227,7 @@ fn join_team(
         False -> last
       }
     })
-  case role {
+  use joined <- result.try(case role {
     Some(_) -> Ok(person_id <> " belongs to " <> scope <> " already.")
     None ->
       rights.change_role(
@@ -243,13 +240,21 @@ fn join_team(
       )
       |> result.replace(person_id <> " is a member of " <> scope <> ".")
       |> result.map_error(refused("role.changed"))
+  })
+  use active <- result.try(
+    people.is_active(people.in_transaction(tx), person_id:)
+    |> result.map_error(fn(refusal) { Told(person_refusal(refusal)) }),
+  )
+  case active {
+    True -> Ok(joined)
+    False -> Error(Told(not_active))
   }
 }
 
 /// People choose their names, so a name is quoted: it must not steer a terminal
 /// or look like another line.
 fn line(listed: people.Listed) -> String {
-  let people.Listed(person:, standing:, active:) = listed
+  let people.Listed(person:, standing:, active:, ..) = listed
   let state = case standing, active {
     people.ShutOut, _ -> "disabled"
     people.Waiting, _ -> "waiting"
@@ -286,7 +291,11 @@ fn name_administrator(
 fn disable(db: pog.Connection, person_id: String) -> Result(String, String) {
   use tx <- storage.transaction(db, on_failure: string.inspect)
   use _ <- result.try(
-    people.disable(people.in_transaction(tx), person_id:)
+    people.disable(
+      people.in_transaction(tx),
+      person_id:,
+      by: audit.Installation,
+    )
     |> result.map_error(person_refusal),
   )
   rights.remove_person(

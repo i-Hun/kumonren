@@ -8,7 +8,7 @@ import gleam/list
 import gleam/otp/actor
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
-import people/attempt
+import people/attempt.{type Attempt}
 import people/ports
 
 pub type Settings {
@@ -138,4 +138,24 @@ fn name(claims: Dynamic) -> String {
     decode.run(value, decode.string) |> result.replace_error(Nil)
   })
   |> result.unwrap("")
+}
+
+/// A provider of another kind. `word` and `said` turn its answers into ours.
+pub fn custom(
+  issuer: String,
+  sign_in_url: fn(Attempt) -> Result(String, refusal),
+  exchange: fn(String, Attempt) -> Result(confirmed, refusal),
+  refresh: fn(String, String) -> Result(confirmed, refusal),
+  word: fn(confirmed) -> ports.Confirmed,
+  said: fn(refusal) -> ports.ProviderError,
+) -> ports.Provider {
+  let answer = fn(answer) {
+    answer |> result.map(word) |> result.map_error(said)
+  }
+  ports.Provider(
+    issuer:,
+    sign_in_url: fn(attempt) { sign_in_url(attempt) |> result.map_error(said) },
+    exchange: fn(code, attempt) { exchange(code, attempt) |> answer },
+    refresh: fn(token, subject) { refresh(token, subject) |> answer },
+  )
 }

@@ -1,9 +1,10 @@
 //// What this module needs from the outside. A port is a record of functions;
 //// tests pass a fake, the application passes an adapter.
 
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
+import gleam/time/timestamp.{type Timestamp}
 import people/attempt.{type Attempt}
-import people/domain.{type Person, type Session, type Standing}
+import people/domain.{type Actor, type Person, type Session, type Standing}
 
 pub type StoreError {
   /// Not stored, or unknown.
@@ -38,9 +39,9 @@ pub type Store {
     end_session: fn(String) -> Result(Nil, StoreError),
     /// Like `end_session`, when the person asked for it.
     sign_out: fn(String) -> Result(Nil, StoreError),
-    /// `False` when there is no such person.
-    /// Whoever is not disabled any more is admitted too.
-    set_disabled: fn(String, Bool) -> Result(Bool, StoreError),
+    /// `False` when there is no such person. Whoever is not disabled any more is
+    /// admitted too. When it is so already, nothing is written.
+    set_disabled: fn(String, Bool, Actor) -> Result(Bool, StoreError),
     read_person: fn(String) -> Result(Option(Known), StoreError),
     list_people: fn() -> Result(List(Known), StoreError),
   )
@@ -65,9 +66,15 @@ pub type Start {
 }
 
 /// A person without a session. `vouched` is the age of the last word of the
-/// provider, and `None` after it refused them.
+/// provider, and `None` after it refused them. `created_at` is their first
+/// sign-in, so also when they asked to come in.
 pub type Known {
-  Known(person: Person, standing: Standing, vouched: Option(Int))
+  Known(
+    person: Person,
+    standing: Standing,
+    vouched: Option(Int),
+    created_at: Timestamp,
+  )
 }
 
 pub type Confirmed {
@@ -92,4 +99,13 @@ pub type Provider {
     /// The refresh token and the subject it must still belong to.
     refresh: fn(String, String) -> Result(Confirmed, ProviderError),
   )
+}
+
+/// Where people of this installation sign in now. Without a provider that is
+/// the hub itself, for the local user.
+pub fn issuer(provider: Option(Provider)) -> String {
+  case provider {
+    Some(provider) -> provider.issuer
+    None -> domain.local_issuer
+  }
 }

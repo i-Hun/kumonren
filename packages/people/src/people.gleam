@@ -10,17 +10,20 @@
 ////
 //// A session lives in the database, and each request asks it again. It ends after
 //// 30 minutes without a request and after ten hours. Every 15 minutes the
-//// provider has to confirm the person (ADR-0022). It is not a turn token: that one
-//// is in `identity` and belongs to an engine.
+//// provider has to confirm the person (ADR-0022). Turn tokens are in `identity`.
 
+import audit
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{type Option}
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import gleam/string
+import gleam/time/timestamp.{type Timestamp}
+import people/actor
 import people/attempt
 import people/check_person/handler as check_person
+import people/check_session/handler as check_session
 import people/disable_person/handler as disable_person
 import people/domain
 import people/list_people/handler as list_people
@@ -143,7 +146,7 @@ pub fn custom_provider(
   exchange exchange: fn(String, Attempt) -> Result(Confirmed, Refusal),
   refresh refresh: fn(String, String) -> Result(Confirmed, Refusal),
 ) -> Provider {
-  let error = fn(refusal) {
+  let said = fn(refusal) {
     case refusal {
       ProviderRefused(detail:) -> ports.Denied(detail:)
       NotSignedIn
@@ -156,37 +159,21 @@ pub fn custom_provider(
       | Failed(..) -> ports.Unanswered(string.inspect(refusal))
     }
   }
-  let answer = fn(answer) {
-    use Confirmed(subject:, name:, refresh_token:) <- result.map(
-      result.map_error(answer, error),
-    )
-    ports.Confirmed(subject:, name:, refresh_token:)
+  let word = fn(confirmed: Confirmed) {
+    ports.Confirmed(confirmed.subject, confirmed.name, confirmed.refresh_token)
   }
-  ports.Provider(
-    issuer:,
-    sign_in_url: fn(attempt) { sign_in_url(attempt) |> result.map_error(error) },
-    exchange: fn(code, attempt) { exchange(code, attempt) |> answer },
-    refresh: fn(token, subject) { refresh(token, subject) |> answer },
-  )
+  provider.custom(issuer, sign_in_url, exchange, refresh, word, said)
 }
 
 /// The value that the provider sends back with the browser.
-pub fn attempt_state(attempt: Attempt) -> String {
-  attempt.state(attempt)
-}
+pub const attempt_state = attempt.state
 
-pub fn new_attempt() -> Attempt {
-  attempt.new()
-}
+pub const new_attempt = attempt.new
 
 /// For the cookie of the browser that signs in.
-pub fn attempt_to_text(attempt: Attempt) -> String {
-  attempt.to_text(attempt)
-}
+pub const attempt_to_text = attempt.to_text
 
-pub fn attempt_from_text(text: String) -> Result(Attempt, Nil) {
-  attempt.from_text(text)
-}
+pub const attempt_from_text = attempt.from_text
 
 /// The page of the provider where this attempt goes on.
 pub fn sign_in_url(
@@ -273,6 +260,18 @@ pub fn resume_session(
   })
 }
 
+/// Does the session hold: for an open answer. Asking keeps no session alive.
+pub fn session_holds(
+  store: Store,
+  provider: Option(Provider),
+  cookie cookie: String,
+) -> Result(Bool, Refusal) {
+  secret.from_text(cookie)
+  |> result.map(check_session.handle(store, provider, _))
+  |> result.unwrap(Ok(False))
+  |> result.map_error(store_refusal)
+}
+
 /// The `form_key` of the session with this cookie. It says nothing about whether
 /// the session lives.
 pub const form_key = secret.form_key
@@ -304,9 +303,15 @@ pub type Standing {
   ShutOut
 }
 
-/// Somebody who signed in or asked to. `active` is the answer of `is_active`.
+/// Somebody who signed in or asked to. `active` is the answer of `is_active`,
+/// `created_at` their first sign-in, so also when they asked to come in.
 pub type Listed {
-  Listed(person: Person, standing: Standing, active: Bool)
+  Listed(
+    person: Person,
+    standing: Standing,
+    active: Bool,
+    created_at: Timestamp,
+  )
 }
 
 /// Everybody, by name. For the installation itself: this checks no right.
@@ -314,41 +319,45 @@ pub fn everybody(store: Store) -> Result(List(Listed), Refusal) {
   list_people.handle(store)
   |> result.map(
     list.map(_, fn(listed) {
-      let list_people.Listed(person:, standing:, active:) = listed
+      let list_people.Listed(person:, standing:, active:, created_at:) = listed
       let standing = case standing {
         domain.Waiting -> Waiting
         domain.Admitted -> Admitted
         domain.ShutOut -> ShutOut
       }
-      Listed(person: to_public(person), standing:, active:)
+      Listed(person: to_public(person), standing:, active:, created_at:)
     }),
   )
   |> result.map_error(store_refusal)
 }
 
 /// Shuts a person out: their sessions end now, and the provider cannot sign them
-/// in.
+/// in. `by` is who the action log names. A repeat changes and records nothing.
 pub fn disable(
   store: Store,
   person_id person_id: String,
+  by by: audit.Actor,
 ) -> Result(Nil, Refusal) {
-  change(store, person_id, True)
+  change(store, person_id, True, by)
 }
 
-/// Lets a person sign in, for the first time or again. It brings back no session.
+/// Lets a person sign in, for the first time or again. It brings back no session,
+/// and a repeat changes and records nothing.
 pub fn enable(
   store: Store,
   person_id person_id: String,
+  by by: audit.Actor,
 ) -> Result(Nil, Refusal) {
-  change(store, person_id, False)
+  change(store, person_id, False, by)
 }
 
 fn change(
   store: Store,
   person_id: String,
   disabled: Bool,
+  by: audit.Actor,
 ) -> Result(Nil, Refusal) {
-  disable_person.handle(store, person_id, disabled)
+  disable_person.handle(store, person_id, disabled, actor.from_audit(by))
   |> result.map_error(fn(refusal) {
     case refusal {
       disable_person.UnknownPerson -> UnknownPerson
@@ -358,17 +367,9 @@ fn change(
   })
 }
 
-/// What `sign_everyone_out` ended.
-pub type SignedOut {
-  SignedOut(sessions: Int, people: Int)
-}
-
-/// Signs out everybody but the local user. For a restore; checks no right.
-pub fn sign_everyone_out(db: pog.Connection) -> Result(SignedOut, Refusal) {
-  sign_everyone_out_postgres.sign_out(db)
-  |> result.map(fn(counts) { SignedOut(sessions: counts.0, people: counts.1) })
-  |> result.map_error(store_refusal)
-}
+/// Signs out everybody but the local user, and says how many `sessions` ended and
+/// how many `people` have to sign in again. For a restore; checks no right.
+pub const sign_everyone_out = sign_everyone_out_postgres.sign_out
 
 fn signed_in(person: domain.Person, secret: secret.Secret) -> SignedIn {
   SignedIn(person: to_public(person), cookie: secret.to_text(secret))

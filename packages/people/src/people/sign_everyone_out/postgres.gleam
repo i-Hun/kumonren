@@ -11,13 +11,17 @@ import storage
 
 /// The number of sessions that ended and of people who lost the word of their
 /// provider.
-pub fn sign_out(db: pog.Connection) -> Result(#(Int, Int), ports.StoreError) {
+pub type SignedOut {
+  SignedOut(sessions: Int, people: Int)
+}
+
+pub fn sign_out(db: pog.Connection) -> Result(SignedOut, ports.StoreError) {
   use tx <- storage.transaction(db, on_failure: store_error)
   use sessions <- result.try(query(sql.end_every_session(tx)))
   use words <- result.map(
     query(sql.withdraw_every_word(tx, domain.local_issuer)),
   )
-  #(sessions.count, words.count)
+  SignedOut(sessions: sessions.count, people: words.count)
 }
 
 fn query(

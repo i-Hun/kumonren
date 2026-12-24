@@ -45,7 +45,9 @@ import rights/list_scopes/handler as list_scopes_handler
 import rights/open_session/handler as open_session_handler
 import rights/ports
 import rights/remove_person/handler as remove_person_handler
+import rights/require_administrator/handler as require_administrator_handler
 import rights/restore_roles/postgres as restore_roles
+import rights/shut_out/handler as shut_out_handler
 
 pub type Role {
   Member
@@ -129,10 +131,17 @@ pub fn check(
   action action: Action,
   scope scope: String,
 ) -> Result(Nil, Refusal) {
-  check_right_handler.handle(
-    store,
-    check_right_handler.Command(person:, action: to_action(action), scope:),
-  )
+  check_right_handler.Command(person:, action: to_action(action), scope:)
+  |> check_right_handler.handle(store, _)
+  |> result.map_error(refusal)
+}
+
+/// `Ok(Nil)` for the lead of `company`, `Denied` for everybody else.
+pub fn require_administrator(
+  store: Store,
+  person person: String,
+) -> Result(Nil, Refusal) {
+  require_administrator_handler.handle(store, person)
   |> result.map_error(refusal)
 }
 
@@ -144,10 +153,8 @@ pub fn scopes(
   person person: String,
   action action: Action,
 ) -> Result(List(String), Refusal) {
-  list_scopes_handler.handle(
-    store,
-    list_scopes_handler.Command(person:, action: to_action(action)),
-  )
+  list_scopes_handler.Command(person:, action: to_action(action))
+  |> list_scopes_handler.handle(store, _)
   |> result.map(list.map(_, domain.scope_to_text))
   |> result.map_error(refusal)
 }
@@ -169,15 +176,7 @@ pub fn management(
 ) -> Result(Management, Refusal) {
   list_managed_handler.handle(store, list_managed_handler.Command(person:))
   |> result.map(fn(managed) {
-    Management(
-      creates_teams: managed.creates_teams,
-      teams: list.filter_map(managed.teams, fn(scope) {
-        case scope {
-          domain.Team(name:) -> Ok(name)
-          domain.Personal(_) | domain.Company -> Error(Nil)
-        }
-      }),
-    )
+    Management(creates_teams: managed.creates_teams, teams: managed.teams)
   })
   |> result.map_error(refusal)
 }
@@ -262,10 +261,8 @@ pub fn open_session(
   name name: String,
   new_id new_id: String,
 ) -> Result(String, Refusal) {
-  open_session_handler.handle(
-    store,
-    open_session_handler.Command(person:, name:, new_id:, team: None),
-  )
+  open_session_handler.Command(person:, name:, new_id:, team: None)
+  |> open_session_handler.handle(store, _)
   |> result.map_error(refusal)
 }
 
@@ -275,10 +272,8 @@ pub fn find_session(
   person person: String,
   name name: String,
 ) -> Result(String, Refusal) {
-  find_session_handler.handle(
-    store,
-    find_session_handler.Command(person:, name:, team: None),
-  )
+  find_session_handler.Command(person:, name:, team: None)
+  |> find_session_handler.handle(store, _)
   |> result.map_error(refusal)
 }
 
@@ -291,10 +286,8 @@ pub fn open_team_session(
   name name: String,
   new_id new_id: String,
 ) -> Result(String, Refusal) {
-  open_session_handler.handle(
-    store,
-    open_session_handler.Command(person:, name:, new_id:, team: Some(team)),
-  )
+  open_session_handler.Command(person:, name:, new_id:, team: Some(team))
+  |> open_session_handler.handle(store, _)
   |> result.map_error(refusal)
 }
 
@@ -305,10 +298,8 @@ pub fn find_team_session(
   team team: String,
   name name: String,
 ) -> Result(String, Refusal) {
-  find_session_handler.handle(
-    store,
-    find_session_handler.Command(person:, name:, team: Some(team)),
-  )
+  find_session_handler.Command(person:, name:, team: Some(team))
+  |> find_session_handler.handle(store, _)
   |> result.map_error(refusal)
 }
 
@@ -336,10 +327,20 @@ pub fn remove_person(
   member member: String,
   by by: String,
 ) -> Result(Nil, Refusal) {
-  remove_person_handler.handle(
-    store,
-    remove_person_handler.Command(member:, by:),
-  )
+  remove_person_handler.Command(member:, by:)
+  |> remove_person_handler.handle(store, _)
+  |> result.map_error(refusal)
+}
+
+/// The same at the request of the administrator `by`. `Denied` when they are
+/// none any more, `LastAdministrator` when `member` is the only one.
+pub fn shut_out(
+  store: Store,
+  member member: String,
+  by by: String,
+) -> Result(Nil, Refusal) {
+  shut_out_handler.Command(member:, by:)
+  |> shut_out_handler.handle(store, _)
   |> result.map_error(refusal)
 }
 

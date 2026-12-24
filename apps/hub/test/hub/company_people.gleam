@@ -5,6 +5,7 @@ import gleam/crypto
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import hub/first_administrator
 import people.{type Person}
 import pog
 import rights
@@ -79,6 +80,20 @@ pub fn with_administrator(db: pog.Connection, run: fn(String) -> Nil) -> Nil {
     | Error(rights.TryAgain)
     | Error(rights.Failed(_)) -> panic as "no administrator"
   }
+}
+
+/// Runs while this person is the administrator, as the setting would name them.
+/// Another test names the next one.
+pub fn appointed(db: pog.Connection, person: String, run: fn() -> Nil) -> Nil {
+  let assert Ok(Nil) = first_administrator.appoint(db, person)
+  run()
+  let assert Ok(Nil) =
+    rights.remove_person(
+      rights.postgres(db),
+      member: person,
+      by: "installation",
+    )
+  Nil
 }
 
 /// A new team with this member.

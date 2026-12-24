@@ -1,6 +1,7 @@
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/time/timestamp
 import people/check_person/handler
 import people/domain
 import people/fake
@@ -14,8 +15,13 @@ fn active(
   |> handler.handle(fake.person.id)
 }
 
+fn known(person: domain.Person, vouched: Option(Int)) -> ports.Known {
+  let created_at = timestamp.unix_epoch
+  Known(person:, standing: domain.Admitted, vouched:, created_at:)
+}
+
 pub fn only_a_clear_yes_is_a_yes_test() -> Nil {
-  let known = Known(fake.person, standing: domain.Admitted, vouched: Some(0))
+  let known = known(fake.person, Some(0))
   assert active(Ok(Some(known))) == Ok(True)
   assert active(Ok(Some(Known(..known, vouched: Some(domain.age_limit - 1)))))
     == Ok(True)
@@ -36,8 +42,5 @@ pub fn no_answer_is_not_a_no_test() -> Nil {
 
 pub fn the_local_user_needs_no_provider_test() -> Nil {
   let local = domain.Person("local", "local", "local", "Local user")
-  assert active(
-      Ok(Some(Known(local, standing: domain.Admitted, vouched: None))),
-    )
-    == Ok(True)
+  assert active(Ok(Some(known(local, None)))) == Ok(True)
 }

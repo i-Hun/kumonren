@@ -1,6 +1,7 @@
 //// Access that the provider or an administrator takes away, on sessions that are
 //// open.
 
+import audit
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{Some}
@@ -106,11 +107,13 @@ pub fn a_disabled_person_is_out_at_once_test() -> Nil {
   }
   let assert Ok(other) = db.sign_in(store, provider)
   let assert Ok(_) = resume(cookie)
-  assert people.disable(store, person_id: person.id) == Ok(Nil)
+  assert people.disable(store, person_id: person.id, by: audit.Installation)
+    == Ok(Nil)
   assert resume(cookie) == Error(people.NotSignedIn)
   assert people.is_active(store, person_id: person.id) == Ok(False)
   assert db.sign_in(store, provider) == Error(people.PersonDisabled)
-  assert people.enable(store, person_id: person.id) == Ok(Nil)
+  assert people.enable(store, person_id: person.id, by: audit.Installation)
+    == Ok(Nil)
   // It brings back neither a session nor the word of the provider. Nobody used
   // the other one meanwhile, so only the disabling can have ended it.
   assert resume(cookie) == Error(people.NotSignedIn)
@@ -136,7 +139,8 @@ pub fn sign_in_and_disable_at_the_same_time_leave_no_session_test() -> Nil {
     }
   }
   let disable = fn() {
-    let assert Ok(Nil) = people.disable(store, person_id: id)
+    let assert Ok(Nil) =
+      people.disable(store, person_id: id, by: audit.Installation)
     []
   }
   let cookies =
@@ -164,9 +168,13 @@ pub fn nobody_and_the_local_user_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   assert people.is_active(store, person_id: "nobody") == Ok(False)
-  assert people.disable(store, person_id: "nobody")
+  assert people.disable(store, person_id: "nobody", by: audit.Installation)
     == Error(people.UnknownPerson)
   assert people.is_active(store, person_id: people.local_user.id) == Ok(True)
-  assert people.disable(store, person_id: people.local_user.id)
+  assert people.disable(
+      store,
+      person_id: people.local_user.id,
+      by: audit.Installation,
+    )
     == Error(people.LocalUser)
 }

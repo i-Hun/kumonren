@@ -21,7 +21,7 @@ Agents run without a live user and SCIM is after v1, so a disabled person's agen
 - `invalid_grant` and similar answers end the session, and so does an answer that fails a check. No answer means no access, and the session stays for later. It ends then only if the answer was lost after the provider had replaced the refresh token.
 - A person without another live session then also loses the right to work without a browser, until they sign in again. Without a refusal the word of the provider holds for ten hours.
 - A session lives 15 minutes if the provider gives no refresh token or answers a refresh without an ID token.
-- Not built: `IdpStatus` for background starts, groups, sign-out at the provider, and a page where an administrator admits people or shuts them out: until then the hub has the commands `enable` and `disable`.
+- Not built: `IdpStatus` for background starts, groups, sign-out at the provider, and a page where an administrator admits people or shuts them out: the API and the commands `enable` and `disable` do both.
 
 ## Consequences
 - IdP outages delay background work; re-enabling restores no grants.

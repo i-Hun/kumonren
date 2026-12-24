@@ -49,6 +49,14 @@ pub type Standing {
   ShutOut
 }
 
+/// Who decided about a person, as in the action log.
+pub type Actor {
+  Someone(id: String)
+  Engine
+  Installation
+  Anonymous
+}
+
 pub type Person {
   Person(id: String, issuer: String, subject: String, name: String)
 }

@@ -16,10 +16,9 @@ pub fn every_session_and_word_of_the_provider_ends_test() -> Nil {
     people.sign_in_local(store)
   assert people.is_active(store, person_id: person.id) == Ok(True)
 
-  let assert Ok(people.SignedOut(sessions:, people: unconfirmed)) =
-    people.sign_everyone_out(db)
-  assert sessions >= 2
-  assert unconfirmed >= 1
+  let assert Ok(ended) = people.sign_everyone_out(db)
+  assert ended.sessions >= 2
+  assert ended.people >= 1
   assert people.resume_session(store, Some(provider), cookie:)
     == Error(people.NotSignedIn)
   assert people.resume_session(store, None, cookie: local)

@@ -5,6 +5,7 @@
 //// installation, and `restored` runs before any hub or engine starts.
 
 import approvals
+import audit
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -141,7 +142,7 @@ fn disable(tx: pog.Connection, ids: List(String)) -> Result(Int, String) {
       use _ <- result.try(case one.standing {
         people.ShutOut -> Ok(Nil)
         people.Waiting | people.Admitted ->
-          told(people.disable(store, person_id: person))
+          told(people.disable(store, person_id: person, by: audit.Installation))
       })
       rights.remove_person(
         rights.in_transaction(tx),

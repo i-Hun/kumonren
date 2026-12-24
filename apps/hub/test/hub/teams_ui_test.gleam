@@ -239,7 +239,11 @@ pub fn a_disabled_or_unknown_person_gets_no_role_test() -> Nil {
   use team, lead, _ <- with_team(db)
   let gone = sign_in(db, "Gina Gone")
   let assert Ok(Nil) =
-    people.disable(people.postgres(db), person_id: gone.person.id)
+    people.disable(
+      people.postgres(db),
+      person_id: gone.person.id,
+      by: audit.Installation,
+    )
   let assert #(200, page) = get(ctx, lead, "/teams/" <> team)
   assert !string.contains(page, "Gina Gone")
   let assert #(422, _) = give(ctx, lead, team, gone.person, "0", "member")

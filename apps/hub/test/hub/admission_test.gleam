@@ -1,24 +1,19 @@
 //// Who may enter a company, and its first administrator, through the routes.
 
 import audit
-import gleam/bit_array
-import gleam/crypto
 import gleam/erlang/process
-import gleam/http.{Get}
-import gleam/http/response
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
-import gleam/uri
 import hub/access
 import hub/action_log_support as log
+import hub/api_session_support
 import hub/company_people
 import hub/context.{type Context, Context}
 import hub/first_administrator
 import hub/openapi_broken
 import hub/operator
-import hub/router
 import hub/support
 import people.{type Person}
 import pog
@@ -27,36 +22,12 @@ import sessions
 import wisp.{type Response}
 import wisp/simulate
 
-const page = "https://login.example/authorize?state="
-
-fn fresh_subject() -> String {
-  crypto.strong_random_bytes(8) |> bit_array.base16_encode
-}
-
-/// The whole way of a browser, for a person whom the provider knows.
 fn sign_in(ctx: Context, subject: String) -> Response {
-  let word = people.Confirmed(subject:, name: "Ada", refresh_token: None)
-  let provider =
-    people.custom_provider(
-      issuer: "https://login.example",
-      sign_in_url: fn(attempt) {
-        Ok(page <> uri.percent_encode(people.attempt_state(attempt)))
-      },
-      exchange: fn(_, _) { Ok(word) },
-      refresh: fn(_, _) { Ok(word) },
-    )
-  let ctx = Context(..ctx, company: Some(provider))
-  let begun = router.handle(simulate.request(Get, "/login/company"), ctx)
-  let assert Ok(address) = response.get_header(begun, "location")
-  let assert Ok(#("", state)) = string.split_once(address, page)
-  simulate.request(Get, "/auth/callback?code=good&state=" <> state)
-  |> simulate.header("cookie", log.cookie(begun))
-  |> router.handle(ctx)
+  api_session_support.through_provider(ctx, subject, "Ada")
 }
 
 fn has_session(response: Response) -> Bool {
-  list.key_filter(response.headers, "set-cookie")
-  |> list.any(string.starts_with(_, "__Host-kumoren="))
+  api_session_support.session_of(response) |> result.is_ok
 }
 
 fn enters(response: Response) -> Bool {
@@ -91,7 +62,7 @@ fn roles_of(
 pub fn a_person_without_an_approval_is_told_to_wait_test() -> Nil {
   use db <- support.with_database
   let ctx = Context(..support.hub(db, None), door: people.ApprovedOnly(None))
-  let subject = fresh_subject()
+  let subject = api_session_support.fresh_subject()
   let refused = sign_in(ctx, subject)
   assert refused.status == 403
   assert !has_session(refused)
@@ -113,7 +84,7 @@ pub fn the_named_person_becomes_the_first_administrator_test() -> Nil {
   let store = rights.postgres(db)
   let local = people.local_user.id
   let assert Ok(_) = rights.first_administrator(store, person: local)
-  let subject = fresh_subject()
+  let subject = api_session_support.fresh_subject()
   let door = people.ApprovedOnly(first_administrator: Some(subject))
   let ctx = Context(..support.hub(db, None), door:)
   assert enters(sign_in(ctx, subject))
@@ -131,10 +102,10 @@ pub fn the_named_person_becomes_the_first_administrator_test() -> Nil {
 /// The setting also counts where everybody may enter, and names nobody else.
 pub fn nobody_but_the_named_person_gets_a_role_test() -> Nil {
   use db <- support.with_database
-  let subject = fresh_subject()
+  let subject = api_session_support.fresh_subject()
   let door = people.Everybody(first_administrator: Some(subject))
   let ctx = Context(..support.hub(db, None), door:)
-  let other = fresh_subject()
+  let other = api_session_support.fresh_subject()
   assert enters(sign_in(ctx, other))
   assert roles_of(db, found(db, other).person.id) == []
   assert enters(sign_in(ctx, subject))
@@ -152,7 +123,7 @@ pub fn an_administrator_who_is_there_stays_the_only_one_test() -> Nil {
   let team = company_people.team_of(db, admin, local)
   let kept = roles_of(db, local)
   assert list.contains(kept, #("team/" <> team, local, "member"))
-  let subject = fresh_subject()
+  let subject = api_session_support.fresh_subject()
   let door = people.Everybody(first_administrator: Some(subject))
   assert enters(sign_in(Context(..support.hub(db, None), door:), subject))
   assert roles_of(db, found(db, subject).person.id) == []
@@ -163,11 +134,13 @@ pub fn an_administrator_who_is_there_stays_the_only_one_test() -> Nil {
 /// Otherwise they would work without the role until somebody asks why.
 pub fn an_appointment_without_an_answer_ends_the_session_test() -> Nil {
   use db <- support.with_database
-  let subject = fresh_subject()
+  let subject = api_session_support.fresh_subject()
   let door = people.Everybody(first_administrator: Some(subject))
-  use ctx <- openapi_broken.database_away(
+  use broken <- openapi_broken.database_away(
     Context(..support.hub(db, None), door:),
   )
+  // The sign-in itself is stored.
+  let ctx = Context(..broken, people: people.postgres(db))
   let start = log.mark(db)
   let refused = sign_in(ctx, subject)
   assert refused.status == 503
@@ -183,28 +156,31 @@ pub fn an_appointment_without_an_answer_ends_the_session_test() -> Nil {
 /// The answer and the log are those of a defect: signing in again would not help.
 pub fn a_defect_of_an_appointment_is_no_lost_answer_test() -> Nil {
   use db <- support.with_database
-  let subject = fresh_subject()
+  let subject = api_session_support.fresh_subject()
   let door = people.Everybody(first_administrator: Some(subject))
-  use ctx <- openapi_broken.database_defect(
+  use broken <- openapi_broken.database_defect(
     Context(..support.hub(db, None), door:),
   )
+  let ctx = Context(..broken, people: people.postgres(db))
   let refused = sign_in(ctx, subject)
   assert refused.status == 500
   assert !has_session(refused)
 }
 
-/// The person is shut out, and not yet for the others, when the appointment
-/// begins.
-pub fn whoever_is_shut_out_meanwhile_gets_no_role_test() -> Nil {
-  use db <- support.with_database
-  let person = company_people.someone(db, "Ada").id
+/// Shuts the person out and returns while that is not committed yet: nobody else
+/// sees it, and the lock of the roles is held for some time.
+fn shut_out_meanwhile(person: String) -> Nil {
   let shut_out = process.new_subject()
   process.spawn(fn() {
     use other <- support.with_database
     let assert Ok(Nil) =
       pog.transaction(other, fn(tx) {
         let assert Ok(Nil) =
-          people.disable(people.in_transaction(tx), person_id: person)
+          people.disable(
+            people.in_transaction(tx),
+            person_id: person,
+            by: audit.Installation,
+          )
         let assert Ok(Nil) =
           rights.remove_person(
             rights.in_transaction(tx),
@@ -218,6 +194,13 @@ pub fn whoever_is_shut_out_meanwhile_gets_no_role_test() -> Nil {
     Nil
   })
   let assert Ok(Nil) = process.receive(shut_out, within: 5000)
+  Nil
+}
+
+pub fn whoever_is_shut_out_meanwhile_gets_no_role_test() -> Nil {
+  use db <- support.with_database
+  let person = company_people.someone(db, "Ada").id
+  shut_out_meanwhile(person)
   let refused = first_administrator.appoint(db, person)
   let roles = roles_of(db, person)
   // Another test names the first administrator.
@@ -225,6 +208,21 @@ pub fn whoever_is_shut_out_meanwhile_gets_no_role_test() -> Nil {
     rights.remove_person(rights.postgres(db), member: person, by: "test")
   assert refused == Error(first_administrator.NotActive)
   assert roles == []
+}
+
+pub fn whoever_is_shut_out_meanwhile_joins_no_team_test() -> Nil {
+  use db <- support.with_database
+  use admin <- company_people.with_administrator(db)
+  let person = company_people.someone(db, "Ada").id
+  let team = support.fresh("team")
+  shut_out_meanwhile(person)
+  let joined = operator.run(db, operator.AddToTeam(admin, team, person))
+  assert roles_of(db, person) == []
+  let assert Error(reason) = joined
+  assert string.contains(reason, "waiting, disabled")
+  // The team that was made for them is gone with the rest.
+  assert rights.scope_exists(rights.postgres(db), scope: "team/" <> team)
+    == Ok(False)
 }
 
 /// A question of this person in a conversation of their own.

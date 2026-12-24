@@ -6,6 +6,7 @@
 
 import gleam/dynamic/decode
 import gleam/option.{type Option}
+import gleam/time/timestamp.{type Timestamp}
 import pog
 
 /// An empty refresh token means that the provider gave none.
@@ -299,6 +300,7 @@ pub type ListPeopleRow {
     admitted: Bool,
     refused: Bool,
     vouched: Int,
+    created_at: Timestamp,
   )
 }
 
@@ -320,6 +322,7 @@ pub fn list_people(
     use admitted <- decode.field(5, decode.bool)
     use refused <- decode.field(6, decode.bool)
     use vouched <- decode.field(7, decode.int)
+    use created_at <- decode.field(8, pog.timestamp_decoder())
     decode.success(ListPeopleRow(
       id:,
       issuer:,
@@ -329,6 +332,7 @@ pub fn list_people(
       admitted:,
       refused:,
       vouched:,
+      created_at:,
     ))
   }
 
@@ -343,7 +347,8 @@ select
   admitted_at is not null as admitted,
   confirmed_at is null as refused,
   coalesce(floor(extract(epoch from clock_timestamp() - confirmed_at))::integer, 0)
-    as vouched
+    as vouched,
+  created_at at time zone 'utc' as created_at
 from people.person
 order by name, id;
 "
@@ -407,6 +412,7 @@ pub type ReadPersonRow {
     admitted: Bool,
     refused: Bool,
     vouched: Int,
+    created_at: Timestamp,
   )
 }
 
@@ -429,6 +435,7 @@ pub fn read_person(
     use admitted <- decode.field(5, decode.bool)
     use refused <- decode.field(6, decode.bool)
     use vouched <- decode.field(7, decode.int)
+    use created_at <- decode.field(8, pog.timestamp_decoder())
     decode.success(ReadPersonRow(
       id:,
       issuer:,
@@ -438,6 +445,7 @@ pub fn read_person(
       admitted:,
       refused:,
       vouched:,
+      created_at:,
     ))
   }
 
@@ -452,7 +460,8 @@ select
   admitted_at is not null as admitted,
   confirmed_at is null as refused,
   coalesce(floor(extract(epoch from clock_timestamp() - confirmed_at))::integer, 0)
-    as vouched
+    as vouched,
+  created_at at time zone 'utc' as created_at
 from people.person
 where id = $1;
 "
@@ -607,7 +616,8 @@ pub type SetDisabledRow {
   SetDisabledRow(id: String)
 }
 
-/// Letting a person in brings back nothing: the provider has to vouch anew.
+/// Letting a person in brings back nothing: the provider has to vouch anew. No row
+/// when it is so already, or when there is no such person.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -622,16 +632,21 @@ pub fn set_disabled(
     decode.success(SetDisabledRow(id:))
   }
 
-  "-- Letting a person in brings back nothing: the provider has to vouch anew.
+  "-- Letting a person in brings back nothing: the provider has to vouch anew. No row
+-- when it is so already, or when there is no such person.
 update people.person
 set
-  disabled_at = case when $2 then coalesce(disabled_at, clock_timestamp()) end,
+  disabled_at = case when $2 then clock_timestamp() end,
   admitted_at = case
     when $2 then admitted_at
     else coalesce(admitted_at, clock_timestamp())
   end,
   confirmed_at = null
 where id = $1
+  and case
+    when $2 then disabled_at is null
+    else disabled_at is not null or admitted_at is null
+  end
 returning id;
 "
   |> pog.query
