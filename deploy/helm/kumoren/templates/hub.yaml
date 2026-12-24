@@ -86,6 +86,8 @@ spec:
             - {name: OPENSHELL_TELEMETRY_ENABLED, value: "false"}
           volumeMounts:
             - {name: mcp-keys, mountPath: /keys}
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
         # Each of the two sees its own key and no other. The gateway starts with
         # an empty configuration and reads the file of the hub once it is there.
         - name: mcp-certificates
@@ -104,6 +106,8 @@ spec:
             - {name: mcp-hub-certificates, mountPath: /hub}
             - {name: mcp-gateway-certificates, mountPath: /gateway}
             - {name: mcp-gateway-config, mountPath: /config}
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
         {{- end }}
       {{- end }}
       containers:
