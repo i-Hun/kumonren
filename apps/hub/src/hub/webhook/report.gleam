@@ -62,7 +62,9 @@ fn tell(
           }
         }),
       )
-      let conversation = api_keys.own_name(key_id, option.unwrap(name, ""))
+      // The local user names a session by its id, and `rights` does not know it.
+      let name = option.unwrap(name, session_id)
+      let conversation = api_keys.own_name(key_id, name)
       webhooks.add(tx, key_id:, turn_id:, conversation:, state:)
     }
   }

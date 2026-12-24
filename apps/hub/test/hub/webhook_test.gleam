@@ -153,6 +153,26 @@ fn again(context: Context, turn: Turn, key: api_keys.Created) -> Turn {
   support.Turn(..turn, token: support.text_of(body, "token"))
 }
 
+/// Her conversations have ids that the program does not know.
+pub fn a_program_of_somebody_else_hears_the_name_that_it_gave_test() -> Nil {
+  use context <- with_hub("hooks.example.com")
+  let ann = company_people.someone(context.db, "Ann")
+  let key = key_support.key(context, ann.id)
+  let settings = webhook_support.settings("hooks.example.com")
+  let assert Ok(_) =
+    webhooks.turn_on(
+      context.db,
+      settings,
+      key_id: key.id,
+      url: webhook_support.url,
+    )
+  let turn = key_support.asked(context, key, "orders")
+  complete(context, turn)
+  assert webhook_support.told(context, key.id)
+    == [#("turn.done", "orders", turn.id)]
+  key_support.revoke(context, key, ann.id)
+}
+
 pub fn only_the_turns_of_a_key_are_told_test() -> Nil {
   use context <- with_hub("hooks.example.com")
   let #(key, _) = listening(context, webhook_support.url)
