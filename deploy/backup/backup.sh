@@ -33,7 +33,7 @@ save_rights() { # FILE
 copy_disk() { # NAME
   local name="$1" file="$partial/disks/$1.tar" state
   for _ in 1 2; do
-    state="$(settled_state "$name")"
+    state="$(settled_state "$name")" || fail "no state of sandbox $name"
     case "$state" in
       absent)
         echo "disk $name: there is none"
@@ -46,7 +46,8 @@ copy_disk() { # NAME
         ;;
     esac
     # It may stop for idleness under our hands: then once more.
-    if in_sandbox "$name" bash -c "$pack" </dev/null >"$file"; then
+    # A subshell: `fail` of an adapter must not skip the second try.
+    if (in_sandbox "$name" bash -c "$pack" </dev/null >"$file"); then
       stop_woken || fail "disk $name was copied, but its sandbox still runs"
       check_disk "$file"
       echo "disk $name: $(stat -c %s "$file") bytes"
@@ -61,7 +62,8 @@ copy_disk() { # NAME
 settled_state() { # NAME
   local state
   for _ in {1..60}; do
-    state="$(sandbox_state "$1")"
+    # Without `inherit_errexit` a failure here would not end the caller.
+    state="$(sandbox_state "$1")" || return 1
     [ "$state" = changing ] || break
     sleep 1
   done
