@@ -40,7 +40,7 @@ pub fn a_list_of_found_tools_is_short_test() -> Nil {
       <> string.inspect(index)
       <> "\",\"description\":\""
       <> string.repeat("long report ", 100)
-      <> "\",\"input_schema\":{},\"mode\":\"allow\"}"
+      <> "\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}"
     })
   let body =
     "{\"url\":\"http://r/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"r\",\"tools\":["
@@ -91,7 +91,7 @@ fn found_in(tools: List(#(String, String)), text: String) -> List(String) {
       <> tool.0
       <> "\",\"description\":\""
       <> tool.1
-      <> "\",\"input_schema\":{},\"mode\":\"allow\"}"
+      <> "\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}"
     })
   let body =
     "{\"url\":\"http://r/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"r\",\"tools\":["
@@ -174,7 +174,7 @@ pub fn the_name_of_the_server_does_not_matter_for_a_tie_test() -> Nil {
   let tool = fn(name) {
     "{\"url\":\"http://r/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\""
     <> name
-    <> "\",\"description\":\"d\",\"input_schema\":{},\"mode\":\"allow\"}]}"
+    <> "\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}"
   }
   let store =
     ports.Catalog(

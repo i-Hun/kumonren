@@ -4,6 +4,7 @@ import gleam/json.{type Json}
 import gleam/result
 import mcp_calls/arguments
 import mcp_calls/call_tool/reply.{type Reply}
+import mcp_calls/output_schema.{type Schema}
 import mcp_calls/ports.{type Gateway}
 
 pub type Command {
@@ -17,12 +18,15 @@ pub type Command {
     protocol: String,
     /// JSON object.
     arguments: String,
+    /// Of the result.
+    output: Schema,
   )
 }
 
 /// An error when nobody knows what became of the call.
 pub fn handle(gateway: Gateway, command: Command) -> Result(Reply, Nil) {
-  let Command(token:, call_id:, server:, tool:, protocol:, arguments:) = command
+  let Command(token:, call_id:, server:, tool:, protocol:, arguments:, output:) =
+    command
   use values <- result.try(arguments.parse(arguments))
   // How the gateway names a tool of one of its servers.
   let name = server <> "_" <> tool
@@ -48,7 +52,7 @@ pub fn handle(gateway: Gateway, command: Command) -> Result(Reply, Nil) {
     #("mcp-name", name),
   ]
   gateway(headers, json.to_string(body))
-  |> result.try(reply.read)
+  |> result.try(reply.read(_, output))
 }
 
 /// Since 2026-07-28 each request says what `initialize` said before.

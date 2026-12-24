@@ -101,7 +101,7 @@ pub fn a_strong_model_gets_bash_and_all_result_tools_test() -> Nil {
   let #(_, requests, _, _) = run(Free, [], "bash")
   let assert [first, ..] = requests
   assert tools(first)
-    == ["bash", "tasks", "list_results", "read_result", "edit_result"]
+    == ["bash", "tasks", "skills", "list_results", "read_result", "edit_result"]
   let prompt = system(first)
   assert string.starts_with(prompt, "You are an assistant agent.")
   assert string.contains(prompt, "a minimal framework")
@@ -113,7 +113,10 @@ pub fn a_guided_model_gets_every_sandbox_tool_test() -> Nil {
   let #(_, requests, _, _) = run(Guided, [], "bash")
   let assert [first, ..] = requests
   assert tools(first)
-    == ["read", "search", "write", "edit", "bash", "tasks", "read_result"]
+    == [
+      "read", "search", "write", "edit", "bash", "tasks", "skills",
+      "read_result",
+    ]
   let prompt = system(first)
   assert string.starts_with(prompt, "You are an assistant agent.")
   // The loop runs the changes of one reply in order and stops at a failure.

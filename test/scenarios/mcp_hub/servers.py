@@ -3,6 +3,8 @@
 
 import json
 
+from provider import CARD, NAMES, OUTPUT, SECRET
+
 NEW, OLD = "2026-07-28", "2025-11-25"
 HOST = "http://mcp-servers:8080"
 
@@ -12,7 +14,8 @@ def server(path, protocol, tools):
     return json.dumps({
         "url": f"{HOST}/{path}", "protocol": protocol, "description": "Customers",
         "tools": [{"name": name, "description": f"The tool {name} for customers",
-                   "input_schema": {"type": "object"}, "mode": mode}
+                   "input_schema": {"type": "object"}, "mode": mode,
+                   "output_schema": OUTPUT if name in NAMES else {"type": "string"}}
                   for name, mode in tools.items()],
     })
 
@@ -32,8 +35,19 @@ def result(value, **more):
 
 
 def worked(tool, **more):
-    return result({"resultType": "complete",
-                   "content": [{"type": "text", "text": f"{tool} worked"}]}, **more)
+    return result(told(f"{tool} worked"), **more)
+
+
+def told(text, **more):
+    return {"resultType": "complete", "content": [{"type": "text", "text": text}], **more}
+
+
+def refused(message):
+    """An error of the protocol, not of the tool."""
+    answer = result({})
+    body = json.dumps({"jsonrpc": "2.0", "id": "ID",
+                       "error": {"code": -32602, "message": message}})
+    return answer | {"body": body.replace('"ID"', "{{jsonPath request.body '$.id'}}")}
 
 
 def stubs():
@@ -49,6 +63,11 @@ def stubs():
         stub("old", "notifications/initialized", {"status": 202}),
         stub("new", "tools/call", {"status": 503}, "busy"),
         stub("new", "tools/call", {"fault": "CONNECTION_RESET_BY_PEER"}, "broken"),
+        stub("new", "tools/call",
+             result(told(json.dumps(CARD), structuredContent=CARD)), "card"),
+        stub("new", "tools/call",
+             result(told(f"no deals of {SECRET}", isError=True)), "lost"),
+        stub("new", "tools/call", refused(f"{SECRET} is not known"), "refused"),
         stub("new", "tools/call", worked("slow", fixedDelayMilliseconds=8000), "slow"),
         {"response": {"status": 200}, "request": {"method": "DELETE", "urlPath": "/old"}},
     ]

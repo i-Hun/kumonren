@@ -235,8 +235,8 @@ pub type Catalog =
 pub type FoundTool =
   find.Found
 
-/// `server`, `name`, `description`, `input_schema` as JSON, `asks`, and
-/// `protocol`: the version of MCP that the server speaks.
+/// `server`, `name`, `description`, `input_schema` as JSON, `output` for the call,
+/// `asks`, and `protocol`: the version of MCP that the server speaks.
 pub type Tool =
   describe.Description
 
@@ -269,14 +269,14 @@ pub fn catalog(db: pog.Connection) -> Catalog {
   catalog_postgres.catalog(db)
 }
 
-/// Puts a server into use, or its next version. `body` is JSON:
+/// Puts a server into use, or its next version. `body` is JSON: `description`,
+/// `protocol` (`2026-07-28` or `2025-11-25`), `url`, which the gateway will reach,
+/// and `tools`. Leave out a tool to hide it. Each has `name`, `description`,
+/// `input_schema`, `mode` (`ask` for a person's yes to each call, or `allow`), and
+/// `output_schema`: of an answer the model sees only the fields that it names, and
+/// `{"type": "string"}` shows every text, errors too (`mcp_calls`).
 ///
-/// - `url`, `description`, and `protocol`: `2026-07-28` or `2025-11-25`;
-/// - `tools`: `name`, `description`, `input_schema`, and `mode`: `allow`, or
-///   `ask` for a person's yes to each call. Leave out a tool to hide it.
-///
-/// `person` may publish in `scope`: the caller checks that. The gateway will
-/// send requests to `url`, so whoever publishes chooses what it reaches.
+/// `person` may publish in `scope`: the caller checks that.
 pub fn publish_server(
   store: Catalog,
   scope scope: String,
