@@ -85,8 +85,8 @@ pub fn the_agent_works_with_a_file_and_answers_test() -> Nil {
   assert string.contains(last.body, "1|proof")
   assert tools(first)
     == [
-      "read", "search", "write", "edit", "bash", "tasks", "skills",
-      "read_result",
+      "read", "search", "write", "edit", "bash", "get_file", "send_file",
+      "tasks", "skills", "read_result",
     ]
   let assert [body] = personal_script.received(finished)
   assert json.parse(body, decode.at(["answer"], decode.string))
