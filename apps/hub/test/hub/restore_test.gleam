@@ -141,7 +141,7 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
       servers,
       scope: "installation",
       name: server,
-      body: "{\"url\":\"http://server/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"mode\":\"allow\"}]}",
+      body: "{\"url\":\"http://server/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}",
       person: ann,
     )
 
