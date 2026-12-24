@@ -10,6 +10,7 @@ import hub/public_api
 import hub/record
 import hub/sandbox_operations
 import hub/send
+import hub/skill_turn_api
 import hub/tasks_api
 import hub/turn_end
 import hub/ui
@@ -80,6 +81,7 @@ pub fn handle(request: Request, context: Context) -> Response {
         "events" -> history_api.record(request, context, turn_id)
         "images" -> image_api.keep(request, context, turn_id)
         "tasks" -> tasks_api.call(request, context, turn_id)
+        "skills" -> skill_turn_api.call(request, context, turn_id)
         "steering" -> history_api.steering(request, context, turn_id)
         "history" -> history_api.read(request, context, turn_id)
         "context" -> history_api.prepare(request, context, turn_id)

@@ -264,7 +264,7 @@ fn may_go_on(
 }
 
 /// The scope of the team of a session. A session without a row is personal.
-fn team(
+pub fn team(
   context: Context,
   session_id: String,
 ) -> Result(Option(String), Obstacle) {
