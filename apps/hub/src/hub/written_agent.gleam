@@ -293,7 +293,7 @@ fn load(context: Context, agent: Address, version: Int) -> Result(Agent, Stop) {
   })
 }
 
-/// Those of the `offered` tools of the hub that a turn gets. The three for MCP
+/// Those of the `offered` tools of the hub that a turn gets. Those for MCP
 /// servers come together, and `mcp_hub` shows only what the agent names.
 pub fn granted(
   agent: Option(Agent),

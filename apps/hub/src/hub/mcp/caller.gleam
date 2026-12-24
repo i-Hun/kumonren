@@ -17,6 +17,10 @@ const company = "company"
 /// The tool of the model that calls a tool of a server.
 pub const call_tool = "call_tool"
 
+/// The tool of the model that makes a list of such calls out of a file. The
+/// engine reads the file and makes each of them as a `call_tool`.
+pub const call_tools = "call_tools"
+
 /// The answers of `sessions` when this engine no longer has the turn.
 const over = [
   sessions.ClaimLost,

@@ -64,3 +64,4 @@ leave() { :; }
   expect "no volume is left" '' "$(left)"
 )
 ./agent-smoke.sh
+../../test/scenarios/mcp_work/run.py
