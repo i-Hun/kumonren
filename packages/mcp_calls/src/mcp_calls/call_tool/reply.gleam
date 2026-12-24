@@ -5,6 +5,7 @@ import gleam/bit_array
 import gleam/bool
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
+import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result

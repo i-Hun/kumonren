@@ -136,11 +136,13 @@ pub fn a_tool_that_only_reads_asks_nobody_test() -> Nil {
 /// Only a schema that is obeyed to the letter is taken over, and the person is
 /// told of another one.
 pub fn a_schema_that_nobody_obeys_is_named_test() -> Nil {
-  let id = "{\"properties\":{\"id\":{\"type\":\"integer\"}},\"type\":\"object\"}"
+  let id =
+    "{\"properties\":{\"id\":{\"type\":\"integer\"}},\"type\":\"object\"}"
   let text = described(",\"outputSchema\":" <> id)
   assert string.contains(text, "\"output_schema\":" <> id)
   assert !string.contains(text, "remark")
-  let text = described(",\"outputSchema\":{\"type\":\"string\",\"pattern\":\"a\"}")
+  let text =
+    described(",\"outputSchema\":{\"type\":\"string\",\"pattern\":\"a\"}")
   assert string.contains(text, "\"output_schema\":{\"type\":\"string\"}")
   assert string.contains(text, "\"remark\":")
 }
