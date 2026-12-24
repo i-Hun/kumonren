@@ -2,8 +2,8 @@
 //// write and where it may connect. Pure.
 
 import gleam/list
+import protobuf as wire
 import sandbox/domain.{type Host}
-import sandbox/openshell/wire
 
 /// HTTPS only. Nobody on the way can change what a sandbox gets through it.
 const port = 443

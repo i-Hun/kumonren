@@ -2,9 +2,9 @@
 
 import gleam/bit_array
 import gleam/list
+import protobuf as wire
 import sandbox/domain
 import sandbox/openshell/policy
-import sandbox/openshell/wire
 
 fn fields(text: String) -> wire.Fields {
   let assert Ok(hosts) = domain.hosts(text)
