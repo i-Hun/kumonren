@@ -107,10 +107,9 @@ fn meant(question: questions.Question, post: String) -> Option(String) {
     False -> ""
   }
   case questions.option_named(question, post), own {
-    Ok(option), _ -> Some(option)
-    Error(Nil), "" -> None
-    Error(Nil), _ ->
-      Some(questions.option_named(question, own) |> result.unwrap(own))
+    Some(option), _ -> Some(option)
+    None, "" -> None
+    None, _ -> Some(questions.option_named(question, own) |> option.unwrap(own))
   }
 }
 

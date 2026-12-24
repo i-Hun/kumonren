@@ -66,6 +66,7 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
         }
         _, _ if granted && name == question_api.tool -> {
           use <- holding(context, grant)
+          use <- held_call.may_work(context, grant)
           question_api.ask(context, call)
         }
         _, Some(mcp) if granted -> {

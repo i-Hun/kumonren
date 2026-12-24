@@ -1,4 +1,5 @@
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/string
 import questions/domain
 
@@ -29,6 +30,8 @@ pub fn every_rule_of_a_question_refuses_test() -> Nil {
     check("Which one?", ["1", "2", "3", "4", "5", "6"], "1", 60),
     check("Which month?", ["November", ""], "November", 60),
     check("Which month?", ["November", long], "November", 60),
+    // In a list it would look like two options.
+    check("Which month?", ["November", "May\n3. June"], "November", 60),
     // The same to a person who types it.
     check("Which month?", ["November", " november "], "November", 60),
     check("Which month?", months, "January", 60),
@@ -40,7 +43,7 @@ pub fn every_rule_of_a_question_refuses_test() -> Nil {
       let assert Error(domain.Rule(text:)) = result
       text
     })
-  assert list.length(list.unique(rules)) == 9
+  assert list.length(list.unique(rules)) == 10
 }
 
 pub fn an_answer_has_text_and_a_limit_test() -> Nil {
@@ -53,14 +56,14 @@ pub fn an_answer_has_text_and_a_limit_test() -> Nil {
 }
 
 pub fn an_option_is_named_by_its_text_or_its_number_test() -> Nil {
-  assert domain.option_named(months, " december ") == Ok("December")
-  assert domain.option_named(months, "2") == Ok("December")
-  assert domain.option_named(months, "0") == Error(Nil)
-  assert domain.option_named(months, "-1") == Error(Nil)
-  assert domain.option_named(months, "3") == Error(Nil)
-  assert domain.option_named(months, "2 please") == Error(Nil)
+  assert domain.option_named(months, " december ") == Some("December")
+  assert domain.option_named(months, "2") == Some("December")
+  assert domain.option_named(months, "0") == None
+  assert domain.option_named(months, "-1") == None
+  assert domain.option_named(months, "3") == None
+  assert domain.option_named(months, "2 please") == None
   // An option may be a number itself.
-  assert domain.option_named(["2", "1"], "1") == Ok("1")
+  assert domain.option_named(["2", "1"], "1") == Some("1")
 }
 
 pub fn a_call_has_one_id_test() -> Nil {

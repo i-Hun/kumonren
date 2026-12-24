@@ -144,10 +144,7 @@ pub fn open(
 }
 
 /// The option that a person means by its text or its number, counted from 1.
-pub fn option_named(
-  question: Question,
-  written: String,
-) -> Result(String, Nil) {
+pub fn option_named(question: Question, written: String) -> Option(String) {
   domain.option_named(question.options, written)
 }
 

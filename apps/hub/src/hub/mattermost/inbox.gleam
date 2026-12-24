@@ -195,25 +195,27 @@ fn from_person(
       "Your access to Kumoren is closed.",
     )
   })
-  case command {
-    mattermost.Approve(code) ->
-      confirmation(context, bot, channel, post, person, confirm.Approve, code)
-    mattermost.Deny(code) ->
-      confirmation(context, bot, channel, post, person, confirm.Deny, code)
-    mattermost.Link(_) | mattermost.Message -> {
-      use said <- result.try(question.answer(
-        context,
-        bot,
-        channel,
-        post.user_id,
-        person,
-        post.message,
-      ))
-      case said {
-        Some(said) -> settle(bot, channel, post, said)
-        None -> message(context, bot, channel, post, person)
+  // First, because an option may look like a command.
+  use said <- result.try(question.answer(
+    context,
+    bot,
+    channel,
+    post.user_id,
+    person,
+    post.message,
+  ))
+  let confirmed = fn(choice, code) {
+    confirmation(context, bot, channel, post, person, choice, code)
+  }
+  case said {
+    Some(said) -> settle(bot, channel, post, said)
+    None ->
+      case command {
+        mattermost.Approve(code) -> confirmed(confirm.Approve, code)
+        mattermost.Deny(code) -> confirmed(confirm.Deny, code)
+        mattermost.Link(_) | mattermost.Message ->
+          message(context, bot, channel, post, person)
       }
-    }
   }
 }
 

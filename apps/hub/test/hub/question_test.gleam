@@ -37,7 +37,7 @@ pub fn the_next_engine_hears_the_answer_test() -> Nil {
     == #(200, "{\"state\":\"answered\",\"replayed\":true}")
   assert question_support.answer(context, session, turn.id, id, "November")
     == #(409, "{\"error\":\"question_closed\"}")
-  assert question_support.card(context, session) == Error(Nil)
+  assert question_support.card(context, session) == None
   let next = send_support.resume(context, session)
   let arguments = question_support.arguments
   let heard =
@@ -130,6 +130,7 @@ pub fn a_question_that_breaks_a_rule_is_told_to_the_model_test() -> Nil {
     #("c4", broken("\"default\":\"November\"", "\"default\":\"May\""), "word"),
     #("c5", broken("December", "November"), "must differ"),
     #("c6", broken("December", "Dec\u{200B}ember"), "invisible"),
+    #("c7", broken("December", "May\\n3. June"), "one line"),
   ])
   let heard =
     send_support.content(question_support.ask(

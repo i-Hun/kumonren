@@ -10,8 +10,12 @@ import hub/support
 import questions
 import sessions
 
-/// A turn that waits, and the question that the bot showed.
-fn asked(hub: Hub) -> #(Person, String, questions.Question) {
+/// A turn that waits: its person, its message, what the bot said and the
+/// question.
+fn waiting(
+  hub: Hub,
+  arguments: String,
+) -> #(Person, String, String, questions.Question) {
   let person = mattermost_support.linked(hub)
   let text = support.fresh("question")
   mattermost_support.pass(hub, person, [mattermost_support.post(person, text)])
@@ -22,16 +26,21 @@ fn asked(hub: Hub) -> #(Person, String, questions.Question) {
       token: support.text_of(body, "token"),
       claim_key: key,
     )
-  question_support.waits(hub.context, turn, question_support.arguments)
+  question_support.waits(hub.context, turn, arguments)
   mattermost_support.pass(hub, person, [])
   let assert [card] = mattermost_support.said(hub, person)
+  let assert Ok(Some(question)) = questions.open(hub.db, turn.id)
+  #(person, text, card, question)
+}
+
+fn asked(hub: Hub) -> #(Person, String, questions.Question) {
+  let #(person, text, card, question) = waiting(hub, question_support.arguments)
   assert string.contains(card, "```\nWhich month?")
   assert string.contains(card, "1. November  (taken without an answer)\n")
   assert string.contains(card, "2. December\n")
   // Once for each question.
   mattermost_support.pass(hub, person, [])
   assert mattermost_support.said(hub, person) == []
-  let assert Ok(Some(question)) = questions.open(hub.db, turn.id)
   assert string.contains(card, question.expires_at)
   #(person, text, question)
 }
@@ -61,6 +70,16 @@ pub fn a_number_answers_the_question_test() -> Nil {
   // The same again, before the turn goes on, is no new message.
   assert say(hub, person, "december") == ["Answered:\n```\nDecember\n```"]
   assert messages(hub, person) == [text]
+}
+
+pub fn an_option_may_look_like_a_command_test() -> Nil {
+  use hub <- mattermost_support.hub
+  let arguments =
+    string.replace(question_support.arguments, "December", "Approve draft")
+  let #(person, _, _, question) = waiting(hub, arguments)
+  assert say(hub, person, "approve draft")
+    == ["Answered:\n```\nApprove draft\n```"]
+  assert state(hub, question) == questions.Answered("Approve draft")
 }
 
 pub fn own_words_answer_the_question_test() -> Nil {

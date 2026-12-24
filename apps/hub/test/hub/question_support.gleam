@@ -3,7 +3,7 @@
 import gleam/dynamic/decode
 import gleam/http
 import gleam/json
-import gleam/result
+import gleam/option.{type Option, None, Some}
 import hub/context.{type Context}
 import hub/router
 import hub/send_support
@@ -44,18 +44,20 @@ pub fn waits(context: Context, turn: Turn, arguments: String) -> Nil {
 }
 
 /// The id of the question that the first turn of the session shows.
-pub fn card(context: Context, session: String) -> Result(String, Nil) {
+pub fn card(context: Context, session: String) -> Option(String) {
   let assert #(200, body) = support.read(context, session)
   let id = decode.at(["turn", "question", "id"], decode.string)
-  let first = decode.at(["messages"], decode.at([0], id))
-  json.parse(body, first) |> result.replace_error(Nil)
+  case json.parse(body, decode.at(["messages"], decode.list(id))) {
+    Ok([id, ..]) -> Some(id)
+    Ok([]) | Error(_) -> None
+  }
 }
 
 /// A turn that waits with one question, and the id of it.
 pub fn asked(context: Context) -> #(String, Turn, String) {
   let #(session, turn) = send_support.claimed(context)
   waits(context, turn, arguments)
-  let assert Ok(id) = card(context, session)
+  let assert Some(id) = card(context, session)
   #(session, turn, id)
 }
 

@@ -6,6 +6,7 @@ import gleam/bool
 import gleam/crypto
 import gleam/int
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 
@@ -38,6 +39,12 @@ pub fn check_question(
   )
   use _ <- result.try(
     list.try_each(options, check_text(_, "an option", option_limit)),
+  )
+  use <- bool.guard(
+    when: list.any(options, fn(option) {
+      string.contains(option, "\n") || string.contains(option, "\r")
+    }),
+    return: Error(Rule("an option must be one line")),
   )
   use <- bool.guard(
     when: list.length(different) != count,
@@ -78,17 +85,15 @@ fn check_text(text: String, what: String, limit: Int) -> Result(Nil, Rule) {
 
 /// The option that a person means by its text or its number, counted from 1. The
 /// text comes first, because an option may be a number itself.
-pub fn option_named(
-  options: List(String),
-  written: String,
-) -> Result(String, Nil) {
+pub fn option_named(options: List(String), written: String) -> Option(String) {
   let wanted = plain(written)
-  use _ <- result.try_recover(
-    list.find(options, fn(option) { plain(option) == wanted }),
-  )
-  use number <- result.try(int.parse(wanted))
-  use <- bool.guard(when: number < 1, return: Error(Nil))
-  list.drop(options, number - 1) |> list.first
+  let number = int.parse(wanted) |> result.unwrap(0)
+  case list.find(options, fn(option) { plain(option) == wanted }) {
+    Ok(option) -> Some(option)
+    Error(Nil) if number > 0 ->
+      list.drop(options, number - 1) |> list.first |> option.from_result
+    Error(Nil) -> None
+  }
 }
 
 fn plain(text: String) -> String {
