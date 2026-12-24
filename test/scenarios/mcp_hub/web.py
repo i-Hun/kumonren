@@ -32,6 +32,7 @@ engines:
     shortcut: pages
     categories: general
     enable_http: true
+    enable_http2: false
     search_url: http://pages.example:8080/search?q={query}
     results_query: results
     url_query: url
