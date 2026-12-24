@@ -147,7 +147,7 @@ pub fn share(
   given: Bool,
   seen: Int,
 ) -> Result(registry.Outcome, Stop) {
-  use Nil <- result.try(may(ctx, person, rights.Write, skill.scope))
+  use Nil <- result.try(may(ctx, person, rights.Publish, skill.scope))
   skill_hub.change_access(
     skill_hub.postgres(ctx.db),
     scopes: [skill.scope],
