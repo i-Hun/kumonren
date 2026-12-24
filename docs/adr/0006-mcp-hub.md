@@ -1,16 +1,16 @@
 # ADR-0006: MCP hub: agentgateway plus our catalog and vault
 
-Status: accepted by the owner 2026-12-23, proposed 2026-12; amended 2026-12-20 and 2026-12-23 (protocol revision, decision channel, `cowboy`). Built: token, decision channel, catalog, vault, calls ([#61](https://github.com/i-Hun/kumoren/issues/61)).
+Status: accepted by the owner 2026-12-23; amended 2026-12-20 to 2026-12-24 (protocol revision, decision channel, `cowboy`). Built: token, decision channel, catalog, vault, calls ([#61](https://github.com/i-Hun/kumoren/issues/61)).
 
 ## Context
 Hundreds of tools, many destructive; full schemas flood the context.
 
 ## Decision
 - agentgateway (Apache-2.0) handles MCP transports, checks hub JWTs, enforces hub decisions; no own policy ([§9.9](https://github.com/i-Hun/kumoren/blob/1b2283f1d56e84939cefd996ffaeb92fdfaefd8d/docs/spec/09-registry-skills-mcp.md#99-mcp-call-authorization-through-agentgateway)).
-- Ours: catalog (in the [registry](0016-registry-in-hub-postgres.md)), vault as the only home of tool credentials, tool profiles, `search → describe → call`, destructive tools hidden by default, approvals.
+- Ours: catalog (in the [registry](0016-registry-in-hub-postgres.md)), vault, the only home of tool credentials, tool profiles, `search → describe → call`, destructive tools hidden by default, approvals.
 - Revoked grant or unreachable hub: no discovery, materialization or send.
 - External MCP clients: static IdP client or PAT in v1; no DCR.
-- Bounded previews to the model; a retry never revives consumed consent ([ADR-0034](0034-approval-card-and-scopes.md)).
+- The model sees only fields in a tool's `output_schema`; a retry never revives consumed consent ([ADR-0034](0034-approval-card-and-scopes.md)).
 
 ### Protocol revision
 We speak MCP [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog). It has no `initialize` and no session: each request carries its version and its token.

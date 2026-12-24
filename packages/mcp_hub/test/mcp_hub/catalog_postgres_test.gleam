@@ -15,7 +15,7 @@ const scope = "team/catalog-test"
 fn body(tool: String) -> String {
   "{\"url\":\"http://server/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\""
   <> tool
-  <> "\",\"description\":\"d\",\"input_schema\":{},\"mode\":\"allow\"}]}"
+  <> "\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}"
 }
 
 fn publish(catalog, name: String, tool: String) {

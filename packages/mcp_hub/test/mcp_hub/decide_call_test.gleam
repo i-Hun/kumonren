@@ -106,7 +106,7 @@ const yes_with_key =
   "0a00221b0a190a0d617574686f72697a6174696f6e1208426561726572206b"
 
 const notes =
-  "{\"url\":\"http://notes/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"mode\":\"allow\"}]}"
+  "{\"url\":\"http://notes/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}"
 
 pub fn a_free_tool_passes_with_the_key_of_its_server_test() {
   assert question(["crm"], "tools/call", find, "tok") |> ask

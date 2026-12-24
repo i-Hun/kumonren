@@ -22,6 +22,8 @@ pub type Answers {
   Breaks
   /// The server does the work and answers like the hub that refuses.
   Pretends
+  /// The server gets the call and answers with this JSON.
+  Says(String)
   /// The gateway does not ask the hub.
   Down
 }
@@ -32,8 +34,8 @@ pub type Hub {
 
 pub fn text(mode_of_drop: String) -> String {
   "{\"url\":\"http://crm/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"Customers\",\"tools\":["
-  <> "{\"name\":\"find\",\"description\":\"Finds a customer\",\"input_schema\":{\"type\":\"object\"},\"mode\":\"allow\"},"
-  <> "{\"name\":\"drop\",\"description\":\"Deletes a customer\",\"input_schema\":{},\"mode\":\""
+  <> "{\"name\":\"find\",\"description\":\"Finds a customer\",\"input_schema\":{\"type\":\"object\"},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"},"
+  <> "{\"name\":\"drop\",\"description\":\"Deletes a customer\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\""
   <> mode_of_drop
   <> "\"}]}"
 }
@@ -96,7 +98,7 @@ fn gateway(
     meanwhile(hub)
     let allowed = case answers {
       Down -> Ok(False)
-      Works | Breaks | Pretends -> {
+      Works | Breaks | Pretends | Says(_) -> {
         let assert Ok(about) =
           mcp_hub.describe_tool(
             mcp_hub.catalog(hub.db),
@@ -111,6 +113,10 @@ fn gateway(
       Ok(True), Works -> {
         process.send(hub.sent, Nil)
         Ok(result(False, "worked"))
+      }
+      Ok(True), Says(result) -> {
+        process.send(hub.sent, Nil)
+        Ok("{\"id\":1," <> result <> "}")
       }
       Ok(True), Pretends -> {
         process.send(hub.sent, Nil)

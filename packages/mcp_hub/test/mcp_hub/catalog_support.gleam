@@ -18,12 +18,14 @@ pub const crm =
       \"name\": \"find_customer\",
       \"description\": \"Finds a customer by name\",
       \"input_schema\": {\"type\": \"object\", \"x\": [1, 1.5, true, null]},
+      \"output_schema\": {\"type\": \"object\", \"properties\": {}},
       \"mode\": \"allow\"
     },
     {
       \"name\": \"delete_customer\",
       \"description\": \"Deletes a customer for good\",
       \"input_schema\": {},
+      \"output_schema\": {\"type\": \"string\"},
       \"mode\": \"ask\"
     }
   ]
@@ -65,6 +67,7 @@ pub const mail =
       \"name\": \"send\",
       \"description\": \"Отправляет письмо клиенту\",
       \"input_schema\": {},
+      \"output_schema\": {\"type\": \"string\"},
       \"mode\": \"ask\"
     }
   ]

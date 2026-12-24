@@ -49,6 +49,11 @@ pub fn a_text_is_checked_before_it_is_published_test() {
   // No mode has no default.
   assert problem(",\n      \"mode\": \"ask\"", "")
     == "tools.1.mode: expected Field, found Nothing"
+  // Nobody may forget to say what the model sees of an answer.
+  assert problem("\"output_schema\": {\"type\": \"string\"},", "")
+    == "tools.1.output_schema: expected Field, found Nothing"
+  assert problem("{\"type\": \"string\"}", "{\"$ref\": \"#/a\"}")
+    == "tools.1.output_schema: expected a schema without \"$ref\", found Dict"
   assert problem("delete_customer", "find_customer")
     == "tool find_customer: it is there twice"
   assert problem("delete_customer", "delete customer")

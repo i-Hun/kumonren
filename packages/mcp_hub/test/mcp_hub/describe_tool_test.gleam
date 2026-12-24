@@ -1,5 +1,7 @@
 //// One tool of the catalog, for those who may use it.
 
+import gleam/json
+import mcp_calls
 import mcp_hub
 import mcp_hub/catalog_support.{everything, store}
 import mcp_hub/describe_tool/handler
@@ -20,12 +22,18 @@ pub fn a_tool_outside_of_the_scopes_does_not_exist_test() {
 pub fn a_description_has_the_whole_schema_test() {
   let assert Ok(tool) =
     mcp_hub.describe_tool(store(), everything, "crm/find_customer")
+  let assert Ok(output) =
+    json.parse(
+      "{\"type\":\"object\",\"properties\":{}}",
+      mcp_calls.output_schema_decoder(),
+    )
   assert tool
     == handler.Description(
       server: "crm",
       name: "find_customer",
       description: "Finds a customer by name",
       input_schema: "{\"type\":\"object\",\"x\":[1,1.5,true,null]}",
+      output:,
       asks: False,
       protocol: "2026-07-28",
     )

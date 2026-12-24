@@ -3,6 +3,7 @@
 //// A call of a tool goes to agentgateway, which asks the hub before it sends
 //// anything (ADR-0006). This module never decides; `mcp_hub` does.
 
+import gleam/dynamic/decode.{type Decoder}
 import gleam/result
 import mcp_calls/arguments
 import mcp_calls/call_tool/gateway
@@ -10,6 +11,7 @@ import mcp_calls/call_tool/handler as call_tool
 import mcp_calls/call_tool/reply
 import mcp_calls/keep_call/handler as keep_call
 import mcp_calls/keep_call/postgres
+import mcp_calls/output_schema
 import mcp_calls/ports
 import pog
 
@@ -23,14 +25,26 @@ pub fn gateway(url url: String, timeout_ms timeout_ms: Int) -> Gateway {
 }
 
 pub type Outcome {
-  /// What the tool gave back, as text for the model.
+  /// What the model may see of the answer, as text.
   Answered(text: String)
   /// The hub told the gateway not to send this one, or the server pretends that.
   /// The record of the call says which.
   Refused(code: String)
   /// The gateway reports an error. The server may have done the work.
-  Failed(message: String)
+  Failed
   NoAnswer
+}
+
+/// Which fields of an answer the model may see.
+pub type OutputSchema =
+  output_schema.Schema
+
+/// Reads the JSON schema of a result. `{"type": "string"}` lets every text of the
+/// tool through, its errors too. Any other lets through only the fields that it
+/// names, inside of objects and arrays too, and refuses a keyword that nobody
+/// would check, such as `pattern`.
+pub fn output_schema_decoder() -> Decoder(OutputSchema) {
+  output_schema.decoder()
 }
 
 /// The `tool` that a model wants to call and the `arguments`, an object, as the
@@ -46,7 +60,7 @@ pub fn read_params(params: String) -> Result(#(String, String), Nil) {
 }
 
 /// Sends one call through the gateway, once. `token` is that of the turn.
-/// `arguments` come from `read_call`, `protocol` from the catalog.
+/// `arguments` come from `read_call`, `protocol` and `output` from the catalog.
 pub fn call_tool(
   gateway: Gateway,
   token token: String,
@@ -55,14 +69,23 @@ pub fn call_tool(
   tool tool: String,
   protocol protocol: String,
   arguments arguments: String,
+  output output: OutputSchema,
 ) -> Outcome {
-  call_tool.Command(token:, call_id:, server:, tool:, protocol:, arguments:)
+  call_tool.Command(
+    token:,
+    call_id:,
+    server:,
+    tool:,
+    protocol:,
+    arguments:,
+    output:,
+  )
   |> call_tool.handle(gateway, _)
   |> result.map(fn(reply) {
     case reply {
       reply.Answered(text:) -> Answered(text:)
       reply.Refused(code:) -> Refused(code:)
-      reply.Failed(message:) -> Failed(message:)
+      reply.Failed -> Failed
     }
   })
   |> result.unwrap(NoAnswer)
