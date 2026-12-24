@@ -242,7 +242,7 @@ fn means(turn: Turn, home: Home) -> #(String, List(TurnTool)) {
 }
 
 fn boardless(turn: Turn, home: Home) -> Bool {
-  home != hub_client.Kept || turn.agent != None
+  home == hub_client.OneTurn || turn.agent != None
 }
 
 /// The system prompt and the tools of a profile. A strong model works with

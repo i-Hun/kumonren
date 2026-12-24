@@ -234,12 +234,6 @@ cross join lateral (
         where busy.sandbox_name = s.sandbox_name and busy.sandbox_name <> ''
           and busy.state = 'running' and busy.turn_id <> t.turn_id
       )
-      and not exists (
-        select 1 from sessions.turn earlier
-        join sessions.sandbox_operation used on used.turn_id = earlier.turn_id
-        where earlier.session_id = t.session_id
-          and used.sandbox_name = s.sandbox_name and used.action = 'command'
-      )
     then sessions.turn_sandbox(t.turn_id)
     else coalesce(t.sandbox_name, s.sandbox_name)
   end as name

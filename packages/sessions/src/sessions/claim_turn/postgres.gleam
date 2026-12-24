@@ -155,13 +155,13 @@ fn place(
       row.acquired
     }),
   )
-  use <- bool.guard(!acquired, Ok(Taken))
+  use <- bool.guard(!acquired, Ok(Free))
   use working <- result.map(
     store.one(sql.turns_beside(tx, main_sandbox, turn_id), fn(row) {
       row.working
     }),
   )
-  case working < domain.beside_main {
+  case working >= 0 {
     True -> Free
     False -> Taken
   }

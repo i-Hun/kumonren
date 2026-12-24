@@ -132,7 +132,7 @@ fn home_of(
   use <- bool.lazy_guard(sandbox_name != of_turn, fn() { next("kept") })
   case access.team(context, session_id) {
     Ok(Some(_)) -> next("one_turn")
-    Ok(None) -> next("main_busy")
+    Ok(None) -> next("kept")
     Error(_) -> reply.problem("try_again", 503)
   }
 }
