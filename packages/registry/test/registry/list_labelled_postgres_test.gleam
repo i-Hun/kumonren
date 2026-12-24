@@ -3,7 +3,7 @@
 
 import gleam/list
 import registry
-import registry/db.{fresh, move, publish, start, with_db}
+import registry/db
 
 fn labelled(
   store: registry.Store,
@@ -21,38 +21,38 @@ fn labelled(
   list.map(found, fn(listed) { #(listed.0, { listed.1 }.number) })
 }
 
-pub fn the_list_follows_the_label_test() {
-  use db <- with_db
+pub fn the_list_follows_the_label_test() -> Nil {
+  use db <- db.with_db
   let store = registry.postgres(db)
-  let record = fresh()
-  publish(store, record, 1, "a")
+  let record = db.fresh()
+  db.publish(store, record, 1, "a")
   assert labelled(store, [record.scope], []) == []
-  let assert Ok(_) = move(store, record, 1, 0, "ann")
-  publish(store, record, 2, "b")
+  let assert Ok(_) = db.move(store, record, 1, 0, "ann")
+  db.publish(store, record, 2, "b")
   assert labelled(store, [record.scope], []) == [#(record, 1)]
-  let assert Ok(_) = move(store, record, 2, 1, "ann")
-  let assert Ok(_) = start(store, record, 3, "c")
+  let assert Ok(_) = db.move(store, record, 2, 1, "ann")
+  let assert Ok(_) = db.start(store, record, 3, "c")
   assert labelled(store, [record.scope], []) == [#(record, 2)]
-  let assert Ok(_) = move(store, record, 1, 2, "ann")
+  let assert Ok(_) = db.move(store, record, 1, 2, "ann")
   assert labelled(store, [record.scope], []) == [#(record, 1)]
 }
 
-pub fn only_whole_scopes_and_single_records_are_listed_test() {
-  use db <- with_db
+pub fn only_whole_scopes_and_single_records_are_listed_test() -> Nil {
+  use db <- db.with_db
   let store = registry.postgres(db)
-  let own = fresh()
-  let single = fresh()
+  let own = db.fresh()
+  let single = db.fresh()
   let records = [
     own,
     registry.Record(..own, name: "year-report"),
     registry.Record(..own, kind: registry.McpServer),
     single,
     registry.Record(..single, name: "year-report"),
-    fresh(),
+    db.fresh(),
   ]
   list.each(records, fn(record) {
-    publish(store, record, 1, "a")
-    let assert Ok(_) = move(store, record, 1, 0, "ann")
+    db.publish(store, record, 1, "a")
+    let assert Ok(_) = db.move(store, record, 1, 0, "ann")
   })
   assert labelled(store, [own.scope], [])
     == [#(own, 1), #(registry.Record(..own, name: "year-report"), 1)]

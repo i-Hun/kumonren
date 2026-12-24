@@ -7,17 +7,22 @@ import hub/model_profile.{Free, Guided}
 import hub/support
 import models
 
-fn read(values: List(#(String, String))) {
+fn read(
+  values: List(#(String, String)),
+) -> Result(config.Config, config.ConfigError) {
   let values = dict.from_list(values)
   config.read(dict.get(values, _))
 }
 
 /// The settings with one of them changed.
-fn with(name: String, value: String) {
+fn with(
+  name: String,
+  value: String,
+) -> Result(config.Config, config.ConfigError) {
   read(list.append(support.settings(), [#(name, value)]))
 }
 
-pub fn hub_listens_only_locally_by_default_test() {
+pub fn hub_listens_only_locally_by_default_test() -> Nil {
   let assert Ok(config) = read(support.settings())
   assert config.bind == "127.0.0.1"
   assert config.port == 4000
@@ -27,7 +32,7 @@ pub fn hub_listens_only_locally_by_default_test() {
   assert config.input_tokens == 99_000
 }
 
-pub fn keys_model_price_and_limits_have_no_default_test() {
+pub fn keys_model_price_and_limits_have_no_default_test() -> Nil {
   use name <- list.each([
     "DATABASE_URL", "KUMOREN_TOKEN", "KUMOREN_ENGINE_TOKEN", "KUMOREN_TURN_KEY",
     "KUMOREN_MODEL", "KUMOREN_MODEL_PROFILE", "KUMOREN_PRICE_VERSION",
@@ -40,7 +45,7 @@ pub fn keys_model_price_and_limits_have_no_default_test() {
   assert read(rest) == Error(Missing(name))
 }
 
-pub fn the_model_profile_is_free_or_guided_test() {
+pub fn the_model_profile_is_free_or_guided_test() -> Nil {
   let name = "KUMOREN_MODEL_PROFILE"
   let assert Ok(free) = with(name, "free")
   assert free.model_profile == Free
@@ -50,24 +55,24 @@ pub fn the_model_profile_is_free_or_guided_test() {
   assert with(name, value) == Error(Invalid(name))
 }
 
-pub fn short_secrets_are_refused_test() {
+pub fn short_secrets_are_refused_test() -> Nil {
   use name <- list.each([
     "KUMOREN_TOKEN", "KUMOREN_ENGINE_TOKEN", "KUMOREN_TURN_KEY",
   ])
   assert with(name, "secret") == Error(Invalid(name))
 }
 
-pub fn the_engine_does_not_share_the_token_of_the_user_test() {
+pub fn the_engine_does_not_share_the_token_of_the_user_test() -> Nil {
   assert with("KUMOREN_ENGINE_TOKEN", support.access_token)
     == Error(Invalid("KUMOREN_ENGINE_TOKEN"))
 }
 
-pub fn the_turn_key_is_no_bearer_token_test() {
+pub fn the_turn_key_is_no_bearer_token_test() -> Nil {
   use token <- list.each([support.access_token, support.engine_token])
   assert with("KUMOREN_TURN_KEY", token) == Error(Invalid("KUMOREN_TURN_KEY"))
 }
 
-pub fn another_turn_key_is_optional_and_a_secret_of_its_own_test() {
+pub fn another_turn_key_is_optional_and_a_secret_of_its_own_test() -> Nil {
   let name = "KUMOREN_TURN_KEY_OTHER"
   let assert Ok(config) = read(support.settings())
   let assert Ok(empty) = with(name, "")
@@ -87,12 +92,12 @@ pub fn another_turn_key_is_optional_and_a_secret_of_its_own_test() {
   assert with(name, value) == Error(Invalid(name))
 }
 
-pub fn the_key_of_the_provider_is_its_own_secret_test() {
+pub fn the_key_of_the_provider_is_its_own_secret_test() -> Nil {
   assert with("KUMOREN_MODEL_KEY", support.engine_token)
     == Error(Invalid("KUMOREN_MODEL_KEY"))
 }
 
-pub fn an_unusable_provider_is_refused_test() {
+pub fn an_unusable_provider_is_refused_test() -> Nil {
   use #(name, value) <- list.each([
     #("KUMOREN_MODEL_URL", "ftp://provider/v1"),
     #("KUMOREN_MODEL_URL", "http://provider/v1?key=1"),
@@ -104,13 +109,13 @@ pub fn an_unusable_provider_is_refused_test() {
   assert with(name, value) == Error(Invalid(name))
 }
 
-pub fn a_claim_lasts_from_three_seconds_to_fifteen_minutes_test() {
+pub fn a_claim_lasts_from_three_seconds_to_fifteen_minutes_test() -> Nil {
   use #(value, seconds) <- list.each([#("3", 3), #("900", 900)])
   let assert Ok(config) = with("KUMOREN_CLAIM_SECONDS", value)
   assert config.claim_seconds == seconds
 }
 
-pub fn broken_numbers_are_refused_test() {
+pub fn broken_numbers_are_refused_test() -> Nil {
   use #(name, value) <- list.each([
     #("PORT", "http"),
     #("KUMOREN_INPUT_PRICE", "0"),
@@ -127,7 +132,7 @@ pub fn broken_numbers_are_refused_test() {
   assert with(name, value) == Error(Invalid(name))
 }
 
-pub fn no_user_engine_or_signing_secret_can_authorize_the_launcher_test() {
+pub fn no_user_engine_or_signing_secret_can_authorize_the_launcher_test() -> Nil {
   use secret <- list.each([
     support.access_token,
     support.engine_token,
@@ -141,7 +146,7 @@ pub fn no_user_engine_or_signing_secret_can_authorize_the_launcher_test() {
   assert read(values) == Error(Invalid("LAUNCHER_TOKEN"))
 }
 
-pub fn the_launcher_token_is_not_sent_to_the_provider_test() {
+pub fn the_launcher_token_is_not_sent_to_the_provider_test() -> Nil {
   let secret = "launcher-0123456789abcdef0123456789abcdef"
   let values =
     list.append(support.settings(), [
@@ -152,7 +157,7 @@ pub fn the_launcher_token_is_not_sent_to_the_provider_test() {
   assert read(values) == Error(Invalid("KUMOREN_MODEL_KEY"))
 }
 
-pub fn launcher_requires_a_base_url_and_a_secret_test() {
+pub fn launcher_requires_a_base_url_and_a_secret_test() -> Nil {
   let url = "KUMOREN_LAUNCHER_URL"
   let token = "LAUNCHER_TOKEN"
   let base = "http://launcher:4001"
@@ -170,7 +175,7 @@ pub fn launcher_requires_a_base_url_and_a_secret_test() {
   assert with(url, bad) == Error(Invalid(url))
 }
 
-pub fn the_receiver_and_the_approval_time_are_checked_test() {
+pub fn the_receiver_and_the_approval_time_are_checked_test() -> Nil {
   let read = fn(extra) {
     let values = dict.from_list(list.append(support.settings(), extra))
     config.read(dict.get(values, _))
@@ -196,7 +201,7 @@ pub fn the_receiver_and_the_approval_time_are_checked_test() {
   })
 }
 
-pub fn images_are_off_until_their_tokens_are_set_test() {
+pub fn images_are_off_until_their_tokens_are_set_test() -> Nil {
   let name = "KUMOREN_MODEL_IMAGE_TOKENS"
   let tokens = fn(config: config.Config) { models.image_tokens(config.route) }
   let assert Ok(unset) = read(support.settings())
@@ -212,7 +217,7 @@ pub fn images_are_off_until_their_tokens_are_set_test() {
 }
 
 /// A part of them would leave the hub without servers in silence.
-pub fn the_settings_of_mcp_servers_come_together_test() {
+pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
   let settings = [
     #("KUMOREN_MCP_CERTIFICATES", "/certificates"),
     #("KUMOREN_MCP_SECRET", string.repeat("m", 32)),

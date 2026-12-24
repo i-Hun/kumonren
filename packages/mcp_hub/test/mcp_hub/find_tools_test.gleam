@@ -7,29 +7,32 @@ import gleam/result
 import gleam/string
 import mcp_hub
 import mcp_hub/catalog.{Entry}
-import mcp_hub/catalog_support.{everything, store}
+import mcp_hub/catalog_support
 import mcp_hub/ports
 
 fn find(scopes: List(String), text: String) -> List(String) {
   let assert Ok(found) =
-    mcp_hub.find_tools(store(), scopes:, text:, report: fn(_) { Nil })
+    mcp_hub.find_tools(catalog_support.store(), scopes:, text:, report: fn(_) {
+      Nil
+    })
   list.map(found, fn(tool) { tool.reference })
 }
 
-pub fn the_best_answer_comes_first_test() {
-  assert find(everything, "find a customer")
+pub fn the_best_answer_comes_first_test() -> Nil {
+  assert find(catalog_support.everything, "find a customer")
     == ["crm/find_customer", "crm/delete_customer"]
-  assert find(everything, "delete customer")
+  assert find(catalog_support.everything, "delete customer")
     == ["crm/delete_customer", "crm/find_customer"]
-  assert find(everything, "отправить письма") == ["mail/send"]
-  assert find(everything, "«Письмо» — клиентам!") == ["mail/send"]
-  assert find(everything, "[delete] {customers}")
+  assert find(catalog_support.everything, "отправить письма") == ["mail/send"]
+  assert find(catalog_support.everything, "«Письмо» — клиентам!")
+    == ["mail/send"]
+  assert find(catalog_support.everything, "[delete] {customers}")
     == ["crm/delete_customer", "crm/find_customer"]
-  assert find(everything, "weather") == []
-  assert find(everything, "") == []
+  assert find(catalog_support.everything, "weather") == []
+  assert find(catalog_support.everything, "") == []
 }
 
-pub fn a_list_of_found_tools_is_short_test() {
+pub fn a_list_of_found_tools_is_short_test() -> Nil {
   let tools =
     list.repeat(Nil, 30)
     |> list.index_map(fn(_, index) {
@@ -37,7 +40,7 @@ pub fn a_list_of_found_tools_is_short_test() {
       <> string.inspect(index)
       <> "\",\"description\":\""
       <> string.repeat("long report ", 100)
-      <> "\",\"input_schema\":{},\"mode\":\"allow\"}"
+      <> "\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}"
     })
   let body =
     "{\"url\":\"http://r/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"r\",\"tools\":["
@@ -45,30 +48,38 @@ pub fn a_list_of_found_tools_is_short_test() {
     <> "]}"
   let store =
     ports.Catalog(
-      ..store(),
+      ..catalog_support.store(),
       entries: fn() { Ok([Entry("reports", "installation")]) },
       body: fn(_) { Ok(Some(body)) },
     )
   let assert Ok(found) =
-    mcp_hub.find_tools(store, everything, "report", report: fn(_) { Nil })
+    mcp_hub.find_tools(
+      store,
+      catalog_support.everything,
+      "report",
+      report: fn(_) { Nil },
+    )
   assert list.length(found) == 8
   assert list.all(found, fn(tool) { string.length(tool.description) == 301 })
 }
 
-pub fn a_store_that_does_not_answer_is_not_an_empty_catalog_test() {
+pub fn a_store_that_does_not_answer_is_not_an_empty_catalog_test() -> Nil {
   let store =
-    ports.Catalog(..store(), body: fn(_) { Error(ports.StoreUnavailable) })
+    ports.Catalog(..catalog_support.store(), body: fn(_) {
+      Error(ports.StoreUnavailable)
+    })
   let unavailable = Error(mcp_hub.CatalogUnavailable)
-  let found = mcp_hub.find_tools(store, everything, "send", fn(_) { Nil })
+  let found =
+    mcp_hub.find_tools(store, catalog_support.everything, "send", fn(_) { Nil })
   assert found |> result.replace(Nil) == unavailable
-  assert mcp_hub.describe_tool(store, everything, "mail/send")
+  assert mcp_hub.describe_tool(store, catalog_support.everything, "mail/send")
     |> result.replace(Nil)
     == unavailable
   assert mcp_hub.routes(store, fn(_) { Nil }) |> result.replace(Nil)
     == unavailable
 }
 
-pub fn a_tool_outside_of_the_scopes_is_not_found_test() {
+pub fn a_tool_outside_of_the_scopes_is_not_found_test() -> Nil {
   assert find(["installation"], "customer") == []
   assert find([], "customer") == []
 }
@@ -80,7 +91,7 @@ fn found_in(tools: List(#(String, String)), text: String) -> List(String) {
       <> tool.0
       <> "\",\"description\":\""
       <> tool.1
-      <> "\",\"input_schema\":{},\"mode\":\"allow\"}"
+      <> "\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}"
     })
   let body =
     "{\"url\":\"http://r/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"r\",\"tools\":["
@@ -88,16 +99,18 @@ fn found_in(tools: List(#(String, String)), text: String) -> List(String) {
     <> "]}"
   let store =
     ports.Catalog(
-      ..store(),
+      ..catalog_support.store(),
       entries: fn() { Ok([Entry("git", "installation")]) },
       body: fn(_) { Ok(Some(body)) },
     )
   let assert Ok(found) =
-    mcp_hub.find_tools(store, everything, text, report: fn(_) { Nil })
+    mcp_hub.find_tools(store, catalog_support.everything, text, report: fn(_) {
+      Nil
+    })
   list.map(found, fn(tool) { tool.reference })
 }
 
-pub fn a_word_of_most_tools_says_little_test() {
+pub fn a_word_of_most_tools_says_little_test() -> Nil {
   let tools = [
     #("create_page", "Creates the page for the wiki from the text"),
     #("create_pr", "Opens a pull request (PR)"),
@@ -123,14 +136,14 @@ pub fn a_word_of_most_tools_says_little_test() {
   assert !list.contains(found_in(tools, "the report for sales"), "git/wait")
 }
 
-pub fn words_are_found_in_names_and_other_scripts_test() {
+pub fn words_are_found_in_names_and_other_scripts_test() -> Nil {
   assert found_in([#("findCustomer", "d")], "customer") == ["git/findCustomer"]
   let weather = [#("weather", "查询天气。")]
   assert found_in(weather, "查询天气？") == ["git/weather"]
 }
 
 /// More tools are like the word than the list has room for.
-pub fn the_word_itself_comes_before_words_like_it_test() {
+pub fn the_word_itself_comes_before_words_like_it_test() -> Nil {
   let repositories =
     list.map(
       ["add", "copy", "drop", "find", "get", "list", "move", "new"],
@@ -157,15 +170,15 @@ pub fn the_word_itself_comes_before_words_like_it_test() {
     == ["git/customers", "git/a1"]
 }
 
-pub fn the_name_of_the_server_does_not_matter_for_a_tie_test() {
+pub fn the_name_of_the_server_does_not_matter_for_a_tie_test() -> Nil {
   let tool = fn(name) {
     "{\"url\":\"http://r/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\""
     <> name
-    <> "\",\"description\":\"d\",\"input_schema\":{},\"mode\":\"allow\"}]}"
+    <> "\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}"
   }
   let store =
     ports.Catalog(
-      ..store(),
+      ..catalog_support.store(),
       entries: fn() {
         Ok([Entry("git", "installation"), Entry("long-name", "installation")])
       },
@@ -177,12 +190,14 @@ pub fn the_name_of_the_server_does_not_matter_for_a_tie_test() {
       },
     )
   let assert Ok(found) =
-    mcp_hub.find_tools(store, everything, "report", fn(_) { Nil })
+    mcp_hub.find_tools(store, catalog_support.everything, "report", fn(_) {
+      Nil
+    })
   assert list.map(found, fn(tool) { tool.reference })
     == ["long-name/report", "git/get_report"]
 }
 
-pub fn an_ending_does_not_hide_a_word_test() {
+pub fn an_ending_does_not_hide_a_word_test() -> Nil {
   use #(text, asked) <- list.each([
     #("Lists bugs", "bug"),
     #("Shows a log", "logs"),
@@ -201,13 +216,13 @@ pub fn an_ending_does_not_hide_a_word_test() {
 }
 
 /// A capital letter in the question changes nothing.
-pub fn a_part_of_a_product_name_finds_no_other_product_test() {
+pub fn a_part_of_a_product_name_finds_no_other_product_test() -> Nil {
   let tools = [#("add", "Adds to GitLab"), #("create_long", "Adds to GitHub")]
   assert found_in(tools, "GitHub") == ["git/create_long"]
 }
 
 /// Names of tools and products are written in many ways.
-pub fn a_name_is_found_whole_and_by_its_parts_test() {
+pub fn a_name_is_found_whole_and_by_its_parts_test() -> Nil {
   let same = fn(name, asked) {
     use asked <- list.each(asked)
     assert #(asked, found_in([#("x", name)], asked)) == #(asked, ["git/x"])
@@ -224,18 +239,23 @@ pub fn a_name_is_found_whole_and_by_its_parts_test() {
   assert found_in([#("HTTP", "Calls APIs")], "ap") == []
 }
 
-pub fn a_found_tool_says_whether_a_person_is_asked_test() {
+pub fn a_found_tool_says_whether_a_person_is_asked_test() -> Nil {
   let assert Ok(found) =
-    mcp_hub.find_tools(store(), everything, "customer", fn(_) { Nil })
+    mcp_hub.find_tools(
+      catalog_support.store(),
+      catalog_support.everything,
+      "customer",
+      fn(_) { Nil },
+    )
   assert list.map(found, fn(tool) { #(tool.reference, tool.asks) })
     == [#("crm/find_customer", False), #("crm/delete_customer", True)]
 }
 
-pub fn a_long_question_is_cut_test() {
+pub fn a_long_question_is_cut_test() -> Nil {
   let noise = list.repeat("noise", 50_000) |> string.join(" ")
-  assert find(everything, "customer " <> noise)
+  assert find(catalog_support.everything, "customer " <> noise)
     == ["crm/find_customer", "crm/delete_customer"]
-  assert find(everything, noise <> " customer") == []
+  assert find(catalog_support.everything, noise <> " customer") == []
   let words = "b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 "
   assert find(["team/sales"], words <> "customer") != []
   assert find(["team/sales"], words <> "b16 customer") == []

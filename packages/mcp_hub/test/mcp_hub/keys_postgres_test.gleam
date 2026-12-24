@@ -6,11 +6,11 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import mcp_hub
-import mcp_hub/catalog_support.{crm}
+import mcp_hub/catalog_support
 import mcp_hub/support
 import mcp_hub/vault
 
-pub fn a_new_key_takes_the_place_of_the_last_test() {
+pub fn a_new_key_takes_the_place_of_the_last_test() -> Nil {
   use _, db <- support.with_store
   let catalog = mcp_hub.catalog(db)
   let assert Ok(keys) = mcp_hub.keys(db, string.repeat("s", 32))
@@ -28,7 +28,13 @@ pub fn a_new_key_takes_the_place_of_the_last_test() {
   }
   assert keep("x-key", "one") == Error(mcp_hub.NoSuchServer)
   let assert Ok(_) =
-    mcp_hub.publish_server(catalog, "installation", server, crm, person: "ada")
+    mcp_hub.publish_server(
+      catalog,
+      "installation",
+      server,
+      catalog_support.crm,
+      person: "ada",
+    )
   assert keys.find(server) == Ok(None)
   assert keep("x-key", "one") == Ok("https://crm.example/mcp")
   assert keep("authorization", "two") == Ok("https://crm.example/mcp")
@@ -36,7 +42,7 @@ pub fn a_new_key_takes_the_place_of_the_last_test() {
   assert sealed.header == "authorization"
   assert vault.open(keys.vault, sealed) == Ok("two")
   // The server moves, and gets its key again for the new address.
-  let moved = string.replace(crm, "crm.example", "new.example")
+  let moved = string.replace(catalog_support.crm, "crm.example", "new.example")
   let assert Ok(_) =
     mcp_hub.publish_server(catalog, "installation", server, moved, "ada")
   let assert Ok(Some(sealed)) = keys.find(server)

@@ -91,7 +91,7 @@ fn told(world: World) -> watch.Report {
   }
 }
 
-pub fn an_idle_sandbox_stops_after_its_last_command_test() {
+pub fn an_idle_sandbox_stops_after_its_last_command_test() -> Nil {
   let world = world(idle_ms: 100)
   assert process.receive(world.stops, 50) == Error(Nil)
   let assert Ok(stop) = process.receive(world.stops, 1000)
@@ -99,7 +99,7 @@ pub fn an_idle_sandbox_stops_after_its_last_command_test() {
   assert told(world) == Ok([#(name(), Ok(Nil))])
 }
 
-pub fn a_command_longer_than_the_limit_is_not_interrupted_test() {
+pub fn a_command_longer_than_the_limit_is_not_interrupted_test() -> Nil {
   let world = world(idle_ms: 100)
   let ended = process.new_subject()
   process.spawn(fn() {
@@ -109,15 +109,16 @@ pub fn a_command_longer_than_the_limit_is_not_interrupted_test() {
   assert process.receive(world.commands, 0) == Ok("long")
   assert process.receive(ended, 1000) == Ok(done())
   let assert Ok(_) = process.receive(world.stops, 1000)
+  Nil
 }
 
-pub fn a_command_with_an_unknown_outcome_may_still_run_test() {
+pub fn a_command_with_an_unknown_outcome_may_still_run_test() -> Nil {
   let world = world(idle_ms: 100)
   assert world.driver.run(name(), command("lost", ms: 1)) == lost()
   assert process.receive(world.stops, 300) == Error(Nil)
 }
 
-pub fn a_command_during_a_stop_does_not_reach_the_sandbox_test() {
+pub fn a_command_during_a_stop_does_not_reach_the_sandbox_test() -> Nil {
   let world = world(idle_ms: 10)
   // The driver was asked to stop and has not answered yet.
   let assert Ok(stop) = process.receive(world.stops, 1000)
@@ -127,7 +128,7 @@ pub fn a_command_during_a_stop_does_not_reach_the_sandbox_test() {
   process.send(stop, Ok(Nil))
 }
 
-pub fn a_start_waits_for_the_end_of_a_stop_test() {
+pub fn a_start_waits_for_the_end_of_a_stop_test() -> Nil {
   let world = world(idle_ms: 200)
   let assert Ok(stop) = process.receive(world.stops, 1000)
   let started = process.new_subject()
@@ -140,7 +141,7 @@ pub fn a_start_waits_for_the_end_of_a_stop_test() {
   assert process.receive(started, 1000) == Ok(Ok(Nil))
 }
 
-pub fn a_failed_stop_is_told_and_tried_again_test() {
+pub fn a_failed_stop_is_told_and_tried_again_test() -> Nil {
   let world = world(idle_ms: 10)
   let assert Ok(stop) = process.receive(world.stops, 1000)
   process.send(stop, lost())
@@ -150,13 +151,13 @@ pub fn a_failed_stop_is_told_and_tried_again_test() {
   assert told(world) == Ok([#(name(), Ok(Nil))])
 }
 
-pub fn without_the_list_nothing_is_stopped_test() {
+pub fn without_the_list_nothing_is_stopped_test() -> Nil {
   let door = handler.Door(claim: fn(_) { True }, release: fn() { Nil })
   assert handler.handle(support.failing(ports.Unavailable("lost")), door)
     == Error(ports.Unavailable("lost"))
 }
 
-pub fn a_sandbox_that_stopped_meanwhile_is_not_a_failure_test() {
+pub fn a_sandbox_that_stopped_meanwhile_is_not_a_failure_test() -> Nil {
   let door = handler.Door(claim: fn(_) { True }, release: fn() { Nil })
   let driver =
     Driver(..support.failing(ports.NotRunning), awake: fn() { Ok([name()]) })

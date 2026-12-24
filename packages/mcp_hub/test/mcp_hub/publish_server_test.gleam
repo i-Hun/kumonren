@@ -3,21 +3,41 @@
 import gleam/list
 import gleam/string
 import mcp_hub
-import mcp_hub/catalog_support.{crm, store}
+import mcp_hub/catalog_support
 import mcp_hub/ports
 
 const not_plain = "url is not a plain HTTP address"
 
-fn publish(name: String, body: String) {
-  mcp_hub.publish_server(store(), "installation", name, body, person: "ada")
+fn publish(
+  name: String,
+  body: String,
+) -> Result(mcp_hub.Published, mcp_hub.CatalogRefusal) {
+  mcp_hub.publish_server(
+    catalog_support.store(),
+    "installation",
+    name,
+    body,
+    person: "ada",
+  )
 }
 
-pub fn a_text_is_checked_before_it_is_published_test() {
-  assert publish("crm", crm) == Ok(mcp_hub.Published(1))
+pub fn a_text_is_checked_before_it_is_published_test() -> Nil {
+  assert publish("crm", catalog_support.crm) == Ok(mcp_hub.Published(1))
   let problem = fn(from, to) {
-    case publish("crm", string.replace(crm, from, to)) {
+    let outcome = publish("crm", string.replace(catalog_support.crm, from, to))
+    case outcome {
       Error(mcp_hub.BadServer(problem:)) -> problem
-      other -> "not refused: " <> string.inspect(other)
+      Ok(_)
+      | Error(mcp_hub.BadServerName)
+      | Error(mcp_hub.ServerNameTaken)
+      | Error(mcp_hub.NoSuchTool)
+      | Error(mcp_hub.NoSuchServer)
+      | Error(mcp_hub.BadHeader)
+      | Error(mcp_hub.BadKey)
+      | Error(mcp_hub.NoKeyWithSession)
+      | Error(mcp_hub.CatalogUnavailable)
+      | Error(mcp_hub.CatalogBroken(_)) ->
+        "not refused: " <> string.inspect(outcome)
     }
   }
   assert problem("https://crm.example/mcp", "file:///etc/passwd") == not_plain
@@ -49,6 +69,11 @@ pub fn a_text_is_checked_before_it_is_published_test() {
   // No mode has no default.
   assert problem(",\n      \"mode\": \"ask\"", "")
     == "tools.1.mode: expected Field, found Nothing"
+  // Nobody may forget to say what the model sees of an answer.
+  assert problem("\"output_schema\": {\"type\": \"string\"},", "")
+    == "tools.1.output_schema: expected Field, found Nothing"
+  assert problem("{\"type\": \"string\"}", "{\"$ref\": \"#/a\"}")
+    == "tools.1.output_schema: expected a schema without \"$ref\", found Dict"
   assert problem("delete_customer", "find_customer")
     == "tool find_customer: it is there twice"
   assert problem("delete_customer", "delete customer")
@@ -59,9 +84,12 @@ pub fn a_text_is_checked_before_it_is_published_test() {
   assert problem("}", "") == "not JSON"
 }
 
-pub fn a_plain_address_is_published_test() {
+pub fn a_plain_address_is_published_test() -> Nil {
   let with = fn(url) {
-    publish("crm", string.replace(crm, "https://crm.example/mcp", url))
+    publish(
+      "crm",
+      string.replace(catalog_support.crm, "https://crm.example/mcp", url),
+    )
   }
   let published = Ok(mcp_hub.Published(1))
   assert with("http://mail:8080/mcp") == published
@@ -69,21 +97,36 @@ pub fn a_plain_address_is_published_test() {
   assert with("https://crm.example") == published
 }
 
-pub fn a_refusal_of_the_store_is_told_test() {
+pub fn a_refusal_of_the_store_is_told_test() -> Nil {
   use #(error, refusal) <- list.each([
     #(ports.ServerNameTaken, mcp_hub.ServerNameTaken),
     #(ports.PublishBlocked("why"), mcp_hub.BadServer("why")),
     #(ports.PublishRefused(ports.StoreUnavailable), mcp_hub.CatalogUnavailable),
   ])
-  let store = ports.Catalog(..store(), publish: fn(_, _, _) { Error(error) })
-  assert mcp_hub.publish_server(store, "installation", "crm", crm, "ada")
+  let store =
+    ports.Catalog(..catalog_support.store(), publish: fn(_, _, _) {
+      Error(error)
+    })
+  assert mcp_hub.publish_server(
+      store,
+      "installation",
+      "crm",
+      catalog_support.crm,
+      "ada",
+    )
     == Error(refusal)
 }
 
-pub fn a_server_name_is_one_that_the_gateway_takes_test() {
-  assert publish("Crm", crm) == Error(mcp_hub.BadServerName)
-  assert publish("crm_eu", crm) == Error(mcp_hub.BadServerName)
-  assert publish("crm-2", crm) == Ok(mcp_hub.Published(1))
-  assert mcp_hub.publish_server(store(), "", "crm", crm, person: "ada")
+pub fn a_server_name_is_one_that_the_gateway_takes_test() -> Nil {
+  assert publish("Crm", catalog_support.crm) == Error(mcp_hub.BadServerName)
+  assert publish("crm_eu", catalog_support.crm) == Error(mcp_hub.BadServerName)
+  assert publish("crm-2", catalog_support.crm) == Ok(mcp_hub.Published(1))
+  assert mcp_hub.publish_server(
+      catalog_support.store(),
+      "",
+      "crm",
+      catalog_support.crm,
+      person: "ada",
+    )
     == Error(mcp_hub.BadServer("scope is empty"))
 }

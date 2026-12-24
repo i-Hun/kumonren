@@ -77,7 +77,7 @@ fn ends_as(send: hub_client.Send, end: turn.End) -> Bool {
   process.receive(ends, within: 5000) == Ok(end)
 }
 
-pub fn stop_interrupts_a_model_call_test() {
+pub fn stop_interrupts_a_model_call_test() -> Nil {
   let calls = process.new_subject()
   let send =
     hub(calls, fn(action) {
@@ -97,7 +97,7 @@ pub fn stop_interrupts_a_model_call_test() {
   assert confirmed.call.key == "stopped"
 }
 
-pub fn stop_interrupts_a_tool_call_test() {
+pub fn stop_interrupts_a_tool_call_test() -> Nil {
   let calls = process.new_subject()
   let send =
     hub(calls, fn(action) {
@@ -119,7 +119,7 @@ pub fn stop_interrupts_a_tool_call_test() {
   assert !process.is_alive(second.by)
 }
 
-pub fn a_turn_without_reports_may_be_stopped_too_test() {
+pub fn a_turn_without_reports_may_be_stopped_too_test() -> Nil {
   let calls = process.new_subject()
   let send =
     hub(calls, fn(action) {
@@ -134,7 +134,7 @@ pub fn a_turn_without_reports_may_be_stopped_too_test() {
 }
 
 /// The hub closes such a turn when the lease ends.
-pub fn a_stop_that_the_hub_does_not_confirm_test() {
+pub fn a_stop_that_the_hub_does_not_confirm_test() -> Nil {
   use #(reply, end, times) <- list.each([
     #(Error(Nil), turn.Unconfirmed, 3),
     #(Ok(#(503, "{\"error\":\"try_again\"}")), turn.Unconfirmed, 3),
@@ -154,7 +154,7 @@ pub fn a_stop_that_the_hub_does_not_confirm_test() {
   assert actions(made) == ["model-calls", ..list.repeat("stopped", times)]
 }
 
-pub fn work_that_ends_leaves_no_process_test() {
+pub fn work_that_ends_leaves_no_process_test() -> Nil {
   let calls = process.new_subject()
   let send = hub(calls, fn(_) { for_a_minute() })
   let workers = process.new_subject()
@@ -176,7 +176,7 @@ pub fn work_that_ends_leaves_no_process_test() {
 }
 
 /// The engine keeps nothing, so a defect ends it and a new one starts clean.
-pub fn a_crash_of_the_work_ends_the_engine_test() {
+pub fn a_crash_of_the_work_ends_the_engine_test() -> Nil {
   let calls = process.new_subject()
   let send = hub(calls, fn(_) { stored })
   let engine =

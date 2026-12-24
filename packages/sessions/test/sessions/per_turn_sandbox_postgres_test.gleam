@@ -52,7 +52,7 @@ fn ended(db: pog.Connection, turn: String) -> List(#(String, Bool)) {
   }
 }
 
-pub fn a_turn_of_a_team_session_has_its_own_sandbox_through_a_wait_test() {
+pub fn a_turn_of_a_team_session_has_its_own_sandbox_through_a_wait_test() -> Nil {
   use turns, messages, db <- support.with_turns
   let #(session, turn) = started(turns, messages, sessions.per_turn_sandbox)
   let #(claimed, number, name) = claim_own(turns, session)
@@ -89,7 +89,7 @@ pub fn a_turn_of_a_team_session_has_its_own_sandbox_through_a_wait_test() {
   assert ended(db, turn) == []
 }
 
-pub fn an_open_operation_leaves_the_sandbox_unsettled_test() {
+pub fn an_open_operation_leaves_the_sandbox_unsettled_test() -> Nil {
   use turns, messages, db <- support.with_turns
   let #(session, turn) = started(turns, messages, sessions.per_turn_sandbox)
   let #(_, number, name) = claim_own(turns, session)
@@ -112,7 +112,7 @@ pub fn an_open_operation_leaves_the_sandbox_unsettled_test() {
   assert ended(db, turn) == [#(name, True)]
 }
 
-pub fn a_personal_turn_is_never_listed_for_removal_test() {
+pub fn a_personal_turn_is_never_listed_for_removal_test() -> Nil {
   use turns, messages, db <- support.with_turns
   let name = support.fresh("person")
   let #(session, turn) = started(turns, messages, name)
@@ -124,7 +124,7 @@ pub fn a_personal_turn_is_never_listed_for_removal_test() {
 }
 
 /// Turn ids of the hub are 32 characters, and OpenShell takes 19.
-pub fn the_name_of_a_turn_sandbox_fits_every_driver_test() {
+pub fn the_name_of_a_turn_sandbox_fits_every_driver_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   let session = support.fresh("per-turn")
   let sequence =

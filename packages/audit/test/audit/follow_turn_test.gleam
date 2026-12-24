@@ -40,27 +40,27 @@ fn tail(
   )
 }
 
-pub fn a_running_turn_is_followed_from_its_last_event_test() {
+pub fn a_running_turn_is_followed_from_its_last_event_test() -> Nil {
   assert follow(1, tail([2, 3], 3, None))
     == Ok(Page([event(2), event(3)], Wait(3)))
   assert follow(3, tail([], 3, None)) == Ok(Page([], Wait(3)))
 }
 
-pub fn a_full_page_reads_on_test() {
+pub fn a_full_page_reads_on_test() -> Nil {
   assert follow(0, tail([1, 2], 5, None))
     == Ok(Page([event(1), event(2)], ReadOn(2)))
   assert follow(0, tail([1, 2], 5, Some(3)))
     == Ok(Page([event(1), event(2)], ReadOn(2)))
 }
 
-pub fn the_final_event_ends_the_reading_test() {
+pub fn the_final_event_ends_the_reading_test() -> Nil {
   assert follow(1, tail([2], 2, Some(2))) == Ok(Page([event(2)], Ended))
   assert follow(2, tail([], 2, Some(2))) == Ok(Page([], Ended))
   // A late money event has the number 3; it is not a reason to go on.
   assert follow(1, tail([2], 3, Some(2))) == Ok(Page([event(2)], Ended))
 }
 
-pub fn a_number_that_no_event_has_is_refused_test() {
+pub fn a_number_that_no_event_has_is_refused_test() -> Nil {
   assert follow(4, tail([], 3, None)) == Error(handler.UnknownSequence)
   let never =
     ports.Journal(read_after: fn(_, _, _) { panic as "nothing to read" })
@@ -68,12 +68,12 @@ pub fn a_number_that_no_event_has_is_refused_test() {
     == Error(handler.UnknownSequence)
 }
 
-pub fn a_missing_event_is_a_defect_and_not_a_loop_test() {
+pub fn a_missing_event_is_a_defect_and_not_a_loop_test() -> Nil {
   assert follow(1, tail([], 3, None))
     == Error(handler.Failed("the journal misses an event"))
 }
 
-pub fn failures_of_the_journal_are_typed_test() {
+pub fn failures_of_the_journal_are_typed_test() -> Nil {
   assert follow(0, Ok(None)) == Error(handler.UnknownTurn)
   assert follow(0, Error(ports.JournalUnavailable)) == Error(handler.TryAgain)
   assert follow(0, Error(ports.JournalDefect("relation is missing")))

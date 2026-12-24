@@ -5,7 +5,7 @@ import people/db
 import pog
 
 /// A person loses access and rights in one step or in none.
-pub fn a_rollback_of_the_caller_keeps_the_person_test() {
+pub fn a_rollback_of_the_caller_keeps_the_person_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let subject = db.fresh()
@@ -21,4 +21,5 @@ pub fn a_rollback_of_the_caller_keeps_the_person_test() {
     })
   assert people.is_active(store, person_id: person.id) == Ok(True)
   let assert Ok(_) = people.resume_session(store, Some(provider), cookie:)
+  Nil
 }

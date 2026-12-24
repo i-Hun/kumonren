@@ -49,7 +49,7 @@ fn bash(command: String) -> ToolCall {
   call("bash", [#("command", json.string(command))])
 }
 
-pub fn only_tools_that_read_are_shared_test() {
+pub fn only_tools_that_read_are_shared_test() -> Nil {
   assert list.map(handler.tools(), fn(tool) { #(tool.name, tool.mode) })
     == [
       #("read", tools.Shared),
@@ -60,7 +60,7 @@ pub fn only_tools_that_read_are_shared_test() {
     ]
 }
 
-pub fn invalid_arguments_never_reach_the_sandbox_test() {
+pub fn invalid_arguments_never_reach_the_sandbox_test() -> Nil {
   let text = json.string
   let calls = [
     ToolCall("c1", "read", "not json"),
@@ -93,13 +93,13 @@ pub fn invalid_arguments_never_reach_the_sandbox_test() {
   })
 }
 
-pub fn an_invalid_argument_is_named_test() {
+pub fn an_invalid_argument_is_named_test() -> Nil {
   let #(report, _) = run(call("read", [#("path", json.int(1))]), printed(""))
   let assert tools.Errored(_, message) = report
   assert string.contains(message, "path")
 }
 
-pub fn null_means_an_absent_optional_argument_test() {
+pub fn null_means_an_absent_optional_argument_test() -> Nil {
   let arguments = [
     #("command", json.string("ls")),
     #("timeout", json.null()),
@@ -108,7 +108,7 @@ pub fn null_means_an_absent_optional_argument_test() {
   assert commands == [#("ls", 300)]
 }
 
-pub fn a_command_over_the_limit_of_the_sandbox_is_not_sent_test() {
+pub fn a_command_over_the_limit_of_the_sandbox_is_not_sent_test() -> Nil {
   let arguments = [
     #("path", json.string("a")),
     #("content", json.string(string.repeat("'", 50_000))),
@@ -118,19 +118,19 @@ pub fn a_command_over_the_limit_of_the_sandbox_is_not_sent_test() {
   assert string.contains(message, "too long")
 }
 
-pub fn bash_reports_the_exit_code_test() {
+pub fn bash_reports_the_exit_code_test() -> Nil {
   assert run(bash("x"), exited("no\n", 2)).0
     == tools.Returned("c1", "no\n[exit code 2]")
 }
 
-pub fn bash_reports_a_timeout_test() {
+pub fn bash_reports_a_timeout_test() -> Nil {
   let answer =
     Ok(Output(text: "half", exit_code: 124, timed_out: True, cut: False))
   assert run(bash("x"), answer).0
     == tools.Errored("c1", "half\n[stopped after 300 seconds]")
 }
 
-pub fn long_output_keeps_both_ends_and_whole_characters_test() {
+pub fn long_output_keeps_both_ends_and_whole_characters_test() -> Nil {
   let text = "a" <> string.repeat("я", 60_000) <> "end"
   let assert #(tools.Returned(_, content), _) = run(bash("x"), printed(text))
   assert string.code_unit_size(content) <= handler.report_limit
@@ -140,27 +140,27 @@ pub fn long_output_keeps_both_ends_and_whole_characters_test() {
   assert !string.contains(content, "\u{FFFD}")
 }
 
-pub fn output_cut_by_the_sandbox_says_that_its_end_is_missing_test() {
+pub fn output_cut_by_the_sandbox_says_that_its_end_is_missing_test() -> Nil {
   let answer =
     Ok(Output(text: "y\n", exit_code: 141, timed_out: False, cut: True))
   let assert #(tools.Returned(_, content), _) = run(bash("x"), answer)
   assert string.contains(content, "end is missing")
 }
 
-pub fn a_long_error_is_bounded_test() {
+pub fn a_long_error_is_bounded_test() -> Nil {
   let answer = Error(sandbox.Refused(string.repeat("x", 200_000)))
   let assert #(tools.Errored(_, message), _) = run(bash("x"), answer)
   assert string.code_unit_size(message) <= handler.report_limit
 }
 
-pub fn an_unknown_outcome_is_not_called_a_failure_test() {
+pub fn an_unknown_outcome_is_not_called_a_failure_test() -> Nil {
   let assert #(tools.Errored(_, message), commands) =
     run(bash("x"), Error(sandbox.Unavailable))
   assert string.contains(message, "may have run")
   assert list.length(commands) == 1
 }
 
-pub fn a_stopped_sandbox_says_that_nothing_ran_test() {
+pub fn a_stopped_sandbox_says_that_nothing_ran_test() -> Nil {
   let assert #(tools.Errored(_, message), _) =
     run(bash("x"), Error(sandbox.NotRunning))
   assert string.contains(message, "did not run")

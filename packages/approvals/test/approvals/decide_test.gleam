@@ -19,7 +19,7 @@ fn approve(
   )
 }
 
-pub fn the_whole_answer_reaches_the_store_test() {
+pub fn the_whole_answer_reaches_the_store_test() -> Nil {
   let decisions = [
     #(approvals.Approve, domain.Approve),
     #(approvals.Deny, domain.Deny),
@@ -44,17 +44,17 @@ pub fn the_whole_answer_reaches_the_store_test() {
   })
 }
 
-pub fn a_repeat_is_named_test() {
+pub fn a_repeat_is_named_test() -> Nil {
   assert approve(fake.decide(fn(_) { Ok(domain.AlreadyDone) }), "ann")
     == Ok(approvals.Repeated)
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   assert approve(fake.unreachable(), "")
     == Error(approvals.Invalid(field: "person"))
 }
 
-pub fn refusals_stay_typed_test() {
+pub fn refusals_stay_typed_test() -> Nil {
   let answer = fn(error) { approve(fake.decide(fn(_) { Error(error) }), "ann") }
   assert answer(ports.StoreUnavailable) == Error(approvals.TryAgain)
   assert answer(ports.StoreDefect(detail: "x"))

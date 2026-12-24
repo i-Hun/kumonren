@@ -29,7 +29,7 @@ const released = Ok(#(200, "{\"state\":\"released\"}"))
 
 const waiting = Ok(#(200, "{\"state\":\"waiting\"}"))
 
-fn reply(text: String, calls: List(json.Json)) {
+fn reply(text: String, calls: List(json.Json)) -> fake_hub.Reply {
   let output =
     json.object([
       #("content", json.string(text)),
@@ -39,7 +39,7 @@ fn reply(text: String, calls: List(json.Json)) {
   Ok(#(200, json.to_string(json.object([#("output", json.string(output))]))))
 }
 
-fn send_reply() {
+fn send_reply() -> fake_hub.Reply {
   reply("", [
     json.object([
       #("id", json.string("c1")),
@@ -77,7 +77,7 @@ fn marks(hub: Hub, kind: String) -> Int {
   list.length(string.split(journal(hub), "{\"kind\":\"" <> kind <> "\"")) - 1
 }
 
-pub fn a_call_that_waits_puts_the_turn_down_test() {
+pub fn a_call_that_waits_puts_the_turn_down_test() -> Nil {
   let hub = hub(fn() { waiting }, released)
   assert fake_hub.run(hub.send, claimed) == turn.Waiting
   let assert [sent] = asked(hub, "send")
@@ -90,7 +90,7 @@ pub fn a_call_that_waits_puts_the_turn_down_test() {
   process.kill(hub.pid)
 }
 
-pub fn the_next_engine_runs_the_held_call_test() {
+pub fn the_next_engine_runs_the_held_call_test() -> Nil {
   let numbers = fake_hub.counter()
   let hub =
     hub(
@@ -112,7 +112,7 @@ pub fn the_next_engine_runs_the_held_call_test() {
   process.kill(hub.pid)
 }
 
-pub fn a_started_call_is_looked_up_without_a_second_mark_test() {
+pub fn a_started_call_is_looked_up_without_a_second_mark_test() -> Nil {
   let gate = process.new_subject()
   let hub =
     hub(
@@ -143,14 +143,14 @@ pub fn a_started_call_is_looked_up_without_a_second_mark_test() {
   process.kill(hub.pid)
 }
 
-pub fn stop_racing_the_wait_still_ends_the_turn_test() {
+pub fn stop_racing_the_wait_still_ends_the_turn_test() -> Nil {
   let hub = hub(fn() { waiting }, Ok(#(409, "{\"error\":\"turn_stopped\"}")))
   assert fake_hub.run(hub.send, claimed) == turn.Stopped
   assert list.length(asked(hub, "stopped")) == 1
   process.kill(hub.pid)
 }
 
-pub fn the_tool_is_there_only_when_the_claim_lists_it_test() {
+pub fn the_tool_is_there_only_when_the_claim_lists_it_test() -> Nil {
   let hub = hub(fn() { waiting }, released)
   let claimed = hub_client.Turn(..claimed, tools: ["atlas.read"])
   let _ = fake_hub.run(hub.send, claimed)
@@ -159,7 +159,7 @@ pub fn the_tool_is_there_only_when_the_claim_lists_it_test() {
   process.kill(hub.pid)
 }
 
-pub fn a_hub_that_does_not_answer_leaves_the_outcome_unknown_test() {
+pub fn a_hub_that_does_not_answer_leaves_the_outcome_unknown_test() -> Nil {
   let hub = hub(fn() { Error(Nil) }, released)
   let _ = fake_hub.run(hub.send, claimed)
   assert string.contains(journal(hub), "outcome unknown")
@@ -168,7 +168,7 @@ pub fn a_hub_that_does_not_answer_leaves_the_outcome_unknown_test() {
 
 /// The reply holds two sends. What became of the first is not known, so the
 /// person is not asked about the second.
-pub fn an_unknown_outcome_stops_the_calls_after_it_test() {
+pub fn an_unknown_outcome_stops_the_calls_after_it_test() -> Nil {
   let call = fn(id) {
     json.object([
       #("id", json.string(id)),
@@ -193,7 +193,7 @@ pub fn an_unknown_outcome_stops_the_calls_after_it_test() {
   process.kill(hub.pid)
 }
 
-fn call_reply(name: String, arguments: String) {
+fn call_reply(name: String, arguments: String) -> fake_hub.Reply {
   reply("", [
     json.object([
       #("id", json.string("c1")),
@@ -203,7 +203,7 @@ fn call_reply(name: String, arguments: String) {
   ])
 }
 
-pub fn tools_of_servers_go_to_the_hub_as_the_model_wrote_them_test() {
+pub fn tools_of_servers_go_to_the_hub_as_the_model_wrote_them_test() -> Nil {
   let arguments = "{\"tool\":\"crm/drop\",\"arguments\":{\"id\":7}}"
   use name <- list.each(["find_tools", "describe_tool", "call_tool"])
   let hub =
@@ -229,7 +229,7 @@ pub fn tools_of_servers_go_to_the_hub_as_the_model_wrote_them_test() {
   process.kill(hub.pid)
 }
 
-pub fn a_tool_that_the_turn_does_not_have_stays_here_test() {
+pub fn a_tool_that_the_turn_does_not_have_stays_here_test() -> Nil {
   let hub = hub(fn() { waiting }, released)
   let turn = hub_client.Turn(..claimed, tools: ["atlas.read"])
   let _ = fake_hub.run(hub.send, turn)

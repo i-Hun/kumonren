@@ -42,7 +42,7 @@ fn with_servers(ctx: Context) -> Context {
   Context(..ctx, mcp: Some(McpTools(catalog:, gateway:)))
 }
 
-pub fn a_turn_uses_the_servers_of_its_person_or_its_team_test() {
+pub fn a_turn_uses_the_servers_of_its_person_or_its_team_test() -> Nil {
   use db <- support.with_database
   use admin <- company_people.with_administrator(db)
   let member = people.local_user.id
@@ -79,7 +79,7 @@ pub fn a_turn_uses_the_servers_of_its_person_or_its_team_test() {
   assert !list.contains(scopes, "team/" <> team)
 }
 
-pub fn a_turn_that_has_ended_calls_nothing_test() {
+pub fn a_turn_that_has_ended_calls_nothing_test() -> Nil {
   use db <- support.with_database
   let ctx = support.hub(db, None)
   support.drain(ctx)

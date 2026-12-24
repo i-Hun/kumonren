@@ -155,7 +155,7 @@ fn check_audit_clean(trial: String, policy: guard.Policy) -> Nil {
   })
 }
 
-pub fn happy_trial_test() {
+pub fn happy_trial_test() -> Nil {
   let h = setup()
   let report = run_trial(h, "t-01")
   let #(reports, text_a, text_b) = pair_docs(h)
@@ -218,7 +218,7 @@ pub fn happy_trial_test() {
   assert state.state == "done"
 }
 
-pub fn prompt_has_no_report_content_test() {
+pub fn prompt_has_no_report_content_test() -> Nil {
   let h = setup()
   let policy = policy_of(h)
   let reports = hub.reports(h)
@@ -247,7 +247,7 @@ pub fn prompt_has_no_report_content_test() {
   assert tool_call.report == "atlas-a.json"
 }
 
-pub fn fresh_agent_second_trial_test() {
+pub fn fresh_agent_second_trial_test() -> Nil {
   let h = setup()
   let _ = run_trial(h, "t-01")
   assert inspect.history_len() == 6
@@ -260,7 +260,7 @@ pub fn fresh_agent_second_trial_test() {
     hub.read(h, token, "atlas.read", "answers", "t-02")
 }
 
-pub fn hub_refuses_other_paths_and_tools_test() {
+pub fn hub_refuses_other_paths_and_tools_test() -> Nil {
   let h = setup()
   let token = session()
   let reports = hub.reports(h)
@@ -299,7 +299,7 @@ pub fn hub_refuses_other_paths_and_tools_test() {
   assert inspect.counts().answers == 0
 }
 
-pub fn gateway_refuses_other_model_test() {
+pub fn gateway_refuses_other_model_test() -> Nil {
   let _ = setup()
   let token = session()
   let assert Ok(admitted) = hub.admit(token, "t-1")
@@ -321,7 +321,7 @@ pub fn gateway_refuses_other_model_test() {
   assert route.call_count() == 0
 }
 
-pub fn quota_exhausted_before_transport_test() {
+pub fn quota_exhausted_before_transport_test() -> Nil {
   let _ = setup()
   let token = session()
   let assert Ok(admitted) = hub.admit(token, "t-1")
@@ -356,7 +356,7 @@ pub fn quota_exhausted_before_transport_test() {
   assert inspect.reconcile() == []
 }
 
-pub fn settle_idempotent_and_conflict_test() {
+pub fn settle_idempotent_and_conflict_test() -> Nil {
   let h = setup()
   let _ = run_trial(h, "t-01")
   let assert [usage, ..] = usages("t-01")
@@ -379,7 +379,7 @@ pub fn settle_idempotent_and_conflict_test() {
   assert inspect.reconcile() == []
 }
 
-pub fn transport_failure_provisional_test() {
+pub fn transport_failure_provisional_test() -> Nil {
   let _ = setup()
   let token = session()
   let assert Ok(admitted) = hub.admit(token, "t-1")
@@ -421,7 +421,7 @@ pub fn transport_failure_provisional_test() {
   assert audit_kinds("t-1") == ["trial.admitted", "usage", "error"]
 }
 
-pub fn guard_blocks_leaks_and_faults_test() {
+pub fn guard_blocks_leaks_and_faults_test() -> Nil {
   let h = setup()
   let policy = policy_of(h)
   let assert Error(types.ForbiddenMaterial) =
@@ -490,7 +490,7 @@ fn fault_case(
   Nil
 }
 
-pub fn leak_scanner_negative_test() {
+pub fn leak_scanner_negative_test() -> Nil {
   assert leak.scan_text("head PLANTED-SECRET-XYZ tail", [
       "PLANTED-SECRET-XYZ",
       "OTHER",
@@ -505,7 +505,7 @@ pub fn leak_scanner_negative_test() {
   assert leak.scan_text(draft_text("t-01"), tokens) == []
 }
 
-pub fn unexplained_debit_is_detected_test() {
+pub fn unexplained_debit_is_detected_test() -> Nil {
   let h = setup()
   let _ = run_trial(h, "t-01")
   assert inspect.reconcile() == []
@@ -519,7 +519,7 @@ pub fn unexplained_debit_is_detected_test() {
   assert inspect.reconcile() == []
 }
 
-pub fn audit_has_no_content_test() {
+pub fn audit_has_no_content_test() -> Nil {
   let h = setup()
   let _ = run_trial(h, "t-01")
   let answer = answer_text("t-01")
@@ -535,7 +535,7 @@ pub fn audit_has_no_content_test() {
   })
 }
 
-pub fn reserve_counter_accounting_test() {
+pub fn reserve_counter_accounting_test() -> Nil {
   let h = setup()
   let _ = run_trial(h, "t-01")
   let total_cost = usage_cost("t-01")
@@ -565,7 +565,7 @@ pub fn reserve_counter_accounting_test() {
   })
 }
 
-pub fn fenced_output_answer_test() {
+pub fn fenced_output_answer_test() -> Nil {
   let h = setup()
   let _ = inspect.set_fault("fenced_answer")
   let report = run_trial(h, "t-fenced")
@@ -582,7 +582,7 @@ pub fn fenced_output_answer_test() {
   Nil
 }
 
-pub fn multiline_draft_answer_test() {
+pub fn multiline_draft_answer_test() -> Nil {
   let h = setup()
   let _ = inspect.set_fault("multiline_draft")
   let report = run_trial(h, "t-multiline")
@@ -637,7 +637,7 @@ fn wait_for_calls(target: Int, attempts: Int) -> Bool {
   }
 }
 
-pub fn happy_stream_test() {
+pub fn happy_stream_test() -> Nil {
   let h = setup()
   let _ = run_trial(h, "t-stream")
   let full = stream.read("t-stream", 0)
@@ -662,7 +662,7 @@ pub fn happy_stream_test() {
   assert list.length(inspect.tool_calls("t-stream")) == 2
 }
 
-pub fn sse_break_lost_reply_test() {
+pub fn sse_break_lost_reply_test() -> Nil {
   let h = setup()
   let _ = inspect.set_fault("sse_break")
   let assert Ok(engine.Interrupted(reason)) = engine.run(h, session(), "t-sse")
@@ -687,7 +687,7 @@ pub fn sse_break_lost_reply_test() {
   Nil
 }
 
-pub fn cancel_before_first_request_test() {
+pub fn cancel_before_first_request_test() -> Nil {
   let h = setup()
   let _ = inspect.set_fault("cancel_early")
   let assert Ok(engine.Cancelled) = engine.run(h, session(), "t-cancel-early")
@@ -703,7 +703,7 @@ pub fn cancel_before_first_request_test() {
   Nil
 }
 
-pub fn cancel_mid_run_test() {
+pub fn cancel_mid_run_test() -> Nil {
   let h = setup()
   let _ = inspect.set_fault("cancel_after_request")
   let assert Ok(engine.Cancelled) = engine.run(h, session(), "t-cancel-mid")
@@ -728,7 +728,7 @@ pub fn cancel_mid_run_test() {
   Nil
 }
 
-pub fn kill_engine_lost_test() {
+pub fn kill_engine_lost_test() -> Nil {
   let h = setup()
   let _ = inspect.set_fault("hang_request")
   let token = session()
@@ -764,7 +764,7 @@ pub fn kill_engine_lost_test() {
   Nil
 }
 
-pub fn stale_epoch_test() {
+pub fn stale_epoch_test() -> Nil {
   let _ = setup()
   let token = session()
   let assert Ok(_) = hub.admit(token, "t-epoch1")

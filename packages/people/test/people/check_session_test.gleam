@@ -18,7 +18,9 @@ const session =
   )
 
 /// The answer and the calls beside the reading of the session.
-fn check(found: Result(Option(domain.Session), ports.StoreError)) {
+fn check(
+  found: Result(Option(domain.Session), ports.StoreError),
+) -> #(Result(Bool, ports.StoreError), List(String)) {
   let calls = process.new_subject()
   let secret = secret.new()
   let store =
@@ -31,13 +33,13 @@ fn check(found: Result(Option(domain.Session), ports.StoreError)) {
 }
 
 /// A look at a session is no request: it does not put off its end.
-pub fn a_session_that_holds_is_only_read_test() {
+pub fn a_session_that_holds_is_only_read_test() -> Nil {
   assert check(Ok(Some(session))) == #(Ok(True), [])
   let idle = Session(..session, idle: domain.idle_limit - 1)
   assert check(Ok(Some(idle))) == #(Ok(True), [])
 }
 
-pub fn a_session_that_is_over_or_unconfirmed_does_not_hold_test() {
+pub fn a_session_that_is_over_or_unconfirmed_does_not_hold_test() -> Nil {
   assert check(Ok(None)) == #(Ok(False), [])
   use session <- list.each([
     Session(..session, idle: domain.idle_limit),
@@ -48,7 +50,7 @@ pub fn a_session_that_is_over_or_unconfirmed_does_not_hold_test() {
   assert check(Ok(Some(session))) == #(Ok(False), [])
 }
 
-pub fn a_silent_database_says_nothing_about_the_session_test() {
+pub fn a_silent_database_says_nothing_about_the_session_test() -> Nil {
   assert check(Error(ports.StoreUnavailable))
     == #(Error(ports.StoreUnavailable), [])
 }

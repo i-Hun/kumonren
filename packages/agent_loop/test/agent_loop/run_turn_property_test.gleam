@@ -36,7 +36,7 @@ type Event {
   End(loop.TurnEnd)
 }
 
-pub fn the_journal_bounds_work_across_restarts_test() {
+pub fn the_journal_bounds_work_across_restarts_test() -> Nil {
   let config =
     qcheck.default_config()
     |> qcheck.with_seed(qcheck.seed(141))
@@ -68,7 +68,7 @@ fn call(step: Step, number: Int) -> loop.ToolCall {
   let id = int.to_string(number)
   case step {
     Write | CrashWrite -> support.write_call(id)
-    _ -> support.read_call(id)
+    Read | Fail | Timeout | DropAnswer | CrashRead -> support.read_call(id)
   }
 }
 
@@ -77,7 +77,7 @@ fn check(scenario: #(List(Step), Last)) -> Nil {
   let next = list.length(steps) + 1
   let limit = case last {
     KeepCalling -> next - 1
-    _ -> next + 2
+    Finish | Disconnect | Stop | LoseClaim -> next + 2
   }
   // Each round has two polls bracketed by controls, one request, three
   // writes and one execution. Budget only the retries in this scenario.
@@ -86,7 +86,7 @@ fn check(scenario: #(List(Step), Last)) -> Nil {
       case step {
         DropAnswer -> total + 11 + 5
         CrashRead | CrashWrite -> total + 11 + 1
-        _ -> total + 11
+        Read | Write | Fail | Timeout -> total + 11
       }
     })
   let final = case last {
@@ -112,7 +112,7 @@ fn check(scenario: #(List(Step), Last)) -> Nil {
       case step {
         DropAnswer -> Ok(support.assistant("", [call(step, n)]))
         CrashRead | CrashWrite -> Ok(support.result(int.to_string(n), "ok"))
-        _ -> Error(Nil)
+        Read | Write | Fail | Timeout -> Error(Nil)
       }
     })
   let run = fn(entries, cut) {
@@ -136,7 +136,7 @@ fn check(scenario: #(List(Step), Last)) -> Nil {
       let _ = run(journal, None)
       Nil
     }
-    _ -> Nil
+    Disconnect | Stop | LoseClaim | KeepCalling -> Nil
   }
   let _ = process.receive_forever(fuel)
   let events = support.drain(trace)
@@ -170,13 +170,16 @@ fn recording(
       let n = request.number
       log(Ask(n))
       let ask = fn(calls) { Ok(support.completion("", calls, domain.ToolUse)) }
-      case list.drop(steps, n - 1), last {
-        [step, ..], _ -> ask([call(step, n)])
-        [], Disconnect -> Error(loop.unavailable())
-        [], Finish -> Ok(support.stop("done"))
-        [], Stop -> ask([call(Read, n), support.write_call("pending")])
-        // Never give the loop a natural end, even past its configured limit.
-        [], KeepCalling | [], LoseClaim -> ask([call(Write, n)])
+      case list.drop(steps, n - 1) {
+        [step, ..] -> ask([call(step, n)])
+        [] ->
+          case last {
+            Disconnect -> Error(loop.unavailable())
+            Finish -> Ok(support.stop("done"))
+            Stop -> ask([call(Read, n), support.write_call("pending")])
+            // Never give the loop a natural end, even past its configured limit.
+            KeepCalling | LoseClaim -> ask([call(Write, n)])
+          }
       }
     },
     record: fn(_, batch, _) {
@@ -206,14 +209,21 @@ fn recording(
       use tool <- list.map(calls)
       log(Run(tool.id))
       let assert Ok(n) = int.parse(tool.id)
-      case list.drop(steps, n - 1), last {
-        [Fail, ..], _ -> loop.errored(tool.id, "failed")
-        [Timeout, ..], _ -> loop.errored(tool.id, "timed out")
-        [], Stop -> {
-          process.send(stop, Nil)
+      case list.drop(steps, n - 1) {
+        [Fail, ..] -> loop.errored(tool.id, "failed")
+        [Timeout, ..] -> loop.errored(tool.id, "timed out")
+        [Read, ..]
+        | [Write, ..]
+        | [DropAnswer, ..]
+        | [CrashRead, ..]
+        | [CrashWrite, ..] -> loop.returned(tool.id, "ok")
+        [] -> {
+          case last {
+            Stop -> process.send(stop, Nil)
+            Finish | Disconnect | LoseClaim | KeepCalling -> Nil
+          }
           loop.returned(tool.id, "ok")
         }
-        _, _ -> loop.returned(tool.id, "ok")
       }
     },
     control: fn() {
@@ -234,7 +244,7 @@ fn round(n: Int, step: Step) -> List(Event) {
   let lost = End(loop.TurnJournalLost(loop.unavailable()))
   let before = case step {
     DropAnswer -> [Ask(n), Reject(reply), lost]
-    _ -> []
+    Read | Write | Fail | Timeout | CrashRead | CrashWrite -> []
   }
   let after = case step {
     CrashRead | CrashWrite -> [
@@ -244,7 +254,7 @@ fn round(n: Int, step: Step) -> List(Event) {
     ]
     Fail -> [Save(support.result(tool.id, "failed"))]
     Timeout -> [Save(support.result(tool.id, "timed out"))]
-    _ -> [Save(support.result(tool.id, "ok"))]
+    Read | Write | DropAnswer -> [Save(support.result(tool.id, "ok"))]
   }
   list.append(before, [
     Ask(n),

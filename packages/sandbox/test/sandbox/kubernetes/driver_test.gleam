@@ -32,14 +32,14 @@ const pod =
 const claim =
   "{\"apiVersion\":\"v1\",\"kind\":\"PersistentVolumeClaim\",\"metadata\":{\"name\":\"sandbox-a-1\"},\"status\":{\"phase\":\"Pending\"}}"
 
-pub fn ready_pod_with_a_pending_claim_is_running_test() {
+pub fn ready_pod_with_a_pending_claim_is_running_test() -> Nil {
   use server <- exercise(fn(driver, name) { driver.state(name) })
   expect(server, Get, pod_path) |> answer(200, pod)
   expect(server, Get, claim_path) |> answer(200, claim)
   assert finish(server) == Ok(domain.Running)
 }
 
-pub fn awake_asks_for_the_pods_of_sandboxes_only_test() {
+pub fn awake_asks_for_the_pods_of_sandboxes_only_test() -> Nil {
   use server <- exercise(fn(driver, _) { driver.awake() })
   let assert Ok(exchange) = process.receive(server.seen, within: 4000)
   assert exchange.request.method == Get
@@ -49,7 +49,7 @@ pub fn awake_asks_for_the_pods_of_sandboxes_only_test() {
   assert finish(server) == Ok([])
 }
 
-pub fn a_forbidden_list_is_not_an_empty_one_test() {
+pub fn a_forbidden_list_is_not_an_empty_one_test() -> Nil {
   use server <- exercise(fn(driver, _) { driver.awake() })
   let assert Ok(exchange) = process.receive(server.seen, within: 4000)
   failure(exchange, 403, "Forbidden", "cannot list pods")
@@ -57,7 +57,7 @@ pub fn a_forbidden_list_is_not_an_empty_one_test() {
     == Error(ports.Refused("Kubernetes 403: cannot list pods"))
 }
 
-pub fn create_posts_the_claim_before_the_pod_test() {
+pub fn create_posts_the_claim_before_the_pod_test() -> Nil {
   use server <- exercise(fn(driver, name) { driver.create(name) })
   expect_post(server, "persistentvolumeclaims", "PersistentVolumeClaim")
   |> answer(201, claim)
@@ -65,7 +65,7 @@ pub fn create_posts_the_claim_before_the_pod_test() {
   assert finish(server) == Ok(Nil)
 }
 
-pub fn another_caller_already_created_both_objects_test() {
+pub fn another_caller_already_created_both_objects_test() -> Nil {
   use server <- exercise(fn(driver, name) { driver.create(name) })
   expect_post(server, "persistentvolumeclaims", "PersistentVolumeClaim")
   |> failure(409, "AlreadyExists", "claim already exists")
@@ -74,14 +74,14 @@ pub fn another_caller_already_created_both_objects_test() {
   assert finish(server) == Ok(Nil)
 }
 
-pub fn neither_object_found_means_absent_test() {
+pub fn neither_object_found_means_absent_test() -> Nil {
   use server <- exercise(fn(driver, name) { driver.state(name) })
   expect(server, Get, pod_path) |> failure(404, "NotFound", "pod not found")
   expect(server, Get, claim_path) |> failure(404, "NotFound", "claim not found")
   assert finish(server) == Ok(domain.Absent)
 }
 
-pub fn removing_missing_objects_still_deletes_the_claim_last_test() {
+pub fn removing_missing_objects_still_deletes_the_claim_last_test() -> Nil {
   use server <- exercise(fn(driver, name) { driver.remove(name) })
   expect(server, Delete, pod_path) |> failure(404, "NotFound", "pod not found")
   expect(server, Delete, claim_path)
@@ -89,7 +89,7 @@ pub fn removing_missing_objects_still_deletes_the_claim_last_test() {
   assert finish(server) == Ok(Nil)
 }
 
-pub fn rejected_pods_keep_the_status_and_message_test() {
+pub fn rejected_pods_keep_the_status_and_message_test() -> Nil {
   use #(code, reason, message, expected) <- list.each([
     #(
       401,
@@ -129,13 +129,13 @@ pub fn rejected_pods_keep_the_status_and_message_test() {
   assert finish(server) == Error(expected)
 }
 
-pub fn malformed_pod_is_not_an_absent_pod_test() {
+pub fn malformed_pod_is_not_an_absent_pod_test() -> Nil {
   use server <- exercise(fn(driver, name) { driver.state(name) })
   expect(server, Get, pod_path) |> answer(200, "{\"kind\":")
   assert finish(server) == Error(ports.Refused("Kubernetes: unreadable pods"))
 }
 
-pub fn disconnect_after_receiving_the_pod_leaves_the_outcome_unknown_test() {
+pub fn disconnect_after_receiving_the_pod_leaves_the_outcome_unknown_test() -> Nil {
   use server <- exercise(fn(driver, name) { driver.start(name) })
   let _ = expect_post(server, "pods", "Pod")
   process.send_exit(server.pid)
@@ -143,7 +143,7 @@ pub fn disconnect_after_receiving_the_pod_leaves_the_outcome_unknown_test() {
   assert detail != "no answer in time"
 }
 
-pub fn silent_server_times_out_after_receiving_the_request_test() {
+pub fn silent_server_times_out_after_receiving_the_request_test() -> Nil {
   use server <- exercise(fn(driver, name) { driver.state(name) })
   let _ = expect(server, Get, pod_path)
   // Leave the connection open across the client's seven-second deadline.
@@ -188,7 +188,12 @@ fn expect_post(server: Server(a), path: String, kind: String) -> Exchange {
   exchange
 }
 
-fn failure(exchange: Exchange, code: Int, reason: String, message: String) {
+fn failure(
+  exchange: Exchange,
+  code: Int,
+  reason: String,
+  message: String,
+) -> Nil {
   let status =
     json.object([
       #("apiVersion", json.string("v1")),
@@ -202,7 +207,7 @@ fn failure(exchange: Exchange, code: Int, reason: String, message: String) {
   answer(exchange, code, json.to_string(status))
 }
 
-fn answer(exchange: Exchange, status: Int, body: String) {
+fn answer(exchange: Exchange, status: Int, body: String) -> Nil {
   process.send(exchange.reply, api.Answer(status, body))
 }
 
@@ -215,7 +220,7 @@ fn finish(server: Server(a)) -> a {
 fn exercise(
   run: fn(ports.Driver, domain.Name) -> a,
   check: fn(Server(a)) -> Nil,
-) {
+) -> Nil {
   let assert Ok(path) =
     shellout.command(
       run: "mktemp",
@@ -267,7 +272,7 @@ fn exercise(
   check(Server(server.pid, seen, result))
 }
 
-fn credentials(directory: String) {
+fn credentials(directory: String) -> Nil {
   let certificate = fn(options) {
     let assert Ok(_) =
       shellout.command(

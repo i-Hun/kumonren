@@ -21,7 +21,7 @@ fn command() -> Command {
   )
 }
 
-pub fn a_valid_request_is_reserved_test() {
+pub fn a_valid_request_is_reserved_test() -> Nil {
   let store =
     fake.reserve(fn(request) {
       assert domain.request_id(request) == "r-1"
@@ -34,12 +34,12 @@ pub fn a_valid_request_is_reserved_test() {
   assert handler.handle(store, command()) == Ok(domain.Apply)
 }
 
-pub fn a_replay_is_reported_test() {
+pub fn a_replay_is_reported_test() -> Nil {
   let store = fake.reserve(fn(_) { Ok(domain.AlreadyDone) })
   assert handler.handle(store, command()) == Ok(domain.AlreadyDone)
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   let base = command()
   let refused = fn(change) {
     let assert Error(ports.Refused(domain.Invalid(field:))) =
@@ -60,7 +60,7 @@ pub fn invalid_input_never_reaches_the_store_test() {
   assert refused(Command(..base, turn_request_limit: 0)) == "turn_request_limit"
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   let failing = fn(error) { fake.reserve(fn(_) { Error(error) }) }
   assert handler.handle(failing(ports.StoreUnavailable), command())
     == Error(ports.StoreUnavailable)

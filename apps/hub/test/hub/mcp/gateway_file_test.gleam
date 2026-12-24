@@ -33,10 +33,10 @@ fn with_file(run: fn(settings.Settings, identity.SigningKey) -> Nil) -> Nil {
 fn body(host: String) -> String {
   "{\"url\":\"http://"
   <> host
-  <> "/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"mode\":\"allow\"}]}"
+  <> "/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\"find\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}"
 }
 
-pub fn the_file_follows_the_catalog_test() {
+pub fn the_file_follows_the_catalog_test() -> Nil {
   use db <- support.with_database
   use settings, key <- with_file
   let catalog = mcp_hub.catalog(db)
@@ -88,7 +88,7 @@ fn nowhere() -> pog.Connection {
   started.data
 }
 
-pub fn the_first_pass_is_over_when_the_hub_has_started_test() {
+pub fn the_first_pass_is_over_when_the_hub_has_started_test() -> Nil {
   let passes = process.new_subject()
   let assert Ok(full) =
     gateway_file.start(

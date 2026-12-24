@@ -1,6 +1,7 @@
 //// Slice: read one task of a board.
 
 import gleam/result
+import tasks/checks
 import tasks/domain
 import tasks/ports
 
@@ -10,7 +11,7 @@ pub fn handle(
   task_id: String,
 ) -> Result(domain.Task, ports.StoreError) {
   use _ <- result.try(
-    domain.check_task(board_id, task_id) |> result.map_error(ports.Refused),
+    checks.check_task(board_id, task_id) |> result.map_error(ports.Refused),
   )
   store.get(board_id, task_id)
 }

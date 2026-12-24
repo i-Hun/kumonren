@@ -49,7 +49,7 @@ fn find(words: String) -> List(String) {
   list.map(found, fn(skill) { skill.name })
 }
 
-pub fn own_and_shared_skills_come_with_their_cards_test() {
+pub fn own_and_shared_skills_come_with_their_cards_test() -> Nil {
   assert skill_hub.find_skills(
       holding(),
       scopes: ["team/finance"],
@@ -74,14 +74,14 @@ pub fn own_and_shared_skills_come_with_their_cards_test() {
     ])
 }
 
-pub fn every_word_has_to_match_test() {
+pub fn every_word_has_to_match_test() -> Nil {
   assert find("report") == ["month-report", "quote"]
   assert find("REPORT month") == ["month-report"]
   assert find("  offer ") == ["quote"]
   assert find("offer month") == []
 }
 
-pub fn a_refusal_of_a_store_is_passed_on_test() {
+pub fn a_refusal_of_a_store_is_passed_on_test() -> Nil {
   let refused = Error(skill_hub.Refused(fake.unused))
   use store <- list.each([
     ports.Store(..holding(), list_shared: fn(_) { Error(fake.unused) }),

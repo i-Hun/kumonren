@@ -5,7 +5,7 @@ import gleam/list
 import pog
 import registry
 import skill_hub
-import skill_hub/db.{at_once, fresh, in_use, read, with_db}
+import skill_hub/db
 import skill_hub/db/sql
 
 fn change(
@@ -50,34 +50,37 @@ fn absent() -> Result(a, skill_hub.Refusal) {
   Error(skill_hub.Refused(registry.NotFound))
 }
 
-pub fn a_team_uses_a_skill_while_it_is_shared_test() {
-  use db <- with_db
+pub fn a_team_uses_a_skill_while_it_is_shared_test() -> Nil {
+  use db <- db.with_db
   let store = skill_hub.postgres(db)
-  let owner = fresh()
-  let other = fresh()
-  in_use(db, owner)
+  let owner = db.fresh()
+  let other = db.fresh()
+  db.in_use(db, owner)
   assert found(store, owner) == [owner]
-  assert #(read(store, [other], owner), found(store, other)) == #(absent(), [])
+  assert #(db.read(store, [other], owner), found(store, other))
+    == #(absent(), [])
 
   assert change(store, owner, other, True, 0, "ann") == Ok(registry.Done)
-  assert read(store, [other], owner) == read(store, [owner], owner)
+  assert db.read(store, [other], owner) == db.read(store, [owner], owner)
   assert found(store, other) == [owner]
   // A third team still sees nothing.
-  let third = fresh()
-  assert #(read(store, [third], owner), found(store, third)) == #(absent(), [])
+  let third = db.fresh()
+  assert #(db.read(store, [third], owner), found(store, third))
+    == #(absent(), [])
 
   assert change(store, owner, other, False, 1, "bob") == Ok(registry.Done)
-  assert #(read(store, [other], owner), found(store, other)) == #(absent(), [])
+  assert #(db.read(store, [other], owner), found(store, other))
+    == #(absent(), [])
   assert found(store, owner) == [owner]
   assert changes(store, owner) == [#(True, "ann"), #(False, "bob")]
 }
 
-pub fn a_shared_skill_shows_only_what_is_in_use_test() {
-  use db <- with_db
+pub fn a_shared_skill_shows_only_what_is_in_use_test() -> Nil {
+  use db <- db.with_db
   let store = skill_hub.postgres(db)
-  let owner = fresh()
-  let other = fresh()
-  in_use(db, owner)
+  let owner = db.fresh()
+  let other = db.fresh()
+  db.in_use(db, owner)
   let assert Ok(_) = change(store, owner, other, True, 0, "ann")
   assert skill_hub.inspect(
       store,
@@ -100,7 +103,7 @@ pub fn a_shared_skill_shows_only_what_is_in_use_test() {
       scopes: [other],
       scope: owner,
       name: "month-report",
-      with: fresh(),
+      with: db.fresh(),
       given: True,
       seen: 0,
       person: "eve",
@@ -109,14 +112,14 @@ pub fn a_shared_skill_shows_only_what_is_in_use_test() {
   assert changes(store, owner) == [#(True, "ann")]
 }
 
-pub fn equal_changes_at_once_are_one_test() {
-  use db <- with_db
+pub fn equal_changes_at_once_are_one_test() -> Nil {
+  use db <- db.with_db
   let store = skill_hub.postgres(db)
-  let owner = fresh()
-  let other = fresh()
-  in_use(db, owner)
+  let owner = db.fresh()
+  let other = db.fresh()
+  db.in_use(db, owner)
   let answers =
-    at_once(list.repeat(
+    db.at_once(list.repeat(
       fn() { change(store, owner, other, True, 0, "ann") },
       20,
     ))
@@ -126,15 +129,15 @@ pub fn equal_changes_at_once_are_one_test() {
   assert changes(store, owner) == [#(True, "ann")]
 }
 
-pub fn of_two_people_at_once_one_changes_the_access_test() {
-  use db <- with_db
+pub fn of_two_people_at_once_one_changes_the_access_test() -> Nil {
+  use db <- db.with_db
   let store = skill_hub.postgres(db)
-  let owner = fresh()
-  let other = fresh()
-  in_use(db, owner)
+  let owner = db.fresh()
+  let other = db.fresh()
+  db.in_use(db, owner)
   let assert Ok(_) = change(store, owner, other, True, 0, "ann")
   let answers =
-    at_once([
+    db.at_once([
       fn() { change(store, owner, other, False, 1, "ann") },
       fn() { change(store, owner, other, False, 1, "bob") },
     ])
@@ -146,12 +149,12 @@ pub fn of_two_people_at_once_one_changes_the_access_test() {
   assert changes(store, owner) == [#(True, "ann"), #(False, last)]
 }
 
-pub fn the_record_of_changes_is_append_only_test() {
-  use db <- with_db
+pub fn the_record_of_changes_is_append_only_test() -> Nil {
+  use db <- db.with_db
   let store = skill_hub.postgres(db)
-  let owner = fresh()
-  in_use(db, owner)
-  let assert Ok(_) = change(store, owner, fresh(), True, 0, "ann")
+  let owner = db.fresh()
+  db.in_use(db, owner)
+  let assert Ok(_) = change(store, owner, db.fresh(), True, 0, "ann")
   let assert Error(pog.PostgresqlError(..)) = sql.change_access(db, owner)
   let assert Error(pog.PostgresqlError(..)) = sql.delete_access(db, owner)
   assert changes(store, owner) == [#(True, "ann")]

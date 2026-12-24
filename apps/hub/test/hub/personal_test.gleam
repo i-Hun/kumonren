@@ -19,7 +19,7 @@ const url = "http://launcher:4001"
 
 const secret = "launcher-0123456789abcdef0123456789abcdef"
 
-fn hub() {
+fn hub() -> context.Context {
   let settings =
     dict.from_list([
       #("KUMOREN_LAUNCHER_URL", url),
@@ -32,7 +32,7 @@ fn hub() {
   Context(..ctx, claim_seconds: 900)
 }
 
-fn grant(ctx: context.Context, body: String) {
+fn grant(ctx: context.Context, body: String) -> identity.Grant {
   let assert Ok(grant) =
     identity.verify_turn_token(
       ctx.turn_key,
@@ -43,7 +43,7 @@ fn grant(ctx: context.Context, body: String) {
   grant
 }
 
-pub fn personal_claim_only_grants_the_local_sandbox_test() {
+pub fn personal_claim_only_grants_the_local_sandbox_test() -> Nil {
   let ctx = hub()
   let #(_, body) = support.open_and_claim(ctx, support.fresh("s"))
   let signed = grant(ctx, body)
@@ -59,9 +59,10 @@ pub fn personal_claim_only_grants_the_local_sandbox_test() {
   assert field("key") == Ok(identity.sandbox_key(secret:, name: "local"))
   let assert Ok(sessions.TurnFailed) =
     sessions.fail_turn(ctx.turns, signed.turn_id, signed.claim_number, "ended")
+  Nil
 }
 
-pub fn comparison_claim_has_no_sandbox_test() {
+pub fn comparison_claim_has_no_sandbox_test() -> Nil {
   let ctx = hub()
   let reports = Context(..ctx, reports: ["a", "b"])
   let #(_, body) = support.open_and_claim(reports, support.fresh("s"))
@@ -75,7 +76,11 @@ pub fn comparison_claim_has_no_sandbox_test() {
   assert string.contains(plain, "\"sandbox\":null")
 }
 
-fn finish(ctx: context.Context, turn: support.Turn, answer: String) {
+fn finish(
+  ctx: context.Context,
+  turn: support.Turn,
+  answer: String,
+) -> #(Int, String) {
   support.call(ctx, turn, turn.token, "finish", "end", [
     #("answer", json.string(answer)),
     #("private_draft", json.string("")),
@@ -84,7 +89,7 @@ fn finish(ctx: context.Context, turn: support.Turn, answer: String) {
 
 const invalid = #(422, "{\"error\":\"invalid_answer\"}")
 
-pub fn personal_finish_stores_only_text_and_renders_it_safely_test() {
+pub fn personal_finish_stores_only_text_and_renders_it_safely_test() -> Nil {
   let ctx = hub()
   let id = support.fresh("s")
   let turn = support.claimed(ctx, id)
@@ -119,14 +124,15 @@ pub fn personal_finish_stores_only_text_and_renders_it_safely_test() {
   assert !string.contains(html, "Cannot read citations")
 }
 
-pub fn comparison_finish_refuses_plain_text_test() {
+pub fn comparison_finish_refuses_plain_text_test() -> Nil {
   let ctx = Context(..hub(), reports: ["a", "b"])
   let turn = support.claimed(ctx, support.fresh("s"))
   assert finish(ctx, turn, "{\"text\":\"ok\"}") == invalid
   let assert #(200, _) = finish(ctx, turn, "{\"deltas\":[]}")
+  Nil
 }
 
-pub fn personal_text_may_contain_json_but_not_two_text_fields_test() {
+pub fn personal_text_may_contain_json_but_not_two_text_fields_test() -> Nil {
   assert answer.personal("{\"text\":\"a\",\"text\":\"b\"}") == Error(Nil)
   let value = "{\"text\":\"a\",\"text\":\"b\"}\\"
   let sent = json.object([#("text", json.string(value))]) |> json.to_string

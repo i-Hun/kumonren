@@ -110,7 +110,7 @@ fn calls(inbox: Subject(String)) -> List(String) {
   }
 }
 
-pub fn gateway_refuses_other_model_test() {
+pub fn gateway_refuses_other_model_test() -> Nil {
   let inbox: Subject(String) = process.new_subject()
   let meter = fake_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil))
   let provider = fake_provider(inbox, Ok(answer()))
@@ -125,7 +125,7 @@ pub fn gateway_refuses_other_model_test() {
   assert calls(inbox) == []
 }
 
-pub fn calls_happen_in_one_order_test() {
+pub fn calls_happen_in_one_order_test() -> Nil {
   let inbox: Subject(String) = process.new_subject()
   let meter = fake_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil))
   let provider = fake_provider(inbox, Ok(answer()))
@@ -150,7 +150,7 @@ pub fn calls_happen_in_one_order_test() {
     == ["find", "reserve", "mark_sent", "send", "save", "settle"]
 }
 
-pub fn each_call_gets_the_exact_values_test() {
+pub fn each_call_gets_the_exact_values_test() -> Nil {
   let route = allowed_route()
   let maximum = domain.maximum_micro(route, input, images: 0)
   let digest = domain.digest(input)
@@ -225,7 +225,7 @@ pub fn each_call_gets_the_exact_values_test() {
     )
 }
 
-pub fn a_saved_answer_is_replayed_without_reserve_or_send_test() {
+pub fn a_saved_answer_is_replayed_without_reserve_or_send_test() -> Nil {
   let inbox: Subject(String) = process.new_subject()
   let route = allowed_route()
   let answer_costs = domain.cost_micro(route, 5, 7)
@@ -278,7 +278,7 @@ pub fn a_saved_answer_is_replayed_without_reserve_or_send_test() {
   assert calls(inbox) == ["find", "settle"]
 }
 
-pub fn a_saved_answer_with_another_digest_is_a_reused_key_test() {
+pub fn a_saved_answer_with_another_digest_is_a_reused_key_test() -> Nil {
   let inbox: Subject(String) = process.new_subject()
   let meter = fake_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil))
   let answers =
@@ -303,7 +303,7 @@ pub fn a_saved_answer_with_another_digest_is_a_reused_key_test() {
   assert calls(inbox) == ["find"]
 }
 
-pub fn a_failed_find_is_retryable_and_sends_nothing_test() {
+pub fn a_failed_find_is_retryable_and_sends_nothing_test() -> Nil {
   use #(failure, detail) <- list.each([
     #(ports.AnswersUnavailable, "store unreachable"),
     #(ports.AnswersFailed(detail: "bad stored answer"), "bad stored answer"),
@@ -317,7 +317,7 @@ pub fn a_failed_find_is_retryable_and_sends_nothing_test() {
   assert calls(inbox) == ["find"]
 }
 
-pub fn a_failed_save_still_returns_and_settles_the_answer_test() {
+pub fn a_failed_save_still_returns_and_settles_the_answer_test() -> Nil {
   use failure <- list.each([
     ports.AnswersFailed(detail: "db down"),
     ports.AnswersUnavailable,
@@ -341,7 +341,7 @@ pub fn a_failed_save_still_returns_and_settles_the_answer_test() {
     == ["find", "reserve", "mark_sent", "send", "save", "settle"]
 }
 
-pub fn an_unusable_saved_answer_stays_held_on_replay_test() {
+pub fn an_unusable_saved_answer_stays_held_on_replay_test() -> Nil {
   let inbox: Subject(String) = process.new_subject()
   let route = allowed_route()
   let maximum = domain.maximum_micro(route, input, images: 0)
@@ -374,7 +374,7 @@ pub fn an_unusable_saved_answer_stays_held_on_replay_test() {
   assert calls(inbox) == ["find"]
 }
 
-pub fn reserve_refusals_never_send_test() {
+pub fn reserve_refusals_never_send_test() -> Nil {
   let refusals = [
     #(ports.BudgetExhausted, handler.BudgetExhausted),
     #(ports.PersonLimitReached, handler.PersonLimitReached),
@@ -403,7 +403,7 @@ pub fn reserve_refusals_never_send_test() {
   })
 }
 
-pub fn mark_sent_refusals_never_send_test() {
+pub fn mark_sent_refusals_never_send_test() -> Nil {
   let refusals = [
     #(ports.BudgetExhausted, handler.BudgetExhausted),
     #(ports.PersonLimitReached, handler.PersonLimitReached),
@@ -432,7 +432,7 @@ pub fn mark_sent_refusals_never_send_test() {
   })
 }
 
-pub fn interrupted_answer_is_outcome_unknown_test() {
+pub fn interrupted_answer_is_outcome_unknown_test() -> Nil {
   let inbox: Subject(String) = process.new_subject()
   let meter = fake_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil))
   let provider =
@@ -448,7 +448,7 @@ pub fn interrupted_answer_is_outcome_unknown_test() {
   assert calls(inbox) == ["find", "reserve", "mark_sent", "send"]
 }
 
-pub fn answer_without_usage_is_saved_and_held_test() {
+pub fn answer_without_usage_is_saved_and_held_test() -> Nil {
   let route = allowed_route()
   let maximum = domain.maximum_micro(route, input, images: 0)
   list.each([#(0, 5), #(5, -1), #(5, 0)], fn(pair) {
@@ -484,7 +484,7 @@ pub fn answer_without_usage_is_saved_and_held_test() {
   })
 }
 
-pub fn failed_settlement_keeps_the_hold_test() {
+pub fn failed_settlement_keeps_the_hold_test() -> Nil {
   let route = allowed_route()
   let maximum = domain.maximum_micro(route, input, images: 0)
   let failures = [
@@ -529,7 +529,7 @@ pub fn failed_settlement_keeps_the_hold_test() {
 
 /// Images would break the byte bound of the price, and a field such as `n`
 /// would change what is bought.
-pub fn anything_but_text_and_tools_is_refused_before_money_test() {
+pub fn anything_but_text_and_tools_is_refused_before_money_test() -> Nil {
   use refused <- list.each([
     "{\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"https://x\"}}]}]}",
     "{\"messages\":[],\"n\":2}",
@@ -663,7 +663,7 @@ fn scripted_provider(
 /// A temporary refusal is sent again under the next id: a new reservation, a
 /// new send and a pause before it; the retries are named on the answer, and
 /// every answer is saved under the id of its attempt.
-pub fn retries_get_their_own_ids_and_growing_pauses_test() {
+pub fn retries_get_their_own_ids_and_growing_pauses_test() -> Nil {
   let inbox: Subject(String) = process.new_subject()
   let meter = recording_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil))
   let route = allowed_route()
@@ -703,7 +703,7 @@ pub fn retries_get_their_own_ids_and_growing_pauses_test() {
 
 /// The caller may lose interest during the pause: then nothing more is reserved
 /// or sent. The first send needs no such question.
-pub fn a_repeat_asks_the_caller_after_the_pause_test() {
+pub fn a_repeat_asks_the_caller_after_the_pause_test() -> Nil {
   use #(answers, result, last_calls) <- list.each([
     #([False], handler.OutcomeUnknown(code: "http_429", retries: []), [
       "sleep 1000",
@@ -747,7 +747,7 @@ pub fn a_repeat_asks_the_caller_after_the_pause_test() {
 }
 
 /// A permanent refusal is not repeated.
-pub fn a_permanent_refusal_is_sent_once_test() {
+pub fn a_permanent_refusal_is_sent_once_test() -> Nil {
   let inbox: Subject(String) = process.new_subject()
   let meter = recording_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil))
   let provider =
@@ -768,7 +768,7 @@ pub fn a_permanent_refusal_is_sent_once_test() {
 }
 
 /// An answer that may have been made and paid for is never asked again.
-pub fn a_lost_answer_is_sent_once_test() {
+pub fn a_lost_answer_is_sent_once_test() -> Nil {
   let inbox: Subject(String) = process.new_subject()
   let meter = recording_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil))
   let provider = scripted_provider(inbox, [lost("timeout"), accepted()])
@@ -788,7 +788,7 @@ pub fn a_lost_answer_is_sent_once_test() {
 }
 
 /// Three sends of one request at most, whatever the provider keeps answering.
-pub fn an_endless_temporary_refusal_stops_after_the_limit_test() {
+pub fn an_endless_temporary_refusal_stops_after_the_limit_test() -> Nil {
   let inbox: Subject(String) = process.new_subject()
   let meter = recording_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil))
   let provider =
@@ -821,7 +821,7 @@ pub fn an_endless_temporary_refusal_stops_after_the_limit_test() {
 
 /// The second send waits for its own reservation; if the budget is gone, the
 /// provider is not called again.
-pub fn a_refused_second_reserve_sends_nothing_test() {
+pub fn a_refused_second_reserve_sends_nothing_test() -> Nil {
   let inbox: Subject(String) = process.new_subject()
   let reserves: Subject(Result(Nil, ports.MeterError)) = process.new_subject()
   process.send(reserves, Ok(Nil))
@@ -865,7 +865,7 @@ pub fn a_refused_second_reserve_sends_nothing_test() {
 
 /// A `Retry-After` that leaves no room for the next send stops the series
 /// before the pause.
-pub fn a_retry_after_longer_than_the_window_sends_once_test() {
+pub fn a_retry_after_longer_than_the_window_sends_once_test() -> Nil {
   let inbox: Subject(String) = process.new_subject()
   let meter = recording_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil))
   let provider =
@@ -890,7 +890,7 @@ pub fn a_retry_after_longer_than_the_window_sends_once_test() {
 }
 
 /// An ask longer than our own pause is obeyed.
-pub fn a_retry_after_longer_than_the_pause_is_obeyed_test() {
+pub fn a_retry_after_longer_than_the_pause_is_obeyed_test() -> Nil {
   let inbox: Subject(String) = process.new_subject()
   let meter = recording_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil))
   let provider =
@@ -931,7 +931,7 @@ pub fn a_retry_after_longer_than_the_pause_is_obeyed_test() {
 
 /// A header the adapter could not read stops the series: we do not know how
 /// long the provider asked us to wait.
-pub fn an_unreadable_retry_after_stops_the_series_test() {
+pub fn an_unreadable_retry_after_stops_the_series_test() -> Nil {
   let inbox: Subject(String) = process.new_subject()
   let meter = recording_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil))
   let provider =
@@ -956,7 +956,7 @@ pub fn an_unreadable_retry_after_stops_the_series_test() {
 
 /// The texts of two attempts must not run into one another: each carries the
 /// request id of its own attempt.
-pub fn each_attempt_shows_its_text_under_its_own_request_id_test() {
+pub fn each_attempt_shows_its_text_under_its_own_request_id_test() -> Nil {
   let inbox: Subject(String) = process.new_subject()
   let shown = process.new_subject()
   let provider =
@@ -984,7 +984,7 @@ pub fn each_attempt_shows_its_text_under_its_own_request_id_test() {
   assert process.receive(shown, within: 0) == Ok(#("r-1/2", "text of r-1/2"))
 }
 
-pub fn an_unwatched_request_shows_nothing_test() {
+pub fn an_unwatched_request_shows_nothing_test() -> Nil {
   let inbox: Subject(String) = process.new_subject()
   let provider =
     ports.Provider(send: fn(request) {
@@ -1000,4 +1000,5 @@ pub fn an_unwatched_request_shows_nothing_test() {
       allowed_route(),
       command("model-a"),
     )
+  Nil
 }

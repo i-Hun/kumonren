@@ -1,6 +1,8 @@
 //// Slice: the worker finishes, blocks or releases its task.
 
+import gleam/option.{type Option}
 import gleam/result
+import tasks/checks
 import tasks/domain
 import tasks/ports
 
@@ -8,11 +10,13 @@ pub fn handle(
   store: ports.Store,
   attempt: domain.Attempt,
   ending: domain.Ending,
+  result: Option(String),
 ) -> Result(domain.Step, ports.StoreError) {
   let checked = {
-    use _ <- result.try(domain.check_attempt(attempt))
-    domain.check_ending(ending)
+    use _ <- result.try(checks.check_attempt(attempt))
+    use _ <- result.try(checks.check_ending(ending))
+    checks.check_result(result)
   }
   use _ <- result.try(result.map_error(checked, ports.Refused))
-  store.end_attempt(attempt, ending)
+  store.end_attempt(attempt, ending, result)
 }

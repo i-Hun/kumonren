@@ -1,4 +1,5 @@
 import gleam/list
+import gleam/option.{Some}
 import gleam/string
 import tasks/create/handler
 import tasks/domain.{NewTask}
@@ -13,14 +14,15 @@ fn task() -> domain.NewTask {
     body: "",
     review_required: False,
     parents: [],
+    assignee: option.None,
   )
 }
 
-fn refused(refusal: domain.Refusal) {
+fn refused(refusal: domain.Refusal) -> Result(domain.Step, ports.StoreError) {
   Error(ports.Refused(refusal))
 }
 
-pub fn a_bad_value_never_reaches_the_store_test() {
+pub fn a_bad_value_never_reaches_the_store_test() -> Nil {
   let store = fake.unreachable()
   let long = string.repeat("a", 129)
   use #(given, expected) <- list.each([
@@ -29,13 +31,19 @@ pub fn a_bad_value_never_reaches_the_store_test() {
     #(NewTask(..task(), title: ""), domain.Invalid("title")),
     #(NewTask(..task(), title: "a\u{0000}"), domain.Invalid("title")),
     #(NewTask(..task(), body: "\u{0000}"), domain.Invalid("body")),
+    #(NewTask(..task(), assignee: Some("")), domain.Invalid("assignee")),
+    #(NewTask(..task(), assignee: Some(long)), domain.Invalid("assignee")),
+    #(
+      NewTask(..task(), assignee: Some("a\u{0000}")),
+      domain.Invalid("assignee"),
+    ),
     #(NewTask(..task(), parents: ["a b"]), domain.Invalid("parents")),
     #(NewTask(..task(), parents: ["p", "t"]), domain.Cycle),
   ])
   assert handler.handle(store, given) == refused(expected)
 }
 
-pub fn parents_reach_the_store_sorted_and_unique_test() {
+pub fn parents_reach_the_store_sorted_and_unique_test() -> Nil {
   let store =
     ports.Store(..fake.unreachable(), create: fn(stored: domain.NewTask) {
       assert stored.parents == ["a", "b"]

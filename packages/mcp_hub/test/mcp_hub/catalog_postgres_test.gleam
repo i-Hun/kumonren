@@ -15,10 +15,14 @@ const scope = "team/catalog-test"
 fn body(tool: String) -> String {
   "{\"url\":\"http://server/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\""
   <> tool
-  <> "\",\"description\":\"d\",\"input_schema\":{},\"mode\":\"allow\"}]}"
+  <> "\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}"
 }
 
-fn publish(catalog, name: String, tool: String) {
+fn publish(
+  catalog: mcp_hub.Catalog,
+  name: String,
+  tool: String,
+) -> Result(mcp_hub.Published, mcp_hub.CatalogRefusal) {
   mcp_hub.publish_server(
     catalog,
     scope:,
@@ -28,15 +32,24 @@ fn publish(catalog, name: String, tool: String) {
   )
 }
 
-fn has(catalog, name: String, tool: String) -> Bool {
-  case mcp_hub.describe_tool(catalog, [scope], name <> "/" <> tool) {
+fn has(catalog: mcp_hub.Catalog, name: String, tool: String) -> Bool {
+  let found = mcp_hub.describe_tool(catalog, [scope], name <> "/" <> tool)
+  case found {
     Ok(_) -> True
     Error(mcp_hub.NoSuchTool) -> False
-    Error(refusal) -> panic as string.inspect(refusal)
+    Error(mcp_hub.BadServerName)
+    | Error(mcp_hub.BadServer(_))
+    | Error(mcp_hub.ServerNameTaken)
+    | Error(mcp_hub.NoSuchServer)
+    | Error(mcp_hub.BadHeader)
+    | Error(mcp_hub.BadKey)
+    | Error(mcp_hub.NoKeyWithSession)
+    | Error(mcp_hub.CatalogUnavailable)
+    | Error(mcp_hub.CatalogBroken(_)) -> panic as string.inspect(found)
   }
 }
 
-pub fn the_last_published_text_is_in_use_test() {
+pub fn the_last_published_text_is_in_use_test() -> Nil {
   use _, db <- support.with_store
   let catalog = mcp_hub.catalog(db)
   let name = support.fresh_name()
@@ -63,7 +76,7 @@ pub fn the_last_published_text_is_in_use_test() {
   assert publish(catalog, name, "two") == Ok(mcp_hub.Published(3))
 }
 
-pub fn other_work_in_the_registry_is_respected_test() {
+pub fn other_work_in_the_registry_is_respected_test() -> Nil {
   use _, db <- support.with_store
   let catalog = mcp_hub.catalog(db)
   let name = support.fresh_name()
@@ -104,7 +117,7 @@ pub fn other_work_in_the_registry_is_respected_test() {
   assert has(catalog, name, "three")
 }
 
-pub fn a_name_belongs_to_one_scope_test() {
+pub fn a_name_belongs_to_one_scope_test() -> Nil {
   use _, db <- support.with_store
   let catalog = mcp_hub.catalog(db)
   let name = support.fresh_name()
@@ -116,7 +129,7 @@ pub fn a_name_belongs_to_one_scope_test() {
     == Error(mcp_hub.NoSuchTool)
 }
 
-pub fn a_server_that_is_off_is_absent_test() {
+pub fn a_server_that_is_off_is_absent_test() -> Nil {
   use _, db <- support.with_store
   let catalog = mcp_hub.catalog(db)
   let name = support.fresh_name()
@@ -141,7 +154,7 @@ pub fn a_server_that_is_off_is_absent_test() {
   assert has(catalog, name, "two")
 }
 
-pub fn a_switch_is_in_the_action_log_once_test() {
+pub fn a_switch_is_in_the_action_log_once_test() -> Nil {
   use _, db <- support.with_store
   let catalog = mcp_hub.catalog(db)
   // The log of this scope alone.
@@ -169,7 +182,7 @@ pub fn a_switch_is_in_the_action_log_once_test() {
     ]
 }
 
-pub fn versions_published_at_once_do_not_mix_test() {
+pub fn versions_published_at_once_do_not_mix_test() -> Nil {
   use _, db <- support.with_store
   let catalog = mcp_hub.catalog(db)
   let name = support.fresh_name()
@@ -183,7 +196,7 @@ pub fn versions_published_at_once_do_not_mix_test() {
     list.filter_map(published, fn(outcome) {
       case outcome {
         Ok(mcp_hub.Published(version)) -> Ok(version)
-        _ -> Error(Nil)
+        Ok(mcp_hub.Unchanged(_)) | Error(_) -> Error(Nil)
       }
     })
   assert list.sort(versions, int.compare) == [1, 2, 3, 4, 5, 6, 7, 8]

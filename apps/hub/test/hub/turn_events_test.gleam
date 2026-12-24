@@ -24,7 +24,7 @@ fn recorded(sequence: Int) -> audit.Recorded {
   )
 }
 
-pub fn last_event_id_means_a_position_test() {
+pub fn last_event_id_means_a_position_test() -> Nil {
   assert turn_events.cursor(Error(Nil)) == turn_events.Start
   assert turn_events.cursor(Ok("0")) == turn_events.From(0)
   assert turn_events.cursor(Ok("7")) == turn_events.From(7)
@@ -33,7 +33,7 @@ pub fn last_event_id_means_a_position_test() {
   assert turn_events.cursor(Ok("")) == turn_events.Invalid
 }
 
-pub fn an_ended_turn_with_nothing_new_has_no_stream_test() {
+pub fn an_ended_turn_with_nothing_new_has_no_stream_test() -> Nil {
   assert turn_events.plan(Ok(audit.Page(events: [], next: audit.Ended)))
     == turn_events.NoContent
   assert turn_events.plan(
@@ -48,7 +48,7 @@ pub fn an_ended_turn_with_nothing_new_has_no_stream_test() {
     == turn_events.Stream
 }
 
-pub fn each_refusal_has_its_status_and_code_test() {
+pub fn each_refusal_has_its_status_and_code_test() -> Nil {
   assert turn_events.plan(Error(audit.UnknownTurn))
     == turn_events.Fail(404, "unknown_turn")
   assert turn_events.plan(Error(audit.UnknownSequence))
@@ -59,11 +59,15 @@ pub fn each_refusal_has_its_status_and_code_test() {
     == turn_events.Fail(500, "internal")
 }
 
-fn read(source: String, path: List(String), decoder: decode.Decoder(a)) {
+fn read(
+  source: String,
+  path: List(String),
+  decoder: decode.Decoder(a),
+) -> Result(a, json.DecodeError) {
   json.parse(source, decode.at(path, decoder))
 }
 
-pub fn an_event_carries_its_number_kind_facts_and_time_test() {
+pub fn an_event_carries_its_number_kind_facts_and_time_test() -> Nil {
   let source = stream.payload(recorded(5), dict.from_list([#(5, "text")]))
   let assert Ok(5) = read(source, ["sequence"], decode.int)
   let assert Ok("t-1") = read(source, ["turn_id"], decode.string)
@@ -73,9 +77,10 @@ pub fn an_event_carries_its_number_kind_facts_and_time_test() {
   let assert Ok("2023-11-14T22:13:20Z") =
     read(source, ["created_at"], decode.string)
   let assert Error(_) = read(source, ["text"], decode.dynamic)
+  Nil
 }
 
-pub fn a_part_of_a_reply_carries_its_text_test() {
+pub fn a_part_of_a_reply_carries_its_text_test() -> Nil {
   let part = fn(facts) {
     let event = audit.Event("t-1", "reply.text", dict.from_list(facts))
     let source =

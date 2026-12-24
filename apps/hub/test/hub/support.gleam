@@ -10,6 +10,7 @@ import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, Some}
+import gleam/otp/actor
 import gleam/result
 import gleam/string
 import hub/config.{type Config}
@@ -98,7 +99,7 @@ fn nobody_owns() -> context.Conversations {
   )
 }
 
-pub fn start_database() {
+pub fn start_database() -> actor.Started(pog.Connection) {
   let assert Ok(url) = envoy.get("DATABASE_URL")
   let assert Ok(pool) = storage.pool(process.new_name("test_pool"), url, 1)
   let assert Ok(started) = pog.start(pool)
@@ -234,19 +235,22 @@ pub fn call(
   send(context, post(path, token, key, body))
 }
 
-pub fn model_body(model: String) {
+pub fn model_body(model: String) -> List(#(String, json.Json)) {
   model_body_with(model, "{\"messages\":[]}")
 }
 
-pub fn model_body_with(model: String, input: String) {
+pub fn model_body_with(
+  model: String,
+  input: String,
+) -> List(#(String, json.Json)) {
   [#("model", json.string(model)), #("input", json.string(input))]
 }
 
-pub fn tool_body(tool: String, document: String) {
+pub fn tool_body(tool: String, document: String) -> List(#(String, json.Json)) {
   [#("tool", json.string(tool)), #("document", json.string(document))]
 }
 
-pub fn finish_body(document: String, value: Int) {
+pub fn finish_body(document: String, value: Int) -> List(#(String, json.Json)) {
   let citation =
     json.object([
       #("report", json.string(document)),
@@ -284,7 +288,7 @@ fn drain_of(turns: sessions.TurnStore, sandboxed: Bool) -> Nil {
         sessions.fail_turn(turns, turn_id:, claim_number:, code: "drained")
       drain_of(turns, sandboxed)
     }
-    _ -> Nil
+    Ok(sessions.NothingToClaim) | Error(_) -> Nil
   }
 }
 
