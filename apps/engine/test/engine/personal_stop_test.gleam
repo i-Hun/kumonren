@@ -95,7 +95,7 @@ pub fn a_stop_ends_a_command_with_an_unknown_outcome_test() -> Nil {
   let seen = process.new_subject()
   let fake =
     fake_sandbox.start(in: launcher.Running, seen:, answer: fn(_) {
-      Now(Error(agent_loop.sandbox_unavailable()))
+      Now(Error(agent_loop.sandbox_unavailable))
     })
   let model = fn(call: Call) {
     case call.key {

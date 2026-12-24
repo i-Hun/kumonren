@@ -20,12 +20,18 @@ pub type Request {
     pattern: String,
     path: String,
     glob: Option(String),
-    ignore_case: Bool,
+    letter_case: LetterCase,
     limit: Int,
   )
   Write(path: String, content: String)
   Edit(path: String, old: String, new: String)
   Bash(command: String, seconds: Int)
+}
+
+/// Whether a search tells capital letters from small ones.
+pub type LetterCase {
+  MatchCase
+  IgnoreCase
 }
 
 pub const read_lines = 3000
@@ -106,13 +112,22 @@ fn search() -> Decoder(Request) {
   use pattern <- decode.field("pattern", filled())
   use path <- optional("path", ".", filled())
   use glob <- optional("glob", None, decode.map(filled(), option.Some))
-  use ignore_case <- optional("ignore_case", False, decode.bool)
+  use letter_case <- optional(
+    "ignore_case",
+    MatchCase,
+    decode.map(decode.bool, fn(ignore) {
+      case ignore {
+        True -> IgnoreCase
+        False -> MatchCase
+      }
+    }),
+  )
   use limit <- optional(
     "limit",
     search_matches,
     between(1, search_matches_limit),
   )
-  decode.success(Search(pattern:, path:, glob:, ignore_case:, limit:))
+  decode.success(Search(pattern:, path:, glob:, letter_case:, limit:))
 }
 
 fn write() -> Decoder(Request) {

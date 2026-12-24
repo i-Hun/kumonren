@@ -78,11 +78,10 @@ fn decoder() -> Decoder(Input) {
       use maximum <- decode.field("max_output_tokens", decode.int)
       use finish <- decode.field("finish", decode.string)
       case finish {
-        "stop" -> exact(4, Completion(number, maximum, agent_loop.stopped()))
-        "tool_use" ->
-          exact(4, Completion(number, maximum, agent_loop.tool_use()))
+        "stop" -> exact(4, Completion(number, maximum, agent_loop.stopped))
+        "tool_use" -> exact(4, Completion(number, maximum, agent_loop.tool_use))
         "length" ->
-          exact(4, Completion(number, maximum, agent_loop.length_limit()))
+          exact(4, Completion(number, maximum, agent_loop.length_limit))
         _ -> decode.failure(Record, "a completion finish")
       }
     }

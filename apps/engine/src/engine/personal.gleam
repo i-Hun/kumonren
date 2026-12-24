@@ -96,7 +96,7 @@ pub fn assignment(
   ) {
     sandbox.run(launcher, door, command, seconds)
   }
-  let #(prompt, offered) = guidance(turn, one_time(turn))
+  let #(prompt, offered) = guidance(turn, home(turn))
   Assignment(
     opening: [
       agent_loop.system_message(prompt),
@@ -119,31 +119,43 @@ pub fn assignment(
   )
 }
 
-/// A turn of a team agent: its sandbox is named after it and removed with it.
-fn one_time(turn: Turn) -> Bool {
+/// The home directory of a sandbox.
+type Home {
+  /// Of a person's own agent.
+  Kept
+  /// Of a team agent: its sandbox is named after the turn and removed with it.
+  OneTime
+}
+
+fn home(turn: Turn) -> Home {
+  let one_time = "t-" <> string.slice(turn.id, at_index: 0, length: 17)
   case turn.sandbox {
-    Some(sandbox) ->
-      sandbox.name == "t-" <> string.slice(turn.id, at_index: 0, length: 17)
-    None -> False
+    Some(sandbox) if sandbox.name == one_time -> OneTime
+    Some(_) | None -> Kept
   }
 }
 
 /// The system prompt and the tools of a profile. A strong model works with
 /// files through `bash` and manages its context itself. The board belongs to a
 /// person's own agent, so the agent of a team has none.
-fn guidance(turn: Turn, team: Bool) -> #(String, List(agent_loop.TurnTool)) {
-  let #(home, rule, board, rules) = case team {
-    True -> #(
+fn guidance(turn: Turn, home: Home) -> #(String, List(agent_loop.TurnTool)) {
+  let #(about_home, rule, board, rules) = case home {
+    OneTime -> #(
       one_time_home,
       "",
       [],
       string.replace(guided_rules, "bash, tasks)", "bash)"),
     )
-    False -> #(kept_home, board_rule, [board.tool()], guided_rules)
+    Kept -> #(kept_home, board_rule, [board.tool()], guided_rules)
   }
   let #(view_image, about_images) = images.offered(turn)
   let surroundings =
-    sandbox_rule <> home <> data_rule <> skills_rule <> rule <> about_images
+    sandbox_rule
+    <> about_home
+    <> data_rule
+    <> skills_rule
+    <> rule
+    <> about_images
   case turn.profile {
     model_profile.Free -> {
       let bash =

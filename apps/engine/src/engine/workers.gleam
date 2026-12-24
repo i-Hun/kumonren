@@ -55,7 +55,7 @@ fn serve(
               send,
               claimed,
               pause_ms,
-              finish_batches: config.finish_batches,
+              steer_policy: config.steer_policy,
               draining:,
             )
           io.println("turn " <> claimed.id <> ": " <> string.inspect(end))

@@ -38,7 +38,11 @@ pub type End {
 }
 
 type Settings {
-  Settings(model_pause_ms: Int, finish_batches: Bool, draining: fn() -> Bool)
+  Settings(
+    model_pause_ms: Int,
+    steer_policy: agent_loop.SteerPolicy,
+    draining: fn() -> Bool,
+  )
 }
 
 /// The hub holds the limit of a turn; this one only ends a loop without it.
@@ -54,7 +58,7 @@ pub fn run(
   send: Send,
   turn: Turn,
   model_pause_ms: Int,
-  finish_batches finish_batches: Bool,
+  steer_policy steer_policy: agent_loop.SteerPolicy,
   draining draining: fn() -> Bool,
 ) -> End {
   run_with(
@@ -63,7 +67,7 @@ pub fn run(
     turn,
     model_pause_ms:,
     stop_limit_ms:,
-    finish_batches:,
+    steer_policy:,
     draining:,
   )
 }
@@ -75,10 +79,10 @@ pub fn run_with(
   turn: Turn,
   model_pause_ms model_pause_ms: Int,
   stop_limit_ms stop_limit_ms: Int,
-  finish_batches finish_batches: Bool,
+  steer_policy steer_policy: agent_loop.SteerPolicy,
   draining draining: fn() -> Bool,
 ) -> End {
-  let settings = Settings(model_pause_ms:, finish_batches:, draining:)
+  let settings = Settings(model_pause_ms:, steer_policy:, draining:)
   let nothing_runs = fn() { Ok(Nil) }
   case turn.reports, turn.sandbox {
     [report_a, report_b], _ -> {
@@ -258,7 +262,7 @@ fn continue(
         }
       },
       steering: fn() { journal.steering(send, turn) },
-      finish_batches: settings.finish_batches,
+      steer_policy: settings.steer_policy,
     )
   let result = agent_loop.run_turn(ports, config, entries)
   case result.end {

@@ -15,7 +15,7 @@ import gleam/string
 
 const claimed =
   hub_client.Turn(
-    sees_images: False,
+    vision: hub_client.TextOnly,
     profile: model_profile.Guided,
     id: "t1",
     token: "turn-token",

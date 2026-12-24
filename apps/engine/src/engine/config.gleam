@@ -1,6 +1,7 @@
 //// The only place in the engine that reads the environment. It has no database
 //// URL and no key of a provider: the engine needs neither.
 
+import agent_loop
 import envoy
 import gleam/http/request
 import gleam/int
@@ -14,8 +15,8 @@ pub type Config {
     hub_url: String,
     /// Bearer token with which the engine claims turns.
     engine_token: String,
-    /// Finish the remaining tool batches before applying a correction.
-    finish_batches: Bool,
+    /// Whether the remaining tool batches end before a correction is applied.
+    steer_policy: agent_loop.SteerPolicy,
     concurrency: Int,
   )
 }
@@ -45,11 +46,11 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
   use engine_token <- result.try(required("KUMOREN_ENGINE_TOKEN"))
   let name = "KUMOREN_ENGINE_STEER_POLICY"
   let policy = case get(name) {
-    None | Some("skip") -> Ok(False)
-    Some("finish") -> Ok(True)
+    None | Some("skip") -> Ok(agent_loop.skip_batches)
+    Some("finish") -> Ok(agent_loop.finish_batches)
     Some(_) -> Error(Invalid(name))
   }
-  use finish_batches <- result.try(policy)
+  use steer_policy <- result.try(policy)
   let limit = "KUMOREN_ENGINE_CONCURRENCY"
   let workers = case get(limit) {
     None -> Ok(2)
@@ -60,7 +61,7 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
       }
   }
   use concurrency <- result.map(workers)
-  Config(hub_url: url, engine_token:, finish_batches:, concurrency:)
+  Config(hub_url: url, engine_token:, steer_policy:, concurrency:)
 }
 
 fn reject_slash(

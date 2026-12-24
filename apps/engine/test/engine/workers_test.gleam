@@ -1,3 +1,4 @@
+import agent_loop
 import engine/config
 import engine/fake_hub
 import engine/hub_client.{type Call}
@@ -24,7 +25,8 @@ fn start(count: Int, serve: hub_client.Send) -> #(Pid, Subject(Attempt)) {
       _ -> serve(call)
     }
   }
-  let settings = config.Config("http://hub", "secret", False, count)
+  let settings =
+    config.Config("http://hub", "secret", agent_loop.skip_batches, count)
   let assert Ok(tree) = workers.start(settings, send, fn() { False })
   process.unlink(tree.pid)
   #(tree.pid, claims)

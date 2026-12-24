@@ -70,17 +70,23 @@ fn whole(
   |> result.replace_error(SplitCharacter)
 }
 
+/// Whether every line fits.
+pub type Fit {
+  AllFit
+  SomeLeftOut
+}
+
 /// The first lines that fit, and whether all of them did.
-pub fn first_lines(lines: List(String), limit: Int) -> #(List(String), Bool) {
+pub fn first_lines(lines: List(String), limit: Int) -> #(List(String), Fit) {
   case lines {
-    [] -> #([], True)
+    [] -> #([], AllFit)
     [line, ..rest] -> {
       let left = limit - string.code_unit_size(line) - 1
       case left < 0 {
-        True -> #([], False)
+        True -> #([], SomeLeftOut)
         False -> {
-          let #(kept, all) = first_lines(rest, left)
-          #([line, ..kept], all)
+          let #(kept, fit) = first_lines(rest, left)
+          #([line, ..kept], fit)
         }
       }
     }

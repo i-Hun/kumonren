@@ -47,9 +47,14 @@ pub type Turn {
     /// Only a turn of the personal agent has one.
     sandbox: Option(Sandbox),
     profile: model_profile.ModelProfile,
-    /// Whether the model of the hub takes images.
-    sees_images: Bool,
+    vision: Vision,
   )
+}
+
+/// Whether the model of the hub takes images.
+pub type Vision {
+  SeesImages
+  TextOnly
 }
 
 /// Where the launcher listens, without a trailing slash, and the one sandbox
@@ -122,7 +127,16 @@ fn turn_decoder() -> Decoder(Turn) {
   use sandbox <- decode.field("sandbox", decode.optional(sandbox_decoder()))
   use profile <- decode.field("model_profile", model_profile.decoder())
   // A hub from before images does not say.
-  use sees_images <- decode.optional_field("sees_images", False, decode.bool)
+  use vision <- decode.optional_field(
+    "sees_images",
+    TextOnly,
+    decode.map(decode.bool, fn(sees_images) {
+      case sees_images {
+        True -> SeesImages
+        False -> TextOnly
+      }
+    }),
+  )
   decode.success(Turn(
     id:,
     token:,
@@ -133,7 +147,7 @@ fn turn_decoder() -> Decoder(Turn) {
     tools:,
     sandbox:,
     profile:,
-    sees_images:,
+    vision:,
   ))
 }
 

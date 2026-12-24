@@ -155,7 +155,7 @@ pub fn two_reports_are_compared_without_a_sandbox_test() -> Nil {
         ),
         model_pause_ms: 0,
         stop_limit_ms: 0,
-        finish_batches: False,
+        steer_policy: agent_loop.skip_batches,
         draining: fn() { False },
       )
     assert personal_script.received(connected) == []
@@ -231,7 +231,7 @@ pub fn the_model_cannot_name_another_sandbox_test() -> Nil {
       personal_script.claimed,
       model_pause_ms: 0,
       stop_limit_ms: 0,
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
       draining: fn() { False },
     )
   assert end == turn.Answered
@@ -284,7 +284,7 @@ pub fn a_sandbox_that_does_not_run_is_started_once_test() -> Nil {
       },
       run: fn(command, _) {
         process.send(seen, command)
-        Error(agent_loop.sandbox_not_running())
+        Error(agent_loop.sandbox_not_running)
       },
       stop: fn() { Ok(Nil) },
       state: fn() { Ok(launcher.Stopped) },
@@ -310,7 +310,7 @@ pub fn a_command_with_an_unknown_outcome_is_not_sent_again_test() -> Nil {
   let requests = process.new_subject()
   let fake =
     fake_sandbox.start(in: launcher.Running, seen:, answer: fn(_) {
-      Now(Error(agent_loop.sandbox_unavailable()))
+      Now(Error(agent_loop.sandbox_unavailable))
     })
   let send =
     personal_script.hub(

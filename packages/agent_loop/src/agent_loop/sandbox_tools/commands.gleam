@@ -77,20 +77,20 @@ pub fn command(request: Request, bytes bytes: Int) -> #(String, Int) {
       ]),
       file_seconds,
     )
-    domain.Search(pattern:, path:, glob:, ignore_case:, limit:) -> {
+    domain.Search(pattern:, path:, glob:, letter_case:, limit:) -> {
       let glob = case glob {
         Some(glob) -> ["--include=" <> glob]
         None -> []
       }
-      let ignore_case = case ignore_case {
-        True -> ["--ignore-case"]
-        False -> []
+      let letter_case = case letter_case {
+        domain.IgnoreCase -> ["--ignore-case"]
+        domain.MatchCase -> []
       }
       let arguments =
         list.flatten([
           [int.to_string(limit + 1), "--regexp=" <> pattern],
           glob,
-          ignore_case,
+          letter_case,
           ["--", file(path)],
         ])
       #(with_arguments(search, arguments), file_seconds)

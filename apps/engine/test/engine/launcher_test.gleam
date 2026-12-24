@@ -47,8 +47,8 @@ pub fn a_command_has_its_time_and_a_minute_test() -> Nil {
     == Ok(agent_loop.sandbox_output(
       text: "text",
       exit_code: 1,
-      timed_out: False,
-      cut: True,
+      ending: agent_loop.exited,
+      extent: agent_loop.cut,
     ))
   assert received(calls)
     == [
@@ -64,7 +64,7 @@ pub fn a_command_has_its_time_and_a_minute_test() -> Nil {
 
 /// A command is sent once, whatever the launcher says.
 pub fn only_a_clear_refusal_means_that_a_command_did_not_run_test() -> Nil {
-  let unknown = agent_loop.sandbox_unavailable()
+  let unknown = agent_loop.sandbox_unavailable
   use #(reply, failure) <- list.each([
     #(fake_hub.no_reply, unknown),
     #(Ok(#(200, "{}")), unknown),
@@ -72,10 +72,7 @@ pub fn only_a_clear_refusal_means_that_a_command_did_not_run_test() -> Nil {
     #(Ok(#(302, "")), unknown),
     #(Ok(#(500, "{\"error\":\"internal\"}")), unknown),
     #(Ok(#(503, "{\"error\":\"outcome_unknown\"}")), unknown),
-    #(
-      Ok(#(409, "{\"error\":\"not_running\"}")),
-      agent_loop.sandbox_not_running(),
-    ),
+    #(Ok(#(409, "{\"error\":\"not_running\"}")), agent_loop.sandbox_not_running),
     #(Ok(#(409, "{}")), unknown),
     #(Ok(#(403, "not json")), unknown),
     #(Ok(#(422, "{\"error\":42}")), unknown),

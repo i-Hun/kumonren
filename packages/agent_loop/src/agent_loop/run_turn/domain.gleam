@@ -57,8 +57,16 @@ pub type Ports {
     execute: fn(List(ports.ToolCall)) -> List(tools.ToolReport),
     control: fn() -> Control,
     steering: fn() -> Result(List(#(Int, String)), ports.PortError),
-    finish_batches: Bool,
+    steer_policy: SteerPolicy,
   )
+}
+
+/// What happens to the calls of a reply that did not start yet when a person
+/// sends a correction.
+pub type SteerPolicy {
+  SkipBatches
+  /// The correction waits until all calls of the reply are done.
+  FinishBatches
 }
 
 pub type Config {

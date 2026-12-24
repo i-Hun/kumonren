@@ -36,7 +36,7 @@ pub fn complete(
       False -> key
     }
   }
-  let ask = fn(key, messages, show_text) {
+  let ask = fn(key, messages, visibility) {
     // Both parts are JSON already.
     let input =
       "{\"messages\":"
@@ -44,7 +44,7 @@ pub fn complete(
       <> ",\"tools\":"
       <> tools
       <> "}"
-    model_calls.ask_model(send, turn, key:, input:, show_text:, pause_ms:)
+    model_calls.ask_model(send, turn, key:, input:, visibility:, pause_ms:)
   }
   use messages <- result.try(
     agent_loop.prepare_request(
@@ -59,7 +59,8 @@ pub fn complete(
           True ->
             model_calls.session_summary(send, turn, key, tools_bytes, pause_ms)
           False ->
-            ask(key, messages, False) |> result.map(fn(reply) { reply.text })
+            ask(key, messages, model_calls.Hidden)
+            |> result.map(fn(reply) { reply.text })
         }
       },
       record: fn(through, text) {
@@ -72,12 +73,12 @@ pub fn complete(
   use reply <- result.map(ask(
     "model-" <> int.to_string(request.number),
     messages,
-    True,
+    model_calls.Shown,
   ))
-  let finish = case reply.cut, reply.tool_calls {
-    True, _ -> agent_loop.length_limit()
-    False, [] -> agent_loop.stopped()
-    False, [_, ..] -> agent_loop.tool_use()
+  let finish = case reply.extent, reply.tool_calls {
+    model_calls.Cut, _ -> agent_loop.length_limit
+    model_calls.Whole, [] -> agent_loop.stopped
+    model_calls.Whole, [_, ..] -> agent_loop.tool_use
   }
   agent_loop.completion(reply.text, reply.reasoning, reply.tool_calls, finish)
 }

@@ -319,7 +319,7 @@ pub fn verify(
       execute: execute(tape, _, stopping),
       control: fn() { control(tape, stopping) },
       steering: fn() { steering(tape) },
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
     )
   let outcome = replay(tape, ports, config, initial, stopping)
   use #(actual, cursor) <- result.try(outcome)

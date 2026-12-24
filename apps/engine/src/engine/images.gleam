@@ -22,9 +22,9 @@ const advice =
 
 /// The tool and what the prompt says about it, when the model sees images.
 pub fn offered(turn: Turn) -> #(List(TurnTool), String) {
-  case turn.sees_images {
-    True -> #([agent_loop.view_image_tool()], advice)
-    False -> #([], "")
+  case turn.vision {
+    hub_client.SeesImages -> #([agent_loop.view_image_tool()], advice)
+    hub_client.TextOnly -> #([], "")
   }
 }
 

@@ -119,24 +119,32 @@ fn outcome(reply: Reply) -> Result(SandboxOutput, SandboxFailure) {
   case reply {
     Ok(#(200, body)) ->
       json.parse(body, output_decoder())
-      |> result.replace_error(agent_loop.sandbox_unavailable())
+      |> result.replace_error(agent_loop.sandbox_unavailable)
     Ok(#(status, body)) if status >= 400 && status < 500 ->
       case json.parse(body, decode.at(["error"], decode.string)) {
         Ok("not_running") if status == 409 ->
-          Error(agent_loop.sandbox_not_running())
-        Ok("") | Error(_) -> Error(agent_loop.sandbox_unavailable())
+          Error(agent_loop.sandbox_not_running)
+        Ok("") | Error(_) -> Error(agent_loop.sandbox_unavailable)
         Ok(code) -> Error(agent_loop.sandbox_refused(code))
       }
-    Ok(_) | Error(_) -> Error(agent_loop.sandbox_unavailable())
+    Ok(_) | Error(_) -> Error(agent_loop.sandbox_unavailable)
   }
 }
 
 fn output_decoder() -> Decoder(SandboxOutput) {
   use exit_code <- decode.field("exit_code", decode.int)
   use timed_out <- decode.field("timed_out", decode.bool)
+  let ending = case timed_out {
+    True -> agent_loop.timed_out
+    False -> agent_loop.exited
+  }
   use cut <- decode.field("cut", decode.bool)
+  let extent = case cut {
+    True -> agent_loop.cut
+    False -> agent_loop.whole
+  }
   use text <- decode.field("output", decode.string)
-  decode.success(agent_loop.sandbox_output(text:, exit_code:, timed_out:, cut:))
+  decode.success(agent_loop.sandbox_output(text:, exit_code:, ending:, extent:))
 }
 
 fn state_decoder() -> Decoder(State) {

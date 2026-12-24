@@ -23,7 +23,7 @@ pub fn run(
   command: String,
   seconds: Int,
 ) -> Result(SandboxOutput, SandboxFailure) {
-  let not_running = Error(agent_loop.sandbox_not_running())
+  let not_running = Error(agent_loop.sandbox_not_running)
   let first = send(launcher, door, command, seconds)
   case first == not_running {
     False -> first
@@ -45,7 +45,7 @@ fn send(
     False -> Error(agent_loop.sandbox_refused("the turn is stopped"))
     True -> {
       let outcome = launcher.run(command, seconds)
-      case outcome == Error(agent_loop.sandbox_unavailable()) {
+      case outcome == Error(agent_loop.sandbox_unavailable) {
         True -> Nil
         False -> commands.leave(door)
       }

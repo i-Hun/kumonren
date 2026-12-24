@@ -152,6 +152,13 @@ pub type ToolReport =
 pub type TurnPorts =
   turn.Ports
 
+pub type SteerPolicy =
+  turn.SteerPolicy
+
+pub const skip_batches = turn.SkipBatches
+
+pub const finish_batches = turn.FinishBatches
+
 pub type TurnConfig =
   turn.Config
 
@@ -199,7 +206,6 @@ pub fn run_turn(
 }
 
 /// `record` appends entries and corrections atomically, keyed by prior count.
-/// `finish_batches` delays steering until all calls of the reply are done.
 pub fn turn_ports(
   complete complete: fn(ModelRequest) -> Result(Completion, PortError),
   record record: fn(Int, List(TurnEntry), List(#(Int, String))) ->
@@ -207,9 +213,9 @@ pub fn turn_ports(
   execute execute: fn(List(ToolCall)) -> List(ToolReport),
   control control: fn() -> Control,
   steering steering: fn() -> Result(List(#(Int, String)), PortError),
-  finish_batches finish_batches: Bool,
+  steer_policy steer_policy: SteerPolicy,
 ) -> TurnPorts {
-  turn.Ports(complete:, record:, execute:, control:, steering:, finish_batches:)
+  turn.Ports(complete:, record:, execute:, control:, steering:, steer_policy:)
 }
 
 pub fn turn_config(
@@ -260,17 +266,11 @@ pub const report_outcome = wire.report_outcome
 /// Takes the text, the reasoning, the calls and the finish.
 pub const completion = turn.Completion
 
-pub fn stopped() -> Finish {
-  turn.Stop
-}
+pub const stopped = turn.Stop
 
-pub fn tool_use() -> Finish {
-  turn.ToolUse
-}
+pub const tool_use = turn.ToolUse
 
-pub fn length_limit() -> Finish {
-  turn.Length
-}
+pub const length_limit = turn.Length
 
 pub fn continue_turn() -> Control {
   turn.Continue
@@ -378,19 +378,23 @@ pub fn run_view_image(
 pub fn sandbox_output(
   text text: String,
   exit_code exit_code: Int,
-  timed_out timed_out: Bool,
-  cut cut: Bool,
+  ending ending: sandbox.Ending,
+  extent extent: sandbox.Extent,
 ) -> SandboxOutput {
-  sandbox.Output(text:, exit_code:, timed_out:, cut:)
+  sandbox.Output(text:, exit_code:, ending:, extent:)
 }
+
+pub const exited = sandbox.Exited
+
+pub const timed_out = sandbox.TimedOut
+
+pub const whole = sandbox.Whole
+
+pub const cut = sandbox.Cut
 
 /// The command may have run.
-pub fn sandbox_unavailable() -> SandboxFailure {
-  sandbox.Unavailable
-}
+pub const sandbox_unavailable = sandbox.Unavailable
 
-pub fn sandbox_not_running() -> SandboxFailure {
-  sandbox.NotRunning
-}
+pub const sandbox_not_running = sandbox.NotRunning
 
 pub const sandbox_refused = sandbox.Refused

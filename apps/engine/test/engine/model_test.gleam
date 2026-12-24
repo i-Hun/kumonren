@@ -14,7 +14,7 @@ import gleam/string
 
 const claimed =
   hub_client.Turn(
-    sees_images: False,
+    vision: hub_client.TextOnly,
     profile: model_profile.Guided,
     id: "t1",
     token: "turn-token",
@@ -86,7 +86,7 @@ fn run_with(
       execute: fn(_) { [] },
       control: agent_loop.continue_turn,
       steering: fn() { Ok([]) },
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
     )
   let config =
     agent_loop.turn_config(
@@ -130,7 +130,7 @@ fn read(entry: String) -> List(agent_loop.TurnEntry) {
 pub fn the_journal_keeps_the_reasoning_test() -> Nil {
   let entries = read(entry("\"reasoning\":\"I must read\","))
   let #(send, calls) = script([Ok(#(200, "{}"))])
-  let replay = journal.Completion(1, 128, agent_loop.length_limit())
+  let replay = journal.Completion(1, 128, agent_loop.length_limit)
   assert journal.record(send, claimed, 0, entries, replay, []) == Ok(Nil)
   let assert [stored] = calls()
   assert stored.body
@@ -173,12 +173,12 @@ pub fn the_reasoning_of_an_answer_goes_to_the_loop_only_test() -> Nil {
 
 pub fn a_cut_answer_ends_at_the_output_limit_test() -> Nil {
   use #(cut, calls, finish) <- list.each([
-    #(",\\\"cut\\\":true", "", agent_loop.length_limit()),
-    #(",\\\"cut\\\":true", a_call, agent_loop.length_limit()),
-    #(",\\\"cut\\\":false", "", agent_loop.stopped()),
-    #(",\\\"cut\\\":false", a_call, agent_loop.tool_use()),
+    #(",\\\"cut\\\":true", "", agent_loop.length_limit),
+    #(",\\\"cut\\\":true", a_call, agent_loop.length_limit),
+    #(",\\\"cut\\\":false", "", agent_loop.stopped),
+    #(",\\\"cut\\\":false", a_call, agent_loop.tool_use),
     // Saved before the field was there.
-    #("", "", agent_loop.stopped()),
+    #("", "", agent_loop.stopped),
   ])
   let output =
     "{\"output\":\"{\\\"content\\\":\\\"half\\\",\\\"tool_calls\\\":["

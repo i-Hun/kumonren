@@ -1,6 +1,7 @@
 //// A hub in memory for the engine tests: it keeps the journal, answers a
 //// repeated key as the first time, and leaves the model to the test.
 
+import agent_loop
 import engine/http_reply
 import engine/hub_client.{type Call}
 import engine/turn
@@ -22,7 +23,13 @@ pub type Hub {
 
 /// Run with the default steering policy and no delay between model retries.
 pub fn run(send: hub_client.Send, claimed: hub_client.Turn) -> turn.End {
-  turn.run(send, claimed, 0, finish_batches: False, draining: fn() { False })
+  turn.run(
+    send,
+    claimed,
+    0,
+    steer_policy: agent_loop.skip_batches,
+    draining: fn() { False },
+  )
 }
 
 type State {

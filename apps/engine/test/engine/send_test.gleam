@@ -13,7 +13,7 @@ import gleam/string
 
 const claimed =
   hub_client.Turn(
-    sees_images: False,
+    vision: hub_client.TextOnly,
     id: "t1",
     token: "turn-token",
     model: "m",

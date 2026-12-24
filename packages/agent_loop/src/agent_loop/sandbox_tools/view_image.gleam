@@ -196,12 +196,13 @@ fn ask(
     sandbox.run(command, commands.file_seconds)
     |> result.map_error(NoOutput),
   )
-  case output.timed_out, output.exit_code {
-    True, _ -> Error(TookTooLong(path:))
-    False, 0 -> Ok(output.text)
-    False, code if code == commands.no_file -> Error(NoFile(path:))
-    False, code if code == too_large ->
+  case output.ending, output.exit_code {
+    sandbox.TimedOut, _ -> Error(TookTooLong(path:))
+    sandbox.Exited, 0 -> Ok(output.text)
+    sandbox.Exited, code if code == commands.no_file -> Error(NoFile(path:))
+    sandbox.Exited, code if code == too_large ->
       Error(TooLarge(path:, size: string.trim(output.text)))
-    False, code -> Error(CommandFailed(printed: output.text, exit_code: code))
+    sandbox.Exited, code ->
+      Error(CommandFailed(printed: output.text, exit_code: code))
   }
 }

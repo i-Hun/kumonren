@@ -19,6 +19,12 @@ type Signal(a) {
   Extended(until: Int)
 }
 
+/// Where the work of a turn runs commands, if it does.
+type Place {
+  InSandbox
+  NoSandbox
+}
+
 /// Runs the work in a process of its own, because only that can be interrupted
 /// whatever it waits for, and renews the claim in another one. Both are linked,
 /// so a crash of the work ends only its worker. Both linked processes are
@@ -45,11 +51,11 @@ pub fn during(
       renew(send, turn, signals, cancel)
     })
   let cancel = process.receive_forever(ready)
-  let sandbox = case turn.reports, turn.sandbox {
-    [], Some(_) -> True
-    _, _ -> False
+  let place = case turn.reports, turn.sandbox {
+    [], Some(_) -> InSandbox
+    _, _ -> NoSandbox
   }
-  let outcome = await(signals, sandbox, deadline)
+  let outcome = await(signals, place, deadline)
   stop(working)
   // Before handing off, join any outstanding renewal rather than abandoning
   // its HTTP request. The hub also rejects late packets under the turn lock.
@@ -93,19 +99,19 @@ fn tool_send(send: Send, signals: Subject(Signal(a))) -> Send {
 // The launcher independently fences requests already on the wire.
 fn await(
   signals: Subject(Signal(a)),
-  sandbox: Bool,
+  place: Place,
   deadline: Int,
 ) -> Outcome(a) {
   let remaining = deadline - ffi.monotonic_ms()
-  let signal = case sandbox {
-    False -> Ok(process.receive_forever(signals))
-    True if remaining <= 0 -> Error(Nil)
-    True -> process.receive(signals, within: remaining)
+  let signal = case place {
+    NoSandbox -> Ok(process.receive_forever(signals))
+    InSandbox if remaining <= 0 -> Error(Nil)
+    InSandbox -> process.receive(signals, within: remaining)
   }
   case signal {
     Error(Nil) -> ClaimLost
     Ok(Done(outcome)) -> outcome
-    Ok(Extended(until)) -> await(signals, sandbox, until)
+    Ok(Extended(until)) -> await(signals, place, until)
   }
 }
 

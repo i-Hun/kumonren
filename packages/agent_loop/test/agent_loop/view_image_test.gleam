@@ -20,7 +20,12 @@ fn digest(content: BitArray) -> String {
 }
 
 fn printed(text: String) -> Result(sandbox.Output, sandbox.Failure) {
-  Ok(sandbox.Output(text:, exit_code: 0, timed_out: False, cut: False))
+  Ok(sandbox.Output(
+    text:,
+    exit_code: 0,
+    ending: sandbox.Exited,
+    extent: sandbox.Whole,
+  ))
 }
 
 fn measured(content: BitArray) -> Result(sandbox.Output, sandbox.Failure) {
@@ -106,14 +111,17 @@ pub fn a_file_that_changes_is_not_shown_test() -> Nil {
 }
 
 pub fn a_problem_of_the_sandbox_is_told_test() -> Nil {
-  let failed = fn(text, exit_code, timed_out) {
-    Ok(sandbox.Output(text:, exit_code:, timed_out:, cut: False))
+  let failed = fn(text, exit_code, ending) {
+    Ok(sandbox.Output(text:, exit_code:, ending:, extent: sandbox.Whole))
   }
   use #(answer, expected) <- list.each([
-    #(failed("", 80, False), "missing or not a regular file"),
-    #(failed("2000001\n", 84, False), "has 2000001 bytes, the limit is 2000000"),
-    #(failed("denied", 1, False), "denied\n[exit code 1]"),
-    #(failed("", 0, True), "took too long"),
+    #(failed("", 80, sandbox.Exited), "missing or not a regular file"),
+    #(
+      failed("2000001\n", 84, sandbox.Exited),
+      "has 2000001 bytes, the limit is 2000000",
+    ),
+    #(failed("denied", 1, sandbox.Exited), "denied\n[exit code 1]"),
+    #(failed("", 0, sandbox.TimedOut), "took too long"),
     #(printed("0\nabc"), "is empty"),
     #(printed("junk"), "no size of"),
     // The turn counts such a command as open.

@@ -248,7 +248,7 @@ pub fn a_different_request_prefix_is_not_the_same_turn_test() -> Nil {
     run.Ask(
       1,
       0,
-      agent_loop.completion("", "reason", [call], agent_loop.tool_use()),
+      agent_loop.completion("", "reason", [call], agent_loop.tool_use),
     )
   let steps = [
     ask,
@@ -258,7 +258,7 @@ pub fn a_different_request_prefix_is_not_the_same_turn_test() -> Nil {
     run.Save([agent_loop.said(result)], [
       agent_loop.tool_result_message("id", "changed", None),
     ]),
-    run.Ask(2, 0, agent_loop.completion("done", "", [], agent_loop.stopped())),
+    run.Ask(2, 0, agent_loop.completion("done", "", [], agent_loop.stopped)),
   ]
   assert run.verify(opening, config, [], steps, examples.done)
     == Error(Divergence(6, divergence.OtherField(divergence.Messages)))

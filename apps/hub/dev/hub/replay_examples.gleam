@@ -163,8 +163,8 @@ pub fn trace(example: Example) -> String {
         )
         case request.number {
           1 ->
-            Ok(agent_loop.completion("", "look", calls(), agent_loop.tool_use()))
-          _ -> Ok(agent_loop.completion("done", "", [], agent_loop.stopped()))
+            Ok(agent_loop.completion("", "look", calls(), agent_loop.tool_use))
+          _ -> Ok(agent_loop.completion("done", "", [], agent_loop.stopped))
         }
       },
       execute: fn(batch) {
@@ -193,7 +193,7 @@ pub fn trace(example: Example) -> String {
       },
       control: agent_loop.continue_turn,
       steering: fn() { Ok([]) },
-      finish_batches: False,
+      steer_policy: agent_loop.skip_batches,
     )
   let config =
     agent_loop.turn_config(

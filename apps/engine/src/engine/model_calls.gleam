@@ -13,10 +13,27 @@ import gleam/result
 /// The first model try plus one each second of the model timeout.
 const model_attempts = 631
 
-/// What the model answered: a text, or calls of tools. `cut` when the output
-/// limit ended it.
+/// What the model answered: a text, or calls of tools.
 pub type Reply {
-  Reply(text: String, reasoning: String, tool_calls: List(ToolCall), cut: Bool)
+  Reply(
+    text: String,
+    reasoning: String,
+    tool_calls: List(ToolCall),
+    extent: Extent,
+  )
+}
+
+pub type Extent {
+  Whole
+  /// The output limit ended the answer.
+  Cut
+}
+
+/// Whether a person who watches the turn may see the text while the model
+/// writes it.
+pub type Visibility {
+  Shown
+  Hidden
 }
 
 /// The hub builds this paid input from successful exchanges and returns the
@@ -42,14 +59,13 @@ pub fn session_summary(
 }
 
 /// One paid model request. The hub answers a repeat of the same key and input
-/// with the saved answer and pays once. With `show_text` a person who watches
-/// the turn may see the text while the model writes it.
+/// with the saved answer and pays once.
 pub fn ask_model(
   send: Send,
   turn: Turn,
   key key: String,
   input input: String,
-  show_text show_text: Bool,
+  visibility visibility: Visibility,
   pause_ms model_pause_ms: Int,
 ) -> Result(Reply, PortError) {
   let fields = [
@@ -60,9 +76,9 @@ pub fn ask_model(
     send,
     turn,
     key,
-    case show_text {
-      True -> [#("show_text", json.bool(True)), ..fields]
-      False -> fields
+    case visibility {
+      Shown -> [#("show_text", json.bool(True)), ..fields]
+      Hidden -> fields
     },
     decode.at(["output"], decode.string),
     model_pause_ms,
@@ -77,8 +93,17 @@ fn reply_decoder() -> Decoder(Reply) {
   use reasoning <- decode.optional_field("reasoning", "", decode.string)
   use tool_calls <- decode.field("tool_calls", decode.list(wire.call_decoder()))
   // An answer saved before this field was kept counts as whole.
-  use cut <- decode.optional_field("cut", False, decode.bool)
-  decode.success(Reply(text:, reasoning:, tool_calls:, cut:))
+  use extent <- decode.optional_field(
+    "cut",
+    Whole,
+    decode.map(decode.bool, fn(cut) {
+      case cut {
+        True -> Cut
+        False -> Whole
+      }
+    }),
+  )
+  decode.success(Reply(text:, reasoning:, tool_calls:, extent:))
 }
 
 /// A repeat of a model call that already reached the hub waits for the first

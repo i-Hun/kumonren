@@ -92,8 +92,8 @@ fn check(scenario: #(List(Step), Last)) -> Nil {
             Ok(agent_loop.sandbox_output(
               text: "",
               exit_code: 124,
-              timed_out: True,
-              cut: False,
+              ending: agent_loop.timed_out,
+              extent: agent_loop.whole,
             )),
           )
         Ok(Work)
