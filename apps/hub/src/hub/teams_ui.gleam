@@ -5,6 +5,7 @@
 //// One local user is the administrator that the hub names at its start: they see
 //// every team and may create one, and the only person to add is themself.
 
+import audit
 import gleam/bool
 import gleam/dict
 import gleam/http.{Get, Post}
@@ -16,6 +17,7 @@ import gleam/result
 import gleam/string
 import gleam/time/timestamp
 import hub/context.{type Context}
+import hub/record
 import hub/reply
 import hub/sign_in
 import hub/teams_pages.{Candidate, Change, Member}
@@ -54,7 +56,7 @@ fn index(ctx: Context, visit: Visit) -> Response {
 }
 
 fn create(request: Request, ctx: Context, visit: Visit) -> Response {
-  use fields <- sign_in.form(request, visit.form_key)
+  use fields <- sign_in.form(request, ctx, visit.form_key)
   case list.key_find(fields, "team") {
     Error(Nil) -> wisp.bad_request("Missing team")
     Ok(name) ->
@@ -80,13 +82,46 @@ fn team(ctx: Context, visit: Visit, name: String) -> Response {
       person: visit.person.id,
     )
   {
-    Error(refusal) -> refuse(refusal)
-    Ok(changes) ->
-      case people.everybody(ctx.people) {
-        Ok(everybody) -> show(visit, name, changes, everybody)
-        Error(refusal) -> refuse_people(refusal)
+    Error(refusal) -> {
+      record_refusal(ctx, visit, "team.read", refusal)
+      refuse(refusal)
+    }
+    Ok(changes) -> {
+      // The page is given only when the entry is written.
+      let entry = entry(visit, "team.read", "team/" <> name, audit.Allowed)
+      case ctx.record(entry), people.everybody(ctx.people) {
+        Ok(Nil), Ok(everybody) -> show(visit, name, changes, everybody)
+        Ok(Nil), Error(refusal) -> refuse_people(refusal)
+        Error(failure), _ -> {
+          wisp.log_error("access not recorded: " <> string.inspect(failure))
+          teams_pages.no_answer()
+        }
       }
+    }
   }
+}
+
+/// The name in the path is the text of the caller and is not kept.
+fn record_refusal(
+  ctx: Context,
+  visit: Visit,
+  action: String,
+  refusal: rights.Refusal,
+) -> Nil {
+  case refusal {
+    rights.NotFound | rights.Denied | rights.Invalid(_) ->
+      record.keep(ctx, entry(visit, action, "team", audit.Denied))
+    _ -> Nil
+  }
+}
+
+fn entry(
+  visit: Visit,
+  action: String,
+  target: String,
+  outcome: audit.Outcome,
+) -> audit.Action {
+  record.action(audit.Person(visit.person.id), None, action, target, outcome)
 }
 
 fn show(
@@ -160,12 +195,16 @@ fn change(
   visit: Visit,
   name: String,
 ) -> Response {
-  use fields <- sign_in.form(request, visit.form_key)
+  use fields <- sign_in.form(request, ctx, visit.form_key)
   case target(fields), role(fields) {
     Ok(#(seen, member)), Ok(role) ->
       case apply(ctx, visit, name, member, role, seen) {
         Ok(Nil) -> wisp.redirect("/teams/" <> name)
-        Error(Rights(refusal)) -> refuse(refusal)
+        Error(Rights(refusal)) -> {
+          // The change ran in the transaction of this request, which is gone.
+          record_refusal(ctx, visit, "role.changed", refusal)
+          refuse(refusal)
+        }
         Error(People(refusal)) -> refuse_people(refusal)
         Error(NotActive) -> teams_pages.not_active()
         Error(Database(storage.Unavailable)) -> teams_pages.no_answer()

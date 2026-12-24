@@ -8,5 +8,5 @@ pub fn handle(
   store: ports.Store,
   secret: Secret,
 ) -> Result(Nil, ports.StoreError) {
-  store.end_session(secret.digest(secret))
+  store.sign_out(secret.digest(secret))
 }

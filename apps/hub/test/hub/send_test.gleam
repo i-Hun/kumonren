@@ -2,11 +2,14 @@
 //// real PostgreSQL and a synthetic receiver that counts sends.
 
 import approvals
+import audit
+import gleam/dict
 import gleam/erlang/process
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import hub/action_log_support
 import hub/context.{Context} as hub_context
 import hub/send_support.{
   answer, arguments, asked, cards, claimed, content, received, resume, send,
@@ -86,10 +89,19 @@ pub fn a_no_sends_nothing_and_other_arguments_get_a_new_card_test() {
     "denied",
   )
   // The same call with other arguments is not what anybody saw.
+  let mark = action_log_support.mark(hub.db)
   assert string.contains(
     content(send(context, turn, "c1", "{\"text\":\"changed\"}")),
     "not sent",
   )
+  let assert [refused] =
+    action_log_support.named(
+      action_log_support.after(hub.db, mark),
+      "send.refused",
+    )
+  assert refused.action.outcome == audit.Denied
+  assert dict.get(refused.action.facts, "reason")
+    == Ok(audit.Code("reused_call_id"))
   assert send(context, turn, "c2", "{\"text\":\"changed\"}") == waiting
   let assert [second] = cards_after_wait(context, session, turn)
   assert second.id != first.id

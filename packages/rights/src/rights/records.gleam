@@ -1,0 +1,97 @@
+//// The entries that changes of roles leave in the action log. Scopes, people
+//// and roles are codes; a team name follows the same rule.
+
+import audit
+import gleam/dict
+import gleam/io
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import pog
+import rights/domain
+import rights/ports
+import storage
+
+/// Who is written as the actor of a change that no person made.
+pub const installation = "installation"
+
+pub const team_created = "team.created"
+
+pub const role_changed = "role.changed"
+
+/// In the transaction of the change.
+pub fn changed(
+  tx: pog.Connection,
+  name: String,
+  by by: String,
+  scope scope: String,
+  member member: Option(String),
+  role role: Option(domain.Role),
+) -> Result(Nil, ports.StoreError) {
+  audit.record_action(tx, entry(name, by, scope, member, role, audit.Done))
+  |> result.map_error(fn(failure) {
+    case failure {
+      storage.Unavailable -> ports.StoreUnavailable
+      storage.Constraint(name:) ->
+        ports.StoreDefect(detail: "constraint " <> name)
+      storage.Defect(detail:) -> ports.StoreDefect(detail:)
+    }
+  })
+}
+
+/// After the refused change was rolled back. The refusal stands also when the
+/// entry cannot be written; that is only logged.
+pub fn refused(
+  db: pog.Connection,
+  outcome: Result(value, ports.StoreError),
+  name: String,
+  by by: String,
+  scope scope: String,
+  member member: Option(String),
+  role role: Option(domain.Role),
+) -> Result(value, ports.StoreError) {
+  case outcome {
+    Error(ports.Refused(domain.Denied)) -> {
+      let entry = entry(name, by, scope, member, role, audit.Denied)
+      case audit.record_action(db, entry) {
+        Ok(Nil) -> Nil
+        Error(_) -> io.println_error("audit: a refused change was not recorded")
+      }
+      outcome
+    }
+    _ -> outcome
+  }
+}
+
+fn entry(
+  name: String,
+  by: String,
+  scope: String,
+  member: Option(String),
+  role: Option(domain.Role),
+  outcome: audit.Outcome,
+) -> audit.Action {
+  let actor = case by == installation {
+    True -> audit.Installation
+    False -> audit.Person(by)
+  }
+  let facts = case member {
+    Some(member) -> [
+      #("member", audit.Code(member)),
+      #(
+        "role",
+        audit.Code(
+          option.map(role, domain.role_to_text) |> option.unwrap("none"),
+        ),
+      ),
+    ]
+    None -> []
+  }
+  audit.Action(
+    actor:,
+    on_behalf_of: None,
+    name:,
+    target: scope,
+    outcome:,
+    facts: dict.from_list(facts),
+  )
+}

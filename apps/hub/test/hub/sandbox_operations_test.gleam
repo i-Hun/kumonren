@@ -1,17 +1,22 @@
 //// The launcher holds an operation independently of the engine's lease.
 
+import audit
 import gleam/bit_array
 import gleam/crypto
+import gleam/dict
 import gleam/http
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/string
+import hub/action_log_support.{after, mark, named, targeting, who}
 import hub/config
 import hub/context.{type Context, Context}
 import hub/support.{type Turn}
 import identity
 import people
 import sessions
+import storage
 import wisp/simulate
 
 const launcher = "launcher-0123456789abcdef0123456789abcdef"
@@ -197,4 +202,116 @@ pub fn a_person_who_left_gets_no_operation_admitted_test() {
   assert finish(ctx, launcher, id).0 == 409
   assert post(ctx, launcher, "admit", request) == #(204, "")
   assert finish(gone, launcher, id) == #(204, "")
+}
+
+const local = "local"
+
+fn facts(entry: audit.RecordedAction, name: String) {
+  dict.get(entry.action.facts, name)
+}
+
+pub fn an_admission_is_recorded_once_with_codes_only_test() {
+  use ctx, name <- personal
+  let turn = support.claimed(ctx, support.fresh("session"))
+  let start = mark(ctx.db)
+  let id = operation()
+  let request = proof(turn, name, "command", id)
+  assert post(ctx, launcher, "admit", request) == #(204, "")
+  assert post(ctx, launcher, "admit", request).0 == 409
+  assert finish(ctx, launcher, id) == #(204, "")
+  assert finish(ctx, launcher, id).0 == 409
+  assert post(ctx, launcher, "admit", request).0 == 409
+  let entries = after(ctx.db, start)
+  let admitted = named(targeting(entries, "turn/" <> turn.id), "sandbox.admit")
+  assert who(admitted)
+    == [#("sandbox.admit", audit.Engine, Some(local), audit.Allowed)]
+  let assert [entry] = admitted
+  assert facts(entry, "operation") == Ok(audit.Code("command"))
+  assert facts(entry, "turn_id") == Ok(audit.Code(turn.id))
+  assert named(entries, "sandbox.finish")
+    |> list.filter(fn(entry) { entry.action.target == "turn/" <> turn.id })
+    == []
+  assert !string.contains(string.inspect(entries), id)
+}
+
+pub fn a_refused_operation_is_recorded_with_its_reason_test() {
+  use ctx, name <- personal
+  let turn = support.claimed(ctx, support.fresh("session"))
+  let start = mark(ctx.db)
+  let gone = Context(..ctx, is_active: fn(_) { Ok(False) })
+  assert post(
+      gone,
+      launcher,
+      "admit",
+      proof(turn, name, "command", operation()),
+    ).0
+    == 403
+  assert post(
+      ctx,
+      launcher,
+      "admit",
+      proof(turn, "other", "start", operation()),
+    ).0
+    == 409
+  assert post(ctx, launcher, "admit", proof(turn, name, "rm-rf", operation())).0
+    == 409
+  let entries =
+    named(targeting(after(ctx.db, start), "turn/" <> turn.id), "sandbox.admit")
+  assert list.map(entries, fn(entry) {
+      #(entry.action.outcome, facts(entry, "reason"), facts(entry, "operation"))
+    })
+    == [
+      #(
+        audit.Denied,
+        Ok(audit.Code("sandbox_not_allowed")),
+        Ok(audit.Code("command")),
+      ),
+      #(
+        audit.Denied,
+        Ok(audit.Code("operation_refused")),
+        Ok(audit.Code("start")),
+      ),
+      #(
+        audit.Denied,
+        Ok(audit.Code("operation_refused")),
+        Ok(audit.Code("other")),
+      ),
+    ]
+}
+
+pub fn a_refused_finish_is_recorded_test() {
+  use ctx, _ <- personal
+  let start = mark(ctx.db)
+  assert finish(ctx, launcher, operation()).0 == 409
+  assert list.any(named(after(ctx.db, start), "sandbox.finish"), fn(entry) {
+    entry.action.outcome == audit.Denied
+  })
+}
+
+pub fn an_admission_that_cannot_be_recorded_is_not_given_test() {
+  use ctx, name <- personal
+  let turn = support.claimed(ctx, support.fresh("session"))
+  let id = operation()
+  let refused =
+    sessions.sandbox_operations.admit(
+      ctx.db,
+      id,
+      name,
+      "command",
+      turn.id,
+      session_of(ctx, turn),
+      1,
+      fn(_, _) { Error(storage.Unavailable) },
+    )
+  assert refused == Error(storage.Unavailable)
+  // Nothing was stored, so the same id can still be admitted.
+  assert post(ctx, launcher, "admit", proof(turn, name, "command", id))
+    == #(204, "")
+  assert finish(ctx, launcher, id) == #(204, "")
+}
+
+fn session_of(ctx: Context, turn: Turn) -> String {
+  let assert Ok(grant) =
+    identity.verify_turn_token(ctx.turn_key, ctx.clock, turn.token, turn.id)
+  grant.session_id
 }

@@ -60,8 +60,10 @@ pub fn read(
   }
 }
 
-/// The last write of a transaction. The arguments may hold private data, so
-/// only their digest goes to the journal. `person` is who gave the answer.
+/// The last write of a transaction: the event of the turn and the entry of the
+/// action log. The arguments may hold private data, so only their digest goes
+/// to both. `person` is who gave the answer; in the log the yes is theirs, and
+/// without an answer it is the one of a single approver.
 pub fn record_audit(
   tx: pog.Connection,
   kind: String,
@@ -70,6 +72,9 @@ pub fn record_audit(
   tool tool: String,
   action_digest action_digest: String,
   person person: Option(String),
+  approvers approvers: List(String),
+  actor actor: audit.Actor,
+  outcome outcome: audit.Outcome,
 ) -> Result(Nil, ports.StoreError) {
   let facts =
     dict.from_list([
@@ -81,7 +86,30 @@ pub fn record_audit(
     Some(person) -> dict.insert(facts, "person", audit.Code(person))
     None -> facts
   }
-  audit.record(tx, audit.Event(turn_id:, kind:, facts:))
+  use _ <- result.try(
+    audit.record(tx, audit.Event(turn_id:, kind:, facts:))
+    |> result.map_error(store_error),
+  )
+  let on_behalf_of = case person, approvers {
+    Some(person), _ -> Some(person)
+    None, [approver] -> Some(approver)
+    None, _ -> None
+  }
+  audit.record_action(
+    tx,
+    audit.Action(
+      actor:,
+      on_behalf_of:,
+      name: kind,
+      target: request_id,
+      outcome:,
+      facts: dict.from_list([
+        #("turn_id", audit.Code(turn_id)),
+        #("tool", audit.Code(tool)),
+        #("action_digest", audit.Code(action_digest)),
+      ]),
+    ),
+  )
   |> result.map_error(store_error)
 }
 

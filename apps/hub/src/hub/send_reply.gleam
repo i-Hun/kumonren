@@ -1,0 +1,26 @@
+//// What the hub answers the engine about one `send` call that no longer waits.
+
+import gleam/json
+import hub/reply
+import wisp.{type Response}
+
+const unknown_text =
+  "outcome unknown: it may or may not have been sent, and it will not be sent again. To try again make a new call: the person is asked again"
+
+/// The result of the call, which the model reads.
+pub fn done(text: String) -> Response {
+  answered("done", text)
+}
+
+/// Nobody knows whether the call reached the receiver. The engine must not take
+/// this for a result: it stops the calls that follow.
+pub fn unknown() -> Response {
+  answered("unknown", unknown_text)
+}
+
+fn answered(state: String, content: String) -> Response {
+  reply.ok(
+    [#("state", json.string(state)), #("content", json.string(content))],
+    200,
+  )
+}

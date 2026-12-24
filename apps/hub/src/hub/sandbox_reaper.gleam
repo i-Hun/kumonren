@@ -3,6 +3,7 @@
 //// operation is removed but not marked, so that what a late driver call brings
 //// back is removed again.
 
+import audit
 import ffi
 import gleam/erlang/process.{type Subject}
 import gleam/int
@@ -12,7 +13,10 @@ import gleam/otp/actor
 import gleam/otp/supervision
 import gleam/result
 import gleam/string
+import hub/record
+import people
 import pog
+import rights
 import sessions
 import storage
 import wisp
@@ -77,7 +81,8 @@ pub fn pass(
   use ended <- result.try(sessions.sandbox_operations.ended(db))
   list.try_each(ended, fn(sandbox) {
     case remove(sandbox.name), sandbox.mark_removed {
-      Ok(Nil), Some(mark) -> mark()
+      Ok(Nil), Some(mark) ->
+        mark(record_removal(_, sandbox.session_id, sandbox.turn_id))
       Ok(Nil), None -> Ok(Nil)
       Error(reason), _ -> {
         wisp.log_warning(
@@ -87,6 +92,32 @@ pub fn pass(
       }
     }
   })
+}
+
+/// The hub removed it itself, for the owner of the session.
+fn record_removal(
+  tx: pog.Connection,
+  session_id: String,
+  turn_id: String,
+) -> Result(Nil, storage.Failure) {
+  use owner <- result.try(
+    case rights.session_owner(rights.in_transaction(tx), session_id:) {
+      Ok(owner) -> Ok(owner)
+      Error(rights.NotFound) -> Ok(people.local_user.id)
+      Error(rights.TryAgain) -> Error(storage.Unavailable)
+      Error(refusal) -> Error(storage.Defect(string.inspect(refusal)))
+    },
+  )
+  audit.record_action(
+    tx,
+    record.action(
+      audit.Installation,
+      Some(owner),
+      "sandbox.remove",
+      "turn/" <> turn_id,
+      audit.Done,
+    ),
+  )
 }
 
 fn report(outcome: Result(Nil, storage.Failure)) -> Nil {

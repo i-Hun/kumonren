@@ -94,7 +94,7 @@ pub fn settle(
   cost_micro: Int,
 ) -> Result(String, String) {
   usage.settle(
-    usage.postgres(db),
+    usage.by_operator(db),
     request_id:,
     model_actual: model,
     input_tokens:,

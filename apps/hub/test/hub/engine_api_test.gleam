@@ -8,6 +8,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import gleam/time/timestamp
+import hub/action_log_support
 import hub/config
 import hub/context.{type Context, Context}
 import hub/reports
@@ -191,6 +192,28 @@ pub fn another_model_and_another_tool_are_refused_test() {
   assert events(db, turn, "tool.read") == 0
   let assert #(200, body) = support.read(context, session)
   assert string.contains(body, "\"settled_micro\":0,\"held_micro\":0")
+  let assert [refused] =
+    action_log_support.after(db, 0)
+    |> action_log_support.targeting("turn/" <> turn.id)
+    |> action_log_support.named("model.request")
+  assert refused.action.outcome == audit.Denied
+  assert refused.action.facts
+    == dict.from_list([
+      #("turn_id", audit.Code(turn.id)),
+      #("reason", audit.Code("model_not_allowed")),
+    ])
+
+  // The hub was restarted with another model while the turn kept its token.
+  let assert Ok(route) = models.route("other", "v1", 1, 1, 100)
+  let restarted = Context(..context, route:)
+  let body = model_body(support.model)
+  assert call(restarted, turn, turn.token, "model-calls", "n", body).0 == 403
+  assert support.count(sends) == 0
+  let assert [_, second] =
+    action_log_support.after(db, 0)
+    |> action_log_support.targeting("turn/" <> turn.id)
+    |> action_log_support.named("model.request")
+  assert second.action.outcome == audit.Denied
 }
 
 pub fn a_saved_answer_that_cannot_be_saved_still_answers_and_charges_once_test() {

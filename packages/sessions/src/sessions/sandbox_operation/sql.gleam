@@ -78,7 +78,12 @@ returning operation_id;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type EndedSandboxesRow {
-  EndedSandboxesRow(turn_id: String, name: String, settled: Bool)
+  EndedSandboxesRow(
+    turn_id: String,
+    session_id: String,
+    name: String,
+    settled: Bool,
+  )
 }
 
 /// Sandboxes of one turn whose turn ended and that are not marked removed.
@@ -93,15 +98,16 @@ pub fn ended_sandboxes(
 ) -> Result(pog.Returned(EndedSandboxesRow), pog.QueryError) {
   let decoder = {
     use turn_id <- decode.field(0, decode.string)
-    use name <- decode.field(1, decode.string)
-    use settled <- decode.field(2, decode.bool)
-    decode.success(EndedSandboxesRow(turn_id:, name:, settled:))
+    use session_id <- decode.field(1, decode.string)
+    use name <- decode.field(2, decode.string)
+    use settled <- decode.field(3, decode.bool)
+    decode.success(EndedSandboxesRow(turn_id:, session_id:, name:, settled:))
   }
 
   "-- Sandboxes of one turn whose turn ended and that are not marked removed.
 -- `settled`: no admitted operation can still reach the driver and bring the
 -- sandbox back.
-select t.turn_id, sessions.turn_sandbox(t.turn_id) as name, not exists (
+select t.turn_id, t.session_id, sessions.turn_sandbox(t.turn_id) as name, not exists (
     select 1 from sessions.sandbox_operation o
     where o.turn_id = t.turn_id and o.finished_at is null
   ) as settled
@@ -111,6 +117,49 @@ where t.sandbox_name = sessions.turn_sandbox(t.turn_id) and t.sandbox_removed_at
 order by t.turn_id;
 "
   |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `find_admission` query
+/// defined in `./src/sessions/sandbox_operation/sql/find_admission.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FindAdmissionRow {
+  FindAdmissionRow(operation_id: String)
+}
+
+/// Runs the `find_admission` query
+/// defined in `./src/sessions/sandbox_operation/sql/find_admission.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn find_admission(
+  db: pog.Connection,
+  operation_id: String,
+  sandbox_name: String,
+  arg_3: String,
+  turn_id: String,
+  arg_5: Int,
+) -> Result(pog.Returned(FindAdmissionRow), pog.QueryError) {
+  let decoder = {
+    use operation_id <- decode.field(0, decode.string)
+    decode.success(FindAdmissionRow(operation_id:))
+  }
+
+  "select operation_id from sessions.sandbox_operation
+where operation_id = $1 and sandbox_name = $2 and action = $3::text
+  and turn_id = $4 and claim_number = $5;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(operation_id))
+  |> pog.parameter(pog.text(sandbox_name))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.parameter(pog.int(arg_5))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -150,6 +199,16 @@ returning operation_id;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `mark_removed` query
+/// defined in `./src/sessions/sandbox_operation/sql/mark_removed.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type MarkRemovedRow {
+  MarkRemovedRow(turn_id: String)
+}
+
 /// The sandbox of this turn alone is gone.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -158,14 +217,18 @@ returning operation_id;
 pub fn mark_removed(
   db: pog.Connection,
   turn_id: String,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+) -> Result(pog.Returned(MarkRemovedRow), pog.QueryError) {
+  let decoder = {
+    use turn_id <- decode.field(0, decode.string)
+    decode.success(MarkRemovedRow(turn_id:))
+  }
 
   "-- The sandbox of this turn alone is gone.
 update sessions.turn
 set sandbox_removed_at = clock_timestamp()
 where turn_id = $1 and sandbox_name = sessions.turn_sandbox(turn_id)
-  and state <> 'running' and sandbox_removed_at is null;
+  and state <> 'running' and sandbox_removed_at is null
+returning turn_id;
 "
   |> pog.query
   |> pog.parameter(pog.text(turn_id))

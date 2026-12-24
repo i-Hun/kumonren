@@ -5,6 +5,7 @@ import approvals/domain
 import approvals/ports
 import approvals/postgres as shared
 import approvals/use_once/sql
+import audit
 import gleam/result
 import pog
 import storage
@@ -37,5 +38,8 @@ pub fn within(
     tool: stored.tool,
     action_digest: stored.action_digest,
     person: stored.decided_by,
+    approvers: stored.approvers,
+    actor: audit.Engine,
+    outcome: audit.Done,
   )
 }

@@ -1,11 +1,13 @@
 //// PostgreSQL adapter of the role slice.
 
 import gleam/bool
+import gleam/option.{Some}
 import gleam/result
 import pog
 import rights/domain
 import rights/ports
 import rights/postgres as shared
+import rights/records
 
 /// Runs in a transaction.
 pub fn change(
@@ -29,5 +31,21 @@ pub fn change(
     domain.keeps_administrator(administrators, scope, member, role)
     |> result.map_error(ports.Refused),
   )
-  shared.add_change(tx, scope, member:, number: seen + 1, role:, person:)
+  use outcome <- result.try(shared.add_change(
+    tx,
+    scope,
+    member:,
+    number: seen + 1,
+    role:,
+    person:,
+  ))
+  use _ <- result.map(records.changed(
+    tx,
+    records.role_changed,
+    by: person,
+    scope: domain.scope_to_text(scope),
+    member: Some(member),
+    role:,
+  ))
+  outcome
 }
