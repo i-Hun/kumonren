@@ -178,13 +178,18 @@ pub fn content_goes_with_its_file_test() -> Nil {
   let assert Ok(file) = files.keep(db, kept)
   // The same file came twice at the same time: one of them stays.
   assert files.keep(db, late) == Ok(file)
+  let assert Ok(first) = files.object_names(db)
   let assert Ok(second) = files.keep(db, removed)
+  let assert Ok(both) = files.object_names(db)
+  let assert [gone] =
+    list.filter(both, fn(name) { !list.contains(first, name) })
   assert files.remove(db, session_id: session, file_id: second.id) == Ok(True)
   let assert Ok(names) = files.object_names(db)
   let assert [name] =
     list.filter(names, fn(name) { !list.contains(before, name) })
   let assert Ok(_) = objects.sweep(db, bucket, older_than_seconds: now)
   assert objects.read(bucket, name) == Ok(bytes(1))
+  let assert Error(objects.Failed(_)) = objects.read(bucket, gone)
   assert files.keep(db, left) == Error(files.TryAgain)
 }
 
