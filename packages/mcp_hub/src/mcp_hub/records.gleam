@@ -14,13 +14,13 @@ import pog
 pub fn changed(
   tx: pog.Connection,
   name: String,
-  person: String,
+  actor: audit.Actor,
   entry: Entry,
 ) -> Result(Nil, ports.StoreError) {
   audit.record_action(
     tx,
     audit.Action(
-      actor: audit.Person(person),
+      actor:,
       on_behalf_of: None,
       name:,
       target: entry.scope,
