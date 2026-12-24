@@ -130,7 +130,7 @@ pub fn a_turn_without_reports_may_be_stopped_too_test() -> Nil {
     })
   assert fake_hub.run(send, hub_client.Turn(..claimed, reports: []))
     == turn.Stopped
-  assert actions(received(calls)) == ["fail", "stopped"]
+  assert actions(received(calls)) == ["model-calls", "stopped"]
 }
 
 /// The hub closes such a turn when the lease ends.

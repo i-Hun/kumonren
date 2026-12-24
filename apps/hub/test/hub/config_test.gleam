@@ -1,4 +1,5 @@
 import gleam/dict
+import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
@@ -132,6 +133,23 @@ pub fn broken_numbers_are_refused_test() -> Nil {
     #("KUMOREN_CONTEXT_TOKENS", "450001"),
   ])
   assert with(name, value) == Error(Invalid(name))
+}
+
+/// With a limit below the price of one request every turn would fail.
+pub fn a_limit_pays_for_at_least_one_model_request_test() -> Nil {
+  let assert Ok(config) = read(support.settings())
+  assert config.report_files == []
+  assert config.launcher == None
+  let needed = models.smallest_request_micro(config.route)
+  use name <- list.each(["KUMOREN_BUDGET_MICRO", "KUMOREN_TURN_LIMIT_MICRO"])
+  let assert Ok(_) = with(name, int.to_string(needed))
+  let refused = config.TooLow(name:, needed:)
+  assert with(name, int.to_string(needed - 1)) == Error(refused)
+  assert config.describe(refused)
+    == name
+    <> " is too low for any turn: one model request may cost "
+    <> int.to_string(needed)
+    <> " microdollars"
 }
 
 pub fn no_user_engine_or_signing_secret_can_authorize_the_launcher_test() -> Nil {

@@ -44,7 +44,7 @@ pub type Turn {
     question: String,
     /// The tools of the hub that this turn may use.
     tools: List(String),
-    /// Only a turn of the personal agent has one.
+    /// Only the personal agent has one, and only where the hub has a launcher.
     sandbox: Option(Sandbox),
     profile: model_profile.ModelProfile,
     /// Whether the model of the hub takes images.

@@ -212,6 +212,14 @@ pub fn read_batches(
   })
 }
 
+/// The replay input of the first batch, if there is one.
+pub fn opening(
+  db: pog.Connection,
+  turn_id turn_id: String,
+) -> Result(Option(String), Refusal) {
+  result.map_error(read.fetch(read_postgres.opening(db, _), turn_id), not_read)
+}
+
 fn not_read(refusal: read.Refusal) -> Refusal {
   case refusal {
     read.Rejected(invalid) -> rejected(invalid)
