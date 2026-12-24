@@ -147,7 +147,7 @@ pub fn share(
   given: Bool,
   seen: Int,
 ) -> Result(registry.Outcome, Stop) {
-  use Nil <- result.try(may(ctx, person, rights.Publish, skill.scope))
+  use Nil <- result.try(may(ctx, person, rights.Write, skill.scope))
   skill_hub.change_access(
     skill_hub.postgres(ctx.db),
     scopes: [skill.scope],
@@ -231,7 +231,7 @@ pub fn decide(
   decision: skill_hub.Decision,
 ) -> Result(registry.Outcome, Stop) {
   use #(found, _) <- result.try(proposal(ctx, person, id))
-  use Nil <- result.try(may(ctx, person, rights.Publish, found.scope))
+  use Nil <- result.try(may(ctx, person, rights.Write, found.scope))
   skill_hub.decide_proposal(
     skill_hub.postgres(ctx.db),
     scopes: [found.scope],
