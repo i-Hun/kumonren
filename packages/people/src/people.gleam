@@ -32,6 +32,7 @@ import people/ports
 import people/provider
 import people/resume_session/handler as resume_session
 import people/secret
+import people/sign_everyone_out/postgres as sign_everyone_out_postgres
 import people/sign_in_company/handler as sign_in_company
 import people/sign_in_local/handler as sign_in_local
 import people/sign_out/handler as sign_out
@@ -362,6 +363,18 @@ fn change(
       disable_person.Store(error) -> store_refusal(error)
     }
   })
+}
+
+/// What `sign_everyone_out` ended.
+pub type SignedOut {
+  SignedOut(sessions: Int, people: Int)
+}
+
+/// Signs out everybody but the local user. For a restore; checks no right.
+pub fn sign_everyone_out(db: pog.Connection) -> Result(SignedOut, Refusal) {
+  sign_everyone_out_postgres.sign_out(db)
+  |> result.map(fn(counts) { SignedOut(sessions: counts.0, people: counts.1) })
+  |> result.map_error(store_refusal)
 }
 
 fn new_id() -> String {

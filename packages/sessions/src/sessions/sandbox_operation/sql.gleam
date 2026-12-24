@@ -199,6 +199,25 @@ returning operation_id;
   |> pog.execute(db)
 }
 
+/// Nothing of the launcher of a restored database is still on its way.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn finish_all(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Nothing of the launcher of a restored database is still on its way.
+update sessions.sandbox_operation set finished_at = clock_timestamp()
+where finished_at is null;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `mark_removed` query
 /// defined in `./src/sessions/sandbox_operation/sql/mark_removed.sql`.
 ///

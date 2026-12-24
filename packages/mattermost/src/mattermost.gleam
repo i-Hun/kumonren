@@ -14,6 +14,7 @@ import mattermost/accounts/postgres as account_postgres
 import mattermost/ports
 import mattermost/posts/postgres as post_postgres
 import mattermost/rest
+import mattermost/restored/postgres as restored_postgres
 import pog
 
 pub type Store =
@@ -54,6 +55,7 @@ pub fn postgres(db: pog.Connection) -> Store {
     },
     cursor: post_postgres.cursor(db, _),
     move_cursor: fn(channel, ms) { post_postgres.move_cursor(db, channel, ms) },
+    floor: fn() { restored_postgres.floor(db) },
   )
 }
 
@@ -160,6 +162,32 @@ pub fn move_cursor(
   cursor_ms: Int,
 ) -> Result(Nil, Failure) {
   store.move_cursor(channel_id, cursor_ms)
+}
+
+/// What `restored` did.
+pub type Restored {
+  Restored(codes: Int, links: Int, posts: Int)
+}
+
+/// Drops every link code and every link of an account, closes every post that
+/// waits for a result and lets no post written before now be read again.
+/// `overlap_ms` is how far the reader looks back behind a cursor. A repeat only
+/// moves the floor forward. For a restored database, by the installation itself.
+pub fn restored(
+  db: pog.Connection,
+  overlap_ms overlap_ms: Int,
+) -> Result(Restored, Failure) {
+  restored_postgres.restored(db, overlap_ms)
+  |> result.map(fn(counts) {
+    Restored(codes: counts.0, links: counts.1, posts: counts.2)
+  })
+}
+
+/// The floor of the last restore in milliseconds, 0 without one. A post written
+/// more than the overlap before it must not be read, also when it was edited
+/// since.
+pub fn floor(store: Store) -> Result(Int, Failure) {
+  store.floor()
 }
 
 /// What a person asks for in a direct message.
