@@ -27,7 +27,12 @@ pub const claimed =
     question: "Prove it",
     tools: [],
     sandbox: Some(
-      hub_client.Sandbox(url: "http://launcher", name: "local", key: "key"),
+      hub_client.Sandbox(
+        url: "http://launcher",
+        name: "local",
+        key: "key",
+        files: hub_client.Kept,
+      ),
     ),
   )
 

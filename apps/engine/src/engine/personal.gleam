@@ -9,7 +9,7 @@ import agent_loop.{
 import engine/assignment.{type Assignment, Assignment}
 import engine/board
 import engine/commands.{type Commands}
-import engine/hub_client.{type Answer, type Send, type Turn}
+import engine/hub_client.{type Answer, type Files, type Send, type Turn}
 import engine/images
 import engine/launcher.{type Launcher}
 import engine/model_profile.{type ModelProfile}
@@ -30,6 +30,10 @@ const kept_home = "Its home directory is kept between turns."
 
 const one_time_home =
   "Its home directory is empty at the start of this turn and is deleted when the turn ends, so give the results in your answer."
+
+const busy_disk_rule =
+  "
+The person you work for has a disk with files of their own. Another conversation of theirs works on it right now, so you got this empty sandbox instead of making them wait. You see neither those files nor the ones that earlier turns made. Say so in the first sentence of your answer, in one short sentence. When the task needs those files, do not guess or make them again: do the rest, and say that they can ask for it here once the other conversation has finished."
 
 const data_rule =
   "
@@ -133,7 +137,7 @@ pub fn assignment(
   ) {
     sandbox.run(launcher, door, command, seconds)
   }
-  let #(prompt, offered) = guidance(turn, one_time(turn))
+  let #(prompt, offered) = guidance(turn, files(turn))
   answering(
     send,
     turn,
@@ -154,7 +158,7 @@ pub fn assignment(
 pub fn without_sandbox(send: Send, turn: Turn) -> Assignment {
   let rules =
     results_rule <> wait_rule <> retry_rule <> question_rule <> answer_rules
-  let #(about, own) = means(turn, False)
+  let #(about, own) = means(turn, hub_client.Kept)
   answering(
     send,
     turn,
@@ -194,12 +198,10 @@ fn answering(
   )
 }
 
-/// A turn of a team agent: its sandbox is named after it and removed with it.
-fn one_time(turn: Turn) -> Bool {
+fn files(turn: Turn) -> Files {
   case turn.sandbox {
-    Some(sandbox) ->
-      sandbox.name == "t-" <> string.slice(turn.id, at_index: 0, length: 17)
-    None -> False
+    Some(sandbox) -> sandbox.files
+    None -> hub_client.Kept
   }
 }
 
@@ -219,9 +221,10 @@ fn written(turn: Turn) -> String {
 
 /// The board and the skills, and what the prompt says about them. The board
 /// belongs to the agent that a person has anyway, so the agent of a team and one
-/// that people wrote have none.
-fn means(turn: Turn, team: Bool) -> #(String, List(TurnTool)) {
-  let #(about_board, board) = case team || turn.agent != None {
+/// that people wrote have none. Nor has a turn beside the disk of the person: it
+/// would take up the work that the other conversation has on the board.
+fn means(turn: Turn, files: Files) -> #(String, List(TurnTool)) {
+  let #(about_board, board) = case boardless(turn, files) {
     True -> #("", [])
     False -> #(board_rule, [board.tool()])
   }
@@ -234,9 +237,13 @@ fn means(turn: Turn, team: Bool) -> #(String, List(TurnTool)) {
   }
 }
 
+fn boardless(turn: Turn, files: Files) -> Bool {
+  files != hub_client.Kept || turn.agent != None
+}
+
 /// The system prompt and the tools of a profile. A strong model works with
 /// files through `bash` and manages its context itself.
-fn guidance(turn: Turn, team: Bool) -> #(String, List(TurnTool)) {
+fn guidance(turn: Turn, files: Files) -> #(String, List(TurnTool)) {
   let rules =
     results_rule
     <> "of read, search and read_result "
@@ -247,15 +254,16 @@ fn guidance(turn: Turn, team: Bool) -> #(String, List(TurnTool)) {
     <> question_rule
     <> change_rules
     <> answer_rules
-  let home = case team {
-    True -> one_time_home
-    False -> kept_home
+  let home = case files {
+    hub_client.Kept -> kept_home
+    hub_client.OneTurn -> one_time_home
+    hub_client.MainBusy -> one_time_home <> busy_disk_rule
   }
-  let rules = case team || turn.agent != None {
+  let rules = case boardless(turn, files) {
     True -> string.replace(rules, "bash, tasks)", "bash)")
     False -> rules
   }
-  let #(about, own) = means(turn, team)
+  let #(about, own) = means(turn, files)
   let #(view_image, about_images) = images.offered(turn)
   let surroundings = sandbox_rule <> home <> data_rule <> about <> about_images
   let sandbox_tools = case turn.profile {

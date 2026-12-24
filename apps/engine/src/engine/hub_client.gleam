@@ -62,7 +62,17 @@ pub type WrittenAgent {
 /// Where the launcher listens, without a trailing slash, and the one sandbox
 /// that the key opens there.
 pub type Sandbox {
-  Sandbox(url: String, name: String, key: String)
+  Sandbox(url: String, name: String, key: String, files: Files)
+}
+
+/// Whose files a turn finds in its sandbox.
+pub type Files {
+  /// Those of the person, kept between turns.
+  Kept
+  /// None at first: a turn of a team agent has a sandbox of its own.
+  OneTurn
+  /// None at first either: another conversation works on the disk of the person.
+  MainBusy
 }
 
 pub type Claim {
@@ -166,7 +176,18 @@ fn sandbox_decoder() -> Decoder(Sandbox) {
   use url <- decode.field("url", decode.string)
   use name <- decode.field("name", decode.string)
   use key <- decode.field("key", decode.string)
-  decode.success(Sandbox(url:, name:, key:))
+  use files <- decode.field("files", files_decoder())
+  decode.success(Sandbox(url:, name:, key:, files:))
+}
+
+fn files_decoder() -> Decoder(Files) {
+  use files <- decode.then(decode.string)
+  case files {
+    "kept" -> decode.success(Kept)
+    "one_turn" -> decode.success(OneTurn)
+    "main_busy" -> decode.success(MainBusy)
+    _ -> decode.failure(Kept, "known files")
+  }
 }
 
 /// At least three renewals fit in one claim, so one of them may be lost.

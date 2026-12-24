@@ -28,7 +28,7 @@ Parts marked *planned* do not exist yet. The [roadmap](ROADMAP.md) says when the
 - **Launcher**. A small service: start, stop, remove, status, and one command. Only it talks to OpenShell, which owns the Docker socket, or creates pods in Kubernetes, and it starts only the approved image.
 - **Gateway**. agentgateway is the single exit for MCP servers and, *planned*, for models: it checks the hub token and asks the hub about every call. Behind it LiteLLM holds provider keys. Money stays in the hub ([ADR-0042](adr/0042-models-through-agentgateway-and-litellm.md)).
 
-**Stop.** A person may stop a turn before it ends; from then on it can get no answer. The engine learns of it at its next request or renewal, which comes within five seconds, interrupts its model call, summary or tool and confirms. The hub ends a turn without an engine at once, and one with a silent engine when the claim expires. A model request that was already sent is paid at its true price. If a command may still run, the engine stops the sandbox and waits up to 30 seconds for it to stop before confirming. Files remain. Other sessions sharing the sandbox wait for their turn. If the engine dies, the command may run until its timeout (at most ten minutes for bash).
+**Stop.** A person may stop a turn before it ends; from then on it can get no answer. The engine learns of it at its next request or renewal, which comes within five seconds, interrupts its model call, summary or tool and confirms. The hub ends a turn without an engine at once, and one with a silent engine when the claim expires. A model request that was already sent is paid at its true price. If a command may still run, the engine stops the sandbox and waits up to 30 seconds for it to stop before confirming. Files remain. If the engine dies, the command may run until its timeout (at most ten minutes for bash).
 
 ### Shutdown
 
@@ -112,9 +112,9 @@ The model is [JupyterHub](REFERENCES.md): one hub and a replaceable spawner.
 | `/sandbox` of a personal agent | PersistentVolumeClaim | Docker volume |
 | Sign-in | Company OIDC | One local user |
 
-Each person has a sandbox and a disk of their own. A session keeps the one of the person who sent its first message, and each sandbox runs one turn at a time. A turn whose stored sandbox is not the one of its owner gets no key and fails with `no_own_sandbox`.
+Each person has a sandbox and a disk of their own. A session keeps the one of the person who sent its first message, and each sandbox runs one turn at a time. While it is busy, a new conversation gets [a sandbox for one turn](adr/0064-conversations-beside-the-busy-disk.md). A turn whose stored sandbox is not the one of its owner gets no key and fails with `no_own_sandbox`.
 
-A sandbox that nobody has used for `SANDBOX_IDLE_SECONDS`, half an hour by default, stops; the disk stays, and the next command starts it again. Team turns get one-time sandboxes, without shared files or secrets. The decision and its price are in [ADR-0041](adr/0041-launcher-and-volumes.md).
+A sandbox that nobody has used for `SANDBOX_IDLE_SECONDS`, half an hour by default, stops; the disk stays, and the next command starts it again. Team turns get one-time sandboxes, without shared files or secrets. Decision and price: [ADR-0041](adr/0041-launcher-and-volumes.md).
 
 ## Data
 
