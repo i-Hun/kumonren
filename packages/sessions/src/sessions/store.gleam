@@ -17,12 +17,14 @@ import sessions/ports.{type StoreError}
 import sessions/sql
 import storage
 
+/// The error of the driver as one of this module.
 pub fn query(
   result: Result(value, pog.QueryError),
 ) -> Result(value, StoreError) {
   result.map_error(result, fn(error) { store_error(storage.failure(error)) })
 }
 
+/// For a query that always gives one row. Any other number is a defect.
 pub fn one(
   result: Result(pog.Returned(row), pog.QueryError),
   read: fn(row) -> value,
@@ -48,10 +50,12 @@ pub fn query_or(
   }
 }
 
+/// For a state of the database that should not exist.
 pub fn defect(detail: String) -> StoreError {
   ports.StoreDefect(detail)
 }
 
+/// A constraint is a defect here. Where it means a refusal, use `query_or`.
 pub fn store_error(failure: storage.Failure) -> StoreError {
   case failure {
     storage.Unavailable -> ports.StoreUnavailable
@@ -215,6 +219,7 @@ pub fn digest(text: String) -> String {
   |> string.lowercase
 }
 
+/// The size of the text as the audit events tell it.
 pub fn bytes(text: String) -> Int {
   bit_array.byte_size(bit_array.from_string(text))
 }

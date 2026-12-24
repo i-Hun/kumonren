@@ -14,6 +14,7 @@ import sessions/read_session/postgres as read
 import sessions/renew_claim/postgres as renew
 import sessions/stop_turn/postgres as stop
 
+/// Every step runs in a transaction of its own.
 pub fn turns(db: pog.Connection) -> ports.TurnStore {
   ports.TurnStore(
     open: open.adapter(db),

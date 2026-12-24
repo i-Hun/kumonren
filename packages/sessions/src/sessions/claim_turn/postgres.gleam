@@ -13,6 +13,7 @@ import sessions/ports.{type StoreError, StoreRefused}
 import sessions/store
 import storage
 
+/// Claims in one transaction. Two engines never get the same turn.
 pub fn adapter(
   db: pog.Connection,
 ) -> fn(domain.Claim) -> Result(domain.Claimed, StoreError) {

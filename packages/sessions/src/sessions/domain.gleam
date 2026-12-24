@@ -5,8 +5,10 @@ import gleam/option.{type Option}
 import gleam/string
 import sessions/values
 
+/// Characters of one user message.
 pub const text_limit = 32_000
 
+/// Characters of an answer, and of its private draft.
 pub const answer_limit = 200_000
 
 /// A user message that passed every rule. Only `message` can build one.
@@ -29,6 +31,7 @@ pub fn turn_sandbox_name(turn_id: String) -> String {
   "t-" <> string.slice(turn_id, at_index: 0, length: 17)
 }
 
+/// Why a value was refused before it reached the store.
 pub type Invalid {
   InvalidSessionId
   InvalidRequestKey
@@ -57,6 +60,7 @@ pub type Stored {
   AlreadyThere(sequence: Int, text: String)
 }
 
+/// The place of the message in its session.
 pub type Receipt {
   /// The message is new.
   Accepted(sequence: Int)
@@ -64,6 +68,7 @@ pub type Receipt {
   Replayed(sequence: Int)
 }
 
+/// Checks every value and gives the first problem. The text is kept as it came.
 pub fn message(
   session_id session_id: String,
   request_key request_key: String,
@@ -116,6 +121,7 @@ pub fn receipt(message: Message, stored: Stored) -> Result(Receipt, KeyTaken) {
   }
 }
 
+/// A checked request to open a turn. Only `open` can build one.
 pub opaque type Open {
   Open(turn_id: String, session_id: String, message_sequence: Int)
 }
@@ -135,6 +141,7 @@ pub fn open_parts(request: Open) -> #(String, String, Int) {
   #(request.turn_id, request.session_id, request.message_sequence)
 }
 
+/// A checked request for work. Only `claim` can build one.
 pub opaque type Claim {
   Claim(claim_key: String, lease_seconds: Int, per_session: Bool)
 }
@@ -153,6 +160,7 @@ pub fn claim_parts(request: Claim) -> #(String, Int, Bool) {
   #(request.claim_key, request.lease_seconds, request.per_session)
 }
 
+/// A checked request to extend a lease. Only `renew` can build one.
 pub opaque type Renew {
   Renew(turn_id: String, claim_number: Int, lease_seconds: Int)
 }
@@ -172,6 +180,7 @@ pub fn renew_parts(request: Renew) -> #(String, Int, Int) {
   #(request.turn_id, request.claim_number, request.lease_seconds)
 }
 
+/// A checked answer. Only `complete` can build one.
 pub opaque type Complete {
   Complete(
     turn_id: String,
@@ -181,6 +190,7 @@ pub opaque type Complete {
   )
 }
 
+/// The answer may not be blank; the draft may.
 pub fn complete(
   turn_id turn_id: String,
   claim_number claim_number: Int,
@@ -215,6 +225,7 @@ pub fn complete_parts(request: Complete) -> #(String, Int, String, String) {
   )
 }
 
+/// A checked failure. Only `fail` can build one.
 pub opaque type Fail {
   Fail(turn_id: String, claim_number: Int, code: String)
 }
@@ -234,6 +245,7 @@ pub fn fail_parts(request: Fail) -> #(String, Int, String) {
   #(request.turn_id, request.claim_number, request.code)
 }
 
+/// A checked wish to stop. Only `stop` can build one.
 pub opaque type Stop {
   Stop(session_id: String, turn_id: String)
 }
@@ -251,6 +263,7 @@ pub fn stop_parts(request: Stop) -> #(String, String) {
   #(request.session_id, request.turn_id)
 }
 
+/// A checked confirmation. Only `confirm` can build one.
 pub opaque type Confirm {
   Confirm(turn_id: String, claim_number: Int)
 }
@@ -268,6 +281,7 @@ pub fn confirm_parts(request: Confirm) -> #(String, Int) {
   #(request.turn_id, request.claim_number)
 }
 
+/// A checked request to read. Only `read` can build one.
 pub opaque type Read {
   Read(session_id: String)
 }
@@ -286,6 +300,7 @@ pub fn read_turn(turn_id turn_id: String) -> Result(String, Invalid) {
   Ok(turn_id)
 }
 
+/// What became of the message whose turn was asked for.
 pub type Opened {
   /// The turn is new.
   Opened(turn_id: String)
@@ -295,6 +310,8 @@ pub type Opened {
   Queued
 }
 
+/// `claim_number` grows with every claim of the turn, so a late engine is
+/// recognised.
 pub type Claimed {
   Claimed(
     turn_id: String,
@@ -307,17 +324,21 @@ pub type Claimed {
   NothingToClaim
 }
 
+/// `CompletedBefore` answers a repeat. With `SteeringPending` nothing was
+/// written: a correction is unread.
 pub type Completed {
   Completed
   CompletedBefore
   SteeringPending
 }
 
+/// `TurnFailedBefore` answers a repeat.
 pub type Failed {
   TurnFailed
   TurnFailedBefore
 }
 
+/// Whether the turn has ended or an engine has to end it.
 pub type StopOutcome {
   /// The wish is stored. The engine that holds the turn still has to stop.
   StopAsked
@@ -325,6 +346,7 @@ pub type StopOutcome {
   StoppedNow
 }
 
+/// `StopConfirmedBefore` answers a repeat.
 pub type StopConfirmed {
   StopConfirmed
   StopConfirmedBefore
@@ -342,10 +364,13 @@ pub type State {
   Failed(code: String)
 }
 
+/// A turn and what it is now.
 pub type Turn {
   Turn(turn_id: String, state: State)
 }
 
+/// One message. `correction_read` is there only for a correction and says
+/// whether its turn has recorded it.
 pub type Entry {
   Entry(
     sequence: Int,

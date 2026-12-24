@@ -13,6 +13,7 @@ import sessions/sql as turn_sql
 import sessions/store
 import sessions/stored_state
 
+/// A session that does not exist is `UnknownSession`, not an empty list.
 pub fn adapter(
   db: pog.Connection,
 ) -> fn(domain.Read) -> Result(List(domain.Entry), StoreError) {

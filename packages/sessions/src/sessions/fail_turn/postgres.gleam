@@ -11,6 +11,7 @@ import sessions/ports.{type StoreError, StoreRefused}
 import sessions/store
 import storage
 
+/// The failure, its event and the next turn are stored together.
 pub fn adapter(
   db: pog.Connection,
 ) -> fn(domain.Fail) -> Result(domain.Failed, StoreError) {

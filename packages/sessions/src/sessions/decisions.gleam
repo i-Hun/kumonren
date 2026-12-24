@@ -32,6 +32,7 @@ pub type ContentDefect {
   ImpossibleClaim
 }
 
+/// For the log. It holds no text of a user.
 pub fn content_defect_to_string(defect: ContentDefect) -> String {
   case defect {
     ImpossibleState(defect) -> stored_state.defect_to_string(defect)
@@ -73,6 +74,7 @@ pub fn content(
   TurnContent(turn_id:, session_id:, question:, state:, claim:)
 }
 
+/// Whether to write a new turn, answer with the one that is there, or refuse.
 pub type OpenDecision {
   OpenWrite
   OpenReplay(turn_id: String)
@@ -95,6 +97,7 @@ pub fn decide_open(
   }
 }
 
+/// Whether a claim starts, is repeated, or finds nothing.
 pub type ClaimDecision {
   /// Start a new lease under this number.
   ClaimWrite(
@@ -191,12 +194,14 @@ pub fn standing(
   }
 }
 
+/// Whether to store the answer, or only to repeat the outcome.
 pub type CompleteDecision {
   CompleteWrite
   CompleteReplay
   CompleteRefuse(Refusal)
 }
 
+/// A repeat has to bring the same answer and the same draft.
 pub fn decide_complete(
   request: domain.Complete,
   content: Option(TurnContent),
@@ -210,12 +215,14 @@ pub fn decide_complete(
   }
 }
 
+/// Whether to store the failure, or only to repeat the outcome.
 pub type FailDecision {
   FailWrite
   FailReplay
   FailRefuse(Refusal)
 }
 
+/// A repeat has to bring the same code.
 pub fn decide_fail(
   request: domain.Fail,
   content: Option(TurnContent),
@@ -229,11 +236,13 @@ pub fn decide_fail(
   }
 }
 
+/// There is no replay: a renewal may be written any number of times.
 pub type RenewDecision {
   RenewWrite
   RenewRefuse(Refusal)
 }
 
+/// Only a live claim of a turn that has not ended is extended.
 pub fn decide_renew(
   request: domain.Renew,
   content: Option(TurnContent),
@@ -246,6 +255,7 @@ pub fn decide_renew(
   }
 }
 
+/// What a wish to stop means for the turn as it is now.
 pub type StopDecision {
   /// An engine holds the turn: store the wish for it.
   StopAsk
@@ -255,6 +265,7 @@ pub type StopDecision {
   StopRefuse(Refusal)
 }
 
+/// The turn has to belong to the session that the person named.
 pub fn decide_stop(
   request: domain.Stop,
   content: Option(TurnContent),
@@ -280,6 +291,7 @@ fn is_held(turn: TurnContent) -> Bool {
   }
 }
 
+/// Whether the end of the turn is new, was written before, or is refused.
 pub type ConfirmDecision {
   ConfirmWrite
   ConfirmReplay

@@ -13,6 +13,7 @@ pub type Defect {
   UnknownState(text: String)
 }
 
+/// For the log. The stored text is not in it.
 pub fn defect_to_string(defect: Defect) -> String {
   case defect {
     RunningWithOutcome -> "running turn has an answer or a failure code"

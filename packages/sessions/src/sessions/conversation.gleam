@@ -8,6 +8,8 @@ import pog
 import sessions/sql
 import storage
 
+/// An exchange is the sequence of its message, the question with its
+/// corrections, and the answer.
 pub type Conversation {
   Conversation(
     summary: Option(String),
@@ -28,6 +30,8 @@ fn latest(
   }
 }
 
+/// The newest summary before this turn and the exchanges that it does not
+/// cover.
 pub fn read(
   db: pog.Connection,
   turn_id: String,
@@ -45,6 +49,8 @@ pub fn read(
   )
 }
 
+/// The summary saved under this key and the last message sequence that it
+/// covers.
 pub fn find(
   tx: pog.Connection,
   turn_id: String,
@@ -59,6 +65,8 @@ pub fn find(
   }
 }
 
+/// `UnsafeCut`: the summary covers no more than an older one, or a message that
+/// is no finished exchange. `KeyReused`: the key belongs to another summary.
 pub type Outcome {
   Saved
   UnsafeCut

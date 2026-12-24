@@ -58,6 +58,8 @@ pub fn admit(
   }
 }
 
+/// `False` when there is no such open operation: finished before, unknown or
+/// not an id.
 pub fn finish(
   db: pog.Connection,
   operation_id: String,
@@ -131,6 +133,8 @@ fn removed(
   }
 }
 
+/// What the application may do with operations, as one value for the public
+/// file.
 pub type Operations {
   Operations(
     admit: fn(
@@ -154,6 +158,7 @@ pub type Operations {
   )
 }
 
+/// Bound to no connection: every function gets one, or a transaction.
 pub const operations =
   Operations(
     admit:,
