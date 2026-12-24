@@ -11,7 +11,7 @@ fn provider(subject: String) -> people.Provider {
   db.provider(process.new_subject(), subject, fn() { Ok(db.word(subject)) })
 }
 
-pub fn sign_in_and_sign_out_name_the_person_test() {
+pub fn sign_in_and_sign_out_name_the_person_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let provider = provider(db.fresh())
@@ -27,7 +27,7 @@ pub fn sign_in_and_sign_out_name_the_person_test() {
     ]
 }
 
-pub fn a_blocked_person_and_the_operator_are_recorded_test() {
+pub fn a_blocked_person_and_the_operator_are_recorded_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let provider = provider(db.fresh())
@@ -45,7 +45,7 @@ pub fn a_blocked_person_and_the_operator_are_recorded_test() {
     ]
 }
 
-pub fn a_session_that_the_hub_ends_is_recorded_once_test() {
+pub fn a_session_that_the_hub_ends_is_recorded_once_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let provider = provider(db.fresh())
@@ -66,7 +66,7 @@ pub fn a_session_that_the_hub_ends_is_recorded_once_test() {
 }
 
 /// No request comes back for it: the next sign-in of anybody sweeps it away.
-pub fn a_session_that_is_swept_away_is_recorded_once_test() {
+pub fn a_session_that_is_swept_away_is_recorded_once_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let first = provider(db.fresh())

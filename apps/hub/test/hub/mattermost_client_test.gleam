@@ -59,7 +59,7 @@ fn serve(seen: Subject(String), run: fn(String) -> Nil) -> Nil {
   process.send_abnormal_exit(server.pid, "done")
 }
 
-pub fn the_client_speaks_the_api_of_mattermost_test() {
+pub fn the_client_speaks_the_api_of_mattermost_test() -> Nil {
   let seen = process.new_subject()
   use url <- serve(seen)
   let api = mattermost.http(url, "bot-token")

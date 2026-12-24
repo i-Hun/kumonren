@@ -6,7 +6,7 @@ import engine/fake_sandbox
 import engine/hub_client.{type Call, Turn}
 import engine/launcher
 import engine/model_profile.{Free, Guided}
-import engine/personal_script.{asks, claimed, received, renewed, says}
+import engine/personal_script
 import engine/turn
 import gleam/bit_array
 import gleam/crypto
@@ -42,10 +42,11 @@ fn hub(image: fake_hub.Reply, second: fn(Int) -> fake_hub.Reply) {
   let count = fake_hub.counter()
   use action, call <- fake_hub.start
   case action, call.key {
-    "model-calls", "model-1" -> asks("view_image", [#("path", "a.png")])
+    "model-calls", "model-1" ->
+      personal_script.asks("view_image", [#("path", "a.png")])
     "model-calls", _ -> second(count())
     "images", _ -> image
-    "renew", _ -> renewed
+    "renew", _ -> personal_script.renewed
     _, _ -> Ok(#(200, "{\"state\":\"done\"}"))
   }
 }
@@ -61,13 +62,13 @@ fn run(hub: fake_hub.Hub, sees_images: Bool, profile) {
     turn.run_with(
       hub.send,
       fn(_) { fake.launcher },
-      Turn(..claimed, sees_images:, profile:),
+      Turn(..personal_script.claimed, sees_images:, profile:),
       model_pause_ms: 0,
       stop_limit_ms: 0,
       finish_batches: False,
       draining: fn() { False },
     )
-  #(end, received(commands))
+  #(end, personal_script.received(commands))
 }
 
 fn calls(hub: fake_hub.Hub, action: String) -> List(Call) {
@@ -80,9 +81,9 @@ fn input(call: Call) -> String {
   input
 }
 
-pub fn an_image_reaches_the_hub_and_its_name_the_model_test() {
+pub fn an_image_reaches_the_hub_and_its_name_the_model_test() -> Nil {
   use profile <- list.each([Free, Guided])
-  let hub = hub(kept(), fn(_) { says("a chart") })
+  let hub = hub(kept(), fn(_) { personal_script.says("a chart") })
   let #(end, commands) = run(hub, True, profile)
   assert end == turn.Answered
   assert list.length(commands) == 2
@@ -107,12 +108,12 @@ pub fn an_image_reaches_the_hub_and_its_name_the_model_test() {
 
 /// The next engine reads the journal and has to ask the same, or the hub takes
 /// the repeat for another request.
-pub fn the_next_engine_repeats_the_same_request_test() {
+pub fn the_next_engine_repeats_the_same_request_test() -> Nil {
   let hub =
     hub(kept(), fn(number) {
       case number {
         1 -> Ok(#(409, "{\"error\":\"claim_lost\"}"))
-        _ -> says("a chart")
+        _ -> personal_script.says("a chart")
       }
     })
   assert run(hub, True, Free).0 == turn.ClaimLost
@@ -124,9 +125,9 @@ pub fn the_next_engine_repeats_the_same_request_test() {
   assert list.length(calls(hub, "images")) == 1
 }
 
-pub fn a_model_without_images_gets_no_such_tool_test() {
+pub fn a_model_without_images_gets_no_such_tool_test() -> Nil {
   use profile <- list.each([Free, Guided])
-  let hub = hub(kept(), fn(_) { says("no") })
+  let hub = hub(kept(), fn(_) { personal_script.says("no") })
   let #(end, commands) = run(hub, False, profile)
   assert end == turn.Answered
   assert commands == []
@@ -136,7 +137,7 @@ pub fn a_model_without_images_gets_no_such_tool_test() {
   assert string.contains(input(second), "unknown tool")
 }
 
-pub fn a_refusal_of_the_hub_is_told_to_the_model_test() {
+pub fn a_refusal_of_the_hub_is_told_to_the_model_test() -> Nil {
   use #(reply, expected) <- list.each([
     #("not_an_image", "a.png is not a PNG, JPEG, WebP or GIF image"),
     #("too_many_images", "a.png cannot be shown: this task has shown as many"),
@@ -144,7 +145,7 @@ pub fn a_refusal_of_the_hub_is_told_to_the_model_test() {
     #("images_not_allowed", "a.png cannot be shown: images_not_allowed"),
   ])
   let refused = Ok(#(422, "{\"error\":\"" <> reply <> "\"}"))
-  let hub = hub(refused, fn(_) { says("no") })
+  let hub = hub(refused, fn(_) { personal_script.says("no") })
   assert run(hub, True, Free).0 == turn.Answered
   let assert [_, second] = calls(hub, "model-calls")
   assert string.contains(input(second), expected)
@@ -161,7 +162,7 @@ fn sees_images(field: String) -> Bool {
   turn.sees_images
 }
 
-pub fn a_hub_from_before_images_means_none_test() {
+pub fn a_hub_from_before_images_means_none_test() -> Nil {
   assert !sees_images("")
   assert !sees_images(",\"sees_images\":false")
   assert sees_images(",\"sees_images\":true")

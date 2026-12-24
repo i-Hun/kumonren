@@ -35,7 +35,7 @@ fn next(claims: Subject(Attempt)) -> Attempt {
   attempt
 }
 
-pub fn ordinary_empty_polls_and_terminal_refusals_rotate_the_key_test() {
+pub fn ordinary_empty_polls_and_terminal_refusals_rotate_the_key_test() -> Nil {
   let #(tree, claims) = start(1, fn(_) { Error(Nil) })
   let empty = next(claims)
   process.send(empty.reply, Ok(#(204, "")))
@@ -53,7 +53,7 @@ pub fn ordinary_empty_polls_and_terminal_refusals_rotate_the_key_test() {
   assert fresh.key != first.key
 }
 
-pub fn empty_retries_can_overtake_a_claim_before_it_acquires_a_turn_test() {
+pub fn empty_retries_can_overtake_a_claim_before_it_acquires_a_turn_test() -> Nil {
   let reads = process.new_subject()
   let #(tree, claims) =
     start(1, fn(call) {
@@ -95,7 +95,7 @@ pub fn empty_retries_can_overtake_a_claim_before_it_acquires_a_turn_test() {
 
 /// The lease committed, but token issuance failed, a proxy timed out and then
 /// the body was truncated. Only the original request can recover that lease.
-pub fn a_committed_claim_survives_indeterminate_replies_test() {
+pub fn a_committed_claim_survives_indeterminate_replies_test() -> Nil {
   let recovered = process.new_subject()
   let #(tree, claims) =
     start(1, fn(call) {
@@ -130,7 +130,7 @@ fn grant(attempt: Attempt, id: String, token: String) {
   process.send(attempt.reply, Ok(#(200, body)))
 }
 
-pub fn a_killed_worker_does_not_restart_its_turn_or_its_sibling_test() {
+pub fn a_killed_worker_does_not_restart_its_turn_or_its_sibling_test() -> Nil {
   let dispatched = process.new_subject()
   let resumed = process.new_subject()
   let finished = process.new_subject()
@@ -181,7 +181,7 @@ pub fn a_killed_worker_does_not_restart_its_turn_or_its_sibling_test() {
   process.kill(other.pid)
 }
 
-pub fn repeatedly_killed_workers_exhaust_the_supervisor_test() {
+pub fn repeatedly_killed_workers_exhaust_the_supervisor_test() -> Nil {
   let #(tree, claims) = start(1, fn(_) { Error(Nil) })
   let monitor = process.monitor(tree)
   process.kill(next(claims).worker)

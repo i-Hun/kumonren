@@ -65,7 +65,7 @@ fn allowed(
   }
 }
 
-pub fn every_status_actor_and_event_test() {
+pub fn every_status_actor_and_event_test() -> Nil {
   use status <- list.each(statuses)
   use actor <- list.each(actors)
   use event <- list.each(events)

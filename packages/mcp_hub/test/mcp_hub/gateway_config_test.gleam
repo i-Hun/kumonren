@@ -24,7 +24,7 @@ fn config(servers) {
   )
 }
 
-pub fn the_guards_are_as_decided_test() {
+pub fn the_guards_are_as_decided_test() -> Nil {
   let assert Ok(config) =
     config([
       #("crm", "https://crm.example/mcp"),
@@ -79,7 +79,7 @@ const decided =
 }
 "
 
-pub fn a_name_that_would_stop_the_gateway_is_refused_test() {
+pub fn a_name_that_would_stop_the_gateway_is_refused_test() -> Nil {
   let with = fn(names) {
     list.map(names, fn(name) { #(name, "http://server/mcp") }) |> config
   }

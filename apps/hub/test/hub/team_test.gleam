@@ -86,7 +86,7 @@ fn session_id(db: pog.Connection, person: String, team: String, name: String) {
   rights.find_team_session(rights.postgres(db), person:, team:, name:)
 }
 
-pub fn a_stranger_learns_nothing_and_stores_nothing_test() {
+pub fn a_stranger_learns_nothing_and_stores_nothing_test() -> Nil {
   use db, admin, _ <- with_team
   let ctx = hub(db)
   let other =
@@ -111,7 +111,7 @@ fn each(values: List(a), run: fn(a) -> Nil) -> Nil {
   }
 }
 
-pub fn an_administrator_outside_the_team_gets_nothing_test() {
+pub fn an_administrator_outside_the_team_gets_nothing_test() -> Nil {
   use db, admin, _ <- with_team
   let ctx = hub(db)
   let team =
@@ -122,7 +122,7 @@ pub fn an_administrator_outside_the_team_gets_nothing_test() {
   assert response.status == 404
 }
 
-pub fn without_sandboxes_a_team_message_is_refused_and_not_stored_test() {
+pub fn without_sandboxes_a_team_message_is_refused_and_not_stored_test() -> Nil {
   use db, _, team <- with_team
   let ctx = support.hub(db, None)
   let name = support.fresh("plan")
@@ -132,7 +132,7 @@ pub fn without_sandboxes_a_team_message_is_refused_and_not_stored_test() {
   Nil
 }
 
-pub fn a_claim_grants_the_sandbox_of_the_turn_only_test() {
+pub fn a_claim_grants_the_sandbox_of_the_turn_only_test() -> Nil {
   use db, _, team <- with_team
   let ctx = hub(db)
   let question = support.fresh("question")
@@ -172,7 +172,7 @@ fn admit(ctx: Context, turn: support.Turn, action: String) {
   )
 }
 
-pub fn a_member_who_leaves_loses_the_running_turn_test() {
+pub fn a_member_who_leaves_loses_the_running_turn_test() -> Nil {
   use db, admin, team <- with_team
   let ctx = hub(db)
   let name = support.fresh("plan")
@@ -188,7 +188,7 @@ pub fn a_member_who_leaves_loses_the_running_turn_test() {
   assert look(ctx, path(team, name)) == unknown
 }
 
-pub fn two_members_in_a_row_share_nothing_test() {
+pub fn two_members_in_a_row_share_nothing_test() -> Nil {
   use db, admin, _ <- with_team
   let ctx = hub(db)
   let first = company_people.someone(db, "Ann")
@@ -230,7 +230,7 @@ pub fn two_members_in_a_row_share_nothing_test() {
 }
 
 /// The board is personal: a turn of a team agent neither reads nor writes it.
-pub fn a_team_turn_has_no_board_test() {
+pub fn a_team_turn_has_no_board_test() -> Nil {
   use db, _, team <- with_team
   let ctx = hub(db)
   let turn = asked(ctx, team, support.fresh("plan"))

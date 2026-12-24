@@ -31,12 +31,12 @@ fn tools(names: List(String)) -> identity.Grant {
   identity.Grant(..fixtures.grant(), tools: names)
 }
 
-pub fn valid_grant_is_issued_test() {
+pub fn valid_grant_is_issued_test() -> Nil {
   let assert Ok(token) = issue(fixtures.grant(), 60)
   assert string.split(token, on: ".") |> list.length == 3
 }
 
-pub fn invalid_turn_id_is_named_test() {
+pub fn invalid_turn_id_is_named_test() -> Nil {
   let grant = fixtures.grant()
   assert invalid_field(issue(identity.Grant(..grant, turn_id: ""), 60))
     == "turn_id"
@@ -53,7 +53,7 @@ pub fn invalid_turn_id_is_named_test() {
     == "turn_id"
 }
 
-pub fn invalid_session_id_is_named_test() {
+pub fn invalid_session_id_is_named_test() -> Nil {
   let grant = fixtures.grant()
   assert invalid_field(issue(identity.Grant(..grant, session_id: ""), 60))
     == "session_id"
@@ -68,7 +68,7 @@ pub fn invalid_session_id_is_named_test() {
     == "session_id"
 }
 
-pub fn invalid_claim_number_is_named_test() {
+pub fn invalid_claim_number_is_named_test() -> Nil {
   let grant = fixtures.grant()
   assert invalid_field(issue(identity.Grant(..grant, claim_number: 0), 60))
     == "claim_number"
@@ -76,7 +76,7 @@ pub fn invalid_claim_number_is_named_test() {
     == "claim_number"
 }
 
-pub fn invalid_agent_is_named_test() {
+pub fn invalid_agent_is_named_test() -> Nil {
   let grant = fixtures.grant()
   assert invalid_field(issue(identity.Grant(..grant, agent: ""), 60)) == "agent"
   assert invalid_field(issue(identity.Grant(..grant, agent: "a b"), 60))
@@ -90,7 +90,7 @@ pub fn invalid_agent_is_named_test() {
     == "agent"
 }
 
-pub fn invalid_model_is_named_test() {
+pub fn invalid_model_is_named_test() -> Nil {
   let grant = fixtures.grant()
   assert invalid_field(issue(identity.Grant(..grant, model: ""), 60)) == "model"
   assert invalid_field(issue(identity.Grant(..grant, model: "a b"), 60))
@@ -104,7 +104,7 @@ pub fn invalid_model_is_named_test() {
     == "model"
 }
 
-pub fn invalid_tools_are_named_test() {
+pub fn invalid_tools_are_named_test() -> Nil {
   let many =
     int.range(from: 0, to: 33, with: [], run: list.prepend)
     |> list.map(fn(index) { "tool-" <> int.to_string(index) })
@@ -117,11 +117,11 @@ pub fn invalid_tools_are_named_test() {
   assert invalid_field(issue(tools(duplicate), 60)) == "tools"
 }
 
-pub fn empty_tools_are_allowed_test() {
+pub fn empty_tools_are_allowed_test() -> Nil {
   let assert Ok(_) = issue(tools([]), 60)
 }
 
-pub fn limits_pass_test() {
+pub fn limits_pass_test() -> Nil {
   let assert Ok(_) =
     issue(
       identity.Grant(
@@ -143,7 +143,7 @@ pub fn limits_pass_test() {
   let assert Ok(_) = issue(tools([]), 60)
 }
 
-pub fn lifetime_rules_test() {
+pub fn lifetime_rules_test() -> Nil {
   let grant = fixtures.grant()
   assert issue(grant, 0) == Error(identity.InvalidLifetime)
   assert issue(grant, -1) == Error(identity.InvalidLifetime)
@@ -152,13 +152,13 @@ pub fn lifetime_rules_test() {
   let assert Ok(_) = issue(grant, 900)
 }
 
-pub fn short_key_is_refused_test() {
+pub fn short_key_is_refused_test() -> Nil {
   assert identity.signing_key("1234567890123456789012345678901")
     == Error(identity.KeyTooShort)
   let assert Ok(_) = identity.signing_key("12345678901234567890123456789012")
 }
 
-pub fn lifetime_is_checked_before_the_grant_test() {
+pub fn lifetime_is_checked_before_the_grant_test() -> Nil {
   let grant = identity.Grant(..fixtures.grant(), turn_id: "")
   assert issue(grant, 0) == Error(identity.InvalidLifetime)
 }

@@ -67,7 +67,7 @@ fn drain(subject: Subject(a)) -> List(a) {
   }
 }
 
-pub fn a_started_recorded_call_runs_again_without_a_second_mark_test() {
+pub fn a_started_recorded_call_runs_again_without_a_second_mark_test() -> Nil {
   let started = list.append(asked(), [agent_loop.dispatched(call_id)])
   let report = agent_loop.returned(call_id, "sent")
   let #(_, executed, written) =
@@ -80,7 +80,7 @@ pub fn a_started_recorded_call_runs_again_without_a_second_mark_test() {
   assert !list.contains(written, agent_loop.dispatched(call_id))
 }
 
-pub fn a_shown_image_is_recorded_with_its_result_test() {
+pub fn a_shown_image_is_recorded_with_its_result_test() -> Nil {
   let report = agent_loop.showed(call_id, "a.png", "name")
   let #(_, _, written) = run(agent_loop.shared_tool, asked(), report, [])
   assert list.contains(
@@ -94,14 +94,14 @@ pub fn a_shown_image_is_recorded_with_its_result_test() {
   assert agent_loop.report_outcome(report) == "returned"
 }
 
-pub fn a_started_exclusive_call_is_still_not_run_again_test() {
+pub fn a_started_exclusive_call_is_still_not_run_again_test() -> Nil {
   let started = list.append(asked(), [agent_loop.dispatched(call_id)])
   let report = agent_loop.returned(call_id, "sent")
   let #(_, executed, _) = run(agent_loop.exclusive_tool, started, report, [])
   assert executed == []
 }
 
-pub fn a_call_held_again_after_a_start_mark_waits_test() {
+pub fn a_call_held_again_after_a_start_mark_waits_test() -> Nil {
   let started = list.append(asked(), [agent_loop.dispatched(call_id)])
   let report = agent_loop.needs_human(call_id)
   let #(result, _, written) = run(agent_loop.recorded_tool, started, report, [])
@@ -109,7 +109,7 @@ pub fn a_call_held_again_after_a_start_mark_waits_test() {
   assert written == [agent_loop.held(call_id)]
 }
 
-pub fn a_correction_does_not_skip_a_held_call_test() {
+pub fn a_correction_does_not_skip_a_held_call_test() -> Nil {
   let held =
     list.append(asked(), [
       agent_loop.dispatched(call_id),
@@ -126,7 +126,7 @@ pub fn a_correction_does_not_skip_a_held_call_test() {
     ]
 }
 
-pub fn a_correction_skips_a_recorded_call_that_never_started_test() {
+pub fn a_correction_skips_a_recorded_call_that_never_started_test() -> Nil {
   let report = agent_loop.returned(call_id, "sent")
   let #(_, executed, _) =
     run(agent_loop.recorded_tool, asked(), report, [#(2, "wait")])

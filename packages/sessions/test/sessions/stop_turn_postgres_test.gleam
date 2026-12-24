@@ -43,7 +43,7 @@ fn renew(turns: sessions.TurnStore, turn_id: String) {
   sessions.renew_claim(turns, turn_id:, claim_number: 1, lease_seconds: 60)
 }
 
-pub fn a_waiting_turn_stops_at_once_and_is_never_claimed_test() {
+pub fn a_waiting_turn_stops_at_once_and_is_never_claimed_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -64,7 +64,7 @@ pub fn a_waiting_turn_stops_at_once_and_is_never_claimed_test() {
   assert stopped_by(db, turn_id) == Ok("user")
 }
 
-pub fn a_held_turn_stops_when_its_engine_confirms_test() {
+pub fn a_held_turn_stops_when_its_engine_confirms_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -94,7 +94,7 @@ pub fn a_held_turn_stops_when_its_engine_confirms_test() {
   assert stopped_by(db, turn_id) == Ok("engine")
 }
 
-pub fn stop_after_the_end_keeps_the_answer_test() {
+pub fn stop_after_the_end_keeps_the_answer_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -107,7 +107,7 @@ pub fn stop_after_the_end_keeps_the_answer_test() {
   assert kinds(db, turn_id) == [opened, claimed, "turn.done"]
 }
 
-pub fn an_expired_turn_stops_at_once_test() {
+pub fn an_expired_turn_stops_at_once_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -120,7 +120,7 @@ pub fn an_expired_turn_stops_at_once_test() {
   assert complete(turns, turn_id) == Error(sessions.TurnStopped)
 }
 
-pub fn a_second_stop_ends_the_turn_of_a_silent_engine_test() {
+pub fn a_second_stop_ends_the_turn_of_a_silent_engine_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -132,7 +132,7 @@ pub fn a_second_stop_ends_the_turn_of_a_silent_engine_test() {
   assert kinds(db, turn_id) == [opened, claimed, asked, stopped]
 }
 
-pub fn a_turn_of_another_session_is_unknown_test() {
+pub fn a_turn_of_another_session_is_unknown_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -149,7 +149,7 @@ pub fn a_turn_of_another_session_is_unknown_test() {
 }
 
 /// Without the decisions: a defect in the code cannot store an answer either.
-pub fn the_table_refuses_another_end_after_stop_test() {
+pub fn the_table_refuses_another_end_after_stop_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -174,7 +174,7 @@ type Race {
   Stop(Result(sessions.StopOutcome, sessions.Refusal))
 }
 
-pub fn an_answer_and_a_stop_never_both_win_test() {
+pub fn an_answer_and_a_stop_never_both_win_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   use _ <- list.each(list.repeat(Nil, 40))

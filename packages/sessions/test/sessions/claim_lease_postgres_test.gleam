@@ -76,7 +76,7 @@ fn renew(
   sessions.renew_claim(turns, turn_id:, claim_number:, lease_seconds:)
 }
 
-pub fn an_expired_turn_goes_to_another_engine_test() {
+pub fn an_expired_turn_goes_to_another_engine_test() -> Nil {
   use turns, messages, db <- support.with_turns
   let session_id = support.fresh("session")
   let turn_id = waiting_turn(turns, messages, session_id)
@@ -103,7 +103,7 @@ pub fn an_expired_turn_goes_to_another_engine_test() {
     == [1, 2]
 }
 
-pub fn an_expired_lease_is_lost_before_anyone_takes_it_test() {
+pub fn an_expired_lease_is_lost_before_anyone_takes_it_test() -> Nil {
   use turns, messages, db <- support.with_turns
   let turn_id = waiting_turn(turns, messages, support.fresh("session"))
   assert claim(turns, support.fresh("engine"), second) == Ok(#(turn_id, 1))
@@ -115,7 +115,7 @@ pub fn an_expired_lease_is_lost_before_anyone_takes_it_test() {
     == ["turn.opened", "turn.claimed"]
 }
 
-pub fn a_missing_parent_ends_the_lookup_before_a_turn_lock_test() {
+pub fn a_missing_parent_ends_the_lookup_before_a_turn_lock_test() -> Nil {
   use turns, _, db <- support.with_turns
   let missing = support.fresh("missing")
   let result = process.new_subject()
@@ -133,7 +133,7 @@ pub fn a_missing_parent_ends_the_lookup_before_a_turn_lock_test() {
 
 /// The request arrives in time and waits for the row lock until the lease is
 /// over, so only a clock read under the lock refuses it.
-pub fn a_lease_that_ends_during_the_wait_for_the_lock_is_lost_test() {
+pub fn a_lease_that_ends_during_the_wait_for_the_lock_is_lost_test() -> Nil {
   use turns, messages, db <- support.with_turns
   let turn_id = waiting_turn(turns, messages, support.fresh("session"))
   assert claim(turns, support.fresh("engine"), second) == Ok(#(turn_id, 1))
@@ -150,7 +150,7 @@ pub fn a_lease_that_ends_during_the_wait_for_the_lock_is_lost_test() {
   assert complete(turns, turn_id, 1) == Error(sessions.ClaimLost)
 }
 
-pub fn one_of_many_engines_takes_an_expired_turn_test() {
+pub fn one_of_many_engines_takes_an_expired_turn_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   let turn_id = waiting_turn(turns, messages, support.fresh("session"))
   assert claim(turns, support.fresh("old"), second) == Ok(#(turn_id, 1))
@@ -163,7 +163,7 @@ pub fn one_of_many_engines_takes_an_expired_turn_test() {
   assert list.count(results, fn(result) { result == Error(Nil) }) == 19
 }
 
-pub fn a_renewed_lease_outlives_the_first_limit_test() {
+pub fn a_renewed_lease_outlives_the_first_limit_test() -> Nil {
   use turns, messages, db <- support.with_turns
   let turn_id = waiting_turn(turns, messages, support.fresh("session"))
   assert claim(turns, support.fresh("engine"), second) == Ok(#(turn_id, 1))
@@ -177,7 +177,7 @@ pub fn a_renewed_lease_outlives_the_first_limit_test() {
     == ["turn.opened", "turn.claimed", "turn.done"]
 }
 
-pub fn renew_refusals_test() {
+pub fn renew_refusals_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   let turn_id = waiting_turn(turns, messages, support.fresh("session"))
   assert renew(turns, support.fresh("turn"), 1, minute)
@@ -202,7 +202,7 @@ fn await_blocked_claim(tx: pog.Connection, attempts: Int) {
   }
 }
 
-pub fn a_retry_before_commit_recovers_the_original_lease_test() {
+pub fn a_retry_before_commit_recovers_the_original_lease_test() -> Nil {
   use turns, messages, db <- support.with_turns
   let session = support.fresh("session")
   let turn = waiting_turn(turns, messages, session)
@@ -229,7 +229,7 @@ pub fn a_retry_before_commit_recovers_the_original_lease_test() {
     == ["turn.opened", "step", "turn.claimed"]
 }
 
-pub fn a_live_turn_is_not_given_away_test() {
+pub fn a_live_turn_is_not_given_away_test() -> Nil {
   use turns, messages, db <- support.with_turns
   let turn_id = waiting_turn(turns, messages, support.fresh("session"))
   let key = support.fresh("engine")
@@ -249,7 +249,7 @@ pub fn a_live_turn_is_not_given_away_test() {
   assert complete(turns, turn_id, 2) == Ok(sessions.Completed)
 }
 
-pub fn an_old_key_cannot_take_another_turn_after_takeover_test() {
+pub fn an_old_key_cannot_take_another_turn_after_takeover_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   let turn_id = waiting_turn(turns, messages, support.fresh("session"))
   let old = support.fresh("old")
@@ -269,7 +269,7 @@ type Race {
 
 /// The old owner answers at the very end of its lease, while others already ask
 /// for the turn.
-pub fn takeover_and_the_old_answer_never_both_win_test() {
+pub fn takeover_and_the_old_answer_never_both_win_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   use offset_ms <- list.each([980, 990, 995, 1000, 1005, 1010])
   let turn_id = waiting_turn(turns, messages, support.fresh("session"))
@@ -318,7 +318,7 @@ fn hold(db: pog.Connection, turn_id: String, claim_number: Int, during) {
   })
 }
 
-pub fn a_held_claim_extends_the_lease_and_a_lost_one_is_refused_test() {
+pub fn a_held_claim_extends_the_lease_and_a_lost_one_is_refused_test() -> Nil {
   use turns, messages, db <- support.with_turns
   let turn_id = waiting_turn(turns, messages, support.fresh("session"))
   assert claim(turns, support.fresh("old"), second) == Ok(#(turn_id, 1))
@@ -333,7 +333,7 @@ pub fn a_held_claim_extends_the_lease_and_a_lost_one_is_refused_test() {
 
 /// What the caller writes belongs to the claim: nobody ends the turn between
 /// the check and the end of the transaction.
-pub fn the_turn_stays_locked_until_the_transaction_ends_test() {
+pub fn the_turn_stays_locked_until_the_transaction_ends_test() -> Nil {
   use turns, messages, db <- support.with_turns
   let turn_id = waiting_turn(turns, messages, support.fresh("session"))
   assert claim(turns, support.fresh("engine"), minute) == Ok(#(turn_id, 1))

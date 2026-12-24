@@ -16,7 +16,7 @@ fn unreachable() -> ports.TurnStore {
   store(fn(_) { Error(ports.StoreDefect("the store must not be called")) })
 }
 
-pub fn entries_come_back_in_order_test() {
+pub fn entries_come_back_in_order_test() -> Nil {
   let entries = [
     domain.Entry(sequence: 1, text: "one", turn: None, correction_read: None),
     domain.Entry(
@@ -34,13 +34,13 @@ pub fn entries_come_back_in_order_test() {
     == Ok(entries)
 }
 
-pub fn unknown_session_is_refused_test() {
+pub fn unknown_session_is_refused_test() -> Nil {
   let missing = fn(_) { Error(ports.StoreRefused(domain.UnknownSession)) }
   assert handler.handle(store(missing), handler.Command(session_id: "s-1"))
     == Error(handler.UnknownSession)
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   let unavailable = fn(_) { Error(ports.StoreUnavailable) }
   assert handler.handle(store(unavailable), handler.Command(session_id: "s-1"))
     == Error(handler.TryAgain)
@@ -49,7 +49,7 @@ pub fn store_errors_stay_typed_test() {
     == Error(handler.StoreDefect("x"))
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   let refused = fn(session_id) {
     let assert Error(handler.Rejected(invalid)) =
       handler.handle(unreachable(), handler.Command(session_id:))

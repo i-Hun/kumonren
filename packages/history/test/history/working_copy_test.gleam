@@ -7,35 +7,38 @@ import history/domain.{
   User,
 }
 import history/excerpt
-import history/support.{numbered, reply}
+import history/support
 import history/working_copy
 import qcheck
 
 const no_limit = 1_000_000
 
 fn copy(events: List(domain.Event), result_bytes: Int) -> List(domain.Message) {
-  working_copy.messages(working_copy.project(numbered(events), result_bytes))
+  working_copy.messages(working_copy.project(
+    support.numbered(events),
+    result_bytes,
+  ))
 }
 
-pub fn without_checkpoints_the_copy_is_the_history_test() {
+pub fn without_checkpoints_the_copy_is_the_history_test() -> Nil {
   let events = [
     Said(System("rules")),
     Said(User("task")),
-    reply(["a"]),
+    support.reply(["a"]),
     Said(ToolResult("a", "A", None)),
   ]
   assert list.map(copy(events, no_limit), Said) == events
 }
 
-pub fn a_summary_replaces_the_steps_before_it_test() {
+pub fn a_summary_replaces_the_steps_before_it_test() -> Nil {
   let events = [
     Said(System("rules")),
     Said(User("task")),
-    reply(["a"]),
+    support.reply(["a"]),
     Said(ToolResult("a", "A", None)),
-    reply(["a"]),
+    support.reply(["a"]),
     Said(ToolResult("a", "B", None)),
-    reply([]),
+    support.reply([]),
     Compacted(Summarized(4, "read A")),
   ]
   assert copy(events, no_limit)
@@ -52,7 +55,7 @@ pub fn a_summary_replaces_the_steps_before_it_test() {
 fn result_after(edits: List(domain.Checkpoint), content: String) -> String {
   let events = [
     Said(User("task")),
-    reply(["a"]),
+    support.reply(["a"]),
     Said(ToolResult("a", content, None)),
     ..list.map(edits, Compacted)
   ]
@@ -60,7 +63,7 @@ fn result_after(edits: List(domain.Checkpoint), content: String) -> String {
   content
 }
 
-pub fn a_large_result_is_shortened_test() {
+pub fn a_large_result_is_shortened_test() -> Nil {
   let content = "first" <> string.repeat("x", 5000) <> "last"
   let short = result_after([], content)
   assert string.starts_with(short, "first")
@@ -73,7 +76,7 @@ pub fn a_large_result_is_shortened_test() {
   assert result_after([], string.repeat("x", 1000)) == string.repeat("x", 1000)
 }
 
-pub fn the_model_edits_one_result_test() {
+pub fn the_model_edits_one_result_test() -> Nil {
   let content = string.repeat("x", 900)
   let removed = "[tool result 3: removed; the hub keeps the full text]"
   assert result_after([ResultRemoved(3)], content) == removed
@@ -86,7 +89,7 @@ pub fn the_model_edits_one_result_test() {
     == removed
 }
 
-pub fn an_edit_never_makes_a_result_longer_test() {
+pub fn an_edit_never_makes_a_result_longer_test() -> Nil {
   assert result_after([ResultRemoved(3)], "ok") == "ok"
   assert result_after([ResultShortened(3, 1)], "ok!") == "ok!"
   assert result_after([ResultRetold(3, "ok")], "ok") == "ok"
@@ -94,7 +97,7 @@ pub fn an_edit_never_makes_a_result_longer_test() {
 
 /// Whatever the edits and the shortening, a result in the copy is never
 /// longer than the one stored in the history.
-pub fn a_result_in_the_copy_is_never_longer_than_stored_test() {
+pub fn a_result_in_the_copy_is_never_longer_than_stored_test() -> Nil {
   use #(events, result_bytes) <- qcheck.given(qcheck.tuple2(
     support.histories(),
     qcheck.bounded_int(1, 500),
@@ -117,7 +120,7 @@ pub fn a_result_in_the_copy_is_never_longer_than_stored_test() {
   })
 }
 
-pub fn an_excerpt_never_splits_a_character_test() {
+pub fn an_excerpt_never_splits_a_character_test() -> Nil {
   use #(text, bytes) <- qcheck.given(qcheck.tuple2(
     support.text(),
     qcheck.bounded_int(0, 2000),
@@ -134,7 +137,7 @@ pub fn an_excerpt_never_splits_a_character_test() {
 
 /// The main property: whatever happened, every result in the copy follows its
 /// call, and a call without a result is still there.
-pub fn a_call_and_its_result_stay_together_test() {
+pub fn a_call_and_its_result_stay_together_test() -> Nil {
   use #(events, result_bytes) <- qcheck.given(qcheck.tuple2(
     support.histories(),
     qcheck.bounded_int(1, 500),
@@ -163,15 +166,15 @@ pub fn a_call_and_its_result_stay_together_test() {
   Nil
 }
 
-pub fn the_model_does_not_see_the_marks_of_calls_test() {
+pub fn the_model_does_not_see_the_marks_of_calls_test() -> Nil {
   let said = [
     Said(User("task")),
-    reply(["a"]),
+    support.reply(["a"]),
     Said(ToolResult("a", "A", None)),
   ]
   let marked = [
     Said(User("task")),
-    reply(["a"]),
+    support.reply(["a"]),
     CallStarted("a"),
     CallHeld("a"),
     CallStarted("a"),

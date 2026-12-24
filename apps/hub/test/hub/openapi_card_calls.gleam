@@ -8,7 +8,7 @@ import gleam/string
 import hub/context.{type Context}
 import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
-import hub/openapi_calls.{covered, expect, post, raw, without_token}
+import hub/openapi_calls
 import hub/support.{type Turn}
 import people
 import rights
@@ -61,7 +61,7 @@ fn card_path(
 }
 
 fn decision(path: String, decision: String, digest: String) -> Request {
-  post(path, "a", [
+  openapi_calls.post(path, "a", [
     #("decision", json.string(decision)),
     #("action_digest", json.string(digest)),
   ])
@@ -85,7 +85,7 @@ pub fn card_calls(of: Operation, agent: Agent) {
   let path = card_path(agent, session, turn.id, id)
   let approve = decision(path, "approve", digest)
   let try = fn(context, status, request) {
-    expect(context, of, status, request)
+    openapi_calls.expect(context, of, status, request)
   }
   let stale = try(context, 409, decision(path, "approve", "sha256:00"))
   let approved = try(context, 200, approve)
@@ -104,7 +104,7 @@ pub fn card_calls(of: Operation, agent: Agent) {
       claim_number: 1,
       code: "broken",
     )
-  covered(of, [
+  openapi_calls.covered(of, [
     stale,
     approved,
     expired,
@@ -120,7 +120,7 @@ pub fn card_calls(of: Operation, agent: Agent) {
         other_digest,
       ),
     ),
-    try(context, 401, without_token(approve)),
+    try(context, 401, openapi_calls.without_token(approve)),
     try(
       context,
       404,
@@ -140,12 +140,20 @@ pub fn card_calls(of: Operation, agent: Agent) {
       404,
       decision(card_path(agent, session, turn.id, "none"), "deny", digest),
     ),
-    try(context, 400, raw(post(path, "a", []), "{")),
+    try(context, 400, openapi_calls.raw(openapi_calls.post(path, "a", []), "{")),
     try(context, 413, decision(path, "approve", string.repeat("a", 200_000))),
     try(context, 415, simulate.string_body(approve, "approve")),
     // Without each required field of the schema.
-    try(context, 422, post(path, "a", [#("decision", json.string("approve"))])),
-    try(context, 422, post(path, "a", [#("action_digest", json.string("x"))])),
+    try(
+      context,
+      422,
+      openapi_calls.post(path, "a", [#("decision", json.string("approve"))]),
+    ),
+    try(
+      context,
+      422,
+      openapi_calls.post(path, "a", [#("action_digest", json.string("x"))]),
+    ),
     try(context, 422, decision(path, "maybe", digest)),
     try(
       context,

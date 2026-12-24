@@ -81,28 +81,28 @@ fn bad_pointer(
   )
 }
 
-pub fn not_json_test() {
+pub fn not_json_test() -> Nil {
   assert parse("") == Error(domain.OutputNotJson)
   assert parse("I could not compare the reports.")
     == Error(domain.OutputNotJson)
   assert parse("{not json}") == Error(domain.OutputNotJson)
 }
 
-pub fn wrong_shape_test() {
+pub fn wrong_shape_test() -> Nil {
   assert parse("{\"deltas\":\"none\",\"aggregates\":[],\"draft\":\"\"}")
     == Error(domain.InvalidOutput)
   assert parse("{\"deltas\":[],\"aggregates\":[]}")
     == Error(domain.InvalidOutput)
 }
 
-pub fn unknown_kind_test() {
+pub fn unknown_kind_test() -> Nil {
   assert parse(
       "{\"deltas\":[{\"kind\":\"moved\",\"store\":\"a\",\"field\":\"b\"}],\"aggregates\":[],\"draft\":\"\"}",
     )
     == Error(domain.InvalidOutput)
 }
 
-pub fn zero_aggregates_test() {
+pub fn zero_aggregates_test() -> Nil {
   let expected = support.expected_answer("draft")
   let text =
     support.document(
@@ -113,7 +113,7 @@ pub fn zero_aggregates_test() {
   assert checked(text) == Error(domain.InvalidOutput)
 }
 
-pub fn two_aggregates_test() {
+pub fn two_aggregates_test() -> Nil {
   let expected = support.expected_answer("draft")
   let aggregate = support.aggregate_part(expected.total_sessions_delta)
   let text =
@@ -125,7 +125,7 @@ pub fn two_aggregates_test() {
   assert checked(text) == Error(domain.InvalidOutput)
 }
 
-pub fn wrong_aggregate_name_test() {
+pub fn wrong_aggregate_name_test() -> Nil {
   let expected = support.expected_answer("draft")
   let aggregate = expected.total_sessions_delta
   let wrong =
@@ -146,14 +146,14 @@ pub fn wrong_aggregate_name_test() {
   assert checked(text) == Error(domain.InvalidOutput)
 }
 
-pub fn bad_pointer_other_field_test() {
+pub fn bad_pointer_other_field_test() -> Nil {
   let expected = support.expected_answer("draft")
   let text =
     support.answer_text(bad_pointer(expected, fn(_) { "/rows/0/sessions" }))
   assert checked(text) == Error(domain.InvalidOutput)
 }
 
-pub fn bad_pointer_leading_zero_test() {
+pub fn bad_pointer_leading_zero_test() -> Nil {
   let expected = support.expected_answer("draft")
   let text =
     support.answer_text(
@@ -162,7 +162,7 @@ pub fn bad_pointer_leading_zero_test() {
   assert checked(text) == Error(domain.InvalidOutput)
 }
 
-pub fn bad_pointer_negative_test() {
+pub fn bad_pointer_negative_test() -> Nil {
   let expected = support.expected_answer("draft")
   let text =
     support.answer_text(
@@ -171,7 +171,7 @@ pub fn bad_pointer_negative_test() {
   assert checked(text) == Error(domain.InvalidOutput)
 }
 
-pub fn duplicate_delta_test() {
+pub fn duplicate_delta_test() -> Nil {
   let expected = support.expected_answer("draft")
   let assert Ok(first) = list.first(expected.deltas)
   let answer =
@@ -193,12 +193,12 @@ fn raw_delta(value: String) -> String {
   <> ",\"draft\":\"d\"}"
 }
 
-pub fn huge_int_test() {
+pub fn huge_int_test() -> Nil {
   assert parse(raw_delta(string.repeat("9", 400)))
     == Error(domain.InvalidOutput)
 }
 
-pub fn huge_float_test() {
+pub fn huge_float_test() -> Nil {
   assert parse(raw_delta("1e999")) == Error(domain.OutputNotJson)
 }
 
@@ -226,14 +226,14 @@ fn int_percent_text(percent: Int) -> String {
   )
 }
 
-pub fn int_percent_test() {
+pub fn int_percent_test() -> Nil {
   let assert Ok(answer) = parse(int_percent_text(8))
   let delta = first_changed(answer)
   let assert domain.Changed(percent:, ..) = delta
   assert percent == 8.0
 }
 
-pub fn zero_base_test() {
+pub fn zero_base_test() -> Nil {
   let delta =
     domain.Changed(
       store: "aurora",
@@ -278,7 +278,7 @@ pub fn zero_base_test() {
   assert domain.check(zero_percent) == Error(domain.WrongArithmetic)
 }
 
-pub fn changed_without_a_change_test() {
+pub fn changed_without_a_change_test() -> Nil {
   let expected = support.expected_answer("draft")
   let target = first_changed(expected)
   let assert domain.Changed(store:, field:, before:, after:, ..) = target

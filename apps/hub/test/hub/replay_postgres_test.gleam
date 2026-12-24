@@ -17,7 +17,7 @@ import hub/support
 import models
 import sessions
 
-pub fn malformed_replay_input_is_not_silently_dropped_test() {
+pub fn malformed_replay_input_is_not_silently_dropped_test() -> Nil {
   let context = support.hub(support.database(), None)
   let turn = support.claimed(context, support.fresh("replay"))
   let fields = [
@@ -36,13 +36,13 @@ pub fn malformed_replay_input_is_not_silently_dropped_test() {
     == #(422, "{\"error\":\"invalid_body\"}")
 }
 
-pub fn paid_answers_and_production_journal_round_trip_test() {
+pub fn paid_answers_and_production_journal_round_trip_test() -> Nil {
   round_trip(False)
 }
 
 /// The first send of every request has no answer, as after a killed hub or a
 /// refusal of the provider; the next id of the series has it.
-pub fn replay_skips_the_attempts_that_another_one_followed_test() {
+pub fn replay_skips_the_attempts_that_another_one_followed_test() -> Nil {
   round_trip(True)
 }
 

@@ -12,7 +12,7 @@ import gleam/dict
 import gleam/list
 import gleam/option.{None}
 
-pub fn record_failure_stops_everything_test() {
+pub fn record_failure_stops_everything_test() -> Nil {
   let fails_on_assistant = fn(entries) {
     list.any(entries, fn(entry) {
       case entry {
@@ -41,7 +41,7 @@ pub fn record_failure_stops_everything_test() {
   assert list.length(support.requested(logs)) == 1
 }
 
-pub fn resume_repeats_no_started_call_and_runs_unstarted_test() {
+pub fn resume_repeats_no_started_call_and_runs_unstarted_test() -> Nil {
   let written = support.write_call("w1")
   let started = support.read_call("r1")
   let unstarted = support.read_call("r2")
@@ -68,7 +68,7 @@ pub fn resume_repeats_no_started_call_and_runs_unstarted_test() {
   assert support.contents_for(entries, "r2") == ["result:read"]
 }
 
-pub fn every_started_call_is_marked_before_its_batch_test() {
+pub fn every_started_call_is_marked_before_its_batch_test() -> Nil {
   let calls = [support.read_call("r1"), support.read_call("r2")]
   let #(_, logs) =
     support.run(
@@ -92,7 +92,7 @@ pub fn every_started_call_is_marked_before_its_batch_test() {
   assert support.has_dispatched(marked, "r2")
 }
 
-pub fn lost_dispatch_marker_stops_the_effect_test() {
+pub fn lost_dispatch_marker_stops_the_effect_test() -> Nil {
   let #(result, logs) =
     support.run(
       support.Script(
@@ -117,7 +117,7 @@ pub fn lost_dispatch_marker_stops_the_effect_test() {
   assert list.length(support.requested(logs)) == 1
 }
 
-pub fn one_effect_per_model_answer_test() {
+pub fn one_effect_per_model_answer_test() -> Nil {
   let first = support.write_call("w1")
   let second = support.write_call("w2")
   let #(result, logs) =
@@ -136,7 +136,7 @@ pub fn one_effect_per_model_answer_test() {
   assert !support.has_dispatched(entries, "w2")
 }
 
-pub fn waiting_for_human_ends_the_turn_and_resumes_the_call_test() {
+pub fn waiting_for_human_ends_the_turn_and_resumes_the_call_test() -> Nil {
   let call = support.write_call("w1")
   let #(first, _) =
     support.run(
@@ -167,7 +167,7 @@ pub fn waiting_for_human_ends_the_turn_and_resumes_the_call_test() {
   assert support.contents_for(entries, "w1") == ["result:write"]
 }
 
-pub fn results_follow_their_answer_when_a_message_came_during_a_wait_test() {
+pub fn results_follow_their_answer_when_a_message_came_during_a_wait_test() -> Nil {
   let calls = [support.read_call("r1"), support.write_call("w1")]
   let saved =
     list.append(support.start("go"), [
@@ -197,7 +197,7 @@ pub fn results_follow_their_answer_when_a_message_came_during_a_wait_test() {
     ]
 }
 
-pub fn cut_answer_is_journaled_with_its_results_test() {
+pub fn cut_answer_is_journaled_with_its_results_test() -> Nil {
   let #(_, logs) =
     support.run(
       support.Script(
@@ -223,7 +223,7 @@ pub fn cut_answer_is_journaled_with_its_results_test() {
     ]
 }
 
-pub fn pause_then_continue_runs_the_unanswered_calls_test() {
+pub fn pause_then_continue_runs_the_unanswered_calls_test() -> Nil {
   let control = support.cell(0)
   let pause_at_batch = fn() {
     let seen = control.get()
@@ -265,7 +265,7 @@ pub fn pause_then_continue_runs_the_unanswered_calls_test() {
   assert support.contents_for(entries, "r2") == ["result:read"]
 }
 
-pub fn length_with_calls_is_not_executed_test() {
+pub fn length_with_calls_is_not_executed_test() -> Nil {
   let call = support.read_call("r1")
   let #(result, logs) =
     support.run(
@@ -286,7 +286,7 @@ pub fn length_with_calls_is_not_executed_test() {
   assert list.length(support.requested(logs)) == 2
 }
 
-pub fn finished_transcript_asks_no_model_test() {
+pub fn finished_transcript_asks_no_model_test() -> Nil {
   let saved = list.append(support.start("go"), [support.assistant("done", [])])
   let #(result, logs) = support.run(support.base(saved))
   let assert domain.RunResult(

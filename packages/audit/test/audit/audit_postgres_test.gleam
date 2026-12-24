@@ -129,7 +129,7 @@ fn refused_change(
   failure
 }
 
-pub fn events_are_numbered_per_turn_test() {
+pub fn events_are_numbered_per_turn_test() -> Nil {
   use db <- with_db
   let turn_id = fresh_turn()
   let first = event(turn_id, "message", one_fact("count", audit.Number(1)))
@@ -156,7 +156,7 @@ pub fn events_are_numbered_per_turn_test() {
   assert audit.events(db, fresh_turn()) == Ok([])
 }
 
-pub fn concurrent_events_get_all_numbers_test() {
+pub fn concurrent_events_get_all_numbers_test() -> Nil {
   use db <- with_db
   let turn_id = fresh_turn()
   let jobs =
@@ -172,7 +172,7 @@ pub fn concurrent_events_get_all_numbers_test() {
   assert stored == numbers(20)
 }
 
-pub fn two_events_of_one_transaction_stay_neighbours_test() {
+pub fn two_events_of_one_transaction_stay_neighbours_test() -> Nil {
   use db <- with_db
   let turn_id = fresh_turn()
   let jobs =
@@ -193,7 +193,7 @@ pub fn two_events_of_one_transaction_stay_neighbours_test() {
   })
 }
 
-pub fn rolled_back_event_leaves_no_gap_test() {
+pub fn rolled_back_event_leaves_no_gap_test() -> Nil {
   use db <- with_db
   let turn_id = fresh_turn()
   assert record(db, event(turn_id, "first", dict.new())) == Ok(Nil)
@@ -213,7 +213,7 @@ pub fn rolled_back_event_leaves_no_gap_test() {
   assert next.event.kind == "next"
 }
 
-pub fn changes_are_refused_test() {
+pub fn changes_are_refused_test() -> Nil {
   use db <- with_db
   let turn_id = fresh_turn()
   let stored = event(turn_id, "message", one_fact("digest", audit.Code(code)))
@@ -231,7 +231,7 @@ pub fn changes_are_refused_test() {
   assert after.event.facts == one_fact("digest", audit.Code(code))
 }
 
-pub fn prose_is_refused_and_not_stored_test() {
+pub fn prose_is_refused_and_not_stored_test() -> Nil {
   use db <- with_db
   let turn_id = fresh_turn()
   let prose = "the report says the user asked for the password"
@@ -247,7 +247,7 @@ pub fn prose_is_refused_and_not_stored_test() {
   assert audit.events(db, turn_id) == Ok([])
 }
 
-pub fn nothing_follows_the_final_event_test() {
+pub fn nothing_follows_the_final_event_test() -> Nil {
   use db <- with_db
   let turn_id = fresh_turn()
   assert record_number(db, turn_id, 1) == Ok(Nil)
@@ -264,7 +264,7 @@ pub fn nothing_follows_the_final_event_test() {
   assert late_series(db, turn_id) == [#(1, "late"), #(2, "late")]
 }
 
-pub fn money_of_a_running_turn_is_a_step_of_its_journal_test() {
+pub fn money_of_a_running_turn_is_a_step_of_its_journal_test() -> Nil {
   use db <- with_db
   let turn_id = fresh_turn()
   assert record_number(db, turn_id, 1) == Ok(Nil)
@@ -277,7 +277,7 @@ pub fn money_of_a_running_turn_is_a_step_of_its_journal_test() {
   assert late_series(db, turn_id) == [#(1, "late")]
 }
 
-pub fn a_single_final_event_closes_the_turn_test() {
+pub fn a_single_final_event_closes_the_turn_test() -> Nil {
   use db <- with_db
   let turn_id = fresh_turn()
   assert end(db, turn_id, "end") == Ok(Nil)
@@ -289,7 +289,7 @@ pub fn a_single_final_event_closes_the_turn_test() {
   assert late_series(db, turn_id) == [#(1, "late")]
 }
 
-pub fn the_final_event_is_the_last_number_of_the_journal_test() {
+pub fn the_final_event_is_the_last_number_of_the_journal_test() -> Nil {
   use db <- with_db
   let turn_id = fresh_turn()
   assert record_number(db, turn_id, 1) == Ok(Nil)
@@ -303,7 +303,7 @@ pub fn the_final_event_is_the_last_number_of_the_journal_test() {
   assert counter(db, single) == #(1, Some(1))
 }
 
-pub fn late_events_of_an_ended_turn_are_numbered_test() {
+pub fn late_events_of_an_ended_turn_are_numbered_test() -> Nil {
   use db <- with_db
   let turn_id = fresh_turn()
   assert end(db, turn_id, "end") == Ok(Nil)
@@ -317,7 +317,7 @@ pub fn late_events_of_an_ended_turn_are_numbered_test() {
   assert journal(db, turn_id) == [#(1, "end")]
 }
 
-pub fn an_end_among_late_writers_test() {
+pub fn an_end_among_late_writers_test() -> Nil {
   use db <- with_db
   let turn_id = fresh_turn()
   assert record_number(db, turn_id, 0) == Ok(Nil)
@@ -346,7 +346,7 @@ pub fn an_end_among_late_writers_test() {
   assert list.all(late, fn(event) { event.event.kind == "late" })
 }
 
-pub fn late_events_are_append_only_test() {
+pub fn late_events_are_append_only_test() -> Nil {
   use db <- with_db
   let turn_id = fresh_turn()
   assert end(db, turn_id, "end") == Ok(Nil)
@@ -362,7 +362,7 @@ pub fn late_events_are_append_only_test() {
   assert late_series(db, turn_id) == [#(1, "late"), #(2, "late")]
 }
 
-pub fn an_end_among_other_writers_is_the_last_event_test() {
+pub fn an_end_among_other_writers_is_the_last_event_test() -> Nil {
   use db <- with_db
   let turn_id = fresh_turn()
   assert record_number(db, turn_id, 0) == Ok(Nil)

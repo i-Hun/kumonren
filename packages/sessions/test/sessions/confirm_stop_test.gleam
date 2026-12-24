@@ -19,13 +19,13 @@ fn answered(
   )
 }
 
-pub fn the_answer_of_the_store_is_returned_test() {
+pub fn the_answer_of_the_store_is_returned_test() -> Nil {
   assert answered(Ok(domain.StopConfirmed)) == Ok(domain.StopConfirmed)
   assert answered(Ok(domain.StopConfirmedBefore))
     == Ok(domain.StopConfirmedBefore)
 }
 
-pub fn refusals_are_typed_test() {
+pub fn refusals_are_typed_test() -> Nil {
   use #(error, refusal) <- list.each([
     #(ports.StoreRefused(domain.UnknownTurn), handler.UnknownTurn),
     #(ports.StoreRefused(domain.NotClaimed), handler.NotClaimed),
@@ -42,7 +42,7 @@ pub fn refusals_are_typed_test() {
   assert answered(Error(error)) == Error(refusal)
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   let refused = fn(turn_id, claim_number) {
     handler.handle(fake.turns(), handler.Command(turn_id:, claim_number:))
   }

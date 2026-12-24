@@ -67,7 +67,7 @@ fn stored(context: Context, turn: Turn) -> List(String) {
   list.map(parts, fn(part) { part.text })
 }
 
-pub fn a_reader_follows_the_text_and_resumes_anywhere_test() {
+pub fn a_reader_follows_the_text_and_resumes_anywhere_test() -> Nil {
   let requests = process.new_subject()
   use database <- support.with_database
   let context = live.personal(database, live.provider(requests))
@@ -134,7 +134,7 @@ pub fn a_reader_follows_the_text_and_resumes_anywhere_test() {
   assert read(hub, turn, Some(last.id)) == Read(204, [], False)
 }
 
-pub fn nothing_is_written_after_the_end_of_the_turn_test() {
+pub fn nothing_is_written_after_the_end_of_the_turn_test() -> Nil {
   use end <- list.each([
     fn(hub, _, turn) {
       let assert #(200, _) = live.engine(hub, turn, "finish", answer("early"))
@@ -173,7 +173,7 @@ pub fn nothing_is_written_after_the_end_of_the_turn_test() {
   assert read(hub, turn, Some(last.id)) == Read(204, [], False)
 }
 
-pub fn an_engine_that_lost_the_turn_shows_nothing_test() {
+pub fn an_engine_that_lost_the_turn_shows_nothing_test() -> Nil {
   let requests = process.new_subject()
   use database <- support.with_database
   let context = live.personal(database, live.provider(requests))
@@ -199,7 +199,7 @@ pub fn an_engine_that_lost_the_turn_shows_nothing_test() {
   assert stored(context, turn) == ["first", "second"]
 }
 
-pub fn a_repeated_request_starts_a_new_text_test() {
+pub fn a_repeated_request_starts_a_new_text_test() -> Nil {
   let requests = process.new_subject()
   use database <- support.with_database
   let context = live.personal(database, live.provider(requests))
@@ -216,7 +216,7 @@ pub fn a_repeated_request_starts_a_new_text_test() {
 }
 
 /// The first attempt had shown a text before it was refused.
-pub fn the_texts_of_two_attempts_stay_apart_test() {
+pub fn the_texts_of_two_attempts_stay_apart_test() -> Nil {
   let provider =
     models.provider(fn(request) {
       let assert Some(show) = request.show
@@ -257,7 +257,7 @@ pub fn the_texts_of_two_attempts_stay_apart_test() {
 
 /// The reply of the comparison holds a private draft and unchecked citations.
 /// No engine may ask for it, and a summary is asked for without the field.
-pub fn only_an_answer_of_the_personal_agent_is_shown_test() {
+pub fn only_an_answer_of_the_personal_agent_is_shown_test() -> Nil {
   let sends = process.new_subject()
   let provider =
     models.provider(fn(request) {
@@ -290,7 +290,7 @@ pub fn only_an_answer_of_the_personal_agent_is_shown_test() {
     sessions.fail_turn(context.turns, turn.id, 1, "ended")
 }
 
-pub fn a_field_that_is_no_boolean_is_refused_test() {
+pub fn a_field_that_is_no_boolean_is_refused_test() -> Nil {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   use database <- support.with_database
@@ -303,7 +303,7 @@ pub fn a_field_that_is_no_boolean_is_refused_test() {
   assert support.count(sends) == 0
 }
 
-pub fn only_the_user_reads_the_text_test() {
+pub fn only_the_user_reads_the_text_test() -> Nil {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   use database <- support.with_database
@@ -315,7 +315,7 @@ pub fn only_the_user_reads_the_text_test() {
 }
 
 /// The text is a temporary copy: the journal may name a part that is gone.
-pub fn a_part_without_its_text_does_not_break_the_stream_test() {
+pub fn a_part_without_its_text_does_not_break_the_stream_test() -> Nil {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   use database <- support.with_database

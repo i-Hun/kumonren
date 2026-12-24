@@ -5,7 +5,7 @@ import people/db
 import pog
 
 /// A person loses access and rights in one step or in none.
-pub fn a_rollback_of_the_caller_keeps_the_person_test() {
+pub fn a_rollback_of_the_caller_keeps_the_person_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let subject = db.fresh()

@@ -63,7 +63,7 @@ fn follow(
   }
 }
 
-pub fn a_page_starts_after_the_number_and_ends_at_the_final_event_test() {
+pub fn a_page_starts_after_the_number_and_ends_at_the_final_event_test() -> Nil {
   use db <- with_db
   let journal = audit.postgres(db)
   let turn_id = fresh_turn()
@@ -90,7 +90,7 @@ pub fn a_page_starts_after_the_number_and_ends_at_the_final_event_test() {
     == Ok(audit.Page([], audit.Ended))
 }
 
-pub fn many_events_come_in_pages_test() {
+pub fn many_events_come_in_pages_test() -> Nil {
   use db <- with_db
   let turn_id = fresh_turn()
   list.each(upto(230), fn(_) { store(db, turn_id, "step", audit.record) })
@@ -102,7 +102,7 @@ pub fn many_events_come_in_pages_test() {
 }
 
 /// A writer that is slow to commit must not let a reader pass its number.
-pub fn a_reader_beside_writers_misses_and_repeats_nothing_test() {
+pub fn a_reader_beside_writers_misses_and_repeats_nothing_test() -> Nil {
   use db <- with_db
   let turn_id = fresh_turn()
   store(db, turn_id, "open", audit.record)

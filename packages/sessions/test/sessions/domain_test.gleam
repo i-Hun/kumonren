@@ -5,13 +5,13 @@ import gleam/string
 import sessions/domain
 import sessions/read_session/rows
 
-pub fn a_stop_request_changes_a_running_turn_test() {
+pub fn a_stop_request_changes_a_running_turn_test() -> Nil {
   assert domain.state("running", False, None, None, None) == Ok(domain.Running)
   assert domain.state("running", True, None, None, None) == Ok(domain.Stopping)
   assert domain.state("stopped", True, None, None, None) == Ok(domain.Stopped)
 }
 
-pub fn impossible_stops_are_defects_test() {
+pub fn impossible_stops_are_defects_test() -> Nil {
   let assert Error(_) = domain.state("done", True, None, Some("a"), Some("d"))
   let assert Error(_) = domain.state("failed", True, Some("c"), None, None)
   let assert Error(_) = domain.state("stopped", False, None, None, None)
@@ -22,7 +22,7 @@ pub fn impossible_stops_are_defects_test() {
     domain.state("running", True, None, Some("a"), Some("d"))
 }
 
-pub fn impossible_rows_are_defects_test() {
+pub fn impossible_rows_are_defects_test() -> Nil {
   let assert Error(_) = domain.state("running", False, None, Some("a"), None)
   let assert Error(_) = domain.state("done", False, None, Some("a"), None)
   let assert Error(_) =
@@ -37,7 +37,7 @@ pub fn impossible_rows_are_defects_test() {
   assert entry.turn == None
 }
 
-pub fn limits_pass_test() {
+pub fn limits_pass_test() -> Nil {
   let long_answer = string.repeat("a", domain.answer_limit)
   let assert Ok(_) = domain.complete("t-1", 1, long_answer, "")
   let code = string.repeat("a", 64)

@@ -22,7 +22,7 @@ fn save(store: skill_hub.Store) -> Result(registry.Outcome, skill_hub.Refusal) {
   )
 }
 
-pub fn an_unfinished_draft_reaches_the_store_test() {
+pub fn an_unfinished_draft_reaches_the_store_test() -> Nil {
   let store = fn(outcome) {
     ports.Store(..fake.unreachable(), save_draft: fn(key, draft) {
       assert key == fake.key
@@ -40,11 +40,11 @@ pub fn an_unfinished_draft_reaches_the_store_test() {
   assert save(store(domain.Repeated)) == Ok(registry.Repeated)
 }
 
-pub fn a_refusal_of_the_registry_is_passed_on_test() {
+pub fn a_refusal_of_the_registry_is_passed_on_test() -> Nil {
   assert save(fake.unreachable()) == Error(skill_hub.Refused(fake.unused))
 }
 
-pub fn a_new_skill_needs_a_name_that_can_pass_the_check_test() {
+pub fn a_new_skill_needs_a_name_that_can_pass_the_check_test() -> Nil {
   use name <- list.each(["a/b", "..", "Invoices", "a.b", "a--b", "-a", ""])
   assert skill_hub.save_draft(
       fake.unreachable(),

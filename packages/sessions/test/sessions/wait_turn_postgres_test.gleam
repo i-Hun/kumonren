@@ -72,7 +72,7 @@ fn wake(db: pog.Connection, session: String, turn: String) {
   pog.transaction(db, fn(tx) { sessions.wake_turn(tx, session, turn) })
 }
 
-pub fn a_waiting_turn_is_given_to_nobody_until_an_answer_test() {
+pub fn a_waiting_turn_is_given_to_nobody_until_an_answer_test() -> Nil {
   use turns, messages, db, session <- waiting(_, later)
   assert claim_of(turns, session) == None
   assert states(turns, session) == [sessions.Waiting]
@@ -88,14 +88,14 @@ pub fn a_waiting_turn_is_given_to_nobody_until_an_answer_test() {
   Nil
 }
 
-pub fn a_passed_deadline_makes_the_turn_claimable_test() {
+pub fn a_passed_deadline_makes_the_turn_claimable_test() -> Nil {
   use turns, _, _, session <- waiting(_, past)
   assert states(turns, session) == [sessions.Running]
   let assert Some(_) = claim_of(turns, session)
   Nil
 }
 
-pub fn stop_ends_a_waiting_turn_at_once_test() {
+pub fn stop_ends_a_waiting_turn_at_once_test() -> Nil {
   use turns, _, db, session <- waiting(_, later)
   let id = turn_id(turns, session)
   assert sessions.stop_turn(turns, session_id: session, turn_id: id)
@@ -105,7 +105,7 @@ pub fn stop_ends_a_waiting_turn_at_once_test() {
     == Error(pog.TransactionRolledBack(sessions.TurnFinished))
 }
 
-pub fn a_waiting_turn_leaves_the_sandbox_of_its_person_free_test() {
+pub fn a_waiting_turn_leaves_the_sandbox_of_its_person_free_test() -> Nil {
   use turns, messages, db <- support.with_turns
   let box = support.fresh("box")
   let first = support.fresh("wait")

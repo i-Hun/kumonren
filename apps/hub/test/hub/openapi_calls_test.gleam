@@ -7,11 +7,11 @@ import gleam/json
 import gleam/list
 import gleam/option.{None}
 import gleam/string
-import hub/company_people.{someone}
+import hub/company_people
 import hub/context.{type Context}
 import hub/openapi.{type Operation, Operation}
 import hub/openapi_broken as broken
-import hub/openapi_calls.{covered, expect, get, post, raw, without_token}
+import hub/openapi_calls
 import hub/openapi_card_calls
 import hub/openapi_event_calls
 import hub/openapi_skill_calls
@@ -24,7 +24,7 @@ import storage
 import wisp.{type Request}
 import wisp/simulate
 
-pub fn every_documented_operation_answers_as_described_test() {
+pub fn every_documented_operation_answers_as_described_test() -> Nil {
   use of <- list.each(openapi.documented_operations(openapi.document()))
   case of.method, of.path {
     Post, "/api/v1/sessions/{name}/messages" -> send_message(of)
@@ -42,7 +42,7 @@ pub fn every_documented_operation_answers_as_described_test() {
 
 /// The name of a conversation that the local user may not use.
 fn foreign(context: Context) -> String {
-  let person = someone(context.db, "Stranger")
+  let person = company_people.someone(context.db, "Stranger")
   let assert Ok(session) =
     context.conversations.open(person.id, "theirs", support.fresh("s"))
   session
@@ -54,11 +54,11 @@ fn send_message(of: Operation) {
   let session = support.fresh("s")
   let path = fn(name) { "/api/v1/sessions/" <> name <> "/messages" }
   let message = fn(name, key, text) {
-    post(path(name), key, [#("text", json.string(text))])
+    openapi_calls.post(path(name), key, [#("text", json.string(text))])
   }
   let request = message(session, "r-1", "Hello")
   let try = fn(context, status, request) {
-    expect(context, of, status, request)
+    openapi_calls.expect(context, of, status, request)
   }
   let answers = [
     try(context, 202, request),
@@ -69,13 +69,17 @@ fn send_message(of: Operation) {
       409,
       message(session, "r-2", "Hello"),
     ),
-    try(context, 401, without_token(request)),
+    try(context, 401, openapi_calls.without_token(request)),
     try(context, 404, message(foreign(context), "r-1", "Hello")),
-    try(context, 400, raw(post(path(session), "r-3", []), "{")),
+    try(
+      context,
+      400,
+      openapi_calls.raw(openapi_calls.post(path(session), "r-3", []), "{"),
+    ),
     try(context, 413, message(session, "r-3", string.repeat("a", 200_000))),
     try(context, 415, simulate.string_body(request, "Hello")),
     // Without the required field of the schema.
-    try(context, 422, post(path(session), "r-3", [])),
+    try(context, 422, openapi_calls.post(path(session), "r-3", [])),
     try(context, 422, message("a.b", "r-3", "Hello")),
     try(context, 422, message(session, "a.b", "Hello")),
     try(context, 422, message(session, "r-3", "  ")),
@@ -89,7 +93,7 @@ fn send_message(of: Operation) {
     ),
     try(broken.accept_fails(context, sessions.TryAgain), 503, request),
   ]
-  covered(of, answers)
+  openapi_calls.covered(of, answers)
 }
 
 fn read_path(session: String) -> String {
@@ -100,7 +104,12 @@ fn read_session(of: Operation) {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
   let read = fn(context, status, session) {
-    expect(context, of, status, get(read_path(session)))
+    openapi_calls.expect(
+      context,
+      of,
+      status,
+      openapi_calls.get(read_path(session)),
+    )
   }
   // A card of a waiting turn.
   let #(waiting, _, _) = send_support.asked(context)
@@ -112,7 +121,7 @@ fn read_session(of: Operation) {
   let assert #(202, _) =
     support.send(
       context,
-      post(read_path(session) <> "/messages", "r-2", [
+      openapi_calls.post(read_path(session) <> "/messages", "r-2", [
         #("text", json.string("Correction")),
       ]),
     )
@@ -136,10 +145,15 @@ fn read_session(of: Operation) {
     ])
   let failed = read(context, 200, session)
   assert string.contains(failed.1, "\"state\":\"failed\"")
-  covered(of, [
+  openapi_calls.covered(of, [
     shown,
     failed,
-    expect(context, of, 401, without_token(get(read_path(done)))),
+    openapi_calls.expect(
+      context,
+      of,
+      401,
+      openapi_calls.without_token(openapi_calls.get(read_path(done))),
+    ),
     read(context, 404, support.fresh("s")),
     read(context, 422, "a.b"),
     read(broken.cost_fails(context, storage.Defect("synthetic")), 500, done),
@@ -148,7 +162,11 @@ fn read_session(of: Operation) {
 }
 
 fn stop_request(session: String, turn_id: String) -> Request {
-  post(read_path(session) <> "/turns/" <> turn_id <> "/stop", "s", [])
+  openapi_calls.post(
+    read_path(session) <> "/turns/" <> turn_id <> "/stop",
+    "s",
+    [],
+  )
 }
 
 fn turn_of(context: Context, session: String) -> String {
@@ -161,7 +179,7 @@ fn stop_turn(of: Operation) {
   use db <- support.with_database
   let context = support.hub(db, None)
   let stop = fn(context, status, session, turn_id) {
-    expect(context, of, status, stop_request(session, turn_id))
+    openapi_calls.expect(context, of, status, stop_request(session, turn_id))
   }
   let queued = support.fresh("s")
   let assert #(202, _) = support.message(context, queued, "Hello")
@@ -172,11 +190,11 @@ fn stop_turn(of: Operation) {
   let stopping = stop(context, 200, session, turn.id)
   assert stopping.1 == "{\"state\":\"stopping\"}"
   let read =
-    expect(
+    openapi_calls.expect(
       context,
       Operation(Get, "/api/v1/sessions/{name}"),
       200,
-      get(read_path(session)),
+      openapi_calls.get(read_path(session)),
     ).1
   assert string.contains(read, "\"state\":\"stopping\"")
   let failed = support.fresh("s")
@@ -188,11 +206,16 @@ fn stop_turn(of: Operation) {
       claim_number: 1,
       code: "broken",
     )
-  covered(of, [
+  openapi_calls.covered(of, [
     stopped,
     stopping,
     stop(context, 409, failed, ended.id),
-    expect(context, of, 401, without_token(stop_request(queued, id))),
+    openapi_calls.expect(
+      context,
+      of,
+      401,
+      openapi_calls.without_token(stop_request(queued, id)),
+    ),
     stop(context, 404, support.fresh("s"), id),
     stop(context, 404, queued, support.fresh("turn")),
     stop(context, 422, "a.b", id),
@@ -224,17 +247,18 @@ fn read_board(of: Operation) {
   let assert Ok(id) = openapi.get(openapi.parse(added), ["task", "id"])
   let assert openapi.Text(id) = id
   tool([#("action", "done"), #("task", id)])
-  let board = get("/api/v1/board")
-  let shown = expect(context, of, 200, board)
+  let board = openapi_calls.get("/api/v1/board")
+  let shown = openapi_calls.expect(context, of, 200, board)
   assert string.contains(shown.1, title)
-  let refused = expect(context, of, 401, without_token(board))
+  let refused =
+    openapi_calls.expect(context, of, 401, openapi_calls.without_token(board))
   use away <- broken.boards_away(context)
-  let unavailable = expect(away, of, 503, board)
+  let unavailable = openapi_calls.expect(away, of, 503, board)
   use defect <- broken.boards_defect(context)
-  covered(of, [
+  openapi_calls.covered(of, [
     shown,
     refused,
     unavailable,
-    expect(defect, of, 500, board),
+    openapi_calls.expect(defect, of, 500, board),
   ])
 }

@@ -71,7 +71,7 @@ fn tools() {
   ))
 }
 
-pub fn correction_during_a_tool_reaches_the_very_next_model_request_test() {
+pub fn correction_during_a_tool_reaches_the_very_next_model_request_test() -> Nil {
   let ready = process.new_subject()
   let pid =
     process.spawn_unlinked(fn() {

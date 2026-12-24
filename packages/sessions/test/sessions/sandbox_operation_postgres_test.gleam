@@ -82,7 +82,7 @@ fn reap(lease: Lease) {
   assert support.state(lease.turns, lease.session_id) == sessions.Stopped
 }
 
-pub fn a_stop_delayed_until_after_reaping_cannot_interrupt_the_successor_test() {
+pub fn a_stop_delayed_until_after_reaping_cannot_interrupt_the_successor_test() -> Nil {
   use old, messages <- personal
   ask_stop(old)
   expire(old)
@@ -98,7 +98,7 @@ pub fn a_stop_delayed_until_after_reaping_cannot_interrupt_the_successor_test() 
   assert sessions.sandbox_operations.finish(old.db, command) == Ok(True)
 }
 
-pub fn a_stop_admitted_before_the_pause_survives_reaping_test() {
+pub fn a_stop_admitted_before_the_pause_survives_reaping_test() -> Nil {
   use old, messages <- personal
   let #(id, next) = open(old.turns, messages, old.name)
   let stop = operation()
@@ -148,7 +148,7 @@ fn wait_for_both(old: Lease, messages, a, b) {
   assert try_claim() == Ok(sessions.Claimed(next, id, "task", 1, old.name))
 }
 
-pub fn failure_after_takeover_does_not_free_orphan_commands_test() {
+pub fn failure_after_takeover_does_not_free_orphan_commands_test() -> Nil {
   use old, messages <- personal
   let #(a, b) = parallel_commands(old)
   let current = resume(old)
@@ -161,7 +161,7 @@ pub fn failure_after_takeover_does_not_free_orphan_commands_test() {
   wait_for_both(old, messages, a, b)
 }
 
-pub fn silent_stop_does_not_free_orphan_commands_even_if_interruption_finished_test() {
+pub fn silent_stop_does_not_free_orphan_commands_even_if_interruption_finished_test() -> Nil {
   use old, messages <- personal
   let #(a, b) = parallel_commands(old)
   let current = resume(old)
@@ -177,7 +177,7 @@ pub fn silent_stop_does_not_free_orphan_commands_even_if_interruption_finished_t
   wait_for_both(old, messages, a, b)
 }
 
-pub fn new_generation_can_inspect_but_not_launch_until_old_work_finishes_test() {
+pub fn new_generation_can_inspect_but_not_launch_until_old_work_finishes_test() -> Nil {
   use old, _ <- personal
   let #(a, b) = parallel_commands(old)
   let current = resume(old)
@@ -200,7 +200,7 @@ pub fn new_generation_can_inspect_but_not_launch_until_old_work_finishes_test() 
   })
 }
 
-pub fn admission_rechecks_the_binding_and_lease_after_waiting_for_the_lock_test() {
+pub fn admission_rechecks_the_binding_and_lease_after_waiting_for_the_lock_test() -> Nil {
   use old, _ <- personal
   let command = operation()
   assert admit(Lease(..old, name: "other"), "command", command) == Ok(False)
@@ -219,7 +219,7 @@ pub fn admission_rechecks_the_binding_and_lease_after_waiting_for_the_lock_test(
   assert sessions.sandbox_operations.finish(old.db, command) == Ok(False)
 }
 
-pub fn winning_the_running_index_rechecks_operations_hidden_from_the_candidate_snapshot_test() {
+pub fn winning_the_running_index_rechecks_operations_hidden_from_the_candidate_snapshot_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let name = support.fresh("sandbox")

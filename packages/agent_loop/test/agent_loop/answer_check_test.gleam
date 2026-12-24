@@ -238,7 +238,7 @@ fn sum_answer(deltas: List(domain.Delta)) -> domain.Answer {
   )
 }
 
-pub fn too_long_text_test() {
+pub fn too_long_text_test() -> Nil {
   let huge = string.repeat("9", 1_300_000)
   let text =
     "{\"deltas\":[{\"kind\":\"added\",\"store\":\"a\","
@@ -249,14 +249,14 @@ pub fn too_long_text_test() {
   assert domain.refusal_code(domain.OutputTooLong) == "output_too_long"
 }
 
-pub fn too_long_arguments_test() {
+pub fn too_long_arguments_test() -> Nil {
   let huge = "{\"report\":\"" <> string.repeat("9", 1_300_000) <> "\"}"
   let call = ports.ToolCall(id: "c1", name: domain.read_tool, arguments: huge)
   let assert Error(_) = handler.requested(support.task(), call)
   Nil
 }
 
-pub fn negative_zero_percent_test() {
+pub fn negative_zero_percent_test() -> Nil {
   let accepted =
     domain.Answer(
       deltas: [],
@@ -283,7 +283,7 @@ pub fn negative_zero_percent_test() {
   assert domain.check(refused) == Error(domain.WrongArithmetic)
 }
 
-pub fn rounded_percents_test() {
+pub fn rounded_percents_test() -> Nil {
   let expected = support.expected_answer(draft)
   let rounded = round_percents(expected)
   let original = delta_percent(script.sessions_delta(expected))
@@ -292,14 +292,14 @@ pub fn rounded_percents_test() {
   assert script.answered(support.answer_text(rounded)) == Ok(rounded)
 }
 
-pub fn percent_off_by_cent_test() {
+pub fn percent_off_by_cent_test() -> Nil {
   let rounded = round_percents(support.expected_answer(draft))
   let bumped = bump_percent(rounded)
   assert script.answered(support.answer_text(bumped))
     == Error(domain.WrongArithmetic)
 }
 
-pub fn sessions_sum_test() {
+pub fn sessions_sum_test() -> Nil {
   assert domain.check(sum_answer([sum_removed(), sum_added()])) == Ok(Nil)
   assert domain.check(sum_answer([sum_removed()]))
     == Error(domain.WrongArithmetic)
@@ -307,40 +307,40 @@ pub fn sessions_sum_test() {
     == Error(domain.WrongArithmetic)
 }
 
-pub fn bad_pointer_after_changed_test() {
+pub fn bad_pointer_after_changed_test() -> Nil {
   let answer = changed_after(support.expected_answer(draft), "/rows/3/sessions")
   assert domain.check(answer) == Error(domain.InvalidOutput)
 }
 
-pub fn bad_pointer_added_test() {
+pub fn bad_pointer_added_test() -> Nil {
   let answer =
     added_after(support.expected_answer(draft), "/rows/01/promo_redemptions")
   assert domain.check(answer) == Error(domain.InvalidOutput)
 }
 
-pub fn bad_pointer_removed_test() {
+pub fn bad_pointer_removed_test() -> Nil {
   let answer =
     removed_before(support.expected_answer(draft), "/rows/04/promo_redemptions")
   assert domain.check(answer) == Error(domain.InvalidOutput)
 }
 
-pub fn row_ten_pointer_test() {
+pub fn row_ten_pointer_test() -> Nil {
   let answer =
     changed_after(support.expected_answer(draft), "/rows/10/revenue_rub")
   assert domain.check(answer) == Ok(Nil)
 }
 
-pub fn empty_store_test() {
+pub fn empty_store_test() -> Nil {
   assert domain.check(empty_store(support.expected_answer(draft)))
     == Error(domain.InvalidOutput)
 }
 
-pub fn empty_field_test() {
+pub fn empty_field_test() -> Nil {
   assert domain.check(empty_field(support.expected_answer(draft)))
     == Error(domain.InvalidOutput)
 }
 
-pub fn wrong_aggregate_unit_test() {
+pub fn wrong_aggregate_unit_test() -> Nil {
   let expected = support.expected_answer(draft)
   let aggregate = expected.total_sessions_delta
   let wrong =
@@ -361,7 +361,7 @@ pub fn wrong_aggregate_unit_test() {
   assert output.parse(text, support.task()) == Error(domain.InvalidOutput)
 }
 
-pub fn integer_percent_above_limit_test() {
+pub fn integer_percent_above_limit_test() -> Nil {
   let expected = support.expected_answer(draft)
   let target = first_changed(expected)
   let assert domain.Changed(store:, field:, before:, after:, difference:, ..) =

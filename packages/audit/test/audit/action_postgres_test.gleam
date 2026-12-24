@@ -53,7 +53,7 @@ fn everything(db: pog.Connection, after: Int) -> List(audit.RecordedAction) {
   }
 }
 
-pub fn a_record_reads_back_as_it_was_written_test() {
+pub fn a_record_reads_back_as_it_was_written_test() -> Nil {
   use db <- with_db
   let target = fresh("turn")
   let written = action(target)
@@ -61,7 +61,7 @@ pub fn a_record_reads_back_as_it_was_written_test() {
   assert stored(db, target) == [written]
 }
 
-pub fn every_actor_and_outcome_reads_back_test() {
+pub fn every_actor_and_outcome_reads_back_test() -> Nil {
   use db <- with_db
   let target = fresh("turn")
   let written =
@@ -86,7 +86,7 @@ pub fn every_actor_and_outcome_reads_back_test() {
   assert stored(db, target) == written
 }
 
-pub fn records_come_in_id_order_after_a_number_test() {
+pub fn records_come_in_id_order_after_a_number_test() -> Nil {
   use db <- with_db
   let target = fresh("turn")
   let assert Ok(Nil) = audit.record_action(db, action(target))
@@ -99,7 +99,7 @@ pub fn records_come_in_id_order_after_a_number_test() {
   assert next.id > first.id
 }
 
-pub fn a_record_is_rolled_back_with_the_transaction_of_the_caller_test() {
+pub fn a_record_is_rolled_back_with_the_transaction_of_the_caller_test() -> Nil {
   use db <- with_db
   let target = fresh("turn")
   let outcome =
@@ -111,7 +111,7 @@ pub fn a_record_is_rolled_back_with_the_transaction_of_the_caller_test() {
   assert stored(db, target) == []
 }
 
-pub fn free_text_is_refused_and_not_repeated_test() {
+pub fn free_text_is_refused_and_not_repeated_test() -> Nil {
   use db <- with_db
   let target = fresh("turn")
   let text = "Secret words of a person"
@@ -144,14 +144,14 @@ fn refused_change(
   assert stored(db, target) == [action(target)]
 }
 
-pub fn a_record_cannot_be_updated_test() {
+pub fn a_record_cannot_be_updated_test() -> Nil {
   refused_change(sql.change_action)
 }
 
-pub fn a_record_cannot_be_deleted_test() {
+pub fn a_record_cannot_be_deleted_test() -> Nil {
   refused_change(sql.delete_action)
 }
 
-pub fn the_log_cannot_be_truncated_test() {
+pub fn the_log_cannot_be_truncated_test() -> Nil {
   refused_change(fn(db, _) { sql.truncate_actions(db) })
 }

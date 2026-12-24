@@ -34,7 +34,7 @@ fn interrupt_poll(
   )
 }
 
-pub fn control_during_a_poll_prevents_the_model_request_test() {
+pub fn control_during_a_poll_prevents_the_model_request_test() -> Nil {
   use #(command, outcome) <- list.each(interruptions)
   use corrections <- list.each([[], [#(2, "change")]])
   use finish_batches <- list.each([False, True])
@@ -47,7 +47,7 @@ pub fn control_during_a_poll_prevents_the_model_request_test() {
   assert support.requested(logs) == []
 }
 
-pub fn control_during_a_poll_prevents_dispatch_and_skip_test() {
+pub fn control_during_a_poll_prevents_dispatch_and_skip_test() -> Nil {
   use #(command, outcome) <- list.each(interruptions)
   use corrections <- list.each([[], [#(2, "change")]])
   let script = pending([support.read_call("r"), support.write_call("w")])
@@ -71,7 +71,7 @@ pub fn control_during_a_poll_prevents_dispatch_and_skip_test() {
   }
 }
 
-pub fn control_during_a_correction_write_preserves_only_the_commit_test() {
+pub fn control_during_a_correction_write_preserves_only_the_commit_test() -> Nil {
   use #(command, outcome) <- list.each(interruptions)
   let skipped = [support.result("w", domain.skipped_text)]
   use #(script, results) <- list.each([
@@ -105,7 +105,7 @@ pub fn control_during_a_correction_write_preserves_only_the_commit_test() {
   )
 }
 
-pub fn recovery_preserves_unknown_results_and_skips_unstarted_calls_test() {
+pub fn recovery_preserves_unknown_results_and_skips_unstarted_calls_test() -> Nil {
   let script = pending([support.read_call("r"), support.write_call("w")])
   let saved = list.append(script.entries, [domain.Dispatched("r")])
   let inbox = process.new_subject()
@@ -127,7 +127,7 @@ pub fn recovery_preserves_unknown_results_and_skips_unstarted_calls_test() {
     ]
 }
 
-pub fn a_failed_steering_read_cannot_authorize_a_write_test() {
+pub fn a_failed_steering_read_cannot_authorize_a_write_test() -> Nil {
   let script = pending([support.write_call("w")])
   let #(result, logs) =
     support.run(
@@ -138,7 +138,7 @@ pub fn a_failed_steering_read_cannot_authorize_a_write_test() {
   assert support.executed(logs) == []
 }
 
-pub fn a_lost_correction_record_leaves_the_call_pending_test() {
+pub fn a_lost_correction_record_leaves_the_call_pending_test() -> Nil {
   let script = pending([support.write_call("w")])
   let #(result, logs) =
     support.run(
@@ -156,7 +156,7 @@ pub fn a_lost_correction_record_leaves_the_call_pending_test() {
   assert support.requested(logs) == []
 }
 
-pub fn finish_waits_for_all_batches_but_permits_only_one_effect_test() {
+pub fn finish_waits_for_all_batches_but_permits_only_one_effect_test() -> Nil {
   let first = support.read_call("first")
   let write = support.write_call("write")
   let extra = support.write_call("extra")
@@ -227,19 +227,19 @@ fn finish_until(control: domain.Control) -> domain.RunResult {
   result
 }
 
-pub fn stop_under_finish_aborts_the_remaining_batch_test() {
+pub fn stop_under_finish_aborts_the_remaining_batch_test() -> Nil {
   let result = finish_until(domain.StopRequested)
   assert result.outcome == domain.Stopped
   assert support.contents_for(result.entries, "w") == [domain.aborted_text]
 }
 
-pub fn pause_under_finish_keeps_the_remaining_batch_pending_test() {
+pub fn pause_under_finish_keeps_the_remaining_batch_pending_test() -> Nil {
   let result = finish_until(domain.PauseRequested)
   assert result.outcome == domain.Paused
   assert support.contents_for(result.entries, "w") == []
 }
 
-pub fn finish_does_not_cross_a_human_wait_test() {
+pub fn finish_does_not_cross_a_human_wait_test() -> Nil {
   let write = support.write_call("w")
   let script = pending([write, support.read_call("r")])
   let #(result, logs) =

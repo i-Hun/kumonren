@@ -10,7 +10,7 @@ import hub/openapi.{type Operation, Operation}
 import hub/public_api
 import hub/support
 
-pub fn the_document_has_exactly_the_routes_of_the_router_test() {
+pub fn the_document_has_exactly_the_routes_of_the_router_test() -> Nil {
   let served =
     list.map(public_api.routes(), fn(route) {
       #(
@@ -30,7 +30,7 @@ fn by_text(a: #(String, String), b: #(String, String)) {
   string.compare(a.1 <> a.0, b.1 <> b.0)
 }
 
-pub fn every_operation_declares_the_parameters_of_its_path_test() {
+pub fn every_operation_declares_the_parameters_of_its_path_test() -> Nil {
   let doc = openapi.document()
   use route <- list.each(public_api.routes())
   let path = "/api/v1/" <> string.join(route.path, "/")
@@ -52,7 +52,7 @@ pub fn every_operation_declares_the_parameters_of_its_path_test() {
   assert declared == openapi.placeholders(path)
 }
 
-pub fn every_object_of_an_answer_is_closed_test() {
+pub fn every_object_of_an_answer_is_closed_test() -> Nil {
   let doc = openapi.document()
   let answers =
     openapi.fields(openapi.at(doc, ["paths"]))
@@ -69,7 +69,7 @@ pub fn every_object_of_an_answer_is_closed_test() {
     == []
 }
 
-pub fn the_validator_refuses_what_does_not_fit_test() {
+pub fn the_validator_refuses_what_does_not_fit_test() -> Nil {
   let schema =
     openapi.parse(
       "{\"type\":\"object\",\"required\":[\"a\"],\"additionalProperties\":false,
@@ -91,7 +91,7 @@ pub fn the_validator_refuses_what_does_not_fit_test() {
 }
 
 /// The limits that the document states are the limits of the server.
-pub fn the_stated_limits_are_those_of_the_server_test() {
+pub fn the_stated_limits_are_those_of_the_server_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
   let doc = openapi.document()

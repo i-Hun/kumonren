@@ -10,7 +10,7 @@ pub fn main() -> Nil {
   gleeunit.main()
 }
 
-pub fn known_messages_test() {
+pub fn known_messages_test() -> Nil {
   assert protobuf.number(1, 150) == <<0x08, 0x96, 0x01>>
   assert protobuf.text(2, "testing")
     == <<0x12, 0x07, 0x74, 0x65, 0x73, 0x74, 0x69, 0x6e, 0x67>>
@@ -18,7 +18,7 @@ pub fn known_messages_test() {
   assert protobuf.flag(3, False) == <<>>
 }
 
-pub fn read_returns_what_was_written_test() {
+pub fn read_returns_what_was_written_test() -> Nil {
   let long = string.repeat("ж", 200)
   let message =
     protobuf.message([
@@ -34,13 +34,13 @@ pub fn read_returns_what_was_written_test() {
   assert protobuf.get_bytes(fields, 6) == <<>>
 }
 
-pub fn unknown_kinds_of_fields_are_kept_apart_test() {
+pub fn unknown_kinds_of_fields_are_kept_apart_test() -> Nil {
   let fixed = <<0x09, 1:64, 0x15, 2:32, 0x18, 7>>
   assert protobuf.read(fixed)
     == Ok([#(1, Bytes(<<1:64>>)), #(2, Bytes(<<2:32>>)), #(3, Number(7))])
 }
 
-pub fn broken_message_is_an_error_test() {
+pub fn broken_message_is_an_error_test() -> Nil {
   assert protobuf.read(<<0x12, 0x07, 0x74>>) == Error(Nil)
   assert protobuf.read(<<0x08, 0x96>>) == Error(Nil)
   assert protobuf.read(<<0x0b>>) == Error(Nil)

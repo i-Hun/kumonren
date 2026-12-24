@@ -24,7 +24,7 @@ fn refused(command) -> domain.Invalid {
   invalid
 }
 
-pub fn the_waiting_turn_is_claimed_with_its_question_test() {
+pub fn the_waiting_turn_is_claimed_with_its_question_test() -> Nil {
   let seen = fn(request) {
     let assert #("worker-1", 60, True) = domain.claim_parts(request)
     Ok(domain.Claimed(
@@ -45,28 +45,28 @@ pub fn the_waiting_turn_is_claimed_with_its_question_test() {
     ))
 }
 
-pub fn nothing_to_claim_is_an_answer_test() {
+pub fn nothing_to_claim_is_an_answer_test() -> Nil {
   let empty = fn(_) { Ok(domain.NothingToClaim) }
   assert handler.handle(store(empty), command) == Ok(domain.NothingToClaim)
 }
 
-pub fn a_busy_sandbox_means_no_work_test() {
+pub fn a_busy_sandbox_means_no_work_test() -> Nil {
   let busy = fn(_) { Error(ports.StoreRefused(domain.SandboxBusy)) }
   assert handler.handle(store(busy), command) == Ok(domain.NothingToClaim)
 }
 
-pub fn a_finished_claim_is_refused_test() {
+pub fn a_finished_claim_is_refused_test() -> Nil {
   let finished = fn(_) { Error(ports.StoreRefused(domain.ClaimFinished)) }
   assert handler.handle(store(finished), command)
     == Error(handler.ClaimFinished)
 }
 
-pub fn a_retry_stays_try_again_test() {
+pub fn a_retry_stays_try_again_test() -> Nil {
   let busy = fn(_) { Error(ports.StoreRefused(domain.Retry)) }
   assert handler.handle(store(busy), command) == Error(handler.TryAgain)
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   assert handler.handle(store(fn(_) { Error(ports.StoreUnavailable) }), command)
     == Error(handler.TryAgain)
   let defect = fn(_) { Error(ports.StoreDefect("x")) }
@@ -74,7 +74,7 @@ pub fn store_errors_stay_typed_test() {
     == Error(handler.StoreDefect("x"))
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   assert refused(handler.Command(..command, claim_key: ""))
     == domain.InvalidClaimKey
   assert refused(handler.Command(..command, claim_key: "a b"))

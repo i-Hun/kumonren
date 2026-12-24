@@ -9,7 +9,7 @@ import people/db
 import people/db/sql
 import people/ports
 
-pub fn many_requests_ask_the_provider_once_test() {
+pub fn many_requests_ask_the_provider_once_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let subject = db.fresh()
@@ -34,7 +34,7 @@ pub fn many_requests_ask_the_provider_once_test() {
   assert process.receive(asked, 0) == Ok("refresh-2")
 }
 
-pub fn a_refused_person_is_out_at_the_next_check_test() {
+pub fn a_refused_person_is_out_at_the_next_check_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let provider =
@@ -61,7 +61,7 @@ pub fn a_refused_person_is_out_at_the_next_check_test() {
   assert people.is_active(store, person_id: person.id) == Ok(True)
 }
 
-pub fn a_silent_provider_keeps_the_session_for_later_test() {
+pub fn a_silent_provider_keeps_the_session_for_later_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let subject = db.fresh()
@@ -78,7 +78,7 @@ pub fn a_silent_provider_keeps_the_session_for_later_test() {
   let assert Ok(_) = people.resume_session(store, Some(back), cookie:)
 }
 
-pub fn a_request_that_died_leaves_the_question_to_the_next_test() {
+pub fn a_request_that_died_leaves_the_question_to_the_next_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let subject = db.fresh()
@@ -93,7 +93,7 @@ pub fn a_request_that_died_leaves_the_question_to_the_next_test() {
   assert store.ask_provider(digest) == Ok(True)
 }
 
-pub fn a_disabled_person_is_out_at_once_test() {
+pub fn a_disabled_person_is_out_at_once_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let subject = db.fresh()
@@ -120,7 +120,7 @@ pub fn a_disabled_person_is_out_at_once_test() {
   assert people.is_active(store, person_id: person.id) == Ok(True)
 }
 
-pub fn sign_in_and_disable_at_the_same_time_leave_no_session_test() {
+pub fn sign_in_and_disable_at_the_same_time_leave_no_session_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let subject = db.fresh()
@@ -145,7 +145,7 @@ pub fn sign_in_and_disable_at_the_same_time_leave_no_session_test() {
     == Error(people.NotSignedIn)
 }
 
-pub fn the_word_of_the_provider_grows_old_test() {
+pub fn the_word_of_the_provider_grows_old_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let subject = db.fresh()
@@ -159,7 +159,7 @@ pub fn the_word_of_the_provider_grows_old_test() {
   assert people.is_active(store, person_id: id) == Ok(False)
 }
 
-pub fn nobody_and_the_local_user_test() {
+pub fn nobody_and_the_local_user_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   assert people.is_active(store, person_id: "nobody") == Ok(False)

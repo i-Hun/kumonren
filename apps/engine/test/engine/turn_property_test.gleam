@@ -7,7 +7,7 @@ import engine/fake_sandbox
 import engine/hub_client.{type Call, type Send}
 import engine/journal
 import engine/launcher
-import engine/personal_script.{bash, claimed, received, run, says, turn_stopped}
+import engine/personal_script
 import engine/renewal
 import engine/turn
 import gleam/erlang/process
@@ -37,7 +37,7 @@ type Last {
   Exhausted
 }
 
-pub fn a_replacement_engine_continues_the_same_turn_test() {
+pub fn a_replacement_engine_continues_the_same_turn_test() -> Nil {
   let config =
     qcheck.default_config()
     |> qcheck.with_seed(qcheck.seed(142))
@@ -106,11 +106,11 @@ fn check(scenario: #(List(Step), Last)) -> Nil {
           process.send(paid, call.key)
           case call.key == model(n), last {
             True, LoseAtModel -> Ok(#(409, "{\"error\":\"claim_lost\"}"))
-            True, Answer -> says("done")
+            True, Answer -> personal_script.says("done")
             True, Disconnect -> Error(Nil)
             True, Exhausted ->
               Ok(#(409, "{\"error\":\"turn_request_limit_reached\"}"))
-            _, _ -> bash("run-" <> call.key)
+            _, _ -> personal_script.bash("run-" <> call.key)
           }
         }
         _ -> Ok(#(200, "{}"))
@@ -128,7 +128,7 @@ fn check(scenario: #(List(Step), Last)) -> Nil {
         }
         process.send(seen, key)
         case last, key == record(n, 1), key == record(n, 2) {
-          Stop, True, _ -> turn_stopped
+          Stop, True, _ -> personal_script.turn_stopped
           LoseClaim, _, True -> Ok(#(409, "{\"error\":\"claim_lost\"}"))
           _, _, _ -> hub.send(call)
         }
@@ -147,9 +147,9 @@ fn check(scenario: #(List(Step), Last)) -> Nil {
     |> list.filter_map(fn(cut) { cut })
   let killed =
     list.map(cuts, fn(cut) { crash(send, sandbox.launcher, cut, seen) })
-  let end = run(send, sandbox.launcher)
+  let end = personal_script.run(send, sandbox.launcher)
   let calls = hub.calls()
-  let journal = journal.read(hub.send, claimed)
+  let journal = journal.read(hub.send, personal_script.claimed)
   renewal.stop(hub.pid)
   renewal.stop(sandbox.pid)
 
@@ -162,11 +162,12 @@ fn check(scenario: #(List(Step), Last)) -> Nil {
     Disconnect -> model_tries
     _ -> 1
   }
-  assert received(paid) == list.append(keys, list.repeat(model(n), tries))
+  assert personal_script.received(paid)
+    == list.append(keys, list.repeat(model(n), tries))
   let assert Ok(entries) = journal
   let results = list.filter_map(entries, tool_result)
   assert list.length(results) == n
-  let attempts = received(seen)
+  let attempts = personal_script.received(seen)
   let assert ["history", "journal-0", ..attempts] = attempts
   let remaining =
     list.index_fold(steps, attempts, fn(rest, step, i) {
@@ -236,7 +237,7 @@ fn crash(
           }
         }
       }
-      let _ = run(intercept, launcher)
+      let _ = personal_script.run(intercept, launcher)
       process.send(reached, False)
     })
   let result = process.receive(reached, within: 2000)

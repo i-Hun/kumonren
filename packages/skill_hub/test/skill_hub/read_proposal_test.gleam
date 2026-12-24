@@ -26,13 +26,13 @@ fn read(
   )
 }
 
-pub fn a_proposal_comes_with_its_files_test() {
+pub fn a_proposal_comes_with_its_files_test() -> Nil {
   let body = bundle.encode([domain.File("a.md", "a")])
   assert read(Some(#(fake.proposal("abc"), body)))
     == Ok(#(fake.proposal("abc"), [skill_hub.File("a.md", "a")]))
 }
 
-pub fn an_unknown_proposal_is_absent_test() {
+pub fn an_unknown_proposal_is_absent_test() -> Nil {
   assert read(None) == Error(skill_hub.Refused(registry.NotFound))
   assert skill_hub.read_proposal(
       fake.unreachable(),

@@ -117,7 +117,7 @@ fn with_team(
   run(team, lead, member)
 }
 
-pub fn a_lead_manages_a_role_test() {
+pub fn a_lead_manages_a_role_test() -> Nil {
   use ctx, db <- with_hub
   use team, lead, _ <- with_team(db)
   let newcomer = sign_in(db, "Nina New")
@@ -144,7 +144,7 @@ pub fn a_lead_manages_a_role_test() {
   assert string.contains(page, "value=\"3:" <> newcomer.person.id <> "\"")
 }
 
-pub fn a_member_and_an_outsider_cannot_manage_test() {
+pub fn a_member_and_an_outsider_cannot_manage_test() -> Nil {
   use ctx, db <- with_hub
   use team, _, member <- with_team(db)
   let outsider = sign_in(db, "Olga Outside")
@@ -164,7 +164,7 @@ pub fn a_member_and_an_outsider_cannot_manage_test() {
   assert post(ctx, who, "/teams", [#("team", support.fresh("t"))]) == unknown
 }
 
-pub fn access_to_a_team_is_recorded_test() {
+pub fn access_to_a_team_is_recorded_test() -> Nil {
   use ctx, db <- with_hub
   use team, lead, member <- with_team(db)
   let path = "/teams/" <> team
@@ -192,7 +192,7 @@ pub fn access_to_a_team_is_recorded_test() {
     ]
 }
 
-pub fn a_stale_form_changes_nothing_test() {
+pub fn a_stale_form_changes_nothing_test() -> Nil {
   use ctx, db <- with_hub
   use team, lead, member <- with_team(db)
   let assert #(303, _) = give(ctx, lead, team, member.person, "1", "lead")
@@ -201,7 +201,7 @@ pub fn a_stale_form_changes_nothing_test() {
   assert may(db, member, team, rights.Publish) == Ok(Nil)
 }
 
-pub fn a_form_without_the_key_changes_nothing_test() {
+pub fn a_form_without_the_key_changes_nothing_test() -> Nil {
   use ctx, db <- with_hub
   use team, lead, member <- with_team(db)
   let fields = [#("member", "1:" <> member.person.id), #("role", "none")]
@@ -214,7 +214,7 @@ pub fn a_form_without_the_key_changes_nothing_test() {
   assert may(db, member, team, rights.Use) == Ok(Nil)
 }
 
-pub fn a_broken_form_changes_nothing_test() {
+pub fn a_broken_form_changes_nothing_test() -> Nil {
   use ctx, db <- with_hub
   use team, lead, member <- with_team(db)
   let path = "/teams/" <> team
@@ -228,7 +228,7 @@ pub fn a_broken_form_changes_nothing_test() {
   assert may(db, member, team, rights.Use) == Ok(Nil)
 }
 
-pub fn a_disabled_or_unknown_person_gets_no_role_test() {
+pub fn a_disabled_or_unknown_person_gets_no_role_test() -> Nil {
   use ctx, db <- with_hub
   use team, lead, _ <- with_team(db)
   let gone = sign_in(db, "Gina Gone")
@@ -251,7 +251,7 @@ pub fn a_disabled_or_unknown_person_gets_no_role_test() {
   })
 }
 
-pub fn names_are_escaped_test() {
+pub fn names_are_escaped_test() -> Nil {
   use ctx, db <- with_hub
   use team, lead, _ <- with_team(db)
   let evil = sign_in(db, "<script>alert(1)</script>")
@@ -265,7 +265,7 @@ pub fn names_are_escaped_test() {
   assert !string.contains(listed, "<script>")
 }
 
-pub fn an_administrator_creates_a_team_test() {
+pub fn an_administrator_creates_a_team_test() -> Nil {
   use ctx, db <- with_hub
   let admin = sign_in(db, "Ada Admin")
   let store = rights.postgres(db)
@@ -286,7 +286,7 @@ pub fn an_administrator_creates_a_team_test() {
   Nil
 }
 
-pub fn the_pages_need_a_session_and_keep_the_headers_test() {
+pub fn the_pages_need_a_session_and_keep_the_headers_test() -> Nil {
   use ctx, db <- with_hub
   let who = sign_in(db, "Hana Home")
   let anonymous = router.handle(simulate.request(Get, "/teams"), ctx)

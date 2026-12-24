@@ -37,7 +37,7 @@ fn take(turns, question) {
   turn_id
 }
 
-pub fn concurrent_submissions_and_completion_keep_the_inbox_in_sequence_test() {
+pub fn concurrent_submissions_and_completion_keep_the_inbox_in_sequence_test() -> Nil {
   use turns, _, db <- support.with_turns
   support.drain(turns, 1)
   let id = support.fresh("session")
@@ -83,7 +83,7 @@ pub fn concurrent_submissions_and_completion_keep_the_inbox_in_sequence_test() {
     == Ok(sessions.NothingToClaim)
 }
 
-pub fn a_reclaim_keeps_the_slot_and_fences_the_old_engine_test() {
+pub fn a_reclaim_keeps_the_slot_and_fences_the_old_engine_test() -> Nil {
   use turns, _, db <- support.with_turns
   support.drain(turns, 1)
   let id = support.fresh("session")
@@ -109,7 +109,7 @@ pub fn a_reclaim_keeps_the_slot_and_fences_the_old_engine_test() {
     == ["turn.opened", "turn.claimed"]
 }
 
-pub fn queued_replay_failure_and_both_kinds_of_stop_test() {
+pub fn queued_replay_failure_and_both_kinds_of_stop_test() -> Nil {
   use turns, _, db <- support.with_turns
   support.drain(turns, 1)
   let id = support.fresh("session")
@@ -139,7 +139,7 @@ pub fn queued_replay_failure_and_both_kinds_of_stop_test() {
   Nil
 }
 
-pub fn the_silent_engine_closer_also_opens_the_next_turn_test() {
+pub fn the_silent_engine_closer_also_opens_the_next_turn_test() -> Nil {
   use turns, _, db <- support.with_turns
   support.drain(turns, 1)
   support.close_all(turns)

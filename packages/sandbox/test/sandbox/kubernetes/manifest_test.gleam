@@ -47,7 +47,7 @@ fn fields() -> Decoder(List(String)) {
   |> decode.map(fn(found) { dict.keys(found) |> list.sort(string.compare) })
 }
 
-pub fn both_objects_carry_the_name_of_the_agent_test() {
+pub fn both_objects_carry_the_name_of_the_agent_test() -> Nil {
   let check = fn(object, kind) {
     assert look(object, ["kind"], decode.string) == kind
     assert look(object, ["metadata", "name"], decode.string) == "sandbox-a-1"
@@ -58,7 +58,7 @@ pub fn both_objects_carry_the_name_of_the_agent_test() {
   check(manifest.claim(settings(), name()), "PersistentVolumeClaim")
 }
 
-pub fn pod_has_no_rights_test() {
+pub fn pod_has_no_rights_test() -> Nil {
   assert !pod(["spec", "automountServiceAccountToken"], decode.bool)
   assert !pod(["spec", "enableServiceLinks"], decode.bool)
   let user = fn(field) { pod(["spec", "securityContext", field], decode.int) }
@@ -83,7 +83,7 @@ pub fn pod_has_no_rights_test() {
   assert container(["securityContext", "capabilities"], fields()) == ["drop"]
 }
 
-pub fn only_the_disk_and_tmp_can_be_written_test() {
+pub fn only_the_disk_and_tmp_can_be_written_test() -> Nil {
   assert container(["securityContext", "readOnlyRootFilesystem"], decode.bool)
   let mount = {
     use name <- decode.field("name", decode.string)
@@ -97,7 +97,7 @@ pub fn only_the_disk_and_tmp_can_be_written_test() {
     == "/root/termination-log"
 }
 
-pub fn nothing_else_reaches_the_pod_test() {
+pub fn nothing_else_reaches_the_pod_test() -> Nil {
   // A field such as hostNetwork or env would show up here.
   assert pod(["spec"], fields())
     == [
@@ -126,12 +126,12 @@ pub fn nothing_else_reaches_the_pod_test() {
     ]
 }
 
-pub fn a_dead_pod_stays_dead_and_ends_quickly_test() {
+pub fn a_dead_pod_stays_dead_and_ends_quickly_test() -> Nil {
   assert pod(["spec", "restartPolicy"], decode.string) == "Never"
   assert pod(["spec", "terminationGracePeriodSeconds"], decode.int) == 1
 }
 
-pub fn limits_come_from_the_operator_test() {
+pub fn limits_come_from_the_operator_test() -> Nil {
   assert container(["image"], decode.string) == "sandbox:1"
   let amounts = decode.dict(decode.string, decode.string)
   assert container(["resources", "limits"], amounts)
@@ -144,7 +144,7 @@ pub fn limits_come_from_the_operator_test() {
     == dict.from_list([#("cpu", "100m"), #("memory", "1024Mi")])
 }
 
-pub fn claim_holds_the_disk_test() {
+pub fn claim_holds_the_disk_test() -> Nil {
   let claim = manifest.claim(settings(), name())
   let modes = decode.list(decode.string)
   assert look(claim, ["spec", "accessModes"], modes) == ["ReadWriteOnce"]

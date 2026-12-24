@@ -6,21 +6,21 @@ import gleam/list
 import gleam/option.{Some}
 import storage
 import usage
-import usage/db.{fresh, mark_sent, release, reserve, settle, with_db}
+import usage/db
 
-pub fn a_full_turn_is_ordered_test() {
-  use db <- with_db
+pub fn a_full_turn_is_ordered_test() -> Nil {
+  use db <- db.with_db
   let store = usage.postgres(db)
-  let account = fresh("a")
+  let account = db.fresh("a")
   let period = "2026-12"
-  let turn = fresh("t")
-  let id = fresh("r")
+  let turn = db.fresh("t")
+  let id = db.fresh("r")
   assert usage.set_budget(store, account:, period:, limit_micro: 1000)
     == Ok(Nil)
-  assert reserve(store, id, turn, account, period, 300, 10_000)
+  assert db.reserve(store, id, turn, account, period, 300, 10_000)
     == Ok(usage.Done)
-  assert mark_sent(store, id) == Ok(Nil)
-  assert settle(store, id, 120) == Ok(usage.Done)
+  assert db.mark_sent(store, id) == Ok(Nil)
+  assert db.settle(store, id, 120) == Ok(usage.Done)
   let assert Ok(events) = audit.events(db, turn)
   assert list.map(events, fn(event) { event.event.kind })
     == ["usage.reserved", "usage.sent", "usage.settled"]
@@ -35,20 +35,20 @@ pub fn a_full_turn_is_ordered_test() {
   assert dict.get(settled.event.facts, "maximum_micro") == Ok(audit.Number(300))
 }
 
-pub fn a_release_is_ordered_once_test() {
-  use db <- with_db
+pub fn a_release_is_ordered_once_test() -> Nil {
+  use db <- db.with_db
   let store = usage.postgres(db)
-  let account = fresh("a")
+  let account = db.fresh("a")
   let period = "2026-12"
-  let turn = fresh("t")
-  let id = fresh("r")
+  let turn = db.fresh("t")
+  let id = db.fresh("r")
   assert usage.set_budget(store, account:, period:, limit_micro: 1000)
     == Ok(Nil)
-  assert reserve(store, id, turn, account, period, 300, 10_000)
+  assert db.reserve(store, id, turn, account, period, 300, 10_000)
     == Ok(usage.Done)
-  assert release(store, id) == Ok(usage.Done)
+  assert db.release(store, id) == Ok(usage.Done)
   // The second release changes nothing, so it adds no event.
-  assert release(store, id) == Ok(usage.Repeated)
+  assert db.release(store, id) == Ok(usage.Repeated)
   let assert Ok(events) = audit.events(db, turn)
   assert list.map(events, fn(event) { event.event.kind })
     == ["usage.reserved", "usage.released"]
@@ -57,19 +57,19 @@ pub fn a_release_is_ordered_once_test() {
 
 /// The price of an admitted request is recorded even when the turn ended
 /// first, but an ended turn admits no new request.
-pub fn an_ended_turn_settles_and_reserves_nothing_test() {
-  use db <- with_db
+pub fn an_ended_turn_settles_and_reserves_nothing_test() -> Nil {
+  use db <- db.with_db
   let store = usage.postgres(db)
-  let account = fresh("a")
+  let account = db.fresh("a")
   let period = "2026-12"
-  let turn = fresh("t")
-  let id = fresh("r")
-  let unsent = fresh("r")
+  let turn = db.fresh("t")
+  let id = db.fresh("r")
+  let unsent = db.fresh("r")
   assert usage.set_budget(store, account:, period:, limit_micro: 1000)
     == Ok(Nil)
-  assert reserve(store, id, turn, account, period, 300, 10_000)
+  assert db.reserve(store, id, turn, account, period, 300, 10_000)
     == Ok(usage.Done)
-  assert reserve(store, unsent, turn, account, period, 300, 10_000)
+  assert db.reserve(store, unsent, turn, account, period, 300, 10_000)
     == Ok(usage.Done)
   assert storage.transaction(
       db,
@@ -79,10 +79,10 @@ pub fn an_ended_turn_settles_and_reserves_nothing_test() {
       },
     )
     == Ok(Nil)
-  assert mark_sent(store, id) == Ok(Nil)
-  assert settle(store, id, 120) == Ok(usage.Done)
-  assert release(store, unsent) == Ok(usage.Done)
-  assert reserve(store, fresh("r"), turn, account, period, 300, 10_000)
+  assert db.mark_sent(store, id) == Ok(Nil)
+  assert db.settle(store, id, 120) == Ok(usage.Done)
+  assert db.release(store, unsent) == Ok(usage.Done)
+  assert db.reserve(store, db.fresh("r"), turn, account, period, 300, 10_000)
     == Error(usage.Failed("constraint turn_has_ended"))
   assert usage.budget(db, account:, period:)
     == Ok(

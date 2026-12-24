@@ -10,13 +10,13 @@ const url = #("KUMOREN_HUB_URL", "http://hub:4000")
 
 const token = #("KUMOREN_ENGINE_TOKEN", "synthetic")
 
-pub fn invalid_worker_limits_prevent_startup_test() {
+pub fn invalid_worker_limits_prevent_startup_test() -> Nil {
   let name = "KUMOREN_ENGINE_CONCURRENCY"
   use value <- list.each(["", "0", "-1", "9", "1.5", "many", " 2"])
   assert read([url, token, #(name, value)]) == Error(config.Invalid(name))
 }
 
-pub fn bounded_workers_test() {
+pub fn bounded_workers_test() -> Nil {
   let name = "KUMOREN_ENGINE_CONCURRENCY"
   let assert Ok(defaults) = read([url, token])
   let assert Ok(one) = read([url, token, #(name, "1")])
@@ -26,7 +26,7 @@ pub fn bounded_workers_test() {
   assert eight.concurrency == 8
 }
 
-pub fn both_settings_are_needed_test() {
+pub fn both_settings_are_needed_test() -> Nil {
   let assert Ok(settings) = read([url, token])
   assert settings.hub_url == "http://hub:4000"
   assert settings.engine_token == "synthetic"
@@ -37,7 +37,7 @@ pub fn both_settings_are_needed_test() {
     == Error(config.Invalid("KUMOREN_HUB_URL"))
 }
 
-pub fn only_skip_and_finish_are_steering_policies_test() {
+pub fn only_skip_and_finish_are_steering_policies_test() -> Nil {
   let name = "KUMOREN_ENGINE_STEER_POLICY"
   let policy = fn(value) { read([url, token, #(name, value)]) }
   let assert Ok(skip) = policy("skip")

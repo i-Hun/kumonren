@@ -27,7 +27,7 @@ fn refused(command) -> domain.Invalid {
   invalid
 }
 
-pub fn the_claim_is_renewed_test() {
+pub fn the_claim_is_renewed_test() -> Nil {
   let seen = fn(request) {
     let assert #("turn-1", 7, 60) = domain.renew_parts(request)
     Ok(Nil)
@@ -35,7 +35,7 @@ pub fn the_claim_is_renewed_test() {
   assert handler.handle(store(seen), command) == Ok(Nil)
 }
 
-pub fn refusals_are_typed_test() {
+pub fn refusals_are_typed_test() -> Nil {
   use #(refusal, expected) <- list.each([
     #(domain.UnknownTurn, handler.UnknownTurn),
     #(domain.NotClaimed, handler.NotClaimed),
@@ -46,12 +46,12 @@ pub fn refusals_are_typed_test() {
   assert answered(ports.StoreRefused(refusal)) == Error(expected)
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   assert answered(ports.StoreUnavailable) == Error(handler.TryAgain)
   assert answered(ports.StoreDefect("x")) == Error(handler.StoreDefect("x"))
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   assert refused(handler.Command(..command, turn_id: ""))
     == domain.InvalidTurnId
   assert refused(handler.Command(..command, claim_number: 0))

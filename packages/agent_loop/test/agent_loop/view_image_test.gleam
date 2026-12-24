@@ -64,7 +64,7 @@ fn path(name: String) -> String {
   json.to_string(json.object([#("path", json.string(name))]))
 }
 
-pub fn a_large_file_comes_in_parts_test() {
+pub fn a_large_file_comes_in_parts_test() -> Nil {
   let first = <<1:size({ view_image.part_bytes * 8 })>>
   let content = <<first:bits, "the end":utf8>>
   let #(report, kept, left) =
@@ -86,7 +86,7 @@ pub fn a_large_file_comes_in_parts_test() {
   assert left == 0
 }
 
-pub fn a_file_that_changes_is_not_shown_test() {
+pub fn a_file_that_changes_is_not_shown_test() -> Nil {
   let content = <<"GIF89a":utf8, 1, 2, 3>>
   use other <- list.each([
     // Other bytes of the same length, and a file that got shorter.
@@ -101,7 +101,7 @@ pub fn a_file_that_changes_is_not_shown_test() {
   assert string.contains(message, "a.gif changed while it was read")
 }
 
-pub fn a_problem_of_the_sandbox_is_told_test() {
+pub fn a_problem_of_the_sandbox_is_told_test() -> Nil {
   let failed = fn(text, exit_code, timed_out) {
     Ok(sandbox.Output(text:, exit_code:, timed_out:, cut: False))
   }
@@ -120,13 +120,13 @@ pub fn a_problem_of_the_sandbox_is_told_test() {
   assert string.contains(message, expected)
 }
 
-pub fn a_damaged_part_is_told_test() {
+pub fn a_damaged_part_is_told_test() -> Nil {
   let answers = [measured(<<"GIF89a":utf8>>), printed("not base64!")]
   let assert #(Errored("c", message), [], 0) = view(answers, path("a.gif"))
   assert string.contains(message, "damaged")
 }
 
-pub fn wrong_arguments_run_nothing_test() {
+pub fn wrong_arguments_run_nothing_test() -> Nil {
   use arguments <- list.each([
     "{}",
     path(""),
@@ -137,13 +137,13 @@ pub fn wrong_arguments_run_nothing_test() {
   let assert #(Errored("c", _), [], 0) = view([], arguments)
 }
 
-pub fn a_path_too_long_for_a_command_runs_nothing_test() {
+pub fn a_path_too_long_for_a_command_runs_nothing_test() -> Nil {
   let assert #(Errored("c", message), [], 0) =
     view([], path(string.repeat("a", 100_001)))
   assert string.contains(message, "too long")
 }
 
-pub fn a_refusal_of_the_hub_names_the_file_test() {
+pub fn a_refusal_of_the_hub_names_the_file_test() -> Nil {
   let answers = process.new_subject()
   process.send(answers, measured(<<"text":utf8>>))
   process.send(answers, printed(bit_array.base64_encode(<<"text":utf8>>, True)))

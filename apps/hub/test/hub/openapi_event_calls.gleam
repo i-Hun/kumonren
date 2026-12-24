@@ -8,7 +8,7 @@ import hub/context.{type Context}
 import hub/live
 import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
-import hub/openapi_calls.{covered}
+import hub/openapi_calls
 import hub/support
 import rights
 import sessions
@@ -117,7 +117,7 @@ pub fn read_events(of: Operation) -> Nil {
     |> list.last
   let away = serve(broken.owner_fails(context, rights.TryAgain))
   use defect <- broken.journal_defect(context)
-  covered(of, [
+  openapi_calls.covered(of, [
     streamed,
     expect(url, of, 204, after(last)),
     expect(url, of, 401, []),

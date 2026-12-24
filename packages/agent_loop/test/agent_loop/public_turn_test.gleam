@@ -6,7 +6,7 @@ import gleam/json
 import gleam/list
 import gleam/string
 
-pub fn a_turn_runs_a_call_and_finishes_test() {
+pub fn a_turn_runs_a_call_and_finishes_test() -> Nil {
   let call = agent_loop.tool_call(id: "r1", name: "read", arguments: "{}")
   let recorded = process.new_subject()
   let ports =
@@ -57,7 +57,7 @@ pub fn a_turn_runs_a_call_and_finishes_test() {
     ]
 }
 
-pub fn steering_during_a_model_reply_skips_even_the_first_call_test() {
+pub fn steering_during_a_model_reply_skips_even_the_first_call_test() -> Nil {
   let call = agent_loop.tool_call(id: "w", name: "write", arguments: "{}")
   let corrections = [#(3, "keep"), #(7, "both files")]
   let inbox = process.new_subject()
@@ -151,13 +151,13 @@ fn requests(reasoning: String) -> List(#(String, Int)) {
   [first, second]
 }
 
-pub fn the_next_request_gives_the_reasoning_back_test() {
+pub fn the_next_request_gives_the_reasoning_back_test() -> Nil {
   let assert [#(first, _), #(second, _)] = requests("I must read")
   assert !string.contains(first, "reasoning_content")
   assert string.contains(second, "\"reasoning_content\":\"I must read\"")
 }
 
-pub fn the_reasoning_takes_room_of_the_output_test() {
+pub fn the_reasoning_takes_room_of_the_output_test() -> Nil {
   let assert [_, #(_, without)] = requests("")
   let assert [_, #(_, with)] = requests(string.repeat("x", 4000))
   // A thousand tokens and a tenth for the tokenizer.

@@ -77,7 +77,7 @@ fn marks(hub: Hub, kind: String) -> Int {
   list.length(string.split(journal(hub), "{\"kind\":\"" <> kind <> "\"")) - 1
 }
 
-pub fn a_call_that_waits_puts_the_turn_down_test() {
+pub fn a_call_that_waits_puts_the_turn_down_test() -> Nil {
   let hub = hub(fn() { waiting }, released)
   assert fake_hub.run(hub.send, claimed) == turn.Waiting
   let assert [sent] = asked(hub, "send")
@@ -90,7 +90,7 @@ pub fn a_call_that_waits_puts_the_turn_down_test() {
   process.kill(hub.pid)
 }
 
-pub fn the_next_engine_runs_the_held_call_test() {
+pub fn the_next_engine_runs_the_held_call_test() -> Nil {
   let numbers = fake_hub.counter()
   let hub =
     hub(
@@ -112,7 +112,7 @@ pub fn the_next_engine_runs_the_held_call_test() {
   process.kill(hub.pid)
 }
 
-pub fn a_started_call_is_looked_up_without_a_second_mark_test() {
+pub fn a_started_call_is_looked_up_without_a_second_mark_test() -> Nil {
   let gate = process.new_subject()
   let hub =
     hub(
@@ -143,14 +143,14 @@ pub fn a_started_call_is_looked_up_without_a_second_mark_test() {
   process.kill(hub.pid)
 }
 
-pub fn stop_racing_the_wait_still_ends_the_turn_test() {
+pub fn stop_racing_the_wait_still_ends_the_turn_test() -> Nil {
   let hub = hub(fn() { waiting }, Ok(#(409, "{\"error\":\"turn_stopped\"}")))
   assert fake_hub.run(hub.send, claimed) == turn.Stopped
   assert list.length(asked(hub, "stopped")) == 1
   process.kill(hub.pid)
 }
 
-pub fn the_tool_is_there_only_when_the_claim_lists_it_test() {
+pub fn the_tool_is_there_only_when_the_claim_lists_it_test() -> Nil {
   let hub = hub(fn() { waiting }, released)
   let claimed = hub_client.Turn(..claimed, tools: ["atlas.read"])
   let _ = fake_hub.run(hub.send, claimed)
@@ -159,7 +159,7 @@ pub fn the_tool_is_there_only_when_the_claim_lists_it_test() {
   process.kill(hub.pid)
 }
 
-pub fn a_hub_that_does_not_answer_leaves_the_outcome_unknown_test() {
+pub fn a_hub_that_does_not_answer_leaves_the_outcome_unknown_test() -> Nil {
   let hub = hub(fn() { Error(Nil) }, released)
   let _ = fake_hub.run(hub.send, claimed)
   assert string.contains(journal(hub), "outcome unknown")

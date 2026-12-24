@@ -76,12 +76,12 @@ fn no(code: String) -> Result(BitArray, Int) {
 
 const find = "{\"name\":\"find\",\"arguments\":{}}"
 
-pub fn a_known_call_passes_test() {
+pub fn a_known_call_passes_test() -> Nil {
   assert ask(bytes(known_question)) == Ok(yes)
   assert question(["crm"], "tools/call", find, "tok") |> ask == Ok(yes)
 }
 
-pub fn an_unknown_tool_or_server_is_a_no_test() {
+pub fn an_unknown_tool_or_server_is_a_no_test() -> Nil {
   let wipe = "{\"name\":\"wipe\"}"
   assert ask(question(["crm"], "tools/call", wipe, "tok"))
     == Ok(bytes(known_no))
@@ -89,7 +89,7 @@ pub fn an_unknown_tool_or_server_is_a_no_test() {
     == no("unknown_tool")
 }
 
-pub fn a_token_that_proves_nothing_is_a_no_test() {
+pub fn a_token_that_proves_nothing_is_a_no_test() -> Nil {
   let with = fn(token) { ask(question(["crm"], "tools/call", find, token)) }
   assert with("") == no("unauthorized")
   assert with("forged") == no("unauthorized")
@@ -97,7 +97,7 @@ pub fn a_token_that_proves_nothing_is_a_no_test() {
   assert with("db down") == no("try_again")
 }
 
-pub fn only_a_call_of_one_tool_is_decided_test() {
+pub fn only_a_call_of_one_tool_is_decided_test() -> Nil {
   assert ask(question(["crm"], "tools/list", "{}", "tok"))
     == no("method_not_allowed")
   assert ask(question(["crm"], "completion/complete", find, "tok"))
@@ -110,7 +110,7 @@ pub fn only_a_call_of_one_tool_is_decided_test() {
   assert ask(question(["crm"], "tools/call", "", "tok")) == no("invalid_call")
 }
 
-pub fn the_client_does_not_see_the_detail_of_a_defect_test() {
+pub fn the_client_does_not_see_the_detail_of_a_defect_test() -> Nil {
   let reported = process.new_subject()
   assert ext_mcp.answer(
       calls(),
@@ -123,14 +123,14 @@ pub fn the_client_does_not_see_the_detail_of_a_defect_test() {
 }
 
 /// A status that is not OK: the gateway takes it as a no.
-pub fn a_message_that_is_not_a_question_has_no_answer_test() {
+pub fn a_message_that_is_not_a_question_has_no_answer_test() -> Nil {
   assert ask(<<0x0a, 5, 1>>) == Error(3)
   // No token at all, and a method that is not text.
   assert ask(protobuf.text(2, "tools/call")) == Error(3)
   assert ask(protobuf.bytes(2, <<0xff>>)) == Error(3)
 }
 
-pub fn a_result_passes_and_other_procedures_do_not_exist_test() {
+pub fn a_result_passes_and_other_procedures_do_not_exist_test() -> Nil {
   let other = fn(path) { ext_mcp.answer(calls(), fn(_) { Nil }, path, <<>>) }
   assert other(check_response) == Ok(yes)
   assert other("/agentgateway.dev.ext_mcp.ExtMcp/Other") == Error(12)

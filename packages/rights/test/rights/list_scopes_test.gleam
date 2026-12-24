@@ -9,7 +9,7 @@ fn scopes(person: String, action: rights.Action) {
   rights.scopes(fake.people(), person:, action:)
 }
 
-pub fn the_scopes_follow_the_role_test() {
+pub fn the_scopes_follow_the_role_test() -> Nil {
   assert scopes("ann", rights.Publish) == Ok(["personal/ann", "team/finance"])
   assert scopes("bob", rights.Publish) == Ok(["personal/bob"])
   assert scopes("bob", rights.Use)
@@ -17,7 +17,7 @@ pub fn the_scopes_follow_the_role_test() {
   assert scopes("eve", rights.Publish) == Ok(["personal/eve", "company"])
 }
 
-pub fn without_an_answer_there_is_no_list_test() {
+pub fn without_an_answer_there_is_no_list_test() -> Nil {
   assert rights.scopes(fake.unreachable(), person: "", action: rights.Use)
     == Error(rights.Invalid("person"))
   use #(error, refusal) <- list.each(fake.errors())

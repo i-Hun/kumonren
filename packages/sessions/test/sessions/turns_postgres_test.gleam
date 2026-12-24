@@ -46,7 +46,7 @@ fn claimed_turns(
   })
 }
 
-pub fn one_turn_per_message_test() {
+pub fn one_turn_per_message_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -73,7 +73,7 @@ pub fn one_turn_per_message_test() {
   assert support.kinds(support.events(db, first)) == ["turn.opened"]
 }
 
-pub fn open_refusals_test() {
+pub fn open_refusals_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -103,7 +103,7 @@ pub fn open_refusals_test() {
     == Error(sessions.UnknownMessage)
 }
 
-pub fn concurrent_claims_give_a_turn_to_one_engine_test() {
+pub fn concurrent_claims_give_a_turn_to_one_engine_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -139,7 +139,7 @@ pub fn concurrent_claims_give_a_turn_to_one_engine_test() {
   assert list.all(winners, fn(turn_id) { list.contains(waiting, turn_id) })
 }
 
-pub fn oldest_turn_waits_first_test() {
+pub fn oldest_turn_waits_first_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -168,7 +168,7 @@ pub fn oldest_turn_waits_first_test() {
   assert next_asked == "second question"
 }
 
-pub fn a_repeat_claim_returns_the_same_turn_test() {
+pub fn a_repeat_claim_returns_the_same_turn_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -196,7 +196,7 @@ pub fn a_repeat_claim_returns_the_same_turn_test() {
     == Error(sessions.ClaimFinished)
 }
 
-pub fn equal_claims_never_take_two_turns_test() {
+pub fn equal_claims_never_take_two_turns_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let waiting =
@@ -232,7 +232,7 @@ pub fn equal_claims_never_take_two_turns_test() {
   assert claimed_events == 1
 }
 
-pub fn read_session_shows_the_states_test() {
+pub fn read_session_shows_the_states_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")

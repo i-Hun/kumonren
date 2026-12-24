@@ -13,7 +13,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/context.{type Context, Context}
-import hub/support.{type Turn, call, claimed, fresh}
+import hub/support.{type Turn}
 import images
 import mist
 import models
@@ -67,7 +67,7 @@ fn seeing(db: pog.Connection, bodies: Subject(String)) -> Context {
 }
 
 fn upload(context: Context, turn: Turn, content: BitArray) -> #(Int, String) {
-  call(context, turn, turn.token, "images", "image", [
+  support.call(context, turn, turn.token, "images", "image", [
     #("content", json.string(bit_array.base64_encode(content, True))),
   ])
 }
@@ -105,14 +105,14 @@ fn record(context: Context, turn: Turn, id: String, image: Option(String)) {
       ..image
     ]),
   ]
-  call(context, turn, turn.token, "events", "events-" <> id, [
+  support.call(context, turn, turn.token, "events", "events-" <> id, [
     #("events", json.preprocessed_array(events)),
   ])
 }
 
 fn working_copy(context: Context, turn: Turn) -> String {
   let assert #(200, copy) =
-    call(context, turn, turn.token, "context", "context", [
+    support.call(context, turn, turn.token, "context", "context", [
       #("tools_bytes", json.int(0)),
     ])
   copy
@@ -126,7 +126,7 @@ fn input(image: String) -> String {
 
 fn ask(context: Context, turn: Turn, key: String, input: String) {
   let body = support.model_body_with(support.model, input)
-  call(context, turn, turn.token, "model-calls", key, body)
+  support.call(context, turn, turn.token, "model-calls", key, body)
 }
 
 fn received(bodies: Subject(String)) -> List(String) {
@@ -136,18 +136,18 @@ fn received(bodies: Subject(String)) -> List(String) {
   }
 }
 
-pub fn an_image_reaches_the_provider_byte_for_byte_test() {
+pub fn an_image_reaches_the_provider_byte_for_byte_test() -> Nil {
   use db <- support.with_database
   let bodies = process.new_subject()
   let context = seeing(db, bodies)
-  let turn = claimed(context, fresh("s"))
+  let turn = support.claimed(context, support.fresh("s"))
   let name = shown(context, turn, png(1))
   let assert #(200, _) = record(context, turn, "a", Some(name))
 
   // The history and the working copy hold the name and no byte.
   let encoded = bit_array.base64_encode(png(1), True)
   let assert #(200, history) =
-    call(context, turn, turn.token, "history", "history", [])
+    support.call(context, turn, turn.token, "history", "history", [])
   let copy = working_copy(context, turn)
   list.each([history, copy], fn(text) {
     assert string.contains(text, "\"image\":\"" <> name <> "\"")
@@ -171,12 +171,12 @@ pub fn an_image_reaches_the_provider_byte_for_byte_test() {
   assert received(bodies) == []
 }
 
-pub fn an_image_of_another_turn_is_refused_before_money_test() {
+pub fn an_image_of_another_turn_is_refused_before_money_test() -> Nil {
   use db <- support.with_database
   let bodies = process.new_subject()
   let context = seeing(db, bodies)
-  let turn = claimed(context, fresh("s"))
-  let other = claimed(context, fresh("s"))
+  let turn = support.claimed(context, support.fresh("s"))
+  let other = support.claimed(context, support.fresh("s"))
   let name = shown(context, other, png(2))
   use image <- list.each([name, string.repeat("0", 64)])
   assert ask(context, turn, "model-1", input(image))
@@ -187,10 +187,10 @@ pub fn an_image_of_another_turn_is_refused_before_money_test() {
   assert cost.settled_micro == 0
 }
 
-pub fn only_images_within_the_limits_are_kept_test() {
+pub fn only_images_within_the_limits_are_kept_test() -> Nil {
   use db <- support.with_database
   let context = seeing(db, process.new_subject())
-  let turn = claimed(context, fresh("s"))
+  let turn = support.claimed(context, support.fresh("s"))
   let largest = <<png(0):bits, 0:size({ { images.byte_limit - 268 } * 8 })>>
   assert bit_array.byte_size(largest) == images.byte_limit
   let _ = shown(context, turn, largest)
@@ -200,7 +200,7 @@ pub fn only_images_within_the_limits_are_kept_test() {
     assert upload(context, turn, content)
       == #(422, "{\"error\":\"not_an_image\"}")
   })
-  assert call(context, turn, turn.token, "images", "image", [
+  assert support.call(context, turn, turn.token, "images", "image", [
       #("content", json.string("not base64!")),
     ])
     == #(422, "{\"error\":\"invalid_body\"}")
@@ -214,10 +214,10 @@ pub fn only_images_within_the_limits_are_kept_test() {
 }
 
 /// Without the lock of the turn several of them would see room for one more.
-pub fn images_at_the_same_time_keep_the_limit_test() {
+pub fn images_at_the_same_time_keep_the_limit_test() -> Nil {
   use db <- support.with_database
   let context = seeing(db, process.new_subject())
-  let turn = claimed(context, fresh("s"))
+  let turn = support.claimed(context, support.fresh("s"))
   let statuses = process.new_subject()
   let count = images.turn_limit + 6
   list.repeat(Nil, count)
@@ -237,26 +237,26 @@ pub fn images_at_the_same_time_keep_the_limit_test() {
   assert list.count(got, fn(status) { status == 409 }) == 6
 }
 
-pub fn only_the_owner_of_a_running_turn_adds_images_test() {
+pub fn only_the_owner_of_a_running_turn_adds_images_test() -> Nil {
   use db <- support.with_database
   let context = seeing(db, process.new_subject())
-  let turn = claimed(context, fresh("s"))
-  let other = claimed(context, fresh("s"))
+  let turn = support.claimed(context, support.fresh("s"))
+  let other = support.claimed(context, support.fresh("s"))
   assert upload(context, support.Turn(..turn, token: other.token), png(1))
     == #(403, "{\"error\":\"other_turn\"}")
   let assert #(200, _) =
-    call(context, turn, turn.token, "fail", "fail", [
+    support.call(context, turn, turn.token, "fail", "fail", [
       #("code", json.string("test")),
     ])
   assert upload(context, turn, png(1))
     == #(409, "{\"error\":\"turn_finished\"}")
 }
 
-pub fn a_model_without_images_takes_none_test() {
+pub fn a_model_without_images_takes_none_test() -> Nil {
   use db <- support.with_database
   let bodies = process.new_subject()
   let context = seeing(db, bodies)
-  let #(key, claim) = support.open_and_claim(context, fresh("s"))
+  let #(key, claim) = support.open_and_claim(context, support.fresh("s"))
   assert string.contains(claim, "\"sees_images\":true")
   let turn =
     support.Turn(
@@ -279,11 +279,11 @@ pub fn a_model_without_images_takes_none_test() {
 }
 
 /// A token costs one microdollar. The text alone fits the limit of the turn.
-pub fn an_image_over_the_limit_of_the_turn_is_not_sent_test() {
+pub fn an_image_over_the_limit_of_the_turn_is_not_sent_test() -> Nil {
   use db <- support.with_database
   let bodies = process.new_subject()
   let context = Context(..seeing(db, bodies), turn_limit_micro: 10_000)
-  let turn = claimed(context, fresh("s"))
+  let turn = support.claimed(context, support.fresh("s"))
   let name = shown(context, turn, png(1))
   assert ask(context, turn, "model-1", input(name))
     == #(409, "{\"error\":\"turn_limit_reached\"}")
@@ -298,14 +298,14 @@ pub fn an_image_over_the_limit_of_the_turn_is_not_sent_test() {
   Nil
 }
 
-pub fn a_removed_result_takes_its_image_along_test() {
+pub fn a_removed_result_takes_its_image_along_test() -> Nil {
   use db <- support.with_database
   let context = seeing(db, process.new_subject())
-  let turn = claimed(context, fresh("s"))
+  let turn = support.claimed(context, support.fresh("s"))
   let name = shown(context, turn, png(1))
   let assert #(200, _) = record(context, turn, "a", Some(name))
   let assert #(200, _) =
-    call(context, turn, turn.token, "edit-result", "edit", [
+    support.call(context, turn, turn.token, "edit-result", "edit", [
       #("result", json.int(3)),
       #("action", json.string("remove")),
     ])
@@ -314,17 +314,17 @@ pub fn a_removed_result_takes_its_image_along_test() {
   assert string.contains(copy, "tool result 3: removed")
   // The full text of the result stays readable, as for any other.
   let assert #(200, part) =
-    call(context, turn, turn.token, "read-result", "read", [
+    support.call(context, turn, turn.token, "read-result", "read", [
       #("result", json.int(3)),
       #("offset", json.int(0)),
     ])
   assert support.text_of(part, "content") == "a.png"
 }
 
-pub fn a_name_that_is_no_digest_is_not_recorded_test() {
+pub fn a_name_that_is_no_digest_is_not_recorded_test() -> Nil {
   use db <- support.with_database
   let context = seeing(db, process.new_subject())
-  let turn = claimed(context, fresh("s"))
+  let turn = support.claimed(context, support.fresh("s"))
   assert record(context, turn, "a", Some("a.png"))
     == #(422, "{\"error\":\"invalid_body\"}")
 }

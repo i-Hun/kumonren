@@ -96,7 +96,7 @@ fn end(ctx: Context, session_id: String) -> Nil {
   Nil
 }
 
-pub fn one_name_is_two_conversations_test() {
+pub fn one_name_is_two_conversations_test() -> Nil {
   use ctx <- with_hub
   let #(ann, bob, name) = #(someone("ann"), someone("bob"), support.fresh("s"))
   assert ask(ctx, ann, name, "private of ann").0 == 200
@@ -116,7 +116,7 @@ pub fn one_name_is_two_conversations_test() {
   end(ctx, stored_id(ctx, bob, unused))
 }
 
-pub fn nobody_reaches_a_conversation_by_its_stored_id_test() {
+pub fn nobody_reaches_a_conversation_by_its_stored_id_test() -> Nil {
   use ctx <- with_hub
   let #(ann, bob, name) = #(someone("ann"), someone("bob"), support.fresh("s"))
   let assert #(200, _) = ask(ctx, ann, name, "Hello")
@@ -136,7 +136,7 @@ pub fn nobody_reaches_a_conversation_by_its_stored_id_test() {
   end(ctx, id)
 }
 
-pub fn a_turn_of_another_person_is_absent_test() {
+pub fn a_turn_of_another_person_is_absent_test() -> Nil {
   use ctx <- with_hub
   let #(ann, bob) = #(someone("ann"), someone("bob"))
   let #(name, other) = #(support.fresh("s"), support.fresh("s"))
@@ -155,7 +155,7 @@ pub fn a_turn_of_another_person_is_absent_test() {
   end(ctx, stored_id(ctx, bob, other))
 }
 
-pub fn the_local_user_keeps_the_old_conversations_test() {
+pub fn the_local_user_keeps_the_old_conversations_test() -> Nil {
   use ctx <- with_hub
   let name = support.fresh("s")
   // A session without an owner, as every one from before the people.
@@ -177,7 +177,7 @@ fn sandbox_of(body: String) -> #(String, String) {
   #(field("name"), field("key"))
 }
 
-pub fn each_person_works_in_their_own_sandbox_test() {
+pub fn each_person_works_in_their_own_sandbox_test() -> Nil {
   use free <- with_hub
   let ctx = support.with_sandboxes(free)
   support.drain(ctx)
@@ -215,7 +215,7 @@ fn stored_in_the_local_sandbox(ctx: Context) -> #(Context, String) {
   #(ctx, stored_id(ctx, bob, name))
 }
 
-pub fn a_second_person_gets_no_key_of_the_local_sandbox_test() {
+pub fn a_second_person_gets_no_key_of_the_local_sandbox_test() -> Nil {
   use free <- with_hub
   let #(ctx, id) = stored_in_the_local_sandbox(support.with_sandboxes(free))
   assert support.claim(ctx, support.fresh("claim")) == #(204, "")
@@ -224,7 +224,7 @@ pub fn a_second_person_gets_no_key_of_the_local_sandbox_test() {
 
 /// An old hub claimed the turn and died before it could end it. Its engine
 /// asks again with the same key.
-pub fn a_replayed_claim_gets_no_key_of_the_local_sandbox_test() {
+pub fn a_replayed_claim_gets_no_key_of_the_local_sandbox_test() -> Nil {
   use free <- with_hub
   let #(ctx, id) = stored_in_the_local_sandbox(support.with_sandboxes(free))
   let key = support.fresh("claim")
@@ -240,7 +240,7 @@ pub fn a_replayed_claim_gets_no_key_of_the_local_sandbox_test() {
 }
 
 /// The hub as `build` puts it together, with the token of its launcher.
-pub fn the_key_of_a_claim_opens_the_sandbox_of_the_person_test() {
+pub fn the_key_of_a_claim_opens_the_sandbox_of_the_person_test() -> Nil {
   use db <- support.with_database
   let token = "launcher-0123456789abcdef0123456789abcdef"
   let config =
@@ -261,7 +261,7 @@ pub fn the_key_of_a_claim_opens_the_sandbox_of_the_person_test() {
 }
 
 /// A turn whose person left while it waited.
-pub fn a_turn_without_a_right_is_never_given_to_an_engine_test() {
+pub fn a_turn_without_a_right_is_never_given_to_an_engine_test() -> Nil {
   use free <- with_hub
   support.drain(free)
   let ctx = Context(..free, is_active: fn(_) { Ok(False) })
@@ -284,7 +284,7 @@ fn claimed(ctx: Context, person: Person, name: String) -> support.Turn {
 }
 
 /// The engine hears what it hears after Stop, and ends the turn.
-pub fn a_running_turn_ends_when_its_person_leaves_test() {
+pub fn a_running_turn_ends_when_its_person_leaves_test() -> Nil {
   use ctx <- with_hub
   let #(bob, name) = #(someone("bob"), support.fresh("s"))
   let turn = claimed(ctx, bob, name)
@@ -298,7 +298,7 @@ pub fn a_running_turn_ends_when_its_person_leaves_test() {
 }
 
 /// A database that is away is not a person who left.
-pub fn without_an_answer_the_turn_goes_on_later_test() {
+pub fn without_an_answer_the_turn_goes_on_later_test() -> Nil {
   use ctx <- with_hub
   let #(bob, name) = #(someone("bob"), support.fresh("s"))
   let turn = claimed(ctx, bob, name)
@@ -327,7 +327,7 @@ pub fn without_an_answer_the_turn_goes_on_later_test() {
 
 /// Every route that serves people. A new one has to be added here, and then it
 /// needs an answer for a foreign conversation.
-pub fn every_route_asks_who_it_is_test() {
+pub fn every_route_asks_who_it_is_test() -> Nil {
   use ctx <- with_hub
   let empty = [#("text", json.string("x"))]
   use #(method, path) <- list.each([

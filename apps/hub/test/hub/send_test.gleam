@@ -11,10 +11,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import hub/action_log_support
 import hub/context.{Context} as hub_context
-import hub/send_support.{
-  answer, arguments, asked, cards, claimed, content, received, resume, send,
-  wait, waiting,
-}
+import hub/send_support
 import hub/support
 import people
 import pog
@@ -23,75 +20,109 @@ import usage
 
 const approved = #(200, "{\"state\":\"approved\",\"replayed\":false}")
 
-pub fn one_yes_gives_exactly_one_send_test() {
+pub fn one_yes_gives_exactly_one_send_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
-  let #(session, turn) = claimed(context)
-  assert send(context, turn, "c1", arguments) == waiting
+  let #(session, turn) = send_support.claimed(context)
+  assert send_support.send(context, turn, "c1", send_support.arguments)
+    == send_support.waiting
   let assert [first] = cards_after_wait(context, session, turn)
-  assert first.arguments == arguments
+  assert first.arguments == send_support.arguments
   assert !first.earlier_unknown
   assert support.states(context, session) == [sessions.Waiting]
-  assert answer(context, session, turn.id, first, "approve") == approved
-  assert answer(context, session, turn.id, first, "approve")
+  assert send_support.answer(context, session, turn.id, first, "approve")
+    == approved
+  assert send_support.answer(context, session, turn.id, first, "approve")
     == #(200, "{\"state\":\"approved\",\"replayed\":true}")
-  let turn = resume(context, session)
-  assert content(send(context, turn, "c1", arguments)) == "delivered"
-  assert content(send(context, turn, "c1", arguments)) == "delivered"
-  let assert [body] = received(hub.sends)
+  let turn = send_support.resume(context, session)
+  assert send_support.content(send_support.send(
+      context,
+      turn,
+      "c1",
+      send_support.arguments,
+    ))
+    == "delivered"
+  assert send_support.content(send_support.send(
+      context,
+      turn,
+      "c1",
+      send_support.arguments,
+    ))
+    == "delivered"
+  let assert [body] = send_support.received(hub.sends)
   assert string.contains(body, "\"arguments\":{\"text\":\"hello\"}")
   assert string.contains(body, "\"send_id\":\"" <> first.id <> "\"")
   assert string.length(first.id) <= 128
 }
 
 fn cards_after_wait(context, session, turn) {
-  let assert #(200, _) = wait(context, turn)
-  cards(context, session)
+  let assert #(200, _) = send_support.wait(context, turn)
+  send_support.cards(context, session)
 }
 
-pub fn asking_again_keeps_the_card_and_its_deadline_test() {
+pub fn asking_again_keeps_the_card_and_its_deadline_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
-  let #(session, turn, first) = asked(context)
-  assert wait(context, turn) == #(409, "{\"error\":\"claim_lost\"}")
+  let #(session, turn, first) = send_support.asked(context)
+  assert send_support.wait(context, turn)
+    == #(409, "{\"error\":\"claim_lost\"}")
   // The engine died while the turn waited: nobody else gets the turn.
   assert sessions.claim_turn(context.turns, turn.claim_key, 60, False)
     == Error(sessions.ClaimFinished)
-  assert cards(context, session) == [first]
-  assert answer(context, session, turn.id, first, "approve") == approved
-  let turn = resume(context, session)
-  assert content(send(context, turn, "c1", arguments)) == "delivered"
-  assert list.length(received(hub.sends)) == 1
+  assert send_support.cards(context, session) == [first]
+  assert send_support.answer(context, session, turn.id, first, "approve")
+    == approved
+  let turn = send_support.resume(context, session)
+  assert send_support.content(send_support.send(
+      context,
+      turn,
+      "c1",
+      send_support.arguments,
+    ))
+    == "delivered"
+  assert list.length(send_support.received(hub.sends)) == 1
 }
 
-pub fn an_engine_that_died_before_the_wait_asks_the_same_question_test() {
+pub fn an_engine_that_died_before_the_wait_asks_the_same_question_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
-  let #(session, turn) = claimed(context)
-  assert send(context, turn, "c1", arguments) == waiting
+  let #(session, turn) = send_support.claimed(context)
+  assert send_support.send(context, turn, "c1", send_support.arguments)
+    == send_support.waiting
   let assert Ok(Some(before)) = approvals.open_question(hub.db, turn.id)
   let assert Ok(Nil) = sessions.release_claim(hub.db, turn.id, 1)
-  let turn = resume(context, session)
-  assert send(context, turn, "c1", arguments) == waiting
+  let turn = send_support.resume(context, session)
+  assert send_support.send(context, turn, "c1", send_support.arguments)
+    == send_support.waiting
   assert approvals.open_question(hub.db, turn.id) == Ok(Some(before))
-  assert received(hub.sends) == []
+  assert send_support.received(hub.sends) == []
 }
 
-pub fn a_no_sends_nothing_and_other_arguments_get_a_new_card_test() {
+pub fn a_no_sends_nothing_and_other_arguments_get_a_new_card_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
-  let #(session, turn, first) = asked(context)
-  assert answer(context, session, turn.id, first, "deny")
+  let #(session, turn, first) = send_support.asked(context)
+  assert send_support.answer(context, session, turn.id, first, "deny")
     == #(200, "{\"state\":\"denied\",\"replayed\":false}")
-  let turn = resume(context, session)
+  let turn = send_support.resume(context, session)
   assert string.contains(
-    content(send(context, turn, "c1", arguments)),
+    send_support.content(send_support.send(
+      context,
+      turn,
+      "c1",
+      send_support.arguments,
+    )),
     "denied",
   )
   // The same call with other arguments is not what anybody saw.
   let mark = action_log_support.mark(hub.db)
   assert string.contains(
-    content(send(context, turn, "c1", "{\"text\":\"changed\"}")),
+    send_support.content(send_support.send(
+      context,
+      turn,
+      "c1",
+      "{\"text\":\"changed\"}",
+    )),
     "not sent",
   )
   let assert [refused] =
@@ -102,61 +133,77 @@ pub fn a_no_sends_nothing_and_other_arguments_get_a_new_card_test() {
   assert refused.action.outcome == audit.Denied
   assert dict.get(refused.action.facts, "reason")
     == Ok(audit.Code("reused_call_id"))
-  assert send(context, turn, "c2", "{\"text\":\"changed\"}") == waiting
+  assert send_support.send(context, turn, "c2", "{\"text\":\"changed\"}")
+    == send_support.waiting
   let assert [second] = cards_after_wait(context, session, turn)
   assert second.id != first.id
   assert second.digest != first.digest
-  assert received(hub.sends) == []
+  assert send_support.received(hub.sends) == []
 }
 
-pub fn no_answer_until_the_deadline_sends_nothing_test() {
+pub fn no_answer_until_the_deadline_sends_nothing_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = Context(..hub.context, approval_seconds: 1)
-  let #(session, turn, card) = asked(context)
+  let #(session, turn, card) = send_support.asked(context)
   process.sleep(1200)
-  assert answer(context, session, turn.id, card, "approve")
+  assert send_support.answer(context, session, turn.id, card, "approve")
     == #(409, "{\"error\":\"approval_expired\"}")
-  let turn = resume(context, session)
+  let turn = send_support.resume(context, session)
   assert string.contains(
-    content(send(context, turn, "c1", arguments)),
+    send_support.content(send_support.send(
+      context,
+      turn,
+      "c1",
+      send_support.arguments,
+    )),
     "deadline",
   )
-  assert received(hub.sends) == []
+  assert send_support.received(hub.sends) == []
 }
 
-pub fn a_stale_digest_or_an_unknown_card_is_refused_test() {
+pub fn a_stale_digest_or_an_unknown_card_is_refused_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
-  let #(session, turn, card) = asked(context)
+  let #(session, turn, card) = send_support.asked(context)
   let stale = send_support.Card(..card, digest: "sha256:00")
-  assert answer(context, session, turn.id, stale, "approve")
+  assert send_support.answer(context, session, turn.id, stale, "approve")
     == #(409, "{\"error\":\"approval_stale\"}")
-  let #(other, other_turn, _) = asked(context)
-  assert answer(context, other, other_turn.id, card, "approve")
+  let #(other, other_turn, _) = send_support.asked(context)
+  assert send_support.answer(context, other, other_turn.id, card, "approve")
     == #(404, "{\"error\":\"unknown_approval\"}")
-  assert answer(context, session, turn.id, card, "maybe")
+  assert send_support.answer(context, session, turn.id, card, "maybe")
     == #(422, "{\"error\":\"invalid_body\"}")
   assert support.states(context, session) == [sessions.Waiting]
-  assert received(hub.sends) == []
+  assert send_support.received(hub.sends) == []
 }
 
-pub fn a_right_that_is_gone_after_the_yes_sends_nothing_test() {
+pub fn a_right_that_is_gone_after_the_yes_sends_nothing_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
-  let #(session, turn, card) = asked(context)
-  assert answer(context, session, turn.id, card, "approve") == approved
-  let turn = resume(context, session)
+  let #(session, turn, card) = send_support.asked(context)
+  assert send_support.answer(context, session, turn.id, card, "approve")
+    == approved
+  let turn = send_support.resume(context, session)
   let gone = Context(..context, is_active: fn(_) { Ok(False) })
-  assert string.contains(content(send(gone, turn, "c1", arguments)), "right")
-  assert received(hub.sends) == []
+  assert string.contains(
+    send_support.content(send_support.send(
+      gone,
+      turn,
+      "c1",
+      send_support.arguments,
+    )),
+    "right",
+  )
+  assert send_support.received(hub.sends) == []
 }
 
-pub fn an_empty_budget_after_the_yes_sends_nothing_test() {
+pub fn an_empty_budget_after_the_yes_sends_nothing_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
-  let #(session, turn, card) = asked(context)
-  assert answer(context, session, turn.id, card, "approve") == approved
-  let turn = resume(context, session)
+  let #(session, turn, card) = send_support.asked(context)
+  assert send_support.answer(context, session, turn.id, card, "approve")
+    == approved
+  let turn = send_support.resume(context, session)
   let limit = fn(micro) {
     let assert Ok(Nil) =
       usage.set_budget(
@@ -167,81 +214,118 @@ pub fn an_empty_budget_after_the_yes_sends_nothing_test() {
       )
   }
   let _ = limit(0)
-  let text = content(send(context, turn, "c1", arguments))
+  let text =
+    send_support.content(send_support.send(
+      context,
+      turn,
+      "c1",
+      send_support.arguments,
+    ))
   let _ = limit(1_000_000_000)
   assert string.contains(text, "budget")
-  assert received(hub.sends) == []
+  assert send_support.received(hub.sends) == []
 }
 
-pub fn a_hub_that_died_after_the_record_sends_nothing_test() {
+pub fn a_hub_that_died_after_the_record_sends_nothing_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
-  let #(session, turn, card) = asked(context)
-  assert answer(context, session, turn.id, card, "approve") == approved
-  let turn = resume(context, session)
+  let #(session, turn, card) = send_support.asked(context)
+  assert send_support.answer(context, session, turn.id, card, "approve")
+    == approved
+  let turn = send_support.resume(context, session)
   let assert Ok(Nil) =
     pog.transaction(hub.db, fn(tx) {
-      approvals.use_for_send(tx, card.id, turn.id, "c1", "send", arguments)
+      approvals.use_for_send(
+        tx,
+        card.id,
+        turn.id,
+        "c1",
+        "send",
+        send_support.arguments,
+      )
     })
   assert string.contains(
-    content(send(context, turn, "c1", arguments)),
+    send_support.content(send_support.send(
+      context,
+      turn,
+      "c1",
+      send_support.arguments,
+    )),
     "outcome unknown",
   )
-  assert received(hub.sends) == []
+  assert send_support.received(hub.sends) == []
 }
 
-pub fn a_lost_reply_is_unknown_and_the_next_card_says_so_test() {
+pub fn a_lost_reply_is_unknown_and_the_next_card_says_so_test() -> Nil {
   use hub <- send_support.hub(Error(Nil))
   let context = hub.context
-  let #(session, turn, card) = asked(context)
-  assert answer(context, session, turn.id, card, "approve") == approved
-  let turn = resume(context, session)
-  let first = content(send(context, turn, "c1", arguments))
+  let #(session, turn, card) = send_support.asked(context)
+  assert send_support.answer(context, session, turn.id, card, "approve")
+    == approved
+  let turn = send_support.resume(context, session)
+  let first =
+    send_support.content(send_support.send(
+      context,
+      turn,
+      "c1",
+      send_support.arguments,
+    ))
   assert string.contains(first, "outcome unknown")
-  assert content(send(context, turn, "c1", arguments)) == first
-  assert list.length(received(hub.sends)) == 1
-  assert send(context, turn, "c2", arguments) == waiting
+  assert send_support.content(send_support.send(
+      context,
+      turn,
+      "c1",
+      send_support.arguments,
+    ))
+    == first
+  assert list.length(send_support.received(hub.sends)) == 1
+  assert send_support.send(context, turn, "c2", send_support.arguments)
+    == send_support.waiting
   let assert [second] = cards_after_wait(context, session, turn)
   assert second.earlier_unknown
 }
 
-pub fn twenty_same_calls_at_once_send_once_test() {
+pub fn twenty_same_calls_at_once_send_once_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
-  let #(session, turn, card) = asked(context)
-  assert answer(context, session, turn.id, card, "approve") == approved
-  let turn = resume(context, session)
+  let #(session, turn, card) = send_support.asked(context)
+  assert send_support.answer(context, session, turn.id, card, "approve")
+    == approved
+  let turn = send_support.resume(context, session)
   let done = process.new_subject()
   list.each(list.repeat(Nil, 20), fn(_) {
     process.spawn(fn() {
-      process.send(done, send(context, turn, "c1", arguments))
+      process.send(
+        done,
+        send_support.send(context, turn, "c1", send_support.arguments),
+      )
     })
   })
   list.each(list.repeat(Nil, 20), fn(_) {
     let assert Ok(#(200, _)) = process.receive(done, within: 30_000)
   })
-  assert list.length(received(hub.sends)) == 1
+  assert list.length(send_support.received(hub.sends)) == 1
 }
 
-pub fn stop_ends_a_waiting_turn_and_refuses_the_answer_test() {
+pub fn stop_ends_a_waiting_turn_and_refuses_the_answer_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
-  let #(session, turn, card) = asked(context)
+  let #(session, turn, card) = send_support.asked(context)
   let path = "/api/v1/sessions/" <> session <> "/turns/" <> turn.id <> "/stop"
   assert support.send(
       context,
       support.post(path, support.access_token, "s", []),
     )
     == #(200, "{\"state\":\"stopped\"}")
-  assert answer(context, session, turn.id, card, "approve")
+  assert send_support.answer(context, session, turn.id, card, "approve")
     == #(409, "{\"error\":\"turn_finished\"}")
-  assert received(hub.sends) == []
+  assert send_support.received(hub.sends) == []
 }
 
-pub fn a_message_to_a_waiting_turn_is_the_next_one_test() {
+pub fn a_message_to_a_waiting_turn_is_the_next_one_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
-  let #(session, _, _) = asked(context)
+  let #(session, _, _) = send_support.asked(context)
   let path = "/api/v1/sessions/" <> session <> "/messages"
   let assert #(202, _) =
     support.send(
@@ -255,22 +339,22 @@ pub fn a_message_to_a_waiting_turn_is_the_next_one_test() {
   Nil
 }
 
-pub fn the_tool_is_granted_only_with_a_receiver_test() {
+pub fn the_tool_is_granted_only_with_a_receiver_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let #(_, body) = support.open_and_claim(hub.context, support.fresh("send"))
   assert string.contains(body, "\"tools\":[\"atlas.read\",\"send\"]")
   let without = Context(..hub.context, send: None)
   let #(_, body) = support.open_and_claim(without, support.fresh("send"))
   assert string.contains(body, "\"tools\":[\"atlas.read\"]")
-  let #(_, turn) = claimed(without)
-  assert send(without, turn, "c1", arguments)
+  let #(_, turn) = send_support.claimed(without)
+  assert send_support.send(without, turn, "c1", send_support.arguments)
     == #(403, "{\"error\":\"tool_denied\"}")
 }
 
-pub fn the_page_shows_the_card_and_its_form_decides_test() {
+pub fn the_page_shows_the_card_and_its_form_decides_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
-  let #(session, turn, card) = asked(context)
+  let #(session, turn, card) = send_support.asked(context)
   let page = send_support.page(context, session)
   assert string.contains(page, "value=\"approve\"")
   assert string.contains(page, "value=\"deny\"")
@@ -282,9 +366,9 @@ pub fn the_page_shows_the_card_and_its_form_decides_test() {
 
 /// The journal of a held call, as the engines write it: the next one marks the
 /// start again, and nobody marks a started call twice.
-pub fn a_call_held_after_its_start_mark_starts_again_test() {
+pub fn a_call_held_after_its_start_mark_starts_again_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
-  let #(_, turn) = claimed(hub.context)
+  let #(_, turn) = send_support.claimed(hub.context)
   let record = fn(key, event) {
     support.call(hub.context, turn, turn.token, "events", key, [
       #("events", json.preprocessed_array([json.object(event)])),
@@ -297,7 +381,7 @@ pub fn a_call_held_after_its_start_mark_starts_again_test() {
     json.object([
       #("id", json.string("c1")),
       #("name", json.string("send")),
-      #("arguments", json.string(arguments)),
+      #("arguments", json.string(send_support.arguments)),
     ])
   assert record("j0", [
       #("kind", json.string("assistant")),
@@ -311,10 +395,10 @@ pub fn a_call_held_after_its_start_mark_starts_again_test() {
   assert record("j4", mark("started")) == 200
 }
 
-pub fn a_text_that_the_person_cannot_see_as_sent_is_refused_test() {
+pub fn a_text_that_the_person_cannot_see_as_sent_is_refused_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
-  let #(session, turn) = claimed(context)
+  let #(session, turn) = send_support.claimed(context)
   list.each(
     [
       "\u{202E}", "\u{E0041}", "\u{200B}", "\u{200D}", "\u{FE0F}", "\u{00AD}",
@@ -323,29 +407,36 @@ pub fn a_text_that_the_person_cannot_see_as_sent_is_refused_test() {
     fn(mark) {
       let text = "{\"text\":\"pay " <> mark <> "100\"}"
       assert string.contains(
-        content(send(context, turn, "c1", text)),
+        send_support.content(send_support.send(context, turn, "c1", text)),
         "invisible",
       )
     },
   )
-  assert cards(context, session) == []
-  assert received(hub.sends) == []
+  assert send_support.cards(context, session) == []
+  assert send_support.received(hub.sends) == []
 }
 
-pub fn a_call_id_too_long_for_a_key_is_refused_test() {
+pub fn a_call_id_too_long_for_a_key_is_refused_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
-  let #(_, turn) = claimed(context)
-  let reply = send(context, turn, string.repeat("x", 300), arguments)
+  let #(_, turn) = send_support.claimed(context)
+  let reply =
+    send_support.send(
+      context,
+      turn,
+      string.repeat("x", 300),
+      send_support.arguments,
+    )
   assert reply == #(422, "{\"error\":\"invalid_body\"}")
 }
 
-pub fn a_person_over_their_limit_after_the_yes_sends_nothing_test() {
+pub fn a_person_over_their_limit_after_the_yes_sends_nothing_test() -> Nil {
   use hub <- send_support.hub(Ok("delivered"))
   let context = hub.context
-  let #(session, turn, card) = asked(context)
-  assert answer(context, session, turn.id, card, "approve") == approved
-  let turn = resume(context, session)
+  let #(session, turn, card) = send_support.asked(context)
+  assert send_support.answer(context, session, turn.id, card, "approve")
+    == approved
+  let turn = send_support.resume(context, session)
   let limit = fn(micro) {
     let assert Ok(Nil) =
       usage.set_limit(
@@ -356,8 +447,14 @@ pub fn a_person_over_their_limit_after_the_yes_sends_nothing_test() {
       )
   }
   let _ = limit(Some(0))
-  let text = content(send(context, turn, "c1", arguments))
+  let text =
+    send_support.content(send_support.send(
+      context,
+      turn,
+      "c1",
+      send_support.arguments,
+    ))
   let _ = limit(None)
   assert string.contains(text, "budget")
-  assert received(hub.sends) == []
+  assert send_support.received(hub.sends) == []
 }

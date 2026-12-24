@@ -295,7 +295,7 @@ fn check_scenario(db: pog.Connection, scenario: Scenario) -> Nil {
 /// Every series of temporary refusals followed by a complete answer or a final
 /// refusal: whatever the step it ends at, the reserves and the settlements
 /// agree with the budget.
-pub fn reserves_and_settlements_agree_at_any_step_test() {
+pub fn reserves_and_settlements_agree_at_any_step_test() -> Nil {
   use db <- with_db
   let config =
     qcheck.default_config()
@@ -313,7 +313,7 @@ pub fn reserves_and_settlements_agree_at_any_step_test() {
 
 /// Three temporary refusals end the series at the limit of attempts, and the
 /// answer that would have been next is never sent.
-pub fn the_third_refusal_ends_the_series_test() {
+pub fn the_third_refusal_ends_the_series_test() -> Nil {
   use db <- with_db
   let store = usage.postgres(db)
   let meter = models.meter(store)
@@ -360,7 +360,7 @@ pub fn the_third_refusal_ends_the_series_test() {
 
 /// A lost settlement reply is not lost money: the real price is counted and
 /// the hold of that attempt is gone.
-pub fn a_lost_settlement_reply_is_counted_at_the_real_price_test() {
+pub fn a_lost_settlement_reply_is_counted_at_the_real_price_test() -> Nil {
   use db <- with_db
   let store = usage.postgres(db)
   let route = allowed_route()
@@ -672,7 +672,7 @@ type Cut {
 /// The worker is killed between two operations at every step of a series
 /// 429 -> complete answer, and then the same call with the same request id is
 /// repeated. Whatever the step, the books of the account agree.
-pub fn every_cut_point_of_a_429_then_answer_holds_test() {
+pub fn every_cut_point_of_a_429_then_answer_holds_test() -> Nil {
   use db <- with_db
   let route = allowed_route()
   let scenario =
@@ -687,7 +687,7 @@ pub fn every_cut_point_of_a_429_then_answer_holds_test() {
 
 /// A random series of replies and a random cut point: the repeat of the same
 /// call never breaks the account.
-pub fn a_killed_call_and_its_repeat_keep_the_books_test() {
+pub fn a_killed_call_and_its_repeat_keep_the_books_test() -> Nil {
   use db <- with_db
   let config =
     qcheck.default_config()

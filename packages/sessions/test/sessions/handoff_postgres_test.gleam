@@ -20,7 +20,7 @@ fn open_in(turns, messages, name) {
   #(id, support.open_turn(turns, id, sequence))
 }
 
-pub fn one_engine_releases_and_one_reclaims_test() {
+pub fn one_engine_releases_and_one_reclaims_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let #(id, turn) = open(turns, messages)
@@ -59,7 +59,7 @@ pub fn one_engine_releases_and_one_reclaims_test() {
     == ["turn.opened", "turn.claimed", "turn.released", "turn.claimed"]
 }
 
-pub fn release_waits_for_a_held_renewal_then_fences_late_packets_test() {
+pub fn release_waits_for_a_held_renewal_then_fences_late_packets_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let turn =
@@ -81,7 +81,7 @@ pub fn release_waits_for_a_held_renewal_then_fences_late_packets_test() {
   assert turn_id == turn
 }
 
-pub fn release_rechecks_the_lease_after_waiting_for_the_lock_test() {
+pub fn release_rechecks_the_lease_after_waiting_for_the_lock_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let turn = support.claimed_briefly(turns, messages, support.fresh("session"))
@@ -105,7 +105,7 @@ type Race {
   Release(Result(Nil, sessions.Refusal))
 }
 
-pub fn a_stop_racing_release_never_reopens_the_turn_test() {
+pub fn a_stop_racing_release_never_reopens_the_turn_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let name = support.fresh("sandbox")

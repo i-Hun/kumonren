@@ -30,7 +30,7 @@ fn refused(command) -> domain.Invalid {
   invalid
 }
 
-pub fn the_answer_is_completed_test() {
+pub fn the_answer_is_completed_test() -> Nil {
   let seen = fn(request) {
     let assert #("turn-1", 7, "the answer", "") = domain.complete_parts(request)
     Ok(domain.Completed)
@@ -38,12 +38,12 @@ pub fn the_answer_is_completed_test() {
   assert handler.handle(store(seen), command) == Ok(domain.Completed)
 }
 
-pub fn a_repeated_answer_is_completed_before_test() {
+pub fn a_repeated_answer_is_completed_before_test() -> Nil {
   let before = fn(_) { Ok(domain.CompletedBefore) }
   assert handler.handle(store(before), command) == Ok(domain.CompletedBefore)
 }
 
-pub fn refusals_are_typed_test() {
+pub fn refusals_are_typed_test() -> Nil {
   let refusing = fn(refusal) { fn(_) { Error(ports.StoreRefused(refusal)) } }
   assert handler.handle(store(refusing(domain.NotClaimed)), command)
     == Error(handler.NotClaimed)
@@ -57,7 +57,7 @@ pub fn refusals_are_typed_test() {
     == Error(handler.UnknownTurn)
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   assert handler.handle(store(fn(_) { Error(ports.StoreUnavailable) }), command)
     == Error(handler.TryAgain)
   let defect = fn(_) { Error(ports.StoreDefect("x")) }
@@ -65,7 +65,7 @@ pub fn store_errors_stay_typed_test() {
     == Error(handler.StoreDefect("x"))
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   assert refused(handler.Command(..command, turn_id: ""))
     == domain.InvalidTurnId
   assert refused(handler.Command(..command, claim_number: 0))

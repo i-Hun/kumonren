@@ -16,7 +16,7 @@ fn fresh(prefix: String) -> String {
   prefix <> "-" <> int.to_string(int.random(1_000_000_000))
 }
 
-pub fn a_full_cap_of_a_share_refuses_the_reservation_test() {
+pub fn a_full_cap_of_a_share_refuses_the_reservation_test() -> Nil {
   let assert Ok(url) = envoy.get("DATABASE_URL")
   let assert Ok(config) = storage.pool(process.new_name("limit_pool"), url, 2)
   let assert Ok(started) = pog.start(config)

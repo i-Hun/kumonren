@@ -12,7 +12,7 @@ fn active(answer) -> Result(Bool, ports.StoreError) {
   |> handler.handle(fake.person.id)
 }
 
-pub fn only_a_clear_yes_is_a_yes_test() {
+pub fn only_a_clear_yes_is_a_yes_test() -> Nil {
   let known = Known(fake.person, disabled: False, vouched: Some(0))
   assert active(Ok(Some(known))) == Ok(True)
   assert active(Ok(Some(Known(..known, vouched: Some(domain.age_limit - 1)))))
@@ -25,12 +25,12 @@ pub fn only_a_clear_yes_is_a_yes_test() {
 }
 
 /// Otherwise a lost connection would look like a disabled person.
-pub fn no_answer_is_not_a_no_test() {
+pub fn no_answer_is_not_a_no_test() -> Nil {
   use error <- list.each([ports.StoreUnavailable, ports.StoreDefect("broken")])
   assert active(Error(error)) == Error(error)
 }
 
-pub fn the_local_user_needs_no_provider_test() {
+pub fn the_local_user_needs_no_provider_test() -> Nil {
   let local = domain.Person("local", "local", "local", "Local user")
   assert active(Ok(Some(Known(local, disabled: False, vouched: None))))
     == Ok(True)

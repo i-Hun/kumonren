@@ -18,7 +18,7 @@ pub type Race {
   Failure(Result(sessions.Failed, sessions.Refusal))
 }
 
-pub fn concurrent_completions_store_one_answer_test() {
+pub fn concurrent_completions_store_one_answer_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -42,7 +42,7 @@ pub fn concurrent_completions_store_one_answer_test() {
   assert done_events == 1
 }
 
-pub fn different_answers_at_once_leave_one_answer_test() {
+pub fn different_answers_at_once_leave_one_answer_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -70,7 +70,7 @@ pub fn different_answers_at_once_leave_one_answer_test() {
   assert list.contains(answers, answer)
 }
 
-pub fn complete_and_fail_at_once_agree_test() {
+pub fn complete_and_fail_at_once_agree_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -113,7 +113,7 @@ pub fn complete_and_fail_at_once_agree_test() {
   }
 }
 
-pub fn complete_refusals_test() {
+pub fn complete_refusals_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -160,7 +160,7 @@ pub fn complete_refusals_test() {
     == Error(sessions.TurnFinished)
 }
 
-pub fn fail_refusals_test() {
+pub fn fail_refusals_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -221,7 +221,7 @@ pub fn fail_refusals_test() {
     == Error(sessions.NotClaimed)
 }
 
-pub fn read_turn_refuses_invalid_and_unknown_ids_test() {
+pub fn read_turn_refuses_invalid_and_unknown_ids_test() -> Nil {
   use _, _, db <- support.with_turns
   assert sessions.read_turn(db, turn_id: "bad/id")
     == Error(sessions.InvalidTurnId)
@@ -229,7 +229,7 @@ pub fn read_turn_refuses_invalid_and_unknown_ids_test() {
     == Error(sessions.UnknownTurn)
 }
 
-pub fn multiline_draft_answer_test() {
+pub fn multiline_draft_answer_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -258,7 +258,7 @@ pub fn multiline_draft_answer_test() {
   assert support.events(db, turn_id) == events
 }
 
-pub fn audit_has_no_content_test() {
+pub fn audit_has_no_content_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -301,7 +301,7 @@ pub fn audit_has_no_content_test() {
   assert support.number_fact(done_event, "draft_bytes") == Ok(27)
 }
 
-pub fn fresh_agent_second_trial_test() {
+pub fn fresh_agent_second_trial_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -347,7 +347,7 @@ pub fn fresh_agent_second_trial_test() {
   Nil
 }
 
-pub fn refused_operation_writes_no_event_test() {
+pub fn refused_operation_writes_no_event_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let session_id = support.fresh("session")
@@ -366,7 +366,7 @@ pub fn refused_operation_writes_no_event_test() {
 }
 
 /// A finished turn ends its journal, so no module can add a step to it.
-pub fn a_finished_turn_takes_no_event_test() {
+pub fn a_finished_turn_takes_no_event_test() -> Nil {
   use turns, messages, db <- support.with_turns
   support.drain(turns, 1)
   let done = support.claimed_turn(turns, messages, support.fresh("s"), "first")

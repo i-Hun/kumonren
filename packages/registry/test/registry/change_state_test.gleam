@@ -24,7 +24,7 @@ fn change(
   )
 }
 
-pub fn a_checked_step_reaches_the_store_test() {
+pub fn a_checked_step_reaches_the_store_test() -> Nil {
   use #(step, expected) <- list.each([
     #(registry.Submit, domain.Submit),
     #(registry.Publish, domain.Publish),
@@ -45,7 +45,7 @@ pub fn a_checked_step_reaches_the_store_test() {
   assert change(store, 2, "abc", step, "ann") == Ok(registry.Done)
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   let store = fake.unreachable()
   assert change(store, 0, "abc", registry.Submit, "ann")
     == Error(registry.Invalid("version"))
@@ -55,7 +55,7 @@ pub fn invalid_input_never_reaches_the_store_test() {
     == Error(registry.Invalid("person"))
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   use #(error, refusal) <- list.each(fake.errors())
   let store =
     ports.Store(..fake.unreachable(), change_state: fn(_, _) { Error(error) })

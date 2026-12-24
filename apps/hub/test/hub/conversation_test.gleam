@@ -82,7 +82,7 @@ fn messages(body: String, field: String) {
   messages
 }
 
-pub fn second_model_request_sees_the_first_question_and_answer_test() {
+pub fn second_model_request_sees_the_first_question_and_answer_test() -> Nil {
   let ctx = personal()
   let session = support.fresh("dialog")
   let question = "Remember the colour of " <> session
@@ -149,7 +149,7 @@ fn edit(ctx: Context, turn: Turn, key: String) {
 
 const reused = #(409, "{\"error\":\"idempotency_key_reused\"}")
 
-pub fn a_journal_batch_or_edit_owns_its_key_before_a_summary_test() {
+pub fn a_journal_batch_or_edit_owns_its_key_before_a_summary_test() -> Nil {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   let ctx = Context(..personal(), provider: Some(provider), input_tokens: 3000)
@@ -176,7 +176,7 @@ pub fn a_journal_batch_or_edit_owns_its_key_before_a_summary_test() {
   check(True)
 }
 
-pub fn an_engine_cannot_publish_a_summary_of_its_choice_test() {
+pub fn an_engine_cannot_publish_a_summary_of_its_choice_test() -> Nil {
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
   let ctx = Context(..personal(), provider: Some(provider))
@@ -194,7 +194,7 @@ pub fn an_engine_cannot_publish_a_summary_of_its_choice_test() {
   assert !string.contains(ready, "private result")
 }
 
-pub fn a_paid_session_summary_survives_the_next_turn_test() {
+pub fn a_paid_session_summary_survives_the_next_turn_test() -> Nil {
   let sends = process.new_subject()
   let provider =
     models.provider(fn(request) {
@@ -286,7 +286,7 @@ pub fn a_paid_session_summary_survives_the_next_turn_test() {
     ]
 }
 
-pub fn a_paid_retry_after_a_later_cut_does_not_rewind_or_charge_test() {
+pub fn a_paid_retry_after_a_later_cut_does_not_rewind_or_charge_test() -> Nil {
   let sends = process.new_subject()
   let provider =
     models.provider(fn(request) {
@@ -323,7 +323,7 @@ pub fn a_paid_retry_after_a_later_cut_does_not_rewind_or_charge_test() {
   assert support.count(sends) == 2
 }
 
-pub fn only_checked_answers_cross_turns_test() {
+pub fn only_checked_answers_cross_turns_test() -> Nil {
   let ctx = personal()
   let session = support.fresh("private")
   let partial = fn(question) {

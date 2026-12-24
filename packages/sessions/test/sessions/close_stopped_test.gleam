@@ -12,12 +12,12 @@ fn answered(
   handler.handle(ports.TurnStore(..fake.turns(), close_stopped: fn() { reply }))
 }
 
-pub fn the_closed_turn_is_named_test() {
+pub fn the_closed_turn_is_named_test() -> Nil {
   assert answered(Ok(Some("turn-1"))) == Ok(Some("turn-1"))
   assert answered(Ok(None)) == Ok(None)
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   assert answered(Error(ports.StoreUnavailable)) == Error(handler.TryAgain)
   assert answered(Error(ports.StoreDefect("x")))
     == Error(handler.StoreDefect("x"))

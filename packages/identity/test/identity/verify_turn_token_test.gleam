@@ -71,17 +71,17 @@ fn signature_bytes(token: String) -> Result(BitArray, Nil) {
   }
 }
 
-pub fn grant_survives_a_token_test() {
+pub fn grant_survives_a_token_test() -> Nil {
   let token = fixtures.issued()
   assert fixtures.verify(token, 1000, "turn-1") == Ok(fixtures.grant())
 }
 
-pub fn another_turn_is_named_test() {
+pub fn another_turn_is_named_test() -> Nil {
   let token = fixtures.issued()
   assert fixtures.verify(token, 1000, "turn-2") == Error(identity.OtherTurn)
 }
 
-pub fn another_key_is_forged_test() {
+pub fn another_key_is_forged_test() -> Nil {
   let token = fixtures.issued()
   assert identity.verify_turn_token(
       fixtures.other_key(),
@@ -92,7 +92,7 @@ pub fn another_key_is_forged_test() {
     == Error(identity.Forged)
 }
 
-pub fn expiry_is_exact_test() {
+pub fn expiry_is_exact_test() -> Nil {
   let token =
     fixtures.issue_at(now: 1000, grant: fixtures.grant(), lifetime_seconds: 60)
   assert fixtures.verify(token, 1059, "turn-1") == Ok(fixtures.grant())
@@ -105,7 +105,7 @@ pub fn expiry_is_exact_test() {
   assert fixtures.verify(longer, 1900, "turn-1") == Error(identity.Expired)
 }
 
-pub fn every_changed_character_is_refused_test() {
+pub fn every_changed_character_is_refused_test() -> Nil {
   let token = fixtures.issued()
   let assert [header, payload, signature] = string.split(token, on: ".")
   let assert Ok(original_signature) = bit_array.base64_url_decode(signature)
@@ -134,7 +134,7 @@ pub fn every_changed_character_is_refused_test() {
   })
 }
 
-pub fn wider_tools_glued_to_old_signature_are_forged_test() {
+pub fn wider_tools_glued_to_old_signature_are_forged_test() -> Nil {
   let token = fixtures.issued()
   let assert [header, _, signature] = string.split(token, on: ".")
   let wider =
@@ -143,7 +143,7 @@ pub fn wider_tools_glued_to_old_signature_are_forged_test() {
   forged(string.concat([header, ".", payload, ".", signature]))
 }
 
-pub fn signed_without_issuer_and_audience_is_forged_test() {
+pub fn signed_without_issuer_and_audience_is_forged_test() -> Nil {
   let json =
     json.object([
       #("turn", json.string("turn-1")),
@@ -158,12 +158,12 @@ pub fn signed_without_issuer_and_audience_is_forged_test() {
   forged(signed(json))
 }
 
-pub fn signed_for_another_audience_is_forged_test() {
+pub fn signed_for_another_audience_is_forged_test() -> Nil {
   let grant = fixtures.grant()
   forged(signed(payload_json(grant, 1100, "kumoren.session")))
 }
 
-pub fn signed_with_invalid_grant_is_forged_test() {
+pub fn signed_with_invalid_grant_is_forged_test() -> Nil {
   let grant = identity.Grant(..fixtures.grant(), agent: "")
   forged(signed(payload_json(grant, 1100, "kumoren.turn")))
   let grant =
@@ -174,14 +174,14 @@ pub fn signed_with_invalid_grant_is_forged_test() {
 }
 
 /// A token from before claims had numbers names no claim.
-pub fn signed_without_a_claim_is_forged_test() {
+pub fn signed_without_a_claim_is_forged_test() -> Nil {
   let text = payload_json(fixtures.grant(), 1100, "kumoren.turn")
   let without = string.replace(text, "\"claim\":3,", "")
   assert without != text
   forged(signed(without))
 }
 
-pub fn signed_with_another_shape_is_forged_test() {
+pub fn signed_with_another_shape_is_forged_test() -> Nil {
   let json =
     json.object([
       #("iss", json.string("kumoren")),
@@ -194,7 +194,7 @@ pub fn signed_with_another_shape_is_forged_test() {
 }
 
 /// The public key is known to everyone, so nothing made from it may pass.
-pub fn a_header_cannot_choose_the_algorithm_test() {
+pub fn a_header_cannot_choose_the_algorithm_test() -> Nil {
   let assert [_, claims, signature] = string.split(fixtures.issued(), on: ".")
   let assert Ok(x) =
     json.parse(
@@ -220,7 +220,7 @@ pub fn a_header_cannot_choose_the_algorithm_test() {
 }
 
 /// The format before key pairs.
-pub fn a_token_of_the_shared_secret_is_forged_test() {
+pub fn a_token_of_the_shared_secret_is_forged_test() -> Nil {
   let text = payload_json(fixtures.grant(), 1100, "kumoren.turn")
   forged(crypto.sign_message(
     <<text:utf8>>,
@@ -229,7 +229,7 @@ pub fn a_token_of_the_shared_secret_is_forged_test() {
   ))
 }
 
-pub fn garbage_tokens_are_forged_test() {
+pub fn garbage_tokens_are_forged_test() -> Nil {
   forged("")
   forged("..")
   forged("a.b.c")
@@ -242,7 +242,7 @@ pub fn garbage_tokens_are_forged_test() {
   forged(fixtures.issued() <> string.repeat("A", 8193))
 }
 
-pub fn token_over_the_limit_is_forged_before_crypto_test() {
+pub fn token_over_the_limit_is_forged_before_crypto_test() -> Nil {
   // Correctly signed and valid JSON, so only the length limit can refuse it.
   let text = payload_json(fixtures.grant(), 1100, "kumoren.turn")
   let accepted = signed(text <> string.repeat(" ", 100))
@@ -250,7 +250,7 @@ pub fn token_over_the_limit_is_forged_before_crypto_test() {
   forged(signed(text <> string.repeat(" ", 7000)))
 }
 
-pub fn tampered_payload_is_forged_test() {
+pub fn tampered_payload_is_forged_test() -> Nil {
   let token = fixtures.issued()
   let assert [header, payload, signature] = string.split(token, on: ".")
   let last =
@@ -261,7 +261,7 @@ pub fn tampered_payload_is_forged_test() {
   forged(string.concat([header, ".", payload, ".", signature]))
 }
 
-pub fn allows_tool_is_exact_test() {
+pub fn allows_tool_is_exact_test() -> Nil {
   let grant = fixtures.grant()
   assert identity.allows_tool(grant, "atlas.read")
   assert !identity.allows_tool(grant, "atlas.write")
@@ -269,14 +269,14 @@ pub fn allows_tool_is_exact_test() {
   assert !identity.allows_tool(grant, "Atlas.read")
 }
 
-pub fn allows_model_is_exact_test() {
+pub fn allows_model_is_exact_test() -> Nil {
   let grant = fixtures.grant()
   assert identity.allows_model(grant, "model-1")
   assert !identity.allows_model(grant, "model-2")
   assert !identity.allows_model(grant, "Model-1")
 }
 
-pub fn empty_tools_grant_allows_no_tool_test() {
+pub fn empty_tools_grant_allows_no_tool_test() -> Nil {
   let grant = identity.Grant(..fixtures.grant(), tools: [])
   let token = fixtures.issue_at(now: 1000, grant:, lifetime_seconds: 60)
   let assert Ok(verified) = fixtures.verify(token, 1000, "turn-1")

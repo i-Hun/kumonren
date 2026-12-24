@@ -7,7 +7,7 @@ pub fn main() -> Nil {
   gleeunit.main()
 }
 
-pub fn no_server_is_a_typed_failure_test() {
+pub fn no_server_is_a_typed_failure_test() -> Nil {
   let certificates = ffi.Certificates("no-ca", "no-certificate", "no-key")
   let assert Ok(channel) =
     ffi.open_grpc("nobody", host: "127.0.0.1", port: 1, certificates:)
@@ -23,13 +23,13 @@ pub fn no_server_is_a_typed_failure_test() {
   let assert Error(ffi.Unreachable(_)) = answer
 }
 
-pub fn a_name_becomes_an_address_or_a_typed_failure_test() {
+pub fn a_name_becomes_an_address_or_a_typed_failure_test() -> Nil {
   assert ffi.ipv4("127.0.0.1") == Ok("127.0.0.1")
   assert ffi.ipv4("localhost") == Ok("127.0.0.1")
   let assert Error(_) = ffi.ipv4("nobody.invalid")
 }
 
-pub fn a_stream_without_a_server_is_a_typed_failure_test() {
+pub fn a_stream_without_a_server_is_a_typed_failure_test() -> Nil {
   let answer =
     ffi.http_post_stream(
       url: "http://127.0.0.1:1/",
@@ -47,7 +47,7 @@ pub fn a_stream_without_a_server_is_a_typed_failure_test() {
 }
 
 /// The second example of RFC 8032, section 7.1.
-pub fn ed25519_signs_as_the_standard_says_test() {
+pub fn ed25519_signs_as_the_standard_says_test() -> Nil {
   let assert Ok(private) =
     bit_array.base16_decode(
       "4CCD089B28FF96DA9DB6C346EC114E0F5B8A319F35ABA624DA8CF6ED4FB8A6FB",
@@ -66,7 +66,7 @@ pub fn ed25519_signs_as_the_standard_says_test() {
   assert ffi.ed25519_sign(<<>>, <<1>>) == Error(Nil)
 }
 
-pub fn a_sealed_text_opens_with_its_own_key_only_test() {
+pub fn a_sealed_text_opens_with_its_own_key_only_test() -> Nil {
   let key = <<1:256>>
   let assert Ok(sealed) = ffi.aes_seal(<<"text":utf8>>, key, <<"row":utf8>>)
   assert ffi.aes_open(sealed, key, <<"row":utf8>>) == Ok(<<"text":utf8>>)
@@ -79,7 +79,7 @@ pub fn a_sealed_text_opens_with_its_own_key_only_test() {
   assert ffi.aes_seal(<<"text":utf8>>, key, <<"row":utf8>>) != Ok(sealed)
 }
 
-pub fn no_provider_is_a_typed_failure_test() {
+pub fn no_provider_is_a_typed_failure_test() -> Nil {
   let assert Ok(_) =
     ffi.oidc_start("nobody_there", "https://127.0.0.1:1", 1000, 0)
   let client =

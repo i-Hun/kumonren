@@ -6,68 +6,69 @@ import history/domain.{ModelReply, Said, ToolCall, ToolResult, User}
 import history/planner.{Fits, Limits, Summarize, TooLarge}
 import history/ports
 import history/prepare_context/handler.{Command}
-import history/support.{holding, numbered, reply}
+import history/support
 
 const command = Command("turn", Limits(1000, 1000, 0), None, [])
 
-pub fn the_context_fits_test() {
-  let events = numbered([Said(User("task"))])
+pub fn the_context_fits_test() -> Nil {
+  let events = support.numbered([Said(User("task"))])
   let assert Ok(Fits(messages: [User("task")], ..)) =
-    handler.handle(holding(events), command)
+    handler.handle(support.holding(events), command)
 }
 
-pub fn an_overflow_is_an_outcome_test() {
+pub fn an_overflow_is_an_outcome_test() -> Nil {
   let large = Said(User(string.repeat("x", 9000)))
   let assert Ok(TooLarge(limit: 1000, ..)) =
-    handler.handle(holding(numbered([large])), command)
+    handler.handle(support.holding(support.numbered([large])), command)
   let step = Said(ToolResult("a", string.repeat("x", 900), None))
   let events =
-    numbered([
+    support.numbered([
       Said(User("task")),
-      reply(["a"]),
+      support.reply(["a"]),
       step,
-      reply(["a"]),
+      support.reply(["a"]),
       step,
-      reply(["a"]),
+      support.reply(["a"]),
       step,
-      reply(["a"]),
+      support.reply(["a"]),
       step,
     ])
   let assert Ok(Summarize(..)) =
     handler.handle(
-      holding(events),
+      support.holding(events),
       Command(..command, limits: Limits(3000, 1000, 0)),
     )
 }
 
 /// The reasoning goes back to the model, so it takes room in the request:
 /// `,"reasoning_content":""` is 23 bytes, and two quotes take two more.
-pub fn the_estimate_grows_with_the_reasoning_test() {
+pub fn the_estimate_grows_with_the_reasoning_test() -> Nil {
   let tokens = fn(reasoning) {
     let step = [
       Said(ModelReply("", reasoning, [ToolCall("a", "atlas.read", "{}")])),
       Said(ToolResult("a", "A", None)),
     ]
-    let events = holding(numbered([Said(User("task")), ..step]))
+    let events = support.holding(support.numbered([Said(User("task")), ..step]))
     let assert Ok(Fits(tokens:, ..)) = handler.handle(events, command)
     tokens
   }
   assert tokens("say \"yes\"") - tokens("") == 23 + 9 + 2
 }
 
-pub fn a_reply_without_its_results_is_not_sent_test() {
-  let events = numbered([Said(User("task")), reply(["a"])])
-  assert handler.handle(holding(events), command) == Error(handler.CallsOpen)
+pub fn a_reply_without_its_results_is_not_sent_test() -> Nil {
+  let events = support.numbered([Said(User("task")), support.reply(["a"])])
+  assert handler.handle(support.holding(events), command)
+    == Error(handler.CallsOpen)
 }
 
-pub fn refusals_are_typed_test() {
+pub fn refusals_are_typed_test() -> Nil {
   let handle = fn(error) { handler.handle(support.failing(error), command) }
   assert handle(ports.StoreUnavailable) == Error(handler.TryAgain)
   assert handle(ports.StoreDefect("x")) == Error(handler.Failed("x"))
-  assert handler.handle(holding([]), Command(..command, turn_id: ""))
+  assert handler.handle(support.holding([]), Command(..command, turn_id: ""))
     == Error(handler.Rejected(domain.InvalidTurnId))
   assert handler.handle(
-      holding([]),
+      support.holding([]),
       Command(..command, limits: Limits(0, 1, 0)),
     )
     == Error(handler.Rejected(domain.InvalidNumber))

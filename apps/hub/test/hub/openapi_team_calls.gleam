@@ -5,11 +5,11 @@ import gleam/http.{Get, Post}
 import gleam/json
 import gleam/option.{None, Some}
 import gleam/string
-import hub/company_people.{someone}
+import hub/company_people
 import hub/context.{type Context}
 import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
-import hub/openapi_calls.{covered, expect, get, post, raw, without_token}
+import hub/openapi_calls
 import hub/openapi_card_calls.{Agent}
 import hub/support
 import people
@@ -30,7 +30,8 @@ pub fn team_operation(of: Operation) {
   let context = support.with_sandboxes(support.hub(db, None))
   support.drain(context)
   let name = company_people.team_of(db, admin, people.local_user.id)
-  let other = company_people.team_of(db, admin, someone(db, "Stranger").id)
+  let other =
+    company_people.team_of(db, admin, company_people.someone(db, "Stranger").id)
   let root = fn(team) { "/api/v1/teams/" <> team <> "/sessions/" }
   let team = Team(context, root(name), name, root(other))
   case of.method, of.path {
@@ -60,7 +61,9 @@ fn message(
   key: String,
   text: String,
 ) -> Request {
-  post(root <> session <> "/messages", key, [#("text", json.string(text))])
+  openapi_calls.post(root <> session <> "/messages", key, [
+    #("text", json.string(text)),
+  ])
 }
 
 /// A new conversation with a message, and the id of its session.
@@ -109,13 +112,13 @@ fn send_message(of: Operation, team: Team) {
   let path = team.root <> session <> "/messages"
   let request = say(session, "r-1", "Hello")
   let try = fn(context, status, request) {
-    expect(context, of, status, request)
+    openapi_calls.expect(context, of, status, request)
   }
   let accepted = try(context, 202, request)
   let without = context.Context(..context, sandbox: None)
   let refused = try(without, 409, request)
   assert refused.1 == "{\"error\":\"no_sandbox\"}"
-  covered(of, [
+  openapi_calls.covered(of, [
     accepted,
     refused,
     try(context, 202, request),
@@ -125,12 +128,16 @@ fn send_message(of: Operation, team: Team) {
       409,
       say(session, "r-2", "Hello"),
     ),
-    try(context, 401, without_token(request)),
+    try(context, 401, openapi_calls.without_token(request)),
     try(context, 404, message(team.foreign, session, "r-1", "Hello")),
-    try(context, 400, raw(post(path, "r-3", []), "{")),
+    try(
+      context,
+      400,
+      openapi_calls.raw(openapi_calls.post(path, "r-3", []), "{"),
+    ),
     try(context, 413, say(session, "r-3", string.repeat("a", 200_000))),
     try(context, 415, simulate.string_body(request, "Hello")),
-    try(context, 422, post(path, "r-3", [])),
+    try(context, 422, openapi_calls.post(path, "r-3", [])),
     try(context, 422, say("a.b", "r-3", "Hello")),
     try(context, 422, say(session, "a.b", "Hello")),
     try(context, 422, say(session, "r-3", "  ")),
@@ -148,17 +155,22 @@ fn send_message(of: Operation, team: Team) {
 fn read_session(of: Operation, team: Team) {
   let context = team.context
   let read = fn(context, status, path) {
-    expect(context, of, status, get(path))
+    openapi_calls.expect(context, of, status, openapi_calls.get(path))
   }
   let #(session, turn) = claimed(team)
   let running = read(context, 200, team.root <> session)
   fail(team, turn)
   let failed = read(context, 200, team.root <> session)
   assert string.contains(failed.1, "\"state\":\"failed\"")
-  covered(of, [
+  openapi_calls.covered(of, [
     running,
     failed,
-    expect(context, of, 401, without_token(get(team.root <> session))),
+    openapi_calls.expect(
+      context,
+      of,
+      401,
+      openapi_calls.without_token(openapi_calls.get(team.root <> session)),
+    ),
     read(context, 404, team.foreign <> session),
     read(context, 404, team.root <> support.fresh("s")),
     read(context, 422, team.root <> "a.b"),
@@ -178,10 +190,19 @@ fn read_session(of: Operation, team: Team) {
 fn stop_turn(of: Operation, team: Team) {
   let context = team.context
   let request = fn(root, session, turn_id) {
-    post(root <> session <> "/turns/" <> turn_id <> "/stop", "s", [])
+    openapi_calls.post(
+      root <> session <> "/turns/" <> turn_id <> "/stop",
+      "s",
+      [],
+    )
   }
   let stop = fn(context, status, session, turn_id) {
-    expect(context, of, status, request(team.root, session, turn_id))
+    openapi_calls.expect(
+      context,
+      of,
+      status,
+      request(team.root, session, turn_id),
+    )
   }
   let #(queued, id) = asked(team, "Hello")
   let assert Ok([sessions.Entry(turn: Some(waiting), ..)]) =
@@ -193,12 +214,17 @@ fn stop_turn(of: Operation, team: Team) {
   assert stopping.1 == "{\"state\":\"stopping\"}"
   let #(failed, ended) = claimed(team)
   fail(team, ended)
-  covered(of, [
+  openapi_calls.covered(of, [
     stopped,
     stopping,
     stop(context, 409, failed, ended.id),
-    expect(context, of, 401, without_token(request(team.root, queued, id))),
-    expect(context, of, 404, request(team.foreign, queued, id)),
+    openapi_calls.expect(
+      context,
+      of,
+      401,
+      openapi_calls.without_token(request(team.root, queued, id)),
+    ),
+    openapi_calls.expect(context, of, 404, request(team.foreign, queued, id)),
     stop(context, 404, queued, support.fresh("turn")),
     stop(context, 422, "a.b", id),
     stop(context, 422, queued, "a.b"),

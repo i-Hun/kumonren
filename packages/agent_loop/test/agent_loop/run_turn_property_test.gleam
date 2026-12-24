@@ -36,7 +36,7 @@ type Event {
   End(loop.TurnEnd)
 }
 
-pub fn the_journal_bounds_work_across_restarts_test() {
+pub fn the_journal_bounds_work_across_restarts_test() -> Nil {
   let config =
     qcheck.default_config()
     |> qcheck.with_seed(qcheck.seed(141))

@@ -91,7 +91,7 @@ fn database(run: fn(pog.Connection, sessions.TurnStore) -> Nil) -> Nil {
   run(db, sessions.postgres_turns(db))
 }
 
-pub fn a_finished_turn_loses_its_sandbox_once_test() {
+pub fn a_finished_turn_loses_its_sandbox_once_test() -> Nil {
   use db, turns <- database
   let turn = claimed(db)
   assert !removes(db, turn.id)
@@ -101,21 +101,21 @@ pub fn a_finished_turn_loses_its_sandbox_once_test() {
   assert !removes(db, turn.id)
 }
 
-pub fn a_failed_turn_loses_its_sandbox_test() {
+pub fn a_failed_turn_loses_its_sandbox_test() -> Nil {
   use db, turns <- database
   let turn = claimed(db)
   let assert Ok(_) = sessions.fail_turn(turns, turn.id, turn.number, "broke")
   assert removes(db, turn.id)
 }
 
-pub fn a_stop_before_any_claim_removes_the_sandbox_test() {
+pub fn a_stop_before_any_claim_removes_the_sandbox_test() -> Nil {
   use db, turns <- database
   let #(session, turn) = opened(db)
   let assert Ok(sessions.StoppedNow) = sessions.stop_turn(turns, session, turn)
   assert removes(db, turn)
 }
 
-pub fn a_stopped_claimed_turn_loses_its_sandbox_after_the_stop_test() {
+pub fn a_stopped_claimed_turn_loses_its_sandbox_after_the_stop_test() -> Nil {
   use db, turns <- database
   let turn = claimed(db)
   let assert Ok(sessions.StopAsked) =
@@ -125,7 +125,7 @@ pub fn a_stopped_claimed_turn_loses_its_sandbox_after_the_stop_test() {
   assert removes(db, turn.id)
 }
 
-pub fn a_waiting_turn_keeps_its_sandbox_test() {
+pub fn a_waiting_turn_keeps_its_sandbox_test() -> Nil {
   use db, _ <- database
   let turn = claimed(db)
   let assert Ok(_) =
@@ -143,7 +143,7 @@ pub fn a_waiting_turn_keeps_its_sandbox_test() {
   assert removes(db, turn.id)
 }
 
-pub fn an_open_operation_leaves_the_sandbox_to_be_removed_again_test() {
+pub fn an_open_operation_leaves_the_sandbox_to_be_removed_again_test() -> Nil {
   use db, turns <- database
   let turn = claimed(db)
   let id = operation()
@@ -166,7 +166,7 @@ pub fn an_open_operation_leaves_the_sandbox_to_be_removed_again_test() {
   assert !removes(db, turn.id)
 }
 
-pub fn a_failed_removal_is_tried_again_and_holds_up_no_other_test() {
+pub fn a_failed_removal_is_tried_again_and_holds_up_no_other_test() -> Nil {
   use db, turns <- database
   let first = claimed(db)
   let assert Ok(_) = sessions.fail_turn(turns, first.id, first.number, "broke")
@@ -186,7 +186,7 @@ pub fn a_failed_removal_is_tried_again_and_holds_up_no_other_test() {
   assert !removes(db, second.id)
 }
 
-pub fn the_launcher_is_asked_with_its_token_test() {
+pub fn the_launcher_is_asked_with_its_token_test() -> Nil {
   let seen = process.new_subject()
   let ports = process.new_subject()
   let assert Ok(server) =

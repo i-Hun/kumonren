@@ -40,7 +40,7 @@ fn all_are(
   list.all(asked, fn(session) { support.states(context, session) == [state] })
 }
 
-pub fn one_pass_closes_every_silent_turn_test() {
+pub fn one_pass_closes_every_silent_turn_test() -> Nil {
   let context = support.hub(support.database(), None)
   let assert Ok(_) = stop_closer.pass(context.turns)
   let asked = silent(context, 3)
@@ -50,7 +50,7 @@ pub fn one_pass_closes_every_silent_turn_test() {
   assert stop_closer.pass(context.turns) == Ok(0)
 }
 
-pub fn a_pass_without_a_database_is_a_refusal_test() {
+pub fn a_pass_without_a_database_is_a_refusal_test() -> Nil {
   let assert Ok(pool) =
     storage.pool(
       process.new_name("closed_port"),
@@ -66,7 +66,7 @@ pub fn a_pass_without_a_database_is_a_refusal_test() {
 
 /// Without a pool even the call of the database crashes. The closer goes on and
 /// closes the turn when the database is back.
-pub fn the_closer_outlives_the_database_test() {
+pub fn the_closer_outlives_the_database_test() -> Nil {
   let context = support.hub(support.database(), None)
   let asked = silent(context, 1)
   let name = process.new_name("late_pool")

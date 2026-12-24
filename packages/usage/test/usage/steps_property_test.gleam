@@ -10,7 +10,7 @@ import gleam/result
 import pog
 import qcheck.{type Generator}
 import usage
-import usage/db.{fresh}
+import usage/db
 
 const period = "2026-12"
 
@@ -81,9 +81,9 @@ pub fn counters_equal_the_model_after_every_step_test_() -> Timed {
   let steps = qcheck.generic_list(step(), qcheck.bounded_int(1, 40))
   use #(limits, steps) <- qcheck.run(config, qcheck.tuple2(limits(), steps))
   let store = usage.postgres(db)
-  let account = fresh("a")
-  let turn = fresh("t")
-  let prefix = fresh("r") <> "-"
+  let account = db.fresh("a")
+  let turn = db.fresh("t")
+  let prefix = db.fresh("r") <> "-"
   assert usage.set_budget(store, account:, period:, limit_micro: limits.budget)
     == Ok(Nil)
   list.fold(steps, dict.new(), fn(model, step) {

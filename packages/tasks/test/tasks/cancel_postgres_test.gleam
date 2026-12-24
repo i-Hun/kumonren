@@ -1,12 +1,12 @@
 import tasks
-import tasks/db.{fresh, status, task, with_db}
+import tasks/db
 
-pub fn a_cancel_stops_the_running_worker_test() {
-  use db <- with_db
+pub fn a_cancel_stops_the_running_worker_test() -> Nil {
+  use db <- db.with_db
   let store = tasks.postgres(db)
-  let board = fresh("board")
-  let id = task(store, board, [])
-  let key = fresh("key")
+  let board = db.fresh("board")
+  let id = db.task(store, board, [])
+  let key = db.fresh("key")
   let assert Ok(tasks.Lease(claim_no:, ..)) = db.claim(store, board, id, key)
   let cancel = fn() { tasks.cancel(store, board_id: board, task_id: id) }
   assert cancel() == Ok(tasks.Applied)
@@ -15,15 +15,15 @@ pub fn a_cancel_stops_the_running_worker_test() {
   assert tasks.release(store, board_id: board, task_id: id, claim_no:)
     == Error(tasks.StaleClaim)
   assert db.claim(store, board, id, key) == Error(tasks.StaleClaim)
-  assert db.claim(store, board, id, fresh("key")) == Error(tasks.NotAllowed)
-  assert status(store, board, id) == tasks.Cancelled
+  assert db.claim(store, board, id, db.fresh("key")) == Error(tasks.NotAllowed)
+  assert db.status(store, board, id) == tasks.Cancelled
 }
 
-pub fn done_is_final_test() {
-  use db <- with_db
+pub fn done_is_final_test() -> Nil {
+  use db <- db.with_db
   let store = tasks.postgres(db)
-  let board = fresh("board")
-  let id = task(store, board, [])
+  let board = db.fresh("board")
+  let id = db.task(store, board, [])
   db.complete(store, board, id)
   assert tasks.cancel(store, board_id: board, task_id: id)
     == Error(tasks.NotAllowed)

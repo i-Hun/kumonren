@@ -7,7 +7,7 @@ import gleam/int
 import gleam/otp/static_supervisor as supervisor
 import gleam/string
 import mcp_hub
-import mcp_hub/certificates.{with_certificates}
+import mcp_hub/certificates
 import protobuf
 import shellout
 
@@ -106,8 +106,8 @@ fn question() -> BitArray {
   ])
 }
 
-pub fn only_our_gateway_gets_an_answer_test() {
-  use files <- with_certificates
+pub fn only_our_gateway_gets_an_answer_test() -> Nil {
+  use files <- certificates.with_certificates
   use seen, gateway <- started(files)
   assert gateway("gateway") == Ok(<<0x0a, 0>>)
   assert process.receive(seen, 0) == Ok("tok")
@@ -132,7 +132,7 @@ fn without_a_certificate() -> String {
   }
 }
 
-pub fn without_its_files_the_channel_does_not_start_test() {
+pub fn without_its_files_the_channel_does_not_start_test() -> Nil {
   let files = "/nowhere"
   let child =
     mcp_hub.decision_channel(

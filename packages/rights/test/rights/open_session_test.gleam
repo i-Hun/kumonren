@@ -10,7 +10,7 @@ fn open(store: rights.Store, person: String, name: String, new_id: String) {
   rights.open_session(store, person:, name:, new_id:)
 }
 
-pub fn a_checked_name_reaches_the_store_test() {
+pub fn a_checked_name_reaches_the_store_test() -> Nil {
   let store =
     ports.Store(..fake.unreachable(), open_session: fn(new) {
       assert new
@@ -20,7 +20,7 @@ pub fn a_checked_name_reaches_the_store_test() {
   assert open(store, "ann", "plan", "s1") == Ok("s1")
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   let store = fake.unreachable()
   assert open(store, "a/b", "plan", "s1") == Error(rights.Invalid("person"))
   assert open(store, "ann", "", "s1") == Error(rights.Invalid("name"))
@@ -28,7 +28,7 @@ pub fn invalid_input_never_reaches_the_store_test() {
   assert open(store, "ann", "plan", "") == Error(rights.Invalid("new_id"))
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   use #(error, refusal) <- list.each(fake.errors())
   let store =
     ports.Store(..fake.unreachable(), open_session: fn(_) { Error(error) })

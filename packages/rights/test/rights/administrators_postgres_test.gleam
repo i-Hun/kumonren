@@ -5,7 +5,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/time/timestamp
 import rights.{Denied, Done, Lead, Repeated}
-import rights/db.{at_once, change, check, fresh, team_of_ann, with_db}
+import rights/db
 
 /// The number of the last change of a person in the company.
 fn seen(store: rights.Store, member: String, person: String) -> Int {
@@ -18,12 +18,12 @@ fn seen(store: rights.Store, member: String, person: String) -> Int {
   })
 }
 
-pub fn the_installation_names_one_first_administrator_test() {
-  use db <- with_db
+pub fn the_installation_names_one_first_administrator_test() -> Nil {
+  use db <- db.with_db
   let store = rights.postgres(db)
-  assert check(store, "eve", rights.Publish, "company") == Error(Denied)
+  assert db.check(store, "eve", rights.Publish, "company") == Error(Denied)
   let answers =
-    at_once(
+    db.at_once(
       list.map(["eve", "ann", "bob"], fn(person) {
         fn() { rights.first_administrator(store, person:) }
       }),
@@ -35,37 +35,37 @@ pub fn the_installation_names_one_first_administrator_test() {
     == 2
 }
 
-pub fn a_restart_names_the_same_administrator_test() {
-  use db <- with_db
+pub fn a_restart_names_the_same_administrator_test() -> Nil {
+  use db <- db.with_db
   let store = rights.postgres(db)
   assert rights.first_administrator(store, person: "local") == Ok(Done)
   assert rights.first_administrator(store, person: "local") == Ok(Repeated)
-  assert check(store, "local", rights.Publish, "company") == Ok(Nil)
+  assert db.check(store, "local", rights.Publish, "company") == Ok(Nil)
 }
 
-pub fn the_last_administrator_cannot_leave_test() {
-  use db <- with_db
+pub fn the_last_administrator_cannot_leave_test() -> Nil {
+  use db <- db.with_db
   let store = rights.postgres(db)
   let assert Ok(Done) = rights.first_administrator(store, person: "eve")
   let leave = fn(member, person) {
     let seen = seen(store, member, "eve")
-    change(store, "company", member, None, seen, person)
+    db.change(store, "company", member, None, seen, person)
   }
   assert leave("eve", "eve") == Error(rights.LastAdministrator)
   let seen = seen(store, "ann", "eve")
-  assert change(store, "company", "ann", Some(Lead), seen, "eve") == Ok(Done)
+  assert db.change(store, "company", "ann", Some(Lead), seen, "eve") == Ok(Done)
   assert leave("eve", "ann") == Ok(Done)
-  assert check(store, "eve", rights.Write, "company") == Error(Denied)
-  assert check(store, "ann", rights.Write, "company") == Ok(Nil)
+  assert db.check(store, "eve", rights.Write, "company") == Error(Denied)
+  assert db.check(store, "ann", rights.Write, "company") == Ok(Nil)
 }
 
 /// Each sees the other, so without the lock both would leave.
-pub fn two_administrators_do_not_leave_at_once_test() {
-  use db <- with_db
+pub fn two_administrators_do_not_leave_at_once_test() -> Nil {
+  use db <- db.with_db
   let store = rights.postgres(db)
   let assert Ok(Done) = rights.first_administrator(store, person: "eve")
   let assert Ok(Done) =
-    change(
+    db.change(
       store,
       "company",
       "ann",
@@ -76,9 +76,9 @@ pub fn two_administrators_do_not_leave_at_once_test() {
   let jobs =
     list.map(["ann", "eve"], fn(person) {
       let seen = seen(store, person, "eve")
-      fn() { change(store, "company", person, None, seen, person) }
+      fn() { db.change(store, "company", person, None, seen, person) }
     })
-  let answers = at_once(jobs)
+  let answers = db.at_once(jobs)
   assert list.count(answers, fn(answer) { answer == Ok(Done) }) == 1
   assert list.count(answers, fn(answer) {
       answer == Error(rights.LastAdministrator)
@@ -86,10 +86,10 @@ pub fn two_administrators_do_not_leave_at_once_test() {
     == 1
 }
 
-pub fn only_an_administrator_creates_a_team_test() {
-  use db <- with_db
+pub fn only_an_administrator_creates_a_team_test() -> Nil {
+  use db <- db.with_db
   let store = rights.postgres(db)
-  let team = fresh()
+  let team = db.fresh()
   let assert Ok(Done) = rights.first_administrator(store, person: "eve")
   assert rights.create_team(store, team:, person: "ann") == Error(Denied)
   assert rights.list_roles(store, scope: "team/" <> team, person: "eve")
@@ -99,7 +99,7 @@ pub fn only_an_administrator_creates_a_team_test() {
   assert rights.list_roles(store, scope: "team/" <> team, person: "eve")
     == Ok([])
   let assert Ok(Done) =
-    change(
+    db.change(
       store,
       "company",
       "ann",
@@ -111,10 +111,10 @@ pub fn only_an_administrator_creates_a_team_test() {
     == Error(rights.TeamExists)
 }
 
-pub fn a_change_says_when_it_was_made_test() {
-  use db <- with_db
+pub fn a_change_says_when_it_was_made_test() -> Nil {
+  use db <- db.with_db
   let store = rights.postgres(db)
-  let team = team_of_ann(store)
+  let team = db.team_of_ann(store)
   let assert Ok([change]) = rights.list_roles(store, scope: team, person: "ann")
   let #(seconds, _) =
     timestamp.to_unix_seconds_and_nanoseconds(change.changed_at)
@@ -123,10 +123,10 @@ pub fn a_change_says_when_it_was_made_test() {
   assert seconds > now - 60 && seconds < now + 60
 }
 
-pub fn a_scope_exists_once_it_is_created_test() {
-  use db <- with_db
+pub fn a_scope_exists_once_it_is_created_test() -> Nil {
+  use db <- db.with_db
   let store = rights.postgres(db)
-  let team = team_of_ann(store)
+  let team = db.team_of_ann(store)
   assert rights.scope_exists(store, scope: team) == Ok(True)
   assert rights.scope_exists(store, scope: "team/never-created") == Ok(False)
   assert rights.scope_exists(store, scope: "team/Not A Team") == Ok(False)

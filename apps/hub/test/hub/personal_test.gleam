@@ -43,7 +43,7 @@ fn grant(ctx: context.Context, body: String) {
   grant
 }
 
-pub fn personal_claim_only_grants_the_local_sandbox_test() {
+pub fn personal_claim_only_grants_the_local_sandbox_test() -> Nil {
   let ctx = hub()
   let #(_, body) = support.open_and_claim(ctx, support.fresh("s"))
   let signed = grant(ctx, body)
@@ -61,7 +61,7 @@ pub fn personal_claim_only_grants_the_local_sandbox_test() {
     sessions.fail_turn(ctx.turns, signed.turn_id, signed.claim_number, "ended")
 }
 
-pub fn comparison_claim_has_no_sandbox_test() {
+pub fn comparison_claim_has_no_sandbox_test() -> Nil {
   let ctx = hub()
   let reports = Context(..ctx, reports: ["a", "b"])
   let #(_, body) = support.open_and_claim(reports, support.fresh("s"))
@@ -84,7 +84,7 @@ fn finish(ctx: context.Context, turn: support.Turn, answer: String) {
 
 const invalid = #(422, "{\"error\":\"invalid_answer\"}")
 
-pub fn personal_finish_stores_only_text_and_renders_it_safely_test() {
+pub fn personal_finish_stores_only_text_and_renders_it_safely_test() -> Nil {
   let ctx = hub()
   let id = support.fresh("s")
   let turn = support.claimed(ctx, id)
@@ -119,14 +119,14 @@ pub fn personal_finish_stores_only_text_and_renders_it_safely_test() {
   assert !string.contains(html, "Cannot read citations")
 }
 
-pub fn comparison_finish_refuses_plain_text_test() {
+pub fn comparison_finish_refuses_plain_text_test() -> Nil {
   let ctx = Context(..hub(), reports: ["a", "b"])
   let turn = support.claimed(ctx, support.fresh("s"))
   assert finish(ctx, turn, "{\"text\":\"ok\"}") == invalid
   let assert #(200, _) = finish(ctx, turn, "{\"deltas\":[]}")
 }
 
-pub fn personal_text_may_contain_json_but_not_two_text_fields_test() {
+pub fn personal_text_may_contain_json_but_not_two_text_fields_test() -> Nil {
   assert answer.personal("{\"text\":\"a\",\"text\":\"b\"}") == Error(Nil)
   let value = "{\"text\":\"a\",\"text\":\"b\"}\\"
   let sent = json.object([#("text", json.string(value))]) |> json.to_string

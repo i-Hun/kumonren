@@ -10,20 +10,20 @@ fn handle(command: handler.Command, stored) {
   handler.handle(JobInserter(insert: fn(_) { stored }), command)
 }
 
-pub fn new_job_is_enqueued_test() {
+pub fn new_job_is_enqueued_test() -> Nil {
   assert handle(send, Ok(domain.Added)) == Ok(handler.Enqueued)
 }
 
-pub fn same_job_is_not_added_twice_test() {
+pub fn same_job_is_not_added_twice_test() -> Nil {
   assert handle(send, Ok(domain.AlreadyThere("hello"))) == Ok(handler.Repeated)
 }
 
-pub fn key_with_another_payload_is_refused_test() {
+pub fn key_with_another_payload_is_refused_test() -> Nil {
   assert handle(send, Ok(domain.AlreadyThere("bye")))
     == Error(handler.KeyReused)
 }
 
-pub fn invalid_job_never_reaches_the_store_test() {
+pub fn invalid_job_never_reaches_the_store_test() -> Nil {
   let refused = fn(command) {
     handle(command, Error(ports.StoreDefect("must not be called")))
   }

@@ -8,14 +8,14 @@ import history/domain.{
   ToolCall, ToolResult, User,
 }
 import history/planner.{type Limits, Fits, Limits, Summarize, TooLarge}
-import history/support.{numbered, reply}
+import history/support
 import history/working_copy
 import qcheck
 
 fn steps(count: Int, bytes: Int) -> List(domain.Event) {
   int.range(from: 1, to: count + 1, with: [], run: fn(events, _) {
     [
-      reply(["a"]),
+      support.reply(["a"]),
       Said(ToolResult("a", string.repeat("x", bytes), None)),
       ..events
     ]
@@ -23,18 +23,18 @@ fn steps(count: Int, bytes: Int) -> List(domain.Event) {
   |> list.prepend(Said(User("task")))
 }
 
-pub fn a_short_history_fits_test() {
+pub fn a_short_history_fits_test() -> Nil {
   let assert Fits(messages:, tokens:) =
-    planner.plan(numbered(steps(2, 100)), Limits(1000, 1000, 0))
+    planner.plan(support.numbered(steps(2, 100)), Limits(1000, 1000, 0))
   assert list.length(messages) == 5
   assert tokens < 1000
 }
 
-pub fn the_oldest_steps_are_summarised_and_the_last_ones_kept_test() {
+pub fn the_oldest_steps_are_summarised_and_the_last_ones_kept_test() -> Nil {
   // A step takes 148 + 363 = 511 tokens; the request for the summary leaves
   // 1125 - 511 = 614 tokens for its source after the instruction, so of ten
   // steps it pays for two.
-  let events = numbered(steps(10, 300))
+  let events = support.numbered(steps(10, 300))
   let assert Summarize(through:, source:, summary_tokens:, summary_bytes:) =
     planner.plan(events, Limits(1200, 1000, 0))
   assert through == 5
@@ -48,11 +48,11 @@ pub fn the_oldest_steps_are_summarised_and_the_last_ones_kept_test() {
   assert first < 17
 }
 
-pub fn a_summary_is_sized_under_the_event_limit_test() {
+pub fn a_summary_is_sized_under_the_event_limit_test() -> Nil {
   let big = string.repeat("x", 900_000)
-  let step = [reply(["a"]), Said(ToolResult("a", big, None))]
+  let step = [support.reply(["a"]), Said(ToolResult("a", big, None))]
   let events =
-    numbered(list.prepend(
+    support.numbered(list.prepend(
       list.flatten(list.repeat(step, 20)),
       Said(User("task")),
     ))
@@ -62,19 +62,20 @@ pub fn a_summary_is_sized_under_the_event_limit_test() {
   assert summary_bytes <= domain.event_byte_limit
 }
 
-pub fn what_cannot_shrink_is_too_large_test() {
+pub fn what_cannot_shrink_is_too_large_test() -> Nil {
   assert planner.plan(
-      numbered([Said(User(string.repeat("x", 3000)))]),
+      support.numbered([Said(User(string.repeat("x", 3000)))]),
       Limits(500, 1000, 0),
     )
     == TooLarge(tokens: 3044, limit: 500)
   // The last step alone is over the limit, a summary of the first cannot help.
-  let events = numbered(list.append(steps(1, 30), list.drop(steps(1, 3000), 1)))
+  let events =
+    support.numbered(list.append(steps(1, 30), list.drop(steps(1, 3000), 1)))
   let assert TooLarge(limit: 500, ..) =
     planner.plan(events, Limits(500, 5000, 0))
 }
 
-pub fn limits_without_room_are_refused_test() {
+pub fn limits_without_room_are_refused_test() -> Nil {
   assert planner.check(Limits(8, 1, 0)) == Ok(Nil)
   assert planner.check(Limits(7, 1, 0)) == Error(domain.InvalidNumber)
   assert planner.check(Limits(8, 0, 0)) == Error(domain.InvalidNumber)
@@ -83,7 +84,7 @@ pub fn limits_without_room_are_refused_test() {
 /// Every plan is accepted by the history, the rounds end, and what is sent is
 /// within the limit. The summary text taken is the whole reserved size, the
 /// worst case the caller may store.
-pub fn planning_ends_within_the_limit_test() {
+pub fn planning_ends_within_the_limit_test() -> Nil {
   use #(events, limit, result_bytes) <- qcheck.given(qcheck.tuple3(
     support.histories(),
     qcheck.bounded_int(8, 3000),
@@ -133,7 +134,7 @@ fn rounds(
 /// A summary of the size the planner reserved is what the caller may store:
 /// the reserve and the text agree. The copy never grows after a summary, and
 /// when the kept part and the reserved room fit the limit, the next plan fits.
-pub fn a_summary_never_spends_more_than_it_reserved_test() {
+pub fn a_summary_never_spends_more_than_it_reserved_test() -> Nil {
   use #(events, limit, result_bytes) <- qcheck.given(qcheck.tuple3(
     support.histories(),
     qcheck.bounded_int(8, 3000),
@@ -187,7 +188,7 @@ fn line_tokens(lines: List(working_copy.Line)) -> Int {
 /// The serialized JSON message is counted whole, with the role, the call
 /// skeleton and the escapes of the content; `message_room` covers the chat
 /// template and the request envelope.
-pub fn the_estimate_charges_every_byte_test() {
+pub fn the_estimate_charges_every_byte_test() -> Nil {
   assert planner.estimate(User(string.repeat("7,", 400))) == 844
   assert planner.estimate(User("task")) == 48
   let reply = ModelReply("", "", [ToolCall("c", "atlas.read", "{}")])
@@ -197,7 +198,7 @@ pub fn the_estimate_charges_every_byte_test() {
 /// The old estimate charged eight bytes around the texts of a tool call and
 /// its result: the skeleton of the call, its id, type and function took more
 /// tokens than the texts themselves.
-pub fn a_tool_call_is_charged_with_its_whole_json_test() {
+pub fn a_tool_call_is_charged_with_its_whole_json_test() -> Nil {
   let reply = ModelReply("", "", [ToolCall("c", "atlas.read", "{}")])
   // `{"role":"assistant","content":"","tool_calls":[{"id":"c","type":
   // "function","function":{"name":"atlas_read","arguments":"{}"}}]}` is 127
@@ -209,13 +210,13 @@ pub fn a_tool_call_is_charged_with_its_whole_json_test() {
 /// A summary is sized by the room the copy has left, not by a fixed share of
 /// the limit: with the opening and the kept tail taking most of the limit, a
 /// smaller summary still helps, and refusing it would be wrong.
-pub fn a_summary_is_sized_by_the_room_left_in_the_copy_test() {
+pub fn a_summary_is_sized_by_the_room_left_in_the_copy_test() -> Nil {
   let opening = Said(User(string.repeat("x", 4000)))
   let step = [
-    reply(["a"]),
+    support.reply(["a"]),
     Said(ToolResult("a", string.repeat("y", 3000), None)),
   ]
-  let events = numbered([opening, ..list.flatten(list.repeat(step, 2))])
+  let events = support.numbered([opening, ..list.flatten(list.repeat(step, 2))])
   // Opening 4044, each step 148 + 3063 = 3211, limit 8000. After a summary
   // through the first step the copy keeps 3211 and has 8000 - 4044 - 74 -
   // 3211 = 671 bytes for the summary text in the JSON message, less than the
@@ -239,13 +240,13 @@ pub fn a_summary_is_sized_by_the_room_left_in_the_copy_test() {
 
 /// A short tail is kept as it is, so the first round may use the room the
 /// copy has left; the summary still cannot be larger than that room.
-pub fn a_summary_of_a_short_tail_respects_the_room_in_the_copy_test() {
+pub fn a_summary_of_a_short_tail_respects_the_room_in_the_copy_test() -> Nil {
   let opening = Said(User(string.repeat("x", 5700)))
   let step = [
-    reply(["a"]),
+    support.reply(["a"]),
     Said(ToolResult("a", string.repeat("y", 1000), None)),
   ]
-  let events = numbered([opening, ..list.flatten(list.repeat(step, 2))])
+  let events = support.numbered([opening, ..list.flatten(list.repeat(step, 2))])
   // Opening 5744, each step 148 + 1063 = 1211, the prefix 74. After the
   // first step the kept tail takes 1211, leaving 8000 - 5744 - 74 - 1211 =
   // 971 bytes for the summary text in the JSON message, less than its share
@@ -308,7 +309,7 @@ fn budget_summary(unit: String, bytes: Int) -> String {
 }
 
 /// A call and its result stay together in every copy the planner leads to.
-pub fn compaction_never_breaks_a_call_from_its_result_test() {
+pub fn compaction_never_breaks_a_call_from_its_result_test() -> Nil {
   use #(events, limit, result_bytes) <- qcheck.given(qcheck.tuple3(
     support.histories(),
     qcheck.bounded_int(8, 3000),
@@ -362,7 +363,7 @@ fn pairs_whole(messages: List(Message), open: List(String)) -> Bool {
 /// A crash leaves any prefix of the history, and the planner still keeps the
 /// budget: the request fits, the reserve agrees with its text, and the plan
 /// is either within the limit or says why no summary can help.
-pub fn a_crash_anywhere_leaves_a_state_the_planner_handles_test() {
+pub fn a_crash_anywhere_leaves_a_state_the_planner_handles_test() -> Nil {
   use #(events, upto, limit, result_bytes) <- qcheck.given(qcheck.tuple4(
     support.histories(),
     qcheck.bounded_int(0, 100),
@@ -405,7 +406,7 @@ pub fn a_crash_anywhere_leaves_a_state_the_planner_handles_test() {
   }
 }
 
-pub fn the_public_budget_counts_escapes_test() {
+pub fn the_public_budget_counts_escapes_test() -> Nil {
   assert history.escaped_bytes("") == 0
   assert history.escaped_bytes("a") == 1
   assert history.escaped_bytes("a\n\"\\") == 7

@@ -11,7 +11,7 @@ fn command(attempt, state) {
   Command(attempt:, state:, code: "code-1", person_id: "new-person")
 }
 
-pub fn a_person_signs_in_test() {
+pub fn a_person_signs_in_test() -> Nil {
   let calls = process.new_subject()
   let attempt = attempt.new()
   let secret = secret.new()
@@ -42,7 +42,7 @@ pub fn a_person_signs_in_test() {
   assert secret.unseal(secret.new(), sealed) == Error(Nil)
 }
 
-pub fn a_foreign_state_goes_nowhere_test() {
+pub fn a_foreign_state_goes_nowhere_test() -> Nil {
   let calls = process.new_subject()
   let provider = fake.provider(calls, Ok(fake.confirmed(None)))
   let refused = fn(state) {
@@ -58,7 +58,7 @@ pub fn a_foreign_state_goes_nowhere_test() {
   assert fake.calls(calls) == []
 }
 
-pub fn a_repeated_return_does_not_reach_the_provider_test() {
+pub fn a_repeated_return_does_not_reach_the_provider_test() -> Nil {
   let calls = process.new_subject()
   let attempt = attempt.new()
   let store =
@@ -76,7 +76,7 @@ pub fn a_repeated_return_does_not_reach_the_provider_test() {
   assert fake.calls(calls) == []
 }
 
-pub fn no_session_without_the_word_of_the_provider_test() {
+pub fn no_session_without_the_word_of_the_provider_test() -> Nil {
   let calls = process.new_subject()
   let attempt = attempt.new()
   let refused = fn(store, answer) {
@@ -105,7 +105,7 @@ pub fn no_session_without_the_word_of_the_provider_test() {
     ]
 }
 
-pub fn a_disabled_person_gets_no_session_test() {
+pub fn a_disabled_person_gets_no_session_test() -> Nil {
   let calls = process.new_subject()
   let attempt = attempt.new()
   let store =
@@ -121,7 +121,7 @@ pub fn a_disabled_person_gets_no_session_test() {
 
 /// Only a word about the person is a refusal. The rest is about the settings or
 /// the state of the provider, and a made-up word never reaches the log.
-pub fn an_error_that_the_browser_brings_back_test() {
+pub fn an_error_that_the_browser_brings_back_test() -> Nil {
   assert people.returned_error("access_denied")
     == people.ProviderRefused("access_denied")
   assert people.returned_error("invalid_scope")

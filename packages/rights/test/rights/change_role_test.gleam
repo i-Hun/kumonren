@@ -18,7 +18,7 @@ fn change(
   rights.change_role(store, scope:, member:, role:, seen:, person:)
 }
 
-pub fn a_checked_change_reaches_the_store_test() {
+pub fn a_checked_change_reaches_the_store_test() -> Nil {
   let store =
     ports.Store(..fake.unreachable(), change_role: fn(new) {
       assert new
@@ -35,7 +35,7 @@ pub fn a_checked_change_reaches_the_store_test() {
     == Ok(rights.Done)
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   let store = fake.unreachable()
   let lead = Some(rights.Lead)
   assert change(store, "team/a", "bob", lead, 0, "a/b")
@@ -50,7 +50,7 @@ pub fn invalid_input_never_reaches_the_store_test() {
     == Error(rights.Invalid("role"))
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   use #(error, refusal) <- list.each(fake.errors())
   let store =
     ports.Store(..fake.unreachable(), change_role: fn(_) { Error(error) })

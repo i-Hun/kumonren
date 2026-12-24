@@ -10,7 +10,7 @@ import sessions
 import wisp
 import wisp/simulate
 
-pub fn anonymous_test() {
+pub fn anonymous_test() -> Nil {
   use database <- support.with_database
   let ctx = support.hub(database, option.None)
   let page = router.handle(simulate.request(http.Get, "/"), ctx)
@@ -59,7 +59,7 @@ fn login(ctx) {
   user
 }
 
-pub fn comparison_test() {
+pub fn comparison_test() -> Nil {
   use database <- support.with_database
   let ctx = support.hub(database, option.None)
   let user = login(ctx)

@@ -2,7 +2,7 @@
 //// Needs bash, coreutils, diffutils, grep and perl, as the image has them.
 
 import agent_loop/ports.{ToolCall}
-import agent_loop/real_shell.{hostile, in_directory, shell}
+import agent_loop/real_shell
 import agent_loop/sandbox_tools/handler
 import agent_loop/sandbox_tools/ports as sandbox
 import agent_loop/tools.{type ToolReport, Errored, Returned}
@@ -18,7 +18,7 @@ fn use_tool(
 ) -> ToolReport {
   handler.run(
     sandbox.Sandbox(run: fn(command, seconds) {
-      Ok(shell(directory, command, seconds))
+      Ok(real_shell.shell(directory, command, seconds))
     }),
     ToolCall("c", name, json.to_string(json.object(arguments))),
   )
@@ -61,9 +61,9 @@ fn search(directory: String, arguments: List(#(String, Json))) -> ToolReport {
   use_tool(directory, "search", arguments)
 }
 
-pub fn hostile_names_are_only_names_test() {
-  use directory <- in_directory
-  list.each(hostile, fn(path) {
+pub fn hostile_names_are_only_names_test() -> Nil {
+  use directory <- real_shell.in_directory
+  list.each(real_shell.hostile, fn(path) {
     let assert Returned(_, _) = write(directory, path, "one\ntwo\n")
     let assert Returned(_, _) = edit(directory, path, "two", "2")
     assert read(directory, path) == Returned("c", "1|one\n2|2")
@@ -77,8 +77,8 @@ pub fn hostile_names_are_only_names_test() {
   assert bash(directory, "ls | grep -cx pwned") == "0\n[exit code 1]"
 }
 
-pub fn hostile_text_is_only_text_test() {
-  use directory <- in_directory
+pub fn hostile_text_is_only_text_test() -> Nil {
+  use directory <- real_shell.in_directory
   let old =
     "'\"$(touch pwned)`touch pwned`\\n%s\n--x '\u{0301};touch pwned;'\u{200D}"
   let new = "&\\1 '$HOME' \\\\ %d\n\n"
@@ -93,8 +93,8 @@ pub fn hostile_text_is_only_text_test() {
   assert bash(directory, "ls") == "f\n[exit code 0]"
 }
 
-pub fn read_shows_a_part_and_where_to_continue_test() {
-  use directory <- in_directory
+pub fn read_shows_a_part_and_where_to_continue_test() -> Nil {
+  use directory <- real_shell.in_directory
   let _ = bash(directory, "seq 1 10 > n; : > empty")
   assert read_part(directory, "n", 3, 2)
     == Returned("c", "3|3\n4|4\n[more lines: continue with offset 5]")
@@ -104,8 +104,8 @@ pub fn read_shows_a_part_and_where_to_continue_test() {
   assert string.contains(message, "offset 11")
 }
 
-pub fn read_stops_at_whole_lines_within_its_limit_test() {
-  use directory <- in_directory
+pub fn read_stops_at_whole_lines_within_its_limit_test() -> Nil {
+  use directory <- real_shell.in_directory
   let _ = bash(directory, "yes 'яяяяяяяяя' | head -n 5000 > big")
   let assert Returned(_, content) = read(directory, "big")
   assert string.code_unit_size(content) <= handler.report_limit
@@ -116,8 +116,8 @@ pub fn read_stops_at_whole_lines_within_its_limit_test() {
     == "[more lines: continue with offset " <> int.to_string(number + 1) <> "]"
 }
 
-pub fn read_shows_the_start_of_a_line_that_is_too_long_test() {
-  use directory <- in_directory
+pub fn read_shows_the_start_of_a_line_that_is_too_long_test() -> Nil {
+  use directory <- real_shell.in_directory
   let _ =
     bash(
       directory,
@@ -130,8 +130,8 @@ pub fn read_shows_the_start_of_a_line_that_is_too_long_test() {
   assert string.ends_with(content, "continue with offset 2]")
 }
 
-pub fn read_refuses_what_is_not_a_text_file_test() {
-  use directory <- in_directory
+pub fn read_refuses_what_is_not_a_text_file_test() -> Nil {
+  use directory <- real_shell.in_directory
   let _ =
     bash(directory, "mkdir d; mkfifo p; printf 'a\\0b' > z; printf '\\xff' > b")
   list.each(["missing", "d", "p", "z", "b"], fn(path) {
@@ -139,8 +139,8 @@ pub fn read_refuses_what_is_not_a_text_file_test() {
   })
 }
 
-pub fn edit_needs_exactly_one_match_test() {
-  use directory <- in_directory
+pub fn edit_needs_exactly_one_match_test() -> Nil {
+  use directory <- real_shell.in_directory
   let _ = write(directory, "f", "a.c abc\na.c\n")
   let assert Errored(_, twice) = edit(directory, "f", "a.c", "x")
   assert string.contains(twice, "more than once")
@@ -155,8 +155,8 @@ pub fn edit_needs_exactly_one_match_test() {
   assert bash(directory, "cat f") == "a.c ab\n[exit code 0]"
 }
 
-pub fn edit_keeps_every_other_byte_and_the_mode_test() {
-  use directory <- in_directory
+pub fn edit_keeps_every_other_byte_and_the_mode_test() -> Nil {
+  use directory <- real_shell.in_directory
   let _ =
     bash(
       directory,
@@ -171,8 +171,8 @@ pub fn edit_keeps_every_other_byte_and_the_mode_test() {
     == "750\n[exit code 0]"
 }
 
-pub fn write_creates_directories_and_replaces_test() {
-  use directory <- in_directory
+pub fn write_creates_directories_and_replaces_test() -> Nil {
+  use directory <- real_shell.in_directory
   assert write(directory, "a/b/f", "яблоко\n\n")
     == Returned("c", "wrote 14 bytes to a/b/f")
   let assert Returned(_, _) = write(directory, "a/b/f", "")
@@ -180,8 +180,8 @@ pub fn write_creates_directories_and_replaces_test() {
   let assert Errored(_, _) = write(directory, "a/b", "x")
 }
 
-pub fn search_is_a_bounded_regular_expression_test() {
-  use directory <- in_directory
+pub fn search_is_a_bounded_regular_expression_test() -> Nil {
+  use directory <- real_shell.in_directory
   let _ = bash(directory, "seq 1 30 > n.txt; echo 1A > m.md; echo Я1 > r")
   assert search(directory, [
       #("pattern", json.string("^1\\d$")),

@@ -15,17 +15,17 @@ fn answers(held: List(domain.Held), scope: domain.Scope) {
 
 const hidden = [Error(NotFound), Error(NotFound), Error(NotFound)]
 
-pub fn a_person_does_everything_with_their_own_things_test() {
+pub fn a_person_does_everything_with_their_own_things_test() -> Nil {
   assert answers([], Personal("ann")) == [Ok(Nil), Ok(Nil), Ok(Nil)]
 }
 
-pub fn nobody_sees_the_things_of_another_person_test() {
+pub fn nobody_sees_the_things_of_another_person_test() -> Nil {
   let administrator = [Held(Company, Lead), Held(Team("a"), Lead)]
   assert answers([], Personal("bob")) == hidden
   assert answers(administrator, Personal("bob")) == hidden
 }
 
-pub fn a_role_counts_only_in_its_own_team_test() {
+pub fn a_role_counts_only_in_its_own_team_test() -> Nil {
   let member = [Held(Team("a"), Member)]
   let lead = [Held(Team("a"), Lead)]
   assert answers(member, Team("a")) == [Ok(Nil), Ok(Nil), Error(Denied)]
@@ -35,7 +35,7 @@ pub fn a_role_counts_only_in_its_own_team_test() {
   assert answers(lead, Company) == [Ok(Nil), Error(Denied), Error(Denied)]
 }
 
-pub fn an_administrator_does_not_look_into_a_team_test() {
+pub fn an_administrator_does_not_look_into_a_team_test() -> Nil {
   let administrator = [Held(Company, Lead)]
   assert answers(administrator, Company) == [Ok(Nil), Ok(Nil), Ok(Nil)]
   assert answers(administrator, Team("a")) == hidden
@@ -43,7 +43,7 @@ pub fn an_administrator_does_not_look_into_a_team_test() {
 
 /// The list of scopes goes to the registry, the check to a single step. If they
 /// disagreed, a person could see what they may not use.
-pub fn the_list_and_the_check_agree_test() {
+pub fn the_list_and_the_check_agree_test() -> Nil {
   let roles = [None, Some(Member), Some(Lead)]
   use a <- list.each(roles)
   use b <- list.each(roles)
@@ -73,13 +73,13 @@ pub fn the_list_and_the_check_agree_test() {
     })
 }
 
-pub fn the_teams_are_listed_by_name_test() {
+pub fn the_teams_are_listed_by_name_test() -> Nil {
   let held = [Held(Team("b"), Lead), Held(Team("a"), Lead)]
   assert domain.scopes("ann", held, Publish)
     == [Personal("ann"), Team("a"), Team("b")]
 }
 
-pub fn a_scope_keeps_its_text_test() {
+pub fn a_scope_keeps_its_text_test() -> Nil {
   use #(scope, text) <- list.each([
     #(Company, "company"),
     #(Team("finance-2"), "team/finance-2"),
@@ -89,7 +89,7 @@ pub fn a_scope_keeps_its_text_test() {
   assert domain.scope_from_text(text) == Ok(scope)
 }
 
-pub fn a_text_that_is_no_scope_is_absent_test() {
+pub fn a_text_that_is_no_scope_is_absent_test() -> Nil {
   use text <- list.each([
     "", "Company", "company/", "team/", "team/A", "team/a/b", "personal/",
     "personal/a/b", "personal/a b", "other/a",
@@ -97,7 +97,7 @@ pub fn a_text_that_is_no_scope_is_absent_test() {
   assert domain.scope_from_text(text) == Error(NotFound)
 }
 
-pub fn who_changes_roles_test() {
+pub fn who_changes_roles_test() -> Nil {
   let lead = [Held(Team("a"), Lead)]
   let member = [Held(Team("a"), Member)]
   let administrator = [Held(Company, Lead)]
@@ -120,7 +120,7 @@ fn change(last, role, seen) {
   domain.change(last, role:, seen:, person: "ann")
 }
 
-pub fn a_change_follows_the_one_that_the_person_saw_test() {
+pub fn a_change_follows_the_one_that_the_person_saw_test() -> Nil {
   let by = fn(number, role, person) {
     Some(domain.Change(number:, role:, changed_by: person))
   }
@@ -137,7 +137,7 @@ pub fn a_change_follows_the_one_that_the_person_saw_test() {
   assert change(by(2, None, "bob"), Some(Lead), 0) == Error(domain.RoleChanged)
 }
 
-pub fn the_last_administrator_stays_test() {
+pub fn the_last_administrator_stays_test() -> Nil {
   let keeps = domain.keeps_administrator
   assert keeps(["ann"], Company, "ann", None) == Error(domain.LastAdministrator)
   assert keeps(["ann", "bob"], Company, "ann", None) == Ok(Nil)

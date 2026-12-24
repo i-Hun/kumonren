@@ -10,7 +10,7 @@ fn pod(phase: String, container: status.Container) -> Option(Pod) {
   Some(Pod(deleting: False, phase:, container:, read_only: True))
 }
 
-pub fn state_table_test() {
+pub fn state_table_test() -> Nil {
   let ready = pod("Running", status.Ready)
   let deleting = Some(Pod(True, "Running", status.Ready, True))
   let going = Some(Claim(deleting: True))
@@ -38,7 +38,7 @@ pub fn state_table_test() {
   check(pod("Unknown", status.Ready), claim, domain.Changing)
 }
 
-pub fn a_pod_of_an_older_launcher_is_replaced_test() {
+pub fn a_pod_of_an_older_launcher_is_replaced_test() -> Nil {
   let old = fn(deleting, container) {
     Some(Pod(deleting:, phase: "Running", container:, read_only: False))
   }
@@ -58,7 +58,7 @@ fn answer(metadata: String, security: String, status: String) -> String {
   <> "}}"
 }
 
-pub fn only_a_read_only_root_counts_test() {
+pub fn only_a_read_only_root_counts_test() -> Nil {
   let read = fn(security) {
     let assert Ok(pod) = status.read_pod(answer("", security, ""))
     pod.read_only
@@ -69,7 +69,7 @@ pub fn only_a_read_only_root_counts_test() {
   assert !read("")
 }
 
-pub fn pod_is_read_from_the_answer_test() {
+pub fn pod_is_read_from_the_answer_test() -> Nil {
   let read = fn(metadata, status) {
     let security = ",\"securityContext\":{\"readOnlyRootFilesystem\":true}"
     status.read_pod(answer(metadata, security, status))
@@ -101,7 +101,7 @@ pub fn pod_is_read_from_the_answer_test() {
   assert status.read_pod("<html>") == Error(Nil)
 }
 
-pub fn claim_is_read_from_the_answer_test() {
+pub fn claim_is_read_from_the_answer_test() -> Nil {
   assert status.read_claim("{\"metadata\":{\"name\":\"a\"}}")
     == Ok(Claim(False))
   assert status.read_claim("{\"metadata\":{\"deletionTimestamp\":\"now\"}}")
@@ -109,7 +109,7 @@ pub fn claim_is_read_from_the_answer_test() {
   assert status.read_claim("[]") == Error(Nil)
 }
 
-pub fn refusals_keep_the_reason_of_kubernetes_test() {
+pub fn refusals_keep_the_reason_of_kubernetes_test() -> Nil {
   let body = "{\"kind\":\"Status\",\"message\":\"exceeded quota\"}"
   assert status.refusal(Answer(403, body))
     == ports.Refused("Kubernetes 403: exceeded quota")
@@ -119,7 +119,7 @@ pub fn refusals_keep_the_reason_of_kubernetes_test() {
     == ports.Refused("Kubernetes 401: no reason given")
 }
 
-pub fn a_busy_or_silent_server_is_unavailable_test() {
+pub fn a_busy_or_silent_server_is_unavailable_test() -> Nil {
   let body = "{\"message\":\"later\"}"
   let unavailable = fn(status) {
     status.refusal(Answer(status, body))
@@ -141,7 +141,7 @@ fn code(status: Int) -> String {
   }
 }
 
-pub fn a_refused_command_did_not_run_test() {
+pub fn a_refused_command_did_not_run_test() -> Nil {
   assert status.command_failure(api.NotUpgraded(Answer(404, "{}")))
     == ports.NotRunning
   assert status.command_failure(
@@ -154,7 +154,7 @@ pub fn a_refused_command_did_not_run_test() {
     == ports.Unavailable("the command ended without a result")
 }
 
-pub fn listed_pods_are_awake_until_they_are_deleted_test() {
+pub fn listed_pods_are_awake_until_they_are_deleted_test() -> Nil {
   let pod = fn(name, more) {
     "{\"metadata\":{\"name\":\"sandbox-"
     <> name

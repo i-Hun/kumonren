@@ -11,7 +11,7 @@ import sessions
 
 import simplifile
 
-pub fn synthetic_traces_match_test() {
+pub fn synthetic_traces_match_test() -> Nil {
   use example <- list.each([
     examples.Success,
     examples.ToolError,
@@ -27,13 +27,13 @@ pub fn synthetic_traces_match_test() {
   assert #(step, pair.0) == #(step, pair.1)
 }
 
-pub fn success_test() {
+pub fn success_test() -> Nil {
   let #(journal, replies) = examples.fixture(examples.Success)
   assert replay.check("test", journal, replies, examples.done)
     == Ok(run.Finished)
 }
 
-pub fn replay_delivers_corrections_only_at_their_recorded_boundary_test() {
+pub fn replay_delivers_corrections_only_at_their_recorded_boundary_test() -> Nil {
   let #(journal, replies) = examples.fixture(examples.Success)
   let assert [opening, reply, marks, results, final] = journal
   let first = history.Said(history.User("keep"))
@@ -66,7 +66,7 @@ pub fn replay_delivers_corrections_only_at_their_recorded_boundary_test() {
   let assert Error(_) = before_tools(users)
 }
 
-pub fn replay_resumes_between_corrections_or_stops_before_asking_test() {
+pub fn replay_resumes_between_corrections_or_stops_before_asking_test() -> Nil {
   let #(journal, replies) = examples.fixture(examples.Success)
   let assert [opening, reply, marks, results, final] = journal
   let assert [first, last] = replies
@@ -118,7 +118,7 @@ pub fn replay_resumes_between_corrections_or_stops_before_asking_test() {
     )
 }
 
-pub fn replay_resumes_after_skipped_calls_but_cannot_skip_them_twice_test() {
+pub fn replay_resumes_after_skipped_calls_but_cannot_skip_them_twice_test() -> Nil {
   let #(journal, replies) = examples.fixture(examples.Success)
   let assert [opening, reply, marks, _, final] = journal
   let assert [first, _] = replies
@@ -147,13 +147,13 @@ pub fn replay_resumes_after_skipped_calls_but_cannot_skip_them_twice_test() {
   let assert Error(_) = replay.check("test", misplaced, replies, examples.done)
 }
 
-pub fn tool_error_test() {
+pub fn tool_error_test() -> Nil {
   let #(journal, replies) = examples.fixture(examples.ToolError)
   assert replay.check("test", journal, replies, examples.done)
     == Ok(run.Finished)
 }
 
-pub fn interruption_requires_a_durable_stop_test() {
+pub fn interruption_requires_a_durable_stop_test() -> Nil {
   let #(journal, replies) = examples.fixture(examples.Interrupted)
   assert replay.check("test", journal, replies, sessions.Stopped)
     == Ok(run.Interrupted(5))
@@ -170,7 +170,7 @@ pub fn interruption_requires_a_durable_stop_test() {
     == Ok(run.Interrupted(3))
 }
 
-pub fn changed_raw_call_is_the_first_difference_and_is_private_test() {
+pub fn changed_raw_call_is_the_first_difference_and_is_private_test() -> Nil {
   let #(journal, replies) = examples.fixture(examples.Success)
   let assert [first, ..rest] = replies
   let altered =
@@ -186,7 +186,7 @@ pub fn changed_raw_call_is_the_first_difference_and_is_private_test() {
   assert !string.contains(detail, "private")
 }
 
-pub fn missing_extra_and_reordered_inputs_are_refused_test() {
+pub fn missing_extra_and_reordered_inputs_are_refused_test() -> Nil {
   let #(journal, replies) = examples.fixture(examples.Success)
   let assert [opening, reply, marks, results, final] = journal
   let assert [first, last] = replies
@@ -226,7 +226,7 @@ pub fn missing_extra_and_reordered_inputs_are_refused_test() {
     )
 }
 
-pub fn a_different_request_prefix_is_not_the_same_turn_test() {
+pub fn a_different_request_prefix_is_not_the_same_turn_test() -> Nil {
   let opening = [agent_loop.user_message("private question")]
   let config =
     agent_loop.turn_config(
@@ -268,7 +268,7 @@ pub fn a_different_request_prefix_is_not_the_same_turn_test() {
 
 /// The loop gives the name of an image to the next request, so a replay has to
 /// know it.
-pub fn a_shown_image_is_replayed_test() {
+pub fn a_shown_image_is_replayed_test() -> Nil {
   let #(journal, replies) = examples.fixture(examples.Success)
   let assert [opening, reply, marks, results, final] = journal
   let shown = fn(image) {
