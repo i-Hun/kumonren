@@ -13,47 +13,45 @@ import hub/openapi_broken as broken
 import hub/support
 import hub/team_board/settle
 import hub/team_board/shared
-import hub/team_board_support.{
-  type World, World, act, added, at, complete, engine_takes, read, revision, say,
-  status, text, turns, with_world,
-}
+import hub/team_board_support.{type World, World} as board
 import people
 import rights
 import sessions
 import tasks
 
-pub fn links_make_no_cycle_test() {
-  use world <- with_world
-  let first = added(world, "First", "agent")
-  let second = added(world, "Second", "agent")
+pub fn links_make_no_cycle_test() -> Nil {
+  use world <- board.with_world
+  let first = board.added(world, "First", "agent")
+  let second = board.added(world, "Second", "agent")
   let waits = fn(id) { [#("waits_for", json.array([id], json.string))] }
-  let assert #(200, linked) = act(world, second, "link", waits(first))
-  assert text(linked, ["task", "status"]) == "todo"
-  assert act(world, first, "link", waits(second))
+  let assert #(200, linked) = board.act(world, second, "link", waits(first))
+  assert board.text(linked, ["task", "status"]) == "todo"
+  assert board.act(world, first, "link", waits(second))
     == #(409, "{\"error\":\"cycle\"}")
-  assert status(world, first) == "ready"
-  assert act(world, second, "start", at(0))
+  assert board.status(world, first) == "ready"
+  assert board.act(world, second, "start", board.at(0))
     == #(409, "{\"error\":\"not_allowed\"}")
-  let assert #(200, _) = act(world, first, "cancel", [])
-  assert status(world, second) == "ready"
-  assert status(world, first) == "cancelled"
+  let assert #(200, _) = board.act(world, first, "cancel", [])
+  assert board.status(world, second) == "ready"
+  assert board.status(world, first) == "cancelled"
 }
 
-pub fn a_cancelled_task_leaves_no_live_turn_test() {
-  use world <- with_world
-  let id = added(world, "Cancel me", "agent")
-  let assert #(200, _) = act(world, id, "start", at(0))
-  let name = text(read(world, id), ["run", "conversation"])
-  let assert #(200, _) = act(world, id, "cancel", [])
-  let assert #(200, _) = act(world, id, "cancel", [])
+pub fn a_cancelled_task_leaves_no_live_turn_test() -> Nil {
+  use world <- board.with_world
+  let id = board.added(world, "Cancel me", "agent")
+  let assert #(200, _) = board.act(world, id, "start", board.at(0))
+  let name = board.text(board.read(world, id), ["run", "conversation"])
+  let assert #(200, _) = board.act(world, id, "cancel", [])
+  let assert #(200, _) = board.act(world, id, "cancel", [])
   let assert [sessions.Turn(state: sessions.Stopped, ..)] =
-    turns(world, people.local_user.id, name)
-  assert act(world, id, "start", at(1)) == #(409, "{\"error\":\"not_allowed\"}")
+    board.turns(world, people.local_user.id, name)
+  assert board.act(world, id, "start", board.at(1))
+    == #(409, "{\"error\":\"not_allowed\"}")
 }
 
-pub fn a_cancel_during_the_start_stops_the_turn_test() {
-  use world <- with_world
-  let id = added(world, "Race", "agent")
+pub fn a_cancel_during_the_start_stops_the_turn_test() -> Nil {
+  use world <- board.with_world
+  let id = board.added(world, "Race", "agent")
   let accept = world.context.accept_message
   let cancelled_first = fn(session, key, message, sandbox) {
     let assert Ok(_) =
@@ -69,30 +67,30 @@ pub fn a_cancel_during_the_start_stops_the_turn_test() {
       ..world,
       context: Context(..world.context, accept_message: cancelled_first),
     )
-  let assert #(200, started) = act(racing, id, "start", at(0))
-  assert text(started, ["task", "status"]) == "cancelled"
+  let assert #(200, started) = board.act(racing, id, "start", board.at(0))
+  assert board.text(started, ["task", "status"]) == "cancelled"
   let assert [sessions.Turn(state: sessions.Stopped, ..)] =
-    turns(world, people.local_user.id, shared.conversation_name(1, id))
+    board.turns(world, people.local_user.id, shared.conversation_name(1, id))
   Nil
 }
 
-pub fn stop_releases_and_failure_blocks_test() {
-  use world <- with_world
+pub fn stop_releases_and_failure_blocks_test() -> Nil {
+  use world <- board.with_world
   let title = support.fresh("Stop")
-  let id = added(world, title, "agent")
-  let assert #(200, _) = act(world, id, "start", at(0))
-  assert act(world, id, "release", at(1))
+  let id = board.added(world, title, "agent")
+  let assert #(200, _) = board.act(world, id, "start", board.at(0))
+  assert board.act(world, id, "release", board.at(1))
     == #(409, "{\"error\":\"not_allowed\"}")
   let before = log.mark(world.db)
-  let assert #(200, stopped) = act(world, id, "stop", at(1))
+  let assert #(200, stopped) = board.act(world, id, "stop", board.at(1))
   assert list.any(log.who(log.after(world.db, before)), fn(entry) {
     entry.0 == "task.stop" && entry.1 == audit.Person(people.local_user.id)
   })
-  assert text(stopped, ["task", "status"]) == "ready"
-  let assert #(200, again) = act(world, id, "stop", at(1))
+  assert board.text(stopped, ["task", "status"]) == "ready"
+  let assert #(200, again) = board.act(world, id, "stop", board.at(1))
   assert string.contains(again, "\"replayed\":true")
-  let assert #(200, _) = act(world, id, "start", at(1))
-  let #(turn, _) = engine_takes(world, title)
+  let assert #(200, _) = board.act(world, id, "start", board.at(1))
+  let #(turn, _) = board.engine_takes(world, title)
   let assert Ok(_) =
     sessions.fail_turn(
       world.context.turns,
@@ -100,51 +98,52 @@ pub fn stop_releases_and_failure_blocks_test() {
       claim_number: 1,
       code: "engine_died",
     )
-  let blocked = read(world, id)
-  assert text(blocked, ["task", "status"]) == "blocked"
-  assert text(blocked, ["task", "block", "reason"]) == "transient"
-  assert text(blocked, ["task", "block", "note"]) == "engine_died"
-  let assert #(200, _) = act(world, id, "unblock", at(2))
-  assert status(world, id) == "ready"
+  let blocked = board.read(world, id)
+  assert board.text(blocked, ["task", "status"]) == "blocked"
+  assert board.text(blocked, ["task", "block", "reason"]) == "transient"
+  assert board.text(blocked, ["task", "block", "note"]) == "engine_died"
+  let assert #(200, _) = board.act(world, id, "unblock", board.at(2))
+  assert board.status(world, id) == "ready"
 }
 
-pub fn a_repeated_start_completes_an_interrupted_one_test() {
-  use world <- with_world
-  let id = added(world, "Interrupted", "agent")
+pub fn a_repeated_start_completes_an_interrupted_one_test() -> Nil {
+  use world <- board.with_world
+  let id = board.added(world, "Interrupted", "agent")
   let away =
     World(
       ..world,
       context: broken.accept_fails(world.context, sessions.TryAgain),
     )
-  let assert #(503, _) = act(away, id, "start", at(0))
-  assert status(world, id) == "running"
-  let assert #(200, _) = act(world, id, "start", at(0))
+  let assert #(503, _) = board.act(away, id, "start", board.at(0))
+  assert board.status(world, id) == "running"
+  let assert #(200, _) = board.act(world, id, "start", board.at(0))
   let assert [sessions.Turn(state: sessions.Running, ..)] =
-    turns(world, people.local_user.id, shared.conversation_name(1, id))
-  assert revision(world, id) == 1
-  let released = added(world, "Given up", "agent")
-  let assert #(503, _) = act(away, released, "start", at(0))
-  let assert #(200, given_up) = act(world, released, "release", at(1))
-  assert text(given_up, ["task", "status"]) == "ready"
+    board.turns(world, people.local_user.id, shared.conversation_name(1, id))
+  assert board.revision(world, id) == 1
+  let released = board.added(world, "Given up", "agent")
+  let assert #(503, _) = board.act(away, released, "start", board.at(0))
+  let assert #(200, given_up) =
+    board.act(world, released, "release", board.at(1))
+  assert board.text(given_up, ["task", "status"]) == "ready"
 }
 
 /// The third look for the conversation is the one of the release: it finds none,
 /// and the start opens its turn before the release is written.
-pub fn a_stop_during_a_start_leaves_no_live_turn_test() {
-  use world <- with_world
-  let id = added(world, "Interleaved", "agent")
+pub fn a_stop_during_a_start_leaves_no_live_turn_test() -> Nil {
+  use world <- board.with_world
+  let id = board.added(world, "Interleaved", "agent")
   let away =
     World(
       ..world,
       context: broken.accept_fails(world.context, sessions.TryAgain),
     )
-  let assert #(503, _) = act(away, id, "start", at(0))
+  let assert #(503, _) = board.act(away, id, "start", board.at(0))
   let calls = process.new_subject()
   list.each([1, 2, 3], process.send(calls, _))
   let find_team = fn(person, team, name) {
     case process.receive(calls, within: 0) {
       Ok(3) -> {
-        let assert #(200, _) = act(world, id, "start", at(0))
+        let assert #(200, _) = board.act(world, id, "start", board.at(0))
         Error(rights.NotFound)
       }
       _ -> world.context.conversations.find_team(person, team, name)
@@ -153,107 +152,109 @@ pub fn a_stop_during_a_start_leaves_no_live_turn_test() {
   let conversations =
     context.Conversations(..world.context.conversations, find_team:)
   let racing = World(..world, context: Context(..world.context, conversations:))
-  let assert #(200, stopped) = act(racing, id, "stop", at(1))
+  let assert #(200, stopped) = board.act(racing, id, "stop", board.at(1))
   assert process.receive(calls, within: 0) == Error(Nil)
-  assert text(stopped, ["task", "status"]) == "ready"
+  assert board.text(stopped, ["task", "status"]) == "ready"
   let assert [sessions.Turn(state: sessions.Stopped, ..)] =
-    turns(world, people.local_user.id, shared.conversation_name(1, id))
+    board.turns(world, people.local_user.id, shared.conversation_name(1, id))
   Nil
 }
 
 const used = #(409, "{\"error\":\"task_conversation_used\"}")
 
-pub fn a_conversation_used_before_the_start_gives_no_result_test() {
-  use world <- with_world
+pub fn a_conversation_used_before_the_start_gives_no_result_test() -> Nil {
+  use world <- board.with_world
   let title = support.fresh("Forged")
-  let id = added(world, title, "agent")
+  let id = board.added(world, title, "agent")
   let name = shared.conversation_name(1, id)
-  say(world, name, support.fresh("forged"))
-  assert act(world, id, "start", at(0)) == used
-  assert status(world, id) == "ready"
-  assert revision(world, id) == 1
+  board.say(world, name, support.fresh("forged"))
+  assert board.act(world, id, "start", board.at(0)) == used
+  assert board.status(world, id) == "ready"
+  assert board.revision(world, id) == 1
   let assert [sessions.Turn(state: sessions.Stopped, ..)] =
-    turns(world, people.local_user.id, name)
-  let assert #(200, _) = act(world, id, "start", at(1))
-  let #(turn, _) = engine_takes(world, title)
-  complete(world, turn, "Real result")
-  let shown = read(world, id)
-  assert text(shown, ["task", "status"]) == "review"
+    board.turns(world, people.local_user.id, name)
+  let assert #(200, _) = board.act(world, id, "start", board.at(1))
+  let #(turn, _) = board.engine_takes(world, title)
+  board.complete(world, turn, "Real result")
+  let shown = board.read(world, id)
+  assert board.text(shown, ["task", "status"]) == "review"
   assert string.contains(shown, "\"result\":\"Real result\"")
 }
 
-pub fn a_message_that_overtakes_the_start_gives_no_result_test() {
-  use world <- with_world
-  let id = added(world, "Overtaken", "agent")
+pub fn a_message_that_overtakes_the_start_gives_no_result_test() -> Nil {
+  use world <- board.with_world
+  let id = board.added(world, "Overtaken", "agent")
   let name = shared.conversation_name(1, id)
   let accept = world.context.accept_message
   let overtaken = fn(session, key, message, sandbox) {
-    say(world, name, support.fresh("forged"))
+    board.say(world, name, support.fresh("forged"))
     accept(session, key, message, sandbox)
   }
   let racing =
     World(..world, context: Context(..world.context, accept_message: overtaken))
-  assert act(racing, id, "start", at(0)) == used
-  assert status(world, id) == "ready"
+  assert board.act(racing, id, "start", board.at(0)) == used
+  assert board.status(world, id) == "ready"
   // Neither the message of the starter nor the one of the board works on.
-  assert list.all(turns(world, people.local_user.id, name), fn(turn) {
+  assert list.all(board.turns(world, people.local_user.id, name), fn(turn) {
     turn.state == sessions.Stopped
   })
 }
 
-pub fn a_stop_of_an_older_attempt_is_refused_test() {
-  use world <- with_world
-  let id = added(world, "Twice", "agent")
-  let assert #(200, _) = act(world, id, "start", at(0))
-  let assert #(200, _) = act(world, id, "stop", at(1))
-  let assert #(200, _) = act(world, id, "start", at(1))
-  assert act(world, id, "stop", at(1)) == #(409, "{\"error\":\"stale_claim\"}")
-  assert status(world, id) == "running"
+pub fn a_stop_of_an_older_attempt_is_refused_test() -> Nil {
+  use world <- board.with_world
+  let id = board.added(world, "Twice", "agent")
+  let assert #(200, _) = board.act(world, id, "start", board.at(0))
+  let assert #(200, _) = board.act(world, id, "stop", board.at(1))
+  let assert #(200, _) = board.act(world, id, "start", board.at(1))
+  assert board.act(world, id, "stop", board.at(1))
+    == #(409, "{\"error\":\"stale_claim\"}")
+  assert board.status(world, id) == "running"
 }
 
-pub fn a_later_message_does_not_change_the_result_test() {
-  use world <- with_world
+pub fn a_later_message_does_not_change_the_result_test() -> Nil {
+  use world <- board.with_world
   let title = support.fresh("First")
-  let id = added(world, title, "agent")
-  let assert #(200, _) = act(world, id, "start", at(0))
-  let #(turn, _) = engine_takes(world, title)
-  complete(world, turn, "The result")
+  let id = board.added(world, title, "agent")
+  let assert #(200, _) = board.act(world, id, "start", board.at(0))
+  let #(turn, _) = board.engine_takes(world, title)
+  board.complete(world, turn, "The result")
   let more = support.fresh("more")
-  say(world, shared.conversation_name(1, id), more)
-  let #(later, _) = engine_takes(world, more)
-  complete(world, later, "Something else")
-  let shown = read(world, id)
-  assert text(shown, ["task", "status"]) == "review"
+  board.say(world, shared.conversation_name(1, id), more)
+  let #(later, _) = board.engine_takes(world, more)
+  board.complete(world, later, "Something else")
+  let shown = board.read(world, id)
+  assert board.text(shown, ["task", "status"]) == "review"
   assert string.contains(shown, "\"result\":\"The result\"")
   assert !string.contains(shown, "Something else")
-  assert text(shown, ["run", "turn_id"]) == turn.id
+  assert board.text(shown, ["run", "turn_id"]) == turn.id
 }
 
-pub fn stop_and_cancel_leave_a_later_turn_alone_test() {
-  use world <- with_world
+pub fn stop_and_cancel_leave_a_later_turn_alone_test() -> Nil {
+  use world <- board.with_world
   let title = support.fresh("First")
-  let id = added(world, title, "agent")
-  let assert #(200, _) = act(world, id, "start", at(0))
-  let #(turn, _) = engine_takes(world, title)
-  complete(world, turn, "The result")
+  let id = board.added(world, title, "agent")
+  let assert #(200, _) = board.act(world, id, "start", board.at(0))
+  let #(turn, _) = board.engine_takes(world, title)
+  board.complete(world, turn, "The result")
   let name = shared.conversation_name(1, id)
-  say(world, name, support.fresh("more"))
-  assert act(world, id, "stop", at(1)) == #(409, "{\"error\":\"not_allowed\"}")
-  let assert #(200, _) = act(world, id, "cancel", [])
+  board.say(world, name, support.fresh("more"))
+  assert board.act(world, id, "stop", board.at(1))
+    == #(409, "{\"error\":\"not_allowed\"}")
+  let assert #(200, _) = board.act(world, id, "cancel", [])
   let assert [
     sessions.Turn(state: sessions.Done(..), ..),
     sessions.Turn(state: sessions.Running, ..),
-  ] = turns(world, people.local_user.id, name)
+  ] = board.turns(world, people.local_user.id, name)
   Nil
 }
 
-pub fn a_run_is_settled_when_nobody_looks_test() {
-  use world <- with_world
+pub fn a_run_is_settled_when_nobody_looks_test() -> Nil {
+  use world <- board.with_world
   let title = support.fresh("Unwatched")
-  let id = added(world, title, "agent")
-  let assert #(200, _) = act(world, id, "start", at(0))
-  let #(turn, _) = engine_takes(world, title)
-  complete(world, turn, "Ready")
+  let id = board.added(world, title, "agent")
+  let assert #(200, _) = board.act(world, id, "start", board.at(0))
+  let #(turn, _) = board.engine_takes(world, title)
+  board.complete(world, turn, "Ready")
   settle.pass(world.context)
   let assert Ok(found) =
     tasks.get(world.context.tasks, board_id: "team/" <> world.team, task_id: id)
@@ -285,21 +286,22 @@ fn short_attempt(world: World, id: String, message: String) -> Nil {
   process.sleep(1100)
 }
 
-pub fn an_expired_lease_starts_no_second_turn_test() {
-  use world <- with_world
+pub fn an_expired_lease_starts_no_second_turn_test() -> Nil {
+  use world <- board.with_world
   let title = support.fresh("Slow")
-  let id = added(world, title, "agent")
+  let id = board.added(world, title, "agent")
   short_attempt(world, id, title)
-  assert act(world, id, "start", at(1)) == #(409, "{\"error\":\"not_allowed\"}")
-  assert revision(world, id) == 1
+  assert board.act(world, id, "start", board.at(1))
+    == #(409, "{\"error\":\"not_allowed\"}")
+  assert board.revision(world, id) == 1
   // Its result is not lost: the attempt is claimed again to finish it.
-  let #(turn, _) = engine_takes(world, title)
-  complete(world, turn, "Late result")
-  let shown = read(world, id)
-  assert text(shown, ["task", "status"]) == "review"
+  let #(turn, _) = board.engine_takes(world, title)
+  board.complete(world, turn, "Late result")
+  let shown = board.read(world, id)
+  assert board.text(shown, ["task", "status"]) == "review"
   assert string.contains(shown, "\"result\":\"Late result\"")
-  assert revision(world, id) == 2
-  assert text(shown, ["run", "turn_id"]) == turn.id
-  let assert #(200, _) = act(world, id, "accept", at(2))
+  assert board.revision(world, id) == 2
+  assert board.text(shown, ["run", "turn_id"]) == turn.id
+  let assert #(200, _) = board.act(world, id, "accept", board.at(2))
   Nil
 }

@@ -9,15 +9,15 @@ import gleam/string
 import hub/context.{type Context}
 import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
-import hub/openapi_calls.{covered, expect, get, post, raw, without_token}
+import hub/openapi_calls as calls
 import hub/support
-import hub/team_board_support.{type World, with_world}
+import hub/team_board_support.{type World}
 import rights
 import wisp.{type Request}
 import wisp/simulate
 
-pub fn board_operation(of: Operation) {
-  use world <- with_world
+pub fn board_operation(of: Operation) -> Nil {
+  use world <- team_board_support.with_world
   let root = "/api/v1/teams/" <> world.team <> "/board"
   case of.method, of.path {
     Get, "/api/v1/teams/{team}/board" -> read_board(of, world, root)
@@ -29,7 +29,7 @@ pub fn board_operation(of: Operation) {
 }
 
 fn add(key: String, root: String, title: String) -> Request {
-  post(root, key, [#("title", json.string(title))])
+  calls.post(root, key, [#("title", json.string(title))])
 }
 
 /// The id of a new task that is for nobody.
@@ -47,7 +47,7 @@ fn shared(
 ) -> List(#(Int, String)) {
   let context = world.context
   let unavailable =
-    expect(
+    calls.expect(
       broken.member_check_fails(context, rights.TryAgain),
       of,
       503,
@@ -55,15 +55,15 @@ fn shared(
     )
   use defect <- broken.boards_defect(context)
   [
-    expect(context, of, 401, without_token(request)),
-    expect(
+    calls.expect(context, of, 401, calls.without_token(request)),
+    calls.expect(
       context,
       of,
       404,
       http_request.Request(..request, path: in_no_team(request.path)),
     ),
     unavailable,
-    expect(defect, of, 500, request),
+    calls.expect(defect, of, 500, request),
   ]
 }
 
@@ -75,10 +75,10 @@ fn in_no_team(path: String) -> String {
   }
 }
 
-fn read_board(of: Operation, world: World, root: String) {
+fn read_board(of: Operation, world: World, root: String) -> Nil {
   let _ = added(world, root)
-  let shown = expect(world.context, of, 200, get(root))
-  covered(of, [shown, ..shared(of, world, get(root))])
+  let shown = calls.expect(world.context, of, 200, calls.get(root))
+  calls.covered(of, [shown, ..shared(of, world, calls.get(root))])
 }
 
 /// What every request with a body may be refused for.
@@ -88,34 +88,34 @@ fn bodies(
   url: String,
   valid: Request,
 ) -> List(#(Int, String)) {
-  let try = fn(status, request) { expect(context, of, status, request) }
+  let try = fn(status, request) { calls.expect(context, of, status, request) }
   let long = string.repeat("a", 200_000)
   [
-    try(400, raw(post(url, "r", []), "{")),
-    try(413, post(url, "r", [#("title", json.string(long))])),
+    try(400, calls.raw(calls.post(url, "r", []), "{")),
+    try(413, calls.post(url, "r", [#("title", json.string(long))])),
     try(415, simulate.string_body(valid, "Hello")),
-    try(422, post(url, "r", [])),
-    try(422, post(url, "a.b", [#("title", json.string("x"))])),
+    try(422, calls.post(url, "r", [])),
+    try(422, calls.post(url, "a.b", [#("title", json.string("x"))])),
   ]
 }
 
-fn create(of: Operation, world: World, root: String) {
+fn create(of: Operation, world: World, root: String) -> Nil {
   let context = world.context
   let request = add("create", root, "Plan")
-  let try = fn(status, request) { expect(context, of, status, request) }
+  let try = fn(status, request) { calls.expect(context, of, status, request) }
   let answers = [
     try(200, request),
     try(200, request),
     try(409, add("create", root, "Other")),
     try(
       404,
-      post(root, "parent", [
+      calls.post(root, "parent", [
         #("title", json.string("x")),
         #("waits_for", json.array(["none"], json.string)),
       ]),
     ),
   ]
-  covered(
+  calls.covered(
     of,
     list.flatten([
       answers,
@@ -125,25 +125,28 @@ fn create(of: Operation, world: World, root: String) {
   )
 }
 
-fn read(of: Operation, world: World, root: String) {
+fn read(of: Operation, world: World, root: String) -> Nil {
   let context = world.context
   let id = added(world, root)
   let url = root <> "/" <> id
-  let try = fn(status, request) { expect(context, of, status, request) }
-  covered(of, [
-    try(200, get(url)),
-    try(404, get(root <> "/none")),
-    try(422, get(root <> "/a%20b")),
-    ..shared(of, world, get(url))
+  let try = fn(status, request) { calls.expect(context, of, status, request) }
+  calls.covered(of, [
+    try(200, calls.get(url)),
+    try(404, calls.get(root <> "/none")),
+    try(422, calls.get(root <> "/a%20b")),
+    ..shared(of, world, calls.get(url))
   ])
 }
 
-fn act(of: Operation, world: World, root: String) {
+fn act(of: Operation, world: World, root: String) -> Nil {
   let context = world.context
   let id = added(world, root)
   let url = root <> "/" <> id <> "/actions"
   let action = fn(name, fields) {
-    post(url, support.fresh("k"), [#("action", json.string(name)), ..fields])
+    calls.post(url, support.fresh("k"), [
+      #("action", json.string(name)),
+      ..fields
+    ])
   }
   let at = [#("revision", json.int(0))]
   let request =
@@ -152,7 +155,7 @@ fn act(of: Operation, world: World, root: String) {
       #("assignment", json.int(0)),
     ])
   let try = fn(context, status, request) {
-    expect(context, of, status, request)
+    calls.expect(context, of, status, request)
   }
   let without = context.Context(..context, sandbox: None)
   let answers = [
@@ -163,7 +166,7 @@ fn act(of: Operation, world: World, root: String) {
     try(
       context,
       404,
-      post(root <> "/none/actions", "r", [
+      calls.post(root <> "/none/actions", "r", [
         #("action", json.string("cancel")),
       ]),
     ),
@@ -172,7 +175,7 @@ fn act(of: Operation, world: World, root: String) {
     try(context, 422, action("jump", [])),
     try(context, 200, action("start", at)),
   ]
-  covered(
+  calls.covered(
     of,
     list.flatten([
       answers,

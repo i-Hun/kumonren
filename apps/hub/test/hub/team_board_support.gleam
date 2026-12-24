@@ -3,7 +3,7 @@
 import gleam/dynamic/decode
 import gleam/http
 import gleam/json.{type Json}
-import gleam/option.{Some}
+import gleam/option.{type Option, Some}
 import gleam/string
 import hub/company_people
 import hub/context.{type Context}
@@ -245,7 +245,7 @@ pub fn turns(
   option.values(entries |> entry_turns)
 }
 
-fn entry_turns(entries: List(sessions.Entry)) {
+fn entry_turns(entries: List(sessions.Entry)) -> List(Option(sessions.Turn)) {
   case entries {
     [] -> []
     [entry, ..rest] -> [entry.turn, ..entry_turns(rest)]
