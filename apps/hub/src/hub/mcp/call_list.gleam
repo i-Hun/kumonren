@@ -1,7 +1,7 @@
 //// One yes for a list of calls. The person sees every call of the list that
 //// needs a yes, and a yes for the list becomes a yes for each of them. From
 //// there on each is a call like any other: checked again, sent at most once and
-//// recorded.
+//// recorded. Which calls need a yes is written down when the list first comes.
 
 import approvals
 import gleam/bool
@@ -13,8 +13,11 @@ import gleam/string
 import hub/context.{type Context}
 import hub/gateway
 import hub/held_call.{type Call, type Failure, Call}
+import hub/mcp/free_call
+import hub/reply
 import hub/send_record
 import hub/send_reply
+import mcp_calls
 import sessions
 import storage
 import wisp.{type Response}
@@ -29,13 +32,110 @@ pub type Row {
 }
 
 /// The id of a call of the list, as the engine makes it.
-fn row_id(call: Call, number: Int) -> String {
+pub fn row_id(call: Call, number: Int) -> String {
   call.id <> "/" <> int.to_string(number)
+}
+
+/// Goes on with a list that came before, whatever its tools ask now.
+pub fn settled(
+  context: Context,
+  call: Call,
+  rows: List(Row),
+  otherwise: fn() -> Response,
+) -> Response {
+  let earlier =
+    mcp_calls.find_call(
+      context.db,
+      turn_id: call.grant.turn_id,
+      call_id: call.id,
+      tool: call.tool,
+      arguments: call.arguments,
+    )
+  case earlier {
+    Ok(mcp_calls.New) -> otherwise()
+    Ok(mcp_calls.Finished(result:)) -> {
+      let numbers = string.split(result, ",")
+      list.filter(rows, fn(row) {
+        list.contains(numbers, int.to_string(row.number))
+      })
+      |> allow(context, call, _)
+    }
+    Ok(mcp_calls.Reused) ->
+      held_call.refuse(context, call, "reused_call_id", held_call.reused_text)
+    Ok(mcp_calls.Unfinished) -> reply.defect("a list without its questions")
+    Error(refusal) -> free_call.refused(refusal)
+  }
+}
+
+/// Writes down which calls of a new list the person is asked about, and asks.
+pub fn settle(
+  context: Context,
+  call: Call,
+  rows: List(Row),
+  asking: List(Row),
+) -> Response {
+  let Call(grant:, id: call_id, tool:, arguments:) = call
+  let turn_id = grant.turn_id
+  use <- all_seen(context, call, asking)
+  let kept = {
+    use tx <- storage.transaction(context.db, free_call.unstored)
+    use earlier <- result.try(mcp_calls.start_call(
+      tx,
+      turn_id:,
+      call_id:,
+      tool:,
+      arguments:,
+    ))
+    // The same list was sent twice to us, and the other one was faster.
+    use <- bool.guard(earlier != mcp_calls.New, Ok(Nil))
+    list.map(asking, fn(row) { int.to_string(row.number) })
+    |> string.join(",")
+    |> mcp_calls.finish_call(tx, turn_id:, call_id:, result: _)
+  }
+  case kept {
+    Error(refusal) -> free_call.refused(refusal)
+    Ok(Nil) -> {
+      use <- settled(context, call, rows)
+      reply.defect("a list without a record")
+    }
+  }
+}
+
+fn all_seen(
+  context: Context,
+  call: Call,
+  rows: List(Row),
+  next: fn() -> Response,
+) -> Response {
+  case list.find(rows, fn(row) { gateway.hides(row.arguments) }) {
+    Error(Nil) -> next()
+    Ok(row) ->
+      held_call.refuse(
+        context,
+        call,
+        "hidden_characters",
+        "not done: call "
+          <> int.to_string(row.number)
+          <> " holds invisible or direction-changing characters, and the person could not see what they allow",
+      )
+  }
+}
+
+/// The tools in the text that the person sees.
+pub fn tools(text: String) -> List(String) {
+  string.split(text, "\n")
+  |> list.filter_map(fn(line) {
+    case string.split(line, " ") {
+      [_, tool, ..] -> Ok(tool)
+      _ -> Error(Nil)
+    }
+  })
+  |> list.unique
 }
 
 /// Asks about the calls that need a yes, and answers `ready` when there is
 /// nothing more to ask. The same list again gives the same answer.
-pub fn allow(context: Context, call: Call, rows: List(Row)) -> Response {
+fn allow(context: Context, call: Call, rows: List(Row)) -> Response {
   use <- bool.lazy_guard(rows == [], send_reply.ready)
   let text =
     list.map(rows, fn(row) {

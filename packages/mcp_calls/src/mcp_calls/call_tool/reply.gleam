@@ -31,7 +31,8 @@ type Part {
 /// Bytes that go to the model.
 const limit = 20_000
 
-/// Bytes that go to a file, where a program reads them.
+/// Bytes that go to a file, where a program reads them. A cut file is worth
+/// nothing to it, so a longer answer is an error.
 const whole_limit = 262_144
 
 const code_limit = 40
@@ -45,7 +46,7 @@ const failed_text =
   "the tool failed. Its message is not shown: it is not what the tool is allowed to show"
 
 /// The body is JSON, or a stream of events with the answer among them. `whole`
-/// is for a program: more bytes, and no note behind JSON that it would not read.
+/// is for a program: JSON that says whether the text is the answer.
 pub fn read(body: String, schema: Schema, whole: Bool) -> Result(Reply, Nil) {
   case json.parse(body, decoder(schema, whole)) {
     Ok(reply) -> Ok(reply)
@@ -98,7 +99,11 @@ fn result_decoder(schema: Schema, whole: Bool) -> Decoder(Reply) {
     // How a no of the hub begins (`mcp_hub`). A server can say the same, so only
     // the record of the call tells whether it was sent.
     "complete", True, "kumoren refused: " <> code -> Refused(known(code))
-    "complete", _, _ -> Answered(answer(schema, whole, structured, failed, text))
+    "complete", _, _ if whole ->
+      list.contains(parts, Other)
+      |> for_program(schema, structured, failed, text, _)
+      |> Answered
+    "complete", _, _ -> Answered(for_model(schema, structured, failed, text))
     // The server wants something more from us before it does the work.
     _, _, _ -> Answered("the tool needs input that we cannot give")
   })
@@ -115,9 +120,57 @@ fn known(code: String) -> String {
   }
 }
 
-fn answer(
+/// `{"answer": ...}`, with `"left_out": true` when there was more, or
+/// `{"error": ...}`. `cannot_show` says that a part of it is not a text.
+fn for_program(
   schema: Schema,
-  whole: Bool,
+  structured: Option(Value),
+  failed: Bool,
+  text: String,
+  cannot_show: Bool,
+) -> String {
+  let field = fn(name, text) { [#(name, json.string(text))] }
+  let is_empty = structured == None && text == ""
+  let answer = case failed, is_empty {
+    True, _ -> Error(for_model(schema, structured, failed, text))
+    False, True -> Ok(#("", False))
+    False, False -> shown(schema, structured, text)
+  }
+  case answer {
+    Error(problem) -> field("error", problem)
+    Ok(#(text, left_out)) if left_out || cannot_show -> [
+      #("left_out", json.bool(True)),
+      ..field("answer", text)
+    ]
+    Ok(#(text, _)) -> field("answer", text)
+  }
+  |> json.object
+  |> json.to_string
+}
+
+/// The whole text and whether there was more, or why there is none.
+fn shown(
+  schema: Schema,
+  structured: Option(Value),
+  text: String,
+) -> Result(#(String, Bool), String) {
+  case output_schema.show(schema, structured:, text:) {
+    output_schema.Hidden -> Error(done_text)
+    output_schema.Shown(text:, left_out:) -> {
+      let size = bit_array.byte_size(<<text:utf8>>)
+      use <- bool.guard(size <= whole_limit, Ok(#(text, left_out)))
+      Error(
+        "done. The answer is not here: it has "
+        <> int.to_string(size)
+        <> " bytes, the limit is "
+        <> int.to_string(whole_limit),
+      )
+    }
+  }
+}
+
+fn for_model(
+  schema: Schema,
   structured: Option(Value),
   failed: Bool,
   text: String,
@@ -134,10 +187,9 @@ fn answer(
   case output_schema.show(schema, structured:, text:) {
     output_schema.Hidden -> hidden
     output_schema.Shown(text: "", ..) -> silent
-    output_schema.Shown(text:, ..) if whole -> before <> cut(text, whole_limit)
-    output_schema.Shown(text:, left_out: False) -> before <> cut(text, limit)
+    output_schema.Shown(text:, left_out: False) -> before <> cut(text)
     output_schema.Shown(text:, left_out: True) ->
-      before <> cut(text, limit) <> "\n" <> left_out_text
+      before <> cut(text) <> "\n" <> left_out_text
   }
 }
 
@@ -154,7 +206,7 @@ fn text_decoder() -> Decoder(Option(String)) {
   decode.map(decode.string, Some)
 }
 
-fn cut(text: String, limit: Int) -> String {
+fn cut(text: String) -> String {
   let bytes = <<text:utf8>>
   let size = bit_array.byte_size(bytes)
   case size > limit {

@@ -228,26 +228,40 @@ pub fn a_long_answer_is_cut_between_letters_test() -> Nil {
   assert answered(body("\\u0000")) == Answered("done, without a text")
 }
 
-/// A program reads the answer out of a file: it needs all of it, and JSON
-/// without a note behind it.
-pub fn an_answer_for_a_file_is_longer_and_has_no_note_test() -> Nil {
+/// A program reads the answer out of a file: it needs all of it, and has to know
+/// when it is not the answer.
+pub fn an_answer_for_a_program_test() -> Nil {
   let answer = fn(schema: String, body: String, whole: Bool) -> String {
     let gateway = fn(_, _) { Ok(body) }
     let assert Answered(text) =
       call_to(gateway, "2026-07-28", "{}", schema, None, whole)
     text
   }
-  let long = string.repeat("a", 200_000)
-  let body =
-    "{\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\""
-    <> long
+  let says = fn(text, failed) {
+    "{\"id\":1,\"result\":{\"isError\":"
+    <> failed
+    <> ",\"content\":[{\"type\":\"text\",\"text\":\""
+    <> text
     <> "\"}]}}"
-  assert answer(any_text, body, True) == long
-  assert string.contains(answer(any_text, body, False), "\n[cut")
+  }
+  let long = string.repeat("a", 262_144)
+  assert answer(any_text, says(long, "false"), True)
+    == "{\"answer\":\"" <> long <> "\"}"
+  assert string.contains(answer(any_text, says(long, "false"), False), "\n[cut")
+  assert answer(any_text, says(long <> "a", "false"), True)
+    == "{\"error\":\"done. The answer is not here: it has 262145 bytes, the limit is 262144\"}"
+  assert answer(any_text, says("no", "true"), True)
+    == "{\"error\":\"the tool failed: no\"}"
+  assert answer(any_text, says("", "false"), True) == "{\"answer\":\"\"}"
   let schema =
     "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}}}"
   let body =
     "{\"id\":1,\"result\":{\"content\":[],\"structuredContent\":{\"id\":7,\"name\":\"Ivan\"}}}"
-  assert answer(schema, body, True) == "{\"id\":7}"
+  assert answer(schema, body, True)
+    == "{\"left_out\":true,\"answer\":\"{\\\"id\\\":7}\"}"
+  assert string.starts_with(
+    answer(schema, says("Ivan", "false"), True),
+    "{\"error\":\"done. The answer is not shown",
+  )
   assert string.starts_with(answer(schema, body, False), "{\"id\":7}\n[")
 }

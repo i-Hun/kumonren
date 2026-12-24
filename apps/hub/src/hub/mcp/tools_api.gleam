@@ -191,13 +191,21 @@ fn allow_list(asker: Asker, call: Call) -> Response {
       use <- bool.lazy_guard(list.length(calls) > list_limit, fn() {
         no("a file may have up to 1000 calls")
       })
+      let last_id = call_list.row_id(call, list_limit)
+      use <- bool.lazy_guard(!held_call.valid_id(last_id), fn() {
+        reply.problem("invalid_body", 422)
+      })
+      let rows =
+        list.index_map(calls, fn(call, index) {
+          call_list.Row(number: index + 1, tool: call.0, arguments: call.1)
+        })
+      // What a list asks for is settled once: the catalog may change while the
+      // person decides, or after some of the calls were made.
+      use <- call_list.settled(asker.context, call, rows)
       let tools = list.map(calls, fn(call) { call.0 }) |> list.unique
       use asking <- those_that_ask(asker, tools, [])
-      list.index_map(calls, fn(call, index) {
-        call_list.Row(number: index + 1, tool: call.0, arguments: call.1)
-      })
-      |> list.filter(fn(row) { list.contains(asking, row.tool) })
-      |> call_list.allow(asker.context, call, _)
+      list.filter(rows, fn(row) { list.contains(asking, row.tool) })
+      |> call_list.settle(asker.context, call, rows, _)
     }
   }
 }
