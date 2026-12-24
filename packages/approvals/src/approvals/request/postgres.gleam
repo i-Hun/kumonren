@@ -5,6 +5,7 @@ import approvals/domain
 import approvals/ports
 import approvals/postgres as shared
 import approvals/request/sql
+import audit
 import gleam/option.{None}
 import gleam/result
 import pog
@@ -41,6 +42,9 @@ pub fn request(
           tool: domain.tool(action),
           action_digest: domain.digest(action),
           person: None,
+          approvers: domain.approvers(request),
+          actor: audit.Engine,
+          outcome: audit.Done,
         )
       _ -> Error(ports.StoreDefect(detail: "expected at most one new request"))
     }

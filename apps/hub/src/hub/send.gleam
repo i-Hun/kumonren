@@ -2,11 +2,10 @@
 //// and put a turn to wait. No transaction spans the call of the receiver.
 
 import approvals
+import audit
 import gleam/bit_array
 import gleam/bool
-import gleam/crypto
 import gleam/dynamic/decode
-import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
@@ -16,8 +15,10 @@ import hub/access
 import hub/answer
 import hub/context.{type Context} as hub
 import hub/gateway.{type Gateway}
+import hub/record
 import hub/reply
-import hub/turn_access.{require_key, require_turn}
+import hub/send_record
+import hub/turn_access.{require_key, require_turn, tool_refused}
 import identity
 import sessions
 import storage
@@ -89,7 +90,10 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
           let call = Call(grant:, id: call_id, arguments:)
           run(context, gateway, call)
         }
-        _, _ -> reply.problem("tool_denied", 403)
+        _, _ -> {
+          tool_refused(context, grant)
+          reply.problem("tool_denied", 403)
+        }
       }
     }
   }
@@ -102,7 +106,7 @@ pub fn wait(request: Request, context: Context, turn_id: String) -> Response {
   use _ <- require_key(request)
   let done = {
     use tx <- storage.transaction(context.db, fn(failure) {
-      Stored(unavailable(failure))
+      Stored(send_record.unavailable(failure))
     })
     // The session and the turn are locked before the question is read.
     use _ <- result.try(
@@ -127,14 +131,6 @@ type Failure {
   Stored(approvals.Refusal)
 }
 
-fn unavailable(failure: storage.Failure) -> approvals.Refusal {
-  case failure {
-    storage.Unavailable -> approvals.TryAgain
-    storage.Constraint(name:) -> approvals.Failed(name)
-    storage.Defect(detail:) -> approvals.Failed(detail)
-  }
-}
-
 fn failed(failure: Failure) -> Response {
   case failure {
     Claim(refusal) -> reply.refuse(refusal)
@@ -143,8 +139,7 @@ fn failed(failure: Failure) -> Response {
   }
 }
 
-/// Keeps the turn with its engine. Whether the person may still act is asked
-/// where it matters, so the model can be told.
+/// Keeps the turn with its engine; the right to act is asked where it matters.
 fn holding(
   context: Context,
   grant: identity.Grant,
@@ -168,6 +163,16 @@ fn content(text: String) -> Response {
     [#("state", json.string("done")), #("content", json.string(text))],
     200,
   )
+}
+
+fn refuse(
+  context: Context,
+  call: Call,
+  reason: String,
+  text: String,
+) -> Response {
+  send_record.refused(context, call.grant, call.id, reason)
+  content(text)
 }
 
 fn read(
@@ -203,7 +208,9 @@ fn run(context: Context, gateway: Gateway, call: Call) -> Response {
     Error(Nil) -> content(arguments_text)
     Ok(text) -> {
       use <- recorded(context, call)
-      use <- bool.guard(gateway.hides(text), content(hidden_text))
+      use <- bool.lazy_guard(gateway.hides(text), fn() {
+        refuse(context, call, "hidden_characters", hidden_text)
+      })
       may_work(context, call, fn() { ask(context, gateway, call, text) })
     }
   }
@@ -217,15 +224,6 @@ fn may_work(context: Context, call: Call, next: fn() -> Response) -> Response {
   }
 }
 
-/// One question for one call: a digest of the turn and the call.
-fn request_id(turn_id: String, call_id: String) -> String {
-  // The length keeps two different pairs from giving the same text.
-  let size = bit_array.byte_size(bit_array.from_string(turn_id))
-  let parts = int.to_string(size) <> ":" <> turn_id <> call_id
-  let hash = crypto.hash(crypto.Sha256, bit_array.from_string(parts))
-  "send:" <> string.lowercase(bit_array.base16_encode(hash))
-}
-
 /// Asking again finds the same question and keeps its deadline.
 fn ask(
   context: Context,
@@ -236,7 +234,7 @@ fn ask(
   case access.owner(context, call.grant.session_id) {
     Error(_) -> reply.problem("try_again", 503)
     Ok(owner) -> {
-      let id = request_id(call.grant.turn_id, call.id)
+      let id = send_record.request_id(call.grant.turn_id, call.id)
       let asked =
         approvals.request(
           approvals.postgres(context.db),
@@ -249,9 +247,10 @@ fn ask(
           ttl_seconds: context.approval_seconds,
         )
       case asked {
-        Error(approvals.RequestIdReused) -> content(reused_text)
+        Error(approvals.RequestIdReused) ->
+          refuse(context, call, "reused_call_id", reused_text)
         Error(refusal) -> failed(Stored(refusal))
-        Ok(_) -> answered(context, gateway, call, text, id)
+        Ok(_) -> answered(context, gateway, call, text, id, owner)
       }
     }
   }
@@ -263,13 +262,14 @@ fn answered(
   call: Call,
   text: String,
   id: String,
+  owner: String,
 ) -> Response {
   use question <- read(approvals.find_question(context.db, id))
   case option.map(question, fn(question) { question.state }) {
     Some(approvals.Open) -> reply.ok([#("state", json.string("waiting"))], 200)
     Some(approvals.Approved) -> {
       use <- within_budget(context, call)
-      send_once(context, gateway, call, text, id)
+      send_once(context, gateway, call, text, id, owner)
     }
     Some(approvals.Denial) -> content(denied_text)
     Some(approvals.Lapsed) -> content(expired_text)
@@ -283,8 +283,7 @@ fn answered(
   }
 }
 
-/// The budget of the installation, and the limits of the person and their
-/// teams.
+/// The installation budget and the limits of the person and their teams.
 fn within_budget(
   context: Context,
   call: Call,
@@ -302,7 +301,7 @@ fn within_budget(
         )
       {
         Ok(False) -> next()
-        Ok(True) -> content(budget_text)
+        Ok(True) -> refuse(context, call, "budget_exhausted", budget_text)
         Error(_) -> reply.problem("try_again", 503)
       }
   }
@@ -316,21 +315,35 @@ fn send_once(
   call: Call,
   text: String,
   id: String,
+  owner: String,
 ) -> Response {
   let turn_id = call.grant.turn_id
   let used = {
     use tx <- storage.transaction(context.db, fn(failure) {
-      Stored(unavailable(failure))
+      Stored(send_record.unavailable(failure))
     })
     use _ <- result.try(
       sessions.lock_claim(tx, turn_id, call.grant.claim_number)
       |> result.map_error(Claim),
     )
-    approvals.use_for_send(tx, id, turn_id, call.id, tool, call.arguments)
-    |> result.map_error(Stored)
+    use _ <- result.try(
+      approvals.use_for_send(tx, id, turn_id, call.id, tool, call.arguments)
+      |> result.map_error(Stored),
+    )
+    audit.record_action(
+      tx,
+      send_record.entry(
+        call.grant.turn_id,
+        id,
+        owner,
+        "send.started",
+        audit.Allowed,
+      ),
+    )
+    |> result.map_error(fn(failure) { Stored(send_record.unavailable(failure)) })
   }
   case used {
-    Ok(Nil) -> content(deliver(context, gateway, call, text, id))
+    Ok(Nil) -> content(deliver(context, gateway, call, text, id, owner))
     Error(Stored(approvals.AlreadyUsed)) -> {
       use <- recorded(context, call)
       reply.defect("a used yes without a send record")
@@ -346,6 +359,7 @@ fn deliver(
   call: Call,
   text: String,
   id: String,
+  owner: String,
 ) -> String {
   let body =
     json.object([
@@ -353,11 +367,28 @@ fn deliver(
       #("arguments", json.object([#("text", json.string(text))])),
       #("send_id", json.string(id)),
     ])
+  let finished = send_record.entry(
+    call.grant.turn_id,
+    id,
+    owner,
+    "send.finished",
+    _,
+  )
   case gateway(json.to_string(body)) {
-    Error(Nil) -> unknown_text
+    Error(Nil) -> {
+      record.keep(context, finished(audit.Unconfirmed))
+      unknown_text
+    }
     Ok(result) -> {
+      let entry = finished(audit.Done)
       case
-        approvals.store_result(context.db, call.grant.turn_id, call.id, result)
+        send_record.store_result(
+          context,
+          call.grant.turn_id,
+          call.id,
+          result,
+          entry,
+        )
       {
         Ok(Nil) -> Nil
         Error(refusal) ->

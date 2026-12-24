@@ -5,6 +5,7 @@ import approvals/cancel/sql
 import approvals/domain
 import approvals/ports
 import approvals/postgres as shared
+import audit
 import gleam/option.{None}
 import gleam/result
 import pog
@@ -42,6 +43,9 @@ fn write(
     tool: stored.tool,
     action_digest: stored.action_digest,
     person: None,
+    approvers: stored.approvers,
+    actor: audit.Engine,
+    outcome: audit.Done,
   ))
   domain.Apply
 }

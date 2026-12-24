@@ -47,14 +47,14 @@ fn route(request: Request, ctx: Context) -> Response {
     }
     ["ask"] -> {
       use visit <- sign_in.require_visit(request, ctx)
-      use fields <- sign_in.form(request, visit.form_key)
+      use fields <- sign_in.form(request, ctx, visit.form_key)
       ask(ctx, visit.person, fields)
     }
     ["mattermost"] ->
       case ctx.mattermost {
         Some(mattermost) -> {
           use visit <- sign_in.require_visit(request, ctx)
-          account_page.handle(request, mattermost.store, visit)
+          account_page.handle(request, ctx, mattermost.store, visit)
         }
         None -> wisp.not_found()
       }
@@ -70,7 +70,7 @@ fn route(request: Request, ctx: Context) -> Response {
     }
     ["session", name, "turns", turn_id, "stop"] -> {
       use visit <- sign_in.require_visit(request, ctx)
-      use _ <- sign_in.form(request, visit.form_key)
+      use _ <- sign_in.form(request, ctx, visit.form_key)
       use session_id <- access.require_conversation(ctx, visit.person, name)
       let stopped = session_api.stop_turn(ctx, session_id, turn_id)
       case stopped.status {
@@ -81,7 +81,7 @@ fn route(request: Request, ctx: Context) -> Response {
     }
     ["session", name, "turns", turn_id, "approvals", id] -> {
       use visit <- sign_in.require_visit(request, ctx)
-      use fields <- sign_in.form(request, visit.form_key)
+      use fields <- sign_in.form(request, ctx, visit.form_key)
       use session_id <- access.require_conversation(ctx, visit.person, name)
       let to = approval_api.Answer(visit.person.id, session_id, turn_id, id)
       case
