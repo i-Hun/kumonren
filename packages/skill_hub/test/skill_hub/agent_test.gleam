@@ -1,0 +1,125 @@
+//// What makes a text an agent, without a database.
+
+import gleam/int
+import gleam/list
+import gleam/string
+import skill_hub/agent
+import skill_hub/bundle
+import skill_hub/check
+import skill_hub/domain.{
+  type Problem, BesideAgent, FieldInvalid, FieldMissing, FieldUnknown, File,
+  Finding, InstructionsTooLong, OtherName, ToolUnknown,
+}
+import skill_hub/fake
+
+fn problems(fields: String) -> List(Problem) {
+  let text =
+    "---\nname: on-call\ndescription: a\n" <> fields <> "\n---\nDo it.\n"
+  case agent.read(text) {
+    Ok(_) -> []
+    Error(problems) -> problems
+  }
+}
+
+pub fn an_agent_names_its_tools_and_skills_test() -> Nil {
+  assert agent.read(fake.agent)
+    == Ok(#(
+      domain.Card(
+        name: "on-call",
+        description: "Looks into an alert.",
+        agent: True,
+      ),
+      domain.Agent(
+        tools: ["sandbox", "monitoring/*", "jira/create_issue"],
+        skills: ["team/ops/incident", "company/tone"],
+        instructions: "Look at the alert first.",
+      ),
+    ))
+}
+
+pub fn an_agent_that_names_nothing_has_nothing_test() -> Nil {
+  let assert Ok(#(_, found)) =
+    agent.read("---\nname: on-call\ndescription: a\n---\nDo it.\n")
+  assert #(found.tools, found.skills) == #([], [])
+}
+
+pub fn a_tool_that_the_hub_does_not_have_is_named_test() -> Nil {
+  assert problems("tools: [bash, send, Sandbox]")
+    == [ToolUnknown("bash"), ToolUnknown("Sandbox")]
+}
+
+pub fn a_wrong_entry_is_refused_test() -> Nil {
+  assert problems("tools: []") == []
+  list.each(
+    [
+      "jira", "\"\"", "[/a]", "[jira/]", "[jira/a/b]", "[Jira/a]", "[jira/a b]",
+      "[jira/a*]", "[7]", "[send, send]",
+    ],
+    fn(value) {
+      assert problems("tools: " <> value) == [FieldInvalid("tools")]
+    },
+  )
+  list.each(
+    [
+      "tone", "[tone]", "[company/a/b]", "[ops/tone]", "[team/tone]",
+      "[team//tone]", "[company/Tone]", "[\"team/a b/tone\"]",
+    ],
+    fn(value) {
+      assert problems("skills: " <> value) == [FieldInvalid("skills")]
+    },
+  )
+}
+
+pub fn a_long_list_is_refused_test() -> Nil {
+  let tools = fn(count) {
+    int.range(from: 0, to: count, with: [], run: fn(tools, number) {
+      ["jira/t" <> int.to_string(number), ..tools]
+    })
+    |> string.join(", ")
+  }
+  assert problems("tools: [" <> tools(50) <> "]") == []
+  assert problems("tools: [" <> tools(51) <> "]") == [FieldInvalid("tools")]
+}
+
+pub fn a_field_that_means_nothing_is_refused_test() -> Nil {
+  assert problems("model: large") == [FieldUnknown("model")]
+  assert problems("allowed-tools: Bash") == [FieldUnknown("allowed-tools")]
+}
+
+pub fn everything_that_is_wrong_is_named_at_once_test() -> Nil {
+  let long = string.repeat("a", 32_001)
+  assert agent.read(
+      "---\nname: on-call\nmodel: a\ntools: [bash]\nskills: a\n---\n" <> long,
+    )
+    == Error([
+      FieldMissing("description"),
+      FieldUnknown("model"),
+      InstructionsTooLong(32_000),
+      ToolUnknown("bash"),
+      FieldInvalid("skills"),
+    ])
+}
+
+fn checked(
+  files: List(domain.File),
+) -> Result(domain.Card, List(domain.Finding)) {
+  check.text("on-call", bundle.encode(files))
+}
+
+pub fn the_file_decides_whether_it_is_an_agent_test() -> Nil {
+  let assert Ok(card) = checked([File("AGENT.md", fake.agent)])
+  assert card.agent
+  // Beside a skill it is one of its files.
+  let skill = "---\nname: on-call\ndescription: a\n---\nDo it.\n"
+  let assert Ok(card) =
+    checked([File("SKILL.md", skill), File("AGENT.md", fake.agent)])
+  assert !card.agent
+}
+
+pub fn an_agent_is_one_file_with_the_name_of_its_record_test() -> Nil {
+  assert checked([File("AGENT.md", fake.agent), File("docs/a.md", "a")])
+    == Error([Finding("docs/a.md", BesideAgent)])
+  let other = string.replace(fake.agent, "on-call", "standby")
+  assert checked([File("AGENT.md", other)])
+    == Error([Finding("AGENT.md", OtherName("standby"))])
+}

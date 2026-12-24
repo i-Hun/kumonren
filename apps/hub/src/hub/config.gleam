@@ -75,6 +75,7 @@ pub type Config {
 pub type ConfigError {
   Missing(name: String)
   Invalid(name: String)
+  TooLow(name: String, needed: Int)
   Served(name: String)
 }
 
@@ -109,8 +110,8 @@ pub fn command_database() -> Result(String, String) {
   required(envoy.get, "DATABASE_URL") |> result.map_error(describe)
 }
 
-pub fn command_mcp_secret() -> Result(String, String) {
-  mcp_settings.secret(envoy.get)
+pub fn command_setting(read: fn(Get) -> value) -> value {
+  read(envoy.get)
 }
 
 fn problem(problem: company.Problem) -> ConfigError {
@@ -189,8 +190,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
   )
-  use budget_micro <- result.try(positive(get, "KUMOREN_BUDGET_MICRO"))
-  use turn_limit_micro <- result.try(positive(get, "KUMOREN_TURN_LIMIT_MICRO"))
+  let limit = limit(get, _, models.smallest_request_micro(route))
+  use budget_micro <- result.try(limit("KUMOREN_BUDGET_MICRO"))
+  use turn_limit_micro <- result.try(limit("KUMOREN_TURN_LIMIT_MICRO"))
   use turn_request_limit <- result.try(positive(
     get,
     "KUMOREN_TURN_REQUEST_LIMIT",
@@ -289,6 +291,13 @@ fn positive(get: Get, name: String) -> Result(Int, ConfigError) {
   }
 }
 
+/// A lower limit would refuse the first model request of every turn.
+fn limit(get: Get, name: String, needed: Int) -> Result(Int, ConfigError) {
+  use value <- result.try(positive(get, name))
+  use <- bool.guard(value < needed, Error(TooLow(name:, needed:)))
+  Ok(value)
+}
+
 fn seconds(
   get: Get,
   name: String,
@@ -380,6 +389,11 @@ pub fn describe(error: ConfigError) -> String {
   case error {
     Missing(name:) -> name <> " is not set"
     Invalid(name:) -> name <> " has an invalid value"
+    TooLow(name:, needed:) ->
+      name
+      <> " is too low for any turn: one model request may cost "
+      <> int.to_string(needed)
+      <> " microdollars"
     Served(name:) -> name <> " is a path that the hub already serves"
   }
 }

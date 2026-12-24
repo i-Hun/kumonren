@@ -6,6 +6,9 @@
 //// `read_skill` gives only texts that passed it. A skill is data: nothing here
 //// runs any part of it, and it gives no right.
 ////
+//// An agent that people write is kept in the same way: a text with `AGENT.md`
+//// in place of `SKILL.md`. Every step below is the same for both.
+////
 //// `scopes` are the scopes in which the person may take this step, as in the
 //// registry. History and labels of a skill are read and moved through the
 //// registry with the record `Record(scope, registry.Skill, name)`.
@@ -65,6 +68,8 @@ pub type Skill {
     version: Int,
     sha256: String,
     files: List(File),
+    /// Whether it is an agent.
+    agent: Bool,
   )
 }
 
@@ -76,6 +81,8 @@ pub type Found {
     description: String,
     version: Int,
     sha256: String,
+    /// Whether it is an agent.
+    agent: Bool,
   )
 }
 
@@ -219,6 +226,7 @@ pub fn read_skill(
       version: skill.version,
       sha256: skill.sha256,
       files: list.map(skill.files, file),
+      agent: skill.card.agent,
     )
   })
 }
@@ -239,7 +247,8 @@ pub fn find_skills(
   |> answer(
     list.map(_, fn(found) {
       let #(domain.Listed(scope:, name:, version:, sha256:), card) = found
-      Found(scope:, name:, description: card.description, version:, sha256:)
+      let domain.Card(description:, agent:, ..) = card
+      Found(scope:, name:, description:, version:, sha256:, agent:)
     }),
   )
 }

@@ -52,11 +52,11 @@ pub fn parse(arguments: List(String)) -> Result(Command, Nil) {
   }
 }
 
-/// The text to print. After an `Error` nothing has changed. `secret` opens the
+/// The text to print. After an `Error` nothing has changed. `vault` opens the
 /// keys of servers.
 pub fn run(
   db: pog.Connection,
-  secret: fn() -> Result(String, String),
+  vault: fn() -> Result(mcp_hub.Vault, String),
   command: Command,
 ) -> Result(String, String) {
   let catalog = mcp_hub.catalog(db)
@@ -95,7 +95,7 @@ pub fn run(
           })
           |> result.map_error(refusal)
         KeepKey(header:, file:) -> {
-          use keys <- result.try(keys(db, secret))
+          use keys <- result.try(keys(db, vault))
           use value <- result.try(read(file))
           mcp_hub.keep_server_key(
             catalog,
@@ -113,7 +113,7 @@ pub fn run(
           |> result.map_error(refusal)
         }
         ForgetKey -> {
-          use keys <- result.try(keys(db, secret))
+          use keys <- result.try(keys(db, vault))
           mcp_hub.forget_server_key(keys, scope:, server:, person:)
           |> result.map(fn(forgotten) {
             case forgotten {
@@ -188,10 +188,9 @@ fn denied(db: pog.Connection, person: String, scope: String) -> String {
 
 fn keys(
   db: pog.Connection,
-  secret: fn() -> Result(String, String),
+  vault: fn() -> Result(mcp_hub.Vault, String),
 ) -> Result(mcp_hub.Keys, String) {
-  use secret <- result.try(secret())
-  mcp_hub.keys(db, secret) |> result.replace_error("the secret is too short")
+  vault() |> result.map(mcp_hub.keys(db, _))
 }
 
 fn read(file: String) -> Result(String, String) {
@@ -211,8 +210,6 @@ fn refusal(refusal: mcp_hub.CatalogRefusal) -> String {
       "this scope has no such server, or it is off"
     mcp_hub.BadHeader -> "this header cannot carry a key"
     mcp_hub.BadKey -> "a key has visible ASCII characters, up to 8 KB"
-    mcp_hub.NoKeyWithSession ->
-      "a server of 2025-11-25 cannot get a key yet (ADR-0006)"
     mcp_hub.CatalogUnavailable -> "the database does not answer"
     mcp_hub.CatalogBroken(detail:) -> detail
   }
