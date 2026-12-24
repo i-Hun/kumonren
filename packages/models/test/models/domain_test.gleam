@@ -2,6 +2,7 @@
 
 import gleam/list
 import gleam/string
+import models
 import models/domain
 
 fn valid_route(
@@ -111,6 +112,13 @@ pub fn maximum_covers_any_usage_within_bounds_test() -> Nil {
   assert maximum >= domain.cost_micro(chat, 1, 0)
   assert maximum >= domain.cost_micro(chat, 5 + 1024, 0)
   assert maximum >= domain.cost_micro(chat, 0, 100)
+}
+
+pub fn no_request_costs_less_than_the_smallest_one_test() -> Nil {
+  let chat = valid_route(500_000, 2_000_000, 100)
+  let smallest = models.smallest_request_micro(chat)
+  assert smallest == domain.cost_micro(chat, 1024, 100)
+  assert smallest == domain.maximum_micro(chat, "", images: 0)
 }
 
 pub fn multibyte_input_counts_bytes_test() -> Nil {
