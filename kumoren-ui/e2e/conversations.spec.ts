@@ -17,6 +17,8 @@ test('the list names conversations, renames them and lets them go', async ({ pag
   await expect(page.getByText(`You wrote: ${first}`)).toBeVisible()
   const address = page.url()
   await page.getByRole('link', { name: 'New conversation' }).click()
+  // Both pages have a box of the message: write only into the box of the new one.
+  await expect(page.getByRole('heading', { name: 'What should the agent do?' })).toBeVisible()
   await write(page, second)
   await expect(page.getByText(`You wrote: ${second}`)).toBeVisible()
 
