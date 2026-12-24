@@ -3,11 +3,13 @@
 //// here, so the price counts it apart. Everything else is refused before money
 //// is reserved: a field such as `n` or `model` would change what is bought.
 
+import gleam/bool
 import gleam/dict
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 
 const name_limit = 64
@@ -48,15 +50,23 @@ pub fn wire_name(name: String) -> String {
   string.replace(name, ".", "_")
 }
 
-pub fn parse(text: String) -> Result(Checked, Nil) {
-  case json.parse(from: text, using: input_decoder()) {
-    Ok(input) ->
-      case is_allowed(input) {
-        True -> Ok(Checked(text:, content: input))
-        False -> Error(Nil)
-      }
-    Error(_) -> Error(Nil)
-  }
+/// Why nothing may be bought with a text.
+pub type InvalidInput {
+  /// Other fields or kinds of messages than ours, or no JSON at all.
+  UnreadableInput(json.DecodeError)
+  InvalidToolName(name: String)
+  /// Two declared tools have one name on the wire.
+  ToolsNotApart
+  RepeatedImage
+}
+
+pub fn parse(text: String) -> Result(Checked, InvalidInput) {
+  use input <- result.try(
+    json.parse(from: text, using: input_decoder())
+    |> result.map_error(UnreadableInput),
+  )
+  use Nil <- result.map(check(input))
+  Checked(text:, content: input)
 }
 
 pub fn text(checked: Checked) -> String {
@@ -79,7 +89,7 @@ pub fn images(input: Input) -> List(String) {
 
 /// Tool names must be usable on the wire and stay apart there. An image comes
 /// once: a short input could otherwise ask for a request of any size.
-fn is_allowed(input: Input) -> Bool {
+fn check(input: Input) -> Result(Nil, InvalidInput) {
   let declared = list.map(input.tools, fn(tool) { tool.name })
   let called =
     list.flat_map(input.messages, fn(message) {
@@ -92,7 +102,13 @@ fn is_allowed(input: Input) -> Bool {
   let apart = list.length(list.unique(wire)) == list.length(wire)
   let images = images(input)
   let once = list.unique(images) == images
-  apart && once && list.all(list.append(declared, called), is_name)
+  use <- bool.guard(!apart, Error(ToolsNotApart))
+  use <- bool.guard(!once, Error(RepeatedImage))
+  use name <- list.try_each(list.append(declared, called))
+  case is_name(name) {
+    True -> Ok(Nil)
+    False -> Error(InvalidToolName(name:))
+  }
 }
 
 fn is_name(name: String) -> Bool {

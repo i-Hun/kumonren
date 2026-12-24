@@ -9,6 +9,7 @@ import gleam/dict
 import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import hub/access
 import hub/context.{type Context} as hub
@@ -209,6 +210,7 @@ pub fn model_call(
             True ->
               Some(fn(request_id, text) {
                 reply_text.show(context, grant, request_id, text)
+                |> result.replace_error(models.not_shown)
               })
             False -> None
           }
@@ -241,7 +243,7 @@ fn ask(
   grant: identity.Grant,
   request_id: String,
   input: String,
-  show: Option(fn(String, String) -> Result(Nil, Nil)),
+  show: Option(fn(String, String) -> Result(Nil, models.NotShown)),
   respond: fn(String, #(String, json.Json)) -> Response,
 ) -> Response {
   let completion =

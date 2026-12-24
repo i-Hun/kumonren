@@ -19,8 +19,13 @@ pub type Request {
     /// Gets the text of the answer in parts while the model writes it, all of it
     /// before `send` returns. After an `Error` it is not called again; the
     /// answer is not affected. `None` asks for the answer as a whole.
-    show: Option(fn(String) -> Result(Nil, Nil)),
+    show: Option(fn(String) -> Result(Nil, NotShown)),
   )
+}
+
+/// No more of the text can be shown.
+pub type NotShown {
+  NotShown
 }
 
 pub type Image {

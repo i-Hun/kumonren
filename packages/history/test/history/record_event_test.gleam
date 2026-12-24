@@ -83,7 +83,9 @@ pub fn a_reply_stored_without_reasoning_is_still_read_test() -> Nil {
   let body = "{\"text\":\"said\",\"tool_calls\":[]}"
   assert codec.decode("model_reply", body)
     == Ok(Said(ModelReply("said", "", [])))
-  assert codec.stored("model_reply", body, True) == Error(Nil)
+  let assert Error(codec.UnreadableBody(_)) =
+    codec.stored("model_reply", body, True)
+  Nil
 }
 
 pub fn the_reasoning_counts_in_the_size_of_an_event_test() -> Nil {

@@ -66,6 +66,12 @@ pub const answer_error = ports.answer_error
 /// An image that a turn has shown: its media type and its bytes.
 pub const image = ports.Image
 
+/// No more of the text of an answer can be shown.
+pub type NotShown =
+  ports.NotShown
+
+pub const not_shown = ports.NotShown
+
 /// Gives an image of one turn by its name.
 pub type ImageSource =
   fn(String) -> Result(ports.Image, ports.ImageError)
@@ -99,7 +105,7 @@ pub type Request {
     /// Gets the text of the answer in parts while the model writes it, all of it
     /// before the provider returns. After an `Error` it must not be called
     /// again; the answer is not affected. `None` asks for the answer as a whole.
-    show: Option(fn(String) -> Result(Nil, Nil)),
+    show: Option(fn(String) -> Result(Nil, NotShown)),
   )
 }
 
@@ -288,7 +294,7 @@ pub fn openai_provider(
 ) -> Result(Provider, Invalid) {
   openai.endpoint(url:, key:, timeout_ms:)
   |> result.map(openai.provider)
-  |> result.map_error(Invalid)
+  |> result.map_error(fn(invalid) { Invalid(openai.field(invalid)) })
 }
 
 /// The provider is called once per attempt: a temporary failure may be
@@ -323,7 +329,7 @@ pub fn complete(
   image image: ImageSource,
   turn_limit_micro turn_limit_micro: Int,
   turn_request_limit turn_request_limit: Int,
-  show show: Option(fn(String, String) -> Result(Nil, Nil)),
+  show show: Option(fn(String, String) -> Result(Nil, NotShown)),
   go_on go_on: fn() -> Bool,
 ) -> Result(Completion, Refusal) {
   handler.handle(

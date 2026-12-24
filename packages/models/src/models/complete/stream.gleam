@@ -124,9 +124,15 @@ pub fn finish(stream: Stream) -> Result(#(Reply, String), domain.Failure) {
   )
 }
 
-fn complete_call(call: Call) -> Result(input.ToolCall, Nil) {
+type IncompleteCall {
+  WithoutId
+  WithoutName
+}
+
+fn complete_call(call: Call) -> Result(input.ToolCall, IncompleteCall) {
   case call {
-    Call(id: "", ..) | Call(name: "", ..) -> Error(Nil)
+    Call(id: "", ..) -> Error(WithoutId)
+    Call(name: "", ..) -> Error(WithoutName)
     Call(id:, name:, arguments:) ->
       Ok(input.ToolCall(id:, name:, arguments: joined(arguments)))
   }
@@ -148,26 +154,26 @@ fn joined(pieces: List(String)) -> String {
 fn read_lines(stream: Stream, bytes: BitArray) -> Stream {
   use <- bool.guard(stream.failure != None, stream)
   case split_line(bytes) {
-    Ok(#(head, rest)) ->
+    Some(#(head, rest)) ->
       keep(stream, head) |> end_line(eof: False) |> read_lines(rest)
-    Error(Nil) -> keep(stream, bytes)
+    None -> keep(stream, bytes)
   }
 }
 
-/// The bytes before the first line end and those after it.
-fn split_line(bytes: BitArray) -> Result(#(BitArray, BitArray), Nil) {
-  use at <- result.try(line_end(bytes, 0))
-  let size = bit_array.byte_size(bytes)
-  use head <- result.try(bit_array.slice(bytes, 0, at))
-  use rest <- result.map(bit_array.slice(bytes, at + 1, size - at - 1))
-  #(head, rest)
+/// The bytes before the first line end and those after it, if one came.
+fn split_line(bytes: BitArray) -> Option(#(BitArray, BitArray)) {
+  use at <- option.then(line_end(bytes, 0))
+  case bytes {
+    <<head:bytes-size(at), "\n":utf8, rest:bytes>> -> Some(#(head, rest))
+    _ -> None
+  }
 }
 
-fn line_end(bytes: BitArray, at: Int) -> Result(Int, Nil) {
+fn line_end(bytes: BitArray, at: Int) -> Option(Int) {
   case bytes {
-    <<"\n":utf8, _:bytes>> -> Ok(at)
+    <<"\n":utf8, _:bytes>> -> Some(at)
     <<_, rest:bytes>> -> line_end(rest, at + 1)
-    _ -> Error(Nil)
+    _ -> None
   }
 }
 

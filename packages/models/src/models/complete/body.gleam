@@ -15,11 +15,15 @@ import models/ports.{type Image}
 /// tool result shows them too.
 const label_characters = 12
 
-/// `Error(Nil)` when an image that the input names is missing.
+/// The request brings no image of a name that its input has.
+pub type MissingImage {
+  MissingImage(name: String)
+}
+
 pub fn encode(
   wanted: ports.Request,
   asked: input.Input,
-) -> Result(String, Nil) {
+) -> Result(String, MissingImage) {
   use messages <- result.map(messages(asked.messages, wanted.images))
   let fields = [
     #("model", json.string(wanted.route)),
@@ -48,7 +52,7 @@ pub fn encode(
 fn messages(
   asked: List(input.Message),
   images: Dict(String, Image),
-) -> Result(List(Json), Nil) {
+) -> Result(List(Json), MissingImage) {
   let #(results, rest) =
     list.split_while(asked, fn(message) {
       case message {
@@ -59,7 +63,9 @@ fn messages(
   use shown <- result.try(
     input.images(input.Input(messages: results, tools: []))
     |> list.try_map(fn(name) {
-      dict.get(images, name) |> result.map(image_parts(name, _))
+      dict.get(images, name)
+      |> result.map(image_parts(name, _))
+      |> result.replace_error(MissingImage(name:))
     }),
   )
   let shown = case shown {
