@@ -101,7 +101,10 @@ pub fn a_strong_model_gets_bash_and_all_result_tools_test() -> Nil {
   let #(_, requests, _, _) = run(Free, [], "bash")
   let assert [first, ..] = requests
   assert tools(first)
-    == ["bash", "tasks", "skills", "list_results", "read_result", "edit_result"]
+    == [
+      "bash", "get_file", "send_file", "tasks", "skills", "list_results",
+      "read_result", "edit_result",
+    ]
   let prompt = system(first)
   assert string.starts_with(prompt, "You are an assistant agent.")
   assert string.contains(prompt, "a minimal framework")
@@ -114,8 +117,8 @@ pub fn a_guided_model_gets_every_sandbox_tool_test() -> Nil {
   let assert [first, ..] = requests
   assert tools(first)
     == [
-      "read", "search", "write", "edit", "bash", "tasks", "skills",
-      "read_result",
+      "read", "search", "write", "edit", "bash", "get_file", "send_file",
+      "tasks", "skills", "read_result",
     ]
   let prompt = system(first)
   assert string.starts_with(prompt, "You are an assistant agent.")
@@ -202,6 +205,6 @@ pub fn a_one_time_sandbox_is_not_said_to_keep_its_files_test() -> Nil {
   assert names_only(prompt, tools(first))
   assert string.contains(
     prompt,
-    "Its home directory is empty at the start of this turn and is deleted when the turn ends, so give the results in your answer.",
+    "Its home directory is empty at the start of this turn and is deleted when the turn ends, so give the results in your answer or with send_file.",
   )
 }
