@@ -12,6 +12,7 @@ import sys
 import tomllib
 from pathlib import Path
 
+from gleam_rules import catch_alls, constructors, resolver, unannotated, unqualified
 from sql_tables import violations
 
 # Evidence of finished milestones; deleted once the hub replaces it.
@@ -60,6 +61,14 @@ class Checker:
     def run(self) -> list[str]:
         projects = {**self.packages, **self.apps}
         homes = {home: name for name, home in projects.items()}
+        # What `gleam_rules` calls our types: modules of `src` and their constructors.
+        self.declared = {
+            path.relative_to(home / "src").with_suffix("").as_posix(): constructors(
+                strip(path.read_text())
+            )
+            for home in projects.values()
+            for path in (home / "src").rglob("*.gleam")
+        }
         for path in self.files():
             relative = path.relative_to(self.root)
             home = self.root.joinpath(*relative.parts[:2])
@@ -143,6 +152,7 @@ class Checker:
         for match in ECHO.finditer(code):
             self.report(path, line_of(match), "no `echo` in src, it is debug output")
         if not generated:
+            self.conventions(path, code, inside.with_suffix("").as_posix())
             for match in re.finditer(r"\bpog\s*\.\s*query\b", code):
                 self.report(path, line_of(match), "write SQL in a .sql file and run squirrel")
             for match in POG.finditer(code):
@@ -166,6 +176,29 @@ class Checker:
                 other = rest.split("/")
                 if len(other) > 1 and other[0] != slice_name:
                     self.report(path, line, f"slice {slice_name} must not import slice {other[0]}")
+
+    def conventions(self, path: Path, code: str, module: str) -> None:
+        """The Gleam conventions of `gleam_rules`, for `src` only."""
+        for line, name in unqualified(code):
+            self.report(path, line, f"`{name}` is imported without its module")
+        relative = path.relative_to(self.root).as_posix()
+        own = resolver(module, code, self.declared)
+        found = {
+            "unannotated": (
+                "an argument or the result of this function has no type",
+                [line for line, _ in unannotated(code)],
+            ),
+            "catch_all": (
+                "`_` or a name stands for constructors of our types, list them",
+                catch_alls(code, own),
+            ),
+        }
+        for rule, (text, lines) in found.items():
+            allowed = self.rules.get(rule, {}).get(relative, 0)
+            if len(lines) > allowed:
+                limit = f" ({len(lines)} in this file, {allowed} allowed)" if allowed else ""
+                for line in lines:
+                    self.report(path, line, text + limit)
 
     def foreign_import(self, name: str, path: Path, line: int, module: str) -> None:
         owner, _, rest = module.partition("/")

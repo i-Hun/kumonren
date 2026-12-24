@@ -142,9 +142,7 @@ pub fn record_event(
 }
 
 /// A committed batch always has a first event, including a one-result edit.
-pub fn has_batch(tx: pog.Connection, turn_id: String, key: String) {
-  record_postgres.exists(tx, turn_id, record.event_key(key, 0))
-}
+pub const has_batch = record_postgres.has_batch
 
 pub type WriteResult {
   Written

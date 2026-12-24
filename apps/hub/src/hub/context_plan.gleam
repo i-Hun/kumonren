@@ -11,7 +11,11 @@ import sessions
 import storage
 
 /// Plans for /context and paid summaries; under a claim lock both stores use `tx`.
-pub fn plan(context: Context, turn_id: String, tools_bytes: Int) {
+pub fn plan(
+  context: Context,
+  turn_id: String,
+  tools_bytes: Int,
+) -> Result(history.Context, history.Refusal) {
   use prior <- result.try(
     sessions.prior_exchanges(context.db, turn_id)
     |> result.map_error(refusal),

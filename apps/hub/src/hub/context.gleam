@@ -225,7 +225,10 @@ fn claimed_meter(db: pog.Connection, grant: identity.Grant) -> models.Meter {
 /// The accounts that a request of this session counts for: its owner and each
 /// of their teams at this moment. A session without an owner is the local
 /// user's, as in `hub/access`.
-pub fn payers(tx: pog.Connection, session_id: String) {
+pub fn payers(
+  tx: pog.Connection,
+  session_id: String,
+) -> Result(List(String), models.MeterError) {
   let store = rights.in_transaction(tx)
   let found = {
     use person <- result.try(case rights.session_owner(store, session_id:) {

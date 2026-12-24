@@ -12,7 +12,7 @@ from sql_tables import violations
 RULES = Path(__file__).with_name("code_rules.toml")
 GOOD = {
     "packages/a/gleam.toml": 'name = "a"\n[dependencies]\npog = "1"\nany_hex_package = "1"\n',
-    "packages/a/src/a.gleam": "import a/one/handler\n",
+    "packages/a/src/a.gleam": "import a/one/handler\n\npub type Kind {\n  One\n  Two\n}\n",
     "packages/a/src/a/domain.gleam": "import gleam/list\n// panic or echo in a comment is fine\n",
     "packages/a/src/a/one/handler.gleam": 'import a/domain\nconst x = "let assert; echo"\n',
     "packages/a/src/a/one/postgres.gleam": "import a/one/sql\nimport pog.{type Connection}\n",
@@ -26,13 +26,43 @@ GOOD = {
     "packages/ffi/src/ffi.gleam": '@external(erlang, "Elixir.Bridge", "start")\npub fn start() -> Nil\n',
     "packages/ffi/src/bridge.ex": "defmodule Bridge do\nend\n",
     "apps/hub/gleam.toml": 'name = "hub"\n[dependencies]\n',
-    "apps/hub/src/hub.gleam": 'pub fn main() { panic as "stop" }\n',
+    "apps/hub/src/hub.gleam": 'pub fn main() -> Nil { panic as "stop" }\n',
     "apps/hub/src/hub/config.gleam": "import envoy\n",
     "migrations/0001_a.sql": "create schema a; create table a.t (id int);",
     "prototypes/old/src/x.erl": "",
+    # Types and constructors come unqualified; `_` is fine for what is not ours.
+    "packages/a/src/a/kind.gleam": "pub type Kind {\n  One\n  Two(n: Int)\n}\n",
+    "packages/a/src/a/listed.gleam": '''import a/kind.{type Kind, One, Two}
+import gleam/http
+
+pub fn f(kind: Kind, method: http.Method, text: String) -> Int {
+  case kind, method {
+    One, http.Get -> 1
+    One, _ -> 2
+    Two(0), _ -> 3
+    Two(_), _ -> 4
+  }
+  case Ok(text) {
+    Ok("a") -> 5
+    _ -> 6
+  }
+}
+''',
     "README.md": "short",
 }
+# A module with one function that takes `x` apart.
+WHOLE = "import a/kind\n\nfn f(x: {0}) -> Int {{\n  case x {{\n{1}  }}\n}}\n"
 BROKEN = [
+    ("unqualified function", "packages/a/src/a/x.gleam", "import gleam/list.{map}\n", "without its module"),
+    ("unqualified constant", "packages/a/src/a/x.gleam", "import a/kind.{type Kind, limit}\n", "without its module"),
+    ("result without a type", "packages/a/src/a/x.gleam", "pub fn f(a: Int) {\n  a\n}\n", "has no type"),
+    ("argument without a type", "packages/a/src/a/x.gleam", "fn f(a, b: Int) -> Int {\n  a + b\n}\n", "has no type"),
+    ("catch-all", "packages/a/src/a/x.gleam", WHOLE.format("kind.Kind", "    kind.One -> 1\n    _ -> 2\n"), "constructors of our types"),
+    ("catch-all by name", "packages/a/src/a/x.gleam", WHOLE.format("kind.Kind", "    kind.One -> 1\n    other -> g(other)\n"), "constructors of our types"),
+    ("catch-all inside a result", "packages/a/src/a/x.gleam", WHOLE.format("Result(kind.Kind, Nil)", "    Ok(kind.One) -> 1\n    _ -> 2\n"), "constructors of our types"),
+    ("catch-all in one column", "packages/a/src/a/x.gleam", WHOLE.format("#(kind.Kind, Int)", "    #(kind.One, 1) -> 1\n    #(_, n) -> n\n"), "constructors of our types"),
+    ("catch-all after a long pattern", "packages/a/src/a/x.gleam", WHOLE.format("kind.Kind", "    kind.One\n    | kind.Two(1) -> {\n      case x {\n        _ -> 1\n      }\n    }\n    _ -> 2\n"), "constructors of our types"),
+    ("catch-all over another package", "packages/b/src/b/x.gleam", "import a\n\nfn f(x: a.Kind) -> Int {\n  case x {\n    a.One -> 1\n    _ -> 2\n  }\n}\n", "constructors of our types"),
     ("Erlang source", "packages/a/src/a_ffi.erl", "", "our code is Gleam"),
     ("Elixir outside the bridges", "packages/a/src/a_bridge.ex", "", "belongs to the ffi package"),
     ("Elixir in tests of the bridges", "packages/ffi/test/x.ex", "", "belongs to the ffi package"),
@@ -186,6 +216,18 @@ class CheckerTest(unittest.TestCase):
                     self.write(name, GOOD[name])
                 else:
                     (self.root / name).unlink()
+
+    def test_listed_old_places_may_stay_but_not_grow(self):
+        rules = self.root / "scripts/code_rules.toml"
+        allowed = '\n[catch_all]\n"packages/a/src/a/x.gleam" = 1\n'
+        rules.write_text(rules.read_text().split("[catch_all]")[0] + allowed)
+        clause = "    kind.One -> 1\n    _ -> 2\n"
+        source = WHOLE.format("kind.Kind", clause)
+        self.write("packages/a/src/a/x.gleam", source)
+        self.assertEqual(Checker(self.root).run(), [])
+        more = source + source.replace("import a/kind\n\n", "").replace("fn f", "fn g")
+        self.write("packages/a/src/a/x.gleam", more)
+        self.assertEqual(len(Checker(self.root).run()), 2)
 
     def test_allowed_sql_is_green(self):
         for sql in GOOD_SQL:

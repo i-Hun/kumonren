@@ -62,7 +62,7 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 
 ## Rules
 
-`scripts/check_code.py` checks the table below. Its limits are in `scripts/code_rules.toml`, and `scripts/test_check_code.py` proves that each rule can fail. The checker reads text, not meaning. It catches slips and known detours, not someone who wants to hide, so a review still looks at borders between modules.
+`scripts/check_code.py` checks the table below. Its limits are in `scripts/code_rules.toml`, and `scripts/test_check_code.py` proves each can fail. The checker reads text, not meaning. It catches slips and known detours, not deliberate hiding, so review still checks module borders.
 
 | Rule | Why |
 |---|---|
@@ -76,10 +76,11 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 | `domain`, `ports`, `handler` import no adapter, database, HTTP or OTP | Rules can be tested without infrastructure |
 | The environment is read only in `config.gleam` of an application | No hidden switches |
 | A dependency comes from Hex, in Gleam, Erlang or Elixir, or from `packages/` | `manifest.toml` pins its version and checksum, so a new one shows in the diff |
+| In `src/`: typed functions, qualified calls, no new `_` over our types | Gleam allows all three |
 | A slice has a test | A sample without a test is not a sample |
 | Files up to 400 lines, documents up to their word limit, a new document gets one | Both people and agents can read them |
 
-CI also runs `gleam format --check`, a build with warnings as errors, all tests on a real PostgreSQL and `squirrel check`. It finds the projects and their SQL by itself, a new package needs no change there. It then starts Compose, sends a message and runs the scenarios.
+CI also runs `gleam format --check`, a build with warnings as errors, all tests on a real PostgreSQL and `squirrel check`. It finds projects and SQL itself. It then starts Compose, sends a message and runs the scenarios.
 
 The one allowed `panic` is in the `main` of an application, when it cannot start.
 
