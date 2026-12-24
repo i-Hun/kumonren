@@ -155,6 +155,7 @@ jobs:
         env:
           HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
       - run: deploy/compose/smoke.sh
+      - run: deploy/compose/takeover-smoke.sh
       - run: deploy/compose/sandbox-smoke.sh
       # The last one: it destroys the installation and restores it.
       - run: deploy/compose/restore-drill.sh

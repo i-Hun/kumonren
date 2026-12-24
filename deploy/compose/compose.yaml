@@ -62,7 +62,8 @@ services:
       KUMOREN_MODEL_URL: ${KUMOREN_MODEL_URL:?run up.sh}
       KUMOREN_MODEL_KEY: ${KUMOREN_MODEL_KEY:?run up.sh}
       KUMOREN_MODEL_TIMEOUT_SECONDS: ${KUMOREN_MODEL_TIMEOUT_SECONDS:?run up.sh}
-      KUMOREN_CLAIM_SECONDS: ${KUMOREN_CLAIM_SECONDS:?run up.sh}
+      # Passed on only when .env or the shell sets it; the hub has its default.
+      KUMOREN_CLAIM_SECONDS:
       KUMOREN_BUDGET_MICRO: ${KUMOREN_BUDGET_MICRO:?run up.sh}
       KUMOREN_TURN_LIMIT_MICRO: ${KUMOREN_TURN_LIMIT_MICRO:?run up.sh}
       KUMOREN_TURN_REQUEST_LIMIT: ${KUMOREN_TURN_REQUEST_LIMIT:?run up.sh}
