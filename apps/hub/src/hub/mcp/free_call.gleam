@@ -133,7 +133,7 @@ fn finish(
   }
 }
 
-fn refused(refusal: mcp_calls.Refusal) -> Response {
+pub fn refused(refusal: mcp_calls.Refusal) -> Response {
   case refusal {
     mcp_calls.TryAgain -> reply.problem("try_again", 503)
     mcp_calls.Broken(detail:) -> reply.defect("mcp call: " <> detail)
@@ -160,7 +160,7 @@ fn entry(
   )
 }
 
-fn unstored(failure: storage.Failure) -> mcp_calls.Refusal {
+pub fn unstored(failure: storage.Failure) -> mcp_calls.Refusal {
   case failure {
     storage.Unavailable -> mcp_calls.TryAgain
     storage.Constraint(name:) -> mcp_calls.Broken(name)
