@@ -13,6 +13,15 @@ import storage
 
 const connections = 5
 
+/// Why the workers did not start.
+type StartError {
+  WrongWorkers(domain.InvalidWorkers)
+  /// Never told with the URL: it holds a password.
+  InvalidDatabaseUrl
+  /// Oban refused to start.
+  QueuesNotStarted(reason: String)
+}
+
 pub fn start(
   instance: String,
   database_url: String,
@@ -20,7 +29,7 @@ pub fn start(
 ) -> actor.StartResult(Nil) {
   let started = {
     use timing <- result.try(
-      domain.timing(workers) |> result.map_error(domain.describe),
+      domain.timing(workers) |> result.map_error(WrongWorkers),
     )
     use database <- result.try(database(database_url))
     let domain.Timing(rescue_after_ms:, rescue_every_ms:, look_every_ms:) =
@@ -34,10 +43,19 @@ pub fn start(
         pause: domain.pause_seconds,
       )
     ffi.start_queues(instance, database, plan, list.map(workers, queue))
+    |> result.map_error(QueuesNotStarted)
   }
   case started {
     Ok(pid) -> Ok(actor.Started(pid:, data: Nil))
-    Error(reason) -> Error(actor.InitFailed(reason))
+    Error(error) -> Error(actor.InitFailed(start_error_to_string(error)))
+  }
+}
+
+fn start_error_to_string(error: StartError) -> String {
+  case error {
+    WrongWorkers(invalid) -> domain.describe(invalid)
+    InvalidDatabaseUrl -> "the URL of the database is not valid"
+    QueuesNotStarted(reason:) -> reason
   }
 }
 
@@ -58,10 +76,10 @@ fn queue(worker: Worker) -> ffi.Queue {
 }
 
 /// `storage` reads the URL, so both pools understand it in the same way.
-fn database(url: String) -> Result(ffi.QueueDatabase, String) {
+fn database(url: String) -> Result(ffi.QueueDatabase, StartError) {
   use config <- result.map(
     storage.pool(process.new_name("jobs_address"), url, connections)
-    |> result.replace_error("the URL of the database is not valid"),
+    |> result.replace_error(InvalidDatabaseUrl),
   )
   ffi.QueueDatabase(
     host: config.host,

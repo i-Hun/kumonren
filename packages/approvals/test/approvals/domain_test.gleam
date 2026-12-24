@@ -239,5 +239,6 @@ pub fn every_state_has_a_text_test() -> Nil {
       domain.state_from_text,
     )
     == list.map(states, Ok)
-  assert domain.state_from_text("expired") == Error(Nil)
+  assert domain.state_from_text("expired")
+    == Error(domain.UnknownState("expired"))
 }

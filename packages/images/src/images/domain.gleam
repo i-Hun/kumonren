@@ -17,13 +17,18 @@ pub type Image {
   Image(sha256: String, media_type: String, content: BitArray)
 }
 
-pub fn media_type(content: BitArray) -> Result(String, Nil) {
+/// The first bytes are none of the formats that a model may see.
+pub type UnknownFormat {
+  UnknownFormat
+}
+
+pub fn media_type(content: BitArray) -> Result(String, UnknownFormat) {
   case content {
     <<0x89, "PNG\r\n":utf8, 0x1A, "\n":utf8, _:bytes>> -> Ok("image/png")
     <<0xFF, 0xD8, 0xFF, _:bytes>> -> Ok("image/jpeg")
     <<"GIF87a":utf8, _:bytes>> | <<"GIF89a":utf8, _:bytes>> -> Ok("image/gif")
     <<"RIFF":utf8, _:bytes-size(4), "WEBP":utf8, _:bytes>> -> Ok("image/webp")
-    _ -> Error(Nil)
+    _ -> Error(UnknownFormat)
   }
 }
 

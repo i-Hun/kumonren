@@ -34,6 +34,11 @@ pub opaque type Request {
   )
 }
 
+/// A stored text that names no state.
+pub type UnknownState {
+  UnknownState(text: String)
+}
+
 /// What one person answered to the action they saw. Only `answer` can build one.
 pub opaque type Answer {
   Answer(
@@ -211,14 +216,14 @@ pub fn decision(answer: Answer) -> Decision {
   answer.decision
 }
 
-pub fn state_from_text(text: String) -> Result(State, Nil) {
+pub fn state_from_text(text: String) -> Result(State, UnknownState) {
   case text {
     "open" -> Ok(IsOpen)
     "approved" -> Ok(IsApproved)
     "denied" -> Ok(IsDenied)
     "used" -> Ok(IsUsed)
     "cancelled" -> Ok(IsCancelled)
-    _ -> Error(Nil)
+    _ -> Error(UnknownState(text))
   }
 }
 
