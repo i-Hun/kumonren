@@ -6,6 +6,7 @@ import agent_loop/ports
 import agent_loop/support
 import gleam/dynamic/decode
 import gleam/json
+import gleam/option.{None, Some}
 import gleam/string
 
 fn parses(text: String) {
@@ -20,7 +21,7 @@ pub fn messages_json_test() {
       ports.System("rules"),
       ports.User("read"),
       ports.Assistant("calling", "", [call]),
-      ports.ToolResult("c1", "{\"rows\":[]}"),
+      ports.ToolResult("c1", "{\"rows\":[]}", None),
     ])
   parses(text)
   assert string.contains(text, "\"role\":\"system\"")
@@ -34,6 +35,18 @@ pub fn messages_json_test() {
   assert string.contains(text, "\"role\":\"tool\"")
   assert string.contains(text, "\"tool_call_id\":\"c1\"")
   assert string.contains(text, "\"content\"")
+}
+
+/// The name travels in a field of its own, and only when there is one: the
+/// input of a turn from before images stays the same.
+pub fn a_result_names_its_image_in_a_field_test() {
+  let result = fn(content, image) {
+    agent_loop.messages_json([ports.ToolResult("c1", content, image)])
+  }
+  assert result("ok", Some("ab"))
+    == "[{\"role\":\"tool\",\"tool_call_id\":\"c1\",\"content\":\"ok\",\"image\":\"ab\"}]"
+  assert result("ok", None)
+    == "[{\"role\":\"tool\",\"tool_call_id\":\"c1\",\"content\":\"ok\"}]"
 }
 
 /// A model that thinks refuses a request without the reasoning of its calls.

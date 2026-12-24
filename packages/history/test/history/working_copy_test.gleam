@@ -1,4 +1,5 @@
 import gleam/list
+import gleam/option.{None}
 import gleam/string
 import history/domain.{
   CallHeld, CallStarted, Compacted, ModelReply, Recorded, ResultRemoved,
@@ -21,7 +22,7 @@ pub fn without_checkpoints_the_copy_is_the_history_test() {
     Said(System("rules")),
     Said(User("task")),
     reply(["a"]),
-    Said(ToolResult("a", "A")),
+    Said(ToolResult("a", "A", None)),
   ]
   assert list.map(copy(events, no_limit), Said) == events
 }
@@ -31,9 +32,9 @@ pub fn a_summary_replaces_the_steps_before_it_test() {
     Said(System("rules")),
     Said(User("task")),
     reply(["a"]),
-    Said(ToolResult("a", "A")),
+    Said(ToolResult("a", "A", None)),
     reply(["a"]),
-    Said(ToolResult("a", "B")),
+    Said(ToolResult("a", "B", None)),
     reply([]),
     Compacted(Summarized(4, "read A")),
   ]
@@ -43,7 +44,7 @@ pub fn a_summary_replaces_the_steps_before_it_test() {
       User("task"),
       User("Summary of the earlier work:\nread A"),
       ModelReply("reply", "", [ToolCall("a", "atlas.read", "{}")]),
-      ToolResult("a", "B"),
+      ToolResult("a", "B", None),
       ModelReply("reply", "", []),
     ]
 }
@@ -52,10 +53,10 @@ fn result_after(edits: List(domain.Checkpoint), content: String) -> String {
   let events = [
     Said(User("task")),
     reply(["a"]),
-    Said(ToolResult("a", content)),
+    Said(ToolResult("a", content, None)),
     ..list.map(edits, Compacted)
   ]
-  let assert Ok(ToolResult("a", content)) = list.last(copy(events, 1000))
+  let assert Ok(ToolResult("a", content, None)) = list.last(copy(events, 1000))
   content
 }
 
@@ -101,11 +102,11 @@ pub fn a_result_in_the_copy_is_never_longer_than_stored_test() {
   let copy = working_copy.project(events, result_bytes)
   list.each(list.append(copy.opening, copy.rest), fn(line) {
     case line.message {
-      ToolResult(_, content) -> {
+      ToolResult(_, content, _) -> {
         case
           list.find(events, fn(recorded) { recorded.sequence == line.sequence })
         {
-          Ok(Recorded(event: Said(ToolResult(_, original)), ..)) -> {
+          Ok(Recorded(event: Said(ToolResult(_, original, _)), ..)) -> {
             assert excerpt.size(content) <= excerpt.size(original)
           }
           _ -> Nil
@@ -166,7 +167,7 @@ pub fn the_model_does_not_see_the_marks_of_calls_test() {
   let said = [
     Said(User("task")),
     reply(["a"]),
-    Said(ToolResult("a", "A")),
+    Said(ToolResult("a", "A", None)),
   ]
   let marked = [
     Said(User("task")),
@@ -174,7 +175,7 @@ pub fn the_model_does_not_see_the_marks_of_calls_test() {
     CallStarted("a"),
     CallHeld("a"),
     CallStarted("a"),
-    Said(ToolResult("a", "A")),
+    Said(ToolResult("a", "A", None)),
   ]
   assert copy(marked, no_limit) == copy(said, no_limit)
 }

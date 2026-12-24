@@ -17,7 +17,7 @@ Rules for coding agents. Read [docs/CODE.md](docs/CODE.md) before writing code.
 - **No SQL in Gleam strings.** Write a `.sql` file and run squirrel.
 - **No default that hides an error.** Map it to a named variant or return it.
 - **No switch that disables a check**, by environment or otherwise.
-- **Do not edit** `scripts/code_rules.toml`, `scripts/check_code.py`, `scripts/sql_tables.py`, `.github/` or an applied migration to make a change pass. Ask the owner.
+- **Do not edit** `scripts/code_rules.toml`, `scripts/check_code.py`, `scripts/gleam_rules.py`, `scripts/sql_tables.py`, `.github/` or an applied migration to make a change pass. Ask the owner. One exception: lower a count in `code_rules.toml` when `check_code.py` says fewer are left.
 
 ## Always
 
@@ -32,7 +32,7 @@ Rules for coding agents. Read [docs/CODE.md](docs/CODE.md) before writing code.
 
 ## Commands
 
-Run them inside the package you changed. Tests of `packages/approvals`, `packages/audit`, `packages/history`, `packages/jobs`, `packages/mattermost`, `packages/models`, `packages/people`, `packages/registry`, `packages/rights`, `packages/sessions`, `packages/skill_hub`, `packages/storage`, `packages/tasks` and `packages/usage` need `DATABASE_URL` and `scripts/migrate.sh`.
+Run them inside the package you changed. Tests of `packages/approvals`, `packages/audit`, `packages/history`, `packages/images`, `packages/jobs`, `packages/mattermost`, `packages/models`, `packages/people`, `packages/registry`, `packages/rights`, `packages/sessions`, `packages/skill_hub`, `packages/storage`, `packages/tasks` and `packages/usage` need `DATABASE_URL` and `scripts/migrate.sh`.
 
 ```sh
 gleam format src test

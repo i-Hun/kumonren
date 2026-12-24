@@ -48,6 +48,8 @@ services:
       KUMOREN_TURN_KEY_OTHER: ${KUMOREN_TURN_KEY_OTHER:-}
       KUMOREN_MODEL: ${KUMOREN_MODEL:?run up.sh}
       KUMOREN_MODEL_PROFILE: ${KUMOREN_MODEL_PROFILE:?run up.sh}
+      # Without it the model gets no images and no tool `view_image`.
+      KUMOREN_MODEL_IMAGE_TOKENS: ${KUMOREN_MODEL_IMAGE_TOKENS:-}
       KUMOREN_PRICE_VERSION: ${KUMOREN_PRICE_VERSION:?run up.sh}
       KUMOREN_INPUT_PRICE: ${KUMOREN_INPUT_PRICE:?run up.sh}
       KUMOREN_OUTPUT_PRICE: ${KUMOREN_OUTPUT_PRICE:?run up.sh}

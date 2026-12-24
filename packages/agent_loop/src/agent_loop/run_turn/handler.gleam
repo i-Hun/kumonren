@@ -99,7 +99,9 @@ fn results_for(
   made: List(ports.ToolCall),
   content: String,
 ) -> List(domain.Entry) {
-  list.map(made, fn(call) { domain.Said(ports.ToolResult(call.id, content)) })
+  list.map(made, fn(call) {
+    domain.Said(ports.ToolResult(call.id, content, None))
+  })
 }
 
 /// The model replied without calls. Queued input opens the next request;

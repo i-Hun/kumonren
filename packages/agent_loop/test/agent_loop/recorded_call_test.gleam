@@ -5,6 +5,7 @@ import agent_loop.{type TurnEntry}
 import gleam/erlang/process.{type Subject}
 import gleam/json
 import gleam/list
+import gleam/option.{None, Some}
 
 const call_id = "c1"
 
@@ -73,8 +74,24 @@ pub fn a_started_recorded_call_runs_again_without_a_second_mark_test() {
     run(agent_loop.recorded_tool, started, report, [])
   assert executed == [send_call()]
   assert list.first(written)
-    == Ok(agent_loop.said(agent_loop.tool_result_message(call_id, "sent")))
+    == Ok(
+      agent_loop.said(agent_loop.tool_result_message(call_id, "sent", None)),
+    )
   assert !list.contains(written, agent_loop.dispatched(call_id))
+}
+
+pub fn a_shown_image_is_recorded_with_its_result_test() {
+  let report = agent_loop.showed(call_id, "a.png", "name")
+  let #(_, _, written) = run(agent_loop.shared_tool, asked(), report, [])
+  assert list.contains(
+    written,
+    agent_loop.said(agent_loop.tool_result_message(
+      call_id,
+      "a.png",
+      Some("name"),
+    )),
+  )
+  assert agent_loop.report_outcome(report) == "returned"
 }
 
 pub fn a_started_exclusive_call_is_still_not_run_again_test() {
@@ -105,7 +122,7 @@ pub fn a_correction_does_not_skip_a_held_call_test() {
   assert list.take(written, 2)
     == [
       agent_loop.dispatched(call_id),
-      agent_loop.said(agent_loop.tool_result_message(call_id, "sent")),
+      agent_loop.said(agent_loop.tool_result_message(call_id, "sent", None)),
     ]
 }
 

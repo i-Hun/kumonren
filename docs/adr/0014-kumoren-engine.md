@@ -1,6 +1,6 @@
 # ADR-0014: Kumoren Engine — one native Gleam agent loop from v1
 
-Status: accepted 2026-12-20; amended 2026-12-22, 2026-12-23 ([ADR-0051](0051-held-call-continues-once.md)) and 2026-12-24.
+Status: accepted 2026-12-20; amended 2026-12-22, 2026-12-23 ([ADR-0051](0051-held-call-continues-once.md), [ADR-0056](0056-images-of-a-turn-in-postgres.md)) and 2026-12-24.
 
 ## Context
 The model picks each step but must not rewrite evidence; waits may outlive the pod. Hermes is only a historical reference.
@@ -52,6 +52,6 @@ The hub builds a session summary's paid request from the planned exchanges, with
 
 **Taken:** numbered lines with offset and limit, search by regular expression with a limit, replacement of an exact and unique text, a time limit and an exit code for bash, reports bounded in bytes.
 
-**Left out:** hashline and patch edits, fuzzy matching and `replace_all` (one exact way to edit); LSP, images, archives, databases and internal URLs (bash has programs for files); background jobs and terminals (a turn waits for its call); `.gitignore` in search.
+**Left out:** hashline and patch edits, fuzzy matching and `replace_all` (one exact way to edit); LSP, archives, databases and internal URLs (bash has programs for files); background jobs and terminals (a turn waits for its call); `.gitignore` in search.
 
 **Differences:** arguments of the model reach a constant script as quoted positional arguments. `write`, `edit` and `bash` count as effects and run one at a time.

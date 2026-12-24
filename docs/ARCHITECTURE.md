@@ -67,7 +67,7 @@ The loop is a port of the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine
 
 While the model writes, the personal agent's answer comes in parts in the turn's event stream. It is temporary: the stored answer counts ([ADR-0049](adr/0049-reply-text-in-the-event-stream.md)).
 
-**Conversation.** Use Continue on the session page to correct a running turn or ask the next question. Resending the same form does not add a message. Reload to see whether a correction is pending or read. Read means it is in the turn journal, not that the model has answered it. A correction that beats completion keeps the turn open. Stop and failure queue unread corrections in order; the next one starts when the turn ends. Losing a lease instead lets another engine resume the same turn.
+**Conversation.** Use Continue on the session page to correct a running turn or ask the next question. Resending the same form does not add a message. Reload to see whether a correction is pending or read. Read means journaled, not answered. A correction that beats completion keeps the turn open. Stop and failure queue unread corrections in order; the next one starts when the turn ends. Losing a lease instead lets another engine resume the same turn.
 
 **Steering.** A correction never interrupts a running tool. With `KUMOREN_ENGINE_STEER_POLICY=skip` (the default), the engine returns a skipped result for each unstarted call of that reply. With `finish` it runs the remaining batches first. Both put the correction in the next request. Stop, pause and waits for a person still apply. Other settings prevent startup. Set the variable in Compose, or `engine.steerPolicy` in Helm.
 
@@ -88,6 +88,8 @@ A large tool result is shortened in the working copy; the model reads it back in
 | Summaries start above | input | input/2 |
 
 `guided` summarises early only for a full-share summary (input/16) that also plans at input/4.
+
+**Images.** `KUMOREN_MODEL_IMAGE_TOKENS`, the most tokens of one image, gives both profiles `view_image` ([ADR-0056](adr/0056-images-of-a-turn-in-postgres.md)).
 
 **Waiting** (*planned*). A turn that waits for a person is saved and its process ends. A new process continues it, rechecking rights and budget ([ADR-0051](adr/0051-held-call-continues-once.md)).
 

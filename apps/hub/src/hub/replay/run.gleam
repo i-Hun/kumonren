@@ -5,11 +5,9 @@ import agent_loop.{type Message, type ToolCall, type TurnEntry}
 import gleam/bool
 import gleam/erlang/process.{type Subject}
 import gleam/int
-import gleam/json
 import gleam/list
 import gleam/result
-import gleam/string
-import hub/answer
+import hub/replay/final_answer
 import sessions
 
 pub type Step {
@@ -77,6 +75,9 @@ fn next_request(
   cursor: Cursor,
   config: agent_loop.TurnConfig,
   request: agent_loop.ModelRequest,
+) -> Result(
+  #(Cursor, Result(agent_loop.Completion, agent_loop.PortError)),
+  String,
 ) {
   case cursor.remaining {
     [Ask(number, maximum, reply), ..rest] -> {
@@ -120,7 +121,7 @@ fn kind(entry: TurnEntry) -> String {
       system: fn(_) { "system" },
       user: fn(_) { "user" },
       assistant: fn(_, _, _) { "assistant" },
-      tool_result: fn(_, _) { "tool result" },
+      tool_result: fn(_, _, _) { "tool result" },
     ),
     dispatched: fn(_) { "dispatch marker" },
     held: fn(_) { "held call" },
@@ -154,7 +155,7 @@ fn changed(
 
 /// Peek only at the next write. The journal retains user text, not inbox
 /// sequence numbers, so use event positions as stable offline identities.
-fn steering(tape: Tape) {
+fn steering(tape: Tape) -> Result(List(#(Int, String)), agent_loop.PortError) {
   use cursor <- consume(tape)
   case cursor.remaining {
     [Save(_, messages), ..] -> {
@@ -165,7 +166,7 @@ fn steering(tape: Tape) {
             system: fn(_) { acc },
             user: fn(text) { [#(cursor.position + index + 1, text), ..acc] },
             assistant: fn(_, _, _) { acc },
-            tool_result: fn(_, _) { acc },
+            tool_result: fn(_, _, _) { acc },
           )
         })
       Ok(#(cursor, list.reverse(reversed)))
@@ -179,7 +180,7 @@ fn record(
   position: Int,
   entries: List(TurnEntry),
   corrected: Bool,
-) {
+) -> Result(Nil, agent_loop.PortError) {
   // A real engine cannot append after a stop. In particular, do not invent
   // results for pending calls just because the loop wants to close them.
   let stored = {
@@ -221,7 +222,11 @@ fn record(
   }
 }
 
-fn execute(tape: Tape, calls: List(ToolCall), stopping: Bool) {
+fn execute(
+  tape: Tape,
+  calls: List(ToolCall),
+  stopping: Bool,
+) -> List(agent_loop.ToolReport) {
   let checked = {
     use cursor <- consume(tape)
     case cursor.remaining {
@@ -250,7 +255,7 @@ fn execute(tape: Tape, calls: List(ToolCall), stopping: Bool) {
   }
 }
 
-fn control(tape: Tape, stopping: Bool) {
+fn control(tape: Tape, stopping: Bool) -> agent_loop.Control {
   use <- bool.lazy_guard(!stopping, agent_loop.continue_turn)
   let action = {
     use cursor <- consume(tape)
@@ -265,7 +270,13 @@ fn control(tape: Tape, stopping: Bool) {
   }
 }
 
-fn replay(tape: Tape, ports, config, entries, stopping) {
+fn replay(
+  tape: Tape,
+  ports: agent_loop.TurnPorts,
+  config: agent_loop.TurnConfig,
+  entries: List(TurnEntry),
+  stopping: Bool,
+) -> Result(#(agent_loop.TurnResult, Cursor), String) {
   let actual = agent_loop.run_turn(ports, config, entries)
   use cursor <- result.try(process.receive_forever(tape))
   // The limit can end the run before the model port sees the request.
@@ -349,7 +360,9 @@ pub fn verify(
     sessions.Stopped, agent_loop.TurnFinished(_), False ->
       Ok(Interrupted(cursor.position))
     sessions.Done(body, draft), agent_loop.TurnFinished(text), False -> {
-      case final_answer(reports, actual.entries, text) == Ok(#(body, draft)) {
+      case
+        final_answer.check(reports, actual.entries, text) == Ok(#(body, draft))
+      {
         True -> Ok(Finished)
         False ->
           Error(difference(
@@ -362,29 +375,5 @@ pub fn verify(
     sessions.Stopped, _, _ ->
       Error(difference(cursor.step, "stop", "other result"))
     _, _, _ -> Error(difference(cursor.step, "finished", "other result"))
-  }
-}
-
-fn final_answer(reports: List(String), entries: List(TurnEntry), text: String) {
-  case reports {
-    [] -> {
-      let body = json.object([#("text", json.string(text))]) |> json.to_string
-      case string.trim(text) {
-        "" -> Error(Nil)
-        _ -> Ok(#(body, ""))
-      }
-    }
-    [a, b] -> {
-      let task = agent_loop.task(report_a: a, report_b: b)
-      use checked <- result.try(
-        agent_loop.report_answer(task, entries:, text:)
-        |> result.replace_error(Nil),
-      )
-      use normalized <- result.map(
-        answer.normalize(agent_loop.answer_json(checked)),
-      )
-      #(normalized, checked.draft)
-    }
-    _ -> Error(Nil)
   }
 }

@@ -5,6 +5,7 @@ import agent_loop/ports
 import agent_loop/run_turn/domain as turn
 import agent_loop/tools
 import gleam/json
+import gleam/option.{None, Some}
 
 pub fn finish_reason(finish: turn.Finish) -> String {
   case finish {
@@ -16,7 +17,7 @@ pub fn finish_reason(finish: turn.Finish) -> String {
 
 pub fn report_outcome(report: tools.ToolReport) -> String {
   case report {
-    tools.Returned(..) -> "returned"
+    tools.Returned(..) | tools.Showed(..) -> "returned"
     tools.Errored(..) -> "errored"
     tools.Aborted(_) -> "aborted"
     tools.NeedsHuman(_) -> "held"
@@ -72,12 +73,18 @@ fn message_json(message: ports.Message) -> json.Json {
         ..rest
       ])
     }
-    ports.ToolResult(call_id, content) ->
+    ports.ToolResult(call_id, content, image) -> {
+      let image = case image {
+        None -> []
+        Some(name) -> [#("image", json.string(name))]
+      }
       json.object([
         #("role", json.string("tool")),
         #("tool_call_id", json.string(call_id)),
         #("content", json.string(content)),
+        ..image
       ])
+    }
   }
 }
 

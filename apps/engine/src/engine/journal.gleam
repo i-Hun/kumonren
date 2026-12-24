@@ -8,6 +8,7 @@ import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
+import gleam/option.{None, Some}
 
 pub fn read(send: Send, turn: Turn) -> Result(List(TurnEntry), PortError) {
   hub_client.post(
@@ -163,10 +164,15 @@ fn message_json(message: Message) -> Json {
         #("tool_calls", json.array(calls, call_json)),
       ])
     },
-    tool_result: fn(call_id, content) {
+    tool_result: fn(call_id, content, image) {
+      let image = case image {
+        None -> []
+        Some(name) -> [#("image", json.string(name))]
+      }
       object("tool_result", [
         #("call_id", json.string(call_id)),
         #("content", json.string(content)),
+        ..image
       ])
     },
   )
@@ -210,7 +216,13 @@ pub fn message_decoder() -> Decoder(Message) {
     "tool_result" -> {
       use call_id <- decode.field("call_id", decode.string)
       use content <- decode.field("content", decode.string)
-      decode.success(agent_loop.tool_result_message(call_id, content))
+      // Most results show none, and older entries do not know the field.
+      use image <- decode.optional_field(
+        "image",
+        None,
+        decode.map(decode.string, Some),
+      )
+      decode.success(agent_loop.tool_result_message(call_id, content, image))
     }
     _ -> decode.failure(agent_loop.user_message(""), "a known kind")
   }

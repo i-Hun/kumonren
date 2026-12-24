@@ -176,7 +176,7 @@ fn read_journal(entries: List(agent_loop.TurnEntry)) -> List(String) {
             system: fn(text) { "system " <> text },
             user: fn(text) { "user " <> text },
             assistant: fn(text, _, _) { "assistant " <> text },
-            tool_result: fn(_, content) { "result " <> content },
+            tool_result: fn(_, content, _) { "result " <> content },
           )
         },
         dispatched: fn(id) { "started " <> id },

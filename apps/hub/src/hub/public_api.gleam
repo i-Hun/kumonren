@@ -120,7 +120,16 @@ pub fn mist_handler(
   }
 }
 
-fn stream(segments: List(String)) {
+fn stream(
+  segments: List(String),
+) -> Result(
+  #(
+    fn(HttpRequest(mist.Connection), Context, List(String)) ->
+      HttpResponse(mist.ResponseData),
+    List(String),
+  ),
+  Nil,
+) {
   case segments {
     ["api", "v1", ..path] ->
       list.find_map(routes(), fn(route) {

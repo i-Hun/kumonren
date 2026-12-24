@@ -18,8 +18,8 @@ import hub/gateway.{type Gateway}
 import hub/record
 import hub/reply
 import hub/send_record
-import hub/send_reply.{done as content, unknown}
-import hub/turn_access.{require_key, require_turn, tool_refused}
+import hub/send_reply
+import hub/turn_access
 import identity
 import sessions
 import storage
@@ -63,10 +63,10 @@ pub fn granted(context: Context, tools: List(String)) -> List(String) {
 }
 
 pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
-  use _ <- require_turn(request, context, turn_id)
-  use _ <- require_key(request)
+  use _ <- turn_access.require_turn(request, context, turn_id)
+  use _ <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
-  use grant <- require_turn(request, context, turn_id)
+  use grant <- turn_access.require_turn(request, context, turn_id)
   let decoder = {
     use call_id <- decode.field("call_id", decode.string)
     use name <- decode.field("tool", decode.string)
@@ -89,7 +89,7 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
           run(context, gateway, call)
         }
         _, _ -> {
-          tool_refused(context, grant)
+          turn_access.tool_refused(context, grant)
           reply.problem("tool_denied", 403)
         }
       }
@@ -100,8 +100,8 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
 /// Stores the deadline of the open question, if there still is one, and ends
 /// the claim.
 pub fn wait(request: Request, context: Context, turn_id: String) -> Response {
-  use grant <- require_turn(request, context, turn_id)
-  use _ <- require_key(request)
+  use grant <- turn_access.require_turn(request, context, turn_id)
+  use _ <- turn_access.require_key(request)
   let done = {
     use tx <- storage.transaction(context.db, fn(failure) {
       Stored(send_record.unavailable(failure))
@@ -156,6 +156,10 @@ fn holding(
   }
 }
 
+fn content(text: String) -> Response {
+  send_reply.done(text)
+}
+
 fn refuse(
   context: Context,
   call: Call,
@@ -189,7 +193,7 @@ fn recorded(
   ))
   case record {
     Some(approvals.Send(result: Some(result))) -> content(result)
-    Some(approvals.Send(result: None)) -> unknown()
+    Some(approvals.Send(result: None)) -> send_reply.unknown()
     None -> otherwise()
   }
 }
@@ -337,7 +341,7 @@ fn send_once(
     Ok(Nil) ->
       case deliver(context, gateway, call, text, id, owner) {
         Ok(result) -> content(result)
-        Error(Nil) -> unknown()
+        Error(Nil) -> send_reply.unknown()
       }
     Error(Stored(approvals.AlreadyUsed)) -> {
       use <- recorded(context, call)

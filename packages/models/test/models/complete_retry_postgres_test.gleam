@@ -50,7 +50,7 @@ fn allowed_route() -> models.Route {
 }
 
 fn maximum(route: models.Route) -> Int {
-  domain.maximum_micro(route, input)
+  domain.maximum_micro(route, input, images: 0)
 }
 
 fn answer() -> models.Answer {
@@ -143,6 +143,7 @@ fn complete_on(
     period: period,
     route: "model-a",
     input: input,
+    image: fn(_) { Error(ports.UnknownImage) },
     turn_limit_micro: turn_limit_micro,
     turn_request_limit: turn_request_limit,
     show: None,

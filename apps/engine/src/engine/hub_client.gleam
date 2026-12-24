@@ -1,9 +1,8 @@
 //// The hub as the engine sees it: claim a turn, then call the routes of that
 //// turn. Each request carries an idempotency key.
 
-import agent_loop.{type PortError, type ToolCall}
+import agent_loop.{type PortError}
 import engine/model_profile
-import engine/wire
 import ffi
 import gleam/bit_array
 import gleam/dynamic/decode.{type Decoder}
@@ -14,15 +13,12 @@ import gleam/option.{type Option}
 import gleam/result
 
 /// Longer than the longest model call that the hub allows.
-const timeout_ms = 630_000
+pub const timeout_ms = 630_000
 
 const shortest_renew_period_ms = 1000
 
 /// A stop reaches the engine with the next renewal, and a person waits for it.
 const longest_renew_period_ms = 5000
-
-/// The first model try plus one each second of the model timeout.
-const model_attempts = 631
 
 /// Tries of `post` with the same key after an unknown outcome.
 const report_attempts = 3
@@ -51,6 +47,8 @@ pub type Turn {
     /// Only a turn of the personal agent has one.
     sandbox: Option(Sandbox),
     profile: model_profile.ModelProfile,
+    /// Whether the model of the hub takes images.
+    sees_images: Bool,
   )
 }
 
@@ -127,6 +125,8 @@ fn turn_decoder() -> Decoder(Turn) {
   use tools <- decode.field("tools", decode.list(decode.string))
   use sandbox <- decode.field("sandbox", decode.optional(sandbox_decoder()))
   use profile <- decode.field("model_profile", model_profile.decoder())
+  // A hub from before images does not say.
+  use sees_images <- decode.optional_field("sees_images", False, decode.bool)
   decode.success(Turn(
     id:,
     token:,
@@ -137,6 +137,7 @@ fn turn_decoder() -> Decoder(Turn) {
     tools:,
     sandbox:,
     profile:,
+    sees_images:,
   ))
 }
 
@@ -178,76 +179,8 @@ pub fn renew(send: Send, turn: Turn) -> Renewal {
   }
 }
 
-fn path(turn: Turn, action: String) -> String {
+pub fn path(turn: Turn, action: String) -> String {
   "/internal/v1/turns/" <> turn.id <> "/" <> action
-}
-
-/// What the model answered: a text, or calls of tools. `cut` when the output
-/// limit ended it.
-pub type Reply {
-  Reply(text: String, reasoning: String, tool_calls: List(ToolCall), cut: Bool)
-}
-
-/// The hub builds this paid input from successful exchanges and returns the
-/// text it has already saved. No tools or current-turn messages travel here.
-pub fn session_summary(
-  send: Send,
-  turn: Turn,
-  key: String,
-  tools_bytes: Int,
-  pause_ms: Int,
-) -> Result(String, PortError) {
-  model_post(
-    send,
-    turn,
-    key,
-    [
-      #("model", json.string(turn.model)),
-      #("tools_bytes", json.int(tools_bytes)),
-    ],
-    decode.at(["summary"], decode.string),
-    pause_ms,
-  )
-}
-
-/// One paid model request. The hub answers a repeat of the same key and input
-/// with the saved answer and pays once. With `show_text` a person who watches
-/// the turn may see the text while the model writes it.
-pub fn ask_model(
-  send: Send,
-  turn: Turn,
-  key key: String,
-  input input: String,
-  show_text show_text: Bool,
-  pause_ms model_pause_ms: Int,
-) -> Result(Reply, PortError) {
-  let fields = [
-    #("model", json.string(turn.model)),
-    #("input", json.string(input)),
-  ]
-  use output <- result.try(model_post(
-    send,
-    turn,
-    key,
-    case show_text {
-      True -> [#("show_text", json.bool(True)), ..fields]
-      False -> fields
-    },
-    decode.at(["output"], decode.string),
-    model_pause_ms,
-  ))
-  json.parse(output, reply_decoder())
-  |> result.replace_error(agent_loop.denied("invalid_reply"))
-}
-
-fn reply_decoder() -> Decoder(Reply) {
-  use text <- decode.field("content", decode.string)
-  // An answer saved before the reasoning was kept has none.
-  use reasoning <- decode.optional_field("reasoning", "", decode.string)
-  use tool_calls <- decode.field("tool_calls", decode.list(wire.call_decoder()))
-  // An answer saved before this field was kept counts as whole.
-  use cut <- decode.optional_field("cut", False, decode.bool)
-  decode.success(Reply(text:, reasoning:, tool_calls:, cut:))
 }
 
 /// The end of a turn that succeeded. `text` is JSON; the hub checks it as the
@@ -322,59 +255,7 @@ pub fn post(
   )
 }
 
-/// A repeat of a model call that already reached the hub waits for the first
-/// answer to be saved. `already_requested` and a lost connection, which may
-/// hide a call that reached the hub, are repeated with the same key and body;
-/// every refusal stops at once. A second apart, the tries last longer than the
-/// hub takes to give a send up as abandoned.
-fn model_post(
-  send: Send,
-  turn: Turn,
-  key: String,
-  body: List(#(String, Json)),
-  decoder: Decoder(a),
-  pause_ms: Int,
-) -> Result(a, PortError) {
-  let text = json.object(body) |> json.to_string
-  model_try(send, turn, key, text, decoder, model_attempts, pause_ms)
-}
-
-fn model_try(
-  send: Send,
-  turn: Turn,
-  key: String,
-  text: String,
-  decoder: Decoder(a),
-  attempts: Int,
-  pause_ms: Int,
-) -> Result(a, PortError) {
-  let outcome =
-    send(Call(path(turn, "model-calls"), turn.token, key, text, timeout_ms:))
-  case attempts > 1 && no_answer_yet(outcome) {
-    True -> {
-      pause(pause_ms)
-      model_try(send, turn, key, text, decoder, attempts - 1, pause_ms)
-    }
-    False -> decode_reply(outcome, decoder)
-  }
-}
-
-fn no_answer_yet(outcome: Result(#(Int, String), Nil)) -> Bool {
-  case outcome {
-    Error(Nil) -> True
-    Ok(#(409, reply)) -> code_of(409, reply) == "already_requested"
-    Ok(_) -> False
-  }
-}
-
-fn pause(ms: Int) -> Nil {
-  case ms > 0 {
-    True -> process.sleep(ms)
-    False -> Nil
-  }
-}
-
-fn decode_reply(
+pub fn decode_reply(
   outcome: Result(#(Int, String), Nil),
   decoder: Decoder(a),
 ) -> Result(a, PortError) {

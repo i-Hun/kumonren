@@ -52,7 +52,8 @@ fn message_bytes(messages: List(ports.Message)) -> Int {
       ports.User(text) -> text_bytes(text)
       ports.Assistant(text, reasoning, calls) ->
         text_bytes(text) + text_bytes(reasoning) + call_bytes(calls)
-      ports.ToolResult(call_id, content) ->
+      // The hub plans the context and knows what an image takes.
+      ports.ToolResult(call_id, content, _) ->
         text_bytes(call_id) + text_bytes(content)
     }
   })

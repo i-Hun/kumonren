@@ -3,6 +3,7 @@
 
 import gleam/int
 import gleam/list
+import gleam/option.{None, Some}
 import history/domain.{
   type Checkpoint, type Message, type Recorded, CallHeld, CallStarted, Compacted,
   ModelReply, ResultRemoved, ResultRetold, ResultShortened, Said, Summarized,
@@ -30,7 +31,9 @@ pub const summary_prefix = "Summary of the earlier work:\n"
 
 /// A tool result longer than `result_bytes` is shortened, edited or not. The
 /// notice that says so and an edit add a few bytes of their own, and neither
-/// makes a result longer than it was.
+/// makes a result longer than it was. An image goes with a result that is
+/// removed or retold. One that several results show stays with the last of
+/// them, so what a summary leaves behind never grows.
 pub fn project(events: List(Recorded), result_bytes: Int) -> WorkingCopy {
   let edits = list.filter_map(events, edit)
   let #(opening, later) = list.split_while(events, is_opening)
@@ -46,10 +49,35 @@ pub fn project(events: List(Recorded), result_bytes: Int) -> WorkingCopy {
   let kept =
     list.filter(later, fn(recorded) { recorded.sequence > covered })
     |> lines(edits, result_bytes)
+    |> images_once
   WorkingCopy(
     opening: lines(opening, [], result_bytes),
     rest: list.append(summary, kept),
   )
+}
+
+fn images_once(lines: List(Line)) -> List(Line) {
+  let #(lines, _) =
+    list.fold_right(lines, #([], []), fn(state, line) {
+      let #(lines, shown) = state
+      case line.message {
+        ToolResult(image: Some(name), ..) ->
+          case list.contains(shown, name) {
+            True -> #([without_image(line), ..lines], shown)
+            False -> #([line, ..lines], [name, ..shown])
+          }
+        _ -> #([line, ..lines], shown)
+      }
+    })
+  lines
+}
+
+pub fn without_image(line: Line) -> Line {
+  case line.message {
+    ToolResult(call_id:, content:, ..) ->
+      Line(line.sequence, ToolResult(call_id:, content:, image: None))
+    System(_) | User(_) | ModelReply(..) -> line
+  }
 }
 
 pub fn messages(copy: WorkingCopy) -> List(Message) {
@@ -87,12 +115,20 @@ fn lines(
   list.filter_map(events, fn(recorded) {
     let sequence = recorded.sequence
     case recorded.event {
-      Said(ToolResult(call_id:, content:)) -> {
-        let content = case list.key_find(edits, sequence) {
-          Ok(edit) -> edited(sequence, content, edit, result_bytes)
-          Error(Nil) -> shortened(sequence, content, result_bytes)
+      Said(ToolResult(call_id:, content:, image:)) -> {
+        let #(content, image) = case list.key_find(edits, sequence), image {
+          Error(Nil), _ -> #(shortened(sequence, content, result_bytes), image)
+          Ok(ResultShortened(..) as edit), _ | Ok(edit), None -> #(
+            edited(sequence, content, edit, result_bytes),
+            image,
+          )
+          // The image is what takes the room: a longer text is fine.
+          Ok(edit), Some(_) -> #(
+            replaced(sequence, content, edit, result_bytes),
+            None,
+          )
         }
-        Ok(Line(sequence, ToolResult(call_id:, content:)))
+        Ok(Line(sequence, ToolResult(call_id:, content:, image:)))
       }
       Said(message) -> Ok(Line(sequence, message))
       Compacted(_) | CallStarted(_) | CallHeld(_) -> Error(Nil)
@@ -107,18 +143,29 @@ fn edited(
   result_bytes: Int,
 ) -> String {
   case edit {
-    ResultRemoved(..) -> smaller(notice(sequence, "removed"), content)
     ResultShortened(bytes:, ..) ->
       shortened(sequence, content, int.min(bytes, result_bytes))
+    ResultRemoved(..) | ResultRetold(..) | Summarized(..) ->
+      smaller(replaced(sequence, content, edit, result_bytes), content)
+  }
+}
+
+/// What stands in the place of a result that is removed or retold.
+fn replaced(
+  sequence: Int,
+  content: String,
+  edit: Checkpoint,
+  result_bytes: Int,
+) -> String {
+  case edit {
+    ResultRemoved(..) -> notice(sequence, "removed")
     ResultRetold(text:, ..) ->
-      smaller(
-        notice(sequence, "retold")
-          <> "\n"
-          <> shortened(sequence, text, result_bytes),
-        content,
-      )
-    // Not an edit of one result.
-    Summarized(..) -> shortened(sequence, content, result_bytes)
+      notice(sequence, "retold")
+      <> "\n"
+      <> shortened(sequence, text, result_bytes)
+    // These replace no single result.
+    ResultShortened(..) | Summarized(..) ->
+      shortened(sequence, content, result_bytes)
   }
 }
 
