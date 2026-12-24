@@ -9,6 +9,11 @@
 //// record of any other scope gives `NotFound`, exactly like a record that does
 //// not exist.
 ////
+//// Every write adds an entry to the action log of `audit` in its transaction:
+//// `registry.draft_saved`, `registry.submitted`, `registry.published`,
+//// `registry.rejected` or `registry.label_moved`, with the scope as target.
+//// A repeat or a refused call changes nothing and adds nothing.
+////
 //// The types are repeated in `registry/domain`, because the slices need them
 //// and cannot import this file.
 
