@@ -2,9 +2,9 @@
 
 import gleam/json
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{None, Some}
 import hub/company_people
-import hub/context.{type Context}
+import hub/context.{type Context, Context, McpTools}
 import hub/mcp/caller
 import hub/support
 import mcp_hub
@@ -36,13 +36,21 @@ fn claimed_in_team(ctx: Context, team: String) -> support.Turn {
   )
 }
 
+fn with_servers(ctx: Context) -> Context {
+  let catalog = mcp_hub.catalog(ctx.db)
+  let gateway = fn(_, _) { Error(Nil) }
+  Context(..ctx, mcp: Some(McpTools(catalog:, gateway:)))
+}
+
 pub fn a_turn_uses_the_servers_of_its_person_or_its_team_test() -> Nil {
   use db <- support.with_database
   use admin <- company_people.with_administrator(db)
   let member = people.local_user.id
   let team = company_people.team_of(db, admin, member)
   let other = company_people.team_of(db, admin, member)
-  let ctx = support.in_sandbox(support.hub(db, None), support.fresh("box"))
+  let ctx =
+    support.in_sandbox(support.hub(db, None), support.fresh("box"))
+    |> with_servers
   support.drain(ctx)
 
   let personal = support.claimed(ctx, support.fresh("s"))
@@ -75,6 +83,9 @@ pub fn a_turn_that_has_ended_calls_nothing_test() -> Nil {
   use db <- support.with_database
   let ctx = support.hub(db, None)
   support.drain(ctx)
+  let plain = support.claimed(ctx, support.fresh("s"))
+  assert caller.scopes(ctx, plain.token) == Ok([])
+  let ctx = with_servers(ctx)
   let session_id = support.fresh("s")
   let turn = support.claimed(ctx, session_id)
   let assert Ok(_) = caller.scopes(ctx, turn.token)

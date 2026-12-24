@@ -22,7 +22,8 @@ const check_response = "/agentgateway.dev.ext_mcp.ExtMcp/CheckResponse"
 const known_question =
   "0a0363726d120a746f6f6c732f63616c6c1a470a350a06726f75746573122b1a2963726d3d687474703a2f2f6e6f7465732f6d6370206d61696c3d687474703a2f2f6d61696c2f6d63700a0e0a05746f6b656e12051a03746f6b221e7b226e616d65223a2266696e64222c22617267756d656e7473223a7b7d7d2a060a01781201ff"
 
-const known_no = "1a100801120c756e6b6e6f776e5f746f6f6c"
+const known_no =
+  "1a210801121d6b756d6f72656e20726566757365643a20756e6b6e6f776e5f746f6f6c"
 
 const yes = <<0x0a, 0>>
 
@@ -46,6 +47,7 @@ fn calls() -> ports.Calls {
     },
     catalog: catalog_support.store(),
     keys: catalog_support.keys("https://crm.example/mcp"),
+    approve: fn(_, _, _, asks) { Ok(!asks) },
   )
 }
 
@@ -90,7 +92,10 @@ fn metadata(values: List(#(String, String))) -> BitArray {
 fn no(code: String) -> Result(BitArray, Int) {
   Ok(protobuf.bytes(
     3,
-    protobuf.message([protobuf.number(1, 1), protobuf.text(2, code)]),
+    protobuf.message([
+      protobuf.number(1, 1),
+      protobuf.text(2, "kumoren refused: " <> code),
+    ]),
   ))
 }
 
@@ -131,9 +136,51 @@ pub fn an_unknown_tool_or_server_is_a_no_test() -> Nil {
   assert ask(question(["crm"], "tools/call", find, "bob")) == no("unknown_tool")
 }
 
+const delete = "{\"name\":\"delete_customer\",\"arguments\":{\"id\":7}}"
+
 pub fn a_tool_that_asks_a_person_does_not_pass_by_itself_test() -> Nil {
-  let delete = "{\"name\":\"delete_customer\"}"
   assert ask(question(["crm"], "tools/call", delete, "tok")) == no("needs_yes")
+}
+
+pub fn a_yes_of_a_person_lets_this_call_through_test() -> Nil {
+  let asked = process.new_subject()
+  let with = fn(answer, params) {
+    let approve = fn(token, reference, params, asks) {
+      process.send(asked, #(token, reference, params, asks))
+      answer
+    }
+    ports.Calls(..calls(), approve:)
+    |> ask_with(question(["crm"], "tools/call", params, "tok"))
+  }
+  assert with(Ok(True), delete) == Ok(bytes(yes_with_key))
+  assert process.receive(asked, 0)
+    == Ok(#("tok", "crm/delete_customer", delete, True))
+  assert with(Ok(False), delete) == no("needs_yes")
+  // A person may have been asked before the tool stopped asking.
+  assert with(Ok(False), find) == no("needs_yes")
+  assert with(Error(ports.CallUndecided), delete) == no("try_again")
+  assert with(Error(ports.TurnOver), delete) == no("turn_over")
+  assert with(Error(ports.CallDefect("secret detail")), delete)
+    == no("internal")
+}
+
+/// A yes that is used up for a call that is not sent would be lost.
+pub fn nobody_is_asked_for_a_yes_that_cannot_help_test() -> Nil {
+  let asked = process.new_subject()
+  let calls =
+    ports.Calls(
+      ..calls(),
+      keys: catalog_support.keys("https://crm.example/old"),
+      approve: fn(_, _, _, _) {
+        process.send(asked, Nil)
+        Ok(True)
+      },
+    )
+  assert ask_with(calls, question(["crm"], "tools/call", delete, "tok"))
+    == no("internal")
+  assert ask_with(calls, question(["crm"], "tools/call", find, "tok"))
+    == no("internal")
+  assert process.receive(asked, 0) == Error(Nil)
 }
 
 /// A new version may move a server to a host of somebody else.

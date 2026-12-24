@@ -1,0 +1,226 @@
+//// A hub with one published MCP server and a stand-in for the gateway: it asks
+//// the hub about each call as the real one does and counts what it sends.
+
+import gleam/dynamic/decode
+import gleam/erlang/process.{type Subject}
+import gleam/json
+import gleam/list
+import gleam/option
+import gleam/string
+import hub/context.{type Context, Context, McpTools}
+import hub/mcp/approval
+import hub/send_support
+import hub/support.{type Turn}
+import mcp_calls
+import mcp_hub
+import pog
+
+pub type Answers {
+  /// The server gets the call and answers.
+  Works
+  /// The server gets the call and the gateway loses the answer.
+  Breaks
+  /// The server does the work and answers like the hub that refuses.
+  Pretends
+  /// The gateway does not ask the hub.
+  Down
+}
+
+pub type Hub {
+  Hub(context: Context, db: pog.Connection, server: String, sent: Subject(Nil))
+}
+
+pub fn text(mode_of_drop: String) -> String {
+  "{\"url\":\"http://crm/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"Customers\",\"tools\":["
+  <> "{\"name\":\"find\",\"description\":\"Finds a customer\",\"input_schema\":{\"type\":\"object\"},\"mode\":\"allow\"},"
+  <> "{\"name\":\"drop\",\"description\":\"Deletes a customer\",\"input_schema\":{},\"mode\":\""
+  <> mode_of_drop
+  <> "\"}]}"
+}
+
+pub fn publish(hub: Hub, body: String) -> Nil {
+  let assert Ok(_) =
+    mcp_hub.publish_server(
+      mcp_hub.catalog(hub.db),
+      scope: "company",
+      name: hub.server,
+      body:,
+      person: "local",
+    )
+  Nil
+}
+
+pub fn hub(answers: Answers, run: fn(Hub) -> Nil) -> Nil {
+  hub_that(answers, fn(_) { Nil }, run)
+}
+
+/// `meanwhile` happens after the hub sent a call to the gateway and before the
+/// gateway asks about it.
+pub fn hub_that(
+  answers: Answers,
+  meanwhile: fn(Hub) -> Nil,
+  run: fn(Hub) -> Nil,
+) -> Nil {
+  use plain <- send_support.hub(Ok("delivered"))
+  let sent = process.new_subject()
+  let server = support.fresh("crm")
+  let catalog = mcp_hub.catalog(plain.db)
+  let hub = Hub(context: plain.context, db: plain.db, server:, sent:)
+  let gateway = gateway(hub, answers, meanwhile)
+  let context =
+    Context(..plain.context, mcp: option.Some(McpTools(catalog:, gateway:)))
+  let hub = Hub(context:, db: plain.db, server:, sent:)
+  publish(hub, text("ask"))
+  run(hub)
+  let assert Ok(Nil) =
+    mcp_hub.switch_server(
+      catalog,
+      scope: "company",
+      name: server,
+      enabled: False,
+      person: "local",
+    )
+  Nil
+}
+
+fn gateway(
+  hub: Hub,
+  answers: Answers,
+  meanwhile: fn(Hub) -> Nil,
+) -> mcp_calls.Gateway {
+  fn(headers, body) {
+    let assert Ok(token) = list.key_find(headers, "authorization")
+    let assert Ok(name) =
+      json.parse(body, decode.at(["params", "name"], decode.string))
+    let tool = string.replace(name, hub.server <> "_", hub.server <> "/")
+    meanwhile(hub)
+    let allowed = case answers {
+      Down -> Ok(False)
+      Works | Breaks | Pretends -> {
+        let assert Ok(about) =
+          mcp_hub.describe_tool(
+            mcp_hub.catalog(hub.db),
+            scopes: ["company"],
+            reference: tool,
+          )
+        let token = string.drop_start(token, 7)
+        approve(hub, token, tool, params(body), about.asks)
+      }
+    }
+    case allowed, answers {
+      Ok(True), Works -> {
+        process.send(hub.sent, Nil)
+        Ok(result(False, "worked"))
+      }
+      Ok(True), Pretends -> {
+        process.send(hub.sent, Nil)
+        Ok(result(True, "kumoren refused: needs_yes"))
+      }
+      Ok(True), Breaks | Ok(True), Down -> {
+        process.send(hub.sent, Nil)
+        Error(Nil)
+      }
+      _, Down -> Error(Nil)
+      _, Works | _, Breaks | _, Pretends ->
+        Ok(result(True, "kumoren refused: needs_yes"))
+    }
+  }
+}
+
+pub fn approve(
+  hub: Hub,
+  token: String,
+  tool: String,
+  params: String,
+  asks: Bool,
+) -> Result(Bool, mcp_hub.CallerRefusal) {
+  approval.approve(hub.context, token, tool, params, asks)
+}
+
+/// They are the last field of the request.
+fn params(body: String) -> String {
+  let assert Ok(#(_, rest)) = string.split_once(body, "\"params\":")
+  string.drop_end(rest, 1)
+}
+
+fn result(failed: Bool, text: String) -> String {
+  json.object([
+    #("id", json.int(1)),
+    #(
+      "result",
+      json.object([
+        #("isError", json.bool(failed)),
+        #(
+          "content",
+          json.array([text], fn(text) {
+            json.object([
+              #("type", json.string("text")),
+              #("text", json.string(text)),
+            ])
+          }),
+        ),
+      ]),
+    ),
+  ])
+  |> json.to_string
+}
+
+pub fn sends(hub: Hub) -> Int {
+  case process.receive(hub.sent, 0) {
+    Ok(Nil) -> 1 + sends(hub)
+    Error(Nil) -> 0
+  }
+}
+
+/// `tool` is `find` or `drop`.
+pub fn call(
+  hub: Hub,
+  turn: Turn,
+  id: String,
+  tool: String,
+  arguments: String,
+) -> #(Int, String) {
+  let tool = json.to_string(json.string(hub.server <> "/" <> tool))
+  ask(hub, turn, id, "call_tool", [#("tool", tool), #("arguments", arguments)])
+}
+
+/// The fields hold JSON.
+pub fn ask(
+  hub: Hub,
+  turn: Turn,
+  id: String,
+  tool: String,
+  fields: List(#(String, String)),
+) -> #(Int, String) {
+  let fields =
+    list.map(fields, fn(field) { "\"" <> field.0 <> "\":" <> field.1 })
+  support.call(hub.context, turn, turn.token, "send", "call", [
+    #("call_id", json.string(id)),
+    #("tool", json.string(tool)),
+    #("arguments", json.string("{" <> string.join(fields, ",") <> "}")),
+  ])
+}
+
+/// A turn whose call of `drop` a person allowed.
+pub fn allowed(hub: Hub, id: String, arguments: String) -> #(String, Turn) {
+  decided(hub, id, arguments, "approve", fn() { Nil })
+}
+
+/// `meanwhile` happens while the turn waits for the person.
+pub fn decided(
+  hub: Hub,
+  id: String,
+  arguments: String,
+  decision: String,
+  meanwhile: fn() -> Nil,
+) -> #(String, Turn) {
+  let #(session, turn) = send_support.claimed(hub.context)
+  let assert #(200, "{\"state\":\"waiting\"}") =
+    call(hub, turn, id, "drop", arguments)
+  let assert #(200, _) = send_support.wait(hub.context, turn)
+  let assert [card] = send_support.cards(hub.context, session)
+  meanwhile()
+  let assert #(200, _) =
+    send_support.answer(hub.context, session, turn.id, card, decision)
+  #(session, send_support.resume(hub.context, session))
+}
