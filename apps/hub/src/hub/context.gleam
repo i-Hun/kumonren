@@ -15,9 +15,8 @@ import hub/gateway.{type Gateway}
 import hub/mattermost/settings as mattermost_settings
 import hub/memory_setting
 import hub/model_profile.{type ModelProfile}
-import hub/model_record
-import hub/person_answers
 import hub/reports
+import hub/turn_meter
 import hub/web_ui
 import identity
 import mattermost
@@ -46,6 +45,17 @@ const mcp_timeout_ms = 120_000
 pub type AcceptMessage =
   fn(String, String, String, String) ->
     Result(sessions.Receipt, sessions.Refusal)
+
+/// The same for a message that names its agent. The last function writes that
+/// down in the transaction of the message, before its turn opens.
+pub type AcceptForAgent =
+  fn(
+    String,
+    String,
+    String,
+    String,
+    fn(pog.Connection) -> Result(Nil, sessions.Refusal),
+  ) -> Result(sessions.Receipt, sessions.Refusal)
 
 /// The launcher of the sandboxes, one for each person.
 pub type Sandbox {
@@ -99,12 +109,16 @@ pub type Context {
     conversations: Conversations,
     /// Adds an entry to the action log that describes no change of its own.
     record: fn(audit.Action) -> Result(Nil, storage.Failure),
-    /// May work go on for a person who is not here.
+    /// May work go on for a person who is not here. This and `may_start` can ask
+    /// the provider: never inside a transaction.
     is_active: fn(String) -> Result(Bool, people.Refusal),
+    /// May new work start for a person who is not here.
+    may_start: fn(String) -> Result(people.Start, people.Refusal),
     engine_token: String,
     /// Authority for launcher callbacks only, never included in engine grants.
     launcher_token: Option(String),
     accept_message: AcceptMessage,
+    accept_for_agent: AcceptForAgent,
     turns: sessions.TurnStore,
     /// For a write of two modules in one transaction.
     db: pog.Connection,
@@ -115,6 +129,8 @@ pub type Context {
     journal: audit.Journal,
     /// The boards of tasks.
     tasks: tasks.Store,
+    /// The same boards for changes that go into the action log, as whose.
+    board_store: fn(audit.Actor) -> tasks.Store,
     documents: mcp_hub.DocumentStore,
     meter: fn(identity.Grant) -> models.Meter,
     answers: models.Answers,
@@ -163,18 +179,25 @@ pub fn build(
 ) -> Context {
   let turns = sessions.postgres_turns(db)
   let person_store = people.postgres(db)
+  let provider_of_company = option.map(config.company, people.provider)
+  let background = people.background(person_store, provider_of_company)
   Context(
     access_token: config.access_token,
     people: person_store,
-    company: option.map(config.company, people.provider),
+    company: provider_of_company,
     callback_path: company.callback_path(config.company),
     conversations: conversations(db),
     record: audit.record_action(db, _),
-    is_active: fn(person_id) { people.is_active(person_store, person_id:) },
+    is_active: background.may_go_on,
+    may_start: background.may_start,
     engine_token: config.engine_token,
     launcher_token: option.map(config.launcher, fn(launcher) { launcher.token }),
     accept_message: fn(session_id, request_key, text, sandbox_name) {
-      accept_and_open(db, session_id, request_key, text, sandbox_name)
+      use _ <- accept_and_open(db, session_id, request_key, text, sandbox_name)
+      Ok(Nil)
+    },
+    accept_for_agent: fn(session_id, request_key, text, sandbox_name, choose) {
+      accept_and_open(db, session_id, request_key, text, sandbox_name, choose)
     },
     turns:,
     db:,
@@ -182,8 +205,9 @@ pub fn build(
     input_tokens: config.input_tokens,
     journal: audit.postgres(db),
     tasks: tasks.postgres(db),
+    board_store: tasks.postgres_recorded(db, _),
     documents: mcp_hub.postgres(db),
-    meter: claimed_meter(db, _),
+    meter: turn_meter.claimed(db, _),
     answers: models.postgres(db),
     provider:,
     model: config.model,
@@ -250,73 +274,6 @@ fn conversations(db: pog.Connection) -> Conversations {
   )
 }
 
-fn claimed_meter(db: pog.Connection, grant: identity.Grant) -> models.Meter {
-  let lock = fn(tx) { lock_for_model(tx, grant) }
-  models.guarded_meter(
-    db,
-    lock,
-    model_record.admitted(_, grant),
-    model_record.refused(db, grant, _),
-  )
-}
-
-fn lock_for_model(
-  tx: pog.Connection,
-  grant: identity.Grant,
-) -> Result(List(String), models.MeterError) {
-  case sessions.lock_claim(tx, grant.turn_id, grant.claim_number) {
-    Ok(_) -> payers(tx, grant.session_id)
-    Error(refusal) ->
-      Error(case refusal {
-        sessions.ClaimLost -> models.admission_denied("claim_lost")
-        sessions.TurnStopped -> models.admission_denied("turn_stopped")
-        sessions.TurnFinished -> models.admission_denied("turn_finished")
-        sessions.TryAgain -> models.meter_unavailable
-        sessions.InvalidSessionId
-        | sessions.InvalidRequestKey
-        | sessions.InvalidTurnId
-        | sessions.InvalidClaimKey
-        | sessions.InvalidCode
-        | sessions.InvalidSandboxName
-        | sessions.InvalidClaimNumber
-        | sessions.InvalidLease
-        | sessions.InvalidSequence
-        | sessions.EmptyText
-        | sessions.EmptyAnswer
-        | sessions.NullCharacter
-        | sessions.TextTooLong(_)
-        | sessions.RequestKeyReused
-        | sessions.TurnIdReused
-        | sessions.UnknownMessage
-        | sessions.UnknownTurn
-        | sessions.UnknownSession
-        | sessions.NotClaimed
-        | sessions.StopNotRequested
-        | sessions.ClaimFinished
-        | sessions.StoreDefect(_) ->
-          models.meter_refused(string.inspect(refusal))
-      })
-  }
-}
-
-/// The accounts that a request of this session counts for: its owner and each
-/// of their teams at this moment. A session without an owner is the local
-/// user's, as in `hub/access`.
-pub fn payers(
-  tx: pog.Connection,
-  session_id: String,
-) -> Result(List(String), models.MeterError) {
-  let store = rights.in_transaction(tx)
-  let found = {
-    use person <- result.try(
-      rights.session_owner(store, session_id:) |> person_answers.or_local,
-    )
-    use scopes <- result.map(rights.scopes(store, person:, action: rights.Use))
-    ["person/" <> person, ..list.filter(scopes, string.starts_with(_, "team/"))]
-  }
-  result.map_error(found, model_record.unknown_rights)
-}
-
 /// Writes the configured limit of the budget.
 pub fn set_budget(
   db: pog.Connection,
@@ -331,12 +288,14 @@ pub fn set_budget(
 }
 
 /// Commit receipt and scheduling together. A correction already has a target.
+/// `choose` runs only for a new message.
 fn accept_and_open(
   db: pog.Connection,
   session_id: String,
   request_key: String,
   text: String,
   sandbox_name: String,
+  choose: fn(pog.Connection) -> Result(Nil, sessions.Refusal),
 ) -> Result(sessions.Receipt, sessions.Refusal) {
   use tx <- storage.transaction(db, fn(failure) {
     case failure {
@@ -353,6 +312,10 @@ fn accept_and_open(
     text:,
     sandbox_name:,
   ))
+  use _ <- result.try(case receipt {
+    sessions.Accepted(..) -> choose(tx)
+    sessions.Replayed(..) -> Ok(Nil)
+  })
   sessions.open_turn(
     turns,
     turn_id: new_turn_id(),

@@ -10,6 +10,7 @@ import gleam/result
 import hub/approval_api
 import hub/context.{type Context}
 import hub/reply
+import hub/written_agent
 import sessions
 import storage
 import usage
@@ -24,14 +25,37 @@ pub fn accept_message(
   let request_key =
     request.get_header(request, "idempotency-key") |> result.unwrap("")
   use body <- wisp.require_json(request)
-  case decode.run(body, decode.at(["text"], decode.string)) {
+  let decoder = {
+    use text <- decode.field("text", decode.string)
+    use agent <- decode.optional_field(
+      "agent",
+      None,
+      decode.optional(decode.string),
+    )
+    decode.success(#(text, agent))
+  }
+  case decode.run(body, decoder) {
     Error(_) -> reply.problem("invalid_body", 422)
-    Ok(text) ->
-      case context.accept_message(session_id, request_key, text, sandbox_name) {
+    Ok(#(text, agent)) -> {
+      use choose <- written_agent.choose(context, session_id, agent)
+      let accepted = case choose {
+        None ->
+          context.accept_message(session_id, request_key, text, sandbox_name)
+        Some(choose) ->
+          context.accept_for_agent(
+            session_id,
+            request_key,
+            text,
+            sandbox_name,
+            choose,
+          )
+      }
+      case accepted {
         Ok(sessions.Accepted(sequence:)) -> receipt(sequence, False)
         Ok(sessions.Replayed(sequence:)) -> receipt(sequence, True)
         Error(refusal) -> reply.refuse(refusal)
       }
+    }
   }
 }
 
@@ -62,7 +86,11 @@ pub fn read_session(
   session_id: String,
   name: String,
 ) -> Response {
-  with_session(context, session_id, session(name, _))
+  use entries <- with_session(context, session_id)
+  case written_agent.of_conversation(context, session_id) {
+    Ok(agent) -> session(name, agent, entries)
+    Error(Nil) -> reply.problem("try_again", 503)
+  }
 }
 
 pub fn with_session(
@@ -125,7 +153,11 @@ fn with_card(
   }
 }
 
-fn session(name: String, entries: List(Priced)) -> Response {
+fn session(
+  name: String,
+  agent: Option(String),
+  entries: List(Priced),
+) -> Response {
   let total =
     list.fold(entries, usage.TurnCost(0, 0), fn(total, priced) {
       usage.TurnCost(
@@ -136,6 +168,7 @@ fn session(name: String, entries: List(Priced)) -> Response {
   reply.ok(
     [
       #("session_id", json.string(name)),
+      #("agent", json.nullable(agent, json.string)),
       #("messages", json.array(entries, message)),
       #("cost", cost(total)),
     ],

@@ -4,6 +4,7 @@ import gleam/dict
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import hub/company
 import hub/config.{Invalid, Missing}
 import hub/memory_setting.{Hindsight, Postgres}
 import hub/support
@@ -128,4 +129,15 @@ pub fn a_wrong_address_of_a_model_stops_the_hub_test() -> Nil {
       other,
     ])
     == Error(Invalid(name))
+}
+
+/// Without the rest of a sign-in the hub refuses this one before the key.
+pub fn the_key_is_not_the_secret_of_grants_test() -> Nil {
+  let values =
+    dict.from_list([
+      #(url, address),
+      #(key, secret),
+      #("KUMOREN_GRANT_SECRET", secret),
+    ])
+  assert memory_setting.read(dict.get(values, _)) == Error(company.Invalid(key))
 }

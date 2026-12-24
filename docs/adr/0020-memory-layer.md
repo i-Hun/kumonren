@@ -27,6 +27,8 @@ Agents need continuity without a live pod, team memory, and governed organisatio
 | Hindsight, multilingual-e5-small | 0.740 | 0.767 | 0.700 |
 | Hindsight, default embeddings, reranker bge-reranker-v2-m3 | 0.930 | 0.950 | 0.900 |
 | Reference: dense baseline + bge-reranker-v2-m3, no Hindsight | 0.930 | 0.950 | 0.900 |
+| Through the hub: `hindsight`, multilingual-e5-small, bge-reranker-v2-m3 | 0.930 | 0.950 | 0.900 |
+| Through the hub: `postgres`, multilingual-e5-small, bge-reranker-v2-m3 | 0.930 | 0.950 | 0.900 |
 
 The first two Hindsight rows are one result seen twice. Its default reranker, `hindsight-ai/hs-rerank-1` (its model card does not list Russian), rescores all 200 records for every question, so the embeddings cannot change the order: the score belongs to the reranker, and embeddings were not tested by it. With `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` as the reranker it scored 0.64 (en 0.60, ru 0.70), without a cross-encoder 0.29.
 

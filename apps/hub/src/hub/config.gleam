@@ -143,6 +143,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     turn_key_setting.read(get, [access_token, engine_token])
     |> result.map_error(problem),
   )
+  use secrets <- result.try(
+    company.secrets(company, secrets) |> result.map_error(problem),
+  )
   use turn_seconds <- result.try(seconds(
     get,
     "KUMOREN_TURN_SECONDS",
@@ -177,11 +180,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     |> result.replace_error(Invalid("KUMOREN_MODEL_IMAGE_TOKENS")),
   )
   use timeout_seconds <- result.try(model_timeout_seconds(get))
-  use launcher <- result.try(launcher(get, secrets))
-  let secrets = case launcher {
-    Some(launcher) -> [launcher.token, ..secrets]
-    None -> secrets
-  }
+  use #(launcher, secrets) <- result.try(launcher(get, secrets))
   use provider <- result.try(provider(get, secrets, timeout_seconds))
   use retry <- result.try(
     model_retry.policy(timeout_seconds)
@@ -250,19 +249,20 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   )
 }
 
+/// Returns its secret too, before the `others`: no later one may repeat it.
 fn launcher(
   get: Get,
-  other_secrets: List(String),
-) -> Result(Option(Launcher), ConfigError) {
+  others: List(String),
+) -> Result(#(Option(Launcher), List(String)), ConfigError) {
   let name = "KUMOREN_LAUNCHER_URL"
   case get(name) {
-    Error(Nil) -> Ok(None)
+    Error(Nil) -> Ok(#(None, others))
     Ok(url) -> {
       use _ <- result.try(base_url.check(url, or: Invalid(name)))
       use secret <- result.try(token(get, "LAUNCHER_TOKEN"))
-      case list.contains(other_secrets, secret) {
+      case list.contains(others, secret) {
         True -> Error(Invalid("LAUNCHER_TOKEN"))
-        False -> Ok(Some(Launcher(url, secret)))
+        False -> Ok(#(Some(Launcher(url, secret)), [secret, ..others]))
       }
     }
   }

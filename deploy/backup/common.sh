@@ -19,7 +19,8 @@
 #     database_answer QUERY      prints one value
 #     load_database              takes the dump on stdin
 #     migrate                    may install the launcher, but no hub and engine
-#     mark_restored [FILE]       the hub command `restored`, without a server
+#     mark_restored [FILE]       the hub command `restored`, without a server; until
+#                                here nothing may need the migrations
 #     restored_sandboxes         the hub command `sandboxes`, likewise
 #     start_launcher             may be there already; then as open_launcher
 #     start_rest                 the hub and the engine

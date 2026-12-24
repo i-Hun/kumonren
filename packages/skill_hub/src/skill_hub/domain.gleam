@@ -123,7 +123,8 @@ pub type Problem {
   EmptyFile
   /// A person who reads the text does not see this character.
   HiddenCharacter(code: Int)
-  /// There is neither a `SKILL.md` nor an `AGENT.md` at the top.
+  /// There is neither a `SKILL.md` nor an `AGENT.md` at the top, or an
+  /// `AGENT.md` holds only its fields.
   NoInstructions
   NoFrontMatter
   FrontMatterTooLong(limit: Int)

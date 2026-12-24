@@ -25,8 +25,9 @@ close_platform() {
 
 # Not in a pipe: the name has to stay in `pods`. The pod ends after four hours,
 # should nobody delete it. A dump may need more memory than a migration.
+# Init containers stay and run first. `kubectl wait` would not see that one failed.
 waiting_pod() { # NAME WORKLOAD: a Deployment or a Job, as JSON
-  local manifest
+  local manifest phase
   manifest="$(jq --arg name "$1" '
     {apiVersion: "v1", kind: "Pod", metadata: {name: $name}, spec: (.spec.template.spec
       | .restartPolicy = "Never" | .activeDeadlineSeconds = 14400
@@ -38,7 +39,17 @@ waiting_pod() { # NAME WORKLOAD: a Deployment or a Job, as JSON
           | .volumeMounts += [{name: "handover", mountPath: "/handover"}]))}' <<<"$2")"
   pods+=("$1")
   kube create -f - <<<"$manifest" >/dev/null
-  kube wait --for=condition=Ready "pod/$1" --timeout=300s >/dev/null
+  for _ in {1..600}; do
+    # One failed request must not end a restore.
+    phase="$(kube get pod "$1" -o 'jsonpath={.status.phase}')" || phase=unknown
+    case "$phase" in
+      Running) return ;;
+      Failed) break ;;
+    esac
+    sleep 1
+  done
+  kube logs "$1" --all-containers --prefix --tail=20 >&2 || true
+  fail "the pod $1 does not start: $phase"
 }
 
 # The Job of the migrations has the database and its tools. YAML on stdin.
@@ -83,9 +94,19 @@ check_dump() { in_database_pod 'pg_restore --file /dev/null'; }
 # Backup
 
 open_database() {
-  local hooks
+  local hooks hub
   hooks="$(helm_cmd get hooks "$KUMOREN_RELEASE")"
-  database_pod_of <<<"$hooks"
+  if grep -q '^kind: Job$' <<<"$hooks"; then
+    database_pod_of <<<"$hooks"
+    return
+  fi
+  # With migrate.mode initContainer the same container is in the pod of the hub.
+  hub="$(kube get deployment "$KUMOREN_RELEASE-hub" -o json | jq -e '
+    [.spec.template.spec.initContainers[]? | select(.name == "migrate")] as $migrate
+    | select($migrate != [])
+    | .spec.template.spec |= (.containers = $migrate | del(.initContainers))')" ||
+    fail "no migrations in the release $KUMOREN_RELEASE, neither a Job nor in the pod of the hub"
+  waiting_pod "$database_pod" "$hub"
 }
 
 # The index of the memory engine `postgres` is built again from the records.
@@ -95,7 +116,8 @@ dump_database() {
 }
 
 hub_command() {
-  kube exec "deployment/$KUMOREN_RELEASE-hub" -- /app/entrypoint.sh run "$@" </dev/null
+  # With the name of the container, or kubectl tells cron which one it took.
+  kube exec "deployment/$KUMOREN_RELEASE-hub" --container hub -- /app/entrypoint.sh run "$@" </dev/null
 }
 
 # The values file and the Secret are kept by the operator.
@@ -115,12 +137,13 @@ check_clean() {
   done
 }
 
-# The operator has made the database, like the namespace and the Secret.
+# The operator has made the database, like the namespace and the Secret. The Job is
+# only the source of a waiting pod, so its mode is right for every installation.
 start_database() {
   local version job
   version="$(kube version -o json | jq -er .serverVersion.gitVersion)"
   job="$(helm_cmd template "$KUMOREN_RELEASE" "$chart" --values "$KUMOREN_VALUES" \
-    --kube-version "$version" --show-only templates/migrate.yaml)"
+    --set migrate.mode=job --kube-version "$version" --show-only templates/migrate.yaml)"
   database_pod_of <<<"$job"
 }
 
@@ -134,8 +157,9 @@ load_database() {
   in_database_pod 'pg_restore -d "$DATABASE_URL" --no-owner --no-acl --exit-on-error --single-transaction'
 }
 
-# Helm migrates before it installs. The launcher starts, the hub and the engine
-# do not.
+# With migrate.mode job Helm migrates before it installs. With initContainer the pod
+# of mark_restored does, before its command. The launcher starts, the hub and the
+# engine do not.
 migrate() {
   helm_cmd install "$KUMOREN_RELEASE" "$chart" --values "$KUMOREN_VALUES" \
     --set hub.replicas=0 --set engine.replicas=0 --wait --timeout 10m >/dev/null
