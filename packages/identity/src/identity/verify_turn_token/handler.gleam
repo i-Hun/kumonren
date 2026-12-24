@@ -23,6 +23,17 @@ pub fn handle(
   token: String,
   turn_id: String,
 ) -> Result(domain.Grant, Refusal) {
+  use grant <- result.try(read(keys, now, token))
+  use <- bool.guard(grant.turn_id != turn_id, Error(OtherTurn))
+  Ok(grant)
+}
+
+/// The turn is the one that the token names.
+pub fn read(
+  keys: List(jwt.Key),
+  now: Int,
+  token: String,
+) -> Result(domain.Grant, Refusal) {
   use <- bool.guard(string.code_unit_size(token) > token_limit, Error(Forged))
   use claims <- result.try(
     jwt.open(token, keys) |> result.replace_error(Forged),
@@ -34,6 +45,5 @@ pub fn handle(
     domain.validate(decoded.grant) |> result.replace_error(Forged),
   )
   use <- bool.guard(decoded.expires_at <= now, Error(Expired))
-  use <- bool.guard(grant.turn_id != turn_id, Error(OtherTurn))
   Ok(grant)
 }

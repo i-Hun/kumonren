@@ -1,0 +1,86 @@
+//// The settings of the gateway to MCP servers (ADR-0006). `hub/config` reads the
+//// environment and calls this with its reader.
+
+import gleam/bool
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import gleam/string
+import hub/company.{type Problem, Invalid, Missing}
+
+pub type Settings {
+  Settings(
+    /// A directory with `ca.crt`, `tls.crt` and `tls.key`. The gateway sees its
+    /// own pair under the same path. `ca.crt` signs certificates for these two
+    /// and for nobody else.
+    certificates: String,
+    /// Opens the keys of the servers.
+    secret: String,
+    /// The configuration of the gateway, a file that the hub writes.
+    gateway_config: String,
+    /// The name of the hub for the gateway, and in the certificate of the hub.
+    host: String,
+  )
+}
+
+type Get =
+  fn(String) -> Result(String, Nil)
+
+/// Where the hub answers the gateway.
+pub const decision_port = 4443
+
+/// Where the gateway takes calls.
+pub const gateway_port = 3000
+
+const secret_name = "KUMOREN_MCP_SECRET"
+
+const names = [
+  "KUMOREN_MCP_CERTIFICATES",
+  secret_name,
+  "KUMOREN_MCP_GATEWAY_CONFIG",
+  "KUMOREN_MCP_HOST",
+]
+
+const secret_minimum = 32
+
+/// Nothing set means no MCP servers. With a part of the settings the hub does
+/// not start. An empty value counts as not set, because Compose passes those.
+/// `others` are the secrets that this one may not repeat.
+pub fn read(
+  get: Get,
+  others: List(String),
+) -> Result(Option(Settings), Problem) {
+  let values = list.map(names, fn(name) { get(name) |> result.unwrap("") })
+  use <- bool.guard(list.all(values, string.is_empty), Ok(None))
+  use _ <- result.try(
+    list.zip(names, values)
+    |> list.try_each(fn(setting) {
+      case setting {
+        #(name, "") -> Error(Missing(name))
+        _ -> Ok(Nil)
+      }
+    }),
+  )
+  case values {
+    [certificates, secret, gateway_config, host] ->
+      case secret_is_good(secret) && !list.contains(others, secret) {
+        True ->
+          Ok(Some(Settings(certificates:, secret:, gateway_config:, host:)))
+        False -> Error(Invalid(secret_name))
+      }
+    _ -> Error(Missing(secret_name))
+  }
+}
+
+/// For a command that needs the keys and no other setting.
+pub fn secret(get: Get) -> Result(String, String) {
+  let secret = get(secret_name) |> result.unwrap("")
+  case secret_is_good(secret) {
+    True -> Ok(secret)
+    False -> Error(secret_name <> " is not set or too short")
+  }
+}
+
+fn secret_is_good(secret: String) -> Bool {
+  string.length(secret) >= secret_minimum
+}

@@ -6,6 +6,7 @@ One repository, one language, many small modules.
 apps/hub/            composition root: HTTP, configuration, supervision
 apps/engine/         fixed turn workers, supervised independently
 apps/launcher/       starts sandboxes and runs commands in them
+kumoren-ui/          web UI
 packages/storage/    connection pool, transactions, typed database failures
 packages/jobs/       queue of background work, on Oban
 packages/sessions/   session inbox, turns, checked exchanges and session summaries
@@ -17,7 +18,7 @@ packages/identity/   the short-lived token of a turn
 packages/people/     people, sign-in at a company provider and browser sessions
 packages/sandbox/    sandboxes through OpenShell or as Kubernetes pods
 packages/ffi/        bridges to packages without types
-packages/mcp_hub/    documents, decisions about MCP calls
+packages/mcp_hub/    documents, MCP servers and tools
 packages/protobuf/   the wire format of our gRPC messages
 packages/usage/      budgets, reservations and the charge journal
 packages/models/     one paid model request: reserve, send, save its answer, settle
@@ -67,7 +68,7 @@ A new feature starts as a new slice. A new package appears when a new owner of d
 
 | Rule | Why |
 |---|---|
-| Our code is Gleam, and only in `apps/` and `packages/` | Types do not protect code in another language |
+| Gleam in `apps/`, `packages/`; TypeScript in `kumoren-ui/` | Types do not protect code in another language |
 | `@external` and Elixir files only in `packages/ffi`, together up to 300 lines of Elixir | A bridge to a package is fine, logic behind it is not, and every hole in the types is in one place |
 | No `let assert`, `assert`, `panic`, `todo`, `echo` in `src/` | Errors stay visible in types |
 | SQL only in `.sql` files, `sql.gleam` only from squirrel | squirrel checks it against a real database and generates the types |

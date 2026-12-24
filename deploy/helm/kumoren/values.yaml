@@ -19,6 +19,7 @@
 #   KUMOREN_TURN_REQUEST_LIMIT   model requests of one turn
 #   KUMOREN_CLAIM_SECONDS   optional, 3 to 900, 60 without it: how long a turn stays
 #     with a silent engine
+#   KUMOREN_UI_DIR   set by the image: the web interface under /app
 #   KUMOREN_SEND_URL   optional: the receiver of the tool `send`; without it no tool
 #   KUMOREN_APPROVAL_SECONDS   optional, 1 to 604800, 3600 without it
 #   KUMOREN_MATTERMOST_URL, KUMOREN_MATTERMOST_TOKEN   optional, both or none:

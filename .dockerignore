@@ -4,6 +4,15 @@
 !migrations
 !scripts/migrate.sh
 !deploy/sandbox
+!kumoren-ui
+kumoren-ui/node_modules
+kumoren-ui/.nuxt
+kumoren-ui/.output
+kumoren-ui/.data
+kumoren-ui/dist
+kumoren-ui/.env*
+kumoren-ui/test-results
+kumoren-ui/playwright-report
 **/build
 !apps/*/build/packages
 **/_build

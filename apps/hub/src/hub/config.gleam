@@ -13,9 +13,11 @@ import hub/company
 import hub/gateway
 import hub/image_setting
 import hub/mattermost/settings as mattermost_settings
+import hub/mcp/settings as mcp_settings
 import hub/model_profile.{type ModelProfile}
 import hub/model_retry
 import hub/reports
+import hub/web_ui
 import identity
 import models
 import people
@@ -59,10 +61,12 @@ pub type Config {
     /// The files of the two reports to compare, or none.
     report_files: List(String),
     launcher: Option(Launcher),
+    web_ui: Option(web_ui.Ui),
     /// Where the `send` tool posts, or no such tool.
     send_url: Option(String),
     approval_seconds: Int,
     mattermost: Option(mattermost_settings.Settings),
+    mcp: Option(mcp_settings.Settings),
     bind: String,
     port: Int,
   )
@@ -104,6 +108,17 @@ pub fn command_database() -> Result(String, String) {
   required(envoy.get, "DATABASE_URL") |> result.map_error(describe)
 }
 
+pub fn command_mcp_secret() -> Result(String, String) {
+  mcp_settings.secret(envoy.get)
+}
+
+fn problem(problem: company.Problem) -> ConfigError {
+  case problem {
+    company.Missing(name:) -> Missing(name:)
+    company.Invalid(name:) -> Invalid(name:)
+  }
+}
+
 pub fn load() -> Result(Config, ConfigError) {
   read(envoy.get)
 }
@@ -111,15 +126,7 @@ pub fn load() -> Result(Config, ConfigError) {
 pub fn read(get: Get) -> Result(Config, ConfigError) {
   use database_url <- result.try(required(get, "DATABASE_URL"))
   use access_token <- result.try(token(get, "KUMOREN_TOKEN"))
-  use company <- result.try(
-    company.read(get)
-    |> result.map_error(fn(problem) {
-      case problem {
-        company.Missing(name:) -> Missing(name:)
-        company.Invalid(name:) -> Invalid(name:)
-      }
-    }),
-  )
+  use company <- result.try(company.read(get) |> result.map_error(problem))
   use engine_token <- result.try(token(get, "KUMOREN_ENGINE_TOKEN"))
   // One secret for both would let the user act as an engine.
   use _ <- result.try(case engine_token == access_token {
@@ -176,6 +183,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use mattermost <- result.try(
     mattermost_settings.read(get) |> result.map_error(Invalid),
   )
+  use mcp <- result.try(
+    mcp_settings.read(get, secrets) |> result.map_error(problem),
+  )
   use budget_micro <- result.try(positive(get, "KUMOREN_BUDGET_MICRO"))
   use turn_limit_micro <- result.try(positive(get, "KUMOREN_TURN_LIMIT_MICRO"))
   use turn_request_limit <- result.try(positive(
@@ -190,6 +200,10 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
         reports.SameName(name) -> Invalid(name)
       }
     }),
+  )
+  use web_ui <- result.try(
+    web_ui.setting(get("KUMOREN_UI_DIR"))
+    |> result.replace_error(Invalid("KUMOREN_UI_DIR")),
   )
   use port <- result.map(case get("PORT") {
     Ok(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
@@ -215,9 +229,11 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     retry:,
     report_files:,
     launcher:,
+    web_ui:,
     send_url:,
     approval_seconds:,
     mattermost:,
+    mcp:,
     bind:,
     port:,
   )

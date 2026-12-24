@@ -122,6 +122,126 @@ pub fn put_to_use(
   |> in_registry
 }
 
+pub fn access(
+  ctx: Context,
+  person: String,
+  skill: Address,
+) -> Result(List(skill_hub.AccessChange), Stop) {
+  use Nil <- result.try(may(ctx, person, rights.Write, skill.scope))
+  skill_hub.list_access(
+    skill_hub.postgres(ctx.db),
+    scopes: [skill.scope],
+    scope: skill.scope,
+    name: skill.name,
+  )
+  |> result.map_error(Skill)
+}
+
+/// Lets the scope `with` use the skill, or takes that back. Whether there is
+/// such a scope is not asked: the answer would show hidden teams.
+pub fn share(
+  ctx: Context,
+  person: String,
+  skill: Address,
+  with: String,
+  given: Bool,
+  seen: Int,
+) -> Result(registry.Outcome, Stop) {
+  use Nil <- result.try(may(ctx, person, rights.Publish, skill.scope))
+  skill_hub.change_access(
+    skill_hub.postgres(ctx.db),
+    scopes: [skill.scope],
+    scope: skill.scope,
+    name: skill.name,
+    with:,
+    given:,
+    seen:,
+    person:,
+  )
+  |> result.map_error(Skill)
+}
+
+/// A change of a skill that the person may use, proposed by the scope `from`
+/// in which they write.
+pub fn propose(
+  ctx: Context,
+  person: String,
+  skill: Address,
+  from: String,
+  id: String,
+  base: Int,
+  files: List(skill_hub.File),
+  note: String,
+) -> Result(registry.Outcome, Stop) {
+  use write_in <- result.try(scopes(ctx, person, rights.Write))
+  use use_in <- result.try(scopes(ctx, person, rights.Use))
+  skill_hub.propose(
+    skill_hub.postgres(ctx.db),
+    scopes: write_in,
+    using: use_in,
+    from:,
+    scope: skill.scope,
+    name: skill.name,
+    id:,
+    base:,
+    files:,
+    note:,
+    person:,
+  )
+  |> result.map_error(Skill)
+}
+
+/// The proposals to the skills that the person writes, and those that their
+/// scopes sent.
+pub fn proposals(
+  ctx: Context,
+  person: String,
+) -> Result(List(skill_hub.Proposal), Stop) {
+  use write_in <- result.try(scopes(ctx, person, rights.Write))
+  use use_in <- result.try(scopes(ctx, person, rights.Use))
+  skill_hub.list_proposals(
+    skill_hub.postgres(ctx.db),
+    scopes: write_in,
+    using: use_in,
+  )
+  |> result.map_error(Skill)
+}
+
+pub fn proposal(
+  ctx: Context,
+  person: String,
+  id: String,
+) -> Result(#(skill_hub.Proposal, List(skill_hub.File)), Stop) {
+  use write_in <- result.try(scopes(ctx, person, rights.Write))
+  use use_in <- result.try(scopes(ctx, person, rights.Use))
+  skill_hub.read_proposal(
+    skill_hub.postgres(ctx.db),
+    scopes: write_in,
+    using: use_in,
+    id:,
+  )
+  |> result.map_error(Skill)
+}
+
+/// Whoever publishes the skill takes a proposal as a draft or declines it.
+pub fn decide(
+  ctx: Context,
+  person: String,
+  id: String,
+  decision: skill_hub.Decision,
+) -> Result(registry.Outcome, Stop) {
+  use #(found, _) <- result.try(proposal(ctx, person, id))
+  use Nil <- result.try(may(ctx, person, rights.Publish, found.scope))
+  skill_hub.decide_proposal(
+    skill_hub.postgres(ctx.db),
+    scopes: [found.scope],
+    id:,
+    decision:,
+    person:,
+  )
+  |> result.map_error(Skill)
+}
+
 pub fn may(
   ctx: Context,
   person: String,

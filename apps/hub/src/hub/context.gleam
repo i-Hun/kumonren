@@ -15,6 +15,7 @@ import hub/mattermost/settings as mattermost_settings
 import hub/model_profile.{type ModelProfile}
 import hub/model_record
 import hub/reports
+import hub/web_ui
 import identity
 import mattermost
 import mcp_hub
@@ -118,6 +119,7 @@ pub type Context {
     /// Names of the documents that a turn compares.
     reports: List(String),
     sandbox: Option(Sandbox),
+    web_ui: Option(web_ui.Ui),
     turn_cost: fn(String) -> Result(usage.TurnCost, storage.Failure),
     /// The receiver of `send`; without it the tool is not offered.
     send: Option(Gateway),
@@ -172,6 +174,7 @@ pub fn build(
     turn_seconds: config.turn_seconds,
     claim_seconds: config.claim_seconds,
     reports: list.map(config.report_files, reports.name),
+    web_ui: config.web_ui,
     sandbox: option.map(config.launcher, fn(launcher) {
       Sandbox(
         url: launcher.url,
