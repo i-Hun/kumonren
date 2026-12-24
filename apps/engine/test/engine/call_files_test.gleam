@@ -214,7 +214,10 @@ pub fn nothing_is_called_without_a_place_for_the_answers_test() -> Nil {
   let hub = hub(fn(_) { ready })
   assert run(hub, fake) == turn.Answered
   assert sent(hub, "call_tools") == []
-  assert string.contains(told(hub), "out.jsonl is missing or not a regular file")
+  assert string.contains(
+    told(hub),
+    "out.jsonl is missing or not a regular file",
+  )
 }
 
 /// The sandbox may stop while the person decides, and forgets `/tmp`.

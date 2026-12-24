@@ -27,9 +27,7 @@ pub fn read_calls(text: String) -> Result(List(#(String, String)), Int) {
   string.split(text, "\n")
   |> list.index_map(fn(line, index) { #(index + 1, line) })
   |> list.filter(fn(line) { string.trim(line.1) != "" })
-  |> list.try_map(fn(line) {
-    read_call(line.1) |> result.replace_error(line.0)
-  })
+  |> list.try_map(fn(line) { read_call(line.1) |> result.replace_error(line.0) })
 }
 
 pub fn parse(text: String) -> Result(Json, Nil) {
