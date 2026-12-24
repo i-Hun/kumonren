@@ -28,7 +28,7 @@ pub fn hub_listens_only_locally_by_default_test() -> Nil {
   assert config.bind == "127.0.0.1"
   assert config.port == 4000
   assert config.turn_seconds == 900
-  assert config.claim_seconds == 60
+  assert config.claim_seconds == 20
   assert config.turn_request_limit == 12
   assert config.input_tokens == 99_000
 }

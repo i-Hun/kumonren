@@ -85,7 +85,7 @@ const token_minimum = 32
 /// The longest lifetime that `identity` issues.
 const turn_seconds_maximum = 900
 
-const claim_seconds_default = 60
+const claim_seconds_default = 20
 
 /// A renewal comes every third of it, and that takes at least a second.
 const claim_seconds_minimum = 3
