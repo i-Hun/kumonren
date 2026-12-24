@@ -259,7 +259,7 @@ pub fn a_model_call_without_an_answer_is_held_test() -> Nil {
 
 pub fn documents_and_approval_decisions_are_steps_test() -> Nil {
   use db <- support.with_database
-  let ctx = support.hub(db, None)
+  let ctx = support.hub(db, None) |> support.comparing
   let user = login(ctx)
   let #(name, _) = support.document(ctx)
   let session = support.fresh("s")
