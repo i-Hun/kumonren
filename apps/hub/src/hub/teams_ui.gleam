@@ -167,7 +167,7 @@ fn show(
         Ok(change) -> #(change.number, change.role)
         Error(Nil) -> #(0, None)
       }
-      case listed.status == people.Active && role == None {
+      case listed.active && !listed.disabled && role == None {
         True -> Ok(Candidate(id:, name: called(id), seen:))
         False -> Error(Nil)
       }

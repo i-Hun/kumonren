@@ -58,6 +58,8 @@ pub fn unreachable() -> skill_hub.Store {
     last_access: fn(_, _) { Error(unused) },
     add_access: fn(_, _) { Error(unused) },
     list_access: fn(_) { Error(unused) },
+    current_shares: fn() { Error(unused) },
+    limit_shares: fn(_, _) { Error(unused) },
     list_shared: fn(_) { Error(unused) },
     list_label: fn(_, _, _) { Error(unused) },
     shown: fn(_, _) { Error(unused) },

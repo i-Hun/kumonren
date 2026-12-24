@@ -192,3 +192,47 @@ pub fn an_unknown_outcome_stops_the_calls_after_it_test() -> Nil {
   assert string.contains(journal(hub), "Not run:")
   process.kill(hub.pid)
 }
+
+fn call_reply(name: String, arguments: String) -> fake_hub.Reply {
+  reply("", [
+    json.object([
+      #("id", json.string("c1")),
+      #("name", json.string(name)),
+      #("arguments", json.string(arguments)),
+    ]),
+  ])
+}
+
+pub fn tools_of_servers_go_to_the_hub_as_the_model_wrote_them_test() -> Nil {
+  let arguments = "{\"tool\":\"crm/drop\",\"arguments\":{\"id\":7}}"
+  use name <- list.each(["find_tools", "describe_tool", "call_tool"])
+  let hub =
+    fake_hub.start(fn(action, call: Call) {
+      case action, call.key {
+        "model-calls", "model-1" -> call_reply(name, arguments)
+        "model-calls", _ -> reply("finished", [])
+        "send", _ -> Ok(#(200, "{\"state\":\"done\",\"content\":\"dropped\"}"))
+        "finish", _ | "fail", _ -> Ok(#(200, "{}"))
+        _, _ -> Error(Nil)
+      }
+    })
+  let turn = hub_client.Turn(..claimed, tools: ["atlas.read", name])
+  let _ = fake_hub.run(hub.send, turn)
+  let assert [sent] = asked(hub, "send")
+  assert string.contains(sent.body, "\"tool\":\"" <> name <> "\"")
+  assert string.contains(sent.body, json.to_string(json.string(arguments)))
+  assert string.contains(journal(hub), "dropped")
+  // The model sees the tools that the turn has, and no other.
+  let assert [asked, ..] = asked(hub, "model-calls")
+  assert string.contains(asked.body, name)
+  assert !string.contains(asked.body, "Send a text to the outside")
+  process.kill(hub.pid)
+}
+
+pub fn a_tool_that_the_turn_does_not_have_stays_here_test() -> Nil {
+  let hub = hub(fn() { waiting }, released)
+  let turn = hub_client.Turn(..claimed, tools: ["atlas.read"])
+  let _ = fake_hub.run(hub.send, turn)
+  assert asked(hub, "send") == []
+  process.kill(hub.pid)
+}

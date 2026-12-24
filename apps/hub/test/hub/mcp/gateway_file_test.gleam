@@ -22,6 +22,7 @@ fn with_file(run: fn(settings.Settings, identity.SigningKey) -> Nil) -> Nil {
       secret: "",
       gateway_config: directory <> "/config.json",
       host: "hub.internal",
+      gateway_url: "http://gateway:3000",
     ),
     key,
   )
@@ -89,7 +90,7 @@ fn nowhere() -> pog.Connection {
 
 pub fn the_first_pass_is_over_when_the_hub_has_started_test() -> Nil {
   let passes = process.new_subject()
-  let assert Ok(_) =
+  let assert Ok(full) =
     gateway_file.start(
       fn(_) {
         process.send(passes, Nil)
@@ -101,7 +102,7 @@ pub fn the_first_pass_is_over_when_the_hub_has_started_test() -> Nil {
   // An error or a crash does not end the passes.
   assert process.receive(passes, 1000) == Ok(Nil)
   let crashes = process.new_subject()
-  let assert Ok(_) =
+  let assert Ok(broken) =
     gateway_file.start(
       fn(_) {
         process.send(crashes, None)
@@ -111,4 +112,12 @@ pub fn the_first_pass_is_over_when_the_hub_has_started_test() -> Nil {
     )
   assert process.receive(crashes, 0) == Ok(None)
   assert process.receive(crashes, 1000) == Ok(None)
+  // Another pass every 10 ms would fill the log of the tests after this one.
+  stop(full.pid)
+  stop(broken.pid)
+}
+
+fn stop(pid: process.Pid) -> Nil {
+  process.unlink(pid)
+  process.kill(pid)
 }

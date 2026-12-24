@@ -45,6 +45,7 @@ import rights/list_scopes/handler as list_scopes_handler
 import rights/open_session/handler as open_session_handler
 import rights/ports
 import rights/remove_person/handler as remove_person_handler
+import rights/restore_roles/postgres as restore_roles
 
 pub type Role {
   Member
@@ -130,11 +131,7 @@ pub fn check(
 ) -> Result(Nil, Refusal) {
   check_right_handler.handle(
     store,
-    check_right_handler.Command(
-      person:,
-      action: action_to_domain(action),
-      scope:,
-    ),
+    check_right_handler.Command(person:, action: to_action(action), scope:),
   )
   |> result.map_error(refusal)
 }
@@ -149,7 +146,7 @@ pub fn scopes(
 ) -> Result(List(String), Refusal) {
   list_scopes_handler.handle(
     store,
-    list_scopes_handler.Command(person:, action: action_to_domain(action)),
+    list_scopes_handler.Command(person:, action: to_action(action)),
   )
   |> result.map(list.map(_, domain.scope_to_text))
   |> result.map_error(refusal)
@@ -215,7 +212,7 @@ pub fn change_role(
     change_role_handler.Command(
       scope:,
       member:,
-      role: option.map(role, role_to_domain),
+      role: option.map(role, to_role),
       seen:,
       person:,
     ),
@@ -346,7 +343,13 @@ pub fn remove_person(
   |> result.map_error(refusal)
 }
 
-fn action_to_domain(action: Action) -> domain.Action {
+/// For the installation only, these check no right: who has which role now,
+/// and withdrawing or lowering, in a transaction, what a list to keep has not.
+pub const current_roles = restore_roles.current
+
+pub const limit_roles_in = restore_roles.limit
+
+fn to_action(action: Action) -> domain.Action {
   case action {
     Use -> domain.Use
     Write -> domain.Write
@@ -354,7 +357,7 @@ fn action_to_domain(action: Action) -> domain.Action {
   }
 }
 
-fn role_to_domain(role: Role) -> domain.Role {
+fn to_role(role: Role) -> domain.Role {
   case role {
     Member -> domain.Member
     Lead -> domain.Lead

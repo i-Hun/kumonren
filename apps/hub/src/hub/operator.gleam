@@ -1,7 +1,8 @@
 //// What whoever runs the installation does from the command line: to its people
 //// (`people`, `administrator ID`, `disable ID`, `enable ID`, `team ...`) and,
 //// through `hub/spending`, to their limits and spend; `audit [AFTER_ID]`
-//// prints the action log. The database password is
+//// prints the action log. `rights-now` and
+//// `restored` are those of `hub/restore`. The database password is
 //// the only right that is asked for.
 
 import audit
@@ -13,6 +14,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/action_log
+import hub/restore
 import hub/spending
 import people
 import pog
@@ -42,6 +44,10 @@ pub type Command {
   AddToTeam(admin_id: String, name: String, person_id: String)
   /// The action log after this id.
   ListActions(after: Int)
+  /// The newest rights, to keep beside the backups.
+  RightsNow
+  /// Makes a restored database safe to run. `None`: without a rights file.
+  Restored(rights_file: Option(String))
 }
 
 pub fn parse(arguments: List(String)) -> Result(Command, Nil) {
@@ -67,6 +73,11 @@ pub fn parse(arguments: List(String)) -> Result(Command, Nil) {
       Ok(AddToTeam(admin_id:, name:, person_id:))
     ["audit"] -> Ok(ListActions(0))
     ["audit", after] -> int.parse(after) |> result.map(ListActions)
+    ["rights-now"] -> Ok(RightsNow)
+    ["restored", "--without-rights"] -> Ok(Restored(None))
+    // A mistyped option is not the name of a file.
+    ["restored", "-" <> _] -> Error(Nil)
+    ["restored", file] -> Ok(Restored(Some(file)))
     _ -> Error(Nil)
   }
 }
@@ -113,6 +124,8 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, String) {
     AddToTeam(admin_id:, name:, person_id:) ->
       add_to_team(db, admin_id, name, person_id)
     ListActions(after:) -> action_log.list(db, after)
+    RightsNow -> restore.rights_now(db)
+    Restored(rights_file:) -> restore.restored(db, rights_file)
   }
 }
 
@@ -235,11 +248,11 @@ fn join_team(
 /// People choose their names, so a name is quoted: it must not steer a terminal
 /// or look like another line.
 fn line(listed: people.Listed) -> String {
-  let people.Listed(person:, status:) = listed
-  let state = case status {
-    people.Disabled -> "disabled"
-    people.Active -> "active"
-    people.SignedOut -> "signed out"
+  let people.Listed(person:, disabled:, active:) = listed
+  let state = case disabled, active {
+    True, _ -> "disabled"
+    False, True -> "active"
+    False, False -> "signed out"
   }
   [
     person.id,

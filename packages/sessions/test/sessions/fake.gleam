@@ -13,6 +13,7 @@ pub fn turns() -> ports.TurnStore {
     stop: unused,
     confirm_stop: unused,
     close_stopped: fn() { unused(Nil) },
+    end_unfinished: fn() { unused(Nil) },
   )
 }
 

@@ -151,7 +151,7 @@ pub fn a_retryable_refusal_keeps_the_post_and_the_order_test() -> Nil {
   let second =
     mattermost.Post(
       ..mattermost_support.post(person, "second"),
-      create_at: 2000,
+      create_at: 9_000_000_000_001,
     )
   mattermost_support.pass(busy, person, [second, first])
   assert mattermost.is_handled(hub.store, first.id) == Ok(False)

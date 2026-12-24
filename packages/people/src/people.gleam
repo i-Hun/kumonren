@@ -31,6 +31,7 @@ import people/ports
 import people/provider
 import people/resume_session/handler as resume_session
 import people/secret
+import people/sign_everyone_out/postgres as sign_everyone_out_postgres
 import people/sign_in_company/handler as sign_in_company
 import people/sign_in_local/handler as sign_in_local
 import people/sign_out/handler as sign_out
@@ -122,14 +123,14 @@ pub fn in_transaction(tx: pog.Connection) -> Store {
 /// without them; until they come every sign-in gives `TryAgain`.
 pub fn supervised(settings: Settings) -> ChildSpecification(Nil) {
   use <- supervision.worker
-  case provider.start(settings_to_provider(settings)) {
+  case provider.start(to_settings(settings)) {
     Ok(pid) -> Ok(actor.Started(pid:, data: Nil))
     Error(reason) -> Error(actor.InitFailed(reason))
   }
 }
 
 pub fn provider(settings: Settings) -> Provider {
-  provider.provider(settings_to_provider(settings))
+  provider.provider(to_settings(settings))
 }
 
 /// What a provider says about a person.
@@ -163,12 +164,19 @@ pub fn custom_provider(
     let Confirmed(subject:, name:, refresh_token:) = confirmed
     ports.Confirmed(subject:, name:, refresh_token:)
   }
-  let answer = fn(got) { result.map(got, confirmed) |> result.map_error(error) }
   ports.Provider(
     issuer:,
     sign_in_url: fn(attempt) { sign_in_url(attempt) |> result.map_error(error) },
-    exchange: fn(code, attempt) { exchange(code, attempt) |> answer },
-    refresh: fn(token, subject) { refresh(token, subject) |> answer },
+    exchange: fn(code, attempt) {
+      exchange(code, attempt)
+      |> result.map(confirmed)
+      |> result.map_error(error)
+    },
+    refresh: fn(token, subject) {
+      refresh(token, subject)
+      |> result.map(confirmed)
+      |> result.map_error(error)
+    },
   )
 }
 
@@ -254,7 +262,7 @@ pub fn resume_session(
   let wait = fn() { process.sleep(wait_ms) }
   resume_session.handle(store, provider, secret, wait, waits)
   |> result.map(fn(person) {
-    Visit(domain_person_to_public(person), form_key: form_key(cookie))
+    Visit(to_public(person), form_key: form_key(cookie))
   })
   |> result.map_error(fn(refusal) {
     case refusal {
@@ -295,17 +303,9 @@ pub fn is_active(
   check_person.handle(store, person_id) |> result.map_error(store_refusal)
 }
 
-/// Somebody who signed in at least once.
+/// Somebody who signed in at least once. `active` is the answer of `is_active`.
 pub type Listed {
-  Listed(person: Person, status: Status)
-}
-
-pub type Status {
-  /// `is_active` says yes.
-  Active
-  /// The person has to sign in first.
-  SignedOut
-  Disabled
+  Listed(person: Person, disabled: Bool, active: Bool)
 }
 
 /// Everybody, by name. For the installation itself: this checks no right.
@@ -313,8 +313,8 @@ pub fn everybody(store: Store) -> Result(List(Listed), Refusal) {
   list_people.handle(store)
   |> result.map(
     list.map(_, fn(listed) {
-      let status = handler_status_to_public(listed.status)
-      Listed(person: domain_person_to_public(listed.person), status:)
+      let list_people.Listed(person:, disabled:, active:) = listed
+      Listed(person: to_public(person), disabled:, active:)
     }),
   )
   |> result.map_error(store_refusal)
@@ -352,6 +352,18 @@ fn change(
   })
 }
 
+/// What `sign_everyone_out` ended.
+pub type SignedOut {
+  SignedOut(sessions: Int, people: Int)
+}
+
+/// Signs out everybody but the local user. For a restore; checks no right.
+pub fn sign_everyone_out(db: pog.Connection) -> Result(SignedOut, Refusal) {
+  sign_everyone_out_postgres.sign_out(db)
+  |> result.map(fn(counts) { SignedOut(sessions: counts.0, people: counts.1) })
+  |> result.map_error(store_refusal)
+}
+
 fn new_id() -> String {
   crypto.strong_random_bytes(16)
   |> bit_array.base16_encode
@@ -359,26 +371,15 @@ fn new_id() -> String {
 }
 
 fn signed_in(person: domain.Person, secret: secret.Secret) -> SignedIn {
-  SignedIn(
-    person: domain_person_to_public(person),
-    cookie: secret.to_text(secret),
-  )
+  SignedIn(person: to_public(person), cookie: secret.to_text(secret))
 }
 
-fn domain_person_to_public(person: domain.Person) -> Person {
+fn to_public(person: domain.Person) -> Person {
   let domain.Person(id:, issuer:, subject:, name:) = person
   Person(id:, issuer:, subject:, name:)
 }
 
-fn handler_status_to_public(status: list_people.Status) -> Status {
-  case status {
-    list_people.Active -> Active
-    list_people.SignedOut -> SignedOut
-    list_people.Disabled -> Disabled
-  }
-}
-
-fn settings_to_provider(settings: Settings) -> provider.Settings {
+fn to_settings(settings: Settings) -> provider.Settings {
   let Settings(issuer:, client_id:, client_secret:, redirect_uri:, scopes:) =
     settings
   provider.Settings(issuer:, client_id:, client_secret:, redirect_uri:, scopes:)
