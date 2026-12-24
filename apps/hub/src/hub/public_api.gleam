@@ -9,12 +9,13 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import hub/access
+import hub/api_caller.{type Caller}
 import hub/approval_api
+import hub/browser_session_api
 import hub/connections_api
 import hub/context.{type Context}
 import hub/reply
 import hub/session_api
-import hub/sign_in
 import hub/skill_access_api
 import hub/skill_proposals_api
 import hub/skills_api
@@ -36,9 +37,14 @@ pub type Route {
 
 /// Who serves a route. `run` gets the values of the braces, in path order.
 pub type Run {
-  /// Wisp. The token is checked before `run`.
+  /// Wisp. `api_caller` lets the request in before `run`.
   Answer(run: fn(Request, Context, Person, List(String)) -> Response)
-  /// Mist, because Wisp cannot stream. `run` checks the token and the method.
+  /// The same, for an answer about the caller.
+  AboutCaller(run: fn(Caller) -> Response)
+  /// Wisp, for a browser without a session that lives. `run` checks what it
+  /// needs.
+  WithoutSession(run: fn(Request, Context) -> Response)
+  /// Mist, because Wisp cannot stream. `run` checks the caller and the method.
   Stream(
     run: fn(HttpRequest(mist.Connection), Context, List(String)) ->
       HttpResponse(mist.ResponseData),
@@ -47,6 +53,18 @@ pub type Run {
 
 pub fn routes() -> List(Route) {
   [
+    Route(Get, ["sign-in"], WithoutSession(browser_session_api.ways)),
+    Route(
+      Post,
+      ["browser-session"],
+      WithoutSession(browser_session_api.sign_in),
+    ),
+    Route(
+      Delete,
+      ["browser-session"],
+      WithoutSession(browser_session_api.sign_out),
+    ),
+    Route(Get, ["me"], AboutCaller(browser_session_api.me)),
     Route(Post, ["sessions", "{name}", "messages"], personal(send_message)),
     Route(Get, ["sessions", "{name}"], personal(read_session)),
     Route(
@@ -176,14 +194,15 @@ fn stream(
           Stream(run) ->
             values(route.path, path)
             |> result.map(fn(values) { #(run, values) })
-          Answer(_) -> Error(Nil)
+          Answer(_) | AboutCaller(_) | WithoutSession(_) -> Error(Nil)
         }
       })
     _ -> Error(Nil)
   }
 }
 
-/// `path` is what follows `/api/v1`. The token is checked before the method.
+/// `path` is what follows `/api/v1`. No answer is for a cache: almost each has
+/// data of a person.
 pub fn handle(
   request: Request,
   context: Context,
@@ -192,22 +211,38 @@ pub fn handle(
   let found =
     list.filter_map(routes(), fn(route) {
       case route.run {
-        Answer(run) ->
+        Answer(_) | AboutCaller(_) | WithoutSession(_) ->
           values(route.path, path)
-          |> result.map(fn(values) { #(route.method, run, values) })
+          |> result.map(fn(values) { #(route.method, route.run, values) })
         Stream(_) -> Error(Nil)
       }
     })
-  case found {
-    [] -> wisp.not_found()
-    _ -> {
-      use person <- sign_in.require_token(request, context)
-      case list.find(found, fn(match) { match.0 == request.method }) {
-        Ok(#(_, run, values)) -> run(request, context, person, values)
-        Error(Nil) ->
-          wisp.method_not_allowed(list.map(found, fn(match) { match.0 }))
-      }
+  let asked = list.find(found, fn(match) { match.0 == request.method })
+  case found, asked {
+    [], _ -> wisp.not_found()
+    _, Ok(#(_, run, values)) -> serve(run, request, context, values)
+    _, Error(Nil) -> {
+      use _ <- api_caller.require(request, context)
+      wisp.method_not_allowed(list.map(found, fn(match) { match.0 }))
     }
+  }
+  |> response.set_header("cache-control", "no-store")
+}
+
+fn serve(
+  run: Run,
+  request: Request,
+  context: Context,
+  values: List(String),
+) -> Response {
+  case run {
+    Answer(run) -> {
+      use caller <- api_caller.require(request, context)
+      run(request, context, api_caller.person(caller), values)
+    }
+    AboutCaller(run) -> api_caller.require(request, context, run)
+    WithoutSession(run) -> run(request, context)
+    Stream(_) -> wisp.not_found()
   }
 }
 

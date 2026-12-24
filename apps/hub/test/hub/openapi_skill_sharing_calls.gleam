@@ -6,6 +6,7 @@ import gleam/http/request as http_request
 import gleam/json
 import gleam/list
 import gleam/string
+import hub/api_session_support
 import hub/openapi.{type Operation}
 import hub/openapi_calls
 import hub/openapi_skill_calls
@@ -317,6 +318,7 @@ fn propose(of: Operation, skills: Skills) -> Nil {
       openapi_calls.raw(skill_support.proposal_call(Put, "/" <> id), "{"),
     ),
     ask(401, openapi_calls.without_token(request)),
+    ask(403, api_session_support.without_form_key(skills.context, request)),
     ask(404, hidden),
     ask(409, of_team(id, "Read no table.")),
     ask(413, of_team(id, string.repeat("a", 3_500_000))),

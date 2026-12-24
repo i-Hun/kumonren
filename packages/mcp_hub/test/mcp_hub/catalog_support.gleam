@@ -120,6 +120,7 @@ pub fn store_of(texts: List(#(String, String))) -> mcp_hub.Catalog {
     body: fn(entry) { Ok(dict.get(bodies, entry.name) |> option.from_result) },
     publish: fn(_, _, _) { Ok(#(1, True)) },
     switch: fn(_, _, _) { Ok(True) },
+    switch_all_off: fn() { Ok(4) },
   )
 }
 

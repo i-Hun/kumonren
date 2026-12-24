@@ -3,6 +3,7 @@
 import gleam/http.{Delete, Get}
 import gleam/option.{Some}
 import gleam/string
+import hub/api_session_support
 import hub/context.{type Context, Context, McpTools}
 import hub/mcp/tools_support.{Works}
 import hub/openapi.{type Operation}
@@ -21,7 +22,7 @@ pub fn connection_operation(of: Operation) -> Nil {
   case of.method, of.path {
     Get, "/api/v1/connections" -> {
       let request = openapi_calls.get("/api/v1/connections")
-      let shown = answers(of, hub.context, request)
+      let shown = answers(of, hub.context, request, [])
       assert string.contains(
         shown,
         "{\"server\":\""
@@ -33,14 +34,23 @@ pub fn connection_operation(of: Operation) -> Nil {
       let request =
         simulate.request(Delete, "/api/v1/connections/" <> hub.server)
         |> simulate.header("authorization", "Bearer " <> support.access_token)
-      assert answers(of, hub.context, request) == "{\"connected\":false}"
+      let foreign =
+        api_session_support.without_form_key(hub.context, request)
+        |> openapi_calls.expect(hub.context, of, 403, _)
+      assert answers(of, hub.context, request, [foreign])
+        == "{\"connected\":false}"
     }
     _, path -> panic as { "no calls test for " <> path }
   }
 }
 
-/// The body of the success. All statuses are seen on the way.
-fn answers(of: Operation, context: Context, request: Request) -> String {
+/// The body of the success. With `others` all statuses are seen on the way.
+fn answers(
+  of: Operation,
+  context: Context,
+  request: Request,
+  others: List(#(Int, String)),
+) -> String {
   let ask = fn(context, status, request) {
     openapi_calls.expect(context, of, status, request)
   }
@@ -54,6 +64,7 @@ fn answers(of: Operation, context: Context, request: Request) -> String {
     refused,
     unavailable,
     ask(with_keys_of(defect), 500, request),
+    ..others
   ])
   shown.1
 }
