@@ -318,8 +318,9 @@ fn lock_for_model(
   }
 }
 
-/// The accounts that a request of this session counts for: its owner and their
-/// teams now. A session without an owner is the local user's (`hub/access`).
+/// The accounts that a request of this session counts for: its owner and each
+/// of their teams at this moment. A session without an owner is the local
+/// user's, as in `hub/access`.
 pub fn payers(
   tx: pog.Connection,
   session_id: String,
