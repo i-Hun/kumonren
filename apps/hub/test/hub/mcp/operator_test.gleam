@@ -79,7 +79,7 @@ fn serve() -> String {
           case is("tools/list"), is("\"initialize\"") {
             True, _ -> #(
               200,
-              "{\"result\":{\"tools\":[{\"name\":\"find\",\"description\":\"Finds\",\"inputSchema\":{\"type\":\"object\"},\"annotations\":{\"readOnlyHint\":true}}]}}",
+              "{\"result\":{\"tools\":[{\"name\":\"find\",\"description\":\"Finds\u{202E}\u{E0041}\",\"inputSchema\":{\"type\":\"object\"},\"annotations\":{\"readOnlyHint\":true}}]}}",
             )
             _, True -> #(
               200,
@@ -112,12 +112,22 @@ pub fn what_was_read_from_a_server_can_be_published_test() -> Nil {
   let assert Error(_) = run(ReadServer(url, Some(#("x-key", file))))
   let assert Ok(Nil) = simplifile.write("k\n", to: file)
   let assert Ok(text) = run(ReadServer(url, Some(#("x-key", file))))
-  assert string.contains(text, "\"mode\":\"allow\",\"description\":\"Finds\"")
+  assert string.contains(text, "\"protocol\":\"2025-11-25\"")
+  // What the server hides shows.
+  assert string.contains(
+    text,
+    "\"mode\":\"allow\",\"description\":\"Finds\\u202E\\uDB40\\uDC41\"",
+  )
 
   let assert Ok(Nil) = simplifile.write(text, to: file)
   let name = support.fresh("crm")
   assert run(Change(admin, "company", name, PublishServer(file)))
     == Ok(name <> " has version 1.")
+  let hidden = string.replace(text, "\\u202E", "\u{202E}")
+  let assert Ok(Nil) = simplifile.write(hidden, to: file)
+  let assert Error(problem) =
+    run(Change(admin, "company", name, PublishServer(file)))
+  assert string.contains(problem, "invisible")
   let assert Ok(Nil) = simplifile.delete(file)
   Nil
 }

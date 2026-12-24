@@ -7,10 +7,12 @@
 import audit
 import gleam/bool
 import gleam/erlang/process.{type Subject}
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/gateway
 import hub/record
 import mcp_calls
 import mcp_hub
@@ -38,6 +40,9 @@ pub type Change {
 
 pub const usage =
   "server list | server read URL [HEADER FILE] | server publish PERSON_ID SCOPE NAME FILE | server on|off PERSON_ID SCOPE NAME | server key PERSON_ID SCOPE NAME HEADER FILE | server forget-key PERSON_ID SCOPE NAME"
+
+const hidden_text =
+  "the text holds invisible or direction-changing characters. Take them out, or write them as \\uXXXX"
 
 /// The arguments after `server`.
 pub fn parse(arguments: List(String)) -> Result(Command, Nil) {
@@ -76,13 +81,14 @@ pub fn run(
           key_value(key.1) |> result.map(fn(value) { #(key.0, value) })
         }),
       )
-      mcp_calls.read_server(url:, key:)
+      mcp_calls.read_server(url:, key:) |> result.map(visible)
     }
     Change(person:, scope:, server:, change:) -> {
       use _ <- result.try(allowed(db, person, scope))
       case change {
         PublishServer(file:) -> {
           use body <- result.try(read(file))
+          use <- bool.guard(gateway.hides(body), Error(hidden_text))
           mcp_hub.publish_server(catalog, scope:, name: server, body:, person:)
           |> result.map(fn(published) {
             case published {
@@ -141,6 +147,29 @@ pub fn run(
       }
     }
   }
+}
+
+/// A server may hide words for the model in a description. Here they show, and in
+/// JSON they mean the same.
+fn visible(text: String) -> String {
+  string.to_utf_codepoints(text)
+  |> list.map(fn(point) {
+    let letter = string.from_utf_codepoints([point])
+    use <- bool.guard(!gateway.hides(letter), letter)
+    let code = string.utf_codepoint_to_int(point)
+    case code > 0xFFFF {
+      False -> escaped(code)
+      // JSON has two halves for these.
+      True ->
+        escaped(0xD800 + { code - 0x10000 } / 0x400)
+        <> escaped(0xDC00 + { code - 0x10000 } % 0x400)
+    }
+  })
+  |> string.concat
+}
+
+fn escaped(code: Int) -> String {
+  "\\u" <> string.pad_start(int.to_base16(code), to: 4, with: "0")
 }
 
 fn servers(catalog: mcp_hub.Catalog) -> Result(String, String) {

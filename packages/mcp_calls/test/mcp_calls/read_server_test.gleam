@@ -4,6 +4,7 @@ import gleam/dynamic/decode
 import gleam/json
 import gleam/list
 import gleam/string
+import mcp_calls
 import mcp_calls/ports.{type Answer, type Ask}
 import mcp_calls/read_server/handler
 import mcp_calls/read_server/offer
@@ -99,34 +100,49 @@ pub fn an_older_server_is_greeted_and_keeps_its_session_test() -> Nil {
   assert string.contains(text, "\"name\":\"find\"")
 }
 
-/// Only a server that says so itself gets a tool that asks nobody, and only a
-/// schema that is obeyed to the letter is taken over.
-pub fn what_a_tool_says_of_itself_test() -> Nil {
-  let described = fn(more) {
-    let ask = fn(_, _) {
-      result(
-        "{\"resultType\":\"complete\",\"tools\":[{\"name\":\"find\",\"inputSchema\":{}"
-        <> more
-        <> "}]}",
-      )
-    }
-    let assert Ok(text) = read(ask)
-    string.contains(text, _)
+/// One tool with these fields too.
+fn described(more: String) -> String {
+  let ask = fn(_, _) {
+    result(
+      "{\"resultType\":\"complete\",\"nextCursor\":\"\",\"tools\":[{\"name\":\"find\",\"inputSchema\":{}"
+      <> more
+      <> "}]}",
+    )
   }
-  let plain = described(",\"title\":\"Find it\",\"description\":\"\"")
-  assert plain("\"mode\":\"ask\"")
-  assert plain("\"description\":\"Find it\"")
-  assert described(",\"annotations\":{\"readOnlyHint\":true}")(
-    "\"mode\":\"allow\"",
-  )
-  assert described(",\"annotations\":{\"readOnlyHint\":false}")(
-    "\"mode\":\"ask\"",
-  )
+  let assert Ok(text) = read(ask)
+  text
+}
+
+pub fn a_tool_without_a_description_has_its_title_test() -> Nil {
+  let text = described(",\"title\":\"Find it\",\"description\":\"\"")
+  assert string.contains(text, "\"description\":\"Find it\"")
+}
+
+/// Only a server that says so itself, and nothing else, gets a tool that asks
+/// nobody.
+pub fn a_tool_that_only_reads_asks_nobody_test() -> Nil {
+  use #(hints, mode) <- list.each([
+    #("{\"readOnlyHint\":true}", "allow"),
+    #("{\"readOnlyHint\":false}", "ask"),
+    #("{\"readOnlyHint\":true,\"destructiveHint\":true}", "ask"),
+    #("{\"readOnlyHint\":null}", "ask"),
+    #("{}", "ask"),
+    #("null", "ask"),
+  ])
+  let text = described(",\"annotations\":" <> hints)
+  assert string.contains(text, "\"mode\":\"" <> mode <> "\"")
+}
+
+/// Only a schema that is obeyed to the letter is taken over, and the person is
+/// told of another one.
+pub fn a_schema_that_nobody_obeys_is_named_test() -> Nil {
   let id = "{\"properties\":{\"id\":{\"type\":\"integer\"}},\"type\":\"object\"}"
-  assert described(",\"outputSchema\":" <> id)("\"output_schema\":" <> id)
-  assert described(
-    ",\"outputSchema\":{\"type\":\"string\",\"pattern\":\"^a\"}",
-  )("\"output_schema\":{\"type\":\"string\"}")
+  let text = described(",\"outputSchema\":" <> id)
+  assert string.contains(text, "\"output_schema\":" <> id)
+  assert !string.contains(text, "remark")
+  let text = described(",\"outputSchema\":{\"type\":\"string\",\"pattern\":\"a\"}")
+  assert string.contains(text, "\"output_schema\":{\"type\":\"string\"}")
+  assert string.contains(text, "\"remark\":")
 }
 
 pub fn what_is_wrong_is_said_test() -> Nil {
@@ -135,7 +151,22 @@ pub fn what_is_wrong_is_said_test() -> Nil {
   assert read(fn(_, _) { Ok(#(401, [], "who are you, SECRET?")) })
     == Error("the server wants a key, or another one: status 401")
   assert read(fn(_, _) { Ok(#(200, [], "<html>SECRET</html>")) })
-    == Error("the answer to initialize is not what MCP asks for: status 200")
+    == Error(
+      "as 2026-07-28: the answer to tools/list is not what MCP asks for: status 200; as 2025-11-25: the answer to initialize is not what MCP asks for: status 200",
+    )
+}
+
+/// The address is in the text that is published, and a line break in a key would
+/// add a header. Nobody is asked.
+pub fn a_key_in_a_wrong_place_is_refused_test() -> Nil {
+  use #(url, key) <- list.each([
+    #("https://crm.test/mcp?key=SECRET", []),
+    #("https://me:SECRET@crm.test/mcp", []),
+    #("https://crm.test/mcp", [#("x-key", "SECRET\nx-other: 1")]),
+  ])
+  let assert Error(problem) = mcp_calls.read_server(url:, key:)
+  assert string.contains(problem, "key")
+  assert !string.contains(problem, "SECRET")
 }
 
 pub fn a_list_without_an_end_is_left_test() -> Nil {

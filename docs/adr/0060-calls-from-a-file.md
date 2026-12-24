@@ -8,7 +8,7 @@ An agent works in a company's systems through their MCP servers and does not kno
 - **Many calls.** Reading a project of 300 files, or labelling 200 cards, took one reply of the model for each.
 - **Long arguments.** To commit files that it changed in the sandbox, the model had to write all of them again, letter by letter.
 
-Both waste money, and the second one makes mistakes. A person would answer 200 questions about 200 cards.
+Both waste money, and the second makes mistakes. A person would answer 200 questions about 200 cards.
 
 ## Decision
 1. **The tool `call_tools` takes two paths:** a file with calls, one JSON object on a line, and a file for the answers. A script in the sandbox writes the first and reads the second. The agent of a turn without a sandbox does not get it.
@@ -18,9 +18,10 @@ Both waste money, and the second one makes mistakes. A person would answer 200 q
 5. **A list may always be run again.** The id of a call is the id of the list and the number. After a crash the hub gives what it recorded and sends nothing twice.
 6. **What a file gets is not cut for a model:** up to 256 KB of an answer instead of 20 KB, still only the fields of the `output_schema`. The line says whether it is an answer or an error, and a longer answer is an error.
 7. Limits: 1000 calls and 1 MB in a file, 20 MB of answers. The file with the calls may not be in `/tmp`, which a stopped sandbox loses while the person decides.
+8. **A server describes itself.** `server read` asks a server for its tools and prints the text that `server publish` takes, so nobody writes it by hand. The operator reads it first. A tool asks a person unless the server says that it only reads. Only this request goes past the gateway, and it calls no tool.
 
 ## Alternatives
-- **Git through the hub.** Whole projects at once, with history and binary files. But it is a second way to a system, with keys, addresses and approvals of its own, and works for code alone. To decide again if projects are too large for this way.
+- **Git through the hub.** Whole projects at once, with history and binary files. But it is a second way to a system, with keys, addresses and approvals of its own, and works for code alone. To decide again if projects are too large.
 - **The sandbox calls the hub.** A script could use an answer at once. Every sandbox would hold a token and a route to the hub, and today it has no network of ours at all.
 - **The hub runs the list.** Fewer requests, but Stop, a lease and a lost reply would need a second set of rules there.
 - **A yes for the tool instead of the calls.** One question too, but the person would not see what is sent.

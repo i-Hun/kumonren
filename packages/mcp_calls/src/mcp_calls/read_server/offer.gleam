@@ -6,7 +6,7 @@ import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{type Option, None}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import mcp_calls/output_schema
@@ -16,11 +16,19 @@ pub type Offer {
     name: String,
     description: String,
     input_schema: Json,
-    /// Only one that `output_schema` obeys.
-    output_schema: Option(Json),
+    output_schema: Output,
     /// The server says that it changes nothing.
     only_reads: Bool,
   )
+}
+
+/// What the tool says of its answers.
+pub type Output {
+  /// `output_schema` obeys all of it.
+  Obeyed(Json)
+  /// It has a keyword that nobody would check.
+  NotObeyed
+  Silent
 }
 
 pub fn decoder() -> Decoder(Offer) {
@@ -30,10 +38,14 @@ pub fn decoder() -> Decoder(Offer) {
   use input_schema <- decode.field("inputSchema", any())
   use output_schema <- decode.optional_field(
     "outputSchema",
-    None,
-    decode.map(decode.dynamic, obeyed),
+    Silent,
+    decode.map(decode.optional(decode.dynamic), output),
   )
-  use only_reads <- decode.optional_field("annotations", False, only_reads())
+  use only_reads <- decode.optional_field(
+    "annotations",
+    False,
+    decode.map(decode.optional(only_reads()), option.unwrap(_, False)),
+  )
   let description =
     [description, title]
     |> option.values
@@ -52,15 +64,24 @@ fn text() -> Decoder(Option(String)) {
   decode.optional(decode.string)
 }
 
+/// Hints of the server. One that contradicts itself gets no trust.
 fn only_reads() -> Decoder(Bool) {
-  decode.optional_field("readOnlyHint", False, decode.bool, decode.success)
+  let hint = decode.map(decode.optional(decode.bool), option.unwrap(_, False))
+  use reads <- decode.optional_field("readOnlyHint", False, hint)
+  use destroys <- decode.optional_field("destructiveHint", False, hint)
+  decode.success(reads && !destroys)
 }
 
-/// The schema itself, when nothing in it would only look like a guard.
-fn obeyed(schema: Dynamic) -> Option(Json) {
-  decode.run(schema, output_schema.decoder())
-  |> result.try(fn(_) { decode.run(schema, any()) })
-  |> option.from_result
+fn output(schema: Option(Dynamic)) -> Output {
+  let obeyed = fn(schema) {
+    decode.run(schema, output_schema.decoder())
+    |> result.try(fn(_) { decode.run(schema, any()) })
+  }
+  case option.map(schema, obeyed) {
+    None -> Silent
+    Some(Ok(schema)) -> Obeyed(schema)
+    Some(Error(_)) -> NotObeyed
+  }
 }
 
 fn any() -> Decoder(Json) {
@@ -68,7 +89,7 @@ fn any() -> Decoder(Json) {
 }
 
 /// The text of a server, one tool on a line. A tool asks a person unless the
-/// server says that it only reads.
+/// server says that it only reads. A `remark` is for whoever reads the text.
 pub fn write(url: String, protocol: String, offers: List(Offer)) -> String {
   let head =
     json.object([
@@ -90,11 +111,24 @@ fn tool(offer: Offer) -> Json {
     False -> "ask"
   }
   let every_text = json.object([#("type", json.string("string"))])
+  let #(output, remark) = case offer.output_schema {
+    Obeyed(schema) -> #(schema, [])
+    Silent -> #(every_text, [])
+    NotObeyed -> #(every_text, [
+      #(
+        "remark",
+        json.string(
+          "The tool describes its answers with a schema that Kumoren cannot obey. This one shows the model all of an answer.",
+        ),
+      ),
+    ])
+  }
   json.object([
     #("name", json.string(offer.name)),
     #("mode", json.string(mode)),
     #("description", json.string(offer.description)),
     #("input_schema", offer.input_schema),
-    #("output_schema", option.unwrap(offer.output_schema, every_text)),
+    #("output_schema", output),
+    ..remark
   ])
 }

@@ -28,13 +28,41 @@ type Page {
   )
 }
 
-/// The revision that the server speaks and its tools, or what is wrong.
+type Problem {
+  /// No other request would help.
+  Closed(String)
+  /// Perhaps the server speaks the other revision.
+  Strange(String)
+}
+
+/// The revision to call the server with and its tools, or what is wrong.
 pub fn handle(ask: Ask) -> Result(#(String, List(Offer)), String) {
+  let with_session = fn() {
+    with_session(ask) |> result.map(fn(offers) { #(older, offers) })
+  }
   case pages(ask, version_header(newer), meta(), None, [], pages_limit) {
     Ok(#(True, offers)) -> Ok(#(newer, offers))
+    Error(Closed(problem)) -> Error(problem)
     // An older server may answer too, as if it had been greeted.
-    Ok(#(False, _)) | Error(_) ->
-      with_session(ask) |> result.map(fn(offers) { #(older, offers) })
+    Ok(#(False, _)) -> with_session() |> result.map_error(told)
+    Error(Strange(problem)) ->
+      with_session()
+      |> result.map_error(fn(second) {
+        "as "
+        <> newer
+        <> ": "
+        <> problem
+        <> "; as "
+        <> older
+        <> ": "
+        <> told(second)
+      })
+  }
+}
+
+fn told(problem: Problem) -> String {
+  case problem {
+    Closed(problem) | Strange(problem) -> problem
   }
 }
 
@@ -64,16 +92,20 @@ fn client() -> Json {
   ])
 }
 
-fn with_session(ask: Ask) -> Result(List(Offer), String) {
+fn with_session(ask: Ask) -> Result(List(Offer), Problem) {
   let params = [
     #("protocolVersion", json.string(older)),
     #("capabilities", json.object([])),
     #("clientInfo", client()),
   ]
   let version = decode.at(["result", "protocolVersion"], decode.string)
-  use #(headers, version) <- result.try(
-    request(ask, [], "initialize", params, version),
-  )
+  use #(headers, version) <- result.try(request(
+    ask,
+    [],
+    "initialize",
+    params,
+    version,
+  ))
   let session = case list.key_find(headers, "mcp-session-id") {
     Ok(id) -> [#("mcp-session-id", id)]
     Error(Nil) -> []
@@ -85,7 +117,9 @@ fn with_session(ask: Ask) -> Result(List(Offer), String) {
       #("method", json.string("notifications/initialized")),
     ])
   // A notification has no answer that says anything.
-  use _ <- result.try(ask(headers, json.to_string(greeted)))
+  use _ <- result.try(
+    ask(headers, json.to_string(greeted)) |> result.map_error(Closed),
+  )
   pages(ask, headers, [], None, [], pages_limit)
   |> result.map(fn(found) { found.1 })
 }
@@ -98,18 +132,23 @@ fn pages(
   cursor: Option(String),
   found: List(Offer),
   left: Int,
-) -> Result(#(Bool, List(Offer)), String) {
-  use <- bool.guard(left == 0, Error("the list of tools has no end"))
+) -> Result(#(Bool, List(Offer)), Problem) {
+  use <- bool.guard(left == 0, Error(Closed("the list of tools has no end")))
   let more = case cursor {
     Some(cursor) -> [#("cursor", json.string(cursor)), ..params]
     None -> params
   }
-  use #(_, page) <- result.try(
-    request(ask, headers, "tools/list", more, page_decoder()),
-  )
+  use #(_, page) <- result.try(request(
+    ask,
+    headers,
+    "tools/list",
+    more,
+    page_decoder(),
+  ))
   let found = list.append(found, page.offers)
   case page.next {
-    None -> Ok(#(page.is_newer, found))
+    // Some servers end the list with an empty text.
+    None | Some("") -> Ok(#(page.is_newer, found))
     Some(_) -> pages(ask, headers, params, page.next, found, left - 1)
   }
 }
@@ -134,7 +173,7 @@ fn request(
   method: String,
   params: List(#(String, Json)),
   decoder: Decoder(a),
-) -> Result(#(List(#(String, String)), a), String) {
+) -> Result(#(List(#(String, String)), a), Problem) {
   let body =
     json.object([
       #("jsonrpc", json.string("2.0")),
@@ -144,20 +183,20 @@ fn request(
     ])
     |> json.to_string
   case ask([#("mcp-method", method), ..headers], body) {
-    Error(problem) -> Error(problem)
+    Error(problem) -> Error(Closed(problem))
     Ok(#(status, _, _)) if status == 401 || status == 403 ->
-      Error(
+      Error(Closed(
         "the server wants a key, or another one: status "
         <> int.to_string(status),
-      )
+      ))
     Ok(#(status, headers, text)) ->
       envelope.read(text, decoder)
       |> result.map(fn(value) { #(headers, value) })
-      |> result.replace_error(
+      |> result.replace_error(Strange(
         "the answer to "
         <> method
         <> " is not what MCP asks for: status "
         <> int.to_string(status),
-      )
+      ))
   }
 }
