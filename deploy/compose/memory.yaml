@@ -1,14 +1,23 @@
-# The search in memory records, with Hindsight as its engine:
-#   docker compose -f compose.yaml -f memory.yaml up
-# It needs KUMOREN_HINDSIGHT_KEY in .env, a random value of at least 32
-# characters that is used for nothing else. PostgreSQL holds the records. The
-# index here is made from them, and the hub builds it.
+# The search in memory records, with Hindsight as its engine. Put both of these
+# into deploy/compose/.env and run ./up.sh:
+#   COMPOSE_FILE=compose.yaml:memory.yaml
+#   KUMOREN_HINDSIGHT_KEY=a random value of at least 32 characters
+# The key is used for nothing else. Without the first line the hub has a key and
+# no address, and does not start. PostgreSQL holds the records. The index here is
+# made from them, and the hub builds it.
+#
+# The two model servers have no authentication. They publish no port, so only
+# the containers in their networks reach them. Keep it so.
 services:
   hub:
     environment:
       KUMOREN_HINDSIGHT_URL: http://hindsight:8888
       KUMOREN_HINDSIGHT_KEY: ${KUMOREN_HINDSIGHT_KEY:?a random value of at least 32 characters}
     networks: [memory]
+    # Started, not healthy: everything but the search works without it.
+    depends_on:
+      hindsight:
+        condition: service_started
 
   # Someone else's service, MIT: github.com/vectorize-io/hindsight. It keeps the
   # index in a PostgreSQL of its own. After that volume is lost the index is
@@ -45,6 +54,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 120
+      # up.sh waits for every service. The first start downloads two models.
+      start_period: 30m
 
   # Someone else's service, Apache-2.0:
   # github.com/huggingface/text-embeddings-inference. The first start downloads

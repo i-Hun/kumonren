@@ -281,7 +281,7 @@ pub fn the_memory_index_is_built_again_test() -> Nil {
   assert search() == Ok([])
   let assert Ok(_) = operator.run(db, Restored(None))
   assert search() == Error(memory.IndexNotReady)
-  assert memory.update_index(db, engine) == Ok(memory.Updated)
+  assert memory.update_index(db, engine) == Ok(memory.Updated([]))
   assert search() == Ok([])
 }
 

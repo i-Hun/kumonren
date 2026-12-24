@@ -6,8 +6,8 @@ Status: accepted 2026-12-20; amended after the recovery analysis and on 2026-12-
 Backup covered one database and bucket; nothing stopped a restore from resending effects or reviving revoked access.
 
 ## Decision
-- The hub and its job queue share one database; Hindsight has its own in the same cluster.
-- Back up both databases, the disks of the agents, Git bundles, configuration, deny journal.
+- The hub and its job queue share one database. The index of Hindsight is derived from it and not backed up ([ADR-0020](0020-memory-layer.md)).
+- Back up the database, the disks of the agents, Git bundles, configuration, deny journal.
 - Backups hold wrapped keys only; `backup.retention` required.
 - `kumoren restore` runs isolated, deny chain first, no live sends.
 - Monthly drills measure RPO/RTO (15 min / 4 h).

@@ -45,7 +45,11 @@ pub fn main() -> Nil {
     ["rebuild-memory-index"] -> {
       use setting <- result.try(config.command_memory())
       use db <- result.try(one_connection())
-      memory_indexer.rebuild(db, memory_setting.engine(setting))
+      memory_indexer.rebuild(
+        db,
+        memory_setting.engine(setting),
+        patience: memory_indexer.patience,
+      )
       |> result.map(io.println)
     }
     ["server", ..arguments] ->

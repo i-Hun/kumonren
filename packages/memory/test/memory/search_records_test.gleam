@@ -111,7 +111,7 @@ fn ask(
   text: String,
   limit: Int,
 ) -> Result(List(domain.Record), ports.StoreError) {
-  let state = ports.IndexState(engine: Some("words"), ready: True)
+  let state = ports.IndexState(engine: Some("words"), stage: domain.Ready)
   handler.handle(
     store(state),
     engine,
@@ -127,9 +127,12 @@ pub fn a_question_is_text_of_a_limited_length_test() -> Nil {
   let invalid = fn(field) { Error(ports.Refused(domain.Invalid(field))) }
   assert ask(words, string.repeat("ё", 1000), 1) == Ok([])
   assert ask(words, "tea", 20) == Ok([])
-  list.each(["", " \n", "a\u{0000}b", string.repeat("a", 1001)], fn(text) {
-    assert ask(words, text, 5) == invalid("query")
-  })
+  list.each(
+    ["", " \n", "\u{00A0}", "a\u{0000}b", string.repeat("a", 1001)],
+    fn(text) {
+      assert ask(words, text, 5) == invalid("query")
+    },
+  )
   list.each([0, -1, 21], fn(limit) {
     assert ask(words, "tea", limit) == invalid("limit")
   })
@@ -141,7 +144,7 @@ pub fn a_failure_of_the_engine_is_a_refusal_test() -> Nil {
       "tea",
       5,
     )
-    == Error(ports.StoreUnavailable)
+    == Error(ports.StoreUnavailable("engine words: status 500"))
   assert ask(
       word_engine.broken("words", ports.EngineDefect("status 401")),
       "tea",
@@ -160,5 +163,5 @@ pub fn a_database_that_is_away_is_a_refusal_test() -> Nil {
       query: "tea",
       limit: 5,
     )
-    == Error(memory.TryAgain)
+    == Error(memory.TryAgain("no answer from the database"))
 }

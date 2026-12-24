@@ -87,8 +87,8 @@ pub type Refusal {
   /// This engine has no complete index. It is being built, or `update_index`
   /// says `NeedsRebuild`.
   IndexNotReady
-  /// The database or the engine gave no answer.
-  TryAgain
+  /// The database or the engine gave no answer. The detail is for the log.
+  TryAgain(detail: String)
   Failed(detail: String)
 }
 
@@ -99,11 +99,18 @@ pub type Where {
 }
 
 pub type IndexPass {
-  Updated
+  /// The engine will never take these records as they are. Nobody finds them
+  /// until they are corrected.
+  Updated(refused: List(String))
   /// Somebody else works on the index.
   Busy
   /// The index belongs to another engine, and only `rebuild_index` changes that.
   NeedsRebuild
+}
+
+/// A complete index: how many records there are, and which the engine refused.
+pub type Rebuilt {
+  Rebuilt(records: Int, refused: List(String))
 }
 
 pub type Store =
@@ -227,22 +234,24 @@ pub fn update_index(
   update_handler.handle(index_store.store(db), engine)
   |> answered(fn(pass) {
     case pass {
-      domain.Updated -> Updated
+      domain.Updated(refused:) -> Updated(refused:)
       domain.Busy -> Busy
       domain.NeedsRebuild -> NeedsRebuild
     }
   })
 }
 
-/// Gives the index to this engine, builds it from all records and returns their
-/// number. `None`: somebody else works on the index or reset it meanwhile. When
-/// it breaks off, the next `update_index` completes it.
+/// Gives the index to this engine and builds it from all records. `None`:
+/// somebody else works on the index or reset it meanwhile. When it breaks off,
+/// the next `update_index` goes on with it.
 pub fn rebuild_index(
   db: pog.Connection,
   engine: Engine,
-) -> Result(Option(Int), Refusal) {
+) -> Result(Option(Rebuilt), Refusal) {
   rebuild_handler.handle(index_store.store(db), engine)
-  |> answered(fn(records) { records })
+  |> answered(
+    option.map(_, fn(built) { Rebuilt(built.records, built.refused) }),
+  )
 }
 
 /// The index does not fit the records any more, as after a restore: the next
@@ -264,7 +273,7 @@ fn answered(
       ports.Refused(domain.Denied) -> Denied
       ports.Refused(domain.IdReused) -> IdReused
       ports.Refused(domain.IndexNotReady) -> IndexNotReady
-      ports.StoreUnavailable -> TryAgain
+      ports.StoreUnavailable(detail:) -> TryAgain(detail:)
       ports.StoreDefect(detail:) -> Failed(detail:)
     }
   })

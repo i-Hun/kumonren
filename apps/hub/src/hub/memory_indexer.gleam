@@ -2,9 +2,9 @@
 //// builds it when there is none. A search does not wait for this: rights and
 //// texts are read from the database.
 
-import gleam/bool
 import gleam/erlang/process.{type Subject}
 import gleam/int
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/otp/supervision
@@ -16,6 +16,13 @@ import pog
 import wisp
 
 const every_ms = 2000
+
+/// Between two attempts of the command.
+const pause_ms = 1000
+
+/// How often the command `rebuild-memory-index` waits for a hub that works on
+/// the index: five minutes in all.
+pub const patience = 300
 
 type Outcome =
   Result(memory.IndexPass, memory.Refusal)
@@ -70,7 +77,7 @@ fn pass(
   case process.receive(answer, within: 0) {
     // Told by the guard, or by the hub that has the lease.
     Error(Nil) | Ok(Ok(memory.Busy)) -> last
-    Ok(Ok(memory.Updated) as outcome)
+    Ok(Ok(memory.Updated(..)) as outcome)
     | Ok(Ok(memory.NeedsRebuild) as outcome)
     | Ok(Error(_) as outcome) -> {
       case news(last, outcome) {
@@ -84,13 +91,26 @@ fn pass(
   }
 }
 
-/// A pass comes every two seconds, so only a change of the outcome is told.
+/// A pass comes every two seconds, so only a change of the outcome is told, and
+/// each refused record once: the next pass leaves it out.
 pub fn news(last: Option(Outcome), outcome: Outcome) -> Option(News) {
-  use <- bool.guard(when: last == Some(outcome), return: None)
+  let again = last == Some(outcome)
   case outcome {
+    Ok(memory.Updated(refused: [_, ..] as ids)) ->
+      Some(Trouble(
+        "memory index: the engine refused these records, nobody finds them"
+        <> " until they are corrected: "
+        <> string.join(ids, ", "),
+      ))
+    _ if again -> None
     Ok(memory.Busy) -> None
-    Ok(memory.Updated) ->
-      option.map(last, fn(_) { Note("memory index: up to date again") })
+    Ok(memory.Updated(refused: [])) ->
+      case last {
+        None | Some(Ok(memory.Updated(..))) -> None
+        Some(Ok(memory.Busy))
+        | Some(Ok(memory.NeedsRebuild))
+        | Some(Error(_)) -> Some(Note("memory index: up to date again"))
+      }
     Ok(memory.NeedsRebuild) ->
       Some(Fault(
         "memory index: it belongs to another engine, nobody can search until"
@@ -99,7 +119,7 @@ pub fn news(last: Option(Outcome), outcome: Outcome) -> Option(News) {
     Error(refusal) -> {
       let text = "memory index not updated: " <> reason(refusal)
       case refusal {
-        memory.TryAgain -> Some(Trouble(text))
+        memory.TryAgain(_) -> Some(Trouble(text))
         memory.Invalid(_)
         | memory.NotFound
         | memory.Denied
@@ -113,8 +133,7 @@ pub fn news(last: Option(Outcome), outcome: Outcome) -> Option(News) {
 
 fn reason(refusal: memory.Refusal) -> String {
   case refusal {
-    memory.TryAgain -> "no answer from the database or the search engine"
-    memory.Failed(detail:) -> detail
+    memory.TryAgain(detail:) | memory.Failed(detail:) -> detail
     memory.Invalid(_)
     | memory.NotFound
     | memory.Denied
@@ -123,26 +142,40 @@ fn reason(refusal: memory.Refusal) -> String {
   }
 }
 
-/// The command `rebuild-memory-index`: gives the index to this engine.
+/// The command `rebuild-memory-index`: gives the index to this engine. While
+/// someone else works on the index it tries again, `patience` times.
 pub fn rebuild(
   db: pog.Connection,
   engine: memory.Engine,
+  patience patience: Int,
 ) -> Result(String, String) {
-  use records <- result.try(
+  use built <- result.try(
     memory.rebuild_index(db, engine)
     |> result.map_error(fn(refusal) {
       "the memory index is not complete: " <> reason(refusal)
     }),
   )
-  case records {
-    Some(count) ->
+  case built {
+    Some(memory.Rebuilt(records:, refused:)) ->
       Ok(
         "memory index: "
         <> engine.name
         <> ", "
-        <> int.to_string(count)
-        <> " records",
+        <> int.to_string(records)
+        <> " records"
+        <> case refused {
+          [] -> ""
+          _ ->
+            ", "
+            <> int.to_string(list.length(refused))
+            <> " of them refused by the engine: "
+            <> string.join(refused, ", ")
+        },
       )
+    None if patience > 0 -> {
+      process.sleep(pause_ms)
+      rebuild(db, engine, patience: patience - 1)
+    }
     None ->
       Error("a hub is working on the memory index, run the command again later")
   }

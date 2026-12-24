@@ -81,7 +81,7 @@ where record_id = any($1::text[])
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type ReadStateRow {
-  ReadStateRow(engine: Option(String), ready: Bool)
+  ReadStateRow(engine: Option(String), stage: String)
 }
 
 /// Runs the `read_state` query
@@ -95,11 +95,11 @@ pub fn read_state(
 ) -> Result(pog.Returned(ReadStateRow), pog.QueryError) {
   let decoder = {
     use engine <- decode.field(0, decode.optional(decode.string))
-    use ready <- decode.field(1, decode.bool)
-    decode.success(ReadStateRow(engine:, ready:))
+    use stage <- decode.field(1, decode.string)
+    decode.success(ReadStateRow(engine:, stage:))
   }
 
-  "select engine, ready from memory.index_state;
+  "select engine, stage from memory.index_state;
 "
   |> pog.query
   |> pog.returning(decoder)

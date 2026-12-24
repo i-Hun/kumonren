@@ -10,6 +10,7 @@ import gleam/order
 import memory
 import memory/db
 import memory/ports.{type Engine, Document, Query}
+import memory/word_engine
 import pog
 import rights
 
@@ -24,6 +25,8 @@ pub fn check(db: pog.Connection, engine: Engine) -> Nil {
   scopes(engine)
   records(db, engine)
   changes(db, engine)
+  order(db, engine)
+  refusal(db, engine)
   revocation(db, engine)
   rebuilding(db, engine)
   let assert Ok(Nil) = engine.clear()
@@ -126,7 +129,7 @@ fn found(
 }
 
 fn updated(db: pog.Connection, engine: Engine) -> Nil {
-  assert memory.update_index(db, engine) == Ok(memory.Updated)
+  assert memory.update_index(db, engine) == Ok(memory.Updated([]))
 }
 
 fn records(db: pog.Connection, engine: Engine) -> Nil {
@@ -206,6 +209,60 @@ fn texts(
   db.texts(records)
 }
 
+/// Both records fit both questions, one of them much better.
+fn order(db: pog.Connection, engine: Engine) -> Nil {
+  let ann = db.someone(db)
+  let kitchen = "The kitchen on the third floor has green tea and coffee."
+  let train = "Coffee is sold on the night train to Vienna."
+  let _ = db.added(db, ann, kitchen)
+  let _ = db.added(db, ann, train)
+  updated(db, engine)
+  assert texts(db, engine, ann, "green tea and coffee in the kitchen")
+    == [kitchen, train]
+  assert texts(db, engine, ann, "coffee on the night train to Vienna")
+    == [train, kitchen]
+}
+
+/// One record that the engine will never take, in the middle of a batch.
+fn refusal(db: pog.Connection, engine: Engine) -> Nil {
+  let picky = word_engine.refusing(engine, "unspeakable")
+  let ann = db.someone(db)
+  let store = memory.postgres(db)
+  let correct = fn(id, text) {
+    let assert Ok(Nil) = memory.correct(store, ann, None, record_id: id, text:)
+    Nil
+  }
+  let question = "tea, trains and parrots"
+  let gone = db.added(db, ann, "Nobody needs this any more.")
+  let bad = db.added(db, ann, parrots)
+  updated(db, picky)
+  let first = db.added(db, ann, tea)
+  correct(bad, "An unspeakable parrot")
+  let last = db.added(db, ann, trains)
+  let assert Ok(Nil) = memory.delete(store, ann, None, record_id: gone)
+  assert memory.update_index(db, picky) == Ok(memory.Updated([bad]))
+  let inside = fn() {
+    list.filter([gone, bad, first, last], fn(id) {
+      list.any([question, tea, trains, parrots], fn(text) {
+        list.contains(ids(engine, text, ["person/" <> ann], 50), id)
+      })
+    })
+  }
+  // Not even the older text of the refused one is left.
+  assert inside() == [first, last]
+  assert found(db, picky, ann, memory.Everywhere, "green tea and coffee")
+    |> list.contains(first)
+  // It is refused once, and a build does not stop at it either.
+  updated(db, picky)
+  let assert Ok(Some(built)) = memory.rebuild_index(db, picky)
+  assert built.refused == [bad]
+  assert inside() == [first, last]
+  updated(db, picky)
+  correct(bad, parrots)
+  updated(db, picky)
+  assert inside() == [bad, first, last]
+}
+
 /// The index still names the record for the team when the member leaves.
 fn revocation(db: pog.Connection, engine: Engine) -> Nil {
   let team = db.team(db)
@@ -262,8 +319,9 @@ fn rebuilding(db: pog.Connection, engine: Engine) -> Nil {
   }
   let before = answers()
   assert before == [[copy, own], [copy]]
-  let assert Ok(Some(count)) = memory.rebuild_index(db, engine)
-  assert count >= 2
+  let assert Ok(Some(built)) = memory.rebuild_index(db, engine)
+  assert built.records >= 2
+  assert built.refused == []
   assert answers() == before
 
   // The index of another engine is of no use to this one.

@@ -6,6 +6,7 @@ import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import memory/domain
 import memory/ports
 
 const batch = 50
@@ -27,57 +28,134 @@ pub fn with_lease(
   }
 }
 
-/// Fills an empty index with every record and returns their number. When it
-/// breaks off, the index is not ready and the next pass builds it again.
+/// Empties the index and fills it with every record.
 pub fn build(
   store: ports.IndexStore,
   engine: ports.Engine,
   lease: ports.Lease,
-) -> Result(Option(Int), ports.StoreError) {
+) -> Result(Option(domain.Built), ports.StoreError) {
   use started <- result.try(store.start(lease, engine.name))
   use <- bool.guard(when: !started, return: Ok(None))
   use _ <- result.try(asked(engine, engine.clear()))
-  use emptied <- result.try(catch_up(store, engine, lease))
-  case emptied {
+  use filling <- result.try(store.fill(lease, engine.name))
+  use <- bool.guard(when: !filling, return: Ok(None))
+  fill(store, engine, lease)
+}
+
+/// Goes on with a build from the records that the engine still lacks. When it
+/// breaks off, the next pass goes on from there.
+pub fn fill(
+  store: ports.IndexStore,
+  engine: ports.Engine,
+  lease: ports.Lease,
+) -> Result(Option(domain.Built), ports.StoreError) {
+  use refused <- result.try(catch_up(store, engine, lease))
+  case refused {
     None -> Ok(None)
-    Some(Nil) -> store.finish(lease, engine.name)
+    Some(refused) ->
+      store.finish(lease, engine.name)
+      |> result.map(option.map(_, domain.Built(_, refused:)))
   }
 }
 
-/// Tells the engine about every change, until there is none.
+/// Tells the engine about every change, until there is none. Returns the records
+/// that it refused.
 pub fn catch_up(
   store: ports.IndexStore,
   engine: ports.Engine,
   lease: ports.Lease,
-) -> Result(Option(Nil), ports.StoreError) {
-  use <- holding(store, lease)
-  use changes <- result.try(store.changes(batch))
-  use <- bool.guard(when: changes == [], return: Ok(Some(Nil)))
-  let #(documents, gone) =
-    list.map(changes, fn(change) {
-      option.to_result(change.document, change.record_id)
-    })
-    |> result.partition
-  use _ <- result.try(case documents {
-    [] -> Ok(Nil)
-    _ -> asked(engine, engine.put(documents))
-  })
-  // Each call of the engine may take half of the lease.
-  use <- holding(store, lease)
-  use _ <- result.try(case gone {
-    [] -> Ok(Nil)
-    _ -> asked(engine, engine.remove(gone))
-  })
-  use _ <- result.try(store.done(changes))
-  catch_up(store, engine, lease)
+) -> Result(Option(List(String)), ports.StoreError) {
+  next_batch(Work(store:, engine:, lease:), [])
 }
 
+type Work {
+  Work(store: ports.IndexStore, engine: ports.Engine, lease: ports.Lease)
+}
+
+type Outcome =
+  Result(Option(List(String)), ports.StoreError)
+
+fn next_batch(work: Work, refused: List(String)) -> Outcome {
+  let Work(store:, engine:, ..) = work
+  use <- holding(work)
+  use changes <- result.try(store.changes(batch))
+  use <- bool.guard(
+    when: changes == [],
+    return: Ok(Some(list.reverse(refused))),
+  )
+  let #(there, gone) =
+    list.partition(changes, fn(change) { option.is_some(change.document) })
+  // First and by themselves: no document may keep a deleted text in the index.
+  use _ <- result.try(case gone {
+    [] -> Ok(Nil)
+    _ -> {
+      let ids = list.map(gone, fn(change) { change.record_id })
+      use _ <- result.try(asked(engine, engine.remove(ids)))
+      store.done(gone)
+    }
+  })
+  case there {
+    [] -> next_batch(work, refused)
+    [_] -> one_by_one(work, there, refused)
+    _ -> {
+      use <- holding(work)
+      case engine.put(documents(there)) {
+        Error(ports.DocumentRefused(..)) -> one_by_one(work, there, refused)
+        Ok(Nil) as answer
+        | Error(ports.EngineUnavailable(..)) as answer
+        | Error(ports.EngineDefect(..)) as answer -> {
+          use _ <- result.try(asked(engine, answer))
+          use _ <- result.try(store.done(there))
+          next_batch(work, refused)
+        }
+      }
+    }
+  }
+}
+
+/// Finds the document that the engine refuses, so that the others go on.
+fn one_by_one(
+  work: Work,
+  changes: List(ports.Change),
+  refused: List(String),
+) -> Outcome {
+  let Work(store:, engine:, ..) = work
+  case changes {
+    [] -> next_batch(work, refused)
+    [change, ..rest] -> {
+      use <- holding(work)
+      case engine.put(documents([change])) {
+        Error(ports.DocumentRefused(..)) -> {
+          let id = change.record_id
+          use <- holding(work)
+          // The engine may have an older text of it.
+          use _ <- result.try(asked(engine, engine.remove([id])))
+          use _ <- result.try(store.refuse(change))
+          one_by_one(work, rest, [id, ..refused])
+          |> result.map_error(after_refusal(_, id))
+        }
+        Ok(Nil) as answer
+        | Error(ports.EngineUnavailable(..)) as answer
+        | Error(ports.EngineDefect(..)) as answer -> {
+          use _ <- result.try(asked(engine, answer))
+          use _ <- result.try(store.done([change]))
+          one_by_one(work, rest, refused)
+        }
+      }
+    }
+  }
+}
+
+fn documents(changes: List(ports.Change)) -> List(ports.Document) {
+  list.filter_map(changes, fn(change) { option.to_result(change.document, Nil) })
+}
+
+/// Each call of the engine may take half of the lease.
 fn holding(
-  store: ports.IndexStore,
-  lease: ports.Lease,
+  work: Work,
   next: fn() -> Result(Option(a), ports.StoreError),
 ) -> Result(Option(a), ports.StoreError) {
-  use held <- result.try(store.renew(lease))
+  use held <- result.try(work.store.renew(work.lease))
   case held {
     True -> next()
     False -> Ok(None)
@@ -89,4 +167,14 @@ fn asked(
   answer: Result(Nil, ports.EngineError),
 ) -> Result(Nil, ports.StoreError) {
   result.map_error(answer, ports.engine_failed(engine, _))
+}
+
+/// The refusal is marked already, so no later pass would tell of it.
+fn after_refusal(error: ports.StoreError, id: String) -> ports.StoreError {
+  let told = "; before that the engine refused the record " <> id
+  case error {
+    ports.StoreUnavailable(detail:) -> ports.StoreUnavailable(detail <> told)
+    ports.StoreDefect(detail:) -> ports.StoreDefect(detail <> told)
+    ports.Refused(..) -> error
+  }
 }

@@ -91,6 +91,29 @@ pub fn failing_after(
   })
 }
 
+/// Refuses a batch with a document that holds this word, as Hindsight does, and
+/// takes nothing of it.
+pub fn refusing(engine: Engine, word: String) -> Engine {
+  Engine(..engine, put: fn(documents) {
+    case
+      list.any(documents, fn(one: Document) {
+        set.contains(words(one.text), word)
+      })
+    {
+      True -> Error(ports.DocumentRefused("status 422"))
+      False -> engine.put(documents)
+    }
+  })
+}
+
+/// Tells of every id that it is given.
+pub fn telling(engine: Engine, ids: Subject(String)) -> Engine {
+  Engine(..engine, put: fn(documents) {
+    list.each(documents, fn(one: Document) { process.send(ids, one.record_id) })
+    engine.put(documents)
+  })
+}
+
 /// Does something once, in the middle of its first `put`: the documents have
 /// been read and are not in the index yet.
 pub fn during_first_put(engine: Engine, work: fn() -> Nil) -> Engine {

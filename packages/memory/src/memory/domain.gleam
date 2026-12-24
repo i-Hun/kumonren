@@ -52,11 +52,27 @@ pub type Where {
 
 /// What became of one pass over the index.
 pub type Pass {
-  Updated
+  /// The engine will never take these records as they are.
+  Updated(refused: List(String))
   /// Somebody else works on the index.
   Busy
   /// The index belongs to another engine.
   NeedsRebuild
+}
+
+/// How far the build of an index is.
+pub type Stage {
+  /// The engine has to forget all that it has.
+  Empty
+  /// The records that the engine lacks are marked as changed.
+  Filling
+  Ready
+}
+
+/// A complete index: how many records there are, and which of them the engine
+/// refused in this pass.
+pub type Built {
+  Built(records: Int, refused: List(String))
 }
 
 const text_limit = 4000
@@ -70,7 +86,7 @@ const id_limit = 128
 const id_characters =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
 
-/// Not only whitespace, no null character, at most 4000 code points, which is
+/// Not blank, no null character, at most 4000 code points, which is
 /// how PostgreSQL counts.
 pub fn check_text(text: String) -> Result(Nil, Refusal) {
   check(text, text_limit, "text")
@@ -87,12 +103,26 @@ pub fn check_search(query: String, limit: Int) -> Result(Nil, Refusal) {
 
 fn check(text: String, limit: Int, field: String) -> Result(Nil, Refusal) {
   use <- bool.guard(
-    when: string.trim(text) == ""
+    when: is_blank(text)
       || string.contains(text, "\u{0000}")
       || list.length(string.to_utf_codepoints(text)) > limit,
     return: Error(Invalid(field)),
   )
   Ok(Nil)
+}
+
+/// Only white space, by the list that Hindsight has from Python: it refuses such
+/// a text. `string.trim` knows other characters.
+fn is_blank(text: String) -> Bool {
+  use codepoint <- list.all(string.to_utf_codepoints(text))
+  case string.utf_codepoint_to_int(codepoint) {
+    0x0085 | 0x00A0 | 0x1680 | 0x2028 | 0x2029 | 0x202F | 0x205F | 0x3000 ->
+      True
+    code ->
+      { code >= 0x0009 && code <= 0x000D }
+      || { code >= 0x001C && code <= 0x0020 }
+      || { code >= 0x2000 && code <= 0x200A }
+  }
 }
 
 /// The scope of a person or a team, as an engine and an index know it.

@@ -36,7 +36,7 @@ pub fn engine(
       remove(server, ids, ffi.monotonic_ms() + change_timeout_ms)
     },
     search: search(server, _, timeout_ms),
-    clear: fn() { delete(server, "clear", "", change_timeout_ms) },
+    clear: fn() { clear(server, ffi.monotonic_ms() + change_timeout_ms) },
   )
 }
 
@@ -67,10 +67,17 @@ fn put(
     ]),
     change_timeout_ms,
   ))
-  use <- bool.guard(when: status != 200, return: refused("put", status))
-  case json.parse_bits(body, decode.at(["success"], decode.bool)) {
-    Ok(True) -> Ok(Nil)
-    Ok(False) | Error(_) -> Error(ports.EngineDefect("put: unexpected answer"))
+  case status {
+    200 ->
+      case json.parse_bits(body, decode.at(["success"], decode.bool)) {
+        Ok(True) -> Ok(Nil)
+        Ok(False) | Error(_) ->
+          Error(ports.EngineDefect("put: unexpected answer"))
+      }
+    // It speaks about the documents, every other refusal about the setup.
+    400 | 413 | 422 ->
+      Error(ports.DocumentRefused("put: status " <> int.to_string(status)))
+    _ -> refused("put", status)
   }
 }
 
@@ -88,6 +95,24 @@ fn remove(
     return: Error(ports.EngineUnavailable("remove: timeout")),
   )
   delete(server, "remove", "/documents/" <> id, left)
+}
+
+/// Leaves an empty bank, so that a search can tell it from one that is gone.
+fn clear(server: Server, deadline: Int) -> Result(Nil, ports.EngineError) {
+  use _ <- result.try(delete(server, "clear", "", change_timeout_ms))
+  use #(status, _, _) <- result.try(
+    ffi.http_request(
+      method: ffi.HttpPut("application/json", <<"{}":utf8>>),
+      url: server.url,
+      headers: server.headers,
+      timeout_ms: int.max(1, deadline - ffi.monotonic_ms()),
+    )
+    |> result.map_error(not_answered("clear", _)),
+  )
+  case status {
+    200 | 201 -> Ok(Nil)
+    _ -> refused("clear", status)
+  }
 }
 
 /// What is not there needs no removal.
@@ -142,8 +167,10 @@ fn search(
       |> result.map(list.unique)
       |> result.map(list.take(_, query.limit))
     }
-    // The first document makes the bank.
-    404 -> Ok([])
+    404 ->
+      Error(ports.EngineDefect(
+        "search: the index is gone, run rebuild-memory-index",
+      ))
     _ -> refused("search", status)
   }
 }

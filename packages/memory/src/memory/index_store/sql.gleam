@@ -21,7 +21,7 @@ pub fn change_all(
 
   "insert into memory.index_change (record_id)
 select record_id from memory.record
-on conflict (record_id) do update set version = default;
+on conflict (record_id) do update set version = default, refused = false;
 "
   |> pog.query
   |> pog.returning(decoder)
@@ -79,8 +79,8 @@ pub fn finish_build(
   }
 
   "update memory.index_state
-set ready = true
-where lease_holder = $1 and engine = $2
+set stage = 'ready'
+where lease_holder = $1 and engine = $2 and stage = 'filling'
 returning (select count(*) from memory.record) as records;
 "
   |> pog.query
@@ -99,7 +99,7 @@ returning (select count(*) from memory.record) as records;
 pub fn forget(db: pog.Connection) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "update memory.index_state set engine = null, ready = false;
+  "update memory.index_state set engine = null, stage = 'empty';
 "
   |> pog.query
   |> pog.returning(decoder)
@@ -146,11 +146,35 @@ pub fn read_changes(
 select change.record_id, change.version, record.person, record.team, record.text
 from memory.index_change as change
 left join memory.record as record on record.record_id = change.record_id
+where not change.refused
 order by change.version
 limit $1;
 "
   |> pog.query
   |> pog.parameter(pog.int(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A record that changed again is another question to the engine.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn refuse_change(
+  db: pog.Connection,
+  record_id: String,
+  arg_2: Int,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A record that changed again is another question to the engine.
+update memory.index_change set refused = true
+where record_id = $1 and version = $2;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(record_id))
+  |> pog.parameter(pog.int(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -215,12 +239,36 @@ pub fn start_build(
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "update memory.index_state
-set engine = $2, ready = false
+set engine = $2, stage = 'empty'
 where lease_holder = $1;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
   |> pog.parameter(pog.text(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Runs the `start_filling` query
+/// defined in `./src/memory/index_store/sql/start_filling.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn start_filling(
+  db: pog.Connection,
+  lease_holder: String,
+  engine: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "update memory.index_state
+set stage = 'filling'
+where lease_holder = $1 and engine = $2 and stage = 'empty';
+"
+  |> pog.query
+  |> pog.parameter(pog.text(lease_holder))
+  |> pog.parameter(pog.text(engine))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -232,7 +280,7 @@ where lease_holder = $1;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type TakeLeaseRow {
-  TakeLeaseRow(engine: Option(String), ready: Bool)
+  TakeLeaseRow(engine: Option(String), stage: String)
 }
 
 /// Runs the `take_lease` query
@@ -248,15 +296,15 @@ pub fn take_lease(
 ) -> Result(pog.Returned(TakeLeaseRow), pog.QueryError) {
   let decoder = {
     use engine <- decode.field(0, decode.optional(decode.string))
-    use ready <- decode.field(1, decode.bool)
-    decode.success(TakeLeaseRow(engine:, ready:))
+    use stage <- decode.field(1, decode.string)
+    decode.success(TakeLeaseRow(engine:, stage:))
   }
 
   "update memory.index_state
 set lease_holder = $1,
   lease_until = clock_timestamp() + make_interval(secs => $2)
 where lease_until is null or lease_until < clock_timestamp()
-returning engine, ready;
+returning engine, stage;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))

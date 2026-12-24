@@ -1,1 +1,1 @@
-select engine, ready from memory.index_state;
+select engine, stage from memory.index_state;

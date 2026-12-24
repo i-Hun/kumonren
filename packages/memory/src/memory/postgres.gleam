@@ -28,10 +28,23 @@ pub fn query(
 
 pub fn store_error(failure: storage.Failure) -> ports.StoreError {
   case failure {
-    storage.Unavailable -> ports.StoreUnavailable
+    storage.Unavailable -> no_answer()
     storage.Constraint(name:) ->
       ports.StoreDefect(detail: "constraint " <> name)
     storage.Defect(detail:) -> ports.StoreDefect(detail:)
+  }
+}
+
+pub fn no_answer() -> ports.StoreError {
+  ports.StoreUnavailable(detail: "no answer from the database")
+}
+
+pub fn stage(text: String) -> Result(domain.Stage, ports.StoreError) {
+  case text {
+    "empty" -> Ok(domain.Empty)
+    "filling" -> Ok(domain.Filling)
+    "ready" -> Ok(domain.Ready)
+    _ -> Error(ports.StoreDefect(detail: "unknown stage of the index"))
   }
 }
 
@@ -56,7 +69,7 @@ pub fn require_person(
   case people.is_active(people.in_transaction(db), person_id: person) {
     Ok(True) -> Ok(Nil)
     Ok(False) -> Error(not_found())
-    Error(people.TryAgain(..)) -> Error(ports.StoreUnavailable)
+    Error(people.TryAgain(..)) -> Error(no_answer())
     Error(people.Failed(detail:)) -> Error(ports.StoreDefect(detail:))
     Error(people.NotSignedIn)
     | Error(people.AttemptRefused)
@@ -98,7 +111,7 @@ pub fn manages(
 fn rights_error(refusal: rights.Refusal) -> ports.StoreError {
   case refusal {
     rights.NotFound | rights.Denied | rights.Invalid(_) -> not_found()
-    rights.TryAgain -> ports.StoreUnavailable
+    rights.TryAgain -> no_answer()
     rights.Failed(detail:) -> ports.StoreDefect(detail:)
     rights.TeamExists
     | rights.RoleChanged

@@ -1,9 +1,12 @@
+import gleam/erlang/process.{type Subject}
 import gleam/list
 import gleam/option.{None, Some}
 import memory
 import memory/db
 import memory/db/sql
+import memory/index_store/postgres as index_store
 import memory/ports.{type Engine}
+import memory/rebuild_index/handler
 import memory/word_engine
 import pog
 
@@ -37,32 +40,108 @@ pub fn a_rebuild_takes_every_record_and_nothing_else_test() -> Nil {
   let scope = "person/" <> ann
   let assert Ok(Nil) = engine.put([ports.Document("left-over", scope, "text")])
   let assert Ok(all) = sql.every_record(conn)
-  assert memory.rebuild_index(conn, engine) == Ok(Some(all.count))
+  assert memory.rebuild_index(conn, engine)
+    == Ok(Some(memory.Rebuilt(records: all.count, refused: [])))
   assert word_engine.finds(engine, "text", [scope]) == [id]
   assert found(conn, engine, ann) == Ok([id])
 }
 
-pub fn an_interrupted_rebuild_is_completed_by_the_next_pass_test() -> Nil {
+/// The versions of the changes that wait for the index.
+fn versions(conn: pog.Connection, ids: List(String)) -> List(Int) {
+  let assert Ok(found) = sql.waiting_changes(conn, ids)
+  list.map(found.rows, fn(row) { row.version })
+}
+
+/// Every record would be written anew every two seconds while the server is away.
+pub fn a_build_that_cannot_begin_changes_no_record_test() -> Nil {
   use conn <- db.with_db
   let ann = db.someone(conn)
-  let id = db.added(conn, ann, "text")
   let engine = word_engine.start("words")
   let assert Ok(Some(_)) = memory.rebuild_index(conn, engine)
-  assert found(conn, engine, ann) == Ok([id])
+  let known = db.added(conn, ann, "text")
+  assert memory.update_index(conn, engine) == Ok(memory.Updated([]))
+  let id = db.added(conn, ann, "text")
+  let before = versions(conn, [known, id])
+  assert list.length(before) == 1
 
-  // It cannot be emptied, or takes no document.
-  let locked = ports.Engine(..engine, clear: fn() { Error(down) })
-  let full = word_engine.failing_after(engine, 0, down)
-  list.each([locked, full], fn(failing) {
-    assert memory.rebuild_index(conn, failing) == Error(memory.TryAgain)
-    assert found(conn, engine, ann) == Error(memory.IndexNotReady)
-  })
-  // Entries that got in before it broke off do not survive either.
+  let away = ports.Engine(..engine, clear: fn() { Error(down) })
+  let why = memory.TryAgain("engine words: status 500")
+  assert memory.rebuild_index(conn, away) == Error(why)
+  assert memory.update_index(conn, away) == Error(why)
+  assert memory.update_index(conn, away) == Error(why)
+  assert versions(conn, [known, id]) == before
+  assert found(conn, engine, ann) == Error(memory.IndexNotReady)
+
+  // It was not emptied, so the next pass begins with that.
   let scope = "person/" <> ann
   let assert Ok(Nil) = engine.put([ports.Document("left-over", scope, "text")])
-  assert memory.update_index(conn, engine) == Ok(memory.Updated)
-  assert found(conn, engine, ann) == Ok([id])
-  assert word_engine.finds(engine, "text", [scope]) == [id]
+  assert memory.update_index(conn, engine) == Ok(memory.Updated([]))
+  assert list.length(word_engine.finds(engine, "text", [scope])) == 2
+  let assert Ok([_, _]) = found(conn, engine, ann)
+  Nil
+}
+
+pub fn a_build_that_broke_off_goes_on_with_the_rest_test() -> Nil {
+  use conn <- db.with_db
+  let ann = db.someone(conn)
+  let ids = list.repeat("text", 120) |> list.map(db.added(conn, ann, _))
+  let engine = word_engine.start("words")
+  let first = process.new_subject()
+  let breaking =
+    word_engine.telling(engine, first) |> word_engine.failing_after(1, down)
+  assert memory.rebuild_index(conn, breaking)
+    == Error(memory.TryAgain("engine words: status 500"))
+  assert found(conn, engine, ann) == Error(memory.IndexNotReady)
+
+  let rest = process.new_subject()
+  let going_on =
+    ports.Engine(..word_engine.telling(engine, rest), clear: fn() {
+      panic as "what is in the index was thrown away"
+    })
+  assert memory.update_index(conn, going_on) == Ok(memory.Updated([]))
+  let #(first, rest) = #(all(first), all(rest))
+  let assert Ok(every) = sql.every_record(conn)
+  assert list.length(first) == 50
+  assert list.length(rest) == every.count - 50
+  assert !list.any(rest, list.contains(first, _))
+  assert versions(conn, ids) == []
+  let assert Ok([_, ..]) = found(conn, engine, ann)
+
+  // The command begins anew, also when a build is half done.
+  let assert Error(_) = memory.rebuild_index(conn, breaking)
+  let assert Ok(Nil) =
+    engine.put([ports.Document("left-over", "person/" <> ann, "unique")])
+  let assert Ok(Some(_)) = memory.rebuild_index(conn, engine)
+  assert word_engine.finds(engine, "unique", ["person/" <> ann]) == []
+}
+
+fn all(ids: Subject(String)) -> List(String) {
+  case process.receive(ids, within: 0) {
+    Ok(id) -> [id, ..all(ids)]
+    Error(Nil) -> []
+  }
+}
+
+/// The lease ran out just before the last step, and somebody else has begun.
+pub fn only_the_holder_of_the_lease_finishes_a_build_test() -> Nil {
+  use conn <- db.with_db
+  let _ = db.added(conn, db.someone(conn), "text")
+  let store = index_store.store(conn)
+  let overtaken =
+    ports.IndexStore(..store, finish: fn(lease, engine) {
+      let assert Ok(_) = sql.expire_lease(conn)
+      let assert Ok(Some(other)) = store.take()
+      assert store.start(other, engine) == Ok(True)
+      assert store.fill(lease, engine) == Ok(False)
+      assert store.fill(other, engine) == Ok(True)
+      let answer = store.finish(lease, engine)
+      assert store.release(other) == Ok(Nil)
+      answer
+    })
+  let engine = word_engine.start("words")
+  assert handler.handle(overtaken, engine) == Ok(None)
+  assert found(conn, engine, db.someone(conn)) == Error(memory.IndexNotReady)
+  assert memory.update_index(conn, engine) == Ok(memory.Updated([]))
 }
 
 /// Search answers only when the last batch is in, and a change that comes in
@@ -97,6 +176,6 @@ pub fn an_index_forgotten_during_a_rebuild_is_not_ready_test() -> Nil {
     })
   assert memory.rebuild_index(conn, forgetting) == Ok(None)
   assert found(conn, engine, ann) == Error(memory.IndexNotReady)
-  assert memory.update_index(conn, engine) == Ok(memory.Updated)
+  assert memory.update_index(conn, engine) == Ok(memory.Updated([]))
   assert found(conn, engine, ann) == Ok([id])
 }

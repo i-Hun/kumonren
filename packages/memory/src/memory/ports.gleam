@@ -9,7 +9,7 @@ pub type StoreError {
   /// A rule refused the call. Nothing was written.
   Refused(domain.Refusal)
   /// Not stored, or unknown. The same call may be sent again.
-  StoreUnavailable
+  StoreUnavailable(detail: String)
   /// A defect. Sending again will not help.
   StoreDefect(detail: String)
 }
@@ -59,6 +59,9 @@ pub type EngineError {
   EngineUnavailable(detail: String)
   /// The engine refuses or is not set up as we need it.
   EngineDefect(detail: String)
+  /// Only from `put`: the engine will never take one of these documents. Nothing
+  /// else is wrong with it.
+  DocumentRefused(detail: String)
 }
 
 /// A search engine. It finds, and it decides nothing about rights: its index is
@@ -80,17 +83,17 @@ pub type Engine {
 }
 
 pub fn engine_failed(engine: Engine, error: EngineError) -> StoreError {
+  let name = "engine " <> engine.name <> ": "
   case error {
-    EngineUnavailable(..) -> StoreUnavailable
-    EngineDefect(detail:) ->
-      StoreDefect(detail: "engine " <> engine.name <> ": " <> detail)
+    EngineUnavailable(detail:) -> StoreUnavailable(detail: name <> detail)
+    EngineDefect(detail:) | DocumentRefused(detail:) ->
+      StoreDefect(detail: name <> detail)
   }
 }
 
-/// `engine` is the name of the engine that has the index. `ready`: its last
-/// build came to its end.
+/// `engine` is the name of the engine that has the index.
 pub type IndexState {
-  IndexState(engine: Option(String), ready: Bool)
+  IndexState(engine: Option(String), stage: domain.Stage)
 }
 
 pub type SearchStore {
@@ -120,18 +123,22 @@ pub type IndexStore {
   IndexStore(
     /// `None`: somebody else has the lease.
     take: fn() -> Result(Option(Lease), StoreError),
-    /// `False`, here and in `start`: the lease was lost.
+    /// `False`, here, in `start` and in `fill`: the lease was lost.
     renew: fn(Lease) -> Result(Bool, StoreError),
     release: fn(Lease) -> Result(Nil, StoreError),
-    /// Gives the index to the engine with this name, not ready, and marks every
-    /// record as changed.
+    /// Gives the index to the engine with this name, `Empty`.
     start: fn(Lease, String) -> Result(Bool, StoreError),
-    /// The oldest changes, at most so many.
+    /// From `Empty` to `Filling`: marks every record as changed.
+    fill: fn(Lease, String) -> Result(Bool, StoreError),
+    /// The oldest changes that were not refused, at most so many.
     changes: fn(Int) -> Result(List(Change), StoreError),
     /// Forgets these changes, but not a newer change of the same record.
     done: fn(List(Change)) -> Result(Nil, StoreError),
-    /// Calls the index of this engine ready and counts the records. `None`: the
-    /// lease was lost, or the index does not belong to this engine any more.
+    /// The engine will never take this change. A newer one of the same record is
+    /// not meant.
+    refuse: fn(Change) -> Result(Nil, StoreError),
+    /// From `Filling` to `Ready`: counts the records. `None`: the lease was lost,
+    /// or the index does not belong to this engine any more.
     finish: fn(Lease, String) -> Result(Option(Int), StoreError),
   )
 }

@@ -1,1 +1,1 @@
-update memory.index_state set engine = null, ready = false;
+update memory.index_state set engine = null, stage = 'empty';

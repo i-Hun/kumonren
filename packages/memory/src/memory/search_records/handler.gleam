@@ -25,7 +25,8 @@ pub fn handle(
   use scopes <- result.try(store.scopes(person, where))
   use state <- result.try(store.state())
   use <- bool.guard(
-    when: state != ports.IndexState(engine: Some(engine.name), ready: True),
+    when: state
+      != ports.IndexState(engine: Some(engine.name), stage: domain.Ready),
     return: Error(ports.Refused(domain.IndexNotReady)),
   )
   use ids <- result.try(

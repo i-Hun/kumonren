@@ -2,6 +2,7 @@
 
 import envoy
 import gleam/erlang/process.{type Subject}
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/hindsight_stub
@@ -12,15 +13,16 @@ import people
 import pog
 import storage
 
-fn remember(db: pog.Connection, text: String) -> Nil {
+fn remember(db: pog.Connection, text: String) -> String {
+  let id = support.fresh("m")
   let assert Ok(_) =
     memory.add(
       memory.postgres(db),
       person: people.local_user.id,
-      record_id: support.fresh("m"),
+      record_id: id,
       text:,
     )
-  Nil
+  id
 }
 
 fn seen_within(seen: Subject(String), text: String, tries: Int) -> Bool {
@@ -40,7 +42,7 @@ fn stop(worker: process.Pid, db: pog.Connection, engine: memory.Engine) -> Nil {
 }
 
 fn settled(db: pog.Connection, engine: memory.Engine, tries: Int) -> Nil {
-  case memory.update_index(db, engine) == Ok(memory.Updated) {
+  case memory.update_index(db, engine) == Ok(memory.Updated([])) {
     True -> Nil
     False -> {
       assert tries > 0
@@ -57,7 +59,7 @@ pub fn the_worker_tells_the_engine_what_changed_test() -> Nil {
   let assert Ok(Some(_)) = memory.rebuild_index(db, engine)
   let assert Ok(worker) = memory_indexer.start(db, engine, period_ms: 50)
   let text = support.fresh("remembered")
-  remember(db, text)
+  let _ = remember(db, text)
   assert seen_within(seen, text, 100)
   stop(worker.pid, db, engine)
 }
@@ -76,7 +78,7 @@ pub fn the_worker_outlives_the_database_test() -> Nil {
   let assert Ok(pool) = storage.pool(name, url, 1)
   let assert Ok(started) = pog.start(pool)
   let text = support.fresh("remembered")
-  remember(started.data, text)
+  let _ = remember(started.data, text)
   assert memory.forget_index(started.data) == Ok(Nil)
   assert seen_within(seen, text, 100)
   stop(worker.pid, started.data, engine)
@@ -85,15 +87,16 @@ pub fn the_worker_outlives_the_database_test() -> Nil {
 /// A pass comes every two seconds, so the log hears only what is new.
 pub fn only_a_new_outcome_is_told_test() -> Nil {
   let told = memory_indexer.news
-  let updated = Ok(memory.Updated)
+  let updated = Ok(memory.Updated([]))
   let stuck = Ok(memory.NeedsRebuild)
-  let away = Error(memory.TryAgain)
+  let away = Error(memory.TryAgain("engine hindsight: search: timeout"))
   assert told(None, updated) == None
   assert told(Some(updated), updated) == None
   let assert Some(Fault(text)) = told(Some(updated), stuck)
   assert string.contains(text, "rebuild-memory-index")
   assert told(Some(stuck), stuck) == None
-  let assert Some(Trouble(_)) = told(None, away)
+  let assert Some(Trouble(text)) = told(None, away)
+  assert string.contains(text, "timeout")
   let assert Some(Fault(text)) =
     told(Some(away), Error(memory.Failed("put: status 401")))
   assert string.contains(text, "put: status 401")
@@ -101,13 +104,50 @@ pub fn only_a_new_outcome_is_told_test() -> Nil {
   assert told(Some(updated), Ok(memory.Busy)) == None
 }
 
+/// The next pass leaves them out, so each refusal is news.
+pub fn every_refused_record_is_told_test() -> Nil {
+  let told = memory_indexer.news
+  let refused = Ok(memory.Updated(["m-1", "m-2"]))
+  use last <- list.each([None, Some(Ok(memory.Updated([]))), Some(refused)])
+  let assert Some(Trouble(text)) = told(last, refused)
+  assert string.contains(text, "m-1, m-2")
+  assert told(Some(refused), Ok(memory.Updated([]))) == None
+}
+
+/// The hub works on the index every two seconds, so the command has to wait.
+pub fn the_command_waits_for_a_hub_that_works_test() -> Nil {
+  use db <- support.with_database
+  let asked = process.new_subject()
+  let hub = hindsight_stub.slow(1500, asked)
+  assert memory.forget_index(db) == Ok(Nil)
+  process.spawn(fn() { memory.update_index(db, hub) })
+  let assert Ok(_) = process.receive(asked, within: 5000)
+  let engine = hindsight_stub.finding([], process.new_subject())
+  assert memory_indexer.rebuild(db, engine, patience: 0)
+    == Error(
+      "a hub is working on the memory index, run the command again later",
+    )
+  let assert Ok(_) = memory_indexer.rebuild(db, engine, patience: 60)
+  Nil
+}
+
+pub fn the_command_tells_what_was_refused_test() -> Nil {
+  use db <- support.with_database
+  let text = support.fresh("remembered")
+  let id = remember(db, text)
+  let assert Ok(told) =
+    memory_indexer.rebuild(db, hindsight_stub.refusing_text(text), patience: 0)
+  assert string.ends_with(told, ", 1 of them refused by the engine: " <> id)
+  assert !string.contains(told, text)
+}
+
 pub fn the_command_builds_the_index_test() -> Nil {
   use db <- support.with_database
   let text = support.fresh("remembered")
-  remember(db, text)
+  let _ = remember(db, text)
   let seen = process.new_subject()
   let assert Ok(told) =
-    memory_indexer.rebuild(db, hindsight_stub.finding([], seen))
+    memory_indexer.rebuild(db, hindsight_stub.finding([], seen), patience: 0)
   assert string.starts_with(told, "memory index: hindsight, ")
   assert string.ends_with(told, " records")
   assert told != "memory index: hindsight, 0 records"
@@ -117,9 +157,9 @@ pub fn the_command_builds_the_index_test() -> Nil {
 pub fn a_command_that_failed_says_why_test() -> Nil {
   use db <- support.with_database
   let assert Error(told) =
-    memory_indexer.rebuild(db, hindsight_stub.refusing(401))
+    memory_indexer.rebuild(db, hindsight_stub.refusing(401), patience: 0)
   assert string.contains(told, "clear: status 401")
   let assert Error(told) =
-    memory_indexer.rebuild(db, hindsight_stub.refusing(503))
-  assert string.contains(told, "no answer")
+    memory_indexer.rebuild(db, hindsight_stub.refusing(503), patience: 0)
+  assert string.contains(told, "clear: status 503")
 }

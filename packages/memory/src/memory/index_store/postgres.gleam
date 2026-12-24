@@ -26,9 +26,17 @@ pub fn store(db: pog.Connection) -> ports.IndexStore {
     release: fn(lease) {
       shared.query(sql.release_lease(db, lease.holder)) |> result.replace(Nil)
     },
-    start: fn(lease, engine) { start(db, lease, engine) },
+    start: fn(lease, engine) {
+      shared.query(sql.start_build(db, lease.holder, engine))
+      |> result.map(fn(started) { started.count == 1 })
+    },
+    fill: fn(lease, engine) { fill(db, lease, engine) },
     changes: changes(db, _),
     done: done(db, _),
+    refuse: fn(change) {
+      shared.query(sql.refuse_change(db, change.record_id, change.version))
+      |> result.replace(Nil)
+    },
     finish: fn(lease, engine) {
       use finished <- result.map(
         shared.query(sql.finish_build(db, lease.holder, engine)),
@@ -47,29 +55,31 @@ pub fn forget(db: pog.Connection) -> Result(Nil, ports.StoreError) {
 
 fn take(db: pog.Connection) -> Result(Option(ports.Lease), ports.StoreError) {
   let holder = crypto.strong_random_bytes(16) |> bit_array.base16_encode
-  use taken <- result.map(
+  use taken <- result.try(
     shared.query(sql.take_lease(db, holder, lease_seconds)),
   )
   case taken.rows {
-    [] -> None
-    [row, ..] ->
+    [] -> Ok(None)
+    [row, ..] -> {
+      use stage <- result.map(shared.stage(row.stage))
       Some(ports.Lease(
         holder:,
-        state: ports.IndexState(engine: row.engine, ready: row.ready),
+        state: ports.IndexState(engine: row.engine, stage:),
       ))
+    }
   }
 }
 
-fn start(
+fn fill(
   db: pog.Connection,
   lease: ports.Lease,
   engine: String,
 ) -> Result(Bool, ports.StoreError) {
   use tx <- shared.transaction(db)
-  use started <- result.try(
-    shared.query(sql.start_build(tx, lease.holder, engine)),
+  use filling <- result.try(
+    shared.query(sql.start_filling(tx, lease.holder, engine)),
   )
-  use <- bool.guard(when: started.count != 1, return: Ok(False))
+  use <- bool.guard(when: filling.count != 1, return: Ok(False))
   shared.query(sql.change_all(tx)) |> result.replace(True)
 }
 

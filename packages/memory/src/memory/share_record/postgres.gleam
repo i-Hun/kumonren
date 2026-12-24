@@ -28,7 +28,7 @@ pub fn share(
       case found.rows {
         [row, ..] -> Ok(ports.Copy(row.record_id, domain.Repeated))
         // It was deleted in between.
-        [] -> Error(ports.StoreUnavailable)
+        [] -> Error(shared.no_answer())
       }
     }
     _ -> {

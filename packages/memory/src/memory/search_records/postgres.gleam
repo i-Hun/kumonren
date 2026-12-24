@@ -21,7 +21,9 @@ pub fn store(db: pog.Connection) -> ports.SearchStore {
 fn state(db: pog.Connection) -> Result(ports.IndexState, ports.StoreError) {
   use found <- result.try(shared.query(sql.read_state(db)))
   case found.rows {
-    [row] -> Ok(ports.IndexState(engine: row.engine, ready: row.ready))
+    [row] ->
+      shared.stage(row.stage)
+      |> result.map(ports.IndexState(engine: row.engine, stage: _))
     _ -> Error(ports.StoreDefect(detail: "no single state of the index"))
   }
 }

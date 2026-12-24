@@ -11,7 +11,9 @@ import gleam/int
 import gleam/list
 import gleam/string
 import memory
-import memory/ports.{Document, EngineDefect, EngineUnavailable, Query}
+import memory/ports.{
+  Document, DocumentRefused, EngineDefect, EngineUnavailable, Query,
+}
 import mist
 
 const key = "a-test-word-a-test-word-a-test-word"
@@ -112,10 +114,24 @@ pub fn each_document_is_removed_and_may_be_absent_test() -> Nil {
     ]
 }
 
-pub fn clearing_deletes_the_bank_test() -> Nil {
+/// The bank is there afterwards, or a search could not tell that it is gone.
+pub fn clearing_leaves_an_empty_bank_test() -> Nil {
   let stub = stub(200, "{}")
   assert stub.engine.clear() == Ok(Nil)
-  assert requests(stub) == [Seen(http.Delete, bank, "Bearer " <> key, "")]
+  let bearer = "Bearer " <> key
+  assert requests(stub)
+    == [
+      Seen(http.Delete, bank, bearer, ""),
+      Seen(http.Put, bank, bearer, "{}"),
+    ]
+  // There was none, and none can be made.
+  let assert Error(EngineDefect("clear: status 404")) =
+    stub_of_nothing().engine.clear()
+  Nil
+}
+
+fn stub_of_nothing() -> Stub {
+  stub(404, "{\"detail\":\"not found\"}")
 }
 
 pub fn a_search_asks_for_its_scopes_and_no_others_test() -> Nil {
@@ -145,8 +161,22 @@ pub fn a_search_without_scopes_sends_nothing_test() -> Nil {
   assert requests(stub) == []
 }
 
-pub fn a_bank_that_does_not_exist_yet_is_empty_test() -> Nil {
-  assert stub(404, "{\"detail\":\"no bank\"}").engine.search(question) == Ok([])
+pub fn a_bank_that_is_gone_is_a_defect_test() -> Nil {
+  assert stub_of_nothing().engine.search(question)
+    == Error(EngineDefect("search: the index is gone, run rebuild-memory-index"))
+}
+
+/// These three speak about what was sent, and only a `put` sends documents.
+pub fn a_document_may_be_refused_test() -> Nil {
+  use status <- list.each([400, 413, 422])
+  let told = ": status " <> int.to_string(status)
+  assert failures(stub(status, "Green tea").engine)
+    == [
+      Error(DocumentRefused("put" <> told)),
+      Error(EngineDefect("remove" <> told)),
+      Error(EngineDefect("clear" <> told)),
+      Error(EngineDefect("search" <> told)),
+    ]
 }
 
 pub fn an_answer_that_is_no_result_is_a_defect_test() -> Nil {
@@ -172,7 +202,7 @@ const calls = ["put", "remove", "clear", "search"]
 
 /// What the engine says stays out of the detail: it may repeat the text.
 pub fn a_refusal_of_ours_is_a_defect_test() -> Nil {
-  use status <- list.each([302, 400, 401, 403, 422])
+  use status <- list.each([302, 401, 403, 405])
   assert failures(stub(status, "Green tea " <> key).engine)
     == list.map(calls, fn(call) {
       Error(EngineDefect(call <> ": status " <> int.to_string(status)))

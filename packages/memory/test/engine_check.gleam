@@ -22,6 +22,9 @@ pub fn main() -> Nil {
   let checked = {
     use _ <- result.try(setting("DATABASE_URL"))
     use engine <- result.map(chosen())
+    // What we call blank is what the engine refuses.
+    let assert Error(ports.DocumentRefused(_)) =
+      engine.put([ports.Document("blank", "person/nobody", "\u{00A0}")])
     db.with_db(engine_contract.check(_, engine))
     engine.name
   }

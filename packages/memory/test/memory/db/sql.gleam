@@ -98,7 +98,7 @@ where lease_until is not null;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type WaitingChangesRow {
-  WaitingChangesRow(record_id: String)
+  WaitingChangesRow(record_id: String, version: Int, refused: Bool)
 }
 
 /// Runs the `waiting_changes` query
@@ -113,11 +113,14 @@ pub fn waiting_changes(
 ) -> Result(pog.Returned(WaitingChangesRow), pog.QueryError) {
   let decoder = {
     use record_id <- decode.field(0, decode.string)
-    decode.success(WaitingChangesRow(record_id:))
+    use version <- decode.field(1, decode.int)
+    use refused <- decode.field(2, decode.bool)
+    decode.success(WaitingChangesRow(record_id:, version:, refused:))
   }
 
-  "select record_id from memory.index_change
-where record_id = any($1::text[]);
+  "select record_id, version, refused from memory.index_change
+where record_id = any($1::text[])
+order by version;
 "
   |> pog.query
   |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))

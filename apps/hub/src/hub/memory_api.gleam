@@ -262,7 +262,7 @@ fn shown(
     | Error(memory.Denied as refusal)
     | Error(memory.IdReused as refusal)
     | Error(memory.IndexNotReady as refusal)
-    | Error(memory.TryAgain as refusal)
+    | Error(memory.TryAgain(_) as refusal)
     | Error(memory.Failed(_) as refusal) -> refused(refusal)
   }
 }
@@ -309,7 +309,10 @@ fn refused(refusal: memory.Refusal) -> Response {
     memory.Denied -> reply.problem("forbidden", 403)
     memory.IdReused -> reply.problem("idempotency_key_reused", 409)
     memory.IndexNotReady -> reply.problem("memory_index_not_ready", 503)
-    memory.TryAgain -> reply.problem("try_again", 503)
+    memory.TryAgain(detail:) -> {
+      wisp.log_warning("memory: " <> detail)
+      reply.problem("try_again", 503)
+    }
     memory.Failed(detail:) -> reply.defect("memory: " <> detail)
   }
 }
