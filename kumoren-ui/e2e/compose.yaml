@@ -1,0 +1,17 @@
+# The browser tests talk to the personal agent and to a stand-in that streams.
+# Used with deploy/compose/compose.yaml by `stack.ts`; paths start from there.
+services:
+  hub:
+    environment:
+      KUMOREN_REPORT_A: !reset null
+      KUMOREN_REPORT_B: !reset null
+      KUMOREN_MODEL_URL: http://e2e-provider:8080/v1
+      KUMOREN_SEND_URL: http://e2e-provider:8080/send
+  e2e-provider:
+    image: node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
+    command: ['node', '/provider.ts']
+    volumes:
+      - ../../kumoren-ui/e2e/provider.ts:/provider.ts:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
