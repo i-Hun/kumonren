@@ -300,6 +300,11 @@ fn drain_of(turns: sessions.TurnStore, sandboxed: Bool) -> Nil {
 
 pub const launcher_url = "http://launcher"
 
+/// The same hub with two reports: its turns compare them.
+pub fn comparing(context: Context) -> Context {
+  Context(..context, reports: ["a", "b"])
+}
+
 /// The same hub with a launcher.
 pub fn with_sandboxes(context: Context) -> Context {
   let key = identity.sandbox_key(secret: "test", name: _)
