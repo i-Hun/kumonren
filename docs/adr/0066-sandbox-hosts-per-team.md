@@ -27,7 +27,7 @@ One list for the installation is too wide for most teams and too narrow for one.
 - The launcher keeps the lists of sandboxes in memory. After its restart the proxy on Kubernetes refuses a sandbox until its next operation. On Docker OpenShell keeps the policy it had.
 - A program that stays behind a command keeps the list of the last operation until the next one.
 - On Kubernetes an open tunnel is checked only when the caller sends: a server that only sends keeps sending until the connection ends. On Docker this is up to OpenShell.
-- Reports wait in memory, 256 at most. A restart of the launcher loses them, and a sandbox that asks for many hosts can fill the queue; the log of the launcher says so.
+- Reports wait in memory, 256 at most and 32 of one sandbox. A restart of the launcher loses them, and hosts beyond these limits within ten seconds are not recorded; the log of the launcher says so.
 - A caller that Kubernetes does not name is refused and only logged by the launcher.
 - A call with the administrator token of the launcher, without a turn, has the whole ceiling.
 - On Kubernetes all traffic of sandboxes goes through the launcher, so it stops while the launcher restarts.

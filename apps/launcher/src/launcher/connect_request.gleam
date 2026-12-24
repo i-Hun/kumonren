@@ -72,7 +72,11 @@ fn before(text: String, mark: String) -> String {
 /// A host of a refused request, short enough to be told.
 fn named(host: String) -> String {
   case
-    host != "" && bit_array.byte_size(bit_array.from_string(host)) <= host_limit
+    host != ""
+    && bit_array.byte_size(bit_array.from_string(host)) <= host_limit
+    // A line break would forge lines of the log.
+    && !string.contains(host, "\n")
+    && !string.contains(host, "\u{001b}")
   {
     True -> string.lowercase(host)
     False -> unreadable

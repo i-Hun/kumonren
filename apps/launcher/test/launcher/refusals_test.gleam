@@ -1,4 +1,5 @@
 import gleam/erlang/process.{type Subject}
+import gleam/int
 import gleam/list
 import gleam/result
 import launcher/refusals
@@ -82,5 +83,21 @@ pub fn a_full_queue_is_logged_and_takes_no_more_test() -> Nil {
       assert process.receive(asked, 100) == Error(Nil)
     }
     _ -> Nil
+  }
+}
+
+pub fn one_sandbox_cannot_crowd_out_the_others_test() -> Nil {
+  let #(queue, _, log) = queue(60_000, 40)
+  list.repeat(Nil, 45)
+  |> list.index_map(fn(_, n) { int.to_string(n) <> ".org" })
+  |> list.each(fn(host) { refusals.add(queue, "a-1", host) })
+  refusals.add(queue, "b-2", "a.org")
+  assert logged(log, "sandbox b-2 denied: a.org")
+}
+
+fn logged(log: Subject(String), line: String) -> Bool {
+  case process.receive(log, 1000) {
+    Ok(found) -> found == line || logged(log, line)
+    Error(Nil) -> False
   }
 }

@@ -18,6 +18,9 @@ pub type Settings {
 
 pub const settings = Settings(window_ms: 10_000, retry_ms: 2000, capacity: 256)
 
+/// So that one sandbox cannot fill the queue of the others.
+const per_sandbox = 32
+
 /// Sandbox and host.
 pub type Report =
   fn(String, String) -> Result(Nil, Nil)
@@ -116,7 +119,9 @@ fn take(
       now - at < settings.window_ms || list.contains(state.pending, other)
     })
   let state = State(..state, taken:)
-  case dict.has_key(taken, key), dict.size(taken) < settings.capacity {
+  let own = list.count(dict.keys(taken), fn(other) { other.0 == key.0 })
+  let room = dict.size(taken) < settings.capacity && own < per_sandbox
+  case dict.has_key(taken, key), room {
     True, _ -> state
     False, False -> {
       case state.full {
