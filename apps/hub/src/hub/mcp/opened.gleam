@@ -9,6 +9,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/context.{type Context}
+import hub/file_api
 import hub/held_call.{type Call}
 import hub/mcp/free_call
 import hub/previous_result
@@ -102,7 +103,9 @@ fn known(
     Error(refusal) -> reply.refuse(refusal)
     Ok(entries) -> {
       let written =
-        list.map(entries, fn(entry) { previous_result.by_people(entry.text) })
+        list.map(entries, fn(entry) {
+          previous_result.by_people(entry.text) |> file_api.without_files
+        })
       case
         mcp_calls.may_open(context.db, session_id:, server:, address:, written:)
       {

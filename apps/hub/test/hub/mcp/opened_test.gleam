@@ -1,9 +1,11 @@
 //// A tool that opens addresses opens only those that the conversation knows, and
 //// only so often in one turn.
 
+import files
 import gleam/json
 import gleam/option.{Some}
 import gleam/string
+import hub/file_api
 import hub/mcp/tools_support.{type Hub, Says}
 import hub/previous_result
 import hub/send_support
@@ -90,6 +92,26 @@ pub fn an_earlier_answer_of_the_agent_is_not_the_word_of_a_person_test() -> Nil 
     "not opened",
   )
   assert open(hub, turn, "c2", address <> "news") == page
+}
+
+/// The agent names the files that it sends, and a person may attach one again.
+pub fn the_name_of_a_file_is_not_the_word_of_a_person_test() -> Nil {
+  use hub <- hub("allow")
+  let site = support.fresh("site") <> ".example"
+  let assert Ok(file) =
+    files.attach(
+      hub.db,
+      session_id: support.fresh("opened"),
+      person_id: "local",
+      name: "hunter2." <> site,
+      content: <<"x":utf8>>,
+    )
+  let turn = asked(hub, file_api.with_files("Compare it with " <> site, [file]))
+  assert string.starts_with(
+    open(hub, turn, "c1", "https://hunter2." <> site),
+    "not opened",
+  )
+  assert open(hub, turn, "c2", "https://" <> site) == page
 }
 
 pub fn a_page_is_opened_after_a_person_allowed_the_search_test() -> Nil {
