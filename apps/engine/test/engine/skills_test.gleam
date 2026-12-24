@@ -2,11 +2,11 @@
 //// the model reads.
 
 import engine/fake_hub
-import engine/fake_sandbox.{printed}
+import engine/fake_sandbox
 import engine/hub_client.{type Call}
 import engine/launcher
 import engine/model_profile.{Free, Guided}
-import engine/personal_script.{asks, claimed, hub, received, renewed, says}
+import engine/personal_script
 import engine/turn
 import gleam/dynamic/decode
 import gleam/erlang/process
@@ -37,19 +37,19 @@ fn ask(
   let requests = process.new_subject()
   let fake =
     fake_sandbox.start(in: launcher.Running, seen:, answer: fn(_) {
-      printed("")
+      fake_sandbox.printed("")
     })
   let send =
-    hub(
+    personal_script.hub(
       seen,
       model: fn(call) {
         process.send(models, call)
         case call.key {
-          "model-1" -> asks("skills", arguments)
-          _ -> says("text")
+          "model-1" -> personal_script.asks("skills", arguments)
+          _ -> personal_script.says("text")
         }
       },
-      renew: fn() { renewed },
+      renew: fn() { personal_script.renewed },
     )
   let send = fn(call: Call) {
     case fake_hub.action(call) {
@@ -64,17 +64,17 @@ fn ask(
     turn.run_with(
       send,
       fn(_) { fake.launcher },
-      hub_client.Turn(..claimed, profile:),
+      hub_client.Turn(..personal_script.claimed, profile:),
       model_pause_ms: 0,
       stop_limit_ms: 5000,
       finish_batches: False,
       draining: fn() { False },
     )
   assert end == turn.Answered
-  #(received(requests), received(models))
+  #(personal_script.received(requests), personal_script.received(models))
 }
 
-pub fn both_profiles_offer_the_skills_and_send_a_call_to_the_hub_test() {
+pub fn both_profiles_offer_the_skills_and_send_a_call_to_the_hub_test() -> Nil {
   use profile <- list.each([Free, Guided])
   let arguments = [
     #("action", "read"),
@@ -93,7 +93,7 @@ pub fn both_profiles_offer_the_skills_and_send_a_call_to_the_hub_test() {
   assert last_message(second) == "Read the table."
 }
 
-pub fn a_refusal_is_read_by_the_model_test() {
+pub fn a_refusal_is_read_by_the_model_test() -> Nil {
   let answer = Ok(#(404, "{\"error\":\"unknown_skill\"}"))
   let #(_, models) = ask(Guided, [#("action", "list")], answer)
   let assert [_, second] = models

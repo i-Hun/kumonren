@@ -7,7 +7,7 @@ import gleam/list
 import gleam/option.{None}
 import gleam/string
 import hub/access
-import hub/company_people.{someone}
+import hub/company_people
 import hub/context.{type Context}
 import hub/support.{type Turn}
 import people.{type Person}
@@ -135,7 +135,12 @@ fn list_named(context: Context, turn: Turn, words: String) -> String {
   body
 }
 
-fn read(context: Context, turn: Turn, scope: String, name: String) {
+fn read(
+  context: Context,
+  turn: Turn,
+  scope: String,
+  name: String,
+) -> #(Int, String) {
   ask(context, turn, [
     #("action", "read"),
     #("scope", scope),
@@ -161,12 +166,12 @@ fn share(db: pog.Connection, scope: String, name: String, with: String) -> Nil {
 
 const unknown = #(404, "{\"error\":\"unknown_skill\"}")
 
-pub fn an_agent_reads_only_what_its_person_may_use_test() {
+pub fn an_agent_reads_only_what_its_person_may_use_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
-  let person = someone(db, "Reader")
+  let person = company_people.someone(db, "Reader")
   let own = "personal/" <> person.id
-  let theirs = "personal/" <> someone(db, "Other").id
+  let theirs = "personal/" <> company_people.someone(db, "Other").id
   let team = "team/" <> support.fresh("t")
   let name = support.fresh("s")
   list.each([own, theirs, team], skill(db, _, name))
@@ -188,12 +193,12 @@ pub fn an_agent_reads_only_what_its_person_may_use_test() {
   assert !string.contains(list_named(context, turn, name), theirs)
 }
 
-pub fn the_agent_of_a_team_reads_nothing_of_the_person_test() {
+pub fn the_agent_of_a_team_reads_nothing_of_the_person_test() -> Nil {
   use db <- support.with_database
   let context = support.with_sandboxes(support.hub(db, None))
   support.drain(context)
   use admin <- company_people.with_administrator(db)
-  let person = someone(db, "Member")
+  let person = company_people.someone(db, "Member")
   let team = company_people.team_of(db, admin, person.id)
   let asked = "team/" <> team
   let other = "team/" <> company_people.team_of(db, admin, person.id)
@@ -217,10 +222,10 @@ pub fn the_agent_of_a_team_reads_nothing_of_the_person_test() {
   assert read(context, turn, outside, name) == unknown
 }
 
-pub fn one_list_is_bounded_and_keeps_each_skill_to_one_line_test() {
+pub fn one_list_is_bounded_and_keeps_each_skill_to_one_line_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
-  let person = someone(db, "Reader")
+  let person = company_people.someone(db, "Reader")
   let own = "personal/" <> person.id
   let stem = support.fresh("s")
   let long = "\"First\\r\\nsecond\\nthird " <> string.repeat("x", 300) <> "\""
@@ -235,11 +240,11 @@ pub fn one_list_is_bounded_and_keeps_each_skill_to_one_line_test() {
   assert list.all(lines, fn(line) { string.length(line) < 400 })
 }
 
-pub fn only_the_engine_that_holds_the_turn_reads_test() {
+pub fn only_the_engine_that_holds_the_turn_reads_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
-  let first = own_turn(context, someone(db, "Reader"))
-  let second = own_turn(context, someone(db, "Reader"))
+  let first = own_turn(context, company_people.someone(db, "Reader"))
+  let second = own_turn(context, company_people.someone(db, "Reader"))
   let fields = [#("action", json.string("list"))]
   let with = fn(token) {
     support.call(context, first, token, "skills", "k", fields)
@@ -253,10 +258,10 @@ pub fn only_the_engine_that_holds_the_turn_reads_test() {
   Nil
 }
 
-pub fn a_request_without_an_action_is_refused_test() {
+pub fn a_request_without_an_action_is_refused_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
-  let turn = own_turn(context, someone(db, "Reader"))
+  let turn = own_turn(context, company_people.someone(db, "Reader"))
   assert ask(context, turn, [#("action", "write")])
     == #(422, "{\"error\":\"invalid_body\"}")
 }
