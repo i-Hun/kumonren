@@ -53,6 +53,28 @@ where task_id = $1;
   |> pog.execute(db)
 }
 
+/// A row that a hub from before this column wrote.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn forget_created_review(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A row that a hub from before this column wrote.
+update tasks.task
+set created_review_required = null
+where task_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `hold_task` query
 /// defined in `./test/tasks/db/sql/hold_task.sql`.
 ///
