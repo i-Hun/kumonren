@@ -18,6 +18,7 @@ HERE = Path(__file__).resolve().parent
 COMPOSE = HERE.parents[2] / "deploy/compose/compose.yaml"
 HUB_PORT = int(os.environ.get("SCENARIO_HUB_PORT", "4320"))
 KEYCLOAK_PORT = int(os.environ.get("SCENARIO_KEYCLOAK_PORT", "4321"))
+SERVERS_PORT = int(os.environ.get("SCENARIO_SERVERS_PORT", "4322"))
 HUB = "https://hub.test"
 KEYCLOAK = f"https://keycloak.test:{KEYCLOAK_PORT}"
 SECRETS = (
@@ -32,8 +33,9 @@ MODEL = {
     "KUMOREN_INPUT_PRICE": "1", "KUMOREN_OUTPUT_PRICE": "1",
     "KUMOREN_MAX_OUTPUT_TOKENS": "1000", "KUMOREN_CONTEXT_TOKENS": "32000",
     "KUMOREN_MODEL_URL": "http://provider:8080/v1", "KUMOREN_MODEL_TIMEOUT_SECONDS": "20",
-    "KUMOREN_CLAIM_SECONDS": "10", "KUMOREN_BUDGET_MICRO": "1",
-    "KUMOREN_TURN_LIMIT_MICRO": "1", "KUMOREN_TURN_REQUEST_LIMIT": "1",
+    # The scenario renews no claim.
+    "KUMOREN_CLAIM_SECONDS": "900", "KUMOREN_BUDGET_MICRO": "1000",
+    "KUMOREN_TURN_LIMIT_MICRO": "100", "KUMOREN_TURN_REQUEST_LIMIT": "4",
 }
 
 
@@ -58,6 +60,7 @@ class Stack:
         self.settings = {name: secrets.token_hex(32) for name in SECRETS} | MODEL | {
             "SCENARIO_HUB_PORT": str(HUB_PORT),
             "SCENARIO_KEYCLOAK_PORT": str(KEYCLOAK_PORT),
+            "SCENARIO_SERVERS_PORT": str(SERVERS_PORT),
             "KUMOREN_OIDC_ISSUER": f"{KEYCLOAK}/realms/acme",
             "KUMOREN_OIDC_CLIENT_ID": "kumoren",
             "KUMOREN_PUBLIC_URL": HUB,
@@ -181,18 +184,20 @@ class Browser:
         self.cookies = {}
 
     def open(self, url, form=None):
+        if form is None:
+            return self.send("GET", url)
+        return self.send("POST", url, urllib.parse.urlencode(form),
+                         {"content-type": "application/x-www-form-urlencoded"})
+
+    def send(self, method, url, body=None, more=None):
         parts = urllib.parse.urlsplit(url)
         kept = self.cookies.setdefault(parts.hostname, {})
-        headers = {"host": parts.netloc,
+        headers = {"host": parts.netloc, **(more or {}),
                    "cookie": "; ".join(f"{name}={value}" for name, value in kept.items())}
-        body = None
-        if form is not None:
-            body = urllib.parse.urlencode(form)
-            headers["content-type"] = "application/x-www-form-urlencoded"
         connection = self.stack.connect(parts.hostname)
         try:
             target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
-            connection.request("GET" if form is None else "POST", target, body, headers)
+            connection.request(method, target, body, headers)
             reply = Reply(connection.getresponse())
         finally:
             connection.close()
