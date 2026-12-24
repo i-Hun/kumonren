@@ -1,0 +1,184 @@
+//// Work that no request of a person asks for. Every copy of the hub asks for
+//// the run of each period, and the number of the period is the key of the job:
+//// one job exists for all copies. A job may run again after a crash, so every
+//// task is safe to repeat.
+
+import gleam/erlang/process.{type Subject}
+import gleam/int
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/otp/actor
+import gleam/otp/supervision
+import gleam/result
+import gleam/string
+import gleam/time/timestamp
+import hub/guard
+import jobs
+import pog
+import usage
+import wisp
+
+const hour = 3600
+
+const day = 86_400
+
+/// A reservation is sent at once. One that waits a day has lost its hub.
+const unsent_after = day
+
+/// How long the key and the error of a finished job are kept.
+const keep_jobs = 2_592_000
+
+/// How often a copy asks. Shorter than every period.
+const every_ms = 60_000
+
+/// Attempts of one period. The next period tries again anyway.
+const attempts = 3
+
+pub type Task {
+  Task(
+    /// The queue of its jobs.
+    name: String,
+    period_seconds: Int,
+    /// Returns how many records it changed.
+    run: fn() -> Result(Int, String),
+  )
+}
+
+/// The list of the installation, with the reasons in `docs/MAINTENANCE.md`.
+pub fn tasks(db: pog.Connection) -> List(Task) {
+  [
+    Task("maintenance_unsent_holds", hour, fn() {
+      release_unsent(db, older_than_seconds: unsent_after)
+    }),
+    Task("maintenance_finished_jobs", day, fn() {
+      jobs.drop_finished(db, older_than_seconds: keep_jobs)
+      |> result.map_error(string.inspect)
+    }),
+  ]
+}
+
+/// Returns the money of the requests that will not be sent.
+pub fn release_unsent(
+  db: pog.Connection,
+  older_than_seconds older_than_seconds: Int,
+) -> Result(Int, String) {
+  use requests <- result.try(
+    usage.unsent(db, older_than_seconds)
+    |> result.map_error(string.inspect),
+  )
+  let store = usage.postgres(db)
+  use released, request_id <- list.try_fold(requests, 0)
+  case usage.release(store, request_id:) {
+    Ok(usage.Done) -> Ok(released + 1)
+    // Another pass or a late sender was first.
+    Ok(usage.Repeated)
+    | Error(usage.AlreadySent)
+    | Error(usage.AlreadySettled)
+    | Error(usage.AlreadyReleased) -> Ok(released)
+    Error(usage.Invalid(_) as refusal)
+    | Error(usage.LimitReached(_) as refusal)
+    | Error(usage.Failed(_) as refusal)
+    | Error(usage.UnknownBudget as refusal)
+    | Error(usage.BudgetExhausted as refusal)
+    | Error(usage.TurnLimitReached as refusal)
+    | Error(usage.TurnRequestsExhausted as refusal)
+    | Error(usage.RequestIdReused as refusal)
+    | Error(usage.UnknownRequest as refusal)
+    | Error(usage.NotSent as refusal)
+    | Error(usage.SettledDifferently as refusal)
+    | Error(usage.TryAgain as refusal) -> Error(string.inspect(refusal))
+  }
+}
+
+/// Asks for the run of the period that holds this moment.
+pub fn ask(
+  db: pog.Connection,
+  task: Task,
+  at unix_seconds: Int,
+) -> Result(jobs.Receipt, jobs.EnqueueRefusal) {
+  jobs.enqueue(
+    db,
+    queue: task.name,
+    key: int.to_string(unix_seconds / task.period_seconds),
+    payload: "",
+    attempts:,
+  )
+}
+
+/// Runs the jobs of one task. A failure is stored with the job and logged.
+pub fn worker(task: Task) -> jobs.Worker {
+  use _ <- jobs.worker(queue: task.name, lease_seconds: 300, idle_ms: 5000)
+  case task.run() {
+    Ok(_) -> jobs.done
+    Error(reason) -> {
+      wisp.log_error(task.name <> " failed: " <> reason)
+      jobs.retry(reason)
+    }
+  }
+}
+
+/// The process that asks, at its start and then once a period of `period_ms`.
+pub fn supervised(
+  db: pog.Connection,
+  tasks: List(Task),
+) -> supervision.ChildSpecification(Nil) {
+  supervision.worker(fn() { start(db, tasks, period_ms: every_ms) })
+}
+
+pub fn start(
+  db: pog.Connection,
+  tasks: List(Task),
+  period_ms period_ms: Int,
+) -> actor.StartResult(Nil) {
+  actor.new_with_initialiser(1000, fn(tick: Subject(Nil)) {
+    process.send(tick, Nil)
+    actor.initialised(tick) |> Ok
+  })
+  |> actor.on_message(fn(tick, _) {
+    guard.run("maintenance not asked for", fn() { ask_all(db, tasks) })
+    process.send_after(tick, period_ms, Nil)
+    actor.continue(tick)
+  })
+  |> actor.start
+}
+
+fn ask_all(db: pog.Connection, tasks: List(Task)) -> Nil {
+  let #(now, _) =
+    timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
+  use task <- list.each(tasks)
+  case ask(db, task, at: now) {
+    Ok(_) -> Nil
+    Error(refusal) ->
+      wisp.log_warning(
+        task.name <> " not asked for: " <> string.inspect(refusal),
+      )
+  }
+}
+
+/// One line for each task: its last run and the newest error.
+pub fn report(db: pog.Connection, tasks: List(Task)) -> Result(String, String) {
+  use lines <- result.map(
+    list.try_map(tasks, fn(task) {
+      use last <- result.map(
+        jobs.last_run(db, queue: task.name)
+        |> result.map_error(string.inspect),
+      )
+      task.name
+      <> case last {
+        None -> ": not run"
+        Some(run) ->
+          ": "
+          <> run.state
+          <> ", attempt "
+          <> int.to_string(run.attempt)
+          <> " at "
+          <> run.attempted_at
+          <> case run.last_error {
+            None -> ""
+            Some(error) -> ", last error: " <> error
+          }
+      }
+    }),
+  )
+  string.join(lines, "\n")
+}
