@@ -5,6 +5,7 @@ import engine/personal_script as personal
 import engine/renewal
 import engine/workers
 import gleam/erlang/process.{type Pid, type Subject}
+import gleam/list
 import gleam/string
 
 // Keep claim replies in the test process. A worker can only learn of an
@@ -14,6 +15,14 @@ type Attempt {
 }
 
 fn start(count: Int, serve: hub_client.Send) -> #(Pid, Subject(Attempt)) {
+  start_until(count, serve, fn() { False })
+}
+
+fn start_until(
+  count: Int,
+  serve: hub_client.Send,
+  draining: fn() -> Bool,
+) -> #(Pid, Subject(Attempt)) {
   let claims = process.new_subject()
   let send = fn(call: Call) {
     case fake_hub.action(call) {
@@ -25,7 +34,7 @@ fn start(count: Int, serve: hub_client.Send) -> #(Pid, Subject(Attempt)) {
     }
   }
   let settings = config.Config("http://hub", "secret", False, count)
-  let assert Ok(tree) = workers.start(settings, send, fn() { False })
+  let assert Ok(tree) = workers.start(settings, send, draining)
   process.unlink(tree.pid)
   #(tree.pid, claims)
 }
@@ -130,6 +139,70 @@ fn grant(attempt: Attempt, id: String, token: String) -> Nil {
   process.send(attempt.reply, Ok(#(200, body)))
 }
 
+/// Nothing to claim costs the hub one question a second, not one for each worker.
+pub fn one_idle_worker_asks_for_the_whole_engine_test() -> Nil {
+  let #(tree, claims) = start(4, fn(_) { Error(Nil) })
+  let first = next(claims)
+  assert process.receive(claims, 300) == Error(Nil)
+  process.send(first.reply, Ok(#(204, "")))
+  assert process.receive(claims, 500) == Error(Nil)
+  let again = next(claims)
+  assert again.worker == first.worker
+  // An unknown outcome belongs to the worker whose key it is.
+  process.send(again.reply, Error(Nil))
+  let retry = next(claims)
+  assert #(retry.worker, retry.key) == #(again.worker, again.key)
+  assert process.receive(claims, 300) == Error(Nil)
+  renewal.stop(tree)
+}
+
+pub fn a_full_queue_fills_all_workers_without_a_pause_test() -> Nil {
+  let #(tree, claims) = start(3, fn(_) { personal.for_a_minute() })
+  let first = next(claims)
+  // An idle worker pauses only after an answer without a turn.
+  assert process.receive(claims, 300) == Error(Nil)
+  grant(first, "a", "a")
+  let assert Ok(second) = process.receive(claims, 900)
+  grant(second, "b", "b")
+  let assert Ok(third) = process.receive(claims, 900)
+  grant(third, "c", "c")
+  assert process.receive(claims, 300) == Error(Nil)
+  renewal.stop(tree)
+  let workers = [first.worker, second.worker, third.worker]
+  assert list.unique(workers) == workers
+}
+
+pub fn a_dead_worker_does_not_hold_up_the_others_test() -> Nil {
+  let #(tree, claims) = start(2, fn(_) { Error(Nil) })
+  let first = next(claims)
+  process.kill(first.worker)
+  let second = next(claims)
+  assert second.worker != first.worker
+  assert second.key != first.key
+  assert process.receive(claims, 300) == Error(Nil)
+  renewal.stop(tree)
+}
+
+pub fn waiting_workers_end_when_the_engine_drains_test() -> Nil {
+  let gate = process.new_name("test_admission")
+  let assert Ok(Nil) = process.register(process.self(), gate)
+  let #(tree, claims) =
+    start_until(3, fn(_) { Error(Nil) }, fn() {
+      process.named(gate) == Error(Nil)
+    })
+  let monitor = process.monitor(tree)
+  let first = next(claims)
+  assert process.receive(claims, 300) == Error(Nil)
+  let assert Ok(Nil) = process.unregister(gate)
+  process.send(first.reply, Ok(#(204, "")))
+  let down =
+    process.new_selector()
+    |> process.select_specific_monitor(monitor, fn(_) { Nil })
+    |> process.selector_receive(2500)
+  assert down == Ok(Nil)
+  assert process.receive(claims, 0) == Error(Nil)
+}
+
 pub fn a_killed_worker_does_not_restart_its_turn_or_its_sibling_test() -> Nil {
   let dispatched = process.new_subject()
   let resumed = process.new_subject()
@@ -159,16 +232,16 @@ pub fn a_killed_worker_does_not_restart_its_turn_or_its_sibling_test() -> Nil {
   }
   let #(tree, claims) = start(2, send)
   let first = next(claims)
-  let sibling = next(claims)
   grant(first, "a", "old")
+  let sibling = next(claims)
   assert process.receive(dispatched, 2000) == Ok("old")
   process.kill(first.worker)
+  grant(sibling, "b", "sibling")
   let replacement = next(claims)
   assert replacement.key != first.key
   assert replacement.worker != first.worker
-  grant(sibling, "b", "sibling")
+  assert replacement.worker != sibling.worker
   assert process.receive(finished, 2000) == Ok("sibling")
-  assert next(claims).worker == sibling.worker
   // The old grant has a three-second lease. No local replay while it lives.
   assert process.receive(dispatched, 3000) == Error(Nil)
   grant(replacement, "a", "new")
@@ -176,6 +249,7 @@ pub fn a_killed_worker_does_not_restart_its_turn_or_its_sibling_test() -> Nil {
   assert request.key == "model-2"
   assert string.contains(request.body, "tool_call_id")
   assert process.receive(dispatched, 0) == Error(Nil)
+  assert next(claims).worker == sibling.worker
   renewal.stop(tree)
   process.kill(journal.pid)
   process.kill(other.pid)

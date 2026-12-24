@@ -22,7 +22,7 @@ The model picks each step but must not rewrite evidence; waits may outlive the p
 
 ## Workers
 
-Static `OneForOne` runs fixed claim loops. Workers restart with fresh keys, never turns. Ordinary empty polls rotate keys. After an unknown outcome, keep the key across all 204s until a grant or definitive refusal: retries can overtake the original. The hub serializes shared sandboxes because Stop affects every session. [Shutdown](../ARCHITECTURE.md#shutdown) hands off between steps.
+Static `OneForOne` runs fixed claim loops. Workers restart with fresh keys, never turns. Only one idle worker polls. Empty polls rotate keys. After an unknown outcome, keep the key across all 204s until a grant or definitive refusal: retries can overtake the original. The hub serializes shared sandboxes because Stop affects every session. [Shutdown](../ARCHITECTURE.md#shutdown) hands off between steps.
 
 ## Loop (amended 2026-12-22)
 We ported the [oh-my-pi](https://github.com/can1357/oh-my-pi) loop ([NOTICE](../../NOTICE)). Precedence: Kumoren ADRs, Omnara's executor architecture, oh-my-pi behaviour.

@@ -30,6 +30,8 @@ pub type Launcher {
 pub type Config {
   Config(
     database_url: String,
+    /// How many connections this hub holds.
+    database_connections: Int,
     /// Bearer token of the local user.
     access_token: String,
     /// Where the people of a company sign in. Without it the browser too takes
@@ -126,6 +128,13 @@ pub fn load() -> Result(Config, ConfigError) {
 
 pub fn read(get: Get) -> Result(Config, ConfigError) {
   use database_url <- result.try(required(get, "DATABASE_URL"))
+  use database_connections <- result.try(within(
+    get,
+    "KUMOREN_DATABASE_CONNECTIONS",
+    default: 20,
+    from: 1,
+    to: 200,
+  ))
   use access_token <- result.try(token(get, "KUMOREN_TOKEN"))
   use company <- result.try(company.read(get) |> result.map_error(problem))
   use engine_token <- result.try(token(get, "KUMOREN_ENGINE_TOKEN"))
@@ -138,21 +147,21 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     turn_key_setting.read(get, [access_token, engine_token])
     |> result.map_error(problem),
   )
-  use turn_seconds <- result.try(seconds(
+  use turn_seconds <- result.try(within(
     get,
     "KUMOREN_TURN_SECONDS",
     default: turn_seconds_maximum,
     from: 1,
     to: turn_seconds_maximum,
   ))
-  use claim_seconds <- result.try(seconds(
+  use claim_seconds <- result.try(within(
     get,
     "KUMOREN_CLAIM_SECONDS",
     default: claim_seconds_default,
     from: claim_seconds_minimum,
     to: claim_seconds_maximum,
   ))
-  use approval_seconds <- result.try(seconds(
+  use approval_seconds <- result.try(within(
     get,
     "KUMOREN_APPROVAL_SECONDS",
     default: 3600,
@@ -214,6 +223,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   let bind = get("BIND") |> result.unwrap("127.0.0.1")
   Config(
     database_url:,
+    database_connections:,
     access_token:,
     company:,
     engine_token:,
@@ -288,7 +298,7 @@ fn positive(get: Get, name: String) -> Result(Int, ConfigError) {
   }
 }
 
-fn seconds(
+fn within(
   get: Get,
   name: String,
   default default: Int,
@@ -298,9 +308,9 @@ fn seconds(
   case get(name) {
     Error(Nil) -> Ok(default)
     Ok(_) -> {
-      use seconds <- result.try(positive(get, name))
-      case seconds >= minimum && seconds <= maximum {
-        True -> Ok(seconds)
+      use value <- result.try(positive(get, name))
+      case value >= minimum && value <= maximum {
+        True -> Ok(value)
         False -> Error(Invalid(name))
       }
     }

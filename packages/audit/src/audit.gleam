@@ -4,6 +4,7 @@
 //// cannot import this file.
 
 import audit/domain
+import audit/find_positions/postgres as find_positions
 import audit/follow_turn/handler as follow_handler
 import audit/follow_turn/postgres as follow_postgres
 import audit/list_actions/postgres as list_actions
@@ -83,6 +84,12 @@ pub type Next {
   Wait(after: Int)
   /// The page reaches the final event. Nothing follows it.
   Ended
+}
+
+/// How far the journal of a turn goes. `final_sequence` is the number of the
+/// event that ended the turn.
+pub type Position {
+  Position(turn_id: String, last_sequence: Int, final_sequence: Option(Int))
 }
 
 pub type Refusal {
@@ -263,6 +270,16 @@ pub fn events_after(
     Error(follow_handler.TryAgain) -> Error(TryAgain)
     Error(follow_handler.Failed(detail:)) -> Error(Failed(detail))
   }
+}
+
+/// How far the journals of these turns go, in any order and in one question
+/// for all of them. A turn without events is not in the answer. A reader whose
+/// number differs has something to read with `events_after`.
+pub fn positions(
+  db: pog.Connection,
+  turn_ids: List(String),
+) -> Result(List(Position), storage.Failure) {
+  find_positions.find(db, turn_ids, Position)
 }
 
 fn to_next(next: follow_handler.Next) -> Next {

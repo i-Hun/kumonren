@@ -3,6 +3,7 @@
 import audit
 import gleam/bit_array
 import gleam/crypto
+import gleam/erlang/process
 import gleam/list
 import gleam/option.{type Option}
 import gleam/result
@@ -16,6 +17,7 @@ import hub/model_profile.{type ModelProfile}
 import hub/model_record
 import hub/person_answers
 import hub/reports
+import hub/turn_events/watcher
 import hub/web_ui
 import identity
 import mattermost
@@ -104,6 +106,8 @@ pub type Context {
     input_tokens: Int,
     /// The journal of a turn, read by number.
     journal: audit.Journal,
+    /// The process that wakes the open event streams.
+    watcher: process.Name(watcher.Message),
     /// The boards of tasks.
     tasks: tasks.Store,
     documents: mcp_hub.DocumentStore,
@@ -169,6 +173,7 @@ pub fn build(
     history: history.postgres(db),
     input_tokens: config.input_tokens,
     journal: audit.postgres(db),
+    watcher: process.new_name("turn_watcher"),
     tasks: tasks.postgres(db),
     documents: mcp_hub.postgres(db),
     meter: claimed_meter(db, _),

@@ -22,13 +22,28 @@ pub type PoolError {
   InvalidDatabaseUrl
 }
 
+/// How long callers may wait for a connection before the pool calls itself slow.
+/// The 50 ms of the driver are far less than any caller of ours waits, so a peak
+/// of a second made them fail. With one second it only makes them wait. When
+/// nobody got a connection sooner for a whole interval, whoever has waited twice
+/// the target is refused with `Unavailable`: under a real overload that is two
+/// to four seconds, before the five after which the driver cuts a transaction.
+const queue_target_ms = 1000
+
+const queue_interval_ms = 1000
+
 pub fn pool(
   name: Name(pog.Message),
   url: String,
   size: Int,
 ) -> Result(pog.Config, PoolError) {
   pog.url_config(name, url)
-  |> result.map(pog.pool_size(_, size))
+  |> result.map(fn(config) {
+    config
+    |> pog.pool_size(size)
+    |> pog.queue_target(queue_target_ms)
+    |> pog.queue_interval(queue_interval_ms)
+  })
   |> result.replace_error(InvalidDatabaseUrl)
 }
 

@@ -20,10 +20,16 @@ const shortest_renew_period_ms = 1000
 /// A stop reaches the engine with the next renewal, and a person waits for it.
 const longest_renew_period_ms = 5000
 
-/// Tries of `post` with the same key after an unknown outcome.
-const report_attempts = 3
+/// One worker asks for a turn while the others wait for it, so a claim without
+/// a reply is given up long before a model call would be. The same key asks
+/// again and gets what the first one got.
+const claim_timeout_ms = 30_000
 
-const report_pause_ms = 1000
+/// The first pause of `post` after no clear answer, and the longest one. Both
+/// are shorter for a short lease: some tries must fit into it.
+const first_pause_ms = 1000
+
+const longest_pause_ms = 10_000
 
 pub type Call {
   Call(path: String, token: String, key: String, body: String, timeout_ms: Int)
@@ -99,7 +105,13 @@ pub fn http(base_url: String) -> Send {
 
 pub fn claim(send: Send, engine_token: String, key: String) -> Claim {
   let call =
-    Call("/internal/v1/turns/claim", engine_token, key, "{}", timeout_ms:)
+    Call(
+      "/internal/v1/turns/claim",
+      engine_token,
+      key,
+      "{}",
+      timeout_ms: claim_timeout_ms,
+    )
   case send(call) {
     Ok(#(204, _)) -> NothingToClaim
     Ok(#(200, body)) ->
@@ -223,22 +235,19 @@ fn report(
   post(send, turn, action, action, body, decode.success(Nil))
 }
 
-fn repeat(
-  attempts: Int,
-  run: fn() -> Result(a, PortError),
-) -> Result(a, PortError) {
-  let outcome = run()
-  case outcome == Error(agent_loop.unavailable()) && attempts > 1 {
-    True -> {
-      process.sleep(report_pause_ms)
-      repeat(attempts - 1, run)
-    }
-    False -> outcome
+/// Sleeps this long and up to a half longer, so that the engines which a busy
+/// hub refused together do not come back together.
+pub fn pause(ms: Int) -> Nil {
+  case ms > 0 {
+    True -> process.sleep(ms + int.random(ms / 2 + 1))
+    False -> Nil
   }
 }
 
 /// A request that the hub serves once for one key, or that changes nothing: it
-/// is repeated with the same key when no clear reply came.
+/// is repeated with the same key while no clear answer comes. After a lease
+/// without one the hub may give the turn to another engine, so nothing is won by
+/// asking longer. If that happened before, the hub refuses with `claim_lost`.
 pub fn post(
   send: Send,
   turn: Turn,
@@ -248,11 +257,35 @@ pub fn post(
   decoder: Decoder(a),
 ) -> Result(a, PortError) {
   let text = json.object(body) |> json.to_string
-  use <- repeat(report_attempts)
-  decode_reply(
-    send(Call(path(turn, action), turn.token, key, text, timeout_ms:)),
-    decoder,
-  )
+  let ask = fn() {
+    send(Call(path(turn, action), turn.token, key, text, timeout_ms:))
+    |> decode_reply(decoder)
+  }
+  let outcome = ask()
+  // The lease counts from here: a call may have waited long for no answer.
+  let lease_ms = turn.claim_seconds * 1000
+  let until = ffi.monotonic_ms() + lease_ms
+  let longest = int.min(longest_pause_ms, lease_ms / 10)
+  let first = int.min(first_pause_ms, longest)
+  repeat(outcome, ask, first, longest, until)
+}
+
+fn repeat(
+  outcome: Result(a, PortError),
+  ask: fn() -> Result(a, PortError),
+  pause_ms: Int,
+  longest_ms: Int,
+  until: Int,
+) -> Result(a, PortError) {
+  let unclear = outcome == Error(agent_loop.unavailable())
+  case unclear && ffi.monotonic_ms() < until {
+    True -> {
+      pause(pause_ms)
+      let next_ms = int.min(pause_ms * 2, longest_ms)
+      repeat(ask(), ask, next_ms, longest_ms, until)
+    }
+    False -> outcome
+  }
 }
 
 pub fn decode_reply(

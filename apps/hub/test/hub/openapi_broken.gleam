@@ -58,8 +58,7 @@ pub fn database_defect(context: Context, run: fn(Context) -> a) -> a {
 }
 
 fn database_at(context: Context, url: String, run: fn(Context) -> a) -> a {
-  let assert Ok(config) = storage.pool(process.new_name("broken"), url, 1)
-  let assert Ok(started) = pog.start(config)
+  let started = broken_pool(url)
   let answer = run(Context(..context, db: started.data))
   process.send_exit(started.pid)
   answer
@@ -76,11 +75,22 @@ pub fn boards_defect(context: Context, run: fn(Context) -> a) -> a {
 }
 
 fn boards_at(context: Context, url: String, run: fn(Context) -> a) -> a {
-  let assert Ok(config) = storage.pool(process.new_name("broken"), url, 1)
-  let assert Ok(started) = pog.start(config)
+  let started = broken_pool(url)
   let answer = run(Context(..context, tasks: tasks.postgres(started.data)))
   process.send_exit(started.pid)
   answer
+}
+
+/// It refuses soon: a real pool lets a caller wait for seconds, and these calls
+/// are many. `packages/storage` tests that wait.
+fn broken_pool(url: String) -> actor.Started(pog.Connection) {
+  let assert Ok(config) = storage.pool(process.new_name("broken"), url, 1)
+  let assert Ok(started) =
+    config
+    |> pog.queue_target(50)
+    |> pog.queue_interval(50)
+    |> pog.start
+  started
 }
 
 /// A database of the same server that has none of our tables.

@@ -2,10 +2,12 @@
 //// of a transaction. `DATABASE_URL` must point at a disposable database.
 
 import envoy
+import ffi
 import gleam/dynamic/decode
 import gleam/erlang/atom
 import gleam/erlang/process
 import gleam/int
+import gleam/list
 import gleam/result
 import pog
 import storage.{Unavailable}
@@ -117,4 +119,51 @@ pub fn statement_timeout_is_temporary_test() -> Nil {
       number(tx, "select 1 from pg_sleep(1)")
     })
   assert result == Error(Unavailable)
+}
+
+fn small_pool() -> pog.Connection {
+  let assert Ok(url) = envoy.get("DATABASE_URL")
+  let assert Ok(config) =
+    storage.pool(process.new_name("storage_small"), url, 1)
+  let assert Ok(started) = pog.start(config)
+  started.data
+}
+
+/// Each caller takes the only connection for a tenth of a second, again and
+/// again, so all of them wait for the others.
+pub fn a_short_peak_waits_for_a_connection_test() -> Nil {
+  let db = small_pool()
+  let done = process.new_subject()
+  let hold = fn() {
+    in_transaction(db, fn(_) {
+      process.sleep(100)
+      Ok(Nil)
+    })
+  }
+  list.repeat(Nil, 5)
+  |> list.each(fn(_) {
+    process.spawn_unlinked(fn() {
+      process.send(done, list.repeat(Nil, 7) |> list.map(fn(_) { hold() }))
+    })
+  })
+  list.repeat(Nil, 5)
+  |> list.each(fn(_) {
+    assert process.receive(done, within: 20_000) == Ok(list.repeat(Ok(Nil), 7))
+  })
+}
+
+pub fn a_real_overload_is_refused_within_seconds_test() -> Nil {
+  let db = small_pool()
+  let held = process.new_subject()
+  process.spawn_unlinked(fn() {
+    in_transaction(db, fn(_) {
+      process.send(held, Nil)
+      process.sleep(4900)
+      Ok(Nil)
+    })
+  })
+  assert process.receive(held, within: 5000) == Ok(Nil)
+  let started = ffi.monotonic_ms()
+  assert number(db, "select 1") == Error(Unavailable)
+  assert ffi.monotonic_ms() - started < 4500
 }

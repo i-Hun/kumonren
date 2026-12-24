@@ -161,6 +161,8 @@ pub fn the_tool_is_there_only_when_the_claim_lists_it_test() -> Nil {
 
 pub fn a_hub_that_does_not_answer_leaves_the_outcome_unknown_test() -> Nil {
   let hub = hub(fn() { Error(Nil) }, released)
+  // The hub is asked again for as long as a lease lasts.
+  let claimed = hub_client.Turn(..claimed, claim_seconds: 3)
   let _ = fake_hub.run(hub.send, claimed)
   assert string.contains(journal(hub), "outcome unknown")
   process.kill(hub.pid)

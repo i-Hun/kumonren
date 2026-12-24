@@ -26,6 +26,7 @@ import hub/reports
 import hub/router
 import hub/sandbox_reaper
 import hub/stop_closer
+import hub/turn_events/watcher
 import mist
 import people
 import pog
@@ -33,8 +34,6 @@ import rights
 import storage
 import wisp
 import wisp/wisp_mist
-
-const pool_size = 10
 
 pub fn main() -> Nil {
   let outcome = case argv.load().arguments {
@@ -121,7 +120,7 @@ fn cookie_key(config: Config) -> String {
 
 fn start(config: Config) -> Result(Nil, String) {
   let name = process.new_name("hub_database")
-  case storage.pool(name, config.database_url, pool_size) {
+  case storage.pool(name, config.database_url, config.database_connections) {
     Error(storage.InvalidDatabaseUrl) -> Error("DATABASE_URL is not valid")
     Ok(pool) -> {
       let db = pog.named_connection(name)
@@ -171,8 +170,9 @@ fn start(config: Config) -> Result(Nil, String) {
         |> list.fold(gateway, _, supervisor.add)
         |> supervisor.add(mist.supervised(http))
         |> second_surface
-        // The last one: the pages of the hub do not restart with it.
+        // The last ones: the pages of the hub do not restart with them.
         |> company
+        |> supervisor.add(watcher.supervised(db, context.watcher))
         |> supervisor.start
       case tree {
         Ok(_) ->

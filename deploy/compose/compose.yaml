@@ -36,6 +36,8 @@ services:
       secrets: [HEXPM_READ_API_KEY]
     environment:
       DATABASE_URL: postgres://kumoren:${POSTGRES_PASSWORD:?run up.sh}@postgres:5432/kumoren
+      # Database connections of the hub, 1 to 200.
+      KUMOREN_DATABASE_CONNECTIONS: ${KUMOREN_DATABASE_CONNECTIONS:-20}
       KUMOREN_TOKEN: ${KUMOREN_TOKEN:?run up.sh}
       # Sign-in at a company. Without it the browser takes KUMOREN_TOKEN.
       KUMOREN_OIDC_ISSUER: ${KUMOREN_OIDC_ISSUER:-}

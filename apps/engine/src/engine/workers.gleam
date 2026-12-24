@@ -1,11 +1,14 @@
-//// Fixed claim loops, not supervised turns. Only the hub can reassign work.
+//// Fixed claim loops, not supervised turns. Only the hub can reassign work. Of
+//// the idle ones only the first in the line asks for it.
 
 import engine/config.{type Config}
-import engine/hub_client.{type Send}
+import engine/hub_client.{type Send, type Turn}
+import engine/idle_workers
 import engine/turn
 import gleam/bit_array
+import gleam/bool
 import gleam/crypto
-import gleam/erlang/process
+import gleam/erlang/process.{type Name}
 import gleam/io
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -21,11 +24,12 @@ pub fn start(
   send: Send,
   draining: fn() -> Bool,
 ) -> actor.StartResult(supervisor.Supervisor) {
+  let line = process.new_name("engine_idle_workers")
   // A crash restarts just this slot with no knowledge of its last claim.
   // A normal return means drained, so the last such return ends the tree.
   let child =
     supervision.worker(fn() {
-      let pid = process.spawn(fn() { serve(config, send, draining, None) })
+      let pid = process.spawn(fn() { serve(config, send, draining, line) })
       Ok(actor.Started(pid:, data: Nil))
     })
     |> supervision.restart(supervision.Transient)
@@ -33,6 +37,7 @@ pub fn start(
   let tree =
     supervisor.new(supervisor.OneForOne)
     |> supervisor.auto_shutdown(supervisor.AllSignificant)
+    |> supervisor.add(idle_workers.supervised(line))
   list.repeat(child, config.concurrency)
   |> list.fold(tree, supervisor.add)
   |> supervisor.start
@@ -42,41 +47,52 @@ fn serve(
   config: Config,
   send: Send,
   draining: fn() -> Bool,
-  unresolved: Option(String),
+  line: Name(idle_workers.Message),
 ) -> Nil {
-  case draining() {
-    True -> Nil
-    False -> {
-      let key = option.lazy_unwrap(unresolved, new_key)
-      let next = case hub_client.claim(send, config.engine_token, key) {
-        hub_client.Claimed(claimed) -> {
-          let end =
-            turn.run(
-              send,
-              claimed,
-              pause_ms,
-              finish_batches: config.finish_batches,
-              draining:,
-            )
-          io.println("turn " <> claimed.id <> ": " <> string.inspect(end))
-          None
-        }
-        hub_client.NothingToClaim -> {
-          // An empty retry can overtake the original request at the hub.
-          process.sleep(pause_ms)
-          unresolved
-        }
-        hub_client.Unknown -> {
-          process.sleep(pause_ms)
-          Some(key)
-        }
-        hub_client.ClaimRefused(code:) -> {
-          io.println("claim refused: " <> code)
-          process.sleep(pause_ms)
-          None
-        }
-      }
-      serve(config, send, draining, next)
+  use <- bool.guard(draining(), Nil)
+  idle_workers.enter(line)
+  case ask(config, send, draining, None) {
+    // This process ends, which lets the next idle worker see the same.
+    Error(Nil) -> Nil
+    Ok(claimed) -> {
+      idle_workers.leave(line)
+      let end =
+        turn.run(
+          send,
+          claimed,
+          pause_ms,
+          finish_batches: config.finish_batches,
+          draining:,
+        )
+      io.println("turn " <> claimed.id <> ": " <> string.inspect(end))
+      serve(config, send, draining, line)
+    }
+  }
+}
+
+/// Asks until the hub gives a turn or the engine drains. The worker keeps its
+/// place in the line meanwhile, so an unresolved key stays with the one that
+/// sent it.
+fn ask(
+  config: Config,
+  send: Send,
+  draining: fn() -> Bool,
+  unresolved: Option(String),
+) -> Result(Turn, Nil) {
+  use <- bool.guard(draining(), Error(Nil))
+  let key = option.lazy_unwrap(unresolved, new_key)
+  let again = fn(unresolved) {
+    process.sleep(pause_ms)
+    ask(config, send, draining, unresolved)
+  }
+  case hub_client.claim(send, config.engine_token, key) {
+    hub_client.Claimed(claimed) -> Ok(claimed)
+    // An empty retry can overtake the original request at the hub.
+    hub_client.NothingToClaim -> again(unresolved)
+    hub_client.Unknown -> again(Some(key))
+    hub_client.ClaimRefused(code:) -> {
+      io.println("claim refused: " <> code)
+      again(None)
     }
   }
 }

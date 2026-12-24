@@ -267,7 +267,7 @@ fn ask(
   case completion {
     Error(refusal) -> refused_call.response(context, grant, refusal)
     // Another model than the allowed one answered: the turn fails (ADR-0030).
-    Ok(models.Completion(model:, ..)) if model != grant.model ->
+    Ok(models.Completion(model:, save_failure:, ..)) if model != grant.model ->
       case
         sessions.fail_turn(
           context.turns,
@@ -279,6 +279,7 @@ fn ask(
         Ok(_) -> reply.problem("model_mismatch", 502)
         Error(refusal) -> reply.refuse(refusal)
       }
+      |> refused_call.after_answer(saved: save_failure == None)
     Ok(models.Completion(output:, billing:, save_failure:, retries:, ..)) -> {
       case save_failure {
         None -> Nil
@@ -293,6 +294,7 @@ fn ask(
           )
       }
       respond(output, reply.billed(billing))
+      |> refused_call.after_answer(saved: save_failure == None)
     }
   }
 }
