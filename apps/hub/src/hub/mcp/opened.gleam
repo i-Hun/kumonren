@@ -7,6 +7,7 @@ import gleam/dynamic/decode
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/string
 import hub/context.{type Context}
 import hub/held_call.{type Call}
 import hub/mcp/free_call
@@ -41,15 +42,51 @@ pub fn checked(
   case tool.opens {
     None -> next(None)
     Some(argument) ->
-      case json.parse(call.arguments, decode.at([argument], decode.string)) {
-        Error(_) ->
+      case address(call, tool) {
+        None ->
           send_reply.done("not opened: `" <> argument <> "` must be an address")
-        Ok(address) -> {
+        Some(address) -> {
           use <- known(context, call, tool.server, address)
           next(Some(address))
         }
       }
   }
+}
+
+/// Keeps what the server showed in its answer to a call that a person allowed.
+pub fn shown(
+  context: Context,
+  call: Call,
+  tool: mcp_hub.Tool,
+  outcome: mcp_calls.Outcome,
+) -> Nil {
+  case outcome {
+    mcp_calls.Answered(text: result) -> {
+      let kept =
+        mcp_calls.keep_answer(
+          context.db,
+          turn_id: call.grant.turn_id,
+          call_id: call.id,
+          tool: call.tool,
+          arguments: call.arguments,
+          session_id: call.grant.session_id,
+          address: address(call, tool),
+          result:,
+        )
+      case kept {
+        Ok(Nil) -> Nil
+        Error(refusal) ->
+          wisp.log_error("mcp answer not kept: " <> string.inspect(refusal))
+      }
+    }
+    mcp_calls.Refused(_) | mcp_calls.Failed | mcp_calls.NoAnswer -> Nil
+  }
+}
+
+fn address(call: Call, tool: mcp_hub.Tool) -> Option(String) {
+  use argument <- option.then(tool.opens)
+  json.parse(call.arguments, decode.at([argument], decode.string))
+  |> option.from_result
 }
 
 fn known(

@@ -177,7 +177,9 @@ fn call_once(asker: Asker, call: Call) -> Response {
     True -> {
       let hides = gateway.hides(call.arguments)
       use allowed <- held_call.run(context, call, hides:)
-      send(asker, about, call) |> settle(context, call, allowed, _)
+      let outcome = send(asker, about, call)
+      opened.shown(context, call, about, outcome)
+      settle(context, call, allowed, outcome)
     }
     False -> {
       use address <- opened.checked(context, call, about)

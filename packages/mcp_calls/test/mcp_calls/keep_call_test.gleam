@@ -130,3 +130,29 @@ pub fn a_turn_calls_a_tool_only_so_often_test() -> Nil {
   assert start("c2", "web/read") == Ok(Unfinished)
   assert start("c4", "web/search") == Ok(New)
 }
+
+pub fn calls_at_once_keep_to_the_limit_test() -> Nil {
+  use db <- with_database
+  let turn_id = turn()
+  let answers = process.new_subject()
+  int.range(from: 1, to: 6, with: [], run: list.prepend)
+  |> list.each(fn(number) {
+    use <- process.spawn
+    let assert Ok(answer) =
+      storage.transaction(db, fn(_) { mcp_calls.TryAgain }, fn(tx) {
+        let id = "c" <> int.to_string(number)
+        let answer = start(tx, turn_id, id, "web/read", "{}", Some(2))
+        // The hub writes its action log before the end of the transaction.
+        process.sleep(20)
+        answer
+      })
+    process.send(answers, answer)
+  })
+  let seen =
+    list.repeat(Nil, 5)
+    |> list.map(fn(_) {
+      let assert Ok(answer) = process.receive(answers, 10_000)
+      answer
+    })
+  assert list.count(seen, fn(answer) { answer == New }) == 2
+}

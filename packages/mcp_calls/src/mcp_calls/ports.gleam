@@ -53,6 +53,8 @@ pub type Records {
     /// Stores a result in place of a permission. Whether there was none.
     close: fn(String, String, String) -> Result(Bool, StoreError),
     store_result: fn(String, String, String) -> Result(Nil, StoreError),
+    /// Keeps the answer to a call that has its record elsewhere.
+    keep_answer: fn(Start, String) -> Result(Nil, StoreError),
     /// The last answers in a session of the tools of a server.
     answers: fn(String, String) -> Result(List(Answer), StoreError),
   )

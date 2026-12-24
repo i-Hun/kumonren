@@ -22,6 +22,10 @@ pub fn records(db: pog.Connection) -> Records {
         address:,
         limit:,
       ) = start
+      use _ <- result.try(case limit {
+        Some(_) -> query(sql.lock_turn(db, turn_id)) |> result.replace(Nil)
+        None -> Ok(Nil)
+      })
       use started <- result.map(
         query(sql.start_call(
           db,
@@ -62,6 +66,20 @@ pub fn records(db: pog.Connection) -> Records {
       )
       use <- bool.guard(stored.count == 1, Ok(Nil))
       Error(ports.StoreDefect("expected to change exactly one call"))
+    },
+    keep_answer: fn(start, text) {
+      let ports.Start(turn_id:, call_id:, digest:, tool:, ..) = start
+      query(sql.keep_answer(
+        db,
+        turn_id,
+        call_id,
+        digest,
+        option.unwrap(start.session_id, ""),
+        tool,
+        option.unwrap(start.address, ""),
+        text,
+      ))
+      |> result.replace(Nil)
     },
     answers: fn(session_id, server) {
       use found <- result.map(query(sql.list_answers(db, session_id, server)))

@@ -87,15 +87,21 @@ fn sorted(fields: Dict(String, Json)) -> Json {
 }
 
 /// Whether an address or a link stands in the arguments beside `opened`, the one
-/// that the call opens.
+/// that the call opens. A place inside of its page can hold one too.
 pub fn bring_address(arguments: String, opened: Option(String)) -> Bool {
   json.parse(arguments, texts())
   |> result.unwrap([])
   |> list.any(fn(text) {
-    let plain = string.replace(text, "\\", "")
-    Some(text) != opened
-    && { string.contains(plain, "//") || string.contains(plain, "](") }
+    case Some(text) == opened, string.split_once(text, "#") {
+      True, Ok(#(_, place)) -> has(place, ["/", "\\", "("])
+      True, Error(Nil) -> False
+      False, _ -> has(string.replace(text, "\\", ""), ["//", "]("])
+    }
   })
+}
+
+fn has(text: String, marks: List(String)) -> Bool {
+  list.any(marks, string.contains(text, _))
 }
 
 /// All texts in a value, and the names of its fields.

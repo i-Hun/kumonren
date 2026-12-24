@@ -9,7 +9,8 @@ case "${1:-}" in
   on)
     grep -q '^SEARXNG_SECRET=' .env ||
       printf 'SEARXNG_SECRET=%s\n' "$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" >> .env
-    docker compose up --detach --wait web-search searxng web-egress
+    # Again also when they run: they read their files only at the start.
+    docker compose up --detach --wait --force-recreate web-search searxng web-egress
     server publish local company web /dev/stdin < web/server.json
     server on local company web
     ;;

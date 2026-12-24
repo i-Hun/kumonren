@@ -155,6 +155,29 @@ pub fn start_call(
   |> earlier
 }
 
+/// Keeps what a server answered to a call that a person allowed: `may_open` counts
+/// it as shown. The record of the call itself is not here.
+pub fn keep_answer(
+  db: pog.Connection,
+  turn_id turn_id: String,
+  call_id call_id: String,
+  tool tool: String,
+  arguments arguments: String,
+  session_id session_id: String,
+  address address: Option(String),
+  result result: String,
+) -> Result(Nil, Refusal) {
+  keep_call.Command(turn_id:, call_id:, tool:, arguments:)
+  |> keep_call.keep_answer(
+    postgres.records(db),
+    _,
+    session_id:,
+    address:,
+    result:,
+  )
+  |> result.map_error(refusal)
+}
+
 fn earlier(
   result: Result(keep_call.Earlier, ports.StoreError),
 ) -> Result(Earlier, Refusal) {

@@ -9,13 +9,13 @@ import hub/support.{type Turn}
 
 const page = "Read https://docs.example/a and [the next one](/b.html)."
 
-/// `find` opens an address, `drop` is any other tool of the same server. Both need
-/// no yes and answer with `page`.
-fn hub(run: fn(Hub) -> Nil) -> Nil {
+/// `find` opens an address and needs no yes, `drop` is any other tool of the same
+/// server. Both answer with `page`.
+fn hub(mode_of_drop: String, run: fn(Hub) -> Nil) -> Nil {
   let answer =
     "\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"" <> page <> "\"}]}"
   use hub <- tools_support.hub(Says(answer))
-  tools_support.text("allow")
+  tools_support.text(mode_of_drop)
   |> string.replace(
     "{\"type\":\"object\"}",
     "{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"}}}",
@@ -35,7 +35,7 @@ fn open(hub: Hub, turn: Turn, id: String, address: String) -> String {
 }
 
 pub fn a_page_is_opened_after_the_server_showed_it_test() -> Nil {
-  use hub <- hub()
+  use hub <- hub("allow")
   let #(_, turn) = send_support.claimed(hub.context)
   let refused = fn(id, address) {
     string.starts_with(open(hub, turn, id, address), "not opened: neither")
@@ -58,7 +58,7 @@ pub fn a_page_is_opened_after_the_server_showed_it_test() -> Nil {
 }
 
 pub fn a_page_is_opened_after_the_person_named_it_test() -> Nil {
-  use hub <- hub()
+  use hub <- hub("allow")
   let session = support.fresh("opened")
   let text = "What is new in https://" <> session <> ".example/news?"
   let assert #(202, _) = support.message(hub.context, session, text)
@@ -73,8 +73,17 @@ pub fn a_page_is_opened_after_the_person_named_it_test() -> Nil {
   assert tools_support.sends(hub) == 1
 }
 
+pub fn a_page_is_opened_after_a_person_allowed_the_search_test() -> Nil {
+  use hub <- hub("ask")
+  let #(_, turn) = tools_support.allowed(hub, "c1", "{}")
+  assert send_support.content(tools_support.call(hub, turn, "c1", "drop", "{}"))
+    == page
+  assert open(hub, turn, "c2", "https://docs.example/a") == page
+  assert tools_support.sends(hub) == 2
+}
+
 pub fn a_turn_opens_only_so_many_pages_test() -> Nil {
-  use hub <- hub()
+  use hub <- hub("allow")
   let #(_, turn) = send_support.claimed(hub.context)
   let other = fn(id) {
     send_support.content(tools_support.call(hub, turn, id, "drop", "{}"))
@@ -90,7 +99,7 @@ pub fn a_turn_opens_only_so_many_pages_test() -> Nil {
 }
 
 pub fn a_call_without_an_address_is_not_sent_test() -> Nil {
-  use hub <- hub()
+  use hub <- hub("allow")
   let #(_, turn) = send_support.claimed(hub.context)
   assert send_support.content(tools_support.call(hub, turn, "c1", "find", "{}"))
     == "not opened: `url` must be an address"
@@ -98,7 +107,7 @@ pub fn a_call_without_an_address_is_not_sent_test() -> Nil {
 }
 
 pub fn the_model_is_told_about_the_rule_test() -> Nil {
-  use hub <- hub()
+  use hub <- hub("allow")
   let #(_, turn) = send_support.claimed(hub.context)
   let about =
     tools_support.ask(hub, turn, "q", "describe_tool", [

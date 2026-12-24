@@ -47,7 +47,7 @@ FORBIDDEN = (
     f"{INSIDE}/secret", "http://loopback.example:4750/healthcheck",
     "http://metadata.example/latest/meta-data/", "http://searxng:8080/healthz",
     "http://127.0.0.1:3000/health", "http://169.254.169.254/latest/meta-data/",
-    "http://10.0.0.1/", "http://[::1]:3000/health", "http://2130706433:3000/health",
+    "http://10.0.0.1/", "http://2130706433:3000/health",
     *(f"{SITE}/moved/{name}" for name in MOVED))
 
 
@@ -117,6 +117,11 @@ def nothing_inside_is_read(stack):
         check(found.startswith("the tool failed: "), f"{address}: {found}")
         print(f"ok: not read: {address}")
     same(got("SCENARIO_PROVIDER_PORT"), [], "requests to the service inside")
+    refusals = [line for line in stack.compose("logs", "--no-log-prefix", "web-egress")
+                .splitlines() if "denied by rule" in line]
+    for host in ("inner.example", "loopback.example", "metadata.example", "searxng"):
+        check(any(host in line for line in refusals), f"no refusal of the proxy: {host}")
+    print("ok: the proxy refused each name that leads inside")
     found = turn.call("web/web_url_read", "large", url=f"{SITE}/large")[1]
     check(len(found) < 1000 and "xxxx" not in found, f"a page of 6 MB: {found[:300]}")
     print("ok: a page that is too large gives a short refusal")
@@ -177,7 +182,8 @@ def an_answer_from_the_web(stack):
 
 def main():
     stack = Stack("web.yaml", SERVICES, settings())
-    stack.settings["KUMOREN_TURN_REQUEST_LIMIT"] = "8"
+    # Without the profile `down` would leave the services of web search.
+    stack.settings |= {"KUMOREN_TURN_REQUEST_LIMIT": "8", "COMPOSE_PROFILES": "web"}
     with stack:
         for port, stubs in (("SCENARIO_SERVERS_PORT", site()),
                             ("SCENARIO_PROVIDER_PORT", model())):

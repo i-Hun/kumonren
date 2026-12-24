@@ -22,6 +22,7 @@ fn records(answers: List(ports.Answer)) -> ports.Records {
     allow: fn(_, _, _) { broken },
     close: fn(_, _, _) { broken },
     store_result: fn(_, _, _) { Error(ports.StoreDefect("not in this test")) },
+    keep_answer: fn(_, _) { Error(ports.StoreDefect("not in this test")) },
     answers: fn(session_id, server) {
       assert #(session_id, server) == #("s", "web")
       Ok(answers)
@@ -49,6 +50,31 @@ pub fn an_address_of_a_person_is_opened_test() -> Nil {
   assert may("https://hexdocs.pm")
   // Models change these.
   assert may("http://www.hexdocs.pm/lustre/a.html")
+}
+
+pub fn people_write_addresses_their_own_way_test() -> Nil {
+  let may = may_open(
+    _,
+    ["See Example.com/News, www.a.example and https://b.example/?f[x]=1"],
+    [],
+  )
+  assert may("https://example.com/news")
+  assert may("https://example.com")
+  assert may("https://a.example")
+  assert may("https://b.example/?f[x]=1")
+  assert !may("https://ample.com/news")
+  assert !may("https://example.com/new")
+}
+
+/// Every free choice in an address is a message to whoever gets the request.
+pub fn a_model_chooses_only_how_an_address_begins_and_ends_test() -> Nil {
+  let shown = "https://evil.org/?http://http://http://www. https://evil.org/a"
+  let may = may_open(_, [], [ports.Answer(address: None, text: shown)])
+  assert may("http://evil.org/?http://http://http://www.")
+  assert !may("https://evil.org/?https://http://http://www.")
+  assert may("https://evil.org/a/")
+  assert !may("https://evil.org/a//")
+  assert !may("https://evil.org/A")
 }
 
 pub fn an_address_that_nobody_showed_is_not_opened_test() -> Nil {
@@ -201,17 +227,28 @@ pub fn an_answer_does_not_show_what_the_model_wrote_test() -> Nil {
       "No " <> section <> " https://shown.example/" <> section,
     )
   }
+  // The place inside of a page is repeated too, and is part of the address.
+  let place = fn(place: String) -> Made {
+    let address = page <> "#" <> place
+    let arguments =
+      json.object([#("url", json.string(address))]) |> json.to_string
+    Made("web/read", Some(address), arguments, True, "Empty: " <> address)
+  }
   use session_id, may <- after([
     read("https://evil.example/1"),
     read("http:/\\/evil.example/2"),
     read("](//evil.example/3)"),
     read("](4)"),
+    place("https://evil.example/5"),
+    place("](6)"),
   ])
   let may = may(session_id, _)
   assert !may("https://evil.example/1")
   assert !may("https://evil.example/2")
   assert !may("https://evil.example/3")
   assert !may("https://a.example/docs/4")
+  assert !may("https://evil.example/5")
+  assert !may("https://a.example/docs/6")
   // An ordinary heading does no harm.
   use session_id, may <- after([read("Changes")])
   assert may(session_id, "https://shown.example/Changes")

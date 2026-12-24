@@ -9,7 +9,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import gleam/uri.{type Uri, Uri}
-import mcp_calls/ports.{type Records, type StoreError}
+import mcp_calls/ports.{type Answer, type Records, type StoreError}
 
 pub type Command {
   Command(
@@ -23,54 +23,69 @@ pub type Command {
 
 pub fn handle(records: Records, command: Command) -> Result(Bool, StoreError) {
   let Command(session_id:, server:, address:, written:) = command
-  let address = plain(address)
-  use <- bool.guard(!is_web(address), Ok(False))
-  let forms = forms(address)
-  let by_person =
-    list.any(written, fn(text) { list.any(forms, mentions(text, _)) })
-  use <- bool.guard(by_person, Ok(True))
-  use answers <- result.map(records.answers(session_id, server))
-  use answer <- list.any(answers)
+  case page(address) {
+    Error(Nil) -> Ok(False)
+    Ok(page) -> {
+      let by_person = list.any(written, person_names(_, page))
+      use <- bool.guard(by_person, Ok(True))
+      use answers <- result.map(records.answers(session_id, server))
+      list.any(answers, shows(_, page))
+    }
+  }
+}
+
+/// How an address may begin. The model chooses freely among these, and nothing
+/// after them: with every free choice it could tell a host something.
+const beginnings = ["https://", "http://", "https://www.", "http://www."]
+
+/// What is left of an address without its beginning, without the place inside of
+/// the page, which no host gets, and without one slash at the end.
+fn page(address: String) -> Result(String, Nil) {
+  use rest <- result.try(case address {
+    "https://www." <> rest | "http://www." <> rest -> Ok(rest)
+    "https://" <> rest | "http://" <> rest -> Ok(rest)
+    _ -> Error(Nil)
+  })
+  let page = before(rest, "#")
+  let page = case string.ends_with(page, "/") {
+    True -> string.drop_end(page, 1)
+    False -> page
+  }
+  case uri.parse("https://" <> encoded(page)) {
+    Ok(Uri(userinfo: None, host: Some(host), ..)) if host != "" -> Ok(page)
+    _ -> Error(Nil)
+  }
+}
+
+/// People leave the beginning out, and start with a capital letter.
+fn person_names(text: String, page: String) -> Bool {
+  use text <- list.any([text, string.lowercase(text)])
+  use form <- list.any(forms(page))
+  has_address(text, form)
+  || stands(text, form, begins)
+  || stands(text, "www." <> form, begins)
+}
+
+fn shows(answer: Answer, page: String) -> Bool {
   // Markdown puts a backslash before the marks inside of an address.
   let text = string.replace(answer.text, "\\", "")
-  list.any(forms, mentions(text, _))
+  list.any(forms(page), has_address(text, _))
   || case answer.address {
     None -> False
-    Some(page) -> list.contains(links(answer.text, page), encoded(address))
+    Some(opened) -> list.contains(links(answer.text, opened), encoded(page))
   }
 }
 
-/// An address without what does not tell pages apart: `http` or `https`, `www`,
-/// the place inside of the page, a slash at the end.
-fn plain(address: String) -> String {
-  same_start(address) |> before("#") |> without_slash
-}
-
-fn without_slash(address: String) -> String {
-  case string.ends_with(address, "/") {
-    True -> without_slash(string.drop_end(address, 1))
-    False -> address
-  }
-}
-
-fn same_start(text: String) -> String {
-  string.replace(text, "http://", "https://")
-  |> string.replace("https://www.", "https://")
-}
-
-fn is_web(address: String) -> Bool {
-  case uri.parse(encoded(address)) {
-    Ok(Uri(scheme: Some("https"), userinfo: None, host: Some(host), ..)) ->
-      host != ""
-    _ -> False
-  }
+fn has_address(text: String, page: String) -> Bool {
+  use beginning <- list.any(beginnings)
+  stands(text, beginning <> page, fn(_) { True })
 }
 
 /// Without the characters that people write in addresses and `uri` does not take.
 fn encoded(address: String) -> String {
   string.to_graphemes(address)
   |> list.map(fn(letter) {
-    case string.byte_size(letter) > 1 || string.contains("|{}^`", letter) {
+    case string.byte_size(letter) > 1 || string.contains("|{}^`[]", letter) {
       True -> uri.percent_encode(letter)
       False -> letter
     }
@@ -91,13 +106,19 @@ fn forms(address: String) -> List(String) {
   }
 }
 
-/// Whether the address stands in a text as it is, or as the beginning of a longer
+/// Whether an address stands in a text as it is, or as the beginning of a longer
 /// one that goes on with another part: the site of a page counts, a part of the
-/// name of its host does not.
-fn mentions(text: String, address: String) -> Bool {
-  case string.split(same_start(text), address) {
-    [_, ..after] -> list.any(after, ends)
-    [] -> False
+/// name of its host does not. `begins` gets the text before it.
+fn stands(text: String, address: String, begins: fn(String) -> Bool) -> Bool {
+  string.split(text, address)
+  |> list.window_by_2
+  |> list.any(fn(around) { begins(around.0) && ends(around.1) })
+}
+
+fn begins(before: String) -> Bool {
+  case string.last(before) {
+    Error(Nil) -> True
+    Ok(last) -> !string.contains(inside <> "./:", string.lowercase(last))
   }
 }
 
@@ -118,9 +139,9 @@ const inside = "abcdefghijklmnopqrstuvwxyz0123456789%_-~+=@$*"
 
 /// Where the links of a page lead that do not name their host. The page may have
 /// moved to the same address with a slash, and then they lead one level deeper.
-fn links(markdown: String, page: String) -> List(String) {
-  let page = before(page, "#") |> encoded
-  let bases = [page, page <> "/"] |> list.filter_map(uri.parse)
+fn links(markdown: String, opened: String) -> List(String) {
+  let opened = before(opened, "#") |> encoded
+  let bases = [opened, opened <> "/"] |> list.filter_map(uri.parse)
   let targets =
     string.replace(markdown, "\\)", bracket)
     |> string.split("](")
@@ -129,7 +150,7 @@ fn links(markdown: String, page: String) -> List(String) {
   use base <- list.flat_map(bases)
   use target <- list.filter_map(targets)
   uri.merge(base, target)
-  |> result.map(fn(address) { uri.to_string(address) |> plain })
+  |> result.try(fn(address) { uri.to_string(address) |> page })
 }
 
 /// Stands for a closing bracket that belongs to an address.
