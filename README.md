@@ -14,9 +14,9 @@ You need Docker 28 with Compose, on Linux 6.2 or newer.
 ./deploy/compose/sandbox-smoke.sh   # tries what a sandbox allows; needs jq
 ```
 
-The hub listens on `127.0.0.1:4000` only. The first start writes random secrets and synthetic model settings to `deploy/compose/.env`.
+The hub listens on `127.0.0.1:4000` only. The first start writes secrets and model settings to `deploy/compose/.env`.
 
-Open [the hub](http://127.0.0.1:4000/) and sign in with `KUMOREN_TOKEN` from that file. Ask for a comparison of the two reports. Reload the result page to see the answer, report pointers, private draft and cost. A session ends after 30 idle minutes. Company sign-in: `hub.signIn` in [values.yaml](deploy/helm/kumoren/values.yaml).
+Open [the hub](http://127.0.0.1:4000/) and sign in with `KUMOREN_TOKEN` from that file. Ask for a comparison of the two reports. Reload the page to see the answer, private draft and cost. A session ends after 30 idle minutes. Company sign-in: `hub.signIn` in [values.yaml](deploy/helm/kumoren/values.yaml).
 
 The same in Kubernetes, in a throwaway cluster on your computer. You also need kind, kubectl, Helm and jq.
 
@@ -58,5 +58,6 @@ python3 scripts/check_code.py
 4. [Roadmap](docs/ROADMAP.md): stages and their acceptance.
 5. [References](docs/REFERENCES.md): what we take from other projects.
 6. [Decisions](docs/adr/README.md): why it is so.
+7. [Backup](docs/BACKUP.md) and restore.
 
 `prototypes/` is evidence of the first experiments. Do not extend or copy it. Acceptance reports are in [`docs/acceptance/`](docs/acceptance/README.md).

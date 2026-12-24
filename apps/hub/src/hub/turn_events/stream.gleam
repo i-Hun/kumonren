@@ -22,10 +22,10 @@ import gleam/time/calendar
 import gleam/time/timestamp
 import history
 import hub/access
+import hub/api_caller.{type Caller}
 import hub/context.{type Context}
 import hub/reply_text
 import mist
-import people.{type Person}
 import wisp
 
 /// How long a reader waits before it asks the journal for new events, and how
@@ -56,13 +56,17 @@ type Sending {
 pub fn open(
   request: Request(mist.Connection),
   context: Context,
-  reader: Person,
+  reader: Caller,
   turn_id: String,
   after: Int,
 ) -> Response(mist.ResponseData) {
   mist.server_sent_events(
     request,
-    response.new(200) |> response.set_header("x-accel-buffering", "no"),
+    response.new(200)
+      |> response.set_header("x-accel-buffering", "no")
+      // Mist replaces the first of the two with its own `no-cache`.
+      |> response.prepend_header("cache-control", "no-store")
+      |> response.prepend_header("cache-control", "no-cache"),
     fn(subject) {
       process.send(subject, Tick)
       State(subject, after)
@@ -73,7 +77,7 @@ pub fn open(
 
 fn loop_with(
   context: Context,
-  reader: Person,
+  reader: Caller,
   turn_id: String,
 ) -> fn(State, Message, mist.SSEConnection) -> actor.Next(State, Message) {
   fn(state: State, _message: Message, conn: mist.SSEConnection) {
@@ -95,11 +99,11 @@ pub type Next {
   Stop
 }
 
-/// The page after a position, as far as this reader may have it. The right is
-/// asked after the reading, so nothing is sent on an older answer.
+/// The page after a position, as far as this reader may have it. The session and
+/// the right are asked after the reading, so nothing is sent on an older answer.
 pub fn next(
   context: Context,
-  reader: Person,
+  reader: Caller,
   turn_id: String,
   after: Int,
 ) -> Next {
@@ -147,18 +151,25 @@ pub fn next(
   }
 }
 
-/// A stream outlives the right that opened it. A page without events gives
-/// nothing away and needs no question.
+/// A stream outlives the session and the right that opened it. It ends with the
+/// session also while the turn is quiet. A page without events gives nothing
+/// away, so it needs no question about the right.
 fn allowed(
   context: Context,
-  reader: Person,
+  reader: Caller,
   turn_id: String,
   page: audit.Page,
   texts: Texts,
 ) -> Next {
-  use <- bool.guard(page.events == [], Send(page, texts))
-  case access.may_read_turn(context, reader, turn_id) {
-    Ok(True) -> Send(page, texts)
+  case api_caller.still_admitted(context, reader) {
+    Ok(True) -> {
+      use <- bool.guard(page.events == [], Send(page, texts))
+      case access.may_read_turn(context, api_caller.person(reader), turn_id) {
+        Ok(True) -> Send(page, texts)
+        Ok(False) -> Stop
+        Error(Nil) -> Retry
+      }
+    }
     Ok(False) -> Stop
     Error(Nil) -> Retry
   }
