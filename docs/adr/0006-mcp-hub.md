@@ -20,7 +20,7 @@ We speak MCP [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-
 - Our client repeats no request after a broken stream ([ADR-0051](0051-held-call-continues-once.md)).
 
 ### Decision channel
-agentgateway asks the hub through its gRPC service `ExtMcp` (`mcpGuardrails`, processor `remote`) over mutual TLS. Its configuration must have:
+agentgateway asks the hub through its gRPC service `ExtMcp` (`mcpGuardrails`, processor `remote`) over mutual TLS. Its configuration has:
 
 - `failureMode: failClosed`, `methods: {"*": full}`, and a time limit longer than the hub's own. Without one it is 10 seconds.
 - An `authorization` rule that lists the allowed `mcp-method` values. `completion/complete` and resource subscriptions are never asked about, so without the rule they pass.
