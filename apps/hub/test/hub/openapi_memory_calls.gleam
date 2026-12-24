@@ -5,6 +5,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{Some}
 import gleam/string
+import hub/api_session_support
 import hub/company_people
 import hub/context.{type Context}
 import hub/openapi.{type Operation}
@@ -90,7 +91,8 @@ fn ask(
   openapi_calls.expect(memories.context, of, status, request)
 }
 
-/// No token, a database that is away and one without tables.
+/// No token, a browser without its form key where something changes, a database
+/// that is away and one without tables.
 fn failures(
   of: Operation,
   memories: Memories,
@@ -104,7 +106,20 @@ fn failures(
     use context <- broken.database_defect(memories.context)
     openapi_calls.expect(context, of, 500, request)
   }
-  [ask(memories, of, 401, openapi_calls.without_token(request)), away, defect]
+  let no_form_key = case of.method {
+    Get -> []
+    _ -> {
+      let request =
+        api_session_support.without_form_key(memories.context, request)
+      [ask(memories, of, 403, request)]
+    }
+  }
+  [
+    ask(memories, of, 401, openapi_calls.without_token(request)),
+    away,
+    defect,
+    ..no_form_key
+  ]
 }
 
 /// The refusals of a body that every writing operation shares.
