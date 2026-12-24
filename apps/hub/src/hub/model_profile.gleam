@@ -12,6 +12,10 @@ pub type ModelProfile {
   Guided
 }
 
+pub type ProfileError {
+  UnknownProfile(name: String)
+}
+
 /// Below it a quarter of the input holds no message and no summary.
 const halved_tokens_minimum = 32
 
@@ -23,11 +27,11 @@ pub fn name(profile: ModelProfile) -> String {
   }
 }
 
-pub fn read(name: String) -> Result(ModelProfile, Nil) {
+pub fn read(name: String) -> Result(ModelProfile, ProfileError) {
   case name {
     "free" -> Ok(Free)
     "guided" -> Ok(Guided)
-    _ -> Error(Nil)
+    _ -> Error(UnknownProfile(name))
   }
 }
 

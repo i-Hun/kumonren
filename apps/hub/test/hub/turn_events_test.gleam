@@ -25,19 +25,19 @@ fn recorded(sequence: Int) -> audit.Recorded {
 }
 
 pub fn last_event_id_means_a_position_test() -> Nil {
-  assert turn_events.cursor(Error(Nil)) == turn_events.Start
-  assert turn_events.cursor(Ok("0")) == turn_events.From(0)
-  assert turn_events.cursor(Ok("7")) == turn_events.From(7)
-  assert turn_events.cursor(Ok("-1")) == turn_events.Invalid
-  assert turn_events.cursor(Ok("abc")) == turn_events.Invalid
-  assert turn_events.cursor(Ok("")) == turn_events.Invalid
+  assert turn_events.cursor(None) == turn_events.Start
+  assert turn_events.cursor(Some("0")) == turn_events.From(0)
+  assert turn_events.cursor(Some("7")) == turn_events.From(7)
+  assert turn_events.cursor(Some("-1")) == turn_events.Invalid
+  assert turn_events.cursor(Some("abc")) == turn_events.Invalid
+  assert turn_events.cursor(Some("")) == turn_events.Invalid
 }
 
 pub fn only_our_bearer_token_is_accepted_test() -> Nil {
-  assert turn_events.bearer_matches(Ok("Bearer secret"), "secret")
-  assert !turn_events.bearer_matches(Ok("Bearer other"), "secret")
-  assert !turn_events.bearer_matches(Ok("secret"), "secret")
-  assert !turn_events.bearer_matches(Error(Nil), "secret")
+  assert turn_events.bearer_matches(Some("Bearer secret"), "secret")
+  assert !turn_events.bearer_matches(Some("Bearer other"), "secret")
+  assert !turn_events.bearer_matches(Some("secret"), "secret")
+  assert !turn_events.bearer_matches(None, "secret")
 }
 
 pub fn an_ended_turn_with_nothing_new_has_no_stream_test() -> Nil {

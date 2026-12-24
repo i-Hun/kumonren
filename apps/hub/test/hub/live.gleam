@@ -127,7 +127,7 @@ pub fn personal(db: pog.Connection, provider: models.Provider) -> Context {
       #("LAUNCHER_TOKEN", "launcher-0123456789abcdef0123456789abcdef"),
       ..support.settings()
     ])
-  let assert Ok(config) = config.read(dict.get(settings, _))
+  let assert Ok(config) = config.read(support.reader(settings))
   let assert Ok(retry) =
     models.retry_policy(
       max_attempts: 3,

@@ -10,12 +10,23 @@ import gleam/result
 import gleam/string
 import mcp_hub
 
-pub fn personal(answer: String) -> Result(String, Nil) {
+/// Why the text of an engine is no answer.
+pub type AnswerError {
+  NotDecoded(json.DecodeError)
+  NoText
+  /// Something is beside `text`, or `text` is there twice.
+  NotOneField
+  BlankText
+}
+
+pub fn personal(answer: String) -> Result(String, AnswerError) {
   let fields = decode.dict(decode.string, decode.string)
   use values <- result.try(
-    json.parse(answer, fields) |> result.replace_error(Nil),
+    json.parse(answer, fields) |> result.map_error(NotDecoded),
   )
-  use text <- result.try(dict.get(values, "text"))
+  use text <- result.try(
+    dict.get(values, "text") |> result.replace_error(NoText),
+  )
   // JSON decoding merges duplicate keys. A single string pair has exactly
   // four unescaped quotes, even when the text itself contains JSON.
   let parts =
@@ -24,16 +35,17 @@ pub fn personal(answer: String) -> Result(String, Nil) {
     |> string.replace("\\\"", "")
     |> string.split("\"")
   case parts, string.trim(text) {
-    [_, _, _, _, _], trimmed if trimmed != "" -> Ok(text)
-    _, _ -> Error(Nil)
+    [_, _, _, _, _], "" -> Error(BlankText)
+    [_, _, _, _, _], _ -> Ok(text)
+    _, _ -> Error(NotOneField)
   }
 }
 
 /// The same answer written again. A reader of JSON may take another of two
 /// equal keys than the hub, so only one of them may be left. `null` is refused.
-pub fn normalize(answer: String) -> Result(String, Nil) {
+pub fn normalize(answer: String) -> Result(String, AnswerError) {
   json.parse(from: answer, using: tree_decoder())
-  |> result.replace_error(Nil)
+  |> result.map_error(NotDecoded)
   |> result.map(json.to_string)
 }
 
@@ -58,12 +70,14 @@ fn object(fields: Dict(String, json.Json)) -> json.Json {
 
 /// An answer is a JSON object with `deltas`, and every delta names at least one
 /// citation. Two equal reports have no delta and no citation.
-pub fn citations(answer: String) -> Result(List(mcp_hub.Citation), Nil) {
+pub fn citations(
+  answer: String,
+) -> Result(List(mcp_hub.Citation), AnswerError) {
   json.parse(
     from: answer,
     using: decode.at(["deltas"], decode.list(delta_decoder())),
   )
-  |> result.replace_error(Nil)
+  |> result.map_error(NotDecoded)
   |> result.map(list.flatten)
 }
 

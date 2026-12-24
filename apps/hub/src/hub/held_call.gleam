@@ -6,7 +6,7 @@ import audit
 import gleam/bit_array
 import gleam/bool
 import gleam/json
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/access
@@ -139,20 +139,20 @@ fn use_up(
   )
 }
 
-/// What became of a call that was sent: its result, or nobody knows.
+/// What became of a call that was sent: its result, or `None` when nobody knows.
 pub fn finish(
   context: Context,
   call: Call,
   allowed: Allowed,
-  outcome: Result(String, Nil),
+  outcome: Option(String),
 ) -> Response {
   let entry = entry(call, allowed, "send.finished", _)
   case outcome {
-    Error(Nil) -> {
+    None -> {
       record.keep(context, entry(audit.Unconfirmed))
       send_reply.unknown()
     }
-    Ok(text) -> {
+    Some(text) -> {
       let stored =
         send_record.store_result(
           context,

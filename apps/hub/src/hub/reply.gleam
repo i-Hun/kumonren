@@ -5,7 +5,7 @@ import gleam/bit_array
 import gleam/crypto
 import gleam/http/request
 import gleam/json
-import gleam/result
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import mcp_hub
 import models
@@ -28,15 +28,15 @@ pub fn defect(detail: String) -> Response {
   problem("internal", 500)
 }
 
-pub fn bearer(request: Request) -> Result(String, Nil) {
+pub fn bearer(request: Request) -> Option(String) {
   case request.get_header(request, "authorization") {
-    Ok("Bearer " <> token) -> Ok(token)
-    _ -> Error(Nil)
+    Ok("Bearer " <> token) -> Some(token)
+    _ -> None
   }
 }
 
 pub fn has_token(request: Request, token: String) -> Bool {
-  let given = bearer(request) |> result.unwrap("")
+  let given = bearer(request) |> option.unwrap("")
   crypto.secure_compare(
     bit_array.from_string(given),
     bit_array.from_string(token),

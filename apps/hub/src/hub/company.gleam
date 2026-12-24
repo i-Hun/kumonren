@@ -16,7 +16,7 @@ pub type Problem {
 }
 
 type Get =
-  fn(String) -> Result(String, Nil)
+  fn(String) -> Option(String)
 
 const issuer_name = "KUMOREN_OIDC_ISSUER"
 
@@ -32,16 +32,16 @@ const scopes_name = "KUMOREN_OIDC_SCOPES"
 pub fn read(get: Get) -> Result(Option(people.Settings), Problem) {
   let get = fn(name) {
     case get(name) {
-      Ok("") | Error(Nil) -> Error(Nil)
-      Ok(value) -> Ok(value)
+      Some("") | None -> None
+      Some(value) -> Some(value)
     }
   }
   let set =
-    list.filter([scopes_name, ..others], fn(name) { result.is_ok(get(name)) })
+    list.filter([scopes_name, ..others], fn(name) { option.is_some(get(name)) })
   case get(issuer_name), set {
-    Error(Nil), [] -> Ok(None)
-    Error(Nil), _ -> Error(Missing(issuer_name))
-    Ok(issuer), _ -> settings(get, issuer) |> result.map(Some)
+    None, [] -> Ok(None)
+    None, _ -> Error(Missing(issuer_name))
+    Some(issuer), _ -> settings(get, issuer) |> result.map(Some)
   }
 }
 
@@ -49,12 +49,12 @@ fn settings(get: Get, issuer: String) -> Result(people.Settings, Problem) {
   use <- bool.guard(!is_address(issuer), Error(Invalid(issuer_name)))
   use values <- result.try(
     list.try_map(others, fn(name) {
-      get(name) |> result.replace_error(Missing(name))
+      get(name) |> option.to_result(Missing(name))
     }),
   )
   let scopes =
     get(scopes_name)
-    |> result.unwrap("")
+    |> option.unwrap("")
     |> string.split(" ")
     |> list.filter(fn(scope) { scope != "" })
   case values {

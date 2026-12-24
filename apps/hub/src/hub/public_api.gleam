@@ -6,8 +6,7 @@ import gleam/http.{type Method, Get, Post, Put}
 import gleam/http/request.{type Request as HttpRequest} as http_request
 import gleam/http/response.{type Response as HttpResponse}
 import gleam/list
-import gleam/option.{None, Some}
-import gleam/result
+import gleam/option.{type Option, None, Some}
 import hub/access
 import hub/approval_api
 import hub/context.{type Context}
@@ -146,21 +145,20 @@ pub fn mist_handler(
 ) -> fn(HttpRequest(mist.Connection)) -> HttpResponse(mist.ResponseData) {
   fn(request) {
     case stream(http_request.path_segments(request)) {
-      Ok(#(run, values)) -> run(request, context, values)
-      Error(Nil) -> wisp_handler(request)
+      Some(#(run, values)) -> run(request, context, values)
+      None -> wisp_handler(request)
     }
   }
 }
 
 fn stream(
   segments: List(String),
-) -> Result(
+) -> Option(
   #(
     fn(HttpRequest(mist.Connection), Context, List(String)) ->
       HttpResponse(mist.ResponseData),
     List(String),
   ),
-  Nil,
 ) {
   case segments {
     ["api", "v1", ..path] ->
@@ -168,11 +166,13 @@ fn stream(
         case route.run {
           Stream(run) ->
             values(route.path, path)
-            |> result.map(fn(values) { #(run, values) })
+            |> option.map(fn(values) { #(run, values) })
+            |> option.to_result(Nil)
           Answer(_) -> Error(Nil)
         }
       })
-    _ -> Error(Nil)
+      |> option.from_result
+    _ -> None
   }
 }
 
@@ -183,14 +183,15 @@ pub fn handle(
   path: List(String),
 ) -> Response {
   let found =
-    list.filter_map(routes(), fn(route) {
+    list.map(routes(), fn(route) {
       case route.run {
         Answer(run) ->
           values(route.path, path)
-          |> result.map(fn(values) { #(route.method, run, values) })
-        Stream(_) -> Error(Nil)
+          |> option.map(fn(values) { #(route.method, run, values) })
+        Stream(_) -> None
       }
     })
+    |> option.values
   case found {
     [] -> wisp.not_found()
     _ -> {
@@ -204,17 +205,15 @@ pub fn handle(
   }
 }
 
-fn values(
-  template: List(String),
-  path: List(String),
-) -> Result(List(String), Nil) {
+/// What the path has in the places of the template, if it fits.
+fn values(template: List(String), path: List(String)) -> Option(List(String)) {
   case template, path {
-    [], [] -> Ok([])
+    [], [] -> Some([])
     ["{" <> _, ..template], [value, ..path] ->
-      values(template, path) |> result.map(list.prepend(_, value))
+      values(template, path) |> option.map(list.prepend(_, value))
     [expected, ..template], [given, ..path] if expected == given ->
       values(template, path)
-    _, _ -> Error(Nil)
+    _, _ -> None
   }
 }
 

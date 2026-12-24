@@ -11,6 +11,7 @@ import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
 import gleam/int
 import gleam/json
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/access
 import hub/context.{type Context}
@@ -35,10 +36,10 @@ pub type Plan {
   Fail(status: Int, code: String)
 }
 
-pub fn cursor(header: Result(String, Nil)) -> Cursor {
+pub fn cursor(header: Option(String)) -> Cursor {
   case header {
-    Error(Nil) -> Start
-    Ok(raw) ->
+    None -> Start
+    Some(raw) ->
       case int.parse(string.trim(raw)) {
         Ok(after) if after >= 0 -> From(after)
         _ -> Invalid
@@ -48,9 +49,9 @@ pub fn cursor(header: Result(String, Nil)) -> Cursor {
 
 /// The same comparison as `reply.require_token`, for a request that Mist
 /// receives before Wisp sees it.
-pub fn bearer_matches(header: Result(String, Nil), token: String) -> Bool {
+pub fn bearer_matches(header: Option(String), token: String) -> Bool {
   case header {
-    Ok("Bearer " <> given) ->
+    Some("Bearer " <> given) ->
       crypto.secure_compare(
         bit_array.from_string(given),
         bit_array.from_string(token),
@@ -84,10 +85,7 @@ pub fn handle(
   turn_id: String,
 ) -> Response(mist.ResponseData) {
   let authorized =
-    bearer_matches(
-      request.get_header(request, "authorization"),
-      context.access_token,
-    )
+    bearer_matches(header(request, "authorization"), context.access_token)
   case authorized, request.method {
     False, _ -> {
       record.refused(context, "token.refused", "api/events")
@@ -95,10 +93,10 @@ pub fn handle(
     }
     True, Get ->
       case may_read(context, turn_id) {
-        Error(Nil) -> fail(503, "try_again")
+        Error(_) -> fail(503, "try_again")
         Ok(False) -> fail(404, "unknown_turn")
         Ok(True) ->
-          case cursor(request.get_header(request, "last-event-id")) {
+          case cursor(header(request, "last-event-id")) {
             Invalid -> fail(422, "invalid_last_event_id")
             Start -> serve(request, context, turn_id, 0)
             From(after) -> serve(request, context, turn_id, after)
@@ -108,8 +106,15 @@ pub fn handle(
   }
 }
 
+fn header(request: Request(mist.Connection), name: String) -> Option(String) {
+  request.get_header(request, name) |> option.from_result
+}
+
 /// Whoever has the token acts as the local user.
-fn may_read(context: Context, turn_id: String) -> Result(Bool, Nil) {
+fn may_read(
+  context: Context,
+  turn_id: String,
+) -> Result(Bool, access.Undecided) {
   access.may_open_stream(context, people.local_user, turn_id)
 }
 

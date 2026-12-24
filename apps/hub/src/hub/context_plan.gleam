@@ -27,7 +27,7 @@ pub fn plan(
       // A comparison is itself structured content with checked citations.
       let text = case answer.personal(stored) {
         Ok(text) -> text
-        Error(Nil) -> stored
+        Error(_) -> stored
       }
       #(sequence, question, text)
     })

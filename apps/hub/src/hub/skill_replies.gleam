@@ -5,6 +5,7 @@
 import gleam/dynamic/decode.{type Decoder, type Dynamic}
 import gleam/json.{type Json}
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/reply
 import hub/skills.{type Address, type Stop, Address, Rights, Skill}
@@ -13,8 +14,8 @@ import rights
 import skill_hub
 import wisp.{type Request, type Response}
 
-pub fn query(request: Request, name: String) -> Result(String, Nil) {
-  wisp.get_query(request) |> list.key_find(name)
+pub fn query(request: Request, name: String) -> Option(String) {
+  wisp.get_query(request) |> list.key_find(name) |> option.from_result
 }
 
 /// The values of the path start with the name of the skill.
@@ -24,8 +25,8 @@ pub fn addressed(
   next: fn(Address, List(String)) -> Response,
 ) -> Response {
   case values, query(request, "scope") {
-    [name, ..rest], Ok(scope) -> next(Address(scope, name), rest)
-    [_, ..], Error(Nil) -> reply.problem("missing_scope", 422)
+    [name, ..rest], Some(scope) -> next(Address(scope, name), rest)
+    [_, ..], None -> reply.problem("missing_scope", 422)
     [], _ -> wisp.not_found()
   }
 }

@@ -9,6 +9,7 @@ import gleam/dict
 import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import hub/access
 import hub/context.{type Context} as hub
@@ -241,7 +242,7 @@ fn ask(
   grant: identity.Grant,
   request_id: String,
   input: String,
-  show: Option(fn(String, String) -> Result(Nil, Nil)),
+  show: Option(fn(String, String) -> Result(Nil, reply_text.NotShown)),
   respond: fn(String, #(String, json.Json)) -> Response,
 ) -> Response {
   let completion =
@@ -261,7 +262,9 @@ fn ask(
       image: image_api.of_turn(context, grant.turn_id),
       turn_limit_micro: context.turn_limit_micro,
       turn_request_limit: context.turn_request_limit,
-      show:,
+      show: option.map(show, fn(show) {
+        fn(id, text) { show(id, text) |> result.replace_error(Nil) }
+      }),
       go_on: fn() { turn_access.still_holds(context, grant) },
     )
   case completion {

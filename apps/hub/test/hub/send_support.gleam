@@ -9,6 +9,7 @@ import gleam/json
 import gleam/option.{None, Some}
 import gleam/string
 import hub/context.{type Context, Context}
+import hub/gateway
 import hub/router
 import hub/support.{type Turn}
 import pog
@@ -24,7 +25,10 @@ pub type Sent {
 /// The receiver keeps the body of each request and answers as `reply`. The
 /// connection is given back at the end: all tests share one process and the
 /// server has few connections.
-pub fn hub(reply: Result(String, Nil), run: fn(Sent) -> Nil) -> Nil {
+pub fn hub(
+  reply: Result(String, gateway.SendError),
+  run: fn(Sent) -> Nil,
+) -> Nil {
   use db <- support.with_database
   let sends = process.new_subject()
   let receiver = fn(body) {

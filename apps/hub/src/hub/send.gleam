@@ -66,7 +66,7 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
             denied(context, grant)
           })
           use <- holding(context, grant)
-          let token = reply.bearer(request) |> result.unwrap("")
+          let token = reply.bearer(request) |> option.unwrap("")
           tools_api.run(context, mcp, token, call)
         }
         _, _ -> denied(context, grant)
@@ -128,7 +128,7 @@ fn holding(
 
 fn run(context: Context, gateway: Gateway, call: Call) -> Response {
   case answer.personal(call.arguments) {
-    Error(Nil) -> send_reply.done(arguments_text)
+    Error(_) -> send_reply.done(arguments_text)
     Ok(text) -> {
       let hides = gateway.hides(text)
       use allowed <- held_call.run(context, call, hides:)
@@ -155,6 +155,7 @@ fn send_once(
       ])
       |> json.to_string
       |> gateway
+      |> option.from_result
       |> held_call.finish(context, call, allowed, _)
   }
 }

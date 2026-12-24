@@ -8,22 +8,32 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 
-/// Sends a body. What the model hears after a 2xx status, or an error when nobody
-/// knows whether the receiver got it.
+/// Sends a body. What the model hears after a 2xx status.
 pub type Gateway =
-  fn(String) -> Result(String, Nil)
+  fn(String) -> Result(String, SendError)
+
+/// After each of them nobody knows whether the receiver got the body.
+pub type SendError {
+  OtherStatus(status: Int)
+  NoReply(ffi.HttpFailure)
+}
+
+pub type UrlError {
+  /// It has no host or it has a query.
+  NotAReceiver(url: String)
+}
 
 /// The longest a person or a model waits for the receiver.
 const timeout_ms = 30_000
 
 /// The setting, if it is there: a URL with a host and without a query.
-pub fn url(setting: Result(String, Nil)) -> Result(Option(String), Nil) {
+pub fn url(setting: Option(String)) -> Result(Option(String), UrlError) {
   case setting {
-    Error(Nil) | Ok("") -> Ok(None)
-    Ok(url) ->
+    None | Some("") -> Ok(None)
+    Some(url) ->
       case request.to(url) {
         Ok(base) if base.host != "" && base.query == None -> Ok(Some(url))
-        _ -> Error(Nil)
+        _ -> Error(NotAReceiver(url))
       }
   }
 }
@@ -42,7 +52,8 @@ pub fn http(url: String) -> Gateway {
       )
     {
       Ok(#(status, _, _)) if status >= 200 && status < 300 -> Ok("sent")
-      _ -> Error(Nil)
+      Ok(#(status, _, _)) -> Error(OtherStatus(status))
+      Error(failure) -> Error(NoReply(failure))
     }
   }
 }

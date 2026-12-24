@@ -28,7 +28,12 @@ pub type Settings {
 }
 
 type Get =
-  fn(String) -> Result(String, Nil)
+  fn(String) -> Option(String)
+
+pub type SecretError {
+  /// The setting with this name is not set, or its value is too short.
+  NoGoodSecret(name: String)
+}
 
 /// Where the hub answers the gateway.
 pub const decision_port = 4443
@@ -57,7 +62,7 @@ pub fn read(
   get: Get,
   others: List(String),
 ) -> Result(Option(Settings), Problem) {
-  let values = list.map(names, fn(name) { get(name) |> result.unwrap("") })
+  let values = list.map(names, fn(name) { get(name) |> option.unwrap("") })
   use <- bool.guard(list.all(values, string.is_empty), Ok(None))
   use _ <- result.try(
     list.zip(names, values)
@@ -73,7 +78,7 @@ pub fn read(
       case
         secret_is_good(secret) && !list.contains(others, secret),
         result.map(uri.parse(gateway_url), fn(url) { url.path }),
-        gateway.url(Ok(gateway_url))
+        gateway.url(Some(gateway_url))
       {
         False, _, _ -> Error(Invalid(secret_name))
         True, Ok(""), Ok(_) ->
@@ -93,11 +98,17 @@ pub fn read(
 }
 
 /// For a command that needs the keys and no other setting.
-pub fn secret(get: Get) -> Result(String, String) {
-  let secret = get(secret_name) |> result.unwrap("")
+pub fn secret(get: Get) -> Result(String, SecretError) {
+  let secret = get(secret_name) |> option.unwrap("")
   case secret_is_good(secret) {
     True -> Ok(secret)
-    False -> Error(secret_name <> " is not set or too short")
+    False -> Error(NoGoodSecret(secret_name))
+  }
+}
+
+pub fn secret_error_to_string(error: SecretError) -> String {
+  case error {
+    NoGoodSecret(name:) -> name <> " is not set or too short"
   }
 }
 

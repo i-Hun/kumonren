@@ -101,16 +101,20 @@ const context_tokens_maximum = 450_000
 const model_seconds_maximum = 600
 
 type Get =
-  fn(String) -> Result(String, Nil)
+  fn(String) -> Option(String)
 
 /// A command that does its work and ends needs no service credentials or current
 /// model settings.
-pub fn command_database() -> Result(String, String) {
-  required(envoy.get, "DATABASE_URL") |> result.map_error(describe)
+pub fn command_database() -> Result(String, ConfigError) {
+  required(environment, "DATABASE_URL")
 }
 
-pub fn command_mcp_secret() -> Result(String, String) {
-  mcp_settings.secret(envoy.get)
+pub fn command_mcp_secret() -> Result(String, mcp_settings.SecretError) {
+  mcp_settings.secret(environment)
+}
+
+fn environment(name: String) -> Option(String) {
+  envoy.get(name) |> option.from_result
 }
 
 fn problem(problem: company.Problem) -> ConfigError {
@@ -121,7 +125,7 @@ fn problem(problem: company.Problem) -> ConfigError {
 }
 
 pub fn load() -> Result(Config, ConfigError) {
-  read(envoy.get)
+  read(environment)
 }
 
 pub fn read(get: Get) -> Result(Config, ConfigError) {
@@ -183,7 +187,8 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     |> result.replace_error(Invalid("KUMOREN_MODEL_TIMEOUT_SECONDS")),
   )
   use mattermost <- result.try(
-    mattermost_settings.read(get) |> result.map_error(Invalid),
+    mattermost_settings.read(get)
+    |> result.map_error(fn(error) { Invalid(error.name) }),
   )
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
@@ -208,10 +213,10 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     |> result.replace_error(Invalid("KUMOREN_UI_DIR")),
   )
   use port <- result.map(case get("PORT") {
-    Ok(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
-    Error(Nil) -> Ok(4000)
+    Some(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))
+    None -> Ok(4000)
   })
-  let bind = get("BIND") |> result.unwrap("127.0.0.1")
+  let bind = get("BIND") |> option.unwrap("127.0.0.1")
   Config(
     database_url:,
     access_token:,
@@ -247,8 +252,8 @@ fn launcher(
 ) -> Result(Option(Launcher), ConfigError) {
   let name = "KUMOREN_LAUNCHER_URL"
   case get(name) {
-    Error(Nil) -> Ok(None)
-    Ok(url) -> {
+    None -> Ok(None)
+    Some(url) -> {
       use base <- result.try(
         request.to(url) |> result.replace_error(Invalid(name)),
       )
@@ -269,7 +274,7 @@ fn launcher(
 }
 
 fn required(get: Get, name: String) -> Result(String, ConfigError) {
-  get(name) |> result.replace_error(Missing(name))
+  get(name) |> option.to_result(Missing(name))
 }
 
 fn token(get: Get, name: String) -> Result(String, ConfigError) {
@@ -296,8 +301,8 @@ fn seconds(
   to maximum: Int,
 ) -> Result(Int, ConfigError) {
   case get(name) {
-    Error(Nil) -> Ok(default)
-    Ok(_) -> {
+    None -> Ok(default)
+    Some(_) -> {
       use seconds <- result.try(positive(get, name))
       case seconds >= minimum && seconds <= maximum {
         True -> Ok(seconds)

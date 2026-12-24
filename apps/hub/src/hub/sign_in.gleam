@@ -10,7 +10,7 @@ import gleam/http.{Get, Post}
 import gleam/http/request.{Request}
 import gleam/int
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/time/timestamp
@@ -81,8 +81,8 @@ fn invite(request: Request, ctx: Context) -> Response {
 
 fn visit(request: Request, ctx: Context) -> Result(Visit, people.Refusal) {
   case cookie(request, ctx, session_cookie, wisp.PlainText) {
-    Ok(cookie) -> people.resume_session(ctx.people, ctx.company, cookie:)
-    Error(Nil) -> Error(people.NotSignedIn)
+    Some(cookie) -> people.resume_session(ctx.people, ctx.company, cookie:)
+    None -> Error(people.NotSignedIn)
   }
 }
 
@@ -124,10 +124,10 @@ pub fn form(
 
 fn local(request: Request, ctx: Context) -> Response {
   let guest =
-    cookie(request, ctx, guest_cookie, wisp.Signed) |> result.try(unstamp)
+    cookie(request, ctx, guest_cookie, wisp.Signed) |> option.then(unstamp)
   case guest {
-    Error(Nil) -> bad_form(ctx)
-    Ok(form_key) -> {
+    None -> bad_form(ctx)
+    Some(form_key) -> {
       use fields <- form(request, ctx, form_key)
       let token = list.key_find(fields, "token") |> result.unwrap("")
       use <- bool.lazy_guard(!matches(token, ctx.access_token), fn() {
@@ -172,16 +172,16 @@ fn finish(
   let query = wisp.get_query(request)
   let attempt =
     cookie(request, ctx, attempt_cookie, wisp.Signed)
-    |> result.try(unstamp)
-    |> result.try(people.attempt_from_text)
+    |> option.then(unstamp)
+    |> option.map(people.attempt_from_text)
   let outcome = case
     attempt,
     list.key_find(query, "state"),
     list.key_find(query, "code")
   {
-    Ok(attempt), Ok(state), Ok(code) ->
+    Some(Ok(attempt)), Ok(state), Ok(code) ->
       people.sign_in_company(ctx.people, provider, attempt:, state:, code:)
-    Ok(_), Ok(_), Error(Nil) ->
+    Some(Ok(_)), Ok(_), Error(Nil) ->
       list.key_find(query, "error")
       |> result.unwrap("")
       |> people.returned_error
@@ -227,8 +227,8 @@ fn welcome(
 /// session, and it comes from the cookie.
 fn sign_out(request: Request, ctx: Context) -> Response {
   case cookie(request, ctx, session_cookie, wisp.PlainText) {
-    Error(Nil) -> wisp.redirect("/")
-    Ok(cookie) -> {
+    None -> wisp.redirect("/")
+    Some(cookie) -> {
       use _ <- form(request, ctx, people.form_key(cookie))
       case people.sign_out(ctx.people, cookie:) {
         Ok(Nil) ->
@@ -294,11 +294,12 @@ fn cookie(
   ctx: Context,
   name: String,
   security: wisp.Security,
-) -> Result(String, Nil) {
+) -> Option(String) {
   case ctx.company {
     Some(_) -> wisp.get_cookie(request, "__Host-" <> name, security)
     None -> wisp.get_cookie(request, name, security)
   }
+  |> option.from_result
 }
 
 /// The end of a signed value is inside it: a browser may keep a cookie longer.
@@ -306,12 +307,16 @@ fn stamp(value: String, seconds: Int) -> String {
   int.to_string(now() + seconds) <> ":" <> value
 }
 
-fn unstamp(text: String) -> Result(String, Nil) {
-  use #(end, value) <- result.try(string.split_once(text, ":"))
-  use end <- result.try(int.parse(end))
-  case end > now() {
-    True -> Ok(value)
-    False -> Error(Nil)
+/// `None` when the value is over, or was never stamped.
+fn unstamp(text: String) -> Option(String) {
+  let stamped = {
+    use #(end, value) <- result.try(string.split_once(text, ":"))
+    int.parse(end) |> result.map(fn(end) { #(end, value) })
+  }
+  let now = now()
+  case stamped {
+    Ok(#(end, value)) if end > now -> Some(value)
+    Ok(_) | Error(Nil) -> None
   }
 }
 
