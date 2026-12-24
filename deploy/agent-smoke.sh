@@ -39,50 +39,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-stub() { # QUESTION REQUIRED_TEXT [TOOL ARGUMENTS]
-  local mapping
-  mapping=$(jq -nc --arg question "$1-$id" --arg required "$2" --arg tool "${3:-}" \
-    --arg args "${4:-}" '
-    ("call-" + $tool + "-" + $question) as $call |
-    {priority:1, request:{method:"POST",urlPath:"/v1/chat/completions",bodyPatterns:[
-      {contains:$question},
-      (if $required != "" then {contains:$required} else empty end),
-      (if $tool != "" then {doesNotMatch:("(?s).*" + $call + ".*")} else empty end)
-    ]}, response:{status:200,headers:{"content-type":"application/json"},jsonBody:{
-      model:"synthetic-model", usage:{prompt_tokens:100,completion_tokens:10},
-      choices:[{message:({role:"assistant"} +
-        if $tool == "" then {content:$question}
-        else {content:"",tool_calls:[{id:$call,type:"function",function:{name:$tool,arguments:$args}}]} end)}]
-    }}}')
-  provider_admin POST /__admin/mappings "$mapping" >/dev/null
-}
-hub_api() {
-  local path=$1
-  shift
-  curl -fsS -m 10 "$KUMOREN_URL/api/v1/sessions/$session$path" \
-    -H "authorization: Bearer $KUMOREN_TOKEN" -H 'content-type: application/json' "$@"
-}
-ask() { # SESSION QUESTION
-  session="$1-$id"
-  hub_api /messages -H "idempotency-key: $2-$id" -d "{\"text\":\"$2-$id\"}" |
-    jq -e '.replayed == false' >/dev/null
-}
-latest() { hub_api '' | jq -ce '.messages[-1].turn'; }
-wait_turn() { # STATE DEADLINE
-  local state
-  while (( SECONDS < $2 )); do
-    turn=$(latest)
-    state=$(jq -r .state <<<"$turn")
-    [[ $state != "$1" ]] || return 0
-    [[ $state == running || $state == stopping ]] || fail "$session: $turn"
-    sleep 1
-  done
-  fail "$session: timed out waiting for $1"
-}
-answered() {
-  wait_turn "done" "$((SECONDS + 150))"
-  jq -e --arg text "$1-$id" '(.answer | fromjson) == {text:$text}' <<<"$turn" >/dev/null || fail "$turn"
-}
+. ../turns.sh
 wait_file() {
   local deadline=$((SECONDS + 90))
   while (( SECONDS < deadline )); do

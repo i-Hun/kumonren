@@ -128,6 +128,25 @@ pub fn a_guided_model_gets_every_sandbox_tool_test() -> Nil {
   assert keeps_the_rules_of_the_sandbox(prompt)
 }
 
+/// The prompt is put together from parts that other prompts share.
+pub fn a_guided_model_gets_every_rule_test() -> Nil {
+  let #(_, requests, _, _) = run(Guided, [], "bash")
+  let assert [first, ..] = requests
+  let prompt = system(first)
+  use rule <- list.each([
+    "You answer questions and do tasks with files, data and commands.",
+    "Correctness comes first, then simplicity.",
+    "Long tool results are shortened for you: read_result reads one back.",
+    "Put independent calls of read, search and read_result into one reply; wait for a result only when the next call depends on it.",
+    "- Use read, search, write and edit for files, and bash for other commands.",
+    "- An empty or partial result: try another way, not the same call. After a failed edit read the file again before the next one.",
+    "- A question: find the facts, answer and stop.",
+    "- Fix the cause, not the symptom.",
+    "# Answer\n- Do everything the task asks, to the end",
+  ])
+  assert #(rule, string.contains(prompt, rule)) == #(rule, True)
+}
+
 /// A prompt must not send the model to a tool that its profile does not have.
 fn names_only(prompt: String, given: List(String)) -> Bool {
   use name <- list.all(["list_results", "read_result", "edit_result"])
@@ -182,6 +201,7 @@ pub fn a_one_time_sandbox_is_not_said_to_keep_its_files_test() -> Nil {
   // The board is the person's own, not the team's.
   assert !list.contains(tools(first), "tasks")
   assert !string.contains(prompt, "board")
+  assert !string.contains(prompt, "tasks)")
   assert names_only(prompt, tools(first))
   assert string.contains(
     prompt,
