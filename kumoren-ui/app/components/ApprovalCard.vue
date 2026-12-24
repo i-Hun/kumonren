@@ -1,11 +1,9 @@
 <script setup lang="ts">
 import type { Approval, Decision } from '~/types/chat'
-import { readArguments } from '~/utils/callArguments'
 
 const { approval, turnId } = defineProps<{ approval: Approval; turnId: string }>()
 
 const chat = useChatStore()
-const fields = computed(() => readArguments(approval.arguments))
 const deadline = computed(() =>
   new Date(approval.expires_at).toLocaleString(undefined, {
     dateStyle: 'medium',
@@ -30,21 +28,10 @@ function answer(decision: Decision) {
       </h2>
     </header>
     <div class="grid gap-3.5 p-4">
-      <dl v-if="fields" class="grid gap-1.5">
-        <template v-for="[name, value] in fields" :key="name">
-          <dt class="text-muted">{{ name }}</dt>
-          <dd
-            class="rounded-lg bg-elevated px-3.5 py-3 wrap-anywhere whitespace-pre-wrap"
-            v-text="value"
-          />
-        </template>
-      </dl>
-      <details :open="!fields">
-        <summary class="cursor-pointer text-sm text-muted">Exact arguments</summary>
-        <pre
-          class="mt-2 rounded-lg bg-elevated px-3.5 py-3 text-[0.8125rem] wrap-anywhere whitespace-pre-wrap"
-          >{{ approval.arguments }}</pre>
-      </details>
+      <!-- As the hub sends it: read as JSON it could look like another call. -->
+      <pre
+        class="rounded-lg bg-elevated px-3.5 py-3 text-[0.8125rem] wrap-anywhere whitespace-pre-wrap"
+        >{{ approval.arguments }}</pre>
       <p v-if="approval.earlier_outcome_unknown" class="font-semibold text-error">
         The outcome of an earlier call of this tool is unknown: it may have been sent.
       </p>

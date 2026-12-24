@@ -2,8 +2,14 @@
 import type { Address, Turn } from '~/types/chat'
 import { pathOf } from '~/utils/conversationApi'
 
-const { address, turn = null } = defineProps<{
+const {
+  address,
+  draft = undefined,
+  turn = null,
+} = defineProps<{
   address: Address
+  /** Where the unsent text is kept, if not by the address. */
+  draft?: string
   /** The turn that goes on, if one does. */
   turn?: Turn | null
   placeholder: string
@@ -11,18 +17,18 @@ const { address, turn = null } = defineProps<{
 const emit = defineEmits<{ sent: [to: Address] }>()
 
 const chat = useChatStore()
-const path = computed(() => pathOf(address))
+const page = computed(() => draft ?? pathOf(address))
 const text = computed({
-  get: () => chat.drafts[path.value] ?? '',
-  set: (value) => (chat.drafts[path.value] = value),
+  get: () => chat.drafts[page.value] ?? '',
+  set: (value) => (chat.drafts[page.value] = value),
 })
 const canStop = computed(() => turn?.state === 'running' || turn?.state === 'waiting')
 
 async function send() {
-  const [to, message, page] = [address, text.value, path.value]
+  const [to, message, from] = [address, text.value, page.value]
   if (message.trim() === '') return
   if (!(await chat.send(to, message))) return
-  chat.drafts[page] = ''
+  chat.drafts[from] = ''
   emit('sent', to)
 }
 </script>

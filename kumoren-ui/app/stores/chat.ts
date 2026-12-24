@@ -120,8 +120,15 @@ export const useChatStore = defineStore('chat', () => {
       return
     }
     if (read.status === 401) return
-    if (read.status === 404) missing.value = true
-    else readProblem.value = problemText(read)
+    if (read.status === 404) {
+      missing.value = true
+      readProblem.value = null
+      // What was shown is not for this person any more.
+      conversation.value = null
+      follow(now)
+    } else {
+      readProblem.value = problemText(read)
+    }
     if (mayRepeat(read.status)) readLater(now)
   }
 
@@ -174,10 +181,10 @@ export const useChatStore = defineStore('chat', () => {
       sendMessage(useHub(), address, text, outbox.keyFor(path, text)),
     )
     if (sent.ok) {
-      outbox.clear()
+      outbox.drop(path)
       if (address.name === nextName.value) nextName.value = randomId()
     } else if (sent.code === 'idempotency_key_reused') {
-      outbox.clear()
+      outbox.drop(path)
     }
     return sent.ok
   }

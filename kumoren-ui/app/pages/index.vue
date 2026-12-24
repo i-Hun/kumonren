@@ -37,7 +37,7 @@ async function open(sent: Address) {
     </div>
     <footer class="px-3 pt-3 pb-2.5 md:px-6">
       <div class="mx-auto max-w-[46rem]">
-        <MessageBox :address="address" placeholder="Describe the task" @sent="open">
+        <MessageBox :address="address" draft="new" placeholder="Describe the task" @sent="open">
           <USelect
             v-if="choices.length > 1"
             v-model="chosen"

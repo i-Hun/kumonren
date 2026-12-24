@@ -21,7 +21,7 @@ export interface Total {
 /** An answer of the personal agent is a text, one of the comparison has rows. */
 export type Answer =
   | { kind: 'text'; text: string }
-  | { kind: 'comparison'; totals: Total[]; changes: Change[]; sources: Source[]; raw: string }
+  | { kind: 'comparison'; totals: Total[]; changes: Change[]; raw: string }
   | { kind: 'other'; raw: string }
 
 type Fields = Record<string, unknown>
@@ -40,7 +40,6 @@ export function readAnswer(raw: string): Answer {
     kind: 'comparison',
     totals,
     changes,
-    sources: changes.flatMap((change) => change.sources),
     raw,
   }
 }

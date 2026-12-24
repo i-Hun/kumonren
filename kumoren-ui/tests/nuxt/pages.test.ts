@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import AnswerText from '~/components/AnswerText.vue'
 import ApprovalCard from '~/components/ApprovalCard.vue'
 import ConversationView from '~/components/ConversationView.vue'
+import MessageBox from '~/components/MessageBox.vue'
 import SignIn from '~/components/SignIn.vue'
 import StatusLine from '~/components/StatusLine.vue'
 import TurnView from '~/components/TurnView.vue'
@@ -12,7 +13,7 @@ import NotFound from '~/pages/[...path].vue'
 import { useChatStore } from '~/stores/chat'
 import { useSessionStore } from '~/stores/session'
 import type { Step } from '~/types/chat'
-import { conversation, done, hubStandIn, json, noAnswer, turn } from '../hubStandIn'
+import { conversation, done, hubStandIn, json, noAnswer, refused, turn } from '../hubStandIn'
 
 const agents = {
   'GET /api/v1/agents': [json({ model: 'm-1', profile: 'guided', teams: ['ops'] })],
@@ -45,7 +46,7 @@ describe('what a model wrote', () => {
     expect(live.find('img, b').exists()).toBe(false)
   })
 
-  it('of a comparison has its rows, sources and the full answer', async () => {
+  it('of a comparison has its rows, each change with its sources, and the full answer', async () => {
     const answer = JSON.stringify({
       deltas: [
         {
@@ -54,13 +55,33 @@ describe('what a model wrote', () => {
           kind: 'changed',
           citations: [{ report: 'b.json', pointer: '/samara/orders', value: 702 }],
         },
+        {
+          store: 'Perm',
+          field: 'returns',
+          kind: 'added',
+          citations: [
+            { report: 'a.json', pointer: '/perm/returns', value: 1 },
+            { report: 'b.json', pointer: '/perm/returns', value: 2 },
+          ],
+        },
       ],
       aggregates: [{ name: 'orders', value_a: 870, value_b: 702, value: -168 }],
     })
-    const shown = (await mountSuspended(AnswerText, { props: { answer } })).text()
+    const view = await mountSuspended(AnswerText, { props: { answer } })
+    const shown = view.text()
     expect(shown).toContain('orders: 870 → 702 (change: -168)')
-    expect(shown).toContain('Samara · orders: changed')
-    expect(shown).toContain('b.json · /samara/orders = 702')
+    const changes = view.findAll('ol > li')
+    expect(changes.map((change) => change.find('p').text())).toEqual([
+      'Samara · orders: changed',
+      'Perm · returns: added',
+    ])
+    expect(changes.map((change) => change.findAll('li').map((item) => item.text()))).toEqual([
+      ['b.json · /samara/orders = 702'],
+      ['a.json · /perm/returns = 1', 'b.json · /perm/returns = 2'],
+    ])
+    // In sight without a click.
+    expect(view.find('ol').element.closest('details')).toBeNull()
+    expect(view.find('ol details').exists()).toBe(false)
     expect(shown).toContain(answer)
   })
 })
@@ -114,10 +135,15 @@ describe('the card of a question', () => {
     earlier_outcome_unknown: false,
   }
 
-  it('shows all of the call as text', async () => {
-    const card = await mountSuspended(ApprovalCard, { props: { approval, turnId: 't1' } })
-    expect(card.find('dd').element.textContent).toBe('Hello <b>Samara</b>')
-    expect(card.find('pre').text()).toBe(approval.arguments)
+  it('shows the exact arguments, in sight and nothing instead of them', async () => {
+    // Reading it as JSON would change the number and drop the first `to`.
+    const text = '{"to":"<b>ann</b>","to":"bob","sum":12345678901234567890}'
+    const props = { approval: { ...approval, arguments: text }, turnId: 't1' }
+    const card = await mountSuspended(ApprovalCard, { props })
+    expect(card.find('pre').element.textContent).toBe(text)
+    expect(card.find('details').exists()).toBe(false)
+    expect(card.text()).not.toContain('12345678901234567000')
+    expect(card.text().split('bob')).toHaveLength(2)
     expect(card.find('time').attributes('datetime')).toBe(approval.expires_at)
     expect(card.text()).not.toContain('may have been sent')
   })
@@ -157,6 +183,45 @@ describe('the pages', () => {
 
     expect(page.find('[role=alert]').text()).toContain('It is not known')
     expect(page.find('textarea').element.value).toBe('Compare the weeks')
+  })
+
+  it('of a new conversation keep the words when another agent is chosen', async () => {
+    hub({})
+    const page = await mountSuspended(NewConversation)
+    await flushPromises()
+    await page.find('textarea').setValue('Compare the weeks')
+    page.findComponent({ name: 'USelect' }).vm.$emit('update:modelValue', 'ops')
+    await flushPromises()
+
+    expect(page.findComponent(MessageBox).props('address').team).toBe('ops')
+    expect(page.find('textarea').element.value).toBe('Compare the weeks')
+  })
+
+  it('of a conversation open it again for another person', async () => {
+    const session = useSessionStore()
+    const me = (id: string) => json({ person: { id, name: id }, form_key: `key-${id}` })
+    hub({
+      'GET /api/v1/me': [me('ada'), me('bob')],
+      'GET /api/v1/sessions/one': [
+        json(conversation(done('For Ada'))),
+        refused('unknown_session', 404),
+      ],
+      'POST /api/v1/sessions/one/messages': [refused('invalid_form_key', 403)],
+    })
+    await session.load()
+    const page = await mountSuspended(ConversationView, {
+      props: { address: { team: null, name: 'one' } },
+    })
+    await flushPromises()
+    expect(page.text()).toContain('For Ada')
+    await page.find('textarea').setValue('Hello')
+    await page.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(session.person?.id).toBe('bob')
+    expect(page.text()).toContain('There is no such conversation')
+    expect(page.text()).not.toContain('Loading…')
+    expect(page.text()).not.toContain('For Ada')
   })
 
   it('of a conversation tell a correction from a queued message', async () => {

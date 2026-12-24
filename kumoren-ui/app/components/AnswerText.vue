@@ -24,23 +24,18 @@ const shown = computed(() => readAnswer(answer))
     </ul>
     <ol class="grid list-decimal gap-1.5 pl-5">
       <li v-for="(change, index) in shown.changes" :key="index">
-        {{ change.store }} · {{ change.field }}: {{ change.kind }}
+        <p>{{ change.store }} · {{ change.field }}: {{ change.kind }}</p>
+        <ul v-if="change.sources.length > 0" class="mt-1 flex flex-wrap gap-2">
+          <li
+            v-for="(source, at) in change.sources"
+            :key="at"
+            class="rounded-lg border border-default px-2.5 py-1 text-[0.8125rem] wrap-anywhere"
+          >
+            {{ source.report }} · {{ source.pointer }} = {{ source.value }}
+          </li>
+        </ul>
       </li>
     </ol>
-    <details v-if="shown.sources.length > 0">
-      <summary class="cursor-pointer text-sm text-muted">
-        {{ shown.sources.length }} {{ shown.sources.length === 1 ? 'source' : 'sources' }}
-      </summary>
-      <ul class="mt-2 flex flex-wrap gap-2">
-        <li
-          v-for="(source, index) in shown.sources"
-          :key="index"
-          class="rounded-lg border border-default px-2.5 py-1 text-[0.8125rem] wrap-anywhere"
-        >
-          {{ source.report }} · {{ source.pointer }} = {{ source.value }}
-        </li>
-      </ul>
-    </details>
     <details>
       <summary class="cursor-pointer text-sm text-muted">Full answer</summary>
       <pre class="mt-2 text-[0.8125rem] wrap-anywhere whitespace-pre-wrap">{{ shown.raw }}</pre>

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { readAnswer } from '../../app/utils/answer'
-import { readArguments } from '../../app/utils/callArguments'
 import { costText, dollars } from '../../app/utils/money'
 import { createOutbox } from '../../app/utils/outbox'
 import { stepsTitle } from '../../app/utils/turnState'
@@ -21,7 +20,7 @@ describe('the outbox', () => {
     const outbox = createOutbox()
     const key = outbox.keyFor('/c/one', 'Hello')
     expect(outbox.keyFor('/c/one', 'Hello')).toBe(key)
-    outbox.clear()
+    outbox.drop('/c/one')
     expect(outbox.keyFor('/c/one', 'Hello')).not.toBe(key)
   })
 
@@ -31,6 +30,16 @@ describe('the outbox', () => {
     const other = outbox.keyFor('/c/one', 'Hello!')
     expect(other).not.toBe(key)
     expect(outbox.keyFor('/c/two', 'Hello!')).not.toBe(other)
+  })
+
+  it('keeps the key while another conversation gets a message', () => {
+    const outbox = createOutbox()
+    const key = outbox.keyFor('/c/one', 'Hello')
+    outbox.keyFor('/c/two', 'Hi')
+    outbox.drop('/c/two')
+    expect(outbox.keyFor('/c/one', 'Hello')).toBe(key)
+    outbox.clear()
+    expect(outbox.keyFor('/c/one', 'Hello')).not.toBe(key)
   })
 })
 
@@ -54,7 +63,6 @@ describe('an answer', () => {
       kind: 'comparison',
       totals: [{ name: 'orders', before: 870, after: 702, difference: -168 }],
       changes: [{ store: 'Samara', field: 'orders', kind: 'changed', sources: [source] }],
-      sources: [source],
       raw,
     })
   })
@@ -64,16 +72,6 @@ describe('an answer', () => {
     for (const raw of ['Answer', '[]', '{"text":"a","more":1}', JSON.stringify(broken)]) {
       expect(readAnswer(raw)).toEqual({ kind: 'other', raw })
     }
-  })
-})
-
-describe('the arguments of a call', () => {
-  it('are names and texts', () => {
-    expect(readArguments('{"text":"Привет","n":[1]}')).toEqual([
-      ['text', 'Привет'],
-      ['n', '[\n  1\n]'],
-    ])
-    for (const other of ['{}', '[]', '"a"', 'null', '{']) expect(readArguments(other)).toBeNull()
   })
 })
 

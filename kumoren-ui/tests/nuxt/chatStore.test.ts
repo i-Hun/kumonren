@@ -113,6 +113,21 @@ describe('the conversation', () => {
     expect(sent[0]?.body).toEqual({ text: 'Hello' })
   })
 
+  it('keeps the key of a lost message over a message to another conversation', async () => {
+    const { chat, hub } = start({
+      [send]: [noAnswer, accepted],
+      'POST /api/v1/sessions/two/messages': [accepted],
+    })
+    await chat.send(one, 'Hello')
+    expect(await chat.send({ team: null, name: 'two' }, 'Hi')).toBe(true)
+    expect(await chat.send(one, 'Hello')).toBe(true)
+
+    const keys = hub
+      .to('POST', '/api/v1/sessions/one/messages')
+      .map(({ headers }) => headers.get('idempotency-key'))
+    expect(keys[1]).toBe(keys[0])
+  })
+
   it('takes a new key when the hub refuses the old one', async () => {
     const { chat, hub } = start({
       [read]: [json(conversation(done('Hi')))],
@@ -244,6 +259,23 @@ describe('the conversation', () => {
 
     expect(chat.readProblem).toBeNull()
     expect(chat.conversation).not.toBeNull()
+  })
+
+  it('shows nothing of a conversation that is no longer given', async () => {
+    const { chat, hub } = start({
+      [read]: [json(conversation(turn())), refused('unknown_session', 404)],
+      [events]: [() => new Response(null, { status: 503 })],
+    })
+    await chat.open(one)
+    await chat.refresh()
+    expect(chat.missing).toBe(true)
+    expect(chat.conversation).toBeNull()
+    expect(chat.liveTurn).toBeNull()
+
+    // And nobody follows its turn any more.
+    const asked = hub.to('GET', '/api/v1/turns/t1/events').length
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(hub.to('GET', '/api/v1/turns/t1/events')).toHaveLength(asked)
   })
 
   it('says that there is no such conversation', async () => {

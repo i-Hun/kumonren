@@ -5,12 +5,20 @@ const { address } = defineProps<{ address: Address }>()
 
 const chat = useChatStore()
 const agents = useAgents()
+const session = useSessionStore()
 const messages = computed(() => chat.conversation?.messages ?? [])
 const title = computed(() => messages.value[0]?.text ?? 'Conversation')
 const nothing = { settled_micro: 0, held_micro: 0 }
 
 onMounted(() => void chat.open(address))
 onBeforeUnmount(chat.close)
+// Somebody else has signed in from another tab: the store forgot what it had.
+watch(
+  () => session.person?.id,
+  (id) => {
+    if (id !== undefined) void chat.open(address)
+  },
+)
 useHead({ title: () => `${title.value.slice(0, 80)} · Kumoren` })
 
 const lastModel = computed(
