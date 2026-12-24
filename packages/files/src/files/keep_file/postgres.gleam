@@ -16,7 +16,7 @@ pub fn locked(
   tx: pog.Connection,
   person_id: String,
 ) -> Result(Store, StoreError) {
-  use _ <- result.map(store.query(sql.lock_person(tx, person_id)))
+  use _ <- result.map(store.query(sql.sum_bytes(tx, person_id)))
   Store(has: has(tx, _), used: used(tx, _), add: add(tx, _))
 }
 

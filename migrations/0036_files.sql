@@ -29,5 +29,5 @@ end
 $$;
 
 create trigger file_never_changes
-before update or truncate on files.file
+before truncate on files.file
 for each statement execute function files.refuse_change();

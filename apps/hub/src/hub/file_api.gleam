@@ -80,7 +80,7 @@ pub fn download(
     Ok(None) -> reply.problem("unknown_file", 404)
     Ok(Some(file)) -> {
       wisp.ok()
-      |> response.set_header("content-type", "application/octet-stream")
+      |> response.set_header("content-type", "text/html")
       |> response.set_header(
         "content-disposition",
         "attachment; filename*=UTF-8''" <> encoded(file.name),

@@ -162,8 +162,8 @@ fn of_session(
   fn(_request, context, person, agent, values) {
     case values {
       [name, ..rest] -> {
-        use session_id <- found(context, person, agent, name)
-        serve(context, person, session_id, rest)
+        let _ = agent
+        serve(context, person, name, rest)
       }
       [] -> wisp.not_found()
     }
