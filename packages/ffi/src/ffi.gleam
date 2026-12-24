@@ -8,6 +8,7 @@ import ffi/application
 import ffi/clock
 import ffi/ed25519
 import ffi/grpc
+import ffi/grpc_server
 import ffi/http_messages
 import ffi/oidc
 import ffi/signal
@@ -83,6 +84,9 @@ pub fn open_grpc(
   |> result.replace(Channel(name:))
   |> result.map_error(string.inspect)
 }
+
+/// Answers unary gRPC calls over mutual TLS.
+pub const serve_grpc = grpc_server.start
 
 /// Sends one message and folds over the messages of the answer. `Ok` means
 /// that the server itself said that the call succeeded.

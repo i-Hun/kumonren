@@ -16,7 +16,8 @@ packages/identity/   the short-lived token of a turn
 packages/people/     people, sign-in at a company provider and browser sessions
 packages/sandbox/    sandboxes through OpenShell or as Kubernetes pods
 packages/ffi/        bridges to packages without types
-packages/mcp_hub/    documents, the read tool, the check of citations
+packages/mcp_hub/    documents, decisions about MCP calls
+packages/protobuf/   the wire format of our gRPC messages
 packages/usage/      budgets, reservations and the charge journal
 packages/models/     one paid model request: reserve, send, save its answer, settle
 packages/approvals/  one yes of a person permits one action
@@ -33,7 +34,7 @@ test/scenarios/      end-to-end scenarios in Compose
 scripts/             migrations and code checks
 ```
 
-A later module gets its package with its first slice: `memory`. None in advance.
+`memory` gets its package with its first slice.
 
 ## A module
 
