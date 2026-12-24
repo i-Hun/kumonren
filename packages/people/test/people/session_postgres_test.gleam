@@ -8,7 +8,7 @@ import people/db/sql
 import people/ports
 import people/secret
 
-pub fn one_person_keeps_one_id_test() {
+pub fn one_person_keeps_one_id_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let provider = fn(subject) {
@@ -29,7 +29,7 @@ pub fn one_person_keeps_one_id_test() {
   assert stranger.person.id != first.person.id
 }
 
-pub fn first_sign_ins_at_the_same_time_make_one_person_test() {
+pub fn first_sign_ins_at_the_same_time_make_one_person_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let subject = db.fresh()
@@ -45,7 +45,7 @@ pub fn first_sign_ins_at_the_same_time_make_one_person_test() {
   assert list.length(list.unique(ids)) == 1
 }
 
-pub fn a_sign_in_comes_back_once_test() {
+pub fn a_sign_in_comes_back_once_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let id = secret.digest(secret.new())
@@ -54,7 +54,7 @@ pub fn a_sign_in_comes_back_once_test() {
   assert list.count(answers, fn(answer) { answer == Ok(False) }) == 4
 }
 
-pub fn a_copy_of_the_table_opens_nothing_test() {
+pub fn a_copy_of_the_table_opens_nothing_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let provider =
@@ -77,7 +77,7 @@ pub fn a_copy_of_the_table_opens_nothing_test() {
     == Error(people.NotSignedIn)
 }
 
-pub fn a_session_ends_by_itself_test() {
+pub fn a_session_ends_by_itself_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let subject = db.fresh()
@@ -93,7 +93,7 @@ pub fn a_session_ends_by_itself_test() {
   assert resume(1801.0, 1801.0) == Error(people.NotSignedIn)
 }
 
-pub fn a_request_keeps_an_idle_session_test() {
+pub fn a_request_keeps_an_idle_session_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let assert Ok(people.SignedIn(cookie:, ..)) = people.sign_in_local(store)
@@ -103,7 +103,7 @@ pub fn a_request_keeps_an_idle_session_test() {
   assert session.idle < 60
 }
 
-pub fn sign_out_ends_only_this_browser_test() {
+pub fn sign_out_ends_only_this_browser_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let assert Ok(here) = people.sign_in_local(store)
@@ -117,7 +117,7 @@ pub fn sign_out_ends_only_this_browser_test() {
   assert visit.person == people.local_user
 }
 
-pub fn a_new_sign_in_clears_sessions_that_are_over_test() {
+pub fn a_new_sign_in_clears_sessions_that_are_over_test() -> Nil {
   use db <- db.with_db
   let store = people.postgres(db)
   let assert Ok(old) = people.sign_in_local(store)

@@ -35,7 +35,7 @@ const ready =
 const summarize =
   "{\"state\":\"summarize\",\"through\":4,\"source\":[{\"kind\":\"assistant\",\"text\":\"\",\"tool_calls\":[{\"id\":\"c\",\"name\":\"atlas.read\",\"arguments\":\"{}\"}]},{\"kind\":\"tool_result\",\"call_id\":\"c\",\"content\":\"old\"}],\"summary_tokens\":30,\"summary_bytes\":10}"
 
-fn answer(text: String) {
+fn answer(text: String) -> fake_hub.Reply {
   Ok(#(
     200,
     "{\"output\":\"{\\\"content\\\":\\\""
@@ -103,7 +103,7 @@ fn keys(calls: List(Call)) -> List(String) {
   list.map(calls, fn(call) { call.key })
 }
 
-pub fn the_working_copy_is_sent_test() {
+pub fn the_working_copy_is_sent_test() -> Nil {
   let #(send, calls) = script([Ok(#(200, ready)), answer("done")])
   assert ask(send) == agent_loop.TurnFinished("done")
   let assert [context, asked] = calls()
@@ -127,7 +127,7 @@ fn read(entry: String) -> List(agent_loop.TurnEntry) {
   entries
 }
 
-pub fn the_journal_keeps_the_reasoning_test() {
+pub fn the_journal_keeps_the_reasoning_test() -> Nil {
   let entries = read(entry("\"reasoning\":\"I must read\","))
   let #(send, calls) = script([Ok(#(200, "{}"))])
   let replay = journal.Completion(1, 128, agent_loop.length_limit())
@@ -139,7 +139,7 @@ pub fn the_journal_keeps_the_reasoning_test() {
     <> "],\"replay\":{\"kind\":\"completion\",\"number\":1,\"max_output_tokens\":128,\"finish\":\"length\"}}"
 }
 
-pub fn aborted_and_held_calls_keep_distinct_outcomes_test() {
+pub fn aborted_and_held_calls_keep_distinct_outcomes_test() -> Nil {
   let entries = [
     agent_loop.said(agent_loop.tool_result_message("a", "aborted", None)),
     agent_loop.held("b"),
@@ -155,12 +155,12 @@ pub fn aborted_and_held_calls_keep_distinct_outcomes_test() {
   )
 }
 
-pub fn an_entry_without_reasoning_is_still_read_test() {
+pub fn an_entry_without_reasoning_is_still_read_test() -> Nil {
   assert read(entry("")) == read(entry("\"reasoning\":\"\","))
 }
 
 /// The answer to the person is the text alone; the journal gets the reasoning.
-pub fn the_reasoning_of_an_answer_goes_to_the_loop_only_test() {
+pub fn the_reasoning_of_an_answer_goes_to_the_loop_only_test() -> Nil {
   let output =
     "{\"output\":\"{\\\"content\\\":\\\"done\\\",\\\"reasoning\\\":\\\"I thought\\\",\\\"tool_calls\\\":[]}\"}"
   let #(send, _) = script([Ok(#(200, ready)), Ok(#(200, output))])
@@ -171,7 +171,7 @@ pub fn the_reasoning_of_an_answer_goes_to_the_loop_only_test() {
     == agent_loop.said(agent_loop.assistant_message("done", "I thought", []))
 }
 
-pub fn a_cut_answer_ends_at_the_output_limit_test() {
+pub fn a_cut_answer_ends_at_the_output_limit_test() -> Nil {
   use #(cut, calls, finish) <- list.each([
     #(",\\\"cut\\\":true", "", agent_loop.length_limit()),
     #(",\\\"cut\\\":true", a_call, agent_loop.length_limit()),
@@ -198,7 +198,7 @@ pub fn a_cut_answer_ends_at_the_output_limit_test() {
   assert process.receive(finishes, within: 0) == Ok(finish)
 }
 
-pub fn a_long_copy_is_summarised_through_the_paid_route_test() {
+pub fn a_long_copy_is_summarised_through_the_paid_route_test() -> Nil {
   let #(send, calls) =
     script([
       Ok(#(200, summarize)),
@@ -221,7 +221,7 @@ pub fn a_long_copy_is_summarised_through_the_paid_route_test() {
     == "{\"events\":[{\"kind\":\"summary\",\"through\":4,\"text\":\"a summary \"}]}"
 }
 
-pub fn the_hub_builds_the_paid_session_summary_request_test() {
+pub fn the_hub_builds_the_paid_session_summary_request_test() -> Nil {
   let plan = string.replace(summarize, "\"through\":4", "\"through\":-1")
   let #(send, calls) =
     script([
@@ -242,7 +242,7 @@ pub fn the_hub_builds_the_paid_session_summary_request_test() {
 }
 
 /// A person reads the answer, never a summary that the model makes for itself.
-pub fn only_the_text_of_an_answer_is_shown_test() {
+pub fn only_the_text_of_an_answer_is_shown_test() -> Nil {
   let #(send, calls) =
     script([
       Ok(#(200, summarize)),
@@ -261,7 +261,7 @@ pub fn only_the_text_of_an_answer_is_shown_test() {
   assert shown == [#("summary-4", False), #("model-1", True)]
 }
 
-pub fn a_summary_without_money_ends_the_turn_test() {
+pub fn a_summary_without_money_ends_the_turn_test() -> Nil {
   let #(send, calls) =
     script([
       Ok(#(200, summarize)),
@@ -271,7 +271,7 @@ pub fn a_summary_without_money_ends_the_turn_test() {
   assert keys(calls()) == ["context", "summary-4"]
 }
 
-pub fn a_context_over_the_limit_fails_the_turn_and_sends_nothing_test() {
+pub fn a_context_over_the_limit_fails_the_turn_and_sends_nothing_test() -> Nil {
   let calls = process.new_subject()
   let send = fn(call: Call) {
     process.send(calls, call)

@@ -33,7 +33,7 @@ fn holding() -> skill_hub.Store {
   })
 }
 
-pub fn the_owner_sees_every_change_test() {
+pub fn the_owner_sees_every_change_test() -> Nil {
   let store = ports.Store(..holding(), owned: fn(_) { Ok(Nil) })
   assert access(store)
     == Ok([
@@ -47,7 +47,7 @@ pub fn the_owner_sees_every_change_test() {
     ])
 }
 
-pub fn a_stranger_sees_no_change_test() {
+pub fn a_stranger_sees_no_change_test() -> Nil {
   let store =
     ports.Store(..holding(), owned: fn(_) { Error(registry.NotFound) })
   assert access(store) == Error(skill_hub.Refused(registry.NotFound))

@@ -1,6 +1,7 @@
 //// Slice: put a new task on a board.
 
 import gleam/result
+import tasks/checks
 import tasks/domain
 import tasks/ports
 
@@ -9,7 +10,7 @@ pub fn handle(
   task: domain.NewTask,
 ) -> Result(domain.Step, ports.StoreError) {
   use task <- result.try(
-    domain.check_new_task(task) |> result.map_error(ports.Refused),
+    checks.check_new_task(task) |> result.map_error(ports.Refused),
   )
   store.create(task)
 }

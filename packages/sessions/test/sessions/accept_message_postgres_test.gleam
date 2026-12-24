@@ -30,7 +30,7 @@ fn at_once(jobs: List(fn() -> result)) -> List(result) {
   })
 }
 
-pub fn messages_are_numbered_and_replayed_test() {
+pub fn messages_are_numbered_and_replayed_test() -> Nil {
   use store, _ <- with_store
   let id = fresh_session()
   let accept = fn(key, text) {
@@ -48,7 +48,7 @@ pub fn messages_are_numbered_and_replayed_test() {
   assert accept("a", "changed") == Error(sessions.RequestKeyReused)
 }
 
-pub fn equal_requests_at_once_store_one_message_test() {
+pub fn equal_requests_at_once_store_one_message_test() -> Nil {
   use store, _ <- with_store
   let id = fresh_session()
   let job = fn() {
@@ -65,7 +65,7 @@ pub fn equal_requests_at_once_store_one_message_test() {
   assert list.count(results, fn(result) { result == Ok(Replayed(1)) }) == 19
 }
 
-pub fn different_requests_at_once_get_different_numbers_test() {
+pub fn different_requests_at_once_get_different_numbers_test() -> Nil {
   use store, _ <- with_store
   let id = fresh_session()
   let numbers = int.range(from: 1, to: 21, with: [], run: list.prepend)

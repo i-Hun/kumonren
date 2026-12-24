@@ -5,12 +5,14 @@ import gleam/http.{Post}
 import gleam/json
 import gleam/list
 import gleam/option.{None}
+import gleam/order
+import gleam/result
 import gleam/string
 import hub/openapi.{type Operation, Operation}
 import hub/public_api
 import hub/support
 
-pub fn the_document_has_exactly_the_routes_of_the_router_test() {
+pub fn the_document_has_exactly_the_routes_of_the_router_test() -> Nil {
   let served =
     list.map(public_api.routes(), fn(route) {
       #(
@@ -26,33 +28,33 @@ pub fn the_document_has_exactly_the_routes_of_the_router_test() {
   assert list.sort(served, by_text) == list.sort(described, by_text)
 }
 
-fn by_text(a: #(String, String), b: #(String, String)) {
+fn by_text(a: #(String, String), b: #(String, String)) -> order.Order {
   string.compare(a.1 <> a.0, b.1 <> b.0)
 }
 
-pub fn every_operation_declares_the_parameters_of_its_path_test() {
+pub fn every_operation_declares_the_parameters_of_its_path_test() -> Nil {
   let doc = openapi.document()
   use route <- list.each(public_api.routes())
   let path = "/api/v1/" <> string.join(route.path, "/")
   let operation = openapi.operation(doc, Operation(route.method, path))
-  let declared = case openapi.get(operation, ["parameters"]) {
-    Ok(openapi.Array(parameters)) ->
-      list.filter_map(parameters, fn(parameter) {
-        let parameter = openapi.resolve(doc, parameter)
-        case openapi.at(parameter, ["in"]) {
-          openapi.Text("path") -> {
-            let assert openapi.Text(name) = openapi.at(parameter, ["name"])
-            Ok(name)
-          }
-          _ -> Error(Nil)
+  let declared =
+    openapi.get(operation, ["parameters"])
+    |> result.try(openapi.items)
+    |> result.unwrap([])
+    |> list.filter_map(fn(parameter) {
+      let parameter = openapi.resolve(doc, parameter)
+      case openapi.at(parameter, ["in"]) == openapi.Text("path") {
+        True -> {
+          let assert openapi.Text(name) = openapi.at(parameter, ["name"])
+          Ok(name)
         }
-      })
-    _ -> []
-  }
+        False -> Error(Nil)
+      }
+    })
   assert declared == openapi.placeholders(path)
 }
 
-pub fn every_object_of_an_answer_is_closed_test() {
+pub fn every_object_of_an_answer_is_closed_test() -> Nil {
   let doc = openapi.document()
   let answers =
     openapi.fields(openapi.at(doc, ["paths"]))
@@ -69,7 +71,7 @@ pub fn every_object_of_an_answer_is_closed_test() {
     == []
 }
 
-pub fn the_validator_refuses_what_does_not_fit_test() {
+pub fn the_validator_refuses_what_does_not_fit_test() -> Nil {
   let schema =
     openapi.parse(
       "{\"type\":\"object\",\"required\":[\"a\"],\"additionalProperties\":false,
@@ -91,7 +93,7 @@ pub fn the_validator_refuses_what_does_not_fit_test() {
 }
 
 /// The limits that the document states are the limits of the server.
-pub fn the_stated_limits_are_those_of_the_server_test() {
+pub fn the_stated_limits_are_those_of_the_server_test() -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
   let doc = openapi.document()

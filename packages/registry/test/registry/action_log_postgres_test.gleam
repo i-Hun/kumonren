@@ -8,10 +8,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import pog
 import registry.{Done, Publish, Reject, Repeated, Submit}
-import registry/db.{
-  at_once, digest, fresh, history, move, moves, publish, start, states, step,
-  with_db,
-}
+import registry/db
 import registry/domain
 import registry/ports
 
@@ -52,7 +49,7 @@ fn entry(
 fn saved(version: Int, body: String) -> List(#(String, audit.Fact)) {
   [
     #("version", audit.Number(version)),
-    #("sha256", audit.Code(digest(body))),
+    #("sha256", audit.Code(db.digest(body))),
   ]
 }
 
@@ -64,27 +61,27 @@ fn place(move: Int, version: Int) -> List(#(String, audit.Fact)) {
   ]
 }
 
-pub fn every_change_names_who_made_it_test() {
-  use db <- with_db
+pub fn every_change_names_who_made_it_test() -> Nil {
+  use db <- db.with_db
   let store = registry.postgres(db)
-  let record = fresh()
-  assert start(store, record, 1, "a") == Ok(Done)
+  let record = db.fresh()
+  assert db.start(store, record, 1, "a") == Ok(Done)
   assert registry.save_draft(
       store,
       scopes: [record.scope],
       record:,
       version: 1,
       body: "b",
-      seen: Some(digest("a")),
+      seen: Some(db.digest("a")),
       person: "carl",
     )
     == Ok(Done)
-  assert step(store, record, 1, "b", Submit) == Ok(Done)
-  assert step(store, record, 1, "b", Publish) == Ok(Done)
-  assert start(store, record, 2, "c") == Ok(Done)
-  assert step(store, record, 2, "c", Submit) == Ok(Done)
-  assert step(store, record, 2, "c", Reject) == Ok(Done)
-  assert move(store, record, 1, 0, "dora") == Ok(Done)
+  assert db.step(store, record, 1, "b", Submit) == Ok(Done)
+  assert db.step(store, record, 1, "b", Publish) == Ok(Done)
+  assert db.start(store, record, 2, "c") == Ok(Done)
+  assert db.step(store, record, 2, "c", Submit) == Ok(Done)
+  assert db.step(store, record, 2, "c", Reject) == Ok(Done)
+  assert db.move(store, record, 1, 0, "dora") == Ok(Done)
   assert entries(db, record)
     == [
       entry(record, "ann", "registry.draft_saved", saved(1, "a")),
@@ -98,16 +95,16 @@ pub fn every_change_names_who_made_it_test() {
     ]
 }
 
-pub fn the_log_and_the_history_tell_the_same_moves_test() {
-  use db <- with_db
+pub fn the_log_and_the_history_tell_the_same_moves_test() -> Nil {
+  use db <- db.with_db
   let store = registry.postgres(db)
-  let record = fresh()
-  publish(store, record, 1, "a")
-  publish(store, record, 2, "b")
-  assert move(store, record, 1, 0, "ann") == Ok(Done)
-  assert move(store, record, 2, 1, "ann") == Ok(Done)
-  assert move(store, record, 1, 2, "bob") == Ok(Done)
-  assert moves(store, record) == [#(1, "ann"), #(2, "ann"), #(1, "bob")]
+  let record = db.fresh()
+  db.publish(store, record, 1, "a")
+  db.publish(store, record, 2, "b")
+  assert db.move(store, record, 1, 0, "ann") == Ok(Done)
+  assert db.move(store, record, 2, 1, "ann") == Ok(Done)
+  assert db.move(store, record, 1, 2, "bob") == Ok(Done)
+  assert db.moves(store, record) == [#(1, "ann"), #(2, "ann"), #(1, "bob")]
   assert list.filter(entries(db, record), fn(action) {
       action.name == "registry.label_moved"
     })
@@ -118,70 +115,70 @@ pub fn the_log_and_the_history_tell_the_same_moves_test() {
     ]
 }
 
-pub fn what_changes_nothing_is_not_in_the_log_test() {
-  use db <- with_db
+pub fn what_changes_nothing_is_not_in_the_log_test() -> Nil {
+  use db <- db.with_db
   let store = registry.postgres(db)
-  let record = fresh()
-  publish(store, record, 1, "a")
-  let assert Ok(Done) = move(store, record, 1, 0, "ann")
-  let assert Ok(Done) = start(store, record, 2, "b")
+  let record = db.fresh()
+  db.publish(store, record, 1, "a")
+  let assert Ok(Done) = db.move(store, record, 1, 0, "ann")
+  let assert Ok(Done) = db.start(store, record, 2, "b")
   let before = entries(db, record)
   // Repeats.
-  assert start(store, record, 2, "b") == Ok(Repeated)
-  assert step(store, record, 1, "a", Publish) == Ok(Repeated)
-  assert move(store, record, 1, 0, "ann") == Ok(Repeated)
+  assert db.start(store, record, 2, "b") == Ok(Repeated)
+  assert db.step(store, record, 1, "a", Publish) == Ok(Repeated)
+  assert db.move(store, record, 1, 0, "ann") == Ok(Repeated)
   // Refusals.
-  assert start(store, record, 3, "c") == Error(registry.DraftExists(2))
-  assert step(store, record, 2, "b", Publish)
+  assert db.start(store, record, 3, "c") == Error(registry.DraftExists(2))
+  assert db.step(store, record, 2, "b", Publish)
     == Error(registry.WrongState(registry.Draft))
-  assert move(store, record, 2, 1, "ann")
+  assert db.move(store, record, 2, 1, "ann")
     == Error(registry.WrongState(registry.Draft))
   assert entries(db, record) == before
 }
 
-pub fn of_two_moves_at_once_one_is_in_the_log_test() {
-  use db <- with_db
+pub fn of_two_moves_at_once_one_is_in_the_log_test() -> Nil {
+  use db <- db.with_db
   let store = registry.postgres(db)
-  let record = fresh()
-  publish(store, record, 1, "a")
+  let record = db.fresh()
+  db.publish(store, record, 1, "a")
   let before = list.length(entries(db, record))
   let _ =
-    at_once([
-      fn() { move(store, record, 1, 0, "ann") },
-      fn() { move(store, record, 1, 0, "bob") },
+    db.at_once([
+      fn() { db.move(store, record, 1, 0, "ann") },
+      fn() { db.move(store, record, 1, 0, "bob") },
     ])
-  let assert [#(1, person)] = moves(store, record)
+  let assert [#(1, person)] = db.moves(store, record)
   assert list.drop(entries(db, record), before)
     == [entry(record, person, "registry.label_moved", place(1, 1))]
 }
 
-pub fn a_change_and_its_entry_are_stored_or_neither_test() {
-  use db <- with_db
+pub fn a_change_and_its_entry_are_stored_or_neither_test() -> Nil {
+  use db <- db.with_db
   let store = registry.postgres(db)
-  let record = fresh()
-  publish(store, record, 1, "a")
+  let record = db.fresh()
+  db.publish(store, record, 1, "a")
   let before = entries(db, record)
   let assert Error(pog.TransactionRolledBack(Nil)) =
     pog.transaction(db, fn(tx) {
       let inside = registry.in_transaction(tx)
-      let assert Ok(Done) = move(inside, record, 1, 0, "ann")
-      let assert Ok(Done) = start(inside, record, 2, "b")
-      let assert Ok(Done) = step(inside, record, 2, "b", Submit)
+      let assert Ok(Done) = db.move(inside, record, 1, 0, "ann")
+      let assert Ok(Done) = db.start(inside, record, 2, "b")
+      let assert Ok(Done) = db.step(inside, record, 2, "b", Submit)
       Error(Nil)
     })
   assert entries(db, record) == before
-  assert #(moves(store, record), states(store, record))
+  assert #(db.moves(store, record), db.states(store, record))
     == #([], [#(1, registry.Published)])
 }
 
 /// The store is called past the handlers, which would refuse such a person.
-pub fn a_change_with_a_refused_entry_does_not_count_test() {
-  use db <- with_db
+pub fn a_change_with_a_refused_entry_does_not_count_test() -> Nil {
+  use db <- db.with_db
   let store = registry.postgres(db)
-  let record = fresh()
-  publish(store, record, 1, "a")
-  let assert Ok(Done) = start(store, record, 2, "b")
-  let before = #(history(store, record), entries(db, record))
+  let record = db.fresh()
+  db.publish(store, record, 1, "a")
+  let assert Ok(Done) = db.start(store, record, 2, "b")
+  let before = #(db.history(store, record), entries(db, record))
   let assert Ok(target) =
     domain.target(
       scopes: [record.scope],
@@ -194,14 +191,14 @@ pub fn a_change_with_a_refused_entry_does_not_count_test() {
   let assert Error(ports.StoreDefect(..)) =
     store.save_draft(
       target,
-      ports.Draft(version: 2, text:, seen: Some(digest("b")), person:),
+      ports.Draft(version: 2, text:, seen: Some(db.digest("b")), person:),
     )
   let assert Error(ports.StoreDefect(..)) =
     store.change_state(
       target,
       ports.Change(
         version: 2,
-        sha256: digest("b"),
+        sha256: db.digest("b"),
         step: domain.Submit,
         person:,
       ),
@@ -211,5 +208,5 @@ pub fn a_change_with_a_refused_entry_does_not_count_test() {
       target,
       ports.LabelMove(label: "production", version: 1, seen: 0, person:),
     )
-  assert #(history(store, record), entries(db, record)) == before
+  assert #(db.history(store, record), entries(db, record)) == before
 }

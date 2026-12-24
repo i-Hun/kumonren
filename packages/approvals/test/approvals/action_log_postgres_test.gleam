@@ -2,18 +2,18 @@
 
 import approvals
 import approvals/action_log
-import approvals/db.{arguments, ask, decide, fresh, use_it, with_db}
+import approvals/db
 import audit
 import gleam/option.{None, Some}
 
-pub fn an_approval_names_who_asked_and_who_answered_test() {
-  use db <- with_db
+pub fn an_approval_names_who_asked_and_who_answered_test() -> Nil {
+  use db <- db.with_db
   let store = approvals.postgres(db)
-  let id = fresh("r")
-  let turn = fresh("t")
-  let digest = ask(store, id, turn)
-  let assert Ok(_) = decide(store, id, "ann", digest, approvals.Approve)
-  let assert Ok(Nil) = use_it(store, id, turn)
+  let id = db.fresh("r")
+  let turn = db.fresh("t")
+  let digest = db.ask(store, id, turn)
+  let assert Ok(_) = db.decide(store, id, "ann", digest, approvals.Approve)
+  let assert Ok(Nil) = db.use_it(store, id, turn)
   assert action_log.who(db, id)
     == [
       // Two may answer, so the question is on behalf of neither.
@@ -23,20 +23,20 @@ pub fn an_approval_names_who_asked_and_who_answered_test() {
     ]
 }
 
-pub fn a_no_and_a_withdrawn_question_are_recorded_test() {
-  use db <- with_db
+pub fn a_no_and_a_withdrawn_question_are_recorded_test() -> Nil {
+  use db <- db.with_db
   let store = approvals.postgres(db)
-  let denied = fresh("r")
-  let digest = ask(store, denied, fresh("t"))
-  let assert Ok(_) = decide(store, denied, "bob", digest, approvals.Deny)
+  let denied = db.fresh("r")
+  let digest = db.ask(store, denied, db.fresh("t"))
+  let assert Ok(_) = db.decide(store, denied, "bob", digest, approvals.Deny)
   assert action_log.who(db, denied)
     == [
       #("approval.requested", audit.Engine, None, audit.Done),
       #("approval.denied", audit.Person("bob"), Some("bob"), audit.Denied),
     ]
 
-  let cancelled = fresh("r")
-  let turn = fresh("t")
+  let cancelled = db.fresh("r")
+  let turn = db.fresh("t")
   let assert Ok(_) =
     approvals.request(
       store,
@@ -44,7 +44,7 @@ pub fn a_no_and_a_withdrawn_question_are_recorded_test() {
       request_id: cancelled,
       turn_id: turn,
       tool: "mail.send",
-      arguments:,
+      arguments: db.arguments,
       approvers: ["ann"],
       ttl_seconds: 600,
     )

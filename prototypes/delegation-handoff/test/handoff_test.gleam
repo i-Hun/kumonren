@@ -107,7 +107,7 @@ fn ask(
   )
 }
 
-pub fn planner_executes_deterministic_steps_test() {
+pub fn planner_executes_deterministic_steps_test() -> Nil {
   let assert [planner.Extract, planner.Sum, planner.Render] =
     planner.plan("sum 12, 7 and 3")
   let assert Ok("12,7,3") = planner.execute(planner.Extract, "sum 12, 7 and 3")
@@ -115,7 +115,7 @@ pub fn planner_executes_deterministic_steps_test() {
   let assert Ok("22") = planner.execute(planner.Render, "22")
 }
 
-pub fn trusted_runtime_denies_foreign_principal_test() {
+pub fn trusted_runtime_denies_foreign_principal_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -131,7 +131,7 @@ pub fn trusted_runtime_denies_foreign_principal_test() {
   runtime.stop(rt)
 }
 
-pub fn delegate_executes_private_steps_and_returns_only_result_test() {
+pub fn delegate_executes_private_steps_and_returns_only_result_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -180,7 +180,7 @@ fn public_race(
   Result(runtime.Answer, runtime.Failure),
 )
 
-pub fn concurrent_exchange_test() {
+pub fn concurrent_exchange_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -193,7 +193,7 @@ pub fn concurrent_exchange_test() {
   runtime.stop(rt)
 }
 
-pub fn wip_one_shared_slot_admits_one_winner_test() {
+pub fn wip_one_shared_slot_admits_one_winner_test() -> Nil {
   probe.reset()
   let assert probe.Race(probe.Admitted(first), probe.Denied("busy"), True) =
     probe.claim_race("race-a", "sum 1 and 2", "race-b", "sum 3 and 4", "commit")
@@ -238,7 +238,7 @@ pub fn wip_one_shared_slot_admits_one_winner_test() {
   ) = probe.counts()
 }
 
-pub fn wip_rollback_releases_shared_slot_test() {
+pub fn wip_rollback_releases_shared_slot_test() -> Nil {
   probe.reset()
   let assert probe.Race(
     probe.Denied("rolled_back"),
@@ -292,7 +292,7 @@ pub fn wip_rollback_releases_shared_slot_test() {
   runtime.stop(rt)
 }
 
-pub fn remaining_blocker_denies_claim_test() {
+pub fn remaining_blocker_denies_claim_test() -> Nil {
   probe.reset()
   probe.create_card("card-blocker-1", "bk-1", "sum 1", "", [])
   probe.create_card("card-blocker-2", "bk-2", "sum 2", "", [])
@@ -331,7 +331,7 @@ pub fn remaining_blocker_denies_claim_test() {
   ) = probe.counts()
 }
 
-pub fn reviewer_change_requires_new_revision_without_rerun_test() {
+pub fn reviewer_change_requires_new_revision_without_rerun_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -382,7 +382,7 @@ pub fn reviewer_change_requires_new_revision_without_rerun_test() {
   runtime.stop(rt)
 }
 
-pub fn lost_ack_restart_recovery_has_no_duplicates_test() {
+pub fn lost_ack_restart_recovery_has_no_duplicates_test() -> Nil {
   probe.reset()
   let crash = probe.run_worker("crash")
   let assert probe.WorkerResult("crash", 70, output) = crash
@@ -430,7 +430,7 @@ pub fn lost_ack_restart_recovery_has_no_duplicates_test() {
   runtime.stop(rt)
 }
 
-pub fn malformed_and_self_calls_do_not_stick_slot_test() {
+pub fn malformed_and_self_calls_do_not_stick_slot_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -468,7 +468,7 @@ pub fn malformed_and_self_calls_do_not_stick_slot_test() {
   runtime.stop(rt)
 }
 
-pub fn bind_refuses_unregistered_principal_test() {
+pub fn bind_refuses_unregistered_principal_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let sessions_before = probe.session_count()
@@ -483,7 +483,7 @@ pub fn bind_refuses_unregistered_principal_test() {
   runtime.stop(rt)
 }
 
-pub fn bind_refuses_wrong_family_test() {
+pub fn bind_refuses_wrong_family_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let sessions_before = probe.session_count()
@@ -497,7 +497,7 @@ pub fn bind_refuses_wrong_family_test() {
   runtime.stop(rt)
 }
 
-pub fn bind_refuses_unbounded_lifetime_test() {
+pub fn bind_refuses_unbounded_lifetime_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let sessions_before = probe.session_count()
@@ -514,14 +514,14 @@ pub fn bind_refuses_unbounded_lifetime_test() {
   runtime.stop(rt)
 }
 
-pub fn session_secret_is_generated_in_database_test() {
+pub fn session_secret_is_generated_in_database_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   assert probe.secret_length() == 64
   runtime.stop(rt)
 }
 
-pub fn expired_session_is_denied_at_exchange_test() {
+pub fn expired_session_is_denied_at_exchange_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -537,7 +537,7 @@ pub fn expired_session_is_denied_at_exchange_test() {
   runtime.stop(rt)
 }
 
-pub fn forged_session_signature_is_denied_test() {
+pub fn forged_session_signature_is_denied_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -552,7 +552,7 @@ pub fn forged_session_signature_is_denied_test() {
   runtime.stop(rt)
 }
 
-pub fn foreign_session_in_delivery_is_denied_test() {
+pub fn foreign_session_in_delivery_is_denied_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -571,7 +571,7 @@ pub fn foreign_session_in_delivery_is_denied_test() {
   runtime.stop(rt)
 }
 
-pub fn invoker_session_mismatch_is_denied_test() {
+pub fn invoker_session_mismatch_is_denied_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -586,7 +586,7 @@ pub fn invoker_session_mismatch_is_denied_test() {
   runtime.stop(rt)
 }
 
-pub fn target_session_mismatch_is_denied_test() {
+pub fn target_session_mismatch_is_denied_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -600,7 +600,7 @@ pub fn target_session_mismatch_is_denied_test() {
   runtime.stop(rt)
 }
 
-pub fn header_claim_is_denied_test() {
+pub fn header_claim_is_denied_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -640,7 +640,7 @@ fn frame_contains(frames: List(exchange.SseFrame), needle: String) -> Bool {
   })
 }
 
-pub fn private_planner_steps_are_hidden_from_caller_on_every_surface_test() {
+pub fn private_planner_steps_are_hidden_from_caller_on_every_surface_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -713,7 +713,7 @@ pub fn private_planner_steps_are_hidden_from_caller_on_every_surface_test() {
   runtime.stop(rt)
 }
 
-pub fn reviewer_change_revokes_old_access_on_every_surface_after_restart_test() {
+pub fn reviewer_change_revokes_old_access_on_every_surface_after_restart_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -802,7 +802,7 @@ pub fn reviewer_change_revokes_old_access_on_every_surface_after_restart_test() 
   runtime.stop(rt)
 }
 
-pub fn resubmit_same_evidence_after_reviewer_change_creates_new_review_without_rerun_or_charge_test() {
+pub fn resubmit_same_evidence_after_reviewer_change_creates_new_review_without_rerun_or_charge_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -877,7 +877,7 @@ pub fn resubmit_same_evidence_after_reviewer_change_creates_new_review_without_r
   runtime.stop(rt)
 }
 
-pub fn restart_recovery_does_not_duplicate_inbox_results_charges_test() {
+pub fn restart_recovery_does_not_duplicate_inbox_results_charges_test() -> Nil {
   probe.reset()
   let crash = probe.run_worker("crash")
   let assert probe.WorkerResult("crash", 70, crash_output) = crash
@@ -1021,7 +1021,7 @@ fn race_round(
   }
 }
 
-pub fn simultaneous_asks_admit_exactly_one_of_two_processes_test() {
+pub fn simultaneous_asks_admit_exactly_one_of_two_processes_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -1045,7 +1045,7 @@ pub fn simultaneous_asks_admit_exactly_one_of_two_processes_test() {
   runtime.stop(rt)
 }
 
-pub fn slot_released_on_complete_admits_next_public_ask_test() {
+pub fn slot_released_on_complete_admits_next_public_ask_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -1072,7 +1072,7 @@ pub fn slot_released_on_complete_admits_next_public_ask_test() {
   runtime.stop(rt)
 }
 
-pub fn slot_released_on_crash_recovery_admits_next_public_ask_test() {
+pub fn slot_released_on_crash_recovery_admits_next_public_ask_test() -> Nil {
   probe.reset()
   let crash = probe.run_worker("crash_admission")
   let assert probe.WorkerResult("crash_admission", 71, output) = crash
@@ -1139,7 +1139,7 @@ pub fn slot_released_on_crash_recovery_admits_next_public_ask_test() {
   runtime.stop(rt)
 }
 
-pub fn open_blocker_refuses_public_ask_and_done_blocker_admits_test() {
+pub fn open_blocker_refuses_public_ask_and_done_blocker_admits_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -1175,7 +1175,7 @@ pub fn open_blocker_refuses_public_ask_and_done_blocker_admits_test() {
   runtime.stop(rt)
 }
 
-pub fn info_and_competing_ask_return_while_target_executes_test() {
+pub fn info_and_competing_ask_return_while_target_executes_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -1235,7 +1235,7 @@ pub fn info_and_competing_ask_return_while_target_executes_test() {
   runtime.stop(rt)
 }
 
-pub fn refused_admissions_leave_queue_runs_charges_reservations_unchanged_test() {
+pub fn refused_admissions_leave_queue_runs_charges_reservations_unchanged_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -1366,7 +1366,7 @@ fn sse_collect(
   }
 }
 
-pub fn crash_after_admission_sigkill_recovers_and_readmits_once_test() {
+pub fn crash_after_admission_sigkill_recovers_and_readmits_once_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -1438,7 +1438,7 @@ pub fn crash_after_admission_sigkill_recovers_and_readmits_once_test() {
   runtime.stop(rt)
 }
 
-pub fn crash_after_run_sigkill_rolls_back_and_retry_commits_once_test() {
+pub fn crash_after_run_sigkill_rolls_back_and_retry_commits_once_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -1489,7 +1489,7 @@ pub fn crash_after_run_sigkill_rolls_back_and_retry_commits_once_test() {
   runtime.stop(rt)
 }
 
-pub fn crash_after_commit_sigkill_lost_ack_recovers_single_delivery_test() {
+pub fn crash_after_commit_sigkill_lost_ack_recovers_single_delivery_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -1525,7 +1525,7 @@ pub fn crash_after_commit_sigkill_lost_ack_recovers_single_delivery_test() {
   runtime.stop(rt)
 }
 
-pub fn stop_session_mid_run_cancels_without_partial_result_test() {
+pub fn stop_session_mid_run_cancels_without_partial_result_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -1581,7 +1581,7 @@ pub fn stop_session_mid_run_cancels_without_partial_result_test() {
   runtime.stop(rt)
 }
 
-pub fn stop_session_after_commit_refuses_ack_and_second_delivery_test() {
+pub fn stop_session_after_commit_refuses_ack_and_second_delivery_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -1612,7 +1612,7 @@ pub fn stop_session_after_commit_refuses_ack_and_second_delivery_test() {
   runtime.stop(rt)
 }
 
-pub fn stop_session_with_dead_worker_recovers_orphan_as_cancelled_test() {
+pub fn stop_session_with_dead_worker_recovers_orphan_as_cancelled_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)
@@ -1646,7 +1646,7 @@ pub fn stop_session_with_dead_worker_recovers_orphan_as_cancelled_test() {
   runtime.stop(rt)
 }
 
-pub fn cursor_sse_interruption_has_no_duplicates_and_no_gaps_test() {
+pub fn cursor_sse_interruption_has_no_duplicates_and_no_gaps_test() -> Nil {
   probe.reset()
   let rt = runtime.start()
   let alice = bind(rt, "alice", "analyst", "personal", 600)

@@ -40,7 +40,7 @@ fn confirm(claim_number: Int) -> domain.Confirm {
 }
 
 /// The refusal names the person, not the lease, also when the lease is over.
-pub fn after_stop_the_engine_may_write_nothing_test() {
+pub fn after_stop_the_engine_may_write_nothing_test() -> Nil {
   let assert Ok(complete) = domain.complete("t-1", 2, "answer", "draft")
   let assert Ok(fail) = domain.fail("t-1", 2, "engine_crashed")
   let assert Ok(renew) = domain.renew("t-1", 2, 60)
@@ -56,14 +56,14 @@ pub fn after_stop_the_engine_may_write_nothing_test() {
     == decisions.RenewRefuse(domain.TurnStopped)
 }
 
-pub fn an_engine_without_the_claim_is_not_told_about_stop_test() {
+pub fn an_engine_without_the_claim_is_not_told_about_stop_test() -> Nil {
   assert decisions.standing(turn(domain.Stopped, None), 2)
     == Error(domain.NotClaimed)
   assert decisions.standing(claimed(domain.Stopping, True), 1)
     == Error(domain.ClaimLost)
 }
 
-pub fn stop_waits_only_for_a_live_engine_test() {
+pub fn stop_waits_only_for_a_live_engine_test() -> Nil {
   let decide = fn(content) { decisions.decide_stop(stop("s-1"), content) }
   assert decide(claimed(domain.Running, True)) == decisions.StopAsk
   assert decide(claimed(domain.Stopping, True))
@@ -73,7 +73,7 @@ pub fn stop_waits_only_for_a_live_engine_test() {
   assert decide(turn(state, None)) == decisions.StopNow
 }
 
-pub fn stop_of_an_ended_turn_changes_nothing_test() {
+pub fn stop_of_an_ended_turn_changes_nothing_test() -> Nil {
   let decide = fn(content) { decisions.decide_stop(stop("s-1"), content) }
   use live <- list.each([True, False])
   assert decide(claimed(domain.Stopped, live))
@@ -84,7 +84,7 @@ pub fn stop_of_an_ended_turn_changes_nothing_test() {
     == decisions.StopRefuse(domain.TurnFinished)
 }
 
-pub fn a_turn_of_another_session_is_unknown_test() {
+pub fn a_turn_of_another_session_is_unknown_test() -> Nil {
   let unknown = decisions.StopRefuse(domain.UnknownTurn)
   assert decisions.decide_stop(stop("s-1"), None) == unknown
   use state <- list.each([
@@ -97,7 +97,7 @@ pub fn a_turn_of_another_session_is_unknown_test() {
   assert decisions.decide_stop(stop("s-2"), claimed(state, True)) == unknown
 }
 
-pub fn the_engine_confirms_only_a_stop_of_its_own_claim_test() {
+pub fn the_engine_confirms_only_a_stop_of_its_own_claim_test() -> Nil {
   let refuse = decisions.ConfirmRefuse
   assert decisions.decide_confirm(confirm(2), None)
     == refuse(domain.UnknownTurn)
@@ -128,7 +128,7 @@ pub fn the_engine_confirms_only_a_stop_of_its_own_claim_test() {
     == refuse(domain.ClaimLost)
 }
 
-pub fn only_a_silent_engine_is_closed_for_test() {
+pub fn only_a_silent_engine_is_closed_for_test() -> Nil {
   assert decisions.closes(claimed(domain.Stopping, False))
   assert decisions.closes(turn(domain.Stopping, None))
   assert !decisions.closes(None)

@@ -4,7 +4,7 @@ import gleam/result
 import sandbox/domain.{type Denial, type State, Denial}
 import sandbox/ports.{type Driver, type DriverError}
 import sandbox/read_denials/handler
-import sandbox/support.{world}
+import sandbox/support
 
 /// A journal that keeps everything and, like OpenShell, answers with what is as
 /// old as asked or newer.
@@ -13,7 +13,7 @@ fn journal(
 ) -> Driver {
   let state: State = domain.Running
   ports.Driver(
-    ..world(state).driver,
+    ..support.world(state).driver,
     recorded: fn() {
       Ok(list.filter_map(sandboxes, fn(entry) { domain.name(entry.0) }))
     },
@@ -25,7 +25,7 @@ fn journal(
   )
 }
 
-pub fn every_denial_is_told_once_test() {
+pub fn every_denial_is_told_once_test() -> Nil {
   let first = Denial(1, "a")
   let second = Denial(2, "b")
   let assert Ok(#(told, seen)) =
@@ -40,7 +40,7 @@ pub fn every_denial_is_told_once_test() {
   assert told == []
 }
 
-pub fn a_removed_sandbox_does_not_hide_the_others_test() {
+pub fn a_removed_sandbox_does_not_hide_the_others_test() -> Nil {
   let driver =
     journal([
       #("gone", Error(ports.NotRunning)),
@@ -50,7 +50,7 @@ pub fn a_removed_sandbox_does_not_hide_the_others_test() {
   assert told == [#("one", Denial(1, "a"))]
 }
 
-pub fn a_silent_gateway_loses_nothing_test() {
+pub fn a_silent_gateway_loses_nothing_test() -> Nil {
   let lost = ports.Unavailable("lost")
   let driver = journal([#("one", Ok([Denial(1, "a")])), #("two", Error(lost))])
   // Nothing was told, so the caller asks again with what it had.

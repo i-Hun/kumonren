@@ -24,11 +24,11 @@ fn denials(lines: List(BitArray)) -> Result(List(domain.Denial), Nil) {
   journal.denials(fields)
 }
 
-pub fn time_is_seconds_and_nanoseconds_test() {
+pub fn time_is_seconds_and_nanoseconds_test() -> Nil {
   assert journal.time(5_000_000_007) == <<0x08, 5, 0x10, 7>>
 }
 
-pub fn only_refused_connections_are_told_test() {
+pub fn only_refused_connections_are_told_test() -> Nil {
   let expected = Denial(at: 5_000_000_007, text: refused)
   assert denials([]) == Ok([])
   assert denials([line("OCSF", refused), line("OCSF", refused)])
@@ -40,17 +40,17 @@ pub fn only_refused_connections_are_told_test() {
   assert none("INFO", refused)
 }
 
-pub fn a_request_can_be_refused_too_test() {
+pub fn a_request_can_be_refused_too_test() -> Nil {
   let text = "HTTP:GET [MED] DENIED GET http://a.org/ [policy:- engine:opa]"
   assert denials([line("OCSF", text)]) == Ok([Denial(5_000_000_007, text)])
 }
 
-pub fn a_denial_stays_one_line_test() {
+pub fn a_denial_stays_one_line_test() -> Nil {
   let text = "NET:OPEN [MED] DENIED a\nsandbox b denied"
   assert denials([line("OCSF", text)])
     == Ok([Denial(5_000_000_007, "NET:OPEN [MED] DENIED a sandbox b denied")])
 }
 
-pub fn unreadable_answer_is_an_error_test() {
+pub fn unreadable_answer_is_an_error_test() -> Nil {
   assert denials([<<0x12, 0x07, 0x74>>]) == Error(Nil)
 }

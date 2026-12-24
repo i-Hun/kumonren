@@ -6,7 +6,7 @@ import gleam/erlang/process
 import gleam/list
 import gleam/string
 
-pub fn a_paid_reply_is_saved_without_starting_its_tool_test() {
+pub fn a_paid_reply_is_saved_without_starting_its_tool_test() -> Nil {
   let gate = process.new_name("handoff")
   let assert Ok(Nil) = process.register(process.self(), gate)
   let hub =
@@ -37,7 +37,7 @@ pub fn a_paid_reply_is_saved_without_starting_its_tool_test() {
   process.kill(hub.pid)
 }
 
-pub fn stop_wins_even_when_a_claim_arrives_after_shutdown_test() {
+pub fn stop_wins_even_when_a_claim_arrives_after_shutdown_test() -> Nil {
   let calls = process.new_subject()
   let send = fn(call: Call) {
     process.send(calls, call.key)
@@ -55,7 +55,7 @@ pub fn stop_wins_even_when_a_claim_arrives_after_shutdown_test() {
   assert personal.received(calls) == ["release", "stopped"]
 }
 
-pub fn handoff_waits_for_a_renewal_already_on_the_wire_test() {
+pub fn handoff_waits_for_a_renewal_already_on_the_wire_test() -> Nil {
   let gate = process.new_name("handoff")
   let assert Ok(Nil) = process.register(process.self(), gate)
   let model = process.new_subject()

@@ -2,7 +2,7 @@
 //// sandbox has them.
 
 import agent_loop/ports.{ToolCall}
-import agent_loop/real_shell.{hostile, in_directory, shell}
+import agent_loop/real_shell
 import agent_loop/sandbox_tools/ports as sandbox
 import agent_loop/sandbox_tools/view_image
 import agent_loop/tools.{type ToolReport, Errored, Showed}
@@ -16,7 +16,7 @@ import gleam/string
 
 fn sh(directory: String, command: String) -> String {
   let assert sandbox.Output(text:, exit_code: 0, ..) =
-    shell(directory, command, 60)
+    real_shell.shell(directory, command, 60)
   text
 }
 
@@ -40,7 +40,7 @@ fn view(directory: String, path: String, between: String) -> ToolReport {
         }
       }
       process.send(started, Nil)
-      Ok(shell(directory, command, seconds))
+      Ok(real_shell.shell(directory, command, seconds))
     }),
     fn(content) { Ok(#("image/png", digest(content))) },
     ToolCall(
@@ -57,8 +57,8 @@ fn size_of(content: String) -> String {
   size
 }
 
-pub fn every_size_arrives_byte_for_byte_test() {
-  use directory <- in_directory
+pub fn every_size_arrives_byte_for_byte_test() -> Nil {
+  use directory <- real_shell.in_directory
   let part = view_image.part_bytes
   use size <- list.each([
     1,
@@ -75,10 +75,10 @@ pub fn every_size_arrives_byte_for_byte_test() {
   assert string.starts_with(sh(directory, "sha256sum a"), image)
 }
 
-pub fn hostile_names_are_only_names_test() {
-  use directory <- in_directory
+pub fn hostile_names_are_only_names_test() -> Nil {
+  use directory <- real_shell.in_directory
   let _ = sh(directory, "mkdir -p -- папка ./-dir")
-  list.each(hostile, fn(path) {
+  list.each(real_shell.hostile, fn(path) {
     // Another program makes the file, so the name does not pass our quoting.
     let encoded = bit_array.base64_encode(<<path:utf8>>, True)
     let _ =
@@ -94,8 +94,8 @@ pub fn hostile_names_are_only_names_test() {
   assert string.trim(sh(directory, "ls | grep -cx pwned || true")) == "0"
 }
 
-pub fn what_cannot_be_shown_is_told_test() {
-  use directory <- in_directory
+pub fn what_cannot_be_shown_is_told_test() -> Nil {
+  use directory <- real_shell.in_directory
   let _ =
     sh(
       directory,
@@ -112,8 +112,8 @@ pub fn what_cannot_be_shown_is_told_test() {
   assert string.contains(message, expected)
 }
 
-pub fn a_file_that_changes_meanwhile_is_not_shown_test() {
-  use directory <- in_directory
+pub fn a_file_that_changes_meanwhile_is_not_shown_test() -> Nil {
+  use directory <- real_shell.in_directory
   use change <- list.each([
     // Other bytes of the same size, fewer bytes and more in front.
     "head -c 200000 /dev/urandom > a", "head -c 10 /dev/zero > a",
@@ -125,8 +125,8 @@ pub fn a_file_that_changes_meanwhile_is_not_shown_test() {
 }
 
 /// What is appended after the digest was taken is not part of the image.
-pub fn a_file_that_grows_is_shown_as_it_was_test() {
-  use directory <- in_directory
+pub fn a_file_that_grows_is_shown_as_it_was_test() -> Nil {
+  use directory <- real_shell.in_directory
   let _ = sh(directory, "printf 12345 > a")
   let assert Showed("c", content, image) = view(directory, "a", "printf 6 >> a")
   assert size_of(content) == "5"

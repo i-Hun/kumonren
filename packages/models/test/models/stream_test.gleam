@@ -88,7 +88,7 @@ const done = "data: [DONE]\n\n"
 
 const invalid = Error(domain.Lost("invalid_reply"))
 
-pub fn a_reply_cut_at_any_byte_is_the_same_test() {
+pub fn a_reply_cut_at_any_byte_is_the_same_test() -> Nil {
   let source =
     ": keep-alive\r\n\r\nevent: message\r\nid: 1\r\n"
     <> chunk(
@@ -124,7 +124,7 @@ fn single_bytes(bytes: BitArray, at: Int) -> List(#(Int, BitArray)) {
   }
 }
 
-pub fn calls_are_put_together_by_their_index_test() {
+pub fn calls_are_put_together_by_their_index_test() -> Nil {
   let source =
     called(
       "{\"index\":1,\"id\":\"c2\",\"function\":{\"name\":\"bash\",\"arguments\":\"\"}}",
@@ -145,7 +145,7 @@ pub fn calls_are_put_together_by_their_index_test() {
     ]
 }
 
-pub fn a_call_without_an_id_or_a_name_is_no_reply_test() {
+pub fn a_call_without_an_id_or_a_name_is_no_reply_test() -> Nil {
   use call <- list.each([
     "{\"index\":0,\"function\":{\"name\":\"read\",\"arguments\":\"{}\"}}",
     "{\"index\":0,\"id\":\"c1\",\"function\":{\"arguments\":\"{}\"}}",
@@ -153,7 +153,7 @@ pub fn a_call_without_an_id_or_a_name_is_no_reply_test() {
   assert read_text(called(call) <> finished("tool_calls")).outcome == invalid
 }
 
-pub fn usage_may_come_in_any_chunk_or_not_at_all_test() {
+pub fn usage_may_come_in_any_chunk_or_not_at_all_test() -> Nil {
   let null = chunk(route, "", ",\"usage\":null")
   let assert Read(Ok(reply), _) =
     read_text(chunk(route, "", usage) <> said("a") <> null <> done)
@@ -162,7 +162,7 @@ pub fn usage_may_come_in_any_chunk_or_not_at_all_test() {
   assert #(reply.input_tokens, reply.output_tokens) == #(0, 0)
 }
 
-pub fn either_mark_ends_a_reply_test() {
+pub fn either_mark_ends_a_reply_test() -> Nil {
   let expected = Ok(Reply(route, "a", "", [], False, 0, 0))
   assert read_text(said("a") <> finished("length")).outcome
     == Ok(Reply(route, "a", "", [], True, 0, 0))
@@ -175,7 +175,7 @@ pub fn either_mark_ends_a_reply_test() {
 
 /// A closed connection looks like the end, so the text must say that it ended.
 /// The rest that nobody saw yet stays hidden.
-pub fn a_reply_that_broke_off_is_lost_test() {
+pub fn a_reply_that_broke_off_is_lost_test() -> Nil {
   assert read_text("") == Read(invalid, [])
   assert read_text(done) == Read(invalid, [])
   let Read(outcome:, shown:) =
@@ -184,7 +184,7 @@ pub fn a_reply_that_broke_off_is_lost_test() {
   assert shown == ["a"]
 }
 
-pub fn a_broken_chunk_loses_the_reply_test() {
+pub fn a_broken_chunk_loses_the_reply_test() -> Nil {
   use bad <- list.each([
     data("not json"),
     data("{\"error\":{\"message\":\"overloaded\"}}"),
@@ -202,12 +202,12 @@ pub fn a_broken_chunk_loses_the_reply_test() {
   assert shown == ["a"]
 }
 
-pub fn an_absent_error_is_no_error_test() {
+pub fn an_absent_error_is_no_error_test() -> Nil {
   let source = said("a") <> chunk(route, "", ",\"error\":null") <> done
   assert read_text(source).outcome == Ok(Reply(route, "a", "", [], False, 0, 0))
 }
 
-pub fn content_reasoning_and_arguments_count_against_the_limit_test() {
+pub fn content_reasoning_and_arguments_count_against_the_limit_test() -> Nil {
   let half = string.repeat("a", limit / 2)
   let arguments =
     called(
@@ -223,7 +223,7 @@ pub fn content_reasoning_and_arguments_count_against_the_limit_test() {
 }
 
 /// A line without an end would otherwise fill the memory.
-pub fn an_endless_line_is_not_kept_test() {
+pub fn an_endless_line_is_not_kept_test() -> Nil {
   let piece = string.repeat("a", limit)
   assert read([
       #(0, <<"data: ":utf8>>),
@@ -233,7 +233,7 @@ pub fn an_endless_line_is_not_kept_test() {
     == Error(domain.Lost("reply_too_large"))
 }
 
-pub fn the_text_of_another_model_is_not_shown_test() {
+pub fn the_text_of_another_model_is_not_shown_test() -> Nil {
   let other =
     chunk("model-b", "{\"delta\":{\"content\":\"secret\"}}", "") <> done
   let assert Read(Ok(reply), []) = read_text(other)
@@ -241,7 +241,7 @@ pub fn the_text_of_another_model_is_not_shown_test() {
   assert reply.content == "secret"
 }
 
-pub fn the_model_is_the_first_one_named_test() {
+pub fn the_model_is_the_first_one_named_test() -> Nil {
   let unnamed = data("{\"choices\":[{\"delta\":{\"content\":\"a\"}}]}")
   let empty = chunk("", "{\"delta\":{\"content\":\"b\"}}", "")
   let assert Read(Ok(reply), shown) =
@@ -255,7 +255,7 @@ pub fn the_model_is_the_first_one_named_test() {
   assert read_text(unnamed <> done).outcome == invalid
 }
 
-pub fn a_complete_last_chunk_is_checked_even_without_a_newline_test() {
+pub fn a_complete_last_chunk_is_checked_even_without_a_newline_test() -> Nil {
   let prefix = said("a") <> finished("stop")
   use tail <- list.each([
     "data: {\"model\":\"model-b\",\"choices\":[]}",
@@ -265,7 +265,7 @@ pub fn a_complete_last_chunk_is_checked_even_without_a_newline_test() {
   assert read_text(prefix <> tail).outcome == invalid
 }
 
-pub fn a_model_that_changes_is_shown_no_further_test() {
+pub fn a_model_that_changes_is_shown_no_further_test() -> Nil {
   let other = chunk("model-b", "{\"delta\":{\"content\":\"b\"}}", "")
   let Read(outcome:, shown:) =
     read([
@@ -277,7 +277,7 @@ pub fn a_model_that_changes_is_shown_no_further_test() {
   assert outcome == invalid
 }
 
-pub fn text_is_shown_at_once_and_then_twice_a_second_test() {
+pub fn text_is_shown_at_once_and_then_twice_a_second_test() -> Nil {
   let at = fn(ms, text) { #(ms, <<said(text):utf8>>) }
   let Read(shown:, ..) =
     read([

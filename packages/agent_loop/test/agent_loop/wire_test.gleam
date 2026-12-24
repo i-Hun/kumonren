@@ -9,12 +9,12 @@ import gleam/json
 import gleam/option.{None, Some}
 import gleam/string
 
-fn parses(text: String) {
+fn parses(text: String) -> Nil {
   let assert Ok(_) = json.parse(from: text, using: decode.dynamic)
   Nil
 }
 
-pub fn messages_json_test() {
+pub fn messages_json_test() -> Nil {
   let call = support.read_call("c1", support.report_a_name)
   let text =
     agent_loop.messages_json([
@@ -39,7 +39,7 @@ pub fn messages_json_test() {
 
 /// The name travels in a field of its own, and only when there is one: the
 /// input of a turn from before images stays the same.
-pub fn a_result_names_its_image_in_a_field_test() {
+pub fn a_result_names_its_image_in_a_field_test() -> Nil {
   let result = fn(content, image) {
     agent_loop.messages_json([ports.ToolResult("c1", content, image)])
   }
@@ -50,7 +50,7 @@ pub fn a_result_names_its_image_in_a_field_test() {
 }
 
 /// A model that thinks refuses a request without the reasoning of its calls.
-pub fn only_a_message_with_reasoning_carries_it_test() {
+pub fn only_a_message_with_reasoning_carries_it_test() -> Nil {
   let call = support.read_call("c1", support.report_a_name)
   let text = fn(reasoning, calls) {
     agent_loop.messages_json([ports.Assistant("said", reasoning, calls)])
@@ -62,7 +62,7 @@ pub fn only_a_message_with_reasoning_carries_it_test() {
   assert !string.contains(text("", []), "reasoning_content")
 }
 
-pub fn tools_json_test() {
+pub fn tools_json_test() -> Nil {
   let parameters =
     json.object([
       #("type", json.string("object")),
@@ -80,7 +80,7 @@ pub fn tools_json_test() {
   assert string.contains(text, "\"properties\"")
 }
 
-pub fn answer_json_test() {
+pub fn answer_json_test() -> Nil {
   let draft = "private-draft-marker"
   let expected = support.expected_answer(draft)
   let text = agent_loop.answer_json(expected)

@@ -4,29 +4,29 @@ import audit
 import gleam/list
 import gleam/option.{Some}
 import usage
-import usage/db.{at_once, budget, fresh, mark_sent, reserve, settle, with_db}
+import usage/db
 
-pub fn settle_idempotent_and_conflict_test() {
-  use db <- with_db
+pub fn settle_idempotent_and_conflict_test() -> Nil {
+  use db <- db.with_db
   let store = usage.postgres(db)
-  let account = fresh("a")
+  let account = db.fresh("a")
   let period = "2026-12"
-  let turn = fresh("t")
-  let id = fresh("r")
+  let turn = db.fresh("t")
+  let id = db.fresh("r")
   assert usage.set_budget(store, account:, period:, limit_micro: 1000)
     == Ok(Nil)
-  assert reserve(store, id, turn, account, period, 300, 10_000)
+  assert db.reserve(store, id, turn, account, period, 300, 10_000)
     == Ok(usage.Done)
-  assert mark_sent(store, id) == Ok(Nil)
-  assert settle(store, id, 120) == Ok(usage.Done)
-  assert budget(db, account, period)
+  assert db.mark_sent(store, id) == Ok(Nil)
+  assert db.settle(store, id, 120) == Ok(usage.Done)
+  assert db.budget(db, account, period)
     == Some(usage.Budget(
       limit_micro: 1000,
       reserved_micro: 0,
       settled_micro: 120,
     ))
-  assert settle(store, id, 120) == Ok(usage.Repeated)
-  assert budget(db, account, period)
+  assert db.settle(store, id, 120) == Ok(usage.Repeated)
+  assert db.budget(db, account, period)
     == Some(usage.Budget(
       limit_micro: 1000,
       reserved_micro: 0,
@@ -69,7 +69,7 @@ pub fn settle_idempotent_and_conflict_test() {
       cost_micro: 120,
     )
     == Error(usage.SettledDifferently)
-  assert budget(db, account, period)
+  assert db.budget(db, account, period)
     == Some(usage.Budget(
       limit_micro: 1000,
       reserved_micro: 0,
@@ -82,22 +82,22 @@ pub fn settle_idempotent_and_conflict_test() {
     == 1
 }
 
-pub fn concurrent_equal_settles_debit_once_test() {
-  use db <- with_db
+pub fn concurrent_equal_settles_debit_once_test() -> Nil {
+  use db <- db.with_db
   let store = usage.postgres(db)
-  let account = fresh("a")
+  let account = db.fresh("a")
   let period = "2026-12"
-  let turn = fresh("t")
-  let id = fresh("r")
+  let turn = db.fresh("t")
+  let id = db.fresh("r")
   assert usage.set_budget(store, account:, period:, limit_micro: 1000)
     == Ok(Nil)
-  assert reserve(store, id, turn, account, period, 300, 10_000)
+  assert db.reserve(store, id, turn, account, period, 300, 10_000)
     == Ok(usage.Done)
-  assert mark_sent(store, id) == Ok(Nil)
-  let results = at_once(list.repeat(fn() { settle(store, id, 120) }, 20))
+  assert db.mark_sent(store, id) == Ok(Nil)
+  let results = db.at_once(list.repeat(fn() { db.settle(store, id, 120) }, 20))
   assert list.count(results, fn(result) { result == Ok(usage.Done) }) == 1
   assert list.count(results, fn(result) { result == Ok(usage.Repeated) }) == 19
-  assert budget(db, account, period)
+  assert db.budget(db, account, period)
     == Some(usage.Budget(
       limit_micro: 1000,
       reserved_micro: 0,
@@ -110,44 +110,44 @@ pub fn concurrent_equal_settles_debit_once_test() {
     == 1
 }
 
-pub fn a_sent_reservation_keeps_its_hold_test() {
-  use db <- with_db
+pub fn a_sent_reservation_keeps_its_hold_test() -> Nil {
+  use db <- db.with_db
   let store = usage.postgres(db)
-  let account = fresh("a")
+  let account = db.fresh("a")
   let period = "2026-12"
-  let turn = fresh("t")
-  let sent = fresh("r")
-  let released = fresh("r")
+  let turn = db.fresh("t")
+  let sent = db.fresh("r")
+  let released = db.fresh("r")
   assert usage.set_budget(store, account:, period:, limit_micro: 1000)
     == Ok(Nil)
-  assert reserve(store, sent, turn, account, period, 300, 10_000)
+  assert db.reserve(store, sent, turn, account, period, 300, 10_000)
     == Ok(usage.Done)
-  assert mark_sent(store, sent) == Ok(Nil)
+  assert db.mark_sent(store, sent) == Ok(Nil)
   assert usage.release(store, request_id: sent) == Error(usage.AlreadySent)
-  assert budget(db, account, period)
+  assert db.budget(db, account, period)
     == Some(usage.Budget(
       limit_micro: 1000,
       reserved_micro: 300,
       settled_micro: 0,
     ))
-  assert reserve(store, released, turn, account, period, 200, 10_000)
+  assert db.reserve(store, released, turn, account, period, 200, 10_000)
     == Ok(usage.Done)
   assert usage.release(store, request_id: released) == Ok(usage.Done)
-  assert budget(db, account, period)
+  assert db.budget(db, account, period)
     == Some(usage.Budget(
       limit_micro: 1000,
       reserved_micro: 300,
       settled_micro: 0,
     ))
   assert usage.release(store, request_id: released) == Ok(usage.Repeated)
-  assert budget(db, account, period)
+  assert db.budget(db, account, period)
     == Some(usage.Budget(
       limit_micro: 1000,
       reserved_micro: 300,
       settled_micro: 0,
     ))
-  assert settle(store, sent, 120) == Ok(usage.Done)
-  assert budget(db, account, period)
+  assert db.settle(store, sent, 120) == Ok(usage.Done)
+  assert db.budget(db, account, period)
     == Some(usage.Budget(
       limit_micro: 1000,
       reserved_micro: 0,
@@ -155,27 +155,27 @@ pub fn a_sent_reservation_keeps_its_hold_test() {
     ))
 }
 
-pub fn settle_before_send_is_refused_test() {
-  use db <- with_db
+pub fn settle_before_send_is_refused_test() -> Nil {
+  use db <- db.with_db
   let store = usage.postgres(db)
-  let account = fresh("a")
+  let account = db.fresh("a")
   let period = "2026-12"
-  let turn = fresh("t")
-  let id = fresh("r")
+  let turn = db.fresh("t")
+  let id = db.fresh("r")
   assert usage.set_budget(store, account:, period:, limit_micro: 1000)
     == Ok(Nil)
-  assert reserve(store, id, turn, account, period, 100, 10_000)
+  assert db.reserve(store, id, turn, account, period, 100, 10_000)
     == Ok(usage.Done)
-  assert settle(store, id, 50) == Error(usage.NotSent)
-  assert budget(db, account, period)
+  assert db.settle(store, id, 50) == Error(usage.NotSent)
+  assert db.budget(db, account, period)
     == Some(usage.Budget(
       limit_micro: 1000,
       reserved_micro: 100,
       settled_micro: 0,
     ))
-  assert mark_sent(store, id) == Ok(Nil)
-  assert settle(store, id, 50) == Ok(usage.Done)
-  assert budget(db, account, period)
+  assert db.mark_sent(store, id) == Ok(Nil)
+  assert db.settle(store, id, 50) == Ok(usage.Done)
+  assert db.budget(db, account, period)
     == Some(usage.Budget(
       limit_micro: 1000,
       reserved_micro: 0,

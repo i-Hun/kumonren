@@ -16,7 +16,7 @@ fn worker(lease_seconds: Int, idle_ms: Int) -> jobs.Worker {
 
 const url = "postgres://user:open-sesame@127.0.0.1:1/nowhere"
 
-pub fn wrong_settings_stop_the_start_with_a_clear_text_test() {
+pub fn wrong_settings_stop_the_start_with_a_clear_text_test() -> Nil {
   assert refusal(url, []) == "there is no worker to start"
   assert refusal(url, [worker(2, 1), worker(3, 1)])
     == "two workers of the queue mail"
@@ -26,7 +26,7 @@ pub fn wrong_settings_stop_the_start_with_a_clear_text_test() {
     == "the worker of the queue mail needs a pause of at least 1 ms"
 }
 
-pub fn password_of_a_wrong_url_is_not_told_test() {
+pub fn password_of_a_wrong_url_is_not_told_test() -> Nil {
   let text = refusal("postgres://user:open-sesame@host", [worker(2, 1)])
   assert text == "the URL of the database is not valid"
   assert !string.contains(text, "open-sesame")

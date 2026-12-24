@@ -2,13 +2,11 @@
 //// model reads and how a turn goes on from the board after a restart.
 
 import engine/fake_hub
-import engine/fake_sandbox.{printed}
+import engine/fake_sandbox
 import engine/hub_client.{type Call}
 import engine/launcher
 import engine/model_profile.{Free, Guided}
-import engine/personal_script.{
-  asks, bash, claimed, hub, received, renewed, run, says,
-}
+import engine/personal_script
 import engine/turn
 import gleam/dynamic/decode
 import gleam/erlang/process
@@ -62,36 +60,36 @@ fn ask(
   let requests = process.new_subject()
   let fake =
     fake_sandbox.start(in: launcher.Running, seen:, answer: fn(_) {
-      printed("")
+      fake_sandbox.printed("")
     })
   let send =
-    hub(
+    personal_script.hub(
       seen,
       model: fn(call) {
         process.send(models, call)
         case call.key {
-          "model-1" -> asks("tasks", arguments)
-          _ -> says("text")
+          "model-1" -> personal_script.asks("tasks", arguments)
+          _ -> personal_script.says("text")
         }
       },
-      renew: fn() { renewed },
+      renew: fn() { personal_script.renewed },
     )
     |> with_board(requests, fn(_) { answer })
   let end =
     turn.run_with(
       send,
       fn(_) { fake.launcher },
-      hub_client.Turn(..claimed, profile:),
+      hub_client.Turn(..personal_script.claimed, profile:),
       model_pause_ms: 0,
       stop_limit_ms: 5000,
       finish_batches: False,
       draining: fn() { False },
     )
   assert end == turn.Answered
-  #(received(requests), received(models))
+  #(personal_script.received(requests), personal_script.received(models))
 }
 
-pub fn both_profiles_offer_the_board_and_send_a_call_with_one_key_test() {
+pub fn both_profiles_offer_the_board_and_send_a_call_with_one_key_test() -> Nil {
   use profile <- list.each([Free, Guided])
   let arguments = [#("action", "list")]
   let answer = Ok(#(200, listed))
@@ -111,7 +109,7 @@ pub fn both_profiles_offer_the_board_and_send_a_call_with_one_key_test() {
     == "task-a [running] Send the letter\n  To all\ntask-b [done] Report (parts: task-c, task-d)"
 }
 
-pub fn every_field_of_a_call_reaches_the_hub_test() {
+pub fn every_field_of_a_call_reaches_the_hub_test() -> Nil {
   let arguments = [
     #("action", "add"),
     #("task", "task-a"),
@@ -127,7 +125,7 @@ pub fn every_field_of_a_call_reaches_the_hub_test() {
   assert last_message(second) == "task-a [done] Send the letter\n  To all"
 }
 
-pub fn an_empty_board_and_a_refusal_are_read_by_the_model_test() {
+pub fn an_empty_board_and_a_refusal_are_read_by_the_model_test() -> Nil {
   let arguments = [#("action", "list")]
   let #(_, models) = ask(Free, arguments, Ok(#(200, "{\"tasks\":[]}")))
   let assert [_, second] = models
@@ -140,7 +138,7 @@ pub fn an_empty_board_and_a_refusal_are_read_by_the_model_test() {
 }
 
 /// A task left running is continued without another start.
-pub fn a_refused_start_of_a_running_task_says_how_to_go_on_test() {
+pub fn a_refused_start_of_a_running_task_says_how_to_go_on_test() -> Nil {
   let arguments = [#("action", "start"), #("task", "task-a")]
   let refusal = Ok(#(409, "{\"error\":\"already_running\"}"))
   let #(_, models) = ask(Free, arguments, refusal)
@@ -155,7 +153,7 @@ pub fn a_refused_start_of_a_running_task_says_how_to_go_on_test() {
 
 /// The engine dies after a command with an effect outside and after its task
 /// was done. The next engine reads that and does not run the command again.
-pub fn a_restarted_turn_continues_from_the_board_test() {
+pub fn a_restarted_turn_continues_from_the_board_test() -> Nil {
   let seen = process.new_subject()
   let models = process.new_subject()
   let requests = process.new_subject()
@@ -163,15 +161,19 @@ pub fn a_restarted_turn_continues_from_the_board_test() {
   let number = fake_hub.counter()
   let fake =
     fake_sandbox.start(in: launcher.Running, seen:, answer: fn(_) {
-      printed("sent")
+      fake_sandbox.printed("sent")
     })
   let send =
-    hub(
+    personal_script.hub(
       seen,
       model: fn(call) {
         case call.key {
-          "model-1" -> bash("send-letter")
-          "model-2" -> asks("tasks", [#("action", "done"), #("task", "task-a")])
+          "model-1" -> personal_script.bash("send-letter")
+          "model-2" ->
+            personal_script.asks("tasks", [
+              #("action", "done"),
+              #("task", "task-a"),
+            ])
           "model-3" ->
             case number() {
               1 -> {
@@ -180,16 +182,16 @@ pub fn a_restarted_turn_continues_from_the_board_test() {
               }
               _ -> {
                 process.send(models, call)
-                asks("tasks", [#("action", "list")])
+                personal_script.asks("tasks", [#("action", "list")])
               }
             }
           _ -> {
             process.send(models, call)
-            says("The letter is sent.")
+            personal_script.says("The letter is sent.")
           }
         }
       },
-      renew: fn() { renewed },
+      renew: fn() { personal_script.renewed },
     )
     |> with_board(requests, fn(call) {
       case string.contains(call.body, "\"list\"") {
@@ -197,16 +199,20 @@ pub fn a_restarted_turn_continues_from_the_board_test() {
         False -> Ok(#(200, done))
       }
     })
-  let first = process.spawn_unlinked(fn() { run(send, fake.launcher) })
+  let first =
+    process.spawn_unlinked(fn() { personal_script.run(send, fake.launcher) })
   let assert Ok(Nil) = process.receive(waiting, 5000)
   process.kill(first)
-  assert run(send, fake.launcher) == turn.Answered
+  assert personal_script.run(send, fake.launcher) == turn.Answered
 
-  assert list.count(received(seen), fn(event) { event == "send-letter" }) == 1
-  let assert [done_call, list_call] = received(requests)
+  assert list.count(personal_script.received(seen), fn(event) {
+      event == "send-letter"
+    })
+    == 1
+  let assert [done_call, list_call] = personal_script.received(requests)
   assert string.contains(done_call.body, "\"done\"")
   assert done_call.key != list_call.key
-  let assert [resumed, last] = received(models)
+  let assert [resumed, last] = personal_script.received(models)
   assert last_message(resumed) == "task-a [done] Send the letter\n  To all"
   assert string.contains(last_message(last), "task-b [done] Report")
 }

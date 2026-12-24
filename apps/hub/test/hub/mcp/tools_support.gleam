@@ -116,12 +116,13 @@ fn gateway(
         process.send(hub.sent, Nil)
         Ok(result(True, "kumoren refused: needs_yes"))
       }
-      Ok(True), _ -> {
+      Ok(True), Breaks | Ok(True), Down -> {
         process.send(hub.sent, Nil)
         Error(Nil)
       }
       _, Down -> Error(Nil)
-      _, _ -> Ok(result(True, "kumoren refused: needs_yes"))
+      _, Works | _, Breaks | _, Pretends ->
+        Ok(result(True, "kumoren refused: needs_yes"))
     }
   }
 }

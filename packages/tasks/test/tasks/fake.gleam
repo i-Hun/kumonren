@@ -12,10 +12,13 @@ pub fn unreachable() -> ports.Store {
     change_link: fn(_, _) { Error(called) },
     claim: fn(_) { Error(called) },
     heartbeat: fn(_, _) { Error(called) },
-    end_attempt: fn(_, _) { Error(called) },
-    answer: fn(_, _) { Error(called) },
+    end_attempt: fn(_, _, _) { Error(called) },
+    answer: fn(_, _, _) { Error(called) },
     cancel: fn(_, _) { Error(called) },
     list: fn(_) { Error(called) },
     waiting_for: fn(_, _) { Error(called) },
+    assign: fn(_) { Error(called) },
+    attempts: fn(_, _) { Error(called) },
+    running: fn(_) { Error(called) },
   )
 }

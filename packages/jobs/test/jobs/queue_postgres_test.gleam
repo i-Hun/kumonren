@@ -28,7 +28,12 @@ fn fresh_queue() -> String {
   "q-" <> int.to_string(int.random(1_000_000_000))
 }
 
-fn add(db: pog.Connection, queue: String, key: String, attempts: Int) {
+fn add(
+  db: pog.Connection,
+  queue: String,
+  key: String,
+  attempts: Int,
+) -> Result(jobs.Receipt, jobs.EnqueueRefusal) {
   jobs.enqueue(db, queue:, key:, payload: "p-" <> key, attempts:)
 }
 
@@ -146,7 +151,7 @@ fn eventually(check: fn() -> Bool, tries: Int) -> Bool {
   }
 }
 
-pub fn jobs_are_done_in_order_and_once_test() {
+pub fn jobs_are_done_in_order_and_once_test() -> Nil {
   let db = pool(2)
   let queue = fresh_queue()
   assert add(db, queue, "a", 3) == Ok(Enqueued)
@@ -173,7 +178,7 @@ pub fn jobs_are_done_in_order_and_once_test() {
 
 /// The check of ADR-0040: three writes and a job in one transaction, and the
 /// process that makes them dies in the middle.
-pub fn death_in_the_middle_leaves_nothing_test() {
+pub fn death_in_the_middle_leaves_nothing_test() -> Nil {
   let db = pool(2)
   let queue = fresh_queue()
   let keys = ["money", "event", "job"]
@@ -206,7 +211,7 @@ pub fn death_in_the_middle_leaves_nothing_test() {
   stop(running)
 }
 
-pub fn equal_jobs_at_once_are_added_once_test() {
+pub fn equal_jobs_at_once_are_added_once_test() -> Nil {
   let db = pool(10)
   let queue = fresh_queue()
   let results = at_once(list.repeat(fn() { add(db, queue, "same", 3) }, 20))
@@ -214,7 +219,7 @@ pub fn equal_jobs_at_once_are_added_once_test() {
   assert list.count(results, fn(result) { result == Ok(Repeated) }) == 19
 }
 
-pub fn workers_never_share_a_job_test() {
+pub fn workers_never_share_a_job_test() -> Nil {
   let db = pool(2)
   let queue = fresh_queue()
   let keys = list.map(int.range(1, 25, [], list.prepend), int.to_string)
@@ -244,7 +249,7 @@ pub fn workers_never_share_a_job_test() {
   list.each(running, stop)
 }
 
-pub fn job_of_a_dead_worker_goes_to_another_test() {
+pub fn job_of_a_dead_worker_goes_to_another_test() -> Nil {
   let db = pool(2)
   let queue = fresh_queue()
   let inbox = process.new_subject()
@@ -264,7 +269,7 @@ pub fn job_of_a_dead_worker_goes_to_another_test() {
 
 /// The first copy believes in a long lease and still works when the second one,
 /// with a short lease, takes its job. That is a worker whose node was asleep.
-pub fn late_write_of_an_old_attempt_is_refused_test() {
+pub fn late_write_of_an_old_attempt_is_refused_test() -> Nil {
   let db = pool(2)
   let queue = fresh_queue()
   let inbox = process.new_subject()
@@ -292,7 +297,7 @@ pub fn late_write_of_an_old_attempt_is_refused_test() {
   list.each([first, second], stop)
 }
 
-pub fn job_that_only_dies_is_closed_test() {
+pub fn job_that_only_dies_is_closed_test() -> Nil {
   let db = pool(2)
   let queue = fresh_queue()
   let inbox = process.new_subject()
@@ -310,7 +315,7 @@ pub fn job_that_only_dies_is_closed_test() {
   stop(alive)
 }
 
-pub fn supervised_worker_survives_crash_and_hang_test() {
+pub fn supervised_worker_survives_crash_and_hang_test() -> Nil {
   let db = pool(2)
   let queue = fresh_queue()
   let running =
@@ -343,7 +348,7 @@ pub fn supervised_worker_survives_crash_and_hang_test() {
   stop(running)
 }
 
-pub fn retry_and_give_up_keep_their_reason_test() {
+pub fn retry_and_give_up_keep_their_reason_test() -> Nil {
   let db = pool(2)
   let queue = fresh_queue()
   let inbox = process.new_subject()
@@ -379,7 +384,7 @@ pub fn retry_and_give_up_keep_their_reason_test() {
 
 /// Oban starts on old tables too and fails later, so an update of the package
 /// without its migration must be seen here.
-pub fn tables_have_the_version_that_oban_needs_test() {
+pub fn tables_have_the_version_that_oban_needs_test() -> Nil {
   let assert Ok(pog.Returned(rows: [version], ..)) =
     pog.query("select obj_description('jobs.oban_jobs'::regclass, 'pg_class')")
     |> pog.returning(decode.at([0], decode.string))
@@ -387,7 +392,7 @@ pub fn tables_have_the_version_that_oban_needs_test() {
   assert version == int.to_string(ffi.queue_schema_version())
 }
 
-pub fn second_start_of_a_name_leaves_the_first_one_alone_test() {
+pub fn second_start_of_a_name_leaves_the_first_one_alone_test() -> Nil {
   let db = pool(2)
   let queue = fresh_queue()
   let assert Ok(url) = envoy.get("DATABASE_URL")
@@ -402,7 +407,7 @@ pub fn second_start_of_a_name_leaves_the_first_one_alone_test() {
   stop(first.pid)
 }
 
-pub fn concurrent_starts_keep_the_winners_handler_test() {
+pub fn concurrent_starts_keep_the_winners_handler_test() -> Nil {
   let db = pool(2)
   let queue = fresh_queue()
   let assert Ok(url) = envoy.get("DATABASE_URL")
@@ -434,7 +439,7 @@ pub fn concurrent_starts_keep_the_winners_handler_test() {
 }
 
 /// A slow claim uses up the attempt before the handler can start.
-pub fn expired_claim_never_reaches_the_handler_test() {
+pub fn expired_claim_never_reaches_the_handler_test() -> Nil {
   let db = pool(2)
   let queue = fresh_queue()
   let inbox = process.new_subject()

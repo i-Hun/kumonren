@@ -3,6 +3,7 @@ import gleam/http/response
 import gleam/json
 import gleam/option
 import gleam/string
+import hub/context.{type Context}
 import hub/router
 import hub/support
 import identity
@@ -10,7 +11,7 @@ import sessions
 import wisp
 import wisp/simulate
 
-pub fn anonymous_test() {
+pub fn anonymous_test() -> Nil {
   use database <- support.with_database
   let ctx = support.hub(database, option.None)
   let page = router.handle(simulate.request(http.Get, "/"), ctx)
@@ -41,7 +42,7 @@ fn hidden(html: String, name: String) -> String {
   value
 }
 
-fn login(ctx) {
+fn login(ctx: Context) -> String {
   let page = router.handle(simulate.request(http.Get, "/"), ctx)
   let guest = cookie(page)
   let csrf = hidden(simulate.read_body(page), "csrf")
@@ -59,7 +60,7 @@ fn login(ctx) {
   user
 }
 
-pub fn comparison_test() {
+pub fn comparison_test() -> Nil {
   use database <- support.with_database
   let ctx = support.hub(database, option.None)
   let user = login(ctx)

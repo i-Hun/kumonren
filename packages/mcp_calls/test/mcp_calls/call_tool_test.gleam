@@ -27,7 +27,7 @@ fn answered(body: String) -> mcp_calls.Outcome {
   call(fn(_, _) { Ok(body) }, "2026-07-28", "{}")
 }
 
-pub fn a_call_is_sent_once_with_the_token_and_its_id_test() {
+pub fn a_call_is_sent_once_with_the_token_and_its_id_test() -> Nil {
   let sent = process.new_subject()
   let gateway = fn(headers, body) {
     process.send(sent, #(headers, body))
@@ -53,7 +53,7 @@ pub fn a_call_is_sent_once_with_the_token_and_its_id_test() {
   assert !string.contains(body, "tok\"")
 }
 
-pub fn an_older_server_gets_no_newer_fields_test() {
+pub fn an_older_server_gets_no_newer_fields_test() -> Nil {
   let sent = process.new_subject()
   let gateway = fn(headers, body) {
     process.send(sent, #(headers, body))
@@ -65,12 +65,12 @@ pub fn an_older_server_gets_no_newer_fields_test() {
   assert !string.contains(body, "io.modelcontextprotocol")
 }
 
-pub fn arguments_that_are_no_object_are_not_sent_test() {
+pub fn arguments_that_are_no_object_are_not_sent_test() -> Nil {
   let gateway = fn(_, _) { panic as "sent" }
   assert call(gateway, "2026-07-28", "[]") == NoAnswer
 }
 
-pub fn the_texts_of_the_answer_go_to_the_model_test() {
+pub fn the_texts_of_the_answer_go_to_the_model_test() -> Nil {
   let result = fn(result) {
     answered("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":" <> result <> "}")
   }
@@ -89,7 +89,7 @@ pub fn the_texts_of_the_answer_go_to_the_model_test() {
     == Answered("the tool needs input that we cannot give")
 }
 
-pub fn a_no_of_the_hub_is_not_an_answer_of_the_tool_test() {
+pub fn a_no_of_the_hub_is_not_an_answer_of_the_tool_test() -> Nil {
   let body = fn(failed, text) {
     "{\"id\":1,\"result\":{\"isError\":"
     <> failed
@@ -102,7 +102,7 @@ pub fn a_no_of_the_hub_is_not_an_answer_of_the_tool_test() {
   assert answered(body("false", text)) == Answered(text)
 }
 
-pub fn an_error_says_nothing_about_the_server_test() {
+pub fn an_error_says_nothing_about_the_server_test() -> Nil {
   assert answered(
       "{\"id\":1,\"error\":{\"code\":-32603,\"message\":\"timeout\"}}",
     )
@@ -111,13 +111,13 @@ pub fn an_error_says_nothing_about_the_server_test() {
   assert answered("{}") == NoAnswer
 }
 
-pub fn the_answer_may_come_as_a_stream_test() {
+pub fn the_answer_may_come_as_a_stream_test() -> Nil {
   let stream =
     "event: message\r\ndata: {\"method\":\"notifications/progress\"}\r\n\r\nid: 2\r\ndata: {\"id\":1,\r\ndata: \"result\":{\"content\":[{\"type\":\"text\",\"text\":\"late\"}]}}\r\n\r\n"
   assert answered(stream) == Answered("late")
 }
 
-pub fn a_long_answer_is_cut_between_letters_test() {
+pub fn a_long_answer_is_cut_between_letters_test() -> Nil {
   let body = fn(text) {
     "{\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\""
     <> text

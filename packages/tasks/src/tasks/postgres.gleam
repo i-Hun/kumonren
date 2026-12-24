@@ -5,11 +5,17 @@
 //// Locks are taken in one order, so that no two calls wait for each other: the
 //// board first, then task rows. Who does not hold the board locks one task row.
 
+import audit
+import gleam/bit_array
 import gleam/bool
+import gleam/crypto
+import gleam/dict
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
 import pog
 import storage
+import tasks/checks
 import tasks/codec
 import tasks/domain
 import tasks/ports
@@ -191,4 +197,77 @@ pub fn close_claim(
   note note: String,
 ) -> Result(Nil, ports.StoreError) {
   changed(sql.close_claim(tx, task_id, claim_no, outcome, reason, note))
+}
+
+/// Whether a change is written to the action log, and as whose.
+pub type Journal {
+  Unrecorded
+  Recorded(actor: audit.Actor)
+}
+
+/// Writes the entry of a change in the transaction of that change, so neither is
+/// stored without the other. It holds codes only, no text of a task.
+pub fn record(
+  tx: pog.Connection,
+  journal: Journal,
+  name: String,
+  board_id: String,
+  task_id: String,
+  claim_no: Option(Int),
+) -> Result(Nil, ports.StoreError) {
+  let facts = case claim_no {
+    Some(number) -> [#("claim_no", audit.Number(number))]
+    None -> []
+  }
+  record_facts(tx, journal, name, board_id, task_id, facts)
+}
+
+/// `record` with facts of this change besides the board.
+pub fn record_facts(
+  tx: pog.Connection,
+  journal: Journal,
+  name: String,
+  board_id: String,
+  task_id: String,
+  facts: List(#(String, audit.Fact)),
+) -> Result(Nil, ports.StoreError) {
+  case journal {
+    Unrecorded -> Ok(Nil)
+    Recorded(actor:) ->
+      audit.record_action(
+        tx,
+        audit.Action(
+          actor:,
+          on_behalf_of: None,
+          name:,
+          target: target(task_id),
+          outcome: audit.Done,
+          facts: dict.from_list([#("board", audit.Code(board_id)), ..facts]),
+        ),
+      )
+      |> result.map_error(store_error)
+  }
+}
+
+/// A target has at most 128 characters, so a long task id is named by its hash.
+fn target(task_id: String) -> String {
+  let plain = "task/" <> task_id
+  case string.length(plain) <= 128 {
+    True -> plain
+    False -> "task.sha256/" <> hash(task_id)
+  }
+}
+
+/// The action log takes identifiers only, so any other text is named by its hash.
+pub fn code(text: String) -> String {
+  case checks.check_identifier(text, "code") {
+    Ok(Nil) -> text
+    Error(_) -> "sha256/" <> hash(text)
+  }
+}
+
+fn hash(text: String) -> String {
+  crypto.hash(crypto.Sha256, <<text:utf8>>)
+  |> bit_array.base16_encode
+  |> string.lowercase
 }

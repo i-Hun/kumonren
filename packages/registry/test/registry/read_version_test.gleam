@@ -18,7 +18,7 @@ fn read(
   )
 }
 
-pub fn a_version_comes_with_its_text_test() {
+pub fn a_version_comes_with_its_text_test() -> Nil {
   use #(selector, expected) <- list.each([
     #(registry.Numbered(3), domain.Numbered(3)),
     #(registry.Labelled("production"), domain.Labelled("production")),
@@ -44,14 +44,14 @@ pub fn a_version_comes_with_its_text_test() {
     ))
 }
 
-pub fn invalid_input_never_reaches_the_store_test() {
+pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   assert read(fake.unreachable(), registry.Numbered(0))
     == Error(registry.Invalid("version"))
   assert read(fake.unreachable(), registry.Labelled(""))
     == Error(registry.Invalid("label"))
 }
 
-pub fn store_errors_stay_typed_test() {
+pub fn store_errors_stay_typed_test() -> Nil {
   use #(error, refusal) <- list.each(fake.errors())
   let store =
     ports.Store(..fake.unreachable(), read_version: fn(_, _) { Error(error) })
