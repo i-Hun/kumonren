@@ -7,6 +7,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{None}
 import gleam/string
+import hub/api_session_support
 import hub/context.{type Context}
 import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
@@ -121,6 +122,7 @@ fn rename(of: Operation, agent: Agent) -> Nil {
     try(context, 200, request),
     try(context, 400, openapi_calls.raw(request, "{")),
     try(context, 401, openapi_calls.without_token(request)),
+    try(context, 403, api_session_support.without_form_key(context, request)),
     try(context, 404, put(foreign, json.string("Plan"))),
     try(context, 404, put(root <> support.fresh("s"), json.string("Plan"))),
     try(context, 413, put(root <> name, json.string(long))),
@@ -144,6 +146,8 @@ fn remove(of: Operation, agent: Agent) -> Nil {
     openapi_calls.expect(context, of, status, request(path))
   }
   let refused = openapi_calls.without_token(request(root <> name))
+  let without_key =
+    api_session_support.without_form_key(context, request(root <> name))
   let removed = try(context, 204, root <> name)
   // It still opens by its name.
   let read = openapi_calls.get(root <> name)
@@ -152,6 +156,7 @@ fn remove(of: Operation, agent: Agent) -> Nil {
     removed,
     try(context, 204, root <> name),
     openapi_calls.expect(context, of, 401, refused),
+    openapi_calls.expect(context, of, 403, without_key),
     try(context, 404, foreign),
     try(context, 404, root <> support.fresh("s")),
     try(context, 422, root <> "a.b"),

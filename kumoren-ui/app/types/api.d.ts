@@ -62,6 +62,208 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How a person signs in here: the local user with their token, a person of a company by following the link. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The way. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            kind: "token";
+                        } | {
+                            /** @enum {string} */
+                            kind: "company";
+                            /** @description A page of the hub that leads to the provider of the company. */
+                            path: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/browser-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The local user signs in with their token. Every sign-in sets a new session cookie and has a new form key. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        token: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Signed in. */
+                200: {
+                    headers: {
+                        /** @description The session: HttpOnly, SameSite=Lax. */
+                        "set-cookie"?: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            person: components["schemas"]["Person"];
+                            /** @description For the header x-form-key. */
+                            form_key: string;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description company_sign_in */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "company_sign_in";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        /** End the session of this browser. It works also for a session that is over; a repeat changes nothing. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The session is over and the cookie is cleared. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description no_browser_session */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_browser_session";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who is signed in, and the form key of the session. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The person. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            person: components["schemas"]["Person"];
+                            /** @description For the header x-form-key. Null for the bearer token, which needs none. */
+                            form_key: string | null;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions/{name}/messages": {
         parameters: {
             query?: never;
@@ -78,6 +280,8 @@ export interface paths {
                 header: {
                     /** @description A repeat with the same key and text is accepted once. */
                     "idempotency-key": components["parameters"]["IdempotencyKey"];
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
                 };
                 path: {
                     /** @description Name of the conversation. */
@@ -108,6 +312,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
                 /** @description unknown_session */
                 404: {
                     headers: {
@@ -224,7 +429,10 @@ export interface paths {
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Name of the conversation. */
                     name: components["parameters"]["Name"];
@@ -241,6 +449,7 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
                 /** @description unknown_session */
                 404: {
                     headers: {
@@ -286,7 +495,10 @@ export interface paths {
         put: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Name of the conversation. */
                     name: components["parameters"]["Name"];
@@ -296,7 +508,7 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        /** @description One line without control characters, not only whitespace. Spaces around it are cut. */
+                        /** @description One line without control characters and marks that turn the direction of text, not only whitespace. Spaces around it are cut. */
                         title: string;
                     };
                 };
@@ -315,6 +527,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
                 /** @description unknown_session */
                 404: {
                     headers: {
@@ -365,7 +578,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Name of the conversation. */
                     name: components["parameters"]["Name"];
@@ -388,6 +604,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
                 /** @description unknown_session, unknown_turn */
                 404: {
                     headers: {
@@ -447,7 +664,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Name of the conversation. */
                     name: components["parameters"]["Name"];
@@ -482,7 +702,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description not_an_approver */
+                /** @description invalid_form_key, not_an_approver */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -490,7 +710,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "not_an_approver";
+                            error: "invalid_form_key" | "not_an_approver";
                         };
                     };
                 };
@@ -558,6 +778,8 @@ export interface paths {
                 header: {
                     /** @description A repeat with the same key and text is accepted once. */
                     "idempotency-key": components["parameters"]["IdempotencyKey"];
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
                 };
                 path: {
                     /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
@@ -590,6 +812,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
                 /** @description unknown_session */
                 404: {
                     headers: {
@@ -708,7 +931,10 @@ export interface paths {
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
                     team: components["parameters"]["Team"];
@@ -727,6 +953,7 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
                 /** @description unknown_session */
                 404: {
                     headers: {
@@ -772,7 +999,10 @@ export interface paths {
         put: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
                     team: components["parameters"]["Team"];
@@ -784,7 +1014,7 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        /** @description One line without control characters, not only whitespace. Spaces around it are cut. */
+                        /** @description One line without control characters and marks that turn the direction of text, not only whitespace. Spaces around it are cut. */
                         title: string;
                     };
                 };
@@ -803,6 +1033,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
                 /** @description unknown_session */
                 404: {
                     headers: {
@@ -853,7 +1084,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
                     team: components["parameters"]["Team"];
@@ -878,6 +1112,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
                 /** @description unknown_session, unknown_turn */
                 404: {
                     headers: {
@@ -937,7 +1172,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
                     team: components["parameters"]["Team"];
@@ -974,7 +1212,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description not_an_approver */
+                /** @description invalid_form_key, not_an_approver */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -982,7 +1220,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "not_an_approver";
+                            error: "invalid_form_key" | "not_an_approver";
                         };
                     };
                 };
@@ -1082,7 +1320,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The events of a turn as server-sent events. It ends after the final event of the turn. */
+        /** The events of a turn as server-sent events. It ends after the final event of the turn, and also when the session of the browser is over or the provider has to confirm the person again: connect once more with last-event-id, and 401 says that the session is over. */
         get: {
             parameters: {
                 query?: never;
@@ -1431,7 +1669,10 @@ export interface paths {
                     /** @description Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill. */
                     scope: components["parameters"]["Scope"];
                 };
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Name of the skill. */
                     name: components["parameters"]["SkillName"];
@@ -1462,7 +1703,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden */
+                /** @description invalid_form_key, forbidden */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1470,7 +1711,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "forbidden";
+                            error: "invalid_form_key" | "forbidden";
                         };
                     };
                 };
@@ -1607,7 +1848,10 @@ export interface paths {
                     /** @description Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill. */
                     scope: components["parameters"]["Scope"];
                 };
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Name of the skill. */
                     name: components["parameters"]["SkillName"];
@@ -1640,7 +1884,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden */
+                /** @description invalid_form_key, forbidden */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1648,7 +1892,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "forbidden";
+                            error: "invalid_form_key" | "forbidden";
                         };
                     };
                 };
@@ -1824,7 +2068,10 @@ export interface paths {
         put: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Chosen by the one who proposes. */
                     id: components["parameters"]["ProposalId"];
@@ -1862,6 +2109,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
                 /** @description unknown_skill */
                 404: {
                     headers: {
@@ -1926,7 +2174,10 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Chosen by the one who proposes. */
                     id: components["parameters"]["ProposalId"];
@@ -1960,7 +2211,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden */
+                /** @description invalid_form_key, forbidden */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1968,7 +2219,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "forbidden";
+                            error: "invalid_form_key" | "forbidden";
                         };
                     };
                 };
@@ -2108,7 +2359,10 @@ export interface paths {
                     /** @description Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill. */
                     scope: components["parameters"]["Scope"];
                 };
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Name of the skill. */
                     name: components["parameters"]["SkillName"];
@@ -2140,7 +2394,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden */
+                /** @description invalid_form_key, forbidden */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2148,7 +2402,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "forbidden";
+                            error: "invalid_form_key" | "forbidden";
                         };
                     };
                 };
@@ -2226,7 +2480,10 @@ export interface paths {
                     /** @description Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill. */
                     scope: components["parameters"]["Scope"];
                 };
-                header?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
                 path: {
                     /** @description Name of the skill. */
                     name: components["parameters"]["SkillName"];
@@ -2259,7 +2516,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden */
+                /** @description invalid_form_key, forbidden */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2267,7 +2524,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "forbidden";
+                            error: "invalid_form_key" | "forbidden";
                         };
                     };
                 };
@@ -2325,6 +2582,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Person: {
+            /** @description As in the scope personal/<person>. */
+            id: string;
+            /** @description For the screen only. */
+            name: string;
+        };
         /** @description Microdollars. held_micro is counted at the maximum: the price is unknown. */
         Cost: {
             settled_micro: number;
@@ -2464,6 +2727,18 @@ export interface components {
                 };
             };
         };
+        /** @description invalid_form_key */
+        InvalidFormKey: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    error: "invalid_form_key";
+                };
+            };
+        };
         /** @description The body is over 200000 bytes. */
         TooLarge: {
             headers: {
@@ -2517,6 +2792,8 @@ export interface components {
         ApprovalId: string;
         /** @description A repeat with the same key and text is accepted once. */
         IdempotencyKey: string;
+        /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+        FormKey: string;
         /** @description The number of the last event that the reader has. Without it the stream starts at the first. */
         LastEventId: string;
         /** @description Name of the skill. */

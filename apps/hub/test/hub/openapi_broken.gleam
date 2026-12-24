@@ -7,6 +7,7 @@ import gleam/list
 import gleam/otp/actor
 import gleam/string
 import hub/context.{type Context, Context}
+import people
 import pog
 import rights
 import sessions
@@ -78,7 +79,8 @@ pub fn database_defect(context: Context, run: fn(Context) -> a) -> a {
 fn database_at(context: Context, url: String, run: fn(Context) -> a) -> a {
   let assert Ok(config) = storage.pool(process.new_name("broken"), url, 1)
   let assert Ok(started) = pog.start(config)
-  let answer = run(Context(..context, db: started.data))
+  let people = people.postgres(started.data)
+  let answer = run(Context(..context, db: started.data, people:))
   process.send_exit(started.pid)
   answer
 }
