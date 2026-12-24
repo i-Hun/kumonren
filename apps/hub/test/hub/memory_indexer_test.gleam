@@ -221,7 +221,7 @@ pub fn an_engine_that_cannot_be_cleared_is_told_test() -> Nil {
     )
   let told = rebuilt(db, [Ok(dead)])
   assert string.contains(told, "WARNING")
-  assert string.contains(told, "still holds texts of records")
+  assert string.contains(told, "may still hold texts of records")
   assert string.contains(told, "clear: no connection")
   assert string.contains(told, "run rebuild-memory-index again")
   assert string.contains(told, "memory-index")

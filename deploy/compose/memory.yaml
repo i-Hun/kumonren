@@ -60,23 +60,29 @@ services:
       - memory-index:/home/hindsight/.pg0
     security_opt: ["no-new-privileges:true"]
     restart: on-failure
+    # It ends when it finds no model at its start, and up.sh takes that for a failure.
     depends_on:
       embeddings:
-        condition: service_started
+        condition: service_healthy
       reranker:
-        condition: service_started
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8888/health', timeout=3)"]
       interval: 5s
       timeout: 5s
       retries: 120
-      # up.sh waits for every service. The first start downloads two models.
-      start_period: 30m
 
   # Someone else's service, Apache-2.0:
   # github.com/huggingface/text-embeddings-inference. The first start downloads
   # the model.
   embeddings:
+    healthcheck: &model
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:80/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 120
+      # up.sh waits for every service. The first start downloads the model.
+      start_period: 30m
     image: &tei ghcr.io/huggingface/text-embeddings-inference:cpu-1.8@sha256:8de25e75ce39617f17f2f6c77d60a4f75b65e779ed5005420eb1400072a15c1c
     command:
       - --model-id
@@ -97,6 +103,7 @@ services:
   # (sha256:274104f179b88e2fdfc20e4d1e5273098f1cbcc2385fdef1687558413af85639), give
   # the service the GPU and add --dtype float16.
   reranker:
+    healthcheck: *model
     image: *tei
     command:
       - --model-id

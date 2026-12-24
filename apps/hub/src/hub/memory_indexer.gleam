@@ -156,7 +156,9 @@ pub fn rebuild(
   use built <- result.try(
     memory.rebuild_index(db, engine)
     |> result.map_error(fn(refusal) {
-      "the memory index is not complete: " <> reason(refusal)
+      "the memory index is not complete, run the command again, also when search"
+      <> " works by then: another engine may still hold texts of records: "
+      <> reason(refusal)
     }),
   )
   case built {
@@ -192,7 +194,7 @@ fn cleared(other: Result(memory.Engine, String)) -> String {
   let kept = fn(engine, why) {
     "WARNING: "
     <> engine
-    <> " still holds texts of records, it was not cleared: "
+    <> " may still hold texts of records, it was not cleared: "
     <> why
     <> ". Start it, or correct its settings, and run rebuild-memory-index again,"
     <> " or delete its data (in Compose the volume memory-index)."
