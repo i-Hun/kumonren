@@ -53,9 +53,40 @@ fn close(
 fn report(outcome: Result(Int, sessions.Refusal)) -> Nil {
   case outcome {
     Ok(_) -> Nil
-    Error(sessions.TryAgain) ->
-      wisp.log_warning("stopped turns not closed: the database is unavailable")
     Error(refusal) ->
-      wisp.log_error("stopped turns not closed: " <> string.inspect(refusal))
+      case refusal {
+        sessions.TryAgain ->
+          wisp.log_warning(
+            "stopped turns not closed: the database is unavailable",
+          )
+        sessions.InvalidSessionId
+        | sessions.InvalidRequestKey
+        | sessions.InvalidTurnId
+        | sessions.InvalidClaimKey
+        | sessions.InvalidCode
+        | sessions.InvalidSandboxName
+        | sessions.InvalidClaimNumber
+        | sessions.InvalidLease
+        | sessions.InvalidSequence
+        | sessions.EmptyText
+        | sessions.EmptyAnswer
+        | sessions.NullCharacter
+        | sessions.TextTooLong(_)
+        | sessions.RequestKeyReused
+        | sessions.TurnIdReused
+        | sessions.UnknownMessage
+        | sessions.UnknownTurn
+        | sessions.UnknownSession
+        | sessions.NotClaimed
+        | sessions.ClaimLost
+        | sessions.TurnFinished
+        | sessions.TurnStopped
+        | sessions.StopNotRequested
+        | sessions.ClaimFinished
+        | sessions.StoreDefect(_) ->
+          wisp.log_error(
+            "stopped turns not closed: " <> string.inspect(refusal),
+          )
+      }
   }
 }

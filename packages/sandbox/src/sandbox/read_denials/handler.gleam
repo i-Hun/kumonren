@@ -19,10 +19,11 @@ pub fn handle(
   use #(told, next), name <- list.try_fold(names, #([], dict.new()))
   let key = domain.value(name)
   let last = dict.get(seen, key) |> result.unwrap(0)
-  use denials <- result.map(case driver.denials(name, last) {
+  let answer = driver.denials(name, last)
+  use denials <- result.map(case answer {
     // It was removed after the list was made.
     Error(ports.NotRunning) -> Ok([])
-    answer -> answer
+    Ok(_) | Error(ports.Unavailable(_)) | Error(ports.Refused(_)) -> answer
   })
   let new = list.filter(denials, fn(denial) { denial.at > last })
   let last = list.fold(new, last, fn(_, denial) { denial.at })

@@ -14,7 +14,9 @@ import hub/gateway.{type Gateway}
 import hub/mattermost/settings as mattermost_settings
 import hub/model_profile.{type ModelProfile}
 import hub/model_record
+import hub/person_answers
 import hub/reports
+import hub/web_ui
 import identity
 import mattermost
 import mcp_hub
@@ -118,6 +120,7 @@ pub type Context {
     /// Names of the documents that a turn compares.
     reports: List(String),
     sandbox: Option(Sandbox),
+    web_ui: Option(web_ui.Ui),
     turn_cost: fn(String) -> Result(usage.TurnCost, storage.Failure),
     /// The receiver of `send`; without it the tool is not offered.
     send: Option(Gateway),
@@ -172,6 +175,7 @@ pub fn build(
     turn_seconds: config.turn_seconds,
     claim_seconds: config.claim_seconds,
     reports: list.map(config.report_files, reports.name),
+    web_ui: config.web_ui,
     sandbox: option.map(config.launcher, fn(launcher) {
       Sandbox(
         url: launcher.url,
@@ -228,13 +232,36 @@ fn lock_for_model(
 ) -> Result(List(String), models.MeterError) {
   case sessions.lock_claim(tx, grant.turn_id, grant.claim_number) {
     Ok(_) -> payers(tx, grant.session_id)
-    Error(sessions.ClaimLost) -> Error(models.admission_denied("claim_lost"))
-    Error(sessions.TurnStopped) ->
-      Error(models.admission_denied("turn_stopped"))
-    Error(sessions.TurnFinished) ->
-      Error(models.admission_denied("turn_finished"))
-    Error(sessions.TryAgain) -> Error(models.meter_unavailable)
-    Error(reason) -> Error(models.meter_refused(string.inspect(reason)))
+    Error(refusal) ->
+      Error(case refusal {
+        sessions.ClaimLost -> models.admission_denied("claim_lost")
+        sessions.TurnStopped -> models.admission_denied("turn_stopped")
+        sessions.TurnFinished -> models.admission_denied("turn_finished")
+        sessions.TryAgain -> models.meter_unavailable
+        sessions.InvalidSessionId
+        | sessions.InvalidRequestKey
+        | sessions.InvalidTurnId
+        | sessions.InvalidClaimKey
+        | sessions.InvalidCode
+        | sessions.InvalidSandboxName
+        | sessions.InvalidClaimNumber
+        | sessions.InvalidLease
+        | sessions.InvalidSequence
+        | sessions.EmptyText
+        | sessions.EmptyAnswer
+        | sessions.NullCharacter
+        | sessions.TextTooLong(_)
+        | sessions.RequestKeyReused
+        | sessions.TurnIdReused
+        | sessions.UnknownMessage
+        | sessions.UnknownTurn
+        | sessions.UnknownSession
+        | sessions.NotClaimed
+        | sessions.StopNotRequested
+        | sessions.ClaimFinished
+        | sessions.StoreDefect(_) ->
+          models.meter_refused(string.inspect(refusal))
+      })
   }
 }
 
@@ -247,19 +274,13 @@ pub fn payers(
 ) -> Result(List(String), models.MeterError) {
   let store = rights.in_transaction(tx)
   let found = {
-    use person <- result.try(case rights.session_owner(store, session_id:) {
-      Error(rights.NotFound) -> Ok(people.local_user.id)
-      other -> other
-    })
+    use person <- result.try(
+      rights.session_owner(store, session_id:) |> person_answers.or_local,
+    )
     use scopes <- result.map(rights.scopes(store, person:, action: rights.Use))
     ["person/" <> person, ..list.filter(scopes, string.starts_with(_, "team/"))]
   }
-  result.map_error(found, fn(refusal) {
-    case refusal {
-      rights.TryAgain -> models.meter_unavailable
-      _ -> models.meter_refused(string.inspect(refusal))
-    }
-  })
+  result.map_error(found, model_record.unknown_rights)
 }
 
 /// Writes the configured limit of the budget.

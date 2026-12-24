@@ -42,4 +42,13 @@ gleam run -m squirrel        # after a change in *.sql, packages with SQL only
 python3 scripts/check_code.py  # from the repository root
 ```
 
+In `kumoren-ui/` (Node and pnpm versions in `package.json`; `pnpm e2e` needs a running hub at `E2E_BASE_URL`):
+
+```sh
+pnpm install --frozen-lockfile
+pnpm lint && pnpm format:check && pnpm typecheck && pnpm api:check
+pnpm test && pnpm build
+pnpm api:gen                 # after a change in docs/openapi.json
+```
+
 A change is done when CI is green.

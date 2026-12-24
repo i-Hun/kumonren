@@ -37,7 +37,8 @@ fn advance(driver: Driver, name: Name, looks: Int) -> Result(Nil, Refusal) {
   use ready <- result.try(case ready {
     // Someone else changed it after the look, so this change no longer fits.
     Error(ports.NotRunning) -> Ok(False)
-    _ -> ready |> result.map_error(Driver)
+    Ok(_) | Error(ports.Unavailable(_)) | Error(ports.Refused(_)) ->
+      ready |> result.map_error(Driver)
   })
   case ready {
     True -> Ok(Nil)

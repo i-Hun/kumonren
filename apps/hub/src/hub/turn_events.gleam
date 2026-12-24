@@ -64,7 +64,9 @@ pub fn bearer_matches(header: Result(String, Nil), token: String) -> Bool {
 pub fn plan(result: Result(audit.Page, audit.Refusal)) -> Plan {
   case result {
     Ok(audit.Page(events: [], next: audit.Ended)) -> NoContent
-    Ok(_) -> Stream
+    Ok(audit.Page(next: audit.Ended, ..))
+    | Ok(audit.Page(next: audit.ReadOn(_), ..))
+    | Ok(audit.Page(next: audit.Wait(_), ..)) -> Stream
     Error(audit.UnknownTurn) -> Fail(404, "unknown_turn")
     Error(audit.UnknownSequence) -> Fail(409, "unknown_sequence")
     Error(audit.TryAgain) -> Fail(503, "try_again")
@@ -92,15 +94,15 @@ pub fn handle(
       fail(401, "unauthorized")
     }
     True, Get ->
-      case
-        may_read(context, turn_id),
-        cursor(request.get_header(request, "last-event-id"))
-      {
-        Error(Nil), _ -> fail(503, "try_again")
-        Ok(False), _ -> fail(404, "unknown_turn")
-        Ok(True), Invalid -> fail(422, "invalid_last_event_id")
-        Ok(True), Start -> serve(request, context, turn_id, 0)
-        Ok(True), From(after) -> serve(request, context, turn_id, after)
+      case may_read(context, turn_id) {
+        Error(Nil) -> fail(503, "try_again")
+        Ok(False) -> fail(404, "unknown_turn")
+        Ok(True) ->
+          case cursor(request.get_header(request, "last-event-id")) {
+            Invalid -> fail(422, "invalid_last_event_id")
+            Start -> serve(request, context, turn_id, 0)
+            From(after) -> serve(request, context, turn_id, after)
+          }
       }
     True, _ -> fail(405, "method_not_allowed")
   }

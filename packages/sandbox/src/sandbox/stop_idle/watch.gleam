@@ -76,7 +76,8 @@ pub fn counted(watch: Watch, driver: Driver) -> Driver {
           case outcome {
             // It may still run, so it counts until its time is over.
             Error(ports.Unavailable(_)) -> Nil
-            _ -> process.send(inbox(watch), Finish(name, number))
+            Ok(_) | Error(ports.NotRunning) | Error(ports.Refused(_)) ->
+              process.send(inbox(watch), Finish(name, number))
           }
           outcome
         }

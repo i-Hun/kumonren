@@ -3,7 +3,7 @@
 
 import gleam/int
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import history/domain.{
   type Checkpoint, type Message, type Recorded, CallHeld, CallStarted, Compacted,
   ModelReply, ResultRemoved, ResultRetold, ResultShortened, Said, Summarized,
@@ -43,7 +43,12 @@ pub fn project(events: List(Recorded), result_bytes: Int) -> WorkingCopy {
         Compacted(Summarized(through:, summary:)) -> #(through, [
           Line(through, User(summary_prefix <> summary)),
         ])
-        Said(_) | Compacted(_) | CallStarted(_) | CallHeld(_) -> found
+        Compacted(ResultRemoved(..))
+        | Compacted(ResultShortened(..))
+        | Compacted(ResultRetold(..))
+        | Said(_)
+        | CallStarted(_)
+        | CallHeld(_) -> found
       }
     })
   let kept =
@@ -66,7 +71,10 @@ fn images_once(lines: List(Line)) -> List(Line) {
             True -> #([without_image(line), ..lines], shown)
             False -> #([line, ..lines], [name, ..shown])
           }
-        _ -> #([line, ..lines], shown)
+        ToolResult(image: None, ..) | System(_) | User(_) | ModelReply(..) -> #(
+          [line, ..lines],
+          shown,
+        )
       }
     })
   lines
@@ -116,24 +124,41 @@ fn lines(
     let sequence = recorded.sequence
     case recorded.event {
       Said(ToolResult(call_id:, content:, image:)) -> {
-        let #(content, image) = case list.key_find(edits, sequence), image {
-          Error(Nil), _ -> #(shortened(sequence, content, result_bytes), image)
-          Ok(ResultShortened(..) as edit), _ | Ok(edit), None -> #(
-            edited(sequence, content, edit, result_bytes),
-            image,
-          )
-          // The image is what takes the room: a longer text is fine.
-          Ok(edit), Some(_) -> #(
-            replaced(sequence, content, edit, result_bytes),
-            None,
-          )
+        let #(content, image) = case list.key_find(edits, sequence) {
+          Error(Nil) -> #(shortened(sequence, content, result_bytes), image)
+          Ok(edit) ->
+            edited_result(sequence, content, image, edit, result_bytes)
         }
         Ok(Line(sequence, ToolResult(call_id:, content:, image:)))
       }
-      Said(message) -> Ok(Line(sequence, message))
+      Said(System(_) as message)
+      | Said(User(_) as message)
+      | Said(ModelReply(..) as message) -> Ok(Line(sequence, message))
       Compacted(_) | CallStarted(_) | CallHeld(_) -> Error(Nil)
     }
   })
+}
+
+/// The text and the image that an edit leaves of a result.
+fn edited_result(
+  sequence: Int,
+  content: String,
+  image: Option(String),
+  edit: Checkpoint,
+  result_bytes: Int,
+) -> #(String, Option(String)) {
+  case edit, image {
+    ResultShortened(..), _
+    | ResultRemoved(..), None
+    | ResultRetold(..), None
+    | Summarized(..), None
+    -> #(edited(sequence, content, edit, result_bytes), image)
+    // The image is what takes the room: a longer text is fine.
+    ResultRemoved(..), Some(_)
+    | ResultRetold(..), Some(_)
+    | Summarized(..), Some(_)
+    -> #(replaced(sequence, content, edit, result_bytes), None)
+  }
 }
 
 fn edited(

@@ -1,0 +1,96 @@
+//// How the hub reads what `rights` and `people` answer about a person and their
+//// sessions.
+
+import gleam/option.{type Option, None}
+import gleam/string
+import hub/reply
+import people
+import rights
+import sessions
+import wisp.{type Response}
+
+/// The owner of a session. One from before the people belongs to the local user.
+pub fn or_local(
+  found: Result(String, rights.Refusal),
+) -> Result(String, rights.Refusal) {
+  case found {
+    Ok(owner) -> Ok(owner)
+    Error(refusal) ->
+      case refusal {
+        rights.NotFound -> Ok(people.local_user.id)
+        rights.Invalid(_)
+        | rights.Denied
+        | rights.TeamExists
+        | rights.RoleChanged
+        | rights.LastAdministrator
+        | rights.AdministratorExists
+        | rights.TryAgain
+        | rights.Failed(_) -> Error(refusal)
+      }
+  }
+}
+
+/// The scope of the team of a session. One without a row is personal.
+pub fn or_personal(
+  found: Result(Option(String), rights.Refusal),
+) -> Result(Option(String), rights.Refusal) {
+  case found {
+    Ok(team) -> Ok(team)
+    Error(refusal) ->
+      case refusal {
+        rights.NotFound -> Ok(None)
+        rights.Invalid(_)
+        | rights.Denied
+        | rights.TeamExists
+        | rights.RoleChanged
+        | rights.LastAdministrator
+        | rights.AdministratorExists
+        | rights.TryAgain
+        | rights.Failed(_) -> Error(refusal)
+      }
+  }
+}
+
+/// What the person sees when a conversation is refused.
+pub fn refused(refusal: rights.Refusal) -> Response {
+  case refusal {
+    rights.NotFound -> reply.refuse(sessions.UnknownSession)
+    rights.Invalid(_) -> reply.refuse(sessions.InvalidSessionId)
+    rights.TryAgain -> reply.problem("try_again", 503)
+    rights.Denied
+    | rights.TeamExists
+    | rights.RoleChanged
+    | rights.LastAdministrator
+    | rights.AdministratorExists
+    | rights.Failed(_) -> reply.defect("rights: " <> string.inspect(refusal))
+  }
+}
+
+/// A database that is away is no defect.
+pub fn log_rights(refusal: rights.Refusal) -> Nil {
+  case refusal {
+    rights.TryAgain -> Nil
+    rights.Invalid(_)
+    | rights.NotFound
+    | rights.Denied
+    | rights.TeamExists
+    | rights.RoleChanged
+    | rights.LastAdministrator
+    | rights.AdministratorExists
+    | rights.Failed(_) -> wisp.log_error("rights: " <> string.inspect(refusal))
+  }
+}
+
+pub fn log_people(refusal: people.Refusal) -> Nil {
+  case refusal {
+    // A database that is away does not say that the person left.
+    people.TryAgain(..) -> Nil
+    people.NotSignedIn
+    | people.AttemptRefused
+    | people.ProviderRefused(_)
+    | people.PersonDisabled
+    | people.UnknownPerson
+    | people.LocalUser
+    | people.Failed(_) -> wisp.log_error("people: " <> string.inspect(refusal))
+  }
+}
