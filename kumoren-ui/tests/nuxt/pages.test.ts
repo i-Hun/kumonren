@@ -242,6 +242,29 @@ describe('the pages', () => {
     expect(page.find('textarea').attributes('placeholder')).toBe('Ask a follow-up')
   })
 
+  it('of a conversation give the files of both sides to download', async () => {
+    const read = conversation(done('Here it is'))
+    const [asked, made] = ['a'.repeat(32), 'b'.repeat(32)]
+    read.messages[0]!.text = `Read\n\n[attached file ${asked}: <b>.csv, 1200 bytes]`
+    const file = { id: made, name: 'report.csv', bytes: 3, turn_id: 't1' }
+    hub({
+      'GET /api/v1/teams/ops/sessions/one': [json(read)],
+      'GET /api/v1/teams/ops/sessions/one/files': [json({ files: [file] })],
+    })
+    const page = await mountSuspended(ConversationView, {
+      props: { address: { team: 'ops', name: 'one' } },
+    })
+    await flushPromises()
+
+    expect(page.find('h1').text()).toBe('Read')
+    expect(page.text()).not.toContain('attached file')
+    const links = page.findAll('a[download]')
+    expect(links.map((link) => link.text())).toEqual(['<b>.csv1 KB', 'report.csv3 B'])
+    expect(links.map((link) => link.attributes('href'))).toEqual(
+      [asked, made].map((id) => `/api/v1/teams/ops/sessions/one/files/${id}`),
+    )
+  })
+
   it('say that there is no such page', async () => {
     const page = await mountSuspended(NotFound, { route: '/nothing/here' })
     expect(page.text()).toContain('There is no such page')

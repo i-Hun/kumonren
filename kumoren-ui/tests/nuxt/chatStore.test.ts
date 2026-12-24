@@ -143,6 +143,41 @@ describe('the conversation', () => {
     expect(keys[0]).not.toBe(keys[1])
   })
 
+  it('sends the files that the hub has kept, and only once', async () => {
+    const kept = (name: string) => ({ id: name.repeat(32), name, bytes: 3, turn_id: null })
+    const upload = 'POST /api/v1/sessions/one/files'
+    const { chat, hub } = start({
+      [upload]: [json(kept('a')), json(kept('b')), json(kept('a')), refused('no_sandbox', 409)],
+      [send]: [noAnswer, accepted, accepted],
+    })
+    const file = (name: string) => new File(['a;b'], name)
+    await chat.attach(one, [file('a'), file('b'), file('a')])
+    expect(chat.attached['/c/one']?.map(({ name }) => name)).toEqual(['b', 'a'])
+    chat.detach(one, kept('b').id)
+    const [first] = hub.to('POST', '/api/v1/sessions/one/files')
+    expect(first?.body).toBe('a;b')
+    expect(first?.headers.get('x-form-key')).toBe('key-1')
+
+    expect(await chat.send(one, '')).toBe(false)
+    expect(await chat.send(one, '')).toBe(true)
+    expect(await chat.send(one, 'Hello')).toBe(true)
+    const sent = hub.to('POST', '/api/v1/sessions/one/messages')
+    const withFile = { text: '', files: [kept('a').id] }
+    expect(sent.map(({ body }) => body)).toEqual([withFile, withFile, { text: 'Hello' }])
+    expect(sent[0]?.headers.get('idempotency-key')).toBe(sent[1]?.headers.get('idempotency-key'))
+
+    await chat.attach(one, [file('c')])
+    expect(chat.actionProblem).toContain('no sandboxes')
+    expect(chat.attached['/c/one']).toEqual([])
+  })
+
+  it('does not even send a file over the limit', async () => {
+    const { chat, hub } = start({})
+    await chat.attach(one, [new File([new Uint8Array(10_000_001)], 'big')])
+    expect(chat.actionProblem).toBe('A file may have up to 10 MB.')
+    expect(hub.asked).toEqual([])
+  })
+
   it('returns to the sign-in on a 401 and keeps what was written', async () => {
     const { chat, session } = start({
       [read]: [json(conversation(done('Hi')))],

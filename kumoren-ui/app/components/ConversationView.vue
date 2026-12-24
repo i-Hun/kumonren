@@ -1,13 +1,23 @@
 <script setup lang="ts">
 import type { Address, Message } from '~/types/chat'
+import { splitMessage } from '~/utils/attached'
 
 const { address } = defineProps<{ address: Address }>()
 
 const chat = useChatStore()
 const agents = useAgents()
 const session = useSessionStore()
-const messages = computed(() => chat.conversation?.messages ?? [])
-const title = computed(() => messages.value[0]?.text ?? 'Conversation')
+const messages = computed(() =>
+  (chat.conversation?.messages ?? []).map((message) => ({
+    ...message,
+    ...splitMessage(message.text),
+    given: chat.files.filter(({ turn_id }) => turn_id && turn_id === message.turn?.turn_id),
+  })),
+)
+const title = computed(() => {
+  const first = messages.value[0]
+  return first?.text || first?.files[0]?.name || 'Conversation'
+})
 const nothing = { settled_micro: 0, held_micro: 0 }
 
 onMounted(() => void chat.open(address))
@@ -89,7 +99,18 @@ watch(
             }"
           >
             <template #content>
-              <p class="wrap-anywhere whitespace-pre-wrap">{{ message.text }}</p>
+              <p
+                v-if="message.text"
+                class="wrap-anywhere whitespace-pre-wrap"
+                v-text="message.text"
+              />
+              <FileLinks
+                v-if="message.files.length > 0"
+                class="not-first:mt-2"
+                label="Files of the message"
+                :address="address"
+                :files="message.files"
+              />
             </template>
           </UChatMessage>
           <p v-if="!message.turn" class="justify-self-end text-[0.8125rem] text-muted">
@@ -99,6 +120,12 @@ watch(
             v-else
             :turn="message.turn"
             :live-text="message.turn.turn_id === chat.liveTurn?.turn_id ? chat.liveText : ''"
+          />
+          <FileLinks
+            v-if="message.given.length > 0"
+            label="Files from the agent"
+            :address="address"
+            :files="message.given"
           />
         </template>
       </div>

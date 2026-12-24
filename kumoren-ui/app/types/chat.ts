@@ -14,6 +14,7 @@ export type Step = Schemas['Step']
 export type Cost = Schemas['Cost']
 export type Approval = Schemas['Approval']
 export type TurnEvent = Schemas['TurnEvent']
+export type ChatFile = Schemas['File']
 export type Decision = 'approve' | 'deny'
 
 /** Which conversation: with the personal agent, or with the agent of a team. */
