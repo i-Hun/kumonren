@@ -92,7 +92,7 @@ pub type Turn {
   Turn(used_micro: Int, requests: Int)
 }
 
-/// A budget whose counters are not explained by its records.
+/// A counter that is not explained by its records.
 pub type Drift {
   Drift(
     account: String,
@@ -104,6 +104,13 @@ pub type Drift {
     /// Requests that are settled without a charge, or charged without being
     /// settled.
     mismatched_requests: Int,
+  )
+  /// A share whose kept total is not what its reservations count.
+  ShareDrift(
+    account: String,
+    period: String,
+    used_micro: Int,
+    counted_micro: Int,
   )
 }
 

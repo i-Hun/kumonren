@@ -282,8 +282,8 @@ pub type ShareUsedRow {
 }
 
 /// What the reservations of each share already hold in a period, counted as in
-/// turn_used: a settled one its cost, or its maximum when no charge explains it;
-/// a sent or a reserved one its maximum; a released one nothing.
+/// turn_used. The triggers of usage.share_total keep it, so this does not read
+/// the history.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -291,7 +291,7 @@ pub type ShareUsedRow {
 pub fn share_used(
   db: pog.Connection,
   arg_1: List(String),
-  r_period: String,
+  arg_2: String,
 ) -> Result(pog.Returned(ShareUsedRow), pog.QueryError) {
   let decoder = {
     use account <- decode.field(0, decode.string)
@@ -300,26 +300,15 @@ pub fn share_used(
   }
 
   "-- What the reservations of each share already hold in a period, counted as in
--- turn_used: a settled one its cost, or its maximum when no charge explains it;
--- a sent or a reserved one its maximum; a released one nothing.
-select
-  s.account,
-  coalesce(sum(
-    case
-      when r.state = 'settled' then coalesce(c.cost_micro, r.maximum_micro)
-      when r.state in ('reserved', 'sent') then r.maximum_micro
-      else 0
-    end
-  ), 0)::bigint as used_micro
-from usage.share s
-join usage.reservation r on r.request_id = s.request_id
-left join usage.charge c on c.request_id = r.request_id
-where s.account = any($1::text[]) and r.period = $2
-group by s.account;
+-- turn_used. The triggers of usage.share_total keep it, so this does not read
+-- the history.
+select account, used_micro
+from usage.share_total
+where account = any($1::text[]) and period = $2;
 "
   |> pog.query
   |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
-  |> pog.parameter(pog.text(r_period))
+  |> pog.parameter(pog.text(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

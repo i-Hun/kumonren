@@ -13,9 +13,11 @@ import usage/postgres as shared
 import usage/reserve/sql
 
 /// Lock order: the budget row, then the cap rows of the shares by account, then
-/// the turn row, then the reservation id at the insert. The budget lock is what makes two reservations of one budget
-/// countable; the turn row orders the reservations of one turn across two
-/// periods; the unique id refuses a second reservation.
+/// the turn row, then the reservation id at the insert, then the totals of the
+/// shares, which a trigger moves when the shares are written. The budget lock is
+/// what makes two reservations of one budget countable; the turn row orders the
+/// reservations of one turn across two periods; the unique id refuses a second
+/// reservation.
 pub fn reserve(
   db: pog.Connection,
   request: domain.Request,
@@ -161,8 +163,8 @@ fn create(
   Ok(domain.Apply)
 }
 
-/// The sum runs after the locks, in its own statement, so it sees what the
-/// previous holder committed.
+/// The totals are read after the locks, in their own statement, so it
+/// sees what the previous holder committed.
 fn locked_caps(
   tx: pog.Connection,
   request: domain.Request,
@@ -179,7 +181,7 @@ fn locked_caps(
     domain.Cap(
       account: cap.account,
       limit_micro: cap.limit_micro,
-      // A share without a reservation has no row in the sum.
+      // A share without a reservation has no total.
       used_micro: case dict.get(used, cap.account) {
         Ok(used_micro) -> used_micro
         Error(Nil) -> 0

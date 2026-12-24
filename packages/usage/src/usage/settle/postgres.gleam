@@ -36,7 +36,8 @@ pub fn settle_by_operator(
   })
 }
 
-/// Lock order: the reservation row, then its budget, then its charge.
+/// Lock order: the reservation row, then its budget, then its charge, then the
+/// totals of its shares, which a trigger moves when the charge is written.
 pub fn settle(
   db: pog.Connection,
   request_id: String,

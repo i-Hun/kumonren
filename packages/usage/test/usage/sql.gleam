@@ -59,6 +59,34 @@ where account = $1 and period = $2;
   |> pog.execute(db)
 }
 
+/// Changes the total of one share. A test uses this to make a total that no
+/// reservation explains, and to put it back.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn bump_share_total(
+  db: pog.Connection,
+  account: String,
+  arg_2: String,
+  arg_3: Int,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Changes the total of one share. A test uses this to make a total that no
+-- reservation explains, and to put it back.
+update usage.share_total
+set used_micro = used_micro + $3
+where account = $1 and period = $2;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(account))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.int(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Changes a charge. The trigger must refuse this.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -126,6 +154,91 @@ where account = $1 and period = $2;
   |> pog.parameter(pog.text(account))
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.int(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A test writes a charge before its reservation is settled.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn insert_charge(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: Int,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A test writes a charge before its reservation is settled.
+insert into usage.charge (
+  request_id,
+  model_actual,
+  input_tokens,
+  output_tokens,
+  cost_micro
+)
+values ($1, 'model-1', 10, 20, $2);
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.int(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `read_share_total` query
+/// defined in `./test/usage/sql/read_share_total.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ReadShareTotalRow {
+  ReadShareTotalRow(kept_micro: Int, summed_micro: Int)
+}
+
+/// The kept total of one share, and what its reservations explain: the rule
+/// before there were totals, summed over the whole history.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn read_share_total(
+  db: pog.Connection,
+  t_account: String,
+  t_period: String,
+) -> Result(pog.Returned(ReadShareTotalRow), pog.QueryError) {
+  let decoder = {
+    use kept_micro <- decode.field(0, decode.int)
+    use summed_micro <- decode.field(1, decode.int)
+    decode.success(ReadShareTotalRow(kept_micro:, summed_micro:))
+  }
+
+  "-- The kept total of one share, and what its reservations explain: the rule
+-- before there were totals, summed over the whole history.
+select
+  coalesce((
+    select t.used_micro
+    from usage.share_total t
+    where t.account = $1 and t.period = $2
+  ), 0)::bigint as kept_micro,
+  coalesce((
+    select sum(
+      case
+        when r.state = 'settled' then coalesce(c.cost_micro, r.maximum_micro)
+        when r.state in ('reserved', 'sent') then r.maximum_micro
+        else 0
+      end
+    )
+    from usage.share s
+    join usage.reservation r on r.request_id = s.request_id
+    left join usage.charge c on c.request_id = r.request_id
+    where s.account = $1 and r.period = $2
+  ), 0)::bigint as summed_micro;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(t_account))
+  |> pog.parameter(pog.text(t_period))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

@@ -96,7 +96,7 @@ pub type Unsettled {
   )
 }
 
-/// A budget whose counters are not explained by its records.
+/// A counter that is not explained by its records.
 pub type Drift {
   Drift(
     account: String,
@@ -108,6 +108,13 @@ pub type Drift {
     /// Requests that are settled without a charge, or charged without being
     /// settled.
     mismatched_requests: Int,
+  )
+  /// A share whose kept total is not what its reservations count.
+  ShareDrift(
+    account: String,
+    period: String,
+    used_micro: Int,
+    counted_micro: Int,
   )
 }
 
@@ -241,20 +248,34 @@ pub fn release(
   |> result.map_error(to_refusal)
 }
 
-/// Budgets whose counters are not explained by their records. Empty is healthy.
+/// Budgets and shares whose counters are not explained by their records. Empty
+/// is healthy.
 pub fn drift(db: pog.Connection) -> Result(List(Drift), storage.Failure) {
   find_drift_postgres.drift(db)
   |> result.map(
     list.map(_, fn(drift) {
-      Drift(
-        account: drift.account,
-        period: drift.period,
-        settled_micro: drift.settled_micro,
-        charged_micro: drift.charged_micro,
-        reserved_micro: drift.reserved_micro,
-        held_micro: drift.held_micro,
-        mismatched_requests: drift.mismatched_requests,
-      )
+      case drift {
+        domain.Drift(
+          account:,
+          period:,
+          settled_micro:,
+          charged_micro:,
+          reserved_micro:,
+          held_micro:,
+          mismatched_requests:,
+        ) ->
+          Drift(
+            account:,
+            period:,
+            settled_micro:,
+            charged_micro:,
+            reserved_micro:,
+            held_micro:,
+            mismatched_requests:,
+          )
+        domain.ShareDrift(account:, period:, used_micro:, counted_micro:) ->
+          ShareDrift(account:, period:, used_micro:, counted_micro:)
+      }
     }),
   )
 }
