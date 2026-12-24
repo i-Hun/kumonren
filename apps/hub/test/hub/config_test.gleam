@@ -218,6 +218,7 @@ pub fn the_settings_of_mcp_servers_come_together_test() {
     #("KUMOREN_MCP_SECRET", string.repeat("m", 32)),
     #("KUMOREN_MCP_GATEWAY_CONFIG", "/gateway/config.json"),
     #("KUMOREN_MCP_HOST", "hub"),
+    #("KUMOREN_MCP_GATEWAY_URL", "http://mcp-gateway:3000"),
   ]
   let with = fn(mcp) { read(list.append(support.settings(), mcp)) }
   let assert Ok(none) = with([])
@@ -238,4 +239,7 @@ pub fn the_settings_of_mcp_servers_come_together_test() {
   assert secret("short") == Error(Invalid(name))
   // The turn key: whoever has one of them must not have the other.
   assert secret(string.repeat("k", 32)) == Error(Invalid(name))
+  let name = "KUMOREN_MCP_GATEWAY_URL"
+  assert with(list.append(settings, [#(name, "mcp-gateway:3000")]))
+    == Error(Invalid(name))
 }

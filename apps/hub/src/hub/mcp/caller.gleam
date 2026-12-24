@@ -25,9 +25,7 @@ const over = [
   sessions.UnknownTurn,
 ]
 
-/// The scopes whose servers the turn of this token may use now. The personal
-/// agent has those of its person, the agent of a team only its team and the
-/// company.
+/// `scopes_of` for whoever holds the token.
 pub fn scopes(
   context: Context,
   token: String,
@@ -36,6 +34,15 @@ pub fn scopes(
     identity.read_turn_token(context.turn_key, context.clock, token:)
     |> result.replace_error(mcp_hub.NotSignedIn),
   )
+  scopes_of(context, grant)
+}
+
+/// The scopes whose servers this turn may use now. The personal agent has those
+/// of its person, the agent of a team only its team and the company.
+pub fn scopes_of(
+  context: Context,
+  grant: identity.Grant,
+) -> Result(List(String), CallerRefusal) {
   let session_id = grant.session_id
   use _ <- result.try(holds(context, grant))
   use _ <- result.try(

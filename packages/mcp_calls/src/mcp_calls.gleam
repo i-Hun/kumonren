@@ -1,0 +1,141 @@
+//// Public entry of the mcp_calls module. Other packages import only this file.
+////
+//// A call of a tool goes to agentgateway, which asks the hub before it sends
+//// anything (ADR-0006). This module never decides; `mcp_hub` does.
+
+import gleam/result
+import mcp_calls/arguments
+import mcp_calls/call_tool/gateway
+import mcp_calls/call_tool/handler as call_tool
+import mcp_calls/call_tool/reply
+import mcp_calls/keep_call/handler as keep_call
+import mcp_calls/keep_call/postgres
+import mcp_calls/ports
+import pog
+
+pub type Gateway =
+  ports.Gateway
+
+/// The gateway at this address. A call ends after `timeout_ms`, with nobody
+/// knowing what became of it.
+pub fn gateway(url url: String, timeout_ms timeout_ms: Int) -> Gateway {
+  gateway.http(url, timeout_ms)
+}
+
+pub type Outcome {
+  /// What the tool gave back, as text for the model.
+  Answered(text: String)
+  /// The hub told the gateway not to send this one.
+  Refused(code: String)
+  /// The gateway reports an error. The server may have done the work.
+  Failed(message: String)
+  NoAnswer
+}
+
+/// The arguments as the text that a person sees and a yes is for, or an error
+/// when they are not a JSON object.
+pub fn arguments(text: String) -> Result(String, Nil) {
+  arguments.normalize(text)
+}
+
+/// The id of a call that `call_tool` made and its arguments, as `arguments`
+/// writes them, from what the gateway is about to send.
+pub fn read_params(params: String) -> Result(#(String, String), Nil) {
+  arguments.read_params(params)
+}
+
+/// Sends one call through the gateway, once. `token` is that of the turn.
+/// `arguments` come from the function of this name, `protocol` from the catalog.
+pub fn call_tool(
+  gateway: Gateway,
+  token token: String,
+  call_id call_id: String,
+  server server: String,
+  tool tool: String,
+  protocol protocol: String,
+  arguments arguments: String,
+) -> Outcome {
+  call_tool.Command(token:, call_id:, server:, tool:, protocol:, arguments:)
+  |> call_tool.handle(gateway, _)
+  |> result.map(fn(reply) {
+    case reply {
+      reply.Answered(text:) -> Answered(text:)
+      reply.Refused(code:) -> Refused(code:)
+      reply.Failed(message:) -> Failed(message:)
+    }
+  })
+  |> result.unwrap(NoAnswer)
+}
+
+/// What the record says about a call that needs no yes.
+pub type Earlier {
+  New
+  Finished(result: String)
+  /// Started, and nobody knows what became of it.
+  Unfinished
+  /// The id belongs to a call of another tool or with other arguments.
+  Reused
+}
+
+pub type Refusal {
+  TryAgain
+  Broken(detail: String)
+}
+
+pub fn find_call(
+  db: pog.Connection,
+  turn_id turn_id: String,
+  call_id call_id: String,
+  tool tool: String,
+  arguments arguments: String,
+) -> Result(Earlier, Refusal) {
+  keep_call.Command(turn_id:, call_id:, tool:, arguments:)
+  |> keep_call.find(postgres.records(db), _)
+  |> earlier
+}
+
+/// Writes down a call before it is sent. Only `New` permits it.
+pub fn start_call(
+  db: pog.Connection,
+  turn_id turn_id: String,
+  call_id call_id: String,
+  tool tool: String,
+  arguments arguments: String,
+) -> Result(Earlier, Refusal) {
+  keep_call.Command(turn_id:, call_id:, tool:, arguments:)
+  |> keep_call.start(postgres.records(db), _)
+  |> earlier
+}
+
+fn earlier(
+  result: Result(keep_call.Earlier, ports.StoreError),
+) -> Result(Earlier, Refusal) {
+  result
+  |> result.map(fn(earlier) {
+    case earlier {
+      keep_call.New -> New
+      keep_call.Finished(result:) -> Finished(result:)
+      keep_call.Unfinished -> Unfinished
+      keep_call.Reused -> Reused
+    }
+  })
+  |> result.map_error(refusal)
+}
+
+/// What the call gave back, for an engine that asks again.
+pub fn finish_call(
+  db: pog.Connection,
+  turn_id turn_id: String,
+  call_id call_id: String,
+  result result: String,
+) -> Result(Nil, Refusal) {
+  postgres.records(db).store_result(turn_id, call_id, result)
+  |> result.map_error(refusal)
+}
+
+fn refusal(error: ports.StoreError) -> Refusal {
+  case error {
+    ports.StoreUnavailable -> TryAgain
+    ports.StoreDefect(detail:) -> Broken(detail:)
+  }
+}

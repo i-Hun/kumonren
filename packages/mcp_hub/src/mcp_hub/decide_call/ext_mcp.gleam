@@ -16,6 +16,10 @@ import protobuf
 
 const service = "/agentgateway.dev.ext_mcp.ExtMcp/"
 
+/// How each no begins, for `mcp_calls`: the client gets it as the answer of a
+/// tool that failed.
+const refused = "kumoren refused: "
+
 /// Statuses of gRPC. To the gateway each of them is a no.
 const invalid_argument = 3
 
@@ -141,6 +145,6 @@ fn refuse(refusal: handler.Refusal, report: fn(String) -> Nil) -> BitArray {
   let permission_denied = protobuf.number(1, 1)
   protobuf.bytes(
     3,
-    protobuf.message([permission_denied, protobuf.text(2, code)]),
+    protobuf.message([permission_denied, protobuf.text(2, refused <> code)]),
   )
 }

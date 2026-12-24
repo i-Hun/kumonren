@@ -6,6 +6,7 @@ import hub/context.{type Context}
 import hub/engine_api
 import hub/history_api
 import hub/image_api
+import hub/mcp/tools_api
 import hub/public_api
 import hub/record
 import hub/sandbox_operations
@@ -89,6 +90,9 @@ pub fn handle(request: Request, context: Context) -> Response {
         "renew" -> engine_api.renew(request, context, turn_id)
         "release" -> engine_api.release(request, context, turn_id)
         "send" -> send.handle(request, context, turn_id)
+        "find-tools" -> tools_api.find(request, context, turn_id)
+        "describe-tool" -> tools_api.describe(request, context, turn_id)
+        "call-tool" -> tools_api.call(request, context, turn_id)
         "wait" -> send.wait(request, context, turn_id)
         "finish" -> turn_end.finish(request, context, turn_id)
         "fail" -> turn_end.fail(request, context, turn_id)

@@ -46,6 +46,7 @@ fn calls() -> ports.Calls {
     },
     catalog: store(),
     keys: keys("https://crm.example/mcp"),
+    approve: fn(_, _, _) { Ok(False) },
   )
 }
 
@@ -90,7 +91,7 @@ fn metadata(values: List(#(String, String))) -> BitArray {
 fn no(code: String) -> Result(BitArray, Int) {
   Ok(protobuf.bytes(
     3,
-    protobuf.message([protobuf.number(1, 1), protobuf.text(2, code)]),
+    protobuf.message([protobuf.number(1, 1), protobuf.text(2, "kumoren refused: " <> code)]),
   ))
 }
 
@@ -131,9 +132,49 @@ pub fn an_unknown_tool_or_server_is_a_no_test() {
   assert ask(question(["crm"], "tools/call", find, "bob")) == no("unknown_tool")
 }
 
+const delete = "{\"name\":\"delete_customer\",\"arguments\":{\"id\":7}}"
+
 pub fn a_tool_that_asks_a_person_does_not_pass_by_itself_test() {
-  let delete = "{\"name\":\"delete_customer\"}"
   assert ask(question(["crm"], "tools/call", delete, "tok")) == no("needs_yes")
+}
+
+pub fn a_yes_of_a_person_lets_this_call_through_test() {
+  let asked = process.new_subject()
+  let with = fn(answer, params) {
+    let approve = fn(token, reference, params) {
+      process.send(asked, #(token, reference, params))
+      answer
+    }
+    ports.Calls(..calls(), approve:)
+    |> ask_with(question(["crm"], "tools/call", params, "tok"))
+  }
+  assert with(Ok(True), delete) == Ok(bytes(yes_with_key))
+  assert process.receive(asked, 0)
+    == Ok(#("tok", "crm/delete_customer", delete))
+  assert with(Ok(False), delete) == no("needs_yes")
+  assert with(Error(ports.CallUndecided), delete) == no("try_again")
+  assert with(Error(ports.TurnOver), delete) == no("turn_over")
+  assert with(Error(ports.CallDefect("secret detail")), delete)
+    == no("internal")
+}
+
+/// A yes that is used up for a call that is not sent would be lost.
+pub fn nobody_is_asked_for_a_yes_that_cannot_help_test() {
+  let asked = process.new_subject()
+  let calls =
+    ports.Calls(
+      ..calls(),
+      keys: keys("https://crm.example/old"),
+      approve: fn(_, _, _) {
+        process.send(asked, Nil)
+        Ok(True)
+      },
+    )
+  assert ask_with(calls, question(["crm"], "tools/call", delete, "tok"))
+    == no("internal")
+  assert ask_with(calls, question(["crm"], "tools/call", find, "tok"))
+    == no("internal")
+  assert process.receive(asked, 0) == Error(Nil)
 }
 
 /// A new version may move a server to a host of somebody else.

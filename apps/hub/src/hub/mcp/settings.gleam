@@ -7,6 +7,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/company.{type Problem, Invalid, Missing}
+import hub/gateway
 
 pub type Settings {
   Settings(
@@ -20,6 +21,8 @@ pub type Settings {
     gateway_config: String,
     /// The name of the hub for the gateway, and in the certificate of the hub.
     host: String,
+    /// Where the hub reaches the gateway, without a path.
+    gateway_url: String,
   )
 }
 
@@ -34,11 +37,14 @@ pub const gateway_port = 3000
 
 const secret_name = "KUMOREN_MCP_SECRET"
 
+const url_name = "KUMOREN_MCP_GATEWAY_URL"
+
 const names = [
   "KUMOREN_MCP_CERTIFICATES",
   secret_name,
   "KUMOREN_MCP_GATEWAY_CONFIG",
   "KUMOREN_MCP_HOST",
+  url_name,
 ]
 
 const secret_minimum = 32
@@ -62,11 +68,23 @@ pub fn read(
     }),
   )
   case values {
-    [certificates, secret, gateway_config, host] ->
-      case secret_is_good(secret) && !list.contains(others, secret) {
-        True ->
-          Ok(Some(Settings(certificates:, secret:, gateway_config:, host:)))
-        False -> Error(Invalid(secret_name))
+    [certificates, secret, gateway_config, host, gateway_url] ->
+      case
+        secret_is_good(secret) && !list.contains(others, secret),
+        gateway.url(Ok(gateway_url))
+      {
+        False, _ -> Error(Invalid(secret_name))
+        _, Error(Nil) -> Error(Invalid(url_name))
+        True, Ok(_) ->
+          Ok(
+            Some(Settings(
+              certificates:,
+              secret:,
+              gateway_config:,
+              host:,
+              gateway_url:,
+            )),
+          )
       }
     _ -> Error(Missing(secret_name))
   }

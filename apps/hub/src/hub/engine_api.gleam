@@ -13,6 +13,7 @@ import gleam/string
 import hub/access
 import hub/context.{type Context} as hub
 import hub/image_api
+import hub/mcp/tools_api
 import hub/model_profile
 import hub/model_record
 import hub/refused_call
@@ -116,7 +117,7 @@ fn grant(
     )
     None -> #("compare_reports", [mcp_hub.read_tool], json.null())
   }
-  let tools = send.granted(context, tools)
+  let tools = send.granted(context, tools) |> tools_api.granted(context, _)
   let grant =
     identity.Grant(
       turn_id:,

@@ -34,7 +34,7 @@ pub type Refusal {
   Offer(offered.Refusal)
   /// The gateway has not read the new address of the server yet.
   Moved(server: String)
-  /// A person has to say yes first, and nobody asked them.
+  /// No person has said yes to this call, or their yes is used up.
   NeedsYes
   /// There is a key and it may not go to the server as it is now.
   NoKey(problem: String)
@@ -53,7 +53,7 @@ pub fn handle(
     [name] -> Ok(name)
     _ -> Error(NotOneTool)
   })
-  use tool <- result.try(
+  use tool_name <- result.try(
     json.parse(command.params, decode.at(["name"], decode.string))
     |> result.replace_error(NotOneTool),
   )
@@ -61,14 +61,24 @@ pub fn handle(
     calls.scopes(command.token) |> result.map_error(Caller),
   )
   use #(server, tool) <- result.try(
-    offered.tool(calls.catalog, scopes, name, tool) |> result.map_error(Offer),
+    offered.tool(calls.catalog, scopes, name, tool_name)
+    |> result.map_error(Offer),
   )
   use <- bool.guard(
     list.key_find(command.routes, name) != Ok(server.url),
     Error(Moved(name)),
   )
-  use <- bool.guard(tool.mode == catalog.Ask, Error(NeedsYes))
-  key(calls, name, server)
+  use key <- result.try(key(calls, name, server))
+  // Last: after a yes that is used up nothing may refuse the call.
+  use approved <- result.try(case tool.mode {
+    catalog.Allow -> Ok(True)
+    catalog.Ask ->
+      catalog.reference(name, tool_name)
+      |> calls.approve(command.token, _, command.params)
+      |> result.map_error(Caller)
+  })
+  use <- bool.guard(!approved, Error(NeedsYes))
+  Ok(key)
 }
 
 fn key(

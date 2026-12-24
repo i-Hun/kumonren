@@ -52,6 +52,9 @@ pub type Calls {
     scopes: fn(String) -> Result(List(String), CallError),
     catalog: Catalog,
     keys: Keys,
+    /// Whether a person said yes to the call with these `params` of a tool, by
+    /// its reference. The yes is used up with that.
+    approve: fn(String, String, String) -> Result(Bool, CallError),
   )
 }
 
