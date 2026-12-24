@@ -1,0 +1,186 @@
+//// The board against what happens at the same time: cycles, Stop, cancel, a
+//// failed turn, a crash between claim and message and a lease that ran out.
+
+import audit
+import gleam/erlang/process
+import gleam/json
+import gleam/list
+import gleam/option
+import gleam/string
+import hub/action_log_support as log
+import hub/context.{Context}
+import hub/openapi_broken as broken
+import hub/support
+import hub/team_board/settle
+import hub/team_board/shared
+import hub/team_board_support.{
+  type World, World, act, added, at, complete, engine_takes, read, revision,
+  status, text, turns, with_world,
+}
+import people
+import rights
+import sessions
+import tasks
+
+pub fn links_make_no_cycle_test() {
+  use world <- with_world
+  let first = added(world, "First", "agent")
+  let second = added(world, "Second", "agent")
+  let waits = fn(id) { [#("waits_for", json.array([id], json.string))] }
+  let assert #(200, linked) = act(world, second, "link", waits(first))
+  assert text(linked, ["task", "status"]) == "todo"
+  assert act(world, first, "link", waits(second))
+    == #(409, "{\"error\":\"cycle\"}")
+  assert status(world, first) == "ready"
+  assert act(world, second, "start", at(0))
+    == #(409, "{\"error\":\"not_allowed\"}")
+  let assert #(200, _) = act(world, first, "cancel", [])
+  assert status(world, second) == "ready"
+  assert status(world, first) == "cancelled"
+}
+
+pub fn a_cancelled_task_leaves_no_live_turn_test() {
+  use world <- with_world
+  let id = added(world, "Cancel me", "agent")
+  let assert #(200, _) = act(world, id, "start", at(0))
+  let name = text(read(world, id), ["run", "conversation"])
+  let assert #(200, _) = act(world, id, "cancel", [])
+  let assert #(200, _) = act(world, id, "cancel", [])
+  let assert [sessions.Turn(state: sessions.Stopped, ..)] =
+    turns(world, people.local_user.id, name)
+  assert act(world, id, "start", at(1)) == #(409, "{\"error\":\"not_allowed\"}")
+}
+
+pub fn a_cancel_during_the_start_stops_the_turn_test() {
+  use world <- with_world
+  let id = added(world, "Race", "agent")
+  let accept = world.context.accept_message
+  let cancelled_first = fn(session, key, message, sandbox) {
+    let assert Ok(_) =
+      tasks.cancel(
+        world.context.tasks,
+        board_id: "team/" <> world.team,
+        task_id: id,
+      )
+    accept(session, key, message, sandbox)
+  }
+  let racing =
+    World(
+      ..world,
+      context: Context(..world.context, accept_message: cancelled_first),
+    )
+  let assert #(200, started) = act(racing, id, "start", at(0))
+  assert text(started, ["task", "status"]) == "cancelled"
+  let assert [sessions.Turn(state: sessions.Stopped, ..)] =
+    turns(world, people.local_user.id, shared.conversation_name(1, id))
+  Nil
+}
+
+pub fn stop_releases_and_failure_blocks_test() {
+  use world <- with_world
+  let title = support.fresh("Stop")
+  let id = added(world, title, "agent")
+  let assert #(200, _) = act(world, id, "start", at(0))
+  assert act(world, id, "release", at(1))
+    == #(409, "{\"error\":\"not_allowed\"}")
+  let before = log.mark(world.db)
+  let assert #(200, stopped) = act(world, id, "stop", at(1))
+  assert list.any(log.who(log.after(world.db, before)), fn(entry) {
+    entry.0 == "task.stop" && entry.1 == audit.Person(people.local_user.id)
+  })
+  assert text(stopped, ["task", "status"]) == "ready"
+  let assert #(200, again) = act(world, id, "stop", at(1))
+  assert string.contains(again, "\"replayed\":true")
+  let assert #(200, _) = act(world, id, "start", at(1))
+  let #(turn, _) = engine_takes(world, title)
+  let assert Ok(_) =
+    sessions.fail_turn(
+      world.context.turns,
+      turn_id: turn.id,
+      claim_number: 1,
+      code: "engine_died",
+    )
+  let blocked = read(world, id)
+  assert text(blocked, ["task", "status"]) == "blocked"
+  assert text(blocked, ["task", "block", "reason"]) == "transient"
+  assert text(blocked, ["task", "block", "note"]) == "engine_died"
+  let assert #(200, _) = act(world, id, "unblock", at(2))
+  assert status(world, id) == "ready"
+}
+
+pub fn a_repeated_start_completes_an_interrupted_one_test() {
+  use world <- with_world
+  let id = added(world, "Interrupted", "agent")
+  let away =
+    World(
+      ..world,
+      context: broken.accept_fails(world.context, sessions.TryAgain),
+    )
+  let assert #(503, _) = act(away, id, "start", at(0))
+  assert status(world, id) == "running"
+  let assert #(200, _) = act(world, id, "start", at(0))
+  let assert [sessions.Turn(state: sessions.Running, ..)] =
+    turns(world, people.local_user.id, shared.conversation_name(1, id))
+  assert revision(world, id) == 1
+  let released = added(world, "Given up", "agent")
+  let assert #(503, _) = act(away, released, "start", at(0))
+  let assert #(200, given_up) = act(world, released, "release", at(1))
+  assert text(given_up, ["task", "status"]) == "ready"
+}
+
+pub fn a_run_is_settled_when_nobody_looks_test() {
+  use world <- with_world
+  let title = support.fresh("Unwatched")
+  let id = added(world, title, "agent")
+  let assert #(200, _) = act(world, id, "start", at(0))
+  let #(turn, _) = engine_takes(world, title)
+  complete(world, turn, "Ready")
+  settle.pass(world.context)
+  let assert Ok(found) =
+    tasks.get(world.context.tasks, board_id: "team/" <> world.team, task_id: id)
+  assert found.status == tasks.Review
+}
+
+/// An attempt with a lease of one second, and its message.
+fn short_attempt(world: World, id: String, message: String) -> Nil {
+  let assert Ok(_) =
+    tasks.claim(
+      world.context.tasks,
+      board_id: "team/" <> world.team,
+      task_id: id,
+      worker_id: "agent/" <> people.local_user.id,
+      claim_key: support.fresh("short"),
+      ttl_seconds: 1,
+      assignee: option.Some("agent"),
+    )
+  let assert Ok(session) =
+    rights.open_team_session(
+      rights.postgres(world.db),
+      person: people.local_user.id,
+      team: world.team,
+      name: shared.conversation_name(1, id),
+      new_id: support.fresh("s"),
+    )
+  let assert Ok(_) =
+    world.context.accept_message(session, "r", message, ":turn")
+  process.sleep(1100)
+}
+
+pub fn an_expired_lease_starts_no_second_turn_test() {
+  use world <- with_world
+  let title = support.fresh("Slow")
+  let id = added(world, title, "agent")
+  short_attempt(world, id, title)
+  assert act(world, id, "start", at(1)) == #(409, "{\"error\":\"not_allowed\"}")
+  assert revision(world, id) == 1
+  // Its result is not lost: the attempt is claimed again to finish it.
+  let #(turn, _) = engine_takes(world, title)
+  complete(world, turn, "Late result")
+  let shown = read(world, id)
+  assert text(shown, ["task", "status"]) == "review"
+  assert string.contains(shown, "\"result\":\"Late result\"")
+  assert revision(world, id) == 2
+  assert text(shown, ["run", "turn_id"]) == turn.id
+  let assert #(200, _) = act(world, id, "accept", at(2))
+  Nil
+}

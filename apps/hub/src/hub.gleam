@@ -23,6 +23,7 @@ import hub/reports
 import hub/router
 import hub/sandbox_reaper
 import hub/stop_closer
+import hub/team_board/settle
 import mist
 import people
 import pog
@@ -148,6 +149,7 @@ fn start(config: Config) -> Result(Nil, String) {
         supervisor.new(supervisor.RestForOne)
         |> supervisor.add(pog.supervised(pool))
         |> supervisor.add(stop_closer.supervised(context.turns))
+        |> supervisor.add(settle.supervised(context))
         |> reaper
         |> supervisor.add(mist.supervised(http))
         |> second_surface

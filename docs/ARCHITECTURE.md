@@ -56,7 +56,7 @@ People of a company sign in at its OpenID Connect provider (`KUMOREN_OIDC_*`, He
 
 ## Agent loop
 
-The loop is a port of the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loop-amended-2026-12-22)): a short prompt and few tools. With two reports the engine compares them without access to a sandbox. With a launcher URL and no reports the personal agent can run commands, work with files and plan on [its own task board](../packages/tasks/src/tasks.gleam). Without one it has no sandbox tools. The gateway and asking a person are *planned*.
+The loop is a port of the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loop-amended-2026-12-22)): a short prompt and few tools. With two reports the engine compares them without access to a sandbox. With a launcher URL and no reports the personal agent can run commands, work with files and plan on [its own task board](../packages/tasks/src/tasks.gleam). Without one it has no sandbox tools. Teams have [a board](../apps/hub/src/hub/team_board.gleam). The gateway and asking a person are *planned*.
 
 1. The hub accepts a message. It opens a turn if idle, steers the running turn or queues the message while stopping.
 2. The engine sends the context to the model through the gateway.

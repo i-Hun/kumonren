@@ -15,6 +15,7 @@ import hub/reply
 import hub/session_api
 import hub/sign_in
 import hub/tasks_api
+import hub/team_board
 import hub/turn_events
 import mist
 import people.{type Person}
@@ -70,6 +71,14 @@ pub fn routes() -> List(Route) {
       of_team(answer_card),
     ),
     Route(Get, ["board"], Answer(read_board)),
+    Route(Get, ["teams", "{team}", "board"], Answer(team_tasks)),
+    Route(Post, ["teams", "{team}", "board"], Answer(add_team_task)),
+    Route(Get, ["teams", "{team}", "board", "{task}"], Answer(team_task)),
+    Route(
+      Post,
+      ["teams", "{team}", "board", "{task}", "actions"],
+      Answer(change_team_task),
+    ),
     Route(
       Post,
       ["sessions", "{name}", "turns", "{turn_id}", "approvals", "{id}"],
@@ -273,6 +282,54 @@ fn read_board(
   _values: List(String),
 ) -> Response {
   tasks_api.board(context, person.id)
+}
+
+fn team_tasks(
+  _request: Request,
+  context: Context,
+  person: Person,
+  values: List(String),
+) -> Response {
+  case values {
+    [team] -> team_board.list(context, person, team)
+    _ -> wisp.not_found()
+  }
+}
+
+fn add_team_task(
+  request: Request,
+  context: Context,
+  person: Person,
+  values: List(String),
+) -> Response {
+  case values {
+    [team] -> team_board.create(request, context, person, team)
+    _ -> wisp.not_found()
+  }
+}
+
+fn team_task(
+  _request: Request,
+  context: Context,
+  person: Person,
+  values: List(String),
+) -> Response {
+  case values {
+    [team, task] -> team_board.read(context, person, team, task)
+    _ -> wisp.not_found()
+  }
+}
+
+fn change_team_task(
+  request: Request,
+  context: Context,
+  person: Person,
+  values: List(String),
+) -> Response {
+  case values {
+    [team, task] -> team_board.act(request, context, person, team, task)
+    _ -> wisp.not_found()
+  }
 }
 
 fn answer_card(

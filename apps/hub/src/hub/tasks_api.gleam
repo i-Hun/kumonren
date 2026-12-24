@@ -365,7 +365,8 @@ fn respond(answer: Result(Answer, Problem)) -> Response {
   }
 }
 
-fn refused(refusal: tasks.Refusal) -> Response {
+/// The same answers for the board of a team.
+pub fn refused(refusal: tasks.Refusal) -> Response {
   case refusal {
     tasks.Invalid(field:) -> reply.problem("invalid_" <> field, 422)
     tasks.UnknownTask -> reply.problem("unknown_task", 404)
