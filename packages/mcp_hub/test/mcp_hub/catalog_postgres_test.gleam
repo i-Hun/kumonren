@@ -13,7 +13,7 @@ import registry
 const scope = "team/catalog-test"
 
 fn body(tool: String) -> String {
-  "{\"url\":\"http://server/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\""
+  "{\"url\":\"http://server/mcp\",\"protocol\":\"2026-07-28\",\"key\":\"shared\",\"description\":\"d\",\"tools\":[{\"name\":\""
   <> tool
   <> "\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}"
 }
@@ -43,6 +43,8 @@ fn has(catalog: mcp_hub.Catalog, name: String, tool: String) -> Bool {
     | Error(mcp_hub.NoSuchServer)
     | Error(mcp_hub.BadHeader)
     | Error(mcp_hub.BadKey)
+    | Error(mcp_hub.PersonalKeys)
+    | Error(mcp_hub.NotConnected(_))
     | Error(mcp_hub.CatalogUnavailable)
     | Error(mcp_hub.CatalogBroken(_)) -> panic as string.inspect(found)
   }

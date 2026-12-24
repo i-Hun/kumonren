@@ -33,6 +33,14 @@ pub type Mode {
   Ask
 }
 
+/// Whose key a server gets.
+pub type KeyOwner {
+  /// One for everybody, when there is one.
+  Shared
+  /// That of the person who asked, and never another one.
+  Personal
+}
+
 pub type Output =
   mcp_calls.OutputSchema
 
@@ -52,6 +60,7 @@ pub type Server {
   Server(
     url: String,
     protocol: Protocol,
+    key: KeyOwner,
     description: String,
     tools: List(Tool),
   )
@@ -204,9 +213,13 @@ fn server_decoder() -> Decoder(Server) {
       WithSession,
     )),
   )
+  use key <- decode.field(
+    "key",
+    one_of("shared or personal", #("shared", Shared), #("personal", Personal)),
+  )
   use description <- decode.field("description", decode.string)
   use tools <- decode.field("tools", decode.list(tool_decoder()))
-  decode.success(Server(url:, protocol:, description:, tools:))
+  decode.success(Server(url:, protocol:, key:, description:, tools:))
 }
 
 fn tool_decoder() -> Decoder(Tool) {

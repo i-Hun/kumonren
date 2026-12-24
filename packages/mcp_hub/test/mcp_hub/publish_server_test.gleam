@@ -34,6 +34,8 @@ pub fn a_text_is_checked_before_it_is_published_test() -> Nil {
       | Error(mcp_hub.NoSuchServer)
       | Error(mcp_hub.BadHeader)
       | Error(mcp_hub.BadKey)
+      | Error(mcp_hub.PersonalKeys)
+      | Error(mcp_hub.NotConnected(_))
       | Error(mcp_hub.CatalogUnavailable)
       | Error(mcp_hub.CatalogBroken(_)) ->
         "not refused: " <> string.inspect(outcome)
@@ -68,6 +70,11 @@ pub fn a_text_is_checked_before_it_is_published_test() -> Nil {
   // No mode has no default.
   assert problem(",\n      \"mode\": \"ask\"", "")
     == "tools.1.mode: expected Field, found Nothing"
+  // Nobody may share a key by mistake.
+  assert problem("\"key\": \"shared\",", "")
+    == "key: expected Field, found Nothing"
+  assert problem("\"shared\"", "\"mine\"")
+    == "key: expected shared or personal, found String"
   // Nobody may forget to say what the model sees of an answer.
   assert problem("\"output_schema\": {\"type\": \"string\"},", "")
     == "tools.1.output_schema: expected Field, found Nothing"

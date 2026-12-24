@@ -10,7 +10,7 @@ import gleam/string
 import hub/context.{type Context, type McpTools}
 import hub/gateway
 import hub/held_call.{type Allowed, type Call, Call}
-import hub/mcp/caller
+import hub/mcp/caller.{type Caller}
 import hub/mcp/free_call
 import hub/reply
 import hub/send_reply
@@ -41,7 +41,7 @@ type Asker {
     mcp: McpTools,
     grant: identity.Grant,
     token: String,
-    scopes: List(String),
+    caller: Caller,
   )
 }
 
@@ -57,10 +57,10 @@ pub fn run(
   call: Call,
 ) -> Response {
   let grant = call.grant
-  case caller.scopes_of(context, grant) {
+  case caller.of_grant(context, grant) {
     Error(refusal) -> refused(refusal)
-    Ok(scopes) -> {
-      let asker = Asker(context:, mcp:, grant:, token:, scopes:)
+    Ok(caller) -> {
+      let asker = Asker(context:, mcp:, grant:, token:, caller:)
       let text = fn(name) {
         json.parse(call.arguments, decode.at([name], decode.string))
       }
@@ -105,14 +105,26 @@ fn refused(refusal: mcp_hub.CallerRefusal) -> Response {
 /// The best few tools for some words, without their arguments.
 fn find(asker: Asker, text: String) -> Response {
   let report = fn(problem) { wisp.log_error("mcp catalog: " <> problem) }
+  let caller.Caller(person:, scopes:) = asker.caller
   case
-    mcp_hub.find_tools(asker.mcp.catalog, scopes: asker.scopes, text:, report:)
+    mcp_hub.find_tools(
+      asker.mcp.catalog,
+      asker.mcp.keys,
+      scopes:,
+      person:,
+      text:,
+      report:,
+    )
   {
     Error(refusal) -> unavailable(refusal)
     Ok([]) -> send_reply.done("no tool fits. Try other words, in English too")
     Ok(tools) ->
       list.map(tools, fn(tool) {
-        tool.reference <> about(tool.asks) <> ": " <> tool.description
+        tool.reference
+        <> about(tool.asks)
+        <> connection(tool.not_connected)
+        <> ": "
+        <> tool.description
       })
       |> string.join("\n")
       |> send_reply.done
@@ -124,6 +136,18 @@ fn about(asks: Bool) -> String {
     True -> " (a person has to allow each call)"
     False -> ""
   }
+}
+
+fn connection(not_connected: Option(String)) -> String {
+  case not_connected {
+    None -> ""
+    Some(server) -> " (works after " <> connect(server) <> ")"
+  }
+}
+
+/// Only the person can do it, so the model has to pass it on.
+fn connect(server: String) -> String {
+  "the person who asks connects their own account of " <> server <> " in Kumoren"
 }
 
 /// One tool with the schema of its arguments.
@@ -145,9 +169,8 @@ fn known(
   missing: String,
   next: fn(mcp_hub.Tool) -> Response,
 ) -> Response {
-  case
-    mcp_hub.describe_tool(asker.mcp.catalog, scopes: asker.scopes, reference:)
-  {
+  let scopes = asker.caller.scopes
+  case mcp_hub.describe_tool(asker.mcp.catalog, scopes:, reference:) {
     Ok(tool) -> next(tool)
     Error(refusal) if refusal == mcp_hub.NoSuchTool -> send_reply.done(missing)
     Error(refusal) -> unavailable(refusal)
@@ -195,14 +218,18 @@ fn call_once(asker: Asker, call: Call) -> Response {
 
 /// The key that the gateway needs before it asks the hub, or what the model hears
 /// without it. It is read for each try, so a key that was taken away while a
-/// person decided is not sent.
+/// person decided is not sent. Every call of a server with personal keys stops here
+/// when the person has none.
 fn keyed(
   asker: Asker,
   tool: mcp_hub.Tool,
   next: fn(Result(Option(#(String, String)), String)) -> Response,
 ) -> Response {
-  case mcp_hub.key_for_gateway(asker.mcp.keys, tool) {
+  let person = asker.caller.person
+  case mcp_hub.key_for_gateway(asker.mcp.keys, tool, person:) {
     Ok(key) -> next(Ok(key))
+    Error(refusal) if refusal == mcp_hub.NotConnected(tool.server) ->
+      next(Error("not sent: it works after " <> connect(tool.server)))
     Error(refusal) if refusal == mcp_hub.CatalogUnavailable ->
       reply.problem("try_again", 503)
     Error(refusal) -> {

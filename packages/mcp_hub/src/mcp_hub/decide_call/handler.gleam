@@ -35,6 +35,8 @@ pub type Refusal {
   Moved(server: String)
   /// No person has said yes to this call, or their yes is used up.
   NeedsYes
+  /// The server wants the key of the person, and there is none.
+  NotConnected
 }
 
 /// A yes with the header that holds the key of the server, if it has one and the
@@ -55,8 +57,8 @@ pub fn handle(
     json.parse(command.params, decode.at(["name"], decode.string))
     |> result.replace_error(NotOneTool),
   )
-  use scopes <- result.try(
-    calls.scopes(command.token) |> result.map_error(Caller),
+  use #(person, scopes) <- result.try(
+    calls.caller(command.token) |> result.map_error(Caller),
   )
   use #(server, tool) <- result.try(
     offered.tool(calls.catalog, scopes, name, tool_name)
@@ -67,8 +69,13 @@ pub fn handle(
     Error(Moved(name)),
   )
   use key <- result.try(
-    server_key.read(calls.keys, name, server.url)
-    |> result.map_error(fn(error) { Offer(offered.Store(error)) }),
+    server_key.read(calls.keys, name, server, person)
+    |> result.map_error(fn(refusal) {
+      case refusal {
+        server_key.NotConnected(_) -> NotConnected
+        server_key.Store(error) -> Offer(offered.Store(error))
+      }
+    }),
   )
   // Last: after a yes that is used up nothing may refuse the call.
   use approved <- result.try(

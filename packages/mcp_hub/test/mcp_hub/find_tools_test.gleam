@@ -2,7 +2,7 @@
 
 import gleam/int
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import mcp_hub
@@ -11,11 +11,24 @@ import mcp_hub/catalog_support
 import mcp_hub/ports
 
 fn find(scopes: List(String), text: String) -> List(String) {
-  let assert Ok(found) =
-    mcp_hub.find_tools(catalog_support.store(), scopes:, text:, report: fn(_) {
-      Nil
-    })
+  let assert Ok(found) = found(catalog_support.store(), scopes, text)
   list.map(found, fn(tool) { tool.reference })
+}
+
+fn found(
+  store: mcp_hub.Catalog,
+  scopes: List(String),
+  text: String,
+) -> Result(List(mcp_hub.FoundTool), mcp_hub.CatalogRefusal) {
+  let keys = catalog_support.keys("https://crm.example/mcp")
+  mcp_hub.find_tools(
+    store,
+    keys,
+    scopes:,
+    person: "ada",
+    text:,
+    report: fn(_) { Nil },
+  )
 }
 
 pub fn the_best_answer_comes_first_test() -> Nil {
@@ -43,7 +56,7 @@ pub fn a_list_of_found_tools_is_short_test() -> Nil {
       <> "\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}"
     })
   let body =
-    "{\"url\":\"http://r/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"r\",\"tools\":["
+    "{\"url\":\"http://r/mcp\",\"protocol\":\"2026-07-28\",\"key\":\"shared\",\"description\":\"r\",\"tools\":["
     <> string.join(tools, ",")
     <> "]}"
   let store =
@@ -52,13 +65,7 @@ pub fn a_list_of_found_tools_is_short_test() -> Nil {
       entries: fn() { Ok([Entry("reports", "installation")]) },
       body: fn(_) { Ok(Some(body)) },
     )
-  let assert Ok(found) =
-    mcp_hub.find_tools(
-      store,
-      catalog_support.everything,
-      "report",
-      report: fn(_) { Nil },
-    )
+  let assert Ok(found) = found(store, catalog_support.everything, "report")
   assert list.length(found) == 8
   assert list.all(found, fn(tool) { string.length(tool.description) == 301 })
 }
@@ -69,9 +76,9 @@ pub fn a_store_that_does_not_answer_is_not_an_empty_catalog_test() -> Nil {
       Error(ports.StoreUnavailable)
     })
   let unavailable = Error(mcp_hub.CatalogUnavailable)
-  let found =
-    mcp_hub.find_tools(store, catalog_support.everything, "send", fn(_) { Nil })
-  assert found |> result.replace(Nil) == unavailable
+  assert found(store, catalog_support.everything, "send")
+    |> result.replace(Nil)
+    == unavailable
   assert mcp_hub.describe_tool(store, catalog_support.everything, "mail/send")
     |> result.replace(Nil)
     == unavailable
@@ -94,7 +101,7 @@ fn found_in(tools: List(#(String, String)), text: String) -> List(String) {
       <> "\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}"
     })
   let body =
-    "{\"url\":\"http://r/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"r\",\"tools\":["
+    "{\"url\":\"http://r/mcp\",\"protocol\":\"2026-07-28\",\"key\":\"shared\",\"description\":\"r\",\"tools\":["
     <> string.join(tools, ",")
     <> "]}"
   let store =
@@ -103,10 +110,7 @@ fn found_in(tools: List(#(String, String)), text: String) -> List(String) {
       entries: fn() { Ok([Entry("git", "installation")]) },
       body: fn(_) { Ok(Some(body)) },
     )
-  let assert Ok(found) =
-    mcp_hub.find_tools(store, catalog_support.everything, text, report: fn(_) {
-      Nil
-    })
+  let assert Ok(found) = found(store, catalog_support.everything, text)
   list.map(found, fn(tool) { tool.reference })
 }
 
@@ -172,7 +176,7 @@ pub fn the_word_itself_comes_before_words_like_it_test() -> Nil {
 
 pub fn the_name_of_the_server_does_not_matter_for_a_tie_test() -> Nil {
   let tool = fn(name) {
-    "{\"url\":\"http://r/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"d\",\"tools\":[{\"name\":\""
+    "{\"url\":\"http://r/mcp\",\"protocol\":\"2026-07-28\",\"key\":\"shared\",\"description\":\"d\",\"tools\":[{\"name\":\""
     <> name
     <> "\",\"description\":\"d\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"}]}"
   }
@@ -189,10 +193,7 @@ pub fn the_name_of_the_server_does_not_matter_for_a_tie_test() -> Nil {
         }
       },
     )
-  let assert Ok(found) =
-    mcp_hub.find_tools(store, catalog_support.everything, "report", fn(_) {
-      Nil
-    })
+  let assert Ok(found) = found(store, catalog_support.everything, "report")
   assert list.map(found, fn(tool) { tool.reference })
     == ["long-name/report", "git/get_report"]
 }
@@ -241,12 +242,7 @@ pub fn a_name_is_found_whole_and_by_its_parts_test() -> Nil {
 
 pub fn a_found_tool_says_whether_a_person_is_asked_test() -> Nil {
   let assert Ok(found) =
-    mcp_hub.find_tools(
-      catalog_support.store(),
-      catalog_support.everything,
-      "customer",
-      fn(_) { Nil },
-    )
+    found(catalog_support.store(), catalog_support.everything, "customer")
   assert list.map(found, fn(tool) { #(tool.reference, tool.asks) })
     == [#("crm/find_customer", False), #("crm/delete_customer", True)]
 }
@@ -259,4 +255,27 @@ pub fn a_long_question_is_cut_test() -> Nil {
   let words = "b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 "
   assert find(["team/sales"], words <> "customer") != []
   assert find(["team/sales"], words <> "b16 customer") == []
+}
+
+pub fn a_found_tool_says_that_the_person_has_to_connect_first_test() -> Nil {
+  let missing = fn(text, person, url) {
+    let assert Ok([tool, ..]) =
+      mcp_hub.find_tools(
+        catalog_support.store_of([#("crm", text)]),
+        catalog_support.keys(url),
+        scopes: catalog_support.everything,
+        person:,
+        text: "customer",
+        report: fn(_) { Nil },
+      )
+    tool.not_connected
+  }
+  let url = "https://crm.example/mcp"
+  let personal = catalog_support.personal(catalog_support.crm)
+  assert missing(personal, "ada", url) == None
+  assert missing(personal, "eve", url) == Some("crm")
+  // The key was given for another address.
+  assert missing(personal, "ada", "https://crm.example/old") == Some("crm")
+  // The key of this server is not the business of a person.
+  assert missing(catalog_support.crm, "eve", url) == None
 }

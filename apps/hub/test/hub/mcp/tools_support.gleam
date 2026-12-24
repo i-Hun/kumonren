@@ -36,7 +36,7 @@ pub type Hub {
 }
 
 pub fn text(mode_of_drop: String) -> String {
-  "{\"url\":\"http://crm/mcp\",\"protocol\":\"2026-07-28\",\"description\":\"Customers\",\"tools\":["
+  "{\"url\":\"http://crm/mcp\",\"protocol\":\"2026-07-28\",\"key\":\"shared\",\"description\":\"Customers\",\"tools\":["
   <> "{\"name\":\"find\",\"description\":\"Finds a customer\",\"input_schema\":{\"type\":\"object\"},\"output_schema\":{\"type\":\"string\"},\"mode\":\"allow\"},"
   <> "{\"name\":\"drop\",\"description\":\"Deletes a customer\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\""
   <> mode_of_drop

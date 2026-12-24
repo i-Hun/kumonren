@@ -3,6 +3,7 @@
 //// nothing.
 
 import gleam/otp/supervision.{type ChildSpecification}
+import gleam/result
 import hub/context.{type Context}
 import hub/mcp/approval
 import hub/mcp/caller
@@ -28,7 +29,10 @@ pub fn supervised(
       authority: file("ca.crt"),
       certificate: file("tls.crt"),
       key: file("tls.key"),
-      scopes: caller.scopes(context, _),
+      caller: fn(token) {
+        caller.of_token(context, token)
+        |> result.map(fn(caller) { #(caller.person, caller.scopes) })
+      },
       approve: fn(token, reference, params, asks) {
         approval.approve(context, token, reference, params, asks)
       },

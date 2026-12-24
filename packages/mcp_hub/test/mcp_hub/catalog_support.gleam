@@ -2,7 +2,9 @@
 //// What a text of a server may say, and what the model finds in it.
 
 import gleam/dict
+import gleam/list
 import gleam/option
+import gleam/string
 import mcp_hub
 import mcp_hub/catalog.{Entry}
 import mcp_hub/ports
@@ -12,6 +14,7 @@ pub const crm =
   "{
   \"url\": \"https://crm.example/mcp\",
   \"protocol\": \"2026-07-28\",
+  \"key\": \"shared\",
   \"description\": \"Customers and deals\",
   \"tools\": [
     {
@@ -38,29 +41,52 @@ pub fn vault() -> vault.Vault {
   vault
 }
 
-/// One key for `crm` and one for `mail`, kept for this address.
+/// For `crm` and `mail` at this address, the shared key `k` and the keys of `ada`
+/// and `bob`, who have their names as keys.
 pub fn keys(url: String) -> mcp_hub.Keys {
-  let sealed = fn(server) {
-    vault.seal(vault(), server, "authorization", url, "Bearer k")
+  let servers = ["crm", "mail"]
+  let people = ["ada", "bob"]
+  let sealed = fn(server, owner, value) {
+    let header = vault.personal_header
+    vault.seal(vault(), server, owner, header, url, "Bearer " <> value)
     |> option.from_result
   }
   ports.Keys(
     vault: vault(),
-    find: fn(server) {
-      case server {
-        "crm" | "mail" -> Ok(sealed(server))
-        _ -> Ok(option.None)
+    find: fn(server, owner) {
+      let value = case owner {
+        vault.Everybody -> "k"
+        vault.Person(id:) -> id
+      }
+      let known =
+        list.contains(servers, server) && list.contains(["k", ..people], value)
+      case known {
+        True -> Ok(sealed(server, owner, value))
+        False -> Ok(option.None)
+      }
+    },
+    connected: fn(person) {
+      case list.contains(people, person) {
+        True -> Ok(list.map(servers, fn(server) { #(server, url) }))
+        False -> Ok([])
       }
     },
     keep: fn(_, _, _) { Ok(Nil) },
     forget: fn(_, _) { Ok(True) },
+    disconnect: fn(_, _) { Ok(True) },
   )
+}
+
+/// The same server, which wants the key of each person.
+pub fn personal(text: String) -> String {
+  string.replace(text, "\"shared\"", "\"personal\"")
 }
 
 pub const mail =
   "{
   \"url\": \"http://mail:8080/mcp\",
   \"protocol\": \"2025-11-25\",
+  \"key\": \"shared\",
   \"description\": \"Почта компании\",
   \"tools\": [
     {
@@ -76,8 +102,12 @@ pub const mail =
 /// `crm` belongs to the sales team, `mail` to the company. `broken` has a text
 /// that nobody could publish through this module, `empty` has none.
 pub fn store() -> mcp_hub.Catalog {
-  let bodies =
-    dict.from_list([#("crm", crm), #("mail", mail), #("broken", "{}")])
+  store_of([#("crm", crm), #("mail", mail), #("broken", "{}")])
+}
+
+/// The texts by the names of the servers.
+pub fn store_of(texts: List(#(String, String))) -> mcp_hub.Catalog {
+  let bodies = dict.from_list(texts)
   ports.Catalog(
     entries: fn() {
       Ok([
