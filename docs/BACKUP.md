@@ -14,13 +14,13 @@ The scripts are in [deploy/backup](../deploy/backup). A backup is a directory on
 
 **Not copied**, so keep these yourself:
 
-- secrets: the key of the model, of sign-in, of grants (a new one works), Mattermost, Hindsight, the `send` address;
+- secrets: the key of the model, sign-in, grants (a new one works), Mattermost, Hindsight, the `send` address;
 - `KUMOREN_MCP_SECRET`. A restore needs the same one: it opens the keys of MCP servers in the database;
 - in Kubernetes the values file, its Secret and ConfigMaps;
 - one-time sandboxes of teams, and what OpenShell or Kubernetes know about a sandbox. The launcher makes sandboxes anew, so no old credential of one survives;
 - a file that its owner may not read. The backup names it.
 
-No WAL archive is used.
+A WAL archive is your choice; scripts use none.
 
 ## Make one
 
@@ -62,7 +62,7 @@ It checks the backup, loads and migrates the database, makes it safe, restores t
 - Approvals, open or not used yet, and every link and link code of Mattermost: link again.
 - Every MCP server: it is off, because it may have been switched off since. Look at its text and key, which are old too, and switch it on with `server on`.
 - Unfinished turns and queued messages: they fail with `restored`. Nothing is sent again. Ask once more, but first check what was already done.
-- The memory index: the hub rebuilds it.
+- The memory index: rebuilt.
 - Rights that the newer `rights.tsv` no longer holds. The restore gives no new ones.
 
 **The limit:** nobody can know a right that was taken away after the last `rights.tsv`, or anything that was with `--without-rights`. Check the roles before you let people in.
