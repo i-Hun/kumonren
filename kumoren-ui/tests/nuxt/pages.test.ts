@@ -1,0 +1,196 @@
+import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { flushPromises } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import AnswerText from '~/components/AnswerText.vue'
+import ApprovalCard from '~/components/ApprovalCard.vue'
+import ConversationView from '~/components/ConversationView.vue'
+import SignIn from '~/components/SignIn.vue'
+import StatusLine from '~/components/StatusLine.vue'
+import TurnView from '~/components/TurnView.vue'
+import NewConversation from '~/pages/index.vue'
+import NotFound from '~/pages/[...path].vue'
+import { useChatStore } from '~/stores/chat'
+import { useSessionStore } from '~/stores/session'
+import type { Step } from '~/types/chat'
+import { conversation, done, hubStandIn, json, noAnswer, turn } from '../hubStandIn'
+
+const agents = {
+  'GET /api/v1/agents': [json({ model: 'm-1', profile: 'guided', teams: ['ops'] })],
+}
+const hub = (routes: Parameters<typeof hubStandIn>[0]) => {
+  const standIn = hubStandIn({ ...agents, ...routes })
+  vi.stubGlobal('fetch', standIn.fetch)
+  return standIn
+}
+const markup = '<img src=x onerror="alert(1)"><b>bold</b>'
+
+afterEach(() => {
+  useChatStore().forget()
+  vi.unstubAllGlobals()
+})
+
+describe('what a model wrote', () => {
+  it('is text and never HTML', async () => {
+    for (const answer of [JSON.stringify({ text: markup }), markup]) {
+      const shown = await mountSuspended(AnswerText, { props: { answer } })
+      expect(shown.text()).toBe(markup)
+      expect(shown.find('img, b').exists()).toBe(false)
+    }
+    // Spaces count: the text is shown with its own.
+    const props = { answer: JSON.stringify({ text: '  a\n  b' }) }
+    const spaced = await mountSuspended(AnswerText, { props })
+    expect(spaced.find('p').element.textContent).toBe('  a\n  b')
+    const live = await mountSuspended(TurnView, { props: { turn: turn(), liveText: markup } })
+    expect(live.text()).toContain(markup)
+    expect(live.find('img, b').exists()).toBe(false)
+  })
+
+  it('of a comparison has its rows, sources and the full answer', async () => {
+    const answer = JSON.stringify({
+      deltas: [
+        {
+          store: 'Samara',
+          field: 'orders',
+          kind: 'changed',
+          citations: [{ report: 'b.json', pointer: '/samara/orders', value: 702 }],
+        },
+      ],
+      aggregates: [{ name: 'orders', value_a: 870, value_b: 702, value: -168 }],
+    })
+    const shown = (await mountSuspended(AnswerText, { props: { answer } })).text()
+    expect(shown).toContain('orders: 870 → 702 (change: -168)')
+    expect(shown).toContain('Samara · orders: changed')
+    expect(shown).toContain('b.json · /samara/orders = 702')
+    expect(shown).toContain(answer)
+  })
+})
+
+describe('a turn', () => {
+  const steps: Step[] = [
+    { kind: 'model_call', model: 'm-1', outcome: 'answered' },
+    { kind: 'tool_call', name: '<b>', arguments: '{"a":1}', outcome: 'returned', result: markup },
+    { kind: 'tool_call', name: 'send', arguments: '{}', outcome: 'unknown', result: null },
+    { kind: 'document_read', name: 'a.json' },
+    { kind: 'approval', event: 'approved', tool: 'send', person: 'local' },
+    { kind: 'approval', event: 'denied', tool: 'send', person: 'bob' },
+  ]
+
+  it('lists its steps in order, with who decided', async () => {
+    useSessionStore().person = { id: 'local', name: 'Ada' }
+    const props = { turn: done('Ready', { steps, models: ['m-1', 'm-2'] }), liveText: '' }
+    const shown = await mountSuspended(TurnView, { props })
+    expect(shown.findAll('ol > li').map((step) => step.text().replace(/\s+/g, ' '))).toEqual([
+      'Model call: m-1',
+      `Tool call: <b>{"a":1}${markup}`,
+      'Tool call: send{}No result: the outcome is unknown',
+      'Document read: a.json',
+      'Approved by you: send',
+      'Denied by bob: send',
+    ])
+    expect(shown.text()).toContain('Model: m-1, m-2')
+    expect(shown.find('img').exists()).toBe(false)
+  })
+
+  it('says how it ended', async () => {
+    const text = async (fields: object) =>
+      (await mountSuspended(TurnView, { props: { turn: turn(fields), liveText: '' } })).text()
+    expect(await text({ state: 'failed', code: 'no_reports' })).toContain('Failed: no_reports')
+    expect(await text({ state: 'stopped' })).toContain('Stopped.')
+    expect(await text({ state: 'stopping' })).toContain('Stopping…')
+    expect(await text({ state: 'waiting' })).toContain('no longer takes an answer')
+    expect(await text({ state: 'done', answer: '{}', private_draft: 'My draft' })).toContain(
+      'My draft',
+    )
+  })
+})
+
+describe('the card of a question', () => {
+  const approval = {
+    id: 'a1',
+    tool: 'send',
+    arguments: '{"text":"Hello <b>Samara</b>"}',
+    action_digest: 'sha256:1',
+    expires_at: '2026-12-24T13:30:00Z',
+    earlier_outcome_unknown: false,
+  }
+
+  it('shows all of the call as text', async () => {
+    const card = await mountSuspended(ApprovalCard, { props: { approval, turnId: 't1' } })
+    expect(card.find('dd').element.textContent).toBe('Hello <b>Samara</b>')
+    expect(card.find('pre').text()).toBe(approval.arguments)
+    expect(card.find('time').attributes('datetime')).toBe(approval.expires_at)
+    expect(card.text()).not.toContain('may have been sent')
+  })
+
+  it('warns when an earlier call may have been sent', async () => {
+    const props = { approval: { ...approval, earlier_outcome_unknown: true }, turnId: 't1' }
+    const card = await mountSuspended(ApprovalCard, { props })
+    expect(card.text()).toContain('it may have been sent')
+  })
+})
+
+describe('the status line', () => {
+  it('names the state, a lost connection and money that is held', async () => {
+    const props = { model: 'm-1', profile: 'free', cost: { settled_micro: 10, held_micro: 5 } }
+    const text = async (more: object) =>
+      (await mountSuspended(StatusLine, { props: { ...props, ...more } })).text()
+    expect(await text({})).toContain('Ready')
+    expect(await text({})).toContain('$0.00001 + $0.000005 held')
+    expect(await text({ turn: turn() })).toContain('Working')
+    expect(await text({ turn: turn({ state: 'waiting' }) })).toContain('Waiting for your answer')
+    expect(await text({ turn: turn(), connected: false })).toContain('Connection lost')
+  })
+})
+
+describe('the pages', () => {
+  it('of a new conversation keep the words when nothing was confirmed', async () => {
+    hub({
+      [`POST /api/v1/sessions/${useChatStore().nextName}/messages`]: [noAnswer],
+    })
+    const page = await mountSuspended(NewConversation)
+    await flushPromises()
+    expect(page.text()).toContain('What should the agent do?')
+    expect(page.text()).toContain('Profile: guided')
+    await page.find('textarea').setValue('Compare the weeks')
+    await page.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(page.find('[role=alert]').text()).toContain('It is not known')
+    expect(page.find('textarea').element.value).toBe('Compare the weeks')
+  })
+
+  it('of a conversation tell a correction from a queued message', async () => {
+    const read = conversation(done('Hello'), null, null, null)
+    read.messages[2]!.correction_read = true
+    read.messages[3]!.correction_read = null
+    hub({ 'GET /api/v1/sessions/one': [json(read)] })
+    const page = await mountSuspended(ConversationView, {
+      props: { address: { team: null, name: 'one' } },
+    })
+    await flushPromises()
+
+    expect(page.find('h1').text()).toBe('Message 1')
+    expect(page.text()).toContain('The agent will read this before its next step.')
+    expect(page.text()).toContain('The agent has read this.')
+    expect(page.text()).toContain('Queued: the agent takes it after this turn.')
+    expect(page.text()).toContain('$0.0021')
+    expect(page.find('textarea').attributes('placeholder')).toBe('Ask a follow-up')
+  })
+
+  it('say that there is no such page', async () => {
+    const page = await mountSuspended(NotFound, { route: '/nothing/here' })
+    expect(page.text()).toContain('There is no such page')
+  })
+
+  it('of the sign-in lead to the company and remember the address', async () => {
+    useSessionStore().way = { kind: 'company', path: '/login/company?to=app' }
+    const page = await mountSuspended(SignIn, { route: '/c/one' })
+    const link = page.find('a[href="/login/company?to=app"]')
+    expect(link.text()).toBe('Sign in with your company account')
+    expect(page.find('form').exists()).toBe(false)
+    await link.trigger('click')
+
+    expect(sessionStorage.getItem('kumoren-return')).toBe('/c/one')
+    sessionStorage.clear()
+  })
+})

@@ -1,0 +1,41 @@
+<script setup lang="ts">
+const session = useSessionStore()
+const toast = useToast()
+const leaving = ref(false)
+
+async function signOut() {
+  leaving.value = true
+  const ended = await session.signOut()
+  leaving.value = false
+  if (!ended.ok && ended.status !== 401) {
+    toast.add({ title: 'You are still signed in', description: problemText(ended), color: 'error' })
+  }
+}
+
+const link = 'flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-1.5 hover:bg-accented'
+</script>
+
+<template>
+  <div class="flex h-full flex-col gap-4 bg-muted px-3 py-3.5">
+    <BrandMark />
+    <nav aria-label="Main" class="grid gap-0.5">
+      <NuxtLink to="/" :class="link" exact-active-class="bg-tint font-semibold text-primary">
+        <UIcon name="i-lucide-plus" class="size-4.5" />
+        New conversation
+      </NuxtLink>
+      <!-- A page of the hub until the teams move here. -->
+      <a href="/teams" :class="link">
+        <UIcon name="i-lucide-users" class="size-4.5" />
+        Teams
+      </a>
+    </nav>
+    <!-- The list of conversations goes here. -->
+    <div class="min-h-0 flex-1 overflow-y-auto" />
+    <div class="flex items-center justify-between gap-2 border-t border-default px-2.5 pt-2">
+      <span class="min-w-0 truncate">{{ session.person?.name }}</span>
+      <UButton color="neutral" variant="ghost" size="sm" :loading="leaving" @click="signOut">
+        Sign out
+      </UButton>
+    </div>
+  </div>
+</template>

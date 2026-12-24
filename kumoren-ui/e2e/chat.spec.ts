@@ -1,0 +1,179 @@
+import { randomBytes } from 'node:crypto'
+import { begin, expect, signIn, test, write } from './fixtures'
+
+test.describe('sign-in', () => {
+  test.use({ refusals: ['401 /api/v1/me', '401 /api/v1/browser-session'] })
+
+  test('takes the token of the hub and no other', async ({ page }) => {
+    await page.goto('/app/')
+    await page.getByLabel('Local access token').fill('wrong')
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await expect(page.getByRole('alert')).toHaveText('This is not the token of this hub.')
+    await signIn(page)
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
+
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  })
+})
+
+test('a message gets a reply that grows while it is written', async ({ page }) => {
+  await begin(page, 'Answer slowly')
+
+  await expect(page.getByText(/^Counting [\d ]+$/)).toBeVisible()
+  await expect(page.getByRole('status')).toHaveText('Working')
+  await expect(page.getByText(/^Counting 1 2 3 .* 40 and done\.$/)).toBeVisible()
+  await expect(page.getByRole('status')).toHaveText('Ready')
+  // The steps, the model and the money of the turn.
+  await page.getByText('1 step, $0.00011').click()
+  await expect(page.getByText('Model call: synthetic-model')).toBeVisible()
+  await expect(page.getByTitle('Cost of the conversation')).toHaveText('$0.00011')
+  await expect(page.getByText('Profile: guided')).toBeVisible()
+
+  // The same conversation goes on, also from its address.
+  await page.reload()
+  await expect(page.getByText(/^Counting 1 2 3 .* 40 and done\.$/)).toBeVisible()
+  await write(page, 'And one more')
+  await expect(page.getByText('You wrote: And one more')).toBeVisible()
+  await expect(page.getByTitle('Cost of the conversation')).toHaveText('$0.00022')
+})
+
+test('the reply goes on after the page was opened again in the middle', async ({ page }) => {
+  await begin(page, 'Answer slowly')
+  await expect(page.getByText(/^Counting [\d ]+$/)).toBeVisible()
+  await page.reload()
+  await expect(page.getByText(/^Counting [\d ]+$/)).toBeVisible()
+  await expect(page.getByText(/^Counting 1 2 3 .* 40 and done\.$/)).toBeVisible()
+})
+
+test('markup in a reply and in a message is only text', async ({ page }) => {
+  await begin(page, 'Show me <i>markup</i>')
+
+  const reply =
+    '<img src=x onerror="document.title=1"><b>bold</b> <script>document.title=2</script>'
+  await expect(page.getByText(reply)).toBeVisible()
+  await expect(page.getByRole('status')).toHaveText('Ready')
+  await expect(page.getByRole('article').getByText('Show me <i>markup</i>')).toBeVisible()
+  const main = page.getByRole('main')
+  await expect(main.locator('img, script, b, i')).toHaveCount(0)
+  await expect(page).toHaveTitle('Show me <i>markup</i> · Kumoren')
+})
+
+test('the agent sends a letter only after a person approved it', async ({ page }) => {
+  await begin(page, 'Send a letter')
+
+  const card = page.getByRole('region', { name: 'Allow send?' })
+  await expect(card.getByRole('definition')).toHaveText('Hello <b>Samara</b>')
+  await expect(page.getByRole('status')).toHaveText('Waiting for your answer')
+  await expect(page.getByText('Held for a person: it has not run')).toBeVisible()
+  await card.getByRole('button', { name: 'Approve' }).click()
+
+  await expect(page.getByText('The tool said: ')).toBeVisible()
+  await expect(card).toBeHidden()
+  await page.getByText(/\d+ steps, /).click()
+  await expect(page.getByText('Approved by you: send')).toBeVisible()
+})
+
+test('a refused letter is not sent', async ({ page }) => {
+  await begin(page, 'Send a letter')
+  await page.getByRole('button', { name: 'Deny' }).click()
+
+  await expect(page.getByRole('status')).toHaveText('Ready')
+  await page.getByText(/\d+ steps, /).click()
+  await expect(page.getByText('Denied by you: send')).toBeVisible()
+  await expect(page.getByText('Approval used: send')).toHaveCount(0)
+})
+
+test('Stop ends the turn', async ({ page }) => {
+  await begin(page, 'An endless answer')
+  await expect(page.getByText(/^Counting/)).toBeVisible()
+  await page.getByRole('button', { name: 'Stop' }).click()
+
+  await expect(page.getByText('Stopped.')).toBeVisible()
+  await expect(page.getByRole('status')).toHaveText('Ready')
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeHidden()
+})
+
+test('a message during a turn corrects it', async ({ page }) => {
+  await begin(page, 'Answer slowly')
+  await expect(page.getByText(/^Counting/)).toBeVisible()
+  await expect(page.getByPlaceholder('Add a correction')).toBeVisible()
+  await write(page, 'Make it short')
+
+  await expect(page.getByText('The agent will read this before its next step.')).toBeVisible()
+  await expect(page.getByText('You wrote: Make it short')).toBeVisible()
+  await expect(page.getByText('The agent has read this.')).toBeVisible()
+})
+
+test.describe('an ended session', () => {
+  test('leads to the sign-in and back to the same page', async ({ page, refusals }) => {
+    await begin(page, 'Hello')
+    await expect(page.getByText('You wrote: Hello')).toBeVisible()
+    const address = page.url()
+    refusals.push(
+      `401 ${new URL(address).pathname.replace('/app/c/', '/api/v1/sessions/')}/messages`,
+    )
+    await page.context().clearCookies()
+    await write(page, 'Are you there?')
+
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+    expect(page.url()).toBe(address)
+    await signIn(page)
+    await expect(page.getByText('You wrote: Hello')).toBeVisible()
+    // Nothing was stored, and the words are still there to send.
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Are you there?')
+    await page.getByRole('button', { name: 'Send' }).click()
+    await expect(page.getByText('You wrote: Are you there?')).toBeVisible()
+  })
+})
+
+test.describe('a message whose answer is lost', () => {
+  test('is stored once when it is sent again', async ({ page, refusals }) => {
+    page.on('request', (request) => refusals.push(`503 ${new URL(request.url()).pathname}`))
+    await page.goto('/app/')
+    await signIn(page)
+    // The hub gets the message and the browser never hears of it.
+    await page.route('**/messages', async (route) => {
+      await route.fetch()
+      await route.fulfill({ status: 503, json: { error: 'try_again' } })
+    })
+    await write(page, 'Only once')
+    await expect(page.getByRole('alert')).toContainText('Try again')
+    await page.unroute('**/messages')
+    await page.getByRole('button', { name: 'Send' }).click()
+
+    await expect(page.getByText('You wrote: Only once')).toBeVisible()
+    await expect(page.getByRole('article')).toHaveCount(1)
+  })
+})
+
+test('the agent of a team answers its members', async ({ page }) => {
+  const team = `e2e-${randomBytes(4).toString('hex')}`
+  await page.goto('/app/')
+  await signIn(page)
+  // The teams are still managed on the page of the hub.
+  await page.getByRole('link', { name: 'Teams' }).click()
+  await page.locator('input[name=team]').fill(team)
+  await page.locator('form:has(input[name=team]) button').click()
+  await expect(page).toHaveURL(`/teams/${team}`)
+  await page.getByRole('button', { name: 'Add' }).click()
+  await expect(page.getByRole('button', { name: 'Remove' })).toBeVisible()
+
+  await page.goto('/app/')
+  await page.getByRole('combobox', { name: 'Agent' }).click()
+  await page.getByRole('option', { name: `Team ${team}` }).click()
+  await write(page, 'Hello, team')
+  await expect(page).toHaveURL(new RegExp(`/app/t/${team}/[0-9a-f]{32}$`))
+  await expect(page.getByText('You wrote: Hello, team')).toBeVisible()
+})
+
+test('a conversation that is not there says so', async ({ page, refusals }) => {
+  refusals.push('404 /api/v1/sessions/nobody-has-this')
+  await page.goto('/app/c/nobody-has-this')
+  await signIn(page)
+
+  await expect(page.getByRole('heading', { name: 'There is no such conversation' })).toBeVisible()
+})

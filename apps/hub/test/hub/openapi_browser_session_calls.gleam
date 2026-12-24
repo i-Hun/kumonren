@@ -99,3 +99,18 @@ fn me(of: Operation) {
     expect(context, of, 401, without_token(request)),
   ])
 }
+
+pub fn agents(of: Operation) {
+  use db <- support.with_database
+  let context = support.hub(db, None)
+  let request = get(of.path)
+  use away <- broken.database_away(context)
+  let unavailable = expect(away, of, 503, request)
+  use defect <- broken.database_defect(context)
+  covered(of, [
+    unavailable,
+    expect(defect, of, 500, request),
+    expect(context, of, 200, request),
+    expect(context, of, 401, without_token(request)),
+  ])
+}

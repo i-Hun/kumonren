@@ -9,6 +9,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import hub/access
+import hub/agents_api
 import hub/api_caller.{type Caller}
 import hub/approval_api
 import hub/browser_session_api
@@ -64,6 +65,7 @@ pub fn routes() -> List(Route) {
       WithoutSession(browser_session_api.sign_out),
     ),
     Route(Get, ["me"], AboutCaller(browser_session_api.me)),
+    Route(Get, ["agents"], Answer(agents_api.index)),
     Route(Post, ["sessions", "{name}", "messages"], personal(send_message)),
     Route(Get, ["sessions", "{name}"], personal(read_session)),
     Route(
