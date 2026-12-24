@@ -1,6 +1,5 @@
 //// Routes of the user: send a message, stop its turn and read a session.
 
-import approvals
 import gleam/dict
 import gleam/dynamic/decode
 import gleam/http/request
@@ -11,8 +10,10 @@ import gleam/result
 import hub/approval_api
 import hub/context.{type Context}
 import hub/file_api
+import hub/question_api
 import hub/reply
 import hub/written_agent
+import questions
 import sessions
 import storage
 import usage
@@ -111,7 +112,7 @@ pub fn with_session(
         Error(storage.Defect(detail:)) -> reply.defect("cost: " <> detail)
         Ok(priced) ->
           case list.try_map(priced, with_card(context, _)) {
-            Error(refusal) -> reply.approvals_failed(refusal)
+            Error(response) -> response
             Ok(priced) -> render(priced)
           }
       }
@@ -123,6 +124,7 @@ pub type Priced {
     entry: sessions.Entry,
     cost: usage.TurnCost,
     card: Option(approval_api.Card),
+    question: Option(questions.Question),
   )
 }
 
@@ -143,20 +145,24 @@ fn with_costs(
     Some(turn) -> dict.get(costs, turn.turn_id)
   }
   // Without requests a turn costs nothing.
-  Priced(entry, result.unwrap(cost, usage.TurnCost(0, 0)), None)
+  Priced(entry, result.unwrap(cost, usage.TurnCost(0, 0)), None, None)
 }
 
-fn with_card(
-  context: Context,
-  priced: Priced,
-) -> Result(Priced, approvals.Refusal) {
+/// What a waiting turn asks its person: to allow a call, or a question.
+fn with_card(context: Context, priced: Priced) -> Result(Priced, Response) {
   case priced.entry.turn {
     None -> Ok(priced)
     Some(sessions.Turn(turn_id:, state:)) ->
       case state {
-        sessions.Waiting ->
-          approval_api.card(context, turn_id)
-          |> result.map(fn(card) { Priced(..priced, card:) })
+        sessions.Waiting -> {
+          use card <- result.try(
+            approval_api.card(context, turn_id)
+            |> result.map_error(reply.approvals_failed),
+          )
+          questions.open(context.db, turn_id)
+          |> result.map(fn(question) { Priced(..priced, card:, question:) })
+          |> result.map_error(question_api.failed)
+        }
         sessions.Running
         | sessions.Stopping
         | sessions.Stopped
@@ -190,11 +196,14 @@ fn session(
 }
 
 fn message(priced: Priced) -> json.Json {
-  let Priced(entry, spent, card) = priced
-  let approval = case card {
-    Some(card) -> [#("approval", approval_api.to_json(card))]
-    None -> []
-  }
+  let Priced(entry, spent, card, question) = priced
+  let asks =
+    option.values([
+      option.map(card, fn(card) { #("approval", approval_api.to_json(card)) }),
+      option.map(question, fn(question) {
+        #("question", question_api.card_json(question))
+      }),
+    ])
   json.object([
     #("sequence", json.int(entry.sequence)),
     #("text", json.string(entry.text)),
@@ -203,7 +212,7 @@ fn message(priced: Priced) -> json.Json {
       "turn",
       json.nullable(entry.turn, fn(turn) {
         json.object(
-          list.append(approval, [
+          list.append(asks, [
             #("turn_id", json.string(turn.turn_id)),
             #("cost", cost(spent)),
             ..state(turn.state)

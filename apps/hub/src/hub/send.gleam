@@ -13,11 +13,13 @@ import hub/context.{type Context}
 import hub/gateway.{type Gateway}
 import hub/held_call.{type Allowed, type Call, Call}
 import hub/mcp/tools_api
+import hub/question_api
 import hub/reply
 import hub/send_record
 import hub/send_reply
 import hub/turn_access
 import identity
+import questions
 import sessions
 import storage
 import wisp.{type Request, type Response}
@@ -29,7 +31,8 @@ const arguments_text =
 
 /// The tools of a grant: `send` only when there is a receiver.
 pub fn granted(context: Context, tools: List(String)) -> List(String) {
-  let tools = tools_api.granted(context, tools)
+  let tools =
+    tools_api.granted(context, list.append(tools, [question_api.tool]))
   case context.send {
     Some(_) -> list.append(tools, [tool])
     None -> tools
@@ -62,6 +65,11 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
         Some(gateway), _ if granted && name == tool -> {
           use <- holding(context, grant)
           run(context, gateway, call)
+        }
+        _, _ if granted && name == question_api.tool -> {
+          use <- holding(context, grant)
+          use _ <- held_call.may_work(context, grant)
+          question_api.ask(context, call)
         }
         _, Some(mcp) if granted -> {
           use <- bool.lazy_guard(!tools_api.is_ours(name), fn() {
@@ -96,10 +104,18 @@ pub fn wait(request: Request, context: Context, turn_id: String) -> Response {
       sessions.lock_claim(tx, grant.session_id, turn_id, grant.claim_number)
       |> result.map_error(held_call.Claim),
     )
-    use question <- result.try(
+    use asks <- result.try(
       approvals.open_question(tx, turn_id) |> result.map_error(held_call.Stored),
     )
-    let until = option.map(question, fn(question) { question.expires_at })
+    use question <- result.try(
+      questions.open(tx, turn_id)
+      |> result.map_error(fn(failure) {
+        held_call.Stored(send_record.unavailable(failure))
+      }),
+    )
+    let until =
+      option.map(asks, fn(asks) { asks.expires_at })
+      |> option.or(option.map(question, fn(question) { question.expires_at }))
     sessions.wait_claim(tx, turn_id, grant.claim_number, until)
     |> result.map_error(held_call.Claim)
   }
