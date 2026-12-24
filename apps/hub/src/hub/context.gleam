@@ -39,7 +39,7 @@ pub const period = "all"
 /// The longest that a model waits for a tool of an MCP server.
 const mcp_timeout_ms = 120_000
 
-/// The message route: session id, request key, text and the person's sandbox.
+/// The message route: session id, request key, text, name of person's sandbox.
 pub type AcceptMessage =
   fn(String, String, String, String) ->
     Result(sessions.Receipt, sessions.Refusal)

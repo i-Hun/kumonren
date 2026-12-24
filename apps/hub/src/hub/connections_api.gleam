@@ -7,6 +7,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
+import hub/attempt_cookie
 import hub/context.{type Context, McpTools}
 import hub/cookies
 import hub/reply
@@ -17,7 +18,7 @@ import rights
 import storage
 import wisp.{type Request, type Response}
 
-const attempt_cookie = "kumoren_connect"
+const cookie_name = "kumoren_connect"
 
 /// Time to sign in at the provider.
 const attempt_seconds = 600
@@ -92,7 +93,10 @@ pub fn finish(request: Request, context: Context, server: String) -> Response {
   use visit <- sign_in.require_visit(request, context)
   let query = wisp.get_query(request)
   let returned = {
-    use attempt <- result.try(cookies.signed(request, context, attempt_cookie))
+    use attempt <- result.try(
+      cookies.signed(request, context, cookie_name)
+      |> result.try(attempt_cookie.unstamp),
+    )
     use state <- result.try(list.key_find(query, "state"))
     // Without a code the provider or the person said no.
     let code = list.key_find(query, "code") |> option.from_result
@@ -171,7 +175,8 @@ fn keep(
   seconds: Int,
 ) -> Response {
   let company = option.is_some(context.company)
-  cookies.put(response, request, company, attempt_cookie, attempt, seconds)
+  let value = attempt_cookie.stamp(attempt, seconds)
+  cookies.put(response, request, company, cookie_name, value, seconds)
 }
 
 /// The key of the person is gone at once, also from a server that they may no

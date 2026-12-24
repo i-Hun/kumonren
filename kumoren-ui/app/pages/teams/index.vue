@@ -8,14 +8,13 @@ async function show() {
 </script>
 
 <template>
-  <SignedIn>
+  <ScrollPage title="Boards">
     <section class="space-y-3">
-      <h1 class="text-2xl font-semibold text-highlighted">Teams</h1>
       <form class="flex gap-2" @submit.prevent="show">
         <UInput v-model="team" aria-label="Name of the team" placeholder="name" />
         <UButton type="submit" :disabled="!valid">Open the board</UButton>
       </form>
       <p class="text-sm text-muted">Lowercase letters, digits and hyphens.</p>
     </section>
-  </SignedIn>
+  </ScrollPage>
 </template>

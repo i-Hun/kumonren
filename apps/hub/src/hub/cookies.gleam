@@ -3,12 +3,9 @@
 import gleam/bit_array
 import gleam/http
 import gleam/http/request.{type Request as HttpRequest, Request}
-import gleam/int
 import gleam/list
 import gleam/option
 import gleam/result
-import gleam/string
-import gleam/time/timestamp
 import hub/context.{type Context}
 import people
 import wisp.{type Request, type Response}
@@ -65,8 +62,7 @@ fn set_session(
   )
 }
 
-/// A signed cookie of a sign-in that is on its way. Its end is inside it too: a
-/// browser may keep a cookie longer.
+/// A signed cookie of a sign-in that is on its way.
 pub fn put(
   response: Response,
   request: Request,
@@ -75,30 +71,17 @@ pub fn put(
   value: String,
   seconds: Int,
 ) -> Response {
-  let value = int.to_string(now() + seconds) <> ":" <> value
   set(response, request, company, name, value, wisp.Signed, seconds)
 }
 
-/// The value of a cookie of `put` before its end.
+/// The value of a cookie of `put`.
 pub fn signed(
   request: Request,
   ctx: Context,
   cookie: String,
 ) -> Result(String, Nil) {
   let name = name(cookie, option.is_some(ctx.company))
-  use text <- result.try(wisp.get_cookie(request, name, wisp.Signed))
-  use #(end, value) <- result.try(string.split_once(text, ":"))
-  use end <- result.try(int.parse(end))
-  case end > now() {
-    True -> Ok(value)
-    False -> Error(Nil)
-  }
-}
-
-fn now() -> Int {
-  let #(seconds, _) =
-    timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
-  seconds
+  wisp.get_cookie(request, name, wisp.Signed)
 }
 
 /// With a company the hub is behind HTTPS, and `__Host-` makes the browser refuse
