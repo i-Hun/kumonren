@@ -1,54 +1,91 @@
-//// The `send` tool: the hub asks the person, sends at most once and keeps a
-//// record of every call, so a call of it may always be asked again.
+//// The tools that reach the outside through the hub: `send` and those for MCP
+//// servers (ADR-0006). The hub asks the person when it must, sends at most once
+//// and keeps a record of every call, so a call may always be asked again.
 
 import agent_loop.{type PortError, type ToolCall, type ToolReport, type TurnTool}
 import engine/hub_client.{type Send, type Turn}
 import engine/tools
 import gleam/dynamic/decode.{type Decoder}
-import gleam/json
+import gleam/json.{type Json}
 import gleam/list
 
-const name = "send"
-
 const unknown_text =
-  "outcome unknown: the hub did not answer, so it may or may not have been sent. To try again make a new call: the person is asked again"
+  "outcome unknown: the hub did not answer, so it may or may not have been done. Check what happened before you make a new call"
 
-/// The tool, when the claim of the turn lists it.
+/// Those of our tools that the claim of the turn lists.
 pub fn offered(turn: Turn) -> List(TurnTool) {
-  case list.contains(turn.tools, name) {
-    True -> [tool()]
-    False -> []
-  }
+  list.filter_map(all(), fn(entry) {
+    case list.contains(turn.tools, entry.0) {
+      True -> Ok(entry.1(entry.0))
+      False -> Error(Nil)
+    }
+  })
 }
 
-fn tool() -> TurnTool {
-  agent_loop.recorded_tool(
-    name,
-    "Send a text to the outside. A person sees it first and has to allow it.",
-    json.object([
-      #("type", json.string("object")),
-      #(
-        "properties",
-        json.object([
-          #("text", json.object([#("type", json.string("string"))])),
-        ]),
+/// The names that the hub knows too. Finding and describing have no effect.
+fn all() -> List(#(String, fn(String) -> TurnTool)) {
+  [
+    #("send", agent_loop.recorded_tool(
+      _,
+      "Send a text to the outside. A person sees it first and has to allow it.",
+      object([#("text", "string", "")]),
+    )),
+    #("find_tools", agent_loop.shared_tool(
+      _,
+      "Find tools of the company's servers, such as a tracker, a CRM or a calendar. Gives names and descriptions. Search before you say that you cannot do something.",
+      object([#("text", "string", "What the tool should do, in a few words.")]),
+    )),
+    #("describe_tool", agent_loop.shared_tool(
+      _,
+      "Get the arguments of a found tool. Read them before you call it.",
+      object([#("tool", "string", "The name as find_tools gives it.")]),
+    )),
+    #("call_tool", agent_loop.recorded_tool(
+      _,
+      "Call a found tool, once. If a person has to allow the call, they see its arguments first.",
+      object([
+        #("tool", "string", "The name as find_tools gives it."),
+        #("arguments", "object", "What describe_tool asks for."),
+      ]),
+    )),
+  ]
+}
+
+/// Every property is required.
+fn object(properties: List(#(String, String, String))) -> Json {
+  json.object([
+    #("type", json.string("object")),
+    #(
+      "properties",
+      json.object(
+        list.map(properties, fn(property) {
+          let #(name, kind, description) = property
+          let about = case description {
+            "" -> []
+            _ -> [#("description", json.string(description))]
+          }
+          #(name, json.object([#("type", json.string(kind)), ..about]))
+        }),
       ),
-      #("required", json.array(["text"], json.string)),
-      #("additionalProperties", json.bool(False)),
-    ]),
-  )
+    ),
+    #(
+      "required",
+      json.array(properties, fn(property) { json.string(property.0) }),
+    ),
+    #("additionalProperties", json.bool(False)),
+  ])
 }
 
-/// Runs a call of `send`, and leaves any other to the agent.
+/// Runs a call of one of our tools, and leaves any other to the agent.
 pub fn run_or(
   send: Send,
   turn: Turn,
   call: ToolCall,
   otherwise: fn() -> ToolReport,
 ) -> ToolReport {
-  case call.name == name {
-    True -> ask(send, turn, call)
-    False -> otherwise()
+  case list.key_find(all(), call.name) {
+    Ok(_) -> ask(send, turn, call)
+    Error(Nil) -> otherwise()
   }
 }
 

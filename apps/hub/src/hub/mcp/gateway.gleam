@@ -5,6 +5,7 @@
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import hub/context.{type Context}
+import hub/mcp/approval
 import hub/mcp/caller
 import hub/mcp/gateway_file
 import hub/mcp/settings.{type Settings} as mcp_settings
@@ -23,17 +24,18 @@ pub fn supervised(
   )
   let file = fn(name) { settings.certificates <> "/" <> name }
   let decisions =
-    mcp_hub.DecisionChannel(
+    mcp_hub.decision_channel(
+      catalog,
+      keys,
       bind:,
       port: mcp_settings.decision_port,
       authority: file("ca.crt"),
       certificate: file("tls.crt"),
       key: file("tls.key"),
-    )
-    |> mcp_hub.decision_channel(
-      catalog,
-      keys,
       scopes: caller.scopes(context, _),
+      approve: fn(token, reference, params, asks) {
+        approval.approve(context, token, reference, params, asks)
+      },
       report: fn(detail) { wisp.log_error("mcp call: " <> detail) },
     )
   [decisions, gateway_file.supervised(settings, context.turn_key, catalog)]

@@ -5,6 +5,7 @@ import ffi
 import gleam/erlang/process
 import gleam/int
 import gleam/otp/static_supervisor as supervisor
+import gleam/otp/supervision.{type ChildSpecification}
 import gleam/string
 import mcp_hub
 import mcp_hub/catalog_support.{keys, store}
@@ -16,13 +17,21 @@ const port = 24_173
 
 const check_request = "/agentgateway.dev.ext_mcp.ExtMcp/CheckRequest"
 
-fn channel(files: String) -> mcp_hub.DecisionChannel {
-  mcp_hub.DecisionChannel(
+fn channel(
+  files: String,
+  scopes: fn(String) -> Result(List(String), mcp_hub.CallerRefusal),
+) -> ChildSpecification(Nil) {
+  mcp_hub.decision_channel(
+    store(),
+    keys("https://crm.example/mcp"),
     bind: "127.0.0.1",
     port:,
     authority: files <> "/ca.crt",
     certificate: files <> "/hub.crt",
     key: files <> "/hub.key",
+    scopes:,
+    approve: fn(_, _, _, _) { Ok(False) },
+    report: fn(_) { Nil },
   )
 }
 
@@ -37,16 +46,10 @@ fn started(
 ) -> a {
   let seen = process.new_subject()
   let child =
-    mcp_hub.decision_channel(
-      channel(files),
-      store(),
-      keys("https://crm.example/mcp"),
-      scopes: fn(token) {
-        process.send(seen, token)
-        Ok([])
-      },
-      report: fn(_) { Nil },
-    )
+    channel(files, fn(token) {
+      process.send(seen, token)
+      Ok([])
+    })
   let assert Ok(tree) =
     supervisor.new(supervisor.OneForOne)
     |> supervisor.add(child)
@@ -137,15 +140,7 @@ fn without_a_certificate() -> String {
 }
 
 pub fn without_its_files_the_channel_does_not_start_test() {
-  let files = "/nowhere"
-  let child =
-    mcp_hub.decision_channel(
-      channel(files),
-      store(),
-      keys("https://crm.example/mcp"),
-      scopes: fn(_) { Ok([]) },
-      report: fn(_) { Nil },
-    )
+  let child = channel("/nowhere", fn(_) { Ok([]) })
   process.trap_exits(True)
   let assert Error(_) =
     supervisor.new(supervisor.OneForOne)
