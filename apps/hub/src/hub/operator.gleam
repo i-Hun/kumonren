@@ -329,7 +329,10 @@ fn disable(db: pog.Connection, person_id: String) -> Result(String, String) {
     member: person_id,
     by: installation,
   )
-  |> result.replace(person_id <> " is shut out and has no role any more.")
+  |> result.replace(
+    person_id
+    <> " is shut out and has no role or key any more. Keys of teams that they made still work.",
+  )
   |> result.map_error(string.inspect)
 }
 

@@ -24,8 +24,8 @@ const made = ref<{ name: string; secret: string; team: string }>()
 const copied = ref(false)
 
 // A try whose answer was lost is sent again with the same key, so it makes one key.
-let attempt = crypto.randomUUID()
-watch([name, team, ofTeam, agent, days, limit], () => (attempt = crypto.randomUUID()))
+let attempt = newId()
+watch([name, team, ofTeam, agent, days, limit], () => (attempt = newId()))
 
 const valid = computed(() => {
   const count = Number(days.value)
@@ -96,7 +96,7 @@ function create() {
       made.value = { name: wanted.name, secret: answer.data.secret, team: asked }
       copied.value = false
       name.value = ''
-      attempt = crypto.randomUUID()
+      attempt = newId()
     }
     return answer
   })
@@ -164,8 +164,8 @@ onMounted(load)
       <section v-if="managed.length" class="space-y-2">
         <h2 class="text-lg font-semibold text-highlighted">Keys that you manage</h2>
         <p>
-          A lead of a team answers what the agent asks a program with a key of that team, and opens
-          its conversations by their names.
+          When the agent of a team asks something in a conversation of such a key, a lead of the
+          team answers. So far that works through the API only.
         </p>
         <ul class="space-y-3">
           <KeyItem

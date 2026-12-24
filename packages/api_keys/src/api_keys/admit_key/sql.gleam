@@ -64,7 +64,10 @@ pub fn use_key(
 -- an old one must not use up the minute of the others.
 with shown as (
   update api_keys.program_key
-  set used_at = now()
+  set used_at = case
+    when revoked_at is null and expires_at > now() then now()
+    else used_at
+  end
   where digest = $1
   returning
     id,

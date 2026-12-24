@@ -166,13 +166,11 @@ pub fn revoke(
     case revoked {
       None -> Error(unknown_key())
       Some(api_keys.RevokedBefore) -> Ok(wisp.no_content())
-      Some(api_keys.RevokedNow) -> {
-        use Nil <- result.try(leave(tx, person, key))
+      Some(api_keys.RevokedNow) ->
         key_answers.action(person, id, "key.revoked")
         |> audit.record_action(tx, _)
         |> result.replace(wisp.no_content())
         |> result.map_error(key_answers.not_stored)
-      }
     }
   }
   key_answers.either(revoked)
@@ -189,24 +187,6 @@ fn may_revoke(
   || case key.owner {
     api_keys.Person(_) -> False
     api_keys.Team(name:) -> list.contains(management.teams, name)
-  }
-}
-
-/// The principal of a key of a team leaves the team with its key.
-fn leave(
-  tx: pog.Connection,
-  person: Person,
-  key: api_keys.Key,
-) -> Result(Nil, Response) {
-  case key.owner {
-    api_keys.Person(_) -> Ok(Nil)
-    api_keys.Team(_) ->
-      rights.remove_person(
-        rights.in_transaction(tx),
-        member: api_keys.principal(key),
-        by: person.id,
-      )
-      |> result.map_error(person_answers.refused)
   }
 }
 

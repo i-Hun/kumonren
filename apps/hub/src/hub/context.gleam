@@ -184,8 +184,11 @@ pub fn build(
     callback_path: company.callback_path(config.company),
     conversations: conversations(db),
     record: audit.record_action(db, _),
-    is_active: key_owner.active(db, background.may_go_on),
-    may_start: key_owner.start(db, background.may_start),
+    is_active: key_owner.or_service(background.may_go_on, service: True),
+    may_start: key_owner.or_service(
+      background.may_start,
+      service: people.MayStart,
+    ),
     engine_token: config.engine_token,
     launcher_token: option.map(config.launcher, fn(launcher) { launcher.token }),
     accept_message: fn(session_id, request_key, text, sandbox_name) {

@@ -2108,7 +2108,7 @@ export interface paths {
                             works_while_away: boolean;
                             /** @description Their own. */
                             keys: components["schemas"]["Key"][];
-                            /** @description Whether they are an administrator, who also changes the limits of these keys. */
+                            /** @description Whether they are an administrator, who also changes the limits of keys of teams. */
                             makes_team_keys: boolean;
                             /** @description Keys of teams and of other people, which they may revoke. */
                             managed: components["schemas"]["Key"][];

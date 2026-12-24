@@ -6,7 +6,7 @@ import audit
 import gleam/http.{type Method, Delete, Get, Put}
 import gleam/json
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{Some}
 import gleam/string
 import hub/action_log_support
 import hub/api_caller
@@ -199,7 +199,10 @@ pub fn a_lead_of_the_team_answers_for_its_key_test() -> Nil {
   }
   assert say(new) == unknown
   assert say(conversation).0 == 202
+  // What the program did stays readable after its key is gone.
   key_support.revoke(context, key)
+  assert look(company, conversation).0 == 200
+  assert sees_events()
 }
 
 pub fn a_key_of_a_team_ends_for_its_leads_and_administrators_test() -> Nil {
@@ -228,18 +231,7 @@ pub fn a_key_of_a_team_ends_for_its_leads_and_administrators_test() -> Nil {
     == key_support.problem("key_revoked", 401)
   let session = session(company, first, "orders")
   give_up(context, session, 100)
-  assert support.states(context, session) != [sessions.Running]
-  // Its principal is out of the team.
-  let assert Ok(changes) =
-    rights.list_roles(
-      rights.postgres(context.db),
-      scope: "team/" <> team,
-      person: admin,
-    )
-  let assert Ok(last) =
-    list.filter(changes, fn(change) { change.member == first.principal })
-    |> list.last
-  assert last.role == None
+  assert support.states(context, session) == [sessions.Failed("key_ended")]
 }
 
 /// Claims until this turn is given up.

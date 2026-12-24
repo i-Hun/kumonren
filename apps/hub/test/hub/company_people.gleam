@@ -113,7 +113,10 @@ pub fn hub_of(ctx: Context, provider: people.Provider) -> Context {
   Context(
     ..ctx,
     company:,
-    is_active: key_owner.active(ctx.db, background.may_go_on),
-    may_start: key_owner.start(ctx.db, background.may_start),
+    is_active: key_owner.or_service(background.may_go_on, service: True),
+    may_start: key_owner.or_service(
+      background.may_start,
+      service: people.MayStart,
+    ),
   )
 }
