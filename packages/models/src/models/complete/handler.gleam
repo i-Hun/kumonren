@@ -101,6 +101,7 @@ type Job {
     timer: ports.Timer,
     route: domain.Route,
     command: Command,
+    input: input.Checked,
     images: Dict(String, ports.Image),
     maximum_micro: Int,
     digest: String,
@@ -127,7 +128,7 @@ pub fn handle(
   use asked <- result.try(
     input.parse(command.input) |> result.replace_error(InvalidInput),
   )
-  let names = input.images(asked)
+  let names = input.images(input.content(asked))
   let job =
     Job(
       meter:,
@@ -137,6 +138,7 @@ pub fn handle(
       timer:,
       route: allowed_route,
       command:,
+      input: asked,
       images: dict.new(),
       maximum_micro: domain.maximum_micro(
         allowed_route,
@@ -242,7 +244,7 @@ fn attempt(
     job.provider.send(ports.Request(
       request_id: request_id,
       route: domain.name(route),
-      input: command.input,
+      input: job.input,
       images: job.images,
       max_output_tokens: domain.max_output_tokens(route),
       show: option.map(command.show, fn(show) {

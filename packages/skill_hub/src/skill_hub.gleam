@@ -137,7 +137,7 @@ pub fn save_draft(
     save_draft_handler.Command(
       skill: domain.Key(scopes:, scope:, name:),
       version:,
-      files: list.map(files, to_file),
+      files: list.map(files, file_to_domain),
       seen:,
       person:,
     ),
@@ -307,7 +307,7 @@ pub fn propose(
       from:,
       id:,
       base:,
-      files: list.map(files, to_file),
+      files: list.map(files, file_to_domain),
       note:,
       person:,
     ),
@@ -360,7 +360,7 @@ pub fn decide_proposal(
   |> answer(outcome)
 }
 
-fn to_file(file: File) -> domain.File {
+fn file_to_domain(file: File) -> domain.File {
   domain.File(path: file.path, text: file.text)
 }
 
