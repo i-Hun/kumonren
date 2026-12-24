@@ -16,6 +16,7 @@ The hub asks the REST API v4 every two seconds with the token of a bot. It reads
   - The provider is silent: the message waits up to six hours of this silence, then it is refused.
 - A waiting message stops its channel, so the order stays, and the bot says the reason once. Only `link <code>` passes. A message that is deleted in Mattermost does not start.
 - The answer, the private draft, a stop, a failure and a confirmation card go back to that channel, only while the account is linked to the same active person. A card is answered with `approve <code>` or `deny <code>`; the first answer on either surface wins.
+- The files of a post are attached to the message, and the files that the agent hands over follow the answer ([ADR-0058](0058-files-of-a-conversation.md)). A post whose file cannot be kept is refused, and one whose file Mattermost does not give waits until it is five minutes old. The files of an answer are posted in one attempt: the bot names what did not get there, and it stays in the conversation.
 - Text of the model is posted in code blocks, so no link or image in it is fetched.
 
 ## Alternatives
@@ -24,6 +25,7 @@ The hub asks the REST API v4 every two seconds with the token of a bot. It reads
 
 ## Consequences
 - A reply can take two seconds more. Delivery is at least once: after a crash a result may be posted twice.
+- Files are fetched and posted in the pass that polls, so large ones delay the messages of others.
 - One hub polls. Several replicas would open no second turn, but could post a reply twice.
 - A result longer than 16000 characters is cut. A card that long is answered on the web.
 
