@@ -90,6 +90,7 @@ fn keep(
   use content <- result.try(option.to_result(found, unreadable))
   files.attach(
     context.db,
+    context.bucket,
     session_id:,
     person_id: person,
     name: file.name,
@@ -168,7 +169,12 @@ fn upload(
 ) -> Result(String, String) {
   let id = {
     use found <- result.try(
-      files.read(context.db, session_id: message.session_id, file_id: file.id)
+      files.read(
+        context.db,
+        context.bucket,
+        session_id: message.session_id,
+        file_id: file.id,
+      )
       |> log.failed("a file"),
     )
     use whole <- result.try(option.to_result(found, Nil))

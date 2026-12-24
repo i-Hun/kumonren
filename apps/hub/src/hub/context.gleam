@@ -9,13 +9,12 @@ import gleam/result
 import gleam/string
 import gleam/time/timestamp
 import history
+import hub/claimed_meter
 import hub/company
 import hub/config.{type Config}
 import hub/gateway.{type Gateway}
 import hub/mattermost/settings as mattermost_settings
 import hub/model_profile.{type ModelProfile}
-import hub/model_record
-import hub/person_answers
 import hub/reports
 import hub/web_ui
 import identity
@@ -23,6 +22,7 @@ import mattermost
 import mcp_calls
 import mcp_hub
 import models
+import objects
 import people
 import pog
 import rights
@@ -121,6 +121,8 @@ pub type Context {
     turns: sessions.TurnStore,
     /// For a write of two modules in one transaction.
     db: pog.Connection,
+    /// Holds the content of files.
+    bucket: objects.Bucket,
     history: history.HistoryStore,
     /// What a model request may hold: its messages and its tools.
     input_tokens: Int,
@@ -197,13 +199,14 @@ pub fn build(
     },
     turns:,
     db:,
+    bucket: config.bucket,
     history: history.postgres(db),
     input_tokens: config.input_tokens,
     journal: audit.postgres(db),
     tasks: tasks.postgres(db),
     board_store: tasks.postgres_recorded(db, _),
     documents: mcp_hub.postgres(db),
-    meter: claimed_meter(db, _),
+    meter: claimed_meter.build(db, _),
     answers: models.postgres(db),
     provider:,
     model: config.model,
@@ -267,73 +270,6 @@ fn conversations(db: pog.Connection) -> Conversations {
       rights.check(store, person:, action: rights.Use, scope:)
     },
   )
-}
-
-fn claimed_meter(db: pog.Connection, grant: identity.Grant) -> models.Meter {
-  let lock = fn(tx) { lock_for_model(tx, grant) }
-  models.guarded_meter(
-    db,
-    lock,
-    model_record.admitted(_, grant),
-    model_record.refused(db, grant, _),
-  )
-}
-
-fn lock_for_model(
-  tx: pog.Connection,
-  grant: identity.Grant,
-) -> Result(List(String), models.MeterError) {
-  case sessions.lock_claim(tx, grant.turn_id, grant.claim_number) {
-    Ok(_) -> payers(tx, grant.session_id)
-    Error(refusal) ->
-      Error(case refusal {
-        sessions.ClaimLost -> models.admission_denied("claim_lost")
-        sessions.TurnStopped -> models.admission_denied("turn_stopped")
-        sessions.TurnFinished -> models.admission_denied("turn_finished")
-        sessions.TryAgain -> models.meter_unavailable
-        sessions.InvalidSessionId
-        | sessions.InvalidRequestKey
-        | sessions.InvalidTurnId
-        | sessions.InvalidClaimKey
-        | sessions.InvalidCode
-        | sessions.InvalidSandboxName
-        | sessions.InvalidClaimNumber
-        | sessions.InvalidLease
-        | sessions.InvalidSequence
-        | sessions.EmptyText
-        | sessions.EmptyAnswer
-        | sessions.NullCharacter
-        | sessions.TextTooLong(_)
-        | sessions.RequestKeyReused
-        | sessions.TurnIdReused
-        | sessions.UnknownMessage
-        | sessions.UnknownTurn
-        | sessions.UnknownSession
-        | sessions.NotClaimed
-        | sessions.StopNotRequested
-        | sessions.ClaimFinished
-        | sessions.StoreDefect(_) ->
-          models.meter_refused(string.inspect(refusal))
-      })
-  }
-}
-
-/// The accounts that a request of this session counts for: its owner and each
-/// of their teams at this moment. A session without an owner is the local
-/// user's, as in `hub/access`.
-pub fn payers(
-  tx: pog.Connection,
-  session_id: String,
-) -> Result(List(String), models.MeterError) {
-  let store = rights.in_transaction(tx)
-  let found = {
-    use person <- result.try(
-      rights.session_owner(store, session_id:) |> person_answers.or_local,
-    )
-    use scopes <- result.map(rights.scopes(store, person:, action: rights.Use))
-    ["person/" <> person, ..list.filter(scopes, string.starts_with(_, "team/"))]
-  }
-  result.map_error(found, model_record.unknown_rights)
 }
 
 /// Writes the configured limit of the budget.

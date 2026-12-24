@@ -10,7 +10,8 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/access
-import hub/context.{type Context} as hub
+import hub/claimed_meter
+import hub/context.{type Context}
 import hub/record
 import hub/reply
 import hub/send_record
@@ -334,7 +335,7 @@ pub fn within_budget(
   call: Call,
   next: fn() -> Response,
 ) -> Response {
-  case hub.payers(context.db, call.grant.session_id) {
+  case claimed_meter.payers(context.db, call.grant.session_id) {
     Error(_) -> reply.problem("try_again", 503)
     Ok(payers) ->
       case

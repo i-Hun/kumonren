@@ -1,0 +1,69 @@
+//// A bucket in the memory of a process, for tests of what uses objects.
+
+import gleam/dict.{type Dict}
+import gleam/erlang/process.{type Subject}
+import gleam/option.{type Option}
+import gleam/result
+import objects/ports.{type Bucket, type Failure, Bucket}
+
+const timeout_ms = 5000
+
+type Message {
+  Put(name: String, content: BitArray, reply: Subject(Nil))
+  Get(name: String, reply: Subject(Option(BitArray)))
+  Delete(name: String, reply: Subject(Nil))
+  List(reply: Subject(List(String)))
+}
+
+/// The process is linked to the one that made the bucket, so it ends with a test.
+pub fn bucket() -> Bucket {
+  let started = process.new_subject()
+  process.spawn(fn() {
+    let inbox = process.new_subject()
+    process.send(started, inbox)
+    serve(inbox, dict.new())
+  })
+  let inbox = process.receive(started, timeout_ms)
+  Bucket(
+    put: fn(name, content) { ask(inbox, Put(name, content, _)) },
+    get: fn(name) { ask(inbox, Get(name, _)) },
+    delete: fn(name) { ask(inbox, Delete(name, _)) },
+    list: fn() { ask(inbox, List) },
+    check: fn() { Ok(Nil) },
+    tidy: fn() { Ok(0) },
+  )
+}
+
+fn ask(
+  inbox: Result(Subject(Message), Nil),
+  message: fn(Subject(answer)) -> Message,
+) -> Result(answer, Failure) {
+  let reply = process.new_subject()
+  {
+    use inbox <- result.try(inbox)
+    process.send(inbox, message(reply))
+    process.receive(reply, timeout_ms)
+  }
+  |> result.replace_error(ports.Unavailable)
+}
+
+fn serve(inbox: Subject(Message), kept: Dict(String, BitArray)) -> Nil {
+  case process.receive_forever(inbox) {
+    Put(name:, content:, reply:) -> {
+      process.send(reply, Nil)
+      serve(inbox, dict.insert(kept, name, content))
+    }
+    Get(name:, reply:) -> {
+      process.send(reply, dict.get(kept, name) |> option.from_result)
+      serve(inbox, kept)
+    }
+    Delete(name:, reply:) -> {
+      process.send(reply, Nil)
+      serve(inbox, dict.delete(kept, name))
+    }
+    List(reply:) -> {
+      process.send(reply, dict.keys(kept))
+      serve(inbox, kept)
+    }
+  }
+}

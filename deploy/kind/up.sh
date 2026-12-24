@@ -41,13 +41,18 @@ done
 
 if ! kube get secret kumoren >/dev/null 2>&1; then
   create_secrets
+elif ! kube get secret garage >/dev/null 2>&1; then
+  echo "This cluster is older than its S3 server. Remove it: kind delete cluster --name kumoren" >&2
+  exit 1
 else
   kube patch secret kumoren --type=merge -p '{"stringData":{"KUMOREN_MODEL_URL":"http://provider:8080/v1","KUMOREN_CONTEXT_TOKENS":"32000","KUMOREN_TURN_REQUEST_LIMIT":"12","KUMOREN_MODEL_PROFILE":"guided"}}'
 fi
 kube apply -f deploy/kind/provider.yaml
 kube apply -f deploy/kind/postgres.yaml
+kube apply -f deploy/kind/garage.yaml
 kube rollout status deployment/provider --timeout 180s
 kube rollout status deployment/postgres --timeout 180s
+kube rollout status deployment/garage --timeout 180s
 # Here the operator is also the cluster administrator. Keep the two installs separate.
 helm template kumoren deploy/admission --namespace kumoren --kube-version "$version" \
   -f deploy/helm/kumoren/values.yaml --set "images.sandbox=kumoren-sandbox:$tag" |

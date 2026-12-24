@@ -26,6 +26,7 @@ mcp_calls = { path = "../../packages/mcp_calls" }
 mcp_hub = { path = "../../packages/mcp_hub" }
 memory = { path = "../../packages/memory" }
 models = { path = "../../packages/models" }
+objects = { path = "../../packages/objects" }
 mattermost = { path = "../../packages/mattermost" }
 mist = ">= 6.0.3 and < 7.0.0"
 people = { path = "../../packages/people" }

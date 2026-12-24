@@ -1,0 +1,164 @@
+//// Large bytes, kept outside of the database in one bucket of an S3 server
+//// (ADR-0071). An object is written once under a name that nobody else has. It
+//// belongs to the record that names it; until there is one, and after the record
+//// is gone, the object is a stray, and `sweep` deletes it.
+////
+//// So a writer does three things: `upload`, then `keep` in the transaction that
+//// writes the record, later `drop` in the transaction that deletes the record.
+
+import gleam/crypto
+import gleam/int
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import objects/domain
+import objects/drop/postgres as drop_postgres
+import objects/keep/postgres as keep_postgres
+import objects/list_dropped/postgres as dropped_postgres
+import objects/memory
+import objects/moving
+import objects/ports
+import objects/s3
+import objects/sweep/handler as sweep_objects
+import objects/sweep/postgres as sweep_postgres
+import objects/upload/postgres as upload_postgres
+import pog
+
+pub type Bucket =
+  ports.Bucket
+
+pub type Failure {
+  /// Not done, or unknown. Safe to ask again.
+  TryAgain
+  /// A wrong setting or a defect. Asking again will not help.
+  Failed(detail: String)
+}
+
+pub type Settings =
+  s3.Settings
+
+pub type Invalid =
+  s3.Invalid
+
+/// `url` is the address of the server without a path. The bucket is there
+/// already.
+pub fn settings(
+  url url: String,
+  region region: String,
+  bucket bucket: String,
+  access_key access_key: String,
+  secret_key secret_key: String,
+) -> Result(Settings, Invalid) {
+  s3.settings(url:, region:, bucket:, access_key:, secret_key:)
+}
+
+/// The name of the setting that is wrong.
+pub fn setting_name(invalid: Invalid) -> String {
+  case invalid {
+    s3.InvalidUrl -> "URL"
+    s3.InvalidRegion -> "REGION"
+    s3.InvalidBucket -> "BUCKET"
+    s3.InvalidAccessKey -> "ACCESS_KEY"
+    s3.InvalidSecretKey -> "SECRET_KEY"
+  }
+}
+
+/// The bucket of an S3 server. With an `earlier` one it takes the place of that:
+/// what is still there is read from there, and `sweep` moves it. Nothing else may
+/// keep its objects in either of them.
+pub fn bucket(settings: Settings, earlier earlier: Option(Settings)) -> Bucket {
+  let current = s3.bucket(settings)
+  case earlier {
+    Some(earlier) ->
+      case s3.is_same(settings, earlier) {
+        True -> current
+        False -> moving.bucket(current, s3.bucket(earlier))
+      }
+    None -> current
+  }
+}
+
+/// A bucket for tests, which lives as long as the process that made it.
+pub const in_memory = memory.bucket
+
+/// Writes the content under a new name. Without a `keep` within a day the object
+/// is deleted again. Not inside a transaction.
+pub fn upload(
+  db: pog.Connection,
+  bucket: Bucket,
+  content: BitArray,
+) -> Result(String, Failure) {
+  let random = crypto.strong_random_bytes(16)
+  let name = domain.name(content, random)
+  // First the note, then the bytes: a crash in between leaves nothing unknown.
+  upload_postgres.note(db, name)
+  |> result.try(fn(_) { bucket.put(name, content) })
+  |> result.replace(name)
+  |> result.map_error(failure)
+}
+
+/// The record that the caller writes in this transaction owns the object from
+/// now on.
+pub fn keep(tx: pog.Connection, name: String) -> Result(Nil, Failure) {
+  case keep_postgres.take(tx, name) {
+    Ok(True) -> Ok(Nil)
+    // It waited so long that `sweep` was first.
+    Ok(False) -> Error(TryAgain)
+    Error(error) -> Error(failure(error))
+  }
+}
+
+/// Whether the bucket takes, gives and deletes objects. A wrong key or name is
+/// `Failed`.
+pub fn check(bucket: Bucket) -> Result(Nil, Failure) {
+  bucket.check() |> result.map_error(failure)
+}
+
+/// The caller deletes the record of the object in this transaction.
+pub fn drop(tx: pog.Connection, name: String) -> Result(Nil, Failure) {
+  drop_postgres.note(tx, name) |> result.map_error(failure)
+}
+
+/// The content of an object that has a record. Not inside a transaction.
+pub fn read(bucket: Bucket, name: String) -> Result(BitArray, Failure) {
+  case bucket.get(name) {
+    Ok(Some(content)) ->
+      case domain.is_content(name, content) {
+        True -> Ok(content)
+        False -> Error(Failed("other bytes in object " <> name))
+      }
+    Ok(None) -> Error(Failed("no object " <> name))
+    Error(error) -> Error(failure(error))
+  }
+}
+
+/// Moves what an earlier bucket still holds, then deletes the strays that are
+/// older. Returns how many objects it moved and deleted. Only one at a time, or an
+/// object may be moved after it was deleted.
+pub fn sweep(
+  db: pog.Connection,
+  bucket: Bucket,
+  older_than_seconds older_than_seconds: Int,
+) -> Result(Int, Failure) {
+  let moved = bucket.tidy()
+  let deleted =
+    sweep_postgres.strays(db, older_than_seconds)
+    |> sweep_objects.handle(bucket)
+  {
+    use moved <- result.try(moved)
+    result.map(deleted, int.add(moved, _))
+  }
+  |> result.map_error(failure)
+}
+
+/// Objects whose record went away in the last twelve hours. A copy of the
+/// database from that time may still name them.
+pub fn dropped(db: pog.Connection) -> Result(List(String), Failure) {
+  dropped_postgres.names(db) |> result.map_error(failure)
+}
+
+fn failure(failure: ports.Failure) -> Failure {
+  case failure {
+    ports.Unavailable -> TryAgain
+    ports.Defect(detail:) -> Failed(detail)
+  }
+}

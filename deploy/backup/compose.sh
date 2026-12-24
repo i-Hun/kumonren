@@ -43,6 +43,16 @@ open_launcher() {
   [ -n "$LAUNCHER_TOKEN" ] || fail "no LAUNCHER_TOKEN in $compose_dir/.env"
 }
 
+# Only the containers know the name of the service, and it has no port outside.
+reach_bucket() {
+  local container address
+  [ "$S3_URL" = http://garage:3900 ] || return 0
+  container="$(compose ps --quiet garage)"
+  address="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' \
+    "${container:?garage does not run}")"
+  S3_URL="http://$address:3900"
+}
+
 in_sandbox() {
   local called="$1" container
   shift
@@ -61,6 +71,7 @@ check_dump() { compose exec -T postgres pg_restore --file /dev/null; }
 open_database() { :; }
 dump_database() { compose exec -T postgres pg_dump -U kumoren -Fc kumoren </dev/null; }
 hub_command() { compose exec -T hub /app/entrypoint.sh run "$@" </dev/null; }
+hub_shell() { compose exec -T hub sh -c "$1" </dev/null; }
 
 copy_settings() {
   local line name
@@ -145,7 +156,12 @@ mark_restored() {
   fi
 }
 
-restored_sandboxes() { hub_alone hub sandboxes; }
+restored_shell() {
+  compose up --detach --wait garage
+  hub_alone --entrypoint sh hub -c "$1"
+}
+
+restored_command() { hub_alone hub "$@"; }
 
 start_launcher() {
   compose up --detach --wait launcher

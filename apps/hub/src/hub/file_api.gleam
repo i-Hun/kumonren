@@ -44,7 +44,14 @@ pub fn upload(
     reply.problem("no_sandbox", 409)
   })
   let kept =
-    files.attach(context.db, session_id:, person_id: person.id, name:, content:)
+    files.attach(
+      context.db,
+      context.bucket,
+      session_id:,
+      person_id: person.id,
+      name:,
+      content:,
+    )
   case kept {
     Ok(file) -> reply.ok(fields(file), 200)
     Error(refusal) -> refused(refusal)
@@ -75,7 +82,7 @@ pub fn download(
   values: List(String),
 ) -> Response {
   use file_id <- one(session_id, values)
-  case files.read(context.db, session_id:, file_id:) {
+  case files.read(context.db, context.bucket, session_id:, file_id:) {
     Error(refusal) -> refused(refusal)
     Ok(None) -> reply.problem("unknown_file", 404)
     Ok(Some(file)) -> {

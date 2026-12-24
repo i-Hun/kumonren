@@ -1,6 +1,6 @@
 #!/bin/bash
 # Copies a running installation to KUMOREN_BACKUP_DIR: docs/BACKUP.md.
-#   backup.sh full     database, rights, disks of the agents, settings
+#   backup.sh full     database, objects, rights, disks of the agents, settings
 #   backup.sh rights   only the newest rights, every few minutes
 set -euo pipefail
 umask 077
@@ -85,6 +85,37 @@ copy_disks() {
   done
 }
 
+# After the database, so nothing that it names is missing. An object never changes:
+# what the last backup has is the same file here.
+copy_objects() {
+  local name earlier='' directory list="$partial/objects.txt" new="$partial/new"
+  for directory in "$KUMOREN_BACKUP_DIR"/*Z; do
+    ! is_complete "$directory" || earlier="$directory"
+  done
+  hub_command objects >"$new" || fail "the hub does not name the objects"
+  # The command ends an empty list with a line too.
+  sed '/^$/d' "$new" | LC_ALL=C sort -u >"$list"
+  check_object_names <"$list"
+  mkdir "$partial/objects"
+  open_bucket hub_shell
+  : >"$new"
+  while IFS= read -r name; do
+    if [ -z "$earlier" ] || ! ln "$earlier/objects/$name" "$partial/objects/" 2>/dev/null; then
+      echo "$name" >>"$new"
+    fi
+  done <"$list"
+  if [ -s "$new" ]; then
+    # Many in one call: it keeps the connection.
+    while IFS= read -r name; do
+      printf 'url = "%s/%s/%s"\noutput = "%s"\n' "$S3_URL" "$S3_BUCKET" "$name" "$name"
+    done <"$new" | (cd "$partial/objects" && bucket --parallel -K -) ||
+      fail "the objects were not copied"
+    check_objects "$partial/objects" "$new" || fail "an object was not copied whole"
+  fi
+  echo "objects: $(wc -l <"$list"), new ones $(wc -l <"$new")"
+  rm "$new"
+}
+
 # Oldest first. Only complete ones count, and only they are deleted.
 delete_old() {
   local directory kept=()
@@ -116,6 +147,7 @@ full() {
   dump_database >"$partial/db.dump" || fail "the database was not copied"
   check_dump <"$partial/db.dump" || fail "the copy of the database cannot be read"
   save_rights "$partial/rights.tsv"
+  copy_objects
   copy_disks
   copy_settings "$partial"
   write_manifest "$partial" "$(date -u -d "@$now" +%FT%TZ)"

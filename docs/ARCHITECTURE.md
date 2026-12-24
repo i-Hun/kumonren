@@ -91,7 +91,7 @@ A large tool result is shortened in the working copy; the model reads it back in
 
 **Images.** `KUMOREN_MODEL_IMAGE_TOKENS`, the most tokens of one image, gives both profiles `view_image` ([ADR-0056](adr/0056-images-of-a-turn-in-postgres.md)).
 
-**Files** go both ways ([ADR-0058](adr/0058-files-of-a-conversation.md)).
+**Files** go both ways ([ADR-0058](adr/0058-files-of-a-conversation.md)), through [S3](adr/0071-large-bytes-in-s3.md).
 
 **Waiting** (*planned*). A turn that waits for a person is saved and its process ends. A new process continues it, rechecking rights and budget ([ADR-0051](adr/0051-held-call-continues-once.md)).
 

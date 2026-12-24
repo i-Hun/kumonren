@@ -7,11 +7,13 @@
 #                                address says that there are no sandboxes
 #     in_sandbox NAME COMMAND... runs it in this running sandbox, as its user
 #     check_dump                 reads a whole dump on stdin, or fails
+#     reach_bucket               makes S3_URL an address for this computer
 #     close_platform             ends what the adapter opened
 #   for a backup
 #     open_database              before the first use of the database
 #     dump_database              prints the dump
 #     hub_command COMMAND...     an operator command in the running hub
+#     hub_shell SCRIPT           a shell script beside the running hub
 #     copy_settings DIRECTORY    writes config.env, if this platform has one
 #   for a restore, in this order
 #     check_clean BACKUP NAME... fails when an installation is there
@@ -21,13 +23,15 @@
 #     migrate                    may install the launcher, but no hub and engine
 #     mark_restored [FILE]       the hub command `restored`, without a server; until
 #                                here nothing may need the migrations
-#     restored_sandboxes         the hub command `sandboxes`, likewise
+#     restored_shell SCRIPT      as hub_shell; the bucket is there from now on
+#     restored_command NAME...   a hub command that only reads, likewise
 #     start_launcher             may be there already; then as open_launcher
 #     start_rest                 the hub and the engine
 # Needs the GNU tools and curl.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 manifest_header=$'kumoren-backup\t1'
 LAUNCHER_URL='' LAUNCHER_TOKEN=''
+S3_URL='' S3_REGION='' S3_BUCKET='' S3_ACCESS_KEY='' S3_SECRET_KEY=''
 # Set while a sandbox runs only because of us.
 woken=''
 
@@ -77,6 +81,30 @@ stop_woken() {
   [ "$reply" = ' 204' ] || { echo "sandbox $name does not stop: $reply" >&2; return 1; }
 }
 
+open_bucket() { # SHELL: hub_shell or restored_shell
+  local settings
+  # shellcheck disable=SC2016 # for the shell in the container
+  settings="$("$1" 'printf "%s\n" "$KUMOREN_S3_URL" "$KUMOREN_S3_REGION" \
+    "$KUMOREN_S3_BUCKET" "$KUMOREN_S3_ACCESS_KEY" "$KUMOREN_S3_SECRET_KEY"')" ||
+    fail "the hub does not tell its bucket"
+  { read -r S3_URL && read -r S3_REGION && read -r S3_BUCKET &&
+    read -r S3_ACCESS_KEY && read -r S3_SECRET_KEY; } <<<"$settings"
+  [ -n "$S3_SECRET_KEY" ] || fail "the hub has no bucket"
+  reach_bucket
+}
+
+# The key goes through a pipe, like the token of the launcher.
+bucket() { # CURL_OPTION...
+  curl -sS --fail --retry 3 -m 600 --aws-sigv4 "aws:amz:$S3_REGION:s3" \
+    -K <(printf '%s:%s' "$S3_ACCESS_KEY" "$S3_SECRET_KEY" | sed 's/[\\"]/\\&/g; s/.*/user = "&"/') "$@"
+}
+
+# The digest of the content is the first part of the name.
+check_objects() { # DIRECTORY LIST
+  [ ! -s "$2" ] ||
+    (cd "$1" && sed -E 's/^([^-]*)-.*/\1  &/' | sha256sum --check --strict --quiet) <"$2"
+}
+
 # Reads names, one in a line, and prints them when all are good: a name becomes a
 # part of paths and of names of containers.
 read_names() {
@@ -117,9 +145,10 @@ check_rights() { # FILE
     fail "$1 is not a whole rights file"
 }
 
-# Every file of a backup but the manifest itself.
+# Every file of a backup but the manifest itself and the objects: those are many,
+# and their list is enough.
 backup_files() { # DIRECTORY
-  (cd "$1" && find . -mindepth 1 ! -type d ! -path ./manifest -printf '%P\n' | LC_ALL=C sort)
+  (cd "$1" && find . -mindepth 1 ! -type d ! -path ./manifest ! -path './objects/*' -printf '%P\n' | LC_ALL=C sort)
 }
 
 write_manifest() { # DIRECTORY STARTED
@@ -150,7 +179,7 @@ check_backup() { # DIRECTORY
     fail "$1 was changed after it was made"
   while IFS= read -r file; do
     case "$file" in
-      db.dump | rights.tsv | config.env) ;;
+      db.dump | rights.tsv | config.env | objects.txt) ;;
       disks/*.tar) read_names <<<"$(basename "$file" .tar)" >/dev/null ;;
       *) fail "$1 holds an unknown file: $file" ;;
     esac
@@ -158,6 +187,15 @@ check_backup() { # DIRECTORY
   if [ ! -f "$1/db.dump" ] || [ ! -f "$1/rights.tsv" ]; then
     fail "$1 has no database or no rights"
   fi
+  # A backup from before ADR-0071 has none.
+  if [ -f "$1/objects.txt" ]; then
+    check_object_names <"$1/objects.txt"
+    check_objects "$1/objects" "$1/objects.txt" || fail "$1 has not all objects of its list"
+  fi
+}
+
+check_object_names() {
+  ! grep -Evq '^[0-9a-f]{64}-[0-9a-f]{32}$' || fail "not the name of an object"
 }
 
 started_at() { # DIRECTORY

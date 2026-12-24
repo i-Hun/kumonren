@@ -1,11 +1,13 @@
 //// What whoever runs the installation does from the command line: to its people
 //// (`people`, `administrator ID`, `disable ID`, `enable ID`, `team ...`) and,
 //// through `hub/spending`, to their limits and spend; `audit [AFTER_ID]`
-//// prints the action log. `sandboxes` names the disks that a backup copies;
+//// prints the action log. `sandboxes` names the disks that a backup copies and
+//// `objects` its objects;
 //// `rights-now` and `restored` are those of `hub/restore`. The database password is
 //// the only right that is asked for.
 
 import audit
+import files
 import gleam/bool
 import gleam/dict
 import gleam/int
@@ -17,6 +19,7 @@ import hub/action_log
 import hub/maintenance
 import hub/restore
 import hub/spending
+import objects
 import people
 import pog
 import rights
@@ -48,6 +51,8 @@ pub type Command {
   ListActions(after: Int)
   /// The sandboxes with a personal disk, one in a line.
   Sandboxes
+  /// The objects that a copy of the bucket needs, one in a line.
+  Objects
   /// The last run of every scheduled task.
   Maintenance
   /// The newest rights, to keep beside the backups.
@@ -80,6 +85,7 @@ pub fn parse(arguments: List(String)) -> Result(Command, Nil) {
     ["audit"] -> Ok(ListActions(0))
     ["audit", after] -> int.parse(after) |> result.map(ListActions)
     ["sandboxes"] -> Ok(Sandboxes)
+    ["objects"] -> Ok(Objects)
     ["maintenance"] -> Ok(Maintenance)
     ["rights-now"] -> Ok(RightsNow)
     ["restored", "--without-rights"] -> Ok(Restored(None))
@@ -136,10 +142,23 @@ pub fn run(db: pog.Connection, command: Command) -> Result(String, String) {
       sessions.sandbox_operations.personal(db)
       |> result.map(string.join(_, "\n"))
       |> result.map_error(string.inspect)
-    Maintenance -> maintenance.report(db, maintenance.tasks(db))
+    Objects -> object_names(db)
+    Maintenance -> maintenance.report(db, maintenance.tasks())
     RightsNow -> restore.rights_now(db)
     Restored(rights_file:) -> restore.restored(db, rights_file)
   }
+}
+
+/// The files first: one that is removed meanwhile is among the dropped then.
+/// With those the list fits a copy of the database from the last hours too.
+fn object_names(db: pog.Connection) -> Result(String, String) {
+  use kept <- result.try(
+    files.object_names(db) |> result.map_error(string.inspect),
+  )
+  use dropped <- result.map(
+    objects.dropped(db) |> result.map_error(string.inspect),
+  )
+  list.append(kept, dropped) |> string.join("\n")
 }
 
 /// Creates the team when there is none and makes the person a member. Whoever

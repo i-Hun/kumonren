@@ -20,6 +20,7 @@ Every task has its own queue. Its key is the number of the period since 1970, UT
 |---|---|---|---|
 | `maintenance_unsent_holds` | hour | Returns the money reserved for a model request that was not sent for a day: its hub or engine is gone | A released reservation stays released, and a sent one is refused. A repeat of a released request goes under the next id |
 | `maintenance_finished_jobs` | day | Deletes jobs that ended more than 30 days ago | Only ended jobs are deleted |
+| `maintenance_stray_objects` | hour | Moves objects out of an earlier bucket, then deletes those without a record for a day ([ADR-0071](0071-large-bytes-in-s3.md)) | A record cannot take an object that is being deleted, and one that is gone may be deleted again |
 
 ### Looked at and not here
 

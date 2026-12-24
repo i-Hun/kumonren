@@ -3,29 +3,27 @@
 import approvals
 import envoy
 import gleam/bool
-import gleam/http/request
 import gleam/int
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{type Option}
 import gleam/result
 import gleam/string
 import hub/company
 import hub/gateway
 import hub/image_setting
+import hub/launcher_setting
 import hub/mattermost/settings as mattermost_settings
 import hub/mcp/settings as mcp_settings
 import hub/model_profile.{type ModelProfile}
 import hub/model_retry
+import hub/objects_setting
 import hub/reports
 import hub/turn_key_setting
 import hub/web_ui
 import identity
 import models
+import objects
 import people
-
-pub type Launcher {
-  Launcher(url: String, token: String)
-}
 
 pub type Config {
   Config(
@@ -61,7 +59,9 @@ pub type Config {
     retry: models.Policy,
     /// The files of the two reports to compare, or none.
     report_files: List(String),
-    launcher: Option(Launcher),
+    launcher: Option(launcher_setting.Launcher),
+    /// Where the content of files is.
+    bucket: objects.Bucket,
     web_ui: Option(web_ui.Ui),
     /// Where the `send` tool posts, or no such tool.
     send_url: Option(String),
@@ -178,7 +178,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     |> result.replace_error(Invalid("KUMOREN_MODEL_IMAGE_TOKENS")),
   )
   use timeout_seconds <- result.try(model_timeout_seconds(get))
-  use #(launcher, secrets) <- result.try(launcher(get, secrets))
+  use #(launcher, secrets) <- result.try(
+    launcher_setting.read(get, secrets) |> result.map_error(problem),
+  )
   use provider <- result.try(provider(get, secrets, timeout_seconds))
   use retry <- result.try(
     model_retry.policy(timeout_seconds)
@@ -205,6 +207,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
         reports.SameName(name) -> Invalid(name)
       }
     }),
+  )
+  use bucket <- result.try(
+    objects_setting.read(get) |> result.map_error(problem),
   )
   use web_ui <- result.try(
     web_ui.setting(get("KUMOREN_UI_DIR"))
@@ -234,6 +239,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     retry:,
     report_files:,
     launcher:,
+    bucket:,
     web_ui:,
     send_url:,
     approval_seconds:,
@@ -242,34 +248,6 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     bind:,
     port:,
   )
-}
-
-/// Returns its secret too, before the `others`: no later one may repeat it.
-fn launcher(
-  get: Get,
-  others: List(String),
-) -> Result(#(Option(Launcher), List(String)), ConfigError) {
-  let name = "KUMOREN_LAUNCHER_URL"
-  case get(name) {
-    Error(Nil) -> Ok(#(None, others))
-    Ok(url) -> {
-      use base <- result.try(
-        request.to(url) |> result.replace_error(Invalid(name)),
-      )
-      use <- bool.guard(
-        when: base.host == ""
-          || base.query != None
-          || string.contains(url, "#")
-          || string.ends_with(url, "/"),
-        return: Error(Invalid(name)),
-      )
-      use secret <- result.try(token(get, "LAUNCHER_TOKEN"))
-      case list.contains(others, secret) {
-        True -> Error(Invalid("LAUNCHER_TOKEN"))
-        False -> Ok(#(Some(Launcher(url, secret)), [secret, ..others]))
-      }
-    }
-  }
 }
 
 fn required(get: Get, name: String) -> Result(String, ConfigError) {

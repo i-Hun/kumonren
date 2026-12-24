@@ -3,6 +3,7 @@
 
 import envoy
 import files.{type File}
+import files/domain
 import files/keep_file/handler
 import files/keep_file/postgres
 import files/ports
@@ -13,14 +14,15 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
+import objects.{type Bucket}
 import pog
 import storage
 
-fn with_db(run: fn(pog.Connection) -> Nil) -> Nil {
+fn with_db(run: fn(pog.Connection, Bucket) -> Nil) -> Nil {
   let assert Ok(url) = envoy.get("DATABASE_URL")
   let assert Ok(config) = storage.pool(process.new_name("test_pool"), url, 4)
   let assert Ok(started) = pog.start(config)
-  run(started.data)
+  run(started.data, objects.in_memory())
   process.send_exit(started.pid)
 }
 
@@ -38,47 +40,67 @@ fn bytes(number: Int) -> BitArray {
 
 fn attach(
   db: pog.Connection,
+  bucket: Bucket,
   session_id: String,
   content: BitArray,
 ) -> Result(File, files.Refusal) {
-  files.attach(db, session_id:, person_id: session_id, name: "a.bin", content:)
+  files.attach(
+    db,
+    bucket,
+    session_id:,
+    person_id: session_id,
+    name: "a.bin",
+    content:,
+  )
+}
+
+fn give(
+  db: pog.Connection,
+  bucket: Bucket,
+  session_id: String,
+  person person_id: String,
+  name name: String,
+) -> Result(File, files.Refusal) {
+  files.upload(
+    db,
+    bucket,
+    session_id:,
+    person_id:,
+    turn_id: Some("t-1"),
+    name:,
+    content: bytes(1),
+  )
+  |> result.try(files.keep(db, _))
 }
 
 pub fn a_file_comes_back_byte_for_byte_and_is_kept_once_test() -> Nil {
-  use db <- with_db
+  use db, bucket <- with_db
   let session = fresh("s-")
-  let assert Ok(file) = attach(db, session, bytes(1))
-  assert attach(db, session, bytes(1)) == Ok(file)
+  let assert Ok(file) = attach(db, bucket, session, bytes(1))
+  assert attach(db, bucket, session, bytes(1)) == Ok(file)
   assert files.list(db, session_id: session) == Ok([file])
   assert file.bytes == 260
   let assert Ok(Some(whole)) =
-    files.read(db, session_id: session, file_id: file.id)
+    files.read(db, bucket, session_id: session, file_id: file.id)
   assert whole.name == file.name
   assert whole.content == bytes(1)
 }
 
 pub fn a_file_of_another_conversation_is_unknown_test() -> Nil {
-  use db <- with_db
-  let assert Ok(file) = attach(db, fresh("s-"), bytes(1))
+  use db, bucket <- with_db
+  let assert Ok(file) = attach(db, bucket, fresh("s-"), bytes(1))
   let other = fresh("s-")
-  assert files.read(db, session_id: other, file_id: file.id) == Ok(None)
+  assert files.read(db, bucket, session_id: other, file_id: file.id) == Ok(None)
   assert files.remove(db, session_id: other, file_id: file.id) == Ok(False)
   assert files.list(db, session_id: other) == Ok([])
 }
 
 pub fn a_file_of_the_agent_names_its_turn_test() -> Nil {
-  use db <- with_db
+  use db, bucket <- with_db
   let session = fresh("s-")
-  let assert Ok(own) = attach(db, session, bytes(1))
+  let assert Ok(own) = attach(db, bucket, session, bytes(1))
   let assert Ok(given) =
-    files.give(
-      db,
-      session_id: session,
-      person_id: session,
-      turn_id: "t-1",
-      name: "out/a.bin",
-      content: bytes(1),
-    )
+    give(db, bucket, session, person: session, name: "out/a.bin")
   assert own.turn_id == None
   assert given.turn_id == Some("t-1")
   assert given.name == own.name
@@ -86,47 +108,40 @@ pub fn a_file_of_the_agent_names_its_turn_test() -> Nil {
 }
 
 pub fn a_removed_file_is_gone_and_may_come_again_test() -> Nil {
-  use db <- with_db
+  use db, bucket <- with_db
   let session = fresh("s-")
-  let assert Ok(file) = attach(db, session, bytes(1))
+  let assert Ok(file) = attach(db, bucket, session, bytes(1))
   assert files.remove(db, session_id: session, file_id: file.id) == Ok(True)
   assert files.remove(db, session_id: session, file_id: file.id) == Ok(False)
   assert files.list(db, session_id: session) == Ok([])
-  assert attach(db, session, bytes(1)) == Ok(file)
+  assert attach(db, bucket, session, bytes(1)) == Ok(file)
 }
 
 pub fn a_kept_file_never_changes_test() -> Nil {
-  use db <- with_db
+  use db, bucket <- with_db
   let session = fresh("s-")
-  let assert Ok(_) = attach(db, session, bytes(1))
+  let assert Ok(_) = attach(db, bucket, session, bytes(1))
   let assert Error(_) = sql.rename_file(db, session)
   Nil
 }
 
 /// Whatever conversation a file is in, and whoever made it.
 pub fn every_file_of_a_person_counts_test() -> Nil {
-  use db <- with_db
+  use db, bucket <- with_db
   let person = fresh("p-")
   let first = fresh("s-")
   let assert Ok(_) =
     files.attach(
       db,
+      bucket,
       session_id: first,
       person_id: person,
       name: "a",
       content: bytes(1),
     )
-  let assert Ok(_) =
-    files.give(
-      db,
-      session_id: fresh("s-"),
-      person_id: person,
-      turn_id: "t-1",
-      name: "a",
-      content: bytes(1),
-    )
+  let assert Ok(_) = give(db, bucket, fresh("s-"), person:, name: "a")
   // Of another person, though in the same conversation.
-  let assert Ok(_) = attach(db, first, bytes(2))
+  let assert Ok(_) = attach(db, bucket, first, bytes(2))
   let used = {
     use tx <- storage.transaction(db, on_failure: fn(failure) {
       ports.StoreDefect(string.inspect(failure))
@@ -137,15 +152,51 @@ pub fn every_file_of_a_person_counts_test() -> Nil {
   assert used == Ok(520)
 }
 
+/// Every stray is older than that.
+const now = -60
+
+/// The bucket holds the content of the files that are there, and nothing else.
+pub fn content_goes_with_its_file_test() -> Nil {
+  use db, bucket <- with_db
+  let session = fresh("s-")
+  let upload = fn(number) {
+    files.upload(
+      db,
+      bucket,
+      session_id: session,
+      person_id: session,
+      turn_id: None,
+      name: "a",
+      content: bytes(number),
+    )
+  }
+  let assert Ok(before) = files.object_names(db)
+  let assert Ok(kept) = upload(1)
+  let assert Ok(late) = upload(1)
+  let assert Ok(removed) = upload(2)
+  let assert Ok(left) = upload(3)
+  let assert Ok(file) = files.keep(db, kept)
+  // The same file came twice at the same time: one of them stays.
+  assert files.keep(db, late) == Ok(file)
+  let assert Ok(second) = files.keep(db, removed)
+  assert files.remove(db, session_id: session, file_id: second.id) == Ok(True)
+  let assert Ok(names) = files.object_names(db)
+  let assert [name] =
+    list.filter(names, fn(name) { !list.contains(before, name) })
+  let assert Ok(_) = objects.sweep(db, bucket, older_than_seconds: now)
+  assert objects.read(bucket, name) == Ok(bytes(1))
+  assert files.keep(db, left) == Error(files.TryAgain)
+}
+
 /// Without the lock of the person several of them would see the last byte.
 pub fn files_at_the_same_time_keep_the_limit_test() -> Nil {
-  use db <- with_db
+  use db, bucket <- with_db
   let person = fresh("p-")
   let answers = process.new_subject()
   list.repeat(Nil, 8)
   |> list.index_map(fn(_, index) {
     process.spawn(fn() {
-      process.send(answers, one_more(db, person, <<index>>))
+      process.send(answers, one_more(db, bucket, person, <<index>>))
     })
   })
   let got =
@@ -161,9 +212,19 @@ pub fn files_at_the_same_time_keep_the_limit_test() -> Nil {
 /// One byte more for a person whose room has one byte left at first.
 fn one_more(
   db: pog.Connection,
+  bucket: Bucket,
   person: String,
   content: BitArray,
 ) -> Result(File, handler.Refusal) {
+  let assert Ok(object) = objects.upload(db, bucket, content)
+  let assert Ok(new) =
+    domain.new_file(
+      session_id: person,
+      person_id: person,
+      turn_id: None,
+      name: "a",
+      content:,
+    )
   use tx <- storage.transaction(db, on_failure: fn(failure) {
     handler.NotStored(ports.StoreDefect(string.inspect(failure)))
   })
@@ -171,23 +232,23 @@ fn one_more(
   let used = fn(person) {
     store.used(person) |> result.map(int.add(_, files.person_limit - 1))
   }
-  handler.handle(
-    ports.Store(..store, used:),
-    session_id: person,
-    person_id: person,
-    turn_id: None,
-    name: "a",
-    content:,
-  )
+  handler.keep(ports.Store(..store, used:), new, object)
 }
 
 pub fn a_name_reaches_the_table_as_it_was_cleaned_test() -> Nil {
-  use db <- with_db
+  use db, bucket <- with_db
   let session = fresh("s-")
   let name = string.repeat("я", 300) <> ".csv"
   let content = <<1>>
   let assert Ok(file) =
-    files.attach(db, session_id: session, person_id: session, name:, content:)
+    files.attach(
+      db,
+      bucket,
+      session_id: session,
+      person_id: session,
+      name:,
+      content:,
+    )
   let assert Ok([listed]) = files.list(db, session_id: session)
   assert listed == file
 }

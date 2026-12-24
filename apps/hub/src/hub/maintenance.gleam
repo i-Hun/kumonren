@@ -14,6 +14,7 @@ import gleam/string
 import gleam/time/timestamp
 import hub/guard
 import jobs
+import objects.{type Bucket}
 import pog
 import usage
 import wisp
@@ -24,6 +25,10 @@ const day = 86_400
 
 /// A reservation is sent at once. One that waits a day has lost its hub.
 const unsent_after = day
+
+/// An object that no record names. A repeat of a slow upload has ended by then,
+/// and a backup has read the objects that its database names.
+const stray_after = day
 
 /// How long the key and the error of a finished job are kept.
 const keep_jobs = 2_592_000
@@ -40,18 +45,22 @@ pub type Task {
     name: String,
     period_seconds: Int,
     /// Returns how many records it changed.
-    run: fn() -> Result(Int, String),
+    run: fn(pog.Connection, Bucket) -> Result(Int, String),
   )
 }
 
 /// The list of the installation, with the reasons in `docs/adr/0066-scheduled-maintenance.md`.
-pub fn tasks(db: pog.Connection) -> List(Task) {
+pub fn tasks() -> List(Task) {
   [
-    Task("maintenance_unsent_holds", hour, fn() {
+    Task("maintenance_unsent_holds", hour, fn(db, _) {
       release_unsent(db, older_than_seconds: unsent_after)
     }),
-    Task("maintenance_finished_jobs", day, fn() {
+    Task("maintenance_finished_jobs", day, fn(db, _) {
       jobs.drop_finished(db, older_than_seconds: keep_jobs)
+      |> result.map_error(string.inspect)
+    }),
+    Task("maintenance_stray_objects", hour, fn(db, bucket) {
+      objects.sweep(db, bucket, older_than_seconds: stray_after)
       |> result.map_error(string.inspect)
     }),
   ]
@@ -121,9 +130,9 @@ pub fn ask(
 }
 
 /// Runs the jobs of one task. A failure is stored with the job and logged.
-pub fn worker(task: Task) -> jobs.Worker {
+pub fn worker(task: Task, db: pog.Connection, bucket: Bucket) -> jobs.Worker {
   use _ <- jobs.worker(queue: task.name, lease_seconds: 300, idle_ms: 5000)
-  case task.run() {
+  case task.run(db, bucket) {
     Ok(_) -> jobs.done
     Error(reason) -> {
       wisp.log_error(task.name <> " failed: " <> reason)

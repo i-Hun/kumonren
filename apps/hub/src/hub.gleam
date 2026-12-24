@@ -31,6 +31,7 @@ import hub/stop_closer
 import hub/team_board/settle
 import jobs
 import mist
+import objects
 import people
 import pog
 import rights
@@ -64,7 +65,7 @@ pub fn main() -> Nil {
             <> " | limit person ID MICRO|none | limit team NAME MICRO|none"
             <> " | server ..."
             <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]"
-            <> " | sandboxes | maintenance | rights-now | restored RIGHTS_FILE | restored --without-rights",
+            <> " | sandboxes | objects | maintenance | rights-now | restored RIGHTS_FILE | restored --without-rights",
           )
       }
   }
@@ -126,6 +127,7 @@ fn cookie_key(config: Config) -> String {
 
 fn start(config: Config) -> Result(Nil, String) {
   let name = process.new_name("hub_database")
+  use _ <- result.try(check_bucket(config.bucket))
   case storage.pool(name, config.database_url, pool_size) {
     Error(storage.InvalidDatabaseUrl) -> Error("DATABASE_URL is not valid")
     Ok(pool) -> {
@@ -167,7 +169,7 @@ fn start(config: Config) -> Result(Nil, String) {
           None -> tree
         }
       }
-      let tasks = maintenance.tasks(db)
+      let tasks = maintenance.tasks()
       let tree =
         supervisor.new(supervisor.RestForOne)
         |> supervisor.add(pog.supervised(pool))
@@ -182,7 +184,7 @@ fn start(config: Config) -> Result(Nil, String) {
         |> company
         |> supervisor.add(jobs.supervised(
           config.database_url,
-          list.map(tasks, maintenance.worker),
+          list.map(tasks, maintenance.worker(_, db, context.bucket)),
         ))
         |> supervisor.add(maintenance.supervised(db, tasks))
         |> supervisor.start
@@ -199,6 +201,17 @@ fn start(config: Config) -> Result(Nil, String) {
         Error(error) -> Error(string.inspect(error))
       }
     }
+  }
+}
+
+/// A wrong key or name stops the hub now and not at the first file. A server that
+/// is away may come back, and the rest works without it.
+fn check_bucket(bucket: objects.Bucket) -> Result(Nil, String) {
+  case objects.check(bucket) {
+    Ok(Nil) -> Ok(Nil)
+    Error(objects.TryAgain) ->
+      Ok(wisp.log_warning("the bucket of KUMOREN_S3_URL does not answer"))
+    Error(objects.Failed(detail:)) -> Error("the KUMOREN_S3 bucket: " <> detail)
   }
 }
 
