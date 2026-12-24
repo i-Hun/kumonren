@@ -58,7 +58,7 @@
       "post": {
         "summary": "Send a message. The first one opens the conversation.",
         "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/IdempotencyKey"}, {"$ref": "#/components/parameters/FormKey"}],
-        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 32000, "description": "Not only whitespace, no null character."}, "agent": {"type": ["string", "null"], "description": "The agent that answers in this conversation from its next turn on, as scope/name. A conversation has one for good."}}}}}},
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "maxLength": 32000, "description": "No null character. Only whitespace needs a file. The lines of the files count towards the length."}, "files": {"type": "array", "items": {"type": "string"}, "description": "Ids of up to 10 files of this conversation. The stored text gets a line for each."}, "agent": {"type": ["string", "null"], "description": "The agent that answers in this conversation from its next turn on, as scope/name. A conversation has one for good."}}}}}},
         "responses": {
           "202": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["sequence", "replayed"], "properties": {"sequence": {"type": "integer"}, "replayed": {"type": "boolean"}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
@@ -68,7 +68,7 @@
           "409": {"description": "idempotency_key_reused, turn_refused, other_agent", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["idempotency_key_reused", "turn_refused", "other_agent"]}}, "additionalProperties": false}}}},
           "413": {"$ref": "#/components/responses/TooLarge"},
           "415": {"$ref": "#/components/responses/UnsupportedType"},
-          "422": {"description": "invalid_body, invalid_session_id, invalid_idempotency_key, invalid_sandbox_name, empty_text, null_character, text_too_long", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_session_id", "invalid_idempotency_key", "invalid_sandbox_name", "empty_text", "null_character", "text_too_long"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid_body, invalid_session_id, invalid_idempotency_key, invalid_sandbox_name, empty_text, null_character, text_too_long, too_many_files, unknown_file", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_session_id", "invalid_idempotency_key", "invalid_sandbox_name", "empty_text", "null_character", "text_too_long", "too_many_files", "unknown_file"]}}, "additionalProperties": false}}}},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
@@ -82,6 +82,63 @@
           "200": {"description": "Messages and cost.", "content": {"application/json": {"schema": {"type": "object", "required": ["session_id", "agent", "messages", "cost"], "properties": {"session_id": {"type": "string"}, "agent": {"type": ["string", "null"], "description": "The agent that people chose, as scope/name."}, "messages": {"type": "array", "items": {"$ref": "#/components/schemas/Message"}}, "cost": {"$ref": "#/components/schemas/Cost"}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/sessions/{name}/files": {
+      "get": {
+        "summary": "The files of a conversation with the own agent, the oldest first.",
+        "parameters": [{"$ref": "#/components/parameters/Name"}],
+        "responses": {
+          "200": {"description": "Files of the person and of the agent.", "content": {"application/json": {"schema": {"type": "object", "required": ["files"], "properties": {"files": {"type": "array", "items": {"$ref": "#/components/schemas/File"}}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "post": {
+        "summary": "Keep a file for a message with the own agent. The body is the file. The same file under the same name is kept once and gives the same id. The first file opens the conversation.",
+        "parameters": [{"$ref": "#/components/parameters/Name"}, {"name": "name", "in": "query", "required": true, "schema": {"type": "string", "minLength": 1}, "description": "Name of the file. Only the part after the last slash counts, without control characters, and its last 200 bytes."}, {"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 10000000, "content": {"application/octet-stream": {"schema": {"type": "string"}}}},
+        "responses": {
+          "200": {"description": "Kept.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/File"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "409": {"description": "no_sandbox, no_room_for_files", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["no_sandbox", "no_room_for_files"]}}, "additionalProperties": false}}}},
+          "413": {"description": "The file is over 10000000 bytes or did not arrive whole. Nothing is kept.", "content": {"text/plain": {"schema": {"type": "string", "enum": ["Content too large"]}}}},
+          "422": {"description": "invalid_session_id, invalid_name, empty_file", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id", "invalid_name", "empty_file"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/sessions/{name}/files/{id}": {
+      "get": {
+        "summary": "Download a file of a conversation with the own agent. Always an attachment of one type, whatever the file holds.",
+        "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/FileId"}],
+        "responses": {
+          "200": {"description": "The bytes as they were kept.", "content": {"application/octet-stream": {"schema": {"type": "string"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "unknown_session, unknown_file", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_file"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "delete": {
+        "summary": "Delete a file of a conversation with the own agent for good. Messages still name it.",
+        "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/FileId"}, {"$ref": "#/components/parameters/FormKey"}],
+        "responses": {
+          "204": {"description": "Deleted."},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_session, unknown_file", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_file"]}}, "additionalProperties": false}}}},
           "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
@@ -128,7 +185,7 @@
       "post": {
         "summary": "Ask the agent of a team. Only its members may; the conversation is private to the person.",
         "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/IdempotencyKey"}, {"$ref": "#/components/parameters/FormKey"}],
-        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 32000, "description": "Not only whitespace, no null character."}, "agent": {"type": ["string", "null"], "description": "The agent that answers in this conversation from its next turn on, as scope/name. A conversation has one for good."}}}}}},
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "maxLength": 32000, "description": "No null character. Only whitespace needs a file. The lines of the files count towards the length."}, "files": {"type": "array", "items": {"type": "string"}, "description": "Ids of up to 10 files of this conversation. The stored text gets a line for each."}, "agent": {"type": ["string", "null"], "description": "The agent that answers in this conversation from its next turn on, as scope/name. A conversation has one for good."}}}}}},
         "responses": {
           "202": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["sequence", "replayed"], "properties": {"sequence": {"type": "integer"}, "replayed": {"type": "boolean"}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
@@ -138,7 +195,7 @@
           "409": {"description": "idempotency_key_reused, turn_refused, no_sandbox, other_agent", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["idempotency_key_reused", "turn_refused", "no_sandbox", "other_agent"]}}, "additionalProperties": false}}}},
           "413": {"$ref": "#/components/responses/TooLarge"},
           "415": {"$ref": "#/components/responses/UnsupportedType"},
-          "422": {"description": "invalid_body, invalid_session_id, invalid_idempotency_key, empty_text, null_character, text_too_long", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_session_id", "invalid_idempotency_key", "empty_text", "null_character", "text_too_long"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid_body, invalid_session_id, invalid_idempotency_key, empty_text, null_character, text_too_long, too_many_files, unknown_file", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_session_id", "invalid_idempotency_key", "empty_text", "null_character", "text_too_long", "too_many_files", "unknown_file"]}}, "additionalProperties": false}}}},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
@@ -152,6 +209,63 @@
           "200": {"description": "Messages and cost.", "content": {"application/json": {"schema": {"type": "object", "required": ["session_id", "agent", "messages", "cost"], "properties": {"session_id": {"type": "string"}, "agent": {"type": ["string", "null"], "description": "The agent that people chose, as scope/name."}, "messages": {"type": "array", "items": {"$ref": "#/components/schemas/Message"}}, "cost": {"$ref": "#/components/schemas/Cost"}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/teams/{team}/sessions/{name}/files": {
+      "get": {
+        "summary": "The files of a conversation with the agent of a team, the oldest first.",
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}],
+        "responses": {
+          "200": {"description": "Files of the person and of the agent.", "content": {"application/json": {"schema": {"type": "object", "required": ["files"], "properties": {"files": {"type": "array", "items": {"$ref": "#/components/schemas/File"}}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "post": {
+        "summary": "Keep a file for a message with the agent of a team. The body is the file. The same file under the same name is kept once and gives the same id. The first file opens the conversation.",
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"name": "name", "in": "query", "required": true, "schema": {"type": "string", "minLength": 1}, "description": "Name of the file. Only the part after the last slash counts, without control characters, and its last 200 bytes."}, {"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 10000000, "content": {"application/octet-stream": {"schema": {"type": "string"}}}},
+        "responses": {
+          "200": {"description": "Kept.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/File"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "409": {"description": "no_sandbox, no_room_for_files", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["no_sandbox", "no_room_for_files"]}}, "additionalProperties": false}}}},
+          "413": {"description": "The file is over 10000000 bytes or did not arrive whole. Nothing is kept.", "content": {"text/plain": {"schema": {"type": "string", "enum": ["Content too large"]}}}},
+          "422": {"description": "invalid_session_id, invalid_name, empty_file", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id", "invalid_name", "empty_file"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/teams/{team}/sessions/{name}/files/{id}": {
+      "get": {
+        "summary": "Download a file of a conversation with the agent of a team. Always an attachment of one type, whatever the file holds.",
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/FileId"}],
+        "responses": {
+          "200": {"description": "The bytes as they were kept.", "content": {"application/octet-stream": {"schema": {"type": "string"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "unknown_session, unknown_file", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_file"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "delete": {
+        "summary": "Delete a file of a conversation with the agent of a team for good. Messages still name it.",
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/FileId"}, {"$ref": "#/components/parameters/FormKey"}],
+        "responses": {
+          "204": {"description": "Deleted."},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_session, unknown_file", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_file"]}}, "additionalProperties": false}}}},
           "422": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
@@ -540,6 +654,7 @@
       "SkillName": {"name": "name", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z0-9-]{1,64}$"}, "description": "Name of the skill."},
       "Version": {"name": "version", "in": "path", "required": true, "schema": {"type": "integer"}},
       "ProposalId": {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 128}, "description": "Chosen by the one who proposes."},
+      "FileId": {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[0-9a-f]{32}$"}, "description": "Id of the file. One of another conversation is answered 404 like an unknown one."},
       "Scope": {"name": "scope", "in": "query", "required": true, "schema": {"type": "string"}, "description": "Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill."}
     },
     "responses": {
@@ -557,6 +672,7 @@
       "Approval": {"type": "object", "required": ["id", "tool", "arguments", "action_digest", "expires_at", "earlier_outcome_unknown"], "properties": {"id": {"type": "string"}, "tool": {"type": "string"}, "arguments": {"type": "string"}, "action_digest": {"type": "string"}, "expires_at": {"type": "string", "description": "RFC 3339, UTC"}, "earlier_outcome_unknown": {"type": "boolean"}}, "additionalProperties": false},
       "Turn": {"oneOf": [{"type": "object", "required": ["turn_id", "cost", "state"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["running", "stopping", "stopped"]}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["waiting"]}, "approval": {"$ref": "#/components/schemas/Approval"}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state", "answer", "private_draft"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["done"]}, "answer": {"type": "string"}, "private_draft": {"type": "string"}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state", "code"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["failed"]}, "code": {"type": "string"}}, "additionalProperties": false}, {"type": "null"}]},
       "Message": {"type": "object", "required": ["sequence", "text", "correction_read", "turn"], "properties": {"sequence": {"type": "integer"}, "text": {"type": "string"}, "correction_read": {"type": ["boolean", "null"]}, "turn": {"$ref": "#/components/schemas/Turn"}}, "additionalProperties": false},
+      "File": {"type": "object", "required": ["id", "name", "bytes", "turn_id"], "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "bytes": {"type": "integer"}, "turn_id": {"type": ["string", "null"], "description": "The turn whose agent gave the file. Null when the person attached it."}}, "additionalProperties": false},
       "TurnEvent": {"type": "object", "required": ["sequence", "turn_id", "kind", "facts", "created_at"], "properties": {"sequence": {"type": "integer"}, "turn_id": {"type": "string"}, "kind": {"type": "string"}, "facts": {"type": "object", "description": "Numbers and codes by name, by kind of the event."}, "created_at": {"type": "string", "description": "RFC 3339, UTC"}, "text": {"type": ["string", "null"], "description": "Only of a part of a reply; null when the text was deleted."}}, "additionalProperties": false},
       "BoardTask": {"type": "object", "required": ["id", "title", "status", "assignee", "assignment", "revision", "waits_for", "block"], "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "status": {"type": "string", "enum": ["todo", "ready", "running", "blocked", "review", "done", "cancelled"]}, "assignee": {"type": ["string", "null"], "description": "\"agent\", a person or nobody."}, "assignment": {"type": "integer", "description": "How many times the assignee changed."}, "revision": {"type": "integer", "description": "The number of the latest attempt."}, "waits_for": {"type": "array", "items": {"type": "string"}}, "block": {"oneOf": [{"type": "object", "required": ["reason", "note"], "properties": {"reason": {"type": "string", "enum": ["needs_input", "no_access", "transient"]}, "note": {"type": "string"}}, "additionalProperties": false}, {"type": "null"}]}}, "additionalProperties": false},
       "BoardTaskWithBody": {"type": "object", "required": ["id", "title", "status", "assignee", "assignment", "revision", "waits_for", "block", "body"], "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "status": {"type": "string", "enum": ["todo", "ready", "running", "blocked", "review", "done", "cancelled"]}, "assignee": {"type": ["string", "null"], "description": "\"agent\", a person or nobody."}, "assignment": {"type": "integer", "description": "How many times the assignee changed."}, "revision": {"type": "integer", "description": "The number of the latest attempt."}, "waits_for": {"type": "array", "items": {"type": "string"}}, "block": {"oneOf": [{"type": "object", "required": ["reason", "note"], "properties": {"reason": {"type": "string", "enum": ["needs_input", "no_access", "transient"]}, "note": {"type": "string"}}, "additionalProperties": false}, {"type": "null"}]}, "body": {"type": "string"}}, "additionalProperties": false},
