@@ -1,0 +1,193 @@
+//// The module through its public file on a real PostgreSQL. `DATABASE_URL`
+//// must point at a disposable database with every migration applied.
+
+import envoy
+import files.{type File}
+import files/keep_file/handler
+import files/keep_file/postgres
+import files/ports
+import files/sql
+import gleam/erlang/process
+import gleam/int
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/result
+import gleam/string
+import pog
+import storage
+
+fn with_db(run: fn(pog.Connection) -> Nil) -> Nil {
+  let assert Ok(url) = envoy.get("DATABASE_URL")
+  let assert Ok(config) = storage.pool(process.new_name("test_pool"), url, 4)
+  let assert Ok(started) = pog.start(config)
+  run(started.data)
+  process.send_exit(started.pid)
+}
+
+fn fresh(prefix: String) -> String {
+  prefix <> int.to_string(int.random(1_000_000_000))
+}
+
+/// Every byte value, so that nothing on the way reads the bytes as text.
+fn bytes(number: Int) -> BitArray {
+  list.repeat(Nil, 256)
+  |> list.index_fold(<<number:32>>, fn(bytes, _, index) {
+    <<bytes:bits, index>>
+  })
+}
+
+fn attach(
+  db: pog.Connection,
+  session_id: String,
+  content: BitArray,
+) -> Result(File, files.Refusal) {
+  files.attach(db, session_id:, person_id: session_id, name: "a.bin", content:)
+}
+
+pub fn a_file_comes_back_byte_for_byte_and_is_kept_once_test() -> Nil {
+  use db <- with_db
+  let session = fresh("s-")
+  let assert Ok(file) = attach(db, session, bytes(1))
+  assert attach(db, session, bytes(1)) == Ok(file)
+  assert files.list(db, session_id: session) == Ok([file])
+  assert file.bytes == 260
+  let assert Ok(Some(whole)) =
+    files.read(db, session_id: session, file_id: file.id)
+  assert whole.name == file.name
+  assert whole.content == bytes(1)
+}
+
+pub fn a_file_of_another_conversation_is_unknown_test() -> Nil {
+  use db <- with_db
+  let assert Ok(file) = attach(db, fresh("s-"), bytes(1))
+  let other = fresh("s-")
+  assert files.read(db, session_id: other, file_id: file.id) == Ok(None)
+  assert files.remove(db, session_id: other, file_id: file.id) == Ok(False)
+  assert files.list(db, session_id: other) == Ok([])
+}
+
+pub fn a_file_of_the_agent_names_its_turn_test() -> Nil {
+  use db <- with_db
+  let session = fresh("s-")
+  let assert Ok(own) = attach(db, session, bytes(1))
+  let assert Ok(given) =
+    files.give(
+      db,
+      session_id: session,
+      person_id: session,
+      turn_id: "t-1",
+      name: "out/a.bin",
+      content: bytes(1),
+    )
+  assert own.turn_id == None
+  assert given.turn_id == Some("t-1")
+  assert given.name == own.name
+  assert files.list(db, session_id: session) == Ok([own, given])
+}
+
+pub fn a_removed_file_is_gone_and_may_come_again_test() -> Nil {
+  use db <- with_db
+  let session = fresh("s-")
+  let assert Ok(file) = attach(db, session, bytes(1))
+  assert files.remove(db, session_id: session, file_id: file.id) == Ok(True)
+  assert files.remove(db, session_id: session, file_id: file.id) == Ok(False)
+  assert files.list(db, session_id: session) == Ok([])
+  assert attach(db, session, bytes(1)) == Ok(file)
+}
+
+pub fn a_kept_file_never_changes_test() -> Nil {
+  use db <- with_db
+  let session = fresh("s-")
+  let assert Ok(_) = attach(db, session, bytes(1))
+  let assert Error(_) = sql.rename_file(db, session)
+  Nil
+}
+
+/// Whatever conversation a file is in, and whoever made it.
+pub fn every_file_of_a_person_counts_test() -> Nil {
+  use db <- with_db
+  let person = fresh("p-")
+  let first = fresh("s-")
+  let assert Ok(_) =
+    files.attach(
+      db,
+      session_id: first,
+      person_id: person,
+      name: "a",
+      content: bytes(1),
+    )
+  let assert Ok(_) =
+    files.give(
+      db,
+      session_id: fresh("s-"),
+      person_id: person,
+      turn_id: "t-1",
+      name: "a",
+      content: bytes(1),
+    )
+  // Of another person, though in the same conversation.
+  let assert Ok(_) = attach(db, first, bytes(2))
+  let used = {
+    use tx <- storage.transaction(db, on_failure: fn(failure) {
+      ports.StoreDefect(string.inspect(failure))
+    })
+    let assert Ok(store) = postgres.locked(tx, person)
+    store.used(person)
+  }
+  assert used == Ok(520)
+}
+
+/// Without the lock of the person several of them would see the last byte.
+pub fn files_at_the_same_time_keep_the_limit_test() -> Nil {
+  use db <- with_db
+  let person = fresh("p-")
+  let answers = process.new_subject()
+  list.repeat(Nil, 8)
+  |> list.index_map(fn(_, index) {
+    process.spawn(fn() {
+      process.send(answers, one_more(db, person, <<index>>))
+    })
+  })
+  let got =
+    list.repeat(Nil, 8)
+    |> list.map(fn(_) {
+      let assert Ok(answer) = process.receive(answers, within: 20_000)
+      answer
+    })
+  assert list.count(got, result.is_ok) == 1
+  assert list.count(got, fn(answer) { answer == Error(handler.NoRoom) }) == 7
+}
+
+/// One byte more for a person whose room has one byte left at first.
+fn one_more(
+  db: pog.Connection,
+  person: String,
+  content: BitArray,
+) -> Result(File, handler.Refusal) {
+  use tx <- storage.transaction(db, on_failure: fn(failure) {
+    handler.NotStored(ports.StoreDefect(string.inspect(failure)))
+  })
+  let assert Ok(store) = postgres.locked(tx, person)
+  let used = fn(person) {
+    store.used(person) |> result.map(int.add(_, files.person_limit - 1))
+  }
+  handler.handle(
+    ports.Store(..store, used:),
+    session_id: person,
+    person_id: person,
+    turn_id: None,
+    name: "a",
+    content:,
+  )
+}
+
+pub fn a_name_reaches_the_table_as_it_was_cleaned_test() -> Nil {
+  use db <- with_db
+  let session = fresh("s-")
+  let name = string.repeat("я", 300) <> ".csv"
+  let content = <<1>>
+  let assert Ok(file) =
+    files.attach(db, session_id: session, person_id: session, name:, content:)
+  let assert Ok([listed]) = files.list(db, session_id: session)
+  assert listed == file
+}

@@ -9,12 +9,12 @@ import models/ports
 /// chance, so that two that met in a deadlock do not meet again.
 const pauses_ms = [50, 100, 200, 400, 800, 1600]
 
-/// After this long no other try begins.
+/// No try begins later than this after the first one.
 const window_ms = 5000
 
-/// The answer is paid, and nobody else settles it: one that is left stays held
-/// at its maximum until the operator settles it. While an old hub runs beside
-/// this one a settlement can lose a deadlock (migration 0042). Settling is
+/// The answer is paid. One that is left stays held at its maximum until a
+/// replay of the saved answer or the operator settles it. While an old hub runs
+/// beside this one a settlement can lose a deadlock (migration 0042). Settling is
 /// idempotent, so it is safe to repeat.
 pub fn settle(
   meter: ports.Meter,
@@ -35,8 +35,9 @@ fn again(
   let settled = try()
   case settled == Error(ports.MeterUnavailable), pauses {
     True, [pause, ..rest] -> {
-      use <- bool.guard(when: timer.now_ms() >= until, return: settled)
-      timer.sleep(pause + int.random(pause))
+      let wait = pause + int.random(pause)
+      use <- bool.guard(when: timer.now_ms() + wait > until, return: settled)
+      timer.sleep(wait)
       again(try, timer, rest, until)
     }
     _, _ -> settled

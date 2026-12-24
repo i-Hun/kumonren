@@ -616,6 +616,20 @@ pub fn a_settlement_is_not_tried_for_long_test() -> Nil {
   assert list.length(pauses_of(made)) == 2
 }
 
+/// The clock stands before the end, and the pause would end after it.
+pub fn no_try_begins_after_the_end_of_the_window_test() -> Nil {
+  let inbox: Subject(String) = process.new_subject()
+  let busy = fn() { Error(ports.MeterUnavailable) }
+  let clock = one_by_one([0, 0, 0, 0, 4800], 4800)
+  let timer = ports.Timer(..fake_timer(inbox), now_ms: clock)
+  let completion = settled_with(busy, timer, inbox)
+  let assert handler.Held(reason: handler.NotRecorded(_), ..) =
+    completion.billing
+  let made = calls(inbox)
+  assert list.count(made, fn(call) { call == "settle" }) == 3
+  assert list.length(pauses_of(made)) == 2
+}
+
 /// Images would break the byte bound of the price, and a field such as `n`
 /// would change what is bought.
 pub fn anything_but_text_and_tools_is_refused_before_money_test() -> Nil {

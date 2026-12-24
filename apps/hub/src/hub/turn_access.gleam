@@ -11,6 +11,7 @@ import hub/context.{type Context, Context}
 import hub/record
 import hub/reply
 import identity
+import rights.{type SessionRight}
 import sessions
 import wisp.{type Request, type Response}
 
@@ -75,17 +76,18 @@ pub fn require_running(
   next: fn(identity.Grant) -> Response,
 ) -> Response {
   use grant <- require_turn(request, context, turn_id)
-  use <- require_claim(context, grant)
+  use _ <- require_claim(context, grant)
   next(grant)
 }
 
 /// Checks the claim and extends its lease: an engine at work is not silent.
+/// `next` gets the right that was asked, so no route asks again.
 pub fn require_claim(
   context: Context,
   grant: identity.Grant,
-  next: fn() -> Response,
+  next: fn(SessionRight) -> Response,
 ) -> Response {
-  use <- require_person(context, grant)
+  use right <- require_person(context, grant)
   case
     sessions.renew_claim(
       context.turns,
@@ -94,7 +96,7 @@ pub fn require_claim(
       lease_seconds: context.claim_seconds,
     )
   {
-    Ok(Nil) -> next()
+    Ok(Nil) -> next(right)
     Error(refusal) -> reply.refuse(refusal)
   }
 }
@@ -104,11 +106,11 @@ pub fn require_claim(
 pub fn require_person(
   context: Context,
   grant: identity.Grant,
-  next: fn() -> Response,
+  next: fn(SessionRight) -> Response,
 ) -> Response {
   let identity.Grant(session_id:, turn_id:, ..) = grant
   case access.may_work(context, session_id) {
-    Ok(_) -> next()
+    Ok(right) -> next(right)
     Error(access.Unknown) -> reply.problem("try_again", 503)
     Error(access.NotActive) ->
       case sessions.stop_turn(context.turns, session_id:, turn_id:) {
@@ -151,14 +153,17 @@ pub fn tool_refused(context: Context, grant: identity.Grant) -> Nil {
 
 pub fn require_key(request: Request, next: fn(String) -> Response) -> Response {
   let key = request.get_header(request, "idempotency-key") |> result.unwrap("")
-  let characters = string.to_graphemes(key)
-  let length = list.length(characters)
-  let valid =
-    length > 0
-    && length <= key_limit
-    && list.all(characters, string.contains(key_characters, _))
-  case valid {
+  case is_key(key) {
     True -> next(key)
     False -> reply.problem("invalid_idempotency_key", 422)
   }
+}
+
+/// The rule of `sessions` for the ids that a caller chooses.
+pub fn is_key(text: String) -> Bool {
+  let characters = string.to_graphemes(text)
+  let length = list.length(characters)
+  length > 0
+  && length <= key_limit
+  && list.all(characters, string.contains(key_characters, _))
 }

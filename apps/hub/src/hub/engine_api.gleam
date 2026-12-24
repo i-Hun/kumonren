@@ -249,6 +249,6 @@ pub fn release(
 pub fn renew(request: Request, context: Context, turn_id: String) -> Response {
   use grant <- turn_access.require_turn(request, context, turn_id)
   use _ <- turn_access.require_key(request)
-  use <- turn_access.require_claim(context, grant)
+  use _ <- turn_access.require_claim(context, grant)
   reply.ok([#("state", json.string("running"))], 200)
 }

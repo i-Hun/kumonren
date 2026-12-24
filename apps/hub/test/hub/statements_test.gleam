@@ -68,6 +68,16 @@ pub fn a_request_of_an_engine_costs_no_more_statements_than_before_test() -> Nil
   // One waits for the disk after the settlement, outside of its transaction.
   assert cost("model-calls", "model-1", shown) == 73
 
+  // The right (2) is asked once: the claim (1), the scopes and the list.
+  assert cost("skills", "k", [#("action", json.string("list"))]) == 7
+  // The right (2), then the locked claim and the file in one transaction.
+  let file = [
+    #("action", json.string("send")),
+    #("name", json.string("a.txt")),
+    #("content", json.string("aGVsbG8=")),
+  ]
+  assert cost("files", "f", file) == 9
+
   let id = int.to_string(int.random(1_000_000_000)) |> string.pad_start(32, "0")
   let launch = fn(path: String, fields: List(#(String, Json))) -> Int {
     use <- count(heard)
