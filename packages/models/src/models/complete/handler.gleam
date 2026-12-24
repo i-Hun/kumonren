@@ -188,6 +188,7 @@ fn replay(
       output: saved.output,
       input_tokens: saved.input_tokens,
       output_tokens: saved.output_tokens,
+      cache: saved.cache,
     )
   Ok(finish(job, request_id, answer, None, retries))
 }
@@ -253,6 +254,7 @@ fn attempt(
       input: job.input,
       images: job.images,
       max_output_tokens: domain.max_output_tokens(route),
+      cache_hints: domain.cache_hints(route),
       show: option.map(command.show, fn(show) {
         fn(text) { show(request_id, text) }
       }),
@@ -266,6 +268,7 @@ fn attempt(
           output: answer.output,
           input_tokens: answer.input_tokens,
           output_tokens: answer.output_tokens,
+          cache: answer.cache,
         )
       let save_failure = case answers.save(request_id, saved) {
         Ok(Nil) -> None
@@ -307,7 +310,12 @@ fn finish(
     False -> Held(maximum_micro: maximum_micro, reason: NoUsage)
     True -> {
       let cost_micro =
-        domain.cost_micro(route, answer.input_tokens, answer.output_tokens)
+        domain.cost_micro(
+          route,
+          answer.input_tokens,
+          answer.output_tokens,
+          answer.cache,
+        )
       case
         meter.settle(
           request_id,
@@ -315,6 +323,7 @@ fn finish(
             model_actual: answer.model,
             input_tokens: answer.input_tokens,
             output_tokens: answer.output_tokens,
+            cache: answer.cache,
             cost_micro: cost_micro,
           ),
         )

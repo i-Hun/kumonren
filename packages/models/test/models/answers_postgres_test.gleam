@@ -8,6 +8,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import models
+import models/domain
 import models/ports
 import models/sql
 import pog
@@ -32,6 +33,7 @@ fn answer(output: String) -> ports.SavedAnswer {
     output: output,
     input_tokens: 5,
     output_tokens: 7,
+    cache: domain.no_cache,
   )
 }
 

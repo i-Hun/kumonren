@@ -19,6 +19,12 @@
 #     image, at most a quarter of its input; without it no images and no tool
 #     `view_image`
 #   KUMOREN_INPUT_PRICE, KUMOREN_OUTPUT_PRICE   microdollars per million tokens
+#   KUMOREN_CACHED_INPUT_PRICE, KUMOREN_CACHE_WRITE_PRICE   optional: the prices
+#     of input that the provider read from its prompt cache and wrote into it;
+#     without one that input costs KUMOREN_INPUT_PRICE
+#   KUMOREN_PROMPT_CACHE   optional: cache_control for a route that takes such
+#     marks, as Anthropic does; both cache prices are then required. A provider
+#     that caches by itself needs none
 #   KUMOREN_MODEL_URL   OpenAI-compatible base URL, such as https://gateway/v1
 #   KUMOREN_MODEL_KEY, KUMOREN_MODEL_TIMEOUT_SECONDS   its key; at most 600
 #   KUMOREN_MAX_OUTPUT_TOKENS, KUMOREN_BUDGET_MICRO, KUMOREN_TURN_LIMIT_MICRO
@@ -26,7 +32,7 @@
 #     start
 #   KUMOREN_CONTEXT_TOKENS   context of the model with its answer; a byte is a token
 #   KUMOREN_TURN_REQUEST_LIMIT   model requests of one turn
-#   KUMOREN_CLAIM_SECONDS   optional, 3 to 900, 60 without it: how long a turn stays
+#   KUMOREN_CLAIM_SECONDS   optional, 3 to 900, 20 without it: how long a turn stays
 #     with a silent engine
 #   KUMOREN_UI_DIR   set by the image: the web interface under /app
 #   KUMOREN_SEND_URL   optional: the receiver of the tool `send`; without it no tool

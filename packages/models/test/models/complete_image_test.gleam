@@ -47,7 +47,13 @@ fn input(images: List(String)) -> String {
 }
 
 fn answer() -> domain.Answer {
-  domain.Answer("model-a", "hi", input_tokens: 5, output_tokens: 7)
+  domain.Answer(
+    "model-a",
+    "hi",
+    input_tokens: 5,
+    output_tokens: 7,
+    cache: domain.no_cache,
+  )
 }
 
 /// Runs one request of a turn that has the images `a` and `b`, and gives the
@@ -180,6 +186,7 @@ pub fn a_replay_reads_no_image_test() -> Nil {
       output: "saved",
       input_tokens: 5,
       output_tokens: 7,
+      cache: domain.no_cache,
     )
   use route <- list.each([seeing_route(), blind_route()])
   let #(outcome, seen, _, sent) = run(route, asked, Ok(Nil), Some(saved))

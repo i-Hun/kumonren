@@ -87,19 +87,19 @@ A large tool result is shortened in the working copy; the model reads it back in
 | Results shortened above | input/4 | input/8 |
 | Summaries start above | input | input/2 |
 
-`guided` summarises early only for a full-share summary (input/16) that also plans at input/4.
+`guided` summarises early only if a full-share summary (input/16) also plans at input/4.
 
 **Images.** `KUMOREN_MODEL_IMAGE_TOKENS`, the most tokens of one image, gives both profiles `view_image` ([ADR-0056](adr/0056-images-of-a-turn-in-postgres.md)).
 
 **Files** go both ways ([ADR-0058](adr/0058-files-of-a-conversation.md)), through [S3](adr/0071-large-bytes-in-s3.md).
 
-**Waiting** (*planned*). A turn that waits for a person is saved and its process ends. A new process continues it, rechecking rights and budget ([ADR-0051](adr/0051-held-call-continues-once.md)).
+**Waiting** (*planned*). A turn waiting for a person is saved and its process ends. A new one continues it, rechecking rights and budget ([ADR-0051](adr/0051-held-call-continues-once.md)).
 
 ## Money
 
 1. Reserve the maximum price before the request.
 2. Mark the reservation as sent.
-3. Record the real price after the answer.
+3. Record the real price after the answer. Cached input has its own price; step 1 assumes none.
 
 Installation budget, person limit and team limits: each acts. A request counts for the conversation's owner and each of their teams. A sent reservation is never released automatically: an unknown outcome stays counted until `settle`. Operators use `spend`, `limit`, `limits` and `team`.
 
@@ -114,9 +114,9 @@ The model is [JupyterHub](REFERENCES.md): one hub and a replaceable spawner.
 | `/sandbox` of a personal agent | PersistentVolumeClaim | Docker volume |
 | Sign-in | Company OIDC | One local user |
 
-Each person has a sandbox and a disk of their own. A session keeps the one of the person who sent its first message, and each sandbox runs one turn at a time. A turn whose stored sandbox is not the one of its owner gets no key and fails with `no_own_sandbox`.
+Each person has their own sandbox and disk. A session keeps the one of the person who sent its first message, and each sandbox runs one turn at a time. A turn whose stored sandbox is not the one of its owner gets no key and fails with `no_own_sandbox`.
 
-A sandbox that nobody has used for `SANDBOX_IDLE_SECONDS`, half an hour by default, stops; the disk stays, and the next command starts it again. Team turns get one-time sandboxes, without shared files or secrets. The decision and its price are in [ADR-0041](adr/0041-launcher-and-volumes.md).
+A sandbox that nobody has used for `SANDBOX_IDLE_SECONDS`, half an hour by default, stops; the disk stays, and the next command starts it again. Team turns get one-time sandboxes, without shared files or secrets. Decision and price: [ADR-0041](adr/0041-launcher-and-volumes.md).
 
 ## Data
 
