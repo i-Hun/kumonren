@@ -12,6 +12,7 @@ import hub/mattermost_support.{type Hub}
 import hub/router
 import hub/support
 import mattermost
+import people
 import rights
 import storage
 import wisp/simulate
@@ -91,7 +92,9 @@ pub fn a_post_of_a_closed_person_is_recorded_once_test() -> Nil {
   let closed =
     mattermost_support.Hub(
       ..hub,
-      context: Context(..hub.context, is_active: fn(_) { Ok(False) }),
+      context: Context(..hub.context, may_start: fn(_) {
+        Error(people.PersonDisabled)
+      }),
     )
   let from = action_log_support.mark(hub.db)
   let hello = mattermost_support.post(person, "hello")
