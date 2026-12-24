@@ -2,8 +2,10 @@
 //// only so often in one turn.
 
 import gleam/json
+import gleam/option.{Some}
 import gleam/string
 import hub/mcp/tools_support.{type Hub, Says}
+import hub/previous_result
 import hub/send_support
 import hub/support.{type Turn}
 
@@ -57,20 +59,37 @@ pub fn a_page_is_opened_after_the_server_showed_it_test() -> Nil {
   assert tools_support.sends(hub) == 0
 }
 
-pub fn a_page_is_opened_after_the_person_named_it_test() -> Nil {
-  use hub <- hub("allow")
+/// A turn of a new conversation that began with this message.
+fn asked(hub: Hub, text: String) -> Turn {
   let session = support.fresh("opened")
-  let text = "What is new in https://" <> session <> ".example/news?"
   let assert #(202, _) = support.message(hub.context, session, text)
   let #(claim_key, body) = support.claim_until(hub.context, text, 1000)
-  let turn =
-    support.Turn(
-      id: support.text_of(body, "turn_id"),
-      token: support.text_of(body, "token"),
-      claim_key:,
-    )
-  assert open(hub, turn, "c1", "https://" <> session <> ".example/news") == page
+  support.Turn(
+    id: support.text_of(body, "turn_id"),
+    token: support.text_of(body, "token"),
+    claim_key:,
+  )
+}
+
+pub fn a_page_is_opened_after_the_person_named_it_test() -> Nil {
+  use hub <- hub("allow")
+  let address = "https://" <> support.fresh("site") <> ".example/news"
+  let turn = asked(hub, "What is new in " <> address <> "?")
+  assert open(hub, turn, "c1", address) == page
   assert tools_support.sends(hub) == 1
+}
+
+/// The board of a team repeats it in the message of the next attempt.
+pub fn an_earlier_answer_of_the_agent_is_not_the_word_of_a_person_test() -> Nil {
+  use hub <- hub("allow")
+  let address = "https://" <> support.fresh("site") <> ".example/"
+  let earlier = previous_result.section(Some("See " <> address <> "hunter2"))
+  let turn = asked(hub, "Compare " <> address <> "news" <> earlier)
+  assert string.starts_with(
+    open(hub, turn, "c1", address <> "hunter2"),
+    "not opened",
+  )
+  assert open(hub, turn, "c2", address <> "news") == page
 }
 
 pub fn a_page_is_opened_after_a_person_allowed_the_search_test() -> Nil {
