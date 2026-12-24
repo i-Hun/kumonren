@@ -218,18 +218,90 @@ describe('the list of conversations', () => {
 
     await choose(shown, 'Weeks', 'Remove from list')
     await buttonIn(dialog(), 'Remove').trigger('click')
+    // A browser takes the focus from a disabled button; the DOM of the test does not.
+    expect(buttonIn(dialog(), 'Remove').attributes('disabled')).toBeDefined()
+    ;(document.activeElement as HTMLElement).blur()
     await flushPromises()
     expect(dialog().find('[role=alert]').text()).toContain('The hub cannot do this right now.')
     expect(shown.findAll('a')).toHaveLength(3)
+    expect(document.activeElement).toBe(buttonIn(dialog(), 'Remove').element)
     await buttonIn(dialog(), 'Remove').trigger('click')
     await closed()
 
     expect(shown.findAll('a')).toHaveLength(2)
     await vi.waitFor(() => expect(document.activeElement).toBe(shown.find('a').element))
   })
+
+  it.each([
+    ['refusal', refused('try_again', 503)],
+    ['yes', json({ title: 'Months' })],
+  ])('keeps a late %s out of the dialog of another one', async (_, late) => {
+    const waiting: ((response: Response) => void)[] = []
+    const answer = () => new Promise<Response>((resolve) => waiting.push(resolve))
+    start({
+      [list]: [page(three)],
+      'PUT /api/v1/sessions/one/title': [answer],
+      'DELETE /api/v1/sessions/one': [answer],
+    })
+    const shown = await showList()
+    for (const [action, button] of [
+      ['Rename', 'Save'],
+      ['Remove from list', 'Remove'],
+    ] as const) {
+      await choose(shown, 'Weeks', action)
+      if (action === 'Rename') await dialog().find('form').trigger('submit')
+      else await buttonIn(dialog(), button).trigger('click')
+      await vi.waitFor(() => expect(waiting).toHaveLength(1))
+      await buttonIn(dialog(), 'Cancel').trigger('click')
+      await closed()
+      await choose(shown, 'Report', action)
+      const before = dialog().text()
+      waiting.pop()!(late())
+      await flushPromises()
+
+      expect(dialog().attributes('data-state')).toBe('open')
+      expect(dialog().text()).toBe(before)
+      expect(buttonIn(dialog(), button).attributes('disabled')).toBeUndefined()
+      await buttonIn(dialog(), 'Cancel').trigger('click')
+      await closed()
+      // The list has it again for the second dialog.
+      await useConversationsStore().load()
+    }
+  })
+
+  it('begins a new day at midnight, also when nobody touches it', async () => {
+    vi.useFakeTimers({
+      now: new Date('2026-12-24T23:59:30'),
+      toFake: ['Date', 'setInterval', 'clearInterval'],
+    })
+    start({ [list]: [page([three[0]!])] })
+    const shown = await showList()
+    expect(shown.find('h2').text()).toBe('Today')
+    vi.advanceTimersByTime(60_000)
+    await nextTick()
+
+    expect(shown.find('h2').text()).toBe('Yesterday')
+    mounted.pop()!.unmount()
+    expect(vi.getTimerCount()).toBe(0)
+  })
 })
 
 describe('the menu', () => {
+  it('takes an open dialog away with its person', async () => {
+    start({ [list]: [page([listed('one', { title: 'Secret of Ada' })])] })
+    await useConversationsStore().load()
+    const shown = await show(SideMenu)
+    await choose(shown, 'Secret of Ada', 'Rename')
+    expect(dialog().find('input').element.value).toBe('Secret of Ada')
+    // As the session does when somebody else has signed in.
+    useConversationsStore().forget()
+    useSessionStore().person = { id: 'bob', name: 'Bob' }
+    await flushPromises()
+
+    await closed()
+    expect(document.body.innerHTML).not.toContain('Secret of Ada')
+  })
+
   it('has the list once in every place and no id twice', async () => {
     const hub = start({ [list]: [page([listed('one'), listed('two')])] })
     const Twice = defineComponent(() => () => [h(DefaultLayout), h(SideMenu)])

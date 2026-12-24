@@ -173,6 +173,36 @@ describe('the conversations', () => {
     expect(hub.to('DELETE', `${path}/b`)[1]?.headers.get('x-form-key')).toBe('key-1')
   })
 
+  it('are read again after a refused change, as something was not as it looked', async () => {
+    const { conversations, names } = start({
+      [list]: [page([listed('b'), listed('a')]), page([listed('a')]), page([])],
+      [`PUT ${path}/b/title`]: [refused('unknown_session', 404)],
+      [`DELETE ${path}/a`]: [refused('unknown_session', 404)],
+    })
+    await conversations.load()
+    await conversations.rename(listed('b'), 'x')
+    await vi.waitFor(() => expect(names()).toEqual(['a']))
+    await conversations.remove(listed('a'))
+    await vi.waitFor(() => expect(names()).toEqual([]))
+  })
+
+  it('leave the end of the session to the sign-in', async () => {
+    const { conversations, session, names, cursors } = start({
+      [list]: [page([listed('a')]), refused('unauthorized', 401)],
+      [`PUT ${path}/a/title`]: [refused('unauthorized', 401)],
+      'GET /api/v1/sign-in': [json({ kind: 'token' })],
+    })
+    await conversations.load()
+    await conversations.rename(listed('a'), 'x')
+    expect(session.status).toBe('out')
+    expect(conversations.loading).toBe(false)
+    expect(cursors()).toHaveLength(1)
+
+    await conversations.load()
+    expect(conversations.problem).toBeNull()
+    expect(names()).toEqual(['a'])
+  })
+
   it('do not get a removed one back from a reading that began before', async () => {
     const old = later()
     const { conversations, names } = start({
