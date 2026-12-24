@@ -39,14 +39,12 @@ pub const period = "all"
 /// The longest that a model waits for a tool of an MCP server.
 const mcp_timeout_ms = 120_000
 
-/// The use case behind the message route: session id, request key, text and the
-/// name of the sandbox of the person.
+/// The message route: session id, request key, text and the person's sandbox.
 pub type AcceptMessage =
   fn(String, String, String, String) ->
     Result(sessions.Receipt, sessions.Refusal)
 
-/// The same for a message that names its agent. The last function writes that
-/// down in the transaction of the message, before its turn opens.
+/// For a named agent: the last function writes it down with the message.
 pub type AcceptForAgent =
   fn(
     String,
@@ -63,7 +61,6 @@ pub type Sandbox {
   Sandbox(url: String, name_of: fn(String) -> String, key: fn(String) -> String)
 }
 
-/// The bot of the company's Mattermost and what the hub keeps about it.
 pub type Mattermost {
   Mattermost(store: mattermost.Store, api: mattermost.Api)
 }
@@ -109,8 +106,8 @@ pub type Context {
     conversations: Conversations,
     /// Adds an entry to the action log that describes no change of its own.
     record: fn(audit.Action) -> Result(Nil, storage.Failure),
-    /// May work go on for a person who is not here. This and `may_start` can ask
-    /// the provider: never inside a transaction.
+    /// This and `may_start` can ask the provider: not inside a transaction.
+    /// May work go on for a person who is not here.
     is_active: fn(String) -> Result(Bool, people.Refusal),
     /// May new work start for a person who is not here.
     may_start: fn(String) -> Result(people.Start, people.Refusal),
@@ -129,6 +126,8 @@ pub type Context {
     journal: audit.Journal,
     /// The boards of tasks.
     tasks: tasks.Store,
+    /// The same boards for changes that go into the action log, as whose.
+    board_store: fn(audit.Actor) -> tasks.Store,
     documents: mcp_hub.DocumentStore,
     meter: fn(identity.Grant) -> models.Meter,
     answers: models.Answers,
@@ -201,6 +200,7 @@ pub fn build(
     input_tokens: config.input_tokens,
     journal: audit.postgres(db),
     tasks: tasks.postgres(db),
+    board_store: tasks.postgres_recorded(db, _),
     documents: mcp_hub.postgres(db),
     meter: claimed_meter(db, _),
     answers: models.postgres(db),

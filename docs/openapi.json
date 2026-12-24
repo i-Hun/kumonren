@@ -205,6 +205,72 @@
         }
       }
     },
+    "/api/v1/teams/{team}/board": {
+      "get": {
+        "summary": "The task board of a team, for its members: open tasks first, at most 100.",
+        "parameters": [{"$ref": "#/components/parameters/Team"}],
+        "responses": {
+          "200": {"description": "The board.", "content": {"application/json": {"schema": {"type": "object", "required": ["tasks"], "properties": {"tasks": {"type": "array", "items": {"$ref": "#/components/schemas/BoardTask"}}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "post": {
+        "summary": "Add a task. A repeat with the same key gives the same task.",
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/IdempotencyKey"}, {"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["title"], "properties": {"title": {"type": "string"}, "body": {"type": "string"}, "assignee": {"type": ["string", "null"], "description": "\"agent\" or the id of a current member. A person accepts what the agent did."}, "waits_for": {"type": "array", "items": {"type": "string"}}}}}}},
+        "responses": {
+          "200": {"description": "The task.", "content": {"application/json": {"schema": {"type": "object", "required": ["task", "replayed"], "properties": {"task": {"$ref": "#/components/schemas/BoardTaskWithBody"}, "replayed": {"type": "boolean"}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "unknown_session, unknown_task", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_task"]}}, "additionalProperties": false}}}},
+          "409": {"description": "idempotency_key_reused", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["idempotency_key_reused"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_body, invalid_idempotency_key, invalid_title, invalid_assignee, invalid_parents", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_idempotency_key", "invalid_title", "invalid_assignee", "invalid_parents"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/teams/{team}/board/{task}": {
+      "get": {
+        "summary": "A task with its attempts and the latest run of the agent.",
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/TaskId"}],
+        "responses": {
+          "200": {"description": "The task.", "content": {"application/json": {"schema": {"type": "object", "required": ["task", "attempts", "run"], "properties": {"task": {"$ref": "#/components/schemas/BoardTaskWithBody"}, "attempts": {"type": "array", "items": {"$ref": "#/components/schemas/Attempt"}}, "run": {"oneOf": [{"type": "object", "required": ["conversation", "turn_id", "state", "started_by"], "properties": {"conversation": {"type": "string"}, "turn_id": {"type": "string"}, "state": {"type": "string", "enum": ["running", "waiting", "stopping", "stopped", "done", "failed"]}, "started_by": {"type": "string"}}, "additionalProperties": false}, {"type": "null"}]}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "unknown_session, unknown_task", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_task"]}}, "additionalProperties": false}}}},
+          "422": {"description": "invalid_task_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_task_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/teams/{team}/board/{task}/actions": {
+      "post": {
+        "summary": "Act on a task. start, finish, release, accept, send_back, unblock and stop name the revision that the caller saw, and assign the assignment, so a repeat changes nothing.",
+        "description": "Any current member may release a task, also one that a person does. task_conversation_used: the caller wrote into the conversation of this attempt before the start, so the attempt is released and the next start uses the next revision.",
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/TaskId"}, {"$ref": "#/components/parameters/IdempotencyKey"}, {"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["action"], "properties": {"action": {"type": "string", "enum": ["assign", "start", "finish", "release", "accept", "send_back", "unblock", "stop", "cancel", "link", "unlink"]}, "revision": {"type": "integer"}, "assignee": {"type": ["string", "null"]}, "assignment": {"type": "integer"}, "result": {"type": ["string", "null"]}, "note": {"type": ["string", "null"]}, "waits_for": {"type": "array", "items": {"type": "string"}}}}}}},
+        "responses": {
+          "200": {"description": "The task after the action.", "content": {"application/json": {"schema": {"type": "object", "required": ["task", "replayed"], "properties": {"task": {"$ref": "#/components/schemas/BoardTaskWithBody"}, "replayed": {"type": "boolean"}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "invalid_form_key, not_assignee", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_form_key", "not_assignee"]}}, "additionalProperties": false}}}},
+          "404": {"description": "unknown_session, unknown_task", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_task"]}}, "additionalProperties": false}}}},
+          "409": {"description": "not_allowed, stale_claim, cycle, no_sandbox, task_conversation_used, idempotency_key_reused, turn_refused", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["not_allowed", "stale_claim", "cycle", "no_sandbox", "task_conversation_used", "idempotency_key_reused", "turn_refused"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_body, invalid_idempotency_key, invalid_action, invalid_revision, invalid_assignee, invalid_assignment, invalid_result, invalid_note, invalid_waits_for, invalid_task_id, invalid_parent_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_idempotency_key", "invalid_action", "invalid_revision", "invalid_assignee", "invalid_assignment", "invalid_result", "invalid_note", "invalid_waits_for", "invalid_task_id", "invalid_parent_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/connections": {
       "get": {
         "summary": "The MCP servers that want a key of the person, and those that have one.",
@@ -498,6 +564,7 @@
     "parameters": {
       "Name": {"name": "name", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "description": "Name of the conversation."},
       "Team": {"name": "team", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 63, "pattern": "^[a-z0-9-]{1,63}$"}, "description": "Name of a team of the person. Any other is answered 404 like an unknown conversation."},
+      "TaskId": {"name": "task", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 128}},
       "MemoryId": {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 128}, "description": "Id of a memory record."},
       "TurnId": {"name": "turn_id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$"}},
       "ApprovalId": {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 128}},
@@ -526,6 +593,9 @@
       "Turn": {"oneOf": [{"type": "object", "required": ["turn_id", "cost", "state"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["running", "stopping", "stopped"]}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["waiting"]}, "approval": {"$ref": "#/components/schemas/Approval"}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state", "answer", "private_draft"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["done"]}, "answer": {"type": "string"}, "private_draft": {"type": "string"}}, "additionalProperties": false}, {"type": "object", "required": ["turn_id", "cost", "state", "code"], "properties": {"turn_id": {"type": "string"}, "cost": {"$ref": "#/components/schemas/Cost"}, "state": {"type": "string", "enum": ["failed"]}, "code": {"type": "string"}}, "additionalProperties": false}, {"type": "null"}]},
       "Message": {"type": "object", "required": ["sequence", "text", "correction_read", "turn"], "properties": {"sequence": {"type": "integer"}, "text": {"type": "string"}, "correction_read": {"type": ["boolean", "null"]}, "turn": {"$ref": "#/components/schemas/Turn"}}, "additionalProperties": false},
       "TurnEvent": {"type": "object", "required": ["sequence", "turn_id", "kind", "facts", "created_at"], "properties": {"sequence": {"type": "integer"}, "turn_id": {"type": "string"}, "kind": {"type": "string"}, "facts": {"type": "object", "description": "Numbers and codes by name, by kind of the event."}, "created_at": {"type": "string", "description": "RFC 3339, UTC"}, "text": {"type": ["string", "null"], "description": "Only of a part of a reply; null when the text was deleted."}}, "additionalProperties": false},
+      "BoardTask": {"type": "object", "required": ["id", "title", "status", "assignee", "assignment", "revision", "waits_for", "block"], "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "status": {"type": "string", "enum": ["todo", "ready", "running", "blocked", "review", "done", "cancelled"]}, "assignee": {"type": ["string", "null"], "description": "\"agent\", a person or nobody."}, "assignment": {"type": "integer", "description": "How many times the assignee changed."}, "revision": {"type": "integer", "description": "The number of the latest attempt."}, "waits_for": {"type": "array", "items": {"type": "string"}}, "block": {"oneOf": [{"type": "object", "required": ["reason", "note"], "properties": {"reason": {"type": "string", "enum": ["needs_input", "no_access", "transient"]}, "note": {"type": "string"}}, "additionalProperties": false}, {"type": "null"}]}}, "additionalProperties": false},
+      "BoardTaskWithBody": {"type": "object", "required": ["id", "title", "status", "assignee", "assignment", "revision", "waits_for", "block", "body"], "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "status": {"type": "string", "enum": ["todo", "ready", "running", "blocked", "review", "done", "cancelled"]}, "assignee": {"type": ["string", "null"], "description": "\"agent\", a person or nobody."}, "assignment": {"type": "integer", "description": "How many times the assignee changed."}, "revision": {"type": "integer", "description": "The number of the latest attempt."}, "waits_for": {"type": "array", "items": {"type": "string"}}, "block": {"oneOf": [{"type": "object", "required": ["reason", "note"], "properties": {"reason": {"type": "string", "enum": ["needs_input", "no_access", "transient"]}, "note": {"type": "string"}}, "additionalProperties": false}, {"type": "null"}]}, "body": {"type": "string"}}, "additionalProperties": false},
+      "Attempt": {"type": "object", "required": ["revision", "who", "result", "note", "answer"], "properties": {"revision": {"type": "integer"}, "who": {"type": "string"}, "result": {"type": ["string", "null"]}, "note": {"type": ["string", "null"]}, "answer": {"type": ["string", "null"], "enum": ["accepted", "sent_back", "unblocked", null]}}, "additionalProperties": false},
       "Memory": {"type": "object", "required": ["id", "text", "origin", "created_at", "updated_at"], "properties": {"id": {"type": "string"}, "text": {"type": "string"}, "origin": {"type": "object", "required": ["author", "kind"], "properties": {"author": {"type": "string"}, "kind": {"type": "string", "enum": ["person", "shared"]}, "source_id": {"type": "string", "description": "For shared: the record that was copied. It may be gone."}}, "additionalProperties": false}, "created_at": {"type": "string"}, "updated_at": {"type": "string"}}, "additionalProperties": false},
       "Task": {"type": "object", "required": ["id", "title", "status", "parts"], "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "body": {"type": "string", "description": "Left out of a done or cancelled task in a list."}, "status": {"type": "string", "enum": ["todo", "ready", "running", "blocked", "review", "done", "cancelled"]}, "parts": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false},
       "Connection": {"type": "object", "required": ["server", "description", "connected"], "properties": {"server": {"type": "string"}, "description": {"type": "string", "description": "Empty when the person has a key and may not use the server now."}, "connected": {"type": "boolean", "description": "The person has given a key for it. False also when the server has moved since."}}, "additionalProperties": false},

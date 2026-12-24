@@ -6,25 +6,21 @@ import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/http/request.{type Request as HttpRequest} as http_request
 import gleam/http/response.{type Response as HttpResponse}
 import gleam/list
-import gleam/option.{None, Some}
 import gleam/result
-import hub/access
 import hub/api_caller.{type Caller}
-import hub/approval_api
 import hub/browser_session_api
 import hub/connections_api
 import hub/context.{type Context}
+import hub/conversation_api
 import hub/memory_api
-import hub/reply
-import hub/session_api
 import hub/skill_access_api
 import hub/skill_proposals_api
 import hub/skills_api
 import hub/tasks_api
+import hub/team_board
 import hub/turn_events
 import mist
 import people.{type Person}
-import sessions
 import wisp.{type Request, type Response}
 
 pub type Route {
@@ -65,23 +61,35 @@ pub fn routes() -> List(Route) {
       WithoutSession(browser_session_api.sign_out),
     ),
     Route(Get, ["me"], AboutCaller(browser_session_api.me)),
-    Route(Post, ["sessions", "{name}", "messages"], personal(send_message)),
-    Route(Get, ["sessions", "{name}"], personal(read_session)),
+    Route(
+      Post,
+      ["sessions", "{name}", "messages"],
+      Answer(conversation_api.personal(conversation_api.send_message)),
+    ),
+    Route(
+      Get,
+      ["sessions", "{name}"],
+      Answer(conversation_api.personal(conversation_api.read_session)),
+    ),
     Route(
       Post,
       ["sessions", "{name}", "turns", "{turn_id}", "stop"],
-      personal(stop_turn),
+      Answer(conversation_api.personal(conversation_api.stop_turn)),
     ),
     Route(
       Post,
       ["teams", "{team}", "sessions", "{name}", "messages"],
-      of_team(send_message),
+      Answer(conversation_api.of_team(conversation_api.send_message)),
     ),
-    Route(Get, ["teams", "{team}", "sessions", "{name}"], of_team(read_session)),
+    Route(
+      Get,
+      ["teams", "{team}", "sessions", "{name}"],
+      Answer(conversation_api.of_team(conversation_api.read_session)),
+    ),
     Route(
       Post,
       ["teams", "{team}", "sessions", "{name}", "turns", "{turn_id}", "stop"],
-      of_team(stop_turn),
+      Answer(conversation_api.of_team(conversation_api.stop_turn)),
     ),
     Route(
       Post,
@@ -89,12 +97,20 @@ pub fn routes() -> List(Route) {
         "teams", "{team}", "sessions", "{name}", "turns", "{turn_id}",
         "approvals", "{id}",
       ],
-      of_team(answer_card),
+      Answer(conversation_api.of_team(conversation_api.answer_card)),
     ),
     Route(Get, ["board"], Answer(read_board)),
     Route(Get, ["connections"], Answer(connections_api.index)),
     Route(Post, ["connections", "{server}"], Answer(connections_api.begin)),
     Route(Delete, ["connections", "{server}"], Answer(connections_api.forget)),
+    Route(Get, ["teams", "{team}", "board"], Answer(team_tasks)),
+    Route(Post, ["teams", "{team}", "board"], Answer(add_team_task)),
+    Route(Get, ["teams", "{team}", "board", "{task}"], Answer(team_task)),
+    Route(
+      Post,
+      ["teams", "{team}", "board", "{task}", "actions"],
+      Answer(change_team_task),
+    ),
     Route(Get, ["memories"], Answer(memory_api.index)),
     Route(Post, ["memories"], Answer(memory_api.add)),
     Route(Put, ["memories", "{id}"], Answer(memory_api.correct)),
@@ -143,36 +159,10 @@ pub fn routes() -> List(Route) {
     Route(
       Post,
       ["sessions", "{name}", "turns", "{turn_id}", "approvals", "{id}"],
-      personal(answer_card),
+      Answer(conversation_api.personal(conversation_api.answer_card)),
     ),
     Route(Get, ["turns", "{turn_id}", "events"], Stream(read_events)),
   ]
-}
-
-/// Whose agent a conversation is with.
-type Agent {
-  Personal
-  Team(name: String)
-}
-
-/// A route of a conversation, the same for both agents. `values` start with the
-/// name of the conversation.
-type Conversation =
-  fn(Request, Context, Person, Agent, List(String)) -> Response
-
-fn personal(serve: Conversation) -> Run {
-  Answer(fn(request, context, person, values) {
-    serve(request, context, person, Personal, values)
-  })
-}
-
-fn of_team(serve: Conversation) -> Run {
-  Answer(fn(request, context, person, values) {
-    case values {
-      [team, ..values] -> serve(request, context, person, Team(team), values)
-      [] -> wisp.not_found()
-    }
-  })
 }
 
 /// The handler of the server: a streaming route goes to Mist, every other
@@ -272,93 +262,6 @@ fn values(
   }
 }
 
-/// A turn of a team gets a sandbox of its own, so without sandboxes its
-/// message is refused before anything is stored.
-fn send_message(
-  request: Request,
-  context: Context,
-  person: Person,
-  agent: Agent,
-  values: List(String),
-) -> Response {
-  let accept = fn(sandbox_name) {
-    session_api.accept_message(request, context, _, sandbox_name)
-  }
-  use name <- only(values)
-  case agent {
-    Personal ->
-      access.open_conversation(context, person, name, accept(person.id))
-    Team(team) -> {
-      use <- access.require_member(context, person, team)
-      case access.sandbox(context) {
-        None -> reply.problem("no_sandbox", 409)
-        Some(_) ->
-          access.open_team_conversation(
-            context,
-            person,
-            team,
-            name,
-            accept(sessions.per_turn_sandbox),
-          )
-      }
-    }
-  }
-}
-
-fn only(values: List(String), next: fn(String) -> Response) -> Response {
-  case values {
-    [value] -> next(value)
-    _ -> wisp.not_found()
-  }
-}
-
-/// The conversation that is there already.
-fn found(
-  context: Context,
-  person: Person,
-  agent: Agent,
-  name: String,
-  next: fn(String) -> Response,
-) -> Response {
-  case agent {
-    Personal -> access.require_conversation(context, person, name, next)
-    Team(team) ->
-      access.require_team_conversation(context, person, team, name, next)
-  }
-}
-
-fn read_session(
-  _request: Request,
-  context: Context,
-  person: Person,
-  agent: Agent,
-  values: List(String),
-) -> Response {
-  case values {
-    [name] -> {
-      use session_id <- found(context, person, agent, name)
-      session_api.read_session(context, session_id, name)
-    }
-    _ -> wisp.not_found()
-  }
-}
-
-fn stop_turn(
-  _request: Request,
-  context: Context,
-  person: Person,
-  agent: Agent,
-  values: List(String),
-) -> Response {
-  case values {
-    [name, turn_id] -> {
-      use session_id <- found(context, person, agent, name)
-      session_api.stop_turn(context, session_id, turn_id)
-    }
-    _ -> wisp.not_found()
-  }
-}
-
 fn read_board(
   _request: Request,
   context: Context,
@@ -368,22 +271,50 @@ fn read_board(
   tasks_api.board(context, person.id)
 }
 
-fn answer_card(
-  request: Request,
+fn team_tasks(
+  _request: Request,
   context: Context,
   person: Person,
-  agent: Agent,
   values: List(String),
 ) -> Response {
   case values {
-    [name, turn_id, id] -> {
-      use session_id <- found(context, person, agent, name)
-      approval_api.answer(
-        request,
-        context,
-        approval_api.Answer(person.id, session_id, turn_id, id),
-      )
-    }
+    [team] -> team_board.list(context, person, team)
+    _ -> wisp.not_found()
+  }
+}
+
+fn add_team_task(
+  request: Request,
+  context: Context,
+  person: Person,
+  values: List(String),
+) -> Response {
+  case values {
+    [team] -> team_board.create(request, context, person, team)
+    _ -> wisp.not_found()
+  }
+}
+
+fn team_task(
+  _request: Request,
+  context: Context,
+  person: Person,
+  values: List(String),
+) -> Response {
+  case values {
+    [team, task] -> team_board.read(context, person, team, task)
+    _ -> wisp.not_found()
+  }
+}
+
+fn change_team_task(
+  request: Request,
+  context: Context,
+  person: Person,
+  values: List(String),
+) -> Response {
+  case values {
+    [team, task] -> team_board.act(request, context, person, team, task)
     _ -> wisp.not_found()
   }
 }
