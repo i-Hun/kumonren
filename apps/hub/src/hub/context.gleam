@@ -14,8 +14,8 @@ import hub/company
 import hub/config.{type Config}
 import hub/gateway.{type Gateway}
 import hub/mattermost/settings as mattermost_settings
+import hub/model_meter
 import hub/model_profile.{type ModelProfile}
-import hub/model_record
 import hub/reports
 import hub/turn_events/watcher
 import hub/web_ui
@@ -45,6 +45,17 @@ const mcp_timeout_ms = 120_000
 pub type AcceptMessage =
   fn(String, String, String, String) ->
     Result(sessions.Receipt, sessions.Refusal)
+
+/// The same for a message that names its agent. The last function writes that
+/// down in the transaction of the message, before its turn opens.
+pub type AcceptForAgent =
+  fn(
+    String,
+    String,
+    String,
+    String,
+    fn(pog.Connection) -> Result(Nil, sessions.Refusal),
+  ) -> Result(sessions.Receipt, sessions.Refusal)
 
 /// The launcher of the sandboxes, one for each person.
 pub type Sandbox {
@@ -108,6 +119,7 @@ pub type Context {
     /// Authority for launcher callbacks only, never included in engine grants.
     launcher_token: Option(String),
     accept_message: AcceptMessage,
+    accept_for_agent: AcceptForAgent,
     turns: sessions.TurnStore,
     /// For a write of two modules in one transaction.
     db: pog.Connection,
@@ -120,6 +132,8 @@ pub type Context {
     watcher: process.Name(watcher.Message),
     /// The boards of tasks.
     tasks: tasks.Store,
+    /// The same boards for changes that go into the action log, as whose.
+    board_store: fn(audit.Actor) -> tasks.Store,
     documents: mcp_hub.DocumentStore,
     meter: fn(identity.Grant) -> models.Meter,
     answers: models.Answers,
@@ -182,7 +196,11 @@ pub fn build(
     engine_token: config.engine_token,
     launcher_token: option.map(config.launcher, fn(launcher) { launcher.token }),
     accept_message: fn(session_id, request_key, text, sandbox_name) {
-      accept_and_open(db, session_id, request_key, text, sandbox_name)
+      use _ <- accept_and_open(db, session_id, request_key, text, sandbox_name)
+      Ok(Nil)
+    },
+    accept_for_agent: fn(session_id, request_key, text, sandbox_name, choose) {
+      accept_and_open(db, session_id, request_key, text, sandbox_name, choose)
     },
     turns:,
     db:,
@@ -191,8 +209,9 @@ pub fn build(
     journal: audit.postgres(db),
     watcher: process.new_name("turn_watcher"),
     tasks: tasks.postgres(db),
+    board_store: tasks.postgres_recorded(db, _),
     documents: mcp_hub.postgres(db),
-    meter: claimed_meter(db, _),
+    meter: model_meter.claimed(db, _),
     answers: models.postgres(db),
     provider:,
     model: config.model,
@@ -251,83 +270,11 @@ fn conversations(db: pog.Connection) -> Conversations {
     find_team: fn(person, team, name) {
       rights.find_team_session(store, person:, team:, name:)
     },
-    right: session_right(store, _),
+    right: model_meter.session_right(store, _),
     may_use: fn(person, scope) {
       rights.check(store, person:, action: rights.Use, scope:)
     },
   )
-}
-
-fn session_right(
-  store: rights.Store,
-  session_id: String,
-) -> Result(rights.SessionRight, rights.Refusal) {
-  rights.session_right(store, session_id:, otherwise: people.local_user.id)
-}
-
-fn claimed_meter(db: pog.Connection, grant: identity.Grant) -> models.Meter {
-  models.guarded_meter(
-    db,
-    lock_for_model(_, grant),
-    payers(_, grant.session_id),
-    model_record.admitted(_, grant),
-    model_record.refused(db, grant, _),
-  )
-}
-
-fn lock_for_model(
-  tx: pog.Connection,
-  grant: identity.Grant,
-) -> Result(Nil, models.MeterError) {
-  let identity.Grant(session_id:, turn_id:, claim_number:, ..) = grant
-  case sessions.lock_claim(tx, session_id, turn_id, claim_number) {
-    Ok(_) -> Ok(Nil)
-    Error(refusal) ->
-      Error(case refusal {
-        sessions.ClaimLost -> models.admission_denied("claim_lost")
-        sessions.TurnStopped -> models.admission_denied("turn_stopped")
-        sessions.TurnFinished -> models.admission_denied("turn_finished")
-        sessions.TryAgain -> models.meter_unavailable
-        sessions.InvalidSessionId
-        | sessions.InvalidRequestKey
-        | sessions.InvalidTurnId
-        | sessions.InvalidClaimKey
-        | sessions.InvalidCode
-        | sessions.InvalidSandboxName
-        | sessions.InvalidClaimNumber
-        | sessions.InvalidLease
-        | sessions.InvalidSequence
-        | sessions.EmptyText
-        | sessions.EmptyAnswer
-        | sessions.NullCharacter
-        | sessions.TextTooLong(_)
-        | sessions.RequestKeyReused
-        | sessions.TurnIdReused
-        | sessions.UnknownMessage
-        | sessions.UnknownTurn
-        | sessions.UnknownSession
-        | sessions.NotClaimed
-        | sessions.StopNotRequested
-        | sessions.ClaimFinished
-        | sessions.StoreDefect(_) ->
-          models.meter_refused(string.inspect(refusal))
-      })
-  }
-}
-
-/// The accounts that a request of this session counts for: its owner and each
-/// of their teams at this moment. A session without an owner is the local
-/// user's, as in `hub/access`.
-pub fn payers(
-  tx: pog.Connection,
-  session_id: String,
-) -> Result(List(String), models.MeterError) {
-  use right <- result.map(
-    session_right(rights.in_transaction(tx), session_id)
-    |> result.map_error(model_record.unknown_rights),
-  )
-  let teams = list.filter(right.scopes, string.starts_with(_, "team/"))
-  ["person/" <> right.person, ..teams]
 }
 
 /// Writes the configured limit of the budget.
@@ -344,12 +291,14 @@ pub fn set_budget(
 }
 
 /// Commit receipt and scheduling together. A correction already has a target.
+/// `choose` runs only for a new message.
 fn accept_and_open(
   db: pog.Connection,
   session_id: String,
   request_key: String,
   text: String,
   sandbox_name: String,
+  choose: fn(pog.Connection) -> Result(Nil, sessions.Refusal),
 ) -> Result(sessions.Receipt, sessions.Refusal) {
   use tx <- storage.transaction(db, fn(failure) {
     case failure {
@@ -366,6 +315,10 @@ fn accept_and_open(
     text:,
     sandbox_name:,
   ))
+  use _ <- result.try(case receipt {
+    sessions.Accepted(..) -> choose(tx)
+    sessions.Replayed(..) -> Ok(Nil)
+  })
   sessions.open_turn(
     turns,
     turn_id: new_turn_id(),

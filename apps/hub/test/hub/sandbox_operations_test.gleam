@@ -168,6 +168,31 @@ pub fn a_signed_nonpersonal_grant_cannot_open_the_personal_sandbox_test() -> Nil
   assert post(ctx, launcher, "admit", request).0 == 403
 }
 
+/// The key of the sandbox may be known from another turn of the person.
+pub fn an_agent_opens_a_sandbox_only_when_it_names_one_test() -> Nil {
+  use ctx, name <- personal
+  let turn = support.claimed(ctx, support.fresh("session"))
+  let assert Ok(grant) =
+    identity.verify_turn_token(ctx.turn_key, ctx.clock, turn.token, turn.id)
+  let admit = fn(tools) {
+    let written_agent = Some("team/ops/on-call:1")
+    let assert Ok(token) =
+      identity.issue_turn_token(
+        ctx.turn_key,
+        ctx.clock,
+        identity.Grant(..grant, tools:, written_agent:),
+        60,
+      )
+    let written = support.Turn(..turn, token:)
+    let id = operation()
+    #(post(ctx, launcher, "admit", proof(written, name, "command", id)).0, id)
+  }
+  assert admit(["send"]).0 == 403
+  let #(status, id) = admit(["send", "sandbox"])
+  assert status == 204
+  assert finish(ctx, launcher, id) == #(204, "")
+}
+
 pub fn a_misdirected_admission_never_finishes_an_operation_test() -> Nil {
   use ctx, name <- personal
   let turn = support.claimed(ctx, support.fresh("session"))

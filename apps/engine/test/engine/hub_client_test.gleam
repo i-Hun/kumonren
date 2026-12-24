@@ -22,6 +22,7 @@ fn claimed(claim_seconds: Int) -> hub_client.Turn {
     sandbox: None,
     profile: model_profile.Guided,
     sees_images: False,
+    agent: None,
   )
 }
 

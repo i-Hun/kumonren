@@ -85,7 +85,9 @@ fn boards_at(
   started: actor.Started(pog.Connection),
   run: fn(Context) -> a,
 ) -> a {
-  let answer = run(Context(..context, tasks: tasks.postgres(started.data)))
+  let store = tasks.postgres(started.data)
+  let answer =
+    run(Context(..context, tasks: store, board_store: fn(_) { store }))
   process.send_exit(started.pid)
   answer
 }

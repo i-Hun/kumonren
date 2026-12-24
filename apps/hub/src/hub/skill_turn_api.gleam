@@ -2,26 +2,25 @@
 //// session. It never writes one. The agent of a team reads only what the team
 //// and everyone may use: nothing of the person's own.
 ////
-//// A person publishes in their own scope without a second pair of eyes, so
-//// such a skill reaches no agent but their own one, shared or not. An agent
-//// that people wrote is no skill.
+//// An agent that people wrote is no skill, and it reads only those that it
+//// names.
 
 import gleam/bool
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{type Option}
 import gleam/result
 import gleam/string
 import hub/access
 import hub/context.{type Context}
 import hub/reply
 import hub/skill_replies
-import hub/skills.{type Stop, Skill}
+import hub/skills.{type Stop, Address, Skill}
 import hub/turn_access
+import hub/written_agent
 import registry
-import rights
 import skill_hub
 import wisp.{type Request, type Response}
 
@@ -43,12 +42,17 @@ pub fn call(request: Request, context: Context, turn_id: String) -> Response {
   case decode.run(body, decoder()) {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(wanted) ->
-      case access.right_of(context, grant.session_id) {
-        Ok(right) ->
-          act(context, right.person, right.team, wanted)
+      case
+        access.right_of(context, grant.session_id),
+        written_agent.of(context, grant)
+      {
+        Ok(right), Ok(agent) -> {
+          let named = written_agent.names_skill(agent)
+          act(context, right.person, right.team, named, wanted)
           |> result.map(content)
           |> skill_replies.answer
-        Error(Nil) -> reply.problem("try_again", 503)
+        }
+        _, _ -> reply.problem("try_again", 503)
       }
   }
 }
@@ -69,52 +73,44 @@ fn decoder() -> Decoder(Wanted) {
   }
 }
 
+/// Some skills are kept out by `named`, which gets the scope and the name.
 fn act(
   context: Context,
   owner: String,
   team: Option(String),
+  named: fn(String, String) -> Bool,
   wanted: Wanted,
 ) -> Result(String, Stop) {
-  use usable <- result.try(skills.scopes(context, owner, rights.Use))
-  let scopes = case team {
-    None -> usable
-    Some(team) ->
-      list.filter(usable, fn(scope) { scope == team || scope == "company" })
-  }
-  let store = skill_hub.postgres(context.db)
   case wanted {
-    Find(words) ->
+    Find(words) -> {
+      use scopes <- result.try(skills.working(context, owner, team))
+      let store = skill_hub.postgres(context.db)
       skill_hub.find_skills(store, scopes:, label: skills.in_use, words:)
       |> result.map(fn(found) {
         list.filter(found, fn(skill) {
-          !skill.agent && vouched(skill.scope, owner, team)
+          !skill.agent
+          && skills.vouched(skill.scope, owner, team)
+          && named(skill.scope, skill.name)
         })
         |> listed
       })
+      |> result.map_error(Skill)
+    }
     Read(scope, name) -> {
-      use <- bool.guard(
-        when: !vouched(scope, owner, team),
-        return: Error(skill_hub.Refused(registry.NotFound)),
-      )
-      use skill <- result.try(skill_hub.read_skill(
-        store,
-        scopes:,
-        scope:,
-        name:,
-        label: skills.in_use,
+      let absent = Error(Skill(skill_hub.Refused(registry.NotFound)))
+      use <- bool.guard(when: !named(scope, name), return: absent)
+      use skill <- result.try(skills.read_working(
+        context,
+        owner,
+        team,
+        Address(scope, name),
       ))
       case skill.agent {
-        True -> Error(skill_hub.Refused(registry.NotFound))
+        True -> absent
         False -> Ok(shown(skill))
       }
     }
   }
-  |> result.map_error(Skill)
-}
-
-fn vouched(scope: String, owner: String, team: Option(String)) -> Bool {
-  !string.starts_with(scope, "personal/")
-  || { team == None && scope == "personal/" <> owner }
 }
 
 fn listed(found: List(skill_hub.Found)) -> String {
