@@ -3,7 +3,7 @@
 //// and everyone may use: nothing of the person's own.
 ////
 //// A person publishes in their own scope without a second pair of eyes, so
-//// such a skill reaches no agent but theirs, shared or not.
+//// such a skill reaches no agent but their own one, shared or not.
 
 import gleam/bool
 import gleam/dynamic/decode.{type Decoder}
@@ -26,6 +26,9 @@ import wisp.{type Request, type Response}
 
 /// The most skills that one list names: more would not fit a tool result.
 const list_limit = 100
+
+/// How much of a description a list shows.
+const description_limit = 200
 
 type Wanted {
   Find(words: String)
@@ -85,11 +88,12 @@ fn act(
     Find(words) ->
       skill_hub.find_skills(store, scopes:, label: skills.in_use, words:)
       |> result.map(fn(found) {
-        listed(list.filter(found, fn(skill) { vouched(skill.scope, owner) }))
+        list.filter(found, fn(skill) { vouched(skill.scope, owner, team) })
+        |> listed
       })
     Read(scope, name) -> {
       use <- bool.guard(
-        when: !vouched(scope, owner),
+        when: !vouched(scope, owner, team),
         return: Error(skill_hub.Refused(registry.NotFound)),
       )
       skill_hub.read_skill(store, scopes:, scope:, name:, label: skills.in_use)
@@ -99,8 +103,9 @@ fn act(
   |> result.map_error(Skill)
 }
 
-fn vouched(scope: String, owner: String) -> Bool {
-  scope == "personal/" <> owner || !string.starts_with(scope, "personal/")
+fn vouched(scope: String, owner: String, team: Option(String)) -> Bool {
+  !string.starts_with(scope, "personal/")
+  || { team == None && scope == "personal/" <> owner }
 }
 
 fn listed(found: List(skill_hub.Found)) -> String {
@@ -116,12 +121,16 @@ fn listed(found: List(skill_hub.Found)) -> String {
   }
 }
 
-/// One skill in one line, whatever its description holds.
+/// One skill in one line of bounded size, whatever its description holds.
 fn line(skill: skill_hub.Found) -> String {
   let description =
     skill.description
+    |> string.replace("\r\n", " ")
     |> string.replace("\r", " ")
     |> string.replace("\n", " ")
+    |> string.to_utf_codepoints
+    |> list.take(description_limit)
+    |> string.from_utf_codepoints
   skill.scope <> " " <> skill.name <> ": " <> description
 }
 

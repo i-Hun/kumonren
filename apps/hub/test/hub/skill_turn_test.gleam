@@ -1,6 +1,7 @@
 //// The skills that an agent reads during a turn, through the router on
 //// PostgreSQL.
 
+import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{None}
@@ -61,13 +62,23 @@ fn team_turn(context: Context, person: Person, team: String) -> Turn {
 
 /// A skill in use whose text names its scope.
 fn skill(db: pog.Connection, scope: String, name: String) -> Nil {
+  described(db, scope, name, "Kept by " <> scope <> ".")
+}
+
+/// `description` is written into the front matter as it is.
+fn described(
+  db: pog.Connection,
+  scope: String,
+  name: String,
+  description: String,
+) -> Nil {
   let store = skill_hub.postgres(db)
   let text =
     "---\nname: "
     <> name
-    <> "\ndescription: Kept by "
-    <> scope
-    <> ".\n---\nWords of "
+    <> "\ndescription: "
+    <> description
+    <> "\n---\nWords of "
     <> scope
     <> ".\n"
   let assert Ok(_) =
@@ -191,6 +202,8 @@ pub fn the_agent_of_a_team_reads_nothing_of_the_person_test() {
   let name = support.fresh("s")
   list.each([own, asked, other, outside, "company"], skill(db, _, name))
   share(db, outside, name, own)
+  // Not even what they share with the team themself.
+  share(db, own, name, asked)
   let turn = team_turn(context, person, team)
   let found = list_named(context, turn, name)
   assert string.contains(found, asked <> " " <> name)
@@ -202,6 +215,24 @@ pub fn the_agent_of_a_team_reads_nothing_of_the_person_test() {
   assert read(context, turn, own, name) == unknown
   assert read(context, turn, other, name) == unknown
   assert read(context, turn, outside, name) == unknown
+}
+
+pub fn one_list_is_bounded_and_keeps_each_skill_to_one_line_test() {
+  use db <- support.with_database
+  let context = support.hub(db, None)
+  let person = someone(db, "Reader")
+  let own = "personal/" <> person.id
+  let stem = support.fresh("s")
+  let long = "\"First\\r\\nsecond\\nthird " <> string.repeat("x", 300) <> "\""
+  list.index_map(list.repeat(Nil, 101), fn(_, number) {
+    described(db, own, stem <> "-" <> int.to_string(number), long)
+  })
+  let turn = own_turn(context, person)
+  let found = support.text_of(list_named(context, turn, stem), "content")
+  let lines = string.split(found, "\n")
+  assert list.length(lines) == 101
+  assert !string.contains(found, "\r")
+  assert list.all(lines, fn(line) { string.length(line) < 400 })
 }
 
 pub fn only_the_engine_that_holds_the_turn_reads_test() {

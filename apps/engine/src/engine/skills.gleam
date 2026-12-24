@@ -13,7 +13,7 @@ import gleam/result
 const name = "skills"
 
 const description =
-  "Instructions for kinds of work that your people wrote and reviewed. list shows those you may use and what each is for; words narrows the list. read gives one, named by its scope and name from the list."
+  "Instructions for kinds of work that your people wrote and published. list shows those you may use and what each is for; words narrows the list. read gives one, named by its scope and name from the list."
 
 pub fn tool() -> agent_loop.TurnTool {
   agent_loop.shared_tool(
