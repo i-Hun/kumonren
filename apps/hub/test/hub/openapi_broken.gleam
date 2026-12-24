@@ -6,6 +6,7 @@ import envoy
 import gleam/erlang/process
 import gleam/list
 import gleam/otp/actor
+import gleam/result
 import gleam/string
 import hub/context.{type Context, Context}
 import people
@@ -51,16 +52,31 @@ pub fn no_cost(context: Context) -> Context {
 /// Every store that reads the pool of the hub meets a database that is not
 /// there.
 pub fn database_away(context: Context, run: fn(Context) -> a) -> a {
-  database_at(context, "postgres://nobody@127.0.0.1:1/none", run)
+  let assert Ok(config) = away()
+  database_at(context, config, run)
 }
 
 /// The same stores meet a database without their tables.
 pub fn database_defect(context: Context, run: fn(Context) -> a) -> a {
-  database_at(context, without_tables(), run)
+  let assert Ok(config) = pool(without_tables())
+  database_at(context, config, run)
 }
 
-fn database_at(context: Context, url: String, run: fn(Context) -> a) -> a {
-  let assert Ok(config) = storage.pool(process.new_name("broken"), url, 1)
+fn pool(url: String) -> Result(pog.Config, storage.PoolError) {
+  storage.pool(process.new_name("broken"), url, 1)
+}
+
+/// Nothing listens there, so a request need not wait two seconds in the queue.
+fn away() -> Result(pog.Config, storage.PoolError) {
+  pool("postgres://nobody@127.0.0.1:1/none")
+  |> result.map(pog.queue_interval(_, 20))
+}
+
+fn database_at(
+  context: Context,
+  config: pog.Config,
+  run: fn(Context) -> a,
+) -> a {
   let assert Ok(started) = pog.start(config)
   let people = people.postgres(started.data)
   let keys = api_keys.postgres(started.data)
@@ -71,16 +87,17 @@ fn database_at(context: Context, url: String, run: fn(Context) -> a) -> a {
 
 /// The boards are in a database that is not there.
 pub fn boards_away(context: Context, run: fn(Context) -> a) -> a {
-  boards_at(context, "postgres://nobody@127.0.0.1:1/none", run)
+  let assert Ok(config) = away()
+  boards_at(context, config, run)
 }
 
 /// The boards are in a database without their tables.
 pub fn boards_defect(context: Context, run: fn(Context) -> a) -> a {
-  boards_at(context, without_tables(), run)
+  let assert Ok(config) = pool(without_tables())
+  boards_at(context, config, run)
 }
 
-fn boards_at(context: Context, url: String, run: fn(Context) -> a) -> a {
-  let assert Ok(config) = storage.pool(process.new_name("broken"), url, 1)
+fn boards_at(context: Context, config: pog.Config, run: fn(Context) -> a) -> a {
   let assert Ok(started) = pog.start(config)
   let store = tasks.postgres(started.data)
   let answer =

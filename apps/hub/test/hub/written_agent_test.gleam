@@ -127,6 +127,7 @@ pub fn an_agent_has_only_what_it_names_test() -> Nil {
   assert read(skill) == 200
   assert read(other) == 404
   assert ask(context, turn, "tasks", [#("action", "list")]).0 == 403
+  assert ask(context, turn, "files", [#("action", "list")]).0 == 403
 }
 
 pub fn an_agent_that_names_the_tools_of_the_hub_has_them_test() -> Nil {

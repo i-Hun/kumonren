@@ -32,7 +32,7 @@ Rules for coding agents. Read [docs/CODE.md](docs/CODE.md) before writing code.
 
 ## Commands
 
-Run them inside the package you changed. Tests of `packages/api_keys`, `packages/approvals`, `packages/audit`, `packages/history`, `packages/images`, `packages/jobs`, `packages/mattermost`, `packages/mcp_calls`, `packages/mcp_hub`, `packages/memory`, `packages/models`, `packages/people`, `packages/registry`, `packages/rights`, `packages/sessions`, `packages/skill_hub`, `packages/storage`, `packages/tasks` and `packages/usage` need `DATABASE_URL` and `scripts/migrate.sh`.
+Run them inside the package you changed. Tests of `packages/api_keys`, `packages/approvals`, `packages/audit`, `packages/files`, `packages/history`, `packages/images`, `packages/jobs`, `packages/mattermost`, `packages/mcp_calls`, `packages/mcp_hub`, `packages/memory`, `packages/models`, `packages/people`, `packages/registry`, `packages/rights`, `packages/sessions`, `packages/skill_hub`, `packages/storage`, `packages/tasks` and `packages/usage` need `DATABASE_URL` and `scripts/migrate.sh`.
 
 ```sh
 gleam format src test
