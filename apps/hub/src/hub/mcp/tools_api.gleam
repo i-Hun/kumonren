@@ -226,9 +226,10 @@ fn keyed(
   next: fn(Result(Option(#(String, String)), String)) -> Response,
 ) -> Response {
   let person = asker.caller.person
+  let not_connected = mcp_hub.NotConnected(tool.server)
   case mcp_hub.key_for_gateway(asker.mcp.keys, tool, person:) {
     Ok(key) -> next(Ok(key))
-    Error(refusal) if refusal == mcp_hub.NotConnected(tool.server) ->
+    Error(refusal) if refusal == not_connected ->
       next(Error("not sent: it works after " <> connect(tool.server)))
     Error(refusal) if refusal == mcp_hub.CatalogUnavailable ->
       reply.problem("try_again", 503)
