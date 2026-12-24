@@ -7,6 +7,7 @@ import gleam/order
 import gleam/result
 import gleam/string
 import mcp_hub/catalog
+import mcp_hub/find_tools/ranking
 import mcp_hub/offered
 import mcp_hub/ports
 
@@ -36,7 +37,7 @@ pub fn handle(
   command: Command,
   report: fn(String) -> Nil,
 ) -> Result(List(Found), ports.StoreError) {
-  let words = catalog.words(command.text)
+  let words = ranking.words(command.text)
   let which = fn(entry: catalog.Entry) {
     list.contains(command.scopes, entry.scope)
   }
@@ -45,7 +46,7 @@ pub fn handle(
     list.flat_map(servers, fn(found) {
       let #(entry, server) = found
       use tool <- list.map(server.tools)
-      #(catalog.scores(words, entry, server, tool), describe(entry, tool))
+      #(ranking.scores(words, entry, server, tool), describe(entry, tool))
     })
   let weights = weights(list.map(answers, fn(answer) { answer.0 }))
   list.map(answers, fn(answer) {
@@ -54,8 +55,12 @@ pub fn handle(
   })
   |> list.filter(fn(scored) { scored.0 > 0 })
   |> list.sort(fn(a, b) {
+    let a_name = { a.1 }.reference
+    let b_name = { b.1 }.reference
+    // `report` comes before `get_report`.
     int.compare(b.0, a.0)
-    |> order.break_tie({ a.1 }.reference |> string.compare({ b.1 }.reference))
+    |> order.break_tie(int.compare(string.length(a_name), string.length(b_name)))
+    |> order.break_tie(string.compare(a_name, b_name))
   })
   |> list.take(found_limit)
   |> list.map(fn(scored) { scored.1 })

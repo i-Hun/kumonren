@@ -32,6 +32,8 @@ pub fn a_text_is_checked_before_it_is_published_test() {
   assert address("https://${HOST}/mcp") == not_plain
   // With these it refuses every call to every server, or is told another way.
   assert address("http://unix:8080/mcp") == not_plain
+  // It leaves the `Host` header to the client here.
+  assert address("http://10.0.0.7/mcp") == not_plain
   assert address("https://h%2ex/mcp") == not_plain
   assert address("https://crm.example/" <> string.repeat("a", 1024))
     == not_plain
@@ -63,7 +65,7 @@ pub fn a_plain_address_is_published_test() {
   }
   let published = Ok(mcp_hub.Published(1))
   assert with("http://mail:8080/mcp") == published
-  assert with("http://10.0.0.7/v1/mcp_server") == published
+  assert with("http://node7.example/v1/mcp_server") == published
   assert with("https://crm.example") == published
 }
 

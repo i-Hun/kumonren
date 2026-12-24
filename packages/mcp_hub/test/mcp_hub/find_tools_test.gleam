@@ -146,36 +146,66 @@ pub fn the_word_itself_comes_before_words_like_it_test() {
   let tools = [#("delegate_task", "d"), #("delete_task", "d")]
   assert found_in(tools, "delete task")
     == ["git/delete_task", "git/delegate_task"]
+  let actions = ["add", "build", "copy", "drop", "export", "get", "list", "run"]
+  let tools = [
+    #("report", "d"),
+    ..list.map(actions, fn(action) { #(action <> "_report", "d") })
+  ]
+  assert found_in(tools, "report") |> list.take(1) == ["git/report"]
   // A word like it in a name is worth more than the word in a description.
   assert found_in([#("a1", "A customer"), #("customers", "d")], "customer")
     == ["git/customers", "git/a1"]
 }
 
 pub fn an_ending_does_not_hide_a_word_test() {
-  let one = fn(name, text) { found_in([#(name, "d")], text) }
-  assert one("list_bugs", "bug") == ["git/list_bugs"]
-  assert one("get_log", "logs") == ["git/get_log"]
-  assert one("getPRStatus", "status") == ["git/getPRStatus"]
-  assert one("OAuth2Token", "oauth token") == ["git/OAuth2Token"]
-  let described = fn(text, asked) { found_in([#("x", text)], asked) }
-  assert described("Почта компании", "почту") == ["git/x"]
-  assert described("Файл на диске", "файлы") == ["git/x"]
-  assert described("Делает отчёт", "отчет") == ["git/x"]
+  use #(text, asked) <- list.each([
+    #("Lists bugs", "bug"),
+    #("Shows a log", "logs"),
+    #("Opens a PR", "PRs"),
+    #("Splits a PDF", "PDFs"),
+    #("Lists all APIs", "api"),
+    #("Gets a repository", "list repositories"),
+    #("Runs a query", "queries"),
+    #("Opens a box", "boxes"),
+    #("Finds companies", "company"),
+    #("Почта компании", "почту"),
+    #("Файл на диске", "файлы"),
+    #("Делает отчёт", "отчет"),
+  ])
+  assert #(text, found_in([#("x", text)], asked)) == #(text, ["git/x"])
+}
+
+/// Names of tools and products are written in many ways.
+pub fn a_name_is_found_whole_and_by_its_parts_test() {
+  let same = fn(name, asked) {
+    list.each(asked, fn(asked) {
+      assert #(asked, found_in([#("x", name)], asked)) == #(asked, ["git/x"])
+      assert #(name, found_in([#("x", asked)], name)) == #(name, ["git/x"])
+    })
+  }
+  same("GitHub", ["github", "GitHub"])
+  same("PostgreSQL", ["postgresql"])
+  same("getPRStatus", ["status", "pr", "getprstatus"])
+  same("OAuth2Token", ["token", "oauth2", "oauth2token"])
+  same("SHA256", ["sha256"])
+  same("ISO8601", ["iso8601"])
+  assert found_in([#("HTTP", "Calls APIs")], "p") == []
+  assert found_in([#("HTTP", "Calls APIs")], "ap") == []
 }
 
 pub fn a_found_tool_says_whether_a_person_is_asked_test() {
   let assert Ok(found) =
     mcp_hub.find_tools(store(), everything, "customer", fn(_) { Nil })
   assert list.map(found, fn(tool) { #(tool.reference, tool.asks) })
-    == [#("crm/delete_customer", True), #("crm/find_customer", False)]
+    == [#("crm/find_customer", False), #("crm/delete_customer", True)]
 }
 
 pub fn a_long_question_is_cut_test() {
   let noise = list.repeat("noise", 50_000) |> string.join(" ")
   assert find(everything, "customer " <> noise)
-    == ["crm/delete_customer", "crm/find_customer"]
+    == ["crm/find_customer", "crm/delete_customer"]
   assert find(everything, noise <> " customer") == []
-  let words = "b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 "
+  let words = "b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 "
   assert find(["team/sales"], words <> "customer") != []
-  assert find(["team/sales"], words <> "b12 customer") == []
+  assert find(["team/sales"], words <> "b16 customer") == []
 }
