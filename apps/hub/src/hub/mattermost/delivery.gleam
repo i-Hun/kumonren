@@ -10,6 +10,7 @@ import hub/access
 import hub/answer
 import hub/approval_api
 import hub/context.{type Context, type Mattermost}
+import hub/mattermost/attachments
 import hub/mattermost/confirm
 import hub/mattermost/log
 import mattermost.{type Message}
@@ -86,11 +87,12 @@ fn turn_state(
   message: Message,
   turn: sessions.Turn,
 ) -> Result(Nil, Nil) {
+  let finish = finish(context, bot, message, turn.turn_id, _)
   case turn.state {
     sessions.Done(answer:, private_draft:) ->
-      finish(bot, message, answered(answer, private_draft))
-    sessions.Stopped -> finish(bot, message, "stopped")
-    sessions.Failed(code:) -> finish(bot, message, "failed: " <> code)
+      finish(answered(answer, private_draft))
+    sessions.Stopped -> finish("stopped")
+    sessions.Failed(code:) -> finish("failed: " <> code)
     sessions.Waiting -> card(context, bot, message, turn.turn_id)
     sessions.Running | sessions.Stopping -> Ok(Nil)
   }
@@ -107,9 +109,18 @@ fn answered(answer: String, private_draft: String) -> String {
   mattermost.code_block(text) <> draft
 }
 
-fn finish(bot: Mattermost, message: Message, text: String) -> Result(Nil, Nil) {
+fn finish(
+  context: Context,
+  bot: Mattermost,
+  message: Message,
+  turn_id: String,
+  text: String,
+) -> Result(Nil, Nil) {
   use _ <- result.try(send(bot, message, mattermost.limit(text)))
-  done(bot, message)
+  use _ <- result.map(done(bot, message))
+  attachments.send(context, bot, message, turn_id, fn() {
+    still_theirs(context, bot, message) == Ok(True)
+  })
 }
 
 fn done(bot: Mattermost, message: Message) -> Result(Nil, Nil) {
@@ -117,7 +128,7 @@ fn done(bot: Mattermost, message: Message) -> Result(Nil, Nil) {
 }
 
 fn send(bot: Mattermost, message: Message, text: String) -> Result(Nil, Nil) {
-  bot.api.send(message.channel_id, text) |> log.failed("a result")
+  bot.api.send(message.channel_id, text, []) |> log.failed("a result")
 }
 
 /// One post for each question of the turn.
