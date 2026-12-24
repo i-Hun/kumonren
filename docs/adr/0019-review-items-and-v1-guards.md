@@ -8,7 +8,7 @@ An external review of commit `24e71e2` made four groups of proposals; the number
 ## Decision
 
 ### 6. Hub and UI stack: amended
-Backend: [ADR-0018](0018-hub-gleam-otp.md); UI: [ADR-0048](0048-server-rendered-lustre.md).
+Backend: [ADR-0018](0018-hub-gleam-otp.md); UI: [ADR-0036](0036-web-ui-vue-nuxt-pinia.md).
 
 ### 7. Smaller v1
 
