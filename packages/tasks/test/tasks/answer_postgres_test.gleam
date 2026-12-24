@@ -1,4 +1,5 @@
 import gleam/list
+import gleam/option
 import tasks
 import tasks/db
 
@@ -16,7 +17,13 @@ pub fn an_accept_frees_the_children_and_repeats_test() -> Nil {
   assert accept(claim_no - 1) == Error(tasks.StaleClaim)
   assert accept(claim_no) == Ok(tasks.Applied)
   assert accept(claim_no) == Ok(tasks.Repeated)
-  assert tasks.send_back(store, board_id: board, task_id: id, claim_no:)
+  assert tasks.send_back(
+      store,
+      board_id: board,
+      task_id: id,
+      claim_no:,
+      note: option.None,
+    )
     == Error(tasks.NotAllowed)
   assert db.status(store, board, id) == tasks.Done
   assert db.status(store, board, child) == tasks.Ready
@@ -30,7 +37,13 @@ pub fn a_delayed_answer_never_acts_on_a_newer_attempt_test() -> Nil {
   let first = db.start(store, board, id)
   let assert Ok(tasks.Applied) = db.finish(store, board, id, first)
   let back = fn(claim_no) {
-    tasks.send_back(store, board_id: board, task_id: id, claim_no:)
+    tasks.send_back(
+      store,
+      board_id: board,
+      task_id: id,
+      claim_no:,
+      note: option.None,
+    )
   }
   assert back(first) == Ok(tasks.Applied)
   assert back(first) == Ok(tasks.Repeated)

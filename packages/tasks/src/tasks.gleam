@@ -1,4 +1,5 @@
-//// Public entry of the tasks module. Other packages import only this file.
+//// Public entry of the tasks module. `task_assignments` holds the calls about
+//// assignees and attempts; other packages import only these two files.
 ////
 //// A board holds tasks. A task may wait for parent tasks of the same board,
 //// and one worker at a time runs it under a lease. The types are repeated in
@@ -6,27 +7,27 @@
 ////
 //// Statuses: `todo` (waits for unfinished parents), `ready`, `running`,
 //// `blocked`, `review`, `done`, `cancelled`. `done` and `cancelled` are final.
-////
 //// Who may move a task from which status to which: `tasks/domain`.
 ////
 //// This module does not authenticate anybody. `heartbeat`, `finish`, `block`
 //// and `release` are bound to the claim number, not to `worker_id`: whoever
 //// calls them has to check who the worker is.
-//// Identifiers are 1..128 characters from `A-Za-z0-9-_.:/`. Task ids and claim
-//// keys are unique across all boards, so the hub has to generate them: `create`
-//// with an id of another board answers `IdReused`, `claim` with its key
-//// `ClaimKeyReused`. Reading or changing its task answers `UnknownTask`.
+//// Identifiers are 1..128 characters from `A-Za-z0-9-_.:/`; an assignee is any
+//// 1..128 characters. Task ids and claim keys are unique across all boards, so
+//// the hub has to generate them: `create` with an id of another board answers
+//// `IdReused`, `claim` with its key `ClaimKeyReused`. Reading or changing its
+//// task answers `UnknownTask`.
 ////
 //// After `TryAgain` send the same call again. The owner's `claim_no` is the
 //// attempt they saw: its earlier answer is `Repeated`, also after a newer
 //// claim, and another answer to an old attempt is `StaleClaim`.
 
+import audit
 import gleam/list
-import gleam/option.{type Option}
-import gleam/result
+import gleam/option.{type Option, None}
 import pog
 import tasks/adapters
-import tasks/answer/handler as answer_handler
+import tasks/answer/handler as answer
 import tasks/cancel/handler as cancel_handler
 import tasks/change_link/handler as change_link_handler
 import tasks/claim/handler as claim_handler
@@ -37,6 +38,7 @@ import tasks/get/handler as get_handler
 import tasks/heartbeat/handler as heartbeat_handler
 import tasks/list/handler as list_handler
 import tasks/ports
+import tasks/postgres as shared
 import tasks/waiting_for/handler as waiting_for_handler
 
 pub type Status {
@@ -70,6 +72,9 @@ pub type Task {
     claim_no: Int,
     block: Option(Block),
     parents: List(String),
+    assignee: Option(String),
+    /// How many times the assignment changed.
+    assignment_no: Int,
   )
 }
 
@@ -90,7 +95,8 @@ pub type Refusal {
   UnknownTask
   /// The task id belongs to other content.
   IdReused
-  /// The table of transitions has no such move.
+  /// The table of transitions has no such move, or the caller saw an older
+  /// assignment.
   NotAllowed
   /// The link would make a task wait for itself.
   Cycle
@@ -105,8 +111,18 @@ pub type Refusal {
 pub type Store =
   ports.Store
 
+/// Records nothing in the action log.
 pub fn postgres(db: pog.Connection) -> Store {
-  adapters.store(db)
+  adapters.store(db, shared.Unrecorded)
+}
+
+/// Every applied change but a heartbeat writes one `audit.action` of `actor` in
+/// its transaction, with codes only.
+pub fn postgres_recorded(
+  db: pog.Connection,
+  actor actor: audit.Actor,
+) -> Store {
+  adapters.store(db, shared.Recorded(actor))
 }
 
 /// `task_id` is the request key: the same call again is `Repeated`, other
@@ -120,6 +136,7 @@ pub fn create(
   body body: String,
   review_required review_required: Bool,
   parents parents: List(String),
+  assignee assignee: Option(String),
 ) -> Result(Outcome, Refusal) {
   create_handler.handle(
     store,
@@ -130,6 +147,7 @@ pub fn create(
       body:,
       review_required:,
       parents:,
+      assignee:,
     ),
   )
   |> answered(outcome)
@@ -168,12 +186,8 @@ pub fn link(
   parent_id parent_id: String,
   child_id child_id: String,
 ) -> Result(Outcome, Refusal) {
-  change_link_handler.handle(
-    store,
-    domain.Link(board_id:, parent_id:, child_id:),
-    domain.Add,
-  )
-  |> answered(outcome)
+  let link = domain.Link(board_id:, parent_id:, child_id:)
+  change_link_handler.handle(store, link, domain.Add) |> answered(outcome)
 }
 
 /// The child has to be `todo` or `ready`. A link that is absent is `Repeated`.
@@ -183,17 +197,13 @@ pub fn unlink(
   parent_id parent_id: String,
   child_id child_id: String,
 ) -> Result(Outcome, Refusal) {
-  change_link_handler.handle(
-    store,
-    domain.Link(board_id:, parent_id:, child_id:),
-    domain.Remove,
-  )
-  |> answered(outcome)
+  let link = domain.Link(board_id:, parent_id:, child_id:)
+  change_link_handler.handle(store, link, domain.Remove) |> answered(outcome)
 }
 
-/// Takes a `ready` task, or a `running` one whose lease expired. A repeat of
-/// `claim_key` gives the same lease with the seconds that are left, or
-/// `StaleClaim` when that lease is no longer the live one.
+/// Takes a `ready` task, or a `running` one whose lease expired. `assignee` is
+/// the one that the caller saw. A repeat of `claim_key` gives the same lease with
+/// the seconds that are left, or `StaleClaim` when it is no longer the live one.
 pub fn claim(
   store: Store,
   board_id board_id: String,
@@ -201,6 +211,7 @@ pub fn claim(
   worker_id worker_id: String,
   claim_key claim_key: String,
   ttl_seconds ttl_seconds: Int,
+  assignee assignee: Option(String),
 ) -> Result(Lease, Refusal) {
   claim_handler.handle(
     store,
@@ -210,6 +221,7 @@ pub fn claim(
       worker_id:,
       claim_key:,
       ttl_seconds:,
+      assignee:,
     ),
   )
   |> answered(lease)
@@ -222,21 +234,21 @@ pub fn heartbeat(
   claim_no claim_no: Int,
   ttl_seconds ttl_seconds: Int,
 ) -> Result(Lease, Refusal) {
-  heartbeat_handler.handle(
-    store,
-    domain.Attempt(board_id:, task_id:, claim_no:),
-    ttl_seconds,
-  )
-  |> answered(lease)
+  let attempt = domain.Attempt(board_id:, task_id:, claim_no:)
+  heartbeat_handler.handle(store, attempt, ttl_seconds) |> answered(lease)
 }
 
+/// A repeat is `Repeated` and keeps the first `result`, also if it brings another.
 pub fn finish(
   store: Store,
   board_id board_id: String,
   task_id task_id: String,
   claim_no claim_no: Int,
+  result result: Option(String),
 ) -> Result(Outcome, Refusal) {
-  end(store, domain.Attempt(board_id:, task_id:, claim_no:), domain.Finished)
+  let attempt = domain.Attempt(board_id:, task_id:, claim_no:)
+  end_attempt_handler.handle(store, attempt, domain.Finished, result)
+  |> answered(outcome)
 }
 
 pub fn block(
@@ -247,11 +259,10 @@ pub fn block(
   reason reason: BlockReason,
   note note: String,
 ) -> Result(Outcome, Refusal) {
-  end(
-    store,
-    domain.Attempt(board_id:, task_id:, claim_no:),
-    domain.BlockedBy(reason: to_reason(reason), note:),
-  )
+  let attempt = domain.Attempt(board_id:, task_id:, claim_no:)
+  let ending = domain.BlockedBy(reason: to_reason(reason), note:)
+  end_attempt_handler.handle(store, attempt, ending, None)
+  |> answered(outcome)
 }
 
 pub fn release(
@@ -260,7 +271,9 @@ pub fn release(
   task_id task_id: String,
   claim_no claim_no: Int,
 ) -> Result(Outcome, Refusal) {
-  end(store, domain.Attempt(board_id:, task_id:, claim_no:), domain.Released)
+  let attempt = domain.Attempt(board_id:, task_id:, claim_no:)
+  end_attempt_handler.handle(store, attempt, domain.Released, None)
+  |> answered(outcome)
 }
 
 pub fn unblock(
@@ -269,7 +282,8 @@ pub fn unblock(
   task_id task_id: String,
   claim_no claim_no: Int,
 ) -> Result(Outcome, Refusal) {
-  owner(store, domain.Attempt(board_id:, task_id:, claim_no:), domain.Unblocked)
+  let attempt = domain.Attempt(board_id:, task_id:, claim_no:)
+  answer.handle(store, attempt, domain.Unblocked, None) |> answered(outcome)
 }
 
 pub fn accept(
@@ -278,16 +292,20 @@ pub fn accept(
   task_id task_id: String,
   claim_no claim_no: Int,
 ) -> Result(Outcome, Refusal) {
-  owner(store, domain.Attempt(board_id:, task_id:, claim_no:), domain.Accepted)
+  let attempt = domain.Attempt(board_id:, task_id:, claim_no:)
+  answer.handle(store, attempt, domain.Accepted, None) |> answered(outcome)
 }
 
+/// A repeat is `Repeated` and keeps the first `note`, also if it brings another.
 pub fn send_back(
   store: Store,
   board_id board_id: String,
   task_id task_id: String,
   claim_no claim_no: Int,
+  note note: Option(String),
 ) -> Result(Outcome, Refusal) {
-  owner(store, domain.Attempt(board_id:, task_id:, claim_no:), domain.SentBack)
+  let attempt = domain.Attempt(board_id:, task_id:, claim_no:)
+  answer.handle(store, attempt, domain.SentBack, note) |> answered(outcome)
 }
 
 /// A worker that runs the task is refused from now on.
@@ -299,35 +317,17 @@ pub fn cancel(
   cancel_handler.handle(store, board_id, task_id) |> answered(outcome)
 }
 
-fn end(
-  store: Store,
-  attempt: domain.Attempt,
-  ending: domain.Ending,
-) -> Result(Outcome, Refusal) {
-  end_attempt_handler.handle(store, attempt, ending) |> answered(outcome)
-}
-
-fn owner(
-  store: Store,
-  attempt: domain.Attempt,
-  answer: domain.Answer,
-) -> Result(Outcome, Refusal) {
-  answer_handler.handle(store, attempt, answer) |> answered(outcome)
-}
-
-fn answered(
+@internal
+pub fn answered(
   result: Result(a, ports.StoreError),
   to: fn(a) -> b,
 ) -> Result(b, Refusal) {
-  result
-  |> result.map(to)
-  |> result.map_error(fn(error) {
-    case error {
-      ports.Refused(refusal) -> refused(refusal)
-      ports.StoreUnavailable -> TryAgain
-      ports.StoreDefect(detail:) -> Failed(detail:)
-    }
-  })
+  case result {
+    Ok(value) -> Ok(to(value))
+    Error(ports.Refused(refusal)) -> Error(refused(refusal))
+    Error(ports.StoreUnavailable) -> Error(TryAgain)
+    Error(ports.StoreDefect(detail:)) -> Error(Failed(detail:))
+  }
 }
 
 fn refused(refusal: domain.Refusal) -> Refusal {
@@ -342,7 +342,8 @@ fn refused(refusal: domain.Refusal) -> Refusal {
   }
 }
 
-fn outcome(step: domain.Step) -> Outcome {
+@internal
+pub fn outcome(step: domain.Step) -> Outcome {
   case step {
     domain.Apply -> Applied
     domain.AlreadyDone -> Repeated
@@ -365,6 +366,8 @@ fn task(task: domain.Task) -> Task {
       Block(reason: reason(block.0), note: block.1)
     }),
     parents: task.parents,
+    assignee: task.assignee,
+    assignment_no: task.assignment_no,
   )
 }
 
