@@ -2,6 +2,7 @@
 //// is needed at admission, not when the work eventually finishes.
 
 import audit
+import gleam/bool
 import gleam/dict
 import gleam/dynamic/decode
 import gleam/http
@@ -13,6 +14,7 @@ import hub/record
 import hub/reply
 import hub/sandbox_record
 import hub/turn_access
+import hub/written_agent
 import identity
 import sessions
 import storage
@@ -63,6 +65,7 @@ fn admit(
       case ctx.sandbox {
         // The store admits only the sandbox of the turn itself.
         Some(_) if grant.agent == "personal" -> {
+          use <- bool.lazy_guard(!written_agent.has_sandbox(grant), not_allowed)
           use <- require_person(ctx, grant.session_id, action, not_allowed)
           store(ctx, grant, name, action, id)
         }

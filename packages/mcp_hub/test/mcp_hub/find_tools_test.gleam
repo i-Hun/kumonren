@@ -32,6 +32,40 @@ pub fn the_best_answer_comes_first_test() -> Nil {
   assert find(catalog_support.everything, "") == []
 }
 
+pub fn a_narrow_catalog_has_only_its_tools_test() -> Nil {
+  let all = catalog_support.everything
+  let seen = fn(names) {
+    let store = mcp_hub.only(catalog_support.store(), names)
+    let assert Ok(found) =
+      mcp_hub.find_tools(store, all, "customer клиенту", fn(_) { Nil })
+    let found = list.map(found, fn(tool) { tool.reference })
+    let is_known = fn(reference) {
+      result.is_ok(mcp_hub.describe_tool(store, all, reference))
+    }
+    let known =
+      ["crm/find_customer", "crm/delete_customer", "mail/send"]
+      |> list.filter(is_known)
+    assert list.sort(found, string.compare) == list.sort(known, string.compare)
+    known
+  }
+  assert seen(["crm/find_customer"]) == ["crm/find_customer"]
+  assert seen(["crm/*"]) == ["crm/find_customer", "crm/delete_customer"]
+  assert seen(["mail/send", "crm/find"]) == ["mail/send"]
+  assert seen(["mail/*", "crm/delete_customer"])
+    == ["crm/delete_customer", "mail/send"]
+  assert seen([]) == []
+  // Narrowed once more, it gets nothing back.
+  let store =
+    catalog_support.store()
+    |> mcp_hub.only(["crm/*"])
+    |> mcp_hub.only(["mail/*", "crm/find_customer"])
+  let is_known = fn(reference) {
+    result.is_ok(mcp_hub.describe_tool(store, all, reference))
+  }
+  assert is_known("crm/find_customer")
+  assert !is_known("mail/send")
+}
+
 pub fn a_list_of_found_tools_is_short_test() -> Nil {
   let tools =
     list.repeat(Nil, 30)

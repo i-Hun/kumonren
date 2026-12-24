@@ -1,6 +1,6 @@
 //// Routes of the user: send a message, stop its turn and read a session.
 
-import approvals
+import gleam/dict.{type Dict}
 import gleam/dynamic/decode
 import gleam/http/request
 import gleam/json
@@ -9,7 +9,13 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/approval_api
 import hub/context.{type Context}
+import hub/file_api
+import hub/question_api
 import hub/reply
+import hub/steps.{type Trace}
+import hub/steps_json
+import hub/written_agent
+import questions
 import sessions
 import storage
 import usage
@@ -24,14 +30,39 @@ pub fn accept_message(
   let request_key =
     request.get_header(request, "idempotency-key") |> result.unwrap("")
   use body <- wisp.require_json(request)
-  case decode.run(body, decode.at(["text"], decode.string)) {
+  let decoder = {
+    use text <- decode.field("text", decode.string)
+    use agent <- decode.optional_field(
+      "agent",
+      None,
+      decode.optional(decode.string),
+    )
+    use files <- decode.optional_field("files", [], decode.list(decode.string))
+    decode.success(#(text, files, agent))
+  }
+  case decode.run(body, decoder) {
     Error(_) -> reply.problem("invalid_body", 422)
-    Ok(text) ->
-      case context.accept_message(session_id, request_key, text, sandbox_name) {
+    Ok(#(text, files, agent)) -> {
+      use text <- file_api.named(context, session_id, text, files)
+      use choose <- written_agent.choose(context, session_id, agent)
+      let accepted = case choose {
+        None ->
+          context.accept_message(session_id, request_key, text, sandbox_name)
+        Some(choose) ->
+          context.accept_for_agent(
+            session_id,
+            request_key,
+            text,
+            sandbox_name,
+            choose,
+          )
+      }
+      case accepted {
         Ok(sessions.Accepted(sequence:)) -> receipt(sequence, False)
         Ok(sessions.Replayed(sequence:)) -> receipt(sequence, True)
         Error(refusal) -> reply.refuse(refusal)
       }
+    }
   }
 }
 
@@ -62,7 +93,20 @@ pub fn read_session(
   session_id: String,
   name: String,
 ) -> Response {
-  with_session(context, session_id, session(name, _))
+  use entries <- with_session(context, session_id)
+  case written_agent.of_conversation(context, session_id) {
+    Error(Nil) -> reply.problem("try_again", 503)
+    Ok(agent) -> {
+      let turns =
+        list.filter_map(entries, fn(priced) {
+          option.to_result(priced.entry.turn, Nil)
+        })
+      case steps.read(context, turns) {
+        Ok(traces) -> session(name, agent, entries, traces)
+        Error(response) -> response
+      }
+    }
+  }
 }
 
 pub fn with_session(
@@ -79,7 +123,7 @@ pub fn with_session(
         Error(storage.Defect(detail:)) -> reply.defect("cost: " <> detail)
         Ok(priced) ->
           case list.try_map(priced, with_card(context, _)) {
-            Error(refusal) -> reply.approvals_failed(refusal)
+            Error(response) -> response
             Ok(priced) -> render(priced)
           }
       }
@@ -91,6 +135,7 @@ pub type Priced {
     entry: sessions.Entry,
     cost: usage.TurnCost,
     card: Option(approval_api.Card),
+    question: Option(questions.Question),
   )
 }
 
@@ -99,23 +144,28 @@ fn with_cost(
   entry: sessions.Entry,
 ) -> Result(Priced, storage.Failure) {
   case entry.turn {
-    None -> Ok(Priced(entry, usage.TurnCost(0, 0), None))
+    None -> Ok(Priced(entry, usage.TurnCost(0, 0), None, None))
     Some(turn) ->
-      context.turn_cost(turn.turn_id) |> result.map(Priced(entry, _, None))
+      context.turn_cost(turn.turn_id)
+      |> result.map(Priced(entry, _, None, None))
   }
 }
 
-fn with_card(
-  context: Context,
-  priced: Priced,
-) -> Result(Priced, approvals.Refusal) {
+/// What a waiting turn asks its person: to allow a call, or a question.
+fn with_card(context: Context, priced: Priced) -> Result(Priced, Response) {
   case priced.entry.turn {
     None -> Ok(priced)
     Some(sessions.Turn(turn_id:, state:)) ->
       case state {
-        sessions.Waiting ->
-          approval_api.card(context, turn_id)
-          |> result.map(fn(card) { Priced(..priced, card:) })
+        sessions.Waiting -> {
+          use card <- result.try(
+            approval_api.card(context, turn_id)
+            |> result.map_error(reply.approvals_failed),
+          )
+          questions.open(context.db, turn_id)
+          |> result.map(fn(question) { Priced(..priced, card:, question:) })
+          |> result.map_error(question_api.failed)
+        }
         sessions.Running
         | sessions.Stopping
         | sessions.Stopped
@@ -125,7 +175,12 @@ fn with_card(
   }
 }
 
-fn session(name: String, entries: List(Priced)) -> Response {
+fn session(
+  name: String,
+  agent: Option(String),
+  entries: List(Priced),
+  traces: Dict(String, Trace),
+) -> Response {
   let total =
     list.fold(entries, usage.TurnCost(0, 0), fn(total, priced) {
       usage.TurnCost(
@@ -136,19 +191,23 @@ fn session(name: String, entries: List(Priced)) -> Response {
   reply.ok(
     [
       #("session_id", json.string(name)),
-      #("messages", json.array(entries, message)),
+      #("agent", json.nullable(agent, json.string)),
+      #("messages", json.array(entries, message(_, traces))),
       #("cost", cost(total)),
     ],
     200,
   )
 }
 
-fn message(priced: Priced) -> json.Json {
-  let Priced(entry, spent, card) = priced
-  let approval = case card {
-    Some(card) -> [#("approval", approval_api.to_json(card))]
-    None -> []
-  }
+fn message(priced: Priced, traces: Dict(String, Trace)) -> json.Json {
+  let Priced(entry, spent, card, question) = priced
+  let asks =
+    option.values([
+      option.map(card, fn(card) { #("approval", approval_api.to_json(card)) }),
+      option.map(question, fn(question) {
+        #("question", question_api.card_json(question))
+      }),
+    ])
   json.object([
     #("sequence", json.int(entry.sequence)),
     #("text", json.string(entry.text)),
@@ -156,11 +215,17 @@ fn message(priced: Priced) -> json.Json {
     #(
       "turn",
       json.nullable(entry.turn, fn(turn) {
+        let trace =
+          dict.get(traces, turn.turn_id) |> result.unwrap(steps.Trace([], []))
         json.object(
-          list.append(approval, [
-            #("turn_id", json.string(turn.turn_id)),
-            #("cost", cost(spent)),
-            ..state(turn.state)
+          list.flatten([
+            asks,
+            [
+              #("turn_id", json.string(turn.turn_id)),
+              #("cost", cost(spent)),
+              ..steps_json.fields(trace)
+            ],
+            state(turn.state),
           ]),
         )
       }),

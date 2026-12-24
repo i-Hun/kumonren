@@ -113,7 +113,7 @@ fn say_once(
   text: String,
 ) -> Result(Decision, Nil) {
   use <- bool.guard(!held.is_new, Error(Nil))
-  case bot.api.send(channel.id, text) |> log.failed("a reply") {
+  case bot.api.send(channel.id, text, []) |> log.failed("a reply") {
     Ok(Nil) -> Nil
     // The person knows nothing yet: the next pass says it again.
     Error(Nil) -> release(bot, channel.id)

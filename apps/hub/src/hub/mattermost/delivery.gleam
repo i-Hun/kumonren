@@ -2,6 +2,8 @@
 //// the direct channel of the message, and only while its account belongs to
 //// the person who sent it. What was not posted is posted at a later pass.
 
+import approvals
+import gleam/bool
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
@@ -10,9 +12,12 @@ import hub/access
 import hub/answer
 import hub/approval_api
 import hub/context.{type Context, type Mattermost}
+import hub/mattermost/attachments
 import hub/mattermost/confirm
 import hub/mattermost/log
+import hub/mattermost/question
 import mattermost.{type Message}
+import questions
 import sessions
 
 pub fn deliver(context: Context, bot: Mattermost) -> Nil {
@@ -86,11 +91,12 @@ fn turn_state(
   message: Message,
   turn: sessions.Turn,
 ) -> Result(Nil, Nil) {
+  let finish = finish(context, bot, message, turn.turn_id, _)
   case turn.state {
     sessions.Done(answer:, private_draft:) ->
-      finish(bot, message, answered(answer, private_draft))
-    sessions.Stopped -> finish(bot, message, "stopped")
-    sessions.Failed(code:) -> finish(bot, message, "failed: " <> code)
+      finish(answered(answer, private_draft))
+    sessions.Stopped -> finish("stopped")
+    sessions.Failed(code:) -> finish("failed: " <> code)
     sessions.Waiting -> card(context, bot, message, turn.turn_id)
     sessions.Running | sessions.Stopping -> Ok(Nil)
   }
@@ -107,9 +113,18 @@ fn answered(answer: String, private_draft: String) -> String {
   mattermost.code_block(text) <> draft
 }
 
-fn finish(bot: Mattermost, message: Message, text: String) -> Result(Nil, Nil) {
+fn finish(
+  context: Context,
+  bot: Mattermost,
+  message: Message,
+  turn_id: String,
+  text: String,
+) -> Result(Nil, Nil) {
   use _ <- result.try(send(bot, message, mattermost.limit(text)))
-  done(bot, message)
+  use _ <- result.map(done(bot, message))
+  attachments.send(context, bot, message, turn_id, fn() {
+    still_theirs(context, bot, message) == Ok(True)
+  })
 }
 
 fn done(bot: Mattermost, message: Message) -> Result(Nil, Nil) {
@@ -117,10 +132,10 @@ fn done(bot: Mattermost, message: Message) -> Result(Nil, Nil) {
 }
 
 fn send(bot: Mattermost, message: Message, text: String) -> Result(Nil, Nil) {
-  bot.api.send(message.channel_id, text) |> log.failed("a result")
+  bot.api.send(message.channel_id, text, []) |> log.failed("a result")
 }
 
-/// One post for each question of the turn.
+/// One post for each question of the turn: to allow a call, or to choose.
 fn card(
   context: Context,
   bot: Mattermost,
@@ -130,22 +145,36 @@ fn card(
   use found <- result.try(
     approval_api.card(context, turn_id) |> log.failed("a card"),
   )
-  let shown = option.map(message.card, fn(card) { card.approval_id })
-  let asked = option.map(found, fn(card) { card.question.request_id })
   case found {
-    Some(card) if shown != asked -> {
-      let question = card.question
-      use _ <- result.try(send(bot, message, card_text(card)))
-      mattermost.card_sent(
-        bot.store,
-        message.post_id,
-        question.request_id,
-        question.action_digest,
-      )
-      |> log.failed("a card")
+    Some(card) -> {
+      let approvals.Question(request_id:, action_digest:, ..) = card.question
+      show(bot, message, request_id, action_digest, card_text(card))
     }
-    _ -> Ok(Nil)
+    None -> {
+      use asked <- result.try(
+        questions.open(context.db, turn_id) |> log.failed("a question"),
+      )
+      case asked {
+        Some(asked) -> show(bot, message, asked.id, "", question.text(asked))
+        None -> Ok(Nil)
+      }
+    }
   }
+}
+
+/// Posts a card that is not the one that the person got last.
+fn show(
+  bot: Mattermost,
+  message: Message,
+  id: String,
+  digest: String,
+  text: String,
+) -> Result(Nil, Nil) {
+  let shown = option.map(message.card, fn(card) { card.approval_id })
+  use <- bool.guard(shown == Some(id), Ok(Nil))
+  use _ <- result.try(send(bot, message, text))
+  mattermost.card_sent(bot.store, message.post_id, id, digest)
+  |> log.failed("a card")
 }
 
 fn card_text(card: approval_api.Card) -> String {

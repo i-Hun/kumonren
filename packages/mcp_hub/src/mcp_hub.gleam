@@ -115,11 +115,8 @@ pub fn verify_citations(
 ) -> Result(Nil, Refusal) {
   let commands =
     list.map(citations, fn(citation) {
-      verify.Citation(
-        document: citation.document,
-        pointer: citation.pointer,
-        value: citation.value,
-      )
+      let Citation(document:, pointer:, value:) = citation
+      verify.Citation(document:, pointer:, value:)
     })
   case verify.handle(store, verify.Command(turn_id:, citations: commands)) {
     Ok(Nil) -> Ok(Nil)
@@ -253,13 +250,16 @@ pub type CatalogRefusal {
 
 pub const catalog = catalog_postgres.catalog
 
+/// The same catalog with only these tools: `server/tool`, or `server/*` for all.
+pub const only = offered.only
+
 /// Puts a server into use, or its next version. `body` is JSON: `description`,
 /// `protocol` (`2026-07-28` or `2025-11-25`), `url`, which the gateway will reach,
 /// and `tools`. Leave out a tool to hide it. Each has `name`, `description`,
 /// `input_schema`, `mode` (`ask` for a person's yes to each call, or `allow`), and
 /// `output_schema`: of an answer the model sees only the fields that it names, and
-/// `{"type": "string"}` shows every text, errors too. The caller checks that `person`
-/// may publish in `scope`.
+/// `{"type": "string"}` shows every text. Optional: `opens`, the argument that is an
+/// address, and `turn_limit`, calls in a turn. The caller checks the right of `person`.
 pub fn publish_server(
   store: Catalog,
   scope scope: String,

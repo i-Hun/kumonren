@@ -11,9 +11,11 @@ import gleam/result
 import hub/access
 import hub/access_record
 import hub/context.{type Context, type Mattermost}
+import hub/mattermost/attachments
 import hub/mattermost/confirm
 import hub/mattermost/hold
 import hub/mattermost/log
+import hub/mattermost/question
 import hub/record
 import mattermost.{type Channel, type Post}
 import sessions
@@ -217,11 +219,28 @@ fn from_person(
     person,
     limit: hold.limit_seconds,
   ))
-  let channel = channel.id
   case decision {
     hold.TurnAway(reply:) ->
-      turn_away(context, bot, channel, post, audit.Person(person), reply)
-    hold.Start ->
+      turn_away(context, bot, channel.id, post, audit.Person(person), reply)
+    hold.Start -> start(context, bot, channel, post, person, command)
+  }
+}
+
+/// A post of a person who may start.
+fn start(
+  context: Context,
+  bot: Mattermost,
+  channel: Channel,
+  post: Post,
+  person: String,
+  command: mattermost.Command,
+) -> Result(Nil, Nil) {
+  // First, because an option may look like a command.
+  use said <- result.try(question.answer(context, bot, channel.id, person, post))
+  let channel = channel.id
+  case said {
+    Some(said) -> settle(bot, channel, post, said)
+    None ->
       case command {
         mattermost.Approve(code) ->
           confirmation(
@@ -278,8 +297,32 @@ fn message(
     |> log.failed("the access to the conversation"),
   )
   use session_id <- result.try(found |> log.failed("the conversation"))
+  use received <- result.try(attachments.receive(
+    context,
+    bot,
+    post,
+    session_id,
+    person,
+  ))
+  case received {
+    attachments.Received(text:) ->
+      accept(context, bot, channel, post, person, session_id, text)
+    attachments.Refused(reason:) ->
+      settle(bot, channel, post, "Not accepted: " <> reason)
+  }
+}
+
+fn accept(
+  context: Context,
+  bot: Mattermost,
+  channel: String,
+  post: Post,
+  person: String,
+  session_id: String,
+  text: String,
+) -> Result(Nil, Nil) {
   let accepted =
-    context.accept_message(session_id, "mm-" <> post.id, post.message, person)
+    context.accept_message(session_id, "mm-" <> post.id, text, person)
   case accepted {
     Ok(receipt) ->
       mattermost.accepted(
@@ -340,6 +383,6 @@ fn settle(
     mattermost.handled(bot.store, post.id, channel, post.user_id)
     |> log.failed("a post"),
   )
-  let _ = bot.api.send(channel, reply) |> log.failed("a reply")
+  let _ = bot.api.send(channel, reply, []) |> log.failed("a reply")
   Nil
 }

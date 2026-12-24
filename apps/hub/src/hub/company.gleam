@@ -43,6 +43,10 @@ const admission_name = "KUMOREN_ADMISSION"
 
 const first_administrator_name = "KUMOREN_FIRST_ADMINISTRATOR"
 
+pub fn provider(company: Option(Company)) -> Option(people.Provider) {
+  option.map(company, fn(company) { people.provider(company.settings) })
+}
+
 /// The local user needs no approval.
 pub fn door(company: Option(Company)) -> people.Door {
   case company {

@@ -8,17 +8,21 @@ import gleam/json
 import gleam/list
 import gleam/option.{None}
 import gleam/string
+import hub/agent_support
 import hub/api_session_support
 import hub/company_people
 import hub/context.{type Context}
 import hub/openapi.{type Operation, Operation}
+import hub/openapi_board_calls
 import hub/openapi_broken as broken
 import hub/openapi_browser_session_calls
 import hub/openapi_calls
 import hub/openapi_card_calls
 import hub/openapi_event_calls
+import hub/openapi_file_calls
 import hub/openapi_memory_calls
 import hub/openapi_people_calls
+import hub/openapi_question_calls
 import hub/openapi_skill_calls
 import hub/openapi_skill_sharing_calls
 import hub/openapi_team_calls
@@ -32,6 +36,7 @@ import wisp/simulate
 
 type Area {
   Memories
+  Board
   Teams
   Sharing
   Skills
@@ -42,6 +47,7 @@ type Area {
 fn area(path: String) -> Area {
   case path {
     "/api/v1/memories" <> _ | "/api/v1/teams/{team}/memories" <> _ -> Memories
+    "/api/v1/teams/{team}/board" <> _ -> Board
     "/api/v1/teams/" <> _ -> Teams
     "/api/v1/skills/{name}/access" | "/api/v1/skill-proposals" <> _ -> Sharing
     "/api/v1/skills" <> _ -> Skills
@@ -51,6 +57,10 @@ fn area(path: String) -> Area {
 
 pub fn every_operation_on_memories_answers_as_described_test() -> Nil {
   walk(Memories)
+}
+
+pub fn every_operation_on_the_board_answers_as_described_test() -> Nil {
+  walk(Board)
 }
 
 pub fn every_operation_on_teams_answers_as_described_test() -> Nil {
@@ -77,6 +87,7 @@ fn walk(wanted: Area) -> Nil {
   use of <- list.each(operations)
   case wanted {
     Memories -> openapi_memory_calls.memory_operation(of)
+    Board -> openapi_board_calls.board_operation(of)
     Teams -> openapi_team_calls.team_operation(of)
     Sharing -> openapi_skill_sharing_calls.sharing_operation(of)
     Skills -> openapi_skill_calls.skill_operation(of)
@@ -89,11 +100,15 @@ fn other_operation(of: Operation) -> Nil {
     _, "/api/v1/people" <> _ -> openapi_people_calls.people_operation(of)
     _, "/api/v1/sign-in" | _, "/api/v1/browser-session" | _, "/api/v1/me" ->
       openapi_browser_session_calls.session_operation(of)
+    _, "/api/v1/agents" -> openapi_browser_session_calls.agents(of)
     Post, "/api/v1/sessions/{name}/messages" -> send_message(of)
     Get, "/api/v1/sessions/{name}" -> read_session(of)
     Post, "/api/v1/sessions/{name}/turns/{turn_id}/stop" -> stop_turn(of)
     Post, "/api/v1/sessions/{name}/turns/{turn_id}/approvals/{id}" ->
       openapi_card_calls.answer_card(of)
+    Post, "/api/v1/sessions/{name}/turns/{turn_id}/questions/{id}" ->
+      openapi_question_calls.answer_question(of)
+    _, "/api/v1/sessions/{name}/files" <> _ -> own_files(of)
     Get, "/api/v1/board" -> read_board(of)
     Get, "/api/v1/turns/{turn_id}/events" -> openapi_event_calls.read_events(of)
     _, path -> panic as { "no calls test for " <> path }
@@ -108,6 +123,17 @@ fn foreign(context: Context) -> String {
   session
 }
 
+fn own_files(of: Operation) -> Nil {
+  use db <- support.with_database
+  let context = support.with_sandboxes(support.hub(db, None))
+  let root = "/api/v1/sessions/"
+  let foreign = root <> foreign(context)
+  openapi_file_calls.file_calls(
+    of,
+    openapi_file_calls.Place(context, root, foreign),
+  )
+}
+
 fn send_message(of: Operation) -> Nil {
   use db <- support.with_database
   let context = support.hub(db, None)
@@ -117,10 +143,22 @@ fn send_message(of: Operation) -> Nil {
     openapi_calls.post(path(name), key, [#("text", json.string(text))])
   }
   let request = message(session, "r-1", "Hello")
+  let with_agent = fn(name, agent) {
+    openapi_calls.post(path(name), "r-1", [
+      #("text", json.string("Hello")),
+      #("agent", json.string(agent)),
+    ])
+  }
   let try = fn(context, status, request) {
     openapi_calls.expect(context, of, status, request)
   }
+  let agent = support.fresh("a")
+  agent_support.publish(db, "company", agent, 1, "", "Help.")
+  let talked = support.fresh("s")
   let answers = [
+    try(context, 202, with_agent(talked, "company/" <> agent)),
+    try(context, 409, with_agent(talked, "company/another")),
+    try(context, 404, with_agent(support.fresh("s"), "company/another")),
     try(context, 202, request),
     try(context, 202, request),
     try(context, 409, message(session, "r-1", "Other")),
@@ -146,6 +184,8 @@ fn send_message(of: Operation) -> Nil {
     try(context, 422, message(session, "r-3", "  ")),
     try(context, 422, message(session, "r-3", "a\u{0000}")),
     try(context, 422, message(session, "r-3", string.repeat("a", 32_001))),
+    try(context, 422, openapi_calls.with_unknown_file(path(session), 1)),
+    try(context, 422, openapi_calls.with_unknown_file(path(session), 11)),
     try(broken.accept_fails(context, sessions.InvalidSandboxName), 422, request),
     try(
       broken.accept_fails(context, sessions.StoreDefect("synthetic")),

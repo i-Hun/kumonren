@@ -17,6 +17,99 @@ spec:
     spec:
       automountServiceAccountToken: false
       {{- include "kumoren.pod" . | nindent 6 }}
+      {{- $migrates := eq (toString .Values.migrate.mode) "initContainer" }}
+      {{- if or .Values.hub.extraCertificates $migrates (.Values.mcp).enabled }}
+      initContainers:
+        {{- if .Values.hub.extraCertificates }}
+        # Erlang reads one file, so the usual authorities and yours go into one.
+        - name: certificates
+          image: {{ .Values.images.hub | quote }}
+          {{- include "kumoren.container" . | nindent 10 }}
+          command:
+            - sh
+            - -ec
+            - |
+              all=/certificates/ca-certificates.crt
+              awk 1 /etc/ssl/certs/ca-certificates.crt > "$all"
+              found=
+              # Not the names with two dots: Kubernetes keeps its own files there.
+              for file in /extra/* /extra/.[!.]*; do
+                [ -f "$file" ] || continue
+                if ! grep -q "^-----BEGIN CERTIFICATE-----" "$file"; then
+                  echo "hub.extraCertificates: ${file#/extra/} has no certificate in PEM" >&2
+                  exit 1
+                fi
+                # A block without its end breaks the whole joined file for Erlang, and with it
+                # all HTTPS of the hub. A certificate that Erlang does not support, such as one
+                # with a long country name, is only skipped, so say how many it took.
+                counts="$(ERL_CRASH_DUMP_SECONDS=0 erl -noinput -kernel logger_level none -eval '
+                  [File] = init:get_plain_arguments(),
+                  {ok, Pem} = file:read_file(File),
+                  Blocks = public_key:pem_decode(Pem),
+                  ok = public_key:cacerts_load(File),
+                  io:format("~b ~b", [length(Blocks), length(public_key:cacerts_get())]),
+                  halt().' -extra "$file" 2>/dev/null)" || counts="0 0"
+                if [ "${counts% *}" -lt "$(grep -c "^-----BEGIN " "$file")" ]; then
+                  echo "hub.extraCertificates: Erlang cannot read ${file#/extra/}" >&2
+                  exit 1
+                fi
+                given="$(grep -c "^-----BEGIN CERTIFICATE-----" "$file")"
+                echo "${file#/extra/}: ${counts#* } of $given certificates added"
+                # A file may lack its last newline, and cat would join two lines.
+                awk 1 "$file" >> "$all"
+                found=yes
+              done
+              if [ -z "$found" ]; then
+                echo "hub.extraCertificates: the ConfigMap has no files" >&2
+                exit 1
+              fi
+          volumeMounts:
+            - {name: extra-certificates, mountPath: /extra, readOnly: true}
+            - {name: certificates, mountPath: /certificates}
+          resources:
+            {{- toYaml .Values.hub.resources | nindent 12 }}
+        {{- end }}
+        {{- if $migrates }}
+        {{- include "kumoren.migrate" . | nindent 8 }}
+        {{- end }}
+        {{- if (.Values.mcp).enabled }}
+        # An authority for this hub and its gateway alone, new with every pod.
+        - name: mcp-keys
+          image: {{ .Values.images.mcpCertificates | quote }}
+          {{- include "kumoren.container" . | nindent 10 }}
+            runAsUser: 10001
+          # The volume root belongs to root; generate-certs can set permissions only
+          # on a directory it creates.
+          args: [generate-certs, --output-dir, /keys/pki, --server-san, localhost]
+          env:
+            - {name: HOME, value: /keys}
+            - {name: OPENSHELL_TELEMETRY_ENABLED, value: "false"}
+          volumeMounts:
+            - {name: mcp-keys, mountPath: /keys}
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
+        # Each of the two sees its own key and no other. The gateway starts with
+        # an empty configuration and reads the file of the hub once it is there.
+        - name: mcp-certificates
+          image: {{ .Values.images.hub | quote }}
+          {{- include "kumoren.container" . | nindent 10 }}
+          command:
+            - sh
+            - -ec
+            - |
+              cd /keys/pki
+              install -m 0400 ca.crt server/tls.crt server/tls.key /hub/
+              install -m 0400 ca.crt client/tls.crt client/tls.key /gateway/
+              echo '{}' > /config/config.json
+          volumeMounts:
+            - {name: mcp-keys, mountPath: /keys, readOnly: true}
+            - {name: mcp-hub-certificates, mountPath: /hub}
+            - {name: mcp-gateway-certificates, mountPath: /gateway}
+            - {name: mcp-gateway-config, mountPath: /config}
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
+        {{- end }}
+      {{- end }}
       containers:
         - name: hub
           image: {{ .Values.images.hub | quote }}
@@ -58,7 +151,7 @@ spec:
             - {name: KUMOREN_FIRST_ADMINISTRATOR, value: {{ .firstAdministrator | quote }}}
             {{- end }}
             {{- end }}
-            {{- range list "KUMOREN_CLAIM_SECONDS" "KUMOREN_MODEL_IMAGE_TOKENS" "KUMOREN_TURN_KEY_OTHER" "KUMOREN_SEND_URL" "KUMOREN_APPROVAL_SECONDS" "KUMOREN_MATTERMOST_URL" "KUMOREN_MATTERMOST_TOKEN" }}
+            {{- range list "KUMOREN_CLAIM_SECONDS" "KUMOREN_MODEL_IMAGE_TOKENS" "KUMOREN_PROMPT_CACHE" "KUMOREN_CACHED_INPUT_PRICE" "KUMOREN_CACHE_WRITE_PRICE" "KUMOREN_TURN_KEY_OTHER" "KUMOREN_SEND_URL" "KUMOREN_APPROVAL_SECONDS" "KUMOREN_MATTERMOST_URL" "KUMOREN_MATTERMOST_TOKEN" }}
             - name: {{ . }}
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}
@@ -66,9 +159,32 @@ spec:
             {{- if .Values.hub.reportsConfigMap }}
             - {name: KUMOREN_REPORT_A, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 0) | quote }}}
             - {name: KUMOREN_REPORT_B, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 1) | quote }}}
+            {{- end }}
+            {{- if (.Values.mcp).enabled }}
+            - {name: KUMOREN_MCP_CERTIFICATES, value: /certificates}
+            - name: KUMOREN_MCP_SECRET
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMOREN_MCP_SECRET}
+            - {name: KUMOREN_MCP_GATEWAY_CONFIG, value: /gateway/config.json}
+            - {name: KUMOREN_MCP_HOST, value: localhost}
+            - {name: KUMOREN_MCP_GATEWAY_URL, value: "http://127.0.0.1:3000"}
+            {{- end }}
+          {{- if or .Values.hub.reportsConfigMap .Values.hub.extraCertificates (.Values.mcp).enabled }}
           volumeMounts:
+            {{- if .Values.hub.reportsConfigMap }}
             - {name: reports, mountPath: /reports, readOnly: true}
             {{- end }}
+            {{- if .Values.hub.extraCertificates }}
+            - name: certificates
+              mountPath: /etc/ssl/certs/ca-certificates.crt
+              subPath: ca-certificates.crt
+              readOnly: true
+            {{- end }}
+            {{- if (.Values.mcp).enabled }}
+            - {name: mcp-hub-certificates, mountPath: /certificates, readOnly: true}
+            - {name: mcp-gateway-config, mountPath: /gateway}
+            {{- end }}
+          {{- end }}
           ports:
             - {name: http, containerPort: 4000}
           readinessProbe:
@@ -81,10 +197,43 @@ spec:
             failureThreshold: 6
           resources:
             {{- toYaml .Values.hub.resources | nindent 12 }}
-      {{- with .Values.hub.reportsConfigMap }}
+        {{- if (.Values.mcp).enabled }}
+        # Sends the calls of MCP tools to their servers, only after a yes of the hub.
+        - name: mcp-gateway
+          image: {{ .Values.images.mcpGateway | quote }}
+          {{- include "kumoren.container" . | nindent 10 }}
+            runAsUser: 10001
+          args: [-f, /gateway/config.json]
+          env:
+            # Without one the gateway makes a key and writes it into its configuration.
+            - name: SESSION_KEY
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMOREN_MCP_SESSION_KEY}
+            - {name: IPV6_ENABLED, value: "false"}
+          volumeMounts:
+            - {name: mcp-gateway-certificates, mountPath: /certificates, readOnly: true}
+            - {name: mcp-gateway-config, mountPath: /gateway, readOnly: true}
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
+        {{- end }}
+      {{- if or .Values.hub.reportsConfigMap .Values.hub.extraCertificates (.Values.mcp).enabled }}
       volumes:
+        {{- with .Values.hub.reportsConfigMap }}
         - name: reports
           configMap: {name: {{ . | quote }}}
+        {{- end }}
+        {{- with .Values.hub.extraCertificates }}
+        - name: extra-certificates
+          configMap: {name: {{ . | quote }}}
+        - name: certificates
+          emptyDir: {}
+        {{- end }}
+        {{- if (.Values.mcp).enabled }}
+        - {name: mcp-keys, emptyDir: {medium: Memory}}
+        - {name: mcp-hub-certificates, emptyDir: {medium: Memory}}
+        - {name: mcp-gateway-certificates, emptyDir: {medium: Memory}}
+        - {name: mcp-gateway-config, emptyDir: {}}
+        {{- end }}
       {{- end }}
 ---
 apiVersion: v1
@@ -99,3 +248,22 @@ spec:
     {{- include "kumoren.hub" . | nindent 4 }}
   ports:
     - {name: http, port: 4000, targetPort: http}
+{{- if (.Values.mcp).enabled }}
+---
+# The gateway takes calls of the hub beside it and of nobody else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-hub
+  labels:
+    {{- include "kumoren.labels" . | nindent 4 }}
+    app.kubernetes.io/component: hub
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "kumoren.hub" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - {protocol: TCP, port: http}
+{{- end }}
