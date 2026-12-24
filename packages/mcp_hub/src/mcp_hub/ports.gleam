@@ -79,6 +79,9 @@ pub type Catalog {
     publish: fn(Entry, String, String) -> Result(#(Int, Bool), PublishError),
     /// Whether this scope has such a server. Who did it comes last.
     switch: fn(Entry, Bool, String) -> Result(Bool, StoreError),
+    /// For a restored database: a server may have been switched off since the
+    /// backup. How many were on. The installation did it.
+    switch_all_off: fn() -> Result(Int, StoreError),
   )
 }
 
