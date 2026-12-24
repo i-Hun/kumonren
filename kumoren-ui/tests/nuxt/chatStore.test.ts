@@ -189,7 +189,7 @@ describe('the conversation', () => {
   it('does not even send a file over the limit', async () => {
     const { chat, hub } = start({})
     await chat.attach(one, [new File([new Uint8Array(10_000_001)], 'big')])
-    expect(chat.actionProblem).toBe('A file may have up to 10 MB.')
+    expect(chat.actionProblem).toBe('big: A file may have up to 10 MB.')
     expect(hub.asked).toEqual([])
   })
 

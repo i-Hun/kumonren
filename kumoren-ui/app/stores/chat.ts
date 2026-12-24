@@ -59,6 +59,8 @@ export const useChatStore = defineStore('chat', () => {
   const attached = ref<Record<string, ChatFile[]>>({})
   /** The name that the next new conversation gets. */
   const nextName = ref(randomId())
+  /** The team whose agent gets it. Its words and files are kept too. */
+  const nextTeam = ref<string | null>(null)
   const outbox = createOutbox()
   let visit: Visit | null = null
   let liveRequest = ''
@@ -100,6 +102,7 @@ export const useChatStore = defineStore('chat', () => {
     drafts.value = {}
     attached.value = {}
     nextName.value = randomId()
+    nextTeam.value = null
     outbox.clear()
   }
 
@@ -210,7 +213,12 @@ export const useChatStore = defineStore('chat', () => {
         file.size > maxFileBytes ? tooLarge : uploadFile(useHub(), address, file),
       )
       // After a sign-out the rest may not go in the name of the next person.
-      if (!kept.ok || attached.value !== ofPerson) return
+      if (attached.value !== ofPerson) return
+      if (!kept.ok) {
+        // The files after it were not sent either.
+        if (actionProblem.value) actionProblem.value = `${file.name}: ${actionProblem.value}`
+        return
+      }
       detach(address, kept.data.id)
       attached.value[path] = [...(attached.value[path] ?? []), kept.data]
     }
@@ -232,7 +240,10 @@ export const useChatStore = defineStore('chat', () => {
     if (sent.ok) {
       outbox.drop(path)
       attached.value[path] = []
-      if (address.name === nextName.value) nextName.value = randomId()
+      if (address.name === nextName.value) {
+        nextName.value = randomId()
+        nextTeam.value = null
+      }
     } else if (sent.code === 'idempotency_key_reused') {
       outbox.drop(path)
     }
@@ -280,6 +291,7 @@ export const useChatStore = defineStore('chat', () => {
     drafts,
     attached,
     nextName,
+    nextTeam,
     open,
     close,
     forget,

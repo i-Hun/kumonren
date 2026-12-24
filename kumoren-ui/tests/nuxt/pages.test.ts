@@ -197,6 +197,29 @@ describe('the pages', () => {
     expect(page.find('textarea').element.value).toBe('Compare the weeks')
   })
 
+  it('of a new conversation keep the agent of a file, which may go without words', async () => {
+    const chat = useChatStore()
+    const path = `/api/v1/teams/ops/sessions/${chat.nextName}`
+    const file = { id: 'a'.repeat(32), name: 'a.csv', bytes: 1, turn_id: null }
+    const standIn = hub({
+      [`POST ${path}/files`]: [json(file)],
+      [`POST ${path}/messages`]: [refused('no_sandbox', 409)],
+    })
+    const before = await mountSuspended(NewConversation)
+    await flushPromises()
+    before.findComponent({ name: 'USelect' }).vm.$emit('update:modelValue', 'ops')
+    await chat.attach({ team: 'ops', name: chat.nextName }, [new File(['a'], 'a.csv')])
+    before.unmount()
+    const page = await mountSuspended(NewConversation)
+    await flushPromises()
+    await page.find('button[aria-label="Send"]').trigger('click')
+    await flushPromises()
+
+    expect(page.find('button[aria-label="Remove a.csv"]').exists()).toBe(true)
+    const [sent] = standIn.to('POST', `${path}/messages`)
+    expect(sent?.body).toEqual({ text: '', files: [file.id] })
+  })
+
   it('of a conversation open it again for another person', async () => {
     const session = useSessionStore()
     const me = (id: string) => json({ person: { id, name: id }, form_key: `key-${id}` })

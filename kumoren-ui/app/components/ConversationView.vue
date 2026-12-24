@@ -55,7 +55,7 @@ function watchScroll() {
 
 // Follows the reply, unless the person has scrolled up to read.
 watch(
-  [() => chat.conversation, () => chat.liveText],
+  [() => chat.conversation, () => chat.files, () => chat.liveText],
   () => {
     if (atEnd && scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight
   },

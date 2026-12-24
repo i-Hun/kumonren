@@ -104,12 +104,13 @@ async function send() {
           >
             Stop
           </UButton>
+          <!-- Not a submit: the form has none without words, and files may go alone. -->
           <UButton
-            type="submit"
             icon="i-lucide-arrow-up"
             aria-label="Send"
             :loading="chat.busy === 'send'"
             :disabled="chat.busy !== null || empty"
+            @click="send"
           />
         </div>
       </template>
