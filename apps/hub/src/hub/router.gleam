@@ -6,6 +6,7 @@ import hub/claim_api
 import hub/connections_api
 import hub/context.{type Context}
 import hub/engine_api
+import hub/file_turn_api
 import hub/history_api
 import hub/image_api
 import hub/public_api
@@ -69,6 +70,7 @@ pub fn handle(request: Request, context: Context) -> Response {
       let limit = case action {
         "events" -> events_body_limit
         "images" -> image_api.body_limit
+        "files" -> file_turn_api.body_limit
         "send" -> call_body_limit
         _ -> engine_body_limit
       }
@@ -78,6 +80,7 @@ pub fn handle(request: Request, context: Context) -> Response {
         "tool-calls" -> engine_api.tool_call(request, context, turn_id)
         "events" -> history_api.record(request, context, turn_id)
         "images" -> image_api.keep(request, context, turn_id)
+        "files" -> file_turn_api.call(request, context, turn_id)
         "tasks" -> tasks_api.call(request, context, turn_id)
         "skills" -> skill_turn_api.call(request, context, turn_id)
         "steering" -> history_api.steering(request, context, turn_id)

@@ -124,7 +124,6 @@ pub type Context {
     input_tokens: Int,
     /// The journal of a turn, read by number.
     journal: audit.Journal,
-    /// The boards of tasks.
     tasks: tasks.Store,
     /// The same boards for changes that go into the action log, as whose.
     board_store: fn(audit.Actor) -> tasks.Store,

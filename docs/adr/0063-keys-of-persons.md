@@ -12,7 +12,7 @@ With one key for everybody an agent sees what the key sees, not what the person 
 - Both addresses of a provider need HTTPS. The attempt lives in a signed cookie for ten minutes. `state` is computed from its secret, the person and all addresses of the server, so another browser, another person or a changed text ends it.
 - The vault holds one encrypted grant for a server and a person: access token, refresh token and the place that gave them. A refresh token goes only there, whatever the text says later.
 - Before a call the hub renews a token with less than two minutes left. A refresh token works once, so one call asks and the others wait; no transaction is open meanwhile.
-- The key is that of whoever asked for the turn, also with the agent of a team. Without one the call stops, nobody is asked for a yes, and the shared key never takes its place.
+- The key is that of whoever asked for the turn, also with the agent of a team. Without one the call stops, nobody is asked for a yes, and the shared key never takes its place. A list of calls ([ADR-0060](0060-calls-from-a-file.md)) stops as a whole, before the person is asked about it.
 - Disabling a person deletes their grants, a restore deletes all.
 
 ## Alternatives
