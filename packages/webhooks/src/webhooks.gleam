@@ -1,0 +1,271 @@
+//// Tells the program of a key that a turn has ended or waits for a person. The
+//// message holds ids and a state; the program reads the rest with its key. It is
+//// tried for a day, and what was missed can be read as a list.
+
+import gleam/bit_array
+import gleam/crypto
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import jobs
+import pog
+import storage
+import webhooks/add_notice/postgres as add_postgres
+import webhooks/address/postgres as address_postgres
+import webhooks/deliver/handler as deliver_handler
+import webhooks/deliver/postgres as deliver_postgres
+import webhooks/domain
+import webhooks/hosts
+import webhooks/list_notices/postgres as list_postgres
+import webhooks/ports
+import webhooks/signature
+
+pub type Hosts =
+  List(hosts.Host)
+
+/// `secret` makes the secrets of all addresses. With another one every program
+/// needs a new secret.
+pub type Settings {
+  Settings(hosts: Hosts, secret: String)
+}
+
+pub type State {
+  Done
+  Failed
+  Stopped
+  /// The agent asked its person something and goes on after the answer.
+  WaitsForPerson
+}
+
+/// Times are RFC 3339 in UTC.
+pub type Address {
+  Address(url: String, failing_since: Option(String))
+}
+
+/// Why no address was set.
+pub type NotSet {
+  /// Not an HTTP address, or one with a user, a fragment or odd characters.
+  InvalidUrl
+  /// The operator has not listed this host.
+  HostNotListed
+  NotStored(storage.Failure)
+}
+
+pub type Delivery {
+  Delivered
+  /// It is still tried.
+  Pending
+  /// It did not arrive within a day.
+  Missed
+}
+
+/// `event` is the type that the message has, such as `turn.done`.
+pub type Listed {
+  Listed(
+    number: Int,
+    event: String,
+    turn_id: String,
+    conversation: String,
+    created_at: String,
+    delivery: Delivery,
+  )
+}
+
+/// A message as it goes out: one POST of JSON.
+pub type Request {
+  Request(url: String, headers: List(#(String, String)), body: String)
+}
+
+const queue = "webhooks"
+
+/// More than the queue makes in a day, with at most five minutes between two. A
+/// notice ends by its age, not by this number.
+const attempts = 400
+
+/// Longer than a try with the queries around it. A host with two addresses can
+/// take `timeout_ms` for each connection and once more for the answer.
+const lease_seconds = 30
+
+const idle_ms = 1000
+
+/// How long a program may take to answer. While it does, others wait.
+pub const timeout_ms = 5000
+
+/// Hosts between commas, such as `hooks.example.com, *.example.org:8443`.
+pub fn read_hosts(setting: String) -> Result(Hosts, Nil) {
+  hosts.read(setting)
+}
+
+/// Sends the notices of a key to this address from now on, also those of the last
+/// day that have not arrived. The answer is the new secret, which nobody can ask
+/// for again.
+pub fn turn_on(
+  db: pog.Connection,
+  settings: Settings,
+  key_id key_id: String,
+  url url: String,
+) -> Result(String, NotSet) {
+  use _host <- result.try(
+    hosts.check(url, settings.hosts)
+    |> result.map_error(fn(refused) {
+      case refused {
+        hosts.InvalidUrl -> InvalidUrl
+        hosts.HostNotListed -> HostNotListed
+      }
+    }),
+  )
+  let salt =
+    crypto.strong_random_bytes(16) |> bit_array.base64_url_encode(False)
+  address_postgres.turn_on(db, key_id, url, salt)
+  |> result.replace(signature.shown(signature.secret(settings.secret, salt)))
+  |> result.map_error(NotStored)
+}
+
+/// A repeat changes nothing. The notices so far can still be read.
+pub fn turn_off(
+  db: pog.Connection,
+  key_id key_id: String,
+) -> Result(Nil, storage.Failure) {
+  address_postgres.turn_off(db, key_id)
+}
+
+/// Switches every address off and says how many. For a restore; checks no right.
+pub fn turn_off_every(db: pog.Connection) -> Result(Int, storage.Failure) {
+  address_postgres.turn_off_every(db)
+}
+
+/// `None` while the program of the key hears nothing.
+pub fn address(
+  db: pog.Connection,
+  key_id key_id: String,
+) -> Result(Option(Address), storage.Failure) {
+  use found <- result.map(address_postgres.read(db, key_id))
+  use address <- option.map(found)
+  let address_postgres.Address(url:, failing_since:) = address
+  Address(url:, failing_since:)
+}
+
+/// Adds a notice in the transaction of the change that it tells about, if the key
+/// has an address. `conversation` is the name that the program knows.
+pub fn add(
+  tx: pog.Connection,
+  key_id key_id: String,
+  turn_id turn_id: String,
+  conversation conversation: String,
+  state state: State,
+) -> Result(Nil, storage.Failure) {
+  let state = domain.state_name(state_to_domain(state))
+  use number <- result.try(add_postgres.add(
+    tx,
+    key_id,
+    turn_id,
+    conversation,
+    state,
+  ))
+  case number {
+    None -> Ok(Nil)
+    Some(number) ->
+      jobs.enqueue(
+        tx,
+        queue:,
+        key: domain.id(key_id, number),
+        payload: "",
+        attempts:,
+      )
+      |> result.replace(Nil)
+      |> result.map_error(not_enqueued)
+  }
+}
+
+/// The notices of a key after a number, at most a hundred, the oldest first. No
+/// number appears after a higher one, so a program can go on where it stopped.
+pub fn after(
+  db: pog.Connection,
+  key_id key_id: String,
+  number number: Int,
+) -> Result(List(Listed), storage.Failure) {
+  use found <- result.map(list_postgres.after(db, key_id, number))
+  use #(notice, delivery) <- list.map(found)
+  Listed(
+    number: notice.number,
+    event: domain.event_type(notice.state),
+    turn_id: notice.turn_id,
+    conversation: notice.conversation,
+    created_at: notice.created_at,
+    delivery: case delivery {
+      list_postgres.Delivered -> Delivered
+      list_postgres.Pending -> Pending
+      list_postgres.Missed -> Missed
+    },
+  )
+}
+
+/// Brings the notices to their programs, one by one. `send` makes one request,
+/// follows no redirect and answers why the program has not taken the message;
+/// the reason is kept, so it holds no secret.
+pub fn worker(
+  db: pog.Connection,
+  settings: Settings,
+  send: fn(Request) -> Result(Nil, String),
+) -> jobs.Worker {
+  use claim <- jobs.worker(queue:, lease_seconds:, idle_ms:)
+  deliver(db, settings, send, claim.key)
+}
+
+/// One try of the job with this key.
+pub fn deliver(
+  db: pog.Connection,
+  settings: Settings,
+  send: fn(Request) -> Result(Nil, String),
+  id: String,
+) -> jobs.Outcome {
+  case domain.read_id(id) {
+    Error(Nil) -> jobs.give_up("a job without a notice")
+    Ok(#(key_id, number)) -> {
+      let step =
+        deliver_postgres.store(db, key_id, number)
+        |> deliver_handler.handle(fn(message) {
+          request(settings, id, message) |> result.try(send)
+        })
+      case step {
+        deliver_handler.Finished -> jobs.done
+        deliver_handler.Later(reason:) -> jobs.retry(reason)
+        deliver_handler.GaveUp(reason:) -> jobs.give_up(reason)
+      }
+    }
+  }
+}
+
+/// The operator may have changed the list since the address was set.
+fn request(
+  settings: Settings,
+  id: String,
+  message: ports.Message,
+) -> Result(Request, String) {
+  let ports.Message(notice:, url:, salt:, sent_at:) = message
+  use _host <- result.map(
+    hosts.check(url, settings.hosts)
+    |> result.replace_error("the host is not listed any more"),
+  )
+  let body = domain.body(notice)
+  let secret = signature.secret(settings.secret, salt)
+  Request(url:, headers: signature.headers(secret, id, sent_at, body), body:)
+}
+
+fn state_to_domain(state: State) -> domain.State {
+  case state {
+    Done -> domain.Done
+    Failed -> domain.Failed
+    Stopped -> domain.Stopped
+    WaitsForPerson -> domain.WaitsForPerson
+  }
+}
+
+fn not_enqueued(refusal: jobs.EnqueueRefusal) -> storage.Failure {
+  case refusal {
+    jobs.NotEnqueued(jobs.TryAgain) -> storage.Unavailable
+    jobs.NotEnqueued(jobs.Failed(detail:)) -> storage.Defect(detail)
+    jobs.InvalidJob -> storage.Defect("the queue refused the job of a notice")
+    jobs.KeyReused -> storage.Defect("the queue has this job already")
+  }
+}

@@ -31,7 +31,7 @@ curl https://kumoren.example/api/v1/sessions/orders/messages \
 
 ## Consequences
 - A person who has not let Kumoren work while they are away has keys that work only while they are signed in.
-- An approval in a conversation of a program waits until the owner opens it. Nobody is told yet.
+- An approval in a conversation of a program waits until the owner opens it. The program can be told ([ADR-0067](0067-notifications-for-programs.md)).
 - When the owner writes into such a conversation, the key pays too, and nobody can go on there after the key ended.
 - Turns and files of a program take the same queue, disk and file space as those of its owner.
 - A message that is repeated after the limit was reached is answered `409 limit_reached`, also if it was stored before.

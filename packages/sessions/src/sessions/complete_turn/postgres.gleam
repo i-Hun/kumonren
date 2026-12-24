@@ -14,13 +14,15 @@ import storage
 
 pub fn adapter(
   db: pog.Connection,
+  tell: store.Tell,
 ) -> fn(domain.Complete) -> Result(domain.Completed, StoreError) {
-  complete(db, _)
+  complete(db, tell, _)
 }
 
 /// The answer, final event and any next turn share the session lock.
 fn complete(
   db: pog.Connection,
+  tell: store.Tell,
   request: domain.Complete,
 ) -> Result(domain.Completed, StoreError) {
   let #(turn_id, _, answer, draft) = domain.complete_parts(request)
@@ -39,7 +41,7 @@ fn complete(
           store.one(sql.finish_turn(tx, turn_id), fn(row) { row.session_id }),
         )
         use _ <- result.try(
-          store.record_final(tx, session_id, turn_id, "turn.done", [
+          store.record_final(tx, tell, session_id, turn_id, store.EndedDone, [
             #("answer_sha256", audit.Code(store.digest(answer))),
             #("answer_bytes", audit.Number(store.bytes(answer))),
             #("draft_sha256", audit.Code(store.digest(draft))),

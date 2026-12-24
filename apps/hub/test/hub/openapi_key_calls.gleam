@@ -45,7 +45,7 @@ fn ask(
 
 /// No token, a browser without its form key where something changes, a database
 /// that is away and one without tables.
-fn failures(
+pub fn failures(
   of: Operation,
   context: Context,
   request: Request,
@@ -74,7 +74,7 @@ fn failures(
 }
 
 /// The refusals of a body that every writing operation shares.
-fn bad_bodies(
+pub fn bad_bodies(
   of: Operation,
   context: Context,
   request: Request,

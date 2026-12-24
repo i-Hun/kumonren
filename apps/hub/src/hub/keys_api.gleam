@@ -26,6 +26,7 @@ import pog
 import rights
 import storage
 import usage
+import webhooks
 import wisp.{type Request, type Response}
 
 const day_seconds = 86_400
@@ -142,13 +143,9 @@ pub fn change(
   use <- valid(is_limit(limit), "invalid_limit")
   let changed = {
     use tx <- storage.transaction(context.db, on_failure: not_stored)
-    use keys <- result.try(of_person(tx, person))
-    case list.any(keys, fn(listed) { listed.key.id == id }) {
-      True ->
-        set_limit(tx, context, person, id, "key.limit", limit)
-        |> result.replace(wisp.no_content())
-      False -> Error(unknown_key())
-    }
+    use Nil <- result.try(owns(tx, person, id))
+    set_limit(tx, context, person, id, "key.limit", limit)
+    |> result.replace(wisp.no_content())
   }
   either(changed)
 }
@@ -170,11 +167,15 @@ pub fn revoke(
     case revoked {
       None -> Error(unknown_key())
       Some(api_keys.RevokedBefore) -> Ok(wisp.no_content())
-      Some(api_keys.RevokedNow) ->
+      Some(api_keys.RevokedNow) -> {
+        use Nil <- result.try(
+          webhooks.turn_off(tx, key_id: id) |> result.map_error(not_stored),
+        )
         action(person, id, "key.revoked")
         |> audit.record_action(tx, _)
         |> result.replace(wisp.no_content())
         |> result.map_error(not_stored)
+      }
     }
   }
   either(revoked)
@@ -255,7 +256,7 @@ fn set_limit(
   |> result.map_error(not_stored)
 }
 
-fn action(person: Person, id: String, name: String) -> audit.Action {
+pub fn action(person: Person, id: String, name: String) -> audit.Action {
   record.action(
     audit.Person(person.id),
     None,
@@ -263,6 +264,19 @@ fn action(person: Person, id: String, name: String) -> audit.Action {
     "key/" <> id,
     audit.Allowed,
   )
+}
+
+/// An error for a key that the person does not have or has revoked.
+pub fn owns(
+  db: pog.Connection,
+  person: Person,
+  id: String,
+) -> Result(Nil, Response) {
+  use keys <- result.try(of_person(db, person))
+  case list.any(keys, fn(listed) { listed.key.id == id }) {
+    True -> Ok(Nil)
+    False -> Error(unknown_key())
+  }
 }
 
 fn of_person(
@@ -313,7 +327,7 @@ fn wanted_decoder() -> Decoder(Wanted) {
   decode.success(Wanted(name:, team:, agent:, days:, limit_micro:))
 }
 
-fn body(
+pub fn body(
   request: Request,
   decoder: Decoder(value),
   next: fn(value) -> Response,
@@ -336,7 +350,7 @@ fn is_limit(limit_micro: Int) -> Bool {
   int.clamp(limit_micro, 1, highest_limit) == limit_micro
 }
 
-fn only(values: List(String), next: fn(String) -> Response) -> Response {
+pub fn only(values: List(String), next: fn(String) -> Response) -> Response {
   case values {
     [id] -> next(id)
     _ -> wisp.not_found()
@@ -353,13 +367,13 @@ fn not_created(reason: api_keys.NotCreated) -> Response {
   }
 }
 
-fn either(answer: Result(Response, Response)) -> Response {
+pub fn either(answer: Result(Response, Response)) -> Response {
   case answer {
     Ok(response) | Error(response) -> response
   }
 }
 
-fn unknown_key() -> Response {
+pub fn unknown_key() -> Response {
   reply.problem("unknown_key", 404)
 }
 
@@ -367,7 +381,7 @@ fn trouble(problem: api_keys.Trouble) -> Response {
   api_caller.answer(api_caller.key_trouble(problem))
 }
 
-fn not_stored(failure: storage.Failure) -> Response {
+pub fn not_stored(failure: storage.Failure) -> Response {
   case failure {
     storage.Unavailable -> reply.problem("try_again", 503)
     storage.Constraint(_) | storage.Defect(_) ->

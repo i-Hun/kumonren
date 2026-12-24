@@ -3,15 +3,15 @@
 import approvals
 import envoy
 import gleam/bool
-import gleam/http/request
 import gleam/int
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{type Option}
 import gleam/result
 import gleam/string
 import hub/company
 import hub/gateway
 import hub/image_setting
+import hub/launcher_setting.{type Launcher}
 import hub/mattermost/settings as mattermost_settings
 import hub/mcp/settings as mcp_settings
 import hub/model_profile.{type ModelProfile}
@@ -19,13 +19,11 @@ import hub/model_retry
 import hub/reports
 import hub/turn_key_setting
 import hub/web_ui
+import hub/webhook/settings as webhook_settings
 import identity
 import models
 import people
-
-pub type Launcher {
-  Launcher(url: String, token: String)
-}
+import webhooks
 
 pub type Config {
   Config(
@@ -68,6 +66,8 @@ pub type Config {
     approval_seconds: Int,
     mattermost: Option(mattermost_settings.Settings),
     mcp: Option(mcp_settings.Settings),
+    /// Where programs may hear of their turns, or nobody hears.
+    webhooks: Option(webhooks.Settings),
     bind: String,
     port: Int,
   )
@@ -178,7 +178,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     |> result.replace_error(Invalid("KUMOREN_MODEL_IMAGE_TOKENS")),
   )
   use timeout_seconds <- result.try(model_timeout_seconds(get))
-  use #(launcher, secrets) <- result.try(launcher(get, secrets))
+  use #(launcher, secrets) <- result.try(
+    launcher_setting.read(get, secrets) |> result.map_error(problem),
+  )
   use provider <- result.try(provider(get, secrets, timeout_seconds))
   use retry <- result.try(
     model_retry.policy(timeout_seconds)
@@ -189,6 +191,9 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   )
   use mcp <- result.try(
     mcp_settings.read(get, secrets) |> result.map_error(problem),
+  )
+  use webhooks <- result.try(
+    webhook_settings.read(get, secrets) |> result.map_error(problem),
   )
   let limit = limit(get, _, models.smallest_request_micro(route))
   use budget_micro <- result.try(limit("KUMOREN_BUDGET_MICRO"))
@@ -239,37 +244,10 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     approval_seconds:,
     mattermost:,
     mcp:,
+    webhooks:,
     bind:,
     port:,
   )
-}
-
-/// Returns its secret too, before the `others`: no later one may repeat it.
-fn launcher(
-  get: Get,
-  others: List(String),
-) -> Result(#(Option(Launcher), List(String)), ConfigError) {
-  let name = "KUMOREN_LAUNCHER_URL"
-  case get(name) {
-    Error(Nil) -> Ok(#(None, others))
-    Ok(url) -> {
-      use base <- result.try(
-        request.to(url) |> result.replace_error(Invalid(name)),
-      )
-      use <- bool.guard(
-        when: base.host == ""
-          || base.query != None
-          || string.contains(url, "#")
-          || string.ends_with(url, "/"),
-        return: Error(Invalid(name)),
-      )
-      use secret <- result.try(token(get, "LAUNCHER_TOKEN"))
-      case list.contains(others, secret) {
-        True -> Error(Invalid("LAUNCHER_TOKEN"))
-        False -> Ok(#(Some(Launcher(url, secret)), [secret, ..others]))
-      }
-    }
-  }
 }
 
 fn required(get: Get, name: String) -> Result(String, ConfigError) {

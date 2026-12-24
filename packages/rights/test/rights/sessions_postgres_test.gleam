@@ -38,6 +38,8 @@ pub fn two_people_use_one_name_for_two_conversations_test() -> Nil {
   assert rights.session_owner(store, session_id: a) == Ok("ann")
   assert rights.session_owner(store, session_id: b) == Ok("bob")
   assert rights.session_owner(store, session_id: name) == Error(rights.NotFound)
+  assert rights.session_name(db, session_id: b) == Ok(Some(name))
+  assert rights.session_name(db, session_id: name) == Ok(None)
 }
 
 pub fn a_person_goes_on_under_the_same_name_test() -> Nil {

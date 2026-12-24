@@ -16,10 +16,16 @@ const nightly = {
   used_micro: 120_000,
 }
 
+const notifications = {
+  url: 'https://hooks.example.com/in',
+  failing_since: '2027-01-02T00:00:00Z',
+  notifications: [],
+}
+
 type Change = { call: string; formKey: string | null; repeat: string | null; body: unknown }
 
 /** A hub with this answer to a new key. It keeps every change it was asked for. */
-function hub(made: () => Response, away = true): Change[] {
+function hub(made: () => Response, away = true, hook = secret): Change[] {
   const changes: Change[] = []
   vi.stubGlobal('fetch', async (request: Request) => {
     const call = `${request.method} ${new URL(request.url).pathname}`
@@ -37,6 +43,8 @@ function hub(made: () => Response, away = true): Change[] {
     }
     if (call === 'GET /api/v1/keys') return json({ works_while_away: away, keys: [nightly] })
     if (call === 'POST /api/v1/keys') return made()
+    if (call === 'GET /api/v1/keys/k1/notifications') return json(notifications)
+    if (call === 'PUT /api/v1/keys/k1/notifications') return hook()
     return new Response(null, { status: 204 })
   })
   return changes
@@ -132,6 +140,51 @@ describe('keys', () => {
     await page.findAll('form')[0]!.trigger('submit')
     await vi.waitFor(() => expect(changes[0]?.body).toEqual({ limit_micro: 500_000 }))
     expect(changes[0]!.call).toBe('PUT /api/v1/keys/k1')
+  })
+
+  async function openNotifications() {
+    const page = await open()
+    await page.get('button[aria-label="Notifications of Nightly"]').trigger('click')
+    const address = 'input[aria-label="Address for Nightly"]'
+    await vi.waitFor(() =>
+      expect((page.get(address).element as HTMLInputElement).value).toBe(notifications.url),
+    )
+    return { page, address }
+  }
+
+  it('sets where the program hears of its turns', async () => {
+    const changes = hub(secret, true, () => json({ secret: 'whsec_once' }))
+    const { page, address } = await openNotifications()
+    expect(page.get('[role="status"]').text()).toContain('Nothing has arrived there since')
+    await page.get(address).setValue(' https://hooks.example.com/new ')
+    await page.findAll('form')[0]!.trigger('submit')
+    const shown = 'input[aria-label="Secret of the signatures"]'
+    await vi.waitFor(() => expect(page.find(shown).exists()).toBe(true))
+    expect((page.get(shown).element as HTMLInputElement).value).toBe('whsec_once')
+    expect(changes).toHaveLength(1)
+    expect(changes[0]).toMatchObject({
+      call: 'PUT /api/v1/keys/k1/notifications',
+      formKey: 'key-1',
+      body: { url: 'https://hooks.example.com/new' },
+    })
+  })
+
+  it('says why an address was not taken', async () => {
+    hub(secret, true, () => json({ error: 'host_not_listed' }, 422))
+    const { page } = await openNotifications()
+    await page.findAll('form')[0]!.trigger('submit')
+    await vi.waitFor(() =>
+      expect(page.get('[role="alert"]').text()).toBe('The operator has not allowed this host.'),
+    )
+    expect(page.find('input[aria-label="Secret of the signatures"]').exists()).toBe(false)
+  })
+
+  it('switches the notifications off', async () => {
+    const changes = hub(secret)
+    const { page } = await openNotifications()
+    const off = page.findAll('button').find((button) => button.text() === 'Switch off')
+    await off!.trigger('click')
+    await vi.waitFor(() => expect(changes[0]?.call).toBe('DELETE /api/v1/keys/k1/notifications'))
   })
 
   it('says when keys stop with the browser', async () => {

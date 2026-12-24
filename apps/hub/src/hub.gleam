@@ -28,11 +28,14 @@ import hub/router
 import hub/sandbox_reaper
 import hub/stop_closer
 import hub/team_board/settle
+import hub/webhook/post
+import jobs
 import mist
 import people
 import pog
 import rights
 import storage
+import webhooks
 import wisp
 import wisp/wisp_mist
 
@@ -165,6 +168,15 @@ fn start(config: Config) -> Result(Nil, String) {
           None -> tree
         }
       }
+      let notices = fn(tree) {
+        case context.webhooks {
+          Some(settings) -> {
+            let workers = [webhooks.worker(db, settings, post.send)]
+            supervisor.add(tree, jobs.supervised(config.database_url, workers))
+          }
+          None -> tree
+        }
+      }
       let tree =
         supervisor.new(supervisor.RestForOne)
         |> supervisor.add(pog.supervised(pool))
@@ -175,6 +187,7 @@ fn start(config: Config) -> Result(Nil, String) {
         |> list.fold(gateway, _, supervisor.add)
         |> supervisor.add(mist.supervised(http))
         |> second_surface
+        |> notices
         // The last one: the pages of the hub do not restart with it.
         |> company
         |> supervisor.start

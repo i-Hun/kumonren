@@ -2130,6 +2130,199 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/keys/{id}/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where the program of a key hears of its turns, and what it was told, the oldest first and at most 100 after a number. A program may ask this about its own key, and so finds what it missed. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The number of the last notification that the reader has. Without it the list starts at the first. */
+                    after?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Id of a key, never its secret. */
+                    id: components["parameters"]["KeyId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The address and the notifications. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Null while the program hears nothing. */
+                            url: string | null;
+                            /** @description Since when no notification has arrived there. */
+                            failing_since: string | null;
+                            notifications: components["schemas"]["Notification"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_key */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_key";
+                        };
+                    };
+                };
+                /** @description invalid_after */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_after";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        /** Send the notifications of a key to this address, also those of the last day that did not arrive. Each time there is a new secret for their signatures, and it is only in this answer. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description Id of a key, never its secret. */
+                    id: components["parameters"]["KeyId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description An http or https address at a host that the operator lists in KUMOREN_WEBHOOK_HOSTS, up to 2000 characters. */
+                        url: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. The secret has the form of Standard Webhooks. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            secret: string;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_key */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_key";
+                        };
+                    };
+                };
+                /** @description notifications_off */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "notifications_off";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_url, host_not_listed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_url" | "host_not_listed";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        /** Send nothing for this key any more. What it was told so far can still be read. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description Id of a key, never its secret. */
+                    id: components["parameters"]["KeyId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Switched off, now or before. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_key */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_key";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/memories": {
         parameters: {
             query?: never;
@@ -4052,6 +4245,24 @@ export interface components {
             limit_micro: number | null;
             /** @description What they cost so far, with what is held for open requests. Null without a limit. */
             used_micro: number | null;
+        };
+        Notification: {
+            /** @description Counts the notifications of one key without a gap. */
+            number: number;
+            /**
+             * @description turn.waiting: the agent asked its person something.
+             * @enum {string}
+             */
+            type: "turn.done" | "turn.failed" | "turn.stopped" | "turn.waiting";
+            timestamp: string;
+            /** @description The name that the program gave it. */
+            conversation: string;
+            turn_id: string;
+            /**
+             * @description pending: it is still tried. missed: it did not arrive within a day.
+             * @enum {string}
+             */
+            delivery: "delivered" | "pending" | "missed";
         };
         Task: {
             id: string;

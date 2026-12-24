@@ -23,6 +23,9 @@ const messages: Record<string, string> = {
   invalid_name: 'The name is one line of up to 100 characters.',
   invalid_days: 'A key works from 1 to 366 days.',
   invalid_limit: 'This limit is too small or too big.',
+  notifications_off: 'The operator has not switched notifications on.',
+  invalid_url: 'This is not a complete http or https address.',
+  host_not_listed: 'The operator has not allowed this host.',
   try_again: 'The hub is busy. Try again.',
 }
 

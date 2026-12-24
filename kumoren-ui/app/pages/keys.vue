@@ -18,8 +18,8 @@ const limit = ref('5')
 /** The new key. Its secret is nowhere else, so it stays until the page is left. */
 const made = ref<{ name: string; secret: string; team: string }>()
 const copied = ref(false)
-/** The key that the person is about to revoke or to give another limit. */
-const chosen = ref<{ id: string; act: 'revoke' | 'limit' }>()
+/** The key that the person is about to change. */
+const chosen = ref<{ id: string; act: 'revoke' | 'limit' | 'notify' }>()
 const newLimit = ref('')
 
 // A try whose answer was lost is sent again with the same key, so it makes one key.
@@ -193,6 +193,15 @@ onMounted(load)
                 Change limit
               </UButton>
               <UButton
+                :aria-label="`Notifications of ${key.name}`"
+                color="neutral"
+                variant="subtle"
+                :disabled="busy"
+                @click="chosen = { id: key.id, act: 'notify' }"
+              >
+                Notifications
+              </UButton>
+              <UButton
                 :aria-label="`Revoke ${key.name}`"
                 color="error"
                 variant="subtle"
@@ -218,6 +227,11 @@ onMounted(load)
               </UButton>
               <UButton color="neutral" variant="ghost" @click="chosen = undefined">Cancel</UButton>
             </form>
+            <KeyNotifications
+              v-if="chosen?.id === key.id && chosen.act === 'notify'"
+              :key-id="key.id"
+              :name="key.name"
+            />
             <div v-if="chosen?.id === key.id && chosen.act === 'revoke'" class="flex gap-2">
               <p class="grow">The program stops at once, and the key cannot come back.</p>
               <UButton color="error" :disabled="busy" @click="revoke(key.id)">

@@ -67,7 +67,7 @@ The loop ports the oh-my-pi turn loop ([ADR-0014](adr/0014-kumoren-engine.md#loo
 
 While the model writes, the personal agent's answer comes in parts in the turn's event stream. It is temporary: the stored answer counts ([ADR-0049](adr/0049-reply-text-in-the-event-stream.md)).
 
-**Conversation.** Use Continue on the session page to correct a running turn or ask the next question. Resending the same form does not add a message. Reload to see whether a correction is pending or read. Read means journaled, not answered. A correction that beats completion keeps the turn open. Stop and failure queue unread corrections in order; the next one starts when the turn ends. Losing a lease instead lets another engine resume the same turn.
+**Conversation.** Use Continue on the session page to correct a running turn or ask the next question. Resending the same form adds no message. Reload to see whether a correction is pending or read. Read means journaled, not answered. A correction that beats completion keeps the turn open. Stop and failure queue unread corrections in order; the next one starts when the turn ends. Losing a lease lets another engine resume the same turn.
 
 **Steering.** A correction never interrupts a running tool. With `KUMOREN_ENGINE_STEER_POLICY=skip` (the default), the engine returns a skipped result for each unstarted call of that reply. With `finish` it runs the remaining batches first. Both put the correction in the next request. Stop, pause and waits for a person still apply. Other settings prevent startup. In Helm: `engine.steerPolicy`.
 
@@ -93,7 +93,7 @@ A large tool result is shortened in the working copy; the model reads it back in
 
 **Files** go both ways ([ADR-0058](adr/0058-files-of-a-conversation.md)).
 
-**Keys** for programs ([ADR-0065](adr/0065-keys-for-programs.md)).
+**Keys** and notifications for programs ([ADR-0065](adr/0065-keys-for-programs.md), [0067](adr/0067-notifications-for-programs.md)).
 
 **Waiting** (*planned*). A turn that waits for a person is saved and its process ends. A new process continues it, rechecking rights and budget ([ADR-0051](adr/0051-held-call-continues-once.md)).
 

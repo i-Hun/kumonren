@@ -22,6 +22,7 @@ gleam_time = ">= 1.0.0 and < 2.0.0"
 history = { path = "../../packages/history" }
 images = { path = "../../packages/images" }
 identity = { path = "../../packages/identity" }
+jobs = { path = "../../packages/jobs" }
 mcp_calls = { path = "../../packages/mcp_calls" }
 mcp_hub = { path = "../../packages/mcp_hub" }
 memory = { path = "../../packages/memory" }
@@ -38,6 +39,7 @@ skill_hub = { path = "../../packages/skill_hub" }
 storage = { path = "../../packages/storage" }
 tasks = { path = "../../packages/tasks" }
 usage = { path = "../../packages/usage" }
+webhooks = { path = "../../packages/webhooks" }
 wisp = ">= 2.2.2 and < 3.0.0"
 lustre = ">= 5.8.0 and < 6.0.0"
 

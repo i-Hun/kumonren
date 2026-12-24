@@ -51,6 +51,49 @@ provider_calls() {
   esac
   echo "$count"
 }
+# A program that hears of its turn. It refuses the first message, so the queue of
+# the hub brings a second one.
+hears() { # state, next state, status
+  admin -X POST http://127.0.0.1:8080/__admin/mappings -d '{"priority":1,
+    "scenarioName":"program","requiredScenarioState":"'"$1"'","newScenarioState":"'"$2"'",
+    "request":{"method":"POST","urlPath":"/heard"},"response":{"status":'"$3"'}}'
+}
+hears Started up 503
+hears up up 204
+keys="$KUMOREN_URL/api/v1/keys"
+key="$(curl -fsS "$keys" -H "authorization: Bearer $KUMOREN_TOKEN" \
+  -H "idempotency-key: key-$(date +%s)" -H "content-type: application/json" \
+  -d '{"name":"Smoke","days":1,"limit_micro":1000000}')" || fail "no key was made"
+key_id="$(echo "$key" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')"
+key="$(echo "$key" | sed -n 's/.*"secret":"\([^"]*\)".*/\1/p')"
+curl -fsS -X PUT "$keys/$key_id/notifications" -o /dev/null \
+  -H "authorization: Bearer $KUMOREN_TOKEN" -H "content-type: application/json" \
+  -d '{"url":"http://provider:8080/heard"}' || fail "no address was set"
+curl -fsS "$KUMOREN_URL/api/v1/sessions/heard/messages" -o /dev/null \
+  -H "authorization: Bearer $key" -H "idempotency-key: first" \
+  -H "content-type: application/json" -d '{"text":"Compare the reports"}' ||
+  fail "the question of the program was not accepted"
+for _ in $(seq 90); do
+  heard="$(curl -fsS "$keys/$key_id/notifications" -H "authorization: Bearer $key")"
+  case "$heard" in
+    *'"delivery":"delivered"'*) break ;;
+  esac
+  sleep 1
+done
+case "$heard" in
+  *'"type":"turn.done"'*'"conversation":"heard"'*'"delivery":"delivered"'*) ;;
+  *) fail "the program heard nothing: $heard" ;;
+esac
+messages="$(docker compose exec -T provider curl -fsS -X POST \
+  http://127.0.0.1:8080/__admin/requests/count -H 'content-type: application/json' \
+  -d '{"method":"POST","urlPath":"/heard","headers":{
+    "webhook-id":{"equalTo":"'"$key_id"'-1"},"webhook-signature":{"matches":"v1,.+"}}}')"
+echo "$messages" | grep -Eq '"count"[[:space:]]*:[[:space:]]*2' || fail "not two messages: $messages"
+curl -fsS -X DELETE "$keys/$key_id" -H "authorization: Bearer $KUMOREN_TOKEN" ||
+  fail "the key was not revoked"
+admin -X POST http://127.0.0.1:8080/__admin/mappings/reset
+echo "ok: a program heard of its turn, at the second try"
+
 normal=
 for file in provider/*.json; do
   grep -q '"bodyPatterns"' "$file" || normal="$file"

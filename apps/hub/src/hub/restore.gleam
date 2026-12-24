@@ -23,6 +23,7 @@ import sessions
 import simplifile
 import skill_hub
 import storage
+import webhooks
 
 /// Who is written in the records.
 const installation = "installation"
@@ -79,6 +80,7 @@ pub fn restored(
   use signed_out <- result.try(told(people.sign_everyone_out(db)))
   // Nobody knows which of them their owners revoked since the backup.
   use keys <- result.try(told(api_keys.revoke_every(db)))
+  use addresses <- result.try(told(webhooks.turn_off_every(db)))
   use cancelled <- result.try(told(approvals.cancel_all(db)))
   use ended <- result.try(told(sessions.postgres_turns(db).end_unfinished()))
   use finished <- result.try(told(sessions.sandbox_operations.finish_all(db)))
@@ -94,6 +96,7 @@ pub fn restored(
       <> int.to_string(signed_out.people)
       <> " people have to sign in again",
     "api keys: " <> int.to_string(keys) <> " revoked",
+    "notifications: " <> int.to_string(addresses) <> " addresses switched off",
     "approvals: " <> int.to_string(cancelled) <> " cancelled",
     "turns: " <> int.to_string(ended) <> " ended",
     "sandbox operations: " <> int.to_string(finished) <> " finished",

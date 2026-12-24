@@ -4,7 +4,7 @@ import audit
 import gleam/bit_array
 import gleam/crypto
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/time/timestamp
@@ -17,6 +17,7 @@ import hub/mattermost/settings as mattermost_settings
 import hub/model_profile.{type ModelProfile}
 import hub/reports
 import hub/web_ui
+import hub/webhook/report
 import identity
 import mattermost
 import mcp_calls
@@ -29,6 +30,7 @@ import sessions
 import storage
 import tasks
 import usage
+import webhooks
 
 /// The one budget of the single local user.
 pub const account = "local"
@@ -161,6 +163,8 @@ pub type Context {
     approval_seconds: Int,
     /// The second surface of the personal agent, if it is configured.
     mattermost: Option(Mattermost),
+    /// Without it no program hears of its turns.
+    webhooks: Option(webhooks.Settings),
     /// The budget that all turns are paid from.
     account: String,
     period: String,
@@ -172,7 +176,10 @@ pub fn build(
   config: Config,
   provider: Option(models.Provider),
 ) -> Context {
-  let turns = sessions.postgres_turns(db)
+  let turns = case config.webhooks {
+    Some(_) -> sessions.postgres_turns_telling(db, report.ended)
+    None -> sessions.postgres_turns(db)
+  }
   let person_store = people.postgres(db)
   let provider_of_company = option.map(config.company, people.provider)
   let background = people.background(person_store, provider_of_company)
@@ -242,6 +249,7 @@ pub fn build(
       let mattermost_settings.Settings(url:, token:) = settings
       Mattermost(mattermost.postgres(db), mattermost.http(url, token))
     }),
+    webhooks: config.webhooks,
     account:,
     period:,
   )

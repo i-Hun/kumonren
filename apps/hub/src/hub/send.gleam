@@ -17,6 +17,7 @@ import hub/reply
 import hub/send_record
 import hub/send_reply
 import hub/turn_access
+import hub/webhook/report
 import identity
 import sessions
 import storage
@@ -100,8 +101,18 @@ pub fn wait(request: Request, context: Context, turn_id: String) -> Response {
       approvals.open_question(tx, turn_id) |> result.map_error(held_call.Stored),
     )
     let until = option.map(question, fn(question) { question.expires_at })
-    sessions.wait_claim(tx, turn_id, grant.claim_number, until)
-    |> result.map_error(held_call.Claim)
+    use Nil <- result.try(
+      sessions.wait_claim(tx, turn_id, grant.claim_number, until)
+      |> result.map_error(held_call.Claim),
+    )
+    case until, context.webhooks {
+      Some(_), Some(_) ->
+        report.waits(tx, grant.session_id, turn_id)
+        |> result.map_error(fn(failure) {
+          held_call.Stored(send_record.unavailable(failure))
+        })
+      Some(_), None | None, _ -> Ok(Nil)
+    }
   }
   case done {
     Ok(Nil) -> reply.ok([#("state", json.string("released"))], 200)

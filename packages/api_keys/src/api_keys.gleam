@@ -16,6 +16,7 @@ import api_keys/secret
 import gleam/list
 import gleam/option.{type Option}
 import gleam/result
+import gleam/string
 import pog
 
 /// What a program may ask. `team` is the name of the team whose agent it is,
@@ -212,7 +213,16 @@ pub fn revoke_every(db: pog.Connection) -> Result(Int, Trouble) {
 /// The name that a conversation of a key has for its owner. No other key has
 /// it, and the owner finds the conversation by it.
 pub fn conversation(key: Key, name: String) -> String {
-  "key-" <> key.id <> "-" <> name
+  prefix(key.id) <> name
+}
+
+/// The name that the program of this key gave a conversation of it.
+pub fn own_name(key_id: String, conversation: String) -> String {
+  string.drop_start(conversation, string.length(prefix(key_id)))
+}
+
+fn prefix(key_id: String) -> String {
+  "key-" <> key_id <> "-"
 }
 
 /// Says that a conversation belongs to a key: the key pays for its turns, and
