@@ -6,8 +6,11 @@ import ffi
 import gleam/bit_array
 import gleam/erlang/process.{type Pid}
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/result
+import gleam/string
 import mcp_hub/decide_call/handler
+import mcp_hub/offered
 import mcp_hub/ports
 import protobuf
 
@@ -32,7 +35,7 @@ pub type Channel {
 
 pub fn start(
   channel: Channel,
-  calls: ports.Calls(caller),
+  calls: ports.Calls,
   report: fn(String) -> Nil,
 ) -> Result(Pid, String) {
   let Channel(bind:, port:, authority:, certificate:, key:) = channel
@@ -49,7 +52,7 @@ pub fn start(
 
 /// The answer to one question, or a status that is not OK.
 pub fn answer(
-  calls: ports.Calls(caller),
+  calls: ports.Calls,
   report: fn(String) -> Nil,
   path: String,
   message: BitArray,
@@ -60,7 +63,8 @@ pub fn answer(
         question(message) |> result.replace_error(invalid_argument),
       )
       case handler.handle(calls, command) {
-        Ok(Nil) -> pass()
+        Ok(None) -> pass()
+        Ok(Some(key)) -> protobuf.message([pass(), added(key)])
         Error(refusal) -> refuse(refusal, report)
       }
     }
@@ -75,9 +79,13 @@ fn question(message: BitArray) -> Result(handler.Command, Nil) {
   let text = fn(bytes) { bit_array.to_string(bytes) }
   use servers <- result.try(list.try_map(protobuf.get_all(fields, 1), text))
   use method <- result.try(text(protobuf.get_bytes(fields, 2)))
-  use token <- result.try(metadata(protobuf.get_bytes(fields, 3), "token"))
+  let metadata = metadata(protobuf.get_bytes(fields, 3), _)
+  use token <- result.try(metadata("token"))
+  use routes <- result.try(metadata("routes"))
+  let routes =
+    string.split(routes, " ") |> list.filter_map(string.split_once(_, "="))
   use params <- result.map(text(protobuf.get_bytes(fields, 4)))
-  handler.Command(servers:, method:, params:, token:)
+  handler.Command(servers:, method:, params:, token:, routes:)
 }
 
 /// A text in a `google.protobuf.Struct`.
@@ -99,19 +107,36 @@ fn pass() -> BitArray {
   protobuf.bytes(1, <<>>)
 }
 
+/// The header takes the place of the same one in the request to the server.
+fn added(header: #(String, String)) -> BitArray {
+  protobuf.message([protobuf.text(1, header.0), protobuf.text(2, header.1)])
+  |> protobuf.bytes(1, _)
+  |> protobuf.bytes(4, _)
+}
+
 /// The client reads the code: it is all that it learns.
 fn refuse(refusal: handler.Refusal, report: fn(String) -> Nil) -> BitArray {
+  let broken = fn(detail) {
+    report(detail)
+    "internal"
+  }
   let code = case refusal {
     handler.OtherMethod -> "method_not_allowed"
     handler.NotOneTool -> "invalid_call"
-    handler.Refused(ports.NotSignedIn) -> "unauthorized"
-    handler.Refused(ports.TurnOver) -> "turn_over"
-    handler.Refused(ports.UnknownTool) -> "unknown_tool"
-    handler.Refused(ports.CallUndecided) -> "try_again"
-    handler.Refused(ports.CallDefect(detail:)) -> {
-      report(detail)
-      "internal"
+    handler.Caller(ports.NotSignedIn) -> "unauthorized"
+    handler.Caller(ports.TurnOver) -> "turn_over"
+    handler.Offer(offered.NoSuchTool) -> "unknown_tool"
+    handler.NeedsYes -> "needs_yes"
+    handler.Caller(ports.CallUndecided)
+    | handler.Offer(offered.Store(ports.StoreUnavailable)) -> "try_again"
+    handler.Moved(server:) -> {
+      report("the gateway has another address of server " <> server)
+      "try_again"
     }
+    handler.Caller(ports.CallDefect(detail:))
+    | handler.Offer(offered.Broken(detail:))
+    | handler.Offer(offered.Store(ports.StoreDefect(detail:))) -> broken(detail)
+    handler.NoKey(problem:) -> broken(problem)
   }
   let permission_denied = protobuf.number(1, 1)
   protobuf.bytes(

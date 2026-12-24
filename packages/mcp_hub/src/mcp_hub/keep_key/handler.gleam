@@ -1,0 +1,70 @@
+//// Slice: keeps the key of a server for the address that it has now.
+
+import gleam/bool
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/result
+import gleam/string
+import mcp_hub/catalog
+import mcp_hub/offered
+import mcp_hub/ports
+import mcp_hub/vault
+
+pub type Command {
+  Command(
+    scope: String,
+    server: String,
+    header: String,
+    value: String,
+    person: String,
+  )
+}
+
+/// None of them holds the value.
+pub type Refusal {
+  InvalidHeader
+  InvalidValue
+  /// It is not in this scope, is switched off or has no published text.
+  NoSuchServer
+  /// The gateway greets a server of 2025-11-25 before it asks the hub, so the
+  /// greeting would come without the key.
+  SessionServer
+  NotSealed
+  Store(ports.StoreError)
+}
+
+/// Gives the address that the key is for.
+pub fn handle(
+  servers: ports.Catalog,
+  keys: ports.Keys,
+  command: Command,
+) -> Result(String, Refusal) {
+  let header = string.lowercase(command.header)
+  use <- bool.guard(!vault.valid_header(header), Error(InvalidHeader))
+  use <- bool.guard(!vault.valid_value(command.value), Error(InvalidValue))
+  use entries <- result.try(servers.entries() |> result.map_error(Store))
+  use entry <- result.try(
+    list.find(entries, fn(entry) {
+      entry == catalog.Entry(name: command.server, scope: command.scope)
+    })
+    |> result.replace_error(NoSuchServer),
+  )
+  use text <- result.try(
+    offered.server(servers, entry) |> result.map_error(Store),
+  )
+  use server <- result.try(case text {
+    Some(offered.Readable(server)) -> Ok(server)
+    Some(offered.Unreadable(_)) | None -> Error(NoSuchServer)
+  })
+  use <- bool.guard(
+    server.protocol == catalog.WithSession,
+    Error(SessionServer),
+  )
+  use sealed <- result.try(
+    vault.seal(keys.vault, command.server, header, server.url, command.value)
+    |> result.replace_error(NotSealed),
+  )
+  keys.keep(sealed, entry, command.person)
+  |> result.replace(sealed.url)
+  |> result.map_error(Store)
+}
