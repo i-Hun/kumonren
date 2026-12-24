@@ -5,6 +5,7 @@ import agent_loop
 import agent_loop/real_shell
 import agent_loop/sandbox_tools/files
 import agent_loop/sandbox_tools/ports.{type Failure, type Output}
+import agent_loop/tools
 import gleam/bit_array
 import gleam/crypto
 import gleam/erlang/process
@@ -102,7 +103,7 @@ pub fn a_part_that_is_lost_leaves_the_old_file_test() -> Nil {
   assert write(shell(directory), <<"old":utf8>>) == Ok(Nil)
   let content = crypto.strong_random_bytes(files.write_bytes * 2)
   let assert Error(message) = write(run, content)
-  assert string.contains(message, "the file was not written")
+  assert string.contains(message, "parts of the content are missing")
   assert agent_loop.read_sandbox_file(shell(directory), "a", 5)
     == Ok(<<"old":utf8>>)
   assert write(shell(directory), content) == Ok(Nil)
@@ -123,6 +124,33 @@ pub fn a_part_that_comes_twice_changes_nothing_test() -> Nil {
     == Ok(content)
 }
 
+fn received(subject: process.Subject(a)) -> List(a) {
+  case process.receive(subject, 0) {
+    Ok(item) -> [item, ..received(subject)]
+    Error(Nil) -> []
+  }
+}
+
+pub fn a_part_that_comes_late_changes_nothing_test() -> Nil {
+  use directory <- real_shell.in_directory
+  let commands = process.new_subject()
+  let run = fn(command, seconds) {
+    let earlier = received(commands)
+    list.append(earlier, [command]) |> list.each(process.send(commands, _))
+    // The first part once more, after the second one.
+    let late = case earlier {
+      [first, _] -> [first]
+      _ -> []
+    }
+    list.each(late, real_shell.shell(directory, _, seconds))
+    Ok(real_shell.shell(directory, command, seconds))
+  }
+  let content = crypto.strong_random_bytes(files.write_bytes * 3)
+  assert agent_loop.write_sandbox_file(run, "a", content) == Ok(Nil)
+  assert agent_loop.read_sandbox_file(shell(directory), "a", 1_000_000)
+    == Ok(content)
+}
+
 pub fn nothing_follows_a_part_without_an_answer_test() -> Nil {
   let commands = process.new_subject()
   let run = fn(_, _) {
@@ -130,7 +158,9 @@ pub fn nothing_follows_a_part_without_an_answer_test() -> Nil {
     Error(ports.Unavailable)
   }
   let content = crypto.strong_random_bytes(files.write_bytes * 2)
-  let assert Error(_) = agent_loop.write_sandbox_file(run, "a", content)
+  // By this very text the turn knows that a command may still run.
+  assert agent_loop.write_sandbox_file(run, "a", content)
+    == Error(tools.sandbox_unavailable_text)
   assert process.receive(commands, 0) == Ok(Nil)
   assert process.receive(commands, 0) == Error(Nil)
 }
