@@ -12,7 +12,7 @@ Both waste money, and the second makes mistakes. A person would answer 200 quest
 
 ## Decision
 1. **The tool `call_tools` takes two paths:** a file with calls, one JSON object on a line, and a file for the answers. A script in the sandbox writes the first and reads the second. The agent of a turn without a sandbox does not get it.
-2. **The engine carries, the hub decides.** The engine reads the file and makes every call as a `call_tool` of its own, eight at once. The sandbox gets no network, no token and no address of the hub.
+2. **The engine carries, the hub decides.** The engine reads the file and makes every call as a `call_tool` of its own, eight at once, or one by one until an error if the model asks for the order. The sandbox gets no network, no token and no address of the hub.
 3. **One question.** The hub reads the list first. It shows the person every call that needs a yes, whole and with its number, and asks once. The yes is bound to the digest of this text, as for one call. Which calls need a yes is written down when the list first comes, so a later change of the catalog neither overrules a no nor asks twice.
 4. **The yes for the list becomes a yes for each of its calls,** in the transaction that uses it up: of the same person, for the same tool and arguments, until the same deadline. From there on nothing is special: rights, budget, key, the question of the gateway and the send record are checked for each call, and each goes out at most once.
 5. **A list may always be run again.** The id of a call is the id of the list and the number. After a crash the hub gives what it recorded and sends nothing twice.
