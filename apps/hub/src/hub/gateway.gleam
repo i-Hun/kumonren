@@ -41,7 +41,8 @@ pub fn http(url: String) -> Gateway {
         timeout_ms:,
       )
     {
-      Ok(#(status, _, _)) if status >= 200 && status < 300 -> Ok("sent")
+      Ok(#(status, _, reply)) if status >= 200 && status < 300 ->
+        bit_array.to_string(reply)
       _ -> Error(Nil)
     }
   }

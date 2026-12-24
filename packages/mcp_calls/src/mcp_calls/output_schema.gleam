@@ -188,7 +188,7 @@ pub fn show(
   structured structured: Option(Value),
   text text: String,
 ) -> Shown {
-  let plain = schema.kinds == [Text] && schema.only == None
+  let plain = schema.kinds != [] || schema.only == None
   use <- bool.guard(plain, Shown(text:, left_out: False))
   let answer = case structured {
     Some(value) -> Ok(value)

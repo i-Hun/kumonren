@@ -102,8 +102,8 @@ fn result_decoder(schema: Schema) -> Decoder(Reply) {
 fn known(code: String) -> String {
   let letters = string.to_graphemes("abcdefghijklmnopqrstuvwxyz_")
   let characters = string.to_graphemes(string.slice(code, 0, code_limit + 1))
-  let short = list.length(characters) <= code_limit
-  case short && list.all(characters, list.contains(letters, _)) {
+  let short = list.length(characters) > code_limit
+  case short || !list.all(characters, list.contains(letters, _)) {
     True -> code
     False -> "unknown"
   }
