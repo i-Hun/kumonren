@@ -22,6 +22,7 @@ const message_ms = 10_000
 /// Longer than clients keep an idle connection, so that they close it first.
 const idle_ms = 600_000
 
+/// Why the server does not listen.
 pub type StartFailure {
   ServerNotStarted(application.Failure)
   /// `bind` is not an address of a computer.
@@ -31,6 +32,7 @@ pub type StartFailure {
   NotListening(reason: Dynamic)
 }
 
+/// The reason alone, without the address.
 pub fn start_failure_to_string(failure: StartFailure) -> String {
   case failure {
     ServerNotStarted(failure) -> application.failure_to_string(failure)

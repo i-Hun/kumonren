@@ -8,10 +8,12 @@ import gleam/list
 import gleam/result
 import gleam/string
 
+/// Why a host has no address; `reason` is the word of `inet`.
 pub type Failure {
   NotResolved(host: String, reason: Dynamic)
 }
 
+/// The reason alone, without the host.
 pub fn failure_to_string(failure: Failure) -> String {
   let NotResolved(host: _, reason:) = failure
   string.inspect(reason)

@@ -5,10 +5,12 @@ import gleam/erlang/atom.{type Atom}
 import gleam/list
 import gleam/string
 
+/// Why an application did not start; it may be another one that it needs.
 pub type Failure {
   NotStarted(application: String, reason: Dynamic)
 }
 
+/// The reason alone, without the name of the application.
 pub fn failure_to_string(failure: Failure) -> String {
   let NotStarted(application: _, reason:) = failure
   string.inspect(reason)

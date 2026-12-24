@@ -2,6 +2,7 @@
 
 import gleam/result
 
+/// The connection broke, so the outcome of the work may be unknown.
 pub type Failure {
   ConnectionLost
 }
