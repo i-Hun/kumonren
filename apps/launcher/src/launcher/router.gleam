@@ -19,6 +19,8 @@ pub type Context {
     remove: fn(String) -> Result(Nil, Refusal),
     state: fn(String) -> Result(State, Refusal),
     run: fn(String, String, Int) -> Result(Output, Refusal),
+    /// Whether whoever runs the sandboxes answers, for the probes.
+    ready: fn() -> Result(Nil, Refusal),
     token: String,
     hub_url: String,
   )
@@ -103,9 +105,8 @@ fn carries(request: Request, token: String) -> Bool {
   )
 }
 
-/// Ready means that whoever runs the sandboxes answers, for any name.
 fn ready(context: Context) -> Response {
-  case context.state("ready") {
+  case context.ready() {
     Ok(_) -> wisp.ok()
     Error(refusal) -> refuse(refusal)
   }

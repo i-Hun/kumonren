@@ -22,6 +22,7 @@ fn text(context: Context) -> String {
     context.db,
     account: context.account,
     period: context.period,
+    sandboxes: True,
     counted: dict.from_list([#("outcome_unknown", 3)]),
   )
   |> metrics.render
@@ -31,7 +32,9 @@ pub fn without_a_database_the_hub_is_alive_but_not_ready_test() -> Nil {
   let context =
     Context(..support.hub(support.database(), None), db: support.nowhere())
   assert get(context, "/healthz") == 200
-  assert get(context, "/readyz") == 503
+  assert !observe.ready(context.db)
+  // Nobody outside the cluster asks the hub whether its database answers.
+  assert get(context, "/readyz") == 404
   let text = text(context)
   assert string.contains(text, "\nkumoren_database_up 0\n")
   // Nothing old or made up stands in for what the database would say.
@@ -45,10 +48,14 @@ pub fn a_waiting_turn_and_the_money_are_read_from_the_database_test() -> Nil {
   support.drain(context)
   let session = support.fresh("s")
   let assert #(202, _) = support.message(context, session, "hello")
-  assert get(context, "/readyz") == 200
+  assert observe.ready(context.db)
   let text = text(context)
   assert string.contains(text, "\nkumoren_database_up 1\n")
   assert string.contains(text, "kumoren_turns{state=\"queued\"} 1\n")
+  assert string.contains(text, "kumoren_turns{state=\"blocked\"} ")
+  assert string.contains(text, "kumoren_turns_finished_recent{state=\"done\"} ")
+  assert !string.contains(text, "kumoren_turns{state=\"done\"}")
+  assert string.contains(text, "in the last 15 minutes")
   assert string.contains(text, "\nkumoren_turn_queue_age_seconds ")
   assert string.contains(text, "\nkumoren_budget_limit_microusd 1000000000\n")
   assert string.contains(

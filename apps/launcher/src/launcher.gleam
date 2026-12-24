@@ -47,6 +47,8 @@ fn start(config: Config) -> Result(Nil, String) {
       run: fn(name, command, seconds) {
         sandbox.run(driver, name:, command:, seconds:)
       },
+      // For any name. A failed probe is no failed operation: not counted.
+      ready: fn() { sandbox.state(driver, "ready") |> result.replace(Nil) },
       token: config.token,
       hub_url: config.hub_url,
     )
@@ -63,7 +65,7 @@ fn start(config: Config) -> Result(Nil, String) {
               observe.families(sandbox.awake(driver), metrics.read(tally))
             },
             // The same question as `/readyz` of the API.
-            ready: fn() { result.is_ok(sandbox.state(driver, "ready")) },
+            ready: fn() { result.is_ok(context.ready()) },
           ),
         )
       None -> tree

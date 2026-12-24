@@ -138,7 +138,7 @@ spec:
           # Not ready without the database. A restart would not bring it back, so
           # liveness does not ask for it.
           readinessProbe:
-            httpGet: {path: /readyz, port: http}
+            httpGet: {path: /readyz, port: metrics}
             periodSeconds: 5
           livenessProbe:
             httpGet: {path: /healthz, port: http}

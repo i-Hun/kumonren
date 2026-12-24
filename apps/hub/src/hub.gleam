@@ -13,6 +13,7 @@ import gleam/option.{None, Some}
 import gleam/otp/static_supervisor as supervisor
 import gleam/result
 import gleam/string
+import hub/access
 import hub/config.{type Config}
 import hub/context
 import hub/mattermost/poller
@@ -155,6 +156,7 @@ fn start(config: Config) -> Result(Nil, String) {
                     db,
                     account: context.account,
                     period: context.period,
+                    sandboxes: option.is_some(access.sandbox(context)),
                     counted: metrics.read(tally),
                   )
                 },

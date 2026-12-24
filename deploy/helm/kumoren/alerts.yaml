@@ -12,9 +12,10 @@ groups:
           summary: No hub gives metrics.
           runbook: >-
             Check that a hub pod runs (kubectl get pods) and read its log. If the
-            hub runs, check that Prometheus may reach port 9464 of its pod.
+            hub runs, check that Prometheus may reach port 9464 of its pod. The
+            rule uses absent, which assumes one installation per Prometheus.
       - alert: KumorenDatabaseDown
-        expr: max(kumoren_database_up) == 0
+        expr: max by (namespace) (kumoren_database_up) == 0
         for: 1m
         labels: {severity: critical}
         annotations:
@@ -24,7 +25,7 @@ groups:
             connections. The hub recovers by itself. To restore lost data see
             docs/BACKUP.md in the repository.
       - alert: KumorenTurnsWaiting
-        expr: max(kumoren_turn_queue_age_seconds) > 300
+        expr: max by (namespace) (kumoren_turn_queue_age_seconds) > 300
         for: 5m
         labels: {severity: warning}
         annotations:
@@ -33,7 +34,8 @@ groups:
             Check the engine pods and their log for refused claims. If all turn
             slots are busy, raise engine.replicas or engine.concurrency.
       - alert: KumorenTurnsFailing
-        expr: max(delta(kumoren_turns{state="failed"}[15m])) > 5
+        expr: >-
+          max by (namespace) (kumoren_turns_finished_recent{state="failed"}) > 5
         labels: {severity: warning}
         annotations:
           summary: More than five turns failed in 15 minutes.
@@ -41,7 +43,9 @@ groups:
             Read the log of the engine for the failure codes, then the logs of
             the hub and of what the code names.
       - alert: KumorenModelErrors
-        expr: sum(increase(kumoren_model_errors_total{kind!="repeated"}[15m])) > 5
+        expr: >-
+          sum by (namespace)
+          (increase(kumoren_model_errors_total{kind!="repeated"}[15m])) > 5
         labels: {severity: warning}
         annotations:
           summary: Requests to the model fail.
@@ -51,8 +55,9 @@ groups:
             gateway answered with another model than KUMOREN_MODEL.
       - alert: KumorenBudgetLow
         expr: >-
-          max(kumoren_budget_spent_microusd + kumoren_budget_reserved_microusd)
-          > 0.9 * max(kumoren_budget_limit_microusd)
+          max by (namespace)
+          (kumoren_budget_spent_microusd + kumoren_budget_reserved_microusd)
+          > 0.9 * max by (namespace) (kumoren_budget_limit_microusd)
         labels: {severity: warning}
         annotations:
           summary: More than 90% of the budget is spent or reserved.
@@ -78,7 +83,8 @@ groups:
             Read the launcher log. Check the Kubernetes API, the Role of the
             launcher and the quota of the namespace.
       - alert: KumorenSandboxErrors
-        expr: sum(increase(kumoren_sandbox_errors_total[15m])) > 5
+        expr: >-
+          sum by (namespace) (increase(kumoren_sandbox_errors_total[15m])) > 5
         labels: {severity: warning}
         annotations:
           summary: Operations on sandboxes fail.

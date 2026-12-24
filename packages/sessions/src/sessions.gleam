@@ -327,7 +327,12 @@ pub fn save_summary(
 pub type Load =
   measure_postgres.Load
 
-pub const load = measure_postgres.load
+pub fn load(
+  db: pog.Connection,
+  sandboxes sandboxes: Bool,
+) -> Result(Load, storage.Failure) {
+  measure_postgres.load(db, sandboxes:)
+}
 
 /// Whether the database answers and holds the tables.
 pub const reachable = measure_postgres.reachable

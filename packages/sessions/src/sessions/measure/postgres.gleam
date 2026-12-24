@@ -6,12 +6,15 @@ import pog
 import sessions/measure/sql
 import storage
 
-/// The turns of all sessions at one moment.
+/// The running turns of all sessions at one moment, and those that ended in the
+/// 15 minutes before it.
 pub type Load {
   Load(
     queued: Int,
     claimed: Int,
     waiting: Int,
+    /// Free, but no engine may take it now: its sandbox is busy or off.
+    blocked: Int,
     done: Int,
     failed: Int,
     stopped: Int,
@@ -20,9 +23,13 @@ pub type Load {
   )
 }
 
-pub fn load(db: pog.Connection) -> Result(Load, storage.Failure) {
+/// Without `sandboxes` no engine may take a turn that needs one.
+pub fn load(
+  db: pog.Connection,
+  sandboxes sandboxes: Bool,
+) -> Result(Load, storage.Failure) {
   use returned <- result.try(
-    sql.turn_load(db) |> result.map_error(storage.failure),
+    sql.turn_load(db, sandboxes) |> result.map_error(storage.failure),
   )
   case returned.rows {
     [row] ->
@@ -30,6 +37,7 @@ pub fn load(db: pog.Connection) -> Result(Load, storage.Failure) {
         queued: row.queued,
         claimed: row.claimed,
         waiting: row.waiting,
+        blocked: row.blocked,
         done: row.done,
         failed: row.failed,
         stopped: row.stopped,

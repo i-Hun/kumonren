@@ -44,23 +44,15 @@ pub fn families(
   db: pog.Connection,
   account account: String,
   period period: String,
+  sandboxes sandboxes: Bool,
   counted counted: Dict(String, Int),
 ) -> List(Family) {
-  let database = case sessions.load(db) {
-    Ok(load) -> [up(1), ..turns(load)]
+  // A database that did not answer is not asked again: a second wait would take
+  // the scrape past the time Prometheus gives it.
+  let database = case sessions.load(db, sandboxes:) {
+    Ok(load) ->
+      list.flatten([[up(1)], turns(load), budget(db, account, period)])
     Error(_) -> [up(0)]
-  }
-  let budget = case usage.budget(db, account:, period:) {
-    Ok(Some(budget)) -> [
-      money("limit", "What may be spent.", budget.limit_micro),
-      money("spent", "Cost of settled requests.", budget.settled_micro),
-      money(
-        "reserved",
-        "Held for requests without a price yet.",
-        budget.reserved_micro,
-      ),
-    ]
-    Ok(None) | Error(_) -> []
   }
   let model =
     Family(
@@ -72,7 +64,23 @@ pub fn families(
         Sample([#("kind", word(error))], metrics.value(counted, word(error)))
       },
     )
-  list.flatten([database, budget, [model]])
+  list.append(database, [model])
+}
+
+/// Nothing for a period without a budget.
+fn budget(db: pog.Connection, account: String, period: String) -> List(Family) {
+  case usage.budget(db, account:, period:) {
+    Ok(Some(budget)) -> [
+      money("limit", "What may be spent.", budget.limit_micro),
+      money("spent", "Cost of settled requests.", budget.settled_micro),
+      money(
+        "reserved",
+        "Held for requests without a price yet.",
+        budget.reserved_micro,
+      ),
+    ]
+    Ok(None) | Error(_) -> []
+  }
 }
 
 fn up(value: Int) -> Family {
@@ -85,19 +93,22 @@ fn up(value: Int) -> Family {
 }
 
 fn turns(load: sessions.Load) -> List(Family) {
-  let states = [
-    #("queued", load.queued),
-    #("running", load.claimed),
-    #("waiting", load.waiting),
-    #("done", load.done),
-    #("failed", load.failed),
-    #("stopped", load.stopped),
-  ]
   [
-    Family("kumoren_turns", "Turns in the database by state.", Gauge, {
-      use #(state, count) <- list.map(states)
-      Sample([#("state", state)], count)
-    }),
+    by_state("kumoren_turns", "Running turns by state.", [
+      #("queued", load.queued),
+      #("running", load.claimed),
+      #("waiting", load.waiting),
+      #("blocked", load.blocked),
+    ]),
+    by_state(
+      "kumoren_turns_finished_recent",
+      "Turns that ended in the last 15 minutes.",
+      [
+        #("done", load.done),
+        #("failed", load.failed),
+        #("stopped", load.stopped),
+      ],
+    ),
     metrics.single(
       "kumoren_turn_queue_age_seconds",
       "How long the oldest queued turn has waited for an engine.",
@@ -105,6 +116,17 @@ fn turns(load: sessions.Load) -> List(Family) {
       load.queue_age_seconds,
     ),
   ]
+}
+
+fn by_state(
+  name: String,
+  help: String,
+  states: List(#(String, Int)),
+) -> Family {
+  Family(name, help, Gauge, {
+    use #(state, count) <- list.map(states)
+    Sample([#("state", state)], count)
+  })
 }
 
 fn money(name: String, help: String, micro: Int) -> Family {

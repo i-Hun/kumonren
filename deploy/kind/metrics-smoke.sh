@@ -67,7 +67,7 @@ for name in kumoren_turns kumoren_turn_queue_age_seconds \
   until_true 30 "$name" has "$name"
 done
 until_true 30 "the turns of the checks before are counted" \
-  has 'kumoren_turns%7Bstate=%22done%22%7D%3E0'
+  has 'kumoren_turns_finished_recent%7Bstate=%22done%22%7D%3E0'
 # No label beyond these fixed words: nothing about a person leaves.
 labels="$(ask 'labels?match%5B%5D=%7B__name__=~%22kumoren_.*%22%7D' |
   jq -r '.data | sort | join(" ")')"
