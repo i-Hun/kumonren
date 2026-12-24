@@ -16,6 +16,7 @@ import hub/held_call.{type Allowed, type Call, Call}
 import hub/mcp/call_list
 import hub/mcp/caller
 import hub/mcp/free_call
+import hub/mcp/opened
 import hub/reply
 import hub/send_reply
 import hub/written_agent
@@ -162,6 +163,7 @@ fn describe(asker: Asker, reference: String) -> Response {
     <> about(tool.asks)
     <> ": "
     <> tool.description
+    <> opened.rule(tool)
     <> "\nJSON schema of the arguments: "
     <> tool.input_schema,
   )
@@ -256,10 +258,13 @@ fn call_once(asker: Asker, call: Call) -> Response {
   case key {
     Ok(key) if asked || about.asks -> {
       use allowed <- held_call.run(context, call, hides:)
-      send(asker, about, key, call) |> settle(context, call, allowed, _)
+      let outcome = send(asker, about, key, call)
+      opened.shown(context, call, about, outcome)
+      settle(context, call, allowed, outcome)
     }
     Ok(key) -> {
-      use <- free_call.run(context, call)
+      use address <- opened.checked(context, call, about)
+      use <- free_call.run(context, call, address:, limit: about.turn_limit)
       send(asker, about, key, call)
     }
     // A yes may be there already, and no later call may use it.

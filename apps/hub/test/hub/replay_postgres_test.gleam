@@ -73,6 +73,8 @@ fn round_trip(refuse_first: Bool) -> Nil {
             "{\"content\":\"Blue\",\"reasoning\":\"\",\"tool_calls\":[]}",
             10,
             1,
+            cached_input_tokens: 0,
+            cache_write_tokens: 0,
           ))
         False -> {
           let assert Ok(reply) =
@@ -80,7 +82,14 @@ fn round_trip(refuse_first: Bool) -> Nil {
               string.ends_with(id, string.drop_start(reply.key, 4))
             })
           process.send(sends, request.request_id)
-          Ok(models.Answer(reply.model, reply.output, 10, 1))
+          Ok(models.Answer(
+            reply.model,
+            reply.output,
+            10,
+            1,
+            cached_input_tokens: 0,
+            cache_write_tokens: 0,
+          ))
         }
       }
     })
