@@ -4,17 +4,16 @@ import gleam/bool
 import gleam/dynamic/decode
 import gleam/int
 import gleam/json
-import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import history
-import hub/answer
 import hub/context.{type Context}
+import hub/context_plan
 import hub/history_wire
-import hub/model_profile
 import hub/replay/input
 import hub/reply
+import hub/status_line
 import hub/turn_access.{require_key, require_running, require_turn}
 import identity
 import models
@@ -205,11 +204,7 @@ pub fn with_claim(
 }
 
 fn unavailable(failure: storage.Failure) -> NotRecorded {
-  EventRefused(case failure {
-    storage.Unavailable -> history.TryAgain
-    storage.Constraint(name:) -> history.Failed("constraint " <> name)
-    storage.Defect(detail:) -> history.Failed(detail)
-  })
+  EventRefused(context_plan.refusal(failure))
 }
 
 pub fn read(request: Request, context: Context, turn_id: String) -> Response {
@@ -256,53 +251,17 @@ pub fn prepare(
       use <- bool.lazy_guard(input_tokens < input_tokens_minimum, fn() {
         too_large(tools_bytes, context.input_tokens)
       })
-      case plan(context, turn_id, tools_bytes) {
-        Ok(prepared) -> working_copy(prepared)
+      case context_plan.plan(context, turn_id, tools_bytes) {
+        Ok(prepared) ->
+          case status_line.add(context, turn_id, prepared, input_tokens) {
+            Ok(prepared) -> working_copy(prepared)
+            Error(failure) -> refuse(context_plan.refusal(failure))
+          }
         Error(refusal) -> refuse(refusal)
       }
     }
     Ok(_) | Error(_) -> reply.problem("invalid_body", 422)
   }
-}
-
-/// Plans for /context and paid summaries; under a claim lock both stores use `tx`.
-pub fn plan(context: Context, turn_id: String, tools_bytes: Int) {
-  use prior <- result.try(
-    sessions.prior_exchanges(context.db, turn_id)
-    |> result.map_error(fn(failure) {
-      case failure {
-        storage.Unavailable -> history.TryAgain
-        storage.Constraint(name) -> history.Failed("conversation: " <> name)
-        storage.Defect(detail) -> history.Failed("conversation: " <> detail)
-      }
-    }),
-  )
-  let exchanges =
-    list.map(prior.exchanges, fn(exchange) {
-      let #(sequence, question, stored) = exchange
-      // A comparison is itself structured content with checked citations.
-      let text = case answer.personal(stored) {
-        Ok(text) -> text
-        Error(Nil) -> stored
-      }
-      #(sequence, question, text)
-    })
-  use input_tokens <- model_profile.plan(
-    context.model_profile,
-    context.input_tokens - tools_bytes,
-  )
-  history.prepare_context(
-    context.history,
-    turn_id:,
-    summary: prior.summary,
-    exchanges:,
-    input_tokens:,
-    result_bytes: result_bytes(context),
-  )
-}
-
-fn result_bytes(context: Context) -> Int {
-  model_profile.result_bytes(context.model_profile, context.input_tokens)
 }
 
 fn working_copy(prepared: history.Context) -> Response {
@@ -357,7 +316,7 @@ pub fn read_result(
   case decode.run(body, decoder) {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(#(result, offset)) -> {
-      let bytes = result_bytes(context) - part_room
+      let bytes = context_plan.result_bytes(context) - part_room
       case
         history.read_result(context.history, turn_id:, result:, offset:, bytes:)
       {

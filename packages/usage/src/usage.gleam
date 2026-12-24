@@ -17,6 +17,7 @@ import usage/read_budget/postgres as read_budget_postgres
 import usage/read_limits/postgres as read_limits_postgres
 import usage/read_spend/postgres as read_spend_postgres
 import usage/read_turn_cost/postgres as read_turn_cost_postgres
+import usage/read_turn_used/postgres as read_turn_used_postgres
 import usage/read_unsettled/postgres as read_unsettled_postgres
 import usage/release/handler as release_handler
 import usage/release/postgres as release_postgres
@@ -310,6 +311,9 @@ pub fn turn_cost(
   read_turn_cost_postgres.turn_cost(db, turn_id)
   |> result.map(fn(cost) { TurnCost(settled_micro: cost.0, held_micro: cost.1) })
 }
+
+/// `#(micro, requests)` of a turn, counted like its limits, without one request.
+pub const turn_used = read_turn_used_postgres.turn_used
 
 /// Every limit of a person or a team.
 pub fn limits(db: pog.Connection) -> Result(List(Limit), storage.Failure) {
