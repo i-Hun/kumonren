@@ -4,8 +4,7 @@
 import gleam/http.{type Method, Get, Post, Put}
 import gleam/http/request
 import gleam/json.{type Json}
-import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{None}
 import hub/company_people.{someone}
 import hub/context.{type Context}
 import hub/openapi
@@ -13,7 +12,6 @@ import hub/support
 import people
 import pog
 import registry
-import rights
 import skill_hub
 import wisp.{type Request}
 import wisp/simulate
@@ -36,12 +34,13 @@ pub type Skills {
   )
 }
 
-/// Runs while the local user is not an administrator, so in `company` they use
-/// skills and do not write them.
+/// The local user must not be an administrator here: in `company` they use
+/// skills and do not write them. Roles stay as they are, so that a failing test
+/// takes nobody's role with it.
 pub fn with_skills(run: fn(Skills) -> Nil) -> Nil {
   use db <- support.with_database
   use admin <- company_people.with_administrator(db)
-  use <- not_of_the_company(db, admin)
+  assert admin != people.local_user.id
   let team = company_people.team_of(db, admin, people.local_user.id)
   let foreign = company_people.team_of(db, admin, someone(db, "Stranger").id)
   let name = support.fresh("s")
@@ -53,49 +52,6 @@ pub fn with_skills(run: fn(Skills) -> Nil) -> Nil {
     foreign:,
     foreign_sha256: theirs(db, foreign, name),
   ))
-}
-
-/// Another test may have made the local user the first administrator. Then
-/// somebody else takes their place for this run and gives it back.
-fn not_of_the_company(
-  db: pog.Connection,
-  admin: String,
-  run: fn() -> Nil,
-) -> Nil {
-  let local = people.local_user.id
-  case admin == local {
-    False -> run()
-    True -> {
-      let other = someone(db, "Second").id
-      lead(db, member: other, role: Some(rights.Lead), by: local)
-      lead(db, member: local, role: None, by: other)
-      run()
-      lead(db, member: local, role: Some(rights.Lead), by: other)
-      lead(db, member: other, role: None, by: local)
-    }
-  }
-}
-
-fn lead(
-  db: pog.Connection,
-  member member: String,
-  role role: option.Option(rights.Role),
-  by by: String,
-) -> Nil {
-  let store = rights.postgres(db)
-  let assert Ok(changes) =
-    rights.list_roles(store, scope: "company", person: by)
-  let seen = list.count(changes, fn(change) { change.member == member })
-  let assert Ok(_) =
-    rights.change_role(
-      store,
-      scope: "company",
-      member:,
-      role:,
-      seen:,
-      person: by,
-    )
-  Nil
 }
 
 /// A published skill in use that somebody else wrote, and its digest.
