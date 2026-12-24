@@ -5,6 +5,7 @@
 //// information: it permits no action, and nothing here knows of approvals.
 
 import gleam/bool
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
@@ -42,6 +43,11 @@ pub type Question {
     /// RFC 3339 in UTC.
     expires_at: String,
   )
+}
+
+/// A question for which the turn heard that nobody answered.
+pub type Lapse {
+  Lapse(text: String, fallback: String)
 }
 
 /// An answer that was stored now, or was stored before.
@@ -141,6 +147,16 @@ pub fn open(
   turn_id: String,
 ) -> Result(Option(Question), storage.Failure) {
   postgres.open(db, turn_id) |> result.map(option.map(_, question))
+}
+
+/// The questions for which this turn went on with its default, oldest first.
+pub fn lapsed(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(List(Lapse), storage.Failure) {
+  use found <- result.map(postgres.lapsed(db, turn_id))
+  use #(text, fallback) <- list.map(found)
+  Lapse(text:, fallback:)
 }
 
 /// The option that a person means by its text or its number, counted from 1.

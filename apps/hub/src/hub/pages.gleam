@@ -7,6 +7,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import hub/answer
 import hub/approval_api
+import hub/question_page
 import hub/session_api.{type Priced}
 import hub/steps_view.{type Shown}
 import lustre/attribute as a
@@ -14,7 +15,6 @@ import lustre/element.{type Element}
 import lustre/element/html as h
 import mcp_hub
 import people.{type Visit}
-import questions
 import sessions
 import usage
 import wisp.{type Response}
@@ -120,19 +120,23 @@ pub fn question(
   id: String,
   key: String,
   configured: String,
-  mattermost: Bool,
+  mattermost mattermost: Bool,
+  company company: Bool,
 ) -> Response {
-  let link = case mattermost {
-    True -> h.p([], [h.a([a.href("/mattermost")], [h.text("Mattermost")])])
-    False -> element.none()
+  let link = fn(shown, address, text) {
+    case shown {
+      True -> h.p([], [h.a([a.href(address)], [h.text(text)])])
+      False -> element.none()
+    }
   }
   page(
     "Ask a question",
     [
       h.p([], [h.text(configured)]),
       form(visit.form_key, id, key, "Ask"),
-      link,
-      h.p([], [h.a([a.href("/teams")], [h.text("Teams")])]),
+      link(mattermost, "/mattermost", "Mattermost"),
+      link(company, "/background", "Work while you are away"),
+      link(True, "/teams", "Teams"),
       sign_out(visit),
     ],
     200,
@@ -195,7 +199,7 @@ fn entry(
             None -> element.none()
           },
           case priced.question {
-            Some(question) -> choice(question, visit, name)
+            Some(question) -> question_page.choice(question, visit, name)
             None -> element.none()
           },
           refresh(name),
@@ -280,48 +284,6 @@ fn question_card(
   ])
 }
 
-/// A question of the agent: a button for each option, and own words.
-fn choice(
-  question: questions.Question,
-  visit: Visit,
-  name: String,
-) -> Element(Nil) {
-  let path =
-    "/session/"
-    <> name
-    <> "/turns/"
-    <> question.turn_id
-    <> "/questions/"
-    <> question.id
-  let form = fn(fields) {
-    h.form([a.method("post"), a.action(path)], [
-      hidden("csrf", visit.form_key),
-      ..fields
-    ])
-  }
-  let button = fn(option) {
-    form([hidden("answer", option), h.button([], [h.text(option)])])
-  }
-  let deadline =
-    "Without an answer before "
-    <> question.expires_at
-    <> " the agent goes on with: "
-    <> question.fallback
-  h.section([], [
-    h.h3([], [h.text("The agent asks")]),
-    h.pre([], [h.text(question.text)]),
-    element.fragment(list.map(question.options, button)),
-    form([
-      h.label([], [
-        h.text("Your own answer "),
-        h.input([a.name("answer"), a.required(True)]),
-      ]),
-      h.button([], [h.text("Answer")]),
-    ]),
-    h.p([], [h.text(deadline)]),
-  ])
-}
-
 // A valid stored answer can have a different shape from the comparison
 // engine's. Keep all of it visible even if it has no comparison fields.
 fn comparison(value: String) -> Element(Nil) {
@@ -341,9 +303,12 @@ fn comparison(value: String) -> Element(Nil) {
 }
 
 fn comparison_decoder() -> decode.Decoder(Element(Nil)) {
+  use note <- decode.optional_field("note", "", decode.string)
   use changes <- decode.field("deltas", decode.list(change_decoder()))
   use totals <- decode.field("aggregates", decode.list(total_decoder()))
-  decode.success(h.section([], [h.ul([], totals), h.ol([], changes)]))
+  decode.success(
+    h.section([], [h.p([], [h.text(note)]), h.ul([], totals), h.ol([], changes)]),
+  )
 }
 
 fn total_decoder() -> decode.Decoder(Element(Nil)) {

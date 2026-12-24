@@ -3,6 +3,7 @@
 
 import audit
 import gleam/dict
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
@@ -70,6 +71,15 @@ pub fn open(
     [row, ..] -> find(db, row.question_id)
     [] -> Ok(None)
   }
+}
+
+/// The text and the default of each lapsed question of the turn.
+pub fn lapsed(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(List(#(String, String)), storage.Failure) {
+  use found <- result.map(query(sql.lapsed_questions(db, turn_id)))
+  list.map(found.rows, fn(row) { #(row.text, row.fallback) })
 }
 
 /// The caller holds the lock and saw no answer.

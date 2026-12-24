@@ -52,6 +52,43 @@ on conflict (question_id) do nothing;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `lapsed_questions` query
+/// defined in `./src/questions/sql/lapsed_questions.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LapsedQuestionsRow {
+  LapsedQuestionsRow(text: String, fallback: String)
+}
+
+/// The questions for which this turn heard that nobody answered, oldest first.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn lapsed_questions(
+  db: pog.Connection,
+  turn_id: String,
+) -> Result(pog.Returned(LapsedQuestionsRow), pog.QueryError) {
+  let decoder = {
+    use text <- decode.field(0, decode.string)
+    use fallback <- decode.field(1, decode.string)
+    decode.success(LapsedQuestionsRow(text:, fallback:))
+  }
+
+  "-- The questions for which this turn heard that nobody answered, oldest first.
+select text, fallback
+from questions.question
+where turn_id = $1 and lapsed_at is not null
+order by created_at, question_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `lock_question` query
 /// defined in `./src/questions/sql/lock_question.sql`.
 ///

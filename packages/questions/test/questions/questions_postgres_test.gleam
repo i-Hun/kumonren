@@ -78,6 +78,18 @@ pub fn a_deadline_without_an_answer_is_final_test() -> Nil {
   assert db.kinds(conn, turn) == ["question.asked", "question.lapsed"]
 }
 
+pub fn only_a_question_that_the_turn_heard_as_lapsed_is_listed_test() -> Nil {
+  use conn <- db.with_db
+  let turn = db.fresh("turn")
+  let question = db.asked(conn, turn)
+  db.expire(conn, question)
+  // The turn has not asked again yet, so it did not go on with the default.
+  assert questions.lapsed(conn, turn) == Ok([])
+  assert db.asked(conn, turn).state == questions.Lapsed
+  assert questions.lapsed(conn, turn)
+    == Ok([questions.Lapse(question.text, question.fallback)])
+}
+
 pub fn an_answer_names_its_turn_and_question_test() -> Nil {
   use conn <- db.with_db
   let turn = db.fresh("turn")

@@ -61,6 +61,24 @@ pub fn drop_every_code(
   |> pog.execute(db)
 }
 
+/// The posts that waited are older than the floor.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn drop_every_hold(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The posts that waited are older than the floor.
+delete from mattermost.hold;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `read_floor` query
 /// defined in `./src/mattermost/restored/sql/read_floor.sql`.
 ///

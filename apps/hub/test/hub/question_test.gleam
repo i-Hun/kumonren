@@ -92,7 +92,7 @@ pub fn without_an_answer_the_turn_goes_on_with_its_default_test() -> Nil {
   let heard = send_support.content(reply)
   assert string.contains(heard, "Nobody answered")
   assert string.contains(heard, "your default: November")
-  assert string.contains(heard, "Say in your final answer")
+  assert string.contains(heard, "do not repeat that")
 }
 
 pub fn an_answer_permits_no_action_test() -> Nil {

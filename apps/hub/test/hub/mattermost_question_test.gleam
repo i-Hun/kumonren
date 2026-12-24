@@ -4,9 +4,11 @@
 import gleam/list
 import gleam/option.{Some}
 import gleam/string
+import hub/context
 import hub/mattermost_support.{type Hub, type Person}
 import hub/question_support
 import hub/support
+import people
 import questions
 import sessions
 
@@ -119,4 +121,25 @@ pub fn a_number_after_the_end_of_the_turn_is_a_message_test() -> Nil {
   assert say(hub, person, "2") == ["stopped"]
   assert state(hub, question) == questions.Open
   assert messages(hub, person) == [text, "2"]
+}
+
+/// Who may not start a turn may not end its wait either.
+pub fn a_person_who_is_held_or_turned_away_answers_nothing_test() -> Nil {
+  use hub <- mattermost_support.hub
+  let #(person, _, question) = asked(hub)
+  let as_if = fn(word) {
+    mattermost_support.Hub(
+      ..hub,
+      context: context.Context(..hub.context, may_start: fn(_) { word }),
+    )
+  }
+  let away = as_if(Error(people.NotSignedIn))
+  let post = mattermost_support.post(person, "2")
+  mattermost_support.pass(away, person, [post])
+  assert state(hub, question) == questions.Open
+  let closed = as_if(Error(people.PersonDisabled))
+  mattermost_support.pass(closed, person, [post])
+  assert mattermost_support.said(hub, person)
+    |> list.any(string.contains(_, "was closed"))
+  assert state(hub, question) == questions.Open
 }

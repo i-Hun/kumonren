@@ -8,6 +8,7 @@ import hub/context.{type Context}
 import hub/router
 import hub/send_support
 import hub/support.{type Turn}
+import pog
 import questions
 import wisp/simulate
 
@@ -52,6 +53,12 @@ pub fn card(context: Context, session: String) -> Option(String) {
     Ok([id, ..]) -> Some(id)
     Ok([]) | Error(_) -> None
   }
+}
+
+/// The id of the open question of a turn that does not show it yet.
+pub fn card_of_open(db: pog.Connection, turn_id: String) -> Option(String) {
+  let assert Ok(found) = questions.open(db, turn_id)
+  option.map(found, fn(question) { question.id })
 }
 
 /// A turn that waits with one question, and the id of it.

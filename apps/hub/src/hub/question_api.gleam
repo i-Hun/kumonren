@@ -78,7 +78,7 @@ fn heard(question: questions.Question) -> Response {
       send_reply.done(
         "Nobody answered before the deadline. Go on with your default: "
         <> question.fallback
-        <> "\nSay in your final answer that you asked, got no answer and chose this yourself.",
+        <> "\nThe hub tells the person in front of your final answer that you went on with it, so do not repeat that.",
       )
   }
 }

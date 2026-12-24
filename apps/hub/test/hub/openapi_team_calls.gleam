@@ -5,6 +5,7 @@ import gleam/http.{Get, Post}
 import gleam/json
 import gleam/option.{None, Some}
 import gleam/string
+import hub/agent_support
 import hub/api_session_support
 import hub/company_people
 import hub/context.{type Context}
@@ -112,12 +113,24 @@ fn send_message(of: Operation, team: Team) -> Nil {
     openapi_calls.expect(context, of, status, request)
   }
   let accepted = try(context, 202, request)
+  let talked = team.root <> support.fresh("s") <> "/messages"
+  let with_agent = fn(agent) {
+    openapi_calls.post(talked, "r-1", [
+      #("text", json.string("Hello")),
+      #("agent", json.string(agent)),
+    ])
+  }
+  let agent = support.fresh("a")
+  agent_support.publish(context.db, "company", agent, 1, "", "Help.")
   let without = context.Context(..context, sandbox: None)
   let refused = try(without, 409, request)
   assert refused.1 == "{\"error\":\"no_sandbox\"}"
   openapi_calls.covered(of, [
     accepted,
     refused,
+    try(context, 404, with_agent("company/another")),
+    try(context, 202, with_agent("company/" <> agent)),
+    try(context, 409, with_agent("company/another")),
     try(context, 202, request),
     try(context, 409, say(session, "r-1", "Other")),
     try(
