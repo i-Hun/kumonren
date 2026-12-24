@@ -19,7 +19,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', readWhenS
 </script>
 
 <template>
-  <div class="h-dvh md:grid md:grid-cols-[17rem_minmax(0,1fr)]">
+  <div class="h-dvh md:grid md:grid-cols-[17rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]">
     <aside class="hidden border-r border-default md:block">
       <SideMenu />
     </aside>

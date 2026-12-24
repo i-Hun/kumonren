@@ -96,6 +96,30 @@ test('on a small screen the list is in the menu, which closes after a choice', a
   await list(page).getByRole('link', { name: title }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title)
   await expect(list(page)).toBeHidden()
+  // The open conversation is a choice too.
+  await page.getByRole('button', { name: 'Menu' }).click()
+  await list(page).getByRole('link', { name: title }).click()
+  await expect(list(page)).toBeHidden()
+})
+
+test('a long list scrolls and leaves the end of the menu in sight', async ({ page }) => {
+  const sessions = Array.from({ length: 50 }, (_, index) => ({
+    name: `s-${index}`,
+    team: null,
+    title: `Conversation ${index}`,
+    last_message_at: '2026-01-01T08:00:00Z',
+  }))
+  await page.route('**/api/v1/sessions', (route) =>
+    route.fulfill({ json: { sessions, next_cursor: null } }),
+  )
+  await page.goto('/app/')
+  await signIn(page)
+
+  await expect(list(page).getByRole('link')).toHaveCount(50)
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeInViewport()
+  await list(page).getByRole('link').last().scrollIntoViewIfNeeded()
+  await expect(list(page).getByRole('link').last()).toBeInViewport()
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeInViewport()
 })
 
 test('a conversation with a team has the name of the team', async ({ page }) => {
