@@ -41,3 +41,15 @@ fn denial(line: Fields) -> Result(Denial, Nil) {
     False -> Error(Nil)
   }
 }
+
+/// `ExecSandboxEvent`: keeps what goes to standard output.
+pub fn printed(before: BitArray, event: BitArray) -> BitArray {
+  let output = {
+    use fields <- result.try(wire.read(event))
+    wire.read(wire.get_bytes(fields, 1))
+  }
+  case output {
+    Ok(output) -> bit_array.append(before, wire.get_bytes(output, 1))
+    Error(Nil) -> before
+  }
+}

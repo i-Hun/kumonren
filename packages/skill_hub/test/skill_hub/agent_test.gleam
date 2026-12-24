@@ -35,6 +35,8 @@ pub fn an_agent_names_its_tools_and_skills_test() -> Nil {
         tools: ["sandbox", "monitoring/*", "jira/create_issue"],
         skills: ["team/ops/incident", "company/tone"],
         hosts: None,
+        image: None,
+        size: None,
         instructions: "Look at the alert first.",
       ),
     ))
@@ -122,10 +124,12 @@ pub fn everything_that_is_wrong_is_named_at_once_test() -> Nil {
     ])
 }
 
+const offered = domain.Offered(images: ["data"], sizes: ["large"])
+
 fn checked(
   files: List(domain.File),
 ) -> Result(domain.Card, List(domain.Finding)) {
-  check.text("on-call", bundle.encode(files))
+  check.text("on-call", bundle.encode(files), offered)
 }
 
 pub fn the_file_decides_whether_it_is_an_agent_test() -> Nil {
@@ -166,4 +170,39 @@ pub fn only_the_file_of_an_agent_is_read_as_one_test() -> Nil {
   assert skill_hub.agent([skill_hub.File("AGENT.md", "No fields.")])
     == Error(Nil)
   assert skill_hub.agent([]) == Error(Nil)
+}
+
+fn agent_file(fields: String) -> List(domain.File) {
+  let text =
+    "---\nname: on-call\ndescription: a\n" <> fields <> "\n---\nDo it.\n"
+  [File("AGENT.md", text)]
+}
+
+pub fn an_agent_may_name_an_image_and_a_size_of_the_operator_test() -> Nil {
+  let assert Ok(_) = checked(agent_file("image: data\nsize: large"))
+  let assert Ok(found) =
+    skill_hub.agent([
+      skill_hub.File(
+        "AGENT.md",
+        "---\nname: a\ndescription: a\nimage: data\n---\nDo it.\n",
+      ),
+    ])
+  assert #(found.image, found.size) == #(Some("data"), None)
+}
+
+pub fn a_name_that_is_not_offered_stops_the_check_test() -> Nil {
+  assert checked(agent_file("image: ops\nsize: huge"))
+    == Error([
+      Finding("AGENT.md", domain.ImageUnknown("ops")),
+      Finding("AGENT.md", domain.SizeUnknown("huge")),
+    ])
+  // Beside whatever else is wrong.
+  assert checked(agent_file("image: ops\ntools: [bash]"))
+    == Error([
+      Finding("AGENT.md", ToolUnknown("bash")),
+    ])
+  list.each(["[data]", "\"\"", "7"], fn(value) {
+    assert problems("image: " <> value) == [FieldInvalid("image")]
+    assert problems("size: " <> value) == [FieldInvalid("size")]
+  })
 }

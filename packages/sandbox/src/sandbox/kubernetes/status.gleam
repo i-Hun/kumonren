@@ -6,6 +6,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import sandbox/catalog.{type Made, Made}
 import sandbox/domain.{type Name, type State}
 import sandbox/kubernetes/api.{type Answer, type ExecFailure, type Failure}
 import sandbox/kubernetes/manifest
@@ -110,6 +111,30 @@ fn container() -> Decoder(Container) {
     False, True -> Ready
     False, False -> Waiting
   })
+}
+
+/// What a pod was made with, from its labels. Nothing for one that is on its
+/// way out: the next one is made anew.
+pub fn read_made(body: String) -> Result(Option(Made), Nil) {
+  let label = fn(name, next) {
+    decode.optional_field(name, None, decode.optional(decode.string), next)
+  }
+  let decoder = {
+    use deleting <- decode.field("metadata", deleting())
+    use made <- decode.field("metadata", {
+      use made <- decode.optional_field("labels", Made(None, None), {
+        use image <- label(catalog.image_label)
+        use size <- label(catalog.size_label)
+        decode.success(Made(image:, size:))
+      })
+      decode.success(made)
+    })
+    decode.success(case deleting {
+      True -> None
+      False -> Some(made)
+    })
+  }
+  json.parse(body, decoder) |> result.replace_error(Nil)
 }
 
 /// The agents of the listed pods, without those that are on their way out.

@@ -37,7 +37,8 @@ pub fn handle(
   let body = bundle.encode(files)
   use _ <- result.try(domain.check_size(body))
   use _ <- result.try(
-    check.text(skill.name, body) |> result.map_error(domain.CheckFailed),
+    check.text(skill.name, body, store.offered)
+    |> result.map_error(domain.CheckFailed),
   )
   let sha256 = domain.digest(body)
   // Nothing is changed.

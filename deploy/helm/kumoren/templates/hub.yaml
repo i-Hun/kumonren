@@ -92,6 +92,7 @@ spec:
             - name: LAUNCHER_TOKEN
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: LAUNCHER_TOKEN}
+            {{- include "kumoren.offered" . | nindent 12 }}
             {{- end }}
             {{- with .Values.hub.signIn }}
             {{- if or .issuer .clientId .publicUrl }}

@@ -13,6 +13,7 @@ import hub/action_log_support
 import hub/agent_support
 import hub/config
 import hub/context.{type Context, Context}
+import hub/launcher_settings
 import hub/support.{type Turn}
 import identity
 import people
@@ -27,7 +28,11 @@ fn personal(run: fn(Context, String) -> Nil) -> Nil {
   let config =
     config.Config(
       ..support.configuration(),
-      launcher: Some(config.Launcher("http://launcher", launcher)),
+      launcher: Some(config.Launcher(
+        "http://launcher",
+        launcher,
+        launcher_settings.nothing(),
+      )),
     )
   let ctx = context.build(db, config, None)
   support.drain(ctx)

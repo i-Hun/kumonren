@@ -67,6 +67,9 @@ services:
       KUMOREN_TURN_LIMIT_MICRO: ${KUMOREN_TURN_LIMIT_MICRO:?run up.sh}
       KUMOREN_TURN_REQUEST_LIMIT: ${KUMOREN_TURN_REQUEST_LIMIT:?run up.sh}
       KUMOREN_LAUNCHER_URL: http://launcher:4100
+      # The names that agent files may use, as the launcher has them.
+      SANDBOX_IMAGES: ${SANDBOX_IMAGES:-}
+      SANDBOX_SIZES: ${SANDBOX_SIZES:-}
       # Without a receiver there is no tool `send`.
       KUMOREN_SEND_URL: ${KUMOREN_SEND_URL:-}
       KUMOREN_APPROVAL_SECONDS: ${KUMOREN_APPROVAL_SECONDS:-3600}
@@ -153,6 +156,10 @@ services:
       SANDBOX_IMAGE: kumoren-sandbox
       SANDBOX_MEMORY_MB: 1024
       SANDBOX_CPUS: 1
+      # What an agent of a team may ask for in place of these three, with commas
+      # between them: name=image@sha256:… and name=cpus:megabytes of memory.
+      SANDBOX_IMAGES: ${SANDBOX_IMAGES:-}
+      SANDBOX_SIZES: ${SANDBOX_SIZES:-}
       # A sandbox that nobody has used for so long stops. Its files stay.
       SANDBOX_IDLE_SECONDS: ${SANDBOX_IDLE_SECONDS:-1800}
       # The most that sandboxes may reach over HTTPS, with commas between them.

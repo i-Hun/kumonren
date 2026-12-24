@@ -1,4 +1,5 @@
 import gleam/option.{type Option, None, Some}
+import sandbox/catalog
 import sandbox/domain
 import sandbox/kubernetes/api.{Answer}
 import sandbox/kubernetes/status.{type Claim, type Pod, Claim, Pod}
@@ -172,4 +173,17 @@ pub fn listed_pods_are_awake_until_they_are_deleted_test() -> Nil {
   assert status.read_awake(body) == Ok([name])
   assert status.read_awake("{\"items\":[]}") == Ok([])
   assert status.read_awake("{}") == Error(Nil)
+}
+
+pub fn a_pod_tells_what_it_was_made_with_test() -> Nil {
+  assert status.read_made(
+      "{\"metadata\":{\"labels\":{\"kumoren.dev/image\":\"data\"}}}",
+    )
+    == Ok(Some(catalog.Made(Some("data"), None)))
+  assert status.read_made("{\"metadata\":{}}")
+    == Ok(Some(catalog.Made(None, None)))
+  assert status.read_made(
+      "{\"metadata\":{\"deletionTimestamp\":\"2026-01-01T00:00:00Z\"}}",
+    )
+    == Ok(None)
 }

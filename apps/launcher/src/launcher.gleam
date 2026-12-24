@@ -43,26 +43,39 @@ fn start(config: Config) -> Result(Nil, String) {
   let book = hosts.new()
   let context =
     Context(
-      start: fn(name, allowed) {
+      start: fn(name, allowance) {
+        use asked <- result.try(sandbox.resolve(
+          config.offered,
+          image: allowance.image,
+          size: allowance.size,
+        ))
         hosts.start_with(
           book,
           name,
-          allowed,
+          allowance.hosts,
           busy: sandbox.NotReady,
-          start: fn(allowed) { sandbox.start(driver, name:, allowed:) },
+          start: fn(allowed) { sandbox.start(driver, name:, allowed:, asked:) },
         )
       },
       stop: sandbox.stop(driver, _),
       remove: sandbox.remove(driver, _),
       state: sandbox.state(driver, _),
-      run: fn(name, command, seconds, allowed) {
+      run: fn(name, command, seconds, allowance) {
+        use asked <- result.try(sandbox.resolve(
+          config.offered,
+          image: allowance.image,
+          size: allowance.size,
+        ))
         hosts.with(
           book,
           name,
-          allowed,
+          allowance.hosts,
           // The command did not run, as for a sandbox that does not.
           busy: sandbox.NotRunning,
-          give: fn(allowed) { sandbox.allow(driver, name:, allowed:) },
+          give: fn(allowed) {
+            use _ <- result.try(sandbox.fits(driver, name:, asked:))
+            sandbox.allow(driver, name:, allowed:)
+          },
           work: fn() { sandbox.run(driver, name:, command:, seconds:) },
         )
       },

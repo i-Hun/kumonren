@@ -53,16 +53,30 @@ const callback_ms = 2000
 /// Stop usually takes a moment. This bounds polling, never the admission.
 const observe_ms = 60_000
 
-/// `driver` gets the hosts that the hub allows this operation, `None` for all
-/// that the operator allows.
+/// What the hub allows one operation: its hosts, `None` for all that the
+/// operator allows, and the image and size that its agent names.
+pub type Allowance {
+  Allowance(
+    hosts: Option(List(String)),
+    image: Option(String),
+    size: Option(String),
+  )
+}
+
+/// For an operation that no agent narrows or equips.
+pub fn anything() -> Allowance {
+  Allowance(None, None, None)
+}
+
+/// `driver` gets what the hub allows this operation.
 pub fn run(
   access: Access,
   action: Action,
   state: fn(String) -> Result(sandbox.State, Refusal),
-  driver: fn(Option(List(String))) -> Result(a, Refusal),
+  driver: fn(Allowance) -> Result(a, Refusal),
 ) -> Result(a, Failure) {
   case access {
-    Administrator -> driver(None) |> result.map_error(Driver)
+    Administrator -> driver(anything()) |> result.map_error(Driver)
     Turn(hub_url:, secret:, name:, turn_id:, token:) -> {
       let operation =
         Operation(
@@ -126,7 +140,11 @@ fn completion(action: Action, outcome: Result(a, Refusal)) -> Completion {
         Ok(_)
         | Error(sandbox.InvalidName)
         | Error(sandbox.InvalidCommand)
-        | Error(sandbox.NotRunning) -> Finished
+        | Error(sandbox.NotRunning)
+        | Error(sandbox.UnknownImage)
+        | Error(sandbox.UnknownSize)
+        | Error(sandbox.OtherImage)
+        | Error(sandbox.OtherSize) -> Finished
         Error(sandbox.Unavailable(_))
         | Error(sandbox.NotReady)
         | Error(sandbox.Failed(_)) -> WaitForSilence
@@ -134,7 +152,13 @@ fn completion(action: Action, outcome: Result(a, Refusal)) -> Completion {
     Start ->
       case outcome {
         // NotReady ends a polling attempt, not a driver call with a lost reply.
-        Ok(_) | Error(sandbox.InvalidName) | Error(sandbox.NotReady) -> Finished
+        Ok(_)
+        | Error(sandbox.InvalidName)
+        | Error(sandbox.NotReady)
+        | Error(sandbox.UnknownImage)
+        | Error(sandbox.UnknownSize)
+        | Error(sandbox.OtherImage)
+        | Error(sandbox.OtherSize) -> Finished
         // A lost change may still reach the driver *after* a state read.
         Error(sandbox.InvalidCommand)
         | Error(sandbox.Unavailable(_))
@@ -150,6 +174,10 @@ fn completion(action: Action, outcome: Result(a, Refusal)) -> Completion {
         | Error(sandbox.Unavailable(_))
         | Error(sandbox.NotRunning)
         | Error(sandbox.NotReady)
+        | Error(sandbox.UnknownImage)
+        | Error(sandbox.UnknownSize)
+        | Error(sandbox.OtherImage)
+        | Error(sandbox.OtherSize)
         | Error(sandbox.Failed(_)) -> Unknown
       }
   }
@@ -188,7 +216,7 @@ fn admit(
   action: Action,
   turn_id: String,
   token: String,
-) -> Result(Option(List(String)), Failure) {
+) -> Result(Allowance, Failure) {
   let action = case action {
     Command -> "command"
     Start -> "start"
@@ -203,11 +231,10 @@ fn admit(
       #("token", json.string(token)),
     ])
   {
-    Ok(#(204, _)) -> Ok(None)
+    Ok(#(204, _)) -> Ok(anything())
     Ok(#(200, body)) -> {
-      let hosts = decode.at(["hosts"], decode.list(decode.string))
-      case json.parse_bits(body, hosts) {
-        Ok(hosts) -> Ok(Some(hosts))
+      case json.parse_bits(body, allowance()) {
+        Ok(allowance) -> Ok(allowance)
         // Without the list the operation must not run.
         Error(_) -> {
           held(operation)
@@ -223,6 +250,22 @@ fn admit(
       Error(Unavailable)
     }
   }
+}
+
+/// A field that the hub may leave out.
+fn optional(
+  name: String,
+  of: decode.Decoder(a),
+  next: fn(Option(a)) -> decode.Decoder(b),
+) -> decode.Decoder(b) {
+  decode.optional_field(name, None, decode.map(of, Some), next)
+}
+
+fn allowance() -> decode.Decoder(Allowance) {
+  use hosts <- optional("hosts", decode.list(decode.string))
+  use image <- optional("image", decode.string)
+  use size <- optional("size", decode.string)
+  decode.success(Allowance(hosts, image, size))
 }
 
 fn finish(operation: Operation) -> Result(Nil, Failure) {

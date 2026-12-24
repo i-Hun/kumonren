@@ -5,6 +5,7 @@ import registry
 import skill_hub/change_access/postgres as change_access
 import skill_hub/change_state/postgres as change_state
 import skill_hub/decide_proposal/postgres as decide_proposal
+import skill_hub/domain
 import skill_hub/list_access/postgres as list_access
 import skill_hub/list_proposals/postgres as list_proposals
 import skill_hub/ports
@@ -16,6 +17,7 @@ import skill_hub/versions
 pub fn postgres(db: pog.Connection) -> ports.Store(registry.Refusal) {
   let store = registry.postgres(db)
   ports.Store(
+    offered: domain.Offered([], []),
     save_draft: fn(key, draft) { versions.save_draft(store, key, draft) },
     change_state: fn(key, change) { versions.change_state(store, key, change) },
     read_version: fn(key, number) {

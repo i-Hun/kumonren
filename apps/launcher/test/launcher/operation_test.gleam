@@ -11,9 +11,10 @@ import gleam/http/response
 import gleam/int
 import gleam/json
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/string
 import identity
+import launcher/operation.{Allowance}
 import launcher/router.{type Context, Context}
 import mist
 import sandbox
@@ -358,5 +359,24 @@ pub fn the_hosts_of_the_hub_reach_the_driver_test() -> Nil {
       Ok(output)
     })
   assert call(context, Post, "/commands") == 200
-  assert take(given) == Some(["mirror.example.com"])
+  assert take(given) == Allowance(Some(["mirror.example.com"]), None, None)
+}
+
+pub fn the_image_and_size_of_the_agent_reach_the_driver_test() -> Nil {
+  let events = process.new_subject()
+  let given = process.new_subject()
+  let body = "{\"image\":\"data\",\"size\":\"large\"}"
+  let url = hub_answering(events, 200, 204, body)
+  let base = context(events, 204, 204)
+  let context =
+    Context(..base, hub_url: url, run: fn(_, _, _, allowed) {
+      process.send(given, allowed)
+      Error(sandbox.OtherImage)
+    })
+  assert call(context, Post, "/commands") == 422
+  assert take(given) == Allowance(None, Some("data"), Some("large"))
+  // Nothing ran, so the admission is over.
+  let assert Admit(..) = take(events)
+  let assert Finish(_) = take(events)
+  Nil
 }

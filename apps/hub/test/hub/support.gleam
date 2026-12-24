@@ -15,6 +15,7 @@ import gleam/result
 import gleam/string
 import hub/config.{type Config}
 import hub/context.{type Context, Context}
+import hub/launcher_settings
 import hub/router
 import hub/steps_view
 import identity
@@ -311,7 +312,12 @@ pub fn with_sandboxes(context: Context) -> Context {
   let name_of = fn(person_id) { person_id }
   context.Context(
     ..context,
-    sandbox: Some(context.Sandbox(url: launcher_url, name_of:, key:)),
+    sandbox: Some(launcher_settings.Sandbox(
+      url: launcher_url,
+      name_of:,
+      key:,
+      offered: launcher_settings.nothing(),
+    )),
   )
 }
 
@@ -329,7 +335,12 @@ pub fn in_sandbox(context: Context, name: String) -> Context {
   let key = identity.sandbox_key(secret: "test", name: _)
   context.Context(
     ..context,
-    sandbox: Some(context.Sandbox(url: launcher_url, name_of:, key:)),
+    sandbox: Some(launcher_settings.Sandbox(
+      url: launcher_url,
+      name_of:,
+      key:,
+      offered: launcher_settings.nothing(),
+    )),
     accept_message: fn(session_id, request_key, text, person_id) {
       accept(session_id, request_key, text, name_of(person_id))
     },

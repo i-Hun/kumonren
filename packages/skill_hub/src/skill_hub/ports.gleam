@@ -49,6 +49,8 @@ pub type NewDecision {
 
 pub type Store(refusal) {
   Store(
+    /// What the check lets an agent ask for.
+    offered: domain.Offered,
     save_draft: fn(Key, Draft) -> Result(Outcome, refusal),
     change_state: fn(Key, Change) -> Result(Outcome, refusal),
     /// A version in any state.

@@ -19,7 +19,8 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/access_record
-import hub/context.{type Context, type Sandbox}
+import hub/context.{type Context}
+import hub/launcher_settings.{type Sandbox}
 import hub/person_answers
 import hub/record
 import hub/reply

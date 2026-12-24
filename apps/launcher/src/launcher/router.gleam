@@ -6,22 +6,19 @@ import gleam/dynamic/decode
 import gleam/http.{Delete, Get, Post, Put}
 import gleam/http/request
 import gleam/json.{type Json}
-import gleam/option.{type Option}
 import gleam/result
 import identity
-import launcher/operation.{type Access, type Action}
+import launcher/operation.{type Access, type Action, type Allowance}
 import sandbox.{type Output, type Refusal, type State}
 import wisp.{type Request, type Response}
 
 pub type Context {
   Context(
-    /// With the hosts that the operation may reach, `None` for all.
-    start: fn(String, Option(List(String))) -> Result(Nil, Refusal),
+    start: fn(String, Allowance) -> Result(Nil, Refusal),
     stop: fn(String) -> Result(Nil, Refusal),
     remove: fn(String) -> Result(Nil, Refusal),
     state: fn(String) -> Result(State, Refusal),
-    run: fn(String, String, Int, Option(List(String))) ->
-      Result(Output, Refusal),
+    run: fn(String, String, Int, Allowance) -> Result(Output, Refusal),
     token: String,
     hub_url: String,
   )
@@ -118,7 +115,7 @@ fn execute(
   context: Context,
   access: Access,
   action: Action,
-  driver: fn(Option(List(String))) -> Result(a, Refusal),
+  driver: fn(Allowance) -> Result(a, Refusal),
   success: fn(a) -> Response,
 ) -> Response {
   case operation.run(access, action, context.state, driver) {
@@ -172,6 +169,10 @@ fn refuse(refusal: Refusal) -> Response {
     sandbox.InvalidCommand -> problem("invalid_command", 422)
     sandbox.NotRunning -> problem("not_running", 409)
     sandbox.NotReady -> problem("not_ready", 503)
+    sandbox.UnknownImage -> problem("unknown_image", 422)
+    sandbox.UnknownSize -> problem("unknown_size", 422)
+    sandbox.OtherImage -> problem("other_image", 422)
+    sandbox.OtherSize -> problem("other_size", 422)
     sandbox.Unavailable(detail:) -> {
       wisp.log_warning(detail)
       problem("outcome_unknown", 503)

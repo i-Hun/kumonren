@@ -1,8 +1,10 @@
 //// What this module needs from the outside: a place that runs sandboxes.
-//// Every sandbox has the same approved image and limits, and the operator sets
-//// the hosts that any of them may reach. An operation can only narrow those.
+//// Images and limits are those of the operator, who also sets the hosts that
+//// any sandbox may reach. An operation can only name the former and narrow the
+//// latter.
 
 import gleam/option.{type Option}
+import sandbox/catalog.{type Asked, type Made}
 import sandbox/domain.{
   type Allowed, type Command, type Denial, type Name, type Output, type State,
 }
@@ -24,8 +26,8 @@ pub type Driver {
     /// Hears that somebody wants the sandbox to run. A driver has nothing to do.
     need: fn(Name) -> Nil,
     /// These four only begin a change; `state` tells when it is done.
-    create: fn(Name, Allowed) -> Result(Nil, DriverError),
-    start: fn(Name) -> Result(Nil, DriverError),
+    create: fn(Name, Allowed, Asked) -> Result(Nil, DriverError),
+    start: fn(Name, Asked) -> Result(Nil, DriverError),
     /// Keeps the disk.
     stop: fn(Name) -> Result(Nil, DriverError),
     /// Removes the disk too. Fine if the sandbox is not there.
@@ -41,6 +43,8 @@ pub type Driver {
     recorded: fn() -> Result(List(Name), DriverError),
     /// The refused connections of one sandbox since a time, in their order.
     denials: fn(Name, Int) -> Result(List(Denial), DriverError),
+    /// What the sandbox was made with, `None` when the next start makes it anew.
+    made: fn(Name) -> Result(Option(Made), DriverError),
     /// Passes a moment between two looks at the state.
     wait: fn() -> Nil,
   )

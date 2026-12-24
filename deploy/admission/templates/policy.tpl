@@ -30,7 +30,8 @@ spec:
   validations:
     - message: sandbox identity
       expression: >-
-        has(object.metadata.labels) && size(object.metadata.labels) == 1 &&
+        has(object.metadata.labels) && object.metadata.labels.all(k,
+          k in ['kumoren.dev/sandbox', 'kumoren.dev/image', 'kumoren.dev/size']) &&
         'kumoren.dev/sandbox' in object.metadata.labels &&
         object.metadata.name == 'sandbox-' + object.metadata.labels['kumoren.dev/sandbox'] &&
         object.metadata.name.matches('^sandbox-[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$') &&
@@ -42,7 +43,10 @@ spec:
       expression: >-
         size(variables.p.containers) == 1 && !has(variables.p.initContainers) &&
         !has(variables.p.ephemeralContainers) && variables.c.name == 'sandbox' &&
-        variables.c.image == {{ .Values.images.sandbox | mustToJson }} &&
+        (has(object.metadata.labels) && 'kumoren.dev/image' in object.metadata.labels ?
+          false{{ range $name, $image := $s.images }} ||
+          (object.metadata.labels['kumoren.dev/image'] == {{ $name | mustToJson }} && variables.c.image == {{ $image | mustToJson }}){{ end }} :
+          variables.c.image == {{ .Values.images.sandbox | mustToJson }}) &&
         variables.c.imagePullPolicy == {{ $s.imagePullPolicy | mustToJson }} &&
         variables.c.command == ["bash", "-c", "trap 'exit 0' TERM; sleep infinity & wait"] &&
         variables.c.terminationMessagePath == '/root/termination-log' &&
@@ -69,8 +73,13 @@ spec:
     - message: sandbox resources
       expression: >-
         !has(variables.p.resources) && !has(variables.p.resourceClaims) && !has(variables.c.resources.claims) &&
-        size(variables.limits) == 3 && variables.limits.cpu == '{{ $s.cpus }}' &&
-        quantity(variables.limits.memory) == quantity('{{ $s.memoryMb }}Mi') &&
+        size(variables.limits) == 3 &&
+        (has(object.metadata.labels) && 'kumoren.dev/size' in object.metadata.labels ?
+          false{{ range $name, $size := $s.sizes }} ||
+          (object.metadata.labels['kumoren.dev/size'] == {{ $name | mustToJson }} && variables.limits.cpu == '{{ $size.cpus }}' &&
+           quantity(variables.limits.memory) == quantity('{{ $size.memoryMb }}Mi')){{ end }} :
+          variables.limits.cpu == '{{ $s.cpus }}' &&
+          quantity(variables.limits.memory) == quantity('{{ $s.memoryMb }}Mi')) &&
         variables.limits['ephemeral-storage'] == '2Gi' &&
         variables.c.resources.requests.cpu == '100m' &&
         variables.c.resources.requests.memory == variables.limits.memory &&

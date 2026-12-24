@@ -145,6 +145,16 @@ pub fn postgres(db: pog.Connection) -> Store {
 /// Starts the next version or changes the draft, by the rules of
 /// `registry.save_draft`. Together the files take up to a megabyte, stored as
 /// JSON; more is `Refused(registry.Invalid("body"))`.
+/// The same store, for an installation that offers these images and sizes to
+/// agents. Without it an agent can ask for none.
+pub fn offering(
+  store: Store,
+  images images: List(String),
+  sizes sizes: List(String),
+) -> Store {
+  ports.Store(..store, offered: domain.Offered(images:, sizes:))
+}
+
 pub fn save_draft(
   store: Store,
   scopes scopes: List(String),

@@ -18,7 +18,22 @@ idle() { # [SECONDS]: starts a new launcher with this limit or the one of .env
 allow() { SANDBOX_HOSTS="$1" personal up --detach --no-deps --wait launcher >/dev/null 2>&1; }
 revive_engine() { personal up --detach --no-deps --force-recreate --wait engine; }
 
-trap 'docker compose up --detach --no-deps --force-recreate --wait hub engine' EXIT
+# A registry on this computer, so that the images of the choice have a digest.
+registry=127.0.0.1:5005
+pinned() { # NAME
+  docker inspect smoke-registry >/dev/null 2>&1 ||
+    docker run --detach --name smoke-registry -p "$registry:5000" \
+      registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373 >/dev/null
+  printf 'FROM kumoren-sandbox\nUSER root\nRUN echo made-of-%s > /etc/kumoren-image\nUSER 10001:10001\n' "$1" |
+    docker build --quiet --tag "$registry/$1:smoke" - >/dev/null
+  for _ in {1..10}; do docker push --quiet "$registry/$1:smoke" >/dev/null && break; sleep 1; done
+  docker image inspect --format '{{index .RepoDigests 0}}' "$registry/$1:smoke"
+}
+offer() { SANDBOX_IMAGES="$1" SANDBOX_SIZES="$2" personal up --detach --no-deps --wait hub launcher >/dev/null 2>&1; }
+# OpenShell keeps the image that a sandbox was made with.
+OTHER_DISK=refused
+
+trap 'docker rm --force smoke-registry >/dev/null 2>&1; docker compose up --detach --no-deps --force-recreate --wait hub engine' EXIT
 personal up --detach --no-deps --force-recreate --wait hub engine
 personal exec -T engine sh -ec 'test -n "$KUMOREN_HUB_URL" && test -z "${LAUNCHER_TOKEN+x}"'
 echo "ok: the engine has no launcher token"

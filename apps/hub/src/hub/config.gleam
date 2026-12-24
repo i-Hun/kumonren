@@ -3,7 +3,6 @@
 import approvals
 import envoy
 import gleam/bool
-import gleam/http/request
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -12,6 +11,7 @@ import gleam/string
 import hub/company
 import hub/gateway
 import hub/image_setting
+import hub/launcher_settings
 import hub/mattermost/settings as mattermost_settings
 import hub/mcp/settings as mcp_settings
 import hub/model_profile.{type ModelProfile}
@@ -24,7 +24,7 @@ import models
 import people
 
 pub type Launcher {
-  Launcher(url: String, token: String)
+  Launcher(url: String, token: String, offered: launcher_settings.Offered)
 }
 
 pub type Config {
@@ -253,20 +253,13 @@ fn launcher(
   case get(name) {
     Error(Nil) -> Ok(#(None, others))
     Ok(url) -> {
-      use base <- result.try(
-        request.to(url) |> result.replace_error(Invalid(name)),
-      )
-      use <- bool.guard(
-        when: base.host == ""
-          || base.query != None
-          || string.contains(url, "#")
-          || string.ends_with(url, "/"),
-        return: Error(Invalid(name)),
+      use offered <- result.try(
+        launcher_settings.read(get, url) |> result.map_error(Invalid),
       )
       use secret <- result.try(token(get, "LAUNCHER_TOKEN"))
       case list.contains(others, secret) {
         True -> Error(Invalid("LAUNCHER_TOKEN"))
-        False -> Ok(#(Some(Launcher(url, secret)), [secret, ..others]))
+        False -> Ok(#(Some(Launcher(url, secret, offered)), [secret, ..others]))
       }
     }
   }

@@ -8,8 +8,8 @@ import gleam/bool
 import gleam/dict
 import gleam/dynamic/decode
 import gleam/http
-import gleam/json
-import gleam/option.{type Option, None, Some}
+import gleam/json.{type Json}
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/access
@@ -72,8 +72,8 @@ fn admit(
         Some(_) if grant.agent == "personal" -> {
           use <- bool.lazy_guard(!written_agent.has_sandbox(grant), not_allowed)
           use <- require_person(ctx, grant.session_id, action, not_allowed)
-          use hosts <- require_hosts(ctx, grant, action)
-          store(ctx, grant, name, action, id, hosts)
+          use allowance <- require_allowance(ctx, grant, action)
+          store(ctx, grant, name, action, id, allowance)
         }
         _ -> not_allowed()
       }
@@ -89,7 +89,7 @@ fn store(
   name: String,
   action: String,
   id: String,
-  hosts: Option(List(String)),
+  allowance: List(#(String, Json)),
 ) -> Response {
   case access.owner(ctx, grant.session_id) {
     Error(_) -> reply.problem("try_again", 503)
@@ -133,9 +133,9 @@ fn store(
           grant.claim_number,
           note,
         )
-      case outcome, hosts {
-        Ok(True), Some(hosts) ->
-          json.object([#("hosts", json.array(hosts, json.string))])
+      case outcome, allowance {
+        Ok(True), [_, ..] ->
+          json.object(allowance)
           |> json.to_string
           |> wisp.json_response(200)
         _, _ -> respond(outcome)
@@ -144,14 +144,15 @@ fn store(
   }
 }
 
-/// The hosts of an operation that runs something: those of the team or the
-/// company, narrowed by the agent. Read at every operation, so a change holds
-/// for the next one. Without them nothing runs.
-fn require_hosts(
+/// What an operation that runs something gets: the hosts of the team or the
+/// company, narrowed by the agent, and the image and size that the agent names.
+/// Read at every operation, so a change holds for the next one. Without them
+/// nothing runs.
+fn require_allowance(
   ctx: Context,
   grant: identity.Grant,
   action: String,
-  next: fn(Option(List(String))) -> Response,
+  next: fn(List(#(String, Json))) -> Response,
 ) -> Response {
   case action {
     "command" | "start" -> {
@@ -161,17 +162,28 @@ fn require_hosts(
         )
         use agent <- result.try(written_agent.of(ctx, grant))
         let named = option.then(agent, fn(agent) { agent.hosts })
-        egress.allowed(ctx.db, team:, agent: named)
-        |> result.map_error(fn(failure) {
-          wisp.log_error("hosts of a sandbox: " <> string.inspect(failure))
-        })
+        use hosts <- result.map(
+          egress.allowed(ctx.db, team:, agent: named)
+          |> result.map_error(fn(failure) {
+            wisp.log_error("hosts of a sandbox: " <> string.inspect(failure))
+          }),
+        )
+        option.values([
+          option.map(hosts, fn(hosts) {
+            #("hosts", json.array(hosts, json.string))
+          }),
+          option.then(agent, fn(agent) { agent.image })
+            |> option.map(fn(name) { #("image", json.string(name)) }),
+          option.then(agent, fn(agent) { agent.size })
+            |> option.map(fn(name) { #("size", json.string(name)) }),
+        ])
       }
       case found {
-        Ok(hosts) -> next(hosts)
+        Ok(allowance) -> next(allowance)
         Error(Nil) -> reply.problem("try_again", 503)
       }
     }
-    _ -> next(None)
+    _ -> next([])
   }
 }
 

@@ -2,6 +2,7 @@
 
 import gleam/erlang/process.{type Subject}
 import gleam/option.{type Option, None, Some}
+import sandbox/catalog.{Asked}
 import sandbox/domain.{type State}
 import sandbox/ports.{type Driver, type DriverError, Driver}
 
@@ -32,8 +33,8 @@ pub fn world(state: State) -> World {
       state: fn(_) { Ok(look()) },
       awake: fn() { Ok([]) },
       need: fn(_) { Nil },
-      create: fn(name, _) { create(name) },
-      start: change("start", domain.Changing),
+      create: fn(name, _, _) { create(name) },
+      start: fn(name, _) { change("start", domain.Changing)(name) },
       stop: change("stop", domain.Stopped),
       remove: change("remove", domain.Absent),
       run: fn(_, command) {
@@ -43,6 +44,7 @@ pub fn world(state: State) -> World {
       at: fn(_) { Ok(None) },
       recorded: fn() { Ok([]) },
       denials: fn(_, _) { Ok([]) },
+      made: fn(_) { Ok(None) },
       wait: fn() {
         process.send(calls, "wait")
         case look() {
@@ -76,8 +78,8 @@ pub fn failing(error: DriverError) -> Driver {
     state: fn(_) { Error(error) },
     awake: fn() { Error(error) },
     need: fn(_) { Nil },
-    create: fn(_, _) { Error(error) },
-    start: fn(_) { Error(error) },
+    create: fn(_, _, _) { Error(error) },
+    start: fn(_, _) { Error(error) },
     stop: fn(_) { Error(error) },
     remove: fn(_) { Error(error) },
     run: fn(_, _) { Error(error) },
@@ -85,6 +87,12 @@ pub fn failing(error: DriverError) -> Driver {
     at: fn(_) { Error(error) },
     recorded: fn() { Error(error) },
     denials: fn(_, _) { Error(error) },
+    made: fn(_) { Error(error) },
     wait: fn() { Nil },
   )
+}
+
+/// An operation that names no image and no size.
+pub fn nothing() -> catalog.Asked {
+  Asked(None, None)
 }

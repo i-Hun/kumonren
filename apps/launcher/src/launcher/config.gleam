@@ -17,6 +17,8 @@ pub type Config {
     image: String,
     memory_mb: Int,
     cpus: Int,
+    /// What an operation may name in place of those three.
+    offered: sandbox.Catalog,
     /// A sandbox that nobody has used for so long stops. Its disk stays.
     idle_seconds: Int,
     bind: String,
@@ -140,6 +142,15 @@ pub fn read(
   use image <- result.try(required("SANDBOX_IMAGE"))
   use memory_mb <- result.try(number("SANDBOX_MEMORY_MB", 1024))
   use cpus <- result.try(number("SANDBOX_CPUS", 1))
+  use offered <- result.try(
+    sandbox.offered(
+      get("SANDBOX_IMAGES") |> result.unwrap(""),
+      get("SANDBOX_SIZES") |> result.unwrap(""),
+    )
+    |> result.map_error(fn(list) {
+      Invalid("SANDBOX_" <> string.uppercase(list))
+    }),
+  )
   use idle_seconds <- result.try(number("SANDBOX_IDLE_SECONDS", 1800))
   use port <- result.map(number("PORT", 4100))
   let bind = get("BIND") |> result.unwrap("127.0.0.1")
@@ -150,6 +161,7 @@ pub fn read(
     image:,
     memory_mb:,
     cpus:,
+    offered:,
     idle_seconds:,
     bind:,
     port:,

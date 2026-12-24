@@ -62,6 +62,7 @@ pub const unused = registry.Failed(detail: "the store must not be called")
 
 pub fn unreachable() -> skill_hub.Store {
   ports.Store(
+    offered: domain.Offered([], []),
     save_draft: fn(_, _) { Error(unused) },
     change_state: fn(_, _) { Error(unused) },
     read_version: fn(_, _) { Error(unused) },

@@ -1,13 +1,15 @@
 //// Public entry of the sandbox module. Other packages import only this file.
 
 import ffi
+import gleam/bool
 import gleam/dict
 import gleam/int
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None}
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import sandbox/allow_hosts/handler as allow_hosts
+import sandbox/catalog as offers
 import sandbox/domain
 import sandbox/kubernetes/api
 import sandbox/kubernetes/driver as kubernetes_driver
@@ -47,7 +49,63 @@ pub type Refusal {
   NotRunning
   /// The start takes longer than usual. Ask again.
   NotReady
+  /// The operator offers no image or size of this name. Nothing was done.
+  UnknownImage
+  UnknownSize
+  /// The sandbox was made with another one, and its disk goes with it. Nothing
+  /// was done.
+  OtherImage
+  OtherSize
   Failed(detail: String)
+}
+
+pub type Catalog =
+  offers.Catalog
+
+/// A choice that the catalog holds.
+pub type Asked =
+  offers.Asked
+
+/// Reads `name=image@sha256:…` and `name=cpus:megabytes`, with commas between
+/// them. The error names the wrong list: `images` or `sizes`.
+pub fn offered(images: String, sizes: String) -> Result(Catalog, String) {
+  offers.read(images, sizes)
+}
+
+/// The names of the images and of the sizes, for whoever checks them.
+pub fn names(catalog: Catalog) -> #(List(String), List(String)) {
+  offers.names(catalog)
+}
+
+/// The image and size of these names. There is no other one to fall back on.
+pub fn resolve(
+  catalog: Catalog,
+  image image: Option(String),
+  size size: Option(String),
+) -> Result(Asked, Refusal) {
+  offers.resolve(catalog, offers.Choice(image:, size:))
+  |> result.map_error(misfit)
+}
+
+/// Refuses when the sandbox exists with another image or size than asked for.
+pub fn fits(
+  driver: Driver,
+  name name: String,
+  asked asked: Asked,
+) -> Result(Nil, Refusal) {
+  use <- bool.guard(asked == offers.Asked(None, None), Ok(Nil))
+  use name <- result.try(domain.name(name) |> result.replace_error(InvalidName))
+  use made <- result.try(driver.made(name) |> result.map_error(driver_refusal))
+  offers.fits(made, asked) |> result.map_error(misfit)
+}
+
+fn misfit(misfit: offers.Misfit) -> Refusal {
+  case misfit {
+    offers.UnknownImage -> UnknownImage
+    offers.UnknownSize -> UnknownSize
+    offers.OtherImage -> OtherImage
+    offers.OtherSize -> OtherSize
+  }
 }
 
 /// How often `start` looks at the state: about a minute, a quarter of a second
@@ -166,16 +224,19 @@ pub fn start(
   driver: Driver,
   name name: String,
   allowed allowed: Option(List(String)),
+  asked asked: Asked,
 ) -> Result(Nil, Refusal) {
   use refusal <- result.map_error(start_sandbox.handle(
     driver,
     name,
     allowed,
+    asked,
     looks:,
   ))
   case refusal {
     start_sandbox.InvalidName -> InvalidName
     start_sandbox.NotReady -> NotReady
+    start_sandbox.Misfit(found) -> misfit(found)
     start_sandbox.Driver(error) -> driver_refusal(error)
   }
 }

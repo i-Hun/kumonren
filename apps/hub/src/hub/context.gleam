@@ -12,6 +12,7 @@ import history
 import hub/company
 import hub/config.{type Config}
 import hub/gateway.{type Gateway}
+import hub/launcher_settings.{type Sandbox}
 import hub/mattermost/settings as mattermost_settings
 import hub/model_profile.{type ModelProfile}
 import hub/model_record
@@ -55,13 +56,6 @@ pub type AcceptForAgent =
     String,
     fn(pog.Connection) -> Result(Nil, sessions.Refusal),
   ) -> Result(sessions.Receipt, sessions.Refusal)
-
-/// The launcher of the sandboxes, one for each person.
-pub type Sandbox {
-  /// `name_of` gives the name of the sandbox of a person, `key` the key that
-  /// opens the sandbox of this name and no other.
-  Sandbox(url: String, name_of: fn(String) -> String, key: fn(String) -> String)
-}
 
 /// The bot of the company's Mattermost and what the hub keeps about it.
 pub type Mattermost {
@@ -220,11 +214,7 @@ pub fn build(
     reports: list.map(config.report_files, reports.name),
     web_ui: config.web_ui,
     sandbox: option.map(config.launcher, fn(launcher) {
-      Sandbox(
-        url: launcher.url,
-        name_of: fn(person_id) { person_id },
-        key: identity.sandbox_key(secret: launcher.token, name: _),
-      )
+      launcher_settings.sandbox(launcher.url, launcher.token, launcher.offered)
     }),
     turn_cost: fn(turn_id) { usage.turn_cost(db, turn_id:) },
     send: option.map(config.send_url, gateway.http),

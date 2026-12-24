@@ -180,6 +180,41 @@ idle() { # [SECONDS]: starts a new launcher with this limit or the default one
 }
 hub_operator() { kube exec deployment/kumoren-hub -- /app/entrypoint.sh run "$@"; }
 revive_engine() { kube rollout status deployment/kumoren-engine --timeout 60s; }
+# `kind load` keeps no digest under a name, so give each image one on the node.
+pinned() { # NAME
+  local tag="docker.io/library/kumoren-choice-$1:smoke" node digest=
+  printf 'FROM %s\nUSER root\nRUN echo made-of-%s > /etc/kumoren-image\nUSER 10001:10001\n' "$image" "$1" |
+    docker build --quiet --tag "$tag" - >/dev/null
+  kind load docker-image --name kumoren "$tag" >/dev/null 2>&1
+  for node in $(kind get nodes --name kumoren); do
+    digest=$(docker exec "$node" ctr -n k8s.io images ls "name==$tag" | awk 'NR == 2 {print $3}')
+    docker exec "$node" ctr -n k8s.io images tag --force "$tag" "${tag%:*}@$digest" >/dev/null
+  done
+  echo "${tag%:*}@$digest"
+}
+offer() { # IMAGES SIZES, as the launcher reads them
+  local images sizes version
+  images=$(jq -nc --arg list "$1" '$list | if . == "" then null else
+    split(",") | map(split("=") | {key:.[0], value:.[1]}) | from_entries end')
+  sizes=$(jq -nc --arg list "$2" '$list | if . == "" then null else
+    split(",") | map(split("=") | (.[1] | split(":") | map(tonumber)) as $l |
+      {key:.[0], value:{cpus:$l[0], memoryMb:$l[1]}}) | from_entries end')
+  version=$(kube version -o json | jq -r .serverVersion.gitVersion)
+  # The admin policy first: the launcher may make only the pods that it allows.
+  helm get values kumoren --kube-context kind-kumoren --namespace kumoren -o json |
+    jq --argjson i "$images" --argjson s "$sizes" '.launcher.sandbox.images = $i | .launcher.sandbox.sizes = $s' |
+    helm template kumoren ../admission --namespace kumoren --kube-version "${version#v}" \
+      -f ../helm/kumoren/values.yaml -f - | kube apply -f - >/dev/null
+  set_launcher_value --set-json "launcher.sandbox.images=$images" --set-json "launcher.sandbox.sizes=$sizes"
+  kube rollout status deployment/kumoren-hub --timeout 120s >/dev/null
+  xargs -r kill <"$tunnels" 2>/dev/null || true
+  : >"$tunnels"
+  sleep 3
+  tunnel kumoren-hub 4001 4000 /healthz
+  tunnel kumoren-launcher 4101 4100 /readyz
+}
+# A pod that starts anew takes the image of the agent, on the same disk.
+OTHER_DISK=works
 kube exec deployment/kumoren-engine -- sh -ec 'test -n "$KUMOREN_HUB_URL" && test -z "${LAUNCHER_TOKEN+x}"'
 echo "ok: the engine has no launcher token"
 ( . ../agent-smoke.sh )

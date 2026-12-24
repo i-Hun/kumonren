@@ -14,6 +14,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import mist
+import sandbox/catalog
 import sandbox/domain
 import sandbox/kubernetes/api
 import sandbox/kubernetes/driver
@@ -88,7 +89,9 @@ pub fn a_forbidden_list_is_not_an_empty_one_test() -> Nil {
 }
 
 pub fn create_posts_the_claim_before_the_pod_test() -> Nil {
-  use server <- exercise(fn(driver, name) { driver.create(name, None) })
+  use server <- exercise(fn(driver, name) {
+    driver.create(name, None, catalog.Asked(None, None))
+  })
   expect_post(server, "persistentvolumeclaims", "PersistentVolumeClaim")
   |> answer(201, claim)
   expect_post(server, "pods", "Pod") |> answer(201, pod)
@@ -96,7 +99,9 @@ pub fn create_posts_the_claim_before_the_pod_test() -> Nil {
 }
 
 pub fn another_caller_already_created_both_objects_test() -> Nil {
-  use server <- exercise(fn(driver, name) { driver.create(name, None) })
+  use server <- exercise(fn(driver, name) {
+    driver.create(name, None, catalog.Asked(None, None))
+  })
   expect_post(server, "persistentvolumeclaims", "PersistentVolumeClaim")
   |> failure(409, "AlreadyExists", "claim already exists")
   expect_post(server, "pods", "Pod")
@@ -154,7 +159,9 @@ pub fn rejected_pods_keep_the_status_and_message_test() -> Nil {
       ports.Unavailable("Kubernetes 500: failed calling webhook"),
     ),
   ])
-  use server <- exercise(fn(driver, name) { driver.start(name) })
+  use server <- exercise(fn(driver, name) {
+    driver.start(name, catalog.Asked(None, None))
+  })
   expect_post(server, "pods", "Pod") |> failure(code, reason, message)
   assert finish(server) == Error(expected)
 }
@@ -166,7 +173,9 @@ pub fn malformed_pod_is_not_an_absent_pod_test() -> Nil {
 }
 
 pub fn disconnect_after_receiving_the_pod_leaves_the_outcome_unknown_test() -> Nil {
-  use server <- exercise(fn(driver, name) { driver.start(name) })
+  use server <- exercise(fn(driver, name) {
+    driver.start(name, catalog.Asked(None, None))
+  })
   let _ = expect_post(server, "pods", "Pod")
   process.send_exit(server.pid)
   let assert Error(ports.Unavailable("Kubernetes: " <> detail)) = finish(server)

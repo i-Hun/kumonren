@@ -83,6 +83,7 @@ spec:
             - {name: SANDBOX_PROXY_HOST, value: {{ .Release.Name }}-launcher}
             - {name: SANDBOX_UPSTREAM_HOST, value: {{ .Release.Name }}-egress}
             - {name: SANDBOX_HOSTS, value: {{ join "," .Values.launcher.hosts | quote }}}
+            {{- include "kumoren.offered" . | nindent 12 }}
             {{- with .Values.launcher.sandbox }}
             - name: SANDBOX_PLACEMENT
               value: {{ pick . "nodeSelector" "tolerations" "imagePullSecrets" "imagePullPolicy" | mustToJson | quote }}

@@ -21,6 +21,11 @@ pub type Card {
   Card(name: String, description: String, agent: Bool)
 }
 
+/// The names of the images and sizes that agents can ask for.
+pub type Offered {
+  Offered(images: List(String), sizes: List(String))
+}
+
 /// What an agent works with. It has nothing that is not named here.
 pub type Agent {
   Agent(
@@ -32,6 +37,9 @@ pub type Agent {
     /// Hosts that the sandbox of the agent may reach, of those that it would
     /// have anyway. `None` when the agent does not narrow them.
     hosts: Option(List(String)),
+    /// Names of an image and a size that the operator offers, for its sandbox.
+    image: Option(String),
+    size: Option(String),
     instructions: String,
   )
 }
@@ -145,6 +153,8 @@ pub type Problem {
   BesideAgent
   /// The hub has no such tool.
   ToolUnknown(name: String)
+  ImageUnknown(name: String)
+  SizeUnknown(name: String)
   InstructionsTooLong(limit: Int)
 }
 
@@ -193,6 +203,8 @@ pub fn describe(problem: Problem) -> #(String, String) {
     OtherName(name:) -> #("other_name", name)
     BesideAgent -> #("beside_agent", "")
     ToolUnknown(name:) -> #("tool_unknown", name)
+    ImageUnknown(name:) -> #("image_unknown", name)
+    SizeUnknown(name:) -> #("size_unknown", name)
     InstructionsTooLong(limit:) -> #(
       "instructions_too_long",
       int.to_string(limit),

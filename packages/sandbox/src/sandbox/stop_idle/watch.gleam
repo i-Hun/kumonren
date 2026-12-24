@@ -59,13 +59,13 @@ pub fn counted(watch: Watch, driver: Driver) -> Driver {
       }
     },
     need: fn(name) { process.send(inbox(watch), Need(name)) },
-    create: fn(name, allowed) {
+    create: fn(name, allowed, asked) {
       starting(name)
-      driver.create(name, allowed)
+      driver.create(name, allowed, asked)
     },
-    start: fn(name) {
+    start: fn(name, asked) {
       starting(name)
-      driver.start(name)
+      driver.start(name, asked)
     },
     run: fn(name, command) {
       let latest_ms = domain.seconds(command) * 1000 + spare_ms

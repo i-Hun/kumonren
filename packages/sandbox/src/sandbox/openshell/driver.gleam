@@ -9,15 +9,17 @@ import gleam/crypto
 import gleam/erlang/process
 import gleam/int
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{type Option, None}
 import gleam/result
 import gleam/string
 import protobuf.{type Fields} as wire
+import sandbox/catalog.{type Asked, type Made}
 import sandbox/domain.{
   type Allowed, type Command, type Denial, type Host, type Name, type Output,
   type State,
 }
 import sandbox/openshell/journal
+import sandbox/openshell/offers
 import sandbox/openshell/policy
 import sandbox/ports.{type Driver, type DriverError, Driver}
 import sandbox/script
@@ -62,8 +64,10 @@ pub fn driver(channel: Channel, settings: Settings) -> Driver {
     state: state(channel, _),
     awake: fn() { names(channel, is_awake, <<>>, []) },
     need: fn(_) { Nil },
-    create: fn(name, allowed) { create(channel, settings, name, allowed) },
-    start: change("StartSandbox", _, []),
+    create: fn(name, allowed, asked) {
+      create(channel, settings, name, allowed, asked)
+    },
+    start: fn(name, _) { change("StartSandbox", name, []) },
     stop: change("StopSandbox", _, []),
     remove: fn(name) {
       let message = [
@@ -79,6 +83,7 @@ pub fn driver(channel: Channel, settings: Settings) -> Driver {
     // A stopped one too: its last denials may be new.
     recorded: fn() { names(channel, fn(_) { True }, <<>>, []) },
     denials: fn(name, since) { denials(channel, name, since) },
+    made: made(channel, _),
     wait: fn() { process.sleep(250) },
   )
 }
@@ -214,15 +219,13 @@ fn create(
   settings: Settings,
   name: Name,
   allowed: Allowed,
+  asked: Asked,
 ) -> Result(Nil, DriverError) {
-  let limits =
-    structure([
-      #("cpu", wire.text(3, int.to_string(settings.cpus))),
-      #("memory", wire.text(3, int.to_string(settings.memory_mb) <> "Mi")),
-    ])
+  let #(image, cpus, memory_mb) =
+    offers.template(asked, settings.image, settings.cpus, settings.memory_mb)
   let template = [
-    wire.text(1, settings.image),
-    wire.bytes(7, structure([#("limits", wire.bytes(5, limits))])),
+    wire.text(1, image),
+    wire.bytes(7, offers.resources(cpus, memory_mb)),
   ]
   let specification = [
     wire.bytes(6, wire.message(template)),
@@ -230,9 +233,13 @@ fn create(
     wire.texts(12, ["sleep", "infinity"]),
   ]
   let short = called(name)
-  let labels = case short == domain.value(name) {
+  let whole = case short == domain.value(name) {
     True -> []
-    False -> [wire.entries(3, [#(name_label, domain.value(name))])]
+    False -> [#(name_label, domain.value(name))]
+  }
+  let labels = case list.append(whole, offers.labels(asked)) {
+    [] -> []
+    entries -> [wire.entries(3, entries)]
   }
   let message = [
     about(7),
@@ -244,6 +251,17 @@ fn create(
     Ok(_) -> Ok(Nil)
     // Another caller was faster.
     Error(failure) -> expected(failure, status: 6, means: Nil)
+  }
+}
+
+fn made(channel: Channel, name: Name) -> Result(Option(Made), DriverError) {
+  let message = [about(2), wire.text(1, called(name))]
+  case send(channel, "GetSandbox", message) {
+    Error(failure) -> expected(failure, status: 5, means: None)
+    Ok(fields) -> {
+      use sandbox <- result.try(inner(fields, 1))
+      offers.read_made(sandbox) |> result.replace_error(unreadable)
+    }
   }
 }
 
@@ -291,17 +309,6 @@ fn denials(
   |> result.replace_error(ports.Refused("unreadable log of a sandbox"))
 }
 
-/// `google.protobuf.Struct` of values that are encoded already.
-fn structure(entries: List(#(String, BitArray))) -> BitArray {
-  case entries {
-    [] -> <<>>
-    [#(key, value), ..rest] -> {
-      let entry = wire.message([wire.text(1, key), wire.bytes(2, value)])
-      bit_array.append(wire.bytes(1, entry), structure(rest))
-    }
-  }
-}
-
 fn run(
   channel: Channel,
   name: Name,
@@ -325,7 +332,7 @@ fn run(
       message: wire.message(message),
       timeout_ms: limit * 1000 + spare_ms,
       from: <<>>,
-      with: collect,
+      with: journal.printed,
     )
   use printed <- result.try(printed |> result.map_error(driver_error))
   bit_array.to_string(printed)
@@ -334,18 +341,6 @@ fn run(
   |> result.replace_error(ports.Unavailable(
     "the command ended without a result",
   ))
-}
-
-/// `ExecSandboxEvent`: keeps what goes to standard output.
-fn collect(printed: BitArray, event: BitArray) -> BitArray {
-  let output = {
-    use fields <- result.try(wire.read(event))
-    wire.read(wire.get_bytes(fields, 1))
-  }
-  case output {
-    Ok(output) -> bit_array.append(printed, wire.get_bytes(output, 1))
-    Error(Nil) -> printed
-  }
 }
 
 fn ask(

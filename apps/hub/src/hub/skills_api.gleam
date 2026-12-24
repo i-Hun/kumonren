@@ -35,7 +35,7 @@ pub fn index(
     use write_in <- result.try(skills.scopes(context, person.id, rights.Write))
     use found <- result.try(
       skill_hub.find_skills(
-        skill_hub.postgres(context.db),
+        skills.store(context),
         scopes: use_in,
         label: skills.in_use,
         words:,
@@ -70,7 +70,7 @@ pub fn read(
     use use_in <- result.try(skills.scopes(context, person.id, rights.Use))
     use found <- result.map(
       skill_hub.read_skill(
-        skill_hub.postgres(context.db),
+        skills.store(context),
         scopes: use_in,
         scope: skill.scope,
         name: skill.name,
@@ -136,7 +136,7 @@ pub fn version(
     ))
     use found <- result.map(
       skill_hub.inspect(
-        skill_hub.postgres(context.db),
+        skills.store(context),
         scopes: [skill.scope],
         scope: skill.scope,
         name: skill.name,
