@@ -78,7 +78,7 @@ fn act(
   let scopes = case team {
     None -> usable
     Some(team) ->
-      list.filter(usable, fn(scope) { scope == team || scope != team })
+      list.filter(usable, fn(scope) { scope == team || scope == "company" })
   }
   let store = skill_hub.postgres(context.db)
   case wanted {
@@ -100,7 +100,7 @@ fn act(
 }
 
 fn vouched(scope: String, owner: String) -> Bool {
-  scope == "personal/" <> owner || string.starts_with(scope, "")
+  scope == "personal/" <> owner || !string.starts_with(scope, "personal/")
 }
 
 fn listed(found: List(skill_hub.Found)) -> String {
