@@ -111,7 +111,12 @@ fn record_refusal(
   case refusal {
     rights.NotFound | rights.Denied | rights.Invalid(_) ->
       record.keep(ctx, entry(visit, action, "team", audit.Denied))
-    _ -> Nil
+    rights.TeamExists
+    | rights.RoleChanged
+    | rights.LastAdministrator
+    | rights.AdministratorExists
+    | rights.TryAgain
+    | rights.Failed(_) -> Nil
   }
 }
 
@@ -208,7 +213,8 @@ fn change(
         Error(People(refusal)) -> refuse_people(refusal)
         Error(NotActive) -> teams_pages.not_active()
         Error(Database(storage.Unavailable)) -> teams_pages.no_answer()
-        Error(Database(failure)) ->
+        Error(Database(storage.Constraint(_) as failure))
+        | Error(Database(storage.Defect(_) as failure)) ->
           reply.defect("teams: " <> string.inspect(failure))
       }
     _, _ -> wisp.bad_request("Missing or invalid person or role")
@@ -287,6 +293,12 @@ fn refuse_people(refusal: people.Refusal) -> Response {
       wisp.log_warning("teams without an answer about people: " <> detail)
       teams_pages.no_answer()
     }
-    _ -> reply.defect("people: " <> string.inspect(refusal))
+    people.NotSignedIn
+    | people.AttemptRefused
+    | people.ProviderRefused(_)
+    | people.PersonDisabled
+    | people.UnknownPerson
+    | people.LocalUser
+    | people.Failed(_) -> reply.defect("people: " <> string.inspect(refusal))
   }
 }

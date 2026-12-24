@@ -150,7 +150,13 @@ pub fn custom_provider(
   let error = fn(refusal) {
     case refusal {
       ProviderRefused(detail:) -> ports.Denied(detail:)
-      _ -> ports.Unanswered(string.inspect(refusal))
+      NotSignedIn
+      | AttemptRefused
+      | PersonDisabled
+      | UnknownPerson
+      | LocalUser
+      | TryAgain(..)
+      | Failed(..) -> ports.Unanswered(string.inspect(refusal))
     }
   }
   let confirmed = fn(confirmed) {

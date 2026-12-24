@@ -32,25 +32,34 @@ pub type Claim {
 }
 
 pub fn state(pod: Option(Pod), claim: Option(Claim)) -> State {
-  case pod, claim {
-    Some(Pod(deleting: True, ..)), _ | None, Some(Claim(deleting: True)) ->
-      domain.Changing
-    None, None -> domain.Absent
-    None, Some(_) -> domain.Stopped
-    // Its disk is gone, or goes as soon as the pod does: a removal that meets a
-    // start leaves that. A stop and a start make both again.
-    Some(_), None | Some(_), Some(Claim(deleting: True)) -> domain.Broken
-    Some(pod), Some(_) -> pod_state(pod)
+  case pod {
+    None ->
+      case claim {
+        None -> domain.Absent
+        Some(Claim(deleting: True)) -> domain.Changing
+        Some(Claim(deleting: False)) -> domain.Stopped
+      }
+    Some(Pod(deleting: True, ..)) -> domain.Changing
+    Some(Pod(deleting: False, ..) as pod) ->
+      case claim {
+        // Its disk is gone, or goes as soon as the pod does: a removal that
+        // meets a start leaves that. A stop and a start make both again.
+        None | Some(Claim(deleting: True)) -> domain.Broken
+        Some(Claim(deleting: False)) -> pod_state(pod)
+      }
   }
 }
 
 fn pod_state(pod: Pod) -> State {
-  case pod.read_only, pod.phase, pod.container {
-    False, _, _ -> domain.Broken
-    True, "Succeeded", _ | True, "Failed", _ | True, "Running", Terminated ->
-      domain.Broken
-    True, "Running", Ready -> domain.Running
-    True, _, _ -> domain.Changing
+  case pod.read_only, pod.phase {
+    False, _ | True, "Succeeded" | True, "Failed" -> domain.Broken
+    True, "Running" ->
+      case pod.container {
+        Terminated -> domain.Broken
+        Ready -> domain.Running
+        Waiting -> domain.Changing
+      }
+    True, _ -> domain.Changing
   }
 }
 
@@ -166,8 +175,11 @@ pub fn failure(failure: Failure) -> DriverError {
 pub fn command_failure(problem: ExecFailure) -> DriverError {
   case problem {
     api.NotConnected(reason) -> failure(reason)
-    api.NotUpgraded(api.Answer(status: 404, ..)) -> ports.NotRunning
-    api.NotUpgraded(answer) -> refusal(answer)
+    api.NotUpgraded(answer) ->
+      case answer.status {
+        404 -> ports.NotRunning
+        _ -> refusal(answer)
+      }
     api.Lost -> ports.Unavailable("the command ended without a result")
   }
 }

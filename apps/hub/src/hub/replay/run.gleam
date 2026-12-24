@@ -7,7 +7,7 @@ import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
 import gleam/result
-import hub/replay/final_answer
+import hub/replay/ending
 import sessions
 
 pub type Step {
@@ -281,18 +281,15 @@ fn replay(
   use cursor <- result.try(process.receive_forever(tape))
   // The limit can end the run before the model port sees the request.
   // Reset the flag on restart: only a new correction write can set it again.
-  let resume = case actual.end {
-    agent_loop.TurnModelDenied("resume")
-      | agent_loop.TurnRequestLimitReached
-      if cursor.corrected
-    ->
+  let resume = case cursor.corrected && ending.may_resume(actual.end) {
+    True ->
       case cursor.remaining {
         [] -> stopping
         [Save([_, ..] as saved, _), ..] ->
           list.all(saved, fn(entry) { kind(entry) == "user" })
         _ -> False
       }
-    _ -> False
+    False -> False
   }
   use <- bool.guard(!resume, Ok(#(actual, cursor)))
   process.send(tape, Ok(Cursor(..cursor, corrected: False)))
@@ -341,39 +338,19 @@ pub fn verify(
     list.flat_map(steps, fn(step) {
       case step {
         Save(entries, _) -> entries
-        _ -> []
+        Ask(..) | Execute(..) -> []
       }
     })
   use <- bool.guard(
     actual.entries != list.append(initial, saved),
     Error(difference(cursor.step, "saved journal", "different final journal")),
   )
-  case terminal, actual.end, cursor.stopped {
-    sessions.Stopped, agent_loop.TurnStopped, True ->
-      Ok(Interrupted(cursor.position))
-    sessions.Stopped, agent_loop.TurnJournalLost(error), True ->
-      case agent_loop.denied_code(error) {
-        Ok("turn_stopped") -> Ok(Interrupted(cursor.position))
-        _ -> Error(difference(cursor.step, "stop", "journal failure"))
-      }
-    // A stop can reach the hub after the last journal write but before finish.
-    sessions.Stopped, agent_loop.TurnFinished(_), False ->
-      Ok(Interrupted(cursor.position))
-    sessions.Done(body, draft), agent_loop.TurnFinished(text), False -> {
-      case
-        final_answer.check(reports, actual.entries, text) == Ok(#(body, draft))
-      {
-        True -> Ok(Finished)
-        False ->
-          Error(difference(
-            cursor.step,
-            "saved answer",
-            "different final result",
-          ))
-      }
-    }
-    sessions.Stopped, _, _ ->
-      Error(difference(cursor.step, "stop", "other result"))
-    _, _, _ -> Error(difference(cursor.step, "finished", "other result"))
+  let verdict =
+    ending.judge(terminal, actual.end, cursor.stopped, reports, actual.entries)
+  case verdict {
+    ending.SameAnswer -> Ok(Finished)
+    ending.SameStop -> Ok(Interrupted(cursor.position))
+    ending.Differs(expected:, actual:) ->
+      Error(difference(cursor.step, expected, actual))
   }
 }

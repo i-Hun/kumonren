@@ -156,18 +156,34 @@ pub fn settle(
 
 fn record_refusal(context: Context, to: Answer, failure: Failure) -> Nil {
   case failure {
-    Question(approvals.NotAnApprover) ->
-      record.keep(
-        context,
-        record.action(
-          audit.Person(to.person),
-          None,
-          "approval.answer",
-          to.approval_id,
-          audit.Denied,
-        ),
-      )
-    _ -> Nil
+    Turn(_) -> Nil
+    Question(refusal) ->
+      case refusal {
+        approvals.NotAnApprover ->
+          record.keep(
+            context,
+            record.action(
+              audit.Person(to.person),
+              None,
+              "approval.answer",
+              to.approval_id,
+              audit.Denied,
+            ),
+          )
+        approvals.Invalid(_)
+        | approvals.DeniedByMode
+        | approvals.RequestIdReused
+        | approvals.UnknownRequest
+        | approvals.ApprovalStale
+        | approvals.Cancelled
+        | approvals.AlreadyUsed
+        | approvals.AlreadyDecided
+        | approvals.Expired
+        | approvals.Denied
+        | approvals.NotDecided
+        | approvals.TryAgain
+        | approvals.Failed(_) -> Nil
+      }
   }
 }
 
@@ -195,6 +211,11 @@ fn refused(refusal: approvals.Refusal) -> Response {
     approvals.AlreadyDecided | approvals.AlreadyUsed | approvals.Cancelled ->
       reply.problem("approval_closed", 409)
     approvals.TryAgain -> reply.problem("try_again", 503)
-    other -> reply.defect("approvals: " <> string.inspect(other))
+    approvals.DeniedByMode
+    | approvals.RequestIdReused
+    | approvals.Denied
+    | approvals.NotDecided
+    | approvals.Failed(_) ->
+      reply.defect("approvals: " <> string.inspect(refusal))
   }
 }

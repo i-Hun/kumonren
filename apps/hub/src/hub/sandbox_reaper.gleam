@@ -13,8 +13,8 @@ import gleam/otp/actor
 import gleam/otp/supervision
 import gleam/result
 import gleam/string
+import hub/person_answers
 import hub/record
-import people
 import pog
 import rights
 import sessions
@@ -101,12 +101,21 @@ fn record_removal(
   turn_id: String,
 ) -> Result(Nil, storage.Failure) {
   use owner <- result.try(
-    case rights.session_owner(rights.in_transaction(tx), session_id:) {
-      Ok(owner) -> Ok(owner)
-      Error(rights.NotFound) -> Ok(people.local_user.id)
-      Error(rights.TryAgain) -> Error(storage.Unavailable)
-      Error(refusal) -> Error(storage.Defect(string.inspect(refusal)))
-    },
+    rights.session_owner(rights.in_transaction(tx), session_id:)
+    |> person_answers.or_local
+    |> result.map_error(fn(refusal) {
+      case refusal {
+        rights.TryAgain -> storage.Unavailable
+        rights.Invalid(_)
+        | rights.NotFound
+        | rights.Denied
+        | rights.TeamExists
+        | rights.RoleChanged
+        | rights.LastAdministrator
+        | rights.AdministratorExists
+        | rights.Failed(_) -> storage.Defect(string.inspect(refusal))
+      }
+    }),
   )
   audit.record_action(
     tx,
@@ -123,10 +132,13 @@ fn record_removal(
 fn report(outcome: Result(Nil, storage.Failure)) -> Nil {
   case outcome {
     Ok(Nil) -> Nil
-    Error(storage.Unavailable) ->
-      wisp.log_warning("sandboxes not removed: the database is unavailable")
     Error(failure) ->
-      wisp.log_error("sandboxes not removed: " <> string.inspect(failure))
+      case failure {
+        storage.Unavailable ->
+          wisp.log_warning("sandboxes not removed: the database is unavailable")
+        storage.Constraint(_) | storage.Defect(_) ->
+          wisp.log_error("sandboxes not removed: " <> string.inspect(failure))
+      }
   }
 }
 
