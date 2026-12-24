@@ -79,15 +79,15 @@ fn named(host: String) -> String {
   case
     host != ""
     && bit_array.byte_size(bit_array.from_string(host)) <= host_limit
-    // A control character would forge lines of the log.
-    && !list.any(string.to_utf_codepoints(host), is_control)
+    // A name of a host is visible ASCII. Anything else could forge the log.
+    && !list.any(string.to_utf_codepoints(host), is_unprintable)
   {
     True -> string.lowercase(host)
     False -> unreadable
   }
 }
 
-fn is_control(point: UtfCodepoint) -> Bool {
+fn is_unprintable(point: UtfCodepoint) -> Bool {
   let number = string.utf_codepoint_to_int(point)
-  number < 32 || number == 127
+  number <= 32 || number >= 127
 }
