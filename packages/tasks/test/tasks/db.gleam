@@ -5,8 +5,10 @@ import envoy
 import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
+import gleam/option
 import pog
 import storage
+import task_assignments
 import tasks
 import tasks/db/sql
 
@@ -52,6 +54,7 @@ pub fn create(
     body: "Body",
     review_required: False,
     parents:,
+    assignee: option.None,
   )
 }
 
@@ -77,6 +80,7 @@ pub fn reviewed(store: tasks.Store, board: String) -> String {
       body: "Body",
       review_required: True,
       parents: [],
+      assignee: option.None,
     )
   id
 }
@@ -103,6 +107,7 @@ pub fn claim(
     worker_id: "worker-1",
     claim_key: key,
     ttl_seconds: 60,
+    assignee: option.None,
   )
 }
 
@@ -118,7 +123,13 @@ pub fn finish(
   task: String,
   claim_no: Int,
 ) -> Result(tasks.Outcome, tasks.Refusal) {
-  tasks.finish(store, board_id: board, task_id: task, claim_no:)
+  tasks.finish(
+    store,
+    board_id: board,
+    task_id: task,
+    claim_no:,
+    result: option.None,
+  )
 }
 
 /// Claims and finishes the task.
@@ -128,6 +139,24 @@ pub fn complete(store: tasks.Store, board: String, task: String) -> Nil {
   Nil
 }
 
+pub fn assign(
+  store: tasks.Store,
+  board: String,
+  task: String,
+  from seen: Int,
+  to assignee: option.Option(String),
+  review review_required: Bool,
+) -> Result(tasks.Outcome, tasks.Refusal) {
+  task_assignments.assign(
+    store,
+    board_id: board,
+    task_id: task,
+    seen:,
+    assignee:,
+    review_required:,
+  )
+}
+
 pub fn expire(db: pog.Connection, task: String) -> Nil {
   let assert Ok(pog.Returned(count: 1, ..)) = sql.expire_lease(db, task)
   Nil
@@ -135,10 +164,20 @@ pub fn expire(db: pog.Connection, task: String) -> Nil {
 
 /// Another transaction holds the row for 1.5 seconds, while `call` waits.
 pub fn while_held(db: pog.Connection, task: String, call: fn() -> a) -> a {
+  while_changed(db, fn(tx) { sql.hold_task(tx, task) }, call)
+}
+
+/// Another transaction makes a change of one row and commits it 1.5 seconds
+/// later. `call` starts in between.
+pub fn while_changed(
+  db: pog.Connection,
+  change: fn(pog.Connection) -> Result(pog.Returned(row), pog.QueryError),
+  call: fn() -> a,
+) -> a {
   let locked: Subject(Nil) = process.new_subject()
   process.spawn(fn() {
     pog.transaction(db, fn(tx) {
-      let assert Ok(pog.Returned(count: 1, ..)) = sql.hold_task(tx, task)
+      let assert Ok(pog.Returned(count: 1, ..)) = change(tx)
       process.send(locked, Nil)
       process.sleep(1500)
       Ok(Nil)
