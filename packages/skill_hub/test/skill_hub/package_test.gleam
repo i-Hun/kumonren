@@ -107,7 +107,7 @@ pub fn too_many_skills_refuse_the_package_test() -> Nil {
 }
 
 pub fn too_large_and_too_many_files_leave_a_skill_out_test() -> Nil {
-  let large = string.repeat("a", 1_100_000)
+  let large = string.repeat("a", 600_000)
   let many =
     list.repeat(Nil, 100)
     |> list.index_map(fn(_, index) {
@@ -116,6 +116,7 @@ pub fn too_large_and_too_many_files_leave_a_skill_out_test() -> Nil {
   let entries = [
     file("big/SKILL.md", instructions("big")),
     file("big/all.md", large),
+    file("big/more.md", large),
     file("many/SKILL.md", instructions("many")),
     ..many
   ]
@@ -142,4 +143,97 @@ pub fn a_skill_without_a_usable_name_is_left_out_test() -> Nil {
   let assert Ok(package) = skill_hub.read_package(entries, under: "")
   assert drafted(package) == [#("good", ["SKILL.md"])]
   assert reasons(package.left_out) == [#("Bad Name/SKILL.md", "no_name")]
+}
+
+fn left_of(entries: List(Entry)) -> List(#(String, String)) {
+  let assert Error(PackageRefusal("nothing_to_import", "", left_out)) =
+    skill_hub.read_package(entries, under: "")
+  reasons(left_out)
+}
+
+pub fn a_map_of_servers_without_a_wrapper_is_read_test() -> Nil {
+  let entries = [
+    file(
+      ".mcp.json",
+      "{\"linear\":{\"type\":\"http\",\"url\":\"https://x/mcp\"}}",
+    ),
+  ]
+  let assert Ok(package) = skill_hub.read_package(entries, under: "")
+  assert list.map(package.servers, fn(server) { server.name }) == ["linear"]
+}
+
+pub fn a_manifest_names_another_file_and_its_hooks_are_reported_test() -> Nil {
+  let entries = [
+    file(
+      "kit/.claude-plugin/plugin.json",
+      "{\"mcpServers\":\"./servers.json\",\"hooks\":{}}",
+    ),
+    file(
+      "kit/servers.json",
+      "{\"mcpServers\":{\"a\":{\"url\":\"https://x/a\"},\"b\":{\"command\":[\"x\"]}}}",
+    ),
+    file("kit/skills/s/SKILL.md", instructions("s")),
+  ]
+  let assert Ok(package) = skill_hub.read_package(entries, under: "")
+  assert list.map(package.servers, fn(server) { server.url }) == ["https://x/a"]
+  assert reasons(package.left_out)
+    == [
+      #("kit/.claude-plugin/plugin.json: hooks", "hook"),
+      #("kit/servers.json", "outside_skill"),
+      #("kit/servers.json: b", "local_server"),
+    ]
+}
+
+pub fn what_cannot_be_read_of_a_manifest_is_reported_test() -> Nil {
+  assert left_of([file(".mcp.json", "[[[[")])
+    == [#(".mcp.json", "unreadable_manifest")]
+  assert left_of([file(".mcp.json", string.repeat(" ", 100_001))])
+    == [#(".mcp.json", "too_large")]
+  let unseen =
+    "{\"a\\u0000\":{\"url\":\"https://x\"},\"b\":{\"url\":\"https://x/\\u202e\"}}"
+  assert left_of([file(".mcp.json", unseen)])
+    == [
+      #(".mcp.json", "unreadable_server"),
+      #(".mcp.json: b", "unreadable_server"),
+    ]
+}
+
+pub fn many_servers_are_cut_and_the_rest_reported_test() -> Nil {
+  let servers =
+    list.repeat(Nil, 20_000)
+    |> list.index_map(fn(_, index) {
+      let name = int.to_string(index)
+      "\"" <> name <> "\":{\"url\":\"https://x/" <> name <> "\"}"
+    })
+    |> list.take(3000)
+    |> string.join(",")
+  let entries = [file(".mcp.json", "{" <> servers <> "}")]
+  let assert Ok(package) = skill_hub.read_package(entries, under: "")
+  assert list.length(package.servers) == 50
+  assert list.any(package.left_out, fn(left) {
+    left.reason == "too_many_servers"
+  })
+}
+
+pub fn a_large_or_binary_file_is_left_out_unread_test() -> Nil {
+  let entries = [
+    file("SKILL.md", instructions("s")),
+    file("large.md", string.repeat("a", 1_100_000)),
+    file("zero.md", "a\u{0}b"),
+  ]
+  let assert Ok(package) = skill_hub.read_package(entries, under: "")
+  assert reasons(package.left_out)
+    == [#("large.md", "too_large"), #("zero.md", "not_text")]
+}
+
+pub fn a_path_that_cannot_be_shown_refuses_the_package_test() -> Nil {
+  use path <- list.each([string.repeat("a", 501), "a\u{202e}.md", "a\nb.md"])
+  assert skill_hub.read_package([file(path, "x")], under: "")
+    == Error(PackageRefusal("unreadable_path", "", []))
+}
+
+pub fn the_named_directory_names_a_skill_at_its_top_test() -> Nil {
+  let entries = [file("skills/pdf/SKILL.md", "Words only.")]
+  let assert Ok(package) = skill_hub.read_package(entries, under: "skills/pdf")
+  assert drafted(package) == [#("pdf", ["SKILL.md"])]
 }

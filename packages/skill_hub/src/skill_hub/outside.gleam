@@ -42,6 +42,8 @@ pub type Server {
 pub type PackageRefusal {
   /// A path that leaves the package.
   Escape(path: String)
+  /// A path too long, or with characters that are not seen.
+  UnreadablePath
   /// Two entries with one path.
   SameFile(path: String)
   TooManySkills(limit: Int)

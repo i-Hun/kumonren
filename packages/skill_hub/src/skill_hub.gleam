@@ -434,7 +434,7 @@ pub type Imported =
   outside.Imported
 
 /// Why nothing of a package is imported. `code` is "path_escape", "same_path",
-/// "too_many_skills" or "nothing_to_import".
+/// "too_many_skills", "unreadable_path" or "nothing_to_import".
 pub type PackageRefusal {
   PackageRefusal(code: String, path: String, left_out: List(LeftOut))
 }
@@ -495,6 +495,7 @@ pub fn read_package(
   |> result.map_error(fn(refusal) {
     case refusal {
       outside.Escape(path:) -> PackageRefusal("path_escape", path, [])
+      outside.UnreadablePath -> PackageRefusal("unreadable_path", "", [])
       outside.SameFile(path:) -> PackageRefusal("same_path", path, [])
       outside.TooManySkills(_) -> PackageRefusal("too_many_skills", "", [])
       outside.NothingToImport(left_out:) ->

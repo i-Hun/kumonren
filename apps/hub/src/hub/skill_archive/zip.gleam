@@ -26,7 +26,7 @@ pub fn read(
   ))
   use <- bool.guard(when: count > entries, return: Error("too_many_files"))
   use directory <- result.try(from(bytes, at))
-  central(bytes, directory, count, [], limit)
+  central(bytes, directory, count, [], #(limit, size))
 }
 
 /// Looks backwards for the end record: the number of entries and where the
@@ -64,7 +64,8 @@ fn central(
   directory: BitArray,
   count: Int,
   found: List(skill_hub.Entry),
-  budget: Int,
+  // The bytes that may still come out, and those that may still be read.
+  budget: #(Int, Int),
 ) -> Result(List(skill_hub.Entry), String) {
   use <- bool.guard(when: count == 0, return: Ok(list.reverse(found)))
   case directory {
@@ -110,14 +111,20 @@ fn central(
               central(bytes, rest, count - 1, found, budget)
             }
             False -> {
+              let #(out, read) = budget
+              // Entries that share their bytes would be read again and again.
+              use <- bool.guard(
+                when: packed > read,
+                return: Error("corrupt_archive"),
+              )
               use content <- result.try(content(
                 bytes,
                 offset,
                 packed,
                 method,
-                budget,
+                out,
               ))
-              let budget = budget - bit_array.byte_size(content)
+              let budget = #(out - bit_array.byte_size(content), read - packed)
               let found = [skill_hub.file_entry(name, content), ..found]
               central(bytes, rest, count - 1, found, budget)
             }

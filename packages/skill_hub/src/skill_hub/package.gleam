@@ -17,7 +17,7 @@ import skill_hub/front_matter
 import skill_hub/outside.{
   type Content, type Entry, type LeftOut, type Package, type Packaged, Entry,
   Escape, LeftOut, Link, NothingToImport, Package, Packaged, Regular, SameFile,
-  TooManySkills,
+  TooManySkills, UnreadablePath,
 }
 import skill_hub/package/servers
 
@@ -27,6 +27,9 @@ const skill_limit = 50
 const text_limit = 1_048_576
 
 const file_limit = 100
+
+/// In bytes. A longer path is in no honest package, and it goes into reports.
+const path_limit = 500
 
 const scripts = [
   "sh", "bash", "zsh", "py", "js", "mjs", "cjs", "ts", "rb", "pl", "php", "lua",
@@ -41,6 +44,8 @@ pub fn read(
   use entries <- result.try(safe(entries))
   let entries = within(entries, under)
   let #(servers, local) = servers.read(entries)
+  // The directory that the caller named is the name of a skill at its top.
+  let top = list.last(string.split(under, "/")) |> result.unwrap("")
   let roots =
     list.filter_map(entries, fn(entry) {
       case list.reverse(string.split(entry.path, "/")) {
@@ -67,7 +72,7 @@ pub fn read(
     list.sort(roots, string.compare)
     |> list.fold(#([], list.append(local, outside)), fn(taken, root) {
       let #(skills, left_out) = taken
-      let #(skill, more) = skill(entries, roots, root)
+      let #(skill, more) = skill(entries, roots, root, top)
       let left_out = list.append(left_out, more)
       case skill {
         Error(reason) -> #(skills, [
@@ -103,6 +108,14 @@ fn safe(entries: List(Entry)) -> Result(List(Entry), outside.PackageRefusal) {
         "./" <> rest -> rest
         other -> other
       }
+      // Such a path would be stored and shown as part of the report.
+      use <- bool.guard(
+        when: bit_array.byte_size(bit_array.from_string(clean)) > path_limit
+          || domain.hidden_character(clean) != None
+          || string.contains(clean, "\n")
+          || string.contains(clean, "\t"),
+        return: Error(UnreadablePath),
+      )
       let parts = string.split(clean, "/")
       let escapes =
         string.contains(clean, "\\")
@@ -172,6 +185,7 @@ fn skill(
   entries: List(Entry),
   roots: List(String),
   root: String,
+  top: String,
 ) -> #(Result(Packaged, String), List(LeftOut)) {
   let own =
     list.filter(entries, fn(entry) {
@@ -198,7 +212,12 @@ fn skill(
       list.find(files, fn(file) { file.path == "SKILL.md" })
       |> result.replace_error("unreadable_instructions"),
     )
-    use name <- result.try(name(instructions, root))
+    use name <- result.try(
+      name(instructions, case root {
+        "" -> top
+        _ -> root
+      }),
+    )
     use <- bool.guard(
       when: list.length(files) > file_limit,
       return: Error("too_many_files"),
@@ -227,6 +246,15 @@ fn name(instructions: File, root: String) -> Result(String, String) {
         False -> Error("no_name")
       }
     Error(Nil) -> Error("no_name")
+  }
+}
+
+/// UTF-8 without the zero character, which the database cannot keep.
+fn plain(bytes: BitArray) -> Result(String, Nil) {
+  use text <- result.try(bit_array.to_string(bytes))
+  case string.contains(text, "\u{0}") {
+    True -> Error(Nil)
+    False -> Ok(text)
   }
 }
 
@@ -260,9 +288,11 @@ fn refused(path: String, content: Content) -> Option(String) {
     Regular(_) if hook -> Some("hook")
     Regular(_) if script || shebang -> Some("script")
     Regular(bytes) ->
-      case bit_array.to_string(bytes) {
-        Error(Nil) -> Some("not_text")
-        Ok(text) ->
+      // The size first: reading a large file as text costs much memory.
+      case bit_array.byte_size(bytes) > text_limit, plain(bytes) {
+        True, _ -> Some("too_large")
+        False, Error(Nil) -> Some("not_text")
+        False, Ok(text) ->
           case check.problems(File(path, text)) {
             [domain.HiddenCharacter(_), ..] | [] -> None
             [domain.BadPath, ..] -> Some("bad_path")

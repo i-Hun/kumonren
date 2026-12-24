@@ -46,10 +46,10 @@ pub fn a_large_archive_is_refused_test() -> Nil {
   assert skill_archive.read(large) == Error("too_large")
 }
 
-pub fn what_unpacks_to_too_much_is_refused_test() -> Nil {
+pub fn entries_that_share_their_bytes_are_refused_test() -> Nil {
   let content = <<0:size({ 4_500_000 * 8 })>>
   let bytes = skill_packages.overlapping(content, 7)
-  assert skill_archive.read(bytes) == Error("too_large")
+  assert skill_archive.read(bytes) == Error("corrupt_archive")
 }
 
 pub fn too_many_entries_are_refused_test() -> Nil {

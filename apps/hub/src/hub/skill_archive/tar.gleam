@@ -12,6 +12,11 @@ import skill_hub
 
 const block = 512
 
+/// In bytes, of one extended header and of one long name of GNU.
+const pax_limit = 65_536
+
+const name_limit = 4096
+
 pub fn read(
   bytes: BitArray,
   limit limit: Int,
@@ -62,7 +67,13 @@ fn next(
                   next(after, long, found, left)
                 }
                 // GNU: the body is the name.
-                "L" -> next(after, Some(until_zero(body)), found, left)
+                "L" -> {
+                  use <- bool.guard(
+                    when: size > name_limit,
+                    return: Error("unsupported_archive"),
+                  )
+                  next(after, Some(until_zero(body)), found, left)
+                }
                 // For the whole archive; GitHub writes the commit there.
                 "g" | "K" -> next(after, long, found, left)
                 "5" -> next(after, None, found, left)
@@ -139,21 +150,54 @@ fn zero_at(bytes: BitArray, at: Int) -> Int {
   }
 }
 
-/// `path` of the records `"LENGTH key=value\n"`. Another size than the header
-/// says is not read: no file that a package may hold needs one.
+/// `path` of the records `"LENGTH key=value\n"`, read by their lengths: other
+/// records may hold any bytes. Another size than the header says is not read:
+/// no file that a package may hold needs one.
 fn pax_path(body: BitArray) -> Result(Option(String), String) {
-  use text <- result.try(
-    bit_array.to_string(body) |> result.replace_error("corrupt_archive"),
-  )
-  let records =
-    string.split(text, "\n")
-    |> list.filter_map(fn(line) {
-      use #(_, record) <- result.try(string.split_once(line, " "))
-      string.split_once(record, "=")
-    })
   use <- bool.guard(
-    when: result.is_ok(list.key_find(records, "size")),
+    when: bit_array.byte_size(body) > pax_limit,
     return: Error("unsupported_archive"),
   )
-  Ok(list.key_find(records, "path") |> option.from_result)
+  records(body, None)
+}
+
+fn records(
+  body: BitArray,
+  path: Option(String),
+) -> Result(Option(String), String) {
+  use <- bool.guard(when: body == <<>>, return: Ok(path))
+  use #(length, digits) <- result.try(length(body, 0, 0))
+  let size = bit_array.byte_size(body)
+  // The record ends with a line break, after its digits, a space and "=".
+  use <- bool.guard(
+    when: length > size || length < digits + 3,
+    return: Error("corrupt_archive"),
+  )
+  let record = bit_array.slice(body, digits + 1, length - digits - 2)
+  let rest = bit_array.slice(body, length, size - length)
+  case record, rest {
+    Ok(<<"size=":utf8, _:bytes>>), _ -> Error("unsupported_archive")
+    Ok(<<"path=":utf8, value:bytes>>), Ok(rest) -> {
+      use value <- result.try(
+        bit_array.to_string(value) |> result.replace_error("corrupt_archive"),
+      )
+      records(rest, Some(value))
+    }
+    Ok(_), Ok(rest) -> records(rest, path)
+    _, _ -> Error("corrupt_archive")
+  }
+}
+
+/// The number before the first space, and how many digits it has.
+fn length(
+  body: BitArray,
+  number: Int,
+  digits: Int,
+) -> Result(#(Int, Int), String) {
+  case body {
+    <<" ":utf8, _:bytes>> if digits > 0 -> Ok(#(number, digits))
+    <<digit, rest:bytes>> if digit >= 48 && digit <= 57 && digits < 9 ->
+      length(rest, number * 10 + digit - 48, digits + 1)
+    _ -> Error("corrupt_archive")
+  }
 }

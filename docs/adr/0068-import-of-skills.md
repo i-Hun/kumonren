@@ -22,3 +22,5 @@ Teams want to take a ready skill without copying files by hand. An outside packa
 - A repository larger than the limits cannot be imported, even when the wanted skill is small; its directory can be uploaded.
 - Another kind of host needs the form of its archive address in code.
 - A private repository is not reachable: an import sends no key.
+- A key written into the path of a server address is stored with it: nothing tells it from a name.
+- A forge serves the commits of forks under the address of the repository, so a person who imports checks the commit, not only the address.
