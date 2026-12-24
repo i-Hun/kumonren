@@ -4,7 +4,7 @@ certificate of a private authority (#232).
 
 Run it after deploy/kind/up.sh, whose cluster and images it takes:
     python3 test/scenarios/sign_in/kind.py
-It needs kubectl, Helm and openssl, and makes and deletes the namespace `test`.
+It needs kubectl, Helm, jq and openssl, and makes and deletes the namespace `test`.
 """
 
 import http.client
@@ -325,6 +325,25 @@ def a_given_authority_is_trusted(cluster):
     print("ok: with its authority a person signs in at Keycloak")
 
 
+def a_backup_holds_the_migrations(cluster):
+    """docs/BACKUP.md, where no Job shows the way to the database."""
+    directory = cluster.files / "backups"
+    cluster.run(["env", "KUMOREN_PLATFORM=kubernetes", f"KUMOREN_CONTEXT={CONTEXT}",
+                 f"KUMOREN_NAMESPACE={NAMESPACE}", "KUMOREN_RELEASE=kumoren",
+                 f"KUMOREN_BACKUP_DIR={directory}", "KUMOREN_BACKUP_KEEP=1",
+                 str(ROOT / "deploy/backup/backup.sh"), "full"])
+    [dump] = directory.glob("*/db.dump")
+    with dump.open("rb") as file:
+        table = subprocess.run(
+            cluster.kubectl_command("exec", "-i", "deployment/postgres", "--", "pg_restore",
+                                    "--data-only", "--table=schema_migration", "--file=-"),
+            stdin=file, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    check(table.returncode == 0, f"pg_restore failed:\n{cluster.hidden(table.stderr)}")
+    same([name for name in MIGRATIONS if name not in table.stdout], [],
+         "migrations that the backup lacks")
+    print("ok: a backup finds the database without a Job")
+
+
 def main():
     with Cluster(realm) as cluster:
         the_installer_may_create_no_jobs(cluster)
@@ -332,6 +351,7 @@ def main():
         an_unknown_authority_is_refused(cluster)
         a_broken_authority_stops_only_the_new_hub(cluster)
         a_given_authority_is_trusted(cluster)
+        a_backup_holds_the_migrations(cluster)
 
 
 if __name__ == "__main__":
