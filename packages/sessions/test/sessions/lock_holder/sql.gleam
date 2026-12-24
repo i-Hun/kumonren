@@ -27,6 +27,43 @@ lock table sessions.turn in exclusive mode;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `free_session` query
+/// defined in `./test/sessions/lock_holder/sql/free_session.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FreeSessionRow {
+  FreeSessionRow(session_id: String)
+}
+
+/// The session of a turn when nobody has its row lock, otherwise nothing.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn free_session(
+  db: pog.Connection,
+  t_urn_id: String,
+) -> Result(pog.Returned(FreeSessionRow), pog.QueryError) {
+  let decoder = {
+    use session_id <- decode.field(0, decode.string)
+    decode.success(FreeSessionRow(session_id:))
+  }
+
+  "-- The session of a turn when nobody has its row lock, otherwise nothing.
+select s.session_id
+from sessions.session s
+join sessions.turn t on t.session_id = s.session_id
+where t.turn_id = $1
+for update of s skip locked;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(t_urn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `free_turn` query
 /// defined in `./test/sessions/lock_holder/sql/free_turn.sql`.
 ///
