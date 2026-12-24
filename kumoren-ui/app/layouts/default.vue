@@ -11,8 +11,10 @@ watch(
   { immediate: true },
 )
 
+// The layout stays while the person signs in again. A 401 of a reading then
+// would wipe what the sign-in says.
 function readWhenSeen() {
-  if (document.visibilityState === 'visible') void conversations.load()
+  if (session.person && document.visibilityState === 'visible') void conversations.load()
 }
 onMounted(() => document.addEventListener('visibilitychange', readWhenSeen))
 onBeforeUnmount(() => document.removeEventListener('visibilitychange', readWhenSeen))

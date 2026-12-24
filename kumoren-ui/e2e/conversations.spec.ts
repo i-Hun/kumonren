@@ -77,6 +77,32 @@ test.describe('a title that the hub refuses', () => {
   })
 })
 
+test.describe('a removal that the hub cannot do', () => {
+  test('keeps the conversation and gives the focus back', async ({ page, refusals }) => {
+    const title = own('Stays')
+    await begin(page, title)
+    await expect(page.getByText(`You wrote: ${title}`)).toBeVisible()
+    const path = new URL(page.url()).pathname.replace('/app/c/', '/api/v1/sessions/')
+    refusals.push(`503 ${path}`)
+    await page.route(`**${path}`, (route) =>
+      route.request().method() === 'DELETE'
+        ? route.fulfill({ status: 503, json: { error: 'try_again' } })
+        : route.fallback(),
+    )
+    await choose(page, title, 'Remove from list')
+    const dialog = page.getByRole('dialog')
+    const remove = dialog.getByRole('button', { name: 'Remove' })
+    await remove.click()
+
+    await expect(dialog.getByRole('alert')).toContainText('The hub cannot do this right now.')
+    await expect(remove).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole('button', { name: `Actions for ${title}` })).toBeFocused()
+    await expect(list(page).getByRole('link', { name: title })).toBeVisible()
+  })
+})
+
 test('on a small screen the list is in the menu, which closes after a choice', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 780 })
   const title = own('From the phone')

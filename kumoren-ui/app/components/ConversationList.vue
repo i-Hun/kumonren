@@ -6,7 +6,7 @@ import { byDay } from '~/utils/days'
 const conversations = useConversationsStore()
 // The day also ends in a tab that nobody touches.
 const now = shallowRef(new Date())
-const clock = setInterval(() => (now.value = new Date()), 60_000)
+const clock = setInterval(readClock, 60_000)
 onBeforeUnmount(() => clearInterval(clock))
 const days = computed(() => byDay(conversations.entries ?? [], now.value))
 
@@ -37,6 +37,17 @@ function focusRow(entry: ListedConversation | undefined, part: 'a' | 'button') {
   const rows = Array.from(list.value?.querySelectorAll<HTMLElement>('li') ?? [])
   const row = entry && rows.find(({ dataset }) => dataset.path === pathOf(entry))
   ;(row?.querySelector<HTMLElement>(part) ?? list.value)?.focus()
+}
+
+/** A row that goes under another day is drawn anew, and would lose the focus. */
+async function readClock() {
+  const focused = document.activeElement
+  const path = focused?.closest('li')?.dataset.path
+  now.value = new Date()
+  await nextTick()
+  if (!focused || focused.isConnected) return
+  const entry = conversations.entries?.find((one) => pathOf(one) === path)
+  if (entry) focusRow(entry, focused.matches('a') ? 'a' : 'button')
 }
 
 /** Back to the button of the conversation, or to the one that took its place. */

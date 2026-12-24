@@ -284,6 +284,21 @@ describe('the list of conversations', () => {
     mounted.pop()!.unmount()
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  it.each(['a', 'button'])('keeps the focus on the %s of a row over midnight', async (part) => {
+    vi.useFakeTimers({
+      now: new Date('2026-12-24T23:59:30'),
+      toFake: ['Date', 'setInterval', 'clearInterval'],
+    })
+    start({ [list]: [page([three[0]!])] })
+    const shown = await showList()
+    shown.find<HTMLElement>(`li ${part}`).element.focus()
+    vi.advanceTimersByTime(60_000)
+    await flushPromises()
+
+    expect(shown.find('h2').text()).toBe('Yesterday')
+    expect(document.activeElement).toBe(shown.find(`li ${part}`).element)
+  })
 })
 
 describe('the menu', () => {
