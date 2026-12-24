@@ -2,24 +2,38 @@
 """Recall question set and baselines for the memory engine decision (ADR-0020).
 
 Usage: run.py check | fts [--json] | dense [--json]
-Protocol: the top 5 of all records.jsonl for a question are compared with its
-`relevant`. Score: hits in top 5 / min(5, number of relevant), the mean overall
-and per question language; p50 and p95 latency per query.
+Protocol: the top 5 results for a question are compared with its `relevant`.
+Each item an engine returns maps to its source record, duplicates are dropped
+and the first 5 distinct records count.
+Metric: issue #70 and ADR-0020 propose precision@5. This set replaces it with
+recall@5 (hits / min(5, number of relevant)), because with 1 to 3 relevant
+records strict precision@5 cannot exceed 0.28 here. The owner accepts the
+replacement together with the threshold. A result is the mean over questions,
+overall and per question language, with p50 and p95 latency per query.
+In q06, q08, q21, q26, q33, q35, q44 and q47 every relevant record is in the
+other language than the question; full-text search can hardly match those.
 fts: PostgreSQL full text in Docker, `russian` config, OR of the question's
 lexemes, ts_rank_cd then id; latency by psql `\\timing`.
 dense: exact cosine, multilingual-e5-small on CPU, latency of embedding and
 search; uv run --with sentence-transformers python -B <this file> dense
-PROPOSED threshold, not in force until the owner accepts ADR-0020: a candidate
-engine passes if its score is at least 1.15 times the best baseline score AND
-recall p95 through the hub port is at most 300 ms, measured on CPU only, 10,000
-records in the person's bank (this set padded with generated distractors), 500
-queries, concurrency 4, no language model call during recall. If it does not
-pass, Hindsight is not taken and the decision returns to the owner.
+
+PROPOSED threshold, not in force until the owner accepts ADR-0020. A candidate
+engine passes only if both hold:
+1. SCORE, measured on the 200 records of this set only: at least 0.84
+   (1.15 x the dense baseline 0.730, frozen).
+2. LATENCY, recall p95 through the hub port at most 300 ms, measured on a bank
+   of 10,000 records, pad(records): the 200 plus generated distractors. 500
+   queries (the 50 questions 10 times), concurrency 4, on the CPU of the
+   measuring host, named in the report; reference host: AMD Ryzen 7 5800H with
+   Radeon Graphics, 16 threads. No language model call during recall.
+If it does not pass, Hindsight is not taken and the decision returns to the
+owner.
 """
 
 import argparse
 import json
 import math
+import random
 import re
 import signal
 import subprocess
@@ -33,6 +47,7 @@ TOP = 5
 IMAGE = "postgres:18-alpine"
 MODEL = "intfloat/multilingual-e5-small"
 REVISION = "614241f622f53c4eeff9890bdc4f31cfecc418b3"
+SEED = 70
 PSQL = "psql -h 127.0.0.1 -U postgres -X -q -At -v ON_ERROR_STOP=1".split()
 # A lexeme is quoted by the rules of tsquery, not of SQL.
 SCHEMA = r"""create table record (id text primary key, doc tsvector not null);
@@ -49,6 +64,20 @@ $$;"""
 def load():
     texts = [(HERE / f"{name}.jsonl").read_text("utf-8") for name in ("records", "questions")]
     return [[json.loads(line) for line in text.splitlines() if line.strip()] for text in texts]
+
+
+def pad(records, total=10000):
+    """The records plus distractors made of words of records in the same language."""
+    rng = random.Random(SEED)
+    words = {}
+    for record in records:
+        words.setdefault(record["lang"], []).extend(record["text"].split())
+    padded = list(records)
+    for number in range(1, total - len(records) + 1):
+        like = rng.choice(records)  # keeps the language shares and text lengths
+        text = " ".join(rng.choices(words[like["lang"]], k=len(like["text"].split())))
+        padded.append({"id": f"p{number:05}", "lang": like["lang"], "text": text})
+    return padded
 
 
 def check(records, questions):
@@ -74,11 +103,18 @@ def check(records, questions):
         if len(set(relevant)) != len(relevant):
             problems.append(f"{key}: repeated relevant id")
         problems += [f"{key}: unknown record {r}" for r in relevant if r not in known]
+    if not problems:  # padding needs valid records
+        padded = pad(records)
+        if len({record["id"] for record in padded}) != 10000:
+            problems.append("pad does not give 10000 unique ids")
+        if padded != pad(records):
+            problems.append("pad is not deterministic")
     return problems
 
 
 def score(ranked, relevant):
-    return len(set(ranked[:TOP]) & set(relevant)) / min(TOP, len(relevant))
+    first = list(dict.fromkeys(ranked))[:TOP]
+    return len(set(first) & set(relevant)) / min(TOP, len(relevant))
 
 
 def percentile(values, share):

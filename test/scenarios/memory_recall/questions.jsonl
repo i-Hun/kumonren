@@ -18,7 +18,7 @@
 {"id": "q18", "lang": "ru", "question": "Насколько далеко в прошлое мы можем вернуть данные редактора?", "relevant": ["r069", "r072"]}
 {"id": "q19", "lang": "en", "question": "Who should get a newly found bug in Lantern now?", "relevant": ["r073", "r074"]}
 {"id": "q20", "lang": "ru", "question": "Когда заранее сообщать пользователю о подходящих сроках?", "relevant": ["r077", "r079"]}
-{"id": "q21", "lang": "ru", "question": "Когда внешние вкладчики увидят наш продукт и кто о нём расскажет?", "relevant": ["r081"]}
+{"id": "q21", "lang": "ru", "question": "Когда внешние инвесторы увидят наш продукт и кто о нём расскажет?", "relevant": ["r081"]}
 {"id": "q22", "lang": "en", "question": "Where are secrets supposed to be stored?", "relevant": ["r085"]}
 {"id": "q23", "lang": "en", "question": "An integrator still reads an attribute we want gone. What are we obliged to do before cutting it?", "relevant": ["r089", "r092"]}
 {"id": "q24", "lang": "ru", "question": "В какое время нельзя назначать звонок с Глебом?", "relevant": ["r093", "r094"]}
