@@ -112,7 +112,7 @@ fn add(board: Board, task_id: String, wanted: New) -> Result(Bool, Problem) {
     task_id:,
     title: wanted.title,
     body: wanted.body,
-    review_required: wanted.assignee == Some(shared.agent),
+    acceptance: shared.acceptance(wanted.assignee),
     parents: wanted.waits_for,
     assignee: wanted.assignee,
   )
