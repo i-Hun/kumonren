@@ -30,7 +30,7 @@ pub fn payload_survives_json_test() -> Nil {
   assert decoded.expires_at == original.expires_at
 }
 
-pub fn a_token_from_before_written_agents_has_none_test() -> Nil {
+pub fn a_token_without_a_written_agent_has_none_test() -> Nil {
   let text =
     payload.encode(sample())
     |> string.replace(",\"written_agent\":\"team/ops/on-call:3\"", "")

@@ -3,7 +3,7 @@
 import gleam/bool
 import gleam/dynamic/decode
 import gleam/json
-import gleam/option.{None}
+import gleam/option.{None, Some}
 import gleam/result
 import identity/domain
 
@@ -18,6 +18,10 @@ pub type Payload {
 }
 
 pub fn encode(payload: Payload) -> String {
+  let written_agent = case payload.grant.written_agent {
+    Some(agent) -> [#("written_agent", json.string(agent))]
+    None -> []
+  }
   json.object([
     #("iss", json.string(issuer)),
     #("aud", json.string(audience)),
@@ -27,8 +31,8 @@ pub fn encode(payload: Payload) -> String {
     #("agent", json.string(payload.grant.agent)),
     #("model", json.string(payload.grant.model)),
     #("tools", json.array(payload.grant.tools, json.string)),
-    #("written_agent", json.nullable(payload.grant.written_agent, json.string)),
     #("exp", json.int(payload.expires_at)),
+    ..written_agent
   ])
   |> json.to_string
 }
@@ -43,11 +47,11 @@ pub fn decode(text: String) -> Result(Payload, Nil) {
     use agent <- decode.field("agent", decode.string)
     use model <- decode.field("model", decode.string)
     use tools <- decode.field("tools", decode.list(decode.string))
-    // A token from before the agents that people write does not say.
+    // Only the token of an agent that people wrote has it.
     use written_agent <- decode.optional_field(
       "written_agent",
       None,
-      decode.optional(decode.string),
+      decode.map(decode.string, Some),
     )
     use expires_at <- decode.field("exp", decode.int)
     decode.success(#(
