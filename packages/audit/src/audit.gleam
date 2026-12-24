@@ -6,11 +6,14 @@
 import audit/domain
 import audit/follow_turn/handler as follow_handler
 import audit/follow_turn/postgres as follow_postgres
+import audit/list_actions/postgres as list_actions
 import audit/ports
 import audit/read_turn/postgres as read_turn
+import audit/record_action/postgres as record_action_postgres
 import audit/record_event/postgres as record_event
 import gleam/dict.{type Dict}
 import gleam/list
+import gleam/option.{type Option}
 import gleam/result
 import gleam/time/timestamp.{type Timestamp}
 import pog
@@ -34,6 +37,39 @@ pub type Recorded {
 
 pub type Journal =
   ports.Journal
+
+/// Who did an action. `Person` holds the id that sign-in gave them.
+pub type Actor {
+  Person(id: String)
+  Engine
+  Installation
+  Anonymous
+}
+
+pub type Outcome {
+  Allowed
+  Denied
+  Done
+  /// Sent out, and nobody answered.
+  Unconfirmed
+}
+
+/// One entry of the action log. `on_behalf_of` is a person id. Ids, `name`,
+/// `target` and codes follow the rule of `Code`: no text of a person fits.
+pub type Action {
+  Action(
+    actor: Actor,
+    on_behalf_of: Option(String),
+    name: String,
+    target: String,
+    outcome: Outcome,
+    facts: Dict(String, Fact),
+  )
+}
+
+pub type RecordedAction {
+  RecordedAction(id: Int, action: Action, created_at: Timestamp)
+}
 
 /// Events of a turn after a number.
 pub type Page {
@@ -91,6 +127,88 @@ pub fn record_late(
   event: Event,
 ) -> Result(Nil, storage.Failure) {
   checked(event, record_event.append_late(tx, _))
+}
+
+/// Adds one entry to the append-only action log. Give the transaction of the
+/// change that the entry describes, so both are stored or neither; a pool works
+/// for an entry that describes no change. A refused entry is a `Defect` that
+/// does not repeat the refused value.
+pub fn record_action(
+  db: pog.Connection,
+  action: Action,
+) -> Result(Nil, storage.Failure) {
+  case
+    domain.action(
+      actor: to_domain_actor(action.actor),
+      on_behalf_of: action.on_behalf_of,
+      name: action.name,
+      target: action.target,
+      outcome: to_domain_outcome(action.outcome),
+      facts: to_domain_facts(action.facts),
+    )
+  {
+    Ok(action) -> record_action_postgres.insert(db, action)
+    Error(invalid) ->
+      Error(storage.Defect("audit action refused: " <> domain.describe(invalid)))
+  }
+}
+
+/// Entries with an id above `after`, in id order, at most `limit`. A plain
+/// listing, not a follow: writers that run at once may commit out of order, so
+/// a lower id can appear after a higher one was read.
+pub fn actions(
+  db: pog.Connection,
+  after after: Int,
+  limit limit: Int,
+) -> Result(List(RecordedAction), storage.Failure) {
+  list_actions.list(db, after, limit)
+  |> result.map(
+    list.map(_, fn(recorded) {
+      let #(id, action, created_at) = recorded
+      RecordedAction(id:, action: to_public_action(action), created_at:)
+    }),
+  )
+}
+
+fn to_domain_actor(actor: Actor) -> domain.Actor {
+  case actor {
+    Person(id) -> domain.Person(id)
+    Engine -> domain.Engine
+    Installation -> domain.Installation
+    Anonymous -> domain.Anonymous
+  }
+}
+
+fn to_domain_outcome(outcome: Outcome) -> domain.Outcome {
+  case outcome {
+    Allowed -> domain.Allowed
+    Denied -> domain.Denied
+    Done -> domain.Done
+    Unconfirmed -> domain.Unconfirmed
+  }
+}
+
+fn to_public_action(action: domain.Action) -> Action {
+  Action(
+    actor: case domain.actor(action) {
+      domain.Person(id) -> Person(id)
+      domain.Engine -> Engine
+      domain.Installation -> Installation
+      domain.Anonymous -> Anonymous
+    },
+    on_behalf_of: domain.on_behalf_of(action),
+    name: domain.name(action),
+    target: domain.target(action),
+    outcome: case domain.outcome(action) {
+      domain.Allowed -> Allowed
+      domain.Denied -> Denied
+      domain.Done -> Done
+      domain.Unconfirmed -> Unconfirmed
+    },
+    facts: dict.map_values(domain.action_facts(action), fn(_, fact) {
+      to_public_fact(fact)
+    }),
+  )
 }
 
 fn checked(

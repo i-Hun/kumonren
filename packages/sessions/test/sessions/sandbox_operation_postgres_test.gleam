@@ -60,6 +60,7 @@ fn admit(lease: Lease, action: String, id: String) {
     lease.turn,
     lease.session_id,
     lease.number,
+    fn(_, _) { Ok(Nil) },
   )
 }
 

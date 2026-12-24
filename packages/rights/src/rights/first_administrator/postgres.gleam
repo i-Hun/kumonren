@@ -7,9 +7,7 @@ import pog
 import rights/domain
 import rights/ports
 import rights/postgres as shared
-
-/// Who is written as the one that appointed the first administrator.
-const installation = "installation"
+import rights/records
 
 /// Runs in a transaction.
 pub fn appoint(
@@ -25,12 +23,21 @@ pub fn appoint(
   use <- bool.guard(when: outcome == domain.Repeated, return: Ok(outcome))
   use last <- result.try(shared.last_change(tx, domain.Company, person))
   let seen = option.map(last, fn(last) { last.number }) |> option.unwrap(0)
-  shared.add_change(
+  use outcome <- result.try(shared.add_change(
     tx,
     domain.Company,
     member: person,
     number: seen + 1,
     role: Some(domain.Lead),
-    person: installation,
-  )
+    person: records.installation,
+  ))
+  use _ <- result.map(records.changed(
+    tx,
+    records.role_changed,
+    by: records.installation,
+    scope: domain.scope_to_text(domain.Company),
+    member: Some(person),
+    role: Some(domain.Lead),
+  ))
+  outcome
 }

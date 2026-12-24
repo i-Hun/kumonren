@@ -1,8 +1,12 @@
 //// The page where a signed-in person links or unlinks their Mattermost account.
 
+import audit
 import gleam/http.{Post}
 import gleam/list
+import gleam/option.{None}
+import hub/context.{type Context}
 import hub/pages
+import hub/record
 import hub/sign_in
 import lustre/attribute as a
 import lustre/element.{type Element}
@@ -13,15 +17,16 @@ import wisp.{type Request, type Response}
 
 pub fn handle(
   request: Request,
+  context: Context,
   store: mattermost.Store,
   visit: Visit,
 ) -> Response {
   case request.method {
     Post -> {
-      use fields <- sign_in.form(request, visit.form_key)
+      use fields <- sign_in.form(request, context, visit.form_key)
       case list.key_find(fields, "action") {
-        Ok("code") -> code(store, visit)
-        Ok("unlink") -> unlink(store, visit)
+        Ok("code") -> code(context, store, visit)
+        Ok("unlink") -> unlink(context, store, visit)
         _ -> wisp.bad_request("Missing action")
       }
     }
@@ -32,9 +37,23 @@ pub fn handle(
   }
 }
 
-fn code(store: mattermost.Store, visit: Visit) -> Response {
+fn changed(context: Context, visit: Visit, name: String) -> Nil {
+  record.keep(
+    context,
+    record.action(
+      audit.Person(visit.person.id),
+      None,
+      name,
+      "mattermost",
+      audit.Done,
+    ),
+  )
+}
+
+fn code(context: Context, store: mattermost.Store, visit: Visit) -> Response {
   case mattermost.issue_code(store, visit.person.id) {
-    Ok(code) ->
+    Ok(code) -> {
+      changed(context, visit, "mattermost.code")
       page(
         visit,
         [
@@ -47,14 +66,17 @@ fn code(store: mattermost.Store, visit: Visit) -> Response {
         ],
         200,
       )
+    }
     Error(_) -> failed(visit)
   }
 }
 
-fn unlink(store: mattermost.Store, visit: Visit) -> Response {
+fn unlink(context: Context, store: mattermost.Store, visit: Visit) -> Response {
   case mattermost.unlink(store, visit.person.id) {
-    Ok(Nil) ->
+    Ok(Nil) -> {
+      changed(context, visit, "mattermost.unlink")
       page(visit, [h.p([], [h.text("Your account is not linked now.")])], 200)
+    }
     Error(_) -> failed(visit)
   }
 }

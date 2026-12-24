@@ -4,10 +4,13 @@
 
 import ffi.{type Channel}
 import gleam/bit_array
+import gleam/bool
+import gleam/crypto
 import gleam/erlang/process
 import gleam/int
 import gleam/list
 import gleam/result
+import gleam/string
 import protobuf.{type Fields} as wire
 import sandbox/domain.{
   type Command, type Denial, type Host, type Name, type Output, type State,
@@ -29,9 +32,27 @@ const answer_ms = 30_000
 /// Added to the time of a command, for the way there and back.
 const spare_ms = 20_000
 
+/// OpenShell takes no longer name of a sandbox.
+const name_limit = 19
+
+/// Keeps the whole name of a sandbox whose name OpenShell cannot take.
+const name_label = "kumoren.dev/name"
+
+/// What OpenShell calls the sandbox of this name: the name itself, or the
+/// beginning of its hash when it is too long.
+pub fn called(name: Name) -> String {
+  let value = domain.value(name)
+  use <- bool.guard(string.length(value) <= name_limit, value)
+  let hash =
+    crypto.hash(crypto.Sha256, bit_array.from_string(value))
+    |> bit_array.base16_encode
+    |> string.lowercase
+  "h-" <> string.slice(hash, 0, name_limit - 2)
+}
+
 pub fn driver(channel: Channel, settings: Settings) -> Driver {
   let change = fn(method, name, fields) {
-    ask(channel, method, [about(2), wire.text(1, domain.value(name)), ..fields])
+    ask(channel, method, [about(2), wire.text(1, called(name)), ..fields])
     |> result.replace(Nil)
   }
   Driver(
@@ -44,7 +65,7 @@ pub fn driver(channel: Channel, settings: Settings) -> Driver {
     remove: fn(name) {
       let message = [
         about(2),
-        wire.text(1, domain.value(name)),
+        wire.text(1, called(name)),
         wire.flag(3, True),
       ]
       removal(send(channel, "DeleteSandbox", message))
@@ -73,7 +94,7 @@ fn about(field: Int) -> BitArray {
 }
 
 fn state(channel: Channel, name: Name) -> Result(State, DriverError) {
-  let message = [about(2), wire.text(1, domain.value(name))]
+  let message = [about(2), wire.text(1, called(name))]
   case send(channel, "GetSandbox", message) {
     Error(ffi.Refused(status: 5, ..)) -> Ok(domain.Absent)
     Error(failure) -> Error(driver_error(failure))
@@ -127,15 +148,39 @@ pub fn read_names(
   let read = fn(sandbox) {
     use sandbox <- result.try(wire.read(sandbox))
     use metadata <- result.try(wire.read(wire.get_bytes(sandbox, 1)))
-    use state <- result.map(observed(sandbox))
-    #(bit_array.to_string(wire.get_bytes(metadata, 2)), state)
+    use state <- result.try(observed(sandbox))
+    use whole <- result.map(labelled(metadata))
+    #(whole, state)
   }
   use sandboxes <- result.map(wire.get_all(fields, 1) |> list.try_map(read))
   use #(name, state) <- list.filter_map(sandboxes)
   case wanted(state) {
-    True -> result.try(name, domain.name)
+    True -> name
     False -> Error(Nil)
   }
+}
+
+/// The name of a sandbox from its `ObjectMeta`: the one in our label when its
+/// short form is the name of the sandbox, else the name of the sandbox. An
+/// inner error is a name that is not ours.
+fn labelled(metadata: Fields) -> Result(Result(Name, Nil), Nil) {
+  // ObjectMeta.labels
+  use labels <- result.map(wire.get_all(metadata, 4) |> list.try_map(wire.read))
+  let short = bit_array.to_string(wire.get_bytes(metadata, 2))
+  let whole = {
+    use label <- result.try(
+      list.find(labels, fn(label) {
+        wire.get_bytes(label, 1) == bit_array.from_string(name_label)
+      }),
+    )
+    use value <- result.try(bit_array.to_string(wire.get_bytes(label, 2)))
+    use name <- result.try(domain.name(value))
+    case Ok(called(name)) == short {
+      True -> Ok(name)
+      False -> Error(Nil)
+    }
+  }
+  result.lazy_or(whole, fn() { result.try(short, domain.name) })
 }
 
 /// `SandboxPhase`. The main process only sleeps, so its end is a failure too.
@@ -167,10 +212,16 @@ fn create(
     wire.bytes(7, policy.policy(settings.hosts)),
     wire.texts(12, ["sleep", "infinity"]),
   ]
+  let short = called(name)
+  let labels = case short == domain.value(name) {
+    True -> []
+    False -> [wire.entries(3, [#(name_label, domain.value(name))])]
+  }
   let message = [
     about(7),
-    wire.text(2, domain.value(name)),
+    wire.text(2, short),
     wire.bytes(1, wire.message(specification)),
+    ..labels
   ]
   case send(channel, "CreateSandbox", message) {
     // Another caller was faster.
@@ -188,7 +239,7 @@ fn refresh(
 ) -> Result(Bool, DriverError) {
   let message = [
     about(10),
-    wire.text(1, domain.value(name)),
+    wire.text(1, called(name)),
     wire.bytes(2, policy.policy(settings.hosts)),
   ]
   case send(channel, "UpdateConfig", message) {
@@ -196,7 +247,7 @@ fn refresh(
     Error(ffi.Refused(status: 10, ..)) -> Ok(False)
     Error(failure) -> Error(driver_error(failure))
     Ok(answer) -> {
-      let message = [about(2), wire.text(1, domain.value(name))]
+      let message = [about(2), wire.text(1, called(name))]
       use fields <- result.try(ask(channel, "GetSandbox", message))
       use sandbox <- result.try(inner(fields, 1))
       use status <- result.map(inner(sandbox, 3))
@@ -213,7 +264,7 @@ fn denials(
 ) -> Result(List(Denial), DriverError) {
   let message = [
     about(6),
-    wire.text(1, domain.value(name)),
+    wire.text(1, called(name)),
     wire.bytes(103, journal.time(since)),
     // Not what the gateway itself writes about the sandbox.
     wire.text(4, "sandbox"),
@@ -244,7 +295,7 @@ fn run(
   let limit = seconds + 10
   let message = [
     about(12),
-    wire.text(1, domain.value(name)),
+    wire.text(1, called(name)),
     wire.texts(2, [
       "/usr/local/bin/run-command.sh",
       int.to_string(seconds),

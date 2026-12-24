@@ -1,5 +1,6 @@
 //// Team roles in the browser, through the router, with people of a company.
 
+import audit
 import gleam/bit_array
 import gleam/crypto
 import gleam/http.{Get, Post}
@@ -7,6 +8,7 @@ import gleam/http/response
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import hub/action_log_support
 import hub/company_people
 import hub/context.{type Context, Context}
 import hub/router
@@ -160,6 +162,34 @@ pub fn a_member_and_an_outsider_cannot_manage_test() {
   assert !string.contains(list, team)
   assert !string.contains(list, "Create team")
   assert post(ctx, who, "/teams", [#("team", support.fresh("t"))]) == unknown
+}
+
+pub fn access_to_a_team_is_recorded_test() {
+  use ctx, db <- with_hub
+  use team, lead, member <- with_team(db)
+  let path = "/teams/" <> team
+  let mark = action_log_support.mark(db)
+  let assert #(200, _) = get(ctx, lead, path)
+  let assert #(404, _) = get(ctx, member, path)
+  let assert #(404, _) = give(ctx, member, team, member.person, "1", "lead")
+  let entries =
+    action_log_support.after(db, mark)
+    |> list.map(fn(entry: audit.RecordedAction) {
+      let action = entry.action
+      #(action.actor, action.name, action.target, action.outcome)
+    })
+  let by_member = audit.Person(member.person.id)
+  assert entries
+    == [
+      #(
+        audit.Person(lead.person.id),
+        "team.read",
+        "team/" <> team,
+        audit.Allowed,
+      ),
+      #(by_member, "team.read", "team", audit.Denied),
+      #(by_member, "role.changed", "team", audit.Denied),
+    ]
 }
 
 pub fn a_stale_form_changes_nothing_test() {

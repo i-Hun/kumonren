@@ -1,0 +1,137 @@
+//// What the action log keeps of the decisions about team agents. Tests share
+//// one database, so entries are read by their actor or their target.
+
+import audit
+import gleam/json
+import gleam/list
+import gleam/option.{None, Some}
+import hub/access
+import hub/action_log_support.{after, mark, named, targeting, who}
+import hub/company_people
+import hub/context.{type Context}
+import hub/record
+import hub/sandbox_reaper
+import hub/support
+import people
+import pog
+import rights
+import sessions
+import wisp
+
+fn hub(db: pog.Connection) -> Context {
+  let ctx = support.with_sandboxes(support.hub(db, None))
+  support.drain(ctx)
+  ctx
+}
+
+/// A team with one member who is not the local user.
+fn with_member(
+  run: fn(pog.Connection, Context, people.Person, String, String) -> Nil,
+) -> Nil {
+  use db <- support.with_database
+  use admin <- company_people.with_administrator(db)
+  let person = company_people.someone(db, "Ann")
+  let team = company_people.team_of(db, admin, person.id)
+  run(db, hub(db), person, team, admin)
+}
+
+/// The member asks the agent of the team; the turn is claimed.
+fn asked(
+  db: pog.Connection,
+  ctx: Context,
+  person: people.Person,
+  team: String,
+) -> #(String, support.Turn) {
+  let name = support.fresh("plan")
+  let question = support.fresh("question")
+  let response =
+    access.open_team_conversation(ctx, person, team, name, fn(id) {
+      let assert Ok(_) =
+        ctx.accept_message(id, "r", question, sessions.per_turn_sandbox)
+      wisp.ok()
+    })
+  assert response.status == 200
+  let #(claim_key, body) = support.claim_until(ctx, question, 1000)
+  let assert Ok(session) =
+    rights.find_team_session(
+      rights.postgres(db),
+      person: person.id,
+      team:,
+      name:,
+    )
+  let turn =
+    support.Turn(
+      id: support.text_of(body, "turn_id"),
+      token: support.text_of(body, "token"),
+      claim_key:,
+    )
+  #(session, turn)
+}
+
+pub fn somebody_outside_the_team_is_recorded_as_refused_test() {
+  use db, ctx, _, _, admin <- with_member
+  let stranger = company_people.someone(db, "Bo")
+  let team =
+    company_people.team_of(db, admin, company_people.someone(db, "Cy").id)
+  let from = mark(db)
+  let response = access.require_member(ctx, stranger, team, fn() { wisp.ok() })
+  assert response.status == 404
+  let actor = audit.Person(stranger.id)
+  let found =
+    named(after(db, from), "conversation.access")
+    |> list.filter(fn(entry) { entry.action.actor == actor })
+  assert who(found) == [#("conversation.access", actor, None, audit.Denied)]
+  assert targeting(found, "conversation") == found
+}
+
+pub fn no_engine_work_for_somebody_who_left_the_team_is_recorded_test() {
+  use db, ctx, person, team, admin <- with_member
+  let #(session, _) = asked(db, ctx, person, team)
+  let assert Ok(_) =
+    rights.change_role(
+      rights.postgres(db),
+      scope: "team/" <> team,
+      member: person.id,
+      role: None,
+      seen: 1,
+      person: admin,
+    )
+  let from = mark(db)
+  assert access.may_work(ctx, session) == Error(access.NotActive)
+  let found =
+    after(db, from)
+    |> targeting(record.session_target(person.id, session))
+  assert who(found)
+    == [#("engine.work", audit.Engine, Some(person.id), audit.Denied)]
+}
+
+pub fn the_board_refused_to_a_team_turn_is_recorded_test() {
+  use db, ctx, person, team, _ <- with_member
+  let #(_, turn) = asked(db, ctx, person, team)
+  assert support.call(ctx, turn, turn.token, "tasks", "k", [
+      #("action", json.string("list")),
+      #("title", json.string("x")),
+    ])
+    == #(403, "{\"error\":\"tool_denied\"}")
+  let found =
+    after(db, 0) |> targeting("turn/" <> turn.id) |> named("tool.refused")
+  assert who(found)
+    == [#("tool.refused", audit.Engine, Some(person.id), audit.Denied)]
+}
+
+pub fn the_removal_of_a_sandbox_is_recorded_once_test() {
+  use db, ctx, person, team, _ <- with_member
+  let #(_, turn) = asked(db, ctx, person, team)
+  let removals = fn() {
+    after(db, 0) |> targeting("turn/" <> turn.id) |> named("sandbox.remove")
+  }
+  let assert Ok(_) = sessions.complete_turn(ctx.turns, turn.id, 1, "done", "")
+  let assert Ok(Nil) = sandbox_reaper.pass(db, fn(_) { Error("away") })
+  assert removals() == []
+  let assert Ok(Nil) = sandbox_reaper.pass(db, fn(_) { Ok(Nil) })
+  let assert Ok(Nil) = sandbox_reaper.pass(db, fn(_) { Ok(Nil) })
+  assert who(removals())
+    == [
+      #("sandbox.remove", audit.Installation, Some(person.id), audit.Done),
+    ]
+}

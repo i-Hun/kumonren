@@ -37,6 +37,8 @@ pub type Store {
     refuse: fn(String) -> Result(Nil, StoreError),
     seen: fn(String) -> Result(Nil, StoreError),
     end_session: fn(String) -> Result(Nil, StoreError),
+    /// Like `end_session`, when the person asked for it.
+    sign_out: fn(String) -> Result(Nil, StoreError),
     /// `False` when there is no such person.
     set_disabled: fn(String, Bool) -> Result(Bool, StoreError),
     read_person: fn(String) -> Result(Option(Known), StoreError),

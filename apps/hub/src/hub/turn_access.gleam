@@ -1,11 +1,14 @@
 //// What a request of an engine must prove before a route serves it.
 
+import audit
 import gleam/http/request
 import gleam/list
+import gleam/option
 import gleam/result
 import gleam/string
 import hub/access
 import hub/context.{type Context}
+import hub/record
 import hub/reply
 import identity
 import sessions
@@ -32,6 +35,10 @@ pub fn require_proof(
   turn_id: String,
   next: fn(identity.Grant) -> Response,
 ) -> Response {
+  let refuse = fn(code, status) {
+    record.refused(context, "token.refused", "engine/turn")
+    reply.problem(code, status)
+  }
   case
     identity.verify_turn_token(
       context.turn_key,
@@ -41,9 +48,9 @@ pub fn require_proof(
     )
   {
     Ok(grant) -> next(grant)
-    Error(identity.OtherTurn) -> reply.problem("other_turn", 403)
+    Error(identity.OtherTurn) -> refuse("other_turn", 403)
     Error(identity.Forged) | Error(identity.Expired) ->
-      reply.problem("unauthorized", 401)
+      refuse("unauthorized", 401)
   }
 }
 
@@ -112,6 +119,22 @@ pub fn still_holds(context: Context, grant: identity.Grant) -> Bool {
   )
   == Ok(Nil)
   && access.may_work(context, grant.session_id) == Ok(Nil)
+}
+
+/// The engine asked for a tool that this turn does not have. The name it gave
+/// is its text and is not kept.
+pub fn tool_refused(context: Context, grant: identity.Grant) -> Nil {
+  let owner = option.from_result(access.owner(context, grant.session_id))
+  record.keep(
+    context,
+    record.action(
+      audit.Engine,
+      owner,
+      "tool.refused",
+      "turn/" <> grant.turn_id,
+      audit.Denied,
+    ),
+  )
 }
 
 pub fn require_key(request: Request, next: fn(String) -> Response) -> Response {

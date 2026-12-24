@@ -14,6 +14,7 @@ import gleam/json
 import gleam/string
 import hub/access
 import hub/context.{type Context}
+import hub/record
 import hub/turn_events/stream
 import mist
 import people
@@ -86,7 +87,10 @@ pub fn handle(
       context.access_token,
     )
   case authorized, request.method {
-    False, _ -> fail(401, "unauthorized")
+    False, _ -> {
+      record.refused(context, "token.refused", "api/events")
+      fail(401, "unauthorized")
+    }
     True, Get ->
       case
         may_read(context, turn_id),
@@ -104,7 +108,7 @@ pub fn handle(
 
 /// Whoever has the token acts as the local user.
 fn may_read(context: Context, turn_id: String) -> Result(Bool, Nil) {
-  access.may_read_turn(context, people.local_user, turn_id)
+  access.may_open_stream(context, people.local_user, turn_id)
 }
 
 fn serve(
