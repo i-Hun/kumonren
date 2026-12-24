@@ -19,7 +19,7 @@ pub type Command {
     method: String,
     params: String,
     token: String,
-    /// The address to which the gateway will send, by the name of a server.
+    /// The place to which the gateway will send, by the name of a server.
     routes: List(#(String, String)),
   )
 }
@@ -31,7 +31,7 @@ pub type Refusal {
   NotOneTool
   Caller(ports.CallError)
   Offer(offered.Refusal)
-  /// The gateway has not read the new address of the server yet.
+  /// The gateway has not read the new place of the server yet.
   Moved(server: String)
   /// No person has said yes to this call, or their yes is used up.
   NeedsYes
@@ -64,8 +64,9 @@ pub fn handle(
     offered.tool(calls.catalog, scopes, name, tool_name)
     |> result.map_error(Offer),
   )
+  let place = catalog.place(server.url, server.key)
   use <- bool.guard(
-    list.key_find(command.routes, name) != Ok(server.url),
+    list.key_find(command.routes, name) != Ok(place),
     Error(Moved(name)),
   )
   use key <- result.try(

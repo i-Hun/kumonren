@@ -24,13 +24,17 @@ pub fn a_person_sees_which_servers_want_their_key_test() -> Nil {
   let keys = catalog_support.keys("https://crm.example/mcp")
   let crm = Connection("crm", "Customers and deals", connected: _)
   let everything = catalog_support.everything
-  assert seen_by("ada", everything, keys) == Ok([crm(True)])
+  // The other one has a key of the person that it does not use now.
+  let mail = Connection("mail", "", connected: True)
+  assert seen_by("ada", everything, keys) == Ok([crm(True), mail])
   assert seen_by("eve", everything, keys) == Ok([crm(False)])
-  // A server of another team is not there.
-  assert seen_by("ada", ["installation"], keys) == Ok([])
+  // A server of another team is there only with a key to take back.
+  assert seen_by("eve", ["installation"], keys) == Ok([])
+  assert seen_by("ada", ["installation"], keys)
+    == Ok([Connection("crm", "", connected: True), mail])
   // It has moved since the person gave the key.
   let old = catalog_support.keys("https://crm.example/old")
-  assert seen_by("ada", everything, old) == Ok([crm(False)])
+  assert seen_by("ada", everything, old) == Ok([crm(False), mail])
 }
 
 pub fn a_store_that_does_not_answer_is_not_an_open_connection_test() -> Nil {

@@ -38,7 +38,7 @@ fn personal_key_for(
 const mail = "http://mail:8080/mcp"
 
 pub fn the_key_of_an_older_server_names_its_address_test() -> Nil {
-  // The gateway knows the server by the same digest of its address.
+  // The gateway knows the server by the same digest of its place.
   assert key_for("mail/send", catalog_support.keys(mail))
     == Ok(Some(#("x-kumoren-key", "6981a4d3052ca9d1 Bearer k")))
 }
@@ -71,9 +71,9 @@ pub fn a_key_that_may_not_go_out_stops_the_call_test() -> Nil {
 pub fn each_person_calls_with_their_own_key_test() -> Nil {
   let key = personal_key_for("mail/send", catalog_support.keys(mail), _)
   assert key("ada")
-    == Ok(Some(#("x-kumoren-key", "6981a4d3052ca9d1 Bearer ada")))
+    == Ok(Some(#("x-kumoren-key", "080de6913e258669 Bearer ada")))
   assert key("bob")
-    == Ok(Some(#("x-kumoren-key", "6981a4d3052ca9d1 Bearer bob")))
+    == Ok(Some(#("x-kumoren-key", "080de6913e258669 Bearer bob")))
 }
 
 /// There is a shared key too, and nobody gets it in place of their own.

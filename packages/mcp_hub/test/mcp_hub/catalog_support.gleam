@@ -73,7 +73,6 @@ pub fn keys(url: String) -> mcp_hub.Keys {
     },
     keep: fn(_, _, _) { Ok(Nil) },
     forget: fn(_, _) { Ok(True) },
-    disconnect: fn(_, _) { Ok(True) },
   )
 }
 

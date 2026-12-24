@@ -99,7 +99,5 @@ pub type Keys {
     keep: fn(Sealed, Entry, String) -> Result(Nil, StoreError),
     /// Whether there was a shared one for a server of this scope.
     forget: fn(Entry, String) -> Result(Bool, StoreError),
-    /// Whether this person had a key for this server.
-    disconnect: fn(String, String) -> Result(Bool, StoreError),
   )
 }

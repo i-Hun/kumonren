@@ -9,10 +9,13 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import mcp_hub
+import mcp_hub/catalog.{Personal, Shared}
 import mcp_hub/gateway_config.{Server}
 
 fn config(servers: List(#(String, String))) -> Result(String, String) {
-  list.map(servers, fn(server) { Server(server.0, server.1, key_header: None) })
+  list.map(servers, fn(server) {
+    Server(server.0, server.1, key: Shared, key_header: None)
+  })
   |> config_of
 }
 
@@ -34,8 +37,8 @@ fn config_of(servers: List(mcp_hub.Route)) -> Result(String, String) {
 pub fn the_guards_are_as_decided_test() -> Nil {
   let assert Ok(config) =
     config_of([
-      Server("crm", "https://crm.example/mcp", key_header: None),
-      Server("mail", "http://mail:8080/mcp", key_header: Some("x-key")),
+      Server("crm", "https://crm.example/mcp", key: Shared, key_header: None),
+      Server("mail", "http://mail:8080/mcp", Shared, key_header: Some("x-key")),
     ])
   let assert Ok(expected) = json.parse(decided, decode.dynamic)
   assert json.parse(config, decode.dynamic) == Ok(expected)
@@ -179,4 +182,19 @@ pub fn the_name_of_an_address_comes_from_the_address_test() -> Nil {
   }
   assert names("http://a/mcp") == names("http://a/mcp")
   assert names("http://a/mcp") != names("http://b/mcp")
+}
+
+/// Else a server whose text now asks for the key of each person could still get
+/// the shared one, which was on its way.
+pub fn another_kind_of_key_is_another_place_test() -> Nil {
+  let written = fn(key) {
+    let mail = Server("mail", "http://mail:8080/mcp", key, Some("authorization"))
+    let assert Ok(config) = config_of([mail])
+    config
+  }
+  let mark = "startsWith(\\\"6981a4d3052ca9d1 "
+  assert string.contains(written(Shared), mark)
+  assert !string.contains(written(Personal), mark)
+  let route = "mail=personal:http://mail:8080/mcp"
+  assert string.contains(written(Personal), route)
 }

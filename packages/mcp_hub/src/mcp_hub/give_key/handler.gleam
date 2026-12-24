@@ -25,7 +25,7 @@ pub fn handle(
     catalog.Stateless -> None
     catalog.WithSession -> {
       use #(_, value) <- option.map(key)
-      gateway_config.key_for_gateway(server.url, value)
+      gateway_config.key_for_gateway(server, value)
     }
   }
 }

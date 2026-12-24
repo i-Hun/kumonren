@@ -20,13 +20,16 @@ pub type Operations {
     ) ->
       Result(List(list_connections.Connection), storage.Failure),
     /// Whether this person, the last argument, had a key for this server.
-    disconnect: fn(ports.Keys, String, String) -> Result(Bool, storage.Failure),
+    disconnect: fn(pog.Connection, String, String) ->
+      Result(Bool, storage.Failure),
     /// All keys of a person, in the transaction that shuts them out.
     forget: fn(pog.Connection, String) -> Result(Nil, storage.Failure),
+    /// The keys of everybody, and how many there were.
+    forget_all: fn(pog.Connection) -> Result(Int, storage.Failure),
   )
 }
 
-pub const operations = Operations(list:, disconnect:, forget:)
+pub const operations = Operations(list:, disconnect:, forget:, forget_all:)
 
 fn list(
   store: ports.Catalog,
@@ -41,15 +44,19 @@ fn list(
 }
 
 fn disconnect(
-  keys: ports.Keys,
+  db: pog.Connection,
   server: String,
   person: String,
 ) -> Result(Bool, storage.Failure) {
-  keys.disconnect(server, person) |> result.map_error(failure)
+  postgres.disconnect(db, server, person) |> result.map_error(failure)
 }
 
 fn forget(tx: pog.Connection, person: String) -> Result(Nil, storage.Failure) {
   postgres.forget_person(tx, person) |> result.map_error(failure)
+}
+
+fn forget_all(db: pog.Connection) -> Result(Int, storage.Failure) {
+  postgres.forget_persons(db) |> result.map_error(failure)
 }
 
 fn failure(error: ports.StoreError) -> storage.Failure {

@@ -990,7 +990,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The MCP servers that want a key of each person, among those that the person may use. */
+        /** The MCP servers that want a key of the person, and those that have one. */
         get: {
             parameters: {
                 query?: never;
@@ -2936,8 +2936,9 @@ export interface components {
         };
         Connection: {
             server: string;
+            /** @description Empty when the person has a key and may not use the server now. */
             description: string;
-            /** @description There is a key of the person for the address that the server has now. */
+            /** @description The person has given a key for it. False also when the server has moved since. */
             connected: boolean;
         };
         SkillFile: {

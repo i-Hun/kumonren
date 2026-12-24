@@ -1,5 +1,5 @@
 //// Slice: the servers that want a key of each person, and whether this person has
-//// given theirs.
+//// given theirs. They see every key that is kept for them.
 
 import gleam/list
 import gleam/result
@@ -13,7 +13,8 @@ pub type Command {
 }
 
 pub type Connection {
-  /// Not connected is also whoever gave the key for another address.
+  /// Not connected is also whoever gave the key for another address. There is no
+  /// description when the person has a key and may not use the server now.
   Connection(server: String, description: String, connected: Bool)
 }
 
@@ -28,12 +29,23 @@ pub fn handle(
   }
   use servers <- result.try(offered.servers(store, which, report))
   use connected <- result.map(keys.connected(command.person))
-  use #(entry, server) <- list.filter_map(servers)
-  case server.key {
-    catalog.Shared -> Error(Nil)
-    catalog.Personal -> {
-      let connected = list.contains(connected, #(entry.name, server.url))
-      Ok(Connection(entry.name, server.description, connected:))
-    }
-  }
+  let wanting =
+    list.filter_map(servers, fn(found) {
+      let #(entry, server) = found
+      case server.key {
+        catalog.Shared -> Error(Nil)
+        catalog.Personal -> {
+          let connected = list.contains(connected, #(entry.name, server.url))
+          Ok(Connection(entry.name, server.description, connected:))
+        }
+      }
+    })
+  let others =
+    list.filter_map(connected, fn(kept) {
+      case list.any(wanting, fn(one) { one.server == kept.0 }) {
+        True -> Error(Nil)
+        False -> Ok(Connection(kept.0, "", connected: True))
+      }
+    })
+  list.append(wanting, others)
 }

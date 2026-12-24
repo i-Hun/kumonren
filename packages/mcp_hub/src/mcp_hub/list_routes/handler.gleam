@@ -33,7 +33,8 @@ pub fn gateway(
     catalog.Stateless -> Ok(None)
     catalog.WithSession -> key_header(keys, entry.name, server.key)
   })
-  gateway_config.Server(name: entry.name, url: server.url, key_header:)
+  let catalog.Server(url:, key:, ..) = server
+  gateway_config.Server(name: entry.name, url:, key:, key_header:)
 }
 
 fn key_header(

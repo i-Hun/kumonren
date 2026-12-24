@@ -57,14 +57,11 @@ pub fn forget(
   person: Person,
   values: List(String),
 ) -> Response {
-  let gone = [#("connected", json.bool(False))]
-  case context.mcp, values {
-    Some(mcp), [server] ->
-      case mcp_hub.person_keys.disconnect(mcp.keys, server, person.id) {
-        Ok(_) -> reply.ok(gone, 200)
-        Error(failure) -> failed(failure)
-      }
-    _, _ -> reply.ok(gone, 200)
+  // Also without the settings of MCP: the key is stored all the same.
+  let server = string.concat(values)
+  case mcp_hub.person_keys.disconnect(context.db, server, person.id) {
+    Ok(_) -> reply.ok([#("connected", json.bool(False))], 200)
+    Error(failure) -> failed(failure)
   }
 }
 

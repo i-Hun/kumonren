@@ -57,8 +57,7 @@ pub fn a_turn_uses_the_servers_of_its_person_or_its_team_test() -> Nil {
   support.drain(ctx)
 
   let personal = support.claimed(ctx, support.fresh("s"))
-  let assert Ok(Caller(person:, scopes:)) =
-    caller.of_token(ctx, personal.token)
+  let assert Ok(Caller(person:, scopes:)) = caller.of_token(ctx, personal.token)
   assert person == member
   assert list.contains(scopes, local)
   assert list.contains(scopes, "company")

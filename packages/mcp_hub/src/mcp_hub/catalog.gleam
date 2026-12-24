@@ -66,6 +66,15 @@ pub type Server {
   )
 }
 
+/// Where the calls of a server go and whose key goes with them. A gateway that
+/// still knows another place gets no key and no yes.
+pub fn place(url: String, key: KeyOwner) -> String {
+  case key {
+    Shared -> url
+    Personal -> "personal:" <> url
+  }
+}
+
 /// Stricter than the gateway: it takes dots too. It ends the name with an
 /// underscore before the name of a tool.
 const name_limit = 63

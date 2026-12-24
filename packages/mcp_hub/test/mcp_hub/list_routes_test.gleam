@@ -5,6 +5,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import mcp_hub
+import mcp_hub/catalog.{Personal, Shared}
 import mcp_hub/catalog_support
 import mcp_hub/gateway_config.{Server}
 import mcp_hub/ports
@@ -37,9 +38,9 @@ pub fn the_gateway_learns_where_an_older_server_wants_its_key_test() -> Nil {
   }
   let assert Ok([crm, mail]) = routes(keys)
   // This one gets its key with the yes of the hub.
-  assert crm == Server("crm", "https://crm.example/mcp", key_header: None)
-  assert mail
-    == Server("mail", "http://mail:8080/mcp", key_header: Some("authorization"))
+  assert crm == Server("crm", "https://crm.example/mcp", Shared, None)
+  let header = Some("authorization")
+  assert mail == Server("mail", "http://mail:8080/mcp", Shared, header)
   let none = ports.Keys(..keys, find: fn(_, _) { Ok(None) })
   let assert Ok(servers) = routes(none)
   assert list.all(servers, fn(server) { server.key_header == None })
@@ -60,6 +61,6 @@ pub fn a_server_with_personal_keys_takes_them_in_one_header_test() -> Nil {
   assert catalog_support.store_of([#("mail", mail)])
     |> mcp_hub.gateway_routes(away, report: fn(_) { Nil })
     == Ok([
-      Server("mail", "http://mail:8080/mcp", key_header: Some("authorization")),
+      Server("mail", "http://mail:8080/mcp", Personal, Some("authorization")),
     ])
 }

@@ -73,6 +73,16 @@ fn question(
   ])
 }
 
+/// The same from a gateway with these places.
+fn call_of_crm(params: String, routes: String) -> BitArray {
+  protobuf.message([
+    protobuf.text(1, "crm"),
+    protobuf.text(2, "tools/call"),
+    protobuf.bytes(3, metadata([#("token", "tok"), #("routes", routes)])),
+    protobuf.text(4, params),
+  ])
+}
+
 /// Where the gateway sends each server, as its configuration says.
 const routes = "crm=https://crm.example/mcp mail=http://mail:8080/mcp"
 
@@ -221,15 +231,7 @@ pub fn without_the_store_of_keys_nothing_passes_test() -> Nil {
 /// The catalog has a new address and the gateway still sends to the last one:
 /// neither the key nor the arguments may go there.
 pub fn a_gateway_with_an_old_address_gets_a_no_test() -> Nil {
-  let with = fn(routes) {
-    protobuf.message([
-      protobuf.text(1, "crm"),
-      protobuf.text(2, "tools/call"),
-      protobuf.bytes(3, metadata([#("token", "tok"), #("routes", routes)])),
-      protobuf.text(4, find),
-    ])
-    |> ask
-  }
+  let with = fn(routes) { ask(call_of_crm(find, routes)) }
   assert with(routes) == Ok(bytes(yes_with_key))
   assert with("crm=https://old.example/mcp") == no("try_again")
   assert with("crm=https://crm.example/old") == no("try_again")
@@ -318,7 +320,7 @@ pub fn a_result_passes_and_other_procedures_do_not_exist_test() -> Nil {
 pub fn a_person_calls_with_their_own_key_or_not_at_all_test() -> Nil {
   let asked = process.new_subject()
   let personal = catalog_support.personal(catalog_support.crm)
-  let as_ = fn(person) {
+  let at = fn(person, routes) {
     let calls =
       ports.Calls(
         ..calls(),
@@ -329,8 +331,9 @@ pub fn a_person_calls_with_their_own_key_or_not_at_all_test() -> Nil {
           Ok(True)
         },
       )
-    ask_with(calls, question(["crm"], "tools/call", delete, "tok"))
+    ask_with(calls, call_of_crm(delete, routes))
   }
+  let as_ = at(_, "crm=personal:https://crm.example/mcp")
   let key = fn(value) {
     protobuf.message([
       protobuf.text(1, "authorization"),
@@ -346,5 +349,7 @@ pub fn a_person_calls_with_their_own_key_or_not_at_all_test() -> Nil {
   assert process.receive(asked, 0) == Ok("bob")
   // The yes of a person is not used up for a call that cannot go out.
   assert as_("eve") == no("not_connected")
+  // This gateway still sends the shared key.
+  assert at("ada", routes) == no("try_again")
   assert process.receive(asked, 0) == Error(Nil)
 }

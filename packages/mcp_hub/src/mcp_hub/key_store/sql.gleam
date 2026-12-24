@@ -221,6 +221,24 @@ returning server.scope;
   |> pog.execute(db)
 }
 
+/// The keys of all persons.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn forget_persons(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The keys of all persons.
+delete from mcp_hub.person_key;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// One key for a server: a new one takes the place of the last.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of

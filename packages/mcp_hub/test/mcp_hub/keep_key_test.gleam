@@ -49,7 +49,6 @@ fn keep_with(
         Ok(Nil)
       },
       forget: fn(_, _) { Ok(False) },
-      disconnect: fn(_, _) { Ok(False) },
     )
   let outcome =
     mcp_hub.keep_server_key(

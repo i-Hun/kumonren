@@ -25,7 +25,6 @@ pub fn keys(db: pog.Connection, vault: Vault) -> ports.Keys {
     },
     keep: fn(sealed, entry, person) { keep(db, sealed, entry, person) },
     forget: fn(entry, person) { forget(db, entry, person) },
-    disconnect: fn(server, person) { disconnect(db, server, person) },
   )
 }
 
@@ -94,7 +93,8 @@ fn forget(
   }
 }
 
-fn disconnect(
+/// Whether this person had a key for this server.
+pub fn disconnect(
   db: pog.Connection,
   server: String,
   person: String,
@@ -112,6 +112,12 @@ fn disconnect(
       )
       |> result.replace(True)
   }
+}
+
+/// Those of everybody, and how many there were.
+pub fn forget_persons(db: pog.Connection) -> Result(Int, ports.StoreError) {
+  use returned <- result.map(query(sql.forget_persons(db)))
+  returned.count
 }
 
 /// With the transaction that disables this person.
