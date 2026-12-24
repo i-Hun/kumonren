@@ -28,8 +28,22 @@ import storage
 import wisp.{type Request}
 import wisp/simulate
 
-pub fn every_documented_operation_answers_as_described_test() -> Nil {
-  use of <- list.each(openapi.documented_operations(openapi.document()))
+/// Two tests, because one of all operations takes longer than a test may.
+pub fn every_operation_on_skills_answers_as_described_test() -> Nil {
+  answer_as_described(is_about_skills)
+}
+
+pub fn every_other_operation_answers_as_described_test() -> Nil {
+  answer_as_described(fn(of) { !is_about_skills(of) })
+}
+
+fn is_about_skills(of: Operation) -> Bool {
+  string.starts_with(of.path, "/api/v1/skill")
+}
+
+fn answer_as_described(chosen: fn(Operation) -> Bool) -> Nil {
+  let documented = openapi.documented_operations(openapi.document())
+  use of <- list.each(list.filter(documented, chosen))
   case of.method, of.path {
     _, "/api/v1/sign-in" | _, "/api/v1/browser-session" | _, "/api/v1/me" ->
       openapi_browser_session_calls.session_operation(of)
