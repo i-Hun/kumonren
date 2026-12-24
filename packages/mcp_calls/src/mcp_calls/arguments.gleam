@@ -7,7 +7,7 @@ import gleam/float
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{type Option, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 
@@ -86,22 +86,33 @@ fn sorted(fields: Dict(String, Json)) -> Json {
   |> json.object
 }
 
-/// Whether an address or a link stands in the arguments beside `opened`, the one
-/// that the call opens. A place inside of its page can hold one too.
+/// Whether an address stands in the arguments beside `opened`, the one that the
+/// call opens. A link without a host leads somewhere only from an opened page. The
+/// place inside of a page can hold both.
 pub fn bring_address(arguments: String, opened: Option(String)) -> Bool {
   json.parse(arguments, texts())
   |> result.unwrap([])
   |> list.any(fn(text) {
-    case Some(text) == opened, string.split_once(text, "#") {
-      True, Ok(#(_, place)) -> has(place, ["/", "\\", "("])
-      True, Error(Nil) -> False
-      False, _ -> has(string.replace(text, "\\", ""), ["//", "]("])
+    let visible = visible(text)
+    let written = case Some(text) == opened, string.split_once(visible, "#") {
+      True, Ok(#(_, place)) -> place
+      True, Error(Nil) -> ""
+      False, _ -> visible
     }
+    string.contains(written, "://")
+    || { opened != None && string.contains(written, "](") }
   })
 }
 
-fn has(text: String, marks: List(String)) -> Bool {
-  list.any(marks, string.contains(text, _))
+/// Only what can be a mark of an address. Whoever repeats a text may lose what
+/// stands between two marks: a backslash, a space, a character that nobody sees.
+fn visible(text: String) -> String {
+  string.to_utf_codepoints(text)
+  |> list.filter(fn(codepoint) {
+    let number = string.utf_codepoint_to_int(codepoint)
+    number > 32 && number < 127 && number != 92
+  })
+  |> string.from_utf_codepoints
 }
 
 /// All texts in a value, and the names of its fields.

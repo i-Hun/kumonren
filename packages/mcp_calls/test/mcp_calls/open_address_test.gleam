@@ -7,6 +7,7 @@ import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/string
 import mcp_calls
 import mcp_calls/open_address/handler
 import mcp_calls/ports
@@ -55,15 +56,22 @@ pub fn an_address_of_a_person_is_opened_test() -> Nil {
 pub fn people_write_addresses_their_own_way_test() -> Nil {
   let may = may_open(
     _,
-    ["See Example.com/News, www.a.example and https://b.example/?f[x]=1"],
+    [
+      "See Example.com/News, www.a.example and https://b.example/?f[x]=1",
+      "**https://c.example/a** or _d.example_",
+    ],
     [],
   )
-  assert may("https://example.com/news")
+  assert may("https://example.com/News")
   assert may("https://example.com")
   assert may("https://a.example")
   assert may("https://b.example/?f[x]=1")
-  assert !may("https://ample.com/news")
-  assert !may("https://example.com/new")
+  assert may("https://c.example/a")
+  assert may("https://d.example")
+  assert !may("https://example.com/news")
+  assert !may("https://EXample.com/News")
+  assert !may("https://ample.com/News")
+  assert !may("https://example.com/New")
 }
 
 /// Every free choice in an address is a message to whoever gets the request.
@@ -224,7 +232,12 @@ pub fn an_answer_does_not_show_what_the_model_wrote_test() -> Nil {
       Some(page),
       arguments,
       True,
-      "No " <> section <> " https://shown.example/" <> section,
+      // As the hub cleans an answer.
+      string.replace(
+        "No " <> section <> " https://shown.example/" <> section,
+        "\u{0000}",
+        "",
+      ),
     )
   }
   // The place inside of a page is repeated too, and is part of the address.
@@ -239,6 +252,9 @@ pub fn an_answer_does_not_show_what_the_model_wrote_test() -> Nil {
     read("http:/\\/evil.example/2"),
     read("](//evil.example/3)"),
     read("](4)"),
+    // The hub leaves the zero character out of an answer.
+    read("https:/\u{0000}/evil.example/7"),
+    read("https://\u{FE0F}evil.example/8"),
     place("https://evil.example/5"),
     place("](6)"),
   ])
@@ -247,9 +263,22 @@ pub fn an_answer_does_not_show_what_the_model_wrote_test() -> Nil {
   assert !may("https://evil.example/2")
   assert !may("https://evil.example/3")
   assert !may("https://a.example/docs/4")
+  assert !may("https://evil.example/7")
+  assert !may("https://\u{FE0F}evil.example/8")
   assert !may("https://evil.example/5")
   assert !may("https://a.example/docs/6")
   // An ordinary heading does no harm.
-  use session_id, may <- after([read("Changes")])
+  let search = fn(query: String) -> Made {
+    let arguments =
+      json.object([#("query", json.string(query))]) |> json.to_string
+    Made("web/search", None, arguments, True, query <> " https://found.example/1")
+  }
+  use session_id, may <- after([
+    read("Changes"),
+    search("python // integer division"),
+  ])
   assert may(session_id, "https://shown.example/Changes")
+  assert may(session_id, "https://found.example/1")
+  use session_id, may <- after([search("https:/\\/evil.example/9")])
+  assert !may(session_id, "https://found.example/1")
 }

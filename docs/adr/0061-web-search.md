@@ -17,7 +17,7 @@ An agent answers from what its model remembers. It has to search the web and rea
 
 ## What still gets out
 - **Queries go to outside search engines.** The tool tells the model to leave out names, keys and private text, but nothing checks that. The engines learn a query, the author of a page does not. A company that cannot accept this publishes a search service of its own or sets the tool to `ask`.
-- **A choice is a message.** A hostile site with a link for each letter can have the model spell a key, one page a letter. `turn_limit` slows that down, `mode: ask` for pages closes it.
+- **A choice is a message.** A hostile page with a thousand links learns about ten bits from the one that the model takes, so 20 pages can spell a short key. `turn_limit` caps that, `mode: ask` for pages closes it.
 - **A search engine that repeats a query inside of a result** could show a made-up address. A query with an address in it therefore shows nothing. One written another way might pass.
 
 ## Alternatives

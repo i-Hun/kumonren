@@ -59,16 +59,31 @@ fn page(address: String) -> Result(String, Nil) {
 
 /// People leave the beginning out, and start with a capital letter.
 fn person_names(text: String, page: String) -> Bool {
-  use text <- list.any([text, string.lowercase(text)])
   use form <- list.any(forms(page))
-  has_address(text, form)
-  || stands(text, form, begins)
-  || stands(text, "www." <> form, begins)
+  names(text, form) || names_in_capitals(text, form)
+}
+
+fn names(text: String, page: String) -> Bool {
+  has_address(text, page)
+  || stands(text, page, begins)
+  || stands(text, "www." <> page, begins)
+}
+
+/// The size of letters means nothing in the name of a host, only after it. The
+/// model may write the host in small letters and the rest as it is.
+fn names_in_capitals(text: String, page: String) -> Bool {
+  let #(host, path) =
+    string.split_once(page, "/") |> result.unwrap(#(page, ""))
+  host == string.lowercase(host)
+  && string.contains(text, path)
+  && names(string.lowercase(text), string.lowercase(page))
 }
 
 fn shows(answer: Answer, page: String) -> Bool {
-  // Markdown puts a backslash before the marks inside of an address.
-  let text = string.replace(answer.text, "\\", "")
+  // Markdown puts a backslash before the marks inside of an address, and JSON
+  // writes the end of a line with one.
+  let text =
+    string.replace(answer.text, "\\n", " ") |> string.replace("\\", "")
   list.any(forms(page), has_address(text, _))
   || case answer.address {
     None -> False
@@ -134,8 +149,9 @@ fn ends(after: String) -> Bool {
   }
 }
 
-/// What may follow in the same part of an address.
-const inside = "abcdefghijklmnopqrstuvwxyz0123456789%_-~+=@$*"
+/// What may follow in the same part of an address. The marks of Markdown for thick
+/// letters are not here, because they stand around an address too.
+const inside = "abcdefghijklmnopqrstuvwxyz0123456789%-+=@$"
 
 /// Where the links of a page lead that do not name their host. The page may have
 /// moved to the same address with a slash, and then they lead one level deeper.
