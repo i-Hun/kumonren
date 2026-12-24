@@ -1,0 +1,200 @@
+{"id": "r001", "lang": "en", "text": "Mira prefers to be messaged before 11 in the morning; after that they are heads-down and reply next day."}
+{"id": "r002", "lang": "en", "text": "Mira's morning stand-up with the Heron team starts at 09:45."}
+{"id": "r003", "lang": "en", "text": "Oren prefers long written messages over calls."}
+{"id": "r004", "lang": "en", "text": "If something cannot wait until the next day and it is already afternoon, ring Mira's mobile instead of writing."}
+{"id": "r005", "lang": "ru", "text": "Для отчётов Тимур просит сначала вывод в трёх строках, а подробности и таблицы — ниже."}
+{"id": "r006", "lang": "ru", "text": "Тимур готовит квартальный отчёт по расходам на серверы."}
+{"id": "r007", "lang": "ru", "text": "Шаблон отчёта о командировке лежит в общей папке бухгалтерии."}
+{"id": "r008", "lang": "ru", "text": "Жанна предпочитает отчёты в виде графиков, а не таблиц, для своей презентации инвесторам проекта «Маяк»."}
+{"id": "r009", "lang": "en", "text": "We decided on 3 November to drop Redis from Heron and keep the job queue in PostgreSQL."}
+{"id": "r010", "lang": "en", "text": "Lantern keeps its background jobs in an in-memory broker."}
+{"id": "r011", "lang": "en", "text": "Oren proposed replacing PostgreSQL full-text search in Heron with a separate search server; no decision yet."}
+{"id": "r012", "lang": "en", "text": "Heron workers take the next piece of background work by locking a row, so nothing else has to be run beside the database."}
+{"id": "r013", "lang": "ru", "text": "Релиз Lantern 2.0 перенесён с 12 декабря на 19 января из-за непройденного аудита доступности."}
+{"id": "r014", "lang": "ru", "text": "Релиз Osprey 2.0 перенесён с 5 января на 2 февраля."}
+{"id": "r015", "lang": "ru", "text": "Аудит безопасности Quillbase назначен на февраль."}
+{"id": "r016", "lang": "ru", "text": "Дизайн новой иконки Lantern утверждён 2 декабря."}
+{"id": "r017", "lang": "en", "text": "Dana is allergic to peanuts and sesame; check this when ordering team lunch."}
+{"id": "r018", "lang": "en", "text": "Pavo cannot eat gluten; order their lunch separately."}
+{"id": "r019", "lang": "en", "text": "Dana's birthday is on 14 April."}
+{"id": "r020", "lang": "en", "text": "Teo does not eat meat."}
+{"id": "r021", "lang": "ru", "text": "Жанна в отпуске с 28 декабря по 11 января, на это время их задачи по «Маяку» берёт Глеб."}
+{"id": "r022", "lang": "ru", "text": "Тимур в отпуске с 2 по 9 марта, их задачи по Heron берёт Орен."}
+{"id": "r023", "lang": "ru", "text": "Глеб в январе идёт на двухдневную конференцию по дизайну."}
+{"id": "r024", "lang": "ru", "text": "Новогодний корпоратив запланирован на 26 декабря."}
+{"id": "r025", "lang": "en", "text": "The flaky test in Quillbase was caused by two workers sharing one temporary directory; fixed by giving each its own."}
+{"id": "r026", "lang": "en", "text": "The flaky test in Heron was caused by a clock that jumped at midnight."}
+{"id": "r027", "lang": "en", "text": "Flaky network calls in Heron tests are retried twice."}
+{"id": "r028", "lang": "en", "text": "Quillbase stores temporary exports for 24 hours."}
+{"id": "r029", "lang": "ru", "text": "Чтобы откатить деплой Heron, нужно запустить пайплайн deploy с переменной ROLLBACK_TO равной тегу предыдущей версии."}
+{"id": "r030", "lang": "ru", "text": "Деплой Heron в продакшен запрещён по пятницам после 16:00."}
+{"id": "r031", "lang": "ru", "text": "Пайплайн deploy для Lantern требует ручного подтверждения Миры."}
+{"id": "r032", "lang": "ru", "text": "После отката Heron нужно отдельно проверить, что отложенные письма не ушли повторно."}
+{"id": "r033", "lang": "en", "text": "QB_FLUSH_MS controls how often Quillbase writes buffered edits to disk; we set it to 750 in production."}
+{"id": "r034", "lang": "en", "text": "QB_MAX_DOC_MB limits an uploaded Quillbase document to 25 MB."}
+{"id": "r035", "lang": "en", "text": "HRN_FLUSH_MS is an obsolete Heron setting and can be deleted."}
+{"id": "r036", "lang": "en", "text": "Quillbase buffers are lost if the process is killed with SIGKILL."}
+{"id": "r037", "lang": "ru", "text": "Тикет HRN-482: письма о сбросе пароля не доходят до ящиков на домене клиента из-за отсутствующей DKIM-записи."}
+{"id": "r038", "lang": "ru", "text": "Тикет HRN-428 закрыт: кнопка сброса пароля была не видна в тёмной теме."}
+{"id": "r039", "lang": "ru", "text": "Тикет HRN-511 про медленную загрузку списка писем всё ещё открыт."}
+{"id": "r040", "lang": "ru", "text": "DKIM-ключ для рассылок Lantern обновили в июле."}
+{"id": "r041", "lang": "en", "text": "Oren is the only person who can approve changes to the billing tables."}
+{"id": "r042", "lang": "en", "text": "Pavo approves design changes to the billing page."}
+{"id": "r043", "lang": "en", "text": "Billing runs on the first day of each month."}
+{"id": "r044", "lang": "en", "text": "Oren is the only person who can restart the billing run after it fails."}
+{"id": "r045", "lang": "ru", "text": "Я пишу на Gleam и не хочу, чтобы мне предлагали решения на Python, даже для разовых скриптов."}
+{"id": "r046", "lang": "ru", "text": "Глеб ведёт внутренний курс по Python по средам."}
+{"id": "r047", "lang": "ru", "text": "Скрипт ночного резервного копирования написан на Bash."}
+{"id": "r048", "lang": "ru", "text": "Небольшие вспомогательные программы мой пользователь хочет видеть с типами, проверяемыми до запуска."}
+{"id": "r049", "lang": "en", "text": "The office Wi-Fi for guests is called Harbor-Guest and the password is rotated every Monday; reception has the current one."}
+{"id": "r050", "lang": "en", "text": "The meeting room Harbor has a broken HDMI cable."}
+{"id": "r051", "lang": "en", "text": "The office VPN profile is renewed once a year."}
+{"id": "r052", "lang": "en", "text": "Contractors get their laptop credentials from Timur on their first day."}
+{"id": "r053", "lang": "en", "text": "The server bx-07 is reserved for load tests; anything long-running may be started on it only after 20:00."}
+{"id": "r054", "lang": "en", "text": "The server bx-04 will be retired in March."}
+{"id": "r055", "lang": "en", "text": "Load tests of Quillbase showed a limit of about 300 concurrent editors."}
+{"id": "r056", "lang": "en", "text": "Timur grants SSH access to bx-07."}
+{"id": "r057", "lang": "en", "text": "Pavo's feedback: code review comments should propose a concrete change, not only say what is wrong."}
+{"id": "r058", "lang": "en", "text": "Ilse expects review comments to start by naming what is good."}
+{"id": "r059", "lang": "en", "text": "The code review checklist lives in the repository wiki."}
+{"id": "r060", "lang": "en", "text": "Ilse wants review comments in Russian for the mobile repository."}
+{"id": "r061", "lang": "ru", "text": "Клиент «Северный ветер» принимает счета только в евро и только с номером их заказа в назначении платежа."}
+{"id": "r062", "lang": "ru", "text": "Клиент «Северный ветер» попросил демо новой версии в феврале."}
+{"id": "r063", "lang": "ru", "text": "Счета клиенту «Тихая гавань» выставляются в долларах раз в квартал."}
+{"id": "r064", "lang": "ru", "text": "Номера заказов на закупку оборудования ведёт офис-менеджер."}
+{"id": "r065", "lang": "en", "text": "The Lantern mobile app must keep working offline for at least 72 hours; this is a contractual requirement."}
+{"id": "r066", "lang": "en", "text": "The Osprey tablet app may lose connection for up to 8 hours and must keep recording."}
+{"id": "r067", "lang": "en", "text": "Lantern push notifications are disabled between 22:00 and 07:00."}
+{"id": "r068", "lang": "en", "text": "The support contract requires an answer within 4 working hours."}
+{"id": "r069", "lang": "ru", "text": "Ночные бэкапы базы Quillbase хранятся 35 дней, месячные копии — один год."}
+{"id": "r070", "lang": "ru", "text": "Бэкап базы Quillbase запускается в 02:30."}
+{"id": "r071", "lang": "ru", "text": "Логи приложения Quillbase хранятся 14 дней."}
+{"id": "r072", "lang": "ru", "text": "Если нужно состояние Quillbase старше пяти недель, остаётся только снимок за начало месяца, он живёт год."}
+{"id": "r073", "lang": "en", "text": "Ilse moved to the Osprey project on 1 December and no longer handles Lantern bugs."}
+{"id": "r074", "lang": "en", "text": "Since December, new Lantern defects go to Teo, who triages them every morning."}
+{"id": "r075", "lang": "en", "text": "Ilse wrote the original Lantern sync module in spring."}
+{"id": "r076", "lang": "en", "text": "Osprey has its own bug tracker board."}
+{"id": "r077", "lang": "ru", "text": "Мне удобнее получать напоминания о дедлайнах за три дня, а не накануне."}
+{"id": "r078", "lang": "ru", "text": "Напоминание: сдать авансовый отчёт до 5 числа."}
+{"id": "r079", "lang": "ru", "text": "О сроках сдачи чего-либо в пятницу мой пользователь просит предупреждать ещё в понедельник той же недели."}
+{"id": "r080", "lang": "ru", "text": "Глебу напоминать о созвонах за 10 минут."}
+{"id": "r081", "lang": "en", "text": "The Osprey demo for investors is on 8 January at 15:00, Jana from sales presents it."}
+{"id": "r082", "lang": "en", "text": "The Osprey internal demo happens every second Friday."}
+{"id": "r083", "lang": "en", "text": "Investors asked for a one-page Osprey roadmap by the end of January."}
+{"id": "r084", "lang": "en", "text": "The Heron demo recording is in the shared drive."}
+{"id": "r085", "lang": "en", "text": "Passwords and service keys live only in the Vaultik vault; we never put them into chat or the repository."}
+{"id": "r086", "lang": "en", "text": "Temporary debugging tokens live for one hour and are requested in the #access channel."}
+{"id": "r087", "lang": "en", "text": "The meeting room key is picked up at reception."}
+{"id": "r088", "lang": "en", "text": "The repository with service configuration is called infra-kit."}
+{"id": "r089", "lang": "en", "text": "We agreed that the public API of Quillbase keeps old fields for two releases after marking them deprecated."}
+{"id": "r090", "lang": "en", "text": "The public API of Quillbase is rate limited to 120 requests per minute."}
+{"id": "r091", "lang": "en", "text": "Quillbase releases go out every three weeks."}
+{"id": "r092", "lang": "en", "text": "Removing anything that outside integrators read from Quillbase needs a notice in the changelog at the first of the two releases."}
+{"id": "r093", "lang": "ru", "text": "Глеб не созванивается по понедельникам: это их день без встреч."}
+{"id": "r094", "lang": "ru", "text": "По вторникам и четвергам Глеб забирает ребёнка из школы и недоступен с 15:00 до 16:30."}
+{"id": "r095", "lang": "ru", "text": "Записи дизайн-ревью, которые ведёт Глеб, лежат в общей папке."}
+{"id": "r096", "lang": "ru", "text": "У всей команды «Маяка» планёрка по понедельникам в 10:00."}
+{"id": "r097", "lang": "en", "text": "The fix for slow search in Heron was adding a trigram index on the subject column; p95 fell from 2.1 s to 180 ms."}
+{"id": "r098", "lang": "en", "text": "Search in Quillbase got faster after moving previews into a separate table."}
+{"id": "r099", "lang": "en", "text": "Slow search in Osprey was fixed by caching the last thousand results."}
+{"id": "r100", "lang": "en", "text": "Heron's subject column is limited to 250 characters."}
+{"id": "r101", "lang": "ru", "text": "Домен quill-docs.example истекает 3 марта, автопродление выключено, продлить должен Тимур."}
+{"id": "r102", "lang": "ru", "text": "Домен lantern-help.example продлевается автоматически каждый май."}
+{"id": "r103", "lang": "ru", "text": "Сертификат поддомена api.quill-docs.example Тимур обновляет вручную каждые три месяца."}
+{"id": "r104", "lang": "ru", "text": "Лицензия на шрифты сайта куплена бессрочно."}
+{"id": "r105", "lang": "en", "text": "Teo's staging login for Osprey is teo.qa and it has admin rights; never use it for load tests."}
+{"id": "r106", "lang": "en", "text": "Teo's staging login for Heron is teo.load and it is meant for load tests."}
+{"id": "r107", "lang": "en", "text": "The staging environment of Osprey is reset every Sunday night."}
+{"id": "r108", "lang": "en", "text": "New staging logins are requested in the #access channel."}
+{"id": "r109", "lang": "ru", "text": "Команда решила писать сообщения коммитов по-английски, а описания пул-реквестов можно на русском."}
+{"id": "r110", "lang": "ru", "text": "Комментарии в коде infra-kit пишем на русском."}
+{"id": "r111", "lang": "ru", "text": "Документацию для пользователей пишем на двух языках."}
+{"id": "r112", "lang": "ru", "text": "Описание релиза для клиентов готовит Жанна."}
+{"id": "r113", "lang": "en", "text": "The printer on the second floor only accepts jobs after entering the PIN 4 digits from your badge."}
+{"id": "r114", "lang": "en", "text": "The door downstairs opens with the last 6 digits of your badge number."}
+{"id": "r115", "lang": "en", "text": "Badges are issued by the office manager on the first day."}
+{"id": "r116", "lang": "en", "text": "The coffee machine on the second floor is descaled monthly."}
+{"id": "r117", "lang": "ru", "text": "Мигрировать почтовый сервис Heron на новую очередь будем только после новогодних праздников, не раньше 13 января."}
+{"id": "r118", "lang": "ru", "text": "Перед переездом рассылки Heron на новую очередь Орен должен убедиться, что старая полностью пуста."}
+{"id": "r119", "lang": "ru", "text": "Новогодние праздники в офисе: с 31 декабря по 8 января."}
+{"id": "r120", "lang": "ru", "text": "Очередь обращений в поддержку разбирают по утрам."}
+{"id": "r121", "lang": "en", "text": "If the Osprey ingest stops, first check free disk space on the broker node, it has filled up twice."}
+{"id": "r122", "lang": "en", "text": "Osprey ingest accepts CSV and JSON files."}
+{"id": "r123", "lang": "en", "text": "The broker node of Osprey has 16 GB of memory."}
+{"id": "r124", "lang": "en", "text": "If Heron mail stops arriving, first check whether the provider has throttled us."}
+{"id": "r125", "lang": "ru", "text": "Миру нельзя ставить в копию писем клиентам без их согласия."}
+{"id": "r126", "lang": "ru", "text": "Мира отвечает за переписку с подрядчиком по дизайну."}
+{"id": "r127", "lang": "ru", "text": "Клиентские письма отправляются с общего адреса поддержки."}
+{"id": "r128", "lang": "ru", "text": "Копии договоров хранятся у юриста."}
+{"id": "r129", "lang": "en", "text": "The annual cloud budget for Lantern is 18 000 EUR, and we had spent 14 500 of it by the end of November."}
+{"id": "r130", "lang": "en", "text": "The annual cloud budget for Osprey is 9 000 EUR, of which 2 000 is left."}
+{"id": "r131", "lang": "en", "text": "Cloud costs of Heron dropped after removing two idle machines."}
+{"id": "r132", "lang": "en", "text": "Lantern's cloud region is in Frankfurt."}
+{"id": "r133", "lang": "en", "text": "To restore a deleted Quillbase document: admin page, then Trash, then Restore; documents stay there for 30 days."}
+{"id": "r134", "lang": "en", "text": "A Quillbase document is exported to PDF from the File menu."}
+{"id": "r135", "lang": "en", "text": "Deleted user accounts cannot be restored."}
+{"id": "r136", "lang": "en", "text": "The trash of the shared network folder is emptied once a week."}
+{"id": "r137", "lang": "en", "text": "I write release notes as a short bulleted list grouped into Added, Changed and Fixed, without emoji."}
+{"id": "r138", "lang": "en", "text": "In the notes that go to customers my user never mentions internal ticket numbers."}
+{"id": "r139", "lang": "en", "text": "Ilse likes emoji in team chat announcements."}
+{"id": "r140", "lang": "en", "text": "The changelog of infra-kit is generated from commit messages."}
+{"id": "r141", "lang": "ru", "text": "Оле из поддержки нужен доступ только на чтение к базе Heron, права на запись им не давать."}
+{"id": "r142", "lang": "ru", "text": "Сотрудники поддержки смотрят данные Heron через реплику, к основному серверу их не подключают."}
+{"id": "r143", "lang": "ru", "text": "Права на запись в базу Heron есть у Орена и Тимура."}
+{"id": "r144", "lang": "ru", "text": "Новым сотрудникам поддержки выдают ноутбук и гарнитуру."}
+{"id": "r145", "lang": "en", "text": "The contract with the design studio Paper Kite ends on 31 March and renews automatically unless cancelled 60 days before."}
+{"id": "r146", "lang": "en", "text": "Paper Kite delivered the Lantern illustrations in June."}
+{"id": "r147", "lang": "en", "text": "The hosting contract is billed monthly and can be cancelled any time."}
+{"id": "r148", "lang": "en", "text": "Cancellation notices to Paper Kite count only when sent by registered letter."}
+{"id": "r149", "lang": "ru", "text": "Дежурный по инцидентам меняется каждую среду в 11:00, график лежит в календаре «On-call»."}
+{"id": "r150", "lang": "ru", "text": "Передача дежурства проходит в 11:00: уходящий рассказывает о незакрытых авариях."}
+{"id": "r151", "lang": "ru", "text": "Календарь отпусков ведёт офис-менеджер."}
+{"id": "r152", "lang": "ru", "text": "Во время инцидента общаемся только в канале #war-room."}
+{"id": "r153", "lang": "en", "text": "Feature flag new_editor is enabled for 10 % of Quillbase users; widen it only after the cursor jump bug is fixed."}
+{"id": "r154", "lang": "en", "text": "Feature flag new_export is fully rolled out and should be removed."}
+{"id": "r155", "lang": "en", "text": "Product wants a week without data loss reports before the new editing experience reaches a quarter of the audience."}
+{"id": "r156", "lang": "en", "text": "The cursor in Heron's compose window blinks too fast on Linux."}
+{"id": "r157", "lang": "en", "text": "My user does not drink coffee; for meetings outside the office book a place with good tea."}
+{"id": "r158", "lang": "en", "text": "The coffee machine on the second floor is serviced once a month."}
+{"id": "r159", "lang": "en", "text": "Jana drinks only espresso."}
+{"id": "r160", "lang": "en", "text": "For external meetings the team often picks the Shelf cafe near the metro."}
+{"id": "r161", "lang": "en", "text": "Heron stores attachments in the bucket heron-att-prod, objects older than two years move to cold storage."}
+{"id": "r162", "lang": "en", "text": "The bucket heron-att-test is emptied every night."}
+{"id": "r163", "lang": "en", "text": "Quillbase stores embedded images in the database, not in a bucket."}
+{"id": "r164", "lang": "en", "text": "Lantern keeps user photos in its own bucket."}
+{"id": "r165", "lang": "ru", "text": "Юристы запретили использовать в рекламе Lantern фразу «работает везде»."}
+{"id": "r166", "lang": "ru", "text": "Юристы согласовали новую политику конфиденциальности 1 декабря."}
+{"id": "r167", "lang": "ru", "text": "Реклама Lantern в марте идёт в трёх городах."}
+{"id": "r168", "lang": "ru", "text": "На сайте Lantern фраза о бесплатном периоде написана мелким шрифтом."}
+{"id": "r169", "lang": "en", "text": "To run the Quillbase end-to-end tests locally, start the stack with make e2e-up and set E2E_BASE_URL to http://localhost:8088."}
+{"id": "r170", "lang": "en", "text": "Quillbase end-to-end tests run in CI on every merge to main."}
+{"id": "r171", "lang": "en", "text": "make lint in Quillbase checks formatting only."}
+{"id": "r172", "lang": "en", "text": "The local Heron stack listens on port 8080."}
+{"id": "r173", "lang": "ru", "text": "Орен уходит из команды 15 февраля, до этого знания по биллингу передаются Тимуру."}
+{"id": "r174", "lang": "ru", "text": "Орен пришёл в команду три года назад."}
+{"id": "r175", "lang": "ru", "text": "Тимур передаёт Глебу знания по мониторингу в январе."}
+{"id": "r176", "lang": "ru", "text": "Биллинг переедет на новую платёжную систему летом."}
+{"id": "r177", "lang": "en", "text": "Jana wants a status update on Osprey every Monday by noon, three bullets at most."}
+{"id": "r178", "lang": "en", "text": "Jana joined the sales team in August."}
+{"id": "r179", "lang": "en", "text": "Mira wants a written Lantern status on Fridays before the end of the day."}
+{"id": "r180", "lang": "en", "text": "Status page updates for Osprey are written by the on-call engineer."}
+{"id": "r181", "lang": "en", "text": "For the Compass project we chose open-data maps over a paid service: cheaper and they can work offline."}
+{"id": "r182", "lang": "en", "text": "Field staff of Compass often have no signal, which ruled out anything that loads tiles on demand."}
+{"id": "r183", "lang": "en", "text": "The paid analytics service was switched off in November."}
+{"id": "r184", "lang": "en", "text": "An office map with everyone's seats hangs by the entrance."}
+{"id": "r185", "lang": "en", "text": "The staging certificate of Heron is self-signed, so curl needs the --cacert heron-dev-ca.pem option."}
+{"id": "r186", "lang": "en", "text": "The production certificate of Heron is renewed by an automatic job."}
+{"id": "r187", "lang": "en", "text": "The staging of Quillbase uses a public certificate, no extra curl options are needed."}
+{"id": "r188", "lang": "en", "text": "The heron-dev database is refreshed from an anonymized copy monthly."}
+{"id": "r189", "lang": "ru", "text": "Ильзе просила не назначать ей задачи с тегом urgent без предварительного звонка."}
+{"id": "r190", "lang": "ru", "text": "Тег urgent в трекере Osprey красит карточку в красный."}
+{"id": "r191", "lang": "ru", "text": "Ильзе работает удалённо из Риги по пятницам."}
+{"id": "r192", "lang": "ru", "text": "Если Ильзе не берёт трубку, срочную задачу ставим только после письменного согласия в личном сообщении."}
+{"id": "r193", "lang": "en", "text": "The quarterly access review is due on 15 January; export the role list from the admin page and send it to Mira."}
+{"id": "r194", "lang": "en", "text": "Accounts of people who left must be removed before the access review list is sent."}
+{"id": "r195", "lang": "en", "text": "The annual security training is due in June."}
+{"id": "r196", "lang": "en", "text": "The access badge of a former contractor was collected in November."}
+{"id": "r197", "lang": "ru", "text": "Тестовые платежи проводим только картой 4000 0000 0000 0000 в режиме sandbox, настоящие карты не использовать."}
+{"id": "r198", "lang": "ru", "text": "Платежи клиентов сверяет бухгалтерия раз в неделю."}
+{"id": "r199", "lang": "ru", "text": "Режим sandbox в Quillbase отключает отправку писем."}
+{"id": "r200", "lang": "ru", "text": "Перед проверкой оплаты убедись, что на стенде включён тестовый режим, иначе списание будет настоящим."}
