@@ -38,8 +38,11 @@ import pog
 /// Seconds after which a browser may forget its cookies.
 pub const session_seconds = domain.age_limit
 
+/// Seconds within which a browser has to come back from the provider.
 pub const attempt_seconds = domain.attempt_limit
 
+/// `id` never changes or goes to somebody else; `issuer` and `subject` are what
+/// the provider calls the person.
 pub type Person {
   Person(
     id: String,
@@ -70,6 +73,8 @@ pub type Visit {
   Visit(person: Person, form_key: String)
 }
 
+/// Why there is no answer about the person. `TryAgain` says nothing against
+/// them; `Failed` is a defect for the log.
 pub type Refusal {
   NotSignedIn
   /// The sign-in was begun in another browser, or it was used already.
@@ -85,12 +90,15 @@ pub type Refusal {
   Failed(detail: String)
 }
 
+/// Its functions are for this module; other packages only pass it on.
 pub type Store =
   ports.Store
 
+/// Where people of a company sign in. Built by `provider` or `custom_provider`.
 pub type Provider =
   ports.Provider
 
+/// One try to sign in, tied to the browser that began it.
 pub type Attempt =
   attempt.Attempt
 
@@ -106,6 +114,7 @@ pub type Settings {
   )
 }
 
+/// People and sessions in the database of the hub.
 pub fn postgres(db: pog.Connection) -> Store {
   postgres.postgres(db)
 }
@@ -123,6 +132,8 @@ pub fn supervised(settings: Settings) -> ChildSpecification(Nil) {
   provider.start(settings_to_provider(settings))
 }
 
+/// The provider whose settings `supervised` loads. Start that first, with the
+/// same `settings`.
 pub fn provider(settings: Settings) -> Provider {
   provider.provider(settings_to_provider(settings))
 }
@@ -172,6 +183,7 @@ pub fn attempt_state(attempt: Attempt) -> String {
   attempt.state(attempt)
 }
 
+/// Every sign-in needs a new one: it can be used once.
 pub fn new_attempt() -> Attempt {
   attempt.new()
 }
@@ -186,6 +198,8 @@ pub type InvalidAttempt {
   InvalidAttempt
 }
 
+/// Reads the cookie of the browser. Whether the attempt is still open shows
+/// only in `sign_in_company`.
 pub fn attempt_from_text(text: String) -> Result(Attempt, InvalidAttempt) {
   attempt.from_text(text) |> result.replace_error(InvalidAttempt)
 }
@@ -308,6 +322,7 @@ pub type Listed {
   Listed(person: Person, status: Status)
 }
 
+/// Whether the person may work now, for a list on the screen.
 pub type Status {
   /// `is_active` says yes.
   Active

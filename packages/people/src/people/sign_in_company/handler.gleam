@@ -8,10 +8,12 @@ import people/domain.{type Person}
 import people/ports
 import people/secret.{type Secret}
 
+/// `person_id` is used only when the person is new.
 pub type Command {
   Command(attempt: Attempt, state: String, code: String, person_id: String)
 }
 
+/// Why no session was started.
 pub type Refusal {
   /// Another browser began this sign-in, or it came back before.
   NotYours

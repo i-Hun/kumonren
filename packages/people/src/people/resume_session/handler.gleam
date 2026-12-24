@@ -8,6 +8,7 @@ import people/domain.{type Person, type Session}
 import people/ports
 import people/secret.{type Secret}
 
+/// Only `NotSignedIn` may send the person to the sign-in.
 pub type Refusal {
   NotSignedIn
   /// The provider or the database gave no answer. The session stays.

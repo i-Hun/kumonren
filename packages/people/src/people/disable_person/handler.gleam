@@ -5,6 +5,7 @@ import gleam/result
 import people/domain
 import people/ports
 
+/// Why nothing was changed.
 pub type Refusal {
   UnknownPerson
   /// The one local user has nobody who could let them in again.
@@ -12,6 +13,8 @@ pub type Refusal {
   Store(ports.StoreError)
 }
 
+/// A repeat is no error. Letting a person in again brings back none of their
+/// sessions.
 pub fn handle(
   store: ports.Store,
   person_id: String,
